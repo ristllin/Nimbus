@@ -16,6 +16,7 @@
 #include "nimbus/orch/provider_park.h"
 #include "nimbus/orch/provider_slots.h"
 #include "nimbus/orch/spend_ceiling.h"
+#include "nimbus/orch/settings_table.h"   // E2-SET1: confirmWords
 
 // The owner's spending commands (lane BUD, owner request 26 Oct 2026: with every
 // provider paused the device was mute until the 1st unless the web page was in reach).
@@ -1186,6 +1187,68 @@ static void test_e2copyb_yes_confirms_a_big_change_and_force_stays_an_alias() {
                            parseBudgetArgs("profile small now").error.c_str());
 }
 
+// Lane E2-SET1: a You-confirm setting the assistant asked for rides /budget's own window: a plan that states the change
+// in the owner's words, waits for his typed confirm in that chat, and at confirm time applies only when the value in
+// force is the one it was planned on (a change on the page meanwhile refuses it); the same value is no change.
+static BudgetRequest settingRequest(const char* key, const char* value, const char* from) {
+  BudgetRequest r;
+  r.verb = BudgetVerb::Setting;
+  r.target = key;
+  r.value = value;
+  r.from = from;
+  return r;
+}
+
+static void test_e2set1_a_setting_rides_the_budget_window() {
+  LimitsView v;   // a setting needs no limits loaded
+  const BudgetPlan p = planBudgetChange(settingRequest("loopDeadline", "900", "600"), v);
+  TEST_ASSERT_EQUAL(int(BudgetVerdict::Ok), int(p.verdict));
+  TEST_ASSERT_EQUAL_STRING("Change the time limit of one turn to 900 seconds?\nSend /budget confirm within 2 minutes to "
+                           "apply it. Any other message cancels it.",
+                           proposalText(p, v).c_str());
+  TEST_ASSERT_EQUAL_STRING("Done. The time limit of one turn is now 900 seconds.", appliedText(p, v).c_str());
+  TEST_ASSERT_EQUAL_STRING("The time limit of one turn changed to 900 seconds", changeSummary(p).c_str());
+  TEST_ASSERT_EQUAL_STRING("", budgetCommandText(p.req).c_str());   // no command of its own: never "send ... again"
+  TEST_ASSERT_TRUE(confirmMissText(BudgetConfirm::Ended::Expired, p.req).find("send") == std::string::npos);
+  TEST_ASSERT_EQUAL(int(BudgetVerdict::Unchanged),
+                    int(planBudgetChange(settingRequest("loopDeadline", "600", "600"), v).verdict));
+  // The window: offered once the device's line went out, taken by the owner's confirm in that chat.
+  BudgetConfirm c;
+  offerAssistantCap(c, "1001", p, true, 1000, 0);
+  BudgetPlan shown;
+  BudgetConfirm::Ended why = BudgetConfirm::Ended::None;
+  TEST_ASSERT_FALSE(c.take("2002", 2000, 0, shown, why));   // another chat: dropped
+  offerAssistantCap(c, "1001", p, true, 3000, 0);
+  TEST_ASSERT_TRUE(c.take("1001", 4000, 0, shown, why));
+  // The re-plan at confirm: the same value in force applies; a value changed meanwhile does not.
+  TEST_ASSERT_TRUE(samePlannedEffect(shown, planBudgetChange(settingRequest("loopDeadline", "900", "600"), v)));
+  TEST_ASSERT_FALSE(samePlannedEffect(shown, planBudgetChange(settingRequest("loopDeadline", "900", "300"), v)));
+  TEST_ASSERT_FALSE(samePlannedEffect(shown, planBudgetChange(settingRequest("loopDeadline", "901", "600"), v)));
+  // A proposal that did not go out never waits.
+  BudgetConfirm none;
+  offerAssistantCap(none, "1001", p, false, 1000, 0);
+  TEST_ASSERT_FALSE(none.waiting());
+}
+
+// The owner's words for every You-confirm setting the table reads (and none for another key or a value that does not
+// read): a model's price, a provider's other models, the turn time limit.
+static void test_e2set1_confirm_words() {
+  std::string what, to;
+  TEST_ASSERT_TRUE(settings::confirmWords("mrate2", "anthropic:3000000:15000000:300000:3750000:6000000:claude-x", what, to));
+  TEST_ASSERT_EQUAL_STRING("the price of claude-x (anthropic)", what.c_str());
+  TEST_ASSERT_EQUAL_STRING("$3.00 in and $15.00 out per million tokens, cache reads $0.30 and cache writes $3.75 (5 "
+                           "minutes) or $6.00 (1 hour)",
+                           to.c_str());
+  TEST_ASSERT_TRUE(settings::confirmWords("mrate", "openai:0:0:gpt-x", what, to));
+  TEST_ASSERT_EQUAL_STRING("the built-in price", to.c_str());
+  TEST_ASSERT_TRUE(settings::confirmWords("rates", "openai:300:1500:10", what, to));
+  TEST_ASSERT_EQUAL_STRING("the price of other openai models", what.c_str());
+  TEST_ASSERT_EQUAL_STRING("$3.00 in and $15.00 out per million tokens, $0.10 per thousand calls", to.c_str());
+  for (const auto& kv : {std::make_pair("sfxVol", "5"), std::make_pair("rates", "x"), std::make_pair("loopDeadline", "x"),
+                         std::make_pair("mrate", "bad")})
+    TEST_ASSERT_FALSE_MESSAGE(settings::confirmWords(kv.first, kv.second, what, to), kv.first);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2copyb_yes_confirms_a_big_change_and_force_stays_an_alias);
@@ -1219,5 +1282,7 @@ int main(int, char**) {
   RUN_TEST(test_the_dispatcher_wires_the_verbs);
   RUN_TEST(test_the_state_json_reads_into_the_view);
   RUN_TEST(test_copy_goldens);
+  RUN_TEST(test_e2set1_a_setting_rides_the_budget_window);
+  RUN_TEST(test_e2set1_confirm_words);
   return UNITY_END();
 }

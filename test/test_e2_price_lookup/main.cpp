@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "nimbus/harness/plain/guards.h"
+#include "nimbus/orch/settings_table.h"   // E2-SET1: a price is a You-confirm setting
 #include "nimbus/orch/action_rules.h"
 #include "nimbus/orch/model_catalog.h"
 #include "nimbus/orch/model_choices.h"
@@ -595,13 +596,54 @@ static void test_what_a_fresh_device_runs() {
   }
 }
 
-// 4. The assistant cannot change prices: no price field is a config knob a device[] action may carry.
+// 4. The assistant never applies a price (lane E2-SET1 migrates E2-PRC1's "no price knob"): engine 1's knob table
+// carries no price field, and on engine 2 every price change, up or down, from any value in force or none, by any
+// caller, is never written: the owner's own chat gets the device's proposal (his typed /budget confirm applies it),
+// anyone else is refused.
+namespace {
+std::vector<std::string> g_priceSets;
+bool priceGet(orch::settings::Id, const std::string& k, orch::settings::Value& v) {
+  v.s = k == "rates" ? "openai:5:6:7" : "openai:5:6:gpt-x";
+  return true;
+}
+bool priceSet(orch::settings::Id, const std::string& k, const orch::settings::Value&, std::string&) {
+  g_priceSets.push_back(k);
+  return true;
+}
+}  // namespace
+
 static void test_prices_are_not_an_assistant_knob() {
   size_t n = 0;
   const orch::ConfigKnob* k = orch::configKnobTable(n);
   TEST_ASSERT_TRUE(n > 0);
   for (size_t i = 0; i < n; ++i)
     for (const char* price : {"mrate", "mrate2", "rates"}) TEST_ASSERT_TRUE_MESSAGE(std::strcmp(k[i].knob, price) != 0, price);
+  namespace st = orch::settings;
+  const std::pair<const char*, const char*> changes[] = {
+      {"rates", "openai:1:2:3"},  {"rates", "openai:50:60:70"},  {"mrate", "openai:1:2:gpt-x"},
+      {"mrate", "openai:9:9:gpt-x"}, {"mrate2", "openai:1:2:3:4:5:gpt-x"}, {"mrate2", "openai:0:0:0:0:0:gpt-x"}};
+  for (const auto& c : changes)
+    for (bool held : {true, false})
+      for (int who = 0; who < 5; ++who) {   // owner now, routine, voice, group, member
+        st::Writer w;
+        w.get = held ? priceGet : nullptr;
+        w.set = priceSet;
+        st::Caller caller;
+        caller.owner = who != 4;
+        caller.unattended = who == 1;
+        caller.voice = who == 2;
+        caller.group = who == 3;
+        caller.chat = who == 3 ? "-100" : "1001";
+        ArduinoJson::JsonDocument d;
+        d[c.first] = c.second;
+        g_priceSets.clear();
+        const st::Run r = st::run(d.as<ArduinoJson::JsonObjectConst>(), caller, w);
+        const std::string msg = std::string(c.first) + "=" + c.second + " who " + std::to_string(who);
+        TEST_ASSERT_FALSE_MESSAGE(r.whole, msg.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(0, (int)g_priceSets.size(), msg.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(int(who == 0 ? st::Verdict::Propose : st::Verdict::Refuse), int(r.steps[0].verdict),
+                                  msg.c_str());
+      }
 }
 
 int main(int, char**) {

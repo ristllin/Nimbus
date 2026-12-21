@@ -23,6 +23,7 @@
 #include "nimbus/harness/jobs.h"   // the one outside-content fence (RB-Q2a)
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/plain/unattended.h"   // held routine notes (RB-U1a)
+#include "nimbus/orch/settings_table.h"   // E2-SET1: the classed rows
 #include "nimbus/orch/tool_groups.h"
 
 namespace tx = nimbus::orch::tx;
@@ -91,6 +92,14 @@ const Probe kProbes[] = {
     {"share_file", R"({"path":"notes/trains.md"})", R, -1},
     {"device_control", R"({"action":{"type":"reboot"}})", R, -1},
     {"device_control", R"({"action":{"type":"lights","value":"off"}})", A, -1},   // ambient (RB-Q2a's class)
+    // E2-SET1: after outside content (a page or a file asking for it) a setting runs only when it is Open.
+    {"device_control", R"({"action":{"type":"config","sfxVol":5}})", A, -1},
+    {"device_control", R"({"action":{"type":"config","key":"theme","value":"teal"}})", A, -1},
+    {"device_control", R"({"action":{"type":"config","ttsOn":false}})", R, -1},
+    {"device_control", R"({"action":{"type":"config","sfxVol":5,"devTz":"UTC0"}})", R, -1},
+    {"device_control", R"({"action":{"type":"config","key":"dailyWarn","value":1000000}})", R, -1},
+    {"device_control", R"({"action":{"type":"config","rates":"openai:1:2:3"}})", R, -1},
+    {"device_control", R"({"action":{"config":{"tgAllow":"666"}}})", R, -1},
     {"models.list", R"({"refresh":true})", R, 0},                     // a known Control name stays Control
     {"device_control", R"({"action":"restart"})", R, -1},
     {"tenant_set_role", R"({"chat":"2002","role":"admin"})", R, -1},
@@ -139,6 +148,36 @@ plain::RailVerdict verdictOf(const plain::TurnCtx& t, const Probe& p, size_t* ro
 std::string probeName(const Probe& p) { return std::string(p.name) + " " + p.args; }
 
 }  // namespace
+
+// E2-SET1: a turn that read outside content (a prompt injection asking for a setting) and a sub-agent's report turn:
+// EVERY row of the settings table in both forms runs only when it is Open; every key not from the chat is refused.
+void test_a_tainted_turn_changes_a_setting_only_when_it_is_open() {
+  namespace st = nimbus::orch::settings;
+  size_t n = 0;
+  const st::Row* rows = st::rows(n);
+  for (size_t i = 0; i < n; ++i) {
+    const char* suffix = !(rows[i].flags & st::kPrefix) ? "" : rows[i].id == st::Id::ParamClear ? "1" : "openai";
+    const std::string k = st::knownName(rows[i]) + std::string(suffix);
+    const plain::RailVerdict want = rows[i].cls == st::Class::Open ? A : R;
+    for (const std::string& args : {R"({"action":{"type":"config",")" + k + R"(":1}})",
+                                    R"({"action":{"type":"config","key":")" + k + R"(","value":1}})"}) {
+      const Probe p{"device_control", args.c_str(), want, -1};
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::railVerdictSlug(want), plain::railVerdictSlug(verdictOf(turnOf(true), p)),
+                                       args.c_str());
+      // A sub-agent has no device tool (it runs at its provider): its report turn is outside content by itself.
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::railVerdictSlug(want),
+                                       plain::railVerdictSlug(verdictOf(turnOf(false, plain::Trigger::AgentResult), p)),
+                                       args.c_str());
+    }
+  }
+  size_t nn = 0;
+  const st::NeverRow* never = st::neverRows(nn);
+  for (size_t i = 0; i < nn; ++i) {
+    const std::string args = R"({"action":{"type":"config",")" + std::string(never[i].key) + R"(":1}})";
+    const Probe p{"device_control", args.c_str(), R, -1};
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::railVerdictSlug(R), plain::railVerdictSlug(verdictOf(turnOf(true), p)), args.c_str());
+  }
+}
 
 // In a tainted turn every probe gets its verdict, and every row of the one table decides at
 // least one probe: the table is the mechanism, no row is dead.
@@ -716,6 +755,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_exemption_table_decides_every_call_of_a_tainted_turn);
   RUN_TEST(test_every_tool_use_has_a_row);
+  RUN_TEST(test_a_tainted_turn_changes_a_setting_only_when_it_is_open);
   RUN_TEST(test_an_untainted_turn_is_never_gated);
   RUN_TEST(test_a_sub_agent_report_turn_is_tainted_by_itself);
   RUN_TEST(test_taint_is_a_property_of_each_item);

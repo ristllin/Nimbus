@@ -134,6 +134,41 @@ struct Fakes {
   }
 };
 
+// E2-SET1: a fake of the device's settings writer (src/agent/settings_apply.cpp: the store the page and the assistant
+// share), the turn's spoken flag, the proposals the device sends the owner and the lines it tells him.
+namespace st = nimbus::orch::settings;
+struct FakeSettings {
+  std::map<std::string, st::Value> held;
+  std::vector<std::string> sets, told, proposed;
+  bool refuse = false, spokenTurn = false;
+};
+FakeSettings* g_set = nullptr;
+bool fakeSettingGet(st::Id, const std::string& k, st::Value& v) {
+  const auto it = g_set->held.find(k);
+  if (it == g_set->held.end()) return false;
+  v = it->second;
+  return true;
+}
+bool fakeSettingSet(st::Id, const std::string& k, const st::Value& v, std::string&) {
+  if (g_set->refuse) return false;
+  g_set->held[k] = v;
+  g_set->sets.push_back(k);
+  return true;
+}
+pd::SettingsControl settingsDeps(FakeSettings& f) {
+  g_set = &f;
+  pd::SettingsControl c;
+  c.writer.get = fakeSettingGet;
+  c.writer.set = fakeSettingSet;
+  c.spoken = [](const std::string&) { return g_set->spokenTurn; };
+  c.propose = [](const std::string&, const std::string& k, const std::string& v) {
+    g_set->proposed.push_back(k + "=" + v);
+    return true;
+  };
+  c.applied = [](const std::string&, const std::string& what) { g_set->told.push_back(what); };
+  return c;
+}
+
 // The executors device_control gets: what reached them.
 struct Executed {
   int configs = 0, staged = 0, switches = 0;
@@ -175,6 +210,7 @@ struct Device {
       return ring ? pd::LightPlace::LedRing : screenUp ? pd::LightPlace::DrawnRing : pd::LightPlace::NotShown;
     };
     c.brightOvr = [this] { return brightOvr; };
+    c.settings = settingsDeps(settings);   // E2-SET1: config actions on the classed table
     pd::registerDeviceFamilies(reg, fakes.handlers(), c);
     plain::registerMore(reg);   // as the device registers it (src/agent/tools_plain.cpp)
   }
@@ -222,6 +258,7 @@ struct Device {
   orch::Role role;
   Fakes fakes;
   Executed exec;
+  FakeSettings settings;
   std::unique_ptr<plain::ChatBinding> binding;
   std::vector<std::string> sent;
   plain::TurnOutcome out;
@@ -269,8 +306,8 @@ static void test_device_control_applies_now_and_defers_restart_and_switch() {
   Device dev;
   TEST_ASSERT_TRUE(dev.boot().ok());
   const std::string vol = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"config","sfxVol":10}}})");
-  TEST_ASSERT_TRUE_MESSAGE(has(vol, "applied: cfg"), vol.c_str());
-  TEST_ASSERT_EQUAL(10, dev.exec.sfxVol);
+  TEST_ASSERT_TRUE_MESSAGE(has(vol, "applied: sfxVol 10"), vol.c_str());   // E2-SET1: the table's writer
+  TEST_ASSERT_EQUAL(10, dev.settings.held["sfxVol"].i);
   TEST_ASSERT_EQUAL(0, (int)dev.out.deferred.mask);
 
   const std::string rb = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"reboot"}}})");
@@ -299,8 +336,8 @@ static void test_an_unknown_device_control_key_is_not_applied_and_the_answer_nam
   TEST_ASSERT_TRUE_MESSAGE(has(r, "not applied: unsupported; action keys: type config: sfxVol"), r.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(r, "\"applied: unsupported"), r.c_str());
   const std::string c = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"config","speaker_volume":1}}})");
-  TEST_ASSERT_TRUE_MESSAGE(has(c, "not applied: speaker_volume; action keys: type config: sfxVol"), c.c_str());
-  TEST_ASSERT_EQUAL(-1, dev.exec.sfxVol);   // nothing set
+  TEST_ASSERT_TRUE_MESSAGE(has(c, "not applied: speaker_volume (not a setting); action keys: type config: sfxVol"), c.c_str());
+  TEST_ASSERT_EQUAL(0, (int)dev.settings.sets.size());   // nothing set
   const std::string ok = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"config","sfxVol":10}}})");
   TEST_ASSERT_FALSE_MESSAGE(has(ok.substr(ok.rfind("\"tool_result\"")), "action keys"), ok.c_str());   // its own result
 }
@@ -314,16 +351,18 @@ static void test_device_control_takes_volume_in_key_value_form_and_a_refusal_nam
   TEST_ASSERT_TRUE(dev.boot().ok());
   const std::string r =
       moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"config","key":"volume","value":1}}})");
-  TEST_ASSERT_EQUAL_MESSAGE(1, dev.exec.sfxVol, r.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(1, dev.settings.held["sfxVol"].i, r.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(r, "protected-BLOCKED"), r.c_str());
   const std::string f = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"config","volume":30}}})");
-  TEST_ASSERT_EQUAL_MESSAGE(30, dev.exec.sfxVol, f.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(30, dev.settings.held["sfxVol"].i, f.c_str());
+  // E2-SET1: a key not from the chat is refused by name and class, its value never read back.
   const std::string p = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"config","tgToken":"x"}}})");
-  TEST_ASSERT_TRUE_MESSAGE(has(p, "not applied: protected-BLOCKED; action keys: type config: sfxVol"), p.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(p, "not applied: tgToken (the owner's page only: keys)"), p.c_str());
   const std::string k =
       moreCall(dev, R"({"name":"device_control","args":{"action":{"config":{"key":"antKey","value":"x"}}}})");
-  TEST_ASSERT_TRUE_MESSAGE(has(k, "not applied: protected-BLOCKED; action keys: "), k.c_str());
-  TEST_ASSERT_EQUAL(30, dev.exec.sfxVol);
+  TEST_ASSERT_TRUE_MESSAGE(has(k, "not applied: antKey (the owner's page only: keys)"), k.c_str());
+  TEST_ASSERT_EQUAL(30, dev.settings.held["sfxVol"].i);
+  TEST_ASSERT_EQUAL(2, (int)dev.settings.sets.size());
 }
 
 // E2-REP1 (E2-INT1's finding): the switch after the turn reports what the store did. A refused write
@@ -465,6 +504,142 @@ static void test_e2spd1_spending_figures_from_the_chat() {
   TEST_ASSERT_EQUAL(2, f.proposals);
 }
 
+// ---- lane E2-SET1: every other setting through the classed table (nimbus/orch/settings_table.h) ----
+namespace {
+std::string setCall(FakeSettings& f, const std::string& action, orch::Role role = orch::Role::Admin, bool unattended = false,
+                    const std::string& chat = "1001") {
+  pd::ControlDeps c;
+  c.settings = settingsDeps(f);
+  orch::Principal who;
+  who.ns = "owner";
+  who.role = role;
+  who.owner = role == orch::Role::Admin;
+  ArduinoJson::JsonDocument a;
+  deserializeJson(a, R"({"action":)" + action + "}");
+  const orch::ToolResult r =
+      pd::deviceControl(a.as<ArduinoJson::JsonObjectConst>(), who, unattended, chat, agent::DeviceApplyDeps{}, &c);
+  return r.output + r.error;
+}
+
+// The callers device_control serves, as the device knows them.
+enum SetWho { SOwner, SRoutine, SMember, SGroup, SVoice, SWeb, SNoChat, kSetWho };
+const char* const kSetWhoNames[kSetWho] = {"owner", "routine", "member", "group", "voice note", "web chat", "no chat"};
+std::string callAs(FakeSettings& f, int w, const std::string& action) {
+  f.spokenTurn = w == SVoice;
+  const std::string chat = w == SGroup ? "-100200" : w == SWeb ? "web" : w == SNoChat ? "" : "1001";
+  return setCall(f, action, w == SMember ? orch::Role::User : orch::Role::Admin, w == SRoutine, chat);
+}
+}  // namespace
+
+// Each class for each caller through device_control itself: A applied (written), P proposed to the owner (nothing
+// written), R refused (nothing written, nothing proposed). A sub-agent has no device tool (it runs at its provider);
+// a turn after outside content is refused by the rails before the tool runs (test_plain_rails).
+static void test_e2set1_each_class_for_each_caller() {
+  struct Case {
+    const char* action;
+    const char* want;   // per SetWho: owner, routine, member, group, voice, web, no chat
+  };
+  const Case cases[] = {
+      {R"({"type":"config","sfxVol":7})", "AARRAAA"},                       // Open
+      {R"({"type":"config","key":"posture","value":"dark"})", "AARRAAA"},   // Open, the key/value form
+      {R"({"type":"config","ttsOn":false})", "ARRRAAA"},                    // Your message
+      {R"({"type":"config","loopDeadline":60})", "ARRRRAR"},                // You confirm: a tightening, money
+      {R"({"type":"config","loopDeadline":900})", "PRRRRPR"},               // You confirm: a loosening
+      {R"({"type":"config","rates":"openai:1:2:3"})", "PRRRRPR"},           // a price: every change
+      {R"({"type":"config","budget":"openai:500"})", "PRRRRPR"},            // a provider's dollar limit
+  };
+  for (const Case& c : cases)
+    for (int w = 0; w < kSetWho; ++w) {
+      FakeSettings f;
+      f.held["loopDeadline"].i = 600;
+      const std::string r = callAs(f, w, c.action);
+      const std::string msg = std::string(c.action) + " for " + kSetWhoNames[w] + ": " + r;
+      const char want = c.want[w];
+      TEST_ASSERT_EQUAL_MESSAGE(want == 'A' ? 1 : 0, (int)f.sets.size(), msg.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(want == 'P' ? 1 : 0, (int)f.proposed.size(), msg.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(want == 'A', has(r, "applied: ") && !has(r, "not applied: "), msg.c_str());
+      if (want == 'P') TEST_ASSERT_TRUE_MESSAGE(has(r, "(sent to the owner)"), msg.c_str());
+    }
+}
+
+// Every key that is not from the chat, in both forms and beside an Open key, for the owner writing now: refused whole,
+// nothing written, its value never read back; a key no row names says so and names what the tool takes.
+static void test_e2set1_keys_not_from_the_chat_are_refused_and_never_read() {
+  size_t nn = 0;
+  const st::NeverRow* never = st::neverRows(nn);
+  for (size_t i = 0; i < nn; ++i) {
+    const std::string k = never[i].key;
+    FakeSettings f;
+    f.held[k].s = "secret-value";
+    for (const std::string& a : {R"({"type":"config","sfxVol":5,")" + k + R"(":"x"})",
+                                 R"({"type":"config","key":")" + k + R"(","value":"x"})",
+                                 R"({"type":"config","key":")" + k + R"("})"}) {
+      const std::string r = setCall(f, a);
+      TEST_ASSERT_TRUE_MESSAGE(has(r, "not applied: " + k + " ("), (a + ": " + r).c_str());
+      TEST_ASSERT_FALSE_MESSAGE(has(r, "secret-value"), r.c_str());
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)f.sets.size(), k.c_str());
+  }
+  FakeSettings f;
+  const std::string r = setCall(f, R"({"type":"config","key":"brandNewKnob","value":1})");
+  TEST_ASSERT_TRUE_MESSAGE(has(r, "not applied: brandNewKnob (not a setting); action keys: "), r.c_str());
+}
+
+// The list is the table's own names and values (the seven knobs the declaration never named among them); a key
+// alone reads its value; a value that does not fit refuses the whole action (no partial write); a You-confirm key
+// rides alone.
+static void test_e2set1_list_read_and_whole_refusals() {
+  FakeSettings f;
+  const std::string list = setCall(f, R"({"type":"config","key":"list"})");
+  size_t n = 0;
+  const st::Row* rows = st::rows(n);
+  for (size_t i = 0; i < n; ++i) TEST_ASSERT_TRUE_MESSAGE(has(list, st::knownName(rows[i])), st::knownName(rows[i]));
+  for (const char* k : {"priority", "attnHoldMs", "ttsProv", "sttProv", "sfxLvlO", "sleepOvr", "brightOvr"})
+    TEST_ASSERT_TRUE_MESSAGE(has(list, std::string(k) + " "), k);
+  TEST_ASSERT_TRUE_MESSAGE(has(list, "sfxVol 0-100, "), list.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(list, "ttsOn true or false*"), list.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(list, "loopDeadline 30-3600$"), list.c_str());
+  TEST_MESSAGE(("settings list: " + std::to_string(list.size()) + " B").c_str());
+  setCall(f, R"({"type":"config","sfxVol":30})");
+  TEST_ASSERT_EQUAL_STRING("sfxVol 30 (0-100)", setCall(f, R"({"config":{"key":"sfxVol"}})").c_str());
+  TEST_ASSERT_EQUAL_STRING("sfxLvlO (0-3)", setCall(f, R"({"type":"config","key":"sfxLvlO"})").c_str());   // none held
+  const size_t sets = f.sets.size();
+  for (const char* bad : {R"({"type":"config","sfxVol":5,"ttsOn":"maybe"})", R"({"type":"config","sfxVol":101})",
+                          R"({"type":"config","devName":"desk!"})", R"({"type":"config","rates":"openai:1:2:3","sfxVol":5})",
+                          R"({"type":"config","posture":"dark","p_0":1})", R"({"type":"config"})"}) {
+    const std::string r = setCall(f, bad);
+    TEST_ASSERT_TRUE_MESSAGE(has(r, "not applied: "), (std::string(bad) + ": " + r).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(sets, f.sets.size(), bad);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)f.proposed.size(), bad);
+  }
+  TEST_ASSERT_TRUE(has(setCall(f, R"({"type":"config","sfxVol":101})"), "not applied: sfxVol (takes 0-100)"));
+  TEST_ASSERT_TRUE(has(setCall(f, R"({"type":"config","rates":"openai:1:2:3","sfxVol":5})"), "(alone in its action)"));
+}
+
+// Every applied change is recorded and told once, in the owner's words; the same value again, a write the store
+// refused and a refused key tell nothing; the protection overrides carry their risk note; a name says when it applies.
+static void test_e2set1_record_and_tell_only_what_changed() {
+  FakeSettings f;
+  TEST_ASSERT_EQUAL_STRING("applied: sfxVol 7", setCall(f, R"({"type":"config","sfxVol":7})").c_str());
+  TEST_ASSERT_EQUAL(1, (int)f.told.size());
+  TEST_ASSERT_EQUAL_STRING("sfxVol set to 7 by the assistant", f.told[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("applied: sfxVol 7", setCall(f, R"({"type":"config","sfxVol":7})").c_str());
+  TEST_ASSERT_EQUAL(1, (int)f.told.size());   // unchanged: nothing recorded, nothing told
+  setCall(f, R"({"type":"config","ledBrightness":40})");
+  TEST_ASSERT_EQUAL_STRING("Brightness set to 40 by the assistant", f.told.back().c_str());   // the page's label
+  TEST_ASSERT_EQUAL(40, f.held["p_1"].i);   // the ring's own brightness (p_1), not a key only the self-test read
+  const std::string risk = setCall(f, R"({"type":"config","sleepOvr":true})");
+  TEST_ASSERT_TRUE_MESSAGE(has(risk, "applied: sleepOvr true") && has(risk, "OVERRIDDEN"), risk.c_str());
+  TEST_ASSERT_TRUE(has(setCall(f, R"({"type":"config","devName":"Desk two"})"), "(after a restart)"));
+  const size_t told = f.told.size();
+  f.refuse = true;
+  TEST_ASSERT_EQUAL_STRING("not applied: sfxVol", setCall(f, R"({"type":"config","sfxVol":9})").c_str());
+  TEST_ASSERT_EQUAL(told, f.told.size());
+  f.refuse = false;
+  setCall(f, R"({"type":"config","ttsOn":true})", orch::Role::Admin, true);   // a routine: refused
+  TEST_ASSERT_EQUAL(told, f.told.size());
+}
+
 // people: the admin manages roles by conversation; a member sees no people tool and cannot call one.
 static void test_people_family_is_admin_only() {
   Device owner;
@@ -590,6 +765,10 @@ int main(int, char**) {
   RUN_TEST(test_device_control_applies_now_and_defers_restart_and_switch);
   RUN_TEST(test_device_control_refuses_a_member);
   RUN_TEST(test_e2spd1_spending_figures_from_the_chat);
+  RUN_TEST(test_e2set1_each_class_for_each_caller);
+  RUN_TEST(test_e2set1_keys_not_from_the_chat_are_refused_and_never_read);
+  RUN_TEST(test_e2set1_list_read_and_whole_refusals);
+  RUN_TEST(test_e2set1_record_and_tell_only_what_changed);
   RUN_TEST(test_an_unknown_device_control_key_is_not_applied_and_the_answer_names_the_keys);
   RUN_TEST(test_device_control_takes_volume_in_key_value_form_and_a_refusal_names_the_keys);
   RUN_TEST(test_people_family_is_admin_only);

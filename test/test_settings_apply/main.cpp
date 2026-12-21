@@ -1,0 +1,323 @@
+// test_settings_apply - the PRODUCT device writer of the settings table (src/agent/settings_apply.cpp, lane E2-SET1),
+// compiled whole on the host over a recording store (the device's store, sound, name, routine and spend seams, each a
+// named slot; test/support/device_fakes stands in for the Arduino core). The class rules, over EVERY row the assistant
+// may change:
+//   - the writer stores it (no row is left without a setter) into a slot of its own (two rows never share one), and
+//     reads back exactly what it stored (the getter and the setter are one pair: an unchanged value is seen as such);
+//   - a provider's dollar limit is never stored by the writer (only /budget's confirmed plan stores it);
+//   - a setter's refusal (a voice provider with no key, a model the provider does not list, a price for a model the
+//     Prices table does not show) is told, and nothing is stored;
+//   - a fresh device (nothing stored) reads nothing for a text row rather than a value the table refuses;
+//   - a confirmed setting (/budget confirm) is stored by the same writer, and currentText reads it back as the page
+//     posts it.
+#include <unity.h>
+
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+#define NIMBUS_ENGINE 2
+#include "../../src/agent/settings_apply.cpp"
+
+namespace fake {
+std::map<std::string, std::string> slots;   // the store: one slot per setter (and key)
+std::vector<std::string> written;           // the slots the last call wrote
+std::vector<std::string> staged;            // the main task's staged settings
+bool keyed = true;                          // a voice provider has a key
+bool full = false;                          // every store write is refused (a full NVS)
+void reset() {
+  slots.clear();
+  written.clear();
+  staged.clear();
+  keyed = true;
+  full = false;
+}
+bool put(const std::string& slot, const std::string& v) {
+  if (full) return false;
+  slots[slot] = v;
+  written.push_back(slot);
+  return true;
+}
+std::string get(const std::string& slot, const char* def = "") {
+  const auto it = slots.find(slot);
+  return it == slots.end() ? def : it->second;
+}
+int geti(const std::string& slot, int def = 0) {
+  const auto it = slots.find(slot);
+  return it == slots.end() ? def : std::atoi(it->second.c_str());
+}
+}  // namespace fake
+
+// ---- the device's modules, as the writer calls them ---------------------------------------------------------------
+namespace agent {
+namespace store {
+#define FAKE_STR(G, S, slot)                                        \
+  String G() { return String(fake::get(slot).c_str()); }            \
+  bool S(const String& v) { return fake::put(slot, v.c_str()); }
+#define FAKE_INT(T, G, S, slot, def)                                 \
+  T G() { return (T)fake::geti(slot, def); }                         \
+  bool S(T v) { return fake::put(slot, std::to_string((long)v)); }
+#define FAKE_BOOL(G, S, slot)                                         \
+  bool G() { return fake::geti(slot) != 0; }                          \
+  bool S(bool v) { return fake::put(slot, v ? "1" : "0"); }
+FAKE_STR(ttsVoice, setTtsVoice, "ttsVoice")
+FAKE_STR(ttsProvider, setTtsProvider, "ttsProv")
+FAKE_STR(sttProvider, setSttProvider, "sttProv")
+FAKE_STR(sfxTheme, setSfxTheme, "sfxTheme")
+FAKE_STR(subPriority, setSubPriority, "subPrio")
+FAKE_STR(customModel, setCustomModel, "custModel")
+FAKE_STR(deviceTz, setDeviceTz, "devTz")
+FAKE_STR(dayStarts, setDayStarts, "dayStart")
+FAKE_STR(theme, setTheme, "theme")
+FAKE_BOOL(ttsEnabled, setTtsEnabled, "ttsOn")
+FAKE_BOOL(midTurnFailover, setMidTurnFailover, "midFail")
+FAKE_BOOL(orchTrace, setOrchTrace, "orchTrace")
+FAKE_BOOL(sleepOvr, setSleepOvr, "sleepOvr")
+FAKE_BOOL(brightOvr, setBrightOvr, "brightOvr")
+FAKE_BOOL(tftFlip, setTftFlip, "scrFlip")
+FAKE_BOOL(lowBattRing, setLowBattRing, "lbRing")
+FAKE_BOOL(lowBattSaver, setLowBattSaver, "lbSaver")
+FAKE_INT(uint8_t, sfxVolume, setSfxVolume, "sfxVol", 50)
+FAKE_INT(uint8_t, sfxLevelNotif, setSfxLevelNotif, "sfxLvlN", 0)
+FAKE_INT(uint8_t, sfxLevelOrch, setSfxLevelOrch, "sfxLvlO", 2)
+FAKE_INT(uint16_t, saverMin, setSaverMin, "saverMin", 5)
+FAKE_INT(int, orchLoopRounds, setOrchLoopRounds, "loopRounds", 8)
+FAKE_INT(int, capProbe, setCapProbe, "capProbe", 1)
+FAKE_INT(int, capProbeHours, setCapProbeHours, "capProbeH", 24)
+FAKE_INT(int, orchLoopDeadlineS, setOrchLoopDeadlineS, "loopDeadline", 600)
+String orchModel(const String& p) { return String(fake::get("orchM_" + p.std()).c_str()); }
+String subModel(const String& p) { return String(fake::get("subM_" + p.std()).c_str()); }
+bool setOrchModel(const String& p, const String& v) { return fake::put("orchM_" + p.std(), v.c_str()); }
+bool setSubModel(const String& p, const String& v) { return fake::put("subM_" + p.std(), v.c_str()); }
+bool hasCumuloKey() { return fake::keyed; }
+bool providerHasKey(const String&) { return fake::keyed; }
+nimbus::orch::tx::EngineSettings e2Settings() {
+  namespace tx = nimbus::orch::tx;
+  tx::EngineSettings e;
+  e.recentTokens = (uint32_t)fake::geti(tx::kSettingRecentTokens, (int)e.recentTokens);
+  e.summaryTokens = (uint32_t)fake::geti(tx::kSettingSummaryTokens, (int)e.summaryTokens);
+  e.maxRounds = (uint16_t)fake::geti(tx::kSettingMaxRounds, e.maxRounds);
+  e.hardTimeS = (uint32_t)fake::geti(tx::kSettingHardTimeS, (int)e.hardTimeS);
+  e.cacheMin = (uint16_t)fake::geti(tx::kSettingCacheMin, e.cacheMin);
+  e.photosInView = (uint16_t)fake::geti(tx::kSettingPhotosInView, e.photosInView);
+  e.suggest = fake::geti(tx::kSettingSuggest, 1) != 0;
+  return e;
+}
+bool setE2Setting(const String& field, int32_t v) { return fake::put(field.c_str(), std::to_string(v)); }
+std::string editableModels(const String&) { return "gpt-x,gpt-y"; }
+nimbus::orch::RateEdit setModelRate(const String& p, const char* model, const nimbus::orch::ModelRate& price, bool) {
+  return fake::put("mrate:" + p.std() + ":" + model, std::to_string(price.microIn)) ? nimbus::orch::RateEdit::Ok
+                                                                                    : nimbus::orch::RateEdit::WriteFailed;
+}
+bool setProviderRates(const String& p, uint32_t in, uint32_t, uint32_t) { return fake::put("rates:" + p.std(), std::to_string(in)); }
+nimbus::orch::SelectableSources modelSources(const String&, std::string&) {
+  nimbus::orch::SelectableSources s;
+  s.coldStart = "gpt-x,gpt-y";
+  return s;
+}
+String modelChoices(const String&) { return String("gpt-x,gpt-y"); }
+String roleDefaultModel(const String&, nimbus::orch::DefaultRole) { return String("gpt-x"); }
+}  // namespace store
+namespace spend {
+Figures figures() {
+  Figures f;
+  f.loaded = true;
+  f.dailyWarn = (uint64_t)fake::geti("dailyWarn") * 10000ULL;
+  f.monthWarn = (uint64_t)fake::geti("monthWarn") * 10000ULL;
+  f.dayCap = (uint64_t)fake::geti("dailyCap") * 10000ULL;
+  f.monthCap = (uint64_t)fake::geti("spendCeil") * 10000ULL;
+  return f;
+}
+bool setDailyWarnMicro(uint64_t m) { return fake::put("dailyWarn", std::to_string(m / 10000ULL)); }
+bool setMonthWarnMicro(uint64_t m) { return fake::put("monthWarn", std::to_string(m / 10000ULL)); }
+bool setDayCapMicro(uint64_t m) { return fake::put("dailyCap", std::to_string(m / 10000ULL)); }
+bool setLimitMicro(uint64_t m) { return fake::put("spendCeil", std::to_string(m / 10000ULL)); }
+}  // namespace spend
+namespace loops {
+void stageWebMutation(const String& json) { fake::staged.push_back(json.c_str()); }
+}  // namespace loops
+namespace settings {
+// The main task's config (the web surface's staging, src/net/webui.cpp): what was staged is what is in force.
+bool stageMain(nimbus::orch::settings::Id, const std::string& key, int32_t v) {
+  fake::staged.push_back(key);
+  return fake::put("main:" + key, std::to_string(v));
+}
+bool mainValue(nimbus::orch::settings::Id id, const std::string& key, int32_t& out) {
+  if (id != nimbus::orch::settings::Id::Param && id != nimbus::orch::settings::Id::Profile) return false;
+  const auto it = fake::slots.find("main:" + key);
+  if (it == fake::slots.end()) return false;
+  out = std::atoi(it->second.c_str());
+  return true;
+}
+}  // namespace settings
+}  // namespace agent
+namespace sfx {
+void refreshConfig() {}
+}  // namespace sfx
+namespace nimbus {
+namespace sys {
+String deviceName() { return String(fake::get("devName").c_str()); }
+String saveDeviceName(const String& raw) {
+  fake::put("devName", raw.c_str());
+  return raw;
+}
+SaveScope::SaveScope() : since_(0), sinceFile_(0), task_(0) {}
+bool SaveScope::failed() const { return fake::full; }
+}  // namespace sys
+}  // namespace nimbus
+
+namespace st = nimbus::orch::settings;
+
+void setUp() { fake::reset(); }
+void tearDown() {}
+
+namespace {
+
+std::string nameOf(const st::Row& r) {
+  if (!(r.flags & st::kPrefix)) return r.key;
+  return std::string(r.key) + (r.id == st::Id::ParamClear ? "1" : "openai");
+}
+
+// A value that fits the row, as the page posts it (low or high).
+std::string fittingText(const st::Row& r, bool high) {
+  int32_t lo = 0, hi = 0;
+  st::rangeOf(r, nameOf(r), lo, hi);
+  if (r.kind == st::Kind::Bool) return (high ? hi : lo) ? "1" : "0";
+  if (r.kind == st::Kind::Int || r.kind == st::Kind::Param)
+    return std::to_string(high ? hi : (r.check == st::Check::Cap ? 100 : lo == 0 && hi > 0 ? 1 : lo));
+  if (r.kind == st::Kind::Choice) {
+    const std::string c(r.choices);
+    return high ? c.substr(c.rfind('|') + 1) : c.substr(0, c.find('|'));
+  }
+  static const std::map<st::Check, std::pair<std::string, std::string>> kText = {
+      {st::Check::None, {"desk one", "desk two"}},
+      {st::Check::DevName, {"Desk one", "Desk two"}},
+      {st::Check::Tz, {"GMT0BST,M3.5.0/1,M10.5.0/2", "UTC0"}},
+      {st::Check::DayStart, {"05:00", "06:00"}},
+      {st::Check::Theme, {"teal", "teal"}},
+      {st::Check::Priority, {"openai,mistral", "mistral"}},
+      {st::Check::Rates, {"openai:1:2:3", "openai:1:2:4"}},
+      {st::Check::ModelRate, {"openai:1:2:gpt-x", "openai:3:4:gpt-y"}},
+      {st::Check::ProviderCents, {"openai:500", "openai:900"}},
+      {st::Check::ModelPick, {"gpt-x", "gpt-y"}},
+      {st::Check::VoiceProv, {"openai", "mistral"}}};
+  if (r.check == st::Check::ModelRate && std::string(r.key) == "mrate2")
+    return high ? "openai:3:4:5:6:7:gpt-y" : "openai:1:2:3:4:5:gpt-x";
+  const auto& t = kText.at(r.check);
+  return high ? t.second : t.first;
+}
+
+std::string writerKey(const st::Row& r) { return (r.flags & st::kPrefix) ? nameOf(r) : std::string(r.key); }
+
+// A row whose value the writer does not read back (an action, a price, a provider's limit).
+bool unread(const st::Row& r) {
+  return r.id == st::Id::ClockSync || r.id == st::Id::RevertOverrides || r.id == st::Id::ParamClear ||
+         r.id == st::Id::Rates || r.id == st::Id::ModelRate || r.id == st::Id::ProviderLimit;
+}
+
+}  // namespace
+
+// Every row: stored into a slot of its own, read back as stored; no row is left unmapped; a provider's dollar limit is
+// never stored here.
+static void test_every_row_has_one_setter_and_reads_back_what_it_stored() {
+  size_t n = 0;
+  const st::Row* rows = st::rows(n);
+  const st::Writer w = agent::settings::deviceWriter();
+  std::map<std::string, std::string> owner;   // slot -> the row (writer key) that wrote it
+  for (size_t i = 0; i < n; ++i) {
+    const st::Row& r = rows[i];
+    const std::string key = writerKey(r);
+    for (bool high : {false, true}) {
+      st::Value v;
+      TEST_ASSERT_EQUAL_MESSAGE(int(st::Fault::None), int(st::fromText(r, key, fittingText(r, high).c_str(), v)), key.c_str());
+      fake::written.clear();
+      std::string err;
+      const bool stored = w.set(r.id, key, v, err);
+      if (r.id == st::Id::ProviderLimit) {
+        TEST_ASSERT_FALSE_MESSAGE(stored, key.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(0, (int)fake::written.size(), key.c_str());
+        continue;
+      }
+      TEST_ASSERT_TRUE_MESSAGE(stored, (key + ": " + err).c_str());
+      TEST_ASSERT_FALSE_MESSAGE(fake::written.empty(), (key + ": no slot written").c_str());
+      // mrate is the page's older field of mrate2's setting (one model price): one setting, one slot.
+      const std::string setting = key == "mrate" ? std::string("mrate2") : key;
+      for (const std::string& slot : fake::written) {
+        const auto it = owner.emplace(slot, setting).first;
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(setting.c_str(), it->second.c_str(), ("slot " + slot + " shared").c_str());
+      }
+      if (unread(r)) continue;
+      st::Value back;
+      TEST_ASSERT_TRUE_MESSAGE(w.get(r.id, key, back), key.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(v.i, back.i, key.c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(v.s.c_str(), back.s.c_str(), key.c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(fittingText(r, high).c_str(), agent::settings::currentText(key).c_str(), key.c_str());
+    }
+  }
+}
+
+// A setter's own refusal is told and stores nothing; a full store is "not saved" for every row.
+static void test_a_refused_write_stores_nothing() {
+  const st::Writer w = agent::settings::deviceWriter();
+  std::string err;
+  st::Value v;
+  fake::keyed = false;   // no key for the voice provider: refused (the page's rule)
+  TEST_ASSERT_EQUAL(int(st::Fault::None), int(st::fromText(*st::find("ttsProv"), "ttsProv", "openai", v)));
+  TEST_ASSERT_FALSE(w.set(st::Id::TtsProv, "ttsProv", v, err));
+  TEST_ASSERT_FALSE(err.empty());
+  TEST_ASSERT_TRUE(fake::slots.empty());
+  err.clear();
+  v.s = "not-listed";   // a model the provider does not list: refused with the allowed ones
+  TEST_ASSERT_FALSE(w.set(st::Id::HeadModel, "orchM_openai", v, err));
+  TEST_ASSERT_TRUE_MESSAGE(err.find("gpt-x") != std::string::npos, err.c_str());
+  err.clear();
+  v.s = "openai:1:2:gpt-z";   // a price for a model the Prices table does not show
+  TEST_ASSERT_FALSE(w.set(st::Id::ModelRate, "mrate", v, err));
+  TEST_ASSERT_TRUE(fake::slots.empty());
+  fake::keyed = true;
+  fake::full = true;
+  size_t n = 0;
+  const st::Row* rows = st::rows(n);
+  for (size_t i = 0; i < n; ++i) {
+    // A value other than the one in force (an equal one is Unchanged: nothing to write).
+    st::Value x, now;
+    const bool held = w.get(rows[i].id, writerKey(rows[i]), now);
+    st::fromText(rows[i], writerKey(rows[i]), fittingText(rows[i], true).c_str(), x);
+    if (held && x.i == now.i && x.s == now.s)
+      st::fromText(rows[i], writerKey(rows[i]), fittingText(rows[i], false).c_str(), x);
+    std::string e;
+    TEST_ASSERT_EQUAL_MESSAGE(int(st::Outcome::NotSaved), int(st::write(rows[i], writerKey(rows[i]), x, w, e)),
+                              writerKey(rows[i]).c_str());
+  }
+}
+
+// A fresh device: nothing stored. Every row reads either its built-in value or nothing (never a value its own row
+// refuses), and the first change is written.
+static void test_a_fresh_device_reads_defaults_and_takes_the_first_change() {
+  const st::Writer w = agent::settings::deviceWriter();
+  size_t n = 0;
+  const st::Row* rows = st::rows(n);
+  for (size_t i = 0; i < n; ++i) {
+    st::Value v;
+    if (!w.get(rows[i].id, writerKey(rows[i]), v)) continue;
+    if (rows[i].kind == st::Kind::Text || rows[i].kind == st::Kind::Choice) continue;   // read through the row
+    int32_t lo = 0, hi = 0;
+    st::rangeOf(rows[i], writerKey(rows[i]), lo, hi);
+    TEST_ASSERT_TRUE_MESSAGE(v.i >= lo && v.i <= hi, writerKey(rows[i]).c_str());
+  }
+  TEST_ASSERT_EQUAL_STRING("", agent::settings::currentText("rates").c_str());   // a price is never read back
+  TEST_ASSERT_TRUE(agent::settings::applyConfirmed("loopDeadline", "120"));
+  TEST_ASSERT_EQUAL_STRING("120", agent::settings::currentText("loopDeadline").c_str());
+  TEST_ASSERT_FALSE(agent::settings::applyConfirmed("loopDeadline", "12"));   // out of range: never stored
+  TEST_ASSERT_FALSE(agent::settings::applyConfirmed("tgToken", "x"));         // no row: never stored
+  TEST_ASSERT_EQUAL_STRING("120", agent::settings::currentText("loopDeadline").c_str());
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_every_row_has_one_setter_and_reads_back_what_it_stored);
+  RUN_TEST(test_a_refused_write_stores_nothing);
+  RUN_TEST(test_a_fresh_device_reads_defaults_and_takes_the_first_change);
+  return UNITY_END();
+}

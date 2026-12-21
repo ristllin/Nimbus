@@ -119,15 +119,19 @@ bool getDevice(Id id, const std::string& key, Value& out) {
     case Id::LbSaver:   return intValue(store::lowBattSaver() ? 1 : 0, out);
     case Id::Theme:     return textValue(key, store::theme(), out);
     default: {
+      // The main task's config (a battery mode, a param), read the way the page posts it (a choice's name too), or
+      // an action (nothing to compare).
       int32_t v = 0;
-      if (!mainValue(id, key, v)) return false;   // the main task's config, or an action (nothing to compare)
-      return intValue(v, out);
+      return mainValue(id, key, v) && textValue(key, String(v), out);
     }
   }
 }
 
 bool get(Id id, const std::string& key, Value& out) {
-  return getVoice(id, key, out) || getAssistant(id, key, out) || getDevice(id, key, out);
+  if (!(getVoice(id, key, out) || getAssistant(id, key, out) || getDevice(id, key, out))) return false;
+  // A choice held as a number (the cache lifetime, the capability probe) reads with its name, as the page posts it.
+  const os::Row* r = os::find(key);
+  return !(r && r->kind == os::Kind::Choice && out.s.empty()) || textValue(key, String(out.i), out);
 }
 
 // ---- writes ----

@@ -370,9 +370,13 @@ inline nimbus::orch::ToolResult settingsControl(ArduinoJson::JsonObjectConst cfg
     if (!out.empty()) out += '\n';
     out += run.whole ? tr::kControlNotApplied + s.key + settingsctl::refusalWords(s) : settingsctl::line(s, chat, c);
   }
-  if (run.whole)
-    return nimbus::orch::ToolResult::fail(out.empty() ? tr::kControlNotApplied + std::string(tr::kControlKeys) + controlKeys()
-                                                      : out);
+  if (run.whole) {
+    // E2-BFIX4: a key that is no setting, or no key at all, is answered with what the tool takes.
+    bool unknown = run.steps.empty();
+    for (const st::Step& s : run.steps) unknown = unknown || s.refusal == st::Refusal::Unknown;
+    if (unknown) out += (out.empty() ? std::string(tr::kControlNotApplied) : std::string()) + tr::kControlKeys + controlKeys();
+    return nimbus::orch::ToolResult::fail(out);
+  }
   return nimbus::orch::ToolResult::ok(out);
 }
 
