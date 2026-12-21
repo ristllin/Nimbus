@@ -189,7 +189,9 @@ void test_pho1_the_photo_budget_is_one_setting_on_both_surfaces() {
   pins("src/agent/orchestrator_common.cpp",
        {"store::setE2Setting(nimbus::orch::tx::kSettingPhotosInView, (int32_t)va.photosInView)"});
   pins("src/hw/selftest.cpp", {"o += \",\\\"photosInView\\\":\"; o += (int)e2.photosInView;"});
-  pins("lib/harness/include/nimbus/harness/plain/chat_binding.h", {"v.earlierCount = d_.e2Settings().photosInView;"});
+  // The arithmetic is plain/photo_caps.h withPhotoBudget's (photo_budget_tests runs it); the binding feeds it the setting.
+  pins("lib/harness/include/nimbus/harness/plain/chat_binding.h",
+       {"return withPhotoBudget(d_.viewCapacity, d_.e2Settings().photosInView);"});
 }
 
 void test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces() {
