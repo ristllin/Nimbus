@@ -310,4 +310,14 @@ DeviceOutcome applyDeviceAction(const std::string& json, const nimbus::orch::Pri
   return out;
 }
 
+std::string riskNoteOf(bool sleep, bool on) {
+  ValidatedAction ex;
+  (sleep ? ex.hasSleepOvr : ex.hasBrightOvr) = true;
+  (sleep ? ex.sleepOvr : ex.brightOvr) = on;
+  std::string note;
+  DeviceOutcome unused;
+  describeRiskKnobs(ex, &note, unused);
+  return note;
+}
+
 }  // namespace agent

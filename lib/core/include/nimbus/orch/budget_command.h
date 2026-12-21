@@ -139,7 +139,14 @@ bool runsWhilePaused(const std::string& text);
 
 // Profile (lane RB-BG): "/budget profile [tiny|small|medium|large|full]", target "" (show) or
 // the profile's slug.
-enum class BudgetVerb : uint8_t { Show, Set, Off, Confirm, Cancel, Help, Error, Profile };
+enum class BudgetVerb : uint8_t {
+  Show, Set, Off, Confirm, Cancel, Help, Error, Profile,
+#if NIMBUS_SPEND_FIGURES
+  // Lane E2-SET1: a You-confirm setting the assistant asked for (a price, the turn time limit): never parsed from
+  // typed text; target is its key (nimbus/orch/settings_table.h), value its text as the page posts it.
+  Setting,
+#endif
+};
 
 struct BudgetRequest {
   BudgetVerb  verb = BudgetVerb::Error;
@@ -147,6 +154,10 @@ struct BudgetRequest {
   uint64_t    micro = 0;   // Set: the new limit
   bool        force = false;
   std::string error;       // Error: what was wrong, in plain words
+#if NIMBUS_SPEND_FIGURES
+  std::string value;       // Setting: the new value's text
+  std::string from;        // Setting: the value in force when planned ("" = none read), so a change meanwhile shows
+#endif
 };
 
 // The arguments after "/budget": "" -> Show; "confirm", "cancel", "help"; "profile [<name>]"

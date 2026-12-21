@@ -64,6 +64,10 @@ bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro);
 // A figure the assistant changed at once (`what`: the change record's line): the device log, the Usage page's
 // record and one device line to the owner in that chat.
 void noteAssistantChange(const String& chatId, const std::string& what);
+// Lane E2-SET1: the assistant asked for a You-confirm setting (nimbus/orch/settings_table.h: a provider's dollar limit
+// "prov:cents", a price, the turn time limit), `value` as the page posts it: the same proposal, window and confirm as a
+// cap. Whether the device's line went out.
+bool proposeSetting(const String& chatId, const std::string& key, const std::string& value);
 #endif
 
 // The newest 3 applied changes for the Usage page, newest first:

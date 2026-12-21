@@ -66,6 +66,10 @@ struct DeviceApplyDeps {
   std::function<void(const std::string& chatId, const std::string& text)> captureAssistant;
 };
 
+// The owner-visible note of a protection override (`sleep`: the low-battery sleep, else the ring's heat cap) turned on
+// or off: the reply carries it whatever the model says (engine 1's applier and engine 2's settings path, E2-SET1).
+std::string riskNoteOf(bool sleep, bool on);
+
 // What one device element did.
 struct DeviceOutcome {
   std::string summary;      // the token(s): "cfg ", "reboot-refused(scheduled) ", ...

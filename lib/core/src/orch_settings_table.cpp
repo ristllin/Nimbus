@@ -376,6 +376,81 @@ bool parseProviderCents(const std::string& text, std::string& prov, uint64_t& ce
   return cents <= (uint64_t)kCentsMax;
 }
 
+namespace {
+
+// "$3.00 in and $15.00 out per million tokens" (micro-USD per million tokens).
+std::string perMillion(uint64_t in, uint64_t out) {
+  return formatUsd(in) + " in and " + formatUsd(out) + " out per million tokens";
+}
+
+bool modelRateWords(const std::string& key, const std::string& value, std::string& what, std::string& to) {
+  ModelRateField f;
+  if (!parseModelRateField(value, f, key == "mrate2")) return false;
+  what = "the price of " + f.model + " (" + f.prov + ")";
+  const bool cache = f.microCacheR || f.microCacheW5m || f.microCacheW1h;
+  if (!f.microIn && !f.microOut && !cache) {
+    to = "the built-in price";   // all zero clears the owner's price
+    return true;
+  }
+  to = perMillion(f.microIn, f.microOut);
+  if (cache)
+    to += ", cache reads " + formatUsd(f.microCacheR) + " and cache writes " + formatUsd(f.microCacheW5m) + " (5 minutes) or " +
+          formatUsd(f.microCacheW1h) + " (1 hour)";
+  return true;
+}
+
+}  // namespace
+
+bool confirmWords(const std::string& key, const std::string& value, std::string& what, std::string& to) {
+  std::string prov;
+  uint32_t in = 0, out = 0, calls = 0;
+  if (key == "mrate" || key == "mrate2") return modelRateWords(key, value, what, to);
+  if (key == "rates" && parseProviderRates(value, prov, in, out, calls)) {
+    what = "the price of other " + prov + " models";
+    to = perMillion(in * 10000ULL, out * 10000ULL) + ", " + formatUsd(calls * 10000ULL) + " per thousand calls";
+    return true;
+  }
+  int32_t s = 0;
+  if (key == "loopDeadline" && parseInt(value.c_str(), s)) {
+    what = "the time limit of one turn";
+    to = std::to_string(s) + " seconds";
+    return true;
+  }
+  return false;
+}
+
+std::string changeRecord(const Row& r, const std::string& key, const Value& v) {
+  const int p = paramIndex(r, key);
+  const std::string name = p >= 0 ? std::string(paramLabel(Param(p))) : std::string(knownName(r));
+  const std::string value = r.kind == K::Bool   ? (v.i ? "on" : "off")
+                            : r.kind == K::Text ? (v.s.empty() ? std::string("none") : "\"" + v.s + "\"")
+                            : r.kind == K::Choice ? v.s
+                                                  : std::to_string(v.i);
+  return name + " set to " + value + " by the assistant";
+}
+
+std::string valueText(const Row& r, const Value& v) {
+  if (r.kind == K::Text) return v.s;
+  if (r.kind == K::Choice) return v.s;
+  return std::to_string(v.i);
+}
+
+bool allOpen(ArduinoJson::JsonObjectConst cfg) {
+  if (cfg["key"].is<const char*>()) {
+    if (cfg["value"].isNull()) return true;   // a read
+    const Row* r = find(cfg["key"].as<const char*>());
+    return r && r->cls == C::Open;
+  }
+  bool any = false;
+  for (ArduinoJson::JsonPairConst kv : cfg) {
+    if (std::strcmp(kv.key().c_str(), "type") == 0) continue;
+    const Row* r = find(kv.key().c_str());
+    if (!r || r->cls != C::Open) return false;
+    any = true;
+  }
+  return any;
+}
+
 bool loosens(const Row& r, const Value& now, const Value& next) {
   if (r.cls != C::Confirm || sameValue(r, now, next)) return false;
   switch (r.tighten) {

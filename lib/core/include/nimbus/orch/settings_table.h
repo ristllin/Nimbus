@@ -130,6 +130,21 @@ bool parseProviderRates(const std::string& text, std::string& prov, uint32_t& in
 // "prov:cents", a provider /budget takes, cents all digits.
 bool parseProviderCents(const std::string& text, std::string& prov, uint64_t& cents);
 
+// The owner's words for a You-confirm change the assistant asked for (the device's proposal, the applied line and the
+// change record, lib/core/src/orch_budget_text.cpp): `what` the setting ("the price of gpt-x (openai)"), `to` the value
+// ("$3.00 in and $15.00 out per million tokens"). False for a key or a value no You-confirm row reads.
+bool confirmWords(const std::string& key, const std::string& value, std::string& what, std::string& to);
+// The owner's line for a change the assistant applied (the change record and the device line, E2-SPD1's
+// noteAssistantChange): "<setting> set to <value> by the assistant" (a param by its page label).
+std::string changeRecord(const Row& r, const std::string& key, const Value& v);
+// A value as the page posts it (fromText reads it back): a Choice's name, a Bool's 1 or 0, a number, the text.
+std::string valueText(const Row& r, const Value& v);
+
+// Whether every key of a config object (its "type" aside; the {"key","value"} form by its key) is an Open row: the
+// rails read it as ambient (a routine, and a turn after outside content, may run it). A key alone (a read) is ambient;
+// an empty object or any other key is a setting (fail closed).
+bool allOpen(ArduinoJson::JsonObjectConst cfg);
+
 // Who asks. owner: the owner's principal (a member, a guest or the LAN is not). unattended: a routine, a wakeup, a
 // sub-agent report or another automatic turn. outside: the turn read outside content (a web page, a file, a
 // forwarded message) before this call. group: a group chat. voice: the message was a voice note. chat: the turn's

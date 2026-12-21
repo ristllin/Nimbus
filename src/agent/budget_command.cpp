@@ -16,6 +16,9 @@
 #include "store.h"
 #include "telegram.h"   // turnIsVoiceNote: a voice note changes nothing (E2-SPD1)
 #include "device_notice.h"   // orchestrator::tellChat: the owner sees the device's own words (E2-SPD1)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "settings_apply.h"   // a confirmed setting is stored by the one writer (lane E2-SET1)
+#endif
 #include "../sys/agent_log.h"
 #include "../sys/psram_static.h"   // the state lives in PSRAM
 
@@ -225,6 +228,9 @@ bool storeProviderCents(const std::string& provider, uint64_t cents) {
 }
 
 bool apply(const BudgetPlan& p) {
+#if NIMBUS_SPEND_FIGURES
+  if (p.req.verb == BudgetVerb::Setting) return agent::settings::applyConfirmed(p.req.target, p.req.value);   // E2-SET1
+#endif
   if (p.overall) return agent::spend::setLimitMicro(p.toMicro);
 #if NIMBUS_SPEND_FIGURES
   if (nimbus::orch::isDay(p)) return agent::spend::setDayCapMicro(p.toMicro);   // lane E2-SPD1
@@ -235,6 +241,9 @@ bool apply(const BudgetPlan& p) {
 // Whether the state after the change is the one the reply is about to state: the limit
 // read back, and the pauses as planned (a full cap table or ledger can drop a limit).
 bool landedAsPlanned(const BudgetPlan& p) {
+#if NIMBUS_SPEND_FIGURES
+  if (p.req.verb == BudgetVerb::Setting) return true;   // a setting moves no limit (it was read back as it stored)
+#endif
   const LimitsView after = view();
   if (after.frozen != p.overallFrozenAfter) return false;
   if (p.overall) return after.active && after.limitMicro == p.toMicro;
@@ -277,7 +286,12 @@ Reply confirm(const String& chat, int64_t msgDate) {
   // overwritten blind, the bounds hold against the limit as it is now, and it applies
   // only when it states exactly what the owner was shown.
   const LimitsView v = view();
-  const BudgetPlan p = nimbus::orch::planBudgetChange(shown.req, v);
+  BudgetRequest now = shown.req;
+#if NIMBUS_SPEND_FIGURES
+  // A setting is re-planned on its value now (E2-SET1): changed meanwhile (the web page), it is never overwritten blind.
+  if (now.verb == BudgetVerb::Setting) now.from = agent::settings::currentText(now.target);
+#endif
+  const BudgetPlan p = nimbus::orch::planBudgetChange(now, v);
   if (!nimbus::orch::samePlannedEffect(shown, p)) {
     markFailed(chat);
     alogf("budget: a confirmed change no longer matched its proposal - nothing changed");
@@ -384,7 +398,9 @@ bool changeAllowed(const String& chatId) {
   return nimbus::orch::spendChangeAllowed(chatId.c_str(), spoken);
 }
 
-bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro) {
+namespace {
+// The assistant's request, planned, sent to the owner in the device's words and (once sent) waiting for his confirm.
+bool proposeRequest(const String& chatId, const BudgetRequest& req) {
   const int64_t sentAt = (int64_t)time(nullptr);
   const std::string late = nimbus::orch::budgetTimingRefusal(sentAt, 0);   // no clock: refused
   const LimitsView v = view();
@@ -395,7 +411,7 @@ bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro) {
       return false;
     }
   }
-  const BudgetPlan p = nimbus::orch::planBudgetChange(nimbus::orch::assistantCapRequest(day, micro), v);
+  const BudgetPlan p = nimbus::orch::planBudgetChange(req, v);
   // The owner sees the device's own words (the change, its effect, the 2-minute window), never only the model's; the
   // change waits for his confirm only once they went out.
   const bool sent = orchestrator::tellChat(chatId, String((late.empty() ? nimbus::orch::proposalText(p, v) : late).c_str()));
@@ -404,6 +420,29 @@ bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro) {
     nimbus::orch::offerAssistantCap(g_st.confirm, chatId.c_str(), p, sent, nowMs(), sentAt);
   }
   return sent;
+}
+}  // namespace
+
+bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro) {
+  return proposeRequest(chatId, nimbus::orch::assistantCapRequest(day, micro));
+}
+
+bool proposeSetting(const String& chatId, const std::string& key, const std::string& value) {
+  BudgetRequest req;
+  std::string prov;
+  uint64_t cents = 0;
+  if (key == "budget") {   // a provider's dollar limit: /budget <provider> <amount>'s own plan
+    if (!nimbus::orch::settings::parseProviderCents(value, prov, cents)) return false;
+    req.verb = cents ? BudgetVerb::Set : BudgetVerb::Off;
+    req.target = prov;
+    req.micro = cents * 10000ULL;
+  } else {
+    req.verb = BudgetVerb::Setting;
+    req.target = key;
+    req.value = value;
+    req.from = agent::settings::currentText(key);
+  }
+  return proposeRequest(chatId, req);
 }
 
 void noteAssistantChange(const String& chatId, const std::string& what) {

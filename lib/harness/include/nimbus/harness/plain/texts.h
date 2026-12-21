@@ -287,7 +287,7 @@ inline constexpr ToolDecl kBehindMore[] = {
     {"device.control",
      "Change the device now, one action: config (settings, e.g. volume sfxVol 0-100), led, lights, tts. reboot and "
      "orch_model (switch the main model) run after this reply.",
-     R"({"type":"object","properties":{"action":{"type":"object","description":"type config: sfxVol 0-100, ttsOn true|false (voice replies), ttsVoice, ledBrightness, sfxTheme, sfxLvlN, posture dark|calm|full, profile, theme, devName, cacheMin 5|60 (cache minutes), photosInView 2-6 (earlier photos as images), suggest true|false (daily setting tips), dailyWarn monthWarn (0 built-in) dailyCap spendCeil (0 none), USD cents, alone; led: mode solid|spinner|pulse|flash|rainbow|off, r, g, b, brightness; lights: value full|off; tts: text; reboot; orch_model: provider, model"}},"required":["action"]})",
+     R"({"type":"object","properties":{"action":{"type":"object","description":"type config: sfxVol 0-100, ttsOn true|false (voice replies), posture dark|calm|full, theme; any setting as key, value (key list: every setting with its values; key alone: its value); dailyWarn monthWarn (0 built-in) dailyCap spendCeil (0 none), USD cents, alone; led: mode solid|spinner|pulse|flash|rainbow|off, r, g, b, brightness; lights: value full|off; tts: text; reboot; orch_model: provider, model"}},"required":["action"]})",
      nullptr},
     // E2-Z6 G38 (PC-0381): engine 1's memory.update, memory.pin, memory.delete and archive restore, one tool.
     {"memory.edit",
@@ -704,6 +704,25 @@ inline constexpr char kControlKeys[] = "; action keys: ";
 // Lane E2-SPD1 (PC-0681): a cap's raise or removal through device_control is the owner's to confirm: the device sent
 // him its proposal (src/agent/tools_plain_device.h spendFigure).
 inline constexpr char kSpendSent[] = " (sent to the owner)";
+// Lane E2-SET1 (PC-0690): device_control's settings (nimbus/orch/settings_table.h). Why a setting is not applied, in
+// a few words after its key, and the setting list's words (the keys, kinds and ranges come from the table itself).
+inline constexpr char kSetNotSetting[] = " (not a setting)";
+inline constexpr char kSetPageOnly[] = " (the owner's page only: ";
+inline constexpr char kSetNoPage[] = " (not from the chat: no page control)";
+inline constexpr char kSetWhyKeys[] = "keys", kSetWhyPeople[] = "who may talk", kSetWhyDirective[] = "the directive",
+                      kSetWhyRouting[] = "routing", kSetWhySecurity[] = "security", kSetWhyModeration[] = "moderation",
+                      kSetWhyUpdates[] = "updates", kSetWhyErase[] = "erasing", kSetWhyBattery[] = "battery safety",
+                      kSetWhyHardware[] = "hardware setup", kSetWhyMode[] = "device mode",
+                      kSetWhyNoEffect[] = "no effect here";
+inline constexpr char kSetOwnerChat[] = " (the owner's own chat only)";
+inline constexpr char kSetOwnerWrites[] = " (only in a message the owner writes)";
+inline constexpr char kSetSpoken[] = " (not from a voice message)";
+inline constexpr char kSetAlone[] = " (alone in its action)";
+inline constexpr char kSetTakes[] = " (takes ";
+inline constexpr char kSetBool[] = "true or false", kSetText[] = "text up to ", kSetValid[] = "what the web page takes";
+inline constexpr char kSetRestart[] = " (after a restart)";
+inline constexpr char kSetList[] = "settings (* the owner writing, $ the owner confirms): ";
+inline constexpr char kSetListKey[] = "list", kSetProvider[] = "<provider>";
 }  // namespace tool_results
 namespace probe {
 // Lane E2-R8a (router design section 3.3): the custom endpoint's verify asks once whether it takes a tool

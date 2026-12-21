@@ -19,6 +19,12 @@ nimbus::orch::settings::Writer deviceWriter();
 bool stageMain(nimbus::orch::settings::Id id, const std::string& key, int32_t v);
 bool mainValue(nimbus::orch::settings::Id id, const std::string& key, int32_t& out);
 
+// A You-confirm setting the owner confirmed (/budget confirm, src/agent/budget_command.cpp): `text` as the page posts
+// it, read and stored by the table's rules. False when it does not read or did not store.
+bool applyConfirmed(const std::string& key, const std::string& text);
+// The value in force as the page posts it ("" when none is read: an action, a price).
+std::string currentText(const std::string& key);
+
 // The model pick check the page and the assistant share: "" when `model` may be `provider`'s head (`head`) or
 // sub-agent model, else the sentence that names the allowed values.
 std::string modelPickRefusal(const std::string& provider, bool head, const std::string& model);

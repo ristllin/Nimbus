@@ -17,6 +17,7 @@
 #include "../sys/config_nvs.h"   // deviceName, saveDeviceName
 #include "loops_subsystem.h"   // stageWebMutation (the time zone's rebase)
 #include "model_pick.h"        // the model save rule (CUM-530)
+#include "nimbus/orch/budget_command.h"   // the spending figures by key (E2-SPD1)
 #include "nimbus/orch/model_ledger.h"     // parseModelRateField, editableHas, usageModelKey
 #include "nimbus/orch/model_choices.h"   // effectiveModelChoices
 #include "nimbus/orch/model_key.h"       // usageModelKey, kModelKeyCap
@@ -71,6 +72,7 @@ bool getE2(const std::string& key, Value& out) {
   if (key == tx::kSettingHardTimeS) return intValue((int32_t)e.hardTimeS, out);
   if (key == tx::kSettingCacheMin) return intValue(e.cacheMin, out);
   if (key == tx::kSettingPhotosInView) return intValue(e.photosInView, out);
+  if (key == tx::kSettingSuggest) return intValue(e.suggest ? 1 : 0, out);
   return false;
 }
 
@@ -101,11 +103,21 @@ bool getDevice(Id id, const std::string& key, Value& out) {
     case Id::DayStart:  return textValue(key, store::dayStarts(), out);
     case Id::SleepOvr:  return intValue(store::sleepOvr() ? 1 : 0, out);
     case Id::BrightOvr: return intValue(store::brightOvr() ? 1 : 0, out);
-    case Id::SpendFigure:
-      // The figures in cents, as the page shows them; the daily cap and monthly warning come with E2-SPD1.
-      if (key == "dailyWarn") return intValue((int32_t)(spend::dailyWarnMicro() / 10000ULL), out);
-      if (key == "spendCeil") return intValue((int32_t)(spend::limitMicro() / 10000ULL), out);
-      return false;
+    case Id::SpendFigure: {   // the figures in cents, as the page shows them (E2-SPD1's store)
+      const int k = nimbus::orch::spendFigureOf(key.c_str());
+      if (k < 0) return false;
+      const spend::Figures f = spend::figures();
+      const uint64_t m = k == nimbus::orch::kFigDailyWarn ? f.dailyWarn
+                         : k == nimbus::orch::kFigMonthWarn ? f.monthWarn
+                         : k == nimbus::orch::kFigDailyCap  ? f.dayCap
+                                                            : f.monthCap;
+      return intValue((int32_t)(m / 10000ULL), out);
+    }
+    case Id::ScrFlip:   return intValue(store::tftFlip() ? 1 : 0, out);
+    case Id::SaverMin:  return intValue(store::saverMin(), out);
+    case Id::LbRing:    return intValue(store::lowBattRing() ? 1 : 0, out);
+    case Id::LbSaver:   return intValue(store::lowBattSaver() ? 1 : 0, out);
+    case Id::Theme:     return textValue(key, store::theme(), out);
     default: {
       int32_t v = 0;
       if (!mainValue(id, key, v)) return false;   // the main task's config, or an action (nothing to compare)
@@ -220,10 +232,16 @@ bool setMoney(Id id, const std::string& key, const Value& v, std::string& err, b
     // A provider's dollar limit is never stored here: every change is /budget <provider>'s plan, which the owner
     // confirms (the table proposes it: no value in force is read, so it is never a tightening).
     case Id::ProviderLimit: return false;
-    case Id::SpendFigure:
-      if (key == "dailyWarn") return spend::setDailyWarnMicro((uint64_t)v.i * 10000ULL);
-      if (key == "spendCeil") return spend::setLimitMicro((uint64_t)v.i * 10000ULL);
-      return false;   // the daily cap and monthly warning come with E2-SPD1
+    case Id::SpendFigure: {   // the page's setters (E2-SPD1); the assistant's path is spendControl's
+      const uint64_t micro = (uint64_t)v.i * 10000ULL;
+      switch (nimbus::orch::spendFigureOf(key.c_str())) {
+        case nimbus::orch::kFigDailyWarn: return spend::setDailyWarnMicro(micro);
+        case nimbus::orch::kFigMonthWarn: return spend::setMonthWarnMicro(micro);
+        case nimbus::orch::kFigDailyCap:  return spend::setDayCapMicro(micro);
+        case nimbus::orch::kFigSpendCeil: return spend::setLimitMicro(micro);
+        default:                          return false;
+      }
+    }
     default: handled = false; return false;
   }
 }
@@ -241,7 +259,13 @@ bool setDevice(Id id, const std::string& key, const Value& v) {
     case Id::DayStart:  return store::setDayStarts(str(v.s));
     case Id::SleepOvr:  return store::setSleepOvr(v.i != 0);
     case Id::BrightOvr: return store::setBrightOvr(v.i != 0);
-    default:            return stageMain(id, key, v.i);   // the main task's config and live effects
+    case Id::LbSaver:   return store::setLowBattSaver(v.i != 0);
+    // Stored here, applied live by the main task (the panel's flip, the saver timer, the ring).
+    case Id::ScrFlip:   return store::setTftFlip(v.i != 0) && stageMain(id, key, v.i);
+    case Id::SaverMin:  return store::setSaverMin((uint16_t)v.i) && stageMain(id, key, v.i);
+    case Id::LbRing:    return store::setLowBattRing(v.i != 0) && stageMain(id, key, v.i);
+    case Id::Theme:     return store::setTheme(str(v.s)) && stageMain(id, key, v.i);
+    default:            return stageMain(id, key, v.i);   // the main task's config (battery mode, params, clock sync)
   }
 }
 
@@ -271,6 +295,20 @@ std::string modelPickRefusal(const std::string& provider, bool head, const std::
                                                             : nimbus::orch::DefaultRole::Sub).c_str();
   l.router = !std::strcmp(slot->slug, "cumulo");
   return model_pick::rejectMessage(slot->label, l);
+}
+
+bool applyConfirmed(const std::string& key, const std::string& text) {
+  const os::Row* r = os::find(key);
+  Value v;
+  if (!r || os::fromText(*r, key, text.c_str(), v) != os::Fault::None) return false;
+  std::string err;
+  return os::write(*r, key, v, deviceWriter(), err) != os::Outcome::NotSaved;
+}
+
+std::string currentText(const std::string& key) {
+  const os::Row* r = os::find(key);
+  Value v;
+  return r && get(r->id, key, v) ? os::valueText(*r, v) : std::string();
 }
 
 os::Writer deviceWriter() {

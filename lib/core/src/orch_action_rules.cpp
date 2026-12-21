@@ -185,8 +185,15 @@ const ActionRuleRow kRows[] = {
 // they act with the owner's own credentials on the owner's accounts.
 const char kMcpPrefix[] = "mcp.";
 const ActionRuleRow kMcpRow = {kMcpPrefix, R::OwnerAttended, "use the owner's connected tool servers"};
-// A key with no row: refused to everyone but the owner writing now.
+// A key with no row: refused to everyone but the owner writing now (engine 1). Engine 2 and the host refuse it to
+// everyone (lane E2-SET1, default-deny: a tool or a setting ships with its row; tools/release_gate's
+// test_every_e2_tool_has_a_rule.py fails an engine-2 tool without one).
 const ActionRuleRow kUnknownRow = {"", R::OwnerAttended, "do that"};
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+constexpr bool kDenyUnknown = true;
+#else
+constexpr bool kDenyUnknown = false;
+#endif
 
 const ActionRuleRow& rowOrDefault(const std::string& key) {
   if (const ActionRuleRow* r = actionRuleRow(key)) return *r;
@@ -272,6 +279,7 @@ const ActionRuleRow* actionRuleRow(const std::string& key) {
 ActionRule actionRuleFor(const std::string& key) { return rowOrDefault(key).rule; }
 
 bool actionAllowed(const std::string& key, const ActionCaller& c) {
+  if (kDenyUnknown && &rowOrDefault(key) == &kUnknownRow) return false;
   switch (actionRuleFor(key)) {
     case ActionRule::Open:          return true;
     case ActionRule::TurnOnly:      return !c.lan && permsFor(c.role).writeOwn;   // an approved caller
@@ -366,6 +374,7 @@ std::string toolActionKey(const std::string& name, ArduinoJson::JsonObjectConst 
 std::string actionRefusal(const std::string& key, const ActionCaller& c) {
   if (actionAllowed(key, c)) return std::string();
   const ActionRuleRow& row = rowOrDefault(key);
+  if (kDenyUnknown && &row == &kUnknownRow) return "nothing on this device may " + std::string(row.what) + " from a chat";
   const std::string what = row.what;
   if (row.rule == ActionRule::TurnOnly && !c.lan) return "this conversation is not approved to " + what;
   if (c.lan)

@@ -20,6 +20,8 @@
 #include "orchestrator.h"              // fillDeviceApplyDeps, inScheduledTurn, currentChat, turnInFlight
 #include "budget_command.h"            // changeAllowed, proposeFromAssistant, noteAssistantChange (E2-SPD1)
 #include "spend_ceiling_store.h"       // the spending figures (E2-SPD1)
+#include "settings_apply.h"             // the settings table's one writer (E2-SET1)
+#include "telegram.h"                  // inTelegramTurn, turnIsVoiceNote: a spoken turn (E2-SET1)
 #include "store.h"                     // ttsEnabled - the voice-replies switch, read at call time
 #include "nimbus/orch/head_switch.h"   // parkPause - the head-switch guard (G86)
 
@@ -109,6 +111,16 @@ void registerPlainDevice(nimbus::orch::ToolRegistry& reg) {
   c.spend.applied = [](const std::string& chat, const std::string& what) {
     budget::noteAssistantChange(String(chat.c_str()), what);
   };
+  // E2-SET1: every other setting through the classed table and the page's own writer; a You-confirm change is the
+  // same /budget proposal as a cap; an applied one the same record and device line.
+  c.settings.writer = settings::deviceWriter();
+  c.settings.spoken = [](const std::string& chat) {
+    return nimbus::orch::spendTurnSpoken(chat, telegram::inTelegramTurn(), telegram::turnIsVoiceNote());
+  };
+  c.settings.propose = [](const std::string& chat, const std::string& key, const std::string& value) {
+    return budget::proposeSetting(String(chat.c_str()), key, value);
+  };
+  c.settings.applied = c.spend.applied;
   plaindevice::registerDeviceFamilies(reg, h, c);
 }
 

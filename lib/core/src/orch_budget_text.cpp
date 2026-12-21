@@ -5,6 +5,9 @@
 #include "nimbus/orch/provider_caps.h"   // providerName
 #include "nimbus/orch/billing_refusal.h"   // refusalWordsFor: the one cause decision
 #include "nimbus/orch/provider_park.h"   // PauseCause, ParkKind
+#if NIMBUS_SPEND_FIGURES
+#include "nimbus/orch/settings_table.h"   // confirmWords: a setting's words (lane E2-SET1)
+#endif
 
 // The words of the owner's spending commands and /model (budget_command.h): plain,
 // ASCII, one fact per line so a reply reads well aloud. Pinned by
@@ -358,8 +361,23 @@ std::string usageText(const LimitsView& v) {
   return s + "\n" + hintLine(v) + causeLines(v);
 }
 
+#if NIMBUS_SPEND_FIGURES
+namespace {
+// Lane E2-SET1: a setting's change in the owner's words: "the price of gpt-x (openai)", "$3.00 in and ...".
+bool settingPlan(const BudgetPlan& p, std::string& what, std::string& to) {
+  return p.req.verb == BudgetVerb::Setting && settings::confirmWords(p.req.target, p.req.value, what, to);
+}
+}  // namespace
+#endif
+
 std::string proposalText(const BudgetPlan& p, const LimitsView& v) {
   if (p.verdict != BudgetVerdict::Ok) return p.why;
+#if NIMBUS_SPEND_FIGURES
+  std::string what, to;
+  if (settingPlan(p, what, to))
+    return "Change " + what + " to " + to + "?\nSend /budget confirm within " + minutesText() +
+           " to apply it. Any other message cancels it.";
+#endif
   const std::string spent = p.overall ? "Spend so far this month: " + formatUsd(p.spentMicro) + "."
 #if NIMBUS_SPEND_FIGURES
                             : isDay(p)   ? dayPlanText(DayText::Spent, p)
@@ -370,10 +388,19 @@ std::string proposalText(const BudgetPlan& p, const LimitsView& v) {
          " to apply it. Any other message cancels it.";
 }
 
-std::string appliedText(const BudgetPlan& p, const LimitsView& v) { return doneLine(p) + effects(p, v, true); }
+std::string appliedText(const BudgetPlan& p, const LimitsView& v) {
+#if NIMBUS_SPEND_FIGURES
+  std::string what, to;
+  if (settingPlan(p, what, to)) return "Done. " + capitalFirst(what) + " is now " + to + ".";
+#endif
+  return doneLine(p) + effects(p, v, true);
+}
 
 std::string replanRefusedText(const BudgetPlan& p) {
   if (p.notReady) return p.why;   // the plan's own flag, never its words (lane E2-COPYB)
+#if NIMBUS_SPEND_FIGURES
+  if (p.req.verb == BudgetVerb::Setting) return "The setting changed since the assistant asked, so your change wasn't made.";
+#endif
   // Review copyb-05: the plan differs because a limit changed or because this month's spending crossed one.
   std::string lead = "Something changed since you asked (your limits, or this month's spending passed a limit), "
                      "so your change wasn't made.";
@@ -387,12 +414,16 @@ std::string replanRefusedText(const BudgetPlan& p) {
 }
 
 std::string storeFailedText(const BudgetRequest& req) {
+#if NIMBUS_SPEND_FIGURES
+  if (req.verb == BudgetVerb::Setting) return "Couldn't save the change, so nothing changed. (ref B01)";
+#endif
   return "Couldn't save the change, so nothing changed. To try again, send " + budgetCommandText(req) + ". (ref B01)";
 }
 
 std::string confirmMissText(BudgetConfirm::Ended why, const BudgetRequest& last) {
   using E = BudgetConfirm::Ended;
-  const std::string again = last.target.empty() ? std::string() : " To try again, send " + budgetCommandText(last) + ".";
+  const std::string cmd = last.target.empty() ? std::string() : budgetCommandText(last);
+  const std::string again = cmd.empty() ? std::string() : " To try again, send " + cmd + ".";
   switch (why) {
     case E::Expired:
       return "That change waited more than " + minutesText() + ", so nothing changed." + again;
@@ -442,6 +473,8 @@ std::string modelText(const ModelFacts& f) {
 std::string changeSummary(const BudgetPlan& p) {
 #if NIMBUS_SPEND_FIGURES
   if (isDay(p)) return dayPlanText(DayText::Summary, p);
+  std::string what, to;
+  if (settingPlan(p, what, to)) return capitalFirst(what) + " changed to " + to;
 #endif
   if (p.overall)
     return "Monthly limit for everything changed from " + (p.overallActiveBefore ? formatUsd(p.fromMicro) : std::string("off")) +

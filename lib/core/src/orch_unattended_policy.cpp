@@ -4,6 +4,9 @@
 
 #include "nimbus/orch/action_rules.h"     // toolActionKey, actionRuleRow: every tool the old engine registers
 #include "nimbus/orch/device_actions.h"   // validateAction: the kind of a device[] element
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include "nimbus/orch/settings_table.h"   // allOpen: engine 2's config by the classed table (E2-SET1)
+#endif
 
 namespace nimbus {
 namespace orch {
@@ -169,6 +172,14 @@ ToolUse useOfConfig(const ValidatedAction& va) {
 
 // A device action by its kind: light, sound and speech Ambient, config by knob, the rest Control.
 ToolUse useOfDeviceAction(ArduinoJson::JsonVariantConst el) {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  // E2-SET1: a config action is ambient only when every key it names is an Open row of the settings table.
+  const bool keyed = el["config"].is<ArduinoJson::JsonObjectConst>();
+  if (keyed || el["type"] == "config")
+    return settings::allOpen(keyed ? el["config"].as<ArduinoJson::JsonObjectConst>() : el.as<ArduinoJson::JsonObjectConst>())
+               ? U::Ambient
+               : U::Control;
+#endif
   const ValidatedAction va = validateAction(el);
   // Review of wave 2: a config action that does not validate, or names a key that is no knob (the key/value
   // forms the handler translates), is a setting: fail closed.

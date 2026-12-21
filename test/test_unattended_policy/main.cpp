@@ -20,6 +20,7 @@
 #include "../support/fake_platform.h"
 #include "nimbus/harness/engine.h"
 #include "nimbus/harness/jobs.h"
+#include "nimbus/orch/settings_table.h"   // E2-SET1: the rows the rails read
 #include "nimbus/orch/connectors_wire.h"
 #include "nimbus/orch/self_wakeup.h"
 #include "nimbus/orch/journal.h"
@@ -958,13 +959,45 @@ static void test_the_device_notice_path_calls_no_model() {
 // Review of wave 2, item 8: device_control's key/value forms of a config action ({"action":{"type":"config",
 // "key":...,"value":...}} and {"config":{"key":...}}) do not validate as an ambient knob: on a reminder or wake-up
 // they are settings and refused; the light stays open.
+// E2-SET1: on engine 2 (and the host) a config action is ambient exactly when every key it names, in either form, is
+// an Open row of the settings table (nimbus/orch/settings_table.h): any other key, an unknown one or none is a
+// setting.
 static void test_a_config_key_value_form_is_a_setting_on_an_unattended_turn() {
   for (TurnClass c : {TurnClass::Reminder, TurnClass::Wakeup}) {
-    TEST_ASSERT_FALSE(refusal(c, "device_control", R"({"action":{"type":"config","key":"profile","value":1}})").empty());
-    TEST_ASSERT_FALSE(refusal(c, "device_control", R"({"action":{"type":"config","config":{"key":"posture","value":2}}})").empty());
+    TEST_ASSERT_FALSE(refusal(c, "device_control", R"({"action":{"type":"config","key":"devName","value":"x"}})").empty());
+    TEST_ASSERT_FALSE(refusal(c, "device_control", R"({"action":{"type":"config","config":{"key":"ttsOn","value":true}}})").empty());
+    TEST_ASSERT_FALSE(refusal(c, "device_control", R"({"action":{"type":"config","sfxVol":3,"devTz":"UTC0"}})").empty());
+    TEST_ASSERT_FALSE(refusal(c, "device_control", R"({"action":{"type":"config","volumeX":3}})").empty());
+    TEST_ASSERT_FALSE(refusal(c, "device_control", R"({"action":{"type":"config"}})").empty());
     TEST_ASSERT_TRUE(refusal(c, "device_control", R"({"action":{"type":"lights","value":"off"}})").empty());
     TEST_ASSERT_TRUE(refusal(c, "device_control", R"({"action":{"type":"config","ledBrightness":40}})").empty());
+    TEST_ASSERT_TRUE(refusal(c, "device_control", R"({"action":{"type":"config","key":"posture","value":"dark"}})").empty());
+    TEST_ASSERT_TRUE(refusal(c, "device_control", R"({"action":{"config":{"key":"sfxVol","value":2}}})").empty());
   }
+}
+
+// E2-SET1: the rails' verdict over EVERY row of the settings table, both forms: Open rows ambient, every other row a
+// setting (a routine or a turn after outside content cannot run it), and every key that is not from the chat too.
+static void test_every_settings_row_is_ambient_only_when_open() {
+  namespace st = nimbus::orch::settings;
+  size_t n = 0;
+  const st::Row* rows = st::rows(n);
+  for (size_t i = 0; i < n; ++i) {
+    const char* suffix = !(rows[i].flags & st::kPrefix) ? "" : rows[i].id == st::Id::ParamClear ? "1" : "openai";
+    const std::string k = st::knownName(rows[i]) + std::string(suffix);
+    const bool open = rows[i].cls == st::Class::Open;
+    const std::string flat = R"({"action":{"type":"config",")" + k + R"(":1}})";
+    const std::string kv = R"({"action":{"type":"config","key":")" + k + R"(","value":1}})";
+    TEST_ASSERT_EQUAL_MESSAGE(open, refusal(TurnClass::Reminder, "device_control", flat.c_str()).empty(), k.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(open, refusal(TurnClass::Wakeup, "device_control", kv.c_str()).empty(), k.c_str());
+  }
+  size_t nn = 0;
+  const st::NeverRow* never = st::neverRows(nn);
+  for (size_t i = 0; i < nn; ++i)
+    TEST_ASSERT_FALSE_MESSAGE(
+        refusal(TurnClass::Reminder, "device_control",
+                (R"({"action":{"type":"config",")" + std::string(never[i].key) + R"(":1}})").c_str()).empty(),
+        never[i].key);
 }
 
 // Review of wave 2, item 9: tenant.list (engine 1's OwnerAttended row) is never offered or run in a turn nobody
@@ -1017,6 +1050,7 @@ int main(int, char**) {
   RUN_TEST(test_the_notice_row_carries_no_earlier_effects);
   RUN_TEST(test_the_routine_switch_grants_connectors_never_an_attach);
   RUN_TEST(test_a_config_key_value_form_is_a_setting_on_an_unattended_turn);
+  RUN_TEST(test_every_settings_row_is_ambient_only_when_open);
   RUN_TEST(test_tenant_list_is_closed_to_every_unattended_turn);
   RUN_TEST(test_device_control_is_listed_where_the_light_is_open);
   return UNITY_END();

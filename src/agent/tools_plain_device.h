@@ -25,6 +25,7 @@
 #include "nimbus/harness/plain/turn.h"      // Deferred, deferredCode
 #include "nimbus/orch/action_rules.h"       // actionRefusal, actionCaller
 #include "nimbus/orch/budget_command.h"    // kSpendFigureKeys, spendChangeNeedsConfirm (E2-SPD1)
+#include "nimbus/orch/settings_table.h"    // the classed settings (E2-SET1)
 #include "nimbus/orch/tool_registry.h"
 
 namespace nimbus {
@@ -88,6 +89,17 @@ struct SpendControl {   // plain functions: no copy, nothing allocated
   void (*applied)(const std::string& chat, const std::string& what) = nullptr;
 };
 
+// Lane E2-SET1: the settings table's writer (src/agent/settings_apply.cpp: the web page's store setters) and the
+// device's facts. Unset (writer.set null): a config action takes engine 1's shared applier.
+struct SettingsControl {   // plain functions: no copy, nothing allocated
+  nimbus::orch::settings::Writer writer;
+  bool (*spoken)(const std::string& chat) = nullptr;   // the turn's message was spoken (a voice note, hold-to-talk)
+  // A You-confirm change: the device sends the owner its own proposal (E2-SPD1's /budget window); whether it went.
+  bool (*propose)(const std::string& chat, const std::string& key, const std::string& value) = nullptr;
+  // A change applied: the change record and one device line to the owner (E2-SPD1's noteAssistantChange).
+  void (*applied)(const std::string& chat, const std::string& what) = nullptr;
+};
+
 // What device_control reads at call time: the turn's unattended flag and chat, and the executors.
 struct ControlDeps {
   std::function<bool()> unattended;
@@ -98,6 +110,7 @@ struct ControlDeps {
   std::function<LightPlace()> lightPlace;
   std::function<bool()> brightOvr;
   SpendControl spend;   // E2-SPD1 (unset: the figures are not keys of this device)
+  SettingsControl settings;   // E2-SET1
 };
 
 // `name` with its engine-2 declaration over `h`; false when either is missing.
@@ -231,6 +244,138 @@ inline unsigned spendFigures(const ControlDeps* facts, ArduinoJson::JsonObjectCo
   return facts && facts->spend.set ? spendFiguresIn(cfg) : 0;   // a null object reads none
 }
 
+// ---- lane E2-SET1: every other setting through the classed table ----------------------------------------------------
+namespace settingsctl {
+namespace st = nimbus::orch::settings;
+
+// The values a row takes, from the table itself: "0-100", "true or false", "dark|calm|full", "text up to 24".
+inline std::string range(const st::Row& r, const std::string& key) {
+  namespace tr = plain::texts::tool_results;
+  int32_t lo = 0, hi = 0;
+  st::rangeOf(r, key, lo, hi);
+  switch (r.kind) {
+    case st::Kind::Bool:   return lo == hi ? std::string("true") : std::string(tr::kSetBool);
+    case st::Kind::Choice: return r.choices;
+    case st::Kind::Text:   return tr::kSetText + std::to_string(r.max);
+    default:               return std::to_string(lo) + "-" + std::to_string(hi);
+  }
+}
+
+inline const char* whyWords(st::Why w) {
+  namespace tr = plain::texts::tool_results;
+  static const char* const kWords[] = {tr::kSetWhyKeys,     tr::kSetWhyPeople,  tr::kSetWhyDirective,
+                                       tr::kSetWhyRouting,  tr::kSetWhySecurity, tr::kSetWhyModeration,
+                                       tr::kSetWhyUpdates,  tr::kSetWhyErase,   tr::kSetWhyBattery,
+                                       tr::kSetWhyHardware, tr::kSetWhyMode,    tr::kSetWhyNoEffect};
+  return (size_t)w < sizeof(kWords) / sizeof(kWords[0]) ? kWords[(size_t)w] : tr::kSetWhyKeys;
+}
+
+// Why a key was not applied, after it: "(not a setting)", "(takes 0-100)", "(only in a message the owner writes)".
+inline std::string refusalWords(const st::Step& s) {
+  namespace tr = plain::texts::tool_results;
+  using R = st::Refusal;
+  switch (s.refusal) {
+    case R::Unknown: return tr::kSetNotSetting;
+    case R::Never:   return s.why == st::Why::NoPage ? std::string(tr::kSetNoPage)
+                                                     : std::string(tr::kSetPageOnly) + whyWords(s.why) + ")";
+    case R::Fit:     return tr::kSetTakes + (s.fault == st::Fault::Check ? std::string(tr::kSetValid) : range(*s.row, s.key)) + ")";
+    case R::Mixed:   return tr::kSetAlone;
+    case R::Spoken:  return tr::kSetSpoken;
+    case R::Unattended:
+    case R::Outside: return tr::kSetOwnerWrites;
+    default:         return tr::kSetOwnerChat;   // NotOwner, Group, NoChat
+  }
+}
+
+// A value as the result names it.
+inline std::string valueWords(const st::Row& r, const st::Value& v) {
+  if (r.kind == st::Kind::Bool) return v.i ? "true" : "false";
+  return r.kind == st::Kind::Text || r.kind == st::Kind::Choice ? v.s : std::to_string(v.i);
+}
+
+// "settings (...): sfxVol 0-100, ttsOn true or false*, ..." from the rows (their own names and ranges).
+inline std::string list() {
+  size_t n = 0;
+  const st::Row* rows = st::rows(n);
+  std::string out = plain::texts::tool_results::kSetList;
+  for (size_t i = 0; i < n; ++i) {
+    const st::Row& r = rows[i];
+    out += (i ? ", " : "") + std::string(st::knownName(r)) + (r.flags & st::kPrefix ? plain::texts::tool_results::kSetProvider : "") +
+           ' ' + range(r, r.key) +
+           (r.cls == st::Class::Attended ? "*" : r.cls == st::Class::Confirm ? "$" : "");
+  }
+  return out;
+}
+
+// One key alone: its value now and what it takes (a key not from the chat is never read).
+inline nimbus::orch::ToolResult read(const std::string& key, const SettingsControl& c) {
+  namespace tr = plain::texts::tool_results;
+  if (key == tr::kSetListKey) return nimbus::orch::ToolResult::ok(list());
+  st::Step s;
+  s.key = key;
+  s.row = st::find(key);
+  if (!s.row) {
+    s.refusal = st::never(key, s.why) ? st::Refusal::Never : st::Refusal::Unknown;
+    return nimbus::orch::ToolResult::fail(tr::kControlNotApplied + key + refusalWords(s));
+  }
+  const std::string wkey = (s.row->flags & st::kPrefix) ? key : std::string(s.row->key);
+  st::Value v;
+  const bool known = c.writer.get && c.writer.get(s.row->id, wkey, v);
+  return nimbus::orch::ToolResult::ok(key + (known ? " " + valueWords(*s.row, v) : std::string()) + " (" +
+                                      range(*s.row, wkey) + ")");
+}
+
+// One key's line: applied (told to the owner when it moved), proposed to the owner, or not applied and why.
+inline std::string line(const st::Step& s, const std::string& chat, const SettingsControl& c) {
+  namespace tr = plain::texts::tool_results;
+  if (s.verdict == st::Verdict::Refuse) return tr::kControlNotApplied + s.key + refusalWords(s);
+  if (s.verdict == st::Verdict::Propose) {
+    const bool sent = c.propose && c.propose(chat, s.key, st::valueText(*s.row, s.value));
+    return tr::kControlNotApplied + s.key + (sent ? tr::kSpendSent : "");
+  }
+  if (s.outcome == st::Outcome::NotSaved)
+    return tr::kControlNotApplied + s.key + (s.err.empty() ? std::string() : " (" + s.err + ")");
+  if (s.outcome == st::Outcome::Applied && c.applied) c.applied(chat, st::changeRecord(*s.row, s.key, s.value));
+  std::string out = tr::kControlApplied + s.key + ' ' + valueWords(*s.row, s.value);
+  if (s.row->flags & st::kRisk) out += riskNoteOf(s.row->id == st::Id::SleepOvr, s.value.i != 0);
+  if (s.row->id == st::Id::DevName) out += tr::kSetRestart;
+  return out;
+}
+
+// Who asks, in the table's terms (a group chat id starts with '-'; spoken: a voice note or hold-to-talk).
+inline st::Caller caller(const nimbus::orch::Principal& who, bool unattended, const std::string& chat,
+                         const SettingsControl& c) {
+  st::Caller k;
+  k.owner = nimbus::orch::actionCaller(who, unattended).owner();
+  k.unattended = unattended;
+  k.group = !chat.empty() && chat[0] == '-';
+  k.voice = chat == "voice" || (c.spoken && c.spoken(chat));
+  k.chat = chat;
+  return k;
+}
+}  // namespace settingsctl
+
+// E2-SET1: a config action on the classed table (src/agent/settings_apply.cpp's writer): a key alone reads it ("list"
+// lists them all), otherwise every key is found and checked before any write, then each by its class for this caller.
+inline nimbus::orch::ToolResult settingsControl(ArduinoJson::JsonObjectConst cfg, bool typed,
+                                                const nimbus::orch::Principal& who, bool unattended,
+                                                const std::string& chat, const SettingsControl& c) {
+  namespace st = nimbus::orch::settings;
+  namespace tr = plain::texts::tool_results;
+  if (cfg[kKnobKey].is<const char*>() && cfg[kKnobValue].isNull() && cfg.size() == (typed ? 2u : 1u))
+    return settingsctl::read(cfg[kKnobKey].as<const char*>(), c);
+  const st::Run run = st::run(cfg, settingsctl::caller(who, unattended, chat, c), c.writer);
+  std::string out;
+  for (const st::Step& s : run.steps) {
+    if (!out.empty()) out += '\n';
+    out += run.whole ? tr::kControlNotApplied + s.key + settingsctl::refusalWords(s) : settingsctl::line(s, chat, c);
+  }
+  if (run.whole)
+    return nimbus::orch::ToolResult::fail(out.empty() ? tr::kControlNotApplied + std::string(tr::kControlKeys) + controlKeys()
+                                                      : out);
+  return nimbus::orch::ToolResult::ok(out);
+}
+
 // What the applier did (defined after deviceControl, which reads it).
 inline std::string appliedText(const DeviceOutcome& dev, const std::string& unknown, const std::string& risk);
 
@@ -260,6 +405,8 @@ inline nimbus::orch::ToolResult deviceControl(ArduinoJson::JsonObjectConst a, co
   const ArduinoJson::JsonObject cfg = configKnobForm(doc, typed);
   if (const unsigned figures = spendFigures(facts, cfg))
     return spendControl(cfg, figures, typed, nimbus::orch::actionCaller(who, unattended), chat, facts->spend);
+  if (!cfg.isNull() && facts && facts->settings.writer.set)   // E2-SET1: every other setting by the table
+    return settingsControl(cfg, typed, who, unattended, chat, facts->settings);
   const ArduinoJson::JsonVariantConst action = doc.as<ArduinoJson::JsonVariantConst>();
   const nimbus::orch::ValidatedAction va = nimbus::orch::validateAction(action);
   const std::string notRead = notReadPart(action, va);

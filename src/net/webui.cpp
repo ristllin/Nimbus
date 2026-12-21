@@ -114,6 +114,10 @@
 #include "../agent/model_refresh.h"   // R5: the dropdown refresh and fetchedAt
 #include "../agent/provider_verify.h"
 #include "../agent/model_pick.h"         // CUM-530: the model save rule (host-tested)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include <vector>
+#include "../agent/settings_apply.h"     // E2-SET1: the settings table's one writer
+#endif
 #include "../agent/store.h"
 #include "../sys/ps_json.h"                // PsramJsonAllocator - keep /api/models off internal heap
 #include "nimbus/orch/model_catalog.h"    // role tokens for the catalog response
@@ -416,6 +420,7 @@ static volatile bool    s_battCalPending = false;
 static volatile bool    s_battResetPending = false;  // POST /api/battreset -> main task
 static volatile bool    s_battHwPending = false;     // battery hardware (divider/capacity) -> main task
 static volatile bool    s_saverPending  = false;     // screen-rest delay changed -> re-arm timer on main task
+static volatile bool    s_flipPending   = false;     // E2-SET1: the stored display flip -> applied on the main task
 // Battery drain/storage staging (battery-measurement) - same main-task-apply pattern.
 static volatile bool    s_storagePending = false;
 static volatile int     s_storagePct     = 0;
@@ -1261,6 +1266,7 @@ static void buildState(String& out) {
   serializeWhole(d, out);
 }
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: engine 2 stages params through the settings table
 // Stage a single-param override / clear (runs on the AsyncTCP task). The Config
 // is NOT touched here - the pending edit is drained onto the Config in loopWeb()
 // on the main task, so has_/val_ is only ever written from one core. Returns
@@ -1291,6 +1297,70 @@ static bool applyParam(const String& name, const String& value) {
   }
   return touched;
 }
+#endif
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// ---- lane E2-SET1: the settings table on the owner's page -------------------------------------------------------
+namespace os = nimbus::orch::settings;
+
+// The slot of a curated param (kParams), -1 for one the page does not show.
+static int paramSlot(int param) {
+  for (int i = 0; i < kParamMetaCount; i++)
+    if ((int)kParams[i].param == param) return i;
+  return -1;
+}
+
+// Stage a param's override (or its clear) for the main task, under the config lock (any task may call it: the page's
+// AsyncTCP task or the assistant's turn).
+static bool stageParam(int param, bool clear, int32_t v) {
+  const int slot = paramSlot(param);
+  if (slot < 0) return false;
+  lockConfig();
+  s_pendOvVal[slot] = v;
+  s_pendOv[slot] = clear ? PendOv::Clear : PendOv::Set;
+  unlockConfig();
+  return true;
+}
+
+// The page's words for a value the table does not read (owner-facing; the e2 settings keep their own sentences).
+static String webFault(const os::Row& r, const std::string& key, os::Fault f) {
+  if (key == nimbus::orch::tx::kSettingCacheMin) return nimbus::orch::tx::kCacheMinRefused;
+  if (r.kind == os::Kind::Bool) return "Choose on or off.";
+  if (f == os::Fault::Range) {
+    int32_t lo = 0, hi = 0;
+    os::rangeOf(r, key, lo, hi);
+    return "Enter a number from " + String(lo) + " to " + String(hi) + ".";
+  }
+  if (r.check == os::Check::DevName) return "Use letters, digits, spaces, - or _ (up to 24).";
+  return "That value can't be used for this setting. Check it and try again.";
+}
+
+// Every POSTed field that is a row the page stores through the table: all read first (one that does not read refuses
+// the save, nothing stored), then each stored by the one writer. The spending figures and a provider's budget keep
+// their own fields (E2-SPD1's parse; the budget's composite field). True when a field was a row.
+static bool tableFields(AsyncWebServerRequest* r, bool& touched, String& err) {
+  struct Field { const os::Row* row; std::string key; os::Value v; };
+  std::vector<Field> fields;
+  for (size_t i = 0; i < r->params(); i++) {
+    const AsyncWebParameter* prm = r->getParam(i);
+    if (!prm->isPost()) continue;
+    Field f{os::find(prm->name().c_str()), prm->name().c_str(), {}};
+    if (!f.row || f.row->id == os::Id::SpendFigure || f.row->id == os::Id::ProviderLimit) continue;
+    String text = prm->value();
+    text.trim();
+    const os::Fault fault = os::fromText(*f.row, f.key, text.c_str(), f.v);
+    if (fault != os::Fault::None) { err = webFault(*f.row, f.key, fault); return true; }
+    fields.push_back(f);
+  }
+  for (const Field& f : fields) {
+    std::string e;
+    if (os::write(*f.row, f.key, f.v, agent::settings::deviceWriter(), e) == os::Outcome::NotSaved && !e.empty())
+      err = e.c_str();   // the setter's own refusal (a model or a provider it cannot take); a full store answers 507
+    touched = true;
+  }
+  return !fields.empty() || err.length();
+}
+#endif
 
 // ---- orchestrator control surface (plan ROUND 3 Part A) ----------------------
 
@@ -1798,6 +1868,10 @@ static bool isEmbedKeyField(const String& n) {
 // key, no live token swap the device would lose on the next boot. A clear is an
 // erase, so clr_* lands even on a full partition (the storage-full remedy).
 static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, String& err) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2-SET1: the fields that are settings-table rows (the POST route reads them all first: tableFields).
+  if (os::find(n.c_str()) && n != "budget" && nimbus::orch::spendFigureOf(n.c_str()) < 0) return true;
+#endif
   // provider keys (set on non-empty; explicit clr_* to clear)
   if (n == "oaiKey")  { if (v.length() && agent::store::setOpenaiKey(v))    agent::store::setVerify("openai", -1, 0);    return true; }
   if (n == "antKey")  { if (v.length() && agent::store::setAnthropicKey(v)) agent::store::setVerify("anthropic", -1, 0); return true; }
@@ -2630,11 +2704,24 @@ void beginWeb(const WebConfig& wc) {
     bool touched = false;
     String battWarn;   // set when a battery param is clamped, surfaced as a toast
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // Lane E2-SET1: every field that is a row of the settings table, read by the table and stored by the one writer
+    // the assistant uses too (src/agent/settings_apply.cpp); a value that does not read refuses the whole save.
+    {
+      String fieldErr;
+      if (tableFields(r, touched, fieldErr) && fieldErr.length()) {
+        JsonDocument e; e["error"] = fieldErr; String out; serializeJson(e, out);
+        nimbus::net::admission::sendBody(r, 400, "application/json", out);
+        return;
+      }
+    }
+#endif
     // Profile + mode APPLY on the main task (loopWeb), but their NVS ints are written
     // HERE first, synchronously, so a pick that cannot be stored answers 507 instead of
     // a staged "ok" - and is then NOT staged: a mode switch that cannot persist would
     // reboot straight back into the old mode. The main task re-writes the same values
     // (a no-op write) when it persists the config.
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: engine 2 stores these through the settings table
     if (r->hasParam("profile", true)) {
       int p = r->getParam("profile", true)->value().toInt();
       if (p >= 0 && p < nimbus::kProfileCount) {
@@ -2642,6 +2729,7 @@ void beginWeb(const WebConfig& wc) {
         touched = true;
       }
     }
+#endif
     if (r->hasParam("mode", true)) {
       int m = r->getParam("mode", true)->value().toInt();
       if (m == 0 || m == 1) {
@@ -2651,6 +2739,7 @@ void beginWeb(const WebConfig& wc) {
         touched = true;
       }
     }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: the settings table
     // Device identity (P2): sanitize + persist directly (NVS is internally
     // mutexed - same pattern as the /api/orch store writes). Reboot-to-apply:
     // the AP SSID / mDNS / BLE name re-derive on the next boot. An empty value
@@ -2690,6 +2779,7 @@ void beginWeb(const WebConfig& wc) {
       agent::loops::stageWebMutation("{\"action\":\"sntp\"}");
       touched = true;
     }
+#endif
     // Battery/LED protection knobs (owner feature 2026-07-17). NVS-mutexed direct
     // writes, live-applied by the main loop within one tick (cap) / one telemetry
     // tick (sleep threshold). The overrides carry REAL risk - the UI explains it -
@@ -2745,6 +2835,7 @@ void beginWeb(const WebConfig& wc) {
       battHw = true;
     }
     if (battHw) { s_battHwPending = true; touched = true; }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: the settings table
     if (r->hasParam("sleepOvr", true)) {
       agent::store::setSleepOvr(r->getParam("sleepOvr", true)->value().toInt() != 0);
       touched = true;
@@ -2793,6 +2884,7 @@ void beginWeb(const WebConfig& wc) {
       agent::store::setLowBattSaver(r->getParam("lbSaver", true)->value().toInt() != 0);
       touched = true;
     }
+#endif
     // Battery monitoring on/off. Applied at boot (the ADC is brought up in setup),
     // so a change takes effect after restart - the UI says so.
     if (r->hasParam("battMon", true)) {
@@ -2812,6 +2904,7 @@ void beginWeb(const WebConfig& wc) {
       agent::store::setUsbUpdateConfirm(r->getParam("usbCfm", true)->value().toInt() != 0);
       touched = true;
     }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: the settings table
     // Every remaining param is a p_<n>/clr_<n> override field.
     const size_t np = r->params();
     for (size_t i = 0; i < np; i++) {
@@ -2820,6 +2913,7 @@ void beginWeb(const WebConfig& wc) {
       if (applyParam(prm->name(), prm->value())) touched = true;
     }
 
+#endif
     if (touched) s_dirty = true;
     if (battWarn.length()) {
       String body = "{\"ok\":true,\"warn\":\"";
@@ -3024,6 +3118,9 @@ void beginWeb(const WebConfig& wc) {
     nimbus::sys::SaveScope save;
     bool touched = false, cfgDirty = false, embedKeys = false;
     String fieldErr;   // CUM-530: a refused value (model pick) names what is allowed
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    (void)tableFields(r, touched, fieldErr);   // E2-SET1: the settings-table rows, read first, then stored
+#endif
     const size_t np = r->params();
     for (size_t i = 0; i < np; i++) {
       const AsyncWebParameter* prm = r->getParam(i);
@@ -5009,6 +5106,13 @@ void loopWeb() {
     s_saverPending = false;
     if (s_wc.applySaverMinutes) s_wc.applySaverMinutes();
   }
+  if (s_flipPending) {   // E2-SET1: the stored flip, applied on this task (the page's and the assistant's)
+    s_flipPending = false;
+    if (agent::store::screenModel() == "tft") {
+      solide::display_tft::setFlip(nimbus::effectiveTftFlip(agent::store::tftFlip()));
+      hw::tft::forceRepaint();
+    }
+  }
   if (s_storagePending) {
     s_storagePending = false;
     if (s_wc.setStorage) s_wc.setStorage(s_storagePct);
@@ -5048,13 +5152,15 @@ void loopWeb() {
   // stale-read window the old inline path had is gone.
   if (s_wc.config) {
     for (int i = 0; i < kParamMetaCount; i++) {
-      const PendOv act = s_pendOv[i];
-      if (act == PendOv::None) continue;
-      s_pendOv[i] = PendOv::None;
+      if (s_pendOv[i] == PendOv::None) continue;
+      // Taken under the lock the stagers write it under (the page and, on engine 2, the assistant's turn): a value
+      // staged between the read and the reset is never lost.
       lockConfig();
+      const PendOv act = s_pendOv[i];
+      s_pendOv[i] = PendOv::None;
       if (act == PendOv::Set)
         s_wc.config->setOverride(kParams[i].param, s_pendOvVal[i]);
-      else  // PendOv::Clear
+      else if (act == PendOv::Clear)
         s_wc.config->clearOverride(kParams[i].param);
       unlockConfig();
     }
@@ -5077,3 +5183,56 @@ void loopWeb() {
 }
 
 }  // namespace nimbus::net
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// ---- lane E2-SET1: the main task's settings (src/agent/settings_apply.h) -----------------------------------------
+namespace nimbus::net {
+// A stored or staged setting's live effect on the main task (loopWeb), from any task.
+static bool stageMainSetting(os::Id id, const std::string& key, int32_t v) {
+  switch (id) {
+    case os::Id::Profile:
+      if (!sys::saveProfile((ProfileId)v)) return false;
+      s_pendProf = v;
+      s_haveProf = true;
+      break;
+    case os::Id::Param:      if (!stageParam(std::atoi(key.c_str() + 2), false, v)) return false; break;
+    case os::Id::ParamClear: if (!stageParam(std::atoi(key.c_str() + 4), true, 0)) return false; break;
+    case os::Id::RevertOverrides:
+      for (int i = 0; i < kParamMetaCount; i++) (void)stageParam((int)kParams[i].param, true, 0);
+      break;
+    case os::Id::ClockSync:  agent::loops::stageWebMutation("{\"action\":\"sntp\"}"); return true;
+    case os::Id::ScrFlip:    s_flipPending = true; return true;
+    case os::Id::SaverMin:   s_saverPending = true; return true;
+    case os::Id::LbRing:
+    case os::Id::Theme:      s_ringRefresh = true; return true;
+    default:                 return false;
+  }
+  s_dirty = true;   // persisted by the main task's onChanged
+  return true;
+}
+
+// The value in force of a main-task setting (the battery mode the owner chose, a param's effective value).
+static bool mainSettingValue(os::Id id, const std::string& key, int32_t& out) {
+  if (id == os::Id::Profile && s_wc.selector) {
+    out = (int32_t)s_wc.selector->user();
+    return true;
+  }
+  if (id != os::Id::Param || !s_wc.config) return false;
+  lockConfig();
+  out = s_wc.config->effective((Param)std::atoi(key.c_str() + 2));
+  unlockConfig();
+  return true;
+}
+}  // namespace nimbus::net
+
+namespace agent {
+namespace settings {
+bool stageMain(nimbus::orch::settings::Id id, const std::string& key, int32_t v) {
+  return nimbus::net::stageMainSetting(id, key, v);
+}
+bool mainValue(nimbus::orch::settings::Id id, const std::string& key, int32_t& out) {
+  return nimbus::net::mainSettingValue(id, key, out);
+}
+}  // namespace settings
+}  // namespace agent
+#endif

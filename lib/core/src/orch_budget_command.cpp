@@ -427,6 +427,9 @@ BudgetRequest parseBudgetArgs(const std::string& args) {
 }
 
 std::string budgetCommandText(const BudgetRequest& req) {
+#if NIMBUS_SPEND_FIGURES
+  if (req.verb == BudgetVerb::Setting) return std::string();   // the assistant's ask has no command of its own
+#endif
   std::string s = "/budget " + req.target;
   if (req.verb == BudgetVerb::Off) return s + (req.force ? " off yes" : " off");
   const uint64_t cents = req.micro / 10000ULL;
@@ -517,7 +520,21 @@ bool budgetNeedsForce(uint64_t fromMicro, uint64_t toMicro) {
   return toMicro > BudgetBounds::kNoForceMaxMicro || toMicro > fromMicro * BudgetBounds::kMaxRaiseFactor;
 }
 
+#if NIMBUS_SPEND_FIGURES
+// Lane E2-SET1: a setting moves no limit: the plan is the change itself (the same value again changes nothing).
+static BudgetPlan planSetting(const BudgetRequest& req) {
+  BudgetPlan p;
+  p.req = req;
+  p.verdict = req.value == req.from ? BudgetVerdict::Unchanged : BudgetVerdict::Ok;
+  if (p.verdict == BudgetVerdict::Unchanged) p.why = "Nothing to change: it is already set that way.";
+  return p;
+}
+#endif
+
 BudgetPlan planBudgetChange(const BudgetRequest& req, const LimitsView& v) {
+#if NIMBUS_SPEND_FIGURES
+  if (req.verb == BudgetVerb::Setting) return planSetting(req);
+#endif
   BudgetPlan p;
   p.req = req;
   p.overall = req.target == kBudgetAll;
@@ -601,7 +618,11 @@ bool samePlannedEffect(const BudgetPlan& a, const BudgetPlan& b) {
          a.toMicro == b.toMicro && a.overallActiveBefore == b.overallActiveBefore &&
          a.overallActiveAfter == b.overallActiveAfter && a.overallFrozenBefore == b.overallFrozenBefore &&
          a.overallFrozenAfter == b.overallFrozenAfter && a.overallLimitAfter == b.overallLimitAfter &&
-         a.targetFrozenBefore == b.targetFrozenBefore && a.targetFrozenAfter == b.targetFrozenAfter;
+         a.targetFrozenBefore == b.targetFrozenBefore && a.targetFrozenAfter == b.targetFrozenAfter
+#if NIMBUS_SPEND_FIGURES
+         && a.req.value == b.req.value && a.req.from == b.req.from
+#endif
+      ;
 }
 
 namespace {

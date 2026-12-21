@@ -641,7 +641,14 @@ static void test_dispatch_seam_narrows_by_argument() {
 // ---- fail closed, the plain words, the advertisement ------------------------------
 
 static void test_unknown_and_connected_server_tools_fail_closed() {
-  for (const char* k : {"brand.new_tool", "", "mcp.notion.create_page", "mcp.linear.search"})
+  // E2-SET1 (default-deny): a key with no row is refused to every caller on engine 2 and the host (this suite); the
+  // owner's connected servers keep their row (the owner writing now).
+  for (const char* k : {"brand.new_tool", "", "device.config.brandNewKnob"})
+    for (int c = 0; c < kClasses; c++) {
+      TEST_ASSERT_FALSE_MESSAGE(actionAllowed(k, callerOf(c)), k);
+      TEST_ASSERT_FALSE_MESSAGE(actionRefusal(k, callerOf(c)).empty(), k);
+    }
+  for (const char* k : {"mcp.notion.create_page", "mcp.linear.search"})
     for (int c = 0; c < kClasses; c++)
       TEST_ASSERT_EQUAL_MESSAGE(c == OwnerTurn || c == Serial, actionAllowed(k, callerOf(c)), k);
   TEST_ASSERT_EQUAL(int(ActionRule::OwnerAttended), int(actionRuleFor("mcp.notion.create_page")));
