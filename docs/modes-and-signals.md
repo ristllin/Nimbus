@@ -307,9 +307,15 @@ rules.
 | **Budgets** (tokens, dollars, or calls per provider per month, reset day) | Web app: Assistant, Usage, Budgets - the dollar cap counts every model at its price, built-in estimates included | Device menu: not shown there; the assistant reads them in `device.status` (`usage.budget[]`). Hosted: no editor. |
 | **Usage graphs** (By model or By provider, tokens or dollars, 7/30/60 days) | Web app: Assistant, Usage, Spend over time (the By model / By provider choice is remembered in the browser) | Device menu: not shown there. Hosted: the graph shows its empty state. |
 | **Earlier photos sent as images** (new engine, 2 to 6, default 6) | Web app: Assistant, Tool use, under Tool rounds. How many of a chat's earlier photos go with each reply as real images to a provider that is sent the photo itself every time (OpenAI); fewer gives a faster reply. Through Cumulo, Mistral (and a custom provider) at most 4 go, whatever this says, and fewer while a new album takes the room. A direct Anthropic key sends every earlier photo of the chat, up to 20, by an uploaded copy instead, whatever this says. Photos past it, and every photo for a provider that cannot see images, go as a one-line description. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.photosInView`) and changes it only when you ask it in a message you write (`device.control` config `photosInView`): both write the same setting. A Virtual Nimbus keeps its own photo limits and does not show it. |
-| **Spending warnings and caps** (daily warning, monthly ceiling; on the new engine also the monthly warning and the daily cap) | Web app: Assistant, Usage, Budgets; on the new engine **This month** draws the month against them. | Chat: `/budget all`; new engine: `/budget day`, and the assistant reads them in `device.status` `spend` and sets them in `device.control` (a higher or removed cap only by your typed `/budget confirm`). |
 | **Cache lifetime** (new engine: "5 minutes (cheaper for most chats)", the default for every device, or "1 hour") | Web app: Assistant, Tool use, under Tool rounds. It sets how long a chat stays ready for a cheaper reply with an Anthropic model, direct or through Cumulo; 1 hour costs more to keep a chat ready and pays off only when you often reply 5 to 60 minutes apart. Other providers keep their own caching. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.cacheMin`) and changes it only when you ask it in a message you write (`device.control` config `cacheMin` 5 or 60): both write the same setting. A Virtual Nimbus page has the same choice; its assistant cannot change it. |
 
+
+## Spending settings (the new engine)
+<!-- pack: new engine -->
+
+| Setting | Canonical home | Other surface |
+|---|---|---|
+| **Daily spend cap** and **Monthly spend warning** (all providers together; 0: no cap, the built-in 80% warning) | Web app: Assistant, Usage, Budgets; **This month** draws the month against them | Chat: `/budget day`; the assistant reads them in `device.status` `spend` and sets them in `device.control` (a higher or removed cap only by your typed `/budget confirm`). Device menu: not shown there. |
 
 ## Connector settings (the new engine)
 <!-- pack: exclude -->

@@ -1183,8 +1183,10 @@ rules.)NIMBUSDOC"},
 | **Usage graphs** (By model or By provider, tokens or dollars, 7/30/60 days) | Web app: Assistant, Usage, Spend over time (the By model / By provider choice is remembered in the browser) | Device menu: not shown there. Hosted: the graph shows its empty state. |)NIMBUSDOC"},
   {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-3", "4. Notifier vs Orchestrator - The directive (Orchestrator) (3/3)",
    R"NIMBUSDOC(| **Earlier photos sent as images** (new engine, 2 to 6, default 6) | Web app: Assistant, Tool use, under Tool rounds. How many of a chat's earlier photos go with each reply as real images to a provider that is sent the photo itself every time (OpenAI); fewer gives a faster reply. Through Cumulo, Mistral (and a custom provider) at most 4 go, whatever this says, and fewer while a new album takes the room. A direct Anthropic key sends every earlier photo of the chat, up to 20, by an uploaded copy instead, whatever this says. Photos past it, and every photo for a provider that cannot see images, go as a one-line description. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.photosInView`) and changes it only when you ask it in a message you write (`device.control` config `photosInView`): both write the same setting. A Virtual Nimbus keeps its own photo limits and does not show it. |
-| **Spending warnings and caps** (daily warning, monthly ceiling; on the new engine also the monthly warning and the daily cap) | Web app: Assistant, Usage, Budgets; on the new engine **This month** draws the month against them. | Chat: `/budget all`; new engine: `/budget day`, and the assistant reads them in `device.status` `spend` and sets them in `device.control` (a higher or removed cap only by your typed `/budget confirm`). |
 | **Cache lifetime** (new engine: "5 minutes (cheaper for most chats)", the default for every device, or "1 hour") | Web app: Assistant, Tool use, under Tool rounds. It sets how long a chat stays ready for a cheaper reply with an Anthropic model, direct or through Cumulo; 1 hour costs more to keep a chat ready and pays off only when you often reply 5 to 60 minutes apart. Other providers keep their own caching. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.cacheMin`) and changes it only when you ask it in a message you write (`device.control` config `cacheMin` 5 or 60): both write the same setting. A Virtual Nimbus page has the same choice; its assistant cannot change it. |)NIMBUSDOC"},
+  {"modes-and-signals#spending-settings-the-new-engine", "Spending settings (the new engine)",
+   R"NIMBUSDOC(| Setting | Canonical home | Other surface |
+| **Daily spend cap** and **Monthly spend warning** (all providers together; 0: no cap, the built-in 80% warning) | Web app: Assistant, Usage, Budgets; **This month** draws the month against them | Chat: `/budget day`; the assistant reads them in `device.status` `spend` and sets them in `device.control` (a higher or removed cap only by your typed `/budget confirm`). Device menu: not shown there. |)NIMBUSDOC"},
   {"modes-and-signals#5-the-status-language-colors-motion-themes", "5. The status language - colors, motion, themes",
    R"NIMBUSDOC(One rule to remember: **movement means it needs you or it is working; still
 means nothing to do.**
@@ -1618,7 +1620,7 @@ A heads-up goes out once a month when the estimate reaches **80%** of the ceilin
   set a higher **Monthly spend ceiling**. Paid calls resume at once.
 - **Or wait for the month to end**: on the 1st (device time) the count starts again and
   paid calls resume, with no message.)NIMBUSDOC"},
-  {"spend-ceiling#commands", "Commands (1/2)",
+  {"spend-ceiling#commands", "Commands",
    R"NIMBUSDOC(The owner can see and change the limits from Telegram (the owner's own chat with the
 device, never a group) or from the web chat. The commands never call a model, so they
 work while every provider is paused (while the overall ceiling holds, the web chat
@@ -1628,7 +1630,6 @@ answers these commands, `/model` and `/help`, and nothing else).
 | `/usage` (or `/budget` on its own) | This month's estimated spend per provider against its limit, the overall ceiling and whether it is on, today's spend and the daily warning, what is paused and why, and when the counts start again. |
 | `/budget <provider> <USD>` | Proposes a new monthly limit for one provider: `anthropic`, `openai`, `mistral`, `zai`, `cumulo`, `custom` or `tavily`. Dollars and cents, for example `/budget anthropic 70` or `/budget mistral 12.50`. |
 | `/budget all <USD>` | Proposes a new overall monthly ceiling, or turns one on. |
-| `/budget day <USD>` | Proposes a daily cap (the new engine): every paid call pauses for the rest of the day once today's spend reaches it. `/budget day off` proposes removing it. |
 | `/budget <provider> off` | Proposes removing a provider's limit. The overall ceiling is turned off only on the web page. |
 | `/budget confirm` | Applies the change just proposed. |
 | `/budget cancel` | Drops it. |
@@ -1661,9 +1662,9 @@ Guards stop a slip of the finger. A limit is between 1 USD and 100,000 USD, even
   no monthly stop at all (`/budget openai off yes`), or while an overall ceiling more
   than 10 times that limit, or above 250 USD, is what would stop it.
 
-Lowering a limit, or a new limit while an overall ceiling you set stays on, never does.)NIMBUSDOC"},
-  {"spend-ceiling#commands-2", "Commands (2/2)",
-   R"NIMBUSDOC(Each applied change is written to the device log, listed on the web page under
+Lowering a limit, or a new limit while an overall ceiling you set stays on, never does.
+
+Each applied change is written to the device log, listed on the web page under
 **Assistant > Usage** (the last few, with when and from where), and copied once into
 the web chat when it was made on Telegram.)NIMBUSDOC"},
   {"spend-ceiling#monthly-limits-per-provider", "Monthly limits per provider",
@@ -1694,9 +1695,10 @@ an overall ceiling as well, set one under **Monthly spend ceiling**; to turn it 
 a device without provider limits, clear **Pause paid AI calls at an overall monthly
 ceiling** and save.)NIMBUSDOC"},
   {"spend-ceiling#daily-spend-warning", "Daily spend warning",
-   R"NIMBUSDOC(Under **Assistant > Usage**, **Daily spend warning** sends one message a day once today's spend across all providers
-passes it. Spending continues. Empty or 0: the built-in warning, once a provider's day passes the larger of 5 USD or
-three times its usual day.)NIMBUSDOC"},
+   R"NIMBUSDOC(Under **Assistant > Usage**, **Daily spend warning** sends one message a day once
+today's spend across all providers passes the amount you set (device date, from
+$0.01). It is a heads-up only: spending continues. Leave it empty for the built-in warning, which
+tells you once a day when a provider's spend passes 5 USD or three times its usual day.)NIMBUSDOC"},
   {"spend-ceiling#daily-cap-and-monthly-warning", "Daily cap and monthly warning",
    R"NIMBUSDOC(New engine, under **Assistant > Usage > Budgets**, all providers together:
 
@@ -1704,7 +1706,8 @@ three times its usual day.)NIMBUSDOC"},
 - **Monthly spend warning**: one message a month past it. Empty or 0: the built-in one at 80% of the ceiling.
 
 Warnings stop nothing. The assistant can set a warning, or a new or lower cap, when you ask; a higher or removed cap
-waits for your typed `/budget confirm` of the device's own proposal (`/budget day` sets the cap by command).)NIMBUSDOC"},
+waits for your typed `/budget confirm` of the device's own proposal. `/budget day <USD>` proposes a daily cap and
+`/budget day off` its removal, confirmed like any other limit. A daily warning of 0 is the built-in one.)NIMBUSDOC"},
   {"spend-ceiling#default-models", "Default models",
    R"NIMBUSDOC(A new setup uses each provider's standard model for the assistant and its cheapest
 model for everything that runs in the background:
@@ -1760,7 +1763,7 @@ helpers and memory). Its default models are set by the hosted service. If its sa
 count ever cannot be read back, the instance pauses paid calls (it never starts again
 from zero) until you raise the ceiling or the month ends. Router usage
 is also limited by your Cumulo Nimbus balance; the ceiling is a second limit on top
-of it. A Virtual Nimbus has no daily cap or monthly warning yet.)NIMBUSDOC"},
+of it.)NIMBUSDOC"},
   {"spend-ceiling#questions", "Questions",
    R"NIMBUSDOC(**Is the estimate exact?** No: it is the device's estimate from the usage each
 provider reports, at the prices on the **Usage** page. Your provider's bill is the
@@ -1914,9 +1917,9 @@ inline constexpr DocFile kDocsFiles[] = {
   {"tables", "Tables in CSV files", 26, 1},
   {"hardware", "Nimbus Hardware Reference", 27, 16},
   {"ota", "OTA Firmware Updates", 43, 11},
-  {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 54, 20},
-  {"led-ux", "The LED Ring - Motion and Color", 74, 11},
-  {"spend-ceiling", "Monthly spend ceiling and default models", 85, 17},
+  {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 54, 21},
+  {"led-ux", "The LED Ring - Motion and Color", 75, 11},
+  {"spend-ceiling", "Monthly spend ceiling and default models", 86, 16},
   {"notifier-status-language", "Notifier status language", 102, 6},
 };
 inline constexpr size_t kDocsFileCount = 13;

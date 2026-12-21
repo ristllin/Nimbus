@@ -152,7 +152,6 @@ answers these commands, `/model` and `/help`, and nothing else).
 | `/usage` (or `/budget` on its own) | This month's estimated spend per provider against its limit, the overall ceiling and whether it is on, today's spend and the daily warning, what is paused and why, and when the counts start again. |
 | `/budget <provider> <USD>` | Proposes a new monthly limit for one provider: `anthropic`, `openai`, `mistral`, `zai`, `cumulo`, `custom` or `tavily`. Dollars and cents, for example `/budget anthropic 70` or `/budget mistral 12.50`. |
 | `/budget all <USD>` | Proposes a new overall monthly ceiling, or turns one on. |
-| `/budget day <USD>` | Proposes a daily cap (the new engine): every paid call pauses for the rest of the day once today's spend reaches it. `/budget day off` proposes removing it. |
 | `/budget <provider> off` | Proposes removing a provider's limit. The overall ceiling is turned off only on the web page. |
 | `/budget confirm` | Applies the change just proposed. |
 | `/budget cancel` | Drops it. |
@@ -222,9 +221,10 @@ ceiling** and save.
 
 ## Daily spend warning
 
-Under **Assistant > Usage**, **Daily spend warning** sends one message a day once today's spend across all providers
-passes it. Spending continues. Empty or 0: the built-in warning, once a provider's day passes the larger of 5 USD or
-three times its usual day.
+Under **Assistant > Usage**, **Daily spend warning** sends one message a day once
+today's spend across all providers passes the amount you set (device date, from
+$0.01). It is a heads-up only: spending continues. Leave it empty for the built-in warning, which
+tells you once a day when a provider's spend passes 5 USD or three times its usual day.
 
 ## Daily cap and monthly warning
 <!-- pack: new engine -->
@@ -235,7 +235,8 @@ New engine, under **Assistant > Usage > Budgets**, all providers together:
 - **Monthly spend warning**: one message a month past it. Empty or 0: the built-in one at 80% of the ceiling.
 
 Warnings stop nothing. The assistant can set a warning, or a new or lower cap, when you ask; a higher or removed cap
-waits for your typed `/budget confirm` of the device's own proposal (`/budget day` sets the cap by command).
+waits for your typed `/budget confirm` of the device's own proposal. `/budget day <USD>` proposes a daily cap and
+`/budget day off` its removal, confirmed like any other limit. A daily warning of 0 is the built-in one.
 
 ## Warnings and caps in detail
 <!-- pack: exclude -->
@@ -334,7 +335,7 @@ helpers and memory). Its default models are set by the hosted service. If its sa
 count ever cannot be read back, the instance pauses paid calls (it never starts again
 from zero) until you raise the ceiling or the month ends. Router usage
 is also limited by your Cumulo Nimbus balance; the ceiling is a second limit on top
-of it. A Virtual Nimbus has no daily cap or monthly warning yet.
+of it.
 
 ## Questions
 
