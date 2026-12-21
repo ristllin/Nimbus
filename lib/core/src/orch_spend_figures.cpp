@@ -71,6 +71,10 @@ std::string dayCapClause(uint64_t capMicro, bool stopped) {
 
 const char* dayStopLine() { return NIMBUS_DAY_STOP_LINE; }
 
+std::string dayStopParkWords(const std::string& provider) {
+  return "paid requests to " + provider + " are paused: today's spending cap is reached";
+}
+
 std::string spendFileText(const SpendCeiling& c, const DaySpend& d, const ProviderCaps& p, const MonthSpend& m) {
   return serializeCeilingFile(c, d, p) + serializeSpendFigures(d, m);
 }
@@ -80,6 +84,25 @@ bool readSpendFileText(const std::string& text, SpendCeiling& c, DaySpend& d, Pr
   const bool ok = deserializeCeilingFile(text, c, d, p, earlier);
   deserializeSpendFigures(text, d, m);
   return ok;
+}
+
+void recountDay(DaySpend& d, uint64_t ledgerTodayMicro, uint32_t today) { d.add(ledgerTodayMicro, today); }
+
+void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, const SpendCeiling& fc, const DaySpend& fd,
+                       const MonthSpend& fm) {
+  if (fc.ownerSet) c.setLimit(fc.limitMicro);   // the owner's own ceiling (0: off) over the recount's default
+  if (fc.monthKey == c.monthKey && fc.spentMicro > c.spentMicro) c.add(fc.spentMicro - c.spentMicro, c.monthKey);
+  if (fd.dayKey == d.dayKey && fd.spentMicro > d.spentMicro) d.spentMicro = fd.spentMicro;
+  d.thresholdMicro = fd.thresholdMicro;
+  d.capMicro = fd.capMicro;
+  d.capTold |= fd.dayKey == d.dayKey ? fd.capTold : 0;
+  d.told |= fd.dayKey == d.dayKey ? fd.told : 0;
+  m = fm;
+}
+
+const char* figuresUnreadText() {
+  return "The device couldn't read its saved spending settings, so your daily cap and monthly warning aren't applied "
+         "until it can. If this stays, set them again on the device's web page under Assistant > Usage.";
 }
 
 FigureNotice figureNoticeOwed(FigureNotice which, const SpendCeiling& c, const DaySpend& d, const MonthSpend& m,

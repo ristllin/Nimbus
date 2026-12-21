@@ -184,14 +184,16 @@ inline std::string spendFigure(int k, ArduinoJson::JsonVariantConst v, const std
   const std::string key = nimbus::orch::kSpendFigureKeys[k];
   if (!v.is<uint64_t>() || v.as<uint64_t>() > 10000000ULL) return tr::kControlNotApplied + key;   // not USD cents
   const uint64_t micro = v.as<uint64_t>() * 10000ULL;   // at most 100,000 USD (no overflow)
-  if (nimbus::orch::spendChangeNeedsConfirm(k, s.current ? s.current(k) : 0, micro)) {
+  const uint64_t now = s.current ? s.current(k) : 0;
+  if (nimbus::orch::spendChangeNeedsConfirm(k, now, micro)) {
     const bool sent = s.propose && s.propose(chat, k == nimbus::orch::kFigDailyCap, micro);
     return tr::kControlNotApplied + key + (sent ? tr::kSpendSent : "");
   }
   const bool tooLow = nimbus::orch::spendFigureIsCap(k) && micro && micro < nimbus::orch::SpendCeiling::kMinLimitMicro;
   if (tooLow || !s.set || !s.set(k, micro)) return tr::kControlNotApplied + key;
-  if (s.applied) s.applied(chat, nimbus::orch::figureChangeText(k, micro));
-  return tr::kControlApplied + key + ' ' + nimbus::orch::formatUsd(micro);
+  if (s.applied && micro != now) s.applied(chat, nimbus::orch::figureChangeText(k, micro));   // a change, not a repeat
+  // 0 reads as the declaration says (a warning's built-in rule, no cap), never as a $0 figure.
+  return tr::kControlApplied + key + ' ' + (micro ? nimbus::orch::formatUsd(micro) : std::string(1, '0'));
 }
 
 // E2-SPD1: a config action carrying spending figures, alone (its "type" aside); each figure under its own action rule.

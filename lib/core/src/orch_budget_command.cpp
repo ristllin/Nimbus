@@ -548,20 +548,37 @@ BudgetPlan planBudgetChange(const BudgetRequest& req, const LimitsView& v) {
 }
 
 #if NIMBUS_SPEND_FIGURES
+bool parseFigureCents(bool cap, const std::string& field, uint64_t& micro) {
+  micro = 0;
+  if (field == "0") return true;
+  micro = parseCeilingCents(field, cap ? SpendCeiling::kMinLimitMicro : 10000ULL);
+  return micro != 0;
+}
+
+bool spendTurnSpoken(const std::string& chat, bool inTelegramTurn, bool voiceNote) {
+  const bool telegram = !chat.empty() && chat != "web" && chat != "serial" && chat != "voice";
+  return telegram && (!inTelegramTurn || voiceNote);
+}
+
 bool spendChangeAllowed(const std::string& chat, bool voiceNote) {
   return !chat.empty() && budgetAccessFor(chat, /*owner=*/true, voiceNote) == BudgetAccess::Full;
 }
 #endif
 
 #if NIMBUS_SPEND_FIGURES
-BudgetPlan proposeAssistantCap(BudgetConfirm& confirm, const std::string& chat, bool day, uint64_t micro,
-                               const LimitsView& v, uint64_t nowMs) {
+BudgetRequest assistantCapRequest(bool day, uint64_t micro) {
   BudgetRequest req;
   req.verb = micro ? BudgetVerb::Set : BudgetVerb::Off;
   req.target = day ? kBudgetDay : kBudgetAll;
   req.micro = micro;
+  return req;
+}
+
+BudgetPlan proposeAssistantCap(BudgetConfirm& confirm, const std::string& chat, const BudgetRequest& req,
+                               const LimitsView& v, uint64_t nowMs, int64_t sentAt) {
   const BudgetPlan p = planBudgetChange(req, v);
-  confirm.offer(chat, p, nowMs, 0);   // a refused plan cancels a change that chat had waiting
+  // Dated by the device's clock when it is sent: a Telegram confirm the owner sent before it ends OutOfOrder.
+  confirm.offer(chat, p, nowMs, sentAt);   // a refused plan cancels a change that chat had waiting
   return p;
 }
 #endif

@@ -3669,6 +3669,7 @@ bool authRejected() { return g_authRejected; }
 int64_t turnMessageDate() { return g_receiver.currentTurnDate(); }
 // Lane ECHO fix pass: the message_id of the message the running turn answers.
 int64_t turnMessageId() { return g_receiver.currentTurnMessageId(); }
+bool inTelegramTurn() { return g_receiver.inTurn(); }
 bool turnIsVoiceNote() {
   const size_t i = g_receiver.currentTurn();
   return i < g_batch.turnCount() && g_batch.voiceAt(i);

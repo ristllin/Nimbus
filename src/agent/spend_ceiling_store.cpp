@@ -54,6 +54,11 @@ struct State {
   nimbus::orch::MonthSpend months;          // lane E2-SPD1: the owner's monthly warning
   bool                  loaded = false;
   bool                  dirty = false;      // RAM holds a state the file does not
+  // Lane E2-SPD1: the file exists but would not open: nothing is written over it (the owner's figures are in it), the
+  // counts run on the ledger's estimates, the open is tried again at each tick, and the owner is told once.
+  bool                  unread = false;
+  uint8_t               unreadTold = 0;     // bit per NoticeChannel
+  uint8_t               reopenTries = 0;
   nimbus::orch::ClockDebt debt;             // owed once the clock is set (kSeedPath)
   bool                  debtOnDisk = false; // kSeedPath exists
   uint32_t              debtHash = 0;       // the marker content last written (no rewrite of the same)
@@ -158,6 +163,12 @@ void saveDebtLocked(bool afterSave) {
 
 // Caller holds g_mx. A failed write leaves the state dirty (tick retries).
 bool persistLocked() {
+#if NIMBUS_SPEND_FIGURES
+  if (g_st.unread) {   // never over a file that would not open (lane E2-SPD1): it holds the owner's figures
+    g_st.dirty = true;
+    return false;
+  }
+#endif
   LittleFS.mkdir("/data");
   saveDebtLocked(/*afterSave=*/false);
 #if NIMBUS_SPEND_FIGURES
@@ -276,6 +287,9 @@ void recountLocked(const char* why) {
   } else {
     oweSeedLocked(/*migration=*/false);
   }
+#if NIMBUS_SPEND_FIGURES
+  nimbus::orch::recountDay(g_st.day, store::todayMicro(), dayNow());   // lane E2-SPD1: a daily cap's stop holds
+#endif
   alogf("spend: limits file %s - recounted this month from the usage ledger", why);
   persistLocked();
 }
@@ -289,6 +303,9 @@ bool readStateLocked() {
   if (r == FileRead::Missing) {
     firstLoadLocked();
   } else if (r == FileRead::Unreadable) {
+#if NIMBUS_SPEND_FIGURES
+    g_st.unread = true;   // lane E2-SPD1: the recount below writes nothing over it
+#endif
     recountLocked("would not open");
 #if NIMBUS_SPEND_FIGURES
   } else if (!nimbus::orch::readSpendFileText(text, g_st.c, g_st.day, g_st.caps, g_st.months, &earlier)) {
@@ -769,6 +786,28 @@ void capsChanged() {
   frozen();   // a raised limit lifts that provider's pause at once
 }
 
+#if NIMBUS_SPEND_FIGURES
+namespace {
+// Caller holds g_mx. Lane E2-SPD1: a file that would not open is tried again (once a tick, at most 60 times); once it
+// reads, the owner's figures and ceiling come back from it and the larger counts stay. Whether the state changed.
+bool reopenLocked() {
+  if (!g_st.unread || g_st.reopenTries >= 60) return false;
+  ++g_st.reopenTries;
+  std::string text;
+  if (readFile(text) != FileRead::Read) return false;
+  SpendCeiling fc;
+  nimbus::orch::DaySpend fd;
+  ProviderCaps fp;
+  nimbus::orch::MonthSpend fm;
+  nimbus::orch::readSpendFileText(text, fc, fd, fp, fm);
+  nimbus::orch::adoptReopenedFile(g_st.c, g_st.day, g_st.months, fc, fd, fm);
+  g_st.unread = false;
+  alogf("spend: limits file read again - your figures apply");
+  return true;
+}
+}  // namespace
+#endif
+
 void tick() {
   {
     std::lock_guard<std::mutex> lk(g_mx);
@@ -784,20 +823,44 @@ void tick() {
     }
     changed = g_st.caps.roll(dateNow()) || changed;
     changed = g_st.day.roll(dayNow()) || changed;
+#if NIMBUS_SPEND_FIGURES
+    changed = reopenLocked() || changed;
+#endif
     if (changed || g_st.dirty) persistLocked();
   }
   frozen();   // the state at boot and after a rollover reaches the park
 }
 
+#if NIMBUS_SPEND_FIGURES
+namespace {
+// Caller holds g_mx. Lane E2-SPD1: the spend file would not open: the owner is told once per chat channel.
+bool unreadOwedLocked(NoticeChannel ch, Owed& o, std::string& text) {
+  const uint8_t bit = (uint8_t)(1u << (unsigned)ch);
+  if (!g_st.unread || ch == NoticeChannel::Screen || (g_st.unreadTold & bit)) return false;
+  o.unread = true;
+  text = nimbus::orch::figuresUnreadText();
+  return true;
+}
+
+// Caller holds g_mx. The ceiling's notice owed on `ch`; the owner's monthly warning replaces the built-in 80 percent
+// one (never marked: set back to 0, it still fires).
+SpendCeiling::Notice globalNoticeLocked(NoticeChannel ch) {
+  const SpendCeiling::Notice n = g_st.c.nextNotice(ch);
+  return n == SpendCeiling::Notice::Warn && nimbus::orch::builtinWarnGivesWay(g_st.months) ? SpendCeiling::Notice::None
+                                                                                          : n;
+}
+}  // namespace
+#endif
+
 Owed nextNotice(NoticeChannel ch, std::string& text) {
   std::lock_guard<std::mutex> lk(g_mx);
   Owed o;
   if (!loadedLocked()) return o;
-  o.global = g_st.c.nextNotice(ch);
 #if NIMBUS_SPEND_FIGURES
-  // Lane E2-SPD1: the owner's monthly warning replaces the built-in 80 percent one (never marked).
-  if (o.global == SpendCeiling::Notice::Warn && nimbus::orch::builtinWarnGivesWay(g_st.months))
-    o.global = SpendCeiling::Notice::None;
+  if (unreadOwedLocked(ch, o, text)) return o;   // lane E2-SPD1: the unread file, told once per chat channel
+  o.global = globalNoticeLocked(ch);
+#else
+  o.global = g_st.c.nextNotice(ch);
 #endif
   if (o.global == SpendCeiling::Notice::Migration) {
     text = migrationTextLocked();
@@ -837,6 +900,9 @@ void delivered(NoticeChannel ch, const Owed& owed) {
   if (!loadedLocked()) return;
   bool changed = false;
   if (owed.global != SpendCeiling::Notice::None) changed = g_st.c.markDelivered(ch, owed.global);
+#if NIMBUS_SPEND_FIGURES
+  if (owed.unread) g_st.unreadTold |= (uint8_t)(1u << (unsigned)ch);   // RAM: a restart tells once more
+#endif
   if (owed.provider.kind != ProviderCaps::Owed::None)
     changed = g_st.caps.markDelivered(ch, owed.provider) || changed;
   if (owed.daily) changed = g_st.day.mark(ch) || changed;
@@ -898,9 +964,9 @@ std::string stateJson() {
   std::string out = buf;
 #if NIMBUS_SPEND_FIGURES
   // Lane E2-SPD1: the daily cap, the monthly warning and the rule that stops paid calls now ("", "month", "day").
-  snprintf(buf, sizeof(buf), ",\"dayCapCents\":%llu,\"monthWarnCents\":%llu,\"stop\":\"%s\"",
+  snprintf(buf, sizeof(buf), ",\"dayCapCents\":%llu,\"monthWarnCents\":%llu,\"stop\":\"%s\"%s",
            (unsigned long long)(g_st.day.capMicro / 10000ULL), (unsigned long long)(g_st.months.warnMicro / 10000ULL),
-           nimbus::orch::spendStopSlug(stopLocked()));
+           nimbus::orch::spendStopSlug(stopLocked()), g_st.unread ? ",\"figuresUnread\":true" : "");
   out.insert(out.size() - 14, buf);   // before ,"providers"
 #endif
   for (int i = 0; i < (int)g_st.caps.n; ++i) {
@@ -945,6 +1011,13 @@ void testSetProviderSpent(const char* provider, uint64_t micro) {
     persistLocked();
   }
   frozen();   // the park takes the freeze (or its end) now, like every other change
+}
+
+std::string testFileText() {
+  std::lock_guard<std::mutex> lk(g_mx);
+  std::string text;
+  readFile(text);
+  return text;
 }
 
 void testSetDaySpent(uint64_t micro) {

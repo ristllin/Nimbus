@@ -15,7 +15,8 @@ boundaries, so every body fits comfortably under the head-loop's per-tool-result
 clamp (4 KB floor). Section id = `<file-slug>#<heading-slug>`.
 A `<!-- pack: exclude -->` line directly under a `##` heading keeps that section
 on the published site but out of the pack (maintainer-only sections are not
-about the shipped device, and the pack is flash).
+about the shipped device, and the pack is flash). A `<!-- pack: new engine -->`
+line there keeps it out of the earlier engine's pack only.
 
 Deterministic + idempotent: pure function of the curated inputs - running it
 twice produces a byte-identical header. The output is COMMITTED (like
@@ -83,6 +84,7 @@ CURATED_E2 = [
 MAX_BODY = 3500  # target ceiling per section body (bytes, UTF-8)
 RAW_DELIM = "NIMBUSDOC"  # raw-string delimiter - must not occur in any doc
 PACK_EXCLUDE = "<!-- pack: exclude -->"  # under a `##` heading: site-only section, not packed
+PACK_NEW_ENGINE = "<!-- pack: new engine -->"  # under a `##` heading: in the engine-2 pack only (lane E2-SPD1)
 
 
 def slugify(text: str) -> str:
@@ -243,7 +245,14 @@ def unique(slug: str, seen: set[str]) -> str:
     return out
 
 
-def sections_for_file(path: pathlib.Path, fslug: str) -> tuple[str, list[Section]]:
+def packed(h2_lines: list[str], engine2: bool) -> bool:
+    """False for a section marked out of this pack: `<!-- pack: exclude -->` (any pack) or
+    `<!-- pack: new engine -->` (the earlier engine's pack: its device has none of it)."""
+    mark = h2_lines[0].strip() if h2_lines else ""
+    return not (mark == PACK_EXCLUDE or (mark == PACK_NEW_ENGINE and not engine2))
+
+
+def sections_for_file(path: pathlib.Path, fslug: str, engine2: bool = False) -> tuple[str, list[Section]]:
     text = path.read_text(encoding="utf-8")
     lines = text.split("\n")
 
@@ -285,7 +294,7 @@ def sections_for_file(path: pathlib.Path, fslug: str) -> tuple[str, list[Section
         # section on the published site (HTML comments render as nothing) but out
         # of the flash pack: maintainer-only sections are not about the shipped
         # device, and the pack is flash.
-        if h2_lines and h2_lines[0].strip() == PACK_EXCLUDE:
+        if not packed(h2_lines, engine2):
             continue
         h2_slug = slugify(h2)
         if body_bytes(strip_blank(h2_lines)) <= MAX_BODY:
@@ -322,7 +331,7 @@ def render(curated: "list[str] | None" = None, engine2: bool = False) -> str:
         if any(f[0] == fslug for f in files):
             print(f"file-slug collision: {fslug}", file=sys.stderr)
             return 1
-        ftitle, secs = sections_for_file(p, fslug)
+        ftitle, secs = sections_for_file(p, fslug, engine2)
         for s in secs:
             if RAW_DELIM in s.body:
                 print(f"raw-string delimiter {RAW_DELIM} appears in {s.id}", file=sys.stderr)

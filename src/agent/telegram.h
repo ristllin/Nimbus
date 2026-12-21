@@ -290,6 +290,8 @@ bool authRejected();
 // a transcript read but never change a limit.
 int64_t turnMessageDate();
 bool    turnIsVoiceNote();
+// Lane E2-SPD1: a Telegram bucket's turn runs now (turnIsVoiceNote reads it only then).
+bool    inTelegramTurn();
 // Lane ECHO fix pass: inside the MessageCallback, the Telegram message_id of the
 // message the turn answers (0 when unknown) - the progress line replies to it.
 int64_t turnMessageId();

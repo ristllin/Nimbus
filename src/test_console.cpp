@@ -1035,13 +1035,18 @@ static bool spendSeed(const String& arg) {
 }
 
 // SPENDSET <cents> | SPENDSET limit <cents>|off | SPENDSET prov <provider> <cents> |
-// SPENDSET day <cents> | SPENDSET?: the monthly spend limits' bench seam (lanes DEF,
+// SPENDSET day <cents> | SPENDSET file | SPENDSET?: the monthly spend limits' bench seam (lanes DEF,
 // DEF2). <cents> seeds this month's overall count (a fresh episode when it lands at or
 // over the ceiling); limit sets the ceiling as the owner would (off turns it off); prov
 // seeds one provider's count; day seeds today's count; ? prints the state and the
 // paid-call gate's consults and refusals per seam.
 void spendSet(String arg) {
   arg.trim();
+  if (arg == "file") {   // lane E2-SPD1: the spend file as stored (its ";f" group holds the owner's figures)
+    Serial.printf("SPENDSET file %s\n", agent::spend::testFileText().c_str());
+    Serial.flush();
+    return;
+  }
   if (arg == "limit off") {
     const bool ok = agent::spend::setLimitMicro(0);
     Serial.printf("SPENDSET limit off %s\n", ok ? "stored" : "NOT stored");

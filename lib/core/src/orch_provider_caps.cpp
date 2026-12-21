@@ -203,25 +203,32 @@ bool DaySpend::roll(uint32_t today) {
       told = 0;
 #if NIMBUS_SPEND_FIGURES
       capTold = 0;
+      spentMicro = undatedMicro;   // spend made while the clock was unset counts toward the day it learns
 #endif
     }
+#if NIMBUS_SPEND_FIGURES
+    undatedMicro = 0;
+#endif
     dayKey = today;
     return true;
   }
-  // Lane E2-SPD1: a clock stepped back a day or two keeps the day it had reached, so the clock's return is not a new
-  // day (a second allowance under the daily cap). Further back is a wrong clock corrected: the day follows it, the
-  // count stays (the earlier rule).
 #if NIMBUS_SPEND_FIGURES
-  if (dayKey - today <= kDayStepBackHeld) return false;
-#endif
+  // Lane E2-SPD1: the day never moves back, however far the clock steps back: its return is not a new day (a second
+  // allowance under the daily cap). The count stays.
+  return false;
+#else
   dayKey = today;
   return true;
+#endif
 }
 
 bool DaySpend::add(uint64_t micro, uint32_t today) {
   const bool changed = roll(today);
   if (micro == 0) return changed;
   spentMicro = addSatMicro(spentMicro, micro);
+#if NIMBUS_SPEND_FIGURES
+  if (today == 0) undatedMicro = addSatMicro(undatedMicro, micro);   // no clock: owed to the day it learns
+#endif
   return true;
 }
 

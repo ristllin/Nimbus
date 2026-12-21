@@ -3706,15 +3706,15 @@ function _mDays(c){const y=c.month/100|0,m=c.month%100,v=Array(new Date(Date.UTC
 function renderSpend(){const cv=$('spC'),c=_usageCeil,M=$('spM'),has=!!c&&c.dayCapCents!==undefined,dm=$('dailymsg');if(!cv)return;
 $('spendSec').hidden=!has;document.querySelectorAll('.figrow').forEach(r=>{const i=r.querySelector('input'),v=has&&c[i.dataset.c];r.hidden=!has;if(document.activeElement!==i&&!i.dataset.edited)i.value=v>0?v/100:'';});
 if(has&&!c.dailyWarnCents&&!dm.dataset.said)dm.textContent="One message a day once today's spend passes it. Empty or 0: the built-in warning, for each provider past the larger of $5 or three times its usual day.";
-const say=t=>{cv.hidden=!!t;M.textContent=t||'Days are UTC dates; the caps count your local day.';};
+const say=t=>{cv.hidden=!!t;$('spS').textContent='';M.textContent=t||'Days are UTC dates; the caps count your local day.';};
 if(!has||!c.loaded||!c.month)return say('Spending shows here once the device has set its clock.');
 const cap=c.active?c.limitCents:0,w=c.monthWarnCents||cap*.8,of=(x,l)=>_usd(x,x>0)+(l?' of '+_usd(l,0):'');
-$('spH').textContent='Today '+of(c.todayCents,c.dayCapCents)+(c.stop=='day'?', paused until midnight':'')+' · this month '+of(c.spentCents,cap)+(c.stop=='month'?', paused':'');
+$('spH').textContent='Today '+of(c.todayCents,c.dayCapCents)+(c.stop=='day'?', paused until midnight':'')+' · this month '+of(c.spentCents,cap)+(c.stop=='month'?', paused':'')+(c.figuresUnread?" \u00b7 saved settings unreadable, caps not applied":'');
 if(!_um())return say('Prices are loading.');
 let v=_mDays(c),s=0;const d=new Date(((_usageHist||{}).today||Date.now()/864e5|0)*864e5),t=d.getUTCMonth()+1==c.month%100?d.getUTCDate()-1:v.length-1;
 v=v.map((x,i)=>i>t?null:s+=x);
 if(!(s>0))return say('No spending recorded this month yet.');
-say('');const sum='Month so far '+_usd(s,1)+(cap?' of '+_usd(cap,0)+' ceiling':'')+(w?', warning at '+_usd(w,0):'');$('spS').textContent=sum;cv.setAttribute('aria-label',sum);
+say('');const sum='Month so far '+_usd(c.spentCents,1)+(cap?' of '+_usd(cap,0)+' ceiling':'')+(w?', warning at '+_usd(w,0):'');$('spS').textContent=sum;cv.setAttribute('aria-label',sum);
 const r=window.devicePixelRatio||1,W=Math.max(280,cv.clientWidth||880),H=W<560?190:230,g=cv.getContext('2d'),ln=[[w,c.monthWarnCents?'Warning':'Built-in warning'],[cap,'Ceiling']];
 cv.width=W*r|0;cv.height=H*r|0;cv.style.height=H+'px';g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,W,H);
 const top=Math.max(1,s,cap,w)*1.12,L=48,B=20,y=x=>H-B-x/top*(H-10-B),n=v.length,sl=(W-L-8)/n,ink=_cssVar('--ink3','#6f7684');
@@ -3727,7 +3727,7 @@ ln.forEach(([x,l],j)=>{if(!x)return;g.strokeStyle=g.fillStyle=_cssVar(j?'--crit'
 g.beginPath();g.moveTo(L,y(x));g.lineTo(W-8,y(x));g.stroke();g.setLineDash([]);g.fillText(l+' '+_usd(x,0),L+4,y(x)-4);});}
 document.querySelectorAll('.figrow').forEach(r=>{const i=r.querySelector('input'),h=r.querySelector('.hint'),k=i.dataset.k,cap=k=='dailyCap';i.oninput=()=>{i.dataset.edited=1;};
 r.querySelector('button').onclick=()=>{const c=Math.round((+i.value||0)*100);
-if(!(c>=0)||c>1e7||cap&&c&&c<100){h.textContent='Enter '+(cap?'$1':'$0.01')+' to $100,000, or leave it empty.';return;}
+if(i.validity.badInput||!(c>=0)||c>1e7||cap&&c&&c<100){h.textContent='Enter '+(cap?'$1':'$0.01')+' to $100,000, or leave it empty.';return;}
 orchApply({[k]:c}).then(ok=>{if(ok===false)return;delete i.dataset.edited;h.textContent=c?'Saved: '+_usd(c,0)+'.':cap?'No daily cap.':'The built-in warning applies.';loadOrch();});};});
 {const a=renderCeiling,b=renderUsageChart;renderCeiling=function(){a();renderSpend();};renderUsageChart=function(){b();renderSpend();};}
 )====="

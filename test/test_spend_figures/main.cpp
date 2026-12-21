@@ -9,6 +9,7 @@
 #include <string>
 
 #include "nimbus/orch/budget_command.h"
+#include "nimbus/orch/provider_park.h"
 #include "nimbus/orch/provider_caps.h"
 #include "nimbus/orch/spend_ceiling.h"
 #include "nimbus/orch/spend_guard.h"
@@ -174,12 +175,15 @@ static void test_the_daily_cap_lifts_at_local_midnight_and_the_monthly_cap_does_
   dev.d.roll(day1);
   dev.d.roll(day2);
   TEST_ASSERT_EQUAL((int)SpendStop::Day, (int)dev.stop());
-  // A clock far ahead corrected (more than two days back): the day follows the clock, the count stays.
+  // However far back the clock steps, the day never moves back: its return is never a new day.
   DaySpend far;
-  far.add(3 * kUsd, day2 + 400);
-  far.roll(day2);
+  far.setCap(3 * kUsd);
+  far.add(3 * kUsd, day2);
+  far.roll(day2 - 30);
   TEST_ASSERT_EQUAL_UINT32(day2, far.dayKey);
+  far.roll(day2);
   TEST_ASSERT_EQUAL_UINT64(3 * kUsd, far.spentMicro);
+  TEST_ASSERT_TRUE(far.capWith(0));
   dev.d.setCap(5 * kUsd);
   // No clock: nothing rolls; the count stays and a stop holds (fail closed).
   dev.d.add(3 * kUsd, 0);
@@ -215,6 +219,74 @@ static void test_the_monthly_cap_lifts_at_the_local_month_change() {
   TEST_ASSERT_EQUAL((int)SpendStop::None, (int)dev.stop());
   dev.restart();
   TEST_ASSERT_EQUAL((int)SpendStop::None, (int)dev.stop());
+}
+
+// A restart with no clock and yesterday's file: the spend made before the clock is set counts toward the day the clock
+// then reads (never zeroed by that day's roll).
+static void test_spend_before_the_clock_counts_toward_the_day_it_learns() {
+  const uint32_t yesterday = civilDayKey(2026, 12, 20), today = civilDayKey(2026, 12, 21);
+  Device dev;
+  dev.d.setCap(5 * kUsd);
+  dev.commit(1 * kUsd, 202612, yesterday);
+  dev.restart();
+  dev.commit(5 * kUsd, 0, 0);   // no clock: the store's dayNow() reads 0
+  TEST_ASSERT_EQUAL((int)SpendStop::Day, (int)dev.stop());
+  dev.d.roll(today);            // the clock is set
+  TEST_ASSERT_EQUAL_UINT64(5 * kUsd, dev.d.spentMicro);
+  TEST_ASSERT_EQUAL((int)SpendStop::Day, (int)dev.stop());
+}
+
+// The store's recount (a main line that will not read) starts today's count from the ledger's today, so a daily cap
+// that stopped paid calls before the restart still stops them; the cap itself is read from its own group.
+static void test_a_recount_keeps_a_daily_cap_stop() {
+  const uint32_t today = civilDayKey(2026, 12, 21);
+  Device dev;
+  dev.d.setCap(5 * kUsd);
+  dev.commit(520 * kCent, 202612, today);
+  TEST_ASSERT_EQUAL((int)SpendStop::Day, (int)dev.stop());
+  const std::string text = dev.file();
+  Device back;
+  TEST_ASSERT_FALSE(readSpendFileText("garbage" + text.substr(text.find(';')), back.c, back.d, back.p, back.m));
+  recountDay(back.d, 520 * kCent, today);   // the store's recountLocked: store::todayMicro()
+  TEST_ASSERT_EQUAL((int)SpendStop::Day, (int)back.stop());
+}
+
+// A file that would not open, read again later: the owner's figures and ceiling come back, the larger count stays.
+static void test_a_reopened_file_brings_the_figures_back() {
+  const uint32_t today = civilDayKey(2026, 12, 21);
+  Device file;
+  file.c.setLimit(40 * kUsd);
+  file.d.setThreshold(2 * kUsd);
+  file.d.setCap(6 * kUsd);
+  file.m.setWarn(30 * kUsd, 202612, 0);
+  file.commit(7 * kUsd, 202612, today);
+  Device ram;   // the recount: the default ceiling, the ledger's counts
+  ram.commit(3 * kUsd, 202612, today);
+  adoptReopenedFile(ram.c, ram.d, ram.m, file.c, file.d, file.m);
+  TEST_ASSERT_EQUAL_UINT64(40 * kUsd, ram.c.limitMicro);
+  TEST_ASSERT_EQUAL_UINT64(7 * kUsd, ram.c.spentMicro);
+  TEST_ASSERT_EQUAL_UINT64(7 * kUsd, ram.d.spentMicro);
+  TEST_ASSERT_EQUAL_UINT64(6 * kUsd, ram.d.capMicro);
+  TEST_ASSERT_EQUAL_UINT64(2 * kUsd, ram.d.thresholdMicro);
+  TEST_ASSERT_EQUAL_UINT64(30 * kUsd, ram.m.warnMicro);
+  TEST_ASSERT_EQUAL((int)SpendStop::Day, (int)ram.stop());
+  TEST_ASSERT_TRUE(std::string(figuresUnreadText()).find("daily cap") != std::string::npos);
+}
+
+// Every line a stop is worded in names the daily cap when it is the rule that stopped: the helpers' line, the park's
+// words, the paused and frozen lines; the monthly ones otherwise.
+static void test_every_stop_line_names_its_rule() {
+  noteSpendStop(SpendStop::Day);
+  TEST_ASSERT_TRUE(helpersStoppedText({"report"}, true, {}).find("your daily cap") != std::string::npos);
+  ParkVerdict v;
+  v.open = false;
+  v.paused = kPauseSpendCeiling;
+  TEST_ASSERT_EQUAL_STRING("paid requests to Anthropic are paused: today's spending cap is reached",
+                           parkWords("anthropic", v).c_str());
+  noteSpendStop(SpendStop::Month);
+  TEST_ASSERT_TRUE(helpersStoppedText({"report"}, true, {}).find("your limit for everything") != std::string::npos);
+  TEST_ASSERT_TRUE(parkWords("anthropic", v).find("monthly spend limit") != std::string::npos);
+  noteSpendStop(SpendStop::None);
 }
 
 // A fresh device whose first spend came before its clock was set: the count sits on day 0 and moves to the first
@@ -469,6 +541,10 @@ int main(int, char**) {
   RUN_TEST(test_the_daily_cap_lifts_at_local_midnight_and_the_monthly_cap_does_not);
   RUN_TEST(test_the_monthly_cap_lifts_at_the_local_month_change);
   RUN_TEST(test_spend_before_the_clock_keeps_counting_into_the_first_day);
+  RUN_TEST(test_spend_before_the_clock_counts_toward_the_day_it_learns);
+  RUN_TEST(test_a_recount_keeps_a_daily_cap_stop);
+  RUN_TEST(test_a_reopened_file_brings_the_figures_back);
+  RUN_TEST(test_every_stop_line_names_its_rule);
   RUN_TEST(test_each_notice_goes_once_per_channel_and_survives_a_restart);
   RUN_TEST(test_the_owner_warning_replaces_the_builtin_one_without_using_it_up);
   RUN_TEST(test_a_torn_main_line_keeps_the_figures);

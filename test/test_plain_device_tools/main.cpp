@@ -407,9 +407,11 @@ static void test_e2spd1_spending_figures_from_the_chat() {
   FakeSpend f;
   f.v[nimbus::orch::kFigDailyCap] = 10 * 1000000ULL;
   f.v[nimbus::orch::kFigSpendCeil] = 20 * 1000000ULL;
-  // Warnings and a lowered or new cap: at once, with the change record's words told to the owner.
+  f.v[nimbus::orch::kFigMonthWarn] = 30 * 1000000ULL;
+  // Warnings and a lowered or new cap: at once, with the change record's words told to the owner; 0 reads as the
+  // declaration's 0 (the built-in warning), never "$0.00".
   std::string s = spendCall(f, R"({"type":"config","dailyWarn":500,"monthWarn":0})");
-  TEST_ASSERT_EQUAL_STRING("applied: dailyWarn $5.00\napplied: monthWarn $0.00", s.c_str());
+  TEST_ASSERT_EQUAL_STRING("applied: dailyWarn $5.00\napplied: monthWarn 0", s.c_str());
   TEST_ASSERT_EQUAL(2, (int)f.told.size());
   TEST_ASSERT_EQUAL_STRING("Daily spend warning set to $5.00 by the assistant", f.told[0].c_str());
   TEST_ASSERT_EQUAL_STRING("Monthly spend warning back to the built-in rule (80% of the monthly ceiling), by the assistant",
@@ -420,6 +422,11 @@ static void test_e2spd1_spending_figures_from_the_chat() {
   TEST_ASSERT_EQUAL_STRING("applied: spendCeil $15.00", s.c_str());
   TEST_ASSERT_EQUAL(4, f.sets);
   TEST_ASSERT_EQUAL(0, f.proposals);
+  // The same value again: applied, but no change to record or tell.
+  const size_t told = f.told.size();
+  TEST_ASSERT_EQUAL_STRING("applied: dailyWarn $5.00", spendCall(f, R"({"type":"config","dailyWarn":500})").c_str());
+  TEST_ASSERT_EQUAL(told, f.told.size());
+  f.sets = 4;
   // A raise and a removal: the device sends the owner its proposal; nothing is set.
   s = spendCall(f, R"({"type":"config","dailyCap":900})");
   TEST_ASSERT_EQUAL_STRING("not applied: dailyCap (sent to the owner)", s.c_str());

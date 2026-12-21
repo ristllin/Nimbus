@@ -283,9 +283,26 @@ const MeterRow kStopRows[] = {
     {"the monthly warning", S::Head, "src/agent/spend_ceiling_store.cpp",
      "Owed nextNotice(NoticeChannel ch, std::string& text)", "figureNoticeOwed(FigureNotice::MonthWarn,"},
     {"the built-in warning gives way", S::Head, "src/agent/spend_ceiling_store.cpp",
-     "Owed nextNotice(NoticeChannel ch, std::string& text)", "builtinWarnGivesWay(g_st.months)"},
+     "SpendCeiling::Notice globalNoticeLocked(NoticeChannel ch)", "builtinWarnGivesWay(g_st.months)"},
+    {"the ceiling's notice through it", S::Head, "src/agent/spend_ceiling_store.cpp",
+     "Owed nextNotice(NoticeChannel ch, std::string& text)", "o.global = globalNoticeLocked(ch);"},
     {"a notice once", S::Head, "src/agent/spend_ceiling_store.cpp", "void delivered(NoticeChannel ch, const Owed& owed)",
      "markFigureNotice(owed.figure,"},
+    // A main line that will not read: the recount keeps today's count (a daily cap's stop holds); a file that will
+    // not open is never written over, read again at each tick, and the owner told once.
+    {"the recount keeps today", S::Head, "src/agent/spend_ceiling_store.cpp", "void recountLocked(const char* why)",
+     "nimbus::orch::recountDay(g_st.day, store::todayMicro(), dayNow())"},
+    {"an unopened file is never written over", S::Head, "src/agent/spend_ceiling_store.cpp", "bool persistLocked()",
+     "if (g_st.unread) {"},
+    {"an unopened file is marked", S::Head, "src/agent/spend_ceiling_store.cpp", "bool readStateLocked()",
+     "g_st.unread = true;"},
+    {"it is read again", S::Head, "src/agent/spend_ceiling_store.cpp", "void tick()", "reopenLocked()"},
+    {"the figures come back", S::Head, "src/agent/spend_ceiling_store.cpp", "bool reopenLocked()",
+     "nimbus::orch::adoptReopenedFile("},
+    {"the owner is told", S::Head, "src/agent/spend_ceiling_store.cpp", "bool unreadOwedLocked(",
+     "nimbus::orch::figuresUnreadText()"},
+    {"before any other notice", S::Head, "src/agent/spend_ceiling_store.cpp",
+     "Owed nextNotice(NoticeChannel ch, std::string& text)", "if (unreadOwedLocked(ch, o, text)) return o;"},
     // Every line a stop is worded in names the rule that stopped (today's cap or the month's limit).
     {"the stop's line", S::Head, "src/agent/orchestrator_plain.cpp", "const char* frozenLine()",
      "spendStop() == nimbus::orch::SpendStop::Day ? nimbus::orch::dayStopLine()"},
@@ -298,7 +315,7 @@ const MeterRow kStopRows[] = {
      "inline std::string pausedLine(const std::string& provider, uint8_t paused)", "return orch::dayStopLine();"},
     // The chat path: who may change a figure, the owner's own words for a raise, the same setters as the web page.
     {"a voice note changes nothing", S::Head, "src/agent/budget_command.cpp", "bool changeAllowed(const String& chatId)",
-     "spendChangeAllowed(chatId.c_str(), telegram::turnIsVoiceNote())"},
+     "spendTurnSpoken(chatId.c_str(), telegram::inTelegramTurn(), telegram::turnIsVoiceNote())"},
     {"device.control asks the rule", S::Head, "src/agent/tools_plain_device.cpp", "void registerPlainDevice(",
      "budget::changeAllowed("},
     {"the raise is the device's proposal", S::Head, "src/agent/budget_command.cpp",
@@ -315,6 +332,8 @@ const MeterRow kStopRows[] = {
      "case nimbus::orch::kFigMonthWarn: return spend::setMonthWarnMicro(micro);"},
     {"the page's figure setters", S::Head, "src/net/webui.cpp", "static bool applyOrchField(",
      "cap ? agent::spend::setDayCapMicro(micro) : agent::spend::setMonthWarnMicro(micro)"},
+    {"the page's figure parse", S::Head, "src/net/webui.cpp", "static bool applyOrchField(",
+     "nimbus::orch::parseFigureCents(cap, std::string(v.c_str()), micro)"},
 };
 
 // "" when the meter row holds, else why not ("" signature: anywhere in the file).

@@ -379,7 +379,9 @@ Reply handle(const std::string& verb, const std::string& args, const String& cha
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 bool changeAllowed(const String& chatId) {
-  return nimbus::orch::spendChangeAllowed(chatId.c_str(), telegram::turnIsVoiceNote());
+  const bool spoken =
+      nimbus::orch::spendTurnSpoken(chatId.c_str(), telegram::inTelegramTurn(), telegram::turnIsVoiceNote());
+  return nimbus::orch::spendChangeAllowed(chatId.c_str(), spoken);
 }
 
 bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro) {
@@ -388,7 +390,8 @@ bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro) {
   BudgetPlan p;
   if (late.empty()) {
     std::lock_guard<std::mutex> lk(g_mx);
-    p = nimbus::orch::proposeAssistantCap(g_st.confirm, chatId.c_str(), day, micro, v, nowMs());
+    p = nimbus::orch::proposeAssistantCap(g_st.confirm, chatId.c_str(), nimbus::orch::assistantCapRequest(day, micro), v,
+                                          nowMs(), (int64_t)time(nullptr));
   }
   // The owner sees the device's own words (the change, its effect, the 2-minute window), never only the model's.
   const std::string text = late.empty() ? nimbus::orch::proposalText(p, v) : late;
@@ -396,6 +399,7 @@ bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro) {
 }
 
 void noteAssistantChange(const String& chatId, const std::string& what) {
+  alogf("budget: %s (%s)", what.c_str(), channelSlug(chatId));
   recordRow(channelSlug(chatId), what);
   (void)orchestrator::tellChat(chatId, String((what + ".").c_str()));
 }

@@ -72,6 +72,9 @@ inline int spendFigureOf(const char* key) {
   return -1;
 }
 inline bool spendFigureIsCap(int k) { return k == kFigDailyCap || k == kFigSpendCeil; }
+// The web page's field for the daily cap (`cap`) or the monthly warning, in whole cents: "0" = none or the built-in
+// warning; a cap from 100 cents, a warning from 1 cent; anything else (empty, a fraction, a sign) is refused (false).
+bool parseFigureCents(bool cap, const std::string& field, uint64_t& micro);
 // A change from the chat that waits for the owner's typed /budget confirm: a cap that is set, raised or removed.
 // A warning, a cap where there was none and a lowered cap apply at once (they spend nothing).
 inline bool spendChangeNeedsConfirm(int k, uint64_t fromMicro, uint64_t toMicro) {
@@ -82,6 +85,9 @@ inline bool spendChangeNeedsConfirm(int k, uint64_t fromMicro, uint64_t toMicro)
 // Never no chat, a group, a member, hold-to-talk or a Telegram voice note (a misheard amount); the action rules
 // (device.config.<key>: the owner writing now) hold on top.
 bool spendChangeAllowed(const std::string& chat, bool voiceNote);
+// Whether a change in a turn on `chat` counts as spoken: on a Telegram chat, a voice note's turn, or any time the device
+// cannot tell (outside a Telegram turn: fail closed). The web chat and serial are typed.
+bool spendTurnSpoken(const std::string& chat, bool inTelegramTurn, bool voiceNote);
 #endif
 
 // Every provider a monthly limit can be set for (the slots of provider_slots.h, then the
@@ -262,8 +268,11 @@ BudgetPlan planBudgetChange(const BudgetRequest& req, const LimitsView& v);
 // Lane E2-SPD1: the assistant's raise or removal of a cap (`day`: the daily cap, else the monthly ceiling; 0 =
 // remove): the plan /budget makes for the same change on `v`, offered to `confirm` for `chat` when it is Ok. The
 // device sends the owner proposalText(plan, v) itself, so he sees what his typed /budget confirm would apply.
-BudgetPlan proposeAssistantCap(BudgetConfirm& confirm, const std::string& chat, bool day, uint64_t micro,
-                               const LimitsView& v, uint64_t nowMs);
+BudgetRequest assistantCapRequest(bool day, uint64_t micro);
+// `sentAt`: the device's clock (epoch seconds) as it sends the owner the proposal; a dated confirm sent before it
+// (a Telegram message already on its way) ends OutOfOrder and applies nothing.
+BudgetPlan proposeAssistantCap(BudgetConfirm& confirm, const std::string& chat, const BudgetRequest& req,
+                               const LimitsView& v, uint64_t nowMs, int64_t sentAt);
 #endif
 
 // Whether two Ok plans state the same change and the same effects (the limit before and

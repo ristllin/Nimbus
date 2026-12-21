@@ -243,6 +243,9 @@ std::string helpersStoppedText(const std::vector<std::string>& labels, bool ceil
   for (size_t i = 0; i < labels.size(); ++i)
     list += std::string(i == 0 ? "" : (i + 1 == labels.size() ? " and " : ", ")) + "\"" + labels[i] + "\"";
   std::string why = "your limit for everything";
+#if NIMBUS_SPEND_FIGURES
+  if (ceiling && spendStop() == SpendStop::Day) why = "your daily cap";   // lane E2-SPD1: the rule that stopped
+#endif
   if (!ceiling) {
     std::string names;
     for (size_t i = 0; i < providers.size(); ++i)

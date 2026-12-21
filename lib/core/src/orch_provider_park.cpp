@@ -1,5 +1,7 @@
 #include "nimbus/orch/provider_park.h"
 
+#include "nimbus/orch/provider_caps.h"   // spendStop, dayStopParkWords (E2-SPD1)
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -121,6 +123,9 @@ std::string parkWords(const char* provider, const ParkVerdict& v) {
   if (v.open) return std::string();
   const ProviderSlot* slot = provider ? findProviderSlot(provider) : nullptr;
   const std::string p = slot ? slot->label : provider && *provider ? provider : "the AI service";
+#if NIMBUS_SPEND_FIGURES
+  if ((v.paused & kPauseSpendCeiling) && spendStop() == SpendStop::Day) return dayStopParkWords(p);   // E2-SPD1
+#endif
   if (v.paused & kPauseSpendCeiling) return "paid requests to " + p + " are paused: the monthly spend limit is reached";
   if (v.paused & kPauseProviderLimit) return "paid requests to " + p + " are paused: its monthly limit is reached";
   if (v.paused) return "paid requests to " + p + " are paused";

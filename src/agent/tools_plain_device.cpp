@@ -18,7 +18,7 @@
 #include "nimbus/harness/plain/head_slot.h"   // kHeadSlots - the switch follows the slots (E2-R8a)
 #include "nimbus/orch/models_tool.h"   // registerModelsTool - models.list on a private registry
 #include "orchestrator.h"              // fillDeviceApplyDeps, inScheduledTurn, currentChat, turnInFlight
-#include "budget_command.h"            // proposeFromAssistant, changeRefusal (E2-SPD1)
+#include "budget_command.h"            // changeAllowed, proposeFromAssistant, noteAssistantChange (E2-SPD1)
 #include "spend_ceiling_store.h"       // the spending figures (E2-SPD1)
 #include "store.h"                     // ttsEnabled - the voice-replies switch, read at call time
 #include "nimbus/orch/head_switch.h"   // parkPause - the head-switch guard (G86)

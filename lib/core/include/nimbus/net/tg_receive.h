@@ -184,6 +184,7 @@ class TgReceiver {
   // Inside Io::runTurn: the batch bucket that turn renders (its update ids, media
   // segments and voice note), for the history's source and stored-media note.
   size_t currentTurn() const { return current_; }
+  bool inTurn() const { return inTurn_; }   // a bucket's turn runs now (lane E2-SPD1: the voice-note check)
 
   // The running turn's answer went out (lane RB-TS1: the device sends a turn's reply as
   // soon as the turn queues it, before the turn's remaining writes). Its messages are

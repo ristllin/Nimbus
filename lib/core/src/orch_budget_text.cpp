@@ -363,8 +363,12 @@ std::string appliedText(const BudgetPlan& p, const LimitsView& v) { return doneL
 std::string replanRefusedText(const BudgetPlan& p) {
   if (p.notReady) return p.why;   // the plan's own flag, never its words (lane E2-COPYB)
   // Review copyb-05: the plan differs because a limit changed or because this month's spending crossed one.
-  const std::string lead = "Something changed since you asked (your limits, or this month's spending passed a limit), "
-                           "so your change wasn't made.";
+  std::string lead = "Something changed since you asked (your limits, or this month's spending passed a limit), "
+                     "so your change wasn't made.";
+#if NIMBUS_SPEND_FIGURES
+  if (isDay(p)) lead = "Something changed since you asked (your cap, or today's spending passed it), so your change "
+                       "wasn't made.";
+#endif
   if (p.verdict == BudgetVerdict::Ok)   // the same command now states other effects: show them first
     return lead + " Send " + budgetCommandText(p.req) + " again to see what it would do now.";
   return lead + " " + p.why;

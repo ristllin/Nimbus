@@ -2033,13 +2033,12 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
   // 0 = the built-in 80 percent warning), the same setters device.control writes.
   if (n == "dailyCap" || n == "monthWarn") {
     const bool cap = n == "dailyCap";
-    const uint64_t micro =
-        v == "0" ? 0 : nimbus::orch::parseCeilingCents(std::string(v.c_str()), cap ? nimbus::orch::SpendCeiling::kMinLimitMicro : 10000ULL);
-    if (v != "0" && micro == 0) {
+    uint64_t micro = 0;
+    if (!nimbus::orch::parseFigureCents(cap, std::string(v.c_str()), micro)) {
       err = "Enter whole cents (a cap from 100), or 0.";
       return true;
     }
-    (void)(cap ? agent::spend::setDayCapMicro(micro) : agent::spend::setMonthWarnMicro(micro));
+    (void)(cap ? agent::spend::setDayCapMicro(micro) : agent::spend::setMonthWarnMicro(micro));   // device.control's setters
     return true;
   }
 #endif

@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 13 files, 107 sections, ~133 KB (from 157 KB of markdown).
+// 13 files, 108 sections, ~134 KB (from 157 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -1183,7 +1183,7 @@ rules.)NIMBUSDOC"},
 | **Usage graphs** (By model or By provider, tokens or dollars, 7/30/60 days) | Web app: Assistant, Usage, Spend over time (the By model / By provider choice is remembered in the browser) | Device menu: not shown there. Hosted: the graph shows its empty state. |)NIMBUSDOC"},
   {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-3", "4. Notifier vs Orchestrator - The directive (Orchestrator) (3/3)",
    R"NIMBUSDOC(| **Earlier photos sent as images** (new engine, 2 to 6, default 6) | Web app: Assistant, Tool use, under Tool rounds. How many of a chat's earlier photos go with each reply as real images to a provider that is sent the photo itself every time (OpenAI); fewer gives a faster reply. Through Cumulo, Mistral (and a custom provider) at most 4 go, whatever this says, and fewer while a new album takes the room. A direct Anthropic key sends every earlier photo of the chat, up to 20, by an uploaded copy instead, whatever this says. Photos past it, and every photo for a provider that cannot see images, go as a one-line description. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.photosInView`) and changes it only when you ask it in a message you write (`device.control` config `photosInView`): both write the same setting. A Virtual Nimbus keeps its own photo limits and does not show it. |
-| **Spending warnings and caps** (daily and monthly warning, daily cap, monthly ceiling) | Web app: Assistant, Usage, Budgets; **This month** draws the month against them. | Chat: `/budget day`, `/budget all`; the assistant reads them in `device.status` `spend` and sets them in `device.control` (a higher or removed cap only by your typed `/budget confirm`). |
+| **Spending warnings and caps** (daily warning, monthly ceiling; on the new engine also the monthly warning and the daily cap) | Web app: Assistant, Usage, Budgets; on the new engine **This month** draws the month against them. | Chat: `/budget all`; new engine: `/budget day`, and the assistant reads them in `device.status` `spend` and sets them in `device.control` (a higher or removed cap only by your typed `/budget confirm`). |
 | **Cache lifetime** (new engine: "5 minutes (cheaper for most chats)", the default for every device, or "1 hour") | Web app: Assistant, Tool use, under Tool rounds. It sets how long a chat stays ready for a cheaper reply with an Anthropic model, direct or through Cumulo; 1 hour costs more to keep a chat ready and pays off only when you often reply 5 to 60 minutes apart. Other providers keep their own caching. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.cacheMin`) and changes it only when you ask it in a message you write (`device.control` config `cacheMin` 5 or 60): both write the same setting. A Virtual Nimbus page has the same choice; its assistant cannot change it. |)NIMBUSDOC"},
   {"modes-and-signals#5-the-status-language-colors-motion-themes", "5. The status language - colors, motion, themes",
    R"NIMBUSDOC(One rule to remember: **movement means it needs you or it is working; still
@@ -1693,18 +1693,18 @@ limits are the stops you picked, and a provider with no limit stays unlimited. T
 an overall ceiling as well, set one under **Monthly spend ceiling**; to turn it off on
 a device without provider limits, clear **Pause paid AI calls at an overall monthly
 ceiling** and save.)NIMBUSDOC"},
-  {"spend-ceiling#warnings-and-caps", "Warnings and caps",
-   R"NIMBUSDOC(Under **Assistant > Usage > Budgets**, all providers together:
+  {"spend-ceiling#daily-spend-warning", "Daily spend warning",
+   R"NIMBUSDOC(Under **Assistant > Usage**, **Daily spend warning** sends one message a day once today's spend across all providers
+passes it. Spending continues. Empty or 0: the built-in warning, once a provider's day passes the larger of 5 USD or
+three times its usual day.)NIMBUSDOC"},
+  {"spend-ceiling#daily-cap-and-monthly-warning", "Daily cap and monthly warning",
+   R"NIMBUSDOC(New engine, under **Assistant > Usage > Budgets**, all providers together:
 
-- **Daily spend warning**: one message a day past it. Empty or 0: the built-in one (a provider past the larger of
-  5 USD or three times its usual day).
-- **Monthly spend warning** (new engine): one message a month past it. Empty or 0: the built-in one at 80% of the
-  ceiling.
-- **Daily spend cap** (new engine): paid calls pause until local midnight once today's spend reaches it. 0: none.
-- **Monthly spend ceiling**: above.
+- **Daily spend cap**: paid calls pause until local midnight once today's spend reaches it. 0: none (the default).
+- **Monthly spend warning**: one message a month past it. Empty or 0: the built-in one at 80% of the ceiling.
 
 Warnings stop nothing. The assistant can set a warning, or a new or lower cap, when you ask; a higher or removed cap
-waits for your typed `/budget confirm` of the device's own proposal.)NIMBUSDOC"},
+waits for your typed `/budget confirm` of the device's own proposal (`/budget day` sets the cap by command).)NIMBUSDOC"},
   {"spend-ceiling#default-models", "Default models",
    R"NIMBUSDOC(A new setup uses each provider's standard model for the assistant and its cheapest
 model for everything that runs in the background:
@@ -1902,7 +1902,7 @@ whole red ring rather than an arc with a gap. Stale segments age out on a timer 
 to the battery mode, so a finished or errored job cannot leave red pinned over a healthy
 set.)NIMBUSDOC"},
 };
-inline constexpr size_t kDocsSectionCount = 107;
+inline constexpr size_t kDocsSectionCount = 108;
 
 inline constexpr DocFile kDocsFiles[] = {
   {"engine2", "The assistant on the new engine", 0, 8},
@@ -1916,8 +1916,8 @@ inline constexpr DocFile kDocsFiles[] = {
   {"ota", "OTA Firmware Updates", 43, 11},
   {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 54, 20},
   {"led-ux", "The LED Ring - Motion and Color", 74, 11},
-  {"spend-ceiling", "Monthly spend ceiling and default models", 85, 16},
-  {"notifier-status-language", "Notifier status language", 101, 6},
+  {"spend-ceiling", "Monthly spend ceiling and default models", 85, 17},
+  {"notifier-status-language", "Notifier status language", 102, 6},
 };
 inline constexpr size_t kDocsFileCount = 13;
 

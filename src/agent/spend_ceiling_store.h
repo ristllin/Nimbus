@@ -93,11 +93,12 @@ struct Owed {
   nimbus::orch::ProviderCaps::Owed provider;
   bool daily = false;
   nimbus::orch::FigureNotice figure = nimbus::orch::FigureNotice::None;   // lane E2-SPD1 (engine 2)
+  bool unread = false;   // lane E2-SPD1: the spend file would not open: the figures are not applied
   bool any() const {
     return global != nimbus::orch::SpendCeiling::Notice::None ||
            provider.kind != nimbus::orch::ProviderCaps::Owed::None || daily
 #if NIMBUS_SPEND_FIGURES
-           || figure != nimbus::orch::FigureNotice::None
+           || figure != nimbus::orch::FigureNotice::None || unread
 #endif
         ;
   }
@@ -130,6 +131,7 @@ std::string setupText();
 void testSetSpent(uint64_t micro);
 void testSetProviderSpent(const char* provider, uint64_t micro);
 void testSetDaySpent(uint64_t micro);
+std::string testFileText();   // lane E2-SPD1: /data/spend_ceiling.txt as stored ("" none)
 #endif
 
 }  // namespace spend

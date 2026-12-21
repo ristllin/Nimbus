@@ -220,27 +220,31 @@ an overall ceiling as well, set one under **Monthly spend ceiling**; to turn it 
 a device without provider limits, clear **Pause paid AI calls at an overall monthly
 ceiling** and save.
 
-## Warnings and caps
+## Daily spend warning
 
-Under **Assistant > Usage > Budgets**, all providers together:
+Under **Assistant > Usage**, **Daily spend warning** sends one message a day once today's spend across all providers
+passes it. Spending continues. Empty or 0: the built-in warning, once a provider's day passes the larger of 5 USD or
+three times its usual day.
 
-- **Daily spend warning**: one message a day past it. Empty or 0: the built-in one (a provider past the larger of
-  5 USD or three times its usual day).
-- **Monthly spend warning** (new engine): one message a month past it. Empty or 0: the built-in one at 80% of the
-  ceiling.
-- **Daily spend cap** (new engine): paid calls pause until local midnight once today's spend reaches it. 0: none.
-- **Monthly spend ceiling**: above.
+## Daily cap and monthly warning
+<!-- pack: new engine -->
+
+New engine, under **Assistant > Usage > Budgets**, all providers together:
+
+- **Daily spend cap**: paid calls pause until local midnight once today's spend reaches it. 0: none (the default).
+- **Monthly spend warning**: one message a month past it. Empty or 0: the built-in one at 80% of the ceiling.
 
 Warnings stop nothing. The assistant can set a warning, or a new or lower cap, when you ask; a higher or removed cap
-waits for your typed `/budget confirm` of the device's own proposal.
+waits for your typed `/budget confirm` of the device's own proposal (`/budget day` sets the cap by command).
 
 ## Warnings and caps in detail
 <!-- pack: exclude -->
 
 "Today" is the device's calendar day in its time zone: a daily cap's pause lifts at local midnight (the next paid
 call after it goes through), and **Day starts at** does not move it. A turn that runs across midnight counts toward
-the day it ends in. A clock set back a day or two keeps today's count and today's date, so its return is never a
-second allowance; a clock set back further (a wrong clock corrected) keeps the count. The graph's days are UTC dates
+the day it ends in. A clock set back, however far, keeps today's count and today's date, so its return is never a
+second allowance (a far-ahead clock corrected keeps the device on that date's count until the date comes). Spend made
+while the clock is not set counts toward the day the clock then reads. The graph's days are UTC dates
 (the usage history's own days), so near midnight its line and the daily cap can differ by the time zone's offset.
 
 A cap stops the next paid call once the count plus the turn in flight reaches it, so it is passed by at most the one
@@ -257,6 +261,11 @@ reads the figures, today's and the month's totals and which rule stops paid call
 **This month** on the same page draws the month's spend added up day by day (the usage history at your prices)
 against the monthly warning and ceiling, like a phone's data screen, with today's and the month's totals above it.
 **Spend over time** below splits it by provider and model.
+
+If the spend file will not open, the device writes nothing over it, runs on the usage history's counts without the
+daily cap and the monthly warning, tells you once, and tries the file again every minute; once it reads, your
+figures apply again. A file whose first line is damaged is recounted from the usage history, with your figures kept and
+today's count taken from the history, so a daily cap that had stopped paid calls still does.
 
 The figures live in the spend file as one group an earlier release skips. Going back to an earlier release (or the
 earlier engine) and saving drops them: after updating again there is no daily cap and the built-in monthly warning

@@ -98,7 +98,6 @@ inline constexpr bool kSpendFigures = NIMBUS_SPEND_FIGURES;
 
 // The owner's daily spend warning and daily cap: today's spend across every provider.
 struct DaySpend {
-  static constexpr uint32_t kDayStepBackHeld = 2;   // a clock stepped back this many days keeps the day (E2-SPD1)
   uint64_t thresholdMicro = 0;   // the owner's daily warning (0 = the default rule)
   uint32_t dayKey = 0;           // the local day the count belongs to (civilDayKey; 0 = unset)
   uint64_t spentMicro = 0;       // today's spend, every provider, every metered call
@@ -107,6 +106,7 @@ struct DaySpend {
   // local day changes (spendStopFor); one notice per chat channel per day.
   uint64_t capMicro = 0;
   uint8_t  capTold = 0;          // bit per NoticeChannel: today's cap notice went out
+  uint64_t undatedMicro = 0;     // spend counted while the clock was unset (RAM): carried into the day it learns
 
   bool add(uint64_t micro, uint32_t today);   // rolls to `today` first
   bool roll(uint32_t today);
@@ -194,6 +194,8 @@ std::string figureChangeText(int k, uint64_t micro);
   "Not answered: today's spending cap is reached. Replies start again at midnight, or raise the cap on the device's " \
   "web page under Assistant > Usage."
 const char* dayStopLine();
+// Lane E2-SPD1: the park's words for a provider while the daily cap stops paid calls (parkWords' day form).
+std::string dayStopParkWords(const std::string& provider);
 
 // ---- the spend file and the figures' notices (lane E2-SPD1; the device store calls these, in this order) --------
 
@@ -210,6 +212,16 @@ enum class FigureNotice : uint8_t { None = 0, DayCap, MonthWarn };
 FigureNotice figureNoticeOwed(FigureNotice which, const SpendCeiling& c, const DaySpend& d, const MonthSpend& m,
                               NoticeChannel ch, std::string& text);
 bool markFigureNotice(FigureNotice n, NoticeChannel ch, const SpendCeiling& c, DaySpend& d, MonthSpend& m);
+// A recount (the spend file's main line would not read): today's count starts from the ledger's estimate of today,
+// so a daily cap that stopped paid calls before the restart still stops them (fail closed).
+void recountDay(DaySpend& d, uint64_t ledgerTodayMicro, uint32_t today);
+// The spend file opened again after it would not (the device ran on the ledger's counts meanwhile, writing nothing over
+// it): the owner's figures and ceiling come back from the file (`f*`), and each count is the larger of the two.
+void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, const SpendCeiling& fc, const DaySpend& fd,
+                       const MonthSpend& fm);
+// The owner's one line while the spend file cannot be opened (the figures are not applied meanwhile).
+const char* figuresUnreadText();
+
 // The ceiling's built-in 80 percent warning gives way while the owner's own monthly warning is set (never marked:
 // back to 0, it still fires that month).
 inline bool builtinWarnGivesWay(const MonthSpend& m) { return kSpendFigures && m.warnMicro; }
