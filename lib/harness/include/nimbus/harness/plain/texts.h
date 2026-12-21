@@ -721,6 +721,9 @@ inline constexpr char kSetAlone[] = " (alone in its action)";
 inline constexpr char kSetTakes[] = " (takes ";
 inline constexpr char kSetBool[] = "true or false", kSetText[] = "text up to ", kSetValid[] = "what the web page takes";
 inline constexpr char kSetRestart[] = " (after a restart)";
+// A protection override's risk, said with the change (the reply carries it whatever the model says).
+inline constexpr char kSetRiskSleep[] = " (low-battery sleep off until a restart: the battery can deep-discharge)";
+inline constexpr char kSetRiskBright[] = " (the ring's 60% heat cap lifted until a restart: heat risk to the panel)";
 inline constexpr char kSetList[] = "settings (* the owner writing, $ the owner confirms): ";
 inline constexpr char kSetListKey[] = "list", kSetProvider[] = "<provider>";
 }  // namespace tool_results

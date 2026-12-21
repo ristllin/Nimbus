@@ -21,7 +21,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <vector>
 
 namespace nimbus {
 namespace orch {
@@ -96,7 +95,9 @@ struct NeverRow {
 };
 
 const Row* rows(size_t& count);
-const NeverRow* neverRows(size_t& count);
+// The keys not from the chat, by index (0 to neverCount() - 1).
+size_t neverCount();
+NeverRow neverRow(size_t i);
 
 // The row of `key` (its key, its alias, or a prefix row with a valid suffix), else nullptr.
 const Row* find(const std::string& key);
@@ -189,15 +190,26 @@ struct Step {
   Outcome outcome = Outcome::NotSaved;   // Verdict::Apply
   std::string err;          // the setter's refusal
 };
+// The most keys one action carries (more refuse it whole).
+inline constexpr size_t kMaxKeys = 8;
+struct Steps {   // fixed, in place: no allocation beyond the keys' and values' own text
+  Step at[kMaxKeys];
+  uint8_t n = 0;
+  size_t size() const { return n; }
+  bool empty() const { return n == 0; }
+  const Step& operator[](size_t i) const { return at[i]; }
+  const Step* begin() const { return at; }
+  const Step* end() const { return at + n; }
+};
 struct Run {
-  bool whole = false;       // refused as a whole: nothing was written (`steps` says why)
-  std::vector<Step> steps;  // in the action's order ("type" left out)
+  bool whole = false;   // refused as a whole: nothing was written (`steps` holds the keys that refused it)
+  Steps steps;          // in the action's order ("type" left out)
 };
 // The assistant's config object ({"type":"config", key: value, ...}): every key is found and every value checked
-// before anything is written; an unknown or web-page-only key, a value that does not fit, or a Confirm row beside
-// another key refuses the whole action. Then each key by its class for `c`: applied through `w`, proposed (the
-// caller sends the proposal) or refused.
-Run run(ArduinoJson::JsonObjectConst cfg, const Caller& c, const Writer& w);
+// before anything is written; an unknown or web-page-only key, a value that does not fit, a Confirm row beside
+// another key, two names of one row or more than kMaxKeys keys refuse the whole action. Then each key by its class
+// for `c`: applied through `w`, proposed (the caller sends the proposal) or refused.
+void run(ArduinoJson::JsonObjectConst cfg, const Caller& c, const Writer& w, Run& out);
 
 }  // namespace settings
 }  // namespace orch

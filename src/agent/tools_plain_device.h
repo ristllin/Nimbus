@@ -337,7 +337,7 @@ inline std::string line(const st::Step& s, const std::string& chat, const Settin
     return tr::kControlNotApplied + s.key + (s.err.empty() ? std::string() : " (" + s.err + ")");
   if (s.outcome == st::Outcome::Applied && c.applied) c.applied(chat, st::changeRecord(*s.row, s.key, s.value));
   std::string out = tr::kControlApplied + s.key + ' ' + valueWords(*s.row, s.value);
-  if (s.row->flags & st::kRisk) out += riskNoteOf(s.row->id == st::Id::SleepOvr, s.value.i != 0);
+  if ((s.row->flags & st::kRisk) && s.value.i) out += s.row->id == st::Id::SleepOvr ? tr::kSetRiskSleep : tr::kSetRiskBright;
   if (s.row->id == st::Id::DevName) out += tr::kSetRestart;
   return out;
 }
@@ -364,7 +364,8 @@ inline nimbus::orch::ToolResult settingsControl(ArduinoJson::JsonObjectConst cfg
   namespace tr = plain::texts::tool_results;
   if (cfg[kKnobKey].is<const char*>() && cfg[kKnobValue].isNull() && cfg.size() == (typed ? 2u : 1u))
     return settingsctl::read(cfg[kKnobKey].as<const char*>(), c);
-  const st::Run run = st::run(cfg, settingsctl::caller(who, unattended, chat, c), c.writer);
+  st::Run run;
+  st::run(cfg, settingsctl::caller(who, unattended, chat, c), c.writer, run);
   std::string out;
   for (const st::Step& s : run.steps) {
     if (!out.empty()) out += '\n';

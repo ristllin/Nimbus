@@ -37,139 +37,139 @@ namespace {
 String str(const std::string& s) { return String(s.c_str()); }
 
 // The value in force of a text-held row, read the way the page posts it (a Choice's index from its name).
-bool textValue(const std::string& key, const String& stored, Value& out) {
+bool readAs(const std::string& key, const char* stored, Value& out) {
   const os::Row* r = os::find(key);
-  return r && os::fromText(*r, key, stored.c_str(), out) == os::Fault::None;
+  return r && os::fromText(*r, key, stored, out) == os::Fault::None;
 }
+bool textValue(const std::string& key, const String& stored, Value& out) { return readAs(key, stored.c_str(), out); }
 
 bool intValue(int32_t v, Value& out) {
   out.i = v;
   return true;
 }
 
-// ---- reads ----
+// ---- the plain rows: an accessor each (the getter and the setter the page used), and the live effect ----------
+enum After : uint8_t { kNone = 0, kSound, kMain };   // refresh the sound; hand the main task its live effect
 
-bool getVoice(Id id, const std::string& key, Value& out) {
-  switch (id) {
-    case Id::TtsOn:    return intValue(store::ttsEnabled() ? 1 : 0, out);
-    case Id::TtsVoice: return textValue(key, store::ttsVoice(), out);
-    case Id::TtsProv:  return textValue(key, store::ttsProvider(), out);
-    case Id::SttProv:  return textValue(key, store::sttProvider(), out);
-    case Id::SfxVol:   return intValue(store::sfxVolume(), out);
-    case Id::SfxLvlN:  return intValue(store::sfxLevelNotif(), out);
-    case Id::SfxLvlO:  return intValue(store::sfxLevelOrch(), out);
-    case Id::SfxTheme: return textValue(key, store::sfxTheme(), out);
-    default:           return false;
-  }
+struct NumAcc {   // a number or a switch
+  Id id;
+  int32_t (*get)();
+  bool (*set)(int32_t);
+  After after;
+};
+const NumAcc kNums[] = {
+    {Id::SfxVol, [] { return (int32_t)store::sfxVolume(); }, [](int32_t v) { return store::setSfxVolume((uint8_t)v); }, kSound},
+    {Id::SfxLvlN, [] { return (int32_t)store::sfxLevelNotif(); }, [](int32_t v) { return store::setSfxLevelNotif((uint8_t)v); }, kSound},
+    {Id::SfxLvlO, [] { return (int32_t)store::sfxLevelOrch(); }, [](int32_t v) { return store::setSfxLevelOrch((uint8_t)v); }, kSound},
+    {Id::TtsOn, [] { return (int32_t)store::ttsEnabled(); }, [](int32_t v) { return store::setTtsEnabled(v != 0); }, kNone},
+    {Id::MidFail, [] { return (int32_t)store::midTurnFailover(); }, [](int32_t v) { return store::setMidTurnFailover(v != 0); }, kNone},
+    {Id::OrchTrace, [] { return (int32_t)store::orchTrace(); }, [](int32_t v) { return store::setOrchTrace(v != 0); }, kNone},
+    {Id::LoopRounds, [] { return (int32_t)store::orchLoopRounds(); }, [](int32_t v) { return store::setOrchLoopRounds(v); }, kNone},
+    {Id::CapProbe, [] { return (int32_t)store::capProbe(); }, [](int32_t v) { return store::setCapProbe(v); }, kNone},
+    {Id::CapProbeH, [] { return (int32_t)store::capProbeHours(); }, [](int32_t v) { return store::setCapProbeHours(v); }, kNone},
+    {Id::LoopDeadline, [] { return (int32_t)store::orchLoopDeadlineS(); }, [](int32_t v) { return store::setOrchLoopDeadlineS(v); }, kNone},
+    {Id::SleepOvr, [] { return (int32_t)store::sleepOvr(); }, [](int32_t v) { return store::setSleepOvr(v != 0); }, kNone},
+    {Id::BrightOvr, [] { return (int32_t)store::brightOvr(); }, [](int32_t v) { return store::setBrightOvr(v != 0); }, kNone},
+    {Id::LbSaver, [] { return (int32_t)store::lowBattSaver(); }, [](int32_t v) { return store::setLowBattSaver(v != 0); }, kNone},
+    {Id::ScrFlip, [] { return (int32_t)store::tftFlip(); }, [](int32_t v) { return store::setTftFlip(v != 0); }, kMain},
+    {Id::SaverMin, [] { return (int32_t)store::saverMin(); }, [](int32_t v) { return store::setSaverMin((uint16_t)v); }, kMain},
+    {Id::LbRing, [] { return (int32_t)store::lowBattRing(); }, [](int32_t v) { return store::setLowBattRing(v != 0); }, kMain},
+};
+
+struct TextAcc {   // a text (or a choice by its name)
+  Id id;
+  String (*get)();
+  bool (*set)(const String&);
+  After after;
+};
+const TextAcc kTexts[] = {
+    {Id::TtsVoice, store::ttsVoice, store::setTtsVoice, kNone},
+    {Id::TtsProv, store::ttsProvider, store::setTtsProvider, kNone},
+    {Id::SttProv, store::sttProvider, store::setSttProvider, kNone},
+    {Id::SfxTheme, store::sfxTheme, store::setSfxTheme, kSound},
+    {Id::SubPrio, store::subPriority, store::setSubPriority, kNone},
+    {Id::CustModel, store::customModel, store::setCustomModel, kNone},
+    {Id::DayStart, store::dayStarts, store::setDayStarts, kNone},
+    {Id::Theme, store::theme, store::setTheme, kMain},
+};
+
+template <typename T>
+const T* accFor(const T* table, size_t n, Id id) {
+  for (size_t i = 0; i < n; ++i)
+    if (table[i].id == id) return &table[i];
+  return nullptr;
 }
+const NumAcc* numFor(Id id) { return accFor(kNums, sizeof(kNums) / sizeof(kNums[0]), id); }
+const TextAcc* textFor(Id id) { return accFor(kTexts, sizeof(kTexts) / sizeof(kTexts[0]), id); }
+
+// ---- reads ----
 
 bool getE2(const std::string& key, Value& out) {
   namespace tx = nimbus::orch::tx;
   const tx::EngineSettings e = store::e2Settings();
-  if (key == tx::kSettingRecentTokens) return intValue((int32_t)e.recentTokens, out);
-  if (key == tx::kSettingSummaryTokens) return intValue((int32_t)e.summaryTokens, out);
-  if (key == tx::kSettingMaxRounds) return intValue(e.maxRounds, out);
-  if (key == tx::kSettingHardTimeS) return intValue((int32_t)e.hardTimeS, out);
-  if (key == tx::kSettingCacheMin) return intValue(e.cacheMin, out);
-  if (key == tx::kSettingPhotosInView) return intValue(e.photosInView, out);
-  if (key == tx::kSettingSuggest) return intValue(e.suggest ? 1 : 0, out);
-  return false;
+  const int32_t v = key == tx::kSettingRecentTokens    ? (int32_t)e.recentTokens
+                    : key == tx::kSettingSummaryTokens ? (int32_t)e.summaryTokens
+                    : key == tx::kSettingMaxRounds     ? (int32_t)e.maxRounds
+                    : key == tx::kSettingHardTimeS     ? (int32_t)e.hardTimeS
+                    : key == tx::kSettingCacheMin      ? (int32_t)e.cacheMin
+                    : key == tx::kSettingPhotosInView  ? (int32_t)e.photosInView
+                                                       : (int32_t)e.suggest;   // kSettingSuggest
+  return intValue(v, out);
 }
 
 // The provider a prefixed model pick names ("orchM_openai" -> "openai").
 std::string pickProvider(const std::string& key) { return key.substr(key.find('_') + 1); }
 
-bool getAssistant(Id id, const std::string& key, Value& out) {
-  switch (id) {
-    case Id::HeadModel:   return textValue(key, store::orchModel(str(pickProvider(key))), out);
-    case Id::SubModel:    return textValue(key, store::subModel(str(pickProvider(key))), out);
-    case Id::SubPrio:     return textValue(key, store::subPriority(), out);
-    case Id::MidFail:     return intValue(store::midTurnFailover() ? 1 : 0, out);
-    case Id::OrchTrace:   return intValue(store::orchTrace() ? 1 : 0, out);
-    case Id::LoopRounds:  return intValue(store::orchLoopRounds(), out);
-    case Id::E2Setting:   return getE2(key, out);
-    case Id::CustModel:   return textValue(key, store::customModel(), out);
-    case Id::CapProbe:    return intValue(store::capProbe(), out);
-    case Id::CapProbeH:   return intValue(store::capProbeHours(), out);
-    case Id::LoopDeadline: return intValue(store::orchLoopDeadlineS(), out);
-    default:              return false;
-  }
+bool getSpend(const std::string& key, Value& out) {   // the figures in cents, as the page shows them (E2-SPD1's store)
+  const spend::Figures f = spend::figures();
+  const int k = nimbus::orch::spendFigureOf(key.c_str());
+  const uint64_t m = k == nimbus::orch::kFigDailyWarn  ? f.dailyWarn
+                     : k == nimbus::orch::kFigMonthWarn ? f.monthWarn
+                     : k == nimbus::orch::kFigDailyCap  ? f.dayCap
+                                                        : f.monthCap;
+  return k >= 0 && intValue((int32_t)(m / 10000ULL), out);
 }
 
-bool getDevice(Id id, const std::string& key, Value& out) {
+bool getOther(Id id, const std::string& key, Value& out) {
+  int32_t v = 0;
   switch (id) {
-    case Id::DevName:   return textValue(key, nimbus::sys::deviceName(), out);
-    case Id::DevTz:     return textValue(key, store::deviceTz(), out);
-    case Id::DayStart:  return textValue(key, store::dayStarts(), out);
-    case Id::SleepOvr:  return intValue(store::sleepOvr() ? 1 : 0, out);
-    case Id::BrightOvr: return intValue(store::brightOvr() ? 1 : 0, out);
-    case Id::SpendFigure: {   // the figures in cents, as the page shows them (E2-SPD1's store)
-      const int k = nimbus::orch::spendFigureOf(key.c_str());
-      if (k < 0) return false;
-      const spend::Figures f = spend::figures();
-      const uint64_t m = k == nimbus::orch::kFigDailyWarn ? f.dailyWarn
-                         : k == nimbus::orch::kFigMonthWarn ? f.monthWarn
-                         : k == nimbus::orch::kFigDailyCap  ? f.dayCap
-                                                            : f.monthCap;
-      return intValue((int32_t)(m / 10000ULL), out);
-    }
-    case Id::ScrFlip:   return intValue(store::tftFlip() ? 1 : 0, out);
-    case Id::SaverMin:  return intValue(store::saverMin(), out);
-    case Id::LbRing:    return intValue(store::lowBattRing() ? 1 : 0, out);
-    case Id::LbSaver:   return intValue(store::lowBattSaver() ? 1 : 0, out);
-    case Id::Theme:     return textValue(key, store::theme(), out);
-    default: {
-      // The main task's config (a battery mode, a param), read the way the page posts it (a choice's name too), or
-      // an action (nothing to compare).
-      int32_t v = 0;
-      return mainValue(id, key, v) && textValue(key, String(v), out);
-    }
+    case Id::E2Setting:   return getE2(key, out);
+    case Id::HeadModel:   return textValue(key, store::orchModel(str(pickProvider(key))), out);
+    case Id::SubModel:    return textValue(key, store::subModel(str(pickProvider(key))), out);
+    case Id::DevName:     return textValue(key, nimbus::sys::deviceName(), out);
+    case Id::DevTz:       return textValue(key, store::deviceTz(), out);
+    case Id::SpendFigure: return getSpend(key, out);
+    // The main task's config (a battery mode, a param), read the way the page posts it (a choice's name too), or an
+    // action (nothing to compare).
+    default:              return mainValue(id, key, v) && readAs(key, std::to_string(v).c_str(), out);
   }
 }
 
 bool get(Id id, const std::string& key, Value& out) {
-  if (!(getVoice(id, key, out) || getAssistant(id, key, out) || getDevice(id, key, out))) return false;
+  bool ok;
+  if (const NumAcc* a = numFor(id)) ok = intValue(a->get(), out);
+  else if (const TextAcc* t = textFor(id)) ok = textValue(key, t->get(), out);
+  else ok = getOther(id, key, out);
+  if (!ok) return false;
   // A choice held as a number (the cache lifetime, the capability probe) reads with its name, as the page posts it.
   const os::Row* r = os::find(key);
-  return !(r && r->kind == os::Kind::Choice && out.s.empty()) || textValue(key, String(out.i), out);
+  return !(r && r->kind == os::Kind::Choice && out.s.empty()) || readAs(key, std::to_string(out.i).c_str(), out);
 }
 
 // ---- writes ----
 
-// The sound settings, applied live through the seam the page used.
-bool setSound(Id id, const Value& v, bool& handled) {
-  handled = true;
-  bool ok = false;
-  switch (id) {
-    case Id::SfxVol:   ok = store::setSfxVolume((uint8_t)v.i); break;
-    case Id::SfxLvlN:  ok = store::setSfxLevelNotif((uint8_t)v.i); break;
-    case Id::SfxLvlO:  ok = store::setSfxLevelOrch((uint8_t)v.i); break;
-    case Id::SfxTheme: ok = store::setSfxTheme(str(v.s)); break;
-    default:           handled = false; return false;
-  }
-  ::sfx::refreshConfig();
-  return ok;
+// The live effect the page gave the same change.
+bool after(After a, Id id, const std::string& key, int32_t v, bool ok) {
+  if (a == kSound) ::sfx::refreshConfig();
+  return ok && (a != kMain || stageMain(id, key, v));
 }
 
 // A voice provider is stored only when it has a key (the page's rule): a setting that could never run is refused.
-bool voiceKeyed(const std::string& p) {
-  return p == "cumulo" ? store::hasCumuloKey() : store::providerHasKey(str(p));
-}
-
-bool setVoice(Id id, const Value& v, std::string& err, bool& handled) {
-  handled = true;
-  switch (id) {
-    case Id::TtsOn:    return store::setTtsEnabled(v.i != 0);
-    case Id::TtsVoice: return store::setTtsVoice(str(v.s));
-    case Id::TtsProv:
-    case Id::SttProv:
-      if (!voiceKeyed(v.s)) {
-        err = "That provider has no key on this device.";
-        return false;
-      }
-      return id == Id::TtsProv ? store::setTtsProvider(str(v.s)) : store::setSttProvider(str(v.s));
-    default: handled = false; return false;
-  }
+bool voiceKeyed(Id id, const String& p, std::string& err) {
+  if (id != Id::TtsProv && id != Id::SttProv) return true;
+  if (p == "cumulo" ? store::hasCumuloKey() : store::providerHasKey(p)) return true;
+  err = "That provider has no key on this device.";
+  return false;
 }
 
 bool setModelPick(Id id, const std::string& key, const Value& v, std::string& err) {
@@ -179,30 +179,13 @@ bool setModelPick(Id id, const std::string& key, const Value& v, std::string& er
   return id == Id::HeadModel ? store::setOrchModel(str(prov), str(v.s)) : store::setSubModel(str(prov), str(v.s));
 }
 
-bool setAssistant(Id id, const std::string& key, const Value& v, std::string& err, bool& handled) {
-  handled = true;
-  switch (id) {
-    case Id::HeadModel:
-    case Id::SubModel:     return setModelPick(id, key, v, err);
-    case Id::SubPrio:      return store::setSubPriority(str(v.s));
-    case Id::MidFail:      return store::setMidTurnFailover(v.i != 0);
-    case Id::OrchTrace:    return store::setOrchTrace(v.i != 0);
-    case Id::LoopRounds:   return store::setOrchLoopRounds(v.i);
-    case Id::E2Setting:    return store::setE2Setting(str(key), v.i);
-    case Id::CustModel:    return store::setCustomModel(str(v.s));
-    case Id::CapProbe:     return store::setCapProbe(v.i);
-    case Id::CapProbeH:    return store::setCapProbeHours(v.i);
-    case Id::LoopDeadline: return store::setOrchLoopDeadlineS(v.i);
-    default:               handled = false; return false;
-  }
-}
-
 // One model's price ("mrate", or "mrate2" with the cache prices): only a model the Prices table shows.
 bool setModelRate(const std::string& key, const Value& v, std::string& err) {
   static const char kPick[] = "Pick a model from the list";
   nimbus::orch::ModelRateField f;
   const bool withCache = key == "mrate2";
-  if (!nimbus::orch::parseModelRateField(v.s, f, withCache)) { err = kPick; return false; }
+  err = kPick;
+  if (!nimbus::orch::parseModelRateField(v.s, f, withCache)) return false;
   const String prov = str(f.prov);
   const std::string editable = store::editableModels(prov);
   char mkey[nimbus::orch::kModelKeyCap];
@@ -210,48 +193,42 @@ bool setModelRate(const std::string& key, const Value& v, std::string& err) {
   const char* pick = nimbus::orch::editableHas(editable, f.model.c_str()) ? f.model.c_str()
                      : nimbus::orch::editableHas(editable, mkey)          ? mkey
                                                                           : nullptr;
-  if (!pick) { err = kPick; return false; }
+  if (!pick) return false;
   nimbus::orch::ModelRate price;
   price.microIn = f.microIn;
   price.microOut = f.microOut;
   price.microCacheR = f.microCacheR;
   price.microCacheW5m = f.microCacheW5m;
   price.microCacheW1h = f.microCacheW1h;
-  switch (store::setModelRate(prov, pick, price, !withCache)) {
-    case nimbus::orch::RateEdit::Full:    err = "Price list full (32 models) - clear one first"; return false;
-    case nimbus::orch::RateEdit::Invalid: err = kPick; return false;
-    case nimbus::orch::RateEdit::WriteFailed: return false;
-    default: return true;
+  const nimbus::orch::RateEdit r = store::setModelRate(prov, pick, price, !withCache);
+  err = r == nimbus::orch::RateEdit::Full ? "Price list full (32 models) - clear one first" : r == nimbus::orch::RateEdit::Invalid ? kPick : "";
+  return r == nimbus::orch::RateEdit::Ok;
+}
+
+bool setSpend(const std::string& key, int32_t cents) {   // the page's setters (E2-SPD1); the assistant's is spendControl
+  const uint64_t micro = (uint64_t)cents * 10000ULL;
+  switch (nimbus::orch::spendFigureOf(key.c_str())) {
+    case nimbus::orch::kFigDailyWarn: return spend::setDailyWarnMicro(micro);
+    case nimbus::orch::kFigMonthWarn: return spend::setMonthWarnMicro(micro);
+    case nimbus::orch::kFigDailyCap:  return spend::setDayCapMicro(micro);
+    case nimbus::orch::kFigSpendCeil: return spend::setLimitMicro(micro);
+    default:                          return false;
   }
 }
 
-bool setMoney(Id id, const std::string& key, const Value& v, std::string& err, bool& handled) {
-  handled = true;
+bool setOther(Id id, const std::string& key, const Value& v, std::string& err) {
   std::string prov;
   uint32_t in = 0, out = 0, calls = 0;
   switch (id) {
-    case Id::Rates:
-      return os::parseProviderRates(v.s, prov, in, out, calls) && store::setProviderRates(str(prov), in, out, calls);
-    case Id::ModelRate: return setModelRate(key, v, err);
+    case Id::E2Setting:   return store::setE2Setting(str(key), v.i);
+    case Id::HeadModel:
+    case Id::SubModel:    return setModelPick(id, key, v, err);
+    case Id::Rates:       return os::parseProviderRates(v.s, prov, in, out, calls) && store::setProviderRates(str(prov), in, out, calls);
+    case Id::ModelRate:   return setModelRate(key, v, err);
     // A provider's dollar limit is never stored here: every change is /budget <provider>'s plan, which the owner
     // confirms (the table proposes it: no value in force is read, so it is never a tightening).
     case Id::ProviderLimit: return false;
-    case Id::SpendFigure: {   // the page's setters (E2-SPD1); the assistant's path is spendControl's
-      const uint64_t micro = (uint64_t)v.i * 10000ULL;
-      switch (nimbus::orch::spendFigureOf(key.c_str())) {
-        case nimbus::orch::kFigDailyWarn: return spend::setDailyWarnMicro(micro);
-        case nimbus::orch::kFigMonthWarn: return spend::setMonthWarnMicro(micro);
-        case nimbus::orch::kFigDailyCap:  return spend::setDayCapMicro(micro);
-        case nimbus::orch::kFigSpendCeil: return spend::setLimitMicro(micro);
-        default:                          return false;
-      }
-    }
-    default: handled = false; return false;
-  }
-}
-
-bool setDevice(Id id, const std::string& key, const Value& v) {
-  switch (id) {
+    case Id::SpendFigure: return setSpend(key, v.i);
     case Id::DevName: {   // the table checked it is already the sanitized name; the write is told through the scope
       nimbus::sys::SaveScope save;
       return nimbus::sys::saveDeviceName(str(v.s)) == str(v.s) && !save.failed();
@@ -260,27 +237,17 @@ bool setDevice(Id id, const std::string& key, const Value& v) {
       if (!store::setDeviceTz(str(v.s))) return false;
       loops::stageWebMutation("{\"action\":\"tzapply\"}");   // every wall-clock routine rebases on tg_poll
       return true;
-    case Id::DayStart:  return store::setDayStarts(str(v.s));
-    case Id::SleepOvr:  return store::setSleepOvr(v.i != 0);
-    case Id::BrightOvr: return store::setBrightOvr(v.i != 0);
-    case Id::LbSaver:   return store::setLowBattSaver(v.i != 0);
-    // Stored here, applied live by the main task (the panel's flip, the saver timer, the ring).
-    case Id::ScrFlip:   return store::setTftFlip(v.i != 0) && stageMain(id, key, v.i);
-    case Id::SaverMin:  return store::setSaverMin((uint16_t)v.i) && stageMain(id, key, v.i);
-    case Id::LbRing:    return store::setLowBattRing(v.i != 0) && stageMain(id, key, v.i);
-    case Id::Theme:     return store::setTheme(str(v.s)) && stageMain(id, key, v.i);
-    default:            return stageMain(id, key, v.i);   // the main task's config (battery mode, params, clock sync)
+    default:              return stageMain(id, key, v.i);   // the main task's config (battery mode, params, clock sync)
   }
 }
 
 bool set(Id id, const std::string& key, const Value& v, std::string& err) {
-  bool handled = false;
-  bool ok = setSound(id, v, handled);
-  if (!handled) ok = setVoice(id, v, err, handled);
-  if (!handled) ok = setAssistant(id, key, v, err, handled);
-  if (!handled) ok = setMoney(id, key, v, err, handled);
-  if (!handled) ok = setDevice(id, key, v);
-  return ok;
+  if (const NumAcc* a = numFor(id)) return after(a->after, id, key, v.i, a->set(v.i));
+  if (const TextAcc* t = textFor(id)) {
+    const String text = str(v.s);
+    return voiceKeyed(id, text, err) && after(t->after, id, key, v.i, t->set(text));
+  }
+  return setOther(id, key, v, err);
 }
 
 }  // namespace

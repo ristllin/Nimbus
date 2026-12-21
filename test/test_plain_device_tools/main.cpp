@@ -565,10 +565,9 @@ static void test_e2set1_each_class_for_each_caller() {
 // Every key that is not from the chat, in both forms and beside an Open key, for the owner writing now: refused whole,
 // nothing written, its value never read back; a key no row names says so and names what the tool takes.
 static void test_e2set1_keys_not_from_the_chat_are_refused_and_never_read() {
-  size_t nn = 0;
-  const st::NeverRow* never = st::neverRows(nn);
+  const size_t nn = st::neverCount();
   for (size_t i = 0; i < nn; ++i) {
-    const std::string k = never[i].key;
+    const std::string k = st::neverRow(i).key;
     FakeSettings f;
     f.held[k].s = "secret-value";
     for (const std::string& a : {R"({"type":"config","sfxVol":5,")" + k + R"(":"x"})",
@@ -626,10 +625,12 @@ static void test_e2set1_record_and_tell_only_what_changed() {
   TEST_ASSERT_EQUAL_STRING("applied: sfxVol 7", setCall(f, R"({"type":"config","sfxVol":7})").c_str());
   TEST_ASSERT_EQUAL(1, (int)f.told.size());   // unchanged: nothing recorded, nothing told
   setCall(f, R"({"type":"config","ledBrightness":40})");
-  TEST_ASSERT_EQUAL_STRING("Brightness set to 40 by the assistant", f.told.back().c_str());   // the page's label
+  TEST_ASSERT_EQUAL_STRING("ledBrightness set to 40 by the assistant", f.told.back().c_str());   // the name it was asked by
   TEST_ASSERT_EQUAL(40, f.held["p_1"].i);   // the ring's own brightness (p_1), not a key only the self-test read
   const std::string risk = setCall(f, R"({"type":"config","sleepOvr":true})");
-  TEST_ASSERT_TRUE_MESSAGE(has(risk, "applied: sleepOvr true") && has(risk, "OVERRIDDEN"), risk.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(risk, "applied: sleepOvr true") && has(risk, "deep-discharge"), risk.c_str());
+  TEST_ASSERT_TRUE(has(setCall(f, R"({"type":"config","brightOvr":true})"), "heat risk"));
+  TEST_ASSERT_EQUAL_STRING("applied: sleepOvr false", setCall(f, R"({"type":"config","sleepOvr":false})").c_str());
   TEST_ASSERT_TRUE(has(setCall(f, R"({"type":"config","devName":"Desk two"})"), "(after a restart)"));
   const size_t told = f.told.size();
   f.refuse = true;

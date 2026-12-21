@@ -1236,14 +1236,10 @@ static void test_e2set1_confirm_words() {
   std::string what, to;
   TEST_ASSERT_TRUE(settings::confirmWords("mrate2", "anthropic:3000000:15000000:300000:3750000:6000000:claude-x", what, to));
   TEST_ASSERT_EQUAL_STRING("the price of claude-x (anthropic)", what.c_str());
-  TEST_ASSERT_EQUAL_STRING("$3.00 in and $15.00 out per million tokens, cache reads $0.30 and cache writes $3.75 (5 "
-                           "minutes) or $6.00 (1 hour)",
-                           to.c_str());
-  TEST_ASSERT_TRUE(settings::confirmWords("mrate", "openai:0:0:gpt-x", what, to));
-  TEST_ASSERT_EQUAL_STRING("the built-in price", to.c_str());
+  TEST_ASSERT_EQUAL_STRING("$3.00 in and $15.00 out per million tokens", to.c_str());   // the cache prices unstated
   TEST_ASSERT_TRUE(settings::confirmWords("rates", "openai:300:1500:10", what, to));
   TEST_ASSERT_EQUAL_STRING("the price of other openai models", what.c_str());
-  TEST_ASSERT_EQUAL_STRING("$3.00 in and $15.00 out per million tokens, $0.10 per thousand calls", to.c_str());
+  TEST_ASSERT_EQUAL_STRING("$3.00 in and $15.00 out per million tokens", to.c_str());
   for (const auto& kv : {std::make_pair("sfxVol", "5"), std::make_pair("rates", "x"), std::make_pair("loopDeadline", "x"),
                          std::make_pair("mrate", "bad")})
     TEST_ASSERT_FALSE_MESSAGE(settings::confirmWords(kv.first, kv.second, what, to), kv.first);

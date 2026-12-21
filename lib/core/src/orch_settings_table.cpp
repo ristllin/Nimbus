@@ -102,33 +102,32 @@ const Row kRows[] = {
     {"loopDeadline", nullptr, nullptr, 30, 3600, Id::LoopDeadline, K::Int, C::Confirm, Ck::None, T::Lower, kMoney},
 };
 
-// The web page's only. Keys ending in "Key" and the older protected names are refused by isProtectedConfigKey too.
-const NeverRow kNever[] = {
-    {"mode", Why::Mode},
-    {"sleepMv", Why::Battery}, {"wakeMv", Why::Battery}, {"battRtop", Why::Battery}, {"battRbot", Why::Battery},
-    {"battCapMah", Why::Battery}, {"battChem", Why::Battery}, {"battCells", Why::Battery},
-    {"battCurve", Why::Battery}, {"battMon", Why::Battery},
-    {"autoUpd", Why::Updates}, {"usbCfm", Why::Updates},
-    {"tchCal", Why::Hardware}, {"scrModel", Why::Hardware},
-    {"orchHost", Why::Routing}, {"provPrio", Why::Routing}, {"custBase", Why::Routing}, {"custConv", Why::Routing},
-    {"cumuloBase", Why::Routing},
-    {"sysPrompt", Why::Directive},
-    {"orchLoop", Why::Security}, {"codeSbx", Why::Security}, {"tlsSlots", Why::Security},
-    {"tlsVerify", Why::Security}, {"fetchPol", Why::Security},
-    {"modInbound", Why::Moderation}, {"modOutbound", Why::Moderation}, {"modInjection", Why::Moderation},
-    {"compactKB", Why::NoEffect}, {"loopRescap", Why::NoEffect}, {"loopTotcap", Why::NoEffect},
-    {"max_vectors", Why::NoEffect}, {"retrieval_count", Why::NoEffect}, {"relevance_threshold", Why::NoEffect},
-    {"mmr_lambda", Why::NoEffect}, {"decay_factor", Why::NoEffect}, {"recency_half_life_hours", Why::NoEffect},
-    {"max_context_bytes", Why::NoEffect},
-    {"tgToken", Why::Keys}, {"clr_tgToken", Why::Keys},
-    {"tgAllow", Why::People},
-    {"p_2", Why::NoPage}, {"p_3", Why::NoPage}, {"p_4", Why::NoPage}, {"p_5", Why::NoPage}, {"p_6", Why::NoPage},
-    // Not from the chat: no page control (POST /api/orch takes the routine caps, POST /api/fallbacks the rule set).
-    // The assistant does not change what the owner's page cannot.
-    {"loopMaxCnt", Why::NoPage}, {"loopMinIvl", Why::NoPage}, {"loopFires", Why::NoPage}, {"loopTokens", Why::NoPage},
-    {"loopDevTok", Why::NoPage}, {"loopDevFir", Why::NoPage}, {"fallbacks", Why::NoPage},
-    {"convReset", Why::Erase}, {"clearConv", Why::Erase}, {"clearMem", Why::Erase},
-};
+// Not from the chat: the web page's only (and the p_2..p_6, routine caps and fallback rules no page control posts:
+// Why::NoPage, POST /api/orch and POST /api/fallbacks take them). Keys ending in "Key" and the older protected names
+// are refused by isProtectedConfigKey too. One packed string of keys and one reason byte each (no pointer per key).
+#define NIMBUS_SETTINGS_NEVER(X) \
+    X("mode", Mode) X("sleepMv", Battery) X("wakeMv", Battery) X("battRtop", Battery) X("battRbot", Battery) \
+    X("battCapMah", Battery) X("battChem", Battery) X("battCells", Battery) X("battCurve", Battery) \
+    X("battMon", Battery) X("autoUpd", Updates) X("usbCfm", Updates) X("tchCal", Hardware) \
+    X("scrModel", Hardware) X("orchHost", Routing) X("provPrio", Routing) X("custBase", Routing) \
+    X("custConv", Routing) X("cumuloBase", Routing) X("sysPrompt", Directive) X("orchLoop", Security) \
+    X("codeSbx", Security) X("tlsSlots", Security) X("tlsVerify", Security) X("fetchPol", Security) \
+    X("modInbound", Moderation) X("modOutbound", Moderation) X("modInjection", Moderation) \
+    X("compactKB", NoEffect) X("loopRescap", NoEffect) X("loopTotcap", NoEffect) X("max_vectors", NoEffect) \
+    X("retrieval_count", NoEffect) X("relevance_threshold", NoEffect) X("mmr_lambda", NoEffect) \
+    X("decay_factor", NoEffect) X("recency_half_life_hours", NoEffect) X("max_context_bytes", NoEffect) \
+    X("tgToken", Keys) X("clr_tgToken", Keys) X("tgAllow", People) X("p_2", NoPage) X("p_3", NoPage) \
+    X("p_4", NoPage) X("p_5", NoPage) X("p_6", NoPage) X("loopMaxCnt", NoPage) X("loopMinIvl", NoPage) \
+    X("loopFires", NoPage) X("loopTokens", NoPage) X("loopDevTok", NoPage) X("loopDevFir", NoPage) \
+    X("fallbacks", NoPage) X("convReset", Erase) X("clearConv", Erase) X("clearMem", Erase)
+
+#define NIMBUS_NEVER_KEY(k, w) k "\0"
+#define NIMBUS_NEVER_WHY(k, w) uint8_t(Why::w),
+constexpr char kNeverKeys[] = NIMBUS_SETTINGS_NEVER(NIMBUS_NEVER_KEY);
+constexpr uint8_t kNeverWhy[] = {NIMBUS_SETTINGS_NEVER(NIMBUS_NEVER_WHY)};
+#undef NIMBUS_NEVER_KEY
+#undef NIMBUS_NEVER_WHY
+constexpr size_t kNeverCount = sizeof(kNeverWhy);
 
 bool allDigits(const std::string& s, size_t from = 0) {
   if (from >= s.size()) return false;
@@ -259,9 +258,12 @@ const Row* rows(size_t& count) {
   return kRows;
 }
 
-const NeverRow* neverRows(size_t& count) {
-  count = sizeof(kNever) / sizeof(kNever[0]);
-  return kNever;
+size_t neverCount() { return kNeverCount; }
+
+NeverRow neverRow(size_t i) {
+  const char* k = kNeverKeys;
+  for (size_t n = 0; n < i && n < kNeverCount; ++n) k += std::strlen(k) + 1;
+  return NeverRow{k, (Why)kNeverWhy[i < kNeverCount ? i : 0]};
 }
 
 const Row* find(const std::string& key) {
@@ -276,8 +278,9 @@ const Row* find(const std::string& key) {
 }
 
 bool never(const std::string& key, Why& why) {
-  for (const NeverRow& n : kNever)
-    if (key == n.key) { why = n.why; return true; }
+  const char* k = kNeverKeys;
+  for (size_t i = 0; i < kNeverCount; k += std::strlen(k) + 1, ++i)
+    if (key == k) { why = (Why)kNeverWhy[i]; return true; }
   if (!isProtectedConfigKey(key.c_str())) return false;
   why = Why::Keys;
   return true;
@@ -383,19 +386,12 @@ std::string perMillion(uint64_t in, uint64_t out) {
   return formatUsd(in) + " in and " + formatUsd(out) + " out per million tokens";
 }
 
+// The figure the owner confirms: input and output per million tokens (the cache prices ride along unstated).
 bool modelRateWords(const std::string& key, const std::string& value, std::string& what, std::string& to) {
   ModelRateField f;
   if (!parseModelRateField(value, f, key == "mrate2")) return false;
   what = "the price of " + f.model + " (" + f.prov + ")";
-  const bool cache = f.microCacheR || f.microCacheW5m || f.microCacheW1h;
-  if (!f.microIn && !f.microOut && !cache) {
-    to = "the built-in price";   // all zero clears the owner's price
-    return true;
-  }
   to = perMillion(f.microIn, f.microOut);
-  if (cache)
-    to += ", cache reads " + formatUsd(f.microCacheR) + " and cache writes " + formatUsd(f.microCacheW5m) + " (5 minutes) or " +
-          formatUsd(f.microCacheW1h) + " (1 hour)";
   return true;
 }
 
@@ -407,7 +403,7 @@ bool confirmWords(const std::string& key, const std::string& value, std::string&
   if (key == "mrate" || key == "mrate2") return modelRateWords(key, value, what, to);
   if (key == "rates" && parseProviderRates(value, prov, in, out, calls)) {
     what = "the price of other " + prov + " models";
-    to = perMillion(in * 10000ULL, out * 10000ULL) + ", " + formatUsd(calls * 10000ULL) + " per thousand calls";
+    to = perMillion(in * 10000ULL, out * 10000ULL);
     return true;
   }
   int32_t s = 0;
@@ -420,13 +416,9 @@ bool confirmWords(const std::string& key, const std::string& value, std::string&
 }
 
 std::string changeRecord(const Row& r, const std::string& key, const Value& v) {
-  const int p = paramIndex(r, key);
-  const std::string name = p >= 0 ? std::string(paramLabel(Param(p))) : std::string(knownName(r));
-  const std::string value = r.kind == K::Bool   ? (v.i ? "on" : "off")
-                            : r.kind == K::Text ? (v.s.empty() ? std::string("none") : "\"" + v.s + "\"")
-                            : r.kind == K::Choice ? v.s
-                                                  : std::to_string(v.i);
-  return name + " set to " + value + " by the assistant";
+  (void)key;
+  const std::string value = r.kind == K::Bool ? (v.i ? "on" : "off") : r.kind == K::Text ? "\"" + v.s + "\"" : valueText(r, v);
+  return std::string(knownName(r)) + " set to " + value + " by the assistant";
 }
 
 std::string valueText(const Row& r, const Value& v) {
@@ -482,34 +474,34 @@ Outcome write(const Row& r, const std::string& key, const Value& v, const Writer
 namespace {
 
 // One key found and checked (a whole-action refusal when it is no setting or its value does not fit).
-Step checked(const std::string& key, ArduinoJson::JsonVariantConst v) {
-  Step s;
+void checked(Step& s, const std::string& key, ArduinoJson::JsonVariantConst v) {
   s.key = key;
   s.row = find(key);
   if (!s.row) {
     s.refusal = never(key, s.why) ? Refusal::Never : Refusal::Unknown;
-    return s;
+    return;
   }
   s.fault = fromJson(*s.row, key, v, s.value);
   if (s.fault != Fault::None) s.refusal = Refusal::Fit;
-  return s;
 }
 
 // A Confirm row beside any other key, or two names of one row: the action is refused as a whole.
-bool mixed(const std::vector<Step>& steps, size_t i) {
-  for (size_t j = 0; j < steps.size(); ++j)
-    if (j != i && (steps[i].row->cls == C::Confirm || steps[j].row == steps[i].row)) return true;
+bool mixed(const Steps& steps, size_t i) {
+  for (size_t j = 0; j < steps.n; ++j)
+    if (j != i && (steps.at[i].row->cls == C::Confirm || steps.at[j].row == steps.at[i].row)) return true;
   return false;
 }
 
-// The steps that refuse the action as a whole (none: it runs).
-std::vector<Step> wholeRefusals(std::vector<Step>& steps) {
-  std::vector<Step> out;
-  for (size_t i = 0; i < steps.size(); ++i) {
-    if (steps[i].refusal == Refusal::None && mixed(steps, i)) steps[i].refusal = Refusal::Mixed;
-    if (steps[i].refusal != Refusal::None) out.push_back(steps[i]);
-  }
-  return out;
+// Marks the steps that refuse the action as a whole and keeps only those; true when there is one.
+bool keepWholeRefusals(Steps& steps) {
+  for (size_t i = 0; i < steps.n; ++i)
+    if (steps.at[i].refusal == Refusal::None && mixed(steps, i)) steps.at[i].refusal = Refusal::Mixed;
+  uint8_t kept = 0;
+  for (size_t i = 0; i < steps.n; ++i)
+    if (steps.at[i].refusal != Refusal::None) steps.at[kept++] = steps.at[i];
+  if (!kept) return false;
+  steps.n = kept;
+  return true;
 }
 
 void runStep(Step& s, const Caller& c, const Writer& w) {
@@ -524,19 +516,21 @@ void runStep(Step& s, const Caller& c, const Writer& w) {
 
 }  // namespace
 
-Run run(ArduinoJson::JsonObjectConst cfg, const Caller& c, const Writer& w) {
-  Run out;
-  std::vector<Step> steps;
+void run(ArduinoJson::JsonObjectConst cfg, const Caller& c, const Writer& w, Run& out) {
+  out = Run();
+  Steps& steps = out.steps;
   for (ArduinoJson::JsonPairConst kv : cfg) {
     if (std::strcmp(kv.key().c_str(), "type") == 0) continue;
-    steps.push_back(checked(kv.key().c_str(), kv.value()));
+    if (steps.n == kMaxKeys) {   // more keys than one action carries: refused whole
+      steps.at[kMaxKeys - 1].refusal = Refusal::Mixed;
+      out.whole = keepWholeRefusals(steps);
+      return;
+    }
+    checked(steps.at[steps.n++], kv.key().c_str(), kv.value());
   }
-  out.steps = steps.empty() ? steps : wholeRefusals(steps);
-  out.whole = steps.empty() || !out.steps.empty();
-  if (out.whole) return out;
-  for (Step& s : steps) runStep(s, c, w);
-  out.steps = steps;
-  return out;
+  out.whole = steps.empty() || keepWholeRefusals(steps);
+  if (out.whole) return;
+  for (size_t i = 0; i < steps.n; ++i) runStep(steps.at[i], c, w);
 }
 
 }  // namespace settings

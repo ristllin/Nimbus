@@ -115,7 +115,9 @@ static std::string fitting(const Row& r, bool high = false) {
 static Run runJson(const std::string& json, const Caller& c) {
   ArduinoJson::JsonDocument d;
   TEST_ASSERT_FALSE_MESSAGE(deserializeJson(d, json), json.c_str());
-  return run(d.as<ArduinoJson::JsonObjectConst>(), c, writer());
+  Run out;
+  run(d.as<ArduinoJson::JsonObjectConst>(), c, writer(), out);
+  return out;
 }
 static std::string one(const std::string& key, const std::string& value) {
   return "{\"type\":\"config\",\"" + key + "\":" + value + "}";
@@ -148,14 +150,13 @@ static void test_every_name_finds_its_own_row_once() {
       if (!n) continue;
       TEST_ASSERT_TRUE_MESSAGE(names.insert(n).second, n);
       if (!(r->flags & kPrefix)) TEST_ASSERT_EQUAL_PTR_MESSAGE(r, find(n), n);
-      size_t nn = 0;
-      const NeverRow* nv = neverRows(nn);
-      for (size_t i = 0; i < nn; ++i) TEST_ASSERT_NOT_EQUAL_MESSAGE(0, std::strcmp(n, nv[i].key), n);
+      const size_t nn = neverCount();
+      for (size_t i = 0; i < nn; ++i) TEST_ASSERT_NOT_EQUAL_MESSAGE(0, std::strcmp(n, neverRow(i).key), n);
       const bool money = !std::strcmp(n, "budget") || !std::strcmp(n, "spendCeil");
       TEST_ASSERT_TRUE_MESSAGE(money || !nimbus::orch::isProtectedConfigKey(n), n);
     }
     TEST_ASSERT_TRUE_MESSAGE(r->id < Id::Count, r->key);
-    TEST_ASSERT_TRUE_MESSAGE(r->cls != Class::Never, r->key);   // the web page's only live in neverRows
+    TEST_ASSERT_TRUE_MESSAGE(r->cls != Class::Never, r->key);   // the web page's only live in neverRow
     if (r->cls == Class::Confirm) TEST_ASSERT_TRUE_MESSAGE(r->flags & kMoney, r->key);   // confirm is for money
     if (r->kind == Kind::Choice) TEST_ASSERT_NOT_NULL_MESSAGE(r->choices, r->key);
   }
@@ -208,9 +209,8 @@ static void test_prefix_rows_take_only_their_suffix() {
 // every caller: refused as a whole, nothing written.
 static void test_web_page_only_keys_are_refused_for_everyone() {
   std::vector<std::string> keys;
-  size_t nn = 0;
-  const NeverRow* nv = neverRows(nn);
-  for (size_t i = 0; i < nn; ++i) keys.push_back(nv[i].key);
+  const size_t nn = neverCount();
+  for (size_t i = 0; i < nn; ++i) keys.push_back(neverRow(i).key);
   for (int i = 0; nimbus::orch::kProtectedConfigKeys[i]; ++i)
     if (!find(nimbus::orch::kProtectedConfigKeys[i])) keys.push_back(nimbus::orch::kProtectedConfigKeys[i]);
   for (const char* k : {"oaiKey", "antKey", "mistKey", "zaiKey", "custKey", "cumuloKey", "tavKey", "newProviderKey"})
@@ -236,6 +236,18 @@ static void test_an_unknown_key_refuses_the_whole_action() {
     TEST_ASSERT_TRUE_MESSAGE(r.whole, k);
     TEST_ASSERT_EQUAL_MESSAGE(0, (int)g.sets.size(), k);
   }
+  // More keys than one action carries (kMaxKeys): refused whole, nothing written; exactly kMaxKeys runs.
+  std::string many = "{\"type\":\"config\"";
+  const char* const kOpen[] = {"sfxVol", "sfxLvlN", "sfxLvlO", "scrFlip", "lbRing", "lbSaver", "saverMin", "p_1", "p_7"};
+  for (size_t i = 0; i < kMaxKeys + 1; ++i) many += std::string(",\"") + kOpen[i] + "\":" + (i >= 3 && i <= 5 ? "true" : "1");
+  reset();
+  TEST_ASSERT_TRUE(runJson(many + "}", callerOf(OwnerNow)).whole);
+  TEST_ASSERT_EQUAL(0, (int)g.sets.size());
+  std::string eight = "{\"type\":\"config\"";
+  for (size_t i = 0; i < kMaxKeys; ++i) eight += std::string(",\"") + kOpen[i] + "\":" + (i >= 3 && i <= 5 ? "true" : "1");
+  reset();
+  TEST_ASSERT_FALSE(runJson(eight + "}", callerOf(OwnerNow)).whole);
+  TEST_ASSERT_EQUAL((int)kMaxKeys, (int)g.sets.size());
   reset();
   const Run empty = runJson("{\"type\":\"config\"}", callerOf(OwnerNow));
   TEST_ASSERT_TRUE(empty.whole);
@@ -417,9 +429,8 @@ static std::string randomValue(std::mt19937& rng) {
 // A key drawn from the table, the web-page-only list, a mutation of either, or noise.
 static std::string randomKey(std::mt19937& rng) {
   const std::vector<const Row*> rs = allRows();
-  size_t nn = 0;
-  const NeverRow* nv = neverRows(nn);
-  std::string k = rng() % 2 ? nameOf(*rs[rng() % rs.size()]) : std::string(nv[rng() % nn].key);
+  const size_t nn = neverCount();
+  std::string k = rng() % 2 ? nameOf(*rs[rng() % rs.size()]) : std::string(neverRow(rng() % nn).key);
   switch (rng() % 5) {
     case 0: return k;
     case 1: k[rng() % k.size()] ^= 0x20; return k;   // a case flip
@@ -447,7 +458,8 @@ static void test_random_actions_never_write_outside_a_row() {
     ArduinoJson::JsonDocument d;
     if (deserializeJson(d, json)) continue;   // a duplicate key the parser refuses
     reset();
-    const Run out = run(d.as<ArduinoJson::JsonObjectConst>(), callerOf(int(rng() % kWho)), writer());
+    Run out;
+    run(d.as<ArduinoJson::JsonObjectConst>(), callerOf(int(rng() % kWho)), writer(), out);
     if (out.whole) TEST_ASSERT_EQUAL_MESSAGE(0, (int)g.sets.size(), json.c_str());
     for (const auto& s : g.sets) {
       const Row* r = find(s.first);

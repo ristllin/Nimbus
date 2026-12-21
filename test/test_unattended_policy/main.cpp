@@ -991,13 +991,12 @@ static void test_every_settings_row_is_ambient_only_when_open() {
     TEST_ASSERT_EQUAL_MESSAGE(open, refusal(TurnClass::Reminder, "device_control", flat.c_str()).empty(), k.c_str());
     TEST_ASSERT_EQUAL_MESSAGE(open, refusal(TurnClass::Wakeup, "device_control", kv.c_str()).empty(), k.c_str());
   }
-  size_t nn = 0;
-  const st::NeverRow* never = st::neverRows(nn);
+  const size_t nn = st::neverCount();
   for (size_t i = 0; i < nn; ++i)
     TEST_ASSERT_FALSE_MESSAGE(
         refusal(TurnClass::Reminder, "device_control",
-                (R"({"action":{"type":"config",")" + std::string(never[i].key) + R"(":1}})").c_str()).empty(),
-        never[i].key);
+                (R"({"action":{"type":"config",")" + std::string(st::neverRow(i).key) + R"(":1}})").c_str()).empty(),
+        st::neverRow(i).key);
 }
 
 // Review of wave 2, item 9: tenant.list (engine 1's OwnerAttended row) is never offered or run in a turn nobody

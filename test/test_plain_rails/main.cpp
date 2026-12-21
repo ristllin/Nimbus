@@ -170,10 +170,9 @@ void test_a_tainted_turn_changes_a_setting_only_when_it_is_open() {
                                        args.c_str());
     }
   }
-  size_t nn = 0;
-  const st::NeverRow* never = st::neverRows(nn);
+  const size_t nn = st::neverCount();
   for (size_t i = 0; i < nn; ++i) {
-    const std::string args = R"({"action":{"type":"config",")" + std::string(never[i].key) + R"(":1}})";
+    const std::string args = R"({"action":{"type":"config",")" + std::string(st::neverRow(i).key) + R"(":1}})";
     const Probe p{"device_control", args.c_str(), R, -1};
     TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::railVerdictSlug(R), plain::railVerdictSlug(verdictOf(turnOf(true), p)), args.c_str());
   }

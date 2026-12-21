@@ -68,8 +68,8 @@ def table_rows(table: str, consts: dict[str, str]) -> list[dict]:
 
 
 def never_keys(table: str) -> set[str]:
-    body = _block(table, "const NeverRow kNever[] = {", "\n};")
-    return set(re.findall(r'\{"([^"]+)", Why::\w+\}', body))
+    body = _block(table, "#define NIMBUS_SETTINGS_NEVER(X)", "\n\n")
+    return set(re.findall(r'X\("([^"]+)", \w+\)', body))
 
 
 def param_names(profile: str) -> list[str]:
@@ -90,7 +90,9 @@ def web_fields(webui: str, web_memory: str, consts: dict[str, str], params: list
     fields = set(re.findall(r'\bn == "(\w+)"', orch))
     for prefix in re.findall(r'String\("(\w+_)"\)\s*\+\s*p\b', orch):
         fields.add(prefix)   # a model pick per provider: orchM_<slug>, subM_<slug>
-    if 'n.startsWith("e2_")' in orch:
+    # The engine-2 settings: engine 2's page takes every settings-table row through tableFields (an e2_* field among
+    # them); before the table, applyOrchField's own e2_ branch took them.
+    if 'n.startsWith("e2_")' in orch or "(void)tableFields(r, touched, fieldErr);" in webui:
         fields |= {v for k, v in consts.items() if k.startswith("kSetting") and v.startswith("e2_")}
     config = _block(webui, 's_server.on("/api/config", HTTP_POST', "s_server.on(")
     fields |= set(re.findall(r'hasParam\("(\w+)", true\)', config))
@@ -212,6 +214,6 @@ def test_a_row_the_page_does_not_take_fails():
 
 def test_a_removed_web_page_only_row_fails():
     src = _sources()
-    src["table"] = src["table"].replace('{"tlsVerify", Why::Security}, ', "", 1)
+    src["table"] = src["table"].replace(' X("tlsVerify", Security)', "", 1)
     unclassed_fields, _ = _check(src)
     assert unclassed_fields == ["tlsVerify"]

@@ -115,7 +115,6 @@
 #include "../agent/provider_verify.h"
 #include "../agent/model_pick.h"         // CUM-530: the model save rule (host-tested)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-#include <vector>
 #include "../agent/settings_apply.h"     // E2-SET1: the settings table's one writer
 #endif
 #include "../agent/store.h"
@@ -1332,33 +1331,50 @@ static String webFault(const os::Row& r, const std::string& key, os::Fault f) {
     return "Enter a number from " + String(lo) + " to " + String(hi) + ".";
   }
   if (r.check == os::Check::DevName) return "Use letters, digits, spaces, - or _ (up to 24).";
+  // The sentences the page's own checks gave before (QW5, RB-REC5).
+  if (r.check == os::Check::Tz)
+    return "That timezone rule is not one the device can read. Pick a suggestion from the list, or use this computer's "
+           "timezone.";
+  if (r.check == os::Check::DayStart) return nimbus::orch::day::kStartError;
   return "That value can't be used for this setting. Check it and try again.";
 }
 
+// One POSTed field as the table reads it (a field that is no row the page stores this way: nullptr). The spending
+// figures and a provider's budget keep their own fields (E2-SPD1's parse; the budget's composite field).
+static const os::Row* tableField(const AsyncWebParameter* prm, std::string& key, String& text, os::Value& v,
+                                 os::Fault& fault) {
+  if (!prm->isPost()) return nullptr;
+  key = prm->name().c_str();
+  const os::Row* row = os::find(key);
+  if (!row || row->id == os::Id::SpendFigure || row->id == os::Id::ProviderLimit) return nullptr;
+  text = prm->value();
+  text.trim();
+  fault = os::fromText(*row, key, text.c_str(), v);
+  return row;
+}
+
 // Every POSTed field that is a row the page stores through the table: all read first (one that does not read refuses
-// the save, nothing stored), then each stored by the one writer. The spending figures and a provider's budget keep
-// their own fields (E2-SPD1's parse; the budget's composite field). True when a field was a row.
+// the save, nothing stored), then each stored by the one writer. True when a field was a row.
 static bool tableFields(AsyncWebServerRequest* r, bool& touched, String& err) {
-  struct Field { const os::Row* row; std::string key; os::Value v; };
-  std::vector<Field> fields;
-  for (size_t i = 0; i < r->params(); i++) {
-    const AsyncWebParameter* prm = r->getParam(i);
-    if (!prm->isPost()) continue;
-    Field f{os::find(prm->name().c_str()), prm->name().c_str(), {}};
-    if (!f.row || f.row->id == os::Id::SpendFigure || f.row->id == os::Id::ProviderLimit) continue;
-    String text = prm->value();
-    text.trim();
-    const os::Fault fault = os::fromText(*f.row, f.key, text.c_str(), f.v);
-    if (fault != os::Fault::None) { err = webFault(*f.row, f.key, fault); return true; }
-    fields.push_back(f);
+  std::string key;
+  String text;
+  os::Value v;
+  os::Fault fault = os::Fault::None;
+  bool any = false;
+  for (size_t i = 0; i < r->params(); i++) {   // every field read first: one that does not read stores nothing
+    const os::Row* row = tableField(r->getParam(i), key, text, v, fault);
+    if (row && fault != os::Fault::None) { err = webFault(*row, key, fault); return true; }
+    any = any || row;
   }
-  for (const Field& f : fields) {
+  for (size_t i = 0; any && i < r->params(); i++) {
+    const os::Row* row = tableField(r->getParam(i), key, text, v, fault);
+    if (!row) continue;
     std::string e;
-    if (os::write(*f.row, f.key, f.v, agent::settings::deviceWriter(), e) == os::Outcome::NotSaved && !e.empty())
+    if (os::write(*row, key, v, agent::settings::deviceWriter(), e) == os::Outcome::NotSaved && !e.empty())
       err = e.c_str();   // the setter's own refusal (a model or a provider it cannot take); a full store answers 507
     touched = true;
   }
-  return !fields.empty() || err.length();
+  return any;
 }
 #endif
 
@@ -2681,6 +2697,7 @@ void beginWeb(const WebConfig& wc) {
   // loopWeb() fires onChanged() to persist after draining the staged edits.
   s_server.on("/api/config", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: engine 2 checks both through the settings table
     // QW5: a timezone rule the C library cannot parse would be read as UTC while the
     // page said "Saved": refuse it with the sentence to show, before anything is stored.
     if (r->hasParam("devTz", true)) {
@@ -2705,6 +2722,7 @@ void beginWeb(const WebConfig& wc) {
         return;
       }
     }
+#endif
     nimbus::sys::SaveScope save;   // CUM-479: every NVS write below answers through sendSaved
     bool touched = false;
     String battWarn;   // set when a battery param is clamped, surfaced as a toast

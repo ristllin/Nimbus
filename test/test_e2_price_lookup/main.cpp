@@ -637,7 +637,8 @@ static void test_prices_are_not_an_assistant_knob() {
         ArduinoJson::JsonDocument d;
         d[c.first] = c.second;
         g_priceSets.clear();
-        const st::Run r = st::run(d.as<ArduinoJson::JsonObjectConst>(), caller, w);
+        st::Run r;
+        st::run(d.as<ArduinoJson::JsonObjectConst>(), caller, w, r);
         const std::string msg = std::string(c.first) + "=" + c.second + " who " + std::to_string(who);
         TEST_ASSERT_FALSE_MESSAGE(r.whole, msg.c_str());
         TEST_ASSERT_EQUAL_MESSAGE(0, (int)g_priceSets.size(), msg.c_str());
