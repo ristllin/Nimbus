@@ -26,6 +26,11 @@
 #include "nimbus/ota/ota_headroom.h"   // dedicated task or poll task (host-tested)
 #include "nimbus/ota/ota_logic.h"
 #include "nimbus/ota/ota_channel.h"   // RB-OTA2: the fail-closed owner switch
+#include "nimbus/orch/price_file.h"   // E2-PRC2: the signed price file
+#ifndef NIMBUS_PRICE_FILE
+#error "price_file.h defines NIMBUS_PRICE_FILE: an #if on it must never read an undefined name as 0"
+#endif
+#include "../agent/fs_atomic.h"       // E2-PRC2: the price file's atomic write
 #include "nimbus/store/write_pacing.h"   // NoticeLatch - one update notice per version per boot
 #include "ota_pubkey.h"
 #include "usb_updater.h"          // nimbus::usbfw wire protocol + commit-order sequencer
@@ -618,6 +623,9 @@ static bool psSink(const uint8_t* d, size_t n, void* ctx) {
 static const size_t kManifestCap = 8 * 1024;
 
 static bool verifySignature(const nimbus::ota::ManifestInfo& m);  // fwd
+#if NIMBUS_PRICE_FILE
+static void pricesAfterCheck();                                    // fwd (E2-PRC2)
+#endif  // NIMBUS_PRICE_FILE
 
 // A ManifestInfo (about 1.1 KB) lives in PSRAM, never on the stack: a check can run
 // inline on the Telegram poll task, whose margin is a few hundred bytes.
@@ -726,11 +734,18 @@ static const char* fetchManifest() {
   }
   const nimbus::ota::Pick pick = nimbus::ota::pickManifest(
       err == nullptr, st->version, candErr == nullptr, cand ? cand->version : "");
-  if (pick == nimbus::ota::Pick::None)   // E2-Z65: the candidate's network failure stays an error
-    return nimbus::ota::noPickReason(err, candErr, onCandidate);
-  g_manifest = (pick == nimbus::ota::Pick::Candidate) ? *cand : *st;
-  g_haveManifest = true;
-  return nullptr;
+  const char* why = nullptr;
+  if (pick == nimbus::ota::Pick::None) {   // E2-Z65: the candidate's network failure stays an error
+    why = nimbus::ota::noPickReason(err, candErr, onCandidate);
+  } else {
+    g_manifest = (pick == nimbus::ota::Pick::Candidate) ? *cand : *st;
+    g_haveManifest = true;
+  }
+#if NIMBUS_PRICE_FILE
+  // E2-PRC2: the stable manifest's price entry, whatever the firmware verdict (prices ride it only).
+  g_manifest.prices = st->prices;
+#endif  // NIMBUS_PRICE_FILE
+  return why;
 }
 
 // ---- head hold (RB-OTA1) ----------------------------------------------------
@@ -824,6 +839,9 @@ static void checkRun() {
   const char* err = "arbiter";
   if (agent::arbiter::acquireWork(10000)) {
     err = fetchManifest();
+#if NIMBUS_PRICE_FILE
+    pricesAfterCheck();   // E2-PRC2: inside the same work slot; a price problem never changes the check's verdict
+#endif  // NIMBUS_PRICE_FILE
     agent::arbiter::releaseWork();
   }
   g_settle = nimbus::ota::settleOf(err);
@@ -911,26 +929,153 @@ static bool dlSink(const uint8_t* d, size_t n, void* ctx) {
 // Verify the ECDSA signature over the canonical message against the trust
 // anchors (include/ota_pubkey.h). mbedTLS's allocations ride the PSRAM-backed
 // allocator main.cpp installs.
-static bool verifySignature(const nimbus::ota::ManifestInfo& m) {
-  char msg[192];
-  size_t n = nimbus::ota::buildSigMessage(msg, sizeof msg, m.version,
-                                          otaVariant(), m.v.shaHex);
-  if (!n) return false;
+// The one ECDSA check (firmware manifest and price file): `sig` over `msg` against any anchor.
+// Its mbedtls result: 0 when an anchor verifies; else, when any anchor's check could not run (no memory, a key
+// that would not load: nimbus::orch::sigVerdictOf), that code, so a caller can tell it from a signature that
+// does not verify (E2-PRC2, review finding 2).
+static int verifyRc(const char* msg, size_t n, const uint8_t* sig, size_t sigLen) {
   uint8_t hash[32];
   mbedtls_sha256((const unsigned char*)msg, n, hash, 0);
+  int worst = MBEDTLS_ERR_ECP_VERIFY_FAILED;
   for (int i = 0; i < kOtaPubKeyCount; i++) {
     mbedtls_pk_context pk;
     mbedtls_pk_init(&pk);
     int rc = mbedtls_pk_parse_public_key(&pk, (const uint8_t*)kOtaPubKeys[i],
                                          strlen(kOtaPubKeys[i]) + 1);
     if (rc == 0)
-      rc = mbedtls_pk_verify(&pk, MBEDTLS_MD_SHA256, hash, sizeof hash,
-                             m.v.sig, m.v.sigLen);
+      rc = mbedtls_pk_verify(&pk, MBEDTLS_MD_SHA256, hash, sizeof hash, sig, sigLen);
     mbedtls_pk_free(&pk);
-    if (rc == 0) return true;
+    if (rc == 0) return 0;
+    if (nimbus::orch::sigVerdictOf(rc) == nimbus::orch::SigVerdict::Unavailable) worst = rc;
   }
+  return worst;
+}
+static_assert(MBEDTLS_ERR_ECP_VERIFY_FAILED == nimbus::orch::kMbedEcpVerifyFailed, "price_file.h's mbedtls codes");
+static_assert(MBEDTLS_ERR_ECP_SIG_LEN_MISMATCH == nimbus::orch::kMbedEcpSigLenMismatch, "price_file.h's mbedtls codes");
+static_assert(MBEDTLS_ERR_PK_SIG_LEN_MISMATCH == nimbus::orch::kMbedPkSigLenMismatch, "price_file.h's mbedtls codes");
+static_assert(MBEDTLS_ERR_ECP_BAD_INPUT_DATA == nimbus::orch::kMbedEcpBadInput, "price_file.h's mbedtls codes");
+
+static bool verifySignature(const nimbus::ota::ManifestInfo& m) {
+  char msg[192];
+  size_t n = nimbus::ota::buildSigMessage(msg, sizeof msg, m.version,
+                                          otaVariant(), m.v.shaHex);
+  return n && verifyRc(msg, n, m.v.sig, m.v.sigLen) == 0;
+}
+
+#if NIMBUS_PRICE_FILE
+// ---- the price file (lane E2-PRC2, nimbus/orch/price_file.h) -------------------
+// The stable manifest names the file; it is fetched beside it only when its date is newer than the file held,
+// at most once per date per day, inside the check's work slot (no task of its own). One acceptance path
+// (acceptStoredPrices: sha256, signature, document, date) for a fetched file and for the stored one at load, so
+// a file corrupted or changed on flash never becomes a price. Accepted: written atomically to /data/prices.txt,
+// then put in force (two PSRAM buffers: a reader never sees the one being filled). Any failure keeps the last
+// good file and says why on the status line.
+using nimbus::orch::PriceFile;
+static PriceFile* g_prices[2] = {nullptr, nullptr};
+static nimbus::orch::PriceTry g_priceTry;
+static const char* g_priceRefusal = nullptr;   // a static reason, for the status line
+static constexpr size_t kPriceStoredCap = nimbus::orch::kPriceStoredCap;
+
+static void priceSha256(const uint8_t* d, size_t n, uint8_t out[32]) { mbedtls_sha256(d, n, out, 0); }
+static nimbus::orch::SigVerdict priceVerify(const char* msg, size_t n, const char* sigB64) {
+  uint8_t sig[nimbus::ota::kMaxSigLen];
+  const size_t len = nimbus::ota::decodeB64(sigB64, sig, sizeof sig);
+  return len < 8 ? nimbus::orch::SigVerdict::Bad : nimbus::orch::sigVerdictOf(verifyRc(msg, n, sig, len));
+}
+
+// Accept the stored form in `blob` into the buffer not in force; on success it is written (when `store`) and
+// put in force. nullptr, or the reason (also kept for the status line and logged).
+static const char* acceptPrices(const char* blob, size_t len, bool store) {
+  const PriceFile* active = nimbus::orch::activePriceFile();
+  const int i = (active && active == g_prices[0]) ? 1 : 0;
+  if (!g_prices[i]) {
+    void* mem = nimbus::psramOrInternalCalloc(sizeof(PriceFile));
+    g_prices[i] = mem ? new (mem) PriceFile() : nullptr;
+  }
+  static const nimbus::orch::PriceCrypto kCrypto{&priceSha256, &priceVerify};
+  const char* err = g_prices[i] ? nimbus::orch::acceptStoredPrices(blob, len, kCrypto, *g_prices[i])
+                                : nimbus::orch::kPriceCheckUnavailable;
+  if (!err && store && !agent::writeFileAtomic(nimbus::orch::kPriceFilePath, blob, len, "prices"))
+    err = "flash-write";
+  g_priceRefusal = err;
+  if (!err) nimbus::orch::setActivePriceFile(g_prices[i]);
+  agent::alogf("prices: file %s (%s)", err ? "refused" : "in force", err ? err : g_prices[i]->date);
+  return err;
+}
+
+// The stored file, checked again in full before it prices anything, at an update check (the check's own task or
+// the poll task, inside its work slot: never the main loop, never a turn). nimbus::orch::priceLoadVerdict decides:
+// only a content failure after a complete read deletes it; a file that would not open or read, no memory, or a
+// signature check that could not run keep it, and the next check tries again (the built-in rows meanwhile). True
+// when the state is known (no file, or the file in force, or a bad one deleted): only then may a check fetch.
+static bool loadStoredPrices() {
+  using nimbus::orch::PriceLoad;
+  if (!LittleFS.exists(nimbus::orch::kPriceFilePath)) return true;   // no file (a fresh device): no open error
+  File f = LittleFS.open(nimbus::orch::kPriceFilePath, "r");
+  std::unique_ptr<char, decltype(&heap_caps_free)> buf(
+      (char*)nimbus::psramOrInternalCalloc(nimbus::orch::kPriceStoredCap), &heap_caps_free);
+  const bool opened = f && buf;
+  const size_t size = opened ? f.size() : 0;
+  const size_t got = (opened && size <= nimbus::orch::kPriceStoredCap) ? f.read((uint8_t*)buf.get(), size) : 0;
+  if (f) f.close();
+  const bool complete = opened && size <= nimbus::orch::kPriceStoredCap && got == size;
+  const char* err = complete ? acceptPrices(buf.get(), size, false) : nullptr;
+  const PriceLoad v = nimbus::orch::priceLoadVerdict(opened, size, complete ? got : size + 1, err);
+  if (v == PriceLoad::InForce) return true;
+  if (v == PriceLoad::Delete) {
+    g_priceRefusal = err ? err : "stored";
+    LittleFS.remove(nimbus::orch::kPriceFilePath);
+    return true;
+  }
+  if (!err) g_priceRefusal = nimbus::orch::kPriceUnreadable;
   return false;
 }
+
+// After a check (its work slot held): fetch the file the stable manifest announced, beside the manifest, when
+// it is newer than the file held and was not tried today, into the stored form (signed message, signature,
+// document) and accept it. Any failure keeps the file in force.
+static void pricesAfterCheck() {
+  // Until a file is in force, every check reads the stored one again (a state not known is never latched).
+  const bool known = agent::flashMounted() && (nimbus::orch::activePriceFile() || loadStoredPrices());
+  const nimbus::ota::PricesRef& ref = g_manifest.prices;
+  const PriceFile* held = nimbus::orch::activePriceFile();
+  const uint32_t now = millis();
+  if (ref.err) g_priceRefusal = ref.err;   // a dropped manifest entry: the status line says why
+  if (!known || !ref.present ||
+      !nimbus::orch::priceFetchDue(ref.date, held ? held->date : "", g_priceTry, now))
+    return;
+  memcpy(g_priceTry.date, ref.date, sizeof g_priceTry.date);
+  g_priceTry.atMs = now;
+  // One PSRAM block: the stored form, then the URL and the sink (not on the frame: this may run on the poll task,
+  // across a handshake).
+  struct Fetch {
+    char  blob[kPriceStoredCap];
+    char  url[256];
+    PsBuf b;
+  };
+  std::unique_ptr<Fetch, decltype(&heap_caps_free)> x((Fetch*)nimbus::psramOrInternalCalloc(sizeof(Fetch)),
+                                                      &heap_caps_free);
+  PsBuf* b = x ? &x->b : nullptr;
+  if (b) {
+    b->p = x->blob;
+    b->len = nimbus::orch::storedPricesHeader(b->p, kPriceStoredCap, ref.sig);
+    b->cap = b->len + ref.size;   // the announced size: a longer body is refused while it streams
+  }
+  const bool ok = b && b->len &&
+                  nimbus::ota::siblingUrl(manifestUrl(), nimbus::orch::kPriceFileName, x->url, sizeof x->url) &&
+                  httpsGetUrl(x->url, psSink, b, 30000) == 200;
+  if (ok) acceptPrices(b->p, b->len, true);
+  else g_priceRefusal = "fetch";
+}
+
+String pricesStatus() {
+  std::unique_ptr<char[]> line(new (std::nothrow) char[640]);
+  if (!line) return String();
+  return nimbus::orch::priceStatusLine(line.get(), 640, nimbus::orch::activePriceFile(), g_priceRefusal)
+             ? String(line.get())
+             : String();
+}
+#endif  // NIMBUS_PRICE_FILE
 
 static bool g_installDry = false;
 static bool g_installForce = false;

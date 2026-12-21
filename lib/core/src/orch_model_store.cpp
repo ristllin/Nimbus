@@ -806,7 +806,7 @@ ModelPrice modelPrice(const std::string& provider, const ModelInfo& m) {
   const std::string key = modelSelector(m);
   const PriceRow r = priceFor(provider.c_str(), key.c_str(), PriceTiers{});
   const RateSrc s = r.rate.srcIn;   // the model's own side (an embedding row has no output price)
-  if (s != RateSrc::BuiltinModel && s != RateSrc::UnknownHighest) return p;
+  if (s != RateSrc::BuiltinModel && s != RateSrc::UnknownHighest && s != RateSrc::PriceFile) return p;
   p.in = (uint32_t)(r.rate.in > UINT32_MAX ? UINT32_MAX : r.rate.in);
   p.out = (uint32_t)(r.rate.out > UINT32_MAX ? UINT32_MAX : r.rate.out);
   p.src = "builtin";

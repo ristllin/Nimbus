@@ -84,7 +84,7 @@ static void test_cold_start_tiers_have_their_own_rows() {
   // Cumulo keys read their upstream's rows.
   TEST_ASSERT_EQUAL_PTR(builtinModelPrice("anthropic", "claude-opus-5"),
                         builtinModelPrice("cumulo", "anthropic/claude-opus-5"));
-  TEST_ASSERT_EQUAL_STRING(kBuiltinPricesAsOf, "2026-10");
+  TEST_ASSERT_EQUAL_STRING(kBuiltinPricesAsOf, "2026-12-20");
 }
 
 static void test_dated_ids_map_to_their_alias() {

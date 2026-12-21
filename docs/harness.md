@@ -700,7 +700,8 @@ durability around it and nothing that reads, edits or appends to the model's tex
   - Size: prompt tokens summed over the turn's rounds, cached ones included, at most max(4 x the
     head's aim, R x its request at the due mark; 24,000 tokens when the head does not say). Spend,
     priced per request from the head's rates (the one price lookup, `orch::priceFor` through
-    `orch::priceOf`: the owner's and the router's prices included, the same figure the ledger
+    `orch::priceOf`: the owner's and the router's prices and the signed price file's rows included
+    (the order: docs/ota.md, "The price file"), the same figure the ledger
     charges; cache reads, 5-minute and 1-hour writes at the model's own prices, else its
     provider's stated share of the input price), at most max(0.50 USD, R warm requests plus one
     cold). A warm request reads 90% of the due mark from the cache; on the Anthropic wire a cold one

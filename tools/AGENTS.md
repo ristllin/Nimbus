@@ -41,6 +41,7 @@ Enumerated with their consumer, so a rename is caught before it ships:
 | `release/publish_candidate.py` | `.github/workflows/release.yml` (plan, check-target, make), `release_gate/check_config_mapping.py` | every OTA release: no step names a variant itself; a candidate tag's manifest-candidate.json |
 | `release/check_known_patterns.sh` | `.pre-commit-config.yaml` | the pre-commit leak gate |
 | `release_gate/tag_shape.py` | `.github/workflows/release.yml` (job tag-shape) | every release: the channel gate (a rename skips every job) |
+| `release/gen_price_file.py`, `release/prices.txt` | `.github/workflows/release.yml` (manifest `--prices`), `release/publish_candidate.py` (REL_ASSETS), `release_gate/check_price_file.py` | the price file every stable release publishes beside manifest.json (a missing or malformed one ships no price entry and never fails the release; a stale one would be signed and shipped, so CI's release-gate tests and run_gate's check_price_file.py refuse a stale one on every push) |
 | `release_gate/check_release_notes.py` | `.github/workflows/release.yml` (gate step + manifest `--notes`) | every OTA release: the notes gate and the line written into the manifest |
 
 Rename or move one of these and you must update its consumer in the same change.

@@ -23,7 +23,10 @@
 namespace nimbus {
 namespace orch {
 
-inline constexpr const char* kBuiltinPricesAsOf = "2026-10";
+// The table's date, a full ISO date (lane E2-PRC2): a signed price file replaces a row of this
+// table only when the file's own date is NEWER (price_file.h), compared as text. Bump it with
+// every price change; tools/release/gen_price_file.py stamps the file with it.
+inline constexpr const char* kBuiltinPricesAsOf = "2026-12-20";
 
 // A model row's request-size tier (claude-haiku-5-5 bills a request whose prompt is
 // over 100K tokens at its own, higher rates): the spend of such a request files under
@@ -173,17 +176,27 @@ inline const BuiltinPrice* builtinSlotDefault(const char* slot) {
   return nullptr;
 }
 
+// How much of `model` the row family prices: the family's length when the model IS the
+// family or extends it by exactly one version suffix (the money-safe rule: "gpt-5.6-luna"
+// never inherits gpt-5.6), else 0. A provider default ("*") prices no model by name. The
+// price file's rows match by the same rule (price_file.h priceFileRow).
+inline size_t familyMatchLen(const char* family, const char* model) {
+  if (std::strcmp(family, "*") == 0) return 0;
+  const size_t fl = std::strlen(family);
+  if (std::strncmp(model, family, fl) != 0) return 0;
+  if (model[fl] != 0 && !isVersionSuffix(model + fl)) return 0;
+  return fl;
+}
+
 // The model row of a slot: the LONGEST family the model is, or extends by exactly
-// one version suffix (the money-safe rule: "gpt-5.6-luna" never inherits gpt-5.6).
+// one version suffix.
 inline const BuiltinPrice* builtinSlotModel(const char* slot, const char* model) {
   if (!slot || !model || !*model) return nullptr;
   const BuiltinPrice* best = nullptr;
   size_t bestLen = 0;
   for (const BuiltinPrice& p : kBuiltinPrices) {
-    if (std::strcmp(p.slot, slot) != 0 || std::strcmp(p.family, "*") == 0) continue;
-    const size_t fl = std::strlen(p.family);
-    if (std::strncmp(model, p.family, fl) != 0) continue;
-    if (model[fl] != 0 && !isVersionSuffix(model + fl)) continue;
+    if (std::strcmp(p.slot, slot) != 0) continue;
+    const size_t fl = familyMatchLen(p.family, model);
     if (fl > bestLen) { best = &p; bestLen = fl; }
   }
   return best;

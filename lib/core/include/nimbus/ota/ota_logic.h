@@ -51,6 +51,20 @@ inline constexpr uint8_t kMaxHoldHeads   = 24;
 inline constexpr size_t  kHoldEntryMax   = 63;    // bytes per entry, '!' included
 inline constexpr size_t  kHoldHeadsCap   = 512;   // the entries, '\n'-separated
 
+// prices (lane E2-PRC2): the signed price file the stable manifest names (nimbus/orch/price_file.h). Optional
+// and outside the firmware's signed message: it carries its own signature, over
+// "nimbus-prices-v1\n<date>\n<sha256>\n". A malformed entry is dropped (present false, the reason in err) and
+// never fails the manifest: a price problem never holds a firmware update. Firmware before v6.1.0 filters the
+// field out unread.
+inline constexpr uint32_t kPricesMaxBytes = 16u * 1024u;   // the price document's hard cap
+struct PricesRef {   // plain data: a value-initialized one ({}) is all zero
+  bool        present;
+  const char* err;          // why an entry was dropped ("prices-entry"); nullptr when none or kept
+  char        date[11];     // "YYYY-MM-DD"
+  uint32_t    size;         // the document's exact byte count
+  char        sig[112];     // base64 DER ECDSA, as published
+};
+
 struct ManifestInfo {
   char version[24]    = {0};      // e.g. "v2.11.0"
   char build[40]      = {0};
@@ -60,6 +74,7 @@ struct ManifestInfo {
   uint8_t holdCount   = 0;        // entries in holdHeads (0 = no hold)
   char holdHeads[kHoldHeadsCap] = {0};   // validated entries, '\n'-separated
   char holdLine[3]    = {0};      // "e1"/"e2": the line the hold guards against moving onto; "" = absent or malformed
+  PricesRef prices;               // set (zeroed first) by parseManifest before the variant is looked up
 };
 
 // Parse + validate manifest JSON for one variant. On failure returns false and
@@ -111,6 +126,9 @@ const char* channelSlug(Channel c);   // "stable" / "candidate"
 // by kCandidateManifestName. False (buf "") unless the stable URL is https with a
 // path and the result fits.
 bool candidateUrl(const char* stableUrl, char* buf, size_t cap);
+// Any file beside the stable manifest (the candidate manifest, the price file prices.txt): the stable URL
+// with its last path segment replaced by `name`. Same rules as candidateUrl.
+bool siblingUrl(const char* stableUrl, const char* name, char* buf, size_t cap);
 
 // Which fetched manifest a check uses. The candidate is used only when it parsed
 // and verified AND the stable one did not, or it is strictly newer; a candidate

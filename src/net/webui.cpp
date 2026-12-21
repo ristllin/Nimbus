@@ -1240,6 +1240,9 @@ static void buildState(String& out) {
   d["autoUpd"]  = agent::store::otaAutoUpdate();
   d["usbCfm"]   = agent::store::usbUpdateConfirm();  // require an on-device confirm before a USB update (CUM-391)
   d["otaSlot"]  = otaupd::runningSlot();    // running app slot (app0/app1) - install flip proof
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  d["prices"]   = otaupd::pricesStatus();   // E2-PRC2: the price file's line (update panel)
+#endif
   // This boot (crash forensics): boot number, reset reason + raw ROM code, the clock the
   // RTC kept, and the core dump's summary when one is stored (crash: null otherwise).
   nimbus::crash::fillBootState(d["boot"].to<JsonObject>());

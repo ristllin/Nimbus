@@ -33,6 +33,19 @@ Usage:
 
   make_manifest.py --print-hold-heads e1    # the holdHeads a line renders (no signing)
 
+  make_manifest.py --print-prices-message --date 2026-12-20 --sha <64-hex>   # golden (no signing)
+
+  # The price file (lane E2-PRC2): --prices adds the signed "prices" entry to a release manifest, or
+  # --update-prices rewrites only that entry of a published manifest (a price update between releases).
+  make_manifest.py ... --prices tools/release/prices.txt [--anchors include/ota_pubkey.h] ...
+  make_manifest.py --update-prices manifest.json --prices prices.txt --key priv.pem --out manifest.json
+
+prices entry: {"date", "size", "sha256", "sig"}, sig = ECDSA P-256 over
+"nimbus-prices-v1\n<date>\n<sha256>\n" (nimbus::orch::pricesSigMessage, golden-tested). It is
+added only when the file reads, is dated, fits the device's cap and its signature verifies against
+a public trust anchor of the device (include/ota_pubkey.h, the production keys); otherwise the
+manifest ships without it and says why: a price problem never fails a firmware release.
+
   make_manifest.py --print-message --schema 2 --version v4.3.0 \
       --variant nimbus-tft --sha <64-hex>    # golden cross-check (no signing)
 """
@@ -140,6 +153,126 @@ def sign(key_pem: Path, message: bytes) -> str:
     return base64.b64encode(der).decode()
 
 
+PRICES_MAX_BYTES = 16 * 1024  # price_file.h kPriceFileMaxBytes
+PUBKEY_H = Path(__file__).resolve().parent.parent / "include" / "ota_pubkey.h"
+_PEM_BLOCK = re.compile(r"-----BEGIN PUBLIC KEY-----.*?-----END PUBLIC KEY-----", re.S)
+
+
+def prices_message(date: str, sha_hex: str) -> bytes:
+    return f"nimbus-prices-v1\n{date}\n{sha_hex}\n".encode()
+
+
+def anchors(path: Path) -> list:
+    """The public keys a device trusts: the PEM blocks of `path`. For include/ota_pubkey.h only the
+    production ones (the block before #ifdef NIMBUS_TEST); any other file is read whole."""
+    text = path.read_text()
+    if path.suffix == ".h":
+        text = text.split("#ifdef NIMBUS_TEST", 1)[0]
+    return _PEM_BLOCK.findall(text)
+
+
+def verifies(message: bytes, sig_b64: str, pems: list) -> bool:
+    """True when the signature verifies over message with one of the PEM public keys (openssl)."""
+    with tempfile.TemporaryDirectory() as d:
+        msg, sig = Path(d) / "m", Path(d) / "s"
+        msg.write_bytes(message)
+        sig.write_bytes(base64.b64decode(sig_b64))
+        for i, pem in enumerate(pems):
+            pub = Path(d) / f"k{i}.pem"
+            pub.write_text(pem + "\n")
+            r = subprocess.run(
+                ["openssl", "dgst", "-sha256", "-verify", str(pub), "-signature", str(sig), str(msg)],
+                capture_output=True,
+            )
+            if r.returncode == 0:
+                return True
+    return False
+
+
+PRICE_KEYS = ("in", "out", "kc", "cr", "cw", "cw1h", "long")  # price_file.cpp priceField
+
+
+def _row_problem(tokens: list) -> str:
+    """The device's row rule (price_file.cpp rowTokens): every price key 1 to 10 digits within 32 bits, the
+    last value of a key wins, the input price above 0. "" when the device keeps the file for this row."""
+    vals = {}
+    for tok in tokens:
+        key, _, val = tok.partition("=")
+        if key in PRICE_KEYS:
+            if not (re.fullmatch(r"\d{1,10}", val) and int(val) <= 0xFFFFFFFF):
+                return f"{key}={val!r} is not a price the device reads"
+            vals[key] = int(val)
+    return "" if vals.get("in", 0) > 0 else "a row has no input price above 0"
+
+
+def prices_problem(blob: bytes) -> tuple:
+    """(date, "") for a document the device accepts whole, else ("", why): the device's own grammar
+    (price_file.cpp parsePriceDoc), so the release never signs a file every device refuses. The header,
+    exactly one date line of exactly YYYY-MM-DD, at least one row, every row by _row_problem."""
+    if not 0 < len(blob) <= PRICES_MAX_BYTES:
+        return "", f"the price file is {len(blob)} bytes; the device keeps {PRICES_MAX_BYTES}"
+    if not blob.startswith(b"nimbus-prices 1\n"):
+        return "", "the price file does not start with the line nimbus-prices 1"
+    date, rows = "", 0
+    for line in blob[16:].decode("latin-1").split("\n"):
+        kind, _, rest = line.partition(" ")
+        if kind == "date":
+            if date or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", rest):
+                return "", "the price file needs exactly one date line, YYYY-MM-DD"
+            date = rest
+        elif kind == "row":
+            rows += 1
+            if why := _row_problem(rest.split(" ")):
+                return "", f"the device refuses the whole file: {why}"
+    if not date or not rows:
+        return "", "the price file has no date or no row"
+    return date, ""
+
+
+def prices_entry(path: Path, key: Path, anchor_file: Path) -> tuple:
+    """(entry, "") or (None, why the manifest ships without one). Never exits."""
+    try:
+        blob = path.read_bytes()
+        date, why = prices_problem(blob)
+        if why:
+            return None, why
+        sha_hex = hashlib.sha256(blob).hexdigest()
+        sig = sign(key, prices_message(date, sha_hex))
+        if not verifies(prices_message(date, sha_hex), sig, anchors(anchor_file)):
+            return None, f"the price file's signature does not verify against {anchor_file}"
+    except BaseException as e:  # noqa: BLE001 - ruling 2: nothing about prices may fail the release step
+        if isinstance(e, KeyboardInterrupt):
+            raise
+        return None, f"the price file could not be signed ({type(e).__name__}: {e})"
+    return {"date": date, "size": len(blob), "sha256": sha_hex, "sig": sig}, ""
+
+
+def add_prices(manifest: dict, a: argparse.Namespace) -> str:
+    """Set manifest["prices"] when --prices signs and verifies; else leave it out and say why (returned)."""
+    if not a.prices:
+        return ""
+    entry, why = prices_entry(Path(a.prices), Path(a.key), Path(a.anchors))
+    if entry is None:
+        manifest.pop("prices", None)
+        print(f"warning: no prices entry: {why}", file=sys.stderr)
+        return why
+    manifest["prices"] = entry
+    print(f"prices: {entry['date']} {entry['size']} bytes sha256={entry['sha256'][:16]}")
+    return ""
+
+
+def update_prices(a: argparse.Namespace) -> None:
+    """--update-prices: rewrite only the prices entry of a published manifest; every other byte of
+    meaning (variants and their signatures) is kept."""
+    if not (a.key and a.out and a.prices):
+        sys.exit("--update-prices needs --prices, --key and --out")
+    manifest = json.loads(Path(a.update_prices).read_text())
+    if why := add_prices(manifest, a):  # the owner's own step: refuse, and write nothing (the old entry stands)
+        sys.exit(f"--update-prices refused: {why}")
+    Path(a.out).write_text(json.dumps(manifest, indent=1) + "\n")
+    print(f"wrote {a.out}")
+
+
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser()
     ap.add_argument("--version")
@@ -153,6 +286,11 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--hold-line", default="", help="render holdHeads for this release line (e1|e2)")
     ap.add_argument("--print-hold-heads", metavar="LINE", help="print the holdHeads LINE renders and exit")
     ap.add_argument("--print-message", action="store_true")
+    ap.add_argument("--prices", default="", help="sign this price file into the manifest's prices entry")
+    ap.add_argument("--anchors", default=str(PUBKEY_H), help="the device's public keys (PEM or ota_pubkey.h)")
+    ap.add_argument("--update-prices", metavar="MANIFEST", help="rewrite only MANIFEST's prices entry")
+    ap.add_argument("--print-prices-message", action="store_true")
+    ap.add_argument("--date")
     ap.add_argument("--variant")
     ap.add_argument("--sha")
     ap.add_argument("pairs", nargs="*", metavar="variant=firmware.bin")
@@ -163,6 +301,14 @@ def print_only(a: argparse.Namespace) -> bool:
     """The no-signing modes. True when one ran."""
     if a.print_hold_heads:
         print(json.dumps(render_hold_heads(a.print_hold_heads), separators=(",", ":")))
+        return True
+    if a.print_prices_message:
+        if not (a.date and a.sha):
+            sys.exit("--print-prices-message needs --date and --sha")
+        sys.stdout.buffer.write(prices_message(a.date, a.sha))
+        return True
+    if a.update_prices:
+        update_prices(a)
         return True
     if not a.version:
         sys.exit("--version is required")
@@ -220,6 +366,7 @@ def main() -> None:
         manifest["holdHeads"] = hold
         manifest["holdLine"] = a.hold_line  # the line the hold guards against moving onto (lane E2-FLIP)
     manifest["variants"] = variants
+    add_prices(manifest, a)
     Path(a.out).write_text(json.dumps(manifest, indent=1) + "\n")
     print(f"wrote {a.out} ({len(variants)} variants)")
 

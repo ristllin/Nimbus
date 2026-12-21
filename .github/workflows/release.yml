@@ -266,7 +266,9 @@ jobs:
             # One typed manifest keyed on the device TYPE. Each Freenove panel size
             # is its own image, compiled at that panel's resolution, signed over its
             # own type in the message. holdHeads from the table's stable hold line
-            # (REL_HOLD_LINE; empty renders none), outside the signed message.
+            # (REL_HOLD_LINE; empty renders none), outside the signed message. The price
+            # file's "prices" entry (docs/ota.md) is signed with the same key and added only
+            # when it verifies against the device's key; a price problem never fails this step.
             read -r -a pairs <<< "$REL_MANIFEST_PAIRS"
             python3 tools/make_manifest.py \
               --version "${GITHUB_REF_NAME}" \
@@ -276,6 +278,7 @@ jobs:
               --url-base "$REL_URL_BASE" \
               --out "$REL_MANIFEST" \
               --hold-line="${REL_HOLD_LINE}" \
+              --prices tools/release/prices.txt \
               "${pairs[@]}"
           fi
           rm -f /tmp/ota_priv.pem

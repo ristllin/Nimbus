@@ -59,6 +59,7 @@ import check_engine_filter  # noqa: E402  (PioIni: platformio.ini resolved like 
 PUBLIC_RELEASES_REPO = "ristllin/nimbus-fw-releases"
 SOURCE_REPO = "ristllin/Nimbus"
 STABLE_MANIFEST = "manifest.json"
+PRICE_FILE = "tools/release/prices.txt"  # the signed price file, published as prices.txt
 CANDIDATE_MANIFEST = "manifest-candidate.json"  # kCandidateManifestName (lib/core ota_logic.h)
 OTA_SLOT_BYTES = 6_553_600  # the app0/app1 slot of default_16MB.csv, every shipped env's table
 HOLD_LINES = ("", "e1", "e2")
@@ -244,6 +245,7 @@ class Plan:
         assets = [f"Nimbus/{r.image}" for r in self.rows]
         if not self.candidate:
             assets.append(f"Nimbus/{STABLE_MANIFEST}")
+            assets.append(f"Nimbus/{PRICE_FILE}")  # lane E2-PRC2: beside manifest.json (docs/ota.md)
         return {
             "REL_MODE": self.mode,
             "REL_RELEASES_REPO": self.releases_repo,

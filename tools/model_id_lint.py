@@ -413,6 +413,7 @@ def judge_cache_columns(header_text: str, header_rel: str) -> list[Finding]:
 PRICE_TABLE_READERS = {
     "lib/core/include/nimbus/orch/model_price_defaults.h": "the table and its accessors",
     "lib/core/src/orch_price_lookup.cpp": "the one price lookup",
+    "lib/core/src/orch_price_file.cpp": "the price file's sanity bound against the same row and its date (E2-PRC2)",
     "lib/core/src/orch_turn_spend.cpp": "the long-tier filing key (builtinLongTierKey), not a price",
     "lib/core/src/orch_usage_models_json.cpp": "the table's as-of date (kBuiltinPricesAsOf)",
     "tools/harness-lab/src/lane_h_live.cpp": "the host lab's own report, not on a device",

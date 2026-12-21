@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <string>
 
 // fs_atomic - the one LittleFS whole-file writer that a power loss can never leave
@@ -26,5 +27,7 @@ bool flashMounted();
 // (a per-turn writer rate-limits its own log line instead of one per turn).
 bool writeFileAtomic(const char* path, const std::string& blob, const char* tag,
                      bool logFailure = true);
+// The same for a buffer the caller holds (lane E2-PRC2: the price file stays in its PSRAM buffer).
+bool writeFileAtomic(const char* path, const char* data, size_t n, const char* tag, bool logFailure = true);
 
 }  // namespace agent

@@ -1,0 +1,33 @@
+nimbus-prices 1
+date 2026-12-20
+row p=openai m=gpt-6-astra in=10000000 out=50000000
+row p=openai m=gpt-6-sol in=2000000 out=10000000
+row p=openai m=gpt-6.1-sol in=2000000 out=10000000
+row p=openai m=gpt-6-luna in=100000 out=500000
+row p=openai m=gpt-5.6 in=5000000 out=30000000 cr=500000 cw=6250000
+row p=openai m=gpt-5.6-sol in=5000000 out=30000000 cr=500000 cw=6250000
+row p=openai m=gpt-5.6-terra in=2000000 out=12000000
+row p=openai m=gpt-5.6-luna in=200000 out=1200000
+row p=openai m=o4-mini-deep-research in=2000000 out=8000000
+row p=openai m=gpt-4o-mini in=150000 out=600000
+row p=openai m=text-embedding-3-small in=20000 out=0
+row p=openai m=gpt-image-1 in=10000000 out=40000000
+row p=openai m=gpt-4o-mini-transcribe in=3000000 out=5000000
+row p=anthropic m=claude-fable-5-2 in=8000000 out=40000000 cr=200000 cw=10000000 cw1h=16000000
+row p=anthropic m=claude-fable-5-1 in=10000000 out=50000000 cr=250000 cw=12500000 cw1h=20000000
+row p=anthropic m=claude-opus-5-5 in=4000000 out=20000000 cr=200000 cw=5000000 cw1h=8000000
+row p=anthropic m=claude-opus-5 in=5000000 out=25000000 cr=500000 cw=6250000 cw1h=10000000
+row p=anthropic m=claude-sonnet-5-5 in=2000000 out=10000000 cr=100000 cw=2500000 cw1h=4000000
+row p=anthropic m=claude-sonnet-5 in=2000000 out=10000000 cr=200000 cw=2500000 cw1h=4000000
+row p=anthropic m=claude-haiku-5-5 in=100000 out=500000 cr=10000 cw=125000 cw1h=200000 long=100000
+row p=anthropic m=claude-haiku-5-5:long in=500000 out=2500000 cr=50000 cw=625000 cw1h=1000000
+row p=anthropic m=claude-haiku-4-5 in=1000000 out=5000000
+row p=mistral m=mistral-large-4-0 in=2000000 out=6000000
+row p=mistral m=mistral-large in=2000000 out=6000000
+row p=mistral m=mistral-medium in=1500000 out=7500000
+row p=mistral m=mistral-small in=200000 out=600000
+row p=mistral m=mistral-embed in=100000 out=0
+row p=mistral m=mistral-moderation in=100000 out=0
+row p=zai m=glm-5.3 in=1400000 out=4400000 cr=260000
+row p=zai m=glm-5.2 in=1400000 out=4400000 cr=260000
+row p=zai m=glm-5.3-flash in=150000 out=500000 cr=27860

@@ -263,6 +263,186 @@ def test_hold_line_rides_the_manifest_unsigned():
         assert r.returncode == 0, r.stdout + r.stderr
 
 
+# ---- the price file (lane E2-PRC2) -------------------------------------------------------------------
+# Every key below is generated inside the test (no committed key signs a price file); the device's anchors are
+# stood in for by --anchors with the generated public key.
+PRICES_SHA = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+
+
+def _keypair(d: pathlib.Path, name: str) -> tuple:
+    key, pub = d / f"{name}.pem", d / f"{name}.pub.pem"
+    subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", str(key)], check=True)
+    subprocess.run(["openssl", "ec", "-in", str(key), "-pubout", "-out", str(pub)], check=True, capture_output=True)
+    return key, pub
+
+
+def _fw_manifest(d: pathlib.Path, key: pathlib.Path, *extra: str) -> dict:
+    fw = d / "firmware-nimbus-tft.bin"
+    fw.write_bytes(b"\x00" * (1024 * 1024))
+    out = d / "manifest.json"
+    _cli(
+        "--version",
+        "v6.1.0",
+        "--key",
+        str(key),
+        "--out",
+        str(out),
+        "--url-base",
+        "https://example.invalid/v6.1.0",
+        *extra,
+        f"nimbus-tft={fw}",
+    )
+    return json.loads(out.read_text())
+
+
+def _verifies(pub: pathlib.Path, msg: bytes, sig_b64: str, d: pathlib.Path) -> bool:
+    (d / "p.sig").write_bytes(base64.b64decode(sig_b64))
+    (d / "p.msg").write_bytes(msg)
+    r = subprocess.run(
+        ["openssl", "dgst", "-sha256", "-verify", str(pub), "-signature", str(d / "p.sig"), str(d / "p.msg")],
+        capture_output=True,
+    )
+    return r.returncode == 0
+
+
+def test_prices_message_golden():
+    """Pinned with test/test_price_file test_the_signed_message_is_the_release_tools (same bytes)."""
+    want = b"nimbus-prices-v1\n2026-12-20\n" + PRICES_SHA.encode() + b"\n"
+    assert M.prices_message("2026-12-20", PRICES_SHA) == want
+    assert _cli("--print-prices-message", "--date", "2026-12-20", "--sha", PRICES_SHA) == want
+
+
+def test_the_committed_price_file_is_signed_into_the_manifest_and_verifies():
+    import hashlib
+
+    with tempfile.TemporaryDirectory() as d:
+        dd = pathlib.Path(d)
+        key, pub = _keypair(dd, "rel")
+        prices = ROOT / "tools" / "release" / "prices.txt"
+        man = _fw_manifest(dd, key, "--prices", str(prices), "--anchors", str(pub))
+        e = man["prices"]
+        blob = prices.read_bytes()
+        assert e["size"] == len(blob) and e["sha256"] == hashlib.sha256(blob).hexdigest()
+        assert e["date"] == blob.decode().split("\n")[1][5:]
+        assert _verifies(pub, M.prices_message(e["date"], e["sha256"]), e["sig"], dd)
+        assert "nimbus-tft" in man["variants"]  # the firmware half is untouched
+
+
+def test_a_price_problem_never_fails_the_firmware_manifest():
+    """Wrong key, a broken file, a missing file: the manifest ships without a prices entry."""
+    with tempfile.TemporaryDirectory() as d:
+        dd = pathlib.Path(d)
+        key, _ = _keypair(dd, "rel")
+        _, other = _keypair(dd, "other")
+        good = ROOT / "tools" / "release" / "prices.txt"
+        bad = dd / "bad.txt"
+        bad.write_text("not a price file\n")
+        big = dd / "big.txt"
+        big.write_text("nimbus-prices 1\ndate 2026-12-20\n" + "x" * (16 * 1024))
+        for path, anchors in ((good, other), (bad, other), (big, other), (dd / "missing.txt", other)):
+            man = _fw_manifest(dd, key, "--prices", str(path), "--anchors", str(anchors))
+            assert "prices" not in man, path
+            assert "nimbus-tft" in man["variants"]
+
+
+def test_the_production_anchors_are_read_without_the_test_one():
+    pems = M.anchors(ROOT / "include" / "ota_pubkey.h")
+    assert len(pems) == 1  # key #1; the NIMBUS_TEST anchor is never a release anchor
+    assert PUB.read_text().split("-----BEGIN PUBLIC KEY-----")[1].split("-----END")[0].strip() not in pems[0]
+
+
+def test_update_prices_refuses_a_price_problem_and_keeps_the_old_entry():
+    with tempfile.TemporaryDirectory() as d:
+        dd = pathlib.Path(d)
+        key, pub = _keypair(dd, "rel")
+        man = _fw_manifest(dd, key, "--prices", str(ROOT / "tools" / "release" / "prices.txt"), "--anchors", str(pub))
+        assert "prices" in man
+        bad = dd / "bad.txt"
+        bad.write_text("nimbus-prices 1\ndate 2027-01-15\nrow p=openai m=gpt-9 in=0 out=2\n")
+        out = dd / "manifest.json"
+        r = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "tools" / "make_manifest.py"),
+                "--update-prices",
+                str(out),
+                "--prices",
+                str(bad),
+                "--key",
+                str(key),
+                "--anchors",
+                str(pub),
+                "--out",
+                str(out),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        assert r.returncode != 0 and "refused" in r.stderr
+        assert json.loads(out.read_text()) == man  # nothing written: the old entry stands
+
+
+def test_the_release_step_refuses_what_the_device_refuses():
+    """Every way the device's parser (price_file.cpp) refuses a whole file, the release step refuses it too."""
+    good = (ROOT / "tools" / "release" / "prices.txt").read_bytes()
+    assert M.prices_problem(good)[1] == ""
+    head = b"nimbus-prices 1\ndate 2027-01-15\n"
+    ok = b"row p=openai m=gpt-9 in=1 out=2\n"
+    assert M.prices_problem(head + ok + b"note x\nrow p=openai m=gpt-8 in=3 region=eu\n")[1] == ""
+    refused = (
+        head,  # no row
+        head + b"row p=openai m=gpt-9 in=0 out=2\n",
+        head + b"row p=openai m=gpt-9 out=2\n",
+        head + ok + b"row p=openai m=gpt-8 in=-1\n",
+        head + b"row p=openai m=gpt-9 in=5 out=2x\n",  # a malformed output price
+        head + b"row p=openai m=gpt-9 in=5 kc=1.5\n",
+        head + b"row p=openai m=gpt-9 in=5 cr=99999999999\n",  # 11 digits
+        head + b"row p=openai m=gpt-9 in=5 cw1h=4294967296\n",  # above 32 bits
+        head + b"row p=openai m=gpt-9 in=5 long=\n",
+        head + b"row p=openai m=gpt-9 in=5 out=2 in=0\n",  # the last in= wins on the device
+        b"nimbus-prices 1\n" + ok,  # no date
+        head + b"date 2027-01-16\n" + ok,  # a second date
+        b"nimbus-prices 1\ndate 2027-1-15\n" + ok,
+        b"nimbus-prices 2\ndate 2027-01-15\n" + ok,
+    )
+    for blob in refused:
+        assert M.prices_problem(blob)[1], blob
+
+
+def test_an_unexpected_error_never_fails_the_release_step(monkeypatch):
+    def boom(*_a, **_k):
+        raise ValueError("unexpected")
+
+    monkeypatch.setattr(M, "sign", boom)
+    entry, why = M.prices_entry(ROOT / "tools" / "release" / "prices.txt", KEY, PUB)
+    assert entry is None and "ValueError" in why
+
+
+def test_update_prices_rewrites_only_the_prices_entry():
+    with tempfile.TemporaryDirectory() as d:
+        dd = pathlib.Path(d)
+        key, pub = _keypair(dd, "rel")
+        man = _fw_manifest(dd, key)
+        newer = dd / "prices.txt"
+        newer.write_text("nimbus-prices 1\ndate 2027-01-15\nrow p=openai m=gpt-9 in=1 out=2\n")
+        out = dd / "manifest2.json"
+        _cli(
+            "--update-prices",
+            str(dd / "manifest.json"),
+            "--prices",
+            str(newer),
+            "--key",
+            str(key),
+            "--anchors",
+            str(pub),
+            "--out",
+            str(out),
+        )
+        man2 = json.loads(out.read_text())
+        assert man2["prices"]["date"] == "2027-01-15"
+        assert {k: v for k, v in man2.items() if k != "prices"} == man
+
+
 if __name__ == "__main__":
     test_print_message_golden_v2()
     test_print_message_schema1_transition()

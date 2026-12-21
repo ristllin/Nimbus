@@ -6,6 +6,10 @@
 #include <ArduinoJson.h>
 
 #include "nimbus/orch/head_qual.h"   // patternMatch: the one model-pattern rule
+#include "nimbus/orch/price_file.h"  // priceDateOk: the price file's date rule (lane E2-PRC2)
+#ifndef NIMBUS_PRICE_FILE
+#error "price_file.h defines NIMBUS_PRICE_FILE: an #if on it must never read an undefined name as 0"
+#endif
 
 namespace nimbus {
 namespace ota {
@@ -251,17 +255,21 @@ Channel parseChannel(const char* text, size_t len) {
 
 const char* channelSlug(Channel c) { return c == Channel::Candidate ? "candidate" : "stable"; }
 
-bool candidateUrl(const char* stableUrl, char* buf, size_t cap) {
+bool siblingUrl(const char* stableUrl, const char* name, char* buf, size_t cap) {
   if (cap) buf[0] = '\0';
-  if (!stableUrl || strncmp(stableUrl, "https://", 8) != 0) return false;
+  if (!stableUrl || !name || strncmp(stableUrl, "https://", 8) != 0) return false;
   const char* slash = strrchr(stableUrl + 8, '/');
   if (!slash) return false;                      // no path: nothing to sit beside
   const size_t keep = (size_t)(slash - stableUrl) + 1;
-  const size_t need = keep + sizeof(kCandidateManifestName);
-  if (need > cap) return false;
+  const size_t nl = strlen(name) + 1;
+  if (keep + nl > cap) return false;
   memcpy(buf, stableUrl, keep);
-  memcpy(buf + keep, kCandidateManifestName, sizeof(kCandidateManifestName));
+  memcpy(buf + keep, name, nl);
   return true;
+}
+
+bool candidateUrl(const char* stableUrl, char* buf, size_t cap) {
+  return siblingUrl(stableUrl, kCandidateManifestName, buf, cap);
 }
 
 Pick pickManifest(bool stableOk, const char* stableVersion, bool candOk,
@@ -279,6 +287,30 @@ const char* downloadVerdict(const DownloadOutcome& d) {
   return nullptr;
 }
 
+#if NIMBUS_PRICE_FILE
+// The prices entry (lane E2-PRC2). Its shape only: the date, sha256 and signature are checked again, in full,
+// when the file is accepted (nimbus/orch/price_file.h acceptStoredPrices). A bad entry is dropped with its reason.
+// The device reads date, size and sig: the sha256 is checked by the signature itself, over the computed one.
+static const char* pricesRefError(JsonVariantConst p, PricesRef& out) {
+  const char* date = p["date"] | "";
+  const char* sig = p["sig"] | "";
+  out.size = p["size"] | 0u;
+  if (!orch::priceDateOk(date) || out.size == 0 || out.size > kPricesMaxBytes || strlen(sig) < 12 ||
+      strlen(sig) >= sizeof(out.sig))
+    return "prices-entry";
+  copyStr(out.date, sizeof(out.date), date);
+  copyStr(out.sig, sizeof(out.sig), sig);
+  return nullptr;
+}
+
+static void parsePricesRef(JsonVariantConst p, PricesRef& out) {
+  memset(&out, 0, sizeof out);
+  if (p.isNull()) return;
+  out.err = pricesRefError(p, out);
+  out.present = out.err == nullptr;
+}
+#endif  // NIMBUS_PRICE_FILE
+
 bool parseManifest(const char* json, size_t len, const char* variant,
                    ManifestInfo& out, const char** errOut) {
   if (errOut) *errOut = nullptr;
@@ -294,6 +326,9 @@ bool parseManifest(const char* json, size_t len, const char* variant,
   filter["minVersion"] = true;
   filter["holdHeads"] = true;
   filter["holdLine"] = true;
+#if NIMBUS_PRICE_FILE
+  filter["prices"] = true;
+#endif
   JsonObject fv = filter["variants"][variant].to<JsonObject>();
   fv["url"] = true;
   fv["size"] = true;
@@ -315,6 +350,9 @@ bool parseManifest(const char* json, size_t len, const char* variant,
   const char* minV = doc["minVersion"] | "";
   if (*minV && !parseVersion(minV, mj, mi, pa)) return fail(errOut, "version");
   copyStr(out.minVersion, sizeof(out.minVersion), minV);
+#if NIMBUS_PRICE_FILE
+  parsePricesRef(doc["prices"], out.prices);
+#endif
 
   JsonObject v = doc["variants"][variant];
   if (v.isNull()) return fail(errOut, "variant");   // settled "no update" stays first

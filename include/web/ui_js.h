@@ -1066,6 +1066,7 @@ R"=====(
   if(d.ota!==undefined&&$('fwState')){
     $('fwCur').textContent=(d.fw||'')+' ('+(d.build||'')+')';
     $('fwLatest').textContent=d.otaLatest||'not checked yet';
+    if($('fwPrices')){$('fwPricesRow').hidden=!d.prices;$('fwPrices').textContent=d.prices||'';}
 )====="
     // The release's one-line notes from the release manifest (QW5, owner decision D5):
     // what the available update brings, or what the installed version brought.

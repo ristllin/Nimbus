@@ -46,6 +46,7 @@ import check_no_prompt_patch
 import check_ota_preserves_nvs
 import check_owner_regressions
 import check_plain_ceilings
+import check_price_file
 import check_prompt_ceiling
 import check_release_notes
 import check_router_release
@@ -236,6 +237,7 @@ def run_host_checks() -> bool:
         ("every device message to a person goes through the notice route (E2-NTC1)", check_notice_route.main),
         ("tls names the host (SNI)", check_tls_sni.main),
         ("release notes line (D5)", check_release_notes.main),
+        ("price file is the built-in table (E2-PRC2)", check_price_file.main),
         ("owner regressions (p18-REGR)", check_owner_regressions.main),
         ("no prompt patch: model-text catalog, ceilings, ledger (RB-B5)", check_no_prompt_patch.main),
         ("no reply-check line in a device image (RB-Q1b)", check_no_harness_lines.main),

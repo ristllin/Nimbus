@@ -168,6 +168,9 @@ const char* runningSlot();
 // held in RAM for this boot when even the file could not be cleared. Callers: the
 // owner's /ota command, the route /api/ota/channel, the OTACHAN console command.
 bool held();
+// E2-PRC2: the owner's price line (nimbus::orch::priceStatusLine): the built-in table's date, the price file in
+// force, rows it held back, the last refusal. The update panel (/api/state "prices") and device.status read it.
+String pricesStatus();   // engine 2 only (NIMBUS_PRICE_FILE)
 nimbus::ota::Channel channel();
 bool setChannel(nimbus::ota::Channel c);
 // setChannel and channel as the owner's switch takes them (nimbus::ota::channelCommandReply,

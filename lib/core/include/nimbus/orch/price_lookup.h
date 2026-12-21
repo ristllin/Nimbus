@@ -15,7 +15,9 @@
 //
 // Order, field by field (input and output resolve separately, the first non-zero wins):
 //   the owner's model price -> the Cumulo router's price (cumulo keys) -> the owner's
-//   provider price -> the built-in model row -> for a named model with no row: the HIGHEST
+//   provider price -> the signed price file's row (lane E2-PRC2, nimbus/orch/price_file.h: only when
+//   the file is newer than the built-in table, or the table has no row for the model) -> the
+//   built-in model row -> for a named model with no row: the HIGHEST
 //   built-in price of its slot (fail-closed money) -> the slot's built-in default ("*").
 // Cache prices are always resolved (never 0 while the input price is set): the owner's own
 // cache fields when the owner priced the input, the row's columns when the row priced it, else
@@ -34,14 +36,15 @@ enum class RateSrc : uint8_t {
   Owner,            // the owner's price for this model
   Router,           // the Cumulo router's price (cumulo keys only, verify harvest)
   Provider,         // the owner's provider fallback (centsPerM x 10000)
+  PriceFile,        // the signed price file's row (lane E2-PRC2; shown '~': a list price like the table's)
   BuiltinModel,     // built-in row for this model (always shown '~')
   BuiltinProv,      // built-in provider default (always shown '~')
   UnknownHighest,   // a model with no row: its slot's highest built-in price (shown '~')
 };
-// Wire name for the UI badge: "owner" | "router" | "provider" | "est" | "none".
+// Wire name for the UI badge: "owner" | "router" | "provider" | "est" (the price file's row too) | "none".
 const char* rateSrcName(RateSrc s);
 inline bool rateSrcIsEstimate(RateSrc s) {
-  return s == RateSrc::BuiltinModel || s == RateSrc::BuiltinProv || s == RateSrc::UnknownHighest;
+  return s == RateSrc::PriceFile || s == RateSrc::BuiltinModel || s == RateSrc::BuiltinProv || s == RateSrc::UnknownHighest;
 }
 
 // A resolved price: micro-USD per 1M tokens (u64 so the provider tier's cents x 10000 never
@@ -97,6 +100,11 @@ void resolveCacheShares(const char* prov, EffRate& r);
 EffRate builtinHighestRate(const char* prov);
 void highestCacheShares(const char* prov, EffRate& r);
 uint64_t builtinCallRate(const char* prov);
+
+// The key a request's spend files under when its prompt is over the model's size tier: "<key>:long" (out:
+// kModelKeyCap bytes), from the same row priceFor reads (the price file's included). False when there is no tier,
+// the prompt is within it, or the key cannot grow (out untouched).
+bool longTierKey(const char* prov, const char* key, uint32_t promptTokens, char* out);
 
 // The built-in row family pricing (provider, model key), or nullptr (no row of its own). For
 // the default-model classes (model_defaults.h), not a price.

@@ -1,6 +1,7 @@
 #include "nimbus/orch/turn_spend.h"
 
 #include "nimbus/orch/model_price_defaults.h"
+#include "nimbus/orch/price_lookup.h"      // longTierKey: the filing key from the one lookup (E2-PRC2)
 #include "nimbus/orch/served_model.h"   // the concrete model behind an echo
 
 #include <cstdio>
@@ -54,7 +55,8 @@ void billKey(const char* host, const char* configuredModel, const TokenUsage& us
              char (&key)[kModelKeyCap]) {
   usageModelKey(host, configuredModel ? configuredModel : "", use.servedModel.c_str(), key);
   char longKey[kModelKeyCap];
-  if (builtinLongTierKey(host, key, use.maxRequestIn, longKey)) std::memcpy(key, longKey, sizeof(key));
+  // The tier comes from the one lookup (price_lookup.h), the price file's rows included (lane E2-PRC2).
+  if (longTierKey(host, key, use.maxRequestIn, longKey)) std::memcpy(key, longKey, sizeof(key));
 }
 
 }  // namespace

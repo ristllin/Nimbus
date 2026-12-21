@@ -125,7 +125,10 @@ def test_stable_plan_reproduces_todays_literals(tag, pre, webflash_on):
     assert e["REL_PRERELEASE"] == pre  # today: contains(github.ref_name, '-rc')
     assert e["REL_RELEASES_REPO"] == TODAY_REPO
     assert e["REL_HOLD_LINE"] == STABLE_HOLD
-    assert e["REL_ASSETS"].splitlines() == [f"Nimbus/{img}" for img in TODAY_IMAGES] + ["Nimbus/manifest.json"]
+    assert e["REL_ASSETS"].splitlines() == [f"Nimbus/{img}" for img in TODAY_IMAGES] + [
+        "Nimbus/manifest.json",
+        "Nimbus/tools/release/prices.txt",
+    ]
 
 
 def test_the_shipped_table_names_todays_repo_and_its_candidate_is_empty():
@@ -594,6 +597,7 @@ STEP_READS = {
         "$REL_URL_BASE",
         "$REL_MANIFEST",
         '--hold-line="${REL_HOLD_LINE}"',  # lane E2-FLIP: the stable hold line
+        "--prices tools/release/prices.txt",  # lane E2-PRC2: the signed price file's entry
     ],
     "Build per-variant web-flash images + manifests": ["$REL_WEBFLASH", "${REL_RELEASES_REPO}"],
     "Publish release": ["${{ env.REL_RELEASES_REPO }}", "${{ env.REL_ASSETS }}", "${{ env.REL_PRERELEASE }}"],
@@ -771,7 +775,7 @@ def test_the_stable_steps_run_todays_command_lines(tmp_path):
     assert sign == [
         f"python3 tools/make_manifest.py --version {tag} --notes={NOTES_CMD.format(tag=tag)} --build {BUILD_CMD} "
         f"--key <tmp>/k --url-base https://github.com/{TODAY_REPO}/releases/download/{tag} --out manifest.json "
-        f"--hold-line={STABLE_HOLD} {pairs}"
+        f"--hold-line={STABLE_HOLD} --prices tools/release/prices.txt {pairs}"
     ]
     # Lane E2-FLIP: a stable table with no hold line passes an empty one, which make_manifest.py reads as none.
     free = run_step(SIGN, plan(tag, hold_line=""), tmp_path, tag)

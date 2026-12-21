@@ -517,6 +517,7 @@ a.mdlk{color:var(--teal)}
 <tr><td>Installed</td><td id=fwCur>-</td></tr>
 <tr><td>Latest</td><td id=fwLatest>-</td></tr>
 <tr id=fwNotesRow style="display:none"><td>What's new</td><td id=fwNotes>-</td></tr>
+<tr id=fwPricesRow hidden><td>Prices</td><td id=fwPrices>-</td></tr>
 <tr><td>Status</td><td id=fwState>-</td></tr>
 <tr><td>Last result</td><td id=fwLast>-</td></tr>
 </tbody></table>
@@ -1932,6 +1933,7 @@ function applyState(d){
   if(d.ota!==undefined&&$('fwState')){
     $('fwCur').textContent=(d.fw||'')+' ('+(d.build||'')+')';
     $('fwLatest').textContent=d.otaLatest||'not checked yet';
+    if($('fwPrices')){$('fwPricesRow').hidden=!d.prices;$('fwPrices').textContent=d.prices||'';}
 
     const fnr=$('fwNotesRow'),fn=$('fwNotes');
     if(fnr&&fn){fnr.style.display=d.otaNotes?'':'none';fn.textContent=otaNotesText(d);}

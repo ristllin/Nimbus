@@ -189,6 +189,16 @@ static SelfTestInputs gather() { return s_provider ? s_provider() : SelfTestInpu
 
 std::vector<SelfTestItem> runNow(bool audible) { return runSelfTest(gather(), audible); }
 
+// E2-PRC2: the price line (otaupd::pricesStatus), engine 2 only.
+static void appendPrices(String& o) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  const String pr = otaupd::pricesStatus();
+  if (pr.length()) { o += ",\"prices\":\""; o += pr; o += "\""; }
+#else
+  (void)o;
+#endif
+}
+
 String deviceStatusJson() {
   const SelfTestInputs in = gather();
   const bool sd = solide::storage::available() && !nimbus::fault::active(nimbus::fault::SD);
@@ -201,6 +211,7 @@ String deviceStatusJson() {
   o += ",\"ota\":\""; o += otaupd::statusStr(); o += "\"";
   { String lat = otaupd::latestSeen();
     if (lat.length()) { o += ",\"otaLatest\":\""; o += lat; o += "\""; } }
+  appendPrices(o);   // E2-PRC2: prices in force and where they came from (engine 2)
   { String now = localTimeStr();
     o += ",\"time\":\"";
     o += now.length() ? now : "unsynced";

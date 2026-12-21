@@ -234,6 +234,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <tr><td>Installed</td><td id=fwCur>-</td></tr>
 <tr><td>Latest</td><td id=fwLatest>-</td></tr>
 <tr id=fwNotesRow style="display:none"><td>What's new</td><td id=fwNotes>-</td></tr>
+<tr id=fwPricesRow hidden><td>Prices</td><td id=fwPrices>-</td></tr>
 <tr><td>Status</td><td id=fwState>-</td></tr>
 <tr><td>Last result</td><td id=fwLast>-</td></tr>
 </tbody></table>

@@ -22,6 +22,10 @@ bool flashMounted() { return esp_littlefs_mounted("spiffs"); }
 // successful save.
 bool writeFileAtomic(const char* path, const std::string& blob, const char* tag,
                      bool logFailure) {
+  return writeFileAtomic(path, blob.data(), blob.size(), tag, logFailure);
+}
+
+bool writeFileAtomic(const char* path, const char* data, size_t size, const char* tag, bool logFailure) {
   // Factory-erase barrier (release-gate finding 2026-10-04): a persist racing the
   // sweep would recreate tenants/chatsum/orchmem after /data was erased, handing
   // the next owner the old RBAC table. Refusing here is safe: on the success path
@@ -39,12 +43,12 @@ bool writeFileAtomic(const char* path, const std::string& blob, const char* tag,
       if (logFailure) alogf("%s: LittleFS open failed", tag);
       return false;
     }
-    const size_t n = f.write((const uint8_t*)blob.data(), blob.size());
+    const size_t n = f.write((const uint8_t*)data, size);
     f.close();
-    if (n != blob.size()) {
+    if (n != size) {
       if (logFailure)
         alogf("%s: short write %u/%u - keeping the previous copy", tag, (unsigned)n,
-              (unsigned)blob.size());
+              (unsigned)size);
       LittleFS.remove(tmp.c_str());
       return false;
     }

@@ -142,6 +142,9 @@ E1_SOURCES = {
 # added under SCAN_DIRS with prose literals outside a log call must be in a catalog or here
 # (check_no_prompt_patch.py, with a git base).
 NON_MODEL_FILES: dict = {
+    "lib/core/src/orch_price_file.cpp": "E2-PRC2: the signed price file's wire header and signed-message prefix, "
+    "the owner's Prices status line (the update panel; device.status carries it as data) and machine reasons; "
+    "no text a model is told",
     "lib/core/include/nimbus/sys/card_format.h": "E2-F1: Format card's lines for the device's screen and the web "
     "route's refusals (text for the person at the device) and the machine tags /api/state serves the page; the "
     "tags and the log line reach a model only inside durable log lines, which the device log tool hands out as data",

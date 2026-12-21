@@ -332,6 +332,85 @@ model except Sonnet 5.5 and its dated ids.
   line. `make_manifest.py` always writes `holdLine` with `holdHeads`, so a device from
   v6.0.0 on never applies a hold of the line it runs.
 
+## The price file
+
+Model prices are a table compiled into the firmware (`model_price_defaults.h`, dated by
+`kBuiltinPricesAsOf`). Between releases the device refreshes them from a signed price
+file, `prices.txt`, published beside `manifest.json` (no provider publishes a price list
+the device could trust, so the project's own table is the source). The new engine only:
+the earlier engine keeps its compiled-in table.
+
+**The file.** Plain lines: `nimbus-prices 1`, `date YYYY-MM-DD`, then one
+`row p=<provider> m=<model> in=.. out=..` line per model with the optional `cr`, `cw`,
+`cw1h` (cache read, 5-minute write, 1-hour write), `kc` (per 1,000 calls) and `long`
+(the request size over which `<model>:long` bills), in micro-USD per 1M tokens. An
+unknown line or key is ignored. At most 16 KB and 96 rows.
+`tools/release/gen_price_file.py` writes it from the firmware's own table and date, so
+the file and the built-in rows never disagree (`--check`, and the release gate's
+"price file" check, fail when the committed `tools/release/prices.txt` differs by a
+byte, and the generator stops on a table row it cannot read).
+
+**The date.** Whoever changes a price in `model_price_defaults.h` sets
+`kBuiltinPricesAsOf` to that day in the same commit and regenerates `prices.txt`. The date
+is what a device compares: a file whose date is not newer than the one the device holds is
+never fetched, so a price change without the bump never reaches a device.
+
+**Signing.** The stable manifest carries an optional `prices` entry `{date, size,
+sha256, sig}`; `sig` is ECDSA P-256 over `nimbus-prices-v1\n<date>\n<sha256>\n` with
+the release key (the same anchors as the firmware). `make_manifest.py --prices
+tools/release/prices.txt` adds it only when the file reads, has a date and at least one
+row, every input price is above 0, it fits, and its signature verifies against the
+device's production key (`include/ota_pubkey.h`); otherwise the manifest ships without
+it and says why: a price problem never fails a release. The release uploads `prices.txt`
+as a release asset beside `manifest.json`.
+
+**A price update between releases** (the owner, with the release key):
+1. Change the rows in `model_price_defaults.h`, set `kBuiltinPricesAsOf` to today, run
+   `python3 tools/release/gen_price_file.py`, commit both.
+2. Download the published manifest first:
+   `gh release download <latest tag> --repo ristllin/nimbus-fw-releases --pattern manifest.json`.
+3. `python3 tools/make_manifest.py --update-prices manifest.json --prices
+   tools/release/prices.txt --key <release key> --out manifest.json` rewrites only the
+   `prices` entry; on any price problem it refuses and writes nothing.
+4. Upload both, the price file named exactly `prices.txt`:
+   `cp tools/release/prices.txt prices.txt && gh release upload <latest tag> prices.txt
+   manifest.json --clobber --repo ristllin/nimbus-fw-releases`.
+
+**On the device.** After each update check (2 minutes after boot, then daily, and the
+owner's Check for updates) the device fetches `prices.txt` only when the announced date
+is newer than the file it holds, at most once per date per day, inside the check (no
+task of its own, never during a reply). It accepts the file only when its size fits and the signature verifies
+over the document's own date and its computed sha256 and every price is a whole number with an input price above
+0; otherwise it keeps the file it has and the update panel says why. Held back (the
+built-in price stays) and listed by model on the panel: a row whose prices are not all
+within 1/10x to 10x of the built-in row that prices that model (its own row, or the family
+it extends by a version suffix; every column: input, output, calls, cache read, both
+writes and the size tier), or that sets a price that row has not or drops one it has; for a
+new model, a row with no output price where the provider's default bills one; a second row
+for the same model; a size tier (`long=`) without its `<model>:long` row (the model keeps
+the table's tier, or has none); and a row the device cannot use. The accepted file is stored as
+`/data/prices.txt` (the signature line, then the document; written to a temporary file and
+renamed). At the first update check after a start it is checked again in full before it
+prices anything (until then, and on a device that never checks, the built-in table
+prices): after a complete read, a stored file whose signature does not verify, or that
+fails any other check, is deleted and the built-in table applies; a file that would not
+open or read, or a check that could not run (no memory), stays, the panel says "The last
+price file was refused (unreadable)" or "(sig-unavailable)", and the next check tries again. The device clock is never consulted.
+
+**Which price wins**, per field: your own price for the model, then the Cumulo router's
+price (Cumulo keys), then your default for the provider, then the price file's row, then
+the built-in row, then (a model with no row) the provider's highest built-in price, then the
+provider's default row. For a model a built-in row prices (its own row, or by the version
+suffix rule, as for `claude-sonnet-5-20261001`), a file row replaces it only when the file
+is newer than the built-in table; a model no built-in row prices takes the file's row
+whatever its date. The provider default rows, the unknown-model price and the cache shares
+stay the table's. The size tier a request is filed under (`<model>:long`) is the one the
+request budget reads (a tier exists only with its own row); a `<model>:long` key with no
+row is priced at the provider's highest price, never at 0. Your own price shadows a file row without a mark on the Prices table: it shows
+"yours" as before. The update panel and `device.status` show one line: "Prices: built-in
+table of <date>, updated <date> from the price file." (or only the table's date) The
+hosted daemon (Virtual Nimbus) reads the built-in table only.
+
 ## The candidate channel
 
 A device whose `/data/ota_channel.txt` holds `candidate` also reads
