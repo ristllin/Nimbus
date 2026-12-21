@@ -46,17 +46,19 @@ const Row kRows[] = {
     // p_2 to p_6 (ring rate, the attention LED's index, hue, motion and period) are the device menu's only: kNever.
     {"p_7", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
     {"p_8", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
-    {"p_9", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
-    {"p_10", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
     {"p_11", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
     {"clr_", 1, 1, Id::ParamClear, K::Bool, C::Open, Ck::None, T::Every, kPrefix},
-    {"revert_overrides", 1, 1, Id::RevertOverrides, K::Bool, C::Open, Ck::None, T::Every, kAction},
     {"sfxVol", 0, 100, Id::SfxVol, K::Int, C::Open, Ck::None, T::Every, 0},
     {"sfxLvlN", 0, 3, Id::SfxLvlN, K::Int, C::Open, Ck::None, T::Every, 0},
     {"sfxLvlO", 0, 3, Id::SfxLvlO, K::Int, C::Open, Ck::None, T::Every, 0},
     {"sfxTheme", 0, 0, Id::SfxTheme, K::Choice, C::Open, Ck::None, T::Every, kNames},
     {"theme", 1, 16, Id::Theme, K::Text, C::Open, Ck::Theme, T::Every, 0},
     // ---- Attended: the owner writing now ----
+    // The telemetry period (0 = off) and the low-battery Telegram ping are protection (power_manager.cpp): the owner's
+    // own words only; so is the Tune revert, which lifts every pin (the ping's among them). clr_<n> follows p_<n>.
+    {"p_9", 0, 0, Id::Param, K::Param, C::Attended, Ck::None, T::Every, 0},
+    {"p_10", 0, 0, Id::Param, K::Param, C::Attended, Ck::None, T::Every, 0},
+    {"revert_overrides", 1, 1, Id::RevertOverrides, K::Bool, C::Attended, Ck::None, T::Every, kAction},
     {"saverMin", 0, 1440, Id::SaverMin, K::Int, C::Attended, Ck::None, T::Every, 0},   // 0: the screen never rests
     {"lbSaver", 0, 1, Id::LbSaver, K::Bool, C::Attended, Ck::None, T::Every, 0},       // off: no Dark on low battery
     {"devName", 0, 24, Id::DevName, K::Text, C::Attended, Ck::DevName, T::Every, 0},
@@ -167,10 +169,17 @@ bool allDigits(const std::string& s, size_t from = 0) {
 
 // A param the page curates: its p_<n> row, read directly (not through find, which calls prefixMatches: no cycle on
 // the tg_poll stack).
-bool curatedParam(const std::string& key) {
+const Row* paramRow(const std::string& key) {
   for (const Row& r : kRows)
-    if (r.id == Id::Param && key == r.key) return true;
-  return false;
+    if (r.id == Id::Param && key == r.key) return &r;
+  return nullptr;
+}
+bool curatedParam(const std::string& key) { return paramRow(key) != nullptr; }
+
+// The row whose class a key takes: clr_<n> takes its param's (lifting a protection pin is as guarded as setting it).
+const Row& classRow(const Row& r, const std::string& key) {
+  const Row* p = r.id == Id::ParamClear ? paramRow("p_" + key.substr(std::strlen(r.key))) : nullptr;
+  return p ? *p : r;
 }
 
 // A prefix row's suffix: a param number (clr_<n>) or a provider slug (orchM_<p>, subM_<p>).
@@ -461,9 +470,10 @@ bool confirmWords(const std::string& key, const std::string& value, std::string&
 }
 
 std::string changeRecord(const Row& r, const std::string& key, const Value& v) {
-  (void)key;
+  // A prefix row by the key it was given (orchM_openai, subM_mistral); clr_<n> by its param's own name.
+  if (r.id == Id::ParamClear) return std::string(knownName(classRow(r, key))) + " back to the battery mode's value by the assistant";
   const std::string value = r.kind == K::Bool ? (v.i ? "on" : "off") : r.kind == K::Text ? "\"" + v.s + "\"" : valueText(r, v);
-  return std::string(knownName(r)) + " set to " + value + " by the assistant";
+  return ((r.flags & kPrefix) ? key : std::string(knownName(r))) + " set to " + value + " by the assistant";
 }
 
 std::string valueText(const Row& r, const Value& v) {
@@ -475,7 +485,7 @@ std::string valueText(const Row& r, const Value& v) {
 namespace {
 bool openRow(const char* key) {
   const Row* r = find(key);
-  return r && r->cls == C::Open;
+  return r && classRow(*r, key).cls == C::Open;
 }
 }  // namespace
 
@@ -515,9 +525,18 @@ Verdict decide(const Row& r, const Caller& c, bool loosening, Refusal& why) {
   return r.cls == C::Confirm && loosening ? Verdict::Propose : Verdict::Apply;
 }
 
-bool paramValue(const nimbus::Config& c, int param, bool inForce, int32_t& out) {
-  if (param < 0 || param >= kParamCount || !(inForce || c.hasOverride((Param)param))) return false;
-  out = c.effective((Param)param);   // an override is the value in force
+bool paramValue(const nimbus::Config& c, int param, Staged staged, int32_t stagedV, bool inForce, int32_t& out) {
+  if (param < 0 || param >= kParamCount) return false;
+  const Param p = (Param)param;
+  if (staged == Staged::Set) {
+    out = stagedV;   // the pin the drain makes
+    return true;
+  }
+  const bool pinned = staged == Staged::None && c.hasOverride(p);
+  if (!(inForce || pinned)) return false;
+  nimbus::Config next = c;   // a staged Clear: the battery mode's value
+  if (staged == Staged::Clear) next.clearOverride(p);
+  out = next.effective(p);   // an override is the value in force
   return true;
 }
 
@@ -571,7 +590,7 @@ void decideStep(Step& s, const Caller& c, const Writer& w) {
   Value now;
   // The value in force decides a tightening; none known (a fresh device that cannot say) is a loosening: confirm.
   const bool known = w.get && w.get(r.id, writerKey(r, s.key), now);
-  s.verdict = decide(r, c, known ? loosens(r, now, s.value) : r.cls == C::Confirm, s.refusal);
+  s.verdict = decide(classRow(r, s.key), c, known ? loosens(r, now, s.value) : r.cls == C::Confirm, s.refusal);
 }
 
 }  // namespace

@@ -5266,14 +5266,21 @@ static bool stageMainSetting(os::Id id, const std::string& key, int32_t v) {
 
 // The value of a main-task setting: the battery mode the owner chose; a param's override (os::paramValue: none when
 // not pinned), or with `inForce` its effective value.
+// Both as the next loopWeb drain leaves them: a value staged earlier (in the same action, or a page post before the
+// drain) is the one a later write compares with.
 static bool mainSettingValue(os::Id id, const std::string& key, int32_t& out, bool inForce) {
   if (id == os::Id::Profile && s_wc.selector) {
-    out = (int32_t)s_wc.selector->user();
+    lockConfig();
+    out = os::profileValue(s_haveProf, s_pendProf, (int32_t)s_wc.selector->user());
+    unlockConfig();
     return true;
   }
-  if (id != os::Id::Param || !s_wc.config) return false;
+  const int param = std::atoi(key.c_str() + 2);
+  const int slot = paramSlot(param);
+  if (id != os::Id::Param || !s_wc.config || slot < 0) return false;
   lockConfig();
-  const bool known = os::paramValue(*s_wc.config, std::atoi(key.c_str() + 2), inForce, out);
+  const bool known =
+      os::paramValue(*s_wc.config, param, (os::Staged)s_pendOv[slot], s_pendOvVal[slot], inForce, out);
   unlockConfig();
   return known;
 }

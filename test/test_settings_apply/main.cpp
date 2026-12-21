@@ -27,8 +27,27 @@ std::vector<std::string> staged;            // the main task's staged settings
 bool keyed = true;                          // a voice provider has a key
 bool full = false;                          // every store write is refused (a full NVS)
 nimbus::Config cfg;                         // the main task's config: the battery mode's presets and the overrides
+// What the web surface stages for loopWeb (s_pendOv, s_pendOvVal, s_haveProf, s_pendProf) and drains on the main task.
+constexpr int kParams = (int)nimbus::Param::COUNT;
+nimbus::orch::settings::Staged pend[kParams];
+int32_t pendV[kParams];
+bool haveProf = false;
+int32_t pendProf = 0, userProf = 1;   // the owner's battery mode: Balanced
+void drain() {   // loopWeb
+  for (int p = 0; p < kParams; ++p) {
+    if (pend[p] == nimbus::orch::settings::Staged::Set) cfg.setOverride((nimbus::Param)p, pendV[p]);
+    if (pend[p] == nimbus::orch::settings::Staged::Clear) cfg.clearOverride((nimbus::Param)p);
+    pend[p] = nimbus::orch::settings::Staged::None;
+  }
+  if (haveProf) userProf = pendProf;
+  haveProf = false;
+  cfg.setProfile((nimbus::ProfileId)userProf);
+}
 void reset() {
   cfg = nimbus::Config();
+  for (int p = 0; p < kParams; ++p) pend[p] = nimbus::orch::settings::Staged::None;
+  haveProf = false;
+  userProf = 1;
   slots.clear();
   written.clear();
   staged.clear();
@@ -145,21 +164,37 @@ namespace loops {
 void stageWebMutation(const String& json) { fake::staged.push_back(json.c_str()); }
 }  // namespace loops
 namespace settings {
-// The main task's config (the web surface's staging, src/net/webui.cpp): what was staged is what is in force.
+// The main task's config as src/net/webui.cpp stages it (stageMainSetting: staged for loopWeb, drained by fake::drain).
 bool stageMain(nimbus::orch::settings::Id id, const std::string& key, int32_t v) {
+  using nimbus::orch::settings::Id;
+  using nimbus::orch::settings::Staged;
   fake::staged.push_back(key);
   if (!fake::put("main:" + key, std::to_string(v))) return false;
-  if (id == nimbus::orch::settings::Id::Param) fake::cfg.setOverride((nimbus::Param)std::atoi(key.c_str() + 2), v);
+  switch (id) {
+    case Id::Param:
+      fake::pend[std::atoi(key.c_str() + 2)] = Staged::Set;
+      fake::pendV[std::atoi(key.c_str() + 2)] = v;
+      break;
+    case Id::ParamClear: fake::pend[std::atoi(key.c_str() + 4)] = Staged::Clear; break;
+    case Id::RevertOverrides:
+      for (int p = 0; p < fake::kParams; ++p) fake::pend[p] = Staged::Clear;
+      break;
+    case Id::Profile:
+      fake::haveProf = true;
+      fake::pendProf = v;
+      break;
+    default: break;
+  }
   return true;
 }
-// As src/net/webui.cpp reads it: a param through os::paramValue over the config, the battery mode from its slot.
+// As src/net/webui.cpp's mainSettingValue reads them: through os::paramValue and os::profileValue over the staged state.
 bool mainValue(nimbus::orch::settings::Id id, const std::string& key, int32_t& out, bool inForce) {
-  if (id == nimbus::orch::settings::Id::Param)
-    return nimbus::orch::settings::paramValue(fake::cfg, std::atoi(key.c_str() + 2), inForce, out);
+  if (id == nimbus::orch::settings::Id::Param) {
+    const int p = std::atoi(key.c_str() + 2);
+    return nimbus::orch::settings::paramValue(fake::cfg, p, fake::pend[p], fake::pendV[p], inForce, out);
+  }
   if (id != nimbus::orch::settings::Id::Profile) return false;
-  const auto it = fake::slots.find("main:" + key);
-  if (it == fake::slots.end()) return false;
-  out = std::atoi(it->second.c_str());
+  out = nimbus::orch::settings::profileValue(fake::haveProf, fake::pendProf, fake::userProf);
   return true;
 }
 }  // namespace settings
@@ -348,6 +383,7 @@ static void test_a_param_set_to_its_preset_value_is_pinned() {
   TEST_ASSERT_TRUE(w.shown(st::Id::Param, "p_1", shown));   // the value in force, read before any pin
   TEST_ASSERT_EQUAL(preset, shown.i);
   TEST_ASSERT_EQUAL(int(st::Outcome::Applied), int(st::write(*st::find("p_1"), "p_1", v, w, err)));
+  fake::drain();
   TEST_ASSERT_TRUE(fake::cfg.hasOverride(nimbus::Param::RingBrightness));
   fake::cfg.setProfile(nimbus::ProfileId::Desk);
   TEST_ASSERT_EQUAL(preset, fake::cfg.effective(nimbus::Param::RingBrightness));   // kept across the battery mode
@@ -370,6 +406,38 @@ static void test_a_confirmed_price_stores_exactly_the_shown_figures() {
   TEST_ASSERT_TRUE_MESSAGE(to.find("$0.10 per 1,000 calls") != std::string::npos, to.c_str());
 }
 
+// Review of dd50d2f3d: a later key of one action, or a page post before the drain, compares with what an earlier one
+// STAGED (not drained yet): {"revert_overrides":true,"p_1":40} and {"clr_1":true,"p_1":40} keep the pin at 40 (the
+// base's later Set won the overlay); the page's battery mode Desk then back to the old one before a drain ends on the old.
+static void test_a_later_key_compares_with_what_an_earlier_one_staged() {
+  const st::Writer w = agent::settings::deviceWriter();
+  st::Caller owner;
+  owner.owner = true;
+  owner.chat = "1001";
+  for (const char* action : {R"({"revert_overrides":true,"p_1":40})", R"({"clr_1":true,"p_1":40})"}) {
+    fake::reset();
+    fake::cfg.setOverride(nimbus::Param::RingBrightness, 40);   // pinned at 40 already
+    ArduinoJson::JsonDocument d;
+    deserializeJson(d, action);
+    st::Run out;
+    st::run(d.as<ArduinoJson::JsonObjectConst>(), owner, w, out);
+    TEST_ASSERT_FALSE_MESSAGE(out.whole, action);
+    TEST_ASSERT_EQUAL_MESSAGE(int(st::Outcome::Applied), int(out.steps[1].outcome), action);
+    fake::drain();
+    TEST_ASSERT_TRUE_MESSAGE(fake::cfg.hasOverride(nimbus::Param::RingBrightness), action);
+    TEST_ASSERT_EQUAL_MESSAGE(40, fake::cfg.effective(nimbus::Param::RingBrightness), action);
+  }
+  fake::reset();
+  st::Value desk, balanced;
+  st::fromText(*st::find("profile"), "profile", "desk", desk);
+  st::fromText(*st::find("profile"), "profile", "balanced", balanced);
+  std::string err;
+  TEST_ASSERT_EQUAL(int(st::Outcome::Applied), int(st::write(*st::find("profile"), "profile", desk, w, err)));
+  TEST_ASSERT_EQUAL(int(st::Outcome::Applied), int(st::write(*st::find("profile"), "profile", balanced, w, err)));
+  fake::drain();
+  TEST_ASSERT_EQUAL(1, fake::userProf);   // Balanced, as posted last
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_row_has_one_setter_and_reads_back_what_it_stored);
@@ -377,5 +445,6 @@ int main(int, char**) {
   RUN_TEST(test_a_fresh_device_reads_defaults_and_takes_the_first_change);
   RUN_TEST(test_a_param_set_to_its_preset_value_is_pinned);
   RUN_TEST(test_a_confirmed_price_stores_exactly_the_shown_figures);
+  RUN_TEST(test_a_later_key_compares_with_what_an_earlier_one_staged);
   return UNITY_END();
 }

@@ -288,7 +288,9 @@ Reply confirm(const String& chat, int64_t msgDate) {
   const LimitsView v = view();
 #if NIMBUS_SPEND_FIGURES
   BudgetRequest now = shown.req;
-  // A setting is re-planned on its value now (E2-SET1): changed meanwhile (the web page), it is never overwritten blind.
+  // A setting is re-planned on its value now (E2-SET1): one the writer reads back (the turn time limit) changed meanwhile
+  // on the web page is never overwritten blind. A price (rates, mrate, mrate2) has no reader (currentText is ""): one
+  // the owner changes on the page inside the 2-minute window is overwritten by the figures he saw and confirmed.
   if (now.verb == BudgetVerb::Setting) now.from = agent::settings::currentText(now.target);
   const BudgetPlan p = nimbus::orch::planBudgetChange(now, v);
 #else

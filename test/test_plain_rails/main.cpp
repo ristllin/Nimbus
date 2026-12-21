@@ -181,6 +181,12 @@ void test_a_tainted_turn_changes_a_setting_only_when_it_is_open() {
     const Probe q{"device_control", beside.c_str(), R, -1};
     TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::railVerdictSlug(R), plain::railVerdictSlug(verdictOf(turnOf(true), q)), beside.c_str());
   }
+  // clr_<n> takes its param's class: lifting the low-battery ping's or the telemetry's pin is not ambient (dd50d2f3d).
+  for (const char* k : {"clr_9", "clr_10"}) {
+    const std::string args = R"({"action":{"type":"config",")" + std::string(k) + R"(":true}})";
+    const Probe p{"device_control", args.c_str(), R, -1};
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::railVerdictSlug(R), plain::railVerdictSlug(verdictOf(turnOf(true), p)), k);
+  }
   // The injection the review found: the keyed form keeps every field beside its key (knobForm), so the action is
   // ambient only when the key and every other field are Open rows; a read with a field beside it likewise.
   for (size_t i = 0; i < n; ++i) {

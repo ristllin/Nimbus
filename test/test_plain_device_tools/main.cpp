@@ -853,6 +853,29 @@ static void test_e2set1_text_rows_name_their_form_and_prefix_rows_are_settings_o
   TEST_ASSERT_EQUAL(told, f.told.size());
 }
 
+// Review of dd50d2f3d: a prefix row's record names what changed (the provider, the param), never the bare prefix; the
+// telemetry period and the low-battery ping (p_9, p_10) are protection: the owner's own words, and so are lifting their
+// pin (clr_9, clr_10) and the Tune revert (every pin); a looks param's pin (clr_1) stays Open.
+static void test_e2set1_prefix_records_and_the_protection_params() {
+  FakeSettings f;
+  setCall(f, R"({"type":"config","orchM_openai":"gpt-x"})");
+  TEST_ASSERT_EQUAL_STRING("orchM_openai set to \"gpt-x\" by the assistant", f.told.back().c_str());
+  setCall(f, R"({"type":"config","subM_mistral":"m-x"})");
+  TEST_ASSERT_EQUAL_STRING("subM_mistral set to \"m-x\" by the assistant", f.told.back().c_str());
+  setCall(f, R"({"type":"config","clr_1":true})");
+  TEST_ASSERT_EQUAL_STRING("ledBrightness back to the battery mode's value by the assistant", f.told.back().c_str());
+  for (const char* a : {R"({"type":"config","p_10":0})", R"({"type":"config","p_9":0})", R"({"type":"config","clr_10":true})",
+                        R"({"type":"config","clr_9":true})", R"({"type":"config","revert_overrides":true})"})
+    for (int w : {SOutside, SRoutine}) {
+      FakeSettings g;
+      const std::string r = callAs(g, w, a);
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)g.sets.size(), (std::string(a) + " for " + kSetWhoNames[w] + ": " + r).c_str());
+    }
+  FakeSettings g;
+  TEST_ASSERT_TRUE(has(callAs(g, SOutside, R"({"type":"config","clr_1":true})"), "applied: clr_1"));
+  TEST_ASSERT_TRUE(has(callAs(g, SOwner, R"({"type":"config","p_10":0})"), "applied: p_10 0"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_device_family_is_behind_more);
@@ -867,6 +890,7 @@ int main(int, char**) {
   RUN_TEST(test_e2set1_the_binding_marks_the_dispatch_of_a_tainted_turn);
   RUN_TEST(test_e2set1_a_read_and_the_list_are_the_owners_own_chat);
   RUN_TEST(test_e2set1_text_rows_name_their_form_and_prefix_rows_are_settings_of_their_own);
+  RUN_TEST(test_e2set1_prefix_records_and_the_protection_params);
   RUN_TEST(test_an_unknown_device_control_key_is_not_applied_and_the_answer_names_the_keys);
   RUN_TEST(test_device_control_takes_volume_in_key_value_form_and_a_refusal_names_the_keys);
   RUN_TEST(test_people_family_is_admin_only);

@@ -186,9 +186,15 @@ struct Writer {
   // The value in force as a read shows it (a param's effective value); null: get.
   bool (*shown)(Id id, const std::string& key, Value& out) = nullptr;
 };
-// A Tune param's value: its override when the owner pinned one (false when none, so pressing Set with the battery
-// mode's own value still pins it, as the page always did), or with `inForce` the effective value (a read).
-bool paramValue(const nimbus::Config& c, int param, bool inForce, int32_t& out);
+// A main-task edit staged and not yet drained (the web surface's s_pendOv, drained by loopWeb): the order of PendOv.
+enum class Staged : uint8_t { None = 0, Set, Clear };
+// A Tune param's value as the next drain leaves it: a staged Set is its pin, a staged Clear none; else its override when
+// the owner pinned one (false when none, so pressing Set with the battery mode's own value still pins it, as the page
+// always did). With `inForce` the effective value (a read). So a later key of one action (or a page post before the
+// drain) compares with what the earlier one staged: {"revert_overrides":true,"p_1":40} pins 40.
+bool paramValue(const nimbus::Config& c, int param, Staged staged, int32_t stagedV, bool inForce, int32_t& out);
+// The battery mode as the next drain leaves it: a staged one, else the owner's choice in force.
+inline int32_t profileValue(bool staged, int32_t stagedV, int32_t chosen) { return staged ? stagedV : chosen; }
 enum class Outcome : uint8_t { Applied = 0, Unchanged, NotSaved };
 // One value through the writer: Unchanged (nothing written) when it is the value in force.
 Outcome write(const Row& r, const std::string& key, const Value& v, const Writer& w, std::string& err);
