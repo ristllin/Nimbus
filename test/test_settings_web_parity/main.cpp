@@ -82,8 +82,10 @@ Old oldParam(int p, const std::string& v) {   // applyParam: toInt staged; Confi
 }
 
 using Handler = std::function<Old(const std::string&)>;
-std::map<std::string, Handler> oracle() {
-  std::map<std::string, Handler> o;
+using Oracle = std::map<std::string, Handler>;
+
+// POST /api/config and the Tune params (applyParam).
+void deviceHandlers(Oracle& o) {
   o["profile"] = [](const std::string& v) { const long p = toInt(v); return p >= 0 && p < nimbus::kProfileCount ? num(p) : Old(); };
   o["clockSync"] = [](const std::string&) { return num(1); };   // any value: a sync
   for (const char* k : {"scrFlip", "lbRing", "lbSaver", "sleepOvr", "brightOvr"})
@@ -104,6 +106,10 @@ std::map<std::string, Handler> oracle() {
     uint16_t m = 0;
     return v.empty() || !nimbus::orch::day::parseStart(v.c_str(), m) ? txt(v) : Old();
   };
+}
+
+// POST /api/orch (applyOrchField).
+void assistantHandlers(Oracle& o) {
   for (const char* k : {"ttsOn", "midFail", "orchTrace"}) o[k] = [](const std::string& v) { return num(isTrue(v)); };
   o["ttsVoice"] = [](const std::string& v) { return v.size() <= 40 ? txt(v) : Old(); };
   // A voice provider: stored only with a key (the device's check, the same in both: here every provider is keyed).
@@ -115,6 +121,10 @@ std::map<std::string, Handler> oracle() {
   o["capProbe"] = [](const std::string& v) { return num(clampL(toInt(v), 0, 2)); };
   o["capProbeH"] = [](const std::string& v) { return num(clampL(toInt(v), 1, 168)); };
   o["loopDeadline"] = [](const std::string& v) { return num(clampL(toInt(v), 30, 3600)); };
+}
+
+// The engine-2 settings (e2_*) and the prices.
+void engineAndPriceHandlers(Oracle& o) {
   // e2_*: setE2Setting(n, toInt) through clampSettings (0 = the default); the cache lifetime 5 or 60 only, the
   // suggestion switch 0 or 1 only.
   auto e2 = [](long lo, long hi, long def) {
@@ -140,6 +150,13 @@ std::map<std::string, Handler> oracle() {
       return nimbus::orch::parseModelRateField(v, f, cache) ? txt(v) : Old();
     };
   }
+}
+
+Oracle oracle() {
+  Oracle o;
+  deviceHandlers(o);
+  assistantHandlers(o);
+  engineAndPriceHandlers(o);
   return o;
 }
 
@@ -187,25 +204,24 @@ std::vector<std::string> inputs(const st::Row& r, const std::string& key) {
   return in;
 }
 
-// A clean input: what the page's own controls post for the row (the test's statement of each kind).
-bool clean(const st::Row& r, const std::string& key, const std::string& v, const Old& old) {
-  if (!old) return false;
+// A clean number the page posts: decimal digits (an optional sign), inside the row's range; for e2 not the 0 the old
+// page read as the default.
+bool cleanNumber(const st::Row& r, const std::string& key, const std::string& v) {
   int32_t lo = 0, hi = 0;
   st::rangeOf(r, key, lo, hi);
-  const bool digits = !v.empty() && std::all_of(v.begin() + (v[0] == '-'), v.end(), [](char c) { return std::isdigit((unsigned char)c); }) &&
-                      v != "-" && v.size() < 11;
-  switch (r.kind) {
-    case st::Kind::Bool:
-      return r.min == r.max ? (v == "1" || v == "true") : (v == "0" || v == "1" || v == "true" || v == "false");
-    case st::Kind::Int:
-    case st::Kind::Param:
-      return digits && toInt(v) >= lo && toInt(v) <= hi && (toInt(v) != 0 || lo == 0 || key.rfind("e2_", 0) != 0);
-    case st::Kind::Choice:
-      return true;   // a listed choice or its number: checked against the oracle below
-    case st::Kind::Text:
-      return true;
-  }
-  return false;
+  const size_t from = !v.empty() && v[0] == '-' ? 1 : 0;
+  if (v.size() <= from || v.size() > 10) return false;
+  for (size_t i = from; i < v.size(); ++i)
+    if (!std::isdigit((unsigned char)v[i])) return false;
+  const long n = toInt(v);
+  return n >= lo && n <= hi && (n != 0 || lo == 0 || key.rfind("e2_", 0) != 0);
+}
+
+// A clean input of a number or a switch: what the page's own controls post for the row.
+bool clean(const st::Row& r, const std::string& key, const std::string& v, const Old& old) {
+  if (!old) return false;
+  if (r.kind != st::Kind::Bool) return cleanNumber(r, key, v);
+  return r.min == r.max ? (v == "1" || v == "true") : (v == "0" || v == "1" || v == "true" || v == "false");
 }
 
 }  // namespace
@@ -221,6 +237,37 @@ static void test_every_web_row_has_its_old_handler() {
   }
 }
 
+enum class Verdict { Skipped, Same, Refused, RefusedAlike };
+
+// One input: the table stores what the old handler stored, or refuses a value the old handler coerced (never a clean
+// number or switch); the differences stated in test_the_stated_differences are skipped here.
+// Read differently on purpose: a choice given by its name (the old page's toInt read any name as 0; the page itself
+// posts the number), a sub-agent order carrying a "( ... )" note, "true" on a /api/config switch (the old toInt read it
+// as off), and "true"/"false" on the daily check's switch (the old page took 0 or 1 only).
+bool readsDifferently(const st::Row& r, const std::string& v) {
+  if (r.kind == st::Kind::Choice)
+    return !v.empty() && !std::isdigit((unsigned char)v[0]) && !(r.flags & st::kNames);
+  if (r.id == st::Id::SubPrio) return v.find('(') != std::string::npos;
+  if (std::string(r.key) == tx::kSettingSuggest) return v == "true" || v == "false";
+  const bool configSwitch = r.id == st::Id::ScrFlip || r.id == st::Id::LbRing || r.id == st::Id::LbSaver ||
+                            r.id == st::Id::SleepOvr || r.id == st::Id::BrightOvr;
+  return configSwitch && v == "true";
+}
+
+Verdict compare(const st::Row& r, const std::string& key, const std::string& v, const Old& old) {
+  if (readsDifferently(r, v)) return Verdict::Skipped;
+  const std::optional<Stored> now = table(r, key, v);
+  const std::string msg = key + " <- \"" + v + "\"";
+  if (now) {
+    TEST_ASSERT_TRUE_MESSAGE(old.has_value(), (msg + ": the table stores what the old page refused").c_str());
+    TEST_ASSERT_TRUE_MESSAGE(*now == *old, (msg + ": a different value").c_str());
+    return Verdict::Same;
+  }
+  if (r.kind == st::Kind::Int || r.kind == st::Kind::Param || r.kind == st::Kind::Bool)
+    TEST_ASSERT_FALSE_MESSAGE(clean(r, key, v, old), (msg + ": a clean value refused").c_str());
+  return old ? Verdict::Refused : Verdict::RefusedAlike;
+}
+
 // The class: the table stores the same value for every clean input, never a value the old handler would not store,
 // and each input where they differ is a refusal of a value the old handler coerced, by kind.
 static void test_the_table_stores_what_the_page_stored() {
@@ -234,33 +281,9 @@ static void test_the_table_stores_what_the_page_stored() {
     if (ownHandler(r)) continue;
     const std::string key = keyOf(r);
     for (const std::string& v : inputs(r, key)) {
-      const Old old = o.at(r.key)(v);
-      const std::optional<Stored> now = table(r, key, v);
-      const std::string msg = key + " <- \"" + v + "\"";
-      // Read differently on purpose, stated in test_the_stated_differences: a choice given by its name (the old page's
-      // toInt read any name as 0; the page itself posts the number), and a sub-agent order carrying a "( ... )" note
-      // (the old page dropped that provider, the assistant's old knob kept it; the table keeps it).
-      const bool name = r.kind == st::Kind::Choice && !v.empty() && !std::isdigit((unsigned char)v[0]) && r.id != st::Id::TtsProv &&
-                        r.id != st::Id::SttProv && r.id != st::Id::SfxTheme;
-      // And the text "true" on a /api/config switch: the old handler's toInt read it as off; the table reads it as on
-      // (the page itself posts 1 or 0 for every one of them: include/web/ui_*.h).
-      const bool configSwitch = r.kind == st::Kind::Bool && r.max == 1 && r.min == 0 && v == "true" &&
-                                (r.id == st::Id::ScrFlip || r.id == st::Id::LbRing || r.id == st::Id::LbSaver ||
-                                 r.id == st::Id::SleepOvr || r.id == st::Id::BrightOvr);
-      // And "true"/"false" on the daily check's switch (the old page took 0 or 1 only; every switch now reads them).
-      const bool suggestWord = std::string(r.key) == tx::kSettingSuggest && (v == "true" || v == "false");
-      if (name || configSwitch || suggestWord || (r.id == st::Id::SubPrio && v.find('(') != std::string::npos)) continue;
-      if (now) {
-        // Stored now: the old handler stored the same value for the same text.
-        TEST_ASSERT_TRUE_MESSAGE(old.has_value(), (msg + ": the table stores what the old page refused").c_str());
-        TEST_ASSERT_TRUE_MESSAGE(*now == *old, (msg + ": a different value").c_str());
-        ++same;
-        continue;
-      }
-      // Refused now: never a clean number or bool the page posts (a choice or text refused is a narrowing below).
-      if (r.kind == st::Kind::Int || r.kind == st::Kind::Param || r.kind == st::Kind::Bool)
-        TEST_ASSERT_FALSE_MESSAGE(clean(r, key, v, old), (msg + ": a clean value refused").c_str());
-      if (old) refusedCoercions[std::to_string((int)r.kind)]++;
+      const Verdict verdict = compare(r, key, v, o.at(r.key)(v));
+      if (verdict == Verdict::Same) ++same;
+      if (verdict == Verdict::Refused) refusedCoercions[std::to_string((int)r.kind)]++;
     }
   }
   TEST_ASSERT_TRUE_MESSAGE(same > 300, "too few inputs stored by both");

@@ -180,6 +180,8 @@ std::string nameOf(const st::Row& r) {
 }
 
 // A value that fits the row, as the page posts it (low or high).
+std::string fittingWords(const st::Row& r, bool high);
+
 std::string fittingText(const st::Row& r, bool high) {
   int32_t lo = 0, hi = 0;
   st::rangeOf(r, nameOf(r), lo, hi);
@@ -190,6 +192,11 @@ std::string fittingText(const st::Row& r, bool high) {
     const std::string c(st::choicesOf(r));
     return high ? c.substr(c.rfind('|') + 1) : c.substr(0, c.find('|'));
   }
+  return fittingWords(r, high);
+}
+
+// A Text row's fitting text by its check.
+std::string fittingWords(const st::Row& r, bool high) {
   static const std::map<st::Check, std::pair<std::string, std::string>> kText = {
       {st::Check::None, {"desk one", "desk two"}},
       {st::Check::DevName, {"Desk one", "Desk two"}},

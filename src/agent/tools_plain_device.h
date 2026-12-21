@@ -382,6 +382,11 @@ inline nimbus::orch::ToolResult settingsControl(ArduinoJson::JsonObjectConst cfg
   return nimbus::orch::ToolResult::ok(out);
 }
 
+// E2-SET1: a config action on a device whose settings go through the table (every other setting than E2-SPD1's figures).
+inline bool byTable(const ArduinoJson::JsonObject& cfg, const ControlDeps* facts) {
+  return !cfg.isNull() && facts && facts->settings.writer.set;
+}
+
 // What the applier did (defined after deviceControl, which reads it).
 inline std::string appliedText(const DeviceOutcome& dev, const std::string& unknown, const std::string& risk);
 
@@ -411,8 +416,7 @@ inline nimbus::orch::ToolResult deviceControl(ArduinoJson::JsonObjectConst a, co
   const ArduinoJson::JsonObject cfg = configKnobForm(doc, typed);
   if (const unsigned figures = spendFigures(facts, cfg))
     return spendControl(cfg, figures, typed, nimbus::orch::actionCaller(who, unattended), chat, facts->spend);
-  if (!cfg.isNull() && facts && facts->settings.writer.set)   // E2-SET1: every other setting by the table
-    return settingsControl(cfg, typed, who, unattended, chat, facts->settings);
+  if (byTable(cfg, facts)) return settingsControl(cfg, typed, who, unattended, chat, facts->settings);
   const ArduinoJson::JsonVariantConst action = doc.as<ArduinoJson::JsonVariantConst>();
   const nimbus::orch::ValidatedAction va = nimbus::orch::validateAction(action);
   const std::string notRead = notReadPart(action, va);

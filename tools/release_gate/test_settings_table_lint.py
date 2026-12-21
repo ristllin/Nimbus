@@ -94,7 +94,7 @@ def web_fields(webui: str, web_memory: str, consts: dict[str, str], params: list
     orch = _block(webui, "static bool applyOrchField(", "\n// ---- routes")
     fields = set(re.findall(r'\bn == "(\w+)"', orch))
     for prefix in re.findall(r'String\("(\w+_)"\)\s*\+\s*p\b', orch):
-        fields.add(prefix)   # a model pick per provider: orchM_<slug>, subM_<slug>
+        fields.add(prefix)  # a model pick per provider: orchM_<slug>, subM_<slug>
     # The engine-2 settings: engine 2's page takes every settings-table row through tableFields (an e2_* field among
     # them); before the table, applyOrchField's own e2_ branch took them.
     if 'n.startsWith("e2_")' in orch or "(void)tableFields(r, touched, fieldErr);" in webui:
@@ -203,7 +203,9 @@ def test_a_new_page_field_with_no_row_fails():
         '  if (n == "loopRescap")', '  if (n == "brandNewKnob") { return true; }\n  if (n == "loopRescap")', 1
     )
     src["web_memory"] = src["web_memory"].replace(
-        'if (r->hasParam("mmr_lambda", true))', 'if (r->hasParam("brandNewMem", true)) {}\n    if (r->hasParam("mmr_lambda", true))', 1
+        'if (r->hasParam("mmr_lambda", true))',
+        'if (r->hasParam("brandNewMem", true)) {}\n    if (r->hasParam("mmr_lambda", true))',
+        1,
     )
     unclassed_fields, _ = _check(src)
     assert unclassed_fields == ["brandNewKnob", "brandNewMem"]

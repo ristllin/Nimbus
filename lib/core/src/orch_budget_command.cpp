@@ -612,17 +612,24 @@ bool sameKind(const BudgetPlan& a, const BudgetPlan& b) {
 }
 }  // namespace
 
-bool samePlannedEffect(const BudgetPlan& a, const BudgetPlan& b) {
-  return a.verdict == BudgetVerdict::Ok && b.verdict == BudgetVerdict::Ok && sameKind(a, b) &&
-         a.req.target == b.req.target && a.req.verb == b.req.verb && a.fromMicro == b.fromMicro &&
-         a.toMicro == b.toMicro && a.overallActiveBefore == b.overallActiveBefore &&
-         a.overallActiveAfter == b.overallActiveAfter && a.overallFrozenBefore == b.overallFrozenBefore &&
-         a.overallFrozenAfter == b.overallFrozenAfter && a.overallLimitAfter == b.overallLimitAfter &&
-         a.targetFrozenBefore == b.targetFrozenBefore && a.targetFrozenAfter == b.targetFrozenAfter
+namespace {
+// The same request: the target's kind and name, the verb, and (a setting, lane E2-SET1) the same value planned on the
+// same value in force.
+bool sameRequest(const BudgetPlan& a, const BudgetPlan& b) {
+  return sameKind(a, b) && a.req.target == b.req.target && a.req.verb == b.req.verb
 #if NIMBUS_SPEND_FIGURES
          && a.req.value == b.req.value && a.req.from == b.req.from
 #endif
       ;
+}
+}  // namespace
+
+bool samePlannedEffect(const BudgetPlan& a, const BudgetPlan& b) {
+  return a.verdict == BudgetVerdict::Ok && b.verdict == BudgetVerdict::Ok && sameRequest(a, b) && a.fromMicro == b.fromMicro &&
+         a.toMicro == b.toMicro && a.overallActiveBefore == b.overallActiveBefore &&
+         a.overallActiveAfter == b.overallActiveAfter && a.overallFrozenBefore == b.overallFrozenBefore &&
+         a.overallFrozenAfter == b.overallFrozenAfter && a.overallLimitAfter == b.overallLimitAfter &&
+         a.targetFrozenBefore == b.targetFrozenBefore && a.targetFrozenAfter == b.targetFrozenAfter;
 }
 
 namespace {
