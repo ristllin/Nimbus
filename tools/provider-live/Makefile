@@ -25,6 +25,7 @@ SRCS      := $(CURDIR)/main.cpp \
              $(REPO)/lib/core/src/attention.cpp \
              $(REPO)/lib/core/src/status_style.cpp \
              $(REPO)/lib/core/src/docs_pack.cpp \
+             $(REPO)/lib/core/src/inflate.cpp \
              $(REPO)/lib/core/src/fallback_rules.cpp \
              $(REPO)/lib/core/src/model_catalog.cpp \
              $(wildcard $(REPO)/../solide-drivers/src/portable/ring.cpp)

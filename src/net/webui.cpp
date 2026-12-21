@@ -2460,6 +2460,7 @@ void beginWeb(const WebConfig& wc) {
     if (q.length() >= 2) {
       const nimbus::docs::DocSection* hits[8] = {nullptr};
       size_t n = nimbus::docs::search(std::string(q.c_str()), hits, 8);
+      if (n == nimbus::docs::kUnread) { net::admission::sendBusy(r, /*html=*/false); return; }
       for (size_t i = 0; i < n && i < 8; i++) {
         if (!hits[i]) continue;
         JsonObject o = arr.add<JsonObject>();

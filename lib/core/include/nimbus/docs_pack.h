@@ -3,22 +3,46 @@
 // image so the Orchestrator model can consult it (docs.list / docs.search /
 // docs.read) instead of guessing what it can or cannot do.
 //
-// The data table lives in the GENERATED nimbus/docs_pack_data.h
-// (tools/gen_docs_pack.py - edit docs/, re-run; the pack rides firmware.bin,
-// so OTA updates it and it can never version-skew). This module is the
-// portable, host-tested access layer over that table: bodies are flash rodata
-// scanned in place - a read never copies a body through an internal-heap
-// intermediate buffer (the ToolResult string is built directly from it).
+// The tables live in the GENERATED nimbus/docs_pack_gz.h (tools/gen_docs_pack.py -
+// edit docs/, re-run; the pack rides firmware.bin, so OTA updates it and it can
+// never version-skew). The bodies ride as gzip blocks of up to kDocsBlockMax bytes
+// (lane E2-SIZE1: the text was the second largest piece of the image); ids and
+// titles stay plain. nimbus/docs_pack_data.h holds the same pack as readable text,
+// for the tests and the text lints: no image links it.
+//
+// This module is the portable, host-tested access layer. A call that needs a body
+// unpacks one block into working memory (PSRAM on the device), uses it and gives it
+// back before it returns: nothing is kept, so calls from different tasks never meet.
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 namespace nimbus {
 namespace docs {
 
+// The most text one block unpacks to.
+inline constexpr size_t kDocsBlockMax = 16 * 1024;
+
+// One gzip member in flash.
+struct DocBlock {
+  const uint8_t* gz;
+  uint32_t gzLen;
+};
+
 // One `##` section of a curated doc, split at BUILD time so every body fits
 // under the head-loop's per-tool-result clamp. id = "<file-slug>#<heading-slug>".
+// The body is bytes at .. at+len of the unpacked block.
 struct DocSection {
+  const char* id;
+  const char* title;
+  const DocBlock* block;
+  uint16_t at;
+  uint16_t len;
+};
+
+// One section as readable text (nimbus/docs_pack_data.h).
+struct DocText {
   const char* id;
   const char* title;
   const char* body;
@@ -43,16 +67,22 @@ const DocSection* find(const std::string& id);
 // The file whose slug matches; nullptr when unknown.
 const DocFile* findFile(const std::string& slug);
 
+// Appends the section's body to `out`. False, and `out` as it was, when there is
+// no working memory for its block right now.
+bool appendBody(const DocSection& s, std::string& out);
+
 // Ranked keyword search over title+body, by the shared word rule
 // (nimbus/orch/lexical.h, CUM-515): a section matches when ANY counted word of
 // the query occurs; sections holding more of the words rank first, then more
 // occurrences, then table order. Fills out[0..n) best-first; returns n (never
-// more than max, and at most 16). Scans the rodata in place - no copies.
+// more than max, and at most 16), or kUnread when there is no working memory to
+// read the bodies right now (never "no match" for text it did not read).
+inline constexpr size_t kUnread = SIZE_MAX;
 size_t search(const std::string& query, const DocSection** out, size_t max);
 
 // A one-line snippet around the earliest occurrence of any counted query word
 // in the section body (title fallback: the body's first line). <= ~160 bytes,
-// trimmed at UTF-8 boundaries.
+// trimmed at UTF-8 boundaries. Empty when there is no working memory right now.
 std::string snippet(const DocSection& s, const std::string& query);
 
 // For an honest unknown-id error: up to max near-miss ids (same file prefix,

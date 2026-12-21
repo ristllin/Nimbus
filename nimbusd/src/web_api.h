@@ -25,6 +25,7 @@
 #include "rig.h"
 #include "tg_web.h"
 
+#include "nimbus/cloud/relay_slot.h"   // kBusyBody
 #include "nimbus/docs_pack.h"
 #include "nimbus/orch/connectors_wire.h"
 #include "nimbus/orch/directive.h"
@@ -2294,6 +2295,7 @@ class WebApi {
     if (q.size() >= 2) {
       const nimbus::docs::DocSection* hits[8] = {nullptr};
       size_t n = nimbus::docs::search(q, hits, 8);
+      if (n == nimbus::docs::kUnread) return ApiResp{503, "text/plain", nimbus::cloud::kBusyBody};
       for (size_t i = 0; i < n && i < 8; i++) {
         if (!hits[i]) continue;
         JsonObject o = arr.add<JsonObject>();

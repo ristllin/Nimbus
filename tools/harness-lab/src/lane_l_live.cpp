@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "curl_transport.h"
+#include "nimbus/cloud/relay_slot.h"
 #include "nimbus/docs_pack.h"
 #include "nimbus/harness/engine.h"
 #include "nimbus/harness/log.h"
@@ -305,6 +306,7 @@ class LRig {
                const std::string q = a["query"] | "";
                const nimbus::docs::DocSection* hits[8];
                const size_t n = nimbus::docs::search(q, hits, 8);
+               if (n == nimbus::docs::kUnread) return orch::ToolResult::fail(nimbus::cloud::kBusyBody);
                std::string out;
                for (size_t i = 0; i < n; i++)
                  out += std::string(hits[i]->id) + " | " + hits[i]->title + "\n";
@@ -315,7 +317,9 @@ class LRig {
              [](ArduinoJson::JsonObjectConst a, const orch::Principal&) -> orch::ToolResult {
                const nimbus::docs::DocSection* s = nimbus::docs::find(a["id"] | "");
                if (!s) return orch::ToolResult::fail("unknown doc id");
-               return orch::ToolResult::ok(std::string("## ") + s->title + "\n\n" + s->body);
+               std::string out = std::string("## ") + s->title + "\n\n";
+               if (!nimbus::docs::appendBody(*s, out)) return orch::ToolResult::fail(nimbus::cloud::kBusyBody);
+               return orch::ToolResult::ok(out);
              },
              R"({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]})");
   }

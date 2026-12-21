@@ -47,6 +47,7 @@
 #include "nimbus/harness/dream.h"  // DREAMING: reserved-loop cancel refusal
 #endif
 #include "store.h"
+#include "nimbus/cloud/relay_slot.h"      // kBusyBody: the device's "busy, try again" line
 #include "nimbus/docs_pack.h"             // docs.list/search/read - embedded device docs (W13)
 #include "nimbus/fault.h"                 // resilience: simulated SD/memory faults
 #include "nimbus/sd_health.h"             // SD demote/promote debounce (graceful degradation)
@@ -1567,10 +1568,10 @@ void begin() {
             R"({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]})");
 #endif
   // docs.* (W13) - the device's OWN documentation, embedded in the firmware
-  // image (tools/gen_docs_pack.py -> nimbus/docs_pack_data.h), so an OTA update
+  // image (tools/gen_docs_pack.py -> nimbus/docs_pack_gz.h), so an OTA update
   // ships matching docs and they can never version-skew. Read-only, no admin
-  // gate: any principal may read the docs. Bodies are flash rodata scanned in
-  // place - never copied through an internal-heap intermediate buffer.
+  // gate: any principal may read the docs. Bodies ride packed: a call unpacks one
+  // block at a time into PSRAM and gives it back before it returns (docs_pack.h).
   g_reg.add("docs.list",
             "Browse your own device documentation - search it before saying what you can "
             "or cannot do. No arguments: the doc files (slug, title, section count). With "
@@ -1755,6 +1756,7 @@ nimbus::orch::ToolResult docsSearch(ArduinoJson::JsonObjectConst a, const nimbus
   if (q.empty()) return nimbus::orch::ToolResult::fail("missing 'query'");
   const nimbus::docs::DocSection* hits[8];
   size_t n = nimbus::docs::search(q, hits, 8);
+  if (n == nimbus::docs::kUnread) return nimbus::orch::ToolResult::fail(nimbus::cloud::kBusyBody);
   if (n == 0)
     return nimbus::orch::ToolResult::ok(
         "no sections match - try different keywords, or browse docs.list");
@@ -1784,7 +1786,7 @@ nimbus::orch::ToolResult docsRead(ArduinoJson::JsonObjectConst a, const nimbus::
   std::string out = "## ";
   out += s->title;
   out += "\n\n";
-  out += s->body;   // rodata appended straight into the result string
+  if (!nimbus::docs::appendBody(*s, out)) return nimbus::orch::ToolResult::fail(nimbus::cloud::kBusyBody);
   return nimbus::orch::ToolResult::ok(out);
 }
 

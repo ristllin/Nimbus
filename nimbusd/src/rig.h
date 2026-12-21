@@ -30,6 +30,7 @@
 #include "hosted_photos.h"
 #include "hosted_settings.h"
 #include "hosted_skills.h"
+#include "nimbus/cloud/relay_slot.h"   // kBusyBody
 #include "nimbus/docs_pack.h"
 #include "nimbus/harness/conversation.h"
 #include "nimbus/harness/plain/chat_commands.h"   // hostedHelpText: engine 2's /help (E2-PAR1)
@@ -2434,6 +2435,7 @@ class NimbusdRig {
                if (q.empty()) return orch::ToolResult::fail("missing 'query'");
                const nimbus::docs::DocSection* hits[8];
                size_t n = nimbus::docs::search(q, hits, 8);
+               if (n == nimbus::docs::kUnread) return orch::ToolResult::fail(nimbus::cloud::kBusyBody);
                if (n == 0)
                  return orch::ToolResult::ok("no sections match - try fewer keywords");
                JsonDocument d;
@@ -2456,7 +2458,8 @@ class NimbusdRig {
                if (id.empty()) return orch::ToolResult::fail("missing 'id'");
                const nimbus::docs::DocSection* s = nimbus::docs::find(id);
                if (!s) return orch::ToolResult::fail("unknown doc id '" + id + "'");
-               std::string out = std::string("## ") + s->title + "\n\n" + s->body;
+               std::string out = std::string("## ") + s->title + "\n\n";
+               if (!nimbus::docs::appendBody(*s, out)) return orch::ToolResult::fail(nimbus::cloud::kBusyBody);
                return orch::ToolResult::ok(out);
              },
              R"({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]})");

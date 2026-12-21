@@ -3,11 +3,13 @@
 #include <cstring>
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-#include "nimbus/docs_pack_e2_data.h"   // GENERATED: engine 2's pages only (CURATED_E2, lane E2-Z3)
+#include "nimbus/docs_pack_e2_gz.h"   // GENERATED: engine 2's pages only (CURATED_E2, lane E2-Z3)
 #else
-#include "nimbus/docs_pack_data.h"   // GENERATED table (tools/gen_docs_pack.py)
+#include "nimbus/docs_pack_gz.h"   // GENERATED tables (tools/gen_docs_pack.py)
 #endif
-#include "nimbus/orch/lexical.h"     // the shared word-match rule (CUM-515)
+#include "nimbus/inflate.h"
+#include "nimbus/orch/lexical.h"      // the shared word-match rule (CUM-515)
+#include "nimbus/orch/psram_alloc.h"  // workingAlloc: PSRAM on the device
 
 namespace nimbus {
 namespace docs {
@@ -41,12 +43,43 @@ void usePack(const DocSection* sections, size_t sectionCount, const DocFile* fil
 
 namespace {
 
-// Rank of one section for a parsed query: title + body scanned in place
-// (flash rodata, never joined into a heap copy). 0 = no counted word occurs.
-int sectionRank(const DocSection& s, const orch::LexQuery& q) {
+// One unpacked block in working memory, for the length of one call. The sections of a
+// block follow each other in the table, so a walk over the pack unpacks each block once.
+class BlockReader {
+ public:
+  BlockReader() : mem_(static_cast<Mem*>(orch::workingAlloc(sizeof(Mem)))) {}
+  ~BlockReader() { orch::workingFree(mem_); }
+  BlockReader(const BlockReader&) = delete;
+  BlockReader& operator=(const BlockReader&) = delete;
+
+  // The section's body (s.len bytes, no terminator), good until the next call; nullptr
+  // when there is no memory (or the block is damaged, which the generator's check and
+  // the image's own hash rule out).
+  const char* body(const DocSection& s) {
+    if (!mem_) return nullptr;
+    if (s.block != held_) {
+      size_ = gz::unpack(s.block->gz, s.block->gzLen, mem_->text, sizeof mem_->text, mem_->tables);
+      held_ = s.block;
+    }
+    return (size_t)s.at + s.len <= size_ ? reinterpret_cast<const char*>(mem_->text) + s.at : nullptr;
+  }
+
+ private:
+  struct Mem {
+    gz::Tables tables;
+    uint8_t text[kDocsBlockMax];
+  };
+  Mem* mem_;
+  const DocBlock* held_ = nullptr;
+  size_t size_ = 0;
+};
+
+// Rank of one section for a parsed query: title + body scanned in place, never joined
+// into a heap copy. 0 = no counted word occurs.
+int sectionRank(const DocSection& s, const char* body, const orch::LexQuery& q) {
   orch::LexTally t;
   orch::lexTally(s.title, std::strlen(s.title), q, t);
-  orch::lexTally(s.body, std::strlen(s.body), q, t);
+  orch::lexTally(body, s.len, q, t);
   return orch::lexRank(t);
 }
 
@@ -76,6 +109,12 @@ size_t utf8Floor(const char* s, size_t pos) {
   return pos;
 }
 
+std::string trimmed(const char* s, size_t n) {
+  while (n && (*s == ' ' || *s == '\t')) s++, n--;
+  while (n && (s[n - 1] == ' ' || s[n - 1] == '\t')) n--;
+  return std::string(s, n);
+}
+
 }  // namespace
 
 size_t sectionCount() { return NIMBUS_DOCS_SECTION_COUNT; }
@@ -95,44 +134,55 @@ const DocFile* findFile(const std::string& slug) {
   return nullptr;
 }
 
+bool appendBody(const DocSection& s, std::string& out) {
+  BlockReader r;
+  const char* body = r.body(s);
+  if (!body) return false;
+  out.append(body, s.len);
+  return true;
+}
+
 size_t search(const std::string& query, const DocSection** out, size_t max) {
   if (max > kSearchMax) max = kSearchMax;
   if (max == 0) return 0;
   const orch::LexQuery q = orch::lexParse(query);
   int ranks[kSearchMax];
   size_t n = 0;
+  BlockReader blocks;
   for (size_t i = 0; i < NIMBUS_DOCS_SECTION_COUNT; i++) {
-    const int r = sectionRank(NIMBUS_DOCS_SECTIONS[i], q);
-    if (r > 0) insertRanked(out, ranks, n, max, &NIMBUS_DOCS_SECTIONS[i], r);
+    const DocSection& s = NIMBUS_DOCS_SECTIONS[i];
+    const char* body = blocks.body(s);
+    if (!body) return kUnread;
+    const int r = sectionRank(s, body, q);
+    if (r > 0) insertRanked(out, ranks, n, max, &s, r);
   }
   return n;
 }
 
 std::string snippet(const DocSection& s, const std::string& query) {
   const orch::LexQuery q = orch::lexParse(query);
-  const size_t bodyLen = std::strlen(s.body);
-  size_t pos = orch::lexFirstHit(s.body, bodyLen, q);
+  BlockReader blocks;
+  const char* body = blocks.body(s);
+  if (!body) return std::string();
+  const size_t bodyLen = s.len;
+  size_t pos = orch::lexFirstHit(body, bodyLen, q);
   if (pos == std::string::npos) pos = 0;   // words only in the title -> first line
-  // The line containing the hit (scanned in the rodata body, no lowered copy).
+  // The line containing the hit (scanned in the unpacked body, no lowered copy).
   size_t a = pos;
-  while (a > 0 && s.body[a - 1] != '\n') a--;
+  while (a > 0 && body[a - 1] != '\n') a--;
   size_t b = pos;
-  while (b < bodyLen && s.body[b] != '\n') b++;
+  while (b < bodyLen && body[b] != '\n') b++;
   // Bound to ~160 bytes around the hit, cut at UTF-8 boundaries. The end is
   // clamped to the line BEFORE it is floored, so the floor never reads past it.
   const size_t kMax = 160;
   if (b - a > kMax) {
-    size_t start = (pos > a + 40) ? utf8Floor(s.body, pos - 40) : a;
+    size_t start = (pos > a + 40) ? utf8Floor(body, pos - 40) : a;
     size_t end = start + kMax;
-    end = (end >= b) ? b : utf8Floor(s.body, end);
+    end = (end >= b) ? b : utf8Floor(body, end);
     a = start;
     b = end;
   }
-  std::string out(s.body + a, b - a);
-  // Trim edge whitespace.
-  while (!out.empty() && (out.front() == ' ' || out.front() == '\t')) out.erase(0, 1);
-  while (!out.empty() && (out.back() == ' ' || out.back() == '\t')) out.pop_back();
-  return out;
+  return trimmed(body + a, b - a);
 }
 
 std::string nearMisses(const std::string& id, size_t max) {

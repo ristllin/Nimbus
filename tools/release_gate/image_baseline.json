@@ -4,11 +4,10 @@
   "docs_pack_tables": [
     {
       "symbol": "_ZN6nimbus4docs13kDocsSectionsE",
-      "entry_bytes": 12,
+      "entry_bytes": 16,
       "string_offsets": [
         0,
-        4,
-        8
+        4
       ]
     },
     {
@@ -18,6 +17,16 @@
         0,
         4
       ]
+    },
+    {
+      "symbol": "_ZN6nimbus4docs11kDocsBlocksE",
+      "entry_bytes": 8,
+      "string_offsets": []
+    },
+    {
+      "symbol": "_ZN6nimbus4docs7kDocsGzE",
+      "entry_bytes": 1,
+      "string_offsets": []
     }
   ],
   "envs": {

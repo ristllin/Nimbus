@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Nimbus docs pack generator - curated docs/ -> lib/core/include/nimbus/docs_pack_data.h
+"""Nimbus docs pack generator - curated docs/ -> lib/core/include/nimbus/docs_pack_gz.h
 
 Gives the Orchestrator MODEL access to the device's own documentation on-board
 (the docs.list / docs.search / docs.read tools). The pack is a table of
-{id, title, body} sections embedded as flash rodata, so:
-  - it rides firmware.bin (an OTA update ships MATCHING docs - no version skew,
-    no SD sync, no LittleFS image);
-  - it is scanned in place (no gzip: there is no inflate buffer to spare on the
-    ~47 KB internal heap).
+sections embedded as flash rodata, so it rides firmware.bin (an OTA update ships
+MATCHING docs - no version skew, no SD sync, no LittleFS image).
+
+Each pack is written twice from the same sections:
+  - docs_pack_gz.h, the one an image links: ids and titles plain, the bodies back
+    to back in gzip blocks of up to BLOCK_MAX bytes (lane E2-SIZE1), so a read
+    unpacks one block into about 17 KB of PSRAM (lib/core/src/docs_pack.cpp);
+  - docs_pack_data.h, the same sections as readable text. No image links it: it is
+    what a reviewer, the word lints and test_docs_pack read, and the test compares
+    every section the reader returns with it.
 
 Sections are split at BUILD time on `##` headings; anything larger than
 MAX_BODY (~3.5 KB) is further split at `###` sub-headings, then at paragraph
@@ -18,12 +23,12 @@ on the published site but out of the pack (maintainer-only sections are not
 about the shipped device, and the pack is flash). A `<!-- pack: new engine -->`
 line there keeps it out of the earlier engine's pack only.
 
-Deterministic + idempotent: pure function of the curated inputs - running it
-twice produces a byte-identical header. The output is COMMITTED (like
+Deterministic + idempotent: running it twice produces byte-identical headers (no
+time stamp, and a block that already holds its text keeps its bytes: tools/gz_embed.py). The output is COMMITTED (like
 include/web/ui_logo.h and src/sfx/sfx_basic_data.h) so CI builds without python.
 
 Run from the repo root:  python3 tools/gen_docs_pack.py
-With --check: exit 1 when the committed header differs from the curated docs/
+With --check: exit 1 when a committed header differs from the curated docs/
 (pre-commit hook docs-pack-fresh runs this, so a docs/ edit cannot ship a
 stale pack).
 """
@@ -34,11 +39,16 @@ import pathlib
 import re
 import sys
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import gz_embed  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 OUT = ROOT / "lib" / "core" / "include" / "nimbus" / "docs_pack_data.h"
+OUT_GZ = ROOT / "lib" / "core" / "include" / "nimbus" / "docs_pack_gz.h"
 # The engine-2 pack (lane E2-Z3, gap G78): an engine-2 image (-DNIMBUS_ENGINE=2) links this one
 # instead (lib/core/src/docs_pack.cpp), so its model reads engine 2's tools and commands only.
 OUT_E2 = ROOT / "lib" / "core" / "include" / "nimbus" / "docs_pack_e2_data.h"
+OUT_E2_GZ = ROOT / "lib" / "core" / "include" / "nimbus" / "docs_pack_e2_gz.h"
 
 # Curated: capability-relevant docs the model should consult before claiming
 # what it can or cannot do. Maintainer-only notes, hardware/build-* fab guides,
@@ -82,6 +92,7 @@ CURATED_E2 = [
 ]
 
 MAX_BODY = 3500  # target ceiling per section body (bytes, UTF-8)
+BLOCK_MAX = 16 * 1024  # the most text one gzip block unpacks to (kDocsBlockMax, nimbus/docs_pack.h)
 RAW_DELIM = "NIMBUSDOC"  # raw-string delimiter - must not occur in any doc
 PACK_EXCLUDE = "<!-- pack: exclude -->"  # under a `##` heading: site-only section, not packed
 PACK_NEW_ENGINE = "<!-- pack: new engine -->"  # under a `##` heading: in the engine-2 pack only (lane E2-SPD1)
@@ -318,15 +329,14 @@ def cstr(s: str) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def render(curated: "list[str] | None" = None, engine2: bool = False) -> str:
-    files: list[tuple[str, str, list[Section]]] = []  # (slug, title, sections)
-    total_raw = 0
+def load(curated: "list[str] | None", engine2: bool) -> "list[tuple[str, str, list[Section]]] | int":
+    """[(slug, title, sections)] of every curated file, or 1 after saying what is wrong."""
+    files: list[tuple[str, str, list[Section]]] = []
     for rel in CURATED if curated is None else curated:
         p = ROOT / rel
         if not p.is_file():
             print(f"missing curated doc: {rel}", file=sys.stderr)
             return 1
-        total_raw += p.stat().st_size
         fslug = p.stem
         if any(f[0] == fslug for f in files):
             print(f"file-slug collision: {fslug}", file=sys.stderr)
@@ -337,66 +347,131 @@ def render(curated: "list[str] | None" = None, engine2: bool = False) -> str:
                 print(f"raw-string delimiter {RAW_DELIM} appears in {s.id}", file=sys.stderr)
                 return 1
         files.append((fslug, ftitle, secs))
+    return files
 
+
+def top(engine2: bool, lines: "list[str]") -> "list[str]":
+    """The lines every generated header starts with."""
+    w = ["// GENERATED by tools/gen_docs_pack.py - edit docs/, re-run. DO NOT EDIT."]
+    if engine2:
+        w.append("// The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.")
+    return (
+        w + lines + ["#pragma once", '#include "nimbus/docs_pack.h"', "", "namespace nimbus {", "namespace docs {", ""]
+    )
+
+
+END = ["", "}  // namespace docs", "}  // namespace nimbus", ""]
+
+
+def render(curated: "list[str] | None" = None, engine2: bool = False) -> "str | int":
+    """The readable header (docs_pack_data.h)."""
+    files = load(curated, engine2)
+    if isinstance(files, int):
+        return files
     nsec = sum(len(f[2]) for f in files)
     pack_bytes = sum(
         len(s.body.encode("utf-8")) + len(s.id) + len(s.title.encode("utf-8")) for f in files for s in f[2]
     )
-
-    w: list[str] = []
-    w.append("// GENERATED by tools/gen_docs_pack.py - edit docs/, re-run. DO NOT EDIT.")
-    if engine2:
-        w.append("// The ENGINE-2 pack (CURATED_E2): an image built with -DNIMBUS_ENGINE=2 links it in place")
-        w.append("// of docs_pack_data.h (lib/core/src/docs_pack.cpp).")
-    w.append("// The device's own documentation, embedded as flash rodata so it rides")
-    w.append("// firmware.bin (OTA updates it for free; it can never version-skew).")
-    w.append(
-        f"// {len(files)} files, {nsec} sections, ~{pack_bytes / 1024:.0f} KB "
-        f"(from {total_raw / 1024:.0f} KB of markdown)."
+    raw = sum((ROOT / rel).stat().st_size for rel in (CURATED if curated is None else curated))
+    w = top(
+        engine2,
+        [
+            "// The device's own documentation as readable text: for reviewers, the word lints and",
+            f"// test_docs_pack. No image links this file: {'docs_pack_e2_gz.h' if engine2 else 'docs_pack_gz.h'} is the pack that rides firmware.bin.",
+            f"// {len(files)} files, {nsec} sections, ~{pack_bytes / 1024:.0f} KB (from {raw / 1024:.0f} KB of markdown).",
+        ],
     )
-    w.append("#pragma once")
-    w.append('#include "nimbus/docs_pack.h"')
-    w.append("")
-    w.append("namespace nimbus {")
-    w.append("namespace docs {")
-    w.append("")
-    w.append("inline constexpr DocSection kDocsSections[] = {")
-    for fslug, ftitle, secs in files:
+    w.append("inline constexpr DocText kDocsTexts[] = {")
+    for fslug, _ftitle, secs in files:
         w.append(f"  // ---- {fslug} ----")
         for s in secs:
             w.append(f"  {{{cstr(s.id)}, {cstr(s.title)},")
             w.append(f'   R"{RAW_DELIM}({s.body}){RAW_DELIM}"}},')
     w.append("};")
-    w.append(f"inline constexpr size_t kDocsSectionCount = {nsec};")
-    w.append("")
-    w.append("inline constexpr DocFile kDocsFiles[] = {")
-    first = 0
-    for fslug, ftitle, secs in files:
-        w.append(f"  {{{cstr(fslug)}, {cstr(ftitle)}, {first}, {len(secs)}}},")
-        first += len(secs)
-    w.append("};")
-    w.append(f"inline constexpr size_t kDocsFileCount = {len(files)};")
-    w.append("")
-    w.append("}  // namespace docs")
-    w.append("}  // namespace nimbus")
-    w.append("")
+    w.append(f"inline constexpr size_t kDocsTextCount = {nsec};")
+    return "\n".join(w + END)
 
-    return "\n".join(w)
+
+def blocks_of(secs: "list[Section]") -> "tuple[list[bytes], list[tuple[int, int, int]]]":
+    """The bodies back to back in blocks of up to BLOCK_MAX bytes, a section never split, and
+    each section's (block, at, length)."""
+    blocks, places = [b""], []
+    for s in secs:
+        body = s.body.encode("utf-8")
+        if len(blocks[-1]) + len(body) > BLOCK_MAX:
+            blocks.append(b"")
+        places.append((len(blocks) - 1, len(blocks[-1]), len(body)))
+        blocks[-1] += body
+    return blocks, places
+
+
+def render_gz(old: str, curated: "list[str] | None" = None, engine2: bool = False) -> "str | int":
+    """The packed header (docs_pack_gz.h). `old` is the current one: a block that already holds its text is kept."""
+    files = load(curated, engine2)
+    if isinstance(files, int):
+        return files
+    secs = [s for f in files for s in f[2]]
+    blocks, places = blocks_of(secs)
+    try:
+        had = gz_embed.split(b"".join(b for _name, b in gz_embed.arrays(old)))
+    except ValueError:
+        had = []
+    kept = had if len(had) == len(blocks) else [None] * len(blocks)
+    packed = [gz_embed.packed_as(prev, text) for prev, text in zip(kept, blocks)]
+    blob = b"".join(packed)
+    w = top(
+        engine2,
+        [
+            "// The device's own documentation as it rides firmware.bin (OTA updates it for free; it can",
+            "// never version-skew): the bodies as gzip blocks, ids and titles plain. Readable text:",
+            f"// {'docs_pack_e2_data.h' if engine2 else 'docs_pack_data.h'}. {len(files)} files, {len(secs)} sections, {sum(map(len, blocks))} B of text in {len(blob)} B.",
+        ],
+    )
+    w.append(gz_embed.c_array("kDocsGz", blob, storage="inline"))
+    w.append(f"static_assert(kDocsBlockMax == {BLOCK_MAX}, \"the generator's BLOCK_MAX\");")
+    w.append("inline constexpr DocBlock kDocsBlocks[] = {")
+    at = 0
+    for b in packed:
+        w.append(f"  {{kDocsGz + {at}, {len(b)}}},")
+        at += len(b)
+    w += ["};", "", "inline constexpr DocSection kDocsSections[] = {"]
+    for s, (block, start, size) in zip(secs, places):
+        w.append(f"  {{{cstr(s.id)}, {cstr(s.title)}, &kDocsBlocks[{block}], {start}, {size}}},")
+    w += [
+        "};",
+        f"inline constexpr size_t kDocsSectionCount = {len(secs)};",
+        "",
+        "inline constexpr DocFile kDocsFiles[] = {",
+    ]
+    first = 0
+    for fslug, ftitle, fsecs in files:
+        w.append(f"  {{{cstr(fslug)}, {cstr(ftitle)}, {first}, {len(fsecs)}}},")
+        first += len(fsecs)
+    w += ["};", f"inline constexpr size_t kDocsFileCount = {len(files)};"]
+    return "\n".join(w + END)
 
 
 def main() -> int:
-    packs = [(OUT, render()), (OUT_E2, render(CURATED_E2, engine2=True))]
-    for out, want in packs:
+    def now(path: pathlib.Path) -> str:
+        return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    packs = [
+        (OUT, render()),
+        (OUT_GZ, render_gz(now(OUT_GZ))),
+        (OUT_E2, render(CURATED_E2, engine2=True)),
+        (OUT_E2_GZ, render_gz(now(OUT_E2_GZ), CURATED_E2, engine2=True)),
+    ]
+    for _out, want in packs:
         if not isinstance(want, str):
             return want  # a missing doc, a slug collision or the delimiter in a body: said above
     if "--check" in sys.argv:
         for out, want in packs:
-            if not out.is_file() or out.read_text(encoding="utf-8") != want:
+            if now(out) != want:
                 sys.exit(
-                    f"{out.relative_to(ROOT)} is stale: run "
+                    f"{out.relative_to(ROOT)} is stale or was edited by hand: run "
                     "'python3 tools/gen_docs_pack.py' from the repo root and commit the result"
                 )
-        print("docs pack fresh: docs_pack_data.h and docs_pack_e2_data.h match the curated docs/")
+        print("docs pack fresh: the readable and the packed headers of both engines match the curated docs/")
         return 0
     for out, want in packs:
         out.parent.mkdir(parents=True, exist_ok=True)

@@ -1,6 +1,8 @@
 // Docs pack (W13) - host tests over the GENERATED embedded documentation table
-// (tools/gen_docs_pack.py -> nimbus/docs_pack_data.h) + the portable access
-// layer (nimbus/docs_pack.h). Guards the properties the device relies on:
+// (tools/gen_docs_pack.py -> nimbus/docs_pack_gz.h) + the portable access
+// layer (nimbus/docs_pack.h). The bodies ride packed (lane E2-SIZE1): the last part
+// compares everything the reader answers with the readable pack, for both engines.
+// Guards the properties the device relies on:
 // enough sections, unique ids, bodies under the tool-result clamp, search that
 // finds real content and rejects garbage, and valid UTF-8 (the generator must
 // never split a body mid-codepoint - an invalid byte can 400 the next provider
@@ -8,16 +10,30 @@
 
 #include <unity.h>
 
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "nimbus/docs_pack.h"
+#include "nimbus/inflate.h"
+#include "nimbus/orch/lexical.h"
+#include "nimbus/orch/psram_alloc.h"
+#include "packs.h"
 
 using namespace nimbus::docs;
 
 void setUp() {}
-void tearDown() {}
+void tearDown() { nimbus::orch::setWorkingAllocators(nullptr, nullptr); }
+
+static std::string bodyOf(const DocSection& s) {
+  std::string out;
+  TEST_ASSERT_TRUE_MESSAGE(appendBody(s, out), s.id);
+  return out;
+}
 
 // ---- shape ------------------------------------------------------------------
 
@@ -32,17 +48,16 @@ static void test_every_id_unique_and_well_formed() {
     const DocSection& s = section(i);
     TEST_ASSERT_NOT_NULL(s.id);
     TEST_ASSERT_NOT_NULL(s.title);
-    TEST_ASSERT_NOT_NULL(s.body);
     TEST_ASSERT_TRUE_MESSAGE(std::strchr(s.id, '#') != nullptr, s.id);
     TEST_ASSERT_TRUE_MESSAGE(ids.insert(s.id).second, s.id);  // unique
-    TEST_ASSERT_GREATER_THAN_MESSAGE(0, (int)std::strlen(s.body), s.id);
+    TEST_ASSERT_GREATER_THAN_MESSAGE(0, (int)bodyOf(s).size(), s.id);
   }
 }
 
 static void test_no_body_exceeds_result_clamp() {
   for (size_t i = 0; i < sectionCount(); i++) {
     const DocSection& s = section(i);
-    TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(4096, (int)std::strlen(s.body), s.id);
+    TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(4096, (int)bodyOf(s).size(), s.id);
   }
 }
 
@@ -95,7 +110,7 @@ static void test_search_finds_known_sections() {
   TEST_ASSERT_GREATER_THAN(0, (int)n);
   bool anyBodyHasTerm = false;
   for (size_t i = 0; i < n; i++) {
-    std::string hay = std::string(hits[i]->title) + "\n" + hits[i]->body;
+    std::string hay = std::string(hits[i]->title) + "\n" + bodyOf(*hits[i]);
     for (char& c : hay) c = (char)tolower((unsigned char)c);
     if (hay.find("scratchpad") != std::string::npos) anyBodyHasTerm = true;
   }
@@ -106,7 +121,7 @@ static void test_search_finds_known_sections() {
 // appear", the rule that returned nothing for a natural question. docs.search
 // now ranks: any word matches, sections holding MORE of the words come first.
 static bool hayHas(const DocSection* s, const char* word) {
-  std::string hay = std::string(s->title) + "\n" + s->body;
+  std::string hay = std::string(s->title) + "\n" + bodyOf(*s);
   for (char& c : hay) c = (char)tolower((unsigned char)c);
   return hay.find(word) != std::string::npos;
 }
@@ -183,34 +198,38 @@ static void test_every_body_and_title_valid_utf8() {
   for (size_t i = 0; i < sectionCount(); i++) {
     const DocSection& s = section(i);
     TEST_ASSERT_TRUE_MESSAGE(validUtf8(s.title), s.id);
-    TEST_ASSERT_TRUE_MESSAGE(validUtf8(s.body), s.id);
+    TEST_ASSERT_TRUE_MESSAGE(validUtf8(bodyOf(s).c_str()), s.id);
   }
 }
 
 // ---- the engine-2 pack (lane E2-Z3, gaps G66 and G78) ------------------------------------------
-// An engine-2 image links docs_pack_e2_data.h in place of docs_pack_data.h. The host build links the
-// engine-1 table, so the engine-2 table is read here inside its own namespace.
+// An engine-2 image links docs_pack_e2_gz.h in place of docs_pack_gz.h. The host build links the
+// engine-1 table, so the engine-2 tables are read here inside their own namespace.
 namespace e2pack {
 namespace nimbus {
 namespace docs {
+using ::nimbus::docs::DocBlock;
 using ::nimbus::docs::DocFile;
 using ::nimbus::docs::DocSection;
+using ::nimbus::docs::DocText;
+using ::nimbus::docs::kDocsBlockMax;
 }  // namespace docs
 }  // namespace nimbus
 #include "nimbus/docs_pack_e2_data.h"
+#include "nimbus/docs_pack_e2_gz.h"
 }  // namespace e2pack
 
-static const DocSection* e2find(const char* id) {
-  for (size_t i = 0; i < e2pack::nimbus::docs::kDocsSectionCount; i++)
-    if (std::strcmp(e2pack::nimbus::docs::kDocsSections[i].id, id) == 0) return &e2pack::nimbus::docs::kDocsSections[i];
+static const DocText* e2find(const char* id) {
+  for (const DocText& t : e2pack::nimbus::docs::kDocsTexts)
+    if (std::strcmp(t.id, id) == 0) return &t;
   return nullptr;
 }
 
 static void test_the_engine_2_pack_carries_engine_2s_docs_and_guides() {
   using namespace e2pack::nimbus::docs;
   // G66: the deep-research and deliver-pdf guides, for engine 2's tools.
-  const DocSection* dr = e2find("guides#deep-research");
-  const DocSection* pdf = e2find("guides#delivering-a-pdf");
+  const DocText* dr = e2find("guides#deep-research");
+  const DocText* pdf = e2find("guides#delivering-a-pdf");
   TEST_ASSERT_NOT_NULL(dr);
   TEST_ASSERT_NOT_NULL(pdf);
   TEST_ASSERT_TRUE(std::strstr(dr->body, "agent_start") && std::strstr(dr->body, "16 sub-agents"));
@@ -222,8 +241,7 @@ static void test_the_engine_2_pack_carries_engine_2s_docs_and_guides() {
   // Every body under the clamp, every id unique, and no engine-1 tool or contract name anywhere.
   std::set<std::string> ids;
   bool hasUpdateBack = false;
-  for (size_t i = 0; i < kDocsSectionCount; i++) {
-    const DocSection& s = kDocsSections[i];
+  for (const DocText& s : kDocsTexts) {
     TEST_ASSERT_TRUE_MESSAGE(ids.insert(s.id).second, s.id);
     TEST_ASSERT_LESS_OR_EQUAL_MESSAGE(4096, (int)std::strlen(s.body), s.id);
     for (const char* e1 : {"files.read", "files.append", "files.list", "files.send", "memory.write", "memory.search",
@@ -238,18 +256,165 @@ static void test_the_engine_2_pack_carries_engine_2s_docs_and_guides() {
   for (size_t i = 0; i < kDocsFileCount; i++) slugs.insert(kDocsFiles[i].slug);
   for (const char* own : {"e2-tool-catalog", "e2-tools-and-commands", "e2-memory", "e2-world", "guides", "tables"})
     TEST_ASSERT_TRUE_MESSAGE(slugs.count(own) == 1, own);
-  for (size_t i = 0; i < kDocsSectionCount; i++) {
-    const std::string body = kDocsSections[i].body;
+  for (const DocText& s : kDocsTexts) {
+    const std::string body = s.body;
     for (size_t at = body.find("](e2-"); at != std::string::npos; at = body.find("](e2-", at + 1)) {
       const size_t end = body.find(".md", at);
       TEST_ASSERT_TRUE_MESSAGE(end != std::string::npos && slugs.count(body.substr(at + 2, end - at - 2)) == 1,
-                               kDocsSections[i].id);
+                               s.id);
     }
   }
   // The engine-1 pages stay out of it.
   for (size_t i = 0; i < kDocsFileCount; i++)
     for (const char* e1 : {"orchestrator-world", "tool-catalog", "turn-contract", "memory", "turn-anatomy"})
       TEST_ASSERT_TRUE_MESSAGE(std::strcmp(kDocsFiles[i].slug, e1) != 0, e1);
+}
+
+// ---- the packed pack answers what the readable one says (lane E2-SIZE1) -------------------------------
+
+static std::vector<PackUnderTest> packs() { return {engine1Pack(), engine2Pack()}; }
+
+static void test_every_section_of_both_packs_is_its_readable_text() {
+  for (const PackUnderTest& p : packs()) {
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE((uint32_t)p.texts.size(), (uint32_t)p.count(), p.name);
+    for (size_t i = 0; i < p.texts.size(); i++) {
+      const ReadableSection& want = p.texts[i];
+      TEST_ASSERT_EQUAL_STRING(want.id, p.id(i));
+      TEST_ASSERT_EQUAL_STRING(want.title, p.title(i));
+      std::string got = "before ";
+      TEST_ASSERT_TRUE_MESSAGE(p.read(want.id, got), want.id);
+      TEST_ASSERT_TRUE_MESSAGE(got == std::string("before ") + want.body, want.id);
+    }
+  }
+}
+
+// The reader as it was over readable text (docs_pack.cpp before the lane): the reference for ranks and snippets.
+static std::vector<std::string> searchText(const PackUnderTest& p, const std::string& query, size_t max) {
+  const auto q = nimbus::orch::lexParse(query);
+  std::vector<std::pair<int, size_t>> ranked;
+  for (size_t i = 0; i < p.texts.size(); i++) {
+    nimbus::orch::LexTally t;
+    nimbus::orch::lexTally(p.texts[i].title, std::strlen(p.texts[i].title), q, t);
+    nimbus::orch::lexTally(p.texts[i].body, std::strlen(p.texts[i].body), q, t);
+    const int r = nimbus::orch::lexRank(t);
+    if (r > 0) ranked.push_back({r, i});
+  }
+  std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+  std::vector<std::string> ids;
+  for (size_t i = 0; i < ranked.size() && i < max; i++) ids.push_back(p.texts[ranked[i].second].id);
+  return ids;
+}
+
+static size_t floorUtf8(const std::string& s, size_t pos) {
+  while (pos > 0 && ((unsigned char)s[pos] & 0xC0) == 0x80) pos--;
+  return pos;
+}
+
+static std::string snippetText(const std::string& body, const std::string& query) {
+  size_t pos = nimbus::orch::lexFirstHit(body.data(), body.size(), nimbus::orch::lexParse(query));
+  if (pos == std::string::npos) pos = 0;
+  size_t a = pos ? body.rfind('\n', pos - 1) : std::string::npos;
+  a = a == std::string::npos ? 0 : a + 1;
+  size_t b = std::min(body.find('\n', pos), body.size());
+  if (b - a > 160) {
+    const size_t start = pos > a + 40 ? floorUtf8(body, pos - 40) : a;
+    b = start + 160 >= b ? b : floorUtf8(body, start + 160);
+    a = start;
+  }
+  while (a < b && (body[a] == ' ' || body[a] == '\t')) a++;
+  while (b > a && (body[b - 1] == ' ' || body[b - 1] == '\t')) b--;
+  return body.substr(a, b - a);
+}
+
+// Every section's own title as a query, and a few of the shapes a model sends: the same hits in the same order, and
+// the same snippet of every hit.
+static void test_search_and_snippets_match_the_readable_text() {
+  for (const PackUnderTest& p : packs()) {
+    std::vector<std::string> queries = {"scratchpad", "how do I set the ring brightness", "SPAWN brief", "zzxqv", "the is", ""};
+    for (const ReadableSection& t : p.texts) queries.push_back(t.title);
+    for (const std::string& q : queries) {
+      const std::vector<std::string> want = searchText(p, q, 8);
+      const std::vector<std::string> got = p.search(q, 8);
+      TEST_ASSERT_TRUE_MESSAGE(want == got, q.c_str());
+      for (const std::string& id : got) {
+        const char* body = nullptr;
+        for (const ReadableSection& t : p.texts)
+          if (id == t.id) body = t.body;
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(snippetText(body, q).c_str(), p.snippet(id, q).c_str(), q.c_str());
+      }
+    }
+  }
+}
+
+// Every block opens, fits the reader's buffer, and its sections cover it end to end.
+static void checkBlocks(const DocSection* s, size_t n) {
+  std::vector<uint8_t> buf(kDocsBlockMax);
+  nimbus::gz::Tables t;
+  for (size_t i = 0; i < n;) {
+    const DocBlock* b = s[i].block;
+    const size_t size = nimbus::gz::unpack(b->gz, b->gzLen, buf.data(), buf.size(), t);
+    size_t at = 0;
+    for (; i < n && s[i].block == b; at += s[i++].len) TEST_ASSERT_EQUAL_UINT32_MESSAGE((uint32_t)at, s[i].at, s[i].id);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)size, (uint32_t)at);
+  }
+}
+
+static void test_the_blocks_of_both_packs_are_sound() {
+  checkBlocks(&section(0), sectionCount());
+  checkBlocks(e2pack::nimbus::docs::kDocsSections, e2pack::nimbus::docs::kDocsSectionCount);
+}
+
+// Ruling 2 of the lane: without working memory a read says so. It never answers an empty page, half a page or
+// "nothing matches", and it takes and gives back exactly one piece of memory.
+static int g_taken = 0, g_given = 0;
+static bool g_refuse = false;
+static size_t g_size = 0;
+static void test_without_memory_a_read_says_so() {
+  nimbus::orch::setWorkingAllocators(
+      [](size_t n) -> void* {
+        g_size = n;
+        if (g_refuse) return nullptr;
+        g_taken++;
+        return std::malloc(n);
+      },
+      [](void* p) {
+        if (p) g_given++;
+        std::free(p);
+      });
+  const DocSection* hits[8];
+  std::string out = "kept";
+  g_refuse = true;
+  TEST_ASSERT_FALSE(appendBody(section(0), out));
+  TEST_ASSERT_EQUAL_STRING("kept", out.c_str());
+  TEST_ASSERT_TRUE(search("scratchpad", hits, 8) == kUnread);
+  TEST_ASSERT_EQUAL_STRING("", snippet(section(0), "memory").c_str());
+  g_refuse = false;
+  TEST_ASSERT_TRUE(appendBody(section(0), out));
+  TEST_ASSERT_EQUAL_INT(1, g_taken);
+  const size_t n = search("scratchpad", hits, 8);
+  TEST_ASSERT_TRUE(n > 0 && n <= 8);
+  TEST_ASSERT_EQUAL_INT(2, g_taken);   // one piece for the whole walk
+  TEST_ASSERT_EQUAL_INT(g_taken, g_given);
+  TEST_ASSERT_LESS_OR_EQUAL_UINT32(18 * 1024, (uint32_t)g_size);
+}
+
+// Every caller that searches or reads the pack handles "no memory right now" (the class: a new caller too).
+static void test_every_caller_handles_no_memory() {
+  int callers = 0;
+  for (const char* path : {"src/agent/memory_subsystem.cpp", "src/net/webui.cpp", "nimbusd/src/rig.h", "nimbusd/src/web_api.h",
+                           "tools/harness-lab/src/lab_rig.h", "tools/harness-lab/src/lane_l_live.cpp"}) {
+    std::string src;
+    FILE* f = std::fopen(path, "rb");
+    TEST_ASSERT_NOT_NULL_MESSAGE(f, path);
+    char buf[4096];
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) src.append(buf, n);
+    std::fclose(f);
+    for (size_t at = src.find("docs::search("); at != std::string::npos; at = src.find("docs::search(", at + 1), callers++)
+      TEST_ASSERT_TRUE_MESSAGE(src.substr(at, 200).find("docs::kUnread") != std::string::npos, path);
+    for (size_t at = src.find("docs::appendBody("); at != std::string::npos; at = src.find("docs::appendBody(", at + 1), callers++)
+      TEST_ASSERT_TRUE_MESSAGE(src.substr(at - 5, 5) == "if (!" || src.substr(at - 13, 13) == "if (!nimbus::", path);
+  }
+  TEST_ASSERT_EQUAL_INT(10, callers);
 }
 
 int main(int, char**) {
@@ -269,5 +434,10 @@ int main(int, char**) {
   RUN_TEST(test_snippet_is_bounded_and_relevant);
   RUN_TEST(test_every_body_and_title_valid_utf8);
   RUN_TEST(test_the_engine_2_pack_carries_engine_2s_docs_and_guides);
+  RUN_TEST(test_every_section_of_both_packs_is_its_readable_text);
+  RUN_TEST(test_search_and_snippets_match_the_readable_text);
+  RUN_TEST(test_the_blocks_of_both_packs_are_sound);
+  RUN_TEST(test_without_memory_a_read_says_so);
+  RUN_TEST(test_every_caller_handles_no_memory);
   return UNITY_END();
 }

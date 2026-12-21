@@ -20,6 +20,7 @@
 #include "nimbus/harness/log.h"
 #include "nimbus/harness/providers.h"
 #include "nimbus/harness/websearch.h"
+#include "nimbus/cloud/relay_slot.h"
 #include "nimbus/docs_pack.h"
 #include "nimbus/orch/embedding.h"
 #include "nimbus/orch/connectors_wire.h"   // lane CONN: the rig's connector attach + catalog
@@ -490,6 +491,7 @@ class LabRig {
                if (q.empty()) return orch::ToolResult::fail("missing 'query'");
                const nimbus::docs::DocSection* hits[8];
                size_t n = nimbus::docs::search(q, hits, 8);
+               if (n == nimbus::docs::kUnread) return orch::ToolResult::fail(nimbus::cloud::kBusyBody);
                if (n == 0)
                  return orch::ToolResult::ok("no sections match - try fewer keywords");
                JsonDocument d;
@@ -516,7 +518,7 @@ class LabRig {
                out += "## ";
                out += s->title;
                out += "\n\n";
-               out += s->body;
+               if (!nimbus::docs::appendBody(*s, out)) return orch::ToolResult::fail(nimbus::cloud::kBusyBody);
                return orch::ToolResult::ok(out);
              },
              R"({"type":"object","properties":{"id":{"type":"string"}},"required":["id"]})");

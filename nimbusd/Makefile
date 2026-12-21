@@ -66,6 +66,7 @@ CORE_SRCS := $(wildcard $(REPO)/lib/harness/src/*.cpp) \
              $(REPO)/lib/core/src/profile.cpp \
              $(REPO)/lib/core/src/qr.cpp \
              $(REPO)/lib/core/src/docs_pack.cpp \
+             $(REPO)/lib/core/src/inflate.cpp \
              $(REPO)/lib/core/src/tg_updates.cpp \
              $(REPO)/lib/core/src/tg_html.cpp \
              $(REPO)/lib/core/src/tg_inbox.cpp \
