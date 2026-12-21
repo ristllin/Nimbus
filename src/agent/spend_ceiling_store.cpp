@@ -818,12 +818,10 @@ bool reopenLocked() {
   if (++g_st.reopenTries > 60 && g_st.reopenTries % 10) return false;
   std::string text;
   if (readFile(text) != FileRead::Read) return false;
-  SpendCeiling fc;
-  nimbus::orch::DaySpend fd;
+  nimbus::orch::SpendFileState f;
   ProviderCaps fp;
-  nimbus::orch::MonthSpend fm;
-  nimbus::orch::readSpendFileText(text, fc, fd, fp, fm);
-  nimbus::orch::adoptReopenedFile(g_st.c, g_st.day, g_st.months, fc, fd, fm, g_st.unreadSet);
+  nimbus::orch::readSpendFileText(text, f.c, f.d, fp, f.m);
+  nimbus::orch::adoptReopenedFile(g_st.c, g_st.day, g_st.months, f, g_st.unreadSet);
   g_st.unread = false;
   g_st.unreadSet = 0;
   g_dailyView.store(g_st.day.thresholdMicro);   // the daily warning's check reads it lock-free

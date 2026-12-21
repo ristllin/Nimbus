@@ -222,8 +222,12 @@ void recountDay(DaySpend& d, uint64_t ledgerTodayMicro, uint32_t today);
 // it): the owner's figures and ceiling come back from the file (`f*`), and each count is the larger of the two.
 // `ownerSet`: the figures the owner set while the file would not open (kSet* bits): his win over the file's.
 enum : uint8_t { kSetDailyWarn = 1, kSetDayCap = 2, kSetMonthWarn = 4, kSetCeiling = 8 };
-void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, const SpendCeiling& fc, const DaySpend& fd,
-                       const MonthSpend& fm, uint8_t ownerSet);
+struct SpendFileState {   // what the reopened file holds
+  SpendCeiling c;
+  DaySpend d;
+  MonthSpend m;
+};
+void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, const SpendFileState& f, uint8_t ownerSet);
 // The owner's one line while the spend file cannot be opened (the figures are not applied meanwhile).
 const char* figuresUnreadText();
 

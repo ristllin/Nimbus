@@ -41,6 +41,16 @@ const PauseWords* causeWords(ParkCause cause) {
   return nullptr;
 }
 
+// The overall pause's words: lane E2-SPD1's daily cap says so, and when it lifts; else the monthly ceiling's (`month`).
+const PauseWords* ceilingWords(const PauseWords* month) {
+#if NIMBUS_SPEND_FIGURES
+  static const PauseWords kDay{" is paused by today's spending cap", "at midnight", " is paused by today's spending cap",
+                               "at midnight"};
+  if (spendStop() == SpendStop::Day) return &kDay;
+#endif
+  return month;
+}
+
 const PauseWords* pauseWords(uint8_t causes, ParkKind park, bool overBudget, int parkStatus = 0,
                              ParkCause cause = ParkCause::Unspecified) {
   static const PauseWords kLimit{" is paused by your monthly limit", "when it lifts",
@@ -64,12 +74,7 @@ const PauseWords* pauseWords(uint8_t causes, ParkKind park, bool overBudget, int
                                    "when it is checked again", " refused a request (HTTP 403)",
                                    "when it is checked again", true};
   if (causes & kPauseProviderLimit) return &kLimit;
-#if NIMBUS_SPEND_FIGURES
-  static const PauseWords kDay{" is paused by today's spending cap", "at midnight", " is paused by today's spending cap",
-                               "at midnight"};
-  if ((causes & kPauseSpendCeiling) && spendStop() == SpendStop::Day) return &kDay;
-#endif
-  if (causes & kPauseSpendCeiling) return &kCeiling;
+  if (causes & kPauseSpendCeiling) return ceilingWords(&kCeiling);
   if (causes & kPauseOwner) return &kOwner;
   if (park != ParkKind::None && causeWords(cause)) return causeWords(cause);
   if (park == ParkKind::None) return overBudget ? &kBudget : nullptr;

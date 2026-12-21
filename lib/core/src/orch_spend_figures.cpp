@@ -91,8 +91,10 @@ void recountDay(DaySpend& d, uint64_t ledgerTodayMicro, uint32_t today) {
   d.add(ledgerTodayMicro, today);
 }
 
-void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, const SpendCeiling& fc, const DaySpend& fd,
-                       const MonthSpend& fm, uint8_t ownerSet) {
+void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, const SpendFileState& f, uint8_t ownerSet) {
+  const SpendCeiling& fc = f.c;
+  const DaySpend& fd = f.d;
+  const MonthSpend& fm = f.m;
   // The owner's own ceiling (0: off) over the recount's default, unless he set one meanwhile.
   if (fc.ownerSet && !(ownerSet & kSetCeiling)) c.setLimit(fc.limitMicro);
   if (fc.monthKey == c.monthKey && fc.spentMicro > c.spentMicro) c.add(fc.spentMicro - c.spentMicro, c.monthKey);
