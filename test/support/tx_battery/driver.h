@@ -133,8 +133,6 @@ class Battery {
   std::function<void(const plain::ProgressEvent&)> progressFn;   // EngineDeps::progress (RB-X3)
   plain::TurnCeiling routineCeiling;   // TurnSetup::ceiling for a Routine turn (RB-U1a); none by default
   uint32_t bodyCapLimit = 0;       // TurnSetup::bodyCapLimit (lane E2-FIX9): a smaller body cap; 0: the head's
-  bool stablePrefix = false;       // EngineDeps::stablePrefix: a person chat's frozen prefix (lane E2-DRM1 reads it)
-  bool longCache = false;          // TurnSetup::longCache: the owner's 1-hour lifetime (E2-CCH1)
 
   // Process state: gone at a power cut, rebuilt by boot().
   agent::Platform platform;
@@ -451,7 +449,6 @@ class Battery {
     d.arena = arena.get();
     d.dispatch = [this](const plain::ToolCall& c, const plain::TurnCtx& t) { return dispatch(c, t); };
     d.recentFiles = recentFiles;
-    d.stablePrefix = stablePrefix;
     d.files = &files;
     d.chatKey = chatKey;
     d.setup = [this](const plain::TurnCtx& t, plain::TurnSetup& out) { return setup(t, out); };
