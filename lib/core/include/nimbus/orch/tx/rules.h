@@ -289,9 +289,12 @@ struct PhotoFacts {
   std::vector<uint32_t> bytes;           // per candidate stored size; empty = unknown (counts 0)
   size_t inViewMax = 0;                  // E2-Z35: the host's in-view caps (0: the mode's, below)
   size_t inViewBytesMax = 0;
-  // E2-PHO1: the arrival turn's own photos take no room of the earlier ones (true), so an album never pushes an
-  // earlier photo out and the next turn never lets it back in; tokensMax > 0 also bounds the earlier ones by their
-  // window tokens (kPhotoTokensMax each, the most a photo costs on a file-id head).
+  // E2-PHO1: the arrival turn's own photos take no room of the earlier ones (true): an album never pushes an earlier
+  // photo out in its own turn, and no photo that left comes back. The turn after, the album's photos are earlier ones
+  // too: on an inline head (the photos re-sent with every request, upload time dominating the cached tokens) the
+  // oldest then leave the budget (the intended trade, one cache write); on a file-id head `keep` holds the set while
+  // the cache is warm and a cold open trims it. tokensMax > 0 also bounds the earlier ones by their window tokens
+  // (kPhotoTokensMax each, the most a photo costs on a file-id head).
   bool arrivalsApart = false;
   size_t tokensMax = 0;
   // E2-PHO1: non-null: an earlier photo not in this list (the previous turn's photos in view) takes no place (a warm

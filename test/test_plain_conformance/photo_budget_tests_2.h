@@ -53,15 +53,23 @@ inline void test_a_size_refusal_sheds_photos_then_still_climbs_the_history() {
   }
   c.b->advance(60);
   const size_t before = c.b->model.requests().size();
-  (void)c.turnWith("and now?", out, c.album(1),
+  (void)c.turnWith("and now?", out, c.album(2),
                    {sp::httpError(413, errBody("request_too_large", "x")), sp::httpError(413, errBody("request_too_large", "x")),
                     sp::say("answered after the history climb")});
   TEST_ASSERT_TRUE_MESSAGE(out.delivered, "a size refusal with a photo ended the turn");
   TEST_ASSERT_TRUE(c.b->model.requests().size() >= before + 3);
   TEST_ASSERT_TRUE_MESSAGE(has(c.b->model.requests()[before + 1].body, tx::kPhotoOverLimit), "the photos were not sent as their line");
+  TEST_ASSERT_FALSE(c.image(c.b->model.requests()[before + 1].body, 1));
   c.b->advance(60);
   TXB_OK(c.turn("the turn after", out));
   TEST_ASSERT_TRUE_MESSAGE(c.image(c.last(), 1), "a size refusal kept the photo out for ever");
+  // Review (a): half the refused photo bytes (three of 60,000 B: 90,000 B) bound the earlier photos on this head, so
+  // the next turns do not send the refused size again; a restart forgets it (not for ever).
+  TEST_ASSERT_FALSE_MESSAGE(c.image(c.last(), 2), "the next turn sent the refused photo bytes again");
+  c.b->advance(600);   // a cold open after the restart (while warm the set in view holds as it is)
+  c.restart();
+  TXB_OK(c.turn("after a restart", out));
+  TEST_ASSERT_TRUE_MESSAGE(c.image(c.last(), 1) && c.image(c.last(), 2), "the size bound outlived a restart");
 }
 
 // ---- item 5: a refusal settled by another head after a fall-over keeps nothing ----------------------------------

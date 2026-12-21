@@ -839,7 +839,9 @@ class TurnRun {
       if (!digest && e.kind != tx::ItemKind::User) continue;
       if (!digest && e.q <= thru) break;   // a digest covers it and everything before it
       tx::Item it;
-      if (!d_.arena->get(i, it).ok()) continue;
+      // E2-PHO1 (review i): an item that cannot be read now (an allocation refused) ends the scan: its room never goes
+      // to an older photo, which could be one that left view.
+      if (!d_.arena->get(i, it).ok()) break;
       if (digest) thru = std::max(thru, it.thru);
       else
         for (const tx::Part& p : it.parts) photoCandidate(f, p, e.turn == t_.ctx.turn ? 0 : 1);
@@ -913,11 +915,11 @@ class TurnRun {
       f.inViewBytesMax = std::numeric_limits<uint32_t>::max();
       f.tokensMax = (size_t)(warm ? v.fileRefWarmCount : v.fileRefCount) * tx::kPhotoTokensMax;
       if (warm) f.keep = &keep;
-      return;
+    } else {
+      f.inViewMax = v.earlierCount;
+      f.inViewBytesMax = t_.setup.head.routed && v.routedBytes ? std::min(v.earlierBytes, v.routedBytes) : v.earlierBytes;
     }
-    f.inViewMax = v.earlierCount;
-    f.inViewBytesMax = t_.setup.head.routed && v.routedBytes ? std::min(v.earlierBytes, v.routedBytes) : v.earlierBytes;
-    if (c_.sizeBoundBytes && c_.sizeBoundHead == t_.ctx.host + "/" + t_.ctx.model)
+    if (c_.sizeBoundBytes && c_.sizeBoundHead == t_.ctx.host + "/" + t_.ctx.model)   // review (a): after a size refusal
       f.inViewBytesMax = std::min<size_t>(f.inViewBytesMax, c_.sizeBoundBytes);
   }
   // The cache of this chat may still be warm: its last request is within the lifetime the marks ask for.

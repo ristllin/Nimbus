@@ -517,6 +517,12 @@ void test_a_file_id_rides_later_turns_only_while_the_provider_holds_it() {
   now += ip::kKeptUploadIdleMs - 1000;
   render(out);
   TEST_ASSERT_TRUE(out.body.find("file_011") != std::string::npos);
+  // E2-PHO1 (review h): idle 62 minutes, past engine 1's hour and inside engine 2's 65: still named (a 1-hour cache
+  // entry naming it may still be warm).
+  ip::keepFileId(chat, ref, "file_011CNha8iCJcU1wXNR6q4V8w", now);   // kept afresh: its age is no part of this
+  now += 62u * 60u * 1000u;
+  render(out);
+  TEST_ASSERT_TRUE_MESSAGE(out.body.find("file_011") != std::string::npos, "an id idle 62 minutes was dropped");
   now += ip::kKeptIdIdleE2Ms + 1;   // E2-PHO1: engine 2's ids outlast the 1-hour cache (65 minutes)
   render(out);
   EXPECT_API_OK(out, "idle id");
