@@ -65,7 +65,7 @@ void test_g12_the_engine2_settings_are_stored_shown_and_read() {
                              // E2-Z16: the rows come from the helper nimbusd shares (orch/e2_settings_rows.h)
                              "nimbus::orch::e2SettingRows(d[\"e2\"].to<JsonArray>(), e, true, true);",
                              // E2-SET1: the e2 fields are settings-table rows: read by the table, stored by its one writer
-                             "(void)tableFields(r, touched, fieldErr);"});
+                             "tableFields(r, touched, fieldErr)"});
   pins("src/agent/settings_apply.cpp", {"return store::setE2Setting(str(key), v.i);"});
   pins("lib/core/include/nimbus/orch/e2_settings_rows.h", {"ArduinoJson::JsonArray a = rows.add<ArduinoJson::JsonArray>();",
                                                            "row(tx::kSettingHardTimeS,"});
@@ -202,7 +202,7 @@ void test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces() {
                                "const nimbus::orch::tx::SettingWrite w = nimbus::orch::tx::settingWrite(field.c_str(), v);"});
   // E2-SET1: the page reads the field through the settings table (5 or 60, the same sentence on a refusal) and both
   // surfaces store it through the table's one writer.
-  pins("src/net/webui.cpp", {"(void)tableFields(r, touched, fieldErr);", "if (key == nimbus::orch::tx::kSettingCacheMin) return nimbus::orch::tx::kCacheMinRefused;",
+  pins("src/net/webui.cpp", {"tableFields(r, touched, fieldErr)", "if (key == nimbus::orch::tx::kSettingCacheMin) return nimbus::orch::tx::kCacheMinRefused;",
                              "const tx::EngineSettings e = agent::store::e2Settings();"});
   pins("src/agent/settings_apply.cpp", {"return store::setE2Setting(str(key), v.i);"});
   pins("src/hw/selftest.cpp", {"o += \",\\\"cacheMin\\\":\"; o += (int)e2.cacheMin;",
@@ -285,7 +285,7 @@ void test_drm1_the_suggestion_switch_is_one_setting_on_both_surfaces() {
     TEST_ASSERT_FALSE_MESSAGE(nimbus::orch::validateAction(d.as<ArduinoJson::JsonVariantConst>()).hasSuggest, bad);
   }
   // E2-SET1: the page's switch is a Bool row (0 or 1, "Choose on or off." otherwise); one writer for both surfaces.
-  pins("src/net/webui.cpp", {"(void)tableFields(r, touched, fieldErr);", "if (r.kind == os::Kind::Bool) return \"Choose on or off.\";"});
+  pins("src/net/webui.cpp", {"tableFields(r, touched, fieldErr)", "if (r.kind == os::Kind::Bool) return \"Choose on or off.\";"});
   pins("src/agent/settings_apply.cpp", {"return store::setE2Setting(str(key), v.i);"});
   pins("src/hw/selftest.cpp", {"o += kOnOff[e2.suggest];",
                                "agent::cachetips::statusJson(tips, sizeof tips);"});

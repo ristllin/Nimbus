@@ -97,7 +97,7 @@ def web_fields(webui: str, web_memory: str, consts: dict[str, str], params: list
         fields.add(prefix)  # a model pick per provider: orchM_<slug>, subM_<slug>
     # The engine-2 settings: engine 2's page takes every settings-table row through tableFields (an e2_* field among
     # them); before the table, applyOrchField's own e2_ branch took them.
-    if 'n.startsWith("e2_")' in orch or "(void)tableFields(r, touched, fieldErr);" in webui:
+    if 'n.startsWith("e2_")' in orch or "tableFields(r, touched, fieldErr)" in webui:
         fields |= {v for k, v in consts.items() if k.startswith("kSetting") and v.startswith("e2_")}
     config = _block(webui, 's_server.on("/api/config", HTTP_POST', "s_server.on(")
     fields |= set(re.findall(r'hasParam\("(\w+)", true\)', config))

@@ -140,7 +140,8 @@ namespace st = nimbus::orch::settings;
 struct FakeSettings {
   std::map<std::string, st::Value> held;
   std::vector<std::string> sets, told, proposed;
-  bool refuse = false, spokenTurn = false;
+  bool refuse = false, spokenTurn = false, outsideTurn = false;
+  std::vector<bool> taintSeen;   // plain::dispatchTainted() at each call (the binding's own mark)
 };
 FakeSettings* g_set = nullptr;
 bool fakeSettingGet(st::Id, const std::string& k, st::Value& v) {
@@ -166,6 +167,11 @@ pd::SettingsControl settingsDeps(FakeSettings& f) {
     return true;
   };
   c.applied = [](const std::string&, const std::string& what) { g_set->told.push_back(what); };
+  // The device binds plain::dispatchTainted (the binding's mark); a direct call states it (outsideTurn).
+  c.outside = [] {
+    g_set->taintSeen.push_back(plain::dispatchTainted());
+    return g_set->outsideTurn || plain::dispatchTainted();
+  };
   return c;
 }
 
@@ -522,10 +528,12 @@ std::string setCall(FakeSettings& f, const std::string& action, orch::Role role 
 }
 
 // The callers device_control serves, as the device knows them.
-enum SetWho { SOwner, SRoutine, SMember, SGroup, SVoice, SWeb, SNoChat, kSetWho };
-const char* const kSetWhoNames[kSetWho] = {"owner", "routine", "member", "group", "voice note", "web chat", "no chat"};
+enum SetWho { SOwner, SRoutine, SMember, SGroup, SVoice, SWeb, SNoChat, SOutside, kSetWho };
+const char* const kSetWhoNames[kSetWho] = {"owner", "routine", "member", "group", "voice note", "web chat", "no chat",
+                                           "after outside content"};
 std::string callAs(FakeSettings& f, int w, const std::string& action) {
   f.spokenTurn = w == SVoice;
+  f.outsideTurn = w == SOutside;
   const std::string chat = w == SGroup ? "-100200" : w == SWeb ? "web" : w == SNoChat ? "" : "1001";
   return setCall(f, action, w == SMember ? orch::Role::User : orch::Role::Admin, w == SRoutine, chat);
 }
@@ -533,20 +541,21 @@ std::string callAs(FakeSettings& f, int w, const std::string& action) {
 
 // Each class for each caller through device_control itself: A applied (written), P proposed to the owner (nothing
 // written), R refused (nothing written, nothing proposed). A sub-agent has no device tool (it runs at its provider);
-// a turn after outside content is refused by the rails before the tool runs (test_plain_rails).
+// after outside content the rails refuse every action that is not all Open (test_plain_rails) and the tool refuses a
+// Your-message or You-confirm key itself (the injection: an Open key in the keyed form with another key beside it).
 static void test_e2set1_each_class_for_each_caller() {
   struct Case {
     const char* action;
-    const char* want;   // per SetWho: owner, routine, member, group, voice, web, no chat
+    const char* want;   // per SetWho: owner, routine, member, group, voice, web, no chat, after outside content
   };
   const Case cases[] = {
-      {R"({"type":"config","sfxVol":7})", "AARRAAA"},                       // Open
-      {R"({"type":"config","key":"posture","value":"dark"})", "AARRAAA"},   // Open, the key/value form
-      {R"({"type":"config","ttsOn":false})", "ARRRAAA"},                    // Your message
-      {R"({"type":"config","loopDeadline":60})", "ARRRRAR"},                // You confirm: a tightening, money
-      {R"({"type":"config","loopDeadline":900})", "PRRRRPR"},               // You confirm: a loosening
-      {R"({"type":"config","rates":"openai:1:2:3"})", "PRRRRPR"},           // a price: every change
-      {R"({"type":"config","budget":"openai:500"})", "PRRRRPR"},            // a provider's dollar limit
+      {R"({"type":"config","sfxVol":7})", "AARRAAAA"},                       // Open
+      {R"({"type":"config","key":"posture","value":"dark"})", "AARRAAAA"},   // Open, the key/value form
+      {R"({"type":"config","ttsOn":false})", "ARRRAAAR"},                    // Your message
+      {R"({"type":"config","loopDeadline":60})", "ARRRRARR"},                // You confirm: a tightening, money
+      {R"({"type":"config","loopDeadline":900})", "PRRRRPRR"},               // You confirm: a loosening
+      {R"({"type":"config","rates":"openai:1:2:3"})", "PRRRRPRR"},           // a price: every change
+      {R"({"type":"config","budget":"openai:500"})", "PRRRRPRR"},            // a provider's dollar limit
   };
   for (const Case& c : cases)
     for (int w = 0; w < kSetWho; ++w) {
@@ -760,6 +769,90 @@ static void test_e2own1_review_lights_say_what_shows_and_name_what_is_not_read()
   TEST_ASSERT_TRUE_MESSAGE(has(s, "applied: led flash") && !has(s, "status screen"), s.c_str());
 }
 
+// The injection the review found: an Open key in the keyed form with a Your-message key beside it (knobForm keeps every
+// field). After outside content, in a routine, in a group or for a member: refused whole, nothing written; the keyed
+// form alone with an Open row still applies after outside content; the owner writing now gets both.
+static void test_e2set1_the_keyed_form_with_another_key_after_outside_content() {
+  const char* const extras[] = {R"("sleepOvr":true)", R"("brightOvr":true)", R"("devName":"Desk two")",
+                                R"("ttsOn":false)", R"("ttsProv":"openai")", R"("orchM_openai":"gpt-x")",
+                                R"("e2_recent_tokens":20000)", R"("subPrio":"openai")", R"("saverMin":0)",
+                                R"("lbSaver":false)", R"("loopDeadline":900)", R"("rates":"openai:1:2:3")"};
+  for (const char* extra : extras) {
+    const std::string a = std::string(R"({"type":"config","key":"profile","value":"desk",)") + extra + "}";
+    for (int w : {SOutside, SRoutine, SGroup, SMember}) {
+      FakeSettings f;
+      f.held["loopDeadline"].i = 600;
+      const std::string r = callAs(f, w, a);
+      const std::string msg = a + " for " + kSetWhoNames[w] + ": " + r;
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)f.sets.size(), msg.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)f.proposed.size(), msg.c_str());
+      TEST_ASSERT_FALSE_MESSAGE(has(r, "applied: ") && !has(r, "not applied: "), msg.c_str());
+    }
+  }
+  FakeSettings f;
+  TEST_ASSERT_EQUAL_STRING("applied: profile desk",
+                           callAs(f, SOutside, R"({"type":"config","key":"profile","value":"desk"})").c_str());
+  TEST_ASSERT_EQUAL(1, (int)f.sets.size());
+  FakeSettings o;
+  const std::string both = callAs(o, SOwner, R"({"type":"config","key":"profile","value":"desk","sleepOvr":true})");
+  TEST_ASSERT_EQUAL_MESSAGE(2, (int)o.sets.size(), both.c_str());
+}
+
+// The device binds plain::dispatchTainted: the binding marks the dispatch of a tainted turn (a sub-agent's report
+// turn) and of no other (the owner's typed turn).
+static void test_e2set1_the_binding_marks_the_dispatch_of_a_tainted_turn() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"config","sfxVol":10}}})");
+  TEST_ASSERT_EQUAL(1, (int)dev.settings.taintSeen.size());
+  TEST_ASSERT_FALSE(dev.settings.taintSeen[0]);
+  dev.model.push(sp::call("more", R"({"name":"device_control","args":{"action":{"type":"config","sfxVol":12}}})"));
+  dev.model.push(sp::say("Done."));
+  plain::ChatMessage m;
+  m.text = "sub-agent a7 (trip): the fares page";
+  m.trigger = plain::Trigger::AgentResult;
+  TEST_ASSERT_TRUE(dev.binding->turn(m, dev.out).ok());
+  TEST_ASSERT_EQUAL(2, (int)dev.settings.taintSeen.size());
+  TEST_ASSERT_TRUE(dev.settings.taintSeen[1]);
+  TEST_ASSERT_EQUAL(12, dev.settings.held["sfxVol"].i);   // Open: applied in a tainted turn
+  TEST_ASSERT_FALSE(plain::dispatchTainted());             // put back after the call
+}
+
+// A key alone and the list read setting values: a group or a member reads nothing; a voice note may read.
+static void test_e2set1_a_read_and_the_list_are_the_owners_own_chat() {
+  for (int w : {SGroup, SMember}) {
+    FakeSettings f;
+    f.held["dailyWarn"].i = 500;
+    for (const char* a : {R"({"type":"config","key":"dailyWarn"})", R"({"type":"config","key":"list"})"}) {
+      const std::string r = callAs(f, w, a);
+      if (w == SGroup) TEST_ASSERT_TRUE_MESSAGE(has(r, "(the owner's own chat only)"), r.c_str());
+      TEST_ASSERT_FALSE_MESSAGE(has(r, "500") || has(r, "settings ("), r.c_str());
+    }
+  }
+  FakeSettings f;
+  f.held["dailyWarn"].i = 500;
+  TEST_ASSERT_TRUE(has(callAs(f, SVoice, R"({"type":"config","key":"dailyWarn"})"), "dailyWarn 500"));
+}
+
+// A money text row names its form (in the list, a read and a misfit); the clr_ row its param number; two keys of one
+// prefix row are two settings; an action (a clock sync) is done but never recorded or told.
+static void test_e2set1_text_rows_name_their_form_and_prefix_rows_are_settings_of_their_own() {
+  FakeSettings f;
+  const std::string list = setCall(f, R"({"type":"config","key":"list"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(list, "rates provider:in:out:calls (USD cents per million tokens, per 1,000 calls)$"),
+                           list.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(list, "mrate2 provider:in:out:cacheRead:cacheWrite5m:cacheWrite1h:model"), list.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(list, "budget provider:cents"), list.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(list, "clr_<n> ") && !has(list, "clr_<provider>"), list.c_str());
+  const std::string bad = setCall(f, R"({"type":"config","rates":"openai:1:2"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(bad, "not applied: rates (takes provider:in:out:calls"), bad.c_str());
+  const std::string two = setCall(f, R"({"type":"config","orchM_openai":"gpt-x","orchM_anthropic":"claude-x"})");
+  TEST_ASSERT_EQUAL_MESSAGE(2, (int)f.sets.size(), two.c_str());
+  const size_t told = f.told.size();
+  TEST_ASSERT_TRUE(has(setCall(f, R"({"type":"config","clockSync":true})"), "applied: clockSync"));
+  TEST_ASSERT_EQUAL(told, f.told.size());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_device_family_is_behind_more);
@@ -770,6 +863,10 @@ int main(int, char**) {
   RUN_TEST(test_e2set1_keys_not_from_the_chat_are_refused_and_never_read);
   RUN_TEST(test_e2set1_list_read_and_whole_refusals);
   RUN_TEST(test_e2set1_record_and_tell_only_what_changed);
+  RUN_TEST(test_e2set1_the_keyed_form_with_another_key_after_outside_content);
+  RUN_TEST(test_e2set1_the_binding_marks_the_dispatch_of_a_tainted_turn);
+  RUN_TEST(test_e2set1_a_read_and_the_list_are_the_owners_own_chat);
+  RUN_TEST(test_e2set1_text_rows_name_their_form_and_prefix_rows_are_settings_of_their_own);
   RUN_TEST(test_an_unknown_device_control_key_is_not_applied_and_the_answer_names_the_keys);
   RUN_TEST(test_device_control_takes_volume_in_key_value_form_and_a_refusal_names_the_keys);
   RUN_TEST(test_people_family_is_admin_only);

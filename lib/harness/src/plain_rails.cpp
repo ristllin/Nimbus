@@ -176,6 +176,13 @@ bool readsOutsidePath(const std::string& tool, const std::string& argsJson) {
 // context built elsewhere (a test, a binding) cannot leave it out.
 bool turnTainted(const TurnCtx& turn) { return turn.tainted || turn.trigger == Trigger::AgentResult; }
 
+namespace {
+bool s_dispatchTainted = false;   // the call being dispatched (DispatchTaint)
+}  // namespace
+bool dispatchTainted() { return s_dispatchTainted; }
+DispatchTaint::DispatchTaint(bool tainted) : prev_(s_dispatchTainted) { s_dispatchTainted = tainted; }
+DispatchTaint::~DispatchTaint() { s_dispatchTainted = prev_; }
+
 Status railFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, RailVerdict& out, size_t* row) {
   out = Verdict::Allow;
   if (row) *row = kRowCount;

@@ -23,6 +23,10 @@
 #include <string>
 
 namespace nimbus {
+class Config;
+}
+
+namespace nimbus {
 namespace orch {
 namespace settings {
 
@@ -175,9 +179,15 @@ Verdict decide(const Row& r, const Caller& c, bool loosening, Refusal& why);
 // The device's writer: the value in force (false: none to compare, e.g. an action) and the store setter (false: not
 // stored; err: the setter's own refusal in the page's words, or "").
 struct Writer {
+  // The value a write compares with (false: none, the write goes ahead); a Tune param's is its override (paramValue).
   bool (*get)(Id id, const std::string& key, Value& out) = nullptr;
   bool (*set)(Id id, const std::string& key, const Value& v, std::string& err) = nullptr;
+  // The value in force as a read shows it (a param's effective value); null: get.
+  bool (*shown)(Id id, const std::string& key, Value& out) = nullptr;
 };
+// A Tune param's value: its override when the owner pinned one (false when none, so pressing Set with the battery
+// mode's own value still pins it, as the page always did), or with `inForce` the effective value (a read).
+bool paramValue(const nimbus::Config& c, int param, bool inForce, int32_t& out);
 enum class Outcome : uint8_t { Applied = 0, Unchanged, NotSaved };
 // One value through the writer: Unchanged (nothing written) when it is the value in force.
 Outcome write(const Row& r, const std::string& key, const Value& v, const Writer& w, std::string& err);
@@ -212,7 +222,8 @@ struct Run {
 // The assistant's config object ({"type":"config", key: value, ...}): every key is found and every value checked
 // before anything is written; an unknown or web-page-only key, a value that does not fit, a Confirm row beside
 // another key, two names of one row or more than kMaxKeys keys refuse the whole action. Then each key by its class
-// for `c`: applied through `w`, proposed (the caller sends the proposal) or refused.
+// for `c`, every key before any write: one refused for `c` refuses the whole action (nothing written); otherwise each
+// is applied through `w` or proposed (the caller sends the proposal; a proposal rides alone).
 void run(ArduinoJson::JsonObjectConst cfg, const Caller& c, const Writer& w, Run& out);
 
 }  // namespace settings

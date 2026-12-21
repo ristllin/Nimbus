@@ -725,7 +725,13 @@ inline constexpr char kSetRestart[] = " (after a restart)";
 inline constexpr char kSetRiskSleep[] = " (low-battery sleep off until a restart: the battery can deep-discharge)";
 inline constexpr char kSetRiskBright[] = " (the ring's 60% heat cap lifted until a restart: heat risk to the panel)";
 inline constexpr char kSetList[] = "settings (* the owner writing, $ the owner confirms): ";
-inline constexpr char kSetListKey[] = "list", kSetProvider[] = "<provider>";
+inline constexpr char kSetListKey[] = "list", kSetProvider[] = "<provider>", kSetParamNo[] = "<n>";
+// The value a text row takes, by its form.
+inline constexpr char kSetFmtCents[] = "provider:cents (USD cents a month)",
+                      kSetFmtRates[] = "provider:in:out:calls (USD cents per million tokens, per 1,000 calls)",
+                      kSetFmtRate[] = "provider:in:out:model (micro-USD per million tokens)",
+                      kSetFmtRate2[] = "provider:in:out:cacheRead:cacheWrite5m:cacheWrite1h:model (micro-USD per "
+                                       "million tokens)";
 }  // namespace tool_results
 namespace probe {
 // Lane E2-R8a (router design section 3.3): the custom endpoint's verify asks once whether it takes a tool

@@ -175,6 +175,28 @@ void test_a_tainted_turn_changes_a_setting_only_when_it_is_open() {
     const std::string args = R"({"action":{"type":"config",")" + std::string(st::neverRow(i).key) + R"(":1}})";
     const Probe p{"device_control", args.c_str(), R, -1};
     TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::railVerdictSlug(R), plain::railVerdictSlug(verdictOf(turnOf(true), p)), args.c_str());
+    // Beside an Open key in the keyed form too.
+    const std::string beside = R"({"action":{"type":"config","key":"profile","value":"desk",")" +
+                               std::string(st::neverRow(i).key) + R"(":1}})";
+    const Probe q{"device_control", beside.c_str(), R, -1};
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::railVerdictSlug(R), plain::railVerdictSlug(verdictOf(turnOf(true), q)), beside.c_str());
+  }
+  // The injection the review found: the keyed form keeps every field beside its key (knobForm), so the action is
+  // ambient only when the key and every other field are Open rows; a read with a field beside it likewise.
+  for (size_t i = 0; i < n; ++i) {
+    const char* suffix = !(rows[i].flags & st::kPrefix) ? "" : rows[i].id == st::Id::ParamClear ? "1" : "openai";
+    const std::string k = st::knownName(rows[i]) + std::string(suffix);
+    const plain::RailVerdict want = rows[i].cls == st::Class::Open ? A : R;
+    for (const std::string& args : {R"({"action":{"type":"config","key":"profile","value":"desk",")" + k + R"(":1}})",
+                                    R"({"action":{"type":"config","key":"sfxVol",")" + k + R"(":1}})",
+                                    R"({"action":{"config":{"key":"profile","value":"desk",")" + k + R"(":1}}})"}) {
+      const Probe p{"device_control", args.c_str(), want, -1};
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::railVerdictSlug(want), plain::railVerdictSlug(verdictOf(turnOf(true), p)),
+                                       args.c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::railVerdictSlug(want),
+                                       plain::railVerdictSlug(verdictOf(turnOf(false, plain::Trigger::AgentResult), p)),
+                                       args.c_str());
+    }
   }
 }
 

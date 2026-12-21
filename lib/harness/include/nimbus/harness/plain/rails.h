@@ -91,6 +91,22 @@ bool readsOutsidePath(const std::string& tool, const std::string& argsJson);
 // Is the turn tainted: TurnCtx::tainted, or a sub-agent report turn.
 bool turnTainted(const TurnCtx& turn);
 
+// Lane E2-SET1: the turn whose call the binding runs now is tainted (turnTainted), for a tool that judges each of its
+// own fields by it (device.control's settings: a Your-message setting never changes after outside content). Set by
+// ChatBinding::dispatchCall around the registry's call and put back after it; false outside a dispatch. One task
+// dispatches (no concurrency on the device): a plain flag, no thread-local.
+bool dispatchTainted();
+class DispatchTaint {
+ public:
+  explicit DispatchTaint(bool tainted);
+  ~DispatchTaint();
+  DispatchTaint(const DispatchTaint&) = delete;
+  DispatchTaint& operator=(const DispatchTaint&) = delete;
+
+ private:
+  bool prev_;
+};
+
 // ---- the gate ------------------------------------------------------------------------------
 // The verdict for one call (the tool a `more` call reaches, with its arguments) in `turn`:
 // Allow whenever the turn is not tainted; else the first matching row of the table, Refuse

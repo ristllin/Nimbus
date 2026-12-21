@@ -1342,13 +1342,16 @@ static String webFault(const os::Row& r, const std::string& key, os::Fault f) {
 }
 
 // One POSTed field as the table reads it (a field that is no row the page stores this way: nullptr). The spending
-// figures and a provider's budget keep their own fields (E2-SPD1's parse; the budget's composite field).
+// figures and a provider's budget keep their own fields (E2-SPD1's parse; the budget's composite field). The page
+// posts a row by its own key: the assistant's older names for a row (posture, ledBrightness, cacheMin...) are no field
+// of the page, so they are ignored as any unknown field is.
 static const os::Row* tableField(const AsyncWebParameter* prm, std::string& key, String& text, os::Value& v,
                                  os::Fault& fault) {
   if (!prm->isPost()) return nullptr;
   key = prm->name().c_str();
   const os::Row* row = os::find(key);
   if (!row || row->id == os::Id::SpendFigure || row->id == os::Id::ProviderLimit) return nullptr;
+  if (!(row->flags & os::kPrefix) && key != row->key) return nullptr;
   text = prm->value();
   text.trim();
   fault = os::fromText(*row, key, text.c_str(), v);
@@ -3144,7 +3147,13 @@ void beginWeb(const WebConfig& wc) {
     bool touched = false, cfgDirty = false, embedKeys = false;
     String fieldErr;   // CUM-530: a refused value (model pick) names what is allowed
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    (void)tableFields(r, touched, fieldErr);   // E2-SET1: the settings-table rows, read first, then stored
+    // E2-SET1: the settings-table rows, read first, then stored. A row that does not read refuses the whole save before
+    // anything is stored (touched is set only by a write), the other fields of the request included.
+    if (tableFields(r, touched, fieldErr) && fieldErr.length() && !touched) {
+      JsonDocument e; e["error"] = fieldErr; String out; serializeJson(e, out);
+      nimbus::net::admission::sendBody(r, 400, "application/json", out);
+      return;
+    }
 #endif
     const size_t np = r->params();
     for (size_t i = 0; i < np; i++) {
@@ -5095,8 +5104,19 @@ bool consumeAuthQrRequest() {
 void loopWeb() {
   // Apply staged profile/mode switches on the main task (they may re-init ring
   // hardware), then fire the persistence callbacks once.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  bool haveProf = false;
+  if (s_haveProf) {   // E2-SET1: taken under the lock its stagers write it under
+    lockConfig();
+    haveProf = s_haveProf;
+    s_haveProf = false;
+    unlockConfig();
+  }
+  if (haveProf) {
+#else
   if (s_haveProf) {
     s_haveProf = false;
+#endif
     if (s_wc.selector) s_wc.selector->setUser((ProfileId)s_pendProf);
     // CUM-395: the battery mode is a behavior profile, so selecting it also seeds the
     // screen-rest and sound-level defaults for any key the owner has NOT set (an
@@ -5231,8 +5251,10 @@ static bool stageMainSetting(os::Id id, const std::string& key, int32_t v) {
   switch (id) {
     case os::Id::Profile:
       if (!sys::saveProfile((ProfileId)v)) return false;
+      lockConfig();   // the page's task and the assistant's both stage it; loopWeb takes it under the same lock
       s_pendProf = v;
       s_haveProf = true;
+      unlockConfig();
       break;
     case os::Id::Param:      if (!stageParam(std::atoi(key.c_str() + 2), false, v)) return false; break;
     case os::Id::ParamClear: if (!stageParam(std::atoi(key.c_str() + 4), true, 0)) return false; break;
@@ -5250,17 +5272,18 @@ static bool stageMainSetting(os::Id id, const std::string& key, int32_t v) {
   return true;
 }
 
-// The value in force of a main-task setting (the battery mode the owner chose, a param's effective value).
-static bool mainSettingValue(os::Id id, const std::string& key, int32_t& out) {
+// The value of a main-task setting: the battery mode the owner chose; a param's override (os::paramValue: none when
+// not pinned), or with `inForce` its effective value.
+static bool mainSettingValue(os::Id id, const std::string& key, int32_t& out, bool inForce) {
   if (id == os::Id::Profile && s_wc.selector) {
     out = (int32_t)s_wc.selector->user();
     return true;
   }
   if (id != os::Id::Param || !s_wc.config) return false;
   lockConfig();
-  out = s_wc.config->effective((Param)std::atoi(key.c_str() + 2));
+  const bool known = os::paramValue(*s_wc.config, std::atoi(key.c_str() + 2), inForce, out);
   unlockConfig();
-  return true;
+  return known;
 }
 }  // namespace nimbus::net
 
@@ -5269,8 +5292,8 @@ namespace settings {
 bool stageMain(nimbus::orch::settings::Id id, const std::string& key, int32_t v) {
   return nimbus::net::stageMainSetting(id, key, v);
 }
-bool mainValue(nimbus::orch::settings::Id id, const std::string& key, int32_t& out) {
-  return nimbus::net::mainSettingValue(id, key, out);
+bool mainValue(nimbus::orch::settings::Id id, const std::string& key, int32_t& out, bool inForce) {
+  return nimbus::net::mainSettingValue(id, key, out, inForce);
 }
 }  // namespace settings
 }  // namespace agent

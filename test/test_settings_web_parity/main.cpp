@@ -11,6 +11,11 @@
 //     read as off, a name cleaned behind the owner's back, an unknown theme kept), the table refuses instead and the
 //     page says so (400 with the sentence): every such input is listed below as a difference, by kind.
 // A row with no oracle fails, so a new row must state its old semantics here.
+//
+// What this does NOT cover (stated, review of a51409968): the page's own route code on the device (webui.cpp
+// tableField/tableFields, webFault's sentences, the writer's setters and stageMain) is not compiled on the host; the
+// writer's setters and its main-task stage run over fakes in test_settings_apply, and the route's field walk is the
+// board step list's section A (PROGRESS.md). This file proves the READING: settings::fromText against the old handlers.
 #include <unity.h>
 
 #include <algorithm>

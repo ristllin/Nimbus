@@ -640,7 +640,7 @@ static void test_prices_are_not_an_assistant_knob() {
         st::Run r;
         st::run(d.as<ArduinoJson::JsonObjectConst>(), caller, w, r);
         const std::string msg = std::string(c.first) + "=" + c.second + " who " + std::to_string(who);
-        TEST_ASSERT_FALSE_MESSAGE(r.whole, msg.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(who != 0, r.whole, msg.c_str());   // E2-SET1: a refused key refuses the action whole
         TEST_ASSERT_EQUAL_MESSAGE(0, (int)g_priceSets.size(), msg.c_str());
         TEST_ASSERT_EQUAL_MESSAGE(int(who == 0 ? st::Verdict::Propose : st::Verdict::Refuse), int(r.steps[0].verdict),
                                   msg.c_str());

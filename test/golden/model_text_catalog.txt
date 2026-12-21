@@ -4,7 +4,7 @@
 # class core bytes=3076 ceiling=3104 entries=64 sha8=251f9647
 # class device_notes bytes=2335 ceiling=2336 entries=95 sha8=ed242e85
 # class stubs bytes=508 ceiling=512 entries=23 sha8=239edbdd
-# class tool_results bytes=12908 ceiling=12916 entries=813 sha8=8b636381
+# class tool_results bytes=13160 ceiling=13168 entries=819 sha8=9e9c1a6c
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12761 ceiling=13312 entries=142 sha8=2e4b648c
@@ -864,6 +864,11 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b82c166a	73	" (the
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	037329cb	54	"settings (* the owner writing, $ the owner confirms): "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	a330395c	4	"list"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c54e7865	10	"<provider>"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	43cd6e2d	3	"<n>"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	4f4989d0	34	"provider:cents (USD cents a month)"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	e3af36f8	69	"provider:in:out:calls (USD cents per million tokens, per 1,000 calls)"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	92b34448	52	"provider:in:out:model (micro-USD per million tokens)"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d96e281d	88	"provider:in:out:cacheRead:cacheWrite5m:cacheWrite1h:model (micro-USD per million tokens)"
 tool_results	nimbusd/src/hosted_e2_device.h	3b9c358f	4	"file"
 tool_results	nimbusd/src/hosted_e2_device.h	3b9c358f	4	"file"
 tool_results	nimbusd/src/hosted_e2_device.h	a5614527	2	"id"
@@ -900,14 +905,15 @@ tool_results	src/agent/tools_plain_device.h	1a319f39	4	"led "
 tool_results	src/agent/tools_plain_device.h	b6b19d4a	7	"lights "
 tool_results	src/agent/tools_plain_device.h	e3b0c442	0	""
 tool_results	src/agent/tools_plain_device.h	1303c06b	4	"type"
+tool_results	src/agent/tools_plain_device.h	72285766	6	"mrate2"
 tool_results	src/agent/tools_plain_device.h	b5bea41b	4	"true"
 tool_results	src/agent/tools_plain_device.h	3973e022	1	"-"
 tool_results	src/agent/tools_plain_device.h	ba5ec51d	1	")"
 tool_results	src/agent/tools_plain_device.h	ba5ec51d	1	")"
 tool_results	src/agent/tools_plain_device.h	b5bea41b	4	"true"
 tool_results	src/agent/tools_plain_device.h	fcbcf165	5	"false"
-tool_results	src/agent/tools_plain_device.h	0a07f659	2	", "
 tool_results	src/agent/tools_plain_device.h	e3b0c442	0	""
+tool_results	src/agent/tools_plain_device.h	0a07f659	2	", "
 tool_results	src/agent/tools_plain_device.h	e3b0c442	0	""
 tool_results	src/agent/tools_plain_device.h	684888c0	1	"*"
 tool_results	src/agent/tools_plain_device.h	09fc9608	1	"$"

@@ -130,7 +130,7 @@ bool getSpend(const std::string& key, Value& out) {   // the figures in cents, a
   return k >= 0 && intValue((int32_t)(m / 10000ULL), out);
 }
 
-bool getOther(Id id, const std::string& key, Value& out) {
+bool getOther(Id id, const std::string& key, Value& out, bool inForce) {
   int32_t v = 0;
   switch (id) {
     case Id::E2Setting:   return getE2(key, out);
@@ -141,20 +141,24 @@ bool getOther(Id id, const std::string& key, Value& out) {
     case Id::SpendFigure: return getSpend(key, out);
     // The main task's config (a battery mode, a param), read the way the page posts it (a choice's name too), or an
     // action (nothing to compare).
-    default:              return mainValue(id, key, v) && readAs(key, std::to_string(v).c_str(), out);
+    default:              return mainValue(id, key, v, inForce) && readAs(key, std::to_string(v).c_str(), out);
   }
 }
 
-bool get(Id id, const std::string& key, Value& out) {
+// The value a write compares with (`inForce` false: a param's override) or a read shows (true: its effective value).
+bool value(Id id, const std::string& key, Value& out, bool inForce) {
   bool ok;
   if (const NumAcc* a = numFor(id)) ok = intValue(a->get(), out);
   else if (const TextAcc* t = textFor(id)) ok = textValue(key, t->get(), out);
-  else ok = getOther(id, key, out);
+  else ok = getOther(id, key, out, inForce);
   if (!ok) return false;
   // A choice held as a number (the cache lifetime, the capability probe) reads with its name, as the page posts it.
   const os::Row* r = os::find(key);
   return !(r && r->kind == os::Kind::Choice && out.s.empty()) || readAs(key, std::to_string(out.i).c_str(), out);
 }
+
+bool get(Id id, const std::string& key, Value& out) { return value(id, key, out, false); }
+bool shown(Id id, const std::string& key, Value& out) { return value(id, key, out, true); }
 
 // ---- writes ----
 
@@ -286,6 +290,7 @@ os::Writer deviceWriter() {
   os::Writer w;
   w.get = get;
   w.set = set;
+  w.shown = shown;
   return w;
 }
 

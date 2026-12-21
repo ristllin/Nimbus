@@ -25,17 +25,21 @@ The table is `lib/core/src/orch_settings_table.cpp` (`nimbus/orch/settings_table
 assistant's `device.control` store each row through one writer (`src/agent/settings_apply.cpp`), and
 `tools/release_gate/test_settings_table_lint.py` fails a page field with no row, or a row the page does not take. A
 key in no row is refused. Keys are the web field names; where the assistant's older name differs it follows the
-slash, and both work. The assistant's `device.control` takes `{"type":"config","key":K,"value":V}` (or several keys as
+slash: the assistant may use either, the page posts only the first. The assistant's `device.control` takes `{"type":"config","key":K,"value":V}` (or several keys as
 fields); a key alone reads it, and the key `list` lists every setting with its values (`*` your message, `$` you
-confirm). A value outside its range or of the wrong kind is refused, never clamped, and nothing in the action is
-stored. The four spending figures keep E2-SPD1's path (docs/spend-ceiling.md).
+confirm). A value outside its range or of the wrong kind, or a key this caller may not change, refuses the whole
+action: nothing in it is stored. The money text rows take `budget` `provider:cents`, `rates` `provider:in:out:calls`
+(USD cents per million tokens and per 1,000 calls), `mrate` `provider:in:out:model` and `mrate2`
+`provider:in:out:cacheRead:cacheWrite5m:cacheWrite1h:model` (micro-USD per million tokens; a cache price 0 is the
+provider's usual share); the proposal states every figure it stores. The four spending figures keep E2-SPD1's path (docs/spend-ceiling.md).
 
 | Class | Settings | Why |
 |---|---|---|
-| Open | `profile` (battery mode), `clockSync`, `scrFlip`, `saverMin`, `lbRing`, `lbSaver` | comfort |
+| Open | `profile` (battery mode), `clockSync`, `scrFlip`, `lbRing` | comfort |
 | Open | `p_0`/`posture`, `p_1`/`ledBrightness`, `p_7` to `p_10`, `p_11`/`attnHoldMs`, `clr_<n>` (of those), `revert_overrides` | ring and attention tuning on the page (the heat cap holds) |
 | Open | `sfxVol`, `sfxLvlN`, `sfxLvlO`, `sfxTheme`, `theme` | sound and colors |
 | Your message | `devName`, `devTz`, `day_starts`/`dayStart` | the device's name (after a restart), routine times, where a day starts |
+| Your message | `saverMin`, `lbSaver` | 0 stops the screen resting; off keeps the battery mode on low battery (battery) |
 | Your message | `sleepOvr`, `brightOvr` | lift a battery or heat protection until the next restart; the reply says the risk |
 | Your message | `ttsOn`, `ttsVoice`, `ttsProv`, `sttProv` | speaking aloud, the voice, where voice goes (a provider with a key) |
 | Your message | `orchM_<provider>`, `subM_<provider>`, `subPrio`/`priority`, `custModel` | models and the sub-agent order (spend) |

@@ -79,7 +79,6 @@ CURATED_E2 = [
     "docs/led-ux.md",
     "docs/spend-ceiling.md",
     "docs/notifier-status-language.md",
-    "docs/settings-classes.md",  # E2-SET1: which settings the assistant can change (the table: pack: exclude)
 ]
 
 MAX_BODY = 3500  # target ceiling per section body (bytes, UTF-8)

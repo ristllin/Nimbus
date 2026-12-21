@@ -318,9 +318,9 @@ static void checkClass(const Row& r, int w, int held, const Value& low, const Va
   const bool loosening = held == 2 ? r.cls == Class::Confirm : loosens(r, held == 0 ? low : high, held == 1 ? low : high);
   const Run out = runJson(one(nameOf(r), sent), callerOf(w));
   const std::string msg = std::string(r.key) + " sent " + sent + " held " + std::to_string(held) + " for " + kWhoNames[w];
-  TEST_ASSERT_FALSE_MESSAGE(out.whole, msg.c_str());
   TEST_ASSERT_EQUAL_MESSAGE(1, (int)out.steps.size(), msg.c_str());
   const Verdict want = expected(r, w, loosening);
+  TEST_ASSERT_EQUAL_MESSAGE(want == Verdict::Refuse, out.whole, msg.c_str());   // a class refusal: the action whole
   TEST_ASSERT_EQUAL_MESSAGE(int(want), int(out.steps[0].verdict), msg.c_str());
   const bool moved = held == 2 || !(low.i == high.i && low.s == high.s);
   TEST_ASSERT_EQUAL_MESSAGE(want == Verdict::Apply && moved ? 1 : 0, (int)g.sets.size(), msg.c_str());

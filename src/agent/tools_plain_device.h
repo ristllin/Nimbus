@@ -98,6 +98,7 @@ struct SettingsControl {   // plain functions: no copy, nothing allocated
   bool (*propose)(const std::string& chat, const std::string& key, const std::string& value) = nullptr;
   // A change applied: the change record and one device line to the owner (E2-SPD1's noteAssistantChange).
   void (*applied)(const std::string& chat, const std::string& what) = nullptr;
+  bool (*outside)() = nullptr;   // the turn read outside content (plain::dispatchTainted): Your-message keys refuse
 };
 
 // What device_control reads at call time: the turn's unattended flag and chat, and the executors.
@@ -248,9 +249,21 @@ inline unsigned spendFigures(const ControlDeps* facts, ArduinoJson::JsonObjectCo
 namespace settingsctl {
 namespace st = nimbus::orch::settings;
 
+// The form a money text row takes (null for any other row).
+inline const char* format(const st::Row& r, const std::string& key) {
+  namespace tr = plain::texts::tool_results;
+  switch (r.check) {
+    case st::Check::ProviderCents: return tr::kSetFmtCents;
+    case st::Check::Rates:         return tr::kSetFmtRates;
+    case st::Check::ModelRate:     return key == "mrate2" ? tr::kSetFmtRate2 : tr::kSetFmtRate;
+    default:                       return nullptr;
+  }
+}
+
 // The values a row takes, from the table itself: "0-100", "true or false", "dark|calm|full", "text up to 24".
 inline std::string range(const st::Row& r, const std::string& key) {
   namespace tr = plain::texts::tool_results;
+  if (const char* f = format(r, key)) return f;
   int32_t lo = 0, hi = 0;
   st::rangeOf(r, key, lo, hi);
   switch (r.kind) {
@@ -278,7 +291,9 @@ inline std::string refusalWords(const st::Step& s) {
     case R::Unknown: return tr::kSetNotSetting;
     case R::Never:   return s.why == st::Why::NoPage ? std::string(tr::kSetNoPage)
                                                      : std::string(tr::kSetPageOnly) + whyWords(s.why) + ")";
-    case R::Fit:     return tr::kSetTakes + (s.fault == st::Fault::Check ? std::string(tr::kSetValid) : range(*s.row, s.key)) + ")";
+    case R::Fit:
+      return tr::kSetTakes + (s.fault == st::Fault::Check && !format(*s.row, s.key) ? std::string(tr::kSetValid)
+                                                                                    : range(*s.row, s.key)) + ")";
     case R::Mixed:   return tr::kSetAlone;
     case R::Spoken:  return tr::kSetSpoken;
     case R::Unattended:
@@ -300,7 +315,10 @@ inline std::string list() {
   std::string out = plain::texts::tool_results::kSetList;
   for (size_t i = 0; i < n; ++i) {
     const st::Row& r = rows[i];
-    out += (i ? ", " : "") + std::string(st::knownName(r)) + (r.flags & st::kPrefix ? plain::texts::tool_results::kSetProvider : "") +
+    const char* suffix = !(r.flags & st::kPrefix)      ? ""
+                         : r.id == st::Id::ParamClear ? plain::texts::tool_results::kSetParamNo
+                                                      : plain::texts::tool_results::kSetProvider;
+    out += (i ? ", " : "") + std::string(st::knownName(r)) + suffix +
            ' ' + range(r, r.key) +
            (r.cls == st::Class::Attended ? "*" : r.cls == st::Class::Confirm ? "$" : "");
   }
@@ -320,7 +338,8 @@ inline nimbus::orch::ToolResult read(const std::string& key, const SettingsContr
   }
   const std::string wkey = (s.row->flags & st::kPrefix) ? key : std::string(s.row->key);
   st::Value v;
-  const bool known = c.writer.get && c.writer.get(s.row->id, wkey, v);
+  const auto shown = c.writer.shown ? c.writer.shown : c.writer.get;   // a param's effective value
+  const bool known = shown && shown(s.row->id, wkey, v);
   return nimbus::orch::ToolResult::ok(key + (known ? " " + valueWords(*s.row, v) : std::string()) + " (" +
                                       range(*s.row, wkey) + ")");
 }
@@ -336,7 +355,9 @@ inline std::string line(const st::Step& s, const std::string& chat, const Settin
   // Not stored (the store refused it, or the device's own check: a model its provider does not list, a voice provider
   // with no key, a price for a model the Prices table does not show): the page says why; the tool names the key.
   if (s.outcome == st::Outcome::NotSaved) return tr::kControlNotApplied + s.key;
-  if (s.outcome == st::Outcome::Applied && c.applied) c.applied(chat, st::changeRecord(*s.row, s.key, s.value));
+  // An action (a clock sync, the Tune page's revert) holds no value to change: done, never recorded or told.
+  const bool action = s.row->id == st::Id::ClockSync || s.row->id == st::Id::RevertOverrides;
+  if (s.outcome == st::Outcome::Applied && c.applied && !action) c.applied(chat, st::changeRecord(*s.row, s.key, s.value));
   std::string out = tr::kControlApplied + s.key + ' ' + valueWords(*s.row, s.value);
   if ((s.row->flags & st::kRisk) && s.value.i) out += s.row->id == st::Id::SleepOvr ? tr::kSetRiskSleep : tr::kSetRiskBright;
   if (s.row->id == st::Id::DevName) out += tr::kSetRestart;
@@ -351,6 +372,7 @@ inline st::Caller caller(const nimbus::orch::Principal& who, bool unattended, co
   k.unattended = unattended;
   k.group = !chat.empty() && chat[0] == '-';
   k.voice = chat == "voice" || (c.spoken && c.spoken(chat));
+  k.outside = c.outside && c.outside();
   k.chat = chat;
   return k;
 }
@@ -363,10 +385,15 @@ inline nimbus::orch::ToolResult settingsControl(ArduinoJson::JsonObjectConst cfg
                                                 const std::string& chat, const SettingsControl& c) {
   namespace st = nimbus::orch::settings;
   namespace tr = plain::texts::tool_results;
-  if (cfg[kKnobKey].is<const char*>() && cfg[kKnobValue].isNull() && cfg.size() == (typed ? 2u : 1u))
-    return settingsctl::read(cfg[kKnobKey].as<const char*>(), c);
+  const st::Caller k = settingsctl::caller(who, unattended, chat, c);
+  if (cfg[kKnobKey].is<const char*>() && cfg[kKnobValue].isNull() && cfg.size() == (typed ? 2u : 1u)) {
+    // A read or the list: the owner's own chat only (a group sees no setting's value; a voice note may read).
+    const std::string key = cfg[kKnobKey].as<const char*>();
+    if (!k.owner || k.group) return nimbus::orch::ToolResult::fail(tr::kControlNotApplied + key + tr::kSetOwnerChat);
+    return settingsctl::read(key, c);
+  }
   st::Run run;
-  st::run(cfg, settingsctl::caller(who, unattended, chat, c), c.writer, run);
+  st::run(cfg, k, c.writer, run);
   std::string out;
   for (const st::Step& s : run.steps) {
     if (!out.empty()) out += '\n';

@@ -15,9 +15,10 @@ nimbus::orch::settings::Writer deviceWriter();
 // The rows whose value lives in the main task's config (battery mode, the ring and attention params, the theme) or
 // whose effect the main task applies (screen flip, screen rest, the low-battery light, the clock sync): defined where
 // that config lives (the web surface's staged edits, drained on the main task). stageMain stores or stages `v` for
-// `key` (false: not stored); mainValue reads the value in force (false: none to compare).
+// `key` (false: not stored); mainValue reads the value to compare with (a param's override: none when not pinned), or
+// with `inForce` the value in force (a param's effective value).
 bool stageMain(nimbus::orch::settings::Id id, const std::string& key, int32_t v);
-bool mainValue(nimbus::orch::settings::Id id, const std::string& key, int32_t& out);
+bool mainValue(nimbus::orch::settings::Id id, const std::string& key, int32_t& out, bool inForce);
 
 // A You-confirm setting the owner confirmed (/budget confirm, src/agent/budget_command.cpp): `text` as the page posts
 // it, read and stored by the table's rules. False when it does not read or did not store.

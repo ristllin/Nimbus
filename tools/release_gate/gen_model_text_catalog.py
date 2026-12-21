@@ -311,8 +311,9 @@ E2_CEILINGS = {
     # (which of a message's photos ride in the request, PC-0590), on top of the connector refusal (E2-C8, PC-0586);
     # each is shown only when its case occurs.
     # Ruling of 21 Dec 2026 (lane E2-SET1, within the +1,000 B it allowed): moved by exactly the words device_control's
-    # settings add (the refusal of each class and reason, the list's words, the two risk notes, PC-0690).
-    "tool_results": 12916,
+    # settings add (the refusal of each class and reason, the list's words, the two risk notes, PC-0690; the money text
+    # rows' forms and the clr_ row's number, PC-0692).
+    "tool_results": 13168,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

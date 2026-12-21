@@ -40,9 +40,7 @@ const Row kRows[] = {
     {"profile", 0, 2, Id::Profile, K::Choice, C::Open, Ck::None, T::Every, 0},
     {"clockSync", 1, 1, Id::ClockSync, K::Bool, C::Open, Ck::None, T::Every, 0},
     {"scrFlip", 0, 1, Id::ScrFlip, K::Bool, C::Open, Ck::None, T::Every, 0},
-    {"saverMin", 0, 1440, Id::SaverMin, K::Int, C::Open, Ck::None, T::Every, 0},
     {"lbRing", 0, 1, Id::LbRing, K::Bool, C::Open, Ck::None, T::Every, 0},
-    {"lbSaver", 0, 1, Id::LbSaver, K::Bool, C::Open, Ck::None, T::Every, 0},
     {"p_0", 0, 2, Id::Param, K::Choice, C::Open, Ck::None, T::Every, 0},
     {"p_1", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
     // p_2 to p_6 (ring rate, the attention LED's index, hue, motion and period) are the device menu's only: kNever.
@@ -59,6 +57,8 @@ const Row kRows[] = {
     {"sfxTheme", 0, 0, Id::SfxTheme, K::Choice, C::Open, Ck::None, T::Every, kNames},
     {"theme", 1, 16, Id::Theme, K::Text, C::Open, Ck::Theme, T::Every, 0},
     // ---- Attended: the owner writing now ----
+    {"saverMin", 0, 1440, Id::SaverMin, K::Int, C::Attended, Ck::None, T::Every, 0},   // 0: the screen never rests
+    {"lbSaver", 0, 1, Id::LbSaver, K::Bool, C::Attended, Ck::None, T::Every, 0},       // off: no Dark on low battery
     {"devName", 0, 24, Id::DevName, K::Text, C::Attended, Ck::DevName, T::Every, 0},
     {"devTz", 0, (int32_t)kDevTzMax, Id::DevTz, K::Text, C::Attended, Ck::Tz, T::Every, 0},
     {day::kSettingKey, 0, 5, Id::DayStart, K::Text, C::Attended, Ck::DayStart, T::Every, 0},
@@ -405,12 +405,20 @@ std::string perMillion(uint64_t in, uint64_t out) {
   return formatUsd(in) + " in and " + formatUsd(out) + " out per million tokens";
 }
 
-// The figure the owner confirms: input and output per million tokens (the cache prices ride along unstated).
+// A cache price per million tokens; 0 is the provider's usual share of the input price.
+std::string cachePrice(uint32_t micro) { return micro ? formatUsd(micro) : std::string("the usual share"); }
+
+// Every figure the write stores: input and output per million tokens, and with mrate2 the three cache prices (mrate
+// keeps the cache prices the model has).
 bool modelRateWords(const std::string& key, const std::string& value, std::string& what, std::string& to) {
   ModelRateField f;
-  if (!parseModelRateField(value, f, key == "mrate2")) return false;
+  const bool cache = key == "mrate2";
+  if (!parseModelRateField(value, f, cache)) return false;
   what = "the price of " + f.model + " (" + f.prov + ")";
   to = perMillion(f.microIn, f.microOut);
+  if (cache)
+    to += ", cache read " + cachePrice(f.microCacheR) + ", cache write " + cachePrice(f.microCacheW5m) +
+          " (5 minutes) and " + cachePrice(f.microCacheW1h) + " (1 hour)";
   return true;
 }
 
@@ -422,7 +430,7 @@ bool confirmWords(const std::string& key, const std::string& value, std::string&
   if (key == "mrate" || key == "mrate2") return modelRateWords(key, value, what, to);
   if (key == "rates" && parseProviderRates(value, prov, in, out, calls)) {
     what = "the price of other " + prov + " models";
-    to = perMillion(in * 10000ULL, out * 10000ULL);
+    to = perMillion(in * 10000ULL, out * 10000ULL) + " and " + formatUsd(calls * 10000ULL) + " per 1,000 calls";
     return true;
   }
   int32_t s = 0;
@@ -446,17 +454,23 @@ std::string valueText(const Row& r, const Value& v) {
   return std::to_string(v.i);
 }
 
+namespace {
+bool openRow(const char* key) {
+  const Row* r = find(key);
+  return r && r->cls == C::Open;
+}
+}  // namespace
+
+// Every field the tool reads: the keyed form's key (a read when it has no value) and every other field beside it,
+// which the tool keeps (knobForm), so one Your-message field beside an Open key makes the action not ambient.
 bool allOpen(ArduinoJson::JsonObjectConst cfg) {
-  if (cfg["key"].is<const char*>()) {
-    if (cfg["value"].isNull()) return true;   // a read
-    const Row* r = find(cfg["key"].as<const char*>());
-    return r && r->cls == C::Open;
-  }
-  bool any = false;
+  const bool keyed = cfg["key"].is<const char*>();
+  bool any = keyed;
+  if (keyed && !cfg["value"].isNull() && !openRow(cfg["key"].as<const char*>())) return false;
   for (ArduinoJson::JsonPairConst kv : cfg) {
-    if (std::strcmp(kv.key().c_str(), "type") == 0) continue;
-    const Row* r = find(kv.key().c_str());
-    if (!r || r->cls != C::Open) return false;
+    const char* k = kv.key().c_str();
+    if (!std::strcmp(k, "type") || (keyed && (!std::strcmp(k, "key") || !std::strcmp(k, "value")))) continue;
+    if (!openRow(k)) return false;
     any = true;
   }
   return any;
@@ -483,6 +497,12 @@ Verdict decide(const Row& r, const Caller& c, bool loosening, Refusal& why) {
   return r.cls == C::Confirm && loosening ? Verdict::Propose : Verdict::Apply;
 }
 
+bool paramValue(const nimbus::Config& c, int param, bool inForce, int32_t& out) {
+  if (param < 0 || param >= kParamCount || !(inForce || c.hasOverride((Param)param))) return false;
+  out = c.effective((Param)param);   // an override is the value in force
+  return true;
+}
+
 Outcome write(const Row& r, const std::string& key, const Value& v, const Writer& w, std::string& err) {
   Value now;
   if (w.get && w.get(r.id, key, now) && sameValue(r, now, v)) return Outcome::Unchanged;
@@ -505,9 +525,14 @@ void checked(Step& s, const std::string& key, ArduinoJson::JsonVariantConst v) {
 }
 
 // A Confirm row beside any other key, or two names of one row: the action is refused as a whole.
+// One setting named twice (a row and its alias); a prefix row's keys are different settings (orchM_openai, orchM_mistral).
+bool sameSetting(const Step& a, const Step& b) {
+  return a.row == b.row && (!(a.row->flags & kPrefix) || a.key == b.key);
+}
+
 bool mixed(const Steps& steps, size_t i) {
   for (size_t j = 0; j < steps.n; ++j)
-    if (j != i && (steps.at[i].row->cls == C::Confirm || steps.at[j].row == steps.at[i].row)) return true;
+    if (j != i && (steps.at[i].row->cls == C::Confirm || sameSetting(steps.at[j], steps.at[i]))) return true;
   return false;
 }
 
@@ -523,14 +548,12 @@ bool keepWholeRefusals(Steps& steps) {
   return true;
 }
 
-void runStep(Step& s, const Caller& c, const Writer& w) {
+void decideStep(Step& s, const Caller& c, const Writer& w) {
   const Row& r = *s.row;
-  const std::string key = writerKey(r, s.key);
   Value now;
   // The value in force decides a tightening; none known (a fresh device that cannot say) is a loosening: confirm.
-  const bool known = w.get && w.get(r.id, key, now);
+  const bool known = w.get && w.get(r.id, writerKey(r, s.key), now);
   s.verdict = decide(r, c, known ? loosens(r, now, s.value) : r.cls == C::Confirm, s.refusal);
-  if (s.verdict == Verdict::Apply) s.outcome = write(r, key, s.value, w, s.err);
 }
 
 }  // namespace
@@ -549,7 +572,14 @@ void run(ArduinoJson::JsonObjectConst cfg, const Caller& c, const Writer& w, Run
   }
   out.whole = steps.empty() || keepWholeRefusals(steps);
   if (out.whole) return;
-  for (size_t i = 0; i < steps.n; ++i) runStep(steps.at[i], c, w);
+  // Every key decided before any write: one refused for this caller refuses the action whole (all or nothing).
+  for (size_t i = 0; i < steps.n; ++i) decideStep(steps.at[i], c, w);
+  out.whole = keepWholeRefusals(steps);
+  if (out.whole) return;
+  for (size_t i = 0; i < steps.n; ++i) {
+    Step& s = steps.at[i];
+    if (s.verdict == Verdict::Apply) s.outcome = write(*s.row, writerKey(*s.row, s.key), s.value, w, s.err);
+  }
 }
 
 }  // namespace settings

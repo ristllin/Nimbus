@@ -26,7 +26,9 @@ std::vector<std::string> written;           // the slots the last call wrote
 std::vector<std::string> staged;            // the main task's staged settings
 bool keyed = true;                          // a voice provider has a key
 bool full = false;                          // every store write is refused (a full NVS)
+nimbus::Config cfg;                         // the main task's config: the battery mode's presets and the overrides
 void reset() {
+  cfg = nimbus::Config();
   slots.clear();
   written.clear();
   staged.clear();
@@ -107,10 +109,15 @@ nimbus::orch::tx::EngineSettings e2Settings() {
 bool setE2Setting(const String& field, int32_t v) { return fake::put(field.c_str(), std::to_string(v)); }
 std::string editableModels(const String&) { return "gpt-x,gpt-y"; }
 nimbus::orch::RateEdit setModelRate(const String& p, const char* model, const nimbus::orch::ModelRate& price, bool) {
-  return fake::put("mrate:" + p.std() + ":" + model, std::to_string(price.microIn)) ? nimbus::orch::RateEdit::Ok
-                                                                                    : nimbus::orch::RateEdit::WriteFailed;
+  // Every figure stored (a confirmed proposal must store what it showed, and no other figure).
+  const std::string all = std::to_string(price.microIn) + ":" + std::to_string(price.microOut) + ":" +
+                          std::to_string(price.microCacheR) + ":" + std::to_string(price.microCacheW5m) + ":" +
+                          std::to_string(price.microCacheW1h);
+  return fake::put("mrate:" + p.std() + ":" + model, all) ? nimbus::orch::RateEdit::Ok : nimbus::orch::RateEdit::WriteFailed;
 }
-bool setProviderRates(const String& p, uint32_t in, uint32_t, uint32_t) { return fake::put("rates:" + p.std(), std::to_string(in)); }
+bool setProviderRates(const String& p, uint32_t in, uint32_t out, uint32_t calls) {
+  return fake::put("rates:" + p.std(), std::to_string(in) + ":" + std::to_string(out) + ":" + std::to_string(calls));
+}
 nimbus::orch::SelectableSources modelSources(const String&, std::string&) {
   nimbus::orch::SelectableSources s;
   s.coldStart = "gpt-x,gpt-y";
@@ -139,12 +146,17 @@ void stageWebMutation(const String& json) { fake::staged.push_back(json.c_str())
 }  // namespace loops
 namespace settings {
 // The main task's config (the web surface's staging, src/net/webui.cpp): what was staged is what is in force.
-bool stageMain(nimbus::orch::settings::Id, const std::string& key, int32_t v) {
+bool stageMain(nimbus::orch::settings::Id id, const std::string& key, int32_t v) {
   fake::staged.push_back(key);
-  return fake::put("main:" + key, std::to_string(v));
+  if (!fake::put("main:" + key, std::to_string(v))) return false;
+  if (id == nimbus::orch::settings::Id::Param) fake::cfg.setOverride((nimbus::Param)std::atoi(key.c_str() + 2), v);
+  return true;
 }
-bool mainValue(nimbus::orch::settings::Id id, const std::string& key, int32_t& out) {
-  if (id != nimbus::orch::settings::Id::Param && id != nimbus::orch::settings::Id::Profile) return false;
+// As src/net/webui.cpp reads it: a param through os::paramValue over the config, the battery mode from its slot.
+bool mainValue(nimbus::orch::settings::Id id, const std::string& key, int32_t& out, bool inForce) {
+  if (id == nimbus::orch::settings::Id::Param)
+    return nimbus::orch::settings::paramValue(fake::cfg, std::atoi(key.c_str() + 2), inForce, out);
+  if (id != nimbus::orch::settings::Id::Profile) return false;
   const auto it = fake::slots.find("main:" + key);
   if (it == fake::slots.end()) return false;
   out = std::atoi(it->second.c_str());
@@ -321,10 +333,49 @@ static void test_a_fresh_device_reads_defaults_and_takes_the_first_change() {
   TEST_ASSERT_EQUAL_STRING("120", agent::settings::currentText("loopDeadline").c_str());
 }
 
+// The Tune page's Set (and the assistant's) with the very value the battery mode gives: the override is still made,
+// so a later battery-mode change keeps it (the page always pinned it); a read still shows the value in force.
+static void test_a_param_set_to_its_preset_value_is_pinned() {
+  const st::Writer w = agent::settings::deviceWriter();
+  fake::cfg.setProfile(nimbus::ProfileId::Balanced);
+  const int32_t preset = fake::cfg.effective(nimbus::Param::RingBrightness);
+  fake::cfg.setProfile(nimbus::ProfileId::Desk);
+  TEST_ASSERT_NOT_EQUAL(preset, fake::cfg.effective(nimbus::Param::RingBrightness));   // the presets differ
+  fake::cfg.setProfile(nimbus::ProfileId::Balanced);
+  st::Value v, shown;
+  v.i = preset;
+  std::string err;
+  TEST_ASSERT_TRUE(w.shown(st::Id::Param, "p_1", shown));   // the value in force, read before any pin
+  TEST_ASSERT_EQUAL(preset, shown.i);
+  TEST_ASSERT_EQUAL(int(st::Outcome::Applied), int(st::write(*st::find("p_1"), "p_1", v, w, err)));
+  TEST_ASSERT_TRUE(fake::cfg.hasOverride(nimbus::Param::RingBrightness));
+  fake::cfg.setProfile(nimbus::ProfileId::Desk);
+  TEST_ASSERT_EQUAL(preset, fake::cfg.effective(nimbus::Param::RingBrightness));   // kept across the battery mode
+  TEST_ASSERT_EQUAL(int(st::Outcome::Unchanged), int(st::write(*st::find("p_1"), "p_1", v, w, err)));   // pinned
+}
+
+// A confirmed price stores exactly the figures its proposal showed (confirmWords reads the same text): every cache
+// price of mrate2, the per-1,000-calls price of rates.
+static void test_a_confirmed_price_stores_exactly_the_shown_figures() {
+  const std::string m2 = "openai:3000000:15000000:300000:3750000:6000000:gpt-x";
+  std::string what, to;
+  TEST_ASSERT_TRUE(st::confirmWords("mrate2", m2, what, to));
+  TEST_ASSERT_TRUE(agent::settings::applyConfirmed("mrate2", m2));
+  TEST_ASSERT_EQUAL_STRING("3000000:15000000:300000:3750000:6000000", fake::get("mrate:openai:gpt-x").c_str());
+  for (const char* shown : {"$3.00 in", "$15.00 out", "cache read $0.30", "cache write $3.75", "$6.00 (1 hour)"})
+    TEST_ASSERT_TRUE_MESSAGE(to.find(shown) != std::string::npos, (std::string(shown) + " not in: " + to).c_str());
+  TEST_ASSERT_TRUE(st::confirmWords("rates", "openai:300:1500:10", what, to));
+  TEST_ASSERT_TRUE(agent::settings::applyConfirmed("rates", "openai:300:1500:10"));
+  TEST_ASSERT_EQUAL_STRING("300:1500:10", fake::get("rates:openai").c_str());
+  TEST_ASSERT_TRUE_MESSAGE(to.find("$0.10 per 1,000 calls") != std::string::npos, to.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_row_has_one_setter_and_reads_back_what_it_stored);
   RUN_TEST(test_a_refused_write_stores_nothing);
   RUN_TEST(test_a_fresh_device_reads_defaults_and_takes_the_first_change);
+  RUN_TEST(test_a_param_set_to_its_preset_value_is_pinned);
+  RUN_TEST(test_a_confirmed_price_stores_exactly_the_shown_figures);
   return UNITY_END();
 }

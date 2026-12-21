@@ -16,6 +16,7 @@
 
 #include "device_log_tool.h"           // devicelog::run - device.log
 #include "nimbus/harness/plain/head_slot.h"   // kHeadSlots - the switch follows the slots (E2-R8a)
+#include "nimbus/harness/plain/rails.h"   // dispatchTainted - the turn read outside content (E2-SET1)
 #include "nimbus/orch/models_tool.h"   // registerModelsTool - models.list on a private registry
 #include "orchestrator.h"              // fillDeviceApplyDeps, inScheduledTurn, currentChat, turnInFlight
 #include "budget_command.h"            // changeAllowed, proposeFromAssistant, noteAssistantChange (E2-SPD1)
@@ -121,6 +122,7 @@ void registerPlainDevice(nimbus::orch::ToolRegistry& reg) {
     return budget::proposeSetting(String(chat.c_str()), key, value);
   };
   c.settings.applied = c.spend.applied;
+  c.settings.outside = [] { return plain::dispatchTainted(); };
   plaindevice::registerDeviceFamilies(reg, h, c);
 }
 
