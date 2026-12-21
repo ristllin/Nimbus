@@ -106,7 +106,8 @@ inline void test_a_404_on_a_file_id_uploads_it_again_and_keeps_the_model() {
   c.b->advance(60);
   const std::string first = c.ids[refOf(0)];
   const size_t before = c.b->model.requests().size();
-  TXB_OK(c.turnWith("again", out, {}, {sp::httpError(404, errBody("not_found_error", ("File not found: " + first).c_str())), sp::say("here")}));
+  // The status and the type only (a message that names a file would be read as a refused file field by the markers).
+  TXB_OK(c.turnWith("again", out, {}, {sp::httpError(404, errBody("not_found_error", "Not found.")), sp::say("here")}));
   TEST_ASSERT_EQUAL(before + 2, c.b->model.requests().size());
   TEST_ASSERT_TRUE(out.delivered);
   TEST_ASSERT_FALSE_MESSAGE(out.modelUnusable, "a 404 for a file id marked the head model unusable");
@@ -114,7 +115,7 @@ inline void test_a_404_on_a_file_id_uploads_it_again_and_keeps_the_model() {
   expectForm(c, c.last(), 0, Form::Id, "after a 404");
   // A 404 on a request with no file id still marks the model, as before.
   Chat d(Opts{Wire::AnthropicInline});
-  TXB_OK(d.turnWith("hello", out, {}, {sp::httpError(404, errBody("not_found_error", "model: claude-x"))}));
+  TXB_OK(d.turnWith("hello", out, {}, {sp::httpError(404, errBody("not_found_error", "Not found."))}));
   TEST_ASSERT_TRUE_MESSAGE(out.modelUnusable, "a 404 with no file id no longer marks an unknown model");
 }
 
