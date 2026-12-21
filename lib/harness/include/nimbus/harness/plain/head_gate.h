@@ -57,8 +57,7 @@ struct MessageGateDeps {
   std::function<std::string(const std::string& chat, const std::string& text)> inbound;
   // The provider's own monthly limit is reached (engine 1's overBudget). Null: no limit.
   std::function<bool(const std::string& provider)> overBudget;
-  // E2-CFIX3: where `chat` stands under a dollar limit (LimitChat). Null: a member's chat with no notice.
-  std::function<LimitChat(const std::string& chat)> limitChat;
+  LimitChatFn limitChat;   // E2-CFIX3: where `chat` stands under a dollar limit. Null: limitChatOr
   // Lane E2-PARK1: is a fall-back open for the held head, under the owner's rules for `cls` (the device: its
   // fallbacksFor, empty with mid-turn fail-over off)? Null: none, the gate holds as before.
   std::function<bool(nimbus::orch::ErrorClass cls)> standIn;
@@ -83,6 +82,23 @@ inline std::string providerLabelOf(const std::string& slug) {
 // The service in a person's sentence, always mid-sentence: "the AI service (Anthropic)" (the owner's copy pass of
 // 15 Dec 2026, lane E2-COPYA: the role first, the company second).
 inline std::string servicePhrase(const std::string& slug) { return "the AI service (" + providerLabelOf(slug) + ")"; }
+
+// ---- lane E2-FIX610 (ruling 429): the one choice of words for the state of the owner's accounts --------------------
+// Whose chat it is (the device's LimitChatFn). `telegramOwner`: the owner's Telegram chat ("": none paired). The freeze
+// notice reaches it and the web page (main.cpp spendNoticePump); voice and serial are the owner's too, with no notice.
+inline LimitChat chatOnDevice(const std::string& chat, const std::string& telegramOwner) {
+  LimitChat c;
+  c.notice = chat == "web" || (!chat.empty() && chat == telegramOwner);
+  c.owner = c.notice || chat == "voice" || chat == "serial";
+  return c;
+}
+
+// A key, a credit, a cap or a limit is the owner's to know and to change. `owner`: the chat is his (LimitChat::owner:
+// his Telegram chat, the web page, voice, serial); every other chat (a member, a group, a second admin) is told the one
+// neutral line: no cause, no amount, no step of his. Every line below, and the device's own, passes here.
+inline std::string accountWords(bool owner, const std::string& ownersWords) {
+  return owner || ownersWords.empty() ? ownersWords : nimbus::orch::frozenReplyTextOther();
+}
 
 // The line for an owner turn the per-provider budget gate stopped (engine 1's gate, engine.cpp). The reset date is
 // not known here (E2-COPYA deferred row turn:over_budget), so the line names none.
@@ -241,18 +257,55 @@ inline std::string parkedNotice(const std::string& provider, const std::string& 
   return line;
 }
 
+// What stops every request for all providers: no key for the picked service, or the overall cap that holds now.
+enum class AccountStop : uint8_t { None = 0, NoKey, DayCap, MonthCap, kCount };
+inline AccountStop overallCap() {   // lane E2-SPD1: the rule that stops paid calls now (the gate just decided it)
+  return nimbus::orch::spendStop() == nimbus::orch::SpendStop::Day ? AccountStop::DayCap : AccountStop::MonthCap;
+}
+// The service is not named: the no-key line is shared by two tasks and built once (E2-COPYA deferred row turn:no_key).
+inline std::string accountStopLine(AccountStop s, bool owner) {
+  switch (s) {
+    case AccountStop::NoKey:
+      return accountWords(owner, "There's no access key for the AI service picked on this device. Add one on the device's "
+                                 "web page under Assistant > Models.");
+    case AccountStop::DayCap: return accountWords(owner, nimbus::orch::dayStopLine());
+    case AccountStop::MonthCap:
+      return accountWords(owner, "Not answered: this month's spending limit is reached. Raise it on the device's web page "
+                                 "under Assistant > Usage.");
+    case AccountStop::None:
+    case AccountStop::kCount: break;
+  }
+  return std::string();
+}
+
 // A paused provider's line (the owner's copy pass, E2-COPYA): the overall monthly limit, or the one the owner set for
 // this service; a pause of his own.
 inline std::string pausedLine(const std::string& provider, uint8_t paused) {
   namespace orch = nimbus::orch;
   const std::string usage = " Raise it on the device's web page under Assistant > Usage.";
-  if ((paused & orch::kPauseSpendCeiling) && orch::spendStop() == orch::SpendStop::Day)   // E2-SPD1
-    return orch::dayStopLine();
-  if (paused & orch::kPauseSpendCeiling) return "Not answered: this month's spending limit is reached." + usage;
+  if (paused & orch::kPauseSpendCeiling) return accountStopLine(overallCap(), /*owner=*/true);
   if (paused & orch::kPauseProviderLimit)
     return "Not answered: the monthly limit you set for " + servicePhrase(provider) + " is reached." + usage;
   return "Not answered: " + servicePhrase(provider) +
          " is paused. Resume it on the device's web page under Assistant > Usage.";
+}
+
+// The park's short answer for a person's message after the episode's notice. The short answers name no cause the notice
+// did not know (the one cause decision, refusalWordsFor): a key the person must replace, a key or a model (a 403 the
+// device cannot tell apart after a restart), a model or account the provider refuses, else the billing short answer,
+// which is neutral for every billing and routed cause.
+inline std::string parkedShortLine(const std::string& provider, nimbus::orch::RefusalWords words) {
+  namespace orch = nimbus::orch;
+  switch (words) {
+    case orch::RefusalWords::Model:
+      return fillLine("Not answered: @ still refuses the AI model picked on this device, or this account. Pick another "
+                      "model#, or check the account on their website.",
+                      servicePhrase(provider));
+    case orch::RefusalWords::KeyOrModel: return orch::keyOrModelShortAnswer(servicePhrase(provider));
+    case orch::RefusalWords::Key: return orch::keyShortAnswer(servicePhrase(provider));
+    default: break;
+  }
+  return orch::billingShortAnswer(servicePhrase(provider), orch::providerPark().recheckInMs(provider.c_str()));
 }
 
 // Engine 1's words for a turn the park closed with no request (engine.cpp deliverParkedRefusal over
@@ -265,7 +318,8 @@ inline std::string parkedLine(const std::string& provider, const nimbus::orch::P
                               const HeldChat& at, std::string* kept = nullptr) {
   namespace orch = nimbus::orch;
   const std::string label = providerLabelOf(provider);
-  if (v.paused) return pausedLine(provider, v.paused);
+  if (v.paused) return accountWords(at.owner, pausedLine(provider, v.paused));
+  if (!at.owner && !personWrote) return std::string();   // the episode's notice is the owner's
   const orch::ParkCause cause = orch::providerPark().causeOf(provider.c_str());
   const bool own = !heldWords(provider, label, at.nowMs).empty();   // R6, R12: engine 2's own case
   const bool key = v.kind == orch::ParkKind::Auth && cause == orch::ParkCause::Unspecified && !own;
@@ -275,21 +329,8 @@ inline std::string parkedLine(const std::string& provider, const nimbus::orch::P
                : std::string();
   if (at.owner && orch::providerPark().noticeDue(provider.c_str())) return parkedNotice(provider, label, key, kept);
   if (!shortTold().due(provider, at.chat, at.nowMs)) return std::string();
-  if (!at.owner) return orch::frozenReplyTextOther();
-  // The short answers name no cause the notice did not know (the one cause decision, refusalWordsFor): a key the
-  // person must replace, a key or a model (a 403 the device cannot tell apart after a restart), a model or account
-  // the provider refuses, else the billing short answer, which is neutral for every billing and routed cause.
   const bool modelOnly = own && heldReasons().of(provider, v.httpStatus).modelOnly;
-  switch (orch::refusalWordsFor(v.kind, cause, v.httpStatus, modelOnly)) {
-    case orch::RefusalWords::Model:
-      return fillLine("Not answered: @ still refuses the AI model picked on this device, or this account. Pick another "
-                      "model#, or check the account on their website.",
-                      servicePhrase(provider));
-    case orch::RefusalWords::KeyOrModel: return orch::keyOrModelShortAnswer(servicePhrase(provider));
-    case orch::RefusalWords::Key: return orch::keyShortAnswer(servicePhrase(provider));
-    default: break;
-  }
-  return orch::billingShortAnswer(servicePhrase(provider), orch::providerPark().recheckInMs(provider.c_str()));
+  return accountWords(at.owner, parkedShortLine(provider, orch::refusalWordsFor(v.kind, cause, v.httpStatus, modelOnly)));
 }
 
 // E2-CFIX3: the chats told under a provider's own dollar limit, each once per pause (RAM: a restart tells each
@@ -333,21 +374,20 @@ inline bool pausedByLimit(const std::string& provider) {
 
 // The line for a message the provider's own dollar limit leaves unanswered, once per chat per pause: the
 // owner's short pause line (E2-CFIX1), or for any other chat the neutral line the overall ceiling gives
-// members (spend::frozenReplyFor). A token or call budget keeps engine 1's line.
+// members (accountWords). A token or call budget keeps engine 1's line, for the owner.
 inline std::string limitLine(const std::string& provider, const std::string& chat, const LimitChat& where,
                              bool personWrote) {
   namespace orch = nimbus::orch;
-  if (!pausedByLimit(provider)) return overBudgetLine(provider);
+  if (!pausedByLimit(provider)) return accountWords(where.owner, overBudgetLine(provider));
   if (!personWrote || !limitTold().due(provider, chat)) return std::string();
-  if (!where.owner) return orch::frozenReplyTextOther();
-  return pausedLine(provider, orch::kPauseProviderLimit);
+  return accountWords(where.owner, pausedLine(provider, orch::kPauseProviderLimit));
 }
 
 // The line of a turn the limit stopped before its next request (EngineDeps::paidHeld gave `line`): where the
 // freeze notice lands it is the pause's one line, so the turn adds none; any other chat is told here, once.
 inline std::string limitTurnLine(const std::string& provider, const std::string& chat, const LimitChat& where,
                                  const std::string& line) {
-  if (!pausedByLimit(provider)) return line;
+  if (!pausedByLimit(provider)) return accountWords(where.owner, line);
   if (where.notice) return std::string();
   return limitLine(provider, chat, where, /*personWrote=*/true);
 }
@@ -402,7 +442,7 @@ inline MessageGate gateMessage(const MessageGateDeps& d, const std::string& chat
   if (d.overBudget && d.overBudget(d.provider)) {
     g.verdict = GateVerdict::Held;
     g.why = "limit";
-    g.line = limitLine(d.provider, chat, d.limitChat ? d.limitChat(chat) : LimitChat{}, personWrote);
+    g.line = limitLine(d.provider, chat, limitChatOr(d.limitChat, chat), personWrote);
     return g;
   }
   const orch::ParkVerdict v = orch::providerPark().available(d.provider.c_str(), orch::PaidSeam::Chat, fp, now);
@@ -410,7 +450,7 @@ inline MessageGate gateMessage(const MessageGateDeps& d, const std::string& chat
   if (v.open) return g;
   g.verdict = GateVerdict::Held;
   g.why = v.paused ? "paused" : "parked";
-  g.line = parkedLine(d.provider, v, personWrote, HeldChat{chat, !d.limitChat || d.limitChat(chat).owner, now},
+  g.line = parkedLine(d.provider, v, personWrote, HeldChat{chat, limitChatOr(d.limitChat, chat).owner, now},
                       &g.kept);
   return g;
 }

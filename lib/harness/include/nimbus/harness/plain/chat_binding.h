@@ -1188,6 +1188,7 @@ class ChatBinding {
     t.resolves = [reg](const std::string& name) { return reg->has(reg->resolveName(name)); };
     t.progress = reporter_.get();
     t.nowMs = d_.platform->nowMs;
+    t.ownerChat = [this] { return ownerChat() && who_.owner; };
     return t;
   }
   // E2-FIX12: the crash resume runs after the chat is loaded; its own failure (a send the channel
@@ -1215,6 +1216,7 @@ class ChatBinding {
     };
     r.now = d_.platform->nowEpoch;   // a copy: no lambda of the same signature wrapping it (the tg_poll stack gate)
     r.deviceName = d_.deviceName;
+    r.memberLines = !ownerChat();   // E2-FIX610: a member's resumed turn gets the member's lines too, as turn()'s
     r.done = [this](const ResumeReport& rep) {
       resume_ = rep;
       resumeRan_ = true;
@@ -1235,7 +1237,7 @@ class ChatBinding {
     return ask;
   }
   // The chat is the owner's (his words, the episode's notice); no limitChat answer: it is (the hosted daemon).
-  bool ownerChat() const { return !d_.limitChat || d_.limitChat(cfg_.chatId).owner; }
+  bool ownerChat() const { return limitChatOr(d_.limitChat, cfg_.chatId).owner; }
   // Lane E2-PARK1 (engine 1's startPastParkedHead): the held head's turn, set to start on the first fall-back
   // the owner's rules name for the cause; false when none is open now. The owner's chat gets the episode's
   // notice once, on the stand-in's reply: the refusal's reason as the provider gave it (E2-FIX11's safe form,
@@ -1317,10 +1319,10 @@ class ChatBinding {
     // or here; a resumed turn is a person's only when its trigger says so (no typing for a resumed wake-up).
     personTurn_ = personTrigger(in.ctx.trigger);
     if (reporter_) reporter_->quiet(!personTurn_);
-    TurnInput own = in;   // E2-FIX610: a member's resumed turn gets the member's lines too, as turn() sets them
-    own.neutralSwitch = own.memberLines = !ownerChat();
-    const Status st = engine_->runTurn(own, out);
-    if (d_.parkHead) noteHeadOutcome(cfg_.provider, key, out, /*probe=*/false, /*told=*/true, d_.platform->nowMs());
+    const Status st = engine_->runTurn(in, out);
+    // E2-FIX610: told as after turn(): a member's line never tells the owner of an episode, nor one that never went out.
+    if (d_.parkHead)
+      noteHeadOutcome(cfg_.provider, key, out, /*probe=*/false, /*told=*/ownerChat() && !out.parkUntold, d_.platform->nowMs());
     return st;
   }
   // After boot: one log line when the seam acted; a resumed turn's spend as any turn's; the device told.
@@ -1522,6 +1524,7 @@ class ChatBinding {
     o.isError = !r.success;
     o.text = r.success ? r.output : r.error;
     o.outside = d_.outside && d_.outside(name);
+    o.account = !r.success && r.code == nimbus::orch::kToolCodeAccount;   // E2-FIX610: set where the error is made
     if (r.success) (void)deferredFromCode(r.code, o.deferred, o.deferredArg);   // E2-P-TOOLS: restart, head switch
     return o;
   }
@@ -1724,7 +1727,7 @@ class ChatBinding {
   }
   // E2-REP1: a re-check's status line waits for its answer (noteHead sends it, or the park's words).
   void holdProbeStatus(DeliverInput& go, DeliverOutcome& out) {
-    if (!probeTurn_ || !go.statusText || out.statusSent) return;
+    if (!probeTurn_ || !go.statusText || go.statusText->empty() || out.statusSent) return;   // nothing said: nothing held
     heldStatus_ = *go.statusText;
     heldKept_ = go.statusKept ? *go.statusKept : std::string();
     heldOutside_ = go.statusOutside;

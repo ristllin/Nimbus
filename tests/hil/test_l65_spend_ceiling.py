@@ -318,7 +318,7 @@ def test_2_every_seam_refuses_with_zero_requests(board):
         assert gate1[seam][1] > gate0.get(seam, (0, 0))[1], f"the {seam} seam was not refused: {gate1}"
 
 
-FROZEN_LINE = "The monthly spend limit is reached"  # src/agent/orchestrator_plain.cpp:155 (kFrozenLine)
+FROZEN_LINE = "The monthly spend limit is reached"  # head_gate.h accountStopLine (MonthCap)
 
 
 def _serial_rows_since(floor: str) -> list:

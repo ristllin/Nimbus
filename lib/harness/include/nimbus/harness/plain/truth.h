@@ -117,6 +117,9 @@ struct TruthDeps {
   // Does a name reach a tool (the registry's resolveName)? A `more` call to a name it does not reach
   // ran nothing and earns no receipt. Null: a name with a class row (orch::toolClassRow) reaches one.
   std::function<bool(const std::string& name)> resolves;
+  // Lane E2-FIX610 (ruling 429): the chat is the owner's (null: it is). In any other a failed write whose error states
+  // his account (ToolOutput::account, or a result of an earlier boot, whose mark is not kept) is named with no reason.
+  std::function<bool()> ownerChat;
 };
 
 // Registers the three handlers. InvalidArgument (nothing registered) without an arena; Busy when a

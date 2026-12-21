@@ -43,6 +43,7 @@ size_t count(const std::string& s, const std::string& part) {
 struct Fakes {
   std::map<std::string, std::string> got;   // engine-1 name -> the arguments of its last call (JSON)
   std::map<std::string, std::string> answer;
+  std::map<std::string, orch::ToolResult> fails;   // engine-1 name -> the failure it answers
   int calls = 0;
   std::map<std::string, bool> store = {{"web/tone.mp3", true}, {"notes/list.txt", false}};   // path -> playable
   std::map<std::string, int> music = {{"song.wav", 1}};
@@ -52,6 +53,7 @@ struct Fakes {
       serializeJson(a, json);
       got[old] = json;
       calls++;
+      if (fails.count(old)) return fails[old];
       return orch::ToolResult::ok(answer.count(old) ? answer[old] : std::string("ok ") + old);
     };
   }
@@ -273,7 +275,12 @@ void test_image_and_pdf_are_hidden_until_they_can_work_and_image_keeps_describe_
   orch::ToolResult r = reg.dispatch("image_generate", a.as<JsonObjectConst>(), who);
   TEST_ASSERT_FALSE(r.success);
   TEST_ASSERT_TRUE_MESSAGE(has(r.error, "no OpenAI key"), r.error.c_str());
+  TEST_ASSERT_EQUAL_STRING(orch::kToolCodeAccount, r.code.c_str());   // E2-FIX610: a key of the owner's; a card is not
+  TEST_ASSERT_EQUAL_STRING("", reg.dispatch("pdf_write", a.as<JsonObjectConst>(), who).code.c_str());
+  f.fails["image.generate"] = orch::ToolResult::failAccount("couldn't generate image: no OpenAI key");
   key = card = true;
+  TEST_ASSERT_EQUAL_STRING(orch::kToolCodeAccount, reg.dispatch("image_generate", a.as<JsonObjectConst>(), who).code.c_str());
+  f.fails.clear();
   TEST_ASSERT_TRUE(listed("image_generate"));
   TEST_ASSERT_TRUE(listed("pdf_write"));
   r = reg.dispatch("image_generate", a.as<JsonObjectConst>(), who);

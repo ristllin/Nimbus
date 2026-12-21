@@ -277,6 +277,7 @@ class BootResume {
   Status resume(const intents::OpenTurn& open, TurnOutcome& outcome) {
     TurnInput in;
     in.ctx = ctx_;
+    in.memberLines = in.neutralSwitch = d_.memberLines;
     if (readAt(open.userQ)) {
       in.tzMinutes = item_.tzMinutes;
       in.ch = item_.ch;

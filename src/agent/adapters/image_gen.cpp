@@ -26,22 +26,25 @@ static void meterImageAt(const char* model, const char* quality, const char* usa
 }
 
 uint8_t* generateToBuffer(const String& prompt, const char* model, const char* size,
-                          const char* quality, size_t& outLen, String& errOut) {
+                          const char* quality, size_t& outLen, String& errOut, bool& account) {
   outLen = 0;
+  account = false;
   if (prompt.length() == 0) { errOut = "empty prompt"; return nullptr; }
   // At the monthly spend ceiling no image is generated (before the key, the buffer and
   // the TLS slot: the refusal costs nothing).
   if (!nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::ImageGen)) {
+    account = true;
     errOut = nimbus::orch::kSpendFrozenError;
     alog("imagegen: refused - monthly spend ceiling reached");
     return nullptr;
   }
   const String key = store::openaiKey();
-  if (key.length() == 0) { errOut = "no OpenAI key"; return nullptr; }
+  if (key.length() == 0) { account = true; errOut = "no OpenAI key"; return nullptr; }
   // The one per-provider park: a provider out of credit, with a rejected key, or paused
   // (by the owner or the ceiling) is not asked.
   const nimbus::orch::ParkVerdict gv = gate::check("openai", nimbus::orch::PaidSeam::ImageGen, key);
   if (!gv.open) {
+    account = true;
     errOut = gate::words("openai", gv);
     alogf("imagegen: refused - %s", errOut.c_str());
     return nullptr;
@@ -117,6 +120,7 @@ uint8_t* generateToBuffer(const String& prompt, const char* model, const char* s
     free(buf); tlsClose(c); slot.release();
     gate::noteAnswer("openai", nimbus::orch::PaidSeam::ImageGen, key, status, errb);
     if (status == 0) meterImageAt(model, quality, nullptr);   // sent, no answer: counted (CUM-776)
+    account = status == 401 || status == 402 || status == 403;
     errOut = "HTTP " + String(status);
     alogf("imagegen: HTTP %d: %.140s", status, errb);
     return nullptr;

@@ -214,6 +214,16 @@ class Binding {
     return out;
   }
 
+  // Which results of this boot state the owner's account (ToolOutput::account), by their items.
+  void afterResult(const ResultCtx& c) {
+    if (!seenFrom_) seenFrom_ = c.q;
+    if (c.turn && c.turn->turn != accountTurn_) accountTurn_ = c.turn->turn, account_.clear();
+    if (c.output && c.output->account) account_.push_back(c.q);
+  }
+  bool statesAccount(uint64_t q) const {
+    return !seenFrom_ || q < seenFrom_ || std::find(account_.begin(), account_.end(), q) != account_.end();
+  }
+
   void afterDeliver(const DeliveredCtx& c) {
     if (!open_ || !c.turn || c.turn->turn != turn_) return;
     if (!finished_) close(c.text ? *c.text : std::string(), false);   // a held round that failed
@@ -322,6 +332,7 @@ class Binding {
     e.ok = r.ok;
     e.receipt = r.text;
     e.outside = r.outside;
+    e.unsaid = !r.ok && d_.ownerChat && !d_.ownerChat() && statesAccount(r.q);
     const bool reached = !r.routed || (d_.resolves ? d_.resolves(r.tool) : nimbus::orch::toolClassRow(r.tool) != nullptr);
     e.kind = receiptKind(r.tool, reached);
     e.target = r.target;   // E2-Z23 (G35): a failed write stands until the same target lands
@@ -472,6 +483,9 @@ class Binding {
   int64_t nowEpoch_ = 0;
   size_t noted_ = 0;
   bool open_ = false, finished_ = false, opened_ = false;
+  uint64_t seenFrom_ = 0;            // the first result of this boot (an earlier one's mark is not known)
+  std::vector<uint64_t> account_;    // the results of turn accountTurn_ that state the owner's account
+  uint32_t accountTurn_ = 0;
   std::vector<truth::TurnEffect> landed_;   // E2-Z36: this turn's writes that landed (their receipts say so)
   // The recent receipts kept across turns (they stay after compaction takes them from the arena).
   std::vector<Receipt> kept_;
@@ -490,10 +504,11 @@ Status installTruth(PlainHooks& hooks, const TruthDeps& deps) {
   if (deps.mode == TruthMode::Off) return Status::success();
   if (!deps.arena) return Status::fail(Err::InvalidArgument, "plain::installTruth");
   if (hooks.has(Seam::BeforeDeliver, HookSlot::Truth) || hooks.has(Seam::AfterDeliver, HookSlot::Truth) ||
-      hooks.has(Seam::IdleStep, HookSlot::ShadowProbe))
+      hooks.has(Seam::AfterResult, HookSlot::Truth) || hooks.has(Seam::IdleStep, HookSlot::ShadowProbe))
     return Status::fail(Err::Busy, "plain::installTruth");
   std::shared_ptr<Binding> b = std::make_shared<Binding>(deps);
   Status st = hooks.beforeDeliver(HookSlot::Truth, [b](const DeliverCtx& c) { return b->beforeDeliver(c); });
+  if (st.ok()) st = hooks.afterResult(HookSlot::Truth, [b](const ResultCtx& c) { b->afterResult(c); });
   if (st.ok()) st = hooks.afterDeliver(HookSlot::Truth, [b](const DeliveredCtx& c) { b->afterDeliver(c); });
   if (st.ok()) st = hooks.idleStep(HookSlot::ShadowProbe, [b](const IdleCtx& c) { return b->idle(c); });
   return st;

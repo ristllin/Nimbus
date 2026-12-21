@@ -28,8 +28,10 @@ constexpr size_t kGenMaxBytes = 3u * 1024 * 1024;
 // with a reason in `errOut` (nimbus::orch::kSpendFrozenError, with no request made,
 // while the monthly spend ceiling pauses paid calls). Touches no filesystem. Blocks up to ~120 s (generation
 // is slow) - MUST run on the turn task, never AsyncTCP.
+// `account` is set with the reason when it states the owner's account (no key, the ceiling, the park, HTTP 401, 402 or
+// 403): a chat that is not his is not shown it (ToolResult::failAccount, lane E2-FIX610).
 uint8_t* generateToBuffer(const String& prompt, const char* model, const char* size,
-                          const char* quality, size_t& outLen, String& errOut);
+                          const char* quality, size_t& outLen, String& errOut, bool& account);
 
 }  // namespace imagegen
 }  // namespace agent

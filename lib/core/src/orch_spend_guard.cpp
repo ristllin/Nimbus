@@ -66,6 +66,12 @@ std::string frozenReplyText(const CeilingFacts& f) {
 std::string frozenReplyTextOther() {
   return "The assistant is paused for now. Ask the device's owner, or try again later.";
 }
+std::string helperNotStartedTextOther() {
+  return "Couldn't start that helper right now. Ask the device's owner, or try again later.";
+}
+std::string helperStoppedTextOther() {
+  return "A helper was stopped before it finished, so its result won't arrive. Ask the device's owner, or try again later.";
+}
 
 bool FrozenReplyThrottle::allow(const std::string& chat, bool owner, uint32_t episode, uint32_t nowMs) {
   uint32_t h = 2166136261u;

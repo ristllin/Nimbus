@@ -66,6 +66,9 @@ class FrozenReplyThrottle {
   Slot slots_[kSlots];
 };
 std::string frozenReplyTextOther();
+// Lane E2-FIX610 (ruling 429): the same for a sub-agent the owner's accounts did not let start, or stopped.
+std::string helperNotStartedTextOther();
+std::string helperStoppedTextOther();
 
 // Round 3 (merge review major 5): a time base when the clock never sets (a network that
 // blocks NTP; TLS works without a valid date on this hardware). The newest server date

@@ -212,11 +212,7 @@ class CutModel : public sp::ScriptedProvider {
 };
 
 // E2-CFIX3: the owner's chat (1001) is where the freeze notice lands; every other chat is a member's.
-plain::LimitChat ownerOnly(const std::string& chat) {
-  plain::LimitChat c;
-  c.notice = c.owner = chat == "1001";
-  return c;
-}
+plain::LimitChat ownerOnly(const std::string& chat) { return plain::chatOnDevice(chat, "1001"); }
 
 // E2-NTC1: the next nothrow allocation fails (the engine's turn state, PlainEngine::runTurn), once.
 bool g_failNextNothrow = false;
@@ -7957,6 +7953,7 @@ static void test_ntc1_r8_an_instruction_in_a_download_name_never_changes_a_note_
     TEST_ASSERT_EQUAL(outside ? 1 : 0, (int)shelf.size());
   }
 }
+#include "account_lines_tests.h"
 }  // namespace ntc1
 
 static void runNoticeTests() {
@@ -7995,6 +7992,12 @@ static void runNoticeTests() {
   RUN_TEST(ntc1::test_fix610_the_notice_the_owner_still_owes_is_kept_without_the_providers_words);
   RUN_TEST(ntc1::test_fix610_a_receipt_that_quotes_an_outside_result_is_kept_fenced);
   RUN_TEST(ntc1::test_ntc1_r8_an_instruction_in_a_download_name_never_changes_a_note_by_itself);
+  RUN_TEST(ntc1::account_lines::test_fix610_every_account_line_is_neutral_outside_the_owners_chats);
+  RUN_TEST(ntc1::account_lines::test_fix610_a_turn_no_person_wrote_never_tells_another_chat_of_the_park);
+  RUN_TEST(ntc1::account_lines::test_fix610_a_failed_pictures_receipt_names_no_account_outside_the_owners_chats);
+  RUN_TEST(ntc1::account_lines::test_fix610_a_members_resumed_turn_leaves_the_notice_to_the_owner);
+  RUN_TEST(ntc1::account_lines::test_fix610_a_recheck_with_nothing_to_say_sends_nothing);
+  RUN_TEST(ntc1::account_lines::test_fix610_a_line_over_a_held_note_is_kept_without_the_services_words);
 }
 
 // The card and restart tests, then the notice tests (main stays under the length gate).

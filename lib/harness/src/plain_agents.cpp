@@ -139,13 +139,16 @@ struct Tools {
       if (j->get(i, r) && !before.count(r.tag) && chatId == r.chatId)
         return orch::ToolResult::ok(std::string(tr::kAgentStarted) + r.tag + tr::kAgentJob + r.jobId);
     const std::string notes = d.jobs->takeSpawnNotes(chatId);
-    if (!notes.empty()) return orch::ToolResult::fail(tr::kAgentNotStarted + notes);
+    if (!notes.empty()) return notStarted(notes);
     return orch::ToolResult::ok(tr::kAgentQueued);
   }
 
   orch::ToolResult refused(const std::string& chatId) {
-    const std::string notes = d.jobs->takeSpawnNotes(chatId);
-    return orch::ToolResult::fail(tr::kAgentNotStarted + notes);
+    return notStarted(d.jobs->takeSpawnNotes(chatId));
+  }
+  // E2-FIX610: the job engine's reason is a key, a credit or a limit of the owner's in most of its refusals.
+  static orch::ToolResult notStarted(const std::string& notes) {
+    return orch::ToolResult::failAccount(tr::kAgentNotStarted + notes);
   }
 
   orch::ToolResult list(const orch::Principal& who) {

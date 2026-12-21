@@ -205,6 +205,11 @@ static void test_the_status_object_parses_whatever_a_name_holds() {
   TEST_ASSERT_EQUAL_STRING(",\"board\":\"solide-s3\",\"ring\":\"45-LED\",\"display\":true,\"mic\":false,\"speaker\":true,"
                            "\"voiceReplies\":false", s.c_str());
   s.clear();
+  f.ringLeds = 0;   // a board with no LED ring draws it on the screen
+  addBoardFacts(s, f);
+  TEST_ASSERT_EQUAL_STRING(",\"board\":\"solide-s3\",\"ring\":\"on-screen\",\"display\":true,\"mic\":false,\"speaker\":true,"
+                           "\"voiceReplies\":false", s.c_str());
+  s.clear();
   addMembers(s, "{}");
   addMembers(s, "");
   TEST_ASSERT_EQUAL_STRING("", s.c_str());

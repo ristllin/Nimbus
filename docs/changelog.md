@@ -32,6 +32,8 @@ earlier engine (v5.2.x) follows.
   - They are kept once, also across a restart. A cleared conversation starts without them.
   - Messages meant for the owner now always go to the owner's chat. Before, some (battery, update, crash, rules and
     downloads) went to the first chat on the allowed list, which on a shared device could be someone else.
+  - Only the owner's chats now say why paid requests stopped (a missing key, a spending limit, no credit). Anyone else
+    is told only that the assistant is paused and to ask the owner.
 - **One price everywhere.** The cost counted for each reply, the spend limits, the Usage page and the model list now
   use the same price for a model, your own prices included. A price you change counts from the next reply.
   - New built-in price: Claude Fable 5.2, 8 USD per million tokens in and 40 USD out. Fable 5.1 and 5.2, Opus 5 and

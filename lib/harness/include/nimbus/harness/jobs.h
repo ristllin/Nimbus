@@ -262,6 +262,10 @@ class JobEngine {
     // the hosted instance do).
     std::function<nimbus::orch::Principal(const std::string& chatId)> principalFor;
 
+    // Lane E2-FIX610 (ruling 429; engine 2, null on engine 1: every chat): the chat is the owner's own. Any other is told
+    // that a helper did not start or was stopped, never the state of a key, a credit or a limit.
+    std::function<bool(const std::string& chatId)> ownerChat;
+
     // Synthesis stays device-side (it runs a full consolidation turn); the
     // engine owns only the coalesce/fallback clock that triggers it.
     std::function<void(const std::string& chatId)> synthesize;
@@ -653,6 +657,9 @@ class JobEngine {
   void expireTimeouts() const;
   void noteDispatchTimeout();
   void deliver(const std::string& chatId, const std::string& text);
+  // E2-FIX610: a line that names a key, a credit or a limit, or a step of the owner's: his chat's only (Deps::ownerChat;
+  // spend_guard.h has the others'). `stopped`: of a helper that ran, else of one that did not start.
+  void deliverAccount(const std::string& chatId, const std::string& ownersWords, bool stopped = false);
   void emitJobState(const char* tag, const char* backend, nimbus::orch::JobState st);
   void emitJobCleared(uint32_t key);
   std::string firstSubProvider() const;

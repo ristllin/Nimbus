@@ -162,19 +162,9 @@ namespace plain = agent::plain;
 
 // Device copy (owner-facing, never model text), sent with system provenance. The owner's copy pass of 15 Dec 2026
 // (lane E2-COPYA): what happened in the person's terms, the one next step, a support reference on an error.
-// The service is not named here: the line is shared by two tasks and built once (E2-COPYA deferred row turn:no_key).
-constexpr const char* kNoKeyLine =
-    "There's no access key for the AI service picked on this device. Add one on the device's web page under "
-    "Assistant > Models.";
 constexpr const char* kTextModeLine =
     "Your own AI service hasn't been checked yet, so the assistant can only chat, not do things for you like "
     "reminders or notes. To check it, tap Save & Verify on the device's web page under Assistant > Models.";
-constexpr const char* kFrozenLine =
-    "Not answered: this month's spending limit is reached. Raise it on the device's web page under Assistant > Usage.";
-// Lane E2-SPD1: the line of the rule that stops paid calls now (the gate just decided it): today's cap or the month's.
-const char* frozenLine() {
-  return nimbus::orch::spendStop() == nimbus::orch::SpendStop::Day ? nimbus::orch::dayStopLine() : kFrozenLine;
-}
 // Lane E2-P-TOOLS: after a head switch the owner asked for, the model that answers from now on.
 constexpr const char* kHeadSwitchedLine = "Done. From now on, %s answers you.";
 // Lane E2-REP1: the switch was accepted but the device could not store it (the head is unchanged).
@@ -979,14 +969,9 @@ void tellTextMode(const String& chatId, const plain::HeadSlot& head) {
   sayInstead(chatId, kTextModeLine);
 }
 
-// E2-CFIX3: where a chat stands under a provider's dollar limit: the freeze notice reaches the owner's chat and
-// the web chat (main.cpp spendNoticePump); the voice and serial chats are the owner's too, with no notice.
+// E2-CFIX3, E2-FIX610: whose chat it is, for every line about the owner's accounts (plain::chatOnDevice).
 plain::LimitChat limitChatOf(const std::string& chat) {
-  plain::LimitChat c;
-  const String id(chat.c_str());
-  c.notice = id == "web" || (id.length() && id == telegram::ownerChat());
-  c.owner = c.notice || localChat(id);
-  return c;
+  return plain::chatOnDevice(chat, telegram::ownerChat().c_str());
 }
 
 // E2-REP1 (review F): engine 1's wire inside a turn: each answered request's spend is pending at once
@@ -999,7 +984,9 @@ void limitsInTurn(plain::ChatBindingDeps& d) {
     nimbus::orch::notePendingUsage(p.c_str(), m.c_str(), nimbus::orch::TokenUsage{}, u);
   };
   d.paidHeld = [](const std::string& p) -> std::string {
-    if (!nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::Wire)) return frozenLine();
+    // The owner's words: the engine chooses the chat's (plain::limitTurnLine).
+    if (!nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::Wire))
+      return plain::accountStopLine(plain::overallCap(), /*owner=*/true);
     return store::providerOverBudget(String(p.c_str())) ? plain::overBudgetLine(p) : std::string();
   };
 }
@@ -1574,11 +1561,15 @@ void tellHeldLost() {
   alogf("e2: %s told its last exchange was not kept (a restart came before the card took it)", chat.c_str());
 }
 
-// The line a message gets when no engine-2 turn can run for it; empty: a turn can run.
-const char* refusalFor(const String& host) {
-  if (!store::providerHasKey(host)) return kNoKeyLine;
-  if (spend::frozen()) return frozenLine();
-  return nullptr;
+// Why no engine-2 turn can run at all (None: one can), and the line a message of `chatId` gets for it: the owner's words
+// in his chats, the neutral line in every other (plain::accountWords, ruling 429).
+plain::AccountStop stopFor(const String& host) {
+  if (!store::providerHasKey(host)) return plain::AccountStop::NoKey;
+  return spend::frozen() ? plain::overallCap() : plain::AccountStop::None;
+}
+bool stopped(const String& host) { return stopFor(host) != plain::AccountStop::None; }
+std::string refusalFor(const String& host, const String& chatId) {
+  return plain::accountStopLine(stopFor(host), limitChatOf(std::string(chatId.c_str(), chatId.length())).owner);
 }
 
 // The person's message into the chat's day stream (the web chat's history, a later migration's
@@ -1959,11 +1950,11 @@ bool keepMessage(const String& text, const String& fromName, const String& chatI
 
 // The binding a kept message is answered on (null: no turn can run; `line` is the person's line and
 // `setting` says whether a setting is the cause: no key, not Claude, the monthly limit).
-plain::ChatBinding* keptBinding(const String& chatId, const char*& line, bool& setting) {
+plain::ChatBinding* keptBinding(const String& chatId, std::string& line, bool& setting) {
   const String host = store::resolvedOrchHost();
-  line = refusalFor(host);
-  setting = line != nullptr;
-  if (line) return nullptr;
+  line = refusalFor(host, chatId);
+  setting = !line.empty();
+  if (setting) return nullptr;
   plain::ChatBinding* b = chatFor(chatId, roleOfChat(chatId));
   if (!b) line = s_noStartWhy ? s_noStartWhy : kNoStartLine;
   return b;
@@ -1991,10 +1982,10 @@ plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& ch
     sayInstead(chatId, kNoAccessLine);
     return plain::WaitingAnswer::Done;
   }
-  const char* line = nullptr;
+  std::string line;
   bool setting = false;
   plain::ChatBinding* b = keptBinding(chatId, line, setting);
-  if (!b) return keptStalled(chatId, line);
+  if (!b) return keptStalled(chatId, line.c_str());
   if (heapLow(chatId)) {   // G62: kept, tried again in a minute; no line, so no told mark
     s_keptRetryAt = millis() | 1;   // the held head's line still goes on a later try (review of wave 1)
     return plain::WaitingAnswer::Later;
@@ -2077,10 +2068,10 @@ void answerKeptMessages() {
 // (a block, the limit, the park); `sent` then says whether a line went out. `gate` holds the verdict.
 bool answeredBeforeTurn(const String& text, const String& fromName, const String& chatId, const String& host,
                         plain::MessageGate& gate, bool& sent) {
-  if (const char* line = refusalFor(host)) {
+  if (stopped(host)) {
     captureOwnerRow(text, fromName, chatId, false);
     leaveToImport(chatId);
-    sent = sayInstead(chatId, line);
+    sent = sayInstead(chatId, refusalFor(host, chatId).c_str());
     return true;
   }
   sent = true;
@@ -2248,7 +2239,7 @@ bool runOne(const String& text, const String& fromName, const String& chatId) {
 // The chat's binding for its configured head, booted; null when no turn could run for it.
 plain::ChatBinding* bindingFor(const String& chatId) {
   const String host = store::resolvedOrchHost();
-  if (refusalFor(host)) return nullptr;
+  if (stopped(host)) return nullptr;
   return chatFor(chatId, roleOfChat(chatId));
 }
 
@@ -2496,7 +2487,7 @@ void bootOwnerChat() {
   s_bootTried = true;
   const String owner = telegram::ownerChat();
   const String host = store::resolvedOrchHost();
-  if (owner.length() == 0 || refusalFor(host)) return;
+  if (owner.length() == 0 || stopped(host)) return;
   (void)chatFor(owner, roleOfChat(owner));
 }
 
@@ -2537,7 +2528,7 @@ void bootLostChat() {
   if (waitsForHistory(chatId)) return;
   s_lostTried = true;
   const String host = store::resolvedOrchHost();
-  if (refusalFor(host)) {
+  if (stopped(host)) {
     alogf("e2: the restart cut a message to %s; its engine cannot start", chatId.c_str());
     nimbus::crash::releaseOwnerNotice();
     return;
@@ -2712,7 +2703,7 @@ void bindChatTurns(sch::FireBinding& fb, plain::ChatBinding* b, const String& ch
   bool si = standIn;
   if (kind == sch::Kind::Reminder) {
     nimbus::orch::FireOutcome probe;
-    if (refusalFor(host) || routineHeld(sch::Kind::Wakeup, host, probe, si)) return;
+    if (stopped(host) || routineHeld(sch::Kind::Wakeup, host, probe, si)) return;
   }
   fb.inChat = [b, chat, si](const sch::ChatFire& f) { return chatFireTurn(*b, chat, f, si); };
   fb.ownerWroteAt = s_ownerWroteAt;   // E2-Z28: hops count since the owner last wrote (engine 1)
@@ -2788,7 +2779,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   if (routineHeld(kind, host, out, standIn)) return out;   // the money guard: a routine or wake-up waits, a reminder goes
   if (autoHeapLow(kind, chat, out)) return out;
   plain::ChatBinding* b = nullptr;
-  if (chat.length() && !(kind != sch::Kind::Reminder && refusalFor(host)))
+  if (chat.length() && !(kind != sch::Kind::Reminder && stopped(host)))
     b = chatFor(chat, roleOfChat(chat));
   // The binding of the fire on the heap, off the tg_poll stack (lane E2-FIX2B: the routine path is
   // the deepest the poll task runs).
@@ -2997,7 +2988,7 @@ plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
   if (reportsQuiet() && !g_journal.unreportedNearFull()) return busy;   // E2-Z53: the job engine's own lapse
   const String chat(chatId.c_str());
   const String host = store::resolvedOrchHost();
-  if (s_inTurn.load(std::memory_order_relaxed) || chat.length() == 0 || hasKept(chat) || refusalFor(host) ||
+  if (s_inTurn.load(std::memory_order_relaxed) || chat.length() == 0 || hasKept(chat) || stopped(host) ||
       waitsForHistory(chat, true) || heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP))   // G62: below the floors the report waits
     return busy;
   // E2-FIX14: a report turn sends no request while the head is over its limit, parked or paused: the report
@@ -3116,6 +3107,7 @@ void jobFileDeps(JobEngine::Deps& d) {
 
 JobEngine::Deps buildJobDeps() {
   JobEngine::Deps d;
+  d.ownerChat = [](const std::string& chat) { return limitChatOf(chat).owner; };   // E2-FIX610: whose key and limits
   d.principalFor = chatPrincipal;
   d.platform.nowMs = [] { return (uint32_t)millis(); };
   d.platform.freeHeap = [] { return (uint32_t)ESP.getFreeHeap(); };

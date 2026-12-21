@@ -392,7 +392,7 @@ std::string receiptLine(const std::vector<TurnEffect>& now, bool* outside) {
   }
   for (size_t j = 0; j < order.size(); ++j) {
     const TurnEffect& e = now[order[j]];
-    const std::string err = oneLine(e.receipt, kErrorMax);
+    const std::string err = e.unsaid ? std::string() : oneLine(e.receipt, kErrorMax);
     if (!err.empty()) errors += (errors.empty() ? "" : "; ") + err;
     if (outside && e.outside && !err.empty()) *outside = true;
   }

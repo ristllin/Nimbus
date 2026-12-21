@@ -215,7 +215,8 @@ void registerTools(orch::ToolRegistry& reg, const OldHandlers& old) {
   if (old.stop) reg.add("media_stop", td::kStop.description, bound(old.stop, mapNone), td::kStop.schema);
   if (old.list) reg.add("media_list", td::kList.description, listHandler(old), td::kList.schema);
   // G97: hidden while it cannot work, refused with engine 1's line (tool_gates.h, pdf_tool.cpp).
-  if (old.image && old.imageOpen) reg.setGate("image_generate", old.imageOpen, nimbus::orch::kGatedTools[1].refusal);
+  if (old.image && old.imageOpen)   // a key of the owner's (E2-FIX610)
+    reg.setGate("image_generate", old.imageOpen, nimbus::orch::kGatedTools[1].refusal, nimbus::orch::kToolCodeAccount);
   if (old.pdf && old.pdfOpen) reg.setGate("pdf_write", old.pdfOpen, tool_results::kPdfNoCard);
 }
 

@@ -88,6 +88,7 @@ struct ResumeDeps {
   std::function<Status(TurnCtx& out)> context;
   std::function<uint64_t()> now;                // epoch seconds, 0: clock not set (null: 0)
   std::string deviceName;                       // the crash notice's name ("": Nimbus)
+  bool memberLines = false;   // the chat is not the owner's: TurnInput::memberLines and ::neutralSwitch of the resumed turn
   std::function<void(const ResumeReport&)> done;   // optional: what the seam did
 };
 

@@ -125,6 +125,7 @@ struct TurnEffect {
   bool ok = false;       // it landed
   std::string receipt;   // its one-line receipt when ok, the tool's error when not
   bool outside = false;  // that line is an outside result's own words (engine 2's transcript says so)
+  bool unsaid = false;   // its error states the owner's account and the chat is not his: the receipt names no reason
   Kind kind = Kind::Read;
   // E2-Z23 (G35, ruling 41 item 5): what it changed (a path, a note key, a setting name; at most kTargetMax
   // bytes; "" when the call names none). A failed write stands until a later write of the same kind AND target

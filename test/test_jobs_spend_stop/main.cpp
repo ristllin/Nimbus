@@ -11,6 +11,7 @@
 #include "../support/fake_fabric.h"
 #include "../support/fake_platform.h"
 #include "nimbus/harness/jobs.h"
+#include "nimbus/harness/plain/head_gate.h"   // chatOnDevice: whose chat it is (E2-FIX610)
 #include "nimbus/harness/providers.h"
 #include "nimbus/orch/journal.h"
 #include "nimbus/orch/provider_park.h"
@@ -82,9 +83,12 @@ struct Rig {
   std::vector<std::pair<std::string, std::string>> delivered;
   struct Usage { std::string backend; uint32_t in; };
   std::vector<Usage> usage;
+  std::set<std::string> keyless;     // the providers with no key of their own
+  std::string connectorOn;           // the provider a spawn's skill needs, as a connector the chat may use ("": none)
+  std::function<std::string(const std::string&)> choices;   // a provider's model list
   std::unique_ptr<JobEngine> eng;
 
-  Rig() {
+  explicit Rig(bool engine2 = false) {   // engine 2 knows whose chat it is (Deps::ownerChat)
     openai.backend = "openai";   // runs remotely: polled, cancelled on its provider
     mistral.backend = "mistral";   // runs inside its one request
     openai.pollScript = {agent::JobState::Running};
@@ -101,9 +105,15 @@ struct Rig {
       return true;
     };
     d.subPriority = [] { return std::string("openai,mistral"); };
-    d.providerHasKey = [](const std::string&) { return true; };
+    d.providerHasKey = [this](const std::string& p) { return !keyless.count(p); };
+    d.connectorProvider = [this](const std::string& skill) { return skill == "gcal" ? connectorOn : std::string(); };
+    d.principalFor = [this](const std::string& c) {
+      return orch::principalForRole(c, connectorOn.empty() ? orch::Role::User : orch::Role::Admin);
+    };
+    if (engine2) d.ownerChat = [](const std::string& c) { return agent::plain::chatOnDevice(c, "1001").owner; };
     d.subModel = [](const std::string& p) { return "sub-" + p; };
-    d.modelIsValid = [](const std::string&, const std::string&) { return true; };
+    d.modelIsValid = [this](const std::string&, const std::string&) { return !choices; };
+    d.modelChoices = [this](const std::string& p) { return choices ? choices(p) : std::string(); };
     d.recordSpawnUsage = [this](const std::string& b, const std::string&, const orch::TokenUsage& u) {
       usage.push_back({b, u.promptTokens});
     };
@@ -116,8 +126,9 @@ struct Rig {
   }
 
   // Spawn on `provider` and dispatch it (one pump).
-  void spawn(const char* provider, const char* chat = "chat1") {
+  void spawn(const char* provider, const char* chat = "chat1", const char* skill = "") {
     orch::Spawn s;
+    s.skill = skill;
     s.task = "research tea";
     s.provider = provider;
     s.model = "m";
@@ -516,6 +527,80 @@ static void test_the_stopped_message_names_what_paused_them() {
   for (unsigned char ch : two) TEST_ASSERT_TRUE(ch >= 0x20 && ch < 0x7f);
 }
 
+// ---- lane E2-FIX610, ruling 429 -------------------------------------------------------
+
+// Why a helper did not start or was stopped is the state of the owner's accounts in every case below: his chats (and
+// engine 1, which asks nobody whose chat it is) read it as before; a member, a guest, a group and a second admin read
+// one neutral line. A start that may have run says so in every chat: it names no account.
+struct Way {
+  const char* name;
+  const char* words;   // a part of the owner's line
+  std::function<void(Rig&, const char* chat)> go;
+  enum Other { NotStarted, Stopped, Same } other = NotStarted;   // what any other chat reads
+};
+std::vector<Way> refusalWays() {
+  std::vector<Way> w = {
+      {"no key", "No openai key is set", [](Rig& r, const char* c) { r.keyless = {"openai", "mistral", "cumulo", "zai"}; r.spawn("openai", c); }},
+      {"a connector with no key", "runs only on a mistral key",
+       [](Rig& r, const char* c) { r.keyless = {"mistral", "cumulo", "zai"}, r.connectorOn = "mistral"; r.spawn("mistral", c, "gcal"); }},
+      {"nothing keyed", "No provider is configured", [](Rig& r, const char* c) { r.keyless = {"openai", "mistral", "cumulo", "zai"}; r.spawn("", c); }},
+      {"an unknown provider", "isn't configured", [](Rig& r, const char* c) { r.spawn("zai", c); }},
+      {"no priced model", "Pick a model from its list",
+       [](Rig& r, const char* c) { r.choices = [](const std::string&) { return std::string("no-such-model-1"); }; r.spawn("openai", c); }},
+      {"paused by the ceiling", "Couldn't start that agent: ",
+       [](Rig& r, const char* c) { orch::providerPark().pause(orch::kPauseAllProviders, orch::kPauseSpendCeiling); r.spawn("openai", c); }},
+      {"every provider paused", "Couldn't start that agent: ",
+       [](Rig& r, const char* c) { orch::providerPark().pause(orch::kPauseAllProviders, orch::kPauseSpendCeiling); r.spawn("", c); }},
+      {"helpers stopped by the ceiling", "Your spending limit is reached",
+       [](Rig& r, const char* c) {
+         r.spawn("openai", c);
+         orch::providerPark().pause(orch::kPauseAllProviders, orch::kPauseSpendCeiling);
+         r.at(r.plat.ms + 10000);
+       }, Way::Stopped},
+      {"helpers stopped by a provider's limit", "the limit for ",
+       [](Rig& r, const char* c) {
+         r.spawn("openai", c);
+         orch::providerPark().pause("openai", orch::kPauseProviderLimit);
+         r.at(r.plat.ms + 10000);
+       }, Way::Stopped},
+  };
+  for (int e = 1; e <= (int)agent::FabricErr::ParseFail; ++e) {   // every refusal of the provider's
+    const agent::FabricErr err = (agent::FabricErr)e;
+    const bool mayHaveRun = err == agent::FabricErr::Timeout || err == agent::FabricErr::ParseFail;
+    w.push_back({"a refused start", "openai", [err](Rig& r, const char* c) {
+                   r.keyless = {"mistral", "cumulo", "zai"};   // nowhere to move it
+                   r.openai.dispatchErr = err;
+                   r.spawn("openai", c);
+                 }, mayHaveRun ? Way::Same : Way::NotStarted});
+  }
+  return w;
+}
+static void test_fix610_a_helper_refusal_names_no_account_outside_the_owners_chats() {
+  struct Chat {
+    const char* id;
+    bool owners;
+  };
+  int i = 0;
+  for (const Way& w : refusalWays()) {
+    ++i;
+    for (const bool engine2 : {false, true})
+      for (const Chat& c : {Chat{"1001", true}, Chat{"web", true}, Chat{"voice", true}, Chat{"serial", true}, Chat{"2002", false},
+                            Chat{"-100500", false}, Chat{"3003", false}}) {
+        const std::string what = std::to_string(i) + " " + w.name + ", " + c.id + (engine2 ? ", engine 2" : ", engine 1");
+        unpauseAll();
+        Rig r(engine2);
+        w.go(r, c.id);
+        TEST_ASSERT_EQUAL_MESSAGE(1, (int)r.delivered.size(), what.c_str());
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(c.id, r.delivered[0].first.c_str(), what.c_str());
+        const std::string& line = r.delivered[0].second;
+        if (c.owners || !engine2 || w.other == Way::Same) TEST_ASSERT_TRUE_MESSAGE(has(line, w.words), (what + ": " + line).c_str());
+        else TEST_ASSERT_EQUAL_STRING_MESSAGE((w.other == Way::Stopped ? orch::helperStoppedTextOther()
+                                                                       : orch::helperNotStartedTextOther()).c_str(),
+                                              line.c_str(), what.c_str());
+      }
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_confirmed_cancel_drops_the_job);
@@ -537,5 +622,6 @@ int main(int, char**) {
   RUN_TEST(test_a_run_that_never_stops_is_counted_and_bounded);
   RUN_TEST(test_a_stop_that_cannot_be_saved_is_counted_at_once);
   RUN_TEST(test_the_stopped_message_names_what_paused_them);
+  RUN_TEST(test_fix610_a_helper_refusal_names_no_account_outside_the_owners_chats);
   return UNITY_END();
 }

@@ -304,15 +304,18 @@ const MeterRow kStopRows[] = {
     {"before any other notice", S::Head, "src/agent/spend_ceiling_store.cpp",
      "Owed nextNotice(NoticeChannel ch, std::string& text)", "if (unreadOwedLocked(ch, o, text)) return o;"},
     // Every line a stop is worded in names the rule that stopped (today's cap or the month's limit).
-    {"the stop's line", S::Head, "src/agent/orchestrator_plain.cpp", "const char* frozenLine()",
-     "spendStop() == nimbus::orch::SpendStop::Day ? nimbus::orch::dayStopLine()"},
-    {"a message no turn can answer", S::Head, "src/agent/orchestrator_plain.cpp", "const char* refusalFor(const String& host)",
-     "return frozenLine();"},
+    {"the rule that stops", S::Head, "lib/harness/include/nimbus/harness/plain/head_gate.h", "inline AccountStop overallCap()",
+     "spendStop() == nimbus::orch::SpendStop::Day ? AccountStop::DayCap"},
+    {"the stop's line", S::Head, "lib/harness/include/nimbus/harness/plain/head_gate.h",
+     "inline std::string accountStopLine(AccountStop s, bool owner)", "accountWords(owner, nimbus::orch::dayStopLine())"},
+    {"a message no turn can answer", S::Head, "src/agent/orchestrator_plain.cpp",
+     "plain::AccountStop stopFor(const String& host)", "plain::overallCap()"},
     {"a turn the gate stops", S::Head, "src/agent/orchestrator_plain.cpp", "void limitsInTurn(plain::ChatBindingDeps& d)",
-     "return frozenLine();"},
+     "return plain::accountStopLine(plain::overallCap(), /*owner=*/true);"},
     {"the web chat's answer", S::Head, "src/net/webui.cpp", "void beginWeb(", "NIMBUS_DAY_STOP_LINE"},
     {"the park's paused line", S::Head, "lib/harness/include/nimbus/harness/plain/head_gate.h",
-     "inline std::string pausedLine(const std::string& provider, uint8_t paused)", "return orch::dayStopLine();"},
+     "inline std::string pausedLine(const std::string& provider, uint8_t paused)",
+     "return accountStopLine(overallCap(), /*owner=*/true);"},
     // The chat path: who may change a figure, the owner's own words for a raise, the same setters as the web page.
     {"a voice note changes nothing", S::Head, "src/agent/budget_command.cpp", "bool changeAllowed(const String& chatId)",
      "spendTurnSpoken(chatId.c_str(), telegram::inTelegramTurn(), telegram::turnIsVoiceNote())"},
@@ -581,6 +584,174 @@ static void test_the_retired_dream_seam_has_no_caller() {
   TEST_ASSERT_TRUE(namesDreamSeam("paidCallAllowed(nimbus::orch::SpendSeam::Dream)"));   // counter-test
 }
 
+// ---- lane E2-FIX610, ruling 429: the lines about the owner's accounts -----------------------------------------------
+//
+// Outside his chats no line may state a key, a credit, a cap or a limit. The behavior is driven in
+// test_plain_chat_binding (account_lines_tests.h) and test_jobs_spend_stop; this holds the list they drive to the
+// source: a new literal about an account, a new way to a chat, or a new error of the picture request with no row fails.
+namespace {
+
+// The string literals of `src` (comments and code left out), adjacent ones apart.
+std::vector<std::string> literalsOf(const std::string& src) {
+  std::vector<std::string> out;
+  for (size_t i = 0; i < src.size(); ++i) {
+    const size_t past = skipNonCode(src, i);
+    if (past == i) continue;
+    if (src[i] == '"') out.push_back(src.substr(i + 1, past - i - 2));
+    i = past - 1;
+  }
+  return out;
+}
+// How many of them speak of an account to a person.
+int accountLiterals(const std::string& src) {
+  int n = 0;
+  for (const std::string& l : literalsOf(src))
+    for (const char* w : {"access key", "spending limit", "monthly limit", "usage limit", "is paused. Resume",
+                          "for this account", "or this account", "Providers & models", "key was refused", "No provider is configured",
+                          "isn't configured"})
+      if (l.find(w) != std::string::npos) {
+        ++n;
+        break;
+      }
+  return n;
+}
+int countOf(const std::string& src, const std::string& what) {
+  int n = 0;
+  for (size_t at = src.find(what); at != std::string::npos; at = src.find(what, at + what.size())) ++n;
+  return n;
+}
+const char* const kHeadGate = "lib/harness/include/nimbus/harness/plain/head_gate.h";
+const char* const kDevice = "src/agent/orchestrator_plain.cpp";
+const char* const kJobs = "lib/harness/src/jobs.cpp";
+
+// Where such a line is worded, and how many literals each has.
+struct LineRow {
+  const char* file;
+  const char* signature;
+  int literals;
+  const char* guard;   // the choice of words in that body ("": it is made by its callers, the rows of kOutRows)
+};
+const LineRow kLineRows[] = {
+    {kHeadGate, "inline std::string accountStopLine(AccountStop s, bool owner)", 2, "accountWords(owner, "},
+    {kHeadGate, "inline std::string overBudgetLine(const std::string& provider)", 1, ""},
+    {kHeadGate, "inline std::string pausedLine(const std::string& provider, uint8_t paused)", 2, ""},
+    {kHeadGate, "inline std::string parkedShortLine(const std::string& provider, nimbus::orch::RefusalWords words)", 1, ""},
+    {kHeadGate, "inline bool headHeld(const std::string& provider, const std::string& key, bool overBudget, uint32_t nowMs,", 1,
+     ""},   // `why`: a log line and a routine's record, no chat's
+    {kJobs, "static std::string spawnRefusal(FabricErr err, const std::string& provider, RateLimit window)", 1, ""},
+    {kJobs, "void JobEngine::refuseKeyless(", 2, "deliverAccount(p.chatId, owner);"},
+    {kJobs, "void JobEngine::refuseConnector(", 2, "deliverAccount(p.chatId, owner);"},
+    {kJobs, "void JobEngine::refuseUnpricedModel(", 1, "deliverAccount(p.chatId, \"Couldn't start"},
+    {kJobs, "bool JobEngine::routeSpawn(", 3, "deliverAccount(chatId, \"No provider is configured"},
+    {kJobs, "void JobEngine::stopFrozenHelpers(", 1, "deliverAccount(t.chat, nimbus::orch::helpersStoppedText("},   // a log line's
+};
+
+// Every way such a line leaves: `call` stands `times` in the whole file, each time in the form the choice covers.
+struct OutRow {
+  const char* file;
+  const char* call;
+  int times;
+};
+const OutRow kOutRows[] = {
+    {kHeadGate, "overBudgetLine(", 2},   // its definition, limitLine
+    {kHeadGate, "accountWords(where.owner, overBudgetLine(provider))", 1},
+    {kHeadGate, "pausedLine(", 3},       // its definition, parkedLine, limitLine
+    {kHeadGate, "accountWords(at.owner, pausedLine(provider, v.paused))", 1},
+    {kHeadGate, "accountWords(where.owner, pausedLine(provider, orch::kPauseProviderLimit))", 1},
+    {kHeadGate, "parkedShortLine(", 2},  // its definition, parkedLine
+    {kHeadGate, "accountWords(at.owner, parkedShortLine(", 1},
+    {kHeadGate, "parkedNotice(provider, label, key, kept)", 2},   // parkedLine, each only for the owner
+    {kHeadGate, "if (at.owner && orch::providerPark().noticeDue(provider.c_str())) return parkedNotice(", 1},
+    {kHeadGate, "if (!at.owner && !personWrote) return std::string();", 1},
+    {kHeadGate, "accountWords(where.owner, line)", 1},   // the line of a turn stopped between two rounds
+    {kDevice, "accountStopLine(", 2},    // refusalFor in the chat's words; limitsInTurn, which the engine words
+    {kDevice, "limitChatOf(std::string(chatId.c_str(), chatId.length())).owner)", 1},
+    {kDevice, "overBudgetLine(", 1},     // limitsInTurn
+    {kDevice, "refusalFor(", 3},         // its definition, answeredBeforeTurn, keptBinding
+    {kDevice, "refusalFor(host, chatId)", 2},
+    {kDevice, "pausedLine(", 0},
+    {kDevice, "d.ownerChat = [](const std::string& chat) { return limitChatOf(chat).owner; };", 1},
+    // The job engine's lines that name no account go out by deliver(): a connector that is the owner's, a result, this
+    // run's limits (2), a full queue, a start that may have run, a start told (2), a job gone, lost or failed (3), a
+    // silent one (2); and deliverAccount's own two. Any other line is deliverAccount's.
+    {kJobs, " deliver(", 15},
+    {kJobs, "deliverAccount(", 10},
+};
+
+// The picture request's errors: which state the owner's account.
+struct ErrorRow {
+  const char* text;
+  bool account;
+};
+const ErrorRow kPictureErrors[] = {
+    {"errOut = \"empty prompt\"", false},
+    {"errOut = nimbus::orch::kSpendFrozenError", true},
+    {"errOut = \"no OpenAI key\"", true},
+    {"errOut = gate::words(\"openai\", gv)", true},
+    {"errOut = \"out of memory\"", false},
+    {"errOut = \"device busy\"", false},
+    {"errOut = \"connect failed\"", false},
+    {"errOut = \"HTTP \" + String(status)", true},
+    {"errOut = \"no image data in response\"", false},
+    {"errOut = (total >= kGenMaxBytes)", false},
+};
+
+std::string checkLineRow(const LineRow& r, const std::string& src) {
+  const std::string body = functionBody(src, r.signature);
+  if (body.empty()) return std::string(r.signature) + ": not found in " + r.file;
+  if (accountLiterals(body) != r.literals)
+    return std::string(r.signature) + ": " + std::to_string(accountLiterals(body)) + " literals about an account";
+  return body.find(r.guard) == std::string::npos ? std::string(r.signature) + ": the choice of words is gone" : std::string();
+}
+
+}  // namespace
+
+static void test_fix610_every_line_about_an_account_has_a_row() {
+  for (const char* file : {kHeadGate, kDevice, kJobs}) {
+    const std::string src = slurp(file);
+    int rows = 0;
+    for (const LineRow& r : kLineRows) {
+      if (std::string(r.file) != file) continue;
+      const std::string why = checkLineRow(r, src);
+      TEST_ASSERT_TRUE_MESSAGE(why.empty(), why.c_str());
+      rows += r.literals;
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(rows, accountLiterals(src), (std::string("a line about an account with no row in ") + file).c_str());
+  }
+  for (const OutRow& r : kOutRows)
+    TEST_ASSERT_EQUAL_MESSAGE(r.times, countOf(slurp(r.file), r.call), (std::string(r.file) + ": " + r.call).c_str());
+}
+// Counter-test: a line added beside the rows, or inside one, is seen.
+static void test_fix610_a_new_line_about_an_account_fails_the_check() {
+  const std::string line = "\n  say(\"Your usage limit is near.\");\n";
+  for (const LineRow& r : kLineRows) {
+    std::string src = slurp(r.file);
+    const std::string body = functionBody(src, r.signature);
+    src.insert(src.find(body) + 1, line);
+    TEST_ASSERT_FALSE_MESSAGE(checkLineRow(r, src).empty(), r.signature);
+  }
+  TEST_ASSERT_EQUAL(accountLiterals(slurp(kDevice)) + 1, accountLiterals(slurp(kDevice) + line));
+  TEST_ASSERT_EQUAL(0, accountLiterals("// your usage limit is near\n"));
+}
+
+// The mark is set where the error is made, on every one that states the account and on no other.
+static void test_fix610_a_picture_error_about_the_account_is_marked_where_it_is_made() {
+  const std::string body = functionBody(slurp("src/agent/adapters/image_gen.cpp"), "uint8_t* generateToBuffer(");
+  int rows = 0;
+  for (const ErrorRow& r : kPictureErrors) {
+    const size_t at = body.find(r.text);
+    TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, r.text);
+    const size_t from = body.find_last_of("{", at);
+    const std::string before = body.substr(from, at - from);
+    TEST_ASSERT_EQUAL_MESSAGE(r.account, before.find("account = ") != std::string::npos, r.text);
+    ++rows;
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(rows, countOf(body, "errOut = "), "an error with no row");
+  const std::string tool = functionBody(slurp("src/agent/files_subsystem.cpp"), "nimbus::orch::ToolResult imageTool(");
+  TEST_ASSERT_EQUAL(1, countOf(tool, "ToolResult::failAccount(\"no image provider - set an OpenAI key\")"));
+  TEST_ASSERT_EQUAL(1, countOf(tool, "account ? nimbus::orch::ToolResult::failAccount(why) : nimbus::orch::ToolResult::fail(why)"));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_retired_dream_seam_has_no_caller);
@@ -592,5 +763,8 @@ int main(int, char**) {
   RUN_TEST(test_provider_files_dial_only_through_the_gated_wire);
   RUN_TEST(test_every_gated_seam_is_metered);
   RUN_TEST(test_every_seam_kind_has_a_meter_and_removing_one_fails);
+  RUN_TEST(test_fix610_every_line_about_an_account_has_a_row);
+  RUN_TEST(test_fix610_a_new_line_about_an_account_fails_the_check);
+  RUN_TEST(test_fix610_a_picture_error_about_the_account_is_marked_where_it_is_made);
   return UNITY_END();
 }

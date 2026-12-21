@@ -138,14 +138,14 @@ const ToolRegistry::GateEntry* ToolRegistry::gateFor(const std::string& name) co
 }
 
 void ToolRegistry::setGate(const std::string& name, std::function<bool()> open,
-                           const std::string& reason) {
+                           const std::string& reason, const char* code) {
   for (size_t i = 0; i < gates_.size(); ++i) {
     if (gates_[i].name != name) continue;
-    if (open) gates_[i] = GateEntry{name, std::move(open), reason};
+    if (open) gates_[i] = GateEntry{name, std::move(open), reason, code};
     else gates_.erase(gates_.begin() + i);
     return;
   }
-  if (open) gates_.push_back(GateEntry{name, std::move(open), reason});
+  if (open) gates_.push_back(GateEntry{name, std::move(open), reason, code});
 }
 
 bool ToolRegistry::gateOpen(const std::string& name) const {
@@ -349,7 +349,7 @@ ToolResult ToolRegistry::dispatch(const std::string& name, JsonObjectConst args,
   // its honest reason, never reaching a handler that would need it.
   const GateEntry* g = gateFor(name);
   if (g && !g->open())
-    return ToolResult::fail(g->reason.empty() ? ("tool unavailable: " + name) : g->reason);
+    return ToolResult{false, "", g->reason.empty() ? ("tool unavailable: " + name) : g->reason, g->code};
   const std::string stop = beforeHandler(*t, name, args, argTypeText_);
   if (!stop.empty()) return ToolResult::fail(stop);
   ToolResult res = t->handler(args, who);

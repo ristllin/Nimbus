@@ -192,6 +192,10 @@ JobEngine::JobEngine(Deps d, Tuning t)
 void JobEngine::deliver(const std::string& chatId, const std::string& text) {
   if (d_.deliver) d_.deliver(chatId, text);
 }
+void JobEngine::deliverAccount(const std::string& chatId, const std::string& ownersWords, bool stopped) {
+  if (!d_.ownerChat || d_.ownerChat(chatId)) return deliver(chatId, ownersWords);
+  deliver(chatId, stopped ? nimbus::orch::helperStoppedTextOther() : nimbus::orch::helperNotStartedTextOther());
+}
 
 attn::Event headArcEvent(bool lit) {
   attn::Event e;
@@ -390,7 +394,7 @@ void JobEngine::refuseKeyless(const PendingSpawn& p, const std::string& provider
                   : ". Add the" + what + " under Providers & models.";
   hlog::logf("orchestrator: spawn refused (%s has no%s%s%s)", provider.c_str(), what.c_str(),
              named ? ", router does not offer " : "", named ? want.c_str() : "");
-  deliver(p.chatId, owner);
+  deliverAccount(p.chatId, owner);
   noteSpawnRefused(p.chatId, p.name, p.task, note);
 }
 
@@ -421,7 +425,7 @@ void JobEngine::refuseConnector(const PendingSpawn& p, const std::string& provid
   }
   hlog::logf("orchestrator: spawn refused (connector %s on %s, not %s)", skill.c_str(), host.c_str(),
              provider.c_str());
-  deliver(p.chatId, owner);
+  deliverAccount(p.chatId, owner);
   noteSpawnRefused(p.chatId, p.name, p.task, note);
 }
 
@@ -1357,9 +1361,9 @@ void JobEngine::refuseUnpricedModel(const PendingSpawn& p, const std::string& pr
     what += asked.empty() ? "it has no default model" : " and has no default model";
   else
     what += asked.empty() ? "its default model " + sub + " is not on its list" : " or its default model " + sub;
-  deliver(p.chatId, "Couldn't start that agent on " + provider + ": " + what +
-                        ", and none of the models it offers has a known price to fall back on. "
-                        "Pick a model from its list under Providers & models.");
+  deliverAccount(p.chatId, "Couldn't start that agent on " + provider + ": " + what +
+                               ", and none of the models it offers has a known price to fall back on. "
+                               "Pick a model from its list under Providers & models.");
   noteSpawnRefused(p.chatId, p.name, p.task,
                    why + ", and no listed model has a known price; spawn it with a model from "
                          "that provider's [AVAILABLE MODELS] entry");
@@ -1376,7 +1380,7 @@ bool JobEngine::moveOffClosedProvider(const PendingSpawn& p, const std::string& 
   const std::string alt = host.empty() ? firstSubProvider() : std::string();
   if (alt.empty()) {
     hlog::logf("orchestrator: spawn refused (%s)", why.c_str());
-    deliver(p.chatId, "Couldn't start that agent: " + why + ".");
+    deliverAccount(p.chatId, "Couldn't start that agent: " + why + ".");
     noteSpawnRefused(p.chatId, p.name, p.task, why);
     return false;
   }
@@ -1395,11 +1399,11 @@ bool JobEngine::routeSpawn(const PendingSpawn& p, std::string& provider, std::st
     std::string closedWhy;   // keyed providers exist, but the park closed every one (L19-8)
     firstSubProvider(&closedWhy);
     if (!closedWhy.empty()) {
-      deliver(chatId, "Couldn't start that agent: " + closedWhy + ".");
+      deliverAccount(chatId, "Couldn't start that agent: " + closedWhy + ".");
       noteSpawnRefused(chatId, p.name, p.task, closedWhy);
       return false;
     }
-    deliver(chatId, "No provider is configured to run that agent.");
+    deliverAccount(chatId, "No provider is configured to run that agent.");
     noteSpawnRefused(chatId, p.name, p.task, "no provider with a key can run it");
     return false;
   }
@@ -1411,7 +1415,7 @@ bool JobEngine::routeSpawn(const PendingSpawn& p, std::string& provider, std::st
   const bool routed = keyless && host.empty() && keylessToRouter(provider, model);
   a = d_.fabric->adapterFor(provider.c_str());
   if (!a) {
-    deliver(chatId, std::string("Provider '") + provider + "' isn't configured.");
+    deliverAccount(chatId, std::string("Provider '") + provider + "' isn't configured.");
     noteSpawnRefused(chatId, p.name, p.task,
                      "provider '" + provider + "' isn't configured on this device");
     return false;
@@ -1643,8 +1647,10 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
                (int)err, provider.c_str(), model.c_str(), p.category);
     keepUnseenRun(tag, p, model);   // lane QW4 round 3: a run it started and could not stop
     const std::string refusal = spawnRefusal(err, provider, window);
-    deliver(chatId, refusal);
-    if (err == FabricErr::Timeout || err == FabricErr::ParseFail) {
+    const bool mayHaveRun = err == FabricErr::Timeout || err == FabricErr::ParseFail;   // says no account's state
+    if (mayHaveRun) deliver(chatId, refusal);
+    else deliverAccount(chatId, refusal);
+    if (mayHaveRun) {
       // It most likely ran (a synchronous sub - Mistral, Z.ai, Cumulo, custom - runs
       // inside the POST that timed out or answered unreadably; an async one was
       // created) and no job record exists to wait on, so the head must not spawn it
@@ -2513,7 +2519,7 @@ void JobEngine::stopFrozenHelpers() {
     noteStopped(told, rec.chatId, jobLabel(rec), ceiling, nimbus::orch::providerName(rec.backend));
   }
   for (const StoppedTold& t : told)
-    deliver(t.chat, nimbus::orch::helpersStoppedText(t.labels, t.ceiling, t.providers));
+    deliverAccount(t.chat, nimbus::orch::helpersStoppedText(t.labels, t.ceiling, t.providers), /*stopped=*/true);
 }
 
 void JobEngine::awaitTag(const std::string& firstTag) {

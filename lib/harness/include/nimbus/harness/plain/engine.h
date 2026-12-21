@@ -177,11 +177,16 @@ struct HeadShare {
 // put its own here; it keeps deliverTurn's contract (progress recorded per send, fromPart).
 using DeliverFn = std::function<Status(const DeliverInput& in, DeliverOutcome& out)>;
 
-// Where a chat stands under a provider's dollar limit (E2-CFIX3; the device's answers; null: neither).
+// Where a chat stands under a provider's dollar limit (E2-CFIX3; the device's answers).
 struct LimitChat {
   bool notice = false;   // the limits store's freeze notice reaches it (the owner's chat, the web chat)
   bool owner = false;    // the owner's own chat: the owner's words, else the members' neutral line
 };
+using LimitChatFn = std::function<LimitChat(const std::string& chat)>;
+// Lane E2-FIX610: no such answer (the hosted daemon, a rig): every chat there is the owner's, as ChatBinding::ownerChat.
+inline LimitChat limitChatOr(const LimitChatFn& f, const std::string& chat) {
+  return f ? f(chat) : LimitChat{false, true};
+}
 
 struct EngineDeps {
   const Platform* platform = nullptr;        // nowMs, delayMs and nowEpoch are required
@@ -247,8 +252,8 @@ struct EngineDeps {
   // ("" = go on) ends the turn there with that line (StatusLine::PausedSpend), keeping what it already did.
   std::function<void(const std::string& provider, const std::string& model, const nimbus::orch::TokenUsage& u)> pendingSpend;
   std::function<std::string(const std::string& provider)> paidHeld;
-  // E2-CFIX3: where this chat stands under a dollar limit (plain/head_gate.h limitTurnLine). Null: a member's.
-  std::function<LimitChat(const std::string& chat)> limitChat;
+  // E2-CFIX3: where this chat stands under a dollar limit (plain/head_gate.h limitTurnLine). Null: limitChatOr.
+  LimitChatFn limitChat;
   // Lane E2-PARK1: may the engine ask `provider`'s account now (one small request after a refusal no status,
   // type or code explains)? The binding's bound: once per provider per ten minutes. Null: never asked, the
   // classifier's verdict stands as before.

@@ -2378,7 +2378,7 @@ nimbus::orch::ToolResult imageTool(ArduinoJson::JsonObjectConst a, const nimbus:
   if (!available())
     return nimbus::orch::ToolResult::fail("no SD card - image store absent");
   if (!agent::imagegen::available())
-    return nimbus::orch::ToolResult::fail("no image provider - set an OpenAI key");
+    return nimbus::orch::ToolResult::failAccount("no image provider - set an OpenAI key");
   std::string project = argStr(a, "project");
   if (project.empty()) project = "images";
   // Name: a sanitized stem (from the caller or the prompt) + a boot-unique
@@ -2397,14 +2397,16 @@ nimbus::orch::ToolResult imageTool(ArduinoJson::JsonObjectConst a, const nimbus:
   // every image; a Lock-held stream rebooted the device.
   String err;
   size_t n = 0;
+  bool account = false;
   uint8_t* buf = agent::imagegen::generateToBuffer(
       String(prompt.c_str()),
       modl.empty() ? nullptr : modl.c_str(),
       size.empty() ? nullptr : size.c_str(),
-      qual.empty() ? nullptr : qual.c_str(), n, err);
-  if (!buf)
-    return nimbus::orch::ToolResult::fail(
-        "couldn't generate image: " + std::string(err.c_str()));
+      qual.empty() ? nullptr : qual.c_str(), n, err, account);
+  if (!buf) {
+    const std::string why = "couldn't generate image: " + std::string(err.c_str());
+    return account ? nimbus::orch::ToolResult::failAccount(why) : nimbus::orch::ToolResult::fail(why);
+  }
   std::string serr, name;
   bool saved;
   {

@@ -203,7 +203,8 @@ struct Turn {
   StatusLine status = StatusLine::None;
   std::string statusText;
   std::string statusStored;            // statusText as it may be kept (no provider words); empty: the same
-  std::string truthNote, truthNoteStored;   // E2-Z51: the truth note once joined under a reason line (sent, kept)
+  std::string truthNote, truthNoteStored;   // E2-Z51: the truth note once joined under a reason line (sent, stored)
+  std::string truthNoteKept;                // E2-FIX610: and without a service's words, when a fail-over line before it quotes some
   // Lane E2-FIX610, what the conversation keeps (DeliverInput): the line without the service's own words when it quotes
   // them (empty: it quotes none, kept as it went); whether it quotes a result from outside.
   std::string statusKept;
@@ -1497,7 +1498,7 @@ class TurnRun {
     event("paused:" + slotNow());
     // E2-CFIX1, E2-CFIX3: under the provider's own dollar limit the freeze notice is the pause's one line where it
     // lands (nothing sent there); any other chat is told here, once per pause (a dollar limit is not a token budget).
-    const LimitChat where = d_.limitChat ? d_.limitChat(t_.ctx.chatId) : LimitChat{};
+    const LimitChat where = limitChatOr(d_.limitChat, t_.ctx.chatId);
     setStatus(StatusLine::PausedSpend, limitTurnLine(slotNow(), t_.ctx.chatId, where, line));
     return true;
   }
@@ -2355,15 +2356,18 @@ class TurnRun {
         now ? (t_.statusStored.empty() ? sent : t_.statusStored) : (stored && *stored != text ? *stored : text);
     std::string note, noteStored;
     noteForms(j, text, stored, note, noteStored);
-    const std::string& without = now ? t_.statusKept : kept;   // the note quotes nobody
-    std::string joinedKept = without.empty() ? std::string() : without + "\n" + note;
+    // The line without the service's words: the reason's side, and the note's (a fail-over line may stand before it).
+    const std::string& left = now ? t_.statusKept : kept;
+    std::string right = j == NoteJoin::Held ? t_.statusKept : j == NoteJoin::Again ? t_.truthNoteKept : std::string();
+    std::string joinedKept;
+    if (!left.empty() || !right.empty()) joinedKept = (left.empty() ? sent : left) + "\n" + (right.empty() ? note : right);
     std::string joined = sent + "\n" + note, joinedStored = reasonStored + "\n" + noteStored;
     t_.statusText.swap(joined);
     t_.statusStored = joinedStored == t_.statusText ? std::string() : joinedStored;
     t_.statusKept.swap(joinedKept);
-    t_.statusOutside = false;   // no reason line quotes a result (a receipt is never joined)
     t_.truthNote.swap(note);
     t_.truthNoteStored.swap(noteStored);
+    t_.truthNoteKept.swap(right);
     if (!now) t_.status = s;
     t_.statusRef = &t_.statusText;
     return true;

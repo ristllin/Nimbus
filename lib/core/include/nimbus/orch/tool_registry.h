@@ -32,6 +32,10 @@
 namespace nimbus {
 namespace orch {
 
+// ToolResult::code of a failure whose words state the owner's account (no key, a refused one, an empty credit, a limit):
+// a chat that is not the owner's is never shown them (the model reads them). Lane E2-FIX610, set where the error is made.
+inline constexpr char kToolCodeAccount[] = "account";
+
 // The uniform tool result. `output` is the tool's text result; `error` is set
 // (and success=false) on failure. Never throws - a handler reports failure in-band.
 struct ToolResult {
@@ -45,6 +49,7 @@ struct ToolResult {
 
   static ToolResult ok(const std::string& out) { return {true, out, "", ""}; }
   static ToolResult fail(const std::string& err) { return {false, "", err, ""}; }
+  static ToolResult failAccount(const std::string& err) { return {false, "", err, kToolCodeAccount}; }
 };
 
 // WHO is making this call (v3.7.0 - the per-principal data boundary). A tool
@@ -221,8 +226,9 @@ class ToolRegistry {
   // `reason`; the moment it turns true the next listing carries the tool - no
   // re-registration, no restart. `open` is evaluated on every listing and call
   // (never cached). Keyed by name, independent of add() order; setting a gate
-  // again replaces it, and a null `open` removes it. See tool_gates.h.
-  void setGate(const std::string& name, std::function<bool()> open, const std::string& reason);
+  // again replaces it, and a null `open` removes it. See tool_gates.h. `code`: the refusal's ToolResult::code
+  // (kToolCodeAccount when the missing thing is a key of the owner's).
+  void setGate(const std::string& name, std::function<bool()> open, const std::string& reason, const char* code = "");
   bool gateOpen(const std::string& name) const;   // true when ungated
 
   // ---- unknown-tool recovery (CUM-538) ---------------------------------------
@@ -339,7 +345,7 @@ class ToolRegistry {
   PolicyResolver           resolver_;
   AccessResolver           access_;
 
-  struct GateEntry { std::string name; std::function<bool()> open; std::string reason; };
+  struct GateEntry { std::string name; std::function<bool()> open; std::string reason; const char* code; };
   std::vector<GateEntry> gates_;
   const GateEntry* gateFor(const std::string& name) const;
 
