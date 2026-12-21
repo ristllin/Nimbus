@@ -74,6 +74,7 @@ inline constexpr uint8_t kPrefix = 1;   // the key is a prefix: "<key><suffix>" 
 inline constexpr uint8_t kMoney = 2;    // a money setting: never by voice, never without the owner's own chat
 inline constexpr uint8_t kRisk = 4;     // carries a physical risk: the owner's reply says so (sleepOvr, brightOvr)
 inline constexpr uint8_t kNames = 8;    // a Choice taken by its name only (the page posts the name, never an index)
+inline constexpr uint8_t kAction = 16;  // an action, no value held (a clock sync, the Tune revert): done, never told
 
 struct Row {
   const char* key;       // the web field (frozen: an NVS key or a page field); its alias and choices: aliasOf, choicesOf

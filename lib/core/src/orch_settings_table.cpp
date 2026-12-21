@@ -38,7 +38,7 @@ constexpr int32_t kCapMinCents = (int32_t)(SpendCeiling::kMinLimitMicro / 10000U
 const Row kRows[] = {
     // ---- Open: looks and comfort ----
     {"profile", 0, 2, Id::Profile, K::Choice, C::Open, Ck::None, T::Every, 0},
-    {"clockSync", 1, 1, Id::ClockSync, K::Bool, C::Open, Ck::None, T::Every, 0},
+    {"clockSync", 1, 1, Id::ClockSync, K::Bool, C::Open, Ck::None, T::Every, kAction},
     {"scrFlip", 0, 1, Id::ScrFlip, K::Bool, C::Open, Ck::None, T::Every, 0},
     {"lbRing", 0, 1, Id::LbRing, K::Bool, C::Open, Ck::None, T::Every, 0},
     {"p_0", 0, 2, Id::Param, K::Choice, C::Open, Ck::None, T::Every, 0},
@@ -50,7 +50,7 @@ const Row kRows[] = {
     {"p_10", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
     {"p_11", 0, 0, Id::Param, K::Param, C::Open, Ck::None, T::Every, 0},
     {"clr_", 1, 1, Id::ParamClear, K::Bool, C::Open, Ck::None, T::Every, kPrefix},
-    {"revert_overrides", 1, 1, Id::RevertOverrides, K::Bool, C::Open, Ck::None, T::Every, 0},
+    {"revert_overrides", 1, 1, Id::RevertOverrides, K::Bool, C::Open, Ck::None, T::Every, kAction},
     {"sfxVol", 0, 100, Id::SfxVol, K::Int, C::Open, Ck::None, T::Every, 0},
     {"sfxLvlN", 0, 3, Id::SfxLvlN, K::Int, C::Open, Ck::None, T::Every, 0},
     {"sfxLvlO", 0, 3, Id::SfxLvlO, K::Int, C::Open, Ck::None, T::Every, 0},
@@ -400,25 +400,38 @@ bool parseProviderCents(const std::string& text, std::string& prov, uint64_t& ce
 
 namespace {
 
-// "$3.00 in and $15.00 out per million tokens" (micro-USD per million tokens).
-std::string perMillion(uint64_t in, uint64_t out) {
-  return formatUsd(in) + " in and " + formatUsd(out) + " out per million tokens";
+// Figures appended in turn, each followed by its words ("$3.00" " in and "...); from index `share` on, a figure 0
+// reads "the usual share" (a cache price: the provider's share of the input price).
+void appendFigures(std::string& to, const uint64_t* micro, const char* const* after, size_t n, size_t share) {
+  for (size_t i = 0; i < n; ++i) {
+    if (i >= share && !micro[i]) to += "the usual share";
+    else to += formatUsd(micro[i]);
+    to += after[i];
+  }
 }
-
-// A cache price per million tokens; 0 is the provider's usual share of the input price.
-std::string cachePrice(uint32_t micro) { return micro ? formatUsd(micro) : std::string("the usual share"); }
 
 // Every figure the write stores: input and output per million tokens, and with mrate2 the three cache prices (mrate
 // keeps the cache prices the model has).
 bool modelRateWords(const std::string& key, const std::string& value, std::string& what, std::string& to) {
+  static const char* const kAfter[] = {" in and ", " out per million tokens", ", cache read ", ", cache write ",
+                                       " (5 minutes) and ", " (1 hour)"};
   ModelRateField f;
   const bool cache = key == "mrate2";
   if (!parseModelRateField(value, f, cache)) return false;
-  what = "the price of " + f.model + " (" + f.prov + ")";
-  to = perMillion(f.microIn, f.microOut);
-  if (cache)
-    to += ", cache read " + cachePrice(f.microCacheR) + ", cache write " + cachePrice(f.microCacheW5m) +
-          " (5 minutes) and " + cachePrice(f.microCacheW1h) + " (1 hour)";
+  what = "the price of ";
+  what += f.model;
+  what += " (";
+  what += f.prov;
+  what += ')';
+  // The figures in order; the words after each (mrate2: the output's words, then ", cache read " before the first cache
+  // price): in, out, cache read, 5-minute write, 1-hour write.
+  const uint64_t m[] = {f.microIn, f.microOut, f.microCacheR, f.microCacheW5m, f.microCacheW1h};
+  to.clear();
+  appendFigures(to, m, kAfter, 2, 2);
+  if (cache) {
+    to += kAfter[2];
+    appendFigures(to, m + 2, kAfter + 3, 3, 0);
+  }
   return true;
 }
 
@@ -429,8 +442,13 @@ bool confirmWords(const std::string& key, const std::string& value, std::string&
   uint32_t in = 0, out = 0, calls = 0;
   if (key == "mrate" || key == "mrate2") return modelRateWords(key, value, what, to);
   if (key == "rates" && parseProviderRates(value, prov, in, out, calls)) {
-    what = "the price of other " + prov + " models";
-    to = perMillion(in * 10000ULL, out * 10000ULL) + " and " + formatUsd(calls * 10000ULL) + " per 1,000 calls";
+    static const char* const kAfter[] = {" in and ", " out per million tokens and ", " per 1,000 calls"};
+    const uint64_t m[] = {in * 10000ULL, out * 10000ULL, calls * 10000ULL};
+    what = "the price of other ";
+    what += prov;
+    what += " models";
+    to.clear();
+    appendFigures(to, m, kAfter, 3, 3);
     return true;
   }
   int32_t s = 0;

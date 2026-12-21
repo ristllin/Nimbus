@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 13 files, 108 sections, ~134 KB (from 158 KB of markdown).
+// 13 files, 109 sections, ~134 KB (from 158 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -1170,18 +1170,14 @@ command. Everything in §1–§3 applies to both modes.)NIMBUSDOC"},
 owner-authored default, so the assistant has a sensible personality out of the box;
 you can edit it or restore the default at any time. Only you can change it, and it
 shapes style without ever overriding the device's safety, moderation, or access
-rules.
-
-The assistant changes a setting by its [class](settings-classes.md): looks and comfort at once, also from a routine;
-others only in a message you write; money only after your typed `/budget confirm`; keys, people, safety, updates,
-erasing and routing never. A group changes nothing. Each change is told to you.)NIMBUSDOC"},
+rules.)NIMBUSDOC"},
   {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-2", "4. Notifier vs Orchestrator - The directive (Orchestrator) (2/3)",
    R"NIMBUSDOC(| Setting | Canonical home | Other surface |
 | **Directive** | Web app: setup wizard (Directive step) and the Directive box under Memory | Device menu: not editable there (free text; web-only) |
 | **Music tracks** | Web app: an `.mp3` uploaded under Memory → Files (or dropped into Chat) goes to the card's music folder; there is no list, play, or remove control | Device menu: not managed there; play from Telegram `/play` or the assistant. |
 | **Safety activity and allowlist** | Web app: Assistant, Safety, Activity (review what the scanner blocked or suspected; approve scoped, dismiss, or report) and Allowed items (revoke) | Device menu: not shown there; the `SAFETY?` serial command prints a one-line summary. |
 | **Voice provider** (dictation and spoken replies) | Web app: Assistant, Models, Voice (Dictation and Spoken replies pickers). Each offers Mistral, OpenAI, and Cumulo Nimbus; Cumulo Nimbus routes voice through the metered router and needs a Cumulo key. | Device menu: Settings, Sound, Dictation and Spoken replies rows cycle the same three providers. |
-| **Model prices** (dollars per million input, output, cached-read, 5-minute-write and 1-hour-write tokens, per model) | Web app: Assistant, Usage, Prices - one row per model of the chosen provider; a price marked ~ is a built-in estimate, "Cumulo price" is what Cumulo bills. A cache price left empty is the model's own cache price where the estimate has one, else its provider's share of the input price (0.1x read, 1.25x 5-minute write, 2x 1-hour write); a model with no estimate of its own is estimated at its provider's highest built-in price, its cache prices at the highest share that provider's models bill. A price on Claude Haiku 5.5 also sets its price over 100K tokens, in the same proportion as the list prices. The assistant changes one only after your typed `/budget confirm`. | Device menu: not shown there. A hosted Virtual Nimbus shows no Prices editor (it keeps no usage ledger yet). |
+| **Model prices** (dollars per million input, output, cached-read, 5-minute-write and 1-hour-write tokens, per model) | Web app: Assistant, Usage, Prices - one row per model of the chosen provider; a price marked ~ is a built-in estimate, "Cumulo price" is what Cumulo bills. A cache price left empty is the model's own cache price where the estimate has one, else its provider's share of the input price (0.1x read, 1.25x 5-minute write, 2x 1-hour write); a model with no estimate of its own is estimated at its provider's highest built-in price, its cache prices at the highest share that provider's models bill. A price on Claude Haiku 5.5 also sets its price over 100K tokens, in the same proportion as the list prices. On the new engine the assistant changes one only after your typed `/budget confirm`. | Device menu: not shown there. A hosted Virtual Nimbus shows no Prices editor (it keeps no usage ledger yet). |
 | **Provider default price** (replaces the ~ estimates of a provider's models and prices unpriced ones; Tavily: per 1,000 searches) | Web app: Assistant, Usage, Prices, the "Default for <provider> models" row (Tavily: Searches) | Device menu: not shown there. Hosted: no editor. |
 | **Budgets** (tokens, dollars, or calls per provider per month, reset day) | Web app: Assistant, Usage, Budgets - the dollar cap counts every model at its price, built-in estimates included | Device menu: not shown there; the assistant reads them in `device.status` (`usage.budget[]`). Hosted: no editor. |
 | **Usage graphs** (By model or By provider, tokens or dollars, 7/30/60 days) | Web app: Assistant, Usage, Spend over time (the By model / By provider choice is remembered in the browser) | Device menu: not shown there. Hosted: the graph shows its empty state. |)NIMBUSDOC"},
@@ -1191,6 +1187,10 @@ erasing and routing never. A group changes nothing. Each change is told to you.)
   {"modes-and-signals#spending-settings-the-new-engine", "Spending settings (the new engine)",
    R"NIMBUSDOC(| Setting | Canonical home | Other surface |
 | **Daily spend cap** and **Monthly spend warning** (all providers together; 0: no cap, the built-in 80% warning) | Web app: Assistant, Usage, Budgets; **This month** draws the month against them | Chat: `/budget day`; the assistant reads them in `device.status` `spend` and sets them in `device.control` (a higher or removed cap only by your typed `/budget confirm`). Device menu: not shown there. |)NIMBUSDOC"},
+  {"modes-and-signals#what-the-assistant-changes-the-new-engine", "What the assistant changes (the new engine)",
+   R"NIMBUSDOC(The assistant changes a setting by its [class](settings-classes.md): looks and comfort at once, also from a routine;
+others only in a message you write; money only after your typed `/budget confirm`; keys, people, safety, updates,
+erasing and routing never. A group changes nothing. Each change is told to you.)NIMBUSDOC"},
   {"modes-and-signals#5-the-status-language-colors-motion-themes", "5. The status language - colors, motion, themes",
    R"NIMBUSDOC(One rule to remember: **movement means it needs you or it is working; still
 means nothing to do.**
@@ -1909,7 +1909,7 @@ whole red ring rather than an arc with a gap. Stale segments age out on a timer 
 to the battery mode, so a finished or errored job cannot leave red pinned over a healthy
 set.)NIMBUSDOC"},
 };
-inline constexpr size_t kDocsSectionCount = 108;
+inline constexpr size_t kDocsSectionCount = 109;
 
 inline constexpr DocFile kDocsFiles[] = {
   {"engine2", "The assistant on the new engine", 0, 8},
@@ -1921,10 +1921,10 @@ inline constexpr DocFile kDocsFiles[] = {
   {"tables", "Tables in CSV files", 26, 1},
   {"hardware", "Nimbus Hardware Reference", 27, 16},
   {"ota", "OTA Firmware Updates", 43, 11},
-  {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 54, 21},
-  {"led-ux", "The LED Ring - Motion and Color", 75, 11},
-  {"spend-ceiling", "Monthly spend ceiling and default models", 86, 16},
-  {"notifier-status-language", "Notifier status language", 102, 6},
+  {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 54, 22},
+  {"led-ux", "The LED Ring - Motion and Color", 76, 11},
+  {"spend-ceiling", "Monthly spend ceiling and default models", 87, 16},
+  {"notifier-status-language", "Notifier status language", 103, 6},
 };
 inline constexpr size_t kDocsFileCount = 13;
 

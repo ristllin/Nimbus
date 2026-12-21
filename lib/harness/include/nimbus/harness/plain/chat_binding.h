@@ -1499,11 +1499,8 @@ class ChatBinding {
     // A direct call spelled with '_' (mcp_x_y) reaches the registry's dotted name, as one through `more` does (E2-REP2).
     const std::string regName = d_.registry->resolveName(c.name);
     const std::string& name = regName.empty() ? c.name : regName;
-    nimbus::orch::ToolResult r;
-    {
-      const DispatchTaint taint(turnTainted(turn));   // E2-SET1: what device.control's settings judge by
-      r = d_.registry->dispatch(name, args.as<JsonObjectConst>(), turn.who ? *turn.who : who_);
-    }
+    const DispatchTaint taint(turnTainted(turn));   // E2-SET1: what device.control's settings judge by (to the return)
+    const nimbus::orch::ToolResult r = d_.registry->dispatch(name, args.as<JsonObjectConst>(), turn.who ? *turn.who : who_);
     ToolOutput o;
     o.id = c.id;
     o.name = c.name;

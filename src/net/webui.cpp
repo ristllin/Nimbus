@@ -1351,11 +1351,20 @@ static const os::Row* tableField(const AsyncWebParameter* prm, std::string& key,
   key = prm->name().c_str();
   const os::Row* row = os::find(key);
   if (!row || row->id == os::Id::SpendFigure || row->id == os::Id::ProviderLimit) return nullptr;
-  if (!(row->flags & os::kPrefix) && key != row->key) return nullptr;
+  if (!(row->flags & os::kPrefix) && std::strcmp(key.c_str(), row->key)) return nullptr;
   text = prm->value();
   text.trim();
   fault = os::fromText(*row, key, text.c_str(), v);
   return row;
+}
+
+// A settings-table field the save refused: 400 with the sentence to show.
+static void sendFieldError(AsyncWebServerRequest* r, const String& err) {
+  JsonDocument e;
+  e["error"] = err;
+  String out;
+  serializeJson(e, out);
+  nimbus::net::admission::sendBody(r, 400, "application/json", out);
 }
 
 // Every POSTed field that is a row the page stores through the table: all read first (one that does not read refuses
@@ -2737,11 +2746,7 @@ void beginWeb(const WebConfig& wc) {
     // the assistant uses too (src/agent/settings_apply.cpp); a value that does not read refuses the whole save.
     {
       String fieldErr;
-      if (tableFields(r, touched, fieldErr) && fieldErr.length()) {
-        JsonDocument e; e["error"] = fieldErr; String out; serializeJson(e, out);
-        nimbus::net::admission::sendBody(r, 400, "application/json", out);
-        return;
-      }
+      if (tableFields(r, touched, fieldErr) && fieldErr.length()) return sendFieldError(r, fieldErr);
     }
 #endif
     // Profile + mode APPLY on the main task (loopWeb), but their NVS ints are written
@@ -3149,11 +3154,7 @@ void beginWeb(const WebConfig& wc) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
     // E2-SET1: the settings-table rows, read first, then stored. A row that does not read refuses the whole save before
     // anything is stored (touched is set only by a write), the other fields of the request included.
-    if (tableFields(r, touched, fieldErr) && fieldErr.length() && !touched) {
-      JsonDocument e; e["error"] = fieldErr; String out; serializeJson(e, out);
-      nimbus::net::admission::sendBody(r, 400, "application/json", out);
-      return;
-    }
+    if (tableFields(r, touched, fieldErr) && fieldErr.length() && !touched) return sendFieldError(r, fieldErr);
 #endif
     const size_t np = r->params();
     for (size_t i = 0; i < np; i++) {
@@ -5104,19 +5105,10 @@ bool consumeAuthQrRequest() {
 void loopWeb() {
   // Apply staged profile/mode switches on the main task (they may re-init ring
   // hardware), then fire the persistence callbacks once.
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  bool haveProf = false;
-  if (s_haveProf) {   // E2-SET1: taken under the lock its stagers write it under
-    lockConfig();
-    haveProf = s_haveProf;
-    s_haveProf = false;
-    unlockConfig();
-  }
-  if (haveProf) {
-#else
+  // E2-SET1: the stagers (the page's task, the assistant's) write the pair under the config lock; a stage landing between
+  // this check and the read below is applied now (the value is read after the flag) or on the next pass.
   if (s_haveProf) {
     s_haveProf = false;
-#endif
     if (s_wc.selector) s_wc.selector->setUser((ProfileId)s_pendProf);
     // CUM-395: the battery mode is a behavior profile, so selecting it also seeds the
     // screen-rest and sound-level defaults for any key the owner has NOT set (an

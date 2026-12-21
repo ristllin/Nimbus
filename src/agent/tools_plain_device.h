@@ -250,12 +250,12 @@ namespace settingsctl {
 namespace st = nimbus::orch::settings;
 
 // The form a money text row takes (null for any other row).
-inline const char* format(const st::Row& r, const std::string& key) {
+inline const char* format(const st::Row& r) {   // mrate and mrate2 are rows of their own
   namespace tr = plain::texts::tool_results;
   switch (r.check) {
     case st::Check::ProviderCents: return tr::kSetFmtCents;
     case st::Check::Rates:         return tr::kSetFmtRates;
-    case st::Check::ModelRate:     return key == "mrate2" ? tr::kSetFmtRate2 : tr::kSetFmtRate;
+    case st::Check::ModelRate:     return std::strcmp(r.key, "mrate2") ? tr::kSetFmtRate : tr::kSetFmtRate2;
     default:                       return nullptr;
   }
 }
@@ -263,7 +263,7 @@ inline const char* format(const st::Row& r, const std::string& key) {
 // The values a row takes, from the table itself: "0-100", "true or false", "dark|calm|full", "text up to 24".
 inline std::string range(const st::Row& r, const std::string& key) {
   namespace tr = plain::texts::tool_results;
-  if (const char* f = format(r, key)) return f;
+  if (const char* f = format(r)) return f;
   int32_t lo = 0, hi = 0;
   st::rangeOf(r, key, lo, hi);
   switch (r.kind) {
@@ -292,7 +292,7 @@ inline std::string refusalWords(const st::Step& s) {
     case R::Never:   return s.why == st::Why::NoPage ? std::string(tr::kSetNoPage)
                                                      : std::string(tr::kSetPageOnly) + whyWords(s.why) + ")";
     case R::Fit:
-      return tr::kSetTakes + (s.fault == st::Fault::Check && !format(*s.row, s.key) ? std::string(tr::kSetValid)
+      return tr::kSetTakes + (s.fault == st::Fault::Check && !format(*s.row) ? std::string(tr::kSetValid)
                                                                                     : range(*s.row, s.key)) + ")";
     case R::Mixed:   return tr::kSetAlone;
     case R::Spoken:  return tr::kSetSpoken;
@@ -318,9 +318,12 @@ inline std::string list() {
     const char* suffix = !(r.flags & st::kPrefix)      ? ""
                          : r.id == st::Id::ParamClear ? plain::texts::tool_results::kSetParamNo
                                                       : plain::texts::tool_results::kSetProvider;
-    out += (i ? ", " : "") + std::string(st::knownName(r)) + suffix +
-           ' ' + range(r, r.key) +
-           (r.cls == st::Class::Attended ? "*" : r.cls == st::Class::Confirm ? "$" : "");
+    if (i) out += ", ";
+    out += st::knownName(r);
+    out += suffix;
+    out += ' ';
+    out += range(r, r.key);
+    out += r.cls == st::Class::Attended ? "*" : r.cls == st::Class::Confirm ? "$" : "";
   }
   return out;
 }
@@ -340,8 +343,15 @@ inline nimbus::orch::ToolResult read(const std::string& key, const SettingsContr
   st::Value v;
   const auto shown = c.writer.shown ? c.writer.shown : c.writer.get;   // a param's effective value
   const bool known = shown && shown(s.row->id, wkey, v);
-  return nimbus::orch::ToolResult::ok(key + (known ? " " + valueWords(*s.row, v) : std::string()) + " (" +
-                                      range(*s.row, wkey) + ")");
+  std::string out = key;
+  if (known) {
+    out += ' ';
+    out += valueWords(*s.row, v);
+  }
+  out += " (";
+  out += range(*s.row, wkey);
+  out += ')';
+  return nimbus::orch::ToolResult::ok(out);
 }
 
 // One key's line: applied (told to the owner when it moved), proposed to the owner, or not applied and why.
@@ -356,7 +366,7 @@ inline std::string line(const st::Step& s, const std::string& chat, const Settin
   // with no key, a price for a model the Prices table does not show): the page says why; the tool names the key.
   if (s.outcome == st::Outcome::NotSaved) return tr::kControlNotApplied + s.key;
   // An action (a clock sync, the Tune page's revert) holds no value to change: done, never recorded or told.
-  const bool action = s.row->id == st::Id::ClockSync || s.row->id == st::Id::RevertOverrides;
+  const bool action = s.row->flags & st::kAction;
   if (s.outcome == st::Outcome::Applied && c.applied && !action) c.applied(chat, st::changeRecord(*s.row, s.key, s.value));
   std::string out = tr::kControlApplied + s.key + ' ' + valueWords(*s.row, s.value);
   if ((s.row->flags & st::kRisk) && s.value.i) out += s.row->id == st::Id::SleepOvr ? tr::kSetRiskSleep : tr::kSetRiskBright;
