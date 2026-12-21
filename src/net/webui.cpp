@@ -419,7 +419,9 @@ static volatile bool    s_battCalPending = false;
 static volatile bool    s_battResetPending = false;  // POST /api/battreset -> main task
 static volatile bool    s_battHwPending = false;     // battery hardware (divider/capacity) -> main task
 static volatile bool    s_saverPending  = false;     // screen-rest delay changed -> re-arm timer on main task
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 static volatile bool    s_flipPending   = false;     // E2-SET1: the stored display flip -> applied on the main task
+#endif
 // Battery drain/storage staging (battery-measurement) - same main-task-apply pattern.
 static volatile bool    s_storagePending = false;
 static volatile int     s_storagePct     = 0;
@@ -5129,6 +5131,7 @@ void loopWeb() {
     s_saverPending = false;
     if (s_wc.applySaverMinutes) s_wc.applySaverMinutes();
   }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   if (s_flipPending) {   // E2-SET1: the stored flip, applied on this task (the page's and the assistant's)
     s_flipPending = false;
     if (agent::store::screenModel() == "tft") {
@@ -5136,6 +5139,7 @@ void loopWeb() {
       hw::tft::forceRepaint();
     }
   }
+#endif
   if (s_storagePending) {
     s_storagePending = false;
     if (s_wc.setStorage) s_wc.setStorage(s_storagePct);
