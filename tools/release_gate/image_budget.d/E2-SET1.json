@@ -1,13 +1,13 @@
 {
   "lane": "E2-SET1",
-  "allowance_bytes": 19500,
+  "allowance_bytes": 20000,
   "envs": {
-    "esp32s3-cyd-e2": 19500,
-    "esp32s3-cyd": 19500,
-    "esp32s3-e2": 19500,
-    "esp32s3": 19500,
-    "test-e2": 19500,
+    "esp32s3-cyd-e2": 20000,
+    "esp32s3-cyd": 20000,
+    "esp32s3-e2": 20000,
+    "esp32s3": 20000,
+    "test-e2": 20000,
     "esp32s3-cyd-e1": 100
   },
-  "why": "v6.1.0 item T1 (PRD-v6.1.0 T1; the orchestrator's rulings of 21 Dec 2026: 18,500 B, then 19,500 B of code on the engine-2 envs as the last raise, the engine-2 floor 150,000 B free, docs pack growth at most 500 B, engine 1 at most 100 B): one classed settings table shared by the web page and device_control (lib/core orch_settings_table.cpp), the one writer (src/agent/settings_apply.cpp), device_control's settings path with the list, the single-key read, refusals by class, You-confirm proposals through /budget's window (the Setting verb, re-planned on the value in force) and every change recorded and told, the page's handlers on the table (two-pass read, its sentences), the rails by the table's Open class, default-deny for unrowed keys. Engine 1's table-row page branches, knob executors and knob reader are compiled out of engine-2 images. Code bytes (check_image_size.measure: firmware.bin minus the docs pack) at the lane tip against rb-main be656a93a, both built in lanes/E2-SET1/nimbus: esp32s3-cyd-e2 6,228,870 -> 6,247,594 B, +18,724 B; esp32s3-cyd 6,228,822 -> 6,247,530 B, +18,708 B; esp32s3-e2 6,195,158 -> 6,213,978 B, +18,820 B; esp32s3 6,195,110 -> 6,213,930 B, +18,820 B; test-e2 6,377,542 -> 6,396,570 B, +19,028 B; esp32s3-cyd-e1 5,943,442 -> 5,943,442 B, +0 B (engine 1's page, budget words, plan compare and param drain byte for byte). Docs pack +495 B on the engine-2 envs (138,826 -> 139,321 B) (docs/settings-classes.md's owner section; the table is pack-excluded), 0 B on engine 1."
+  "why": "v6.1.0 item T1 (PRD-v6.1.0 T1; the orchestrator's rulings of 21 Dec 2026: 18,500 B, then 19,500 B, then after the read-only review of a51409968 20,000 B of code on esp32s3-cyd-e2, esp32s3-cyd and esp32s3-e2 (esp32s3 builds the same engine-2 code as esp32s3-e2 and test-e2 that code plus the test console, so both take the same figure), the engine-2 floor 150,000 B free in the slot, docs pack growth at most 500 B, engine 1 at most 100 B): one classed settings table shared by the web page and device_control (lib/core orch_settings_table.cpp), the one writer (src/agent/settings_apply.cpp), device_control's settings path (the list, the single-key read, refusals by class, the money rows' forms), You-confirm proposals through /budget's window (the Setting verb, re-planned on the value in force, every stored figure stated), every change recorded and told, the page's handlers on the table (two-pass read, its sentences), the rails by the table's Open class over every field of the action, the turn's taint at dispatch (plain::dispatchTainted), default-deny for unrowed keys. Engine 1's table-row page branches, knob executors and knob reader are compiled out of engine-2 images; engine 1 is +0 B. Code bytes are measured against rb-main be656a93a, both built in lanes/E2-SET1/nimbus (check_image_size.measure: firmware.bin minus the docs pack); the figures of the lane tip are in lanes/E2-SET1/PROGRESS.md (Finish of the fix pass)."
 }
