@@ -268,12 +268,30 @@ size_t pendingUploadDeletes();
 // Delete up to `max` queued uploads; returns how many were settled (deleted, gone,
 // or refused for good). A transient failure keeps the id for a later call.
 int deletePendingUploads(const ProviderDeps& pd, int max = 1);
+// Lane E2-Z7 (review of wave 1, money), shared with the device by lane E2-FIX610: a failed photo-upload DELETE (a 429, a
+// 5xx, no network) is asked again after 60 s, then twice as long each time it fails, at most 30 minutes; a settled one
+// lets the next go at once.
+struct UploadDeleteBackoff {
+  static constexpr uint32_t kFirstMs = 60000, kMaxMs = 30 * 60000;
+  uint32_t fromMs = 0, waitMs = 0;
+  bool due(uint32_t nowMs) const { return nowMs - fromMs >= waitMs; }
+  void settled(int done, uint32_t nowMs) {
+    waitMs = done > 0 ? 0 : !waitMs ? kFirstMs : waitMs * 2 < kMaxMs ? waitMs * 2 : kMaxMs;
+    fromMs = nowMs;
+  }
+};
+// The device's idle step: a delete is due now, and one attempt.
+inline bool uploadDeleteDue(const UploadDeleteBackoff& b, uint32_t nowMs) { return pendingUploadDeletes() && b.due(nowMs); }
+inline void uploadDeleteStep(UploadDeleteBackoff& b, const ProviderDeps& pd, uint32_t nowMs) {
+  b.settled(deletePendingUploads(pd, 1), nowMs);
+}
 // Lane IMG: an Anthropic head keeps a turn's uploads to re-attach the photos to their
-// history messages in later turns (RAM only; every upload also expires at the provider
-// two hours after it was made). The idle step tends them: an upload unused for an hour
-// is queued for deletion. Due: there is such work now.
+// history messages in later turns (RAM only; every upload also expires at the provider:
+// engine 1's two hours after it was made, engine 2's after 30 days). The idle step tends
+// them: engine 1's unused for an hour, engine 2's near its expiry, are queued for
+// deletion. Due: there is such work now.
 bool keptUploadsDue(uint32_t nowMs);
-// Queue the deletion of every kept upload unused for an hour; returns how many.
+// Queue the deletion of every such upload; returns how many.
 int tendKeptUploads(uint32_t nowMs);
 // Lane E2-REP4, engine 2 on a direct Anthropic head: uploadTurnPhotos uploads a turn's photos once
 // (the Files API; a failed one stays inline) and returns the count; `lastStatus` (when given) the last upload's HTTP
@@ -282,13 +300,17 @@ int tendKeptUploads(uint32_t nowMs);
 // one of them (the set's uploadTried), before that request is rendered, and each id is kept under "p" + its ref. The
 // answer is the kept id while the provider holds it (and, lane E2-PHO1, `renew` does not renew it), else "".
 int uploadTurnPhotos(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs, int* lastStatus = nullptr);
+// Lane E2-FIX610: the conversation `chatKey` is over (a /clear, a chat that lost its access): the deletion of its photo
+// copies at the provider is queued now (the idle step deletes one a pass): the kept ids and those of `record`, its
+// head.json's (tx::keptIdsOf). Returns how many.
+int dropChatPhotoCopies(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow);
 // Does uploadTurnPhotos serve a head on `provider` (its own slot, a direct key: not through the router)?
 bool uploadsPhotosFor(const std::string& provider, bool routed);
-// E2-PHO1: a turn's renewal rule, fixed at its open: on (a cold open) renews every id kept before keptBeforeMs (device
-// clock), so no id changes later in the turn as the clock moves.
+// E2-PHO1: a turn's renewal rule, fixed at its open: on (a cold open) renews every id that was older than ageMs at atMs
+// (device clock), so no id changes later in the turn as the clock moves.
 struct KeptRenew {
   bool on = false;
-  uint32_t keptBeforeMs = 0;
+  uint32_t atMs = 0, ageMs = 0;
 };
 std::string photoFileId(const std::string& chatKey, nimbus::orch::TurnImages* arriving, const std::string& ref,
                         const std::function<int(nimbus::orch::TurnImages&)>& upload, uint32_t nowMs,
@@ -335,6 +357,7 @@ class TurnPhotoIds {
   struct Io {   // plain function pointers and their context (no std::function on the device's photo path)
     bool (*read)(void* ctx, CardCopy& copy) = nullptr;   // the card copy into memory (false: not read)
     void (*drop)(void* ctx) = nullptr;                   // free that copy
+    bool (*gone)(void* ctx) = nullptr;                   // the card answers and has no such photo any more (E2-FIX610)
     void* ctx = nullptr;
   };
   void begin(const std::string& chatKey, uint32_t lifetimeMs);

@@ -110,6 +110,7 @@
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/chat_commands.h"   // readGeneration, writeGeneration - /clear (P7)
 #include "nimbus/harness/plain/held_mark.h"       // E2-Z34: the restart line's mark carries its boot
+#include "nimbus/harness/plain/photo_copies.h"    // E2-FIX610: a conversation that is over keeps no copy
 #include "nimbus/harness/plain/notices.h"         // E2-NTC1: the device's own messages in the conversation
 #include "nimbus/orch/tx/old_engine.h"            // rowIdNumber (E2-NTC1)
 #include "device_notice.h"                        // notice::drainStaged (E2-NTC1)
@@ -646,11 +647,22 @@ bool readEarlier(void* ctx, providers::CardCopy& copy) {
   return true;
 }
 void dropEarlier(void* ctx) { dropCarriedCopy(static_cast<EarlierRead*>(ctx)->ref); }
+// E2-FIX610: the photo's file was deleted from the card (the card answers, before and after, and has none).
+bool goneEarlier(void* ctx) {
+  const std::string& ref = static_cast<EarlierRead*>(ctx)->ref;
+  if (!txdev::cardUsable() || ref.size() < 2) return false;
+  {
+    memory::Lock lk;
+    for (const char* ext : {"jpg", "bin"})
+      if (memory::dataFs().exists(nimbus::orch::blobPath("/mem/blobs", ref.substr(1), ext).c_str())) return false;
+  }
+  return txdev::cardUsable();
+}
 
 plain::Status earlierById(const std::string& ref, plain::PhotoBytes& out) {
   EarlierRead r{ref};
   providers::TurnPhotoIds::Io io;
-  io.read = readEarlier, io.drop = dropEarlier, io.ctx = &r;
+  io.read = readEarlier, io.drop = dropEarlier, io.gone = goneEarlier, io.ctx = &r;
   providers::TurnPhotoIds::Earlier e;
   e.ref = ref;
   e.inlineOk = out.inlineOk;
@@ -961,17 +973,18 @@ bool headNow(const plain::SlotSettings& set, plain::HeadSlot& head) {
   return false;
 }
 
-// A custom chat endpoint whose verify found no window or no tool call runs in text mode: told once a boot.
-void tellTextMode(const String& chatId, const plain::HeadSlot& head) {
-  static bool told = false;
-  if (head.dialect != plain::Dialect::Flat || told) return;
-  told = true;
-  sayInstead(chatId, kTextModeLine);
-}
-
 // E2-CFIX3, E2-FIX610: whose chat it is, for every line about the owner's accounts (plain::chatOnDevice).
 plain::LimitChat limitChatOf(const std::string& chat) {
   return plain::chatOnDevice(chat, telegram::ownerChat().c_str());
+}
+
+// A custom chat endpoint whose verify found no window or no tool call runs in text mode: the owner is told once a boot
+// (another chat neither hears it nor takes that once).
+void tellTextMode(const String& chatId, const plain::HeadSlot& head) {
+  static bool told = false;
+  if (head.dialect != plain::Dialect::Flat || told || !limitChatOf(std::string(chatId.c_str())).owner) return;
+  told = true;
+  sayInstead(chatId, kTextModeLine);
 }
 
 // E2-REP1 (review F): engine 1's wire inside a turn: each answered request's spend is pending at once
@@ -2030,7 +2043,7 @@ plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& ch
 
 // Did a turn take this message before a restart (its row or update ids are in the conversation)?
 bool keptTaken(const plain::WaitingMessage& w, const String& chatId) {
-  const char* line = nullptr;
+  std::string line;
   bool setting = false;
   plain::ChatBinding* b = keptBinding(chatId, line, setting);
   return b && b->holdsMessage(w.src, w.m);
@@ -2068,10 +2081,11 @@ void answerKeptMessages() {
 // (a block, the limit, the park); `sent` then says whether a line went out. `gate` holds the verdict.
 bool answeredBeforeTurn(const String& text, const String& fromName, const String& chatId, const String& host,
                         plain::MessageGate& gate, bool& sent) {
-  if (stopped(host)) {
+  const std::string stop = refusalFor(host, chatId);   // read once: a stop that lifts meanwhile never leaves him with nothing
+  if (!stop.empty()) {
     captureOwnerRow(text, fromName, chatId, false);
     leaveToImport(chatId);
-    sent = sayInstead(chatId, refusalFor(host, chatId).c_str());
+    sent = sayInstead(chatId, stop.c_str());
     return true;
   }
   sent = true;
@@ -2316,6 +2330,30 @@ bool heldIntoNew(plain::ChatBinding& held, bool standIn, const String& chatId, c
   return st.ok();
 }
 
+// Lane E2-FIX610: the conversation `key` is over: its photo copies at the provider are deleted (plain/photo_copies.h).
+void dropPhotoCopies(const std::string& key) {
+  if (key.empty()) return;
+  const int n = plain::endPhotoCopies(txFiles(), key, {(uint32_t)millis(), noticeNow()});
+  if (n) alogf("e2: %s is over: %d photo copies at the provider are being deleted", key.c_str(), n);
+}
+// And every conversation of a chat that lost its access, once after each change of who has it (any task sets the flag;
+// tg_poll reads the store).
+std::atomic<bool> s_accessChanged{false};
+void dropRemovedCopies() {
+  if (!s_accessChanged.exchange(false, std::memory_order_relaxed)) return;
+  std::vector<std::string> folders;
+  if (!txdev::txFolders(folders)) return s_accessChanged.store(true, std::memory_order_relaxed);   // away: the next pass
+  const int n = plain::endRemovedPhotoCopies(
+      txFiles(), folders, [](const std::string& chat) { return noAccess(String(chat.c_str())); },
+      {(uint32_t)millis(), noticeNow()});
+  if (n) alogf("e2: %d photo copies of chats without access are being deleted at the provider", n);
+}
+
+// The conversation a /clear of `chatId` ends (`held`: the turns it holds in RAM).
+std::string endedKey(const plain::ChatBinding* held, const String& chatId) {
+  return held ? held->config().chatKey : txKeyFor(chatId);
+}
+
 bool clearChat(const String& chatId, String& why) {
   why = String();
   flushHeldNowIfCard();   // E2-Z52: held turns to their own conversation first
@@ -2332,6 +2370,7 @@ bool clearChat(const String& chatId, String& why) {
     why = kClearNotStoredLine;
     return false;
   }
+  const std::string ended = endedKey(held, chatId);
   if (!advanceGeneration(chatId)) {
     why = kClearNotStoredLine;
     return false;
@@ -2347,6 +2386,7 @@ bool clearChat(const String& chatId, String& why) {
     heldStoredAndDropped(held->config().chatId);
     s_chat.reset();   // the arena goes back first
   }
+  dropPhotoCopies(ended);
   alogf("e2: /clear %s: conversation %s", chatId.c_str(), key.c_str());
   s_noStartWhy = nullptr;
   if (bindingFor(chatId)) return true;
@@ -3339,6 +3379,7 @@ int pollJobs() {
   loadOutboxes();
   loops::checkDue((uint64_t)time(nullptr), s_inTurn.load(std::memory_order_relaxed), ESP.getFreeHeap());
   drainOutboxes();
+  dropRemovedCopies();    // E2-FIX610: a chat that lost its access keeps no photo copy at the provider
   parkUpkeep();           // E2-PARK1: the park's own re-check and the "answering again" line
   cachetips::tick(s_inTurn.load(std::memory_order_relaxed));   // E2-DRM1: the hourly write and the daily check
   if (!s_inTurn.load(std::memory_order_relaxed)) files::tickFetch();   // E2-P-OUT2: fetch_url, as engine 1 pumps it
@@ -3491,6 +3532,7 @@ int32_t utcOffsetAt(uint32_t unixSec) {
   return days * 1440 + (local.tm_hour - utc.tm_hour) * 60 + (local.tm_min - utc.tm_min);
 }
 
+void noteAccessChanged() { s_accessChanged.store(true, std::memory_order_relaxed); }
 bool tellChat(const String& chatId, const String& text) { return sayInstead(chatId, text.c_str()); }
 
 }  // namespace orchestrator

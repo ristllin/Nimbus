@@ -102,6 +102,7 @@ class Battery {
   // The head as the binding gives it (RB-E1b): host and model overrides (empty: the
   // dialect's), a head through the router, and a delivery of its own (null: deliverTurn).
   std::string hostOverride, modelOverride;
+  std::string headKeyText = "sk-fake-battery", headBasePath;   // the head's key and base path (E2-FIX610: changed ones)
   bool routed = false;
   bool toolsVerified = false;      // a custom endpoint whose verify accepted a tool call (lane E2-R8a)
   bool noHead = false;             // the setup names no model (a binding fault; ruling 89 item 3)
@@ -406,7 +407,8 @@ class Battery {
     out.viewCap = viewCap;
     out.longCache = longCache;
     if (t.trigger == plain::Trigger::Routine) out.ceiling = routineCeiling;
-    out.head.key = [] { return std::string("sk-fake-battery"); };
+    out.head.key = [this] { return headKeyText; };
+    if (!headBasePath.empty()) out.head.basePath = headBasePath;
     out.wire = batteryWire(dialect);
     if (photoHook) out.photo = photoHook;
     else if (!photoStore.empty())

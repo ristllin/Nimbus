@@ -58,6 +58,7 @@ struct PlainEngine::ChatState {
   bool booted = false;
   bool afterRestart = true;            // the first turn after boot opens cold
   bool idsRestored = false;               // E2-PHO1: head.json's kept photo ids are back in the table (once a boot)
+  uint64_t copiesThru = UINT64_MAX;       // E2-FIX610: HeadState::thru when the photos it took lost their copies (endLeftCopies)
   // E2-PHO1: after a size refusal the photos caused (the resend with them shed was answered with the history untouched),
   // the earlier photos' stored bytes on that head ("host/model"), until a restart or a larger photo request is answered.
   std::string sizeBoundHead;
@@ -100,6 +101,63 @@ namespace {
 uint32_t fnv1a(uint32_t h, const std::string& s) {
   for (unsigned char ch : s) h = (h ^ ch) * 16777619u;
   return h;
+}
+
+// A photo part as a candidate, `since` person turns after it arrived (each ref once).
+void photoCandidate(tx::PhotoFacts& f, const tx::Part& p, uint32_t since) {
+  if (p.kind != tx::PartKind::Image || std::find(f.candidates.begin(), f.candidates.end(), p.ref) != f.candidates.end())
+    return;
+  f.candidates.push_back(p.ref);
+  f.ownerTurnsSince.push_back(since);
+  f.bytes.push_back(p.bytes);
+}
+
+// The photos of the person messages the conversation still shows (resident, after the newest summary `thru`), newest
+// message first, as candidates; those of turn `own` are its arrival's. False: an item could not be read now (an allocation
+// refused), so the older ones were not seen.
+bool shownPhotos(const tx::TxArena& arena, uint64_t thru, uint32_t own, tx::PhotoFacts& f) {
+  tx::Item it;
+  for (size_t i = arena.count(); i-- > 0;) {
+    tx::ArenaEntry e;
+    if (!arena.header(i, e).ok()) continue;
+    const bool digest = e.kind == tx::ItemKind::Digest;
+    if (!digest && e.kind != tx::ItemKind::User) continue;
+    if (!digest && e.q <= thru) break;   // a digest covers it and everything before it
+    if (!arena.get(i, it).ok()) return false;
+    if (digest) thru = std::max(thru, it.thru);
+    else
+      for (const tx::Part& p : it.parts) photoCandidate(f, p, e.turn == own ? 0 : 1);
+  }
+  return true;
+}
+
+// E2-P-PHOTO: a photo a provider refused takes no place in view.
+void dropRefused(tx::PhotoFacts& f, const std::vector<std::string>& no) {
+  for (size_t i = f.candidates.size(); i-- > 0;)
+    if (std::find(no.begin(), no.end(), f.candidates[i]) != no.end()) {
+      f.candidates.erase(f.candidates.begin() + (long)i);
+      f.ownerTurnsSince.erase(f.ownerTurnsSince.begin() + (long)i);
+      f.bytes.erase(f.bytes.begin() + (long)i);
+    }
+}
+
+// Lane E2-FIX610 (the owner's rule): a photo's copy at the provider lives until the photo leaves the conversation. Once a
+// summary is stored (HeadState::thru moved, never before), the copies of the photos it took are deleted; what stays is
+// every photo a later request may still show as an image, read from the items as photosAtOpen reads them (a photo past the
+// window of 20 or 30 stays too: it comes back when a newer one is refused, or when a view asks for it). After a restart
+// the first turn with ids looks once more, so a summary whose deletions a restart lost is made good. Nothing is decided
+// while stored messages are not resident, or one cannot be read: asked again later.
+void endLeftCopies(const EngineDeps& d, PlainEngine::ChatState& c) {
+  if (!c.idsRestored || c.unloaded || c.copiesThru == c.head.thru || c.droppedThru > c.head.thru) return;
+  try {
+    tx::PhotoFacts f;
+    if (!shownPhotos(*d.arena, c.head.thru, 0, f)) return;
+    dropRefused(f, c.head.refusedPhotos);
+    const int n = providers::imageparts::keepOnlyRefs(d.chatKey, f.candidates);
+    c.copiesThru = c.head.thru;
+    if (n) agent::hlog::logf("plain(%s): %d photo copies left the conversation: deleted at the provider", d.chatKey.c_str(), n);
+  } catch (const std::bad_alloc&) {   // asked again at the next step
+  }
 }
 
 // The model the provider named last (E2-P-SURF); an answer that names none keeps the one before.
@@ -832,34 +890,13 @@ class TurnRun {
     return Status::success();
   }
 
-  // A photo part as a candidate, `since` person turns after it arrived (each ref once).
-  static void photoCandidate(tx::PhotoFacts& f, const tx::Part& p, uint32_t since) {
-    if (p.kind != tx::PartKind::Image || std::find(f.candidates.begin(), f.candidates.end(), p.ref) != f.candidates.end())
-      return;
-    f.candidates.push_back(p.ref);
-    f.ownerTurnsSince.push_back(since);
-    f.bytes.push_back(p.bytes);
-  }
-
   // The earlier messages' photos the request shows (resident, after compaction's pointer, as the
   // wire renders them), newest first, until the caps could take no more (lane E2-FIX4). Only user
   // items are read; a resumed turn's own stored message counts as this turn's (since 0).
   void earlierPhotos(tx::PhotoFacts& f) const {
-    uint64_t thru = c_.head.thru;   // E2-Z64: every earlier photo the request shows, so the last used can lead
-    for (size_t i = d_.arena->count(); i-- > 0;) {
-      tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok()) continue;
-      const bool digest = e.kind == tx::ItemKind::Digest;
-      if (!digest && e.kind != tx::ItemKind::User) continue;
-      if (!digest && e.q <= thru) break;   // a digest covers it and everything before it
-      tx::Item it;
-      // E2-PHO1 (review i): an item that cannot be read now (an allocation refused) ends the scan: its room never goes
-      // to an older photo, which could be one that left view.
-      if (!d_.arena->get(i, it).ok()) break;
-      if (digest) thru = std::max(thru, it.thru);
-      else
-        for (const tx::Part& p : it.parts) photoCandidate(f, p, e.turn == t_.ctx.turn ? 0 : 1);
-    }
+    // E2-PHO1 (review i): an item that cannot be read now ends the scan: its room never goes to an older photo, which
+    // could be one that left view.
+    (void)shownPhotos(*d_.arena, c_.head.thru, t_.ctx.turn, f);
   }
 
   // E2-Z64 (ruling 145 item 4): the earlier photos in the order the conversation used them last: the photos a view
@@ -962,10 +999,15 @@ class TurnRun {
 
   // E2-PHO1: once a boot, the ids head.json kept for this chat (a restart loses the RAM table, not the provider's files).
   // The clock unset (before SNTP): not yet, tried again next turn, and the stored list is left as it is.
+  // E2-FIX610: on a direct key only, as nothing names an id elsewhere; every such turn opens the ids for its key.
   void restoreIds() {
-    if (c_.idsRestored || !epoch()) return;
+    const HeadEndpoint& h = t_.setup.head;
+    if (!epoch() || !providers::uploadsPhotosFor(headSlugOf(t_.ctx, h), h.routed)) return;
+    const uint32_t account = fnv1a(fnv1a(fnv1a(2166136261u, h.host), h.basePath), h.key ? h.key() : std::string());
+    providers::imageparts::openIds(account, epoch());
+    if (!c_.idsRestored) providers::imageparts::restoreKeptIds(d_.chatKey, c_.head.keptIds, d_.platform->nowMs(), epoch());
     c_.idsRestored = true;
-    providers::imageparts::restoreKeptIds(d_.chatKey, c_.head.keptIds, d_.platform->nowMs(), epoch());
+    endLeftCopies(d_, c_);
   }
 
   std::vector<std::string> photosAtOpen(const TurnInput& in, uint32_t& bytes, uint32_t& newest) const {
@@ -980,14 +1022,7 @@ class TurnRun {
     for (const tx::Part& p : in.parts) photoCandidate(f, p, 0);
     floorShare(f);
     earlierPhotos(f);
-    // E2-P-PHOTO: a photo a provider refused takes no place in view.
-    const std::vector<std::string>& no = c_.head.refusedPhotos;
-    for (size_t i = f.candidates.size(); i-- > 0;)
-      if (std::find(no.begin(), no.end(), f.candidates[i]) != no.end()) {
-        f.candidates.erase(f.candidates.begin() + (long)i);
-        f.ownerTurnsSince.erase(f.ownerTurnsSince.begin() + (long)i);
-        f.bytes.erase(f.bytes.begin() + (long)i);
-      }
+    dropRefused(f, c_.head.refusedPhotos);
     if (!f.arrivalsApart) lastUsedFirst(f);   // E2-PHO1: a reorder would swap an in-view photo for an older one
     std::vector<std::string> out;
     if (tx::visiblePhotos(f, out).ok()) {
@@ -3392,6 +3427,7 @@ Status PlainEngine::idle(const IdleCtx& ctx, IdleOutcome& out) {
   if (chat_->unloaded) return Status::success();   // no compaction over RAM-only numbers
   (void)flushHeld();   // E2-BFIX1: what storage refused goes first, in order
   if (deps_.hooks) out = deps_.hooks->runIdleStep(ctx);
+  endLeftCopies(deps_, *chat_);   // E2-FIX610: a summary stored by this step
   return Status::success();
 }
 

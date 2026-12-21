@@ -408,14 +408,17 @@ uint8_t ChatBreaker::windowTurns(uint32_t nowMs) const {
 }
 
 std::string breakerPausedText(BreakerTrip why, uint64_t capMicro, uint32_t minutes) {
-  const std::string span = minutes > 1 ? std::to_string(minutes) + " minutes" : std::string("a minute");
-  std::string what = "it did too much here on its own within an hour";
+  char span[24] = "a minute", what[96] = "it did too much here on its own within an hour", line[320];
+  if (minutes > 1) std::snprintf(span, sizeof span, "%u minutes", (unsigned)minutes);
   if (why == BreakerTrip::TurnRate)
-    what = "it started " + std::to_string((unsigned)kTurnRateMaxTurns) + " times here on its own within 10 minutes";
+    std::snprintf(what, sizeof what, "it started %u times here on its own within 10 minutes", (unsigned)kTurnRateMaxTurns);
   else if (capMicro)
-    what = "what it did here on its own cost more than " + formatUsd(capMicro) + " within an hour";
-  return "The assistant's follow-ups in this chat are paused for about " + span + ": " + what +
-         ". Until they start again, reminders arrive as plain text and helpers' results without a summary.";
+    std::snprintf(what, sizeof what, "what it did here on its own cost more than %s within an hour", formatUsd(capMicro).c_str());
+  std::snprintf(line, sizeof line,
+                "The assistant's follow-ups in this chat are paused for about %s: %s. Until they start again, reminders "
+                "arrive as plain text and helpers' results without a summary.",
+                span, what);
+  return line;
 }
 
 }  // namespace orch

@@ -22,6 +22,9 @@ void recordNotice(const String& chatId, const String& text, const char* ownTag, 
 // Lane E2-SPD1: a device line to `chatId` now (sent and recorded, as the seam's own refusal lines): the spending
 // proposal and changes the assistant asked for. tg_poll only (a turn's tool runs there).
 bool tellChat(const String& chatId, const String& text);
+// Lane E2-FIX610: who may write changed (the allowlist, a role): tg_poll deletes the photo copies at the provider of every
+// chat that has no access now. Any task.
+void noteAccessChanged();
 }  // namespace orchestrator
 #endif
 namespace notice {

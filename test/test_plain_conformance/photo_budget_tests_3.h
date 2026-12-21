@@ -8,7 +8,7 @@ inline void run4();
 
 struct Leg {
   Opts o;
-  bool expiry = false;   // gaps past the provider's two hours on the way
+  bool expiry = false;   // gaps past the provider's expiry on the way
 };
 
 // The view order (tx::visiblePhotos): the arriving message's photos, then the earlier messages newest first, each in
@@ -41,7 +41,7 @@ inline Step stepOf(const Leg& g, Chat& c, uint32_t& seed, int t) {
   s.gap = 60 + (seed >> 12) % 150;
   const uint32_t lifeS = g.o.cacheMin * 60u;
   if (r == 0) s.gap = lifeS + 120, s.cold = true;
-  if (g.expiry && (t == 6 || t == 14)) s.gap = 2 * 3600, s.cold = true;   // past the provider's two hours, every leg
+  if (g.expiry && (t == 6 || t == 14)) s.gap = ip::kUploadExpiryE2S, s.cold = true;   // past the provider's expiry, every leg
   if (r == 1) s.gap = lifeS + 120, s.cold = true;
   if (r == 2 && !g.o.noCard && t > 0) s.restart = true;
   static const int kAlbums[] = {1, 1, 2, 3, 5, 1, 0, 0, 0, 2};

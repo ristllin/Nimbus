@@ -596,16 +596,17 @@ Status TxLog::segments(std::vector<uint32_t>& out) {
   return Status::success();
 }
 
-Status TxLog::readHeadFile(const std::string& path, HeadState& out) {
+static Status headFileOf(TxFiles& files, const std::string& path, HeadState& out, std::vector<uint64_t>& rows) {
   size_t n = 0, got = 0;
-  if (!files_.size(path, n)) return Status::fail(Err::NotFound, "tx::TxLog::open");
+  if (!files.size(path, n)) return Status::fail(Err::NotFound, "tx::TxLog::open");
   if (n == 0 || n > kHeadMaxBytes) return Status::fail(Err::Torn, "tx::TxLog::open");
   std::string buf(n, '\0');
-  if (!files_.readAt(path, 0, &buf[0], n, got) || got != n) return Status::fail(Err::Io, "tx::TxLog::open");
-  delivered_.clear();
-  if (!decodeHead(buf.data(), n, out, delivered_)) return Status::fail(Err::Torn, "tx::TxLog::open");
+  if (!files.readAt(path, 0, &buf[0], n, got) || got != n) return Status::fail(Err::Io, "tx::TxLog::open");
+  rows.clear();
+  if (!decodeHead(buf.data(), n, out, rows)) return Status::fail(Err::Torn, "tx::TxLog::open");
   return Status::success();
 }
+Status TxLog::readHeadFile(const std::string& path, HeadState& out) { return headFileOf(files_, path, out, delivered_); }
 
 // Does head.json agree with the segments? The line it says ends the open segment must be
 // there (crc-valid, q below next_q) and the fill start must sit on a line start.
@@ -1243,6 +1244,17 @@ Status TxLog::fill(const HeadState& head, TxArena& arena, FillReport& report) {
 Status TxLog::fill(const HeadState& head, TxArena& arena) {
   FillReport r;
   return fill(head, arena, r);
+}
+
+std::vector<std::string> keptIdsOf(TxFiles& files, const std::string& chatKey) {
+  std::string dir;
+  std::vector<uint64_t> rows;
+  if (!txDir(chatKey, dir).ok()) return {};
+  for (const char* name : {kHeadTmpName, kHeadName}) {   // as open reads them: a temp is the newer, whole or not at all
+    HeadState h;
+    if (headFileOf(files, dir + "/" + name, h, rows).ok()) return std::move(h.keptIds);
+  }
+  return {};
 }
 
 }  // namespace tx

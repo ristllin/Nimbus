@@ -27,6 +27,7 @@
 #include "nimbus/harness/plain/connectors.h"   // lane E2-C2
 #include "nimbus/harness/plain/surface.h"   // lane E2-Z7 (G24): the web panels
 #include "nimbus/harness/plain/chat_binding.h"   // the device's binding (lane E2-P-HOST1)
+#include "nimbus/harness/plain/photo_copies.h"   // E2-FIX610: /clear deletes the photo copies
 #include "nimbus/harness/plain/chat_commands.h"   // /clear's generation
 #include "nimbus/harness/plain/chat_photos.h"
 #include "nimbus/harness/plain/chat_skill_tools.h"   // skill_list, skill_save, skill_delete (lane E2-Z2, G03)
@@ -354,17 +355,7 @@ class CeilingGate : public agent::HttpTransport {
   uint32_t refused_ = 0;
 };
 
-// Lane E2-Z7 (review of wave 1, money): a failed photo-upload DELETE (a 429, a 5xx, no network) is asked again
-// after 60 s, then twice as long each time it fails, at most 30 minutes; a settled one asks at once again.
-struct UploadDeleteBackoff {
-  static constexpr uint32_t kFirstMs = 60000, kMaxMs = 30 * 60000;
-  uint32_t atMs = 0, waitMs = 0;
-  bool due(uint32_t nowMs) const { return !waitMs || (int32_t)(nowMs - atMs) >= 0; }
-  void settled(int done, uint32_t nowMs) {
-    waitMs = done > 0 ? 0 : waitMs ? std::min<uint32_t>(waitMs * 2, kMaxMs) : kFirstMs;
-    atMs = nowMs + waitMs;
-  }
-};
+using UploadDeleteBackoff = agent::providers::UploadDeleteBackoff;   // lane E2-Z7; the device shares it (E2-FIX610)
 
 class Engine2Host {
  public:
@@ -600,6 +591,7 @@ class Engine2Host {
       return kClearNotStoredLine;
     }
     const std::string key = o_.chatKey + "_c" + std::to_string(next);
+    endCopiesOf(read, now);
     if (held && !binding_->storeHeldAs(key).ok()) {
       // Still held: every later turn stores them into `key` first (ChatBinding::reload).
       std::fprintf(stderr, "[nimbusd] engine2: /clear: the turns held in RAM are not stored in %s yet\n", key.c_str());
@@ -614,6 +606,13 @@ class Engine2Host {
     if (!why.empty()) return kNoStartLine;
     clearBoundaryRow();
     return kClearDoneLine;
+  }
+
+  // Lane E2-FIX610: the conversation of generation `n` (`known`: its number was read) that a /clear ends keeps no photo
+  // copy at the provider.
+  void endCopiesOf(bool known, uint32_t n) {
+    if (known) (void)plain::endPhotoCopies(txFiles_, n ? o_.chatKey + "_c" + std::to_string(n) : o_.chatKey,
+                                          {uint32_t(vclock::steadyMs()), uint64_t(vclock::epoch())});
   }
 
   void clearBoundaryRow() {

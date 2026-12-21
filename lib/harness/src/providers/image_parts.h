@@ -156,7 +156,9 @@ inline constexpr const char* kAntFilesBeta = "files-api-2025-04-14";
 // it. Direct keys only (a router head stays inline). A failed upload leaves that
 // photo inline (logged). Returns the count uploaded.
 // `pendingMax`: the deletions already queued past which the set stays inline (engine 1: 32; engine 2: kMaxPendingDeletes).
-int antUploadImages(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs, size_t pendingMax = 32, int* lastStatus = nullptr);
+// `expiryS`: when the provider deletes the upload by itself (engine 1: kUploadExpiryS; engine 2: kUploadExpiryE2S).
+int antUploadImages(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs, size_t pendingMax = 32, int* lastStatus = nullptr,
+                    uint32_t expiryS = 2u * 60u * 60u);
 // A serialized request carries a file image source (it needs kAntFilesBeta): the
 // turn's photos, a re-attached history photo or a looked photo by file_id.
 bool bodyHasFileRef(const std::string& body);
@@ -184,10 +186,17 @@ inline constexpr size_t kMaxChatFileRefs = 48;
 inline constexpr size_t kMaxChatFileRefs = 64;
 #endif
 inline constexpr uint32_t kKeptUploadIdleMs = 60u * 60u * 1000u;   // the longest cache TTL
-// E2-PHO1: engine 2's kept ids outlast the longest cache lifetime it asks for (1 hour) with a margin, so an id is never
-// dropped for idleness while the cache entry that names it may still be warm.
-inline constexpr uint32_t kKeptIdIdleE2Ms = 65u * 60u * 1000u;
 inline constexpr uint32_t kUploadExpiryS = 2u * 60u * 60u;         // the API takes 3,600 or more
+// Lane E2-FIX610 (the owner's rule, 21 Dec 2026): engine 2's copy of a photo lives until the photo leaves the conversation,
+// at most 30 days (the API takes up to 90). An id is dropped for its age only, 20 minutes before that expiry, never for
+// idleness: the first message after a break names the copies it has instead of uploading up to 20 photos again. What ends a
+// copy sooner: a compaction that took the photo (keepOnlyRefs), its place in the table (the longest unused), a photo no
+// longer on the card, a 404, a /clear, a chat that lost its access.
+inline constexpr uint32_t kUploadExpiryE2S = 30u * 24u * 60u * 60u;
+inline constexpr uint32_t kKeptIdIdleE2Ms = (kUploadExpiryE2S - 20u * 60u) * 1000u;
+// Ages are unsigned differences of the 32-bit uptime clock, right up to 49.7 days (never read as signed: 30 days are past
+// 2^31 ms). An id past its age has 19 days to be seen by an idle step or a turn; openIds asks the wall clock besides.
+static_assert(uint64_t(kUploadExpiryE2S) * 1000u + 10ull * 86400u * 1000u < (1ull << 32), "an age must not pass the clock's wrap");
 // The chat the head loop in flight serves (its prompt's per-chat cache key) and its
 // clock: an upload is kept for that chat and re-attached only in its turns, so a label
 // typed in another chat never shows that chat a photo it was not sent.
@@ -212,8 +221,7 @@ bool refusedFileRefs(int httpStatus, const std::string& errText);
 // ---- engine 2: a photo's file id across turns (lane RB-W1b) -----------------------------
 // The same kept ids, keyed by chat explicitly (engine 2 has no loop in flight to read it from).
 // heldFileId: the kept id of photo `ref` in chat `chatKey` only while the provider still holds
-// it (used within kKeptUploadIdleMs and younger than its expiry less 20 minutes, the rule the
-// idle step deletes by); "" otherwise, and an id past that is forgotten (its deletion queued).
+// it (younger than its expiry less 20 minutes, the rule the idle step deletes by); "" otherwise, and an id past that is forgotten (its deletion queued).
 // The plain wire then sends the photo's bytes inline when it has them, else its stub line: never
 // a reference the provider would refuse. Each answer counts as a use.
 std::string heldFileId(const std::string& chatKey, const std::string& ref, uint32_t nowMs, const KeptRenew& renew = KeptRenew{});
@@ -233,11 +241,27 @@ void setPhotoTurn(bool on);
 bool forgetFileIdsOn404(const std::string& chatKey, const std::vector<std::string>& named, int httpStatus);
 void forgetFileIds(const std::string& chatKey, const std::vector<std::string>& ids);
 // E2-PHO1: the chat's kept ids as head.json keeps them (tx::HeadState::keptIds, "<ref> <id> <epoch kept> <epoch
-// used>", the most recently used first; the clock unset: none; an entry longer than head.json holds: left out), and
+// used> <mark>", the most recently used first; the clock unset: none; an entry longer than head.json holds: left out), and
 // back after a restart: an entry the table lacks and the provider still holds (by the same age rule) is kept again
-// with its ages, into free slots only (never evicting), in the record's order.
+// with its ages, into free slots only (never evicting), in the record's order; one with no slot is deleted at the
+// provider (its photo is uploaded again when it is next in view, and the old copy would stay for days), and so is one
+// whose photo has a newer copy. The mark is required: a hash of the account of the upload (its host, base path and key)
+// and of its lifetime. An entry with another mark (another key, another provider's id a later release wrote) or with none
+// (a build whose uploads lived 2 hours) is left out: never named, nothing asked for it; its copy goes at its own expiry.
 std::vector<std::string> keptIdsRecord(const std::string& chatKey, uint32_t nowMs, uint64_t epochNow);
 void restoreKeptIds(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow);
+// Lane E2-FIX610: the conversation `chatKey` is over (a /clear, a chat that lost its access): the deletion of every copy
+// it has at the provider is queued now, the table's and those only its head.json names (`record`: a restart leaves them
+// there until the chat's next turn; past their expiry they are skipped). Returns how many.
+int dropChatFileIds(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow);
+// The ids for a turn on a direct key, before any is named: `account` is a hash of where the uploads go (host, base path,
+// key). A changed key: no id is named again, and each is deleted under the new key. Files belong to the workspace, not to
+// the key: another key of the same workspace deletes them; one of another workspace is answered 404, and its copies go at
+// their expiry. And an id the wall clock says is past its age is dropped, whatever the uptime clock did meanwhile.
+void openIds(uint32_t account, uint64_t epochNow);
+// The photos of chat `chatKey` that can still be images are `refs` (its messages after the newest summary): every other
+// id it holds is dropped, its copy deleted. Returns how many.
+int keepOnlyRefs(const std::string& chatKey, const std::vector<std::string>& refs);
 #ifndef ARDUINO
 // Host tests: a power cut loses the RAM table and the delete queue together.
 void loseKeptIdsForTest();

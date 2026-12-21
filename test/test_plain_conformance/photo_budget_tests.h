@@ -14,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -102,6 +103,13 @@ struct Chat {
   std::vector<int> albumOf;    // each photo's message (album) number
   std::map<std::string, std::string> ids;   // ref -> its newest upload's id
   std::map<std::string, uint32_t> uploadedMs;   // id -> when it was uploaded (the device clock)
+  struct Copy {   // E2-FIX610: one file in an Anthropic account
+    std::string ref, key;
+    uint64_t born = 0;
+    bool deleted = false;
+  };
+  std::map<std::string, Copy> account;   // every upload ever made, by its id
+  std::set<std::string> deletedHere;     // photos whose file was deleted from the card (not one the card cannot read now)
   std::vector<std::string> arriving;        // this turn's photo refs
   std::unique_ptr<nimbus::orch::TurnImages> set;   // this turn's set (the intake's, held in RAM)
   pv::TurnPhotoIds turnIds;
@@ -135,6 +143,7 @@ struct Chat {
       it.fileHost = "anthropic";
       ids["p" + it.ref] = it.fileId;
       uploadedMs[it.fileId] = b->ms;
+      account[it.fileId] = Copy{"p" + it.ref, b->headKeyText, b->epoch, false};
       ++n;
     }
     status = failStatus ? failStatus : 200;
@@ -171,6 +180,10 @@ struct Chat {
       if (std::find(held.begin(), held.end(), r.ref) == held.end()) held.push_back(r.ref);
       r.c->maxHeld = std::max(r.c->maxHeld, (int)held.size());
       return true;
+    };
+    io.gone = [](void* ctx) {   // E2-FIX610: the card answers and has no such file
+      Read& r = *static_cast<Read*>(ctx);
+      return r.c->deletedHere.count(r.ref) > 0;
     };
     io.drop = [](void* ctx) {
       Read& r = *static_cast<Read*>(ctx);
@@ -350,9 +363,9 @@ inline void test_an_expired_id_is_uploaded_again_from_the_card() {
   plain::TurnOutcome out;
   TXB_OK(c.turn("look", out, c.album(2)));
   const std::string first = c.ids[refOf(0)];
-  c.b->advance(2 * 3600);
+  c.b->advance(ip::kUploadExpiryE2S);
   TXB_OK(c.turn("and the first one again?", out));
-  expectForm(c, c.last(), 0, Form::Id, "two hours later");
+  expectForm(c, c.last(), 0, Form::Id, "thirty days later");
   TEST_ASSERT_TRUE_MESSAGE(c.ids[refOf(0)] != first && has(c.last(), c.ids[refOf(0)]), "the expired id was named again");
   TEST_ASSERT_EQUAL(4, c.uploads);
 }

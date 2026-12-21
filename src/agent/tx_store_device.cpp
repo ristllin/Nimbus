@@ -256,15 +256,25 @@ nimbus::orch::tx::CardTxFiles& flashTxFiles() {
   return *files;
 }
 
-std::vector<std::string> flashFolders() {
-  std::vector<std::string> names, out;
-  SdCard& f = flashCard();
+// The folders under /mem/tx on `f`; false: it could not be listed.
+static bool foldersOn(SdCard& f, std::vector<std::string>& out) {
+  std::vector<std::string> names;
   f.lock();
-  if (f.listNames(nimbus::orch::tx::kTxRoot, names))
+  const bool listed = f.listNames(nimbus::orch::tx::kTxRoot, names);
+  if (listed)
     for (const std::string& n : names)
       if (f.isDir(std::string(nimbus::orch::tx::kTxRoot) + "/" + n)) out.push_back(n);
   f.unlock();
+  return listed;
+}
+std::vector<std::string> flashFolders() {
+  std::vector<std::string> out;
+  (void)foldersOn(flashCard(), out);
   return out;
+}
+bool txFolders(std::vector<std::string>& out) {
+  if (!flashThisBoot() && !cardUsable()) return false;
+  return foldersOn(flashThisBoot() ? flashCard() : sdCard(), out);
 }
 
 uint64_t flashTierLeft() { return flashTier().evicted(); }

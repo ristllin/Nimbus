@@ -1188,7 +1188,11 @@ class ChatBinding {
     t.resolves = [reg](const std::string& name) { return reg->has(reg->resolveName(name)); };
     t.progress = reporter_.get();
     t.nowMs = d_.platform->nowMs;
-    t.ownerChat = [this] { return ownerChat() && who_.owner; };
+    t.ownerCtx = this;
+    t.ownerChat = [](const void* b) {
+      const ChatBinding& me = *static_cast<const ChatBinding*>(b);
+      return me.ownerChat() && me.who_.owner;
+    };
     return t;
   }
   // E2-FIX12: the crash resume runs after the chat is loaded; its own failure (a send the channel
@@ -1763,8 +1767,10 @@ class ChatBinding {
       return;
     pauseSaid_ = true;
     breaker_.told();
-    say((std::string("e2: ") + cfg_.chatId + ": turns no person started pause (" + nimbus::orch::breakerTripSlug(why) +
-         ") for about " + std::to_string(minutes) + " min, " + (before ? "told within the hour" : "told now")).c_str());
+    char line[128];
+    std::snprintf(line, sizeof line, "e2: %.40s: turns no person started pause (%s) for about %u min, told %s",
+                  cfg_.chatId.c_str(), nimbus::orch::breakerTripSlug(why), (unsigned)minutes, before ? "within the hour" : "now");
+    say(line);
   }
   // A turn's and a resume's delivery: the status line that went out now is recorded (a re-check's held line is not:
   // noteHead sends what it decides); a refused send records nothing.

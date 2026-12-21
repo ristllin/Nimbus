@@ -44,5 +44,7 @@ uint32_t flashTierBulkLeft();
 std::string tierLine();
 // The conversation folders the flash tier holds (names under /mem/tx), for the carry to the card.
 std::vector<std::string> flashFolders();
+// Lane E2-FIX610: the conversation folders of the tier in use for this boot; false: it does not answer now.
+bool txFolders(std::vector<std::string>& out);
 
 }  // namespace agent::txdev

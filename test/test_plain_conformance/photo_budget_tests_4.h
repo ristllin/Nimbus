@@ -172,7 +172,8 @@ inline void test_the_delete_bound_follows_each_kept_entry() {
   for (int i = 0; i < 20; ++i) ip::keepFileId("chatB", "pb" + std::to_string(7000 + i), "file_e2_" + std::to_string(i), 0);
   TEST_ASSERT_EQUAL(16, pv::tendKeptUploads(62u * 60u * 1000u));   // 62 minutes: engine 1's ids idle, engine 2's not
   TEST_ASSERT_EQUAL_MESSAGE(32, (int)pv::pendingUploadDeletes(), "engine 1's ids passed its delete bound of 32");
-  TEST_ASSERT_EQUAL(20, pv::tendKeptUploads(70u * 60u * 1000u));
+  TEST_ASSERT_EQUAL(0, pv::tendKeptUploads(ip::kKeptIdIdleE2Ms));   // E2-FIX610: only their age, near the 30 days
+  TEST_ASSERT_EQUAL(20, pv::tendKeptUploads(ip::kKeptIdIdleE2Ms + 1));
   TEST_ASSERT_EQUAL_MESSAGE(52, (int)pv::pendingUploadDeletes(), "engine 2's ids were held to engine 1's bound");
   ip::loseKeptIdsForTest();
 }
@@ -252,6 +253,8 @@ inline void test_the_over_cap_rung_sheds_the_oldest_photo_first() {
 }
 
 inline void run5();
+inline void run6();
+inline void run7();
 inline void run4() {
   RUN_TEST(test_a_warm_turn_uploads_one_photo_and_moves_no_other_id);
   RUN_TEST(test_a_restart_with_48_ids_and_an_album_names_the_album_by_id);
@@ -268,8 +271,12 @@ inline void run4() {
   RUN_TEST(test_an_albums_worst_upload_status_is_kept);
   RUN_TEST(test_the_over_cap_rung_sheds_the_oldest_photo_first);
   run5();
+  run6();
+  run7();
 }
 
 }  // namespace photo_budget_tests
 
 #include "photo_budget_tests_5.h"
+#include "photo_budget_tests_6.h"
+#include "photo_budget_tests_7.h"

@@ -140,9 +140,15 @@ assistant's model receives the image and keeps a one-line note of what matters i
 it; that note is what the conversation keeps. The original is kept on the SD card,
 and the assistant can view it again later. If the model in use cannot see images, a
 second model describes the photo instead, and the assistant is told it has not seen
-it. With an Anthropic key, a recent photo is kept at Anthropic so later replies can
-still see it: it is deleted an hour after it was last used, and Anthropic deletes it by
-itself two hours after the upload in any case.
+it.
+
+**With an Anthropic key, photos are uploaded to your own Anthropic account.** A copy there lets later
+replies see the photo without sending it again. It is kept until the photo leaves the conversation, at
+most 30 days. The device deletes it when the part of the conversation with the photo is summarized, when
+a person loses access, or when the photo is no longer on the card. **To delete the copies at once, send
+`/clear`:** that ends the conversation and deletes every copy it has, one after another. If the device
+cannot finish (it restarts, stays offline or is erased, or the key was removed or replaced by one of
+another Anthropic workspace), Anthropic deletes the rest by itself 30 days after each upload.
 
 **Media needs an SD card.** With no card the device says so and suggests
 describing the file in words instead. It will not half-accept something it

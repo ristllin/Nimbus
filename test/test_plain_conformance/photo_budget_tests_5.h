@@ -39,18 +39,21 @@ inline void test_a_restore_into_a_full_table_evicts_nothing() {
 }
 
 // The restore itself, at the bound: A's 48 records fill the table, B's 20 go only into the free slots (the most recently
-// used first); nothing is evicted, no delete is queued, A's ids all stay.
+// used first); nothing is evicted, A's ids all stay; a copy of B's with no slot is deleted at the provider (lane
+// E2-FIX610: it would stay there for days, and its photo is uploaded again).
 inline void test_a_restore_at_the_bound_fills_free_slots_only() {
   ip::loseKeptIdsForTest();
   const uint64_t now = 2000000000ull;
   std::vector<std::string> a, b;
-  for (int i = 0; i < 48; ++i) a.push_back("pa" + std::to_string(8000 + i) + " file_ra" + std::to_string(i) + " " + std::to_string(now - 600) + " " + std::to_string(now - 60));
+  char mark[16];   // E2-FIX610: the upload's key (none here) and lifetime
+  std::snprintf(mark, sizeof mark, " %08lx", (unsigned long)ip::kUploadExpiryE2S);
+  for (int i = 0; i < 48; ++i) a.push_back("pa" + std::to_string(8000 + i) + " file_ra" + std::to_string(i) + " " + std::to_string(now - 600) + " " + std::to_string(now - 60) + mark);
   for (int i = 0; i < 20; ++i)   // B's record: entry i used i seconds before the restart
-    b.push_back("pb" + std::to_string(8000 + i) + " file_rb" + std::to_string(i) + " " + std::to_string(now - 600) + " " + std::to_string(now - 10 - (uint64_t)i));
+    b.push_back("pb" + std::to_string(8000 + i) + " file_rb" + std::to_string(i) + " " + std::to_string(now - 600) + " " + std::to_string(now - 10 - (uint64_t)i) + mark);
   ip::restoreKeptIds("chatA", a, 100000, now);
   ip::restoreKeptIds("chatB", b, 100000, now);
   const int free = (int)ip::kMaxChatFileRefs - 48;
-  TEST_ASSERT_EQUAL_MESSAGE(0, (int)pv::pendingUploadDeletes(), "a restore queued a delete");
+  TEST_ASSERT_EQUAL_MESSAGE(20 - free, (int)pv::pendingUploadDeletes(), "a restore deletes what it has no slot for, only");
   TEST_ASSERT_EQUAL((int)ip::kMaxChatFileRefs, (int)ip::fileRefCount());
   for (int i = 0; i < 48; ++i)
     TEST_ASSERT_EQUAL_STRING_MESSAGE(("file_ra" + std::to_string(i)).c_str(), ip::heldFileId("chatA", "pa" + std::to_string(8000 + i), 100000).c_str(),

@@ -360,29 +360,56 @@ namespace {
 constexpr size_t kMaxPendingDeletes = 32;
 // E2-PHO1: engine 2's kept ids queue their deletions with room for its renewals; engine 1 keeps its 32 (byte for byte).
 constexpr size_t kMaxPendingDeletesE2 = 64;
-orch::WorkingVector<orch::WorkingString>& pendingDeletes() {
-  static orch::WorkingVector<orch::WorkingString> v;
-  return v;
-}
-void queueDelete(const orch::WorkingString& id, size_t bound = kMaxPendingDeletes) {
-  auto& q = pendingDeletes();
-  if (q.size() >= bound) {
-    hlog::logf("anthropic: upload delete queue full - %s stays at the provider", q.front().c_str());
-    q.erase(q.begin());
-  }
-  q.push_back(id);
-}
 // ---- re-attach: the kept file ids -------------------------------------------------
 struct FileRef {
   orch::WorkingString ref, id;
   orch::WorkingString chat;   // the per-chat cache key of the turn it was uploaded in
   uint32_t usedMs = 0;        // when it last rode a request (the device clock)
   uint32_t keptMs = 0;        // when it was kept (its upload's turn): the provider's expiry runs from about then
-  uint32_t idleMs = kKeptUploadIdleMs;   // unused this long: deleted (E2-PHO1: engine 2's kKeptIdIdleE2Ms)
+  uint32_t idleMs = kKeptUploadIdleMs;   // unused this long: deleted (engine 2: kKeptIdIdleE2Ms, its age limit too)
   uint32_t pin = 0;                      // E2-PHO1: the photo turn that named it last (never evicted during that turn)
+  uint32_t keptAt = 0;                   // E2-FIX610: when it was kept by the wall clock, epoch seconds (0: not known yet)
   bool e2() const { return idleMs == kKeptIdIdleE2Ms; }
 };
+// The uploads to delete: a kept entry as it left the table (engine 2's: past its 30 days it is gone by itself, and leaves
+// the queue with no request), or an id alone.
+orch::WorkingVector<FileRef>& pendingDeletes() {
+  static orch::WorkingVector<FileRef> v;
+  return v;
+}
+// E2-FIX610: the ids that ended since the start, newest last. A chat's head.json still names one that another chat's turn
+// took the place of, and is read again whenever the chat's binding is built anew: it is never restored.
+constexpr size_t kMaxEnded = 256;
+orch::WorkingVector<uint32_t>& endedIds() {
+  static orch::WorkingVector<uint32_t> v;
+  return v;
+}
+uint32_t idHash(const orch::WorkingString& id) {
+  uint32_t h = 2166136261u;
+  for (const char c : id) h = (h ^ (unsigned char)c) * 16777619u;
+  return h;
+}
+void dropRef(const FileRef& f) {
+  auto& q = pendingDeletes();
+  if (f.e2()) {
+    auto& e = endedIds();
+    if (e.size() >= kMaxEnded) e.erase(e.begin());
+    e.push_back(idHash(f.id));
+  }
+  if (q.size() >= (f.e2() ? kMaxPendingDeletesE2 : kMaxPendingDeletes)) {
+    hlog::logf("anthropic: upload delete queue full - %s stays at the provider", q.front().id.c_str());
+    q.erase(q.begin());
+  }
+  q.push_back(f);
+}
+void queueDelete(const orch::WorkingString& id) {
+  FileRef f;
+  f.id = id;
+  dropRef(f);
+}
 uint32_t g_photoTurn = 0;   // E2-PHO1: the photo turn in flight (TurnPhotoIds::begin; 0: none)
+uint32_t g_account = 0;   // E2-FIX610: where the kept ids were uploaded: host, base path and key (openIds; 0: not known yet)
+uint32_t idMark() { return g_account ^ kUploadExpiryE2S; }   // head.json's mark of an id: its account and its lifetime
 bool pinned(const FileRef& f) { return g_photoTurn && f.pin == g_photoTurn; }
 // E2-PHO1 (review 2): ids the photo turn uses that the table had no room for: they serve the turn, are found by
 // heldFileId and forgotten by forgetFileIds like kept ones, and their deletion is queued when the turn ends.
@@ -390,7 +417,6 @@ orch::WorkingVector<FileRef>& unkeptRefs() {
   static orch::WorkingVector<FileRef> v;
   return v;
 }
-void dropRef(const FileRef& f) { queueDelete(f.id, f.e2() ? kMaxPendingDeletesE2 : kMaxPendingDeletes); }
 orch::WorkingVector<FileRef>& fileRefs() {
   static orch::WorkingVector<FileRef> v;
   return v;
@@ -599,12 +625,13 @@ HeaderList antFileHeaders(const ProviderDeps& pd, const char* contentType) {
 // type. noinline (lane STACK): the string temporaries that build them stay out of
 // antUploadImages' frame, which is on the Telegram poll task under the upload's request.
 __attribute__((noinline)) static std::string uploadBody(const orch::TurnImage& it, const std::string& boundary,
-                                                        BodySplices& sp, std::string& ct) {
-  // The provider deletes the upload by itself after kUploadExpiryS whatever happens
-  // here (a restart loses the RAM ledger of kept ids), so no photo is left there for long.
+                                                        BodySplices& sp, std::string& ct,
+                                                        uint32_t expiryS) {
+  // The provider deletes the upload by itself after `expiryS` whatever happens
+  // here (a restart loses the RAM ledger of kept ids), so no photo is left there for good.
   std::string body = std::string("--") + boundary +
                      "\r\nContent-Disposition: form-data; name=\"expires_in_seconds\"\r\n\r\n" +
-                     std::to_string(kUploadExpiryS) + "\r\n--" + boundary +
+                     std::to_string(expiryS) + "\r\n--" + boundary +
                      "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + it.ref + "." +
                      extOf(it.mime) + "\"\r\nContent-Type: " + it.mime + "\r\n\r\n";
   sp = BodySplices{BodySplice{body.size(), it.bytes, it.len, false}};
@@ -623,7 +650,7 @@ static void noteUploadStatus(int* worst, int code) {
 static inline void noteUploadStatus(int*, int) {}
 #endif
 
-int antUploadImages(const ProviderDeps& pd, orch::TurnImages& imgs, size_t pendingMax, int* lastStatus) {
+int antUploadImages(const ProviderDeps& pd, orch::TurnImages& imgs, size_t pendingMax, int* lastStatus, uint32_t expiryS) {
   noteUploadStatus(lastStatus, kUploadStatusNone);
   if (pd.routerBase && !pd.routerBase().empty()) return 0;   // a router head stays inline
   // Back-pressure: an upload is only made when its deletion can be queued, so no photo
@@ -641,7 +668,7 @@ int antUploadImages(const ProviderDeps& pd, orch::TurnImages& imgs, size_t pendi
     if (kBoundary.empty()) continue;
     BodySplices sp;
     std::string ct;
-    std::string body = uploadBody(it, kBoundary, sp, ct);
+    std::string body = uploadBody(it, kBoundary, sp, ct, expiryS);
     JsonDocument filter;
     filter["id"] = true;
     filter["error"]["message"] = true;
@@ -673,8 +700,13 @@ int deletePendingUploads(const ProviderDeps& pd, int max) {
   auto& q = imageparts::pendingDeletes();
   int done = 0;
   while (!q.empty() && done < max) {
-    const std::string id = nimbus::orch::plainCopy(q.front());
+    const imageparts::FileRef d = q.front();
     q.erase(q.begin());
+    if (d.e2() && pd.nowMs && pd.nowMs() - d.keptMs >= imageparts::kUploadExpiryE2S * 1000u) {
+      ++done;   // its own expiry took it
+      continue;
+    }
+    const std::string id = nimbus::orch::plainCopy(d.id);
     JsonDocument filter, resp;
     filter["id"] = true;
     const int code = wire::exchange(pd, imageparts::kAntHost, 443, true, "DELETE", "/v1/files/" + id,
@@ -689,7 +721,7 @@ int deletePendingUploads(const ProviderDeps& pd, int max) {
       continue;
     }
     hlog::logf("anthropic: photo upload not deleted yet (HTTP %d) - retried later", code);
-    q.push_back(nimbus::orch::workingCopy(id));   // kept for a later idle step (a network blip, a 5xx, a rate limit)
+    q.push_back(d);   // kept for a later idle step (a network blip, a 5xx, a rate limit)
     break;
   }
   return done;
@@ -702,7 +734,7 @@ namespace {
 // expiry (a reference to it would soon be refused).
 constexpr uint32_t kKeptMaxAgeMs = kUploadExpiryS * 1000u - 20u * 60u * 1000u;
 bool keptExpired(const FileRef& f, uint32_t nowMs) {
-  return nowMs - f.usedMs > f.idleMs || nowMs - f.keptMs > kKeptMaxAgeMs;
+  return nowMs - f.usedMs > f.idleMs || nowMs - f.keptMs > (f.e2() ? kKeptIdIdleE2Ms : kKeptMaxAgeMs);
 }
 
 // Queue the deletion of every kept file past its use.
@@ -741,7 +773,7 @@ std::string heldFileId(const std::string& chatKey, const std::string& ref, uint3
     if (ref.empty() || f.ref != ref.c_str() || f.chat != chatKey.c_str()) continue;
     // The provider may no longer hold it (never name it again), or E2-PHO1: at a cold open, kept before the turn's
     // fixed cutoff (it would pass that age inside the next warm window): renewed now, while no cache entry names it.
-    const bool renewNow = renew.on && (int32_t)(renew.keptBeforeMs - f.keptMs) > 0;
+    const bool renewNow = renew.on && uint64_t(nowMs - f.keptMs) > uint64_t(renew.ageMs) + (nowMs - renew.atMs);
     if (keptExpired(f, nowMs) || renewNow) {
       dropRef(f);
       v.erase(v.begin() + (long)i);
@@ -789,6 +821,7 @@ bool keepFileId(const std::string& chatKey, const std::string& ref, const std::s
   f->usedMs = f->keptMs = nowMs;
   f->idleMs = kKeptIdIdleE2Ms;
   f->pin = pin ? g_photoTurn : 0;
+  f->keptAt = 0;
   if (f != &fresh) return true;
   if (roomForOne(chatKey, nowMs)) {
     fileRefs().push_back(std::move(fresh));
@@ -828,11 +861,41 @@ void forgetFileIds(const std::string& chatKey, const std::vector<std::string>& i
   }
 }
 
+void openIds(uint32_t account, uint64_t epochNow) {
+  auto& v = fileRefs();
+  const bool other = g_account && g_account != account;
+  g_account = account;
+  for (size_t i = 0; i < v.size();) {
+    const bool old = epochNow && v[i].keptAt && epochNow > uint64_t(v[i].keptAt) + kKeptIdIdleE2Ms / 1000u;
+    if (!v[i].e2() || (!other && !old)) {
+      ++i;
+      continue;
+    }
+    dropRef(v[i]);
+    v.erase(v.begin() + (long)i);
+  }
+}
+
+int keepOnlyRefs(const std::string& chatKey, const std::vector<std::string>& refs) {
+  auto& v = fileRefs();
+  int n = 0;
+  for (size_t i = 0; i < v.size();) {
+    if (v[i].chat != chatKey.c_str() || namedIn(v[i].ref, refs)) {
+      ++i;
+      continue;
+    }
+    dropRef(v[i]);
+    v.erase(v.begin() + (long)i);
+    ++n;
+  }
+  return n;
+}
+
 std::vector<std::string> keptIdsRecord(const std::string& chatKey, uint32_t nowMs, uint64_t epochNow) {
   std::vector<std::string> out;
   if (!epochNow) return out;
   // The most recently used first (a restore fills free slots in this order). The table holds at most 64.
-  const auto& v = fileRefs();
+  auto& v = fileRefs();
   uint64_t done = 0;
   char line[160];
   while (out.size() < orch::tx::kHeadMaxKeptIds) {
@@ -842,10 +905,11 @@ std::vector<std::string> keptIdsRecord(const std::string& chatKey, uint32_t nowM
         best = i;
     if (best == v.size()) break;
     done |= 1ull << best;
-    const FileRef& f = v[best];
-    const int n = std::snprintf(line, sizeof line, "%s %s %llu %llu", f.ref.c_str(), f.id.c_str(),
-                                (unsigned long long)(epochNow - (nowMs - f.keptMs) / 1000u),
-                                (unsigned long long)(epochNow - (nowMs - f.usedMs) / 1000u));
+    FileRef& f = v[best];
+    if (!f.keptAt) f.keptAt = (uint32_t)(epochNow - (nowMs - f.keptMs) / 1000u);
+    const int n = std::snprintf(line, sizeof line, "%s %s %llu %llu %08lx", f.ref.c_str(), f.id.c_str(),
+                                (unsigned long long)f.keptAt, (unsigned long long)(epochNow - (nowMs - f.usedMs) / 1000u),
+                                (unsigned long)idMark());
     // An entry head.json cannot hold (headWithinLimits would refuse the whole head) is not recorded: that id is
     // uploaded again after a restart.
     if (n > 0 && (size_t)n <= orch::tx::kHeadMaxString) out.push_back(line);
@@ -853,21 +917,53 @@ std::vector<std::string> keptIdsRecord(const std::string& chatKey, uint32_t nowM
   return out;
 }
 
+namespace {
+// One entry of head.json's kept ids; false: malformed, no clock to age it by, or the provider may not hold it any more.
+struct Recorded {
+  char ref[40] = {0}, id[96] = {0};
+  uint32_t keptAt = 0, keptAgeMs = 0, usedAgeMs = 0;
+  bool ours = false;   // its mark is of the account in use and today's lifetime (before the first turn on a direct key the
+                       // account is not known: any mark, since only a conversation that is over is read then)
+};
+bool recorded(const std::string& e, uint64_t epochNow, Recorded& r) {
+  unsigned long long kept = 0, used = 0;
+  unsigned long mark = 0;
+  const int n = epochNow ? std::sscanf(e.c_str(), "%39s %95s %llu %llu %lx", r.ref, r.id, &kept, &used, &mark) : 0;
+  if (n < 4 || kept > epochNow || used > epochNow || epochNow - kept >= kKeptIdIdleE2Ms / 1000u) return false;
+  r.keptAt = (uint32_t)kept;
+  r.keptAgeMs = (uint32_t)(epochNow - kept) * 1000u;
+  r.usedAgeMs = (uint32_t)(epochNow - used) * 1000u;
+  r.ours = n == 5 && (mark == idMark() || !g_account);
+  return true;
+}
+}  // namespace
+
 void restoreKeptIds(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow) {
   // Round 3: a restore only fills free slots, in the record's order (the most recently used first); it never evicts
-  // (another chat's ids, or ids it just restored). The rest are not restored: their files expire within two hours.
+  // (another chat's ids, or ids it just restored). The rest are not restored: their copies are deleted.
   for (const std::string& e : record) {
-    if (fileRefs().size() >= kMaxChatFileRefs) break;
-    char ref[40] = {0}, id[96] = {0};
-    unsigned long long kept = 0, used = 0;
-    if (!epochNow || std::sscanf(e.c_str(), "%39s %95s %llu %llu", ref, id, &kept, &used) != 4 || kept > epochNow ||
-        used > epochNow || findRefIn(chatKey, ref))
-      continue;
-    const uint64_t keptAgeMs = (epochNow - kept) * 1000u, usedAgeMs = (epochNow - used) * 1000u;
-    if (keptAgeMs >= kKeptMaxAgeMs || usedAgeMs >= kKeptIdIdleE2Ms) continue;   // the provider may not hold it
-    keepFileId(chatKey, ref, id, nowMs - (uint32_t)keptAgeMs, false);   // pinned only when the turn names it
-    if (FileRef* f = findRefIn(chatKey, ref)) f->usedMs = nowMs - (uint32_t)usedAgeMs;
+    Recorded r;
+    if (!recorded(e, epochNow, r) || !r.ours) continue;
+    FileRef f;
+    f.ref = orch::workingCopy(r.ref);
+    f.id = orch::workingCopy(r.id);
+    f.chat = orch::workingCopy(chatKey);
+    f.keptMs = nowMs - r.keptAgeMs;
+    f.usedMs = nowMs - r.usedAgeMs;
+    f.idleMs = kKeptIdIdleE2Ms;
+    f.keptAt = r.keptAt;
+    const FileRef* have = findRefIn(chatKey, r.ref);
+    if ((have && have->id == f.id) || std::find(endedIds().begin(), endedIds().end(), idHash(f.id)) != endedIds().end()) continue;
+    if (have || fileRefs().size() >= kMaxChatFileRefs) dropRef(f);
+    else fileRefs().push_back(std::move(f));   // pinned only when the turn names it
   }
+}
+
+int dropChatFileIds(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow) {
+  const size_t was = pendingDeletes().size();
+  restoreKeptIds(chatKey, record, nowMs, epochNow);   // those only head.json names, then every one
+  keepOnlyRefs(chatKey, {});
+  return (int)(pendingDeletes().size() - was);
 }
 
 #ifndef ARDUINO
@@ -880,6 +976,8 @@ void loseKeptIdsForTest() {
   fileRefs().clear();
   unkeptRefs().clear();
   pendingDeletes().clear();
+  endedIds().clear();
+  g_account = 0;
 }
 #endif
 
@@ -903,7 +1001,10 @@ bool keptUploadsDue(uint32_t nowMs) {
 int tendKeptUploads(uint32_t nowMs) { return imageparts::expireKept(nowMs); }
 
 int uploadTurnPhotos(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs, int* lastStatus) {
-  return imageparts::antUploadImages(pd, imgs, imageparts::kMaxPendingDeletesE2, lastStatus);
+  return imageparts::antUploadImages(pd, imgs, imageparts::kMaxPendingDeletesE2, lastStatus, imageparts::kUploadExpiryE2S);
+}
+int dropChatPhotoCopies(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow) {
+  return imageparts::dropChatFileIds(chatKey, record, nowMs, epochNow);
 }
 
 bool uploadsPhotosFor(const std::string& provider, bool routed) { return provider == "anthropic" && !routed; }
@@ -927,7 +1028,7 @@ std::string photoFileId(const std::string& chatKey, nimbus::orch::TurnImages* ar
 uint32_t keptIdRenewAge(const std::string& chatKey, uint32_t nowMs, uint32_t lifetimeMs) {
   for (const auto& f : imageparts::fileRefs())   // a request named one of the chat's ids inside the lifetime: warm
     if (f.chat == chatKey.c_str() && nowMs - f.usedMs <= lifetimeMs) return 0;
-  const uint32_t maxAge = imageparts::kKeptMaxAgeMs;
+  const uint32_t maxAge = imageparts::kKeptIdIdleE2Ms;
   return lifetimeMs < maxAge ? maxAge - lifetimeMs : 1;
 }
 
@@ -952,7 +1053,7 @@ EarlierUpload earlierPhotoFileId(const std::string& chatKey, const std::string& 
 namespace imageparts {
 void setPhotoTurn(bool on) {
   static uint32_t serial = 0;
-  if (!on) {   // the turn's unkept ids: their deletion queued (they live at the provider until deleted, at most 2 h)
+  if (!on) {   // the turn's unkept ids: their deletion queued (they live at the provider until deleted, at most 30 days)
     for (const FileRef& u : unkeptRefs()) dropRef(u);
     unkeptRefs().clear();
   }
@@ -973,9 +1074,9 @@ void TurnPhotoIds::begin(const std::string& chatKey, uint32_t lifetimeMs) {
 const KeptRenew& TurnPhotoIds::renew(uint32_t nowMs) {
   if (renewKnown_) return renew_;
   renewKnown_ = true;
-  const uint32_t age = keptIdRenewAge(chat_, nowMs, lifetimeMs_);
-  renew_.on = age != 0;
-  renew_.keptBeforeMs = nowMs - age;
+  renew_.ageMs = keptIdRenewAge(chat_, nowMs, lifetimeMs_);
+  renew_.atMs = nowMs;
+  renew_.on = renew_.ageMs != 0;
   return renew_;
 }
 
@@ -1019,6 +1120,11 @@ TurnPhotoIds::Form TurnPhotoIds::fromCard(Earlier& e, bool mayUpload, const Io& 
 
 TurnPhotoIds::Form TurnPhotoIds::earlier(Earlier& e, const Io& io, PhotoUploadFn up, uint32_t nowMs) {
   e.id = photoFileId(chat_, nullptr, e.ref, nullptr, nowMs, renew(nowMs));
+  if (!e.id.empty() && io.gone && io.gone(io.ctx)) {   // E2-FIX610: the photo was deleted here, so its copy goes too
+    imageparts::forgetFileIds(chat_, {e.id});
+    e.id.clear();
+    return Form::None;
+  }
   if (!e.id.empty()) return Form::Id;
   const bool mayUpload = !down_ && std::find(failed_.begin(), failed_.end(), e.ref) == failed_.end();
   if (!mayUpload && !e.inlineOk) return Form::None;   // no read at all: its line

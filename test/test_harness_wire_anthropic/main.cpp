@@ -1826,6 +1826,15 @@ static void test_img_kept_files_are_never_left_behind() {
     }
     providers::imageparts::dropFileRefs();
   }
+  {   // Lane E2-FIX610: engine 2's uploads ask for 30 days, engine 1's (above) for its 2 hours still
+    harness_test::PhotoTurn fx;
+    FakeProviderDeps u;
+    u.http.script.push_back({"api.anthropic.com", "/v1/files", 200, "{\"id\":\"file_e3\"}"});
+    u.http.script.push_back({"api.anthropic.com", "/v1/files", 200, "{\"id\":\"file_e4\"}"});
+    TEST_ASSERT_EQUAL(2, providers::uploadTurnPhotos(u.contract(), *fx.set));
+    for (size_t i = 0; i < 2; ++i)
+      TEST_ASSERT_TRUE(u.http.seen[i].body.find("name=\"expires_in_seconds\"\r\n\r\n2592000\r\n") != std::string::npos);
+  }
   keepOne("0123456789abcdef", "file_kept", 1000);
   FakeProviderDeps d;
   auto pd = d.contract();

@@ -119,7 +119,8 @@ struct TruthDeps {
   std::function<bool(const std::string& name)> resolves;
   // Lane E2-FIX610 (ruling 429): the chat is the owner's (null: it is). In any other a failed write whose error states
   // his account (ToolOutput::account, or a result of an earlier boot, whose mark is not kept) is named with no reason.
-  std::function<bool()> ownerChat;
+  bool (*ownerChat)(const void* ctx) = nullptr;   // a plain pointer: asked of the live binding, with no closure
+  const void* ownerCtx = nullptr;
 };
 
 // Registers the three handlers. InvalidArgument (nothing registered) without an arena; Busy when a

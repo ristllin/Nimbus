@@ -332,7 +332,7 @@ class Binding {
     e.ok = r.ok;
     e.receipt = r.text;
     e.outside = r.outside;
-    e.unsaid = !r.ok && d_.ownerChat && !d_.ownerChat() && statesAccount(r.q);
+    e.unsaid = !r.ok && d_.ownerChat && !d_.ownerChat(d_.ownerCtx) && statesAccount(r.q);
     const bool reached = !r.routed || (d_.resolves ? d_.resolves(r.tool) : nimbus::orch::toolClassRow(r.tool) != nullptr);
     e.kind = receiptKind(r.tool, reached);
     e.target = r.target;   // E2-Z23 (G35): a failed write stands until the same target lands

@@ -668,7 +668,9 @@ const OutRow kOutRows[] = {
     {kDevice, "limitChatOf(std::string(chatId.c_str(), chatId.length())).owner)", 1},
     {kDevice, "overBudgetLine(", 1},     // limitsInTurn
     {kDevice, "refusalFor(", 3},         // its definition, answeredBeforeTurn, keptBinding
-    {kDevice, "refusalFor(host, chatId)", 2},
+    {kDevice, "const std::string stop = refusalFor(host, chatId);", 1},   // read once: the line is that stop's
+    {kDevice, "line = refusalFor(host, chatId);", 1},
+    {kDevice, "|| told || !limitChatOf(std::string(chatId.c_str())).owner) return;", 1},   // the text-mode line is his
     {kDevice, "pausedLine(", 0},
     {kDevice, "d.ownerChat = [](const std::string& chat) { return limitChatOf(chat).owner; };", 1},
     // The job engine's lines that name no account go out by deliver(): a connector that is the owner's, a result, this

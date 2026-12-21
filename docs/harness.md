@@ -1182,12 +1182,12 @@ after a restart.
   different conversation"), while the same request without the open turn's thinking is
   accepted (measured live, lanes/RB-W1b/evidence/LIVE-CONFORMANCE.md).
 - **Photos by file id across turns**: the photo function answers a kept id only while the
-  provider still holds it (`imageparts::heldFileId`: used within 65 minutes, longer than the 1-hour cache, and
-  younger than the provider's expiry less 20 minutes). Lane E2-PHO1: the photo hook's whole composition is
+  provider still holds it (`imageparts::heldFileId`: younger than the provider's expiry less 20 minutes, whenever it
+  was last used; lane E2-FIX610). Lane E2-PHO1: the photo hook's whole composition is
   `providers::TurnPhotoIds` (the device and the tests run the same code): an earlier photo with no held id is uploaded
-  again from its card copy (a held id needs no card read); the turn's first photo fixes the renewal cutoff for the whole
+  again from its card copy (a held id needs no card read, only the check that its file is still there); the turn's first photo fixes the renewal cutoff for the whole
   turn (`KeptRenew`: at a cold open, when no request named the chat's ids within the cache lifetime, every id kept
-  before now less 100 minutes plus the lifetime is renewed; never on a later request of the turn); every id the turn
+  before now less that age plus the lifetime is renewed; never on a later request of the turn); every id the turn
   names is pinned (the table, 48 on the device, evicts this chat's unnamed ids first, then another chat's, never a
   pinned one; full of pinned ids it uses the new id for the turn without keeping it); one failed upload a photo a turn,
   and after no answer, a 429 or a 5xx none for any photo that turn; with no id the card copy stays only within the
@@ -1195,11 +1195,26 @@ after a restart.
   ride `head.json` (`kept_ids`, the most recently used first, an entry too long for `head.json` left out;
   `restoreKeptIds` at the first turn after a boot with the clock set; with the clock unset nothing is restored and the
   stored list is kept). A restore fills FREE slots only, in that order, never evicting: a chat whose ids find no room
-  gets none back and its next turn uploads those photos again. While the cache stays warm the set grows to 30; past
+  gets none back (those copies are deleted) and its next turn uploads those photos again. While the cache stays warm the set grows to 30; past
   that the oldest leaves with no cold open. An id that finds no room in the table serves its turn and its deletion is
-  queued when the turn ends. Uploads still expire at the
-  provider after 2 hours (`kUploadExpiryS`); an id 100 minutes old is replaced even inside a warm stretch (one cache
-  write per 100 minutes of continuous use). Engine 1's delete queue keeps its bound of 32; engine 2's ids queue with
+  queued when the turn ends. A copy lives until the photo leaves the conversation, at most 30 days
+  (`kUploadExpiryE2S`, set at the upload itself; engine 1's 2 hours), so the first message after a break of days
+  names the copies it has and uploads none. Once a compaction's summary is stored (`HeadState::thru` moved, never before),
+  `endLeftCopies` drops every id whose photo no resident message after the summary carries, and once more at the first
+  turn after a restart; a photo past the window of 20 or 30 keeps its copy (it comes back when a newer one is refused or
+  a view asks for it). An id whose file is gone from the card is dropped when a request would name it
+  (`TurnPhotoIds::Io::gone`). A conversation that is over keeps none (`plain/photo_copies.h`): a /clear
+  and a chat that lost its access queue the deletion of every copy, the table's and those only its `head.json` names;
+  the idle step deletes one a pass, and after one that failed (no answer, a 429, a 5xx) waits 60 s, then twice as long
+  each time, at most 30 minutes (`UploadDeleteBackoff`, the device's and the hosted daemon's); a copy past its 30 days
+  leaves the queue with no request. After a changed key no id is named again and each is deleted under the new key: files
+  belong to the workspace, so only a key of another workspace leaves them to the expiry. The queue is in RAM: a restart
+  leaves the rest to the expiry, as do a factory reset, a torn `head.json`, a power cut between an upload and the end of
+  its turn, and a restart between a key change and the chat's next turn. Each `kept_ids` entry ends with a mark, a hash of
+  the upload's host, base path and key with its lifetime, which the reader requires: an entry with another mark or none
+  (another key, another provider, a build whose uploads lived 2 hours) is left out, never named and never asked for. Ages are unsigned differences of the
+  uptime clock (right to 49.7 days) and are checked against the wall clock at a turn's open (`openIds`). Engine 1's
+  delete queue keeps its bound of 32; engine 2's ids queue with
   room for 64. A refusal naming a file is forgotten and the request sent once more (above); the
   engine binds that resend whenever the turn has a photo function. Known limit: such a resend
   changes bytes before any thinking the open turn already carries, so on an account that

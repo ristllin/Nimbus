@@ -313,6 +313,10 @@ Status writeOldRecord(TxFiles& files, const std::string& chatKey, const OldRecor
 // Is `chatKey` one the paths accept?
 bool chatKeyOk(const std::string& chatKey);
 
+// Lane E2-FIX610: HeadState::keptIds of chat `chatKey` as its head.json holds them, with no log opened (a conversation
+// that is over). Empty: none, or no whole head file.
+std::vector<std::string> keptIdsOf(TxFiles& files, const std::string& chatKey);
+
 }  // namespace tx
 }  // namespace orch
 }  // namespace nimbus

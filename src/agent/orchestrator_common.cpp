@@ -18,6 +18,7 @@
 #include <ArduinoJson.h>       // sessionsJson
 #include "../sys/psram_static.h"   // g_journal in PSRAM
 #include "nimbus/orch/result_store.h"   // recent-results ring (results.get/list)
+#include "device_notice.h"              // noteAccessChanged (E2-FIX610)
 #include "loops_subsystem.h"            // loops::firing - a routine's web delivery (deliver)
 #include "prefs_subsystem.h"            // standing rules: the delivery filter
 #include "memory_subsystem.h"           // memory::captureMessage - the reply sinks' history rows
@@ -381,6 +382,13 @@ bool tenantQuotaOf(const std::string& chatId, nimbus::orch::Quota& out) {
   return true;
 }
 
+// Lane E2-FIX610: a chat that lost its access keeps no photo copy at the provider (engine 2's tg_poll sees to it).
+static void accessChanged() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  noteAccessChanged();
+#endif
+}
+
 bool tenantSetRole(const std::string& chatId, nimbus::orch::Role r, std::string& err) {
   TenantLock lk;
   if (!g_tenants.setRole(chatId, r, err)) return false;
@@ -392,6 +400,7 @@ bool tenantSetRole(const std::string& chatId, nimbus::orch::Role r, std::string&
     err = "couldn't save that change (storage full?) - nothing was changed";
     return false;
   }
+  accessChanged();
   return true;
 }
 
@@ -437,6 +446,7 @@ bool tenantRemove(const std::string& chatId, std::string& err) {
     err = "couldn't save that change (storage full?) - nothing was changed";
     return false;
   }
+  accessChanged();
   return true;
 }
 

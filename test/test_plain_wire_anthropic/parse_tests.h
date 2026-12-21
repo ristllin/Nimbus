@@ -523,15 +523,16 @@ void test_a_file_id_rides_later_turns_only_while_the_provider_holds_it() {
   now += 62u * 60u * 1000u;
   render(out);
   TEST_ASSERT_TRUE_MESSAGE(out.body.find("file_011") != std::string::npos, "an id idle 62 minutes was dropped");
-  now += ip::kKeptIdIdleE2Ms + 1;   // E2-PHO1: engine 2's ids outlast the 1-hour cache (65 minutes)
+  now += ip::kKeptIdIdleE2Ms + 1;   // E2-FIX610: dropped for its age, 20 minutes before its 30 days
   render(out);
   EXPECT_API_OK(out, "idle id");
   TEST_ASSERT_TRUE(out.body.find("file_011") == std::string::npos);
   TEST_ASSERT_TRUE(out.body.find("\"media_type\":\"image/jpeg\",\"data\":\"") != std::string::npos);
   // Near the provider's expiry, however recently used: not named.
   ip::keepFileId(chat, ref, "file_022", now);
+  now += ip::kKeptIdIdleE2Ms - 100u * 60u * 1000u;
   for (uint32_t step = 0; step < 6; ++step) {
-    now += 20u * 60u * 1000u;   // used every 20 minutes: named up to 100 minutes old (2 h less 20 min)
+    now += 20u * 60u * 1000u;   // used every 20 minutes: named up to its age (30 days less 20 min)
     render(out);
     const bool named = out.body.find("file_022") != std::string::npos;
     TEST_ASSERT_EQUAL_MESSAGE(step < 5, named, std::to_string(step).c_str());

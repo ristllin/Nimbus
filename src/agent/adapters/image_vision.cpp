@@ -438,9 +438,20 @@ bool native() { return g_native; }
 void setUploadOnce(bool on) { g_uploadOnce = on; }
 bool uploadOnce() { return g_uploadOnce; }
 
+// An upload's deletion to ask for now. Engine 2 (lane E2-FIX610: a /clear or a compaction queues up to 48 at once): after
+// one that failed the next waits, so a provider that is down costs one connection now and then, not one every pass.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+static providers::UploadDeleteBackoff s_deleteWait;   // the poll task only
+static bool deleteDue(uint32_t now) { return providers::uploadDeleteDue(s_deleteWait, now); }
+static void deleteOne(uint32_t now) { providers::uploadDeleteStep(s_deleteWait, deviceProviderDeps(), now); }
+#else
+static bool deleteDue(uint32_t) { return providers::pendingUploadDeletes() != 0; }
+static void deleteOne(uint32_t) { providers::deletePendingUploads(deviceProviderDeps(), 1); }
+#endif
+
 bool idleDue() {
   const uint32_t now = (uint32_t)millis();
-  if (providers::pendingUploadDeletes() || providers::keptUploadsDue(now)) return true;
+  if (deleteDue(now) || providers::keptUploadsDue(now)) return true;
   return recordQueue().due(now, available()) != nullptr;
 }
 
@@ -450,10 +461,7 @@ void idleStep() {
     providers::tendKeptUploads(now);
     return;
   }
-  if (providers::pendingUploadDeletes()) {
-    providers::deletePendingUploads(deviceProviderDeps(), 1);
-    return;
-  }
+  if (deleteDue(now)) return deleteOne(now);
   const PendingRecord* due = recordQueue().due((uint32_t)millis(), available());
   if (!due) return;
   const PendingRecord rec = *due;   // settle() reorders the queue

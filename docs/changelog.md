@@ -32,8 +32,10 @@ earlier engine (v5.2.x) follows.
   - They are kept once, also across a restart. A cleared conversation starts without them.
   - Messages meant for the owner now always go to the owner's chat. Before, some (battery, update, crash, rules and
     downloads) went to the first chat on the allowed list, which on a shared device could be someone else.
-  - Only the owner's chats now say why paid requests stopped (a missing key, a spending limit, no credit). Anyone else
-    is told only that the assistant is paused and to ask the owner.
+  - The device's own messages that paid requests stopped now give the reason (a missing key, a spending limit, no
+    credit) only in the owner's chats. Any other chat is told that the assistant is paused and to ask the owner. The
+    assistant may still tell a guest who asks that a provider refused or is out of credit, and a chat you made an admin
+    can still use `/usage` and `/budget`.
 - **One price everywhere.** The cost counted for each reply, the spend limits, the Usage page and the model list now
   use the same price for a model, your own prices included. A price you change counts from the next reply.
   - New built-in price: Claude Fable 5.2, 8 USD per million tokens in and 40 USD out. Fable 5.1 and 5.2, Opus 5 and
@@ -118,8 +120,11 @@ earlier engine (v5.2.x) follows.
   - **OpenAI and Mistral:** about 30 to 80 seconds for 6 earlier photos, and about 70 to 190 seconds with a new album.
     A reply that uses tools sends them several times. Fewer photos in the setting is faster. Mistral may cut a request
     at 60 seconds; whether sending counts is not known.
-  - **Anthropic key:** uploaded copies are kept about an hour. Your first message after a longer break uploads up to 20
-    photos again first, about 3 to 10 seconds each. Each photo also adds up to 1,600 tokens to every request.
+  - **Anthropic key:** photos are uploaded to your own Anthropic account. A copy is kept until the photo leaves the
+    conversation, at most 30 days, so a break of hours or days uploads nothing again. After that, or once a chat's
+    copies had to make room (48 for all chats), its photos are uploaded again with your next message, about 3 to 10
+    seconds each. Each photo also adds up to 1,600 tokens to every request. `/clear` deletes a chat's copies at once,
+    and so does removing a person.
 - **The graph's days are UTC dates; the caps count your local day,** so the two can differ near midnight.
 - **Going back to an earlier release:** the daily cap and your monthly warning stop working at once and are forgotten.
   Your own cache prices are not used there, and are forgotten when you change a price there. The cache goes back

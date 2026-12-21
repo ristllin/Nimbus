@@ -2887,6 +2887,9 @@ void pollTask(void*) {
       g_allowlist = store::telegramAllowlist();
       g_owners = store::telegramOwners();
       g_public = store::telegramPublic();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      agent::orchestrator::noteAccessChanged();   // E2-FIX610: a removed chat keeps no photo copy at the provider
+#endif
     }
 
     // Live token swap: close the OLD bot's long-poll socket, adopt the new token,
