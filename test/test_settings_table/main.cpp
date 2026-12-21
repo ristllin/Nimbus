@@ -527,6 +527,20 @@ static void test_priority_list_keeps_known_providers_once() {
   TEST_ASSERT_EQUAL_STRING("anthropic,zai", v.s.c_str());
 }
 
+// A spend cap is none (0) or at least 1 USD (SpendCeiling::kMinLimitMicro), in both readings; a warning takes a cent.
+static void test_a_cap_is_none_or_one_dollar_up() {
+  Value v;
+  for (const char* cap : {"spendCeil", "dailyCap"}) {
+    const Row* r = find(cap);
+    for (const char* bad : {"1", "50", "99"}) TEST_ASSERT_EQUAL_MESSAGE(int(Fault::Range), int(fromText(*r, cap, bad, v)), bad);
+    for (const char* ok : {"0", "100", "250000"}) TEST_ASSERT_EQUAL_MESSAGE(int(Fault::None), int(fromText(*r, cap, ok, v)), ok);
+    ArduinoJson::JsonDocument d;
+    d.set(50);
+    TEST_ASSERT_EQUAL(int(Fault::Range), int(fromJson(*r, cap, d.as<ArduinoJson::JsonVariantConst>(), v)));
+  }
+  TEST_ASSERT_EQUAL(int(Fault::None), int(fromText(*find("dailyWarn"), "dailyWarn", "1", v)));
+}
+
 static void test_price_and_limit_fields_read_strictly() {
   std::string prov;
   uint32_t a = 0, b = 0, c = 0;
@@ -558,6 +572,7 @@ int main(int, char**) {
   RUN_TEST(test_random_actions_never_write_outside_a_row);
   RUN_TEST(test_the_page_text_reads_by_the_same_rows);
   RUN_TEST(test_priority_list_keeps_known_providers_once);
+  RUN_TEST(test_a_cap_is_none_or_one_dollar_up);
   RUN_TEST(test_price_and_limit_fields_read_strictly);
   return UNITY_END();
 }
