@@ -427,6 +427,16 @@ static void test_a_later_key_compares_with_what_an_earlier_one_staged() {
     TEST_ASSERT_TRUE_MESSAGE(fake::cfg.hasOverride(nimbus::Param::RingBrightness), action);
     TEST_ASSERT_EQUAL_MESSAGE(40, fake::cfg.effective(nimbus::Param::RingBrightness), action);
   }
+  // A read after a Clear staged in the same pass shows the battery mode's value, not the pin the drain will lift.
+  fake::reset();
+  fake::cfg.setOverride(nimbus::Param::RingBrightness, 40);
+  st::Value on, shown;
+  on.i = 1;
+  std::string e;
+  TEST_ASSERT_EQUAL(int(st::Outcome::Applied), int(st::write(*st::find("clr_1"), "clr_1", on, w, e)));
+  TEST_ASSERT_TRUE(w.shown(st::Id::Param, "p_1", shown));
+  TEST_ASSERT_EQUAL(nimbus::presetValue(fake::cfg.profile(), nimbus::Param::RingBrightness), shown.i);
+  TEST_ASSERT_NOT_EQUAL(40, shown.i);
   fake::reset();
   st::Value desk, balanced;
   st::fromText(*st::find("profile"), "profile", "desk", desk);
