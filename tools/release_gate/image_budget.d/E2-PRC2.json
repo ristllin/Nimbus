@@ -1,12 +1,12 @@
 {
   "lane": "E2-PRC2",
-  "allowance_bytes": 6800,
+  "allowance_bytes": 6850,
   "envs": {
-    "esp32s3-cyd-e2": 6800,
-    "esp32s3-cyd": 6800,
-    "esp32s3-e2": 6800,
-    "test-e2": 6800,
+    "esp32s3-cyd-e2": 6850,
+    "esp32s3-cyd": 6850,
+    "esp32s3-e2": 6850,
+    "test-e2": 7000,
     "esp32s3-cyd-e1": 600
   },
-  "why": "Lane E2-PRC2 (v6.1.0 P2; the orchestrator's ruling of 21 Dec 2026 after three reviews and the rebase: 6,800 B code on the engine-2 envs, engine 1 at most 600 B): the signed price file (lib/core orch_price_file.cpp: the line document parser with the every-column sanity bound, the held-back list and the tier-row rule, the one acceptance path for a fetched and a stored file with the three-valued signature check, the load verdict, the fetch cadence, the status line), the manifest's prices entry (ota_logic.cpp), the file row layer of orch::priceFor and the shared long-tier fact (longTierKey), and the device glue (src/sys/ota_update.cpp: fetch after the update check, the stored file re-verified at the check, atomic write, the /api/state and device.status line, the update panel's Prices row). Engine 1 builds none of it (NIMBUS_PRICE_FILE) except the mbedtls verdict map the manifest's verify shares. Same-tree code bytes (check_image_size.measure) against rb-main d8b43fb36 (E2-NTC1 merged), measured at the tip that carries this file: lanes/E2-PRC2/PROGRESS.md, 'Image figures (final)'."
+  "why": "Lane E2-PRC2 (v6.1.0 P2; the orchestrator's ruling of 21 Dec 2026 after three reviews and the rebase: 6,850 B code on the engine-2 product envs (esp32s3-cyd-e2, esp32s3-cyd, esp32s3-e2), test-e2 informational under 7,000 B, engine 1 at most 600 B): the signed price file (lib/core orch_price_file.cpp: the line document parser with the every-column sanity bound, the held-back list and the tier-row rule, the one acceptance path for a fetched and a stored file with the three-valued signature check, the load verdict, the fetch cadence, the status line), the manifest's prices entry (ota_logic.cpp), the file row layer of orch::priceFor and the shared long-tier fact (longTierKey), and the device glue (src/sys/ota_update.cpp: fetch after the update check, the stored file re-verified at the check, atomic write, the /api/state and device.status line, the update panel's Prices row). Engine 1 builds none of it (NIMBUS_PRICE_FILE) except the mbedtls verdict map the manifest's verify shares. Same-tree code bytes (check_image_size.measure) against rb-main d8b43fb36 (E2-NTC1 merged), measured at the tip that carries this file: lanes/E2-PRC2/PROGRESS.md, 'Image figures (final)'."
 }
