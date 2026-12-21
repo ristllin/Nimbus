@@ -69,9 +69,9 @@ struct MessageGate {
   std::string line;          // the person's line; "" = nothing (engine 1's silence for the rest of an episode)
   const char* why = "";      // log slug: "inbound", "limit", "parked", "paused"
   bool probe = false;        // Run as the park's one re-check request (ChatMessage::probe)
-  // Lane E2-NTC1: the line carries the service's own words (a refusal the device could not class): recorded in the
-  // conversation fenced as outside content (plain/notices.h).
-  bool outside = false;
+  // Lane E2-FIX610: what the conversation keeps of the line when it quotes the service's own words (a refusal the device
+  // could not class): the line without them, so the person's next message is not after outside content. "": the line.
+  std::string kept;
 };
 
 // The provider's display name, as engine 1 names it in a notice ("Anthropic").
@@ -220,8 +220,9 @@ inline std::string heldWords(const std::string& provider, const std::string& lab
 // The episode's full notice for a refusal park: what happened in the person's terms, the one next step and the
 // support reference (the owner's copy pass, E2-COPYA), by the one cause decision (orch::refusalWordsFor) the
 // exchange's line, the stand-in, the voice card and the screen card share. `key` is kept for engine 1's callers.
-// E2-NTC1: `quoted` (optional) is set when the notice carries the service's own words (the fact, never a search).
-inline std::string parkedNotice(const std::string& provider, const std::string& label, bool key, bool* quoted = nullptr) {
+// `kept` (optional) is filled when the notice quotes the service's own words (the fact, never a search): the notice
+// without them (MessageGate::kept).
+inline std::string parkedNotice(const std::string& provider, const std::string& label, bool key, std::string* kept = nullptr) {
   namespace orch = nimbus::orch;
   (void)label;
   (void)key;
@@ -230,9 +231,12 @@ inline std::string parkedNotice(const std::string& provider, const std::string& 
   const HeldReasons::Reason held = heldReasons().of(provider, e.httpStatus);
   const orch::RefusalWords w = orch::refusalWordsFor(e.kind, orch::providerPark().causeOf(provider.c_str()),
                                                      e.httpStatus, held.modelOnly);
-  // The service's own words where the device does not know the cause (stored fenced: E2-NTC1).
-  if (quoted) *quoted = !held.text.empty() && causeUnknown(w);
-  return person_lines::clauseLine(person_words::kNotAnswered, servicePhrase(provider), w, e.httpStatus, held.text, "");
+  const auto notice = [&](const std::string& said) {
+    return person_lines::clauseLine(person_words::kNotAnswered, servicePhrase(provider), w, e.httpStatus, said, "");
+  };
+  // The service's own words where the device does not know the cause.
+  if (kept && !held.text.empty() && causeUnknown(w)) *kept = notice(std::string());
+  return notice(held.text);
 }
 
 // A paused provider's line (the owner's copy pass, E2-COPYA): the overall monthly limit, or the one the owner set for
@@ -256,7 +260,7 @@ inline std::string pausedLine(const std::string& provider, uint8_t paused) {
 // once per kShortEveryMs (its own clock); a member's chat gets the neutral line with no money detail and never
 // takes the owner's notice.
 inline std::string parkedLine(const std::string& provider, const nimbus::orch::ParkVerdict& v, bool personWrote,
-                              const HeldChat& at, bool* quoted = nullptr) {
+                              const HeldChat& at, std::string* kept = nullptr) {
   namespace orch = nimbus::orch;
   const std::string label = providerLabelOf(provider);
   if (v.paused) return pausedLine(provider, v.paused);
@@ -265,9 +269,9 @@ inline std::string parkedLine(const std::string& provider, const nimbus::orch::P
   const bool key = v.kind == orch::ParkKind::Auth && cause == orch::ParkCause::Unspecified && !own;
   if (!personWrote)
     return orch::refusalTurnAnswer(provider.c_str(), false) == orch::RefusalTurnAnswer::Notice
-               ? parkedNotice(provider, label, key, quoted)
+               ? parkedNotice(provider, label, key, kept)
                : std::string();
-  if (at.owner && orch::providerPark().noticeDue(provider.c_str())) return parkedNotice(provider, label, key, quoted);
+  if (at.owner && orch::providerPark().noticeDue(provider.c_str())) return parkedNotice(provider, label, key, kept);
   if (!shortTold().due(provider, at.chat, at.nowMs)) return std::string();
   if (!at.owner) return orch::frozenReplyTextOther();
   // The short answers name no cause the notice did not know (the one cause decision, refusalWordsFor): a key the
@@ -404,9 +408,8 @@ inline MessageGate gateMessage(const MessageGateDeps& d, const std::string& chat
   if (v.open) return g;
   g.verdict = GateVerdict::Held;
   g.why = v.paused ? "paused" : "parked";
-  // E2-NTC1: the builder says whether it quoted the service's own words (stored fenced, never decided by a search).
   g.line = parkedLine(d.provider, v, personWrote, HeldChat{chat, !d.limitChat || d.limitChat(chat).owner, now},
-                      &g.outside);
+                      &g.kept);
   return g;
 }
 

@@ -204,6 +204,7 @@ struct Turn {
   std::string statusText;
   std::string statusStored;            // statusText as it may be kept (no provider words); empty: the same
   std::string truthNote, truthNoteStored;   // E2-Z51: the truth note once joined under a reason line (sent, kept)
+  size_t noteSent = 0, noteKept = 0;        // the truth note's bytes at the end of the sent and the stored line
   const std::string* statusRef = nullptr;   // the line that goes out: statusText or a kept line
   const std::string* storedRef = nullptr;   // a kept line's stored form (the memory line's), when statusRef is kept
   // The line as it may be stored or reach a model (TurnOutcome::statusStored); statusRef set.
@@ -2271,6 +2272,9 @@ class TurnRun {
     t_.status = s;
     t_.statusRef = &t_.statusText;
     t_.storedRef = nullptr;
+    const bool note = s == StatusLine::NothingSaved;   // the whole line is the truth note
+    t_.noteSent = note ? text.size() : 0;
+    t_.noteKept = note ? t_.storedLine().size() : 0;
   }
   // A kept line (the memory line) over a held truth note: joined when the memory allows, else the kept line alone.
   bool keptJoined(StatusLine s, const std::string& kept) noexcept {
@@ -2326,6 +2330,8 @@ class TurnRun {
     t_.statusStored = joinedStored == t_.statusText ? std::string() : joinedStored;
     t_.truthNote.swap(note);
     t_.truthNoteStored.swap(noteStored);
+    t_.noteSent = t_.truthNote.size();
+    t_.noteKept = t_.truthNoteStored.size();
     if (!now) t_.status = s;
     t_.statusRef = &t_.statusText;
     return true;
@@ -2360,6 +2366,7 @@ class TurnRun {
     t_.status = s;
     t_.statusStored.clear();
     t_.statusRef = &kept;
+    t_.noteSent = t_.noteKept = 0;
     t_.storedRef = &kept == &c_.memoryLine || &kept == &c_.memoryLandedLine ? &c_.memoryStored : nullptr;
   }
   void takeStatus(const DeliverDecision& dd) {
@@ -3024,7 +3031,9 @@ class TurnRun {
     if (!t_.out.statusSent && t_.statusRef) {
       in.status = t_.status;
       in.statusText = t_.statusRef;
-      in.statusOutside = t_.storedLine() != *t_.statusRef;
+      in.statusKept = &t_.storedLine();
+      in.noteSent = t_.noteSent;
+      in.noteKept = t_.noteKept;
     }
     // notice-route: the reply (stored by the turn) and the status line (recorded by ChatBinding::deliverRecorded)
     const Status st = d_.deliver ? d_.deliver(in, t_.out) : deliverTurn(DeliverDeps{d_.channel, d_.hooks, d_.log}, in, t_.out);

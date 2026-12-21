@@ -6,8 +6,9 @@
 // (the durable record, tagged e2 so the earlier engine's import never adds it as an assistant item) and a device note
 // (NoteClass::Notice) in that chat's transcript, which every request of the conversation carries until compaction folds
 // it. The note is "[device sent <message stamp>] <the exact words>"; words from outside the device (a site, a file name,
-// a provider's own reason, text a model wrote) sit inside the outside-content fence, so they never carry the device's
-// authority (plain/rails.h itemOutside). The progress line is never recorded (deliver.h: it has no store).
+// text a model wrote) sit inside the outside-content fence, so they never carry the device's authority (plain/rails.h
+// itemOutside). A provider's own reason is not kept at all (E2-FIX610: deliver.h recordedStatus, head_gate.h
+// MessageGate::kept), so a failure line is the device's own words and taints nothing. The progress line is never recorded (deliver.h: it has no store).
 //
 // The row is what makes the note durable: a chat whose engine is not resident (another chat holds the one binding, a
 // restart came first, the chat never booted) gets its notes at its next turn by replaying its notice rows newer than the

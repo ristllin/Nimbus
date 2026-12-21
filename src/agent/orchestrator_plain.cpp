@@ -842,7 +842,7 @@ bool settingsSame(const plain::ChatBindingConfig& c) {
          c.profile == ownerProfile();
 }
 
-bool sayInstead(const String& chatId, const char* line, bool outside = false);   // below
+bool sayInstead(const String& chatId, const char* line, const char* kept = nullptr);   // below
 
 // E2-Z24 (review item 15): the no-tier case of residentFor (plain::noTierResident).
 plain::ChatBinding* noTierResident(const String& chatId, bool same, bool& keep, bool owner, bool residentOwner) {
@@ -953,7 +953,7 @@ plain::Status railKeep(const plain::TurnCtx& t, const plain::ToolCall& c) {
   return r.success ? plain::Status::success() : plain::Status::fail(nimbus::orch::tx::Err::InvalidArgument, "e2.rails.kept");
 }
 
-bool sayInstead(const String& chatId, const char* line, bool outside);   // below
+bool sayInstead(const String& chatId, const char* line, const char* kept);   // below
 
 // G11: a Telegram chat with no access (an explicit Unknown row: the owner revoked it; a stranger on a
 // public-mode device) gets no turn. The device's own chats (web, voice, serial) are the owner's.
@@ -1196,8 +1196,8 @@ namespace {
 
 // E2-NTC1: every device line a binding sends is recorded as it went (the one choke, ChatBinding::sendDevice and
 // deliverRecorded). The binding is busy meanwhile, so recordNotice keeps the chat due (no append mid-turn).
-void recordSentLine(const std::string& chat, const std::string& line, bool outside, const char* tag) {
-  recordNotice(String(chat.c_str()), String(line.c_str()), tag, outside);
+void recordSentLine(const std::string& chat, const std::string& line, const char* tag) {
+  recordNotice(String(chat.c_str()), String(line.c_str()), tag, /*outside=*/false);
 }
 // Lane E2-FIX610: the chat's stored rows show a pause's line of the last hour (a restart, or another chat's turn,
 // emptied the binding's breaker since).
@@ -1600,12 +1600,12 @@ void leaveToImport(const String& chatId) {
 }
 
 // One device line instead of a turn (system provenance, never model text). E2-NTC1: what went out is recorded in
-// the chat's conversation (`outside`: the line carries a service's own words, fenced).
-bool sayInstead(const String& chatId, const char* line, bool outside) {
+// the chat's conversation (`kept`: without the service's own words, when the line quotes them; MessageGate::kept).
+bool sayInstead(const String& chatId, const char* line, const char* kept) {
   bool queued = false;
   // notice-route: sayInstead: recorded below
   const bool sent = deliver(chatId, String(line), /*system=*/true, &queued);
-  if (sent && queued) recordNotice(chatId, String(line), "", outside);
+  if (sent && queued) recordNotice(chatId, String(kept && *kept ? kept : line), "", /*outside=*/false);
   return sent && queued;
 }
 
@@ -2094,7 +2094,7 @@ bool answeredBeforeTurn(const String& text, const String& fromName, const String
   gate = plain::gateMessage(gateDeps(), chatId.c_str(), text.c_str(), /*personWrote=*/true);
   if (gate.verdict == plain::GateVerdict::Blocked) {   // engine 1: no turn, nothing kept, its one line
     alogf("moderation: inbound blocked (chat=%s)", chatId.c_str());
-    sent = sayInstead(chatId, gate.line.c_str(), gate.outside);
+    sent = sayInstead(chatId, gate.line.c_str(), gate.kept.c_str());
     return true;
   }
   if (gate.verdict != plain::GateVerdict::Held) return false;
@@ -2103,7 +2103,7 @@ bool answeredBeforeTurn(const String& text, const String& fromName, const String
         gate.line.empty() ? "the person was told this episode" : "the person is told");
   captureOwnerRow(text, fromName, chatId, false);
   leaveToImport(chatId);
-  sent = !gate.line.empty() && sayInstead(chatId, gate.line.c_str(), gate.outside);
+  sent = !gate.line.empty() && sayInstead(chatId, gate.line.c_str(), gate.kept.c_str());
   return true;
 }
 
@@ -2116,7 +2116,7 @@ bool heldAfterAll(const String& text, const String& chatId) {
   const plain::MessageGate gate = plain::gateMessage(g, chatId.c_str(), text.c_str(), /*personWrote=*/true);
   handBack(gate.probe);
   alogf("e2: the fall-back for %s closed before the turn: %s", chatId.c_str(), gate.why);
-  return !gate.line.empty() && sayInstead(chatId, gate.line.c_str(), gate.outside);
+  return !gate.line.empty() && sayInstead(chatId, gate.line.c_str(), gate.kept.c_str());
 }
 
 // G101: engine 1's one-time notice that a refreshed model list dropped the owner's stored head or helper model

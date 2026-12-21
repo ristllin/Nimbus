@@ -1079,7 +1079,11 @@ its own transcript, `routine-<id>` (a chat key holds `[a-z0-9_-]` only, so not `
   manifest's notes unfenced: the manifest is signed by the project's own key, the same trust as the
   firmware that shows it. Words from outside the device are fenced
   (`fenceOutsideContent`), so the note counts as outside content (`itemOutside`) and taints the
-  first turn that carries it. A notice raised on another task is copied into fixed PSRAM slots
+  first turn that carries it. A failure line is kept without the provider's own words (lane
+  E2-FIX610): the person reads the whole line, the conversation keeps its stored form, with a truth
+  note as he read it (`recordedStatus`, plain/deliver.h; `MessageGate::kept` for a held head's
+  notice). So it is the device's own words, and his next message ("use OpenAI instead") is not read
+  as after outside content. A notice raised on another task is copied into fixed PSRAM slots
   under a spinlock (`StagedNotices`) and sent and recorded on tg_poll. The progress line is never
   recorded. `tools/release_gate/check_notice_route.py` fails a send site in `src/` or `lib/` that
   skips the route without a `// notice-route: <reason>` marker, member calls of `deliver` and

@@ -54,8 +54,16 @@ struct DeliverInput {
   uint16_t fromPart = 0;               // reply parts already sent (skip them)
   StatusLine status = StatusLine::None;
   const std::string* statusText = nullptr;   // the one status line, separate from the reply
-  bool statusOutside = false;   // E2-NTC1: it carries a provider's own words (its stored form differs): fenced when recorded
+  // For recordedStatus: the line's stored form, which has no provider words (null: the line itself), and the bytes of a
+  // truth note at the end of each form (its stored form quotes receipts, the person's does not).
+  const std::string* statusKept = nullptr;
+  size_t noteSent = 0, noteKept = 0;
 };
+
+// Lane E2-FIX610: a status line as the conversation keeps it, the device's own words only, so it is not outside content
+// and the person's next message is his own: the stored form in place of a line that differs from it (it may quote the
+// provider's reason), a truth note in it as the person read it; `sent`, the part that went, when nothing differs.
+std::string recordedStatus(const DeliverInput& in, const std::string& sent);
 
 // Progress, recorded the moment each send succeeds (not when the call returns): when a
 // later part throws, the engine reads what already went out and never sends it again.

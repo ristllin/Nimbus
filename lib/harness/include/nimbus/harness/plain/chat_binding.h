@@ -91,10 +91,10 @@ struct ChatBindingDeps {
   // One part the deliver function already made; true when the channel took it.
   std::function<bool(const std::string& chatId, const std::string& part)> sendPart;
   // Lane E2-NTC1: a device line the binding sent to this chat's person (a turn's or a resume's status line, an owner
-  // line, the park's line, the compaction's tell), as it went: the device records it in the conversation (outside:
-  // it carries a provider's own words; tag: the row's own tag, "" for none). Null: nothing recorded. The model's reply
-  // never comes here (the turn stores it).
-  void (*recordLine)(const std::string& chatId, const std::string& line, bool outside, const char* tag) = nullptr;
+  // line, the park's line, the compaction's tell), as it went, in the device's own words only (recordedStatus: never a
+  // provider's reason, so never outside content): the device records it in the conversation (tag: the row's own tag, ""
+  // for none). Null: nothing recorded. The model's reply never comes here (the turn stores it).
+  void (*recordLine)(const std::string& chatId, const std::string& line, const char* tag) = nullptr;
   // Lane E2-FIX610: this chat was told of a pause within the last hour (its kNoticePauseTag row). Asked for a binding's
   // first pause only: a restart empties the breaker, never what the person read. Null: not known, so it is told.
   bool (*pauseTold)(const std::string& chatId) = nullptr;
@@ -809,7 +809,7 @@ class ChatBinding {
   void turnDone(const ChatMessage& msg, const TurnOutcome& out, bool person) {
     const OwnerLine k = engine_->unloaded() ? unloadedKind() : OwnerLine::None;
     if (k != OwnerLine::None)
-      (void)sendDevice(cfg_.chatId, d_.ownerLineWords ? d_.ownerLineWords(k) : std::string(ownerLineText(k)), false);
+      (void)sendDevice(cfg_.chatId, d_.ownerLineWords ? d_.ownerLineWords(k) : std::string(ownerLineText(k)));
     noteHead(msg, out);   // E2-FIX14: the shared park learns what the head answered
     settleRouter(out);    // E2-Z6 G30
     breaker_.spent(person, out.end.microUsd, d_.platform->nowMs());
@@ -1281,18 +1281,19 @@ class ChatBinding {
       (void)orch::providerPark().noticeDue(cfg_.provider.c_str());
     startTold_ = false;
     if (heldStatus_.empty()) return;
-    std::string line;
+    std::string line, kept;
     line.swap(heldStatus_);
-    bool outside = heldOutside_;   // the held line's own; the park's line (the device's words) replaces it below
+    kept.swap(heldKept_);
     if (refusedAgain) {
       const orch::ParkVerdict v =
           orch::providerPark().peek(cfg_.provider.c_str(), orch::PaidSeam::Chat, orch::parkKeyFingerprint(key), now);
       if (!v.open) {
-        line = parkedLine(cfg_.provider, v, msg.trigger != Trigger::AgentResult, HeldChat{cfg_.chatId, ownerChat(), now});
-        outside = false;
+        kept.clear();
+        line = parkedLine(cfg_.provider, v, msg.trigger != Trigger::AgentResult, HeldChat{cfg_.chatId, ownerChat(), now},
+                          &kept);
       }
     }
-    if (!line.empty()) (void)sendDevice(cfg_.chatId, line, outside);
+    if (!line.empty()) (void)sendDevice(cfg_.chatId, line, "", kept.empty() ? nullptr : &kept);
   }
   // Lane E2-FIX14: the resume's one request passes engine 1's money gates first. Over the limit, parked or
   // paused, nothing is sent: the resume fails as a refused run does, the turn stays open for a later boot and
@@ -1555,7 +1556,7 @@ class ChatBinding {
       if (d_.compactUsage) d_.compactUsage(r.host, r.model, ledgerUsage(r.host, r.model, u));
       compactionSpent(r, u);
     };
-    c.tell = [this](const std::string& chat, const std::string& text) { (void)sendDevice(chat, text, false); };
+    c.tell = [this](const std::string& chat, const std::string& text) { (void)sendDevice(chat, text); };
     c.ctl = d_.compactCtl;
     c.headKey = headKey();
     c.dayStartMin = cfg_.dayStartMin;
@@ -1718,23 +1719,24 @@ class ChatBinding {
   void holdProbeStatus(DeliverInput& go, DeliverOutcome& out) {
     if (!probeTurn_ || !go.statusText || out.statusSent) return;
     heldStatus_ = *go.statusText;
-    heldOutside_ = go.statusOutside;
+    heldKept_ = recordedStatus(go, heldStatus_);
     go.statusText = nullptr;
     out.statusSent = true;
   }
   // Lane E2-NTC1, the one choke for device lines: what went out is recorded as it went (d_.recordLine), never what was
   // only meant to go. While it records, the binding takes no direct append (the device keeps the chat due instead).
-  void recordSent(const std::string& chat, const std::string& line, bool outside, const char* tag = "") {
+  void recordSent(const std::string& chat, const std::string& line, const char* tag = "") {
     if (!d_.recordLine) return;
     const bool was = busy_;
     busy_ = true;
-    d_.recordLine(chat, line, outside, tag);
+    d_.recordLine(chat, line, tag);
     busy_ = was;
   }
-  bool sendDevice(const std::string& chat, const std::string& line, bool outside, const char* tag = "") {
+  // `kept`: what the conversation keeps of `line` when it differs (without a provider's own words).
+  bool sendDevice(const std::string& chat, const std::string& line, const char* tag = "", const std::string* kept = nullptr) {
     // notice-route: the binding's own device line; recorded right here once the channel took it
     const bool ok = d_.sendPart && d_.sendPart(chat, line);
-    if (ok) recordSent(chat, line, outside, tag);
+    if (ok) recordSent(chat, kept ? *kept : line, tag);
     return ok;
   }
   // Lane E2-FIX610: a pause's one line, to this chat's person as any device line. Owed until the channel took it: the
@@ -1743,7 +1745,7 @@ class ChatBinding {
     const uint32_t minutes = breaker_.minutesLeft(now);
     const bool before = !pauseSaid_ && d_.pauseTold && d_.pauseTold(cfg_.chatId);
     if (!before && !sendDevice(cfg_.chatId, nimbus::orch::breakerPausedText(why, breaker_.spendCap(), minutes),
-                               /*outside=*/false, kNoticePauseTag))
+                               kNoticePauseTag))
       return;
     pauseSaid_ = true;
     breaker_.told();
@@ -1756,7 +1758,7 @@ class ChatBinding {
     const bool before = out.statusSent;
     const Status st = deliverReply(in, out);
     if (in.statusText && out.statusSent && !before && heldStatus_.empty())   // sent: deliverTurn had its turn
-      recordSent(in.turn->chatId, lastPart_, in.statusOutside);   // the status line goes last: the part that went
+      recordSent(in.turn->chatId, recordedStatus(in, lastPart_));   // the status line goes last: the part that went
     return st;
   }
   Status deliverReply(const DeliverInput& in, DeliverOutcome& out) {
@@ -1797,7 +1799,7 @@ class ChatBinding {
   bool probeTurn_ = false;      // this turn is the park's re-check (E2-REP1)
   bool startTold_ = false;      // this stand-in turn carries the episode's notice (E2-PARK1 R13)
   std::string heldStatus_;      // its status line, sent once its answer is known (E2-REP1)
-  bool heldOutside_ = false;    // E2-NTC1: that line carries a provider's own words
+  std::string heldKept_;        // that line as the conversation keeps it (recordedStatus)
   std::string lastPart_;        // E2-NTC1: the last part the channel took (deliverRecorded records it)
   std::vector<NoticeRow> owed_;   // E2-NTC1: owe()
   bool busy_ = false;
