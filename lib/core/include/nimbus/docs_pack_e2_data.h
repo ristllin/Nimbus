@@ -3,7 +3,7 @@
 // of docs_pack_data.h (lib/core/src/docs_pack.cpp).
 // The device's own documentation, embedded as flash rodata so it rides
 // firmware.bin (OTA updates it for free; it can never version-skew).
-// 13 files, 106 sections, ~136 KB (from 151 KB of markdown).
+// 13 files, 105 sections, ~131 KB (from 152 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -703,85 +703,15 @@ engine line the hold guards against moving onto.
   v5.9.0 candidate predates `holdLine` and is held the same way: install by hand.
 - **Older firmware**: a device before v5.2.0 does not read the hold and installs
   v6.0.0 by itself when automatic updates are on, whatever its model.)NIMBUSDOC"},
-  {"ota#the-price-file", "The price file (1/2)",
-   R"NIMBUSDOC(Model prices are a table compiled into the firmware (`model_price_defaults.h`, dated by
-`kBuiltinPricesAsOf`). Between releases the device refreshes them from a signed price
-file, `prices.txt`, published beside `manifest.json` (no provider publishes a price list
-the device could trust, so the project's own table is the source). The new engine only:
-the earlier engine keeps its compiled-in table.
-
-**The file.** Plain lines: `nimbus-prices 1`, `date YYYY-MM-DD`, then one
-`row p=<provider> m=<model> in=.. out=..` line per model with the optional `cr`, `cw`,
-`cw1h` (cache read, 5-minute write, 1-hour write), `kc` (per 1,000 calls) and `long`
-(the request size over which `<model>:long` bills), in micro-USD per 1M tokens. An
-unknown line or key is ignored. At most 16 KB and 96 rows.
-`tools/release/gen_price_file.py` writes it from the firmware's own table and date, so
-the file and the built-in rows never disagree (`--check`, and the release gate's
-"price file" check, fail when the committed `tools/release/prices.txt` differs by a
-byte, and the generator stops on a table row it cannot read).
-
-**The date.** Whoever changes a price in `model_price_defaults.h` sets
-`kBuiltinPricesAsOf` to that day in the same commit and regenerates `prices.txt`. The date
-is what a device compares: a file whose date is not newer than the one the device holds is
-never fetched, so a price change without the bump never reaches a device.
-
-**Signing.** The stable manifest carries an optional `prices` entry `{date, size,
-sha256, sig}`; `sig` is ECDSA P-256 over `nimbus-prices-v1\n<date>\n<sha256>\n` with
-the release key (the same anchors as the firmware). `make_manifest.py --prices
-tools/release/prices.txt` adds it only when the file reads, has a date and at least one
-row, every input price is above 0, it fits, and its signature verifies against the
-device's production key (`include/ota_pubkey.h`); otherwise the manifest ships without
-it and says why: a price problem never fails a release. The release uploads `prices.txt`
-as a release asset beside `manifest.json`.
-
-**A price update between releases** (the owner, with the release key):
-1. Change the rows in `model_price_defaults.h`, set `kBuiltinPricesAsOf` to today, run
-   `python3 tools/release/gen_price_file.py`, commit both.
-2. Download the published manifest first:
-   `gh release download <latest tag> --repo ristllin/nimbus-fw-releases --pattern manifest.json`.
-3. `python3 tools/make_manifest.py --update-prices manifest.json --prices
-   tools/release/prices.txt --key <release key> --out manifest.json` rewrites only the
-   `prices` entry; on any price problem it refuses and writes nothing.
-4. Upload both, the price file named exactly `prices.txt`:
-   `cp tools/release/prices.txt prices.txt && gh release upload <latest tag> prices.txt
-   manifest.json --clobber --repo ristllin/nimbus-fw-releases`.)NIMBUSDOC"},
-  {"ota#the-price-file-2", "The price file (2/2)",
-   R"NIMBUSDOC(**On the device.** After each update check (2 minutes after boot, then daily, and the
-owner's Check for updates) the device fetches `prices.txt` only when the announced date
-is newer than the file it holds, at most once per date per day, inside the check (no
-task of its own, never during a reply). It accepts the file only when its size fits and the signature verifies
-over the document's own date and its computed sha256 and every price is a whole number with an input price above
-0; otherwise it keeps the file it has and the update panel says why. Held back (the
-built-in price stays) and listed by model on the panel: a row whose prices are not all
-within 1/10x to 10x of the built-in row that prices that model (its own row, or the family
-it extends by a version suffix; every column: input, output, calls, cache read, both
-writes and the size tier), or that sets a price that row has not or drops one it has; for a
-new model, a row with no output price where the provider's default bills one; a second row
-for the same model; a size tier (`long=`) without its `<model>:long` row (the model keeps
-the table's tier, or has none); and a row the device cannot use. The accepted file is stored as
-`/data/prices.txt` (the signature line, then the document; written to a temporary file and
-renamed). At the first update check after a start it is checked again in full before it
-prices anything (until then, and on a device that never checks, the built-in table
-prices): after a complete read, a stored file whose signature does not verify, or that
-fails any other check, is deleted and the built-in table applies; a file that would not
-open or read, or a check that could not run (no memory), stays, the panel says "The last
-price file was not used: the device could not read or check it now", and the next check
-tries again; after three such checks in a row a
-verified file whose date is the announced one may replace it. The device clock is never consulted.
-
-**Which price wins**, per field: your own price for the model, then the Cumulo router's
-price (Cumulo keys), then your default for the provider, then the price file's row, then
-the built-in row, then (a model with no row) the provider's highest built-in price, then the
-provider's default row. For a model a built-in row prices (its own row, or by the version
-suffix rule, as for `claude-sonnet-5-20261001`), a file row replaces it only when the file
-is newer than the built-in table; a model no built-in row prices takes the file's row
-whatever its date. The provider default rows, the unknown-model price and the cache shares
-stay the table's. The size tier a request is filed under (`<model>:long`) is the one the
-request budget reads (a tier exists only with its own row); a `<model>:long` key with no
-row is priced at the provider's highest price, never at 0. Your own price shadows a file row without a mark on the Prices table: it shows
-"yours" as before. The update panel and `device.status` show one line: "Prices: built-in
-table of <date>, updated <date> from the price file." (or only the table's date) The
-hosted daemon (Virtual Nimbus) reads the built-in table only.)NIMBUSDOC"},
+  {"ota#the-price-file", "The price file",
+   R"NIMBUSDOC(Model prices come with the firmware. Between releases the device can refresh them from a
+signed price file published with the release: after an update check it fetches the file
+only when a newer one is announced, checks its signature, and keeps the file it has on any
+problem. Your own prices always win. A row from the file is used for a model the built-in
+table lacks, or when the file is newer than the table; a row far from the table's price is
+held back. The Software update panel and `device.status` show one line, for example
+"Prices: built-in table of 2026-12-20, updated 2027-01-15 from the price file." with any
+rows held back and why the last file was not used.)NIMBUSDOC"},
   {"ota#the-candidate-channel", "The candidate channel",
    R"NIMBUSDOC(A device whose `/data/ota_channel.txt` holds `candidate` also reads
 `manifest-candidate.json` beside the stable manifest (the same release folder) and
@@ -1957,7 +1887,7 @@ whole red ring rather than an arc with a gap. Stale segments age out on a timer 
 to the battery mode, so a finished or errored job cannot leave red pinned over a healthy
 set.)NIMBUSDOC"},
 };
-inline constexpr size_t kDocsSectionCount = 106;
+inline constexpr size_t kDocsSectionCount = 105;
 
 inline constexpr DocFile kDocsFiles[] = {
   {"engine2", "The assistant on the new engine", 0, 7},
@@ -1968,11 +1898,11 @@ inline constexpr DocFile kDocsFiles[] = {
   {"guides", "Guides for longer work", 22, 3},
   {"tables", "Tables in CSV files", 25, 1},
   {"hardware", "Nimbus Hardware Reference", 26, 16},
-  {"ota", "OTA Firmware Updates", 42, 12},
-  {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 54, 20},
-  {"led-ux", "The LED Ring - Motion and Color", 74, 11},
-  {"spend-ceiling", "Monthly spend ceiling and default models", 85, 15},
-  {"notifier-status-language", "Notifier status language", 100, 6},
+  {"ota", "OTA Firmware Updates", 42, 11},
+  {"modes-and-signals", "Modes & signals - what the settings mean and what the device is telling you", 53, 20},
+  {"led-ux", "The LED Ring - Motion and Color", 73, 11},
+  {"spend-ceiling", "Monthly spend ceiling and default models", 84, 15},
+  {"notifier-status-language", "Notifier status language", 99, 6},
 };
 inline constexpr size_t kDocsFileCount = 13;
 

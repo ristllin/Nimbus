@@ -341,6 +341,18 @@ model except Sonnet 5.5 and its dated ids.
 
 ## The price file
 
+Model prices come with the firmware. Between releases the device can refresh them from a
+signed price file published with the release: after an update check it fetches the file
+only when a newer one is announced, checks its signature, and keeps the file it has on any
+problem. Your own prices always win. A row from the file is used for a model the built-in
+table lacks, or when the file is newer than the table; a row far from the table's price is
+held back. The Software update panel and `device.status` show one line, for example
+"Prices: built-in table of 2026-12-20, updated 2027-01-15 from the price file." with any
+rows held back and why the last file was not used.
+
+## The price file: format, checks and release steps
+<!-- pack: exclude -->
+
 Model prices are a table compiled into the firmware (`model_price_defaults.h`, dated by
 `kBuiltinPricesAsOf`). Between releases the device refreshes them from a signed price
 file, `prices.txt`, published beside `manifest.json` (no provider publishes a price list
