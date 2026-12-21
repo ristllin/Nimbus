@@ -251,6 +251,7 @@ inline void test_the_over_cap_rung_sheds_the_oldest_photo_first() {
   TEST_ASSERT_FALSE_MESSAGE(c.image(c.last(), 0), "a newer photo was shed before the oldest");
 }
 
+inline void run5();
 inline void run4() {
   RUN_TEST(test_a_warm_turn_uploads_one_photo_and_moves_no_other_id);
   RUN_TEST(test_a_restart_with_48_ids_and_an_album_names_the_album_by_id);
@@ -266,6 +267,9 @@ inline void run4() {
   RUN_TEST(test_a_refused_album_keeps_none_for_good);
   RUN_TEST(test_an_albums_worst_upload_status_is_kept);
   RUN_TEST(test_the_over_cap_rung_sheds_the_oldest_photo_first);
+  run5();
 }
 
 }  // namespace photo_budget_tests
+
+#include "photo_budget_tests_5.h"

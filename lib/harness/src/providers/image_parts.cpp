@@ -829,17 +829,35 @@ std::vector<std::string> keptIdsRecord(const std::string& chatKey, uint32_t nowM
   return out;
 }
 
+namespace {
+struct Restored {
+  std::string ref, id;
+  uint64_t kept = 0, used = 0;
+};
+// One head.json entry the provider still holds (by the age rules), else false.
+bool restorable(const std::string& e, uint64_t epochNow, Restored& r) {
+  char ref[40] = {0}, id[96] = {0};
+  unsigned long long kept = 0, used = 0;
+  if (!epochNow || std::sscanf(e.c_str(), "%39s %95s %llu %llu", ref, id, &kept, &used) != 4 || kept > epochNow || used > epochNow)
+    return false;
+  r = Restored{ref, id, kept, used};
+  return (epochNow - kept) * 1000u < kKeptMaxAgeMs && (epochNow - used) * 1000u < kKeptIdIdleE2Ms;
+}
+}  // namespace
+
 void restoreKeptIds(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow) {
+  std::vector<Restored> rs;
   for (const std::string& e : record) {
-    char ref[40] = {0}, id[96] = {0};
-    unsigned long long kept = 0, used = 0;
-    if (!epochNow || std::sscanf(e.c_str(), "%39s %95s %llu %llu", ref, id, &kept, &used) != 4 || kept > epochNow ||
-        used > epochNow || findRefIn(chatKey, ref))
-      continue;
-    const uint64_t keptAgeMs = (epochNow - kept) * 1000u, usedAgeMs = (epochNow - used) * 1000u;
-    if (keptAgeMs >= kKeptMaxAgeMs || usedAgeMs >= kKeptIdIdleE2Ms) continue;   // the provider may not hold it
-    keepFileId(chatKey, ref, id, nowMs - (uint32_t)keptAgeMs, false);   // review 2: pinned only when the turn names it
-    if (FileRef* f = findRefIn(chatKey, ref)) f->usedMs = nowMs - (uint32_t)usedAgeMs;
+    Restored r;
+    if (restorable(e, epochNow, r) && !findRefIn(chatKey, r.ref)) rs.push_back(r);
+  }
+  // Round 3: a restore only fills free slots, the most recently used first; it never evicts (another chat's ids, or ids
+  // it just restored). The rest are not restored: their files expire at the provider within two hours.
+  std::sort(rs.begin(), rs.end(), [](const Restored& a, const Restored& b) { return a.used > b.used; });
+  for (const Restored& r : rs) {
+    if (fileRefs().size() >= kMaxChatFileRefs) break;
+    keepFileId(chatKey, r.ref, r.id, nowMs - (uint32_t)((epochNow - r.kept) * 1000u), false);
+    if (FileRef* f = findRefIn(chatKey, r.ref)) f->usedMs = nowMs - (uint32_t)((epochNow - r.used) * 1000u);
   }
 }
 
@@ -856,15 +874,13 @@ void loseKeptIdsForTest() {
 }
 #endif
 
-bool forgetFileIdsOn404(const std::string& chatKey, const std::vector<std::string>& named, int httpStatus,
-                        const std::string& errText) {
+bool forgetFileIdsOn404(const std::string& chatKey, const std::vector<std::string>& named, int httpStatus) {
   if (httpStatus != 404 || named.empty()) return false;
-  std::vector<std::string> gone;   // the id the error carries (an identifier, not a cause read from words), else all
-  for (const std::string& id : named)
-    if (errText.find(id) != std::string::npos) gone.push_back(id);
-  forgetFileIds(chatKey, gone.empty() ? named : gone);
-  hlog::logf("anthropic: %u photo file ids not held by the provider: forgotten, uploaded again from the card",
-             (unsigned)(gone.empty() ? named.size() : gone.size()));
+  // Round 3: by status alone, every id the request named (at most the turn's photos in view): the resend carries only
+  // fresh ids, so a second 404 is the model's. No word of the answer is read.
+  forgetFileIds(chatKey, named);
+  hlog::logf("anthropic: a 404 on a request naming %u photo file ids: forgotten, uploaded again from the card",
+             (unsigned)named.size());
   return true;
 }
 

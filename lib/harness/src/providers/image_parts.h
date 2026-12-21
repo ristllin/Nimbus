@@ -230,8 +230,7 @@ void setPhotoTurn(bool on);
 // provider does not hold one. The id its error carries is forgotten, else every id the request named; the next render
 // uploads those photos again from their card copies. Any other status: false (a 400, 413 or 422 on a request with
 // photos is the engine's one photo check). forgetFileIds forgets the given ids of `chatKey` (their deletion queued).
-bool forgetFileIdsOn404(const std::string& chatKey, const std::vector<std::string>& named, int httpStatus,
-                        const std::string& errText);
+bool forgetFileIdsOn404(const std::string& chatKey, const std::vector<std::string>& named, int httpStatus);
 void forgetFileIds(const std::string& chatKey, const std::vector<std::string>& ids);
 // E2-PHO1: the chat's kept ids as head.json keeps them (tx::HeadState::keptIds, "<ref> <id> <epoch kept> <epoch
 // used>"; the clock unset: none), and back after a restart: an entry the table lacks and the provider still holds (by

@@ -1621,6 +1621,7 @@ void planPhotosOf(const Builder& b, PlanPhotos& pp) {
     if (p.flags & kViewed) pp.viewPlaced.push_back(b.refs[p.photo]);
     const Photo& ph = b.out.photos[p.photo];
     if (!ph.bytes) pp.fileIds.push_back(b.out.lines[ph.text]);   // E2-PHO1: named by its provider file id
+    else pp.sentBytes += (uint32_t)ph.len;
   }
   pp.viewPlaces = (uint16_t)viewPlaces(b);
   for (const auto& v : b.viewNever) pp.never.push_back(v.first);

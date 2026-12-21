@@ -435,7 +435,10 @@ inline void test_a_photo_is_uploaded_once_and_named_by_its_file_id_after() {
   TEST_ASSERT_TRUE(has(b.model.requests()[before].body, "file_0000000a"));
   TEST_ASSERT_TRUE_MESSAGE(has(lastBody(b), pixelsOf('a')), "a photo whose id the provider no longer holds was not sent inline");
   TEST_ASSERT_FALSE(has(lastBody(b), "file_0000000a"));
-  TEST_ASSERT_TRUE(has(lastBody(b), "file_0000000b"));
+  // E2-PHO1 round 3 (the owner's rule: no decision from a message's words): a 404 forgets every id the request named,
+  // not only the one its words name; this rig's hook uploads no earlier photo, so they go inline too.
+  TEST_ASSERT_FALSE(has(lastBody(b), "file_0000000b"));
+  TEST_ASSERT_TRUE(has(lastBody(b), pixelsOf('b')));
   TEST_ASSERT_EQUAL(5, uploads);
 }
 

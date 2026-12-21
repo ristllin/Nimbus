@@ -57,6 +57,12 @@ const char* prefixRenderSlug(PrefixRender r);
 inline constexpr uint32_t kCacheLongS = 3600;    // the 1-hour lifetime (RenderInput::longCache)
 inline constexpr uint32_t kCacheShortS = 300;    // the default 5-minute lifetime
 inline constexpr uint32_t kCacheExpiryMarginS = 60;   // expired only past lifetime + margin
+// The one rule for "a request now is inside the cache's life" (the frozen prefix's expiry and, lane E2-PHO1, the photo
+// set's warm window): an unset clock, no request yet, or a clock stepped back read as inside; otherwise within the
+// lifetime and the margin.
+inline bool insideCacheLife(uint64_t now, uint64_t lastReqAt, uint32_t lifetimeS) {
+  return !now || !lastReqAt || now <= lastReqAt || now - lastReqAt <= (uint64_t)lifetimeS + kCacheExpiryMarginS;
+}
 inline constexpr size_t kPrefixRecordMax = 64 * 1024;   // a record over this is not stored
 
 // What composition gives at a turn open, by part.

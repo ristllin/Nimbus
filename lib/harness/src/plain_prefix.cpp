@@ -60,7 +60,7 @@ bool getNum(const std::string& in, size_t& at, const char* key, uint64_t& v) {
 }
 
 bool expired(const PrefixNow& n) {
-  return n.now && n.lastReqAt && n.now > n.lastReqAt && n.now - n.lastReqAt > (uint64_t)n.lifetimeS + kCacheExpiryMarginS;
+  return !insideCacheLife(n.now, n.lastReqAt, n.lifetimeS);
 }
 
 }  // namespace

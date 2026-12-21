@@ -928,13 +928,10 @@ class TurnRun {
     if (c_.sizeBoundBytes && c_.sizeBoundHead == t_.ctx.host + "/" + t_.ctx.model)   // review (a): after a size refusal
       f.inViewBytesMax = std::min<size_t>(f.inViewBytesMax, c_.sizeBoundBytes);
   }
-  // The cache of this chat may still be warm: its last request is within the lifetime the marks ask for. Review b, the
-  // one rule for an unset wall clock (as plain_prefix's expired()): warm, so no photo changes form.
+  // The cache of this chat may still be warm: plain/prefix.h insideCacheLife, the frozen prefix's own rule (an unset or
+  // stepped-back clock, or no request yet: warm, so no photo changes form; the lifetime plus its margin).
   bool cacheWarm() const {
-    const uint64_t now = epoch(), last = c_.head.lastReqAt;
-    if (!now) return true;
-    const uint64_t life = d_.stablePrefix && t_.setup.longCache ? kCacheLongS : kCacheShortS;
-    return last && now >= last && now - last <= life;
+    return insideCacheLife(epoch(), c_.head.lastReqAt, d_.stablePrefix && t_.setup.longCache ? kCacheLongS : kCacheShortS);
   }
   // The photos in view at the newest earlier turn's open: 1 found, 0 none resident, -1 resident but not readable now.
   int previousOpen(std::vector<std::string>& photos) const {
@@ -1347,8 +1344,8 @@ class TurnRun {
     req.bodyCap = t_.bodyCap;
     req.climb = [this](const ClimbAsk& ask) { return climb(ask); };
     if (r.photo) {   // a photo's file id the provider no longer holds: forgotten, sent once more without it
-      req.refusedRef = [this](int st, const std::string& body) {   // E2-PHO1: by status (404), the ids this render named
-        return providers::imageparts::forgetFileIdsOn404(t_.ctx.chatKey, t_.plan.fileIds, st, body);
+      req.refusedRef = [this](int st, const std::string&) {   // E2-PHO1: by status (404), every id this render named
+        return providers::imageparts::forgetFileIdsOn404(t_.ctx.chatKey, t_.plan.fileIds, st);
       };
       req.photoRung = [this](Climb why) { return shedPhotos(why); };   // E2-PHO1
       req.fileIds = &t_.plan.fileIds;
@@ -1696,6 +1693,8 @@ class TurnRun {
     t_.inlineOnly = true;   // E2-PHO1: no file id on a fall-back head: the earlier photos keep the inline budget
     t_.photosNew.clear();   // E2-PHO1: a refusal of the head before is never settled by this one
     t_.demotedIds.clear();
+    t_.pendingBound = 0;   // round 3: nor its size bound (set only for the head that refused)
+    t_.historyAtShed = t_.historyClimbs;
     t_.bodyCap = cap;
   }
   // What the head left was billed since it took over (the turn's totals less `base`).
@@ -1776,7 +1775,7 @@ class TurnRun {
     if (t_.pendingBound && t_.historyClimbs == t_.historyAtShed) {
       c_.sizeBoundHead = head;
       c_.sizeBoundBytes = t_.pendingBound;
-    } else if (!t_.sizeShed && c_.sizeBoundBytes && c_.sizeBoundHead == head && t_.openPhotoBytes > c_.sizeBoundBytes) {
+    } else if (!t_.sizeShed && c_.sizeBoundBytes && c_.sizeBoundHead == head && t_.plan.sentBytes > c_.sizeBoundBytes) {
       c_.sizeBoundBytes = 0;
     }
     t_.pendingBound = 0;

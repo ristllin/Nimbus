@@ -233,6 +233,7 @@ struct PlanPhotos {
   uint16_t viewPlaces = 0;
   std::vector<std::string> never;        // the views no place on this route can take (state d)
   std::vector<std::string> fileIds;      // E2-PHO1: the provider file ids the request names
+  uint32_t sentBytes = 0;                // E2-PHO1: the stored bytes of the photos it carries inline
 };
 
 struct TurnCtx {

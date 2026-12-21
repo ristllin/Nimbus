@@ -1,0 +1,145 @@
+#pragma once
+// Lane E2-PHO1, part five: the third review round (a restore never evicts, one warmth rule, a 404 forgets every named
+// id by status, the size bound belongs to the head that refused, the bound lifts on bytes actually sent).
+namespace photo_budget_tests {
+
+// ---- round 3 item 1: a restore fills free slots only, never evicting -------------------------------------------------
+// Chat A keeps 48 ids, chat B 20 (every one in view); both restart. A's turn restores its 48; B's turn restores into the
+// free slots only (the table's bound less A's), and the rest of B's photos are uploaded once each: B's restored ids stay,
+// none of them is evicted by another restore of B's.
+inline void test_a_restore_into_a_full_table_evicts_nothing() {
+  Chat a(Opts{Wire::AnthropicId});
+  Chat b(Opts{Wire::AnthropicId});   // its constructor clears the table: A's photos come after it
+  b.b->chatKey = "2002";
+  plain::TurnOutcome out;
+  for (int t = 0; t < 5; ++t) {
+    a.b->advance(60), b.b->advance(60);
+    TXB_OK(a.turn("ten", out, a.album(t < 4 ? 10 : 8)));
+    if (t < 2) TXB_OK(b.turn("ten", out, b.album(10)));
+    else TXB_OK(b.turn("more", out));
+  }
+  ip::loseKeptIdsForTest();   // the power cut: both chats' tables gone, head.json kept
+  TXB_OK(a.b->powerCycle());
+  TXB_OK(b.b->powerCycle());
+  a.b->advance(60), b.b->advance(60);
+  TXB_OK(a.turn("A after the restart", out));
+  const int free = (int)ip::kMaxChatFileRefs - (int)ip::fileRefCount();
+  std::map<int, std::string> before;
+  for (int i = 0; i < 20; ++i) before[i] = b.ids[refOf(i)];
+  const int uploads = b.uploads;
+  const size_t pending = pv::pendingUploadDeletes();
+  TXB_OK(b.turn("B after the restart", out));
+  char msg[160];
+  std::snprintf(msg, sizeof msg, "B uploaded %d photos again with %d free slots", b.uploads - uploads, free);
+  TEST_ASSERT_TRUE_MESSAGE(b.uploads - uploads <= std::max(0, 20 - free), msg);
+  int kept = 0;
+  for (int i = 0; i < 20; ++i) kept += has(b.last(), "\"file_id\":\"" + before[i] + "\"");
+  TEST_ASSERT_TRUE_MESSAGE(kept >= std::min(20, free), "a restored id of B was evicted by B's own restore");
+  TEST_ASSERT_TRUE_MESSAGE(pv::pendingUploadDeletes() - pending <= (size_t)std::max(0, 20 - free), "a restore queued deletes");
+}
+
+// ---- round 3 item 2: one warmth rule -----------------------------------------------------------------------------
+// A turn with the wall clock unset, then one with it set; a clock stepped back; a gap inside the lifetime's margin
+// (300 to 360 s): all warm, so the 25 photos in view keep their form (a cold open would trim them to 20).
+inline void warmCase(const char* name, const std::function<void(Chat&)>& between) {
+  Chat c(Opts{Wire::AnthropicId});
+  plain::TurnOutcome out;
+  for (int t = 0; t < 5; ++t) {
+    c.b->advance(60);
+    TXB_OK(c.turn("five", out, c.album(5)));
+  }
+  between(c);
+  TXB_OK(c.turn("then", out));
+  int ids = 0;
+  for (int i = 0; i < 25; ++i) ids += c.formIn(c.last(), i) == Form::Id;
+  TEST_ASSERT_EQUAL_MESSAGE(25, ids, name);
+}
+inline void test_one_warmth_rule_for_every_clock() {
+  warmCase("an unset clock, then a set one", [](Chat& c) {
+    const uint64_t epoch = c.b->epoch;
+    c.b->advance(60);
+    c.b->epoch = 0;
+    plain::TurnOutcome out;
+    TXB_OK(c.turn("no clock", out));   // its request stores lastReqAt 0
+    c.b->epoch = epoch + 120;
+  });
+  warmCase("a clock stepped back", [](Chat& c) { c.b->epoch -= 600; });
+  for (uint32_t gap : {300u, 330u, 359u})
+    warmCase("a gap inside the lifetime and its margin", [gap](Chat& c) { c.b->advance(gap); });
+}
+
+// ---- round 3 item 3: a 404 forgets every id the request named, by status only -----------------------------------
+inline void test_a_404_forgets_every_named_id_whatever_its_words() {
+  Chat c(Opts{Wire::AnthropicId});
+  plain::TurnOutcome out;
+  TXB_OK(c.turn("two", out, c.album(2)));
+  c.b->advance(60);
+  const std::string one = c.ids[refOf(0)];   // the answer names one of the two
+  const int uploads = c.uploads;
+  TXB_OK(c.turnWith("again", out, {}, {sp::httpError(404, errBody("not_found_error", ("File not found: " + one).c_str())), sp::say("ok")}));
+  TEST_ASSERT_EQUAL_MESSAGE(uploads + 2, c.uploads, "a 404 forgot only the id its words named");
+  TEST_ASSERT_FALSE(out.modelUnusable);
+}
+// A 400 resend carries the photos as their lines (no id); a 404 on it is the model's.
+inline void test_a_400_then_a_404_marks_the_model() {
+  Chat c(Opts{Wire::AnthropicId});
+  plain::TurnOutcome out;
+  TXB_OK(c.turn("look", out, c.album(1)));
+  c.b->advance(60);
+  (void)c.turnWith("again", out, {}, {sp::httpError(400, errBody("invalid_request_error", "x")),
+                                      sp::httpError(404, errBody("not_found_error", "Not found."))});
+  TEST_ASSERT_TRUE_MESSAGE(out.modelUnusable, "a 404 on a request that named no id did not mark the model");
+}
+
+// ---- round 3 item 4: a size bound proposed by one head is never set for the head that answers after a fall-over ---------
+inline void test_a_fall_over_never_takes_the_refused_heads_size_bound() {
+  Chat c(Opts{Wire::AnthropicInline});
+  c.b->failover = [](const plain::FailoverAsk&, std::vector<plain::FailoverTarget>& out) {
+    plain::FailoverTarget t;
+    t.provider = "anthropic";
+    t.host = "api.anthropic.com";
+    t.model = "claude-haiku-5-5";
+    t.head.host = t.host;
+    t.head.key = [] { return std::string("sk-fake-battery"); };
+    t.cost.inMicroPerM = t.cost.outMicroPerM = 1000000;
+    t.seesPhotos = true;
+    out.push_back(t);
+  };
+  plain::TurnOutcome out;
+  TXB_OK(c.turn("one", out, c.album(1, 300000)));
+  c.b->advance(60);
+  (void)c.turnWith("two more", out, c.album(2, 300000),
+                   {sp::httpError(413, errBody("request_too_large", "x")), sp::httpError(500), sp::httpError(500),
+                    sp::httpError(500), sp::say("the other head answered")});
+  TEST_ASSERT_TRUE(out.delivered);
+  c.b->modelOverride = "claude-haiku-5-5";   // the head that answered serves the next turn
+  c.b->advance(600);
+  TXB_OK(c.turn("next", out));
+  for (int i = 0; i < 3; ++i) expectForm(c, c.last(), i, Form::Pixels, "the answering head got the other head's size bound");
+}
+
+// ---- round 3 nit 5: the bound lifts only on photo bytes actually sent ------------------------------------------------
+inline void test_the_size_bound_lifts_only_on_bytes_sent() {
+  Chat c(Opts{Wire::OpenAI});
+  plain::TurnOutcome out;
+  sizeRig(c, out);   // the bound: 600,000 B
+  c.b->advance(60);
+  TXB_OK(c.turnWith("three more", out, c.album(3, 300000),
+                    {sp::httpError(422, errBody("invalid_request_error", "x")), sp::say("answered without them")}));
+  c.b->advance(60);
+  TXB_OK(c.turn("next", out));
+  int earlier = 0;
+  for (int i = 0; i < 6; ++i) earlier += c.image(c.last(), i);
+  TEST_ASSERT_EQUAL_MESSAGE(2, earlier, "the bound lifted on photos that went as their lines");
+}
+
+inline void run5() {
+  RUN_TEST(test_a_restore_into_a_full_table_evicts_nothing);
+  RUN_TEST(test_one_warmth_rule_for_every_clock);
+  RUN_TEST(test_a_404_forgets_every_named_id_whatever_its_words);
+  RUN_TEST(test_a_400_then_a_404_marks_the_model);
+  RUN_TEST(test_a_fall_over_never_takes_the_refused_heads_size_bound);
+  RUN_TEST(test_the_size_bound_lifts_only_on_bytes_sent);
+}
+
+}  // namespace photo_budget_tests
