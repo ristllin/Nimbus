@@ -35,7 +35,7 @@ settings from the chat, and a 5-minute cache". Everything below is on the new en
   price everywhere. Prices (Assistant > Usage) takes a cached-read, a 5-minute-write and a 1-hour-write price per
   model. A reply's spend limit now counts the cache write of a first request on Claude, and the hourly spend-rate
   pause also counts conversation compaction.
-- **Prices that update between releases.** Each release publishes a signed price file. The device fetches it on its
+- **Prices that update between releases.** A release can carry a signed price file. The device fetches it on its
   update check when the update listing names a newer one, checks its signature again after every restart before
   using it, and uses it for models the built-in table lacks or when it is newer than the table. Your own prices
   still win. A file that fails its check is not used. The Software update panel and the
@@ -57,10 +57,10 @@ settings from the chat, and a 5-minute cache". Everything below is on the new en
   `/budget confirm` within 2 minutes applies it.
 - **Settings from the chat.** The assistant can change any setting of the web page that is not held back for
   safety, when you ask. Each setting has a class: **Open** (looks and comfort: at once, also from a routine), **Your
-  message** (only in a message you write), **You confirm** (money: prices, the turn time limit, a provider's limit,
-  a raised or removed cap; a tightening applies at once, anything else waits for your typed `/budget confirm` of the
-  device's proposal) and **Not from the chat** (keys, who may talk to the device, the directive, routing and
-  security, moderation, updates, erasing, battery protection). A setting it does not know is refused, and a group,
+  message** (only in a message you write), **You confirm** (money: every price change, every change of a provider's
+  limit, a raised or removed cap, a longer turn time limit; each waits for your typed `/budget confirm` of the
+  device's proposal, while a new or lower cap or a shorter turn time limit applies at once) and **Not from the chat** (keys, who may talk to the device, the directive, routing and
+  security, moderation, updates, erasing, battery protection, the device's mode and hardware setup). A setting it does not know is refused, and a group,
   a member or a guest changes nothing. Each change is told to you and listed on the Usage page. Ask it for the list
   of settings, or for one setting's value. The full table is docs/settings-classes.md.
 - **The web page says why it refuses a value.** A number outside its range, a switch value other than on or off, a
@@ -70,8 +70,8 @@ settings from the chat, and a 5-minute cache". Everything below is on the new en
   only the self-test read.
 - **New-device models unchanged.** A rule now keeps a new device's default models at or below the Claude Sonnet price
   class (the Cumulo router's own default excepted), and no default changed under it.
-- **The update slot is nearly full.** The new image keeps about @@SLOT@@ B free in its 6,553,600 B update slot on the
-  tightest board (the Freenove Touch). The release gate's floor is now 150,000 B free (it was 200,000 B; lowered for
+- **The update slot is nearly full.** The new image keeps about 165,800 B free in its 6,553,600 B update slot on
+  the tightest boards (the Freenove ones). The release gate's floor is now 150,000 B free (it was 200,000 B; lowered for
   this release). The next release starts with a change that makes the image smaller, before any new feature.
 - **Who gets it by itself.** The same rule as v6.0.0 and v6.0.1: a device already on the new engine installs it by
   itself whatever its model, when automatic updates are on. A device on v5.2.x is offered v6.1.0 with the same hold
@@ -79,7 +79,11 @@ settings from the chat, and a 5-minute cache". Everything below is on the new en
 
 ### Measured
 
-@@MEASURED@@
+- **Host suite:** 7,522 native tests, 2 skipped, 0 failed, on the release's code (21 Dec); the release tools' own tests
+  1,480 passed, 5 skipped; the hosted daemon's suite passes. No board run before the release (see below).
+- **Room in the update slot (21 Dec, the release's code, all 17 images built):** 165,776 B free on the tightest
+  engine-2 images (the Freenove 3.5 and 4.0 inch boards; 165,824 B on the 2.8 inch), 199,472 B on the Nimbus
+  Classic; floor 150,000 B. The earlier engine's images keep 190,832 B or more (floor 150,000 B).
 
 ### Known limits
 
@@ -95,6 +99,8 @@ settings from the chat, and a 5-minute cache". Everything below is on the new en
   again, set them again.
 - **A device message owed to a chat that was not loaded** comes after your next message in that turn, not before it.
   Replies to slash commands are not kept in the conversation.
+- **A price changed twice at once:** if you change a price on the web page while the assistant's proposal for the same
+  price waits for your confirm, `/budget confirm` writes the figures of the proposal over it.
 - **The daily check:** if its record is lost, one suggestion could repeat inside 30 days. It suggests the cache
   lifetime only. The keep-warm ping is not in this release.
 - **Hosted instances (Virtual Nimbus)** stay on v5.2.1 and get none of this release.
