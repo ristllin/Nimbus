@@ -623,6 +623,11 @@ bool photoAbsent(const RenderInput& in, const std::string& ref, tx::PhotoAbsent&
     why = tx::PhotoAbsent::Refused;
     return true;
   }
+  const std::vector<std::string>* over = in.overLimitPhotos;   // E2-PHO1: the photo rung's
+  if (over && std::find(over->begin(), over->end(), ref) != over->end()) {
+    why = tx::PhotoAbsent::OverLimit;
+    return true;
+  }
   why = tx::PhotoAbsent::Blind;
   return in.turn && in.turn->photosBlind;
 }
@@ -705,11 +710,18 @@ bool overInlineBudget(const Builder& b, const std::string& ref, bool inlineNow =
 bool floorDrops(const Builder& b, const std::string& ref) {
   if (overInlineBudget(b, ref)) return true;
   if (!b.in.bodyCap || b.in.bodyCap > nimbus::orch::tx::kFloorHeadBodyCap) return false;
-  size_t earlier = 0;
+  size_t earlier = 0, ownCount = 0;
+  for (const std::string& r : b.f.photos) {
+    const Builder::PhotoFact* f = b.fact(r);
+    ownCount += f && f->turn == b.in.turn->turn;
+  }
+  // E2-PHO1: with an earlier budget, the album and the earlier photos together stay within tx::kFloorPhotosMax.
+  const size_t share = nimbus::orch::tx::kFloorPhotosMax > ownCount ? nimbus::orch::tx::kFloorPhotosMax - ownCount : 0;
+  const size_t earlierMax = b.in.viewCap.earlierCount ? std::min(kFloorEarlierInView, share) : kFloorEarlierInView;
   for (const std::string& r : b.f.photos) {
     const Builder::PhotoFact* f = b.fact(r);
     const bool own = f && f->turn == b.in.turn->turn;
-    if (r == ref) return !own && earlier >= kFloorEarlierInView;
+    if (r == ref) return !own && earlier >= earlierMax;
     earlier += !own;
   }
   return false;
@@ -723,6 +735,7 @@ bool carriedInView(const Builder& b, std::vector<std::string>::const_iterator po
 // a bad copy): Err::Busy reads the memory line in a view of it, any other failure "stored copy unreadable".
 bool readInView(Builder& b, const std::string& ref, PhotoBytes& px) {
   if (!b.in.photo) return false;
+  px.inlineOk = !overInlineBudget(b, ref, true);   // E2-PHO1: the host holds no copy past the inline budget
   const Status st = b.in.photo(ref, px);
   if (!st.ok()) (st.err == Err::Busy ? b.viewNoMemory : b.viewUnread).push_back(ref);
   return st.ok();

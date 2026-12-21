@@ -21,6 +21,7 @@
 #include "nimbus/harness/plain/head_gate.h"   // noteHeadOutcome: the shared park after a turn (E2-FIX14)
 #include "nimbus/harness/plain/head_slot.h"   // slotRatesFor, ledgerUsage (lane E2-R8a)
 #include "nimbus/harness/plain/hooks.h"
+#include "nimbus/harness/plain/photo_caps.h"   // withPhotoBudget: the owner's photo budget (E2-PHO1)
 #include "nimbus/harness/plain/request.h"
 #include "nimbus/harness/plain/resume.h"   // installResume - the crash resume (lane E2-FIX12)
 #include "nimbus/harness/plain/unattended.h"   // OwnerSink, RoutineDeps (lane E2-SCHED)
@@ -1436,11 +1437,8 @@ class ChatBinding {
   }
   // E2-PHO1: the host's photo caps with the owner's inline photo budget (earlier photos, kPhotoPlaceBytes each).
   ViewCapacity viewCapNow() const {
-    ViewCapacity v = d_.viewCapacity;
-    if (!v.earlierCount || !d_.e2Settings) return v;
-    v.earlierCount = d_.e2Settings().photosInView;
-    v.earlierBytes = v.earlierCount * nimbus::orch::tx::kPhotoPlaceBytes;
-    return v;
+    if (!d_.viewCapacity.earlierCount || !d_.e2Settings) return d_.viewCapacity;
+    return withPhotoBudget(d_.viewCapacity, d_.e2Settings().photosInView);   // plain/photo_caps.h
   }
   Status setup(const TurnCtx& t, TurnSetup& out) {
     out.facts.reg = d_.registry;

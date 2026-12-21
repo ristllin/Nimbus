@@ -156,7 +156,7 @@ inline constexpr const char* kAntFilesBeta = "files-api-2025-04-14";
 // it. Direct keys only (a router head stays inline). A failed upload leaves that
 // photo inline (logged). Returns the count uploaded.
 // `pendingMax`: the deletions already queued past which the set stays inline (engine 1: 32; engine 2: kMaxPendingDeletes).
-int antUploadImages(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs, size_t pendingMax = 32);
+int antUploadImages(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs, size_t pendingMax = 32, int* lastStatus = nullptr);
 // A serialized request carries a file image source (it needs kAntFilesBeta): the
 // turn's photos, a re-attached history photo or a looked photo by file_id.
 bool bodyHasFileRef(const std::string& body);
@@ -216,10 +216,13 @@ bool refusedFileRefs(int httpStatus, const std::string& errText);
 // idle step deletes by); "" otherwise, and an id past that is forgotten (its deletion queued).
 // The plain wire then sends the photo's bytes inline when it has them, else its stub line: never
 // a reference the provider would refuse. Each answer counts as a use.
-std::string heldFileId(const std::string& chatKey, const std::string& ref, uint32_t nowMs, uint32_t renewOlderMs = 0);
+std::string heldFileId(const std::string& chatKey, const std::string& ref, uint32_t nowMs, const KeptRenew& renew = KeptRenew{});
 // Keep an id engine 2 uploaded for photo `ref` in chat `chatKey` (a later upload of the same
 // photo replaces it; the bound of kMaxFileRefs drops the longest unused).
-void keepFileId(const std::string& chatKey, const std::string& ref, const std::string& id, uint32_t nowMs);
+// E2-PHO1: false when the table holds only ids the photo turn in flight names (nothing evicted, the id not kept).
+bool keepFileId(const std::string& chatKey, const std::string& ref, const std::string& id, uint32_t nowMs);
+// E2-PHO1: the photo turn in flight (TurnPhotoIds::begin; 0 at its end): ids it names are pinned.
+void setPhotoTurn(bool on);
 // E2-PHO1 (no decision by a message's words): a 404 on a request that named file ids (`named`, the render's): the
 // provider does not hold one. The id its error carries is forgotten, else every id the request named; the next render
 // uploads those photos again from their card copies. Any other status: false (a 400, 413 or 422 on a request with

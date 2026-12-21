@@ -164,6 +164,11 @@ class Battery {
   // answers Err::Busy (the device had no memory for its copy) for as many reads as its count says.
   plain::ViewCapacity viewCap;
   std::map<std::string, int> photoBusy;
+  // E2-PHO1: a person's chat as the device runs it (EngineDeps::stablePrefix, TurnSetup::longCache: the owner's 1-hour
+  // lifetime), and the heads a failed round may move to (EngineDeps::failover). Defaults: as before.
+  bool stablePrefix = false;
+  bool longCache = false;
+  plain::FailoverFn failover;
 
   // The head a turn of this battery names (host and model), for a test that builds its own TurnInput.
   plain::TurnCtx headCtx() const { return turnCtx(0, plain::Trigger::Owner); }
@@ -397,12 +402,15 @@ class Battery {
     out.storedRounds = storedRounds;
     out.bodyCapLimit = bodyCapLimit;
     out.viewCap = viewCap;
+    out.longCache = longCache;
     if (t.trigger == plain::Trigger::Routine) out.ceiling = routineCeiling;
     out.head.key = [] { return std::string("sk-fake-battery"); };
     out.wire = batteryWire(dialect);
     if (!photoStore.empty())
       out.photo = [this](const std::string& ref, plain::PhotoBytes& o) {
+        const bool inlineOk = o.inlineOk;   // E2-PHO1: the planner's ask
         o = plain::PhotoBytes{};
+        o.inlineOk = inlineOk;
         auto busy = photoBusy.find(ref);
         if (busy != photoBusy.end() && busy->second > 0) {
           --busy->second;
@@ -448,6 +456,8 @@ class Battery {
     d.progress = [this](const plain::ProgressEvent& e) {
       if (progressFn) progressFn(e);
     };
+    d.stablePrefix = stablePrefix;
+    d.failover = failover;
     d.deliver = [this](const plain::DeliverInput& in, plain::DeliverOutcome& out) {
       return deliverFn ? deliverFn(in, out) : plain::deliverTurn(plain::DeliverDeps{&channel, hooks.get(), log.get()}, in, out);
     };

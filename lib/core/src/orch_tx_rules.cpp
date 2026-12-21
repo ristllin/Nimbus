@@ -565,6 +565,7 @@ static void earlierInView(const PhotoFacts& f, size_t maxCount, size_t maxBytes,
   if (f.arrivalsApart) bytes = 0;
   for (size_t i = 0; i < f.candidates.size(); ++i) {
     if (f.ownerTurnsSince[i] == 0) continue;
+    if (f.keep && std::find(f.keep->begin(), f.keep->end(), f.candidates[i]) == f.keep->end()) continue;
     const size_t size = f.bytes.empty() ? 0 : f.bytes[i];
     const size_t count = out.size() - own;
     if (count >= maxCount || bytes + size > maxBytes || (f.tokensMax && (count + 1) * kPhotoTokensMax > f.tokensMax))

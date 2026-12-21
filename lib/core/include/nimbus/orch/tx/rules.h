@@ -66,6 +66,9 @@ inline constexpr size_t kArrivalPhotosMax = 10;
 // 1,600 for the sizes it keeps (1.15 megapixels); at the wire's dense ratio of about 3.6 B a token
 // that is about 5,800 B.
 inline constexpr size_t kPhotoCapBytes = 6000;
+// E2-PHO1: a floor head's photos in all, album included (10 x 6,000 B = 60,000 B of its 85,000 B cap: the album of ten it
+// took before): its earlier photos are at most 4 and at most this less the album's.
+inline constexpr size_t kFloorPhotosMax = 10;
 inline constexpr size_t kOmissionDatesMaxBytes = 64;
 
 // Why the pointer moved (x.why). Slugs frozen: stored and counted as change points.
@@ -291,6 +294,9 @@ struct PhotoFacts {
   // window tokens (kPhotoTokensMax each, the most a photo costs on a file-id head).
   bool arrivalsApart = false;
   size_t tokensMax = 0;
+  // E2-PHO1: non-null: an earlier photo not in this list (the previous turn's photos in view) takes no place (a warm
+  // cache on a file-id head: nothing comes back into view and nothing leaves it until a cold open).
+  const std::vector<std::string>* keep = nullptr;
 };
 inline constexpr size_t kPhotoTokensMax = 1600;   // Anthropic's ceiling for one standard photo (1.15 megapixels)
 inline size_t photosInViewMax(PhotoMode m) {

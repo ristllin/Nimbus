@@ -56,7 +56,10 @@ struct PlainEngine::ChatState {
   std::unique_ptr<LastTurn> last;      // the last closed turn, for the turn inspector (lane E2-P-SURF)
   bool booted = false;
   bool afterRestart = true;            // the first turn after boot opens cold
-  bool idsRestored = false;            // E2-PHO1: head.json's kept photo ids are back in the table (once a boot)
+  bool idsRestored = false;
+  // E2-PHO1: after a size refusal, the earlier photos' stored bytes on that head ("host/model") until a restart.
+  std::string sizeBoundHead;
+  uint32_t sizeBoundBytes = 0;            // E2-PHO1: head.json's kept photo ids are back in the table (once a boot)
   bool storageEpisode = false;         // storage refused an item and has stored none since
   bool noteDue = false;                // a stored gap note is still owed for the last episode
   bool noteShown = false;              // the model has seen the note in this episode (RAM at least)
@@ -136,6 +139,10 @@ struct Turn {
   std::vector<std::string> photosDemoted;
   std::vector<std::string> photosNew;
   std::vector<std::string> demotedIds;   // the file ids the refused request named
+  std::string refusedHead;               // the head ("host/model") whose refusal demoted them
+  std::vector<std::string> photosOverLimit;   // the photo rung's: their line says over the model limit (this turn)
+  bool sizeShed = false;                 // a size refusal shed every photo already this turn
+  uint32_t openPhotoBytes = 0;           // the stored bytes of the photos in view at the open
   std::vector<std::string> refusedNow;   // the chat's refused photos and the demoted ones, while any is demoted
   std::vector<std::string> arrivals;     // the open turn's own photos (its message's image parts)
   bool held = false;                   // beforeDeliver held the reply once
@@ -890,21 +897,46 @@ class TurnRun {
   // the earlier person turns still in the conversation the request shows, newest first, within the
   // caps (Inline: base64, no provider file ids yet). No clock and no restart take part (lane
   // E2-FIX4). Any other photo renders as its line.
-  // E2-PHO1: the earlier photos' own budget when the host gives one (ViewCapacity::earlierCount): by file id on a head
-  // that uploads (a direct Anthropic key: count and window tokens, no byte bound), else inline (the owner's budget,
-  // and on a routed head the bytes the router's real-byte limit always takes beside a whole album).
-  void earlierBudget(tx::PhotoFacts& f) const {
+  // E2-PHO1: the earlier photos' own budget when the host gives one (ViewCapacity::earlierCount). By file id on a head
+  // that uploads (a direct Anthropic key): count and window tokens, no byte bound; while the cache is warm the photos in
+  // view at the last open stay (none leaves, none comes back) up to the warm maximum, and a cold open trims to the
+  // budget. Inline: the owner's budget (on a routed head also the bytes the router always takes beside a whole album,
+  // and after a size refusal half the bytes that were refused, for that head until a restart); the oldest leave it
+  // the turn after an album.
+  void earlierBudget(tx::PhotoFacts& f, std::vector<std::string>& keep) const {
     const ViewCapacity& v = t_.setup.viewCap;
     if (!v.earlierCount) return;
     f.arrivalsApart = true;
     if (fileIdForm()) {
-      f.inViewMax = v.fileRefCount;
+      const bool warm = cacheWarm() && previousOpen(keep);
+      f.inViewMax = warm ? v.fileRefWarmCount : v.fileRefCount;
       f.inViewBytesMax = std::numeric_limits<uint32_t>::max();
-      f.tokensMax = v.fileRefTokens;
+      f.tokensMax = (size_t)(warm ? v.fileRefWarmCount : v.fileRefCount) * tx::kPhotoTokensMax;
+      if (warm) f.keep = &keep;
       return;
     }
     f.inViewMax = v.earlierCount;
     f.inViewBytesMax = t_.setup.head.routed && v.routedBytes ? std::min(v.earlierBytes, v.routedBytes) : v.earlierBytes;
+    if (c_.sizeBoundBytes && c_.sizeBoundHead == t_.ctx.host + "/" + t_.ctx.model)
+      f.inViewBytesMax = std::min<size_t>(f.inViewBytesMax, c_.sizeBoundBytes);
+  }
+  // The cache of this chat may still be warm: its last request is within the lifetime the marks ask for.
+  bool cacheWarm() const {
+    const uint64_t now = epoch(), last = c_.head.lastReqAt;
+    const uint64_t life = d_.stablePrefix && t_.setup.longCache ? kCacheLongS : kCacheShortS;
+    return now && last && now >= last && now - last <= life;
+  }
+  // The photos in view at the newest earlier turn's open (false: none resident).
+  bool previousOpen(std::vector<std::string>& photos) const {
+    tx::Item it;
+    for (size_t i = d_.arena->count(); i-- > 0;) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok() || e.kind != tx::ItemKind::TurnOpen || e.turn == t_.ctx.turn) continue;
+      if (!d_.arena->get(i, it).ok()) return false;
+      photos = it.photos;
+      return true;
+    }
+    return false;
   }
   bool fileIdForm() const {
     return t_.setup.viewCap.fileRefCount && t_.setup.photo && (!t_.bodyCap || t_.bodyCap > tx::kFloorHeadBodyCap) &&
@@ -912,22 +944,24 @@ class TurnRun {
   }
 
   // E2-PHO1: once a boot, the ids head.json kept for this chat (a restart loses the RAM table, not the provider's files).
+  // The clock unset (before SNTP): not yet, tried again next turn, and the stored list is left as it is.
   void restoreIds() {
-    if (c_.idsRestored) return;
+    if (c_.idsRestored || !epoch()) return;
     c_.idsRestored = true;
     providers::imageparts::restoreKeptIds(d_.chatKey, c_.head.keptIds, d_.platform->nowMs(), epoch());
   }
 
-  std::vector<std::string> photosAtOpen(const TurnInput& in) const {
+  std::vector<std::string> photosAtOpen(const TurnInput& in, uint32_t& bytes) const {
     tx::PhotoFacts f;
+    bytes = 0;
     f.noCard = !d_.log->isOpen();
     if (t_.ctx.photosBlind) return {};   // E2-P-PHOTO: a head without image input sees none as pixels
     f.inViewMax = t_.setup.viewCap.inView;   // E2-Z35: the host's in-view caps (device 4 / 600,000 B)
     f.inViewBytesMax = t_.setup.viewCap.inViewBytes;
-    earlierBudget(f);   // E2-PHO1: the host's earlier-photo budget by the photos' form on this head
-    // E2-Z35 (ruling 138 item 2): a floor head (85,000 B) keeps four earlier photos in view, as before.
-    if (t_.bodyCap && t_.bodyCap <= tx::kFloorHeadBodyCap) f.inViewMax = std::min<size_t>(f.inViewMax ? f.inViewMax : 4, 4);
+    std::vector<std::string> keep;
+    earlierBudget(f, keep);   // E2-PHO1: the host's earlier-photo budget by the photos' form on this head
     for (const tx::Part& p : in.parts) photoCandidate(f, p, 0);
+    floorShare(f);
     earlierPhotos(f);
     // E2-P-PHOTO: a photo a provider refused takes no place in view.
     const std::vector<std::string>& no = c_.head.refusedPhotos;
@@ -939,11 +973,25 @@ class TurnRun {
       }
     if (!f.arrivalsApart) lastUsedFirst(f);   // E2-PHO1: a reorder would swap an in-view photo for an older one
     std::vector<std::string> out;
-    if (tx::visiblePhotos(f, out).ok()) return out;
+    if (tx::visiblePhotos(f, out).ok()) {
+      for (size_t i = 0; i < f.candidates.size(); ++i)
+        if (std::find(out.begin(), out.end(), f.candidates[i]) != out.end()) bytes += f.bytes[i];
+      return out;
+    }
     out.clear();
     for (const tx::Part& p : in.parts)
       if (p.kind == tx::PartKind::Image) out.push_back(p.ref);
     return out;
+  }
+
+  // E2-Z35 (ruling 138 item 2): a floor head (85,000 B) keeps four earlier photos in view, as before; E2-PHO1: with an
+  // earlier budget, the album's photos and the earlier ones together stay within tx::kFloorPhotosMax.
+  void floorShare(tx::PhotoFacts& f) const {
+    if (!t_.bodyCap || t_.bodyCap > tx::kFloorHeadBodyCap) return;
+    f.inViewMax = std::min<size_t>(f.inViewMax ? f.inViewMax : 4, 4);
+    if (!f.arrivalsApart) return;
+    const size_t own = std::min(f.candidates.size(), tx::kFloorPhotosMax);   // only the arrival's are candidates yet
+    f.inViewMax = std::min(f.inViewMax, tx::kFloorPhotosMax - own);
   }
 
   Status storeOpen(const TurnInput& in) {
@@ -952,7 +1000,7 @@ class TurnRun {
     t.head = t_.ctx.host + "/" + t_.ctx.model;
     t.profile = tx::headProfileSlug(t_.ctx.profile);   // a smaller profile is the owner's pin (RB-H81)
     t.attempt = t_.ctx.attempt;
-    t.photos = photosAtOpen(in);
+    t.photos = photosAtOpen(in, t_.openPhotoBytes);
     for (const tx::Part& p : in.parts)
       if (p.kind == tx::PartKind::Image) t_.arrivals.push_back(p.ref);
     t_.openPhotos = !t.photos.empty();
@@ -1268,6 +1316,7 @@ class TurnRun {
     t_.refusedNow = c_.head.refusedPhotos;   // E2-P-PHOTO; E2-PHO1: and this turn's demoted ones (a resend inside the
     t_.refusedNow.insert(t_.refusedNow.end(), t_.photosDemoted.begin(), t_.photosDemoted.end());   // exchange too)
     r.refusedPhotos = &t_.refusedNow;
+    r.overLimitPhotos = &t_.photosOverLimit;   // E2-PHO1: the photo rung's
     r.viewCap = t_.setup.viewCap;               // E2-Z35: the host's photo caps
     r.inlineOnly = t_.inlineOnly;
     r.turnPhotos = &t_.photos;
@@ -1288,6 +1337,8 @@ class TurnRun {
       req.refusedRef = [this](int st, const std::string& body) {   // E2-PHO1: by status (404), the ids this render named
         return providers::imageparts::forgetFileIdsOn404(t_.ctx.chatKey, t_.plan.fileIds, st, body);
       };
+      req.photoRung = [this](Climb why) { return shedPhotos(why); };   // E2-PHO1
+      req.fileIds = &t_.plan.fileIds;
     }
     t_.ex = ExchangeResult{};
     const Status st = runExchange(ExchangeDeps{d_.transport, d_.platform}, req, t_.ex);
@@ -1630,6 +1681,8 @@ class TurnRun {
     t_.setup.wire = nullptr;
     if (t_.setup.photoInline) t_.setup.photo = t_.setup.photoInline;   // E2-PARK1: no upload for a fall-back
     t_.inlineOnly = true;   // E2-PHO1: no file id on a fall-back head: the earlier photos keep the inline budget
+    t_.photosNew.clear();   // E2-PHO1: a refusal of the head before is never settled by this one
+    t_.demotedIds.clear();
     t_.bodyCap = cap;
   }
   // What the head left was billed since it took over (the turn's totals less `base`).
@@ -1653,43 +1706,61 @@ class TurnRun {
     t_.shares.push_back(std::move(s));
   }
 
-  // E2-PHO1 (owner rule: no decision by a message's words): a 400, 413 or 422 on a request that carried photos is
-  // checked by behavior: the round goes once more with every photo it carried as its line (this turn only, the turn's
-  // only such resend; its cost counts like any request). Answered: the photos new to the head (this turn's own, never
-  // answered before) are kept as refused, unless it was a 413 (the request's size, not a photo); the earlier ones show
-  // again next turn. Refused again: not the photos, the
-  // turn's normal failure path (nothing kept).
-  static bool photoCheckStatus(int status) { return status == 400 || status == 413 || status == 422; }
+  // E2-PHO1 (owner rule: no decision by a message's words): a 400 or 422 on a request that carried photos is checked
+  // by behavior: the round goes once more with every photo it carried as its line (this turn only, the turn's only
+  // such resend; its cost counts like any request). Answered by the same head: the photos new to the head (this
+  // turn's own, never answered before) are kept as refused; the earlier ones show again next turn. Refused again, or
+  // another head answers after a fall-over: nothing kept. A provider's size refusal (a 413, a window marker) and a body
+  // over its cap are the photo rung's (shedPhotos): their line says "over the model limit", nothing is kept, and the
+  // history climb keeps its turn.
   bool photoCheckDue(const ExchangeResult& ex) const {
-    return ex.err == ExchangeErr::Other && !t_.photoRefusalResent && !t_.plan.attached.empty() && photoCheckStatus(ex.httpStatus);
+    return ex.err == ExchangeErr::Other && !t_.photoRefusalResent && !t_.plan.attached.empty() &&
+           (ex.httpStatus == 400 || ex.httpStatus == 422);
   }
-  bool photosRefused() { return photoCheckDue(t_.ex) && demotePhotos(t_.ex.httpStatus); }
-  // A provider's size refusal (a 413, a window marker) on a request with photos: the photos go first, history after.
-  bool photosForSize() {
-    return !t_.photoRefusalResent && !t_.plan.attached.empty() && demotePhotos(413);
-  }
-  bool demotePhotos(int status) {
+  bool photosRefused() {
+    if (!photoCheckDue(t_.ex)) return false;
     t_.photoRefusalResent = true;
-    t_.photosDemoted = t_.plan.attached;
-    t_.demotedIds = status == 413 ? std::vector<std::string>() : t_.plan.fileIds;   // a size refusal is no id's fault
-    t_.refusedNow = c_.head.refusedPhotos;
+    t_.refusedHead = t_.ctx.host + "/" + t_.ctx.model;
+    t_.demotedIds = t_.plan.fileIds;
     t_.photosNew.clear();
-    for (const std::string& ref : t_.photosDemoted) {
-      t_.refusedNow.push_back(ref);
-      if (status != 413 && std::find(t_.arrivals.begin(), t_.arrivals.end(), ref) != t_.arrivals.end() &&
+    for (const std::string& ref : t_.plan.attached) {
+      t_.photosDemoted.push_back(ref);
+      t_.refusedNow.push_back(ref);   // the render input's list: the resend inside this ask reads it
+      if (std::find(t_.arrivals.begin(), t_.arrivals.end(), ref) != t_.arrivals.end() &&
           std::find(t_.photos.everSent.begin(), t_.photos.everSent.end(), ref) == t_.photos.everSent.end())
         t_.photosNew.push_back(ref);
     }
     hlog::logf("plain(%s): a request with %u photos was refused (HTTP %d): sent once more with them as their line",
-               d_.chatKey.c_str(), (unsigned)t_.photosDemoted.size(), status);
+               d_.chatKey.c_str(), (unsigned)t_.plan.attached.size(), t_.ex.httpStatus);
     return true;
   }
-  // The resend was answered: the photos new to the head are the cause; kept in head.json (bounded, oldest out).
+  // The photo rung (exchange.h PhotoRungFn): a size refusal sheds every photo the request carried, once a turn (and
+  // remembers, for this chat and head until a restart, half their stored bytes as the earlier photos' bound, so the
+  // next turns do not send the same refused size); a body over its cap sheds the oldest one still carried.
+  bool shedPhotos(Climb why) {
+    std::vector<std::string> carried;
+    for (const std::string& ref : t_.plan.attached)
+      if (std::find(t_.photosOverLimit.begin(), t_.photosOverLimit.end(), ref) == t_.photosOverLimit.end()) carried.push_back(ref);
+    if (carried.empty() || (why == Climb::Refused && t_.sizeShed)) return false;
+    if (why == Climb::OverCap) carried.resize(1);   // the oldest first (the request's own order)
+    else {
+      t_.sizeShed = true;
+      c_.sizeBoundHead = t_.ctx.host + "/" + t_.ctx.model;
+      c_.sizeBoundBytes = t_.openPhotoBytes / 2;
+    }
+    t_.photosOverLimit.insert(t_.photosOverLimit.end(), carried.begin(), carried.end());
+    hlog::logf("plain(%s): %u photos sent as their line (%s)", d_.chatKey.c_str(), (unsigned)carried.size(),
+               why == Climb::Refused ? "the provider refused the size" : "over the body cap");
+    return true;
+  }
+  // The resend was answered: by the head that refused, the photos new to the head were the cause; kept in head.json
+  // (bounded, oldest out). None of them new: the earlier photos' ids were the cause (one the provider no longer takes).
   void settleRefused() {
-    // None of them new: the earlier photos' ids were the cause (one the provider no longer takes): uploaded again.
-    if (t_.photoRefusalResent && t_.photosNew.empty() && !t_.demotedIds.empty())
+    const bool sameHead = t_.refusedHead == t_.ctx.host + "/" + t_.ctx.model;
+    if (sameHead && t_.photoRefusalResent && t_.photosNew.empty() && !t_.demotedIds.empty())
       providers::imageparts::forgetFileIds(t_.ctx.chatKey, t_.demotedIds);
     t_.demotedIds.clear();
+    if (!sameHead) t_.photosNew.clear();
     for (const std::string& ref : t_.photosNew)
       if (std::find(c_.head.refusedPhotos.begin(), c_.head.refusedPhotos.end(), ref) == c_.head.refusedPhotos.end()) {
         if (c_.head.refusedPhotos.size() >= tx::kHeadMaxRefusedPhotos) c_.head.refusedPhotos.erase(c_.head.refusedPhotos.begin());
@@ -1906,7 +1977,6 @@ class TurnRun {
   bool climb(const ClimbAsk& ask) {
     LadderState& l = t_.ladder;
     const bool over = ask.why == Climb::OverCap;
-    if (!over && photosForSize()) return true;   // E2-PHO1: the photos of this request go as their line first
     // Compaction first, once a turn, then the prioritized trim (ruling 105 item 3); on a provider's
     // "too long" it is the one compaction before the one retry (ruling 106 item 4).
     if (compactInTurn()) return true;
@@ -2781,7 +2851,7 @@ class TurnRun {
     seeOwnChanges();   // after delivery: it reads the notes and the file list once more
     if (!t_.storeFailed) c_.head.openTurn = 0;   // a turn with no e item stays open
     c_.head.nextQ = c_.nextQ;
-    if (c_.idsRestored) c_.head.keptIds = providers::imageparts::keptIdsRecord(d_.chatKey, d_.platform->nowMs(), epoch());
+    if (c_.idsRestored && epoch()) c_.head.keptIds = providers::imageparts::keptIdsRecord(d_.chatKey, d_.platform->nowMs(), epoch());
     if (d_.log->isOpen()) (void)d_.log->writeHead(c_.head);   // a cache: Io loses nothing
     return st;
   }

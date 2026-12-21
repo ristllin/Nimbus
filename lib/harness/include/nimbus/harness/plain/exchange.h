@@ -140,6 +140,11 @@ using ClimbFn = std::function<bool(const ClimbAsk& ask)>;
 // imageparts::forgetFileIdsOn404) and answers true: the exchange renders once more, the photo
 // uploaded again or as its stub, so the turn never fails on an id. False: the refusal stands.
 using RefusedRefFn = std::function<bool(int httpStatus, const std::string& body)>;
+// E2-PHO1: the photo rung: the caller sends this request's photos as their lines (a provider's size refusal: all of
+// them, once; a body over its cap: the oldest one in view, each time) and answers true when the render changed. A
+// size refusal tries it first and keeps the history climb for the next refusal; a body over its cap tries it after the
+// ladder has no rung left, so a turn never fails because of its photos.
+using PhotoRungFn = std::function<bool(Climb why)>;
 
 struct ExchangeDeps {
   HttpTransport* transport = nullptr;
@@ -158,6 +163,9 @@ struct ExchangeRequest {
   uint32_t bodyCap = 0;        // the head's body cap (tx::budgetFor); 0 = its released row (requestBudgetFor)
   ClimbFn climb;               // the overflow ladder; empty = no rung to climb
   RefusedRefFn refusedRef;     // a refused file reference, once per exchange; empty = none
+  PhotoRungFn photoRung;       // E2-PHO1: this request's photos as their lines; empty = none
+  // E2-PHO1: the provider file ids the last render named (a 404 on such a request is the file's, never the model's).
+  const std::vector<std::string>* fileIds = nullptr;
   uint32_t capCeiling = 0;     // the caller's output cap ceiling (the summarizer's rungs); 0 = none
   uint32_t retryCeiling = 0;   // E2-R4b: the cut retry's ceiling under capCeiling (the summarizer's second rung); 0 = capCeiling
   bool summary = false;        // E2-REP5: the summarizer's request: its cap table and time fit are RoundKind::Fold's

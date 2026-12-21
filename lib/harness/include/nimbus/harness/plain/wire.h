@@ -103,6 +103,9 @@ struct PhotoBytes {
   size_t len = 0;
   std::string mime;
   std::string fileId;               // Anthropic Files API id when uploaded, else ""
+  // E2-PHO1, set by the planner before it asks: the photo's bytes may go inline in this request (an earlier photo
+  // within the host's inline budget). False: by its id, or its line, so the host never holds a copy for it.
+  bool inlineOk = true;
 };
 using PhotoFn = std::function<Status(const std::string& ref, PhotoBytes& out)>;
 // E2-Z45 item 9: a photo's stored size and type without reading its bytes (the card file's size and its first
@@ -143,6 +146,9 @@ struct RenderInput {
   // Lane E2-P-PHOTO: photo refs a provider refused in this chat (an image refusal); each renders as
   // tx::photoAbsentLine(Refused), never as pixels. Null: none.
   const std::vector<std::string>* refusedPhotos = nullptr;
+  // E2-PHO1: photos the photo rung sent as their line this turn (a size refusal, a body over its cap): each renders as
+  // tx::photoAbsentLine(OverLimit). Null: none.
+  const std::vector<std::string>* overLimitPhotos = nullptr;
   const LadderState* ladder = nullptr;                // the overflow ladder (null: no rung)
   // Lane E2-CACHE: the cache points on the stable prefix (the system blocks and the end of the
   // previous turn) carry the provider's 1-hour lifetime; the moving last block keeps 5 minutes.

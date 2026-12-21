@@ -293,7 +293,9 @@ class Exchange {
       }
       const size_t capped = capLength(http_);
       if (capped <= bodyCap_) break;
-      if (!req_.climb || capClimbs_ >= kMaxCapClimbs || !req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_})) {
+      const bool climbed = req_.climb && capClimbs_ < kMaxCapClimbs && req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_});
+      if (!climbed && req_.photoRung && req_.photoRung(Climb::OverCap)) continue;   // E2-PHO1: photos, never a failure
+      if (!climbed) {
         verdict_ = Verdict{};
         verdict_.err = ExchangeErr::ContextRefused;
         httpStatus_ = 0;
@@ -392,7 +394,10 @@ class Exchange {
   // What the provider's class of an Other answer means (router design section 9): a refusal code is
   // the model's refusal answer (nothing to run), an unknown model is marked unusable.
   void providerVerdict(const std::string& body) {
-    if (verdict_.cls == orch::caps::ErrClass::UnknownModel) out_.modelUnusable = true;
+    // E2-PHO1: a 404 on a request that named file ids is the file's (forgotten and uploaded again by refusedRef), never
+    // the model's: the model is marked unusable only when the request named none.
+    const bool namedIds = req_.fileIds && !req_.fileIds->empty();
+    if (verdict_.cls == orch::caps::ErrClass::UnknownModel && !namedIds) out_.modelUnusable = true;
     if (verdict_.cls != orch::caps::ErrClass::Refusal) return;
     step_ = ParsedStep{};
     step_.stop = StopReason::Refusal;
@@ -522,6 +527,13 @@ class Exchange {
   }
 
   bool retryClimb() {
+    // E2-PHO1: a size refusal on a request with photos sends them as their lines first; the history climb stays for
+    // the next refusal (photos first, history after).
+    if (!photoRungUsed_ && req_.photoRung && fits(0) && req_.photoRung(Climb::Refused)) {
+      photoRungUsed_ = true;
+      ++out_.climbs;
+      return true;
+    }
     if (refusedClimbed_ || !req_.climb || !fits(0) || !req_.climb(ClimbAsk{Climb::Refused, 0, bodyCap_})) return false;
     refusedClimbed_ = true;
     contextClimbed_ = haveCut_;   // a window-full answer climbed: its resend is not cut-retried
@@ -610,6 +622,7 @@ class Exchange {
   nimbus::orch::TokenUsage usage_;
   uint8_t sameHost_ = 0, capClimbs_ = 0;
   bool cutRetried_ = false, refusedClimbed_ = false, routerResent_ = false, refResent_ = false;
+  bool photoRungUsed_ = false;   // E2-PHO1: the size refusal's photo rung, once an exchange
   bool contextClimbed_ = false, fieldResent_ = false, refusalAnswer_ = false;
   std::string refusedBody_, refusedReason_, parkBody_;
   bool billing_ = false;   // a KeyRefused that is a billing refusal (E2-CFIX1)

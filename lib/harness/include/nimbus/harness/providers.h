@@ -281,29 +281,68 @@ bool keptUploadsDue(uint32_t nowMs);
 // Queue the deletion of every kept upload unused for an hour; returns how many.
 int tendKeptUploads(uint32_t nowMs);
 // Lane E2-REP4, engine 2 on a direct Anthropic head: uploadTurnPhotos uploads a turn's photos once
-// (the Files API; a failed one stays inline) and returns the count. photoFileId is the photo hook's
-// file id for photo `ref` of chat `chatKey`: the arriving message's photos (`arriving`) are uploaded
-// together through `upload` once, at the first request that shows one of them (the set's uploadTried),
-// before that request is rendered, and each id is kept under "p" + its ref. The answer is the kept id
-// while the provider holds it, else "": a photo whose upload failed, an earlier photo with no kept id
-// (sent inline before, or after a restart) and a forgotten id. So a photo's form is fixed at its first
-// request (an id while held, else bytes) and an earlier photo is never uploaded: its bytes never turn
-// into an id inside a cached part of the request.
-int uploadTurnPhotos(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs);
+// (the Files API; a failed one stays inline) and returns the count; `lastStatus` (when given) the last upload's HTTP
+// status (0 or less: no answer). photoFileId is the photo hook's file id for photo `ref` of chat `chatKey`: the
+// arriving message's photos (`arriving`) are uploaded together through `upload` once, at the first request that shows
+// one of them (the set's uploadTried), before that request is rendered, and each id is kept under "p" + its ref. The
+// answer is the kept id while the provider holds it (and, lane E2-PHO1, `renew` does not renew it), else "".
+int uploadTurnPhotos(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs, int* lastStatus = nullptr);
 // Does uploadTurnPhotos serve a head on `provider` (its own slot, a direct key: not through the router)?
 bool uploadsPhotosFor(const std::string& provider, bool routed);
+// E2-PHO1: a turn's renewal rule, fixed at its open: on (a cold open) renews every id kept before keptBeforeMs (device
+// clock), so no id changes later in the turn as the clock moves.
+struct KeptRenew {
+  bool on = false;
+  uint32_t keptBeforeMs = 0;
+};
 std::string photoFileId(const std::string& chatKey, nimbus::orch::TurnImages* arriving, const std::string& ref,
                         const std::function<int(nimbus::orch::TurnImages&)>& upload, uint32_t nowMs,
-                        uint32_t renewOlderMs = 0);
-// Lane E2-PHO1: every earlier photo of the live chat goes by its id on a direct key. keptIdRenewAge, read once at a
-// turn's open: 0 while a request named one of the chat's ids within `lifetimeMs` (the cache may be warm: no id
-// changes), else the age past which a kept id is renewed now (it would reach the provider's expiry inside the next warm
-// window); photoFileId's `renewOlderMs` takes it. earlierPhotoFileId uploads an earlier photo with no held id from its
-// card copy (`copy`, its bytes borrowed for the call) and keeps the id; "" when the upload failed (the photo goes inline).
+                        const KeptRenew& renew = KeptRenew{});
+// E2-PHO1, read once at a turn's open: 0 while a request named one of the chat's ids within `lifetimeMs` (the cache may
+// be warm: no id changes), else the age past which a kept id is renewed now (it would reach the provider's expiry
+// inside the next warm window).
 uint32_t keptIdRenewAge(const std::string& chatKey, uint32_t nowMs, uint32_t lifetimeMs);
-// `copy`: the card copy (its bytes, len and mime; its ref is set here from `ref`).
+// Upload an earlier photo with no held id from its card copy (`copy`: bytes, len and mime, borrowed for the call) and
+// keep the id under `ref`; "" when the upload failed. `lastStatus` as uploadTurnPhotos. `kept` false: the table had
+// only ids the turn in flight names, so the id serves this turn's requests and is not kept.
+using PhotoUploadFn = std::function<int(nimbus::orch::TurnImages&, int& lastStatus)>;
 std::string earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const nimbus::orch::TurnImage& copy,
-                               const std::function<int(nimbus::orch::TurnImages&)>& upload, uint32_t nowMs);
+                               const PhotoUploadFn& upload, uint32_t nowMs, int& lastStatus, bool& kept);
+
+// E2-PHO1: one turn's photo ids on a direct key, the composition the device's photo hook and the tests both run
+// (src/agent/orchestrator_plain.cpp photoFor). The turn's first photo fixes the renewal rule (a cold open: no request
+// named the chat's ids within the cache lifetime) for the whole turn; begin() at the turn's open pins every id the turn names (never evicted during it).
+// An arriving photo goes by its set's one upload; an earlier one by its held id with no card read, else its card copy
+// uploaded once in the turn: after one failed attempt for a photo none more for it, and after no answer, a 429 or a
+// 5xx none more for any photo this turn. With no id, the copy stays for an inline part only when `inlineOk` (the
+// planner's inline budget) and is dropped otherwise (its line).
+class TurnPhotoIds {
+ public:
+  enum class Form : uint8_t { Id, Inline, None };
+  struct Io {
+    std::function<bool(nimbus::orch::TurnImage& copy)> read;   // the card copy into memory (false: not read)
+    std::function<void()> drop;                                 // free that copy
+  };
+  void begin(const std::string& chatKey, uint32_t lifetimeMs);
+  void end();
+  bool on() const { return !chat_.empty(); }
+  std::string arriving(nimbus::orch::TurnImages* set, const std::string& ref, const PhotoUploadFn& up, uint32_t nowMs);
+  Form earlier(const std::string& ref, bool inlineOk, const Io& io, const PhotoUploadFn& up, uint32_t nowMs,
+               std::string& id, nimbus::orch::TurnImage& copy);
+  bool uploadsDown() const { return down_; }
+
+ private:
+  const KeptRenew& renew(uint32_t nowMs);
+  bool tryUpload(const std::string& ref, const nimbus::orch::TurnImage& copy, const PhotoUploadFn& up, uint32_t nowMs,
+                 std::string& id);
+  std::string chat_;
+  KeptRenew renew_;
+  uint32_t lifetimeMs_ = 0;
+  bool renewKnown_ = false;
+  bool down_ = false;
+  std::vector<std::string> failed_;                          // photos whose upload failed this turn
+  std::vector<std::pair<std::string, std::string>> unkept_;  // ids this turn uses that the table could not keep
+};
 
 // ---- head-orchestrator turns (std::string space) ----------------------------
 // Same contract as the engine's ProviderTurnFn: send system(instructions) +
