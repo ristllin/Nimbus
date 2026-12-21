@@ -169,16 +169,16 @@ bool allDigits(const std::string& s, size_t from = 0) {
 
 // A param the page curates: its p_<n> row, read directly (not through find, which calls prefixMatches: no cycle on
 // the tg_poll stack).
-const Row* paramRow(const std::string& key) {
+// `num` is the param's number as text ("11" names p_11).
+const Row* paramRow(const char* num) {
   for (const Row& r : kRows)
-    if (r.id == Id::Param && key == r.key) return &r;
+    if (r.id == Id::Param && !std::strcmp(r.key + 2, num)) return &r;
   return nullptr;
 }
-bool curatedParam(const std::string& key) { return paramRow(key) != nullptr; }
 
 // The row whose class a key takes: clr_<n> takes its param's (lifting a protection pin is as guarded as setting it).
 const Row& classRow(const Row& r, const std::string& key) {
-  const Row* p = r.id == Id::ParamClear ? paramRow("p_" + key.substr(std::strlen(r.key))) : nullptr;
+  const Row* p = r.id == Id::ParamClear && key.size() > 4 ? paramRow(key.c_str() + 4) : nullptr;
   return p ? *p : r;
 }
 
@@ -187,7 +187,7 @@ bool prefixMatches(const Row& r, const std::string& key) {
   const size_t n = std::strlen(r.key);
   if (key.size() <= n || key.compare(0, n, r.key) != 0) return false;
   // clr_<n>: a param the page curates (it has its p_<n> row).
-  if (r.id == Id::ParamClear) return allDigits(key, n) && key.size() - n <= 2 && curatedParam("p_" + key.substr(n));
+  if (r.id == Id::ParamClear) return allDigits(key, n) && key.size() - n <= 2 && paramRow(key.c_str() + n) != nullptr;
   return isProviderSlug(key.c_str() + n);
 }
 
@@ -471,9 +471,18 @@ bool confirmWords(const std::string& key, const std::string& value, std::string&
 
 std::string changeRecord(const Row& r, const std::string& key, const Value& v) {
   // A prefix row by the key it was given (orchM_openai, subM_mistral); clr_<n> by its param's own name.
-  if (r.id == Id::ParamClear) return std::string(knownName(classRow(r, key))) + " back to the battery mode's value by the assistant";
-  const std::string value = r.kind == K::Bool ? (v.i ? "on" : "off") : r.kind == K::Text ? "\"" + v.s + "\"" : valueText(r, v);
-  return ((r.flags & kPrefix) ? key : std::string(knownName(r))) + " set to " + value + " by the assistant";
+  std::string out = (r.flags & kPrefix) ? key : std::string(knownName(r));
+  if (r.id == Id::ParamClear) {
+    out = knownName(classRow(r, key));
+    out += " back to the battery mode's value";
+  } else {
+    out += " set to ";
+    if (r.kind == K::Text) out += '"';
+    out += r.kind == K::Bool ? (v.i ? "on" : "off") : valueText(r, v);
+    if (r.kind == K::Text) out += '"';
+  }
+  out += " by the assistant";
+  return out;
 }
 
 std::string valueText(const Row& r, const Value& v) {
@@ -534,9 +543,7 @@ bool paramValue(const nimbus::Config& c, int param, Staged staged, int32_t stage
   }
   const bool pinned = staged == Staged::None && c.hasOverride(p);
   if (!(inForce || pinned)) return false;
-  nimbus::Config next = c;   // a staged Clear: the battery mode's value
-  if (staged == Staged::Clear) next.clearOverride(p);
-  out = next.effective(p);   // an override is the value in force
+  out = staged == Staged::Clear ? presetValue(c.profile(), p) : c.effective(p);   // a staged Clear: the mode's value
   return true;
 }
 
