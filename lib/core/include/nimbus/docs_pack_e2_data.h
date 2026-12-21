@@ -701,13 +701,13 @@ engine line the hold guards against moving onto.
 - **Only a move onto the line is held**: from v6.0.0 on, a device already running
   the hold's line is not held, so a device on the new engine takes later releases
   of it by itself whatever its model. A missing or malformed `holdLine` holds.
-- **v6.0.0** holds every model but Claude Sonnet 5.5 (`claude-sonnet-5-5` and its
-  dated ids): a v5.2.x device installs it by itself only when every model that
-  counts is Sonnet 5.5. Claude Sonnet 5 (used when no model was picked), Haiku,
+- **Every new-engine release (v6.0.0 and later)** holds every model but Claude Sonnet 5.5
+  (`claude-sonnet-5-5` and its dated ids): a v5.2.x device installs it by itself only
+  when every model that counts is Sonnet 5.5. Claude Sonnet 5 (used when no model was picked), Haiku,
   OpenAI, Mistral, Z.ai, a Cumulo router key or a custom endpoint holds it. The
   v5.9.0 candidate predates `holdLine` and is held the same way: install by hand.
 - **Older firmware**: a device before v5.2.0 does not read the hold and installs
-  v6.0.0 by itself when automatic updates are on, whatever its model.)NIMBUSDOC"},
+  the latest version by itself when automatic updates are on, whatever its model.)NIMBUSDOC"},
   {"ota#the-price-file", "The price file",
    R"NIMBUSDOC(Model prices come with the firmware. Between releases the device can refresh them from a
 signed price file published with the release: after an update check it fetches the file
@@ -817,16 +817,16 @@ write. To update a Notifier-mode device, reflash it over USB or switch it to
 Orchestrator mode first.)NIMBUSDOC"},
   {"ota#going-back-to-the-earlier-engine", "Going back to the earlier engine",
    R"NIMBUSDOC(Since v6.0.0 the new engine is the stable release, and v5.2.1 is the last over-the-air release
-of the earlier engine. A device that stays on v5.2.x keeps working as it is and is offered v6.0.0
-as its update.
+of the earlier engine. A device that stays on v5.2.x keeps working as it is and is offered the
+latest version as its update.
 
 **The way back after v6.0.0 is a cable.** Over the air a device installs only a newer release,
 and no earlier-engine release is newer than v6.0.0. `/update back` first checks (send it again a
 minute later), then answers "There's no earlier version to go back to over Wi-Fi (you're on
-v6.0.0). (ref U08)". The way back is a cable: turn automatic updates off (or the device installs
-v6.0.0 again by itself after the restart), then install the v5.2.1 image of the device's type over
+v6.1.0). (ref U08)", with the version it runs. The way back is a cable: turn automatic updates off (or
+the device installs the latest version again by itself after the restart), then install the v5.2.1 image of the device's type over
 USB ("The cable way back, step by step" below). The web flasher installs the latest version,
-v6.0.0, not v5.2.1, and starts the settings over.
+not v5.2.1, and starts the settings over.
 
 v5.2.1 keeps two known defects that v6.0.0 cures, and no v5.2.x release follows to fix them: do
 not use Format Card on it (format the card on a computer), and it can rarely restart by itself
@@ -1182,14 +1182,14 @@ rules.)NIMBUSDOC"},
 | **Budgets** (tokens, dollars, or calls per provider per month, reset day) | Web app: Assistant, Usage, Budgets - the dollar cap counts every model at its price, built-in estimates included | Device menu: not shown there; the assistant reads them in `device.status` (`usage.budget[]`). Hosted: no editor. |
 | **Usage graphs** (By model or By provider, tokens or dollars, 7/30/60 days) | Web app: Assistant, Usage, Spend over time (the By model / By provider choice is remembered in the browser) | Device menu: not shown there. Hosted: the graph shows its empty state. |)NIMBUSDOC"},
   {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-3", "4. Notifier vs Orchestrator - The directive (Orchestrator) (3/3)",
-   R"NIMBUSDOC(| **Earlier photos sent as images** (new engine, 2 to 6, default 6) | Web app: Assistant, Tool use, under Tool rounds. How many of a chat's earlier photos go with each reply as real images to a provider that is sent the photo itself every time (OpenAI); fewer gives a faster reply. Through Cumulo, Mistral (and a custom provider) at most 4 go, whatever this says, and fewer while a new album takes the room. A direct Anthropic key sends every earlier photo of the chat, up to 20, by an uploaded copy instead, whatever this says. Photos past it, and every photo for a provider that cannot see images, go as a one-line description. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.photosInView`) and changes it only when you ask it in a message you write (`device.control` config `photosInView`): both write the same setting. A Virtual Nimbus keeps its own photo limits and does not show it. |
+   R"NIMBUSDOC(| **Earlier photos sent as images** (new engine, 2 to 6, default 6) | Web app: Assistant, Tool use, under Tool rounds. How many of a chat's earlier photos go with each reply as real images to a provider that is sent the photo itself every time (OpenAI and most Mistral models); fewer gives a faster reply. Through Cumulo, and with the few Mistral models that take only a small request, at most 4 go, whatever this says, and fewer while a new album takes the room. A direct Anthropic key sends every earlier photo of the chat, up to 20, by an uploaded copy instead, whatever this says. Photos past it, and every photo for a provider that cannot see images, go as a one-line description. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.photosInView`) and changes it only when you ask it in a message you write (`device.control` config `photosInView`): both write the same setting. A Virtual Nimbus keeps its own photo limits and does not show it. |
 | **Cache lifetime** (new engine: "5 minutes (cheaper for most chats)", the default for every device, or "1 hour") | Web app: Assistant, Tool use, under Tool rounds. It sets how long a chat stays ready for a cheaper reply with an Anthropic model, direct or through Cumulo; 1 hour costs more to keep a chat ready and pays off only when you often reply 5 to 60 minutes apart. Other providers keep their own caching. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.cacheMin`) and changes it only when you ask it in a message you write (`device.control` config `cacheMin` 5 or 60): both write the same setting. A Virtual Nimbus page has the same choice; its assistant cannot change it. |)NIMBUSDOC"},
   {"modes-and-signals#spending-settings-the-new-engine", "Spending settings (the new engine)",
    R"NIMBUSDOC(| Setting | Canonical home | Other surface |
 | **Daily spend cap** and **Monthly spend warning** (all providers together; 0: no cap, the built-in 80% warning) | Web app: Assistant, Usage, Budgets; **This month** draws the month against them | Chat: `/budget day`; the assistant reads them in `device.status` `spend` and sets them in `device.control` (a higher or removed cap only by your typed `/budget confirm`). Device menu: not shown there. |)NIMBUSDOC"},
   {"modes-and-signals#what-the-assistant-changes-the-new-engine", "What the assistant changes (the new engine)",
-   R"NIMBUSDOC(The assistant changes a setting by its [class](settings-classes.md): looks and comfort at once, also from a routine;
-others only in a message you write; money only after your typed `/budget confirm`; keys, people, safety, updates,
+   R"NIMBUSDOC(The assistant changes a setting by its [class](settings-classes.md): looks and comfort at once, also from a
+reminder or a wake-up; others only in a message you write; money only after your typed `/budget confirm`; keys, people, safety, updates,
 erasing and routing never. A group changes nothing. Each change is told to you.)NIMBUSDOC"},
   {"modes-and-signals#5-the-status-language-colors-motion-themes", "5. The status language - colors, motion, themes",
    R"NIMBUSDOC(One rule to remember: **movement means it needs you or it is working; still

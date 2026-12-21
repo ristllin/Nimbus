@@ -70,7 +70,7 @@ earlier engine (v5.2.x) follows.
 - **More settings from the chat.** The assistant can change any setting of the web page that is not held back for
   safety. Ask it for the list, or for one setting's value. A group, a member or a guest changes nothing, and a setting
   it does not know is refused. There are four classes (the full table is docs/settings-classes.md):
-  - **Open:** looks and comfort, such as sound and screen colors. A routine can change these too.
+  - **Open:** looks and comfort, such as sound and screen colors. A reminder or a wake-up can change these too.
   - **Your message:** only when you write and ask: models, voice, how much of the conversation is kept, the time limit
     of a reply, the cache, photos, time zone, spending warnings. These apply at once, also when they cost more. It is
     refused if the assistant read a web page or a file for that reply, or your message carries a file: ask again

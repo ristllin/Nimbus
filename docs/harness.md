@@ -628,7 +628,7 @@ the same request, and none of them drops anything without a line that names it.
   the oldest leave the budget the turn after an album (one cache write, the intended trade); (OpenAI, an Anthropic
   request whose ids are gone) the owner's setting `e2_photos_in_view` (2 to 6, default 6), 250,000 stored bytes a place (6: 1,500,000 B; never under
   the 4 photos and 600,000 B of before); a routed head also at most 980,000 B (so the router's 4,194,304 B always holds
-  a whole album beside them and never sheds one); a floor head (an 85,000 B body cap: the Mistral rows among them) keeps at most 4 earlier photos (fewer when the
+  a whole album beside them and never sheds one); a floor head (an 85,000 B body cap: a few Mistral rows among them) keeps at most 4 earlier photos (fewer when the
   setting is lower) and at most
   `tx::kFloorPhotosMax` (10, 60,000 B of its cap: the album of ten it took before) with the album, so an album of nine
   leaves one earlier photo in view in its own turn. A request where no photo can go by

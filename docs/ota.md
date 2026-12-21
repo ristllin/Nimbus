@@ -306,13 +306,13 @@ engine line the hold guards against moving onto.
 - **Only a move onto the line is held**: from v6.0.0 on, a device already running
   the hold's line is not held, so a device on the new engine takes later releases
   of it by itself whatever its model. A missing or malformed `holdLine` holds.
-- **v6.0.0** holds every model but Claude Sonnet 5.5 (`claude-sonnet-5-5` and its
-  dated ids): a v5.2.x device installs it by itself only when every model that
-  counts is Sonnet 5.5. Claude Sonnet 5 (used when no model was picked), Haiku,
+- **Every new-engine release (v6.0.0 and later)** holds every model but Claude Sonnet 5.5
+  (`claude-sonnet-5-5` and its dated ids): a v5.2.x device installs it by itself only
+  when every model that counts is Sonnet 5.5. Claude Sonnet 5 (used when no model was picked), Haiku,
   OpenAI, Mistral, Z.ai, a Cumulo router key or a custom endpoint holds it. The
   v5.9.0 candidate predates `holdLine` and is held the same way: install by hand.
 - **Older firmware**: a device before v5.2.0 does not read the hold and installs
-  v6.0.0 by itself when automatic updates are on, whatever its model.
+  the latest version by itself when automatic updates are on, whatever its model.
 
 ## How a hold is made
 <!-- pack: exclude -->
@@ -539,16 +539,16 @@ Orchestrator mode first.
 ## Going back to the earlier engine
 
 Since v6.0.0 the new engine is the stable release, and v5.2.1 is the last over-the-air release
-of the earlier engine. A device that stays on v5.2.x keeps working as it is and is offered v6.0.0
-as its update.
+of the earlier engine. A device that stays on v5.2.x keeps working as it is and is offered the
+latest version as its update.
 
 **The way back after v6.0.0 is a cable.** Over the air a device installs only a newer release,
 and no earlier-engine release is newer than v6.0.0. `/update back` first checks (send it again a
 minute later), then answers "There's no earlier version to go back to over Wi-Fi (you're on
-v6.0.0). (ref U08)". The way back is a cable: turn automatic updates off (or the device installs
-v6.0.0 again by itself after the restart), then install the v5.2.1 image of the device's type over
+v6.1.0). (ref U08)", with the version it runs. The way back is a cable: turn automatic updates off (or
+the device installs the latest version again by itself after the restart), then install the v5.2.1 image of the device's type over
 USB ("The cable way back, step by step" below). The web flasher installs the latest version,
-v6.0.0, not v5.2.1, and starts the settings over.
+not v5.2.1, and starts the settings over.
 
 v5.2.1 keeps two known defects that v6.0.0 cures, and no v5.2.x release follows to fix them: do
 not use Format Card on it (format the card on a computer), and it can rarely restart by itself

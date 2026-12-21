@@ -2,7 +2,7 @@
 
 Each web page setting has a class:
 
-- **Open**: looks and comfort, also from a routine.
+- **Open**: looks and comfort, also from a reminder or a wake-up.
 - **Your message**: only when you ask in a message you write.
 - **You confirm**: money; only your typed `/budget confirm` applies it.
 - **Not from the chat**: keys, people, safety, updates, erasing, routing.
@@ -12,8 +12,8 @@ A group or anyone else changes nothing. Changes are told to you and listed on th
 ## Every setting
 <!-- pack: exclude -->
 
-The classes in full. **Open**: the owner's chat changes it at once, also a routine he set up and a turn that read a
-web page or a file. **Your message**: at once, only in a message the owner writes (no routine, reminder, sub-agent
+The classes in full. **Open**: the owner's chat changes it at once, also a reminder or a wake-up (never a routine) and
+a turn that read a web page or a file. **Your message**: at once, only in a message the owner writes (no routine, reminder, sub-agent
 report or turn after outside content); a spending figure never from a voice note or without the owner's chat. **You
 confirm**: money; a tightening (a new or lower cap, a shorter turn limit) applies at once, anything else (a raise, a
 removal, every price change) is the device's own proposal in the owner's chat, applied only by his typed `/budget
