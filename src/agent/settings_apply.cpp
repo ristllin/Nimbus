@@ -217,6 +217,9 @@ bool setMoney(Id id, const std::string& key, const Value& v, std::string& err, b
     case Id::Rates:
       return os::parseProviderRates(v.s, prov, in, out, calls) && store::setProviderRates(str(prov), in, out, calls);
     case Id::ModelRate: return setModelRate(key, v, err);
+    // A provider's dollar limit is never stored here: every change is /budget <provider>'s plan, which the owner
+    // confirms (the table proposes it: no value in force is read, so it is never a tightening).
+    case Id::ProviderLimit: return false;
     case Id::SpendFigure:
       if (key == "dailyWarn") return spend::setDailyWarnMicro((uint64_t)v.i * 10000ULL);
       if (key == "spendCeil") return spend::setLimitMicro((uint64_t)v.i * 10000ULL);
