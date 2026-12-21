@@ -37,11 +37,11 @@ enum class Kind : uint8_t { Int = 0, Bool, Choice, Text, Param };
 // A Text value's own rule, beyond its length (portable ones run here, the device's in its setter).
 enum class Check : uint8_t {
   None = 0,
+  DevName,     // identity::sanitizeName keeps it as it is (blank: the next boot names the device)
   Tz,          // posixTzError (blank = UTC)
   DayStart,    // day::parseStart (blank = 04:00)
   Theme,       // a slug of themeList()
   Priority,    // provider slugs, comma separated: cleaned by priorityList
-  Fallbacks,   // a v1 rule set parseFallbackRules reads
   ModelRate,   // "prov:microIn:microOut:model" (mrate) or the cache form (mrate2): parseModelRateField
   Rates,       // "prov:centsPerMIn:centsPerMOut:centsPerKCalls" (rates): parseProviderRates
   ProviderCents,   // "prov:cents" (a provider's dollar limit): parseProviderCents
@@ -50,17 +50,17 @@ enum class Check : uint8_t {
 };
 
 // A Confirm row: which change is a tightening (applied at once). Every: none is. Lower: a lower non-zero value, or
-// setting one where 0 (none) was. Higher: a higher value, or setting one where 0 was.
-enum class Tighten : uint8_t { Every = 0, Lower, Higher };
+// setting one where 0 (none) was.
+enum class Tighten : uint8_t { Every = 0, Lower };
 
 // The writer's index (one store setter each; src/agent/settings_apply.cpp). A row group shares one id when its
-// setter takes the key (the e2 settings, the params, the loop caps, the spend figures, the model picks).
+// setter takes the key (the e2 settings, the params, the spend figures, the model picks).
 enum class Id : uint8_t {
   Profile = 0, ClockSync, ScrFlip, SaverMin, LbRing, LbSaver, Param, ParamClear, RevertOverrides,
   SfxVol, SfxLvlN, SfxLvlO, SfxTheme, Theme,
   DevName, DevTz, DayStart, SleepOvr, BrightOvr, TtsOn, TtsVoice, TtsProv, SttProv, HeadModel, SubModel, SubPrio,
-  MidFail, OrchTrace, LoopRounds, E2Setting, CustModel, Fallbacks, CapProbe, CapProbeH,
-  SpendFigure, ProviderLimit, Rates, ModelRate, LoopCap, LoopDeadline,
+  MidFail, OrchTrace, LoopRounds, E2Setting, CustModel, CapProbe, CapProbeH,
+  SpendFigure, ProviderLimit, Rates, ModelRate, LoopDeadline,
   Count
 };
 
@@ -85,7 +85,7 @@ struct Row {
 
 // Why a key is the web page's only (the refusal's reason; docs/settings-classes.md words them for the owner).
 enum class Why : uint8_t { Keys = 0, People, Directive, Routing, Security, Moderation, Updates, Erase, Battery, Hardware,
-                           Mode, NoEffect, Count };
+                           Mode, NoEffect, NoPage, Count };
 struct NeverRow {
   const char* key;
   Why why;

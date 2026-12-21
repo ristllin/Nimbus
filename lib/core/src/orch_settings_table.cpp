@@ -8,9 +8,9 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "nimbus/device_identity.h"      // identity::sanitizeName
 #include "nimbus/orch/day_start.h"        // day::parseStart, day::kSettingKey
 #include "nimbus/orch/device_actions.h"   // isProtectedConfigKey: the credential backstop
-#include "nimbus/orch/fallback_rules.h"   // parseFallbackRules
 #include "nimbus/orch/model_ledger.h"     // parseModelRateField
 #include "nimbus/orch/posix_tz.h"         // posixTzError, kDevTzMax
 #include "nimbus/orch/provider_slots.h"   // isProviderSlug
@@ -61,7 +61,7 @@ const Row kRows[] = {
     {"sfxTheme", nullptr, "pulse", 0, 0, Id::SfxTheme, K::Choice, C::Open, Ck::None, T::Every, 0},
     {"theme", nullptr, nullptr, 1, 16, Id::Theme, K::Text, C::Open, Ck::Theme, T::Every, 0},
     // ---- Attended: the owner writing now ----
-    {"devName", nullptr, nullptr, 0, 24, Id::DevName, K::Text, C::Attended, Ck::None, T::Every, 0},
+    {"devName", nullptr, nullptr, 0, 24, Id::DevName, K::Text, C::Attended, Ck::DevName, T::Every, 0},
     {"devTz", nullptr, nullptr, 0, (int32_t)kDevTzMax, Id::DevTz, K::Text, C::Attended, Ck::Tz, T::Every, 0},
     {day::kSettingKey, "dayStart", nullptr, 0, 5, Id::DayStart, K::Text, C::Attended, Ck::DayStart, T::Every, 0},
     {"sleepOvr", nullptr, nullptr, 0, 1, Id::SleepOvr, K::Bool, C::Attended, Ck::None, T::Every, kRisk},
@@ -88,7 +88,6 @@ const Row kRows[] = {
     {tx::kSettingPhotosInView, "photosInView", nullptr, tx::kPhotosInViewMin, tx::kPhotosInViewMax, Id::E2Setting,
      K::Int, C::Attended, Ck::None, T::Every, 0},
     {"custModel", nullptr, nullptr, 0, 64, Id::CustModel, K::Text, C::Attended, Ck::None, T::Every, 0},
-    {"fallbacks", nullptr, nullptr, 1, 4000, Id::Fallbacks, K::Text, C::Attended, Ck::Fallbacks, T::Every, 0},
     {"capProbe", nullptr, "off|passive|active", 0, 2, Id::CapProbe, K::Choice, C::Attended, Ck::None, T::Every, 0},
     {"capProbeH", nullptr, nullptr, 1, 168, Id::CapProbeH, K::Int, C::Attended, Ck::None, T::Every, 0},
     {"dailyWarn", nullptr, nullptr, 0, kCentsMax, Id::SpendFigure, K::Int, C::Attended, Ck::None, T::Every, kMoney},
@@ -98,12 +97,6 @@ const Row kRows[] = {
     {"rates", nullptr, nullptr, 7, 64, Id::Rates, K::Text, C::Confirm, Ck::Rates, T::Every, kMoney},
     {"mrate", nullptr, nullptr, 7, 160, Id::ModelRate, K::Text, C::Confirm, Ck::ModelRate, T::Every, kMoney},
     {"mrate2", nullptr, nullptr, 13, 160, Id::ModelRate, K::Text, C::Confirm, Ck::ModelRate, T::Every, kMoney},
-    {"loopMaxCnt", nullptr, nullptr, 0, 1000, Id::LoopCap, K::Int, C::Confirm, Ck::None, T::Lower, kMoney},
-    {"loopMinIvl", nullptr, nullptr, 0, 86400, Id::LoopCap, K::Int, C::Confirm, Ck::None, T::Higher, kMoney},
-    {"loopFires", nullptr, nullptr, 0, 100000, Id::LoopCap, K::Int, C::Confirm, Ck::None, T::Lower, kMoney},
-    {"loopTokens", nullptr, nullptr, 0, 100000000, Id::LoopCap, K::Int, C::Confirm, Ck::None, T::Lower, kMoney},
-    {"loopDevTok", nullptr, nullptr, 0, 100000000, Id::LoopCap, K::Int, C::Confirm, Ck::None, T::Lower, kMoney},
-    {"loopDevFir", nullptr, nullptr, 0, 100000, Id::LoopCap, K::Int, C::Confirm, Ck::None, T::Lower, kMoney},
     {"loopDeadline", nullptr, nullptr, 30, 3600, Id::LoopDeadline, K::Int, C::Confirm, Ck::None, T::Lower, kMoney},
 };
 
@@ -127,6 +120,10 @@ const NeverRow kNever[] = {
     {"max_context_bytes", Why::NoEffect},
     {"tgToken", Why::Keys}, {"clr_tgToken", Why::Keys},
     {"tgAllow", Why::People},
+    // No control on the owner's page (the device's API takes them): the assistant may not change what the owner
+    // cannot see.
+    {"loopMaxCnt", Why::NoPage}, {"loopMinIvl", Why::NoPage}, {"loopFires", Why::NoPage}, {"loopTokens", Why::NoPage},
+    {"loopDevTok", Why::NoPage}, {"loopDevFir", Why::NoPage}, {"fallbacks", Why::NoPage},
     {"convReset", Why::Erase}, {"clearConv", Why::Erase}, {"clearMem", Why::Erase},
 };
 
@@ -212,11 +209,6 @@ bool printable(const std::string& s) {
   return true;
 }
 
-bool fallbacksRead(const std::string& s) {
-  FallbackRuleSet rs;
-  return parseFallbackRules(s, rs) > 0;
-}
-
 bool modelRateRead(const std::string& key, const std::string& s) {
   ModelRateField f;
   return parseModelRateField(s, f, key == "mrate2") && pricedProvider(f.prov);
@@ -229,11 +221,11 @@ bool checkText(const Row& r, const std::string& key, std::string& s) {
   uint64_t cents = 0;
   uint16_t minutes = 0;
   switch (r.check) {
+    case Ck::DevName:       return identity::sanitizeName(s) == s;
     case Ck::Tz:            return posixTzError(s).empty();
     case Ck::DayStart:      return s.empty() || day::parseStart(s.c_str(), minutes) == nullptr;
     case Ck::Theme:         return themeAt(themeIndexOf(s)) == s;
     case Ck::Priority:      s = priorityList(s); return !s.empty();
-    case Ck::Fallbacks:     return fallbacksRead(s);
     case Ck::ModelRate:     return modelRateRead(key, s);
     case Ck::Rates:         return parseProviderRates(s, prov, a, b, c);
     case Ck::ProviderCents: return parseProviderCents(s, prov, cents);
@@ -243,9 +235,7 @@ bool checkText(const Row& r, const std::string& key, std::string& s) {
 
 Fault textValue(const Row& r, const std::string& key, const std::string& text, Value& out) {
   if (text.size() > (size_t)r.max || text.size() < (size_t)r.min) return Fault::Length;
-  // A rule set is JSON the page's text box may lay out over lines; its parser is the check. Every other text is one
-  // printable line.
-  if (r.check != Ck::Fallbacks && !printable(text)) return Fault::Text;
+  if (!printable(text)) return Fault::Text;
   std::string s = text;
   if (!checkText(r, key, s)) return Fault::Check;
   out.s = s;
@@ -384,9 +374,8 @@ bool parseProviderCents(const std::string& text, std::string& prov, uint64_t& ce
 bool loosens(const Row& r, const Value& now, const Value& next) {
   if (r.cls != C::Confirm || sameValue(r, now, next)) return false;
   switch (r.tighten) {
-    case T::Lower:  return next.i == 0 || (now.i != 0 && next.i > now.i);
-    case T::Higher: return next.i == 0 || (now.i != 0 && next.i < now.i);
-    default:        return true;   // Every
+    case T::Lower: return next.i == 0 || (now.i != 0 && next.i > now.i);
+    default:       return true;   // Every
   }
 }
 

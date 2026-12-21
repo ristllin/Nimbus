@@ -94,10 +94,10 @@ static std::string fitting(const Row& r, bool high = false) {
   }
   static const std::map<Check, std::string> kText = {
       {Check::None, "desk one"},
+      {Check::DevName, "Desk one"},
       {Check::Tz, "GMT0BST,M3.5.0/1,M10.5.0/2"},
       {Check::DayStart, "05:00"},
       {Check::Priority, "openai,mistral"},
-      {Check::Fallbacks, R"({"version":1,"rules":[{"id":"a","enabled":true,"match":{},"to":[{"provider":"mistral"}]}]})"},
       {Check::Rates, "openai:1:2:3"},
       {Check::ProviderCents, "openai:500"},
       {Check::ModelPick, "gpt-x"},
@@ -106,7 +106,7 @@ static std::string fitting(const Row& r, bool high = false) {
   if (r.check == Check::ModelRate)
     return std::string("\"") + (std::strcmp(r.key, "mrate2") == 0 ? "openai:1:2:3:4:5:gpt-x" : "openai:1:2:gpt-x") + "\"";
   std::string t = kText.at(r.check);
-  if (high && r.check == Check::None) t = "desk two";
+  if (high && (r.check == Check::None || r.check == Check::DevName)) t = r.check == Check::None ? "desk two" : "Desk two";
   if (high && r.check == Check::ProviderCents) t = "openai:900";
   if (high && r.check == Check::Rates) t = "openai:1:2:4";
   std::string esc;
@@ -243,7 +243,7 @@ static void test_a_value_that_does_not_fit_refuses_the_whole_action() {
     if (r->kind == Kind::Text) {
       bad.push_back("7");
       bad.push_back("\"" + std::string(r->max + 1, 'a') + "\"");
-      if (r->check != Check::Fallbacks) bad.push_back("\"a\\nb\"");
+      bad.push_back("\"a\\nb\"");
     } else {
       bad.push_back("\"\"");
       if (r->kind != Kind::Choice) bad.push_back(std::to_string((long long)hi + 1));
@@ -322,10 +322,10 @@ static void test_every_row_obeys_its_class_for_every_caller() {
 // Each You-confirm direction: a tightening applies at once, anything else waits for the owner.
 static void test_a_confirm_row_tightens_at_once_and_proposes_a_loosening() {
   const Row* ceil = find("spendCeil");
-  const Row* ivl = find("loopMinIvl");
+  const Row* deadline = find("loopDeadline");
   const Row* price = find("rates");
   TEST_ASSERT_NOT_NULL(ceil);
-  TEST_ASSERT_NOT_NULL(ivl);
+  TEST_ASSERT_NOT_NULL(deadline);
   TEST_ASSERT_NOT_NULL(price);
   auto v = [](int32_t i) { Value x; x.i = i; return x; };
   TEST_ASSERT_FALSE(loosens(*ceil, v(500), v(200)));   // lower: tighter
@@ -333,10 +333,8 @@ static void test_a_confirm_row_tightens_at_once_and_proposes_a_loosening() {
   TEST_ASSERT_TRUE(loosens(*ceil, v(500), v(0)));      // removed
   TEST_ASSERT_FALSE(loosens(*ceil, v(0), v(500)));     // a cap where there was none
   TEST_ASSERT_FALSE(loosens(*ceil, v(500), v(500)));   // unchanged
-  TEST_ASSERT_FALSE(loosens(*ivl, v(60), v(600)));     // a longer interval: tighter
-  TEST_ASSERT_TRUE(loosens(*ivl, v(600), v(60)));
-  TEST_ASSERT_TRUE(loosens(*ivl, v(600), v(0)));
-  TEST_ASSERT_FALSE(loosens(*ivl, v(0), v(60)));
+  TEST_ASSERT_FALSE(loosens(*deadline, v(600), v(60)));   // a shorter turn: tighter
+  TEST_ASSERT_TRUE(loosens(*deadline, v(60), v(600)));
   Value a, b;
   a.s = "openai:1:2:3";
   b.s = "openai:1:1:3";
@@ -483,11 +481,13 @@ static void test_the_page_text_reads_by_the_same_rows() {
   TEST_ASSERT_EQUAL(int(Fault::Check), int(fromText(*day, "day_starts", "25:00", v)));
   const Row* theme = find("theme");
   TEST_ASSERT_EQUAL(int(Fault::Check), int(fromText(*theme, "theme", "nosuchtheme", v)));
-  const Row* fb = find("fallbacks");
-  TEST_ASSERT_EQUAL(int(Fault::Check), int(fromText(*fb, "fallbacks", "{\"version\":1,\"rules\":[]}", v)));
   const Row* name = find("devName");
   TEST_ASSERT_EQUAL(int(Fault::None), int(fromText(*name, "devName", "", v)));   // clears the name
   TEST_ASSERT_EQUAL(int(Fault::Text), int(fromText(*name, "devName", "desk\x01", v)));
+  // The name is the one the device would store (identity::sanitizeName), never cleaned behind the owner's back.
+  for (const char* bad : {"desk  two", " desk", "desk!", "desk/two"})
+    TEST_ASSERT_EQUAL_MESSAGE(int(Fault::Check), int(fromText(*name, "devName", bad, v)), bad);
+  TEST_ASSERT_EQUAL(int(Fault::None), int(fromText(*name, "devName", "Desk-2 b_c", v)));
 }
 
 // The sub-agent order keeps known providers once each, in order, whatever the model echoes.

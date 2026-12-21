@@ -1,0 +1,209 @@
+"""The settings table and the web page agree (lane E2-SET1, v6.1.0 T1, item B).
+
+Read from the sources, both ways:
+  - every field a settings handler of the owner's page takes (POST /api/orch's applyOrchField, POST /api/config,
+    the ring and attention params p_<n> and clr_<n>, the engine-2 settings e2_*, PUT /api/mem/config, POST
+    /api/fallbacks) has a row in lib/core/src/orch_settings_table.cpp: a row the assistant may change (kRows) or a
+    web-page-only one (kNever); a credential field ("...Key", its clr_ form) is refused by the table's credential
+    backstop (isProtectedConfigKey, pinned by test/test_settings_table). So a new setting cannot ship unclassed.
+  - every row the assistant may change is a field of the page, and the page's own script posts it: what the assistant
+    can change, the owner can change on the page.
+Each check is counter-tested on a copy of the sources with one line removed or added.
+"""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+TABLE = ROOT / "lib" / "core" / "src" / "orch_settings_table.cpp"
+WEBUI = ROOT / "src" / "net" / "webui.cpp"
+WEB_MEMORY = ROOT / "src" / "net" / "web_memory.cpp"
+BUDGET_H = ROOT / "lib" / "core" / "include" / "nimbus" / "orch" / "tx" / "budget.h"
+DAY_H = ROOT / "lib" / "core" / "include" / "nimbus" / "orch" / "day_start.h"
+PROFILE_H = ROOT / "lib" / "core" / "include" / "nimbus" / "profile.h"
+E2_ROWS_H = ROOT / "lib" / "core" / "include" / "nimbus" / "orch" / "e2_settings_rows.h"
+# A field the page posts in a newer form only: the older one stays a row (the same writer, the same check).
+OLDER_FORM = {"mrate": "mrate2"}
+UI_DIR = ROOT / "include" / "web"
+
+
+def _block(src: str, start: str, end: str) -> str:
+    i = src.index(start)
+    return src[i : src.index(end, i + len(start))]
+
+
+def _constants(text: str) -> dict[str, str]:
+    """`name` -> its string value for every `constexpr char name[] = "..."` of a header."""
+    return dict(re.findall(r'constexpr char (\w+)\[\] = "([^"]*)"', text))
+
+
+def _resolve(token: str, consts: dict[str, str]) -> str:
+    token = token.strip()
+    if token.startswith('"'):
+        return token.strip('"')
+    name = token.split("::")[-1]
+    assert name in consts, f"the table names {token}, which no header defines"
+    return consts[name]
+
+
+def table_rows(table: str, consts: dict[str, str]) -> list[dict]:
+    """kRows: key, alias, class, prefix flag."""
+    body = _block(table, "const Row kRows[] = {", "\n};")
+    rows = []
+    for m in re.finditer(r"\{\s*([^,{}]+?),\s*([^,{}]+?),\s*([^{}]*?)\}", body, re.S):
+        if "Id::" not in m.group(3):
+            continue
+        rest = m.group(3)
+        rows.append(
+            {
+                "key": _resolve(m.group(1), consts),
+                "alias": None if m.group(2).strip() == "nullptr" else _resolve(m.group(2), consts),
+                "cls": re.search(r"C::(\w+)", rest).group(1),
+                "prefix": "kPrefix" in rest,
+            }
+        )
+    return rows
+
+
+def never_keys(table: str) -> set[str]:
+    body = _block(table, "const NeverRow kNever[] = {", "\n};")
+    return set(re.findall(r'\{"([^"]+)", Why::\w+\}', body))
+
+
+def param_count(profile: str) -> int:
+    body = _block(profile, "enum class Param : uint8_t {", "COUNT")
+    return len(re.findall(r"^\s*([A-Z]\w*)\s*(?:=\s*0)?,", body, re.M))
+
+
+def web_fields(webui: str, web_memory: str, consts: dict[str, str], params: int) -> set[str]:
+    """Every field name the page's settings handlers take."""
+    orch = _block(webui, "static bool applyOrchField(", "\n// ---- routes")
+    fields = set(re.findall(r'\bn == "(\w+)"', orch))
+    for prefix in re.findall(r'String\("(\w+_)"\)\s*\+\s*p\b', orch):
+        fields.add(prefix)   # a model pick per provider: orchM_<slug>, subM_<slug>
+    if 'n.startsWith("e2_")' in orch:
+        fields |= {v for k, v in consts.items() if k.startswith("kSetting") and v.startswith("e2_")}
+    config = _block(webui, 's_server.on("/api/config", HTTP_POST', "s_server.on(")
+    fields |= set(re.findall(r'hasParam\("(\w+)", true\)', config))
+    if "day::kSettingKey" in config:
+        fields.add(consts["kSettingKey"])
+    param = _block(webui, "static bool applyParam(", "\n}\n")
+    fields |= {f"p_{i}" for i in range(params)} | {f"clr_{i}" for i in range(params)}
+    fields |= set(re.findall(r'name == "(\w+)"', param))
+    put = _block(web_memory, "void handleConfigPut(", "\n}\n")
+    fields |= set(re.findall(r'hasParam\("(\w+)", true\)', put))
+    if 's_server.on("/api/fallbacks", HTTP_POST' in webui:
+        fields.add("fallbacks")
+    return fields
+
+
+def credential(field: str) -> bool:
+    return field.lower().endswith("key")
+
+
+def unclassed(fields: set[str], rows: list[dict], never: set[str]) -> list[str]:
+    named = {r["key"] for r in rows} | {r["alias"] for r in rows if r["alias"]}
+    prefixes = [r["key"] for r in rows if r["prefix"]]
+    out = []
+    for f in sorted(fields):
+        if f in named or f in never or credential(f):
+            continue
+        if any(f.startswith(p) and f != p for p in prefixes) or f in prefixes:
+            continue
+        out.append(f)
+    return out
+
+
+def posted(key: str, page: str, e2_rows: set[str]) -> bool:
+    """Whether the page's script posts `key`: by name (an element id, a body key, a quoted prefix), or as one of
+    the rows the page draws from the device's state (a ring param 'p_'+key, an engine-2 setting row)."""
+    if re.fullmatch(r"p_\d+", key):
+        return "['p_'+p.key]" in page
+    if key in e2_rows:
+        return "data-e2=1" in page
+    key = OLDER_FORM.get(key, key)
+    name = re.escape(key)
+    return bool(re.search(r"\bid=" + name + r"\b|['\"]" + name + r"|\b" + name + r"\s*:", page))
+
+
+def missing_on_page(fields: set[str], rows: list[dict], page: str, e2_rows: set[str] = frozenset()) -> list[str]:
+    """Rows the assistant may change that the page's handlers do not take, or its script never posts."""
+    out = []
+    for r in rows:
+        key = r["key"]
+        taken = key in fields or (r["prefix"] and any(f.startswith(key) for f in fields))
+        if not taken or not posted(key, page, e2_rows):
+            out.append(key)
+    return out
+
+
+def _sources() -> dict[str, str]:
+    return {
+        "table": TABLE.read_text(encoding="utf-8"),
+        "webui": WEBUI.read_text(encoding="utf-8"),
+        "web_memory": WEB_MEMORY.read_text(encoding="utf-8"),
+        "consts": BUDGET_H.read_text(encoding="utf-8") + DAY_H.read_text(encoding="utf-8"),
+        "profile": PROFILE_H.read_text(encoding="utf-8"),
+        "e2_rows": E2_ROWS_H.read_text(encoding="utf-8"),
+        "page": "".join(p.read_text(encoding="utf-8") for p in sorted(UI_DIR.glob("ui_*.h"))),
+    }
+
+
+def _check(src: dict[str, str]) -> tuple[list[str], list[str]]:
+    consts = _constants(src["consts"])
+    rows = table_rows(src["table"], consts)
+    never = never_keys(src["table"])
+    fields = web_fields(src["webui"], src["web_memory"], consts, param_count(src["profile"]))
+    e2_rows = {consts[n] for n in re.findall(r"row\(tx::(kSetting\w+)", src["e2_rows"])}
+    return unclassed(fields, rows, never), missing_on_page(fields, rows, src["page"], e2_rows)
+
+
+def test_the_reader_finds_the_table_and_the_page():
+    src = _sources()
+    consts = _constants(src["consts"])
+    rows = table_rows(src["table"], consts)
+    fields = web_fields(src["webui"], src["web_memory"], consts, param_count(src["profile"]))
+    assert len(rows) > 50, len(rows)
+    assert len(never_keys(src["table"])) > 40
+    assert param_count(src["profile"]) == 12
+    for f in ("sfxVol", "dailyWarn", "devTz", "p_11", "clr_0", "e2_cache_min", "max_vectors", "fallbacks", "orchM_"):
+        assert f in fields, f
+
+
+def test_every_page_field_has_a_class():
+    unclassed_fields, _ = _check(_sources())
+    assert unclassed_fields == [], f"fields of the owner's page with no row in the settings table: {unclassed_fields}"
+
+
+def test_every_setting_the_assistant_may_change_is_on_the_page():
+    _, missing = _check(_sources())
+    assert missing == [], f"rows the assistant may change that the owner's page does not take or post: {missing}"
+
+
+def test_a_new_page_field_with_no_row_fails():
+    src = _sources()
+    src["webui"] = src["webui"].replace(
+        '  if (n == "loopRescap")', '  if (n == "brandNewKnob") { return true; }\n  if (n == "loopRescap")', 1
+    )
+    src["web_memory"] = src["web_memory"].replace(
+        'if (r->hasParam("mmr_lambda", true))', 'if (r->hasParam("brandNewMem", true)) {}\n    if (r->hasParam("mmr_lambda", true))', 1
+    )
+    unclassed_fields, _ = _check(src)
+    assert unclassed_fields == ["brandNewKnob", "brandNewMem"]
+
+
+def test_a_row_the_page_does_not_take_fails():
+    src = _sources()
+    src["webui"] = src["webui"].replace('if (n == "capProbeH")', 'if (n == "capProbeHGone")', 1)
+    src["page"] = src["page"].replace("sfxLvlO", "sfxLvlGone")
+    _, missing = _check(src)
+    assert "capProbeH" in missing and "sfxLvlO" in missing, missing
+
+
+def test_a_removed_web_page_only_row_fails():
+    src = _sources()
+    src["table"] = src["table"].replace('{"tlsVerify", Why::Security}, ', "", 1)
+    unclassed_fields, _ = _check(src)
+    assert unclassed_fields == ["tlsVerify"]
