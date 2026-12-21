@@ -1196,13 +1196,20 @@ namespace {
 
 // E2-NTC1: every device line a binding sends is recorded as it went (the one choke, ChatBinding::sendDevice and
 // deliverRecorded). The binding is busy meanwhile, so recordNotice keeps the chat due (no append mid-turn).
-void recordSentLine(const std::string& chat, const std::string& line, bool outside) {
-  recordNotice(String(chat.c_str()), String(line.c_str()), "", outside);
+void recordSentLine(const std::string& chat, const std::string& line, bool outside, const char* tag) {
+  recordNotice(String(chat.c_str()), String(line.c_str()), tag, outside);
+}
+// Lane E2-FIX610: the chat's stored rows show a pause's line of the last hour (a restart, or another chat's turn,
+// emptied the binding's breaker since).
+bool pauseToldBefore(const std::string& chat) {
+  PsramFirstScope psram;
+  return plain::noticeSentWithin(noticeRows(chat), plain::kNoticePauseTag, noticeNow(), nimbus::orch::kSpendRateWindowMs / 1000);
 }
 // A binding's channel: one part to the chat, and what it sends of its own recorded as it went.
 void channelDeps(plain::ChatBindingDeps& d) {
   d.sendPart = sendOnePart;
   d.recordLine = recordSentLine;
+  d.pauseTold = pauseToldBefore;
 }
 
 plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {

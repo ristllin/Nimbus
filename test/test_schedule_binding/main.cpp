@@ -746,7 +746,92 @@ void test_a_paused_breaker_holds_a_wakeup_turn() {
   const orch::FireOutcome o = dev.fire(idIn(w));
   TEST_ASSERT_TRUE(o.deferred);
   TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
-  TEST_ASSERT_TRUE(dev.binding->breaker().paused());
+  TEST_ASSERT_TRUE(dev.binding->breaker().why(dev.ms) == orch::BreakerTrip::SpendRate);
+}
+
+// Lane E2-FIX610: one pass of the loops tick over the table, by its own functions (src/agent/loops_subsystem.cpp
+// checkDue and nimbusd hosted_loops.h tick: the due entry with the oldest slot, claimed, fired; a deferred fire gives its
+// claim back and comes again after retryAfterSec; a one-shot that fired is gone). Returns the entry whose turn ran.
+std::string tickOnce(Device& dev, orch::DeviceCounters& dc) {
+  const orch::LoopCaps caps;
+  const uint64_t now = dev.platform.nowEpoch();
+  std::vector<orch::LoopRecord>& t = dev.host.loops;
+  orch::rollDeviceDayIfNeeded(dc, caps, (uint32_t)(now / 86400), now, true);
+  orch::LoopRecord* due = nullptr;
+  for (orch::LoopRecord& l : t)
+    if (orch::evaluate(l, dc, caps, now, true, true) == orch::FireDecision::Fire && (!due || l.nextRun < due->nextRun)) due = &l;
+  if (!due) return std::string();
+  const std::string id = due->id;
+  const orch::FireClaim before = orch::claimSnapshot(*due, dc);
+  orch::claimFire(*due, dc, now, dev.host.nextRun(*due, now));
+  const orch::FireOutcome o = dev.fire(id);
+  auto it = t.begin();
+  while (it != t.end() && it->id != id) ++it;
+  TEST_ASSERT_TRUE(it != t.end());
+  if (!orch::fireWasAttempted(o)) {
+    orch::undoClaim(*it, dc, before);
+    it->nextRun = now + o.retryAfterSec;
+    return std::string();
+  }
+  TEST_ASSERT_TRUE_MESSAGE(o.ok, o.error.c_str());
+  if (orch::onceAfterFire(*it, o) == orch::OnceAfterFire::Retire) t.erase(it);
+  return id;
+}
+
+// Follow-ups held through a long pause are kept. When it ends each goes at its own next try (every five minutes), one a
+// tick, so never two at once, and all of them never so many that the chat pauses again (the window starts as full as a
+// release may leave it); an owner's reminder due meanwhile goes at once as its text.
+void test_fix610_held_follow_ups_go_one_by_one_after_the_pause_and_none_is_lost() {
+  Device dev;
+  dev.wakeTools();
+  dev.boot();
+  const uint64_t cap = dev.binding->breaker().spendCap();
+  for (int i = 0; i < orch::kTurnRateReleaseTurns; ++i) {   // the window as full as a release leaves it
+    TEST_ASSERT_TRUE(dev.binding->breaker().admit(false, dev.ms).run);
+  }
+  dev.binding->breaker().spent(false, cap + 1, dev.ms);
+  std::vector<std::string> made;
+  for (const char* at : {"12:05", "12:03", "12:09"}) {
+    const orch::ToolResult w =
+        call(dev.host, std::string(R"({"op":"create","kind":"wakeup","when":"2026-11-17 )") + at + R"(","text":"look again"})");
+    TEST_ASSERT_TRUE_MESSAGE(w.success, w.error.c_str());
+    made.push_back(idIn(w));
+    dev.model.push(sp::say("Looked."));
+  }
+  const orch::ToolResult r =
+      call(dev.host, R"({"op":"create","kind":"reminder","when":"2026-11-17 12:20","text":"water the plants"})", /*owner=*/true);
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  const std::string reminder = idIn(r);
+  TEST_ASSERT_EQUAL(4, (int)dev.host.loops.size());
+  orch::DeviceCounters dc;
+  std::vector<std::pair<std::string, uint32_t>> ran;
+  uint32_t reminderAt = 0;
+  for (; dev.ms < 90 * 60000u; dev.ms += 20000) {
+    const uint32_t at = dev.ms;
+    const std::string id = tickOnce(dev, dc);
+    if (id == reminder) reminderAt = at;
+    else if (!id.empty()) ran.push_back({id, at});
+    if (at > 61 * 60000u) TEST_ASSERT_TRUE_MESSAGE(dev.binding->breaker().why(dev.ms) == orch::BreakerTrip::None, "paused again");
+  }
+  TEST_ASSERT_TRUE_MESSAGE(reminderAt >= 20 * 60000u && reminderAt < 21 * 60000u, "the reminder waited");
+  TEST_ASSERT_EQUAL(3, (int)ran.size());
+  TEST_ASSERT_EQUAL(0, (int)dev.host.loops.size());
+  for (size_t i = 0; i < ran.size(); ++i) {
+    char msg[80];
+    std::snprintf(msg, sizeof msg, "follow-up %u ran at %u s", (unsigned)i, (unsigned)(ran[i].second / 1000));
+    TEST_MESSAGE(msg);
+    TEST_ASSERT_TRUE_MESSAGE(ran[i].second >= 60 * 60000u && ran[i].second < 67 * 60000u, msg);
+    if (i) TEST_ASSERT_TRUE_MESSAGE(ran[i].second - ran[i - 1].second >= 20000, msg);
+  }
+  for (const std::string& id : made) {
+    int n = 0;
+    for (const auto& x : ran) n += x.first == id ? 1 : 0;
+    TEST_ASSERT_EQUAL_MESSAGE(1, n, id.c_str());
+  }
+  int lines = 0;
+  for (const std::string& s : dev.sent) lines += has(s, "are paused for about") ? 1 : 0;
+  TEST_ASSERT_EQUAL(1, lines);
+  TEST_ASSERT_EQUAL(3, (int)dev.model.requests().size());
 }
 
 // Review of wave 2, item 4: the flash tier is for a device with no card at boot. A fitted card that is lost
@@ -1062,6 +1147,7 @@ int main(int, char**) {
   RUN_TEST(test_an_owner_reminder_whose_turn_fails_still_sends_its_text);
   RUN_TEST(test_in_quiet_hours_a_wakeup_waits_for_its_chat_and_a_reminder_sends_its_text);
   RUN_TEST(test_a_paused_breaker_holds_a_wakeup_turn);
+  RUN_TEST(test_fix610_held_follow_ups_go_one_by_one_after_the_pause_and_none_is_lost);
   RUN_TEST(test_a_lost_card_defers_the_routine_and_keeps_its_marks);
   RUN_TEST(test_flash_outbox_notes_go_once_the_card_is_back);
   RUN_TEST(test_a_long_held_note_is_rechecked_dropped_or_rewritten);

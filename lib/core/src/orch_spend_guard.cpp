@@ -6,6 +6,7 @@
 #include <cstring>
 #include <mutex>
 
+#include "nimbus/orch/caps.h"            // kLoopMaxCount
 #include "nimbus/orch/provider_caps.h"   // kSpendFigures (lane E2-SPD1)
 #include "nimbus/orch/connectors_wire.h"   // urlRoutableToProviderHead - the one private-host rule
 #include "nimbus/orch/seam_meter.h"        // kEstimateCharsPerToken, kImageEstimateChars
@@ -331,18 +332,44 @@ const char* breakerTripSlug(BreakerTrip t) {
   return "none";
 }
 
+// Follow-ups held through a pause wait in the schedule's table (kLoopMaxCount entries at most) and are fired one a
+// tick once it ends: all of them on top of what a release leaves in the window stay under the limit.
+static_assert(kTurnRateReleaseTurns + kLoopMaxCount < kTurnRateMaxTurns, "the held follow-ups would pause the chat again");
+
+BreakerTrip ChatBreaker::why(uint32_t atMs) const {
+  const bool holds = why_ == BreakerTrip::SpendRate  ? windowSpendMicro(atMs) > cap_ / 2
+                     : why_ == BreakerTrip::TurnRate ? windowTurns(atMs) > kTurnRateReleaseTurns
+                                                     : false;
+  return holds ? why_ : BreakerTrip::None;
+}
+
+uint32_t ChatBreaker::minutesLeft(uint32_t nowMs) const {
+  uint32_t m = 0;
+  while (why(nowMs + m * 60000u) != BreakerTrip::None) ++m;   // at 60 minutes both windows are empty
+  return m;
+}
+
+void ChatBreaker::settle(uint32_t nowMs) {
+  why_ = why(nowMs);
+  for (Bucket& b : spend_)
+    if ((uint32_t)(nowMs - b.atMs) >= kSpendRateWindowMs) b = Bucket{};
+  if (!windowTurns(nowMs)) nStarts_ = next_ = 0;
+}
+
 BreakerVerdict ChatBreaker::admit(bool person, uint32_t nowMs) {
   BreakerVerdict v;
+  settle(nowMs);
   if (person) return v;   // an owner's own messages never pause his chat (ruling 84 item 10)
-  if (!paused() && windowSpendMicro(nowMs) > cap_) why_ = BreakerTrip::SpendRate;
-  if (!paused() && windowTurns(nowMs) >= kTurnRateMaxTurns) why_ = BreakerTrip::TurnRate;
-  if (paused()) {
-    v.run = false;
-    v.why = why_;
-    v.lineDue = !lineSent_;
-    lineSent_ = true;
-    return v;
+  if (why_ == BreakerTrip::None) {
+    why_ = windowSpendMicro(nowMs) > cap_                ? BreakerTrip::SpendRate
+           : windowTurns(nowMs) >= kTurnRateMaxTurns ? BreakerTrip::TurnRate
+                                                     : BreakerTrip::None;
+    lineSent_ = false;
   }
+  v.why = why_;
+  v.run = why_ == BreakerTrip::None;
+  v.lineDue = !v.run && !lineSent_;
+  if (!v.run) return v;
   starts_[next_] = nowMs;
   next_ = (uint8_t)((next_ + 1) % kTurnRateMaxTurns);
   if (nStarts_ < kTurnRateMaxTurns) ++nStarts_;
@@ -351,18 +378,12 @@ BreakerVerdict ChatBreaker::admit(bool person, uint32_t nowMs) {
 
 void ChatBreaker::spent(bool person, uint64_t micro, uint32_t nowMs) {
   if (person || !micro) return;
-  Bucket& b = spend_[(nowMs / 60000u) % kBuckets];
-  if ((uint32_t)(nowMs - b.atMs) >= 60000u || b.micro == 0) b = Bucket{nowMs, 0};
-  b.micro = addSatMicro(b.micro, micro);
-}
-
-bool ChatBreaker::resume() {
-  const bool was = paused();
-  why_ = BreakerTrip::None;
-  lineSent_ = false;
-  nStarts_ = next_ = 0;
-  for (Bucket& b : spend_) b = Bucket{};
-  return was;
+  settle(nowMs);
+  if (!spend_[cur_].micro || (uint32_t)(nowMs - spend_[cur_].atMs) >= 60000u) {
+    cur_ = (uint8_t)((cur_ + 1) % kBuckets);   // the oldest, never one still in the hour (also where the clock wraps)
+    spend_[cur_] = Bucket{nowMs, 0};
+  }
+  spend_[cur_].micro = addSatMicro(spend_[cur_].micro, micro);
 }
 
 uint64_t ChatBreaker::windowSpendMicro(uint32_t nowMs) const {
@@ -379,17 +400,14 @@ uint8_t ChatBreaker::windowTurns(uint32_t nowMs) const {
   return n;
 }
 
-std::string breakerPausedText(BreakerTrip why, uint64_t capMicro) {
+std::string breakerPausedText(BreakerTrip why, uint64_t capMicro, uint32_t minutes) {
+  const std::string span = minutes > 1 ? std::to_string(minutes) + " minutes" : std::string("a minute");
   const std::string what = why == BreakerTrip::SpendRate
-                               ? "they cost more than " + formatUsd(capMicro) + " in the last hour"
-                               : "they started more than " + std::to_string((unsigned)kTurnRateMaxTurns) +
-                                     " times in 10 minutes";
-  return "The assistant paused your routines and the other things it does on its own in this chat because " + what +
-         ". Your own messages still get answers. Reply /resume to start them again.";
-}
-
-std::string breakerResumedText(bool wasPaused) {
-  return wasPaused ? "Done. Routines and automatic tasks in this chat run again." : "Nothing was paused in this chat.";
+                               ? "what it did here on its own cost more than " + formatUsd(capMicro) + " in the last hour"
+                               : "it started " + std::to_string((unsigned)kTurnRateMaxTurns) +
+                                     " times here on its own within 10 minutes";
+  return "The assistant's follow-ups in this chat are paused for about " + span + ": " + what +
+         ". Until they start again, reminders arrive as plain text and helpers' results without a summary.";
 }
 
 }  // namespace orch

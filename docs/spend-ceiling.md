@@ -259,6 +259,12 @@ Usage** and told to you in that chat; for a higher or removed cap the device sen
 what it pauses or resumes, the 2-minute window). The monthly ceiling is turned off only on the web page. The assistant
 reads the figures, today's and the month's totals and which rule stops paid calls in the device's status.
 
+The assistant's own follow-ups in a chat pause by themselves when what it does there between your messages gets
+expensive: more than 1 USD, or 10% of your monthly ceiling if that is more, or 15 average replies if that is more, in
+an hour, or 20 starts within ten minutes. That chat gets one message saying why and for about how long. Until they
+start again, a reminder arrives as its plain text and a helper's result without the assistant's summary; your own
+messages are always answered, and routines keep to their own limits.
+
 **This month** on the same page draws the month's spend added up day by day (the usage history at your prices)
 against the monthly warning and ceiling, like a phone's data screen, with today's and the month's totals above it.
 **Spend over time** below splits it by provider and model.

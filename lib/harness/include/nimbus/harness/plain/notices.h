@@ -29,6 +29,8 @@ namespace plain {
 inline constexpr char kNoticeTag[] = "ev:ntc";
 inline constexpr char kNoticeOutsideTag[] = "ev:out";
 inline constexpr char kNoticeAtTag[] = "at:";
+// The own tag of the line that says the chat's unattended turns pause (orch::ChatBreaker; lane E2-FIX610).
+inline constexpr char kNoticePauseTag[] = "ev:pause";
 // A /clear row's tag (the earlier engine's conversation.h kClearBoundaryTag; engine 2 writes it, orchestrator_plain.cpp).
 inline constexpr char kNoticeClearTag[] = "ev:clear";
 
@@ -50,6 +52,10 @@ struct NoticeRow {
 // /clear row (kNoticeClearTag: what came before is another conversation's), oldest first. Which of them a
 // conversation is owed is ChatBinding::owes (the log's delivered set and what RAM shows).
 std::vector<NoticeRow> noticesToReplay(const std::vector<nimbus::orch::EpisodicMessage>& newestFirst);
+
+// Is there a notice row with the own tag `tag` sent less than `withinS` seconds before `now` (epoch s; 0, or a row with
+// no exact time or a later one, the clock being unset or set back: no)?
+bool noticeSentWithin(const std::vector<nimbus::orch::EpisodicMessage>& rows, const char* tag, uint64_t now, uint32_t withinS);
 
 // Notices raised on a task other than the chat's own: fixed slots, filled and taken by memcpy (the caller holds its
 // spinlock around stage and take; nothing here allocates, logs or blocks). A full ring refuses (counted). Plain data:

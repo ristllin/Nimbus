@@ -65,6 +65,14 @@ std::vector<NoticeRow> noticesToReplay(const std::vector<nimbus::orch::EpisodicM
   return out;
 }
 
+bool noticeSentWithin(const std::vector<nimbus::orch::EpisodicMessage>& rows, const char* tag, uint64_t now, uint32_t withinS) {
+  for (const nimbus::orch::EpisodicMessage& m : rows) {
+    const uint64_t at = tx::hasTag(m.tags, tag) ? rowAt(m.tags) : 0;
+    if (at && at <= now && now - at < withinS) return true;
+  }
+  return false;
+}
+
 std::string stagedText(const char* text, size_t cap) {
   size_t n = 0;
   while (n < cap && text[n]) ++n;

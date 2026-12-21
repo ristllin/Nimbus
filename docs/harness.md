@@ -760,6 +760,16 @@ durability around it and nothing that reads, edits or appends to the model's tex
     there (the e item's USD stays 0). An answer that reports no usage at all still counts toward
     size and spend: a floor of the request's bytes over 3.5 at the input rate, with the event
     `usage:missing`.
+  - Between turns, per chat (`orch::ChatBreaker`, lib/core `spend_guard.h`): a turn no person started
+    (a wake-up, an owner's reminder, a sub-agent's report) does not start once such turns and the
+    chat's compaction cost more than `spendRateCapMicro` in the rolling hour, or 20 of them started
+    within ten minutes. The pause ends by itself when its own window is at half its limit or less
+    (lane E2-FIX610); half, so as much must be used again before the next one. Meanwhile a wake-up is
+    tried again every five minutes, a reminder goes out as its stored text and a report as the raw
+    result after a minute; a person's message always runs, and an ordinary routine never asks (it
+    runs isolated under its own limits). The chat's person is told once a pause, with the minutes
+    left (`ChatBinding::tellPause`, the row's tag `ev:pause`); the state is in RAM, so a restart or
+    another chat's turn ends it, and within an hour of that line the new binding does not say it again.
   - Checked at each round boundary in the order loop, rounds, time, spend, size, then the soft
     check. A trip is the honest stop: one `[device] limit reached (<slug>): no tool runs now; say
     what is done and what is left.` item (slugs rounds, time, spend, size, loop), one last round

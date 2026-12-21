@@ -600,14 +600,14 @@ static void test_the_spend_rate_cap_scales_with_the_head_at_full() {
 static void test_an_owners_own_messages_never_trip_a_breaker() {
   for (const BreakerHead& h : breakerHeads()) {
     ChatBreaker b;
-    b.setSpendCap(h.cap);
+    b.setSpendCap(h.cap, 0);
     uint32_t now = 1000;
     for (int i = 0; i < 200; ++i, now += 3000) {
       const BreakerVerdict v = b.admit(true, now);
       TEST_ASSERT_TRUE_MESSAGE(v.run && !v.lineDue, h.name);
       b.spent(true, 1000000, now);
     }
-    TEST_ASSERT_FALSE_MESSAGE(b.paused(), h.name);
+    TEST_ASSERT_TRUE_MESSAGE(b.why(now) == BreakerTrip::None, h.name);
     TEST_ASSERT_EQUAL_MESSAGE(0, b.windowTurns(now), h.name);
     TEST_ASSERT_EQUAL_UINT64_MESSAGE(0, b.windowSpendMicro(now), h.name);
     TEST_ASSERT_TRUE_MESSAGE(b.admit(false, now).run, h.name);
@@ -615,18 +615,18 @@ static void test_an_owners_own_messages_never_trip_a_breaker() {
 }
 
 // 15 ordinary unattended turns in an hour at the head's blended cost do not pause; 20 in ten
-// minutes do not either; the 21st pauses with one line, later ones are refused silently, the owner
-// is still admitted, and /resume lifts it.
+// minutes do not either; the 21st pauses with one line, later ones are refused silently once it went out, the
+// owner is still admitted, and the pause ends by itself once half of them left the window (lane E2-FIX610).
 static void test_15_ordinary_turns_in_an_hour_do_not_pause_and_more_than_20_in_10_minutes_do() {
   for (const BreakerHead& h : breakerHeads()) {
     ChatBreaker b;
-    b.setSpendCap(h.cap);
+    b.setSpendCap(h.cap, 0);
     uint32_t now = 5000;
     for (int i = 0; i < 15; ++i, now += 4 * 60 * 1000) {
       TEST_ASSERT_TRUE_MESSAGE(b.admit(false, now).run, h.name);
       b.spent(false, h.blended, now);
     }
-    TEST_ASSERT_FALSE_MESSAGE(b.paused(), h.name);
+    TEST_ASSERT_TRUE_MESSAGE(b.why(now) == BreakerTrip::None, h.name);
     // Person messages in between are never counted: 20 unattended turns and 10 owner messages in ten
     // minutes, and the 21st unattended turn pauses (the 20 alone count).
     ChatBreaker mix;
@@ -638,30 +638,24 @@ static void test_15_ordinary_turns_in_an_hour_do_not_pause_and_more_than_20_in_1
     TEST_ASSERT_EQUAL(kTurnRateMaxTurns, mix.windowTurns(t));
     TEST_ASSERT_FALSE(mix.admit(false, t).run);
     ChatBreaker r;
-    r.setSpendCap(h.cap);
+    r.setSpendCap(h.cap, 0);
     now = 5000;
     for (int i = 0; i < kTurnRateMaxTurns; ++i, now += 20000) TEST_ASSERT_TRUE_MESSAGE(r.admit(false, now).run, h.name);
     const BreakerVerdict v = r.admit(false, now);
     TEST_ASSERT_FALSE_MESSAGE(v.run, h.name);
     TEST_ASSERT_TRUE_MESSAGE(v.lineDue, h.name);
     TEST_ASSERT_TRUE_MESSAGE(v.why == BreakerTrip::TurnRate, h.name);
+    const BreakerVerdict unsent = r.admit(false, now + 500);
+    TEST_ASSERT_TRUE_MESSAGE(!unsent.run && unsent.lineDue, "the line is owed until it went out");
+    r.told();
     const BreakerVerdict again = r.admit(false, now + 1000);
     TEST_ASSERT_TRUE_MESSAGE(!again.run && !again.lineDue, "one line a pause");
     TEST_ASSERT_TRUE_MESSAGE(r.admit(true, now + 2000).run, "the owner is admitted while paused");
-    TEST_ASSERT_TRUE_MESSAGE(!r.admit(false, now + 20 * 60 * 1000).run, "a pause stays until /resume");
-    TEST_ASSERT_TRUE(r.resume());
-    TEST_ASSERT_FALSE(r.paused());
-    TEST_ASSERT_FALSE(r.resume());
-    for (int i = 0; i < kTurnRateMaxTurns; ++i)   // /resume clears the window: 20 more at once run
-      TEST_ASSERT_TRUE_MESSAGE(r.admit(false, now + 20 * 60 * 1000 + 1 + i).run, "after /resume the turns run");
-    TEST_ASSERT_FALSE(r.admit(false, now + 20 * 60 * 1000 + 100).run);
-    // /resume right after a pause clears the window at once: 20 more inside the same ten minutes run.
-    ChatBreaker q;
-    uint32_t t2 = 9000;
-    for (int i = 0; i < kTurnRateMaxTurns; ++i, t2 += 1000) TEST_ASSERT_TRUE(q.admit(false, t2).run);
-    TEST_ASSERT_FALSE(q.admit(false, t2).run);
-    TEST_ASSERT_TRUE(q.resume());
-    for (int i = 0; i < kTurnRateMaxTurns; ++i) TEST_ASSERT_TRUE_MESSAGE(q.admit(false, t2 + 1 + i).run, "/resume left the window full");
+    // Started at 5 s, 25 s ... 385 s: the tenth of them leaves the ten minutes at 785 s.
+    TEST_ASSERT_FALSE_MESSAGE(r.admit(false, 784999).run, "over half the limit: still paused");
+    for (int i = 0; i < kTurnRateMaxTurns - kTurnRateReleaseTurns; ++i)
+      TEST_ASSERT_TRUE_MESSAGE(r.admit(false, 785000 + i).run, "the pause ended by itself");
+    TEST_ASSERT_TRUE_MESSAGE(r.admit(false, 785100).lineDue, "a new pause has its own line");
   }
   // Counter: turns spread so that no ten minutes hold more than 20 never pause (the window rolls).
   ChatBreaker s;
@@ -675,11 +669,11 @@ static void test_15_ordinary_turns_in_an_hour_do_not_pause_and_more_than_20_in_1
 }
 
 // Unattended spend above the cap in the rolling hour pauses with one line; spend at the cap does
-// not; an hour later the window is empty but the pause holds until /resume.
+// not; the pause ends by itself once that spend has left the hour (lane E2-FIX610; it held for ever).
 static void test_unattended_spend_above_the_cap_pauses_with_one_line() {
   for (const BreakerHead& h : breakerHeads()) {
     ChatBreaker b;
-    b.setSpendCap(h.cap);
+    b.setSpendCap(h.cap, 0);
     const uint32_t now = 1000;
     TEST_ASSERT_TRUE(b.admit(false, now).run);
     b.spent(false, h.cap, now);
@@ -688,14 +682,14 @@ static void test_unattended_spend_above_the_cap_pauses_with_one_line() {
     const BreakerVerdict v = b.admit(false, now + 2000);
     TEST_ASSERT_FALSE_MESSAGE(v.run, h.name);
     TEST_ASSERT_TRUE_MESSAGE(v.lineDue && v.why == BreakerTrip::SpendRate, h.name);
-    TEST_ASSERT_EQUAL_UINT64(0, b.windowSpendMicro(now + kSpendRateWindowMs + 61000));
-    TEST_ASSERT_FALSE(b.admit(false, now + kSpendRateWindowMs + 61000).run);
-    TEST_ASSERT_TRUE(b.resume());
-    TEST_ASSERT_TRUE(b.admit(false, now + kSpendRateWindowMs + 62000).run);
+    TEST_ASSERT_EQUAL_MESSAGE(60, b.minutesLeft(now + 2000), h.name);
+    TEST_ASSERT_FALSE_MESSAGE(b.admit(false, now + kSpendRateWindowMs - 1).run, h.name);
+    TEST_ASSERT_TRUE_MESSAGE(b.admit(false, now + kSpendRateWindowMs).run, h.name);
+    TEST_ASSERT_EQUAL_MESSAGE(0, b.minutesLeft(now + kSpendRateWindowMs), h.name);
   }
   // The rolling hour: spend older than an hour leaves it.
   ChatBreaker r;
-  r.setSpendCap(2000000);
+  r.setSpendCap(2000000, 0);
   r.spent(false, 1500000, 0);
   r.spent(false, 400000, 30 * 60 * 1000);
   TEST_ASSERT_EQUAL_UINT64(1900000, r.windowSpendMicro(59 * 60 * 1000));
@@ -704,20 +698,185 @@ static void test_unattended_spend_above_the_cap_pauses_with_one_line() {
   TEST_ASSERT_TRUE(r.admit(false, 62 * 60 * 1000 + 1).run);   // 1.90 USD, under 2.00
 }
 
-// The pause's line and the /resume answer: plain ASCII, the next step named, no first person.
-static void test_the_pause_line_names_what_happened_and_the_way_out() {
-  for (BreakerTrip t : {BreakerTrip::TurnRate, BreakerTrip::SpendRate}) {
-    const std::string l = breakerPausedText(t, 2500000);
-    TEST_ASSERT_TRUE_MESSAGE(has(l, "/resume"), l.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(l.size() < 240, l.c_str());
-    for (unsigned char ch : l) TEST_ASSERT_TRUE_MESSAGE(ch >= 0x20 && ch < 0x7f, l.c_str());
-    TEST_ASSERT_FALSE(has(l, "I ") || has(l, " my "));
+// Lane E2-FIX610: a pause over any run of spend, turns, a person's messages, idle time and changed caps, also where
+// the uptime clock wraps, against a plain list of what happened: a turn never starts with the last hour (less the one
+// minute a bucket rounds) over the cap or 20 turns in ten minutes; none is refused with both windows at half their
+// limit or less; the minutes said are the minutes it takes; one line a pause.
+static uint32_t rnd(uint32_t& s, uint32_t n) {
+  s = s * 1664525u + 1013904223u;
+  return (s >> 8) % n;
+}
+struct Seen {
+  struct Ev {
+    uint64_t at, micro;
+  };
+  std::vector<Ev> spend, turns;
+  static uint64_t in(const std::vector<Ev>& v, uint64_t now, uint64_t ms) {
+    uint64_t sum = 0;
+    for (const Ev& e : v)
+      if (now - e.at < ms) sum += e.micro;
+    return sum;
   }
-  TEST_ASSERT_TRUE(has(breakerPausedText(BreakerTrip::SpendRate, 2500000), formatUsd(2500000)));
-  TEST_ASSERT_TRUE(has(breakerPausedText(BreakerTrip::TurnRate, 0), "20"));
-  TEST_ASSERT_FALSE(breakerResumedText(true).empty());
-  TEST_ASSERT_FALSE(breakerResumedText(false).empty());
-  TEST_ASSERT_TRUE(breakerResumedText(true) != breakerResumedText(false));
+};
+static void test_a_pause_holds_only_over_half_a_window_and_no_turn_runs_over_the_cap() {
+  uint32_t pauses = 0, refused = 0, ran = 0;
+  for (uint32_t seed = 1; seed <= 60; ++seed) {
+    uint32_t s = seed;
+    uint64_t at = seed % 3 == 0 ? (uint64_t)UINT32_MAX - rnd(s, 7200000) : rnd(s, 7200000);   // every third wraps
+    uint64_t cap = 1000000 + rnd(s, 4000000);
+    ChatBreaker b;
+    b.setSpendCap(cap, (uint32_t)at);
+    Seen seen;
+    bool paused = false;
+    int lines = 0;
+    for (int step = 0; step < 600; ++step) {
+      at += rnd(s, 4) ? rnd(s, 60000) : rnd(s, 900000);
+      const uint32_t now = (uint32_t)at;
+      const uint32_t op = rnd(s, 20);
+      if (op == 0) {   // the owner's ceiling or price moved
+        cap = 1000000 + rnd(s, 4000000);
+        b.setSpendCap(cap, now);
+      } else if (op < 3) {   // a compaction between turns
+        const uint64_t c = rnd(s, (uint32_t)(cap / 4));
+        b.spent(false, c, now);
+        seen.spend.push_back({at, c});
+      } else if (op < 6) {   // a person's own message and what it costs
+        TEST_ASSERT_TRUE(b.admit(true, now).run);
+        b.spent(true, cap, now);
+      }
+      const BreakerVerdict v = b.admit(false, now);
+      const uint64_t hour = Seen::in(seen.spend, at, kSpendRateWindowMs);
+      const uint64_t hourLess = Seen::in(seen.spend, at, kSpendRateWindowMs - 60000);
+      const uint64_t turns = Seen::in(seen.turns, at, kTurnRateWindowMs);
+      char msg[160];
+      std::snprintf(msg, sizeof msg, "seed %u step %d: run=%d hour=%llu cap=%llu turns=%llu", (unsigned)seed, step, (int)v.run,
+                    (unsigned long long)hour, (unsigned long long)cap, (unsigned long long)turns);
+      if (v.run) {
+        TEST_ASSERT_TRUE_MESSAGE(hourLess <= cap && turns < kTurnRateMaxTurns, msg);
+        TEST_ASSERT_FALSE_MESSAGE(v.lineDue, msg);
+        seen.turns.push_back({at, 1});
+        const uint64_t c = rnd(s, (uint32_t)(cap / (1 + rnd(s, 30))));
+        b.spent(false, c, now);
+        seen.spend.push_back({at, c});
+        paused = false;
+        ++ran;
+        continue;
+      }
+      ++refused;
+      TEST_ASSERT_TRUE_MESSAGE(hour > cap / 2 || turns > kTurnRateReleaseTurns, msg);
+      if (v.lineDue) {   // told at once: due again only for another pause
+        ++lines;
+        b.told();
+      }
+      if (!paused) ++pauses, paused = true;
+      const uint32_t left = b.minutesLeft(now);
+      TEST_ASSERT_TRUE_MESSAGE(left >= 1 && left <= 60, msg);
+      ChatBreaker early = b, late = b;
+      TEST_ASSERT_TRUE_MESSAGE(early.why(now + (left - 1) * 60000u) != BreakerTrip::None, msg);
+      TEST_ASSERT_TRUE_MESSAGE(late.why(now + left * 60000u) == BreakerTrip::None, msg);
+    }
+    (void)lines;
+  }
+  TEST_ASSERT_TRUE_MESSAGE(pauses > 200 && refused > 1000 && ran > 10000, "the runs reached every state");
+}
+
+// A chat that keeps asking for a turn every 20 s, each spending a share of the cap, for 12 hours: no flapping. Between
+// two pauses at least half the limit is used anew, so a pause (and its line) comes at most twice in an hour for spend.
+static void test_a_runaway_is_paused_in_blocks_never_turn_by_turn() {
+  for (const uint32_t share : {25u, 60u, 200u, 100000u}) {   // the last spends nothing to speak of: the turn rate alone
+    ChatBreaker b;
+    const uint64_t cap = 2000000;
+    b.setSpendCap(cap, 0);
+    int pauses = 0;
+    uint64_t usedSince = 0;
+    uint32_t turnsSince = 0;
+    BreakerTrip was = BreakerTrip::None;
+    const uint32_t hours = 12;
+    for (uint32_t now = 1000; now < hours * 3600000u; now += 20000) {
+      const BreakerVerdict v = b.admit(false, now);
+      if (v.run) {
+        b.spent(false, cap / share, now);
+        usedSince += cap / share;
+        ++turnsSince;
+      } else if (v.lineDue) {
+        b.told();
+        if (pauses && was == v.why)
+          TEST_ASSERT_TRUE_MESSAGE(v.why == BreakerTrip::SpendRate ? usedSince >= cap / 2 : turnsSince >= kTurnRateReleaseTurns,
+                                   "a pause came before half the limit was used again");
+        ++pauses;
+        usedSince = turnsSince = 0;
+        was = v.why;
+      }
+    }
+    char msg[80];
+    std::snprintf(msg, sizeof msg, "cap/%u a turn: %d pauses in %u h", (unsigned)share, pauses, (unsigned)hours);
+    TEST_MESSAGE(msg);
+    TEST_ASSERT_TRUE_MESSAGE(pauses >= (int)hours - 1 && pauses <= (int)hours * 6, msg);
+  }
+}
+
+// The cap moves while a pause holds (the head's price is read again at every turn's start): the pause ends at half of
+// the cap in force, and one that ended by the clock is not brought back by a lower cap afterwards.
+static void test_a_changed_cap_moves_the_release_point_of_a_running_pause() {
+  const auto over = [] {
+    ChatBreaker b;
+    b.setSpendCap(2000000, 0);
+    b.spent(false, 1200000, 0);             // leaves the hour at 60 min
+    b.spent(false, 900000, 30 * 60000);     // and this one at 90
+    return b;
+  };
+  const uint32_t t = 31 * 60000;
+  ChatBreaker same = over(), up = over(), down = over(), lapsed = over();
+  TEST_ASSERT_FALSE(same.admit(false, t).run);
+  TEST_ASSERT_EQUAL(29, same.minutesLeft(t));
+  up.setSpendCap(2000000, t);
+  TEST_ASSERT_FALSE(up.admit(false, t).run);
+  up.setSpendCap(4300000, t);                    // 2.10 spent, half of 4.30 is 2.15: over at once
+  TEST_ASSERT_TRUE(up.admit(false, t).run);
+  TEST_ASSERT_FALSE(down.admit(false, t).run);
+  down.setSpendCap(1000000, t);                  // half is 0.50 now: 0.90 holds it until 90 minutes
+  TEST_ASSERT_EQUAL(59, down.minutesLeft(t));
+  TEST_ASSERT_FALSE(down.admit(false, 61 * 60000).run);
+  TEST_ASSERT_TRUE(down.admit(false, 90 * 60000).run);
+  TEST_ASSERT_FALSE(lapsed.admit(false, t).run);
+  lapsed.told();
+  lapsed.setSpendCap(1000000, 61 * 60000);       // it had ended at 60 minutes; 0.90 is under the new cap
+  TEST_ASSERT_TRUE_MESSAGE(lapsed.admit(false, 61 * 60000).run, "a lower cap brought an ended pause back, with no line");
+}
+
+// The uptime clock wraps after 49.7 days: spend and turns of one lap ago are not in this hour (they would pause the
+// chat with a line naming money nobody spent), and what was spent just before the wrap still counts after it.
+static void test_the_uptime_wrap_neither_revives_old_spend_nor_loses_new_spend() {
+  ChatBreaker b;
+  b.setSpendCap(1000000, 0);
+  for (int i = 0; i < kTurnRateMaxTurns; ++i) TEST_ASSERT_TRUE(b.admit(false, 5000 + i).run);
+  b.spent(false, 1500000, 6000);
+  TEST_ASSERT_TRUE(b.admit(true, 2 * 3600000u).run);   // a person's message two hours later, then 49.7 days
+  TEST_ASSERT_TRUE_MESSAGE(b.admit(false, 7000).run, "a lap later the old hour came back");
+  ChatBreaker w;
+  w.setSpendCap(1000000, 0);
+  uint32_t now = UINT32_MAX - 170000;
+  for (int i = 0; i < 6; ++i, now += 60000) w.spent(false, 200000, now);   // 1.20 USD across the wrap
+  TEST_ASSERT_EQUAL_UINT64(1200000, w.windowSpendMicro(now));
+  TEST_ASSERT_FALSE_MESSAGE(w.admit(false, now).run, "spend before the wrap was lost");
+}
+
+// The pause's line: plain ASCII, what waits, why, for how long, what comes meanwhile; no command (there is none), no
+// first person, and not "routines" (an ordinary routine never asks this breaker).
+static void test_the_pause_line_says_only_what_is_true() {
+  TEST_ASSERT_EQUAL_STRING(
+      "The assistant's follow-ups in this chat are paused for about 25 minutes: what it did here on its own cost more than "
+      "$2.50 in the last hour. Until they start again, reminders arrive as plain text and helpers' results without a summary.",
+      breakerPausedText(BreakerTrip::SpendRate, 2500000, 25).c_str());
+  TEST_ASSERT_EQUAL_STRING(
+      "The assistant's follow-ups in this chat are paused for about a minute: it started 20 times here on its own within 10 "
+      "minutes. Until they start again, reminders arrive as plain text and helpers' results without a summary.",
+      breakerPausedText(BreakerTrip::TurnRate, 0, 1).c_str());
+  for (BreakerTrip t : {BreakerTrip::TurnRate, BreakerTrip::SpendRate}) {
+    const std::string l = breakerPausedText(t, 2500000, 60);
+    for (unsigned char ch : l) TEST_ASSERT_TRUE_MESSAGE(ch >= 0x20 && ch < 0x7f, l.c_str());
+    TEST_ASSERT_FALSE(has(l, "I ") || has(l, " my ") || has(l, "/") || has(l, "outine"));
+  }
   TEST_ASSERT_EQUAL_STRING("turn-rate", breakerTripSlug(BreakerTrip::TurnRate));
   TEST_ASSERT_EQUAL_STRING("spend-rate", breakerTripSlug(BreakerTrip::SpendRate));
   TEST_ASSERT_EQUAL_STRING("none", breakerTripSlug(BreakerTrip::None));
@@ -834,7 +993,11 @@ int main(int, char**) {
   RUN_TEST(test_an_owners_own_messages_never_trip_a_breaker);
   RUN_TEST(test_15_ordinary_turns_in_an_hour_do_not_pause_and_more_than_20_in_10_minutes_do);
   RUN_TEST(test_unattended_spend_above_the_cap_pauses_with_one_line);
-  RUN_TEST(test_the_pause_line_names_what_happened_and_the_way_out);
+  RUN_TEST(test_a_pause_holds_only_over_half_a_window_and_no_turn_runs_over_the_cap);
+  RUN_TEST(test_a_runaway_is_paused_in_blocks_never_turn_by_turn);
+  RUN_TEST(test_a_changed_cap_moves_the_release_point_of_a_running_pause);
+  RUN_TEST(test_the_uptime_wrap_neither_revives_old_spend_nor_loses_new_spend);
+  RUN_TEST(test_the_pause_line_says_only_what_is_true);
   RUN_TEST(test_no_breaker_changes_a_profile_or_the_window);
   return UNITY_END();
 }

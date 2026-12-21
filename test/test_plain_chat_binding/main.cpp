@@ -336,8 +336,13 @@ struct Device {
       return true;
     };
     s_recording = this;
-    d.recordLine = [](const std::string& chat, const std::string& line, bool outside) {
-      if (s_recording) s_recording->recorded.push_back(chat + (outside ? "|out|" : "|") + line);
+    d.recordLine = [](const std::string& chat, const std::string& line, bool outside, const char* tag) {
+      if (s_recording) s_recording->recordNotice(chat, line, outside, tag);
+    };
+    d.pauseTold = [](const std::string&) {   // E2-FIX610: the device's pauseToldBefore over its rows
+      Device& dev = *s_recording;
+      return plain::noticeSentWithin(dev.rows, plain::kNoticePauseTag, dev.clockSet ? dev.platform.nowEpoch() : 0,
+                                     nimbus::orch::kSpendRateWindowMs / 1000);
     };
   }
   void more(plain::ChatBindingConfig& c, plain::ChatBindingDeps& d) {
@@ -371,6 +376,25 @@ struct Device {
   std::vector<std::string> notes;   // E2-OWN1: what the device kept for this chat's next turn
   std::vector<plain::NoticeRow> owed;   // E2-NTC1: what the device told this chat that it owes
   std::vector<std::string> recorded;    // E2-NTC1: the device lines the binding recorded as sent (d.recordLine)
+  // E2-FIX610: their day-stream rows, newest first, as the device's recordNotice writes them, and the turn owed what
+  // they hold (oweRows, as its takeOwed).
+  std::vector<nimbus::orch::EpisodicMessage> rows;
+  bool clockSet = true;   // false: the recorder and the pause's question have no wall clock
+  void recordNotice(const std::string& chat, const std::string& line, bool outside, const char* tag) {
+    recorded.push_back(chat + (outside ? "|out|" : "|") + line);
+    nimbus::orch::EpisodicMessage m;
+    m.id = tx::rowIdString(500 + recorded.size());
+    m.sessionId = chat;
+    m.role = "assistant";
+    m.text = line;
+    m.tags = plain::noticeRowTags(tag, clockSet ? platform.nowEpoch() : 0, outside);
+    rows.insert(rows.begin(), m);
+  }
+  void oweRows() {
+    owed.clear();
+    for (const plain::NoticeRow& r : plain::noticesToReplay(rows))
+      if (binding->owes(r.id)) owed.push_back(r);
+  }
   bool channelDown = false;             // E2-NTC1: the channel refuses every send
   int sendTries = 0;                    // every send asked of the channel, taken or refused
   plain::Status say(const std::string& text, std::vector<uint64_t> src = {}) {
@@ -1805,6 +1829,132 @@ static void test_prc1_an_owner_price_reaches_the_next_turn() {
   TEST_ASSERT_TRUE(dev.binding->breaker().spendCap() > capBefore);   // re-read, off the floor (review nit)
 }
 
+// ---- lane E2-FIX610: the hourly pause of a chat's unattended turns ends by itself and is told once ----
+namespace fix610 {
+constexpr uint32_t kMin = 60000;
+// A turn no person started (a wake-up), and one whose answer costs far over the cap.
+plain::Status follow(Device& dev, bool dear = false) {
+  plain::ChatMessage m;
+  m.trigger = plain::Trigger::Routine;
+  m.text = "wake-up: look at the garden again";
+  sp::Step s = sp::say("Looked.");
+  if (dear) s.usage.input = 50000000;
+  dev.model.respondWith([s](const sp::Recorded&, size_t) { return s; });   // unused when the turn is held
+  dev.out = plain::TurnOutcome{};
+  dev.binding->owe({});
+  return dev.binding->turn(m, dev.out);
+}
+int pauseLines(const Device& dev) { return sentWith(dev.sent, "follow-ups in this chat are paused for about "); }
+
+static void test_fix610_a_pause_is_told_once_and_ends_by_itself_while_the_person_is_always_answered() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_TRUE(follow(dev, /*dear=*/true).ok());
+  const size_t asked = dev.model.requests().size();
+  dev.channelDown = true;   // the line does not go: owed, not recorded
+  TEST_ASSERT_EQUAL((int)tx::Err::Busy, (int)follow(dev).err);
+  TEST_ASSERT_EQUAL(0, (int)dev.recorded.size());
+  dev.channelDown = false;
+  dev.ms += 5 * kMin;
+  TEST_ASSERT_EQUAL((int)tx::Err::Busy, (int)follow(dev).err);
+  const std::string line =
+      nimbus::orch::breakerPausedText(nimbus::orch::BreakerTrip::SpendRate, dev.binding->breaker().spendCap(), 55);
+  TEST_ASSERT_EQUAL_STRING(("1001|" + line).c_str(), dev.sent.back().c_str());
+  TEST_ASSERT_EQUAL(1, (int)dev.recorded.size());
+  TEST_ASSERT_EQUAL_STRING(("1001|" + line).c_str(), dev.recorded[0].c_str());   // the device's own words: not fenced
+  for (int i = 0; i < 8; ++i) {   // every held retry after it: silent, and no request
+    dev.ms += 5 * kMin;
+    TEST_ASSERT_EQUAL((int)tx::Err::Busy, (int)follow(dev).err);
+  }
+  TEST_ASSERT_EQUAL(1, pauseLines(dev));
+  TEST_ASSERT_EQUAL(asked, dev.model.requests().size());
+  dev.oweRows();
+  dev.model.push(sp::say("It is a pause."));   // the person writes meanwhile: answered, with the line in his chat once
+  TEST_ASSERT_TRUE(dev.say("what was that?").ok());
+  TEST_ASSERT_EQUAL(1, (int)count(dev.model.last().body, line));
+  TEST_ASSERT_EQUAL((int)tx::Err::Busy, (int)follow(dev).err);   // his message lifts nothing
+  dev.ms += 15 * kMin;   // an hour after the spend
+  TEST_ASSERT_TRUE_MESSAGE(follow(dev, /*dear=*/true).ok(), "the pause never ended");
+  TEST_ASSERT_EQUAL((int)tx::Err::Busy, (int)follow(dev).err);
+  TEST_ASSERT_EQUAL_MESSAGE(2, pauseLines(dev), "another pause has its own line");
+}
+
+// A restart (a new binding) empties the breaker: a pause it comes to again within the hour of the line is not said a
+// second time; one after the hour, or with no clock to tell, is.
+static void test_fix610_after_a_restart_the_same_hour_hears_no_second_line() {
+  struct Case {
+    uint32_t restartMin;
+    bool clock;
+    int lines;
+  };
+  for (const Case& c : {Case{10, true, 1}, Case{59, true, 1}, Case{61, true, 2}, Case{10, false, 2}}) {
+    Device dev;
+    dev.clockSet = c.clock;
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    TEST_ASSERT_TRUE(follow(dev, true).ok());
+    TEST_ASSERT_EQUAL((int)tx::Err::Busy, (int)follow(dev).err);
+    TEST_ASSERT_EQUAL(1, pauseLines(dev));
+    dev.ms += c.restartMin * kMin;
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    TEST_ASSERT_TRUE_MESSAGE(follow(dev, true).ok(), "a restart starts a new hour");
+    TEST_ASSERT_EQUAL((int)tx::Err::Busy, (int)follow(dev).err);
+    TEST_ASSERT_EQUAL((int)tx::Err::Busy, (int)follow(dev).err);
+    char msg[80];
+    std::snprintf(msg, sizeof msg, "restart after %u min, clock %d", (unsigned)c.restartMin, (int)c.clock);
+    TEST_ASSERT_EQUAL_MESSAGE(c.lines, pauseLines(dev), msg);
+    dev.ms += 60 * kMin;   // that pause over, the next one in the same binding is told
+    TEST_ASSERT_TRUE(follow(dev, true).ok());
+    TEST_ASSERT_EQUAL((int)tx::Err::Busy, (int)follow(dev).err);
+    TEST_ASSERT_EQUAL_MESSAGE(c.lines + 1, pauseLines(dev), msg);
+  }
+}
+
+// The head's price is read again at every turn's start, so an owner's price edit moves the cap while a pause holds: the
+// held turn asks at half of the cap in force then.
+static void test_fix610_a_price_edit_in_a_pause_moves_its_release_point() {
+  Device dev;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  constexpr uint64_t kSpent = 10000000;   // 10 USD in this hour
+  dev.binding->breaker().spent(false, kSpent, dev.ms);
+  TEST_ASSERT_EQUAL((int)tx::Err::Busy, (int)follow(dev).err);
+  static nimbus::orch::UsageLedger L;
+  L = nimbus::orch::UsageLedger{};
+  nimbus::orch::setPriceSource([](const std::string& p, const std::string& m) { return L.priceRow(p, m.c_str()); });
+  struct Edit {
+    uint32_t in;   // micro-USD a million input tokens
+    bool runs;
+  };
+  for (const Edit& e : {Edit{10000000, false}, Edit{30000000, true}}) {
+    TEST_ASSERT_EQUAL((int)nimbus::orch::RateEdit::Ok,
+                      (int)L.models().setOwnerRate("anthropic", "claude-haiku-5-5", e.in, e.in * 5));
+    const plain::Status st = follow(dev);
+    const uint64_t cap = dev.binding->breaker().spendCap();
+    char msg[80];
+    std::snprintf(msg, sizeof msg, "cap %llu, spent %llu", (unsigned long long)cap, (unsigned long long)kSpent);
+    TEST_ASSERT_TRUE_MESSAGE(e.runs ? kSpent <= cap / 2 : kSpent < cap && kSpent > cap / 2, msg);   // under it, not half
+    TEST_ASSERT_EQUAL_MESSAGE(e.runs, st.err != tx::Err::Busy, msg);
+  }
+  nimbus::orch::setPriceSource(nullptr);
+  TEST_ASSERT_TRUE(dev.binding->breaker().why(dev.ms) == nimbus::orch::BreakerTrip::None);
+}
+
+static void test_fix610_the_pause_row_is_known_by_its_tag_and_its_time() {
+  const auto row = [](const char* tag, uint64_t at) {
+    nimbus::orch::EpisodicMessage m;
+    m.text = "The assistant's follow-ups in this chat are paused";   // the words never decide
+    m.tags = plain::noticeRowTags(tag, at, false);
+    return m;
+  };
+  const char* t = plain::kNoticePauseTag;
+  TEST_ASSERT_TRUE(plain::noticeSentWithin({row("ev:spend", kEpoch0), row(t, kEpoch0)}, t, kEpoch0 + 3599, 3600));
+  TEST_ASSERT_FALSE(plain::noticeSentWithin({row(t, kEpoch0)}, t, kEpoch0 + 3600, 3600));
+  TEST_ASSERT_FALSE(plain::noticeSentWithin({row("ev:spend", kEpoch0), row("", kEpoch0)}, t, kEpoch0 + 1, 3600));
+  TEST_ASSERT_FALSE_MESSAGE(plain::noticeSentWithin({row(t, 0)}, t, kEpoch0, 3600), "sent with no clock");
+  TEST_ASSERT_FALSE_MESSAGE(plain::noticeSentWithin({row(t, kEpoch0)}, t, 0, 3600), "no clock now");
+  TEST_ASSERT_FALSE_MESSAGE(plain::noticeSentWithin({row(t, kEpoch0)}, t, kEpoch0 - 60, 3600), "the clock was set back");
+}
+}  // namespace fix610
+
 // Lane E2-PRC1 (review F2, F3): a cold request's estimate follows the wire. An OpenAI head bills no cache
 // write, so its cold figure is v6.0.1's (the prompt at the input price); an Anthropic failover target writes
 // its prompt at the lifetime the chat marks (5 minutes, or the 1 hour the owner chose: lane E2-CCH1).
@@ -2040,6 +2190,10 @@ static void runPrc1Tests() {
   RUN_TEST(test_prc1_every_summarizer_rung_has_a_price);
   RUN_TEST(test_prc1_a_compaction_counts_in_the_spend_rate_breaker);
   RUN_TEST(test_prc1_an_owner_price_reaches_the_next_turn);
+  RUN_TEST(fix610::test_fix610_a_pause_is_told_once_and_ends_by_itself_while_the_person_is_always_answered);
+  RUN_TEST(fix610::test_fix610_after_a_restart_the_same_hour_hears_no_second_line);
+  RUN_TEST(fix610::test_fix610_a_price_edit_in_a_pause_moves_its_release_point);
+  RUN_TEST(fix610::test_fix610_the_pause_row_is_known_by_its_tag_and_its_time);
   RUN_TEST(test_prc1_a_failover_target_prices_its_cold_request_by_its_wire);
   RUN_TEST(test_prc1_one_lifetime_read_per_turn_prices_what_the_marks_bill);
   RUN_TEST(test_prc1_the_head_price_and_the_marks_share_the_turns_lifetime);

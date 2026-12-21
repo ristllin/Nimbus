@@ -92,8 +92,12 @@ struct ChatBindingDeps {
   std::function<bool(const std::string& chatId, const std::string& part)> sendPart;
   // Lane E2-NTC1: a device line the binding sent to this chat's person (a turn's or a resume's status line, an owner
   // line, the park's line, the compaction's tell), as it went: the device records it in the conversation (outside:
-  // it carries a provider's own words). Null: nothing recorded. The model's reply never comes here (the turn stores it).
-  void (*recordLine)(const std::string& chatId, const std::string& line, bool outside) = nullptr;
+  // it carries a provider's own words; tag: the row's own tag, "" for none). Null: nothing recorded. The model's reply
+  // never comes here (the turn stores it).
+  void (*recordLine)(const std::string& chatId, const std::string& line, bool outside, const char* tag) = nullptr;
+  // Lane E2-FIX610: this chat was told of a pause within the last hour (its kNoticePauseTag row). Asked for a binding's
+  // first pause only: a restart empties the breaker, never what the person read. Null: not known, so it is told.
+  bool (*pauseTold)(const std::string& chatId) = nullptr;
   // The words of an owner line by its kind (null: the binding's own words, ownerLineText). The hosted daemon names
   // its disk in place of the card (nimbusd/src/engine2_parity.h hostedOwnerLine).
   std::function<std::string(OwnerLine)> ownerLineWords;
@@ -737,7 +741,9 @@ class ChatBinding {
     const uint32_t now = d_.platform->nowMs();
     turnLong_ = ownerLongCache();   // E2-PRC1: the turn's one read of the cache lifetime (price, marks, rungs)
     (void)priceHead();   // E2-PRC1: today's price before the breaker asks its cap (no price: the boot's stays)
-    if (!breaker_.admit(person, now).run && !person) return Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.breaker");
+    const nimbus::orch::BreakerVerdict may = breaker_.admit(person, now);
+    if (may.lineDue) tellPause(may.why, now);
+    if (!may.run) return Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.breaker");
     busy_ = true;
     struct Idle {
       bool& busy;
@@ -1381,7 +1387,8 @@ class ChatBinding {
     if (!slotRatesFor(cfg_.provider, cfg_.model, r)) return false;
     cost_ = guardCostFor(budget_, r, coldWrite(slotDialect(cfg_.provider, cfg_.model, cfg_.dialect)));
     breaker_.setSpendCap(nimbus::orch::spendRateCapMicro(
-        cfg_.monthlyCeilingMicro, nimbus::orch::blendedTurnMicro(cost_.warmRequestMicroUsd, cost_.coldRequestMicroUsd)));
+        cfg_.monthlyCeilingMicro, nimbus::orch::blendedTurnMicro(cost_.warmRequestMicroUsd, cost_.coldRequestMicroUsd)),
+        d_.platform->nowMs());
     return true;
   }
 
@@ -1717,18 +1724,31 @@ class ChatBinding {
   }
   // Lane E2-NTC1, the one choke for device lines: what went out is recorded as it went (d_.recordLine), never what was
   // only meant to go. While it records, the binding takes no direct append (the device keeps the chat due instead).
-  void recordSent(const std::string& chat, const std::string& line, bool outside) {
+  void recordSent(const std::string& chat, const std::string& line, bool outside, const char* tag = "") {
     if (!d_.recordLine) return;
     const bool was = busy_;
     busy_ = true;
-    d_.recordLine(chat, line, outside);
+    d_.recordLine(chat, line, outside, tag);
     busy_ = was;
   }
-  bool sendDevice(const std::string& chat, const std::string& line, bool outside) {
+  bool sendDevice(const std::string& chat, const std::string& line, bool outside, const char* tag = "") {
     // notice-route: the binding's own device line; recorded right here once the channel took it
     const bool ok = d_.sendPart && d_.sendPart(chat, line);
-    if (ok) recordSent(chat, line, outside);
+    if (ok) recordSent(chat, line, outside, tag);
     return ok;
+  }
+  // Lane E2-FIX610: a pause's one line, to this chat's person as any device line. Owed until the channel took it: the
+  // next held turn tries again, with the minutes left by then.
+  __attribute__((noinline)) void tellPause(nimbus::orch::BreakerTrip why, uint32_t now) {
+    const uint32_t minutes = breaker_.minutesLeft(now);
+    const bool before = !pauseSaid_ && d_.pauseTold && d_.pauseTold(cfg_.chatId);
+    if (!before && !sendDevice(cfg_.chatId, nimbus::orch::breakerPausedText(why, breaker_.spendCap(), minutes),
+                               /*outside=*/false, kNoticePauseTag))
+      return;
+    pauseSaid_ = true;
+    breaker_.told();
+    say((std::string("e2: ") + cfg_.chatId + ": turns no person started pause (" + nimbus::orch::breakerTripSlug(why) +
+         ") for about " + std::to_string(minutes) + " min, " + (before ? "told within the hour" : "told now")).c_str());
   }
   // A turn's and a resume's delivery: the status line that went out now is recorded (a re-check's held line is not:
   // noteHead sends what it decides); a refused send records nothing.
@@ -1770,6 +1790,7 @@ class ChatBinding {
   nimbus::orch::tx::HeadBudget budget_;   // the head's budget at boot (priceHead re-prices it)
   size_t arenaBytes_ = 0;
   nimbus::orch::ChatBreaker breaker_;
+  bool pauseSaid_ = false;      // this binding has settled the line of a pause (tellPause)
   uint32_t sent_ = 0, refused_ = 0;
   std::string shown_;           // the reply as it left (E2-FIX14)
   bool withheld_ = false;       // the outbound screen withheld it

@@ -192,22 +192,26 @@ uint32_t bodyOutputCap(const std::string& body);
 bool bodyStartsRun(const std::string& path, const std::string& body);
 
 // ---- breakers in front of the model (PRD section 7; lane RB-X3) ------------------------------
-// Per chat, scaled to the head. They stop runaways (a routine or agent that fires itself in a loop,
+// Per chat, scaled to the head. They stop runaways (a follow-up or agent that starts itself in a loop,
 // unattended spend out of bounds), never honest work, and never the owner (ruling 84 item 10):
 // both count only turns that no person's message started, and a person's message is always
 // admitted, also while they are paused. Commands never pass through them (the binding answers a
-// command before any model turn), so /resume and every other command still run.
-//   - turn rate: more than kTurnRateMaxTurns such turns started in kTurnRateWindowMs pauses;
+// command before any model turn). An ordinary routine runs isolated, under its own limits, and is
+// neither counted nor held here.
+//   - turn rate: kTurnRateMaxTurns such turns started in kTurnRateWindowMs pause the next one;
 //   - spend rate: such turns' spend, and every compaction request's (lane E2-PRC1: compaction
 //     runs between turns, so no per-turn cap sees it), in the rolling kSpendRateWindowMs above
 //     spendRateCapMicro(monthly ceiling, the head's blended cost per turn) pauses. The cap is
 //     read again at every turn's start, from the head's price at that time.
-// A pause refuses those turns with one line (lineDue once per pause) until /resume (resume()),
-// which also clears both windows. No breaker changes a profile or the window: the blended cost is
-// read at the profile in force (full by default; on engine 1 RB-BG's installedHistoryProfile()),
-// and a pause only holds turns back.
+// A pause ends by itself (lane E2-FIX610) once its own window is at half its limit or less: half, so
+// as much again must be used before the next pause (no flapping), and not an empty window, because
+// compaction goes on spending in a chat whose person writes, and that would hold it for ever. It
+// refuses such turns meanwhile, with one line to the chat's person (lineDue until told()). No breaker
+// changes a profile or the window: the blended cost is read at the profile in force (full by
+// default; on engine 1 RB-BG's installedHistoryProfile()), and a pause only holds turns back.
 inline constexpr uint32_t kTurnRateWindowMs = 10u * 60u * 1000u;
 inline constexpr uint8_t kTurnRateMaxTurns = 20;
+inline constexpr uint8_t kTurnRateReleaseTurns = kTurnRateMaxTurns / 2;   // a turn-rate pause ends at this many
 inline constexpr uint32_t kSpendRateWindowMs = 60u * 60u * 1000u;
 inline constexpr uint64_t kSpendRateFloorMicro = 1000000;      // 1.00 USD
 inline constexpr uint32_t kSpendRateCeilingPermille = 100;     // 10% of the monthly ceiling
@@ -228,22 +232,28 @@ const char* breakerTripSlug(BreakerTrip t);   // "none", "turn-rate", "spend-rat
 
 struct BreakerVerdict {
   bool run = true;          // the model turn may start
-  bool lineDue = false;     // send breakerPausedText now (the pause's one line)
+  bool lineDue = false;     // the pause's one line is still owed (breakerPausedText, then told())
   BreakerTrip why = BreakerTrip::None;
 };
 
 class ChatBreaker {
  public:
-  void setSpendCap(uint64_t capMicro) { cap_ = capMicro ? capMicro : kSpendRateFloorMicro; }
+  // The cap from now on; a pause the old cap's half had ended by now is over (a lower cap never revives it).
+  void setSpendCap(uint64_t capMicro, uint32_t nowMs) {
+    settle(nowMs);
+    cap_ = capMicro ? capMicro : kSpendRateFloorMicro;
+  }
   uint64_t spendCap() const { return cap_; }
   // A model turn is about to start; `person`: a person's message started it.
   BreakerVerdict admit(bool person, uint32_t nowMs);
   // A turn's spend, as it is committed.
   void spent(bool person, uint64_t micro, uint32_t nowMs);
-  // /resume: lifts a pause and clears both windows; true when a pause was lifted.
-  bool resume();
-  bool paused() const { return why_ != BreakerTrip::None; }
-  BreakerTrip why() const { return why_; }
+  // The pause's line went out: not due again while this pause lasts.
+  void told() { lineSent_ = true; }
+  // The reason of the pause that holds at `atMs`, None when there is none (or it ended by itself).
+  BreakerTrip why(uint32_t atMs) const;
+  // Whole minutes until the pause ends by itself if nothing more is spent (0: no pause).
+  uint32_t minutesLeft(uint32_t nowMs) const;
   uint64_t windowSpendMicro(uint32_t nowMs) const;   // unattended spend in the rolling hour
   uint8_t windowTurns(uint32_t nowMs) const;          // unattended turns started in the last 10 min
 
@@ -252,19 +262,22 @@ class ChatBreaker {
     uint32_t atMs = 0;
     uint64_t micro = 0;
   };
-  static constexpr int kBuckets = 60;   // one a minute
+  static constexpr int kBuckets = 60;   // each starts a minute or more after the one before: the one a new one replaces has left the hour
+  // Before each event: a pause that ended by itself is lifted, and what left its window is forgotten (the
+  // uptime clock wraps after 49 days, and old spend must not come back into the hour).
+  void settle(uint32_t nowMs);
   uint32_t starts_[kTurnRateMaxTurns] = {};
   uint8_t nStarts_ = 0, next_ = 0;
   Bucket spend_[kBuckets];
+  uint8_t cur_ = 0;                     // the newest bucket
   uint64_t cap_ = kSpendRateFloorMicro;
   BreakerTrip why_ = BreakerTrip::None;
   bool lineSent_ = false;
 };
 
-// The pause's one line (owner-facing, plain words): what happened and the one next step.
-std::string breakerPausedText(BreakerTrip why, uint64_t capMicro);
-// The answer to /resume.
-std::string breakerResumedText(bool wasPaused);
+// The pause's one line (person-facing, plain words): what waits, why, for how long (minutesLeft), and what comes
+// meanwhile. No command: it ends by itself.
+std::string breakerPausedText(BreakerTrip why, uint64_t capMicro, uint32_t minutes);
 
 }  // namespace orch
 }  // namespace nimbus
