@@ -341,6 +341,9 @@ class BudgetConfirm {
   // did. Messages from other chats change nothing.
   bool noteOther(const std::string& chat);
   bool waiting() const { return waiting_; }
+  // Lane E2-SPD1: a change of `chat` waits (the assistant offers one cap change at a time: a second one in the same
+  // action is refused, never sent as a proposal his one /budget confirm would not apply).
+  bool waitingFor(const std::string& chat) const { return waiting_ && chat_ == chat; }
 
  private:
   void end(Ended why, const std::string& chat);

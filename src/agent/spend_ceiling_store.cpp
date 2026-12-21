@@ -59,7 +59,7 @@ struct State {
   // once. A figure he sets meanwhile applies in RAM at once and wins over the file's when it reads (unreadSet).
   bool                  unread = false;
   uint8_t               unreadTold = 0;     // bit per NoticeChannel
-  uint8_t               reopenTries = 0;
+  uint32_t              reopenTries = 0;
   uint8_t               unreadSet = 0;      // nimbus::orch::kSet* bits
   nimbus::orch::ClockDebt debt;             // owed once the clock is set (kSeedPath)
   bool                  debtOnDisk = false; // kSeedPath exists
@@ -174,6 +174,7 @@ void saveDebtLocked(bool afterSave) {
 bool persistLocked() {
 #if NIMBUS_SPEND_FIGURES
   if (g_st.unread) {   // never over a file that would not open (lane E2-SPD1): it holds the owner's figures
+    saveDebtLocked(/*afterSave=*/false);   // the clock-wait record is its own file: it is still owed across a restart
     g_st.dirty = true;
     return false;
   }
@@ -711,10 +712,11 @@ bool setLimitMicro(uint64_t micro) {
 static bool setLimitLocked(uint64_t micro) {
   if (!loadedLocked()) return nimbus::sys::notePersist(false, "lfs_spend");
   const SpendCeiling before = g_st.c;
-  if (!g_st.c.setLimit(micro)) return true;   // unchanged
+  const bool wasDirty = g_st.dirty;
+  if (!g_st.c.setLimit(micro)) return keptUnreadLocked(nimbus::orch::kSetCeiling) || true;   // unchanged
   if (!persistLocked() && !keptUnreadLocked(nimbus::orch::kSetCeiling)) {
     g_st.c = before;   // a 507 means nothing changed
-    g_st.dirty = false;
+    g_st.dirty = wasDirty;   // an earlier failed write is still owed its retry
     nimbus::sys::notePersist(false, "lfs_spend");
     return false;
   }
@@ -730,10 +732,11 @@ bool setDailyWarnMicro(uint64_t micro) {
   std::lock_guard<std::mutex> lk(g_mx);
   if (!loadedLocked()) return nimbus::sys::notePersist(false, "lfs_spend");
   const nimbus::orch::DaySpend before = g_st.day;
-  if (!g_st.day.setThreshold(micro)) return true;
+  const bool wasDirty = g_st.dirty;
+  if (!g_st.day.setThreshold(micro)) return keptUnreadLocked(nimbus::orch::kSetDailyWarn) || true;   // unchanged
   if (!persistLocked() && !keptUnreadLocked(nimbus::orch::kSetDailyWarn)) {
     g_st.day = before;
-    g_st.dirty = false;
+    g_st.dirty = wasDirty;   // an earlier failed write is still owed its retry
     nimbus::sys::notePersist(false, "lfs_spend");
     return false;
   }
@@ -752,10 +755,11 @@ bool setFigureLocked(bool cap, uint64_t micro) {
   if (!loadedLocked()) return nimbus::sys::notePersist(false, "lfs_spend");
   const nimbus::orch::DaySpend dayBefore = g_st.day;
   const nimbus::orch::MonthSpend monthBefore = g_st.months;
+  const uint8_t figure = cap ? nimbus::orch::kSetDayCap : nimbus::orch::kSetMonthWarn;
   const bool changed = cap ? g_st.day.setCap(micro) : g_st.months.setWarn(micro, g_st.c.monthKey, g_st.c.spentMicro);
-  if (!changed) return true;
+  if (!changed) return keptUnreadLocked(figure) || true;   // unchanged (while unread: still his figure)
   const bool wasDirty = g_st.dirty;
-  if (!persistLocked() && !keptUnreadLocked(cap ? nimbus::orch::kSetDayCap : nimbus::orch::kSetMonthWarn)) {
+  if (!persistLocked() && !keptUnreadLocked(figure)) {
     g_st.day = dayBefore;
     g_st.months = monthBefore;
     g_st.dirty = wasDirty;   // an earlier failed write is still owed its retry
@@ -819,9 +823,8 @@ bool reopenLocked() {
   std::string text;
   if (readFile(text) != FileRead::Read) return false;
   nimbus::orch::SpendFileState f;
-  ProviderCaps fp;
-  nimbus::orch::readSpendFileText(text, f.c, f.d, fp, f.m);
-  nimbus::orch::adoptReopenedFile(g_st.c, g_st.day, g_st.months, f, g_st.unreadSet);
+  nimbus::orch::readSpendFileText(text, f.c, f.d, f.p, f.m);
+  nimbus::orch::adoptReopenedFile(g_st.c, g_st.day, g_st.months, g_st.caps, f, g_st.unreadSet);
   g_st.unread = false;
   g_st.unreadSet = 0;
   g_dailyView.store(g_st.day.thresholdMicro);   // the daily warning's check reads it lock-free

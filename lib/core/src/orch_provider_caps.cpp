@@ -380,14 +380,16 @@ bool validProvider(const std::string& s) {
   return true;
 }
 
-void parseDay(const std::vector<std::string>& main, DaySpend& d) {
+// False for a day tail that is there but damaged (the day keeps its defaults).
+bool parseDay(const std::vector<std::string>& main, DaySpend& d) {
   uint64_t v[4] = {0, 0, 0, 0};
   for (int i = 0; i < 4; ++i)
-    if ((size_t)(9 + i) < main.size() && !parseU64(main[9 + i], v[i])) return;   // a bad tail: defaults
+    if ((size_t)(9 + i) < main.size() && !parseU64(main[9 + i], v[i])) return false;   // a bad tail: defaults
   d.thresholdMicro = v[0] > SpendCeiling::kMaxLimitMicro ? SpendCeiling::kMaxLimitMicro : v[0];
   d.dayKey = (uint32_t)v[1];
   d.spentMicro = v[2];
   d.told = (uint8_t)(v[3] & 0x07);
+  return true;
 }
 
 // Lane E2-SPD1: `n` '|'-separated whole decimals after `at` (a group's tag), the group's end next (';', a line end or
@@ -441,7 +443,13 @@ bool deserializeCeilingFile(const std::string& text, SpendCeiling& c, DaySpend& 
   if (groups.size() >= 2) {
     const std::vector<std::string> main = splitFields(groups[1]);
     if (earlier) *earlier = main.size() <= 9;
+#if NIMBUS_SPEND_FIGURES
+    // Lane E2-SPD1: a damaged day tail is a torn line: the file is recounted (today's count from the ledger), never
+    // read as a day of zero under a daily cap.
+    if (!parseDay(main, d)) return false;
+#else
     parseDay(main, d);
+#endif
   }
   for (size_t i = 2; i < groups.size(); ++i) parseRow(groups[i], p);
   return true;

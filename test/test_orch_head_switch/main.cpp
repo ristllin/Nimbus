@@ -56,10 +56,19 @@ static void test_pause_notes() {
   noteSpendStop(SpendStop::Day);
   const std::string day = headPauseNote("OpenAI", pauseOf(kPauseSpendCeiling, ParkKind::None, false));
   const std::string model = headPauseNoteForModel("OpenAI", pauseOf(kPauseSpendCeiling, ParkKind::None, false));
+  const std::string fact = providerPauseFact("OpenAI", pauseOf(kPauseSpendCeiling, ParkKind::None, false)) +
+                           headPauseFact("OpenAI", pauseOf(kPauseSpendCeiling, ParkKind::None, false));
   noteSpendStop(SpendStop::None);
+  TEST_ASSERT_EQUAL_STRING((providerPauseFact("OpenAI", pauseOf(kPauseSpendCeiling, ParkKind::None, false)) +
+                            headPauseFact("OpenAI", pauseOf(kPauseSpendCeiling, ParkKind::None, false)))
+                               .c_str(),
+                           fact.c_str());
   TEST_ASSERT_EQUAL_STRING((std::string("OpenAI is paused by today's spending cap") + tail + "OpenAI at midnight.").c_str(),
                            day.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(model.find("today's spending cap") != std::string::npos, model.c_str());
+  // The model's words stay at their base text (model-facing text only through the ledger).
+  TEST_ASSERT_EQUAL_STRING(
+      headPauseNoteForModel("OpenAI", pauseOf(kPauseSpendCeiling, ParkKind::None, false)).c_str(), model.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(model.find("today") == std::string::npos, model.c_str());
 }
 
 // The explanation the reply carries: the TASK's sentence, then the way out. No em dash,

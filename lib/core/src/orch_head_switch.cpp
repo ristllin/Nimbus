@@ -41,16 +41,6 @@ const PauseWords* causeWords(ParkCause cause) {
   return nullptr;
 }
 
-// The overall pause's words: lane E2-SPD1's daily cap says so, and when it lifts; else the monthly ceiling's (`month`).
-const PauseWords* ceilingWords(const PauseWords* month) {
-#if NIMBUS_SPEND_FIGURES
-  static const PauseWords kDay{" is paused by today's spending cap", "at midnight", " is paused by today's spending cap",
-                               "at midnight"};
-  if (spendStop() == SpendStop::Day) return &kDay;
-#endif
-  return month;
-}
-
 const PauseWords* pauseWords(uint8_t causes, ParkKind park, bool overBudget, int parkStatus = 0,
                              ParkCause cause = ParkCause::Unspecified) {
   static const PauseWords kLimit{" is paused by your monthly limit", "when it lifts",
@@ -74,7 +64,7 @@ const PauseWords* pauseWords(uint8_t causes, ParkKind park, bool overBudget, int
                                    "when it is checked again", " refused a request (HTTP 403)",
                                    "when it is checked again", true};
   if (causes & kPauseProviderLimit) return &kLimit;
-  if (causes & kPauseSpendCeiling) return ceilingWords(&kCeiling);
+  if (causes & kPauseSpendCeiling) return &kCeiling;
   if (causes & kPauseOwner) return &kOwner;
   if (park != ParkKind::None && causeWords(cause)) return causeWords(cause);
   if (park == ParkKind::None) return overBudget ? &kBudget : nullptr;
@@ -88,10 +78,21 @@ const PauseWords* pauseWords(uint8_t causes, ParkKind park, bool overBudget, int
   }
   return overBudget ? &kBudget : nullptr;
 }
+// Lane E2-SPD1: the OWNER's words of the overall pause name a daily cap's stop and when it lifts; the model's words stay
+// at their base text (no model-facing text outside the ledger).
+const PauseWords* ownerWords(const PauseWords* w, uint8_t causes) {
+#if NIMBUS_SPEND_FIGURES
+  static const PauseWords kDay{" is paused by today's spending cap", "at midnight", "", ""};
+  const bool ceiling = (causes & kPauseSpendCeiling) && !(causes & kPauseProviderLimit);   // pauseWords chose kCeiling
+  if (w && ceiling && spendStop() == SpendStop::Day) return &kDay;
+#endif
+  (void)causes;
+  return w;
+}
 }  // namespace
 
 std::string headPauseNote(const std::string& label, const HeadPause& p) {
-  const PauseWords* w = pauseWords(p.causes, p.park, p.overBudget, p.parkStatus, p.cause);
+  const PauseWords* w = ownerWords(pauseWords(p.causes, p.park, p.overBudget, p.parkStatus, p.cause), p.causes);
   if (!w) return std::string();
   return label + w->ownerWhy + "; replies already fail over automatically and return to " + label + " " +
          w->ownerUntil + ".";

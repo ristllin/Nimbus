@@ -256,6 +256,76 @@ static void test_spend_with_no_clock_is_not_carried_into_the_next_day() {
   TEST_ASSERT_EQUAL_UINT64(0, testDaySpent());
 }
 
+// A main line whose day tail is damaged (the ceiling's fields read) is a torn line: recounted, today's count from the
+// ledger, so a daily cap's stop holds (never a day of zero under the cap).
+static void test_a_damaged_day_tail_recounts_today() {
+  TEST_ASSERT_TRUE(setDayCapMicro(5 * kUsd));
+  spend(6 * kUsd);
+  std::string stored = fileText();
+  const size_t a = stored.find(';');
+  const size_t b = stored.find(';', a + 1);
+  std::string main = stored.substr(a + 1, b - a - 1);
+  size_t at = 0;
+  for (int i = 0; i < 11; ++i) at = main.find('|', at) + 1;   // the day's count: field 11
+  main.replace(at, main.find('|', at) - at, "x");
+  writeFile(stored.substr(0, a + 1) + main + stored.substr(b));
+  fakes::todayMicro = 6 * kUsd;
+  fakes::monthMicro = 6 * kUsd;
+  testRestart();
+  TEST_ASSERT_TRUE(frozen());
+  TEST_ASSERT_EQUAL_UINT64(6 * kUsd, testDaySpent());
+}
+
+// While the file is unread, the owner's figure counts as his even when it equals the recount's (removing the cap that
+// RAM does not have): the file's cap does not come back over it.
+static void test_an_unchanged_owner_figure_wins_at_the_reopen() {
+  TEST_ASSERT_TRUE(setDayCapMicro(9 * kUsd));
+  LittleFS.failOpen.insert(kFile);
+  testRestart();
+  TEST_ASSERT_TRUE(setDayCapMicro(0));   // the recount has no cap: unchanged in RAM, his choice all the same
+  LittleFS.failOpen.clear();
+  tick();
+  TEST_ASSERT_FALSE(has(stateJson(), "figuresUnread"));
+  TEST_ASSERT_EQUAL_UINT64(0, figures().dayCap);
+}
+
+// While the file is unread and the clock is unset, the clock-wait record (its own file) is still written.
+static void test_the_clock_wait_record_is_written_while_unread() {
+  spend(1 * kUsd);
+  fakes::history = true;
+  LittleFS.failOpen.insert(kFile);
+  testSetClock(0);
+  testRestart();
+  frozen();
+  TEST_ASSERT_TRUE(LittleFS.exists("/data/spend_seed.txt"));
+}
+
+// A setter's write that fails is undone (507) but a retry owed for an earlier failed write stays owed.
+static void test_a_failed_setter_keeps_an_owed_retry() {
+  fakes::writeFails = true;
+  spend(2 * kUsd);   // its write fails: owed
+  TEST_ASSERT_FALSE(setLimitMicro(50 * kUsd));
+  TEST_ASSERT_TRUE(has(stateJson(), "\"saved\":false"));
+  TEST_ASSERT_FALSE(setDailyWarnMicro(3 * kUsd));
+  TEST_ASSERT_TRUE(has(stateJson(), "\"saved\":false"));
+  fakes::writeFails = false;
+  tick();
+  TEST_ASSERT_TRUE(has(stateJson(), "\"saved\":true"));
+  testRestart();
+  TEST_ASSERT_EQUAL_UINT64(2 * kUsd, testDaySpent());
+}
+
+// Past the first hour the file is asked every tenth tick, for good (no counter wraps back to every tick).
+static void test_the_reopen_cadence_holds_for_good() {
+  LittleFS.failOpen.insert(kFile);
+  writeFile("x");
+  testRestart();
+  for (int i = 0; i < 300; ++i) tick();
+  const int before = LittleFS.opens;
+  for (int i = 0; i < 10; ++i) tick();
+  TEST_ASSERT_LESS_OR_EQUAL_INT(5, LittleFS.opens - before);   // one read (five tries) in ten ticks
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_figures_survive_a_restart);
@@ -264,5 +334,10 @@ int main(int, char**) {
   RUN_TEST(test_an_unopenable_file_is_kept_and_the_owners_figure_applies);
   RUN_TEST(test_spend_with_no_clock_counts_once_on_the_day_the_clock_reads);
   RUN_TEST(test_spend_with_no_clock_is_not_carried_into_the_next_day);
+  RUN_TEST(test_a_damaged_day_tail_recounts_today);
+  RUN_TEST(test_an_unchanged_owner_figure_wins_at_the_reopen);
+  RUN_TEST(test_the_clock_wait_record_is_written_while_unread);
+  RUN_TEST(test_a_failed_setter_keeps_an_owed_retry);
+  RUN_TEST(test_the_reopen_cadence_holds_for_good);
   return UNITY_END();
 }

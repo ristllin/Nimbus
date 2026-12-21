@@ -262,7 +262,9 @@ static void test_a_reopened_file_brings_the_figures_back() {
   file.commit(7 * kUsd, 202612, today);
   Device ram;   // the recount: the default ceiling, the ledger's counts
   ram.commit(3 * kUsd, 202612, today);
-  adoptReopenedFile(ram.c, ram.d, ram.m, SpendFileState{file.c, file.d, file.m}, 0);
+  file.d.markCap(NoticeChannel::Telegram);   // the file says today's cap notice went out on Telegram
+  file.c.noticesSent = 1;
+  adoptReopenedFile(ram.c, ram.d, ram.m, ram.p, SpendFileState{file.c, file.d, file.m, file.p}, 0);
   TEST_ASSERT_EQUAL_UINT64(40 * kUsd, ram.c.limitMicro);
   TEST_ASSERT_EQUAL_UINT64(7 * kUsd, ram.c.spentMicro);
   TEST_ASSERT_EQUAL_UINT64(7 * kUsd, ram.d.spentMicro);
@@ -271,6 +273,16 @@ static void test_a_reopened_file_brings_the_figures_back() {
   TEST_ASSERT_EQUAL_UINT64(30 * kUsd, ram.m.warnMicro);
   TEST_ASSERT_EQUAL((int)SpendStop::Day, (int)ram.stop());
   TEST_ASSERT_TRUE(std::string(figuresUnreadText()).find("daily cap") != std::string::npos);
+  // The notices the file says were sent are kept (the ceiling's episode, the day's cap notice): not told again.
+  TEST_ASSERT_EQUAL(1, (int)ram.c.noticesSent);
+  TEST_ASSERT_FALSE(ram.d.capOwed(NoticeChannel::Telegram));
+  // A figure the owner set while the file was unread keeps none of the file's bits for it: his cap is told afresh.
+  Device fresh;
+  fresh.commit(7 * kUsd, 202612, today);
+  fresh.d.setCap(5 * kUsd);
+  adoptReopenedFile(fresh.c, fresh.d, fresh.m, fresh.p, SpendFileState{file.c, file.d, file.m, file.p}, kSetDayCap);
+  TEST_ASSERT_EQUAL_UINT64(5 * kUsd, fresh.d.capMicro);
+  TEST_ASSERT_TRUE(fresh.d.capOwed(NoticeChannel::Telegram));
 }
 
 // Every line a stop is worded in names the daily cap when it is the rule that stopped: the helpers' line, the park's

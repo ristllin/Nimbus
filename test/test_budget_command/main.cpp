@@ -438,6 +438,10 @@ static void test_the_assistant_proposes_and_only_a_typed_confirm_applies() {
   // change that chat had waiting: a typed confirm applies nothing the owner never saw.
   offerFrom(c, assistantCapRequest(true, 15 * kUsd), v, 7000, sentAt + 100);
   TEST_ASSERT_TRUE(c.waiting());
+  // One change at a time: the device sees this chat's change waiting and proposes no second one (another chat's
+  // waiting change is not this chat's).
+  TEST_ASSERT_TRUE(c.waitingFor("1001"));
+  TEST_ASSERT_FALSE(c.waitingFor("web"));
   offerFrom(c, assistantCapRequest(true, 20 * kUsd), v, 7100, sentAt + 110, /*sent=*/false);
   TEST_ASSERT_FALSE(c.waiting());
   TEST_ASSERT_FALSE(c.take("1001", 7200, sentAt + 120, shown, why));

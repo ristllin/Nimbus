@@ -388,6 +388,13 @@ bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro) {
   const int64_t sentAt = (int64_t)time(nullptr);
   const std::string late = nimbus::orch::budgetTimingRefusal(sentAt, 0);   // no clock: refused
   const LimitsView v = view();
+  {
+    std::lock_guard<std::mutex> lk(g_mx);
+    if (g_st.confirm.waitingFor(chatId.c_str())) {   // one cap change at a time: the first waits for his confirm
+      alogf("budget: a second cap change in one action not proposed (%s)", channelSlug(chatId));
+      return false;
+    }
+  }
   const BudgetPlan p = nimbus::orch::planBudgetChange(nimbus::orch::assistantCapRequest(day, micro), v);
   // The owner sees the device's own words (the change, its effect, the 2-minute window), never only the model's; the
   // change waits for his confirm only once they went out.

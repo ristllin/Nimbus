@@ -226,8 +226,12 @@ struct SpendFileState {   // what the reopened file holds
   SpendCeiling c;
   DaySpend d;
   MonthSpend m;
+  ProviderCaps p;
 };
-void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, const SpendFileState& f, uint8_t ownerSet);
+// The notices the file says were sent (the day's, the ceiling's, each provider's for its period) are kept, except for
+// a figure the owner set meanwhile.
+void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, ProviderCaps& p, const SpendFileState& f,
+                       uint8_t ownerSet);
 // The owner's one line while the spend file cannot be opened (the figures are not applied meanwhile).
 const char* figuresUnreadText();
 

@@ -91,19 +91,36 @@ void recountDay(DaySpend& d, uint64_t ledgerTodayMicro, uint32_t today) {
   d.add(ledgerTodayMicro, today);
 }
 
-void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, const SpendFileState& f, uint8_t ownerSet) {
-  const SpendCeiling& fc = f.c;
-  const DaySpend& fd = f.d;
-  const MonthSpend& fm = f.m;
+namespace {
+// The file's notices already sent, kept for every figure the owner did not set while it was unread (so a told stop or
+// warning is not told again), for the same day, month and period only.
+void keepToldNotices(SpendCeiling& c, DaySpend& d, ProviderCaps& p, const SpendFileState& f, uint8_t ownerSet) {
+  const bool sameDay = f.d.dayKey == d.dayKey;
+  if (sameDay && !(ownerSet & kSetDayCap)) d.capTold |= f.d.capTold;
+  if (sameDay && !(ownerSet & kSetDailyWarn)) d.told |= f.d.told;
+  if (f.c.monthKey == c.monthKey && !(ownerSet & kSetCeiling)) {
+    c.noticesSent |= f.c.noticesSent;
+    c.warned = c.warned || f.c.warned;
+  }
+  for (int i = 0; i < (int)f.p.n; ++i) {
+    const int r = p.find(f.p.rows[i].provider);
+    if (r < 0 || p.rows[r].periodKey != f.p.rows[i].periodKey) continue;
+    p.rows[r].noticesSent |= f.p.rows[i].noticesSent;
+    p.rows[r].warned = p.rows[r].warned || f.p.rows[i].warned;
+  }
+}
+}  // namespace
+
+void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, ProviderCaps& p, const SpendFileState& f,
+                       uint8_t ownerSet) {
   // The owner's own ceiling (0: off) over the recount's default, unless he set one meanwhile.
-  if (fc.ownerSet && !(ownerSet & kSetCeiling)) c.setLimit(fc.limitMicro);
-  if (fc.monthKey == c.monthKey && fc.spentMicro > c.spentMicro) c.add(fc.spentMicro - c.spentMicro, c.monthKey);
-  if (fd.dayKey == d.dayKey && fd.spentMicro > d.spentMicro) d.spentMicro = fd.spentMicro;
-  if (!(ownerSet & kSetDailyWarn)) d.thresholdMicro = fd.thresholdMicro;
-  if (!(ownerSet & kSetDayCap)) d.capMicro = fd.capMicro;
-  d.capTold |= fd.dayKey == d.dayKey ? fd.capTold : 0;
-  d.told |= fd.dayKey == d.dayKey ? fd.told : 0;
-  if (!(ownerSet & kSetMonthWarn)) m = fm;
+  if (f.c.ownerSet && !(ownerSet & kSetCeiling)) c.setLimit(f.c.limitMicro);
+  if (f.c.monthKey == c.monthKey && f.c.spentMicro > c.spentMicro) c.add(f.c.spentMicro - c.spentMicro, c.monthKey);
+  if (f.d.dayKey == d.dayKey && f.d.spentMicro > d.spentMicro) d.spentMicro = f.d.spentMicro;
+  if (!(ownerSet & kSetDailyWarn)) d.thresholdMicro = f.d.thresholdMicro;
+  if (!(ownerSet & kSetDayCap)) d.capMicro = f.d.capMicro;
+  if (!(ownerSet & kSetMonthWarn)) m = f.m;
+  keepToldNotices(c, d, p, f, ownerSet);
 }
 
 const char* figuresUnreadText() {
