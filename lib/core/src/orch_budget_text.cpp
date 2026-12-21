@@ -365,7 +365,7 @@ std::string usageText(const LimitsView& v) {
 namespace {
 // Lane E2-SET1: a setting's change in the owner's words: "the price of gpt-x (openai)", "$3.00 in and ...".
 bool settingPlan(const BudgetPlan& p, std::string& what, std::string& to) {
-  return p.req.verb == BudgetVerb::Setting && settings::confirmWords(p.req.target, settingValue(p.req), what, to);
+  return p.req.verb == BudgetVerb::Setting && settings::confirmWords(p.req.target, p.req.value, what, to);
 }
 }  // namespace
 #endif

@@ -1194,7 +1194,8 @@ static BudgetRequest settingRequest(const char* key, const char* value, const ch
   BudgetRequest r;
   r.verb = BudgetVerb::Setting;
   r.target = key;
-  r.change = settingChange(value, from);
+  r.value = value;
+  r.from = from;
   return r;
 }
 

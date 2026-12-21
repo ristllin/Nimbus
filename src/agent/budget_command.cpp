@@ -229,7 +229,7 @@ bool storeProviderCents(const std::string& provider, uint64_t cents) {
 
 bool apply(const BudgetPlan& p) {
 #if NIMBUS_SPEND_FIGURES
-  if (p.req.verb == BudgetVerb::Setting) return agent::settings::applyConfirmed(p.req.target, nimbus::orch::settingValue(p.req));   // E2-SET1
+  if (p.req.verb == BudgetVerb::Setting) return agent::settings::applyConfirmed(p.req.target, p.req.value);   // E2-SET1
 #endif
   if (p.overall) return agent::spend::setLimitMicro(p.toMicro);
 #if NIMBUS_SPEND_FIGURES
@@ -289,8 +289,7 @@ Reply confirm(const String& chat, int64_t msgDate) {
   BudgetRequest now = shown.req;
 #if NIMBUS_SPEND_FIGURES
   // A setting is re-planned on its value now (E2-SET1): changed meanwhile (the web page), it is never overwritten blind.
-  if (now.verb == BudgetVerb::Setting)
-    now.change = nimbus::orch::settingChange(nimbus::orch::settingValue(now), agent::settings::currentText(now.target));
+  if (now.verb == BudgetVerb::Setting) now.from = agent::settings::currentText(now.target);
 #endif
   const BudgetPlan p = nimbus::orch::planBudgetChange(now, v);
   if (!nimbus::orch::samePlannedEffect(shown, p)) {
@@ -440,7 +439,8 @@ bool proposeSetting(const String& chatId, const std::string& key, const std::str
   } else {
     req.verb = BudgetVerb::Setting;
     req.target = key;
-    req.change = nimbus::orch::settingChange(value, agent::settings::currentText(key));
+    req.value = value;
+    req.from = agent::settings::currentText(key);
   }
   return proposeRequest(chatId, req);
 }

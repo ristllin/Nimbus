@@ -155,19 +155,10 @@ struct BudgetRequest {
   bool        force = false;
   std::string error;       // Error: what was wrong, in plain words
 #if NIMBUS_SPEND_FIGURES
-  // Setting: the new value's text, a newline, then the value in force when planned ("" = none read), so a change made
-  // meanwhile shows at the confirm (settingChange builds it; settingValue and settingFrom read it).
-  std::string change;
+  std::string value;       // Setting: the new value's text
+  std::string from;        // Setting: the value in force when planned ("" = none read), so a change meanwhile shows
 #endif
 };
-#if NIMBUS_SPEND_FIGURES
-inline std::string settingChange(const std::string& value, const std::string& from) { return value + '\n' + from; }
-inline std::string settingValue(const BudgetRequest& r) { return r.change.substr(0, r.change.find('\n')); }
-inline std::string settingFrom(const BudgetRequest& r) {
-  const size_t nl = r.change.find('\n');
-  return nl == std::string::npos ? std::string() : r.change.substr(nl + 1);
-}
-#endif
 
 // The arguments after "/budget": "" -> Show; "confirm", "cancel", "help"; "profile [<name>]"
 // -> Profile; "<target>
