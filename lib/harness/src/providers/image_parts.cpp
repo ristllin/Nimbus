@@ -613,8 +613,13 @@ __attribute__((noinline)) static std::string uploadBody(const orch::TurnImage& i
   return body;
 }
 
+// E2-PHO1: the set's worst upload status for the caller that asks (worseUploadStatus).
+static void noteUploadStatus(int* worst, int code) {
+  if (worst) *worst = code == kUploadStatusNone ? code : worseUploadStatus(*worst, code);
+}
+
 int antUploadImages(const ProviderDeps& pd, orch::TurnImages& imgs, size_t pendingMax, int* lastStatus) {
-  if (lastStatus) *lastStatus = kUploadStatusNone;
+  noteUploadStatus(lastStatus, kUploadStatusNone);
   if (pd.routerBase && !pd.routerBase().empty()) return 0;   // a router head stays inline
   // Back-pressure: an upload is only made when its deletion can be queued, so no photo
   // is ever left at the provider because the delete queue was full.
@@ -639,7 +644,7 @@ int antUploadImages(const ProviderDeps& pd, orch::TurnImages& imgs, size_t pendi
     const int code = wire::exchange(pd, kAntHost, 443, true, "POST", "/v1/files",
                                     antFileHeaders(pd, ct.c_str()), std::move(body), 60000, resp, filter,
                                     nullptr, &sp);
-    if (lastStatus) *lastStatus = worseUploadStatus(*lastStatus, code);   // review e: any 429/5xx/no answer stays
+    noteUploadStatus(lastStatus, code);   // review e: any 429, 5xx or no answer stays
     const char* id = resp["id"] | "";
     if (code >= 200 && code < 300 && id[0]) {
       it.fileId = id;
