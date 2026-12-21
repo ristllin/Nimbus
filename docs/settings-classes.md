@@ -1,13 +1,13 @@
 # Which settings the assistant can change
 
-Each setting of the web page has a class (new engine):
+Each web page setting has a class (new engine):
 
-- **Open**: looks and comfort. Also from a routine.
+- **Open**: looks and comfort, also from a routine.
 - **Your message**: only when you ask in a message you write.
-- **You confirm**: money. Only your typed `/budget confirm` applies it, never a voice note.
-- **Not from the chat**: keys, people, safety, updates, erasing, routing, battery protection.
+- **You confirm**: money; only your typed `/budget confirm` applies it.
+- **Not from the chat**: keys, people, safety, updates, erasing, routing.
 
-A group or anyone else changes nothing. Each change is told to you and listed on the Usage page.
+A group or anyone else changes nothing. Changes are told to you and listed on the Usage page.
 
 ## Every setting
 <!-- pack: exclude -->
