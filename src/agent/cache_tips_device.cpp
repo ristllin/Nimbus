@@ -88,6 +88,13 @@ __attribute__((noinline)) void shownJson(const Shown& v, char* b, size_t n) {
            (unsigned long long)v.f.month60, (unsigned)v.f.tip, v.sent);
 }
 
+#ifdef NIMBUS_TEST
+// The console's drill (requestDrill), queued from any task: copied under the spinlock, run on tg_poll.
+portMUX_TYPE g_drillMux = portMUX_INITIALIZER_UNLOCKED;
+uint16_t g_drillN = 0;
+uint32_t g_drillGap = 0;
+#endif
+
 // The owner turned the check off: nothing kept, the record file deleted (privacy and flash wear).
 void switchedOff() {
   if (g_off) return;
@@ -136,9 +143,6 @@ void check(uint64_t now, int64_t today, int32_t off, const nimbus::orch::tx::Eng
 }
 
 #ifdef NIMBUS_TEST
-portMUX_TYPE g_drillMux = portMUX_INITIALIZER_UNLOCKED;
-uint16_t g_drillN = 0;
-uint32_t g_drillGap = 0;
 
 void runDrill(uint64_t now, int64_t today, int32_t off) {
   portENTER_CRITICAL(&g_drillMux);
