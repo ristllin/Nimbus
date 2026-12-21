@@ -227,14 +227,15 @@ void pinFor(const std::string& chatKey, const std::vector<std::string>& refs);
 // E2-PHO1: the photo turn in flight (TurnPhotoIds::begin; 0 at its end): ids it names are pinned.
 void setPhotoTurn(bool on);
 // E2-PHO1 (no decision by a message's words): a 404 on a request that named file ids (`named`, the render's): the
-// provider does not hold one. The id its error carries is forgotten, else every id the request named; the next render
-// uploads those photos again from their card copies. Any other status: false (a 400, 413 or 422 on a request with
+// provider does not hold one. Every id the request named is forgotten, by the status alone (no word of the answer is
+// read); the next render uploads those photos again from their card copies. Any other status: false (a 400, 413 or 422 on a request with
 // photos is the engine's one photo check). forgetFileIds forgets the given ids of `chatKey` (their deletion queued).
 bool forgetFileIdsOn404(const std::string& chatKey, const std::vector<std::string>& named, int httpStatus);
 void forgetFileIds(const std::string& chatKey, const std::vector<std::string>& ids);
 // E2-PHO1: the chat's kept ids as head.json keeps them (tx::HeadState::keptIds, "<ref> <id> <epoch kept> <epoch
-// used>"; the clock unset: none), and back after a restart: an entry the table lacks and the provider still holds (by
-// the same age rule) is kept again with its ages, so the requests after a restart name the same ids.
+// used>", the most recently used first; the clock unset: none; an entry longer than head.json holds: left out), and
+// back after a restart: an entry the table lacks and the provider still holds (by the same age rule) is kept again
+// with its ages, into free slots only (never evicting), in the record's order.
 std::vector<std::string> keptIdsRecord(const std::string& chatKey, uint32_t nowMs, uint64_t epochNow);
 void restoreKeptIds(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow);
 #ifndef ARDUINO
