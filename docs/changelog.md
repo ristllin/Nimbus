@@ -6,116 +6,148 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
-## v6.1.0 - Spend controls, photos as images, prices that update, settings from the chat
+## v6.1.0 - Spend controls, more photos as images, prices that update, settings from the chat
 
-The update line the device shows is docs/release-notes/v6.1.0.txt: "Photos sent as images, a daily spend cap,
-settings from the chat, and a 5-minute cache". Everything below is on the new engine (v6.x). The earlier engine
-(v5.2.x) gets no change.
+The update line the device shows is docs/release-notes/v6.1.0.txt: "More photos stay images, a daily spend cap,
+more settings by chat, and prices that update". Everything below is on the new engine (v6.x). No new release of the
+earlier engine (v5.2.x) follows.
 
-- **The cache lasts 5 minutes by default.** The AI service keeps the start of a chat ready between replies (the
-  cache). v6.0.x kept a chat's lasting part for 1 hour, which costs more to write. Every device, new or updated,
-  now uses 5 minutes. You can choose 5 minutes or 1 hour on the web page (Assistant > Tools, under Tool use, "Cache
-  lifetime"), or ask the assistant. A routine always uses 5 minutes.
-- **A daily check that suggests the cheaper cache.** Once a day, between 9:00 and 21:00 local time and when no reply
-  ended in the last 10 minutes, the device reads the last 14 days of your messages to a Claude model. When the other
-  cache lifetime would have saved at least 1 USD and 10 percent a month, it sends you one message with the numbers.
-  It needs at least 30 of your messages over 3 days. It never changes the setting itself: say so and the assistant
-  changes it, or change it on the page. At most one suggestion in 30 days, and none for 30 days after you change the
-  lifetime yourself. Turn it off with "Setting suggestions from the daily check" in the same place, or ask the
-  assistant; with it off nothing is recorded.
-- **The device's own messages are part of the conversation.** What the device itself tells a person (spending and
-  budget warnings, a refused or paused service, the update notice, crash, battery, download, rules and billing
-  notices) is now kept in that person's conversation, marked "[device sent <time>]", so the assistant knows what
-  you were told. It is kept once, across a restart, and a cleared conversation starts without it. Words from
-  outside the device inside such a message are marked as outside content.
-- **One price everywhere.** The cost line of a reply, the spend limits, the Usage page and the model list now read
-  the same price for every model, your own prices included. A price change applies from the next reply, with no
-  restart. Claude Fable 5.2 has its own price (8 / 40 USD per million tokens in and out); the Fable, Opus, Sonnet
-  and Haiku 5.5 rows carry their cached-read and 1-hour-write prices. A model with no price of its own is counted at its provider's highest
-  price everywhere. Prices (Assistant > Usage) takes a cached-read, a 5-minute-write and a 1-hour-write price per
-  model. A reply's spend limit now counts the cache write of a first request on Claude, and the hourly spend-rate
-  pause also counts conversation compaction.
-- **Prices that update between releases.** A release can carry a signed price file. The device fetches it on its
-  update check when the update listing names a newer one, checks its signature again after every restart before
-  using it, and uses it for models the built-in table lacks or when it is newer than the table. Your own prices
-  still win. A file that fails its check is not used. The Software update panel and the
-  device's status say where prices come from (for example "Prices: built-in table of 2026-12-20").
-- **Photos stay real images.** With a direct Anthropic key, every earlier photo of the chat (up to 20) goes with a
-  reply by its uploaded copy, uploaded again from the memory card when the provider no longer holds it. Other
-  providers that read images get the newest earlier photos as images, up to a new setting, "Earlier photos sent as
-  images" (2 to 6, default 6; v6.0.x sent 4), under Tool use; the assistant can read and change it when you ask. A
-  photo's form no longer changes while the cache is warm. A request refused because of its photos is checked once
-  more with them as text, and only a photo the provider truly refuses stays as text; the decision reads the
-  service's status, never its message. A request with photos is given the time its upload takes on top of the
-  answer's time.
-- **Spend controls.** Under Assistant > Usage > Budgets: a daily spend cap (all providers together; paid calls pause
-  until local midnight once today's spend reaches it; one message a day says so and names the command that raises
-  it) and a monthly spend warning beside the daily one (a warning stops nothing). `/budget day <USD>` proposes a daily
-  cap and `/budget day off` its removal. "This month" on the Usage page draws the month's spend day by day against
-  your monthly warning and ceiling, like a phone's data screen. The assistant can set a warning, or a new or lower
-  cap, when you ask; for a higher or removed cap the device sends you its own proposal, and only your typed
-  `/budget confirm` within 2 minutes applies it.
-- **Settings from the chat.** The assistant can change any setting of the web page that is not held back for
-  safety, when you ask. Each setting has a class: **Open** (looks and comfort: at once, also from a routine), **Your
-  message** (only in a message you write), **You confirm** (money: every price change, every change of a provider's
-  limit, a raised or removed cap, a longer turn time limit; each waits for your typed `/budget confirm` of the
-  device's proposal, while a new or lower cap or a shorter turn time limit applies at once) and **Not from the chat** (keys, who may talk to the device, the directive, routing and
-  security, moderation, updates, erasing, battery protection, the device's mode and hardware setup). A setting it does not know is refused, and a group,
-  a member or a guest changes nothing. Each change is told to you and listed on the Usage page. Ask it for the list
-  of settings, or for one setting's value. The full table is docs/settings-classes.md.
-- **The web page says why it refuses a value.** A number outside its range, a switch value other than on or off, a
-  device name with other characters or an unknown ring theme is now refused with the reason, where the page used to
-  change it silently. What the page's own controls send is saved as before.
-- **Fixed: "ring brightness" from the assistant.** It now changes the ring's brightness; before, it wrote a setting
-  only the self-test read.
-- **New-device models unchanged.** A rule now keeps a new device's default models at or below the Claude Sonnet price
-  class (the Cumulo router's own default excepted), and no default changed under it.
-- **The update slot is nearly full.** The new image keeps about 165,800 B free in its 6,553,600 B update slot on
-  the tightest boards (the Freenove ones). The release gate's floor is now 150,000 B free (it was 200,000 B; lowered for
-  this release). The next release starts with a change that makes the image smaller, before any new feature.
-- **Who gets it by itself.** The same rule as v6.0.0 and v6.0.1: a device already on the new engine installs it by
-  itself whatever its model, when automatic updates are on. A device on v5.2.x is offered v6.1.0 with the same hold
-  as v6.0.0 (it installs by itself only on Claude Sonnet 5.5; `/update` installs it on any model).
+- **The cache lasts 5 minutes by default.** A Claude model keeps the start of a chat ready between replies (the
+  cache), so the next reply costs less. v6.0.x asked for 1 hour, which costs more to store. Every device on the new
+  engine now asks for 5 minutes.
+  - 1 hour is cheaper only if you often reply 5 to 60 minutes apart. Choose it on the web page (Assistant > Tools,
+    under Tool use, "Cache lifetime") or ask the assistant. Routines always use 5 minutes.
+  - It applies to Claude models only, with an Anthropic key or through the Cumulo router. Other providers keep their
+    own caching.
+- **A daily check that suggests the cheaper cache.** When the other cache lifetime would save at least 1 USD and 10
+  percent a month, the device sends you one message with the numbers.
+  - It looks at when messages reached the Claude model in use over the last 14 days, and how many tokens they used,
+    from everyone who writes to the device. It keeps no message text for this.
+  - It needs at least 30 messages on 3 different days, counted from this version on. It runs once a day, between 9:00
+    and 21:00, when the device has been quiet for 10 minutes.
+  - It never changes the setting itself. It suggests at most once in 30 days, and not for 30 days after you change the
+    lifetime. Turn it off with "Setting suggestions from the daily check" in the same place; then nothing is recorded.
+- **The assistant knows what the device told you.** Messages the device itself sends (spending warnings, updates,
+  battery, downloads and others) are now kept in that person's conversation, marked `[device sent <time>]`.
+  - They are kept once, also across a restart. A cleared conversation starts without them.
+  - Messages meant for the owner now always go to the owner's chat. Before, some (battery, update, crash, rules and
+    downloads) went to the first chat on the allowed list, which on a shared device could be someone else.
+- **One price everywhere.** The cost counted for each reply, the spend limits, the Usage page and the model list now
+  use the same price for a model, your own prices included. A price you change counts from the next reply.
+  - New built-in price: Claude Fable 5.2, 8 USD per million tokens in and 40 USD out. Fable 5.1 and 5.2, Opus 5 and
+    5.5, Sonnet 5 and 5.5 and Haiku 5.5 now also have their cache prices.
+  - A model with no price is counted at the default price you set for its provider, or else at that provider's highest
+    built-in price.
+  - Under Assistant > Usage, Prices, you can also set a model's cache prices.
+- **Prices that update between releases.** The project can publish a signed price file without new firmware. The device
+  looks for a newer one with its daily update check, and uses it for models it has no price for, or for every model
+  listed when the file is newer than the built-in prices. Your own prices still win.
+  - After a restart the built-in prices count until the first update check, about 2 minutes later.
+  - A price more than 10 times above or below the built-in one is not used; the Software update panel lists it. That
+    panel also says where prices come from.
+  - The file published with v6.1.0 holds the same prices as the firmware, so it changes nothing yet.
+- **More photos stay images.** v6.0.x sent the 4 newest earlier photos of a chat with each reply. How many go now
+  depends on the provider:
+  - **Anthropic key:** every earlier photo still in the conversation, as a copy uploaded to Anthropic: up to 20 after
+    a pause, up to 30 while you keep chatting.
+  - **OpenAI, and most Mistral models:** up to a new setting, "Earlier photos sent as images" (2 to 6, normally 6),
+    under Tool use. Beyond it, the oldest photo becomes a one-line description at your next message.
+  - **Cumulo router, and a few Mistral models:** at most 4, as before. An album of ten leaves no room for earlier ones.
+  - **Z.ai and custom endpoints:** every photo is a one-line description.
+  - If a provider refuses a request with photos, the device sends it once more with descriptions instead. If that
+    works and your message had one new photo, that photo stays a description. If it had several, they are tried as
+    images again with your next message.
+- **Spend controls,** under Assistant > Usage, Budgets:
+  - **Daily spend cap:** off until you set one, from 1 USD. Once today's spend reaches it, paid calls pause until
+    midnight, and one message a day tells you how to raise it. `/budget day 5` proposes a cap of 5 USD a day,
+    `/budget day off` removing it.
+  - **Monthly spend warning:** it stops nothing. It replaces the built-in warning at 80% of the ceiling, so set it below
+    the ceiling.
+  - **This month:** a graph of the month's spend against your monthly warning and ceiling, like a phone's data screen.
+    The line leaves out some costs the caps do count (voice, generated images, photo descriptions, memory search), so
+    it can end below the total shown above it. The caps follow the total.
+  - The assistant can set a warning, or a new or lower cap, when you ask in a typed message.
+- **More settings from the chat.** The assistant can change any setting of the web page that is not held back for
+  safety. Ask it for the list, or for one setting's value. A group, a member or a guest changes nothing, and a setting
+  it does not know is refused. There are four classes (the full table is docs/settings-classes.md):
+  - **Open:** looks and comfort, such as sound and screen colors. A routine can change these too.
+  - **Your message:** only when you write and ask: models, voice, how much of the conversation is kept, the time limit
+    of a reply, the cache, photos, time zone, spending warnings. These apply at once, also when they cost more. It is
+    refused if the assistant read a web page or a file for that reply, or your message carries a file: ask again
+    in a message of its own. Spending warnings cannot be changed by voice.
+  - **You confirm:** money. Every price, a provider's monthly dollar limit, a higher cap or ceiling, no daily cap, and
+    a longer time limit for routines wait for your typed `/budget confirm`, within 2 minutes; any other message cancels
+    it. A lower cap or a shorter limit applies at once. Not by voice.
+  - **Not from the chat:** keys, the list of allowed chats, the directive, provider order and addresses, security,
+    moderation, updates, erasing, battery voltages and type, turning the monthly ceiling off.
+  - When you write and ask, the assistant can also change a listed person's role, and switch off the low-battery sleep
+    or the ring's heat limit until the next restart. Its reply names the risk of those two.
+  - You are told of each change, and the Usage page lists the last three. One exception: undoing all your ring and
+    alert adjustments at once is not reported.
+- **The web page says why it refuses a value.** For the settings the assistant can also change, a value that does not
+  fit is now refused with the reason. Before, the page changed it silently, as the battery voltage and capacity
+  fields still do.
+- **Fixed: ring brightness.** Asking the assistant for a ring brightness now changes it. Before, it changed a value the
+  ring did not use.
+- **Little room left for updates.** On the Freenove boards the new image leaves about 165,800 B free of the
+  6,553,600 B an update may use; v6.0.1 left about 251,000 B. This changes nothing for you today. We lowered our own
+  minimum from 200,000 B to 150,000 B for this release, and plan to make the image smaller before adding features.
+- **Who gets it by itself.** Only with automatic updates on; they are off unless you turned them on. `/update` or the
+  web page's Install Update installs it on any model.
+  - **On v6.0.0 or v6.0.1:** installs by itself, whatever the model.
+  - **On the v5.9.0 test version:** held by the same rule as v5.2.x below. Install it by hand if it does not come.
+  - **On v5.2.x:** installs by itself only when the model that answers, and the main model of every other provider with
+    a key, is Claude Sonnet 5.5 on an Anthropic key. This step moves the device to the new engine, and the way back is
+    a USB cable: read the v6.0.0 entry first.
+  - **On v5.1.2 or older:** the device does not know that rule and installs it by itself.
 
 ### Measured
 
-- **Host suite:** 7,522 native tests, 2 skipped, 0 failed, on the release's code (21 Dec); the release tools' own tests
-  1,480 passed, 5 skipped; the hosted daemon's suite passes. No board run before the release (see below).
-- **Room in the update slot (21 Dec, the release's code, all 17 images built):** 165,776 B free on the tightest
-  engine-2 images (the Freenove 3.5 and 4.0 inch boards; 165,824 B on the 2.8 inch), 199,472 B on the Nimbus
-  Classic; floor 150,000 B. The earlier engine's images keep 190,832 B or more (floor 150,000 B).
+- **Computer tests (21 Dec, the release's code):** 7,522 tests, 2 skipped, 0 failed; the release tools' own tests
+  1,480 passed, 5 skipped; the hosted service's tests pass.
+- **No test with a real AI service** was run on this release. Answer quality, photo uploads and what the cache costs
+  are checked by simulated tests only; answer quality was last measured for v6.0.0.
+- **Free room for an update (21 Dec):** 165,824 B on the Freenove 3.5 and 4.0 inch boards, 165,888 B on the 2.8 inch,
+  199,520 B on the Nimbus Classic; our minimum is 150,000 B.
 
 ### Known limits
 
-- **Photo uploads take time.** At the default of 6 earlier photos a request can spend up to about 80 seconds
-  sending them on a busy device (about 29 seconds at best), and an album turn up to about 190 seconds; every
-  request of a turn sends them again. These are computed from the device's link model, not measured on a device.
-  Whether Mistral's 60-second limit counts the upload is not known: if it does, lower "Earlier photos sent as
-  images". On a head with a small request size (through the Cumulo router, a custom endpoint, some Mistral models)
-  an album of ten leaves no earlier photo in its turn.
-- **The graph's days are UTC dates; the caps count your local day,** so near midnight the two can differ by your
-  time zone's offset (said under the graph).
-- **Going back to an earlier release drops the daily cap and the monthly warning** at its first save; after updating
-  again, set them again.
-- **A device message owed to a chat that was not loaded** comes after your next message in that turn, not before it.
-  Replies to slash commands are not kept in the conversation.
-- **A price changed twice at once:** if you change a price on the web page while the assistant's proposal for the same
-  price waits for your confirm, `/budget confirm` writes the figures of the proposal over it.
-- **The daily check:** if its record is lost, one suggestion could repeat inside 30 days. It suggests the cache
-  lifetime only. The keep-warm ping is not in this release.
+- **Sending photos takes time.** These times are computed from an assumed Wi-Fi speed, not measured.
+  - **OpenAI and Mistral:** about 30 to 80 seconds for 6 earlier photos, and about 70 to 190 seconds with a new album.
+    A reply that uses tools sends them several times. Fewer photos in the setting is faster. Mistral may cut a request
+    at 60 seconds; whether sending counts is not known.
+  - **Anthropic key:** uploaded copies are kept about an hour. Your first message after a longer break uploads up to 20
+    photos again first, about 3 to 10 seconds each. Each photo also adds up to 1,600 tokens to every request.
+- **The graph's days are UTC dates; the caps count your local day,** so the two can differ near midnight.
+- **Going back to an earlier release:** the daily cap and your monthly warning stop working at once and are forgotten.
+  Your own cache prices are not used there, and are forgotten when you change a price there. The cache goes back
+  to 1 hour. Your daily warning, monthly ceiling and provider limits stay.
+- **While the memory card does not answer,** something the device told you reaches the assistant after your next message,
+  not before it. Replies to slash commands are not kept in the conversation.
+- **A price changed in two places:** if you change a price on the web page while a proposal for it waits, `/budget
+  confirm` writes the proposal's price over yours.
+- **The daily check** forgets its last suggestion if its file is lost, so it could repeat one within 30 days.
 - **Hosted instances (Virtual Nimbus)** stay on v5.2.1 and get none of this release.
 
-### Checked after the release, not before
+### Not yet checked on a device
 
-These are not yet measured on a device; the results are added here after the board proof:
+The checks run on two Freenove boards, and the results are added here. No Nimbus Classic is available for them, so its
+image is checked by computer tests only.
 
-- photo uploads of up to 20 photos by uploaded copy, and of 6 earlier photos inline, on a real device heap;
-- the price file's signature check on a board (a good file, a tampered file, an older file);
-- the daily check's suggestion sent and its switch;
-- the settings page saving each class and reading back after a restart, and the assistant's changes;
-- the device messages kept in the conversation on the board;
-- the daily cap's stop and the `/budget confirm` path on the board;
-- the update over the air to v6.1.0 itself (from v6.0.1).
+- the device starting on v6.1.0, in Orchestrator and in Notifier mode;
+- the 5-minute cache on a new and on an updated device, and the 1-hour choice after a restart;
+- sending 20 to 30 earlier photos with an Anthropic key, and 6 with another provider, without running short of memory;
+- an album of ten with earlier photos beside it, and how long sending takes;
+- a price you set, cache price included, after a restart and in the next reply;
+- the check that a price file is genuine (a good, an altered and an older file);
+- the daily check's message, and its switch;
+- settings saved on the web page and read back after a restart, the same changed by the assistant, and the page refusing
+  a wrong value;
+- the device's messages kept in the conversation, and sent to the owner's chat;
+- the daily cap: the pause, midnight and `/budget confirm`; the monthly warning;
+- the "This month" graph and the Prices table on the device's page;
+- the ring's brightness;
+- the update over Wi-Fi to v6.1.0 from v6.0.1, v5.2.1 and v5.9.0.
 
 ## v6.0.1 - A start that misses the memory card no longer skips your earlier conversation
 
