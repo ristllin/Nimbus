@@ -156,6 +156,68 @@ inline void test_the_size_bound_lifts_only_on_bytes_sent() {
   TEST_ASSERT_EQUAL_MESSAGE(2, earlier, "the bound lifted on photos that went as their lines");
 }
 
+// ---- final check 3a: the head that takes over after a fall-over gets its own photo rung --------------------------------
+// The first head's size refusal shed the photos of round one; the head after the fall-over is shown an out-of-view photo
+// (a view) and refuses the size as well: that photo goes as its line and the head answers (never the history first).
+inline void test_a_head_after_a_fall_over_gets_its_own_photo_rung() {
+  Chat c(Opts{Wire::AnthropicInline});
+  c.b->failover = [](const plain::FailoverAsk&, std::vector<plain::FailoverTarget>& out) {
+    plain::FailoverTarget t;
+    t.provider = "anthropic";
+    t.host = "api.anthropic.com";
+    t.model = "claude-haiku-5-5";
+    t.head.host = t.host;
+    t.head.key = [] { return std::string("sk-fake-battery"); };
+    t.cost.inMicroPerM = t.cost.outMicroPerM = 1000000;
+    t.seesPhotos = true;
+    out.push_back(t);
+  };
+  c.b->registryDispatch = true;   // the history tool's view answer for a photo of this conversation
+  c.b->reg.add("view", "", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+    return nimbus::orch::ToolResult::ok("photo " + refOf(0) + ": shown here");
+  });
+  plain::TurnOutcome out;
+  for (int t = 0; t < 8; ++t) {   // photo 0 leaves view (the inline budget keeps the newest six earlier ones)
+    c.b->advance(60);
+    TXB_OK(c.turn("photo " + std::to_string(t), out, c.album(1, 100000)));
+  }
+  c.b->advance(60);
+  const std::string big = errBody("request_too_large", "x");
+  (void)c.turnWith("look at the first one again", out, c.album(1, 100000),
+                   {sp::httpError(413, big), sp::httpError(500), sp::httpError(500), sp::httpError(500),
+                    sp::call("view", "{\"id\":\"" + refOf(0) + "\"}"), sp::httpError(413, big), sp::say("seen")});
+  TEST_ASSERT_TRUE_MESSAGE(out.delivered, "the new head's size refusal failed the turn");
+  expectForm(c, c.last(), 0, Form::Line, "the new head's size refusal");
+}
+
+// ---- final check 3c and 3d: the kept-id record ---------------------------------------------------------------------
+// An entry head.json cannot hold is not recorded (headWithinLimits would refuse the whole head on every write).
+inline void test_a_kept_id_too_long_for_head_json_is_not_recorded() {
+  ip::loseKeptIdsForTest();
+  const uint64_t epoch = 2000000000ull;
+  ip::keepFileId("chatL", "p00000001", "file_short", 100000, false);
+  ip::keepFileId("chatL", "p00000002", "file_" + std::string(150, 'x'), 100000, false);
+  const std::vector<std::string> rec = ip::keptIdsRecord("chatL", 100000, epoch);
+  for (const std::string& e : rec) TEST_ASSERT_TRUE_MESSAGE(e.size() <= tx::kHeadMaxString, "an entry head.json refuses");
+  TEST_ASSERT_EQUAL(1, (int)rec.size());
+  TEST_ASSERT_TRUE(rec[0].rfind("p00000001 file_short ", 0) == 0);
+  ip::loseKeptIdsForTest();
+}
+// The record lists the most recently used first (the order a restore fills free slots in), whatever the table order.
+inline void test_the_kept_id_record_is_most_recently_used_first() {
+  ip::loseKeptIdsForTest();
+  const uint64_t epoch = 2000000000ull;
+  ip::keepFileId("chatO", "p0000000a", "file_a", 100000, false);   // used 30 s before the record
+  ip::keepFileId("chatO", "p0000000b", "file_b", 120000, false);   // 10 s
+  ip::keepFileId("chatO", "p0000000c", "file_c", 110000, false);   // 20 s
+  const std::vector<std::string> rec = ip::keptIdsRecord("chatO", 130000, epoch);
+  TEST_ASSERT_EQUAL(3, (int)rec.size());
+  TEST_ASSERT_TRUE_MESSAGE(rec[0].rfind("p0000000b ", 0) == 0 && rec[1].rfind("p0000000c ", 0) == 0 &&
+                               rec[2].rfind("p0000000a ", 0) == 0,
+                           "the record is not most recently used first");
+  ip::loseKeptIdsForTest();
+}
+
 inline void run5() {
   RUN_TEST(test_a_restore_into_a_full_table_evicts_nothing);
   RUN_TEST(test_a_restore_at_the_bound_fills_free_slots_only);
@@ -164,6 +226,9 @@ inline void run5() {
   RUN_TEST(test_a_400_then_a_404_marks_the_model);
   RUN_TEST(test_a_fall_over_never_takes_the_refused_heads_size_bound);
   RUN_TEST(test_the_size_bound_lifts_only_on_bytes_sent);
+  RUN_TEST(test_a_head_after_a_fall_over_gets_its_own_photo_rung);
+  RUN_TEST(test_a_kept_id_too_long_for_head_json_is_not_recorded);
+  RUN_TEST(test_the_kept_id_record_is_most_recently_used_first);
 }
 
 }  // namespace photo_budget_tests

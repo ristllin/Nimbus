@@ -845,9 +845,12 @@ std::vector<std::string> keptIdsRecord(const std::string& chatKey, uint32_t nowM
     if (best == v.size()) break;
     done |= 1ull << best;
     const FileRef& f = v[best];
-    std::snprintf(line, sizeof line, "%s %s %llu %llu", f.ref.c_str(), f.id.c_str(),
-                  (unsigned long long)(epochNow - (nowMs - f.keptMs) / 1000u), (unsigned long long)(epochNow - (nowMs - f.usedMs) / 1000u));
-    out.push_back(line);
+    const int n = std::snprintf(line, sizeof line, "%s %s %llu %llu", f.ref.c_str(), f.id.c_str(),
+                                (unsigned long long)(epochNow - (nowMs - f.keptMs) / 1000u),
+                                (unsigned long long)(epochNow - (nowMs - f.usedMs) / 1000u));
+    // An entry head.json cannot hold (headWithinLimits would refuse the whole head) is not recorded: that id is
+    // uploaded again after a restart.
+    if (n > 0 && (size_t)n <= orch::tx::kHeadMaxString) out.push_back(line);
   }
   return out;
 }

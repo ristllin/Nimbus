@@ -1801,10 +1801,12 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   if (providers::uploadsPhotosFor(b.config().provider, b.config().routed))   // E2-PHO1: ids pinned for the turn
     s_ids.begin(b.config().chatKey, store::e2Settings().cacheMin * 60000u);
   {
+    struct IdsTurnEnd {   // E2-PHO1: the photo turn ends on every way out (its unkept ids queued for deletion)
+      ~IdsTurnEnd() { s_ids.end(); }
+    } idsTurnEnd;
     PsramFirstScope psramFirst;
     st = turnWithNotes(b, chatId, msg, std::move(owed), out);
   }
-  s_ids.end();
   s_turnArcSinceMs.store(0, std::memory_order_relaxed);
   engineSetHeadArc(false);
   nimbus::crash::turnEnded();

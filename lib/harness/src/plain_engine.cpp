@@ -1693,6 +1693,7 @@ class TurnRun {
     t_.photosNew.clear();   // E2-PHO1: a refusal of the head before is never settled by this one
     t_.demotedIds.clear();
     t_.pendingBound = 0;   // round 3: nor its size bound (set only for the head that refused)
+    t_.sizeShed = false;   // the new head's own size refusal gets the photo rung once too
     t_.historyAtShed = t_.historyClimbs;
     t_.bodyCap = cap;
   }
