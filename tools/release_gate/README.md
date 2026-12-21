@@ -59,11 +59,11 @@ python3 tools/release_gate/check_lane_files.py [--declared PR_BODY.md]   # lane 
 
 - Image allowance: the lane's code-byte growth against `image_baseline.json` stays inside
   `image_budget.d/<lane>.json` (see its README; no file: 0 B on engine 1, 8,192 B on an
-  engine-2 env); the docs pack is measured from the ELF and counted apart. After each merge,
+  engine-2 env); the docs pack (its packed bodies and tables) is measured from the ELF and counted apart. After each merge,
   `--record-baseline` on the merged build. Without `--lane` the lane is read from a
   `lane/<LANE>` branch. Every run also holds the release floor: a product image (esp32s3,
-  esp32s3-cyd, -35, -40 and their -e2 twins) fails under 150,000 B free in its slot (200,000 B on engine 2 before v6.1.0, ruling 406) and
-  warns under 300,000 B, and prints one table (env, image, free, change against the
+  esp32s3-cyd, -35, -40 and their -e2 twins) fails under 300,000 B free in its slot (150,000 B on an engine-1 image) and
+  warns under 400,000 B, and prints one table (env, image, free, change against the
   baseline, the allowance that explains it).
 - Image projection (lane E2-GATE): `image_projection.py A.map B.map [--bin B.bin]` prints
   the flash bytes per object, per folder and per feature group (`parity_groups.json`) of two

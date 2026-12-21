@@ -260,7 +260,8 @@ in the same change.
 
 | Generator | Output(s) |
 |---|---|
-| `tools/gen_docs_pack.py` | `lib/core/include/nimbus/docs_pack_data.h` (docs pack riding the firmware image) |
+| `tools/gen_docs_pack.py` | `lib/core/include/nimbus/docs_pack_gz.h`, `docs_pack_e2_gz.h` (the docs packs the images carry, gzip blocks) and `docs_pack_data.h`, `docs_pack_e2_data.h` (the same packs as readable text) |
+| `tools/gen_web_page.py` | `include/web/page_gz.h` (the web page and the logo as the device stores and sends them: gzip, made from `include/web/ui_*.h`) |
 | `tools/sounds/*` (`gen_tones.py`, `embed_basic.py`) | `src/sfx/sfx_basic_data.h` |
 | `tools/sounds/gen_sfx_map.py` | `docs/sfx-map.md` |
 | `tools/logo/gen_logo.py` | `assets/logo*.svg`, the website logo / favicon / social-card, `include/web/ui_logo.h` |
@@ -376,7 +377,11 @@ Stale docs are a bug. Land the doc change in the **same** commit as the code.
   **not committed**, so this is for your local build) and confirm
   `cd website && npm run build` is clean. If the doc is one the device ships (the
   curated list in `tools/gen_docs_pack.py`), re-run `python3 tools/gen_docs_pack.py`
-  and commit the regenerated `docs_pack_data.h` in the same change.
+  and commit the regenerated `docs_pack*.h` headers in the same change.
+- Edited a web page fragment (`include/web/ui_*.h`)? Three files are made from it, each
+  with its check in pre-commit: `python3 tools/webui_concat_check.py --bless` (the
+  snapshot), `python3 nimbusd/tools/gen_webui.py` (the hosted daemon's page) and
+  `python3 tools/gen_web_page.py` (the packed page the images carry).
 - Edit only the canonical Markdown under `docs/`. The `website/docs/**` guides and
   reference pages are generated; the hand-written site pages are
   `website/docs/intro.md` and `website/docs/getting-started/`.

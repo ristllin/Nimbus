@@ -19,10 +19,11 @@ production envs included.
 
 Release floor (lane E2-GATE, 24 Nov 2026): a product image (PRODUCT_ENVS: esp32s3,
 esp32s3-cyd, -35, -40, their -e2 twins and the way-back -e1 twins) with less than its floor free in its slot fails
-(release_floor(): RELEASE_FLOOR_BYTES, 150,000 B since v6.1.0 (ruling 406 of 21 Dec 2026: it was 200,000 B; the release adds the owner's spend
-controls, photos, the price file and the settings table), on an engine-2 image; ENGINE1_FLOOR_BYTES,
+(release_floor(): RELEASE_FLOOR_BYTES, 300,000 B, on an engine-2 image since lane E2-SIZE1
+packed the web page and the docs (21 Dec 2026; it was 200,000 B, and 150,000 B for v6.1.0 alone,
+ruling 406); ENGINE1_FLOOR_BYTES,
 150,000 B, on an engine-1 image since ruling 126: the old engine is the way back and no longer
-developed), and one under RELEASE_WARN_BYTES (300,000 B) warns: engine 2 must carry every
+developed), and one under RELEASE_WARN_BYTES (400,000 B) warns: engine 2 must carry every
 feature of the released engine in the same slot, and a full slot found at release time is
 found too late.
 
@@ -36,8 +37,8 @@ reported with the allowance files committed since the baseline's sha.
 
 Per-lane allowance (lane RB-GATE0, PRD section 10): with --lane, every built env that has
 a row in image_baseline.json is also measured as code bytes plus docs pack bytes. The docs
-pack is read from firmware.elf (the pack's tables and every string they point at, merged
-literals counted once) and counted apart; code bytes are firmware.bin minus the pack. The
+pack is read from firmware.elf (the pack's tables, its packed bodies and every string the
+tables point at, merged literals counted once) and counted apart; code bytes are firmware.bin minus the pack. The
 code delta against the baseline must be at most the lane's allowance in
 image_budget.d/<lane>.json (no file: 0 B, or E2_GRACE_BYTES, 8,192 B, on an engine-2 env
 (the engine platformio.ini resolves: the *-e2 twins, and the plain names once [engine_default]
@@ -70,9 +71,9 @@ import subprocess
 import sys
 
 WARN_BYTES = 64 * 1024
-RELEASE_FLOOR_BYTES = 150_000  # ruling 406 (21 Dec 2026): v6.1.0 lowered it from 200,000 B; the next release starts with a size lane (gzip the web assets)
+RELEASE_FLOOR_BYTES = 300_000  # ruling of 21 Dec 2026 (lane E2-SIZE1, which left over 500,000 B free)
 ENGINE1_FLOOR_BYTES = 150_000  # ruling 126 (24 Nov 2026): the old engine's product images
-RELEASE_WARN_BYTES = 300_000
+RELEASE_WARN_BYTES = 400_000
 PRODUCT_ENVS = (
     "esp32s3",
     "esp32s3-cyd",
@@ -175,7 +176,7 @@ def app_rows(rows: "list[dict[str, object]]") -> "list[dict[str, object]]":
 
 
 def release_floor(env: str, root: "str | None" = None) -> int:
-    """The free bytes a product image keeps in its slot: 150,000 B on both engines (engine 2 was 200,000 B before v6.1.0, ruling 406)."""
+    """The free bytes a product image keeps in its slot: 300,000 B on engine 2, 150,000 B on the way-back engine-1 images."""
     return RELEASE_FLOOR_BYTES if is_engine2(env, root) else ENGINE1_FLOOR_BYTES
 
 
@@ -528,7 +529,13 @@ FIRMWARE_PATHS = (
     "tools/engine/engine",
     "tools/engine_filter.py",
 )
-DOCS_PACK_HEADERS = ("lib/core/include/nimbus/docs_pack_data.h", "lib/core/include/nimbus/docs_pack_e2_data.h")
+DOCS_PACK_HEADERS = (
+    "lib/core/include/nimbus/docs_pack_gz.h",
+    "lib/core/include/nimbus/docs_pack_e2_gz.h",
+    # The same packs as readable text, which no image links (lane E2-SIZE1).
+    "lib/core/include/nimbus/docs_pack_data.h",
+    "lib/core/include/nimbus/docs_pack_e2_data.h",
+)
 
 
 def git(root: str, *args: str) -> "tuple[int, str]":

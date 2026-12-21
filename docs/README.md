@@ -122,7 +122,7 @@ Intentional blends (kept whole on purpose):
   but absent from the sidebar is an orphan the site never links to.
 - **Generated files are never hand-edited**: `sfx-map.md`,
   `website/docs/{guides,reference,quick-start,contributing,cloud}/**`, and
-  `lib/core/include/nimbus/docs_pack_data.h`.
+  `lib/core/include/nimbus/docs_pack*.h`.
 - **Docs follow every commit**: rename or move anything user-visible and you grep
   for the old wording and fix every hit in the same commit; before a release,
   `cd website && npm run build` must pass with zero broken links.

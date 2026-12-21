@@ -34,7 +34,8 @@ Enumerated with their consumer, so a rename is caught before it ships:
 | `engine_filter.py` | `platformio.ini` `[s3]` `extra_scripts` | every device image (it would compile both engines; `release_gate/check_engine_filter.py` fails) |
 | `check_param_consumers.py` | `.github/workflows/checks.yml` | the checks CI job |
 | `check_status_doc.py` | `.github/workflows/checks.yml` | the checks CI job |
-| `webui_concat_check.py` | `.github/workflows/checks.yml` | the checks CI job |
+| `webui_concat_check.py` | `.github/workflows/checks.yml`, `gen_web_page.py` | the checks CI job |
+| `gen_web_page.py`, `gen_docs_pack.py`, `gz_embed.py` | `.github/workflows/checks.yml`, `release_gate/check_no_harness_lines.py` (gz_embed) | the checks CI job (packed page and docs), the gate that reads an image's packed text |
 | `make_manifest.py` | `.github/workflows/release.yml` | OTA release signing (must stay byte-identical to `nimbus::ota::buildSigMessage()`) |
 | `release/make_webflash_manifest.py` | `.github/workflows/release.yml` | web-flasher manifest |
 | `release/variants.json` | `.github/workflows/release.yml` (through `publish_candidate.py plan`), `release_gate/check_config_mapping.py` | every OTA release: the envs built, the images, the gates, the manifest pairs, web-flash and the published assets |
@@ -51,13 +52,17 @@ Rename or move one of these and you must update its consumer in the same change.
 A generated file has a generator that is its single source of truth - never
 hand-edit the output. The generator→output contracts:
 
-- `gen_docs_pack.py` → `lib/core/include/nimbus/docs_pack_data.h` (ships in
-  firmware; OTA updates it - a stale header ships stale on-device docs).
+- `gen_docs_pack.py` → `lib/core/include/nimbus/docs_pack_gz.h` and
+  `docs_pack_e2_gz.h` (ship in firmware; OTA updates them - a stale header ships
+  stale on-device docs), and the same packs as readable text (`docs_pack_data.h`,
+  `docs_pack_e2_data.h`).
+- `gen_web_page.py` → `include/web/page_gz.h` (the web page as the device stores and
+  sends it, from `include/web/ui_*.h`).
 - `gen_nsn_vectors.py` → `tools/nsn_vectors.json` + embedded header.
 - `gen_qr_vectors.py` → the QR known-answer vectors.
 - `sounds/` → `dist/`, the manifest, `src/sfx/sfx_basic_data.h`, `docs/sfx-map.md`.
 - `logo/gen_logo.py` → `assets/logo*.svg`, the website logo/favicon/social card,
-  `include/web/ui_logo.h`.
+  `include/web/ui_logo.h` (then `gen_web_page.py`, which packs it).
 
 The root [`AGENTS.md`](../AGENTS.md) "Docs follow every commit" section is the
 authoritative list - check it when in doubt.

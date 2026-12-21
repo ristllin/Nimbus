@@ -12,6 +12,7 @@ builds, so that leg skips with a printed reason - never a silent pass.
 import glob
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -552,6 +553,16 @@ def test_main_lane_mode_exit_codes(tmp_path, capsys):
     assert "IMAGE ALLOWANCE RED RB-X" in capsys.readouterr().out
 
 
+def test_the_baseline_counts_every_table_of_the_packed_docs():
+    """Every array of the docs headers an image links is named in docs_pack_tables, or its bytes would count as code."""
+    with open(os.path.join(HERE, "image_baseline.json"), encoding="utf-8") as f:
+        named = {t["symbol"] for t in json.load(f)["docs_pack_tables"]}
+    for header in ("docs_pack_gz.h", "docs_pack_e2_gz.h"):
+        with open(os.path.join(REPO, "lib", "core", "include", "nimbus", header), encoding="utf-8") as f:
+            arrays = re.findall(r"^inline .*?(kDocs\w+)\[\] = \{", f.read(), re.M)
+        assert {f"_ZN6nimbus4docs{len(a)}{a}E" for a in arrays} == named, header
+
+
 def test_real_tree_baseline_and_budget_files_are_well_formed():
     """The committed baseline is consistent and every budget file in image_budget.d parses."""
     with open(os.path.join(HERE, "image_baseline.json"), encoding="utf-8") as f:
@@ -590,29 +601,24 @@ def test_counter_a_product_image_under_the_release_floor_fails(tmp_path, env):
     assert any(env in f and "release floor" in f for f in fails)
 
 
-def test_a_product_image_at_the_floor_passes_with_a_warning_that_says_the_margin(tmp_path):
-    root, fw = make_root(tmp_path, ini=PRODUCT_INI, images={"esp32s3-cyd": SLOT - 213_520})
+def test_a_product_image_over_the_floor_passes_with_a_warning_that_says_the_margin(tmp_path):
+    root, fw = make_root(tmp_path, ini=PRODUCT_INI, images={"esp32s3-cyd-e2": SLOT - 313_520})
     ok, lines, fails, warns = run_gate(root, fw)
     assert ok and not fails
-    assert any("213520 B free" in w and "63520 B above the release floor of 150000 B" in w for w in warns)
-    assert any(ln.startswith("esp32s3-cyd ") and ln.endswith("WARN") for ln in lines)
+    assert any("313520 B free" in w and "13520 B above the release floor of 300000 B" in w for w in warns)
+    assert any(ln.startswith("esp32s3-cyd-e2 ") and ln.endswith("WARN") for ln in lines)
 
 
-def test_ruling_406_both_engines_keep_150000_free_since_v610(tmp_path):
-    # Ruling 126 made engine 2's floor 200,000 B and engine 1's 150,000 B; ruling 406 (21 Dec 2026) lowered engine 2's to 150,000 B
-    # for v6.1.0 (the release adds the spend controls, photos, the price file and the settings table).
-    # 190,000 B free: above the floor on both engines (a warning, no failure).
-    root, fw = make_root(tmp_path, ini=PRODUCT_INI, images={"esp32s3-cyd": SLOT - 190_000})
+def test_engine_2_keeps_300000_free_and_the_way_back_150000(tmp_path):
+    # Ruling 126 gave engine 1 150,000 B. Engine 2 kept 200,000 B, 150,000 B for v6.1.0 (ruling 406), and 300,000 B
+    # since lane E2-SIZE1 packed the web page and the docs (ruling of 21 Dec 2026).
+    assert gate.RELEASE_FLOOR_BYTES == 300_000 and gate.ENGINE1_FLOOR_BYTES == 150_000
+    root, fw = make_root(tmp_path, ini=PRODUCT_INI, images={"esp32s3-cyd": SLOT - 190_000})  # engine 1 in PRODUCT_INI
     ok, _, fails, warns = run_gate(root, fw)
     assert ok and not fails and any("40000 B above the release floor of 150000 B" in w for w in warns)
-    root, fw = make_root(tmp_path / "b", ini=PRODUCT_INI, images={"esp32s3-cyd-e2": SLOT - 190_000})
-    ok, _, fails, warns = run_gate(root, fw)
-    assert ok and not fails and any("40000 B above the release floor of 150000 B" in w for w in warns)
-    # 140,000 B free: under it on engine 2.
-    root, fw = make_root(tmp_path / "c", ini=PRODUCT_INI, images={"esp32s3-cyd-e2": SLOT - 140_000})
+    root, fw = make_root(tmp_path / "b", ini=PRODUCT_INI, images={"esp32s3-cyd-e2": SLOT - 299_999})
     ok, _, fails, _ = run_gate(root, fw)
-    assert not ok and any("under the release floor of 150000 B" in f for f in fails)
-    assert gate.RELEASE_FLOOR_BYTES == 150_000
+    assert not ok and any("under the release floor of 300000 B" in f for f in fails)
 
 
 def test_the_floor_follows_the_engine_the_ini_resolves_not_the_name(tmp_path):
@@ -623,7 +629,7 @@ def test_the_floor_follows_the_engine_the_ini_resolves_not_the_name(tmp_path):
     )
     root, fw = make_root(tmp_path, ini=flipped, images={"esp32s3-cyd": SLOT - 140_000})
     ok, _, fails, _ = run_gate(root, fw)
-    assert not ok and any("esp32s3-cyd:" in f and "under the release floor of 150000 B" in f for f in fails)
+    assert not ok and any("esp32s3-cyd:" in f and "under the release floor of 300000 B" in f for f in fails)
     assert gate.is_engine2("esp32s3-cyd", str(root)) and not gate.is_engine2("esp32s3-cyd-e1", str(root))
     assert gate.env_allowance("esp32s3-cyd", None, str(root)) == gate.E2_GRACE_BYTES
     pinned = flipped + "\n[env:esp32s3-cyd-e1]\nextends = s3\ncustom_nimbus_engine = 1\n"
@@ -642,7 +648,8 @@ def test_counter_a_way_back_e1_image_with_140000_free_fails(tmp_path):
         assert not ok and any(e in f and "under the release floor of 150000 B" in f for f in fails), e
 
 
-def test_the_warn_line_ends_at_300000_free(tmp_path):
+def test_the_warn_line_ends_at_400000_free(tmp_path):
+    assert gate.RELEASE_WARN_BYTES == 400_000
     root, fw = make_root(tmp_path, ini=PRODUCT_INI, images={"esp32s3-cyd-e2": SLOT - gate.RELEASE_WARN_BYTES + 1})
     assert run_gate(root, fw)[3]
     root, fw = make_root(tmp_path / "b", ini=PRODUCT_INI, images={"esp32s3-cyd-e2": SLOT - gate.RELEASE_WARN_BYTES})

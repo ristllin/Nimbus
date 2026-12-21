@@ -34,7 +34,8 @@ a generated file.
 
 | Tool | Generates |
 |---|---|
-| **⚠ `gen_docs_pack.py`** | `lib/core/include/nimbus/docs_pack_data.h` - the on-device docs pack (ships in firmware.bin). |
+| **⚠ `gen_docs_pack.py`** | `lib/core/include/nimbus/docs_pack_gz.h`, `docs_pack_e2_gz.h` - the on-device docs packs, gzip (ship in firmware.bin) - and `docs_pack_data.h`, `docs_pack_e2_data.h`, the same as readable text. |
+| **⚠ `gen_web_page.py`** | `include/web/page_gz.h` - the web page as the device stores and sends it, gzip, from `include/web/ui_*.h` (ships in firmware.bin). |
 | `gen_nsn_vectors.py` | `tools/nsn_vectors.json` + embedded header - nsn codec test vectors, byte-locked to `nsnotify`. |
 | `gen_qr_vectors.py` | QR known-answer vectors from Project Nayuki's `qrcodegen` (needs `pip install qrcodegen`). |
 | `gen_turn_shape_fixtures.py` | Shared turn-shape fixtures from episodic exports: the conversation shape only, synthetic text (`--verify` checks it). |

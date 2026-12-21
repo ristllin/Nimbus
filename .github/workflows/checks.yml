@@ -42,6 +42,10 @@ jobs:
         run: python3 tools/check_status_doc.py
       - name: Web UI concatenation check
         run: python3 tools/webui_concat_check.py
+      - name: The packed web page and docs packs match their sources
+        run: |
+          python3 tools/gen_web_page.py --check
+          python3 tools/gen_docs_pack.py --check
       - name: No use case named in the core (owner ruling 41)
         run: python3 tools/check_no_domain_words.py
 

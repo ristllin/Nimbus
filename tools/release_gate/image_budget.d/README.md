@@ -31,7 +31,7 @@ image grows by more than its allowance in code bytes.
 What is counted:
 
 - Code bytes are `firmware.bin` minus the docs pack. The docs pack is read from
-  `firmware.elf`: the tables named in the baseline's `docs_pack_tables` and every string
+  `firmware.elf`: the tables named in the baseline's `docs_pack_tables` (the packed bodies are one of them) and every string
   they point at. It is counted apart, so regenerating the pack never spends a lane's
   allowance, and a cut in the docs cannot hide code growth.
 - Every image must still fit its app slot (the same script's partition check).
@@ -48,9 +48,9 @@ What is counted:
   the allowance that explains it. Off a lane branch it lists the allowance files committed
   since the baseline and warns about growth they do not explain.
 - Release floor: a product image (esp32s3, esp32s3-cyd, -35, -40 and their -e2 twins) with
-  less than its floor free in its 6,553,600 B slot fails: 150,000 B on either engine since
-  v6.1.0 (ruling 406; it was 200,000 B on an engine-2 image; engine 1 since ruling 126);
-  under 300,000 B it warns.
+  less than its floor free in its 6,553,600 B slot fails: 300,000 B on an engine-2 image
+  (lane E2-SIZE1; it was 200,000 B, and 150,000 B for v6.1.0), 150,000 B on an engine-1
+  image (ruling 126); under 400,000 B it warns.
 - Before a parity lane starts, `image_projection.py` (beside the gate) states what its
   feature weighs in engine 1 (`--group <name>`, groups in `../parity_groups.json`); after it
   lands, the same tool over the before and after engine-2 maps lists what it added.

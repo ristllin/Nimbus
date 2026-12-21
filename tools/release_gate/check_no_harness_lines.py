@@ -7,7 +7,8 @@ RC-09: 39 of 702 delivered replies carried such a line). RB-Q1b deleted the clai
 claim check, the spawn-claim and owner-voice checks; this gate keeps them deleted. It reads the
 built images (what is flashed, not the sources: a file no image links, such as a guard source a
 later lane deletes, is not in the build) and fails on any text that starts "(Correction" or
-"(Note" unless ALLOWED names it.
+"(Note" unless ALLOWED names it. The web page and the docs pack ride an image as gzip (lane
+E2-SIZE1): their text is read too, unpacked from the image itself.
 
 ALLOWED only shrinks. Each entry is a text the image still holds for a stated reason, with the
 lane that removes it or why it is not a reply check. An entry that no scanned image holds any
@@ -27,6 +28,9 @@ import os
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.join(REPO, "tools"))
+import gz_embed  # noqa: E402
+
 ENVS = ("esp32s3", "esp32s3-cyd", "test", "test-cyd")
 LEADS = (b"(Correction", b"(Note")
 
@@ -58,7 +62,7 @@ def problems(images: "dict[str, bytes]", allowed=ALLOWED) -> "list[str]":
         return ["no built image to read: build the device envs first (pio run -e esp32s3-cyd ...)"]
     used = set()
     for name, blob in sorted(images.items()):
-        for line in found_lines(blob):
+        for line in (line for text in (blob, *gz_embed.members(blob)) for line in found_lines(text)):
             hit = next((i for i, a in enumerate(allowed) if line.startswith(a["text"])), None)
             if hit is None:
                 errs.append(f"{name}: a reply-check line is in the image: {line[:120]!r}")

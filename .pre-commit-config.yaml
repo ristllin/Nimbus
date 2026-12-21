@@ -7,7 +7,7 @@
 # Generated / byte-exact artifacts are excluded globally: fixers touching them
 # would either break byte-exact golden comparisons (test/golden*, *.bin,
 # tools/webui_page.snapshot) or drift a generated file from its generator
-# (docs_pack_data.h, sfx_basic_data.h, ui_logo.h, assets/logo*, website/docs/,
+# (docs_pack_data.h, docs_pack_gz.h, page_gz.h, sfx_basic_data.h, ui_logo.h, assets/logo*, website/docs/,
 # docs/sfx-map.md, docs/hardware/fab CAM outputs).
 exclude: |
   (?x)^(
@@ -20,6 +20,8 @@ exclude: |
     src/sfx/sfx_basic_data\.h|
     lib/core/include/nimbus/docs_pack_data\.h|
     lib/core/include/nimbus/docs_pack_e2_data\.h|
+    lib/core/include/nimbus/docs_pack(_e2)?_gz\.h|
+    include/web/page_gz\.h|
     include/web/ui_logo\.h|
     assets/.*
   )$|.*\.bin$
@@ -80,11 +82,12 @@ repos:
         files: '^(test/support/fixtures/[a-z]+_wire|tools/model_caps/models\.toml|tools/router/release_record\.json|tools/release_gate/check_router_release\.py)'
 
       - id: docs-pack-fresh
-        name: docs pack header matches its generator
+        name: docs pack headers match their generator
         entry: python3 tools/gen_docs_pack.py --check
         language: system
+        # The headers are excluded above, so an edit of one by hand would start no `files` hook: every commit (0.1 s).
         pass_filenames: false
-        files: '^(docs/|tools/gen_docs_pack\.py)'
+        always_run: true
 
       - id: no-escaped-em-dash
         name: no escaped em dash forms (lane J, see tools/check_no_escaped_em_dash.sh)
@@ -172,6 +175,14 @@ repos:
         language: system
         pass_filenames: false
         files: '^(include/web/|include/web_pages\.h|tools/webui_page\.snapshot)'
+      - id: web-page-packed-check
+        # The page an image sends is a third output of the same fragments: include/web/page_gz.h, gzip.
+        name: the packed web page is regenerated (tools/gen_web_page.py)
+        entry: python3 tools/gen_web_page.py --check
+        language: system
+        # page_gz.h is excluded above, so an edit of it by hand would start no `files` hook: every commit (0.1 s).
+        pass_filenames: false
+        always_run: true
       - id: webui-nimbusd-check
         # The device snapshot (above) and the Virtual Nimbus header are TWO
         # generated outputs of the same include/web fragments. webui-concat-check

@@ -68,6 +68,8 @@ command -v pio >/dev/null 2>&1 || {
 echo "== static gates =="
 python3 tools/check_param_consumers.py || { echo "== param-consumer gate FAILED ==" >&2; exit 1; }
 python3 tools/webui_concat_check.py    || { echo "== webui concat check FAILED =="  >&2; exit 1; }
+python3 tools/gen_web_page.py --check  || { echo "== packed web page STALE =="  >&2; exit 1; }
+python3 tools/gen_docs_pack.py --check || { echo "== docs pack STALE =="  >&2; exit 1; }
 
 # Each row: "<label>|<env>|<extra build flags>". Empty flags => plain env build.
 # The flag rows come first: PlatformIO removes the WHOLE build directory (every env) when the
@@ -198,7 +200,7 @@ fi
 # partition of ITS OWN partition table (lane TESTFIT - the test-console builds
 # overflow the stock 6.5 MB slot while PlatformIO's section report stays
 # green, and the ROM then refuses to boot the image). FAIL on overflow and on a product
-# image under 150,000 B free (the release floor, lane E2-GATE; 200,000 B on engine 2 before v6.1.0, ruling 406), WARN under 300,000 B on a
+# image under its release floor (300,000 B free on engine 2, 150,000 B on engine 1), WARN under 400,000 B on a
 # product image and under 64 KB elsewhere; one table per env: image, free, the code change
 # against image_baseline.json and the allowance that explains it.
 # The image-size gate and the engine gates (lane RB-I0) run below with gate() (defined before the matrix).

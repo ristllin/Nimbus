@@ -224,7 +224,7 @@ hit in the same commit (`README.md`, `docs/`, `website/docs/`, web UI copy).
 Edited a published doc? Re-run `node website/scripts/migrate-docs.mjs` and
 commit the regenerated `website/docs/**`. Edited a doc the on-device model
 reads? Re-run `python3 tools/gen_docs_pack.py` and commit the regenerated
-header. The [docs map](README.md) says which file is canonical for what.
+headers. The [docs map](README.md) says which file is canonical for what.
 
 ## Hard-won constraints (do not relearn these on hardware)
 
