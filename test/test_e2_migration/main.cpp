@@ -9,7 +9,7 @@
 //   - the earlier engine's stores are byte-identical after every import (the episodic blob, the
 //     fold record, no fold save);
 //   - the row source pages forward once, oldest first, inside its bound;
-//   - an engine-2 image reports v6.0.1 and the updater leaves it there when the stable manifest
+//   - an engine-2 image reports v6.1.0 and the updater leaves it there when the stable manifest
 //     names an engine-1 release (v5.2.0); only a strictly newer manifest is offered;
 //   - the standing rules arrive once as pinned rule notes and reach the request; an edit made on
 //     engine 2 is kept, a rule the earlier engine changed is followed when the note is untouched.
@@ -1277,7 +1277,7 @@ static void test_an_active_rule_worded_as_a_retired_one_still_carries_the_change
 }
 
 static void test_the_updater_leaves_an_engine_two_image_on_its_version() {
-  TEST_ASSERT_EQUAL_STRING("v6.0.1", NIMBUS_FW_VERSION);
+  TEST_ASSERT_EQUAL_STRING("v6.1.0", NIMBUS_FW_VERSION);
   TEST_ASSERT_EQUAL_STRING(NIMBUS_FW_VERSION_ENGINE2, NIMBUS_FW_VERSION);
   namespace ota = nimbus::ota;
   ota::ManifestInfo stable;
@@ -1286,15 +1286,15 @@ static void test_the_updater_leaves_an_engine_two_image_on_its_version() {
   TEST_ASSERT_EQUAL((int)ota::Eligibility::Older, (int)e);
   TEST_ASSERT_FALSE(ota::autoEligible(e));
   TEST_ASSERT_FALSE(ota::autoMayInstall(e, /*held=*/false));
-  // A candidate only reaches an engine-2 image when it is strictly newer than v6.0.1 (E2-CARD1).
+  // A candidate only reaches an engine-2 image when it is strictly newer than v6.1.0 (E2-CARD1, E2-REL610).
   ota::ManifestInfo cand;
-  for (const char* same : {"v6.0.0", "v6.0.1"}) {
+  for (const char* same : {"v6.0.0", "v6.0.1", "v6.0.9", "v6.1.0"}) {
     std::snprintf(cand.version, sizeof(cand.version), "%s", same);
     TEST_ASSERT_FALSE(ota::autoEligible(ota::eligibility(NIMBUS_FW_VERSION, cand)));
   }
-  std::snprintf(cand.version, sizeof(cand.version), "%s", "v6.0.2");
+  std::snprintf(cand.version, sizeof(cand.version), "%s", "v6.1.1");
   TEST_ASSERT_TRUE(ota::autoEligible(ota::eligibility(NIMBUS_FW_VERSION, cand)));
-  TEST_ASSERT_EQUAL((int)ota::Pick::Candidate, (int)ota::pickManifest(true, "v5.2.0", true, "v6.0.2"));
+  TEST_ASSERT_EQUAL((int)ota::Pick::Candidate, (int)ota::pickManifest(true, "v5.2.0", true, "v6.1.1"));
 }
 
 // Lane E2-Z3 (G83): the earlier engine's scratchpad (active task, short, mid and long items) and its open
