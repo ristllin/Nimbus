@@ -247,12 +247,12 @@ struct Device {
     d.key = [] { return std::string("sk-fake-binding"); };
     static Device* recording = nullptr;   // E2-FIX610: what the device records of its own lines, as its rows
     recording = this;
-    d.recordLine = [](const std::string&, const std::string& line, const char* tag) {
+    d.recordLine = [](const std::string&, const std::string& line, bool outside, const char* tag) {
       orch::EpisodicMessage m;
       m.id = tx::rowIdString(500 + recording->rows.size());
       m.role = "assistant";
       m.text = line;
-      m.tags = plain::noticeRowTags(tag, recording->platform.nowEpoch(), /*outside=*/false);
+      m.tags = plain::noticeRowTags(tag, recording->platform.nowEpoch(), outside);
       recording->rows.insert(recording->rows.begin(), m);
     };
     binding.reset(new plain::ChatBinding(c, d));

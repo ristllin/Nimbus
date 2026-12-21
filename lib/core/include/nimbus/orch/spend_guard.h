@@ -250,6 +250,8 @@ class ChatBreaker {
   void spent(bool person, uint64_t micro, uint32_t nowMs);
   // The pause's line went out: not due again while this pause lasts.
   void told() { lineSent_ = true; }
+  // The spend cap the last spend-rate pause passed (the line names it: the cap may have moved since).
+  uint64_t passedCap() const { return passed_; }
   // The reason of the pause that holds at `atMs`, None when there is none (or it ended by itself).
   BreakerTrip why(uint32_t atMs) const;
   // Whole minutes until the pause ends by itself if nothing more is spent (0: no pause).
@@ -270,13 +272,14 @@ class ChatBreaker {
   uint8_t nStarts_ = 0, next_ = 0;
   Bucket spend_[kBuckets];
   uint8_t cur_ = 0;                     // the newest bucket
-  uint64_t cap_ = kSpendRateFloorMicro;
+  uint64_t cap_ = kSpendRateFloorMicro, passed_ = kSpendRateFloorMicro;
   BreakerTrip why_ = BreakerTrip::None;
   bool lineSent_ = false;
 };
 
-// The pause's one line (person-facing, plain words): what waits, why, for how long (minutesLeft), and what comes
-// meanwhile. No command: it ends by itself.
+// The pause's one line (person-facing, plain words): what waits, why (as it was when the pause began, so a line sent
+// late is still true), for how long (minutesLeft), and what comes meanwhile. No command: it ends by itself. `capMicro`
+// 0: the chat is not the owner's, the amount is not said.
 std::string breakerPausedText(BreakerTrip why, uint64_t capMicro, uint32_t minutes);
 
 }  // namespace orch

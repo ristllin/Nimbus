@@ -124,6 +124,7 @@ struct TurnEffect {
   std::string tool;      // the tool's name
   bool ok = false;       // it landed
   std::string receipt;   // its one-line receipt when ok, the tool's error when not
+  bool outside = false;  // that line is an outside result's own words (engine 2's transcript says so)
   Kind kind = Kind::Read;
   // E2-Z23 (G35, ruling 41 item 5): what it changed (a path, a note key, a setting name; at most kTargetMax
   // bytes; "" when the call names none). A failed write stands until a later write of the same kind AND target
@@ -283,6 +284,7 @@ struct Turn {
 struct Outcome {
   std::string reply;    // what to deliver: the model's text, never edited
   std::string status;   // "" or the receipt line, sent separately after the reply
+  bool statusOutside = false;   // that line quotes an outside result's own words
   bool held = false;    // the first reply was held for one facts-only round
   bool retried = false; // that round's reply is `reply`
   bool shadowDue = false;   // shadow mode: probe from the idle step (shadowProbe)
@@ -295,8 +297,9 @@ struct Outcome {
 // judgement: only what the device did.
 std::string factsItem(const std::vector<TurnEffect>& now, const std::vector<RecentLine>& recent);
 // "Note: the file change in this reply did not go through (<the tool's error>)": one line
-// naming every write kind whose last effect this turn failed; "" when none did.
-std::string receiptLine(const std::vector<TurnEffect>& now);
+// naming every write kind whose last effect this turn failed; "" when none did. `outside` (optional) is set when an
+// error it quotes is an outside result's own words (TurnEffect::outside).
+std::string receiptLine(const std::vector<TurnEffect>& now, bool* outside = nullptr);
 
 // ---- one turn across the old engine's head loop (engine 1) --------------------------------
 // The binding: the device (src/agent/truth_device.cpp) and nimbusd (hosted_truth.h).

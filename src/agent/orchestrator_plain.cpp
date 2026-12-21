@@ -1196,14 +1196,14 @@ namespace {
 
 // E2-NTC1: every device line a binding sends is recorded as it went (the one choke, ChatBinding::sendDevice and
 // deliverRecorded). The binding is busy meanwhile, so recordNotice keeps the chat due (no append mid-turn).
-void recordSentLine(const std::string& chat, const std::string& line, const char* tag) {
-  recordNotice(String(chat.c_str()), String(line.c_str()), tag, /*outside=*/false);
+void recordSentLine(const std::string& chat, const std::string& line, bool outside, const char* tag) {
+  recordNotice(String(chat.c_str()), String(line.c_str()), tag, outside);
 }
-// Lane E2-FIX610: the chat's stored rows show a pause's line of the last hour (a restart, or another chat's turn,
-// emptied the binding's breaker since).
-bool pauseToldBefore(const std::string& chat) {
+// Lane E2-FIX610: the chat's stored rows show the line of a pause of this kind of the last hour (a restart, or another
+// chat's turn, emptied the binding's breaker since).
+bool pauseToldBefore(const std::string& chat, const char* tag) {
   PsramFirstScope psram;
-  return plain::noticeSentWithin(noticeRows(chat), plain::kNoticePauseTag, noticeNow(), nimbus::orch::kSpendRateWindowMs / 1000);
+  return plain::noticeSentWithin(noticeRows(chat), tag, noticeNow(), nimbus::orch::kSpendRateWindowMs / 1000);
 }
 // A binding's channel: one part to the chat, and what it sends of its own recorded as it went.
 void channelDeps(plain::ChatBindingDeps& d) {
@@ -1973,13 +1973,13 @@ plain::ChatBinding* keptBinding(const String& chatId, const char*& line, bool& s
 // setting, the monthly ceiling, the provider's limit, the park or a pause): the messages stay kept and
 // are tried again in a minute, never dropped (their rows are engine 2's, so only a turn stores them,
 // ruling 81); the person is told the cause once while it lasts (ruling 116; null or "": no line).
-plain::WaitingAnswer keptStalled(const String& chatId, const char* line) {
+plain::WaitingAnswer keptStalled(const String& chatId, const char* line, const char* kept = nullptr) {
   s_keptRetryAt = millis() | 1;
   for (const std::string& c : s_keptStallTold)
     if (c == chatId.c_str()) return plain::WaitingAnswer::Later;
   s_keptStallTold.push_back(chatId.c_str());
   alogf("e2: chat %s cannot run a turn yet: its kept messages wait and are tried again in a minute", chatId.c_str());
-  if (line && *line) sayInstead(chatId, line);
+  if (line && *line) sayInstead(chatId, line, kept);
   return plain::WaitingAnswer::Later;
 }
 
@@ -2013,7 +2013,7 @@ plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& ch
   const plain::MessageGate gate = plain::gateMessage(g, chatId.c_str(), w.text, /*personWrote=*/true);
   if (gate.verdict != plain::GateVerdict::Run && gate.verdict != plain::GateVerdict::StandIn) {
     alogf("e2: a message to %s kept during the read-in: the head is held (%s), no request", chatId.c_str(), gate.why);
-    return keptStalled(chatId, gate.line.c_str());
+    return keptStalled(chatId, gate.line.c_str(), gate.kept.c_str());
   }
   s_keptStallTold.clear();
   plain::ChatMessage msg;

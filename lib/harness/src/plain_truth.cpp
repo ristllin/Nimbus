@@ -94,6 +94,7 @@ void ReceiptScan::add(const tx::Item& it, std::vector<Receipt>& out) {
   r.target = call.target;
   r.ok = it.ok;
   r.text = firstLine(it.x.empty() ? it.st : it.x);
+  r.outside = it.cls == tx::ResultClass::Outside && !it.x.empty();   // kept inline: the bulk file was not written
   out.push_back(std::move(r));
 }
 
@@ -320,6 +321,7 @@ class Binding {
     e.tool = r.tool;
     e.ok = r.ok;
     e.receipt = r.text;
+    e.outside = r.outside;
     const bool reached = !r.routed || (d_.resolves ? d_.resolves(r.tool) : nimbus::orch::toolClassRow(r.tool) != nullptr);
     e.kind = receiptKind(r.tool, reached);
     e.target = r.target;   // E2-Z23 (G35): a failed write stands until the same target lands
@@ -383,6 +385,7 @@ class Binding {
     if (out && !line.empty()) {
       out->status = flagged ? StatusLine::NothingSaved : StatusLine::FailedWrite;
       out->statusText = line;
+      out->statusOutside = !flagged && o.statusOutside;
       if (flagged) out->statusStored = savedLineStored();   // E2-COPYA: the stored form names what landed
     }
     if (o.shadowDue) queueShadow(o, reply);

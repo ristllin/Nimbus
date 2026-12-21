@@ -7,7 +7,7 @@
 // (NoteClass::Notice) in that chat's transcript, which every request of the conversation carries until compaction folds
 // it. The note is "[device sent <message stamp>] <the exact words>"; words from outside the device (a site, a file name,
 // text a model wrote) sit inside the outside-content fence, so they never carry the device's authority (plain/rails.h
-// itemOutside). A provider's own reason is not kept at all (E2-FIX610: deliver.h recordedStatus, head_gate.h
+// itemOutside). A provider's own reason is not kept at all (E2-FIX610: deliver.h DeliverInput::statusKept, head_gate.h
 // MessageGate::kept), so a failure line is the device's own words and taints nothing. The progress line is never recorded (deliver.h: it has no store).
 //
 // The row is what makes the note durable: a chat whose engine is not resident (another chat holds the one binding, a
@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "nimbus/orch/episodic.h"
+#include "nimbus/orch/spend_guard.h"   // BreakerTrip
 
 namespace agent {
 namespace plain {
@@ -30,8 +31,11 @@ namespace plain {
 inline constexpr char kNoticeTag[] = "ev:ntc";
 inline constexpr char kNoticeOutsideTag[] = "ev:out";
 inline constexpr char kNoticeAtTag[] = "at:";
-// The own tag of the line that says the chat's unattended turns pause (orch::ChatBreaker; lane E2-FIX610).
-inline constexpr char kNoticePauseTag[] = "ev:pause";
+// The own tag of the line that says the chat's unattended turns pause, by the kind of pause (orch::ChatBreaker; lane
+// E2-FIX610): another kind has its own reason and length, so one told does not stand for the other.
+inline const char* noticePauseTag(nimbus::orch::BreakerTrip why) {
+  return why == nimbus::orch::BreakerTrip::SpendRate ? "ev:pause-spend" : "ev:pause-turns";
+}
 // A /clear row's tag (the earlier engine's conversation.h kClearBoundaryTag; engine 2 writes it, orchestrator_plain.cpp).
 inline constexpr char kNoticeClearTag[] = "ev:clear";
 

@@ -273,9 +273,10 @@ struct TurnInput {
   std::vector<std::string> stored;
   // Lane E2-PARK1: the head is held (startPast.held): the turn starts on the first fall-back the binding's
   // order names and sends nothing to the head. startLine: the person's line on the stand-in's reply ("":
-  // none, the episode was told), startStored its form with no provider words.
+  // none, the episode was told), startStored its form with no provider words; startKept: startLine without the
+  // service's own words when it quotes them ("": it does not; E2-FIX610).
   FailoverAsk startPast;
-  std::string startLine, startStored;
+  std::string startLine, startStored, startKept;
   // Review R11: the chat is not the owner's: a switch line carries no provider reason and no money words, only
   // the model that answered ("This answer came from <model>.").
   bool neutralSwitch = false;

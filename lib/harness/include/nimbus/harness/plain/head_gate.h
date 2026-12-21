@@ -231,12 +231,13 @@ inline std::string parkedNotice(const std::string& provider, const std::string& 
   const HeldReasons::Reason held = heldReasons().of(provider, e.httpStatus);
   const orch::RefusalWords w = orch::refusalWordsFor(e.kind, orch::providerPark().causeOf(provider.c_str()),
                                                      e.httpStatus, held.modelOnly);
+  bool quoted = false;   // the service's own words are in it, where the device does not know the cause
   const auto notice = [&](const std::string& said) {
-    return person_lines::clauseLine(person_words::kNotAnswered, servicePhrase(provider), w, e.httpStatus, said, "");
+    return person_lines::clauseLine(person_words::kNotAnswered, servicePhrase(provider), w, e.httpStatus, said, "", &quoted);
   };
-  // The service's own words where the device does not know the cause.
-  if (kept && !held.text.empty() && causeUnknown(w)) *kept = notice(std::string());
-  return notice(held.text);
+  const std::string line = notice(held.text);
+  if (kept && quoted) *kept = notice(std::string());
+  return line;
 }
 
 // A paused provider's line (the owner's copy pass, E2-COPYA): the overall monthly limit, or the one the owner set for

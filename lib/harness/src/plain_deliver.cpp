@@ -19,13 +19,6 @@
 namespace agent {
 namespace plain {
 
-std::string recordedStatus(const DeliverInput& in, const std::string& sent) {
-  if (!in.statusText || !in.statusKept || *in.statusKept == *in.statusText) return sent;
-  const std::string &line = *in.statusText, &kept = *in.statusKept;
-  return kept.substr(0, kept.size() - std::min(in.noteKept, kept.size())) +
-         line.substr(line.size() - std::min(in.noteSent, line.size()));
-}
-
 namespace tx = nimbus::orch::tx;
 
 namespace {

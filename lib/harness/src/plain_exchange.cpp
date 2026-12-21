@@ -550,6 +550,7 @@ class Exchange {
     hlog::logf("plain: %s does not know the model %s", capHost_.c_str(), model_.c_str());
     out_.errorLineStored = model_ + texts::stubs::kNotAvailableOn + providerName(capHost_) + ".";
     out_.errorLine = person_lines::modelGone(servicePhraseOf(capHost_));
+    out_.quotes = false;
   }
 
   // The person's line and the stored line (the owner's copy pass, E2-COPYA): the provider's own words go to the log
@@ -561,7 +562,8 @@ class Exchange {
     // A refusal the provider typed as about the content (ErrClass::Refusal, e.g. Z.ai 1301) never reaches here: the
     // exchange makes it an answer with the refusal stop reason (providerVerdict), and the engine's settle() gives the
     // content line.
-    out_.errorLine = exchangeLine(err, slug_, httpStatus_, out_.words, out_.reason);
+    out_.quotes = false;
+    out_.errorLine = exchangeLine(err, slug_, httpStatus_, out_.words, out_.reason, LineFor{}, &out_.quotes);
     out_.errorLineStored = exchangeLineStored(err, slug_, httpStatus_);
     if (out_.modelUnusable) unusableModelLine();   // lane E2-R4b: the provider does not know the model (PC-0259)
   }
@@ -866,19 +868,19 @@ namespace {
 // A refusal's person line: the owner's (the decision's clause and step, the service's words where the cause is not
 // known) or a member's (neither).
 std::string refusedLine(const std::string& who, orch::RefusalWords words, int httpStatus, const std::string& said,
-                        bool member) {
+                        bool member, bool* quoted) {
   return member ? person_lines::memberRefused(who, words, httpStatus)
-                : person_lines::refused(who, words, httpStatus, said);
+                : person_lines::refused(who, words, httpStatus, said, quoted);
 }
 // The router's credit clamp: its credit words; after an effect landed, no "shorter message" resend.
-std::string clampLine(const std::string& who, int httpStatus, const std::string& said, LineFor f) {
+std::string clampLine(const std::string& who, int httpStatus, const std::string& said, LineFor f, bool* quoted) {
   if (f.landed && !f.member) return person_lines::clampLanded(httpStatus);
-  return refusedLine(who, orch::RefusalWords::RouterClamp, httpStatus, said, f.member);
+  return refusedLine(who, orch::RefusalWords::RouterClamp, httpStatus, said, f.member, quoted);
 }
 }  // namespace
 
 std::string exchangeLine(ExchangeErr err, const std::string& slug, int httpStatus, orch::RefusalWords words,
-                         const std::string& said, LineFor f) {
+                         const std::string& said, LineFor f, bool* quoted) {
   namespace l = person_lines;
   const std::string who = servicePhraseOf(slug);
   switch (err) {
@@ -887,21 +889,21 @@ std::string exchangeLine(ExchangeErr err, const std::string& slug, int httpStatu
     case ExchangeErr::Timeout: return l::timedOut(who, f.landed);   // ruling 132 item 1
     case ExchangeErr::Server: return l::serverError(who, httpStatus, f.landed);
     case ExchangeErr::RateLimited:
-      return words == orch::RefusalWords::RouterClamp ? clampLine(who, httpStatus, said, f)
+      return words == orch::RefusalWords::RouterClamp ? clampLine(who, httpStatus, said, f, quoted)
                                                       : l::busy(who, httpStatus, f.landed);
     case ExchangeErr::ContextRefused: return l::tooLarge(f.landed);
-    case ExchangeErr::KeyRefused: return refusedLine(who, words, httpStatus, said, f.member);
+    case ExchangeErr::KeyRefused: return refusedLine(who, words, httpStatus, said, f.member, quoted);
     case ExchangeErr::Cut: return l::cut();
     case ExchangeErr::Malformed: return l::unreadable(f.landed);
     case ExchangeErr::Blocked: return l::blocked(f.landed);
     case ExchangeErr::Other: break;
   }
-  return f.member ? l::memberOther(who, httpStatus, f.landed) : l::other(who, httpStatus, said, f.landed);
+  return f.member ? l::memberOther(who, httpStatus, f.landed) : l::other(who, httpStatus, said, f.landed, quoted);
 }
 
 std::string failoverLine(const std::string& fromSlug, int httpStatus, orch::RefusalWords words,
-                         const std::string& said) {
-  return person_lines::standIn(servicePhraseOf(fromSlug), words, httpStatus, said);
+                         const std::string& said, bool* quoted) {
+  return person_lines::standIn(servicePhraseOf(fromSlug), words, httpStatus, said, quoted);
 }
 
 bool switchesHost(ExchangeErr err, int httpStatus, const std::string& body) {

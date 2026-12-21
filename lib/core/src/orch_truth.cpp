@@ -197,7 +197,7 @@ Verdict ask(const Turn& t, const std::vector<TurnEffect>& now, const std::string
 // The receipt line after a probe: on yes, or deterministically when there was no answer.
 void receiptAfter(Verdict v, const std::vector<TurnEffect>& now, Counters& c, Outcome& o) {
   if (v == Verdict::No) return;
-  o.status = receiptLine(now);
+  o.status = receiptLine(now, &o.statusOutside);
   ++(v == Verdict::Yes ? c.receiptsProbed : c.receiptsFixed);
 }
 
@@ -377,7 +377,8 @@ bool writeFailed(const std::vector<TurnEffect>& now) {
   return !order.empty();
 }
 
-std::string receiptLine(const std::vector<TurnEffect>& now) {
+std::string receiptLine(const std::vector<TurnEffect>& now, bool* outside) {
+  if (outside) *outside = false;
   std::vector<size_t> order;   // the failed effects that stand, in the order they happened
   lastFailures(now, order);
   if (order.empty()) return "";
@@ -393,6 +394,7 @@ std::string receiptLine(const std::vector<TurnEffect>& now) {
     const TurnEffect& e = now[order[j]];
     const std::string err = oneLine(e.receipt, kErrorMax);
     if (!err.empty()) errors += (errors.empty() ? "" : "; ") + err;
+    if (outside && e.outside && !err.empty()) *outside = true;
   }
   std::string line = "Note: " + nouns + " in this reply did not go through";
   if (!errors.empty()) line += " (" + errors + ")";

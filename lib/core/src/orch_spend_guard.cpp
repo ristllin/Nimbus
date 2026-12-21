@@ -365,6 +365,7 @@ BreakerVerdict ChatBreaker::admit(bool person, uint32_t nowMs) {
            : windowTurns(nowMs) >= kTurnRateMaxTurns ? BreakerTrip::TurnRate
                                                      : BreakerTrip::None;
     lineSent_ = false;
+    if (why_ == BreakerTrip::SpendRate) passed_ = cap_;
   }
   v.why = why_;
   v.run = why_ == BreakerTrip::None;
@@ -402,10 +403,11 @@ uint8_t ChatBreaker::windowTurns(uint32_t nowMs) const {
 
 std::string breakerPausedText(BreakerTrip why, uint64_t capMicro, uint32_t minutes) {
   const std::string span = minutes > 1 ? std::to_string(minutes) + " minutes" : std::string("a minute");
-  const std::string what = why == BreakerTrip::SpendRate
-                               ? "what it did here on its own cost more than " + formatUsd(capMicro) + " in the last hour"
-                               : "it started " + std::to_string((unsigned)kTurnRateMaxTurns) +
-                                     " times here on its own within 10 minutes";
+  std::string what = "it did too much here on its own within an hour";
+  if (why == BreakerTrip::TurnRate)
+    what = "it started " + std::to_string((unsigned)kTurnRateMaxTurns) + " times here on its own within 10 minutes";
+  else if (capMicro)
+    what = "what it did here on its own cost more than " + formatUsd(capMicro) + " within an hour";
   return "The assistant's follow-ups in this chat are paused for about " + span + ": " + what +
          ". Until they start again, reminders arrive as plain text and helpers' results without a summary.";
 }

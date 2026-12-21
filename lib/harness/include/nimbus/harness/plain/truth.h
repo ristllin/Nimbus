@@ -72,6 +72,7 @@ struct Receipt {
   std::string tool;      // the tool the call reached (a `more` call: its target)
   bool ok = false;
   std::string text;      // the result's first line (the receipt, or the tool's error)
+  bool outside = false;  // `text` is an outside result's own words (its stub, the usual form, is the device's)
   bool routed = false;   // the call went through `more` (tool is the name it asked for)
   std::string target;    // E2-Z23 (G35): what the call changed (truth::targetOfArgs of its arguments)
 };

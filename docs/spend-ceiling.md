@@ -261,8 +261,8 @@ reads the figures, today's and the month's totals and which rule stops paid call
 
 The assistant's own follow-ups in a chat pause by themselves when what it does there between your messages gets
 expensive: more than 1 USD, or 10% of your monthly ceiling if that is more, or 15 average replies if that is more, in
-an hour, or 20 starts within ten minutes. That chat gets one message saying why and for about how long. Until they
-start again, a reminder arrives as its plain text and a helper's result without the assistant's summary; your own
+an hour, or 20 starts within ten minutes. That chat gets one message saying why and for about how long (the amount
+is named in your own chats only). Until they start again, a reminder arrives as its plain text and a helper's result without the assistant's summary; your own
 messages are always answered, and routines keep to their own limits.
 
 **This month** on the same page draws the month's spend added up day by day (the usage history at your prices)

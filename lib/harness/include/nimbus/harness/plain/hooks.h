@@ -127,6 +127,7 @@ struct DeliverDecision {
   StatusLine status = StatusLine::None;
   std::string statusText;
   std::string statusStored;   // its stored form when it differs (the owner's copy pass, E2-COPYA); "": the same
+  bool statusOutside = false;   // it quotes a result from outside (a failed write's receipt, E2-FIX610)
   // Side requests this handler sent for the reply (the truth probe): the e item's probeRequests,
   // their own column; never head requests, never the conversation's tokens or marks.
   uint8_t probes = 0;
@@ -294,6 +295,7 @@ inline DeliverDecision PlainHooks::runBeforeDeliver(const DeliverCtx& ctx) const
       out.status = d.status;
       out.statusText = std::move(d.statusText);
       out.statusStored = std::move(d.statusStored);   // E2-COPYA: the stored form rides with the person's line
+      out.statusOutside = d.statusOutside;
     }
     if (out.verdict == DeliverVerdict::Hold || d.verdict != DeliverVerdict::Hold) continue;
     out.verdict = DeliverVerdict::Hold;

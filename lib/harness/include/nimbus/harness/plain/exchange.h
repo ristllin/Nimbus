@@ -199,6 +199,7 @@ struct ExchangeResult {
   uint16_t dropped = 0;        // what the last request's pre-flight left out (plain/route.h dropped::)
   StatusLine status = StatusLine::None;   // CutAnswer or ProviderError when err != None
   std::string errorLine;       // the one plain line for the owner when err != None
+  bool quotes = false;         // errorLine quotes `reason` (E2-FIX610: set where it is built)
   std::string errorLineStored; // errorLine as it may be stored or reach a model: without the provider's reason
   nimbus::orch::RefusalWords words = nimbus::orch::RefusalWords::Key;   // the one cause decision of this refusal
   std::string reason;          // refusalReason of a refusal (Other, or a billing KeyRefused): the person's line only (E2-CFIX1)
@@ -294,6 +295,7 @@ std::string refusalReason(const std::string& body);
 // router's credit clamp (RateLimited by RetryCapped). `said` (refusalReason: one safe line, at most 160 B) follows
 // the plain words as the service's own where the device does not know the cause (class Other, a model-or-account or a
 // key-or-model refusal, a billing refusal with the neutral words), before the reference. Never stored.
+// `quoted` is set when the line quotes `said` (E2-FIX610).
 // `For::landed`: an effect of the turn landed (no class's line then tells the person to resend); `For::member`: the
 // chat is not the owner's (a refusal's line then has no service words and no owner-only step). The third read.
 struct LineFor {
@@ -302,7 +304,7 @@ struct LineFor {
 };
 std::string exchangeLine(ExchangeErr err, const std::string& providerSlug, int httpStatus,
                          nimbus::orch::RefusalWords words = nimbus::orch::RefusalWords::Key,
-                         const std::string& said = std::string(), LineFor f = LineFor{});
+                         const std::string& said = std::string(), LineFor f = LineFor{}, bool* quoted = nullptr);
 // The stored line (the chat's history row a model may read), as before the owner's copy pass: "<who> had a server
 // error (HTTP 500)..."; no provider words are stored (E2-FIX11): the callers pass no `reason`.
 std::string exchangeLineStored(ExchangeErr err, const std::string& providerSlug, int httpStatus,
@@ -310,7 +312,7 @@ std::string exchangeLineStored(ExchangeErr err, const std::string& providerSlug,
 // Lane E2-PARK1: the person's one line when a held head's message is answered by a stand-in, or a round fails over
 // for a refused key or credit: the cause and its step, then "A backup answers for now." and the reference.
 std::string failoverLine(const std::string& fromSlug, int httpStatus, nimbus::orch::RefusalWords words,
-                         const std::string& said = std::string());
+                         const std::string& said = std::string(), bool* quoted = nullptr);
 // Lane E2-P-FO: the stored line for one switch, as before the owner's copy pass: "<provider A> had a server error
 // (HTTP 500); this answer came from <model B>." (a refusal's `reason` after the class).
 std::string failoverLineStored(const std::string& fromSlug, ExchangeErr err, int httpStatus, const std::string& reason,

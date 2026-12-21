@@ -768,8 +768,9 @@ durability around it and nothing that reads, edits or appends to the model's tex
     tried again every five minutes, a reminder goes out as its stored text and a report as the raw
     result after a minute; a person's message always runs, and an ordinary routine never asks (it
     runs isolated under its own limits). The chat's person is told once a pause, with the minutes
-    left (`ChatBinding::tellPause`, the row's tag `ev:pause`); the state is in RAM, so a restart or
-    another chat's turn ends it, and within an hour of that line the new binding does not say it again.
+    left (`ChatBinding::tellPause`; the amount only in the owner's chat); the state is in RAM, so a
+    restart or another chat's turn ends it, and within an hour of a line (its row's tag, `ev:pause-spend`
+    or `ev:pause-turns`) a new binding does not tell a pause of the same kind again.
   - Checked at each round boundary in the order loop, rounds, time, spend, size, then the soft
     check. A trip is the honest stop: one `[device] limit reached (<slug>): no tool runs now; say
     what is done and what is left.` item (slugs rounds, time, spend, size, loop), one last round
@@ -1079,11 +1080,13 @@ its own transcript, `routine-<id>` (a chat key holds `[a-z0-9_-]` only, so not `
   manifest's notes unfenced: the manifest is signed by the project's own key, the same trust as the
   firmware that shows it. Words from outside the device are fenced
   (`fenceOutsideContent`), so the note counts as outside content (`itemOutside`) and taints the
-  first turn that carries it. A failure line is kept without the provider's own words (lane
-  E2-FIX610): the person reads the whole line, the conversation keeps its stored form, with a truth
-  note as he read it (`recordedStatus`, plain/deliver.h; `MessageGate::kept` for a held head's
-  notice). So it is the device's own words, and his next message ("use OpenAI instead") is not read
-  as after outside content. A notice raised on another task is copied into fixed PSRAM slots
+  first turn that carries it. A line goes into the conversation as it
+  went, less a sentence that quotes the service's own words (lane E2-FIX610: the fact is set where
+  the words are put in, and the line without them is built beside it: `DeliverInput::statusKept`,
+  `MessageGate::kept`), so a failure is the device's own words and the person's next message ("use
+  OpenAI instead") is not read as after outside content. A failed write's receipt that quotes a result
+  from outside stays fenced (`statusOutside`, from the result's own mark: only when its bulk file
+  took nothing, else the receipt holds its stub). A notice raised on another task is copied into fixed PSRAM slots
   under a spinlock (`StagedNotices`) and sent and recorded on tg_poll. The progress line is never
   recorded. `tools/release_gate/check_notice_route.py` fails a send site in `src/` or `lib/` that
   skips the route without a `// notice-route: <reason>` marker, member calls of `deliver` and

@@ -727,8 +727,7 @@ static void test_a_pause_holds_only_over_half_a_window_and_no_turn_runs_over_the
     ChatBreaker b;
     b.setSpendCap(cap, (uint32_t)at);
     Seen seen;
-    bool paused = false;
-    int lines = 0;
+    BreakerTrip told = BreakerTrip::None;   // the kind of the running pause whose line went out
     for (int step = 0; step < 600; ++step) {
       at += rnd(s, 4) ? rnd(s, 60000) : rnd(s, 900000);
       const uint32_t now = (uint32_t)at;
@@ -744,6 +743,8 @@ static void test_a_pause_holds_only_over_half_a_window_and_no_turn_runs_over_the
         TEST_ASSERT_TRUE(b.admit(true, now).run);
         b.spent(true, cap, now);
       }
+      const BreakerTrip before = b.why(now);   // a pause that ran up to this moment, by the clock alone
+      if (before == BreakerTrip::None) told = BreakerTrip::None;
       const BreakerVerdict v = b.admit(false, now);
       const uint64_t hour = Seen::in(seen.spend, at, kSpendRateWindowMs);
       const uint64_t hourLess = Seen::in(seen.spend, at, kSpendRateWindowMs - 60000);
@@ -758,24 +759,23 @@ static void test_a_pause_holds_only_over_half_a_window_and_no_turn_runs_over_the
         const uint64_t c = rnd(s, (uint32_t)(cap / (1 + rnd(s, 30))));
         b.spent(false, c, now);
         seen.spend.push_back({at, c});
-        paused = false;
         ++ran;
         continue;
       }
       ++refused;
       TEST_ASSERT_TRUE_MESSAGE(hour > cap / 2 || turns > kTurnRateReleaseTurns, msg);
-      if (v.lineDue) {   // told at once: due again only for another pause
-        ++lines;
+      TEST_ASSERT_EQUAL_MESSAGE(told != v.why, v.lineDue, msg);   // one line a pause, and every pause has it
+      if (before == BreakerTrip::None) ++pauses;
+      if (v.lineDue && rnd(s, 4)) {   // one send in four fails: the line stays owed
         b.told();
+        told = v.why;
       }
-      if (!paused) ++pauses, paused = true;
       const uint32_t left = b.minutesLeft(now);
       TEST_ASSERT_TRUE_MESSAGE(left >= 1 && left <= 60, msg);
       ChatBreaker early = b, late = b;
       TEST_ASSERT_TRUE_MESSAGE(early.why(now + (left - 1) * 60000u) != BreakerTrip::None, msg);
       TEST_ASSERT_TRUE_MESSAGE(late.why(now + left * 60000u) == BreakerTrip::None, msg);
     }
-    (void)lines;
   }
   TEST_ASSERT_TRUE_MESSAGE(pauses > 200 && refused > 1000 && ran > 10000, "the runs reached every state");
 }
@@ -866,12 +866,16 @@ static void test_the_uptime_wrap_neither_revives_old_spend_nor_loses_new_spend()
 static void test_the_pause_line_says_only_what_is_true() {
   TEST_ASSERT_EQUAL_STRING(
       "The assistant's follow-ups in this chat are paused for about 25 minutes: what it did here on its own cost more than "
-      "$2.50 in the last hour. Until they start again, reminders arrive as plain text and helpers' results without a summary.",
+      "$2.50 within an hour. Until they start again, reminders arrive as plain text and helpers' results without a summary.",
       breakerPausedText(BreakerTrip::SpendRate, 2500000, 25).c_str());
   TEST_ASSERT_EQUAL_STRING(
       "The assistant's follow-ups in this chat are paused for about a minute: it started 20 times here on its own within 10 "
       "minutes. Until they start again, reminders arrive as plain text and helpers' results without a summary.",
       breakerPausedText(BreakerTrip::TurnRate, 0, 1).c_str());
+  TEST_ASSERT_EQUAL_STRING(   // a chat that is not the owner's: no amount
+      "The assistant's follow-ups in this chat are paused for about 25 minutes: it did too much here on its own within an "
+      "hour. Until they start again, reminders arrive as plain text and helpers' results without a summary.",
+      breakerPausedText(BreakerTrip::SpendRate, 0, 25).c_str());
   for (BreakerTrip t : {BreakerTrip::TurnRate, BreakerTrip::SpendRate}) {
     const std::string l = breakerPausedText(t, 2500000, 60);
     for (unsigned char ch : l) TEST_ASSERT_TRUE_MESSAGE(ch >= 0x20 && ch < 0x7f, l.c_str());
