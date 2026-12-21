@@ -301,7 +301,7 @@ uint32_t keptIdRenewAge(const std::string& chatKey, uint32_t nowMs, uint32_t lif
 // keep the id under `ref`; "" when the upload failed. `lastStatus` as uploadTurnPhotos. `kept` false: the table had
 // only ids the turn in flight names, so the id serves this turn's requests and is not kept.
 // `lastStatus`: the set's worst upload status (worseUploadStatus over its uploads, from kUploadStatusNone).
-using PhotoUploadFn = std::function<int(nimbus::orch::TurnImages&, int& lastStatus)>;
+using PhotoUploadFn = int (*)(nimbus::orch::TurnImages&, int& lastStatus);   // a plain function (the device: uploadOne)
 inline constexpr int kUploadStatusNone = 1;   // no upload made yet
 // No answer, a 429 or a 5xx: the Files API is not taking uploads now (no more this turn).
 inline bool uploadsDownStatus(int s) { return s <= 0 || s == 429 || s >= 500; }
@@ -313,8 +313,14 @@ struct EarlierUpload {
   int status = 0;     // the upload's HTTP status (0 or less: no answer)
   bool kept = false;
 };
-EarlierUpload earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const nimbus::orch::TurnImage& copy,
-                                 const PhotoUploadFn& upload, uint32_t nowMs);
+// A photo's card copy, borrowed while its holder keeps it (no ownership, no string copied).
+struct CardCopy {
+  const uint8_t* bytes = nullptr;
+  size_t len = 0;
+  const char* mime = "image/jpeg";
+};
+EarlierUpload earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const CardCopy& copy,
+                                 PhotoUploadFn upload, uint32_t nowMs);
 
 // E2-PHO1: one turn's photo ids on a direct key, the composition the device's photo hook and the tests both run
 // (src/agent/orchestrator_plain.cpp photoFor). The turn's first photo fixes the renewal rule (a cold open: no request
@@ -326,28 +332,29 @@ EarlierUpload earlierPhotoFileId(const std::string& chatKey, const std::string& 
 class TurnPhotoIds {
  public:
   enum class Form : uint8_t { Id, Inline, None };
-  struct Io {
-    std::function<bool(nimbus::orch::TurnImage& copy)> read;   // the card copy into memory (false: not read)
-    std::function<void()> drop;                                 // free that copy
+  struct Io {   // plain function pointers and their context (no std::function on the device's photo path)
+    bool (*read)(void* ctx, CardCopy& copy) = nullptr;   // the card copy into memory (false: not read)
+    void (*drop)(void* ctx) = nullptr;                   // free that copy
+    void* ctx = nullptr;
   };
   void begin(const std::string& chatKey, uint32_t lifetimeMs);
   void end();
   bool on() const { return !chat_.empty(); }
-  std::string arriving(nimbus::orch::TurnImages* set, const std::string& ref, const PhotoUploadFn& up, uint32_t nowMs);
+  std::string arriving(nimbus::orch::TurnImages* set, const std::string& ref, PhotoUploadFn up, uint32_t nowMs);
   // One earlier photo: `ref` and `inlineOk` in; the id or the copy out.
   struct Earlier {
     std::string ref;
     bool inlineOk = true;
     std::string id;
-    nimbus::orch::TurnImage copy;
+    CardCopy copy;
   };
-  Form earlier(Earlier& e, const Io& io, const PhotoUploadFn& up, uint32_t nowMs);
+  Form earlier(Earlier& e, const Io& io, PhotoUploadFn up, uint32_t nowMs);
   bool uploadsDown() const { return down_; }
 
  private:
   const KeptRenew& renew(uint32_t nowMs);
-  bool tryUpload(Earlier& e, const PhotoUploadFn& up, uint32_t nowMs);
-  Form fromCard(Earlier& e, bool mayUpload, const Io& io, const PhotoUploadFn& up, uint32_t nowMs);
+  bool tryUpload(Earlier& e, PhotoUploadFn up, uint32_t nowMs);
+  Form fromCard(Earlier& e, bool mayUpload, const Io& io, PhotoUploadFn up, uint32_t nowMs);
   std::string chat_;
   KeptRenew renew_;
   uint32_t lifetimeMs_ = 0;

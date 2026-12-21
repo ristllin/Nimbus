@@ -294,7 +294,7 @@ class Exchange {
       const size_t capped = capLength(http_);
       if (capped <= bodyCap_) break;
       const bool climbed = req_.climb && capClimbs_ < kMaxCapClimbs && req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_});
-      if (!climbed && req_.photoRung && req_.photoRung(Climb::OverCap)) continue;   // E2-PHO1: photos, never a failure
+      if (!climbed && carriesPhotos() && req_.climb(ClimbAsk{Climb::OverCap, capped, bodyCap_, true})) continue;   // E2-PHO1
       if (!climbed) {
         verdict_ = Verdict{};
         verdict_.err = ExchangeErr::ContextRefused;
@@ -354,6 +354,9 @@ class Exchange {
     // again or to another provider it fails the same way. After read(): an unreadable answer is Malformed only there.
     localMemory_ = memoryFailed(answered, resp);
   }
+
+  // E2-PHO1: the request carries a photo (inline or by its file id): only then is the photo rung asked.
+  bool carriesPhotos() const { return req_.climb && (!http_.splices.empty() || (req_.fileIds && !req_.fileIds->empty())); }
 
   // E2-PHO1: the predicted upload of the body's photo splices on the device link (worst case: a fragmented heap's
   // pacing), 0 with none or on a server link.
@@ -529,7 +532,7 @@ class Exchange {
   bool retryClimb() {
     // E2-PHO1: a size refusal on a request with photos sends them as their lines first; the history climb stays for
     // the next refusal (photos first, history after).
-    if (!photoRungUsed_ && req_.photoRung && fits(0) && req_.photoRung(Climb::Refused)) {
+    if (!photoRungUsed_ && carriesPhotos() && fits(0) && req_.climb(ClimbAsk{Climb::Refused, 0, bodyCap_, true})) {
       photoRungUsed_ = true;
       ++out_.climbs;
       return true;

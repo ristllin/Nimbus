@@ -124,10 +124,12 @@ struct ValidatedAction {
   // the same setting as the web page's e2_cache_min.
   bool    hasCacheMin = false;
   uint16_t cacheMin = 5;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
   // E2-PHO1: earlier photos sent as images on an inline head, 2 to 6 (anything else: ignored), the web page's
-  // e2_photos_in_view.
+  // e2_photos_in_view. Engine-2 images and the host only (engine 1's image stays as it was).
   bool    hasPhotosInView = false;
   uint16_t photosInView = 6;
+#endif
 
   // orch_model: the agent may switch its OWN provider host + model at runtime
   // (owner: "running mistral, ask it to switch to opus, agent tool-calls to change

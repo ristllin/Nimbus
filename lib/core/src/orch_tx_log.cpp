@@ -245,6 +245,16 @@ void field(std::string& s, const char* key, uint64_t v) {
   putU64(s, v);
 }
 
+// One string list as head.json writes it: `open` (the key and its '['), each string, ']'.
+void putList(std::string& s, const char* open, const std::vector<std::string>& list) {
+  s += open;
+  for (size_t i = 0; i < list.size(); ++i) {
+    if (i) s += ',';
+    putStr(s, list[i]);
+  }
+  s += ']';
+}
+
 void encodeHead(const HeadState& h, const std::vector<uint64_t>& rows, std::string& s) {
   s = "{\"v\":";
   putU64(s, h.v);
@@ -260,12 +270,7 @@ void encodeHead(const HeadState& h, const std::vector<uint64_t>& rows, std::stri
   field(s, "m_hi", h.mHi);
   s += ",\"profile\":";
   putStr(s, h.profile);
-  s += ",\"pinned\":[";
-  for (size_t i = 0; i < h.pinned.size(); ++i) {
-    if (i) s += ',';
-    putStr(s, h.pinned[i]);
-  }
-  s += ']';
+  putList(s, ",\"pinned\":[", h.pinned);
   field(s, "last_req_at", h.lastReqAt);
   field(s, "open_turn", h.openTurn);
   field(s, "attempts", h.attempts);
@@ -279,22 +284,9 @@ void encodeHead(const HeadState& h, const std::vector<uint64_t>& rows, std::stri
     }
     s += ']';
   }
-  if (!h.refusedPhotos.empty()) {   // E2-REP4: written only when there is one (older heads stay byte for byte)
-    s += ",\"refused_photos\":[";
-    for (size_t i = 0; i < h.refusedPhotos.size(); ++i) {
-      if (i) s += ',';
-      putStr(s, h.refusedPhotos[i]);
-    }
-    s += ']';
-  }
-  if (!h.keptIds.empty()) {   // E2-PHO1: written only when there is one
-    s += ",\"kept_ids\":[";
-    for (size_t i = 0; i < h.keptIds.size(); ++i) {
-      if (i) s += ',';
-      putStr(s, h.keptIds[i]);
-    }
-    s += ']';
-  }
+  // E2-REP4, E2-PHO1: written only when there is one (older heads stay byte for byte)
+  if (!h.refusedPhotos.empty()) putList(s, ",\"refused_photos\":[", h.refusedPhotos);
+  if (!h.keptIds.empty()) putList(s, ",\"kept_ids\":[", h.keptIds);
   const uint32_t crc = crc32(s.data(), s.size());
   s += kTailHead;
   for (int i = 7; i >= 0; --i) s += kHex[(crc >> (4 * i)) & 15u];

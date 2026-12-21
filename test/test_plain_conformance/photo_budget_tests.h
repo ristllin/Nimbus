@@ -146,24 +146,37 @@ struct Chat {
   tx::Status hook(const std::string& ref, plain::PhotoBytes& px) {
     const bool inlineOk = px.inlineOk;
     px = plain::PhotoBytes{};
-    const auto up = [this](nimbus::orch::TurnImages& s, int& status) { return upload(s, status); };
+    static Chat* rig = nullptr;   // the product takes a plain function (the device's uploadOne)
+    rig = this;
+    const pv::PhotoUploadFn up = [](nimbus::orch::TurnImages& s, int& status) { return rig->upload(s, status); };
     if (std::find(arriving.begin(), arriving.end(), ref) != arriving.end()) {
       const std::string& bytes = b->photoStore[ref];
       px.bytes = reinterpret_cast<const uint8_t*>(bytes.data()), px.len = bytes.size(), px.mime = "image/jpeg";
       px.fileId = turnIds.arriving(set.get(), ref, up, b->ms);
       return tx::Status::success();
     }
+    struct Read {
+      Chat* c;
+      const std::string& ref;
+      bool unread;
+    } rd{this, ref, false};
     pv::TurnPhotoIds::Io io;
-    bool unread = false;
-    io.read = [&](nimbus::orch::TurnImage& copy) {   // the device keeps one copy a photo a turn (carriedPhoto)
-      auto it = b->photoStore.find(ref);
-      if (it == b->photoStore.end()) return !(unread = true);
-      copy.bytes = reinterpret_cast<const uint8_t*>(it->second.data()), copy.len = it->second.size(), copy.mime = "image/jpeg";
-      if (std::find(heldRefs.begin(), heldRefs.end(), ref) == heldRefs.end()) heldRefs.push_back(ref);
-      maxHeld = std::max(maxHeld, (int)heldRefs.size());
+    io.ctx = &rd;
+    io.read = [](void* ctx, pv::CardCopy& copy) {   // the device keeps one copy a photo a turn (carriedPhoto)
+      Read& r = *static_cast<Read*>(ctx);
+      auto it = r.c->b->photoStore.find(r.ref);
+      if (it == r.c->b->photoStore.end()) return !(r.unread = true);
+      copy.bytes = reinterpret_cast<const uint8_t*>(it->second.data()), copy.len = it->second.size();
+      auto& held = r.c->heldRefs;
+      if (std::find(held.begin(), held.end(), r.ref) == held.end()) held.push_back(r.ref);
+      r.c->maxHeld = std::max(r.c->maxHeld, (int)held.size());
       return true;
     };
-    io.drop = [this, &ref] { heldRefs.erase(std::remove(heldRefs.begin(), heldRefs.end(), ref), heldRefs.end()); };
+    io.drop = [](void* ctx) {
+      Read& r = *static_cast<Read*>(ctx);
+      auto& held = r.c->heldRefs;
+      held.erase(std::remove(held.begin(), held.end(), r.ref), held.end());
+    };
     pv::TurnPhotoIds::Earlier e;
     e.ref = ref;
     e.inlineOk = inlineOk;
@@ -171,7 +184,7 @@ struct Chat {
     if (f == pv::TurnPhotoIds::Form::Id) px.fileId = e.id, px.mime = "image/jpeg";
     if (f == pv::TurnPhotoIds::Form::Inline) px.bytes = e.copy.bytes, px.len = e.copy.len, px.mime = "image/jpeg";
     if (f != pv::TurnPhotoIds::Form::None) return tx::Status::success();
-    return tx::Status::fail(unread ? tx::Err::NotFound : tx::Err::Busy, "rig.earlier");
+    return tx::Status::fail(rd.unread ? tx::Err::NotFound : tx::Err::Busy, "rig.earlier");
   }
   std::vector<tx::Part> album(int n, size_t size = 60000) {
     std::vector<tx::Part> parts;

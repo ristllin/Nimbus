@@ -636,29 +636,37 @@ int uploadOne(nimbus::orch::TurnImages& set, int& status) { return providers::up
 
 // An earlier photo on a direct Anthropic head: its id (a held one needs no card read: its size and type from the card's
 // stat), else its card copy for an inline part when the planner's budget takes it (out.inlineOk), else its line.
+struct EarlierRead {
+  const std::string& ref;
+  plain::Status st = plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.earlierById");
+};
+bool readEarlier(void* ctx, providers::CardCopy& copy) {
+  EarlierRead& r = *static_cast<EarlierRead*>(ctx);
+  plain::PhotoBytes px;
+  r.st = carriedPhoto(r.ref, px);
+  if (!r.st.ok()) return false;
+  copy.bytes = px.bytes, copy.len = px.len;
+  copy.mime = nimbus::orch::sniffImageMime(px.bytes, px.len);   // a static literal: it outlives the call
+  return true;
+}
+void dropEarlier(void* ctx) { dropCarriedCopy(static_cast<EarlierRead*>(ctx)->ref); }
+
 plain::Status earlierById(const std::string& ref, plain::PhotoBytes& out) {
-  plain::Status readSt = plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.earlierById");
+  EarlierRead r{ref};
   providers::TurnPhotoIds::Io io;
-  io.read = [&](nimbus::orch::TurnImage& copy) {
-    plain::PhotoBytes px;
-    readSt = carriedPhoto(ref, px);
-    copy.bytes = px.bytes, copy.len = px.len, copy.mime = px.mime;
-    return readSt.ok();
-  };
-  io.drop = [&ref] { dropCarriedCopy(ref); };
+  io.read = readEarlier, io.drop = dropEarlier, io.ctx = &r;
   providers::TurnPhotoIds::Earlier e;
   e.ref = ref;
   e.inlineOk = out.inlineOk;
   const auto form = s_ids.earlier(e, io, uploadOne, (uint32_t)millis());
-  const nimbus::orch::TurnImage& copy = e.copy;
+  out = plain::PhotoBytes{};
   if (form == providers::TurnPhotoIds::Form::Id) {
-    out = plain::PhotoBytes{};
     out.fileId = e.id;
     if (!photoSizeFor(ref, out.len, out.mime).ok()) out.mime = "image/jpeg";   // the provider holds it either way
     return plain::Status::success();
   }
-  if (form == providers::TurnPhotoIds::Form::None) return readSt.ok() ? plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.earlierById") : readSt;
-  out.bytes = copy.bytes, out.len = copy.len, out.mime = copy.mime;
+  if (form == providers::TurnPhotoIds::Form::None) return r.st.ok() ? plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.earlierById") : r.st;
+  out.bytes = e.copy.bytes, out.len = e.copy.len, out.mime = e.copy.mime;
   return plain::Status::success();
 }
 

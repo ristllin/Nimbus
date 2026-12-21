@@ -613,10 +613,15 @@ __attribute__((noinline)) static std::string uploadBody(const orch::TurnImage& i
   return body;
 }
 
-// E2-PHO1: the set's worst upload status for the caller that asks (worseUploadStatus).
+// E2-PHO1: the set's worst upload status for the caller that asks (worseUploadStatus). Engine-2 images and the host only:
+// engine 1's image keeps its uploader as it was.
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
 static void noteUploadStatus(int* worst, int code) {
   if (worst) *worst = code == kUploadStatusNone ? code : worseUploadStatus(*worst, code);
 }
+#else
+static inline void noteUploadStatus(int*, int) {}
+#endif
 
 int antUploadImages(const ProviderDeps& pd, orch::TurnImages& imgs, size_t pendingMax, int* lastStatus) {
   noteUploadStatus(lastStatus, kUploadStatusNone);
@@ -788,19 +793,26 @@ bool keepFileId(const std::string& chatKey, const std::string& ref, const std::s
   f.idleMs = kKeptIdIdleE2Ms;
   f.pin = mark;
   if (roomForOne(chatKey, nowMs)) {
-    fileRefs().push_back(f);
+    fileRefs().push_back(std::move(f));
     return true;
   }
-  if (g_photoTurn) unkeptRefs().push_back(f);   // serves the turn; deleted at its end, never wasted
+  if (g_photoTurn) unkeptRefs().push_back(std::move(f));   // serves the turn; deleted at its end, never wasted
   else dropRef(f);
   return false;
 }
 
+namespace {
+bool namedIn(const orch::WorkingString& s, const std::vector<std::string>& list) {   // no temporary string
+  for (const std::string& e : list)
+    if (s == e.c_str()) return true;
+  return false;
+}
+}  // namespace
+
 void pinFor(const std::string& chatKey, const std::vector<std::string>& refs) {
   if (!g_photoTurn) return;
   for (FileRef& f : fileRefs())
-    if (f.chat == chatKey.c_str() && std::find(refs.begin(), refs.end(), std::string(f.ref.c_str())) != refs.end())
-      f.pin = g_photoTurn;
+    if (f.chat == chatKey.c_str() && namedIn(f.ref, refs)) f.pin = g_photoTurn;
 }
 
 
@@ -808,7 +820,7 @@ void forgetFileIds(const std::string& chatKey, const std::vector<std::string>& i
   for (auto* table : {&fileRefs(), &unkeptRefs()}) {
     auto& v = *table;
     for (size_t i = 0; i < v.size();) {
-      if (v[i].chat != chatKey.c_str() || std::find(ids.begin(), ids.end(), std::string(v[i].id.c_str())) == ids.end()) {
+      if (v[i].chat != chatKey.c_str() || !namedIn(v[i].id, ids)) {
         ++i;
         continue;
       }
@@ -821,43 +833,39 @@ void forgetFileIds(const std::string& chatKey, const std::vector<std::string>& i
 std::vector<std::string> keptIdsRecord(const std::string& chatKey, uint32_t nowMs, uint64_t epochNow) {
   std::vector<std::string> out;
   if (!epochNow) return out;
-  for (const FileRef& f : fileRefs()) {
-    if (f.chat != chatKey.c_str() || out.size() >= orch::tx::kHeadMaxKeptIds) continue;
-    const uint64_t kept = epochNow - (nowMs - f.keptMs) / 1000u, used = epochNow - (nowMs - f.usedMs) / 1000u;
-    out.push_back(std::string(f.ref.c_str()) + " " + f.id.c_str() + " " + std::to_string(kept) + " " + std::to_string(used));
+  // The most recently used first (a restore fills free slots in this order). The table holds at most 64.
+  const auto& v = fileRefs();
+  uint64_t done = 0;
+  char line[160];
+  while (out.size() < orch::tx::kHeadMaxKeptIds) {
+    size_t best = v.size();
+    for (size_t i = 0; i < v.size() && i < 64; ++i)
+      if (!((done >> i) & 1u) && v[i].chat == chatKey.c_str() && (best == v.size() || nowMs - v[i].usedMs < nowMs - v[best].usedMs))
+        best = i;
+    if (best == v.size()) break;
+    done |= 1ull << best;
+    const FileRef& f = v[best];
+    std::snprintf(line, sizeof line, "%s %s %llu %llu", f.ref.c_str(), f.id.c_str(),
+                  (unsigned long long)(epochNow - (nowMs - f.keptMs) / 1000u), (unsigned long long)(epochNow - (nowMs - f.usedMs) / 1000u));
+    out.push_back(line);
   }
   return out;
 }
 
-namespace {
-struct Restored {
-  std::string ref, id;
-  uint64_t kept = 0, used = 0;
-};
-// One head.json entry the provider still holds (by the age rules), else false.
-bool restorable(const std::string& e, uint64_t epochNow, Restored& r) {
-  char ref[40] = {0}, id[96] = {0};
-  unsigned long long kept = 0, used = 0;
-  if (!epochNow || std::sscanf(e.c_str(), "%39s %95s %llu %llu", ref, id, &kept, &used) != 4 || kept > epochNow || used > epochNow)
-    return false;
-  r = Restored{ref, id, kept, used};
-  return (epochNow - kept) * 1000u < kKeptMaxAgeMs && (epochNow - used) * 1000u < kKeptIdIdleE2Ms;
-}
-}  // namespace
-
 void restoreKeptIds(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow) {
-  std::vector<Restored> rs;
+  // Round 3: a restore only fills free slots, in the record's order (the most recently used first); it never evicts
+  // (another chat's ids, or ids it just restored). The rest are not restored: their files expire within two hours.
   for (const std::string& e : record) {
-    Restored r;
-    if (restorable(e, epochNow, r) && !findRefIn(chatKey, r.ref)) rs.push_back(r);
-  }
-  // Round 3: a restore only fills free slots, the most recently used first; it never evicts (another chat's ids, or ids
-  // it just restored). The rest are not restored: their files expire at the provider within two hours.
-  std::sort(rs.begin(), rs.end(), [](const Restored& a, const Restored& b) { return a.used > b.used; });
-  for (const Restored& r : rs) {
     if (fileRefs().size() >= kMaxChatFileRefs) break;
-    keepFileId(chatKey, r.ref, r.id, nowMs - (uint32_t)((epochNow - r.kept) * 1000u), false);
-    if (FileRef* f = findRefIn(chatKey, r.ref)) f->usedMs = nowMs - (uint32_t)((epochNow - r.used) * 1000u);
+    char ref[40] = {0}, id[96] = {0};
+    unsigned long long kept = 0, used = 0;
+    if (!epochNow || std::sscanf(e.c_str(), "%39s %95s %llu %llu", ref, id, &kept, &used) != 4 || kept > epochNow ||
+        used > epochNow || findRefIn(chatKey, ref))
+      continue;
+    const uint64_t keptAgeMs = (epochNow - kept) * 1000u, usedAgeMs = (epochNow - used) * 1000u;
+    if (keptAgeMs >= kKeptMaxAgeMs || usedAgeMs >= kKeptIdIdleE2Ms) continue;   // the provider may not hold it
+    keepFileId(chatKey, ref, id, nowMs - (uint32_t)keptAgeMs, false);   // pinned only when the turn names it
+    if (FileRef* f = findRefIn(chatKey, ref)) f->usedMs = nowMs - (uint32_t)usedAgeMs;
   }
 }
 
@@ -879,8 +887,7 @@ bool forgetFileIdsOn404(const std::string& chatKey, const std::vector<std::strin
   // Round 3: by status alone, every id the request named (at most the turn's photos in view): the resend carries only
   // fresh ids, so a second 404 is the model's. No word of the answer is read.
   forgetFileIds(chatKey, named);
-  hlog::logf("anthropic: a 404 on a request naming %u photo file ids: forgotten, uploaded again from the card",
-             (unsigned)named.size());
+  hlog::logf("anthropic: 404: %u photo ids forgotten", (unsigned)named.size());
   return true;
 }
 
@@ -923,14 +930,18 @@ uint32_t keptIdRenewAge(const std::string& chatKey, uint32_t nowMs, uint32_t lif
   return lifetimeMs < maxAge ? maxAge - lifetimeMs : 1;
 }
 
-EarlierUpload earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const nimbus::orch::TurnImage& copy,
-                                 const PhotoUploadFn& upload, uint32_t nowMs) {
+EarlierUpload earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const CardCopy& copy,
+                                 PhotoUploadFn upload, uint32_t nowMs) {
   EarlierUpload r;
   if (!copy.bytes || !copy.len || !upload || ref.size() < 2 || ref[0] != 'p') return r;
   nimbus::orch::TurnImages one;   // the card copy as a set of one (the uploader's shape); it never owns the bytes
-  one.items.push_back(copy);
-  one.items[0].ref = ref.substr(1);
-  one.items[0].k = one.items[0].n = 1;
+  one.items.push_back(nimbus::orch::TurnImage{});   // the vector's one realloc path (push_back of a value)
+  nimbus::orch::TurnImage& it = one.items.back();
+  it.ref.assign(ref, 1, std::string::npos);
+  it.mime = copy.mime;
+  it.bytes = copy.bytes;
+  it.len = copy.len;
+  it.k = it.n = 1;
   if (upload(one, r.status) <= 0 || one.items[0].fileId.empty()) return r;
   r.id = one.items[0].fileId;
   r.kept = imageparts::keepFileId(chatKey, ref, r.id, nowMs);
@@ -950,8 +961,9 @@ void setPhotoTurn(bool on) {
 }  // namespace imageparts
 
 void TurnPhotoIds::begin(const std::string& chatKey, uint32_t lifetimeMs) {
-  *this = TurnPhotoIds{};
   chat_ = chatKey;
+  renewKnown_ = down_ = false;
+  failed_.clear();
   lifetimeMs_ = lifetimeMs;
   imageparts::setPhotoTurn(true);
 }
@@ -971,9 +983,9 @@ void TurnPhotoIds::end() {
   imageparts::setPhotoTurn(false);
 }
 
-std::string TurnPhotoIds::arriving(nimbus::orch::TurnImages* set, const std::string& ref, const PhotoUploadFn& up,
+std::string TurnPhotoIds::arriving(nimbus::orch::TurnImages* set, const std::string& ref, PhotoUploadFn up,
                                    uint32_t nowMs) {
-  const auto upload = [this, &up](nimbus::orch::TurnImages& s) {
+  const auto upload = [this, up](nimbus::orch::TurnImages& s) {
     int status = kUploadStatusNone;
     const int n = up(s, status);   // the set's worst status (worseUploadStatus)
     if (uploadsDownStatus(status)) down_ = true;
@@ -982,7 +994,7 @@ std::string TurnPhotoIds::arriving(nimbus::orch::TurnImages* set, const std::str
   return photoFileId(chat_, down_ ? nullptr : set, ref, upload, nowMs, renew(nowMs));
 }
 
-bool TurnPhotoIds::tryUpload(Earlier& e, const PhotoUploadFn& up, uint32_t nowMs) {
+bool TurnPhotoIds::tryUpload(Earlier& e, PhotoUploadFn up, uint32_t nowMs) {
   const EarlierUpload r = earlierPhotoFileId(chat_, e.ref, e.copy, up, nowMs);
   e.id = r.id;
   if (!r.id.empty()) return true;
@@ -993,18 +1005,18 @@ bool TurnPhotoIds::tryUpload(Earlier& e, const PhotoUploadFn& up, uint32_t nowMs
 
 // The card copy: uploaded when it may be (dropped after: the request names the id), else inline within the budget,
 // else dropped (its line).
-TurnPhotoIds::Form TurnPhotoIds::fromCard(Earlier& e, bool mayUpload, const Io& io, const PhotoUploadFn& up, uint32_t nowMs) {
-  if (!io.read || !io.read(e.copy)) return Form::None;
+TurnPhotoIds::Form TurnPhotoIds::fromCard(Earlier& e, bool mayUpload, const Io& io, PhotoUploadFn up, uint32_t nowMs) {
+  if (!io.read || !io.read(io.ctx, e.copy)) return Form::None;
   if (mayUpload && tryUpload(e, up, nowMs)) {
-    if (io.drop) io.drop();
+    if (io.drop) io.drop(io.ctx);
     return Form::Id;
   }
   if (e.inlineOk) return Form::Inline;
-  if (io.drop) io.drop();   // past the inline budget: its line, the copy not held
+  if (io.drop) io.drop(io.ctx);   // past the inline budget: its line, the copy not held
   return Form::None;
 }
 
-TurnPhotoIds::Form TurnPhotoIds::earlier(Earlier& e, const Io& io, const PhotoUploadFn& up, uint32_t nowMs) {
+TurnPhotoIds::Form TurnPhotoIds::earlier(Earlier& e, const Io& io, PhotoUploadFn up, uint32_t nowMs) {
   e.id = photoFileId(chat_, nullptr, e.ref, nullptr, nowMs, renew(nowMs));
   if (!e.id.empty()) return Form::Id;
   const bool mayUpload = !down_ && std::find(failed_.begin(), failed_.end(), e.ref) == failed_.end();

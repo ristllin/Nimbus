@@ -925,7 +925,7 @@ class TurnRun {
       f.inViewMax = v.earlierCount;
       f.inViewBytesMax = t_.setup.head.routed && v.routedBytes ? std::min(v.earlierBytes, v.routedBytes) : v.earlierBytes;
     }
-    if (c_.sizeBoundBytes && c_.sizeBoundHead == t_.ctx.host + "/" + t_.ctx.model)   // review (a): after a size refusal
+    if (c_.sizeBoundBytes && c_.sizeBoundHead == headKey())   // review (a): after a size refusal
       f.inViewBytesMax = std::min<size_t>(f.inViewBytesMax, c_.sizeBoundBytes);
   }
   // The cache of this chat may still be warm: plain/prefix.h insideCacheLife, the frozen prefix's own rule (an unset or
@@ -1347,7 +1347,6 @@ class TurnRun {
       req.refusedRef = [this](int st, const std::string&) {   // E2-PHO1: by status (404), every id this render named
         return providers::imageparts::forgetFileIdsOn404(t_.ctx.chatKey, t_.plan.fileIds, st);
       };
-      req.photoRung = [this](Climb why) { return shedPhotos(why); };   // E2-PHO1
       req.fileIds = &t_.plan.fileIds;
     }
     t_.ex = ExchangeResult{};
@@ -1732,7 +1731,7 @@ class TurnRun {
   bool photosRefused() {
     if (!photoCheckDue(t_.ex)) return false;
     t_.photoRefusalResent = true;
-    t_.refusedHead = t_.ctx.host + "/" + t_.ctx.model;
+    t_.refusedHead = headKey();
     t_.demotedIds = t_.plan.fileIds;
     t_.photosNew.clear();
     for (const std::string& ref : t_.plan.attached) {
@@ -1742,27 +1741,31 @@ class TurnRun {
           std::find(t_.photos.everSent.begin(), t_.photos.everSent.end(), ref) == t_.photos.everSent.end())
         t_.photosNew.push_back(ref);
     }
-    hlog::logf("plain(%s): a request with %u photos was refused (HTTP %d): sent once more with them as their line",
-               d_.chatKey.c_str(), (unsigned)t_.plan.attached.size(), t_.ex.httpStatus);
+    hlog::logf("plain(%s): photos refused (HTTP %d): %u resent as lines", d_.chatKey.c_str(), t_.ex.httpStatus,
+               (unsigned)t_.plan.attached.size());
     return true;
   }
-  // The photo rung (exchange.h PhotoRungFn): a size refusal sheds every photo the request carried, once a turn (and
+  // The photo rung (exchange.h ClimbAsk::photoRung): a size refusal sheds every photo the request carried, once a turn (and
   // remembers, for this chat and head until a restart, half their stored bytes as the earlier photos' bound, so the
   // next turns do not send the same refused size); a body over its cap sheds the oldest one still carried.
   bool shedPhotos(Climb why) {
-    std::vector<std::string> carried;
-    for (const std::string& ref : t_.plan.attached)
-      if (std::find(t_.photosOverLimit.begin(), t_.photosOverLimit.end(), ref) == t_.photosOverLimit.end()) carried.push_back(ref);
-    if (carried.empty() || (why == Climb::Refused && t_.sizeShed)) return false;
-    if (why == Climb::OverCap) carried.resize(1);   // the oldest first (the request's own order)
-    else {   // review 4: proposed now, set only when the resend proves the photos were the cause
+    if (why == Climb::Refused && t_.sizeShed) return false;
+    std::vector<std::string>& over = t_.photosOverLimit;
+    const size_t before = over.size();
+    for (const std::string& ref : t_.plan.attached) {
+      if (std::find(over.begin(), over.begin() + before, ref) != over.begin() + before) continue;
+      over.push_back(ref);
+      if (why == Climb::OverCap) break;   // the oldest first (the request's own order)
+    }
+    const size_t shed = over.size() - before;
+    if (!shed) return false;
+    if (why == Climb::Refused) {   // review 4: proposed now, set only when the resend proves the photos were the cause
       t_.sizeShed = true;
       t_.pendingBound = std::max<uint32_t>(t_.openPhotoBytes / 2, std::max(tx::kInlinePhotoBytesInViewMax, (size_t)t_.newestEarlierBytes));
       t_.historyAtShed = t_.historyClimbs;
     }
-    t_.photosOverLimit.insert(t_.photosOverLimit.end(), carried.begin(), carried.end());
-    hlog::logf("plain(%s): %u photos sent as their line (%s)", d_.chatKey.c_str(), (unsigned)carried.size(),
-               why == Climb::Refused ? "the provider refused the size" : "over the body cap");
+    hlog::logf("plain(%s): %u photos as lines (%s)", d_.chatKey.c_str(), (unsigned)shed,
+               why == Climb::Refused ? "size refused" : "over cap");
     return true;
   }
   // The resend was answered: by the head that refused, the photos new to the head were the cause; kept in head.json
@@ -1770,8 +1773,9 @@ class TurnRun {
   // Review 4: an answered request settles the size bound: proposed by a size refusal and answered with the history as
   // it was (the photos were the cause): set; a turn that carried more photo bytes than the bound and was answered with
   // none shed: the bound is lifted.
+  std::string headKey() const { return t_.ctx.host + "/" + t_.ctx.model; }   // the head that answers now
   void settleSizeBound() {
-    const std::string head = t_.ctx.host + "/" + t_.ctx.model;
+    const std::string head = headKey();
     if (t_.pendingBound && t_.historyClimbs == t_.historyAtShed) {
       c_.sizeBoundHead = head;
       c_.sizeBoundBytes = t_.pendingBound;
@@ -1782,7 +1786,7 @@ class TurnRun {
   }
   void settleRefused() {
     settleSizeBound();
-    const bool sameHead = t_.refusedHead == t_.ctx.host + "/" + t_.ctx.model;
+    const bool sameHead = t_.refusedHead == headKey();
     if (sameHead && t_.photoRefusalResent && t_.photosNew.empty() && !t_.demotedIds.empty())
       providers::imageparts::forgetFileIds(t_.ctx.chatKey, t_.demotedIds);
     t_.demotedIds.clear();
@@ -1793,8 +1797,7 @@ class TurnRun {
         c_.head.refusedPhotos.push_back(ref);
       }
     if (!t_.photosNew.empty())
-      hlog::logf("plain(%s): %u photos the provider would not take are kept as their line", d_.chatKey.c_str(),
-                 (unsigned)t_.photosNew.size());
+      hlog::logf("plain(%s): %u photos kept refused", d_.chatKey.c_str(), (unsigned)t_.photosNew.size());
     t_.photosNew.clear();
   }
 
@@ -2002,6 +2005,7 @@ class TurnRun {
   // no size, so there it omits every omissible turn.
   bool climb(const ClimbAsk& ask) {
     LadderState& l = t_.ladder;
+    if (ask.photoRung) return shedPhotos(ask.why);   // E2-PHO1: the photo rung (exchange.h ClimbAsk::photoRung)
     const bool over = ask.why == Climb::OverCap;
     // Compaction first, once a turn, then the prioritized trim (ruling 105 item 3); on a provider's
     // "too long" it is the one compaction before the one retry (ruling 106 item 4).
