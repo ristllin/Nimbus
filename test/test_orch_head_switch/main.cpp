@@ -1,5 +1,7 @@
 #include <unity.h>
 
+#include "nimbus/orch/provider_caps.h"   // noteSpendStop (lane E2-SPD1)
+
 #include <string>
 
 #include "nimbus/orch/head_switch.h"
@@ -50,6 +52,14 @@ static void test_pause_notes() {
     TEST_ASSERT_EQUAL_STRING(want.c_str(), headPauseNote(c.label, pauseOf(c.pause, c.park, c.over)).c_str());
   }
   TEST_ASSERT_EQUAL_STRING("", headPauseNote("Anthropic", HeadPause{}).c_str());
+  // Lane E2-SPD1: the same pause made by the owner's daily cap says so, and when it lifts.
+  noteSpendStop(SpendStop::Day);
+  const std::string day = headPauseNote("OpenAI", pauseOf(kPauseSpendCeiling, ParkKind::None, false));
+  const std::string model = headPauseNoteForModel("OpenAI", pauseOf(kPauseSpendCeiling, ParkKind::None, false));
+  noteSpendStop(SpendStop::None);
+  TEST_ASSERT_EQUAL_STRING((std::string("OpenAI is paused by your daily spending cap") + tail + "OpenAI at midnight.").c_str(),
+                           day.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(model.find("daily spending cap") != std::string::npos, model.c_str());
 }
 
 // The explanation the reply carries: the TASK's sentence, then the way out. No em dash,

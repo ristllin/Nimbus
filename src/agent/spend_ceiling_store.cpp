@@ -55,10 +55,12 @@ struct State {
   bool                  loaded = false;
   bool                  dirty = false;      // RAM holds a state the file does not
   // Lane E2-SPD1: the file exists but would not open: nothing is written over it (the owner's figures are in it), the
-  // counts run on the ledger's estimates, the open is tried again at each tick, and the owner is told once.
+  // counts run on the ledger's estimates, the open is tried again (each tick, then every tenth), and the owner is told
+  // once. A figure he sets meanwhile applies in RAM at once and wins over the file's when it reads (unreadSet).
   bool                  unread = false;
   uint8_t               unreadTold = 0;     // bit per NoticeChannel
   uint8_t               reopenTries = 0;
+  uint8_t               unreadSet = 0;      // nimbus::orch::kSet* bits
   nimbus::orch::ClockDebt debt;             // owed once the clock is set (kSeedPath)
   bool                  debtOnDisk = false; // kSeedPath exists
   uint32_t              debtHash = 0;       // the marker content last written (no rewrite of the same)
@@ -86,11 +88,18 @@ std::atomic<bool>     g_loadedView{false};   // the file is loaded and the park 
 std::atomic<uint64_t> g_dayCapView{0};        // lane E2-SPD1: the daily cap the screen line names
 #endif
 
+#if defined(NIMBUS_NATIVE)
+int64_t g_testClock = 0;   // lane E2-SPD1: the host test's system clock (0 = not set)
+int64_t systemNow() { return g_testClock; }
+#else
+int64_t systemNow() { return (int64_t)time(nullptr); }
+#endif
+
 // Lane QW4 round 3 (merge review major 5): the clock, else the newest server date seen
 // plus the uptime since (a network that blocks NTP never sets the clock), so the month
 // rolls and the provisional count settles either way.
-time_t spendNow() { return (time_t)nimbus::orch::serverClock().epoch((int64_t)time(nullptr), millis()); }
-uint32_t monthNow() { return nimbus::orch::ceilingMonthKey(nimbus::orch::serverClock().epoch((int64_t)time(nullptr), millis())); }
+time_t spendNow() { return (time_t)nimbus::orch::serverClock().epoch(systemNow(), millis()); }
+uint32_t monthNow() { return nimbus::orch::ceilingMonthKey(nimbus::orch::serverClock().epoch(systemNow(), millis())); }
 nimbus::orch::LocalDate dateNow() { return nimbus::orch::localDateOf(spendNow()); }
 #if NIMBUS_SPEND_FIGURES
 uint32_t dayNow() { return nimbus::orch::localDayKeyOf(spendNow()); }   // lane E2-SPD1: the tested day rule
@@ -189,6 +198,19 @@ bool persistLocked() {
     }
   }
   return ok;
+}
+
+// Caller holds g_mx. Lane E2-SPD1: a change that could not be saved because the spend file would not open is kept in
+// RAM (it applies now and is saved once the file reads, his figure winning); false otherwise (the caller undoes it).
+bool keptUnreadLocked(uint8_t figure) {
+#if NIMBUS_SPEND_FIGURES
+  if (g_st.unread) {
+    g_st.unreadSet |= figure;
+    return true;
+  }
+#endif
+  (void)figure;
+  return false;
 }
 
 // Caller holds g_mx. The owner's provider limits (the usage ledger's budget cents) into
@@ -690,7 +712,7 @@ static bool setLimitLocked(uint64_t micro) {
   if (!loadedLocked()) return nimbus::sys::notePersist(false, "lfs_spend");
   const SpendCeiling before = g_st.c;
   if (!g_st.c.setLimit(micro)) return true;   // unchanged
-  if (!persistLocked()) {
+  if (!persistLocked() && !keptUnreadLocked(nimbus::orch::kSetCeiling)) {
     g_st.c = before;   // a 507 means nothing changed
     g_st.dirty = false;
     nimbus::sys::notePersist(false, "lfs_spend");
@@ -709,7 +731,7 @@ bool setDailyWarnMicro(uint64_t micro) {
   if (!loadedLocked()) return nimbus::sys::notePersist(false, "lfs_spend");
   const nimbus::orch::DaySpend before = g_st.day;
   if (!g_st.day.setThreshold(micro)) return true;
-  if (!persistLocked()) {
+  if (!persistLocked() && !keptUnreadLocked(nimbus::orch::kSetDailyWarn)) {
     g_st.day = before;
     g_st.dirty = false;
     nimbus::sys::notePersist(false, "lfs_spend");
@@ -733,7 +755,7 @@ bool setFigureLocked(bool cap, uint64_t micro) {
   const bool changed = cap ? g_st.day.setCap(micro) : g_st.months.setWarn(micro, g_st.c.monthKey, g_st.c.spentMicro);
   if (!changed) return true;
   const bool wasDirty = g_st.dirty;
-  if (!persistLocked()) {
+  if (!persistLocked() && !keptUnreadLocked(cap ? nimbus::orch::kSetDayCap : nimbus::orch::kSetMonthWarn)) {
     g_st.day = dayBefore;
     g_st.months = monthBefore;
     g_st.dirty = wasDirty;   // an earlier failed write is still owed its retry
@@ -788,11 +810,12 @@ void capsChanged() {
 
 #if NIMBUS_SPEND_FIGURES
 namespace {
-// Caller holds g_mx. Lane E2-SPD1: a file that would not open is tried again (once a tick, at most 60 times); once it
-// reads, the owner's figures and ceiling come back from it and the larger counts stay. Whether the state changed.
+// Caller holds g_mx. Lane E2-SPD1: a file that would not open is tried again, at each tick for the first hour, then at
+// every tenth (never given up); once it reads, the owner's figures and ceiling come back from it (those he set meanwhile
+// win) and the larger counts stay, and the merged state is saved. Whether the state changed.
 bool reopenLocked() {
-  if (!g_st.unread || g_st.reopenTries >= 60) return false;
-  ++g_st.reopenTries;
+  if (!g_st.unread) return false;
+  if (++g_st.reopenTries > 60 && g_st.reopenTries % 10) return false;
   std::string text;
   if (readFile(text) != FileRead::Read) return false;
   SpendCeiling fc;
@@ -800,8 +823,10 @@ bool reopenLocked() {
   ProviderCaps fp;
   nimbus::orch::MonthSpend fm;
   nimbus::orch::readSpendFileText(text, fc, fd, fp, fm);
-  nimbus::orch::adoptReopenedFile(g_st.c, g_st.day, g_st.months, fc, fd, fm);
+  nimbus::orch::adoptReopenedFile(g_st.c, g_st.day, g_st.months, fc, fd, fm, g_st.unreadSet);
   g_st.unread = false;
+  g_st.unreadSet = 0;
+  g_dailyView.store(g_st.day.thresholdMicro);   // the daily warning's check reads it lock-free
   alogf("spend: limits file read again - your figures apply");
   return true;
 }
@@ -989,6 +1014,29 @@ std::string setupText() {
   loadedLocked();
   return nimbus::orch::setupDefaultsText(g_st.c.limitMicro);
 }
+
+#if defined(NIMBUS_NATIVE)
+// Lane E2-SPD1: the host test drives this store against a directory (test/support/device_fakes): its clock, and a
+// restart (RAM gone, the file kept).
+void testSetClock(int64_t epoch) { g_testClock = epoch; }
+void testRestart() {
+  std::lock_guard<std::mutex> lk(g_mx);
+  g_st = State();
+  g_frozenView.store(false);
+  g_dailyView.store(0);
+  g_loadedView.store(false);
+  g_dayCapView.store(0);
+  std::lock_guard<std::mutex> rk(g_reportMx);
+  g_reportedSeq = 0;
+  std::lock_guard<std::mutex> pk(g_parkMx);
+  g_applied = ProviderFreezes();
+}
+uint64_t testDaySpent() {
+  std::lock_guard<std::mutex> lk(g_mx);
+  loadedLocked();
+  return g_st.day.spentMicro;
+}
+#endif
 
 #if defined(NIMBUS_TEST)
 void testSetSpent(uint64_t micro) {

@@ -16,6 +16,7 @@
 #include "nimbus/orch/spend_ceiling.h"    // paidCallAllowed - the monthly spend ceiling (lane DEF)
 #include "nimbus/orch/provider_error.h"   // oneLineText
 #include "nimbus/orch/provider_park.h"    // the one per-provider park
+#include "nimbus/orch/provider_caps.h"    // spendStop - the rule that stops paid calls (lane E2-SPD1)
 #include "nimbus/orch/router_refusals.h"   // the clamp on a photo: reason and capped resend
 #include "nimbus/orch/reply_text.h"       // messagesContentText, chatContentText
 #include "nimbus/orch/token_usage_json.h"
@@ -497,6 +498,10 @@ bool refusedUpFront(const CaptionDeps& d, const CaptionRequest& in, CaptionResul
   } else if (!orch::paidCallAllowed(orch::SpendSeam::VisionFallback)) {   // lane DEF
     res.fail = ReadFail::Closed;
     res.words = "paid requests are paused (the monthly spend limit)";
+#if NIMBUS_SPEND_FIGURES
+    // Lane E2-SPD1: the rule that stopped it (a daily cap's stop is not the month's limit).
+    if (orch::spendStop() == orch::SpendStop::Day) res.words = "paid requests are paused (today's spending cap)";
+#endif
   } else {
     return false;
   }

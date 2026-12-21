@@ -126,6 +126,14 @@ std::string stateJson();
 // The setup wizard line (defaults and the ceiling, plain words); empty like stateJson.
 std::string setupText();
 
+#if defined(NIMBUS_NATIVE)
+// Lane E2-SPD1: the host test of this store (test/test_spend_store): its system clock (epoch seconds, 0 = not set),
+// a restart (RAM state gone, the file kept) and today's count.
+void testSetClock(int64_t epoch);
+void testRestart();
+uint64_t testDaySpent();
+#endif
+
 // Test builds: seed the counts (the bench SPENDSET verb). Not in production images.
 #if defined(NIMBUS_TEST)
 void testSetSpent(uint64_t micro);

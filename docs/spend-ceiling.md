@@ -245,7 +245,7 @@ waits for your typed `/budget confirm` of the device's own proposal. `/budget da
 call after it goes through), and **Day starts at** does not move it. A turn that runs across midnight counts toward
 the day it ends in. A clock set back, however far, keeps today's count and today's date, so its return is never a
 second allowance (a far-ahead clock corrected keeps the device on that date's count until the date comes). Spend made
-while the clock is not set counts toward the day the clock then reads. The graph's days are UTC dates
+while the clock is not set (even across a restart) counts toward the day the clock then reads, and no later day. The graph's days are UTC dates
 (the usage history's own days), so near midnight its line and the daily cap can differ by the time zone's offset.
 
 A cap stops the next paid call once the count plus the turn in flight reaches it, so it is passed by at most the one
@@ -264,8 +264,9 @@ against the monthly warning and ceiling, like a phone's data screen, with today'
 **Spend over time** below splits it by provider and model.
 
 If the spend file will not open, the device writes nothing over it, runs on the usage history's counts without the
-daily cap and the monthly warning, tells you once, and tries the file again every minute; once it reads, your
-figures apply again. A file whose first line is damaged is recounted from the usage history, with your figures kept and
+daily cap and the monthly warning, tells you once, and tries the file again (every minute for the first hour, then
+every ten minutes). A figure you set meanwhile applies at once and is saved when the file reads, where it wins over
+the file's; a restart before that loses it. Once the file reads, your other figures apply again. A file whose first line is damaged is recounted from the usage history, with your figures kept and
 today's count taken from the history, so a daily cap that had stopped paid calls still does.
 
 The figures live in the spend file as one group an earlier release skips. Going back to an earlier release (or the

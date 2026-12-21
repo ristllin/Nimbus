@@ -262,7 +262,7 @@ static void test_a_reopened_file_brings_the_figures_back() {
   file.commit(7 * kUsd, 202612, today);
   Device ram;   // the recount: the default ceiling, the ledger's counts
   ram.commit(3 * kUsd, 202612, today);
-  adoptReopenedFile(ram.c, ram.d, ram.m, file.c, file.d, file.m);
+  adoptReopenedFile(ram.c, ram.d, ram.m, file.c, file.d, file.m, 0);
   TEST_ASSERT_EQUAL_UINT64(40 * kUsd, ram.c.limitMicro);
   TEST_ASSERT_EQUAL_UINT64(7 * kUsd, ram.c.spentMicro);
   TEST_ASSERT_EQUAL_UINT64(7 * kUsd, ram.d.spentMicro);

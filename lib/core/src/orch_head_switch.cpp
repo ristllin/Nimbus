@@ -4,6 +4,7 @@
 
 #include "nimbus/orch/billing_refusal.h"   // refusalWordsFor: the one cause decision
 #include "nimbus/orch/model_catalog.h"   // isLatestAlias
+#include "nimbus/orch/provider_caps.h"   // spendStop - a daily cap's stop is worded as one (lane E2-SPD1)
 
 namespace nimbus {
 namespace orch {
@@ -63,6 +64,11 @@ const PauseWords* pauseWords(uint8_t causes, ParkKind park, bool overBudget, int
                                    "when it is checked again", " refused a request (HTTP 403)",
                                    "when it is checked again", true};
   if (causes & kPauseProviderLimit) return &kLimit;
+#if NIMBUS_SPEND_FIGURES
+  static const PauseWords kDay{" is paused by your daily spending cap", "at midnight",
+                               " is paused by the owner's daily spending cap", "at midnight"};
+  if ((causes & kPauseSpendCeiling) && spendStop() == SpendStop::Day) return &kDay;
+#endif
   if (causes & kPauseSpendCeiling) return &kCeiling;
   if (causes & kPauseOwner) return &kOwner;
   if (park != ParkKind::None && causeWords(cause)) return causeWords(cause);

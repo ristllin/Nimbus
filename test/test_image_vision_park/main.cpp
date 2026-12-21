@@ -1,5 +1,7 @@
 #include <unity.h>
 
+#include "nimbus/orch/provider_caps.h"   // noteSpendStop (lane E2-SPD1)
+
 #include <ArduinoJson.h>
 
 #include <cstring>
@@ -271,6 +273,15 @@ static void test_spend_freeze_sends_nothing() {
   TEST_ASSERT_EQUAL(0, r.requests);
   TEST_ASSERT_TRUE(rig.http.seen.empty());
   TEST_ASSERT_NOT_NULL(strstr(r.words.c_str(), "paused"));
+  TEST_ASSERT_NOT_NULL_MESSAGE(strstr(r.words.c_str(), "the monthly spend limit"), r.words.c_str());
+  // Lane E2-SPD1: a daily cap's stop is worded as one (the model tells the owner which rule stopped the photo).
+  orch::noteSpendStop(orch::SpendStop::Day);
+  orch::installSpendFreeze(+[] { return true; });
+  const vision::CaptionResult day = rig.read();
+  orch::installSpendFreeze(nullptr);
+  orch::noteSpendStop(orch::SpendStop::None);
+  TEST_ASSERT_EQUAL((int)vision::ReadFail::Closed, (int)day.fail);
+  TEST_ASSERT_EQUAL_STRING("paid requests are paused (today's spending cap)", day.words.c_str());
 }
 
 static void test_no_key_no_request() {

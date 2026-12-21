@@ -86,23 +86,27 @@ bool readSpendFileText(const std::string& text, SpendCeiling& c, DaySpend& d, Pr
   return ok;
 }
 
-void recountDay(DaySpend& d, uint64_t ledgerTodayMicro, uint32_t today) { d.add(ledgerTodayMicro, today); }
+void recountDay(DaySpend& d, uint64_t ledgerTodayMicro, uint32_t today) {
+  if (d.dayKey == 0 || d.dayKey != today) d.told = d.capTold = 0;   // notices of a day not known to be today
+  d.add(ledgerTodayMicro, today);
+}
 
 void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, const SpendCeiling& fc, const DaySpend& fd,
-                       const MonthSpend& fm) {
-  if (fc.ownerSet) c.setLimit(fc.limitMicro);   // the owner's own ceiling (0: off) over the recount's default
+                       const MonthSpend& fm, uint8_t ownerSet) {
+  // The owner's own ceiling (0: off) over the recount's default, unless he set one meanwhile.
+  if (fc.ownerSet && !(ownerSet & kSetCeiling)) c.setLimit(fc.limitMicro);
   if (fc.monthKey == c.monthKey && fc.spentMicro > c.spentMicro) c.add(fc.spentMicro - c.spentMicro, c.monthKey);
   if (fd.dayKey == d.dayKey && fd.spentMicro > d.spentMicro) d.spentMicro = fd.spentMicro;
-  d.thresholdMicro = fd.thresholdMicro;
-  d.capMicro = fd.capMicro;
+  if (!(ownerSet & kSetDailyWarn)) d.thresholdMicro = fd.thresholdMicro;
+  if (!(ownerSet & kSetDayCap)) d.capMicro = fd.capMicro;
   d.capTold |= fd.dayKey == d.dayKey ? fd.capTold : 0;
   d.told |= fd.dayKey == d.dayKey ? fd.told : 0;
-  m = fm;
+  if (!(ownerSet & kSetMonthWarn)) m = fm;
 }
 
 const char* figuresUnreadText() {
   return "The device couldn't read its saved spending settings, so your daily cap and monthly warning aren't applied "
-         "until it can. If this stays, set them again on the device's web page under Assistant > Usage.";
+         "until it can. A figure you set now applies at once and is saved once the file reads again.";
 }
 
 FigureNotice figureNoticeOwed(FigureNotice which, const SpendCeiling& c, const DaySpend& d, const MonthSpend& m,

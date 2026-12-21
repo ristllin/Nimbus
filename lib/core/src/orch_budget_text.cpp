@@ -173,6 +173,17 @@ std::string causeLines(const LimitsView& v) {
   return out;
 }
 
+// Lane E2-SPD1: the daily cap stops paid calls today whatever the monthly change does.
+bool dayCapHolds(const LimitsView& v) {
+#if NIMBUS_SPEND_FIGURES
+  return dayCapOf(v) && v.todayMicro >= dayCapOf(v);
+#else
+  (void)v;
+  return false;
+#endif
+}
+const char kDayHolds[] = " stays paused until midnight: today's spending cap is reached.";
+
 // The target provider's own pause before and after its limit changes ("" when neither).
 std::string targetEffect(const BudgetPlan& p, const LimitsView& v, const std::string& when) {
   const std::string name = titleName(p.req.target);
@@ -180,6 +191,7 @@ std::string targetEffect(const BudgetPlan& p, const LimitsView& v, const std::st
     const std::string other = pauseReason(v, p.req.target, /*withLimit=*/false);
     if (p.overallFrozenAfter) return name + " stays paused: this month's limit for everything is reached.";
     if (!other.empty()) return name + " stays paused for another reason: " + other + ".";
+    if (dayCapHolds(v)) return name + kDayHolds;
     return "The assistant can use " + nameOf(p.req.target) + " again" + when;
   }
   if (!p.targetFrozenBefore && p.targetFrozenAfter)
@@ -236,7 +248,7 @@ std::vector<std::string> overallEffects(const BudgetPlan& p, const LimitsView& v
   if (p.overallFrozenBefore && !p.overallFrozenAfter) {
     std::vector<std::string> still;
     for (const std::string& q : pausedProviders(v)) still.push_back(nameOf(q));
-    out.push_back("The assistant can answer again" + when);
+    out.push_back(dayCapHolds(v) ? std::string("The assistant") + kDayHolds : "The assistant can answer again" + when);
     if (!still.empty()) out.push_back("Still paused for their own reasons: " + joinList(still) + ".");
   } else if (!p.overallFrozenBefore && p.overallFrozenAfter) {
     out.push_back("This month's spending is already at or over it, so the assistant pauses" + when);

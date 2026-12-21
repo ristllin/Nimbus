@@ -106,7 +106,9 @@ struct DaySpend {
   // local day changes (spendStopFor); one notice per chat channel per day.
   uint64_t capMicro = 0;
   uint8_t  capTold = 0;          // bit per NoticeChannel: today's cap notice went out
-  uint64_t undatedMicro = 0;     // spend counted while the clock was unset (RAM): carried into the day it learns
+  // Spend counted while the clock was unset (part of spentMicro, kept in the ;f group): once the clock reads it is the
+  // day's it reads (a new day starts from it), owed to no later day.
+  uint64_t undatedMicro = 0;
 
   bool add(uint64_t micro, uint32_t today);   // rolls to `today` first
   bool roll(uint32_t today);
@@ -213,12 +215,15 @@ FigureNotice figureNoticeOwed(FigureNotice which, const SpendCeiling& c, const D
                               NoticeChannel ch, std::string& text);
 bool markFigureNotice(FigureNotice n, NoticeChannel ch, const SpendCeiling& c, DaySpend& d, MonthSpend& m);
 // A recount (the spend file's main line would not read): today's count starts from the ledger's estimate of today,
-// so a daily cap that stopped paid calls before the restart still stops them (fail closed).
+// so a daily cap that stopped paid calls before the restart still stops them (fail closed); notices filed under a day
+// that is not known to be today are owed again.
 void recountDay(DaySpend& d, uint64_t ledgerTodayMicro, uint32_t today);
 // The spend file opened again after it would not (the device ran on the ledger's counts meanwhile, writing nothing over
 // it): the owner's figures and ceiling come back from the file (`f*`), and each count is the larger of the two.
+// `ownerSet`: the figures the owner set while the file would not open (kSet* bits): his win over the file's.
+enum : uint8_t { kSetDailyWarn = 1, kSetDayCap = 2, kSetMonthWarn = 4, kSetCeiling = 8 };
 void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, const SpendCeiling& fc, const DaySpend& fd,
-                       const MonthSpend& fm);
+                       const MonthSpend& fm, uint8_t ownerSet);
 // The owner's one line while the spend file cannot be opened (the figures are not applied meanwhile).
 const char* figuresUnreadText();
 

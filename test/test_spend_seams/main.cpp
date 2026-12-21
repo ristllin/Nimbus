@@ -319,7 +319,7 @@ const MeterRow kStopRows[] = {
     {"device.control asks the rule", S::Head, "src/agent/tools_plain_device.cpp", "void registerPlainDevice(",
      "budget::changeAllowed("},
     {"the raise is the device's proposal", S::Head, "src/agent/budget_command.cpp",
-     "bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro)", "proposeAssistantCap(g_st.confirm,"},
+     "bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro)", "offerAssistantCap(g_st.confirm,"},
     {"the owner sees the proposal", S::Head, "src/agent/budget_command.cpp",
      "bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro)", "orchestrator::tellChat(chatId,"},
     {"an applied change is recorded", S::Head, "src/agent/budget_command.cpp",

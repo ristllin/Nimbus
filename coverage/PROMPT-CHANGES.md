@@ -2733,3 +2733,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-SPD1 (v6.1.0 item S1, the read-only review of 89db0b82f, item 2 and item 4)
 - prd: section 4 (the device tools); PRD-v6.1.0 item S1; AGENTS.md rule 9
 - why: the review found that a cap's raise asked through device.control came back to the model as the /budget proposal's owner copy (and refusal sentences as tool results), so the owner might confirm what only the model had worded (an injected instruction could ask him to "send /budget confirm"). Now the device sends the owner its own proposal through the notice route (recorded in the conversation, E2-NTC1) and the tool result carries only the applier's lead, the key and " (sent to the owner)" (20 B, plain/texts.h kSpendSent); every refusal is "not applied: <key>" and a change applied at once is "applied: <key> $amount", with the change record's words sent to the owner as a device line. No owner copy is a tool result. Tests: test_plain_device_tools test_e2spd1_spending_figures_from_the_chat, test_budget_command test_the_assistant_proposes_and_only_a_typed_confirm_applies, test_spend_seams (the device's proposal and change lines).
+
+### PC-0682: the photo seam's paused words name a daily cap's stop (the shared caption seam)
+- catalog: e1
+- class: side_prompts
+- kind: spec
+- bytes: 7326 -> 7373
+- sha8: 1ca053fe -> 84c79b60
+- lane: RB-R4 (lane E2-SPD1, v6.1.0 item S1, the third read-only review of f536fbd89, item 4; the photo seam's paused and refusal words file under RB-R4 as PC-0629 did)
+- prd: section 4 (the device tools); PRD-v6.1.0 item S1; AGENTS.md rule 9
+- why: vision_caption.cpp's refusedUpFront answered every refusal of the paid-call gate with "paid requests are paused (the monthly spend limit)", and a daily cap's stop reaches it too (the image look tool's error), so the model told the owner it was the monthly limit. The words now follow spendStop(): "paid requests are paused (today's spending cap)" on a daily stop (+47 B). The branch is compiled into engine-2 images only (NIMBUS_SPEND_FIGURES); the e1 catalog scans the file whole, so the class lists it. Test: test_vision_caption (a daily stop's refusal names today's cap; the monthly one is unchanged).

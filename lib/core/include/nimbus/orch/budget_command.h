@@ -266,13 +266,14 @@ inline uint64_t dayCapOf(const LimitsView& v) { return v.dayCapMicro; }
 BudgetPlan planBudgetChange(const BudgetRequest& req, const LimitsView& v);
 #if NIMBUS_SPEND_FIGURES
 // Lane E2-SPD1: the assistant's raise or removal of a cap (`day`: the daily cap, else the monthly ceiling; 0 =
-// remove): the plan /budget makes for the same change on `v`, offered to `confirm` for `chat` when it is Ok. The
-// device sends the owner proposalText(plan, v) itself, so he sees what his typed /budget confirm would apply.
+// remove): the request /budget makes for the same change; the device plans it (planBudgetChange) and sends the owner
+// proposalText(plan, v) itself, so he sees what his typed /budget confirm would apply.
 BudgetRequest assistantCapRequest(bool day, uint64_t micro);
-// `sentAt`: the device's clock (epoch seconds) as it sends the owner the proposal; a dated confirm sent before it
-// (a Telegram message already on its way) ends OutOfOrder and applies nothing.
-BudgetPlan proposeAssistantCap(BudgetConfirm& confirm, const std::string& chat, const BudgetRequest& req,
-                               const LimitsView& v, uint64_t nowMs, int64_t sentAt);
+// The plan `p` waits for `chat`'s typed confirm only when its proposal was `sent` (queued to him); a proposal that did
+// not go out cancels that chat's waiting change (fail closed: he cannot confirm what he never saw). `sentAt`: the
+// device's clock (epoch seconds) as it sent it; a dated confirm sent before it ends OutOfOrder and applies nothing.
+void offerAssistantCap(BudgetConfirm& confirm, const std::string& chat, const BudgetPlan& p, bool sent, uint64_t nowMs,
+                       int64_t sentAt);
 #endif
 
 // Whether two Ok plans state the same change and the same effects (the limit before and

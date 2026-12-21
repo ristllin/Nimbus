@@ -196,27 +196,30 @@ bool ProviderCaps::markDelivered(NoticeChannel ch, const Owed& o) {
 // ---- the day ---------------------------------------------------------------------
 
 bool DaySpend::roll(uint32_t today) {
+#if NIMBUS_SPEND_FIGURES
+  // Lane E2-SPD1: spend made while the clock was unset is in spentMicro already; once the clock reads, it belongs to
+  // the day the clock reads (this day, or the held one), so it is owed to no later day.
+  if (today == 0) return false;
+  const uint64_t undated = undatedMicro;
+  undatedMicro = 0;
+  if (dayKey != 0 && today <= dayKey) return undated != 0;   // the same day, or a clock set back: the count stays
+  if (dayKey != 0) {
+    told = 0;
+    capTold = 0;
+    spentMicro = undated;   // a new day: only the spend made with no clock counts toward it
+  }
+  dayKey = today;
+  return true;
+#else
   if (today == 0 || today == dayKey) return false;
   if (dayKey == 0 || today > dayKey) {   // a new day (a clock set back keeps the count)
     if (dayKey != 0) {
       spentMicro = 0;
       told = 0;
-#if NIMBUS_SPEND_FIGURES
-      capTold = 0;
-      spentMicro = undatedMicro;   // spend made while the clock was unset counts toward the day it learns
-#endif
     }
-#if NIMBUS_SPEND_FIGURES
-    undatedMicro = 0;
-#endif
     dayKey = today;
     return true;
   }
-#if NIMBUS_SPEND_FIGURES
-  // Lane E2-SPD1: the day never moves back, however far the clock steps back: its return is not a new day (a second
-  // allowance under the daily cap). The count stays.
-  return false;
-#else
   dayKey = today;
   return true;
 #endif
@@ -333,9 +336,12 @@ std::string serializeCeilingFile(const SpendCeiling& c, const DaySpend& d, const
 std::string serializeSpendFigures(const DaySpend& d, const MonthSpend& m) {
   std::string s;
   char buf[96];
-  if (d.capMicro || d.capTold || m.warnMicro || m.warnTold) {   // nothing set: the earlier file byte for byte
-    snprintf(buf, sizeof(buf), ";f|%llu|%u|%llu|%lu|%u", (unsigned long long)d.capMicro, (unsigned)d.capTold,
-             (unsigned long long)m.warnMicro, (unsigned long)m.warnMonth, (unsigned)m.warnTold);
+  // Nothing set: the earlier file byte for byte. The sixth field is the spend made while the clock was unset (it
+  // survives a restart before the clock is set, so the day it lands on still counts it).
+  if (d.capMicro || d.capTold || m.warnMicro || m.warnTold || d.undatedMicro) {
+    snprintf(buf, sizeof(buf), ";f|%llu|%u|%llu|%lu|%u|%llu", (unsigned long long)d.capMicro, (unsigned)d.capTold,
+             (unsigned long long)m.warnMicro, (unsigned long)m.warnMonth, (unsigned)m.warnTold,
+             (unsigned long long)d.undatedMicro);
     s += buf;
   }
   return s;
@@ -445,14 +451,17 @@ void deserializeSpendFigures(const std::string& text, DaySpend& d, MonthSpend& m
   m = MonthSpend();
   d.capMicro = 0;
   d.capTold = 0;
+  d.undatedMicro = 0;
   for (const char* g = std::strchr(text.c_str(), ';'); g; g = std::strchr(g + 1, ';')) {
-    uint64_t v[5];
-    if (g[1] == 'f' && groupNumbers(g + 2, v, 5)) {   // a bad figures group: no cap, the built-in warning
+    uint64_t v[6] = {};
+    // A bad figures group: no cap, the built-in warning. A group of five (written before the sixth field) owes none.
+    if (g[1] == 'f' && (groupNumbers(g + 2, v, 6) || groupNumbers(g + 2, v, 5))) {
       d.capMicro = v[0] > SpendCeiling::kMaxLimitMicro ? SpendCeiling::kMaxLimitMicro : v[0];
       d.capTold = (uint8_t)(v[1] & 0x07);
       m.warnMicro = v[2] > SpendCeiling::kMaxLimitMicro ? SpendCeiling::kMaxLimitMicro : v[2];
       m.warnMonth = (uint32_t)v[3];
       m.warnTold = (uint8_t)(v[4] & 0x07);
+      d.undatedMicro = v[5] > d.spentMicro ? d.spentMicro : v[5];   // never more than the day's count it is part of
     }
   }
 }

@@ -368,6 +368,15 @@ static void test_the_daily_cap_plans() {
 // Lane E2-SPD1: who may change a figure from a turn (the product rule the device binds), and the assistant's cap
 // raise: the same plan /budget makes, waiting only for a typed confirm from that chat; a confirm with no proposal, or
 // from another chat, applies nothing.
+// Lane E2-SPD1: the device's order for the assistant's cap change: plan, send the proposal, then offer it (only when
+// it was sent).
+BudgetPlan offerFrom(BudgetConfirm& c, const BudgetRequest& req, const LimitsView& v, uint64_t ms, int64_t at,
+                     bool sent = true) {
+  const BudgetPlan p = planBudgetChange(req, v);
+  offerAssistantCap(c, "1001", p, sent, ms, at);
+  return p;
+}
+
 static void test_the_assistant_proposes_and_only_a_typed_confirm_applies() {
   TEST_ASSERT_TRUE(spendChangeAllowed("1001", false));
   TEST_ASSERT_TRUE(spendChangeAllowed("web", false));
@@ -397,7 +406,7 @@ static void test_the_assistant_proposes_and_only_a_typed_confirm_applies() {
   BudgetPlan shown;
   BudgetConfirm::Ended why;
   TEST_ASSERT_FALSE(c.take("1001", 1000, 0, shown, why));   // nothing proposed: nothing applies
-  BudgetPlan p = proposeAssistantCap(c, "1001", assistantCapRequest(/*day=*/true, 15 * kUsd), v, 1000, 0);
+  BudgetPlan p = offerFrom(c, assistantCapRequest(/*day=*/true, 15 * kUsd), v, 1000, 0);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Ok && p.day && p.toMicro == 15 * kUsd);
   TEST_ASSERT_TRUE(c.waiting());
   TEST_ASSERT_TRUE(proposalText(p, v).find("Send /budget confirm within 2 minutes") != std::string::npos);
@@ -406,10 +415,10 @@ static void test_the_assistant_proposes_and_only_a_typed_confirm_applies() {
   // Dated by the device as it sends the proposal: a Telegram confirm sent BEFORE it (already on its way in the same
   // poll page) applies nothing; one sent after it within the window applies.
   const int64_t sentAt = 1797877000;
-  p = proposeAssistantCap(c, "1001", assistantCapRequest(true, 15 * kUsd), v, 3000, sentAt);
+  p = offerFrom(c, assistantCapRequest(true, 15 * kUsd), v, 3000, sentAt);
   TEST_ASSERT_FALSE(c.take("1001", 3500, sentAt - 5, shown, why));
   TEST_ASSERT_TRUE(why == BudgetConfirm::Ended::OutOfOrder);
-  p = proposeAssistantCap(c, "1001", assistantCapRequest(true, 15 * kUsd), v, 3600, sentAt + 10);
+  p = offerFrom(c, assistantCapRequest(true, 15 * kUsd), v, 3600, sentAt + 10);
   TEST_ASSERT_TRUE(c.take("1001", 4000, sentAt + 20, shown, why));
   // The day's re-plan refusal names the day, not the month.
   LimitsView moved = v;
@@ -417,14 +426,37 @@ static void test_the_assistant_proposes_and_only_a_typed_confirm_applies() {
   TEST_ASSERT_TRUE(replanRefusedText(planBudgetChange(shown.req, moved)).find("today's spending") != std::string::npos);
   TEST_ASSERT_TRUE(samePlannedEffect(shown, planBudgetChange(shown.req, v)));
   // The monthly ceiling off from the chat: refused, nothing waits.
-  p = proposeAssistantCap(c, "1001", assistantCapRequest(false, 0), v, 5000, 0);
+  p = offerFrom(c, assistantCapRequest(false, 0), v, 5000, 0);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::Refused);
   TEST_ASSERT_FALSE(c.waiting());
   // A big raise needs yes: refused as it stands, nothing waits (the owner can type it himself).
-  p = proposeAssistantCap(c, "1001", assistantCapRequest(true, 300 * kUsd), v, 6000, 0);
+  p = offerFrom(c, assistantCapRequest(true, 300 * kUsd), v, 6000, 0);
   TEST_ASSERT_TRUE(p.verdict == BudgetVerdict::NeedsForce);
   TEST_ASSERT_TRUE(p.why.find("a day") != std::string::npos);
   TEST_ASSERT_FALSE(c.waiting());
+  // A proposal that did not go out (the reply queue full, the line refused) leaves nothing to confirm, and cancels the
+  // change that chat had waiting: a typed confirm applies nothing the owner never saw.
+  offerFrom(c, assistantCapRequest(true, 15 * kUsd), v, 7000, sentAt + 100);
+  TEST_ASSERT_TRUE(c.waiting());
+  offerFrom(c, assistantCapRequest(true, 20 * kUsd), v, 7100, sentAt + 110, /*sent=*/false);
+  TEST_ASSERT_FALSE(c.waiting());
+  TEST_ASSERT_FALSE(c.take("1001", 7200, sentAt + 120, shown, why));
+  offerFrom(c, assistantCapRequest(true, 20 * kUsd), v, 7300, 0, /*sent=*/false);
+  TEST_ASSERT_FALSE(c.take("1001", 7400, 0, shown, why));
+  // Raising the monthly limit for everything past this month's spend while today's cap is reached: the assistant stays
+  // paused until midnight, never "can answer again" (the daily cap still holds).
+  LimitsView both = defaultView(21 * kUsd);   // this month over the default 20 USD
+  both.dayCapMicro = 10 * kUsd;
+  both.todayMicro = 12 * kUsd;
+  const BudgetPlan raise = planBudgetChange(set("all", 40 * kUsd), both);
+  TEST_ASSERT_TRUE(raise.verdict == BudgetVerdict::Ok && raise.overallFrozenBefore && !raise.overallFrozenAfter);
+  const std::string said = proposalText(raise, both);
+  TEST_ASSERT_TRUE_MESSAGE(said.find("stays paused until midnight: today's spending cap is reached") != std::string::npos,
+                           said.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(said.find("can answer again") == std::string::npos, said.c_str());
+  both.todayMicro = 9 * kUsd;   // under the cap: the usual line
+  TEST_ASSERT_TRUE(proposalText(planBudgetChange(set("all", 40 * kUsd), both), both).find("can answer again") !=
+                   std::string::npos);
 }
 
 static void test_the_overall_ceiling_plans() {

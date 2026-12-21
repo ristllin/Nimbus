@@ -385,17 +385,18 @@ bool changeAllowed(const String& chatId) {
 }
 
 bool proposeFromAssistant(const String& chatId, bool day, uint64_t micro) {
-  const std::string late = nimbus::orch::budgetTimingRefusal((int64_t)time(nullptr), 0);   // no clock: refused
+  const int64_t sentAt = (int64_t)time(nullptr);
+  const std::string late = nimbus::orch::budgetTimingRefusal(sentAt, 0);   // no clock: refused
   const LimitsView v = view();
-  BudgetPlan p;
+  const BudgetPlan p = nimbus::orch::planBudgetChange(nimbus::orch::assistantCapRequest(day, micro), v);
+  // The owner sees the device's own words (the change, its effect, the 2-minute window), never only the model's; the
+  // change waits for his confirm only once they went out.
+  const bool sent = orchestrator::tellChat(chatId, String((late.empty() ? nimbus::orch::proposalText(p, v) : late).c_str()));
   if (late.empty()) {
     std::lock_guard<std::mutex> lk(g_mx);
-    p = nimbus::orch::proposeAssistantCap(g_st.confirm, chatId.c_str(), nimbus::orch::assistantCapRequest(day, micro), v,
-                                          nowMs(), (int64_t)time(nullptr));
+    nimbus::orch::offerAssistantCap(g_st.confirm, chatId.c_str(), p, sent, nowMs(), sentAt);
   }
-  // The owner sees the device's own words (the change, its effect, the 2-minute window), never only the model's.
-  const std::string text = late.empty() ? nimbus::orch::proposalText(p, v) : late;
-  return orchestrator::tellChat(chatId, String(text.c_str()));
+  return sent;
 }
 
 void noteAssistantChange(const String& chatId, const std::string& what) {

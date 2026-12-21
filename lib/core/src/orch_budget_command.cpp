@@ -574,12 +574,14 @@ BudgetRequest assistantCapRequest(bool day, uint64_t micro) {
   return req;
 }
 
-BudgetPlan proposeAssistantCap(BudgetConfirm& confirm, const std::string& chat, const BudgetRequest& req,
-                               const LimitsView& v, uint64_t nowMs, int64_t sentAt) {
-  const BudgetPlan p = planBudgetChange(req, v);
+void offerAssistantCap(BudgetConfirm& confirm, const std::string& chat, const BudgetPlan& p, bool sent, uint64_t nowMs,
+                       int64_t sentAt) {
+  if (!sent) {
+    confirm.cancel(chat);
+    return;
+  }
   // Dated by the device's clock when it is sent: a Telegram confirm the owner sent before it ends OutOfOrder.
   confirm.offer(chat, p, nowMs, sentAt);   // a refused plan cancels a change that chat had waiting
-  return p;
 }
 #endif
 
