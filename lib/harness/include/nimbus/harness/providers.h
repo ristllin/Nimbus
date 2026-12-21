@@ -300,7 +300,14 @@ uint32_t keptIdRenewAge(const std::string& chatKey, uint32_t nowMs, uint32_t lif
 // Upload an earlier photo with no held id from its card copy (`copy`: bytes, len and mime, borrowed for the call) and
 // keep the id under `ref`; "" when the upload failed. `lastStatus` as uploadTurnPhotos. `kept` false: the table had
 // only ids the turn in flight names, so the id serves this turn's requests and is not kept.
+// `lastStatus`: the set's worst upload status (worseUploadStatus over its uploads, from kUploadStatusNone).
 using PhotoUploadFn = std::function<int(nimbus::orch::TurnImages&, int& lastStatus)>;
+inline constexpr int kUploadStatusNone = 1;   // no upload made yet
+// No answer, a 429 or a 5xx: the Files API is not taking uploads now (no more this turn).
+inline bool uploadsDownStatus(int s) { return s <= 0 || s == 429 || s >= 500; }
+// Review e: a set's status is its first down status, else its last one, so a 429 inside an album is never hidden by a
+// later success.
+inline int worseUploadStatus(int have, int code) { return have != kUploadStatusNone && uploadsDownStatus(have) ? have : code; }
 struct EarlierUpload {
   std::string id;     // "" when the upload failed
   int status = 0;     // the upload's HTTP status (0 or less: no answer)
@@ -347,7 +354,6 @@ class TurnPhotoIds {
   bool renewKnown_ = false;
   bool down_ = false;
   std::vector<std::string> failed_;                          // photos whose upload failed this turn
-  std::vector<std::pair<std::string, std::string>> unkept_;  // ids this turn uses that the table could not keep
 };
 
 // ---- head-orchestrator turns (std::string space) ----------------------------

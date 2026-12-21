@@ -56,10 +56,11 @@ struct PlainEngine::ChatState {
   std::unique_ptr<LastTurn> last;      // the last closed turn, for the turn inspector (lane E2-P-SURF)
   bool booted = false;
   bool afterRestart = true;            // the first turn after boot opens cold
-  bool idsRestored = false;
-  // E2-PHO1: after a size refusal, the earlier photos' stored bytes on that head ("host/model") until a restart.
+  bool idsRestored = false;               // E2-PHO1: head.json's kept photo ids are back in the table (once a boot)
+  // E2-PHO1: after a size refusal the photos caused (the resend with them shed was answered with the history untouched),
+  // the earlier photos' stored bytes on that head ("host/model"), until a restart or a larger photo request is answered.
   std::string sizeBoundHead;
-  uint32_t sizeBoundBytes = 0;            // E2-PHO1: head.json's kept photo ids are back in the table (once a boot)
+  uint32_t sizeBoundBytes = 0;
   bool storageEpisode = false;         // storage refused an item and has stored none since
   bool noteDue = false;                // a stored gap note is still owed for the last episode
   bool noteShown = false;              // the model has seen the note in this episode (RAM at least)
@@ -143,6 +144,9 @@ struct Turn {
   std::vector<std::string> photosOverLimit;   // the photo rung's: their line says over the model limit (this turn)
   bool sizeShed = false;                 // a size refusal shed every photo already this turn
   uint32_t openPhotoBytes = 0;           // the stored bytes of the photos in view at the open
+  uint32_t newestEarlierBytes = 0;       // of them, the newest earlier photo's (the size bound's floor)
+  uint32_t pendingBound = 0;             // the size bound a size refusal proposes, set if its resend proves the photos
+  uint16_t historyClimbs = 0, historyAtShed = 0;   // history rungs and compactions this turn (at the shed)
   std::vector<std::string> refusedNow;   // the chat's refused photos and the demoted ones, while any is demoted
   std::vector<std::string> arrivals;     // the open turn's own photos (its message's image parts)
   bool held = false;                   // beforeDeliver held the reply once
@@ -909,12 +913,14 @@ class TurnRun {
     const ViewCapacity& v = t_.setup.viewCap;
     if (!v.earlierCount) return;
     f.arrivalsApart = true;
+    f.capsGiven = true;   // review c: 0 means none
     if (fileIdForm()) {
-      const bool warm = cacheWarm() && previousOpen(keep);
+      const int prev = previousOpen(keep);   // review a: an open that cannot be read is taken as warm (no trim)
+      const bool warm = cacheWarm() && prev != 0;
       f.inViewMax = warm ? v.fileRefWarmCount : v.fileRefCount;
       f.inViewBytesMax = std::numeric_limits<uint32_t>::max();
       f.tokensMax = (size_t)(warm ? v.fileRefWarmCount : v.fileRefCount) * tx::kPhotoTokensMax;
-      if (warm) f.keep = &keep;
+      if (warm && prev > 0) f.keep = &keep;
     } else {
       f.inViewMax = v.earlierCount;
       f.inViewBytesMax = t_.setup.head.routed && v.routedBytes ? std::min(v.earlierBytes, v.routedBytes) : v.earlierBytes;
@@ -922,23 +928,25 @@ class TurnRun {
     if (c_.sizeBoundBytes && c_.sizeBoundHead == t_.ctx.host + "/" + t_.ctx.model)   // review (a): after a size refusal
       f.inViewBytesMax = std::min<size_t>(f.inViewBytesMax, c_.sizeBoundBytes);
   }
-  // The cache of this chat may still be warm: its last request is within the lifetime the marks ask for.
+  // The cache of this chat may still be warm: its last request is within the lifetime the marks ask for. Review b, the
+  // one rule for an unset wall clock (as plain_prefix's expired()): warm, so no photo changes form.
   bool cacheWarm() const {
     const uint64_t now = epoch(), last = c_.head.lastReqAt;
+    if (!now) return true;
     const uint64_t life = d_.stablePrefix && t_.setup.longCache ? kCacheLongS : kCacheShortS;
-    return now && last && now >= last && now - last <= life;
+    return last && now >= last && now - last <= life;
   }
-  // The photos in view at the newest earlier turn's open (false: none resident).
-  bool previousOpen(std::vector<std::string>& photos) const {
+  // The photos in view at the newest earlier turn's open: 1 found, 0 none resident, -1 resident but not readable now.
+  int previousOpen(std::vector<std::string>& photos) const {
     tx::Item it;
     for (size_t i = d_.arena->count(); i-- > 0;) {
       tx::ArenaEntry e;
       if (!d_.arena->header(i, e).ok() || e.kind != tx::ItemKind::TurnOpen || e.turn == t_.ctx.turn) continue;
-      if (!d_.arena->get(i, it).ok()) return false;
+      if (!d_.arena->get(i, it).ok()) return -1;
       photos = it.photos;
-      return true;
+      return 1;
     }
-    return false;
+    return 0;
   }
   bool fileIdForm() const {
     return t_.setup.viewCap.fileRefCount && t_.setup.photo && (!t_.bodyCap || t_.bodyCap > tx::kFloorHeadBodyCap) &&
@@ -953,9 +961,9 @@ class TurnRun {
     providers::imageparts::restoreKeptIds(d_.chatKey, c_.head.keptIds, d_.platform->nowMs(), epoch());
   }
 
-  std::vector<std::string> photosAtOpen(const TurnInput& in, uint32_t& bytes) const {
+  std::vector<std::string> photosAtOpen(const TurnInput& in, uint32_t& bytes, uint32_t& newest) const {
     tx::PhotoFacts f;
-    bytes = 0;
+    bytes = newest = 0;
     f.noCard = !d_.log->isOpen();
     if (t_.ctx.photosBlind) return {};   // E2-P-PHOTO: a head without image input sees none as pixels
     f.inViewMax = t_.setup.viewCap.inView;   // E2-Z35: the host's in-view caps (device 4 / 600,000 B)
@@ -978,6 +986,8 @@ class TurnRun {
     if (tx::visiblePhotos(f, out).ok()) {
       for (size_t i = 0; i < f.candidates.size(); ++i)
         if (std::find(out.begin(), out.end(), f.candidates[i]) != out.end()) bytes += f.bytes[i];
+      for (size_t i = 0; i < f.candidates.size() && !newest; ++i)   // the newest earlier candidate (the bound's floor)
+        if (f.ownerTurnsSince[i] != 0) newest = f.bytes[i];
       return out;
     }
     out.clear();
@@ -1002,7 +1012,8 @@ class TurnRun {
     t.head = t_.ctx.host + "/" + t_.ctx.model;
     t.profile = tx::headProfileSlug(t_.ctx.profile);   // a smaller profile is the owner's pin (RB-H81)
     t.attempt = t_.ctx.attempt;
-    t.photos = photosAtOpen(in, t_.openPhotoBytes);
+    t.photos = photosAtOpen(in, t_.openPhotoBytes, t_.newestEarlierBytes);
+    providers::imageparts::pinFor(d_.chatKey, t.photos);   // E2-PHO1 (review 1): before any render names one
     for (const tx::Part& p : in.parts)
       if (p.kind == tx::PartKind::Image) t_.arrivals.push_back(p.ref);
     t_.openPhotos = !t.photos.empty();
@@ -1745,10 +1756,10 @@ class TurnRun {
       if (std::find(t_.photosOverLimit.begin(), t_.photosOverLimit.end(), ref) == t_.photosOverLimit.end()) carried.push_back(ref);
     if (carried.empty() || (why == Climb::Refused && t_.sizeShed)) return false;
     if (why == Climb::OverCap) carried.resize(1);   // the oldest first (the request's own order)
-    else {
+    else {   // review 4: proposed now, set only when the resend proves the photos were the cause
       t_.sizeShed = true;
-      c_.sizeBoundHead = t_.ctx.host + "/" + t_.ctx.model;
-      c_.sizeBoundBytes = t_.openPhotoBytes / 2;
+      t_.pendingBound = std::max<uint32_t>(t_.openPhotoBytes / 2, std::max(tx::kInlinePhotoBytesInViewMax, (size_t)t_.newestEarlierBytes));
+      t_.historyAtShed = t_.historyClimbs;
     }
     t_.photosOverLimit.insert(t_.photosOverLimit.end(), carried.begin(), carried.end());
     hlog::logf("plain(%s): %u photos sent as their line (%s)", d_.chatKey.c_str(), (unsigned)carried.size(),
@@ -1757,12 +1768,26 @@ class TurnRun {
   }
   // The resend was answered: by the head that refused, the photos new to the head were the cause; kept in head.json
   // (bounded, oldest out). None of them new: the earlier photos' ids were the cause (one the provider no longer takes).
+  // Review 4: an answered request settles the size bound: proposed by a size refusal and answered with the history as
+  // it was (the photos were the cause): set; a turn that carried more photo bytes than the bound and was answered with
+  // none shed: the bound is lifted.
+  void settleSizeBound() {
+    const std::string head = t_.ctx.host + "/" + t_.ctx.model;
+    if (t_.pendingBound && t_.historyClimbs == t_.historyAtShed) {
+      c_.sizeBoundHead = head;
+      c_.sizeBoundBytes = t_.pendingBound;
+    } else if (!t_.sizeShed && c_.sizeBoundBytes && c_.sizeBoundHead == head && t_.openPhotoBytes > c_.sizeBoundBytes) {
+      c_.sizeBoundBytes = 0;
+    }
+    t_.pendingBound = 0;
+  }
   void settleRefused() {
+    settleSizeBound();
     const bool sameHead = t_.refusedHead == t_.ctx.host + "/" + t_.ctx.model;
     if (sameHead && t_.photoRefusalResent && t_.photosNew.empty() && !t_.demotedIds.empty())
       providers::imageparts::forgetFileIds(t_.ctx.chatKey, t_.demotedIds);
     t_.demotedIds.clear();
-    if (!sameHead) t_.photosNew.clear();
+    if (!sameHead || t_.photosNew.size() != 1) t_.photosNew.clear();   // review d: several new ones: this turn only
     for (const std::string& ref : t_.photosNew)
       if (std::find(c_.head.refusedPhotos.begin(), c_.head.refusedPhotos.end(), ref) == c_.head.refusedPhotos.end()) {
         if (c_.head.refusedPhotos.size() >= tx::kHeadMaxRefusedPhotos) c_.head.refusedPhotos.erase(c_.head.refusedPhotos.begin());
@@ -1981,7 +2006,10 @@ class TurnRun {
     const bool over = ask.why == Climb::OverCap;
     // Compaction first, once a turn, then the prioritized trim (ruling 105 item 3); on a provider's
     // "too long" it is the one compaction before the one retry (ruling 106 item 4).
-    if (compactInTurn()) return true;
+    if (compactInTurn()) {
+      ++t_.historyClimbs;   // E2-PHO1 review 4: the history changed
+      return true;
+    }
     bool climbed = false;
     const uint64_t closedTo = over && closedBulkAbovePointer() ? closedStubThrough(ask) : 0;
     if (closedTo > l.closedThrough) {
@@ -1997,6 +2025,7 @@ class TurnRun {
       if (climbed) refreezeIfOmitted();
     }
     if (climbed) event("change:ladder");
+    t_.historyClimbs += climbed;
     return climbed;
   }
   static constexpr size_t kOmissionLineRoom = 160;   // the line and its block (under 120 B of text)

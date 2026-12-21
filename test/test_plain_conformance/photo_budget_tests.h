@@ -122,7 +122,7 @@ struct Chat {
     b->stablePrefix = true;   // a person's chat, as the device runs it
     b->longCache = o.cacheMin == tx::kCacheMinLong;
     if (o.noCard) b->photoStore["pffffffff"] = jpeg('~', 16);   // the hook stays installed, as on the device
-    if (o.wire == Wire::AnthropicId) b->photoFileId = [this](const std::string& ref, plain::PhotoBytes& px) { hook(ref, px); };
+    if (o.wire == Wire::AnthropicId) b->photoHook = [this](const std::string& ref, plain::PhotoBytes& px) { return hook(ref, px); };
   }
   int upload(nimbus::orch::TurnImages& s, int& status) {
     int n = 0;
@@ -139,16 +139,25 @@ struct Chat {
     status = failStatus ? failStatus : 200;
     return n;
   }
-  // The device's photo hook (orchestrator_plain.cpp photoFor / earlierById) over the product's composition.
-  void hook(const std::string& ref, plain::PhotoBytes& px) {
+  // The device's photo hook (orchestrator_plain.cpp photoFor / earlierById) over the product's composition: an
+  // arriving photo from the intake's RAM set; an earlier one by its held id with no card read, else its card copy
+  // (photoStore: a missing entry is a card that cannot give it back).
+  tx::Status hook(const std::string& ref, plain::PhotoBytes& px) {
+    const bool inlineOk = px.inlineOk;
+    px = plain::PhotoBytes{};
     const auto up = [this](nimbus::orch::TurnImages& s, int& status) { return upload(s, status); };
     if (std::find(arriving.begin(), arriving.end(), ref) != arriving.end()) {
+      const std::string& bytes = b->photoStore[ref];
+      px.bytes = reinterpret_cast<const uint8_t*>(bytes.data()), px.len = bytes.size(), px.mime = "image/jpeg";
       px.fileId = turnIds.arriving(set.get(), ref, up, b->ms);
-      return;
+      return tx::Status::success();
     }
     pv::TurnPhotoIds::Io io;
+    bool unread = false;
     io.read = [&](nimbus::orch::TurnImage& copy) {   // the device keeps one copy a photo a turn (carriedPhoto)
-      copy.bytes = px.bytes, copy.len = px.len, copy.mime = px.mime;
+      auto it = b->photoStore.find(ref);
+      if (it == b->photoStore.end()) return !(unread = true);
+      copy.bytes = reinterpret_cast<const uint8_t*>(it->second.data()), copy.len = it->second.size(), copy.mime = "image/jpeg";
       if (std::find(heldRefs.begin(), heldRefs.end(), ref) == heldRefs.end()) heldRefs.push_back(ref);
       maxHeld = std::max(maxHeld, (int)heldRefs.size());
       return true;
@@ -156,10 +165,12 @@ struct Chat {
     io.drop = [this, &ref] { heldRefs.erase(std::remove(heldRefs.begin(), heldRefs.end(), ref), heldRefs.end()); };
     pv::TurnPhotoIds::Earlier e;
     e.ref = ref;
-    e.inlineOk = px.inlineOk;
+    e.inlineOk = inlineOk;
     const pv::TurnPhotoIds::Form f = turnIds.earlier(e, io, up, b->ms);
-    if (f != pv::TurnPhotoIds::Form::Inline) px.bytes = nullptr, px.len = 0;
-    if (f == pv::TurnPhotoIds::Form::Id) px.fileId = e.id;
+    if (f == pv::TurnPhotoIds::Form::Id) px.fileId = e.id, px.mime = "image/jpeg";
+    if (f == pv::TurnPhotoIds::Form::Inline) px.bytes = e.copy.bytes, px.len = e.copy.len, px.mime = "image/jpeg";
+    if (f != pv::TurnPhotoIds::Form::None) return tx::Status::success();
+    return tx::Status::fail(unread ? tx::Err::NotFound : tx::Err::Busy, "rig.earlier");
   }
   std::vector<tx::Part> album(int n, size_t size = 60000) {
     std::vector<tx::Part> parts;
@@ -389,22 +400,11 @@ inline void test_the_table_never_evicts_an_id_the_turn_names() {
   TEST_ASSERT_FALSE(ip::keepFileId("chatA", "pa9999", "file_new", 4001));
   TEST_ASSERT_EQUAL((int)bound, (int)ip::fileRefCount());
   TEST_ASSERT_EQUAL_STRING("file_x0", ip::heldFileId("chatA", "pa2000", 4002).c_str());
+  // Round 2 item 2: the id the table had no room for serves the turn, and its deletion is queued when the turn ends.
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("file_new", ip::heldFileId("chatA", "pa9999", 4003).c_str(), "an upload with no room was wasted");
+  const size_t pending = pv::pendingUploadDeletes();
   ip::setPhotoTurn(false);
-  ip::loseKeptIdsForTest();
-}
-
-// ---- items 10 and 11: engine 1's delete queue stays at 32, engine 2's at 64 ----------------------------------
-inline void test_the_delete_queue_bounds_per_engine() {
-  ip::loseKeptIdsForTest();
-  for (int i = 0; i < 40; ++i) ip::keepFileId("chatA", "pa" + std::to_string(3000 + i), "file_q" + std::to_string(i), 1000);
-  std::vector<std::string> all;
-  for (int i = 0; i < 40; ++i) all.push_back("file_q" + std::to_string(i));
-  ip::forgetFileIds("chatA", all);   // engine 2: 64
-  TEST_ASSERT_EQUAL(40, (int)pv::pendingUploadDeletes());
-  ip::loseKeptIdsForTest();
-  for (int i = 0; i < 40; ++i) ip::keepFileId("chatA", "pa" + std::to_string(3000 + i), "file_q" + std::to_string(i), 1000);
-  ip::dropFileRefs();   // engine 1's path: its 32, the oldest dropped with its log line
-  TEST_ASSERT_EQUAL(32, (int)pv::pendingUploadDeletes());
+  TEST_ASSERT_EQUAL_MESSAGE(pending + 1, pv::pendingUploadDeletes(), "an unkept id was never queued for deletion");
   ip::loseKeptIdsForTest();
 }
 

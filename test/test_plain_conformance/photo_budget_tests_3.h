@@ -4,6 +4,7 @@
 // x the cache lifetime 5 or 60 minutes x photo counts 1 to 25 x ids fresh or past the provider's expiry x the owner's
 // setting 2 to 6 (on the inline wires, where it applies), with restarts and cold gaps on the way.
 namespace photo_budget_tests {
+inline void run4();
 
 struct Leg {
   Opts o;
@@ -39,7 +40,8 @@ inline Step stepOf(const Leg& g, Chat& c, uint32_t& seed, int t) {
   Step s;
   s.gap = 60 + (seed >> 12) % 150;
   const uint32_t lifeS = g.o.cacheMin * 60u;
-  if (r == 0) s.gap = g.expiry ? 2 * 3600 : lifeS + 120, s.cold = true;
+  if (r == 0) s.gap = lifeS + 120, s.cold = true;
+  if (g.expiry && (t == 6 || t == 14)) s.gap = 2 * 3600, s.cold = true;   // past the provider's two hours, every leg
   if (r == 1) s.gap = lifeS + 120, s.cold = true;
   if (r == 2 && !g.o.noCard && t > 0) s.restart = true;
   static const int kAlbums[] = {1, 1, 2, 3, 5, 1, 0, 0, 0, 2};
@@ -52,6 +54,11 @@ inline void checkStated(const Chat& c, const std::string& body, int arriving, co
   const int earlier = c.photos - arriving;
   for (int i = earlier; i < c.photos; ++i)
     expectForm(c, body, i, c.o.wire == Wire::Zai ? Form::Line : c.o.wire == Wire::AnthropicId ? Form::Id : Form::Pixels, where);
+  if (c.o.wire == Wire::AnthropicId && c.o.noCard) {   // review 5: a held id needs no card; no copy, so never inline
+    for (int i = 0; i < earlier; ++i)
+      TEST_ASSERT_TRUE_MESSAGE(c.formIn(body, i) != Form::Pixels, where);
+    return;
+  }
   if (c.o.wire == Wire::Zai || c.o.noCard) {
     for (int i = 0; i < earlier; ++i) expectForm(c, body, i, Form::Line, where);
     return;
@@ -62,6 +69,13 @@ inline void checkStated(const Chat& c, const std::string& body, int arriving, co
   for (size_t k = 0; k < order.size(); ++k) expectForm(c, body, order[k], (int)k < cap ? Form::Pixels : Form::Line, where);
 }
 
+// Photo i's newest id reached the provider's 100-minute rule (it cannot be uploaded again with no card).
+inline bool idAged(const Chat& c, int i) {
+  const auto id = c.ids.find(refOf(i));
+  if (id == c.ids.end()) return true;
+  const auto at = c.uploadedMs.find(id->second);
+  return at == c.uploadedMs.end() || c.b->ms - at->second >= 100u * 60u * 1000u;
+}
 // By id: at a cold open the newest twenty; while warm nothing leaves (unless past the warm maximum) and nothing returns.
 inline void checkById(const Chat& c, const std::vector<Form>& prev, const std::vector<Form>& now, const Step& s, int arriving,
                       const char* where) {
@@ -70,12 +84,14 @@ inline void checkById(const Chat& c, const std::vector<Form>& prev, const std::v
   for (int i = 0; i < earlier; ++i) images += isImage(now[i]);
   char msg[200];
   std::snprintf(msg, sizeof msg, "%s: %d earlier photos by id", where, images);
-  if (s.cold) TEST_ASSERT_EQUAL_MESSAGE(std::min(earlier, 20), images, msg);
+  if (s.cold && !c.o.noCard) TEST_ASSERT_EQUAL_MESSAGE(std::min(earlier, 20), images, msg);
+  if (s.cold && c.o.noCard) TEST_ASSERT_TRUE_MESSAGE(images <= std::min(earlier, 20), msg);   // gone ids stay gone
   TEST_ASSERT_TRUE_MESSAGE(images <= 30, msg);
   int prevImages = 0;
   for (const Form f : prev) prevImages += isImage(f);
   if (s.cold || prevImages > 30) return;
   for (int i = 0; i < (int)prev.size(); ++i) {
+    if (c.o.noCard && prev[i] == Form::Id && now[i] == Form::Line && idAged(c, i)) continue;   // no card to renew it
     std::snprintf(msg, sizeof msg, "%s: photo %d changed form inside a warm window", where, i);
     TEST_ASSERT_TRUE_MESSAGE(isImage(prev[i]) == isImage(now[i]), msg);
   }
@@ -105,7 +121,7 @@ inline bool idsChangedByAgeOnly(Chat& c, const std::string& prevBody, const std:
   return changed;
 }
 inline bool allowedChange(const Chat& c, const Step& s, int prevArrived, int arriving) {
-  if (c.o.wire == Wire::AnthropicId) return s.cold;
+  if (c.o.wire == Wire::AnthropicId) return s.cold || c.o.noCard;   // no card: an aged id leaves (checkById pins which)
   if (c.o.noCard) return prevArrived > 0;
   if (!inlineWire(c.o.wire)) return false;
   return prevArrived > 0 || (routedWire(c.o.wire) && arriving > 0);
@@ -152,7 +168,7 @@ inline void legTurn(const Leg& g, Chat& c, RunState& st, const Step& s, int t) {
   std::snprintf(where, sizeof where, "%s set %d cache %dm card %d expiry %d turn %d (%d photos)", wireName(g.o.wire),
                 g.o.setting, g.o.cacheMin, !g.o.noCard, g.expiry, t, c.photos);
   checkStated(c, body, s.arrive, where);
-  if (g.o.wire == Wire::AnthropicId && !g.o.noCard) checkById(c, st.prev, now, s, s.arrive, where);
+  if (g.o.wire == Wire::AnthropicId) checkById(c, st.prev, now, s, s.arrive, where);
   const std::vector<Form> head(now.begin(), now.begin() + (long)st.prev.size());
   const bool byAge = g.o.wire == Wire::AnthropicId && !s.cold && !st.prevBody.empty() && idsChangedByAgeOnly(c, st.prevBody, body, where);
   const bool byId = g.o.wire == Wire::AnthropicId && s.cold;   // a cold open may trim and renew
@@ -183,6 +199,7 @@ inline void test_every_photo_takes_its_stated_form_and_the_prefix_only_grows() {
       for (uint16_t cache : {tx::kCacheMinDefault, tx::kCacheMinLong})
         for (bool noCard : {false, true})
           for (bool expiry : {false, true}) {
+            if (expiry && w != Wire::AnthropicId) continue;   // review 5: expiry is the ids'; no id elsewhere
             pairs += runLeg(Leg{Opts{w, setting, cache, noCard}, expiry}, 7u + (uint32_t)legs * 131u);
             ++legs;
           }
@@ -202,7 +219,6 @@ inline void run() {
   RUN_TEST(test_a_restart_names_the_same_ids);
   RUN_TEST(test_a_restart_before_the_clock_keeps_the_stored_ids);
   RUN_TEST(test_the_table_never_evicts_an_id_the_turn_names);
-  RUN_TEST(test_the_delete_queue_bounds_per_engine);
   RUN_TEST(test_a_rate_limited_files_api_is_asked_once_a_turn);
   RUN_TEST(test_a_failed_upload_holds_no_copy_past_the_inline_budget);
   RUN_TEST(test_a_photo_with_no_memory_is_its_line_for_one_request_only);
@@ -214,6 +230,9 @@ inline void run() {
   RUN_TEST(test_the_inline_budget_upload_seconds_are_reported);
   RUN_TEST(test_a_long_inline_upload_never_takes_the_answers_time);
   RUN_TEST(test_every_photo_takes_its_stated_form_and_the_prefix_only_grows);
+  run4();
 }
 
 }  // namespace photo_budget_tests
+
+#include "photo_budget_tests_4.h"

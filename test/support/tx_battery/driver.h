@@ -168,6 +168,8 @@ class Battery {
   // lifetime), and the heads a failed round may move to (EngineDeps::failover). Defaults: as before.
   bool stablePrefix = false;
   bool longCache = false;
+  // E2-PHO1 (review 5): the whole photo hook, as a host composes it (null: photoStore's lookup and photoFileId).
+  plain::PhotoFn photoHook;
   plain::FailoverFn failover;
 
   // The head a turn of this battery names (host and model), for a test that builds its own TurnInput.
@@ -406,7 +408,8 @@ class Battery {
     if (t.trigger == plain::Trigger::Routine) out.ceiling = routineCeiling;
     out.head.key = [] { return std::string("sk-fake-battery"); };
     out.wire = batteryWire(dialect);
-    if (!photoStore.empty())
+    if (photoHook) out.photo = photoHook;
+    else if (!photoStore.empty())
       out.photo = [this](const std::string& ref, plain::PhotoBytes& o) {
         const bool inlineOk = o.inlineOk;   // E2-PHO1: the planner's ask
         o = plain::PhotoBytes{};

@@ -300,6 +300,9 @@ struct PhotoFacts {
   // E2-PHO1: non-null: an earlier photo not in this list (the previous turn's photos in view) takes no place (a warm
   // cache on a file-id head: nothing comes back into view and nothing leaves it until a cold open).
   const std::vector<std::string>* keep = nullptr;
+  // E2-PHO1 (review c): inViewMax and inViewBytesMax are the caps as given, 0 included (none: a floor head's album of
+  // ten leaves no earlier place). False: 0 reads as the mode's caps (the hosts before).
+  bool capsGiven = false;
 };
 inline constexpr size_t kPhotoTokensMax = 1600;   // Anthropic's ceiling for one standard photo (1.15 megapixels)
 inline size_t photosInViewMax(PhotoMode m) {

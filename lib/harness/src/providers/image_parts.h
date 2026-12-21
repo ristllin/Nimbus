@@ -220,7 +220,10 @@ std::string heldFileId(const std::string& chatKey, const std::string& ref, uint3
 // Keep an id engine 2 uploaded for photo `ref` in chat `chatKey` (a later upload of the same
 // photo replaces it; the bound of kMaxFileRefs drops the longest unused).
 // E2-PHO1: false when the table holds only ids the photo turn in flight names (nothing evicted, the id not kept).
-bool keepFileId(const std::string& chatKey, const std::string& ref, const std::string& id, uint32_t nowMs);
+bool keepFileId(const std::string& chatKey, const std::string& ref, const std::string& id, uint32_t nowMs, bool pin = true);
+// E2-PHO1 (review 1): pin every kept id of `chatKey` among `refs` (the turn's photos in view, at its open, before any
+// render) for the photo turn in flight: none of them is evicted while the turn names them.
+void pinFor(const std::string& chatKey, const std::vector<std::string>& refs);
 // E2-PHO1: the photo turn in flight (TurnPhotoIds::begin; 0 at its end): ids it names are pinned.
 void setPhotoTurn(bool on);
 // E2-PHO1 (no decision by a message's words): a 404 on a request that named file ids (`named`, the render's): the
@@ -238,6 +241,8 @@ void restoreKeptIds(const std::string& chatKey, const std::vector<std::string>& 
 #ifndef ARDUINO
 // Host tests: a power cut loses the RAM table and the delete queue together.
 void loseKeptIdsForTest();
+// Host tests: an id kept by engine 1's path (its 60-minute idle rule and its delete bound of 32).
+void keepEngine1RefForTest(const std::string& chatKey, const std::string& ref, const std::string& id, uint32_t nowMs);
 #endif
 
 }  // namespace imageparts

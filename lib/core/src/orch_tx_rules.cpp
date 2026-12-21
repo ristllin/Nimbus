@@ -554,8 +554,8 @@ Status showResult(const Item& r, const ShowFacts& f, ShowAs& out) {
 
 // E2-Z35: the host's in-view caps when it gives them, else the mode's.
 static void inViewCaps(const PhotoFacts& f, size_t& count, size_t& bytes) {
-  count = f.inViewMax ? f.inViewMax : photosInViewMax(f.mode);
-  bytes = f.inViewBytesMax ? f.inViewBytesMax : photoBytesInViewMax(f.mode);
+  count = f.inViewMax || f.capsGiven ? f.inViewMax : photosInViewMax(f.mode);
+  bytes = f.inViewBytesMax || f.capsGiven ? f.inViewBytesMax : photoBytesInViewMax(f.mode);
 }
 
 // The earlier photos, newest first, after the arrival's `out` (`bytes` theirs): E2-PHO1, with arrivalsApart the album's

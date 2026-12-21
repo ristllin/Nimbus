@@ -394,10 +394,10 @@ class Exchange {
   // What the provider's class of an Other answer means (router design section 9): a refusal code is
   // the model's refusal answer (nothing to run), an unknown model is marked unusable.
   void providerVerdict(const std::string& body) {
-    // E2-PHO1: a 404 on a request that named file ids is the file's (forgotten and uploaded again by refusedRef), never
-    // the model's: the model is marked unusable only when the request named none.
+    // E2-PHO1: a 404 on a request that named file ids is first the files' (forgotten and uploaded again by refusedRef,
+    // once); a second 404 after that resend, every id fresh, is the model's, as is one on a request that named none.
     const bool namedIds = req_.fileIds && !req_.fileIds->empty();
-    if (verdict_.cls == orch::caps::ErrClass::UnknownModel && !namedIds) out_.modelUnusable = true;
+    if (verdict_.cls == orch::caps::ErrClass::UnknownModel && (!namedIds || refResent_)) out_.modelUnusable = true;
     if (verdict_.cls != orch::caps::ErrClass::Refusal) return;
     step_ = ParsedStep{};
     step_.stop = StopReason::Refusal;

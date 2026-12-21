@@ -62,14 +62,9 @@ inline void test_a_size_refusal_sheds_photos_then_still_climbs_the_history() {
   TEST_ASSERT_FALSE(c.image(c.b->model.requests()[before + 1].body, 1));
   c.b->advance(60);
   TXB_OK(c.turn("the turn after", out));
-  TEST_ASSERT_TRUE_MESSAGE(c.image(c.last(), 1), "a size refusal kept the photo out for ever");
-  // Review (a): half the refused photo bytes (three of 60,000 B: 90,000 B) bound the earlier photos on this head, so
-  // the next turns do not send the refused size again; a restart forgets it (not for ever).
-  TEST_ASSERT_FALSE_MESSAGE(c.image(c.last(), 2), "the next turn sent the refused photo bytes again");
-  c.b->advance(600);   // a cold open after the restart (while warm the set in view holds as it is)
-  c.restart();
-  TXB_OK(c.turn("after a restart", out));
-  TEST_ASSERT_TRUE_MESSAGE(c.image(c.last(), 1) && c.image(c.last(), 2), "the size bound outlived a restart");
+  TEST_ASSERT_TRUE_MESSAGE(c.image(c.last(), 1) && c.image(c.last(), 2), "a size refusal kept a photo out for ever");
+  // Review 4: the history had to climb (compaction took the oldest turns, photo 0's with them), so the photos were not
+  // proven the cause: no size bound (test_the_size_bound_* pin the bound's rules).
 }
 
 // ---- item 5: a refusal settled by another head after a fall-over keeps nothing ----------------------------------
