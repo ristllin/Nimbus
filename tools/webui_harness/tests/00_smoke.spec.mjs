@@ -14,6 +14,22 @@ test('page loads with no console/page errors and shows the nav', async ({ page }
   expect(errors, `unexpected JS errors:\n${errors.join('\n')}`).toEqual([]);
 });
 
+// The page rides the image as gzip and is sent as it is stored (lane E2-SIZE1): the browser
+// must get it marked so, and never from a cache after an update.
+test('the page, its script and the logo arrive as gzip under the same cache rules', async ({ page }) => {
+  const heads = {};
+  page.on('response', (r) => { heads[new URL(r.url()).pathname] = r.headers(); });
+  await seedToken(page);
+  await openApp(page);
+  for (const path of ['/', '/app.js', '/logo.svg']) {
+    expect(heads[path]?.['content-encoding'], path).toBe('gzip');
+  }
+  expect(heads['/']['cache-control']).toBe('no-store');
+  expect(heads['/app.js']['cache-control']).toBe('no-store');
+  expect(heads['/']['content-type']).toBe('text/html');
+  expect(await page.evaluate(() => document.characterSet)).toBe('UTF-8');
+});
+
 test('every nav destination switches its pane with no errors', async ({ page }) => {
   await seedToken(page);
   const { errors } = collectErrors(page);

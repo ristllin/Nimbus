@@ -8,7 +8,7 @@ Orchestrator mode, cloud-paired. LAN legs need ``NIMBUS_TEST_IP`` and
 Routes and the page (no spend, ``net``):
   * the page is two responses: ``GET /`` carries a relative ``<script src="app.js">``
     and no inline script body; ``GET /app.js`` is the script, ungated, as
-    text/javascript (the cloud relay buffers each body under 383 KB);
+    text/javascript, both gzip (the cloud relay buffers each body under 383 KB);
   * CUM-718: ``POST /api/connectors/oauth/start``, ``GET .../status`` and
     ``POST .../cancel`` reach their own handlers (they were answered by the generic
     connectors handler), and ``GET /api/cloud/mintkey`` answers its own shape; a
@@ -41,6 +41,7 @@ at the bench chat.
 from __future__ import annotations
 
 import io
+import gzip
 import json
 import os
 import re
@@ -89,8 +90,12 @@ def test_page_and_script_are_two_ungated_responses():
     assert js.headers.get("Content-Type", "").startswith("text/javascript")
     assert js.text.startswith("\nconst $=id=>") or js.text.startswith("const $=id=>")
     assert "<script" not in js.text[:200] and not js.text.rstrip().endswith("</script>")
-    for body in (page.content, js.content):
-        assert len(body) + 16 * 1024 <= 383 * 1024, f"a response is {len(body)} B: over the relay buffer"
+    # Lane E2-SIZE1: both ride the image, and the wire, as gzip (requests unpacked .text above).
+    for path, r in (("/", page), ("/app.js", js)):
+        assert r.headers.get("Content-Encoding") == "gzip" and r.headers.get("Cache-Control") == "no-store", r.headers
+        wire = requests.get(_url(ip, path), timeout=30, stream=True).raw.read(decode_content=False)
+        assert gzip.decompress(wire) == r.content, f"{path}: what is sent does not unpack to the page"
+        assert len(wire) + 16 * 1024 <= 383 * 1024, f"{path} is {len(wire)} B: over the relay buffer"
 
 
 # ---- CUM-718: every route reaches its own handler -------------------------------------

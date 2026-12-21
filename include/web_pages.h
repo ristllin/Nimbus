@@ -11,7 +11,12 @@
 // from GET /api/state, polled on an interval; mutations POST /api/config.
 //
 // One page (CONFIG_HTML) serves the config controls, the live stats header, and
-// the WiFi setup section. Served zero-copy via sendStaticP.
+// the WiFi setup section.
+//
+// SOURCE ONLY: no image includes this header or the fragments. tools/gen_web_page.py
+// packs the page into include/web/page_gz.h, which src/net/web_page.cpp sends; after an
+// edit of a fragment run it (and the two other generators of the page, AGENTS.md
+// section 4). test/test_web_page compiles this header to prove the packed page is it.
 
 #include "web/ui_shell.h"
 #include "web/ui_device.h"
@@ -24,8 +29,7 @@
 
 // The config page, as an ordered list of PROGMEM fragments (P4 commit 1: a
 // MECHANICAL split of the old single CONFIG_HTML blob - byte-identical when
-// concatenated; tools/webui_concat_check.py asserts it). webui.cpp streams
-// them in order with a chunked response, so no RAM copy of the page exists.
+// concatenated; tools/webui_concat_check.py asserts it).
 static const char* const CONFIG_HTML_PARTS[] = {
   UI_SHELL, UI_DEVICE, UI_AGENT, UI_MEMORY, UI_WIFI, UI_LOOPS, UI_ONBOARD, UI_JS,
 };

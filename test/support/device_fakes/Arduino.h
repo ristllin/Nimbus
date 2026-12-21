@@ -7,6 +7,8 @@
 #include <cstring>
 #include <string>
 
+#define PROGMEM   // flash-resident data is ordinary data here
+
 namespace devfake {
 inline uint32_t& nowMs() { static uint32_t ms = 1000; return ms; }
 }  // namespace devfake

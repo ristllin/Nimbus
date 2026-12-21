@@ -39,6 +39,9 @@ namespace cloud {
 // ~1.3 KB under 512 KB). The next growth needs a smaller page (compression), not a cap.
 // The script then grew to 376,473 B (app.js + headroom 665 B over); CUM-997 moved its
 // ~90 KB of comments out of the served bytes (include/web/ui_js.h), so app.js is ~287 KB.
+// Since lane E2-SIZE1 a device sends the page as gzip (app.js ~100 KB, src/net/web_page.cpp),
+// so its bodies are far under the cap (test_web_page). The hosted daemon still sends the page
+// as plain text, and test_loopback_capacity keeps guarding that size.
 constexpr unsigned kLoopbackMaxRespBody = 383u * 1024u;
 
 // The relay frames each response body as base64 inside a res-frame bounded by this

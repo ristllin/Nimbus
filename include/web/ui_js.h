@@ -4,8 +4,8 @@
 // ui_js - one fragment of the Nimbus config page (the page script: auth/token, tabs, state/orch polling, all control wiring).
 // Split MECHANICALLY from the original single-blob web_pages.h (P4 commit 1):
 // the fragments concatenate BYTE-IDENTICALLY to the original CONFIG_HTML -
-// tools/webui_concat_check.py asserts it. Served in order by webui.cpp's
-// chunked '/' handler; web_pages.h lists the order.
+// tools/webui_concat_check.py asserts it. web_pages.h lists the order, and
+// tools/gen_web_page.py packs it into the bytes the device serves (page_gz.h).
 //
 // Comments stay OUT of the served script (CUM-997): UI_JS is a run of adjacent raw-string
 // literals that the compiler joins, and every comment sits between two of them as a C++

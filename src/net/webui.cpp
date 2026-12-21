@@ -29,8 +29,6 @@
 #include "wifi_link.h"    // /api/wifi reorder - re-seed the failover policy after a change
 #include "wifi_store.h"   // /api/wifi - the known-networks list (the stored password
                           // is read here ONLY to hand it back to the radio, never out)
-#include "web_pages.h"
-#include "web/ui_logo.h"   // the dotted-ring mark served at GET /logo.svg
 #include "nimbus_config.h"
 
 #include <Arduino.h>
@@ -79,7 +77,6 @@
 #include "solide/touch.h"                     // live-apply a new calibration + touch::health()
 #include "nimbus/orch/key_owner.h"   // lane E2-Z74: the key tail and owner facts on /api/orch
 #include "nimbus/net/soak_state.h"            // CUM-257: uptime + soak counters onto /api/state
-#include "nimbus/net/page_split.h"            // CUM-565: the page and its script as two responses
 #include "../sys/ota_update.h"          // /api/ota/* + /api/state ota fields
 #include "../sys/poll_watch.h"          // /api/state tgPoll liveness fields (lane TGSTALL)
 #include "../sys/heap_watch.h"          // /api/state mem: low-water, alloc failures
@@ -133,6 +130,7 @@
 #include "../agent/connectors.h"           // /api/connectors - known catalog + host
 #include "../agent/connector_discovery_dev.h"   // /api/connectors - the discovered registry (E2-C1)
 #include "web_memory.h"
+#include "web_page.h"                    // GET /, /app.js and /logo.svg
 #include "web_files.h"                   // E1: /api/files* artifact-store routes
 #include "web_skills.h"                  // the Skills page routes (both engines since lane E2-P-SKILL)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -457,99 +455,6 @@ void lockConfig()   { portENTER_CRITICAL(&s_cfgMux); }
 void unlockConfig() { portEXIT_CRITICAL(&s_cfgMux); }
 
 // ---- helpers ----------------------------------------------------------------
-// Stream the config page as the ordered concatenation of its PROGMEM fragments
-// (CONFIG_HTML_PARTS, P4 split) with a chunked response: the callback copies
-// straight from flash into the TCP buffer as the socket drains - no RAM copy
-// of the page ever exists. Fragment lengths are measured once.
-//
-// CUM-565: the page goes out as two responses (nimbus/net/page_split.h). GET /
-// sends every fragment but the last, then a one-line <script src="app.js"> tag;
-// GET app.js sends the last fragment (the page script) without its tags. The cloud
-// relay buffers each tunneled response whole under kLoopbackMaxRespBody, and the
-// one ~375 KB page had outgrown it. If the script fragment ever loses its exact
-// <script>...</script> shape the page is served whole, as before.
-//
-// Both go through the internal-SRAM admission (web_admission.h): they trickle, or
-// answer a busy reply when memory is short (and to the cloud relay while a turn is
-// in flight); the HTML busy page reloads itself, and the script tag reloads the page
-// when app.js fails to load.
-namespace {
-struct PageLayout {
-  size_t len[CONFIG_HTML_PART_COUNT] = {0};
-  size_t html = 0;        // bytes GET / sends (the tag included when split)
-  size_t jsOff = 0;       // the script body inside the last fragment
-  size_t jsLen = 0;
-  bool split = false;
-};
-const PageLayout& pageLayout() {
-  static PageLayout s_l;
-  static bool s_measured = false;
-  if (!s_measured) {
-    size_t total = 0;
-    for (size_t p = 0; p < CONFIG_HTML_PART_COUNT; p++) {
-      s_l.len[p] = strlen_P(CONFIG_HTML_PARTS[p]);
-      total += s_l.len[p];
-    }
-    const size_t last = CONFIG_HTML_PART_COUNT - 1;
-    s_l.split = nimbus::net::pageScriptBody(CONFIG_HTML_PARTS[last], s_l.len[last], s_l.jsOff,
-                                            s_l.jsLen);
-    s_l.html = s_l.split ? nimbus::net::splitHtmlBytes(total, s_l.len[last]) : total;
-    s_measured = true;
-  }
-  return s_l;
-}
-}  // namespace
-
-static void sendConfigPage(AsyncWebServerRequest* r) {
-  const PageLayout& L = pageLayout();
-  AwsResponseFiller fill =
-      [](uint8_t* buf, size_t maxLen, size_t index) -> size_t {
-        const PageLayout& L = pageLayout();
-        size_t off = index;  // absolute offset into the served page
-        const size_t parts = L.split ? CONFIG_HTML_PART_COUNT - 1 : CONFIG_HTML_PART_COUNT;
-        for (size_t p = 0; p < parts; p++) {
-          if (off < L.len[p]) {
-            size_t take = L.len[p] - off;
-            if (take > maxLen) take = maxLen;
-            memcpy_P(buf, CONFIG_HTML_PARTS[p] + off, take);
-            return take;
-          }
-          off -= L.len[p];
-        }
-        if (L.split && off < nimbus::net::kPageScriptTagLen) {
-          size_t take = nimbus::net::kPageScriptTagLen - off;
-          if (take > maxLen) take = maxLen;
-          memcpy(buf, nimbus::net::kPageScriptTag + off, take);
-          return take;
-        }
-        return 0;  // past the end: response complete
-      };
-  if (!net::admission::admit(r, L.html, /*html=*/true, fill)) return;
-  AsyncWebServerResponse* res = r->beginChunkedResponse("text/html", fill);
-  res->addHeader("Cache-Control", "no-store");
-  r->send(res);
-}
-
-// GET app.js: the page script (CUM-565). no-store like the page, so a browser never
-// pairs a fresh page with a script cached before an update.
-static void sendPageScript(AsyncWebServerRequest* r) {
-  const PageLayout& L = pageLayout();
-  if (!L.split) { r->send(404, "text/plain", "not found"); return; }
-  AwsResponseFiller fill =
-      [](uint8_t* buf, size_t maxLen, size_t index) -> size_t {
-        const PageLayout& L = pageLayout();
-        if (index >= L.jsLen) return 0;
-        size_t take = L.jsLen - index;
-        if (take > maxLen) take = maxLen;
-        memcpy_P(buf, CONFIG_HTML_PARTS[CONFIG_HTML_PART_COUNT - 1] + L.jsOff + index, take);
-        return take;
-      };
-  if (!net::admission::admit(r, L.jsLen, /*html=*/false, fill)) return;
-  AsyncWebServerResponse* res = r->beginChunkedResponse("text/javascript; charset=utf-8", fill);
-  res->addHeader("Cache-Control", "no-store");
-  r->send(res);
-}
-
 // nvs.recentFails: the newest failed NVS writes, newest first, each with its number
 // since boot (n) and age, so a reader can count which keys fail and how often.
 static void addRecentFails(JsonObject nvs) {
@@ -2266,7 +2171,7 @@ void beginWeb(const WebConfig& wc) {
     }
     sendConfigPage(r);
   });
-  // CUM-565: the page script, a second response (see sendConfigPage). Ungated like
+  // CUM-565: the page script, a second response (web_page.cpp). Ungated like
   // the page: the browser loads it with a plain script tag, which carries no token.
   s_server.on("/app.js", HTTP_GET, [](AsyncWebServerRequest* r) { sendPageScript(r); });
 
@@ -2381,13 +2286,7 @@ void beginWeb(const WebConfig& wc) {
     r->send(200, "application/json", "{\"ok\":true}");
   });
 
-  s_server.on("/logo.svg", HTTP_GET, [](AsyncWebServerRequest* r) {
-    AsyncWebServerResponse* res =
-        r->beginResponse_P(200, "image/svg+xml", (const uint8_t*)UI_LOGO_SVG,
-                           strlen_P(UI_LOGO_SVG));
-    res->addHeader("Cache-Control", "max-age=86400");
-    r->send(res);
-  });
+  s_server.on("/logo.svg", HTTP_GET, [](AsyncWebServerRequest* r) { sendLogo(r); });
 
   s_server.on("/api/state", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;  // strict gate: NO data before identification (owner R2)

@@ -7,6 +7,7 @@
 // Lane N1 (Web app revamp). Owns include/web/* and the webui snapshot; this
 // host harness lives beside the snapshot it exercises.
 import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -57,6 +58,26 @@ export function buildSplitPage() {
     html: parts.join('') + SCRIPT_TAG,
     js: last.slice(SCRIPT_OPEN.length, last.length - SCRIPT_CLOSE.length),
   };
+}
+
+// The gzip bytes an engine-2 image sends for the page's three routes
+// (include/web/page_gz.h, src/net/web_page.cpp). Refused when they are not the page
+// above: a fragment was edited and the packed page was not regenerated.
+export function storedPage() {
+  const txt = readFileSync(join(WEB, 'page_gz.h'), 'utf8');
+  const bytes = (name) => {
+    const m = new RegExp(`const uint8_t ${name}\\[\\] = \\{\\n([0-9,\\n]*)\\};`).exec(txt);   // engine 2's come first
+    if (!m) throw new Error(`no ${name} in page_gz.h`);
+    return Buffer.from(m[1].replace(/\n/g, '').split(',').filter(Boolean).map(Number));
+  };
+  const stored = { html: bytes('kHtml'), js: bytes('kScript'), logo: bytes('kLogo') };
+  const source = { ...buildSplitPage(), logo: logoSvg() };
+  for (const k of Object.keys(stored)) {
+    if (gunzipSync(stored[k]).toString('utf8') !== source[k]) {
+      throw new Error(`include/web/page_gz.h (${k}) is stale: run python3 tools/gen_web_page.py`);
+    }
+  }
+  return stored;
 }
 
 // The dotted-ring logo served at GET /logo.svg (a C string literal, not a raw

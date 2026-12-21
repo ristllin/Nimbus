@@ -43,8 +43,9 @@ static std::string readFile(const char* path) {
 // (tools/webui_page.snapshot) is the byte-exact assembled page kept current by
 // tools/webui_concat_check.py, which also asserts the script fragment is last and
 // exactly <script>...</script>. This asserts EACH served body + headroom fits the
-// cap, so the NEXT page growth fails the host battery instead of reaching the
-// owner's device.
+// cap, so the NEXT page growth fails the host battery instead of reaching an owner.
+// It measures the plain text the hosted daemon sends; a device sends the same two
+// bodies as gzip, a third of the size (test_web_page).
 static void test_config_page_fits_loopback_cap() {
   const long page = fileSize("tools/webui_page.snapshot");
   TEST_ASSERT_TRUE_MESSAGE(page > 0,

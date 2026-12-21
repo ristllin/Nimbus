@@ -1,10 +1,14 @@
 # Web-app test harness (lane N1)
 
 Host-side sim-e2e (T4) harness + Playwright suite for the embedded web app
-(`include/web/ui_*.h`). It reconstructs the exact page the device serves - the
-ordered concatenation of the PROGMEM fragments (`concat.mjs`, byte-identical to
-`tools/webui_page.snapshot`) - serves it with mock `/api/*` responses
-(`server.mjs` + `fixtures.mjs`), and drives it with Chromium.
+(`include/web/ui_*.h`). It serves the bytes an engine-2 device sends: the packed page
+of `include/web/page_gz.h`, with `Content-Encoding: gzip`, after checking that it
+unpacks to the fragments as they are (`concat.mjs`, byte-identical to
+`tools/webui_page.snapshot`). Mock `/api/*` responses come beside it
+(`server.mjs` + `fixtures.mjs`), and Chromium drives it.
+
+Edited a fragment? Run `python3 tools/gen_web_page.py` first, or the server refuses to
+start and says so.
 
 The suite proves the web app renders and behaves without a device. Every spec is
 written so it also runs unchanged against a real device over LAN (T5/HIL).
@@ -37,7 +41,8 @@ run in headless CI.
 
 ## Files
 
-- `concat.mjs`   - rebuild the page from `include/web_pages.h` fragment order.
+- `concat.mjs`   - rebuild the page from `include/web_pages.h` fragment order, and read the
+                   packed one an image sends.
 - `fixtures.mjs` - default `/api/*` JSON (contracts from N2/N3/N5 are stubs here).
 - `server.mjs`   - the mock server (`PORT`, default 8790; serves `/`, `/logo.svg`,
                    `/api/qr`, and default JSON for the `/api/*` surface).

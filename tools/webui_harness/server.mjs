@@ -1,6 +1,6 @@
 // server.mjs - a tiny host-side stand-in for the device web server. Serves the
-// reconstructed page (GET / and its script, GET /app.js, split as the device
-// serves them), the logo (GET /logo.svg), and default JSON for the
+// page (GET /), its script (GET /app.js) and the logo (GET /logo.svg) as the
+// device does, the stored gzip bytes with Content-Encoding: gzip, and default JSON for the
 // /api/* surface so the web app renders and happy-path flows run without a
 // device. Playwright specs override individual endpoints with page.route() to
 // exercise feedback states (pending / empty / error / slow).
@@ -9,13 +9,15 @@
 // (T5/HIL) is documented in tools/webui_harness/README.md and runs the same
 // specs against BASE_URL=http://<device-ip>.
 import { createServer } from 'node:http';
-import { buildSplitPage, logoSvg } from './concat.mjs';
+import { storedPage } from './concat.mjs';
 import { DEFAULTS, OK } from './fixtures.mjs';
 
 const PORT = Number(process.env.PORT || 8790);
+const GZIP = { 'content-encoding': 'gzip' };
+storedPage();   // a stale packed page stops the server here, with the command that cures it
 
-function send(res, code, type, body) {
-  res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' });
+function send(res, code, type, body, extra = {}) {
+  res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store', ...extra });
   res.end(body);
 }
 
@@ -24,13 +26,13 @@ const server = createServer((req, res) => {
   const path = url.pathname;
 
   if (path === '/' || path === '/index.html') {
-    return send(res, 200, 'text/html; charset=utf-8', buildSplitPage().html);
+    return send(res, 200, 'text/html', storedPage().html, GZIP);
   }
   if (path === '/app.js') {
-    return send(res, 200, 'text/javascript; charset=utf-8', buildSplitPage().js);
+    return send(res, 200, 'text/javascript; charset=utf-8', storedPage().js, GZIP);
   }
   if (path === '/logo.svg') {
-    return send(res, 200, 'image/svg+xml', logoSvg());
+    return send(res, 200, 'image/svg+xml', storedPage().logo, GZIP);
   }
   if (path === '/api/qr') {
     // Stand-in QR SVG (the device renders a real one via nimbus::qr). Encodes

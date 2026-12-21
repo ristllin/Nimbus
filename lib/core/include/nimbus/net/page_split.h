@@ -18,7 +18,9 @@
 // pause, like the HTML busy page does.
 //
 // Pure and host-tested: test_loopback_capacity measures both bodies from the blessed
-// snapshot with these helpers, and webui.cpp serves exactly the same split.
+// snapshot with these helpers. The hosted daemon splits the page with them at start; a
+// device's two bodies are split and packed at build time (tools/gen_web_page.py) and
+// test_web_page holds them against the same split.
 namespace nimbus {
 namespace net {
 
