@@ -657,7 +657,9 @@ int readBody(WiFiClientSecure& sc, char* buf, int bufLen, uint32_t deadline) {
   return n;
 }
 
-bool skipHeaders(WiFiClientSecure& sc, uint32_t deadline) {
+// noinline (lane E2-LAT3): its line stays out of doSendMessageRaw's frame, which stands under a whole TLS handshake at the
+// end of the turn task's deepest path; with one caller left it was inlined there, 512 B more of it.
+__attribute__((noinline)) bool skipHeaders(WiFiClientSecure& sc, uint32_t deadline) {
   char line[MAX_LINE];
   for (int i = 0; i < 64; i++) {
     int n = readLine(sc, line, sizeof(line), deadline);

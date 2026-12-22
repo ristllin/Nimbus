@@ -1,0 +1,12 @@
+{
+  "lane": "E2-LAT3",
+  "allowance_bytes": 1024,
+  "envs": {
+    "esp32s3-e1": 4352,
+    "esp32s3-cyd-e1": 4352,
+    "esp32s3-cyd-35-e1": 4352,
+    "esp32s3-cyd-40-e1": 4352
+  },
+  "static_dram_bytes": 96,
+  "why": "Lane E2-LAT3 (v6.2.0): a photo's reply sooner. A photo, file or voice note is fetched while its page is held, over the poll's own connection, into one block of PSRAM, and no longer copied through the internal flash; the archive's copy is made after the reply; an item without an album mark waits 1.5 s. Limit by the lane's brief: 1,500 B. Same-tree code bytes (check_image_size.measure) against e127411bf: esp32s3-cyd-e2 6,018,545 B to 6,019,313 B, +768 B, rounded up to 1,024 B; test-e2 6,170,497 B to 6,170,081 B, -416 B. In it, by symbols: about 8,000 B went from the new engine (the way over the flash file, the archive's own Telegram client, its copy before the turn), and the kept session, the list of items brought in, the copy after the reply and the review's cures brought about 8,800 B. Engine 1 does not change what it does, but esp32s3-cyd-e1 grows by 4,144 B (5,664,673 B to 5,668,817 B, rounded up to 4,352 B): an item is handed on as bytes or as a file in code both engines share, and the compiler inlines the poll task's functions otherwise; its slot keeps 684,016 B free. Static DRAM +80 B on esp32s3-cyd-e2 (91,380 B to 91,460 B), +96 B on test-e2: the kept session's state and the list of items brought in; engine 1 unchanged."
+}
