@@ -764,9 +764,11 @@ void hostVia(String arg) {
     reply("HOSTVIA usage: HOSTVIA <host> <private address>:<port> | off | ?");
     return;
   }
-  const tr::Route* r = tr::inForce().load();
-  if (r) Serial.printf("HOSTVIA %s by %s:%u\n", r->host.c_str(), r->addr.c_str(), (unsigned)r->port);
-  else Serial.println("HOSTVIA off");
+  String said;
+  if (const auto* all = tr::inForce().load())
+    for (const tr::Route& r : *all)
+      said += (said.length() ? ", " : "") + String(r.host.c_str()) + " by " + r.addr.c_str() + ":" + String((unsigned)r.port);
+  Serial.printf("HOSTVIA %s\n", said.length() ? said.c_str() : "off");
   Serial.flush();
 }
 

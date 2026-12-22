@@ -335,16 +335,42 @@ void test_no_other_host_and_no_later_dial_takes_the_route() {
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(l.answer, c.dials[0].addr, host);
     TEST_ASSERT_EQUAL_UINT16_MESSAGE(443, c.dials[0].port, host);
   }
-  TEST_ASSERT_TRUE(tr::set("api.openai.com 10.0.0.7:9000"));   // one route at a time
+  TEST_ASSERT_TRUE(tr::set("api.openai.com 10.0.0.7:9000"));
+  tr::clear();   // all of them
   TEST_ASSERT_NULL(tr::routeOf("api.anthropic.com"));
-  TEST_ASSERT_NOT_NULL(tr::routeOf("api.openai.com"));
-  tr::clear();
   Lookups l;
   FakeSecure c;
   c.peerHost = "api.openai.com";
   TEST_ASSERT_EQUAL_INT(1, dialRouted(c, "api.openai.com", &l));
   TEST_ASSERT_EQUAL_UINT16(443, c.dials[0].port);
   TEST_ASSERT_EQUAL_size_t(1, l.asked.size());
+}
+
+// Two providers of one chat's photo copies are routed at once, each to its own server; a new line moves one host only.
+void test_each_routed_host_has_its_own_server() {
+  tr::clear();
+  TEST_ASSERT_TRUE(tr::set("api.anthropic.com 192.168.50.145:8444"));
+  TEST_ASSERT_TRUE(tr::set("api.openai.com 192.168.50.146:8445"));
+  auto at = [](const char* host, uint32_t addr, uint16_t port) {
+    Lookups l;
+    FakeSecure c;
+    c.peerHost = host;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, dialRouted(c, host, &l), host);
+    TEST_ASSERT_EQUAL_HEX32_MESSAGE(addr, c.dials[0].addr, host);
+    TEST_ASSERT_EQUAL_UINT16_MESSAGE(port, c.dials[0].port, host);
+  };
+  at("api.anthropic.com", 0xC0A83291u, 8444);
+  at("api.openai.com", 0xC0A83292u, 8445);
+  TEST_ASSERT_TRUE(tr::set("API.anthropic.com 192.168.50.145:9"));   // the same host: replaced, not added
+  at("api.anthropic.com", 0xC0A83291u, 9);
+  at("api.openai.com", 0xC0A83292u, 8445);
+  TEST_ASSERT_TRUE(tr::set("c.example 10.0.0.1:1"));
+  TEST_ASSERT_TRUE(tr::set("d.example 10.0.0.1:1"));
+  TEST_ASSERT_FALSE(tr::set("e.example 10.0.0.1:1"));   // four hosts at most
+  TEST_ASSERT_NULL(tr::routeOf("e.example"));
+  TEST_ASSERT_TRUE(tr::set("d.example 10.0.0.2:2"));
+  TEST_ASSERT_EQUAL_UINT16(2, tr::portOf("d.example", 443));
+  tr::clear();
 }
 
 // A route goes to the bench's own network only, and a line that is not one changes nothing.
@@ -377,6 +403,7 @@ int main(int, char**) {
   RUN_TEST(test_the_plain_dial_guard_marks_tls_capable_clients);
   RUN_TEST(test_a_routed_host_dials_the_bench_server_under_its_own_name);
   RUN_TEST(test_no_other_host_and_no_later_dial_takes_the_route);
+  RUN_TEST(test_each_routed_host_has_its_own_server);
   RUN_TEST(test_only_a_private_address_and_port_is_a_route);
   return UNITY_END();
 }

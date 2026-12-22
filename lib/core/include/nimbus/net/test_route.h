@@ -4,10 +4,11 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <vector>
 
-// test_route - the bench's HOSTVIA (lane E2-LAN1): one host name dials a server on the local
-// network instead of the address its name resolves to, until it is taken back or the device
-// restarts. For a paid step the bench's own server holds the provider key and passes the request
+// test_route - the bench's HOSTVIA (lane E2-LAN1): a host name dials a server on the local network
+// instead of the address its name resolves to, until it is taken back or the device restarts. A few
+// names at once: a chat's photos can have copies at two providers. For a paid step the bench's own server holds the provider key and passes the request
 // on, so no real key is ever stored on a board; the board does everything else as it always does
 // (the same TLS client, name, headers, body and timeouts).
 //
@@ -21,10 +22,12 @@ struct Route {
   uint16_t port = 0;
 };
 
-// The route in force. A dial on another task may still read the one before, so a replaced route
-// is left where it is: a test command, a few bytes, gone at the restart.
-inline std::atomic<const Route*>& inForce() {
-  static std::atomic<const Route*> r{nullptr};
+constexpr size_t kMaxRoutes = 4;
+
+// The routes in force, read whole. A dial on another task may still read the list before, so a
+// replaced list is left where it is: a test command, a few bytes, gone at the restart.
+inline std::atomic<const std::vector<Route>*>& inForce() {
+  static std::atomic<const std::vector<Route>*> r{nullptr};
   return r;
 }
 
@@ -49,22 +52,36 @@ inline bool parse(const std::string& line, Route& out) {
   return true;
 }
 
+// A line for a host that has a route replaces it; one host too many is refused.
 inline bool set(const std::string& line) {
   Route r;
   if (!parse(line, r)) return false;
-  inForce().store(new Route(r));
+  const std::vector<Route>* now = inForce().load();
+  std::vector<Route> next = now ? *now : std::vector<Route>();
+  size_t i = 0;
+  while (i < next.size() && next[i].host != r.host) ++i;
+  if (i == kMaxRoutes) return false;
+  if (i == next.size()) next.push_back(r);
+  next[i] = r;
+  inForce().store(new std::vector<Route>(next));
   return true;
 }
 inline void clear() { inForce().store(nullptr); }
 
+inline bool sameName(const char* host, const std::string& lower) {
+  size_t i = 0;
+  for (; host[i] && i < lower.size(); ++i)
+    if (std::tolower((unsigned char)host[i]) != lower[i]) return false;
+  return host[i] == '\0' && i == lower.size();
+}
+
 // The route of `host` (a whole name, any letter case), or nullptr.
 inline const Route* routeOf(const char* host) {
-  const Route* r = inForce().load();
-  if (!r || !host) return nullptr;
-  size_t i = 0;
-  for (; host[i] && i < r->host.size(); ++i)
-    if (std::tolower((unsigned char)host[i]) != r->host[i]) return nullptr;
-  return host[i] == '\0' && i == r->host.size() ? r : nullptr;
+  const std::vector<Route>* all = inForce().load();
+  if (!all || !host) return nullptr;
+  for (const Route& r : *all)
+    if (sameName(host, r.host)) return &r;
+  return nullptr;
 }
 
 // The two things a dial takes from a route: the port, and the address in place of the lookup. The

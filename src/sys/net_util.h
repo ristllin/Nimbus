@@ -11,7 +11,7 @@
 #include "nimbus/net/dns_lookup.h"   // the lookup itself, host-tested against a fake lwIP
 #include "nimbus/net/tls_connect.h"  // the dial itself (lane SNI), host-tested against a fake client
 #ifdef NIMBUS_TEST
-#include "nimbus/net/test_route.h"   // HOSTVIA: one host by way of the bench's server (lane E2-LAN1)
+#include "nimbus/net/test_route.h"   // HOSTVIA: a host by way of the bench's server (lane E2-LAN1)
 #endif
 #include "poll_watch.h"              // lane TGSTALL: every connect and close is a poll-task beat
 

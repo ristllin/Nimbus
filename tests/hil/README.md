@@ -49,7 +49,8 @@ any runner, test or doc; the host test fails on one.
 
 `tools/lan_provider.py` serves one provider's API on this computer's network address: it holds the key, passes a bench board's
 requests on, counts the money (its own stop, over restarts) and logs one line a request. The board's test build dials it by
-`HOSTVIA <host> <address>:<port>` (docs/tools-and-commands.md), with certificate checks off, and stores a placeholder key. Everything
+`HOSTVIA <host> <address>:<port>` (docs/tools-and-commands.md; one server and one line a provider), with certificate checks off, and
+stores a placeholder key. Everything
 else on the board is as with the provider itself: the same host name, headers, body, TLS client and timeouts. The provider's
 answer reaches the board one local hop later, so times are measured on both sides of the server (`recv_ms`, `up_ms`).
 
