@@ -101,6 +101,7 @@
 #include "nimbus/orch/budget_command.h"      // lane BUD: runsWhilePaused (the paused web chat)
 #include "../agent/budget_command.h"         // lane BUD: the /budget changes the Usage page lists
 #include "../agent/telegram.h"          // /api/telegram - allowlist + approval (P8)
+#include "nimbus/net/tg_people_json.h"  // its answer (E2-SML2)
 #include "ble_notifier.h"               // /api/health - BLE status (Notifier mode)
 #include "nimbus/theme.h"
 #include "nimbus/status_style.h"  // /api/themes roles[] - the legend single source               // /api/themes - palette source of truth
@@ -3782,7 +3783,7 @@ void beginWeb(const WebConfig& wc) {
     // Token-gated GET (unlike open status GETs): the pending list carries inbound
     // message PREVIEWS from third parties - owner-only management data (prism).
     if (authBlocked(r)) return;
-    // Current allowlist as chips {id,name} + pending approvals + public flag.
+    // Current allowlist as chips {id,name} + pending approvals + public flag. A name is stored text: escaped (peopleJson).
     String al = agent::store::telegramAllowlist();
     String names = agent::store::telegramNames();   // "id:name,..."
     String owners = agent::store::telegramOwners();
@@ -3790,30 +3791,11 @@ void beginWeb(const WebConfig& wc) {
     out += agent::store::telegramPublic() ? "true" : "false";
     out += ",\"hasToken\":";
     out += agent::store::telegramToken().length() ? "true" : "false";
-    out += ",\"allow\":[";
-    int s = 0; bool first = true;
-    while (s < (int)al.length()) {
-      int e = al.indexOf(',', s); if (e < 0) e = al.length();
-      String id = al.substring(s, e); id.trim();
-      if (id.length()) {
-        // Exact-id entry walk (the old indexOf(id+":") substring match hit the
-        // FIRST occurrence - a stale pre-rename entry, and id "12" matched "312:").
-        String nm;
-        int ns = 0;
-        while (ns < (int)names.length()) {
-          int ne = names.indexOf(',', ns); if (ne < 0) ne = names.length();
-          String entry = names.substring(ns, ne); entry.trim(); ns = ne + 1;
-          int colon = entry.indexOf(':');
-          if (colon > 0 && entry.substring(0, colon) == id) nm = entry.substring(colon + 1);
-          // keep scanning: the LAST entry wins (upsert appends the newest mapping)
-        }
-        if (!first) out += ',';
-        out += "{\"id\":\"" + id + "\",\"name\":\"" + nm + "\",\"owner\":" + (tgIsOwner(id, al, owners) ? "true" : "false") + "}";
-        first = false;
-      }
-      s = e + 1;
-    }
-    out += "],\"pending\":" + agent::telegram::pendingJson();
+    out += ",\"allow\":";
+    out += nimbus::net::peopleJson(std::string(al.c_str()), std::string(names.c_str()), [&](const std::string& id) {
+             return tgIsOwner(String(id.c_str()), al, owners);
+           }).c_str();
+    out += ",\"pending\":" + agent::telegram::pendingJson();
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
     out += ",\"ownerFix\":\"" + String(agent::orchestrator::ownerToFix().c_str()) + "\"";   // the page's offer
 #endif
@@ -3909,8 +3891,7 @@ void beginWeb(const WebConfig& wc) {
     // Only an allow-listed chat has a name to keep: a rename of any other id would let
     // the sidecar grow without bound (the way a bench device was once filled).
     if (!onFreshAllowlist(id)) { r->send(400, "application/json", "{\"error\":\"not allow-listed\"}"); return; }
-    nm.replace(",", " "); nm.replace(":", " ");   // same sanitize as approvePending
-    if (nm.length() > 32) nm = nm.substring(0, 32);
+    nm = nimbus::store::telegramDisplayName(std::string(nm.c_str())).c_str();   // as approvePending
     nimbus::sys::SaveScope save;
     (void)agent::store::replaceTelegramName(id, nm);   // the scope answers 507
     sendSaved(r, save);

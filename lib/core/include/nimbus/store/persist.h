@@ -318,6 +318,10 @@ inline constexpr size_t kTgNamesMaxBytes = 1024;
 std::string capTelegramNames(const std::string& names, const std::string& allowlist,
                              const std::string& id, const std::string& name);
 
+// A display name as the sidecar keeps it, from what a person calls himself: its delimiters and control characters as
+// spaces, at most 32 bytes, never cut inside a character (an emoji cut in two is no text any more; lane E2-SML2).
+std::string telegramDisplayName(const std::string& raw);
+
 // The answer for a change the device could not save to a flash or card FILE (not
 // settings storage): same 507 code, its own words (there is no key to remove).
 inline constexpr char kFileSaveFailedMessage[] = "Couldn't save the change. Try again.";

@@ -15,6 +15,7 @@
 
 #include <ArduinoJson.h>
 
+#include "nimbus/net/tg_people_json.h"
 #include "nimbus/orch/model_ledger.h"
 #include "nimbus/orch/provider_slots.h"
 #include "nimbus/store/nvs_diag.h"
@@ -597,6 +598,45 @@ static void test_a_list_is_empty_or_could_not_be_read() {
   const std::string st = readFile("src/agent/store.cpp");
   for (const char* use : {"nimbus::store::readList(g_nvs, AKEY_TG_OWNERS, o)", "nimbus::store::readList(g_nvs, AKEY_TG_ALLOWLIST, a)"})
     TEST_ASSERT_TRUE_MESSAGE(st.find(use) != std::string::npos, use);
+}
+
+// Lane E2-SML2: what a person calls himself on Telegram is stored text, and a quote in it made the People panel's answer
+// unreadable: no chips, no way to remove him, no notice about the owner. Every shape of a name, 64 of them at once.
+static void test_any_name_leaves_the_people_panel_readable() {
+  const std::string shapes[] = {"Bob \"B\"", "back\\slash", "tail\\", "\"", "a\nb\tc\x01" "d", "\xF0\x9F\xA6\x8A fox \xF0\x9F\xA6\x8A", "}],\"x\":[{",
+                                "</script>", "", "a, b: c", "\xD8\xB9\xD9\x85\xD8\xB1", std::string(40, 'x'), std::string(31, 'y') + "\xF0\x9F\xA6\x8A"};
+  constexpr size_t kShapes = sizeof(shapes) / sizeof(shapes[0]);
+  std::string allow, names;
+  std::vector<std::string> want;
+  for (size_t k = 0; k < 64; ++k) {
+    const std::string id = std::to_string(1000 + k), kept = nimbus::store::telegramDisplayName(shapes[k % kShapes]);
+    TEST_ASSERT_TRUE(kept.size() <= 32 && kept.find_first_of(",:\n\t") == std::string::npos);
+    allow += (allow.empty() ? "" : ",") + id;
+    names += (names.empty() ? "" : ",") + id + ":" + kept;
+    want.push_back(kept);
+  }
+  TEST_ASSERT_EQUAL_STRING(std::string(31, 'y').c_str(), want[kShapes - 1].c_str());   // never half a character
+  JsonDocument d;
+  const std::string json = nimbus::net::peopleJson(allow, names, [](const std::string& id) { return id == "1003"; });
+  TEST_ASSERT_TRUE_MESSAGE(deserializeJson(d, json) == DeserializationError::Ok, json.c_str());
+  TEST_ASSERT_EQUAL(64, (int)d.as<JsonArrayConst>().size());
+  for (size_t k = 0; k < 64; ++k) {
+    TEST_ASSERT_EQUAL_STRING(std::to_string(1000 + k).c_str(), d[k]["id"] | "");
+    TEST_ASSERT_EQUAL_STRING(want[k].c_str(), d[k]["name"] | "?");
+    TEST_ASSERT_EQUAL(k == 3, d[k]["owner"] | false);
+  }
+  TEST_ASSERT_EQUAL_STRING("[]", nimbus::net::peopleJson(" , ", names, [](const std::string&) { return true; }).c_str());
+  TEST_ASSERT_EQUAL_STRING("new", nimbus::net::nameIn("12:x,312:other,12:new", "12").c_str());   // whole ids, the last entry
+  // The other list of stored names in hand-built JSON: the music player's files.
+  std::string j = "[";
+  nimbus::orch::addQuoted(j, "My \"best\" of\\2026.mp3");
+  TEST_ASSERT_TRUE(deserializeJson(d, j + "]") == DeserializationError::Ok);
+  TEST_ASSERT_EQUAL_STRING("My \"best\" of\\2026.mp3", d[0] | "");
+  for (const auto& use : {std::make_pair("src/net/webui.cpp", "nimbus::net::peopleJson("), std::make_pair("src/sfx/music.cpp", "nimbus::orch::addQuoted(j, ts[i].c_str());"),
+                          std::make_pair("src/sfx/music.cpp", "nimbus::orch::addText(j, \"current\", g_q.current().c_str());"),
+                          std::make_pair("src/agent/telegram.cpp", "nimbus::store::telegramDisplayName("),
+                          std::make_pair("src/net/webui.cpp", "nimbus::store::telegramDisplayName(")})
+    TEST_ASSERT_TRUE_MESSAGE(readFile(use.first).find(use.second) != std::string::npos, use.second);
 }
 
 // The text of one route handler: from its registration to the next registration
@@ -2409,6 +2449,7 @@ int main(int, char**) {
   RUN_TEST(test_nvs_usage_bytes);
   RUN_TEST(test_store_writes_all_go_through_the_ledger);
   RUN_TEST(test_a_list_is_empty_or_could_not_be_read);
+  RUN_TEST(test_any_name_leaves_the_people_panel_readable);
   RUN_TEST(test_store_setters_return_bool);
   RUN_TEST(test_covered_routes_answer_through_sendSaved);
   RUN_TEST(test_every_nvs_writing_route_is_covered_or_tracked);

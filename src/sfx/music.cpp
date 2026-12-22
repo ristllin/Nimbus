@@ -18,6 +18,7 @@
 #include "nimbus/audio_cue.h"               // CUM-296 low-volume honesty cue (host-tested)
 #include "nimbus/fault.h"
 #include "nimbus/orch/media.h"
+#include "nimbus/orch/status_json.h"           // addText, addQuoted: a file name in the status JSON
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/speaker_memory.h"             // speakerMemoryOk - room for the speaker and the radio
 #include "nimbus/speaker_reply.h"              // speakerOpenFailReason - a failed open, said plainly
@@ -487,16 +488,16 @@ String statusJson() {
   Lock lk;
   String j = "{\"state\":\"";
   j += nimbus::orch::mediaStateName(g_q.state());
-  j += "\",\"current\":\"";
-  j += g_q.current().c_str();
-  j += "\",\"index\":" + String(g_q.index());
+  j += '"';
+  nimbus::orch::addText(j, "current", g_q.current().c_str());   // a file's name: stored text (E2-SML2)
+  j += ",\"index\":" + String(g_q.index());
   j += ",\"count\":" + String(g_q.size());
   j += ",\"repeat\":" + String(g_q.repeat() ? "true" : "false");
   j += ",\"tracks\":[";
   const auto& ts = g_q.tracks();
   for (size_t i = 0; i < ts.size(); i++) {
     if (i) j += ",";
-    j += "\""; j += ts[i].c_str(); j += "\"";
+    nimbus::orch::addQuoted(j, ts[i].c_str());
   }
   j += "]}";
   return j;

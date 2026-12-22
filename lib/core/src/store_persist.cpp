@@ -1,5 +1,7 @@
 #include "nimbus/store/persist.h"
 
+#include "nimbus/mem_cap.h"   // utf8CapLen
+
 #include <utility>
 #include <vector>
 
@@ -148,6 +150,13 @@ std::string renderNames(const NameList& kept) {
   return out;
 }
 }  // namespace
+
+std::string telegramDisplayName(const std::string& raw) {
+  std::string out = raw.substr(0, (size_t)nimbus::utf8CapLen(raw.data(), (int)raw.size(), 32));
+  for (char& c : out)
+    if (c == ',' || c == ':' || (unsigned char)c < 0x20 || c == 0x7f) c = ' ';
+  return out;
+}
 
 std::string capTelegramNames(const std::string& names, const std::string& allowlist,
                              const std::string& id, const std::string& name) {

@@ -10,17 +10,24 @@
 namespace nimbus {
 namespace orch {
 
-// `,"<key>":"<value>"` onto `out`: quotes and backslashes escaped, a control character as a space. `key` is a literal.
+// `"<value>"` onto `out`: quotes and backslashes escaped, a control character as a space.
 template <class Str>
-__attribute__((noinline)) void addText(Str& out, const char* key, const char* value) {
-  out += ",\"";
-  out += key;
-  out += "\":\"";
+__attribute__((noinline)) void addQuoted(Str& out, const char* value) {
+  out += '"';
   for (const char* p = value ? value : ""; *p; ++p) {
     if (*p == '"' || *p == '\\') out += '\\';
     out += (unsigned char)*p < 0x20 ? ' ' : *p;
   }
   out += '"';
+}
+
+// `,"<key>":"<value>"` onto `out`. `key` is a literal.
+template <class Str>
+__attribute__((noinline)) void addText(Str& out, const char* key, const char* value) {
+  out += ",\"";
+  out += key;
+  out += "\":";
+  addQuoted(out, value);
 }
 
 // The members of `object` (one whole JSON object, as ArduinoJson writes it) onto `out`, after a comma: its braces stay

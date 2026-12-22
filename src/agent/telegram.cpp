@@ -43,6 +43,7 @@
 #include "nimbus/telegram_offset.h"   // nimbus::core::TgOffsetCursor (host-tested)
 #include "nimbus/tg_updates.h"        // nimbus::tg::parseUpdates (host-tested filtered parse)
 #include "nimbus/orch/msg_batch.h"    // CUM-398 rapid-message batcher + drainPages (host-tested)
+#include "nimbus/store/persist.h"       // telegramDisplayName
 #include "nimbus/orch/loop_delivery.h"  // telegramOwnerOf: the owner rule from given lists (host-tested)
 #include "nimbus/orch/media_label.h"  // the one inbound media label (host-tested)
 #include "nimbus/orch/store_full.h"   // a full file store is said once (host-tested)
@@ -3507,9 +3508,7 @@ bool approvePending(const String& chatId, const String& name, std::string& words
     // The name is the sender's ATTACKER-CONTROLLED Telegram display name - strip
     // the ',' and ':' delimiters so it can't corrupt/spoof the "id:name,..."
     // parsing (prism; display-only, but keep it clean).
-    String safe = name;
-    safe.replace(",", " "); safe.replace(":", " ");
-    if (safe.length() > 32) safe = safe.substring(0, 32);
+    const String safe(nimbus::store::telegramDisplayName(std::string(name.c_str())).c_str());
     // Upsert, not append: the old blind append meant a re-approve with a new name
     // never renamed (the reader matched the first entry) and the blob grew forever.
     // A name that did not store is display-only; the ledger reports it (507).
