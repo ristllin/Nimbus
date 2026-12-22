@@ -1250,8 +1250,14 @@ bool TurnPhotoIds::tryUpload(Earlier& e, PhotoUploadFn up, uint32_t nowMs) {
   e.id = r.id;
   if (!r.id.empty()) return true;
   auto& refused = imageparts::homeNow().here().refused;
-  if (uploadsDownStatus(r.status) || r.status < 400) down_ = true;   // no answer, rate limit, server, a full delete queue: none more this turn
-  else if (refused.size() < 64) refused.push_back(nimbus::orch::workingCopy(e.ref));   // the photo itself: not asked again before openIds opens anew
+  if (uploadsDownStatus(r.status) || r.status < 400) {   // no answer, rate limit, server, a full delete queue: none more this turn
+    down_ = true;
+    return false;
+  }
+  // The photo itself: not asked again before openIds opens anew. At the bound the oldest goes, never this one: a photo in
+  // view that is not in the list would go up again in every request (review K3; a turn has 40 in view at the most).
+  if (refused.size() >= 64) refused.erase(refused.begin());
+  refused.push_back(nimbus::orch::workingCopy(e.ref));
   return false;
 }
 

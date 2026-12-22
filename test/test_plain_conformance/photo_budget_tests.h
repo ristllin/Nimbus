@@ -153,7 +153,7 @@ struct Chat {
     b->photoHook = b->photoInline = nullptr;
     b->aroundBoot = [this](bool on) {   // the device's PhotoIdsTurn around chatFor's boot; a restart has no intake's set
       arriving.clear();
-      if (on && idWire(o.wire)) turnIds.begin(b->chatKey);
+      if (on && idWire(o.wire) && b->epoch) turnIds.begin(b->chatKey);   // (not before the clock is set)
       if (!on) turnIds.end();
     };
     if (!idWire(o.wire)) return;

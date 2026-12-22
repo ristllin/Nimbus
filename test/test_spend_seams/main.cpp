@@ -780,7 +780,7 @@ static void test_fix610_every_end_of_a_photo_copy_is_called() {
       {kDevice, "bool goneEarlier(void* ctx)", "return gone && txdev::cardUsable();"},
       // E2-PHO2: a turn and the boot that resumes one name their photos by id (the rig's Battery::aroundBoot does the same)
       {kDevice, "bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessage& msg,", "const PhotoIdsTurn ids(b.config());"},
-      {kDevice, "plain::ChatBinding* chatFor(", "const PhotoIdsTurn ids(b->config());"},
+      {kDevice, "plain::ChatBinding* chatFor(", "const PhotoIdsTurn ids(b->config(), noticeNow() != 0);"},
       {kDevice, "~PhotoIdsTurn()", "dropCarried();"},   // and free what they read from the card, however the turn began
       {"src/agent/telegram.cpp", "void pollTask(void*)", "agent::orchestrator::noteAccessChanged();"},
       {"src/agent/orchestrator_common.cpp", "bool tenantSetRole(", "accessChanged();"},

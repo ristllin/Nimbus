@@ -1368,6 +1368,18 @@ std::string viewNoPlaceLine(const Builder& b, const std::string& ref, const std:
   return head + R::kViewNoPlace;   // the body has no room for one more photo
 }
 
+// Review K4 (E2-PHO2): a photo its own message cannot carry, at a result that holds no place: what the message's piece met
+// (no memory, no copy, no pixels) says nothing of this view.
+bool leftOutHere(const Builder& b, const std::string& ref, uint32_t idx) {
+  return std::find(b.viewPick.begin(), b.viewPick.end(), std::make_pair(ref, idx)) == b.viewPick.end() && leftAtItsMessage(b, ref);
+}
+// d: the host had no memory for it in this request (tried again next request), or its stored copy is unreadable (null: neither).
+const char* readTrouble(const Builder& b, const std::string& ref) {
+  namespace R = texts::tool_results;
+  if (std::find(b.viewNoMemory.begin(), b.viewNoMemory.end(), ref) != b.viewNoMemory.end()) return R::kViewNoMemory;
+  return std::find(b.viewUnread.begin(), b.viewUnread.end(), ref) != b.viewUnread.end() ? R::kViewPhotoUnread : nullptr;
+}
+
 // E2-Z35 (PC-0523): the line of an open-turn view whose photo this request does not carry, in exactly one of four
 // states, decided for this request. "" for state d with an absent reason (the caller writes the absent line).
 std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx, tx::PhotoAbsent& never) {
@@ -1376,14 +1388,13 @@ std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx
   const std::string head = std::string(R::kViewPhoto) + ref + (kofn.empty() ? "" : " " + kofn);
   for (const auto& v : b.viewNever)
     if (v.first == ref) return viewNoPlaceLine(b, ref, head, v.second, never);
-  if (std::find(b.viewNoMemory.begin(), b.viewNoMemory.end(), ref) != b.viewNoMemory.end())
-    return head + R::kViewNoMemory;   // d for this request: the host had no memory for it (tried again next request)
-  if (std::find(b.viewUnread.begin(), b.viewUnread.end(), ref) != b.viewUnread.end())
-    return head + R::kViewPhotoUnread;   // d: picked, its stored copy unreadable
+  const bool left = leftOutHere(b, ref, idx);
+  const char* const met = left ? nullptr : readTrouble(b, ref);
+  if (met) return head + met;
   const bool elsewhere = std::any_of(b.viewPick.begin(), b.viewPick.end(),
                                      [&](const auto& v) { return v.first == ref && v.second != idx; });
   if (elsewhere) return head + R::kViewAbove;   // c: at a newer view
-  if (std::find(b.f.photos.begin(), b.f.photos.end(), ref) != b.f.photos.end() && !floorDrops(b, ref))   // c: attached?
+  if (!left && carriedInView(b, std::find(b.f.photos.begin(), b.f.photos.end(), ref), ref))   // c: attached?
     return head + (std::find(b.refs.begin(), b.refs.end(), ref) != b.refs.end() ? R::kViewAbove : R::kViewPhotoUnread);
   if (everPlaced(b, ref)) return head + R::kViewEarlierStep;   // b
   if ((b.in.turnPhotos && b.in.turnPhotos->frozen) || b.turnPlacementsUsed)   // E2-Z68: no later view either

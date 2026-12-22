@@ -1210,7 +1210,8 @@ after a restart.
   from their open (`Turn::inlineOnly`: the owner's budget, 6 photos, and the view tool for the rest). A photo in view that
   its message cannot carry (past that budget, its upload refused) takes a place when it is viewed (`leftAtItsMessage`).
 - **The turn a restart cut** is resumed inside the boot of its chat; the device opens the photo ids around that boot too
-  (`PhotoIdsTurn`), so it names the copies it has and holds no photo it has an id for. The resume's own state is on the
+  (`PhotoIdsTurn`), so it names the copies it has and holds no photo it has an id for. After a power cut the clock may not
+  be set yet: then the ids stay closed, its newest photos go as bytes and nothing is uploaded. The resume's own state is on the
   heap (a whole turn runs below it on `tg_poll`); with no memory for it no turn runs either: the person gets the crash
   notice and the cut turn is closed (`bootOnStack`).
 - **How long a cache lives** (`plain::cacheLifeS`): 30 minutes on OpenAI's models with explicit cache marks (gpt-5.6 and

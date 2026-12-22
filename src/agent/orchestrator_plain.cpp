@@ -634,8 +634,8 @@ void dropCarriedCopy(const std::string& ref) {
 // cut is resumed in there, and names the copies it has instead of holding up to 30 photos in memory. What a turn read from the
 // card is freed with it, whatever started it: a message, a wake-up, a sub-agent's report, that resume.
 struct PhotoIdsTurn {
-  explicit PhotoIdsTurn(const plain::ChatBindingConfig& cfg) {
-    if (providers::uploadsPhotosFor(cfg.provider, cfg.routed)) s_ids.begin(cfg.chatKey);
+  explicit PhotoIdsTurn(const plain::ChatBindingConfig& cfg, bool wanted = true) {
+    if (wanted && providers::uploadsPhotosFor(cfg.provider, cfg.routed)) s_ids.begin(cfg.chatKey);
   }
   ~PhotoIdsTurn() {
     s_ids.end();
@@ -1351,7 +1351,10 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   txFiles().resetHolds();
   plain::Status st;
   {
-    PsramFirstScope psramFirst; const PhotoIdsTurn ids(b->config());   // the resumed turn's
+    // The resumed turn's. Not before the clock is set (review K2): the ids in head.json cannot be judged yet, and it would
+    // upload every photo in view again; without them its newest photos go as bytes.
+    const PhotoIdsTurn ids(b->config(), noticeNow() != 0);
+    PsramFirstScope psramFirst;
     st = b->boot();
   }
   const nimbus::orch::tx::TxArena* a = b->arena();

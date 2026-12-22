@@ -663,6 +663,14 @@ inline void test_a_view_shows_a_photo_whose_upload_was_refused() {
       expectForm(c, c.last(), 2, Form::Pixels, what);
       expectForm(c, c.last(), 0, Form::Id, what);
       TEST_ASSERT_FALSE_MESSAGE(has(c.last(), "memory is short"), what);
+      // Viewed three times in one turn (review K4): the newest view carries it, each other result says where it is or was.
+      c.b->advance(60);
+      const size_t from = c.b->model.requests().size();
+      TXB_OK(c.turnWith("and again?", out, {}, {viewStep(), viewStep(), viewStep(), sp::say("seen")}));
+      expectForm(c, c.b->model.requests()[from + 2].body, 2, Form::Pixels, what);
+      TEST_ASSERT_TRUE_MESSAGE(has(c.b->model.requests()[from + 2].body, "photo " + refOf(2) + " 1 of 2: attached above"), what);
+      for (size_t i = from; i < c.b->model.requests().size(); ++i)
+        TEST_ASSERT_FALSE_MESSAGE(has(c.b->model.requests()[i].body, "memory is short"), what);
     }
 }
 // Review K1: an upload is taken (2xx) and its answer is cut, or names no file: one copy nobody can name, not ten. The turn
@@ -682,6 +690,23 @@ inline void test_an_upload_whose_answer_is_lost_ends_the_turns_uploads() {
       TXB_OK(c.turn("and now?", out));
       for (int i = 0; i < 10; ++i) expectForm(c, c.last(), i, Form::Id, body);
     }
+}
+// Review K3: seventy photos refused by themselves (413). Each is asked for once: the list of them lets the oldest go, so the
+// newest are in it, and a turn of three requests uploads none twice.
+inline void test_the_newest_refused_photos_are_not_asked_again() {
+  Chat c(Opts{Wire::OpenAIId});
+  plain::TurnOutcome out;
+  c.failStatus = 413;
+  for (int t = 0; t < 7; ++t) {
+    c.b->advance(60);
+    TXB_OK(c.turn("ten", out, c.album(10)));
+  }
+  c.b->advance(60);
+  TXB_OK(c.turn("all of them are asked for once more", out));
+  c.b->advance(60);
+  const int before = c.attempts;
+  TXB_OK(c.turnWith("and now?", out, {}, {sp::call("clock_now"), sp::call("clock_now"), sp::say("ok")}));
+  TEST_ASSERT_EQUAL_MESSAGE(before, c.attempts, "a refused photo in view went up again");
 }
 
 // ---- G, C3: a model the provider does not know -------------------------------------------------------------------------------
@@ -954,6 +979,37 @@ inline void test_a_resumed_turn_names_the_copies_it_has() {
     TEST_ASSERT_FALSE(c.turnIds.on());
   }
 }
+// Review K2: the power was cut, so the clock is not set when the boot resumes the turn. The ids of head.json cannot be judged
+// yet: nothing is uploaded, the newest photos go as bytes, and the first turn with a clock names every copy again.
+inline void test_a_resumed_turn_with_no_clock_uploads_nothing() {
+  for (Wire w : {Wire::AnthropicId, Wire::OpenAIId}) {
+    Chat c(Opts{w});
+    FilesApi api(c);
+    plain::TurnOutcome out;
+    for (int t = 0; t < 5; ++t) {
+      c.b->advance(60);
+      TXB_OK(c.turn("five", out, c.album(5)));
+    }
+    c.b->advance(60);
+    c.b->killAtDispatch = (long)c.b->dispatches;
+    (void)c.turnWith("a tool", out, {}, {sp::call("clock_now"), sp::say("resumed")});
+    TEST_ASSERT_TRUE_MESSAGE(c.b->killed, "the cut came where the case says");
+    ip::loseKeptIdsForTest();
+    const uint64_t epoch = c.b->epoch;
+    const size_t from = c.b->model.requests().size();
+    c.b->epoch = 0;
+    TXB_OK(c.b->restartAfterCut());
+    TEST_ASSERT_EQUAL_MESSAGE(from + 1, c.b->model.requests().size(), "the boot resumed the turn");
+    TEST_ASSERT_EQUAL_MESSAGE(25, c.uploads, wireName(w));
+    TEST_ASSERT_EQUAL(6, imagesIn(c, c.last()));
+    for (int i = 20; i < 25; ++i) expectForm(c, c.last(), i, Form::Pixels, "the newest album");
+    c.b->epoch = epoch + 60;
+    TXB_OK(c.turn("and now?", out));
+    TEST_ASSERT_EQUAL_MESSAGE(25, c.uploads, "a copy was made twice");
+    for (int i = 5; i < 25; ++i) expectForm(c, c.last(), i, Form::Id, "the first turn with a clock");
+    for (int i = 0; i < 25; ++i) TEST_ASSERT_EQUAL(1, api.copiesOf(refOf(i)));
+  }
+}
 inline void test_a_restart_inside_a_turn_loses_no_copy_it_made() {
   for (Wire w : {Wire::AnthropicId, Wire::OpenAIId}) {
     Chat c(Opts{w});
@@ -1113,6 +1169,7 @@ inline void run8() {
   RUN_TEST(test_with_uploads_closed_the_turn_is_an_inline_turn);
   RUN_TEST(test_a_view_shows_a_photo_whose_upload_was_refused);
   RUN_TEST(test_an_upload_whose_answer_is_lost_ends_the_turns_uploads);
+  RUN_TEST(test_the_newest_refused_photos_are_not_asked_again);
   RUN_TEST(test_a_gone_model_never_uploads_the_photos_at_every_message);
   RUN_TEST(test_the_stand_in_of_a_gone_model_sees_every_photo);
   RUN_TEST(test_lost_ids_on_a_head_that_was_gone_are_found_out);
@@ -1124,6 +1181,7 @@ inline void run8() {
   RUN_TEST(test_a_fall_back_inside_a_turn_names_no_id_and_keeps_them);
   RUN_TEST(test_a_restart_inside_a_turn_loses_no_copy_it_made);
   RUN_TEST(test_a_resumed_turn_names_the_copies_it_has);
+  RUN_TEST(test_a_resumed_turn_with_no_clock_uploads_nothing);
   RUN_TEST(test_a_resume_with_no_memory_tells_the_person);
   RUN_TEST(test_a_file_call_with_no_memory_waits);
   RUN_TEST(test_no_history_names_an_id_away_from_its_home);

@@ -7135,6 +7135,7 @@ static void test_ntc1_a_turn_in_progress_or_no_engine_refuses_and_history_only_g
 static void test_pho2_the_bindings_own_input_and_outcome_start_empty_each_turn() {
   Device dev;
   int asked = 0;
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
   dev.onProgress = [&](const plain::ProgressEvent&) {
     ++asked;
     TEST_ASSERT_TRUE(dev.binding->freshOutcome().text.empty());   // the running turn's
@@ -7158,6 +7159,14 @@ static void test_pho2_the_bindings_own_input_and_outcome_start_empty_each_turn()
   TEST_ASSERT_TRUE(dev.binding->turn(next, second).ok());
   TEST_ASSERT_EQUAL_STRING("Again.", second.text.c_str());
   TEST_ASSERT_EQUAL_MESSAGE(1, (int)count(dev.model.requests().back().body, "NOTE-OF-TURN-ONE"), "a note of the turn before came twice");
+  // A turn that starts on the stand-in, then a plain one: the plain one is the head's again.
+  answerByHost(dev, {{"api.anthropic.com", sp::say("From the head.")}, {"api.openai.com", sp::say("From the stand-in.")}});
+  next.standIn = true;
+  TEST_ASSERT_TRUE(dev.binding->turn(next, dev.binding->freshOutcome()).ok());
+  TEST_ASSERT_EQUAL_STRING("api.openai.com", hostsAsked(dev).back().c_str());
+  next.standIn = false;
+  TEST_ASSERT_TRUE(dev.binding->turn(next, dev.binding->freshOutcome()).ok());
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("api.anthropic.com", hostsAsked(dev).back().c_str(), "the stand-in of the turn before");
 }
 
 // The review of 142adeccf, finding 1: the device hands the owed notices to the turn (ChatMessage::owed), which reloads
