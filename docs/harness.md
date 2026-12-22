@@ -398,8 +398,9 @@ engine 1):
 
 The engine-2 device images (lane RB-I0) are the `*-e2` envs of `platformio.ini`
 (`esp32s3-e2`, `esp32s3-cyd-e2`, `esp32s3-cyd-35-e2`, `esp32s3-cyd-40-e2`, `test-e2`,
-`test-cyd-e2`). Each is its engine-1 twin plus `custom_nimbus_engine = 2` and
-`-DNIMBUS_ENGINE=2`; the engine-1 envs are unchanged.
+`test-cyd-e2`). Each is its engine-1 twin plus `custom_nimbus_engine = 2` and the engine's own flags
+(`[engine2] engine_flags`: `-DNIMBUS_ENGINE=2` and the linker's wrap that hands littlefs's flash read to
+`src/sys/lfs_read_bounce.cpp`); the engine-1 envs are unchanged.
 
 - `tools/engine/engine1_only.txt` lists the engine-1 sources (the old seam and glue, and the
   library sources behind the old-engine headers); `tools/engine_filter.py` drops them from an

@@ -229,14 +229,16 @@ class IniTests(unittest.TestCase):
         return int(self.ini.get("engine_default", "custom_nimbus_engine"))
 
     def test_the_six_e2_envs_build_engine_2_on_their_twins(self):
-        # The twin's own flags (custom_base_flags) plus the define: the same in either position of
-        # [engine_default] (lane E2-Z4: the plain twin's build_flags carry the define after RB-FLIP).
+        # The twin's own flags (custom_base_flags) plus the engine's, written out: the define and the wrap of
+        # littlefs's flash read (lane E2-LAT2). The same in either position of [engine_default] (lane
+        # E2-Z4: the plain twin's build_flags carry the engine's flags after RB-FLIP).
+        engine_flags = ["-DNIMBUS_ENGINE=2", "-Wl,--wrap=littlefs_esp_part_read"]
         for env, twin in E2_ENVS.items():
             self.assertEqual(self.ini.engine(env), 2, env)
             self.assertIn("-DNIMBUS_ENGINE=2", self.ini.get("env:" + env, "build_flags").split(), env)
             self.assertEqual(self.ini.get("env:" + env, "extends").strip(), "env:" + twin)
             twin_flags = self.ini.get("env:" + twin, "custom_base_flags").split()
-            self.assertEqual(self.ini.get("env:" + env, "build_flags").split(), twin_flags + ["-DNIMBUS_ENGINE=2"])
+            self.assertEqual(self.ini.get("env:" + env, "build_flags").split(), twin_flags + engine_flags)
             self.assertEqual(self.ini.engine(twin), self.default_engine(), twin)
 
     def test_every_other_device_env_is_engine_1_or_follows_the_switch(self):

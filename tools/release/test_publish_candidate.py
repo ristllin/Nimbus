@@ -340,6 +340,9 @@ def test_an_env_of_another_board_is_refused(env):
         "build_src_filter = +<*>",
         "build_unflags =",
         "build_flags = ${env:esp32s3-cyd.build_flags} -DNIMBUS_ENGINE=2 -D BOARD_HAS_PSRAM=0",
+        # the engine's own wrap is part of the engine, by its exact name; another one is another build
+        "build_flags = ${env:esp32s3-cyd.build_flags} -DNIMBUS_ENGINE=2 -Wl,--wrap=malloc",
+        "build_flags = ${env:esp32s3-cyd.build_flags} -DNIMBUS_ENGINE=2 -Wl,--wrap=littlefs_esp_part_read2",
     ],
 )
 def test_any_option_but_the_engine_differing_is_another_build(tmp_path, extra):

@@ -73,9 +73,10 @@ ROW_KEYS = {"type", "env", "image", "webflash"}
 CAND_ROW_KEYS = {"type", "env"}
 CAND_KEYS = {"tag", "variants", "hold_line"}
 # A candidate env must build exactly what its type's stable env builds except the engine: every
-# resolved platformio.ini option equal, but for these two (and -DNIMBUS_ENGINE in build_flags).
+# resolved platformio.ini option equal, but for these two and, in build_flags, [engine2] engine_flags:
+# the define and the linker's wrap, each by its exact name, so any other difference is refused.
 ENGINE_ONLY_OPTIONS = {"extends", "custom_nimbus_engine"}
-ENGINE_FLAG = re.compile(r"-DNIMBUS_ENGINE=\S*")
+ENGINE_FLAG = re.compile(r"-DNIMBUS_ENGINE=\S*|-Wl,--wrap=littlefs_esp_part_read(?!\S)")
 
 
 class Refused(Exception):
