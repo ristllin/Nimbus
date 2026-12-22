@@ -39,13 +39,13 @@ namespace agent { namespace store { bool tlsVerify(); } }
 extern const uint8_t _nimbusCrtBundleStart[] asm("_binary_x509_crt_bundle_start");
 extern const uint8_t _nimbusCrtBundleEnd[]   asm("_binary_x509_crt_bundle_end");
 
+// Every client is told through these two (nimbus::net::setTrust says why it takes more than the core's own call).
+inline void tlsCheckAlways(WiFiClientSecure& c) {
+  nimbus::net::setTrust(c, true, _nimbusCrtBundleStart, (size_t)(_nimbusCrtBundleEnd - _nimbusCrtBundleStart));
+}
 inline void tlsSetup(WiFiClientSecure& c) {
-  if (agent::store::tlsVerify()) {
-    c.setCACertBundle(_nimbusCrtBundleStart,
-                      (size_t)(_nimbusCrtBundleEnd - _nimbusCrtBundleStart));
-  } else {
-    c.setInsecure();
-  }
+  nimbus::net::setTrust(c, agent::store::tlsVerify(), _nimbusCrtBundleStart,
+                        (size_t)(_nimbusCrtBundleEnd - _nimbusCrtBundleStart));
 }
 
 // Ported verbatim from Nuage-Solide src/net_util.h (Head Orchestrator v2).

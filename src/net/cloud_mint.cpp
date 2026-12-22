@@ -134,8 +134,7 @@ static void runOne() {
     // against the embedded CA bundle, exactly like relayTlsSetup(): never
     // tlsSetup(), whose owner tlsVerify escape hatch would send the credential over
     // an unvalidated connection.
-    client.setCACertBundle(_nimbusCrtBundleStart,
-                           (size_t)(_nimbusCrtBundleEnd - _nimbusCrtBundleStart));
+    tlsCheckAlways(client);
     client.setHandshakeTimeout(12);
     client.setConnectionTimeout(15000);
     if (connectHost(client, host.c_str(), 443)) {

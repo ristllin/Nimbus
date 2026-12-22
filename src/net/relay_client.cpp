@@ -201,8 +201,7 @@ void fillMask(uint8_t m[4]) {
 // here: the relay is the security boundary. (Cloudflare-fronted, so a specific SPKI
 // pin is a documented follow-up; bundle-root is the MVP win.)
 void relayTlsSetup(WiFiClientSecure& c) {
-  c.setCACertBundle(_nimbusCrtBundleStart,
-                    (size_t)(_nimbusCrtBundleEnd - _nimbusCrtBundleStart));
+  tlsCheckAlways(c);
   c.setTimeout(kConnectTimeoutMs / 1000);
 }
 

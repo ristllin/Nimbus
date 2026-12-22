@@ -1,4 +1,5 @@
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <type_traits>
 
@@ -21,8 +22,8 @@
 // connectSecure dials connect(ip, port, host, nullptr, nullptr, nullptr), the one overload
 // that carries the name. The three null pointers are the CA certificate, the client
 // certificate and its key, which is what the address overloads passed: they forward the
-// members _CA_cert, _cert and _private_key, and the firmware sets none of them. It calls
-// only setCACertBundle or setInsecure, and start_ssl_client reads those two modes from the
+// members _CA_cert, _cert and _private_key, and the firmware leaves all three empty. It says whom
+// a client believes through setTrust below alone, and start_ssl_client reads that from the
 // members _use_ca_bundle and _use_insecure (ssl_client.cpp:203-227), so both modes stay as
 // the caller set them. The PSK form (:110-113) needs setPreSharedKey, which the firmware
 // never calls. A timeout goes through setConnectionTimeout, which is all
@@ -41,6 +42,21 @@ constexpr int32_t kKeepTimeout = -1;   // dial with the timeout the client alrea
 // SNI defect.
 template <class T>
 struct can_carry_tls : std::false_type {};
+
+// Whom a client believes: the servers the certificate bundle vouches for, or anybody. The one place that says it to a
+// client (review K1 of lane E2-TLS1). In arduino-esp32 3.3.9 setInsecure leaves a mark in the client that
+// setCACertBundle does not take back, and start_ssl_client asks for that mark first (NetworkClientSecure.cpp:335, :347;
+// ssl_client.cpp:203): a client that lives longer than one connection, the Telegram poll's, stayed unchecked until a
+// restart once the check had been off, whatever the setting said. setCACert is what clears the mark.
+template <class Secure>
+void setTrust(Secure& c, bool check, const uint8_t* bundle, size_t bundleSize) {
+  if (!check) {
+    c.setInsecure();
+    return;
+  }
+  c.setCACert(nullptr);
+  c.setCACertBundle(bundle, bundleSize);
+}
 
 // A TLS dial by name. A dial with no name is refused before any lookup: it could only
 // reach the peer by address.

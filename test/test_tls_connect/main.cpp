@@ -2,6 +2,9 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -61,7 +64,7 @@ struct Dial {
 };
 
 // NetworkClientSecure's overload set. The members are what the firmware leaves them: tlsSetup()
-// and relayTlsSetup() call only setCACertBundle or setInsecure, so the CA, certificate, key and
+// and relayTlsSetup() call only setTrust (tls_connect.h), so the CA, certificate, key and
 // PSK members stay NULL. The peer is a CDN front end with a certificate for `peerHost`: it
 // completes a handshake whose name is that host and refuses any other (an address string, the
 // wrong name).
@@ -210,6 +213,64 @@ void test_a_secure_dial_keeps_the_clients_verification_mode() {
     TEST_ASSERT_FALSE_MESSAGE(c.dials[0].keyArg, host);
     TEST_ASSERT_EQUAL_INT(0, c.pskDials);
   }
+}
+
+// ---- whom a client believes (review K1 of lane E2-TLS1) ---------------------------------------
+// The core's client as far as trust goes: its members and what each call does to them (NetworkClientSecure.cpp:329-357),
+// and what a dial then asks for (ssl_client.cpp:127 and :203-227, in that order). stop() touches none of them.
+struct FakeTrust {
+  const char* caCert = nullptr;
+  bool useInsecure = false, useBundle = false;
+  void setInsecure() { caCert = nullptr, useInsecure = true; }
+  void setCACert(const char* root) { caCert = root, useInsecure = false; }
+  void setCACertBundle(const uint8_t* bundle, size_t size) { useBundle = bundle != nullptr && size > 0; }
+  enum Asked { NoDial, VerifyNone, VerifyRequiredByOwnRoot, VerifyRequiredByBundle };
+  Asked dial() const {
+    if (!caCert && !useInsecure && !useBundle) return NoDial;
+    if (useInsecure) return VerifyNone;
+    return caCert ? VerifyRequiredByOwnRoot : VerifyRequiredByBundle;
+  }
+};
+
+// One client through every order of the setting: each dial asks for what the setting says at that dial. Red before: once
+// off, for ever off, while the page showed the check as on and the poll's request carried the bot's token.
+void test_a_client_that_lives_on_follows_the_setting_both_ways() {
+  const uint8_t bundle[4] = {1};
+  for (unsigned order = 0; order < 64; ++order) {
+    FakeTrust c;
+    for (int i = 0; i < 6; ++i) {
+      const bool check = (order >> i) & 1u;
+      nimbus::net::setTrust(c, check, bundle, sizeof bundle);
+      TEST_ASSERT_EQUAL_INT(check ? FakeTrust::VerifyRequiredByBundle : FakeTrust::VerifyNone, c.dial());
+    }
+  }
+}
+
+std::string slurp(const std::string& path) {
+  std::ifstream in(path, std::ios::binary);
+  std::stringstream ss;
+  ss << in.rdbuf();
+  return ss.str();
+}
+
+// No client of the firmware is told in another way: the core's calls stand in setTrust alone, so an object that lives
+// longer than one dial (the Telegram poll's, the cloud link's) cannot be left half switched.
+void test_nobody_tells_a_client_whom_to_believe_but_set_trust() {
+  int files = 0;
+  for (const char* root : {"src", "lib/core", "lib/harness"})
+    for (const auto& e : std::filesystem::recursive_directory_iterator(root)) {
+      const std::string path = e.path().string(), ext = e.path().extension().string();
+      if ((ext != ".cpp" && ext != ".h") || path.find("net/tls_connect.h") != std::string::npos) continue;
+      ++files;
+      const std::string text = slurp(path);
+      for (const char* call : {".setInsecure(", "->setInsecure(", ".setCACertBundle(", "->setCACertBundle(", ".setCACert(",
+                               "->setCACert(", "setPreSharedKey("})
+        TEST_ASSERT_TRUE_MESSAGE(text.find(call) == std::string::npos, (path + ": " + call).c_str());
+    }
+  TEST_ASSERT_TRUE(files > 300);
+  const std::string net = slurp("src/sys/net_util.h");
+  TEST_ASSERT_TRUE(net.find("nimbus::net::setTrust(c, agent::store::tlsVerify(),") != std::string::npos);
+  TEST_ASSERT_TRUE(net.find("nimbus::net::setTrust(c, true,") != std::string::npos);
 }
 
 // A timeout given to the seam is the one the socket and the reads run with, as
@@ -395,6 +456,8 @@ int main(int, char**) {
   RUN_TEST(test_an_address_dial_names_the_address_and_the_peer_refuses_it);
   RUN_TEST(test_every_secure_dial_names_its_host_for_sni_and_the_name_check);
   RUN_TEST(test_a_secure_dial_keeps_the_clients_verification_mode);
+  RUN_TEST(test_a_client_that_lives_on_follows_the_setting_both_ways);
+  RUN_TEST(test_nobody_tells_a_client_whom_to_believe_but_set_trust);
   RUN_TEST(test_the_timeout_reaches_the_socket_and_none_keeps_the_clients);
   RUN_TEST(test_the_name_is_resolved_once_outside_connect);
   RUN_TEST(test_a_failed_lookup_never_dials);

@@ -410,6 +410,10 @@ outside it and validate unconditionally: the cloud relay, described next, and th
 cloud key-mint POST (`src/net/cloud_mint.cpp`), which carries the device pairing
 credential.
 
+The setting counts from the next connection, in both directions, also for the one client object that lives
+on from connection to connection (the Telegram poll's). Up to v6.2.0 that one stayed unchecked until a
+restart once the setting had been off (`nimbus::net::setTrust`, `test/test_tls_connect`).
+
 **Escape hatch:** clearing the "Validate provider TLS certificates" checkbox on the Assistant tab
 (`POST /api/orch` with `tlsVerify=0`, surfaced in `/api/state`, backed by `store::setTlsVerify(false)`)
 falls back to `setInsecure()` - for a
