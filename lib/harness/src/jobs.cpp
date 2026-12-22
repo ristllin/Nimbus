@@ -190,6 +190,7 @@ JobEngine::JobEngine(Deps d, Tuning t)
 }
 
 void JobEngine::deliver(const std::string& chatId, const std::string& text) {
+  if (accessEnded(chatId)) return hlog::logf("orchestrator: a line for a chat with no access dropped (%.24s)", chatId.c_str());
   if (d_.deliver) d_.deliver(chatId, text);
 }
 void JobEngine::deliverAccount(const std::string& chatId, const std::string& ownersWords, bool stopped) {
@@ -1835,6 +1836,7 @@ int JobEngine::pump() {
   reapDone();     // collapse any delivered sub-agent arcs whose grace has elapsed
   stopFrozenHelpers();   // lane QW4 (CUM-778): a spend freeze stops paid helpers
   serviceStopList();     // lane QW4 (CUM-774): helpers whose stop is not yet confirmed
+  dropEnded();
 
   // Synthesis fires only when ALL spawned work has drained (owner design,
   // 2026-08-10, superseding R5b's per-completion synthesis): "if you spin 50
@@ -2440,6 +2442,29 @@ bool JobEngine::cancelQueued(const std::string& chatId, const std::string& name)
   }
   return false;
 }
+
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// Asked when something is about to go: a queued start, or the parked results once no job runs and nothing holds them.
+void JobEngine::dropEnded() {
+  if (!d_.accessEnded) return;
+  size_t queued = 0, results = 0;
+  for (size_t i = pending_.size(); i-- > 0;) {
+    if (!accessEnded(pending_[i].chatId)) continue;
+    if (LedgerEntry* e = queuedEntry(pending_[i])) e->state = LedgerState::Cancelled, e->atMs = nowMs();
+    pending_.erase(pending_.begin() + (long)i);
+    ++queued;
+  }
+  const bool due = activeCount() == 0 && !(d_.holdReports && d_.holdReports());
+  for (size_t i = due ? fresh_.size() : 0; i-- > 0;) {
+    if (!accessEnded(fresh_[i].chatId)) continue;
+    markReported(fresh_[i].tag);   // never parked again by a restart
+    fresh_.erase(fresh_.begin() + (long)i);
+    ++results;
+  }
+  if (queued || results)
+    hlog::logf("orchestrator: %u result(s) and %u queued start(s) of a chat with no access dropped", (unsigned)results, (unsigned)queued);
+}
+#endif
 
 void JobEngine::markReported(const std::string& tag) {
   if (!d_.reportTurns || !d_.journal || tag.empty()) return;

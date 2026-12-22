@@ -258,15 +258,41 @@ void test_sml2_a_withheld_note_finished_later_gets_no_row() {
     }
 }
 
-// The device's side (Arduino only): its recorder, the binding it is given to, and one row for a helper's line.
-void test_sml2_the_device_writes_one_row_a_message() {
+std::string deviceSource(const char* path) {
   std::string src;
-  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+  if (FILE* fp = std::fopen(path, "rb")) {
     char buf[4096];
     size_t n = 0;
     while ((n = std::fread(buf, 1, sizeof buf, fp)) > 0) src.append(buf, n);
     std::fclose(fp);
   }
+  return src;
+}
+
+// Lane E2-SML2 (review W2): a chat that is removed or revoked is owed no held note, sent or not, and none after a restart.
+void test_sml2_a_removed_chats_outbox_is_emptied() {
+  Shown s("2002", false);
+  for (const plain::HeldState st : {plain::HeldState::Ready, plain::HeldState::Sent}) {
+    plain::HeldNote n = noteOf(s, kWords, "", st);
+    n.id += st == plain::HeldState::Sent ? "-sent" : "-ready";
+    TEST_ASSERT_TRUE(s.dev.held.put(n).ok());
+  }
+  TEST_ASSERT_EQUAL(2, (int)s.dev.held.dropAll());
+  TEST_ASSERT_EQUAL(0, (int)s.dev.held.dropAll());
+  TEST_ASSERT_TRUE(s.dev.held.load().ok());   // as stored
+  TEST_ASSERT_TRUE(s.dev.held.notes().empty());
+  // The device's side: asked before the chat is booted, and by the job engine.
+  const std::string src = deviceSource("src/agent/orchestrator_plain.cpp");
+  const std::string drain = src.substr(src.find("void drainOutboxes() {"));
+  const size_t ended = drain.find("if (owedNothing(h)) continue;"), boots = drain.find("chatFor(chat, roleOfChat(chat))");
+  TEST_ASSERT_TRUE(ended != std::string::npos && ended < boots);
+  TEST_ASSERT_TRUE(src.find("  if (!accessEnded(String(h.chatId.c_str()))) return false;\n  if (const size_t n = h.store->dropAll())") != std::string::npos);
+  TEST_ASSERT_TRUE(src.find("d.accessEnded = [](const std::string& chat) { return accessEnded(String(chat.c_str())); };") != std::string::npos);
+}
+
+// The device's side (Arduino only): its recorder, the binding it is given to, and one row for a helper's line.
+void test_sml2_the_device_writes_one_row_a_message() {
+  const std::string src = deviceSource("src/agent/orchestrator_plain.cpp");
   TEST_ASSERT_TRUE(has(src, "if (plain::fireRowThere(noticeRows(chat), id)) return;"));
   TEST_ASSERT_TRUE(has(src, "String(plain::fireRowTags(id).c_str()));"));
   TEST_ASSERT_TRUE(has(src, "d.recordFire = recordFireRow;"));

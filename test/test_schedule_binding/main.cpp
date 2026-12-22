@@ -1173,6 +1173,7 @@ int main(int, char**) {
   RUN_TEST(test_sml2_a_restart_between_the_send_and_the_append_shows_the_note_once);
   RUN_TEST(test_sml2_the_row_is_the_text_as_it_left_and_reaches_no_model);
   RUN_TEST(test_sml2_a_withheld_note_finished_later_gets_no_row);
+  RUN_TEST(test_sml2_a_removed_chats_outbox_is_emptied);
   RUN_TEST(test_sml2_the_device_writes_one_row_a_message);
   return UNITY_END();
 }

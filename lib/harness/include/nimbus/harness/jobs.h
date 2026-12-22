@@ -265,6 +265,11 @@ class JobEngine {
     // Lane E2-FIX610 (ruling 429; engine 2, null on engine 1: every chat): the chat is the owner's own. Any other is told
     // that a helper did not start or was stopped, never the state of a key, a credit or a limit.
     std::function<bool(const std::string& chatId)> ownerChat;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    // Lane E2-SML2 (review W2): has this chat lost its access (removed or revoked) since its sub-agent started? What it is
+    // owed is dropped: no report turn is paid for it, no line sent to it, nothing it queued started. Null: never.
+    std::function<bool(const std::string& chatId)> accessEnded;
+#endif
 
     // Synthesis stays device-side (it runs a full consolidation turn); the
     // engine owns only the coalesce/fallback clock that triggers it.
@@ -667,9 +672,14 @@ class JobEngine {
   void deliverAccount(const std::string& chatId, const std::string& ownersWords, bool stopped = false);
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
   bool ownersChat(const std::string& chatId) const { return !d_.ownerChat || d_.ownerChat(chatId); }
+  bool accessEnded(const std::string& chatId) const { return d_.accessEnded && d_.accessEnded(chatId); }
+  void dropEnded();   // the parked results and queued starts of the chats with no access (Deps::accessEnded)
 #else   // the earlier engine: every chat reads the reason
   template <class Chat>
   static constexpr bool ownersChat(const Chat&) { return true; }
+  template <class Chat>
+  static constexpr bool accessEnded(const Chat&) { return false; }
+  void dropEnded() {}
 #endif
   // Lane E2-SML2: `why` as the assistant of `chatId` may read it (the refusal note, the ledger): whole in the owner's
   // chats; in any other "unknown error" and that it is not to be started again unasked (`other` holds that text). A

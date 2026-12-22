@@ -375,6 +375,14 @@ void loadTenants() {
   readTenants();
 }
 
+bool accessEnded(const String& chatId) {
+  if (!chatId.length() || chatId == "web" || chatId == "serial" || chatId == "voice") return false;
+  TenantLock lk;
+  needTenants();
+  nimbus::orch::people::State s;
+  return peopleNow(s) && g_tenantsRead && nimbus::orch::people::roleOf(s, chatId.c_str()) == nimbus::orch::Role::Unknown;
+}
+
 std::string ownerToFix() {
   TenantLock lk;
   needTenants();

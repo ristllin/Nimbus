@@ -158,6 +158,9 @@ void loadTenants();
 // in one step, stored together or not at all. False: refused, `words` says why. True with a save that failed: the
 // caller's SaveScope answers 507. `words` else: what the page tells the person ("" nothing).
 bool changePeople(nimbus::orch::people::Act act, const std::string& id, nimbus::orch::Role role, std::string& words);
+// Was this chat removed or revoked? False while either store cannot be read, and for the device's own chats: what it is
+// owed is then neither lost nor sent for that.
+bool accessEnded(const String& chatId);
 std::string ownerToFix();   // the chat the page offers to make the owner ("" all is well)
 #endif
 void persistTenants();

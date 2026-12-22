@@ -191,6 +191,8 @@ class HeldStore {
   bool wasDelivered(const HeldNote& n) const;
   // Drop the notes past their expiry that were never sent (true when one was dropped).
   bool dropExpired(uint64_t now);
+  // Lane E2-SML2 (review W2): drop them all, sent or not: their chat lost its access. How many went.
+  size_t dropAll();
   const std::vector<HeldNote>& notes() const { return notes_; }
   const HeldNote* find(const std::string& id) const;
 

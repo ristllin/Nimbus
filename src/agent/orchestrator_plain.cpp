@@ -2957,6 +2957,14 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   return out;
 }
 
+// E2-SML2 (review W2): a chat that was removed or revoked is owed nothing: its notes hold the owner's data.
+bool owedNothing(HeldSlot& h) {
+  if (!accessEnded(String(h.chatId.c_str()))) return false;
+  if (const size_t n = h.store->dropAll())
+    alogf("e2: outbox %s: %u held note(s) of a chat with no access dropped", h.chatId.c_str(), (unsigned)n);
+  return true;
+}
+
 // The outboxes' due work (a quiet-hours note once they end), one note a pass, every 30 s.
 void drainOutboxes() {
   static uint32_t last = 0;
@@ -2967,6 +2975,7 @@ void drainOutboxes() {
   const plain::QuietHours quiet = quietNow();
   const bool quietNowFlag = plain::inQuiet(quiet, now, tzNow());
   for (HeldSlot& h : s_held) {
+    if (owedNothing(h)) continue;
     // Only an outbox with work due boots its chat (a held note in quiet hours never moves the resident chat).
     bool due = false;
     for (const plain::HeldNote& n : h.store->notes())
@@ -3223,6 +3232,7 @@ void jobFileDeps(JobEngine::Deps& d) {
 JobEngine::Deps buildJobDeps() {
   JobEngine::Deps d;
   d.ownerChat = [](const std::string& chat) { return limitChatOf(chat).owner; };   // E2-FIX610: whose key and limits
+  d.accessEnded = [](const std::string& chat) { return accessEnded(String(chat.c_str())); };   // E2-SML2 (review W2)
   d.principalFor = chatPrincipal;
   d.platform.nowMs = [] { return (uint32_t)millis(); };
   d.platform.freeHeap = [] { return (uint32_t)ESP.getFreeHeap(); };

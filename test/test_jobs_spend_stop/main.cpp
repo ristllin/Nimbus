@@ -85,6 +85,7 @@ struct Rig {
   struct Usage { std::string backend; uint32_t in; };
   std::vector<Usage> usage;
   std::set<std::string> keyless;     // the providers with no key of their own
+  std::set<std::string> ended;       // E2-SML2: the chats that lost their access (Deps::accessEnded)
   std::string connectorOn;           // the provider a spawn's skill needs, as a connector the chat may use ("": none)
   std::function<std::string(const std::string&)> choices;   // a provider's model list
   std::unique_ptr<JobEngine> eng;
@@ -113,6 +114,7 @@ struct Rig {
       return orch::principalForRole(c, connectorOn.empty() ? orch::Role::User : orch::Role::Admin);
     };
     if (engine2) d.ownerChat = [](const std::string& c) { return agent::plain::chatOnDevice(c, "1001").owner; };
+    if (engine2) d.accessEnded = [this](const std::string& c) { return ended.count(c) > 0; };
     d.subModel = [](const std::string& p) { return "sub-" + p; };
     d.modelIsValid = [this](const std::string&, const std::string&) { return !choices; };
     d.modelChoices = [this](const std::string& p) { return choices ? choices(p) : std::string(); };
@@ -603,6 +605,27 @@ static void test_fix610_a_helper_refusal_names_no_account_outside_the_owners_cha
   }
 }
 
+// E2-SML2 (review W2): a chat that was removed or revoked is told nothing any more, whatever ends its helper.
+static void test_sml2_no_line_goes_to_a_chat_with_no_access() {
+  for (const Way& w : refusalWays()) {
+    unpauseAll();
+    Rig r(true);
+    r.ended = {"2002"};
+    w.go(r, "2002");
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)r.delivered.size(), w.name);
+  }
+  for (const bool ended : {true, false}) {   // removed while its helper runs, and the limit stops it
+    unpauseAll();
+    Rig r(true);
+    r.spawn("openai", "2002");
+    if (ended) r.ended = {"2002"};
+    orch::providerPark().pause(orch::kPauseAllProviders, orch::kPauseSpendCeiling);
+    r.at(r.plat.ms + 6000);
+    TEST_ASSERT_EQUAL(1, r.openai.cancels);
+    TEST_ASSERT_EQUAL(ended ? 0 : 1, (int)r.delivered.size());
+  }
+}
+
 // E2-SML2: what the ASSISTANT reads of a helper that did not start. In a chat that is not the owner's: nothing of his
 // accounts, and that it is not to be started again unasked. What is no account of his (no task, a full queue, a run at its
 // caps, his own connector, a helper that may have run) every chat reads whole, so its assistant can do something about it.
@@ -669,6 +692,7 @@ int main(int, char**) {
   RUN_TEST(test_a_stop_that_cannot_be_saved_is_counted_at_once);
   RUN_TEST(test_the_stopped_message_names_what_paused_them);
   RUN_TEST(test_fix610_a_helper_refusal_names_no_account_outside_the_owners_chats);
+  RUN_TEST(test_sml2_no_line_goes_to_a_chat_with_no_access);
   RUN_TEST(test_sml2_a_refused_starts_note_is_whole_unless_it_is_the_owners_account);
   return UNITY_END();
 }

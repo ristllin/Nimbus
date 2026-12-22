@@ -368,6 +368,14 @@ bool HeldStore::wasDelivered(const HeldNote& n) const {
   return std::any_of(keys_.begin(), keys_.end(), [&](const Delivered& d) { return d.key == k && d.at >= n.at; });
 }
 
+size_t HeldStore::dropAll() {
+  const size_t n = notes_.size();
+  if (!n) return 0;
+  notes_.clear();
+  (void)save();
+  return n;
+}
+
 bool HeldStore::dropExpired(uint64_t now) {
   const size_t before = notes_.size();
   notes_.erase(std::remove_if(notes_.begin(), notes_.end(),

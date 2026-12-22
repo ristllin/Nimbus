@@ -150,6 +150,7 @@ struct Kept {
   std::vector<orch::EpisodicMessage> rows;         // the chat's day stream, newest first
   std::map<std::string, std::string> skills;       // approved spawn skills: id -> capsule
   bool othersChat = false;                         // E2-SML2: the chat is not the owner's (JobEngine::Deps::ownerChat)
+  std::set<std::string> ended;                     // E2-SML2: chats that lost their access (JobEngine::Deps::accessEnded)
 };
 
 // A restart inside a report turn's tail (after its answer was stored).
@@ -175,6 +176,7 @@ struct Device {
     j.journal = &journal;
     j.principalFor = [](const std::string& c) { return orch::principalForRole(c, orch::Role::Admin); };
     if (kept.othersChat) j.ownerChat = [](const std::string&) { return false; };
+    j.accessEnded = [this](const std::string& c) { return kept.ended.count(c) > 0; };
     j.deliver = [this](const std::string& c, const std::string& t) { delivered.push_back(c + "|" + t); };
     j.subPriority = [this] { return kept.priority; };
     j.providerHasKey = [this](const std::string& p) { return kept.keys.count(p) > 0; };
@@ -236,7 +238,6 @@ struct Device {
   void runReports(const std::string& chat) {
     int ran = 0;
       (void)plain::deliverReports(*jobs, chat, [this](const std::string& c, const std::string& note) {
-        (void)c;
         if (busyReports) return plain::Status::fail(tx::Err::Busy, "test.reportTurn.busy");
         if (quiet && !kept.hostedHold && !journal.unreportedNearFull())   // the device's reportTurnIn gate (E2-Z53)
           return plain::Status::fail(tx::Err::Busy, "test.reportTurn.quiet");
@@ -247,6 +248,7 @@ struct Device {
         inTurn = reportTurn = true;   // the device's reportTurnIn: s_inTurn, s_reportTurn and its artifacts
         artifacts = jobs->takenSaved();
         ++reportTurns;
+        reportChats.push_back(c);
         const plain::Status st = binding->turn(m, report);
         inTurn = reportTurn = false;
         if (cutAfterReport) throw ReportCut{};   // E2-REP6: a restart before deliverReports marks it reported
@@ -255,6 +257,7 @@ struct Device {
       reportsRun += ran;
   }
   bool quiet = false;   // quiet hours (orchestrator_plain.cpp quietNow): reports wait (E2-Z38)
+  std::vector<std::string> reportChats;   // whose report turns ran
   bool busyReports = false;   // E2-Z53: the report turn answers Busy (a paused or held head)
 
   plain::Status boot() {
@@ -1065,6 +1068,60 @@ static void test_sml2_a_helpers_account_reason_stays_with_the_owner() {
   orch::providerPark().clear();
 }
 
+// Lane E2-SML2 (review W2): a chat that is removed or revoked while its sub-agent runs is owed nothing more: no paid report
+// turn, no raw results, no line, no queued start, none of it after a restart. The owner's own results go out as before.
+static std::unique_ptr<Device> started(Kept& kept) {
+  std::unique_ptr<Device> dev(new Device(kept));
+  TEST_ASSERT_TRUE(dev->boot().ok());
+  for (int k = 0; k < 4; ++k) dev->model.push(sp::say("Reported."));
+  return dev;
+}
+static int toldChat(const Device& dev, const std::string& chat) {   // its lines, and the report turns run for it
+  const auto line = [&](const std::string& d) { return d.compare(0, chat.size() + 1, chat + "|") == 0; };
+  return (int)(std::count_if(dev.delivered.begin(), dev.delivered.end(), line) +
+               std::count(dev.reportChats.begin(), dev.reportChats.end(), chat));
+}
+static void test_sml2_a_removed_chat_gets_nothing_it_was_owed() {
+  enum class Way { Done, Failed, HeadStuck, Restart, Queued };
+  for (const Way way : {Way::Done, Way::Failed, Way::HeadStuck, Way::Restart, Way::Queued})
+    for (const bool ends : {true, false}) {   // false: the same with its access kept, so the test sees what it means
+      const std::string what = "way " + std::to_string((int)way) + (ends ? ", removed" : ", still allowed");
+      orch::providerPark().clear();
+      Kept kept;
+      kept.adapter.pollScript = {way == Way::Failed ? agent::JobState::Error : agent::JobState::Done};
+      kept.adapter.doneReply = "the owner's calendar";
+      std::unique_ptr<Device> dev = started(kept);
+      if (way == Way::Queued) {
+        orch::Spawn s;
+        s.name = "scan", s.task = "scan the calendar";
+        dev->jobs->enqueueSpawn(s, "2002");
+      } else {
+        TEST_ASSERT_TRUE(dev->callAs("2002", orch::Role::User, "agent_start", R"({"name":"scan","task":"scan the calendar"})").success);
+      }
+      dev->busyReports = way == Way::HeadStuck;
+      dev->quiet = way != Way::HeadStuck;   // its result waits for the end of the quiet hours, or for the head
+      if (way != Way::Queued) dev->pumps(2);   // it ends, its result waits
+      if (ends) kept.ended.insert("2002");
+      if (way == Way::Restart) dev = started(kept);
+      dev->quiet = false;
+      dev->pumps(12);   // past the minute after which raw results go out
+      TEST_ASSERT_EQUAL_MESSAGE(ends ? 0 : 1, toldChat(*dev, "2002"), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(way == Way::Queued && ends ? 0 : 1, (int)kept.adapter.dispatched.size(), what.c_str());
+      // The owner's own helper, after all that.
+      const size_t mine = dev->reportChats.size();
+      TEST_ASSERT_TRUE(dev->call("agent_start", R"({"name":"mine","task":"look at the news"})").success);
+      dev->busyReports = false;
+      dev->pumps(4);
+      TEST_ASSERT_EQUAL_MESSAGE(mine + 1, dev->reportChats.size(), what.c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(kChat, dev->reportChats.back().c_str(), what.c_str());
+      if (!ends) continue;
+      kept.ended.clear();   // allowed again, and the device starts again: what was dropped stays dropped
+      dev = started(kept);
+      dev->pumps(12);
+      TEST_ASSERT_EQUAL_MESSAGE(0, toldChat(*dev, "2002"), what.c_str());
+    }
+}
+
 // The words for the assistant stand beside a failed helper's text: when no report turn can run (the head is held), the
 // device sends the raw text to the person, and he reads that it failed, never an order meant for the assistant.
 static void test_sml2_the_raw_report_of_a_failed_helper_holds_no_order_to_the_assistant() {
@@ -1346,6 +1403,7 @@ int main(int, char**) {
   RUN_TEST(test_sml2_a_helpers_account_reason_stays_with_the_owner);
   RUN_TEST(test_sml2_a_moved_or_restarted_helper_tells_other_chats_no_cause);
   RUN_TEST(test_sml2_the_raw_report_of_a_failed_helper_holds_no_order_to_the_assistant);
+  RUN_TEST(test_sml2_a_removed_chat_gets_nothing_it_was_owed);
   RUN_TEST(test_the_lan_lists_no_job_and_stops_none);
   RUN_TEST(test_a_report_during_a_turn_is_kept_not_lost);
   RUN_TEST(test_a_job_open_at_restart_reports_after_it);
