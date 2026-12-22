@@ -22,6 +22,7 @@
 
 #include <ArduinoJson.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -861,6 +862,69 @@ static void test_per_person_scoping_class() {
   TEST_MESSAGE(("property: " + std::to_string(checked) + " (tool, caller, file state) cells match the rule table").c_str());
 }
 
+std::string sourceOf(const char* path) {
+  std::string out;
+  FILE* f = std::fopen(path, "rb");
+  TEST_ASSERT_NOT_NULL_MESSAGE(f, path);
+  char buf[4096];
+  for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) out.append(buf, n);
+  std::fclose(f);
+  return out;
+}
+
+// Lane E2-SML3: whose files a request names under "Recent files". Every caller gets his own and the shared ones he may
+// read, the owner too: his request named a member's photos and the model spoke of them as this chat's. list_files still
+// shows him all of them. Both hosts take the list from this one function.
+static void test_the_recent_files_are_the_persons_own() {
+  Rig rig;
+  struct Stored {
+    const char *project, *name, *owner;
+    bool shared;
+  };
+  for (const Stored& f : {Stored{"chat", "before-owners.jpg", "", false}, Stored{"notes", "boat.md", "owner", false},
+                          Stored{"chat", "anna-1.jpg", "chat:2002", false}, Stored{"notes", "anna-list.md", "chat:2002", true},
+                          Stored{"chat", "ben-1.jpg", "chat:3003", false}}) {
+    FileEntry e;
+    e.project = f.project;
+    e.name = f.name;
+    e.owner = f.owner;
+    e.shared = f.shared;
+    e.bytes = 10;
+    e.createdAt = 1794916800 + rig.io.store.count();
+    std::string err;
+    TEST_ASSERT_TRUE_MESSAGE(rig.io.store.add(e, err), err.c_str());
+  }
+  struct Case {
+    Principal who;
+    const char* paths;
+  };
+  const char* const owners = "chat/before-owners.jpg notes/anna-list.md notes/boat.md ";
+  for (const Case& c : {Case{kOwner, owners}, Case{principalForRole("1002", Role::Admin), owners},
+                        Case{kMemberA, "chat/anna-1.jpg notes/anna-list.md "},
+                        Case{kMemberB, "chat/ben-1.jpg notes/anna-list.md "}, Case{kNobody, ""}}) {
+    std::vector<nimbus::orch::tx::RecentFile> files;
+    recentFilesOf(rig.io.store, c.who, files);
+    std::vector<std::string> paths;
+    for (const auto& f : files) {
+      paths.push_back(f.path);
+      TEST_ASSERT_TRUE(f.lastWrite >= 1794916800);
+    }
+    std::sort(paths.begin(), paths.end());
+    std::string all;
+    for (const std::string& p : paths) all += p + " ";
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.paths, all.c_str(), c.who.ns.c_str());
+  }
+  const ToolResult every = rig.call("list_files", "{}");
+  for (const char* p : {"chat/anna-1.jpg", "chat/ben-1.jpg", "chat/before-owners.jpg"})
+    TEST_ASSERT_TRUE_MESSAGE(every.output.find(p) != std::string::npos, p);
+  for (const auto& host : {std::make_pair("src/agent/files_subsystem.cpp", "bool recentFiles("),
+                           std::make_pair("nimbusd/src/hosted_file_tools.h", " recentFilesFor(")}) {
+    const std::string src = sourceOf(host.first);
+    const size_t at = src.find(host.second), use = src.find("recentFilesOf(", at);
+    TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos && use != std::string::npos && use - at < 400, host.first);
+  }
+}
+
 static void test_quotas_and_room_hold_for_every_write() {
   Principal tight = kMemberA;
   tight.quota.maxBytes = 1000;
@@ -1488,6 +1552,7 @@ int main() {
   RUN_TEST(test_edit_refuses_a_file_that_changed_while_it_was_edited);
   RUN_TEST(test_list_newest_first_with_a_true_remainder);
   RUN_TEST(test_per_person_scoping_class);
+  RUN_TEST(test_the_recent_files_are_the_persons_own);
   RUN_TEST(test_quotas_and_room_hold_for_every_write);
   RUN_TEST(test_a_write_to_a_reserved_path_names_its_owner);
   RUN_TEST(test_skills_read_the_approved_version);

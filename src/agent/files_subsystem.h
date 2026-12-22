@@ -260,8 +260,8 @@ struct ToolsHolds {
   uint32_t n = 0, maxUs = 0, totalUs = 0;
 };
 ToolsHolds toolsHolds(bool reset);
-// EngineDeps::recentFiles for one person (tx::RecentFilesBlock::Source): the files `who` may read, with
-// their last write times. False with no card.
+// EngineDeps::recentFiles for one person (tx::RecentFilesBlock::Source): nimbus::orch::recentFilesOf
+// over the card's index. False with no card.
 bool recentFiles(const nimbus::orch::Principal& who, std::vector<nimbus::orch::tx::RecentFile>& out);
 // Lane E2-FSAFE: is the stored file at `path` (project/name as the tools read it) another person's than
 // `who` (a member's file the owner reads), or (lane E2-REP4) one fetch_url downloaded (FileEntry::outside)?

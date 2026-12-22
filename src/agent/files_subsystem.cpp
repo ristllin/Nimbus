@@ -2672,11 +2672,7 @@ bool recentFiles(const nimbus::orch::Principal& who, std::vector<nimbus::orch::t
   out.clear();
   memory::Lock g;
   if (!available()) return false;
-  const bool shared = who.owner || who.perms().readShared;
-  for (const nimbus::orch::FileEntry* e : g_store.list()) {
-    if (!g_store.readableBy(*e, who.ns, who.owner, shared)) continue;
-    out.push_back({nimbus::orch::plainCopy(e->project) + "/" + nimbus::orch::plainCopy(e->name), e->createdAt});
-  }
+  nimbus::orch::recentFilesOf(g_store, who, out);
   return true;
 }
 

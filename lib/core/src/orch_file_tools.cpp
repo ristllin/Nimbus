@@ -1087,6 +1087,17 @@ std::vector<Listed> visibleFiles(FileStore& s, const Principal& who, const std::
   return out;
 }
 
+}  // namespace
+
+void recentFilesOf(const FileStore& s, const Principal& who, std::vector<tx::RecentFile>& out) {
+  out.clear();
+  for (const FileEntry* e : s.list())
+    if (s.readableBy(*e, who.ns, /*owner=*/false, mayReadShared(who)))
+      out.push_back({plainCopy(e->project) + '/' + plainCopy(e->name), e->createdAt});
+}
+
+namespace {
+
 bool sameFolded(const std::string& a, const std::string& b) { return a.size() == b.size() && startsFolded(a, b); }
 
 }  // namespace

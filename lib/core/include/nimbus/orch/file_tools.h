@@ -10,6 +10,7 @@
 #include "nimbus/orch/file_store.h"      // FileStore - the index, ownership and quotas
 #include "nimbus/orch/path_rules.h"      // StorePath, PathRule - the path rule
 #include "nimbus/orch/tool_registry.h"   // ToolRegistry, ToolResult, Principal
+#include "nimbus/orch/tx/digest.h"       // RecentFile
 
 // file_tools - the engine-2 plain file tools (PRD section 4): read_file, write_file,
 // append_file, edit_file and list_files, and delete_file where the binding can remove (E2-VERB). Each does what its name says:
@@ -208,6 +209,11 @@ class FileTools {
   FileToolsIo& io_;
   FileToolsConfig cfg_;
 };
+
+// The files a request names under "Recent files" (tx::recentFilesList) for `who`: his own and the shared ones he may read,
+// with their write times; the owner's list follows the same rule (lane E2-SML3), or his request would name another
+// person's photos as if they were his. list_files shows him every file.
+void recentFilesOf(const FileStore& s, const Principal& who, std::vector<tx::RecentFile>& out);
 
 // ---- pure rules, exposed for the property tests -------------------------------------
 

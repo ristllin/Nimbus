@@ -245,17 +245,12 @@ class HostedFileTools {
     if (!reg.has(orch::kMoreTool)) agent::plain::registerMore(reg);   // E2-OWN1: with the argument type check
   }
 
-  // EngineDeps::recentFiles for one person: the files that person may read, with their write times.
+  // EngineDeps::recentFiles for one person: orch::recentFilesOf over the store's index.
   orch::tx::RecentFilesBlock::Source recentFilesFor(const orch::Principal& who) {
     return [this, who](std::vector<orch::tx::RecentFile>& out) {
       out.clear();
       std::lock_guard<std::recursive_mutex> g(files_.mutex());
-      orch::FileStore& s = files_.toolsIndex();
-      const bool shared = who.owner || who.perms().readShared;
-      for (const orch::FileEntry* e : s.list()) {
-        if (!s.readableBy(*e, who.ns, who.owner, shared)) continue;
-        out.push_back({orch::plainCopy(e->project) + "/" + orch::plainCopy(e->name), e->createdAt});
-      }
+      orch::recentFilesOf(files_.toolsIndex(), who, out);
       return true;
     };
   }

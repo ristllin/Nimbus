@@ -1586,7 +1586,8 @@ that fit the profile's cap, oldest first). After a restart `loadDigests` reads t
 first and stops at the newest summary (or, with none, at the newest archived digest).
 
 The recent-files list (`recentFilesList`, at most 600 B) is the device's own: path and
-last write, newest first. `RecentFilesBlock` rebuilds it at a cold turn open and at the
+last write, newest first, of the person's own files and the shared ones he may read
+(`recentFilesOf`; the owner's list too: `list_files` shows him every file). `RecentFilesBlock` rebuilds it at a cold turn open and at the
 close of a turn that moved or deleted a file (`changesFileSet`), and keeps it byte for
 byte otherwise. `mirrorChatsum` (the v5.1.1 FoldStore format) stays in the library, but no device
 binding calls it: engine 2 never writes the earlier engine's `/data/chatsum.txt` (lane E2-FIX2B,
