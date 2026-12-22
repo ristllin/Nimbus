@@ -241,6 +241,28 @@ static void test_a_change_of_access_counts_at_once() {
   TEST_ASSERT_EQUAL_size_t(1, findAll(bodyOf(c, "void pollTask(void*) {"), "takeAccess();").size());
 }
 
+// Item 37 (board, 22 Dec): a voice note takes seconds to fetch and up to a minute to hear. Whatever the note's code then
+// sends to the chat, its echo and its two failures, the access is asked again after the last wait. Red before: a chat
+// removed meanwhile got the echo of its own words, or "Couldn't make out that voice message".
+static void test_nothing_is_sent_after_a_wait_without_asking_for_the_access_again() {
+  const std::string voice = bodyOf(code(), "static bool processVoice(int slot, std::string& transcript) {");
+  size_t waited = 0;
+  for (const size_t send : findAll(voice, "sendNow")) {   // sendNow and sendNowRecorded
+    size_t wait = std::string::npos;
+    for (const char* w : {"note.fetch(", "g_stt(note.bytes()"}) {
+      const size_t at = voice.rfind(w, send);
+      if (at != std::string::npos && (wait == std::string::npos || at > wait)) wait = at;
+    }
+    if (wait == std::string::npos) continue;   // before any wait
+    ++waited;
+    const size_t asked = voice.find("if (!mayStillWrite(v.chatId)) return false;", wait);
+    TEST_ASSERT_TRUE_MESSAGE(asked < send, voice.substr(send, 90).c_str());
+  }
+  TEST_ASSERT_EQUAL_size_t(3, waited);
+  const std::string may = bodyOf(code(), "static bool mayStillWrite(const char* chatId) {");
+  TEST_ASSERT_TRUE(may.find("takeAccess();") < may.find("if (allowed(chatId)) return true;"));
+}
+
 // A hold stores nothing: the stored offset is never written while a page is held (it
 // acked nothing either), and the held page re-polls at the settle pace.
 static void test_a_hold_writes_no_settings() {
@@ -502,6 +524,7 @@ int main(int, char**) {
   RUN_TEST(test_every_tls_session_closes_the_poll_socket_first);
   RUN_TEST(test_a_hold_writes_no_settings);
   RUN_TEST(test_a_change_of_access_counts_at_once);
+  RUN_TEST(test_nothing_is_sent_after_a_wait_without_asking_for_the_access_again);
   RUN_TEST(test_a_token_swap_forgets_the_held_page);
   RUN_TEST(test_media_slots_are_lazy_psram);
   RUN_TEST(test_forwarded_commands_never_reach_the_command_path);

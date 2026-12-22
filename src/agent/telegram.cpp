@@ -2310,9 +2310,24 @@ static void skipMedia(size_t k, size_t n, int slot, std::string& seg) {
   failedSegment(label, "it made the device restart twice", slot, seg);
 }
 
+// Whether a chat may still write after a wait of seconds, up to a minute (a download, a transcription): one that was
+// removed on the web page meanwhile is told nothing more, not even its own words. New engine only (lane E2-TLS1).
+static bool mayStillWrite(const char* chatId) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  takeAccess();
+  if (allowed(chatId)) return true;
+  alog("telegram: a chat lost its access while its voice note was taken in: nothing more is sent to it");
+  return false;
+#else
+  (void)chatId;
+  return true;
+#endif
+}
+
 // A voice note's turn text: downloaded (one download, shared with the archive),
 // transcribed, kept, and echoed. False when it already told the sender why there is
-// no transcript (no speech provider, a failed download, an empty note): no turn runs.
+// no transcript (no speech provider, a failed download, an empty note) or its chat was
+// removed meanwhile: no turn runs.
 static bool processVoice(int slot, std::string& transcript) {
   const MediaSlot& v = g_slots[slot];
   if (!tgPathSafe(v.fileId)) { alog("telegram: voice file_id unsafe - rejected"); return false; }
@@ -2329,6 +2344,7 @@ static bool processVoice(int slot, std::string& transcript) {
   const char* why = note.fetch(v, 1048576);   // as budgetOf(Voice)
   if (why[0]) {
     alogf("telegram: voice note not fetched: %s", why);
+    if (!mayStillWrite(v.chatId)) return false;
     sendNowRecorded(v.chatId, "Couldn't receive that voice message. Send it again, or type it instead.");
     return false;
   }
@@ -2356,6 +2372,7 @@ static bool processVoice(int slot, std::string& transcript) {
                                   histV2 ? String() : text, note.bytes(), "ogg", v.date, &ref);
   copyField(s_voiceRef, sizeof s_voiceRef, ref);
   archiveLater(v, ref, "ogg", note.size());
+  if (!mayStillWrite(v.chatId)) return false;
   if (text.length() == 0) {
     sendNowRecorded(v.chatId, "Couldn't make out that voice message. Send it again, or type it instead.");
     return false;
