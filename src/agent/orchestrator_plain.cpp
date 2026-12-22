@@ -1586,7 +1586,8 @@ void flushHeldNowIfCard() {
 // RAM and the card answers, the handler asks the poll task (the binding's only task) to store them through its
 // staged-work slot, which also ends a long poll at once, and waits at most kRestartStoreMs in all; then the restart
 // goes ahead, and turns still held keep their mark, so the next boot carries the line (item 1). A watchdog or a
-// crash runs no handler.
+// crash runs no handler. Before all that (E2-LAT2) the figures a running turn holds back are written: about 1 s, 3 s
+// when another task keeps their locks.
 constexpr uint32_t kRestartStoreMs = 5000;
 std::atomic<uint8_t> s_restartStore{0};   // 0 none, 1 asked, 2 done
 
@@ -1597,6 +1598,7 @@ void storeHeldShort() {
 }
 
 void storeHeldBeforeRestart() {
+  store::writeFiguresBeforeStop();   // E2-LAT2: a running turn's figures; they are on the internal flash, whatever the card does
   if (!s_begun || !txdev::cardUsable()) return;
   // Review A: after Erase Storage, the card format or the factory reset nothing goes back onto the wiped store (the
   // mark stays: those turns were not stored). Review B: a long step is never started here; the mark carries the line.

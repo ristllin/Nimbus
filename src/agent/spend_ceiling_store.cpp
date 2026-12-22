@@ -23,6 +23,7 @@
 #include "../sys/agent_log.h"
 #include "../sys/config_nvs.h"   // notePersist: an owner edit that did not store answers 507
 #include "../sys/web_task.h"     // webTake: the web task never waits out a commit's flash write
+#include "../sys/lock_within.h"  // takeWithin: the figures before a planned restart
 
 namespace agent {
 namespace spend {
@@ -704,9 +705,16 @@ nimbus::orch::SpendHold& hold() {
   return h;
 }
 
+static void writeHeldLocked() {  // caller holds g_mx
+  if (g_st.loaded && (g_st.held || g_st.pending != g_st.pendingInFile)) persistLocked();
+}
 void writeHeld() {
   std::lock_guard<std::mutex> lk(g_mx);
-  if (g_st.loaded && (g_st.held || g_st.pending != g_st.pendingInFile)) persistLocked();
+  writeHeldLocked();
+}
+void writeHeldWithin(uint32_t ms) {
+  std::unique_lock<std::mutex> lk(g_mx, std::defer_lock);
+  if (nimbus::sys::takeWithin(lk, ms)) writeHeldLocked();
 }
 
 void addPending(const char* host, uint64_t micro) {

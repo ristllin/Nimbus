@@ -8,9 +8,11 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <map>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <fcntl.h>
@@ -113,7 +115,8 @@ int count() { return 0; }
 String loopsJson() { return String("[]"); }
 }  // namespace loops
 namespace memory {
-bool erasing() { return false; }
+bool g_erasing = false;
+bool erasing() { return g_erasing; }
 LoopLock::LoopLock(uint32_t) { held_ = true; }
 LoopLock::~LoopLock() {}
 }  // namespace memory
@@ -130,6 +133,8 @@ bool nvsUsage(nimbus::store::NvsUsage&) { return false; }
 void setNvsStarved(bool) {}
 void noteNvsEvicted(uint32_t) {}
 void raiseStorageNotice() {}
+bool g_wiped = false;
+bool heldStoreSkipped() { return g_wiped; }
 size_t nvsAvailableEntries() { return 400; }
 bool takeNvsEvictRequest() { return false; }
 }  // namespace nimbus::sys
@@ -172,6 +177,13 @@ TurnSpend sonnet(uint32_t in, uint32_t out) {
 
 std::string fileText(const char* path) {
   std::ifstream in(LittleFS.at(path), std::ios::binary);
+  std::stringstream ss;
+  ss << in.rdbuf();
+  return ss.str();
+}
+
+std::string sourceOf(const char* path) {
+  std::ifstream in(path, std::ios::binary);
   std::stringstream ss;
   ss << in.rdbuf();
   return ss.str();
@@ -423,6 +435,62 @@ static void test_a_failed_write_at_the_end_is_retried() {
   TEST_ASSERT_EQUAL_UINT64(month + agent::store::priceSpendMicro(sonnet(1000, 10)), fileMonthMicro());
 }
 
+// The device is restarted, powered off or falls asleep with a turn running: what the turn billed is written first (its
+// own rounds in the limits, its finished side calls in every file). Nothing goes back onto a store that is being erased
+// or was just wiped, and a task that keeps a lock holds the restart up for a second a lock at most, the watchdog fed.
+static void test_a_planned_stop_writes_what_a_running_turn_owes() {
+  const TurnFigures figures;
+  const uint64_t ledger = fileLedgerIn(), month = fileMonthMicro();
+  round(sonnet(3000, 20));
+  agent::store::recordSideSpend(sonnet(200, 10), "photo");
+  const uint64_t owed = agent::store::priceSpendMicro(sonnet(3000, 20)) + agent::store::priceSpendMicro(sonnet(200, 10));
+  const size_t from = LittleFS.changes.size();
+  for (bool* wall : {&agent::memory::g_erasing, &nimbus::sys::g_wiped}) {
+    *wall = true;
+    agent::store::writeFiguresBeforeStop();
+    *wall = false;
+  }
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, filesChanged(from), "written onto a wiped store");
+  for (std::mutex* busy : {&agent::store::g_ledgerMx, &agent::spend::g_mx}) {   // one lock kept by another task
+    std::promise<void> held, done;
+    std::thread other([&] {
+      const std::lock_guard<std::mutex> lk(*busy);
+      held.set_value();
+      done.get_future().wait();
+    });
+    held.get_future().wait();
+    const uint32_t t0 = millis();
+    const int fed = devfake::wdtFeeds();
+    agent::store::writeFiguresBeforeStop();
+    const uint32_t waited = millis() - t0;
+    done.set_value();
+    other.join();
+    TEST_ASSERT_TRUE_MESSAGE(waited >= 1000 && waited < 1500, "one lock's second");
+    TEST_ASSERT_TRUE(devfake::wdtFeeds() - fed > 50);
+  }
+  agent::store::writeFiguresBeforeStop();
+  TEST_ASSERT_EQUAL_UINT64(ledger + 200, fileLedgerIn());
+  TEST_ASSERT_EQUAL_UINT64(month + owed, fileMonthMicro());
+  const std::map<std::string, int> n = changedSince(from);
+  for (const char* f : {kLedger, kModels, kToday, kCeiling}) TEST_ASSERT_TRUE_MESSAGE(n.count(f), f);
+  agent::store::recordProviderSpend(sonnet(3000, 20), "turn");
+}
+// Where the device stops on purpose, it does that first: the one restart handler's step (before anything of it that
+// needs the card) and both deep sleeps.
+static void test_every_planned_stop_writes_the_figures_first() {
+  const std::string call = "store::writeFiguresBeforeStop();";
+  const std::string orch = sourceOf("src/agent/orchestrator_plain.cpp"), main = sourceOf("src/main.cpp");
+  const size_t held = orch.find("void storeHeldBeforeRestart() {");
+  TEST_ASSERT_TRUE(orch.find(call, held) < orch.find("return;", held));
+  int sleeps = 0;
+  for (size_t at = main.find("esp_deep_sleep_start();"); at != std::string::npos; at = main.find("esp_deep_sleep_start();", at + 1)) {
+    const size_t fn = main.rfind("[[noreturn]] static void enter", at);
+    TEST_ASSERT_TRUE(fn != std::string::npos && main.find(call, fn) < main.find("delay(4800)", fn));
+    ++sleeps;
+  }
+  TEST_ASSERT_EQUAL_INT(2, sleeps);
+}
+
 // A flash that takes no more (every block and the directory's own block full): the overwrite is refused at its write or
 // at its sync, never syncs after a failed write, and its descriptor comes back every time, or the file could not be
 // deleted until a restart.
@@ -620,10 +688,7 @@ static void test_a_release_that_knows_one_file_in_between_loses_no_day() {
 // Both ways a turn runs on the device open the hold just before it and end it before anything that may restart the
 // device (the turn's deferred effects).
 static void test_every_turn_of_the_device_holds_its_writes() {
-  std::ifstream in("src/agent/orchestrator_plain.cpp", std::ios::binary);
-  std::stringstream ss;
-  ss << in.rdbuf();
-  const std::string src = ss.str();
+  const std::string src = sourceOf("src/agent/orchestrator_plain.cpp");
   const std::string hold = "const store::TurnFigures figures;";
   for (const char* run : {"st = turnWithNotes(b, chatId, msg,", "out = scheduledev::fire("}) {
     const size_t at = src.find(run);
@@ -649,6 +714,8 @@ int main(int, char**) {
   RUN_TEST(test_nested_turns_write_once_and_an_unpaid_turn_not_at_all);
   RUN_TEST(test_a_failed_write_at_the_end_is_retried);
   RUN_TEST(test_a_cut_long_turn_counts_after_the_restart);
+  RUN_TEST(test_a_planned_stop_writes_what_a_running_turn_owes);
+  RUN_TEST(test_every_planned_stop_writes_the_figures_first);
   RUN_TEST(test_a_refused_overwrite_keeps_no_descriptor);
   RUN_TEST(test_every_turn_of_the_device_holds_its_writes);
   RUN_TEST(test_a_full_history_costs_a_turn_nothing_more);

@@ -56,6 +56,7 @@ void addPending(const char* host, uint64_t micro);
 // of what waited: the limits file, a running turn's billed rounds in its counts. A no-op when nothing waits.
 nimbus::orch::SpendHold& hold();
 void writeHeld();
+void writeHeldWithin(uint32_t ms);   // skipped when another task keeps the state longer than that (a planned restart)
 
 // The owner's overall ceiling (0 = off). setLimitMicro answers false when the file could
 // not be written (nothing changed: the route answers 507).

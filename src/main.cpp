@@ -2617,6 +2617,7 @@ RTC_DATA_ATTR static uint8_t  s_rtcLastWasPowerOff = 0; // it was a deliberate p
 
 [[noreturn]] static void enterLowBattSleep() {
   persistConfig();
+  agent::store::writeFiguresBeforeStop();   // a running turn's figures wait for its end, which does not come
   // Leave the instructions on the panel. They are only readable until the rails
   // drop, so the copy promises only the wake gesture this board actually has.
   // The idle path may have blanked the backlight (that IS the power saving), and
@@ -2690,6 +2691,7 @@ static uint32_t s_testPowerOffWakeS = 0;
 
 [[noreturn]] static void enterPowerOffSleep() {
   persistConfig();
+  agent::store::writeFiguresBeforeStop();   // a running turn's figures wait for its end, which does not come
   agent::memory::flushPendingEvents();   // commit any queued memory/journal writes
 
   const bool tapWakes = boardCanWakeOnTouch();

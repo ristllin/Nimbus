@@ -480,6 +480,9 @@ struct TurnFigures {
 };
 // Writes what waits now: the usage ledger, its models and history, then the limits file. A no-op when nothing waits.
 void writeTurnFigures();
+// The same just before the device stops on purpose (a restart, a power off, the low battery's sleep), maybe with a turn
+// running: each lock is waited for 1 s at most, and nothing goes back onto a store that is being erased or was just wiped.
+void writeFiguresBeforeStop();
 // Each slot of `spend` at the ledger's price, by provider (up to `cap` parts).
 size_t   priceSpendParts(const nimbus::orch::TurnSpend& spend, agent::spend::Part* parts, size_t cap);
 // The per-provider monthly limits' inputs (lane DEF2): the owner's budget cents limits

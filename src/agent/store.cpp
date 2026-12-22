@@ -44,6 +44,8 @@
 #include "../sys/agent_log.h"              // alogc + errlog::cat - loud NVS-full seed hint (CUM-408)
 #include "../sys/config_nvs.h"             // notePersist - the persist ledger (CUM-479)
 #include "../sys/web_task.h"               // webTake - the web task never waits out a ledger write
+#include "../sys/lock_within.h"            // takeWithin - the figures before a planned restart
+#include "../sys/restart_card.h"           // heldStoreSkipped - the store was just wiped
 #include "nimbus/orch/spend_guard.h"       // serverClock - the ledger's time base without NTP (lane QW4)
 
 // Device config accessors backed by solide::memory (NVS). Defaults mirror
@@ -1806,14 +1808,32 @@ void usageChangedLocked(bool models, bool hist) {
 }
 }  // namespace
 
+static void writeOwedLocked() {  // caller holds g_ledgerMx
+  if (g_usageOwed.ledger) persistUsageLocked(g_usageOwed);
+  g_usageOwed = UsageOwed();
+}
+
 void writeTurnFigures() {
   {
     std::lock_guard<std::mutex> lk(g_ledgerMx);
-    if (g_usageOwed.ledger) persistUsageLocked(g_usageOwed);
-    g_usageOwed = UsageOwed();
+    writeOwedLocked();
   }
   agent::spend::writeHeld();
   agent::spend::hold().written();
+}
+
+void writeFiguresBeforeStop() {
+#if NIMBUS_SPEND_FIGURES
+  constexpr uint32_t kWaitMs = 1000;   // each lock: another task's flash write at most
+  if (agent::memory::erasing() || nimbus::sys::heldStoreSkipped()) return;
+  esp_task_wdt_reset();   // the caller may be the main loop (8 s)
+  {
+    std::unique_lock<std::mutex> lk(g_ledgerMx, std::defer_lock);
+    if (nimbus::sys::takeWithin(lk, kWaitMs)) writeOwedLocked();
+  }
+  agent::spend::writeHeldWithin(kWaitMs);
+  esp_task_wdt_reset();
+#endif
 }
 
 TurnFigures::TurnFigures() { agent::spend::hold().begin(); }
