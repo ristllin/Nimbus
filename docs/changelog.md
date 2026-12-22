@@ -12,10 +12,15 @@ The update line the device shows is docs/release-notes/v6.2.0.txt: "Faster repli
 albums, and safer forwarded messages". Everything below is on the new engine (v6.x). No new release of the earlier
 engine (v5.2.x) follows.
 
-- **Replies come sooner.** A short text on Telegram was answered in about 5.1 seconds with Claude Sonnet 5.5 (v6.1.0:
-  14) and in about 4.7 seconds with OpenAI's gpt-5.6-luna (v6.1.0: 10). On the web page it was about 3 seconds (v6.1.0: 9)
-  and 2.5 (v6.1.0: 5). Measured on test boards with the real AI services and a stand-in for Telegram, so Telegram's own
-  delay comes on top.
+- **Replies come sooner.** A short text on Telegram is answered in about 5.7 seconds with Claude Sonnet 5.5 and in about 5.5
+  with OpenAI's gpt-5.6-luna. On the web page the reply is ready after about 4 seconds and 3.7. Measured on a test board with
+  the real AI services and a stand-in for Telegram, so Telegram's own delay comes on top.
+  - **Correction (22 Dec):** this entry first gave 5.1 and 4.7 seconds, and 3 and 2.5 on the web page. Those were measured with
+    the device's certificate check switched off. With it on, as on your device, each new connection to Anthropic or OpenAI
+    takes about 0.9 seconds longer.
+  - The comparison with v6.1.0 was measured with the check off on both sides: 14 seconds against 5.1 with Claude, 10 against
+    4.7 with OpenAI, and on the web page 9 against 3 and 5 against 2.5. v6.1.0 was not measured with the check on. It connects
+    to the AI service as often before a reply, or once more with a Claude model, so it is slowed at least as much.
   - The device now waits 1.5 seconds for more after a text, not 6. **A photo sent later than that gets a reply of its own.**
     That reply knows the text. For one reply, send the photo with the text as its caption.
   - The reply goes out before the device writes down its cost and, with a Claude model, before it checks the reply. If the
@@ -25,7 +30,8 @@ engine (v5.2.x) follows.
   - After a restart the device no longer says a message was lost when its reply had already gone out.
 - **Photos are answered much sooner.** On a test board one photo was answered in 6.6 to 6.9 seconds, three in 11.3
   to 11.8, and five large ones in 21 to 24. A build without this change took about 15, 32 and more than a minute (v6.1.0
-  itself was not timed). Voice notes and files take the same quicker way.
+  itself was not timed). Voice notes and files take the same quicker way. All of this was measured with the certificate check
+  off. With it on, add about a second, and about three for the five large ones (computed, not measured).
   - The device fetches a photo, file or voice note while it waits for more, and "typing" shows as soon as one arrives.
   - One on its own waits 1.5 seconds for more, not 3. **Single photos sent more than 1.5 seconds apart are no longer answered
     together:** the first gets its own reply, and what arrives while the assistant is answering is taken together in the
@@ -98,13 +104,14 @@ engine (v5.2.x) follows.
 
 ### Measured
 
-- **Reply times:** from a test build of the release candidate, middle value of five short texts, on a board with little
-  history. The v6.1.0 figures come from a second board of the same kind. The reply goes to Telegram's stand-in, or shows on
-  the web page.
+- **Reply times:** middle value of five short texts, on a board with little history. With the certificate check on: a later test
+  build that connects the same way. With it off: a test build of the release candidate, and v6.1.0 on a second board of the
+  same kind. The reply goes to Telegram's stand-in. For the web page a script asked every 0.4 seconds; the page itself asks
+  every 1.5 seconds, so you may see the reply up to that much later.
 - **Photo times:** from the same test build, middle value of five single photos (82 KB) and of three albums, from the message
   to the reply, with Claude Sonnet 5.5 and gpt-5.6-luna; the five large photos (190 KB each) were timed twice with each.
-- **Photo copies:** with the real services, an upload took 1.3 to 1.5 seconds for a photo of about 60 KB, and 2.9 seconds for
-  one of 420 KB.
+- **Photo copies:** with the real services and the certificate check off, an upload took 1.3 to 1.5 seconds for a photo of
+  about 60 KB, and 2.9 seconds for one of 420 KB. With it on, add about 0.9 seconds each.
 - **Computer tests (22 Dec, the release's code):** more than 7,700 tests, none failed. The release tools' own tests and the hosted
   service's tests pass.
 - **Free room for an update:** 466,784 B on the Freenove 3.5 and 4.0 inch boards, 466,864 B on the 2.8 inch, 500,352 B on the
@@ -117,7 +124,7 @@ The limits listed for v6.1.0 still hold, with three changes: the web page's chat
 Anthropic key only photos past the first 600 KB are uploaded before a reply.
 
 - **The first message after this update, in a chat with many photos and an OpenAI key,** uploads those past the first 600 KB
-  before it is answered: about 20 to 35 seconds for 20 photos (computed), once. Photos you sent before the update are included;
+  before it is answered: about 30 to 50 seconds for 20 photos (computed), once. Photos you sent before the update are included;
   `/clear` before that message avoids it. The same holds for an Anthropic key when you come from v6.0.1 or older. In any
   chat with pictures that first message also costs a little more, once.
 - **A long task with new photos can take longer.** The photos go along in every step of the task. In a computed example
@@ -127,7 +134,8 @@ Anthropic key only photos past the first 600 KB are uploaded before a reply.
 - **Sending several large photos** (about 760 KB) took 2 to 4 seconds on a test board, but sometimes 10 to 19. The cause is not
   known.
 - **Changing between Anthropic and OpenAI** in a chat with many photos: your first message still uploads those past the first
-  600 KB before it is answered. Twenty photos took 38 seconds on a build that uploaded all of them first.
+  600 KB before it is answered. Twenty photos took 38 seconds on a build that uploaded all of them first, with the certificate
+  check off.
 - **A forwarded photo** is seen like any photo. What is written on it cannot change a protected setting.
 - **If you switched off "Validate provider TLS certificates" and then on again, restart the device** (if it has not restarted
   since). Until then its connection to Telegram stays unchecked, although the page shows the check as on. Somebody in control
