@@ -631,12 +631,16 @@ void dropCarriedCopy(const std::string& ref) {
 
 // A turn of the binding `cfg` names its photos by id where its head has a home for their copies (E2-PHO1: pinned until it
 // ends; it ends on every way out, its unkept ids queued for deletion). Around the boot as well (E2-PHO2): the turn a restart
-// cut is resumed in there, and names the copies it has instead of holding up to 30 photos in memory.
+// cut is resumed in there, and names the copies it has instead of holding up to 30 photos in memory. What a turn read from the
+// card is freed with it, whatever started it: a message, a wake-up, a sub-agent's report, that resume.
 struct PhotoIdsTurn {
   explicit PhotoIdsTurn(const plain::ChatBindingConfig& cfg) {
     if (providers::uploadsPhotosFor(cfg.provider, cfg.routed)) s_ids.begin(cfg.chatKey);
   }
-  ~PhotoIdsTurn() { s_ids.end(); }
+  ~PhotoIdsTurn() {
+    s_ids.end();
+    dropCarried();
+  }
 };
 
 int uploadOne(nimbus::orch::TurnImages& set, int& status) { return providers::uploadTurnPhotos(deviceProviderDeps(), set, &status); }
@@ -2043,7 +2047,6 @@ plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& ch
   msg.m = w.m;
   alogf("e2: a message to %s kept during the read-in is answered now", chatId.c_str());
   (void)turnFor(*b, chatId, msg);
-  dropCarried();   // the earlier photos this turn read from the card, freed with it (as handleMessage does)
   s_turns.fetch_add(1, std::memory_order_relaxed);
   plain::surface::askBox().invalidate();   // round 3: no earlier turn's page served as the last one
   return plain::WaitingAnswer::Done;
@@ -3320,7 +3323,6 @@ void handleMessage(const String& text, const String& fromName, const String& cha
     s_inTurn.store(false, std::memory_order_relaxed);
   }
   s_photos.reset();
-  dropCarried();
   if (voice) {
     s_inVoiceMessage = false;
     s_voiceHandled.fetch_add(1, std::memory_order_release);
