@@ -423,9 +423,12 @@ inline void test_a_provider_that_is_down_is_asked_now_and_then_and_every_copy_go
     for (size_t got; (got = std::fread(buf, 1, sizeof buf, f)) > 0;) src.append(buf, got);
     std::fclose(f);
   }
-  TEST_ASSERT_TRUE(has(src, "return providers::uploadDeleteDue(now);") &&
+  TEST_ASSERT_TRUE(has(src, "return providers::uploadDeleteDue(now)") &&
                    has(src, "providers::uploadDeleteStep(deviceProviderDeps(), now);"));
   TEST_ASSERT_TRUE(has(src, "if (deleteDue(now) || providers::keptUploadsDue(now)) return true;"));
+  // Review S3, S5: a deletion gives way to a waiting message as a copy does; what asks and what deletes ask one function.
+  TEST_ASSERT_TRUE(has(src, "return providers::uploadDeleteDue(now) && !telegram::messageWaiting(); }"));
+  TEST_ASSERT_TRUE(has(src, "if (deleteDue(now)) return deleteOne(now);"));
 }
 
 // Lane E2-FIX612: one photo of an album the provider always answers 400 for. Which of the two it is nobody knows, so

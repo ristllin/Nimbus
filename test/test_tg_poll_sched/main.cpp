@@ -299,6 +299,15 @@ static void test_after_a_turn_telegram_is_asked_first() {
   look.asked();
   TEST_ASSERT_FALSE(look.owed());
   TEST_ASSERT_EQUAL((int)TgPoll::LongPoll, (int)look.plan(TgPoll::LongPoll));
+  // What a person's message is to whatever this task does for itself (messageWaits): each of the three alone; without a
+  // Telegram token there is nobody to ask, so an owed look holds nothing back.
+  using nimbus::net::messageWaits;
+  TEST_ASSERT_FALSE(messageWaits(false, false, true, look));
+  TEST_ASSERT_TRUE(messageWaits(true, false, false, look));
+  TEST_ASSERT_TRUE(messageWaits(false, true, true, look));
+  look.turnEnded();
+  TEST_ASSERT_TRUE(messageWaits(false, false, true, look));
+  TEST_ASSERT_FALSE(messageWaits(false, false, false, look));
 }
 
 int main() {

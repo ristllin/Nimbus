@@ -300,6 +300,7 @@ struct Task {
   }
   bool processVoice(int, std::string&) { return false; }
   void mediaFailed(const std::string&, size_t) {}
+  void dropMedia() {}
   void skipMedia(size_t, size_t, size_t, int, std::string&) {}
   void typing(const std::string& chat) {
     TEST_ASSERT_TRUE_MESSAGE(tg.up(), "typing opened a session of its own");

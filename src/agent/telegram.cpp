@@ -1122,13 +1122,33 @@ static nimbus::net::TgWait awaitPollResponse(uint32_t deadline, int timeoutS) {
   }
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// The changed lists could not be read: tried again after kAccessRetryMs, at the loop's top alone. s_allowReload itself is
+// never left set for it: it ends every idle wait, so Telegram would be dialed again and again without a pause.
+static bool s_accessUnread = false;
+static uint32_t s_accessTriedMs = 0;
+static constexpr uint32_t kAccessRetryMs = 5000;
+#endif
+
 // P8: a live allowlist / public-mode change (the owner approved a pending sender, edited a chip, or flipped public mode)
 // WITHOUT a reboot. Poll task only; the web task sets NVS and this flag.
 static void takeAccess() {
   if (!s_allowReload) return;
   s_allowReload = false;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  std::string owners, allow;
+  if (!store::telegramLists(owners, allow)) {   // an unread list is no empty one: the lists in force stay (review S10)
+    s_accessUnread = true;
+    s_accessTriedMs = millis();
+    return;
+  }
+  s_accessUnread = false;
+  g_allowlist = allow.c_str();
+  g_owners = owners.c_str();
+#else
   g_allowlist = store::telegramAllowlist();
   g_owners = store::telegramOwners();
+#endif
   g_public = store::telegramPublic();
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   agent::orchestrator::noteAccessChanged();   // E2-FIX610: a removed chat keeps no photo copy at the provider
@@ -1910,7 +1930,10 @@ static String textBefore(size_t turn, int32_t mediaId) {
 // every photo of an album is described with its caption.
 static String visionContext(size_t turn, size_t k, size_t n) {
   String cap;
-  for (size_t j = 0; j < n && !cap.length(); ++j) cap = g_batch.mediaCaptionAt(turn, j);
+  for (size_t j = 0; j < n && !cap.length(); ++j) {
+    const nimbus::tg::Update* u = pageUpdate(g_batch.mediaUpdateIdAt(turn, j));
+    if (!u || !u->text.empty()) cap = g_batch.mediaCaptionAt(turn, j);   // not a forward's mark alone (review S6)
+  }
   if (!cap.length()) cap = textBefore(turn, g_batch.mediaUpdateIdAt(turn, k));
   if (n <= 1) return cap;
   const String place = String("(photo ") + (unsigned)(k + 1) + " of " + (unsigned)n + " sent together)";
@@ -2586,11 +2609,16 @@ struct TgIo {
   }
   void mediaFailed(const std::string& chat, size_t turn) {
     telegram::mediaFailed(chat.c_str(), g_batch.mediaCountAt(turn));
+  }
+  // What a bucket took in belongs to it alone: its photos (one set for the whole device), its ordered media list, the
+  // files stored for it, its voice note's ref. The cycle asks for this after every bucket, however it ended (review S1).
+  void dropMedia() {
     s_turnMedia = 0;
+    s_voiceRef[0] = 0;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    s_turnStored.clear();   // E2-FIX10: they belonged to that turn
+    s_turnStored.clear();
 #endif
-    agent::vision::dropTurnSet();   // R1: no turn runs, so no photo is shown
+    agent::vision::dropTurnSet();
   }
   void skipMedia(size_t, size_t k, size_t n, int slot, std::string& seg) { telegram::skipMedia(k, n, slot, seg); }
   bool processVoice(int slot, std::string& transcript) { return telegram::processVoice(slot, transcript); }
@@ -2625,23 +2653,14 @@ struct TgIo {
 #endif
     s_turnMsgId = 0;
     s_warmedText.clear();   // RB-TS1: the next held text is embedded again, even the same words
-    agent::vision::dropTurnSet();
-    s_turnMedia = 0;   // the ordered segment list belonged to that turn
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    s_turnStored.clear();   // E2-FIX10: they belonged to that turn
-#endif
   }
   void notice(const nimbus::net::TgNotice& n) { sendGuardNotice(n); }
   void typing(const std::string& chat) { holdTyping(chat); }
   void checkpoint() { checkpointOffset(); }
   void endPage() {
-    s_turnMedia = 0;
+    dropMedia();
     freeSlots();
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    s_turnStored.clear();   // E2-FIX10: they belonged to that page's turns
-#endif
     publishGuard();
-    agent::vision::dropTurnSet();
     agent::vision::endPage();   // the next page's photos walk the providers from the top
   }
 };
@@ -3217,6 +3236,9 @@ void pollTask(void*) {
       continue;
     }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    if (s_accessUnread && millis() - s_accessTriedMs >= kAccessRetryMs) s_allowReload = true;
+#endif
     takeAccess();
 
     // Live token swap: close the OLD bot's long-poll socket, adopt the new token,
@@ -3441,7 +3463,9 @@ nimbus::orch::SeenIndex& seenIndex() { return seenIndexRef(); }
 std::vector<uint64_t> turnUpdateIds(const String& chatId) { return turnUpdateIdsImpl(chatId); }
 std::vector<std::string> turnStoredPaths(const String& chatId) { return turnStoredPathsImpl(chatId); }
 bool sendPart(const String& chatId, const std::string& part) { return sendPartImpl(chatId, part); }
-bool messageWaiting() { return localTurnWaiting() || g_receiver.holding() || (g_token.length() && s_afterTurn.owed()); }
+bool messageWaiting() {
+  return nimbus::net::messageWaits(localTurnWaiting(), g_receiver.holding(), g_token.length() > 0, s_afterTurn);
+}
 void turnEnded() { s_afterTurn.turnEnded(); }
 nimbus::net::TgLink& tgLink() { return theLink(); }
 // Review T5: every TLS dial of the firmware asks here first (connectHost, src/sys/net_util.h), so whatever this task dials,
@@ -3567,6 +3591,12 @@ void begin(const String& token, const String& allowlist, MessageCallback cb) {
   // the old behavior (waits run full; the drain still retries the alloc lazily).
   ensureInboundStage();
   ensureReplyStage();   // the reply drain's slot, off tg_poll's stack (lane STACK)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Review S17: the files v6.1.0 staged an item in, left by a crash. This engine writes neither, so nothing else would
+  // ever remove a voice note that lies there.
+  for (const char* staged : {"/audio/tgattach.bin", "/audio/tgvoice.ogg"})
+    if (LittleFS.exists(staged)) LittleFS.remove(staged);
+#endif
   bootGuard();   // before the task: its counters are right from the first moment
   g_running   = true;
   BaseType_t ok = xTaskCreatePinnedToCore(pollTask, "tg_poll", POLL_STACK_BYTES,

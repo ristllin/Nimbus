@@ -2977,7 +2977,13 @@ static void orchestratorBegin() {
   sinks.speak  = orchSpeakSink;   // tts action -> Telegram audio (device-speaker tool: P6)
   sinks.device = orchDeviceSink;  // -> led/lights/reboot executor (main loop applies)
   sinks.replied = orchReplied;    // -> the web chat's waiting page
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // An agent's report lets a person's message go first, one that may wait at Telegram too (review S2). Asked on the poll
+  // task alone; provider_verify's worker keeps ownerMessageWaiting, which any task may ask.
+  sinks.ownerWaiting = [] { return agent::telegram::messageWaiting(); };
+#else
   sinks.ownerWaiting = ownerMessageWaiting;   // an agent's report lets a person's message go first
+#endif
   ORCH_MARK("orch: begin");
   agent::orchestrator::begin(&g_fabric, sinks);
   prefsFirstBootSeed();

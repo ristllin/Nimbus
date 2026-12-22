@@ -87,6 +87,7 @@ struct Msg {
   bool classifyPoison = false;   // classifying it crashes the device
   bool answerCrash = false;  // its turn's answer goes out, then the turn's later work crashes
   bool fetchFails = false;   // its download fails (the label says why)
+  bool forwarded = false;    // somebody else wrote it first
 };
 
 struct World {
@@ -169,6 +170,7 @@ struct Turn {
   bool command = false;
   uint32_t startMs = 0;
   std::vector<int32_t> uids;   // every "#<uid>#" in the text, in order
+  std::vector<int32_t> photos;   // what stood in the device's one photo set when it began, by update id
 };
 
 static std::vector<int32_t> uidsIn(const std::string& t) {
@@ -196,6 +198,7 @@ struct Device {
   std::vector<Turn>& turns;
   std::map<int, int32_t> slots;   // slot -> uid
   std::vector<int32_t> inFlight;  // uids of the page being processed
+  std::vector<int32_t> photoSet;  // the photos taken in: ONE set, as the device keeps it (agent::vision::turnSet)
   int restartPct = 0;             // chance (per mille) of a restart at each step
   uint32_t turnMinMs = 5000, turnMaxMs = 120000;
   uint32_t replyAfterMs = 0;      // the turn's work before its reply goes out (turnMinMs..turnMaxMs is what follows it)
@@ -233,6 +236,7 @@ struct Device {
     u.messageId = m.mid;
     u.date = m.date;
     u.mediaGroupId = m.group;
+    u.forwarded = m.forwarded;
     u.text = m.text;
     u.attachment.kind = m.kind;
     if (m.kind != Attachment::Kind::None) {
@@ -287,7 +291,7 @@ struct Device {
     if (!allowed(u.chatId)) return cu;
     cu.chatId = u.chatId;
     cu.from = u.from;
-    cu.text = u.text;
+    cu.text = u.forwarded ? "Forwarded message (not run as a command):\n" + u.text : u.text;   // telegram.cpp turnWords
     const Attachment::Kind k = u.attachment.kind;
     if (k == Attachment::Kind::Photo || k == Attachment::Kind::Voice) {
       if (slots.size() >= kSlots) {
@@ -335,9 +339,11 @@ struct Device {
     l.ref = ref;
     l.detail = "photo #" + std::to_string(uid) + "#";
     seg = nimbus::orch::mediaSegment(l);
+    photoSet.push_back(uid);
     return true;
   }
   void mediaFailed(const std::string&, size_t) { ++failedReplies; }
+  void dropMedia() { photoSet.clear(); }
   void skipMedia(size_t, size_t k, size_t n, int slot, std::string& seg) {
     nimbus::orch::MediaLabel l;
     l.k = (int)k + 1;
@@ -363,6 +369,7 @@ struct Device {
     t.command = command;
     t.startMs = w.now;
     t.uids = uidsIn(t.text);
+    t.photos = photoSet;
     // Nothing in this turn is acked yet: the cursor is not past it, and Telegram has
     // not been told (it confirms only what a later poll's offset passes).
     for (int32_t id : t.uids) {
@@ -440,7 +447,7 @@ struct Run {
   std::vector<std::pair<uint32_t, int>>* cycles = nullptr;   // each cycle's end and its kind, when a test asks
   std::set<int32_t> replayable;   // uids of pages in flight at a restart
   std::set<int32_t> poisoned;     // uids of pages the poison guard acked unprocessed
-  int dupNotices = 0, ceilingNotices = 0, poisonNotices = 0;
+  int dupNotices = 0, ceilingNotices = 0, poisonNotices = 0, failedReplies = 0;
 
   explicit Run(uint32_t seed) : rng(seed) {}
 
@@ -490,6 +497,7 @@ struct Run {
     dupNotices += d.dupNotices;
     ceilingNotices += d.ceilingNotices;
     poisonNotices += d.poisonNotices;
+    failedReplies += d.failedReplies;
   }
 };
 
@@ -1253,6 +1261,56 @@ static void test_a_removed_chat_is_not_answered_whatever_was_taken_before() {
   }
 }
 
+// Review S1 (three readers): the device builds every turn's photos in one set. A chat removed while its photos were taken
+// in left them there, and the next chat on the same page was answered with that person's pictures. Whatever way a bucket
+// ends, the next one finds nothing of it; and the rest of a removed chat's album is not fetched. Red before: 77's text
+// came with 88's photos.
+static void test_no_chat_is_answered_with_anothers_photos() {
+  enum Way { Removed, Answered, Refused };
+  for (const Way way : {Removed, Answered, Refused})
+    for (const bool ownPhoto : {false, true}) {
+      Run r(80 + way);
+      r.turnMinMs = r.turnMaxMs = 3000;
+      std::vector<int32_t> theirs;
+      for (int i = 0; i < 6; ++i) {
+        Msg& m = r.w.send("88", Attachment::Kind::Photo, "", 30000, "GX");
+        m.fetchFails = way == Refused;
+        theirs.push_back(m.uid);
+      }
+      const int32_t mine = sendText(r.w, "77", "what is on today?", 30100).uid;
+      int32_t own = 0;
+      if (ownPhoto) own = r.w.send("77", Attachment::Kind::Photo, "", 30200).uid;
+      if (way == Removed) r.w.onlyBefore = "88", r.w.accessAt = 45000;   // inside the album's photos
+      r.go(300000);
+      const Turn* t = nullptr;
+      for (const Turn& x : r.turns)
+        if (x.chat == "77") t = &x;
+      TEST_ASSERT_NOT_NULL_MESSAGE(t, "the other chat was not answered");
+      TEST_ASSERT_EQUAL_INT32(mine, t->uids[0]);
+      const std::vector<int32_t> want = ownPhoto ? std::vector<int32_t>{own} : std::vector<int32_t>{};
+      TEST_ASSERT_TRUE_MESSAGE(t->photos == want, "another person's photos in this chat's turn");
+      for (const Turn& x : r.turns)
+        if (x.chat == "88") TEST_ASSERT_TRUE(way == Answered && x.photos == theirs);
+      TEST_ASSERT_EQUAL(way == Answered ? 2 : 1, (int)r.turns.size());
+      if (way == Removed) TEST_ASSERT_TRUE_MESSAGE(r.w.brought["88"] < 6, "the rest of a removed chat's album was fetched");
+    }
+}
+
+// Review S6: a forwarded photo with no caption that cannot be taken has no words of its sender's: the mark that says who
+// it is from is none. It gets the one plain reply, not a paid turn that could only say the same. With a caption, or with
+// a text beside it, it gets its turn.
+static void test_a_forwarded_photo_that_failed_gets_the_plain_reply() {
+  for (const char* caption : {"", "look at this"}) {
+    Run r(90);
+    Msg& m = r.w.send("77", Attachment::Kind::Photo, caption, 30000);
+    m.forwarded = m.fetchFails = true;
+    r.go(100000);
+    TEST_ASSERT_EQUAL_UINT(caption[0] ? 1 : 0, r.turns.size());
+    TEST_ASSERT_EQUAL_INT(caption[0] ? 0 : 1, r.failedReplies);
+    TEST_ASSERT_FALSE(r.pending());
+  }
+}
+
 // Commands never wait: "/status" alone starts its turn on the poll that saw it. Sent
 // while a text is held, it ends the hold at the next re-poll (the text runs first, in
 // order, as its own turn).
@@ -1447,6 +1505,8 @@ int main(int, char**) {
   RUN_TEST(test_single_photos_one_after_the_other);
   RUN_TEST(test_a_member_added_while_a_poll_is_open_is_answered);
   RUN_TEST(test_a_removed_chat_is_not_answered_whatever_was_taken_before);
+  RUN_TEST(test_no_chat_is_answered_with_anothers_photos);
+  RUN_TEST(test_a_forwarded_photo_that_failed_gets_the_plain_reply);
   RUN_TEST(test_command_alone_runs_at_once);
   RUN_TEST(test_burst_caps);
   RUN_TEST(test_text_and_voice_note_are_one_turn);

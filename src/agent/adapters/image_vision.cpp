@@ -472,7 +472,8 @@ bool uploadOnce() { return g_uploadOnce; }
 // one that failed the next at that provider waits, so one that is down costs a connection now and then, not one every
 // pass, and holds back no other's (E2-PHO2).
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-static bool deleteDue(uint32_t now) { return providers::uploadDeleteDue(now); }
+// It gives way to a waiting message as the copies do (review S3, S5): asked by idleDue and idleStep both, on the poll task.
+static bool deleteDue(uint32_t now) { return providers::uploadDeleteDue(now) && !telegram::messageWaiting(); }
 static void deleteOne(uint32_t now) { providers::uploadDeleteStep(deviceProviderDeps(), now); }
 #else
 static bool deleteDue(uint32_t) { return providers::pendingUploadDeletes() != 0; }

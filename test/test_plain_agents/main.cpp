@@ -31,8 +31,10 @@
 #include "nimbus/harness/plain/agents.h"
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/net/tg_poll_sched.h"   // messageWaits (E2-LAT3)
 #include "nimbus/orch/action_rules.h"
 #include "nimbus/orch/journal.h"
+#include "nimbus/orch/model_refresh.h"   // LocalTurnWait
 #include "nimbus/orch/provider_park.h"   // the closed provider of a refused start
 #include "nimbus/orch/tx/card_files.h"
 #include "nimbus/orch/vector_memory.h"   // kMcpNs - the LAN principal
@@ -216,7 +218,7 @@ struct Device {
     };
     j.turnInFlight = [this] { return inTurn; };
     j.holdReports = [this] { return quiet; };   // orchestrator_plain.cpp buildJobDeps (E2-Z38)
-    j.ownerWaiting = [this] { return messageWaits; };   // ... and a person's message that waits (E2-LAT2)
+    j.ownerWaiting = [this] { return messageWaits || (waitsBy && waitsBy()); };   // ... and a person's message that waits (E2-LAT2)
     j.holdRoutineOnly = kept.hostedHold;          // E2-Z41: hosted holds a routine's spawns' reports only
     j.synthesize = [this](const std::string& chat) {
       if (engine1) {   // E2-Z7: engine 1 runs (a refused engine-2 start): its synthesis, which marks nothing
@@ -260,6 +262,7 @@ struct Device {
   bool quiet = false;   // quiet hours (orchestrator_plain.cpp quietNow): reports wait (E2-Z38)
   std::vector<std::string> reportChats;   // whose report turns ran
   bool messageWaits = false;   // a local turn is queued or a Telegram page held (main.cpp ownerMessageWaiting)
+  std::function<bool()> waitsBy;   // the device's own rule (nimbus::net::messageWaits), when a test asks it
   bool busyReports = false;   // E2-Z53: the report turn answers Busy (a paused or held head)
 
   plain::Status boot() {
@@ -482,6 +485,37 @@ static void test_a_report_comes_in_the_pass_that_saw_the_last_agent_end() {
     dev.pumps(3);
     TEST_ASSERT_EQUAL_MESSAGE(c.agents, dev.reportsRun, c.what);
     TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportTurns, c.what);
+  }
+}
+
+// Review S2 of v6.2.0: the device asks the rule its photo copies ask. A message sent on Telegram during the turn is known to
+// nobody until Telegram was asked again, and a web message is still in the queue after 70 s: the report goes after both.
+static void test_a_report_waits_for_a_message_nobody_has_seen() {
+  for (const bool local : {false, true}) {
+    Kept kept;
+    kept.adapter.pollScript = {agent::JobState::Running, agent::JobState::Done};
+    Device dev(kept);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"a","task":"look"})").success);
+    dev.model.push(sp::say("Here is what they found."));
+    nimbus::net::AfterTurnLook look;
+    look.turnEnded();
+    bool queued = local;
+    if (local) look.asked();
+    dev.waitsBy = [&] { return nimbus::net::messageWaits(queued, false, true, look); };
+    if (local) {   // what the sink asked before: it forgets a queued turn after a minute
+      nimbus::orch::LocalTurnWait old;
+      old.queued(1000);
+      TEST_ASSERT_FALSE(old.waiting(71000));
+    }
+    for (int i = 0; i < 40 && dev.jobs->activeCount(); ++i) dev.pumps(1);
+    dev.pumps(4);
+    TEST_ASSERT_EQUAL(0, dev.reportTurns);
+    TEST_ASSERT_TRUE(dev.delivered.empty());
+    look.asked();
+    queued = false;
+    dev.pumps(1);
+    TEST_ASSERT_EQUAL(1, dev.reportTurns);
   }
 }
 
@@ -1451,6 +1485,7 @@ int main(int, char**) {
   RUN_TEST(test_the_report_path_is_agents_id_name);
   RUN_TEST(test_a_started_job_reports_back_as_its_own_turn);
   RUN_TEST(test_a_report_comes_in_the_pass_that_saw_the_last_agent_end);
+  RUN_TEST(test_a_report_waits_for_a_message_nobody_has_seen);
   RUN_TEST(test_list_and_stop);
   RUN_TEST(test_a_member_stops_only_their_own_job);
   RUN_TEST(test_fix610_a_refused_start_is_marked_as_the_accounts_state);

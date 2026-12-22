@@ -210,6 +210,7 @@ struct Device {
   void skipMedia(size_t, size_t, size_t, int, std::string&) {}
   bool processVoice(int, std::string&) { return false; }
   void mediaFailed(const std::string&, size_t) {}
+  void dropMedia() {}
   void runTurn(const std::string&, const std::string& chat, const nimbus::orch::PsString&, bool) {
     for (const auto& inj : injects)
       if (inj.first == turns) srv.send(inj.second.first, inj.second.second);

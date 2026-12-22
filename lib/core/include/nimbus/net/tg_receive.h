@@ -457,11 +457,14 @@ class TgReceiver {
     return false;
   }
 
-  // The bucket carries words of its own: a text message, a caption or a transcript.
+  // The bucket carries words of its own: a text message, a caption or a transcript. A caption is what its sender wrote,
+  // read from the update: the mark a forwarded item's segment carries (who it is from) is nobody's words (review S6).
   bool hasWords(size_t i) const {
-    for (size_t m = 0; m < batch_.messageCountAt(i); ++m)
-      if (batch_.kindAt(i, m) != orch::SegKind::Media || batch_.mediaCaptionAt(i, mediaIndexOf(i, m))[0])
-        return true;
+    for (size_t m = 0; m < batch_.messageCountAt(i); ++m) {
+      if (batch_.kindAt(i, m) != orch::SegKind::Media) return true;
+      const tg::Update* u = updateOf(batch_.updateIdAt(i, m));
+      if (u ? !u->text.empty() : batch_.mediaCaptionAt(i, mediaIndexOf(i, m))[0] != 0) return true;
+    }
     return false;
   }
   size_t mediaIndexOf(size_t i, size_t m) const {
@@ -533,8 +536,32 @@ class TgReceiver {
     return true;
   }
 
+  // One bucket. However it ends (its turn ran, nothing came of its media, its chat lost its access, a guard skipped it),
+  // what it took in, its photos and the files stored for it, is gone before the next chat's bucket begins: the device
+  // builds every turn's photos in one set, and what was left there stood in the next person's message (review S1).
   template <class Io>
   void runBucket(Io& io, size_t i, TgCycle& out) {
+    answerBucket(io, i, out);
+    io.dropMedia();
+  }
+
+  // Bucket i's photos and files in arrival order, each only while its chat may still write: the rest of a removed chat's
+  // album is not fetched. False: it lost its access. `fetched`: one of them came.
+  template <class Io>
+  bool takeMedia(Io& io, size_t i, TgCycle& out, bool& fetched) {
+    const size_t n = batch_.mediaCountAt(i);
+    for (size_t k = 0; k < n; ++k) {
+      if (lostAccess(io, i, out)) return false;
+      std::string seg;
+      if (itemPoisoned(io, i, k)) io.skipMedia(i, k, n, batch_.mediaSlotAt(i, k), seg);
+      else fetched = io.processMedia(i, k, n, batch_.mediaSlotAt(i, k), seg) || fetched;
+      batch_.setMediaText(i, k, seg);
+    }
+    return !lostAccess(io, i, out);
+  }
+
+  template <class Io>
+  void answerBucket(Io& io, size_t i, TgCycle& out) {
     if (lostAccess(io, i, out)) return;
     if (poisonedBucket(io, i)) {
       ++out.poisonSkips;
@@ -553,18 +580,11 @@ class TgReceiver {
       }
       batch_.setVoiceText(i, transcript);
     }
-    const size_t n = batch_.mediaCountAt(i);
     bool fetched = false;
-    for (size_t k = 0; k < n; ++k) {
-      std::string seg;
-      if (itemPoisoned(io, i, k)) io.skipMedia(i, k, n, batch_.mediaSlotAt(i, k), seg);
-      else fetched = io.processMedia(i, k, n, batch_.mediaSlotAt(i, k), seg) || fetched;
-      batch_.setMediaText(i, k, seg);
-    }
-    if (lostAccess(io, i, out)) return;
+    if (!takeMedia(io, i, out, fetched)) return;
     // Nothing to answer but failures (no text, no caption, no item fetched): one plain
     // reply says why, instead of a paid turn that could only say the same.
-    if (n && !fetched && !hasWords(i)) {
+    if (batch_.mediaCountAt(i) && !fetched && !hasWords(i)) {
       io.mediaFailed(chat, i);
       rememberBucket(i, io.bestEpoch());
       return;

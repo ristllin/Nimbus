@@ -129,4 +129,11 @@ class AfterTurnLook {
   bool owed_ = true;   // a start too: a resumed turn may have wanted a copy
 };
 
+// A person's message stands before whatever this task does for itself (a photo's copy and its deletion at the provider, the
+// archive, an agent's report): a local one in the queue, however long it has been there; a held page; or one that may
+// wait at Telegram, which was not asked since the last turn.
+inline bool messageWaits(bool localQueued, bool pageHeld, bool telegramOn, const AfterTurnLook& look) {
+  return localQueued || pageHeld || (telegramOn && look.owed());
+}
+
 }  // namespace nimbus::net

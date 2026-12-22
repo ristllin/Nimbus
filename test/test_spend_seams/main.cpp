@@ -840,7 +840,7 @@ static void test_pho3_a_copy_is_made_only_when_nobody_waits() {
       {kDevice, "void photoCopyStep()", "photoCopyStep(photoIo(st))", "dropCarried();"},
       {"src/agent/telegram.cpp", "bool messageWaiting()", "localTurnWaiting()", "g_receiver.holding()"},
       // Lane E2-LAT2: a message sent on Telegram during the turn is known only once Telegram was asked after it.
-      {"src/agent/telegram.cpp", "bool messageWaiting()", "g_token.length() && s_afterTurn.owed()", ""},
+      {"src/agent/telegram.cpp", "bool messageWaiting()", "g_token.length() > 0, s_afterTurn", ""},
       {"src/agent/telegram.cpp", "static void fetchOnePage(", "s_afterTurn.asked();", "askPoll(req,"},
       // Lane E2-LAT3: the archive's copies and downloads wait for the same thing, and then have Telegram asked between two.
       {"src/agent/telegram.cpp", "void pollTask(void*)", "[] { return idleWaitEnds() || messageWaiting(); }", ""},

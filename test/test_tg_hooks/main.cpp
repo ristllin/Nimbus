@@ -218,6 +218,14 @@ static void test_a_change_of_access_counts_at_once() {
   const std::string& c = code();
   TEST_ASSERT_TRUE(bodyOf(c, "static bool idleWaitEnds() {").find("orchestrator::pageWorkWaiting() || s_allowReload") != std::string::npos);
   const std::string take = bodyOf(c, "static void takeAccess() {");
+  // Review S10: a list that could not be read is no empty list. The one in force stays, and the loop's top tries again
+  // after a while; the mark that ends the idle waits is never left set for it.
+  const size_t unread = take.find("if (!store::telegramLists(owners, allow)) {");
+  TEST_ASSERT_TRUE(unread != std::string::npos && take.find("s_accessUnread = true;", unread) < take.find("return;", unread));
+  TEST_ASSERT_TRUE(take.find("return;", unread) < take.find("g_allowlist = allow.c_str();"));
+  TEST_ASSERT_TRUE(bodyOf(c, "void pollTask(void*) {").find("if (s_accessUnread && millis() - s_accessTriedMs >= kAccessRetryMs) s_allowReload = true;") !=
+                   std::string::npos);
+  TEST_ASSERT_EQUAL_size_t(2, findAll(c, "s_allowReload = true;").size());   // the web task's, and the loop's top
   TEST_ASSERT_TRUE(take.find("s_allowReload = false;") < take.find("g_allowlist = store::telegramAllowlist();"));   // a change meanwhile is read next time
   const size_t io = c.find("bool allowed(const std::string& chat) const {");
   TEST_ASSERT_TRUE(io != std::string::npos && c.find("takeAccess();", io) < c.find("return telegram::allowed(", io));
@@ -453,7 +461,8 @@ static void test_reset_reason_hook() {
 
 // The ordered segment list the image path reads (telegram::turnMediaAt): every item a
 // turn processed is recorded in album order, fetched or not, and the list belongs to
-// that one turn (cleared after its callback and when the page ends).
+// that one bucket: the cycle asks for dropMedia after every one, however it ended (review S1; test_tg_burst), and the page's
+// end does too. It empties the one photo set, the media list, the stored files and the voice note's ref.
 static void test_turn_media_list_follows_the_turn() {
   const std::string& c = code();
   const std::string fail = bodyOf(c, "static bool failedSegment(");
@@ -461,10 +470,20 @@ static void test_turn_media_list_follows_the_turn() {
   const std::string pm = bodyOf(c, "static bool processMedia(");
   TEST_ASSERT_TRUE(pm.find("noteTurnMedia(slot, label, true);") != std::string::npos);
   TEST_ASSERT_EQUAL_size_t(3, findAll(c, "noteTurnMedia(").size());   // definition + two calls
-  const std::string turn = bodyOf(c, "void runTurn(const std::string& from");
-  TEST_ASSERT_TRUE(turn.find("g_cb(") < turn.find("s_turnMedia = 0;"));
+  const size_t at = c.find("  void dropMedia() {");
+  TEST_ASSERT_TRUE(at != std::string::npos);
+  const std::string drop = c.substr(at, c.find("\n  }\n", at) - at);
+  for (const char* what : {"s_turnMedia = 0;", "s_voiceRef[0] = 0;", "s_turnStored.clear();", "agent::vision::dropTurnSet();"}) {
+    TEST_ASSERT_TRUE_MESSAGE(drop.find(what) != std::string::npos, what);
+    // In one place alone, so no way out can clear three of the four.
+    if (what[2] != 'v') TEST_ASSERT_EQUAL_size_t_MESSAGE(1, findAll(c, std::string("    ") + what).size(), what);
+  }
   const std::string endPage = c.substr(c.find("void endPage() {"), 120);
-  TEST_ASSERT_TRUE(endPage.find("s_turnMedia = 0;") != std::string::npos);
+  TEST_ASSERT_TRUE(endPage.find("dropMedia();") != std::string::npos);
+  const std::string rx = readCode("lib/core/include/nimbus/net/tg_receive.h");
+  const size_t bucket = rx.find("void runBucket(Io& io, size_t i, TgCycle& out) {");
+  TEST_ASSERT_TRUE(rx.find("answerBucket(io, i, out);", bucket) < rx.find("io.dropMedia();", bucket));
+  TEST_ASSERT_EQUAL_size_t(2, findAll(rx, "answerBucket(").size());   // its definition and runBucket's one call
 }
 
 int main(int, char**) {
