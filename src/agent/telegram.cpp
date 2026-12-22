@@ -20,6 +20,7 @@
 #include "store.h"
 #include "../sys/agent_log.h"
 #include "../sys/heap_watch.h"   // activity tag: Telegram downloads
+#include "../sys/ota_update.h"   // readStoredPrices (E2-SML3)
 #include "../sys/psram_static.h" // pending-slot buffers live in PSRAM, not internal .bss
 #include <esp_task_wdt.h>       // quiesce() feeds the main-task WDT while it waits
 #include "memory_subsystem.h"   // captureMediaFile - durable voice-note sidecar
@@ -3285,7 +3286,14 @@ void pollTask(void*) {
     nimbus::pollwatch::beat("wifi wait");
     vTaskDelay(pdMS_TO_TICKS(500));
   }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  const uint32_t up = millis();
+  otaupd::readStoredPrices();   // E2-SML3: before the first turn, inside the pause below
+  const uint32_t spent = millis() - up;
+  vTaskDelay(pdMS_TO_TICKS(spent < 3000 ? 3000 - spent : 0));   // let the association RX burst drain before first TLS
+#else
   vTaskDelay(pdMS_TO_TICKS(3000));   // let the association RX burst drain before first TLS
+#endif
 
   // The ONE read of the stored offset: the RAM cursor is the truth from here on, and
   // the drain never re-reads NVS (the re-read after every drain is what turned a full

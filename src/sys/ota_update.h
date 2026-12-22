@@ -171,6 +171,9 @@ bool held();
 // E2-PRC2: the owner's price line (nimbus::orch::priceStatusLine): the built-in table's date, the price file in
 // force, rows it held back, the last refusal. The update panel (/api/state "prices") and device.status read it.
 String pricesStatus();   // engine 2 only (NIMBUS_PRICE_FILE)
+// The stored price file, checked and in force before the first turn (lane E2-SML3): on the poll task, once, in the pause it
+// makes anyway after Wi-Fi is up. A check that runs already reads it itself. Engine 2 only.
+void readStoredPrices();
 nimbus::ota::Channel channel();
 bool setChannel(nimbus::ota::Channel c);
 // setChannel and channel as the owner's switch takes them (nimbus::ota::channelCommandReply,

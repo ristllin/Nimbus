@@ -1018,11 +1018,11 @@ static const char* acceptPrices(const char* blob, size_t len, const char* announ
   return err;
 }
 
-// The stored file, checked again in full before it prices anything, at an update check (the check's own task or
-// the poll task, inside its work slot: never the main loop, never a turn). nimbus::orch::priceLoadVerdict decides:
-// only a content failure after a complete read deletes it; a file that would not open or read, no memory, or a
-// signature check that could not run keep it, and the next check tries again (the built-in rows meanwhile). True
-// when the state is known (no file, or the file in force, or a bad one deleted): only then may a check fetch.
+// The stored file, checked again in full before it prices anything: at the poll task's start (readStoredPrices), else at
+// an update check (the check's own task or the poll task, inside its work slot; never the main loop, never a turn).
+// nimbus::orch::priceLoadVerdict decides: only a content failure after a complete read deletes it; a file that would not
+// open or read, no memory, or a signature check that could not run keep it, and the next check tries again (the built-in
+// rows meanwhile). True when the state is known (no file, or the file in force, or a bad one deleted): only then may a check fetch.
 static bool loadStoredPrices() {
   using nimbus::orch::PriceLoad;
   if (!LittleFS.exists(nimbus::orch::kPriceFilePath)) return true;   // no file (a fresh device): no open error
@@ -1082,6 +1082,13 @@ static void pricesAfterCheck() {
   memcpy(g_priceTry.date, ref.date, sizeof g_priceTry.date);
   g_priceTry.atMs = now;
   fetchPrices(ref);
+}
+
+void readStoredPrices() {
+  bool idle = false;   // the claim every check and install takes: one reader of the file at a time
+  if (nimbus::orch::activePriceFile() || !agent::flashMounted() || !g_taskRunning.compare_exchange_strong(idle, true)) return;
+  (void)loadStoredPrices();
+  g_taskRunning = false;
 }
 
 String pricesStatus() {

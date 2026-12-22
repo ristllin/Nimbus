@@ -872,6 +872,28 @@ void test_a_custom_slot_row_is_held_back() {
   TEST_ASSERT_EQUAL_STRING("my-model", g_file.heldIds[0]);
 }
 
+// Lane E2-SML3: the stored file is read at the poll task's start, before its first turn, inside the pause the task makes
+// anyway, on engine 2 alone; a check that runs already is left to read it (one reader at a time).
+void test_the_stored_file_is_read_before_the_first_turn() {
+  const std::string poll = readFile("src/agent/telegram.cpp");
+  const size_t task = poll.find("void pollTask(void*) {");
+  const size_t loop = poll.find("while (g_running) {", task);
+  TEST_ASSERT_TRUE(task != std::string::npos && loop != std::string::npos);
+  const std::string start = poll.substr(task, loop - task);
+  const size_t wifi = start.find("!wifiReady()"), guard = start.find("NIMBUS_ENGINE == 2"), read = start.find("otaupd::readStoredPrices();"),
+               rest = start.find("vTaskDelay(pdMS_TO_TICKS(spent < 3000 ? 3000 - spent : 0));"), other = start.find("#else");
+  TEST_ASSERT_TRUE_MESSAGE(read != std::string::npos, "read before the first turn");
+  TEST_ASSERT_TRUE(wifi < guard && guard < read && read < rest && rest < other);
+  const std::string ota = readFile("src/sys/ota_update.cpp");
+  const size_t fn = ota.find("void readStoredPrices() {");
+  TEST_ASSERT_TRUE(fn != std::string::npos);
+  const std::string body = ota.substr(fn, ota.find("\n}\n", fn) - fn);
+  const size_t claim = body.find("g_taskRunning.compare_exchange_strong(idle, true)"), load = body.find("(void)loadStoredPrices();"),
+               done = body.find("g_taskRunning = false;");
+  TEST_ASSERT_TRUE(claim < load && load < done && done != std::string::npos);
+  TEST_ASSERT_TRUE(body.find("activePriceFile()") < claim && body.find("!agent::flashMounted()") < claim);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_the_committed_file_is_the_built_in_table_row_for_row);
@@ -917,6 +939,7 @@ int main() {
   RUN_TEST(test_a_fetched_file_must_be_the_announced_one_and_newer_than_the_held);
   RUN_TEST(test_an_unreadable_stored_file_heals_after_three_checks);
   RUN_TEST(test_every_refusal_reads_as_words);
+  RUN_TEST(test_the_stored_file_is_read_before_the_first_turn);
   RUN_TEST(test_a_custom_slot_row_is_held_back);
   return UNITY_END();
 }
