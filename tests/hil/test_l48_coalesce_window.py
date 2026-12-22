@@ -18,6 +18,10 @@ dedicated test bot (the ``bench`` fixture: ``locks/tg-bot`` taken, the token cle
 a finally). Sound stays at 0. A paused monthly spend ceiling is lifted for the legs and
 put back after.
 
+The legs are for the new engine (``engine2_only``): the earlier one keeps its 6 s window. The window is judged
+from the device's own log (the settle dispatch line: updates, held ms, why). A turn's row is found by its words
+among the rows written since the leg began, and its reply by the ``turn:`` tag that names the row.
+
 Unit A (SD card, TEST build, the head on ``claude-haiku-5-5``, a few cents a run):
 
 * ``test_l48w_sunday_roast_is_one_reply``: the text, 0.8 s, the photo (a drawn plate, each
@@ -31,7 +35,7 @@ Unit A (SD card, TEST build, the head on ``claude-haiku-5-5``, a few cents a run
 * ``test_l48w_plain_text_latency``: a plain text with nothing after it, three times: the
   settle hold (device log) is at least the 1.5 s window and at most the window plus one
   re-poll, and the typing indicator was shown for it; the hold and the reply time are
-  printed (the before/after table in the PR).
+  printed.
 * ``test_l48w_text_then_voice_is_one_turn``: a text, 0.8 s, a voice note (spoken words made
   with macOS ``say`` and ffmpeg): one turn, the text first, then ``(voice note)`` and the
   transcript; one reply (printed).
@@ -49,7 +53,7 @@ import io
 import json
 import re
 import time
-from typing import List, Optional, Tuple
+from typing import Container, List, Optional, Set, Tuple
 
 import pytest
 
@@ -116,12 +120,15 @@ def is_message(row: dict) -> bool:
     return (row.get("kind") or "message") == "message"
 
 
-def turn_rows(rows: List[dict], src: str) -> Tuple[List[dict], List[dict]]:
-    """The user rows of the turn whose source tag is ``src`` (``tg:<newest update
-    id>x<messages>``) and the assistant messages answering them (tagged ``turn:<user row
-    id>``), oldest first (the store answers newest first). The words carry no marker:
-    a number in the text only puzzles the model."""
-    users = [r for r in rows if r.get("role") == "user" and is_message(r) and f"src:{src}" in tags_of(r)]
+def turn_rows(rows: List[dict], words: str, before: Container[str] = ()) -> Tuple[List[dict], List[dict]]:
+    """The user rows that hold ``words`` and are not in ``before`` (the row ids of an earlier read: an earlier run
+    said the same), and the assistant messages answering them (tagged ``turn:<user row id>``), oldest first (the
+    store answers newest first)."""
+    users = [
+        r
+        for r in rows
+        if r.get("role") == "user" and is_message(r) and words in (r.get("text") or "") and r.get("id") not in before
+    ]
     wanted = {f"turn:{r.get('id')}" for r in users if r.get("id")}
     replies = [r for r in rows if r.get("role") == "assistant" and is_message(r) and wanted & set(tags_of(r))]
     return users[::-1], replies[::-1]
@@ -250,10 +257,15 @@ def _wait(pred, timeout: float, every: float = 2.0):
     return pred()
 
 
-def _rows(net, src: str, replies: int = 1):
-    """(user rows, reply rows) of the turn with source tag ``src`` once at least
+def _seen(net) -> Set[str]:
+    """The ids of the newest history rows, read before a leg sends anything."""
+    return {str(r.get("id")) for r in _wait(lambda: _episodic(net), 30)}
+
+
+def _rows(net, words: str, before: Container[str], replies: int = 1):
+    """(user rows, reply rows) of the turn holding ``words`` written since ``before`` once at least
     ``replies`` replies landed, else None."""
-    users, answers = turn_rows(_episodic(net), src)
+    users, answers = turn_rows(_episodic(net), words, before)
     return (users, answers) if users and len(answers) >= replies else None
 
 
@@ -330,11 +342,13 @@ def plate(net):
 @pytest.mark.hil
 @pytest.mark.net
 @pytest.mark.agent
+@pytest.mark.engine2_only
 def test_l48w_sunday_roast_is_one_reply(device, net, coalesce_bench, plate):
     chat = int(str(coalesce_bench.chat))
     uid = tb.first_update_id() + 4900
     marker = "Without the mac and cheese. Just the Sunday roast"  # the 25 Oct words
     _quiet(device)
+    before = _seen(net)
     _inject(device, settle_page([tb.text_update(uid, chat, marker)]))
     lines = _collect(device, GAP_S)
     _inject(device, settle_page([tb.local_photo_update(uid + 1, chat, plate[0], plate[1])]))
@@ -347,7 +361,7 @@ def test_l48w_sunday_roast_is_one_reply(device, net, coalesce_bench, plate):
     assert got and got[0][0] == 2, f"the text and the photo did not dispatch together: {got}"
     assert ran and ran[0] == (2, 1), f"the text and the photo did not run as one turn: {ran}"
     assert got[0][1] >= GAP_S * 1000, f"held {got[0][1]} ms: the photo joined the held text"
-    rows = _wait(lambda: _rows(net, f"tg:{uid + 1}x2"), 120)
+    rows = _wait(lambda: _rows(net, marker, before), 120)
     assert rows, "no user row and reply for the replay (one turn of both updates)"
     users, replies = rows
     assert len(users) == 1, f"expected one turn holding the text, got {len(users)}"
@@ -364,11 +378,13 @@ def test_l48w_sunday_roast_is_one_reply(device, net, coalesce_bench, plate):
 @pytest.mark.hil
 @pytest.mark.net
 @pytest.mark.agent
+@pytest.mark.engine2_only
 def test_l48w_late_photo_knows_the_answer(device, net, coalesce_bench, plate):
     chat = int(str(coalesce_bench.chat))
     uid = tb.first_update_id() + 4920
     marker = "Just the Sunday roast tonight"
     _quiet(device)
+    before = _seen(net)
     _inject(device, settle_page([tb.text_update(uid, chat, marker)]))
     lines = _collect(device, 60.0, until="settle dispatch (injected)")  # logged as the text's turn starts
     lines += _collect(device, 1.0)
@@ -379,8 +395,8 @@ def test_l48w_late_photo_knows_the_answer(device, net, coalesce_bench, plate):
     lines += _collect(device, 8.0)
     _report("late", lines)
     assert any(CROSSED_LOG in ln for ln in lines), "the late photo's turn was not told the answer exists"
-    first = _wait(lambda: _rows(net, f"tg:{uid}x1"), 60)
-    second = _wait(lambda: _rows(net, f"tg:{uid + 1}x1"), 120)
+    first = _wait(lambda: _rows(net, marker, before), 60)
+    second = _wait(lambda: _rows(net, "[image 1/1", before), 120)
     assert first and second, f"two turns, each answered: text {bool(first)}, photo {bool(second)}"
     print(f"[late] reply to the text: {first[1][0]['text'][:400]}")
     print(f"[late] reply to the photo: {second[1][0]['text'][:400]}")
@@ -390,6 +406,7 @@ def test_l48w_late_photo_knows_the_answer(device, net, coalesce_bench, plate):
 @pytest.mark.hil
 @pytest.mark.net
 @pytest.mark.agent
+@pytest.mark.engine2_only
 def test_l48w_plain_text_latency(device, net, coalesce_bench):
     chat = int(str(coalesce_bench.chat))
     holds = []
@@ -397,25 +414,26 @@ def test_l48w_plain_text_latency(device, net, coalesce_bench):
         uid = tb.first_update_id() + 4940 + 2 * k
         marker = f"What is {k + 2} plus {k + 3}?"
         _quiet(device)
+        before = _seen(net)
         sent = time.time()
         _inject(device, settle_page([tb.text_update(uid, chat, marker)]))
         lines = _collect(device, 60.0, until="settle dispatch (injected)")
         dispatched = time.time()
-        rows = _wait(lambda: _rows(net, f"tg:{uid}x1"), 120, every=0.5)
+        got = [d for d in map(dispatch_of, lines) if d]
+        assert got and got[0][0] == 1 and got[0][2] == "quiet", f"the plain text dispatch: {got}"
+        held = got[0][1]
+        holds.append(held)
+        assert TEXT_WINDOW_MS <= held <= TEXT_WINDOW_MS + REPOLL_MS, f"a plain text held {held} ms"
+        assert any(TYPING_OK in ln for ln in lines), "no typing indicator during the hold"
+        rows = _wait(lambda: _rows(net, marker, before), 120, every=0.5)
         replied = time.time()
         lines += _collect(device, 5.0)
         _report(f"plain{k}", lines)
-        got = [d for d in map(dispatch_of, lines) if d]
-        assert got and got[0][0] == 1 and got[0][2] == "quiet", f"the plain text dispatch: {got}"
         assert rows, "no reply to the plain text"
-        held = got[0][1]
-        holds.append(held)
         print(
             f"[plain{k}] hold {held} ms (device), inject->dispatch {1000 * (dispatched - sent):.0f} ms, "
             f"inject->reply row {1000 * (replied - sent):.0f} ms"
         )
-        assert TEXT_WINDOW_MS <= held <= TEXT_WINDOW_MS + REPOLL_MS, f"a plain text held {held} ms"
-        assert any(TYPING_OK in ln for ln in lines), "no typing indicator during the hold"
         time.sleep(5.0)
     print(f"[plain] holds {holds}")
 
@@ -440,11 +458,13 @@ def voice(net):
 @pytest.mark.hil
 @pytest.mark.net
 @pytest.mark.agent
+@pytest.mark.engine2_only
 def test_l48w_text_then_voice_is_one_turn(device, net, coalesce_bench, voice):
     chat = int(str(coalesce_bench.chat))
     uid = tb.first_update_id() + 4960
     words = "For dinner tonight"
     _quiet(device)
+    before = _seen(net)
     _inject(device, settle_page([tb.text_update(uid, chat, words)]))
     lines = _collect(device, GAP_S)
     note = tb.local_file_update(uid + 1, chat, "voice", voice[0], voice[1], {"mime_type": "audio/ogg", "duration": 3})
@@ -459,7 +479,7 @@ def test_l48w_text_then_voice_is_one_turn(device, net, coalesce_bench, voice):
     ran = [r for r in map(ran_of, lines) if r]
     assert got and got[0][0] == 2, f"the text and the voice note did not dispatch together: {got}"
     assert ran and ran[0] == (2, 1), f"the text and the voice note did not run as one turn: {ran}"
-    rows = _wait(lambda: _rows(net, f"tg:{uid + 1}x2"), 120)
+    rows = _wait(lambda: _rows(net, words, before), 120)
     assert rows, "no user row and reply for the text and the voice note (one turn of both)"
     users, replies = rows
     text = users[0]["text"]
@@ -490,13 +510,16 @@ def test_turn_rows_pairs_replies_by_turn_tag():
         {"id": "m5", "role": "assistant", "kind": "message", "text": "other", "tags": "out:reply,turn:m23"},
         {"id": "m4", "role": "assistant", "kind": "message", "text": "logged", "tags": "out:reply,turn:m2"},
         {"id": "m3", "role": "assistant", "kind": "llm_response", "text": "trace", "tags": "turn:m2"},
-        {"id": "m2", "role": "user", "kind": "message", "text": "Sunday roast", "tags": "from:Bench,src:tg:9x2"},
-        {"id": "m1", "role": "assistant", "text": "older", "tags": "turn:m0"},
+        {"id": "m2", "role": "user", "kind": "message", "text": "Just the Sunday roast", "tags": "from:Bench,e2"},
+        {"id": "m1", "role": "assistant", "text": "older", "tags": "e2,turn:m0"},
+        {"id": "m0", "role": "user", "text": "Just the Sunday roast", "tags": "from:Bench,e2"},
     ]
-    users, replies = turn_rows(rows, "tg:9x2")
+    users, replies = turn_rows(rows, "Sunday roast", before={"m0", "m1"})
     assert [u["id"] for u in users] == ["m2"]
     assert [r["id"] for r in replies] == ["m4"]  # not the trace row, not turn:m23
-    assert turn_rows(rows, "tg:9x1") == ([], [])
+    users, replies = turn_rows(rows, "Sunday roast")  # an earlier run said the same
+    assert [u["id"] for u in users] == ["m0", "m2"] and [r["id"] for r in replies] == ["m1", "m4"]
+    assert turn_rows(rows, "Monday") == ([], [])
     assert MISSING_RE.search("If a photo or message was meant to arrive, it didn't reach me")
     assert not MISSING_RE.search("Sunday roast logged, mac and cheese excluded: ~755 kcal")
 
