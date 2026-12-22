@@ -8,8 +8,7 @@
 //   (e) no key, a head without a passing measured row, or a tainted turn: no request at all,
 //       and a failed write still gets its receipt line;
 //   (f) the modes and counters live in <data>/truth_state.json, survive a restart, and a
-//       damaged file starts again from the table;
-//   (g) a probe that was answered is metered at what the answer says it cost.
+//       damaged file starts again from the table.
 // Offline: a scripted transport, no provider traffic.
 #include <sys/stat.h>
 
@@ -182,33 +181,6 @@ void testFailOpen(ndtest::Ctx& c) {
   ndtest::rmTree(ndtest::scratchDir("truth-d"));
 }
 
-// (g) E2-FIX611: the probe is a paid request: what its answer says it cost is metered once; a failed one, or one that
-// names no usage, meters nothing.
-std::vector<nimbus::orch::TurnSpend> g_metered;
-void testThePaidProbe(ndtest::Ctx& c) {
-  std::printf("\n-- the probe's cost --\n");
-  nimbus::orch::installSeamMeter(+[](nimbus::orch::SpendSeam, const char*, const nimbus::orch::TurnSpend& s, uint64_t) {
-    g_metered.push_back(s);
-  });
-  Rig rig(freshDir("truth-g"));
-  Exchange paid = answer(false), refused = answer(false);
-  paid.body.insert(1, "\"usage\":{\"input_tokens\":1000,\"output_tokens\":40,\"cache_read_input_tokens\":8000},");
-  refused.body = paid.body;
-  refused.status = 529;
-  rig.http.script = {paid, refused, answer(false)};
-  std::vector<std::string> items;
-  for (int i = 0; i < 3; ++i) (void)rig.truth.check(input("111", "Nothing logged today yet."), retryWith("x", &items));
-  nimbus::orch::installSeamMeter(nullptr);
-  c.eqi((long)rig.http.seen.size(), 3, "three probes");
-  c.eqi((long)g_metered.size(), 1, "one of them billed");
-  if (!g_metered.empty()) {
-    c.eq(g_metered[0].slot[0].model, "claude-haiku-5-5", "under the probe's model");
-    c.eqi((long)g_metered[0].slot[0].in, 1000, "its input");
-    c.eqi((long)g_metered[0].slot[0].cacheR, 8000, "its cache reads");
-  }
-  ndtest::rmTree(ndtest::scratchDir("truth-g"));
-}
-
 void testNoProbe(ndtest::Ctx& c) {
   std::printf("\n-- no probe: no key, unmeasured head, tainted --\n");
   truth::TurnEffect failed;
@@ -326,7 +298,6 @@ int main() {
   testTheHold(c);
   testFailOpen(c);
   testNoProbe(c);
-  testThePaidProbe(c);
   testTheStateFile(c);
   testTheEngineBinding(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);

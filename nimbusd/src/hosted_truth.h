@@ -7,7 +7,6 @@
 
 #include "hosted_effects.h"
 #include "nimbus/harness/http.h"
-#include "nimbus/orch/seam_meter.h"   // answerUsage, meterSeamUsage: a probe counts toward the ceiling
 #include "nimbus/orch/truth.h"
 #include "posix_fs.h"
 #include "posix_platform.h"   // vclock: the one clock nimbusd reads
@@ -163,9 +162,6 @@ class HostedTruth : public nimbus::orch::truth::Binding {
     ProbeResult out;
     out.ms = nowMs() - t0;   // unsigned: right across a wrap
     out.verdict = sent ? parseResponse(resp.status, resp.body) : Verdict::Error;   // past 8 s: the check's own bound
-    if (sent && resp.status == 200)   // E2-FIX611: a paid request, counted toward the ceiling
-      nimbus::orch::meterSeamUsage(nimbus::orch::SpendSeam::Wire, "anthropic", r.model.c_str(),
-                                   nimbus::orch::answerUsage(resp.body.c_str()));
     return out;
   }
 
