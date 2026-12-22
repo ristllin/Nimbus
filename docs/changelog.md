@@ -12,7 +12,7 @@ The update line the device shows is docs/release-notes/v6.2.0.txt: "Faster repli
 albums, and safer forwarded messages". Everything below is on the new engine (v6.x). No new release of the earlier
 engine (v5.2.x) follows.
 
-- **Replies come sooner.** A short text on Telegram was answered in about 5.3 seconds with Claude Sonnet 5.5 (v6.1.0:
+- **Replies come sooner.** A short text on Telegram was answered in about 5.1 seconds with Claude Sonnet 5.5 (v6.1.0:
   14) and in about 4.7 seconds with OpenAI's gpt-5.6-luna (v6.1.0: 10). On the web page it was about 3 seconds (v6.1.0: 9)
   and 2.5 (v6.1.0: 5). Measured on test boards with the real AI services and a stand-in for Telegram, so Telegram's own
   delay comes on top.
@@ -23,9 +23,9 @@ engine (v5.2.x) follows.
   - A helper's result, and "Turn anatomy" on the web page, no longer wait up to 30 seconds for Telegram.
   - Several messages sent while the assistant is busy get one "Got it", not one each.
   - After a restart the device no longer says a message was lost when its reply had already gone out.
-- **Photos are answered much sooner.** On a test board one photo took 8 to 9 seconds instead of about 15, three took 14 to 15
-  instead of 32, and five large ones about 25 instead of more than a minute. Both sides are builds of this release, without
-  and with this change, and both still uploaded each photo before the reply. Voice notes and files take the same quicker way.
+- **Photos are answered much sooner.** On a test board one photo was answered in 6.6 to 6.9 seconds, three in 11.3
+  to 11.8, and five large ones in 21 to 24. A build without this change took about 15, 32 and more than a minute (v6.1.0
+  itself was not timed). Voice notes and files take the same quicker way.
   - The device fetches a photo, file or voice note while it waits for more, and "typing" shows as soon as one arrives.
   - One on its own waits 1.5 seconds for more, not 3. **Single photos sent more than 1.5 seconds apart are no longer answered
     together:** the first gets its own reply, and what arrives while the assistant is answering is taken together in the
@@ -98,10 +98,11 @@ engine (v5.2.x) follows.
 
 ### Measured
 
-- **Reply times:** middle value of five short texts, on a board with little history. The v6.1.0 figures come from a second
-  board of the same kind. The reply goes to Telegram's stand-in, or shows on the web page.
-- **Photo times:** middle value of five single photos (82 KB) and of three albums, from the message to the reply, with Claude
-  Sonnet 5.5 and gpt-5.6-luna; the five large photos (190 KB each) were timed once or twice.
+- **Reply times:** from a test build of the release candidate, middle value of five short texts, on a board with little
+  history. The v6.1.0 figures come from a second board of the same kind. The reply goes to Telegram's stand-in, or shows on
+  the web page.
+- **Photo times:** from the same test build, middle value of five single photos (82 KB) and of three albums, from the message
+  to the reply, with Claude Sonnet 5.5 and gpt-5.6-luna; the five large photos (190 KB each) were timed twice with each.
 - **Photo copies:** with the real services, an upload took 1.3 to 1.5 seconds for a photo of about 60 KB, and 2.9 seconds for
   one of 420 KB.
 - **Computer tests (22 Dec, the release's code):** more than 7,700 tests, none failed. The release tools' own tests and the hosted
@@ -128,8 +129,14 @@ Anthropic key only photos past the first 600 KB are uploaded before a reply.
 - **Changing between Anthropic and OpenAI** in a chat with many photos: your first message still uploads those past the first
   600 KB before it is answered. Twenty photos took 38 seconds on a build that uploaded all of them first.
 - **A forwarded photo** is seen like any photo. What is written on it cannot change a protected setting.
+- **If you switched off "Validate provider TLS certificates" and then on again, restart the device** (if it has not restarted
+  since). Until then its connection to Telegram stays unchecked, although the page shows the check as on. Somebody in control
+  of your network could read the bot's token and your messages, or send the device false ones. This is not new: v5.2.1 and
+  every release since have it. If you never switched the check off, you are not affected.
 - **A chat you remove while its voice note is being turned into text** may still get the text of its own note back, once. It gets
   no answer.
+- **Asked for a picture that cannot be made,** the assistant may guess at a reason in another person's chat, for example the key. It
+  does not know the real one.
 - **A removed chat's helper** works on to its end and costs what it costs; only its result is dropped.
 - **If the power fails while a reply is being checked,** a correction that was due is lost.
 - **Going back to v6.1.0:** that day is short in the usage graph there. Limits, this month's figures and other days are not
@@ -140,31 +147,45 @@ Anthropic key only photos past the first 600 KB are uploaded before a reply.
 
 ### Checked on a device
 
-On two Freenove 2.8 inch boards (22 Dec), with the real AI services or prepared answers, and simulated Telegram messages. Each part
-ran on a build of its own, before the parts were put together:
+On two Freenove 2.8 inch boards (22 Dec), with the real AI services or prepared answers, and simulated Telegram messages. On
+the release candidate, or on the published release where it says so:
 
-- the smaller image: the page, all of the device's own docs, both modes five starts out of five, and nothing lost when it
-  replaced v6.1.0 by cable;
-- reply times; one reply for an album with a text between its photos; no second reply and no message run twice after five
-  power cuts during the check; a helper's result within 2 seconds;
-- photos: the times above, the archive's files complete also after a power cut, an album of ten without running short of memory;
+- five starts out of five in Orchestrator and in Notifier mode, new and over a used v6.1.0 by cable. Everything was
+  kept; only the Claude model nobody had picked moved to Sonnet 5.5, as meant;
+- the published release taken over Wi-Fi by the published v6.1.0: 92 seconds from the request to the first answer of v6.2.0,
+  settings, limits, prices, a routine and the conversation kept, five starts out of five after it;
+- the reply and photo times above, and right answers each time;
+- a text sent 1 and 3 seconds after a photo, single photos 3 seconds apart, and Telegram closing the connection or breaking off
+  a file;
+- a chat removed while its album came in: no answer, and nothing of it in another chat; a chat added;
+- a message sent while a photo's reply was on its way: answered before the photo's copy was uploaded;
+- an album's order with Claude Haiku, a picture over 512 KB, and the settings the assistant names;
+- a forwarded message that asked for another admin: nothing changed;
+- the owner moved to another chat, and the last admin kept;
+- a guest asking while a provider was out of credit: the real reason was not told;
+- a reminder and a routine in the web page's chat, once each, also after a restart;
+- a power cut during a reply and right after it: one answer, no false notice;
+- Sonnet 5.5 as the model of a new device, and Sonnet 5.6 with a tool and its price;
+- going back to v6.1.0 and forward again: only that day's usage graph was short.
+
+On builds of single parts, before they were put together:
+
+- the page and all of the device's own docs; the archive's files complete also after a power cut; an album of ten;
+- one reply for an album with a text between its photos; no second reply after five power cuts during the check; a helper's
+  result within 2 seconds;
 - a photo's copy made after the reply, with both providers; no upload after a restart; `/clear` deleting the copies at both; a
-  provider that did not answer; a key that may not store files;
-- a chat added or removed on the web page, counted from its next message on.
+  provider that did not answer; a key that may not store files.
 
 ### Not yet checked on a device
 
 No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
 
-- this release put together, and its first start: new, and over v6.0.1, v5.2.1 and v5.9.0;
-- forwarded messages, moving the owner to another chat, guests' chats and the web page's chat;
-- the new Claude models and the new prices;
-- album labels, the words for a picture that is too large, and the microphone after a restart;
-- the wait on the first message after the update;
-- going back to v6.1.0;
+- the first start over v6.0.1, v5.2.1 and v5.9.0;
+- Claude Opus 5.6;
+- a forwarded voice note, and something said into the microphone just before a restart;
+- the wait on the first message after the update, in a chat with many photos;
 - anything through a real Telegram chat;
-- a board without a memory card, and a light ring's brightness;
-- the update over Wi-Fi to v6.2.0.
+- a board without a memory card, and a light ring's brightness.
 
 ## v6.1.0 - Spend controls, more photos as images, prices that update, settings from the chat
 
