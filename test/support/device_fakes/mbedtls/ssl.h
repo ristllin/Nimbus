@@ -54,7 +54,11 @@ struct mbedtls_ssl_context {
   void* wire;   // the stand-in's own: the other end
 };
 
-inline void mbedtls_ssl_set_user_data_n(mbedtls_ssl_context* ssl, uintptr_t n) { ssl->user_data.n = n; }
+inline void (*fake_mbedtls_word_set)() = nullptr;   // the stand-in's own: runs when a context's word was written
+inline void mbedtls_ssl_set_user_data_n(mbedtls_ssl_context* ssl, uintptr_t n) {
+  ssl->user_data.n = n;
+  if (fake_mbedtls_word_set) fake_mbedtls_word_set();
+}
 inline uintptr_t mbedtls_ssl_get_user_data_n(mbedtls_ssl_context* ssl) { return ssl->user_data.n; }
 extern "C" int mbedtls_ssl_set_session(mbedtls_ssl_context* ssl, const mbedtls_ssl_session* session);
 extern "C" void mbedtls_ssl_session_free(mbedtls_ssl_session* session);

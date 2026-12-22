@@ -137,16 +137,22 @@ void keep(const mbedtls_ssl_context* ssl, uint16_t port) {
 
 // The handshake is over: the mark says what is still open.
 void ended(mbedtls_ssl_context* ssl, bool ok) {
-  const bool wentOn = ok && !ssl->session->peer_cert, mine = mayGoOn(ssl);
+  const bool wentOn = ok && !ssl->session->peer_cert;
   const uint16_t port = portOf(ssl);
+  Held held;   // before the mark is read: what is forgotten from here on is wiped after us (review L3)
+  const bool mine = held && mayGoOn(ssl);
   mbedtls_ssl_set_user_data_n(ssl, wentOn ? markNow(kUnproved, port) : 0);
-  Held held;
-  if (!held || !mine) return;   // what was offered stays out; or everything was forgotten meanwhile
+  if (!mine) return;   // what was offered stays out; or everything was forgotten meanwhile
   if (!ok) return s_table.broke(ssl, nowSec());
   if (wentOn) return s_table.finished(ssl);
   s_table.refused(ssl);
   keep(ssl, port);
 }
+
+// The library keeps the secret in the open connection too, which the poll's may outlive the hour with (review L1). Nobody
+// reads it there after the handshake: mbedTLS 3.6.5 does in mbedtls_ssl_get_session, _session_save, _context_save, _context_load
+// and _export_keying_material, and none of the five is in an image (the connection's own keys are in its transform).
+void wipeMaster(mbedtls_ssl_session& s) { Table::wipe(s.master, sizeof s.master); }
 
 // A short connection that has not answered yet does, or ends without.
 enum class First { Answer, Failed, LetGo };
@@ -223,7 +229,8 @@ void letGoDial(mbedtls_ssl_context* ssl) {
 
 extern "C" int __wrap_mbedtls_ssl_handshake(mbedtls_ssl_context* ssl) {
   using namespace nimbus::tlsresume;
-  if (!mayGoOn(ssl)) return __real_mbedtls_ssl_handshake(ssl);
+  // Not mayGoOn: a dial that everything was forgotten in keeps nothing, but its secret is wiped below too.
+  if (!hasMark(ssl, kMayGoOn)) return __real_mbedtls_ssl_handshake(ssl);
   if (ssl->state == MBEDTLS_SSL_HELLO_REQUEST) {
     standHere();   // the name's lookup and the connect took a while: the network may be another one (review K10)
     if (mayGoOn(ssl)) offer(ssl);
@@ -233,6 +240,7 @@ extern "C" int __wrap_mbedtls_ssl_handshake(mbedtls_ssl_context* ssl) {
   if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) return ret;
   noteEnd(ssl, ret == 0);
   ended(ssl, ret == 0);
+  if (ret == 0) wipeMaster(*ssl->session);
   return ret;
 }
 

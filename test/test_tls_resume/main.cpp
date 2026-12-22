@@ -92,6 +92,7 @@ struct Lib {
     wire.cut = d.end == Dial::Cut;
     if (d.end == Dial::Finish || d.end == Dial::Cut) r = __wrap_mbedtls_ssl_handshake(&c);
     Outcome out;
+    out.secret = r == 0 && tlscases::hasSecret(*c.session);
     out.ok = r == 0 && aWordEachWay(c, wire.shorter ? d.then : Dial::Answer);
     out.offered = wire.offered;
     out.shorter = out.ok && wire.shorter;
@@ -317,6 +318,26 @@ static void test_what_is_forgotten_is_overwritten() {
   TEST_ASSERT_EQUAL_size_t(0, secrets());
 }
 
+// Review L3. Everything is forgotten just when a handshake has ended and its session is about to be kept: a word is
+// written between the two, and another task's change comes there. The session goes with the rest.
+static void test_forgotten_while_a_session_is_being_kept() {
+  Lib lib;
+  Lib::Server s{tlscases::Spec()};
+  nimbus::tlsresume::forget();
+  Dial d;
+  d.late = [] {
+    fake_mbedtls_word_set = [] {
+      fake_mbedtls_word_set = nullptr;
+      nimbus::tlsresume::forget();
+    };
+  };
+  TEST_ASSERT_TRUE(lib.dial(s, d).ok);
+  TEST_ASSERT_TRUE(!fake_mbedtls_word_set);   // it came
+  const Outcome next = lib.dial(s, Dial());
+  TEST_ASSERT_TRUE(next.ok && !next.offered);
+  TEST_ASSERT_TRUE(lib.dial(s, Dial()).shorter);
+}
+
 // Review K9. Another access point, or a clock that was set meanwhile, is another place; the same is the same.
 static void test_where_the_device_stands() {
   using nimbus::net::tlsGroundOf;
@@ -459,6 +480,7 @@ int main(int, char**) {
   RUN_TEST(test_the_rules);
   RUN_TEST(test_a_verdict_that_is_not_clean_keeps_nothing);
   RUN_TEST(test_what_is_forgotten_is_overwritten);
+  RUN_TEST(test_forgotten_while_a_session_is_being_kept);
   RUN_TEST(test_where_the_device_stands);
   RUN_TEST(test_a_long_name_touches_nothing);
   RUN_TEST(test_two_tasks_at_once);

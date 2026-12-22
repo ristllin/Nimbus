@@ -482,7 +482,9 @@ itself broken fails at its next use and is dropped then.
 What stays true of the whole handshake as well: neither certificate dates nor revocation are checked.
 What is different: the connections of one hour share a secret, which stays in the device's memory for that
 hour and up to a minute more, next to the provider keys. Without this, a connection's secret was gone when it
-closed. `test/test_tls_resume` holds the rules; `tools/tls_resume_lab/run.sh` runs the same cases on the TLS
+closed. The secret is in the table alone: the copy the TLS library keeps in an open connection is overwritten
+when its handshake is over, so a connection that stays open longer holds only its own keys.
+`test/test_tls_resume` holds the rules; `tools/tls_resume_lab/run.sh` runs the same cases on the TLS
 library's own sources and the built-in root bundle's own code.
 
 ### Cloud relay socket always validates, never setInsecure (done)

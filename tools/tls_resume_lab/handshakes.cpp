@@ -335,6 +335,7 @@ struct Lib {
     const bool wentOn = !t.a && !c.session->peer_cert, done = !t.a && !t.b;
     must(!done || wentOn == s.took, "both ends say the same about what it was");
     must(d.goOn || mbedtls_ssl_get_user_data_n(&c) == tlscases::kForeignMark, "another library's word is left alone");
+    out.secret = done && tlscases::hasSecret(*c.session);
     out.ok = done && aWordEachWay(c, v, pipe, wentOn ? d.then : Dial::Answer);
     out.shorter = out.ok && wentOn;
     if (out.ok) count(out.shorter, t.us);

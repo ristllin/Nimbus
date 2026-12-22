@@ -109,6 +109,11 @@ class TlsSessions {
     return &s->kept;
   }
 
+  // Secrets are overwritten, also where nobody reads them again (a plain memset may be left out).
+  static void wipe(void* p, size_t n) {
+    for (volatile unsigned char* b = static_cast<unsigned char*>(p); n; --n) *b++ = 0;
+  }
+
   // For the bench: f(host, port, age, life, kept) for each kept session.
   template <class F>
   void each(uint32_t nowSec, F f) {
@@ -158,11 +163,6 @@ class TlsSessions {
     s.live = false;
     s.lent = nullptr;
   }
-  // The secrets are overwritten, also where nobody reads them again (a plain memset may be left out).
-  static void wipe(void* p, size_t n) {
-    for (volatile unsigned char* b = static_cast<unsigned char*>(p); n; --n) *b++ = 0;
-  }
-
   Slot slots_[N];
   uint32_t clock_, era_;
 };

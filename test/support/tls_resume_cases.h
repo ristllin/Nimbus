@@ -54,7 +54,14 @@ struct Outcome {
   bool ok = false;        // the handshake finished and a word went both ways
   bool offered = false;   // the server was shown a session
   bool shorter = false;   // and went on from it: no certificate
+  bool secret = false;    // the open connection still has the session's master secret
 };
+template <class Session>
+bool hasSecret(const Session& s) {
+  for (const unsigned char b : s.master)
+    if (b) return true;
+  return false;
+}
 
 using Report = void (*)(const char* what, bool held);
 
@@ -66,6 +73,7 @@ class Cases {
 
   void all() {
     goesOn();
+    anOpenConnectionHoldsNoSecret();
     onlyACheckedDialKeeps();
     onlyACheckedDialIsOffered();
     onlyTheSameHostAndPort();
@@ -99,6 +107,29 @@ class Cases {
     byId.name = "id.example";
     Server t(byId);
     want("a server with session ids: whole, then on", whole(t, at("id.example")) && shorter(t, at("id.example")));
+  }
+
+  // Review L1: the poll's connection may stay open past the session's hour, and past a changed setting. The secret of all
+  // that hour's connections is not in it: only the table has one, and that is wiped.
+  void anOpenConnectionHoldsNoSecret() {
+    fresh();
+    Server s{Spec()};
+    want("a whole one that was kept", whole(s) && !last_.secret);
+    want("a short one", shorter(s) && !last_.secret);
+    Dial d;
+    for (const auto when : {&Dial::midway, &Dial::late}) {
+      fresh();
+      d = Dial();
+      d.*when = [] { nimbus::tlsresume::forget(); };
+      want("a short one that everything was forgotten in", whole(s) && shorter(s, d) && !last_.secret);
+      want("a whole one too", whole(s, d) && !last_.offered && !last_.secret);
+    }
+    d = Dial();
+    d.check = Check::Off;
+    want("one that is not checked", whole(s, d) && !last_.secret);
+    d = Dial();
+    d.goOn = false;
+    want("a dial nobody marked is left to the library: its secret is its own", whole(s, d) && last_.secret);
   }
 
   // R1.
