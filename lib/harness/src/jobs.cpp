@@ -1096,6 +1096,7 @@ std::string JobEngine::deliveredReply(const orch::JobRecord& rec, bool& unverifi
 void JobEngine::setSpawnOrigin(const SpawnOrigin& o) {
   origin_ = o;
   waveCounted_ = capSaid_ = false;
+  gaveWayMs_ = 0;   // a turn: what waits after it is another message
 }
 
 uint32_t JobEngine::beginRun(const std::string& chatId) {
@@ -1841,8 +1842,8 @@ bool JobEngine::dispatchQueued() {
 
 int JobEngine::pumpToReport() {
   const size_t before = fresh_.size();
-  const int n = pump();
-  return n == 0 && fresh_.size() > before ? pump() : n;   // the second only names the chat: no job is left to poll
+  const int had = d_.journal ? d_.journal->count() : 0, n = pump();
+  return n == 0 && (had || fresh_.size() > before) ? pump() : n;   // the second only names the chat: no job is left to poll
 }
 
 // Tuning::lookGapMs: the answer is the state the record already has, and this pass's log line, journal slot and ring
@@ -1859,6 +1860,21 @@ uint32_t JobEngine::msToNextLook() const {
   if (!activeJobCount()) return UINT32_MAX;
   const uint32_t now = nowMs();
   return now < nextPollAt_ ? nextPollAt_ - now : 0;
+}
+
+// The new cadence (lookGapMs): a look may hold the turn task, for seconds and up to two minutes when its provider goes silent,
+// so a person's message goes first. For a pollIntervalMs at most since the last turn: while Telegram is away one may seem to
+// wait all the time. The look stays due, so the next pass without a message makes it.
+bool JobEngine::lookGivesWay() {
+  if (!t_.lookGapMs || !d_.ownerWaiting || !d_.ownerWaiting()) {
+    gaveWayMs_ = 0;
+    return false;
+  }
+  const uint32_t now = nowMs();
+  if (!gaveWayMs_) gaveWayMs_ = now ? now : 1;
+  if (now - gaveWayMs_ < t_.pollIntervalMs) return true;
+  gaveWayMs_ = 0;
+  return false;
 }
 
 int JobEngine::pump() {
@@ -1915,6 +1931,7 @@ int JobEngine::pump() {
   if (nowMs() < nextPollAt_) return d_.journal->count();
   int n = d_.journal->count();
   if (n == 0) return 0;
+  if (lookGivesWay()) return n;
 
   // Lifecycle observer: one event per polled state below (observer-only).
   auto fireResult = [this](const char* tag, orch::JobState st,
@@ -1933,6 +1950,10 @@ int JobEngine::pump() {
     int i = (rrIndex_ + k) % n;
     orch::JobRecord rec;
     if (!d_.journal->get(i, rec)) continue;
+    if (d_.reportTurns && !rec.resultSeen && rec.state == orch::JobState::Cancelled) {   // as v6.2.0 left it in the flash
+      finishStopped(rec);
+      return d_.journal->count();
+    }
     if (rec.resultSeen || orch::isTerminal(rec.state)) continue;
 
     rrIndex_    = (i + 1) % n;
@@ -2034,8 +2055,10 @@ int JobEngine::pump() {
       }
     }
 
-    // Done and Error are stored with the seen mark below (finishJob): one write, not two.
-    if (env_ref().state != orch::JobState::Done && env_ref().state != orch::JobState::Error)
+    // Stopped by somebody else (review L5): over like one the owner stopped, so a parked report can come. Engine 2.
+    const bool stopped = d_.reportTurns && env_ref().state == orch::JobState::Cancelled;
+    // An end is stored with the seen mark below (finishJob): one write, not two.
+    if (env_ref().state != orch::JobState::Done && env_ref().state != orch::JobState::Error && !stopped)
       (void)d_.journal->update(rec.tag, env_ref().state);
     // Spend attribution (spawn:<backend>): terminal polls only, so each job
     // records at most once (markSeen removes it from the poll set after this).
@@ -2134,6 +2157,8 @@ int JobEngine::pump() {
       finishJob(rec, std::string(), orch::JobState::Error);
       watchClear(rec.tag);
       scheduleReap(rec.tag, attnHoldMs_);  // red is a CTA: hold the attention window, then clear
+    } else if (stopped) {
+      finishStopped(rec);
     } else {
       // Running / NeedsInput update - but a PARKED job must not re-emit Running:
       // this fires every healthy poll (~15 s), so it would instantly un-park the

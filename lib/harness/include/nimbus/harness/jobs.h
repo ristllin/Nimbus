@@ -308,10 +308,12 @@ class JobEngine {
     // turn, one request a pump), so an end is noticed within seconds. 0: after pollIntervalMs. An answer that says what
     // the last one said changes nothing and writes nothing but once a pollIntervalMs; a provider that fails is asked at
     // twice pollIntervalMs, then more slowly, as before. Once the newest agent has run for lookSoonMs the gap is
-    // lookLaterMs: who has waited that long does not notice a few seconds, and a long research run is not asked for all day.
+    // lookLaterMs, and after lookLongMs it is pollIntervalMs again: who has waited that long does not notice some seconds,
+    // and a research run of an hour, or one that never ends, is not asked for all day.
     uint32_t lookGapMs         = 0;
     uint32_t lookLaterMs       = 5000;
     uint32_t lookSoonMs        = 120000;
+    uint32_t lookLongMs        = 600000;
   };
 
   // Synthesis clock + reap grace (byte-moved constants).
@@ -756,9 +758,12 @@ class JobEngine {
   uint32_t pollBackoffMs_;               // lookGap() baseline
   uint32_t newestMs_ = 0;                // when the newest agent was started (this boot: or the boot itself)
   uint32_t lookGap() const {
-    if (!t_.lookGapMs) return t_.pollIntervalMs;
-    return nowMs() - newestMs_ < t_.lookSoonMs ? t_.lookGapMs : t_.lookLaterMs;
+    const uint32_t age = nowMs() - newestMs_;
+    if (!t_.lookGapMs || age >= t_.lookLongMs) return t_.pollIntervalMs;
+    return age < t_.lookSoonMs ? t_.lookGapMs : t_.lookLaterMs;
   }
+  uint32_t gaveWayMs_ = 0;               // since when a look lets a person's message go first (0: it does not)
+  bool lookGivesWay();
   bool nothingNew(const nimbus::orch::JobRecord& rec);
 
   // Stuck-job watchdog (RAM only - JobRecord is an NVS-persisted POD whose

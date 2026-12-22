@@ -488,6 +488,61 @@ static void test_a_report_comes_in_the_pass_that_saw_the_last_agent_end() {
   }
 }
 
+// Review L5 of lane E2-TLS1: a run its provider reports as cancelled (stopped on the provider's own page, or before a restart
+// that lost the confirmation) is over like a stopped one. Red before: its record stayed for ever, so the other agent's finished
+// report never came and Telegram was asked every two seconds from then on.
+static void test_a_run_cancelled_elsewhere_holds_nobody_up() {
+  for (int cancelled = 0; cancelled < 2; ++cancelled)   // the first or the second of two
+    for (const bool last : {false, true}) {             // and whether it is the last to end
+      Kept kept;
+      Device dev(kept);
+      TEST_ASSERT_TRUE(dev.boot().ok());
+      TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"a","task":"look"})").success);
+      TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"b","task":"look"})").success);
+      dev.model.push(sp::say("Here is what it found."));
+      bool cancelNow = !last, doneNow = last;
+      kept.adapter.pollBy = [&](const char* id) {
+        const bool it = std::atoi(std::strrchr(id, '-') + 1) - 1 == cancelled;
+        if (it) return cancelNow ? agent::JobState::Cancelled : agent::JobState::Running;
+        return doneNow ? agent::JobState::Done : agent::JobState::Running;
+      };
+      for (int i = 0; i < 40 && dev.jobs->activeCount() != 1; ++i) dev.pumps(1);
+      TEST_ASSERT_EQUAL(1, dev.jobs->activeCount());
+      cancelNow = doneNow = true;
+      for (int i = 0; i < 40 && dev.jobs->activeCount(); ++i) {
+        TEST_ASSERT_EQUAL(0, dev.reportTurns);
+        dev.pumps(1);
+      }
+      TEST_ASSERT_EQUAL(1, dev.reportTurns);   // in the pass that saw the last one end
+      TEST_ASSERT_EQUAL(1, dev.reportsRun);
+      TEST_ASSERT_EQUAL(0, dev.journal.count());
+      TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, dev.jobs->msToNextLook());
+      dev.pumps(3);
+      TEST_ASSERT_EQUAL(1, dev.reportTurns);
+      TEST_ASSERT_TRUE(dev.delivered.empty());
+    }
+}
+
+// The same record as an earlier version left it in the flash: stored as cancelled, never finished.
+static void test_a_record_stored_as_cancelled_is_finished_after_the_update() {
+  Kept kept;
+  {
+    Device dev(kept);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"a","task":"look"})").success);
+    dev.pumps(1);
+    TEST_ASSERT_TRUE(dev.journal.update(dev.firstTag().c_str(), agent::JobState::Cancelled));
+  }
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_EQUAL(1, dev.journal.count());
+  const int asked = kept.adapter.pollCount;
+  dev.pumps(2);
+  TEST_ASSERT_EQUAL(0, dev.jobs->activeCount());
+  TEST_ASSERT_EQUAL(0, dev.journal.count());
+  TEST_ASSERT_EQUAL(asked, kept.adapter.pollCount);   // nobody needs to be asked
+}
+
 // Review S2 of v6.2.0: the device asks the rule its photo copies ask. A message sent on Telegram during the turn is known to
 // nobody until Telegram was asked again, and a web message is still in the queue after 70 s: the report goes after both.
 static void test_a_report_waits_for_a_message_nobody_has_seen() {
@@ -1485,6 +1540,8 @@ int main(int, char**) {
   RUN_TEST(test_the_report_path_is_agents_id_name);
   RUN_TEST(test_a_started_job_reports_back_as_its_own_turn);
   RUN_TEST(test_a_report_comes_in_the_pass_that_saw_the_last_agent_end);
+  RUN_TEST(test_a_run_cancelled_elsewhere_holds_nobody_up);
+  RUN_TEST(test_a_record_stored_as_cancelled_is_finished_after_the_update);
   RUN_TEST(test_a_report_waits_for_a_message_nobody_has_seen);
   RUN_TEST(test_list_and_stop);
   RUN_TEST(test_a_member_stops_only_their_own_job);

@@ -87,6 +87,7 @@ struct Rig {
   std::vector<std::string> cues;                               // fire()
   std::vector<std::string> synthChats;
   bool turnInFlight = false;
+  std::function<bool()> ownerWaiting;   // a person's message waits (engine 2; unset: engine 1)
   bool synthConsumes = true;   // synthesize consumes the fresh results (turn ran)
   bool synthPutsBack = false;  // L24: the synthesis turn takes them, ends for memory, puts them back
   std::set<std::string> keyed{"anthropic", "openai"};
@@ -175,6 +176,7 @@ struct Rig {
       }
     };
     d.turnInFlight = [this] { return turnInFlight; };
+    if (ownerWaiting) d.ownerWaiting = [this] { return ownerWaiting(); };
     d.hooks.onSpawn = [this](const agent::SpawnEv& ev) { hookSpawns.push_back(ev); };
     d.hooks.onResult = [this](const agent::ResultEv& ev) { hookResults.push_back(ev); };
     d.recordSpawnUsage = [this](const std::string& b, const std::string& m,
@@ -1653,12 +1655,12 @@ static void test_an_agents_end_is_noticed_within_seconds() {
 // when the last one ends, and by then it is the only one to ask: that end, alone, is what a person waits for.
 static void test_after_two_minutes_the_questions_come_more_slowly() {
   const uint32_t one = worstOf(1, true, 200, 300000), oneWhole = worstOf(1, true, 650, 300000), four = worstOf(4, true, 200, 300000);
-  AgentLoop l(4, true, 200);   // three end early, the last after ten minutes
-  l.endAt = {130000, 200000, 400000, 600000};
+  AgentLoop l(4, true, 200);   // three end early, the last after more than nine minutes
+  l.endAt = {130000, 200000, 400000, 560000};
   while (l.noticedAt.size() < 4) l.pass();
-  const uint32_t last = l.noticedAt.rbegin()->second - 600000;
+  const uint32_t last = l.noticedAt.rbegin()->second - 560000;
   char said[200];
-  std::snprintf(said, sizeof said, "after five minutes, ms at most: one agent %u (whole handshakes %u), four that end together %u; the last of four after ten minutes %u; %d requests in them",
+  std::snprintf(said, sizeof said, "after five minutes, ms at most: one agent %u (whole handshakes %u), four that end together %u; the last of four after nine minutes %u; %d requests in them",
                 (unsigned)one, (unsigned)oneWhole, (unsigned)four, (unsigned)last, l.r.adapter.pollCount);
   TEST_MESSAGE(said);
   TEST_ASSERT_TRUE_MESSAGE(one <= 7000 && oneWhole <= 8000 && last <= 7000, said);
@@ -1700,6 +1702,64 @@ static void test_quick_looks_write_nothing_and_stop_with_the_agent() {
     TEST_ASSERT_EQUAL_INT_MESSAGE(after, l->r.adapter.pollCount, "asked with nothing running");
     TEST_ASSERT_TRUE(l->telegram - telegram <= 20);   // the 30 s long poll
   }
+}
+
+// Review L6: a run of an hour, or one that never says it ended, is asked every 15 s from ten minutes on, as before the lane.
+static void test_after_ten_minutes_the_pace_is_the_old_one() {
+  const uint32_t one = worstOf(1, true, 200, 900000), before = worstOf(1, false, 650, 900000);
+  AgentLoop l(1, true, 200);
+  l.until(600000);
+  const int looks = l.r.adapter.pollCount, asks = l.telegram;
+  l.until(3600000);
+  char said[200];
+  std::snprintf(said, sizeof said, "after a quarter of an hour an end is noticed %u ms late at most (before the lane %u); the hour's last 50 minutes: %d requests to the provider, %d to Telegram",
+                (unsigned)one, (unsigned)before, l.r.adapter.pollCount - looks, l.telegram - asks);
+  TEST_MESSAGE(said);
+  TEST_ASSERT_TRUE_MESSAGE(one <= 17500 && one <= before, said);
+  TEST_ASSERT_TRUE_MESSAGE(l.r.adapter.pollCount - looks <= 200 && l.telegram - asks <= 200, said);   // 500 at 5 s
+}
+
+// Review L7: a look may hold the turn task for seconds, up to two minutes when a provider goes silent. A person's message goes
+// first, before a turn and after one, when Telegram was not asked yet; for 15 s at most, so a Telegram that is away stops no look.
+static void test_a_look_lets_a_persons_message_go_first() {
+  bool waits = false;
+  Rig r;
+  r.tuning.lookGapMs = 1500;
+  r.ownerWaiting = [&] { return waits; };
+  r.adapter.pollScript = {agent::JobState::Running};
+  r.build();
+  r.eng->enqueueSpawn(sp(), "chat1");
+  const auto passes = [&](uint32_t ms) {   // one a second, as the loop's; how many looks
+    const int before = r.adapter.pollCount;
+    for (const uint32_t end = r.plat.ms + ms; r.plat.ms < end;) {
+      r.eng->pump();
+      r.plat.ms += 1000;
+    }
+    return r.adapter.pollCount - before;
+  };
+  TEST_ASSERT_EQUAL(4, passes(10000));
+  waits = true;
+  TEST_ASSERT_EQUAL(0, passes(3000));               // a page held for a photo's text
+  TEST_ASSERT_EQUAL_UINT32(0, r.eng->msToNextLook());   // the look is due: the next pass makes it
+  r.eng->setSpawnOrigin(JobEngine::SpawnOrigin{});  // its turn, a long one
+  r.plat.ms += 60000;
+  TEST_ASSERT_EQUAL_MESSAGE(0, passes(1000), "what was written during the turn is not known yet: Telegram first");
+  waits = false;
+  TEST_ASSERT_EQUAL(1, passes(1000));
+  waits = true;                                     // Telegram is away: one look every 15 s
+  const int looks = passes(120000);
+  TEST_ASSERT_TRUE(looks >= 6 && looks <= 8);
+  waits = false;
+  TEST_ASSERT_TRUE(passes(6000) >= 1);
+  // At the old pace (the hosted daemon, the earlier engine) nothing changes: a look every 15 s, whoever waits.
+  waits = true;
+  Rig old;
+  old.ownerWaiting = [&] { return waits; };
+  old.adapter.pollScript = {agent::JobState::Running};
+  old.build();
+  old.eng->enqueueSpawn(sp(), "chat1");
+  for (int i = 0; i < 20; ++i, old.plat.ms += 1000) old.eng->pump();
+  TEST_ASSERT_EQUAL(2, old.adapter.pollCount);
 }
 
 // A provider that fails is asked as slowly as before, and the long poll is as long; once it answers, at the usual pace again.
@@ -3443,6 +3503,8 @@ int main(int, char**) {
   RUN_TEST(test_transient_backoff_doubles_then_resets);
   RUN_TEST(test_an_agents_end_is_noticed_within_seconds);
   RUN_TEST(test_after_two_minutes_the_questions_come_more_slowly);
+  RUN_TEST(test_after_ten_minutes_the_pace_is_the_old_one);
+  RUN_TEST(test_a_look_lets_a_persons_message_go_first);
   RUN_TEST(test_quick_looks_write_nothing_and_stop_with_the_agent);
   RUN_TEST(test_a_failing_provider_is_not_asked_quickly);
   RUN_TEST(test_a_refused_spawn_moves_to_the_next_provider);

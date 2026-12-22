@@ -346,11 +346,12 @@ a quiet background turn; the next owner turn says it).
   end, the device asks one running agent in each pass, in turn, and beside running agents
   the long poll lasts a second instead of 18: one agent's end is noticed within about
   3 seconds, four agents' within about 10. Once the newest agent has run for two minutes
-  the poll lasts 5 seconds and an end is noticed within about 7. It costs about 23
-  requests a minute to the provider and as many to Telegram in those two minutes, about 9
-  after them (3 before) and none when none runs; an answer that says nothing new writes
-  nothing. A provider that fails is asked every 30 seconds, then more slowly. Still one
-  connection at a time.
+  the poll lasts 5 seconds and an end is noticed within about 7, after ten minutes 15
+  seconds and within about 17. It costs about 23 requests a minute to the provider and as
+  many to Telegram in the first two minutes, then about 9, then 4 (3 before) and none when
+  none runs. A question lets a person's message that waits go first, for 15 seconds at most.
+  A provider that fails is asked every 30 seconds, then more slowly. Still one connection at
+  a time. A run its provider reports as cancelled is over like one the owner stopped.
 - **Low-battery deep sleep**: full stop; config persisted; wake by the 5-minute
   timer. All
   loop state re-derives at the next boot (no backfill), and the first 10 min
