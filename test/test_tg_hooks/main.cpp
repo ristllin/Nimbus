@@ -389,6 +389,10 @@ static void test_hold_seams() {
   TEST_ASSERT_TRUE(eng.find("recall = d_.recall(recallText, turnWho)") != std::string::npos);
   TEST_ASSERT_TRUE(eng.find("earlierRecall(chatId, recallText,") != std::string::npos);
   TEST_ASSERT_TRUE(eng.find("recall = d_.recall(userText, turnWho)") == std::string::npos);
+  // The new engine (lane E2-LAT2): the person's history row, whichever way the message was answered.
+  const std::string row = bodyOf(readCode("src/agent/orchestrator_plain.cpp"), "String captureOwnerRow(");
+  TEST_ASSERT_TRUE(row.find("sent = text.substring(0, nimbus::net::withoutCrossedNote(") != std::string::npos);
+  TEST_ASSERT_TRUE(row.find("MsgKind::Message, sent,") != std::string::npos);
 }
 
 // The reset reason reaches the guard from main.cpp, and the guard record is booted and

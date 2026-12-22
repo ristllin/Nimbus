@@ -105,6 +105,7 @@
 #include "connector_tools_dev.h"     // lane E2-C2: the connector line and tools
 #include "history_tools_device.h"   // E2-SRCH: search and view
 #include "nimbus/fault.h"       // FAULT sd: a card that is fitted but faulted
+#include "nimbus/net/tg_settle.h"    // withoutCrossedNote: a history row keeps what was sent
 #include "nimbus/sys/card_latch.h"   // E2-Z63: the latch and the gate, named when storage refuses with the card mounted
 #include <solide/storage.h>          // E2-Z63: available(): the card is mounted
 #include "nimbus/harness/plain/chat_binding.h"
@@ -1683,9 +1684,11 @@ std::string refusalFor(plain::AccountStop stop, const String& chatId) {
 // The person's message into the chat's day stream (the web chat's history, a later migration's
 // rows). `turn`: an engine-2 turn stores it, so it is tagged e2 and never imported (RB-MG1a);
 // otherwise (a device line answered it) the import brings it in once (plain::ownerRowTags, P10).
+// The row keeps what the person sent, never the device's note that it crossed an answer.
 String captureOwnerRow(const String& text, const String& fromName, const String& chatId, bool turn) {
   const std::string tags = plain::ownerRowTags(std::string(fromName.c_str(), fromName.length()), turn);
-  return memory::captureMessage(chatId.c_str(), "user", nimbus::orch::MsgKind::Message, text, "", String(tags.c_str()));
+  const String sent = text.substring(0, nimbus::net::withoutCrossedNote(text.c_str(), text.length()));
+  return memory::captureMessage(chatId.c_str(), "user", nimbus::orch::MsgKind::Message, sent, "", String(tags.c_str()));
 }
 
 // P10: a message a device line answered reaches the conversation through the import at the chat's

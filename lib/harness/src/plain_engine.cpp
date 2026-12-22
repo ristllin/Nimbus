@@ -20,6 +20,7 @@
 #include "nimbus/harness/plain/rails.h"   // the item taint rule (RB-RL)
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/platform.h"
+#include "nimbus/net/tg_settle.h"     // withoutCrossedNote: the turn-open recall looks for what was sent
 #include "nimbus/orch/mcp_client.h"   // serverOf (E2-REP2)
 #include "nimbus/harness/plain/head_gate.h"   // limitTurnLine (E2-CFIX3)
 #include "nimbus/orch/provider_park.h"   // parkKeyFingerprint: a fallback head's refusal (E2-REP1)
@@ -525,9 +526,11 @@ class TurnRun {
     }
   }
 
-  // A person's own message (never a routine, a report, a notice or a resumed run).
+  // A person's own message (never a routine, a report, a notice or a resumed run), without the device's note that it
+  // crossed an answer: the words to look for are the ones the person wrote.
   void recallAtOpen(const std::string& text) {
-    if (d_.recallAtOpen && (t_.ctx.trigger == Trigger::Owner || t_.ctx.trigger == Trigger::Console)) recallOlder(text);
+    if (d_.recallAtOpen && (t_.ctx.trigger == Trigger::Owner || t_.ctx.trigger == Trigger::Console))
+      recallOlder(text.substr(0, nimbus::net::withoutCrossedNote(text.data(), text.size())));
   }
   // E2-Z13 item 2: a line an earlier recall note the request still shows (resident, above the summary's
   // thru) carries already is not added again.

@@ -44,6 +44,7 @@
 #include "nimbus/orch/vector_memory.h"   // kMcpNs
 #include "nimbus/orch/tool_groups.h"   // registerMore (E2-Z6)
 #include "nimbus/harness/providers.h"   // the kept file ids (E2-BFIX2)
+#include "nimbus/net/tg_settle.h"       // kCrossedNote (E2-LAT2)
 #include "nimbus/orch/turn_images.h"
 #include "../../lib/harness/src/providers/image_parts.h"   // dropFileRefs (E2-BFIX2)
 
@@ -3597,6 +3598,30 @@ static void test_z6_g09_an_older_line_comes_back_at_turn_open_verbatim() {
   }
 }
 
+// Lane E2-LAT2: a message that crossed an answer carries the device's note about it; the recall looks for the
+// person's words alone, so the older line comes back as it does for the plain text, and the head still reads the note.
+static void test_a_crossed_message_recalls_what_its_plain_text_does() {
+  const std::string sent = "what was my allotment tap code?";
+  std::string notes[2];
+  for (bool crossed : {false, true}) {
+    Device dev(false);
+    dev.recallAtOpen = true;
+    Past past(dev.files, "1001");
+    past.weeks(40, kFact);
+    past.digest();
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    dev.model.push(sp::say("Plot 47B, tap code 2580."));
+    TEST_ASSERT_TRUE(dev.say(crossed ? sent + nimbus::net::kCrossedNote : sent).ok());
+    const std::string& b = dev.model.requests()[0].body;
+    const size_t at = b.find("older lines of this chat");
+    TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, b.c_str());
+    notes[crossed] = b.substr(at, b.find('"', at) - at);
+    TEST_ASSERT_EQUAL(crossed, has(b, "sent while you were still answering"));
+  }
+  TEST_ASSERT_TRUE(has(notes[0], kFact));
+  TEST_ASSERT_EQUAL_STRING(notes[0].c_str(), notes[1].c_str());
+}
+
 // E2-Z13 item 2: two messages on the same subject after a summary: the older line comes back once; the
 // second turn adds no second copy (the request already carries the first note).
 static void test_z13_2_the_same_older_line_is_recalled_once() {
@@ -4972,6 +4997,7 @@ int main(int, char**) {
   RUN_TEST(test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers);
   RUN_TEST(test_z6_g09_an_older_line_comes_back_at_turn_open_verbatim);
   RUN_TEST(test_z13_2_the_same_older_line_is_recalled_once);
+  RUN_TEST(test_a_crossed_message_recalls_what_its_plain_text_does);
   RUN_TEST(test_srch3_every_planted_fact_is_found_by_one_call_at_the_owners_size);
   RUN_TEST(test_srch3_class_one_call_finds_the_fact_wherever_it_sits);
   RUN_TEST(test_srch3_a4_catch_up_longer_than_a_window_still_ends_with_the_row_in_one_call);
