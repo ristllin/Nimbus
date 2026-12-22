@@ -172,8 +172,7 @@ std::vector<int8_t> embedWith(const String& text, String& err, const String& pro
     const int attempts = web ? 1 : 3;
     for (int attempt = 0; attempt < attempts && !connected; attempt++) {
       // A web request has this one try, so it is always a whole handshake (tls_resume.h).
-      connected = web ? connectHost(client, host.c_str(), 443)
-                      : connectHost(client, host.c_str(), 443, nimbus::net::kKeepTimeout, nimbus::tlsresume::GoOn());
+      connected = connectHost(client, host.c_str(), 443, nimbus::net::kKeepTimeout, nimbus::tlsresume::GoOn{!web});
       if (connected) break;
       tlsClose(client);
       if (attempt < attempts - 1) vTaskDelay(pdMS_TO_TICKS(400));

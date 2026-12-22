@@ -5,28 +5,42 @@
 // a certificate chain and a key exchange. Engine 2 only; engine 1 dials as it always did.
 //
 // A dial is whole unless its caller says GoOn to connectHost (net_util.h). Say it only where all of this holds: a
-// person waits for the dial, the host is one the device talks to all day, and the caller tries again after a failed
-// connect (a short handshake that breaks costs one try). Updates, the price file, the cloud link, key tests, MCP
-// servers and web pages stay whole. docs/security.md has the rules, nimbus/net/tls_sessions.h the table.
+// person waits for the dial, the host is one the device talks to all day, the caller tries again after a failed connect
+// and has the time for it (a short handshake that breaks costs one try), and it reads an answer before it closes, or says
+// letGo. Updates, the price file, the cloud link, key tests, MCP servers and web pages stay whole. docs/security.md has
+// the rules, nimbus/net/tls_sessions.h the table.
 class NetworkClientSecure;   // WiFiClientSecure
 class String;
 struct mbedtls_ssl_context;
 
 namespace nimbus::tlsresume {
 
-struct GoOn {};
+// `now` false: whole all the same (a caller that has only one try this time).
+struct GoOn {
+  bool now = true;
+};
 
 #if (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2) || defined(NIMBUS_TLS_RESUME_HOST)
 // Before the connect: this dial may go on, and its session may be kept.
 void mark(NetworkClientSecure& c, uint16_t port);
-// The same for the library's context. `ground` is what must hold still while a session is kept (the access point,
-// whether the clock is set): another value than the last dial's forgets every session.
-void markDial(mbedtls_ssl_context* ssl, uint16_t port, uint32_t ground);
+// The device closes this client before an answer came, and nothing is wrong (a long poll given up for a waiting turn): no
+// failed try, but no proof either, so the next dial is whole.
+void letGo(NetworkClientSecure& c);
+// The same two for the library's context.
+void markDial(mbedtls_ssl_context* ssl, uint16_t port);
+void letGoDial(mbedtls_ssl_context* ssl);
 // The trust setting changed: nothing kept before serves a dial after it. Any task, never waits.
 void forget();
+// The main loop, each pass: once a minute the sessions whose time is over are overwritten.
+void tick(uint32_t nowMs);
+// Where the device stands (nimbus/net/tls_sessions.h tlsGroundOf): asked when a dial begins and again when its hello
+// goes out. The host builds bring their own.
+uint32_t groundNow();
 #else
 inline void mark(NetworkClientSecure&, uint16_t) {}
+inline void letGo(NetworkClientSecure&) {}
 inline void forget() {}
+inline void tick(uint32_t) {}
 #endif
 
 #if defined(NIMBUS_TEST)

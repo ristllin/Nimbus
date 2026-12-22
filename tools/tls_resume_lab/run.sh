@@ -46,9 +46,14 @@ fi
 cc -w -O1 "${CONFIG[@]}" -I"$OUT/fake" -I"$COMPONENT/esp_crt_bundle/include" -DCONFIG_MBEDTLS_CERTIFICATE_BUNDLE_MAX_CERTS=200 \
   -c "$COMPONENT/esp_crt_bundle/esp_crt_bundle.c" -o "$OUT/bundle.o"
 cc -w -O1 "${CONFIG[@]}" -I"$M/library" -c "$ROOT/tools/tls_resume_lab/server_step.c" -o "$OUT/server_step.o"
-# The library's handshake under its real name, as the linker's --wrap gives it on the device.
-printf 'struct mbedtls_ssl_context;\nint mbedtls_ssl_handshake(struct mbedtls_ssl_context*);\nint __real_mbedtls_ssl_handshake(struct mbedtls_ssl_context* s) { return mbedtls_ssl_handshake(s); }\n' > "$OUT/real.c"
-cc -w -O1 -c "$OUT/real.c" -o "$OUT/real.o"
+# The library's own calls under their real names, as the linker's --wrap gives them on the device.
+cat > "$OUT/real.c" <<'REAL'
+#include "mbedtls/ssl.h"
+int __real_mbedtls_ssl_handshake(mbedtls_ssl_context* s) { return mbedtls_ssl_handshake(s); }
+int __real_mbedtls_ssl_read(mbedtls_ssl_context* s, unsigned char* b, size_t n) { return mbedtls_ssl_read(s, b, n); }
+void __real_mbedtls_ssl_free(mbedtls_ssl_context* s) { mbedtls_ssl_free(s); }
+REAL
+cc -w -O1 "${CONFIG[@]}" -c "$OUT/real.c" -o "$OUT/real.o"
 c++ -std=gnu++17 -Wall -Wextra -O1 -g ${LAB_FLAGS:-} "${CONFIG[@]}" -I"$OUT/fake" -I"$COMPONENT/esp_crt_bundle/include" \
   -I"$ROOT/src" -I"$ROOT/test" -I"$ROOT/lib/core/include" -I"$ROOT/test/support/device_fakes" -DNIMBUS_TLS_RESUME_HOST \
   "${LAB_SOURCE:-$ROOT/src/sys/tls_resume.cpp}" "$ROOT/tools/tls_resume_lab/handshakes.cpp" \

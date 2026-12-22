@@ -1,6 +1,12 @@
 // tls_resume.cpp - see tls_resume.h. The core's TLS client (NetworkClientSecure) cannot keep or offer a session, so
-// the linker hands it this file's mbedtls_ssl_handshake (--wrap in platformio.ini, engine 2's envs), as it does for
-// littlefs in lfs_read_bounce.cpp. The handshake itself, every check in it included, is the library's.
+// the linker hands it this file's mbedtls_ssl_handshake, _read and _free (--wrap in platformio.ini, engine 2's envs),
+// as it does for littlefs in lfs_read_bounce.cpp. The work itself, every check in it included, is the library's.
+//
+// Read and free are there for one question (review K3): did a short connection ever answer? In a whole handshake the
+// server speaks last, so "finished" means it understood. In a short one the device does, and the library says "finished"
+// before anybody has read it: a server that breaks there would be met with the same session for an hour. The first
+// decrypted byte is the answer; a client that is closed without one failed, whatever ended it (an alert, a plain close, a
+// write that does not go, silence): the core closes a client at every error, and every caller waits for an answer.
 //
 // Which lock: one flag, asked and never waited for. Two tasks can dial at once (tls_arbiter.h); the one that finds the
 // flag taken makes a whole handshake. Nothing sleeps, logs or waits under it; the library's copy of a session in
@@ -28,7 +34,11 @@
 
 extern "C" {
 int __real_mbedtls_ssl_handshake(mbedtls_ssl_context* ssl);
+int __real_mbedtls_ssl_read(mbedtls_ssl_context* ssl, unsigned char* buf, size_t len);
+void __real_mbedtls_ssl_free(mbedtls_ssl_context* ssl);
 int __wrap_mbedtls_ssl_handshake(mbedtls_ssl_context* ssl);
+int __wrap_mbedtls_ssl_read(mbedtls_ssl_context* ssl, unsigned char* buf, size_t len);
+void __wrap_mbedtls_ssl_free(mbedtls_ssl_context* ssl);
 int esp_crt_verify_callback(void* buf, mbedtls_x509_crt* crt, int depth, uint32_t* flags);   // the bundle's own check
 }
 
@@ -37,7 +47,9 @@ namespace {
 
 constexpr size_t kTicketMax = 1024;
 constexpr uint32_t kOffered = 0xFFFFFFFFu;   // a ticket's lifetime while it is only ours: the server's new one has another
-constexpr uint32_t kMark = 0xA5000000u;      // a dial's mark: this byte, the era's low byte, the port
+// A dial's mark, in the context's own user word: one of these bytes, the era's low byte, the port.
+constexpr uint32_t kMayGoOn = 0xA5000000u;    // until its handshake ended
+constexpr uint32_t kUnproved = 0xA6000000u;   // then, after a short one, until its first answer
 
 // A kept session: the library's struct, its ticket beside it, and no certificate.
 struct Kept {
@@ -49,7 +61,7 @@ using Table = nimbus::net::TlsSessions<Kept>;
 Table& s_table = ::nimbus::psramStatic<Table>();
 std::atomic_flag s_busy = ATOMIC_FLAG_INIT;
 std::atomic<uint32_t> s_era{1};      // counts what forgets everything
-std::atomic<uint32_t> s_ground{0};   // the last dial's
+std::atomic<uint32_t> s_ground{0};   // where the last dial stood
 
 // The table, if nobody else is in it.
 class Held {
@@ -70,9 +82,10 @@ class Held {
 
 uint32_t nowSec() { return static_cast<uint32_t>(esp_timer_get_time() / 1000000); }
 
-uint32_t markNow(uint16_t port) { return kMark | (s_era.load() & 0xFFu) << 16 | port; }
+uint32_t markNow(uint32_t kind, uint16_t port) { return kind | (s_era.load() & 0xFFu) << 16 | port; }
 uint16_t portOf(mbedtls_ssl_context* ssl) { return static_cast<uint16_t>(mbedtls_ssl_get_user_data_n(ssl)); }
-bool marked(mbedtls_ssl_context* ssl) { return mbedtls_ssl_get_user_data_n(ssl) == markNow(portOf(ssl)); }
+bool mayGoOn(mbedtls_ssl_context* ssl) { return mbedtls_ssl_get_user_data_n(ssl) == markNow(kMayGoOn, portOf(ssl)); }
+bool hasMark(mbedtls_ssl_context* ssl, uint32_t kind) { return (mbedtls_ssl_get_user_data_n(ssl) & ~uintptr_t{0xFFFFFFu}) == kind; }
 
 // The dial asks for the check, the bundle's roots and callback do it, and the device shows no certificate of its own.
 bool checksTheServer(const mbedtls_ssl_context* ssl) {
@@ -96,19 +109,24 @@ void offer(mbedtls_ssl_context* ssl) {
   if (!k) return;
   if (mbedtls_ssl_set_session(ssl, &k->s) == 0) {
     ssl->session_negotiate->ticket_lifetime = kOffered;
+#if defined(MBEDTLS_SSL_ENCRYPT_THEN_MAC)
+    // The server's hello switches it on again. The library never switches it off, and a server that refuses the session
+    // and does not agree this either could not read a word (review K5).
+    ssl->session_negotiate->encrypt_then_mac = MBEDTLS_SSL_ETM_DISABLED;
+#endif
   } else {   // no memory for the ticket: half a session is left, which would make a malformed hello
     mbedtls_ssl_session_free(ssl->session_negotiate);
     s_table.finished(ssl);   // nobody saw it
   }
 }
 
-void keep(mbedtls_ssl_context* ssl) {
+void keep(const mbedtls_ssl_context* ssl, uint16_t port) {
   const mbedtls_ssl_session& now = *ssl->session;
   if (!on() || !checksTheServer(ssl) || now.verify_result != 0) return;
   // The old ticket stands in the new session when the server took it for nothing and gave none.
   const size_t ticket = now.ticket && now.ticket_lifetime != kOffered ? now.ticket_len : 0;
   if (ticket > kTicketMax || (!ticket && !now.id_len)) return;
-  Kept* k = s_table.claim(ssl->hostname, portOf(ssl), ticket ? now.ticket_lifetime : 0, nowSec());
+  Kept* k = s_table.claim(ssl->hostname, port, ticket ? now.ticket_lifetime : 0, nowSec());
   if (!k) return;
   k->s = now;
   k->s.peer_cert = nullptr;   // checked; and a short handshake is told by having none
@@ -117,21 +135,30 @@ void keep(mbedtls_ssl_context* ssl) {
   if (ticket) std::memcpy(k->ticket, now.ticket, ticket);
 }
 
+// The handshake is over: the mark says what is still open.
 void ended(mbedtls_ssl_context* ssl, bool ok) {
+  const bool wentOn = ok && !ssl->session->peer_cert, mine = mayGoOn(ssl);
+  const uint16_t port = portOf(ssl);
+  mbedtls_ssl_set_user_data_n(ssl, wentOn ? markNow(kUnproved, port) : 0);
   Held held;
-  if (!held || !marked(ssl)) return;   // what was offered stays out; or everything was forgotten meanwhile
+  if (!held || !mine) return;   // what was offered stays out; or everything was forgotten meanwhile
   if (!ok) return s_table.broke(ssl, nowSec());
-  if (!ssl->session->peer_cert) return s_table.finished(ssl);
+  if (wentOn) return s_table.finished(ssl);
   s_table.refused(ssl);
-  keep(ssl);
+  keep(ssl, port);
 }
+
+// A short connection that has not answered yet does, or ends without.
+enum class First { Answer, Failed, LetGo };
+void first(mbedtls_ssl_context* ssl, First what);
 
 #if defined(NIMBUS_TEST)
 // The bench's count (TLSRESUME). A dial's start stands in the config's own user word: its milliseconds, the lowest bit
 // for "a session was offered".
 struct Tally {
   std::atomic<uint32_t> n{0}, ms{0};
-} s_whole, s_short, s_refused, s_failed, s_started;
+} s_whole, s_short, s_refused, s_failed, s_started, s_unanswered;
+void noteUnanswered() { s_unanswered.n++; }
 
 void noteStart(mbedtls_ssl_context* ssl) {
   const uint32_t offered = ssl->session_negotiate && ssl->session_negotiate->ticket_lifetime == kOffered;
@@ -150,32 +177,79 @@ void noteEnd(mbedtls_ssl_context* ssl, bool ok) {
 #else
 void noteStart(mbedtls_ssl_context*) {}
 void noteEnd(mbedtls_ssl_context*, bool) {}
+void noteUnanswered() {}
 #endif
+
+void first(mbedtls_ssl_context* ssl, First what) {
+  const uint16_t port = portOf(ssl);
+  mbedtls_ssl_set_user_data_n(ssl, 0);
+  if (what == First::Failed) noteUnanswered();
+  Held held;
+  if (!held) return;
+  if (what == First::Answer) s_table.proved(ssl->hostname, port);
+  else s_table.unproved(ssl->hostname, port, what == First::Failed, nowSec());
+}
+
+// Another place than the last dial's forgets everything.
+void standHere() {
+  const uint32_t g = groundNow();
+  if (s_ground.exchange(g) != g) forget();
+}
 
 }  // namespace
 
-void forget() { s_era.fetch_add(1); }
+void forget() {
+  s_era.fetch_add(1);
+  const Held held;   // whoever enters the table after a change overwrites it; at once, if nobody is in it now
+}
 
-void markDial(mbedtls_ssl_context* ssl, uint16_t port, uint32_t ground) {
-  if (s_ground.exchange(ground) != ground) forget();
-  mbedtls_ssl_set_user_data_n(ssl, markNow(port));
+void tick(uint32_t nowMs) {
+  static uint32_t lastMs = 0;
+  if (nowMs - lastMs < 60000) return;
+  lastMs = nowMs;
+  if (Held held; held) s_table.expire(nowSec());
+}
+
+void markDial(mbedtls_ssl_context* ssl, uint16_t port) {
+  standHere();
+  mbedtls_ssl_set_user_data_n(ssl, markNow(kMayGoOn, port));
+}
+
+void letGoDial(mbedtls_ssl_context* ssl) {
+  if (hasMark(ssl, kUnproved)) first(ssl, First::LetGo);
 }
 
 }  // namespace nimbus::tlsresume
 
 extern "C" int __wrap_mbedtls_ssl_handshake(mbedtls_ssl_context* ssl) {
   using namespace nimbus::tlsresume;
-  if (!marked(ssl)) return __real_mbedtls_ssl_handshake(ssl);
+  if (!mayGoOn(ssl)) return __real_mbedtls_ssl_handshake(ssl);
   if (ssl->state == MBEDTLS_SSL_HELLO_REQUEST) {
-    offer(ssl);
+    standHere();   // the name's lookup and the connect took a while: the network may be another one (review K10)
+    if (mayGoOn(ssl)) offer(ssl);
     noteStart(ssl);
   }
   const int ret = __real_mbedtls_ssl_handshake(ssl);
   if (ret == MBEDTLS_ERR_SSL_WANT_READ || ret == MBEDTLS_ERR_SSL_WANT_WRITE) return ret;
   noteEnd(ssl, ret == 0);
   ended(ssl, ret == 0);
-  mbedtls_ssl_set_user_data_n(ssl, 0);   // once
   return ret;
+}
+
+// The core also reads with length 0 and then asks what is there. A plain close is 0 too, with nothing there.
+extern "C" int __wrap_mbedtls_ssl_read(mbedtls_ssl_context* ssl, unsigned char* buf, size_t len) {
+  using namespace nimbus::tlsresume;
+  const int ret = __real_mbedtls_ssl_read(ssl, buf, len);
+  if (hasMark(ssl, kUnproved) && (ret > 0 || (ret == 0 && mbedtls_ssl_get_bytes_avail(ssl) > 0))) first(ssl, First::Answer);
+  return ret;
+}
+
+// The client is done with it: a handshake that never ended, or a short connection that never answered.
+extern "C" void __wrap_mbedtls_ssl_free(mbedtls_ssl_context* ssl) {
+  using namespace nimbus::tlsresume;
+  if (ssl && hasMark(ssl, kUnproved)) first(ssl, First::Failed);
+  if (ssl && hasMark(ssl, kMayGoOn)) ended(ssl, false);
+  __real_mbedtls_ssl_free(ssl);
 }
 
 #ifdef ARDUINO
@@ -191,19 +265,19 @@ struct Peek : WiFiClientSecure {
   }
 };
 
-// The access point, and whether the clock was ever set.
+}  // namespace
+
 uint32_t groundNow() {
   wifi_ap_record_t ap = {};
   esp_wifi_sta_get_ap_info(&ap);
-  uint32_t g = 0;
-  for (const uint8_t b : ap.bssid) g = g * 33 + b;
-  return g * 2 + (time(nullptr) >= 1600000000);
+  return nimbus::net::tlsGroundOf(ap.bssid, time(nullptr));
 }
 
-}  // namespace
-
 void mark(NetworkClientSecure& c, uint16_t port) {
-  if (mbedtls_ssl_context* ssl = Peek::of(c)) markDial(ssl, port, groundNow());
+  if (mbedtls_ssl_context* ssl = Peek::of(c)) markDial(ssl, port);
+}
+void letGo(NetworkClientSecure& c) {
+  if (mbedtls_ssl_context* ssl = Peek::of(c)) letGoDial(ssl);
 }
 
 #if defined(NIMBUS_TEST)
@@ -211,7 +285,7 @@ bool command(const String& arg) {
   if (arg == "on" || arg == "off") {
     s_on = arg == "on";
     forget();
-    for (Tally* t : {&s_whole, &s_short, &s_refused, &s_failed, &s_started}) t->n = 0, t->ms = 0;
+    for (Tally* t : {&s_whole, &s_short, &s_refused, &s_failed, &s_started, &s_unanswered}) t->n = 0, t->ms = 0;
   } else if (arg != "?" && arg != "spoil") {
     return false;
   }
@@ -225,9 +299,10 @@ bool command(const String& arg) {
               "s life=" + life + "s";
     });
   const uint32_t w = s_whole.n, h = s_short.n, f = s_failed.n, b = s_started.n;
-  Serial.printf("TLSRESUME %s whole=%lu/%lums short=%lu/%lums refused=%lu failed=%lu open=%lu%s\n", on() ? "on" : "off",
+  Serial.printf("TLSRESUME %s whole=%lu/%lums short=%lu/%lums refused=%lu failed=%lu unanswered=%lu open=%lu%s\n", on() ? "on" : "off",
                 (unsigned long)w, (unsigned long)s_whole.ms, (unsigned long)h, (unsigned long)s_short.ms,
-                (unsigned long)s_refused.n, (unsigned long)f, (unsigned long)(b - w - h - f), kept.c_str());
+                (unsigned long)s_refused.n, (unsigned long)f, (unsigned long)s_unanswered.n, (unsigned long)(b - w - h - f),
+                kept.c_str());
   Serial.flush();
   return true;
 }

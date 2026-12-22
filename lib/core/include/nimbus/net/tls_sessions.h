@@ -13,18 +13,28 @@
 // sessions themselves. Portable; host-tested in test_tls_resume, and on mbedTLS's own sources in tools/tls_resume_lab.
 //
 //   - A session is made by a whole handshake only, and its age counts from there: a short one never renews it.
-//   - Offering takes it out. Only a handshake that finishes puts it back, so a server that fails or hangs on it is met
-//     with a whole handshake the next time.
-//   - Two short handshakes in a row that did not finish: that host gets whole ones for an hour.
+//   - Offering takes it out. A handshake that finishes puts it back, so a server that fails or hangs on it is met with a
+//     whole handshake the next time.
+//   - A short connection has proved itself when its first answer is read, not at its handshake: the device speaks last
+//     there, and nobody has said yet that it was understood. One that ends before is a try that failed too.
+//   - Two tries in a row that failed: that host gets whole handshakes for an hour, whatever other hosts come and go.
 //   - Same host and same port, or nothing. A few hosts; the one unused longest goes first.
 namespace nimbus::net {
 
+// What must hold still while a session is kept, as one number: the access point, and whether the clock was ever set. At
+// another value every session is forgotten.
+constexpr uint32_t tlsGroundOf(const uint8_t (&bssid)[6], int64_t epoch) {
+  uint32_t g = 0;
+  for (const uint8_t b : bssid) g = g * 33 + b;
+  return g * 2 + (epoch >= 1600000000);
+}
+
 // Plain data, and all zero is an empty table: it lives in PSRAM (psram_static.h). `Kept` is the caller's session.
-template <class Kept, size_t N = 4>
+template <class Kept, size_t N = 8>
 class TlsSessions {
  public:
   static constexpr uint32_t kKeepSec = 3600;   // at most this long after the certificate was checked
-  static constexpr uint32_t kRestSec = 3600;   // whole handshakes only, after kStrikes that did not finish
+  static constexpr uint32_t kRestSec = 3600;   // whole handshakes only, after kStrikes tries that failed
   static constexpr uint8_t kStrikes = 2;
   static constexpr size_t kHostMax = 64;       // a longer name is never kept
 
@@ -34,35 +44,45 @@ class TlsSessions {
     wipe(slots_, sizeof slots_);
     era_ = era;
   }
+  // Sessions whose time is over are overwritten.
+  void expire(uint32_t nowSec) {
+    for (Slot& s : slots_)
+      if (s.live && nowSec - s.checkedSec >= s.lifeSec) drop(s);
+  }
 
   // The session `who` may try with this host now, or nullptr. It is out until `finished` puts it back.
   const Kept* offer(const char* host, uint16_t port, const void* who, uint32_t nowSec) {
     broke(who, nowSec);   // its last try never said how it ended
     expire(nowSec);
     Slot* s = find(host, port);
-    if (!s || !s->live) return nullptr;
-    if (s->lent) {   // neither did somebody else's
-      strike(*s, nowSec);
-      return nullptr;
-    }
+    if (!s || !s->live || s->lent) return nullptr;   // or another dial is at it now: no fault of anybody
     s->lent = who;
     s->used = ++clock_;
     return &s->kept;
   }
-  // The server went on from it.
+  // The server went on from it: the next dial may try it too. Nothing is proved yet.
   void finished(const void* who) {
-    Slot* s = lentTo(who);
-    if (!s) return;
-    s->lent = nullptr;
-    s->strikes = 0;
+    if (Slot* s = lentTo(who)) s->lent = nullptr;
   }
   // The server did a whole handshake instead: that is no fault, and what was offered is of no use any more.
   void refused(const void* who) {
     if (Slot* s = lentTo(who)) drop(*s);
   }
-  // The try failed.
+  // The handshake failed, or never ended.
   void broke(const void* who, uint32_t nowSec) {
     if (Slot* s = lentTo(who)) strike(*s, nowSec);
+  }
+
+  // The first answer on a short connection was read.
+  void proved(const char* host, uint16_t port) {
+    if (Slot* s = find(host, port)) s->strikes = 0;
+  }
+  // It ended before one: a try that failed (`failed`), or one the device gave up itself with nothing wrong.
+  void unproved(const char* host, uint16_t port, bool failed, uint32_t nowSec) {
+    Slot* s = find(host, port);
+    if (!s) return;
+    if (failed) strike(*s, nowSec);
+    else drop(*s);
   }
 
   // Where the session of a whole handshake with a checked certificate goes, zeroed, or nullptr: not to be kept.
@@ -72,16 +92,14 @@ class TlsSessions {
     expire(nowSec);
     Slot* s = find(host, port);
     if (!s) {
-      s = &slots_[0];
-      for (Slot& o : slots_)
-        if (int32_t(o.used - s->used) < 0) s = &o;   // a free one was used at 0
+      s = &toGiveUp(nowSec);
       wipe(s, sizeof *s);
       std::strcpy(s->host, host);
       s->port = port;
     }
     drop(*s);
     if (s->strikes >= kStrikes) {
-      if (nowSec - s->struckSec < kRestSec) return nullptr;
+      if (struckLately(*s, nowSec)) return nullptr;
       s->strikes = 0;
     }
     s->live = true;
@@ -102,7 +120,7 @@ class TlsSessions {
   struct Slot {
     char host[kHostMax];
     uint16_t port;
-    uint8_t strikes;       // tries in a row that did not finish
+    uint8_t strikes;       // tries in a row that failed
     bool live;             // `kept` holds a session
     const void* lent;      // the dial that is trying it
     uint32_t used, checkedSec, lifeSec, struckSec;
@@ -119,13 +137,20 @@ class TlsSessions {
       if (who && s.lent == who) return &s;
     return nullptr;
   }
-  void expire(uint32_t nowSec) {
-    for (Slot& s : slots_)
-      if (s.live && nowSec - s.checkedSec >= s.lifeSec) drop(s);
+  static bool struckLately(const Slot& s, uint32_t nowSec) { return s.strikes && nowSec - s.struckSec < kRestSec; }
+  // The place of a new host: a free one (used at 0), else the one unused longest; one that remembers a failed try only
+  // when all do.
+  Slot& toGiveUp(uint32_t nowSec) {
+    Slot* best = nullptr;
+    for (Slot& s : slots_) {
+      const bool kept = struckLately(s, nowSec), bestKept = best && struckLately(*best, nowSec);
+      if (!best || kept < bestKept || (kept == bestKept && int32_t(s.used - best->used) < 0)) best = &s;
+    }
+    return *best;
   }
   void strike(Slot& s, uint32_t nowSec) {
     drop(s);
-    s.strikes++;
+    if (s.strikes < 0xFF) s.strikes++;
     s.struckSec = nowSec;
   }
   void drop(Slot& s) {

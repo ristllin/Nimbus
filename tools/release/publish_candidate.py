@@ -76,7 +76,9 @@ CAND_KEYS = {"tag", "variants", "hold_line"}
 # resolved platformio.ini option equal, but for these two and, in build_flags, [engine2] engine_flags:
 # the define and the linker's wrap, each by its exact name, so any other difference is refused.
 ENGINE_ONLY_OPTIONS = {"extends", "custom_nimbus_engine"}
-ENGINE_FLAG = re.compile(r"-DNIMBUS_ENGINE=\S*|-Wl,--wrap=(?:littlefs_esp_part_read|mbedtls_ssl_handshake)(?!\S)")
+ENGINE_FLAG = re.compile(
+    r"-DNIMBUS_ENGINE=\S*|-Wl,--wrap=(?:littlefs_esp_part_read|mbedtls_ssl_(?:handshake|read|free))(?!\S)"
+)
 
 
 class Refused(Exception):

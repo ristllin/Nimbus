@@ -119,6 +119,7 @@ bool post(const char* host, int port, const char* path, const String& bearer,
   const uint32_t connectDeadline = connectBudgetMs ? millis() + budgetLeft : opDeadline;
   c.setConnectionTimeout(45000);
   bool connected = false;
+  const nimbus::tlsresume::GoOn goOn{connectBudgetMs == 0};   // a budget (hold to talk) has time for one try: whole
   for (int a = 0; a < 3 && !connected && (int32_t)(millis() - connectDeadline) < 0; a++) {
     if (connectBudgetMs) {
       // Cap this attempt's socket + TLS handshake timeouts at what is left of the
@@ -127,7 +128,7 @@ bool post(const char* host, int port, const char* path, const String& bearer,
       c.setConnectionTimeout(left);
       c.setHandshakeTimeout(std::max<uint32_t>(1, std::min<uint32_t>(12, left / 1000)));
     }
-    if (connectHost(c, host, port, nimbus::net::kKeepTimeout, nimbus::tlsresume::GoOn())) { connected = true; break; }
+    if (connectHost(c, host, port, nimbus::net::kKeepTimeout, goOn)) { connected = true; break; }
     tlsClose(c);
     if (a < 2) vTaskDelay(pdMS_TO_TICKS(400));
   }

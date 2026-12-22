@@ -230,9 +230,10 @@ class IniTests(unittest.TestCase):
 
     def test_the_six_e2_envs_build_engine_2_on_their_twins(self):
         # The twin's own flags (custom_base_flags) plus the engine's, written out: the define, the wrap of
-        # littlefs's flash read (lane E2-LAT2) and of the TLS handshake (lane E2-TLS1). The same in either position of [engine_default] (lane
+        # littlefs's flash read (lane E2-LAT2) and of three TLS calls (lane E2-TLS1). The same in either position of [engine_default] (lane
         # E2-Z4: the plain twin's build_flags carry the engine's flags after RB-FLIP).
-        engine_flags = ["-DNIMBUS_ENGINE=2", "-Wl,--wrap=littlefs_esp_part_read", "-Wl,--wrap=mbedtls_ssl_handshake"]
+        engine_flags = ["-DNIMBUS_ENGINE=2", "-Wl,--wrap=littlefs_esp_part_read"]
+        engine_flags += [f"-Wl,--wrap=mbedtls_ssl_{f}" for f in ("handshake", "read", "free")]
         for env, twin in E2_ENVS.items():
             self.assertEqual(self.ini.engine(env), 2, env)
             self.assertIn("-DNIMBUS_ENGINE=2", self.ini.get("env:" + env, "build_flags").split(), env)

@@ -7,6 +7,9 @@
 #define MBEDTLS_SSL_PROTO_TLS1_2
 #define MBEDTLS_SSL_SESSION_TICKETS
 #define MBEDTLS_SSL_KEEP_PEER_CERTIFICATE
+#define MBEDTLS_SSL_ENCRYPT_THEN_MAC
+#define MBEDTLS_SSL_ETM_DISABLED 0
+#define MBEDTLS_SSL_ETM_ENABLED 1
 #define MBEDTLS_ERR_SSL_WANT_READ -0x6900
 #define MBEDTLS_ERR_SSL_WANT_WRITE -0x6880
 #define MBEDTLS_SSL_VERIFY_NONE 0
@@ -27,6 +30,7 @@ struct mbedtls_ssl_session {
   unsigned char* ticket;
   size_t ticket_len;
   uint32_t ticket_lifetime;
+  int encrypt_then_mac;
 };
 union mbedtls_ssl_user_data_t {
   uintptr_t n;
@@ -54,3 +58,4 @@ inline void mbedtls_ssl_set_user_data_n(mbedtls_ssl_context* ssl, uintptr_t n) {
 inline uintptr_t mbedtls_ssl_get_user_data_n(mbedtls_ssl_context* ssl) { return ssl->user_data.n; }
 extern "C" int mbedtls_ssl_set_session(mbedtls_ssl_context* ssl, const mbedtls_ssl_session* session);
 extern "C" void mbedtls_ssl_session_free(mbedtls_ssl_session* session);
+extern "C" size_t mbedtls_ssl_get_bytes_avail(const mbedtls_ssl_context* ssl);

@@ -203,11 +203,13 @@ struct TlsIo {
   // 3x connect with a 400 ms settle (rapid consecutive handshakes to the same host
   // intermittently fail; a fresh socket clears it). The dial names the client by its real
   // type: through `client` (a Client*) it reached the overload that cannot carry the host,
-  // and every provider handshake went out with no SNI (lane SNI).
+  // and every provider handshake went out with no SNI (lane SNI). A short bound has time for one
+  // try, so it never goes on from a session (tls_resume.h; review K12 of lane E2-TLS1).
   bool connect() {
+    const nimbus::tlsresume::GoOn goOn{req.timeoutMs >= kShortBoundMs};
     for (int a = 0; a < 3 && !expired(); a++) {
       nimbus::pollwatch::beat("provider connect");
-      const int ok = req.tls ? connectHost(tls, req.host.c_str(), req.port, nimbus::net::kKeepTimeout, nimbus::tlsresume::GoOn())
+      const int ok = req.tls ? connectHost(tls, req.host.c_str(), req.port, nimbus::net::kKeepTimeout, goOn)
                              : connectHost(plain, req.host.c_str(), req.port);
 #ifdef NIMBUS_TEST
       if (ok && req.tls) TlsPeek::log(tls, req.host.c_str());

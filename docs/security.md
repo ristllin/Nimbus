@@ -442,34 +442,46 @@ handshake; `lib/core/include/nimbus/net/tls_sessions.h` holds the table.
 
 What such a short handshake proves: the other end holds the secret of a session this device made, since
 its last start and at most an hour ago, with a server whose certificate it checked for this host name.
-The device checks that proof before it sends anything. The rules:
+The device checks that proof before any request goes out. The rules:
 
 - **Kept only after a checked handshake.** The certificate chain was checked against the built-in
   roots, the name was right, and the certificate came in that very connection. With "Validate provider
   TLS certificates" off, nothing is kept and nothing is offered.
-- **Same host name and port only.** Four hosts at most.
+- **Same host name and port only.** Eight hosts at most.
 - **In memory only.** Nothing is written to flash, a card or a log. A restart begins with nothing.
 - **An hour at most** from the moment the certificate was checked, or less if the server says so. A
-  short handshake never makes it younger.
-- **Forgotten** when the certificate setting is changed, when the clock is set for the first time and
-  when the device joins another access point, so a ticket cannot tie two networks together.
+  short handshake never makes it younger. Within a minute after its time a session is overwritten in memory.
+- **Forgotten**, and overwritten at once, when the certificate setting is saved. Also at the next connection
+  after the clock was set for the first time or after the device joined another access point. The
+  access point is looked at when a connection begins and again just before the session is offered.
 - **A refusal costs nothing.** A server that no longer knows the session does the whole handshake in
-  the same connection, with every check. A connection that fails or hangs on a session is tried again
-  without one. After two failures in a row that host gets whole handshakes for an hour.
-- **Only where a person waits.** Telegram, the AI providers, voice notes, speech and a turn's
-  embeddings. Updates, the price file, the cloud link, key checks, MCP servers and web pages always
-  do the whole handshake.
+  the same connection, with every check.
+- **A failure is not repeated.** In a short handshake the device speaks last, so the connection counts as good
+  only when its first answer has been read. If it breaks, closes or stays silent before that, the next
+  connection does the whole handshake; after two such failures in a row that host gets whole handshakes
+  for an hour.
+- **Only where a person waits.** Telegram, the AI providers, web search, voice notes, speech and a turn's
+  embeddings; the safety report to the cloud uses the same path as the providers and goes with them. A
+  request that has time for one try only does the whole handshake: the check of a reply, hold to talk, a
+  memory search on the web page. Updates, the price file, the cloud link, key checks, MCP servers and
+  web pages always do.
+
+What somebody who watches the network can learn from it: behind one access point he can recognize this
+device's connections to one host for up to an hour, also when the public address changes, because the same
+ticket goes by in the clear. At another access point the device starts over. The servers know the device
+by its key anyway.
 
 One known difference from the standard: RFC 5246 (section 7.2) wants a session dropped when a running
-connection ends with a fatal alert, and this code sees handshakes only, so it still offers that session
-once more. It is harmless here: each connection makes its own keys from two new random values, a server
-that dropped the session does the whole handshake, and a session that is itself broken fails at its next
-use and is dropped then.
+connection ends with a fatal alert. This code looks at a connection up to its first answer, so after an
+alert later on it still offers that session. It is harmless here: each connection makes its own keys from
+two new random values, a server that dropped the session does the whole handshake, and a session that is
+itself broken fails at its next use and is dropped then.
 
 What stays true of the whole handshake as well: neither certificate dates nor revocation are checked.
-What is different: the connections of one hour share a secret, which stays in the device's memory that
-long, next to the provider keys. `test/test_tls_resume` holds the rules; `tools/tls_resume_lab/run.sh`
-runs the same cases on the TLS library's own sources and the built-in root bundle's own code.
+What is different: the connections of one hour share a secret, which stays in the device's memory for that
+hour and up to a minute more, next to the provider keys. Without this, a connection's secret was gone when it
+closed. `test/test_tls_resume` holds the rules; `tools/tls_resume_lab/run.sh` runs the same cases on the TLS
+library's own sources and the built-in root bundle's own code.
 
 ### Cloud relay socket always validates, never setInsecure (done)
 

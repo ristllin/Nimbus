@@ -15,11 +15,13 @@
 namespace tlscases {
 
 inline int64_t g_nowSec = 1000;   // the stand-in for esp_timer_get_time, in seconds
+inline uint32_t g_ground = 0;     // where the device stands: each Lib's main defines tlsresume::groundNow with it
 
 struct Spec {
   const char* name = "api.example.com";   // the certificate's
   bool trusted = true;                    // its root is in the bundle
   bool tickets = true, ids = false;       // how it takes a session back
+  bool cbc = false;                       // speaks a CBC suite only, the kind encrypt-then-MAC is for
   uint32_t hint = 86400;                  // its word on a ticket's life, seconds
   size_t pad = 0;                         // makes its tickets longer
 };
@@ -27,6 +29,7 @@ struct ServerNow {
   bool renews = false;      // gives a new ticket in a short handshake too
   bool givesNone = false;   // announces a ticket and sends none
   bool pretends = false;    // says it took the session, without having its secret
+  bool etm = true;          // agrees encrypt-then-MAC
 };
 enum class Check { Bundle, Off, Optional, OwnRoot, OwnRootToo, OwnCallback, OwnContextCallback, OwnCertificate };
 constexpr Check kOtherChecks[] = {Check::Off,         Check::Optional,           Check::OwnRoot,       Check::OwnRootToo,
@@ -37,8 +40,12 @@ struct Dial {
   Check check = Check::Bundle;
   uint16_t port = 443;
   bool goOn = true;                 // the caller says so
-  uint32_t ground = 7;              // the access point and the clock
-  enum { Finish, Cut, Hang } end = Finish;
+  uint32_t ground = 7;              // the access point and the clock when the dial begins
+  uint32_t groundAtHello = 7;       // and when its hello goes out, a lookup and a connect later
+  enum { Finish, Cut, Hang, Vanish } end = Finish;   // the handshake; Vanish: never heard of again, not even closed
+  // A short connection after its handshake: a word each way, or what else happens. A whole one always gets its word.
+  // Unread: the answer came, and the device closes without reading it.
+  enum Then { Answer, Alert, Close, Silence, WriteFails, LetGo, Unread } then = Answer;
   bool sameClient = false;          // the client of the dial before, dialing again
   std::function<void()> midway;     // runs when the hello is out
   std::function<void()> late;       // runs inside the handshake's last step
@@ -67,7 +74,11 @@ class Cases {
     theAgeCountsFromTheCertificate();
     aShortOneKeepsNothingNew();
     aTryThatFailsIsNotRepeated();
+    aShortOneIsProvedByItsFirstAnswer();
+    aServerThatAlwaysBreaksThere();
     twoFailuresInARowRestTheHost();
+    twoAtOnceAreNoFailure();
+    theRestOutlivesOtherHosts();
     aServerThatRefuses();
     anAttackerInTheMiddle();
     aFewHosts();
@@ -160,8 +171,12 @@ class Cases {
     nimbus::tlsresume::forget();
     want("the trust setting changed: from nothing", whole(s) && !last_.offered);
     Dial d;
-    d.ground = 8;
+    d.ground = d.groundAtHello = 8;
     want("another access point, or the clock was set: from nothing", whole(s, d) && !last_.offered);
+    d.groundAtHello = 9;
+    want("it changed during the name's lookup: nothing goes out", whole(s, d) && !last_.offered);
+    d.ground = 9;
+    want("and nothing of that dial was kept", whole(s, d) && !last_.offered);
     want("then on, there", shorter(s, d));
     d.midway = [] { nimbus::tlsresume::forget(); };
     want("a change while a short dial is under way: it finishes", shorter(s, d));
@@ -228,17 +243,70 @@ class Cases {
       again.sameClient = true;
       want("the same client's next try is whole too", !run(s, d).ok && whole(s, again) && !last_.offered && shorter(s));
     }
+    for (const auto how : {Dial::Hang, Dial::Vanish}) {
+      fresh();
+      Spec any;
+      any.name = "*.example.com";
+      Server s(any);
+      Dial a = at("a.example.com"), b = at("b.example.com");
+      want("two hosts", whole(s, a) && whole(s, b));
+      a.end = how;
+      b.sameClient = true;
+      want("a client that hung at one goes on at the other", !run(s, a).ok && shorter(s, b));
+      a.end = Dial::Finish;
+      want("each is as it was left: one whole, one short", whole(s, a) && !last_.offered && shorter(s, at("b.example.com")));
+    }
+  }
+
+  // Review K3 and K6. In a short handshake the device speaks last, so "finished" is nobody's word that it was understood.
+  void aShortOneIsProvedByItsFirstAnswer() {
+    for (const auto then : {Dial::Alert, Dial::Close, Dial::Silence, Dial::WriteFails}) endsBeforeItsAnswer(then);
+    givenUpOrUnread();
+  }
+  bool lost(Server& s, const Dial& bad) { return !run(s, bad).ok && last_.offered; }
+  bool wholeAndNew(Server& s) { return whole(s) && !last_.offered; }
+  void endsBeforeItsAnswer(typename Dial::Then then) {
     fresh();
-    Spec any;
-    any.name = "*.example.com";
-    Server s(any);
-    Dial a = at("a.example.com"), b = at("b.example.com");
-    want("two hosts", whole(s, a) && whole(s, b));
-    a.end = Dial::Hang;
-    b.sameClient = true;
-    want("a client that hung at one goes on at the other", !run(s, a).ok && shorter(s, b));
-    a.end = Dial::Finish;
-    want("each is as it was left: one whole, one short", whole(s, a) && !last_.offered && shorter(s, at("b.example.com")));
+    Server s{Spec()};
+    Dial bad;
+    bad.then = then;
+    want("kept", whole(s));
+    want("a short one that never answers", lost(s, bad));
+    want("the next is whole", wholeAndNew(s));
+    want("a good one starts the count again", shorter(s) && lost(s, bad) && whole(s) && shorter(s));
+    want("two in a row", lost(s, bad) && whole(s) && lost(s, bad));
+    want("rest the host for an hour", whole(s) && wholeAndNew(s));
+    g_nowSec += 3599;
+    want("all of it", whole(s) && wholeAndNew(s));
+    g_nowSec += 1;
+    want("then it is tried again", whole(s) && shorter(s));
+  }
+  void givenUpOrUnread() {
+    fresh();
+    Server s{Spec()};
+    Dial poll;
+    poll.then = Dial::LetGo;
+    want("kept", whole(s));
+    for (int i = 0; i < 5; ++i) {
+      want("a long poll the device gives up itself", !run(s, poll).ok && last_.offered);
+      want("proves nothing: the next is whole", whole(s) && !last_.offered);
+    }
+    want("and is no failure", shorter(s));
+    Dial unread;
+    unread.then = Dial::Unread;
+    want("an answer that came counts, read or not", !run(s, unread).ok && last_.offered && shorter(s));
+  }
+  // The review's own run: one dial a minute at a server that never answers a short connection. 3 of 130 were usable.
+  void aServerThatAlwaysBreaksThere() {
+    for (const auto then : {Dial::Alert, Dial::Silence}) {
+      fresh();
+      Server s{Spec()};
+      Dial d;
+      d.then = then;
+      int lost = 0;
+      for (int minute = 0; minute < 180; ++minute, g_nowSec += 60) lost += !run(s, d).ok;
+      want("two lost tries an hour, not every dial", lost >= 2 && lost <= 6);
+    }
   }
 
   // R9.
@@ -256,6 +324,45 @@ class Cases {
     g_nowSec += 1;
     want("then it is tried again", whole(s) && shorter(s));
     want("other hosts never stopped", otherHostWorks());
+  }
+
+  // Review K8: two good dials that overlap at one host (the second finds the session out) are not two failures.
+  void twoAtOnceAreNoFailure() {
+    fresh();
+    Server s{Spec()};
+    want("kept", whole(s));
+    for (int i = 0; i < 3; ++i) {
+      Dial first;
+      bool second = false;
+      first.midway = [&] {
+        const Outcome o = lib_.dial(s, Dial());
+        second = o.ok && !o.offered;
+      };
+      want("the first goes on, the second is whole", shorter(s, first) && second);
+    }
+    want("and the host does not rest", shorter(s));
+    Dial gone;
+    gone.end = Dial::Vanish;   // closed while another task was in the table: nobody could tell
+    run(s, gone);
+    want("one nobody heard of again blocks nothing", whole(s) && !last_.offered && shorter(s));
+  }
+  // Review K8: a host that breaks on sessions, in rotation with more hosts than the table has places.
+  void theRestOutlivesOtherHosts() {
+    for (const int others : {4, 7, 8, 12}) {
+      fresh();
+      Spec any;
+      any.name = "*.example.com";
+      Server s(any), bad{Spec()};
+      Dial breaks;
+      breaks.then = Dial::Alert;
+      int lost = 0, shorts = 0;
+      for (int round = 0; round < 40; ++round, g_nowSec += 60) {
+        for (int i = 0; i < 2; ++i) lost += !run(bad, breaks).ok;
+        for (int h = 0; h < others; ++h) shorts += shorter(s, at("h" + std::to_string(h) + ".example.com"));
+      }
+      want("two lost tries, whoever else is dialed", lost == 2);
+      want("and up to seven other hosts are dialed short", others > 7 || shorts >= 38 * others);
+    }
   }
 
   // R10.
@@ -277,6 +384,18 @@ class Cases {
       want("until it gives one", whole(s) && !last_.offered);
     }
     want("which serves", shorter(s));
+    fresh();   // review K5
+    Spec old;
+    old.cbc = true;
+    Server c(old);
+    want("a CBC suite with encrypt-then-MAC", whole(c) && shorter(c) && shorter(c));
+    c.loseKeys();
+    c.now.etm = false;
+    want("a node that knows neither the session nor encrypt-then-MAC: whole, no error", whole(c) && last_.offered);
+    want("and on", shorter(c));
+    c.loseKeys();
+    c.now.etm = true;
+    want("and back", whole(c) && last_.offered && shorter(c));
   }
 
   // 1.5 of the lane's security part.
@@ -301,12 +420,13 @@ class Cases {
     Spec any;
     any.name = "*.example.com";
     Server s(any);
-    for (const char* h : {"a.example.com", "b.example.com", "c.example.com", "d.example.com"}) whole(s, at(h));
-    want("the first of four", shorter(s, at("a.example.com")));
-    want("a fifth", whole(s, at("e.example.com")));
-    want("takes the place of the one unused longest", shorter(s, at("a.example.com")) && shorter(s, at("c.example.com")) &&
-                                                          shorter(s, at("d.example.com")) && shorter(s, at("e.example.com")) &&
-                                                          whole(s, at("b.example.com")) && !last_.offered);
+    const auto host = [](char c) { return at(std::string(1, c) + ".example.com"); };
+    for (char c = 'a'; c <= 'h'; ++c) whole(s, host(c));
+    want("the first of eight", shorter(s, host('a')));
+    want("a ninth", whole(s, host('i')));
+    bool others = shorter(s, host('a'));
+    for (char c = 'c'; c <= 'i'; ++c) others = shorter(s, host(c)) && others;
+    want("takes the place of the one unused longest", others && whole(s, host('b')) && !last_.offered);
   }
 
   // R12.

@@ -27,6 +27,8 @@
 extern "C" {
 int __real_mbedtls_ssl_handshake(mbedtls_ssl_context*);
 int __wrap_mbedtls_ssl_handshake(mbedtls_ssl_context*);
+int __wrap_mbedtls_ssl_read(mbedtls_ssl_context*, unsigned char*, size_t);
+void __wrap_mbedtls_ssl_free(mbedtls_ssl_context*);
 int esp_crt_verify_callback(void*, mbedtls_x509_crt*, int, uint32_t*);
 void lab_give_new_ticket(mbedtls_ssl_context*);
 // The bundle linked into an image; the lab hands its own to esp_crt_bundle_set.
@@ -36,6 +38,7 @@ const uint8_t kLinkedStart[1] = {0};
 const uint8_t kLinkedEnd[1] = {0};
 int64_t esp_timer_get_time() { return tlscases::g_nowSec * 1000000; }
 }
+uint32_t nimbus::tlsresume::groundNow() { return tlscases::g_ground; }
 
 namespace {
 
@@ -136,6 +139,8 @@ int clientRecv(void* p, unsigned char* b, size_t n) {
 int serverSend(void* p, const unsigned char* b, size_t n) { return put(static_cast<Pipe*>(p)->toClient, b, n); }
 int serverRecv(void* p, unsigned char* b, size_t n) { return take(static_cast<Pipe*>(p)->toServer, b, n); }
 int ended(void*, unsigned char*, size_t) { return MBEDTLS_ERR_SSL_CONN_EOF; }
+int closed(void*, unsigned char*, size_t) { return 0; }   // a plain close, as mbedtls_net_recv says it
+int reset(void*, const unsigned char*, size_t) { return -0x0050; }   // MBEDTLS_ERR_NET_CONN_RESET
 
 int ownCallback(void* p, mbedtls_x509_crt* c, int d, uint32_t* f) { return esp_crt_verify_callback(p, c, d, f); }
 
@@ -160,6 +165,8 @@ struct Lib {
       mbedtls_ssl_ticket_init(&keys);
       mbedtls_ssl_cache_init(&cache);
       newKeys();
+      static const int cbc[] = {MBEDTLS_TLS_ECDHE_ECDSA_WITH_AES_128_CBC_SHA256, 0};
+      if (spec.cbc) mbedtls_ssl_conf_ciphersuites(&conf, cbc);
       if (spec.tickets) mbedtls_ssl_conf_session_tickets_cb(&conf, write, parse, this);
       if (spec.ids) mbedtls_ssl_conf_session_cache(&conf, this, get, set);
     }
@@ -212,6 +219,7 @@ struct Lib {
   int wholes = 0, shorts = 0;
 
   void noMemory(bool on) { g_noMemory = on; }
+  void count(bool shorter, double us) { (shorter ? shortUs : wholeUs) += us, ++(shorter ? shorts : wholes); }
 
   // ssl_client.cpp start_ssl_client, from the defaults to the bio.
   void client(mbedtls_ssl_context& c, mbedtls_ssl_config& conf, const Dial& d, Pipe& pipe) {
@@ -245,11 +253,21 @@ struct Lib {
     }
     return __real_mbedtls_ssl_handshake(&c);
   }
-  static bool aWordEachWay(mbedtls_ssl_context& c, mbedtls_ssl_context& s) {
+  // As the core does it (ssl_client.cpp data_to_read, get_ssl_receive): what is there is asked with an empty read.
+  static bool aWordEachWay(mbedtls_ssl_context& c, mbedtls_ssl_context& s, Pipe& pipe, Dial::Then then) {
     const unsigned char word[] = "ping";
     unsigned char at[8] = {}, back[8] = {};
-    return mbedtls_ssl_write(&c, word, 4) == 4 && mbedtls_ssl_read(&s, at, 4) == 4 && mbedtls_ssl_write(&s, at, 4) == 4 &&
-           mbedtls_ssl_read(&c, back, 4) == 4 && !std::memcmp(back, word, 4);
+    if (then == Dial::WriteFails) mbedtls_ssl_set_bio(&c, &pipe, reset, clientRecv, nullptr);
+    if (mbedtls_ssl_write(&c, word, 4) != 4) return false;
+    if (__wrap_mbedtls_ssl_read(&c, nullptr, 0) != MBEDTLS_ERR_SSL_WANT_READ) return false;   // nothing yet
+    if (then == Dial::Alert) mbedtls_ssl_send_alert_message(&s, MBEDTLS_SSL_ALERT_LEVEL_FATAL, MBEDTLS_SSL_ALERT_MSG_DECRYPT_ERROR);
+    if (then == Dial::Close) mbedtls_ssl_set_bio(&c, &pipe, clientSend, closed, nullptr);
+    if (then == Dial::Answer || then == Dial::Unread) must(mbedtls_ssl_read(&s, at, 4) == 4 && mbedtls_ssl_write(&s, at, 4) == 4, "the server's word");
+    if (__wrap_mbedtls_ssl_read(&c, nullptr, 0) != 0 || !mbedtls_ssl_get_bytes_avail(&c)) {
+      if (then == Dial::LetGo) nimbus::tlsresume::letGoDial(&c);
+      return false;
+    }
+    return then != Dial::Unread && __wrap_mbedtls_ssl_read(&c, back, 4) == 4 && !std::memcmp(back, word, 4);
   }
 
   // One connection, step by step: what each end's handshake last said, and the client's time in it.
@@ -271,10 +289,14 @@ struct Lib {
     void nothingMoreComes() { mbedtls_ssl_set_bio(&c, &pipe, clientSend, ended, nullptr); }
     bool goesOn(bool first) {
       if (a) clientStep(first);
-      if (first && d.midway) d.midway();
+      if (first && d.midway) {   // it may dial the same server itself
+        const bool offered = s.offered, took = s.took;
+        d.midway();
+        s.offered = offered, s.took = took;
+      }
       if (a && a != MBEDTLS_ERR_SSL_WANT_READ) return false;
       if (b) b = serverGoesOn(v, s);
-      if (d.end == Dial::Hang) return false;
+      if (d.end == Dial::Hang || d.end == Dial::Vanish) return false;
       if (d.end == Dial::Cut) nothingMoreComes();
       if (!b || b == MBEDTLS_ERR_SSL_WANT_READ) return a || b;
       clientStep(false);   // the server gave up: the client reads its alert, or the end
@@ -296,9 +318,12 @@ struct Lib {
     mbedtls_ssl_init(&c);
     mbedtls_ssl_init(&v);
     mbedtls_ssl_config_init(&conf);
-    if (d.goOn) nimbus::tlsresume::markDial(&c, d.port, d.ground);
+    tlscases::g_ground = d.ground;
+    if (d.goOn) nimbus::tlsresume::markDial(&c, d.port);
     else mbedtls_ssl_set_user_data_n(&c, tlscases::kForeignMark);
     client(c, conf, d, pipe);
+    tlscases::g_ground = d.groundAtHello;
+    mbedtls_ssl_conf_encrypt_then_mac(&s.conf, s.now.etm ? MBEDTLS_SSL_ETM_ENABLED : MBEDTLS_SSL_ETM_DISABLED);
     must(!mbedtls_ssl_setup(&v, &s.conf), "the server");
     mbedtls_ssl_set_bio(&v, &pipe, serverSend, serverRecv, nullptr);
 
@@ -307,11 +332,13 @@ struct Lib {
     }
     Outcome out;
     out.offered = s.offered;
-    out.ok = !t.a && !t.b && aWordEachWay(c, v);
-    out.shorter = out.ok && !c.session->peer_cert;
-    must(!out.ok || out.shorter == s.took, "both ends say the same about what it was");
-    if (out.ok) (out.shorter ? shortUs : wholeUs) += t.us, ++(out.shorter ? shorts : wholes);
-    mbedtls_ssl_free(&c);
+    const bool wentOn = !t.a && !c.session->peer_cert, done = !t.a && !t.b;
+    must(!done || wentOn == s.took, "both ends say the same about what it was");
+    must(d.goOn || mbedtls_ssl_get_user_data_n(&c) == tlscases::kForeignMark, "another library's word is left alone");
+    out.ok = done && aWordEachWay(c, v, pipe, wentOn ? d.then : Dial::Answer);
+    out.shorter = out.ok && wentOn;
+    if (out.ok) count(out.shorter, t.us);
+    (d.end == Dial::Vanish ? mbedtls_ssl_free : __wrap_mbedtls_ssl_free)(&c);
     mbedtls_ssl_free(&v);
     mbedtls_ssl_config_free(&conf);
     return out;

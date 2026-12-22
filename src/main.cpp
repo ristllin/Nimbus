@@ -38,6 +38,7 @@
 #include "sys/card_format_state.h"   // E2-F1: the last Format card, kept across its restart
 #include "sys/crash_report.h"   // boot record, core dump reader, crash notice (crash forensics)
 #include "sys/poll_watch.h"     // the poll task's liveness guard (lane TGSTALL)
+#include "sys/tls_resume.h"     // tick: old TLS sessions are overwritten (lane E2-TLS1)
 #include "nimbus/sys/reset_reason.h"   // the one reset-reason table
 #include "sys/loop_watch.h"               // every loop pass timed against the task watchdog
 #include <nvs_flash.h>   // nvs_flash_erase() - web factory reset
@@ -6396,6 +6397,7 @@ void loop() {
   nimbus::crash::breadcrumbTick();   // RTC breadcrumb: uptime + heap low-water every 5 s
   LOOP_AT();
   nimbus::pollwatch::tick();   // lane TGSTALL: a poll task silent 5 min restarts the device
+  nimbus::tlsresume::tick(millis());   // lane E2-TLS1: TLS sessions whose time is over are overwritten, once a minute
 #ifdef NIMBUS_NOTIFIER_DEBUG
   // CUM-185: steady-state contiguous-SRAM sampler (test/debug builds only, so the
   // production nsn serial stream stays clean). Emits the same line as the boot

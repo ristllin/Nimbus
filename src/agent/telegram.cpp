@@ -1218,6 +1218,7 @@ static void fetchOnePage(int32_t offset, int longPollS, std::vector<nimbus::tg::
     // offset is untouched, so anything Telegram held is re-served by the next poll
     // (at-least-once). Neither success nor failure: the outcome stays Transient
     // (neutral for CUM-308) and rp.count stays 0, so nothing is batched or acked.
+    nimbus::tlsresume::letGo(g_pollSc);   // given up by the device: no failed try of a short connection
     closePollSocket();
     yielded = true;
     telegramAsked(true);   // nothing was waiting until now

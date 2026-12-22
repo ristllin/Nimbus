@@ -3802,7 +3802,7 @@ typically has ~8 MB free at the same moment.)NIMBUSDOC"},
   RX/TX content buffers (~16 KB each) + session/cert parse land in PSRAM. The
   ~40 K contiguous handshake that used to fail at ~50 K internal now lands in
   PSRAM.
-- **The kept TLS sessions** (new engine, `src/sys/tls_resume.cpp`): four fixed entries, 5 KB
+- **The kept TLS sessions** (new engine, `src/sys/tls_resume.cpp`): eight fixed entries, 10 KB
   in all, so a connection to a host the device just talked to needs no certificate work
   ([security.md](security.md)).
 - **General malloc/`new`/`String`/JSON churn ≥ the spill threshold → PSRAM**
