@@ -11,7 +11,7 @@ struct Source {
   const char* name;
   const char* tool;
   const char* args;
-  void (*add)(Device&);
+  std::function<void(Device&)> add;   // no plain pointer: gcc 14 crashes on a member `void (*)(Device&)` here
   const char* secret;   // a part of the owner's text, never seen elsewhere
   const char* others;   // what another chat's assistant reads
 };
@@ -48,58 +48,66 @@ void addVoice(Device& dev, const char* why, size_t parts) {
   TEST_ASSERT_TRUE(agent::plainsend::registerSendTools(dev.reg, d));
 }
 
+void addRefusedPicture(Device& d) { addPicture(d, true); }
+bool closedGate() { return false; }
+void addClosedPicture(Device& d) {
+  addPicture(d, true);
+  d.reg.setGate("image_generate", closedGate, "no image provider - set an OpenAI key", nimbus::orch::kToolCodeAccount);
+}
+bool overBudget() { return true; }
+void addBudgetSearch(Device& d) {
+  agent::websearch::WebSearchToolDeps w;
+  w.overBudget = overBudget;
+  addSearch(d, w);
+}
+agent::websearch::Result refusedSearch(const std::string&, int) {
+  agent::websearch::Result r;
+  r.err = "HTTP 432: your plan ALDER is used up, please upgrade";
+  return r;
+}
+void addRefusedSearch(Device& d) {
+  agent::websearch::WebSearchToolDeps w;
+  w.search = refusedSearch;
+  addSearch(d, w);
+}
+std::vector<std::string> anthropicAlone() { return {"anthropic"}; }
+void addModels(Device& d) {
+  nimbus::orch::ModelsToolHandlers h;
+  h.keyedProviders = anthropicAlone;
+  nimbus::orch::registerModelsTool(d.reg, h);
+}
+void addFailedVoice(Device& d) { addVoice(d, "text-to-speech failed: OpenAI is out of credit", 0); }
+void addCutVoice(Device& d) { addVoice(d, "text-to-speech failed: OpenAI is out of credit", 1); }
+// src/agent/memory_subsystem.cpp systemHealth over the product's own Providers row.
+nimbus::orch::ToolResult health(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+  namespace orch = nimbus::orch;
+  orch::HealthRow wifi;
+  wifi.key = "wifi", wifi.label = "Wi-Fi", wifi.state = "ok", wifi.detail = "connected";
+  orch::ProviderPark park;
+  park.park("openai", orch::PaidSeam::Chat, 0, orch::ParkKind::Billing, 402, 1);
+  std::vector<orch::HealthRow> rows(1, wifi);
+  const std::string others = orch::healthRowsText(rows);
+  rows.push_back(orch::providersRow(park, 1));
+  return orch::ToolResult::okAccount(orch::healthRowsText(rows), others);
+}
+void addHealth(Device& d) { d.reg.add("system.health", "Health.", health, "{\"type\":\"object\"}"); }
+
 const Source kSources[] = {
-    {"a picture, the key refused", "image_generate", R"({"prompt":"a cat"})", [](Device& d) { addPicture(d, true); },
-     "its key was refused", "tool unavailable: image_generate"},
-    {"a picture, no key (the closed gate)", "image_generate", R"({"prompt":"a cat"})",
-     [](Device& d) {
-       addPicture(d, true);
-       d.reg.setGate("image_generate", [] { return false; }, "no image provider - set an OpenAI key", nimbus::orch::kToolCodeAccount);
-     },
-     "set an OpenAI key", "tool unavailable: image_generate"},
-    {"a search, the monthly budget", "web_search", R"({"query":"trains"})",
-     [](Device& d) {
-       agent::websearch::WebSearchToolDeps w;
-       w.overBudget = [] { return true; };
-       addSearch(d, w);
-     },
+    {"a picture, the key refused", "image_generate", "{\"prompt\":\"a cat\"}", addRefusedPicture, "its key was refused",
+     "tool unavailable: image_generate"},
+    {"a picture, no key (the closed gate)", "image_generate", "{\"prompt\":\"a cat\"}", addClosedPicture, "set an OpenAI key",
+     "tool unavailable: image_generate"},
+    {"a search, the monthly budget", "web_search", "{\"query\":\"trains\"}", addBudgetSearch,
      "Tavily monthly call budget reached", "tool unavailable: web_search"},
-    {"a search, the service's own words", "web_search", R"({"query":"trains"})",
-     [](Device& d) {
-       agent::websearch::WebSearchToolDeps w;
-       w.search = [](const std::string&, int) {
-         agent::websearch::Result r;
-         r.err = "HTTP 432: your plan ALDER is used up, please upgrade";
-         return r;
-       };
-       addSearch(d, w);
-     },
+    {"a search, the service's own words", "web_search", "{\"query\":\"trains\"}", addRefusedSearch,
      "your plan ALDER is used up", "tool unavailable: web_search"},
-    {"the model list of a service with no key", "models.list", R"({"provider":"openai"})",
-     [](Device& d) {
-       nimbus::orch::ModelsToolHandlers h;
-       h.keyedProviders = [] { return std::vector<std::string>{"anthropic"}; };
-       nimbus::orch::registerModelsTool(d.reg, h);
-     },
+    {"the model list of a service with no key", "models.list", "{\"provider\":\"openai\"}", addModels,
      "has no API key on this device", "tool unavailable: models.list"},
-    {"a voice note", "send", R"({"kind":"voice","text":"hello"})",
-     [](Device& d) { addVoice(d, "text-to-speech failed: OpenAI is out of credit", 0); }, "OpenAI is out of credit",
+    {"a voice note", "send", "{\"kind\":\"voice\",\"text\":\"hello\"}", addFailedVoice, "OpenAI is out of credit",
      "voice note not delivered"},
-    {"a voice note cut after its first part", "send", R"({"kind":"voice","text":"hello"})",
-     [](Device& d) { addVoice(d, "text-to-speech failed: OpenAI is out of credit", 1); }, "OpenAI is out of credit",
-     "voice note not delivered; parts delivered first: 1"},
-    {"the device's health", "system.health", "{}",
-     [](Device& d) {   // src/agent/memory_subsystem.cpp systemHealth over the product's own row
-       d.reg.add("system.health", "Health.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
-         namespace orch = nimbus::orch;
-         orch::HealthRow wifi;
-         wifi.key = "wifi", wifi.label = "Wi-Fi", wifi.state = "ok", wifi.detail = "connected";
-         orch::ProviderPark park;
-         park.park("openai", orch::PaidSeam::Chat, 0, orch::ParkKind::Billing, 402, 1);
-         return orch::ToolResult::okAccount(orch::healthRowsText({wifi, orch::providersRow(park, 1)}), orch::healthRowsText({wifi}));
-       }, R"({"type":"object"})");
-     },
-     "OpenAI is out of credit", "Wi-Fi | ok | connected"},
+    {"a voice note cut after its first part", "send", "{\"kind\":\"voice\",\"text\":\"hello\"}", addCutVoice,
+     "OpenAI is out of credit", "voice note not delivered; parts delivered first: 1"},
+    {"the device's health", "system.health", "{}", addHealth, "OpenAI is out of credit", "Wi-Fi | ok | connected"},
 };
 std::vector<std::string>* s_accountLog = nullptr;
 void keepLog(const char* line) {
