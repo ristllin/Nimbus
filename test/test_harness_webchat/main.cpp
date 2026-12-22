@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "nimbus/harness/apply.h"
+#include "nimbus/harness/voice_panel.h"
 #include "nimbus/harness/web_chat.h"
 #include "nimbus/orch/msg_batch.h"
 
@@ -707,6 +708,23 @@ static void test_a_reply_is_there_before_its_turn_ends() {
   TEST_ASSERT_EQUAL_UINT32(async + 1, b.asyncSeq());
 }
 
+// Lane E2-LAT2: a spoken question's reply is on the panel before its check runs. What the check finds joins the reply;
+// the next question starts clean; an agent's report or a notice outside a voice turn takes the panel, as before, and
+// so does each one after it.
+static void test_the_panel_joins_a_voice_turns_messages_and_nothing_else() {
+  agent::VoicePanel p;
+  p.turn(true);
+  TEST_ASSERT_EQUAL_STRING("Lights off.", p.show("Lights off.").c_str());
+  TEST_ASSERT_EQUAL_STRING("Lights off.\n\nThe lights did not change.", p.show("The lights did not change.").c_str());
+  p.turn(false);
+  TEST_ASSERT_EQUAL_STRING("The report is ready.", p.show("The report is ready.").c_str());
+  TEST_ASSERT_EQUAL_STRING("A second report.", p.show("A second report.").c_str());
+  p.turn(false);   // a message of another chat ran
+  TEST_ASSERT_EQUAL_STRING("A third.", p.show("A third.").c_str());
+  p.turn(true);
+  TEST_ASSERT_EQUAL_STRING("Ten past nine.", p.show("Ten past nine.").c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_delivery_between_two_turns_is_not_the_second_turns_reply);
@@ -735,6 +753,7 @@ int main(int, char**) {
   RUN_TEST(test_legacy_watch_and_turn_paths);
   RUN_TEST(test_routine_reply_is_async_captured_and_never_a_turns_reply);
   RUN_TEST(test_web_delivery_routing_over_every_case);
+  RUN_TEST(test_the_panel_joins_a_voice_turns_messages_and_nothing_else);
   RUN_TEST(test_legacy_reply_survives_a_poll_in_the_busy_window);
   RUN_TEST(test_idle_poll_still_consumes_for_a_drain);
   UNITY_END();

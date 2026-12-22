@@ -1084,6 +1084,16 @@ static nimbus::net::TgWait awaitPollResponse(uint32_t deadline, int timeoutS) {
   }
 }
 
+// When a running turn peeks (turnAckQueued): every answered getUpdates counts as the look. Poll task only.
+static nimbus::net::PeekGate s_peekGate;
+static void telegramAsked(bool answered) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (answered) s_peekGate.looked(millis());
+#else
+  (void)answered;   // the earlier engine peeks at each turn's first boundary, as released
+#endif
+}
+
 // Fetch ONE getUpdates page at `offset`: HTTP + parse the whole updates into `out`
 // and fill `rp` (count/limit/fetchError) for the drain driver. Runs NO per-update
 // side effects - the driver calls handleUpdate lazily per reached update. Does NOT
@@ -1095,16 +1105,6 @@ static nimbus::net::TgWait awaitPollResponse(uint32_t deadline, int timeoutS) {
 // rp.retryAfterS), a connect or socket failure, or a 200 body that does not parse. An
 // oversized batch leaves rp.count 0 (re-polled limit=1 next).
 // `yielded` is set when the idle wait was given up for a waiting local turn (CUM-462).
-// When a running turn peeks (turnAckQueued): every answered getUpdates counts as the look. Poll task only.
-static nimbus::net::PeekGate s_peekGate;
-static void telegramAsked(bool answered) {
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  if (answered) s_peekGate.looked(millis());
-#else
-  (void)answered;   // the earlier engine peeks at each turn's first boundary, as released
-#endif
-}
-
 static void fetchOnePage(int32_t offset, int longPollS, std::vector<nimbus::tg::Update>& out,
                          nimbus::orch::RawPage& rp, bool& yielded,
                          nimbus::net::TgPollOutcome* outcome = nullptr) {

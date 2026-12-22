@@ -1015,7 +1015,7 @@ static void test_text_then_a_later_album_is_two_whole_turns() {
 // turn taking 6 s) is the next turn, and that turn is told the text's answer is already
 // in the chat; a photo sent long after the answer is a plain new turn, no note.
 static void test_late_photo_is_the_next_turn_and_knows_the_answer() {
-  for (uint32_t gap : {3000u, 4000u, 5000u, 6000u, kLongAfterMs}) {
+  for (uint32_t gap : std::initializer_list<uint32_t>{3000, 4000, 5000, 6000, kLongAfterMs}) {
     Run r(26);
     r.replyAfterMs = 6000;
     r.turnMinMs = r.turnMaxMs = 2000;

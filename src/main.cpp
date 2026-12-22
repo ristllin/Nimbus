@@ -70,6 +70,7 @@
 #include "nimbus/harness/config.h"   // agent::voiceFallbackChatOf - where a spoken reply may fall back to
 #include "nimbus/harness/jobs.h"   // agent::keyFromTag - ring keys derive from session tags (CUM-243 reaper)
 #include "nimbus/harness/web_chat.h"   // CUM-482: per-turn web chat reply pairing
+#include "nimbus/harness/voice_panel.h"   // E2-LAT2: a voice turn's messages on the panel
 #include <esp_random.h>   // esp_random() - the web chat turn-id seed (unique across restarts)
 #include <mutex>          // g_webChatMx
 #include "agent/loops_subsystem.h"   // Local Loops scheduler (hooks wired below)
@@ -949,7 +950,16 @@ namespace agent::orchestrator {
 bool answeringKept();
 }
 #endif
-static String s_voiceTurnText;   // what the running voice turn showed so far (tg_poll only)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+static agent::VoicePanel s_voicePanel;   // what the running voice turn showed so far (tg_poll only)
+static String voicePanelText(const String& text) {
+  return String(s_voicePanel.show(std::string(text.c_str(), text.length())).c_str());
+}
+static void voicePanelTurn(bool voice) { s_voicePanel.turn(voice); }
+#else
+static const String& voicePanelText(const String& text) { return text; }   // each message replaces the last, as released
+static void voicePanelTurn(bool) {}
+#endif
 static bool orchSendSink(const String& chatId, const String& text) {
 #ifdef NIMBUS_NOTIFIER_DEBUG
   // Mirror every orchestrator reply to serial so a `TURN` test (no Telegram) can
@@ -969,11 +979,9 @@ static bool orchSendSink(const String& chatId, const String& text) {
   // Telegram. Runs on the poll task, so hand it to the main loop via a flag (the
   // panel is main-loop-owned) under the config lock.
   if (chatId == "voice") {
-    // A second message of the same turn (the reply's check found something) joins the reply on the panel, it does not
-    // replace it (lane E2-LAT2: it now comes a second or two after the reply).
-    s_voiceTurnText = s_voiceTurnText.length() ? s_voiceTurnText + "\n\n" + text : text;
+    const String shown = voicePanelText(text);   // the turn's messages so far (voice_panel.h)
     net::ConfigLockGuard lk;
-    g_voiceReply = s_voiceTurnText;
+    g_voiceReply = shown;
     g_voiceReplyPending = true;
     return true;
   }
@@ -1157,7 +1165,7 @@ static void orchOnMessage(const String& from, const String& chatId,
   // of its handleMessage - the turn runs synchronously on this task, so every
   // delivery to chat "web" in between is this turn's and nothing else's.
   const bool web = chatId == "web";
-  s_voiceTurnText = String();
+  voicePanelTurn(chatId == "voice");
   if (web || chatId == "voice" || chatId == "serial") g_localTurns.served();   // handed on: no longer waiting
   if (web) {
     std::lock_guard<std::mutex> lk(g_webChatMx);
@@ -1168,6 +1176,7 @@ static void orchOnMessage(const String& from, const String& chatId,
   agent::orchestrator::handleMessage(text, from, chatId);
   const bool answered = g_turnChatSends.load() != sentBefore;
   g_turnChatHash.store(0);
+  voicePanelTurn(false);
   if (web) {
     std::lock_guard<std::mutex> lk(g_webChatMx);
     g_webChat.end();
