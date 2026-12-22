@@ -678,9 +678,8 @@ const char* extOf(const std::string& mime) {
 
 HeaderList fileHeaders(const FileHome& home, const ProviderDeps& pd, const char* contentType) {
   const std::string key = pd.key ? pd.key(home.slug) : std::string();
-  HeaderList h;
-  if (home.bearer) h = {{"Authorization", "Bearer " + key}};
-  else h = {{"x-api-key", key}, {"anthropic-version", "2023-06-01"}, {"anthropic-beta", kAntFilesBeta}};
+  HeaderList h = home.bearer ? HeaderList{{"Authorization", "Bearer " + key}}
+                             : HeaderList{{"x-api-key", key}, {"anthropic-version", "2023-06-01"}, {"anthropic-beta", kAntFilesBeta}};
   if (contentType) h.push_back({"Content-Type", contentType});
   return h;
 }
