@@ -2,6 +2,8 @@
   "lane": "E2-TLS1",
   "allowance_bytes": 5888,
   "envs": {
+    "test": 7936,
+    "test-cyd": 7936,
     "test-cyd-e2": 7936,
     "test-e2": 7936,
     "esp32s3-e1": 2560,
@@ -10,5 +12,5 @@
     "esp32s3-cyd-40-e1": 2560
   },
   "static_dram_bytes": 96,
-  "why": "Lane E2-TLS1 (after v6.2.0). Measured in one worktree against 85cd74755: esp32s3-cyd-e2 6,086,800 B to 6,092,544 B, +5,744 B: 4,576 B as the orchestrator accepted it (rulings 514 and 516) and 1,168 B for J1 to J7, the agent part (159 B of them the texts of PC-0704). By parts, as built on the way: a TLS dial goes on from the last session with its host (src/sys/tls_resume.cpp, nimbus/net/tls_sessions.h) +2,176 B; the cures of its security review about +900 B; one copy of the dial instead of six -432 B; K1, the certificate check that comes back for the Telegram poll, +288 B (measured alone on 85cd74755); items 37 and 28 +928 B; item 41 +176 B. test-cyd-e2 +7,728 B over the recorded baseline (the console's TLSRESUME with its count and its line for each handshake), esp32s3-cyd-e1 +2,422 B (K1 with its second half, the shared job engine's and agent wire's code, which engine 1 leaves off, its docs pack, the web page's shorter interval). Static DRAM +48 B in esp32s3-cyd-e2, +96 B in test-cyd-e2 with the counters. The table of sessions is about 10 KB of PSRAM."
+  "why": "Lane E2-TLS1 (after v6.2.0). Measured in one worktree against 85cd74755: esp32s3-cyd-e2 6,086,800 B to 6,092,544 B, +5,744 B: 4,576 B as the orchestrator accepted it (rulings 514 and 516) and 1,168 B for J1 to J7, the agent part (159 B of them the texts of PC-0704). By parts, as built on the way: a TLS dial goes on from the last session with its host (src/sys/tls_resume.cpp, nimbus/net/tls_sessions.h) +2,176 B; the cures of its security review about +900 B; one copy of the dial instead of six -432 B; K1, the certificate check that comes back for the Telegram poll, +288 B (measured alone on 85cd74755); items 37 and 28 +928 B; item 41 +176 B. the test images +7,712 to +7,760 B over the recorded baseline (the console's TLSRESUME with its count and its line for each handshake), esp32s3-cyd-e1 +2,422 B (K1 with its second half, the shared job engine's and agent wire's code, which engine 1 leaves off, its docs pack, the web page's shorter interval). Static DRAM +48 B in esp32s3-cyd-e2, +96 B in test-cyd-e2 with the counters. The table of sessions is about 10 KB of PSRAM."
 }
