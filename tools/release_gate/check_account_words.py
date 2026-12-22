@@ -139,7 +139,7 @@ KNOWN: Dict[Tuple[str, str], str] = {
     ): "account = true beside it: files_subsystem.cpp marks the result",
     (
         "src/agent/adapters/image_vision.cpp",
-        "l.detail = notReadWords(r, orchestrator::otherChat(chat.c_str()));",
+        "l.detail = notReadWords(r, orchestrator::otherChat(chat));",
     ): "it is told whose chat the photo is in",
     (
         "src/agent/telegram.cpp",

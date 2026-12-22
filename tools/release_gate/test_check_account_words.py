@@ -193,7 +193,7 @@ def test_a_mark_changed_to_a_plain_answer_is_seen():
         ),
         (
             "src/agent/adapters/image_vision.cpp",
-            "notReadWords(r, orchestrator::otherChat(chat.c_str()))",
+            "notReadWords(r, orchestrator::otherChat(chat))",
             "notReadWords(r)",
         ),
         ("src/agent/telegram.cpp", "notReadWords(r, agent::orchestrator::otherChat(m.chatId))", "notReadWords(r)"),
