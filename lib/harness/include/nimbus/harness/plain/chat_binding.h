@@ -26,6 +26,7 @@
 #include "nimbus/harness/plain/resume.h"   // installResume - the crash resume (lane E2-FIX12)
 #include "nimbus/harness/plain/unattended.h"   // OwnerSink, RoutineDeps (lane E2-SCHED)
 #include "nimbus/harness/plain/notices.h"   // noticeNoteText: the device's own messages (lane E2-NTC1)
+#include "nimbus/orch/tx/old_engine.h"      // the tags of a day row engine 2 writes (lane E2-ALB1)
 #include "nimbus/harness/plain/rails.h"   // installRails - the safety rails (lane E2-FSAFE)
 #include "nimbus/harness/plain/truth.h"   // installTruth - the truth check (lane E2-Z6, G35)
 #include "nimbus/harness/platform.h"
@@ -382,12 +383,12 @@ inline NoTierResident noTierResident(bool sameChat, bool changed, bool changeTol
 // The tags of the person's day-stream row for a message (the web chat's history, the import's
 // rows). "e2" only when an engine-2 turn stores the message itself (it is then engine 2's: never
 // imported). A message answered with a device line instead (the history wait, a refusal, a chat
-// that could not start) is left untagged, so the import brings it into the conversation once
-// at the chat's next boot (lane E2-FIX2B, finding P10).
+// that could not start) is held for the import ("e2h"), which brings it into the conversation once
+// at the chat's next boot (lane E2-FIX2B, finding P10), as the person's message and nothing else (E2-ALB1: untagged,
+// it came back as a turn "answered by the earlier engine").
 inline std::string ownerRowTags(const std::string& fromName, bool turnStoresIt) {
-  std::string t = fromName.empty() ? std::string() : "from:" + fromName;
-  if (turnStoresIt) t += t.empty() ? "e2" : ",e2";
-  return t;
+  const std::string from = fromName.empty() ? std::string() : "from:" + fromName + ",";
+  return from + (turnStoresIt ? nimbus::orch::tx::kStoredTag : nimbus::orch::tx::kHeldTag);
 }
 
 struct ChatBindingConfig {

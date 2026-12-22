@@ -5,12 +5,14 @@
 #include "nimbus/orch/tx/rules.h"
 
 #include "nimbus/orch/day_start.h"
+#include "nimbus/orch/turn_images.h"   // PhotoRefusal and the limits its words name
 #include "nimbus/orch/tx/photo_text.h"
 #include "nimbus/orch/tx/result_text.h"
 
 #include <ArduinoJson.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <map>
 #include <set>
@@ -400,6 +402,33 @@ Status photoAbsentLine(const std::string& ref8, const std::string& when, const s
   s += ']';
   out.swap(s);
   return Status::success();
+}
+
+std::string photoNotShown(PhotoRefusal why, bool picture) {
+  static_assert(kImagePartBytes % 1024 == 0 && kTurnImageBytes % (1024 * 1024) == 0, "the figures below are whole");
+  struct Words {
+    const char *reason, *send;
+    unsigned figure;   // the limit's own constant, where the reason names one
+  };
+  static const Words kWords[] = {   // in PhotoRefusal's order
+      {nullptr, nullptr, 0},
+      {kNotShownCount, kNotShownAlone, (unsigned)kTurnImageMax},
+      {kNotShownLarge, kNotShownPhotoOrSmaller, (unsigned)(kImagePartBytes / 1024)},
+      {kNotShownBytes, kNotShownAlone, (unsigned)(kTurnImageBytes / (1024 * 1024))},
+      {kNotShownFormat, kNotShownAsPhoto, 0},
+      {kNotShownAnimated, kNotShownStill, 0},
+  };
+  static_assert(sizeof kWords / sizeof kWords[0] == (size_t)PhotoRefusal::Count, "a refusal without words");
+  const Words& w = kWords[why < PhotoRefusal::Count ? (size_t)why : 0];
+  if (!w.reason) return std::string();
+  char a[48], b[64];
+  std::snprintf(a, sizeof a, kNotShown, picture ? kNotShownPicture : kNotShownFile);
+  std::snprintf(b, sizeof b, w.reason, w.figure);
+  std::string s = a;
+  s += b;
+  s += kNotShownCan;
+  s += picture ? w.send : kNotShownSmaller;
+  return s;
 }
 
 bool longTextCut(const std::string& text) {

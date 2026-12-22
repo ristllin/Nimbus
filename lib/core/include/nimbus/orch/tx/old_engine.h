@@ -42,6 +42,20 @@ DayRow dayRowOf(const EpisodicMessage& m);
 // The tag list holds `tag` as one whole comma-separated entry.
 bool hasTag(const std::string& tags, const char* tag);
 
+// Lane E2-ALB1 (part 2): the tags a conversation row (role user or assistant) is stored with on an engine-2 build, at the
+// store's one door (the device's memory::captureMessageAt, the hosted rig's capture). A row with neither tag is an
+// earlier engine's, and only that: engine 2's import told its own untagged rows as turns "answered by the earlier
+// engine", on instances where none ever ran.
+//   "e2"   nothing to import: an engine-2 turn stored it, or a line the device wrote (a notice's note carries it);
+//   "e2h"  held for the import, once: a person's message no turn stored, or one the assistant sent to another chat.
+// A row that has one of the two keeps its tags; else a person's row gets "e2h" (its turn, or a device line, comes
+// after it: markMedia decides a photo, file or voice row) and an assistant's "e2". The import runs in a chat's first
+// conversation only (chat_binding.h importRunsHere): what is held after a /clear stays in the day rows, where search
+// finds it.
+inline constexpr char kStoredTag[] = "e2";
+inline constexpr char kHeldTag[] = "e2h";
+std::string engine2RowTags(const std::string& role, const std::string& tags);
+
 OldFold oldFoldOf(const ChatFold& f);
 
 // The fold record's pointer names a row engine 2 wrote (its compaction mirrors its own digests
@@ -82,7 +96,7 @@ class EpisodicRowSource : public RowSource {
   bool gapPending() const override { return gapPending_; }
 
   static constexpr uint32_t kMaxQueriesPerRead = 256;   // a read that gets no row this often: Io
-  // Lane E2-Z46: the look past a page's last untagged media row for the row that decides whose it is.
+  // Lane E2-Z46: the look past a page's last undecided media row for the row that decides whose it is.
   static constexpr uint32_t kFollowQueries = 4;
   static constexpr size_t kFollowPage = 16;
 
@@ -90,11 +104,19 @@ class EpisodicRowSource : public RowSource {
   // One store page from `cursor` into `out`; the cursor after it.
   std::string page(const std::string& cursor, uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out,
                    bool& end);
-  // Lane E2-Z46: untagged owner photo rows the next deciding row shows are engine 2's get `ours`; a file's and a voice
-  // note's too (E2-SML2 Y1: a forwarded voice note's row came in as the owner's own words).
-  static bool untaggedMedia(const DayRow& r);
-  bool followerOurs(uint64_t id);
-  void markEngine2Media(std::vector<DayRow>& out);
+  // Lane E2-Z46: a person's photo rows the next deciding row shows are engine 2's get `ours`. E2-ALB1: his file and
+  // voice rows too, which came back after every restart as a turn of the earlier engine.
+  struct Decider {   // whose the row after a run of media rows is
+    bool ours = false, held = false;
+  };
+  static bool undecidedMedia(const DayRow& r);
+  static void decide(DayRow& r, const Decider& by);
+  // The first row after `id` that decides a run of media rows, or (`note` set) the person's message that has the words of
+  // that voice row; false: none within kFollowQueries store calls.
+  bool followerOf(uint64_t id, const DayRow* note, Decider& by);
+  void markMedia(std::vector<DayRow>& out);
+  // The voice rows a page leaves held whose words one of his later messages holds: that message has them.
+  void markSpoken(std::vector<DayRow>& out);
   std::string sid_;
   EpiQueryFn query_;
   uint64_t lastServed_ = 0;   // the newest row the previous read handed out

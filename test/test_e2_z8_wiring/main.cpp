@@ -8,8 +8,10 @@
 #include <cstdlib>
 #include <string>
 
+#include "nimbus/harness/plain/notices.h"   // noticeRowTags (E2-ALB1)
 #include "nimbus/harness/conversation.h"
 #include "nimbus/orch/tx/old_engine.h"
+#include "nimbus/orch/turn_images.h"   // isHeic, imagePartMime (E2-ALB1)
 #include "nimbus/orch/e2_settings_rows.h"
 #include "nimbus/orch/device_actions.h"
 #include "nimbus/orch/settings_table.h"
@@ -402,6 +404,57 @@ void test_g74_clear_writes_the_boundary_row() {
   TEST_ASSERT_TRUE(r.role == nimbus::orch::tx::RowRole::Other);
 }
 
+// Lane E2-ALB1 part 2: every conversation row of the device passes one door, which writes whose it is, so no import takes
+// an engine-2 row for a turn of the earlier engine (the rule and every kind of row: test_e2_migration test_alb1_*).
+void test_alb1_every_row_of_the_device_says_whose_it_is() {
+  const std::string mem = readFile("src/agent/memory_subsystem.cpp");
+  const size_t door = mem.find("static String captureMessageAt(");
+  const size_t end = mem.find("\n}\n", door);
+  TEST_ASSERT_TRUE(door != std::string::npos && end != std::string::npos);
+  const std::string body = mem.substr(door, end - door);
+  const size_t tag = body.find("m.tags = nimbus::orch::tx::engine2RowTags(m.role, m.tags);");
+  const size_t add = body.find("g_epiActive->addMessage(m);");
+  TEST_ASSERT_TRUE_MESSAGE(tag != std::string::npos && add != std::string::npos && tag < add, "a row is stored without its tag");
+  // The other writers of the store copy rows it holds already (a restore, the card's catch-up): never a new one.
+  size_t writers = 0;
+  for (const char* f : {"src/agent/memory_subsystem.cpp", "src/agent/orchestrator_plain.cpp", "src/agent/orchestrator_common.cpp",
+                        "src/agent/telegram.cpp", "src/agent/commands_plain.cpp", "src/main.cpp"}) {
+    const std::string s = readFile(f);
+    for (size_t at = s.find("addMessage("); at != std::string::npos; at = s.find("addMessage(", at + 1)) ++writers;
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(3, (int)writers, "a new writer of the day stream: give its rows engine2RowTags");
+  // What a turn sent to another chat is held for that chat's import; the device's own lines go the notice route.
+  pins("src/agent/orchestrator_common.cpp", {"if (to != turnChat) return withTurnTag(\"via:telegram,e2h\");"});
+  TEST_ASSERT_EQUAL_STRING("e2h", nimbus::orch::tx::kHeldTag);
+  pins("src/agent/commands_plain.cpp", {"notice::recordRow(\"web\", String(r.mirror.c_str()), \"ev:budget\");"});
+  pins("src/main.cpp", {(std::string("const char* tags = \"") + agent::plain::noticeRowTags("ev:orchboot", 0, false) + "\";").c_str()});
+}
+
+// The review's U1: a HEIC sent as a file and refused by its size reads as a picture, so the line says to send it as a
+// photo. Before, it said "a smaller one", and the smaller HEIC was refused again for its format.
+void test_alb1_a_heic_over_the_limit_is_told_as_a_picture() {
+  const std::string tg = readFile("src/agent/telegram.cpp");
+  const size_t at = tg.find("static bool failedSegment(");
+  TEST_ASSERT_TRUE(at != std::string::npos);
+  const std::string body = tg.substr(at, tg.find("\n}\n", at) - at);
+  TEST_ASSERT_TRUE(has(body, "const std::string mime = g_slots[slot].mime;"));
+  TEST_ASSERT_TRUE(has(body, "nimbus::orch::imagePartMime(mime)[0] || nimbus::orch::isHeic(mime)"));
+  TEST_ASSERT_TRUE(has(body, "notShown(label, nimbus::orch::PhotoRefusal::TooLarge, picture)"));
+  TEST_ASSERT_TRUE(nimbus::orch::isHeic("image/heic") && !nimbus::orch::imagePartMime("image/heic")[0]);
+}
+
+// The review's U4: the microphone's row has his words (it is what comes in when a restart takes the waiting turn), and its
+// message is those words, cut where orch_tx_old_engine.cpp holdsSpoken expects it (kSpokenCompare 3,900 B and the prefix).
+void test_alb1_the_microphones_row_keeps_its_words() {
+  const std::string src = readFile("src/main.cpp");
+  const size_t at = src.find("bool sendTurn(const std::string& transcript) override {");
+  TEST_ASSERT_TRUE(at != std::string::npos);
+  const std::string body = src.substr(at, src.find("\n  }\n", at) - at);
+  TEST_ASSERT_TRUE(has(body, "nimbus::orch::MsgKind::Audio,\n                                    t, \"/voice.pcm\", \"pcm\");"));
+  TEST_ASSERT_TRUE(has(body, "String msg = reId_.length() ? (String(\"[re: \") + reId_ + \"] \" + t) : t;"));
+  TEST_ASSERT_TRUE(has(body, "if (msg.length() > 4000) msg = msg.substring(0, 4000);"));
+}
+
 // G100: /compact says it started before the summary runs (the summary's line comes after it).
 void test_g100_compact_acknowledges_first() {
   // E2-Z17 (G100): /compact stages the summary (the command says it started and returns), the next pump pass runs
@@ -697,6 +750,9 @@ int main(int, char**) {
   RUN_TEST(test_g61_no_card_runs_the_conversation_on_the_flash_tier);
   RUN_TEST(test_g58_g59_the_profile_and_live_settings_reach_the_binding);
   RUN_TEST(test_g74_clear_writes_the_boundary_row);
+  RUN_TEST(test_alb1_every_row_of_the_device_says_whose_it_is);
+  RUN_TEST(test_alb1_a_heic_over_the_limit_is_told_as_a_picture);
+  RUN_TEST(test_alb1_the_microphones_row_keeps_its_words);
   RUN_TEST(test_g100_compact_acknowledges_first);
   RUN_TEST(test_g86_the_head_switch_guard_and_the_fit_note);
   RUN_TEST(test_g60_g52_g30_quota_voice_and_router_deps);

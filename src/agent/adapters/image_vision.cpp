@@ -246,6 +246,7 @@ uint8_t* loadToPsram(const char* path, ::fs::FS& fsys, size_t maxBytes, size_t& 
   const size_t n = f.size();
   if (!n || n > maxBytes) {
     f.close();
+    len = n;   // the size that was refused (over maxBytes)
     why = n ? "too large" : "could not be fetched";
     return nullptr;
   }

@@ -177,6 +177,19 @@ class TurnImages {
   const std::string& fallbackOf(size_t i);
 };
 
+// Why a picture cannot join a turn's set, typed (lane E2-ALB1); admitImage's `why` are the log words of these.
+enum class PhotoRefusal : uint8_t {
+  None = 0,
+  TurnCount,   // the turn holds kTurnImageMax photos
+  TooLarge,    // over kImagePartBytes
+  TurnBytes,   // the turn would pass kTurnImageBytes
+  NotImage,    // its bytes are no JPEG, PNG, WebP or GIF (HEIC included)
+  Animated,    // an animated GIF
+  Count,       // sentinel: the class test walks every value below it
+};
+// None when a photo of these bytes can join `set` as an image part.
+PhotoRefusal imageRefusal(const TurnImages& set, const uint8_t* bytes, size_t len);
+
 // Can a photo of `len` bytes join `set` as an image part? Returns its MIME type by its
 // bytes, or "" with `why` set (the log words) when it goes to the caption step instead:
 // the turn already holds kTurnImageMax photos, it is over kImagePartBytes, it would take

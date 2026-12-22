@@ -157,6 +157,9 @@ void caseDocsAndStatus(ndtest::Ctx& c) {
   h.model.push(sp::say("Done."));
   c.eq(h.start(), "", "the host starts");
   (void)h.host->say("owner", "what are you", "web");
+  // E2-ALB1: device.status alone is registered here: no setting to change by chat, no log, self test or update to offer.
+  c.ok(has(h.body(0), "\\ndevice: the instance's state\\n") && !has(h.body(0), "self test") && !has(h.body(0), "; settings: "),
+       "the device group's line offers an instance what it has");
   c.ok(has(h.body(1), "\\\"sections\\\"") && has(h.body(1), nimbus::docs::file(0).slug),
        "docs_list answers the pack's file index");
   c.ok(has(h.body(2), "\\\"snippet\\\""), "docs_search answers sections with a snippet (engine 1's handler)");

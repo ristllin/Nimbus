@@ -91,13 +91,22 @@ struct GroupWords {
   const char* words;
 };
 inline constexpr GroupWords kGroupWords[] = {
-    {"device", "device state, settings such as volume, light, updates, self test, health, log"},
+    {"device", "state, log, health, self test, updates"},
     {"agents", "list and stop sub-agent jobs"},
     {"files_admin", "delete, download and share files, file details, PDFs"},
     {"media", "make images, speak aloud, play music"},
     {"skills", "save, list and delete skills (how-tos)"},
     {"memory", "open questions; fix, pin, delete or restore an earlier memory"},   // E2-Z6 PC-0380
 };
+// Lane E2-ALB1 (PC-0702): the device group's words for the owner where device.control is registered. "Which settings can
+// you change?" is answered from this line, without opening the group: Haiku and Sonnet never named the cache lifetime,
+// the photos in view or the suggestions (E2-BRD610, 6 of 6). So it names every kind of setting device.control takes;
+// test_plain_request walks the owner's rows of orch_action_rules.cpp, and a row with no word here fails.
+inline constexpr char kDeviceWordsOwner[] =
+    "state, log, health, self test, updates; settings: light, sound, voice, battery, name, models, spending, cache lifetime, "
+    "photos in view, suggestions";
+// The same line where device.selftest is not registered: a hosted instance has device.status alone.
+inline constexpr char kDeviceWordsHosted[] = "the instance's state";
 // The owner's tool servers that wait for his approval (E2-REP2; engine 1's "[DEVICE MCP SERVERS]" line): the
 // names follow, then the way to answer. Only the owner's turn carries it.
 inline constexpr char kServersWaiting[] = "Tool servers waiting for the owner's approval, not usable yet:";

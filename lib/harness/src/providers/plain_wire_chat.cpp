@@ -230,6 +230,13 @@ void imagePart(Render& r, const plan::Photo& ph) {
   r.w.endObject().endObject();
 }
 
+// A viewed photo after its round's results, its label directly before it (lane E2-ALB1).
+void viewedPart(Render& r, const plan::Photo& ph) {
+  if (ph.label != plan::kNoLabel)
+    r.w.beginObject().key("type").str("text").key("text").str(r.p.lines[ph.label], Over::Refuse).endObject();
+  imagePart(r, ph);
+}
+
 void textPart(Render& r, const plan::Piece& pc, const tx::Item& it) {
   r.w.beginObject().key("type").str("text").key("text");
   textValue(r, pc, it);
@@ -261,7 +268,7 @@ Status userMessage(Render& r, const Msg& m) {
   }
   for (uint16_t ph : m.viewed) {
     if (!r.p.photos[ph].bytes) return Status::fail(Err::InvalidArgument, "plain::chat.render.fileRef");
-    imagePart(r, r.p.photos[ph]);
+    viewedPart(r, r.p.photos[ph]);
   }
   r.w.endArray().endObject();
   return Status::success();

@@ -1815,13 +1815,10 @@ class VoicePort : public nimbus::voice::Port {
     // Durable audit copy of the spoken turn -> /mem/blobs on the SD (SD-gated no-op).
     // Raw headerless PCM (16 kHz/16-bit/mono forensic artifact); the transcript is
     // the primary record.
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    const String said;   // the turn's own row holds the words (E2-SML2 Y1)
-#else
-    const String& said = t;
-#endif
+    // The row keeps the words (E2-ALB1 review U4): the turn below waits in memory, and a restart before it runs leaves this
+    // row alone. The microphone is never a forward, so E2-SML2 Y1 (a forwarded note's bare words) does not reach it.
     agent::memory::captureMediaFile("voice", "user", nimbus::orch::MsgKind::Audio,
-                                    said, "/voice.pcm", "pcm");
+                                    t, "/voice.pcm", "pcm");
     String msg = reId_.length() ? (String("[re: ") + reId_ + "] " + t) : t;
     if (msg.length() > 4000) msg = msg.substring(0, 4000);   // inbound text buffer is 4097
     // Voice messages are handled one at a time in arrival order, so OURS is done
@@ -3229,8 +3226,14 @@ static void orchBootDegradedTick() {
   s_lastTry = millis();
   String text(kOrchBootDegradedChat);
   if (g_orchBootAfterCrash) text += kOrchBootDegradedCrash;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2-ALB1: the device's own words, as any notice's row: the web chat's next turn takes it as "[device sent ...]".
+  const char* tags = "ev:orchboot,ev:ntc,e2";   // plain::noticeRowTags("ev:orchboot", 0, false): the row's own hour
+#else
+  const char* tags = "ev:orchboot";
+#endif
   // The loop never waits for the card lock: busy, a later pass tries again.
-  if (!agent::memory::captureLoopMessage("web", "assistant", text, "ev:orchboot")) return;
+  if (!agent::memory::captureLoopMessage("web", "assistant", text, tags)) return;
   g_orchBootDegradedTold = true;
   agent::alog("orchboot: the owner was told in the web chat (the assistant did not start)");
 }

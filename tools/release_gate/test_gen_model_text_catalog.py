@@ -161,9 +161,15 @@ def test_every_e1_class_has_text_and_a_ceiling():
 
 def test_e2_ceilings_are_the_prd_figures():
     assert cat.E2_CEILINGS == {
-        "core": 3104,  # ruling 144 (E2-Z59)
-        "device_notes": 2336,  # rulings 132 item 1 and 139 item 4; E2-Z63 closing round (PC-0568)
-        "stubs": 512,
+        # ruling 144 (E2-Z59): 3,104 B; rulings 500 and 501 (E2-ALB1, 22 Dec 2026): moved by exactly the device group's
+        # words, every kind of setting named for the owner and a hosted instance's own line (PC-0702)
+        "core": 3204,
+        # rulings 132 item 1 and 139 item 4; E2-Z63 closing round (PC-0568); E2-ALB1: by exactly the 37 B that name a
+        # message sent here from another conversation (PC-0701)
+        "device_notes": 2372,
+        # 512 B; rulings 500 and 501 (E2-ALB1): by exactly the label before each picture (7 B) and the line of a refused
+        # picture, why and what the person can do (340 B, PC-0700)
+        "stubs": 855,
         # rulings 111 item 2, 117, 124, 131 (10,240 B), 138 (photo lines), 142 (E2-Z59), 153 and 158 (E2-C2), 195
         # (E2-P1); the ruling of 21 Dec 2026 (E2-SET1): moved by exactly device_control's settings words (PC-0690)
         "tool_results": 13166,

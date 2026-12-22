@@ -166,6 +166,7 @@ struct SearchHit {
   bool cutAfter = false;     // ... ends inside it
   bool outside = false;      // taken from outside content (see SearchDeps::itemOutside)
   bool hourOnly = false;     // an earlier-engine row: its time is known to the hour only
+  bool held = false;         // OldPerson, OldAssistant: engine 2's own day row (DayRow::held), not the earlier engine's
   uint32_t turn = 0;         // its turn (an item of the transcript)
   std::string cp;            // lane E2-C2: a connector's answer: its provider (Item::cp), else ""
 };

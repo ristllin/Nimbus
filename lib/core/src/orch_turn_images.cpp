@@ -201,27 +201,39 @@ std::string TurnImages::blindText(const std::string& text) {
 }
 
 namespace {
-// The checks every photo of a turn passes (its size, the turn's bytes, its format by its
-// bytes); `why` already set (a count limit) skips them.
-const char* admitBytes(const TurnImages& set, const uint8_t* bytes, size_t len, const char*& why) {
-  const char* mime = sniffImageMime(bytes, len);
-  if (*why) return "";
-  if (len > kImagePartBytes) why = "too large";
-  else if (set.bytes() + len > kTurnImageBytes) why = "over the turn's photo budget";
-  else if (!*mime) why = "not an image by its bytes";
-  else if (animatedGif(bytes, len)) why = "an animated GIF";
-  return *why ? "" : mime;
+// The checks every photo of a turn passes: its size, the turn's bytes, its format by its bytes.
+PhotoRefusal bytesRefusal(const TurnImages& set, const uint8_t* bytes, size_t len) {
+  if (len > kImagePartBytes) return PhotoRefusal::TooLarge;
+  if (set.bytes() + len > kTurnImageBytes) return PhotoRefusal::TurnBytes;
+  if (!*sniffImageMime(bytes, len)) return PhotoRefusal::NotImage;
+  return animatedGif(bytes, len) ? PhotoRefusal::Animated : PhotoRefusal::None;
+}
+// The log words of a refusal ("" for None).
+const char* refusalWords(PhotoRefusal r) {
+  switch (r) {
+    case PhotoRefusal::TurnCount: return "the turn's photo limit";
+    case PhotoRefusal::TooLarge:  return "too large";
+    case PhotoRefusal::TurnBytes: return "over the turn's photo budget";
+    case PhotoRefusal::NotImage:  return "not an image by its bytes";
+    case PhotoRefusal::Animated:  return "an animated GIF";
+    default:                      return "";
+  }
 }
 }  // namespace
 
+PhotoRefusal imageRefusal(const TurnImages& set, const uint8_t* bytes, size_t len) {
+  return set.items.size() >= kTurnImageMax ? PhotoRefusal::TurnCount : bytesRefusal(set, bytes, len);
+}
+
 const char* admitImage(const TurnImages& set, const uint8_t* bytes, size_t len, const char*& why) {
-  why = set.items.size() >= kTurnImageMax ? "the turn's photo limit" : "";
-  return admitBytes(set, bytes, len, why);
+  why = refusalWords(imageRefusal(set, bytes, len));
+  return *why ? "" : sniffImageMime(bytes, len);
 }
 
 const char* admitLook(const TurnImages& set, const uint8_t* bytes, size_t len, const char*& why) {
-  why = set.looked.size() >= kTurnLookMax ? "the turn's limit of photos looked at again" : "";
-  return admitBytes(set, bytes, len, why);
+  why = set.looked.size() >= kTurnLookMax ? "the turn's limit of photos looked at again"
+                                          : refusalWords(bytesRefusal(set, bytes, len));
+  return *why ? "" : sniffImageMime(bytes, len);
 }
 
 namespace {

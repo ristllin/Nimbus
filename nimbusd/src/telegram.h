@@ -7,6 +7,7 @@
 #include "daemon_config.h"
 #include "nimbus/harness/http.h"
 #include "nimbus/telegram_offset.h"
+#include "nimbus/orch/media_label.h"   // kMediaTooLarge (lane E2-ALB1)
 #include "nimbus/orch/deliver_text.h"   // lane RB-Q1c: the device's deliver function (sanitise, split, HTML)
 #include "nimbus/tg_updates.h"
 #include "posix_fs.h"
@@ -143,7 +144,7 @@ class TelegramChannel {
     const std::string path = d["result"]["file_path"] | "";
     if (path.empty()) { err = "the download failed"; return false; }
     if ((d["result"]["file_size"] | (uint64_t)0) > maxBytes) {
-      err = "too large";
+      err = nimbus::orch::kMediaTooLarge;
       return false;
     }
     agent::HttpRequest req;
@@ -155,7 +156,7 @@ class TelegramChannel {
     agent::HttpResponse file;
     std::string e;
     if (!http_ || !http_->exec(req, file, e) || file.status != 200) { err = "the download failed"; return false; }
-    if (file.body.size() > maxBytes) { err = "too large"; return false; }   // Telegram may omit file_size
+    if (file.body.size() > maxBytes) { err = nimbus::orch::kMediaTooLarge; return false; }   // Telegram may omit file_size
     out = file.body;
     return true;
   }

@@ -21,6 +21,7 @@
 #include "nimbus/orch/row_overlay.h"
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/turn_images.h"
+#include "nimbus/orch/tx/rules.h"   // photoNotShown (lane E2-ALB1)
 #include "posix_files.h"
 #include "posix_fs.h"
 
@@ -72,6 +73,7 @@ struct PhotoIn {
   std::string project, name;
   std::shared_ptr<const std::string> bytes;
   std::string why;   // set when the channel could not fetch it: what the head is told
+  bool tooLarge = false;   // ... because it is over the size limit (kImagePartBytes)
 };
 
 class HostedPhotos {
@@ -91,6 +93,7 @@ class HostedPhotos {
     std::function<std::string()> routerSelection;
     agent::HttpTransport* http = nullptr;
     std::function<void(const std::string& line)> log;
+    bool engine2 = false;   // a refused picture's line in engine 2's words (lane E2-ALB1)
   };
 
   HostedPhotos(std::string dir, std::string overlayPath, nimbus::orch::RowTextOverlay* overlay, Hooks h)
@@ -177,6 +180,12 @@ class HostedPhotos {
   void say(const std::string& line) const {
     if (h_.log) h_.log(line);
   }
+  // Lane E2-ALB1: on engine 2 a picture that did not reach the head says so, why, and what the person can do.
+  void plainWords(nimbus::orch::MediaLabel& label, nimbus::orch::PhotoRefusal why) const {
+    if (!h_.engine2) return;
+    label.cls = nimbus::orch::MediaClass::NotShown;
+    label.detail = nimbus::orch::tx::photoNotShown(why);
+  }
   // Keep one photo and write its row; returns its segment in the turn's text.
   std::string takePhoto(nimbus::orch::TurnImages& set, const std::string& caption, const PhotoIn& p,
                         nimbus::orch::MediaLabel label, std::string& ref, const std::string& rowTags) {
@@ -184,6 +193,7 @@ class HostedPhotos {
     if (bytes.empty() && (!p.why.empty() || !h_.fetchFile || !h_.fetchFile(p.project, p.name, bytes))) {
       label.cls = nimbus::orch::MediaClass::FetchFailed;
       label.detail = p.why.empty() ? "not found in Files" : p.why;
+      if (p.tooLarge) plainWords(label, nimbus::orch::PhotoRefusal::TooLarge);
       return nimbus::orch::mediaSegment(label);
     }
     ref = nimbus::orch::blobHash(bytes);
@@ -202,6 +212,7 @@ class HostedPhotos {
     } else {
       label.cls = nimbus::orch::MediaClass::NotRead;
       label.detail = why;
+      plainWords(label, nimbus::orch::imageRefusal(set, (const uint8_t*)bytes.data(), bytes.size()));
       say(std::string("photo: ") + ref + " not attached (" + why + ")");
     }
     const std::string seg = nimbus::orch::mediaSegment(label);

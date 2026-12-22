@@ -18,6 +18,30 @@ inline constexpr char kPhotoRefused[] = "the provider refused this photo, so it 
 // Lane E2-REP4 (PC-0273): past what the model's table row takes in one request (its photo count, the
 // formats or the size it accepts), so the provider is never sent a request it refuses.
 inline constexpr char kPhotoOverLimit[] = "over the model limit";
+// Lane E2-ALB1 (PC-0700): the label directly before each picture a request carries: "[photo 2 of 3]" (its place in its
+// message); "[photo p<ref> 2 of 3]" before a viewed one where its wire puts the pictures after the round's results.
+// Claude Haiku named an album in the wrong order in 5 of 60 tries while the labels stood only in the message's text, in
+// 0 of 60 with this one (lanes/E2-ALB1/PROGRESS.md; Anthropic's vision page advises a short label before each picture).
+inline constexpr char kPhotoLabel[] = "[photo ";
+// Lane E2-ALB1 (list item 24; PC-0700): a picture the device refused before any request, in its message's text after the
+// picture's tag: "[image 1/1 ref=...] (not shown to you: this picture <why>. The person can send <what>)"
+// (tx::photoNotShown; every figure is the limit's own constant). Before: "(could not be fetched: too large)" and "(not
+// read: too large)". After the first gpt-5.6-luna worked 11 rounds on a board and named a number (lanes/E2-BRD610);
+// three tries with the second did not repeat it, so the words are not proven its cause (lanes/E2-ALB1/PROGRESS.md).
+inline constexpr char kNotShown[] = "not shown to you: this %s is ";   // picture or file, then the reason
+inline constexpr char kNotShownPicture[] = "picture";
+inline constexpr char kNotShownFile[] = "file";
+inline constexpr char kNotShownLarge[] = "over %u KB, the most the device takes";
+inline constexpr char kNotShownBytes[] = "past the %u MB one message can show";
+inline constexpr char kNotShownCount[] = "past the %u one message can show";
+inline constexpr char kNotShownFormat[] = "no JPEG, PNG, WebP or GIF";
+inline constexpr char kNotShownAnimated[] = "an animated GIF";
+inline constexpr char kNotShownCan[] = ". The person can send ";
+inline constexpr char kNotShownPhotoOrSmaller[] = "it as a photo, not as a file, or a smaller one";
+inline constexpr char kNotShownAsPhoto[] = "it as a photo, not as a file";
+inline constexpr char kNotShownAlone[] = "it in a message of its own";
+inline constexpr char kNotShownStill[] = "a still picture of it";
+inline constexpr char kNotShownSmaller[] = "a smaller one";
 
 }  // namespace tx
 }  // namespace orch

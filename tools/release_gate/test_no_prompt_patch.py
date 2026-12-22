@@ -595,7 +595,7 @@ def test_e2_build_growth_is_refused_once_frozen(tree, monkeypatch):
 
 
 def test_e2_build_growth_over_the_ceiling_fails(tree):
-    _e2(tree, core="x " * 1600)
+    _e2(tree, core="x " * cat.E2_CEILINGS["core"])  # twice the ceiling, whatever it is (E2-ALB1 moved it past 3,200)
     _e2_build_entries(tree)
     errs = errors(tree)
     assert any("e2 core" in e and "over its ceiling" in e for e in errs), errs

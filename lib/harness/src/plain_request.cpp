@@ -132,6 +132,23 @@ const char* groupWords(const char* group) {
     if (std::strcmp(g.group, group) == 0) return g.words;
   return nullptr;
 }
+// Lane E2-ALB1: the owner's, where the assistant can change settings. By whose turn it is, never by what the turn may
+// call: a wake-up in his chat may not change one, and a line that changed with it would write the whole conversation's
+// cache again (plain/prefix.h).
+const char* ownerGroupWords(const char* group) {
+  return std::strcmp(group, "device") == 0 ? core::kDeviceWordsOwner : groupWords(group);
+}
+const char* hostedGroupWords(const char* group) {   // by what is registered, like the owner's
+  return std::strcmp(group, "device") == 0 ? core::kDeviceWordsHosted : groupWords(group);
+}
+std::string groupsLines(const RequestFacts& f) {
+  const char* (*words)(const char* group) = groupWords;
+  if (!f.reg->has("device.selftest")) words = hostedGroupWords;
+  else if (f.turn->who->owner && f.reg->has("device.control")) words = ownerGroupWords;
+  // The settings' words take none of the other groups' room.
+  const size_t added = words == ownerGroupWords ? std::strlen(core::kDeviceWordsOwner) - std::strlen(groupWords("device")) : 0;
+  return nimbus::orch::groupsIndex(*f.reg, *f.turn->who, words, nimbus::orch::kToolsIndexMax + added);
+}
 
 std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) {
   std::string out;
@@ -155,7 +172,7 @@ std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) 
   para({core::kOutside});
   para({core::kRecall});
   if (!f.turn->model.empty()) para({core::kModel + oneLine(f.turn->model, kModelNameMax) + "."});
-  const std::string idx = moreOffered(tools) ? nimbus::orch::groupsIndex(*f.reg, *f.turn->who, groupWords) : "";
+  const std::string idx = moreOffered(tools) ? groupsLines(f) : "";
   if (!idx.empty()) addPara(out, std::string(core::kToolsIndex) + kLine + idx);
   if (f.turn->who->owner && !f.toolServersWaiting.empty()) {   // the servers the owner has not approved yet
     std::string names;

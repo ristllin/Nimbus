@@ -2783,3 +2783,33 @@ PC-0175, PC-0176: not used.
 - lane: E2-SML2 (v6.2.0, the review of the roles, W1)
 - prd: section 8.1 (the rails: outside content); AGENTS.md rule 9 (facts, no orders)
 - why: no literal is new. Only a forwarded text that looked like a command was labeled, so any other forward reached the head as the owner's own words in a turn that was not marked, and a member's sentence, forwarded by the owner, could change a role. Every forwarded text, caption and voice transcript now reads "Forwarded message (not run as a command):" (nimbus/orch/command.h kForwardedCommandLabel, the label a forwarded command had), then the one outside-content fence (jobs.h fenceOutsideContent) around "<sender>: <text>" (lib/harness/include/nimbus/harness/plain/forwarded.h). texts.h's system line already says that forwarded messages are outside content. The class bytes do not move: the label is in a file no catalog scans. The hosted daemon's engine 2 builds the same text. Test: test_plain_rails test_a_forwarded_message_is_never_the_owners_own_words (ten kinds of update, seven forward forms, his own as the counter-test).
+
+### PC-0700: a label directly before each picture, and a refused picture's line that says it was not shown (engine 2)
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 508 -> 855
+- sha8: 239edbdd -> 889ec402
+- lane: E2-ALB1 (22 Dec 2026, parts 1 and list item 24)
+- prd: section 5 (photos on the transcript), section 2 (what a request shows); AGENTS.md rule 9
+- why: two changes to what a head reads about pictures, both in tx/photo_text.h. (1) kPhotoLabel "[photo " (7 B): plain_plan.cpp labelPhotos puts "[photo <k> of <n>]" as a text block directly before each picture a message carries (bytes or file id), and "[photo p<ref> <k> of <n>]" before a viewed picture where its wire sends the pictures after the round's results. Live, Haiku named an album in the wrong order (lanes/E2-LIVE610/RESULT.md, Odd 1) while the labels stood only in the message's text; Anthropic's vision page advises a short label before each picture. Measured before any code (lanes/E2-ALB1/evidence/album-measure.jsonl, 423 requests, 0.24 USD): the album in its order on claude-haiku-5-5 55 of 60 with the labels together, 60 of 60 with this label; claude-sonnet-5-5 30 of 30 both, 232 and 51 output tokens a try; gpt-6-luna 60 of 60 both. Red: test_plain_conformance test_every_picture_has_its_own_label_directly_before_it_on_every_wire. (2) A picture refused before any request (over 512 KB, past the message's 2 MB or ten pictures, no picture by its bytes, an animated GIF) read "(could not be fetched: too large)" when Telegram's or the page's size said so before the download, else "(not read: too large)"; on a board gpt-5.6-luna then worked 63 s over 11 rounds and gave a wrong number (lanes/E2-BRD610). Both now read "(not shown to you: this picture is over 512 KB, the most the device takes. The person can send it as a photo, not as a file, or a smaller one)" (kNotShown*, tx::photoNotShown, typed by orch::PhotoRefusal, every figure from the limit's constant), a file that is no picture "this file is over ...": facts, no order. Tried three times a model (evidence/refused-line.jsonl): no wrong number with either line; gpt-5.6-luna viewed in 2 of 3 tries with the old words, 0 of 3 with the new. Red: nimbusd test_engine2_z46 case (d). Engine 1 keeps its words. The ceiling is the class's new size (512 -> 855).
+
+### PC-0701: the import names what was sent here from another conversation, never as the earlier engine's (engine 2)
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2335 -> 2372
+- sha8: ed242e85 -> eb3223b5
+- lane: E2-ALB1 (22 Dec 2026, part 2)
+- prd: section 9 (the move into /mem/tx, the re-entry rule); AGENTS.md rule 9
+- why: the import took engine 2's own day rows (a message a device line answered, a voice note, a file, what the send and speak tools sent, on hosted every line the instance wrote) for turns "answered by the earlier engine", on instances where none ever ran (lanes/E2-LIVE610/RESULT.md, Odd 2). Those rows now carry their origin (tx::engine2RowTags) and most need no line at all: the batch then has no note. One case has something to tell: a message the assistant sent to this chat by a turn of another conversation, "N earlier message(s) was/were sent here from another conversation." (migrate_text kSentHere, 37 B; its other words are the note's own). Red: test_e2_migration test_alb1_*, nimbusd test_engine2_alb1. The ceiling moves by exactly the bytes over the class's room (2336 -> 2372).
+
+### PC-0702: the device group's line names every kind of setting the owner may change by chat (engine 2)
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3076 -> 3204
+- sha8: 251f9647 -> 9c56ce92
+- lane: E2-ALB1 (22 Dec 2026, asked for by the coordinator)
+- prd: section 4 (the tools index); PRD-v6.1.0 item T1; AGENTS.md rule 9
+- why: on a board "which settings can you change?" was answered 6 of 6 times (Haiku and Sonnet) with voice, look, spending and models, never with the cache lifetime, the photos in view or the suggestions, which the assistant can change (18 of 18 when asked directly; lanes/E2-BRD610). The answer comes from the group's line in the tools index, which said "device state, settings such as volume, light, updates, self test, health, log". It now says "state, log, health, self test, updates" and, for the owner where device.control is registered (core::kDeviceWordsOwner; not by what the turn may call, so a wake-up reads the same cached start), "; settings: light, sound, voice, battery, name, models, spending, cache lifetime, photos in view, suggestions": 70 B more in the owner's system text (about 16 tokens, in the cached part), 39 B less in a member's. A hosted instance registers device.status alone of the group, so its line says "the instance's state" (core::kDeviceWordsHosted, where device.selftest is not registered): before, it offered settings, a log, a health check, a self test and updates it does not have (review U2); 57 B less there. test_plain_request test_the_device_line_names_every_kind_of_setting_the_owner_changes_by_chat walks the device.config rows of orch_action_rules.cpp: a new row fails until it is accounted for. Red without the three words: device.config.cacheMin.

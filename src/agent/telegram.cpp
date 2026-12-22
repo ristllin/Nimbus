@@ -30,6 +30,7 @@
 #include "nimbus/net/tg_inbox.h"     // RB-TG1: documents and long pastes to inbox/
 #include "nimbus/orch/seen_index.h"  // RB-TG1: the updates engine 2 already took
 #include "nimbus/orch/tx/budget.h"   // RB-TG1: tx::kInlineMessageCap, the paste cap
+#include "nimbus/orch/tx/rules.h"    // photoNotShown (lane E2-ALB1)
 #endif
 #include "adapters/image_vision.h"   // R1: a photo goes to the head as an image (a transcription as the fallback)
 #include "files_subsystem.h"        // per-sender storage limit, checked pre-download
@@ -1553,7 +1554,7 @@ static TgDl downloadToLfs(const char* filePath, const char* localPath, size_t ca
 static const char* localCopyVerdict(const char* localPath, size_t cap, size_t total) {
   if (total > 0 && total < cap) return "";
   LittleFS.remove(localPath);
-  return total >= cap ? "too large" : "download failed";
+  return total >= cap ? nimbus::orch::kMediaTooLarge : "download failed";
 }
 
 // Steps 1-2 of any inbound file: bring it to `localPath` on LittleFS (the staging
@@ -1586,7 +1587,7 @@ static const char* fetchToLfs(const MediaSlot& m, const char* localPath, size_t 
     // torn JPEG durably, then failing to describe it, is the worst of both outcomes.
     if (d == TgDl::Write || total >= cap) {
       LittleFS.remove(localPath);
-      return d == TgDl::Write ? "storage full" : "too large";
+      return d == TgDl::Write ? "storage full" : nimbus::orch::kMediaTooLarge;
     }
     if (total >= 512) return "";
     vTaskDelay(pdMS_TO_TICKS(400));
@@ -1809,11 +1810,28 @@ static void noteTurnMedia(int slot, const nimbus::orch::MediaLabel& label, bool 
   if (s_turnMedia < kMediaSlots) s_turnSlots[s_turnMedia++] = (int8_t)slot;
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-ALB1 (list item 24): a picture that did not reach the head says so plainly, why, and what the person can do.
+// Any other file over the size limit says the same of a file.
+static_assert(nimbus::tg::kPhotoBudget == nimbus::orch::kImagePartBytes, "photoNotShown names the one limit of both");
+static void notShown(nimbus::orch::MediaLabel& label, nimbus::orch::PhotoRefusal why, bool picture = true) {
+  if (picture) label.kind = nimbus::orch::MediaKind::Image;
+  label.cls = nimbus::orch::MediaClass::NotShown;
+  label.detail = nimbus::orch::tx::photoNotShown(why, picture);
+}
+#endif
+
 // The segment of an item that could not be taken or fetched (false: not fetched). The
 // reason stays with the item for a reply that has nothing else to answer.
 static bool failedSegment(nimbus::orch::MediaLabel& label, const char* why, int slot, std::string& seg) {
   label.cls = nimbus::orch::MediaClass::FetchFailed;
   label.detail = why;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  const std::string mime = g_slots[slot].mime;
+  const bool picture =
+      label.kind == nimbus::orch::MediaKind::Image || nimbus::orch::imagePartMime(mime)[0] || nimbus::orch::isHeic(mime);
+  if (why == nimbus::orch::kMediaTooLarge) notShown(label, nimbus::orch::PhotoRefusal::TooLarge, picture);
+#endif
   seg = nimbus::orch::mediaSegment(label);
   noteTurnMedia(slot, label, false);
   g_slots[slot].why = why;
@@ -1828,17 +1846,25 @@ static bool failedSegment(nimbus::orch::MediaLabel& label, const char* why, int 
 // gets the photo. False (the caption step reads it now) when the format is not one a
 // head reads, an animated GIF, the turn's photo budget is spent, PSRAM is short, or
 // the bench switched native input off.
-static bool attachNative(const InboundFile& in, const String& ctx, nimbus::orch::MediaLabel& label) {
+// `refused`: why the photo itself cannot be shown (None: it is attached, or nothing about the photo forbids it).
+static bool attachNative(const InboundFile& in, const String& ctx, nimbus::orch::MediaLabel& label,
+                         nimbus::orch::PhotoRefusal& refused) {
+  refused = nimbus::orch::PhotoRefusal::None;
   const char* mime = in.slot.mime[0] ? in.slot.mime : "image/jpeg";
   if (!agent::vision::native() || !nimbus::orch::imagePartMime(mime)[0]) return false;
   nimbus::orch::TurnImages* set = agent::vision::turnSet(true);
-  if (set->items.size() >= nimbus::orch::kTurnImageMax) return false;
+  if (set->items.size() >= nimbus::orch::kTurnImageMax) {
+    refused = nimbus::orch::PhotoRefusal::TurnCount;
+    return false;
+  }
   size_t len = 0;
   const char* why = "";
   uint8_t* buf = agent::vision::loadToPsram(in.lfsPath, LittleFS, nimbus::orch::kImagePartBytes, len, why);
   // The bytes decide, never the sender's declared type (admitImage sniffs them).
   const char* real = buf ? nimbus::orch::admitImage(*set, buf, len, why) : "";
   if (!*real) {
+    if (buf) refused = nimbus::orch::imageRefusal(*set, buf, len);
+    else if (len > nimbus::orch::kImagePartBytes) refused = nimbus::orch::PhotoRefusal::TooLarge;
     alogf("telegram: media %d/%d not attached (%s)", label.k, label.n, why);
     free(buf);
     return false;
@@ -1908,9 +1934,13 @@ __attribute__((noinline)) static void describeStaged(const InboundFile& in, size
   agent::tgarchive::adoptInbound({m.chatId, m.updateId, m.date, m.fileId}, in.lfsPath);
   if (!in.image) {
     if (nimbus::orch::isHeic(m.mime)) {   // no provider reads HEIC: the sender can resend it
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      notShown(label, nimbus::orch::PhotoRefusal::NotImage);
+#else
       label.kind = nimbus::orch::MediaKind::Image;
       label.cls = nimbus::orch::MediaClass::NotRead;
       label.detail = "HEIC format; ask for it sent as a photo";
+#endif
       fail = agent::vision::ReadFail::Unsupported;
       return;
     }
@@ -1924,8 +1954,12 @@ __attribute__((noinline)) static void describeStaged(const InboundFile& in, size
   }
   label.kind = nimbus::orch::MediaKind::Image;
   const String ctx = visionContext(turn, k, n);
-  if (attachNative(in, ctx, label)) return;
+  nimbus::orch::PhotoRefusal refused;
+  if (attachNative(in, ctx, label, refused)) return;
   transcribeStaged(in, ctx, label, fail);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (label.cls == nimbus::orch::MediaClass::NotRead && refused != nimbus::orch::PhotoRefusal::None) notShown(label, refused);
+#endif
 }
 
 // The photo's stored row (R1): a photo kept for the head is stored as kept (for

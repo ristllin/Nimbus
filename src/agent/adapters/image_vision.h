@@ -54,7 +54,8 @@ std::string look(const std::string& ref, const std::string& question, const std:
 std::string note(const std::string& ref, const std::string& text, std::string& err);
 
 // Read a file into a new PSRAM buffer (nullptr when it is empty, over `maxBytes`, or
-// PSRAM is short; `why` then says which, in the label's words). Free with free().
+// PSRAM is short; `why` then says which, in the label's words; `len` is over `maxBytes` only for
+// a file refused for its size). Free with free().
 uint8_t* loadToPsram(const char* path, ::fs::FS& fsys, size_t maxBytes, size_t& len, const char*& why);
 
 // The photo set of the turn being built (Telegram, one turn at a time): each photo

@@ -2469,12 +2469,8 @@ class TurnRun {
   void setStatus(StatusLine s, const std::string& text, const std::string* stored = nullptr,
                  const std::string& kept = std::string(), bool outside = false) {
     if (joinTruthNote(s, text, stored, kept)) return;
-    // E2-SML2: a silent fail-over's line is blank: it tells the person nothing, so it holds no slot. A later line (items
-    // storage gave up) goes out; the fail-over's stored form stays before that line's.
-    const bool said = t_.statusRef && !t_.statusRef->empty();
-    if (rank(s) <= (said ? rank(t_.status) : 0)) return;
+    if (rank(s) <= rank(t_.status)) return;
     std::string other = stored && *stored != text ? *stored : std::string(), without = kept;
-    if (!said && !t_.statusStored.empty()) other = t_.statusStored + "\n" + (other.empty() ? text : other);
     t_.statusText = text;   // copied first: a refused copy leaves the earlier line whole
     t_.statusStored.swap(other);
     t_.statusKept.swap(without);
@@ -2558,24 +2554,31 @@ class TurnRun {
   void lastShare() {
     if (t_.switches && t_.shares.size() == t_.switches) closeShare(slotNow(), t_.ctx.model);
   }
+  // R11: the catalogued "; this answer came from " as its own sentence, nothing else.
+  void neutralSwitched() {
+    std::string s = std::string(texts::stubs::kAnswerFrom).substr(2);
+    s[0] = 'T';
+    t_.switchStored = s + t_.ctx.model + ".";
+    t_.switchLines.clear();   // E2-COPYA (review B): a member is shown no fail-over line at all
+    t_.switchQuotes = false;
+  }
   // E2-P-FO: a reply that came from a fallback head carries one line per switch, before any other line
   // of the turn (a cut's, a guard's): the status line is one message. A failed last head: the plain
   // failure line alone.
   void switchedLine() {
     const bool fromFallback = t_.ex.err == ExchangeErr::None || t_.ex.err == ExchangeErr::Cut;
     if (t_.switchStored.empty() || !t_.reply || !fromFallback) return;
-    if (t_.neutralSwitch) {   // R11: the catalogued "; this answer came from " as its own sentence, nothing else
-      std::string s = std::string(texts::stubs::kAnswerFrom).substr(2);
-      s[0] = 'T';
-      t_.switchStored = s + t_.ctx.model + ".";
-      t_.switchLines.clear();   // E2-COPYA (review B): a member is shown no fail-over line at all
-      t_.switchQuotes = false;
-    }
+    if (t_.neutralSwitch) neutralSwitched();
+    const bool none = t_.status == StatusLine::None;
+    if (!none && t_.statusRef != &t_.statusText) return;   // a line kept outside the turn goes alone: the switch is not shown
     t_.switchShown = !t_.switchLines.empty();
-    if (t_.status == StatusLine::None)
+    if (none)
       return setStatus(StatusLine::ProviderError, t_.switchLines, &t_.switchStored,
                        t_.switchQuotes ? t_.switchKept : std::string());
-    if (t_.statusRef != &t_.statusText) return;
+    switchBeforeLine();
+  }
+  // The switch in front of the line that is there, in each of its forms.
+  void switchBeforeLine() {
     if (t_.switchQuotes)
       t_.statusKept = t_.switchKept + "\n" + (t_.statusKept.empty() ? t_.statusText : t_.statusKept);
     else if (!t_.statusKept.empty() && !t_.switchLines.empty())
@@ -3130,8 +3133,10 @@ class TurnRun {
     const bool refused = t_.storeFailed;
     replyThenCheck();
     settleLine();
-    switchedLine();
     closingFacts(refused);
+    // Last (E2-ALB1, E2-SML2): before the closing facts it held the turn's one line, and what storage lost was not told.
+    // It joins the line that is there, so a fail-over he is told of and the loss go out together, the fail-over first.
+    switchedLine();
     // notice-route: the reply (stored by the turn) and the status line (recorded by ChatBinding::deliverRecorded)
     deliver();
     Status st = storeDelivery();   // the d item and afterDeliver, before the scan below allocates

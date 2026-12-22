@@ -101,6 +101,9 @@ inline constexpr char kAnd[] = " and ";
 inline constexpr char kAnswered[] = " answered by the earlier engine; their tool work is not shown.";
 inline constexpr char kWas[] = " was";
 inline constexpr char kWere[] = " were";
+// Lane E2-ALB1 (PC-0701): "N earlier messages were sent here from another conversation.": the assistant's own, sent to
+// this chat by a turn of another one.
+inline constexpr char kSentHere[] = " sent here from another conversation.";
 inline constexpr char kNamedThe[] = " The ";
 inline constexpr char kNamedOne[] = " earlier message";
 inline constexpr char kNamedMany[] = " earlier messages";
@@ -132,12 +135,17 @@ struct DayRow {
   uint64_t t = 0;         // epoch seconds (the day stream keeps hours: tsHours * 3600); 0 = unknown
   RowRole role = RowRole::Other;
   bool photo = false;     // an image row: its text is the photo's description
-  bool media = false;     // an image, a file or a voice note's row: the intake writes it untagged, beside the turn's own row
   // The photo's ref ("p<ref8>", the content-hash blob) when the binding knows it (RB-H81): the row
   // becomes an owner message with the photo as its part and the description as the part's note,
   // so the later-turn stub carries it with a view pointer (ruling 84 item 5).
   std::string photoRef;
+  bool media = false;     // a person's photo, file or voice row: the intake wrote it before its message's own row
+  bool spoken = false;    // the microphone's row, with his words (E2-ALB1): in his message's own row too, once a turn ran
   bool ours = false;      // engine 2 wrote it (tag "e2"): never imported
+  // Lane E2-ALB1: engine 2 wrote it and no turn of this chat holds it (tag "e2h"): a message a device line answered, or
+  // one the assistant sent here from another conversation. The import takes it as what it is, never as the earlier
+  // engine's.
+  bool held = false;
   bool clearBoundary = false;   // the earlier engine's /clear row (tag "ev:clear"): older rows were cleared
   bool gapBefore = false;   // lane E2-Z73: a span the store could not read lies between the row before and this one
   std::string text;
@@ -285,19 +293,21 @@ Status isReentry(TxFiles& files, const std::string& chatKey, bool& out);
 
 // One batch's plan: rows lo < id <= hi that are not ours, the ones up to `cut` named.
 struct ImportPlan {
-  uint64_t q0 = 0;            // q of its note
+  uint64_t q0 = 0;            // q of its first item (its note, when it has one)
   uint32_t turnBase = 0;      // its turns are turnBase + 1, ...
   uint64_t lo = 0, cut = 0, hi = 0;
-  uint32_t turns = 0;         // imported turns
+  uint32_t turns = 0;         // imported turns of the earlier engine
+  uint32_t sent = 0;          // imported messages sent here from another conversation (DayRow::held; E2-ALB1)
   uint32_t imported = 0;      // imported rows
-  uint64_t firstT = 0, lastT = 0;   // first and last imported row
+  uint64_t firstT = 0, lastT = 0;   // first and last imported row of the earlier engine
   uint32_t named = 0;         // named rows (lo < id <= cut)
   uint64_t namedLastT = 0;    // the newest named row (0: none or no clock)
   uint64_t oursUpTo = 0;      // engine 2's own rows up to this id are imported too (0: none; P3 repair)
   int16_t tzMinutes = 0;
   bool searchBound = false;   // E2-FIX5: the named rows' line names search only when it is bound
 };
-// The batch's note text (the PRD's line, and the named rows when there are any).
+// The batch's note text (the PRD's line, and the named rows when there are any). "" when there is nothing to say: only
+// messages of the person that a device line answered (E2-ALB1); the batch then has no note.
 std::string importNote(const ImportPlan& plan);
 // The items of a batch from its rows (in id order; rows outside (cut, hi], ours, tool and
 // other rows are skipped): `emit` gets each item with the row id it stands for (0 for the

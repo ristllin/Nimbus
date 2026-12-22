@@ -83,6 +83,9 @@
 #include "../sys/heap_watch.h"             // psramFirst: the scope's switch at boot (E2-Z22)
 #include "nimbus/harness/turn_memory.h"   // PsramFirstScope: the stores' rows off internal heap (E2-Z22)
 #include "../sys/card_recovery_spi.h"      // E2-Z57: the card recovery's notice
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/orch/tx/old_engine.h"     // engine2RowTags (E2-ALB1)
+#endif
 
 // The Arduino core's loop task (setup() and loop() run on it); the core defines it in
 // its main.cpp and no header declares it.
@@ -2925,6 +2928,10 @@ static String captureMessageAt(const char* sessionId, const char* role, nimbus::
   m.text = std::string(text.c_str());
   m.blobPath = std::string(blobPath.c_str());
   m.tags = std::string(tags.c_str());   // e.g. "from:<sender>" (unified chat label)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2-ALB1: the one door of every row: it says whose it is, so no import takes it for the earlier engine's.
+  m.tags = nimbus::orch::tx::engine2RowTags(m.role, m.tags);
+#endif
   // Feed the SD demote watchdog: on the append-log, a refused day-stream write holds
   // the row (RAM ring + held queue, written once the card answers) - the sudden-loss
   // signal.

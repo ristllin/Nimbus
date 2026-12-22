@@ -1685,7 +1685,7 @@ void test_photos_follow_the_open_turns_visible_set() {
   TEST_ASSERT_EQUAL(0, (int)txb::detail::countImages(out.view));
   TEST_ASSERT_TRUE(txb::detail::textIn(out.view, "user", "[photo pab12cd34 "));
   // A photo with no text and no clock is still a message of its own: the stamp says the time
-  // is unknown (RB-REC5), then the photo.
+  // is unknown (RB-REC5), then the photo, its label before it (E2-ALB1).
   txb::Convo only;
   only.openTurn();
   only.items.back().photos = {"pab12cd34"};
@@ -1695,7 +1695,8 @@ void test_photos_follow_the_open_turns_visible_set() {
   EXPECT_API_OK(out, "photo only");
   TEST_ASSERT_EQUAL(1, (int)out.view.messages.size());
   TEST_ASSERT_EQUAL_STRING((stampOf(0, 0, 240) + " ").c_str(), out.view.messages[0].blocks[0].text.c_str());
-  TEST_ASSERT_TRUE(out.view.messages[0].blocks[1].kind == sp::BlockKind::Image);
+  TEST_ASSERT_EQUAL_STRING("[photo 1 of 1]", out.view.messages[0].blocks[1].text.c_str());
+  TEST_ASSERT_TRUE(out.view.messages[0].blocks[2].kind == sp::BlockKind::Image);
 }
 
 // ---- 10. thinking ------------------------------------------------------------------------------------
@@ -2404,7 +2405,7 @@ void test_the_measured_framing_per_block_is_inside_the_battery_allowances() {
   TEST_ASSERT_TRUE_MESSAGE(nightOwner <= (long)txb::kOverheadPerOwnerMessage + nightStamp, line);
   TEST_ASSERT_TRUE_MESSAGE(nightLabelOk, (std::string(line) + " " + nightWhy).c_str());
   TEST_ASSERT_TRUE_MESSAGE(pair + isError <= (long)(txb::kOverheadPerCall + txb::kOverheadPerResult), line);
-  TEST_ASSERT_TRUE_MESSAGE(owner + fileImage <= (long)(txb::kOverheadPerOwnerMessage + dayStamp + txb::kOverheadPerPhotoLabel), line);
+  TEST_ASSERT_TRUE_MESSAGE(owner + fileImage <= (long)(txb::kOverheadPerOwnerMessage + dayStamp + txb::kOverheadPerPhotoLabel + txb::kOverheadPerPictureLabel), line);
   // Over random transcripts the bound of test_tx_overhead holds.
   for (unsigned seed = 1; seed <= 200; ++seed) {
     Rig r;

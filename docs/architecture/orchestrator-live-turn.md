@@ -341,7 +341,9 @@ text is labelled `(transcribed by <provider>)` so the head knows it has not seen
 photo. A photo
 nobody could read says why, one label per cause (`(not read: openai out of credit
 (HTTP 429))`, `(not read: too large)`, `(not read: device low on memory)`), never the
-provider's own words; the prompt explains the family in one line.
+provider's own words; the prompt explains the family in one line. The new engine says of a
+picture it could not take that it was not shown, why, and what the person can do (`(not shown to
+you: this picture is over 512 KB, ...)`).
 
 The caption step (`nimbus/harness/vision_caption.h`) runs current models only
 (claude-haiku-5-5, gpt-5.6-luna, mistral-small-latest), detail high and low effort, and

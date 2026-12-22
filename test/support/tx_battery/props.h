@@ -465,6 +465,9 @@ inline std::string stampOf(const tx::Item& u, uint16_t dayStartMin) {
 // at the message, <places> by view; <k> of <n>" inside the result text: kOverheadPerViewTail a view result of the
 // open turn, 76 B of words (41 + 15 + 2 + 8 + 2 + "10" + " of 10"). Each photo's place is written at most twice (the
 // line, the tail), 4 B each ("10, "): 8 B over the photo label's 104 B.
+// Lane E2-ALB1 (PC-0700): each picture has its label directly before it, "[photo 10 of 10]" (16 B at most) in a text block
+// of its own (32 B of framing at most, as above): kOverheadPerPictureLabel, 48 B a photo, granted to every photo (one
+// sent as its line has no such label: that much room unused, as the slack below).
 // STATED SLACK (ruling 199 item 5): the battery cannot see what rides in a request, so it grants the 119 B to every
 // owner message of more than one item (lineMessage), the line written or not (none of its photos rides, or the
 // message is quiet), the 76 B to every view result of the open turn, tail written or not, and the 8 B to every photo,
@@ -472,6 +475,7 @@ inline std::string stampOf(const tx::Item& u, uint16_t dayStartMin) {
 // around messages beyond it still fails.
 inline constexpr size_t kOverheadPerOwnerMessage = 74;   // beside the stamp's own bytes (stampBytes)
 inline constexpr size_t kOverheadPerPhotoLabel = 112;
+inline constexpr size_t kOverheadPerPictureLabel = 48;
 inline constexpr size_t kOverheadPerPhotoMessage = 119;
 inline constexpr size_t kOverheadPerViewTail = 76;
 inline constexpr size_t kOverheadPerCall = 96;
@@ -495,7 +499,8 @@ struct OverheadInput {
 };
 
 inline long overheadBound(const OverheadInput& in) {
-  return (long)(kOverheadPerOwnerMessage * in.ownerMessages + in.stampBytes + kOverheadPerPhotoLabel * in.photoLabels +
+  return (long)(kOverheadPerOwnerMessage * in.ownerMessages + in.stampBytes +
+                (kOverheadPerPhotoLabel + kOverheadPerPictureLabel) * in.photoLabels +
                 kOverheadPerPhotoMessage * in.photoMessages + kOverheadPerViewTail * in.viewTails +
                 kOverheadPerCall * in.calls + kOverheadPerResult * in.results + kOverheadPerTextBlock * in.textBlocks +
                 kOverheadEnvelope);
@@ -542,6 +547,21 @@ inline void takeOutPattern(std::string& from, const char* open, const char* clos
     from.erase(at, end - at + std::char_traits<char>::length(close));
   }
 }
+// Lane E2-ALB1: "[photo <k> of <n>]", the label before a picture: numbers only, nothing else passes as one.
+inline void takeOutPictureLabels(std::string& from) {
+  const std::string open = "[photo ";
+  for (size_t at = from.find(open); at != std::string::npos; at = from.find(open, at)) {
+    size_t i = at + open.size();
+    const auto number = [&] {
+      const size_t was = i;
+      while (i < from.size() && std::isdigit((unsigned char)from[i])) ++i;
+      return i > was && i - was <= 2;
+    };
+    const bool label = number() && from.compare(i, 4, " of ") == 0 && (i += 4, number()) && i < from.size() && from[i] == ']';
+    if (label) from.erase(at, i + 1 - at);
+    else at += open.size();
+  }
+}
 // '[N earlier turns, <dates>, not shown: search finds them]'
 inline void takeOutOmission(std::string& from) {
   const size_t at = from.find(" earlier turns, ");
@@ -581,6 +601,7 @@ inline std::string unstoredRest(const std::string& text, const StoredTexts& s) {
     if (takeOut(rest, t.first)) takeOut(rest, t.second);
   for (const std::string& t : s.other) takeOut(rest, t);
   takeOutPattern(rest, "[photo p", "]");
+  takeOutPictureLabels(rest);
   takeOutPattern(rest, "[photos of this message attached here: ", "]");   // E2-P1: the device's own line
   takeOutOmission(rest);
   return rest;

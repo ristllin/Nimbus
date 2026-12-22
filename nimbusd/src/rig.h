@@ -71,6 +71,7 @@
 #include "nimbus/orch/servedby.h"        // the turn row's served-by disclosure
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/trace_rows.h"      // the row one tool call leaves
+#include "nimbus/orch/tx/old_engine.h"   // engine2RowTags (E2-ALB1)
 #include "nimbus/orch/vector_memory.h"
 #include "nimbus/orch/wire_limits.h"     // foldDigestCap
 #include "posix_files.h"
@@ -2366,7 +2367,7 @@ class NimbusdRig {
       m.role = "user";
       m.text = t;
       m.blobPath = blob;
-      m.tags = tags;   // lane E2-Z46: "e2" on engine 2's own photo rows; "" as before for engine 1
+      m.tags = rowTags("user", tags);   // lane E2-Z46: "e2" on engine 2's own photo rows; "" as before for engine 1
       m.tsHours = nowHours();
       epi_->addMessage(m);
     };
@@ -2380,6 +2381,7 @@ class NimbusdRig {
     h.routerSelection = [this] { return cumuloModel(); };
     h.http = http_;
     h.log = [](const std::string& l) { memLog(l); };
+    h.engine2 = opt_.engine == 2;
     return h;
   }
   // One routine's turn (device: main.cpp's fire hook), never quiet: the routine's message
@@ -3655,7 +3657,8 @@ class NimbusdRig {
   // ---- episodic helpers -----------------------------------------------------
   // Append one chat row and return its id. Every row gets the device's id shape
   // ("m%08x", memory_subsystem captureMessage): the window excludes the in-flight
-  // row by id, and memory.episodic pages by it.
+  // row by id, and memory.episodic pages by it. On engine 2 the row says whose it is (E2-ALB1: tx::engine2RowTags), so
+  // no later import takes it for the earlier engine's.
   std::string capture(const std::string& chat, const char* role, const std::string& text,
                       const std::string& tags, orch::MsgKind kind = orch::MsgKind::Message) {
     char id[16];
@@ -3666,10 +3669,13 @@ class NimbusdRig {
     m.kind = kind;
     m.role = role;
     m.text = text;
-    m.tags = tags;
+    m.tags = rowTags(role, tags);
     m.tsHours = nowHours();
     epi_->addMessage(m);
     return m.id;
+  }
+  std::string rowTags(const char* role, const std::string& tags) const {
+    return opt_.engine == 2 ? orch::tx::engine2RowTags(role, tags) : tags;
   }
   // A row of another kind: a tool call's, the turn's own, a boundary.
   void captureKind(const std::string& chat, const char* role, orch::MsgKind kind, const std::string& text,

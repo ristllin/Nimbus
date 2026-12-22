@@ -368,7 +368,23 @@ std::string count(uint64_t n) { return std::to_string(n); }
 
 }  // namespace
 
+namespace {
+// "2 earlier messages", "1 earlier message".
+void messages(std::string& s, uint32_t n) { s += count(n), s += n == 1 ? mt::kNamedOne : mt::kNamedMany; }
+// "The 40 earlier messages before <c> are not shown: search finds them."
+void namedLine(std::string& s, const ImportPlan& p) {
+  s += s.size() > sizeof(mt::kDevice) ? mt::kNamedThe : mt::kNamedThe + 1;
+  messages(s, p.named);
+  const std::string c = when(p.firstT ? p.firstT : p.namedLastT, p.tzMinutes);
+  if (!c.empty() && p.turns) s += mt::kNamedBefore, s += c;
+  s += p.named == 1 ? mt::kIs : mt::kAre;
+  s += mt::kNamedNotShown;
+  s += p.searchBound ? mt::kSearchFindsThem : mt::kEnd;
+}
+}  // namespace
+
 std::string importNote(const ImportPlan& p) {
+  if (!p.turns && !p.sent && !p.named) return std::string();
   std::string s = mt::kDevice;
   if (p.turns) {
     s += count(p.turns);
@@ -378,16 +394,13 @@ std::string importNote(const ImportPlan& p) {
     s += p.turns == 1 ? mt::kWas : mt::kWere;
     s += mt::kAnswered;
   }
-  if (p.named) {
-    s += p.turns ? std::string(mt::kNamedThe) : std::string(mt::kNamedThe).substr(1);
-    s += count(p.named);
-    s += p.named == 1 ? mt::kNamedOne : mt::kNamedMany;
-    const std::string c = when(p.firstT ? p.firstT : p.namedLastT, p.tzMinutes);
-    if (!c.empty() && p.turns) s += std::string(mt::kNamedBefore) + c;
-    s += p.named == 1 ? mt::kIs : mt::kAre;
-    s += mt::kNamedNotShown;
-    s += p.searchBound ? mt::kSearchFindsThem : mt::kEnd;
+  if (p.sent) {   // E2-ALB1: "2 earlier messages were sent here from another conversation."
+    if (p.turns) s += ' ';
+    messages(s, p.sent);
+    s += p.sent == 1 ? mt::kWas : mt::kWere;
+    s += mt::kSentHere;
   }
+  if (p.named) namedLine(s, p);
   return s;
 }
 
@@ -412,12 +425,14 @@ bool BatchBuilder::note(const Emit& emit) {
   noted_ = true;
   q_ = plan_.q0;
   turn_ = plan_.turnBase;
+  const std::string text = importNote(plan_);
+  if (text.empty()) return true;
   Item h;
   h.q = q_;
   h.kind = ItemKind::DeviceNote;
   h.note = plan_.named ? NoteClass::Omit : NoteClass::Notice;
   h.t = plan_.firstT ? plan_.firstT : plan_.namedLastT;
-  h.x = importNote(plan_);
+  h.x = text;
   return put(h, 0, emit);
 }
 
@@ -548,6 +563,7 @@ std::string encodeMarker(const Marker& m) {
     num(s, "bcut", p.cut);
     num(s, "bhi", p.hi);
     num(s, "bturns", p.turns);
+    if (p.sent) num(s, "bsent", p.sent);
     num(s, "bimp", p.imported);
     num(s, "bft", p.firstT);
     num(s, "blt", p.lastT);
@@ -614,6 +630,7 @@ bool decodeMarker(const std::string& text, Marker& m) {
     p.cut = u("bcut");
     p.hi = u("bhi");
     p.turns = (uint32_t)u("bturns");
+    p.sent = (uint32_t)u("bsent");
     p.imported = (uint32_t)u("bimp");
     p.firstT = u("bft");
     p.lastT = u("blt");
@@ -1159,7 +1176,11 @@ struct Run {
       return;
     }
     ++p.imported;
-    if (r.role == RowRole::Owner || p.imported == 1) ++p.turns;
+    if (r.held) {   // E2-ALB1: engine 2's own day row, no turn of the earlier engine
+      p.sent += r.role == RowRole::Assistant;
+      return;
+    }
+    if (r.role == RowRole::Owner || !p.turns) ++p.turns;
     if (r.t && !p.firstT) p.firstT = r.t;
     if (r.t) p.lastT = std::max(p.lastT, r.t);
   }
@@ -1188,13 +1209,13 @@ struct Run {
 
   // How far the already stored part of a batch reaches.
   struct Matched {
-    bool note = false;
+    bool any = false;   // an item of the batch is stored (its first is its note, when it has one)
     uint64_t row = 0;
     bool open = false;
     uint32_t turn = 0;
     uint64_t t = 0;
     void saw(const Item& it, uint64_t r) {
-      note |= it.kind == ItemKind::DeviceNote;
+      any = true;
       if (r) row = r;
       if (it.kind == ItemKind::User || it.kind == ItemKind::Assistant) {
         open = true;
@@ -1252,7 +1273,7 @@ struct Run {
   // after it.
   Status settleOvertaken(const Matched& got) {
     out.overtaken = true;
-    if (got.note) out.named += m.plan.named;
+    if (got.any) out.named += m.plan.named;
     bool closed = false;
     if (got.open) {   // a refused marker save after an earlier pass appended it: not twice
       LineCursor cur(*d.files, d.chatKey);
@@ -1277,7 +1298,7 @@ struct Run {
       if (st != StoreState::Stored) return Status::fail(Err::NotStored, "tx::migrate append");
       ++out.items;
     }
-    m.hi = std::max(m.hi, got.note ? std::max(m.plan.cut, got.row) : m.plan.lo);
+    m.hi = std::max(m.hi, got.any ? std::max(m.plan.cut, got.row) : m.plan.lo);
     m.batch = false;
     return save();
   }

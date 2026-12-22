@@ -267,8 +267,8 @@ static void test_forwarded_commands_never_reach_the_command_path() {
                    std::string::npos);
   TEST_ASSERT_TRUE(bodyOf(code(), "static bool processMedia(").find("row = storedRow(m, label, image);") != std::string::npos);
   const std::string mic = readCode("src/main.cpp");
-  TEST_ASSERT_TRUE(mic.find("#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2\n    const String said;") != std::string::npos);
-  TEST_ASSERT_TRUE(mic.find("said, \"/voice.pcm\", \"pcm\");") != std::string::npos);
+  // The microphone is never a forward: its row keeps the words, which come in when its turn never ran (E2-ALB1 U4).
+  TEST_ASSERT_TRUE(mic.find("t, \"/voice.pcm\", \"pcm\");") != std::string::npos);
   TEST_ASSERT_TRUE(voice.find("if (v.forwarded) transcript = agent::plain::forwardedAsData(v.forwardedFrom, transcript);") !=
                    std::string::npos);
 }

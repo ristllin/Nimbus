@@ -863,6 +863,85 @@ void test_a_refused_write_stops_the_step_and_the_next_call_goes_on() {
   }
 }
 
+// Lane E2-ALB1: a batch of engine 2's own held rows. Only messages a device line answered: no note, the batch starts at
+// its first message. With a message sent here from another chat, or the earlier engine's turns beside them: one note that
+// says that much. Whatever write is refused, and wherever another writer's item lands, the next call ends with every row
+// once, in order, and never a second note.
+struct HeldKind {
+  const char* name;
+  std::vector<std::pair<const char*, const char*>> rows;   // role, tags
+  const char* note;                                        // "" = none
+};
+void addHeldRows(World& w, const HeldKind& k) {
+  for (size_t i = 0; i < k.rows.size(); ++i)
+    w.old.add(kChat, kMonthStart + 2 * kDay + (5 + i) * kHour, k.rows[i].first, "message", "row " + std::to_string(i), k.rows[i].second);
+}
+// Every row once, in order (the other writer's item aside).
+void checkHeldRows(World& w, const HeldKind& k, const std::string& when) {
+  std::vector<std::string> texts;
+  for (const tx::Item& it : w.items())
+    if ((it.kind == tx::ItemKind::User || it.kind == tx::ItemKind::Assistant) && it.x != "E2 item") texts.push_back(it.x);
+  TEST_ASSERT_EQUAL_MESSAGE(k.rows.size(), texts.size(), when.c_str());
+  for (size_t i = 0; i < texts.size(); ++i)
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(("row " + std::to_string(i)).c_str(), texts[i].c_str(), when.c_str());
+}
+void checkHeldNote(World& w, const HeldKind& k) {
+  size_t notes = 0;
+  for (const tx::Item& it : w.items()) {
+    if (it.kind != tx::ItemKind::DeviceNote) continue;
+    ++notes;
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(k.note, it.x.c_str(), k.name);
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(k.note[0] ? 1 : 0, (int)notes, k.name);
+}
+// The engine stored an item of its own before the import was done.
+void storeBetween(World& w) {
+  tx::TxLog log(w.files, kChatKey);
+  tx::HeadState head;
+  TEST_ASSERT_TRUE(log.open(head).ok());
+  tx::Item u;
+  u.q = log.lastQ() + 1;
+  u.kind = tx::ItemKind::User;
+  u.turn = 90;
+  u.t = kMonthStart + 3 * kDay;
+  u.x = "E2 item";
+  tx::StoreState st = tx::StoreState::NotStored;
+  TEST_ASSERT_TRUE(log.append(u, st).ok());
+}
+
+void test_alb1_held_rows_import_without_the_earlier_engines_note_through_every_refused_write() {
+  const HeldKind kinds[] = {
+      {"held messages", {{"user", "e2h"}, {"user", "from:Owner,e2h"}, {"user", "e2h"}}, ""},
+      {"held and sent", {{"assistant", "via:telegram,e2h"}, {"user", "e2h"}},
+       "[device] 1 earlier message was sent here from another conversation."},
+      {"held beside the earlier engine's", {{"user", "from:Owner"}, {"assistant", "out:reply"}, {"user", "e2h"}},
+       "[device] 1 turn between Mon 19 Oct 2026 05:00 and Mon 19 Oct 2026 06:00 was answered by the earlier engine; their "
+       "tool work is not shown."},
+  };
+  for (const HeldKind& k : kinds) {
+    World clean;
+    addHeldRows(clean, k);
+    clean.done(k.name);
+    checkHeldRows(clean, k, k.name);
+    checkHeldNote(clean, k);
+    const std::vector<tx::Item> want = clean.items();
+    for (size_t at = 0; at < clean.files.appends; ++at)
+      for (bool between : {false, true}) {
+        const std::string when = std::string(k.name) + ", append " + std::to_string(at) + (between ? ", another writer between" : "");
+        World w;
+        addHeldRows(w, k);
+        w.files.refuseAppend = (long)at;
+        tx::MigrationOutcome out;
+        (void)w.run(out);
+        w.files.clearFaults();
+        if (between) storeBetween(w);
+        w.done(when.c_str());
+        if (!between) TEST_ASSERT_TRUE_MESSAGE(sameItems(want, w.items()), when.c_str());
+        checkHeldRows(w, k, when);
+      }
+  }
+}
+
 void test_a_refused_allocation_is_a_status_and_the_next_call_finishes() {
   const Small s{51, 40, 1500};
   World clean;
@@ -1359,6 +1438,7 @@ int main(int, char**) {
   RUN_TEST(test_rows_between_the_pointers_over_the_budget_are_named);
   RUN_TEST(test_a_power_cut_at_every_write_resumes_to_the_same_store);
   RUN_TEST(test_a_refused_write_stops_the_step_and_the_next_call_goes_on);
+  RUN_TEST(test_alb1_held_rows_import_without_the_earlier_engines_note_through_every_refused_write);
   RUN_TEST(test_a_refused_allocation_is_a_status_and_the_next_call_finishes);
   RUN_TEST(test_every_q_is_above_the_log_and_the_arena);
   RUN_TEST(test_a_dry_run_writes_nothing_asks_nothing_and_shows_no_content);

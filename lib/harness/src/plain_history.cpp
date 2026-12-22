@@ -141,6 +141,12 @@ std::string label(const std::string& id, const std::string& when, tx::HitSource 
   return s;
 }
 
+// E2-ALB1: a day row engine 2 wrote itself (`held`) is never called the earlier engine's.
+tx::HitSource shownSource(tx::HitSource s, bool held) {
+  if (held && s == tx::HitSource::OldPerson) return tx::HitSource::Person;
+  return held && s == tx::HitSource::OldAssistant ? tx::HitSource::Assistant : s;
+}
+
 // One device-log line per call: what it read off the card and what it answered. `what` is the id
 // viewed or the scope searched, `hits` the hits (or 1 for a view that answered), `more` a remainder.
 struct CallLog {
@@ -263,7 +269,7 @@ bool nextConversation(uint32_t& g, uint32_t cur, uint32_t top) {
 std::string hitLine(const tx::SearchHit& h, const std::string& when, bool afterClear) {
   const std::string ex = (h.cutBefore ? R::kCutMark : "") + h.excerpt + (h.cutAfter ? R::kCutMark : "");
   const bool old = h.source == tx::HitSource::OldPerson || h.source == tx::HitSource::OldAssistant;
-  return label(h.id, when, h.source, h.tool, h.outside, h.id[0] == 'c' || (old && afterClear)) + ": " +
+  return label(h.id, when, shownSource(h.source, h.held), h.tool, h.outside, h.id[0] == 'c' || (old && afterClear)) + ": " +
          (h.outside ? framed(ex) : ex) + "\n";
 }
 
@@ -843,7 +849,7 @@ ToolOutput HistoryTools::viewOld(const TurnCtx& turn, uint64_t row, size_t offse
   const tx::HitSource src = r.role == tx::RowRole::Owner ? tx::HitSource::OldPerson : tx::HitSource::OldAssistant;
   const std::string body = offset < r.text.size() ? r.text.substr(offset, limit) : std::string();
   const bool afterClear = turn.chatKey != turn.chatId;   // the rows belong to the chat's first conversation
-  const std::string head = label(tx::rowIdString(row), hourOf(r.t, tz(r.t)), src, "", outside, afterClear) + " " +
+  const std::string head = label(tx::rowIdString(row), hourOf(r.t, tz(r.t)), shownSource(src, r.held), "", outside, afterClear) + " " +
                            std::to_string(r.text.size());
   ToolOutput out = ok(page(head, outside ? framed(body) : body, offset, r.text.size(), body.size()));
   out.outside = outside;

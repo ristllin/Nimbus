@@ -14,6 +14,7 @@
 #include "nimbus/orch/model_defaults.h"
 #include "nimbus/orch/router_route.h"
 #include "nimbus/orch/turn_images.h"
+#include "nimbus/orch/tx/rules.h"   // photoNotShown (E2-ALB1)
 
 // R1 (photos to the head as images): the portable pieces under every head renderer.
 //  - the spliced request body (http.h): a photo's bytes are written into the body at
@@ -263,6 +264,68 @@ static void test_admission_and_fallbacks() {
   }
   TEST_ASSERT_EQUAL_STRING("", admitImage(many, jpeg(16), 16, why));
   TEST_ASSERT_EQUAL_STRING("the turn's photo limit", why);
+}
+
+// Lane E2-ALB1 (list item 24), the class: every refusal of a picture is typed, has its own line for engine 2, and each
+// line says that the picture was not shown, why, and what the person can do. A refusal with no words fails here.
+static void test_every_refusal_says_the_picture_was_not_shown_why_and_what_helps() {
+  namespace tx = nimbus::orch::tx;
+  TEST_ASSERT_EQUAL_STRING("", tx::photoNotShown(PhotoRefusal::None).c_str());
+  std::vector<std::string> seen;
+  for (int r = 1; r < (int)PhotoRefusal::Count; ++r) {
+    MediaLabel l;
+    l.k = l.n = 1;
+    l.ref = "0123456789abcdef";
+    l.cls = MediaClass::NotShown;
+    l.detail = tx::photoNotShown((PhotoRefusal)r);
+    const std::string s = mediaSegment(l);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)s.find("[image 1/1 ref=0123456789abcdef] (not shown to you: this picture "), s.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(s.find(". The person can send ") != std::string::npos, s.c_str());
+    TEST_ASSERT_TRUE(s.back() == ')');
+    MediaLabel back;
+    TEST_ASSERT_TRUE(readMediaTag(s, 0, back));   // the tag still reads back
+    for (const std::string& p : seen) TEST_ASSERT_TRUE_MESSAGE(p != s, s.c_str());
+    seen.push_back(s);
+  }
+  const std::string kb = std::to_string(kImagePartBytes / 1024);   // the constant's figure, never one typed beside it
+  TEST_ASSERT_EQUAL_STRING(("not shown to you: this picture is over " + kb + " KB, the most the device takes. The person can send "
+                            "it as a photo, not as a file, or a smaller one").c_str(), tx::photoNotShown(PhotoRefusal::TooLarge).c_str());
+  TEST_ASSERT_EQUAL_STRING(("not shown to you: this file is over " + kb + " KB, the most the device takes. The person can send a "
+                            "smaller one").c_str(), tx::photoNotShown(PhotoRefusal::TooLarge, false).c_str());
+  TEST_ASSERT_EQUAL_STRING("not shown to you: this picture is past the 2 MB one message can show. The person can send it in a "
+                           "message of its own", tx::photoNotShown(PhotoRefusal::TurnBytes).c_str());
+  // The device's fetch path (telegram.cpp failedSegment, a source guard): every refusal for size takes these words, by the
+  // one constant and never by its text, and the limit it checks is the one they name.
+  FILE* f = std::fopen("src/agent/telegram.cpp", "rb");
+  TEST_ASSERT_NOT_NULL_MESSAGE(f, "run from the project root");
+  std::string src;
+  char buf[4096];
+  for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) src.append(buf, n);
+  std::fclose(f);
+  for (const char* want : {"if (why == nimbus::orch::kMediaTooLarge) notShown(label, nimbus::orch::PhotoRefusal::TooLarge, picture);",
+                           "return total >= cap ? nimbus::orch::kMediaTooLarge : \"download failed\";",
+                           "return d == TgDl::Write ? \"storage full\" : nimbus::orch::kMediaTooLarge;",
+                           "static_assert(nimbus::tg::kPhotoBudget == nimbus::orch::kImagePartBytes"})
+    TEST_ASSERT_TRUE_MESSAGE(src.find(want) != std::string::npos, want);
+  // The type is the bytes' own, one for each rule of admission.
+  TurnImages set;
+  std::vector<uint8_t> big(kImagePartBytes + 1, 0x11);
+  big[0] = 0xFF, big[1] = 0xD8, big[2] = 0xFF;
+  TEST_ASSERT_EQUAL((int)PhotoRefusal::TooLarge, (int)imageRefusal(set, big.data(), big.size()));
+  TEST_ASSERT_EQUAL((int)PhotoRefusal::None, (int)imageRefusal(set, big.data(), big.size() - 1));
+  const uint8_t pdf[] = {'%', 'P', 'D', 'F', '-', '1', '.', '7'};
+  TEST_ASSERT_EQUAL((int)PhotoRefusal::NotImage, (int)imageRefusal(set, pdf, sizeof pdf));
+  const uint8_t anim[] = {'G', 'I', 'F', '8', '9', 'a', 0x21, 0xF9, 0x04, 0, 0, 0, 0, 0, 0x21, 0xF9, 0x04};
+  TEST_ASSERT_EQUAL((int)PhotoRefusal::Animated, (int)imageRefusal(set, anim, sizeof anim));
+  for (int i = 0; i < 4; ++i) {   // 4 of 512 KB: the turn's 2 MB
+    TurnImage it;
+    it.bytes = big.data();
+    it.len = kImagePartBytes;
+    set.items.push_back(it);
+  }
+  TEST_ASSERT_EQUAL((int)PhotoRefusal::TurnBytes, (int)imageRefusal(set, big.data(), 16));
+  while (set.items.size() < kTurnImageMax) set.items.push_back(TurnImage());
+  TEST_ASSERT_EQUAL((int)PhotoRefusal::TurnCount, (int)imageRefusal(set, big.data(), 16));
 }
 
 // The send side's headroom rule: wait while the largest block is short, never longer
@@ -697,6 +760,7 @@ int main(int, char**) {
   RUN_TEST(test_formats);
   RUN_TEST(test_sniff_by_magic);
   RUN_TEST(test_admission_and_fallbacks);
+  RUN_TEST(test_every_refusal_says_the_picture_was_not_shown_why_and_what_helps);
   RUN_TEST(test_slice_headroom_rule);
   RUN_TEST(test_markers_and_bytes);
   RUN_TEST(test_blind_text_transcribes_once);

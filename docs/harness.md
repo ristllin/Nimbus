@@ -1559,6 +1559,18 @@ binding calls it: engine 2 never writes the earlier engine's `/data/chatsum.txt`
 finding P5, ruling 115 item 3). A flash back to v5.2.x finds its own summary and pointer as it left
 them.
 
+### Which picture is which (lane E2-ALB1)
+
+Every picture a request carries has its label directly before it, on every wire: `[photo 2 of 3]` as a
+text block before a message's picture (sent as bytes or by file id), `[photo p<ref> 2 of 3]` before
+a viewed picture where the wire sends the pictures after the round's results (Responses and chat
+completions; on Messages it sits in its result, after the result's line). A picture sent as its line names
+its place in that line. The label is made from the stored message, so a request repeats the bytes of
+the one before it. A picture the device could not take says so in its message: `(not shown to you: this
+picture is over 512 KB, the most the device takes. The person can send it as a photo, not as a file, or a
+smaller one)`, one reason per `orch::PhotoRefusal`, also when its size was refused before the download;
+the figures come from the limits' constants.
+
 ### Photo notes in the later-turn stub (lane RB-H81)
 
 No note-writing tool comes back on engine 2. A photo part may carry a note (`tx::Part::note`, at
@@ -1732,6 +1744,19 @@ the chat's FoldStore record (`OldFold`: the summary and its two pointers).
   the tag `e2`), as one more batch behind one note: "[device] N turns between t1 and t2 were
   answered by the earlier engine; their tool work is not shown." A start with nothing new
   writes nothing.
+- Whose a row is (lane E2-ALB1): every conversation row an engine-2 build stores says so, at the
+  store's one door (`tx::engine2RowTags`). `e2`: nothing to import. `e2h`: held for the import, once: a
+  person's message that a device line answered, or one the assistant sent to this chat from another
+  conversation. The note counts the earlier engine's turns alone; a batch with nothing to tell has no
+  note. A photo, a file or a Telegram voice row is decided by the message's own row after it. The
+  microphone's row counts as engine 2's only when a later message of the person holds its words: the
+  device stores the row when he speaks and the turn waits in memory, so a restart in between leaves the
+  row alone, and it comes in once. The import runs in a chat's first conversation only: after the chat's first /clear, a
+  held message (his, or one sent there from another conversation) is not brought in; `search` finds it,
+  under the label "before /clear". Rows stored by
+  v6.1.0 or before have no `e2h`: those since the last start are imported once more under the old
+  line at the first start after the update, and the lines already in a conversation stay in it until a
+  compaction folds them.
 - Resumable at every step: each step is planned into `migrated.json` (temp and rename, crc)
   before it acts, and its items are regenerated from the plan and compared line for line with
   what the segments hold, so a reset at any write goes on after the last stored line and never

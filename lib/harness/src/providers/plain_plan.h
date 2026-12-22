@@ -70,10 +70,14 @@ struct Piece {
 
 // A photo attached: by provider file id (no bytes; lines[text] is the id), else its bytes, spliced
 // into the body at send time (lines[text] is the media type).
+// `label` (lane E2-ALB1): the line that goes directly before a viewed photo which its wire sends apart from its result
+// (kNoLabel: none). A message's photo has its label as a Line piece before it.
+inline constexpr uint32_t kNoLabel = UINT32_MAX;
 struct Photo {
   const uint8_t* bytes = nullptr;
   size_t len = 0;
   uint32_t text = 0;
+  uint32_t label = kNoLabel;
 };
 
 // The system blocks (core, notes, digests): which are sent and the two stable marks.

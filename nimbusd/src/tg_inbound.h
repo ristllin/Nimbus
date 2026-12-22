@@ -102,6 +102,7 @@ inline PhotoIn fetchTgPhoto(const nimbus::tg::Attachment& a, const TgInboundIo& 
   std::string err, bytes;
   if (!io.fetchFile || !io.fetchFile(a.fileId, bytes, err)) {
     p.why = err.empty() ? "the download failed" : err;
+    p.tooLarge = err == nimbus::orch::kMediaTooLarge;   // Telegram::fetchFile's own reason
     return p;
   }
   p.bytes = photoBudget().hold(std::move(bytes));

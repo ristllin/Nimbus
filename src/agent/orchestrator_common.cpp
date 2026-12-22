@@ -860,6 +860,17 @@ bool speakOnDevice(const String& text, bool capture, String* why) {
   return true;
 }
 
+namespace {
+// The row of what a turn sent on Telegram. Engine 2 (E2-ALB1): to the turn's own chat its call and result are in the
+// transcript ("e2" by the store's door); to another chat, that chat's next start takes it in as sent from here.
+String sentRowTag(const String& to, const String& turnChat) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (to != turnChat) return withTurnTag("via:telegram,e2h");   // tx::kHeldTag
+#endif
+  return withTurnTag("via:telegram");
+}
+}  // namespace
+
 bool sendToChat(const String& chatId, const String& text, bool asVoice, std::string* result,
                 voicereply::Outcome* voiceOut) {
   String cur = currentChat();
@@ -884,7 +895,7 @@ bool sendToChat(const String& chatId, const String& text, bool asVoice, std::str
       if (cid == cur && engineRunning()) engineNoteToolReplied(std::string(o.spokenText.c_str()));
       // Capture what reached the TARGET chat to its history.
       memory::captureMessage(cid.c_str(), "assistant", orch::MsgKind::Message, o.spokenText, "",
-                             withTurnTag("via:telegram"));
+                             sentRowTag(cid, cur));
     }
     return o.delivered;
   }
@@ -899,7 +910,7 @@ bool sendToChat(const String& chatId, const String& text, bool asVoice, std::str
     // reply.telegram output was invisible to history - capture it (to the TARGET
     // chat, so a cross-chat send lands in the right conversation).
     memory::captureMessage(cid.c_str(), "assistant", orch::MsgKind::Message, text, "",
-                           withTurnTag("via:telegram"));
+                           sentRowTag(cid, cur));
   }
   return sent;
 }

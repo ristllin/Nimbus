@@ -10,6 +10,7 @@
 
 #include "../../test/support/scripted_provider/scripted_provider.h"
 #include "engine2_route.h"
+#include "tg_inbound.h"   // fetchTgPhoto (E2-ALB1)
 #include "test_util.h"
 
 namespace sp = harness_test::scripted;
@@ -193,6 +194,67 @@ void casePaused(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-ALB1 (list item 24): a picture the instance refused (over 512 KB, no picture by its bytes, an animated GIF, past
+// the message's 2 MB) sends its line only. The line says that the picture was not shown, why, and what the person can do,
+// and no image part goes with it. Red before: "(not read: too large)", from which gpt-5.6-luna named a number after 11 rounds.
+void caseRefused(ndtest::Ctx& c) {
+  std::printf("  (d) a refused picture says it was not shown\n");
+  const std::string dir = ndtest::scratchDir("e2alb1refused");
+  Instance in(dir);
+  c.eq(in.start(), "", "the host starts");
+  const std::string jpeg("\xFF\xD8\xFF\xE0", 4);
+  std::string big = jpeg, odd = "%PDF-1.7", anim("GIF89a\x21\xF9\x04", 9);
+  big.resize(512 * 1024 + 1, 'b');
+  odd.resize(900, 'o');
+  anim += std::string(6, '\0') + std::string("\x21\xF9\x04", 3);
+  const std::string kb = std::to_string(nimbus::orch::kImagePartBytes / 1024);
+  const std::pair<std::string, std::string> cases[] = {{big, "is over " + kb + " KB, the most the device takes"},
+                                                       {odd, "is no JPEG, PNG, WebP or GIF"},
+                                                       {anim, "is an animated GIF"}};
+  for (const auto& k : cases) {
+    nimbusd::PhotoIn p;
+    p.bytes = std::make_shared<const std::string>(k.first);
+    in.model.push(sp::say("I did not see it."));
+    in.route.say(nimbusd::kWebChatId, "which number?", {p});
+    const std::string body = in.model.last().body;
+    c.ok(has(body, "(not shown to you: this picture " + k.second + ". The person can send "), "its line: " + k.second);
+    c.ok(!has(body, "(not read: ") && !has(body, "\"type\":\"image\""), "...no older words, no image part");
+  }
+  // Over the limit by Telegram's own size: refused before any byte came (tg_inbound.h fetchTgPhoto over the daemon's
+  // fetch). Red before: "(could not be fetched: too large)".
+  {
+    nimbus::tg::Attachment a;
+    a.kind = nimbus::tg::Attachment::Kind::Photo;
+    a.fileId = "f1";
+    nimbusd::TgInboundIo io;
+    io.fetchFile = [](const std::string&, std::string&, std::string& err) {
+      err = nimbus::orch::kMediaTooLarge;
+      return false;
+    };
+    in.model.push(sp::say("I did not see it."));
+    in.route.say(nimbusd::kWebChatId, "which number?", {nimbusd::fetchTgPhoto(a, io)});
+    const std::string body = in.model.last().body;
+    c.ok(has(body, "(not shown to you: this picture is over " + kb + " KB, the most the device takes. The person can send it as a photo, "
+                   "not as a file, or a smaller one)"), "a picture refused before its download says the same");
+    c.ok(!has(body, "could not be fetched"), "...and not the older words");
+  }
+  // Five of 512 KB: the fifth is past the message's 2 MB, the other four are shown.
+  std::vector<nimbusd::PhotoIn> five;
+  for (int i = 0; i < 5; ++i) {
+    std::string b = jpeg;
+    b.resize(512 * 1024, char('1' + i));
+    nimbusd::PhotoIn p;
+    p.bytes = std::make_shared<const std::string>(b);
+    five.push_back(p);
+  }
+  in.model.push(sp::say("Four of five."));
+  in.route.say(nimbusd::kWebChatId, "five", five);
+  c.eqi((long)countOf(in.model.last().body, "this picture is past the 2 MB one message can show"), 1,
+        "the fifth of an album says it did not fit");
+  in.host.reset();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -204,6 +266,7 @@ int main() {
   caseRoutes(c);
   caseHeld(c);
   casePaused(c);
+  caseRefused(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

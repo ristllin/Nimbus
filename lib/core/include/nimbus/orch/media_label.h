@@ -51,6 +51,8 @@ enum class MediaClass : uint8_t {
                  // image.look); its turn rewrites the row before it is ever history
   Seen,          // the head saw the photo itself in its turn and wrote no note
   Noted,         // the head saw it and wrote its own note (image.note): `detail`
+  NotShown,      // engine 2 (lane E2-ALB1): a picture that did not reach the head: `detail` says so, why, and
+                 // what the person can do (tx::photoNotShown); engine 1 writes NotRead or FetchFailed
   Count,         // sentinel: the class test walks every value below it
 };
 

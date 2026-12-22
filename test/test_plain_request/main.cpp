@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <new>
 #include <random>
@@ -39,6 +40,7 @@
 
 #include "nimbus/harness/plain/request.h"
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/orch/action_rules.h"   // the settings the owner changes by chat (E2-ALB1)
 #include "nimbus/orch/tool_groups.h"
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/tx/migrate.h"   // importNote (E2-FIX5)
@@ -104,6 +106,7 @@ Principal principalOf(Who w) {
 struct Rig {
   ToolRegistry reg;
   bool shortHost;
+  bool wakeup = false;   // an unattended turn: no setting may be changed in it (orch_unattended_policy.cpp)
   explicit Rig(bool shortHost_) : shortHost(shortHost_) {
     for (const td::ToolDecl& d : td::kTools) {
       if (std::string(d.name) == "more") continue;
@@ -121,6 +124,7 @@ struct Rig {
     reg.setAccessResolver([this](const std::string& name, JsonObjectConst, const Principal& who) {
       if (who.role == Role::Guest && reg.classOf(name).effect == EffectClass::Effect)
         return ToolRegistry::Verdict::deny("guest");
+      if ((!who.owner || wakeup) && name == "device.control") return ToolRegistry::Verdict::deny("owner");   // orch_action_rules.cpp
       return ToolRegistry::Verdict::allow();
     });
   }
@@ -1008,11 +1012,61 @@ static void test_the_tools_index_names_every_group_with_its_words_and_skills_fit
     const std::string idx = c.sys.core.substr(at);
     auto has = [](const std::string& t, const char* w) { return t.find(w) != std::string::npos; };
     TEST_ASSERT_TRUE_MESSAGE(has(idx, "\nskills: save, list and delete skills"), idx.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(has(idx, "\ndevice: device state, settings such as volume"), idx.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(idx, "\ndevice: state, log, health, self test, updates; settings: "), idx.c_str());
     TEST_ASSERT_TRUE_MESSAGE(has(idx, "\ndocs: "), idx.c_str());
     TEST_ASSERT_FALSE_MESSAGE(has(idx, "also behind more"), idx.c_str());
-    TEST_ASSERT_TRUE(idx.size() - std::strlen(agent::plain::texts::core::kToolsIndex) - 1 <= kToolsIndexMax);
+    // E2-ALB1: what a tool adds to its group's words is not taken from the other groups' room.
+    const size_t added = std::strlen(agent::plain::texts::core::kDeviceWordsOwner);
+    TEST_ASSERT_TRUE(idx.size() - std::strlen(agent::plain::texts::core::kToolsIndex) - 1 <= kToolsIndexMax + added);
   }
+}
+
+// Lane E2-ALB1 (E2-BRD610: "which settings can you change?" was answered 6 of 6 times without the cache lifetime, the
+// photos in view and the suggestions): the device group's line names every kind of setting the owner may change by chat.
+// Walked from the action rules' own table: a new device.config row with no word here fails, whatever its kind.
+static void test_the_device_line_names_every_kind_of_setting_the_owner_changes_by_chat() {
+  const std::map<std::string, const char*> word = {
+      {"ledBrightness", "light"}, {"posture", "light"}, {"theme", "light"}, {"attnHoldMs", "light"}, {"brightOvr", "light"},
+      {"sfxVol", "sound"}, {"sfxLvlN", "sound"}, {"sfxLvlO", "sound"}, {"sfxTheme", "sound"},
+      {"ttsVoice", "voice"}, {"ttsProv", "voice"}, {"ttsOn", "voice"}, {"sttProv", "voice"},
+      {"profile", "battery"}, {"sleepOvr", "battery"}, {"devName", "name"}, {"priority", "models"},
+      {"cacheMin", "cache lifetime"}, {"photosInView", "photos in view"}, {"suggest", "suggestions"},
+      {"dailyWarn", "spending"}, {"monthWarn", "spending"}, {"dailyCap", "spending"}, {"spendCeil", "spending"}};
+  Rig rig(false);
+  const auto lineFor = [&](Who w) {
+    const Composed c = compose(lumiState(rig, w)->facts);
+    const size_t at = c.sys.core.find("\ndevice: ");
+    return at == std::string::npos ? std::string() : c.sys.core.substr(at + 1, c.sys.core.find('\n', at + 1) - at - 1);
+  };
+  const std::string line = lineFor(Who::Owner);
+  const size_t from = line.find("; settings: ");
+  TEST_ASSERT_TRUE_MESSAGE(from != std::string::npos, line.c_str());
+  const std::string settings = ", " + line.substr(from + std::strlen("; settings: ")) + ", ";
+  size_t n = 0, walked = 0;
+  const nimbus::orch::ActionRuleRow* rows = nimbus::orch::actionRuleTable(n);
+  const std::string prefix = "device.config.";
+  std::set<std::string> used;
+  for (size_t i = 0; i < n; ++i) {
+    const std::string key = rows[i].key;
+    if (key.rfind(prefix, 0) != 0) continue;
+    ++walked;
+    const auto w = word.find(key.substr(prefix.size()));
+    TEST_ASSERT_TRUE_MESSAGE(w != word.end(), (key + ": a setting the device line does not account for (texts.h kDeviceWordsOwner)").c_str());
+    TEST_ASSERT_TRUE_MESSAGE(settings.find(std::string(", ") + w->second + ", ") != std::string::npos,
+                             (key + " is a kind of setting the line does not name: " + line).c_str());
+    used.insert(w->second);
+  }
+  TEST_ASSERT_EQUAL(word.size(), walked);
+  TEST_ASSERT_NOT_NULL(nimbus::orch::actionRuleRow("device.orch_model"));   // the main model: "models"
+  size_t named = 0;   // and it names nothing that no row lets him change
+  for (size_t at = settings.find(", "); at + 2 < settings.size(); at = settings.find(", ", at + 2)) ++named;
+  TEST_ASSERT_EQUAL_MESSAGE(used.size(), named, line.c_str());
+  // A turn of his that may not call the tool reads the same line: it is part of the cached start.
+  rig.wakeup = true;
+  TEST_ASSERT_EQUAL_STRING(line.c_str(), lineFor(Who::Owner).c_str());
+  rig.wakeup = false;
+  // Nobody else changes a setting: his line names none.
+  for (Who w : {Who::Member, Who::Guest}) TEST_ASSERT_TRUE_MESSAGE(lineFor(w).find("settings") == std::string::npos, lineFor(w).c_str());
 }
 
 // E2-BFIX4 (bench 24 Nov, defect 4): "Set a wake-up for 2 minutes with the message: bench wake-up check" became a
@@ -1264,6 +1318,7 @@ int main(int, char**) {
   RUN_TEST(test_same_facts_same_bytes);
   RUN_TEST(test_a_clock_in_the_core_would_be_caught);
   RUN_TEST(test_the_tools_index_names_every_group_with_its_words_and_skills_fits);
+  RUN_TEST(test_the_device_line_names_every_kind_of_setting_the_owner_changes_by_chat);
   RUN_TEST(test_the_schedule_description_tells_a_reminder_from_a_wakeup_as_the_handler_runs_them);
   RUN_TEST(test_golden_records_every_role_and_host);
   return UNITY_END();

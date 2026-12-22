@@ -350,7 +350,7 @@ std::string toolsIndex(const ToolRegistry& reg, const Principal& who) {
   return fitLines(lines, names, kAlsoBehind, kToolsIndexMax);
 }
 
-std::string groupsIndex(const ToolRegistry& reg, const Principal& who, const char* (*words)(const char* group)) {
+std::string groupsIndex(const ToolRegistry& reg, const Principal& who, const char* (*words)(const char* group), size_t room) {
   const std::vector<ToolRegistry::Spec> specs = reg.toolSpecs();
   std::vector<std::string> lines, names;
   for (const ToolGroup& g : kGroups) {
@@ -371,7 +371,7 @@ std::string groupsIndex(const ToolRegistry& reg, const Principal& who, const cha
     lines.push_back(line);
     names.push_back(g.name);
   }
-  return fitLines(lines, names, kAlsoBehind, kToolsIndexMax);
+  return fitLines(lines, names, kAlsoBehind, room);
 }
 
 // ---- more ---------------------------------------------------------------------------------

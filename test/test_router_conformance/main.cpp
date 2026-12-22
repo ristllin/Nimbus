@@ -679,8 +679,10 @@ void test_a_routed_request_over_its_real_bytes_stubs_the_oldest_photos_first() {
     }
     TEST_ASSERT_EQUAL_MESSAGE(0, (int)here, r.name.c_str());
     if (!r.routed) continue;
-    TEST_ASSERT_EQUAL(2, (int)p.lines.size());
+    TEST_ASSERT_EQUAL(4, (int)p.lines.size());   // the two photo lines, then a label before each photo that rides (E2-ALB1)
     TEST_ASSERT_EQUAL(2, (int)stubs.size());
+    TEST_ASSERT_EQUAL_STRING("[photo 1 of 1]", p.lines[2].c_str());
+    TEST_ASSERT_EQUAL_STRING("[photo 1 of 1]", p.lines[3].c_str());
     TEST_ASSERT_TRUE_MESSAGE(stubs[0].find("p00000001") != std::string::npos, stubs[0].c_str());
     TEST_ASSERT_TRUE_MESSAGE(stubs[1].find("p00000002") != std::string::npos, stubs[1].c_str());
     TEST_ASSERT_TRUE_MESSAGE(stubs[0].find("a boat at the dock") != std::string::npos, stubs[0].c_str());

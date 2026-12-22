@@ -727,6 +727,7 @@ struct Scan {
     hit.t = r.t;
     hit.hourOnly = true;
     hit.source = r.role == RowRole::Owner ? HitSource::OldPerson : HitSource::OldAssistant;
+    hit.held = r.held;
     hit.outside = r.role == RowRole::Assistant || r.photo || ownerOutside(r);   // its class is not known: fail closed
     match(oldRanked, oldOrder--, r.text, std::move(hit));
   }
@@ -1087,6 +1088,15 @@ Status scanWindow(Scan& scan, const Pos& from) {
   return Status::success();
 }
 
+// Lane E2-ALB1 (review U6): a message sent here from another conversation is a day row and, once imported, an item of the
+// transcript with the row's hour and words. It is shown and counted once, as the item: that ranks before its row.
+bool importedSent(const Ranked& taken, const SearchHit& row) {
+  if (!row.held || row.source != HitSource::OldAssistant) return false;
+  for (const auto& e : taken.top)
+    if (e.second.source == HitSource::Assistant && e.second.t / 3600 == row.t / 3600 && e.second.excerpt == row.excerpt) return true;
+  return false;
+}
+
 // Both parts' matches as one ranking: by rank, the transcript before the old rows among equals (it is
 // newer), each part in its own order.
 void merge(Ranked& t, Ranked& o, Ranked& into) {
@@ -1099,7 +1109,8 @@ void merge(Ranked& t, Ranked& o, Ranked& into) {
   while (i < t.top.size() || j < o.top.size()) {
     const bool takeT = j >= o.top.size() || (i < t.top.size() && t.top[i].second.rank >= o.top[j].second.rank);
     auto& e = takeT ? t.top[i++] : o.top[j++];
-    if (into.top.size() < into.keep) into.top.push_back(std::move(e));
+    if (importedSent(into, e.second)) --into.matches;   // a day row only
+    else if (into.top.size() < into.keep) into.top.push_back(std::move(e));
     else span(e.second.t, into.restFrom, into.restTo);
   }
 }

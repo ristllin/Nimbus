@@ -25,6 +25,7 @@
 // of the model-text catalog, PRD section 4).
 namespace nimbus {
 namespace orch {
+enum class PhotoRefusal : uint8_t;   // turn_images.h
 namespace tx {
 
 // Lane E2-FIX5: the tools a model-facing text may name. A stub, an omission line or an import note
@@ -208,6 +209,10 @@ Status photoStub(const std::string& ref8, const std::string& when, const std::st
 // OverLimit (lane E2-REP4): past the model row's photo count, formats or size: '...: <note>; over the
 // model limit]'.
 enum class PhotoAbsent : uint8_t { Blind = 0, Refused = 1, OverLimit = 2 };
+// Lane E2-ALB1: what a refused picture's label says (MediaLabel::detail of MediaClass::NotShown): that it was not
+// shown, why (with the limit's own figure), and what the person can do. "" for None. `picture` false: a file nobody knows
+// to be a picture (only ever TooLarge).
+std::string photoNotShown(PhotoRefusal why, bool picture = true);
 Status photoAbsentLine(const std::string& ref8, const std::string& when, const std::string& note, PhotoAbsent why,
                        std::string& out);
 

@@ -589,6 +589,17 @@ struct Builder {
     out.lines.push_back(std::move(s));
     return (uint32_t)(out.lines.size() - 1);
   }
+  // Lane E2-ALB1: the line "[photo <ref> <k> of <n>]" of a picture's label, without what is empty or not known; kNoLabel
+  // when neither is.
+  __attribute__((noinline)) uint32_t pictureLabel(const std::string& ref, const PhotoFact* f) {
+    std::string s = tx::kPhotoLabel + ref;
+    const std::string place = kOfN(f);
+    if (ref.empty() && place.empty()) return kNoLabel;
+    if (!ref.empty() && !place.empty()) s += ' ';
+    s += place;
+    s += ']';
+    return line(std::move(s));
+  }
   uint32_t id(const std::string& wid) {
     out.ids.push_back(wid);
     return (uint32_t)(out.ids.size() - 1);
@@ -930,6 +941,29 @@ void photosInFront(Builder& b) {
   }
 }
 
+// Lane E2-ALB1: "[photo <k> of <n>]" directly before each photo a message carries, as bytes or by file id (a photo sent
+// as its line names its place in that line). It runs once every piece is placed and shed, so no label stands without
+// its picture. A photo whose place is not known (a message whose tags are not trusted) gets none, as its line says none.
+void labelPhotos(Builder& b) {
+  if (b.out.photos.empty()) return;
+  std::vector<Piece> pieces;
+  for (Piece& p : b.out.pieces) {
+    const uint32_t line = p.kind == PieceKind::Photo ? b.pictureLabel(std::string(), pieceFact(b, p)) : kNoLabel;
+    if (line != kNoLabel) {
+      Piece label;   // PieceKind::Line
+      label.item = p.item;
+      label.turn = p.turn;
+      label.src = Src::Line;
+      label.line = line;
+      label.flags = p.flags & kOpens;   // a message with no text opens with its first label
+      p.flags &= (uint8_t)~kOpens;
+      pieces.push_back(label);
+    }
+    pieces.push_back(p);
+  }
+  b.out.pieces.swap(pieces);
+}
+
 // The message's photos, then (E2-P1) the place of its "attached here" line when one rides: E2-P2 (ruling 197 item 3)
 // only for a message of more than one item whose tags can be trusted.
 void photoPieces(Builder& b, const tx::Item& u, uint32_t idx, bool first) {
@@ -1020,6 +1054,7 @@ bool attachViewed(Builder& b, const std::string& ref, uint32_t idx, Piece& p) {
   ++b.viewsAttached;
   b.viewBytesAttached += px.fileId.empty() ? px.len : 0;
   p.photo = b.photo(px, ref, b.shared(ref) ? nullptr : b.viewFact(ref));   // E2-P2: none for a shared ref
+  b.out.photos[p.photo].label = b.pictureLabel(ref, b.viewFact(ref));   // E2-ALB1
   p.flags |= kViewed;
   return true;
 }
@@ -1729,6 +1764,7 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
     if (in.items->get(idx, it).ok()) itemPieces(b, it, (uint32_t)idx, f.rows[idx]);
   fitRealBytes(b);
   photosInFront(b);   // E2-P1: after the shedding, so the lines name what rides
+  labelPhotos(b);     // E2-ALB1: after every step that places, sheds or removes a piece
   for (const auto& a : b.aboveLines)   // E2-Z47 claim 16: a photo shed for real bytes is not attached above
     if (std::find(b.shed.begin(), b.shed.end(), a.first) != b.shed.end())
       out.lines[a.second.second] = a.second.first;   // the line it becomes (viewedPhotoContent)

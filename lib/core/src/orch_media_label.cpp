@@ -159,6 +159,10 @@ namespace {
 // `detail`, or `fallback` when it is empty.
 std::string orElse(const std::string& detail, const char* fallback) { return detail.empty() ? fallback : detail; }
 
+std::string notedSuffix(const MediaLabel& l) {
+  return l.detail.empty() ? std::string(kSeenSuffix) : " (seen; note: " + capped(l.detail) + ")";
+}
+
 std::string transcribedSuffix(const MediaLabel& l) {
   std::string out = " (transcribed";
   if (!l.by.empty()) out += " by " + l.by;
@@ -189,7 +193,9 @@ std::string mediaSuffix(const MediaLabel& l) {
     case MediaClass::Seen:
       return kSeenSuffix;
     case MediaClass::Noted:
-      return l.detail.empty() ? std::string(kSeenSuffix) : " (seen; note: " + capped(l.detail) + ")";
+      return notedSuffix(l);
+    case MediaClass::NotShown:
+      return " (" + l.detail + ")";
     case MediaClass::Count:
       break;
   }

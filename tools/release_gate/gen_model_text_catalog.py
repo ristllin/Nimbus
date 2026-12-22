@@ -302,12 +302,16 @@ E2_TEXTS = "lib/harness/include/nimbus/harness/plain/texts.h"
 E2_CLASSES = ("core", "device_notes", "stubs", "tool_results", "probe", "summarizer", "tool_descriptions")
 E2_CEILINGS = {
     # Ruling 144 (E2-Z59): 3,104 B so the measured kOlderDays wording stays beside the "[no words]" placeholder.
-    "core": 3104,
+    # Rulings 500 and 501 (lane E2-ALB1, 22 Dec 2026): 3,204 B, the class's size with PC-0702 (every kind of setting
+    # named in the device group's line, and a hosted instance's own words for it).
+    "core": 3204,
     # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
     # Ruling 139 item 4: up to 2,240 B for the truth line (lane E2-Z43: "only this was done this turn: ", "; and ",
     # " more"; 2,144 B used).
-    "device_notes": 2336,
-    "stubs": 512,
+    # Rulings 500 and 501 (lane E2-ALB1, 22 Dec 2026): both moved by exactly the words added: PC-0701, one import line
+    # (37 B); PC-0700, the label before each picture (7 B) and the refused picture's line (340 B).
+    "device_notes": 2372,
+    "stubs": 855,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).
     # Ruling 117: 7,168 B from lane E2-SRCH on, for search's and view's own result and error lines only

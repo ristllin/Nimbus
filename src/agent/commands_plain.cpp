@@ -21,7 +21,7 @@
 #include "connectors.h"             // /mcp (CUM-33, engine 1's approval; E2-P-CONN1)
 #include "files_subsystem.h"        // /fetch (W18)
 #include "loops_subsystem.h"        // /loops, /loop
-#include "memory_subsystem.h"       // captureMessage - a budget change's copy for the web chat
+#include "device_notice.h"          // recordRow - a budget change's copy for the web chat
 #include "nimbus/harness/plain/chat_commands.h"
 #include "nimbus/orch/command.h"
 #include "nimbus/orch/media.h"      // validMusicName
@@ -214,8 +214,7 @@ String spending(const nimbus::orch::Command& cmd, const String& chatId, bool own
     facts.voiceNote = telegram::turnIsVoiceNote();
   }
   const budget::Reply r = budget::handle(cmd.verb, cmd.args, chatId, owner, facts);
-  if (!r.mirror.empty() && chatId != "web")
-    memory::captureMessage("web", "assistant", nimbus::orch::MsgKind::Message, String(r.mirror.c_str()), "", "ev:budget");
+  if (!r.mirror.empty() && chatId != "web") notice::recordRow("web", String(r.mirror.c_str()), "ev:budget");   // E2-ALB1
   return String(r.text.c_str());
 }
 

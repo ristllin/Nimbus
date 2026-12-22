@@ -69,14 +69,23 @@ DayRow dayRowOf(const EpisodicMessage& m) {
   r.role = roleOf(m);
   if (hasTag(m.tags, "ev:ntc")) r.role = RowRole::Other;   // E2-NTC1: a device notice's row is no one's words (the note is)
   r.photo = m.kind == MsgKind::Image;
-  r.media = r.photo || m.kind == MsgKind::File || m.kind == MsgKind::Audio;
-  r.ours = hasTag(m.tags, "e2");
+  r.media = r.role == RowRole::Owner && m.kind != MsgKind::Message;
+  // Telegram's rows ("sent:<epoch>" first) are left out: that note is served again until its turn ran, and it may be a forward.
+  r.spoken = r.media && m.kind == MsgKind::Audio && !m.text.empty() && m.tags.compare(0, 5, "sent:") != 0;
+  r.ours = hasTag(m.tags, kStoredTag);
+  r.held = !r.ours && hasTag(m.tags, kHeldTag);
   // harness conversation.h kClearBoundaryTag. E2-Z15 item 3: only the earlier engine's own /clear rows bound its
   // rows for engine 2's search and view (E2-CFIX2); engine 2's row (tagged e2) draws the web divider and stops
   // engine 1's history and a sub-agent's brief, which read the tags themselves.
   r.clearBoundary = !r.ours && hasTag(m.tags, "ev:clear");
   r.text = m.text;
   return r;
+}
+
+std::string engine2RowTags(const std::string& role, const std::string& tags) {
+  const bool person = role == "user";
+  if ((!person && role != "assistant") || hasTag(tags, kStoredTag) || hasTag(tags, kHeldTag)) return tags;
+  return tags + (tags.empty() ? "" : ",") + (person ? kHeldTag : kStoredTag);
 }
 
 OldFold oldFoldOf(const ChatFold& f) {
@@ -189,11 +198,57 @@ std::string nextCursor(const EpiQueryInfo& info, uint64_t newest) {
 }  // namespace
 
 // Lane E2-Z46: a photo row the photo intake wrote without "e2" (before the turn ran) is engine 2's when the next row
-// of the chat that is not such a photo row is engine 2's (its answer, its stored message). An earlier-engine photo
-// is followed by that engine's own untagged rows, a held message by its untagged text row.
-bool EpisodicRowSource::untaggedMedia(const DayRow& r) { return r.media && !r.ours && r.role == RowRole::Owner; }
+// of the chat that is not such a row is engine 2's (its answer, its stored message). An earlier-engine photo is
+// followed by that engine's own untagged rows, a held message by its held (before E2-ALB1: untagged) text row.
+// E2-ALB1: a file's and a voice note's row alike. Of a held message the photo rows are imported with it; a file's label
+// is in the message's own row already. What he spoke into the microphone is too, but only once its turn ran: that row is
+// stored when he speaks and its message waits in memory (src/main.cpp sendTurn), so it is held until markSpoken finds
+// that message, and comes in once when there is none.
+bool EpisodicRowSource::undecidedMedia(const DayRow& r) { return r.media && !r.ours; }
 
-bool EpisodicRowSource::followerOurs(uint64_t id) {
+void EpisodicRowSource::decide(DayRow& r, const Decider& by) {
+  r.ours = !r.spoken && (by.ours || (by.held && !r.photo));
+  r.held = !r.ours && (r.held || by.ours || by.held);
+}
+
+namespace {
+
+// The microphone's message is cut at 4,000 B with "[re: <session>] " before it: the bytes compared end below that.
+constexpr size_t kSpokenCompare = 3900;
+
+// `message` holds a voice note's words on lines of their own: alone, after "[re: <session>] ", or as one message of a
+// turn that has more (orch_msg_batch.cpp render). A later message that only contains them ("ok") is another message.
+bool holdsSpoken(const std::string& message, const std::string& words) {
+  const size_t n = std::min(words.size(), kSpokenCompare);
+  for (size_t at = 0; (at = message.find(words.data(), at, n)) != std::string::npos; ++at) {
+    const size_t end = at + n;
+    const bool starts = at == 0 || message[at - 1] == '\n' || (at > 1 && message[at - 2] == ']');
+    if (starts && (n < words.size() || end == message.size() || message[end] == '\n')) return true;
+  }
+  return false;
+}
+
+// `r` is the person's message that has the words of the voice note's row `note`.
+bool messageOf(const DayRow& note, const DayRow& r) {
+  return r.role == RowRole::Owner && !r.media && holdsSpoken(r.text, note.text);
+}
+
+}  // namespace
+
+void EpisodicRowSource::markSpoken(std::vector<DayRow>& out) {
+  for (size_t i = 0; i < out.size(); ++i) {
+    DayRow& note = out[i];
+    if (!note.spoken || !note.held) continue;
+    size_t j = i + 1;
+    while (j < out.size() && !messageOf(note, out[j])) ++j;
+    Decider by;
+    if (j == out.size() && !followerOf(out.back().id, &note, by)) continue;
+    note.ours = true;
+    note.held = false;
+  }
+}
+
+bool EpisodicRowSource::followerOf(uint64_t id, const DayRow* note, Decider& by) {
   std::string cursor = rowIdString(id);
   for (uint32_t n = 0; n < kFollowQueries; ++n) {
     EpiQueryInfo info;
@@ -204,7 +259,9 @@ bool EpisodicRowSource::followerOurs(uint64_t id) {
       const DayRow r = dayRowOf(m);
       if (r.id <= last) continue;
       last = r.id;
-      if (!untaggedMedia(r)) return r.ours;
+      if (note ? !messageOf(*note, r) : undecidedMedia(r)) continue;
+      by = Decider{r.ours, r.held};
+      return true;
     }
     if (rows.empty() || !info.newerExists || last == id) return false;
     cursor = info.nextAfter.empty() || info.cursorStale ? rowIdString(last) : info.nextAfter;
@@ -213,13 +270,15 @@ bool EpisodicRowSource::followerOurs(uint64_t id) {
   return false;
 }
 
-void EpisodicRowSource::markEngine2Media(std::vector<DayRow>& out) {
+void EpisodicRowSource::markMedia(std::vector<DayRow>& out) {
   if (out.empty()) return;
-  bool follow = untaggedMedia(out.back()) && followerOurs(out.back().id);
+  Decider by;
+  if (undecidedMedia(out.back())) (void)followerOf(out.back().id, nullptr, by);
   for (size_t i = out.size(); i-- > 0;) {
-    if (untaggedMedia(out[i])) out[i].ours = follow;
-    else follow = out[i].ours;
+    if (undecidedMedia(out[i])) decide(out[i], by);
+    else by = Decider{out[i].ours, out[i].held};
   }
+  markSpoken(out);
 }
 
 Status EpisodicRowSource::read(uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out, bool& end) {
@@ -233,7 +292,7 @@ Status EpisodicRowSource::read(uint64_t after, uint64_t upTo, size_t max, std::v
   std::string cursor = goesOn ? resume_ : rowIdString(after);
   for (uint32_t n = 0; n < kMaxQueriesPerRead && !end && out.size() < max; ++n) cursor = page(cursor, after, upTo, max, out, end);
   if (!end && out.empty()) return Status::fail(Err::Io, "tx::EpisodicRowSource::read");
-  markEngine2Media(out);   // lane E2-Z46
+  markMedia(out);   // lane E2-Z46
   lastServed_ = newestOf(out, after);
   resume_ = end ? std::string() : cursor;
   return Status::success();
@@ -276,16 +335,16 @@ void EpisodicRowSource::markGap(const EpiQueryInfo& info, const std::vector<Epis
 
 Status EpisodicRowSource::newest(uint64_t& id) {
   id = 0;
-  // Lane E2-Z48: a trailing run of untagged owner media rows has no deciding row after it yet (the photo turn's own
+  // Lane E2-Z48: a trailing run of a person's media rows has no deciding row after it yet (the photo turn's own
   // intake, before its "e2" row): the newest row accounted for stays below it, so the next start decides those rows.
-  // Lane E2-Z56: only once engine 2 has run in this chat (a row below the run is engine 2's, tagged "e2"): a store
+  // Lane E2-Z56: only once engine 2 has run in this chat (a row here is engine 2's, by either of its tags): a store
   // the earlier engine left, ending in a photo it never answered, has none, and its first import takes the photo.
-  std::map<uint64_t, bool> seen;   // id -> an untagged owner media row
+  std::map<uint64_t, bool> seen;   // id -> an undecided media row
   bool engine2Ran = false;
   const auto note = [&seen, &engine2Ran](const EpisodicMessage& m) {
     const DayRow r = dayRowOf(m);
-    seen[r.id] = untaggedMedia(r);
-    engine2Ran = engine2Ran || r.ours;
+    seen[r.id] = undecidedMedia(r);
+    engine2Ran = engine2Ran || r.ours || r.held;
   };
   // The store's newest-first page is a starting point only: after a restart its RAM ring is in
   // arrival order, not id order (rows stored before the clock was set come back out of place), so

@@ -6874,7 +6874,7 @@ static void test_e2z63_r2_items_given_up_get_their_own_true_line() {
 
 // Lane E2-SML2: the storage line after a fail-over the person is not told of (a passing fault in any chat, every
 // fail-over in a member's or a group's): the blank line took the turn's one slot and the loss was never said. A
-// fail-over that is told keeps the slot, as before; nothing else is sent when nothing was lost.
+// fail-over that is told comes first in the same message (E2-ALB1); nothing else is sent when nothing was lost.
 static void test_sml2_a_storage_loss_is_told_after_a_silent_fail_over() {
   struct Case {
     const char* name;
@@ -6904,7 +6904,7 @@ static void test_sml2_a_storage_loss_is_told_after_a_silent_fail_over() {
       const size_t before = dev.sent.size();
       TEST_ASSERT_TRUE_MESSAGE(dev.say("the code is ALDER-99").ok(), what.c_str());
       TEST_ASSERT_EQUAL_MESSAGE(1, sentWith(dev.sent, "Noted."), what.c_str());
-      TEST_ASSERT_EQUAL_MESSAGE(lost && c.silent ? 1 : 0, sentWith(dev.sent, plain::storageLostLine()), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(lost ? 1 : 0, sentWith(dev.sent, plain::storageLostLine()), what.c_str());
       TEST_ASSERT_EQUAL_MESSAGE(1 + (lost || !c.silent), (int)(dev.sent.size() - before), what.c_str());
       for (const std::string& s : dev.sent) TEST_ASSERT_TRUE_MESSAGE(s != std::string(c.chat) + "|", what.c_str());
       // The log's form still says which head answered, then the loss.
@@ -8277,6 +8277,77 @@ static void test_fix610_a_fail_over_is_kept_as_it_was_told() {
     }
 }
 
+// Lane E2-ALB1 part 3 (recheck-fix610.md R5): a fail-over nobody is told of (a passing fault in any chat, every one in a
+// chat that is not the owner's) held the turn's one status line with no words, so what storage gave up in the same turn
+// was not told: the person got the reply and nothing else. Each kind of fail-over, with and without a loss; the line that
+// is told keeps coming first, and what the log keeps of the switch stays before the storage line. `checked` (E2-LAT2 sends
+// the reply, asks its check, then sends the one status line): the check's own line is in that same message.
+struct LossCase {
+  bool owner;
+  int status;   // 0: the head answers, no fail-over
+  bool lost;
+  bool checked;   // the check of the reply finds nothing saved behind it (the fall-back head's replies are checked)
+  bool told() const { return owner && status == 400; }   // the one fail-over with a line of its own
+  bool line() const { return lost || checked || told(); }
+  std::string name() const {
+    return std::string(owner ? "the owner's chat" : "a member's chat") + ", HTTP " + std::to_string(status) + (lost ? ", a loss" : ", no loss") +
+           (checked ? ", checked" : "");
+  }
+};
+const char kKeptReply[] = "Noted: I keep the code.";
+// Returns how many messages had gone out when the check was asked.
+static size_t lossTurn(Device& dev, const LossCase& k) {
+  dev.role = k.owner ? nimbus::orch::Role::Admin : nimbus::orch::Role::User;
+  dev.parkHead = true;
+  nimbus::orch::providerPark().clear();
+  plain::accountChecks().clear();
+  dev.provider = "openai";
+  dev.fallbacks = {{"anthropic", "claude-haiku-5-5"}};
+  const std::shared_ptr<size_t> out = std::make_shared<size_t>(0);
+  if (k.checked)
+    dev.moreDeps = [&dev, out](plain::ChatBindingDeps& d) {
+      d.truthProbe = [&dev, out](const nimbus::orch::truth::ProbeRequest&) {
+        *out = dev.sent.size();
+        return nimbus::orch::truth::ProbeResult{nimbus::orch::truth::Verdict::Yes, 10};
+      };
+    };
+  TEST_ASSERT_TRUE(dev.boot("gpt-5.6-luna", k.owner ? "1001" : "2002").ok());
+  dev.model.push(sp::say("Hello."));
+  TEST_ASSERT_TRUE(dev.say("hi").ok());
+  if (k.lost) dev.card.refuseWith = "ALDER-99";   // the card refuses only this turn's message, every time: it is given up
+  answerByHost(dev, {{"api.openai.com", k.status ? sp::httpError(k.status, hostileBody("invalid_request_error")) : sp::say(kKeptReply)},
+                     {"api.anthropic.com", sp::say(kKeptReply)}});
+  dev.sent.clear();
+  TEST_ASSERT_TRUE_MESSAGE(dev.say("the code is ALDER-99, keep that").ok(), k.name().c_str());
+  return *out;
+}
+static void checkLossTurn(const Device& dev, const LossCase& k) {
+  const std::string what = k.name(), stored = plain::texts::device_notes::kStorageLostLine, model = "claude-haiku-5-5";
+  TEST_ASSERT_EQUAL_MESSAGE(1, sentWith(dev.sent, kKeptReply), what.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.sent.front(), kKeptReply), what.c_str());   // the reply first, then one message at most
+  TEST_ASSERT_EQUAL_MESSAGE(k.lost ? 1 : 0, sentWith(dev.sent, plain::storageLostLine()), what.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(k.checked ? 1 : 0, sentWith(dev.sent, plain::nothingSavedLine()), what.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(k.line() ? 2u : 1u, dev.sent.size(), what.c_str());
+  for (const std::string& s : dev.sent) TEST_ASSERT_FALSE_MESSAGE(s.empty() || s[0] == '\n', what.c_str());
+  if (k.told() && k.lost) TEST_ASSERT_TRUE_MESSAGE(dev.sent.back().find(plain::storageLostLine()) > 0, what.c_str());
+  const std::string& kept = dev.out.statusStored;
+  TEST_ASSERT_EQUAL_MESSAGE(k.status != 0, has(kept, model), (what + ": " + kept).c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(k.lost, has(kept, stored), (what + ": " + kept).c_str());
+  if (k.lost && k.status) TEST_ASSERT_TRUE_MESSAGE(kept.find(model) < kept.find(stored), kept.c_str());
+}
+static void test_alb1_a_silent_fail_over_never_hides_what_storage_lost() {
+  for (const bool owner : {true, false})
+    for (const int status : {0, 400, 529})
+      for (const int way : {0, 1, 2, 3}) {
+        const LossCase k{owner, status, (way & 1) != 0, (way & 2) != 0};
+        if (k.checked && !status) continue;
+        Device dev;
+        TEST_ASSERT_EQUAL_MESSAGE(k.checked ? 1u : 0u, lossTurn(dev, k), k.name().c_str());   // the reply was out by then
+        checkLossTurn(dev, k);
+      }
+  nimbus::orch::providerPark().clear();
+}
+
 // The same for a refusal the park holds: the turn's own line, a re-check refused again (another sentence than the
 // first), a re-check that fails another way (its own line, held until its answer was known).
 static void test_fix610_a_held_heads_lines_are_kept_without_the_providers_words() {
@@ -8463,6 +8534,7 @@ static void runNoticeTests() {
   RUN_TEST(ntc1::test_ntc1_r6_a_quoted_service_reason_is_known_by_the_fact_not_by_a_search);
   RUN_TEST(ntc1::test_fix610_a_failure_line_is_kept_as_it_went_less_the_services_words);
   RUN_TEST(ntc1::test_fix610_a_fail_over_is_kept_as_it_was_told);
+  RUN_TEST(ntc1::test_alb1_a_silent_fail_over_never_hides_what_storage_lost);
   RUN_TEST(ntc1::test_fix610_a_held_heads_lines_are_kept_without_the_providers_words);
   RUN_TEST(ntc1::test_fix610_the_notice_the_owner_still_owes_is_kept_without_the_providers_words);
   RUN_TEST(ntc1::test_fix610_a_receipt_that_quotes_an_outside_result_is_kept_fenced);

@@ -235,7 +235,11 @@ R7_NOINLINE const std::string& textOf(const Render& r, const plan::Piece& pc, co
 R7_NOINLINE void flushViewed(Render& r, uint32_t turn) {
   if (r.viewed.empty()) return;
   openMessage(r, Role::User, turn, false);
-  for (uint16_t ph : r.viewed) imagePart(r, r.p.photos[ph]);
+  for (uint16_t at : r.viewed) {   // each with its label directly before it (lane E2-ALB1)
+    const plan::Photo& ph = r.p.photos[at];
+    if (ph.label != plan::kNoLabel) inputText(r, r.p.lines[ph.label], Over::Refuse);
+    imagePart(r, ph);
+  }
   r.viewed.clear();
 }
 
