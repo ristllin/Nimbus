@@ -71,3 +71,28 @@ inline esp_err_t nvs_get_stats(const char*, nvs_stats_t* st) {
   *st = nvs_stats_t{n.used(), n.available(), n.available(), n.capacity, 1};
   return ESP_OK;
 }
+
+// Walks the stored keys in name order (nvs_entry_find to nvs_release_iterator).
+#define NVS_DEFAULT_PART_NAME "nvs"
+struct nvs_entry_info_t { char namespace_name[16]; char key[16]; nvs_type_t type; };
+struct nvs_opaque_iterator_t { std::map<std::string, devfake::Nvs::Val>::const_iterator at; };
+typedef nvs_opaque_iterator_t* nvs_iterator_t;
+inline void nvs_release_iterator(nvs_iterator_t it) { delete it; }
+inline esp_err_t nvs_entry_find(const char*, const char*, nvs_type_t, nvs_iterator_t* it) {
+  *it = nullptr;
+  if (devfake::nvs().kv.empty()) return ESP_ERR_NVS_NOT_FOUND;
+  *it = new nvs_opaque_iterator_t{devfake::nvs().kv.begin()};
+  return ESP_OK;
+}
+inline esp_err_t nvs_entry_next(nvs_iterator_t* it) {
+  if (++(*it)->at != devfake::nvs().kv.end()) return ESP_OK;
+  delete *it;
+  *it = nullptr;
+  return ESP_ERR_NVS_NOT_FOUND;
+}
+inline esp_err_t nvs_entry_info(nvs_iterator_t it, nvs_entry_info_t* out) {
+  *out = nvs_entry_info_t{};
+  std::strncpy(out->key, it->at->first.c_str(), sizeof(out->key) - 1);
+  out->type = it->at->second.isInt ? NVS_TYPE_I32 : NVS_TYPE_STR;
+  return ESP_OK;
+}

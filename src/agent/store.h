@@ -469,6 +469,17 @@ uint64_t priceSpendMicro(const nimbus::orch::TurnSpend& spend);
 // `tag` "spawn:<provider>"): filed like a turn's spend, counted by the ceiling without
 // ending the turn in flight.
 void     recordSideSpend(const nimbus::orch::TurnSpend& spend, const char* tag);
+// Lane E2-LAT2: while one lives on the turn task a turn runs, and the spend files wait for its end
+// (nimbus/orch/spend_hold.h): the counts and the limits change in RAM at once, each file is written once, after the
+// reply. Turns nest; the outermost one writes.
+struct TurnFigures {
+  TurnFigures();
+  ~TurnFigures();
+  TurnFigures(const TurnFigures&) = delete;
+  TurnFigures& operator=(const TurnFigures&) = delete;
+};
+// Writes what waits now: the usage ledger, its models and history, then the limits file. A no-op when nothing waits.
+void writeTurnFigures();
 // Each slot of `spend` at the ledger's price, by provider (up to `cap` parts).
 size_t   priceSpendParts(const nimbus::orch::TurnSpend& spend, agent::spend::Part* parts, size_t cap);
 // The per-provider monthly limits' inputs (lane DEF2): the owner's budget cents limits

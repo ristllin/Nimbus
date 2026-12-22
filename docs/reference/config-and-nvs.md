@@ -97,6 +97,13 @@ A counter ahead of the history is never lowered. The file itself is written only
 (the device remembers the bytes that last landed), so a turn with no edit writes no
 flash.
 
+**When a turn's spend is written.** Every paid call counts in memory at once, and every limit
+and cap reads memory. While a turn runs, the usage and ceiling files wait: each is written
+once, after the reply went out. A power cut inside a turn loses that turn's figures at most,
+and never more than about 0.05 USD of them: once that much is billed and not yet written, the
+ceiling file is written in the middle of the turn with the turn's own requests counted. A
+paid call outside a turn is written at once.
+
 **The reserve.** Every key the firmware defines has a class
 (`lib/core/src/store_nvs_reserve.cpp`; `test_nvs_full` fails on a defined key without
 one):

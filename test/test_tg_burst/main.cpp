@@ -180,6 +180,7 @@ struct Device {
   std::vector<int32_t> inFlight;  // uids of the page being processed
   int restartPct = 0;             // chance (per mille) of a restart at each step
   uint32_t turnMinMs = 5000, turnMaxMs = 120000;
+  uint32_t replyAfterMs = 0;      // the turn's work before its reply goes out (turnMinMs..turnMaxMs is what follows it)
   int dupNotices = 0, ceilingNotices = 0, poisonNotices = 0, failedReplies = 0;
   std::vector<int32_t> lastPage;   // uids of the page fetched last
   std::vector<std::pair<uint32_t, std::string>>* typingsOut = nullptr;   // the run's typing log
@@ -351,6 +352,7 @@ struct Device {
     for (int32_t id : t.uids)
       if (const Msg* m = w.byUid(id))
         if (m->turnPoison) throw Restart{BootKind::Crash};
+    if (replyAfterMs) work(replyAfterMs);
     // The reply goes out inside the turn (lane RB-TS1), before its remaining writes.
     ++w.answersSent;
     if (w.answerEarly) rx.noteCurrentAnswered(bestEpoch());
@@ -401,6 +403,7 @@ struct Run {
   int restarts = 0, powerOns = 0;
   int restartPct = 0;
   uint32_t turnMinMs = 5000, turnMaxMs = 120000;   // each turn's duration (uniform)
+  uint32_t replyAfterMs = 0;                       // Device::replyAfterMs
   int maxHeldRun = 0;
   std::set<int32_t> replayable;   // uids of pages in flight at a restart
   std::set<int32_t> poisoned;     // uids of pages the poison guard acked unprocessed
@@ -415,6 +418,7 @@ struct Run {
       d.restartPct = restartPct;
       d.turnMinMs = turnMinMs;
       d.turnMaxMs = turnMaxMs;
+      d.replyAfterMs = replyAfterMs;
       d.poisoned = &poisoned;
       try {
         int held = 0;
@@ -970,13 +974,15 @@ static void test_text_then_photo_is_one_turn() {
 }
 
 // Lane E2-LAT2: a text, then an album 2 to 10 s after it, whatever the length of the text's
-// turn: each message is answered once, the album in one turn, and that turn is told the
-// text's answer is already in the chat whenever the first photo was sent before it.
+// turn before its reply and after it: each message is answered once, the album in one turn,
+// and that turn is told the text's answer is already in the chat exactly when the first photo
+// was sent before that answer went out (never for one sent while the turn's files are written).
 static void test_text_then_a_later_album_is_two_whole_turns() {
   for (uint32_t gap = 2000; gap <= 10000; gap += 500)
     for (uint32_t turnMs : {1000u, 4000u, 12000u}) {
       Run r(2000 + gap + turnMs);
-      r.turnMinMs = r.turnMaxMs = turnMs;
+      r.replyAfterMs = turnMs;
+      r.turnMinMs = r.turnMaxMs = 3500;
       const int32_t tuid = sendText(r.w, "77", "Without the mac and cheese. Just the Sunday roast", 30000).uid;
       for (int i = 0; i < 3; ++i)
         r.w.send("77", Attachment::Kind::Photo, "", 30000 + gap + 400 * (uint32_t)i, "GA");
@@ -997,7 +1003,8 @@ static void test_text_then_a_later_album_is_two_whole_turns() {
 static void test_late_photo_is_the_next_turn_and_knows_the_answer() {
   for (uint32_t gap : {3000u, 4000u, 5000u, 6000u, kLongAfterMs}) {
     Run r(26);
-    r.turnMinMs = r.turnMaxMs = 6000;
+    r.replyAfterMs = 6000;
+    r.turnMinMs = r.turnMaxMs = 2000;
     const int32_t tuid = sendText(r.w, "77", "Just the Sunday roast", 30000).uid;
     const int32_t puid = r.w.send("77", Attachment::Kind::Photo, "", 30000 + gap).uid;
     r.go(400000);
@@ -1026,7 +1033,8 @@ static void test_photo_then_text() {
   }
   {
     Run r(28);
-    r.turnMinMs = r.turnMaxMs = 6000;
+    r.replyAfterMs = 6000;
+    r.turnMinMs = r.turnMaxMs = 2000;
     r.w.send("77", Attachment::Kind::Photo, "", 30000);
     const int32_t tuid = sendText(r.w, "77", "without the gravy", 42000).uid;
     r.go(300000);
@@ -1161,7 +1169,8 @@ static void test_text_and_voice_note_are_one_turn() {
   TEST_ASSERT_EQUAL_INT32(vuid, v.turns[0].uids[0]);
   TEST_ASSERT_EQUAL_INT32(tuid, v.turns[0].uids[1]);
   Run late(48);
-  late.turnMinMs = late.turnMaxMs = 6000;
+  late.replyAfterMs = 6000;
+  late.turnMinMs = late.turnMaxMs = 2000;
   sendText(late.w, "77", "about dinner", 30000);
   late.w.send("77", Attachment::Kind::Voice, "", 33000);
   late.go(200000);

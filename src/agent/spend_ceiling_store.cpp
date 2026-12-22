@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <vector>
@@ -54,6 +55,8 @@ struct State {
   nimbus::orch::MonthSpend months;          // lane E2-SPD1: the owner's monthly warning
   bool                  loaded = false;
   bool                  dirty = false;      // RAM holds a state the file does not
+  bool                  held = false;       // ... because a turn runs (writeHeld; lane E2-LAT2)
+  uint64_t              pendingInFile = 0;  // the running turn's rounds the file counts already
   // Lane E2-SPD1: the file exists but would not open: nothing is written over it (the owner's figures are in it), the
   // counts run on the ledger's estimates, the open is tried again (each tick, then every tenth), and the owner is told
   // once. A figure he sets meanwhile applies in RAM at once and wins over the file's when it reads (unreadSet).
@@ -170,6 +173,22 @@ void saveDebtLocked(bool afterSave) {
   g_st.debtHash = textHash(m);
 }
 
+#if NIMBUS_SPEND_FIGURES
+// Caller holds g_mx: the file's text. The running turn's billed rounds are counted in it (they are RAM only until the
+// turn is filed), so a restart inside a long turn still knows what it cost (lane E2-LAT2).
+std::string fileTextLocked() {
+  if (!g_st.pending) return nimbus::orch::spendFileText(g_st.c, g_st.day, g_st.caps, g_st.months);
+  SpendCeiling c = g_st.c;
+  nimbus::orch::DaySpend day = g_st.day;
+  std::unique_ptr<ProviderCaps> caps(new ProviderCaps(g_st.caps));   // off the turn's stack
+  c.add(g_st.pending, monthNow());
+  day.add(g_st.pending, dayNow());
+  for (const PendingRow& r : g_st.pend)
+    if (r.provider[0]) caps->add(r.provider, r.micro, dateNow());
+  return nimbus::orch::spendFileText(c, day, *caps, g_st.months);
+}
+#endif
+
 // Caller holds g_mx. A failed write leaves the state dirty (tick retries).
 bool persistLocked() {
 #if NIMBUS_SPEND_FIGURES
@@ -183,13 +202,14 @@ bool persistLocked() {
   saveDebtLocked(/*afterSave=*/false);
 #if NIMBUS_SPEND_FIGURES
   // Lane E2-SPD1: the owner's figures ride the same file.
-  const bool ok = agent::writeFileAtomic(
-      kPath, nimbus::orch::spendFileText(g_st.c, g_st.day, g_st.caps, g_st.months), "spend_ceiling", false);
+  const bool ok = agent::writeFileAtomic(kPath, fileTextLocked(), "spend_ceiling", false);
 #else
   const bool ok = agent::writeFileAtomic(
       kPath, nimbus::orch::serializeCeilingFile(g_st.c, g_st.day, g_st.caps), "spend_ceiling", false);
 #endif
   g_st.dirty = !ok;
+  g_st.held = false;
+  if (ok) g_st.pendingInFile = g_st.pending;
   if (ok) saveDebtLocked(/*afterSave=*/true);
   if (!ok) {
     const uint32_t now = millis();
@@ -630,17 +650,30 @@ bool addPartLocked(const Part& part, const nimbus::orch::LocalDate& today) {
           nimbus::orch::formatUsd(g_st.caps.rows[now].capMicro).c_str());
   return changed;
 }
+
+// Caller holds g_mx: the turn in flight is filed, so its rounds count no more on their own. True when the file counts
+// some of them (its next write takes them out for the turn's own total).
+bool endRoundsLocked() {
+  const bool inFile = g_st.pendingInFile != 0;
+  hold().roundsFiled(g_st.pending);
+  g_st.pending = g_st.pendingInFile = 0;
+  for (PendingRow& r : g_st.pend) r = PendingRow{};
+  return inFile;
+}
+
+// Caller holds g_mx: the state changed: written now, or when the running turn ends (writeHeld).
+void saveOrHoldLocked() {
+  if (hold().open()) g_st.held = true;
+  else persistLocked();
+}
 }  // namespace
 
 void commit(const Part* parts, size_t n, bool turn) {
+  uint64_t total = 0;
   {
     std::lock_guard<std::mutex> lk(g_mx);
-    if (turn) {
-      g_st.pending = 0;
-      for (PendingRow& r : g_st.pend) r = PendingRow{};
-    }
+    const bool roundsInFile = turn && endRoundsLocked();
     if (!loadedLocked()) return;
-    uint64_t total = 0;
     const nimbus::orch::LocalDate today = dateNow();
     const bool wasFrozen = g_st.c.frozen;
     // Lane QW4: a commit right after the clock is set must not roll the count past what
@@ -656,13 +689,24 @@ void commit(const Part* parts, size_t n, bool turn) {
       changed = g_st.c.add(total, monthNow()) || changed;
       changed = g_st.day.add(total, dayNow()) || changed;
     }
-    if (changed) persistLocked();
+    if (changed || roundsInFile) saveOrHoldLocked();
     if (g_st.c.frozen && !wasFrozen)
       alogf("spend: monthly ceiling reached (%s of %s) - paid calls paused",
             nimbus::orch::formatUsd(g_st.c.spentMicro).c_str(),
             nimbus::orch::formatUsd(g_st.c.limitMicro).c_str());
   }
   frozen();   // report the change (outside the lock)
+  if (hold().billed(total)) store::writeTurnFigures();
+}
+
+nimbus::orch::SpendHold& hold() {
+  static nimbus::orch::SpendHold h;
+  return h;
+}
+
+void writeHeld() {
+  std::lock_guard<std::mutex> lk(g_mx);
+  if (g_st.loaded && (g_st.held || g_st.pending != g_st.pendingInFile)) persistLocked();
 }
 
 void addPending(const char* host, uint64_t micro) {
@@ -682,6 +726,7 @@ void addPending(const char* host, uint64_t micro) {
     }
   }
   frozen();
+  if (hold().billed(micro)) store::writeTurnFigures();
 }
 
 uint64_t limitMicro() {

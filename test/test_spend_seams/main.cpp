@@ -285,7 +285,9 @@ const MeterRow kStopRows[] = {
     {"the frozen reply reads it", S::Head, "src/agent/spend_ceiling_store.cpp", "std::string frozenReplyFor(",
      "stopLocked() != nimbus::orch::SpendStop::None"},
     // The store's file and notices are the lib/core functions test_spend_figures drives.
-    {"the figures are written", S::Head, "src/agent/spend_ceiling_store.cpp", "bool persistLocked()", "spendFileText("},
+    {"the figures are written", S::Head, "src/agent/spend_ceiling_store.cpp", "bool persistLocked()", "fileTextLocked()"},
+    {"in the file's own form", S::Head, "src/agent/spend_ceiling_store.cpp", "std::string fileTextLocked()",
+     "nimbus::orch::spendFileText("},
     {"the figures are read back", S::Head, "src/agent/spend_ceiling_store.cpp", "bool readStateLocked()",
      "readSpendFileText("},
     {"the cap's notice", S::Head, "src/agent/spend_ceiling_store.cpp", "Owed nextNotice(NoticeChannel ch, std::string& text)",

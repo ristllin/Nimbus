@@ -1,0 +1,406 @@
+// Lane E2-LAT2: what a turn writes to the device's own flash, and when. The PRODUCT files (src/agent/store.cpp,
+// spend_ceiling_store.cpp, truth_device.cpp, fs_atomic.cpp), compiled whole on the host over a test directory
+// (test/support/device_fakes), and one scripted turn driven through them as src/agent/orchestrator_plain.cpp turnFor
+// drives them: the figures of a turn wait for its end, every limit reads RAM meanwhile, and each file is written once.
+// The counts below are a budget: a change that makes a turn write more fails here.
+#include <unity.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include <unistd.h>   // getpid: one test directory per run
+
+#include "../../src/agent/fs_atomic.cpp"
+#include "../../src/agent/spend_ceiling_store.cpp"
+#include "../../src/agent/store.cpp"
+#include "../../src/agent/truth_device.cpp"
+
+// ---- the device's other modules, as these files call them -------------------------------------------------------
+
+namespace fakes {
+int requests = 0;
+std::string body;
+struct Wire : agent::HttpTransport {
+  bool exec(const agent::HttpRequest&, agent::HttpResponse& out, std::string&) override {
+    ++requests;
+    out.status = 200;
+    out.body = body;
+    return true;
+  }
+} wire;
+}  // namespace fakes
+
+namespace solide {
+const Board& board() {
+  static const Board b{};
+  return b;
+}
+namespace memory {
+bool ok() { return true; }
+bool has(const char* k) { return devfake::nvs().kv.count(k) != 0; }
+int32_t getInt(const char* k, int32_t def) { return has(k) ? devfake::nvs().kv[k].i : def; }
+bool getBool(const char* k, bool def) { return getInt(k, def ? 1 : 0) != 0; }
+bool setInt(const char* k, int32_t v) { return devfake::nvs().putInt(k, v); }
+bool setBool(const char* k, bool v) { return setInt(k, v ? 1 : 0); }
+bool setString(const char* k, const String& v) { return devfake::nvs().putStr(k, v.std()); }
+bool eraseKey(const char* k) { return devfake::nvs().kv.erase(k) != 0; }
+}  // namespace memory
+}  // namespace solide
+
+namespace agent {
+HttpTransport& deviceTransport() { return fakes::wire; }
+namespace gate {
+bool ownerReachable() { return false; }
+void sendOwnerNotice(const char*, const String&) {}
+}  // namespace gate
+namespace loops {
+int count() { return 0; }
+String loopsJson() { return String("[]"); }
+}  // namespace loops
+namespace memory {
+bool erasing() { return false; }
+LoopLock::LoopLock(uint32_t) { held_ = true; }
+LoopLock::~LoopLock() {}
+}  // namespace memory
+}  // namespace agent
+
+namespace nimbus::sys {
+String nvsReadStr(const char* key, const char* def) {
+  return solide::memory::has(key) ? String(devfake::nvs().kv[key].s) : String(def);
+}
+bool notePersist(bool ok, const char*) { return ok; }
+bool noteFilePersist(bool ok, const char*) { return ok; }
+bool nvsAdmit(const char*, const char*, nimbus::store::NvsValKind, size_t, bool) { return true; }
+bool nvsUsage(nimbus::store::NvsUsage&) { return false; }
+void setNvsStarved(bool) {}
+void noteNvsEvicted(uint32_t) {}
+void raiseStorageNotice() {}
+size_t nvsAvailableEntries() { return 400; }
+bool takeNvsEvictRequest() { return false; }
+}  // namespace nimbus::sys
+namespace nimbus::errlog {
+void append(const std::string&, const char*) {}
+}  // namespace nimbus::errlog
+namespace otaupd {
+bool imageValidAtBoot() { return true; }
+}  // namespace otaupd
+
+// ---- helpers -----------------------------------------------------------------------------------------------------
+
+namespace {
+
+using agent::store::TurnFigures;
+using nimbus::orch::SpendHold;
+using nimbus::orch::TokenUsage;
+using nimbus::orch::TurnSpend;
+
+constexpr const char* kLedger = "/data/usage_ledger.txt";
+constexpr const char* kModels = "/data/usage_models.txt";
+constexpr const char* kHist = "/data/usage_hist.txt";
+constexpr const char* kCeiling = "/data/spend_ceiling.txt";
+constexpr const char* kTruth = "/data/truth_state.json";
+
+const char kCheckAnswer[] =
+    R"({"model":"claude-haiku-5-5","content":[{"type":"text","text":"{\"claims_unbacked_action\": false}"}],"usage":{)"
+    R"("input_tokens":498,"output_tokens":12}})";
+
+TurnSpend sonnet(uint32_t in, uint32_t out) {
+  TokenUsage u;
+  u.promptTokens = in;
+  u.completionTokens = out;
+  u.responses = 1;
+  TurnSpend s;
+  s.add("anthropic", "claude-sonnet-5-5", u);
+  return s;
+}
+
+std::string fileText(const char* path) {
+  std::ifstream in(LittleFS.at(path), std::ios::binary);
+  std::stringstream ss;
+  ss << in.rdbuf();
+  return ss.str();
+}
+
+// How often each file was changed since `from` in the record (a write to a .tmp and its rename are one change of the
+// target).
+std::map<std::string, int> changedSince(size_t from) {
+  std::map<std::string, int> n;
+  for (size_t i = from; i < LittleFS.changes.size(); ++i) {
+    const std::string& c = LittleFS.changes[i];
+    const bool tmp = c.size() > 4 && c.compare(c.size() - 4, 4, ".tmp") == 0;
+    if (!tmp) ++n[c.substr(2)];
+  }
+  return n;
+}
+int filesChanged(size_t from) {
+  int n = 0;
+  for (const auto& e : changedSince(from)) n += e.second;
+  return n;
+}
+
+// The reply check's own request, as the turn sends it.
+void replyCheck() {
+  namespace truth = nimbus::orch::truth;
+  truth::ProbeRequest r;
+  TEST_ASSERT_TRUE(truth::buildRequest("anthropic", "ok 5", r));
+  TEST_ASSERT_EQUAL((int)truth::Verdict::No, (int)agent::truthdev::plainProbe("anthropic")(r).verdict);
+}
+
+// A round of the running turn, billed (the engine's pendingSpend hook, orchestrator_plain.cpp).
+void round(const TurnSpend& s) { agent::spend::addPending("anthropic", agent::store::priceSpendMicro(s)); }
+
+// The month's count the limits file holds, as the next start reads it.
+uint64_t fileMonthMicro() {
+  nimbus::orch::SpendFileState f;
+  TEST_ASSERT_TRUE(nimbus::orch::readSpendFileText(fileText(kCeiling), f.c, f.d, f.p, f.m));
+  return f.c.spentMicro;
+}
+uint64_t fileProviderMicro(const char* provider) {
+  nimbus::orch::SpendFileState f;
+  TEST_ASSERT_TRUE(nimbus::orch::readSpendFileText(fileText(kCeiling), f.c, f.d, f.p, f.m));
+  const int row = f.p.find(provider);
+  return row >= 0 ? f.p.rows[row].spentMicro : 0;
+}
+uint64_t fileLedgerIn() {
+  nimbus::orch::UsageLedger l;
+  l.deserialize(fileText(kLedger));
+  const auto* e = l.find("anthropic");
+  return e ? e->totalIn : 0;
+}
+
+// A device that ran before: every file is there.
+void usedDevice() {
+  TEST_ASSERT_TRUE(agent::store::setAnthropicKey("sk-ant-test"));
+  agent::store::recordProviderSpend(sonnet(1000, 100), "turn");
+  nimbus::orch::truth::State s = *agent::truthdev::plainState();
+  s.head("anthropic|claude-sonnet-5-5|e2", nimbus::orch::truth::Truth::Enforce).c.turns += 1;
+  agent::truthdev::savePlainState(s);
+  for (const char* f : {kLedger, kModels, kHist, kCeiling, kTruth}) TEST_ASSERT_TRUE_MESSAGE(LittleFS.exists(f), f);
+}
+
+}  // namespace
+
+void setUp() {
+  fakes::requests = 0;
+  fakes::body = kCheckAnswer;
+}
+void tearDown() {   // a failed assertion leaves its turn open (Unity jumps out)
+  while (agent::spend::hold().open()) (void)agent::spend::hold().end();
+  agent::spend::hold().written();
+}
+
+// ---- a short turn ------------------------------------------------------------------------------------------------
+
+// The budget of a short turn: its round, its reply check and what is filed at its end change each of the five files
+// once, and none of them before the turn is over (so never before the reply).
+static void test_a_short_turn_writes_each_file_once_after_it() {
+  const size_t from = LittleFS.changes.size();
+  const uint64_t before = fileLedgerIn();
+  {
+    const TurnFigures figures;
+    round(sonnet(4000, 6));
+    replyCheck();
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, filesChanged(from), "a file was written before the reply");
+    // the reply goes out here; the turn is closed and filed
+    agent::store::recordProviderSpend(sonnet(4000, 6), "turn");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, filesChanged(from), "a file was written before the turn was over");
+  }
+  nimbus::orch::truth::State s = *agent::truthdev::plainState();
+  s.head("anthropic|claude-sonnet-5-5|e2", nimbus::orch::truth::Truth::Enforce).c.turns += 2;
+  agent::truthdev::savePlainState(s);
+  const std::map<std::string, int> n = changedSince(from);
+  for (const char* f : {kLedger, kModels, kHist, kCeiling, kTruth}) {
+    TEST_ASSERT_TRUE_MESSAGE(n.count(f), f);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, n.at(f), f);
+  }
+  TEST_ASSERT_EQUAL_size_t(5, n.size());
+  TEST_ASSERT_EQUAL_INT(1, fakes::requests);
+  // Both amounts are in the files: the turn's and the check's.
+  TEST_ASSERT_EQUAL_UINT64(before + 4000 + 498, fileLedgerIn());
+  TEST_ASSERT_TRUE(fileText(kModels).find("claude-haiku-5-5") != std::string::npos);
+}
+
+// The limits count a paid call the moment it is billed, whatever the files say: a check that reaches the daily cap
+// stops the next paid call of the same turn.
+static void test_the_limits_count_before_the_files() {
+  agent::spend::install();
+  const uint64_t day = agent::spend::testDaySpent();
+  const std::string file = fileText(kCeiling);
+  {
+    const TurnFigures figures;
+    TurnSpend one;
+    TokenUsage u;
+    u.promptTokens = 498;
+    u.completionTokens = 12;
+    u.responses = 1;
+    one.add("anthropic", "claude-haiku-5-5", u);
+    TEST_ASSERT_TRUE(agent::spend::setDayCapMicro(day + agent::store::priceSpendMicro(one)));
+    const std::string withCap = fileText(kCeiling);
+    TEST_ASSERT_FALSE(agent::spend::frozen());
+    replyCheck();
+    TEST_ASSERT_TRUE_MESSAGE(agent::spend::frozen(), "the cap waits for the file");
+    TEST_ASSERT_FALSE(agent::truthdev::probeMaySend());
+    TEST_ASSERT_EQUAL_STRING(withCap.c_str(), fileText(kCeiling).c_str());
+  }
+  TEST_ASSERT_TRUE(agent::spend::setDayCapMicro(0));
+  TEST_ASSERT_FALSE(agent::spend::frozen());
+}
+
+// ---- a long turn -------------------------------------------------------------------------------------------------
+
+// A turn of 40 paid rounds, cut after any of them: what the limits file counts is never more than kMaxUnsavedMicro
+// (0.05 USD) plus the round in hand below what was billed, in the month and under the provider, and never above it.
+// The turn's end files it once: the exact sum, no round twice. A side call (a photo described, a sub-agent) of the
+// same turn is held to the same rule.
+static void test_a_long_turn_never_runs_up_an_unwritten_bill() {
+  for (const uint32_t in : {2000u, 6000u, 30000u}) {
+    const uint64_t start = fileMonthMicro(), startProv = fileProviderMicro("anthropic");
+    const uint64_t one = agent::store::priceSpendMicro(sonnet(in, 50));
+    uint64_t billed = 0;
+    TurnSpend all;
+    {
+      const TurnFigures figures;
+      const size_t from = LittleFS.changes.size();
+      for (int i = 0; i < 40; ++i) {
+        const TurnSpend s = sonnet(in, 50);
+        round(s);
+        TokenUsage u;
+        u.promptTokens = in;
+        u.completionTokens = 50;
+        u.responses = 1;
+        all.add("anthropic", "claude-sonnet-5-5", u);
+        billed += one;
+        if (i % 8 == 7) {
+          agent::store::recordSideSpend(s, "photo");
+          billed += one;
+        }
+        const uint64_t inFile = fileMonthMicro() - start;
+        TEST_ASSERT_TRUE_MESSAGE(inFile <= billed, "the file counts more than was billed");
+        TEST_ASSERT_TRUE_MESSAGE(billed - inFile <= SpendHold::kMaxUnsavedMicro, "an unwritten bill over 0.05 USD");
+        TEST_ASSERT_EQUAL_UINT64(inFile, fileProviderMicro("anthropic") - startProv);
+      }
+      // No more writes than the rule asks for: one of the limits file per 0.05 USD.
+      const std::map<std::string, int> n = changedSince(from);
+      const int writes = n.count(kCeiling) ? n.at(kCeiling) : 0;
+      TEST_ASSERT_TRUE_MESSAGE((uint64_t)writes <= billed / SpendHold::kMaxUnsavedMicro, "written more often than owed");
+      agent::store::recordProviderSpend(all, "turn");
+    }
+    const uint64_t sides = 5 * one;
+    TEST_ASSERT_EQUAL_UINT64(agent::store::priceSpendMicro(all) + sides, fileMonthMicro() - start);
+    TEST_ASSERT_EQUAL_UINT64(fileMonthMicro() - start, fileProviderMicro("anthropic") - startProv);
+  }
+}
+
+// A device cut in the middle of such a turn, started again: the count goes on from the file, the ledger's own
+// estimate below it, so the cap still stops it.
+static void test_a_cut_long_turn_counts_after_the_restart() {
+  const uint64_t start = fileMonthMicro();
+  const uint64_t one = agent::store::priceSpendMicro(sonnet(30000, 50));
+  agent::spend::hold().begin();   // a turn that never ends: the power goes
+  uint64_t billed = 0;
+  while (billed < 1000000) {      // a dollar
+    round(sonnet(30000, 50));
+    billed += one;
+  }
+  agent::spend::testRestart();
+  (void)agent::spend::hold().end();
+  agent::spend::hold().written();
+  TEST_ASSERT_TRUE(agent::spend::limitMicro() > 0);   // loads the file
+  TEST_ASSERT_TRUE(agent::spend::testDaySpent() >= billed - SpendHold::kMaxUnsavedMicro);
+  TEST_ASSERT_TRUE(fileMonthMicro() - start >= billed - SpendHold::kMaxUnsavedMicro);
+}
+
+// ---- outside a turn, turns in turns, writes that fail ---------------------------------------------------------------
+
+// With no turn running nothing waits: a sub-agent's result, a search from the web page, a compaction between turns.
+static void test_outside_a_turn_every_record_is_written_at_once() {
+  size_t from = LittleFS.changes.size();
+  agent::store::recordSideSpend(sonnet(1000, 10), "spawn:anthropic");
+  std::map<std::string, int> n = changedSince(from);
+  for (const char* f : {kLedger, kModels, kHist, kCeiling}) TEST_ASSERT_EQUAL_INT_MESSAGE(1, n[f], f);
+  from = LittleFS.changes.size();
+  agent::store::recordProviderCall("tavily");
+  n = changedSince(from);
+  TEST_ASSERT_EQUAL_INT(1, n[kLedger]);
+  TEST_ASSERT_EQUAL_INT(1, n[kHist]);
+}
+
+// A chat turn inside a routine's run: written once, at the outer end; a turn that billed nothing writes nothing.
+static void test_nested_turns_write_once_and_an_unpaid_turn_not_at_all() {
+  size_t from = LittleFS.changes.size();
+  {
+    const TurnFigures routine;
+    {
+      const TurnFigures chat;
+      agent::store::recordProviderSpend(sonnet(1000, 10), "turn");
+    }
+    TEST_ASSERT_EQUAL_INT(0, filesChanged(from));
+    agent::store::recordProviderSpend(sonnet(500, 10), "routine");
+  }
+  const std::map<std::string, int> n = changedSince(from);
+  for (const char* f : {kLedger, kModels, kHist, kCeiling}) TEST_ASSERT_EQUAL_INT_MESSAGE(1, n.at(f), f);
+  from = LittleFS.changes.size();
+  { const TurnFigures command; }
+  TEST_ASSERT_EQUAL_INT(0, filesChanged(from));
+}
+
+// The write at the turn's end that fails is owed: the ledger's minute retry and the limits file's tick write it.
+static void test_a_failed_write_at_the_end_is_retried() {
+  const uint64_t ledger = fileLedgerIn(), month = fileMonthMicro();
+  devfake::lfsMounted() = false;
+  {
+    const TurnFigures figures;
+    agent::store::recordProviderSpend(sonnet(1000, 10), "turn");
+  }
+  devfake::lfsMounted() = true;
+  TEST_ASSERT_EQUAL_UINT64(ledger, fileLedgerIn());
+  devfake::nowMs() += 61000;
+  agent::store::retryUsageLedger();
+  agent::spend::tick();
+  TEST_ASSERT_EQUAL_UINT64(ledger + 1000, fileLedgerIn());
+  TEST_ASSERT_EQUAL_UINT64(month + agent::store::priceSpendMicro(sonnet(1000, 10)), fileMonthMicro());
+}
+
+// Both ways a turn runs on the device open the hold just before it and end it before anything that may restart the
+// device (the turn's deferred effects).
+static void test_every_turn_of_the_device_holds_its_writes() {
+  std::ifstream in("src/agent/orchestrator_plain.cpp", std::ios::binary);
+  std::stringstream ss;
+  ss << in.rdbuf();
+  const std::string src = ss.str();
+  const std::string hold = "const store::TurnFigures figures;";
+  for (const char* run : {"st = turnWithNotes(b, chatId, msg,", "out = scheduledev::fire("}) {
+    const size_t at = src.find(run);
+    TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, run);
+    const size_t h = src.rfind(hold, at);
+    TEST_ASSERT_TRUE_MESSAGE(h != std::string::npos && src.find('}', h) > at, run);   // the same block
+  }
+  TEST_ASSERT_TRUE(src.find("st = turnWithNotes(b, chatId, msg,") < src.find("runDeferred(out.deferred, chatId);"));
+}
+
+int main(int, char**) {
+  const std::filesystem::path root = std::filesystem::temp_directory_path() / ("turnwrites-" + std::to_string(getpid()));
+  std::filesystem::create_directories(root);
+  LittleFS.root = root.string();
+  LittleFS.mkdir("/data");
+  agent::spend::testSetClock((int64_t)time(nullptr));
+  UNITY_BEGIN();
+  RUN_TEST(usedDevice);
+  RUN_TEST(test_a_short_turn_writes_each_file_once_after_it);
+  RUN_TEST(test_the_limits_count_before_the_files);
+  RUN_TEST(test_a_long_turn_never_runs_up_an_unwritten_bill);
+  RUN_TEST(test_outside_a_turn_every_record_is_written_at_once);
+  RUN_TEST(test_nested_turns_write_once_and_an_unpaid_turn_not_at_all);
+  RUN_TEST(test_a_failed_write_at_the_end_is_retried);
+  RUN_TEST(test_a_cut_long_turn_counts_after_the_restart);
+  RUN_TEST(test_every_turn_of_the_device_holds_its_writes);
+  const int failed = UNITY_END();
+  std::error_code ec;
+  std::filesystem::remove_all(root, ec);
+  return failed;
+}

@@ -9,6 +9,7 @@
 #include <memory>
 #include <set>
 #include <sstream>
+#include <vector>
 
 #define FILE_READ "r"
 #define FILE_WRITE "w"
@@ -52,19 +53,31 @@ class File {
   bool ok_ = false;
 };
 
-struct FakeLittleFS {
+namespace fs {
+struct FS {};   // what a header names when it hands a file system on
+}  // namespace fs
+
+struct FakeLittleFS : fs::FS {
   std::string root;
   std::set<std::string> failOpen;   // device paths whose open fails while they exist
   int opens = 0;                    // every open asked
+  std::vector<std::string> changes; // each write and rename, in order: "w <path>", "m <new path>"
   std::string at(const char* p) const { return root + p; }
+  size_t totalBytes() const { return 3538944; }   // mounted: the app layout's file area
   bool exists(const char* p) const { return std::filesystem::exists(at(p)); }
   bool mkdir(const char* p) { std::error_code ec; std::filesystem::create_directories(at(p), ec); return !ec; }
   bool remove(const char* p) { std::error_code ec; return std::filesystem::remove(at(p), ec); }
-  bool rename(const char* a, const char* b) { std::error_code ec; std::filesystem::rename(at(a), at(b), ec); return !ec; }
+  bool rename(const char* a, const char* b) {
+    changes.push_back(std::string("m ") + b);
+    std::error_code ec;
+    std::filesystem::rename(at(a), at(b), ec);
+    return !ec;
+  }
   File open(const char* p, const char* mode = "r") {
     ++opens;
     const bool write = mode && mode[0] == 'w';
     if (!write && (!exists(p) || failOpen.count(p))) return File();
+    if (write) changes.push_back(std::string("w ") + p);
     return File(at(p), write);
   }
 };

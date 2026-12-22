@@ -1895,6 +1895,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   {
     const PhotoIdsTurn ids(b.config());   // E2-REP4: where the uploader serves the head (the route still checks the table)
     PsramFirstScope psramFirst;
+    const store::TurnFigures figures;   // E2-LAT2: the spend files are written once, after the replies went out
     st = turnWithNotes(b, chatId, msg, std::move(owed), out);
   }
   s_turnArcSinceMs.store(0, std::memory_order_relaxed);
@@ -2942,6 +2943,7 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
   routineTurn(kind, true, chatId);   // review of wave 2: the registry's rails see a turn nobody writes
   {
     PsramFirstScope psramFirst;
+    const store::TurnFigures figures;   // E2-LAT2: as a person's turn
     out = scheduledev::fire(nimbus::orch::LoopFireRequest{sid, std::string(), chatId, std::string()}, fb);
   }
   routineTurn(kind, false);

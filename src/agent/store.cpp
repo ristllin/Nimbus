@@ -1740,7 +1740,50 @@ void persistModelsLocked() {  // caller holds g_ledgerMx
   else
     logUsageFileFailure("usage_models");
 }
+// What a record leaves to write (lane E2-LAT2): the ledger always, the model rows and the daily history when the
+// record changed them. g_ledgerMx.
+struct UsageOwed {
+  bool ledger = false, models = false, hist = false;
+};
+UsageOwed g_usageOwed;
+
+// Caller holds g_ledgerMx: the three usage files, in the order a load relies on.
+void persistUsageLocked(const UsageOwed& w) {
+  if (w.models && g_ledger.models().spendFileFirst()) {   // gate M1, M2 (see recordProviderTokens)
+    g_ledger.models().setCountersBehind(true);
+    persistModelsLocked();
+  }
+  persistLedgerLocked();
+  if (w.models) persistModelsLocked();
+  if (w.hist) persistHistLocked();
+}
+
+// Caller holds g_ledgerMx: a record changed the usage. Written now, or when the running turn ends (writeTurnFigures).
+void usageChangedLocked(bool models, bool hist) {
+  g_usageOwed.ledger = true;
+  g_usageOwed.models |= models;
+  g_usageOwed.hist |= hist;
+  if (agent::spend::hold().open()) return;
+  persistUsageLocked(g_usageOwed);
+  g_usageOwed = UsageOwed();
+}
 }  // namespace
+
+void writeTurnFigures() {
+  {
+    std::lock_guard<std::mutex> lk(g_ledgerMx);
+    if (g_usageOwed.ledger) persistUsageLocked(g_usageOwed);
+    g_usageOwed = UsageOwed();
+  }
+  agent::spend::writeHeld();
+  agent::spend::hold().written();
+}
+
+TurnFigures::TurnFigures() { agent::spend::hold().begin(); }
+
+TurnFigures::~TurnFigures() {
+  if (agent::spend::hold().end()) writeTurnFigures();
+}
 
 void recordProviderTokens(const String& provider, uint32_t tokensIn, uint32_t tokensOut) {
   recordProviderTokens(provider, tokensIn, tokensOut, "");   // untagged
@@ -1846,16 +1889,8 @@ static size_t recordProviderSpendLocked(const nimbus::orch::TurnSpend& spend, co
     if (*key) anyKey = true;
     if (day) histLocked().record(prov, L.models().historyKey(key), day, d, 0);
   }
-  if (anyKey && L.models().spendFileFirst()) {   // gate M1, M2 (see recordProviderTokens)
-    L.models().setCountersBehind(true);
-    persistModelsLocked();
-  }
-  persistLedgerLocked();
-  if (anyKey) persistModelsLocked();
-  if (day) {
-    histLocked().prune(day, 60);
-    persistHistLocked();
-  }
+  if (day) histLocked().prune(day, 60);
+  usageChangedLocked(anyKey, day != 0);
   return spendPartsLocked(spend, parts, nimbus::orch::TurnSpend::kSlots);
 }
 
@@ -1877,14 +1912,13 @@ static void recordProviderCallLocked(const String& provider) {  // caller holds 
   const auto* e = L.find(prov);
   uint8_t rd = e ? e->resetDay : 1;
   L.recordCall(prov, currentPeriodKey(rd));
-  persistLedgerLocked();
   const uint32_t day = currentDayKey();
   if (day) {
     auto& H = histLocked();
     H.record(prov, day, 0, 0, 1);
     H.prune(day, 60);
-    persistHistLocked();
   }
+  usageChangedLocked(false, day != 0);
 }
 
 void recordProviderCall(const String& provider) {

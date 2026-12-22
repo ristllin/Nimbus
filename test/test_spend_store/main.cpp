@@ -60,6 +60,10 @@ void recordSideSpend(const nimbus::orch::TurnSpend& spend, const char* tag) {
   const agent::spend::Part p{"anthropic", nimbus::orch::UsageLedger().priceTurnMicro(spend)};
   agent::spend::commit(&p, 1, false);
 }
+void writeTurnFigures() {   // store.cpp's, without the usage files
+  agent::spend::writeHeld();
+  agent::spend::hold().written();
+}
 String anthropicKey() { return String("sk-ant-test"); }
 bool hasAnthropicKey() { return true; }
 bool providerOverBudget(const String&) { return false; }

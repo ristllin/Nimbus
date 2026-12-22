@@ -194,6 +194,7 @@ class TgReceiver {
     if (inTurn_ && !answeredEarly_ && current_ < batch_.turnCount()) {
       rememberBucket(current_, nowS);
       answeredEarly_ = true;
+      answeredS_ = nowS;
     }
   }
   // An update of the page being run, by id (nullptr: not in it). Valid inside the Io
@@ -517,7 +518,13 @@ class TgReceiver {
     inTurn_ = false;
     const uint32_t now = io.bestEpoch();
     if (!answeredEarly_) rememberBucket(i, now);   // recorded once (noteCurrentAnswered)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // Lane E2-LAT2: the answer is in the chat from the moment it went out. The turn's later work (the reply check, the
+    // files) runs on after it, and a message sent meanwhile did see that answer.
+    noteAnswered(chat, answeredEarly_ ? answeredS_ : now);
+#else
     noteAnswered(chat, now);
+#endif
   }
 
   // The earliest Telegram date among bucket i's messages (0: none known).
@@ -570,6 +577,7 @@ class TgReceiver {
   size_t current_ = 0;   // the bucket of the turn being routed (valid inside runTurn)
   bool inTurn_ = false;          // io.runTurn is running (noteCurrentAnswered)
   bool answeredEarly_ = false;   // that turn's messages were recorded when its answer went out
+  uint32_t answeredS_ = 0;       // ... and when that was
   // When the last few chats' turns returned, for the crossed-answer note (chat by its
   // dupHash; the oldest entry is replaced). RAM only: a restart forgets it.
   struct Answered {

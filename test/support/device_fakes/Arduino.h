@@ -28,6 +28,11 @@ class String {
   String(unsigned long v) : s_(std::to_string(v)) {}
   String(long long v) : s_(std::to_string(v)) {}
   String(unsigned long long v) : s_(std::to_string(v)) {}
+  String(double v, unsigned decimals) {
+    char b[48];
+    std::snprintf(b, sizeof b, "%.*f", (int)decimals, v);
+    s_ = b;
+  }
   const char* c_str() const { return s_.c_str(); }
   unsigned length() const { return (unsigned)s_.size(); }
   bool isEmpty() const { return s_.empty(); }
@@ -50,6 +55,12 @@ class String {
   }
   long toInt() const { return std::strtol(s_.c_str(), nullptr, 10); }
   const std::string& std() const { return s_; }
+  // ArduinoJson writes and reads it as it does a std::string.
+  using const_iterator = std::string::const_iterator;
+  const_iterator begin() const { return s_.begin(); }
+  const_iterator end() const { return s_.end(); }
+  size_t write(uint8_t c) { s_ += (char)c; return 1; }
+  size_t write(const uint8_t* b, size_t n) { s_.append((const char*)b, n); return n; }
 
  private:
   std::string s_;

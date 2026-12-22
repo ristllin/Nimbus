@@ -5,6 +5,7 @@
 
 #include "nimbus/orch/provider_caps.h"
 #include "nimbus/orch/spend_ceiling.h"
+#include "nimbus/orch/spend_hold.h"   // the running turn's figures wait for its end (lane E2-LAT2)
 
 // spend_ceiling_store - the device side of the monthly spend limits (the pure rules live
 // in lib/core nimbus/orch/spend_ceiling.h and provider_caps.h).
@@ -51,6 +52,10 @@ struct Part {
 void commit(const Part* parts, size_t n, bool turn);
 // A billed round of the turn in flight on `host` (nimbus::orch::notePendingUsage's sink).
 void addPending(const char* host, uint64_t micro);
+// Lane E2-LAT2: whether the spend files wait for the running turn's end (store::TurnFigures opens it), and the write
+// of what waited: the limits file, a running turn's billed rounds in its counts. A no-op when nothing waits.
+nimbus::orch::SpendHold& hold();
+void writeHeld();
 
 // The owner's overall ceiling (0 = off). setLimitMicro answers false when the file could
 // not be written (nothing changed: the route answers 507).
