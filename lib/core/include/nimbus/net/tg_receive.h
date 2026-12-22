@@ -190,17 +190,20 @@ std::vector<const tg::Update*> peekLines(const std::vector<const tg::Update*>& q
 // turn's own message, or by the long poll a local turn cut short (Telegram answers an open one the moment a message is
 // there). A message sent after that is acknowledged at the first boundary past the gap, as before; the peek at a
 // turn's first boundary, which could only see the page just read, is gone. Poll task only.
+// Lane E2-LAT4: where the session to Telegram is open anyway ("typing" just went over it) a peek costs one round trip, so
+// it goes along from kRideMs on. That is kGapMs less the typing's own gap (telegram.cpp kTypingGapMs, 4 s): when a peek
+// falls due for good, a typing does too, and a person's turn never dials for a peek alone.
 class PeekGate {
  public:
-  static constexpr uint32_t kGapMs = 10000;
+  static constexpr uint32_t kGapMs = 10000, kRideMs = 6000;
   // Telegram said at `nowMs` what waits.
   void looked(uint32_t nowMs) {
     asked_ = true;
     atMs_ = nowMs;
   }
-  // A boundary at `nowMs`: whether to peek now (it counts as the look, answered or not).
-  bool due(uint32_t nowMs) {
-    if (asked_ && nowMs - atMs_ < kGapMs) return false;
+  // A boundary at `nowMs`: whether to peek now (it counts as the look, answered or not). `open`: over an open session.
+  bool due(uint32_t nowMs, bool open = false) {
+    if (asked_ && nowMs - atMs_ < (open ? kRideMs : kGapMs)) return false;
     looked(nowMs);
     return true;
   }

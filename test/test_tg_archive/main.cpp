@@ -1796,7 +1796,14 @@ int countIn(const std::string& code, const std::string& needle, std::pair<size_t
 static void test_every_outbound_send_site_passes_an_archive_hook() {
   const std::string code = src::stripComments(src::readFile("src/agent/telegram.cpp"));
   TEST_ASSERT_TRUE_MESSAGE(code.size() > 10000, "telegram.cpp not found (run from the repo root)");
+  // The request is written in one place, by either engine's one raw send (lane E2-LAT4).
+  const auto wire = src::bodyOf(code, "static bool writeMessage(");
   const auto raw = src::bodyOf(code, "static bool doSendMessageRaw(");
+  const std::string rest = code.substr(raw.second);
+  const auto earlier = src::bodyOf(rest, "static bool doSendMessageRaw(");
+  TEST_ASSERT_EQUAL_size_t(3, src::findAll(code, "writeMessage(").size());
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "writeMessage(", raw));
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(rest, "writeMessage(", earlier));
   // The send seam is doSendMessageImpl (one part of the deliver function, with the
   // reply_to id); doSendMessage stays a thin delivery-only wrapper over it.
   const auto deliver = src::bodyOf(code, "static bool doSendMessageImpl(");
@@ -1815,7 +1822,7 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   const auto page = src::bodyOf(code, "static void fetchOnePage(");
   // Lane E2-DEV: engine 2's one-part send (telegram::sendPart), hooked like sendNow.
   const auto part = src::bodyOf(code, "bool sendPartImpl(const String& chatId, const std::string& part) {");
-  for (auto b : {raw, deliver, wrap, direct, media, send, poll, drain, page, methodTable, upload, now, part})
+  for (auto b : {wire, raw, deliver, wrap, direct, media, send, poll, drain, page, methodTable, upload, now, part})
     TEST_ASSERT_TRUE(b.second > b.first);
 
   // 1. Every Telegram send method on the wire sits in one of the two wire functions.
@@ -1825,13 +1832,13 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   for (const char* m : methods)
     for (size_t p : src::findAll(code, m)) {
       ++wireSites;
-      TEST_ASSERT_TRUE_MESSAGE(src::inside(p, raw) || src::inside(p, methodTable), m);
+      TEST_ASSERT_TRUE_MESSAGE(src::inside(p, wire) || src::inside(p, methodTable), m);
     }
   TEST_ASSERT_EQUAL_INT(5, wireSites);   // sendMessage + the four media methods
 
   // 2. The wire primitives are called only from their hooked owners.
   for (size_t p : src::findAll(code, "doSendMessageRaw(")) {
-    if (p == code.find("doSendMessageRaw(")) continue;   // the definition
+    if (code.compare(p - 12, 12, "static bool ") == 0) continue;   // either engine's definition
     TEST_ASSERT_TRUE_MESSAGE(src::inside(p, deliver), "doSendMessageRaw called outside doSendMessageImpl");
   }
   for (size_t p : src::findAll(code, "httpmp::post("))

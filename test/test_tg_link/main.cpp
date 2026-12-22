@@ -9,6 +9,11 @@
 //   - the shelf: each item once, within its bound, nothing left behind;
 //   - the whole way through the receive cycle (nimbus/net/tg_receive.h): "typing" at the page's first sight, the photos
 //     brought in while it is held, one connection from the poll to the turn, none open when the turn dials its provider.
+// Lane E2-LAT4: a message over it. The rule: a message is only ever the first thing on a connection just dialed. The
+// server below holds it for every test of this file (send); test_tg_hooks holds it for every sender of the device.
+//   - whatever the link was doing, a message gets a connection of its own and is taken once; what is asked next rides;
+//   - its status is the proof, in whatever form the answer comes; a lost answer is never asked for again here;
+//   - a turn's connections, by kind: the reply's serves the next poll, "typing" rides on the poll's or a peek on typing's.
 #define NIMBUS_ENGINE 2   // the shipped engine: its windows and what shows "typing" (the headers below)
 #include <unity.h>
 
@@ -22,6 +27,7 @@
 #include "nimbus/net/tg_item.h"
 #include "nimbus/net/tg_link.h"
 #include "nimbus/net/tg_poll_sched.h"
+#include "nimbus/net/tg_reply_drain.h"
 #include "nimbus/net/tg_receive.h"
 
 using nimbus::net::ItemAsk;
@@ -31,6 +37,8 @@ using nimbus::net::LinkHead;
 using nimbus::net::LinkSource;
 using nimbus::net::TgItem;
 using nimbus::net::TgLink;
+using nimbus::net::TgSend;
+using nimbus::net::TgSendSeen;
 using nimbus::tgarc::OpenResult;
 
 namespace {
@@ -60,6 +68,12 @@ struct Server : nimbus::net::LinkSocket {
   int  fileStatus = 200;
   std::string getFileError;   // its description, status 400
   std::string lastAsk;
+  // Messages (sendMessage): the texts that reached the chat, and what becomes of the next answer.
+  std::vector<std::string> chat;
+  enum class Told { Ok, LostEnd, LostSilent, Early } told = Told::Ok;   // taken and no answer (the session ends, or says nothing); a 100 first
+  int  sayStatus = 200;
+  size_t sayBody = 400;       // the answer names the whole message again
+  int  onThis = 0;            // questions on this connection
   // The clock, and what a phone sent: (when it arrived, its update). A connection takes 600 ms, a question 150, a
   // photo's bytes 200 a ms.
   uint32_t now = 0;
@@ -72,7 +86,7 @@ struct Server : nimbus::net::LinkSocket {
     if (refuse) return false;
     ++connects;
     now += 600;
-    open = true, at = 0, out.clear(), last = false;
+    open = true, at = 0, out.clear(), last = false, onThis = 0;
     return true;
   }
   void close() override { open = false; }
@@ -86,7 +100,12 @@ struct Server : nimbus::net::LinkSocket {
     }
     lastAsk = s;
     ++asks;
+    ++onThis;
     now += 150;
+    if (s.rfind("GET ", 0) != 0) {
+      TEST_ASSERT_EQUAL_MESSAGE(1, onThis, "a message on a connection that was used before");
+      return take(s);
+    }
     if (!mute) answer(s);
     return true;
   }
@@ -100,6 +119,16 @@ struct Server : nimbus::net::LinkSocket {
   }
 
  private:
+  bool take(const std::string& s) {
+    if (sayStatus / 100 == 2) chat.push_back(s.substr(s.find("text=") + 5));
+    if (told == Told::LostEnd) last = true;
+    if (told == Told::LostEnd || told == Told::LostSilent) return true;
+    std::string body = sayStatus == 429 ? "{\"ok\":false,\"parameters\":{\"retry_after\":7}}" : "{\"ok\":true,\"result\":\"";
+    if (sayStatus / 100 == 2) body += std::string(sayBody, 'm') + "\"}";
+    reply(sayStatus, body);
+    if (told == Told::Early) out = "HTTP/1.1 100 Continue\r\n\r\n" + out;
+    return true;
+  }
   bool open = false, last = false;
   std::string out;
   size_t at = 0;
@@ -168,6 +197,11 @@ std::string drain(TgLink& l) {
   for (int n; (n = l.read(b, sizeof b)) > 0;) s.append((char*)b, (size_t)n);
   return s;
 }
+// A message, as the device writes one (writeMessage).
+void say(TgLink& l, Server& tg, const std::string& text, TgSendSeen& seen) {
+  const std::string s = "POST /botT/sendMessage HTTP/1.1\r\n\r\nchat_id=77&text=" + text;
+  l.say(seen, [&] { return tg.send(s.data(), s.size()); });
+}
 // What the poll does on the same session.
 void poll(TgLink& l) { TEST_ASSERT_EQUAL_STRING("{\"ok\":true,\"result\":[]}", (ask(l, "/botT/getUpdates"), drain(l)).c_str()); }
 
@@ -206,6 +240,7 @@ struct Task {
   uint32_t turnAt = 0;
   int turns = 0, photos = 0, late = 0, connectsAtTurn = 0;   // late: fetched by the turn itself
   bool more = false;      // the page names another photo to bring in
+  int firstPollAfter = -1, connectsAfter = 0;   // after a turn: ms from its reply to the answered poll, and the connections by then
   int hangUps = 0;        // the server ends the session after this many photos brought in, without a word
 
   Task() { guard.boot(nimbus::net::BootKind::PowerOn, 1); }
@@ -229,6 +264,7 @@ struct Task {
       if (c.kind == nimbus::net::TgCycle::Kind::Held) bringOne();
       else shelf.clear();
       if (c.kind == nimbus::net::TgCycle::Kind::FetchError) tg.now += 1500;   // the backoff
+      if (c.kind == nimbus::net::TgCycle::Kind::Ran) continue;   // Telegram is asked at once after a turn (AfterTurnLook)
       tg.now += rx.holding() ? nimbus::net::heldPauseMs(rx.settle(), tg.now, more) : 1000;
     }
   }
@@ -256,6 +292,8 @@ struct Task {
     f.rp.fetchError = !ok || cut;
     f.rp.count = (int)out.size();
     page = out;
+    if (ok) gate.looked(tg.now);
+    if (firstPollAfter < 0 && turns) firstPollAfter = (int)(tg.now - replyAt), connectsAfter = tg.connects;
     return f;
   }
   // The device's poll: its own question on the socket, never asked again by the link.
@@ -292,18 +330,48 @@ struct Task {
     seg = "[" + id + "]";
     return true;
   }
+  // The turn as the device runs it: at each step "typing" when its gap is over and a peek when it may, both over the
+  // link, then a request; the reply; its check on the heads that have one. A dial to the provider closes the link.
+  int steps = 1;
+  bool person = true, checked = true;
+  uint32_t prepareMs = 0, stepMs = 2000, typedAt = 0, replyAt = 0;
+  int peeks = 0, connectsAtRequest = 0, soloPeeks = 0;
+  nimbus::net::PeekGate gate;
+  void provider(uint32_t ms) {
+    tg.close();   // beforeTlsDial
+    tg.now += 100 + ms;
+  }
   void runTurn(const std::string&, const std::string&, const nimbus::orch::PsString&, bool) {
     connectsAtTurn = tg.connects;
-    tg.close();   // closePollSocket(): the provider is dialed next
     ++turns;
     turnAt = tg.now;
+    tg.now += prepareMs;
+    for (int i = 0; i < steps; ++i) {
+      if (person && tg.now - typedAt >= 4000) typing("77");
+      const int before = tg.connects;
+      if (gate.due(tg.now, tg.up())) {
+        ++peeks;
+        ask(link, "/botT/getUpdates?offset=" + std::to_string(std::max<int32_t>(cursor.offset(), 1)) + "&timeout=0");
+        drain(link);
+        gate.looked(tg.now);
+        if (person) soloPeeks += tg.connects - before;
+      }
+      if (!i) connectsAtRequest = tg.connects;
+      provider(stepMs);
+    }
+    TgSendSeen seen;
+    say(link, tg, "reply", seen);
+    link.end();
+    TEST_ASSERT_TRUE(nimbus::net::classifyTgSend(seen) == TgSend::Ok);
+    replyAt = tg.now;
+    if (checked) provider(900);
   }
   bool processVoice(int, std::string&) { return false; }
   void mediaFailed(const std::string&, size_t) {}
   void dropMedia() {}
   void skipMedia(size_t, size_t, size_t, int, std::string&) {}
   void typing(const std::string& chat) {
-    TEST_ASSERT_TRUE_MESSAGE(tg.up(), "typing opened a session of its own");
+    typedAt = tg.now;
     ask(link, "/botT/sendChatAction?chat_id=" + chat + "&action=typing");
     drain(link);
   }
@@ -600,6 +668,179 @@ static void test_what_was_not_brought_in_is_fetched_by_the_turn() {
   TEST_ASSERT_EQUAL_INT(1, t.connectsAtTurn);
 }
 
+// ---- lane E2-LAT4: a message over the link ------------------------------------------------
+
+// Whatever the link was doing: closed, in use, left with half an answer, ended by the server without a word. One new
+// connection, the message taken once and first on it (the server's own check), and what is asked next rides on it.
+static void test_a_message_is_the_first_thing_on_its_connection() {
+  for (int state = 0; state < 4; ++state) {
+    Server tg;
+    TgLink l(tg);
+    tg.files["p"] = photo(82000, 's');
+    if (state) poll(l);
+    if (state == 2) ask(l, "/file/botT/photos/p.jpg");   // its 82 KB unread
+    if (state == 3) tg.hangsUp = true, l.get("/botT/getUpdates", "", "", ""), l.end(), tg.hangsUp = true;
+    const int before = tg.connects;
+    tg.hangsUp = false;
+    TgSendSeen seen;
+    say(l, tg, "hello", seen);
+    TEST_ASSERT_TRUE(seen.connected && seen.wroteAll);
+    TEST_ASSERT_EQUAL_INT(200, seen.status);
+    l.end();
+    TEST_ASSERT_EQUAL_INT_MESSAGE(before + 1, tg.connects, "a message did not dial, or dialed twice");
+    TEST_ASSERT_EQUAL_size_t(1, tg.chat.size());
+    poll(l);
+    ask(l, "/botT/sendChatAction?action=typing&chat_id=77");
+    l.end();
+    TEST_ASSERT_EQUAL_INT_MESSAGE(before + 1, tg.connects, "what is asked after a message dialed again");
+    say(l, tg, "and one more", seen);   // the next part, a notice: never on this one
+    TEST_ASSERT_EQUAL_INT(before + 2, tg.connects);
+    TEST_ASSERT_EQUAL_size_t(2, tg.chat.size());
+  }
+}
+
+// The status is the proof, in whatever form the answer comes: chunks or a body with no length are no lost answer (it would
+// be sent again). A long message's answer names it whole: read away, the session is kept; past the bound it goes.
+static void test_a_message_is_proved_by_its_status() {
+  using Body = Server::Body;
+  for (const Body form : {Body::Length, Body::CloseHeader, Body::NoLength, Body::Chunked, Body::AlwaysChunked})
+    for (const size_t size : {size_t{10}, size_t{20000}, size_t{60000}})
+      for (const auto told : {Server::Told::Ok, Server::Told::Early}) {
+        Server tg;
+        TgLink l(tg);
+        tg.body = form, tg.sayBody = size, tg.told = told;
+        TgSendSeen seen;
+        say(l, tg, "x", seen);
+        TEST_ASSERT_EQUAL_INT(200, seen.status);
+        l.end();
+        TEST_ASSERT_EQUAL(form == Body::Length && size < 32000, tg.up());
+        tg.body = Body::Length;
+        poll(l);
+        TEST_ASSERT_EQUAL_size_t(1, tg.chat.size());
+      }
+  Server tg;   // a refusal carries its words: how long to wait
+  TgLink l(tg);
+  tg.sayStatus = 429;
+  TgSendSeen seen;
+  say(l, tg, "x", seen);
+  const std::string body = drain(l);
+  const nimbus::net::TgTry t = nimbus::net::tgTryOf(seen, body.c_str());
+  TEST_ASSERT_TRUE(t.r == TgSend::NotSent);
+  TEST_ASSERT_EQUAL_UINT32(7, t.retryAfterS);
+}
+
+// Taken, and the answer lost, both ways: the link says so and asks nothing again. What the device then does is the rule it
+// had (tg_reply_drain.h): one more copy of a reply, on a connection of its own, never a third.
+static void test_a_lost_answer_is_not_asked_for_again() {
+  for (const auto told : {Server::Told::LostEnd, Server::Told::LostSilent}) {
+    Server tg;
+    TgLink l(tg);
+    poll(l);
+    tg.told = told;
+    TgSendSeen seen;
+    say(l, tg, "x", seen);
+    TEST_ASSERT_TRUE(nimbus::net::classifyTgSend(seen) == TgSend::Unconfirmed);
+    TEST_ASSERT_EQUAL_size_t(1, tg.chat.size());
+    TEST_ASSERT_EQUAL_INT(2, tg.connects);
+    TEST_ASSERT_FALSE(tg.up());
+    nimbus::net::TgPartTries tries;
+    const auto end = nimbus::net::sendTgPartTried(
+        [&] {
+          say(l, tg, "x", seen);
+          l.end();
+          return nimbus::net::tgTryOf(seen, nullptr);
+        },
+        [&] { return tg.now; }, [&](uint32_t ms) { tg.now += ms; }, tries);
+    TEST_ASSERT_TRUE(end == nimbus::net::TgPartEnd::LeftAsSent);
+    TEST_ASSERT_EQUAL_size_t(1 + 2, tg.chat.size());
+    TEST_ASSERT_EQUAL_INT(2 + 2, tg.connects);
+  }
+}
+
+// A request that did not go out whole, or whose writer was thrown out of it: nothing was taken, and nobody asks on after
+// half a request. No connection to be had: said so.
+static void test_half_a_message_leaves_no_session() {
+  Server tg;
+  TgLink l(tg);
+  TgSendSeen seen;
+  l.say(seen, [] { return false; });
+  TEST_ASSERT_TRUE(nimbus::net::classifyTgSend(seen) == TgSend::NotSent);
+  TEST_ASSERT_TRUE(seen.connected && !seen.wroteAll);
+  TEST_ASSERT_FALSE(tg.up());
+  try {
+    l.say(seen, []() -> bool { throw std::bad_alloc(); });
+    TEST_FAIL();
+  } catch (const std::bad_alloc&) {
+  }
+  TEST_ASSERT_TRUE(seen.connected && !seen.wroteAll);
+  TEST_ASSERT_FALSE(tg.up());
+  poll(l);
+  tg.refuse = true;
+  say(l, tg, "x", seen);
+  TEST_ASSERT_FALSE(seen.connected);
+  TEST_ASSERT_EQUAL_size_t(0, tg.chat.size());
+}
+
+// The connections of a turn, from the poll that brought the message to the one after it. Before this lane the reply, the
+// poll after it, every "typing" and every peek dialed one each.
+static void test_the_connections_of_a_turn() {
+  struct Case {
+    const char* what;
+    int photos, steps;
+    bool person, checked;
+    uint32_t prepareMs, stepMs;
+    int beforeRequest, all;   // connections: when the first request goes out; at the answered poll after the turn
+  };
+  const Case cases[] = {
+      {"a photo, no check", 1, 1, true, false, 0, 2000, 1, 2},
+      {"a photo, the reply checked", 1, 1, true, true, 0, 2000, 1, 3},
+      {"an album of three, 2.6 s before its request", 3, 1, true, false, 2600, 5000, 1, 2},
+      {"an album of three, checked", 3, 1, true, true, 2600, 5000, 1, 3},
+      {"two requests", 1, 2, true, false, 0, 4500, 1, 3},
+      {"eight requests, 36 s", 1, 8, true, false, 0, 4500, 1, 9},
+      {"a report, eight requests", 1, 8, false, false, 0, 4500, 1, 4},
+  };
+  for (const Case& c : cases) {
+    Task t;
+    t.steps = c.steps, t.person = c.person, t.checked = c.checked, t.prepareMs = c.prepareMs, t.stepMs = c.stepMs;
+    t.sendPhotos(c.photos, 700, 82000);
+    t.run(1);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, t.turns, c.what);
+    std::vector<nimbus::tg::Update> after;
+    t.fetch(t.cursor.offset(), 0, after);   // the look after a turn
+    char msg[200];
+    std::snprintf(msg, sizeof msg, "%s: %d connections before the request, %d in all, %d peeks, the next poll answered %d ms after the reply",
+                  c.what, t.connectsAtRequest, t.connectsAfter, t.peeks, t.firstPollAfter);
+    TEST_MESSAGE(msg);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(c.beforeRequest, t.connectsAtRequest, msg);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(c.all, t.connectsAfter, msg);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, t.soloPeeks, msg);
+    TEST_ASSERT_TRUE_MESSAGE(c.checked || t.firstPollAfter < 600, msg);
+    TEST_ASSERT_EQUAL_size_t(1, t.tg.chat.size());
+  }
+}
+
+// However long the steps of a person's turn are: no peek dials for itself, and after every step Telegram was asked within
+// the gap, as before.
+static void test_a_peek_rides_on_typing() {
+  std::mt19937 rng(7);
+  for (int run = 0; run < 300; ++run) {
+    nimbus::net::PeekGate gate;
+    uint32_t t = 1000, typed = t, looked = t;
+    gate.looked(t);
+    for (int step = 0; step < 40; ++step) {
+      t += 100 + rng() % 9000;
+      const bool typing = t - typed >= 4000;
+      if (typing) typed = t;
+      if (gate.due(t, typing)) {
+        TEST_ASSERT_TRUE_MESSAGE(typing, "a peek dialed a connection of its own");
+        looked = t;
+      }
+      TEST_ASSERT_TRUE(t - looked < nimbus::net::PeekGate::kGapMs);
+    }
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_an_album_needs_no_connection_of_its_own);
@@ -614,5 +855,11 @@ int main(int, char**) {
   RUN_TEST(test_an_album_that_is_here_is_brought_in_without_a_pause);
   RUN_TEST(test_a_session_that_ends_inside_a_hold_costs_a_connection_only);
   RUN_TEST(test_what_was_not_brought_in_is_fetched_by_the_turn);
+  RUN_TEST(test_a_message_is_the_first_thing_on_its_connection);
+  RUN_TEST(test_a_message_is_proved_by_its_status);
+  RUN_TEST(test_a_lost_answer_is_not_asked_for_again);
+  RUN_TEST(test_half_a_message_leaves_no_session);
+  RUN_TEST(test_the_connections_of_a_turn);
+  RUN_TEST(test_a_peek_rides_on_typing);
   return UNITY_END();
 }

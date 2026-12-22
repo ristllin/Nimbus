@@ -657,9 +657,8 @@ int readBody(WiFiClientSecure& sc, char* buf, int bufLen, uint32_t deadline) {
   return n;
 }
 
-// noinline (lane E2-LAT3): its line stays out of doSendMessageRaw's frame, which stands under a whole TLS handshake at the
-// end of the turn task's deepest path; with one caller left it was inlined there, 512 B more of it.
-__attribute__((noinline)) bool skipHeaders(WiFiClientSecure& sc, uint32_t deadline) {
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // the new engine reads its answers through tg_link.h
+bool skipHeaders(WiFiClientSecure& sc, uint32_t deadline) {
   char line[MAX_LINE];
   for (int i = 0; i < 64; i++) {
     int n = readLine(sc, line, sizeof(line), deadline);
@@ -667,6 +666,7 @@ __attribute__((noinline)) bool skipHeaders(WiFiClientSecure& sc, uint32_t deadli
   }
   return false;
 }
+#endif
 
 // ---- JSON field extractor (flat; no nested objects) -------------------------
 bool jsonStr(const char* json, const char* key, char* val, int valLen) {
@@ -947,16 +947,18 @@ static bool openPollSocket() {
   return g_pollScOpen = tlsConnect(g_pollSc);
 }
 
-// Every TLS session of this task other than the poll socket opens here: the poll
+// Every TLS session of this task other than the poll socket opens here on the earlier engine: the poll
 // socket closes first, so at most one session is ever resident. That is what lets a
-// held page keep the keep-alive socket open between its re-polls (tg_settle.h).
+// held page keep the keep-alive socket open between its re-polls (tg_settle.h). On the new one everything Telegram is
+// asked or told goes over the link, and a dial to anybody else closes it (beforeTlsDial).
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
 static bool workConnect(WiFiClientSecure& sc) {
   closePollSocket();
   return tlsConnect(sc);
 }
-
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-// Lane E2-LAT3: that socket as the link's (nimbus/net/tg_link.h). While a page is held its photos come over it too.
+#else
+// Lane E2-LAT3: that socket as the link's (nimbus/net/tg_link.h). While a page is held its photos come over it too, and
+// lane E2-LAT4: a turn's "typing" and peek, and every message, which is the first thing on it (the header's rule).
 class PollLinkSocket : public nimbus::net::LinkSocket {
  public:
   bool up() const override { return g_pollScOpen; }
@@ -1248,8 +1250,8 @@ static void fetchOnePage(int32_t offset, int longPollS, std::vector<nimbus::tg::
   // Honor a server close. Otherwise the keep-alive socket stays open: an idle answer
   // re-polls on it with zero re-handshake churn, and so does a page held for the rest
   // of an album (tg_settle.h). That is safe only because every other TLS user of this
-  // task closes it first (doSendMessageRaw, the file fetches, the typing indicator, a
-  // turn, the archive tick, drainMedia, the staged work); test_tg_hooks pins it.
+  // task closes it first (beforeTlsDial, drainMedia, the staged work; on the earlier engine
+  // workConnect, a turn and the archive tick); test_tg_hooks pins it.
   if (serverClose) closePollSocket();
   // Archive hook (inbound): the raw page as read, before the turn path parses,
   // classifies, batches or deduplicates it (whole updates are kept even when the
@@ -1429,21 +1431,10 @@ static void sendFileStoreNotice() {
 
 // ---- sendMessage ------------------------------------------------------------
 
-// One raw sendMessage POST. htmlMode adds parse_mode=HTML (the text must then
-// already BE converted HTML). replyTo > 0 adds reply_to_message_id (lane ECHO:
-// the turn's progress line answers the owner's message, so it has context).
-// Returns Telegram's ok verdict; `proved` gets what the POST proved (lane RB-TS1,
-// tg_reply_drain.h): delivered, refused, not sent, or written with its answer lost.
-static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode, int64_t replyTo,
-                             nimbus::net::TgSend& proved, nimbus::net::TgTry* tried = nullptr) {
-  nimbus::net::TgSendSeen seen;
-  proved = nimbus::net::classifyTgSend(seen);
-  if (tried) *tried = nimbus::net::tgTryOf(seen, nullptr);   // E2-PAR1: each POST starts with no status
-  WiFiClientSecure sc;   // workConnect frees the single arena first (never 2 resident TLS sessions)
-  if (!workConnect(sc)) { alog("telegram: send connect fail"); return false; }
-  seen.connected = true;
-  proved = nimbus::net::classifyTgSend(seen);
-
+// The sendMessage request, on a session just opened: false when not every byte was written. noinline: its buffers stand on
+// the stack only after the handshake.
+__attribute__((noinline)) static bool writeMessage(WiFiClientSecure& sc, const char* chatId, const char* text, bool htmlMode,
+                                                   int64_t replyTo) {
   char prefix[96];
   int prefixLen;
   if (replyTo > 0)
@@ -1452,21 +1443,71 @@ static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode
   else
     prefixLen = snprintf(prefix, sizeof(prefix), "chat_id=%s%s&text=", chatId,
                          htmlMode ? "&parse_mode=HTML" : "");
-  if (prefixLen <= 0 || (size_t)prefixLen >= sizeof(prefix)) { tlsClose(sc); return false; }
+  if (prefixLen <= 0 || (size_t)prefixLen >= sizeof(prefix)) return false;
   const size_t textLen = urlEncodedLen(text);
   size_t bodyLen = (size_t)prefixLen + textLen;
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  constexpr bool kKept = true;   // the next question goes over it
+#else
+  constexpr bool kKept = false;
+#endif
   char req[256];
   snprintf(req, sizeof(req),
-    "POST /bot%s/sendMessage HTTP/1.0\r\n"
+    "POST /bot%s/sendMessage HTTP/1.%d\r\n"
     "Host: " TG_HOST "\r\n"
     "Content-Type: application/x-www-form-urlencoded\r\n"
     "Content-Length: %u\r\n"
-    "Connection: close\r\n\r\n",
-    g_token.c_str(), (unsigned)bodyLen);
+    "Connection: %s\r\n\r\n",
+    g_token.c_str(), kKept ? 1 : 0, (unsigned)bodyLen, kKept ? "keep-alive" : "close");
   const size_t reqLen = strlen(req);
-  seen.wroteAll = sc.print(req) == reqLen && sc.print(prefix) == (size_t)prefixLen &&
-                  writeUrlEncoded(sc, text) == textLen;
+  return sc.print(req) == reqLen && sc.print(prefix) == (size_t)prefixLen && writeUrlEncoded(sc, text) == textLen;
+}
+
+// One raw sendMessage POST. htmlMode adds parse_mode=HTML (the text must then
+// already BE converted HTML). replyTo > 0 adds reply_to_message_id (lane ECHO:
+// the turn's progress line answers the owner's message, so it has context).
+// Returns Telegram's ok verdict; `proved` gets what the POST proved (lane RB-TS1,
+// tg_reply_drain.h): delivered, refused, not sent, or written with its answer lost.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-LAT4: over the link. THE RULE: a message is only ever the first thing on a connection just dialed (tg_link.h say(),
+// which closes what is open first); then the session stays open for the next question. What was proved so far is told
+// however this ends.
+static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode, int64_t replyTo,
+                             nimbus::net::TgSend& proved, nimbus::net::TgTry* tried = nullptr) {
+  struct Told {
+    nimbus::net::TgSend& proved;
+    nimbus::net::TgTry* tried;
+    nimbus::net::TgSendSeen seen;
+    const char* body = nullptr;   // with a 429's retry_after (sendTgPartTried)
+    ~Told() {
+      proved = nimbus::net::classifyTgSend(seen);
+      if (tried) *tried = nimbus::net::tgTryOf(seen, body);
+    }
+  } told{proved, tried, {}};
+  nimbus::net::TgLink& link = theLink();
+  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, htmlMode, replyTo); });
+  if (!told.seen.connected) alog("telegram: send connect fail");
+  if (char* resp = ensureApiResp()) {
+    int n = 0;
+    for (int got; n < 511 && (got = link.read((uint8_t*)resp + n, 511 - n)) > 0; n += got) {
+    }
+    resp[n] = 0;
+    told.body = resp;
+  }
+  link.end();
+  return nimbus::net::classifyTgSend(told.seen) == nimbus::net::TgSend::Ok;   // a 2xx status is the proof
+}
+#else
+static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode, int64_t replyTo,
+                             nimbus::net::TgSend& proved, nimbus::net::TgTry* tried = nullptr) {
+  nimbus::net::TgSendSeen seen;
+  proved = nimbus::net::classifyTgSend(seen);
+  if (tried) *tried = nimbus::net::tgTryOf(seen, nullptr);   // E2-PAR1: each POST starts with no status
+  WiFiClientSecure sc;   // workConnect frees the single arena first (never 2 resident TLS sessions)
+  if (!workConnect(sc)) { alog("telegram: send connect fail"); return false; }
+  seen.connected = true;
+  seen.wroteAll = writeMessage(sc, chatId, text, htmlMode, replyTo);
   proved = nimbus::net::classifyTgSend(seen);
   if (!seen.wroteAll) { tlsClose(sc); return false; }   // a short request: Telegram took nothing
 
@@ -1486,6 +1527,7 @@ static bool doSendMessageRaw(const char* chatId, const char* text, bool htmlMode
   // A 2xx status is the proof; the body's "ok":true says the same when it was read.
   return proved == nimbus::net::TgSend::Ok;
 }
+#endif
 
 // One Telegram message out, as the deliver function makes it (lane RB-Q1c,
 // nimbus/orch/deliver_text.h): `part` is already deliverable text of at most one
@@ -1948,8 +1990,23 @@ static String visionContext(size_t turn, size_t k, size_t n) {
 // only kTypingGapMs or more after the last one (Telegram shows it for about 5 s; each
 // is one short TLS session on this task, so an album never turns into a burst of them).
 static constexpr uint32_t kTypingGapMs = 4000;
+static_assert(nimbus::net::PeekGate::kRideMs + kTypingGapMs <= nimbus::net::PeekGate::kGapMs, "a peek rides on a typing");
 static uint32_t s_lastTypingMs = 0;
 static bool     s_typedOnce = false;
+// "Typing" is a hint: whoever waits for its answer waits this long at most, then the session is closed.
+static constexpr uint32_t kHoldTypingWaitMs = 1500;
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Over the link, opened when it is not: what follows (a peek, the next poll) goes over it too.
+static bool linkTyping(const char* chatId) {
+  const nimbus::net::LinkHead h =
+      theLink().get("/bot", g_token.c_str(), "/sendChatAction?action=typing&chat_id=", chatId, 0, kHoldTypingWaitMs);
+  theLink().end();
+  s_typedOnce = true;
+  s_lastTypingMs = millis();
+  return h.status == 200;
+}
+#endif
 
 static void maybeTyping(const char* chatId) {
   if (!g_token.length() || !chatId[0]) return;
@@ -1957,6 +2014,9 @@ static void maybeTyping(const char* chatId) {
     if (!((*p >= '0' && *p <= '9') || *p == '-')) return;   // a real Telegram chat id only
   const uint32_t now = millis();
   if (s_typedOnce && now - s_lastTypingMs < kTypingGapMs) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  linkTyping(chatId);
+#else
   char body[64];
   const int len = snprintf(body, sizeof(body), "chat_id=%s&action=typing", chatId);
   if (len <= 0 || len >= (int)sizeof(body)) return;   // never a Content-Length the body cannot meet
@@ -1975,6 +2035,7 @@ static void maybeTyping(const char* chatId) {
   char line[MAX_LINE];
   readLine(sc, line, sizeof(line), millis() + 5000);
   tlsClose(sc);
+#endif
 }
 
 
@@ -2526,7 +2587,6 @@ static void noteTaken();
 // allowed Telegram chat (the text's own chat sees it, nobody else); a socket whose answer
 // is not read whole within kHoldTypingWaitMs is closed (the next poll reconnects), so a
 // failure never holds the poll task longer than that.
-static constexpr uint32_t kHoldTypingWaitMs = 1500;
 
 static bool realChatId(const std::string& chat) {
   if (chat.empty()) return false;
@@ -2535,6 +2595,12 @@ static bool realChatId(const std::string& chat) {
   return true;
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+static void holdTyping(const std::string& chat) {
+  if (!g_token.length() || !g_pollScOpen || !realChatId(chat) || !allowed(String(chat.c_str()))) return;
+  alogif("telegram: typing shown on the open session (%s)", linkTyping(chat.c_str()) ? "ok" : "no answer");
+}
+#else
 // Read the sendChatAction answer whole within `deadline`: false on anything else (the
 // caller then closes the socket rather than leave half an answer on it).
 static bool readTypingAnswer(uint32_t deadline) {
@@ -2565,6 +2631,7 @@ __attribute__((noinline)) static void holdTyping(const std::string& chat) {
   s_lastTypingMs = millis();
   alogif("telegram: typing shown on the open session (%s)", ok ? "ok" : "no answer");
 }
+#endif
 
 // A turn whose first message was sent before its chat's previous answer went out ends
 // with the crossed-answer note (tg_receive.h): say so in the log.
@@ -2600,7 +2667,7 @@ static void warmHeldText(const std::vector<nimbus::tg::Update>& page) {
 }
 
 // The receive cycle's I/O on this task (nimbus/net/tg_receive.h): one TLS session at a
-// time, every fetch and turn after the poll socket closed.
+// time: a fetch goes over the poll socket, whatever dials another host closes it first.
 struct TgIo {
   bool polled = true;                                  // false: an injected test page
   nimbus::net::TgPollOutcome* outcome = nullptr;       // CUM-308 classification of the fetch
@@ -2644,10 +2711,14 @@ struct TgIo {
   }
   void skipMedia(size_t, size_t k, size_t n, int slot, std::string& seg) { telegram::skipMedia(k, n, slot, seg); }
   bool processVoice(int slot, std::string& transcript) { return telegram::processVoice(slot, transcript); }
-  // One turn per bucket, on this task, after the poll socket closed: the whole tool
+  // One turn per bucket, on this task: the whole tool
   // loop runs here synchronously. The rendered text lives in PSRAM; one at a time.
+  // On the new engine it stays open for the turn's first "typing" and closes when the turn dials its provider
+  // (beforeTlsDial, lane E2-LAT4: an album's typing opened a session of its own just before the request).
   void runTurn(const std::string& from, const std::string& chat, const nimbus::orch::PsString& text, bool) {
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
     closePollSocket();
+#endif
     noteHistory(text);   // histV2: the turn's source and stored media, for its history row
     // R1: the photos this turn attached go to the head as images (the engine takes
     // them with the turn and frees them when it ends; a turn that never took them, a
@@ -3509,8 +3580,9 @@ void beforeTlsDial(const WiFiClientSecure& c) {
 
 // ---- lane PROG: the running turn's round-boundary signals --------------------
 // All of this runs on the poll task (the turn's own task) at a round boundary,
-// where no provider request is in flight: each signal opens its own SHORT TLS
-// session, sequentially, and closes it - never a second resident session. The
+// where no provider request is in flight, so never a second resident session: on the
+// earlier engine each signal opens its own SHORT TLS session, sequentially, and closes
+// it; on the new one they go over the link, which the provider's dial closes. The
 // real case (Lumi, 4 Nov) ran 5 min 12 s with no visible sign of work while the
 // owner watched a frozen chat.
 
@@ -3554,8 +3626,8 @@ bool turnProgressLine(const String& chatId, const String& line, bool* left) {
 // advanced, so the post-turn poll still processes every message normally - and
 // acknowledges each one that arrived past the page being drained (the peek
 // re-serves that page; its updates are this turn's own input, never queued).
-// Rate-limited (PeekGate): a fast turn's boundaries are seconds apart and each peek is a
-// short TLS session.
+// Rate-limited (PeekGate): a fast turn's boundaries are seconds apart and a peek that is
+// not over an open session dials one.
 static int32_t s_peekAckedId = 0;   // high-water: Telegram update ids only grow
 
 // The updates that get the line: one a chat (the earlier engine: every message, as released).
@@ -3572,14 +3644,21 @@ static std::vector<const nimbus::tg::Update*> ackLines(const std::vector<const n
 
 int turnAckQueued() {
   if (!enabled() || !g_token.length()) return 0;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (!s_peekGate.due(millis(), g_pollScOpen)) return 0;
+#else
   if (!s_peekGate.due(millis())) return 0;
+#endif
   std::vector<nimbus::tg::Update> ups;
   nimbus::orch::RawPage rp;
   bool yielded = false;
   fetchOnePage(g_cursor.offset(), /*longPollS=*/0, ups, rp, yielded);
   // Never hold the poll socket into the next provider request: one TLS session
-  // at a time (the post-turn poll reconnects as it always did).
+  // at a time (the post-turn poll reconnects as it always did). On the new engine that
+  // request's own dial closes it.
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   closePollSocket();
+#endif
   if (yielded || rp.fetchError) return 0;
   int acked = 0;
   // The peek re-serves the page being drained (the cursor advances only after the

@@ -304,8 +304,9 @@ int64_t turnMessageId();
 // RB-TG1: the updates engine 2 already took. RB-I1's boot rebuilds it per chat
 // (nimbus::orch::rebuildSeen); the receive cycle drops a seen update and notes each turn's.
 nimbus::orch::SeenIndex& seenIndex();
-// Lane E2-LAT3: the poll's kept session to api.telegram.org, for whatever this task asks Telegram before a turn (typing,
-// getFile, a file). The poll task only; whoever dials another host closes it first (closePollSocket).
+// Lane E2-LAT3: the poll's kept session to api.telegram.org, for whatever this task asks Telegram (typing, getFile, a
+// file) or tells it (a message, the first thing on a new one: tg_link.h). The poll task only; whoever dials another host
+// closes it first (closePollSocket).
 nimbus::net::TgLink& tgLink();
 // Lane E2-DEV: one part the engine's deliver function already made (plain/deliver.h), sent now on
 // this task as Telegram HTML with the plain resend; never split or sanitized again. Archived like

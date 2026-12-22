@@ -1,5 +1,6 @@
 #include <unity.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -11,9 +12,11 @@
 //     (inbound: the page as read; outbound: every text and media send);
 //   - the receive path: the polled page and the injected test page both run the
 //     portable receive cycle (nimbus/net/tg_receive.h), whose classify is handleUpdate;
-//   - one TLS session at a time: every other TLS session of the poll task opens
-//     through workConnect, which closes the keep-alive poll socket first, so a page
-//     held for the rest of an album may keep that socket open between re-polls;
+//   - one TLS session at a time: every other TLS session of the poll task closes the
+//     keep-alive poll socket first (connectHost's beforeTlsDial; on the earlier engine
+//     workConnect), so a page held for the rest of an album may keep that socket open
+//     between re-polls;
+//   - a message is only ever the first thing on a connection just dialed, whoever sends it;
 //   - a hold stores nothing (no settings write while a page is held);
 //   - the media slots are a lazily allocated PSRAM array, never a static;
 //   - one owner rule for every device notice, and a route for every notice when there
@@ -99,6 +102,47 @@ static const std::string& code() {
 
 static std::string readCode(const char* path) { return stripComments(readFile(path)); }
 
+// The lines of `src` (comments stripped) that hold one of `any`.
+static std::vector<std::string> linesWith(const std::string& src, const std::vector<std::string>& any) {
+  std::vector<std::string> out;
+  for (size_t i = 0; i < src.size();) {
+    const size_t e = std::min(src.find('\n', i), src.size());
+    const std::string line = src.substr(i, e - i);
+    for (const std::string& a : any)
+      if (line.find(a) != std::string::npos) {
+        out.push_back(line);
+        break;
+      }
+    i = e + 1;
+  }
+  return out;
+}
+
+// telegram.cpp as one engine compiles it: the lines behind the other's guards are left out, every other guard's are kept.
+static std::string engineCode(int engine) {
+  std::string out;
+  std::vector<bool> on, ours;   // of each open guard: its lines count; it asks for the engine
+  const std::string& c = code();
+  for (size_t i = 0; i < c.size();) {
+    const size_t e = std::min(c.find('\n', i), c.size());
+    const std::string line = c.substr(i, e - i);
+    i = e + 1;
+    if (line.rfind("#if", 0) == 0) {
+      const bool two = line.find("NIMBUS_ENGINE == 2") != std::string::npos, one = line.find("NIMBUS_ENGINE == 1") != std::string::npos;
+      ours.push_back(one || two);
+      on.push_back(one || two ? (two ? engine == 2 : engine == 1) : true);
+    } else if (line.rfind("#else", 0) == 0) {
+      if (ours.back()) on.back() = !on.back();
+    } else if (line.rfind("#endif", 0) == 0) {
+      on.pop_back(), ours.pop_back();
+    } else if (std::find(on.begin(), on.end(), false) == on.end()) {
+      out += line + "\n";
+    }
+  }
+  TEST_ASSERT_TRUE(on.empty());
+  return out;
+}
+
 // The observer seams are deleted, not left as dead code beside the
 // direct hooks. Exactly one inbound archive hook path: the polled page as read (in
 // fetchOnePage, before it is parsed) and the injected test page.
@@ -168,8 +212,9 @@ static void test_pages_run_the_receive_cycle() {
 }
 
 // One TLS session at a time on the poll task: tlsConnect is reached only by the poll
-// socket's own connect and by workConnect, which closes that socket first; every other
-// session of this file opens through workConnect. The turn, the media and the voice
+// socket's own connect and, on the earlier engine, by workConnect, which closes that socket
+// first; every other session of this file opens through workConnect there, and none on the
+// new one. The turn, the media and the voice
 // processing close it before they start, and so does the archive tick. This is what
 // makes it safe for a held page to keep the keep-alive socket open between re-polls,
 // and fetchOnePage closes it only when the server says so.
@@ -187,14 +232,21 @@ static void test_every_tls_session_closes_the_poll_socket_first() {
   const size_t locals = findAll(c, "WiFiClientSecure sc;").size();
   TEST_ASSERT_TRUE(locals >= 4);   // sendMessage, getFile, the download, the typing indicator
   TEST_ASSERT_EQUAL_size_t(locals + 1, findAll(c, "workConnect(").size());   // + its definition
+  for (const std::string& s : linesWith(engineCode(2), {"WiFiClientSecure ", "workConnect("}))   // none on the new engine
+    TEST_ASSERT_TRUE_MESSAGE(s.find("static WiFiClientSecure g_pollSc;") != std::string::npos, s.c_str());
   // The earlier engine closes it before an item's download, which opens its own.
   TEST_ASSERT_TRUE(bodyOf(c, "static void beforeFetch(").find("closePollSocket();") != std::string::npos);
   for (const char* fn : {"static bool processMedia(size_t turn", "static bool processVoice(int slot, std::string& transcript) {"}) {
     const std::string b = bodyOf(c, fn);
     TEST_ASSERT_TRUE_MESSAGE(b.find("beforeFetch(") < b.find(".fetch("), fn);
   }
-  const std::string turn = c.substr(c.find("void runTurn(const std::string& from"));
-  TEST_ASSERT_TRUE(turn.find("closePollSocket();") < turn.find("g_cb("));
+  // The earlier engine's turn closes it at its start; the new one's keeps it for "typing" until it dials its provider.
+  const auto turnStart = [](int engine) {
+    const std::string t = engineCode(engine), at = t.substr(t.find("void runTurn(const std::string& from"));
+    return at.substr(0, at.find("g_cb("));
+  };
+  TEST_ASSERT_TRUE(turnStart(1).find("closePollSocket();") != std::string::npos);
+  TEST_ASSERT_TRUE(turnStart(2).find("closePollSocket();") == std::string::npos);
   TEST_ASSERT_TRUE(c.find("agent::tgarchive::tick(g_token, &idleWaitEnds, &closePollSocket);") != std::string::npos);
   // Lane E2-LAT3: the new engine's items and the archive's files come over that socket, so it may be open when an item is
   // there: it closes before the item's own provider is dialed (a photo described, a voice note transcribed).
@@ -215,6 +267,40 @@ static void test_every_tls_session_closes_the_poll_socket_first() {
 }
 
 // Review R3: a changed or cleared token takes the held page with it, the published mark and what was fetched for it.
+// Lane E2-LAT4, the rule (nimbus/net/tg_link.h): a message is only ever the first thing on a connection just dialed. Two
+// ways send something to a chat: sendMessage (a reply's part and its plain copy, a status, progress or "Got it" line, a
+// notice) and a file's upload. Everything else that is written to Telegram asks.
+static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
+  const std::string e2 = engineCode(2);
+  // sendMessage: one request, written in one place, over say() alone, which dials first (test_tg_link holds that).
+  TEST_ASSERT_EQUAL_size_t(1, findAll(e2, "\"POST ").size());
+  TEST_ASSERT_TRUE(bodyOf(e2, "__attribute__((noinline)) static bool writeMessage(").find("\"POST /bot%s/sendMessage HTTP/1.%d") !=
+                   std::string::npos);
+  TEST_ASSERT_EQUAL_size_t(2, findAll(e2, "writeMessage(").size());   // its definition and:
+  TEST_ASSERT_TRUE(e2.find("link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, htmlMode, replyTo); });") !=
+                   std::string::npos);
+  TEST_ASSERT_EQUAL_size_t(1, findAll(e2, ".say(").size());
+  // What else goes out on that session: the link's own questions (get() writes a GET) and the poll's.
+  for (const std::string& s : linesWith(e2, {"g_pollSc.print(", "g_pollSc.write(", "g_pollSc.printf(", "g_pollSc.println("}))
+    TEST_ASSERT_TRUE_MESSAGE(s.find("if (g_pollSc.print(req) == 0) { closePollSocket(); return PollAnswer::None; }") != std::string::npos ||
+                                 s.find("bool send(const char* s, size_t n) override {") != std::string::npos,
+                             s.c_str());
+  TEST_ASSERT_EQUAL_size_t(3, findAll(e2, "askPoll(").size());   // its definition and the poll's two
+  TEST_ASSERT_TRUE(bodyOf(e2, "static void fetchOnePage(").find("\"GET /bot%s/getUpdates?") != std::string::npos);
+  const std::string link = readCode("lib/core/src/tg_link.cpp");
+  TEST_ASSERT_EQUAL_size_t(1, findAll(link, "s_.send(").size());
+  TEST_ASSERT_TRUE(link.find("\"GET %s%s%s%s HTTP/1.%d") != std::string::npos);
+  TEST_ASSERT_TRUE(readCode("lib/core/include/nimbus/net/tg_link.h").find("s_.send(") == std::string::npos);
+  // A file's upload: a client of its own, one request on it.
+  const std::string up = readCode("src/agent/adapters/http_multipart.cpp");
+  TEST_ASSERT_EQUAL_size_t(1, findAll(up, "  WiFiClientSecure c;").size());
+  TEST_ASSERT_EQUAL_size_t(1, findAll(up, "\"POST ").size());
+  TEST_ASSERT_TRUE(up.find("c.print(\"Connection: close") != std::string::npos);
+  // And nobody else tells Telegram anything: the other files that name it ask.
+  for (const char* f : {"src/agent/tg_archive.cpp", "src/agent/provider_verify.cpp"})
+    TEST_ASSERT_TRUE_MESSAGE(readCode(f).find("sendMessage") == std::string::npos, f);
+}
+
 static void test_a_token_swap_forgets_the_held_page() {
   const std::string poll = bodyOf(code(), "void pollTask(void*) {");
   const size_t swap = poll.find("if (s_tokenSwap) {");
@@ -458,11 +544,17 @@ static void test_text_before_a_photo_is_its_context() {
 // handshake) and never waits past its bound; the archive hook skips a re-poll that
 // returned the same page; the memory-recall query never carries the crossed note.
 static void test_hold_seams() {
-  const std::string ty = bodyOf(code(), "static void holdTyping(const std::string& chat) {");
-  TEST_ASSERT_TRUE(ty.find("!g_pollScOpen") != std::string::npos);
-  TEST_ASSERT_TRUE(ty.find("g_pollSc.print(") != std::string::npos);
-  for (const char* no : {"workConnect(", "tlsConnect(", "WiFiClientSecure"}) TEST_ASSERT_TRUE_MESSAGE(ty.find(no) == std::string::npos, no);
-  TEST_ASSERT_TRUE(ty.find("kHoldTypingWaitMs") != std::string::npos);
+  for (const int engine : {1, 2}) {
+    const std::string ty = bodyOf(engineCode(engine), "static void holdTyping(const std::string& chat) {");
+    TEST_ASSERT_TRUE(ty.find("!g_pollScOpen") != std::string::npos);
+    TEST_ASSERT_TRUE(ty.find(engine == 2 ? "linkTyping(" : "g_pollSc.print(") != std::string::npos);
+    for (const char* no : {"workConnect(", "tlsConnect(", "WiFiClientSecure"})
+      TEST_ASSERT_TRUE_MESSAGE(ty.find(no) == std::string::npos, no);
+  }
+  TEST_ASSERT_TRUE(bodyOf(engineCode(1), "static void holdTyping(const std::string& chat) {").find("millis() + kHoldTypingWaitMs") != std::string::npos);
+  // The new engine's, held or at a turn's step, is one question over the link with the same bound (lane E2-LAT4).
+  TEST_ASSERT_TRUE(bodyOf(engineCode(2), "static bool linkTyping(").find("chatId, 0, kHoldTypingWaitMs);") != std::string::npos);
+  TEST_ASSERT_TRUE(bodyOf(engineCode(2), "static void maybeTyping(").find("linkTyping(chatId);") != std::string::npos);
   TEST_ASSERT_TRUE(code().find("void typing(const std::string& chat) { holdTyping(chat); }") != std::string::npos);
   const std::string fetch = bodyOf(code(), "static void fetchOnePage(");
   const size_t gate = fetch.find("if (!g_archivedPage.repeat(offset,");
@@ -543,6 +635,7 @@ int main(int, char**) {
   RUN_TEST(test_a_change_of_access_counts_at_once);
   RUN_TEST(test_the_poll_beside_agents_is_bound_to_their_next_look);
   RUN_TEST(test_nothing_is_sent_after_a_wait_without_asking_for_the_access_again);
+  RUN_TEST(test_a_message_is_first_on_its_connection_whoever_sends_it);
   RUN_TEST(test_a_token_swap_forgets_the_held_page);
   RUN_TEST(test_media_slots_are_lazy_psram);
   RUN_TEST(test_forwarded_commands_never_reach_the_command_path);

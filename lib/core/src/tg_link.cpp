@@ -42,27 +42,32 @@ bool linkPathSafe(const std::string& s) {
 }
 
 // One header line; what is past `cap` is read and dropped, so a long header leaves no tail to be read as the next line.
-int TgLink::line(char* buf, int cap) {
+int TgLink::line(char* buf, int cap, uint32_t waitMs) {
   int i = 0;
   uint8_t c = 0;
-  while (s_.recv(&c, 1, kLinkHeadMs) == 1 && c != '\n')
+  while (s_.recv(&c, 1, waitMs) == 1 && c != '\n')
     if (c != '\r' && i < cap - 1) buf[i++] = (char)c;
   buf[i] = 0;
   return i;
 }
 
-LinkHead TgLink::head() {
-  LinkHead h;
+// The final one: a 1xx before it is only a word that it comes (RFC 9110 15.2).
+LinkHead TgLink::head(uint32_t waitMs) {
   char buf[160];
-  if (line(buf, sizeof buf) == 0) return h;
-  const char* sp = std::strchr(buf, ' ');
-  h.status = sp ? std::atoi(sp + 1) : 0;
-  for (int i = 0; i < 64 && line(buf, sizeof buf) > 0; ++i) headLine(buf, h);
-  return h;
+  for (int heads = 0; heads < 4; ++heads) {
+    LinkHead h;
+    if (line(buf, sizeof buf, waitMs) == 0) return h;
+    const char* sp = std::strchr(buf, ' ');
+    h.status = sp ? std::atoi(sp + 1) : 0;
+    for (int i = 0; i < 64 && line(buf, sizeof buf, waitMs) > 0; ++i) headLine(buf, h);
+    if (h.status < 100 || h.status > 199) return h;
+  }
+  return LinkHead{};
 }
 
-LinkHead TgLink::get(const char* where, const char* token, const char* what, const char* name, uint64_t from) {
+LinkHead TgLink::get(const char* where, const char* token, const char* what, const char* name, uint64_t from, uint32_t headMs) {
   end();
+  said_ = false;
   LinkHead h;
   bool old = false;   // HTTP/1.0, for a server that answers in chunks: its body then ends with the session
   for (int t = 0; t < 3; ++t) {
@@ -72,7 +77,7 @@ LinkHead TgLink::get(const char* where, const char* token, const char* what, con
                                 where, token, what, name, old ? 0 : 1, old ? "close" : "keep-alive", range);
     const bool kept = s_.up();
     if (n >= (int)sizeof ask || (!kept && !s_.connect())) return LinkHead{};
-    h = s_.send(ask, (size_t)n) ? head() : LinkHead{};
+    h = s_.send(ask, (size_t)n) ? head(headMs) : LinkHead{};
     const bool again = h.status ? h.chunked && !old : kept;
     if (!again) break;
     old = old || h.chunked;
@@ -90,9 +95,17 @@ LinkHead TgLink::begin(LinkHead h) {
   return h;
 }
 
+// The status alone is the proof that a message arrived, whatever comes of the body.
+void TgLink::answered(TgSendSeen& seen) {
+  said_ = true;
+  const LinkHead h = head(kLinkSaidMs);
+  seen.status = h.status;
+  begin(h);
+}
+
 int TgLink::read(uint8_t* buf, size_t cap) {
   if (left_ == 0) return 0;
-  const int n = s_.recv(buf, left_ > 0 ? std::min<size_t>(cap, (size_t)left_) : cap, kLinkBodyMs);
+  const int n = s_.recv(buf, left_ > 0 ? std::min<size_t>(cap, (size_t)left_) : cap, said_ ? kLinkSaidMs : kLinkBodyMs);
   if (n > 0) {
     if (left_ > 0) left_ -= n;
     if (left_ == 0 && close_) s_.close();
@@ -107,8 +120,9 @@ int TgLink::read(uint8_t* buf, size_t cap) {
 // The rest of a body nobody wants: a short one (an error's words) is read away, else the session goes with it.
 void TgLink::end() {
   uint8_t b[64];
-  while (left_ > 0 && left_ <= 1024 && read(b, sizeof b) > 0) {
-  }
+  if (left_ > 0 && left_ <= (said_ ? kLinkSaidRestMax : kLinkRestMax))
+    while (read(b, sizeof b) > 0) {
+    }
   if (left_ == 0) return;
   left_ = 0;
   s_.close();

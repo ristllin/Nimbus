@@ -115,7 +115,8 @@ struct Device {
   std::vector<std::string> turnChats;
   std::vector<std::pair<int, std::pair<std::string, std::string>>> injects;
 
-  // The connections, as the device opens them (one at a time): the poll's stays open until anything else dials.
+  // The connections, as the device opens them (one at a time): the one to Telegram stays open until anything else dials,
+  // and a message is only ever the first thing on it (lane E2-LAT4, nimbus/net/tg_link.h).
   nimbus::net::PeekGate gate;
   int connects = 0, peeks = 0;
   bool pollOpen = false;
@@ -123,6 +124,7 @@ struct Device {
   int failFetches = 0;           // the next fetches fail (Telegram did not answer)
   int rounds = 0;                // > 0: a turn is the device's own order: that many head requests, reply, reply check
   uint32_t roundMs = 1000;
+  bool checked = true;           // the head's replies are checked
   std::vector<std::pair<int32_t, uint32_t>> ackedAt;   // (update, when its line went out), scripted turns
   void dial() {
     ++connects;
@@ -133,19 +135,24 @@ struct Device {
     dial();
     srv.now += ms;
   }
+  void say(uint32_t ms) {
+    pollOpen = false;
+    dial();
+    pollOpen = true;
+    srv.now += ms;
+  }
   void boundary() {   // turnAckQueued
-    if (!gate.due(srv.now)) return;
+    if (!gate.due(srv.now, pollOpen)) return;
     ++peeks;
     std::vector<Update> page;
     const TgFetch f = fetch(cursor.offset(), 0, page);
-    pollOpen = false;
     if (f.rp.fetchError) return;
     const auto queued =
         nimbus::net::peekQueuedToAck(page, ackHighWater, [&](int32_t id) { return rx.updateOf(id) != nullptr; });
     if (!queued.empty()) ackHighWater = queued.back()->updateId;
     for (const Update* u : nimbus::net::peekLines(queued, [this](const std::string& c) { return allowed(c); })) {
       ackedAt.push_back({u->updateId, srv.now});
-      work(100);
+      say(100);
     }
   }
   void scriptedTurn() {
@@ -159,8 +166,8 @@ struct Device {
       work(roundMs);
     }
     arrivals.clear();
-    work(100);    // the reply
-    work(1000);   // its check
+    say(100);   // the reply
+    if (checked) work(1000);
   }
   struct Arrival {
     uint32_t atMs;   // after the turn began
@@ -344,17 +351,21 @@ static void test_a_chat_gets_one_line_a_peek() {
 }
 
 // The connections of a short turn, from the message's own poll to the idle one after it: the poll, the head's request,
-// the reply, its check, the next poll. A change that dials once more fails here; the peek at the first boundary was
-// such a one (about 0.7 s before every reply).
+// the reply, its check, the next poll; with a head whose replies are not checked the next poll goes over the reply's
+// (lane E2-LAT4). A change that dials once more fails here; the peek at the first boundary was such a one (about 0.7 s
+// before every reply).
 static void test_a_short_turn_opens_five_connections() {
-  Server srv;
-  Device d(srv);
-  d.rounds = 1;
-  srv.send("100", "say ok");
-  d.runUntilIdle();
-  TEST_ASSERT_EQUAL_INT(1, d.turns);
-  TEST_ASSERT_EQUAL_INT(0, d.peeks);
-  TEST_ASSERT_EQUAL_INT(5, d.connects);
+  for (const bool checked : {true, false}) {
+    Server srv;
+    Device d(srv);
+    d.rounds = 1;
+    d.checked = checked;
+    srv.send("100", "say ok");
+    d.runUntilIdle();
+    TEST_ASSERT_EQUAL_INT(1, d.turns);
+    TEST_ASSERT_EQUAL_INT(0, d.peeks);
+    TEST_ASSERT_EQUAL_INT(checked ? 5 : 3, d.connects);
+  }
 }
 
 // A message sent at any moment of a long turn gets its line at the first boundary that comes 10 s after Telegram was
@@ -460,7 +471,8 @@ static void test_device_peek_routes_through_the_filter() {
                            "page membership does not come from the receiver's drained page");
   // And through the gate and the one-line rule; every answered getUpdates, and the long poll a local turn cut short,
   // counts as the look.
-  TEST_ASSERT_TRUE(body.find("if (!s_peekGate.due(millis())) return 0;") < body.find("fetchOnePage("));
+  for (const char* due : {"if (!s_peekGate.due(millis(), g_pollScOpen)) return 0;", "if (!s_peekGate.due(millis())) return 0;"})
+    TEST_ASSERT_TRUE_MESSAGE(body.find(due) < body.find("fetchOnePage("), due);
   TEST_ASSERT_TRUE(body.find(": ackLines(toAck))") != std::string::npos);
   TEST_ASSERT_TRUE(tg.find("return nimbus::net::peekLines(queued,") != std::string::npos);
   const size_t fetch = tg.find("static void fetchOnePage(");

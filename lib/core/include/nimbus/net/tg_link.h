@@ -3,12 +3,18 @@
 #include <cstdint>
 #include <string>
 
+#include "nimbus/net/tg_reply_drain.h"   // TgSendSeen
 #include "nimbus/tg_archive.h"
 
 // tg_link - the one kept session to api.telegram.org and what goes over it (lane E2-LAT3). The poll, the typing
 // indicator, getFile and a file's bytes are questions to one host, asked one after the other by one task: over the poll's
 // own keep-alive connection a photo costs no handshake (it cost three: two for the file, one for the poll after it).
 // The task has one TLS session at a time, so it closes this one before it dials a provider.
+//
+// THE RULE (lane E2-LAT4): a message is only ever the first thing on a connection just dialed. After it come questions
+// alone, which may be asked twice (getUpdates at the same offset, "typing", getFile, a file). sendMessage may not: a kept
+// session that ends under it leaves open whether the message arrived, and asking again would put it into the chat twice.
+// So say() closes what is open and dials, and nothing else here can send one: get() writes a GET.
 namespace nimbus::net {
 
 // The TLS session behind the link.
@@ -32,23 +38,45 @@ struct LinkHead {
 
 constexpr uint32_t kLinkHeadMs = 15000;   // the longest silence before and inside an answer's head
 constexpr uint32_t kLinkBodyMs = 20000;   // and inside its body
+constexpr uint32_t kLinkSaidMs = 10000;   // a message's answer: the person waits for what comes after it
+constexpr int64_t  kLinkRestMax = 1024, kLinkSaidRestMax = 32 * 1024;   // read away to keep the session: more is a new dial's worth
 
 class TgLink {
  public:
   explicit TgLink(LinkSocket& s) : s_(s) {}
   // GET the path that is `where` + `token` + `what` + `name`, from byte `from` on. A kept session that ended before it answered is opened again once: nothing was
   // answered, and a GET may be asked twice. After it read() gives the body and end() leaves the rest of it.
-  LinkHead get(const char* where, const char* token, const char* what, const char* name, uint64_t from = 0);
+  LinkHead get(const char* where, const char* token, const char* what, const char* name, uint64_t from = 0,
+               uint32_t headMs = kLinkHeadMs);
+  // A message, by the rule above: a new connection, `write()` puts the request on it (true: every byte of it), the answer's
+  // status. Never asked again here. `seen` is filled step by step: who is thrown out of it still knows what was proved.
+  // After it read() and end() as above; the session stays open for the next question.
+  template <class Write>
+  void say(TgSendSeen& seen, Write&& write) {
+    seen = TgSendSeen();
+    said_ = false, left_ = 0;
+    s_.close();
+    if (!(seen.connected = s_.connect())) return;
+    struct Whole {
+      LinkSocket& s;
+      bool ok = false;
+      ~Whole() { if (!ok) s.close(); }   // a short request: Telegram took nothing, and nobody may ask on after it
+    } sent{s_};
+    sent.ok = seen.wroteAll = write();
+    if (sent.ok) answered(seen);
+  }
   int  read(uint8_t* buf, size_t cap);   // more than 0; 0 at the body's end; -1 cut short or silent
   void end();
 
  private:
-  LinkHead head();
+  LinkHead head(uint32_t waitMs);
   LinkHead begin(LinkHead h);
-  int  line(char* buf, int cap);
+  void answered(TgSendSeen& seen);
+  int  line(char* buf, int cap, uint32_t waitMs);
   LinkSocket& s_;
   int64_t left_ = 0;        // of the body; -1: it ends with the session
   bool    close_ = false;   // the session ends with this answer
+  bool    said_ = false;    // it is a message's
 };
 
 // getFile, then the file, over the link.
