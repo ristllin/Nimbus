@@ -280,6 +280,9 @@ struct RoutineDeps {
   // (v5.2.1's checkQueue on loop turns). ack shows no typing and no line, and nothing of it reaches a model.
   void (*pace)() = nullptr;
   std::function<void()> ack;
+  // E2-LAT2: each answered exchange's usage, in the ledger's counts (EngineDeps::pendingSpend): the fire's spend counts
+  // toward the limits, and toward what a cut may lose, before `fired` files it whole. Null: none.
+  std::function<void(const std::string& provider, const std::string& model, const nimbus::orch::TokenUsage& u)> pendingSpend;
 };
 
 enum class FireResult : uint8_t {

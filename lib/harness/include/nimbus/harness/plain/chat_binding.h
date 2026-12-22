@@ -981,6 +981,7 @@ class ChatBinding {
     // E2-PAR1 rework: the fire paces as this chat's turns do, and acknowledges a message that arrives meanwhile
     // through the device's hook as a turn no person started (no typing, no line).
     r.pace = d_.pace;
+    r.pendingSpend = pendingInLedgerCounts();   // E2-LAT2: as this chat's turns
     if (d_.fireAck)
       r.ack = d_.fireAck;   // par2-4: the device's own, whatever the routine's chat
     else if (d_.onProgress)
@@ -1663,6 +1664,14 @@ class ChatBinding {
     say(("e2: summarizer " + r.host + " held, no request: " + why).c_str());
     return true;
   }
+  // Lane E2-REP1 (review F): each answered exchange toward the limits, in the ledger's counts as the turn's own booking.
+  std::function<void(const std::string&, const std::string&, const nimbus::orch::TokenUsage&)> pendingInLedgerCounts() {
+    if (!d_.pendingSpend) return nullptr;
+    return [this](const std::string& p, const std::string& m, const nimbus::orch::TokenUsage& u) {
+      d_.pendingSpend(p, m, ledgerUsage(p, m, u));
+    };
+  }
+
   EngineDeps deps() {
     EngineDeps e;
     e.platform = d_.platform;
@@ -1690,10 +1699,7 @@ class ChatBinding {
     e.noCard = d_.noCard;
     e.pace = d_.pace;
     e.holdUnloaded = [this] { return importPending_ || provisional_; };   // E2-Z34: a stand-in runs unloaded
-    if (d_.pendingSpend)
-      e.pendingSpend = [this](const std::string& p, const std::string& m, const nimbus::orch::TokenUsage& u) {
-        d_.pendingSpend(p, m, ledgerUsage(p, m, u));
-      };
+    e.pendingSpend = pendingInLedgerCounts();
     e.paidHeld = d_.paidHeld;
     e.limitChat = d_.limitChat;
     if (d_.fallbacks)

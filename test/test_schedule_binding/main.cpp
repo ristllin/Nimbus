@@ -195,6 +195,9 @@ struct Device {
       return true;
     };
     d.key = [] { return std::string("sk-fake-schedule-binding"); };
+    d.pendingSpend = [this](const std::string& p, const std::string& m, const orch::TokenUsage& u) {
+      billed.push_back({p, m, u, model.requests().size()});
+    };
     if (moreDeps) moreDeps(d);
     binding.reset(new plain::ChatBinding(c, d));
     TEST_ASSERT_TRUE(binding->boot().ok());
@@ -207,6 +210,8 @@ struct Device {
     d.fired = [this](const plain::FireReport& rep) {
       ++fires;
       lastTools = rep.tools;   // E2-Z21 (item 6): what the fire's log line names
+      filed = plain::turnSpendOf(rep.outcome, "anthropic", "claude-haiku-5-5");   // as orchestrator_plain.cpp files it
+      billedBeforeFiled = billed.size();
     };
     sch::FireBinding b = plain::fireBindingFor(*binding, &routineFiles, d);
     if (chatTurns) b.inChat = [this](const sch::ChatFire& f) { return chatTurn(f); };
@@ -289,6 +294,14 @@ struct Device {
   bool quiet = false;              // the fire lands in quiet hours (FireBinding::quiet)
   orch::UnattendedFacts facts;     // the turn in flight (attended outside a fire)
   std::vector<std::string> ran;    // the wake-up tools' calls, "name args"
+  struct Billed {
+    std::string provider, model;
+    orch::TokenUsage use;
+    size_t afterRequests;   // the provider had this many requests
+  };
+  std::vector<Billed> billed;      // ChatBindingDeps::pendingSpend: each answered exchange, as it is billed
+  orch::TurnSpend filed;           // the fire's whole spend, once it is over
+  size_t billedBeforeFiled = 0;
 };
 
 orch::ToolResult call(MemHost& h, const std::string& json, bool owner = false) {
@@ -373,6 +386,44 @@ void test_counter_a_routine_fire_makes_one_request_on_the_small_model() {
   TEST_ASSERT_FALSE(deserializeJson(body, dev.model.requests()[0].body));
   TEST_ASSERT_EQUAL((int)body["tools"].as<ArduinoJson::JsonArrayConst>().size(), dev.lastTools);
   TEST_ASSERT_TRUE(dev.lastTools > 0);
+}
+
+// Lane E2-LAT2: a routine's run is paid like a turn: each of its answered requests counts toward the limits before the
+// next one leaves, so a fire that takes the device down loses the round in hand, not the whole fire; and what the fire
+// files at its end is the sum of them, in the same counts.
+void test_a_fires_requests_count_as_they_are_billed() {
+  Device dev;
+  dev.wakeTools();
+  dev.boot();
+  const orch::ToolResult r = call(dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"read three files"})");
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+  uint32_t in = 0, cached = 0;
+  for (int i = 0; i < 4; ++i) {
+    sp::Step s = i < 3 ? sp::call("read_file", R"({"path":"notes/)" + std::to_string(i) + R"(.md"})") : sp::say("Three read.");
+    s.usage.input = 1000 + 100 * i;
+    s.usage.output = 20;
+    s.usage.cacheRead = 500 * i;
+    in += s.usage.input;
+    cached += s.usage.cacheRead;
+    dev.model.push(s);
+  }
+  const size_t asked = dev.model.requests().size();
+  const orch::FireOutcome o = dev.fire(idIn(r));
+  TEST_ASSERT_TRUE_MESSAGE(o.ok, o.error.c_str());
+  TEST_ASSERT_EQUAL(4, (int)dev.billed.size());
+  TEST_ASSERT_EQUAL(4, (int)dev.billedBeforeFiled);
+  uint32_t gotIn = 0, gotCached = 0;
+  for (size_t i = 0; i < dev.billed.size(); ++i) {
+    const Device::Billed& b = dev.billed[i];
+    TEST_ASSERT_EQUAL_STRING("anthropic claude-haiku-5-5", (b.provider + " " + b.model).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(asked + i + 1, b.afterRequests, "before the next request leaves");
+    gotIn += b.use.promptTokens;
+    gotCached += b.use.cacheReadTokens;
+  }
+  TEST_ASSERT_EQUAL_UINT32(in, gotIn);
+  TEST_ASSERT_EQUAL_UINT32(cached, gotCached);
+  TEST_ASSERT_EQUAL(1, (int)dev.filed.n);
+  TEST_ASSERT_EQUAL_UINT32(gotIn, dev.filed.slot[0].in);
 }
 
 void test_an_engine_one_record_fires_on_engine_2_and_loops_json_is_byte_identical() {
@@ -1147,6 +1198,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
   RUN_TEST(test_counter_a_routine_fire_makes_one_request_on_the_small_model);
+  RUN_TEST(test_a_fires_requests_count_as_they_are_billed);
   RUN_TEST(test_an_engine_one_record_fires_on_engine_2_and_loops_json_is_byte_identical);
   RUN_TEST(test_an_update_changes_the_named_record_and_no_other);
   RUN_TEST(test_remind_makes_the_owners_record_approved_even_with_ask_first);

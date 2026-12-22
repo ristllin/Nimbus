@@ -626,6 +626,7 @@ struct Fire {
       return Status::success();
     };
     e.deliver = [this](const DeliverInput& in, DeliverOutcome& out) { return capture(in, out); };
+    e.pendingSpend = deps.pendingSpend;   // E2-LAT2
     e.noCompaction = "routine-fires-start-from-their-state";   // nothing older is resident to compact
     e.failover = deps.failover;   // R8: a held head's fire starts on its stand-in
     return e;
