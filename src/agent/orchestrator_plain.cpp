@@ -148,6 +148,7 @@
 #include "telegram.h"           // telegram::ownerChat, sendPart, turnUpdateIds, seenIndex
 #include "photo_copy_step.h"    // E2-PHO3: photoCopyDue, photoCopyStep
 #include "restart_store.h"      // E2-Z58: restartStoreAsked, restartStoreRun
+#include "page_work.h"          // E2-LAT2: pageWorkWaiting
 #include "../sys/restart_card.h"   // E2-Z58: the one restart handler (this step first, then the card part)
 #include "nimbus/harness/providers.h"   // uploadTurnPhotos (E2-REP4), TurnPhotoIds
 #include "transport_tls.h"      // deviceTransport, deviceProviderDeps
@@ -3323,7 +3324,7 @@ void beginAgents() {
 // count keeps the Telegram loop pumping. noinline: its frame stays off pollJobs' (the tg_poll stack gate).
 __attribute__((noinline)) int pumpJobs() {
   if (!g_jobs) return 0;
-  const int n = g_jobs->pump() + g_jobs->stoppingCount();
+  const int n = g_jobs->pumpToReport() + g_jobs->stoppingCount();
   if (s_reportsFor.empty() || s_inTurn.load(std::memory_order_relaxed)) return n;   // never inside a turn
   const std::string chatId = std::move(s_reportsFor);
   s_reportsFor.clear();
@@ -3449,6 +3450,12 @@ void serveWebAsks() {
   }
   plain::surface::askBox().answer(q.id, std::move(body));
   dropCarried();   // the photos a rebuilt request read from the card (E2-FIX612)
+}
+
+// Whatever a page staged for this pass: each of the drains above and below takes its own, run or refused.
+bool pageWorkWaiting() {
+  return s_begun && (plain::surface::askBox().waiting() || plain::surface::foldSlot().waiting() ||
+                     s_convClearReq.load(std::memory_order_relaxed) || terminatesStaged());
 }
 
 // G92: a staged Summarize now runs here, on the turn task that owns the arena: the chat's compaction

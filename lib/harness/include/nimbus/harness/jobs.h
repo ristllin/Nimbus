@@ -366,6 +366,9 @@ class JobEngine {
   // clock, one dispatch, loop-closure synthesis, round-robin poll. Returns the
   // active job count (journal count).
   int pump();
+  // Engine 2 (lane E2-LAT2): the pump, and once more when the job it saw end was the last one, so that job's report
+  // turn is due in this pass (`synthesize`) and not after the caller's next idle wait (a long poll, up to 30 s).
+  int pumpToReport();
   // The pump's dispatch step alone: at most one queued spawn, under the same gates. True when one
   // was taken from the queue (started or refused). No poll, no synthesis (engine 2, inside a turn).
   bool dispatchQueued();

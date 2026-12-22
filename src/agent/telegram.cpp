@@ -38,6 +38,7 @@
 #include "device_notice.h"          // E2-NTC1: the one route
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "loops_subsystem.h"        // webMutationsWaiting - a staged routine change ends the idle wait (E2-FIX5)
+#include "page_work.h"              // pageWorkWaiting - so does whatever else a page staged (E2-LAT2)
 #endif
 #include "nimbus/mem_cap.h"         // utf8CapLen - never sever a character
 
@@ -435,7 +436,8 @@ static bool idleWaitEnds() {
   if (settleInjectFresh()) return true;
 #endif
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  return nimbus::net::tgIdleEnds(localTurnWaiting(), stagedWorkWaiting(), loops::webMutationsWaiting(), g_running);
+  return nimbus::net::tgIdleEnds(localTurnWaiting(), stagedWorkWaiting(),
+                                 loops::webMutationsWaiting() || orchestrator::pageWorkWaiting(), g_running);
 #else
   return localTurnWaiting() || stagedWorkWaiting() || !g_running;
 #endif

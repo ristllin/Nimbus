@@ -64,6 +64,11 @@ class FoldSlot {
     full_ = false;
     return true;
   }
+  // Staged and not taken yet.
+  bool waiting() {
+    std::lock_guard<std::mutex> lk(mx_);
+    return full_;
+  }
 
  private:
   std::mutex mx_;
@@ -107,6 +112,11 @@ class AskBox {
     taken_ = true;
     out = req_;
     return true;
+  }
+  // Staged and not taken yet.
+  bool waiting() {
+    std::lock_guard<std::mutex> lk(mx_);
+    return live_ && !taken_;
   }
   // The turn task: its answer.
   void answer(uint32_t id, std::string body) {

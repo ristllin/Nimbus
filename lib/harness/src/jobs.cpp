@@ -1830,6 +1830,12 @@ bool JobEngine::dispatchQueued() {
 
 // ---- the pump (the JOB parts of the device's pollJobs) ----------------------
 
+int JobEngine::pumpToReport() {
+  const size_t before = fresh_.size();
+  const int n = pump();
+  return n == 0 && fresh_.size() > before ? pump() : n;   // the second only names the chat: no job is left to poll
+}
+
 int JobEngine::pump() {
   if (!d_.fabric || !d_.journal) return 0;
   if (d_.reportTurns && !restoredUnreported_) restoreUnreported();   // once per boot (E2-P-SUB2)

@@ -408,6 +408,57 @@ static void test_a_turn_writes_one_turnend_row_with_its_turn_tag() {
   TEST_ASSERT_TRUE(has(src, "String(plain::surface::turnEndTags(msg.m).c_str())"));
 }
 
+// Lane E2-LAT2: what a page staged is waiting until the turn task's next pass takes it, once: it ends one idle wait
+// (the open long poll) and never the ones after it, whether the page comes back for the answer or not.
+static void test_what_a_page_staged_waits_until_the_next_pass_takes_it() {
+  namespace sf = plain::surface;
+  sf::AskBox box;
+  sf::AskReq q, got;
+  sf::AskAnswer a;
+  q.kind = sf::Ask::Trace;
+  TEST_ASSERT_FALSE(box.waiting());
+  (void)box.poll(q, 1000, a);
+  TEST_ASSERT_TRUE(box.waiting());
+  (void)box.poll(q, 2000, a);   // the page asks again: still the one question
+  TEST_ASSERT_TRUE(box.pending(got));
+  TEST_ASSERT_FALSE(box.waiting());
+  (void)box.poll(q, 3000, a);
+  TEST_ASSERT_FALSE(box.waiting());
+  box.answer(got.id, "the log");
+  TEST_ASSERT_FALSE(box.waiting());
+  TEST_ASSERT_EQUAL(int(sf::AskBox::Poll::Ready), int(box.poll(q, 4000, a)));
+  TEST_ASSERT_FALSE(box.waiting());
+  (void)box.poll(q, 5000, a);   // staged, and a turn keeps the task: dropped after kAskWaitMs
+  (void)box.poll(q, 5000 + sf::kAskWaitMs, a);
+  TEST_ASSERT_FALSE(box.waiting());
+  sf::FoldSlot slot;
+  std::string chat;
+  TEST_ASSERT_FALSE(slot.waiting());
+  TEST_ASSERT_TRUE(slot.stage("web"));
+  TEST_ASSERT_TRUE(slot.waiting());
+  TEST_ASSERT_TRUE(slot.take(chat));
+  TEST_ASSERT_FALSE(slot.waiting());
+  // The device: the four things a page stages, each taken by its own step of the pass that follows, none of them behind
+  // a condition of the pass; and the poll's idle waits end for them.
+  const std::string orch = readFile("src/agent/orchestrator_plain.cpp");
+  const size_t w = orch.find("bool pageWorkWaiting() {");
+  const std::string waits = orch.substr(w, orch.find("\n}\n", w) - w);
+  const size_t p = orch.find("\nint pollJobs() {");
+  const std::string pass = orch.substr(p, orch.find("\n}\n", p) - p);
+  TEST_ASSERT_TRUE(waits.find("return s_begun && (") != std::string::npos);
+  const char* const staged[][2] = {{"askBox().waiting()", "\n  serveWebAsks();"},
+                                   {"foldSlot().waiting()", "\n  drainManualFold();"},
+                                   {"s_convClearReq.load(", "\n  drainConvClear();"},
+                                   {"terminatesStaged()", "\n  drainTerminates();"}};
+  for (const auto& s : staged) {
+    TEST_ASSERT_TRUE_MESSAGE(has(waits, s[0]), s[0]);
+    TEST_ASSERT_TRUE_MESSAGE(has(pass, s[1]), s[1]);
+  }
+  TEST_ASSERT_EQUAL_size_t(pass.find("return"), pass.rfind("return", pass.find("drainConvClear();")));   // !s_begun alone
+  TEST_ASSERT_TRUE(has(readFile("src/agent/telegram.cpp"), "loops::webMutationsWaiting() || orchestrator::pageWorkWaiting()"));
+  TEST_ASSERT_TRUE(has(orch, "g_jobs->pumpToReport()"));
+}
+
 // G92: the page stages one Summarize now; a second waits (429); the turn task takes it once.
 static void test_summarize_now_is_one_staged_slot() {
   plain::surface::FoldSlot slot;
@@ -668,6 +719,7 @@ int main(int, char**) {
   RUN_TEST(test_trace_returns_the_turn_log_of_the_turn_a_row_started);
   RUN_TEST(test_e2z64_the_turn_log_of_a_ten_photo_turn_names_each_photo_without_its_bytes);
   RUN_TEST(test_fold_status_shows_the_current_summary_and_its_day);
+  RUN_TEST(test_what_a_page_staged_waits_until_the_next_pass_takes_it);
   RUN_TEST(test_summarize_now_is_one_staged_slot);
   RUN_TEST(test_a_turn_writes_one_turnend_row_with_its_turn_tag);
   RUN_TEST(test_a_call_the_rails_refuse_is_told_for_the_safety_tab);

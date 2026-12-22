@@ -337,7 +337,12 @@ a quiet background turn; the next owner turn says it).
   single task and TLS session. Once `tg_poll` reaches one of those waits the
   turn starts within a few tens of milliseconds instead of waiting out the
   ~30 s long-poll; it still queues behind a running turn, outbound sends and
-  a poll reconnect that are already under way.
+  a poll reconnect that are already under way. On the new engine what a web page
+  staged for this task ends the idle waits the same way: a routine change, the
+  question behind Turn anatomy or the summary card, Summarize now, Clear
+  conversation, an agent's Stop. The next pass takes it, so one item ends one wait.
+  A finished agent needs no wait at all: the pass that sees the last one end runs
+  the report turn.
 - **Low-battery deep sleep**: full stop; config persisted; wake by the 5-minute
   timer. All
   loop state re-derives at the next boot (no backfill), and the first 10 min

@@ -95,11 +95,13 @@ constexpr uint32_t tgIdleSleepMs(bool localWaiting, uint32_t elapsedMs, uint32_t
 }
 
 // Lane E2-FIX5: what ends an idle wait (rules 2 and 3) on engine 2: a waiting local turn, staged
-// work, a routine change staged from the web page (applied by the loops tick on this task: without
-// it a delete waited out up to a whole 30 s long-poll, and a restart meanwhile dropped it), or a
-// quiesce (not running).
-constexpr bool tgIdleEnds(bool localTurn, bool stagedWork, bool routineChange, bool running) {
-  return localTurn || stagedWork || routineChange || !running;
+// work, something staged from the web page for this task's next pass, or a quiesce (not running).
+// From the page: a routine change (applied by the loops tick: a delete waited out up to a whole 30 s
+// long-poll, and a restart meanwhile dropped it) and, lane E2-LAT2, a page's question to the turn
+// task, Summarize now, Clear conversation and an agent's Stop. The next pass takes whatever it was,
+// so nothing staged once ends two waits.
+constexpr bool tgIdleEnds(bool localTurn, bool stagedWork, bool fromThePage, bool running) {
+  return localTurn || stagedWork || fromThePage || !running;
 }
 
 }  // namespace nimbus::net

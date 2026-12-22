@@ -300,7 +300,7 @@ struct Device {
   void pumps(int n, uint32_t stepMs = 20000) {
     for (int i = 0; i < n; ++i) {
       ms += stepMs;
-      (void)jobs->pump();
+      (void)(engine1 ? jobs->pump() : jobs->pumpToReport());   // orchestrator_plain.cpp pumpJobs
     }
   }
 
@@ -430,6 +430,48 @@ static void test_a_started_job_reports_back_as_its_own_turn() {
   TEST_ASSERT_EQUAL(1, dev.reportsRun);   // once
   std::string why;
   TEST_ASSERT_TRUE_MESSAGE(dev.model.verify(why), why.c_str());
+}
+
+// Lane E2-LAT2: the pass of the poll loop that sees the last agent end runs its report turn. It ran in the next one,
+// after an open long poll (up to 30 s). Two agents: one report turn, in the pass that saw the second end. A failure is
+// the same; a report that has to wait (quiet hours, no turn possible now) is tried once a pass, as before.
+static void test_a_report_comes_in_the_pass_that_saw_the_last_agent_end() {
+  struct Case {
+    const char* what;
+    int agents;
+    agent::JobState end;
+    bool quiet, busy;
+  };
+  const Case cases[] = {{"one agent", 1, agent::JobState::Done, false, false},
+                        {"two agents", 2, agent::JobState::Done, false, false},
+                        {"a failed one", 1, agent::JobState::Error, false, false},
+                        {"quiet hours", 1, agent::JobState::Done, true, false},
+                        {"no turn now", 1, agent::JobState::Done, false, true}};
+  for (const Case& c : cases) {
+    Kept kept;
+    kept.adapter.pollScript = {agent::JobState::Running, c.end};
+    Device dev(kept);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    for (int i = 0; i < c.agents; ++i)
+      TEST_ASSERT_TRUE(dev.call("agent_start", i ? R"({"name":"b","task":"look"})" : R"({"name":"a","task":"look"})").success);
+    dev.model.push(sp::say("Here is what they found."));
+    dev.quiet = c.quiet;
+    dev.busyReports = c.busy;
+    int passes = 0;
+    while (dev.jobs->activeCount() && passes < 40) {
+      TEST_ASSERT_EQUAL_MESSAGE(0, dev.reportsRun, c.what);
+      dev.pumps(1);
+      ++passes;
+    }
+    TEST_ASSERT_TRUE_MESSAGE(passes < 40, c.what);
+    const bool now = !c.quiet && !c.busy;
+    TEST_ASSERT_EQUAL_MESSAGE(now ? c.agents : 0, dev.reportsRun, c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(now ? 1 : 0, dev.reportTurns, c.what);
+    dev.quiet = dev.busyReports = false;
+    dev.pumps(4);
+    TEST_ASSERT_EQUAL_MESSAGE(c.agents, dev.reportsRun, c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportTurns, c.what);
+  }
 }
 
 // D1 and D3: list and stop; a job of another chat is not stopped from here.
@@ -1397,6 +1439,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_report_path_is_agents_id_name);
   RUN_TEST(test_a_started_job_reports_back_as_its_own_turn);
+  RUN_TEST(test_a_report_comes_in_the_pass_that_saw_the_last_agent_end);
   RUN_TEST(test_list_and_stop);
   RUN_TEST(test_a_member_stops_only_their_own_job);
   RUN_TEST(test_fix610_a_refused_start_is_marked_as_the_accounts_state);
