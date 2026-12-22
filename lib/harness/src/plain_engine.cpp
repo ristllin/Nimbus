@@ -2444,8 +2444,12 @@ class TurnRun {
   void setStatus(StatusLine s, const std::string& text, const std::string* stored = nullptr,
                  const std::string& kept = std::string(), bool outside = false) {
     if (joinTruthNote(s, text, stored, kept)) return;
-    if (rank(s) <= rank(t_.status)) return;
+    // E2-SML2: a silent fail-over's line is blank: it tells the person nothing, so it holds no slot. A later line (items
+    // storage gave up) goes out; the fail-over's stored form stays before that line's.
+    const bool said = t_.statusRef && !t_.statusRef->empty();
+    if (rank(s) <= (said ? rank(t_.status) : 0)) return;
     std::string other = stored && *stored != text ? *stored : std::string(), without = kept;
+    if (!said && !t_.statusStored.empty()) other = t_.statusStored + "\n" + (other.empty() ? text : other);
     t_.statusText = text;   // copied first: a refused copy leaves the earlier line whole
     t_.statusStored.swap(other);
     t_.statusKept.swap(without);

@@ -6534,6 +6534,50 @@ static void test_e2z63_r2_items_given_up_get_their_own_true_line() {
   TEST_ASSERT_TRUE(has(dev.model.last().body, "[device] storage refused part of this conversation: that part was not stored."));
 }
 
+// Lane E2-SML2: the storage line after a fail-over the person is not told of (a passing fault in any chat, every
+// fail-over in a member's or a group's): the blank line took the turn's one slot and the loss was never said. A
+// fail-over that is told keeps the slot, as before; nothing else is sent when nothing was lost.
+static void test_sml2_a_storage_loss_is_told_after_a_silent_fail_over() {
+  struct Case {
+    const char* name;
+    const char* chat;
+    int status;
+    bool silent;
+  };
+  const Case kCases[] = {{"the owner, a passing fault", "1001", 529, true},
+                         {"a member, a passing fault", "2002", 529, true},
+                         {"a member, no credit", "2002", 402, true},
+                         {"a group, a refused key", "-100500", 401, true},
+                         {"the owner, no credit", "1001", 402, false}};
+  for (const Case& c : kCases)
+    for (const bool lost : {false, true}) {
+      const std::string what = std::string(c.name) + (lost ? ", items lost" : ", nothing lost");
+      setUp();
+      Device dev;
+      dev.parkHead = true;
+      dev.role = std::string(c.chat) == "1001" ? nimbus::orch::Role::Admin : nimbus::orch::Role::User;
+      dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+      TEST_ASSERT_TRUE_MESSAGE(dev.boot("claude-haiku-5-5", c.chat).ok(), what.c_str());
+      dev.model.push(sp::say("Hello."));
+      TEST_ASSERT_TRUE_MESSAGE(dev.say("hi").ok(), what.c_str());
+      if (lost) dev.card.refuseWith = "ALDER-99";   // only this turn's line, every time
+      answerByHost(dev, {{"api.anthropic.com", sp::httpError(c.status, R"({"type":"error","error":{"type":"x","message":"y"}})")},
+                         {"api.openai.com", sp::say("Noted.")}});
+      const size_t before = dev.sent.size();
+      TEST_ASSERT_TRUE_MESSAGE(dev.say("the code is ALDER-99").ok(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(1, sentWith(dev.sent, "Noted."), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(lost && c.silent ? 1 : 0, sentWith(dev.sent, plain::storageLostLine()), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(1 + (lost || !c.silent), (int)(dev.sent.size() - before), what.c_str());
+      for (const std::string& s : dev.sent) TEST_ASSERT_TRUE_MESSAGE(s != std::string(c.chat) + "|", what.c_str());
+      // The log's form still says which head answered, then the loss.
+      if (lost && c.silent) {
+        TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusStored, "gpt-5.6-luna"), dev.out.statusStored.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(has(dev.out.statusStored, "\n"), dev.out.statusStored.c_str());
+      }
+    }
+  setUp();
+}
+
 // E2-Z63 round two (the coordinator's item 4): a turn's refused writes with the card mounted log which check said no
 // (device code, pinned in its source; a log line, no behaviour).
 static void test_e2z63_r2_refused_writes_with_the_card_mounted_name_the_check() {
@@ -6591,6 +6635,7 @@ static void runCardAndRestartTests() {
   RUN_TEST(test_e2z63_c_the_owed_note_after_a_give_up_says_not_stored);
   RUN_TEST(test_e2z63_r2_refused_writes_with_the_card_mounted_name_the_check);
   RUN_TEST(test_e2z63_r2_items_given_up_get_their_own_true_line);
+  RUN_TEST(test_sml2_a_storage_loss_is_told_after_a_silent_fail_over);
   RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low);
   RUN_TEST(test_e2z17_g61_no_card_keeps_the_conversation_on_flash);
   RUN_TEST(test_e2z24_no_tier_keeps_the_chat_and_says_the_true_reason);
