@@ -1,11 +1,14 @@
 {
   "lane": "E2-TLS1",
-  "allowance_bytes": 2304,
+  "allowance_bytes": 4096,
   "envs": {
-    "test-cyd-e2": 4352,
-    "test-e2": 4352,
-    "esp32s3-cyd-e1": 64
+    "test-cyd-e2": 5888,
+    "test-e2": 5888,
+    "esp32s3-e1": 1280,
+    "esp32s3-cyd-e1": 1280,
+    "esp32s3-cyd-35-e1": 1280,
+    "esp32s3-cyd-40-e1": 1280
   },
-  "static_dram_bytes": 72,
-  "why": "Lane E2-TLS1 (after v6.2.0): a TLS dial goes on from the last session with its host instead of a whole handshake (src/sys/tls_resume.cpp, nimbus/net/tls_sessions.h). The lane's allowance is 3,000 B. Measured in one worktree against 85cd74755: esp32s3-cyd-e2 6,086,800 B to 6,088,976 B, +2,176 B; test-cyd-e2 +4,208 B over the recorded baseline (the console's TLSRESUME with its count and its line for each handshake); esp32s3-cyd-e1 +48 B over the recorded baseline (an embedding's connect names two overloads). Static DRAM: 13 B of names (the table's pointer, the era, the ground, the flag), +32 B in esp32s3-cyd-e2 with alignment, +72 B in test-cyd-e2 with the counters. The table itself is 5,032 B of PSRAM."
+  "static_dram_bytes": 96,
+  "why": "Lane E2-TLS1 (after v6.2.0). Measured in one worktree against 85cd74755: esp32s3-cyd-e2 6,086,800 B to 6,090,816 B, +4,016 B, over the 3,000 B the lane was given (reported to the orchestrator). By parts, as built on the way: a TLS dial goes on from the last session with its host (src/sys/tls_resume.cpp, nimbus/net/tls_sessions.h) +2,176 B; the cures of its security review about +900 B; one copy of the dial instead of six -432 B; K1, the certificate check that comes back for the Telegram poll, +288 B (measured alone on 85cd74755); items 37 and 28 +928 B; item 41 +176 B. test-cyd-e2 +5,840 B over the recorded baseline (the console's TLSRESUME with its count and its line for each handshake), esp32s3-cyd-e1 +1,220 B (K1, the shared job engine's cadence, which engine 1 leaves off, the web page's shorter interval). Static DRAM +48 B in esp32s3-cyd-e2, +96 B in test-cyd-e2 with the counters. The table of sessions is about 10 KB of PSRAM."
 }

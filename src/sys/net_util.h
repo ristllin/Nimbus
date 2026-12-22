@@ -233,8 +233,8 @@ inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port, int
 }
 // The same, and it may go on from the last session with this host and port instead of a whole handshake (tls_resume.h
 // says who may ask for that). kKeepTimeout: the timeout the client already has.
-inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port, int32_t timeoutMs,
-                       nimbus::tlsresume::GoOn goOn) {
+[[gnu::noinline]] inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port, int32_t timeoutMs,
+                                         nimbus::tlsresume::GoOn goOn) {   // one copy: six callers would each hold it
   nimbus::pollwatch::beat("connect");
   beforeSecureDial(c);
   const uint16_t to = nimbus_net_detail::securePort(host, port);
