@@ -76,6 +76,8 @@ struct Attachment {
   uint32_t    height = 0;
 };
 
+constexpr size_t kForwardedNameMax = 60;   // bytes, cut at a character
+
 struct Update {
   int32_t     updateId = 0;
   std::string chatId;     // message.chat.id - the auth gate is on THIS, never from.id
@@ -86,6 +88,11 @@ struct Update {
                                    // older forward_from / forward_from_chat / forward_date):
                                    // its words are not the sender's own, so a forwarded
                                    // "/command" never runs as one
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  std::string forwardedFrom;       // who wrote it first, a person's first name or a chat's title, one line of at most
+                                   // kForwardedNameMax bytes ("" when Telegram does not say): shown as data
+                                   // (E2-SML2 W1, plain/forwarded.h)
+#endif
   Attachment  attachment;
   int64_t     messageId = 0;    // message.message_id (0 when absent)
   int64_t     date = 0;         // message.date, Telegram server time (edit_date for an edit)

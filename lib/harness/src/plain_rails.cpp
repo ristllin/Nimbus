@@ -150,18 +150,16 @@ bool itemOutside(const tx::Item& it) {
       return it.note == tx::NoteClass::Agent ||
              ((it.note == tx::NoteClass::Routine || it.note == tx::NoteClass::Notice) &&   // Notice: lane E2-NTC1
               it.x.find(agent::kOutsideContentOpen) != std::string::npos);
-    case tx::ItemKind::User:
-      for (const tx::Part& p : it.parts)
-        if (p.kind == tx::PartKind::File) return true;
-      return false;
+    case tx::ItemKind::User: return inputOutside(Trigger::Owner, it.x, it.parts);
     default: return false;
   }
 }
 
-bool inputOutside(Trigger trigger, const std::vector<tx::Part>& parts) {
-  if (trigger == Trigger::AgentResult) return true;
-  for (const tx::Part& p : parts)
-    if (p.kind == tx::PartKind::File) return true;
+bool inputOutside(Trigger trigger, const std::string& text, const std::vector<tx::Part>& parts) {
+  const auto fenced = [](const std::string& s) { return s.find(agent::kOutsideContentOpen) != std::string::npos; };
+  if (trigger == Trigger::AgentResult || fenced(text)) return true;
+  for (const tx::Part& p : parts)   // an imported photo's note holds the message it came with
+    if (p.kind == tx::PartKind::File || fenced(p.note)) return true;
   return false;
 }
 

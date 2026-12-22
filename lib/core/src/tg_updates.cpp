@@ -4,6 +4,10 @@
 
 #include <cstdio>
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include "nimbus/utf8.h"   // utf8Window: the forwarded name's cut
+#endif
+
 namespace nimbus {
 namespace tg {
 
@@ -29,6 +33,33 @@ std::string idToStr(JsonVariantConst v) {
   if (v.is<const char*>()) return std::string(v.as<const char*>());
   return std::string();
 }
+
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// Who wrote a forwarded message first, by the fields of either Bot API: the first that is there.
+std::string forwardedNameOf(JsonObjectConst msg) {
+  const JsonObjectConst o = msg["forward_origin"];
+  const char* name = "";
+  for (const JsonVariantConst v : {o["sender_user"]["first_name"], o["sender_user_name"], o["sender_chat"]["title"],
+                                   o["chat"]["title"], msg["forward_from"]["first_name"], msg["forward_sender_name"],
+                                   msg["forward_from_chat"]["title"]})
+    if (!name[0]) name = v | "";
+  std::string out = utf8Window(name, 0, 0, kForwardedNameMax);
+  for (char& c : out)
+    if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
+  return out;
+}
+
+void keepForwardedNames(JsonObject m) {
+  const JsonObject o = m["forward_origin"].to<JsonObject>();
+  o["type"] = true;
+  o["sender_user"]["first_name"] = true;
+  o["sender_user_name"] = true;
+  o["sender_chat"]["title"] = true;
+  o["chat"]["title"] = true;
+  m["forward_from"]["first_name"] = true;
+  m["forward_from_chat"]["title"] = true;
+}
+#endif
 
 }  // namespace
 
@@ -84,6 +115,9 @@ bool parseUpdates(const char* body, size_t len, std::vector<Update>& out,
   m["forward_from_chat"]["id"] = true;
   m["forward_sender_name"] = true;
   m["forward_date"] = true;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  keepForwardedNames(m);
+#endif
   m["audio"]["file_id"] = true;
   m["audio"]["file_size"] = true;
   m["video_note"]["file_id"] = true;
@@ -128,6 +162,9 @@ bool parseUpdates(const char* body, size_t len, std::vector<Update>& out,
       up.forwarded = !msg["forward_origin"].isNull() || !msg["forward_from"].isNull() ||
                      !msg["forward_from_chat"].isNull() || !msg["forward_sender_name"].isNull() ||
                      !msg["forward_date"].isNull();
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+      if (up.forwarded) up.forwardedFrom = forwardedNameOf(msg);
+#endif
       if (msg["text"].is<const char*>()) {
         up.text = msg["text"].as<const char*>();
       } else if (msg["caption"].is<const char*>()) {

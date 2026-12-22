@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "hosted_photos.h"
+#include "nimbus/harness/plain/forwarded.h"   // E2-SML2 W1: a forward's words are data
 #include "nimbus/tg_updates.h"
 #include "tg_access.h"
 
@@ -28,7 +29,15 @@ struct TgInboundIo {
   std::function<void(const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos)> photoTurn;
   // Download one Telegram file. False leaves the reason in `err`.
   std::function<bool(const std::string& fileId, std::string& bytes, std::string& err)> fetchFile;
+  // A forwarded message goes in as data and marks its turn (plain/forwarded.h, E2-SML2 W1). False only where the
+  // earlier engine serves this instance: its turns are as they were.
+  bool forwardsAsData = true;
 };
+
+// The words one update brings to its turn.
+inline std::string tgWords(const nimbus::tg::Update& u, const TgInboundIo& io) {
+  return io.forwardsAsData ? agent::plain::wordsOf(u) : u.text;
+}
 
 struct TgRouteStats {
   int turns = 0;        // messages handed to the engine
@@ -67,9 +76,9 @@ inline const char* tgAttachmentWord(nimbus::tg::Attachment::Kind k) {
     default: return "attachment";
   }
 }
-inline std::string tgCaptionTurn(const nimbus::tg::Update& u) {
-  if (u.attachment.kind == nimbus::tg::Attachment::Kind::None) return u.text;
-  return u.text + "\n\n[The sender also attached a " + tgAttachmentWord(u.attachment.kind) +
+inline std::string tgCaptionTurn(const nimbus::tg::Update& u, const TgInboundIo& io) {
+  if (u.attachment.kind == nimbus::tg::Attachment::Kind::None) return tgWords(u, io);
+  return tgWords(u, io) + "\n\n[The sender also attached a " + tgAttachmentWord(u.attachment.kind) +
          " to this message. It did not reach you: this assistant reads only text and photos here. "
          "Say so, and do not guess what it holds.]";
 }
@@ -106,12 +115,14 @@ inline PhotoIn fetchTgPhoto(const nimbus::tg::Attachment& a, const TgInboundIo& 
 inline size_t collectTgPhotos(const std::vector<nimbus::tg::Update>& ups, size_t first, const TgInboundIo& io,
                               std::string& caption, std::vector<PhotoIn>& photos) {
   size_t i = first;
+  bool captioned = false;
   const nimbus::tg::Update& head = ups[first];
   for (; i < ups.size(); i++) {
     const nimbus::tg::Update& u = ups[i];
     const bool same = i == first || (!head.mediaGroupId.empty() && u.mediaGroupId == head.mediaGroupId && u.chatId == head.chatId);
     if (!same || !isTgPhoto(u.attachment) || photos.size() >= nimbus::orch::kTurnImageMax) break;
-    if (caption.empty()) caption = u.text;
+    if (!captioned) caption = tgWords(u, io);   // the album's one caption; a forward is marked without one too
+    captioned = captioned || !u.text.empty();
     photos.push_back(fetchTgPhoto(u.attachment, io));
   }
   return i - 1;
@@ -134,7 +145,7 @@ inline size_t serveOne(const std::vector<nimbus::tg::Update>& ups, size_t i, con
   const bool attached = u.attachment.kind != nimbus::tg::Attachment::Kind::None && !u.edited;
   if (!u.text.empty() && io.turn) {
     if (attached && io.send) io.send(u.chatId, kTgNotTaken);   // said at once: the turn may wait behind others
-    io.turn(u.chatId, tgCaptionTurn(u));
+    io.turn(u.chatId, tgCaptionTurn(u, io));
     st.turns++;
   } else if (attached && io.send) {
     io.send(u.chatId, kTgNotTaken);

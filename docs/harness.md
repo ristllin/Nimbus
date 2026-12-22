@@ -1448,8 +1448,9 @@ registered with `installRails(hooks, deps)` in `HookSlot::Rails` (before suppres
 no reply for words.
 
 - **Taint is a property of each item** (`itemOutside`): a result of class outside, an owner
-  message with a document part (`PartKind::File`; photos, voice and his typed text never
-  taint), a sub-agent's report (the `agent` device note). The engine opens a turn tainted
+  message with a document part (`PartKind::File`) or with a forwarded message in it (its
+  words stand in the fence, below), a sub-agent's report (the `agent` device note). His own
+  photos, voice and typed text never taint. The engine opens a turn tainted
   when its input carries one (`inputOutside`), sets the flag when an outside result is
   stored, and a resumed turn reads every item of its turn with the same rule; compaction's
   data frame uses it too. A read of a device-written folder whose content came from outside
@@ -1458,6 +1459,14 @@ no reply for words.
 - **Outside bytes leave after their turn.** An outside result shows whole only inside its own
   turn; the next turn's request carries its stub, which names it and its `view id=r<q>`
   (`tx::showResult`). Owner and assistant text are never removed (ruling 81).
+- **A forwarded message is another person's** (lane E2-SML2, `plain/forwarded.h`): a text, a
+  caption or a voice note's transcript that was forwarded enters the turn under one label, whole
+  inside the same fence, after the name of who wrote it. The fence is the mark: it is stored with
+  the message, so a kept message, a turn a restart cut, the summary and a search see it too. One
+  the device answered with a line of its own (a held head) enters the conversation by the import;
+  the next turn is the first whose request carries it, and opens tainted (`lastRunQ`). The
+  hosted daemon does the same (`tg_inbound.h`). What a person replies to or quotes is not read at
+  all, so it never stands beside his words.
 - **A routine's reply after outside content** (RB-U1a's `HeldNote::outside`) enters the owner's
   transcript whole inside the same fence the sub-agent results use (`fenceOutsideContent` in
   `jobs.h`: the opening line, the text with any close of the fence neutralised, the closing line).

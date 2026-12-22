@@ -223,14 +223,17 @@ static void test_media_slots_are_lazy_psram() {
   TEST_ASSERT_TRUE(endPage.find("freeSlots();") != std::string::npos);
 }
 
-// A forwarded "/command" is someone else's words: it enters the batch labeled
-// (orch::forwardedText, host-tested in test_orch_command_parse), and it does not make
+// A forwarded message is someone else's words: engine 2 takes every text, caption and transcript as data
+// (plain/forwarded.h, E2-SML2 W1: the class test is test_plain_rails), engine 1 labels a "/command"
+// (orch::forwardedText, host-tested in test_orch_command_parse); and it does not make
 // the page a command page, nor end a settle hold as a command (the receive cycle's one
 // rule, commandUpdate in nimbus/net/tg_receive.h).
 static void test_forwarded_commands_never_reach_the_command_path() {
   const std::string bt = bodyOf(code(), "static void batchTextInto(");
-  TEST_ASSERT_TRUE(bt.find("cu.text   = u.forwarded ? nimbus::orch::forwardedText(u.text) : u.text;") !=
-                   std::string::npos);
+  TEST_ASSERT_TRUE(bt.find("cu.text   = turnWords(u);") != std::string::npos);
+  const std::string words = bodyOf(code(), "static std::string turnWords(");
+  TEST_ASSERT_TRUE(words.find("return agent::plain::wordsOf(u);") != std::string::npos);
+  TEST_ASSERT_TRUE(words.find("return u.forwarded ? nimbus::orch::forwardedText(u.text) : u.text;") != std::string::npos);
   const std::string rx = readCode("lib/core/include/nimbus/net/tg_receive.h");
   const std::string cu = bodyOf(rx, "inline bool commandUpdate(const tg::Update& u) {");
   for (const char* cond : {"u.attachment.kind == tg::Attachment::Kind::None", "!u.forwarded",
@@ -247,10 +250,17 @@ static void test_forwarded_commands_never_reach_the_command_path() {
   TEST_ASSERT_TRUE(settle.find("commandUpdate(u)") != std::string::npos && gate < settle.find("commandUpdate(u)"));
   TEST_ASSERT_TRUE(settle.find("sp.newestId = u.updateId;") != std::string::npos &&
                    gate < settle.find("sp.newestId = u.updateId;"));
-  // Every text that reaches the batcher goes through batchTextInto, and a media item's
-  // caption takes the same forwarded label.
+  // Every text that reaches the batcher goes through batchTextInto, a media item's caption goes the same way, and a
+  // voice note keeps who it was forwarded from until its transcript is there.
   TEST_ASSERT_EQUAL_size_t(1, findAll(code(), "cu.action = nimbus::orch::ClassifiedUpdate::Action::BatchText;").size());
-  TEST_ASSERT_EQUAL_size_t(2, findAll(code(), "u.forwarded ? nimbus::orch::forwardedText(u.text) : u.text;").size());
+  TEST_ASSERT_EQUAL_size_t(2, findAll(code(), "= turnWords(u);").size());
+  TEST_ASSERT_EQUAL_size_t(1, findAll(code(), "forwardedText(").size());
+  const std::string slot = bodyOf(code(), "static int takeSlot(");
+  TEST_ASSERT_TRUE(slot.find("m.forwarded = u.forwarded;") != std::string::npos);
+  TEST_ASSERT_TRUE(slot.find("copyField(m.forwardedFrom, sizeof m.forwardedFrom, u.forwardedFrom);") != std::string::npos);
+  const std::string voice = bodyOf(code(), "static bool processVoice(");
+  TEST_ASSERT_TRUE(voice.find("if (v.forwarded) transcript = agent::plain::forwardedAsData(v.forwardedFrom, transcript);") !=
+                   std::string::npos);
 }
 
 // One owner rule. The archive's card-pressure notice no longer has its

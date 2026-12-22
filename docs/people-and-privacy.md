@@ -66,6 +66,11 @@ Two surfaces, one source of truth:
   `tenant.set_role` and `tenant.set_quota`; each refuses any caller who is not
   an admin.
 
+**A message you forward is another person's.** The assistant reads its text, caption or voice
+note as information, with the name of who wrote it. In that turn it can change everyday
+settings like the volume, but no role and nothing that protects you, and it cannot write to
+another chat; a note or routine waits for your approval. To have it done, ask in your own words.
+
 **Moving to a new Telegram account.** In **Assistant > Connectors > Telegram**:
 
 1. Write to the bot from the new account. It appears there, waiting for approval.

@@ -454,6 +454,9 @@ void queueStartupChecks(nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng) {
   }
 }
 
+// Does engine 2 serve this start: its host is there and it was not refused.
+bool served(const std::unique_ptr<nimbusd::Engine2Host>& host, const std::string& refused) { return host && refused.empty(); }
+
 int runDaemon(nimbusd::Config& cfg) {
   auto opt = buildOptions(cfg);
   logStartupConfig(cfg, opt);
@@ -519,6 +522,7 @@ int runDaemon(nimbusd::Config& cfg) {
       // becomes a turn; anyone else is queued for the owner's approval and told so.
       // The refusal rides the POLL transport, which this thread owns.
       nimbusd::TgInboundIo io;
+      io.forwardsAsData = served(engine2, e2Refused);   // E2-SML2 W1: the earlier engine's turns are as they were
       io.turn = [&eng, &tgPoll](const std::string& chat, const std::string& text) {
         // Lane PROG: a message that arrives while a turn runs is queued behind
         // it; the sender is told so at once instead of waiting in silence.

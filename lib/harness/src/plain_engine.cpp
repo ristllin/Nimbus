@@ -49,6 +49,7 @@ struct PlainEngine::ChatState {
   tx::RecentFilesBlock recent;
   uint64_t nextQ = 1;                  // the next item's q (also given to items not stored)
   uint64_t lastClosedQ = 0;            // the last item of the last closed turn (its e item)
+  uint64_t lastRunQ = 0;               // the same for the turns that ran: what an import stored after it no request carried yet
   // Overflow ladder rung 1's line, kept from turn to turn (lane E2-FIX9): the closed bulk at or below it renders as
   // stubs until a compaction stores (or a restart), so the turns after it share one cached prefix; it moves only
   // when a request is over its cap again, and then down to kLadderLowPercent of the cap.
@@ -805,14 +806,16 @@ class TurnRun {
     }
   }
 
-  // An outside item stored since the last closed turn (a routine's reply after outside content,
-  // appended between turns): this turn is the first whose request carries it, so it is tainted, as
+  // An outside item stored since the last turn that ran (a routine's reply after outside content,
+  // appended between turns; a message he forwarded while the head was held, which the import brings in:
+  // E2-SML2 W1): this turn is the first whose request carries it, so it is tainted, as
   // the turn a sub-agent's report arrives in is (lane RB-RL: plain/rails.h itemOutside).
   bool outsideSinceLastTurn() const {
     tx::Item& it = t_.read;
     for (size_t i = 0; i < d_.arena->count(); ++i) {
       tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok() || e.q <= c_.lastClosedQ || e.kind != tx::ItemKind::DeviceNote) continue;
+      if (!d_.arena->header(i, e).ok() || e.q <= c_.lastRunQ) continue;
+      if (e.kind != tx::ItemKind::DeviceNote && e.kind != tx::ItemKind::User) continue;
       if (d_.arena->get(i, it).ok() && itemOutside(it)) return true;
     }
     return false;
@@ -820,7 +823,7 @@ class TurnRun {
 
   // The owner message (u) before any model call; another trigger's text as its device note.
   Status storeInput(const TurnInput& in) {
-    t_.ctx.tainted = t_.ctx.tainted || inputOutside(t_.ctx.trigger, in.parts) || outsideSinceLastTurn();   // RB-RL
+    t_.ctx.tainted = t_.ctx.tainted || inputOutside(t_.ctx.trigger, in.text, in.parts) || outsideSinceLastTurn();   // RB-RL
     if (in.text.empty() && in.parts.empty()) return Status::success();
     const Trigger tr = t_.ctx.trigger;
     if (tr == Trigger::Routine) return note(in.text, tx::NoteClass::Routine);
@@ -3276,7 +3279,7 @@ class TurnRun {
       e.end = t_.end;
     }
     Status st = put(e);
-    if (st.ok()) c_.lastClosedQ = e.q;
+    if (st.ok()) c_.lastClosedQ = c_.lastRunQ = e.q;
     t_.endStored = st.ok();
     if (st.ok()) keepForInspector(e);
     return st;
@@ -3391,6 +3394,7 @@ void syncClosed(PlainEngine::ChatState& c, const tx::TxArena& arena) {
     if (!arena.header(i, e).ok() || e.q < c.nextQ) return;
     if (e.kind == tx::ItemKind::TurnEnd) {
       c.lastClosedQ = std::max(c.lastClosedQ, e.q);
+      c.lastRunQ = std::max(c.lastRunQ, e.q);
       return;
     }
   }
@@ -3576,6 +3580,17 @@ bool PlainEngine::photoCopyStep(const providers::PhotoIo& io) {
 
 namespace {
 
+// The end of the last turn that ran. The rows an import brings in close as turns too, by their own cause.
+uint64_t lastRun(const tx::TxArena& arena) {
+  tx::Item it;
+  for (size_t i = arena.count(); i-- > 0;) {
+    tx::ArenaEntry e;
+    if (!arena.header(i, e).ok() || e.kind != tx::ItemKind::TurnEnd) continue;
+    if (arena.get(i, it).ok() && it.end.cause != "import") return e.q;
+  }
+  return 0;
+}
+
 // What the filled arena says about the chat: the next q, the last turn, the last closed turn
 // and the digests in force.
 void settleLoaded(const EngineDeps& deps, PlainEngine::ChatState& c) {
@@ -3586,6 +3601,7 @@ void settleLoaded(const EngineDeps& deps, PlainEngine::ChatState& c) {
     c.lastTurn = std::max(c.lastTurn, e.turn);
     if (e.kind == tx::ItemKind::TurnEnd) c.lastClosedQ = e.q;
   }
+  c.lastRunQ = lastRun(*deps.arena);
   c.live.clear();
   if (deps.files && deps.log->isOpen() && tx::loadDigests(*deps.files, deps.chatKey, c.head, c.live).ok()) {
     std::string block;

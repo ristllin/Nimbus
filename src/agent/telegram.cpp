@@ -26,6 +26,7 @@
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: histV2 (tools/engine/guard_files.txt)
 #include "nimbus/harness/turn_inbox.h"   // histV2: what the sender sent, for the turn's history row
 #else
+#include "nimbus/harness/plain/forwarded.h"   // E2-SML2 W1: a forward's words are data
 #include "nimbus/net/tg_inbox.h"     // RB-TG1: documents and long pastes to inbox/
 #include "nimbus/orch/seen_index.h"  // RB-TG1: the updates engine 2 already took
 #include "nimbus/orch/tx/budget.h"   // RB-TG1: tx::kInlineMessageCap, the paste cap
@@ -127,6 +128,10 @@ struct MediaSlot {
   int64_t  date;               // Telegram's send time
   uint8_t  kind;               // nimbus::tg::Attachment::Kind (Photo, Document, Voice)
   bool     used;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  bool     forwarded;          // E2-SML2 W1: a forwarded voice note's transcript is someone else's words too
+  char     forwardedFrom[64];
+#endif
   TurnMedia media;             // filled once processed: the turn's ordered segment list
   const char* why;             // a failed item's reason (a static string), else nullptr
 };
@@ -723,6 +728,10 @@ static int takeSlot(const nimbus::tg::Update& u) {
     m.date = u.date;
     m.kind = (uint8_t)u.attachment.kind;
     m.used = true;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    m.forwarded = u.forwarded;
+    copyField(m.forwardedFrom, sizeof m.forwardedFrom, u.forwardedFrom);
+#endif
     return (int)i;
   }
   return -1;
@@ -749,6 +758,15 @@ static std::vector<std::string> s_turnStored;
 static std::string s_storedPath;   // the path storeInbound just stored ("" when it stored none)
 #endif
 
+// The words an update brings to its turn, a text's or a caption's: someone else's when it was forwarded.
+static std::string turnWords(const nimbus::tg::Update& u) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return agent::plain::wordsOf(u);   // E2-SML2 W1: every forward is data, and marks its turn
+#else
+  return u.forwarded ? nimbus::orch::forwardedText(u.text) : u.text;
+#endif
+}
+
 // Route a text field into cu as a batched turn segment (grouped into one turn per
 // chat by the drain driver). Model sees the full length; a late one carries its send
 // time. A forwarded "/command" is someone else's words: it enters labeled and never runs.
@@ -756,7 +774,7 @@ static void batchTextInto(const nimbus::tg::Update& u, nimbus::orch::ClassifiedU
   cu.action = nimbus::orch::ClassifiedUpdate::Action::BatchText;
   cu.chatId = u.chatId;
   cu.from   = u.from;
-  cu.text   = u.forwarded ? nimbus::orch::forwardedText(u.text) : u.text;
+  cu.text   = turnWords(u);
   cu.sentAt = sentAtOf(u.date);
 }
 
@@ -791,7 +809,7 @@ static void classifyFile(const nimbus::tg::Update& u, const String& chatId, cons
     cu.action = nimbus::orch::ClassifiedUpdate::Action::BatchMedia;
     cu.chatId = u.chatId;
     cu.from = u.from;
-    cu.text = u.forwarded ? nimbus::orch::forwardedText(u.text) : u.text;   // the caption, at full length
+    cu.text = turnWords(u);   // the caption, at full length
     cu.slot = slot;
     alogf("telegram: media queued (update %ld, group %s, %ux%u)", (long)u.updateId,
           u.mediaGroupId.size() ? u.mediaGroupId.c_str() : "-", (unsigned)u.attachment.width,
@@ -2049,6 +2067,9 @@ static bool processVoice(int slot, std::string& transcript) {
   // notice-route: the echo of the person's own words, which the turn stores as his message
   sendNow(v.chatId, (String("\xF0\x9F\x8E\xA4 ") + text).c_str());   // echo what was heard
   transcript = text.c_str();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (v.forwarded) transcript = agent::plain::forwardedAsData(v.forwardedFrom, transcript);   // E2-SML2 W1
+#endif
   return true;
 }
 

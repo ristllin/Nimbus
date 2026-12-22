@@ -15,7 +15,8 @@
 //
 // Outside-content taint is a property of each item (itemOutside): a result of class
 // Outside (the web, a fetched page, a connector, an unknown tool, a device-written path), a
-// document the owner sent (a File part of his message: his own typed text never taints), a
+// document the owner sent (a File part of his message) or a message he forwarded (its words stand in the fence,
+// plain/forwarded.h; his own typed text never taints), a
 // sub-agent's report (the Agent device note), a routine's reply after outside content (a Routine
 // device note the device fenced with jobs.h fenceOutsideContent). A turn is tainted while its
 // request carries an outside result whole, and when it is the first turn whose request carries an
@@ -77,12 +78,14 @@ const RailRow* taintExemptions(size_t& count);
 
 // ---- taint, one rule for every item ------------------------------------------------------
 // Is this stored item outside content: a Result of class Outside, a User item with a File
-// part (a document the owner sent), an Agent device note (a sub-agent's report), a Routine
+// part (a document the owner sent) or the fence in its text (a message he forwarded, plain/forwarded.h:
+// E2-SML2 W1), an Agent device note (a sub-agent's report), a Routine
 // device note carrying the outside-content fence (a routine's reply after outside content)?
 bool itemOutside(const nimbus::orch::tx::Item& it);
 // Does a turn's input taint it from the start: a sub-agent's report (Trigger::AgentResult)
-// or a document part in the owner's message? Photos and voice do not; typed text never does.
-bool inputOutside(Trigger trigger, const std::vector<nimbus::orch::tx::Part>& parts);
+// a document part in the owner's message, or the fence in its text (a forwarded message, caption or voice
+// note)? His own photos and voice do not; typed text never does.
+bool inputOutside(Trigger trigger, const std::string& text, const std::vector<nimbus::orch::tx::Part>& parts);
 // Is the result of this call outside content because of what it reads: a path (path, name)
 // or a list prefix under a device-written folder whose content came from outside (inbox/*,
 // the files people send; agents/*, the sub-agents' reports; any letter case)? Arguments that are
