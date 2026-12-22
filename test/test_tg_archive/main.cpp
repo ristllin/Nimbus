@@ -1977,8 +1977,8 @@ std::vector<std::pair<size_t, size_t>> testOnlyRanges(const std::string& code) {
 static void test_tginject_media_is_test_build_only() {
   const char* files[] = {"src/agent/telegram.cpp", "src/agent/telegram.h", "src/agent/tg_archive.cpp",
                          "src/agent/tg_archive.h"};
-  const char* names[] = {"injectRawPage", "drainInjectedPage", "copyLocalInject", "openLocal",
-                         "localInjectPath", "s_injBody", "localFile_"};
+  const char* names[] = {"injectRawPage", "drainInjectedPage", "copyLocalInject", "InjectedFile",
+                         "localInjectPath", "s_injBody", "local_"};
   int seen = 0;
   for (const char* f : files) {
     const std::string code = src::stripComments(src::readFile(f));

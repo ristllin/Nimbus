@@ -6,6 +6,7 @@
 #include <vector>
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 namespace nimbus::orch { class SeenIndex; }   // RB-TG1 (nimbus/orch/seen_index.h)
+namespace nimbus::net { class TgLink; }       // E2-LAT3 (nimbus/net/tg_link.h)
 #endif
 
 
@@ -303,6 +304,9 @@ int64_t turnMessageId();
 // RB-TG1: the updates engine 2 already took. RB-I1's boot rebuilds it per chat
 // (nimbus::orch::rebuildSeen); the receive cycle drops a seen update and notes each turn's.
 nimbus::orch::SeenIndex& seenIndex();
+// Lane E2-LAT3: the poll's kept session to api.telegram.org, for whatever this task asks Telegram before a turn (typing,
+// getFile, a file). The poll task only; whoever dials another host closes it first (closePollSocket).
+nimbus::net::TgLink& tgLink();
 // Lane E2-DEV: one part the engine's deliver function already made (plain/deliver.h), sent now on
 // this task as Telegram HTML with the plain resend; never split or sanitized again. Archived like
 // every outbound send. True when Telegram took it. The poll task only (the one TLS slot).

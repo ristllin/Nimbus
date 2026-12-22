@@ -176,7 +176,8 @@ static void test_pages_run_the_receive_cycle() {
 static void test_every_tls_session_closes_the_poll_socket_first() {
   const std::string& c = code();
   const std::vector<size_t> connects = findAll(c, "tlsConnect(");
-  TEST_ASSERT_EQUAL_size_t(3, connects.size());   // definition, the poll socket, workConnect
+  TEST_ASSERT_EQUAL_size_t(4, connects.size());   // definition, the poll socket twice (its poll, the link), workConnect
+  TEST_ASSERT_TRUE(c.find("bool connect() override { return g_pollScOpen = tlsConnect(g_pollSc); }") != std::string::npos);
   TEST_ASSERT_TRUE(bodyOf(c, "static void fetchOnePage(").find("tlsConnect(g_pollSc)") != std::string::npos);
   const std::string wc = bodyOf(c, "static bool workConnect(WiFiClientSecure& sc) {");
   TEST_ASSERT_TRUE(wc.find("closePollSocket();") < wc.find("tlsConnect(sc)"));
@@ -184,13 +185,22 @@ static void test_every_tls_session_closes_the_poll_socket_first() {
   const size_t locals = findAll(c, "WiFiClientSecure sc;").size();
   TEST_ASSERT_TRUE(locals >= 4);   // sendMessage, getFile, the download, the typing indicator
   TEST_ASSERT_EQUAL_size_t(locals + 1, findAll(c, "workConnect(").size());   // + its definition
-  for (const char* fn : {"static bool processMedia(", "static bool processVoice(int slot, std::string& transcript) {"}) {
+  // The earlier engine closes it before an item's download, which opens its own.
+  TEST_ASSERT_TRUE(bodyOf(c, "static void beforeFetch(").find("closePollSocket();") != std::string::npos);
+  for (const char* fn : {"static bool processMedia(size_t turn", "static bool processVoice(int slot, std::string& transcript) {"}) {
     const std::string b = bodyOf(c, fn);
-    TEST_ASSERT_TRUE_MESSAGE(b.find("closePollSocket();") != std::string::npos, fn);
+    TEST_ASSERT_TRUE_MESSAGE(b.find("beforeFetch(") < b.find(".fetch("), fn);
   }
   const std::string turn = c.substr(c.find("void runTurn(const std::string& from"));
   TEST_ASSERT_TRUE(turn.find("closePollSocket();") < turn.find("g_cb("));
   TEST_ASSERT_TRUE(c.find("agent::tgarchive::tick(g_token, &idleWaitEnds, &closePollSocket);") != std::string::npos);
+  // Lane E2-LAT3: the new engine's items and the archive's files come over that socket, so it may be open when an item is
+  // there: it closes before the item's own provider is dialed (a photo described, a voice note transcribed).
+  const std::string read = bodyOf(c, "static void transcribeStaged(");
+  TEST_ASSERT_TRUE(read.find("closePollSocket();") < read.find("agent::vision::read("));
+  const std::string voice = bodyOf(c, "static bool processVoice(int slot, std::string& transcript) {");
+  TEST_ASSERT_TRUE(voice.rfind("closePollSocket();", voice.find("g_stt(note.bytes()")) > voice.find("note.fetch("));
+  TEST_ASSERT_TRUE(readCode("src/agent/tg_archive.cpp").find("net_(telegram::tgLink(), token.c_str())") != std::string::npos);
   const std::string fetch = bodyOf(c, "static void fetchOnePage(");
   TEST_ASSERT_TRUE(fetch.find("if (serverClose) closePollSocket();") != std::string::npos);
   TEST_ASSERT_TRUE(fetch.find("hasUpdate") == std::string::npos);

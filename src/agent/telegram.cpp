@@ -52,6 +52,7 @@
 #include "nimbus/orch/store_full.h"   // a full file store is said once (host-tested)
 #include "nimbus/orch/blob_store.h"   // BlobHasher: the content hash of an inbound file
 #include "nimbus/net/tg_receive.h"    // the receive cycle: settle, breakers, turns (host-tested)
+#include "nimbus/net/tg_link.h"       // the kept session's questions: a file, typing (host-tested)
 #include "nimbus/net/tg_owner.h"      // which chat the device's notices go to (host-tested)
 #include "nimbus/net/owner_notice.h"  // a notice with no Telegram owner goes to the web chat (host-tested)
 #include "nimbus/net/tg_media_memo.h" // blob-hash dedupe of the description step (host-tested)
@@ -392,6 +393,9 @@ static bool localTurnWaiting() {
 // whose own task did not fit). Set once at boot, before the task starts; read here.
 static bool (*g_stagedPending)() = nullptr;
 static void (*g_stagedRun)() = nullptr;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+static bool s_archiveOwes = false;   // E2-LAT3: the archive has more to fetch right away (poll task only)
+#endif
 static bool stagedWorkWaiting() { return g_stagedPending && g_stagedRun && g_stagedPending(); }
 
 #if defined(NIMBUS_TEST)
@@ -939,6 +943,33 @@ static bool workConnect(WiFiClientSecure& sc) {
   return tlsConnect(sc);
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-LAT3: that socket as the link's (nimbus/net/tg_link.h). While a page is held its photos come over it too.
+class PollLinkSocket : public nimbus::net::LinkSocket {
+ public:
+  bool up() const override { return g_pollScOpen; }
+  bool connect() override { return g_pollScOpen = tlsConnect(g_pollSc); }
+  void close() override { closePollSocket(); }
+  bool send(const std::string& s) override { return g_pollSc.write((const uint8_t*)s.data(), s.size()) == s.size(); }
+  int recv(uint8_t* buf, size_t cap, uint32_t waitMs) override {
+    const uint32_t start = millis();
+    do {
+      nimbus::pollwatch::beat("telegram read");
+      const int n = g_pollSc.available() > 0 ? g_pollSc.read(buf, cap) : 0;
+      if (n > 0) return n;
+      if (!g_pollSc.connected()) return -1;
+      vTaskDelay(1);
+    } while (millis() - start < waitMs);
+    return 0;
+  }
+};
+nimbus::net::TgLink& theLink() {
+  static PollLinkSocket s_socket;
+  static nimbus::net::TgLink s_link(s_socket);
+  return s_link;
+}
+#endif
+
 // Read exactly `want` keep-alive body bytes: store up to bufLen-1, DRAIN the rest
 // (so the next response isn't corrupted). Returns stored count, or -1 on a short
 // read / disconnect (caller must closePollSocket() + reconnect).
@@ -1469,6 +1500,7 @@ static bool tgPathSafe(const char* s) {
   return true;
 }
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
 // TGINJECT media (test builds only): a "LOCAL_<path>" file id names a file already on
 // the card, copied to the LittleFS staging file instead of downloaded. In a
 // production build this is always false and the prefix means nothing.
@@ -1597,54 +1629,108 @@ static const char* fetchToLfs(const MediaSlot& m, const char* localPath, size_t 
   return "download failed";
 }
 
-// One inbound item's bytes while it is processed. On the new engine (lane E2-LAT3) one block in PSRAM, read once from
-// the card or downloaded into it: nothing is written to the internal flash. The staging file on LittleFS is what the
-// earlier engine uses, and the new one when no block that large is free. Both go when the item is done with.
+#endif
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+constexpr size_t kVoiceBudget = 1024 * 1024;   // the old 64 KB cap silently kept only the first 8-30 s of opus audio
+
+// The items of the held page, brought in while it waits (lane E2-LAT3); empty when no page is held.
+static nimbus::net::ItemShelf& shelf() {
+  static nimbus::net::ItemShelf s_shelf({[](size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }, free});
+  return s_shelf;
+}
+// False from a crash until a page has run whole: an item that crashes the device while it is brought in is then met inside
+// its turn, where the storm guard counts it (nimbus/net/tg_dup_guard.h).
+static bool s_bringAhead = true;
+
+// An item its turn will ask for: of an allowed chat, not answered before, of a size it takes.
+static bool worthBringing(const nimbus::tg::Update& u) {
+  using Kind = nimbus::tg::Attachment::Kind;
+  const Kind k = u.attachment.kind;
+  if (!nimbus::net::turnCandidate(u) || !allowed(String(u.chatId.c_str())) ||
+      seenIndex().seen(u.chatId, (uint64_t)u.updateId))
+    return false;
+  if (k == Kind::Voice) return g_stt && u.attachment.fileSize < kVoiceBudget;
+  return (k == Kind::Photo || k == Kind::Document) && agent::memory::haveSd() &&
+         u.attachment.fileSize < nimbus::tg::kPhotoBudget;
+}
+
+// One item a cycle, over the open link: the page is asked for again between two of them, so an album still grows.
+__attribute__((noinline)) static void bringHeldItem(const std::vector<nimbus::tg::Update>& page) {
+  if (!s_bringAhead || !g_token.length()) return;
+  const nimbus::tg::Update* u = shelf().next(page, worthBringing);
+  if (!u) return;
+  const std::string& id = u->attachment.fileId;
+  const uint32_t start = millis();
+  nimbus::net::TgItem item;
+  const auto got = agent::tgarchive::fetchItem(
+      {u->chatId.c_str(), u->updateId, u->date, id.c_str()}, g_token,
+      u->attachment.kind == nimbus::tg::Attachment::Kind::Voice ? kVoiceBudget : nimbus::tg::kPhotoBudget, item);
+  shelf().put(id, item);
+  alogf("telegram: media of update %ld %s while its page is held (%u bytes, %u ms)", (long)u->updateId,
+        got == nimbus::net::ItemGot::Ok ? "brought in" : "not brought in", (unsigned)item.len, (unsigned)(millis() - start));
+}
+
+// One inbound item's bytes while it is processed: a block in PSRAM, brought in while its page was held, else read from the
+// card or downloaded now. Nothing of it is written to the internal flash. The block goes when the item is done with.
+class StagedItem {
+ public:
+  explicit StagedItem(const char*) {}
+  ~StagedItem() {
+    if (!kept_ && item_.data) free(item_.data);
+  }
+  // Brings `m` in, at most `cap` bytes: "" or the plain reason it could not (it goes into the turn's label).
+  const char* fetch(const MediaSlot& m, size_t cap) {
+    if (shelf().take(m.fileId, item_)) return "";
+    const auto got = agent::tgarchive::fetchItem({m.chatId, m.updateId, m.date, m.fileId}, g_token, cap, item_);
+    if (got == nimbus::net::ItemGot::Ok) return "";
+    if (got == nimbus::net::ItemGot::NoMemory) alogf("telegram: no PSRAM for the media of update %ld", (long)m.updateId);
+    return got == nimbus::net::ItemGot::TooLarge ? "too large" : "download failed";
+  }
+  size_t size() const { return item_.len; }
+  agent::ItemBytes bytes() const { return agent::ItemBytes(item_.data, item_.len); }
+  // The item in one block of at most `cap` bytes; null: `why`.
+  uint8_t* block(size_t cap, size_t& len, const char*& why) {
+    len = item_.len;
+    if (len > cap) why = "too large";
+    return why[0] ? nullptr : item_.data;
+  }
+  void keepBlock() { kept_ = true; }   // it belongs to the turn's photos now, and stays readable here
+
+ private:
+  nimbus::net::TgItem item_;
+  bool                kept_ = false;
+};
+#else
+// The earlier engine's: a staging file on LittleFS, read into a block for the head's image.
 class StagedItem {
  public:
   explicit StagedItem(const char* lfsPath) : path_(lfsPath) {}
   ~StagedItem() {
-    if (kept_) return;
-    if (item_.data) free(item_.data);
+    if (!kept_ && data_) free(data_);
     if (staged_) LittleFS.remove(path_);
   }
-  // Brings `m` in, at most `cap` bytes: "" or the plain reason it could not (it goes into the turn's label).
   const char* fetch(const MediaSlot& m, size_t cap) {
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    switch (agent::tgarchive::fetchItem({m.chatId, m.updateId, m.date, m.fileId}, g_token, cap, item_)) {
-      case nimbus::net::ItemGot::Ok: return "";
-      case nimbus::net::ItemGot::TooLarge: return "too large";
-      case nimbus::net::ItemGot::Failed: return "download failed";
-      case nimbus::net::ItemGot::NoMemory: break;
-    }
-    alogf("telegram: no block of PSRAM for media (update %ld): over the internal flash", (long)m.updateId);
-#endif
-    const char* why = fetchToLfs(m, path_, cap, fileLen_);
+    const char* why = fetchToLfs(m, path_, cap, len_);
     staged_ = !why[0];
     return why;
   }
-  size_t size() const { return item_.data ? item_.len : fileLen_; }
-  agent::ItemBytes bytes() const { return item_.data ? agent::ItemBytes(item_.data, item_.len) : agent::ItemBytes(path_); }
-  // The item in one block of at most `cap` bytes (read from the staging file when it is there); null: `why`.
+  size_t size() const { return len_; }
+  agent::ItemBytes bytes() const { return agent::ItemBytes(path_); }
   uint8_t* block(size_t cap, size_t& len, const char*& why) {
-    if (!item_.data) item_.data = agent::vision::loadToPsram(path_, LittleFS, cap, item_.len, why);
-    else if (item_.len > cap) why = "too large";
-    len = item_.len;
-    return why[0] ? nullptr : item_.data;
+    if (!data_) data_ = agent::vision::loadToPsram(path_, LittleFS, cap, dataLen_, why);
+    len = dataLen_;
+    return data_;
   }
-  // The block belongs to the turn's photos now: it stays readable here until the item is done with.
-  void keepBlock() {
-    kept_ = true;
-    if (staged_) LittleFS.remove(path_);
-    staged_ = false;
-  }
+  void keepBlock() { kept_ = true; }
 
  private:
-  const char*         path_;
-  nimbus::net::TgItem item_;
-  size_t              fileLen_ = 0;
-  bool                staged_ = false, kept_ = false;
+  const char* path_;
+  uint8_t*    data_ = nullptr;
+  size_t      len_ = 0, dataLen_ = 0;
+  bool        staged_ = false, kept_ = false;
 };
+#endif
 
 // An item's content hash (the blob store's 16-hex FNV-1a digest): the
 // label's ref, the blob sidecar's name and the files store's dedupe key.
@@ -1955,6 +2041,7 @@ static void transcribeStaged(const InboundFile& in, const String& ctx, nimbus::o
     return;
   }
   alogf("telegram: media %d/%d describing", label.k, label.n);
+  closePollSocket();   // the reading model's host is dialed next
   const agent::vision::CaptionResult r = agent::vision::read(buf, len, real, ctx);
   if (!r.text.empty()) {
     if (mm) mm->put(m.chatId, in.hash, ctx.c_str(), r.text);
@@ -2048,6 +2135,25 @@ static void queueReread(const MediaSlot& m, const nimbus::orch::MediaLabel& labe
   agent::vision::recordQueue().push(r);
 }
 
+// "Typing" around a photo's download. The earlier engine: on a connection of its own before it. The new one: over the
+// session that is open anyway, or none (lane E2-LAT3).
+static void holdTyping(const std::string& chat);
+static void beforeFetch(const MediaSlot& m, bool photo) {
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
+  if (photo) maybeTyping(m.chatId);
+  closePollSocket();
+#else
+  (void)m, (void)photo;
+#endif
+}
+static void afterFetch(const MediaSlot& m, bool photo) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (photo && (!s_typedOnce || millis() - s_lastTypingMs >= kTypingGapMs)) holdTyping(m.chatId);
+#else
+  (void)m, (void)photo;
+#endif
+}
+
 static bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string& seg) {
   const MediaSlot& m = g_slots[slot];
   const bool photo = m.kind == (uint8_t)nimbus::tg::Attachment::Kind::Photo;
@@ -2059,8 +2165,7 @@ static bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string&
   const nimbus::orch::Principal who = senderOf(m.chatId);
   const char* why = refusalOf(m, who);
   if (why[0]) return failedSegment(label, why, slot, seg);
-  if (photo) maybeTyping(m.chatId);
-  closePollSocket();
+  beforeFetch(m, photo);
   nimbus::heapwatch::Scope downloading(nimbus::heapwatch::kTgDownload);
   StagedItem item("/audio/tgattach.bin");
   alogf("telegram: media %d/%d fetch start (update %ld)", label.k, label.n, (long)m.updateId);
@@ -2070,6 +2175,7 @@ static bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string&
   if (why[0]) return failedSegment(label, why, slot, seg);
   alogf("telegram: attachment downloaded %u bytes", (unsigned)item.size());
   downloading.end();
+  afterFetch(m, photo);
   const bool image = photo || nimbus::orch::imagePartMime(m.mime)[0];
   const InboundFile in{m, item, contentHash, photo, image};
   agent::vision::ReadFail fail;
@@ -2132,7 +2238,7 @@ static bool processVoice(int slot, std::string& transcript) {
     sendNowRecorded(v.chatId, "Voice messages aren't set up on this device. Send a text message instead.");
     return false;
   }
-  closePollSocket();
+  beforeFetch(v, false);
   nimbus::heapwatch::Scope downloading(nimbus::heapwatch::kTgDownload);
   StagedItem note("/audio/tgvoice.ogg");   // privacy: gone with this function, wherever it was
   // 1 MB: the old 64 KB cap silently kept only the first 8-30 s of opus audio.
@@ -2145,6 +2251,7 @@ static bool processVoice(int slot, std::string& transcript) {
   alogf("telegram: voice downloaded %u bytes", (unsigned)note.size());
   downloading.end();
   agent::tgarchive::adoptInbound({v.chatId, v.updateId, v.date, v.fileId}, note.bytes());
+  closePollSocket();   // the speech provider is dialed next
   String text = g_stt(note.bytes(), "audio/ogg");
   if (text.length() == 0) {           // one retry: STT flakes are usually a transient
     vTaskDelay(pdMS_TO_TICKS(1200));  // TLS/provider hiccup (owner R5c: never silently
@@ -2290,6 +2397,9 @@ static void publishGuard() {
 static void bootGuard() {
   if (g_pubBooted) return;
   const bool kept = g_guard.boot(nimbus::net::bootKindOf(g_resetReason), guardBuildId());
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  s_bringAhead = nimbus::net::bootKindOf(g_resetReason) != nimbus::net::BootKind::Crash;
+#endif
   g_pubKept = kept;
   publishGuard();
   alogf("telegram: storm guard %s (reset %d, page tries %u, duplicates %u)", kept ? "kept" : "fresh",
@@ -2346,7 +2456,7 @@ __attribute__((noinline)) static void holdTyping(const std::string& chat) {
   if (!ok) closePollSocket();   // the next poll reconnects
   s_typedOnce = true;   // the photo path's own indicator waits its gap after this one
   s_lastTypingMs = millis();
-  alogif("telegram: typing shown for a held text (%s)", ok ? "ok" : "no answer");
+  alogif("telegram: typing shown on the open session (%s)", ok ? "ok" : "no answer");
 }
 
 // A turn whose first message was sent before its chat's previous answer went out ends
@@ -2615,6 +2725,17 @@ static void noteTaken() {
 }
 #endif
 
+// What a cycle means for the items brought in ahead (lane E2-LAT3): the page is still held, or it ran, or is fetched anew.
+static void heldItems(nimbus::net::TgCycle::Kind k, const std::vector<nimbus::tg::Update>* page) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (k == nimbus::net::TgCycle::Kind::Held && page) return bringHeldItem(*page);
+  if (k == nimbus::net::TgCycle::Kind::Ran) s_bringAhead = true;
+  shelf().clear();
+#else
+  (void)k, (void)page;
+#endif
+}
+
 static int drainAndDispatch(int longPollS, nimbus::net::TgPollOutcome* outcome, bool& yielded,
                             int& retryAfterS) {
   TgIo io;
@@ -2622,6 +2743,7 @@ static int drainAndDispatch(int longPollS, nimbus::net::TgPollOutcome* outcome, 
   const nimbus::net::TgCycle c = g_receiver.cycle(io, longPollS);
   g_pubHolding = g_receiver.holding();
   publishGuard();
+  heldItems(c.kind, io.fetched);
   yielded = c.kind == nimbus::net::TgCycle::Kind::Yielded;
   retryAfterS = c.retryAfterS;
   const nimbus::net::TgSettle& st = g_receiver.settle();
@@ -2754,8 +2876,8 @@ static void drainSettledInject() {
     const nimbus::net::SettlePage sp = nimbus::net::settlePageOf(ups, rp, allowedChat);
     const uint32_t now = millis();
     const bool held = s_injSettle.observe(-1, sp, now, TgIo().nowEpoch()) == nimbus::net::Settle::Hold;
-    if (s_injTyping.due(held && sp.tail == nimbus::net::SettleTail::Text, now))
-      holdTyping(nimbus::net::newestTextChatOf(ups, allowedChat));
+    if (s_injTyping.due(held && nimbus::net::typesWhileHeld(sp.tail), now))
+      holdTyping(nimbus::net::typingChatOf(ups, allowedChat));
     if (held) {
       alogif("telegram: settle hold (injected, re-poll %d)", s_injSettle.repolls());
       warmHeldText(ups);   // lane RB-TS1: the turn's recall embedding, as for a polled page
@@ -3075,6 +3197,7 @@ void pollTask(void*) {
     if (haveToken && ranStaged) plan = nimbus::net::TgPoll::Check;   // Telegram's turn first
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
     plan = s_afterTurn.plan(plan);
+    if (haveToken && s_archiveOwes && plan == nimbus::net::TgPoll::LongPoll) plan = nimbus::net::TgPoll::Check;
 #endif
 #if defined(NIMBUS_TEST)
     // A held settle-marked injected page is re-checked at the settle pace, not after a
@@ -3226,7 +3349,13 @@ void pollTask(void*) {
     // Telegram archive: queued outbound items, unfinished media downloads (on this
     // task's single TLS session, after the replies above went out), storage pressure.
     nimbus::pollwatch::beat("archive");
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // Over the link: nothing to close. Not while a page is held (its own items come first), and one file a cycle, with
+    // Telegram asked between two: a message that waits is not kept waiting by an album's full sizes.
+    s_archiveOwes = agent::tgarchive::tick(g_token, [] { return idleWaitEnds() || g_receiver.holding(); }, nullptr);
+#else
     agent::tgarchive::tick(g_token, &idleWaitEnds, &closePollSocket);
+#endif
 
     // Quiesce tighten (verifier round 2): a stop that ended the long-poll above
     // should not run another drain/turn cycle before the exit check - the
@@ -3255,6 +3384,7 @@ std::vector<std::string> turnStoredPaths(const String& chatId) { return turnStor
 bool sendPart(const String& chatId, const std::string& part) { return sendPartImpl(chatId, part); }
 bool messageWaiting() { return localTurnWaiting() || g_receiver.holding() || (g_token.length() && s_afterTurn.owed()); }
 void turnEnded() { s_afterTurn.turnEnded(); }
+nimbus::net::TgLink& tgLink() { return theLink(); }
 #endif
 
 // ---- lane PROG: the running turn's round-boundary signals --------------------

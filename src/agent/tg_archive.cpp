@@ -26,6 +26,7 @@
 #include "../sys/ps_json.h"    // PsramJsonAllocator
 #include "memory_subsystem.h"  // dataFs, Lock, haveSd, erasing, noteSdIoResult
 #include "nimbus/fault.h"      // FAULT sd_io: a card that fails writes
+#include "nimbus/net/tg_link.h"
 #include "nimbus/tg_archive.h"
 #include "nimbus/sys/web_guard.h"  // kWebFillerWaitMs: a listing step's try on the web task
 #include "store.h"             // owner chat for the one storage notice; the boot token
@@ -42,7 +43,13 @@ namespace {
 constexpr const char* kHost = "api.telegram.org";
 constexpr int kPort = 443;
 constexpr size_t kSlice = 8 * 1024;             // card write slice (PSRAM)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+constexpr uint32_t kTickBudgetMs = 3000;        // download time per tick: Telegram is asked for messages after each
+constexpr bool kOneJobATick = true;
+#else
 constexpr uint32_t kTickBudgetMs = 8000;        // download time per tick
+constexpr bool kOneJobATick = false;
+#endif
 constexpr uint32_t kPressureEveryMs = 60000;
 constexpr uint32_t kReadIdleMs = 20000;         // a silent download socket is a failed one
 constexpr uint32_t kPathTtlMs = 50UL * 60 * 1000;   // getFile links last at least an hour
@@ -248,6 +255,78 @@ class CardFs : public arc::Fs {
 
 // ---- the Telegram file source -----------------------------------------------------
 
+#ifdef NIMBUS_TEST
+// TGINJECT media: the bytes come from a file already on the card, through the same
+// slices, resume and limits as a Telegram download.
+class InjectedFile {
+ public:
+  bool isOpen() const { return open_; }
+  arc::OpenResult open(const std::string& path, uint64_t resumeAt) {
+    arc::OpenResult r;
+    memory::Lock g;
+    file_ = memory::dataFs().open(path.c_str(), FILE_READ);
+    if (!file_ || file_.isDirectory()) {
+      if (file_) file_.close();
+      r.permanent = true;
+      r.err = "local file missing";
+      return r;
+    }
+    const uint64_t size = file_.size();
+    r.resumed = resumeAt > 0 && resumeAt <= size && file_.seek((uint32_t)resumeAt);
+    r.total = (int64_t)(size - (r.resumed ? resumeAt : 0));
+    r.ok = open_ = true;
+    return r;
+  }
+  int read(uint8_t* buf, size_t cap) {
+    memory::Lock g;
+    return file_.read(buf, cap);
+  }
+  void close() {
+    if (!open_) return;
+    memory::Lock g;
+    file_.close();
+    open_ = false;
+  }
+
+ private:
+  File file_;
+  bool open_ = false;
+};
+#endif
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Over the Telegram task's kept session (nimbus/net/tg_link.h, lane E2-LAT3).
+class TgFileSource : public arc::Source {
+ public:
+  explicit TgFileSource(const String& token) : net_(telegram::tgLink(), token.c_str()) {}
+  arc::OpenResult open(const std::string& fileId, uint64_t resumeAt) override {
+    close();
+#ifdef NIMBUS_TEST
+    std::string path;
+    if (arc::localInjectPath(fileId, path)) return local_.open(path, resumeAt);
+#endif
+    return net_.open(fileId, resumeAt);
+  }
+  int read(uint8_t* buf, size_t cap) override {
+#ifdef NIMBUS_TEST
+    if (local_.isOpen()) return local_.read(buf, cap);
+#endif
+    return net_.read(buf, cap);
+  }
+  void close() override {
+#ifdef NIMBUS_TEST
+    local_.close();
+#endif
+    net_.close();
+  }
+
+ private:
+  nimbus::net::LinkSource net_;
+#ifdef NIMBUS_TEST
+  InjectedFile local_;
+#endif
+};
+#else
 // A file id or file path with anything outside [A-Za-z0-9._/-] could inject into
 // the request line.
 bool pathSafe(const std::string& s) {
@@ -328,7 +407,7 @@ class TgFileSource : public arc::Source {
     close();
 #ifdef NIMBUS_TEST
     std::string local;
-    if (arc::localInjectPath(fileId, local)) return openLocal(local, resumeAt);
+    if (arc::localInjectPath(fileId, local)) return local_.open(local, resumeAt);
 #endif
     if (!pathSafe(fileId)) {
       r.permanent = true;
@@ -349,10 +428,7 @@ class TgFileSource : public arc::Source {
     // Each call itself is bounded (kReadIdleMs).
     nimbus::pollwatch::beat("archive download");
 #ifdef NIMBUS_TEST
-    if (localOpen_) {
-      memory::Lock g;
-      return localFile_.read(buf, cap);
-    }
+    if (local_.isOpen()) return local_.read(buf, cap);
 #endif
     if (!open_) return -1;
     if (remaining_ == 0) return 0;
@@ -373,11 +449,7 @@ class TgFileSource : public arc::Source {
 
   void close() override {
 #ifdef NIMBUS_TEST
-    if (localOpen_) {
-      memory::Lock g;
-      localFile_.close();
-      localOpen_ = false;
-    }
+    local_.close();
 #endif
     if (!open_) return;
     open_ = false;
@@ -386,26 +458,7 @@ class TgFileSource : public arc::Source {
 
  private:
 #ifdef NIMBUS_TEST
-  // TGINJECT media: the bytes come from a file already on the card, through the same
-  // slices, resume and limits as a Telegram download.
-  arc::OpenResult openLocal(const std::string& path, uint64_t resumeAt) {
-    arc::OpenResult r;
-    memory::Lock g;
-    localFile_ = memory::dataFs().open(path.c_str(), FILE_READ);
-    if (!localFile_ || localFile_.isDirectory()) {
-      if (localFile_) localFile_.close();
-      r.permanent = true;
-      r.err = "local file missing";
-      return r;
-    }
-    const uint64_t size = localFile_.size();
-    r.resumed = resumeAt > 0 && resumeAt <= size && localFile_.seek((uint32_t)resumeAt);
-    r.total = (int64_t)(size - (r.resumed ? resumeAt : 0));
-    r.ok = localOpen_ = true;
-    return r;
-  }
-  File localFile_;
-  bool localOpen_ = false;
+  InjectedFile local_;
 #endif
   // getFile: the file's download path. Telegram refuses files over 20 MB here; its
   // other 400s ("wrong file_id or the file is temporarily unavailable") may pass, so
@@ -492,6 +545,7 @@ class TgFileSource : public arc::Source {
   std::string pathFor_, path_;
   uint32_t pathAt_ = 0;
 };
+#endif
 
 // ---- state ------------------------------------------------------------------------
 
@@ -721,11 +775,12 @@ const char* stepName(arc::Step s) {
 }
 
 // Fetch pending media for up to kTickBudgetMs: keep going after a finished job,
-// stop on anything else (paused, retry later, nothing to do).
-void runDownloads(const String& token, bool (*yield)(), void (*beforeTls)()) {
-  if (!token.length() || !g_arc->pending()) return;
+// stop on anything else (paused, retry later, nothing to do). The new engine stops after one
+// job; true: another can go on at once.
+bool runDownloads(const String& token, bool (*yield)(), void (*beforeTls)()) {
+  if (!token.length() || !g_arc->pending()) return false;
   if (!g_slice) g_slice = (uint8_t*)heap_caps_malloc(kSlice, MALLOC_CAP_SPIRAM);
-  if (!g_slice) return;
+  if (!g_slice) return false;
   if (beforeTls) beforeTls();   // one TLS session at a time: the poll socket goes first
   TgFileSource src(token);
   const uint32_t start = millis();
@@ -738,8 +793,10 @@ void runDownloads(const String& token, bool (*yield)(), void (*beforeTls)()) {
     alogf("tg archive: media %s (%u pending)", stepName(s), (unsigned)g_arc->pending());
     // A retry waits for a later cycle: a network blip, or a card that refused a write
     // (an incomplete file is tried again from its .part, kMaxTries times in all).
-    if (s == arc::Step::Retry || s == arc::Step::Incomplete) break;
+    if (s == arc::Step::Retry || s == arc::Step::Incomplete) return false;
+    if (kOneJobATick) break;
   }
+  return g_arc->pending();
 }
 
 }  // namespace
@@ -907,11 +964,11 @@ bool queueHasRoom() {
 
 void noteImport(bool open) { g_importOpen.store(open); }
 
-void tick(const String& token, bool (*yield)(), void (*beforeTls)()) {
+bool tick(const String& token, bool (*yield)(), void (*beforeTls)()) {
   g_tgTask.store(xTaskGetCurrentTaskHandle());
   if (!available()) {
     discardQueue();   // no card: nothing can be saved, so free the queue
-    return;
+    return false;
   }
   ensure();
   refreshRedactions(token);
@@ -922,8 +979,9 @@ void tick(const String& token, bool (*yield)(), void (*beforeTls)()) {
     if (n) alogf("tg archive: %d unfinished download(s) resumed", n);
   }
   checkPressure();
-  runDownloads(token, yield, beforeTls);
+  const bool owes = runDownloads(token, yield, beforeTls);
   publishStats();
+  return owes;
 }
 
 String statsJson() {

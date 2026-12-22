@@ -209,13 +209,22 @@ class PeekGate {
   uint32_t atMs_ = 0;
 };
 
-// The chat of the page's newest plain-text turn candidate from an allowed chat (the held
-// text the typing indicator is for); "" when there is none.
+// Whether a page whose newest turn candidate is `t` shows "typing" while it is held: a text's, and on the new engine a
+// photo's, file's or voice note's too (lane E2-LAT3: over the open session, where its turn opened one of its own).
+constexpr bool typesWhileHeld(SettleTail t) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return t != SettleTail::None;
+#else
+  return t == SettleTail::Text;
+#endif
+}
+
+// The chat it is shown in: the page's newest such candidate's from an allowed chat; "" when there is none.
 template <class Allowed>
-inline std::string newestTextChatOf(const std::vector<tg::Update>& page, Allowed allowed) {
+inline std::string typingChatOf(const std::vector<tg::Update>& page, Allowed allowed) {
   for (size_t k = page.size(); k-- > 0;) {
     const tg::Update& u = page[k];
-    if (turnCandidate(u) && u.attachment.kind == tg::Attachment::Kind::None && allowed(u.chatId)) return u.chatId;
+    if (turnCandidate(u) && typesWhileHeld(settleTailOf(u)) && allowed(u.chatId)) return u.chatId;
   }
   return std::string();
 }
@@ -273,7 +282,7 @@ class TgReceiver {
     const SettlePage sp = settlePageOf(page_, f.rp, allowed);
     const uint32_t now = io.nowMs();
     const Settle s = settle_.observe(cursor_.offset(), sp, now, io.nowEpoch());
-    if (typing_.due(s == Settle::Hold && sp.tail == SettleTail::Text, now)) io.typing(newestTextChatOf(page_, allowed));
+    if (typing_.due(s == Settle::Hold && typesWhileHeld(sp.tail), now)) io.typing(typingChatOf(page_, allowed));
     if (s == Settle::Hold) return kind(out, TgCycle::Kind::Held);
     if (page_.empty()) return kind(out, TgCycle::Kind::Idle);
     if (pagePoisoned()) return poisoned(io, out);

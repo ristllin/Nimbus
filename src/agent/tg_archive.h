@@ -52,11 +52,10 @@ bool onRestored(const nimbus::tgarc::Restored& r);
 // size with nothing copied when it is `cap` or more); false: the caller downloads it.
 // fetchItem (lane E2-LAT3, the new engine): the same without a file: the archive's own
 // file read from the card once into PSRAM, else (it holds none, or the card refused the
-// read) the download, straight into PSRAM. The caller releases the block (free).
-// ItemGot::NoMemory: no block that large; the caller goes the old way over a file.
-// adoptInbound: the turn path holds this update's file; when the
-// archive is still waiting to fetch it, it keeps that download at once: as the file
-// itself when it is the same rendition, else as the item's turn copy (the full-size
+// read) the download, straight into PSRAM and over the caller's kept session
+// (telegram::tgLink). The caller releases the block (free).
+// adoptInbound: the turn path holds this update's file; when the archive is still
+// waiting to fetch it, it keeps that download at once: as the file itself when it is the same rendition, else as the item's turn copy (the full-size
 // file is still fetched later).
 struct InboundRef {
   const char* chat;     // the chat id
@@ -87,8 +86,9 @@ bool copyLocalInject(const char* fileId, const char* lfsPath, size_t& total, siz
 // with the given bot token. `yield` (may be null) ends a long download early so a
 // waiting local turn or a factory-reset quiesce is not held up; a cut transfer
 // resumes on a later tick. `beforeTls` (may be null) runs before the first TLS
-// connection, so the caller can close its own socket first.
-void tick(const String& token, bool (*yield)(), void (*beforeTls)());
+// connection, so the caller can close its own socket first. The new engine fetches one file a
+// call over the caller's own session (telegram::tgLink); true: there is more to fetch right away.
+bool tick(const String& token, bool (*yield)(), void (*beforeTls)());
 
 // Archive state for GET /api/tg/archive: availability plus the counters.
 bool   available();

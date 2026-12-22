@@ -5,7 +5,7 @@
 //   - a download cut short is fetched again whole, never kept as a part; twice at most;
 //   - too large, and no block that large: nothing is kept and nothing is held;
 //   - the block is the file, byte for byte, whatever its size, with the length known or not;
-//   - the device: nothing of it is written to the internal flash while a block is to be had.
+//   - the device: nothing of it is written to the internal flash.
 #include <unity.h>
 
 #include <cstdlib>
@@ -205,14 +205,14 @@ static void test_a_block_reads_as_a_file_does() {
   TEST_ASSERT_EQUAL_INT(0, none.read(&b, 1));
 }
 
-// The device's half: a photo, a file and a voice note come through StagedItem, which asks for the block first and only
-// without one goes over the staging file; what keeps, hashes, shows or sends the item reads it through ItemBytes.
-static void test_the_device_takes_the_block_first() {
+// The device's half: a photo, a file and a voice note come through StagedItem, which on the new engine knows no file at
+// all; what keeps, hashes, shows or sends the item reads it through ItemBytes.
+static void test_the_device_takes_the_block() {
   const std::string tg = slurp("src/agent/telegram.cpp");
   const size_t cls = tg.find("class StagedItem {");
   const std::string item = tg.substr(cls, tg.find("\n};\n", cls) - cls);
-  TEST_ASSERT_TRUE(item.find("agent::tgarchive::fetchItem(") < item.find("fetchToLfs(m, path_, cap, fileLen_)"));
-  TEST_ASSERT_TRUE(item.find("case nimbus::net::ItemGot::NoMemory: break;") != std::string::npos);
+  TEST_ASSERT_TRUE(item.find("shelf().take(m.fileId, item_)") < item.find("agent::tgarchive::fetchItem("));
+  for (const char* no : {"LittleFS", "path_", "fetchToLfs("}) TEST_ASSERT_TRUE_MESSAGE(item.find(no) == std::string::npos, no);
   for (const char* use : {"StagedItem item(\"/audio/tgattach.bin\");", "StagedItem note(\"/audio/tgvoice.ogg\");"})
     TEST_ASSERT_TRUE_MESSAGE(tg.find(use) != std::string::npos, use);
   size_t calls = 0;
@@ -229,6 +229,6 @@ int main(int, char**) {
   RUN_TEST(test_a_download_is_whole_or_nothing);
   RUN_TEST(test_too_large_and_no_block_keep_nothing);
   RUN_TEST(test_a_block_reads_as_a_file_does);
-  RUN_TEST(test_the_device_takes_the_block_first);
+  RUN_TEST(test_the_device_takes_the_block);
   return UNITY_END();
 }

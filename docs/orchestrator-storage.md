@@ -472,9 +472,8 @@ the file is the payload; identical bytes dedup for free. Ephemeral in-flight fil
 (privacy-deleted per turn); the **durable copy** is the SD sidecar (erase the card
 to purge). An inbound Telegram photo, file or voice note is one block in PSRAM on the new
 engine (`nimbus/net/tg_item.h`): read once from the card when the archive holds it, else
-downloaded into it, and gone with its processing (a photo with its turn). Only when no
-block that large is free does it go over a file (`/audio/tgattach.bin`, `/audio/tgvoice.ogg`),
-as on the earlier engine.
+downloaded into it, and gone with its processing (a photo with its turn). The earlier engine
+stages it in a file (`/audio/tgattach.bin`, `/audio/tgvoice.ogg`).
 
 **Retention.** Every ~6 h the main loop runs `memory::pruneRetention(30)`
 (`nimbus/orch/retention.h` holds the portable rules, host-tested):

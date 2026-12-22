@@ -247,17 +247,22 @@ is `src/agent/telegram.cpp`). One cycle:
    older than its window plus 2 s, or once 15 s have passed since its first item was
    seen (the cap on a burst). The short window is short because every plain text and every
    single photo pays it; what arrives after it runs as the next turn (step 4), told that
-   the answer to the message before it is already in the chat. While a text is held its chat
-   sees Telegram's typing indicator: once at first sight, again if texts keep coming past the indicator's 5 s, sent
-   on the open poll socket (no handshake; a socket that does not answer within 1.5 s is
-   closed). A plain text with nothing after it is answered when its window ends. The
+   the answer to the message before it is already in the chat. While a page is held its chat
+   sees Telegram's typing indicator: once at first sight, again if messages keep coming past
+   the indicator's 5 s, sent on the open poll socket (no handshake; a socket that does not
+   answer within 1.5 s is closed). Its photos, files and voice notes are brought into memory
+   meanwhile, one a re-poll, over the same socket (`nimbus/net/tg_link.h`; at most about 1 MB
+   ahead, `ItemShelf` in `nimbus/net/tg_item.h`), so the wait costs the reply nothing. After a
+   crash nothing is brought in ahead until a page has run whole: an item that crashes the
+   device is then met inside its turn, where the storm guard counts it. A plain text with nothing after it is answered when its window ends. The
    hold is page-wide: another allowed chat's message can extend it (up to the 15 s cap)
    and another allowed chat's command answers the page at once. A hold classifies, acks
    and stores nothing, and a re-poll that returns the same page is not handed to the
    archive again; local turns, job polling and reply sends keep running between
    re-polls.
    Keeping the poll socket open is safe only because every other TLS session of the
-   task opens through `workConnect`, which closes it first.
+   task opens through `workConnect`, which closes it first; a turn, a photo's description
+   and a voice note's transcription close it before they dial their provider.
 3. **Break duplicates and classify** (`nimbus/net/tg_dup_guard.h`). A message already
    answered (same chat, message id and date), or the same content in the same chat
    within 2 minutes and before its answer went out, is acked and skipped, with one
@@ -274,10 +279,11 @@ is `src/agent/telegram.cpp`). One cycle:
 4. **Run each turn in order.** Past the hourly ceiling (60 inbound head turns in any
    rolling hour, 12 of them reserved for the owner's chat, so the other allowed chats
    stop at 48; commands do not count) a turn is skipped, with one owner notice per
-   trip. Otherwise every photo of the turn is fetched (its 800 px size), hashed, handed
-   to the archive (which fetches its own largest size later) and stored, in album
-   order, with a typing indicator at most
-   once per photo and only 4 s or more after the last; then the turn runs with every
+   trip. Otherwise every photo of the turn (its 800 px size) is taken from memory, or
+   fetched now over the poll socket when it is not there yet, hashed, handed to the archive
+   (which fetches its own largest size after the turn, one file a cycle, over the same
+   socket) and stored, in album order, with a typing indicator only while that socket is
+   open and 4 s or more after the last; then the turn runs with every
    item of its bucket (`MessageBatcher::render`, the one label
    `nimbus/orch/media_label.h`). A failed item is part of the turn, never a separate
    reply, unless the turn has nothing else (no text, no caption, nothing fetched): then

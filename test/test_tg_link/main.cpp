@@ -1,0 +1,548 @@
+// Lane E2-LAT3: one kept session to Telegram for the poll, the typing indicator, getFile and the files
+// (nimbus/net/tg_link.h), and the shelf of the items brought in while their page is held (nimbus/net/tg_item.h).
+// Over a Telegram that counts its connections:
+//   - a photo, and an album of any length, needs no connection beside the poll's own;
+//   - a kept session the server closed is opened again once, and the question asked again; never in a loop;
+//   - "Connection: close", a body with no length and an answer in chunks are read right, on the next session;
+//   - a transfer cut short is an error, never a short file; a resume starts exactly where it was asked to;
+//   - an error's short body leaves the session usable; a long unread one closes it, never read as the next answer;
+//   - the shelf: each item once, within its bound, nothing left behind;
+//   - the whole way through the receive cycle (nimbus/net/tg_receive.h): "typing" at the page's first sight, the photos
+//     brought in while it is held, one connection from the poll to the turn, none open when the turn dials its provider.
+#define NIMBUS_ENGINE 2   // the shipped engine: its windows and what shows "typing" (the headers below)
+#include <unity.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <random>
+#include <string>
+
+#include "nimbus/net/tg_item.h"
+#include "nimbus/net/tg_link.h"
+#include "nimbus/net/tg_receive.h"
+
+using nimbus::net::ItemAsk;
+using nimbus::net::ItemGot;
+using nimbus::net::ItemShelf;
+using nimbus::net::LinkHead;
+using nimbus::net::LinkSource;
+using nimbus::net::TgItem;
+using nimbus::net::TgLink;
+using nimbus::tgarc::OpenResult;
+
+namespace {
+
+int g_live = 0;
+void* take(size_t n) {
+  ++g_live;
+  return std::malloc(n);
+}
+void give(void* p) {
+  --g_live;
+  std::free(p);
+}
+const nimbus::net::ItemMem kMem{take, give};
+
+// Telegram behind a socket: getFile, the files, the typing indicator and an empty getUpdates.
+struct Server : nimbus::net::LinkSocket {
+  std::map<std::string, std::string> files;   // file id -> bytes; its path is "photos/<id>.jpg"
+  enum class Body { Length, CloseHeader, NoLength, Chunked } body = Body::Length;
+  int  connects = 0, asks = 0;
+  bool refuse = false;        // no connection to be had
+  bool hangsUp = false;       // it closed the kept session: the next question finds it gone
+  bool mute = false;          // takes every question and answers none
+  long cutAt = -1;            // the next file ends after this many bytes, the session with it
+  bool ranges = true;
+  long rangeShift = 0;        // a 206 that starts elsewhere
+  int  fileStatus = 200;
+  std::string getFileError;   // its description, status 400
+  std::string lastAsk;
+  // The clock, and what a phone sent: (when it arrived, its update). A connection takes 600 ms, a question 150, a
+  // photo's bytes 200 a ms.
+  uint32_t now = 0;
+  std::vector<std::pair<uint32_t, std::string>> sent;
+  std::vector<uint32_t> typings;
+
+  bool up() const override { return open; }
+  bool connect() override {
+    TEST_ASSERT_FALSE_MESSAGE(open, "a second session at once");
+    if (refuse) return false;
+    ++connects;
+    now += 600;
+    open = true, at = 0, out.clear(), last = false;
+    return true;
+  }
+  void close() override { open = false; }
+  bool send(const std::string& s) override {
+    TEST_ASSERT_TRUE(open);
+    TEST_ASSERT_EQUAL_MESSAGE(out.size(), at, "a question while an answer is unread");
+    if (last || hangsUp) {
+      last = true, hangsUp = false;
+      return true;   // the bytes leave; nobody reads them
+    }
+    lastAsk = s;
+    ++asks;
+    now += 150;
+    if (!mute) answer(s);
+    return true;
+  }
+  int recv(uint8_t* b, size_t cap, uint32_t) override {
+    TEST_ASSERT_TRUE_MESSAGE(open, "read from a closed session");
+    if (at == out.size()) return last ? -1 : 0;
+    const size_t n = std::min({cap, out.size() - at, (size_t)(1 + rng() % 1400)});
+    out.copy((char*)b, n, at);
+    at += n;
+    return (int)n;
+  }
+
+ private:
+  bool open = false, last = false;
+  std::string out;
+  size_t at = 0;
+  std::mt19937 rng{3};
+
+  static std::string between(const std::string& s, const std::string& a, const std::string& b) {
+    const size_t i = s.find(a);
+    if (i == std::string::npos) return "";
+    return s.substr(i + a.size(), s.find(b, i + a.size()) - i - a.size());
+  }
+  void reply(int status, const std::string& bytes, const std::string& more = "") {
+    const bool old = lastAsk.find("HTTP/1.0\r\n") != std::string::npos;
+    const Body form = body == Body::Chunked && old ? Body::NoLength : body;
+    out = "HTTP/1.1 " + std::to_string(status) + " x\r\nServer: nginx/1.18.0\r\nX-Long: " + std::string(700, 'a') + "\r\n" + more;
+    at = 0;
+    if (form == Body::Length || form == Body::CloseHeader) out += "Content-Length: " + std::to_string(bytes.size()) + "\r\n";
+    if (form == Body::CloseHeader || form == Body::NoLength || old) out += "Connection: close\r\n", last = true;
+    if (form == Body::Chunked) out += "Transfer-Encoding: chunked\r\n\r\n1\r\n" + bytes.substr(0, 1) + "\r\n";
+    else out += "\r\n" + bytes;
+    if (cutAt >= 0 && lastAsk.find("/file/") != std::string::npos) {
+      out.resize(out.size() - bytes.size() + (size_t)cutAt);
+      last = true, cutAt = -1;
+    }
+  }
+  // getUpdates: what has arrived from the asked id on (a long poll waits for it); anything else: an empty answer.
+  std::string page(const std::string& s) {
+    if (s.find("sendChatAction") != std::string::npos) typings.push_back(now);
+    const std::string offset = between(s, "offset=", "&");
+    if (offset.empty()) return "{\"ok\":true,\"result\":[]}";
+    std::string list;
+    for (size_t i = (size_t)std::stoul(offset); i < sent.size(); ++i) {
+      if (list.empty() && s.find("timeout=0") == std::string::npos) now = std::max(now, sent[i].first);
+      if (sent[i].first <= now) list += (list.empty() ? "" : ",") + sent[i].second;
+    }
+    return "{\"ok\":true,\"result\":[" + list + "]}";
+  }
+  void answer(const std::string& s) {
+    const std::string id = between(s, "getFile?file_id=", " HTTP");
+    if (!id.empty()) {
+      if (!getFileError.empty()) return reply(400, "{\"ok\":false,\"error_code\":400,\"description\":\"" + getFileError + "\"}");
+      return reply(200, "{\"ok\":true,\"result\":{\"file_id\":\"" + id + "\",\"file_path\":\"photos/" + id + ".jpg\"}}");
+    }
+    const std::string path = between(s, "/file/botT/photos/", ".jpg HTTP");
+    if (path.empty()) return reply(200, page(s));
+    if (fileStatus != 200) return reply(fileStatus, "{\"ok\":false}");
+    const std::string& f = files.at(path);
+    now += (uint32_t)f.size() / 200;
+    const std::string from = between(s, "Range: bytes=", "-");
+    if (from.empty() || !ranges) return reply(200, f);
+    const size_t n = (size_t)(std::stoul(from) + rangeShift);
+    if (n >= f.size()) return reply(416, "", "Content-Range: bytes */" + std::to_string(f.size()) + "\r\n");
+    reply(206, f.substr(n), "Content-Range: bytes " + std::to_string(n) + "-" + std::to_string(f.size() - 1) + "/" +
+                                std::to_string(f.size()) + "\r\n");
+  }
+};
+
+std::string photo(size_t n, char seed) {
+  std::string s(n, seed);
+  for (size_t i = 0; i < n; ++i) s[i] = (char)(seed + i * 31);
+  return s;
+}
+std::string drain(TgLink& l) {
+  std::string s;
+  uint8_t b[600];
+  for (int n; (n = l.read(b, sizeof b)) > 0;) s.append((char*)b, (size_t)n);
+  return s;
+}
+// What the poll does on the same session.
+void poll(TgLink& l) { TEST_ASSERT_EQUAL_STRING("{\"ok\":true,\"result\":[]}", (l.get("/botT/getUpdates"), drain(l)).c_str()); }
+
+ItemGot bring(TgLink& l, const char* id, TgItem& it) {
+  LinkSource src(l, "T");
+  return nimbus::net::downloadItem(src, ItemAsk{"", id, 512 * 1024, kMem}, it);
+}
+void expect(const std::string& want, TgItem& it) {
+  TEST_ASSERT_EQUAL_size_t(want.size(), it.len);
+  TEST_ASSERT_EQUAL_MEMORY(want.data(), it.data, want.size());
+  give(it.data);
+  it = TgItem{};
+}
+
+nimbus::tg::Update item(int32_t uid, const std::string& fileId) {
+  nimbus::tg::Update u;
+  u.updateId = uid;
+  u.chatId = "77";
+  u.attachment.kind = nimbus::tg::Attachment::Kind::Photo;
+  u.attachment.fileId = fileId;
+  return u;
+}
+
+// The device's Telegram task as far as this lane goes: the poll, "typing", the photos of a held page and the turn.
+struct Task {
+  Server tg;
+  TgLink link{tg};
+  ItemShelf shelf{kMem};
+  nimbus::core::TgOffsetCursor cursor;
+  nimbus::orch::MessageBatcher batch;
+  nimbus::net::TgGuardStore rtc{};
+  nimbus::net::TgGuard guard{rtc};
+  nimbus::net::TgReceiver rx{cursor, batch, guard};
+  std::vector<std::string> media;   // the file id of each slot
+  std::vector<nimbus::tg::Update> page;
+  uint32_t turnAt = 0;
+  int turns = 0, photos = 0, late = 0, connectsAtTurn = 0;   // late: fetched by the turn itself
+
+  Task() { guard.boot(nimbus::net::BootKind::PowerOn, 1); }
+  // A phone's photos, `gap` ms apart, all of `size` bytes.
+  void sendPhotos(int n, uint32_t gap, size_t size) {
+    tg.sent.assign(1, {0, ""});   // update ids start at 1
+    for (int i = 0; i < n; ++i) {
+      const std::string id = "p" + std::to_string(i + 1), album = n > 1 ? ",\"media_group_id\":\"9\"" : "";
+      tg.files[id] = photo(size, (char)('A' + i));
+      tg.sent.push_back({5000 + gap * (uint32_t)i,
+                         "{\"update_id\":" + std::to_string(i + 1) + ",\"message\":{\"message_id\":" + std::to_string(i + 1) +
+                             album + ",\"date\":1792400000,\"chat\":{\"id\":77},\"from\":{\"id\":77},\"photo\":[{\"file_id\":\"" + id +
+                             "\",\"file_unique_id\":\"u" + id + "\",\"width\":800,\"height\":600,\"file_size\":" +
+                             std::to_string(size) + "}]}}"});
+    }
+  }
+  void run(int until) {
+    for (int i = 0; i < 60 && turns < until; ++i) {
+      const auto c = rx.cycle(*this, 30);
+      if (c.kind == nimbus::net::TgCycle::Kind::Held) bringOne();
+      else shelf.clear();
+      tg.now += rx.holding() ? rx.settle().repollInMs(tg.now) : 1000;
+    }
+  }
+  void bringOne() {
+    const nimbus::tg::Update* u = shelf.next(page, [](const nimbus::tg::Update&) { return true; });
+    if (!u) return;
+    TgItem it;
+    bring(link, u->attachment.fileId.c_str(), it);
+    shelf.put(u->attachment.fileId, it);
+  }
+
+  // ---- Io ----
+  nimbus::net::TgFetch fetch(int32_t offset, int timeoutS, std::vector<nimbus::tg::Update>& out) {
+    nimbus::net::TgFetch f;
+    f.rp.limit = 10;
+    link.get("/botT/getUpdates?offset=" + std::to_string(std::max(offset, 1)) + "&timeout=" + std::to_string(timeoutS));
+    const std::string body = drain(link);
+    bool ok = false, cut = false;
+    nimbus::tg::parseUpdates(body.data(), body.size(), out, ok, cut);
+    f.rp.fetchError = !ok || cut;
+    f.rp.count = (int)out.size();
+    page = out;
+    return f;
+  }
+  uint32_t nowMs() const { return tg.now; }
+  int64_t nowEpoch() const { return 0; }
+  uint32_t bestEpoch() const { return 1792400000u + tg.now / 1000; }
+  bool allowed(const std::string&) const { return true; }
+  bool isOwnerChat(const std::string&) const { return true; }
+  nimbus::orch::ClassifiedUpdate classify(const nimbus::tg::Update& u) {
+    nimbus::orch::ClassifiedUpdate cu;
+    cu.updateId = u.updateId, cu.chatId = u.chatId, cu.from = u.from, cu.text = u.text;
+    cu.slot = (int)media.size();
+    cu.action = nimbus::orch::ClassifiedUpdate::Action::BatchMedia;
+    media.push_back(u.attachment.fileId);
+    return cu;
+  }
+  bool processMedia(size_t, size_t, size_t, int slot, std::string& seg) {
+    const std::string& id = media[(size_t)slot];
+    TgItem it;
+    if (!shelf.take(id, it)) ++late, bring(link, id.c_str(), it);
+    expect(tg.files[id], it);
+    ++photos;
+    seg = "[" + id + "]";
+    return true;
+  }
+  void runTurn(const std::string&, const std::string&, const nimbus::orch::PsString&, bool) {
+    connectsAtTurn = tg.connects;
+    tg.close();   // closePollSocket(): the provider is dialed next
+    ++turns;
+    turnAt = tg.now;
+  }
+  bool processVoice(int, std::string&) { return false; }
+  void mediaFailed(const std::string&, size_t) {}
+  void skipMedia(size_t, size_t, size_t, int, std::string&) {}
+  void typing(const std::string& chat) {
+    TEST_ASSERT_TRUE_MESSAGE(tg.up(), "typing opened a session of its own");
+    link.get("/botT/sendChatAction?chat_id=" + chat + "&action=typing");
+    drain(link);
+  }
+  void notice(const nimbus::net::TgNotice&) {}
+  void checkpoint() {}
+  void endPage() { media.clear(); }
+};
+
+}  // namespace
+
+void setUp() { g_live = 0; }
+void tearDown() { TEST_ASSERT_EQUAL_INT_MESSAGE(0, g_live, "a block was not released"); }
+
+// The poll, "typing", an album of 1 to 10 photos and the poll after it: one connection in all. Before this lane each
+// photo cost two of its own and the poll after it a third.
+static void test_an_album_needs_no_connection_of_its_own() {
+  for (int n = 1; n <= 10; ++n) {
+    Server tg;
+    TgLink l(tg);
+    for (int i = 0; i < n; ++i) tg.files["p" + std::to_string(i)] = photo(60000 + 7001 * (size_t)i, (char)('a' + i));
+    poll(l);
+    TEST_ASSERT_EQUAL_INT(200, l.get("/botT/sendChatAction?chat_id=77&action=typing").status);
+    for (int i = 0; i < n; ++i) {
+      TgItem it;
+      TEST_ASSERT_EQUAL((int)ItemGot::Ok, (int)bring(l, ("p" + std::to_string(i)).c_str(), it));
+      expect(tg.files["p" + std::to_string(i)], it);
+    }
+    poll(l);
+    TEST_ASSERT_EQUAL_INT(1, tg.connects);
+    TEST_ASSERT_EQUAL_INT(3 + 2 * n, tg.asks);
+  }
+}
+
+// The server ends a kept session whenever it likes, also between getFile and the file: one more connection, the same
+// photo. A server that never answers, or none to be reached: a failure after at most one more try, no loop.
+static void test_a_session_the_server_closed_is_opened_again_once() {
+  Server tg;
+  TgLink l(tg);
+  tg.files["p"] = photo(82000, 'k');
+  poll(l);
+  tg.hangsUp = true;
+  LinkSource src(l, "T");
+  TEST_ASSERT_TRUE(src.open("p", 0).ok);
+  TEST_ASSERT_EQUAL_INT(2, tg.connects);
+  src.close();   // an unread photo: its session goes with it
+  TEST_ASSERT_FALSE(tg.up());
+  TEST_ASSERT_TRUE(src.open("p", 0).ok);   // its path is known: one question
+  TEST_ASSERT_EQUAL_INT(3, tg.connects);
+  TEST_ASSERT_EQUAL_STRING(tg.files["p"].c_str(), drain(l).c_str());
+
+  tg.mute = true;
+  const int before = tg.connects;
+  TEST_ASSERT_EQUAL_INT(0, l.get("/botT/getUpdates").status);
+  TEST_ASSERT_EQUAL_INT(before + 1, tg.connects);
+  TEST_ASSERT_FALSE(tg.up());
+  tg.refuse = true;
+  const OpenResult r = LinkSource(l, "T").open("p", 0);
+  TEST_ASSERT_FALSE(r.ok);
+  TEST_ASSERT_FALSE(r.permanent);
+  TEST_ASSERT_EQUAL_STRING("connect failed", r.err.c_str());
+  TEST_ASSERT_EQUAL_INT(before + 1, tg.connects);
+}
+
+// Every way a server may end a body gives the same photo and leaves a session the next question can use.
+static void test_every_form_of_an_answer_is_read_right() {
+  using Body = Server::Body;
+  for (const Body form : {Body::Length, Body::CloseHeader, Body::NoLength, Body::Chunked}) {
+    Server tg;
+    TgLink l(tg);
+    tg.body = form;
+    for (const size_t size : {size_t{1}, size_t{511}, size_t{16384}, size_t{82041}}) {
+      tg.files["p"] = photo(size, 'q');
+      TgItem it;
+      TEST_ASSERT_EQUAL((int)ItemGot::Ok, (int)bring(l, "p", it));
+      expect(tg.files["p"], it);
+      poll(l);
+    }
+    if (form == Body::Length) TEST_ASSERT_EQUAL_INT(1, tg.connects);
+  }
+}
+
+// Cut at any byte: never a short photo. The second try brings it whole; the archive's source says so with -1.
+static void test_a_cut_transfer_is_never_a_short_file() {
+  for (const long at : {0L, 1L, 40000L, 81999L}) {
+    Server tg;
+    TgLink l(tg);
+    tg.files["p"] = photo(82000, 'c');
+    tg.cutAt = at;
+    TgItem it;
+    TEST_ASSERT_EQUAL((int)ItemGot::Ok, (int)bring(l, "p", it));
+    expect(tg.files["p"], it);
+    TEST_ASSERT_EQUAL_INT(2, tg.connects);
+
+    tg.cutAt = at;
+    LinkSource src(l, "T");
+    TEST_ASSERT_EQUAL_INT(82000, (int)src.open("p", 0).total);
+    uint8_t b[4096];
+    int n;
+    while ((n = src.read(b, sizeof b)) > 0) {
+    }
+    TEST_ASSERT_EQUAL_INT(-1, n);
+  }
+}
+
+// A resume: exactly from the byte asked for, else from the start; a file already whole is said to be.
+static void test_a_resume_starts_where_it_was_asked_to() {
+  Server tg;
+  TgLink l(tg);
+  tg.files["p"] = photo(50000, 'r');
+  LinkSource src(l, "T");
+  OpenResult r = src.open("p", 20000);
+  TEST_ASSERT_TRUE(r.ok && r.resumed);
+  TEST_ASSERT_EQUAL_INT(30000, (int)r.total);
+  TEST_ASSERT_TRUE(tg.files["p"].substr(20000) == drain(l));
+  tg.rangeShift = 1;   // a 206 for other bytes
+  r = src.open("p", 20000);
+  TEST_ASSERT_TRUE(r.ok && !r.resumed);
+  TEST_ASSERT_TRUE(tg.files["p"] == drain(l));
+  tg.rangeShift = 0;
+  r = src.open("p", 50000);   // 416, and the total is what is held
+  TEST_ASSERT_TRUE(r.ok && r.resumed);
+  TEST_ASSERT_EQUAL_INT(0, (int)r.total);
+  r = src.open("p", 60000);   // 416 for another reason
+  TEST_ASSERT_TRUE(r.ok && !r.resumed);
+  TEST_ASSERT_TRUE(tg.files["p"] == drain(l));
+  tg.ranges = false;
+  r = src.open("p", 20000);
+  TEST_ASSERT_TRUE(r.ok && !r.resumed);
+  TEST_ASSERT_TRUE(tg.files["p"] == drain(l));
+}
+
+// Telegram's refusals: only "too big" is final. Their words are read away, so the session is kept; an id that could
+// change the request is never sent.
+static void test_refusals() {
+  Server tg;
+  TgLink l(tg);
+  tg.files["p"] = photo(3000, 'x');
+  for (const bool big : {false, true}) {
+    tg.getFileError = big ? "Bad Request: file is too big" : "Bad Request: wrong file_id or the file is temporarily unavailable";
+    const OpenResult r = LinkSource(l, "T").open("p", 0);
+    TEST_ASSERT_FALSE(r.ok);
+    TEST_ASSERT_EQUAL(big, r.permanent);
+    TEST_ASSERT_EQUAL_STRING(tg.getFileError.c_str(), r.err.c_str());
+  }
+  tg.getFileError.clear();
+  LinkSource src(l, "T");
+  tg.fileStatus = 404;
+  TEST_ASSERT_EQUAL_STRING("download status 404", src.open("p", 0).err.c_str());
+  tg.fileStatus = 200;
+  const int asks = tg.asks;
+  TEST_ASSERT_TRUE(src.open("p", 0).ok);   // its link had expired: asked for anew
+  TEST_ASSERT_EQUAL_INT(asks + 2, tg.asks);
+  TEST_ASSERT_TRUE(tg.files["p"] == drain(l));
+  TEST_ASSERT_EQUAL_INT(1, tg.connects);
+  for (const char* bad : {"", "a b", "a\r\nX: y", "a?b", "a%20b"}) {
+    const OpenResult r = LinkSource(l, "T").open(bad, 0);
+    TEST_ASSERT_TRUE(!r.ok && r.permanent);
+  }
+  TEST_ASSERT_EQUAL_INT(asks + 2, tg.asks);
+}
+
+// The items of a held page: one a cycle, in their order, an item once whether it came or not, a page that grows goes on
+// with its new ones; what the turn takes is the turn's, the rest goes with the page.
+static void test_the_shelf_brings_each_item_in_once() {
+  Server tg;
+  TgLink l(tg);
+  ItemShelf shelf(kMem);
+  std::vector<nimbus::tg::Update> page;
+  auto wanted = [](const nimbus::tg::Update& u) { return u.updateId != 102; };   // a chat that is not allowed
+  auto cycle = [&]() -> int32_t {
+    const nimbus::tg::Update* u = shelf.next(page, wanted);
+    if (!u) return 0;
+    TgItem it;
+    bring(l, u->attachment.fileId.c_str(), it);
+    shelf.put(u->attachment.fileId, it);
+    return u->updateId;
+  };
+  tg.files["a"] = photo(80000, 'a'), tg.files["d"] = photo(70000, 'd');
+  page = {item(101, "a"), item(102, "b")};
+  page.push_back(nimbus::tg::Update{});   // a text
+  TEST_ASSERT_EQUAL_INT32(101, cycle());
+  TEST_ASSERT_EQUAL_INT32(0, cycle());
+  page.push_back(item(104, "d"));
+  TEST_ASSERT_EQUAL_INT32(104, cycle());
+  tg.getFileError = "Bad Request: wrong file_id or the file is temporarily unavailable";
+  page.push_back(item(105, "e"));
+  TEST_ASSERT_EQUAL_INT32(105, cycle());
+  TEST_ASSERT_EQUAL_INT32(0, cycle());   // it did not come: not asked for on every cycle
+  TEST_ASSERT_EQUAL_INT(1, tg.connects);
+
+  TgItem it;
+  TEST_ASSERT_TRUE(shelf.take("a", it));
+  expect(tg.files["a"], it);
+  TEST_ASSERT_FALSE(shelf.take("a", it));
+  TEST_ASSERT_FALSE(shelf.take("b", it));
+  TEST_ASSERT_FALSE(shelf.take("e", it));   // the turn asks Telegram itself
+  shelf.clear();                            // "d" was never taken
+  TEST_ASSERT_EQUAL_INT(0, g_live);
+}
+
+// It holds no more than its bound and one item over it, whatever a page holds.
+static void test_the_shelf_is_bounded() {
+  ItemShelf shelf(kMem);
+  std::vector<nimbus::tg::Update> page;
+  for (int i = 0; i < 10; ++i) page.push_back(item(200 + i, "f" + std::to_string(i)));
+  size_t held = 0;
+  auto all = [](const nimbus::tg::Update&) { return true; };
+  while (const nimbus::tg::Update* u = shelf.next(page, all)) {
+    TgItem it;
+    it.len = 400 * 1024;
+    it.data = (uint8_t*)take(it.len);
+    shelf.put(u->attachment.fileId, it);
+    held += it.len;
+  }
+  TEST_ASSERT_EQUAL_size_t(3 * 400 * 1024, held);
+  TgItem it;
+  TEST_ASSERT_TRUE(shelf.take("f1", it));
+  give(it.data);
+  TEST_ASSERT_NOT_NULL(shelf.next(page, all));   // room again
+}
+
+// A photo and albums through the receive cycle. One connection from the poll to the turn, each photo fetched once, whole
+// and while its page is held: a photo's turn starts at the end of its window, an album's after its last photo's. Red
+// before this lane: 5 connections for one photo, 11 for an album of three.
+static void test_photos_from_the_poll_to_the_turn() {
+  for (int n : {1, 3, 10}) {
+    Task t;
+    t.sendPhotos(n, 700, 82000);
+    t.run(1);
+    TEST_ASSERT_EQUAL_INT(1, t.turns);
+    TEST_ASSERT_EQUAL_INT(n, t.photos);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, t.connectsAtTurn, "a connection of its own for a photo or for typing");
+    TEST_ASSERT_FALSE_MESSAGE(t.tg.up(), "a session to Telegram is open when the provider is dialed");
+    TEST_ASSERT_TRUE(!t.tg.typings.empty() && t.tg.typings[0] <= 5000 + 2 * 150 + 1);   // at the first sight
+    const uint32_t last = 5000 + 700 * (uint32_t)(n - 1), waited = t.turnAt - last;
+    char msg[64];
+    std::snprintf(msg, sizeof msg, "%d photos: the turn %u ms after the last", n, (unsigned)waited);
+    TEST_MESSAGE(msg);
+    if (n > 3) continue;   // a full page goes at once
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, t.late, msg);
+    TEST_ASSERT_TRUE_MESSAGE(waited <= (n == 1 ? 1500u : 3000u) + 1500, msg);
+  }
+}
+
+// The page goes before its photos were all brought in (a full page): the turn fetches the rest over the same session.
+static void test_what_was_not_brought_in_is_fetched_by_the_turn() {
+  Task t;
+  t.sendPhotos(10, 10, 82000);
+  t.run(1);
+  TEST_ASSERT_EQUAL_INT(10, t.photos);
+  TEST_ASSERT_EQUAL_INT(1, t.connectsAtTurn);
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_an_album_needs_no_connection_of_its_own);
+  RUN_TEST(test_a_session_the_server_closed_is_opened_again_once);
+  RUN_TEST(test_every_form_of_an_answer_is_read_right);
+  RUN_TEST(test_a_cut_transfer_is_never_a_short_file);
+  RUN_TEST(test_a_resume_starts_where_it_was_asked_to);
+  RUN_TEST(test_refusals);
+  RUN_TEST(test_the_shelf_brings_each_item_in_once);
+  RUN_TEST(test_the_shelf_is_bounded);
+  RUN_TEST(test_photos_from_the_poll_to_the_turn);
+  RUN_TEST(test_what_was_not_brought_in_is_fetched_by_the_turn);
+  return UNITY_END();
+}

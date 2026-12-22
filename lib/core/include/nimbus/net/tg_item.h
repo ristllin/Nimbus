@@ -5,6 +5,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "nimbus/tg_archive.h"   // Reader, Source, Fs: the card and the download, as the archive sees them
 
@@ -13,8 +14,7 @@
 // It used to be copied into the device's internal flash and read back five times (its hash, the head's image, the file
 // store, the chat's own copy twice), about 1.3 s for a photo of 82 KB and as much wear of the flash. One block in PSRAM
 // serves them all: read once from the card when the archive holds the very file already, else downloaded into it. A card
-// that refuses the read is asked no more: the item is downloaded. With no block that large the caller goes the old way
-// over a file (NoMemory). Portable; the device's halves are src/agent/tg_archive.cpp and telegram.cpp.
+// that refuses the read is asked no more: the item is downloaded. Portable; the device's halves are src/agent/tg_archive.cpp and telegram.cpp.
 namespace nimbus::net {
 
 struct ItemMem {
@@ -99,5 +99,55 @@ inline ItemGot bringItem(tgarc::Fs& card, tgarc::Source& src, const ItemAsk& ask
   const ItemGot got = heldItem(card, ask, out);
   return got == ItemGot::Failed ? downloadItem(src, ask, out) : got;
 }
+
+// The items of a page that is still held (tg_settle.h), brought in while it waits: the wait costs the reply nothing then.
+// One a poll cycle, each asked for once: what did not come is fetched again when its turn is made.
+class ItemShelf {
+ public:
+  static constexpr size_t kMaxBytes = 1024 * 1024;   // no further item once it holds this much
+  explicit ItemShelf(ItemMem mem) : mem_(mem) {}
+  ~ItemShelf() { clear(); }
+  ItemShelf(const ItemShelf&) = delete;
+  ItemShelf& operator=(const ItemShelf&) = delete;
+  // The next item of `page` to bring in: the first `wanted` one not asked for yet (null: none, or enough is held).
+  template <class Wanted>
+  const tg::Update* next(const std::vector<tg::Update>& page, Wanted wanted) const {
+    if (bytes_ >= kMaxBytes) return nullptr;
+    for (const tg::Update& u : page)
+      if (!u.attachment.fileId.empty() && at(u.attachment.fileId) == kept_.end() && wanted(u)) return &u;
+    return nullptr;
+  }
+  void put(const std::string& fileId, const TgItem& item) {   // with no data: asked for, did not come
+    kept_.push_back({fileId, item});
+    bytes_ += item.len;
+  }
+  // The caller's from now on; false: not here.
+  bool take(const std::string& fileId, TgItem& out) {
+    const auto it = at(fileId);
+    if (it == kept_.end() || !it->item.data) return false;
+    out = it->item;
+    bytes_ -= out.len;
+    kept_.erase(it);
+    return true;
+  }
+  void clear() {
+    for (const Kept& k : kept_)
+      if (k.item.data) mem_.release(k.item.data);
+    kept_.clear();
+    bytes_ = 0;
+  }
+
+ private:
+  struct Kept {
+    std::string fileId;
+    TgItem      item;
+  };
+  std::vector<Kept>::const_iterator at(const std::string& fileId) const {
+    return std::find_if(kept_.begin(), kept_.end(), [&](const Kept& k) { return k.fileId == fileId; });
+  }
+  ItemMem           mem_;
+  std::vector<Kept> kept_;
+  size_t            bytes_ = 0;
+};
 
 }  // namespace nimbus::net

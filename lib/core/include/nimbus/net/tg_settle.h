@@ -43,7 +43,7 @@
 // the next turn, as any message sent during a turn is: it is told that the answer to the
 // text is already in the chat (kCrossedNote), so a photo 3 s after its text gets a reply
 // that knows both. The windows run from the device's first sight of the page (never
-// earlier than the send). While a text is held the chat sees Telegram's typing indicator
+// earlier than the send). While a page is held the chat sees Telegram's typing indicator
 // (HoldTyping).
 //
 // A hold is a per-cycle state on the one poll task, never a wait: the device re-polls
@@ -219,18 +219,16 @@ class TgSettle {
   SettleWhy why_ = SettleWhy::Empty;
 };
 
-// Telegram's typing indicator for a held plain text: the chat sees activity during the
-// wait. Due at the first sight of a held text and again once Telegram's action has lapsed
-// (it shows for about 5 s; kHoldTypingRepeatMs), never otherwise; a hold that ends, or
-// stops being a text's, starts over.
+// Telegram's typing indicator for a held page (typesWhileHeld, tg_receive.h): the chat sees
+// activity during the wait. Due at its first sight and again once Telegram's action has lapsed
+// (it shows for about 5 s; kHoldTypingRepeatMs), never otherwise; a hold that ends starts over.
 constexpr uint32_t kHoldTypingRepeatMs = 4500;
 
 class HoldTyping {
  public:
-  // `textHeld`: this cycle holds a page whose newest allowed turn candidate is a plain
-  // text. True when the indicator should be sent now.
-  bool due(bool textHeld, uint32_t nowMs) {
-    if (!textHeld) {
+  // `held`: this cycle holds a page that shows it. True when the indicator should be sent now.
+  bool due(bool held, uint32_t nowMs) {
+    if (!held) {
       sent_ = false;
       return false;
     }
