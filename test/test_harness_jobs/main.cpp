@@ -13,6 +13,7 @@
 #include "../support/fake_platform.h"
 #include "../support/fake_provider_deps.h"
 #include "nimbus/harness/jobs.h"
+#include "nimbus/net/tg_poll_sched.h"   // tgPollBesideAgentsS (item 28)
 #include "nimbus/orch/spend_ceiling.h"
 #include "nimbus/orch/provider_park.h"   // lane DEF2: the provider-limit pause
 #include "nimbus/orch/model_catalog.h"    // lane ALIAS: the 14 Nov 2026 alias-shape store
@@ -57,7 +58,9 @@ struct FakeStore : orch::JournalStore {
     auto it = slots.find(slot);
     return it == slots.end() ? std::string() : it->second;
   }
+  int puts = 0;
   bool put(int slot, const std::string& v) override {
+    ++puts;
     if (refusePuts) return false;
     slots[slot] = v;
     return true;
@@ -109,6 +112,8 @@ struct Rig {
   bool withClock = false;   // wire nowString/nowEpoch (the finished-job record)
   // CUM-828/830: who a chat is (nullable: every chat counts as the owner).
   std::function<orch::Principal(const std::string&)> principal;
+
+  JobEngine::Tuning tuning;
 
   std::unique_ptr<JobEngine> eng;
 
@@ -186,7 +191,7 @@ struct Rig {
       d.nowString = [] { return std::string("2026-10-19 Sun 08:14 BST"); };
       d.nowEpoch = [] { return 1792394040u; };
     }
-    eng.reset(new JobEngine(std::move(d)));
+    eng.reset(new JobEngine(std::move(d), tuning));
   }
 
   // Count JobState events with a given ring status for a tag's key.
@@ -1574,6 +1579,120 @@ static void test_transient_backoff_doubles_then_resets() {
   TEST_ASSERT_EQUAL(2, r.adapter.pollCount);
   r.plat.ms = 167500; r.eng->pump();
   TEST_ASSERT_EQUAL(3, r.adapter.pollCount);
+}
+
+// ---- item 28 (lane E2-TLS1): how soon an agent's end is noticed -----------------
+// The device's turn task around the engine, one connection at a time, in its own order (telegram.cpp pollTask): the
+// poll's connection and its long poll, the pump with at most one request to a provider, a pause. The times are the
+// bench's of 22 Dec 2026: a whole handshake 650 ms, one that goes on from the last session 200 ms (computed), 150 ms
+// for an answer.
+struct AgentLoop {
+  Rig r;
+  bool quick;             // the new cadence: Tuning::lookGapMs and the long poll that ends with it
+  uint32_t dialMs;
+  std::vector<uint32_t> endAt;                 // by job number, 1-based as the adapter's ids
+  std::map<std::string, uint32_t> noticedAt;   // the pump saw the end, by job id
+  int telegram = 0;
+  size_t puts = 0;
+
+  AgentLoop(int agents, bool quickly, uint32_t dial) : quick(quickly), dialMs(dial), endAt(agents, UINT32_MAX) {
+    if (quick) r.tuning.lookGapMs = 1500;
+    r.build();
+    r.adapter.pollBy = [this](const char* id) {
+      r.plat.ms += dialMs + 100;
+      const size_t k = (size_t)std::atoi(std::strrchr(id, '-') + 1) - 1;
+      const bool ended = r.plat.ms >= endAt.at(k);
+      r.plat.ms += 50;
+      if (ended) noticedAt.emplace(id, r.plat.ms);
+      return ended ? agent::JobState::Done : agent::JobState::Running;
+    };
+    for (int i = 0; i < agents; ++i) r.eng->enqueueSpawn(sp(), "chat1");
+  }
+  void pass() {
+    const int running = r.eng->activeJobCount();
+    int waitS = running ? 18 : 30;
+    if (running && quick) waitS = nimbus::net::tgPollBesideAgentsS(r.eng->msToNextLook(), waitS);
+    ++telegram;
+    r.plat.ms += dialMs + (uint32_t)waitS * 1000 + 150;
+    r.eng->pump();
+    r.plat.ms += running ? 600 : 1000;
+  }
+  void until(uint32_t ms) {
+    while (r.plat.ms < ms) pass();
+  }
+  // The longest any agent's end waited, when they end one after the other from `from` on.
+  uint32_t worst(uint32_t from) {
+    for (size_t i = 0; i < endAt.size(); ++i) endAt[i] = from + 137 * (uint32_t)i;
+    until(from);
+    while (noticedAt.size() < endAt.size()) pass();
+    uint32_t w = 0;
+    for (const auto& n : noticedAt)
+      w = std::max(w, n.second - endAt[(size_t)std::atoi(std::strrchr(n.first.c_str(), '-') + 1) - 1]);
+    return w;
+  }
+};
+static uint32_t worstOf(int agents, bool quick, uint32_t dialMs) {
+  uint32_t w = 0;
+  for (uint32_t from = 60000; from < 82000; from += 211) w = std::max(w, AgentLoop(agents, quick, dialMs).worst(from));
+  return w;
+}
+
+static void test_an_agents_end_is_noticed_within_seconds() {
+  const uint32_t one = worstOf(1, true, 200), oneWhole = worstOf(1, true, 650), four = worstOf(4, true, 200),
+                 fourWhole = worstOf(4, true, 650);
+  char said[160];
+  std::snprintf(said, sizeof said, "ms at most: one agent %u (whole handshakes %u), four %u (%u); before: one %u, four %u",
+                (unsigned)one, (unsigned)oneWhole, (unsigned)four, (unsigned)fourWhole, (unsigned)worstOf(1, false, 650),
+                (unsigned)worstOf(4, false, 650));
+  TEST_MESSAGE(said);
+  TEST_ASSERT_TRUE_MESSAGE(one <= 3000 && four <= 10500, said);
+  TEST_ASSERT_TRUE_MESSAGE(oneWhole <= 4500 && fourWhole <= 15000, said);
+}
+
+// What it costs, and what it does not: five minutes of one agent, then ten minutes of nothing.
+static void test_quick_looks_write_nothing_and_stop_with_the_agent() {
+  AgentLoop was(1, false, 650), now(1, true, 200);
+  for (AgentLoop* l : {&was, &now}) {
+    LogCapture::lines().clear();
+    l->endAt[0] = 300000;
+    l->until(300000);
+    const int looks = l->r.adapter.pollCount, asks = l->telegram;
+    const int lines = LogCapture::count("orchestrator: poll"), rings = l->r.eventsWith(Status::Running, "job0000");
+    char said[160];
+    std::snprintf(said, sizeof said, "%s: five minutes of one agent: %d requests to its provider, %d to Telegram, %d log lines, %d ring events",
+                  l->quick ? "now" : "before", looks, asks, lines, rings);
+    TEST_MESSAGE(said);
+    TEST_ASSERT_TRUE(l->quick ? looks <= 140 && looks >= 90 : looks <= 20);
+    TEST_ASSERT_TRUE_MESSAGE(lines <= 21 && rings <= 21, said);   // once in 15 s, as before
+    TEST_ASSERT_TRUE_MESSAGE(l->r.store.puts <= 25, said);        // the journal's flash slot too
+    while (l->noticedAt.empty()) l->pass();
+    const int after = l->r.adapter.pollCount, telegram = l->telegram;
+    const uint32_t from = l->r.plat.ms;
+    TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, l->r.eng->msToNextLook());
+    l->until(from + 600000);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(after, l->r.adapter.pollCount, "asked with nothing running");
+    TEST_ASSERT_TRUE(l->telegram - telegram <= 20);   // the 30 s long poll
+  }
+}
+
+// A provider that fails is asked as slowly as before, and the long poll is as long; once it answers, quickly again.
+static void test_a_failing_provider_is_not_asked_quickly() {
+  AgentLoop l(1, true, 200);
+  l.until(20000);
+  l.r.adapter.pollErr = agent::FabricErr::Network;
+  LogCapture::lines().clear();
+  const uint32_t from = l.r.plat.ms;
+  const int asks = l.telegram;
+  l.until(from + 240000);
+  TEST_ASSERT_TRUE(LogCapture::contains("backoff 30000ms") && LogCapture::contains("backoff 60000ms"));
+  TEST_ASSERT_TRUE(LogCapture::count("transient err") <= 4);
+  TEST_ASSERT_TRUE(l.telegram - asks <= 20);
+  l.r.adapter.pollErr = agent::FabricErr::Ok;
+  const int before = l.r.adapter.pollCount;
+  while (l.r.adapter.pollCount == before) l.pass();
+  const uint32_t back = l.r.plat.ms;
+  while (l.r.adapter.pollCount < before + 4) l.pass();
+  TEST_ASSERT_TRUE(l.r.plat.ms - back < 10000);
 }
 
 // ---- spawn refused with a 429 (CUM-465 part 3) -------------------------------
@@ -3295,6 +3414,9 @@ int main(int, char**) {
   RUN_TEST(test_done_arc_cleared_after_grace);
   RUN_TEST(test_error_delivers_failure_and_holds_attn_window);
   RUN_TEST(test_transient_backoff_doubles_then_resets);
+  RUN_TEST(test_an_agents_end_is_noticed_within_seconds);
+  RUN_TEST(test_quick_looks_write_nothing_and_stop_with_the_agent);
+  RUN_TEST(test_a_failing_provider_is_not_asked_quickly);
   RUN_TEST(test_a_refused_spawn_moves_to_the_next_provider);
   RUN_TEST(test_a_spawn_on_a_keyless_provider_moves_to_one_with_a_key);
   RUN_TEST(test_a_refused_spawn_with_no_alternate_says_why);

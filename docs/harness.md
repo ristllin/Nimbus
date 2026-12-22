@@ -342,7 +342,13 @@ a quiet background turn; the next owner turn says it).
   question behind Turn anatomy or the summary card, Summarize now, Clear
   conversation. The next pass takes it, so one item ends one wait.
   A finished agent needs no wait at all: the pass that sees the last one end runs
-  the report turn, after the turn of a person's message that already waits.
+  the report turn, after the turn of a person's message that already waits. To see that
+  end, the device asks one running agent in each pass, in turn, and beside running agents
+  the long poll lasts a second instead of 18: one agent's end is noticed within about
+  3 seconds, four agents' within about 10. It costs about 23 requests a minute to the
+  provider and as many to Telegram while agents run (3 before) and none when none runs;
+  an answer that says nothing new writes nothing. A provider that fails is asked every
+  30 seconds, then more slowly. Still one connection at a time.
 - **Low-battery deep sleep**: full stop; config persisted; wake by the 5-minute
   timer. All
   loop state re-derives at the next boot (no backfill), and the first 10 min

@@ -3311,7 +3311,8 @@ void beginAgents() {
   journalStore.begin();
   g_journal.begin(&journalStore);
   static JobEngine& engine = ::nimbus::psramObject<JobEngine>(
-      buildJobDeps(), JobEngine::Tuning{AGENT_MAX_ACTIVE_INFLIGHT, ORCH_DISPATCH_MIN_HEAP, AGENT_POLL_INTERVAL_MS});
+      buildJobDeps(), JobEngine::Tuning{AGENT_MAX_ACTIVE_INFLIGHT, ORCH_DISPATCH_MIN_HEAP, AGENT_POLL_INTERVAL_MS,
+                                          AGENT_LOOK_GAP_MS});
   g_jobs = &engine;
   g_jobs->setAttnHoldMs(g_attnHoldMs);   // E2-Z76: the owner's attention-hold setting, latched before this boot step
   plain::AgentsDeps a;
@@ -3455,6 +3456,8 @@ void serveWebAsks() {
   plain::surface::askBox().answer(q.id, std::move(body));
   dropCarried();   // the photos a rebuilt request read from the card (E2-FIX612)
 }
+
+uint32_t msToNextAgentLook() { return g_jobs ? g_jobs->msToNextLook() : UINT32_MAX; }
 
 // Whatever a page staged for this pass: each of the drains above and below takes its own, run or refused.
 bool pageWorkWaiting() {

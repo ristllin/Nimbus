@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include <cstring>
 #include <optional>
 #include <string>
@@ -29,6 +30,7 @@ struct FakeAdapter : agent::ManagedAgentAdapter {
   // Script: states each successive poll() reports (applies to every job).
   std::vector<agent::JobState> pollScript{agent::JobState::Running,
                                           agent::JobState::Done};
+  std::function<agent::JobState(const char* jobId)> pollBy;   // set: the state of each job at this very poll, not the script's
   std::string doneReply = "fake result";
   std::string errorText;   // the service's words on the Error poll (E2-SML2; "" none)
   // Optional scripted sub-session usage, reported on every poll (real adapters
@@ -67,12 +69,11 @@ struct FakeAdapter : agent::ManagedAgentAdapter {
   }
 
   agent::FabricErr poll(const char* jobId, agent::ResultEnvelope& env) override {
-    (void)jobId;
     if (pollErr != agent::FabricErr::Ok) return pollErr;
     size_t i = (size_t)pollCount < pollScript.size() ? pollCount
                                                      : pollScript.size() - 1;
     pollCount++;
-    env.state = pollScript.empty() ? agent::JobState::Running : pollScript[i];
+    env.state = pollBy ? pollBy(jobId) : pollScript.empty() ? agent::JobState::Running : pollScript[i];
     env.promptTokens = usageIn;
     env.completionTokens = usageOut;
     if (env.state == agent::JobState::Error) strncpy(env.error, errorText.c_str(), sizeof(env.error) - 1);

@@ -304,6 +304,11 @@ class JobEngine {
     uint32_t dispatchMinHeap   = 12000;  // ORCH_DISPATCH_MIN_HEAP (== the turn hard floor:
                                          // a dispatch makes the same one TLS handshake)
     uint32_t pollIntervalMs    = 15000;  // AGENT_POLL_INTERVAL_MS
+    // Engine 2 on a device (lane E2-TLS1): after an answer that came, one running agent is asked again this soon (in
+    // turn, one request a pump), so an end is noticed within seconds. 0: after pollIntervalMs. An answer that says what
+    // the last one said changes nothing and writes nothing but once a pollIntervalMs; a provider that fails is asked at
+    // twice pollIntervalMs, then more slowly, as before.
+    uint32_t lookGapMs         = 0;
   };
 
   // Synthesis clock + reap grace (byte-moved constants).
@@ -491,6 +496,8 @@ class JobEngine {
   void reapDone();
   void setAttnHoldMs(uint32_t ms) { attnHoldMs_ = ms; }  // fed from Param::AttnHoldMs
   int  activeJobCount() const;
+  // How long until a running agent is asked again; UINT32_MAX when none runs.
+  uint32_t msToNextLook() const;
   // Total live children = dispatched/running (journal) PLUS not-yet-dispatched
   // (pending queue) PLUS a dispatch in progress. The head-turn arc stays lit
   // while this is > 0 (W6), so it must cover every window: the entry is popped
@@ -743,12 +750,14 @@ class JobEngine {
   bool     notDurableNoted_ = false;
   int      rrIndex_ = 0;                 // round-robin poll cursor
   uint32_t nextPollAt_ = 0;              // global poll gate
-  uint32_t pollBackoffMs_;               // AGENT_POLL_INTERVAL_MS baseline
+  uint32_t pollBackoffMs_;               // lookGap() baseline
+  uint32_t lookGap() const { return t_.lookGapMs ? t_.lookGapMs : t_.pollIntervalMs; }
+  bool nothingNew(const nimbus::orch::JobRecord& rec);
 
   // Stuck-job watchdog (RAM only - JobRecord is an NVS-persisted POD whose
   // layout must not change; a reboot resetting these clocks just restarts the
   // generous ceilings). Keyed by tag; entries clear on any terminal outcome.
-  struct JobWatch { char tag[12] = {}; uint32_t firstErrMs = 0; bool parked = false; };
+  struct JobWatch { char tag[12] = {}; uint32_t firstErrMs = 0; bool parked = false; uint32_t toldMs = 0; };
   JobWatch watch_[nimbus::orch::kAgentMaxJobs];
   JobWatch& watchFor(const char* tag);   // find-or-claim (evicts a free/stale slot)
   void watchClear(const char* tag);

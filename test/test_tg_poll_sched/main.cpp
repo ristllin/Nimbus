@@ -310,8 +310,22 @@ static void test_after_a_turn_telegram_is_asked_first() {
   TEST_ASSERT_FALSE(messageWaits(false, false, false, look));
 }
 
+// Rule 5 (item 28, lane E2-TLS1): beside running agents the poll ends when one of them is to be asked, never under a
+// second, never later than before; with none to ask, or one asked slowly because its provider fails, as before.
+static void test_the_poll_beside_agents_ends_with_the_next_look() {
+  using nimbus::net::tgPollBesideAgentsS;
+  TEST_ASSERT_EQUAL_INT(18, tgPollBesideAgentsS(UINT32_MAX, 18));
+  for (uint32_t ms = 0; ms <= 130000; ms += 37) {
+    const int s = tgPollBesideAgentsS(ms, 18);
+    TEST_ASSERT_TRUE(s >= 1 && s <= 18);
+    TEST_ASSERT_TRUE((uint32_t)s * 1000 >= std::min<uint32_t>(ms, 18000));   // the look is due when the poll ends
+    TEST_ASSERT_TRUE(ms <= 1000 ? s == 1 : (uint32_t)s * 1000 < ms + 1000);
+  }
+}
+
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_the_poll_beside_agents_ends_with_the_next_look);
   RUN_TEST(test_wait_step_over_every_input);
   RUN_TEST(test_poll_timeout_per_plan);
   RUN_TEST(test_idle_pause_sleeps_its_length_in_slices);

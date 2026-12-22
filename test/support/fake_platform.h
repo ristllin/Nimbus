@@ -68,10 +68,11 @@ struct LogCapture {
     lines().clear();
     agent::hlog::setSink(+[](const char* l) { lines().push_back(l); });
   }
-  static bool contains(const char* needle) {
-    for (auto& l : lines())
-      if (l.find(needle) != std::string::npos) return true;
-    return false;
+  static bool contains(const char* needle) { return count(needle) > 0; }
+  static int count(const char* needle) {
+    int n = 0;
+    for (auto& l : lines()) n += l.find(needle) != std::string::npos;
+    return n;
   }
 };
 

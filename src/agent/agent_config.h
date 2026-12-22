@@ -95,6 +95,7 @@
 // PSRAM" - PSRAM is present and carries the churn (main.cpp routes it; the spill
 // threshold heap_caps_malloc_extmem_enable governs how much).
 #define AGENT_POLL_INTERVAL_MS  15000  // baseline running-job poll interval
+#define AGENT_LOOK_GAP_MS       1500   // engine 2: after an agent's answer, the next look (the loop around it takes longer)
 // ---- CUM-404: total-free floors recalibrated + a largest-block guard ---------
 // The largest CONTIGUOUS internal block is the real turn need: mbedTLS RX/TX (~16 KB
 // each), request/response bodies, ArduinoJson and the VDB all ride PSRAM (main.cpp

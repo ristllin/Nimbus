@@ -60,13 +60,14 @@ static const char* kBetaManagedAgents = "managed-agents-2026-04-01";
 // Agents beta (the latter is what makes `scope_id` a known filter).
 static const char* kBetaSessionFiles = "files-api-2025-04-14,managed-agents-2026-04-01";
 // Where a managed-agent sub saves the files it builds for the owner, the line a
-// file task carries, and how many polls a done session may wait for a named file
-// to be listed (see antListOutputs).
+// file task carries, and how many polls (and how long, when they come quickly) a done
+// session may wait for a named file to be listed (see antListOutputs).
 static const char kAntOutputsDir[] = "/mnt/session/outputs/";
 static const char kAntOutputsHint[] =
     "\n\nSave each file you make for the owner under /mnt/session/outputs/ and name its "
     "path in your final message.";
 static const int kAntOutputPolls = 2;
+static const uint32_t kAntOutputWaitMs = 20000;
 
 static int antRequest(const ProviderDeps& pd, const char* method, const std::string& path,
                       std::string body, JsonDocument& doc, const JsonDocument& filter,
@@ -579,8 +580,8 @@ static void antCountRuns(JsonArrayConst events, ResultEnvelope& env) {
 // "anthropic" capture backend (provider_file_fetch) streams each one to the file
 // store. The listing lags the idle event by a second or two (measured: empty on
 // the first call, listed 2 s later), so a session whose final message names an
-// outputs path but lists nothing yet stays Running for up to kAntOutputPolls more
-// polls instead of finishing with its file left behind.
+// outputs path but lists nothing yet stays Running for kAntOutputPolls more polls, and
+// for kAntOutputWaitMs when they come faster, instead of finishing with its file left behind.
 
 // Whether the last agent.message names a path under /mnt/session/outputs/.
 static bool antNamesOutputs(JsonArrayConst events) {
@@ -635,9 +636,9 @@ static int antListOutputs(const ProviderDeps& pd, const char* sid, ResultEnvelop
 
 // Polls a done session spent waiting for its named outputs to be listed, keyed by
 // session (RAM, a few slots: sub-agents are polled one at a time on one task).
-struct AntOutputWait { char sid[64]; int polls; };
+struct AntOutputWait { char sid[64]; int polls; uint32_t sinceMs; };
 static AntOutputWait s_antWait[4];
-static int antOutputWaitBump(const char* sid) {
+static bool antOutputsMayStillCome(const char* sid, uint32_t nowMs) {
   AntOutputWait* slot = &s_antWait[0];
   for (AntOutputWait& w : s_antWait) {
     if (!strncmp(w.sid, sid, sizeof(w.sid) - 1)) { slot = &w; break; }
@@ -647,8 +648,9 @@ static int antOutputWaitBump(const char* sid) {
     strncpy(slot->sid, sid, sizeof(slot->sid) - 1);
     slot->sid[sizeof(slot->sid) - 1] = 0;
     slot->polls = 0;
+    slot->sinceMs = nowMs;
   }
-  return ++slot->polls;
+  return ++slot->polls <= kAntOutputPolls || nowMs - slot->sinceMs < kAntOutputWaitMs;
 }
 // The session finished: its slot is free again (a later run starts from zero).
 static void antOutputWaitDone(const char* sid) {
@@ -736,7 +738,7 @@ FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env
     const int listed = antListOutputs(pd, sid, env, tail);
     const bool unsure = listed == kAntListFailed ||
                         (listed == 0 && antNamesOutputs(doc["data"].as<JsonArrayConst>()));
-    if (unsure && antOutputWaitBump(sid) <= kAntOutputPolls) done = false;
+    if (unsure && antOutputsMayStillCome(sid, pd.nowMs ? pd.nowMs() : 0)) done = false;
     else antOutputWaitDone(sid);
   }
   // L19-37: a finished run whose deliverable stayed in its sandbox (no file was

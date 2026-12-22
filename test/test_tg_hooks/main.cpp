@@ -263,6 +263,17 @@ static void test_nothing_is_sent_after_a_wait_without_asking_for_the_access_agai
   TEST_ASSERT_TRUE(may.find("takeAccess();") < may.find("if (allowed(chatId)) return true;"));
 }
 
+// Item 28: the new engine's loop polls beside running agents only until the next of them is asked (test_harness_jobs has
+// the figures), and only its job engine looks that quickly.
+static void test_the_poll_beside_agents_is_bound_to_their_next_look() {
+  const std::string poll = bodyOf(code(), "void pollTask(void*) {");
+  const size_t bound = poll.find("if (activeJobs > 0) waitS = nimbus::net::tgPollBesideAgentsS(agent::orchestrator::msToNextAgentLook(), waitS);");
+  TEST_ASSERT_TRUE(bound != std::string::npos && poll.rfind("#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2", bound) > poll.find("int waitS = "));
+  TEST_ASSERT_TRUE(bound < poll.find("g_cursor.longPollS(waitS, millis())"));
+  TEST_ASSERT_TRUE(readCode("src/agent/orchestrator_plain.cpp").find("AGENT_LOOK_GAP_MS}") != std::string::npos);
+  TEST_ASSERT_TRUE(readCode("src/agent/orchestrator_e1.cpp").find("AGENT_LOOK_GAP_MS") == std::string::npos);
+}
+
 // A hold stores nothing: the stored offset is never written while a page is held (it
 // acked nothing either), and the held page re-polls at the settle pace.
 static void test_a_hold_writes_no_settings() {
@@ -524,6 +535,7 @@ int main(int, char**) {
   RUN_TEST(test_every_tls_session_closes_the_poll_socket_first);
   RUN_TEST(test_a_hold_writes_no_settings);
   RUN_TEST(test_a_change_of_access_counts_at_once);
+  RUN_TEST(test_the_poll_beside_agents_is_bound_to_their_next_look);
   RUN_TEST(test_nothing_is_sent_after_a_wait_without_asking_for_the_access_again);
   RUN_TEST(test_a_token_swap_forgets_the_held_page);
   RUN_TEST(test_media_slots_are_lazy_psram);

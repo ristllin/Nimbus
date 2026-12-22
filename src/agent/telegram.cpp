@@ -3314,8 +3314,12 @@ void pollTask(void*) {
       // but not too short (each cycle's TLS churn drains heap on the no-PSRAM board).
       // While an offset write is owed (a full NVS) it ends when the retry is due. A
       // Check asks for timeout 0.
-      int longPollS = nimbus::net::tgPollTimeoutS(
-          plan, g_cursor.longPollS((activeJobs > 0) ? 18 : TELEGRAM_LONG_POLL_TIMEOUT_S, millis()));
+      int waitS = activeJobs > 0 ? 18 : TELEGRAM_LONG_POLL_TIMEOUT_S;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      // Lane E2-TLS1: an agent's end is noticed by asking for it, so the poll ends when the next agent is to be asked.
+      if (activeJobs > 0) waitS = nimbus::net::tgPollBesideAgentsS(agent::orchestrator::msToNextAgentLook(), waitS);
+#endif
+      int longPollS = nimbus::net::tgPollTimeoutS(plan, g_cursor.longPollS(waitS, millis()));
       nimbus::net::TgPollOutcome outcome = nimbus::net::TgPollOutcome::Transient;
       bool yielded = false;   // CUM-462: the wait was given up for a waiting local turn
       int retryAfterS = -1;

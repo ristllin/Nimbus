@@ -68,6 +68,14 @@ constexpr int tgPollTimeoutS(TgPoll plan, int longPollS) {
   return plan == TgPoll::Check ? 0 : longPollS;
 }
 
+// Rule 5 (lane E2-TLS1, engine 2): beside running agents the long poll lasts until one of them is asked again
+// (JobEngine::msToNextLook), a second at least and `mostS` at most: with none to ask, or a provider that is asked slowly
+// because it fails, it is as long as before. One connection at a time still: the poll's closes, the look's opens.
+constexpr int tgPollBesideAgentsS(uint32_t lookInMs, int mostS) {
+  if (lookInMs <= 1000) return 1;
+  return lookInMs > (uint32_t)mostS * 1000u ? mostS : (int)((lookInMs + 999u) / 1000u);
+}
+
 // Rule 2: one pass of the wait for the first byte of a getUpdates response that
 // asked for `timeoutS`.
 enum class TgWait : uint8_t {

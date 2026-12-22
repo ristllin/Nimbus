@@ -650,6 +650,7 @@ static void checkSandboxNote(const std::string& events, const char* path, const 
     TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
     TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)env.state);
     TEST_ASSERT_TRUE(std::string(env.reply).find("not retrieved") == std::string::npos);
+    d.now += 15000;   // the slow cadence
   }
   env = agent::ResultEnvelope{};
   TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
@@ -795,6 +796,26 @@ static void test_outputs_listing_failure_retries() {
   TEST_ASSERT_EQUAL(1, env.artifactCount);
 }
 
+// Lane E2-TLS1: an agent that is asked every two seconds waits as long for its file as one asked every 15 s and more: the
+// two extra polls would be over before a slow listing is there.
+static void test_quick_polls_wait_as_long_for_a_file() {
+  FakeProviderDeps d;
+  auto pd = d.contract();
+  const uint32_t began = d.now;
+  for (int i = 0; i < 12; ++i) {
+    const bool last = d.now - began >= 20000;
+    d.http.script.push_back({"", "/events", 200, fixture("session_events_list_outputs_done_200.json")});
+    d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_empty_200.json")});
+    if (last) d.http.script.push_back(harness_test::antSessionUsage());
+    agent::ResultEnvelope env{};
+    TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, "anthropic:sesn_quick", env));
+    TEST_ASSERT_EQUAL((int)(last ? agent::JobState::Done : agent::JobState::Running), (int)env.state);
+    if (last) return;
+    d.now += 2300;
+  }
+  TEST_FAIL_MESSAGE("it never ended");
+}
+
 // The wait is bounded: a named file that never lists finishes the job after
 // kAntOutputPolls extra polls (no artifact; the head's result has no file note).
 static void test_outputs_wait_is_bounded() {
@@ -812,6 +833,7 @@ static void test_outputs_wait_is_bounded() {
     env = agent::ResultEnvelope{};
     TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, "anthropic:sesn_bounded", env));
     states[i] = env.state;
+    d.now += 15000;   // the slow cadence
   }
   TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)states[0]);
   TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)states[1]);
@@ -915,6 +937,7 @@ int main(int, char**) {
   RUN_TEST(test_outputs_pdf_captured_as_artifact);
   RUN_TEST(test_outputs_listing_lag_keeps_the_job_running);
   RUN_TEST(test_outputs_wait_is_bounded);
+  RUN_TEST(test_quick_polls_wait_as_long_for_a_file);
   RUN_TEST(test_outputs_listing_failure_retries);
   RUN_TEST(test_summary_only_session_is_not_a_file);
   RUN_TEST(test_outputs_past_the_cap_are_named);

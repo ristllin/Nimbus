@@ -179,7 +179,7 @@ static std::string spawnRefusal(FabricErr err, const std::string& provider, Rate
 // ---- JobEngine --------------------------------------------------------------
 
 JobEngine::JobEngine(Deps d, Tuning t)
-    : d_(std::move(d)), t_(t), pollBackoffMs_(t.pollIntervalMs) {
+    : d_(std::move(d)), t_(t), pollBackoffMs_(lookGap()) {
   envSlot_.resize(1);   // the PSRAM-backed poll envelope slot
   // Reserve the (small, bounded) queues up front so enqueue never allocates on
   // the device - the replacement for the old malloc-while-pending tactic.
@@ -1842,6 +1842,22 @@ int JobEngine::pumpToReport() {
   return n == 0 && fresh_.size() > before ? pump() : n;   // the second only names the chat: no job is left to poll
 }
 
+// Tuning::lookGapMs: the answer is the state the record already has, and this pass's log line, journal slot and ring
+// event were given less than a pollIntervalMs ago. A provider that answers again after an outage is always news.
+bool JobEngine::nothingNew(const orch::JobRecord& rec) {
+  if (!t_.lookGapMs || env_ref().state != rec.state) return false;
+  JobWatch& w = watchFor(rec.tag);
+  if (!w.firstErrMs && w.toldMs && nowMs() - w.toldMs < t_.pollIntervalMs) return true;
+  w.toldMs = nowMs() ? nowMs() : 1;
+  return false;
+}
+
+uint32_t JobEngine::msToNextLook() const {
+  if (!activeJobCount()) return UINT32_MAX;
+  const uint32_t now = nowMs();
+  return now < nextPollAt_ ? nextPollAt_ - now : 0;
+}
+
 int JobEngine::pump() {
   if (!d_.fabric || !d_.journal) return 0;
   if (d_.reportTurns && !restoredUnreported_) restoreUnreported();   // once per boot (E2-P-SUB2)
@@ -1926,6 +1942,11 @@ int JobEngine::pump() {
     // after every poll so a Running poll's copy never outlives it.
     size_t overflowDropped = 0;
     const std::string overflow = providers::takeReplyOverflow(&overflowDropped);
+    if (err == FabricErr::Ok) {   // it answered: the usual cadence again
+      pollBackoffMs_ = lookGap();
+      if (t_.lookGapMs) nextPollAt_ = nowMs() + pollBackoffMs_;
+      if (nothingNew(rec)) return d_.journal->count();
+    }
     hlog::logf("orchestrator: poll %s err=%d state=%d heap %u->%u", rec.tag, (int)err,
                (int)env_ref().state, (unsigned)hBefore, (unsigned)freeHeap());
 
@@ -1987,13 +2008,12 @@ int JobEngine::pump() {
         scheduleReap(rec.tag, attnHoldMs_);
         return d_.journal->count();
       }
-      pollBackoffMs_ = pollBackoffMs_ < 120000 ? pollBackoffMs_ * 2 : 120000;
+      pollBackoffMs_ = pollBackoffMs_ < 120000 ? std::max(pollBackoffMs_, t_.pollIntervalMs) * 2 : 120000;
       nextPollAt_ = nowMs() + pollBackoffMs_;
       hlog::logf("orchestrator: poll %s transient err %d, backoff %ums", rec.tag, (int)err,
                  (unsigned)pollBackoffMs_);
       return d_.journal->count();
     }
-    pollBackoffMs_ = t_.pollIntervalMs;   // healthy response → reset cadence
     {
       // Healthy answer: the provider is reachable again - reset the give-up
       // clock. Rule 2: a job the provider still reports non-terminal past
