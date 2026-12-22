@@ -271,7 +271,11 @@ void test_long_paths_beat() {
       // 20 MB, no time budget), so every read beats, also while bytes keep coming.
       {"src/agent/tg_archive.cpp", "int read(uint8_t* buf, size_t cap) override {",
        "nimbus::pollwatch::beat(\"archive download\");"},
+      {"src/agent/tg_archive.cpp", "int read(uint8_t* to, size_t cap) override {",   // the new engine's (lane E2-LAT3)
+       "nimbus::pollwatch::beat(\"archive download\");"},
       // Telegram's own socket waits.
+      {"src/agent/telegram.cpp", "int recv(uint8_t* buf, size_t cap, uint32_t waitMs) override {",
+       "nimbus::pollwatch::beat(\"telegram read\");"},
       {"src/agent/telegram.cpp", "static void idlePause(uint32_t pauseMs) {", "nimbus::pollwatch::beat(\"idle\"); vTaskDelay("},
       {"src/agent/telegram.cpp", "int readLine(WiFiClientSecure& sc, char* buf, int bufLen, uint32_t deadline) {",
        "nimbus::pollwatch::beat(\"telegram read\"); vTaskDelay(1);"},

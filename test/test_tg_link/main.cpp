@@ -247,7 +247,7 @@ struct Task {
   nimbus::net::TgFetch fetch(int32_t offset, int timeoutS, std::vector<nimbus::tg::Update>& out) {
     nimbus::net::TgFetch f;
     f.rp.limit = 10;
-    const std::string q = "/botT/getUpdates?offset=" + std::to_string(std::max(offset, 1)) + "&timeout=" + std::to_string(timeoutS);
+    const std::string q = "/botT/getUpdates?offset=" + std::to_string(std::max<int32_t>(offset, 1)) + "&timeout=" + std::to_string(timeoutS);
     const bool again = nimbus::net::askKeptPollAgain(tg.up(), timeoutS);
     std::string body = poll(q);
     if (body.empty() && again) body = poll(q);

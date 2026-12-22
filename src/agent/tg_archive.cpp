@@ -307,11 +307,12 @@ class TgFileSource : public arc::Source {
 #endif
     return net_.open(fileId, resumeAt);
   }
-  int read(uint8_t* buf, size_t cap) override {
+  int read(uint8_t* to, size_t cap) override {
+    nimbus::pollwatch::beat("archive download");   // every read is the poll task's progress, as below
 #ifdef NIMBUS_TEST
-    if (local_.isOpen()) return local_.read(buf, cap);
+    if (local_.isOpen()) return local_.read(to, cap);
 #endif
-    return net_.read(buf, cap);
+    return net_.read(to, cap);
   }
   void close() override {
 #ifdef NIMBUS_TEST
