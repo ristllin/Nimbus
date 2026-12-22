@@ -643,7 +643,12 @@ struct PhotoIdsTurn {
   }
 };
 
-int uploadOne(nimbus::orch::TurnImages& set, int& status) { return providers::uploadTurnPhotos(deviceProviderDeps(), set, &status); }
+// On the heap: 430 B of a turn's deepest stack (the upload is asked for while the request is built).
+int uploadOne(nimbus::orch::TurnImages& set, int& status) {
+  const std::unique_ptr<providers::ProviderDeps> pd(new (std::nothrow) providers::ProviderDeps(deviceProviderDeps()));
+  if (!pd) return status = 0;   // no memory: as with no answer, the photo goes as bytes this turn
+  return providers::uploadTurnPhotos(*pd, set, &status);
+}
 
 // An earlier photo on a direct Anthropic or OpenAI head: its id (a held one needs no card read: its size and type from the card's
 // stat), else its card copy for an inline part when the planner's budget takes it (out.inlineOk), else its line.
@@ -997,9 +1002,9 @@ plain::LimitChat limitChatOf(const std::string& chat) {
 
 // A custom chat endpoint whose verify found no window or no tool call runs in text mode: the owner is told once a boot
 // (another chat neither hears it nor takes that once).
-void tellTextMode(const String& chatId, const plain::HeadSlot& head) {
+void tellTextMode(const String& chatId, plain::Dialect dialect) {
   static bool told = false;
-  if (head.dialect != plain::Dialect::Flat || told || !limitChatOf(std::string(chatId.c_str())).owner) return;
+  if (dialect != plain::Dialect::Flat || told || !limitChatOf(std::string(chatId.c_str())).owner) return;
   told = true;
   sayInstead(chatId, kTextModeLine);
 }
@@ -1229,16 +1234,10 @@ void channelDeps(plain::ChatBindingDeps& d) {
   d.pauseTold = pauseToldBefore;
 }
 
-plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
-  s_noStartWhy = nullptr;
-  const plain::SlotSettings set = slotSettings();
-  plain::HeadSlot head;
-  if (!headNow(set, head)) return nullptr;
+// A new binding for the chat, not booted yet (null: it cannot be made).
+std::unique_ptr<plain::ChatBinding> newBinding(const String& chatId, nimbus::orch::Role role, const plain::SlotSettings& set,
+                                               const plain::HeadSlot& head) {
   const std::string provider = head.provider, model = head.model;
-  bool keep = false;
-  attachStandInFor(chatId);   // E2-Z34: a stand-in goes to its conversation once the number reads
-  plain::ChatBinding* resident = residentFor(chatId, head, role, keep);
-  if (keep) return resident;
   // The binding's parts on the heap, off the tg_poll stack: a routine fire boots a chat from deep in
   // the loops tick (lane E2-FIX2B; tools/release_gate/check_tg_poll_stack.py).
   struct Parts {
@@ -1323,12 +1322,33 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   d.fallbacks = [set](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) { fallbacksFor(set, ask, out); };   // E2-P-FO
   limitsInTurn(d);   // E2-REP1 (review F)
   parityDeps(d, provider);   // E2-Z8
+  return std::unique_ptr<plain::ChatBinding>(new (std::nothrow) plain::ChatBinding(cfg, d));
+}
+
+// The resident binding when it serves the chat (null when it has to stay for another), else a new one in `fresh`. noinline
+// (E2-PHO2): the settings, the head and the parts are off the stack before the boot, which may run a whole turn.
+__attribute__((noinline)) plain::ChatBinding* residentOrNew(const String& chatId, nimbus::orch::Role role,
+                                                            std::unique_ptr<plain::ChatBinding>& fresh) {
+  s_noStartWhy = nullptr;
+  const plain::SlotSettings set = slotSettings();
+  plain::HeadSlot head;
+  if (!headNow(set, head)) return nullptr;
+  bool keep = false;
+  attachStandInFor(chatId);   // E2-Z34: a stand-in goes to its conversation once the number reads
+  plain::ChatBinding* resident = residentFor(chatId, head, role, keep);
+  if (keep) return resident;
+  fresh = newBinding(chatId, role, set, head);
+  return nullptr;
+}
+
+plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
+  std::unique_ptr<plain::ChatBinding> b;
+  plain::ChatBinding* const resident = residentOrNew(chatId, role, b);
+  if (!b) return resident;
   const uint32_t spiFree0 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   const uint32_t spiBig0 = heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
   const uint32_t t0 = millis();
   txFiles().resetHolds();
-  std::unique_ptr<plain::ChatBinding> b(new (std::nothrow) plain::ChatBinding(cfg, d));
-  if (!b) return nullptr;
   plain::Status st;
   {
     PsramFirstScope psramFirst; const PhotoIdsTurn ids(b->config());   // the resumed turn's
@@ -1336,7 +1356,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   }
   const nimbus::orch::tx::TxArena* a = b->arena();
   alogf("e2: boot chat=%s model=%s %s@%s arena=%u B psram free %u -> %u B, largest %u -> %u B, %u ms",
-        chatId.c_str(), model.c_str(), nimbus::orch::tx::errSlug(st.err), (st.where ? st.where : ""),
+        chatId.c_str(), b->config().model.c_str(), nimbus::orch::tx::errSlug(st.err), (st.where ? st.where : ""),
         (unsigned)(a ? a->capacity() : 0), (unsigned)spiFree0, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
         (unsigned)spiBig0, (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM), (unsigned)(millis() - t0));
   const nimbus::orch::tx::CardHolds& h = txFiles().holds();
@@ -1346,7 +1366,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   logImport(*b);
   if (!st.ok()) return nullptr;
   becomeResident(std::move(b), chatId);   // E2-NTC1: and it takes its owed notices once
-  tellTextMode(chatId, head);
+  tellTextMode(chatId, s_chat->config().dialect);
   return s_chat.get();
 }
 
@@ -1819,7 +1839,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
              bool* replied = nullptr) {
   txFiles().resetHolds();
   s_transport.reset();
-  plain::TurnOutcome out;
+  plain::TurnOutcome& out = b.freshOutcome();   // the binding's (E2-PHO2): the turn runs below this
   plain::Status st;
   const uint32_t t0 = millis();
   const uint64_t startEpoch = (uint64_t)time(nullptr);   // E2-DRM1: the record's start

@@ -1375,7 +1375,17 @@ class TurnRun {
     d_.progress(e);
   }
 
+  // A loop and no call of itself (E2-PHO2): each resend, and each head a round moves to, lay on the poll task's stack on
+  // top of the request it followed.
   Status ask() {
+    for (;;) {
+      bool again = false;
+      const Status st = askNow(again);
+      if (!again) return st;
+    }
+  }
+  // One request of the round. `again`: it was refused for a reason the turn just changed, so the round asks once more.
+  __attribute__((noinline)) Status askNow(bool& again) {
     if (paidStopped()) return Status::success();
     RenderInput& r = t_.render;
     r.turn = &t_.ctx;
@@ -1419,11 +1429,12 @@ class TurnRun {
     account(t_.ex);
     if (memoryFailed()) return noMemory();   // E2-M1: before any fail-over
     if (!st.ok()) return failed(ExchangeErr::Other, st);
-    if (photosRefused()) return ask();   // E2-P-PHOTO: once, the refused photos as their lines
+    if ((again = photosRefused())) return Status::success();   // E2-P-PHOTO: once, the refused photos as their lines
     if (routerFallback() || failOver()) {   // E2-Z6 G30 first, then E2-P-FO: the same round on the next head
       const Status cs = compose();
       if (!cs.ok() || !wired().ok()) return failed(ExchangeErr::Other, cs.ok() ? Status::fail(Err::NotFound, "plain::wireFor") : cs);
-      return ask();
+      again = true;
+      return Status::success();
     }
     if (t_.ex.err == ExchangeErr::Cut) {   // E2-Z45 item 5: a cut answer is an answered request
       commitPhotos();
@@ -3021,7 +3032,7 @@ class TurnRun {
   // ---- turn close -----------------------------------------------------------------------------
   // Delivery first: nothing that allocates much (the superseded-read scan) runs before the
   // reply in hand has gone out.
-  Status close() {
+  __attribute__((noinline)) Status close() {   // E2-PHO2: out of run's frame, which every round of the turn pays for
     settle();
     switchedLine();
     (void)d_.log->flushHeld(*d_.arena);   // E2-BFIX1: the turn's buffers are gone; what storage refused goes now, in order
@@ -3387,8 +3398,11 @@ void noMemoryNotice(const EngineDeps& deps, const TurnCtx& ctx, const std::strin
 }
 }  // namespace
 
+TurnInput::TurnInput() noexcept = default;
+TurnOutcome::TurnOutcome() noexcept = default;
+
 Status PlainEngine::runTurn(const TurnInput& in, TurnOutcome& out) {
-  out = TurnOutcome{};
+  renew(out);
   if (!depsReady(deps_) || !chat_ || !chat_->booted) return Status::fail(Err::InvalidArgument, "plain::PlainEngine::runTurn");
   std::unique_ptr<Turn> t(new (std::nothrow) Turn());
   if (!t) {   // not even the turn's state: the owner still hears it (nothing was stored)

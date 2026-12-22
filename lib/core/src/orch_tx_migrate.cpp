@@ -871,7 +871,7 @@ struct Run {
   }
 
   // The verdict on one answer: the acceptance rule, then the text the driver made of it.
-  Status judge(const Digest0Answer& a, uint32_t days, Digest0Verdict& v) {
+  __attribute__((noinline)) Status judge(const Digest0Answer& a, uint32_t days, Digest0Verdict& v) {   // off the asking frame
     const std::vector<std::string> figs = figuresOf(a.summary);
     std::vector<bool> fromTool;
     Status s = toolFigures(figs, fromTool);
@@ -888,8 +888,14 @@ struct Run {
   // Ask until an answer comes or the tries are spent (each counted in the marker first).
   Status askDigest0(uint32_t days) {
     D0Plan& p = m.d0;
-    while (m.tries < kDigest0Tries) {
+    struct Work {   // on the heap (E2-PHO2): the summarizer's request runs below this, inside a turn
       Digest0Ask ask;
+      Digest0Answer a;
+    };
+    while (m.tries < kDigest0Tries) {
+      const std::unique_ptr<Work> w(new Work());
+      Digest0Ask& ask = w->ask;
+      Digest0Answer& a = w->a;
       ask.summary = d.fold.summary;
       ask.at = p.at;
       ask.now = d.now;
@@ -898,7 +904,6 @@ struct Run {
       ask.attempt = m.tries++;
       Status s = save();   // counted before it is asked
       if (!s.ok()) return s;
-      Digest0Answer a;
       ++out.asks;
       const Status asked = d.digest0(ask, a);
       if (asked.err == Err::Busy) {   // E2-REP1: held, nothing sent: not a try; the import waits for a later run

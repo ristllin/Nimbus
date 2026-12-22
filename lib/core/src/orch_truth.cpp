@@ -136,17 +136,19 @@ bool answerAt(const std::string& s, size_t at, Verdict& v, size_t& end) {
 }
 
 // The answer text as run_probe.strict_answer sees it: trimmed, a code fence taken off.
-std::string strictForm(const std::string& text) {
-  size_t a = 0, b = text.size();
-  while (a < b && std::strchr(" \t\r\n", text[a])) ++a;
-  while (b > a && std::strchr(" \t\r\n", text[b - 1])) --b;
-  std::string t = text.substr(a, b - a);
-  if (t.compare(0, 3, "```") != 0) return t;
-  a = t.find_first_not_of('`');
-  b = t.find_last_not_of('`');
-  t = a == std::string::npos ? std::string() : t.substr(a, b - a + 1);
-  if (t.compare(0, 4, "json") == 0) t.erase(0, 4);
-  return strictForm(t);
+// A loop and no call of itself (E2-PHO2): the text is a model's, and each fence in it was one more frame on the stack.
+std::string strictForm(std::string t) {
+  for (;;) {
+    size_t a = 0, b = t.size();
+    while (a < b && std::strchr(" \t\r\n", t[a])) ++a;
+    while (b > a && std::strchr(" \t\r\n", t[b - 1])) --b;
+    t = t.substr(a, b - a);
+    if (t.compare(0, 3, "```") != 0) return t;
+    a = t.find_first_not_of('`');
+    b = t.find_last_not_of('`');
+    t = a == std::string::npos ? std::string() : t.substr(a, b - a + 1);
+    if (t.compare(0, 4, "json") == 0) t.erase(0, 4);
+  }
 }
 
 // A document as compact JSON, through the char-buffer writer the rest of the image already

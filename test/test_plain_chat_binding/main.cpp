@@ -7130,6 +7130,36 @@ static void test_ntc1_a_turn_in_progress_or_no_engine_refuses_and_history_only_g
 }
 
 
+// Lane E2-PHO2: a turn's input and outcome are the binding's own (off the poll task's stack, no allocation at its start).
+// Nothing of one turn is left in the next, and asking for the outcome inside a turn takes nothing from it.
+static void test_pho2_the_bindings_own_input_and_outcome_start_empty_each_turn() {
+  Device dev;
+  int asked = 0;
+  dev.onProgress = [&](const plain::ProgressEvent&) {
+    ++asked;
+    TEST_ASSERT_TRUE(dev.binding->freshOutcome().text.empty());   // the running turn's
+  };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  plain::ChatMessage msg;
+  msg.text = "hi";
+  msg.notes = {"NOTE-OF-TURN-ONE"};
+  dev.model.push(sp::say("Hello."));
+  plain::TurnOutcome& first = dev.binding->freshOutcome();
+  TEST_ASSERT_TRUE(dev.binding->turn(msg, first).ok());
+  TEST_ASSERT_TRUE(asked > 0);
+  TEST_ASSERT_EQUAL_STRING("Hello.", first.text.c_str());
+  TEST_ASSERT_TRUE(first.delivered && first.rounds == 1);
+  plain::TurnOutcome& second = dev.binding->freshOutcome();
+  TEST_ASSERT_TRUE(&first == &second);
+  TEST_ASSERT_TRUE(second.text.empty() && !second.delivered && second.rounds == 0);
+  plain::ChatMessage next;
+  next.text = "and again";
+  dev.model.push(sp::say("Again."));
+  TEST_ASSERT_TRUE(dev.binding->turn(next, second).ok());
+  TEST_ASSERT_EQUAL_STRING("Again.", second.text.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)count(dev.model.requests().back().body, "NOTE-OF-TURN-ONE"), "a note of the turn before came twice");
+}
+
 // The review of 142adeccf, finding 1: the device hands the owed notices to the turn (ChatMessage::owed), which reloads
 // a stored conversation that could not be loaded FIRST and then appends them before the message. Before: the replay
 // ran before the turn, the unloaded binding refused it, and the reply to the notice was answered without it.
@@ -8008,6 +8038,7 @@ static void test_ntc1_r8_an_instruction_in_a_download_name_never_changes_a_note_
 }  // namespace ntc1
 
 static void runNoticeTests() {
+  RUN_TEST(ntc1::test_pho2_the_bindings_own_input_and_outcome_start_empty_each_turn);
   RUN_TEST(ntc1::test_ntc1_a_the_reply_to_a_notice_carries_the_notice_once_with_its_time);
   RUN_TEST(ntc1::test_ntc1_b_after_a_restart_the_notice_is_there_once_never_twice);
   RUN_TEST(ntc1::test_ntc1_b2_a_notice_sent_then_a_restart_then_his_reply_carries_it_once);

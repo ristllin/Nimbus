@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <new>
 
 #include "nimbus/harness/log.h"
 #include "nimbus/orch/budget.h"       // kBudgetBytesPerToken - a window refusal's bytes per token
@@ -683,25 +685,62 @@ HeaderList fileHeaders(const FileHome& home, const ProviderDeps& pd, const char*
   if (contentType) h.push_back({"Content-Type", contentType});
   return h;
 }
+// An upload's body around the photo's bytes (spliced in at send time) and its content type.
+struct FilePost {
+  std::string body, type;
+  BodySplices photo;
+};
 }  // namespace
 
 // One photo's multipart body around its bytes (spliced in at send time) and its content
 // type. noinline (lane STACK): the string temporaries that build them stay out of
 // antUploadImages' frame, which is on the Telegram poll task under the upload's request.
-__attribute__((noinline)) static std::string uploadBody(const FileHome& home, const orch::TurnImage& it,
-                                                        const std::string& boundary, BodySplices& sp, std::string& ct,
-                                                        uint32_t expiryS) {
+__attribute__((noinline)) static FilePost uploadBody(const FileHome& home, const orch::TurnImage& it,
+                                                     const std::string& boundary, uint32_t expiryS) {
   // The provider deletes the upload by itself after `expiryS` whatever happens
   // here (a restart loses the RAM ledger of kept ids), so no photo is left there for good.
   const std::string open = std::string("--") + boundary + "\r\nContent-Disposition: form-data; name=\"";
-  std::string body;
+  FilePost p;
+  std::string& body = p.body;
   for (const auto& f : home.form)
     if (f[0]) body += open + f[0] + "\"\r\n\r\n" + (f[1] ? std::string(f[1]) : std::to_string(expiryS)) + "\r\n";
   body += open + "file\"; filename=\"" + it.ref + "." + extOf(it.mime) + "\"\r\nContent-Type: " + it.mime + "\r\n\r\n";
-  sp = BodySplices{BodySplice{body.size(), it.bytes, it.len, false}};
+  p.photo = BodySplices{BodySplice{body.size(), it.bytes, it.len, false}};
   body += std::string("\r\n--") + boundary + "--\r\n";
-  ct = std::string("multipart/form-data; boundary=") + boundary;
-  return body;
+  p.type = std::string("multipart/form-data; boundary=") + boundary;
+  return p;
+}
+
+// One call about a photo copy, to its home: an upload (`up`) or, by its id, a deletion. The answer lands in `resp`; returns
+// the HTTP status (0: none). E2-PHO2: it is no model call, so engine 2 makes it here and not in wire::exchange: it is free
+// (never counted or refused as spend), and its refusal says nothing about the account's chat (a key with no right to files
+// answers 401 here and must not hold the head). Its short answer is read whole and parsed when the request is over, so the
+// parse never lies under the socket on the Telegram poll task's stack. Engine 1's image keeps the call it had.
+__attribute__((noinline)) static int fileCall(const ProviderDeps& pd, const FileHome& h, const std::string& id, FilePost* up,
+                                              JsonDocument& resp) {
+#if NIMBUS_PHOTO_HOMES > 1
+  const std::unique_ptr<HttpRequest> rq(new (std::nothrow) HttpRequest());   // on the heap: this runs deep in a turn
+  if (!rq || !pd.http) return 0;   // as with no answer: the photo goes as bytes, a deletion waits
+  rq->method = up ? "POST" : "DELETE";
+  rq->host = h.host;
+  rq->path = "/v1/files" + id;
+  rq->headers = fileHeaders(h, pd, up ? up->type.c_str() : nullptr);
+  rq->timeoutMs = up ? 60000 : 20000;
+  if (up) rq->body = std::move(up->body), rq->splices = std::move(up->photo);
+  HttpResponse out;
+  std::string err;
+  pd.http->exec(*rq, out, err);
+  if (!err.empty()) hlog::logf("%s: files: %s", h.slug, err.c_str());
+  (void)deserializeJson(resp, out.body);   // a cut one names no id: this photo goes inline
+  return out.status;
+#else
+  JsonDocument filter;
+  filter["id"] = true;
+  filter["error"]["message"] = true;
+  return wire::exchange(pd, h.host, 443, true, up ? "POST" : "DELETE", "/v1/files" + id,
+                        fileHeaders(h, pd, up ? up->type.c_str() : nullptr), up ? std::move(up->body) : std::string(),
+                        up ? 60000 : 20000, resp, filter, nullptr, up ? &up->photo : nullptr);
+#endif
 }
 
 // E2-PHO1: the set's worst upload status for the caller that asks (worseUploadStatus). Engine-2 images and the host only:
@@ -718,10 +757,8 @@ static bool noteUpload(int* worst, int code, const JsonDocument& resp) {
   hlog::logf("photos: no uploads for a day (HTTP %d): sent as bytes", code);
   return true;
 }
-static void readCode(JsonDocument& filter) { filter["error"]["details"]["error_code"] = true; }
 #else
 static inline bool noteUpload(int*, int, const JsonDocument&) { return false; }
-static inline void readCode(JsonDocument&) {}
 #endif
 
 int antUploadImages(const ProviderDeps& pd, orch::TurnImages& imgs, size_t pendingMax, int* lastStatus, uint32_t expiryS,
@@ -743,16 +780,8 @@ int antUploadImages(const ProviderDeps& pd, orch::TurnImages& imgs, size_t pendi
     if (!it.fileId.empty() || !it.bytes || !it.len) continue;
     const std::string kBoundary = boundaryFor(it, imgs.nonce);
     if (kBoundary.empty()) continue;
-    BodySplices sp;
-    std::string ct;
-    std::string body = uploadBody(h, it, kBoundary, sp, ct, expiryS);
-    JsonDocument filter;
-    filter["id"] = true;
-    filter["error"]["message"] = true;
-    readCode(filter);
-    const int code = wire::exchange(pd, h.host, 443, true, "POST", "/v1/files",
-                                    fileHeaders(h, pd, ct.c_str()), std::move(body), 60000, resp, filter,
-                                    nullptr, &sp);
+    FilePost post = uploadBody(h, it, kBoundary, expiryS);
+    const int code = fileCall(pd, h, std::string(), &post, resp);
     const bool closed = noteUpload(lastStatus, code, resp);   // review e: any 429, 5xx or no answer stays
     const char* id = resp["id"] | "";
     if (code >= 200 && code < 300 && id[0]) {
@@ -781,11 +810,8 @@ static bool deleteAt(const ProviderDeps& pd, size_t at) {
   const imageparts::FileHome& h = imageparts::homeAt(d.home);
   q.erase(q.begin() + (long)at);
   if (d.e2() && pd.nowMs && pd.nowMs() - d.keptMs >= imageparts::kUploadExpiryE2S * 1000u) return true;   // its own expiry took it
-  const std::string id = nimbus::orch::plainCopy(d.id);
-  JsonDocument filter, resp;
-  filter["id"] = true;
-  const int code = wire::exchange(pd, h.host, 443, true, "DELETE", "/v1/files/" + id,
-                                  imageparts::fileHeaders(h, pd, nullptr), std::string(), 20000, resp, filter);
+  JsonDocument resp;
+  const int code = imageparts::fileCall(pd, h, "/" + nimbus::orch::plainCopy(d.id), nullptr, resp);
   if ((code >= 200 && code < 300) || code == 404) return true;
   if (code > 0 && code < 500 && code != 429) {   // refused for good (the key changed)
     hlog::logf("%s: photo upload not deleted (HTTP %d) - dropped", h.slug, code);

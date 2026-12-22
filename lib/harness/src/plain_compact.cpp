@@ -1923,8 +1923,9 @@ Status compactSlice(const CompactDeps& deps, const IdleCtx& ctx, CompactOutcome&
 namespace {
 
 // The old summary as the assistant text of one closed turn at `at`, in an arena of its own: planSlice
-// then renders it as the compaction input rules render any turn.
-Status summaryArena(const Platform& p, const tx::Digest0Ask& ask, tx::TxArena& arena) {
+// then renders it as the compaction input rules render any turn. noinline (E2-PHO2): its items are off the stack before the
+// request; an import runs inside a turn.
+__attribute__((noinline)) Status summaryArena(const Platform& p, const tx::Digest0Ask& ask, tx::TxArena& arena) {
   auto alloc = p.allocLarge ? p.allocLarge : [](size_t n) { return std::malloc(n); };
   auto release = p.freeLarge ? p.freeLarge : [](void* q) { std::free(q); };
   tx::Item a;
@@ -1974,11 +1975,17 @@ Status digest0Run(const CompactDeps& d, const tx::Digest0Ask& ask, tx::Digest0An
   rules.high = 1;
   rules.low = 0;
   rules.manual = true;
-  SlicePlan plan;
+  struct Work {   // on the heap: the request is built and sent below this
+    SlicePlan plan;
+    RungAnswer ans;
+    RungMessage m;
+  };
+  const std::unique_ptr<Work> w(new Work());
+  SlicePlan& plan = w->plan;
+  RungAnswer& ans = w->ans;
+  RungMessage& m = w->m;
   if (!(s = planSlice(arena, 0, rules, plan)).ok()) return s;
   if (!plan.thru) return Status::fail(Err::InvalidArgument, "plain::digest0Answer");
-  RungAnswer ans;
-  RungMessage m;
   m.message = plan.input;
   m.thinInput = plan.input.size();
   s = askRung(d, rung, m, ask.now ? ask.now : rules.now, ans);

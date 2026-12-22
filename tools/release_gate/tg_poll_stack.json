@@ -1165,6 +1165,7 @@
       "why": "never returns: the device restarts. The bytes it takes decide only how the panic reads, so the gate counts its own frame and stops there"
     }
   ],
+  "calls_without": [],
   "impossible_calls": [
     {
       "caller": "^esp_cache_get_alignment$",

@@ -1199,15 +1199,19 @@ after a restart.
   every home, on every head; a photo gone from the card ends its copies, at every home, when a head with a home would name
   it (on any other head they wait for that, a summary or a /clear). Deletions are one queue: each goes to its own home with that home's key; the wait
   after a failure and the bound of 64 are per home, so one that is down holds back only its own.
-- **An upload is not a model call** (lane E2-PHO2; `wire::isPhotoCopyCall`): POST and DELETE `/v1/files` are never
-  counted or refused as spend, take no re-check of a parked provider and park none. A 401, 403, 404 or 405, or the typed
+- **An upload is not a model call** (lane E2-PHO2; `fileCall` in `providers/image_parts.cpp` sends it, not
+  `wire::exchange`): POST and DELETE `/v1/files` are never counted or refused as spend, take no re-check of a parked
+  provider and park none. The short answer is read whole and parsed when the request is over: an upload runs while the
+  request is built, the deepest point of a turn on `tg_poll`'s stack. A 401, 403, 404 or 405, or the typed
   code `storage_quota_exceeded`, closes that home for uploads until its key changes, a restart, or 24 hours; a photo
   refused by itself (another 4xx) is not tried again until then either. Each home remembers its own: a turn on the other
   provider changes nothing. By status and code only, never by a message. While a home is closed its turns are inline turns
   from their open (`Turn::inlineOnly`: the owner's budget, 6 photos, and the view tool for the rest). A photo in view that
   its message cannot carry (past that budget, its upload refused) takes a place when it is viewed (`leftAtItsMessage`).
 - **The turn a restart cut** is resumed inside the boot of its chat; the device opens the photo ids around that boot too
-  (`PhotoIdsTurn`), so it names the copies it has and holds no photo it has an id for.
+  (`PhotoIdsTurn`), so it names the copies it has and holds no photo it has an id for. The resume's own state is on the
+  heap (a whole turn runs below it on `tg_poll`); with no memory for it no turn runs either: the person gets the crash
+  notice and the cut turn is closed (`bootOnStack`).
 - **How long a cache lives** (`plain::cacheLifeS`): 30 minutes on OpenAI's models with explicit cache marks (gpt-5.6 and
   later, its documented minimum), else what the marks ask for (5 minutes, or the owner's hour). One figure for the photo
   set, the renewal of ids and the frozen system part.

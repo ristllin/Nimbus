@@ -35,6 +35,10 @@ void* operator new(size_t n) {
   if (!p) throw std::bad_alloc();
   return p;
 }
+void* operator new(size_t n, const std::nothrow_t&) noexcept {
+  using namespace engine_tests::alloc_hook;
+  return refuseNothrow(n) || refuse(n) ? nullptr : std::malloc(n ? n : 1);
+}
 void operator delete(void* p) noexcept { std::free(p); }
 void operator delete(void* p, size_t) noexcept { std::free(p); }
 

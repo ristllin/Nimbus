@@ -1,0 +1,199 @@
+{
+  "about": "Lane E2-PHO2 (v6.2.0): what a turn does through a stored callback, and the ways a turn starts through one. The engine-2 images' line table is damaged: the analyser loses the name of a std::function inlined at its call, charged unresolved_indirect_bytes (512 B) for each of these and followed none: a photo's upload, a tool's run, and every turn but a new message's. The rows name what each one holds; the paths keep each under the floor.",
+  "calls_without": [
+    {
+      "caller": "^agent::\\(anonymous namespace\\)::TlsTransport::exec\\(",
+      "callee": "^agent::\\(anonymous namespace\\)::TlsTransport::execCore\\(",
+      "without": "JsonDeserializer<.*BlockingClientReader",
+      "why": "transport_tls.cpp: exec passes no document (execCore(req, &out, nullptr, nullptr, err)), and readBody returns with the whole body before the streaming parse when there is none; only execJson parses off the socket"
+    },
+    {
+      "caller": "^agent::plain::\\(anonymous namespace\\)::askRung\\(",
+      "callee": "^agent::plain::runExchange\\(",
+      "along": "^agent::plain::(plan::|\\(anonymous namespace\\)::|resolveRoute|preflight)",
+      "without": "PhotoBytes&\\)( const)?$|PhotoBytes&\\)>::operator\\(\\)|_Function_handler<nimbus::orch::tx::Status \\(.*PhotoBytes&\\)",
+      "why": "plain_compact.cpp askRung builds the summarizer's RenderInput with no photo callback (its input is text), and the planner asks for a photo only through that callback"
+    },
+    {
+      "caller": "^agent::plain::runRoutine\\(",
+      "callee": "^agent::plain::PlainEngine::boot\\(",
+      "without": "installResume\\(",
+      "why": "plain_unattended.cpp Fire: a fire's engine has hooks of its own and no resume among them (installResume is called by ChatBinding alone): a cut fire starts anew"
+    },
+    {
+      "caller": "^agent::plain::\\(anonymous namespace\\)::bootOnStack\\(",
+      "callee": "^agent::plain::\\(anonymous namespace\\)::(bootWith|BootResume::run)\\(",
+      "along": "^agent::plain::\\(anonymous namespace\\)::BootResume::run\\(",
+      "without": "TurnInput const&, agent::plain::TurnOutcome&\\), agent::plain::ChatBinding::resumeDeps",
+      "why": "plain_resume.cpp bootOnStack makes its BootResume with mayRun false: a cut turn becomes the notice before act, and no turn runs"
+    }
+  ],
+  "indirect": [
+    {
+      "in": "std::_Function_handler<nimbus::orch::tx::Status \\(.*PhotoBytes&\\), (nimbus::orch::tx::Status \\(\\*\\)\\(|agent::plain::\\(anonymous namespace\\)::photoRule\\()",
+      "targets": [
+        "^agent::orchestrator::\\(anonymous namespace\\)::photo(Inline)?For\\("
+      ],
+      "why": "wire.h PhotoFn: orchestrator_plain.cpp sets ChatBindingDeps::photo and photoInline to photoFor and photoInlineFor, once, and nothing else; plain_route.cpp's photoRule wraps that one (own.photo), never itself"
+    },
+    {
+      "in": "TurnPhotoIds::(tryUpload|fromCard|goneHere|earlier|arriving)",
+      "targets": [
+        "^agent::orchestrator::\\(anonymous namespace\\)::(uploadOne|readEarlier|goneEarlier|dropEarlier)\\("
+      ],
+      "why": "image_parts.cpp TurnPhotoIds calls the upload function and the three Io functions it is given; orchestrator_plain.cpp (earlierById, photoFor) gives it these"
+    },
+    {
+      "in": "^agent::plain::answerWaiting\\(",
+      "targets": [
+        "^std::_Function_handler<agent::plain::WaitingAnswer \\(.*answerKeptMessages\\(\\).*>::_M_invoke\\("
+      ],
+      "why": "orchestrator_plain.cpp answerKeptMessages: WaitingDrainFns::answer runs answerKept, a whole turn"
+    },
+    {
+      "in": "^agent::plain::PlainEngine::boot\\(",
+      "targets": [
+        "^std::_Function_handler<nimbus::orch::tx::Status \\(agent::plain::BootCtx const&\\).*installResume\\(.*>::_M_invoke\\("
+      ],
+      "why": "plain_engine.cpp boot runs the one hook of HookSlot::Resume, installResume's"
+    },
+    {
+      "in": "^agent::plain::\\(anonymous namespace\\)::BootResume::run\\(",
+      "targets": [
+        "^std::_Function_handler<nimbus::orch::tx::Status \\(agent::plain::TurnInput const&.*resumeDeps\\(\\).*>::_M_invoke\\(",
+        "^std::_Function_handler<nimbus::orch::tx::Status \\(agent::plain::TurnCtx&\\).*resumeDeps\\(\\).*>::_M_invoke\\("
+      ],
+      "why": "plain_resume.cpp BootResume::run (context and resume are inlined in it): ResumeDeps' context and runTurn, from ChatBinding::resumeDeps"
+    },
+    {
+      "in": "^agent::plain::\\(anonymous namespace\\)::BootResume::(sendStored|notice)\\(",
+      "targets": [
+        "^std::_Function_handler<nimbus::orch::tx::Status \\(agent::plain::DeliverInput const&.*resumeDeps\\(\\).*>::_M_invoke\\("
+      ],
+      "why": "plain_resume.cpp: ResumeDeps' deliver, from ChatBinding::resumeDeps"
+    },
+    {
+      "in": "^agent::plain::deliverReports\\(",
+      "targets": [
+        "^agent::orchestrator::\\(anonymous namespace\\)::reportTurnIn\\("
+      ],
+      "why": "orchestrator_plain.cpp pumpJobs gives it reportTurnIn, a whole turn"
+    },
+    {
+      "in": "^agent::loops::checkDue\\(",
+      "targets": [
+        "^std::_Function_handler<nimbus::orch::FireOutcome \\(nimbus::orch::LoopFireRequest const&\\).*orchestratorBegin\\(\\).*>::_M_invoke\\("
+      ],
+      "why": "loops_subsystem.cpp checkDue: the fire handler main.cpp sets (orchestratorBegin), injectScheduledTurn"
+    },
+    {
+      "in": "^nimbus::orch::schedule::fire\\(|^std::_Function_handler<nimbus::orch::FireOutcome \\(\\), nimbus::orch::schedule::fire\\(",
+      "targets": [
+        "^std::_Function_handler<nimbus::orch::FireOutcome \\(nimbus::orch::schedule::ChatFire const&\\).*bindChatTurns\\(.*>::_M_invoke\\(",
+        "^std::_Function_handler<nimbus::orch::tx::Status \\(agent::plain::RoutineFire const&.*fireBindingFor\\(.*>::_M_invoke\\("
+      ],
+      "why": "schedule_fire.cpp fire: FireBinding::inChat (bindChatTurns, a wake-up's or a reminder's turn in its chat) or FireBinding::run (fireBindingFor, runRoutine)"
+    },
+    {
+      "in": "^agent::plain::\\(anonymous namespace\\)::TurnRun::runCall\\(",
+      "targets": [
+        "^std::_Function_handler<agent::plain::ToolOutput \\(agent::plain::ToolCall const&, agent::plain::TurnCtx const&\\).*agent::plain::ChatBinding::.*>::_M_invoke\\("
+      ],
+      "why": "plain_engine.cpp runCall: EngineDeps::dispatch, ChatBinding's (a chat's and a routine's)"
+    },
+    {
+      "in": "^agent::plain::ChatBinding::dispatchCall\\(",
+      "targets": [
+        "^std::_Function_handler<bool \\(agent::plain::ToolCall const&, agent::plain::TurnCtx const&, agent::plain::ToolOutput&\\).*bindTurnTools\\(.*>::_M_invoke\\("
+      ],
+      "why": "chat_binding.h dispatchCall: ChatBindingDeps::tools, orchestrator_plain.cpp bindTurnTools' lambda (search, view, files, connectors)"
+    },
+    {
+      "in": "^agent::providers::photoFileId\\(",
+      "targets": [
+        "^std::_Function_handler<int \\(nimbus::orch::TurnImages&\\).*TurnPhotoIds::arriving\\(.*>::_M_invoke\\("
+      ],
+      "why": "image_parts.cpp photoFileId: the upload TurnPhotoIds::arriving wraps (uploadOne)"
+    },
+    {
+      "in": "^nimbus::orch::tx::\\(anonymous namespace\\)::Run::(planDigest0|askDigest0)\\(",
+      "targets": [
+        "^std::_Function_handler<nimbus::orch::tx::Status \\(nimbus::orch::tx::Digest0Ask const&.*digest0Asker\\(.*>::_M_invoke\\("
+      ],
+      "why": "orch_tx_migrate.cpp: MigrateDeps::digest0, plain_compact.cpp digest0Asker: the import of an earlier engine's conversation asks the summarizer once, inside the turn that found it"
+    }
+  ],
+  "paths": [
+    {
+      "name": "engine 2: a photo's upload inside a turn",
+      "engine": 2,
+      "through": [
+        "^agent::providers::imageparts::antUploadImages\\("
+      ],
+      "_why": "the deepest thing a turn does: the photo callback runs while the request is built, and uploads"
+    },
+    {
+      "name": "engine 2: the turn a restart cut",
+      "engine": 2,
+      "through": [
+        "^agent::plain::ChatBinding::resumeTurn\\("
+      ],
+      "_why": "run inside the boot of its chat, from any pass that opens the chat (a kept message, a wake-up, a report)"
+    },
+    {
+      "name": "engine 2: a kept message's turn",
+      "engine": 2,
+      "through": [
+        "^agent::orchestrator::\\(anonymous namespace\\)::answerKept\\("
+      ],
+      "_why": "pollJobs answers what waited"
+    },
+    {
+      "name": "engine 2: a wake-up's turn in its chat",
+      "engine": 2,
+      "through": [
+        "^std::_Function_handler<nimbus::orch::FireOutcome \\(nimbus::orch::schedule::ChatFire const&\\), .*bindChatTurns\\(.*::_M_invoke"
+      ],
+      "_why": "the loops tick, fireEntry, schedule::fire"
+    },
+    {
+      "name": "engine 2: a sub-agent's report turn",
+      "engine": 2,
+      "through": [
+        "^agent::orchestrator::\\(anonymous namespace\\)::reportTurnIn\\("
+      ],
+      "_why": "pollJobs, pumpJobs, deliverReports"
+    },
+    {
+      "name": "engine 2: a routine's own turn",
+      "engine": 2,
+      "through": [
+        "^agent::plain::runRoutine\\("
+      ],
+      "_why": "the loops tick, fireEntry, schedule::fire, a turn on an engine of its own"
+    },
+    {
+      "name": "engine 2: a tool's run",
+      "engine": 2,
+      "through": [
+        "^agent::plain::\\(anonymous namespace\\)::TurnRun::runCall\\("
+      ],
+      "_why": "every tool of a turn"
+    },
+    {
+      "name": "engine 2: the import's one summary",
+      "engine": 2,
+      "through": [
+        "^agent::plain::digest0Answer\\("
+      ],
+      "_why": "a chat's first turn after the update from the earlier engine"
+    }
+  ],
+  "impossible_cycles": [
+    {
+      "caller": "^nimbus::orch::HttpAnswer::feed\\(",
+      "callee": "^std::_Function_handler<void \\(char const\\*, unsigned int\\), agent::provider_verify::runDiscoveryRequest\\(",
+      "why": "provider_verify.cpp runDiscoveryRequest: the socket's sink feeds the answer, and the answer's own callback is the other lambda (discovery::feed), never the sink"
+    }
+  ]
+}

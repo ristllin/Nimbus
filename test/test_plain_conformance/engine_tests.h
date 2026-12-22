@@ -1258,6 +1258,19 @@ inline void armSize(size_t bytes) {
   minBytes = bytes;
 }
 inline void disarm() { armed = false; }
+// E2-PHO2: the `new (std::nothrow)` objects of at least lo and at most hi bytes answer null while hi is set (the objects
+// this lane took off the stack are made so); how many did.
+inline size_t nothrowLo = 0, nothrowHi = 0;
+inline int nothrowRefused = 0;
+inline bool refuseNothrow(size_t n) {
+  if (!nothrowHi || n < nothrowLo || n > nothrowHi) return false;
+  ++nothrowRefused;
+  return true;
+}
+struct RefuseNothrow {
+  RefuseNothrow(size_t lo, size_t hi) { nothrowLo = lo, nothrowHi = hi, nothrowRefused = 0; }
+  ~RefuseNothrow() { nothrowHi = 0; }
+};
 inline bool refuse(size_t n) {
   if (!armed || paused) return false;
   const long i = count++;

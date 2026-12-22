@@ -8,6 +8,8 @@
 #include "nimbus/harness/plain/resume.h"
 
 #include <algorithm>
+#include <memory>
+#include <new>
 
 #include "nimbus/harness/plain/deliver.h"
 #include "nimbus/harness/plain/rails.h"
@@ -33,7 +35,8 @@ constexpr char kCauseNotice[] = "resume:notice";
 
 class BootResume {
  public:
-  BootResume(const ResumeDeps& d, tx::HeadState& head) : d_(d), head_(head) {}
+  // `mayRun` false: there is no memory for a turn (installResume), so a cut turn ends with the crash notice.
+  BootResume(const ResumeDeps& d, tx::HeadState& head, bool mayRun) : d_(d), head_(head), mayRun_(mayRun) {}
 
   Status run(ResumeReport& rep) {
     intents::OpenTurn open;
@@ -45,6 +48,7 @@ class BootResume {
     rep.turn = open.turn;
     rep.action = intents::bootAction(open, made_, kMaxAutoResumes,
                                      open.state != intents::TurnState::AnswerStored || wholeAnswer(open));
+    if (rep.action == BootAction::Resume && !mayRun_) rep.action = open.person ? BootAction::Notice : BootAction::Close;
     if (rep.action != BootAction::None && !(st = context(open)).ok()) return st;   // before anything is counted
     if (rep.action == BootAction::SendStored || rep.action == BootAction::Resume) {
       rep.counted = count(open.turn, static_cast<uint8_t>(made_ + 1));
@@ -65,8 +69,10 @@ class BootResume {
   tx::HeadState& head_;
   TurnCtx ctx_;
   tx::Item item_;          // the item being stored, and one read back
+  TurnInput in_;           // the resumed turn's
   uint8_t made_ = 0;       // resumes and boot sends already made for the newest turn
   bool roomy_ = true;      // the arena has room for the boot's own items
+  const bool mayRun_;
 
   uint64_t now() const { return d_.now ? d_.now() : 0; }
   uint64_t nextQ() const { return std::max({head_.nextQ, d_.arena->lastQ() + 1, d_.log->lastQ() + 1}); }
@@ -222,7 +228,7 @@ class BootResume {
     return Status::success();
   }
 
-  Status sendStored(const intents::OpenTurn& open, std::string& sentText) {
+  __attribute__((noinline)) Status sendStored(const intents::OpenTurn& open, std::string& sentText) {   // off run's frame
     if (!readAt(open.answerQ)) return Status::fail(Err::NotFound, "plain::resume.answer");
     std::string text = item_.x;   // a long reply: its whole text from the bulk file (RB-H81)
     if (!item_.handle.empty() && !d_.log->readBulk(item_.handle, 0, tx::kBulkMaxBytes, text).ok())
@@ -249,7 +255,7 @@ class BootResume {
 
   // The plain crash notice (the released engine's own words), as the one status line. A notice
   // the channel refused leaves the turn open: a later boot sends it.
-  Status notice(const intents::OpenTurn& open, std::string& sentText) {
+  __attribute__((noinline)) Status notice(const intents::OpenTurn& open, std::string& sentText) {
     nimbus::orch::TurnJournal j;
     j.chat = ctx_.chatId;
     j.kind = "message";
@@ -275,7 +281,7 @@ class BootResume {
 
   // The one automatic resume: the engine's own turn, from everything stored.
   Status resume(const intents::OpenTurn& open, TurnOutcome& outcome) {
-    TurnInput in;
+    TurnInput& in = in_;
     in.ctx = ctx_;
     in.memberLines = in.neutralSwitch = d_.memberLines;
     if (readAt(open.userQ)) {
@@ -286,6 +292,25 @@ class BootResume {
   }
 };
 
+struct Boot {
+  ResumeReport rep;
+  BootResume run;
+  Boot(const ResumeDeps& d, tx::HeadState& head, bool mayRun) : run(d, head, mayRun) {}
+};
+
+Status bootWith(const ResumeDeps& deps, Boot& b) {
+  b.rep.status = b.run.run(b.rep);
+  if (deps.done) deps.done(b.rep);
+  return b.rep.status;
+}
+
+// No memory for it on the heap: none for a turn either. The person gets the crash notice and the turn is closed; a stored
+// answer still goes out.
+__attribute__((noinline)) Status bootOnStack(const ResumeDeps& deps, tx::HeadState& head) {
+  Boot b(deps, head, false);
+  return bootWith(deps, b);
+}
+
 }  // namespace
 
 Status installResume(PlainHooks& hooks, const ResumeDeps& deps) {
@@ -294,10 +319,9 @@ Status installResume(PlainHooks& hooks, const ResumeDeps& deps) {
   return hooks.bootResume(HookSlot::Resume, [deps](const BootCtx&) {
     tx::HeadState* head = deps.head();
     if (!head) return Status::fail(Err::InvalidArgument, "plain::resume.head");
-    ResumeReport rep;
-    rep.status = BootResume(deps, *head).run(rep);
-    if (deps.done) deps.done(rep);
-    return rep.status;
+    // On the heap (E2-PHO2): a whole turn runs below this, on the Telegram poll task's stack.
+    const std::unique_ptr<Boot> b(new (std::nothrow) Boot(deps, *head, true));
+    return b ? bootWith(deps, *b) : bootOnStack(deps, *head);
   });
 }
 

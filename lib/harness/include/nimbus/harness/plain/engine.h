@@ -3,6 +3,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <new>
 #include <type_traits>
 #include <vector>
 
@@ -260,10 +261,18 @@ struct EngineDeps {
   std::function<bool(const std::string& provider)> accountCheckDue;
 };
 
+// `t` as a new one, its memory given back, in its own place: no second one on the stack under a turn (E2-PHO2).
+template <class T>
+void renew(T& t) {
+  t.~T();
+  new (&t) T();   // noexcept: TurnInput's and TurnOutcome's own
+}
+
 // What a turn starts from. A person's message (Owner, Console) is stored as a u item before
 // any model call; a Routine, AgentResult or Notice text as one device note of its class; a
 // Resume carries no text (the message is already stored).
 struct TurnInput {
+  TurnInput() noexcept;          // out of line (plain_engine.cpp): the image holds it once
   TurnCtx ctx;                   // turn 0: the next turn number
   std::string text;
   std::vector<nimbus::orch::tx::Part> parts;
@@ -305,6 +314,7 @@ struct FirstRequest {
 };
 
 struct TurnOutcome {
+  TurnOutcome() noexcept;        // out of line, as TurnInput's
   bool delivered = false;        // the model's text went out
   std::string text;              // what was delivered (the model's text, unchanged)
   uint16_t rounds = 0;           // requests that returned an answer

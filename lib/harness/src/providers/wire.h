@@ -363,18 +363,6 @@ struct CancelMeterOnExit {
   }
 };
 
-// Lane E2-PHO2: a photo copy's upload or deletion (POST or DELETE /v1/files) is no model call: free, so never counted or
-// refused as spend, and its refusal says nothing about the account's chat: a key with no right to files answers 401 there
-// and must not hold the head. Engine 1's image keeps what it did.
-inline bool isPhotoCopyCall(const char* method, const std::string& path) {
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  return *method != 'G' && path.find("/v1/files") != std::string::npos;
-#else
-  (void)method, (void)path;
-  return false;
-#endif
-}
-
 // One provider REST exchange through the transport: complete request in, HTTP
 // status out, response body filter-parsed into `doc` (the same bounded-memory
 // ArduinoJson filter reads the pre-split adapters did from the socket - now
@@ -401,9 +389,8 @@ inline int exchange(const ProviderDeps& pd, const char* host, uint16_t port, boo
   // run away). Ahead of the bench's scripted answer below, so a fake provider is
   // refused too. Lane QW4: a cancel stops spend, so it always goes out (cancelRequestOf).
   const CancelOf cancel = cancelRequestOf(method, path, body);
-  const bool photoCopy = isPhotoCopyCall(method, path);
   const bool paidRequest = std::strcmp(method, "GET") != 0 && std::strcmp(method, "DELETE") != 0 &&
-                           cancel.kind == CancelKind::None && !photoCopy;
+                           cancel.kind == CancelKind::None;
   if (paidRequest && !nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::Wire)) {
     lastExchange().spendFrozen = true;
     hlog::logf("provider: %s%s refused - %s", host, path.c_str(), nimbus::orch::kSpendFrozenError);
@@ -474,7 +461,7 @@ inline int exchange(const ProviderDeps& pd, const char* host, uint16_t port, boo
       meterUnanswered(pd, host, req, pd.monoMs ? pd.monoMs() - sentAt : 0);
     lastExchange().allocFailed = terr.find("alloc failed") != std::string::npos;
     const bool resend = sends == 0 && viaRouter && status >= 400 && terr.empty() && prepareRouterResend(pd, req, doc);
-    if (!photoCopy) noteParkRefusal(pd, host, req.path, status, doc, resend);
+    noteParkRefusal(pd, host, req.path, status, doc, resend);
     if (!resend) break;
     doc.clear();
   }

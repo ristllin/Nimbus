@@ -348,6 +348,46 @@ def test_a_rule_resolves_an_indirect_call_and_a_terminal_stops_the_walk():
     assert model(funcs, cfg).through([1])[0] == 60
 
 
+def test_a_shared_function_is_counted_without_the_call_its_caller_rules_out():
+    # The transport's exec and execJson share one core; only execJson's parses (lane E2-PHO2).
+    funcs = {
+        1: fn(1, 4, "root", 10),
+        2: fn(2, 4, "exec", 20),
+        3: fn(3, 4, "execJson", 5),
+        4: fn(4, 4, "core", 100),
+        5: fn(5, 4, "parse", 500),
+        6: fn(6, 4, "read", 50),
+    }
+    funcs[1].calls = [(10, 2)]
+    funcs[2].calls = [(11, 4)]
+    funcs[3].calls = [(12, 4)]
+    funcs[4].calls = [(13, 5), (14, 6)]
+    row = {"caller": "^exec$", "callee": "^core$", "without": "^parse$", "why": "t"}
+    assert model(funcs, config()).through([1])[0] == 630
+    m = model(funcs, config(calls_without=[row]))
+    assert m.through([1])[0] == 180 and not st.stale_rows(m)
+    funcs[1].calls.append((15, 3))  # the other caller still pays for it
+    assert model(funcs, config(calls_without=[row])).through([1])[0] == 10 + 5 + 600
+
+
+def test_a_call_ruled_out_deeper_down_is_left_out_along_the_way():
+    # The summarizer's request has no photo callback; the head's, through the same functions, has one.
+    funcs = {
+        i: fn(i, 4, n, b)
+        for i, n, b in ((1, "root", 1), (2, "fold", 2), (3, "head", 3), (4, "send", 10), (5, "plan", 20))
+    }
+    funcs[6] = fn(6, 4, "photo", 1000)
+    funcs[1].calls = [(10, 2), (11, 3)]
+    funcs[2].calls = [(12, 4)]
+    funcs[3].calls = [(13, 4)]
+    funcs[4].calls = [(14, 5)]
+    funcs[5].indirect = [(15, None)]
+    row = {"caller": "^fold$", "callee": "^send$", "along": "^plan$", "without": "^photo$", "why": "t"}
+    cfg = config(calls_without=[row], indirect=[{"in": "^plan", "targets": ["^photo$"], "why": "t"}])
+    m = model(funcs, cfg)
+    assert m.below[2] == 32 and m.below[3] == 1033 and not st.stale_rows(m)
+
+
 def test_a_dynamic_frame_needs_a_bound():
     funcs = {1: fn(1, 4, "root", 10), 2: fn(2, 4, "vla", 20)}
     funcs[1].calls = [(10, 2)]
@@ -461,13 +501,14 @@ def test_every_config_row_says_why_and_compiles():
         "recursion",
         "impossible_cycles",
         "impossible_calls",
+        "calls_without",
         "dynamic_frames",
         "terminal",
         "hierarchies",
     ):
         for row in cfg.get(section, []):
             assert row.get("why"), f"{section} row without why: {row}"
-            for key in ("in", "at", "function", "caller", "callee"):
+            for key in ("in", "at", "function", "caller", "callee", "without", "along"):
                 if key in row:
                     re.compile(row[key])
     assert len(cfg["paths"]) >= 12

@@ -729,14 +729,15 @@ class ChatBinding {
   // One message through the loop: a person's, or a sub-agent's report (msg.trigger AgentResult,
   // lane E2-P-SUB). The breaker admits every person's message (it holds back only turns no person
   // started: a report it holds is Busy with nothing stored); the spend is recorded after.
-  Status turn(const ChatMessage& msg, TurnOutcome& out) {
+  Status turn(const ChatMessage& msg, TurnOutcome& out) {   // `out`: the caller's, or freshOutcome()
     namespace tx = nimbus::orch::tx;
     if (!engine_ || moved_) return Status::fail(tx::Err::InvalidArgument, "plain::ChatBinding::turn.before-boot");
     if (busy_) return Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.busy");
     // Review of wave 2: a wake-up's or reminder's turn (Routine) is no person's either: the breaker counts and holds it.
     const bool person = msg.trigger != Trigger::AgentResult && msg.trigger != Trigger::Routine;
     if (reportedBefore(msg)) return Status::success();   // E2-REP6: its turn ran before a restart
-    TurnInput in;
+    TurnInput& in = in_;
+    renew(in);
     // E2-PARK1: a held head's message starts on its fall-back; with none open now, nothing is stored or sent.
     if (msg.standIn && !standInFor(msg, in)) return Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.held");
     const uint32_t now = d_.platform->nowMs();
@@ -785,6 +786,13 @@ class ChatBinding {
     }
     turnDone(msg, out, person);
     return st.err == tx::Err::Busy ? Status::fail(tx::Err::Io, st.where) : st;   // Busy: nothing was stored
+  }
+  // The binding's own outcome, empty, for the next turn (E2-PHO2). It and the input live in the binding, which is on the
+  // heap (PSRAM on the device): the turn does not lie on top of them on the poll task's stack, and no allocation of theirs
+  // can be refused at its start. While a turn runs it is left alone (empty until that turn ends).
+  TurnOutcome& freshOutcome() {
+    if (!busy_) renew(out_);
+    return out_;
   }
   // E2-NTC1: the owed notices (owes()), each on its own, in row order: appended with their rows when the stored
   // conversation is loaded, else carried as this turn's notes after the message. Once one is carried every later one
@@ -1847,6 +1855,8 @@ class ChatBinding {
   std::string lastGood_;   // G30: the last router selector that answered this chat
   bool background_ = false;   // E2-Z17 G31: the running turn is a routine or a wake-up (its effort is low)
   nimbus::orch::truth::State truthState_;   // the truth check's state when the host keeps none (G35)
+  TurnInput in_;             // the turn in flight's, kept until the next one (freshOutcome)
+  TurnOutcome out_;
   ResumeReport resume_;      // the last boot's crash resume (E2-FIX12)
   bool resumeRan_ = false;   // the seam ran in the last boot (the chat was loaded first)
 };

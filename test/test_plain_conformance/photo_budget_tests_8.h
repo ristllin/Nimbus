@@ -954,6 +954,63 @@ inline void test_a_restart_inside_a_turn_loses_no_copy_it_made() {
   }
 }
 
+// ---- the objects taken off the stack, with no memory for them -----------------------------------------------------------------------------
+// The turn a restart cut: there is no memory to run it, so the person hears of the cut and the turn is closed; the chat
+// is open and answers the next message with the cut one in view. Nothing is lost and nothing runs twice.
+inline void test_a_resume_with_no_memory_tells_the_person() {
+  Chat c(Opts{Wire::OpenAIId});
+  plain::TurnOutcome out;
+  TXB_OK(c.turn("first", out));
+  c.b->advance(60);
+  c.b->killAtDispatch = (long)c.b->dispatches;
+  (void)c.turnWith("the cut one", out, c.album(1), {sp::call("clock_now"), sp::say("resumed"), sp::say("ok")});
+  TEST_ASSERT_TRUE_MESSAGE(c.b->killed, "the cut came where the case says");
+  const size_t from = c.b->model.requests().size(), told = c.b->sent.size();
+  {
+    engine_tests::alloc_hook::RefuseNothrow none(1000, 100000);
+    TXB_OK(c.b->restartAfterCut());
+    TEST_ASSERT_EQUAL_MESSAGE(1, engine_tests::alloc_hook::nothrowRefused, "the resume asked for its memory once");
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(from, c.b->model.requests().size(), "no turn ran");
+  TEST_ASSERT_EQUAL_MESSAGE(told + 1, c.b->sent.size(), "the person hears one line");
+  TEST_ASSERT_TRUE_MESSAGE(has(c.b->sent.back().text, "restarted"), c.b->sent.back().text.c_str());
+  TXB_OK(c.b->restartAfterCut());
+  TEST_ASSERT_EQUAL_MESSAGE(told + 1, c.b->sent.size(), "a second boot says it again");
+  TXB_OK(c.turn("and now?", out));
+  TEST_ASSERT_TRUE(out.delivered);
+  TEST_ASSERT_TRUE_MESSAGE(has(c.last(), "the cut one"), "the cut message is in the conversation");
+}
+// An upload and a deletion: as with no answer from the provider. The photo goes with its message as bytes and is uploaded
+// at a later turn; the deletion stays queued.
+inline void test_a_file_call_with_no_memory_waits() {
+  for (Wire w : {Wire::AnthropicId, Wire::OpenAIId}) {
+    Chat c(Opts{w});
+    FilesApi api(c);
+    plain::TurnOutcome out;
+    {
+      engine_tests::alloc_hook::RefuseNothrow none(sizeof(agent::HttpRequest), sizeof(agent::HttpRequest));
+      TXB_OK(c.turn("look", out, c.album(1)));
+      TEST_ASSERT_TRUE_MESSAGE(engine_tests::alloc_hook::nothrowRefused > 0, "the upload asked for its memory");
+    }
+    TEST_ASSERT_TRUE(out.delivered);
+    TEST_ASSERT_EQUAL(0, c.uploads);
+    expectForm(c, c.last(), 0, Form::Pixels, "the turn with no memory for the upload");
+    c.b->advance(60);
+    TXB_OK(c.turn("and now?", out));
+    expectForm(c, c.last(), 0, Form::Id, "the next turn");
+    (void)pv::dropChatPhotoCopies(c.b->chatKey, {}, c.b->ms, c.b->epoch);
+    TEST_ASSERT_EQUAL(1, (int)pv::pendingUploadDeletes());
+    const pv::ProviderDeps pd = api.deps();
+    {
+      engine_tests::alloc_hook::RefuseNothrow none(sizeof(agent::HttpRequest), sizeof(agent::HttpRequest));
+      TEST_ASSERT_FALSE(pv::uploadDeleteStep(pd, c.b->ms));
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)pv::pendingUploadDeletes(), "a deletion was lost");
+    api.drain();
+    TEST_ASSERT_EQUAL(0, api.copiesOf(refOf(0)));
+  }
+}
+
 // ---- any history -----------------------------------------------------------------------------------------------------------------------------
 // Random runs over both homes and an inline head: albums, pauses, restarts, new bindings, changed keys, refused uploads,
 // deleted photos. In every request each id lives at the home the request goes to; at the end a /clear leaves no copy at any
@@ -1048,6 +1105,8 @@ inline void run8() {
   RUN_TEST(test_a_fall_back_inside_a_turn_names_no_id_and_keeps_them);
   RUN_TEST(test_a_restart_inside_a_turn_loses_no_copy_it_made);
   RUN_TEST(test_a_resumed_turn_names_the_copies_it_has);
+  RUN_TEST(test_a_resume_with_no_memory_tells_the_person);
+  RUN_TEST(test_a_file_call_with_no_memory_waits);
   RUN_TEST(test_no_history_names_an_id_away_from_its_home);
 }
 

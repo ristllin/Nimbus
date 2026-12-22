@@ -22,6 +22,14 @@ How it measures (coverage/STACK-2026-11.md has the full method):
   (the web server, Bluetooth, the relay task...) is listed in the config and never taken
   as an indirect target. An indirect site nothing resolves is charged
   `unresolved_indirect_bytes`.
+- A shared function whose caller rules one of its calls out (the transport's core parses
+  nothing for exec, which passes it no document) is followed as a copy without that call
+  (config `calls_without`, with why).
+- Known gap (lane E2-PHO2, 22 Dec 2026): the engine-2 images' line table is damaged, and at
+  about 130 of our own std::function calls the inline chain is lost, so they count as
+  unresolved. The callbacks that start a turn, run a tool, upload a photo or ask the
+  summarizer are named in tg_poll_stack.d/E2-PHO2.json; a new one of that weight needs a row.
+  The others, with what hangs behind each: coverage/STACK-2026-12-CALLBACKS.md.
 - Decode: objdump decodes each function linearly and loses step after the alignment
   padding that may follow an unconditional jump. Every stretch whose real entry (a
   branch target of reachable code, or a landing pad from the exception tables) it did
@@ -1445,6 +1453,29 @@ class Model:
                 return True
         return False
 
+    def copy_without(self, a: int, callee: int) -> "int | None":
+        """The copy of `callee` a config calls_without row names for this caller: a shared function whose
+        caller passes what rules one of its calls out (exec passes no document, so nothing is parsed under
+        it). `along` (optional): the functions under it that are copied too, down to the one that calls."""
+        name = plain(self.funcs[callee].dname)
+        for i, r in enumerate(self.cfg.get("calls_without", [])):
+            ctx = f"without {i}"
+            if self.ctx_class.get(a) == ctx and "along" in r:
+                named = re.search(r["along"], name)
+            else:
+                named = re.search(r["caller"], plain(self.funcs[a].dname)) and re.search(r["callee"], name)
+            if named:
+                return self.bound_copy(callee, ctx)
+        return None
+
+    def left_out(self, a: int, callee: int) -> bool:
+        """A call such a copy never makes (the row's `without`)."""
+        for i, r in enumerate(self.cfg.get("calls_without", [])):
+            if self.ctx_class.get(a) == f"without {i}" and re.search(r["without"], plain(self.funcs[callee].dname)):
+                self.hits["without|" + r["caller"] + "|" + r["without"]] += 1
+                return True
+        return False
+
     def _walk(self, todo: list) -> None:
         terminal = [re.compile(r["function"]) for r in self.cfg.get("terminal", [])]
         while todo:
@@ -1465,8 +1496,8 @@ class Model:
         for site, t in f.calls:
             if t not in self.funcs:
                 self.unresolved[a].append(site)
-            elif not self.impossible_call(f, t):
-                t = self.with_receiver(a, f, site, t)
+            elif not self.impossible_call(f, t) and not self.left_out(a, t):
+                t = self.copy_without(a, t) or self.with_receiver(a, f, site, t)
                 self.edges[a].append((site, t))
                 out.append(t)
         return out
@@ -1480,7 +1511,10 @@ class Model:
                 self.unresolved[a].append(site)
                 continue
             for t in targets:
+                if self.left_out(a, t):
+                    continue
                 t = self.bound_copy(t, "stdout") if self.stdout_binding(a, self.funcs[t]) else t
+                t = self.copy_without(a, t) or t
                 self.edge_set.add((site, t))
                 self.edges[a].append((site, t))
                 out.append(t)
@@ -1789,6 +1823,7 @@ STALE_CHECKS = (  # config section, the hit key of a row, what an unused row mea
     ("hierarchies", lambda r: "hierarchy|" + r["names"][0], "hierarchy row (no virtual call site names it)"),
     ("not_on_tg_poll", lambda r: "elsewhere|" + r["function"], "not-on-tg_poll row (never an indirect target)"),
     ("impossible_calls", lambda r: "impossible-call|" + r["caller"] + "|" + r["callee"], "impossible-call row"),
+    ("calls_without", lambda r: "without|" + r["caller"] + "|" + r["without"], "calls-without row (no such call)"),
     ("terminal", lambda r: "terminal|" + r["function"], "terminal row (not reachable on tg_poll)"),
     ("dynamic_frames", lambda r: "dynamic|" + r["function"], "dynamic-frame row (no such function on tg_poll)"),
 )

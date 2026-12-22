@@ -906,6 +906,32 @@ void test_a_refused_allocation_is_a_status_and_the_next_call_finishes() {
   }
 }
 
+// E2-PHO2: the asker's own work is on the heap. Refused at any allocation it is a status and no answer: the import counts the
+// try, or carries the old summary (the two tests above), and nothing escapes into the turn that found the import.
+void test_an_ask_with_no_memory_is_a_status() {
+  Driver drv;
+  const tx::Digest0Fn ask = plain::digest0Asker(drv.deps());
+  tx::Digest0Ask q;
+  q.summary = "- likes tea";
+  q.at = q.now = 1794916800ULL;
+  long total = 0;
+  int refused = 0;
+  for (long k = -1; k < total || k < 0; ++k) {
+    drv.model.push(sp::say(kGood));
+    tx::Digest0Answer a;
+    gAllocs = 0;
+    gRefuseAt = k < 0 ? 1L << 40 : k;
+    const tx::Status st = ask(q, a);
+    if (k < 0) total = gAllocs;
+    gRefuseAt = -1;
+    if (k < 0) TEST_ASSERT_TRUE_MESSAGE(st.ok(), "the ask with all its memory");
+    if (st.ok()) continue;
+    ++refused;
+    TEST_ASSERT_TRUE(a.summary.empty() && a.text.empty() && a.day.empty());
+  }
+  TEST_ASSERT_TRUE(total > 20 && refused > 10);
+}
+
 // ---- q, the dry run --------------------------------------------------------------------------
 
 void test_every_q_is_above_the_log_and_the_arena() {
@@ -1342,6 +1368,7 @@ int main(int, char**) {
   RUN_TEST(test_rows_with_no_text_or_long_text_and_the_batch_rules);
   RUN_TEST(test_a_source_out_of_order_is_refused);
   RUN_TEST(test_a_damaged_marker_is_not_trusted);
+  RUN_TEST(test_an_ask_with_no_memory_is_a_status);
   RUN_TEST(test_a_power_cut_during_every_ask_still_finishes);
   RUN_TEST(test_an_answer_that_is_no_valid_digest_is_not_taken);
   RUN_TEST(test_a_q_stored_twice_does_not_stop_a_resumed_plan);
