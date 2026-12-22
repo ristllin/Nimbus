@@ -1184,7 +1184,7 @@
     },
     {
       "caller": "^(mbedtls_ssl_read|mbedtls_ssl_write)$",
-      "callee": "^mbedtls_ssl_handshake$",
+      "callee": "^(__wrap_)?mbedtls_ssl_handshake$",
       "why": "read and write run the handshake only on a context whose handshake is not over; ssl_client.cpp start_ssl_client finishes the handshake (or fails the connect) before any read or write, and renegotiation is off"
     }
   ],

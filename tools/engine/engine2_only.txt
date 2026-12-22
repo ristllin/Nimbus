@@ -103,3 +103,6 @@ src/agent/settings_apply.cpp
 
 # E2-P-CONN1: engine 2's binding of the remote tool servers.
 src/agent/tools_plain_connectors.cpp
+
+# E2-TLS1: a TLS dial that goes on from the last session (the linker's wrap rides [engine2] engine_flags).
+src/sys/tls_resume.cpp

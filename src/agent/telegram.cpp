@@ -620,7 +620,7 @@ bool tlsConnect(WiFiClientSecure& sc) {
   sc.setHandshakeTimeout(CONNECT_TIMEOUT / 1000);   // seconds
   for (int attempt = 1; attempt <= 2; attempt++) {
     nimbus::pollwatch::beat("telegram connect");
-    if (connectHost(sc, TG_HOST, TG_PORT, (int32_t)CONNECT_TIMEOUT)) return true;
+    if (connectHost(sc, TG_HOST, TG_PORT, (int32_t)CONNECT_TIMEOUT, nimbus::tlsresume::GoOn())) return true;
     tlsClose(sc);
     if (attempt < 2) vTaskDelay(pdMS_TO_TICKS(400));
   }

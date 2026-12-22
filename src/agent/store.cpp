@@ -23,6 +23,7 @@
 #include "fs_atomic.h"                     // writeFileAtomic - the usage files (tmp + rename)
 #include "provider_gate.h"                // the daily spend notice (L19-2)
 #include "../sys/psram_static.h"           // the model store slots in PSRAM
+#include "../sys/tls_resume.h"             // forget: the TLS sessions of the trust setting before
 #include "nimbus/orch/connectors_wire.h"   // resolveHeadHost - the one head-host rule
 #include "nimbus/orch/model_catalog.h"     // the model store line format (lane F)
 #include "nimbus/orch/model_choices.h"     // effectiveModelChoices - the priceable models
@@ -524,7 +525,11 @@ bool   setOnboarded(bool v) { return putBool(AKEY_ONBOARDED, v); }
 int    tlsSlots() { int v = solide::memory::getInt(AKEY_TLS_SLOTS, 1); return v < 1 ? 1 : (v > 2 ? 2 : v); }
 bool   setTlsSlots(int v) { return putIntDef(AKEY_TLS_SLOTS, v < 1 ? 1 : (v > 2 ? 2 : v), 1); }
 bool   tlsVerify() { return solide::memory::getBool(AKEY_TLS_VERIFY, true); }  // default ON: validate provider certs
-bool   setTlsVerify(bool v) { return putBoolDef(AKEY_TLS_VERIFY, v, true); }
+bool   setTlsVerify(bool v) {
+  const bool ok = putBoolDef(AKEY_TLS_VERIFY, v, true);
+  nimbus::tlsresume::forget();   // no TLS session outlives a change of what the device trusts
+  return ok;
+}
 int    capProbe() { int v = solide::memory::getInt(AKEY_CAP_PROBE, 1); return v < 0 ? 0 : (v > 2 ? 2 : v); }
 int    fetchPolicy() { int v = solide::memory::getInt(AKEY_FETCH_POL, 1); return v < 0 ? 1 : (v > 3 ? 1 : v); }
 bool   setFetchPolicy(int v) { return putIntDef(AKEY_FETCH_POL, v < 0 ? 1 : (v > 3 ? 1 : v), 1); }

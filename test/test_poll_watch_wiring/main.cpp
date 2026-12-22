@@ -311,7 +311,7 @@ void test_long_paths_beat() {
     TEST_ASSERT_TRUE_MESSAGE(nu.compare(open + 1, beat("connect").size(), beat("connect")) == 0,
                              "a connectHost overload does not beat first");
   }
-  TEST_ASSERT_EQUAL_size_t(3, n);
+  TEST_ASSERT_EQUAL_size_t(4, n);
 }
 
 // The name lookup every connect runs is the host-tested one (nimbus/net/dns_lookup.h,

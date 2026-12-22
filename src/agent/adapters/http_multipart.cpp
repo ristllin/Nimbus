@@ -127,7 +127,7 @@ bool post(const char* host, int port, const char* path, const String& bearer,
       c.setConnectionTimeout(left);
       c.setHandshakeTimeout(std::max<uint32_t>(1, std::min<uint32_t>(12, left / 1000)));
     }
-    if (connectHost(c, host, port)) { connected = true; break; }
+    if (connectHost(c, host, port, nimbus::net::kKeepTimeout, nimbus::tlsresume::GoOn())) { connected = true; break; }
     tlsClose(c);
     if (a < 2) vTaskDelay(pdMS_TO_TICKS(400));
   }

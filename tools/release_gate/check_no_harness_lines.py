@@ -35,8 +35,9 @@ ENVS = ("esp32s3", "esp32s3-cyd", "test", "test-cyd")
 LEADS = (b"(Correction", b"(Note")
 
 # The bench's way past a provider's address (HOSTVIA, nimbus/net/test_route.h, lane E2-LAN1): a product image never
-# holds it, whatever else changes. The test images (their env names start with "test") do.
-TEST_ONLY = (b"HOSTVIA",)
+# holds it, whatever else changes. The test images (their env names start with "test") do. The same for the bench's
+# switch of the TLS sessions (TLSRESUME, src/sys/tls_resume.cpp, lane E2-TLS1).
+TEST_ONLY = (b"HOSTVIA", b"TLSRESUME")
 
 # The texts an image may still hold, by their start. Owner: the lane that deletes it, or
 # "device" for a line that states the device's own record of its own action. Empty since

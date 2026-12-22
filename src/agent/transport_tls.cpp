@@ -207,7 +207,7 @@ struct TlsIo {
   bool connect() {
     for (int a = 0; a < 3 && !expired(); a++) {
       nimbus::pollwatch::beat("provider connect");
-      const int ok = req.tls ? connectHost(tls, req.host.c_str(), req.port)
+      const int ok = req.tls ? connectHost(tls, req.host.c_str(), req.port, nimbus::net::kKeepTimeout, nimbus::tlsresume::GoOn())
                              : connectHost(plain, req.host.c_str(), req.port);
 #ifdef NIMBUS_TEST
       if (ok && req.tls) TlsPeek::log(tls, req.host.c_str());

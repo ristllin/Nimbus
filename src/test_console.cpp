@@ -24,6 +24,7 @@
 #include "agent/orchestrator.h"  // PROMPT? - dump the last composed World system prompt
 #include "agent/telegram.h"      // TGSEND - media-send smoke test
 #include "nimbus/net/test_route.h"   // HOSTVIA - a provider host by way of the bench's own server
+#include "sys/tls_resume.h"          // TLSRESUME - TLS dials that go on from the last session
 #include "sys/poll_watch.h"       // TGSTALL? - the poll task's liveness guard (lane TGSTALL)
 #include "agent/voice_reply.h"   // VOICETEXT - force the text of the next Telegram voice reply
 #include "agent/store.h"
@@ -761,6 +762,7 @@ void provFault(String arg) {
 void hostVia(String arg) {
   namespace tr = nimbus::net::testroute;
   arg.trim();
+  if (arg != "?") nimbus::tlsresume::forget();   // no TLS session goes from the bench's server to the real one, or back
   if (arg == "off") tr::clear();
   else if (arg.length() && arg != "?" && !tr::set(std::string(arg.c_str()))) {
     reply("HOSTVIA usage: HOSTVIA <host> <private address>:<port> | off | ?");
@@ -3282,6 +3284,12 @@ void dispatch(String line) {
   }
 #endif
   if (line.startsWith("HOSTVIA ")) { hostVia(line.substring(8)); return; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (line.startsWith("TLSRESUME ")) {   // lane E2-TLS1: whole and short handshakes, counted (src/sys/tls_resume.h)
+    if (!nimbus::tlsresume::command(line.substring(10))) reply("TLSRESUME usage: TLSRESUME on | off | spoil | ?");
+    return;
+  }
+#endif
   if (line.startsWith("PROVFAULT ")) {
     provFault(line.substring(10));
     return;

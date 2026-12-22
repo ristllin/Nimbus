@@ -14,6 +14,7 @@
 #include "nimbus/net/test_route.h"   // HOSTVIA: a host by way of the bench's server (lane E2-LAN1)
 #endif
 #include "poll_watch.h"              // lane TGSTALL: every connect and close is a poll-task beat
+#include "tls_resume.h"              // lane E2-TLS1: GoOn, a dial that may go on from the host's last session
 
 // agent::store::tlsVerify() - the outbound-TLS security switch. Forward-declared
 // (not #include "agent/store.h") so this sys-level header carries no dependency
@@ -229,6 +230,15 @@ inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port, int
   beforeSecureDial(c);
   return nimbus::net::connectSecure<IPAddress>(c, host, nimbus_net_detail::securePort(host, port), timeoutMs,
                                                nimbus_net_detail::SecureResolve{});
+}
+// The same, and it may go on from the last session with this host and port instead of a whole handshake (tls_resume.h
+// says who may ask for that). kKeepTimeout: the timeout the client already has.
+inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port, int32_t timeoutMs, nimbus::tlsresume::GoOn) {
+  nimbus::pollwatch::beat("connect");
+  beforeSecureDial(c);
+  const uint16_t to = nimbus_net_detail::securePort(host, port);
+  nimbus::tlsresume::mark(c, to);
+  return nimbus::net::connectSecure<IPAddress>(c, host, to, timeoutMs, nimbus_net_detail::SecureResolve{});
 }
 inline int connectHost(WiFiClient& c, const char* host, uint16_t port) {   // plain TCP
   nimbus::pollwatch::beat("connect");

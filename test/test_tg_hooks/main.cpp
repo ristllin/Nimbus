@@ -201,7 +201,7 @@ static void test_every_tls_session_closes_the_poll_socket_first() {
   // Review T5: and whatever else this task dials over TLS (a summary asked from the page, a routine that falls due): every
   // dial by name goes through connectHost, which closes the poll socket first, on this task alone and never for itself.
   const std::string net = readCode("src/sys/net_util.h");
-  TEST_ASSERT_EQUAL_size_t(2, findAll(net, "  beforeSecureDial(c);").size());
+  TEST_ASSERT_EQUAL_size_t(3, findAll(net, "  beforeSecureDial(c);").size());   // every TLS overload
   TEST_ASSERT_TRUE(bodyOf(net, "inline void beforeSecureDial(").find("agent::telegram::beforeTlsDial(c);") != std::string::npos);
   TEST_ASSERT_TRUE(c.find("if (&c != &g_pollSc && onTurnTask()) closePollSocket();") != std::string::npos);
   const std::string voice = bodyOf(c, "static bool processVoice(int slot, std::string& transcript) {");

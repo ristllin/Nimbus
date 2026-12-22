@@ -428,6 +428,39 @@ deleted), and `tools/release_gate/check_tls_sni.py` fails the release on any TLS
 outside the seam. A build between lane CRASH2 and lane SNI dialed by address with no name,
 so every CDN-fronted provider refused the handshake; no release carried it.
 
+### A connection can go on from the last one with its host (new engine)
+
+A whole TLS handshake costs the device about 0.6 seconds, most of it for the certificate and the
+key exchange. For the hosts it talks to all day the device keeps the last session and offers it at
+the next connection (a session ticket, RFC 5077, or a session id). A server that takes it goes on
+from the secret both ends share. `src/sys/tls_resume.cpp` does this around the TLS library's own
+handshake; `lib/core/include/nimbus/net/tls_sessions.h` holds the table.
+
+What such a short handshake proves: the other end holds the secret of a session this device made, since
+its last start and at most an hour ago, with a server whose certificate it checked for this host name.
+The device checks that proof before it sends anything. The rules:
+
+- **Kept only after a checked handshake.** The certificate chain was checked against the built-in
+  roots, the name was right, and the certificate came in that very connection. With "Validate provider
+  TLS certificates" off, nothing is kept and nothing is offered.
+- **Same host name and port only.** Four hosts at most.
+- **In memory only.** Nothing is written to flash, a card or a log. A restart begins with nothing.
+- **An hour at most** from the moment the certificate was checked, or less if the server says so. A
+  short handshake never makes it younger.
+- **Forgotten** when the certificate setting is changed, when the clock is set for the first time and
+  when the device joins another access point, so a ticket cannot tie two networks together.
+- **A refusal costs nothing.** A server that no longer knows the session does the whole handshake in
+  the same connection, with every check. A connection that fails or hangs on a session is tried again
+  without one. After two failures in a row that host gets whole handshakes for an hour.
+- **Only where a person waits.** Telegram, the AI providers, voice notes, speech and a turn's
+  embeddings. Updates, the price file, the cloud link, key checks, MCP servers and web pages always
+  do the whole handshake.
+
+What stays true of the whole handshake as well: neither certificate dates nor revocation are checked.
+What is different: the connections of one hour share a secret, which stays in the device's memory that
+long, next to the provider keys. `test/test_tls_resume` holds the rules; `tools/tls_resume_lab/run.sh`
+runs the same cases on the TLS library's own sources and the built-in root bundle's own code.
+
 ### Cloud relay socket always validates, never setInsecure (done)
 
 The cloud relay client (`src/net/relay_client.cpp`, see [cloud-relay.md](cloud-relay.md))
