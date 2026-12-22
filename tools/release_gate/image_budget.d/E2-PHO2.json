@@ -1,0 +1,14 @@
+{
+  "lane": "E2-PHO2",
+  "allowance_bytes": 0,
+  "envs": {
+    "esp32s3": 0,
+    "esp32s3-cyd": 0,
+    "esp32s3-cyd-e2": 0,
+    "esp32s3-e2": 0,
+    "test-e2": 512,
+    "esp32s3-cyd-e1": 0
+  },
+  "static_dram_bytes": 64,
+  "why": "Lane E2-PHO2 (v6.2.0): photo copies at OpenAI by file id, and large objects of a turn off the poll task's stack. The product images do not grow: same-tree code bytes (check_image_size.measure) against 84323fcac, before the rebase onto E2-SIZE1: esp32s3-cyd-e2 -121 B, esp32s3-cyd -105 B, esp32s3-e2 -185 B, esp32s3-cyd-e1 -53 B; test-e2 +327 B, rounded up. The copies alone were +2,423 B on esp32s3-cyd-e2 (limit 2,500 B); the stack work gave back 2,700 B, mostly constructors and copies of a turn's input and outcome that the image held several times, and the review's four cures cost 160 B. Static DRAM +64 B on every engine-2 image: what the device remembers of each provider's file store (72 B, its guard 8 B) less three older variables; engine 1 unchanged."
+}
