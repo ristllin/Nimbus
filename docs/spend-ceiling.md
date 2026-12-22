@@ -86,8 +86,8 @@ never reads lower than the bill:
 | A request that was sent and got no answer (it timed out, or the answer was cut): replies, helpers, photo descriptions, the download scan, memory, moderation and web searches | one token per two characters sent (a photo counts 16,000 tokens), on the provider and model it named: the provider may well have run it. A reply or helper request also counts the answer a model could have written while it waited, 200 tokens a second up to the request's own limit, and a helper start (an OpenAI background run, a Mistral run) at least 50,000 input tokens. Generated images count their per-image price, voice its usual price, a web search one call |
 | A helper whose stop is not confirmed 15 minutes after it was asked, or that cannot be followed at all | 50,000 input tokens at its model's price, at once (what its provider reports later counts only above that) |
 
-The tokens of helpers, photo descriptions and the check also show on the **Usage** page under their provider. Everything else
-in this list (the web searches helpers run included) counts toward the ceiling only.
+Replies, helpers, photo descriptions, the check and web searches also show on the **Usage** page under their provider. The
+rest of this list (the web searches helpers run included) counts toward the ceiling only.
 
 ### A custom endpoint
 

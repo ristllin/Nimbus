@@ -1215,7 +1215,9 @@ after a restart.
   leaves the rest to the expiry, as do a factory reset, a torn `head.json`, a power cut between an upload and the end of
   its turn, and a restart between a key change and the chat's next turn. Each `kept_ids` entry ends with a mark, a hash of
   the upload's host, base path and key with its lifetime, which the reader requires: an entry with another mark or none
-  (another key, another provider, a build whose uploads lived 2 hours) is left out, never named and never asked for. Ages are unsigned differences of the
+  (another key, another provider, a build whose uploads lived 2 hours) is left out and never named; nothing is asked for it either,
+  except when a conversation ends after a restart and before the first turn on a direct key: the account is not known yet,
+  so the deletion of every marked entry is asked for. Ages are unsigned differences of the
   uptime clock (right to 49.7 days) and are checked against the wall clock at a turn's open (`openIds`). Engine 1's
   delete queue keeps its bound of 32; engine 2's ids queue with
   room for 64. A refusal naming a file is forgotten and the request sent once more (above); the
