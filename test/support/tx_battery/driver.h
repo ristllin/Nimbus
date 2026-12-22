@@ -192,6 +192,7 @@ class Battery {
 
   // E2-PHO2: what the device sets up around a boot (true: before; false: after), as the turn a cut stopped is resumed in it.
   std::function<void(bool on)> aroundBoot;
+  std::function<bool(const std::string& provider)> accountCheckDue;   // EngineDeps::accountCheckDue (E2-MDL1; null: not wired)
 
   // Start (or restart) the process over the same storage, world and model.
   tx::Status boot(bool afterCrash = false) {
@@ -451,6 +452,7 @@ class Battery {
 
   plain::EngineDeps deps() {
     plain::EngineDeps d;
+    d.accountCheckDue = accountCheckDue;
     d.platform = &platform;
     d.transport = &model;
     d.channel = &channel;

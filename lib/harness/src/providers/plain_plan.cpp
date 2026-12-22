@@ -1660,7 +1660,9 @@ void planPhotosOf(const Builder& b, PlanPhotos& pp) {
 // of 22 Dec 2026): a photo of the conversation that changed its form since the last answered request (its line for its
 // pixels, a file id for its bytes, another id for the same photo, a view's photo that gave its place up) makes the
 // request a 400 while thinking after it is sent. So what each block holds is hashed in send order, the thinking left
-// out, and the blocks the last answered request sent are compared with what it sent.
+// out, and the blocks the last answered request sent are compared with what it sent. A turn resumed after a restart has
+// no such request (nothing stores what it sent): with a photo in the conversation, which may go in another form now, the
+// cut turn's thinking stays out; with none it is sent.
 uint32_t mixed(uint32_t h, const void* p, size_t n) {   // fnv1a
   for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
   return h;
@@ -1675,21 +1677,23 @@ uint32_t formOf(const Plan& out, const Piece& p, uint32_t h) {
   const uint32_t len = (uint32_t)(ph.bytes ? ph.len : 0);   // 0: by file id, which `text` is
   return mixed(mixed(h, &len, sizeof len), out.lines[ph.text]);
 }
-void boundForms(const RenderInput& in, const RowRules& rules, Plan& out) {
-  PlanPhotos& pp = *in.planPhotos;
-  const TurnPhotos* was = in.turnPhotos;
-  uint32_t h = mixed(mixed(mixed(2166136261u, in.system->core), in.system->notes), in.system->digests);
+void boundForms(const Builder& b, Plan& out) {
+  PlanPhotos& pp = *b.in.planPhotos;
+  const TurnPhotos* was = b.in.turnPhotos;
+  const SystemBlocks& sys = *b.in.system;
+  uint32_t h = mixed(mixed(mixed(2166136261u, sys.core), sys.notes), sys.digests);
   bool same = false;
   for (const Piece& p : out.pieces) {
     if (p.kind == PieceKind::Meta) {
-      pp.thinking = rules.thinkingBound;
+      pp.thinking = b.f.rules.thinkingBound;
       continue;
     }
     h = formOf(out, p, h);
     if (was && ++pp.formCount == was->formCount) same = h == was->formHash;
   }
   pp.formHash = h;
-  if (!pp.thinking || !was || !was->formCount || same) return;
+  if (was && !was->formCount) same = b.facts.empty() && pp.attached.empty();   // resumed: no photo, nothing to change
+  if (!pp.thinking || !was || same) return;
   pp.thinking = false;
   pp.formsChanged = true;
   out.pieces.erase(std::remove_if(out.pieces.begin(), out.pieces.end(), [](const Piece& p) { return p.kind == PieceKind::Meta; }),
@@ -1729,7 +1733,7 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
       out.lines[a.second.second] = a.second.first;   // the line it becomes (viewedPhotoContent)
   if (in.planPhotos) {
     planPhotosOf(b, *in.planPhotos);
-    boundForms(in, f.rules, out);
+    boundForms(b, out);
   }
   messageMarks(out, in.turn->turn);
   return Status::success();

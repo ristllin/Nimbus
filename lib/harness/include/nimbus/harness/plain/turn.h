@@ -241,7 +241,7 @@ struct PlanPhotos {
   uint32_t sentBytes = 0;                // E2-PHO1: the stored bytes of the photos it carries inline
   // Lane E2-MDL1: the blocks the request sends, the thinking not counted, and a hash of what each one holds as the
   // provider reads it (a photo by its file id, its bytes or its line); whether bound thinking rides it, and whether it
-  // was left out because a block the last answered request sent holds something else now.
+  // was left out because a block the last answered request sent holds something else now (or may: a resumed turn).
   uint32_t formCount = 0, formHash = 0;
   bool thinking = false, formsChanged = false;
 };

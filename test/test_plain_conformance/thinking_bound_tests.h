@@ -20,6 +20,7 @@ struct BoundServer {
   Fault fault;
   bool enforce = true;
   int answered = 0, refused = 0, mismatched = 0;
+  int checks = 0;   // account checks (the one request with no tools), each answered
   std::vector<int> thinkingIn;   // thinking blocks each request carried
 
   static std::string plainBlock(JsonVariantConst block) {   // as the check compares it: a cache mark is no content
@@ -52,6 +53,7 @@ struct BoundServer {
   sp::Step operator()(const sp::Recorded& r, size_t) {
     JsonDocument body;
     TEST_ASSERT_FALSE(deserializeJson(body, shortPixels(r.body), DeserializationOption::NestingLimit(64)));
+    if (!body["tools"].is<JsonArrayConst>()) return ++checks, sp::say("ok");
     const size_t messages = body["messages"].size();
     std::string last;
     int sent = 0;
@@ -267,7 +269,77 @@ inline void test_a_head_whose_thinking_is_not_bound_keeps_it() {
   TEST_ASSERT_EQUAL(2, (int)plain400.s.thinkingIn.size());
 }
 
+// ---- the review of 22 Dec 2026 (X10 to X12) ---------------------------------------------------------------------------------
+// A power cut in the middle of a turn that thinks. The resumed turn has no answered request to compare with, and with no
+// clock yet its photo goes as bytes where the cut turn named its file: the cut turn's thinking stays out, so no request
+// is refused and the photo is not lost for it. With no photo nothing can have changed, and the thinking is sent.
+inline void test_a_resumed_turn_with_a_photo_sends_no_thinking_of_the_cut_turn() {
+  for (int photos : {0, 1})
+    for (bool clock : {true, false}) {
+      BoundTurn t(Wire::AnthropicId);
+      txb::Battery& b = *t.c.b;
+      b.killAtDispatch = (long)b.dispatches;
+      (void)t.c.turnWith("look at this", t.out, t.c.album(photos), {});
+      char what[64];
+      std::snprintf(what, sizeof what, "%d photos, %s", photos, clock ? "clock set" : "no clock");
+      TEST_ASSERT_TRUE_MESSAGE(b.killed, what);
+      TEST_ASSERT_EQUAL_MESSAGE(1, t.s.answered, what);
+      ip::loseKeptIdsForTest();
+      if (!clock) b.epoch = 0;
+      TXB_OK(b.restartAfterCut());
+      TEST_ASSERT_EQUAL_MESSAGE((int)t.s.steps.size(), t.s.answered, what);   // the resumed turn went to its end
+      TEST_ASSERT_EQUAL_MESSAGE(0, t.s.refused, what);
+      TEST_ASSERT_EQUAL_MESSAGE((int)t.s.steps.size(), (int)t.s.thinkingIn.size(), what);   // no request twice
+      TEST_ASSERT_EQUAL_MESSAGE(photos ? 0 : 1, t.s.thinkingIn[1], what);
+      if (photos) expectForm(t.c, t.c.last(), 0, clock ? Form::Id : Form::Pixels, what);
+    }
+}
+
+// The paid account check waits for the resend without the thinking: a 400 that one cures asks no check, and a 400 of
+// another cause is checked once, when the resend is refused too.
+inline void test_the_account_check_waits_for_the_resend_without_thinking() {
+  for (bool cured : {true, false}) {
+    BoundTurn t(Wire::AnthropicId);
+    t.c.b->accountCheckDue = [](const std::string&) { return true; };
+    t.s.fault = [&](const sp::Recorded&, int answered, sp::Step& s) {
+      if (answered < 1 || (cured && !t.s.thinkingIn.back())) return false;
+      s = sp::httpError(400, errBody("invalid_request_error", "x"));
+      return true;
+    };
+    (void)t.c.turnWith("hello", t.out, {}, {});
+    TEST_ASSERT_EQUAL(cured, t.out.delivered);
+    TEST_ASSERT_EQUAL(cured ? 0 : 1, t.s.checks);
+    TEST_ASSERT_EQUAL(cured ? (int)t.s.steps.size() + 1 : 3, (int)t.s.thinkingIn.size());
+  }
+}
+
+// A fall-back head thinks for itself: what kept the thinking of the head before out says nothing of its own.
+inline void test_a_fall_back_head_sends_its_own_thinking() {
+  BoundTurn t(Wire::AnthropicId);
+  t.c.b->failover = [](const plain::FailoverAsk&, std::vector<plain::FailoverTarget>& to) {
+    plain::FailoverTarget next = standIn(Wire::AnthropicInline);
+    next.model = "claude-haiku-5-5";
+    to.push_back(next);
+  };
+  int plain400 = 0;
+  t.s.fault = [&](const sp::Recorded& r, int answered, sp::Step& s) {
+    if (answered < 1 || has(r.body, "claude-haiku-5-5")) return false;
+    s = plain400++ ? sp::httpError(500) : sp::httpError(400, errBody("invalid_request_error", "x"));   // refused, then down
+    return true;
+  };
+  t.run(0, "a fall-back after a plain 400");
+  TEST_ASSERT_TRUE(has(t.c.last(), "claude-haiku-5-5"));
+  const size_t n = t.s.thinkingIn.size();
+  TEST_ASSERT_EQUAL(0, t.s.thinkingIn[n - 3]);   // its first request: the other head's thinking is not its own
+  TEST_ASSERT_EQUAL(1, t.s.thinkingIn[n - 2]);
+  TEST_ASSERT_EQUAL(2, t.s.thinkingIn[n - 1]);
+  TEST_ASSERT_EQUAL(0, t.s.refused);
+}
+
 inline void runThinkingBound() {
+  RUN_TEST(test_a_resumed_turn_with_a_photo_sends_no_thinking_of_the_cut_turn);
+  RUN_TEST(test_the_account_check_waits_for_the_resend_without_thinking);
+  RUN_TEST(test_a_fall_back_head_sends_its_own_thinking);
   RUN_TEST(test_a_photo_that_changes_form_in_a_turn_drops_the_turns_thinking);
   RUN_TEST(test_views_that_give_their_place_up_never_cost_a_refused_request);
   RUN_TEST(test_steady_photos_keep_the_turns_thinking);

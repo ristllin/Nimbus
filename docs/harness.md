@@ -1203,7 +1203,10 @@ after a restart.
   turn's last answered request sent; when one differs, this request and the rest of the turn
   send no thinking (`TurnPhotos::thinkingOff`). For any other cause a plain 400 on a request
   that carried such thinking is asked once more without it, after the photo and file rules, by
-  the status and what the request carried. Other rows keep their bytes. The next turn thinks as
+  the status and what the request carried; the paid account check waits for that resend. A turn
+  resumed after a restart has no answered request to compare with: with a photo in the
+  conversation it sends no thinking, without one it sends what the cut turn thought. A fall-back
+  head starts with its own thinking. Other rows keep their bytes. The next turn thinks as
   before: a closed turn's thinking is never sent.
 - **Where photo copies live** (lane E2-PHO2): a home is the account an upload lands in, one entry of `kFileHomes`
   (`providers/image_parts.cpp`: the key's slug, the host, the auth header, the upload's form fields): Anthropic (0) and

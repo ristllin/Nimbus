@@ -1429,8 +1429,7 @@ class TurnRun {
     account(t_.ex);
     if (memoryFailed()) return noMemory();   // E2-M1: before any fail-over
     if (!st.ok()) return failed(ExchangeErr::Other, st);
-    if ((again = photosRefused() || thinkingRefused())) return Status::success();   // E2-P-PHOTO: once, the refused
-                                                                                      // photos as their lines
+    if ((again = refusedParts())) return Status::success();   // E2-P-PHOTO, E2-MDL1: once more without what was refused
     if (routerFallback() || failOver()) {   // E2-Z6 G30 first, then E2-P-FO: the same round on the next head
       const Status cs = compose();
       if (!cs.ok() || !wired().ok()) return failed(ExchangeErr::Other, cs.ok() ? Status::fail(Err::NotFound, "plain::wireFor") : cs);
@@ -1471,7 +1470,8 @@ class TurnRun {
     tp.viewPlaces = t_.plan.viewPlaces;
     tp.formCount = t_.plan.formCount, tp.formHash = t_.plan.formHash;
     if (t_.plan.formsChanged && !tp.thinkingOff)
-      hlog::logf("plain(%s): a photo changed its form: no thinking for the rest of the turn", d_.chatKey.c_str());
+      hlog::logf("plain(%s): a photo changed its form (or a restart cut the turn): no thinking for the rest of the turn",
+                 d_.chatKey.c_str());
     tp.thinkingOff = tp.thinkingOff || t_.plan.formsChanged;
     settleRefused();   // E2-PHO1: an answered resend names the photos that were the cause
     if (!t_.suspectIds.empty()) providers::imageparts::forgetFileIds(t_.ctx.chatKey, t_.suspectIds);   // E2-PHO2: lostIds
@@ -1496,7 +1496,8 @@ class TurnRun {
     // the account's: no check, no park of the router's chat seam.
     if (d_.routerFallback && !ex.routerReason.empty()) return false;
     return ex.err == ExchangeErr::Other && clientRefusal(ex.httpStatus) && !ex.modelUnusable && !ex.failOver &&
-           !photoCheckDue(ex);   // E2-PHO1: the photos are checked first (by behavior, not by the message)
+           !photoCheckDue(ex) && !thinkingCheckDue(ex);   // E2-PHO1, E2-MDL1: the photos and the thinking are checked first
+                                                          // (by behavior, not by the message)
   }
   void askAccount(ExchangeResult& ex) {
     if (!d_.accountCheckDue || !unexplained(ex)) return;
@@ -1792,6 +1793,7 @@ class TurnRun {
       t_.photoRefusalResent = false;
     }
     t_.photosNew.clear();   // E2-PHO1: a refusal of the head before is never settled by this one
+    t_.photos.thinkingOff = false;   // E2-MDL1: nor does it keep this head's own thinking out
     t_.pendingBound = 0;   // round 3: nor its size bound (set only for the head that refused)
     t_.sizeShed = false;   // the new head's own size refusal gets the photo rung once too
     t_.historyAtShed = t_.historyClimbs;
@@ -1829,6 +1831,7 @@ class TurnRun {
     return ex.err == ExchangeErr::Other && !t_.photoRefusalResent && !t_.plan.attached.empty() &&
            (ex.httpStatus == 400 || ex.httpStatus == 422);
   }
+  bool refusedParts() { return photosRefused() || thinkingRefused(); }   // the refused photos as their lines first
   bool photosRefused() {
     if (!photoCheckDue(t_.ex)) return false;
     demotePhotos();
@@ -1841,8 +1844,11 @@ class TurnRun {
   // photo and file rules: the round goes once more without the turn's thinking, and so does the rest of the turn. By the
   // status and by what the request carried, never by the body's words (Anthropic gives this refusal no code). Refused
   // again, it is the person's line as any 400: the next request carries none, so this never asks twice.
+  bool thinkingCheckDue(const ExchangeResult& ex) const {
+    return ex.err == ExchangeErr::Other && ex.httpStatus == 400 && !ex.modelUnusable && t_.plan.thinking;
+  }
   bool thinkingRefused() {
-    if (t_.ex.err != ExchangeErr::Other || t_.ex.httpStatus != 400 || t_.ex.modelUnusable || !t_.plan.thinking) return false;
+    if (!thinkingCheckDue(t_.ex)) return false;
     t_.photos.thinkingOff = true;
     hlog::logf("plain(%s): refused 400 with thinking: asked once more without it", d_.chatKey.c_str());
     return true;
