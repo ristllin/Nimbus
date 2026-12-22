@@ -307,8 +307,10 @@ nimbus::orch::SeenIndex& seenIndex();
 // every outbound send. True when Telegram took it. The poll task only (the one TLS slot).
 bool sendPart(const String& chatId, const std::string& part);
 // E2-PHO3: a message is here and its turn not started yet: a local one (voice, web, serial) in its queue, or a Telegram page
-// held while more of it may come. The poll task only.
+// held while more of it may come; or one may be at Telegram, which was not asked since the last turn (E2-LAT2: turnEnded,
+// nimbus/net/tg_poll_sched.h AfterTurnLook). The poll task only.
 bool messageWaiting();
+void turnEnded();
 // Lane E2-DEV: inside the MessageCallback, the Telegram update ids of the message being handled
 // when it is `chatId`'s (TurnInput::src); empty for an injected or local message.
 std::vector<uint64_t> turnUpdateIds(const String& chatId);

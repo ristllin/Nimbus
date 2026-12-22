@@ -45,6 +45,9 @@
 
 #include "../support/scripted_provider/scripted_provider.h"
 #include "nimbus/harness/jobs.h"   // fenceOutsideContent (E2-C2)
+#include "nimbus/net/tg_poll_sched.h"   // AfterTurnLook (E2-LAT2)
+#include "nimbus/harness/providers.h"   // PhotoIo (E2-PHO3)
+#include "nimbus/orch/spend_hold.h"
 #include "nimbus/harness/plain/fetch_notes.h"
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/photo_caps.h"
@@ -2533,6 +2536,107 @@ static void test_a_refused_reply_after_a_resumed_turn_is_told_to_nobody() {
   TEST_ASSERT_EQUAL(1, answered);
   TEST_ASSERT_EQUAL(0, replied);
 }
+// The whole order around a photo's reply, as the device's Telegram task runs it (lanes E2-LAT2 and E2-PHO3): the reply,
+// the web page and the journal's end, the check, the turn's cost, the spend files; then Telegram is
+// asked; then, one a pass and only while nobody waits, the photo's copy at the provider. At every step of the turn, and
+// while a message waits, the copy step is asked and does nothing.
+namespace {
+struct PhotoTask {
+  Device dev;
+  nimbus::orch::TurnImages set;
+  nimbus::orch::SpendHold hold;
+  nimbus::net::AfterTurnLook look;
+  std::vector<std::string> order;
+  std::vector<std::string> atTelegram;   // sent there and not known here yet
+  bool inTurn = false;
+  int copies = 0;
+
+  void note(const char* what) {
+    order.push_back(what);
+    TEST_ASSERT_FALSE_MESSAGE(staged(), what);
+  }
+  // orchestrator_plain.cpp photoCopyDue and photoCopyStep, in the poll task's staged slot.
+  bool staged() {
+    plain::PlainEngine* e = dev.binding ? dev.binding->engine() : nullptr;
+    if (!e || inTurn || look.owed() || !e->photoCopyDue()) return false;
+    agent::providers::PhotoIo io;
+    io.ctx = this;
+    io.read = [](void* self, const std::string& ref, agent::providers::CardCopy& c) {
+      plain::PhotoBytes px;
+      if (!plain::photoBytesFrom(&static_cast<PhotoTask*>(self)->set, ref, px).ok()) return false;
+      c.bytes = px.bytes, c.len = px.len;
+      return true;
+    };
+    io.upload = [](void* self, nimbus::orch::TurnImages& one, int& status) {
+      ++static_cast<PhotoTask*>(self)->copies;
+      one.items[0].fileId = "file_011COrderTest";
+      status = 200;
+      return 1;
+    };
+    return e->photoCopyStep(io);
+  }
+  void boot(const char* chat) {
+    dev.moreDeps = [this](plain::ChatBindingDeps& d) {
+      d.sendPart = [this](const std::string&, const std::string& part) {
+        note(has(part, "971") ? "reply" : "line");
+        return true;
+      };
+      d.answered = [this] { note("answered"); };
+      d.replied = [this](const std::string&, const std::string&, uint64_t) { note("page"); };
+      d.truthProbe = [this](const nimbus::orch::truth::ProbeRequest&) {
+        note("check");
+        return nimbus::orch::truth::ProbeResult{nimbus::orch::truth::Verdict::No, 900};
+      };
+      d.usage = [this](const plain::TurnOutcome&) { note("cost"); };
+    };
+    TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", chat).ok());
+  }
+  void turn(const std::string& text, nimbus::orch::TurnImages* photos) {
+    dev.photos = photos;
+    dev.stored = &set;
+    inTurn = true;
+    hold.begin();
+    TEST_ASSERT_TRUE(dev.say(text).ok());
+    if (hold.end()) note("figures");
+    inTurn = false;
+    look.turnEnded();
+  }
+  // One pass of the loop: the staged slot, then the poll and the turn of what it brought.
+  void pass() {
+    if (staged()) order.push_back("copy");
+    order.push_back("poll");
+    look.asked();
+    if (atTelegram.empty()) return;
+    const std::string text = atTelegram.front();
+    atTelegram.erase(atTelegram.begin());
+    turn(text, nullptr);
+  }
+  std::string said() const {
+    std::string s;
+    for (const std::string& o : order) s += (s.empty() ? "" : " ") + o;
+    return s;
+  }
+};
+}  // namespace
+static void test_the_order_around_a_photos_reply() {
+  for (const bool waits : {false, true}) {
+    PhotoTask t;
+    onePhoto(t.set);
+    t.boot(waits ? "1002" : "1001");   // a chat each: a copy made for one is held for it
+    t.dev.model.push(sp::say("The number is 971."));
+    t.turn("[image 1/1 ref=0123456789abcdef] which number?", &t.set);
+    if (waits) {   // sent while the turn ran
+      t.atTelegram.push_back("and in words?");
+      t.dev.model.push(sp::say("971 in words is nine hundred seventy-one."));
+    }
+    for (int i = 0; i < 4; ++i) t.pass();
+    const std::string turn = "reply page answered check cost figures poll ", rest = "copy poll poll poll";
+    const std::string want = waits ? turn + turn + "copy poll poll" : turn + rest;
+    TEST_ASSERT_EQUAL_STRING(want.c_str(), t.said().c_str());
+    TEST_ASSERT_EQUAL_INT(1, t.copies);
+  }
+}
+
 // The device's half: the reply is handed over first, then the journal ends; the turn's end no longer has to find it.
 static void test_the_device_ends_its_crash_journal_with_the_reply() {
   const auto read = [](const char* path) {
@@ -8386,6 +8490,7 @@ static void runCutTurnTests() {
   RUN_TEST(test_a_resumed_turns_requests_count_as_they_are_billed);
   RUN_TEST(test_a_restart_after_the_reply_loses_nothing);
   RUN_TEST(test_a_refused_reply_after_a_resumed_turn_is_told_to_nobody);
+  RUN_TEST(test_the_order_around_a_photos_reply);
   RUN_TEST(test_the_device_ends_its_crash_journal_with_the_reply);
   RUN_TEST(test_a_second_cut_inside_the_resume_gives_the_plain_notice);
 }

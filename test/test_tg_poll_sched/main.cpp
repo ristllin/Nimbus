@@ -283,6 +283,24 @@ static void test_what_a_page_staged_ends_an_idle_wait() {
   TEST_ASSERT_NOT_EQUAL((int)TgWait::Yield, (int)tgWaitStep(false, true, false, ends, 0));   // a Check is never cut
 }
 
+// Lane E2-LAT2, with E2-PHO3's copies: after a turn Telegram is asked once, briefly, before what the turn left for later;
+// one look a turn, a poll that failed counts, and only a long poll is made short (a skip or a check stays what it is).
+static void test_after_a_turn_telegram_is_asked_first() {
+  nimbus::net::AfterTurnLook look;
+  TEST_ASSERT_TRUE(look.owed());   // a start: a resumed turn may have wanted a copy
+  look.asked();
+  for (const TgPoll p : {TgPoll::LongPoll, TgPoll::Skip, TgPoll::Check}) TEST_ASSERT_EQUAL((int)p, (int)look.plan(p));
+  look.turnEnded();
+  look.turnEnded();   // two turns of one page
+  TEST_ASSERT_TRUE(look.owed());
+  TEST_ASSERT_EQUAL((int)TgPoll::Check, (int)look.plan(TgPoll::LongPoll));
+  TEST_ASSERT_EQUAL((int)TgPoll::Skip, (int)look.plan(TgPoll::Skip));
+  TEST_ASSERT_EQUAL((int)TgPoll::Check, (int)look.plan(TgPoll::Check));
+  look.asked();
+  TEST_ASSERT_FALSE(look.owed());
+  TEST_ASSERT_EQUAL((int)TgPoll::LongPoll, (int)look.plan(TgPoll::LongPoll));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_wait_step_over_every_input);
@@ -297,5 +315,6 @@ int main() {
   RUN_TEST(test_telegram_racing_a_local_turn_is_served_once);
   RUN_TEST(test_telegram_outage_backoff_never_holds_a_local_turn);
   RUN_TEST(test_what_a_page_staged_ends_an_idle_wait);
+  RUN_TEST(test_after_a_turn_telegram_is_asked_first);
   return UNITY_END();
 }

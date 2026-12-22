@@ -104,4 +104,18 @@ constexpr bool tgIdleEnds(bool localTurn, bool stagedWork, bool fromThePage, boo
   return localTurn || stagedWork || fromThePage || !running;
 }
 
+// Rule 4 (lane E2-LAT2, engine 2): what the device does for itself after a turn (a photo's copy at the provider, lane
+// E2-PHO3) waits until Telegram was asked once, at once and briefly: a message sent there during the turn is known to nobody
+// before that, and goes first. One look a turn; a poll that failed counts, so nothing waits for a Telegram that is away.
+class AfterTurnLook {
+ public:
+  void turnEnded() { owed_ = true; }
+  void asked() { owed_ = false; }
+  bool owed() const { return owed_; }
+  TgPoll plan(TgPoll p) const { return owed_ && p == TgPoll::LongPoll ? TgPoll::Check : p; }
+
+ private:
+  bool owed_ = true;   // a start too: a resumed turn may have wanted a copy
+};
+
 }  // namespace nimbus::net

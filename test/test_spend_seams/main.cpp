@@ -838,6 +838,12 @@ static void test_pho3_a_copy_is_made_only_when_nobody_waits() {
       {kDevice, "void photoCopyStep()", "if (!photoCopyDue()) return;", "photoCopyStep(photoIo(st))"},
       {kDevice, "void photoCopyStep()", "photoCopyStep(photoIo(st))", "dropCarried();"},
       {"src/agent/telegram.cpp", "bool messageWaiting()", "localTurnWaiting()", "g_receiver.holding()"},
+      // Lane E2-LAT2: a message sent on Telegram during the turn is known only once Telegram was asked after it.
+      {"src/agent/telegram.cpp", "bool messageWaiting()", "g_token.length() && s_afterTurn.owed()", ""},
+      {"src/agent/telegram.cpp", "static void fetchOnePage(", "s_afterTurn.asked();", "tlsConnect(g_pollSc)"},
+      {"src/agent/telegram.cpp", "void pollTask(void*)", "plan = s_afterTurn.plan(plan);", "drainAndDispatch("},
+      {"src/agent/telegram.cpp", "void pollTask(void*)", "agent::tgarchive::tick(", "idlePause(askNow() ? 0 :"},
+      {kDevice, "bool turnFor(", "const store::TurnFigures figures;", "telegram::turnEnded();"},
       {"src/main.cpp", "static bool stagedWorkPending()", "agent::orchestrator::photoCopyDue()", ""},
       {"src/main.cpp", "static void stagedWorkRun()", "if (!agent::vision::idleDue()) return agent::orchestrator::photoCopyStep();",
        "agent::vision::idleStep();"},

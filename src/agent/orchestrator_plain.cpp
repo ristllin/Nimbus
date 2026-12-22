@@ -1954,6 +1954,7 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
   turnRows(b, chatId, msg, out, st);
   if (replied) *replied = out.delivered && !out.text.empty();   // the model's own reply, not a status line
+  telegram::turnEnded();   // E2-LAT2: Telegram is asked before the photos' copies are made
   runDeferred(out.deferred, chatId);
   const bool sent = b.sentParts() > 0;
   return sent;

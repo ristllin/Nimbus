@@ -202,7 +202,7 @@ static void test_a_hold_writes_no_settings() {
   const std::string poll = bodyOf(code(), "void pollTask(void*) {");
   TEST_ASSERT_TRUE(poll.find("if (haveToken && !g_receiver.holding()) persistOffset();") != std::string::npos);
   TEST_ASSERT_EQUAL_size_t(1, findAll(poll, "persistOffset();").size() - findAll(poll, "g_cursor.reset();\n      persistOffset();").size());
-  TEST_ASSERT_TRUE(poll.find("idlePause(heldRepollMs(") != std::string::npos);
+  TEST_ASSERT_TRUE(poll.find("idlePause(askNow() ? 0 : heldRepollMs(") != std::string::npos);
   const std::string pace = bodyOf(code(), "static uint32_t heldRepollMs(uint32_t normalMs) {");
   TEST_ASSERT_TRUE(pace.find("g_receiver.holding() ? g_receiver.settle().repollInMs(now) : normalMs") !=
                    std::string::npos);

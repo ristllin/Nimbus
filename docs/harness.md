@@ -1292,6 +1292,11 @@ after a restart.
   between turns the form may change: those heads are sent no closed turn's thinking (`replay_scope = open_turn`), and both
   providers' caches take a photo as the same whatever its form (probed 21 Dec 2026).
   The host's room for bytes stands beside the planner's inline budget: a photo it gives as bytes with `inlineOk` set is taken.
+- **The order around a reply** on the device's one Telegram task (lanes E2-LAT2 and E2-PHO3; test_plain_chat_binding,
+  "the order around a photo's reply"): the reply; the web page and the crash journal's end; the check of the reply and the
+  line it may add; the turn stored; its cost, and the spend files written once; then Telegram is asked at once, without a
+  long poll (`nimbus/net/tg_poll_sched.h`, `AfterTurnLook`: a message sent there during the turn is known to nobody
+  before); then the photos' copies, one a pass, with Telegram asked between two. A waiting message goes before each copy.
 - **The copy after the reply** (lane E2-PHO3): the open notes the photos in view as wanted (`ChatState::want`, none in case
   1) and the host's idle step makes one copy a pass (`PlainEngine::photoCopyStep`; the device in the poll task's staged slot,
   after a due deletion and never while a message waits; the hosted daemon in its idle step), passing over a photo that has

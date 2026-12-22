@@ -1086,6 +1086,7 @@ static nimbus::net::TgWait awaitPollResponse(uint32_t deadline, int timeoutS) {
 
 // When a running turn peeks (turnAckQueued): every answered getUpdates counts as the look. Poll task only.
 static nimbus::net::PeekGate s_peekGate;
+static nimbus::net::AfterTurnLook s_afterTurn;   // rule 4 of tg_poll_sched.h. Poll task only
 static void telegramAsked(bool answered) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   if (answered) s_peekGate.looked(millis());
@@ -1110,6 +1111,7 @@ static void fetchOnePage(int32_t offset, int longPollS, std::vector<nimbus::tg::
                          nimbus::net::TgPollOutcome* outcome = nullptr) {
   auto setOutcome = [&](nimbus::net::TgPollOutcome o) { if (outcome) *outcome = o; };
   setOutcome(nimbus::net::TgPollOutcome::Transient);   // default until classified
+  s_afterTurn.asked();
   const int usedLimit = g_limitOne ? 1 : 10;   // the getUpdates limit for THIS fetch
   rp.limit = usedLimit;
   if (!g_pollScOpen) {
@@ -2879,6 +2881,16 @@ static bool wifiReady() {
   return (uint32_t)WiFi.localIP() != 0u || WiFi.status() == WL_CONNECTED;
 }
 
+// The next cycle asks Telegram without a pause: a turn ended and nobody asked since. Never inside a backoff (that would
+// spin), nor where no poll comes that could answer.
+static bool askNow() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return g_token.length() && s_afterTurn.owed() && g_backoff.mayPoll(millis());
+#else
+  return false;
+#endif
+}
+
 void pollTask(void*) {
   s_loopMs = millis();
   bool haveToken = g_token.length() > 0;   // non-const: a live token swap updates it
@@ -2986,6 +2998,9 @@ void pollTask(void*) {
     nimbus::net::TgPoll plan =
         haveToken ? g_pollSched.plan(localTurnWaiting()) : nimbus::net::TgPoll::LongPoll;
     if (haveToken && ranStaged) plan = nimbus::net::TgPoll::Check;   // Telegram's turn first
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    plan = s_afterTurn.plan(plan);
+#endif
 #if defined(NIMBUS_TEST)
     // A held settle-marked injected page is re-checked at the settle pace, not after a
     // long-poll: the poll is an immediate one while it is held.
@@ -3144,7 +3159,8 @@ void pollTask(void*) {
     if (!g_running) break;
     // A held page re-polls after the settle pace (shorter at the end of its window);
     // otherwise the normal pause. Either ends for a local turn (CUM-462).
-    idlePause(heldRepollMs(activeJobs > 0 ? 600 : TELEGRAM_POLL_INTERVAL_MS));
+    // After a turn there is none (engine 2): what was sent during it waits at Telegram.
+    idlePause(askNow() ? 0 : heldRepollMs(activeJobs > 0 ? 600 : TELEGRAM_POLL_INTERVAL_MS));
   }
   // Publish "gone" BEFORE self-deleting so quiesce() can poll the handle without
   // touching a dead task's state. Queues are deliberately left alive (reboot or
@@ -3162,7 +3178,8 @@ nimbus::orch::SeenIndex& seenIndex() { return seenIndexRef(); }
 std::vector<uint64_t> turnUpdateIds(const String& chatId) { return turnUpdateIdsImpl(chatId); }
 std::vector<std::string> turnStoredPaths(const String& chatId) { return turnStoredPathsImpl(chatId); }
 bool sendPart(const String& chatId, const std::string& part) { return sendPartImpl(chatId, part); }
-bool messageWaiting() { return localTurnWaiting() || g_receiver.holding(); }
+bool messageWaiting() { return localTurnWaiting() || g_receiver.holding() || (g_token.length() && s_afterTurn.owed()); }
+void turnEnded() { s_afterTurn.turnEnded(); }
 #endif
 
 // ---- lane PROG: the running turn's round-boundary signals --------------------
