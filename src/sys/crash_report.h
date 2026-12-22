@@ -59,6 +59,10 @@ void fillBootState(JsonObject o);
 // Crash UX journal, written on the turn task.
 void turnStarted(int source, const std::string& chat, const std::string& textHead);
 void turnRound(int round);
+// Engine 2 (lane E2-LAT2): the person has the reply, the turn goes on (the reply's check, its cost, its files). The
+// journal ends here: a restart from now on cut no answer, so the next boot says nothing of this message and never asks
+// to send it again.
+void turnAnswered();
 void turnEnded();
 // The turn's first user text, noted before turnStarted fires (only its head is kept).
 void noteTurnText(const std::string& text);

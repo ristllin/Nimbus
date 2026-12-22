@@ -1136,6 +1136,7 @@ void parityDeps(plain::ChatBindingDeps& d, const std::string& provider) {
   d.truthState = truthdev::plainState();
   d.truthSave = truthdev::savePlainState;
   d.replied = replyHandedOver;   // E2-LAT2: its history row and the web page, now and not at the turn's end
+  d.answered = nimbus::crash::turnAnswered;   // and then nothing of this message is lost by a restart
   d.directive = [] { return std::string(store::sysPrompt().c_str()); };   // G05: "" is the shipped default
   d.e2Settings = [] { return store::e2Settings(); };   // G12: the person's turn ceiling and compaction
   // G04: the owner's open questions on his turns (the binding asks only then), and the raise-once check

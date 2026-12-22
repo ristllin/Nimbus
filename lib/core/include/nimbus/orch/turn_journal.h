@@ -48,6 +48,8 @@ std::string turnMark(const std::string& kind, int round);
 // The kind from a breadcrumb mark ("photo/r2" -> "photo"); "" when it names no kind.
 // Lets the crash notice name the request when the journal write was skipped.
 std::string kindFromTurnMark(const std::string& mark);
+// The mark once the person has the reply (crash_report.h turnAnswered): the turn goes on, no request is in flight.
+inline constexpr char kAnsweredMark[] = "answered";
 
 // The owner notice after a crash boot. `j` is the journal (nullptr when no turn was in
 // flight); `hhmm` is the local start time of that turn ("" when the clock was not set);

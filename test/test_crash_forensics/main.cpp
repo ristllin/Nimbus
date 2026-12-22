@@ -570,6 +570,7 @@ static void test_journal_write_gate_and_mark() {
   TEST_ASSERT_TRUE(kindFromTurnMark("r2").empty());
   TEST_ASSERT_TRUE(kindFromTurnMark("").empty());
   TEST_ASSERT_TRUE(kindFromTurnMark("garbage/r1").empty());
+  TEST_ASSERT_TRUE(kindFromTurnMark(nimbus::orch::kAnsweredMark).empty());   // E2-LAT2: answered, nothing is lost
 }
 
 // The notice for every kind: plain words (no jargon the owner would not know), the

@@ -154,6 +154,9 @@ struct ChatBindingDeps {
   // before the reply's check asks its provider, or with the turn's last delivery when no check asks. The device writes
   // the chat's history row and lets the web page have the reply here, not when the turn is over. Null: nobody to tell.
   std::function<void(const std::string& chatId, const std::string& text, uint64_t m)> replied;
+  // The same moment of any answer, a resumed turn's or a stored one's sent at a start too, after `replied`: a restart
+  // from here on has cut no answer, so the device's crash journal ends here. Null: none is kept.
+  std::function<void()> answered;
   // E2-REP2: the owner's tool servers waiting for his approval, named in his turn's tools index. Null: none.
   std::function<std::vector<std::string>()> toolServersWaiting;
   // E2-Z35 (ruling 137 item 2a): how many photos and stored bytes the open turn's view results may carry in one
@@ -764,6 +767,7 @@ class ChatBinding {
     shown_.clear();
     withheld_ = false;
     replyTold_ = false;
+    replyOut_ = nullptr;   // a resumed turn's pointed into that turn
     replyRow_ = msg.m;
     openProbe(msg);
     personTurn_ = person;   // E2-PAR1: only a person's turn shows a progress line or typing
@@ -1846,12 +1850,13 @@ class ChatBinding {
     if (!in.more) tellReply();   // the turn's last delivery
     return st;
   }
-  // Lane E2-LAT2: ChatBindingDeps::replied, once a turn, when some of its reply went out (a turn's only: a resumed
-  // one's reply is filed by the device's resumed hook).
+  // Lane E2-LAT2: ChatBindingDeps::replied and answered, once a turn, when some of its reply went out (replied for a
+  // turn's only: a resumed one's reply is filed by the device's resumed hook).
   void tellReply() {
-    if (!replyOut_ || replyTold_ || !busy_) return;
+    if (!replyOut_ || replyTold_) return;
     replyTold_ = true;
-    if (d_.replied) d_.replied(cfg_.chatId, *replyOut_, replyRow_);
+    if (busy_ && d_.replied) d_.replied(cfg_.chatId, *replyOut_, replyRow_);
+    if (d_.answered) d_.answered();
   }
   Status deliverReply(const DeliverInput& in, DeliverOutcome& out) {
     DeliverInput go = in;

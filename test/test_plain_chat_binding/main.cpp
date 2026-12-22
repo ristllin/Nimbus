@@ -32,7 +32,10 @@
 #include "nimbus/orch/tx/flash_tier.h"   // E2-Z17 G61: the no-card tier
 
 #include <cstdio>
+#include <fstream>
+#include <functional>
 #include <memory>
+#include <sstream>
 #include <new>
 #include <cstdlib>
 #include <map>
@@ -2426,6 +2429,127 @@ static void test_a_resumed_turns_requests_count_as_they_are_billed() {
   TEST_ASSERT_EQUAL_INT((int)nimbus::orch::intents::BootAction::Resume, (int)dev.binding->lastResume().action);
   TEST_ASSERT_EQUAL(2, (int)billed.size());
   TEST_ASSERT_EQUAL(1200u, billed[0]);
+}
+
+// Lane E2-LAT2: a restart after the reply went out has lost nothing, so the next start says nothing of it: not "the
+// reply was lost", not "send it again". The device's crash journal (crash_report.cpp) as a restart reads it: begun with
+// the turn, ended when the person has the reply; the next start boots the chat it names and, when that told the person
+// nothing, sends the device's own notice (orchestrator_plain.cpp bootLostChat).
+namespace {
+struct CrashJournal {
+  bool open = false;     // /crash/turn.json is there
+  bool notice = false;   // the next start's own line went out
+  // The device's hooks. `inCheck`: the power goes while the reply's check is out (nothing is stored after it);
+  // `inCost`: the turn is stored whole, and it goes while its cost is written.
+  void watch(Device& dev, bool inCheck = false, bool inCost = false) {
+    dev.moreDeps = [this, inCheck, inCost](plain::ChatBindingDeps& d) {
+      d.answered = [this] { open = false; };
+      d.truthProbe = [this](const nimbus::orch::truth::ProbeRequest&) {
+        TEST_ASSERT_FALSE_MESSAGE(open, "the check runs under the journal");
+        return nimbus::orch::truth::ProbeResult{nimbus::orch::truth::Verdict::No, 10};
+      };
+      if (inCheck) d.truthSave = [](const nimbus::orch::truth::State&) { throw Cut{}; };
+      if (inCost) d.usage = [](const plain::TurnOutcome&) { throw Cut{}; };
+    };
+  }
+  void restart(Device& dev) {
+    dev.binding.release();
+    dev.ms += 30000;
+    dev.sent.clear();
+    const bool lost = open;
+    open = lost;   // the boot of a named chat is journaled as a turn
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    using A = nimbus::orch::intents::BootAction;
+    const A a = dev.binding->lastResume().action;
+    notice = lost && a != A::Resume && a != A::SendStored && a != A::Notice;
+    open = false;
+  }
+};
+template <class F>
+bool cutIn(F&& f) {
+  try {
+    f();
+  } catch (const Cut&) {
+    return true;
+  }
+  return false;
+}
+}  // namespace
+static void test_a_restart_after_the_reply_loses_nothing() {
+  enum At { InTheCheck, InTheCost, BeforeTheReply };
+  for (const At at : {InTheCheck, InTheCost, BeforeTheReply}) {
+    Device dev;
+    CrashJournal j;
+    j.watch(dev, at == InTheCheck, at == InTheCost);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    dev.model.push(sp::say("It is 5 pm."));
+    if (at == BeforeTheReply) dev.model.cutAt = 0;
+    j.open = true;
+    TEST_ASSERT_TRUE(cutIn([&] { (void)dev.say("what time is it?"); }));
+    TEST_ASSERT_EQUAL_MESSAGE(at == BeforeTheReply, j.open, "the journal and the reply");
+    TEST_ASSERT_EQUAL(at == BeforeTheReply ? 0 : 1, sentWith(dev.sent, "It is 5 pm."));
+    dev.model.cutAt = -1;
+    j.watch(dev);
+    if (at == BeforeTheReply) dev.model.push(sp::say("It is 5 pm."));
+    j.restart(dev);
+    TEST_ASSERT_FALSE_MESSAGE(j.notice, "a line about a message that was answered");
+    TEST_ASSERT_EQUAL(at == BeforeTheReply ? 1 : 0, (int)dev.sent.size());   // resumed, or silent
+  }
+  // The same inside a resumed turn's check: answered at that start, so the one after it is silent too.
+  Device dev;
+  cutAfterTheAppend(dev);
+  CrashJournal j;
+  j.watch(dev, /*inCheck=*/true);
+  j.open = true;
+  dev.model.push(sp::say("Added 2026-11-24, market, 5.55 to budget/week47.csv."));
+  dev.sent.clear();
+  TEST_ASSERT_TRUE(cutIn([&] { (void)dev.boot(); }));
+  TEST_ASSERT_EQUAL(1, (int)dev.sent.size());
+  TEST_ASSERT_FALSE(j.open);
+  j.watch(dev);
+  j.restart(dev);
+  TEST_ASSERT_FALSE(j.notice);
+  TEST_ASSERT_TRUE(dev.sent.empty());
+}
+// ... and what a resumed turn left behind is no reply of the next one: a turn whose reply the channel refused hands
+// nothing over.
+static void test_a_refused_reply_after_a_resumed_turn_is_told_to_nobody() {
+  Device dev;
+  cutAfterTheAppend(dev);
+  int answered = 0, replied = 0;
+  bool down = false;
+  dev.moreDeps = [&](plain::ChatBindingDeps& d) {
+    d.answered = [&] { ++answered; };
+    d.replied = [&](const std::string&, const std::string&, uint64_t) { ++replied; };
+    d.sendPart = [&](const std::string&, const std::string&) { return !down; };
+  };
+  dev.model.push(sp::say("Added 2026-11-24, market, 5.55 to budget/week47.csv."));
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_EQUAL(1, answered);
+  TEST_ASSERT_EQUAL(0, replied);   // the device's resumed hook files that one
+  down = true;
+  dev.model.push(sp::say("Yes."));
+  (void)dev.say("sure?");
+  TEST_ASSERT_EQUAL(1, answered);
+  TEST_ASSERT_EQUAL(0, replied);
+}
+// The device's half: the reply is handed over first, then the journal ends; the turn's end no longer has to find it.
+static void test_the_device_ends_its_crash_journal_with_the_reply() {
+  const auto read = [](const char* path) {
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+  };
+  const std::string orch = read("src/agent/orchestrator_plain.cpp"), crash = read("src/sys/crash_report.cpp");
+  TEST_ASSERT_TRUE(has(orch, "d.answered = nimbus::crash::turnAnswered;"));
+  const auto body = [&crash](const char* sig) {
+    const size_t a = crash.find(sig);
+    return a == std::string::npos ? std::string() : crash.substr(a, crash.find("\n}\n", a) - a);
+  };
+  TEST_ASSERT_TRUE(has(body("void turnAnswered() {"), "nimbus::orch::kAnsweredMark") && has(body("void turnAnswered() {"), "removeJournal();"));
+  TEST_ASSERT_TRUE(has(body("static void removeJournal() {"), "LittleFS.remove(kJournalPath);"));
+  TEST_ASSERT_TRUE(has(body("void turnEnded() {"), "stage(nimbus::sys::Stage::Idle);"));
 }
 
 static void test_a_second_cut_inside_the_resume_gives_the_plain_notice() {
@@ -8260,6 +8384,9 @@ static void runCardRestartAndNoticeTests() {
 static void runCutTurnTests() {
   RUN_TEST(test_a_cut_after_an_effect_is_resumed_once_and_answered);
   RUN_TEST(test_a_resumed_turns_requests_count_as_they_are_billed);
+  RUN_TEST(test_a_restart_after_the_reply_loses_nothing);
+  RUN_TEST(test_a_refused_reply_after_a_resumed_turn_is_told_to_nobody);
+  RUN_TEST(test_the_device_ends_its_crash_journal_with_the_reply);
   RUN_TEST(test_a_second_cut_inside_the_resume_gives_the_plain_notice);
 }
 

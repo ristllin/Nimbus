@@ -97,7 +97,8 @@ uint32_t g_crumbTickMs = 0;
 // the file only when the round actually moves. tg_poll only (the turn task).
 nimbus::orch::TurnJournal g_journal;
 bool        g_journalActive = false;
-bool        g_journalOnDisk = false;   // the turn-start write landed (turnEnded removes it)
+bool        g_journalOnDisk = false;   // the turn-start write landed (removeJournal)
+bool        g_turnAnswered = false;    // turnAnswered came: only the turn's end is still due
 std::string g_textHead;
 // The journal a crash left behind, read once at boot (collectTurnJournal).
 nimbus::orch::TurnJournal g_lostTurn;
@@ -380,6 +381,7 @@ void turnStarted(int source, const std::string& chat, const std::string& textHea
   g_journal.at = now >= 1600000000 ? (uint64_t)now : 0;
   g_journal.upMs = millis();
   g_journalActive = true;
+  g_turnAnswered = false;
   g_textHead.clear();
   stage(nimbus::sys::Stage::Turn, g_journal.kind.c_str());
   g_journalOnDisk = writeJournal();
@@ -405,17 +407,29 @@ void turnRound(int round) {
 static void dropUnfiredArm();   // test builds: the armed mid-turn panic (end of file)
 #endif
 
-void turnEnded() {
-  if (!g_journalActive) return;
-#ifdef NIMBUS_TEST
-  dropUnfiredArm();
-#endif
+static void removeJournal() {
   g_journalActive = false;
-  stage(nimbus::sys::Stage::Idle);
   if (!g_journalOnDisk) return;
   g_journalOnDisk = false;
   agent::memory::Lock g;
   LittleFS.remove(kJournalPath);
+}
+
+void turnAnswered() {
+  if (!g_journalActive) return;
+  g_turnAnswered = true;
+  stage(nimbus::sys::Stage::Turn, nimbus::orch::kAnsweredMark);   // names no request (kindFromTurnMark)
+  removeJournal();
+}
+
+void turnEnded() {
+  if (!g_journalActive && !g_turnAnswered) return;
+#ifdef NIMBUS_TEST
+  dropUnfiredArm();
+#endif
+  g_turnAnswered = false;
+  stage(nimbus::sys::Stage::Idle);
+  removeJournal();
 }
 
 void collectTurnJournal() {
