@@ -2573,11 +2573,9 @@ void drainUpdateNotice() {
   memcpy(s_noticeOut, s_noticeText, kNoticeBytes);
   s_noticePending = false;
   portEXIT_CRITICAL(&s_noticeMux);
-  const String chat = notice::ownerChat();
-  if (chat.length() == 0) return;   // nowhere to deliver: dropped, as on engine 1
   // E2-NTC1: sent and recorded in his conversation (the "system" row before was read by nothing: the regression of
   // engine 1's recordNotice, which stored it as his chat's assistant row).
-  (void)notice::toChat(chat, String(s_noticeOut), /*block=*/false);
+  (void)notice::toOwner(String(s_noticeOut), telegram::ownerChat, /*block=*/false);
 }
 
 // The owner chat's engine boots before its first message, so the seen index holds what the card

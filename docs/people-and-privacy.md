@@ -42,7 +42,8 @@ Three rules the device enforces for you:
   no other admin the page refuses and says what to do first. Only the web page
   changes who the owner is, never a chat or the assistant.
 - **A group is never the owner.** Everyone in it would read the owner's messages.
-  With no person on the list those messages stay on the web page.
+  With no person on the list, or when the owner's chat was revoked, they go to the
+  chat on the web page.
 - **The owner is the admin from the first message.** While no one has the admin
   role yet, a chat on the Telegram allowlist with no role takes the owner rule: the
   chats named as owners (or, when none are named, the first chat on the allowlist)

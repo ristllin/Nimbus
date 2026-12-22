@@ -69,6 +69,7 @@ DayRow dayRowOf(const EpisodicMessage& m) {
   r.role = roleOf(m);
   if (hasTag(m.tags, "ev:ntc")) r.role = RowRole::Other;   // E2-NTC1: a device notice's row is no one's words (the note is)
   r.photo = m.kind == MsgKind::Image;
+  r.media = r.photo || m.kind == MsgKind::File || m.kind == MsgKind::Audio;
   r.ours = hasTag(m.tags, "e2");
   // harness conversation.h kClearBoundaryTag. E2-Z15 item 3: only the earlier engine's own /clear rows bound its
   // rows for engine 2's search and view (E2-CFIX2); engine 2's row (tagged e2) draws the web divider and stops
@@ -190,7 +191,7 @@ std::string nextCursor(const EpiQueryInfo& info, uint64_t newest) {
 // Lane E2-Z46: a photo row the photo intake wrote without "e2" (before the turn ran) is engine 2's when the next row
 // of the chat that is not such a photo row is engine 2's (its answer, its stored message). An earlier-engine photo
 // is followed by that engine's own untagged rows, a held message by its untagged text row.
-bool EpisodicRowSource::untaggedPhoto(const DayRow& r) { return r.photo && !r.ours && r.role == RowRole::Owner; }
+bool EpisodicRowSource::untaggedMedia(const DayRow& r) { return r.media && !r.ours && r.role == RowRole::Owner; }
 
 bool EpisodicRowSource::followerOurs(uint64_t id) {
   std::string cursor = rowIdString(id);
@@ -203,7 +204,7 @@ bool EpisodicRowSource::followerOurs(uint64_t id) {
       const DayRow r = dayRowOf(m);
       if (r.id <= last) continue;
       last = r.id;
-      if (!untaggedPhoto(r)) return r.ours;
+      if (!untaggedMedia(r)) return r.ours;
     }
     if (rows.empty() || !info.newerExists || last == id) return false;
     cursor = info.nextAfter.empty() || info.cursorStale ? rowIdString(last) : info.nextAfter;
@@ -212,11 +213,11 @@ bool EpisodicRowSource::followerOurs(uint64_t id) {
   return false;
 }
 
-void EpisodicRowSource::markEngine2Photos(std::vector<DayRow>& out) {
+void EpisodicRowSource::markEngine2Media(std::vector<DayRow>& out) {
   if (out.empty()) return;
-  bool follow = untaggedPhoto(out.back()) && followerOurs(out.back().id);
+  bool follow = untaggedMedia(out.back()) && followerOurs(out.back().id);
   for (size_t i = out.size(); i-- > 0;) {
-    if (untaggedPhoto(out[i])) out[i].ours = follow;
+    if (untaggedMedia(out[i])) out[i].ours = follow;
     else follow = out[i].ours;
   }
 }
@@ -232,7 +233,7 @@ Status EpisodicRowSource::read(uint64_t after, uint64_t upTo, size_t max, std::v
   std::string cursor = goesOn ? resume_ : rowIdString(after);
   for (uint32_t n = 0; n < kMaxQueriesPerRead && !end && out.size() < max; ++n) cursor = page(cursor, after, upTo, max, out, end);
   if (!end && out.empty()) return Status::fail(Err::Io, "tx::EpisodicRowSource::read");
-  markEngine2Photos(out);   // lane E2-Z46
+  markEngine2Media(out);   // lane E2-Z46
   lastServed_ = newestOf(out, after);
   resume_ = end ? std::string() : cursor;
   return Status::success();
@@ -275,15 +276,15 @@ void EpisodicRowSource::markGap(const EpiQueryInfo& info, const std::vector<Epis
 
 Status EpisodicRowSource::newest(uint64_t& id) {
   id = 0;
-  // Lane E2-Z48: a trailing run of untagged owner photo rows has no deciding row after it yet (the photo turn's own
+  // Lane E2-Z48: a trailing run of untagged owner media rows has no deciding row after it yet (the photo turn's own
   // intake, before its "e2" row): the newest row accounted for stays below it, so the next start decides those rows.
   // Lane E2-Z56: only once engine 2 has run in this chat (a row below the run is engine 2's, tagged "e2"): a store
   // the earlier engine left, ending in a photo it never answered, has none, and its first import takes the photo.
-  std::map<uint64_t, bool> seen;   // id -> an untagged owner photo row
+  std::map<uint64_t, bool> seen;   // id -> an untagged owner media row
   bool engine2Ran = false;
   const auto note = [&seen, &engine2Ran](const EpisodicMessage& m) {
     const DayRow r = dayRowOf(m);
-    seen[r.id] = untaggedPhoto(r);
+    seen[r.id] = untaggedMedia(r);
     engine2Ran = engine2Ran || r.ours;
   };
   // The store's newest-first page is a starting point only: after a restart its RAM ring is in

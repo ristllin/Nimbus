@@ -11,10 +11,7 @@ namespace {
 using Ids = std::vector<std::string>;
 
 bool in(const Ids& v, const std::string& id) { return std::find(v.begin(), v.end(), id) != v.end(); }
-// A person's chat id is a number; a group's is one below zero.
-bool person(const std::string& id) {
-  return !id.empty() && id.size() <= 20 && id.find_first_not_of("0123456789") == std::string::npos;
-}
+bool person(const std::string& id) { return nimbus::net::isPerson(id); }
 bool group(const std::string& id) { return !id.empty() && id[0] == '-' && person(id.substr(1)); }
 void take(Ids& v, const std::string& id) { v.erase(std::remove(v.begin(), v.end(), id), v.end()); }
 
@@ -79,13 +76,14 @@ struct Edit {
         if (admin(id)) return id;
     return std::string();
   }
-  // With no owners named, the first person on the allowlist is the owner (ownerChatOf): `id` goes to the front, so the
-  // change is one save, and one that lands on a full storage when somebody leaves. With owners named, `id` goes first
-  // among them; behind it those who are admins still (routines may deliver to them), and, for an `id` that is not on the
-  // old list, the owner who leaves: he holds the place until the new allowlist is stored (store()).
+  // With no owners named, the first person on the allowlist is the owner (ownerChatOf): `id` goes to the front, before a
+  // group too (without a role table the first of the list is the admin). One save, no longer than the list was, so it
+  // lands on a full storage when somebody leaves. With owners named, `id` goes first among them; behind it those who are
+  // admins still (routines may deliver to them), and, for an `id` that is not on the old list, the owner who leaves: he
+  // holds the place until the new allowlist is stored (store()).
   void setOwner(const std::string& id) {
     if (was.owners.empty()) {
-      if (firstPerson() == id) return;
+      if (allow.front() == id) return;
       take(allow, id);
       allow.insert(allow.begin(), id);
       return;
@@ -205,7 +203,12 @@ void settle(Edit& e) {
     if (t.role == Role::Admin && !in(e.allow, t.chatId)) e.table.drop(t.chatId);
 }
 
-// Who is the owner was changed: a group that is an admin still is said, since nobody sees it otherwise.
+bool owned(const State& s) {   // is there an owner's chat, and an admin
+  const std::string own = ownerChat(s);
+  return !own.empty() && roleOf(s, own) == Role::Admin;
+}
+// Who is the owner was changed, or he is an admin only now: a group that is one still is said, since nobody sees it
+// otherwise.
 std::string groupsLeft(const Edit& e) {
   std::string out;
   for (const std::string& id : e.allow)
@@ -324,7 +327,7 @@ Plan plan(const State& now, const Change& c) {
   if (p.ok) {
     settle(e);
     p.after = State{csvOf(e.owners), csvOf(e.allow), e.table};
-    if (c.act == Act::SetOwner || ownerChat(p.after) != e.own) e.words += groupsLeft(e);
+    if (c.act == Act::SetOwner || ownerChat(p.after) != e.own || owned(p.after) != owned(now)) e.words += groupsLeft(e);
   }
   p.words = e.words.compare(0, 1, " ") ? e.words : e.words.substr(1);
   return p;

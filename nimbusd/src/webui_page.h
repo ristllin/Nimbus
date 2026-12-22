@@ -5510,15 +5510,16 @@ tgPost=(u,b,okMsg)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/
 
 function _ownerBanner(d){
   let b=$('tgOwnerFix');
-  const fix=d.ownerFix||'',nm=id=>TGNAMES[id]||id;
+  const fix=d.ownerFix||'',now=d.ownerNow||'',nm=id=>TGNAMES[id]||id;
   const ids=[fix].concat((d.allow||[]).map(a=>a.id).filter(id=>id!==fix&&id[0]!=='-'&&tenantRoles[id]==='admin'));
-  const key=fix&&JSON.stringify([ids,ids.map(nm)]);
+  const key=fix&&JSON.stringify([ids,ids.map(nm),now]);
   if(b&&b.dataset.k===key)return;
   if(b)b.remove();
   const tiles=$('devtiles');
   if(!fix||!tiles||!tiles.parentNode)return;
   b=document.createElement('div');b.id='tgOwnerFix';b.className='warnbox';b.setAttribute('role','status');b.style.margin='8px 0';b.dataset.k=key;
-  b.textContent=tenantRoles[fix]==='admin'?'Telegram: no chat gets the messages for the owner. Choose the owner:':
+  b.textContent=!now?'Telegram: no chat gets the messages for the owner. Choose the owner:':
+    now!==fix?'Telegram: messages for the owner go to '+nm(now)+', who is not an admin. Choose the owner:':
     "Telegram: the owner's chat, "+nm(fix)+", is not an admin, so the device refuses its requests to change settings. Choose the owner:";
   ids.forEach(id=>{const o=document.createElement('button');o.type='button';o.textContent='Make '+nm(id)+' the Owner';
     o.style.cssText='display:block;margin-top:8px';o.onclick=()=>tgPost('/api/telegram/role',{id:id,owner:1},'Owner set');b.appendChild(o);});

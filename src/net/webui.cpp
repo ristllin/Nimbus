@@ -3798,6 +3798,7 @@ void beginWeb(const WebConfig& wc) {
     out += ",\"pending\":" + agent::telegram::pendingJson();
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
     out += ",\"ownerFix\":\"" + String(agent::orchestrator::ownerToFix().c_str()) + "\"";   // the page's offer
+    out += ",\"ownerNow\":\"" + agent::orchestrator::firstAllowedChat() + "\"";   // who gets the owner's messages today
 #endif
     out += "}";
     AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", out);
@@ -3814,10 +3815,11 @@ void beginWeb(const WebConfig& wc) {
     std::string words;
     const bool ok = agent::telegram::approvePending(id, nm, words);   // approve == add (idempotent) + reload
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    if (!ok) return sendPeople(r, save, ok, words);
-#endif
+    sendPeople(r, save, ok, words);
+#else
     (void)ok;
     sendSaved(r, save);
+#endif
   });
   s_server.on("/api/telegram/remove", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
@@ -4056,10 +4058,11 @@ void beginWeb(const WebConfig& wc) {
     std::string words;
     const bool ok = agent::telegram::approvePending(id, nm, words);   // the scope answers 507
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    if (!ok) return sendPeople(r, save, ok, words);
-#endif
+    sendPeople(r, save, ok, words);
+#else
     (void)ok;
     sendSaved(r, save);
+#endif
   });
   s_server.on("/api/telegram/deny", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;

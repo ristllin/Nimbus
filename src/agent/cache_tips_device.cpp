@@ -124,7 +124,7 @@ void check(uint64_t now, int64_t today, int32_t off, const nimbus::orch::tx::Eng
   c.inForce = set.cacheMin;
   c.model = ct::modelTag(host.c_str(), model.c_str());
   const ct::Finding f = ct::analyze(g_ring.recs, c, nimbus::orch::priceOf(host.c_str(), model.c_str()).rate);
-  ct::Day d = ct::decide(g_state, today, set.cacheMin, notice::ownerChat().length() > 0, f);
+  ct::Day d = ct::decide(g_state, today, set.cacheMin, notice::reachesOwner(orchestrator::firstAllowedChat), f);
   const bool sent = d.send && notice::toOwner(String(ct::tipText(f).c_str()), orchestrator::firstAllowedChat);
   if (d.send && !sent) d = ct::decide(g_state, today, set.cacheMin, false, f);   // nothing used up
   if (d.save) {

@@ -41,7 +41,7 @@ Ids split(const std::string& csv) {
   return out;
 }
 bool has(const Ids& v, const std::string& id) { return std::find(v.begin(), v.end(), id) != v.end(); }
-bool person(const std::string& id) { return !id.empty() && id[0] >= '0' && id[0] <= '9'; }
+bool person(const std::string& id) { return !id.empty() && id.find_first_not_of("0123456789") == std::string::npos; }
 bool anyPerson(const std::string& csv) {
   const Ids v = split(csv);
   return std::any_of(v.begin(), v.end(), person);
@@ -89,6 +89,17 @@ bool well(const State& s) {
   if (!anyPerson(s.allow)) return people::ownerToFix(s).empty() && people::ownerChat(s).empty();
   const std::string own = people::ownerChat(s);
   return person(own) && has(split(s.allow), own) && admin(s, own) && people::ownerToFix(s).empty();
+}
+
+// The role table lost, for now (a flash that does not read) or for good (formatted): the lists alone say who the owner is.
+// He is an admin still, and no group is one for standing before him (review Y3).
+bool holdsWithoutTable(const State& s) {
+  const auto holds = [&](bool reads) {
+    State n = s;
+    (void)people::start(n.table, reads, "", s.owners, s.allow);
+    return admin(n, people::ownerChat(s)) && !admin(n, kGroup);
+  };
+  return !anyPerson(s.allow) || (holds(false) && holds(true));
 }
 
 // The stores, with a save that is cut (no save after it lands), or fails once, or from then on; a failed save of a list
@@ -301,8 +312,8 @@ static std::vector<State> namedOwners(const Ids& ids) {
   return out;
 }
 
-// Every state the changes can reach from a fresh device and from one with owners named, whatever the order, restarts included: two people and a group with
-// every way a save can end, three people with every role.
+// Every state the changes can reach from a fresh device and from one with owners named, whatever the order, restarts
+// included: two people and a group with every way a save can end, three people with every role.
 static const std::vector<Role> kRoles{Role::Admin, Role::User, Role::Guest, Role::Unknown};
 static void test_every_order_leaves_one_owner_who_may() {
   for (const bool saves : {true, false}) {
@@ -317,6 +328,7 @@ static void test_every_order_leaves_one_owner_who_may() {
       todo.pop_back();
       if (!seen.insert(text(s)).second) continue;
       CHECK(well(s), text(s));
+      CHECK(holdsWithoutTable(s), text(s) + " without its table");
       todo.push_back(restarted(s));
       for (const std::string& id : ids)
         CHECK(people::roleOf(s, id) == people::roleOf(restarted(s), id), text(s));
@@ -332,6 +344,7 @@ static void test_every_order_leaves_one_owner_who_may() {
   }
 }
 
+static bool saysTrue(const State& s, const std::string& fix) { return fix.empty() || !admin(s, people::ownerChat(s)); }
 static void checkFieldDevice(const State& s, const Ids& ids, const std::vector<Op>& ops) {
   for (const std::string& id : ids) {
     const Role was = yesterday(s, id), now = people::roleOf(s, id);
@@ -345,6 +358,7 @@ static void checkFieldDevice(const State& s, const Ids& ids, const std::vector<O
     if (person(id) && p.ok) CHECK(well(p.after), text(s) + " gives " + text(p.after));
   }
   const std::string fix = people::ownerToFix(s);
+  CHECK(saysTrue(s, fix), text(s) + ": the owner's chat is an admin, and the page says it is not");
   CHECK(well(s) == fix.empty(), text(s));   // the page says so when, and only when, it is not well
   if (fix.empty()) return;
   const people::Plan p = people::plan(s, {Act::SetOwner, fix});   // the page's button
@@ -382,6 +396,7 @@ static void test_the_devices_in_the_field() {
       {"a group before an admin", device("", std::string(kGroup) + "," + kA, {{kA, Role::Admin}}), kA, ""},
       {"a group, a revoked chat, an admin", device("", std::string(kGroup) + "," + kC + "," + kA, {{kC, Role::Unknown}, {kA, Role::Admin}}), "", kA},
       {"owners who are gone", device(kC, std::string(kB) + "," + kA, {{kA, Role::Admin}, {kB, Role::User}}), "", kA},
+      {"text that is no chat id before the owner (review Y6)", device("", std::string("1001 2002,") + kA, {{kA, Role::Admin}}), kA, ""},
       {"only a group", device("", kGroup, {{kGroup, Role::Admin}}), "", ""},
       {"a move to a new account (the board's finding)", device("", kB, {{kA, Role::Admin}, {kB, Role::User}}), "", kB},
       {"the same, no row for the new one", device("", kB, {{kA, Role::Admin}}), "", kB},
@@ -473,9 +488,14 @@ static void test_a_group_is_never_the_owner_nor_an_admin_unsaid() {
       TEST_ASSERT_TRUE(p.ok && well(p.after));
       TEST_ASSERT_EQUAL(byRow, admin(p.after, kGroup));
       const bool said = p.words.find("The group -100500 is still an admin: every member of it can change settings.") != std::string::npos;
-      TEST_ASSERT_EQUAL_MESSAGE(byRow && c.act == Act::SetOwner, said, p.words.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(byRow, said, p.words.c_str());
     }
   }
+  // The first person approved beside a group somebody made an admin: said too (review Y7), once.
+  const State alone = device("", kGroup, {{kGroup, Role::Admin}});
+  const people::Plan first = people::plan(alone, {Act::Allow, kA});
+  TEST_ASSERT_TRUE(first.ok && first.words.find("The group -100500 is still an admin") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("", people::plan(first.after, {Act::Allow, kB}).words.c_str());
   // The last person leaves and a group stays: no owner's chat, until a person is approved.
   State s = people::plan(people::plan(State{}, {Act::Allow, kA}).after, {Act::Allow, kGroup}).after;
   s = people::plan(s, {Act::Remove, kA}).after;
@@ -557,7 +577,15 @@ static void test_only_the_page_changes_the_owner() {
   TEST_ASSERT_TRUE_MESSAGE(own != std::string::npos && own < role.find("TenantLock lk;"), "the page, the menu's voice and the console");
   TEST_ASSERT_TRUE(role.find("return nimbus::orch::people::roleOf(g_tenants, owners, allow, read, id);") != std::string::npos);
   TEST_ASSERT_TRUE(orch.find("if (!nimbus::orch::people::setFromChat(s, chatId, r, err)) {") != std::string::npos);
+  // Both ways to approve answer with the planner's sentence, refused or not (review Y7).
+  TEST_ASSERT_EQUAL(2, (int)count(web, "#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2\n    sendPeople(r, save, ok, words);\n#else"));
+  // A revoked chat is nobody's owner (review Y5), whoever asks: the notices, any task, the routines.
   const std::string tg = source("src/agent/telegram.cpp");
+  TEST_ASSERT_EQUAL(1, (int)count(tg, "if (agent::orchestrator::accessEnded(own)) return String();"));
+  TEST_ASSERT_EQUAL(1, (int)count(orch, "return accessEnded(own) ? String() : own;"));
+  TEST_ASSERT_EQUAL(1, (int)count(source("src/agent/loops_subsystem.cpp"),
+                                  "if (orchestrator::accessEnded(String(w.ownerTelegram.c_str()))) w.ownerTelegram.clear();"));
+  TEST_ASSERT_EQUAL(1, (int)count(web, "agent::orchestrator::firstAllowedChat() + \"\\\"\";   // who gets the owner's messages today"));
   TEST_ASSERT_TRUE_MESSAGE(tg.find("[](const std::string& c) { return listed(String(c.c_str())); })") != std::string::npos,
                            "public mode allows every chat; the owner's is on the list");
   TEST_ASSERT_EQUAL_MESSAGE(3, (int)count(orch, "!storeTenants()) {"), "a role, a limit, a row");

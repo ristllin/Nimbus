@@ -838,7 +838,8 @@ ToolOutput HistoryTools::viewOld(const TurnCtx& turn, uint64_t row, size_t offse
   if (!st.ok()) return fail(std::string(R::kCardStopped));
   const bool conversation = r.role == tx::RowRole::Owner || r.role == tx::RowRole::Assistant;
   if (!found || cleared || r.ours || !conversation) return fail(R::kViewNoItem);
-  const bool outside = r.role == tx::RowRole::Assistant || r.photo;   // its class is not known: fail closed
+  const bool outside = r.role == tx::RowRole::Assistant || r.photo ||   // its class is not known: fail closed
+                       inputOutside(Trigger::Owner, r.text, {});        // a forwarded message (E2-SML2 Y2)
   const tx::HitSource src = r.role == tx::RowRole::Owner ? tx::HitSource::OldPerson : tx::HitSource::OldAssistant;
   const std::string body = offset < r.text.size() ? r.text.substr(offset, limit) : std::string();
   const bool afterClear = turn.chatKey != turn.chatId;   // the rows belong to the chat's first conversation

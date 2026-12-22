@@ -28,6 +28,7 @@
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "nimbus/harness/plain/chat_commands.h"   // routineHidden: the upkeep record (G103)
 #include "schedule_device.h"                        // forget: a web-deleted routine's state (G81)
+#include "orchestrator.h"                           // accessEnded: a revoked owner gets no routine (E2-SML2 Y5)
 #endif
 
 namespace agent {
@@ -243,9 +244,13 @@ static LoopRecord* findById(const std::string& id) {
 // `world`) and asks the allow hook (allowlist + tenant role) about a Telegram chat. A
 // Revoked verdict is the "chat revoked" pause rail; no fire is ever aimed at "".
 static orch::DeliveryWorld readDeliveryWorld() {
-  return orch::deliveryWorld(std::string(store::telegramToken().c_str()),
-                             std::string(store::telegramAllowlist().c_str()),
-                             std::string(store::telegramOwners().c_str()));
+  orch::DeliveryWorld w = orch::deliveryWorld(std::string(store::telegramToken().c_str()),
+                                              std::string(store::telegramAllowlist().c_str()),
+                                              std::string(store::telegramOwners().c_str()));
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (orchestrator::accessEnded(String(w.ownerTelegram.c_str()))) w.ownerTelegram.clear();   // E2-SML2 Y5: goes to the web chat
+#endif
+  return w;
 }
 static orch::Delivery deliveryFor(const LoopRecord& l, const orch::DeliveryWorld& world) {
   const bool telegramChat = orch::deliveryChannelOf(l.chatId) == orch::DeliveryChannel::Telegram;

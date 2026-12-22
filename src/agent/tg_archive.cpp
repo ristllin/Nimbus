@@ -680,12 +680,10 @@ void discardQueue() {
 // that was removed from the allowlist). The pressure pass runs on the poll task, which
 // owns the allowlist that rule reads.
 void tellOwnerOfPressure(const arc::PressureOutcome& o) {
-  const String owner = telegram::ownerChat();
-  if (!owner.length()) return;
   String msg = "The memory card is almost full, so the oldest saved Telegram messages and "
                "files were deleted to make room.";
   if (o.keptFrom.length()) msg += String(" Everything from ") + o.keptFrom.c_str() + " on is still saved.";
-  notice::toChat(owner, msg, /*block=*/false);   // E2-NTC1: recorded in his conversation too
+  notice::toOwner(msg, telegram::ownerChat, /*block=*/false);   // E2-NTC1: recorded in his conversation too
 }
 
 // Not while a restore upload is open: it may be writing into an old day folder, and

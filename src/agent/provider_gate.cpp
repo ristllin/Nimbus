@@ -121,7 +121,7 @@ String words(const char* provider, const orch::ParkVerdict& v) {
 }
 
 bool ownerReachable() {
-  return !orchestrator::inScheduledTurn() && orchestrator::firstAllowedChat().length() > 0;
+  return !orchestrator::inScheduledTurn() && agent::notice::reachesOwner(orchestrator::firstAllowedChat);
 }
 
 void sendOwnerNotice(const char* provider, const String& text) {

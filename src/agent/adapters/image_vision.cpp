@@ -63,7 +63,7 @@ CaptionDeps deps() {
   // One owner notice per billing episode, shared with every seam; a quiet background
   // turn leaves it for the next owner turn.
   d.ownerReachable = [] {
-    return !orchestrator::inScheduledTurn() && orchestrator::firstAllowedChat().length() > 0;
+    return !orchestrator::inScheduledTurn() && agent::notice::reachesOwner(orchestrator::firstAllowedChat);
   };
   d.notifyOwner = [](const std::string& words) {
     agent::notice::toOwner(String(words.c_str()), orchestrator::firstAllowedChat);   // E2-NTC1: recorded too

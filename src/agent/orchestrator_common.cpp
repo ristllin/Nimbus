@@ -146,9 +146,10 @@ String firstAllowedChat() {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   // E2-SML2: the owner's chat, by the rule every notice uses, from the stored lists (any task).
   const std::string allow(store::telegramAllowlist().c_str());
-  return String(nimbus::net::ownerChatOf(std::string(store::telegramOwners().c_str()), allow, [](const std::string& c) {
-                  return chatAllowed(String(c.c_str()));
-                }).c_str());
+  const String own(nimbus::net::ownerChatOf(std::string(store::telegramOwners().c_str()), allow, [](const std::string& c) {
+                     return chatAllowed(String(c.c_str()));
+                   }).c_str());
+  return accessEnded(own) ? String() : own;   // a revoked chat is nobody's owner (Y5)
 #else
   String al = store::telegramAllowlist();
   int e = al.indexOf(','); if (e < 0) e = al.length();

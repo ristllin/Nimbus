@@ -1225,8 +1225,7 @@ void begin() {
     if (orchestrator::inScheduledTurn()) return;
     const String prov = store::embedProvider();
     if (!nimbus::orch::billingNoticeDue(prov.c_str())) return;
-    const String owner = orchestrator::firstAllowedChat();
-    if (!owner.length()) return;
+    if (!agent::notice::reachesOwner(orchestrator::firstAllowedChat)) return;
     int status = 0;
     if (raw.rfind("HTTP ", 0) == 0) status = atoi(raw.c_str() + 5);
     // The one cause decision (refusalWordsFor): a billing class met by the provider's words alone is never "out of

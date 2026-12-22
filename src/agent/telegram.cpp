@@ -553,7 +553,7 @@ static String firstListEntry(const String& list) {
 // call it from the poll task (the archive's pressure notice runs there too). The rule
 // itself is portable and host-tested (nimbus/net/tg_owner.h).
 String ownerChat() {
-  return String(nimbus::net::ownerChatOf(g_owners.c_str(), g_allowlist.c_str(),
+  const String own(nimbus::net::ownerChatOf(g_owners.c_str(), g_allowlist.c_str(),
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
                                          // E2-SML2: on the list itself. In public mode every chat is allowed, and an
                                          // owner who was removed is not the owner for that.
@@ -562,6 +562,10 @@ String ownerChat() {
                                          [](const std::string& c) { return allowed(String(c.c_str())); })
 #endif
                     .c_str());
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (agent::orchestrator::accessEnded(own)) return String();   // E2-SML2 Y5: a revoked chat is nobody's owner
+#endif
+  return own;
 }
 
 namespace {
@@ -967,14 +971,13 @@ static void classifyPollStatus(int status, nimbus::net::TgPollOutcome* outcome) 
     setOutcome(nimbus::net::TgPollOutcome::Conflict);
     static bool s_conflictAlerted = false;
     alog("telegram: getUpdates 409 - another device/client polls this bot token");
-    const String owner = ownerChat();
-    if (!s_conflictAlerted && owner.length()) {
+    if (!s_conflictAlerted && agent::notice::reachesOwner(ownerChat)) {
       s_conflictAlerted = true;
-      agent::notice::toChat(owner, String(nimbus::sys::deviceName().c_str()) +   // E2-NTC1: recorded too
-                                       ": another device seems to be using this Telegram bot token, so "
-                                       "replies will alternate between them. Give each device its own bot: "
-                                       "on the device web page, open Assistant, then Connectors, then Telegram.",
-                            /*block=*/false);
+      agent::notice::toOwner(String(nimbus::sys::deviceName().c_str()) +   // E2-NTC1: recorded too
+                                 ": another device seems to be using this Telegram bot token, so "
+                                 "replies will alternate between them. Give each device its own bot: "
+                                 "on the device web page, open Assistant, then Connectors, then Telegram.",
+                             ownerChat, /*block=*/false);
     }
     return;
   }
@@ -1919,6 +1922,17 @@ static std::string rowSegment(const nimbus::orch::MediaLabel& label) {
   return nimbus::orch::mediaSegment(row);
 }
 
+// The row beside the turn's own. E2-SML2 Y1: a forwarded file's holds its name, somebody else's words too (an image's
+// names none).
+static std::string storedRow(const MediaSlot& m, const nimbus::orch::MediaLabel& label, bool image) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (m.forwarded && !image) return agent::plain::forwardedAsData(m.forwardedFrom, rowSegment(label));
+#else
+  (void)m, (void)image;
+#endif
+  return rowSegment(label);
+}
+
 // Queue the re-read of a photo the caption step could not read at intake, once a
 // provider is open again (a refusal, a closed provider or no answer). A photo kept for
 // the head is never queued: no caption call is made for a photo the head sees.
@@ -1970,7 +1984,7 @@ static bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string&
   const bool full = keepInbound(in, who, label);   // RB-TG1: stored before its label names the path
 #endif
   seg = nimbus::orch::mediaSegment(label);
-  const std::string row = rowSegment(label);
+  const std::string row = storedRow(m, label, image);
   noteTurnMedia(slot, label, true);
   // Store it through the FILE STORE: that is what makes it count against the sender's
   // storage limit, and a photo someone sent shows up in Memory & Files like any other
@@ -2046,13 +2060,13 @@ static bool processVoice(int slot, std::string& transcript) {
   }
   // Durable audit copy of the inbound voice note -> /mem/blobs on the SD card, BEFORE
   // the privacy-delete of the LittleFS working file (docs/orchestrator-storage.md
-  // section 4). SD-gated no-op: with no card, nothing is retained. histV2: the
+  // section 4). SD-gated no-op: with no card, nothing is retained. histV2 and engine 2: the
   // transcript is what the sender said, so it lives in the turn's owner row and the
   // audio row keeps the blob only (stored once); the turn names it by its ref.
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   const bool histV2 = agent::history::v2Enabled();
 #else
-  const bool histV2 = false;   // engine 2 has no histV2 switch: the audio row keeps the transcript
+  const bool histV2 = true;   // E2-SML2 Y1: a forwarded note's bare words must not stand in a row of their own
 #endif
   std::string ref;
   agent::memory::captureMediaFile(v.chatId, "user", nimbus::orch::MsgKind::Audio,

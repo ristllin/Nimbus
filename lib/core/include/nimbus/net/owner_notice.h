@@ -17,10 +17,10 @@
 // outside it.) Every kind has a route (pinned by test/test_owner_notice over every kind).
 namespace nimbus::net {
 
-enum class OwnerNotice : uint8_t { Storage, FileStore, Guard };
+enum class OwnerNotice : uint8_t { Storage, FileStore, Guard, Device };   // Device: every other one (device_notice.h)
 // Every kind, for the tests that walk them all. A new kind goes here too; the switch
 // below has no default, so the compiler flags a kind it does not route.
-constexpr OwnerNotice kOwnerNoticeAll[] = {OwnerNotice::Storage, OwnerNotice::FileStore, OwnerNotice::Guard};
+constexpr OwnerNotice kOwnerNoticeAll[] = {OwnerNotice::Storage, OwnerNotice::FileStore, OwnerNotice::Guard, OwnerNotice::Device};
 
 struct NoticeRoute {
   std::string chat;        // the chat whose history gets the assistant row
@@ -34,6 +34,7 @@ inline const char* ownerNoticeTag(OwnerNotice k) {
     case OwnerNotice::Storage:
     case OwnerNotice::FileStore: return "ev:storage";
     case OwnerNotice::Guard: return "ev:guard";
+    case OwnerNotice::Device: return "ev:notice";
   }
   return "ev:notice";
 }

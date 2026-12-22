@@ -8,10 +8,10 @@ const SHOT_DIR = process.env.SHOT_DIR || 'screenshots';
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 
 // A device with these chats; `posts` collects what the page sent, `answer` is what the next change is answered.
-async function people(page, { allow, roles, ownerFix = '' }) {
-  const dev = { posts: [], answer: { status: 200, body: { ok: true } }, ownerFix, roles };
+async function people(page, { allow, roles, ownerFix = '', ownerNow = '', pending = [] }) {
+  const dev = { posts: [], answer: { status: 200, body: { ok: true } }, ownerFix, ownerNow, roles };
   const json = (route, body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-  await page.route('**/api/telegram', (r) => json(r, { public: false, hasToken: true, allow, pending: [], ownerFix: dev.ownerFix }));
+  await page.route('**/api/telegram', (r) => json(r, { public: false, hasToken: true, allow, pending, ownerFix: dev.ownerFix, ownerNow: dev.ownerNow }));
   await page.route('**/api/telegram/*', (r) => {
     dev.posts.push([new URL(r.request().url()).pathname, r.request().postData()]);
     return json(r, dev.answer.body, dev.answer.status);
@@ -38,6 +38,7 @@ test("an owner's chat that is no admin: said on Home, with every chat that can b
     allow: [{ id: '2002', name: 'Roy new', owner: true }, { id: '1001', name: 'Sam', owner: false }, { id: '-100500', name: 'Family', owner: false }],
     roles: { 2002: 'user', 1001: 'admin', '-100500': 'admin' },
     ownerFix: '2002',
+    ownerNow: '2002',
   });
   const box = page.locator('#tgOwnerFix');
   await expect(box).toBeVisible();   // on the page's first view, not inside the closed Telegram section
@@ -93,6 +94,35 @@ test('no chat is the owner: said so, with the admins to choose from', async ({ p
   await expect(box.locator('button')).toHaveText(['Make Sam the Owner']);
   await box.locator('button').click();
   await expect.poll(() => dev.posts).toEqual([['/api/telegram/role', 'id=1001&owner=1']]);
+});
+
+// Review Y5: the owner's chat by the list is a guest: it still gets the messages, and the page says so.
+test('a guest gets the messages for the owner: said, with the admin to choose', async ({ page }) => {
+  const dev = await people(page, {
+    allow: [{ id: '1001', name: 'Old phone', owner: true }, { id: '2002', name: 'Roy', owner: false }],
+    roles: { 1001: 'guest', 2002: 'admin' },
+    ownerFix: '2002',
+    ownerNow: '1001',
+  });
+  const box = page.locator('#tgOwnerFix');
+  await expect(box).toContainText('Telegram: messages for the owner go to Old phone, who is not an admin. Choose the owner:');
+  await expect(box.locator('button')).toHaveText(['Make Roy the Owner']);
+  dev.ownerNow = '';   // revoked meanwhile: nobody gets them
+  await expect(box).toContainText('Telegram: no chat gets the messages for the owner. Choose the owner:', { timeout: 9000 });
+});
+
+// Review Y7: what the device says about a group that is still an admin reaches the person who approves the first chat.
+test('approving a person says what is left to do', async ({ page }) => {
+  const dev = await people(page, {
+    allow: [{ id: '-100500', name: 'Family', owner: false }],
+    roles: { '-100500': 'admin' },
+    pending: [{ chatId: '1001', name: 'Roy', preview: 'hi' }],
+  });
+  dev.answer.body = { ok: true, note: 'The group -100500 is still an admin: every member of it can change settings. Set it to user if you do not want that.' };
+  await openTelegram(page);
+  await page.locator('#tgPending button').first().click();
+  await expect(page.locator('#toast')).toHaveText(dev.answer.body.note);
+  expect(dev.posts).toEqual([['/api/telegram/approve', 'id=1001&name=Roy']]);
 });
 
 // Review W1: a forwarded message is stored inside the marks that tell the assistant it is another person's text; the

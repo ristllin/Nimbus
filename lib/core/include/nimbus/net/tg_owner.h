@@ -10,6 +10,11 @@
 // Portable and host-tested (test_tg_hooks).
 namespace nimbus::net {
 
+// A person's chat id: a number (a group's is one below zero). A list may hold other text: earlier versions took any.
+inline bool isPerson(const std::string& id) {
+  return !id.empty() && id.size() <= 20 && id.find_first_not_of("0123456789") == std::string::npos;
+}
+
 namespace detail {
 inline std::string trimmed(const std::string& s) {
   const size_t b = s.find_first_not_of(" \t\r\n");
@@ -23,7 +28,7 @@ inline std::string firstIn(const std::string& allowlist) {
     size_t e = allowlist.find(',', p);
     if (e == std::string::npos) e = allowlist.size();
     const std::string id = trimmed(allowlist.substr(p, e - p));
-    if (!id.empty() && id[0] >= '0' && id[0] <= '9') return id;   // a person's
+    if (isPerson(id)) return id;
     p = e + 1;
   }
   return std::string();
@@ -33,10 +38,10 @@ inline std::string firstIn(const std::string& allowlist) {
 }
 }  // namespace detail
 
-// May this chat be the owner's? Not a group (an id below zero) on engine 2.
+// May this chat be the owner's? Only a person's on engine 2.
 inline bool mayOwn(const std::string& id) {
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  return !id.empty() && id[0] != '-';
+  return isPerson(id);
 #else
   return !id.empty();
 #endif

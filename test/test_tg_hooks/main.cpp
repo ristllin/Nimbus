@@ -259,6 +259,16 @@ static void test_forwarded_commands_never_reach_the_command_path() {
   TEST_ASSERT_TRUE(slot.find("m.forwarded = u.forwarded;") != std::string::npos);
   TEST_ASSERT_TRUE(slot.find("copyField(m.forwardedFrom, sizeof m.forwardedFrom, u.forwardedFrom);") != std::string::npos);
   const std::string voice = bodyOf(code(), "static bool processVoice(");
+  // Its bare transcript stands in no row of its own (review Y1): the turn's row holds the words.
+  TEST_ASSERT_TRUE(voice.find("#else\n  const bool histV2 = true;") != std::string::npos);
+  TEST_ASSERT_TRUE(voice.find("histV2 ? String() : text, localPath") != std::string::npos);
+  const std::string row = bodyOf(code(), "static std::string storedRow(");
+  TEST_ASSERT_TRUE(row.find("if (m.forwarded && !image) return agent::plain::forwardedAsData(m.forwardedFrom, rowSegment(label));") !=
+                   std::string::npos);
+  TEST_ASSERT_TRUE(bodyOf(code(), "static bool processMedia(").find("row = storedRow(m, label, image);") != std::string::npos);
+  const std::string mic = readCode("src/main.cpp");
+  TEST_ASSERT_TRUE(mic.find("#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2\n    const String said;") != std::string::npos);
+  TEST_ASSERT_TRUE(mic.find("said, \"/voice.pcm\", \"pcm\");") != std::string::npos);
   TEST_ASSERT_TRUE(voice.find("if (v.forwarded) transcript = agent::plain::forwardedAsData(v.forwardedFrom, transcript);") !=
                    std::string::npos);
 }
@@ -270,7 +280,7 @@ static void test_forwarded_commands_never_reach_the_command_path() {
 static void test_one_owner_rule_for_every_notice() {
   const std::string arc = readCode("src/agent/tg_archive.cpp");
   TEST_ASSERT_TRUE(arc.find("String ownerChat()") == std::string::npos);
-  TEST_ASSERT_TRUE(arc.find("telegram::ownerChat()") != std::string::npos);
+  TEST_ASSERT_TRUE(arc.find("notice::toOwner(msg, telegram::ownerChat,") != std::string::npos);
   TEST_ASSERT_TRUE(code().find("nimbus::net::ownerChatOf(") != std::string::npos);
   auto allow = [](const std::string& list) {
     return [list](const std::string& c) {
@@ -289,6 +299,9 @@ static void test_one_owner_rule_for_every_notice() {
   TEST_ASSERT_EQUAL_STRING("444", ownerChatOf("", "-100500,444", allow("-100500,444")).c_str());
   TEST_ASSERT_EQUAL_STRING("444", ownerChatOf("-100500,444", "-100500,444", allow("-100500,444")).c_str());
   TEST_ASSERT_EQUAL_STRING("", ownerChatOf("", "-100500", allow("-100500")).c_str());
+  // Nor text that is no chat id, which earlier versions took (review Y6).
+  TEST_ASSERT_EQUAL_STRING("444", ownerChatOf("", "1001 2002,444", allow("1001 2002,444")).c_str());
+  TEST_ASSERT_EQUAL_STRING("444", ownerChatOf("12a,444", "12a,444", allow("12a,444")).c_str());
 }
 
 // Every device notice the poll task raises has a route with or without a Telegram owner

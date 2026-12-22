@@ -7,6 +7,7 @@
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "freertos/FreeRTOS.h"
 #include "nimbus/harness/plain/notices.h"
+#include "nimbus/net/owner_notice.h"
 #include "../sys/psram_static.h"
 #include "../sys/agent_log.h"
 #endif
@@ -52,9 +53,14 @@ bool toChat(const String& chatId, const String& text, bool block, bool outside) 
 }
 
 bool toOwner(const String& text, Resolver, bool block, bool outside) {
-  if (telegram::onTurnTask()) return toChat(ownerChat(), text, block, outside);
-  return stage("", text, block, outside);
+  if (!telegram::onTurnTask()) return stage("", text, block, outside);
+  const nimbus::net::NoticeRoute r = nimbus::net::noticeRouteOf(ownerChat().c_str(), nimbus::net::OwnerNotice::Device);
+  if (r.telegram) return toChat(String(r.chat.c_str()), text, block, outside);
+  if (!text.length()) return false;
+  record(String(r.chat.c_str()), text, r.tag, outside);   // no person on the list: the web page is the owner's (E2-SML2 Y4)
+  return true;
 }
+bool reachesOwner(Resolver) { return true; }
 
 void record(const String& chatId, const String& text, const char* own, bool outside) {
   if (!telegram::onTurnTask()) {   // another task's send: the record is made on tg_poll (the row tag is not kept)
@@ -77,13 +83,14 @@ void drainStaged() {
     if (refused) alogf("notice: %u staged notice(s) refused: the slots were full", (unsigned)refused);
     if (!got) return;
     const String text(plain::stagedText(s_out.text, sizeof s_out.text).c_str());
-    const String chat = s_out.chat[0] ? String(s_out.chat) : ownerChat();
+    const String chat(s_out.chat);
     if (s_out.recordOnly) {
-      record(chat, text, "", s_out.outside != 0);
+      record(chat.length() ? chat : ownerChat(), text, "", s_out.outside != 0);
       continue;
     }
-    if (!toChat(chat, text, s_out.block != 0, s_out.outside != 0))
-      alogf("notice: a staged notice was not sent (%s)", chat.length() ? "reply queue full" : "no owner chat");
+    const bool sent = chat.length() ? toChat(chat, text, s_out.block != 0, s_out.outside != 0)
+                                    : toOwner(text, nullptr, s_out.block != 0, s_out.outside != 0);
+    if (!sent) alog("notice: a staged notice was not sent (reply queue full)");
   }
 }
 
@@ -100,6 +107,7 @@ bool toOwner(const String& text, Resolver legacy, bool block, bool) {
   const String owner = legacy ? legacy() : String();
   return owner.length() && telegram::send(owner, text, block);
 }
+bool reachesOwner(Resolver legacy) { return legacy && legacy().length() > 0; }
 
 void record(const String&, const String&, const char*, bool) {}
 void recordRow(const String& chatId, const String& text, const char* own) {

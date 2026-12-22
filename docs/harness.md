@@ -1464,7 +1464,10 @@ no reply for words.
   inside the same fence, after the name of who wrote it. The fence is the mark: it is stored with
   the message, so a kept message, a turn a restart cut, the summary and a search see it too. One
   the device answered with a line of its own (a held head) enters the conversation by the import;
-  the next turn is the first whose request carries it, and opens tainted (`lastRunQ`). The
+  the next turn is the first whose request carries it, and opens tainted (`lastRunQ`); a search
+  or a view of its row in the day stream is outside content too. The intake's own rows beside a
+  turn hold no bare words: a voice note's has no text, a forwarded file's is fenced, and the
+  import takes neither (`EpisodicRowSource::untaggedMedia`). The
   hosted daemon does the same (`tg_inbound.h`). What a person replies to or quotes is not read at
   all, so it never stands beside his words.
 - **A routine's reply after outside content** (RB-U1a's `HeldNote::outside`) enters the owner's

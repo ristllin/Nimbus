@@ -36,7 +36,8 @@ inline const char* otherChat(const char*) { return ""; }   // engine 1: the same
 namespace notice {
 
 // The chat every device notice to the owner goes to (finding E, three resolvers before): on engine 2 the explicit
-// owner still on the allowlist, else the first allowlist entry (telegram::ownerChat; tg_poll reads). "" = none.
+// owner still on the allowlist, else the first person on it (telegram::ownerChat; tg_poll reads). "" = none: no person
+// is on the list, or he was revoked (E2-SML2).
 String ownerChat();
 
 // The resolver a site used before this lane, kept for engine 1 alone.
@@ -47,8 +48,11 @@ String ownerOr(Resolver legacy);
 
 // A device message to the owner, from any task. Engine 2: on tg_poll it is resolved, sent and recorded at once;
 // on another task it is staged (true when staged) and done at the next drain. Engine 1: legacy(), then the send.
-// Returns whether it was queued (or staged).
+// With no owner's chat, engine 2 writes it to the web chat's history: the web page is the owner's (E2-SML2 Y4).
+// Returns whether it was queued (or staged, or written).
 bool toOwner(const String& text, Resolver legacy, bool block = false, bool outside = false);
+// Would toOwner reach him: always on engine 2; a chat of his on engine 1.
+bool reachesOwner(Resolver legacy);
 
 // A device message to a named chat, sent on Telegram and recorded (tg_poll on engine 2).
 bool toChat(const String& chatId, const String& text, bool block = false, bool outside = false);

@@ -1794,8 +1794,13 @@ class VoicePort : public nimbus::voice::Port {
     // Durable audit copy of the spoken turn -> /mem/blobs on the SD (SD-gated no-op).
     // Raw headerless PCM (16 kHz/16-bit/mono forensic artifact); the transcript is
     // the primary record.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    const String said;   // the turn's own row holds the words (E2-SML2 Y1)
+#else
+    const String& said = t;
+#endif
     agent::memory::captureMediaFile("voice", "user", nimbus::orch::MsgKind::Audio,
-                                    t, "/voice.pcm", "pcm");
+                                    said, "/voice.pcm", "pcm");
     String msg = reId_.length() ? (String("[re: ") + reId_ + "] " + t) : t;
     if (msg.length() > 4000) msg = msg.substring(0, 4000);   // inbound text buffer is 4097
     // Voice messages are handled one at a time in arrival order, so OURS is done

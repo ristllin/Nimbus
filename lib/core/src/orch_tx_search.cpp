@@ -727,8 +727,18 @@ struct Scan {
     hit.t = r.t;
     hit.hourOnly = true;
     hit.source = r.role == RowRole::Owner ? HitSource::OldPerson : HitSource::OldAssistant;
-    hit.outside = r.role == RowRole::Assistant || r.photo;   // its class is not known: fail closed
+    hit.outside = r.role == RowRole::Assistant || r.photo || ownerOutside(r);   // its class is not known: fail closed
     match(oldRanked, oldOrder--, r.text, std::move(hit));
+  }
+  // The rails' rule on a message the device answered itself: a forward is outside there too (E2-SML2 Y2).
+  bool ownerOutside(DayRow& r) {
+    if (!d.itemOutside) return false;
+    it = Item{};
+    it.kind = ItemKind::User;
+    it.x.swap(r.text);
+    const bool outside = d.itemOutside(it);
+    it.x.swap(r.text);
+    return outside;
   }
   void clearedBefore(bool& answered) {
     const size_t keep = oldRanked.keep;
