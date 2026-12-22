@@ -1492,7 +1492,7 @@ int UsageHistory::prune(uint32_t todayKey, uint32_t keepDays) {
   return removed;
 }
 
-std::string UsageHistory::serialize() const { return serializeDays(0, UINT32_MAX); }
+std::string UsageHistory::serialize() const { return serializeFrom(0); }
 
 uint32_t UsageHistory::newestDay() const {
   uint32_t d = 0;
@@ -1500,24 +1500,38 @@ uint32_t UsageHistory::newestDay() const {
   return d;
 }
 
+namespace {
+uint64_t dayTokens(const std::vector<DayUsage>& rows, uint32_t day) {
+  uint64_t n = 0;
+  for (const auto& e : rows)
+    if (e.dayKey == day) n += bucketTokens(e);
+  return n;
+}
+void dropDay(std::vector<DayUsage>& rows, uint32_t day) {
+  rows.erase(std::remove_if(rows.begin(), rows.end(), [day](const DayUsage& e) { return e.dayKey == day; }), rows.end());
+}
+}  // namespace
+
 uint32_t UsageHistory::overlayDays(const std::string& s) {
   UsageHistory over;
   over.deserialize(s);
-  uint32_t first = 0;
-  for (const auto& e : over.entries_) {
-    if (!first || e.dayKey < first) first = e.dayKey;
-    entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [&](const DayUsage& b) { return b.dayKey == e.dayKey; }),
-                   entries_.end());
+  std::vector<uint32_t> days;
+  for (const auto& e : over.entries_)
+    if (std::find(days.begin(), days.end(), e.dayKey) == days.end()) days.push_back(e.dayKey);
+  if (days.empty()) return 0;
+  for (const uint32_t day : days) {
+    const bool loadedHasMore = dayTokens(entries_, day) > dayTokens(over.entries_, day);
+    dropDay(loadedHasMore ? over.entries_ : entries_, day);
   }
   if (entries_.capacity() < kMaxEntries) entries_.reserve(kMaxEntries);   // once
   for (const auto& e : over.entries_) *push(e.prov, e.model, e.dayKey) = e;   // at the cap the oldest goes
-  return first;
+  return *std::min_element(days.begin(), days.end());
 }
 
-std::string UsageHistory::serializeDays(uint32_t from, uint32_t before) const {
+std::string UsageHistory::serializeFrom(uint32_t from) const {
   std::string out;
   for (const auto& e : entries_) {
-    if (e.dayKey < from || e.dayKey >= before) continue;
+    if (e.dayKey < from) continue;
     if (!out.empty()) out.push_back(';');
     appendU64(out, e.dayKey);
     out.push_back('|'); out += e.prov;

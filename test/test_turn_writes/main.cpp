@@ -483,8 +483,30 @@ static void test_a_full_history_costs_a_turn_nothing_more() {
   }
 }
 
-// Whatever the days do (several turns a day, days left out, the clock set back a few days), whenever a write of the big
-// file fails and whenever the device restarts, the two files together hold what RAM holds after every turn.
+// The tokens of each day.
+std::map<uint32_t, uint64_t> dayTotals(const nimbus::orch::UsageHistory& h) {
+  std::map<uint32_t, uint64_t> n;
+  for (const auto& e : h.entries()) n[e.dayKey] += e.tokIn + e.tokOut + e.cacheR + e.cacheW;
+  return n;
+}
+// The power went between the two files' writes (the big one new, the small one `small`): no day the history held
+// before the turn (`before`) lost anything.
+void aCutBetweenTheTwoLosesNothingOlder(const nimbus::orch::UsageHistory& before, const std::string& small) {
+  nimbus::orch::UsageHistory h;
+  h.deserialize(fileText(kHist));
+  h.overlayDays(small);
+  const std::map<uint32_t, uint64_t> got = dayTotals(h);
+  for (const auto& day : dayTotals(before)) {
+    if (day.first + 60 < agent::store::g_hist.newestDay()) continue;   // pruned
+    const auto it = got.find(day.first);
+    TEST_ASSERT_TRUE_MESSAGE(it != got.end() && it->second >= day.second, "a day lost rows to a cut between the files");
+  }
+}
+
+// Whatever the days do (several turns a day, days left out, the clock set back a few days, a turn that crosses midnight,
+// also one that crosses it a second time because the clock was set back meanwhile), whenever a write of the big file
+// fails and whenever the device restarts, the two files together hold what RAM holds after every turn; and a cut
+// between their two writes loses the running turn at most.
 static void test_the_two_history_files_hold_what_ram_holds() {
   uint32_t r = 7;
   const auto next = [&r](uint32_t n) { return (r = r * 1103515245u + 12345u) / 65536u % n; };
@@ -492,16 +514,62 @@ static void test_the_two_history_files_hold_what_ram_holds() {
     const uint32_t what = next(20);
     if (what < 5) g_clockShift += 86400 * (1 + next(3));
     if (what == 5) g_clockShift -= 86400 * (1 + next(4));
+    const bool crosses = what >= 6 && what < 9;   // a photo read or a search before midnight, the turn filed after it
+    if (what == 8) g_clockShift -= 86400;         // ... a midnight that was already passed once
     const bool bigFails = next(4) == 0;
+    const nimbus::orch::UsageHistory before = agent::store::histLocked();
+    const std::string small = fileText(kToday);
     std::error_code ec;
     if (bigFails) std::filesystem::create_directories(LittleFS.at("/data/usage_hist.txt.tmp"), ec);   // its open fails
     {
       const TurnFigures figures;
+      if (crosses) {
+        agent::store::recordSideSpend(sonnet(100 + next(900), 10), "photo");
+        agent::store::recordProviderCall("tavily");
+        g_clockShift += 86400;
+      }
       agent::store::recordProviderSpend(sonnet(1000 + next(9000), 10), "turn");
     }
     if (bigFails) std::filesystem::remove_all(LittleFS.at("/data/usage_hist.txt.tmp"), ec);
     filesHoldTheHistory();
+    aCutBetweenTheTwoLosesNothingOlder(before, small);
     if (next(4) == 0) forgetHistory();
+  }
+}
+
+// Back to a release that knows the big file alone, and forward again, the same day or later: what it counted on the
+// day of the change stays, in RAM and, once a day has passed, in the big file.
+static void test_a_release_that_knows_one_file_in_between_loses_no_day() {
+  for (const bool laterDay : {false, true}) {
+    g_clockShift += 3 * 86400;
+    const auto turn = [](uint32_t in) {
+      const TurnFigures figures;
+      agent::store::recordProviderSpend(sonnet(in, 0), "turn");
+    };
+    turn(400);
+    turn(600);
+    const uint32_t day = agent::store::currentDayKey();
+    nimbus::orch::UsageHistory old;   // the earlier release: reads the big file, counts on, writes it whole
+    old.deserialize(fileText(kHist));
+    const uint64_t itBegan = dayTotals(old)[day];
+    nimbus::orch::TokenDelta d;
+    d.in = 7000;
+    old.record("anthropic", "", day, d, 0);
+    d.in = 300;
+    if (laterDay) old.record("anthropic", "", day + 1, d, 0);
+    std::ofstream(LittleFS.at(kHist), std::ios::binary | std::ios::trunc) << old.serialize();
+    g_clockShift += laterDay ? 86400 : 0;
+    forgetHistory();
+    turn(50);
+    const std::map<uint32_t, uint64_t> now = dayTotals(agent::store::g_hist);
+    TEST_ASSERT_EQUAL_UINT64(itBegan + 7000 + (laterDay ? 0 : 50), now.at(day));
+    if (laterDay) TEST_ASSERT_EQUAL_UINT64(350, now.at(day + 1));
+    filesHoldTheHistory();
+    g_clockShift += 86400;
+    turn(50);
+    nimbus::orch::UsageHistory big;
+    big.deserialize(fileText(kHist));
+    TEST_ASSERT_EQUAL_UINT64(now.at(day), dayTotals(big)[day]);
   }
 }
 
@@ -540,6 +608,7 @@ int main(int, char**) {
   RUN_TEST(test_every_turn_of_the_device_holds_its_writes);
   RUN_TEST(test_a_full_history_costs_a_turn_nothing_more);
   RUN_TEST(test_the_two_history_files_hold_what_ram_holds);
+  RUN_TEST(test_a_release_that_knows_one_file_in_between_loses_no_day);
   const int failed = UNITY_END();
   std::error_code ec;
   std::filesystem::remove_all(root, ec);

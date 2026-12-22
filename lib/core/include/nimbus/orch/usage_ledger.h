@@ -573,9 +573,10 @@ class UsageHistory {
   void        deserialize(const std::string& s);
 
   // Lane E2-LAT2: the history in two files, so a turn writes its own day's rows (at most kMaxPerDay) and not the 720
-  // of a full history. The rows of days [from, before) in the form above; and such a text laid over what is loaded:
-  // its days replace the loaded ones. Returns the first day it held (0: none).
-  std::string serializeDays(uint32_t from, uint32_t before) const;
+  // of a full history. The rows from day `from` on in the form above; and such a text laid over what is loaded: of a
+  // day both hold, the rows with more tokens stay (a day only grows: an earlier release, which knows one file, may
+  // have counted on), the text's when they are equal. Returns the first day the text held (0: none).
+  std::string serializeFrom(uint32_t from) const;
   uint32_t    overlayDays(const std::string& s);
   // The newest day with a bucket (0: none).
   uint32_t    newestDay() const;

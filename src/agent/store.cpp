@@ -1711,9 +1711,10 @@ constexpr const char* kUsageHistPath = "/data/usage_hist.txt";
 nimbus::orch::UsageHistory g_hist;
 bool                       g_histLoaded = false;
 #if NIMBUS_SPEND_FIGURES
-// Lane E2-LAT2: a day's rows stop changing when the day ends, so the big file is written once a day, when a new day's
-// first turn is filed, and each turn writes only the rows of the days it does not hold (today's, at most kMaxPerDay)
-// to a small file laid over it at the load. An earlier release reads the big file alone: today's graph is then short.
+// Lane E2-LAT2: a day's rows stop changing when the day ends, so the big file is written once a day, whole, when a new
+// day's first turn is filed, and each turn writes only the rows of the days that may still change (today's, at most
+// kMaxPerDay) to a small file laid over it at the load. An earlier release reads and writes the big file alone: its
+// graph is short of the day's later turns, and what it adds to that day is kept when this release comes back.
 constexpr const char* kUsageTodayPath = "/data/usage_today.txt";
 uint32_t g_histClosed = 0;   // the big file holds every day before this one, as RAM does
 #endif
@@ -1735,20 +1736,29 @@ nimbus::orch::UsageHistory& histLocked() {  // caller holds g_ledgerMx
   return g_hist;
 }
 
+// The history a record of day `day` goes into. A record of a day the big file already closed (the clock was set back)
+// opens that day again: the next persist writes it.
+nimbus::orch::UsageHistory& histForLocked(uint32_t day) {  // caller holds g_ledgerMx
+  nimbus::orch::UsageHistory& h = histLocked();
+#if NIMBUS_SPEND_FIGURES
+  g_histClosed = std::min(g_histClosed, day);
+#endif
+  return h;
+}
+
 // Atomic since 2026-10 (tmp + rename): a power loss mid-write keeps the previous
 // history instead of truncating it.
 #if NIMBUS_SPEND_FIGURES
 void persistHistLocked() {  // caller holds g_ledgerMx
   LittleFS.mkdir("/data");
   const uint32_t today = currentDayKey();
-  if (today > g_histClosed) {   // the days before today are over: the big file takes them before the small one lets go
-    const std::string closed = g_hist.serializeDays(0, today);
-    if (closed.empty() || agent::writeFileAtomic(kUsageHistPath, closed, "usage_hist", false)) g_histClosed = today;
+  if (today > g_histClosed) {   // the days before today are over: the big file has them before the small one lets go
+    if (agent::writeFileAtomic(kUsageHistPath, g_hist.serialize(), "usage_hist", false)) g_histClosed = today;
     else logUsageFileFailure("usage_hist");
   } else if (today) {
     g_histClosed = today;   // a clock set back: the small file holds the days that may change again
   }
-  if (!agent::overwriteFileWhole(kUsageTodayPath, g_hist.serializeDays(g_histClosed, UINT32_MAX), "usage_today", false))
+  if (!agent::overwriteFileWhole(kUsageTodayPath, g_hist.serializeFrom(g_histClosed), "usage_today", false))
     logUsageFileFailure("usage_today");
 }
 #else
@@ -1858,7 +1868,7 @@ static void recordProviderTokensLocked(const String& provider,
   // 3. Daily (day, provider, model) bucket for the graphs (skipped pre-SNTP: dayKey 0
   //    is refused by the core; no model while a stale spend file is on flash, gate M1).
   if (day) {
-    auto& H = histLocked();
+    auto& H = histForLocked(day);
     H.record(prov, L.models().historyKey(key), day, d, 0);
     H.prune(day, 60);
     persistHistLocked();
@@ -1914,7 +1924,7 @@ static size_t recordProviderSpendLocked(const nimbus::orch::TurnSpend& spend, co
     const char* key = g_modelsLoaded ? L.models().spendKey(sl.model) : "";
     L.recordTokens(prov, d, currentPeriodKey(rd), t, key, day);
     if (*key) anyKey = true;
-    if (day) histLocked().record(prov, L.models().historyKey(key), day, d, 0);
+    if (day) histForLocked(day).record(prov, L.models().historyKey(key), day, d, 0);
   }
   if (day) histLocked().prune(day, 60);
   usageChangedLocked(anyKey, day != 0);
@@ -1941,7 +1951,7 @@ static void recordProviderCallLocked(const String& provider) {  // caller holds 
   L.recordCall(prov, currentPeriodKey(rd));
   const uint32_t day = currentDayKey();
   if (day) {
-    auto& H = histLocked();
+    auto& H = histForLocked(day);
     H.record(prov, day, 0, 0, 1);
     H.prune(day, 60);
   }
