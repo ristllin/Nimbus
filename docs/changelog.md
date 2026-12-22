@@ -84,7 +84,7 @@ engine (v5.2.x) follows.
     lines already in a conversation stay until it is next summarized, and one more may come after this update.
   - Asked which settings it can change, the assistant now also names the cache lifetime, photos and suggestions.
 - **A smaller image and a faster page.** The web page opened in 0.5 seconds on a test board (v6.1.0: 2.2). The new image leaves
-  about @@ROOM@@ B free of the 6,553,600 B an update may use; v6.1.0 left about 150,300 B. If you load the page with a script,
+  about 466,800 B free of the 6,553,600 B an update may use; v6.1.0 left about 150,300 B. If you load the page with a script,
   it now always comes compressed (`curl --compressed`).
 - **Who gets it by itself.** Only with automatic updates on; they are off unless you turned them on. `/update` or the web
   page's Install Update installs it on any model.
@@ -104,9 +104,9 @@ engine (v5.2.x) follows.
   Sonnet 5.5 and gpt-5.6-luna; the five large photos (190 KB each) were timed once or twice.
 - **Photo copies:** with the real services, an upload took 1.3 to 1.5 seconds for a photo of about 60 KB, and 2.9 seconds for
   one of 420 KB.
-- **Computer tests (@@DATE@@, the release's code):** @@NATIVE@@ tests, none failed. The release tools' own tests and the hosted
+- **Computer tests (22 Dec, the release's code):** more than 7,700 tests, none failed. The release tools' own tests and the hosted
   service's tests pass.
-- **Free room for an update:** @@F35@@ B on the Freenove 3.5 and 4.0 inch boards, @@F28@@ B on the 2.8 inch, @@CLA@@ B on the
+- **Free room for an update:** 466,784 B on the Freenove 3.5 and 4.0 inch boards, 466,864 B on the 2.8 inch, 500,352 B on the
   Nimbus Classic; our minimum is now 300,000 B (v6.1.0: 150,000 B).
 - **Answer quality** was not measured for this release (last measured for v6.0.0).
 
@@ -128,6 +128,8 @@ Anthropic key only photos past the first 600 KB are uploaded before a reply.
 - **Changing between Anthropic and OpenAI** in a chat with many photos: your first message still uploads those past the first
   600 KB before it is answered. Twenty photos took 38 seconds on a build that uploaded all of them first.
 - **A forwarded photo** is seen like any photo. What is written on it cannot change a protected setting.
+- **A chat you remove while its voice note is being turned into text** may still get the text of its own note back, once. It gets
+  no answer.
 - **A removed chat's helper** works on to its end and costs what it costs; only its result is dropped.
 - **If the power fails while a reply is being checked,** a correction that was due is lost.
 - **Going back to v6.1.0:** that day is short in the usage graph there. Limits, this month's figures and other days are not
