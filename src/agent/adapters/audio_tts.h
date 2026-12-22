@@ -20,6 +20,13 @@ bool available();   // an OpenAI key is configured
 // from this so the format always matches the synthesizing provider.
 String activeProvider();
 
+// Why no clip was made. `account` (E2-SML2): it is the provider's refusal, its closed gate or its missing key, never the
+// network's or the device's.
+struct SpeechFail {
+  String why;
+  bool   account = false;
+};
+
 // Synthesize `text` to `outPath` on LittleFS. `format` ("mp3" | "wav") is honored
 // only by OpenAI; Mistral (Voxtral) always returns MP3, so a "wav" request on a
 // Mistral device returns 0 rather than writing MP3 into a .wav. `voice` nullptr
@@ -28,12 +35,11 @@ String activeProvider();
 // through the vendored minimp3 decoder, so both formats reach the speaker.
 // The read window is sized to the text (nimbus::orch::ttsDeadlineMs). A clip the
 // window or a dropped connection cut short is never used: the partial file is
-// removed and 0 returned, with "truncated at N B" in `why` (when given), as every
-// other failure names its reason there. `account` (when given): that reason is the provider's refusal, its closed gate or
-// its missing key, never the network's or the device's.
+// removed and 0 returned, with "truncated at N B" in `fail` (when given), as every
+// other failure names its reason there.
 size_t synthesizeToFile(const String& text, const char* outPath,
                         const char* format = "mp3", const char* voice = nullptr,
-                        String* why = nullptr, bool* account = nullptr);
+                        SpeechFail* fail = nullptr);
 
 }  // namespace tts
 }  // namespace agent

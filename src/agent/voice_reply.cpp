@@ -49,21 +49,14 @@ String tempPath() {
   return String(p);
 }
 
-// Why a note did not arrive; `account`: the speech service refused it, its gate is closed or it has no key (E2-SML2).
-struct NoteFail {
-  String why;
-  bool   account = false;
-};
-
 // One note: synthesize, upload, delete. False with `fail` when it did not arrive.
 bool sendNote(const String& chat, const std::string& note, size_t k, size_t n, VoiceNoteSent& sent,
-              NoteFail& fail) {
+              tts::SpeechFail& fail) {
   const String path = tempPath();
-  String ttsWhy;
-  const size_t clip = tts::synthesizeToFile(String(note.c_str()), path.c_str(), "mp3", nullptr, &ttsWhy, &fail.account);
+  const size_t clip = tts::synthesizeToFile(String(note.c_str()), path.c_str(), "mp3", nullptr, &fail);
   if (!clip) {
     LittleFS.remove(path);   // synthesizeToFile removes a cut clip; this covers the rest
-    fail.why = String("text-to-speech failed: ") + (ttsWhy.length() ? ttsWhy : String("no audio came back"));
+    fail.why = String("text-to-speech failed: ") + (fail.why.length() ? fail.why : String("no audio came back"));
     return false;
   }
   char title[40];
@@ -126,7 +119,7 @@ Outcome deliver(const String& chatId, const String& asked) {
   const uint32_t started = millis();
   for (size_t i = 0; i < plan.notes.size(); i++) {
     VoiceNoteSent one;
-    NoteFail fail;
+    tts::SpeechFail fail;
     const size_t chars = nimbus::orch::textChars(plan.notes[i]);
     const bool fits = nimbus::orch::voiceNoteFits(millis() - started, i, chars);
     if (!fits) fail.why = nimbus::orch::voiceBudgetText().c_str();

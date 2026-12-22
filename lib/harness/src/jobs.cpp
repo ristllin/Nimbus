@@ -193,7 +193,7 @@ void JobEngine::deliver(const std::string& chatId, const std::string& text) {
   if (d_.deliver) d_.deliver(chatId, text);
 }
 void JobEngine::deliverAccount(const std::string& chatId, const std::string& ownersWords, bool stopped) {
-  if (!d_.ownerChat || d_.ownerChat(chatId)) return deliver(chatId, ownersWords);
+  if (ownersChat(chatId)) return deliver(chatId, ownersWords);
   deliver(chatId, stopped ? nimbus::orch::helperStoppedTextOther() : nimbus::orch::helperNotStartedTextOther());
 }
 
@@ -395,7 +395,7 @@ void JobEngine::refuseKeyless(const PendingSpawn& p, const std::string& provider
   hlog::logf("orchestrator: spawn refused (%s has no%s%s%s)", provider.c_str(), what.c_str(),
              named ? ", router does not offer " : "", named ? want.c_str() : "");
   deliverAccount(p.chatId, owner);
-  noteSpawnRefused(p.chatId, p.name, p.task, accountWhy(p.chatId, note));
+  noteSpawnRefused(p.chatId, p.name, p.task, note);
 }
 
 // The provider a spawn's skill names as a configured connector's host ("any" for a
@@ -426,7 +426,7 @@ void JobEngine::refuseConnector(const PendingSpawn& p, const std::string& provid
   hlog::logf("orchestrator: spawn refused (connector %s on %s, not %s)", skill.c_str(), host.c_str(),
              provider.c_str());
   deliverAccount(p.chatId, owner);
-  noteSpawnRefused(p.chatId, p.name, p.task, accountWhy(p.chatId, note));
+  noteSpawnRefused(p.chatId, p.name, p.task, note);
 }
 
 // A connector of the owner's named by a sub-agent someone else started: refused with
@@ -439,7 +439,7 @@ void JobEngine::refuseOwnersConnector(const PendingSpawn& p) {
                     "provider's own tools.");
   noteSpawnRefused(p.chatId, p.name, p.task,
                    skill + " is the device owner's connector; a sub-agent started from this conversation runs "
-                           "with the provider's built-in tools only");
+                           "with the provider's built-in tools only", Refusal::Anyone);
 }
 
 // ---- fresh-result store -----------------------------------------------------
@@ -832,16 +832,13 @@ void JobEngine::ledgerSwapped(const PendingSpawn& p, const std::string& why) {
   if (LedgerEntry* e = queuedEntry(p)) e->swapped = capText(why, kLedgerReasonMax);
 }
 
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
 // It runs on another provider because of a key or a credit: "<why>; runs on <to>". Only the owner's chats read the why
 // (E2-SML2; any other: "runs on <to>").
 void JobEngine::ledgerMoved(const PendingSpawn& p, const std::string& moved) {
-  if (!d_.ownerChat || d_.ownerChat(p.chatId)) return ledgerSwapped(p, moved);
-  const size_t why = moved.rfind(';');
+  if (ownersChat(p.chatId)) return ledgerSwapped(p, moved);
   hlog::accountHidden(p.chatId, moved);
-  ledgerSwapped(p, moved.substr(why == std::string::npos ? moved.size() : why + 2));
+  ledgerSwapped(p, moved.substr(moved.rfind(';') + 2));   // every caller's text has the ';'
 }
-#endif
 
 void JobEngine::ledgerRefused(const std::string& chatId, const std::string& name,
                               const std::string& task, const std::string& reason) {
@@ -981,8 +978,11 @@ JobEngine::SpawnNotes* JobEngine::spawnNotesFor(const std::string& chatId, bool 
 }
 
 void JobEngine::noteSpawnRefused(const std::string& chatId, const char* name,
-                                 const std::string& task, const std::string& reason,
-                                 bool mayHaveRun) {
+                                 const std::string& task, const std::string& why,
+                                 Refusal kind) {
+  const bool mayHaveRun = kind == Refusal::MayHaveRun;
+  std::string other;
+  const std::string& reason = kind == Refusal::Account ? accountWhy(chatId, why, other) : why;
   ledgerRefused(chatId, name ? name : "", task,
                 (mayHaveRun ? "may have run, but its result will not arrive: " : "") + reason);
   SpawnNotes* np = spawnNotesFor(chatId, mayHaveRun);
@@ -1145,7 +1145,7 @@ bool JobEngine::runAdmits(const std::string& chatId, const orch::Spawn& s) {
     return true;
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
   if (!r && d_.reportTurns) {   // E2-Z7 (PC-0400): engine 2 says that no run is open, not that one reached its caps
-    noteSpawnRefused(chatId, s.name.c_str(), s.task, agent::plain::texts::tool_results::kAgentNoRun);
+    noteSpawnRefused(chatId, s.name.c_str(), s.task, agent::plain::texts::tool_results::kAgentNoRun, Refusal::Anyone);
     if (!capSaid_) {
       capSaid_ = true;
       deliver(chatId, agent::plain::texts::tool_results::kAgentNoRunLine);
@@ -1153,7 +1153,7 @@ bool JobEngine::runAdmits(const std::string& chatId, const orch::Spawn& s) {
     return false;
   }
 #endif
-  noteSpawnRefused(chatId, s.name.c_str(), s.task, "this run reached its limit for automatic follow-ups");
+  noteSpawnRefused(chatId, s.name.c_str(), s.task, "this run reached its limit for automatic follow-ups", Refusal::Anyone);
   if (!capSaid_) {
     capSaid_ = true;
     // The owner's copy pass (E2-COPYA): the bounds (2 waves, 16 sub-agents, 2 hours) stay in the code and the log.
@@ -1178,7 +1178,7 @@ void JobEngine::noteSpawnStripped(const std::string& chatId, const orch::Spawn& 
 
 bool JobEngine::enqueueSpawn(const orch::Spawn& s, const std::string& chatId, bool quiet) {
   if (s.task.length() == 0) {   // never silent (lane L): the head hears why
-    noteSpawnRefused(chatId, s.name.c_str(), s.task, "it was sent without a task");
+    noteSpawnRefused(chatId, s.name.c_str(), s.task, "it was sent without a task", Refusal::Anyone);
     return false;
   }
   if (origin_.unattended && !runAdmits(chatId, s)) return false;
@@ -1195,7 +1195,7 @@ bool JobEngine::enqueueSpawn(const orch::Spawn& s, const std::string& chatId, bo
                     "again once some agents finish.");
     noteSpawnRefused(chatId, s.name.c_str(), s.task,
                      "the spawn queue is full (" + std::to_string(orch::kMaxPendingSpawns) +
-                         " waiting); start it again after some finish");
+                         " waiting); start it again after some finish", Refusal::Anyone);
     return false;
   }
   if (d_.fire) d_.fire("spawn");   // "Right away, sir."
@@ -1376,8 +1376,8 @@ void JobEngine::refuseUnpricedModel(const PendingSpawn& p, const std::string& pr
                                ", and none of the models it offers has a known price to fall back on. "
                                "Pick a model from its list under Providers & models.");
   noteSpawnRefused(p.chatId, p.name, p.task,
-                   accountWhy(p.chatId, why + ", and no listed model has a known price; spawn it with a model from "
-                                              "that provider's [AVAILABLE MODELS] entry"));
+                   why + ", and no listed model has a known price; spawn it with a model from "
+                         "that provider's [AVAILABLE MODELS] entry");
 }
 
 // L19-8: a spawn whose provider the park closed (named by the head, or a connector's
@@ -1392,7 +1392,7 @@ bool JobEngine::moveOffClosedProvider(const PendingSpawn& p, const std::string& 
   if (alt.empty()) {
     hlog::logf("orchestrator: spawn refused (%s)", why.c_str());
     deliverAccount(p.chatId, "Couldn't start that agent: " + why + ".");
-    noteSpawnRefused(p.chatId, p.name, p.task, accountWhy(p.chatId, why));
+    noteSpawnRefused(p.chatId, p.name, p.task, why);
     return false;
   }
   hlog::logf("orchestrator: spawn moved %s -> %s (%s)", provider.c_str(), alt.c_str(), why.c_str());
@@ -1411,11 +1411,11 @@ bool JobEngine::routeSpawn(const PendingSpawn& p, std::string& provider, std::st
     firstSubProvider(&closedWhy);
     if (!closedWhy.empty()) {
       deliverAccount(chatId, "Couldn't start that agent: " + closedWhy + ".");
-      noteSpawnRefused(chatId, p.name, p.task, accountWhy(chatId, closedWhy));
+      noteSpawnRefused(chatId, p.name, p.task, closedWhy);
       return false;
     }
     deliverAccount(chatId, "No provider is configured to run that agent.");
-    noteSpawnRefused(chatId, p.name, p.task, accountWhy(chatId, "no provider with a key can run it"));
+    noteSpawnRefused(chatId, p.name, p.task, "no provider with a key can run it");
     return false;
   }
   model = p.model;
@@ -1428,7 +1428,7 @@ bool JobEngine::routeSpawn(const PendingSpawn& p, std::string& provider, std::st
   if (!a) {
     deliverAccount(chatId, std::string("Provider '") + provider + "' isn't configured.");
     noteSpawnRefused(chatId, p.name, p.task,
-                     accountWhy(chatId, "provider '" + provider + "' isn't configured on this device"));
+                     "provider '" + provider + "' isn't configured on this device");
     return false;
   }
   if (!host.empty() && (keyless || provider == kRouterSlug)) {
@@ -1541,7 +1541,9 @@ bool JobEngine::spawnMoved(const PendingSpawn& p, FabricErr& err, SpawnAttempt& 
   return false;
 }
 
-static std::string mayHaveRunNote(const std::string& provider, bool timedOut);
+namespace {
+extern const char kMayHaveRun[];   // after dispatchSpawn: its end is a text of its own (notAgain)
+}
 void JobEngine::dispatchSpawn(const PendingSpawn& p) {
   if (!d_.fabric) return;
   std::string chatId = p.chatId;
@@ -1667,11 +1669,12 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
       // inside the POST that timed out or answered unreadably; an async one was
       // created) and no job record exists to wait on, so the head must not spawn it
       // again.
-      noteSpawnRefused(chatId, p.name, p.task, mayHaveRunNote(provider, err == FabricErr::Timeout),
-                       /*mayHaveRun=*/true);
+      const char* what = err == FabricErr::Timeout ? " did not answer in time"
+                                                   : " answered but its result could not be read";
+      noteSpawnRefused(chatId, p.name, p.task, "the agent on " + provider + what + kMayHaveRun, Refusal::MayHaveRun);
       noteDispatchTimeout();
     } else {
-      noteSpawnRefused(chatId, p.name, p.task, accountWhy(chatId, refusal));
+      noteSpawnRefused(chatId, p.name, p.task, refusal);
     }
     return;
   }
@@ -1729,26 +1732,20 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
   emitJobState(tag, rec.backend, orch::JobState::Queued);
 }
 
-// A dispatch that most likely ran and whose result will not arrive. `provider` "": its last sentence alone, which also
-// follows a reason another chat is not told (accountWhy), so that chat's assistant does not start it again unasked.
-static std::string mayHaveRunNote(const std::string& provider, bool timedOut) {
-  const char* what = timedOut ? " did not answer in time"
-                              : " answered but its result could not be read";
-  const std::string note = "the agent on " + provider + what + ", so it may have run, and its "
+namespace {
+const char kMayHaveRun[] = ", so it may have run, and its "
                            "result will not arrive. Do not spawn it again unless the owner asks";
-  return provider.empty() ? note.substr(note.rfind('.')) : note;
-}
+// ". Do not spawn it again unless the owner asks": it also follows a reason another chat is not told, so that chat's
+// assistant does not start the helper again unasked (E2-SML2).
+const char* notAgain() { return strrchr(kMayHaveRun, '.'); }
+}  // namespace
 
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-std::string JobEngine::accountWhy(const std::string& chatId, const std::string& why, std::string* hint) const {
-  if (!d_.ownerChat || d_.ownerChat(chatId)) return why;
+const std::string& JobEngine::accountWhy(const std::string& chatId, const std::string& why, std::string& other) const {
+  if (ownersChat(chatId)) return why;
   if (why != kUnknownError) hlog::accountHidden(chatId, why);
-  const std::string notAgain = mayHaveRunNote(std::string(), true);
-  if (!hint) return kUnknownError + notAgain;
-  *hint = notAgain;
-  return kUnknownError;
+  other = std::string(kUnknownError) + notAgain();
+  return other;
 }
-#endif
 
 // SPAWN-JOURNAL-DURABILITY: a helper whose record did not store runs from RAM, and a
 // restart while it runs loses it with no result and no message. The owner hears that
@@ -2087,13 +2084,14 @@ int JobEngine::pump() {
       // results (the final report says which subs failed) instead of pinging
       // the owner mid-run - 50 subs must not mean up to 50 failure messages.
       // A failure with nothing else live IS the final report: deliver as before.
-      std::string hint;
-      const std::string why = accountWhy(rec.chatId, env_ref().error[0] ? env_ref().error : kUnknownError, &hint);
-      const std::string failText = failedLine(jobLabel(rec), why.c_str());
-      ledgerFinished(rec.tag, LedgerState::Failed, why + hint, env_ref().toolNames);
+      const char* why = env_ref().error[0] ? env_ref().error : kUnknownError;   // account-words: the two lines below
+      std::string other;
+      const std::string failText = failedLine(jobLabel(rec), ownersChat(rec.chatId) ? why : kUnknownError);
+      ledgerFinished(rec.tag, LedgerState::Failed, accountWhy(rec.chatId, why, other), env_ref().toolNames);
       // Engine 2 (E2-P-SUB2): always parked, so it reaches the person as a report turn.
       if (d_.reportTurns || activeCount() > 1 || !pending_.empty()) {   // >1: this job still counts
-        parkFailure(rec.tag, jobLabel(rec), rec.chatId, failText, hint);
+        parkFailure(rec.tag, jobLabel(rec), rec.chatId, failText);
+        if (!ownersChat(rec.chatId)) fresh_.back().hint += notAgain();   // the assistant reads it, never a person
       } else {
         deliver(rec.chatId, failText);
       }
@@ -2422,10 +2420,9 @@ bool JobEngine::stopping(const char* tagOrJobId) const {
 }
 
 void JobEngine::parkFailure(const char* tag, const std::string& label, const std::string& chatId,
-                            const std::string& text, const std::string& hint) {
+                            const std::string& text) {
   addFreshResult(tag, label.c_str(), std::string("FAILED: ") + text,
                  nimbus::orch::nsForChat(chatId, /*admin=*/false), /*failed=*/true);
-  fresh_.back().hint += hint;
   freshChatId_ = chatId;
 }
 
@@ -2467,9 +2464,8 @@ void JobEngine::restoreUnreported() {
     if (!w.failed && slash && d_.readDoc)
       text = d_.readDoc(w.chatId, std::string(w.artifact, (size_t)(slash - w.artifact)), std::string(slash + 1));
     if (text.empty()) {   // a failure (said as one: E2-REP6), or a result whose file cannot be read
-      std::string hint;
-      if (w.failed) (void)accountWhy(w.chatId, kUnknownError, &hint);
-      parkFailure(w.tag, label, w.chatId, w.failed ? failedLine(label, kUnknownError) : lostAtRestartLine(label), hint);
+      parkFailure(w.tag, label, w.chatId, w.failed ? failedLine(label, kUnknownError) : lostAtRestartLine(label));
+      if (w.failed && !ownersChat(w.chatId)) fresh_.back().hint += notAgain();
     } else {
       addFreshResult(w.tag, label.c_str(), text, nimbus::orch::nsForChat(w.chatId, /*admin=*/false));
       fresh_.back().saved.push_back(w.artifact);

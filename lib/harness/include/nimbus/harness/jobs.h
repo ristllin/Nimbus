@@ -567,8 +567,7 @@ class JobEngine {
   // unreported from before this boot.
   void restoreUnreported();
   // A failure line parked as `chatId`'s result (failed: the engine's own line), for the report.
-  void parkFailure(const char* tag, const std::string& label, const std::string& chatId, const std::string& text,
-                   const std::string& hint = std::string());   // FreshResult::hint: the assistant reads it, no person
+  void parkFailure(const char* tag, const std::string& label, const std::string& chatId, const std::string& text);
   bool restoredUnreported_ = false;
   // Where a spawn runs: the provider (explicit hint, connector routing, then
   // firstSubProvider), its adapter and the model. A provider with no key of its
@@ -616,8 +615,12 @@ class JobEngine {
   std::string subModelOf(const std::string& provider) const {
     return d_.subModel ? d_.subModel(provider) : std::string();
   }
+  // Whose a refusal's reason is (E2-SML2). Account: a key, a credit, a limit or a service's own refusal, so only the
+  // owner's chats read it (accountWhy); the default, so a new refusal is never told by mistake. Anyone: the spawn's own
+  // fault, or the device's. MayHaveRun: it most likely ran and its result will not arrive (every chat reads it).
+  enum class Refusal : uint8_t { Account, Anyone, MayHaveRun };
   void noteSpawnRefused(const std::string& chatId, const char* name, const std::string& task,
-                        const std::string& reason, bool mayHaveRun = false);
+                        const std::string& why, Refusal kind = Refusal::Account);
   // The Done text exactly as every copy must carry it (CUM-536 marker included).
   std::string deliveredReply(const nimbus::orch::JobRecord& rec, bool& unverified);
   // One entry per chat with unread notes (at most kSpawnNoteChats); `text` is that
@@ -643,11 +646,7 @@ class JobEngine {
   void ledgerQueued(const PendingSpawn& p);
   void ledgerStarted(const PendingSpawn& p, const char* tag, const std::string& provider,
                      const std::string& model, bool durable = true);
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
   void ledgerMoved(const PendingSpawn& p, const std::string& moved);
-#else
-  void ledgerMoved(const PendingSpawn& p, const std::string& moved) { ledgerSwapped(p, moved); }
-#endif
   void ledgerSwapped(const PendingSpawn& p, const std::string& why);
   LedgerEntry* queuedEntry(const PendingSpawn& p);   // this spawn's Queued row, or nullptr
   void ledgerRefused(const std::string& chatId, const std::string& name, const std::string& task,
@@ -666,14 +665,17 @@ class JobEngine {
   // E2-FIX610: a line that names a key, a credit or a limit, or a step of the owner's: his chat's only (Deps::ownerChat;
   // spend_guard.h has the others'). `stopped`: of a helper that ran, else of one that did not start.
   void deliverAccount(const std::string& chatId, const std::string& ownersWords, bool stopped = false);
-  // Lane E2-SML2: `why` as `chatId` may read it (the refusal note, the ledger, a failed helper's report): whole in the
-  // owner's chats; in any other "unknown error", and that it is not to be started again unasked. That sentence is the
-  // assistant's: with `hint` it goes there and not into the text, which a person gets when no report turn can run.
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  std::string accountWhy(const std::string& chatId, const std::string& why, std::string* hint = nullptr) const;
+  bool ownersChat(const std::string& chatId) const { return !d_.ownerChat || d_.ownerChat(chatId); }
 #else   // the earlier engine: every chat reads the reason
-  static const std::string& accountWhy(const std::string&, const std::string& why, std::string* = nullptr) { return why; }
+  template <class Chat>
+  static constexpr bool ownersChat(const Chat&) { return true; }
 #endif
+  // Lane E2-SML2: `why` as the assistant of `chatId` may read it (the refusal note, the ledger): whole in the owner's
+  // chats; in any other "unknown error" and that it is not to be started again unasked (`other` holds that text). A
+  // failed helper's report has that sentence as its hint (FreshResult::hint): its text goes to the person when no report
+  // turn can run.
+  const std::string& accountWhy(const std::string& chatId, const std::string& why, std::string& other) const;
   void emitJobState(const char* tag, const char* backend, nimbus::orch::JobState st);
   void emitJobCleared(uint32_t key);
   std::string firstSubProvider() const;

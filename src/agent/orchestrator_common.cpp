@@ -701,9 +701,9 @@ bool speakOnDevice(const String& text, bool capture, String* why) {
   // provider), so the format we synthesize matches the provider that will voice it.
   const char* fmt = core::speakerTtsFormat(std::string(agent::tts::activeProvider().c_str()), &mp3);
   const char* path = mp3 ? "/reply.mp3" : "/reply.wav";
-  String ttsWhy;
-  size_t n = agent::tts::synthesizeToFile(text, path, fmt, nullptr, &ttsWhy);
-  if (!n) return fail(String("text-to-speech failed: ") + ttsWhy);
+  agent::tts::SpeechFail tts;
+  size_t n = agent::tts::synthesizeToFile(text, path, fmt, nullptr, &tts);
+  if (!n) return fail(String("text-to-speech failed: ") + tts.why);
   // QUEUE the playback on the sfx task - never play inline. This runs on
   // tg_poll inside a tool round; the synth fetch above is bounded (~4 s) but
   // fetch + an 8 s clip held the tool dispatch locks past loopTask's 8 s

@@ -589,23 +589,27 @@ bool rereadLater(ReadFail f) {
   return f == ReadFail::Billing || f == ReadFail::Auth || f == ReadFail::Closed || f == ReadFail::Network;
 }
 
-std::string notReadWords(const CaptionResult& r, const std::string& otherChat) {
-  const ReadFail f = r.fail;
-  std::string words = r.words;
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  // ProviderError too: its words may be the router's credit clamp (readRefusal: "larger than the remaining credits allow").
-  if (!otherChat.empty() && (f == ReadFail::NoProvider || f == ReadFail::Closed || f == ReadFail::Billing ||
-                             f == ReadFail::Auth || f == ReadFail::ProviderError)) {
-    words = failWords(ReadFail::ProviderError, std::string(), 0);
-    if (words != r.words) hlog::accountHidden(otherChat, r.words);
-  }
-#else
-  (void)otherChat;   // the earlier engine names none
-#endif
+static std::string withReread(const std::string& words, ReadFail f) {
   return rereadLater(f)
              ? words + "; it is kept and re-read once the provider is back, so it need not be sent again"
-                         " (the owner can ask about it then)"
+                       " (the owner can ask about it then)"
              : words;
+}
+
+std::string notReadWords(const CaptionResult& r, const char* otherChat) {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  const ReadFail f = r.fail;
+  // ProviderError too: its words may be the router's credit clamp (readRefusal: "larger than the remaining credits allow").
+  if (*otherChat && (f == ReadFail::NoProvider || f == ReadFail::Closed || f == ReadFail::Billing || f == ReadFail::Auth ||
+                     f == ReadFail::ProviderError)) {
+    const std::string words = failWords(ReadFail::ProviderError, std::string(), 0);
+    if (words != r.words) hlog::accountHidden(otherChat, r.words);
+    return withReread(words, f);
+  }
+#else
+  (void)otherChat;   // the earlier engine: the same words in every chat
+#endif
+  return withReread(r.words, r.fail);
 }
 
 bool RecordQueue::push(const PendingRecord& r) {

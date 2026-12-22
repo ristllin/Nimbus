@@ -159,7 +159,7 @@ def test_a_mark_changed_to_a_plain_answer_is_seen():
             'failAccount(std::string("web search skipped: ")',
             'fail(std::string("web search skipped: ")',
         ),
-        ("lib/harness/src/websearch.cpp", "if (!r.noAnswer) failed.code = nimbus::orch::kToolCodeAccount;", ""),
+        ("lib/harness/src/websearch.cpp", ": ToolResult::failAccount(why);", ": ToolResult::fail(why);"),
         (
             "src/agent/memory_subsystem.cpp",
             "ToolResult::okAccount(agent::health::reportJson(env), agent::health::reportJson(env, /*providers=*/false))",
@@ -173,11 +173,14 @@ def test_a_mark_changed_to_a_plain_answer_is_seen():
         ("lib/core/src/orch_models_tool.cpp", "failAccount(q.provider", "fail(q.provider"),
         (
             "lib/harness/src/jobs.cpp",
-            'accountWhy(chatId, "no provider with a key can run it")',
-            '"no provider with a key can run it"',
+            '"no provider with a key can run it")',
+            '"no provider with a key can run it", Refusal::Anyone)',
         ),
-        ("lib/harness/src/jobs.cpp", "accountWhy(chatId, closedWhy)", "closedWhy"),
-        ("lib/harness/src/jobs.cpp", "accountWhy(chatId, refusal)", "refusal"),
+        ("lib/harness/src/jobs.cpp", "p.task, closedWhy);", "p.task, closedWhy, Refusal::Anyone);"),
+        ("lib/harness/src/jobs.cpp", "p.task, refusal);", "p.task, refusal, Refusal::Anyone);"),
+        ("lib/harness/src/jobs.cpp", "kind == Refusal::Account ? accountWhy(chatId, why, other) : why", "why"),
+        ("lib/harness/src/jobs.cpp", "ownersChat(rec.chatId) ? why : kUnknownError", "why"),
+        ("src/agent/adapters/audio_tts.cpp", ", gv), /*account=*/true);", ", gv));"),
         (
             "lib/harness/src/jobs.cpp",
             'ledgerMoved(p, why + "; runs on " + alt)',
@@ -188,7 +191,11 @@ def test_a_mark_changed_to_a_plain_answer_is_seen():
             "return ToolResult::failAccount(failed + v.why + parts, failed.substr(0, failed.size() - 2) + parts);",
             "return ToolResult::fail(failed + v.why + parts);",
         ),
-        ("src/agent/adapters/image_vision.cpp", "notReadWords(r, orchestrator::otherChat(chat))", "notReadWords(r)"),
+        (
+            "src/agent/adapters/image_vision.cpp",
+            "notReadWords(r, orchestrator::otherChat(chat.c_str()))",
+            "notReadWords(r)",
+        ),
         ("src/agent/telegram.cpp", "notReadWords(r, agent::orchestrator::otherChat(m.chatId))", "notReadWords(r)"),
     ):
         src = source(path)

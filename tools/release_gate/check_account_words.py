@@ -3,7 +3,7 @@
 
 A key, a credit, a limit or a service's own refusal is the owner's to know. In a chat that is not his (a member, a group,
 a second admin) such a text is replaced once, where it enters the chat: a tool's answer in ChatBinding::dispatchCall, a
-helper's reason in JobEngine::accountWhy, a photo's note in vision::notReadWords, a line in plain::accountWords. Each of
+helper's reason in JobEngine::accountWhy (every refused start, unless it is marked Refusal::Anyone), a photo's note in vision::notReadWords, a line in plain::accountWords. Each of
 them needs the mark (ToolResult::failAccount, okAccount) or the call where the words are made. A new place that builds a
 text from these words and forgets it would tell a guest that the owner is out of credit, and no other test would see it.
 
@@ -101,7 +101,7 @@ KNOWN: Dict[Tuple[str, str], str] = {
     (
         "lib/harness/src/jobs.cpp",
         "*why = orch::parkWords(provider.c_str(), v);",
-    ): "spawnSeamOpen: every reader passes accountWhy or ledgerMoved",
+    ): "spawnSeamOpen: every reader ends in noteSpawnRefused (Refusal::Account) or ledgerMoved",
     (
         "lib/harness/src/jobs.cpp",
         ": (env_ref().reply[0] ? env_ref().reply : env_ref().error));",
@@ -127,8 +127,8 @@ KNOWN: Dict[Tuple[str, str], str] = {
     ("src/agent/provider_gate.cpp", "return String(orch::parkWords(provider, v).c_str());"): "gate::words itself",
     (
         "src/agent/adapters/audio_tts.cpp",
-        "setWhy(why, gate::words(prov.slug.c_str(), gv));",
-    ): "account = true beside it: VoiceSent::account, send marks it; speak goes by role",
+        "setWhy(fail, gate::words(prov.slug.c_str(), gv),",
+    ): "SpeechFail::account is set with it: send marks the result; speak goes by role",
     (
         "src/agent/adapters/image_gen.cpp",
         "errOut = nimbus::orch::kSpendFrozenError;",
@@ -139,7 +139,7 @@ KNOWN: Dict[Tuple[str, str], str] = {
     ): "account = true beside it: files_subsystem.cpp marks the result",
     (
         "src/agent/adapters/image_vision.cpp",
-        "l.detail = notReadWords(r, orchestrator::otherChat(chat));",
+        "l.detail = notReadWords(r, orchestrator::otherChat(chat.c_str()));",
     ): "it is told whose chat the photo is in",
     (
         "src/agent/telegram.cpp",
@@ -206,19 +206,28 @@ FIXED = re.compile(r"^\s*(\"\"|(\w+::)*k[A-Z]\w*|(\w+::)*\w*[tT]exts?::\w+|\s|\+
 MARK_KINDS = (
     "failAccount", "okAccount", "kToolCodeAccount", "accountWhy", "ledgerMoved", "deliverAccount", "accountWords",
     "otherChat", "accountHidden", "forOthers", "memberRefused", "memberOther", "noAnswer", "account",
+    "ownersChat", "Anyone", "setWhy",
 )  # fmt: skip
-# A flag is counted where it is declared, set or read as a member; otherChat where the device asks whose chat it is.
+# A flag is counted where it is declared, set or read as a member; otherChat where the device asks whose chat it is;
+# Anyone, the one mark that opens a text (a refused start every chat reads why of); setWhy, a speech failure marked so.
 FLAG = r"(?:\.|->|\*|\bbool&?\s+)\s*{0}\b|(?<![\w>]\s)\b{0}\s*=(?!=)"  # not another type's variable of that name
 MARK_RX = {
     "account": FLAG.format("account"),
     "noAnswer": FLAG.format("noAnswer"),
     "otherChat": r"\borchestrator::otherChat\b",
+    "Anyone": r"\bRefusal::Anyone\b",
+    "setWhy": r"\bsetWhy\s*\([^;]*,\s*true\s*\)\s*;",
 }
 MARKS: Dict[str, Dict[str, int]] = {
-    "lib/core/include/nimbus/orch/tool_registry.h": {"failAccount": 2, "okAccount": 1, "kToolCodeAccount": 4},
+    "lib/core/include/nimbus/orch/tool_registry.h": {"failAccount": 3, "okAccount": 1, "kToolCodeAccount": 4},
     "lib/core/src/orch_memory_tools.cpp": {"okAccount": 1},
     "lib/core/src/orch_models_tool.cpp": {"failAccount": 1},
-    "lib/harness/include/nimbus/harness/jobs.h": {"accountWhy": 2, "ledgerMoved": 2, "deliverAccount": 1},
+    "lib/harness/include/nimbus/harness/jobs.h": {
+        "accountWhy": 1,
+        "ledgerMoved": 1,
+        "deliverAccount": 1,
+        "ownersChat": 2,
+    },
     "lib/harness/include/nimbus/harness/log.h": {"accountHidden": 1},
     "lib/harness/include/nimbus/harness/plain/chat_binding.h": {
         "kToolCodeAccount": 1,
@@ -230,7 +239,14 @@ MARKS: Dict[str, Dict[str, int]] = {
     "lib/harness/include/nimbus/harness/plain/head_gate.h": {"accountWords": 9, "accountHidden": 1},
     "lib/harness/include/nimbus/harness/plain/turn.h": {"account": 1},
     "lib/harness/include/nimbus/harness/websearch.h": {"noAnswer": 1},
-    "lib/harness/src/jobs.cpp": {"accountWhy": 11, "ledgerMoved": 4, "deliverAccount": 10, "accountHidden": 2},
+    "lib/harness/src/jobs.cpp": {
+        "accountWhy": 3,
+        "ledgerMoved": 4,
+        "deliverAccount": 10,
+        "accountHidden": 2,
+        "ownersChat": 6,
+        "Anyone": 5,
+    },
     "lib/harness/src/plain_agents.cpp": {"failAccount": 1},
     "lib/harness/src/plain_engine.cpp": {"accountHidden": 1, "memberRefused": 1},
     "lib/harness/src/plain_exchange.cpp": {"memberRefused": 1, "memberOther": 1},
@@ -239,8 +255,8 @@ MARKS: Dict[str, Dict[str, int]] = {
     "lib/harness/src/providers/custom.cpp": {"noAnswer": 2},
     "lib/harness/src/providers/mistral.cpp": {"noAnswer": 2},
     "lib/harness/src/vision_caption.cpp": {"accountHidden": 1},
-    "lib/harness/src/websearch.cpp": {"failAccount": 2, "kToolCodeAccount": 1, "noAnswer": 2},
-    "src/agent/adapters/audio_tts.cpp": {"account": 7},
+    "lib/harness/src/websearch.cpp": {"failAccount": 3, "noAnswer": 2},
+    "src/agent/adapters/audio_tts.cpp": {"account": 2, "setWhy": 3},
     "src/agent/adapters/audio_tts.h": {"account": 1},
     "src/agent/adapters/image_gen.cpp": {"account": 6},
     "src/agent/adapters/image_gen.h": {"account": 1},
@@ -252,7 +268,7 @@ MARKS: Dict[str, Dict[str, int]] = {
     "src/agent/tools_plain_files.cpp": {"kToolCodeAccount": 1},
     "src/agent/tools_plain_send.cpp": {"account": 2},
     "src/agent/tools_plain_send.h": {"failAccount": 1, "account": 2},
-    "src/agent/voice_reply.cpp": {"account": 4},
+    "src/agent/voice_reply.cpp": {"account": 2},
     "src/agent/voice_reply.h": {"account": 1},
 }
 

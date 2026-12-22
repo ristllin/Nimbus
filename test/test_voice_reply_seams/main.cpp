@@ -160,17 +160,17 @@ static void test_a_clip_is_used_only_when_whole() {
 // has no key; the text's length, the time, a network with no answer and Telegram are not (VoiceSent::account).
 static void test_sml2_only_the_speech_service_marks_a_failed_note() {
   const std::string tts = code("src/agent/adapters/audio_tts.cpp");
-  TEST_ASSERT_EQUAL_size_t(1, count(tts, "if (account) *account = false;"));
-  TEST_ASSERT_EQUAL_size_t(2, count(tts, "if (account) *account = true;"));
-  TEST_ASSERT_EQUAL_size_t(1, count(tts, "if (account) *account = status != 0;"));
-  TEST_ASSERT_EQUAL_size_t(4, count(tts, "*account = "));
+  TEST_ASSERT_TRUE(bodyOf(tts, "void setWhy(").find("fail->account = account;") != std::string::npos);   // each reason sets it
+  TEST_ASSERT_EQUAL_size_t(3, count(tts, "true);"));
   const std::string synth = bodyOf(tts, "size_t synthesizeToFile(");
-  TEST_ASSERT_TRUE(before(synth, "*account = false;", "nothing to say"));
   for (const char* gate : {"if (prov.key.length() == 0) {", "if (!gv.open) {"})
-    TEST_ASSERT_TRUE_MESSAGE(between(synth, gate, "return 0;").find("*account = true;") != std::string::npos, gate);
-  TEST_ASSERT_TRUE(bodyOf(tts, "void noteRefusal(").find("*account = status != 0;") != std::string::npos);
+    TEST_ASSERT_TRUE_MESSAGE(between(synth, gate, "return 0;").find("true);") != std::string::npos, gate);
+  TEST_ASSERT_TRUE(bodyOf(tts, "void noteRefusal(").find("true);") != std::string::npos);
+  // No answer at all is not a refusal: its own reason comes after, unmarked.
+  const std::string send = bodyOf(tts, "TtsResult requestAndStream(");
+  TEST_ASSERT_TRUE(before(send, "noteRefusal(", "if (status == 0) setWhy(fail, \"the voice provider did not answer in time\");"));
   const std::string voice = code("src/agent/voice_reply.cpp");
-  TEST_ASSERT_TRUE(bodyOf(voice, "bool sendNote(").find("&ttsWhy, &fail.account);") != std::string::npos);
+  TEST_ASSERT_TRUE(bodyOf(voice, "bool sendNote(").find("nullptr, &fail);") != std::string::npos);
   TEST_ASSERT_EQUAL_size_t(1, count(voice, ".account = "));
   TEST_ASSERT_TRUE(voice.find("o.account = fail.account;") != std::string::npos);
   TEST_ASSERT_TRUE(code("src/agent/tools_plain_send.cpp").find("v.account = o.account;") != std::string::npos);

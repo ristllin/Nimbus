@@ -104,8 +104,10 @@ bool available() {
 
 namespace {
 
-void setWhy(String* why, const String& s) {
-  if (why) *why = s;
+void setWhy(SpeechFail* fail, const String& why, bool account = false) {
+  if (!fail) return;
+  fail->why = why;
+  fail->account = account;
 }
 
 // Connect within the request's window: up to three attempts, 400 ms apart.
@@ -144,10 +146,9 @@ int readStatus(WiFiClientSecure& c, uint32_t deadline, long* contentLength) {
   return status;
 }
 
-// A refused request: read the short error body, tell the park, log it, name it in why.
+// A refused request: read the short error body, tell the park, log it, name it in `fail`.
 void noteRefusal(WiFiClientSecure& c, const TtsProvider& prov, int status, uint32_t deadline,
-                 String* why, bool* account) {
-  if (account) *account = status != 0;   // 0: no answer came
+                 SpeechFail* fail) {
   char errb[160] = {};
   int n = 0;
   while ((int32_t)(millis() - deadline) < 0 && n < (int)sizeof(errb) - 1 && (c.available() || c.connected())) {
@@ -164,7 +165,7 @@ void noteRefusal(WiFiClientSecure& c, const TtsProvider& prov, int status, uint3
   const std::string line = nimbus::orch::providerErrLine(prov.slug.c_str(), status,
                                                          nimbus::orch::providerErrorText(errb));
   alogf("tts: %s", line.c_str());
-  setWhy(why, nimbus::orch::voiceRefusalWhy(status, errb, code).c_str());
+  setWhy(fail, nimbus::orch::voiceRefusalWhy(status, errb, code).c_str(), /*account=*/true);
 }
 
 // Mistral: {"audio_data":"<base64 mp3>"} - skip to the value, stream-decode it.
@@ -233,8 +234,8 @@ struct TtsResult {
 };
 
 // Send the request and stream the answer into outPath. Holds the work slot the
-// caller took; a clip that is not whole comes back as 0 bytes with why set.
-TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const TtsRequest& rq, String* why, bool* account) {
+// caller took; a clip that is not whole comes back as 0 bytes with `fail` set.
+TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const TtsRequest& rq, SpeechFail* fail) {
   TtsResult res;
   const String& body = rq.body;
   const char* outPath = rq.outPath;
@@ -249,8 +250,8 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
   long contentLength = -1;
   const int status = readStatus(c, deadline, &contentLength);
   if (status < 200 || status >= 300) {
-    noteRefusal(c, prov, status, deadline, why, account);
-    if (status == 0) setWhy(why, "the voice provider did not answer in time");
+    noteRefusal(c, prov, status, deadline, fail);
+    if (status == 0) setWhy(fail, "the voice provider did not answer in time");
     res.unanswered = status == 0;
     return res;
   }
@@ -259,7 +260,7 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
   File f = LittleFS.open(outPath, FILE_WRITE);
   if (!f) {
     alog("tts: fs open fail");
-    setWhy(why, "the clip could not be written to flash");
+    setWhy(fail, "the clip could not be written to flash");
     return res;
   }
   nimbus::orch::ClipRead rd;
@@ -283,7 +284,7 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
     LittleFS.remove(outPath);
     const std::string cut = nimbus::orch::clipCutText(rd);
     alogf("tts: %s %s -> %s, removed", name, cut.c_str(), outPath);
-    setWhy(why, cut.c_str());
+    setWhy(fail, cut.c_str());
     return res;
   }
   alogf("tts: %s wrote %u bytes -> %s", name, (unsigned)rd.bytes, outPath);
@@ -294,10 +295,9 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
 }  // namespace
 
 size_t synthesizeToFile(const String& text, const char* outPath,
-                        const char* format, const char* voice, String* why, bool* account) {
-  setWhy(why, "");
-  if (account) *account = false;
-  if (text.length() == 0 || !outPath || !outPath[0]) { setWhy(why, "nothing to say"); return 0; }
+                        const char* format, const char* voice, SpeechFail* fail) {
+  setWhy(fail, "");
+  if (text.length() == 0 || !outPath || !outPath[0]) { setWhy(fail, "nothing to say"); return 0; }
   const bool needWav = (format && strcmp(format, "wav") == 0);
   TtsProvider prov = resolve(voice);
   if (needWav && prov.mistral) {
@@ -307,21 +307,19 @@ size_t synthesizeToFile(const String& text, const char* outPath,
     // speak path asks Mistral for "mp3" instead (minimp3 plays it); this guard just
     // protects any stray WAV caller (e.g. a console command) from that mismatch.
     alog("tts: wav requested but provider mistral emits mp3 only - not synthesizing");
-    setWhy(why, "this voice provider makes MP3 only");
+    setWhy(fail, "this voice provider makes MP3 only");
     return 0;
   }
   if (prov.key.length() == 0) {
     alogf("tts: no key for provider %s", store::ttsProvider().c_str());
-    setWhy(why, "no voice provider key is set");
-    if (account) *account = true;
+    setWhy(fail, "no voice provider key is set", /*account=*/true);
     return 0;
   }
   // L19-8: a provider the one park closed (out of credit or a refused key learned on
   // any seam, or paused) gets no request; the turn's text reply still reaches the owner.
   const nimbus::orch::ParkVerdict gv = gate::check(prov.slug.c_str(), nimbus::orch::PaidSeam::Tts, prov.key);
   if (!gv.open) {
-    setWhy(why, gate::words(prov.slug.c_str(), gv));
-    if (account) *account = true;
+    setWhy(fail, gate::words(prov.slug.c_str(), gv), /*account=*/true);
     return 0;
   }
 
@@ -340,7 +338,7 @@ size_t synthesizeToFile(const String& text, const char* outPath,
   if (!slot) {
     gate::handBack(prov.slug.c_str());
     alog("tts: arbiter busy");
-    setWhy(why, "the network was busy");
+    setWhy(fail, "the network was busy");
     return 0;
   }
   WiFiClientSecure c;
@@ -357,10 +355,10 @@ size_t synthesizeToFile(const String& text, const char* outPath,
   if (!connectTts(c, prov.host, deadline)) {
     gate::noteAnswer(prov.slug.c_str(), nimbus::orch::PaidSeam::Tts, prov.key, 0, "");
     alogf("tts: connect %s failed heap=%u", prov.host.c_str(), ESP.getFreeHeap());
-    setWhy(why, String("could not reach ") + prov.host);
+    setWhy(fail, String("could not reach ") + prov.host);
   } else {
     res = requestAndStream(c, prov,
-                           TtsRequest{body, outPath, deadline, needWav, nimbus::orch::speechChars(text.c_str())}, why, account);
+                           TtsRequest{body, outPath, deadline, needWav, nimbus::orch::speechChars(text.c_str())}, fail);
   }
   tlsClose(c);
   slot.release();

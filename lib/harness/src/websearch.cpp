@@ -162,11 +162,11 @@ void registerWebSearchTool(nimbus::orch::ToolRegistry& reg, const WebSearchToolD
             if ((r.ok || r.billed) && deps.recordCall && !r.hosted) deps.recordCall();
             // Report the ACTUAL cause - one catch-all string used to send the model
             // retrying a search that could never work.
-            // E2-SML2: the service's own words may be in it, unless none came: then every chat's assistant reads why.
             if (!r.ok) {
-              ToolResult failed = ToolResult::fail("web search failed: " + r.err);   // account-words: marked below
-              if (!r.noAnswer) failed.code = nimbus::orch::kToolCodeAccount;
-              return failed;
+              const std::string why = "web search failed: " + r.err;
+              // E2-SML2: the service's own words may be in it, unless none came: then every chat's assistant reads why.
+              return r.noAnswer ? ToolResult::fail(why)   // account-words: the network's
+                                : ToolResult::failAccount(why);
             }
             return ToolResult::ok(r.digest);
           },

@@ -203,10 +203,10 @@ bool rereadLater(ReadFail f);
 // The words of a failed reading's label: the typed words, plus "; it is kept and re-read
 // once the provider is back, so it need not be sent again (the owner can ask about it
 // then)" when rereadLater(). Nothing tells the owner by itself once it is read.
-// `otherChat` (lane E2-SML2): the photo goes to this chat and it is not the owner's: a cause that is his account's
+// `otherChat` (lane E2-SML2; "" none): the photo goes to this chat and it is not the owner's: a cause that is his account's
 // (ReadFail NoProvider, Closed, Billing, Auth, and a ProviderError's words, which may name his credit) reads as a
 // provider error there and goes to his log.
-std::string notReadWords(const CaptionResult& r, const std::string& otherChat = std::string());
+std::string notReadWords(const CaptionResult& r, const char* otherChat = "");
 
 // The last failure, for device.status (visionLastErr): when, which provider, the
 // class and the HTTP status. `atMs` 0 = none since boot.

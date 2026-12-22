@@ -12,8 +12,6 @@
 // Engine 1 keeps its behavior byte for byte: the send only, to the site's own resolver (`legacy`), at once.
 #include <Arduino.h>
 
-#include <string>
-
 namespace agent {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 namespace orchestrator {
@@ -28,11 +26,11 @@ bool tellChat(const String& chatId, const String& text);
 // chat that has no access now. Any task.
 void noteAccessChanged();
 // Lane E2-SML2: `chat` when it is not the owner's (plain::chatOnDevice), else "": where a photo's note goes (notReadWords).
-std::string otherChat(const std::string& chat);
+const char* otherChat(const char* chat);
 }  // namespace orchestrator
 #else
 namespace orchestrator {
-inline std::string otherChat(const std::string&) { return std::string(); }   // engine 1: the same words in every chat
+inline const char* otherChat(const char*) { return ""; }   // engine 1: the same words in every chat
 }  // namespace orchestrator
 #endif
 namespace notice {

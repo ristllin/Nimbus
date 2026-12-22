@@ -96,7 +96,7 @@ std::string readingSegment(const std::string& tag, const CaptionResult& r, const
     l.by = r.provider;
   } else {
     l.cls = nimbus::orch::MediaClass::NotRead;
-    l.detail = notReadWords(r, orchestrator::otherChat(chat));
+    l.detail = notReadWords(r, orchestrator::otherChat(chat.c_str()));
   }
   return tag + nimbus::orch::mediaSuffix(l);
 }

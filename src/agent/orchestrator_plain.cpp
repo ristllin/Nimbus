@@ -1201,7 +1201,7 @@ void becomeResident(std::unique_ptr<plain::ChatBinding> b, const String& chatId)
 
 }  // namespace
 
-std::string otherChat(const std::string& chat) { return limitChatOf(chat).owner ? std::string() : chat; }
+const char* otherChat(const char* chat) { return limitChatOf(chat).owner ? "" : chat; }
 
 void recordNotice(const String& chatId, const String& text, const char* ownTag, bool outside) {
   if (!chatId.length() || !text.length()) return;

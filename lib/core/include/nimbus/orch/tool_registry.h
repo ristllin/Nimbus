@@ -52,7 +52,11 @@ struct ToolResult {
   // The mark kToolCodeAccount: the text states the owner's account. `others`: what a chat that is not his gets in its
   // place, in the field the result does not use (lane E2-SML2, ChatBinding::dispatchCall, the one place that chooses);
   // "" on a failure: ToolRegistry::unavailableText.
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
   static ToolResult failAccount(const std::string& err) { return {false, "", err, kToolCodeAccount}; }
+#else
+  static ToolResult failAccount(const std::string& err) { return fail(err); }   // the earlier engine reads no mark
+#endif
   static ToolResult failAccount(const std::string& err, const std::string& others) {
     return {false, others, err, kToolCodeAccount};
   }

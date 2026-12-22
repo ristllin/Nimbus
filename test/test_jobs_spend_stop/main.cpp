@@ -12,6 +12,7 @@
 #include "../support/fake_platform.h"
 #include "nimbus/harness/jobs.h"
 #include "nimbus/harness/plain/head_gate.h"   // chatOnDevice: whose chat it is (E2-FIX610)
+#include "nimbus/harness/plain/texts.h"       // kAgentNoRun
 #include "nimbus/harness/providers.h"
 #include "nimbus/orch/journal.h"
 #include "nimbus/orch/provider_park.h"
@@ -88,7 +89,7 @@ struct Rig {
   std::function<std::string(const std::string&)> choices;   // a provider's model list
   std::unique_ptr<JobEngine> eng;
 
-  explicit Rig(bool engine2 = false) {   // engine 2 knows whose chat it is (Deps::ownerChat)
+  explicit Rig(bool engine2 = false, bool reports = false) {   // engine 2 knows whose chat it is (Deps::ownerChat)
     openai.backend = "openai";   // runs remotely: polled, cancelled on its provider
     mistral.backend = "mistral";   // runs inside its one request
     openai.pollScript = {agent::JobState::Running};
@@ -97,6 +98,7 @@ struct Rig {
     fabric.registerAdapter(&mistral);
     journal.begin(&store);
     JobEngine::Deps d;
+    d.reportTurns = reports;
     d.platform = plat.contract();
     d.fabric = &fabric;
     d.journal = &journal;
@@ -601,6 +603,50 @@ static void test_fix610_a_helper_refusal_names_no_account_outside_the_owners_cha
   }
 }
 
+// E2-SML2: what the ASSISTANT reads of a helper that did not start. In a chat that is not the owner's: nothing of his
+// accounts, and that it is not to be started again unasked. What is no account of his (no task, a full queue, a run at its
+// caps, his own connector, a helper that may have run) every chat reads whole, so its assistant can do something about it.
+static void test_sml2_a_refused_starts_note_is_whole_unless_it_is_the_owners_account() {
+  constexpr const char* kNoRun = agent::plain::texts::tool_results::kAgentNoRun;
+  const auto unattended = [](Rig& r, const char* c, bool open) {   // a turn nobody is writing
+    JobEngine::SpawnOrigin o;
+    o.unattended = true;
+    o.run = open ? r.eng->beginRun(c) : 0;
+    r.eng->setSpawnOrigin(o);
+  };
+  std::vector<Way> ways = refusalWays();
+  ways.push_back({"no task", "it was sent without a task", [](Rig& r, const char* c) { r.eng->enqueueSpawn(orch::Spawn{}, c); }, Way::Same});
+  ways.push_back({"a full queue", "the spawn queue is full", [](Rig& r, const char* c) {
+                    orch::Spawn s;
+                    s.task = "research tea";
+                    for (int k = 0; k <= orch::kMaxPendingSpawns; ++k) r.eng->enqueueSpawn(s, c);
+                  }, Way::Same});
+  ways.push_back({"a run at its caps", "reached its limit for automatic follow-ups", [&](Rig& r, const char* c) {
+                    unattended(r, c, false);
+                    r.spawn("openai", c);
+                  }, Way::Same});
+  ways.push_back({"no run open", kNoRun, ways.back().go, Way::Same});
+  ways.push_back({"the owner's connector", "is the device owner's connector", [&](Rig& r, const char* c) {
+                    r.connectorOn = "openai";
+                    unattended(r, c, true);
+                    r.spawn("openai", c, "gcal");
+                  }, Way::Same});
+  for (const Way& w : ways) {
+    if (w.other == Way::Stopped) continue;   // it ran: agent_list and the report say why
+    for (const char* c : {"1001", "web", "2002", "-100500", "3003"}) {
+      const std::string what = std::string(w.name) + ", " + c;
+      const bool whole = agent::plain::chatOnDevice(c, "1001").owner || w.other == Way::Same;
+      unpauseAll();
+      Rig r(true, w.words == kNoRun);
+      w.go(r, c);
+      const std::string note = r.eng->takeSpawnNotes(c);
+      TEST_ASSERT_FALSE_MESSAGE(note.empty(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(!whole, has(note, "unknown error. Do not spawn it again unless the owner asks"), (what + ": " + note).c_str());
+      if (w.other == Way::Same) TEST_ASSERT_TRUE_MESSAGE(has(note, w.words), (what + ": " + note).c_str());
+    }
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_confirmed_cancel_drops_the_job);
@@ -623,5 +669,6 @@ int main(int, char**) {
   RUN_TEST(test_a_stop_that_cannot_be_saved_is_counted_at_once);
   RUN_TEST(test_the_stopped_message_names_what_paused_them);
   RUN_TEST(test_fix610_a_helper_refusal_names_no_account_outside_the_owners_chats);
+  RUN_TEST(test_sml2_a_refused_starts_note_is_whole_unless_it_is_the_owners_account);
   return UNITY_END();
 }

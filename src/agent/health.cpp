@@ -268,7 +268,10 @@ std::string reportJson(const Env& env, bool providers) {
                                      : "configured")};
   }
 
-  if (providers) rows[n++] = providersRow();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (providers)   // E2-SML2: false only in another chat's copy
+#endif
+    rows[n++] = providersRow();
 
   // Durable error log (CUM-407/CUM-409): surface the flash-wear byte count and any
   // lines the durable log dropped under card-lock contention. Degraded only when lines
