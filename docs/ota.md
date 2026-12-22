@@ -383,9 +383,20 @@ device's production key (`include/ota_pubkey.h`); otherwise the manifest ships w
 it and says why: a price problem never fails a release. The release uploads `prices.txt`
 as a release asset beside `manifest.json`.
 
-**A price update between releases** (the owner, with the release key):
-1. Change the rows in `model_price_defaults.h`, set `kBuiltinPricesAsOf` to today, run
-   `python3 tools/release/gen_price_file.py`, commit both.
+**A price update between releases.** First change the rows in `model_price_defaults.h`,
+set `kBuiltinPricesAsOf` to today, run `python3 tools/release/gen_price_file.py` and
+commit both. Then either way:
+
+*With the workflow* (`.github/workflows/prices.yml`; it signs with the `OTA_SIGNING_KEY`
+secret and uploads with `RELEASE_PAT`, the two the release uses): merge the commit to the
+default branch, then `gh workflow run prices.yml -f date=<the file's date>`. That run signs
+and checks and uploads nothing. Read it, then start it again with `-f dry_run=false`: it
+replaces `prices.txt` and `manifest.json` of the latest full release, and stops if anything
+but the price entry would change, if the date is not newer, or if the latest release moved
+meanwhile. Not while a release or a candidate runs.
+
+*By hand* (the owner, with the release key):
+1. Be on that commit.
 2. Download the published manifest first:
    `gh release download <latest tag> --repo ristllin/nimbus-fw-releases --pattern manifest.json`.
 3. `python3 tools/make_manifest.py --update-prices manifest.json --prices

@@ -1,0 +1,104 @@
+# A price update between releases (docs/ota.md, "The price file"), started by hand on the default
+# branch. It signs the committed tools/release/prices.txt with the release key and replaces two assets
+# of the latest full release: prices.txt, and manifest.json with a new "prices" entry and nothing else
+# changed. No firmware is built and no tag is made. Devices on v6.1.0 and later read it at their next
+# daily update check.
+#
+# Run it twice: first as it stands (dry_run on: signs, checks, uploads nothing), then with dry_run off.
+# `date` is the committed file's date, typed by the person who starts it: a wrong branch or a stale file
+# stops here. Not while a release or a candidate runs (both read the same manifest.json).
+name: prices
+
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "The date line of tools/release/prices.txt (YYYY-MM-DD)"
+        required: true
+        type: string
+      dry_run:
+        description: "Sign and check only, upload nothing"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prices
+  cancel-in-progress: false
+
+jobs:
+  prices:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WANT_DATE: ${{ inputs.date }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0 (pinned SHA)
+        with:
+          persist-credentials: false
+
+      - name: The committed price file is the table's, and is the one asked for
+        run: |
+          set -euo pipefail
+          python3 tools/release_gate/check_price_file.py
+          got="$(sed -n 's/^date //p' tools/release/prices.txt)"
+          test "$got" = "$WANT_DATE" || { echo "::error::prices.txt is dated $got, not $WANT_DATE"; exit 1; }
+          echo "REPO=$(jq -er .releases_repo tools/release/variants.json)" >> "$GITHUB_ENV"
+
+      - name: The latest full release and its manifest
+        env:
+          GH_TOKEN: ${{ github.token }}   # the releases repository is public
+        run: |
+          set -euo pipefail
+          mkdir before after out
+          latest="$(gh release view --repo "$REPO" --json tagName --jq .tagName)"
+          gh release download "$latest" --repo "$REPO" --pattern manifest.json --dir before
+          echo "LATEST=$latest" >> "$GITHUB_ENV"
+          held="$(jq -r '.prices.date // "none"' before/manifest.json)"
+          # A device takes a strictly newer date only (both are YYYY-MM-DD: text order is date order).
+          if [ "$held" != none ] && ! [[ "$WANT_DATE" > "$held" ]]; then
+            echo "::error::$latest already announces prices of $held"; exit 1
+          fi
+          echo "$latest announces prices of $held"
+
+      - name: Sign the price entry
+        env:
+          OTA_SIGNING_KEY: ${{ secrets.OTA_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$OTA_SIGNING_KEY" || { echo "::error::OTA_SIGNING_KEY secret is not set"; exit 1; }
+          trap 'rm -f "$RUNNER_TEMP/ota_priv.pem"' EXIT
+          (umask 077; printf '%s\n' "$OTA_SIGNING_KEY" > "$RUNNER_TEMP/ota_priv.pem")
+          # Refuses, and writes nothing, unless the signature verifies against include/ota_pubkey.h.
+          python3 tools/make_manifest.py --update-prices before/manifest.json \
+            --prices tools/release/prices.txt --key "$RUNNER_TEMP/ota_priv.pem" --out out/manifest.json
+          cp tools/release/prices.txt out/prices.txt
+
+      - name: Only the price entry changed
+        run: |
+          set -euo pipefail
+          diff <(jq -S 'del(.prices)' before/manifest.json) <(jq -S 'del(.prices)' out/manifest.json)
+          test "$(jq -r .prices.sha256 out/manifest.json)" = "$(sha256sum out/prices.txt | cut -d' ' -f1)"
+          jq '.prices | del(.sig)' out/manifest.json
+
+      # prices.txt first: a device that reads the new manifest must find the new file, and it asks for one
+      # announced date at most once a day.
+      - name: Replace the two assets
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PAT }}
+        run: |
+          set -euo pipefail
+          now="$(gh release view --repo "$REPO" --json tagName --jq .tagName)"
+          test "$now" = "$LATEST" || { echo "::error::the latest release moved from $LATEST to $now; nothing uploaded"; exit 1; }
+          gh release upload "$LATEST" out/prices.txt --repo "$REPO" --clobber
+          gh release upload "$LATEST" out/manifest.json --repo "$REPO" --clobber
+          gh release download "$LATEST" --repo "$REPO" --pattern prices.txt --pattern manifest.json --dir after
+          cmp out/prices.txt after/prices.txt
+          cmp out/manifest.json after/manifest.json
+          echo "published prices of $WANT_DATE on $LATEST"
