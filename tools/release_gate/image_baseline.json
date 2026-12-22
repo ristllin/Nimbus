@@ -1,6 +1,6 @@
 {
-  "about": "Image bytes per built env at sha, measured by check_image_size.py --record-baseline: image_bytes is firmware.bin, docs_pack_bytes is the docs pack read from firmware.elf (the tables named in docs_pack_tables plus every string they point at, merged literals once), code_bytes is the difference. A lane's code delta against this row must be at most its allowance in image_budget.d/<lane>.json. Re-recorded after each merge into the integration branch, on the merge commit, so the next lane is measured against the line it joins. required_envs: the envs every lane builds (the battery's eight: lane E2-Z4 added the classic board's esp32s3-e2 and test-e2); check_image_size.py --lane needs them built and judges the other baseline envs when they are built. Re-recorded at 87e1cd8b7 (the v6.1.0 release tree, all eight v6.1.0 lanes merged) by lane E2-REL610 (21 Dec 2026), the same 17 envs; before that at cfabbaab9 (v6.0.1, 16 Dec 2026), and at the v6.0.0 trees before it; before that at 8c9f184b2 (the release candidate, lanes Z33 to Z54 merged) by lane E2-Z55 (1 Dec 2026), the same 17 envs; before that at bb9637585 (rb-main, every closing lane of 29 and 30 Nov merged) by lane E2-Z20 (30 Nov 2026, audit G112) for 17 envs: the 13 before plus the four way-back product images (esp32s3-e1, esp32s3-cyd-e1, -35-e1, -40-e1); before that at dacf308ad (rb-main 5f8c2d739 plus lane E2-INT1) by lane E2-INT1 (24 Nov 2026); before that at rb-main 902391f7f by lane E2-GATE for the 13 device envs tools/build_all.sh builds that carry a build id (provision, a separate sketch, carries none and has no row).",
-  "sha": "87e1cd8b7993e11e0e4f7065afcf2813afa1eaca",
+  "about": "Image bytes per built env at sha, measured by check_image_size.py --record-baseline: image_bytes is firmware.bin, docs_pack_bytes is the docs pack read from firmware.elf (the tables named in docs_pack_tables plus every string they point at, merged literals once), code_bytes is the difference. A lane's code delta against this row must be at most its allowance in image_budget.d/<lane>.json. Re-recorded after each merge into the integration branch, on the merge commit, so the next lane is measured against the line it joins. required_envs: the envs every lane builds (the battery's eight: lane E2-Z4 added the classic board's esp32s3-e2 and test-e2); check_image_size.py --lane needs them built and judges the other baseline envs when they are built. Re-recorded at c74240baa (the v6.1.0 release tree with lanes E2-FIX610 and E2-FIX611) by lane E2-REL610 (22 Dec 2026), the same 17 envs; before that at 87e1cd8b7 (all eight v6.1.0 lanes merged, 21 Dec 2026); before that at cfabbaab9 (v6.0.1, 16 Dec 2026), and at the v6.0.0 trees before it; before that at 8c9f184b2 (the release candidate, lanes Z33 to Z54 merged) by lane E2-Z55 (1 Dec 2026), the same 17 envs; before that at bb9637585 (rb-main, every closing lane of 29 and 30 Nov merged) by lane E2-Z20 (30 Nov 2026, audit G112) for 17 envs: the 13 before plus the four way-back product images (esp32s3-e1, esp32s3-cyd-e1, -35-e1, -40-e1); before that at dacf308ad (rb-main 5f8c2d739 plus lane E2-INT1) by lane E2-INT1 (24 Nov 2026); before that at rb-main 902391f7f by lane E2-GATE for the 13 device envs tools/build_all.sh builds that carry a build id (provision, a separate sketch, carries none and has no row).",
+  "sha": "c74240baa132a17ca71c07860b01980c6235096e",
   "docs_pack_tables": [
     {
       "symbol": "_ZN6nimbus4docs13kDocsSectionsE",
@@ -22,89 +22,89 @@
   ],
   "envs": {
     "esp32s3": {
-      "image_bytes": 6354080,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6214778
+      "image_bytes": 6370144,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6230287
     },
     "esp32s3-cyd": {
-      "image_bytes": 6387712,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6248410
+      "image_bytes": 6403360,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6263503
     },
     "esp32s3-cyd-35": {
-      "image_bytes": 6387776,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6248474
+      "image_bytes": 6403440,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6263583
     },
     "esp32s3-cyd-35-e1": {
-      "image_bytes": 6362768,
-      "docs_pack_bytes": 419263,
-      "code_bytes": 5943505
+      "image_bytes": 6366880,
+      "docs_pack_bytes": 420338,
+      "code_bytes": 5946542
     },
     "esp32s3-cyd-35-e2": {
-      "image_bytes": 6387824,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6248522
+      "image_bytes": 6403488,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6263631
     },
     "esp32s3-cyd-40": {
-      "image_bytes": 6387776,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6248474
+      "image_bytes": 6403440,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6263583
     },
     "esp32s3-cyd-40-e1": {
-      "image_bytes": 6362768,
-      "docs_pack_bytes": 419263,
-      "code_bytes": 5943505
+      "image_bytes": 6366880,
+      "docs_pack_bytes": 420338,
+      "code_bytes": 5946542
     },
     "esp32s3-cyd-40-e2": {
-      "image_bytes": 6387824,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6248522
+      "image_bytes": 6403488,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6263631
     },
     "esp32s3-cyd-e1": {
-      "image_bytes": 6362704,
-      "docs_pack_bytes": 419263,
-      "code_bytes": 5943441
+      "image_bytes": 6366800,
+      "docs_pack_bytes": 420338,
+      "code_bytes": 5946462
     },
     "esp32s3-cyd-e2": {
-      "image_bytes": 6387776,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6248474
+      "image_bytes": 6403408,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6263551
     },
     "esp32s3-e1": {
-      "image_bytes": 6328864,
-      "docs_pack_bytes": 419263,
-      "code_bytes": 5909601
+      "image_bytes": 6333248,
+      "docs_pack_bytes": 420338,
+      "code_bytes": 5912910
     },
     "esp32s3-e2": {
-      "image_bytes": 6354128,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6214826
+      "image_bytes": 6370192,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6230335
     },
     "notifierdbg": {
-      "image_bytes": 6349952,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6210650
+      "image_bytes": 6365984,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6226127
     },
     "test": {
-      "image_bytes": 6536608,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6397306
+      "image_bytes": 6552320,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6412463
     },
     "test-cyd": {
-      "image_bytes": 6568400,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6429098
+      "image_bytes": 6583696,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6443839
     },
     "test-cyd-e2": {
-      "image_bytes": 6568464,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6429162
+      "image_bytes": 6583744,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6443887
     },
     "test-e2": {
-      "image_bytes": 6536672,
-      "docs_pack_bytes": 139302,
-      "code_bytes": 6397370
+      "image_bytes": 6552368,
+      "docs_pack_bytes": 139857,
+      "code_bytes": 6412511
     }
   },
   "required_envs": [
