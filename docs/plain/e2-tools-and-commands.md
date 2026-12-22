@@ -24,7 +24,8 @@ engine](engine2.md#owner-commands).
 - The device waits a moment for what belongs together: about 1.5 seconds after a text, a single
   photo, a file or a voice note, and about 3 seconds after the last photo of an album. What
   arrives in that time gets one reply.
-- So several single photos sent more than 1.5 seconds apart get a reply each. Sent as one album
+- So a single photo sent more than 1.5 seconds after the last one is not part of that reply. What
+  arrives while the assistant is answering is taken together in the next reply. Sent as one album
   (up to 10 photos) they get one. A text for a photo is best sent as its caption.
 - A photo or file may be at most 512 KB. Telegram makes a picture sent as a photo smaller by
   itself; sent as a file it keeps its size and may be too large.

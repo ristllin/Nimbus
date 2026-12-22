@@ -212,6 +212,15 @@ static void test_every_tls_session_closes_the_poll_socket_first() {
   TEST_ASSERT_TRUE(fetch.find("hasUpdate") == std::string::npos);
 }
 
+// Review R3: a changed or cleared token takes the held page with it, the published mark and what was fetched for it.
+static void test_a_token_swap_forgets_the_held_page() {
+  const std::string poll = bodyOf(code(), "void pollTask(void*) {");
+  const size_t swap = poll.find("if (s_tokenSwap) {");
+  const std::string block = poll.substr(swap, poll.find("token cleared, poll idle", swap) - swap);
+  for (const char* what : {"g_receiver.forgetHold();", "g_pubHolding = false;", "heldItems(nimbus::net::TgCycle::Kind::Idle, nullptr);"})
+    TEST_ASSERT_TRUE_MESSAGE(block.find(what) != std::string::npos, what);
+}
+
 // Lane E2-LAT3: a change of who may write ends the idle waits (an open long poll too), and the list is read again when a
 // page has come and when a turn would start (every io.allowed), not at the loop's top alone. Red before: up to 30 s late.
 static void test_a_change_of_access_counts_at_once() {
@@ -493,6 +502,7 @@ int main(int, char**) {
   RUN_TEST(test_every_tls_session_closes_the_poll_socket_first);
   RUN_TEST(test_a_hold_writes_no_settings);
   RUN_TEST(test_a_change_of_access_counts_at_once);
+  RUN_TEST(test_a_token_swap_forgets_the_held_page);
   RUN_TEST(test_media_slots_are_lazy_psram);
   RUN_TEST(test_forwarded_commands_never_reach_the_command_path);
   RUN_TEST(test_one_owner_rule_for_every_notice);

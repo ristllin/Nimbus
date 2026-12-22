@@ -111,6 +111,7 @@ struct World {
   uint32_t accessAt = 0;
   std::string onlyBefore, onlyAfter;
   std::map<std::string, int> brought;   // photos and voice notes fetched, by chat
+  std::map<int32_t, BootKind> stopsOnce;   // an update whose processing restarts the device one single time, and how
   bool mayWrite(const std::string& chat) const {
     if (chat == "666") return false;   // a stranger
     if (chat == onlyBefore) return now < accessAt;
@@ -317,6 +318,11 @@ struct Device {
     maybeRestart();
     work(1500 + rng() % 2000);   // getFile + download
     if (m && m->poison) throw Restart{BootKind::Crash};
+    if (const auto once = w.stopsOnce.find(uid); once != w.stopsOnce.end()) {
+      const BootKind kind = once->second;
+      w.stopsOnce.erase(once);
+      throw Restart{kind};
+    }
     if (m && m->fetchFails) {
       nimbus::orch::MediaLabel f;
       f.k = (int)k + 1;
@@ -851,6 +857,7 @@ static void test_poison_after_a_command_needs_two_crashes() {
 //   message runs;
 // - classifying an update crashes: the whole page is acked unprocessed.
 // One owner notice each, and nothing is left pending.
+static Msg& sendText(World& w, const std::string& chat, const std::string& words, uint32_t at);
 static void test_poison_every_phase() {
   {
     Run r(81);
@@ -898,6 +905,37 @@ static void test_poison_every_phase() {
     TEST_ASSERT_EQUAL_UINT(1, r.turns.size());
     TEST_ASSERT_TRUE(r.turns[0].text.find("after #") != std::string::npos);
     TEST_ASSERT_FALSE(r.pending());
+  }
+  // Review R1: the guard keeps one mark. A photo it had skipped was forgotten once the next one was marked, and crashed the
+  // device again on every start: 200 restarts here (the harness's limit), nobody answered, the other chats included. A
+  // few restarts now, then the album's chat gets its reply or the plain one, and the other chat its answer.
+  struct Case {
+    const char* what;
+    std::vector<int> bad;   // the album's photos that crash the device each time
+    int once;               // the one that restarts it a single time (-1: none), and how
+    BootKind how;
+    int restarts;
+  };
+  const Case cases[] = {{"two bad photos", {0, 2}, -1, BootKind::Crash, 5},
+                        {"all three bad", {0, 1, 2}, -1, BootKind::Crash, 8},
+                        {"one bad, the next crashes once", {0}, 1, BootKind::Crash, 5},
+                        {"one bad, a plain restart in the next", {0}, 1, BootKind::Other, 6}};
+  for (const Case& c : cases) {
+    Run r(84);
+    std::vector<int32_t> ids;
+    for (int i = 0; i < 3; ++i) {
+      Msg& m = r.w.send("88", Attachment::Kind::Photo, i ? "" : "lunch", 1000 + 100 * (uint32_t)i, "GQ");
+      m.poison = std::count(c.bad.begin(), c.bad.end(), i) > 0;
+      ids.push_back(m.uid);
+    }
+    if (c.once >= 0) r.w.stopsOnce[ids[(size_t)c.once]] = c.how;
+    const int32_t other = sendText(r.w, "77", "are you there?", 1400).uid;
+    r.go(600000);
+    TEST_ASSERT_TRUE_MESSAGE(r.restarts <= c.restarts, c.what);
+    TEST_ASSERT_FALSE_MESSAGE(r.pending(), c.what);
+    bool answered = false;
+    for (const Turn& t : r.turns) answered = answered || (t.chat == "77" && t.uids == std::vector<int32_t>{other});
+    TEST_ASSERT_TRUE_MESSAGE(answered, c.what);
   }
 }
 
@@ -1257,6 +1295,17 @@ static void test_a_removed_chat_is_not_answered_whatever_was_taken_before() {
     TEST_ASSERT_EQUAL_UINT(at == BehindATurn ? 1 : 0, r.turns.size());
     if (mine) TEST_ASSERT_EQUAL_INT32(mine, r.turns[0].uids[0]);
     if (mine) TEST_ASSERT_EQUAL_INT_MESSAGE(0, r.w.brought["88"], "a removed chat's voice note was heard and echoed");
+  }
+  // Review R2: the most common shape, one photo or one voice note, its chat removed while it is taken in: no next item asks
+  // for the access, so the question after the last one is what holds.
+  for (const Attachment::Kind kind : {Attachment::Kind::Photo, Attachment::Kind::Voice}) {
+    Run r(75);
+    r.w.onlyBefore = "88", r.w.accessAt = 33500;   // inside its download
+    r.w.send("88", kind, "", 30000);
+    r.go(100000);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, r.w.brought["88"], "removed before the item was taken in: not this case");
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(0, r.turns.size(), "a removed chat was answered");
+    TEST_ASSERT_FALSE(r.pending());
     TEST_ASSERT_FALSE_MESSAGE(r.pending(), "a message was never acked");
   }
 }
@@ -1309,6 +1358,22 @@ static void test_a_forwarded_photo_that_failed_gets_the_plain_reply() {
     TEST_ASSERT_EQUAL_INT(caption[0] ? 0 : 1, r.failedReplies);
     TEST_ASSERT_FALSE(r.pending());
   }
+}
+
+// Review R3: the bot's token is taken away or changed while a page is held. No cycle ends that hold any more (without a token
+// none runs), and an agent's report, the photos' copies and their deletions would wait for it until a restart.
+static void test_a_hold_ends_with_its_bot() {
+  Run r(76);
+  sendText(r.w, "77", "hello", 30000);
+  Device d(r.w, r.rng, r.turns, BootKind::PowerOn);
+  for (int i = 0; i < 100 && !d.rx.holding(); ++i) d.cycleOnce();
+  TEST_ASSERT_TRUE(d.rx.holding());
+  nimbus::net::AfterTurnLook look;
+  look.asked();
+  TEST_ASSERT_TRUE(nimbus::net::messageWaits(false, d.rx.holding(), false, look));
+  d.rx.forgetHold();
+  TEST_ASSERT_FALSE(d.rx.holding());
+  TEST_ASSERT_FALSE(nimbus::net::messageWaits(false, d.rx.holding(), false, look));
 }
 
 // Commands never wait: "/status" alone starts its turn on the poll that saw it. Sent
@@ -1506,6 +1571,7 @@ int main(int, char**) {
   RUN_TEST(test_a_member_added_while_a_poll_is_open_is_answered);
   RUN_TEST(test_a_removed_chat_is_not_answered_whatever_was_taken_before);
   RUN_TEST(test_no_chat_is_answered_with_anothers_photos);
+  RUN_TEST(test_a_hold_ends_with_its_bot);
   RUN_TEST(test_a_forwarded_photo_that_failed_gets_the_plain_reply);
   RUN_TEST(test_command_alone_runs_at_once);
   RUN_TEST(test_burst_caps);

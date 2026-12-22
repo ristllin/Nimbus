@@ -411,7 +411,9 @@ against the mark (`main.cpp` hands the reset reason to `telegram::begin`, which 
 the record and publishes its counters before the poll task starts); after two
 such resets on the same work it is skipped and only the owner's chat is told to send it
 again: a crashing photo becomes "could not be fetched: it made the device restart twice"
-in a turn that still answers everything else, a crashing turn is acked without running,
+in a turn that still answers everything else (when the device restarts again while a later
+photo of the same album is processed, the photos before that one are skipped too), a crashing
+turn is acked without running,
 and a page that crashes while it is classified is acked unprocessed. A page served
 again keeps a mark that lies inside it, so the count survives a command page's
 per-bucket checkpoints. The duplicate breaker and the hourly ceiling keep their state

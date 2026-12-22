@@ -3257,6 +3257,10 @@ void pollTask(void*) {
       persistOffset();
       g_polledOk = false;
       g_backoff.onOk();
+      // The old bot's held page goes with it, and what was fetched for it: the new bot's update ids are other messages'.
+      g_receiver.forgetHold();
+      g_pubHolding = false;
+      heldItems(nimbus::net::TgCycle::Kind::Idle, nullptr);
       // The new token is unproven: the old bot's auth-fail streak must not carry
       // over (nor claim the new token rejected before it has even been polled).
       g_authDetect.reset();

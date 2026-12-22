@@ -78,9 +78,10 @@ about 3 seconds after the last photo (never more than 15 seconds in all), then
 answers everything sent so far in one reply, every photo numbered and described in
 the order it was sent, with its caption. A text sent right after the album joins
 that reply; one sent while the device is already working on the album gets the next
-reply. A photo, file or voice note sent on its own waits about 1.5 seconds, so several
-single photos sent one after the other, more than 1.5 seconds apart, get a reply each;
-send them as one album to get one reply. A voice note joins the reply the same way
+reply. A photo, file or voice note sent on its own waits about 1.5 seconds, so a single
+photo sent more than 1.5 seconds after the last one is not part of that reply. What
+arrives while the assistant is answering is taken together in the next reply. Sent as
+one album they get one reply. A voice note joins the reply the same way
 (one voice note per reply). A photo that could not be fetched (too large, no memory card is answering) is named in the
 same reply; one sent on its own, with no caption, gets a short reply saying why.
 

@@ -238,6 +238,9 @@ class TgReceiver {
   // A page is being held: the next poll is an immediate re-poll (timeout 0) after the
   // settle pause (TgSettle::repollInMs, at most kSettleRepollMs), at the same offset.
   bool holding() const { return settle_.holding(); }
+  // The held page is nobody's any more (the device changed its bot, or has none now): no cycle would end the hold, and
+  // whatever waits for it to end would wait until a restart (review R3).
+  void forgetHold() { settle_.reset(); }
   const TgSettle& settle() const { return settle_; }
   // Inside Io::runTurn: the batch bucket that turn renders (its update ids, media
   // segments and voice note), for the history's source and stored-media note.
@@ -500,7 +503,11 @@ class TgReceiver {
   // true when it already crashed the device kPoisonMaxTries times (it is skipped). A
   // mark is never moved back onto earlier work of a bucket served again: while the
   // bucket's own turn holds a counted crash, its items keep that mark; items before a
-  // crashed item leave the item's mark alone (ids rise within a bucket).
+  // crashed item leave the item's mark alone (ids rise within a bucket). There is one mark:
+  // an item already skipped is forgotten once a later one is marked, and would crash the
+  // device again on every start, before the marked one is reached. A marked item alone never
+  // counts past kPoisonMaxTries (it is skipped then), so a higher count means an item before
+  // it: all of those are skipped too, a sound one among them as well (review R1).
   template <class Io>
   bool itemPoisoned(Io& io, size_t i, size_t k) {
     if (!polled_) return false;
@@ -508,7 +515,7 @@ class TgReceiver {
     const int32_t marked = guard_.markedId();
     const uint8_t phase = guard_.markedPhase();
     if (phase == kPhaseBucket && marked == batch_.firstIdAt(i) && guard_.tries() > 0) return false;
-    if (phase == kPhaseItem && bucketHolds(i, marked) && id < marked) return false;
+    if (phase == kPhaseItem && bucketHolds(i, marked) && id < marked) return guard_.tries() > kPoisonMaxTries;
     if (guard_.poisoned(id, kPhaseItem)) {
       poisonNotice(io, 1);
       return true;
