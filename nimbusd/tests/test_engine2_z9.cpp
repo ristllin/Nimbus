@@ -454,8 +454,12 @@ void caseDocs(ndtest::Ctx& c) {
   c.ok(nimbus::docs::find("engine2#intro") == nullptr, "engine 1's pack is the default");
   nimbusd::useEngine2Docs();
   c.ok(nimbus::docs::find("engine2#intro") != nullptr, "an engine-2 instance serves engine 2's pages");
-  const nimbus::docs::DocSection* hits[4];
-  c.ok(nimbus::docs::search("read_file", hits, 4) > 0, "...and docs.search reads them");
+  nimbus::docs::DocHit hits[4];
+  const size_t n = nimbus::docs::search("read_file", hits, 4);
+  bool found = false;
+  for (size_t i = 0; n <= 4 && i < n; i++)
+    found = found || (has(hits[i].section->id, "engine2#") && has(hits[i].snippet, "read_file"));
+  c.ok(found, "...and docs.search reads them, each hit with its snippet");
 }
 
 }  // namespace
