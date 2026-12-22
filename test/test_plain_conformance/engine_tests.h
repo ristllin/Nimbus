@@ -1358,6 +1358,49 @@ inline void test_a_refusal_at_every_allocation_of_a_turn_never_leaves_runTurn() 
   }
 }
 
+// Lane E2-LAT2: an allocation refused after the whole reply is out says nothing more: "send your message again" under a
+// complete answer would run a finished request twice. At every allocation from the reply's send to the turn's end, with
+// a reply check registered (it runs between the two) and without one.
+inline void test_a_refusal_after_the_reply_adds_no_line() {
+  for (const bool check : {true, false})
+    for (long k = -1, total = 0; k < total; ++k) {   // -1: how many there are
+      txb::Battery b;
+      long replyAt = -1;
+      b.deliverFn = [&](const plain::DeliverInput& in, plain::DeliverOutcome& out) {
+        const plain::Status st = plain::deliverTurn(plain::DeliverDeps{&b.channel, b.hooks.get(), b.log.get()}, in, out);
+        if (in.text && out.replyDone && replyAt < 0) {
+          replyAt = alloc_hook::count;
+          if (k >= 0) alloc_hook::arm(k);   // from here on: the k-th is refused
+        }
+        return st;
+      };
+      if (check)
+        b.moreHooks = [](plain::PlainHooks& h) {
+          (void)h.afterReply(plain::HookSlot::Truth, [](const plain::DeliverCtx&) { return plain::DeliverDecision{}; });
+        };
+      TXB_OK(b.boot());
+      b.model.push(sp::say("It is 5 pm."));
+      plain::TurnInput in;
+      in.ctx.chatKey = in.ctx.chatId = b.chatKey;
+      in.ctx.who = &b.who;
+      in.ctx.host = "api.anthropic.com";
+      in.ctx.model = "claude-sonnet-5-5";
+      in.text = "what time is it?";
+      plain::TurnOutcome out;
+      bool escaped = false;
+      alloc_hook::arm(-1);
+      hookTurn(b, out, in, escaped);
+      if (k < 0) total = alloc_hook::count - replyAt;
+      alloc_hook::disarm();
+      char msg[96];
+      std::snprintf(msg, sizeof msg, "a refusal at allocation %ld of %ld after the reply, check %d", k, total, (int)check);
+      TEST_ASSERT_TRUE_MESSAGE(total > 5, msg);
+      TEST_ASSERT_FALSE_MESSAGE(escaped, msg);
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)b.sent.size(), (std::string(msg) + ": " + b.sent.back().text).c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("It is 5 pm.", b.sent[0].text.c_str(), msg);
+    }
+}
+
 // 2. A tool handler that throws is an error result for that one call; the turn goes on.
 inline void test_a_throwing_tool_is_one_failed_call() {
   txb::Battery b;
@@ -2999,6 +3042,7 @@ inline void run() {
   RUN_TEST(test_rung_three_climbs_once_when_sized_and_again_when_the_body_grows);
   RUN_TEST(test_rung_three_estimate_never_exceeds_the_rendered_bytes_of_any_item_kind);
   RUN_TEST(test_a_refusal_at_every_allocation_of_a_turn_never_leaves_runTurn);
+  RUN_TEST(test_a_refusal_after_the_reply_adds_no_line);
   RUN_TEST(test_a_throwing_tool_is_one_failed_call);
   RUN_TEST(test_the_last_round_with_only_calls_ends_with_the_limit_line);
   RUN_TEST(test_a_held_reply_survives_a_cut_or_empty_extra_round);

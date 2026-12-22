@@ -3383,7 +3383,9 @@ class TurnRun {
  public:
   // A refused allocation stopped the turn (ruling 30), a designed state: the owner gets the
   // reply in hand (the answer, else the held reply) and the memory line, unless delivery had
-  // already finished; nothing already sent is sent again; then the d item and afterDeliver,
+  // already finished or the whole reply is with him (E2-LAT2: "send your message again" under a
+  // complete answer runs a finished request twice; a line that was due goes out as it is);
+  // nothing already sent is sent again; then the d item and afterDeliver,
   // the e item and head.json where storage allows. Each step stands alone: a second refusal
   // skips only that step, and nothing here lets a refusal leave.
   // Only std::bad_alloc is caught here; anything else leaves as it would from the turn.
@@ -3392,7 +3394,7 @@ class TurnRun {
       settle();
     } catch (const std::bad_alloc&) {
     }
-    if (!t_.deliverDone) {   // the memory line, kept since boot: it needs no allocation
+    if (!t_.deliverDone && !(t_.textTried && t_.out.replyDone)) {   // the memory line, kept since boot: it needs no allocation
       t_.cause.clear();
       t_.cause.append("memory");   // within the string's own buffer
       setStatusRef(StatusLine::CrashNotice, c_.memoryLine);
