@@ -1,0 +1,10 @@
+{
+  "about": "Lane E2-LAT3 (v6.2.0): the poll's kept session to Telegram behind an interface (nimbus/net/tg_link.h), and the download source over it.",
+  "impossible_cycles": [
+    {
+      "caller": "^(nimbus::net::LinkSource|agent::tgarchive::\\(anonymous namespace\\)::TgFileSource)::close\\(",
+      "callee": "^nimbus::net::TgLink::end\\(",
+      "why": "tg_link.cpp TgLink::end closes the session the link holds (LinkSocket, telegram.cpp's PollLinkSocket, its only one), never the download source that asks over it; close() sits at the same slot of both vtables, and the engine-2 images' line table does not tell the two apart"
+    }
+  ]
+}
