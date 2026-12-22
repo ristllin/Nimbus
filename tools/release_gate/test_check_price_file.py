@@ -82,10 +82,11 @@ def test_a_table_row_the_generator_cannot_read_fails_the_gate(tmp_path):
         ('{"openai", "gpt-6-astra", 10000000,', '{"openai", "gpt-6-astra", 5000000 * 2,'),
         # a suffix on a later field: dropping it would shorten the row silently, not stop the generator
         (
-            '{"openai", "gpt-5.6", 5000000, 30000000, 0, 500000, 6250000,',
-            '{"openai", "gpt-5.6", 5000000, 30000000, 0, 500000u, 6250000,',
+            '{"openai", "gpt-5.6", 5000000, 30000000, 0, 500000, 6250000}',
+            '{"openai", "gpt-5.6", 5000000, 30000000, 0, 500000u, 6250000}',
         ),
     ):
+        assert old in text  # a swap that changes nothing proves nothing
         header.write_text(text.replace(old, new))
         with pytest.raises(SystemExit):
             C.problem(GEN.OUT, header)
