@@ -665,6 +665,24 @@ inline void test_a_view_shows_a_photo_whose_upload_was_refused() {
       TEST_ASSERT_FALSE_MESSAGE(has(c.last(), "memory is short"), what);
     }
 }
+// Review K1: an upload is taken (2xx) and its answer is cut, or names no file: one copy nobody can name, not ten. The turn
+// goes on with the photos as bytes; the next one uploads them.
+inline void test_an_upload_whose_answer_is_lost_ends_the_turns_uploads() {
+  for (Wire w : {Wire::AnthropicId, Wire::OpenAIId})
+    for (const char* body : {"", "{\"id\":\"file-01", "{\"object\":\"file\"}", "<html></html>"}) {
+      Chat c(Opts{w});
+      plain::TurnOutcome out;
+      c.failStatus = 200, c.failBody = body;
+      TXB_OK(c.turn("ten", out, c.album(10)));
+      TEST_ASSERT_EQUAL_MESSAGE(1, c.attempts, body);
+      TEST_ASSERT_TRUE(out.delivered);
+      for (int i = 0; i < 10; ++i) expectForm(c, c.last(), i, Form::Pixels, body);
+      c.failStatus = 0;
+      c.b->advance(60);
+      TXB_OK(c.turn("and now?", out));
+      for (int i = 0; i < 10; ++i) expectForm(c, c.last(), i, Form::Id, body);
+    }
+}
 
 // ---- G, C3: a model the provider does not know -------------------------------------------------------------------------------
 inline sp::Step noModel(int home) {
@@ -1094,6 +1112,7 @@ inline void run8() {
   RUN_TEST(test_a_closed_home_opens_again);
   RUN_TEST(test_with_uploads_closed_the_turn_is_an_inline_turn);
   RUN_TEST(test_a_view_shows_a_photo_whose_upload_was_refused);
+  RUN_TEST(test_an_upload_whose_answer_is_lost_ends_the_turns_uploads);
   RUN_TEST(test_a_gone_model_never_uploads_the_photos_at_every_message);
   RUN_TEST(test_the_stand_in_of_a_gone_model_sees_every_photo);
   RUN_TEST(test_lost_ids_on_a_head_that_was_gone_are_found_out);

@@ -1202,7 +1202,8 @@ after a restart.
 - **An upload is not a model call** (lane E2-PHO2; `fileCall` in `providers/image_parts.cpp` sends it, not
   `wire::exchange`): POST and DELETE `/v1/files` are never counted or refused as spend, take no re-check of a parked
   provider and park none. The short answer is read whole and parsed when the request is over: an upload runs while the
-  request is built, the deepest point of a turn on `tg_poll`'s stack. A 401, 403, 404 or 405, or the typed
+  request is built, the deepest point of a turn on `tg_poll`'s stack. An upload taken (2xx) whose answer is cut or names no
+  file counts as no answer, so no more go up in that turn. A 401, 403, 404 or 405, or the typed
   code `storage_quota_exceeded`, closes that home for uploads until its key changes, a restart, or 24 hours; a photo
   refused by itself (another 4xx) is not tried again until then either. Each home remembers its own: a turn on the other
   provider changes nothing. By status and code only, never by a message. While a home is closed its turns are inline turns

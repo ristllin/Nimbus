@@ -716,32 +716,47 @@ __attribute__((noinline)) static FilePost uploadBody(const FileHome& home, const
 // (never counted or refused as spend), and its refusal says nothing about the account's chat (a key with no right to files
 // answers 401 here and must not hold the head). Its short answer is read whole and parsed when the request is over, so the
 // parse never lies under the socket on the Telegram poll task's stack. Engine 1's image keeps the call it had.
-__attribute__((noinline)) static int fileCall(const ProviderDeps& pd, const FileHome& h, const std::string& id, FilePost* up,
-                                              JsonDocument& resp) {
 #if NIMBUS_PHOTO_HOMES > 1
-  const std::unique_ptr<HttpRequest> rq(new (std::nothrow) HttpRequest());   // on the heap: this runs deep in a turn
-  if (!rq || !pd.http) return 0;   // as with no answer: the photo goes as bytes, a deletion waits
+// On the heap: this runs deep in a turn (null: no memory for it).
+static std::unique_ptr<HttpRequest> fileRequest(const ProviderDeps& pd, const FileHome& h, const std::string& id, FilePost* up) {
+  std::unique_ptr<HttpRequest> rq(new (std::nothrow) HttpRequest());
+  if (!rq) return rq;
   rq->method = up ? "POST" : "DELETE";
   rq->host = h.host;
   rq->path = "/v1/files" + id;
   rq->headers = fileHeaders(h, pd, up ? up->type.c_str() : nullptr);
   rq->timeoutMs = up ? 60000 : 20000;
   if (up) rq->body = std::move(up->body), rq->splices = std::move(up->photo);
+  return rq;
+}
+// An upload taken (2xx) whose answer was cut or names no file: as with no answer, so no more go up this turn, each a copy
+// nobody could name or delete (review K1).
+static bool lostAnswer(const HttpResponse& out, const JsonDocument& resp) {
+  return out.status >= 200 && out.status < 300 && !(resp["id"] | "")[0];
+}
+__attribute__((noinline)) static int fileCall(const ProviderDeps& pd, const FileHome& h, const std::string& id, FilePost* up,
+                                              JsonDocument& resp) {
+  const std::unique_ptr<HttpRequest> rq = fileRequest(pd, h, id, up);
+  if (!rq || !pd.http) return 0;   // as with no answer: the photo goes as bytes, a deletion waits
   HttpResponse out;
   std::string err;
   pd.http->exec(*rq, out, err);
+  (void)deserializeJson(resp, out.body);
+  const bool lost = up && lostAnswer(out, resp);
+  if (lost && err.empty()) err = "the answer to an upload names no file";
   if (!err.empty()) hlog::logf("%s: files: %s", h.slug, err.c_str());
-  (void)deserializeJson(resp, out.body);   // a cut one names no id: this photo goes inline
-  return out.status;
+  return lost ? 0 : out.status;
+}
 #else
+static int fileCall(const ProviderDeps& pd, const FileHome& h, const std::string& id, FilePost* up, JsonDocument& resp) {
   JsonDocument filter;
   filter["id"] = true;
   filter["error"]["message"] = true;
   return wire::exchange(pd, h.host, 443, true, up ? "POST" : "DELETE", "/v1/files" + id,
                         fileHeaders(h, pd, up ? up->type.c_str() : nullptr), up ? std::move(up->body) : std::string(),
                         up ? 60000 : 20000, resp, filter, nullptr, up ? &up->photo : nullptr);
-#endif
 }
+#endif
 
 // E2-PHO1: the set's worst upload status for the caller that asks (worseUploadStatus). Engine-2 images and the host only:
 // engine 1's image keeps its uploader as it was. True (E2-PHO2): the answer closes the home for uploads. By its status:
