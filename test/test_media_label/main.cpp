@@ -234,6 +234,11 @@ static void test_refused_media_reply_says_what_to_do() {
                            mediaRefusedReply(nimbus::orch::kMediaTooLarge, false).c_str());
   TEST_ASSERT_EQUAL_STRING("Those files are too large to take. Send smaller ones.",
                            mediaRefusedReply(nimbus::orch::kMediaTooLarge, true).c_str());
+  // Review T2: a shortage of memory is no failed download; sending it again at once would meet the same one.
+  for (const bool many : {false, true})
+    TEST_ASSERT_EQUAL_STRING("The device is short of memory right now. Try again in a minute.",
+                             mediaRefusedReply(nimbus::orch::kMediaLowMemory, many).c_str());
+  TEST_ASSERT_TRUE(code("src/agent/telegram.cpp").find("ItemGot::NoMemory) return nimbus::orch::kMediaLowMemory;") != std::string::npos);
   // Any other reason (a download failure, a future refusal) still answers.
   for (const char* why : {"", "download failed", "some future reason"}) {
     TEST_ASSERT_TRUE(mediaRefusedReply(why, false).find("Try sending it again") != std::string::npos);

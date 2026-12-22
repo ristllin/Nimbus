@@ -128,6 +128,35 @@ static void test_a_block_reads_as_a_file_does() {
   TEST_ASSERT_EQUAL_INT(0, none.read(&b, 1));
 }
 
+// Review T7: a download ends when it is told to, between two slices: nothing is kept, and it is not tried again (its turn
+// asks for the item itself). Without a stop, or one that never says so, it runs to its end however long that is.
+int g_slices = 0, g_stopAt = 0;
+bool stopsAt() { return ++g_slices > g_stopAt; }
+static void test_a_download_ends_when_it_is_told_to() {
+  const std::string item = fakes::bytes(300000, 14);
+  for (const int at : {0, 1, 5, 100000}) {
+    TgSource tg;
+    tg.files["P"] = item;
+    g_slices = 0, g_stopAt = at;
+    TgItem it;
+    const ItemGot got = nimbus::net::downloadItem(tg, nimbus::net::ItemAsk{"P", kCap, kMem, stopsAt}, it);
+    TEST_ASSERT_EQUAL_INT(1, tg.opens);
+    if (at == 100000) {
+      TEST_ASSERT_EQUAL((int)ItemGot::Ok, (int)got);
+      TEST_ASSERT_TRUE(text(it) == item);
+      drop(it);
+      continue;
+    }
+    TEST_ASSERT_EQUAL((int)ItemGot::Stopped, (int)got);
+    TEST_ASSERT_NULL(it.data);
+    TEST_ASSERT_EQUAL_INT(0, g_live);
+  }
+  const std::string tg = slurp("src/agent/telegram.cpp");   // the hold gives way; the turn only to a device that stops
+  TEST_ASSERT_TRUE(tg.find("static bool aheadEnds() { return idleWaitEnds() || millis() - s_aheadSince > kAheadMaxMs; }") != std::string::npos);
+  TEST_ASSERT_TRUE(tg.find("budgetOf(u->attachment.kind), item, aheadEnds);") != std::string::npos);
+  TEST_ASSERT_TRUE(tg.find("fetchItem(m.fileId, g_token, cap, item_, [] { return !g_running; });") != std::string::npos);
+}
+
 // A block goes to a file whole, in slices of 16 KB; a file that takes less ends it, and the figure says so.
 static void test_a_block_is_written_in_slices() {
   for (size_t size : {size_t(1), size_t(16384), size_t(16385), size_t(82000)}) {
@@ -175,6 +204,7 @@ int main(int, char**) {
   RUN_TEST(test_a_download_is_whole_or_nothing);
   RUN_TEST(test_too_large_and_no_block_keep_nothing);
   RUN_TEST(test_a_block_reads_as_a_file_does);
+  RUN_TEST(test_a_download_ends_when_it_is_told_to);
   RUN_TEST(test_a_block_is_written_in_slices);
   RUN_TEST(test_the_device_takes_the_block);
   return UNITY_END();

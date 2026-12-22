@@ -926,10 +926,11 @@ bool takeFromArchive(const InboundRef& in, const char* lfsPath, size_t cap, size
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-nimbus::net::ItemGot fetchItem(const char* fileId, const String& token, size_t cap, nimbus::net::TgItem& out) {
+nimbus::net::ItemGot fetchItem(const char* fileId, const String& token, size_t cap, nimbus::net::TgItem& out,
+                               bool (*stop)()) {
   TgFileSource src(token);
   return nimbus::net::downloadItem(
-      src, {fileId, cap, {[](size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }, free}}, out);
+      src, {fileId, cap, {[](size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }, free}, stop}, out);
 }
 
 void copyLater(int32_t updateId, const char* fileId, const std::string& path, size_t len) {

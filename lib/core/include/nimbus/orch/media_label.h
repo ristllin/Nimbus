@@ -112,6 +112,7 @@ extern const char kSeenSuffix[];
 extern const char kMediaNoCard[];
 extern const char kMediaTooLarge[];
 extern const char kMediaOverQuota[];
+extern const char kMediaLowMemory[];
 // The one reply to a sender whose whole message was media that could not be taken: what
 // happened and the next step, whatever the reason (`many`: more than one item). Without
 // it the sender hears nothing, because no turn runs for such a message.

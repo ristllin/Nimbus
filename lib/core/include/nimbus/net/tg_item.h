@@ -24,11 +24,12 @@ struct TgItem {
   uint8_t* data = nullptr;   // the caller's to release
   size_t   len = 0;
 };
-enum class ItemGot : uint8_t { Ok, TooLarge, NoMemory, Failed };
+enum class ItemGot : uint8_t { Ok, TooLarge, NoMemory, Failed, Stopped };
 struct ItemAsk {
   std::string fileId;   // Telegram's name for it
   size_t      cap;      // this many bytes or more are too large
   ItemMem     mem;
+  bool (*stop)() = nullptr;   // asked before each slice: true ends it, with nothing kept and no second try
 };
 
 constexpr size_t kItemSlice = 16 * 1024;   // one read: the card's lock is held for one slice, never for the file
@@ -62,16 +63,21 @@ size_t putItem(const uint8_t* data, size_t len, Put put) {
 // `r` (a Reader or a Source) into one block of `size` bytes. All of them, or nothing kept. With `exact` false `size` is
 // only the most there may be, and what came is the item.
 template <class R>
-ItemGot readItem(R& r, size_t size, bool exact, const ItemMem& mem, TgItem& out) {
+ItemGot readItem(R& r, size_t size, bool exact, const ItemAsk& ask, TgItem& out) {
   out = TgItem{};
-  uint8_t* p = static_cast<uint8_t*>(mem.alloc(size));
+  uint8_t* p = static_cast<uint8_t*>(ask.mem.alloc(size));
   if (!p) return ItemGot::NoMemory;
   size_t at = 0;
-  int n = 1;
-  while (at < size && (n = r.read(p + at, std::min(kItemSlice, size - at))) > 0) at += (size_t)n;
-  if (n < 0 || !at || (exact && at != size) || (!exact && at == size)) {
-    mem.release(p);
-    return !exact && at == size ? ItemGot::TooLarge : ItemGot::Failed;
+  bool stopped = false;
+  for (int n = 1; n > 0 && at < size && !stopped;) {
+    if (ask.stop && ask.stop()) stopped = true;
+    else if ((n = r.read(p + at, std::min(kItemSlice, size - at))) > 0) at += (size_t)n;
+    else if (n < 0) at = 0;
+  }
+  const bool full = at == size;
+  if (stopped || !at || full != exact) {
+    ask.mem.release(p);
+    return stopped ? ItemGot::Stopped : full ? ItemGot::TooLarge : ItemGot::Failed;
   }
   out.data = p;
   out.len = at;
@@ -85,7 +91,7 @@ inline ItemGot downloadItem(tgarc::Source& src, const ItemAsk& ask, TgItem& out)
     const tgarc::OpenResult o = src.open(ask.fileId, 0);
     const bool known = o.total > 0;
     if (o.ok && known && (uint64_t)o.total >= ask.cap) got = ItemGot::TooLarge;
-    else if (o.ok) got = readItem(src, known ? (size_t)o.total : ask.cap, known, ask.mem, out);
+    else if (o.ok) got = readItem(src, known ? (size_t)o.total : ask.cap, known, ask, out);
     src.close();
     if (o.permanent) break;
   }

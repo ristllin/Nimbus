@@ -145,6 +145,8 @@ NON_MODEL_FILES: dict = {
     "lib/core/include/nimbus/orch/people.h": "E2-SML2 H: the web page's sentence when the list of chats cannot be read",
     "lib/core/src/orch_people.cpp": "E2-SML2 H: the web page's sentences for the person who changes who may use the "
     "device (a refusal, who the owner is now); a tool's refusal is in texts.h",
+    "lib/core/src/tg_link.cpp": "E2-LAT3: the HTTP lines of the Telegram session (request, range) and the reasons a "
+    "download failed, which the archive's index keeps for the owner; no text a model is told",
     "src/agent/cache_tips_device.cpp": "E2-DRM1: the daily check's device glue: its file paths, its device.status "
     "JSON and the test console's CACHETIPS DRILL reply (test builds); no text a model is told",
     "lib/core/src/orch_cache_tips.cpp": "E2-DRM1: the daily check's line to the owner (a device notice: NTC1 keeps it "

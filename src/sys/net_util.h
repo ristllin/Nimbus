@@ -208,13 +208,24 @@ template <> struct can_carry_tls<WiFiClientSecure> : std::true_type {};
 // tools/release_gate/check_tls_sni.py fails the release on a secure dial outside this seam,
 // a connectHost argument not declared WiFiClientSecure or WiFiClient, a Network base name in
 // the seam, and a secure overload that does not dial through connectSecure.
-inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+namespace agent::telegram { void beforeTlsDial(const WiFiClientSecure& c); }   // telegram.cpp: one TLS session on the turn task
+#endif
+inline void beforeSecureDial(const WiFiClientSecure& c) {
   nimbus::pollwatch::beat("connect");
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  agent::telegram::beforeTlsDial(c);
+#else
+  (void)c;
+#endif
+}
+inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port) {
+  beforeSecureDial(c);
   return nimbus::net::connectSecure<IPAddress>(c, host, nimbus_net_detail::securePort(host, port),
                                                nimbus::net::kKeepTimeout, nimbus_net_detail::SecureResolve{});
 }
 inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port, int32_t timeoutMs) {
-  nimbus::pollwatch::beat("connect");
+  beforeSecureDial(c);
   return nimbus::net::connectSecure<IPAddress>(c, host, nimbus_net_detail::securePort(host, port), timeoutMs,
                                                nimbus_net_detail::SecureResolve{});
 }

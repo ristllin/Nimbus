@@ -219,6 +219,12 @@ class TgSettle {
   SettleWhy why_ = SettleWhy::Empty;
 };
 
+// The pause before a held page is asked for again: the settle pace, or the shortest one while the page itself still names
+// an item to bring in (lane E2-LAT3, review T8: `more`): Telegram is asked between two of them all the same.
+inline uint32_t heldPauseMs(const TgSettle& s, uint32_t nowMs, bool more) {
+  return more ? kSettleRepollMinMs : s.repollInMs(nowMs);
+}
+
 // Telegram's typing indicator for a held page (typesWhileHeld, tg_receive.h): the chat sees
 // activity during the wait. Due at its first sight and again once Telegram's action has lapsed
 // (it shows for about 5 s; kHoldTypingRepeatMs), never otherwise; a hold that ends starts over.

@@ -52,7 +52,7 @@ bool onRestored(const nimbus::tgarc::Restored& r);
 // size with nothing copied when it is `cap` or more); false: the caller downloads it.
 // fetchItem (lane E2-LAT3, the new engine): the file itself, downloaded straight into PSRAM
 // over the caller's kept session (telegram::tgLink). The archive fetches after the reply, so
-// it holds none before the turn. The caller releases the block (free).
+// it holds none before the turn. It ends when `stop` says so. The caller releases the block (free).
 // adoptInbound: the turn path holds this update's file; when the archive is still
 // waiting to fetch it, it keeps that download at once: as the file itself when it is the same rendition, else as the item's turn copy (the full-size
 // file is still fetched later).
@@ -66,7 +66,8 @@ struct InboundRef {
   const char* fileId;   // the rendition the turn path wants
 };
 bool takeFromArchive(const InboundRef& in, const char* lfsPath, size_t cap, size_t& total);
-nimbus::net::ItemGot fetchItem(const char* fileId, const String& token, size_t cap, nimbus::net::TgItem& out);
+nimbus::net::ItemGot fetchItem(const char* fileId, const String& token, size_t cap, nimbus::net::TgItem& out,
+                               bool (*stop)());
 void adoptInbound(const InboundRef& in, const ItemBytes& item);
 void copyLater(int32_t updateId, const char* fileId, const std::string& path, size_t len);
 

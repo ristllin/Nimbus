@@ -178,7 +178,7 @@ static void test_every_tls_session_closes_the_poll_socket_first() {
   const std::vector<size_t> connects = findAll(c, "tlsConnect(");
   TEST_ASSERT_EQUAL_size_t(4, connects.size());   // definition, the poll socket twice (its poll, the link), workConnect
   TEST_ASSERT_TRUE(c.find("bool connect() override { return g_pollScOpen = tlsConnect(g_pollSc); }") != std::string::npos);
-  TEST_ASSERT_TRUE(bodyOf(c, "static void fetchOnePage(").find("tlsConnect(g_pollSc)") != std::string::npos);
+  TEST_ASSERT_TRUE(bodyOf(c, "static PollAnswer askPoll(").find("tlsConnect(g_pollSc)") != std::string::npos);
   const std::string wc = bodyOf(c, "static bool workConnect(WiFiClientSecure& sc) {");
   TEST_ASSERT_TRUE(wc.find("closePollSocket();") < wc.find("tlsConnect(sc)"));
   // Every local TLS client is connected through workConnect.
@@ -198,6 +198,12 @@ static void test_every_tls_session_closes_the_poll_socket_first() {
   // there: it closes before the item's own provider is dialed (a photo described, a voice note transcribed).
   const std::string read = bodyOf(c, "static void transcribeStaged(");
   TEST_ASSERT_TRUE(read.find("closePollSocket();") < read.find("agent::vision::read("));
+  // Review T5: and whatever else this task dials over TLS (a summary asked from the page, a routine that falls due): every
+  // dial by name goes through connectHost, which closes the poll socket first, on this task alone and never for itself.
+  const std::string net = readCode("src/sys/net_util.h");
+  TEST_ASSERT_EQUAL_size_t(2, findAll(net, "  beforeSecureDial(c);").size());
+  TEST_ASSERT_TRUE(bodyOf(net, "inline void beforeSecureDial(").find("agent::telegram::beforeTlsDial(c);") != std::string::npos);
+  TEST_ASSERT_TRUE(c.find("if (&c != &g_pollSc && onTurnTask()) closePollSocket();") != std::string::npos);
   const std::string voice = bodyOf(c, "static bool processVoice(int slot, std::string& transcript) {");
   TEST_ASSERT_TRUE(voice.rfind("closePollSocket();", voice.find("g_stt(note.bytes()")) > voice.find("note.fetch("));
   TEST_ASSERT_TRUE(readCode("src/agent/tg_archive.cpp").find("net_(telegram::tgLink(), token.c_str())") != std::string::npos);
@@ -214,7 +220,7 @@ static void test_a_hold_writes_no_settings() {
   TEST_ASSERT_EQUAL_size_t(1, findAll(poll, "persistOffset();").size() - findAll(poll, "g_cursor.reset();\n      persistOffset();").size());
   TEST_ASSERT_TRUE(poll.find("idlePause(askNow() ? 0 : heldRepollMs(") != std::string::npos);
   const std::string pace = bodyOf(code(), "static uint32_t heldRepollMs(uint32_t normalMs) {");
-  TEST_ASSERT_TRUE(pace.find("g_receiver.holding() ? g_receiver.settle().repollInMs(now) : normalMs") !=
+  TEST_ASSERT_TRUE(pace.find("g_receiver.holding() ? nimbus::net::heldPauseMs(g_receiver.settle(), now, s_moreToBring) : normalMs") !=
                    std::string::npos);
   // No other path writes the offset.
   TEST_ASSERT_EQUAL_size_t(1, findAll(code(), "store::setTelegramOffset(").size());

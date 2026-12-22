@@ -21,6 +21,7 @@
 
 #include "nimbus/net/tg_item.h"
 #include "nimbus/net/tg_link.h"
+#include "nimbus/net/tg_poll_sched.h"
 #include "nimbus/net/tg_receive.h"
 
 using nimbus::net::ItemAsk;
@@ -204,6 +205,8 @@ struct Task {
   std::vector<nimbus::tg::Update> page;
   uint32_t turnAt = 0;
   int turns = 0, photos = 0, late = 0, connectsAtTurn = 0;   // late: fetched by the turn itself
+  bool more = false;      // the page names another photo to bring in
+  int hangUps = 0;        // the server ends the session after this many photos brought in, without a word
 
   Task() { guard.boot(nimbus::net::BootKind::PowerOn, 1); }
   // A phone's photos, `gap` ms apart, all of `size` bytes.
@@ -222,31 +225,50 @@ struct Task {
   void run(int until) {
     for (int i = 0; i < 60 && turns < until; ++i) {
       const auto c = rx.cycle(*this, 30);
+      more = false;
       if (c.kind == nimbus::net::TgCycle::Kind::Held) bringOne();
       else shelf.clear();
-      tg.now += rx.holding() ? rx.settle().repollInMs(tg.now) : 1000;
+      if (c.kind == nimbus::net::TgCycle::Kind::FetchError) tg.now += 1500;   // the backoff
+      tg.now += rx.holding() ? nimbus::net::heldPauseMs(rx.settle(), tg.now, more) : 1000;
     }
   }
   void bringOne() {
-    const nimbus::tg::Update* u = shelf.next(page, [](const nimbus::tg::Update&) { return true; });
+    auto any = [](const nimbus::tg::Update&) { return true; };
+    const nimbus::tg::Update* u = shelf.next(page, any);
     if (!u) return;
     TgItem it;
     bring(link, u->attachment.fileId.c_str(), it);
     shelf.put(u->updateId, it);
+    more = it.data && shelf.next(page, any);
+    if (hangUps > 0) --hangUps, tg.hangsUp = true;
   }
 
   // ---- Io ----
   nimbus::net::TgFetch fetch(int32_t offset, int timeoutS, std::vector<nimbus::tg::Update>& out) {
     nimbus::net::TgFetch f;
     f.rp.limit = 10;
-    ask(link, "/botT/getUpdates?offset=" + std::to_string(std::max(offset, 1)) + "&timeout=" + std::to_string(timeoutS));
-    const std::string body = drain(link);
+    const std::string q = "/botT/getUpdates?offset=" + std::to_string(std::max(offset, 1)) + "&timeout=" + std::to_string(timeoutS);
+    const bool again = nimbus::net::askKeptPollAgain(tg.up(), timeoutS);
+    std::string body = poll(q);
+    if (body.empty() && again) body = poll(q);
     bool ok = false, cut = false;
     nimbus::tg::parseUpdates(body.data(), body.size(), out, ok, cut);
     f.rp.fetchError = !ok || cut;
     f.rp.count = (int)out.size();
     page = out;
     return f;
+  }
+  // The device's poll: its own question on the socket, never asked again by the link.
+  std::string poll(const std::string& path) {
+    if (!tg.up() && !tg.connect()) return "";
+    const std::string q = "GET " + path + " HTTP/1.1\r\n\r\n";
+    tg.send(q.data(), q.size());
+    std::string all;
+    uint8_t b[600];
+    for (int n; (n = tg.recv(b, sizeof b, 1)) > 0;) all.append((char*)b, (size_t)n);
+    if (all.empty()) tg.close();
+    const size_t at = all.find("\r\n\r\n");
+    return at == std::string::npos ? "" : all.substr(at + 4);
   }
   uint32_t nowMs() const { return tg.now; }
   int64_t nowEpoch() const { return 0; }
@@ -533,6 +555,41 @@ static void test_photos_from_the_poll_to_the_turn() {
   }
 }
 
+// Review T8: an album that arrives together is brought in without a pause between two photos, and Telegram is asked between
+// them all the same. Before: 3.9 s after an album of three, 5.3 s after five, with 1 and 3 photos fetched by the turn.
+static void test_an_album_that_is_here_is_brought_in_without_a_pause() {
+  const uint32_t most[] = {3200, 4550, 7400};
+  int i = 0;
+  for (int n : {3, 5, 9}) {
+    Task t;
+    t.sendPhotos(n, 0, 82000);
+    t.run(1);
+    TEST_ASSERT_EQUAL_INT(n, t.photos);
+    TEST_ASSERT_EQUAL_INT(1, t.connectsAtTurn);
+    char msg[80];
+    std::snprintf(msg, sizeof msg, "%d photos at once: the turn %u ms after them, %d fetched by it", n, (unsigned)(t.turnAt - 5000), t.late);
+    TEST_MESSAGE(msg);
+    TEST_ASSERT_TRUE_MESSAGE(t.turnAt - 5000 <= most[i++], msg);
+  }
+}
+
+// Review T6: the server ends the kept session after a photo without saying so. The poll is asked once more on a new one:
+// the hold goes on, the photo is fetched once. Before: the page anew and the photo again, 4 s later.
+static void test_a_session_that_ends_inside_a_hold_costs_a_connection_only() {
+  Task t;
+  t.hangUps = 1;
+  t.sendPhotos(1, 0, 82000);
+  t.run(1);
+  TEST_ASSERT_EQUAL_INT(1, t.photos);
+  TEST_ASSERT_EQUAL_INT(0, t.late);
+  TEST_ASSERT_EQUAL_INT(2, t.connectsAtTurn);
+  TEST_ASSERT_TRUE_MESSAGE(t.turnAt - 5000 <= 2500, "the hold began anew");
+  // A long poll is not asked again: it may have waited, and the loop's backoff is its rule. The earlier engine: never.
+  TEST_ASSERT_TRUE(nimbus::net::askKeptPollAgain(true, 0));
+  TEST_ASSERT_FALSE(nimbus::net::askKeptPollAgain(true, 30));
+  TEST_ASSERT_FALSE(nimbus::net::askKeptPollAgain(false, 0));
+}
+
 // The page goes before its photos were all brought in (a full page): the turn fetches the rest over the same session.
 static void test_what_was_not_brought_in_is_fetched_by_the_turn() {
   Task t;
@@ -553,6 +610,8 @@ int main(int, char**) {
   RUN_TEST(test_the_shelf_brings_each_item_in_once);
   RUN_TEST(test_the_shelf_is_bounded);
   RUN_TEST(test_photos_from_the_poll_to_the_turn);
+  RUN_TEST(test_an_album_that_is_here_is_brought_in_without_a_pause);
+  RUN_TEST(test_a_session_that_ends_inside_a_hold_costs_a_connection_only);
   RUN_TEST(test_what_was_not_brought_in_is_fetched_by_the_turn);
   return UNITY_END();
 }

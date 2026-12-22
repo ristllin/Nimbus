@@ -251,7 +251,7 @@ is `src/agent/telegram.cpp`). One cycle:
    sees Telegram's typing indicator: once at first sight, again if messages keep coming past
    the indicator's 5 s, sent on the open poll socket (no handshake; a socket that does not
    answer within 1.5 s is closed). Its photos, files and voice notes are brought into memory
-   meanwhile, one a re-poll, over the same socket (`nimbus/net/tg_link.h`; at most about 1 MB
+   meanwhile, one a re-poll and with no pause while the page names another, over the same socket (`nimbus/net/tg_link.h`; at most about 1 MB
    ahead, `ItemShelf` in `nimbus/net/tg_item.h`), so the wait costs the reply nothing. After a
    crash nothing is brought in ahead until a page has run whole: an item that crashes the
    device is then met inside its turn, where the storm guard counts it. A plain text with nothing after it is answered when its window ends. The
@@ -260,9 +260,10 @@ is `src/agent/telegram.cpp`). One cycle:
    and stores nothing, and a re-poll that returns the same page is not handed to the
    archive again; local turns, job polling and reply sends keep running between
    re-polls.
-   Keeping the poll socket open is safe only because every other TLS session of the
-   task opens through `workConnect`, which closes it first; a turn, a photo's description
-   and a voice note's transcription close it before they dial their provider.
+   Keeping the poll socket open is safe only because it closes before this task opens any
+   other TLS session: every dial by name goes through `connectHost` (`src/sys/net_util.h`),
+   which closes it first, whatever is dialed. An item's download gives way to a waiting
+   local turn or a page's question, and ends after 10 s; its turn fetches it then.
 3. **Break duplicates and classify** (`nimbus/net/tg_dup_guard.h`). A message already
    answered (same chat, message id and date), or the same content in the same chat
    within 2 minutes and before its answer went out, is acked and skipped, with one

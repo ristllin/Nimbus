@@ -137,6 +137,7 @@ const char kAttachedSuffix[] = " (attached: the photo itself is in this message)
 const char kMediaNoCard[] = "no memory card is answering";   // ruling 191 item 4 (was "no memory card in the device")
 const char kMediaTooLarge[] = "too large";
 const char kMediaOverQuota[] = "over the sender's storage limit";
+const char kMediaLowMemory[] = "device low on memory";
 
 // The owner's copy pass of 15 Dec 2026 (lane E2-COPYA). The full-space line takes the member's words for everyone:
 // the reply has no role to choose by (deferred row turn:media.over_quota).
@@ -150,6 +151,7 @@ std::string mediaRefusedReply(const std::string& why, bool many) {
   if (why == kMediaOverQuota)
     return "Your file space on this device is full. Delete something first, or ask the person who set up this device "
            "for more space.";
+  if (why == kMediaLowMemory) return "The device is short of memory right now. Try again in a minute.";
   return many ? "Couldn't download those files. Try sending them again." : "Couldn't download that file. Try sending it again.";
 }
 

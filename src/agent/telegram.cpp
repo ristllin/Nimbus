@@ -396,6 +396,7 @@ static void (*g_stagedRun)() = nullptr;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 static bool s_archiveOwes = false;   // E2-LAT3: the archive has more to fetch right away (poll task only)
 #endif
+static bool s_moreToBring = false;   // E2-LAT3: the held page names another item to fetch now (the new engine's alone)
 static bool stagedWorkWaiting() { return g_stagedPending && g_stagedRun && g_stagedPending(); }
 
 #if defined(NIMBUS_TEST)
@@ -1127,6 +1128,22 @@ static void telegramAsked(bool answered) {
 #endif
 }
 
+// One getUpdates question on the poll socket, opened when it is not: its status line, or none (the socket is closed then),
+// or the wait was given up for a waiting local turn.
+enum class PollAnswer : uint8_t { Line, None, Yielded };
+static PollAnswer askPoll(const char* req, int longPollS, uint32_t& deadline, char* line, size_t cap) {
+  if (!g_pollScOpen) {
+    if (!tlsConnect(g_pollSc)) { alog("telegram: poll connect fail"); return PollAnswer::None; }
+    g_pollScOpen = true;
+  }
+  if (g_pollSc.print(req) == 0) { closePollSocket(); return PollAnswer::None; }
+  deadline = millis() + (longPollS + 10) * 1000UL;
+  if (awaitPollResponse(deadline, longPollS) == nimbus::net::TgWait::Yield) return PollAnswer::Yielded;
+  if (readLine(g_pollSc, line, (int)cap, deadline) > 0) return PollAnswer::Line;
+  closePollSocket();
+  return PollAnswer::None;
+}
+
 // Fetch ONE getUpdates page at `offset`: HTTP + parse the whole updates into `out`
 // and fill `rp` (count/limit/fetchError) for the drain driver. Runs NO per-update
 // side effects - the driver calls handleUpdate lazily per reached update. Does NOT
@@ -1146,11 +1163,6 @@ static void fetchOnePage(int32_t offset, int longPollS, std::vector<nimbus::tg::
   s_afterTurn.asked();
   const int usedLimit = g_limitOne ? 1 : 10;   // the getUpdates limit for THIS fetch
   rp.limit = usedLimit;
-  if (!g_pollScOpen) {
-    if (!tlsConnect(g_pollSc)) { alog("telegram: poll connect fail"); rp.fetchError = true; return; }
-    g_pollScOpen = true;
-  }
-
   char req[256];
   snprintf(req, sizeof(req),
     "GET /bot%s/getUpdates?offset=%ld&limit=%d&timeout=%d"
@@ -1158,10 +1170,12 @@ static void fetchOnePage(int32_t offset, int longPollS, std::vector<nimbus::tg::
     "Host: " TG_HOST "\r\n"
     "Connection: keep-alive\r\n\r\n",
     g_token.c_str(), (long)offset, usedLimit, longPollS);
-  if (g_pollSc.print(req) == 0) { closePollSocket(); rp.fetchError = true; return; }
-
-  uint32_t deadline = millis() + (longPollS + 10) * 1000UL;
-  if (awaitPollResponse(deadline, longPollS) == nimbus::net::TgWait::Yield) {
+  char line[MAX_LINE];
+  uint32_t deadline = 0;
+  const bool again = nimbus::net::askKeptPollAgain(g_pollScOpen, longPollS);
+  PollAnswer ans = askPoll(req, longPollS, deadline, line, sizeof(line));
+  if (ans == PollAnswer::None && again) ans = askPoll(req, longPollS, deadline, line, sizeof(line));
+  if (ans == PollAnswer::Yielded) {
     // The socket carries an unanswered request, so it cannot be reused: drop it. The
     // offset is untouched, so anything Telegram held is re-served by the next poll
     // (at-least-once). Neither success nor failure: the outcome stays Transient
@@ -1173,8 +1187,7 @@ static void fetchOnePage(int32_t offset, int longPollS, std::vector<nimbus::tg::
     return;
   }
 
-  char line[MAX_LINE];
-  if (readLine(g_pollSc, line, sizeof(line), deadline) == 0) { closePollSocket(); rp.fetchError = true; return; }
+  if (ans == PollAnswer::None) { rp.fetchError = true; return; }
   const int status = httpStatusCode(line);
   // Every status but 200 is a fetch error that backs off. A conflict (409) means the
   // token is VALID (Telegram authenticated it), so it is NOT an auth failure; 401/403
@@ -1657,17 +1670,26 @@ static bool worthBringing(const nimbus::tg::Update& u) {
   return taken && u.attachment.fileSize < budgetOf(k);
 }
 
+// A download ahead ends when somebody else waits for this task, or after kAheadMaxMs: the turn fetches that item (review T7).
+constexpr uint32_t kAheadMaxMs = 10000;
+static uint32_t s_aheadSince = 0;
+static bool aheadEnds() { return idleWaitEnds() || millis() - s_aheadSince > kAheadMaxMs; }
+
 // One item a cycle, over the open link: the page is asked for again between two of them, so an album still grows.
 __attribute__((noinline)) static void bringHeldItem(const std::vector<nimbus::tg::Update>& page) {
+  s_moreToBring = false;
   if (!s_bringAhead || !g_token.length()) return;
   const nimbus::tg::Update* u = shelf().next(page, worthBringing);
   if (!u) return;
-  const uint32_t start = millis();
+  s_aheadSince = millis();
   nimbus::net::TgItem item;
-  (void)agent::tgarchive::fetchItem(u->attachment.fileId.c_str(), g_token, budgetOf(u->attachment.kind), item);
+  (void)agent::tgarchive::fetchItem(u->attachment.fileId.c_str(), g_token, budgetOf(u->attachment.kind), item, aheadEnds);
+  const long id = (long)u->updateId;
   shelf().put(u->updateId, item);
-  alogf("telegram: media of update %ld fetched while its page is held (%u bytes, %u ms)", (long)u->updateId,
-        (unsigned)item.len, (unsigned)(millis() - start));
+  // T8: with the next one already on the page there is nothing to pause for (never after one that did not come).
+  s_moreToBring = item.data && shelf().next(page, worthBringing);
+  alogf("telegram: media of update %ld fetched while its page is held (%u bytes, %u ms)", id, (unsigned)item.len,
+        (unsigned)(millis() - s_aheadSince));
 }
 
 // One inbound item's bytes while it is processed: a block in PSRAM, brought in while its page was held, else downloaded
@@ -1681,9 +1703,10 @@ class StagedItem {
   // Brings `m` in, at most `cap` bytes: "" or the plain reason it could not (it goes into the turn's label).
   const char* fetch(const MediaSlot& m, size_t cap) {
     if (shelf().take(m.updateId, item_)) return "";
-    const auto got = agent::tgarchive::fetchItem(m.fileId, g_token, cap, item_);
+    // In the turn nothing ends it but a device that stops (review T7): a slow link still brings the item whole.
+    const auto got = agent::tgarchive::fetchItem(m.fileId, g_token, cap, item_, [] { return !g_running; });
     if (got == nimbus::net::ItemGot::Ok) return "";
-    if (got == nimbus::net::ItemGot::NoMemory) alogf("telegram: no PSRAM for the media of update %ld", (long)m.updateId);
+    if (got == nimbus::net::ItemGot::NoMemory) return nimbus::orch::kMediaLowMemory;
     return got == nimbus::net::ItemGot::TooLarge ? "too large" : "download failed";
   }
   size_t size() const { return item_.len; }
@@ -2621,7 +2644,7 @@ static const nimbus::tg::Update* pageUpdate(int32_t id) { return g_receiver.upda
 // the last re-poll of a window lands at its end), else `normalMs`.
 static uint32_t heldRepollMs(uint32_t normalMs) {
   const uint32_t now = millis();
-  uint32_t ms = g_receiver.holding() ? g_receiver.settle().repollInMs(now) : normalMs;
+  uint32_t ms = g_receiver.holding() ? nimbus::net::heldPauseMs(g_receiver.settle(), now, s_moreToBring) : normalMs;
 #if defined(NIMBUS_TEST)
   if (s_injSettle.holding()) ms = std::min(ms, s_injSettle.repollInMs(now));
 #endif
@@ -2751,6 +2774,7 @@ static void heldItems(nimbus::net::TgCycle::Kind k, const std::vector<nimbus::tg
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   if (k == nimbus::net::TgCycle::Kind::Held && page) return bringHeldItem(*page);
   if (k == nimbus::net::TgCycle::Kind::Ran) s_bringAhead = true;
+  s_moreToBring = false;
   shelf().clear();
 #else
   (void)k, (void)page;
@@ -3406,6 +3430,11 @@ bool sendPart(const String& chatId, const std::string& part) { return sendPartIm
 bool messageWaiting() { return localTurnWaiting() || g_receiver.holding() || (g_token.length() && s_afterTurn.owed()); }
 void turnEnded() { s_afterTurn.turnEnded(); }
 nimbus::net::TgLink& tgLink() { return theLink(); }
+// Review T5: every TLS dial of the firmware asks here first (connectHost, src/sys/net_util.h), so whatever this task dials,
+// its poll socket is closed before; another task's dial changes nothing (the socket is this task's alone).
+void beforeTlsDial(const WiFiClientSecure& c) {
+  if (&c != &g_pollSc && onTurnTask()) closePollSocket();
+}
 #endif
 
 // ---- lane PROG: the running turn's round-boundary signals --------------------

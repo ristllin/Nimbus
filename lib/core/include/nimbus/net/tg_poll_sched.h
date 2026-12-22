@@ -87,6 +87,17 @@ constexpr TgWait tgWaitStep(bool bytesReady, bool connected, bool pastDeadline,
   return TgWait::Keep;
 }
 
+// Lane E2-LAT3 (review T6), engine 2: a brief poll on a session kept open that ended with no status line is asked once more
+// on a new one, as the link asks its own questions (tg_link.h): the server had closed it, nothing was answered, and
+// getUpdates at the same offset changes nothing. A long poll is not: its session may well end while it waits.
+constexpr bool askKeptPollAgain(bool kept, int timeoutS) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return kept && timeoutS == 0;
+#else
+  return (void)kept, (void)timeoutS, false;
+#endif
+}
+
 // Rule 3: the next sleep of an idle pause of `pauseMs`, `elapsedMs` in. 0 ends the
 // pause: its time is up, or a local turn is waiting.
 constexpr uint32_t tgIdleSleepMs(bool localWaiting, uint32_t elapsedMs, uint32_t pauseMs) {
