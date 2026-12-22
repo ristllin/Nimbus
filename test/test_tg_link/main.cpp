@@ -75,7 +75,8 @@ struct Server : nimbus::net::LinkSocket {
     return true;
   }
   void close() override { open = false; }
-  bool send(const std::string& s) override {
+  bool send(const char* text, size_t len) override {
+    const std::string s(text, len);
     TEST_ASSERT_TRUE(open);
     TEST_ASSERT_EQUAL_MESSAGE(out.size(), at, "a question while an answer is unread");
     if (last || hangsUp) {
@@ -159,6 +160,7 @@ std::string photo(size_t n, char seed) {
   for (size_t i = 0; i < n; ++i) s[i] = (char)(seed + i * 31);
   return s;
 }
+LinkHead ask(TgLink& l, const std::string& path) { return l.get(path.c_str(), "", "", ""); }
 std::string drain(TgLink& l) {
   std::string s;
   uint8_t b[600];
@@ -166,11 +168,11 @@ std::string drain(TgLink& l) {
   return s;
 }
 // What the poll does on the same session.
-void poll(TgLink& l) { TEST_ASSERT_EQUAL_STRING("{\"ok\":true,\"result\":[]}", (l.get("/botT/getUpdates"), drain(l)).c_str()); }
+void poll(TgLink& l) { TEST_ASSERT_EQUAL_STRING("{\"ok\":true,\"result\":[]}", (ask(l, "/botT/getUpdates"), drain(l)).c_str()); }
 
 ItemGot bring(TgLink& l, const char* id, TgItem& it) {
   LinkSource src(l, "T");
-  return nimbus::net::downloadItem(src, ItemAsk{"", id, 512 * 1024, kMem}, it);
+  return nimbus::net::downloadItem(src, ItemAsk{id, 512 * 1024, kMem}, it);
 }
 void expect(const std::string& want, TgItem& it) {
   TEST_ASSERT_EQUAL_size_t(want.size(), it.len);
@@ -198,7 +200,7 @@ struct Task {
   nimbus::net::TgGuardStore rtc{};
   nimbus::net::TgGuard guard{rtc};
   nimbus::net::TgReceiver rx{cursor, batch, guard};
-  std::vector<std::string> media;   // the file id of each slot
+  std::vector<std::pair<int32_t, std::string>> media;   // the update and file id of each slot
   std::vector<nimbus::tg::Update> page;
   uint32_t turnAt = 0;
   int turns = 0, photos = 0, late = 0, connectsAtTurn = 0;   // late: fetched by the turn itself
@@ -230,14 +232,14 @@ struct Task {
     if (!u) return;
     TgItem it;
     bring(link, u->attachment.fileId.c_str(), it);
-    shelf.put(u->attachment.fileId, it);
+    shelf.put(u->updateId, it);
   }
 
   // ---- Io ----
   nimbus::net::TgFetch fetch(int32_t offset, int timeoutS, std::vector<nimbus::tg::Update>& out) {
     nimbus::net::TgFetch f;
     f.rp.limit = 10;
-    link.get("/botT/getUpdates?offset=" + std::to_string(std::max(offset, 1)) + "&timeout=" + std::to_string(timeoutS));
+    ask(link, "/botT/getUpdates?offset=" + std::to_string(std::max(offset, 1)) + "&timeout=" + std::to_string(timeoutS));
     const std::string body = drain(link);
     bool ok = false, cut = false;
     nimbus::tg::parseUpdates(body.data(), body.size(), out, ok, cut);
@@ -256,13 +258,13 @@ struct Task {
     cu.updateId = u.updateId, cu.chatId = u.chatId, cu.from = u.from, cu.text = u.text;
     cu.slot = (int)media.size();
     cu.action = nimbus::orch::ClassifiedUpdate::Action::BatchMedia;
-    media.push_back(u.attachment.fileId);
+    media.push_back({u.updateId, u.attachment.fileId});
     return cu;
   }
   bool processMedia(size_t, size_t, size_t, int slot, std::string& seg) {
-    const std::string& id = media[(size_t)slot];
+    const std::string& id = media[(size_t)slot].second;
     TgItem it;
-    if (!shelf.take(id, it)) ++late, bring(link, id.c_str(), it);
+    if (!shelf.take(media[(size_t)slot].first, it)) ++late, bring(link, id.c_str(), it);
     expect(tg.files[id], it);
     ++photos;
     seg = "[" + id + "]";
@@ -279,7 +281,7 @@ struct Task {
   void skipMedia(size_t, size_t, size_t, int, std::string&) {}
   void typing(const std::string& chat) {
     TEST_ASSERT_TRUE_MESSAGE(tg.up(), "typing opened a session of its own");
-    link.get("/botT/sendChatAction?chat_id=" + chat + "&action=typing");
+    ask(link, "/botT/sendChatAction?chat_id=" + chat + "&action=typing");
     drain(link);
   }
   void notice(const nimbus::net::TgNotice&) {}
@@ -300,7 +302,7 @@ static void test_an_album_needs_no_connection_of_its_own() {
     TgLink l(tg);
     for (int i = 0; i < n; ++i) tg.files["p" + std::to_string(i)] = photo(60000 + 7001 * (size_t)i, (char)('a' + i));
     poll(l);
-    TEST_ASSERT_EQUAL_INT(200, l.get("/botT/sendChatAction?chat_id=77&action=typing").status);
+    TEST_ASSERT_EQUAL_INT(200, ask(l, "/botT/sendChatAction?chat_id=77&action=typing").status);
     for (int i = 0; i < n; ++i) {
       TgItem it;
       TEST_ASSERT_EQUAL((int)ItemGot::Ok, (int)bring(l, ("p" + std::to_string(i)).c_str(), it));
@@ -331,7 +333,7 @@ static void test_a_session_the_server_closed_is_opened_again_once() {
 
   tg.mute = true;
   const int before = tg.connects;
-  TEST_ASSERT_EQUAL_INT(0, l.get("/botT/getUpdates").status);
+  TEST_ASSERT_EQUAL_INT(0, ask(l, "/botT/getUpdates").status);
   TEST_ASSERT_EQUAL_INT(before + 1, tg.connects);
   TEST_ASSERT_FALSE(tg.up());
   tg.refuse = true;
@@ -364,7 +366,7 @@ static void test_every_form_of_an_answer_is_read_right() {
   tg.files["p"] = photo(500, 'q');
   TgItem it;
   TEST_ASSERT_EQUAL((int)ItemGot::Failed, (int)bring(l, "p", it));
-  TEST_ASSERT_EQUAL_INT(0, l.get("/botT/getUpdates").status);
+  TEST_ASSERT_EQUAL_INT(0, ask(l, "/botT/getUpdates").status);
   TEST_ASSERT_FALSE(tg.up());
 }
 
@@ -461,7 +463,7 @@ static void test_the_shelf_brings_each_item_in_once() {
     if (!u) return 0;
     TgItem it;
     bring(l, u->attachment.fileId.c_str(), it);
-    shelf.put(u->attachment.fileId, it);
+    shelf.put(u->updateId, it);
     return u->updateId;
   };
   tg.files["a"] = photo(80000, 'a'), tg.files["d"] = photo(70000, 'd');
@@ -478,11 +480,11 @@ static void test_the_shelf_brings_each_item_in_once() {
   TEST_ASSERT_EQUAL_INT(1, tg.connects);
 
   TgItem it;
-  TEST_ASSERT_TRUE(shelf.take("a", it));
+  TEST_ASSERT_TRUE(shelf.take(101, it));
   expect(tg.files["a"], it);
-  TEST_ASSERT_FALSE(shelf.take("a", it));
-  TEST_ASSERT_FALSE(shelf.take("b", it));
-  TEST_ASSERT_FALSE(shelf.take("e", it));   // the turn asks Telegram itself
+  TEST_ASSERT_FALSE(shelf.take(101, it));
+  TEST_ASSERT_FALSE(shelf.take(102, it));
+  TEST_ASSERT_FALSE(shelf.take(105, it));   // the turn asks Telegram itself
   shelf.clear();                            // "d" was never taken
   TEST_ASSERT_EQUAL_INT(0, g_live);
 }
@@ -498,12 +500,12 @@ static void test_the_shelf_is_bounded() {
     TgItem it;
     it.len = 400 * 1024;
     it.data = (uint8_t*)take(it.len);
-    shelf.put(u->attachment.fileId, it);
+    shelf.put(u->updateId, it);
     held += it.len;
   }
   TEST_ASSERT_EQUAL_size_t(3 * 400 * 1024, held);
   TgItem it;
-  TEST_ASSERT_TRUE(shelf.take("f1", it));
+  TEST_ASSERT_TRUE(shelf.take(201, it));
   give(it.data);
   TEST_ASSERT_NOT_NULL(shelf.next(page, all));   // room again
 }

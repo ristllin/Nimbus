@@ -43,7 +43,7 @@ class ItemReader {
 };
 
 // The item `src` was made for, not read yet, into `dst`; the bytes that landed. A staging file goes through a small buffer.
-inline size_t writeItem(ItemReader& src, File& dst) {
+__attribute__((noinline)) inline size_t writeItem(ItemReader& src, File& dst) {
   if (src.data()) return nimbus::net::putItem(src.data(), src.size(), [&](const uint8_t* d, size_t n) { return dst.write(d, n); });
   size_t at = 0;
   uint8_t buf[512];

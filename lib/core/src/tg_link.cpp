@@ -6,20 +6,13 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 namespace nimbus::net {
 
 namespace {
-
-// HTTP/1.0 (`old`) for a server that answers in chunks: its body then ends with the session.
-std::string request(const std::string& path, uint64_t from, bool old) {
-  std::string s = "GET " + path + (old ? " HTTP/1.0\r\n" : " HTTP/1.1\r\n") + "Host: api.telegram.org\r\nConnection: " +
-                  (old ? "close" : "keep-alive") + "\r\n";
-  if (from) s += "Range: bytes=" + std::to_string(from) + "-\r\n";
-  return s + "\r\n";
-}
 
 // "bytes a-b/total" or "bytes */total".
 void contentRange(const char* v, LinkHead& h) {
@@ -68,14 +61,18 @@ LinkHead TgLink::head() {
   return h;
 }
 
-LinkHead TgLink::get(const std::string& path, uint64_t from) {
+LinkHead TgLink::get(const char* where, const char* token, const char* what, const char* name, uint64_t from) {
   end();
   LinkHead h;
-  bool old = false;
+  bool old = false;   // HTTP/1.0, for a server that answers in chunks: its body then ends with the session
   for (int t = 0; t < 3; ++t) {
+    char ask[480], range[48] = "";
+    if (from) std::snprintf(range, sizeof range, "Range: bytes=%llu-\r\n", (unsigned long long)from);
+    const int n = std::snprintf(ask, sizeof ask, "GET %s%s%s%s HTTP/1.%d\r\nHost: api.telegram.org\r\nConnection: %s\r\n%s\r\n",
+                                where, token, what, name, old ? 0 : 1, old ? "close" : "keep-alive", range);
     const bool kept = s_.up();
-    if (!kept && !s_.connect()) return LinkHead{};
-    h = s_.send(request(path, from, old)) ? head() : LinkHead{};
+    if (n >= (int)sizeof ask || (!kept && !s_.connect())) return LinkHead{};
+    h = s_.send(ask, (size_t)n) ? head() : LinkHead{};
     const bool again = h.status ? h.chunked && !old : kept;
     if (!again) break;
     old = old || h.chunked;
@@ -120,24 +117,23 @@ void TgLink::end() {
 // Telegram refuses files over 20 MB here; its other 400s ("wrong file_id or the file is temporarily unavailable") may
 // pass, so only "too big" is final.
 bool LinkSource::resolve(const std::string& fileId, tgarc::OpenResult& r) {
-  const LinkHead h = link_.get("/bot" + token_ + "/getFile?file_id=" + fileId);
-  std::string body;
-  char buf[256];
-  for (int n = 1; n > 0 && body.size() < 2048;)
-    if ((n = link_.read((uint8_t*)buf, sizeof buf)) > 0) body.append(buf, (size_t)n);
+  const LinkHead h = link_.get("/bot", token_.c_str(), "/getFile?file_id=", fileId.c_str());
+  char body[1024];
+  int at = 0;
+  for (int n = 1; n > 0 && at < (int)sizeof body - 1; at += n) n = std::max(0, link_.read((uint8_t*)body + at, sizeof body - 1 - at));
+  body[at] = 0;
   link_.end();
   ArduinoJson::Allocator* a = tgarc::jsonAllocator();
   JsonDocument d = a ? JsonDocument(a) : JsonDocument();
-  deserializeJson(d, body);
-  const char* path = d["result"]["file_path"] | "";
-  if (h.status == 200 && (d["ok"] | false) && linkPathSafe(path)) {
+  deserializeJson(d, (const char*)body);
+  path_ = d["result"]["file_path"] | "";
+  if (h.status == 200 && linkPathSafe(path_)) {
     pathFor_ = fileId;
-    path_ = path;
     return true;
   }
-  const char* why = d["description"] | "";
-  r.permanent = h.status == 400 && std::strstr(why, "too big");
-  r.err = !h.status ? "connect failed" : *why ? std::string(why) : "getFile status " + std::to_string(h.status);
+  pathFor_.clear();
+  r.err = d["description"] | (h.status ? "getFile refused" : "connect failed");
+  r.permanent = h.status == 400 && r.err.find("too big") != std::string::npos;
   return false;
 }
 
@@ -151,24 +147,23 @@ tgarc::OpenResult LinkSource::open(const std::string& fileId, uint64_t resumeAt)
     return r;
   }
   if (pathFor_ != fileId && !resolve(fileId, r)) return r;
-  const std::string path = "/file/bot" + token_ + "/" + path_;
-  LinkHead h = link_.get(path, resumeAt);
+  LinkHead h = file(resumeAt);
   if (resumeAt && h.status == 416 && h.rangeTotal == (int64_t)resumeAt) {
+    h.status = 206;
+    h.length = 0;
     link_.end();
-    r.ok = r.resumed = true;
-    r.total = 0;
-    return r;
+  } else if (resumeAt && (h.status == 416 || (h.status == 206 && h.rangeStart != (int64_t)resumeAt))) {
+    h = file(0);
   }
-  if (resumeAt && (h.status == 416 || (h.status == 206 && h.rangeStart != (int64_t)resumeAt))) h = link_.get(path);
   r.ok = h.status == 200 || h.status == 206;
-  if (r.ok) {
-    r.resumed = h.status == 206;
-    r.total = h.length;
-    return r;
-  }
+  r.resumed = h.status == 206;
+  r.total = h.length;
+  if (r.ok) return r;
   link_.end();
   if (h.status == 404) pathFor_.clear();   // the link expired: getFile again next time
-  r.err = h.status ? "download status " + std::to_string(h.status) : "connect failed";
+  char why[32];
+  std::snprintf(why, sizeof why, "download status %d", h.status);
+  r.err = why;
   return r;
 }
 

@@ -2243,8 +2243,8 @@ static void test_a_held_copy_is_archived_after_the_turn() {
   card.mkdirs("/mem/blobs");
   card.files["/mem/blobs/ab.jpg"] = src.files["P"];
   const auto before = card.files;
-  a.holdCopy("9", 31, kOct18, "P", "/mem/blobs/ab.jpg");
-  a.holdCopy("9", 32, kOct18, "P", "/mem/blobs/ab.jpg");   // no such item: nothing
+  a.holdCopy(31, "P", "/mem/blobs/ab.jpg");
+  a.holdCopy(32, "P", "/mem/blobs/ab.jpg");   // no such item: nothing
   TEST_ASSERT_TRUE_MESSAGE(before == card.files, "written before the reply");
   drain(a, src);
   TEST_ASSERT_EQUAL_INT(0, src.opens);
@@ -2267,7 +2267,7 @@ static void test_without_the_held_copy_telegram_is_asked() {
     a.captureInboundPage(p.data(), p.size(), {kOct18, 0});
     card.mkdirs("/mem/blobs");
     if (how[0] != 'g') card.files["/mem/blobs/ab.jpg"] = src.files["P"];
-    a.holdCopy("9", 31, kOct18, "P", "/mem/blobs/ab.jpg");
+    a.holdCopy(31, "P", "/mem/blobs/ab.jpg");
     if (std::string(how) == "refused") card.failRenameOnce = true;
     Archive b(card);
     if (std::string(how) == "restart") TEST_ASSERT_EQUAL_INT(1, b.resumePending());
@@ -2294,7 +2294,7 @@ static void test_a_held_smaller_size_is_kept_only_when_the_full_one_fails() {
     a.captureInboundPage(p.data(), p.size(), {kOct18, 0});
     card.mkdirs("/mem/blobs");
     card.files["/mem/blobs/cd.jpg"] = fakes::bytes(82000, 4);
-    a.holdCopy("9", 41, kOct18, "mid", "/mem/blobs/cd.jpg");
+    a.holdCopy(41, "mid", "/mem/blobs/cd.jpg");
     drain(a, src);
     const std::string dir = "/mem/tg/9/2026-10-18/";
     TEST_ASSERT_EQUAL_UINT32(fails ? 1 : 0, a.stats().turnCopies);

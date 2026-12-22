@@ -950,7 +950,7 @@ class PollLinkSocket : public nimbus::net::LinkSocket {
   bool up() const override { return g_pollScOpen; }
   bool connect() override { return g_pollScOpen = tlsConnect(g_pollSc); }
   void close() override { closePollSocket(); }
-  bool send(const std::string& s) override { return g_pollSc.write((const uint8_t*)s.data(), s.size()) == s.size(); }
+  bool send(const char* s, size_t n) override { return g_pollSc.write((const uint8_t*)s, n) == n; }
   int recv(uint8_t* buf, size_t cap, uint32_t waitMs) override {
     const uint32_t start = millis();
     do {
@@ -1632,7 +1632,10 @@ static const char* fetchToLfs(const MediaSlot& m, const char* localPath, size_t 
 #endif
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-constexpr size_t kVoiceBudget = 1024 * 1024;   // the old 64 KB cap silently kept only the first 8-30 s of opus audio
+// The most an item may have. A voice note: 1 MB (a cap of 64 KB silently kept only the first 8-30 s of opus audio).
+constexpr size_t budgetOf(nimbus::tg::Attachment::Kind k) {
+  return k == nimbus::tg::Attachment::Kind::Voice ? 1024 * 1024 : nimbus::tg::kPhotoBudget;
+}
 
 // The items of the held page, brought in while it waits (lane E2-LAT3); empty when no page is held.
 static nimbus::net::ItemShelf& shelf() {
@@ -1650,9 +1653,8 @@ static bool worthBringing(const nimbus::tg::Update& u) {
   if (!nimbus::net::turnCandidate(u) || !allowed(String(u.chatId.c_str())) ||
       seenIndex().seen(u.chatId, (uint64_t)u.updateId))
     return false;
-  if (k == Kind::Voice) return g_stt && u.attachment.fileSize < kVoiceBudget;
-  return (k == Kind::Photo || k == Kind::Document) && agent::memory::haveSd() &&
-         u.attachment.fileSize < nimbus::tg::kPhotoBudget;
+  const bool taken = k == Kind::Voice ? g_stt != nullptr : (k == Kind::Photo || k == Kind::Document) && agent::memory::haveSd();
+  return taken && u.attachment.fileSize < budgetOf(k);
 }
 
 // One item a cycle, over the open link: the page is asked for again between two of them, so an album still grows.
@@ -1660,19 +1662,16 @@ __attribute__((noinline)) static void bringHeldItem(const std::vector<nimbus::tg
   if (!s_bringAhead || !g_token.length()) return;
   const nimbus::tg::Update* u = shelf().next(page, worthBringing);
   if (!u) return;
-  const std::string& id = u->attachment.fileId;
   const uint32_t start = millis();
   nimbus::net::TgItem item;
-  const auto got = agent::tgarchive::fetchItem(
-      {u->chatId.c_str(), u->updateId, u->date, id.c_str()}, g_token,
-      u->attachment.kind == nimbus::tg::Attachment::Kind::Voice ? kVoiceBudget : nimbus::tg::kPhotoBudget, item);
-  shelf().put(id, item);
-  alogf("telegram: media of update %ld %s while its page is held (%u bytes, %u ms)", (long)u->updateId,
-        got == nimbus::net::ItemGot::Ok ? "brought in" : "not brought in", (unsigned)item.len, (unsigned)(millis() - start));
+  (void)agent::tgarchive::fetchItem(u->attachment.fileId.c_str(), g_token, budgetOf(u->attachment.kind), item);
+  shelf().put(u->updateId, item);
+  alogf("telegram: media of update %ld fetched while its page is held (%u bytes, %u ms)", (long)u->updateId,
+        (unsigned)item.len, (unsigned)(millis() - start));
 }
 
-// One inbound item's bytes while it is processed: a block in PSRAM, brought in while its page was held, else read from the
-// card or downloaded now. Nothing of it is written to the internal flash. The block goes when the item is done with.
+// One inbound item's bytes while it is processed: a block in PSRAM, brought in while its page was held, else downloaded
+// now. Nothing of it is written to the internal flash. The block goes when the item is done with.
 class StagedItem {
  public:
   explicit StagedItem(const char*) {}
@@ -1681,8 +1680,8 @@ class StagedItem {
   }
   // Brings `m` in, at most `cap` bytes: "" or the plain reason it could not (it goes into the turn's label).
   const char* fetch(const MediaSlot& m, size_t cap) {
-    if (shelf().take(m.fileId, item_)) return "";
-    const auto got = agent::tgarchive::fetchItem({m.chatId, m.updateId, m.date, m.fileId}, g_token, cap, item_);
+    if (shelf().take(m.updateId, item_)) return "";
+    const auto got = agent::tgarchive::fetchItem(m.fileId, g_token, cap, item_);
     if (got == nimbus::net::ItemGot::Ok) return "";
     if (got == nimbus::net::ItemGot::NoMemory) alogf("telegram: no PSRAM for the media of update %ld", (long)m.updateId);
     return got == nimbus::net::ItemGot::TooLarge ? "too large" : "download failed";
@@ -2167,7 +2166,7 @@ static void archiveNow(const MediaSlot& m, const agent::ItemBytes& item) {
 static void archiveLater(const MediaSlot& m, const std::string& hash, const char* ext) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   if (!hash.empty())
-    agent::tgarchive::copyLater({m.chatId, m.updateId, m.date, m.fileId}, nimbus::orch::blobPath("/mem/blobs", hash, ext));
+    agent::tgarchive::copyLater(m.updateId, m.fileId, nimbus::orch::blobPath("/mem/blobs", hash, ext));
 #else
   (void)m, (void)hash, (void)ext;
 #endif
@@ -2263,7 +2262,7 @@ static bool processVoice(int slot, std::string& transcript) {
   nimbus::heapwatch::Scope downloading(nimbus::heapwatch::kTgDownload);
   StagedItem note("/audio/tgvoice.ogg");   // privacy: gone with this function, wherever it was
   // 1 MB: the old 64 KB cap silently kept only the first 8-30 s of opus audio.
-  const char* why = note.fetch(v, 1048576);
+  const char* why = note.fetch(v, 1048576);   // as budgetOf(Voice)
   if (why[0]) {
     alogf("telegram: voice note not fetched: %s", why);
     sendNowRecorded(v.chatId, "Couldn't receive that voice message. Send it again, or type it instead.");

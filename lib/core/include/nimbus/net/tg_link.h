@@ -18,7 +18,7 @@ class LinkSocket {
   virtual bool up() const = 0;     // a session is open
   virtual bool connect() = 0;      // opens one
   virtual void close() = 0;
-  virtual bool send(const std::string& text) = 0;
+  virtual bool send(const char* text, size_t len) = 0;
   // Up to `cap` bytes: more than 0 read, 0 none came within `waitMs`, -1 the session ended.
   virtual int recv(uint8_t* buf, size_t cap, uint32_t waitMs) = 0;
 };
@@ -36,9 +36,9 @@ constexpr uint32_t kLinkBodyMs = 20000;   // and inside its body
 class TgLink {
  public:
   explicit TgLink(LinkSocket& s) : s_(s) {}
-  // GET `path`, from byte `from` on. A kept session that ended before it answered is opened again once: nothing was
+  // GET the path that is `where` + `token` + `what` + `name`, from byte `from` on. A kept session that ended before it answered is opened again once: nothing was
   // answered, and a GET may be asked twice. After it read() gives the body and end() leaves the rest of it.
-  LinkHead get(const std::string& path, uint64_t from = 0);
+  LinkHead get(const char* where, const char* token, const char* what, const char* name, uint64_t from = 0);
   int  read(uint8_t* buf, size_t cap);   // more than 0; 0 at the body's end; -1 cut short or silent
   void end();
 
@@ -62,6 +62,7 @@ class LinkSource : public tgarc::Source {
 
  private:
   bool resolve(const std::string& fileId, tgarc::OpenResult& r);
+  LinkHead file(uint64_t from) { return link_.get("/file/bot", token_.c_str(), "/", path_.c_str(), from); }
   TgLink&     link_;
   std::string token_, pathFor_, path_;   // the download path of the file asked for last (Telegram keeps it an hour)
 };

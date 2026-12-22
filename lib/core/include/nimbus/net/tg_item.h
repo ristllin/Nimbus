@@ -12,9 +12,8 @@
 // tg_item - an inbound photo, file or voice note brought into memory once (lane E2-LAT3, the new engine).
 //
 // It used to be copied into the device's internal flash and read back five times (its hash, the head's image, the file
-// store, the chat's own copy twice), about 1.3 s for a photo of 82 KB and as much wear of the flash. One block in PSRAM
-// serves them all: read once from the card when the archive holds the very file already, else downloaded into it. A card
-// that refuses the read is asked no more: the item is downloaded. Portable; the device's halves are src/agent/tg_archive.cpp and telegram.cpp.
+// store, the chat's own copy twice), about 1.3 s for a photo of 82 KB and as much wear of the flash. It is downloaded
+// into one block in PSRAM now, and that block serves them all. Portable; the device's half is src/agent/telegram.cpp.
 namespace nimbus::net {
 
 struct ItemMem {
@@ -27,7 +26,6 @@ struct TgItem {
 };
 enum class ItemGot : uint8_t { Ok, TooLarge, NoMemory, Failed };
 struct ItemAsk {
-  std::string held;     // the archive's own file of this item on the card ("": it holds none)
   std::string fileId;   // Telegram's name for it
   size_t      cap;      // this many bytes or more are too large
   ItemMem     mem;
@@ -80,15 +78,6 @@ ItemGot readItem(R& r, size_t size, bool exact, const ItemMem& mem, TgItem& out)
   return ItemGot::Ok;
 }
 
-// The archive's own file.
-inline ItemGot heldItem(tgarc::Fs& card, const ItemAsk& ask, TgItem& out) {
-  const int64_t size = ask.held.empty() ? -1 : card.size(ask.held);
-  if (size <= 0) return ItemGot::Failed;
-  if ((uint64_t)size >= ask.cap) return ItemGot::TooLarge;
-  std::unique_ptr<tgarc::Reader> r = card.openRead(ask.held);
-  return r ? readItem(*r, (size_t)size, true, ask.mem, out) : ItemGot::Failed;
-}
-
 // Telegram's file: twice at most (a download cut short is fetched again whole, never kept as a part).
 inline ItemGot downloadItem(tgarc::Source& src, const ItemAsk& ask, TgItem& out) {
   ItemGot got = ItemGot::Failed;
@@ -101,12 +90,6 @@ inline ItemGot downloadItem(tgarc::Source& src, const ItemAsk& ask, TgItem& out)
     if (o.permanent) break;
   }
   return got;
-}
-
-// Both, in that order.
-inline ItemGot bringItem(tgarc::Fs& card, tgarc::Source& src, const ItemAsk& ask, TgItem& out) {
-  const ItemGot got = heldItem(card, ask, out);
-  return got == ItemGot::Failed ? downloadItem(src, ask, out) : got;
 }
 
 // The items of a page that is still held (tg_settle.h), brought in while it waits: the wait costs the reply nothing then.
@@ -123,20 +106,20 @@ class ItemShelf {
   const tg::Update* next(const std::vector<tg::Update>& page, Wanted wanted) const {
     if (bytes_ >= kMaxBytes) return nullptr;
     for (const tg::Update& u : page)
-      if (!u.attachment.fileId.empty() && at(u.attachment.fileId) == kept_.end() && wanted(u)) return &u;
+      if (!u.attachment.fileId.empty() && at(u.updateId) == kept_.size() && wanted(u)) return &u;
     return nullptr;
   }
-  void put(const std::string& fileId, const TgItem& item) {   // with no data: asked for, did not come
-    kept_.push_back({fileId, item});
+  void put(int32_t updateId, const TgItem& item) {   // with no data: asked for, did not come
+    kept_.push_back({updateId, item});
     bytes_ += item.len;
   }
   // The caller's from now on; false: not here.
-  bool take(const std::string& fileId, TgItem& out) {
-    const auto it = at(fileId);
-    if (it == kept_.end() || !it->item.data) return false;
-    out = it->item;
+  bool take(int32_t updateId, TgItem& out) {
+    const size_t i = at(updateId);
+    if (i == kept_.size() || !kept_[i].item.data) return false;
+    out = kept_[i].item;
+    kept_[i].item = TgItem{};
     bytes_ -= out.len;
-    kept_.erase(it);
     return true;
   }
   void clear() {
@@ -148,11 +131,13 @@ class ItemShelf {
 
  private:
   struct Kept {
-    std::string fileId;
-    TgItem      item;
+    int32_t updateId;
+    TgItem  item;
   };
-  std::vector<Kept>::const_iterator at(const std::string& fileId) const {
-    return std::find_if(kept_.begin(), kept_.end(), [&](const Kept& k) { return k.fileId == fileId; });
+  size_t at(int32_t updateId) const {
+    size_t i = 0;
+    while (i < kept_.size() && kept_[i].updateId != updateId) ++i;
+    return i;
   }
   ItemMem           mem_;
   std::vector<Kept> kept_;

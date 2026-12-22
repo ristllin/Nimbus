@@ -926,26 +926,16 @@ bool takeFromArchive(const InboundRef& in, const char* lfsPath, size_t cap, size
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-nimbus::net::ItemGot fetchItem(const InboundRef& in, const String& token, size_t cap, nimbus::net::TgItem& out) {
-  nimbus::net::ItemAsk ask{std::string(), in.fileId, cap,
-                           {[](size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }, free}};
-  if (available() && arc::isTelegramChat(in.chat)) {
-    ensure();
-    ask.held = g_arc->mediaFor(in.chat, in.updateId, in.date, in.fileId);
-  }
+nimbus::net::ItemGot fetchItem(const char* fileId, const String& token, size_t cap, nimbus::net::TgItem& out) {
   TgFileSource src(token);
-  const nimbus::net::ItemGot got = nimbus::net::bringItem(card(), src, ask, out);
-  if (got == nimbus::net::ItemGot::Ok && !ask.held.empty())
-    alogf("tg archive: media for update %ld reused (%u bytes), no second download", (long)in.updateId, (unsigned)out.len);
-  return got;
+  return nimbus::net::downloadItem(
+      src, {fileId, cap, {[](size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }, free}}, out);
+}
+
+void copyLater(int32_t updateId, const char* fileId, const std::string& path) {
+  if (available() && ensure()) g_arc->holdCopy(updateId, fileId, path);
 }
 #endif
-
-void copyLater(const InboundRef& in, const std::string& path) {
-  if (!in.chat || !in.fileId || !available() || !arc::isTelegramChat(in.chat)) return;
-  ensure();
-  g_arc->holdCopy(in.chat, in.updateId, in.date, in.fileId, path);
-}
 
 void adoptInbound(const InboundRef& in, const ItemBytes& item) {
   if (!in.chat || !in.fileId || !available() || !arc::isTelegramChat(in.chat)) return;

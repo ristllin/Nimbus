@@ -50,16 +50,15 @@ bool onRestored(const nimbus::tgarc::Restored& r);
 // is the very file `fileId` (the same rendition), copy it to `lfsPath` on LittleFS (the
 // turn path's staging file) and return true, with `total` the bytes copied (the file
 // size with nothing copied when it is `cap` or more); false: the caller downloads it.
-// fetchItem (lane E2-LAT3, the new engine): the same without a file: the archive's own
-// file read from the card once into PSRAM, else (it holds none, or the card refused the
-// read) the download, straight into PSRAM and over the caller's kept session
-// (telegram::tgLink). The caller releases the block (free).
+// fetchItem (lane E2-LAT3, the new engine): the file itself, downloaded straight into PSRAM
+// over the caller's kept session (telegram::tgLink). The archive fetches after the reply, so
+// it holds none before the turn. The caller releases the block (free).
 // adoptInbound: the turn path holds this update's file; when the archive is still
 // waiting to fetch it, it keeps that download at once: as the file itself when it is the same rendition, else as the item's turn copy (the full-size
 // file is still fetched later).
 // copyLater (lane E2-LAT3, the new engine): the same without a write before the reply: the
-// turn keeps the item at `path` on the card, and the archive copies it from there on a later
-// tick (Archive::holdCopy).
+// turn keeps the item at `path` on the card, and the archive copies it from there after it
+// (Archive::holdCopy).
 struct InboundRef {
   const char* chat;     // the chat id
   int32_t     updateId;
@@ -67,9 +66,9 @@ struct InboundRef {
   const char* fileId;   // the rendition the turn path wants
 };
 bool takeFromArchive(const InboundRef& in, const char* lfsPath, size_t cap, size_t& total);
-nimbus::net::ItemGot fetchItem(const InboundRef& in, const String& token, size_t cap, nimbus::net::TgItem& out);
+nimbus::net::ItemGot fetchItem(const char* fileId, const String& token, size_t cap, nimbus::net::TgItem& out);
 void adoptInbound(const InboundRef& in, const ItemBytes& item);
-void copyLater(const InboundRef& in, const std::string& path);
+void copyLater(int32_t updateId, const char* fileId, const std::string& path);
 
 // For the restore upload (web task): whether the hand-over queue can take one more
 // index line (when not, the upload answers 429 and the tool retries), and whether an

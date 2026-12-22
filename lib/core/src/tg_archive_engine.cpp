@@ -482,24 +482,18 @@ bool Archive::enqueue(const Job& j) {
 
 // ---- one download, shared with the turn path -------------------------------------
 
-Job* Archive::jobOf(const std::string& chat, int64_t updateId, int64_t date) {
-  const std::string day = dayFromEpoch(date), base = inBase(updateId);
-  for (Job& j : jobs_)
-    if (j.chat == chat && j.day == day && j.base == base) return &j;
-  return nullptr;
-}
-
-void Archive::holdCopy(const std::string& chat, int64_t updateId, int64_t date, const std::string& fileId,
-                       const std::string& path) {
-  Job* j = jobOf(chat, updateId, date);
-  if (!j) return;
-  j->held = path;
-  j->heldId = fileId;
+void Archive::holdCopy(int64_t updateId, const char* fileId, const std::string& path) {
+  const std::string base = inBase(updateId);
+  for (Job& j : jobs_) {
+    if (j.base != base) continue;
+    j.held = path;
+    j.heldWhole = j.fileId == fileId;
+  }
 }
 
 // The job's file out of the turn's own one; false: the turn holds none of it, or the card refused, and Telegram is asked.
 bool Archive::fromHeldCopy(Job& j) {
-  if (j.held.empty() || j.heldId != j.fileId) return false;
+  if (j.held.empty() || !j.heldWhole) return false;
   const std::string file = itemPath(j.chat, j.day, jobName(j)), part = file + ".part";
   uint64_t bytes = 0;
   const bool ok = copyIn(fs_.openRead(j.held).get(), part, bytes) && bytes && fs_.rename(part, file);
