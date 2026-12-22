@@ -20,12 +20,13 @@
 #include <string>
 
 #include "../agent/fs_atomic.h"
+#include "heap_watch.h"
 
 namespace nimbus::lat {
 namespace {
 
 constexpr int kFrames = 60;
-constexpr uint32_t kSamples = 4000, kFiles = 800, kEveryMs = 10;
+constexpr uint32_t kSamples = 4000, kFiles = 800, kEveryMs = 10, kStackBytes = 3584;
 
 // One place of the turn task, seen `n` times in a row from `ms` on (the last time at `last`).
 struct Sample { uint32_t ms, last, n; uint32_t pc[kFrames]; };
@@ -153,10 +154,11 @@ bool command(const String& arg) {
   if (arg == "on") {
     s_on = false;
     if (!s_samples) {
+      if (heapwatch::spawnGate(kStackBytes, "lat") != heapwatch::SpawnVerdict::Ok) return false;
       s_samples = (Sample*)heap_caps_calloc(kSamples, sizeof(Sample), MALLOC_CAP_SPIRAM);
       s_files = (FileOp*)heap_caps_calloc(kFiles, sizeof(FileOp), MALLOC_CAP_SPIRAM);
       if (!s_samples || !s_files) return false;
-      xTaskCreatePinnedToCore(watchTask, "lat", 3584, nullptr, 21, nullptr, 0);   // above the turn task, on its core
+      xTaskCreatePinnedToCore(watchTask, "lat", kStackBytes, nullptr, 21, nullptr, 0);   // above the turn task, on its core
     }
     for (auto& o : s_open) o = 0;
     s_nSamples = 0;

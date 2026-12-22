@@ -411,9 +411,10 @@ static void test_sml2_a_forwarded_row_is_outside_for_search_and_view() {
   d.files = &files;
   d.oldRows = [&old](const std::string&) -> tx::OldRows* { return &old; };
   plain::HistoryTools h(d);
+  const orch::Principal admin = orch::principalForRole("1001", orch::Role::Admin);   // the turn keeps a pointer to it
   for (const char* key : {"1001", "1001_c1"})
     for (const bool forwarded : {true, false}) {
-      const plain::TurnCtx t = turnOf(key, "1001", orch::principalForRole("1001", orch::Role::Admin));
+      const plain::TurnCtx t = turnOf(key, "1001", admin);
       const std::string what = std::string(key) + (forwarded ? ", forwarded" : ", his own");
       const plain::ToolOutput found = call(h, t, "search", forwarded ? R"({"query":"2002 zebra"})" : R"({"query":"2002 giraffe"})");
       TEST_ASSERT_TRUE_MESSAGE(has(found.text, forwarded ? "zebra" : "giraffe"), (what + ": " + found.text).c_str());
