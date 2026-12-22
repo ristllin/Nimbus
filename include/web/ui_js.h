@@ -6258,6 +6258,12 @@ let _chatQ=[];        // FIFO of {text,pend} awaiting their POST + poll cycle
 let _chatBusy=false;  // a turn is mid POST+poll (one outstanding at a time)
 let _chatAtt=[];      // hosted: "project/name" of photos the next message brings
 function _chatIdle(){$('chatMsg').textContent='';}
+)====="
+// How long until a reply is asked for again, `ms` after its message went: every half second for
+// half a minute on the device's own page, so a reply shows about half a second sooner. Through the
+// cloud (https) each question is a request there, so it stays at 1.5 s (item 29, lane E2-TLS1).
+R"=====(
+function _chatGap(ms){return location.protocol==='http:'&&ms<30000?500:1500;}
 function _chatPump(){
   if(_chatBusy)return;
   if(!_chatQ.length){_chatIdle();return;}
@@ -6276,8 +6282,8 @@ R"=====(
     .then(p=>{
       const turn=p&&p.turn;   // match this turn's own reply by id (never "latest")
       const url=turn!==undefined&&turn!==null?('/api/chat?turn='+encodeURIComponent(turn)):'/api/chat';
-      let tries=0; const poll=()=>{tries++;
-        fetch(url).then(r=>r.json()).then(d=>{
+      let lost=0; const t0=Date.now(); const poll=()=>{const ms=Date.now()-t0;
+        fetch(url).then(r=>r.json()).then(d=>{lost=0;
           if(d.reply){_mdInto(pend._tx,d.reply);pend.style.opacity=1;
 )====="
             // Served-by disclosure (CUM-236): a fallback reply says so under the bubble.
@@ -6294,18 +6300,20 @@ R"=====(
           else if(d.done||d.gone){pend.remove(); _chatWatch(d,true); done(true);}
 )====="
           // Keep polling while IN FLIGHT (d.pending). A tool-using turn can run for
-          // minutes, so poll up to the ~13 min budget with a 40-try floor for quick
-          // turns even if pending flips off in a race.
+          // minutes, so poll for 13 min, and for a minute even if pending flips off in a race.
 R"=====(
-          else if((d.pending||tries<40)&&tries<520){setTimeout(poll,1500);}
+          else if((d.pending||ms<60000)&&ms<780000){setTimeout(poll,_chatGap(ms));}
 )====="
           // Gave up: re-sync from the store so a late reply still appears.
 R"=====(
           else{pend.style.opacity=1;
             pend.textContent='This is taking longer than usual. The answer appears here when it\'s ready.';
             done(true);}
-        }).catch(()=>{pend.textContent='Lost contact with the device. Reload the page to see the answer. (ref W03)';pend.style.opacity=1;done(false);});};
-      setTimeout(poll,1500);
+)====="
+        // One question that gets no answer is not the end: with more of them, one is lost more often.
+R"=====(
+        }).catch(()=>{if(++lost<3){setTimeout(poll,1500);return;}pend.textContent='Lost contact with the device. Reload the page to see the answer. (ref W03)';pend.style.opacity=1;done(false);});};
+      setTimeout(poll,_chatGap(0));
     })
     .catch(err=>{pend.textContent=_chatSendFail(err);pend.style.opacity=1;done(false);});
 }
