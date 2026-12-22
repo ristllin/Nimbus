@@ -2813,3 +2813,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-ALB1 (22 Dec 2026, asked for by the coordinator)
 - prd: section 4 (the tools index); PRD-v6.1.0 item T1; AGENTS.md rule 9
 - why: on a board "which settings can you change?" was answered 6 of 6 times (Haiku and Sonnet) with voice, look, spending and models, never with the cache lifetime, the photos in view or the suggestions, which the assistant can change (18 of 18 when asked directly; lanes/E2-BRD610). The answer comes from the group's line in the tools index, which said "device state, settings such as volume, light, updates, self test, health, log". It now says "state, log, health, self test, updates" and, for the owner where device.control is registered (core::kDeviceWordsOwner; not by what the turn may call, so a wake-up reads the same cached start), "; settings: light, sound, voice, battery, name, models, spending, cache lifetime, photos in view, suggestions": 70 B more in the owner's system text (about 16 tokens, in the cached part), 39 B less in a member's. A hosted instance registers device.status alone of the group, so its line says "the instance's state" (core::kDeviceWordsHosted, where device.selftest is not registered): before, it offered settings, a log, a health check, a self test and updates it does not have (review U2); 57 B less there. test_plain_request test_the_device_line_names_every_kind_of_setting_the_owner_changes_by_chat walks the device.config rows of orch_action_rules.cpp: a new row fails until it is accounted for. Red without the three words: device.config.cacheMin.
+
+### PC-0703: only the owner's listing says that the image tool needs an OpenAI key (engine 2)
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 12761 -> 12760
+- sha8: 2e4b648c -> 11ee65c0
+- lane: E2-TLS1 (22 Dec 2026, item 41 of the v6.2.0 list, asked for by the coordinator)
+- prd: section 4 (the listing behind more); AGENTS.md rule 9
+- why: image_generate's description said "(needs an OpenAI key)" to every reader. On a board a guest whose image failed was told 3 of 3 times (Haiku) that the owner's OpenAI key was the cause, which nobody had said (lanes/E2-BRD610, step 3.8, benchA-170327-r5b and -170748-r5c). The words leave the description (22 B) and stand as a note of the registration, " Needs an OpenAI key." (21 B), which more's listing adds for the owner alone (ToolRegistry::add ownerNote; groupListing). A guest's listing gets shorter, the owner's keeps the fact. No other tool a guest can list speaks of a key, a credit or an AI service: test_plain_files_tools (test_only_the_owner_reads_that_a_tool_needs_a_key) reads every group as a guest.

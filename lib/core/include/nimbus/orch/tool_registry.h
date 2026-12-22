@@ -143,6 +143,8 @@ struct Tool {
   // argument types, and its schema's words are outside content, so neither the type check nor the listing's
   // argument details use them.
   bool remoteSchema = false;
+  // Lane E2-TLS1 (item 41): what only the owner is told about the tool, after its description (a literal, or null).
+  const char* ownerNote = nullptr;
 };
 
 class ToolRegistry {
@@ -198,9 +200,11 @@ class ToolRegistry {
   // The effective verdict for a name: table first, then resolver, else Allow.
   Verdict policyFor(const std::string& name) const;
 
-  // Register (or replace) a tool. schemaJson defaults to an empty object schema.
-  void add(const std::string& name, const std::string& description,
-           ToolHandler handler, const std::string& schemaJson = "{}");
+  // Register (or replace) a tool. schemaJson defaults to an empty object schema. `ownerNote` (a literal): words about the
+  // owner's account ("Needs an OpenAI key."), which more's listing adds for him alone: in anybody else's chat they made a
+  // model name the key as the reason of any failure.
+  void add(const std::string& name, const std::string& description, ToolHandler handler, const std::string& schemaJson = "{}",
+           const char* ownerNote = nullptr);
   // Mark an already-registered tool admin-only for ADVERTISEMENT purposes
   // (W14). Call it right after add(); an unknown name is a no-op, so a renamed
   // tool degrades to "advertised to everyone" (visible + still refused by its
@@ -224,6 +228,7 @@ class ToolRegistry {
   bool isRouter(const std::string& name) const;
   void setRemoteSchema(const std::string& name, bool v = true);   // E2-OWN1, see Tool::remoteSchema
   bool remoteSchema(const std::string& name) const;
+  const char* ownerNote(const std::string& name) const;   // "" when there is none
   // The registry name a caller's spelling stands for: the exact name, else the one
   // whose '.' folded to '_' matches (the head loop's spelling); "" when none, or when
   // two names fold to the same spelling.

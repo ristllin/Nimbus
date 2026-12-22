@@ -17,17 +17,19 @@ namespace nimbus {
 namespace orch {
 
 void ToolRegistry::add(const std::string& name, const std::string& description,
-                       ToolHandler handler, const std::string& schemaJson) {
+                       ToolHandler handler, const std::string& schemaJson, const char* ownerNote) {
   for (auto& t : tools_) {
     if (t.name == name) {  // replace in place (stable position)
       t.description = description;
       t.handler = std::move(handler);
       t.schemaJson = schemaJson;
       t.alsoReads.clear();
+      t.ownerNote = ownerNote;
       return;
     }
   }
   tools_.push_back(Tool{name, description, schemaJson, std::move(handler)});
+  tools_.back().ownerNote = ownerNote;
 }
 
 void ToolRegistry::setAdminOnly(const std::string& name, bool v) {
@@ -70,6 +72,11 @@ bool ToolRegistry::isRouter(const std::string& name) const {
 void ToolRegistry::setRemoteSchema(const std::string& name, bool v) {
   for (auto& t : tools_)
     if (t.name == name) { t.remoteSchema = v; return; }
+}
+
+const char* ToolRegistry::ownerNote(const std::string& name) const {
+  const Tool* t = find(name);
+  return t && t->ownerNote ? t->ownerNote : "";
 }
 
 bool ToolRegistry::remoteSchema(const std::string& name) const {

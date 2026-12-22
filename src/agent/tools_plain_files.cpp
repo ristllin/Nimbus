@@ -29,9 +29,10 @@ struct Decl {
   const char* schema;
 };
 const Decl kImage = {
-    "Generate an image from a text prompt (needs an OpenAI key) and store it as a PNG; path (project/name) and "
+    "Generate an image from a text prompt and store it as a PNG; path (project/name) and "
     "model are optional, describe true also says what it shows. Returns the stored path.",
     R"({"type":"object","properties":{"prompt":{"type":"string"},"path":{"type":"string"},"size":{"type":"string"},"quality":{"type":"string","enum":["low","medium","high"]},"model":{"type":"string"},"describe":{"type":"boolean"}},"required":["prompt"]})"};
+const char kImageOwner[] = " Needs an OpenAI key.";   // whose key it is, a guest's assistant is not told (item 41)
 const Decl kPdf = {
     "Write a PDF at path (project/name) from a title and text in light Markdown (# headings, - bullets, | table "
     "| rows |); text and tables only. Returns the stored path.",
@@ -205,7 +206,8 @@ orch::ToolHandler listHandler(const OldHandlers& old) {
 
 // The names are literals here: the class, access-rule and taint tests read registrations from the source.
 void registerTools(orch::ToolRegistry& reg, const OldHandlers& old) {
-  if (old.image) reg.add("image_generate", td::kImage.description, bound(old.image, mapImage), td::kImage.schema);
+  if (old.image)
+    reg.add("image_generate", td::kImage.description, bound(old.image, mapImage), td::kImage.schema, td::kImageOwner);
   if (old.pdf) reg.add("pdf_write", td::kPdf.description, bound(old.pdf, mapPdf), td::kPdf.schema);
   if (old.share) reg.add("share_file", td::kShare.description, bound(old.share, mapShare), td::kShare.schema);
   if (old.stat) reg.add("file_stat", td::kStat.description, bound(old.stat, mapStat), td::kStat.schema);

@@ -7,7 +7,7 @@
 # class tool_results bytes=13158 ceiling=13166 entries=816 sha8=e9f139af
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
-# class tool_descriptions bytes=12761 ceiling=13312 entries=142 sha8=2e4b648c
+# class tool_descriptions bytes=12760 ceiling=13312 entries=143 sha8=11ee65c0
 core	lib/core/include/nimbus/orch/tx/digest.h	45822f54	2	": "
 core	lib/core/include/nimbus/orch/tx/digest.h	4f5a2ada	2	" ("
 core	lib/core/include/nimbus/orch/tx/digest.h	ba5ec51d	1	")"
@@ -1172,8 +1172,9 @@ tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	57917cfd	79	"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	c0211539	9	"docs.read"
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	d0a97705	57	"One section of the device's documentation by id, in full."
 tool_descriptions	lib/harness/include/nimbus/harness/plain/texts.h	3c45daf1	73	"{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"string\"}},\"required\":[\"id\"]}"
-tool_descriptions	src/agent/tools_plain_files.cpp	588cc1ec	189	"Generate an image from a text prompt (needs an OpenAI key) and store it as a PNG; path (project/name) and model are optional, describe true also says what it shows. Returns the stored path."
+tool_descriptions	src/agent/tools_plain_files.cpp	ea29c7c0	167	"Generate an image from a text prompt and store it as a PNG; path (project/name) and model are optional, describe true also says what it shows. Returns the stored path."
 tool_descriptions	src/agent/tools_plain_files.cpp	c369e770	246	"{\"type\":\"object\",\"properties\":{\"prompt\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"size\":{\"type\":\"string\"},\"quality\":{\"type\":\"string\",\"enum\":[\"low\",\"medium\",\"high\"]},\"model\":{\"type\":\"string\"},\"describe\":{\"type\":\"boolean\"}},\"required\":[\"prompt\"]}"
+tool_descriptions	src/agent/tools_plain_files.cpp	8f154e17	21	" Needs an OpenAI key."
 tool_descriptions	src/agent/tools_plain_files.cpp	5ea3f7ad	164	"Write a PDF at path (project/name) from a title and text in light Markdown (# headings, - bullets, | table | rows |); text and tables only. Returns the stored path."
 tool_descriptions	src/agent/tools_plain_files.cpp	051827f6	135	"{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"title\":{\"type\":\"string\"},\"text\":{\"type\":\"string\"}},\"required\":[\"path\",\"text\"]}"
 tool_descriptions	src/agent/tools_plain_files.cpp	67435503	92	"Share one of your files read-only with everyone who uses this device, or stop (share false)."
