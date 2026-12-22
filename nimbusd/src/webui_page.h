@@ -5504,6 +5504,25 @@ function loadTools(){
 function tgPost(u,b,okMsg){return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
   body:new URLSearchParams(b).toString()}).then(jok).then(()=>{if(okMsg)toast(okMsg);loadTelegram();}).catch(e=>{failToast(e);loadTelegram();});}
 
+function tgNote(j,okMsg){const n=j&&j.note;if(n||okMsg)toast(n||okMsg,n?9000:0);}
+tgPost=(u,b,okMsg)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+  body:new URLSearchParams(b).toString()}).then(jok).then(j=>tgNote(j,okMsg)).catch(failToast).then(loadTenants).then(loadTelegram);
+
+function _ownerBanner(d){
+  let b=$('tgOwnerFix');
+  const fix=d.ownerFix||'',nm=id=>TGNAMES[id]||id;
+  const ids=[fix].concat((d.allow||[]).map(a=>a.id).filter(id=>id!==fix&&id[0]!=='-'&&tenantRoles[id]==='admin'));
+  const key=fix&&JSON.stringify([ids,ids.map(nm)]);
+  if(b&&b.dataset.k===key)return;
+  if(b)b.remove();
+  const tiles=$('devtiles');
+  if(!fix||!tiles||!tiles.parentNode)return;
+  b=document.createElement('div');b.id='tgOwnerFix';b.className='warnbox';b.setAttribute('role','status');b.style.margin='8px 0';b.dataset.k=key;
+  b.textContent="Telegram: the owner's chat, "+nm(fix)+", is not an admin, so the device refuses its requests to change settings. Choose the owner:";
+  ids.forEach(id=>{const o=document.createElement('button');o.type='button';o.textContent='Make '+nm(id)+' the Owner';
+    o.style.cssText='display:block;margin-top:8px';o.onclick=()=>tgPost('/api/telegram/role',{id:id,owner:1},'Owner set');b.appendChild(o);});
+  tiles.parentNode.insertBefore(b,tiles);}
+
 let tenantRoles={},tenantQuota={};
 function loadTenants(){
   if(!canPoll())return Promise.resolve();
@@ -5565,6 +5584,7 @@ function loadTelegram(){
         const res=await fetch('/api/tenant',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
           body:'id='+encodeURIComponent(a.id)+'&role='+NEXT[cur]});
         if(!res.ok){const j=await res.json().catch(()=>({}));toast(j.error||'could not change role');}
+        if(res.ok)tgNote(await res.json().catch(()=>({})));
         loadTenants().then(loadTelegram);};
       chip.appendChild(role);
       const q=tenantQuota[a.id];
@@ -5579,6 +5599,7 @@ function loadTelegram(){
       x.onclick=e=>{e.preventDefault();tgPost('/api/telegram/remove',{id:a.id});};
       chip.appendChild(x);cb.appendChild(chip);
     });
+    _ownerBanner(d);
     if(!(d.allow||[]).length&&!d.public)cb.innerHTML='<p class=hint>No one allowed yet - anyone who messages the bot will appear above for approval.</p>';
   }).catch(()=>{if($('tgChips'))$('tgChips').innerHTML='<p class=hint>Telegram unavailable</p>';});
 }

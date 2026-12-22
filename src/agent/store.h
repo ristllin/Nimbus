@@ -258,6 +258,7 @@ String   telegramToken();
 String   telegramAllowlist();
 String   telegramOwners();                   // OWNER chat ids (comma-sep; subset of allow). Empty => first allow entry is owner
 [[nodiscard]] bool     setTelegramOwners(const String& v);
+bool     telegramLists(std::string& owners, std::string& allow);   // both as stored; false: one could not be read
 String   telegramNames();                    // "id:name,id:name" display sidecar (P8)
 String   tgBotName();                        // connected bot's @username (set by the getMe verify)
 [[nodiscard]] bool     setTgBotName(const String& v);

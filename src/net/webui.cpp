@@ -366,6 +366,27 @@ static void sendSaved(::AsyncWebServerRequest* r, const nimbus::sys::SaveScope& 
   r->send(rep.status, "application/json", rep.body.c_str());
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SML2 H: the answer to a change of who may use the device: 400 with a sentence when it was refused, 507 when a
+// save failed, else ok, with what the page tells the person (`note`).
+static void sendPeople(::AsyncWebServerRequest* r, const nimbus::sys::SaveScope& save, bool ok, const std::string& words) {
+  JsonDocument d;
+  if (ok) d["ok"] = true;
+  if (words.length()) d[ok ? "note" : "error"] = words;
+  String body;
+  serializeJson(d, body);
+  if (ok || save.failed()) return sendSaved(r, save, body);
+  nimbus::net::admission::sendBody(r, 400, "application/json", body);
+}
+static void changePeople(::AsyncWebServerRequest* r, nimbus::orch::people::Act act, const String& id,
+                         nimbus::orch::Role role = nimbus::orch::Role::User) {
+  nimbus::sys::SaveScope save;
+  std::string words;
+  const bool ok = agent::orchestrator::changePeople(act, std::string(id.c_str()), role, words);
+  sendPeople(r, save, ok, words);
+}
+#endif
+
 // ---- curated override params (plan §5) -------------------------------------
 // The subset the config page exposes as inputs; the rest stay profile-driven.
 // `kind` drives the input widget on the client ("num" | "bool" | "posture").
@@ -1993,6 +2014,15 @@ static bool applyOrchField(const String& n, const String& v, bool& cfgDirty, Str
     agent::telegram::applyToken("");   // stop polling the old bot immediately
     return true;
   }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (n == "tgAllow") {   // E2-SML2: a whole new list, and who is the owner on it
+    std::string words;
+    const bool ok = agent::orchestrator::changePeople(nimbus::orch::people::Act::Replace, std::string(v.c_str()),
+                                                      nimbus::orch::Role::User, words);
+    if (!ok) err = words.c_str();   // refused: 400 with the reason
+    return ok;
+  }
+#endif
   if (n == "tgAllow")   { agent::store::setTelegramAllowlist(v);
                           // Hot-reload (P2.6): the poll task re-reads at its loop top -
                           // an id added here works IMMEDIATELY (used to need a reboot,
@@ -3783,7 +3813,11 @@ void beginWeb(const WebConfig& wc) {
       }
       s = e + 1;
     }
-    out += "],\"pending\":" + agent::telegram::pendingJson() + "}";
+    out += "],\"pending\":" + agent::telegram::pendingJson();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    out += ",\"ownerFix\":\"" + String(agent::orchestrator::ownerToFix().c_str()) + "\"";   // the page's offer
+#endif
+    out += "}";
     AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", out);
     res->addHeader("Cache-Control", "no-store");
     r->send(res);
@@ -3795,7 +3829,12 @@ void beginWeb(const WebConfig& wc) {
     id.trim();
     if (!id.length()) { r->send(400, "application/json", "{\"error\":\"id required\"}"); return; }
     nimbus::sys::SaveScope save;
-    (void)agent::telegram::approvePending(id, nm);   // approve == add (idempotent) + reload
+    std::string words;
+    const bool ok = agent::telegram::approvePending(id, nm, words);   // approve == add (idempotent) + reload
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    if (!ok) return sendPeople(r, save, ok, words);
+#endif
+    (void)ok;
     sendSaved(r, save);
   });
   s_server.on("/api/telegram/remove", HTTP_POST, [](AsyncWebServerRequest* r) {
@@ -3803,6 +3842,9 @@ void beginWeb(const WebConfig& wc) {
     String id = r->hasParam("id", true) ? r->getParam("id", true)->value() : "";
     id.trim();
     if (!id.length()) { r->send(400, "application/json", "{\"error\":\"id required\"}"); return; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    return changePeople(r, nimbus::orch::people::Act::Remove, id);   // E2-SML2
+#endif
     nimbus::sys::SaveScope save;
     // Rebuild the allowlist without `id`.
     String al = agent::store::telegramAllowlist(), out;
@@ -3917,6 +3959,7 @@ void beginWeb(const WebConfig& wc) {
     // someone still on the Telegram allowlist would silently RESTORE their
     // access. Revoke = an explicit `unknown` row; remove = only once they are
     // off the allowlist too.
+    nimbus::sys::SaveScope save;
     if (pv("remove") == "1") {
       if (onFreshAllowlist(id)) {
         r->send(409, "application/json",
@@ -3928,10 +3971,10 @@ void beginWeb(const WebConfig& wc) {
         JsonDocument e; e["error"] = err; String o; serializeJson(e, o);
         r->send(err == "no such tenant" ? 404 : 409, "application/json", o); return;
       }
-      r->send(200, "application/json", "{\"ok\":true}");
+      sendSaved(r, save);
       return;
     }
-    String roleS = pv("role");
+    String roleS = pv("role"), done = "{\"ok\":true}";
     if (roleS.length()) {
       nimbus::orch::Role role;
       if (!nimbus::orch::roleFromName(std::string(roleS.c_str()), role)) {
@@ -3946,10 +3989,17 @@ void beginWeb(const WebConfig& wc) {
                 "{\"error\":\"that chat isn't allow-listed yet - approve them first\"}");
         return;
       }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+      // E2-SML2: the owner's chat keeps the admin role, or the ownership moves with it.
+      const bool ok = agent::orchestrator::changePeople(nimbus::orch::people::Act::SetRole, sid, role, err);
+      if (!ok || save.failed()) return sendPeople(r, save, ok, err);
+      if (err.length()) { JsonDocument e; e["ok"] = true; e["note"] = err; done = ""; serializeJson(e, done); }
+#else
       if (!agent::orchestrator::tenantSetRole(sid, role, err)) {
         JsonDocument e; e["error"] = err; String o; serializeJson(e, o);
         nimbus::net::admission::sendBody(r, 409, "application/json", o); return;   // e.g. the last admin
       }
+#endif
     }
     if (pv("vectors").length() || pv("bytes").length() ||
         pv("ttl").length() || pv("pins").length()) {
@@ -3981,7 +4031,7 @@ void beginWeb(const WebConfig& wc) {
         nimbus::net::admission::sendBody(r, 404, "application/json", o); return;
       }
     }
-    r->send(200, "application/json", "{\"ok\":true}");
+    sendSaved(r, save, done);
   });
 
   s_server.on("/api/telegram/role", HTTP_POST, [](AsyncWebServerRequest* r) {
@@ -3992,6 +4042,10 @@ void beginWeb(const WebConfig& wc) {
     if (!id.length()) { r->send(400, "application/json", "{\"error\":\"id required\"}"); return; }
     String al = agent::store::telegramAllowlist();
     if (owner && !onFreshAllowlist(id)) { r->send(400, "application/json", "{\"error\":\"not allow-listed\"}"); return; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    // E2-SML2: the owner is an admin, and a chat that is not the owner's any more is a member.
+    return changePeople(r, owner ? nimbus::orch::people::Act::SetOwner : nimbus::orch::people::Act::SetRole, id);
+#endif
     String owners = agent::store::telegramOwners(); owners.trim();
     // Materialize the current effective owner set into a comma list `cur`.
     String cur;
@@ -4018,7 +4072,12 @@ void beginWeb(const WebConfig& wc) {
     String nm = r->hasParam("name", true) ? r->getParam("name", true)->value() : "";
     if (!id.length()) { r->send(400, "application/json", "{\"error\":\"id required\"}"); return; }
     nimbus::sys::SaveScope save;
-    (void)agent::telegram::approvePending(id, nm);   // the scope answers 507
+    std::string words;
+    const bool ok = agent::telegram::approvePending(id, nm, words);   // the scope answers 507
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    if (!ok) return sendPeople(r, save, ok, words);
+#endif
+    (void)ok;
     sendSaved(r, save);
   });
   s_server.on("/api/telegram/deny", HTTP_POST, [](AsyncWebServerRequest* r) {

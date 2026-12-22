@@ -172,7 +172,8 @@ void   reloadAllowlist();                      // re-read allowlist + owners + p
 // recurring crash(panic)) is visible before it happens.
 uint32_t pollStackMinFree();
 bool   pollEverOk();   // a getUpdates poll has succeeded since boot (the relay's first dial waits on it)
-bool   approvePending(const String& chatId, const String& name);  // allow + drop from pending
+// Allow + drop from pending. False: nothing changed; `words`: why, when it was refused and not a save that failed.
+bool   approvePending(const String& chatId, const String& name, std::string& words);
 void   denyPending(const String& chatId);      // drop from pending (session tombstone)
 // Enqueue a reply for the poll task to deliver. Blocks up to 100 ms when the
 // reply queue is full so an orchestrator turn doesn't silently drop a reply.

@@ -7,6 +7,7 @@
 #include "adapter.h"
 #include "nimbus/attention.h"
 #include "nimbus/orch/device_actions.h"  // ValidatedAction (DeviceSink payload)
+#include "nimbus/orch/people.h"          // changePeople's Act (lane E2-SML2)
 #include "nimbus/orch/rbac.h"            // Role / TenantStore (v3.7.0)
 #include "nimbus/orch/speak_outcome.h"    // SpeakOutcome (SpeakSink's answer)
 #include "nimbus/orch/world.h"  // SessionInfo (session.list / running-sessions digest)
@@ -152,6 +153,13 @@ std::string resultsList(const nimbus::orch::Principal& who);
 // reference into the table, so no caller can hold a pointer across a task
 // switch and watch the vector reallocate under it.
 void loadTenants();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SML2 H, the web page's changes of who may use the device (orch/people.h): the allowlist, the owner and the roles
+// in one step, stored together or not at all. False: refused, `words` says why. True with a save that failed: the
+// caller's SaveScope answers 507. `words` else: what the page tells the person ("" nothing).
+bool changePeople(nimbus::orch::people::Act act, const std::string& id, nimbus::orch::Role role, std::string& words);
+std::string ownerToFix();   // the chat the page offers to make the owner ("" all is well)
+#endif
 void persistTenants();
 nimbus::orch::Role roleOfChat(const String& chatId);
 // Copy of the whole table (plus the admin count, if wanted) for listing.

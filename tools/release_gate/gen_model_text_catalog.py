@@ -142,6 +142,9 @@ E1_SOURCES = {
 # added under SCAN_DIRS with prose literals outside a log call must be in a catalog or here
 # (check_no_prompt_patch.py, with a git base).
 NON_MODEL_FILES: dict = {
+    "lib/core/include/nimbus/orch/people.h": "E2-SML2 H: the web page's sentence when the list of chats cannot be read",
+    "lib/core/src/orch_people.cpp": "E2-SML2 H: the web page's sentences for the person who changes who may use the "
+    "device (a refusal, who the owner is now); a tool's refusal is in texts.h",
     "src/agent/cache_tips_device.cpp": "E2-DRM1: the daily check's device glue: its file paths, its device.status "
     "JSON and the test console's CACHETIPS DRILL reply (test builds); no text a model is told",
     "lib/core/src/orch_cache_tips.cpp": "E2-DRM1: the daily check's line to the owner (a device notice: NTC1 keeps it "

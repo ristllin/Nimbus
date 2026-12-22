@@ -3475,8 +3475,16 @@ bool pollEverOk() { return g_polledOk; }
 // from the pending ring, and hot-reload. Idempotent. False when the allowlist did not
 // store (a full NVS): the sender stays pending, nothing is half-approved, and the
 // route's SaveScope answers 507.
-bool approvePending(const String& chatId, const String& name) {
+bool approvePending(const String& chatId, const String& name, std::string& words) {
   if (chatId.length() == 0) return false;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2-SML2: the list and the chat's row in one step; the first person's chat is the owner's, an admin.
+  nimbus::sys::SaveScope save;
+  const std::string id(chatId.c_str());
+  if (!agent::orchestrator::changePeople(nimbus::orch::people::Act::Allow, id, nimbus::orch::Role::User, words) || save.failed())
+    return false;
+#else
+  (void)words;
   String al = store::telegramAllowlist();
   // already present?
   bool present = false;
@@ -3484,6 +3492,7 @@ bool approvePending(const String& chatId, const String& name) {
       String t = al.substring(s, e); t.trim(); if (t == chatId) { present = true; break; } s = e + 1; } }
   if (!present) al = al.length() ? (al + "," + chatId) : chatId;
   if (!store::setTelegramAllowlist(al)) return false;
+#endif
   if (name.length()) {   // display sidecar "id:name,..."
     // The name is the sender's ATTACKER-CONTROLLED Telegram display name - strip
     // the ',' and ':' delimiters so it can't corrupt/spoof the "id:name,..."
@@ -3497,12 +3506,14 @@ bool approvePending(const String& chatId, const String& name) {
     (void)store::replaceTelegramName(chatId, safe);
   }
   pendingRemove(chatId.c_str());
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
   reloadAllowlist();
   // The owner rule from the lists just stored: this runs on the web task, and the poll
   // task's copies (isOwner) neither hold this chat yet nor may be read from here.
   const std::string id(chatId.c_str());
   agent::orchestrator::tenantApproved(
       id, nimbus::orch::telegramOwnerOf(std::string(al.c_str()), std::string(store::telegramOwners().c_str()), id));
+#endif
   return true;
 }
 

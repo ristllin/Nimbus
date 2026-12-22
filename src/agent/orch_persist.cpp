@@ -42,6 +42,19 @@ std::string LittleFsTenantStoreIO::load() {
   return std::string(s.c_str(), s.length());
 }
 
+bool LittleFsTenantStoreIO::read(std::string& blob) {
+  blob.clear();
+  if (!flashMounted()) return false;
+  if (!LittleFS.exists(kTenantPath)) return true;
+  File f = LittleFS.open(kTenantPath, FILE_READ);
+  if (!f) return false;
+  const size_t size = f.size();
+  const String s = f.readString();
+  f.close();
+  blob.assign(s.c_str(), s.length());
+  return blob.size() == size;
+}
+
 bool LittleFsTenantStoreIO::saveChecked(const std::string& blob) {
   return writeFileAtomic(kTenantPath, blob, "tenants");
 }

@@ -238,6 +238,16 @@ bool TenantStore::remove(const std::string& chatId, std::string& err) {
   return true;
 }
 
+bool TenantStore::put(const std::string& chatId, Role r) {
+  std::string err;
+  if (Tenant* t = findMut(chatId)) return t->role = r, true;
+  return setRole(chatId, r, err);
+}
+
+void TenantStore::drop(const std::string& chatId) {
+  if (Tenant* t = findMut(chatId)) tenants_.erase(tenants_.begin() + (t - tenants_.data()));
+}
+
 void TenantStore::adoptLegacy(const std::vector<std::string>& owners,
                               const std::vector<std::string>& allowed) {
   // Upgrade must not change anyone's access by surprise: today's owners become

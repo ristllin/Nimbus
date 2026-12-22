@@ -123,6 +123,10 @@ class TenantStore {
   bool setRole(const std::string& chatId, Role r, std::string& err);
   bool setQuota(const std::string& chatId, const Quota& q, std::string& err);
   bool remove(const std::string& chatId, std::string& err);
+  // Lane E2-SML2: a row as planned over the whole device (orch/people.h), which keeps the last-admin rule itself. put:
+  // false when the table is full.
+  bool put(const std::string& chatId, Role r);
+  void drop(const std::string& chatId);
 
   size_t adminCount() const;
 

@@ -10,6 +10,9 @@
 #include "nimbus/harness/config.h"      // telegramDeliverableFor (host-tested)
 #include "nimbus/harness/head_arc.h"    // portable head-arc reconciler (W6)
 #include "nimbus/orch/voice_notes.h"     // cutForSpeech (ttsAnnounce)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/harness/plain/texts.h"  // tenant.set_role's answer about the owner's chat (E2-SML2)
+#endif
 #include "nimbus/orch/loop_delivery.h"  // telegramOwnerOf: the owner rule from NVS lists (host-tested)
 #include "orch_persist.h"               // LittleFsTenantStoreIO - the tenant table on flash
 #include "../sys/agent_log.h"
@@ -309,6 +312,80 @@ static std::vector<std::string> splitIds(const String& csv) {
   return out;
 }
 
+// Lane E2-FIX610: a chat that lost its access keeps no photo copy at the provider (engine 2's tg_poll sees to it).
+static void accessChanged() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  noteAccessChanged();
+#endif
+}
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SML2: the table is read once. A flash that did not answer is asked again (roleOfChat, at most every 10 s) and
+// nothing is stored over it meanwhile, except what the owner changes on the page (changePeople).
+static bool     g_tenantsRead = false;
+static uint32_t g_tenantsAskedMs = 0;
+static void readTenants() {   // under the lock
+  const bool again = g_tenantsAskedMs != 0;
+  g_tenantsAskedMs = millis() | 1;
+  std::string blob, owners, allow;
+  g_tenantsRead = LittleFsTenantStoreIO::read(blob);
+  (void)store::telegramLists(owners, allow);
+  if (nimbus::orch::people::start(g_tenants, g_tenantsRead, blob, owners, allow))
+    LittleFsTenantStoreIO::save(g_tenants.dump());
+  if (!g_tenantsRead && again) return;   // said once
+  alogf("rbac: %u people (%u admin)%s", (unsigned)g_tenants.all().size(), (unsigned)g_tenants.adminCount(),
+        g_tenantsRead ? "" : ", the stored roles could not be read: the owner is who the Telegram list says");
+}
+static void needTenants() {
+  if (!g_tenantsRead && (!g_tenantsAskedMs || millis() - g_tenantsAskedMs > 10000)) readTenants();
+}
+// Both stores as they are now; false: the lists could not be read.
+static bool peopleNow(nimbus::orch::people::State& s) {
+  s.table = g_tenants;
+  return store::telegramLists(s.owners, s.allow);
+}
+
+// A role or a limit is stored with the whole table: never over one that could not be read.
+static bool storeTenants() { return g_tenantsRead && LittleFsTenantStoreIO::saveChecked(g_tenants.dump()); }
+static void reloadTenants() { readTenants(); }
+
+void loadTenants() {
+  TenantLock lk;
+  readTenants();
+}
+
+std::string ownerToFix() {
+  TenantLock lk;
+  needTenants();
+  nimbus::orch::people::State s;
+  return peopleNow(s) ? nimbus::orch::people::ownerToFix(s) : std::string();
+}
+
+bool changePeople(nimbus::orch::people::Act act, const std::string& id, nimbus::orch::Role role, std::string& words) {
+  namespace people = nimbus::orch::people;
+  TenantLock lk;
+  if (!g_tenantsRead) readTenants();
+  people::State now;
+  if (!peopleNow(now)) return words = people::kUnread, false;
+  people::Plan p = people::plan(now, people::Change{act, id, role});
+  words = std::move(p.words);
+  if (!p.ok) return false;
+  const people::Io io{[](const std::string& v) { return LittleFsTenantStoreIO::saveChecked(v); },
+                      [](const std::string& v) { return store::setTelegramOwners(String(v.c_str())); },
+                      [](const std::string& v) { return store::setTelegramAllowlist(String(v.c_str())); }};
+  bool landed = people::store(now, p.after, io);
+  g_tenants = now.table;
+  // Over a table nobody could read, the owner's change on the page is the repair: it is stored whole.
+  if (landed && !g_tenantsRead) landed = g_tenantsRead = LittleFsTenantStoreIO::saveChecked(g_tenants.dump());
+  if (!landed) words.clear(), (void)nimbus::sys::noteFilePersist(false, "tenants");   // the route's SaveScope answers 507
+  telegram::reloadAllowlist();
+  accessChanged();
+  return true;
+}
+#else
+static void needTenants() {}   // read at the start (loadTenants)
+static bool storeTenants() { return LittleFsTenantStoreIO::saveChecked(g_tenants.dump()); }
+static void reloadTenants() { g_tenants.load(LittleFsTenantStoreIO::load()); }
 void loadTenants() {
   TenantLock lk;
   g_tenants.load(LittleFsTenantStoreIO::load());
@@ -323,6 +400,7 @@ void loadTenants() {
           (unsigned)g_tenants.all().size(), (unsigned)g_tenants.adminCount());
   }
 }
+#endif
 
 void persistTenants() {
   TenantLock lk;
@@ -340,6 +418,7 @@ nimbus::orch::Role roleOfChat(const String& chatId) {
   bool tableHasAdmin;
   {
     TenantLock lk;
+    needTenants();
     known = g_tenants.known(id);
     r = g_tenants.roleOf(id);
     tableHasAdmin = g_tenants.adminCount() > 0;
@@ -348,7 +427,12 @@ nimbus::orch::Role roleOfChat(const String& chatId) {
   // revoking someone writes, and revoking must not be undone by the fallback
   // below. (A revoked chat deliberately stays on the Telegram allowlist so they
   // can still be told they no longer have access.)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2-SML2: an admin's row counts only while his chat is on the allowlist, whose rule for no list is people.h's.
+  if (known) return nimbus::orch::people::roleOfRow(r, isChatAllowed(chatId), store::telegramAllowlist().length() == 0);
+#else
   if (known) return r;
+#endif
   // No row at all: while no Admin row exists, the chat the Telegram owner rule names
   // is the owner (a freshly onboarded owner may change the device before the table
   // holds a row); otherwise an allow-listed chat is a User; anyone else is Unknown
@@ -370,6 +454,7 @@ nimbus::orch::Role roleOfChat(const String& chatId) {
 
 std::vector<nimbus::orch::Tenant> tenantSnapshot(size_t* adminsOut) {
   TenantLock lk;
+  needTenants();
   if (adminsOut) *adminsOut = g_tenants.adminCount();
   return g_tenants.all();                      // by value, under the lock
 }
@@ -382,21 +467,29 @@ bool tenantQuotaOf(const std::string& chatId, nimbus::orch::Quota& out) {
   return true;
 }
 
-// Lane E2-FIX610: a chat that lost its access keeps no photo copy at the provider (engine 2's tg_poll sees to it).
-static void accessChanged() {
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  noteAccessChanged();
-#endif
-}
-
 bool tenantSetRole(const std::string& chatId, nimbus::orch::Role r, std::string& err) {
   TenantLock lk;
+  needTenants();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2-SML2: the assistant's tenant.set_role (the page goes through changePeople): who the owner is stays the page's.
+  nimbus::orch::people::State s;
+  const bool read = peopleNow(s);
+  err.clear();
+  if (!nimbus::orch::people::setFromChat(s, chatId, r, err)) {
+    namespace tr = agent::plain::texts::tool_results;
+    if (err.empty()) err = std::string("tenant.set_role") + tr::kSetPageOnly + tr::kSetWhyPeople + ")";
+    return false;
+  }
+  g_tenants = s.table;
+#else
+  constexpr bool read = true;
   if (!g_tenants.setRole(chatId, r, err)) return false;
+#endif
   // A change that did not reach the disk must not report success: the next boot
   // would load the OLD table, silently undoing a demotion the admin believes
   // landed. Roll the in-RAM table back so it never disagrees with storage.
-  if (!LittleFsTenantStoreIO::saveChecked(g_tenants.dump())) {
-    g_tenants.load(LittleFsTenantStoreIO::load());
+  if (!read || !storeTenants()) {
+    reloadTenants();
     err = "couldn't save that change (storage full?) - nothing was changed";
     return false;
   }
@@ -419,12 +512,13 @@ void tenantApproved(const std::string& chatId, bool telegramOwner) {
 bool tenantSetQuota(const std::string& chatId, const nimbus::orch::Quota& q,
                     std::string& err) {
   TenantLock lk;
+  needTenants();
   if (!g_tenants.setQuota(chatId, q, err)) return false;
   // A change that did not reach the disk must not report success: the next boot
   // would load the OLD table, silently undoing a demotion the admin believes
   // landed. Roll the in-RAM table back so it never disagrees with storage.
-  if (!LittleFsTenantStoreIO::saveChecked(g_tenants.dump())) {
-    g_tenants.load(LittleFsTenantStoreIO::load());
+  if (!storeTenants()) {
+    reloadTenants();
     err = "couldn't save that change (storage full?) - nothing was changed";
     return false;
   }
@@ -433,6 +527,7 @@ bool tenantSetQuota(const std::string& chatId, const nimbus::orch::Quota& q,
 
 bool tenantRemove(const std::string& chatId, std::string& err) {
   TenantLock lk;
+  needTenants();
   // Removing the ROW revokes access and frees a slot; it deliberately does NOT
   // erase what the person stored. An admin can still read those namespaces, and
   // silently destroying data as a side effect of a role change would be a nasty
@@ -441,8 +536,8 @@ bool tenantRemove(const std::string& chatId, std::string& err) {
   // A change that did not reach the disk must not report success: the next boot
   // would load the OLD table, silently undoing a demotion the admin believes
   // landed. Roll the in-RAM table back so it never disagrees with storage.
-  if (!LittleFsTenantStoreIO::saveChecked(g_tenants.dump())) {
-    g_tenants.load(LittleFsTenantStoreIO::load());
+  if (!storeTenants()) {
+    reloadTenants();
     err = "couldn't save that change (storage full?) - nothing was changed";
     return false;
   }

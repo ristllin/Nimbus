@@ -56,6 +56,9 @@ struct LittleFsTenantStoreIO {
   // next boot loads, and a demotion the admin believes landed would silently
   // undo itself on restart.
   static bool saveChecked(const std::string& blob);
+  // The stored table; false when the flash did not answer (not mounted, not opened, a short read). No file is an answer:
+  // true, "" (lane E2-SML2).
+  static bool read(std::string& blob);
 };
 }  // namespace agent
 

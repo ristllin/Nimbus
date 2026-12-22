@@ -5765,6 +5765,34 @@ R"=====(
 function tgPost(u,b,okMsg){return fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
   body:new URLSearchParams(b).toString()}).then(jok).then(()=>{if(okMsg)toast(okMsg);loadTelegram();}).catch(e=>{failToast(e);loadTelegram();});}
 )====="
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SML2 H: the device's own sentence (who the owner is now, what is left to do) stays long enough to be read, and
+// the roles are read again with the list.
+R"=====(
+function tgNote(j,okMsg){const n=j&&j.note;if(n||okMsg)toast(n||okMsg,n?9000:0);}
+tgPost=(u,b,okMsg)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
+  body:new URLSearchParams(b).toString()}).then(jok).then(j=>tgNote(j,okMsg)).catch(failToast).then(loadTenants).then(loadTelegram);
+)====="
+// The owner's chat is no admin (an older device after a move to a new account, or set so by hand): said on Home, with every
+// person who can be the owner to choose from. Never repaired unasked. Built again only when something changed, so a
+// focused button keeps its focus over the 7 s poll.
+R"=====(
+function _ownerBanner(d){
+  let b=$('tgOwnerFix');
+  const fix=d.ownerFix||'',nm=id=>TGNAMES[id]||id;
+  const ids=[fix].concat((d.allow||[]).map(a=>a.id).filter(id=>id!==fix&&id[0]!=='-'&&tenantRoles[id]==='admin'));
+  const key=fix&&JSON.stringify([ids,ids.map(nm)]);
+  if(b&&b.dataset.k===key)return;
+  if(b)b.remove();
+  const tiles=$('devtiles');
+  if(!fix||!tiles||!tiles.parentNode)return;
+  b=document.createElement('div');b.id='tgOwnerFix';b.className='warnbox';b.setAttribute('role','status');b.style.margin='8px 0';b.dataset.k=key;
+  b.textContent="Telegram: the owner's chat, "+nm(fix)+", is not an admin, so the device refuses its requests to change settings. Choose the owner:";
+  ids.forEach(id=>{const o=document.createElement('button');o.type='button';o.textContent='Make '+nm(id)+' the Owner';
+    o.style.cssText='display:block;margin-top:8px';o.onclick=()=>tgPost('/api/telegram/role',{id:id,owner:1},'Owner set');b.appendChild(o);});
+  tiles.parentNode.insertBefore(b,tiles);}
+)====="
+#endif
 // v3.7.0 people: role + limits per chat, fetched alongside the allowlist.
 // These three were REFERENCED by the panel below and never defined - the
 // ReferenceError threw inside the forEach, rejected the enclosing promise, and
@@ -5844,7 +5872,12 @@ R"=====(
         const res=await fetch('/api/tenant',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},
           body:'id='+encodeURIComponent(a.id)+'&role='+NEXT[cur]});
         if(!res.ok){const j=await res.json().catch(()=>({}));toast(j.error||'could not change role');}
-        loadTenants().then(loadTelegram);};
+)====="
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+R"=====(        if(res.ok)tgNote(await res.json().catch(()=>({})));
+)====="
+#endif
+R"=====(        loadTenants().then(loadTelegram);};
       chip.appendChild(role);
       const q=tenantQuota[a.id];
       if(q&&cur!=='admin'){
@@ -5858,7 +5891,12 @@ R"=====(
       x.onclick=e=>{e.preventDefault();tgPost('/api/telegram/remove',{id:a.id});};
       chip.appendChild(x);cb.appendChild(chip);
     });
-    if(!(d.allow||[]).length&&!d.public)cb.innerHTML='<p class=hint>No one allowed yet - anyone who messages the bot will appear above for approval.</p>';
+)====="
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+R"=====(    _ownerBanner(d);
+)====="
+#endif
+R"=====(    if(!(d.allow||[]).length&&!d.public)cb.innerHTML='<p class=hint>No one allowed yet - anyone who messages the bot will appear above for approval.</p>';
   }).catch(()=>{if($('tgChips'))$('tgChips').innerHTML='<p class=hint>Telegram unavailable</p>';});
 }
 $('tgAddBtn').onclick=()=>{const id=$('tgAddId').value.trim();if(id){tgPost('/api/telegram/add',{id:id,name:$('tgAddName').value.trim()},'Member added');$('tgAddId').value='';$('tgAddName').value='';}};

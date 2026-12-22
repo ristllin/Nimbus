@@ -598,6 +598,7 @@ static const Covered kCovered[] = {
     {"/api/telegram/remove", 3},  // stopped halfway + revoked-with-note + ok
     {"/api/telegram/rename", 1},
     {"/api/telegram/role", 1},
+    {"/api/tenant", 2},           // E2-SML2: a role moves the owner's lists too (row removed + ok)
     {"/api/telegram/approve", 1},
     {"/api/telegram/public", 1},
 };
@@ -635,7 +636,7 @@ static void test_every_nvs_writing_route_is_covered_or_tracked() {
   const char* writers[] = {"agent::store::set", "agent::store::clear", "agent::store::regen",
                            "agent::store::replace", "sys::save", "saveAndConnect(",
                            "addNetwork(", "wifistore::", "applyOrchField(", "applyParam(",
-                           "approvePending(", "relay::requestOptIn("};
+                           "approvePending(", "changePeople(", "relay::requestOptIn("};
   std::set<std::string> known;
   for (const Covered& c : kCovered) known.insert(c.route);
   for (const char* g : kKnownGaps) known.insert(g);

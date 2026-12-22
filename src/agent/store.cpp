@@ -568,6 +568,14 @@ bool   setLedBright(int v) { return putInt("ledBright", v); }
 String  telegramToken()     { return getStrQuiet(AKEY_TG_TOKEN, ""); }
 String  telegramAllowlist() { return getStrQuiet(AKEY_TG_ALLOWLIST, ""); }
 String  telegramOwners()    { return getStrQuiet(AKEY_TG_OWNERS, ""); }
+bool telegramLists(std::string& owners, std::string& allow) {
+  const String o = telegramOwners(), a = telegramAllowlist();
+  owners.assign(o.c_str(), o.length());
+  allow.assign(a.c_str(), a.length());
+  // An empty list is stored as no key at all, so a key that reads empty was not read.
+  return solide::memory::ok() && (a.length() || !solide::memory::has(AKEY_TG_ALLOWLIST)) &&
+         (o.length() || !solide::memory::has(AKEY_TG_OWNERS));
+}
 // Shrink-safe like the allowlist: removing an owner must land on a full NVS too (a
 // dropped removal would keep a removed chat an owner).
 bool    setTelegramOwners(const String& v) { return putStrShrinkSafe(AKEY_TG_OWNERS, v); }
