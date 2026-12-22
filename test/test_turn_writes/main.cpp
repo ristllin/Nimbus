@@ -685,12 +685,13 @@ static void test_a_release_that_knows_one_file_in_between_loses_no_day() {
   }
 }
 
-// Both ways a turn runs on the device open the hold just before it and end it before anything that may restart the
-// device (the turn's deferred effects).
+// Every way a turn runs on the device (a message, a reminder or routine, the turn a crash cut, resumed at its chat's
+// next start) opens the hold just before it and ends it before anything that may restart the device (the turn's
+// deferred effects; the resumed turn's run inside its start, and the restart's own step writes what waits).
 static void test_every_turn_of_the_device_holds_its_writes() {
   const std::string src = sourceOf("src/agent/orchestrator_plain.cpp");
   const std::string hold = "const store::TurnFigures figures;";
-  for (const char* run : {"st = turnWithNotes(b, chatId, msg,", "out = scheduledev::fire("}) {
+  for (const char* run : {"st = turnWithNotes(b, chatId, msg,", "out = scheduledev::fire(", "st = b->boot();"}) {
     const size_t at = src.find(run);
     TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, run);
     const size_t h = src.rfind(hold, at);

@@ -2405,6 +2405,29 @@ static void test_a_cut_after_an_effect_is_resumed_once_and_answered() {
   TEST_ASSERT_TRUE_MESSAGE(dev.model.verify(why), why.c_str());
 }
 
+// Lane E2-LAT2: a resumed turn is paid as any other: each of its answered requests counts toward the limits at once,
+// so a device that is cut again inside the resume has counted what it billed.
+static void test_a_resumed_turns_requests_count_as_they_are_billed() {
+  Device dev;
+  cutAfterTheAppend(dev);
+  const size_t asked = dev.model.requests().size();
+  std::vector<uint32_t> billed;
+  dev.pendingSpend = [&](const std::string& p, const std::string& m, const nimbus::orch::TokenUsage& u) {
+    TEST_ASSERT_EQUAL_STRING("anthropic", p.c_str());
+    TEST_ASSERT_FALSE(m.empty());
+    billed.push_back(u.promptTokens);
+    TEST_ASSERT_EQUAL_MESSAGE(asked + billed.size(), dev.model.requests().size(), "before the next request leaves");
+  };
+  sp::Step again = sp::call("append_file", R"({"path":"budget/week47.csv","text":"2026-11-25,bus,2.10\n"})");
+  again.usage.input = 1200;
+  dev.model.push(again);
+  dev.model.push(sp::say("Added both rows."));
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_EQUAL_INT((int)nimbus::orch::intents::BootAction::Resume, (int)dev.binding->lastResume().action);
+  TEST_ASSERT_EQUAL(2, (int)billed.size());
+  TEST_ASSERT_EQUAL(1200u, billed[0]);
+}
+
 static void test_a_second_cut_inside_the_resume_gives_the_plain_notice() {
   Device dev;
   cutAfterTheAppend(dev);
@@ -8234,6 +8257,12 @@ static void runCardRestartAndNoticeTests() {
   runNoticeTests();
 }
 
+static void runCutTurnTests() {
+  RUN_TEST(test_a_cut_after_an_effect_is_resumed_once_and_answered);
+  RUN_TEST(test_a_resumed_turns_requests_count_as_they_are_billed);
+  RUN_TEST(test_a_second_cut_inside_the_resume_gives_the_plain_notice);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
@@ -8267,9 +8296,8 @@ int main(int, char**) {
   RUN_TEST(test_an_outage_at_boot_reloads_and_stores_the_ram_turns_once);
   RUN_TEST(test_a_new_chat_opens_empty_and_an_outage_keeps_ram);
   RUN_TEST(test_a_merge_cut_part_way_resumes_without_a_second_copy);
+  runCutTurnTests();
   RUN_TEST(test_after_a_reload_earlier_results_are_shown_whole);
-  RUN_TEST(test_a_cut_after_an_effect_is_resumed_once_and_answered);
-  RUN_TEST(test_a_second_cut_inside_the_resume_gives_the_plain_notice);
   RUN_TEST(test_a_refused_key_parks_the_head_and_the_next_message_sends_no_request);
   RUN_TEST(test_an_empty_credit_parks_the_head_until_the_recheck_answers);
   RUN_TEST(test_a_recheck_refused_again_gets_the_short_answer_each_time);

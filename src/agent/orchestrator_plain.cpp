@@ -1391,6 +1391,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
     // upload every photo in view again; without them its newest photos go as bytes.
     const PhotoIdsTurn ids(b->config(), noticeNow() != 0);
     PsramFirstScope psramFirst;
+    const store::TurnFigures figures;   // E2-LAT2: as any turn's (a restart it asks for writes them first: onRestart)
     st = b->boot();
   }
   const nimbus::orch::tx::TxArena* a = b->arena();
