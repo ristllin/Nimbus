@@ -206,8 +206,7 @@ def test_a_mark_changed_to_a_plain_answer_is_seen():
 def test_a_new_mark_is_entered_and_a_new_file_with_one_too():
     path = "src/agent/tools_plain.cpp"
     more = source(path) + "\nauto f() { return ToolResult::failAccount(why); }\n"
-    assert [f.rule for f in aw.scan_marks(path, more)] == ["failAccount: 2 where MARKS has 1: enter the new mark there"]
-    assert [f.rule for f in aw.scan_marks("src/agent/new_tool.cpp", "return ToolResult::failAccount(why);")] == [
-        "failAccount: 1 where MARKS has 0: enter the new mark there"
-    ]
+    assert [f.rule.split(":")[1] for f in aw.scan_marks(path, more)] == [" 2 where MARKS has 1"]
+    new = aw.scan_marks("src/agent/new_tool.cpp", "return ToolResult::failAccount(why);")
+    assert [f.rule.split(":")[1] for f in new] == [" 1 where MARKS has 0"]
     assert not list(aw.scan_marks("src/agent/new_tool.cpp", "const uint32_t account = fnv1a(h);"))

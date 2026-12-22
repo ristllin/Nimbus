@@ -366,8 +366,11 @@ def scan_fails(path: str, src: str) -> Iterator[Finding]:
         )
 
 
-# Another thing of the same name: a mail account's name in a connector's arguments.
-NO_MARK = {("lib/harness/src/plain_connectors.cpp", "account")}
+# Another thing of the same name.
+NO_MARK = {
+    ("lib/harness/src/plain_connectors.cpp", "account"),  # a mail account's name in a connector's arguments
+    ("lib/harness/src/providers/image_parts.cpp", "account"),  # the hash of the account a photo copy lives in (E2-PHO2)
+}
 
 
 def marks_in(path: str, src: str) -> Dict[str, int]:
@@ -389,7 +392,9 @@ def scan_marks(path: str, src: str) -> Iterator[Finding]:
         if a < b:
             yield Finding(path, 1, f"{kind}: {a} left of {b}: a text about the owner's accounts lost its mark (MARKS)")
         elif a > b:
-            yield Finding(path, 1, f"{kind}: {a} where MARKS has {b}: enter the new mark there")
+            yield Finding(
+                path, 1, f"{kind}: {a} where MARKS has {b}: enter the new mark (another thing of that name: NO_MARK)"
+            )
 
 
 def scan(roots=ROOTS) -> List[Finding]:
