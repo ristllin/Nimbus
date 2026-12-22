@@ -67,6 +67,10 @@ SeamRoute seamRouteFor(const char* host, const char* path, const char* model);
 // A text request's estimated usage (no usage object in the answer).
 TokenUsage estimateTextUsage(size_t requestChars, uint32_t outCap);
 
+// What a raw answer body says it cost: its top-level `usage` object, all four token classes (tokenUsageFromJson, as the
+// provider wires read it). Empty for a body that is not JSON or names no usage.
+TokenUsage answerUsage(const char* body);
+
 // One answered request of a text seam: `usage` (the answer's usage object) when it has
 // counts, else the estimate. Reported through meterSeamUsage.
 void meterSeamAnswer(SpendSeam seam, const char* provider, const char* model,

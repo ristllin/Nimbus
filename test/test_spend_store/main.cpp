@@ -17,6 +17,10 @@
 #include <unistd.h>   // getpid: one test directory per run
 
 #include "../../src/agent/spend_ceiling_store.cpp"
+#include "../../src/agent/truth_device.cpp"   // the reply check: a paid request beside the turn's own (E2-FIX611)
+#include "nimbus/harness/vision_caption.h"   // captionModel
+#include "nimbus/orch/router_route.h"
+#include "nimbus/orch/usage_ledger.h"
 
 // ---- the device's other modules, as this store calls them ------------------------------------------------------
 
@@ -25,6 +29,20 @@ uint64_t todayMicro = 0;   // the usage ledger's estimate of today
 uint64_t monthMicro = 0;   // ... of this month
 bool history = false;
 bool writeFails = false;
+// The reply check's request, and what the ledger was given: (tag, spend) in order.
+bool answers = true;
+int status = 200;
+std::string body;
+int requests = 0;
+std::vector<std::pair<std::string, nimbus::orch::TurnSpend>> filed;
+struct Wire : agent::HttpTransport {
+  bool exec(const agent::HttpRequest&, agent::HttpResponse& out, std::string&) override {
+    ++requests;
+    out.status = status;
+    out.body = body;
+    return answers;
+  }
+} wire;
 }  // namespace fakes
 
 namespace agent {
@@ -35,7 +53,16 @@ String resolvedOrchHost() { return String(); }
 String orchModel(const String&) { return String(); }
 String telegramToken() { return String("token"); }
 uint64_t priceSpendMicro(const nimbus::orch::TurnSpend&) { return 0; }
-void recordSideSpend(const nimbus::orch::TurnSpend&, const char*) {}
+// store.cpp's: filed under its tag at the ledger's price, then counted by the limits (never the turn's end).
+void recordSideSpend(const nimbus::orch::TurnSpend& spend, const char* tag) {
+  if (spend.empty()) return;
+  fakes::filed.push_back({tag, spend});
+  const agent::spend::Part p{"anthropic", nimbus::orch::UsageLedger().priceTurnMicro(spend)};
+  agent::spend::commit(&p, 1, false);
+}
+String anthropicKey() { return String("sk-ant-test"); }
+bool hasAnthropicKey() { return true; }
+bool providerOverBudget(const String&) { return false; }
 size_t priceSpendParts(const nimbus::orch::TurnSpend&, agent::spend::Part*, size_t) { return 0; }
 void providerCapRules(std::vector<nimbus::orch::CapRule>&) {}
 void providerPeriodSeeds(std::vector<std::pair<std::string, uint64_t>>&) {}
@@ -44,6 +71,7 @@ bool usageHasHistory() { return fakes::history; }
 uint64_t monthToDateMicro() { return fakes::monthMicro; }
 }  // namespace store
 
+HttpTransport& deviceTransport() { return fakes::wire; }
 bool flashMounted() { return true; }
 // fs_atomic's contract: a sibling .tmp renamed over the target, or false and the old file stays.
 bool writeFileAtomic(const char* path, const std::string& blob, const char*, bool) {
@@ -121,6 +149,10 @@ void setUp() {
   fakes::todayMicro = fakes::monthMicro = 0;
   fakes::history = false;
   fakes::writeFails = false;
+  fakes::answers = true;
+  fakes::status = 200;
+  fakes::requests = 0;
+  fakes::filed.clear();
   testSetClock(kDay1);
   testRestart();
 }
@@ -326,6 +358,117 @@ static void test_the_reopen_cadence_holds_for_good() {
   TEST_ASSERT_LESS_OR_EQUAL_INT(5, LittleFS.opens - before);   // one read (five tries) in ten ticks
 }
 
+// ---- E2-FIX611: the reply check is a paid request, so it is counted ----------------------------------------------------
+// An answer of the check's model with its usage: 1,000 in, 40 out, 8,000 read from the cache, 3,000 written to it, 2,000 of
+// those for an hour.
+const char kCheckAnswer[] =
+    R"({"model":"claude-haiku-5-5","content":[{"type":"text","text":"{\"claims_unbacked_action\": false}"}],"usage":{)"
+    R"("input_tokens":1000,"output_tokens":40,"cache_read_input_tokens":8000,"cache_creation_input_tokens":3000,)"
+    R"("cache_creation":{"ephemeral_5m_input_tokens":1000,"ephemeral_1h_input_tokens":2000}}})";
+agent::truthdev::truth::ProbeResult check() {
+  namespace truth = nimbus::orch::truth;
+  truth::ProbeRequest r;
+  TEST_ASSERT_TRUE(truth::buildRequest("anthropic", "the reply", r));
+  return agent::truthdev::plainProbe("anthropic")(r);
+}
+
+// One answered turn with its check: two amounts are filed, today's count holds both, and the cap counts both.
+static void test_a_turn_and_its_check_are_both_counted() {
+  install();   // the paid-call gate, as at boot
+  fakes::body = kCheckAnswer;
+  // At the model's own prices (micro-USD a million tokens), each class at its own.
+  const nimbus::orch::BuiltinPrice* p = nimbus::orch::builtinModelPrice("anthropic", "claude-haiku-5-5");
+  TEST_ASSERT_NOT_NULL(p);
+  nimbus::orch::TurnSpend want;
+  nimbus::orch::TokenUsage u;
+  u.promptTokens = 1000;
+  u.completionTokens = 40;
+  u.cacheReadTokens = 8000;
+  u.cacheWriteTokens = 3000;
+  u.cacheWrite1hTokens = 2000;
+  u.responses = 1;
+  want.add("anthropic", "claude-haiku-5-5", u);
+  const uint64_t cost = nimbus::orch::UsageLedger().priceTurnMicro(want);
+  TEST_ASSERT_TRUE(cost > (1000ull * p->microIn + 40ull * p->microOut) / 1000000);   // the cache classes are in it
+  const uint64_t turn = 2 * kUsd;
+  TEST_ASSERT_TRUE(setDayCapMicro(turn + cost));
+
+  addPending("anthropic", turn);   // the turn's own rounds, billed and not filed yet
+  TEST_ASSERT_FALSE(frozen());
+  TEST_ASSERT_EQUAL((int)nimbus::orch::truth::Verdict::No, (int)check().verdict);
+  TEST_ASSERT_EQUAL_INT(1, fakes::requests);
+  TEST_ASSERT_TRUE_MESSAGE(frozen(), "the check does not count toward the cap");   // with the turn in flight still counted
+  const Part own{"anthropic", turn};
+  commit(&own, 1, true);           // the turn ends and files its own amount, the check's not in it
+  TEST_ASSERT_EQUAL_UINT64(turn + cost, testDaySpent());
+  TEST_ASSERT_TRUE(frozen());
+  TEST_ASSERT_EQUAL_size_t(1, fakes::filed.size());   // once, apart from the turn's
+  TEST_ASSERT_EQUAL_STRING("check", fakes::filed[0].first.c_str());
+  const nimbus::orch::SpendSlot& s = fakes::filed[0].second.slot[0];
+  TEST_ASSERT_EQUAL_STRING("claude-haiku-5-5", s.model);
+  TEST_ASSERT_EQUAL_UINT32(1000, s.in);
+  TEST_ASSERT_EQUAL_UINT32(40, s.out);
+  TEST_ASSERT_EQUAL_UINT32(8000, s.cacheR);
+  TEST_ASSERT_EQUAL_UINT32(3000, s.cacheW);
+  TEST_ASSERT_EQUAL_UINT32(2000, s.cacheW1h);
+  // Past the cap the next check is not asked at all.
+  TEST_ASSERT_EQUAL((int)nimbus::orch::truth::Verdict::Error, (int)check().verdict);
+  TEST_ASSERT_EQUAL_INT(1, fakes::requests);
+}
+
+// Nothing is filed for a check that failed, that cannot be read, or that names no usage.
+static void test_a_check_without_a_readable_answer_files_nothing() {
+  struct Case { bool answers; int status; const char* body; };
+  const Case cases[] = {{false, 0, ""},
+                        {false, 200, kCheckAnswer},
+                        {true, 529, kCheckAnswer},
+                        {true, 200, "not json"},
+                        {true, 200, ""},
+                        {true, 200, R"({"content":[{"type":"text","text":"{\"claims_unbacked_action\": true}"}]})"},
+                        {true, 200, R"({"content":[],"usage":null})"}};
+  for (const Case& c : cases) {
+    fakes::answers = c.answers;
+    fakes::status = c.status;
+    fakes::body = c.body;
+    (void)check();
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(0, fakes::filed.size(), c.body);
+    TEST_ASSERT_EQUAL_UINT64(0, testDaySpent());
+  }
+  // An answer whose text is not the check's form was paid all the same.
+  fakes::answers = true;
+  fakes::status = 200;
+  fakes::body = R"({"content":[{"type":"text","text":"I think so"}],"usage":{"input_tokens":1000,"output_tokens":40}})";
+  TEST_ASSERT_EQUAL((int)nimbus::orch::truth::Verdict::Malformed, (int)check().verdict);
+  TEST_ASSERT_EQUAL_size_t(1, fakes::filed.size());
+}
+
+// A photo description through the router is priced as its upstream's own caption model: named bare it read as an OpenAI
+// model with no row, at OpenAI's highest price (about 100 times Haiku's).
+static void test_a_routed_caption_costs_what_its_upstream_charges() {
+  nimbus::orch::TokenUsage u;
+  u.promptTokens = 750;
+  u.completionTokens = 250;
+  u.responses = 1;
+  const char* const picks[][2] = {{"anthropic/claude-sonnet-5-5", "anthropic"},
+                                  {"mistral/mistral-large-4-0", "mistral"},
+                                  {"openai/gpt-5.6", "openai"},
+                                  {"gpt-5.6", "openai"}};
+  for (const auto& p : picks) {
+    const std::string bare = agent::vision::captionModel(p[1]);   // what the caption step reports for the router
+    const nimbus::orch::TurnSpend routed =
+        nimbus::orch::requestSpend("cumulo", nimbus::orch::routerNameAt(p[0], bare).c_str(), u);
+    const nimbus::orch::UsageLedger ledger;
+    const uint64_t cost = ledger.priceTurnMicro(routed);
+    TEST_ASSERT_TRUE(cost > 0);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(ledger.priceTurnMicro(nimbus::orch::requestSpend(p[1], bare.c_str(), u)), cost, p[0]);
+    TEST_ASSERT_EQUAL_MESSAGE(0, std::string(routed.slot[0].model).find(std::string(p[1]) + "/"), routed.slot[0].model);
+  }
+  const nimbus::orch::BuiltinPrice* haiku = nimbus::orch::builtinModelPrice("anthropic", "claude-haiku-5-5");
+  TEST_ASSERT_EQUAL_UINT64((750ull * haiku->microIn + 250ull * haiku->microOut) / 1000000,
+                           nimbus::orch::UsageLedger().priceTurnMicro(nimbus::orch::requestSpend(
+                               "cumulo", nimbus::orch::routerNameAt(picks[0][0], "claude-haiku-5-5").c_str(), u)));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_figures_survive_a_restart);
@@ -339,5 +482,8 @@ int main(int, char**) {
   RUN_TEST(test_the_clock_wait_record_is_written_while_unread);
   RUN_TEST(test_a_failed_setter_keeps_an_owed_retry);
   RUN_TEST(test_the_reopen_cadence_holds_for_good);
+  RUN_TEST(test_a_turn_and_its_check_are_both_counted);
+  RUN_TEST(test_a_check_without_a_readable_answer_files_nothing);
+  RUN_TEST(test_a_routed_caption_costs_what_its_upstream_charges);
   return UNITY_END();
 }

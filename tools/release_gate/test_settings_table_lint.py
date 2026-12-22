@@ -85,7 +85,7 @@ def param_names(profile: str) -> list[str]:
 
 def page_params(webui: str, names: list[str]) -> list[int]:
     """The params the page curates (webui.cpp kParams), by number."""
-    body = _block(webui, "static const ParamMeta kParams[] = {", "};")
+    body = _block(webui, "static constexpr ParamMeta kParams[] = {", "};")
     return [names.index(n) for n in re.findall(r"Param::(\w+)", body)]
 
 

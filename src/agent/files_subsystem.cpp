@@ -447,13 +447,12 @@ void begin() {
 
 bool available() { return g_begun && memory::haveSd(); }
 
-void stats(bool& present, uint32_t& count, uint64_t& bytes, uint32_t& freeBytes) {
+void stats(bool& present, uint32_t& count, uint64_t& bytes, uint64_t& freeBytes) {
   memory::Lock g;
   present = available();
   count = uint32_t(g_store.count());
   bytes = g_store.totalBytes();
-  freeBytes = uint32_t(g_store.limits().maxTotalBytes > bytes
-                           ? g_store.limits().maxTotalBytes - bytes : 0);
+  freeBytes = g_store.freeBytes();
 }
 
 // CUM-7: the full storage truth for the files payload - the four distinct numbers

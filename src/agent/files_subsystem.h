@@ -56,8 +56,8 @@ void primeFetchLock();
 // True when the store is usable NOW (SD mounted and not demoted).
 bool available();
 
-// Stats for /api/state + the capability manifest.
-void stats(bool& present, uint32_t& count, uint64_t& bytes, uint32_t& freeBytes);
+// Stats for device.status. The byte figures are whole: a card holds more than 32 bits count.
+void stats(bool& present, uint32_t& count, uint64_t& bytes, uint64_t& freeBytes);
 
 // CUM-7: the full storage truth for the files payload. `quota` = card - 512 MB
 // reserve (0 when the card is unsupported); `cardTotal`/`cardFree` are the raw

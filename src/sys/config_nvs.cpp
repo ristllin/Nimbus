@@ -2,8 +2,10 @@
 
 #include <esp_heap_caps.h>   // MALLOC_CAP_SPIRAM - nvsReadStr's copy buffer
 #include <nvs.h>   // nvs_get_stats - partition usage for /api/state + STATUS (CUM-479)
+#include <solide/boards/active_board.h>   // the card slot's kind
 #include <solide/memory.h>
 
+#include <atomic>
 #include <mutex>
 
 #include "nimbus/config_store.h"
@@ -13,11 +15,12 @@
 namespace nimbus::sys {
 
 namespace {
-constexpr char kCfgBlob[] = "nimbus_cfg";   // SD blob: versioned Config
+constexpr char kCardCfg[] = "nimbus_cfg";   // its copy on an SPI card, from releases
+                                            // before v6.1.0: read, never written
 constexpr char kModeKey[] = "nimbus_mode";  // NVS int: active Mode (<=15 chars)
 constexpr char kProfKey[] = "nimbus_prof";  // NVS int: battery mode (profile), a
                                             // standalone mirror of Config.profile so
-                                            // it survives a config-blob version bump
+                                            // it survives a Config version bump
 constexpr char kBleKey[]  = "nimbus_ble";   // NVS int: BLE advertising enable
 constexpr char kNameKey[] = "nimbus_name";  // NVS str: device identity ("" = auto)
 
@@ -227,17 +230,46 @@ String lastPersistFailKey() {
 // worth surfacing rather than hiding.
 bool nvsDegraded() { return !solide::memory::ok() || s_nvsRetried; }
 
+static bool anyPin(const Config& c) {
+  for (int i = 0; i < kParamCount; ++i)
+    if (c.hasOverride(Param(i))) return true;
+  return false;
+}
+
+static std::atomic<bool> s_pinsStored{true};   // pinsStored(): the last save landed, or none was needed
+
+// Only an SPI card ever held that copy (the write failed on every other slot): known per
+// image, so an SDMMC board's image carries none of its code. The host asks its fake.
+static inline bool spiCard() {
+#if defined(NIMBUS_NATIVE)
+  return solide::board().sdKind == solide::SdKind::Spi;
+#else
+  return solide::activeBoard().sdKind == solide::SdKind::Spi;
+#endif
+}
+
+// The key decides once it exists, also when it holds "none pinned" or a text this
+// release does not read. A card copy that pins something is taken over; one with no
+// pin costs no entry.
+static bool loadPins(Config& out) {
+  if (solide::memory::has(kPinsKey)) return configFromText(nvsReadStr(kPinsKey, "").c_str(), out);
+  if (!spiCard()) return false;
+  uint8_t buf[kConfigMaxBytes];
+  const size_t n = solide::memory::getBlob(kCardCfg, buf, sizeof(buf));
+  if (!deserializeConfig(buf, n, out)) return false;
+  if (anyPin(out)) (void)savePins(out);   // full: in force all the same, and read again at the next start
+  return true;
+}
+
 bool loadConfig(Config& out) {
   if (!nvsReady()) return false;
-  uint8_t buf[kConfigMaxBytes];
-  size_t n = solide::memory::getBlob(kCfgBlob, buf, sizeof(buf));
-  const bool ok = (n != 0) && deserializeConfig(buf, n, out);
+  const bool ok = loadPins(out);
   // Overlay the standalone battery-mode int. The profile lives inside the
-  // versioned Config blob, which deserializeConfig rejects wholesale on a version
+  // versioned Config, which deserializeConfig rejects wholesale on a version
   // bump or corruption - that silently reverted the owner's battery mode to the
   // compiled default (Balanced) on the next firmware update, while the operating
   // Mode (its own NVS int) survived. Mirroring the profile the same way keeps the
-  // two in step. Applied even when the blob is absent/rejected so the battery mode
+  // two in step. Applied even when the Config is absent/rejected so the battery mode
   // is restored regardless.
   const int32_t pv = solide::memory::getInt(kProfKey, -1);
   if (pv >= int32_t(ProfileId::BatterySaver) && pv <= int32_t(ProfileId::Desk))
@@ -245,15 +277,32 @@ bool loadConfig(Config& out) {
   return ok;
 }
 
+bool pinsStored() { return s_pinsStored; }
+
+// Nothing pinned and nothing stored: no entry is spent, and none is asked for.
+static bool nothingToSave(const Config& cfg) {
+  return !anyPin(cfg) && nvsReady() && !solide::memory::has(kPinsKey);
+}
+
+bool savePins(const Config& cfg) {
+  // On an SPI-card board "none pinned" is stored all the same: it keeps the old card copy out.
+  if (!spiCard() && nothingToSave(cfg)) return s_pinsStored = true;
+  char text[kConfigTextMax];
+  const size_t n = configText(cfg, text);
+  NvsKvRaw kv;   // the reserve is asked here, for the whole write (writeShrinkSafe may erase first)
+  return s_pinsStored =
+             notePersist(nvsReady() && nvsAdmit(kNvsNsSolide, kPinsKey, nimbus::store::NvsValKind::Str, n) &&
+                             nimbus::store::writeShrinkSafe(kv, kPinsKey, String(text)),
+                         kPinsKey);
+}
+
 bool saveConfig(const Config& cfg) {
-  if (!nvsReady()) return false;
-  uint8_t buf[kConfigMaxBytes];
-  size_t n = serializeConfig(cfg, buf, sizeof(buf));
-  if (n == 0) return false;
-  const bool wrote = solide::memory::putBlob(kCfgBlob, buf, n);
-  // Best-effort standalone mirror (see loadConfig); the blob write is the source
-  // of truth for everything else, so its result is what we return. A mirror write
-  // that did not land is still logged by name (CUM-479).
+  // This save is also made for other reasons (the battery mode): with nothing to save it
+  // stores no "none pinned" on an SPI-card board either, so a card that was out at the
+  // first start of this release is still taken over when it is back.
+  const bool wrote = (s_pinsStored && nothingToSave(cfg)) || savePins(cfg);
+  // Best-effort standalone mirror (see loadConfig). A mirror write that did not land
+  // is still logged by name (CUM-479).
   saveProfile(cfg.profile());
   return wrote;
 }

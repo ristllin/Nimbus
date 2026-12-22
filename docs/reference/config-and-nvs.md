@@ -4,8 +4,7 @@ Every setting the device persists, where it lives, and what its default is. Use 
 page when you need an exact NVS key, want to know which fields are write-only, or are
 diagnosing a save that did not land. It covers the `solide` NVS namespace and every key
 in it, the credential-gate rails (what the model may and may not change), the
-sparse-override `Config` blob on the SD card and its no-SD limitation (F10), and the
-set-once embedding config.
+sparse-override `Config` (the pinned parameter values), and the set-once embedding config.
 
 Related: [Tools & Commands](../tools-and-commands.md) (provisioning over
 serial), [Orchestrator World](../orchestrator-world.md)
@@ -19,12 +18,12 @@ which splits by size:
 | Backend | Store | Survives | Used for |
 |---|---|---|---|
 | **NVS** (Arduino Preferences) | flash | reflash; atomic | typed key-value config - keys must be **≤ 15 chars** |
-| **SD** under `/memory/` | SD card | only if a card is mounted | larger JSON / blobs; returns `false`/`0` when the card is absent |
+| **SD** under `/memory/` | SD card | only if a card is mounted in an SPI slot | not used by the device any more, except to read an older release's `nimbus_cfg.bin` once |
 
 The NVS namespace is **`solide`** (opened via `solide::memory::begin("solide")`).
-Every typed config value below is an NVS key in that namespace. The one blob
-(`nimbus_cfg`, the profile override `Config`) rides the SD half - see
-[Sparse-override Config + the SD blob](#sparse-override-config--the-sd-blob).
+Every typed config value below is an NVS key in that namespace. Nothing the device writes
+uses the SD half any more: it reaches only a card in an SPI slot, never the Freenove's.
+See [Sparse-override Config](#sparse-override-config).
 
 ## NVS budget and the full-storage contract
 
@@ -280,7 +279,8 @@ marks **write-only** fields the UI never reads back into itself.
 | `nimbus_mode` | int | `Notifier` (0) | Operating mode: `0=Notifier`, `1=Orchestrator` (`Mode` enum). Any value other than 1 resolves to Notifier. | Yes |
 | `nimbus_ble` | int (bool) | `1` (on) | Bluetooth advertising enable (Notifier-mode nsn transport). Applies live, no restart. | Yes |
 | `nimbus_name` | string | `""` (auto) | Device name / identity; `""` = auto-derived. Sanitized on write. | Yes |
-| `nimbus_cfg` | **SD blob** | absent | Versioned profile-override `Config` (see below). **Not an NVS key** - rides `putBlob`/`getBlob` on SD. | - |
+| `nimbus_prof` | int | absent | Battery mode (`0` Dark, `1` Balanced, `2` Full), kept beside `nimbus_pins` so it survives a version change of that key. | Yes |
+| `nimbus_pins` | string | absent | The pinned parameter values: the versioned override `Config` as hex text, at most 6 NVS entries (see [Sparse-override Config](#sparse-override-config)). | Yes, as each value |
 
 ### Provider credentials (`src/agent/store.cpp`)
 
@@ -602,7 +602,7 @@ next-turn context.
 See [Orchestrator World](../orchestrator-world.md)
 for these rails in the wider control-surface context.
 
-## Sparse-override Config + the SD blob
+## Sparse-override Config
 
 Battery **modes** (machine ids `BatterySaver`, `Balanced`, `Desk` - displayed
 as Dark / Balanced / Full) are named sets of defaults. The `Config` model (`lib/core/include/nimbus/profile.h`)
@@ -624,24 +624,30 @@ overridden params. Header is `kConfigHeaderBytes = 5`, each record
 `kConfigRecordBytes = 5`, cap
 `kConfigMaxBytes = kConfigHeaderBytes + kParamCount * kConfigRecordBytes`.
 `deserializeConfig()` is **all-or-nothing**: any bad magic/version/param/length
-leaves `out` untouched and returns `false`, so a corrupt blob falls back to
+leaves `out` untouched and returns `false`, so a corrupt value falls back to
 defaults rather than a half-applied config.
 
-**Persistence glue** (`src/sys/config_nvs.cpp`): the serialized `Config` blob is
-stored under name `nimbus_cfg` via `solide::memory::putBlob` - the **SD-backed**
-half of the store. Everything degrades gracefully: with no backing store
-(`solide::memory::ok()` false, blob absent, or corrupt) `loadConfig` returns
-`false` / leaves defaults and `saveConfig` returns `false`, never crashing the
-caller.
+**Persistence** (`src/sys/config_nvs.cpp`): the serialized `Config` is stored as text (two hex digits a byte,
+`configText`) in the NVS key `nimbus_pins`, on every board and with or without a memory card. It takes at most 6 NVS
+entries (all twelve values pinned; 2 for one value, 4 for six), and none on a device where nothing was ever pinned.
+NVS and not a file: the value is read before the internal file system is mounted, and in Notifier mode that is never
+mounted.
 
-### F10 - no-SD non-persistence limitation
-
-Because the `Config` override blob rides the **SD** half of `solide::memory`
-(`putBlob`), **with no SD card the overrides do not survive a restart**. Only
-`nimbus_mode` (an NVS int) and the other NVS keys persist. This is a known open
-limitation (**F10**). The hardware test `R_F10_persist_no_sd` encodes the intended
-behavior and is marked as an expected failure until the blob moves to a store that
-survives without an SD card.
+- **A change is stored before it is answered.** The web page and the assistant save first and apply after
+  (`nimbus/param_stage.h`); a save that does not land changes nothing and answers 507 `storage_full`, as for every other
+  setting. A change made on the display is applied at once, and a save that does not land is logged and told to the
+  owner once; setting the same value on the page or by the assistant tries the save again and answers what came of it.
+  On a full partition a pinned value can still be changed or cleared, since neither needs a free entry.
+- **The card copy of older releases.** Until v6.1.0 this was a file on the memory card, `/memory/blob/nimbus_cfg.bin`,
+  which only a Nimbus Classic could write: on a Freenove board, or with no card, every pinned value was lost at a
+  restart. The first start that finds no `nimbus_pins` key and that file on the card takes its values over. With no room
+  for them they are in force all the same; the save is tried once more a moment later, and again at the next start. Once
+  stored, the key alone decides, also when it holds "nothing pinned"; the file is never read or written again.
+- **Going back to v6.0.1 or older:** that release reads the file as it was before the update (a Nimbus Classic), so it
+  has the values pinned then, not later changes. It has none on a Freenove board or with no card. Back on v6.1.0 or
+  later, the key's values are in force again.
+- **Resets.** "Revert to defaults" and the display's reset store "nothing pinned"; a factory reset erases the key and
+  stores the same, so an old card copy never brings values back.
 
 See [Tools & Commands](../tools-and-commands.md) for provisioning over
 serial (`[env:provision]` or the test console `WIFI` / `MODE` commands).

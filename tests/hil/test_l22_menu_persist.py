@@ -159,12 +159,7 @@ def test_menu_edit_persists_and_applies_tap(device):
         )
         _close_menu_tft(device)
 
-        # Reboot half. ⚠ Battery-mode overrides persist via the SD-backed config
-        # blob - with NO SD card they do not survive a restart (known limitation
-        # F10, canonical xfail R_F10 in test_regressions.py). On an SD-less
-        # board the session-persist assertion above is the meaningful half;
-        # xfail the reboot half rather than re-red-flagging a documented gap.
-        sd_absent = "sd=absent" in device.cmd("STATUS", "STATUS ", timeout=8.0)
+        # Reboot half: the battery mode and the pinned values live in the settings storage, card or no card.
         device.reset()
         # Lane E2-Z67d: the boot pump answers PING and DISCARDS every other line until the full console is up;
         # the boot's own "RENDER screen=0" read as idle, so the gear tap below was sent into the boot pump.
@@ -174,12 +169,6 @@ def test_menu_edit_persists_and_applies_tap(device):
         time.sleep(0.7)
         _, _, items3 = _menu_view(device)
         rebooted = items3[_find_row(items3, _BM_LABEL)]
-        if rebooted != after and sd_absent:
-            pytest.xfail(
-                f"F10: no SD card, so the battery-mode override reverted on "
-                f"reboot ({after!r} -> {rebooted!r}) - session persist+apply "
-                "PASSED; the reboot gap is the documented R_F10 limitation"
-            )
         assert rebooted == after, f"survived the session but not the reboot: {after!r} -> {rebooted!r}"
     finally:
         _close_menu_tft(device)

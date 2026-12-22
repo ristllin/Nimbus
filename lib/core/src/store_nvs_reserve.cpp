@@ -133,6 +133,7 @@ const NvsKeyClass kTable[] = {
     {kNsSolide, "ledBright", false, O, 0},
     {kNsSolide, "nimbus_mode", false, O, 0},  // src/sys/config_nvs.cpp
     {kNsSolide, "nimbus_prof", false, O, 0},
+    {kNsSolide, "nimbus_pins", false, O, 0},  // the pinned parameter values
     {kNsSolide, "nimbus_ble", false, O, 0},
     {kNsSolide, "nimbus_name", false, O, 0},
     {kNsSolide, "staSsid", false, O, 0},      // Wi-Fi (include/nimbus_config.h)

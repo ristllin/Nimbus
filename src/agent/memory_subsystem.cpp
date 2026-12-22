@@ -563,7 +563,7 @@ static bool sweepCardSidecars() {
   if (!g_haveSd || !effHaveSd()) return true;
   bool ok = rmTreeIfPresent(*g_fs, "/log");
   ok = rmTreeIfPresent(*g_fs, "/music") && ok;    // owner-uploaded music
-  ok = rmTreeIfPresent(*g_fs, "/memory") && ok;   // solide settings mirror (nimbus_cfg.bin)
+  ok = rmTreeIfPresent(*g_fs, "/memory") && ok;   // the pinned values' copy from before v6.1.0 (nimbus_cfg.bin)
   return ok;
 }
 

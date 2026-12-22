@@ -198,6 +198,16 @@ const MeterRow kMeters[] = {
     // Lane E: what the caption step billed rides the next turn's spend record (lane T),
     // which the ledger and the ceiling both count once.
     {"fallback captioner", S::VisionFallback, "src/agent/adapters/image_vision.cpp", "CaptionResult read(", "addVisionSpend("},
+    // E2-FIX611: only engine 1's turns take that record (engine.cpp, takeVisionSpend); engine 2 files it at once.
+    {"engine 1 takes it", S::VisionFallback, "lib/harness/src/engine.cpp", kRunTurn, "takeVisionSpend(tf.spend)"},
+    {"fallback captioner, engine 2", S::VisionFallback, "src/agent/adapters/image_vision.cpp", "CaptionResult read(",
+     "#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2\n"
+     "    store::recordSideSpend(nimbus::orch::requestSpend(s.provider.c_str(), model.c_str(),"},
+    {"a routed caption under its upstream", S::VisionFallback, "src/agent/adapters/image_vision.cpp", "CaptionResult read(",
+     "nimbus::orch::routerNameAt(store::orchModel(\"cumulo\").c_str(), s.model)"},
+    // ... and the check of a reply (its model's request, beside the turn's own).
+    {"the reply check", S::Wire, "src/agent/truth_device.cpp", "truth::ProbeResult send(",
+     "store::recordSideSpend(nimbus::orch::requestSpend("},
     {"speech to text", S::Stt, "src/agent/adapters/audio_stt.cpp", "static nimbus::voice::SttResult transcribeCommon(", "meterTranscription("},
     {"text to speech", S::Tts, "src/agent/adapters/audio_tts.cpp", "size_t synthesizeToFile(", "meterSpeech("},
     {"image generation", S::ImageGen, "src/agent/adapters/image_gen.cpp", "uint8_t* generateToBuffer(", "meterImageAt("},

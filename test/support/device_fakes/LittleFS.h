@@ -3,11 +3,15 @@
 // under `root`, and `failOpen` makes an open of an existing file fail (the unreadable-file case).
 #include <Arduino.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <set>
 #include <sstream>
+
+#define FILE_READ "r"
+#define FILE_WRITE "w"
 
 class File {
  public:
@@ -24,6 +28,12 @@ class File {
   explicit operator bool() const { return ok_; }
   size_t size() const { return body_.size(); }
   String readString() { return String(body_); }
+  int read(uint8_t* out, size_t max) {
+    const size_t n = std::min(max, body_.size() - at_);
+    std::memcpy(out, body_.data() + at_, n);
+    at_ += n;
+    return (int)n;
+  }
   size_t write(const uint8_t* b, size_t n) { body_.append((const char*)b, n); return n; }
   size_t print(const char* s) { body_ += s; return std::strlen(s); }
   void close() {
@@ -37,6 +47,7 @@ class File {
  private:
   std::string path_;
   std::string body_;
+  size_t at_ = 0;
   bool write_ = false;
   bool ok_ = false;
 };

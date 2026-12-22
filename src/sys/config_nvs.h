@@ -13,11 +13,12 @@
 // switchable via menu/web").
 //
 // This is the thin device edge: the versioned, host-tested serialization lives
-// in nimbus/config_store (serialize/deserialize); here we only move bytes to and
-// from solide::memory. The Config blob rides the SD-backed blob store; the Mode
-// is a single int in the NVS namespace. Everything degrades gracefully - with no
-// backing store (SD absent / NVS closed) loads return false/leave defaults and
-// saves return false, never crashing the caller.
+// in nimbus/config_store (serialize/deserialize); here we only move it to and from
+// the settings storage (NVS), which every board has and opens first at start-up: the
+// Config as one text key, the Mode as an int. No memory card is needed (lane
+// E2-FIX611: until v6.1.0 the Config was a file on an SPI card, so a board with
+// another card slot, or with no card, lost every pinned value at a restart). With NVS
+// closed, loads return false/leave defaults and saves return false.
 
 namespace nimbus::sys {
 
@@ -25,12 +26,29 @@ namespace nimbus::sys {
 enum class Mode : uint8_t { Notifier = 0, Orchestrator = 1 };
 
 // Fill out from persisted config. Returns false (out untouched) when nothing is
-// stored yet or the blob is corrupt - the caller keeps its defaults.
+// stored yet or the stored text is corrupt or of another version - the caller keeps
+// its defaults. On an SPI-card board that holds nothing yet, the card copy an older
+// release wrote is taken over; once the key exists, the card is never read again.
 bool loadConfig(Config& out);
 
-// Serialize and persist cfg. Returns false if the store is unavailable or the
-// write fails.
+// Persist cfg: its overrides (savePins) and the battery-mode mirror (saveProfile).
+// Returns false, reported through notePersist, when the overrides did not land.
 bool saveConfig(const Config& cfg);
+
+// Persist cfg's overrides alone, "none pinned" included. False, reported through
+// notePersist, when they did not land: the stored ones are then as they were.
+bool savePins(const Config& cfg);
+
+// Whether the overrides in force are the stored ones: false after a save of them that
+// was refused (a change on the display, the take-over of the card copy), until one
+// lands. Any task.
+bool pinsStored();
+
+// The overrides' key (NVS str, configText's form) and its "none pinned". The factory
+// reset writes that on the partition it just erased (main.cpp), so a card copy an older
+// release wrote does not come back.
+inline constexpr char kPinsKey[] = "nimbus_pins";
+inline constexpr char kNoPins[] = "4e43020100";
 
 // Load the persisted mode, or def when none is stored.
 // True when NVS was unavailable or only opened on a retry. When this is set the

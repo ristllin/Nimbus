@@ -76,6 +76,12 @@ TokenUsage estimateTextUsage(size_t requestChars, uint32_t outCap) {
   return u;
 }
 
+TokenUsage answerUsage(const char* body) {
+  ArduinoJson::JsonDocument doc;
+  if (!usageOf(body, doc)) return TokenUsage();
+  return tokenUsageFromJson(doc["usage"].as<ArduinoJson::JsonObjectConst>());
+}
+
 void meterSeamAnswer(SpendSeam seam, const char* provider, const char* model,
                      ArduinoJson::JsonVariantConst usage, size_t requestChars, uint32_t outCap) {
   TokenUsage u;
@@ -87,12 +93,9 @@ void meterSeamAnswer(SpendSeam seam, const char* provider, const char* model,
 
 void meterSeamAnswerBody(SpendSeam seam, const char* provider, const char* model,
                          const char* body, size_t requestChars, uint32_t outCap) {
-  ArduinoJson::JsonDocument doc;
-  const bool has = usageOf(body, doc);
-  meterSeamAnswer(seam, provider, model,
-                  has ? doc["usage"].as<ArduinoJson::JsonVariantConst>()
-                      : ArduinoJson::JsonVariantConst(),
-                  requestChars, outCap);
+  TokenUsage u = answerUsage(body);
+  if (!billed(u)) u = estimateTextUsage(requestChars, outCap);
+  meterSeamUsage(seam, provider, model, u);
 }
 
 void meterSubAnswer(const char* provider, const char* model, ArduinoJson::JsonVariantConst usage,

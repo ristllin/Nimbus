@@ -315,19 +315,11 @@ def test_web_post_preview(device, net, secrets, require_secret):
     assert device.ping(), "device stopped answering after a web preview"
 
 
-# ---- persist_across_reboot (F10) - xfail until SD/NVS contract fixed --------
+# ---- persist_across_reboot (F10): fixed by lane E2-FIX611, on every board, card or no card --------
 @pytest.mark.net
-@pytest.mark.xfail(
-    strict=True,
-    reason="F10: overrides live in the SD-backed config blob; with no "
-    "SD, saveConfig()->putBlob no-ops and only mode (NVS int) "
-    "survives reboot. Flips to XPASS when persistence is fixed.",
-)
 def test_persist_across_reboot(device, net, secrets, require_secret):
     """persist_across_reboot (F10): set a RingBrightness override over the web,
-    ``REBOOT``, and assert it survived. Expected to FAIL today (no SD -> blob putBlob
-    no-ops), so it is xfail(strict): the day the override survives, this XPASSES and
-    the strict flag demands the marker be removed - the test encodes the fix."""
+    ``REBOOT``, and assert it survived: the overrides live in the settings storage (NVS)."""
     ip = lan_ip_or_skip(device, net, secrets, require_secret)
 
     st0 = net.get_json("/api/state", ip=ip, timeout=5.0)
@@ -357,8 +349,8 @@ def test_persist_across_reboot(device, net, secrets, require_secret):
     st2 = net.get_json("/api/state", ip=ip2, timeout=5.0)
     cur2 = next((p for p in st2["params"] if p["key"] == pkey), None)
     assert cur2 is not None, f"{bright['name']} param missing after reboot"
-    # THE F10 ASSERTION: the override must have survived. Fails today (no SD).
+    # THE F10 ASSERTION: the override must have survived.
     assert int(cur2["value"]) == target and cur2["overridden"] is True, (
         f"override lost across reboot: value={cur2['value']} "
-        f"overridden={cur2['overridden']} (F10 - SD-backed blob not persisted)"
+        f"overridden={cur2['overridden']} (F10: the pinned value was not kept)"
     )

@@ -44,6 +44,8 @@
 #include "nimbus/harness/jobs.h"   // fenceOutsideContent (E2-C2)
 #include "nimbus/harness/plain/fetch_notes.h"
 #include "nimbus/harness/plain/chat_binding.h"
+#include "nimbus/harness/plain/photo_caps.h"
+#include "nimbus/orch/model_defaults.h"
 #include "nimbus/harness/plain/head_slot.h"
 #include "nimbus/harness/plain/surface.h"   // turnEndRow: the turn row of a memory end (lane E2-M1)
 #include "nimbus/orch/psram_alloc.h"        // setWorkingAllocators: a refused exchange state (lane E2-M1)
@@ -1198,6 +1200,54 @@ static void test_a_blind_head_reads_one_stored_description_and_a_seeing_head_cos
   TEST_ASSERT_TRUE(nimbus::orch::tx::photoAbsentLine("ab12cd34", "", "", nimbus::orch::tx::PhotoAbsent::Blind, line).ok());
   TEST_ASSERT_EQUAL_STRING("[photo pab12cd34: this model cannot see photos]", line.c_str());
   dev.photos = nullptr;
+}
+
+// E2-FIX611: a new device with only a Cumulo key runs on the router's default model, a bare name. An album of eight goes
+// as eight photos with no paid description, and later turns keep at most 4 earlier photos, small or as large as they come,
+// the same as when the model's upstream is named.
+static void test_a_router_only_device_sends_an_album_as_images() {
+  const std::string bare = nimbus::orch::roleDefaultRow("cumulo", nimbus::orch::DefaultRole::Head)->fallback;
+  TEST_ASSERT_TRUE(bare.find('/') == std::string::npos);
+  const std::string names[] = {bare, "openai/" + bare};
+  for (int k = 0; k < 4; ++k) {
+    const std::string& name = names[k % 2];
+    std::vector<uint8_t> px(k < 2 ? 240000 : 3000, 0x55);
+    std::memcpy(px.data(), kJpeg, sizeof(kJpeg));
+    nimbus::orch::TurnImages set;
+    int captions = 0;
+    set.transcribe = [&captions](nimbus::orch::TurnImage& it) {
+      ++captions;
+      return it.tag + " (transcribed by cumulo) A grey square.";
+    };
+    std::string text = "what are these?";
+    for (int i = 0; i < 8; ++i) {
+      onePhoto(set);
+      nimbus::orch::TurnImage& img = set.items.back();
+      img.ref = "0123456789abcde" + std::to_string(i);
+      img.bytes = px.data();
+      img.len = px.size();
+      img.tag = "[image ref=" + img.ref + "]";
+      img.segment = img.tag + nimbus::orch::kAttachedSuffix;
+      text += " " + img.segment;
+    }
+    Device dev;
+    dev.provider = dev.headHost = "cumulo";
+    dev.headModel = name;
+    dev.moreDeps = [](plain::ChatBindingDeps& d) { d.viewCapacity = plain::deviceViewCapacity(); };
+    TEST_ASSERT_TRUE(dev.boot(name).ok());
+    dev.photos = &set;
+    dev.model.push(sp::say("Eight grey squares."));
+    TEST_ASSERT_TRUE(dev.say(text).ok());
+    TEST_ASSERT_EQUAL_STRING("app.cumulo-nimbus.ai", dev.model.last().req.host.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(8, (int)count(dev.model.last().body, "\"type\":\"input_image\""), name.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(0, captions, "a photo went out as a paid description");
+    dev.photos = nullptr;
+    dev.stored = &set;
+    dev.model.push(sp::say("The first is grey."));
+    TEST_ASSERT_TRUE(dev.say("and the first one?").ok());
+    TEST_ASSERT_EQUAL_MESSAGE(4, (int)count(dev.model.last().body, "\"type\":\"input_image\""), name.c_str());
+    TEST_ASSERT_EQUAL(0, captions);
+  }
 }
 
 static void test_a_context_skill_rides_its_own_room_and_a_too_large_one_is_listed_without_a_word() {
@@ -6768,6 +6818,7 @@ static void test_e2own1_a_download_note_says_its_class_and_never_the_reason_text
 
 // E2-OWN1 context skills in their own room (main stays under the length gate).
 static void runSkillRoomTests() {
+  RUN_TEST(test_a_router_only_device_sends_an_album_as_images);
   RUN_TEST(test_a_context_skill_rides_its_own_room_and_a_too_large_one_is_listed_without_a_word);
   RUN_TEST(test_e2own1_a_skill_beside_full_pinned_notes_rides_whole_in_its_own_room);
 }

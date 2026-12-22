@@ -4,6 +4,7 @@
 #include <cstring>
 
 #include "nimbus/orch/model_key.h"
+#include "nimbus/orch/router_route.h"   // kRouterDefaultUpstream
 
 // Built-in price estimates (owner 2026-10-13: per-model prices). Portable, in flash
 // (constexpr), and ALWAYS shown as an estimate ('~'): they are what an unpriced model
@@ -209,7 +210,7 @@ inline const char* builtinSlotFor(const char* prov, const char* key, const char*
   *bare = key ? key : "";
   if (!prov || std::strcmp(prov, "cumulo") != 0) return prov;
   const char* sl = key ? std::strchr(key, '/') : nullptr;
-  if (!sl || sl == key || (size_t)(sl - key) >= kModelKeyCap) return "openai";
+  if (!sl || sl == key || (size_t)(sl - key) >= kModelKeyCap) return kRouterDefaultUpstream;
   std::memcpy(upBuf, key, (size_t)(sl - key));
   upBuf[sl - key] = 0;
   *bare = sl + 1;
@@ -232,7 +233,7 @@ inline const BuiltinPrice* builtinDefaultPrice(const char* prov, const char* key
   const char* bare;
   const char* slot = builtinSlotFor(prov, key, &bare, up);
   const BuiltinPrice* p = builtinSlotDefault(slot);
-  if (!p && prov && std::strcmp(prov, "cumulo") == 0) p = builtinSlotDefault("openai");
+  if (!p && prov && std::strcmp(prov, "cumulo") == 0) p = builtinSlotDefault(kRouterDefaultUpstream);
   return p;
 }
 

@@ -5,9 +5,10 @@
 #include "nimbus/profile.h"
 
 // config_store - versioned serialization of Config (the active profile plus the
-// sparse user overrides) for persistence across reboots. The device layer
-// writes the blob to NVS/LittleFS; the format is portable and host-tested so a
-// round-trip is provably lossless and corruption never crashes the loader.
+// sparse user overrides) for persistence across reboots. The device keeps it in
+// its settings storage (NVS) as text (configText); the format is portable and
+// host-tested so a round-trip is provably lossless and corruption never crashes
+// the loader.
 //
 // Layout (little-endian):
 //   [ 'N' ][ 'C' ][ version=2 ][ profile:u8 ][ count:u8 ]
@@ -38,5 +39,12 @@ size_t serializeConfig(const Config& c, uint8_t* out, size_t cap);
 
 // Parse a blob into out. Returns false (out untouched) on any corruption.
 bool deserializeConfig(const uint8_t* data, size_t len, Config& out);
+
+// The same bytes as text, two lower-case hex digits each: what the device stores.
+constexpr size_t kConfigTextMax = 2 * kConfigMaxBytes + 1;
+// Returns the text's length.
+size_t configText(const Config& c, char (&out)[kConfigTextMax]);
+// Reads it back. Returns false (out untouched) for anything configText did not write.
+bool configFromText(const char* text, Config& out);
 
 }  // namespace nimbus

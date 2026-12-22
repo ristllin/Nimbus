@@ -230,6 +230,7 @@ static void test_every_covered_route_answers_507_on_a_full_nvs() {
        {{Prim::Int, "saverMin", "", 10}, {Prim::Int, "saverMinSet", "", 1}}, "{\"ok\":true}"},
       {"POST /api/config mode", {{Prim::Int, "nimbus_mode", "", 1}}, "{\"ok\":true}"},
       {"POST /api/config profile", {{Prim::Int, "nimbus_prof", "", 2}}, "{\"ok\":true}"},
+      {"POST /api/config p_11", {{Prim::ShrinkSafe, "nimbus_pins", "4e430201010b60ea0000", 0}}, "{\"ok\":true}"},
       {"POST /api/config devName", {{Prim::OrErase, "nimbus_name", "Nimbus-Desk", 0}},
        "{\"ok\":true}"},
       {"POST /api/mem/embedcfg",
@@ -979,9 +980,9 @@ static void test_every_defined_key_has_a_class() {
     ++checked;
   }
   TEST_ASSERT_TRUE(checked >= 110);   // every AKEY_* (116 at the time of writing)
-  for (const std::string& k : definedKeys("src/sys/config_nvs.cpp",
-                                          std::regex(R"re(constexpr char k\w+Key\[\]\s*=\s*"([^"]+)")re")))
-    assertClassified("solide", k, "config_nvs.cpp");
+  for (const char* f : {"src/sys/config_nvs.cpp", "src/sys/config_nvs.h"})
+    for (const std::string& k : definedKeys(f, std::regex(R"re(constexpr char k\w+Key\[\]\s*=\s*"([^"]+)")re")))
+      assertClassified("solide", k, f);
   for (const std::string& k : definedKeys("include/nimbus_config.h",
                                           std::regex(R"re(#define\s+NIMBUS_KEY_\w+\s+"([^"]+)")re")))
     assertClassified("solide", k, "nimbus_config.h");
@@ -2291,6 +2292,9 @@ static void test_every_moved_key_runs_the_four_migration_legs() {
 // Zero new settings-storage keys (wave 2, C2): every key the firmware defines is one of
 // the keys v4.5.16 shipped. A new key fails here until it is a file instead, or the
 // owner rules otherwise (the reserve table may only shrink).
+// One was ruled in (ruling 441, lane E2-FIX611, v6.1.0): "nimbus_pins", the pinned parameter values, 2
+// to 6 entries and none where nothing is pinned. It cannot be a flash file: it is read
+// before the file system is mounted, and in Notifier mode that is never mounted.
 static void test_zero_new_nvs_keys() {
   // The AKEY_* definitions and the reserve table, frozen at v4.5.16 (98137e0d).
   const std::regex def(R"re(#define\s+AKEY_\w+\s+"([^"]+)")re");
@@ -2298,7 +2302,7 @@ static void test_zero_new_nvs_keys() {
   TEST_ASSERT_TRUE(akeys.size() >= 100);
   size_t rows = 0;
   nvsKeyTable(&rows);
-  TEST_ASSERT_TRUE_MESSAGE(rows <= 133, "the reserve table grew: a new settings-storage key");
+  TEST_ASSERT_TRUE_MESSAGE(rows <= 134 /* 133, and nimbus_pins: ruling 441 */, "the reserve table grew: a new settings-storage key");
   TEST_ASSERT_TRUE_MESSAGE(akeys.size() <= 116, "a new AKEY_ definition: a new settings-storage key");
   // Every defined key has a row (the class guard), so the row count bounds the keys.
   for (const auto& k : akeys) assertClassified("solide", k, "agent_config.h");

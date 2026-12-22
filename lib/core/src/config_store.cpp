@@ -1,5 +1,10 @@
 #include "nimbus/config_store.h"
 
+#include <cstdio>
+#include <cstring>
+
+#include "nimbus/ota/ota_logic.h"   // decodeHex
+
 namespace nimbus {
 
 namespace {
@@ -65,6 +70,19 @@ bool deserializeConfig(const uint8_t* data, size_t len, Config& out) {
   }
   out = parsed;
   return true;
+}
+
+size_t configText(const Config& c, char (&out)[kConfigTextMax]) {
+  uint8_t b[kConfigMaxBytes];
+  const size_t n = serializeConfig(c, b, sizeof b);
+  for (size_t i = 0; i < n; ++i) std::snprintf(out + 2 * i, 3, "%02x", b[i]);
+  return 2 * n;
+}
+
+bool configFromText(const char* text, Config& out) {
+  uint8_t b[kConfigMaxBytes];
+  const size_t n = std::strlen(text) / 2;
+  return n <= sizeof b && ota::decodeHex(text, b, n) && deserializeConfig(b, n, out);
 }
 
 }  // namespace nimbus

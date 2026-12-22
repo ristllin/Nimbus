@@ -391,6 +391,53 @@ static void test_binary_fetch_write_and_register() {
   TEST_ASSERT_EQUAL((int)FileKind::Doc, (int)r->kind);
 }
 
+static std::string slurp(const char* path) {
+  FILE* f = std::fopen(path, "rb");
+  TEST_ASSERT_NOT_NULL_MESSAGE(f, path);
+  std::string out;
+  char buf[4096];
+  size_t n;
+  while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) out.append(buf, n);
+  std::fclose(f);
+  return out;
+}
+
+// E2-FIX611: device.status told 2,212,495,360 bytes free for a card with 15.1 billion. The figures are whole on every
+// card size, and never below zero.
+static void test_status_figures_are_whole() {
+  using FS = FileStore;
+  const uint64_t GB = 1024ull * 1024 * 1024;
+  for (const uint64_t card : {1 * GB, 4 * GB, 5 * GB, 16 * GB, 64 * GB, 1024 * GB}) {
+    FS s;
+    FS::Limits lim;
+    lim.maxTotalBytes = FS::quotaForCard(card);
+    lim.maxFileBytes = card;
+    s.setLimits(lim);
+    std::string err;
+    FileEntry e;
+    e.project = "a";
+    for (const char* name : {"one", "two"}) {   // two files whose sum passes 32 bits where the card has the room
+      e.name = name;
+      e.bytes = (uint32_t)std::min<uint64_t>(3 * GB, lim.maxTotalBytes / 4);
+      TEST_ASSERT_TRUE_MESSAGE(s.add(e, err), err.c_str());
+    }
+    const uint64_t used = 2 * std::min<uint64_t>(3 * GB, lim.maxTotalBytes / 4);
+    TEST_ASSERT_EQUAL_UINT64(used, s.totalBytes());
+    TEST_ASSERT_EQUAL_UINT64(lim.maxTotalBytes - used, s.freeBytes());
+    lim.maxTotalBytes = used - 1;   // a smaller card in the slot than the index was made on
+    s.setLimits(lim);
+    TEST_ASSERT_EQUAL_UINT64(0, s.freeBytes());
+  }
+  // device.status takes them whole: the device's getter hands out 64 bits (a reference: the caller's too), from the
+  // store's own figure, and the text cuts neither.
+  const std::string dev = slurp("src/agent/files_subsystem.cpp"), status = slurp("src/main.cpp");
+  TEST_ASSERT_TRUE(dev.find("void stats(bool& present, uint32_t& count, uint64_t& bytes, uint64_t& freeBytes) {") !=
+                   std::string::npos);
+  TEST_ASSERT_TRUE(dev.find("freeBytes = g_store.freeBytes();") != std::string::npos);
+  TEST_ASSERT_TRUE(status.find("s += \",\\\"bytes\\\":\"; s += String(fb);") != std::string::npos);
+  TEST_ASSERT_TRUE(status.find("s += \",\\\"freeBytes\\\":\"; s += String(ffree);") != std::string::npos);
+}
+
 // CUM-7: SD quota = card - 512 MB reserve; cards < 1 GB are unsupported.
 static void test_sd_quota_and_supported_card() {
   using FS = nimbus::orch::FileStore;
@@ -662,6 +709,7 @@ static void test_a_page_counts_the_whole_filtered_listing() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_sd_quota_and_supported_card);
+  RUN_TEST(test_status_figures_are_whole);
   RUN_TEST(test_binary_fetch_write_and_register);
   RUN_TEST(test_owner_boundary_read_and_overwrite);
   RUN_TEST(test_index_owner_field_roundtrip_and_legacy_load);

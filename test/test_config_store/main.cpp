@@ -161,20 +161,9 @@ static void test_persist_stores_user_pick_not_forced_active() {
   TEST_ASSERT_EQUAL(int(ProfileId::Balanced), int(rebooted.resolve()));
 }
 
-// L1 persistence CONTRACT for F10 (the HIL test spec, host half of R_F10).
-//
-// The device split (src/sys/config_nvs.cpp) is: the operating MODE is a standalone
-// NVS int (saveMode -> setInt), while the sparse OVERRIDES ride the SD-backed Config
-// blob (saveConfig -> putBlob). So with NO SD, only the mode survives a reboot and
-// overrides are lost - the real F10 bug. That decision must be PINNED in code here
-// (portable, host-runnable now) rather than discovered on hardware:
-//   1. Mode is NOT encoded in the serialized Config blob (it is stored separately),
-//      so the blob's presence/absence is exactly what gates override persistence.
-//   2. Overrides ARE encoded in the blob (one record each), so losing the blob
-//      loses the overrides - nothing else carries them.
-// If a future fix moves overrides into NVS (or guarantees the SD blob), THIS test's
-// assumptions change and it must be revisited alongside the on-device xfail
-// (tests/hil/test_net.py::test_persist_across_reboot).
+// What the serialized Config carries: the profile and the overrides, one record each,
+// and never the operating MODE, a key of its own (src/sys/config_nvs.cpp). Where the
+// device keeps it, and that a restart keeps it, is test_config_persist's (F10).
 static void test_f10_persistence_contract_mode_separate_from_blob() {
   // The Config blob encodes profile + overrides ONLY - no mode byte. Two Configs
   // that differ solely by "which mode we're in" cannot differ, because Config has
@@ -202,10 +191,7 @@ static void test_f10_persistence_contract_mode_separate_from_blob() {
   TEST_ASSERT_TRUE(restored.hasOverride(Param::RingBrightness));
   TEST_ASSERT_EQUAL(99, restored.effective(Param::RingBrightness));
 
-  // The "no SD" reality, modeled at the contract level: with NO blob bytes, a fresh
-  // Config keeps only its defaults (no overrides survive) - exactly what the device
-  // sees when saveConfig()->putBlob no-ops. The mode int is orthogonal and would be
-  // restored from NVS by loadMode(), not from this blob.
+  // With no bytes a fresh Config keeps its defaults: no overrides.
   Config noBlob;  // simulates deserialize never running (blob absent)
   TEST_ASSERT_FALSE(noBlob.hasOverride(Param::RingBrightness));
 }

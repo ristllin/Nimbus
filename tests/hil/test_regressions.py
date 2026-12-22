@@ -74,17 +74,11 @@ def test_R_F9_wrong_pw_reason(device, net, secrets, require_secret):
     assert reason > 0, "no disconnect reason surfaced (F9: firmware went silent)"
 
 
-# ---- R_F10 - persistence with no SD (F10) - xfail until fixed ---------------
+# ---- R_F10 - persistence with no SD (F10) - LANDED (lane E2-FIX611) ---------
 @pytest.mark.net
-@pytest.mark.xfail(
-    strict=True,
-    reason="F10: overrides are SD-blob backed; with no SD only the NVS "
-    "mode int survives. XPASS when persistence is fixed.",
-)
 def test_R_F10_persist_no_sd(device, net, secrets, require_secret):
-    """F10 (on-device half): an override must survive a reboot. Expected to FAIL without
-    SD today. The host half (persistence CONTRACT) is the Unity test under
-    test/test_persist_contract/ - see README."""
+    """F10 (on-device half): an override must survive a reboot, with or without an SD card.
+    The host half is the Unity test test/test_config_persist, on the product store."""
     ip = lan_ip_or_skip(device, net, secrets, require_secret)
     st0 = net.get_json("/api/state", ip=ip, timeout=5.0)
     bright = tunable_param(st0)
@@ -115,7 +109,7 @@ def test_R_F10_persist_no_sd(device, net, secrets, require_secret):
     assert cur2 is not None, f"{bright['name']} param missing after reboot"
     assert int(cur2["value"]) == target and cur2["overridden"] is True, (
         f"override lost across reboot: value={cur2['value']} "
-        f"overridden={cur2['overridden']} (F10 - SD-backed blob not persisted)"
+        f"overridden={cur2['overridden']} (F10: the pinned value was not kept)"
     )
 
 

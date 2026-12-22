@@ -5,6 +5,7 @@
 
 #include "nimbus/mem_cap.h"              // utf8CapLen - a note cut on a character boundary
 #include "nimbus/orch/model_catalog.h"   // gptGeneration, mistralVisionByName: the one name rules
+#include "nimbus/orch/router_route.h"    // resolveRouterRoute
 
 // The photos of the head turn in flight (see turn_images.h). Pure logic plus one
 // single-task slot; the bytes belong to whoever filled the set (its release hook).
@@ -116,10 +117,9 @@ bool headTakesImages(const std::string& host, const std::string& model) {
   if (h == "openai") return openaiTakesImages(m);
   if (h == "mistral") return mistralVisionByName(m);
   if (h == "cumulo") {
-    const size_t slash = m.find('/');
-    if (slash == std::string::npos || slash == 0) return false;
-    const std::string up = m.substr(0, slash);
-    return up != "cumulo" && headTakesImages(up, m.substr(slash + 1));
+    // The one router rule: a bare id ("gpt-5.6", what a new device holds) is its default upstream's (E2-FIX611).
+    const RouterRoute r = resolveRouterRoute(m);
+    return r.upstream != "cumulo" && headTakesImages(r.upstream, r.model);
   }
   return false;   // zai, custom, unknown
 }

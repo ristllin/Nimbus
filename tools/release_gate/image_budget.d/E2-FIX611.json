@@ -1,0 +1,12 @@
+{
+  "lane": "E2-FIX611",
+  "allowance_bytes": 1300,
+  "static_dram_bytes": 8,
+  "why": "v6.1.0 fixes held for the release: the pinned parameter values in NVS (nimbus_pins), saved before they are staged (nimbus/param_stage.h), the card copy of older releases taken over once (that part is in SPI-card images only); the files store's free bytes whole; the reply check's and the photo descriptions' cost filed, a routed one under its upstream; a bare router name sees as its upstream does. The brief's figure was under 600 B for the first of these; the spend and router items were added to the lane later. Measured against the baseline of 87e1cd8b7, firmware.bin minus the docs pack: esp32s3 +1,217 B, esp32s3-cyd +865 B. Static DRAM: the staged params are held by param (12), not by the page's row (7).",
+  "envs": {
+    "esp32s3": 1300,
+    "esp32s3-e2": 1300,
+    "esp32s3-cyd": 900,
+    "esp32s3-cyd-e2": 900
+  }
+}

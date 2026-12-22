@@ -34,8 +34,13 @@ struct RouterRoute {
 // '/') keeps `defaultUpstream` and is sent as the model unchanged, so a bare id
 // like "gpt-4o" still routes to the openai upstream exactly as before. An empty
 // selector yields an empty model; callers gate on that (BadRequest / a default).
+inline constexpr char kRouterDefaultUpstream[] = "openai";
 RouterRoute resolveRouterRoute(const std::string& sel,
-                               const std::string& defaultUpstream = "openai");
+                               const std::string& defaultUpstream = kRouterDefaultUpstream);
+
+// The full name of a bare `model` the router runs at the upstream `sel` names ("anthropic/claude-sonnet-5" and
+// "claude-haiku-5-5": "anthropic/claude-haiku-5-5"), so it is priced and filed as that upstream's.
+std::string routerNameAt(const std::string& sel, const std::string& model);
 
 // A selector some upstream can run: a model part that is not empty and holds no
 // further '/' once the upstream is split off (CUM-530). The router lists ids such

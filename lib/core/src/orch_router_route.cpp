@@ -30,6 +30,10 @@ RouterRoute resolveRouterRoute(const std::string& sel, const std::string& defaul
   return r;
 }
 
+std::string routerNameAt(const std::string& sel, const std::string& model) {
+  return resolveRouterRoute(sel).upstream + "/" + model;
+}
+
 // resolveRouterRoute's split, read in place (no route is built, nothing is
 // allocated: the prompt's model line reads every Cumulo choice through this each
 // turn): the model is what follows the first '/' at an index > 0, else the whole

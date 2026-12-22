@@ -237,6 +237,11 @@ class FileStore {
   std::vector<std::string> projects() const;    // distinct project names, sorted
   size_t   count() const { return entries_.size(); }
   uint64_t totalBytes() const;
+  // What the quota leaves, whole: a card of 16 GB leaves more bytes than 32 bits count.
+  uint64_t freeBytes() const {
+    const uint64_t used = totalBytes();
+    return lim_.maxTotalBytes > used ? lim_.maxTotalBytes - used : 0;
+  }
   const Limits& limits() const { return lim_; }
   // W17: the device raises maxTotalBytes at mount from the real card size (half
   // the card, floored at the 512 MB default). Mount-time only by convention -

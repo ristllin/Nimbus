@@ -45,6 +45,7 @@
 #include <solide/audio.h>          // mic/speaker diagnostics (VU meter, beep, loopback)
 #include <math.h>                  // sqrtf/sinf for the audio diagnostics
 #include "nimbus/fault.h"
+#include "nimbus/param_stage.h"   // the params staged for the main task, stored first (E2-FIX611)
 #include "nimbus/signin_codes.h"   // CUM-45: one-time sign-in codes (token out of URLs)
 #include "nimbus/qr.h"             // CUM-51: server-rendered QR for the pairing card
 #include "nimbus/docs_pack.h"      // CUM-62: global search over the embedded docs pack
@@ -139,7 +140,7 @@
 #endif
 #include "web_prefs.h"   // lane J: the standing-rules routes                  // P2: /api/skills* dynamic-skill CRUD
 #include "errlog_routes.h"               // CUM-401: /api/errlog via the deferred-route registry
-#include "../agent/files_subsystem.h"      // E1: files::stats for /api/state
+#include "../agent/files_subsystem.h"      // E1: files::storageTruth for /api/state
 #include "../sys/card_recovery_spi.h"       // E2-Z57: the card recovery's counters for /api/state
 
 using nimbus::Param;
@@ -370,7 +371,7 @@ static void sendSaved(::AsyncWebServerRequest* r, const nimbus::sys::SaveScope& 
 // The subset the config page exposes as inputs; the rest stay profile-driven.
 // `kind` drives the input widget on the client ("num" | "bool" | "posture").
 struct ParamMeta { Param param; const char* kind; };
-static const ParamMeta kParams[] = {
+static constexpr ParamMeta kParams[] = {
   { Param::Posture,          "posture" },   // ring level (Dark/Calm/Full)
   { Param::RingBrightness,   "num"     },
   { Param::AttnHoldMs,       "num"     },   // how long a needs-you CTA holds (ms)
@@ -388,6 +389,7 @@ static constexpr int kParamMetaCount = sizeof(kParams) / sizeof(kParams[0]);
 // overrides - is staged here from the handler and applied in loopWeb() on the
 // main task, so the Config is only ever written from one task. This also gives
 // a clean write-then-apply order (stage -> loopWeb writes -> onChanged reads).
+// Each is STORED before it is staged, so the answer says whether it was saved.
 static portMUX_TYPE s_cfgMux = portMUX_INITIALIZER_UNLOCKED;
 
 static volatile bool    s_dirty     = false;  // any mutation -> fire onChanged
@@ -446,11 +448,9 @@ static volatile int     s_drainBright  = -1;   // battlab: per-run LED load; -1 
 static volatile int     s_drainTtl     = -1;   // battlab host dead-man seconds; -1 = default, 0 = off
 #endif
 
-// Pending per-curated-param override edits, staged by applyParam() on the
-// AsyncTCP task and drained in loopWeb() on the main task. Action per param:
-enum class PendOv : uint8_t { None = 0, Set, Clear };
-static volatile PendOv  s_pendOv[kParamMetaCount] = {};
-static volatile int32_t s_pendOvVal[kParamMetaCount] = {};
+// The param overrides the page and the assistant changed, stored (stagePins) and
+// waiting for loopWeb() on the main task. Under the config lock.
+static nimbus::ParamStage s_stage;
 
 // ---- config lock (see webui.h) ---------------------------------------------
 void lockConfig()   { portENTER_CRITICAL(&s_cfgMux); }
@@ -1267,61 +1267,51 @@ static void buildState(String& out) {
   serializeWhole(d, out);
 }
 
+// Store the overrides with `act` on every param in `params` (ParamStage bits), then stage
+// it for the main task. Any task (the page's AsyncTCP task, the assistant's turn). False:
+// the save did not land, so nothing changes, and the route's SaveScope answers 507.
+static bool stagePins(uint16_t params, nimbus::Staged act, int32_t v) {
+  return s_wc.config && s_stage.stage<ConfigLockGuard>(*s_wc.config, params, act, v, [](Config& next) {
+    if (s_wc.selector) next.setProfile(s_wc.selector->user());   // the owner's pick, as persistConfig stores it
+    return sys::savePins(next);
+  });
+}
+// Every param the page shows ("Revert to defaults").
+static constexpr uint16_t pageParams() {
+  uint16_t bits = 0;
+  for (const ParamMeta& m : kParams) bits |= nimbus::ParamStage::maskOf(m.param);
+  return bits;
+}
+static constexpr uint16_t kPageParams = pageParams();
+
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2   // E2-SET1: engine 2 stages params through the settings table
-// Stage a single-param override / clear (runs on the AsyncTCP task). The Config
-// is NOT touched here - the pending edit is drained onto the Config in loopWeb()
-// on the main task, so has_/val_ is only ever written from one core. Returns
-// true if the field matched a curated param (so the handler can mark it dirty).
+// Store and stage a single-param override / clear (runs on the AsyncTCP task). Returns
+// true if the field matched a curated param (so the handler can mark it dirty); whether
+// it was stored is the SaveScope's answer.
 static bool applyParam(const String& name, const String& value) {
   if (!s_wc.config) return false;
-  // Revert-to-defaults (owner 2026-07-18): stage a Clear on EVERY curated param;
-  // the main-task drain drops all overrides under the config lock and the
-  // s_dirty -> onChanged() path persists once. The active battery mode then
-  // runs on its pure reference preset.
-  if (name == "revert_overrides" && (value == "1" || value == "true")) {
-    for (int i = 0; i < kParamMetaCount; i++) s_pendOv[i] = PendOv::Clear;
+  const bool on = value == "1" || value == "true";
+  // Revert-to-defaults (owner 2026-07-18): a Clear on EVERY curated param, in one save.
+  // The active battery mode then runs on its pure reference preset.
+  if (name == "revert_overrides" && on) {
+    (void)stagePins(kPageParams, nimbus::Staged::Clear, 0);
     return true;
   }
-  bool touched = false;
-  for (int i = 0; i < kParamMetaCount; i++) {
-    Param p = kParams[i].param;
-    String pk = String("p_") + String((int)p);
-    String ck = String("clr_") + String((int)p);
-    if (name == pk) {
-      s_pendOvVal[i] = (int32_t)value.toInt();
-      s_pendOv[i]    = PendOv::Set;
-      touched = true;
-    } else if (name == ck && (value == "1" || value == "true")) {
-      s_pendOv[i] = PendOv::Clear;
-      touched = true;
-    }
+  for (const ParamMeta& m : kParams) {
+    const String n((int)m.param);
+    const bool set = name == String("p_") + n;
+    if (!set && !(on && name == String("clr_") + n)) continue;
+    (void)stagePins(nimbus::ParamStage::maskOf(m.param), set ? nimbus::Staged::Set : nimbus::Staged::Clear,
+                    (int32_t)value.toInt());
+    return true;
   }
-  return touched;
+  return false;
 }
 #endif
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // ---- lane E2-SET1: the settings table on the owner's page -------------------------------------------------------
 namespace os = nimbus::orch::settings;
-
-// The slot of a curated param (kParams), -1 for one the page does not show.
-static int paramSlot(int param) {
-  for (int i = 0; i < kParamMetaCount; i++)
-    if ((int)kParams[i].param == param) return i;
-  return -1;
-}
-
-// Stage a param's override (or its clear) for the main task, under the config lock (any task may call it: the page's
-// AsyncTCP task or the assistant's turn).
-static bool stageParam(int param, bool clear, int32_t v) {
-  const int slot = paramSlot(param);
-  if (slot < 0) return false;
-  lockConfig();
-  s_pendOvVal[slot] = v;
-  s_pendOv[slot] = clear ? PendOv::Clear : PendOv::Set;
-  unlockConfig();
-  return true;
-}
 
 // The page's words for a value the table does not read (owner-facing; the e2 settings keep their own sentences).
 static String webFault(const os::Row& r, const std::string& key, os::Fault f) {
@@ -5184,38 +5174,12 @@ void loopWeb() {
   }
 #endif
 
-  // Drain staged single-param overrides onto the Config on THIS (main) task,
-  // under the lock so buildState() on the AsyncTCP task can't observe a torn
-  // has_/val_ pair. This must run before onChanged() so applyConfig() (which
-  // re-reads the Config) sees the new values in the same loopWeb() pass - the
-  // stale-read window the old inline path had is gone.
-  if (s_wc.config) {
-    for (int i = 0; i < kParamMetaCount; i++) {
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-      if (s_pendOv[i] == PendOv::None) continue;
-      // E2-SET1: taken under the lock the stagers write it under (the page and the assistant's turn): a value staged
-      // between the read and the reset is never lost.
-      lockConfig();
-      const PendOv act = s_pendOv[i];
-      s_pendOv[i] = PendOv::None;
-      if (act == PendOv::Set)
-        s_wc.config->setOverride(kParams[i].param, s_pendOvVal[i]);
-      else if (act == PendOv::Clear)
-        s_wc.config->clearOverride(kParams[i].param);
-      unlockConfig();
-#else
-      const PendOv act = s_pendOv[i];
-      if (act == PendOv::None) continue;
-      s_pendOv[i] = PendOv::None;
-      lockConfig();
-      if (act == PendOv::Set)
-        s_wc.config->setOverride(kParams[i].param, s_pendOvVal[i]);
-      else  // PendOv::Clear
-        s_wc.config->clearOverride(kParams[i].param);
-      unlockConfig();
-#endif
-    }
-  }
+  // Drain staged param overrides onto the Config on THIS (main) task, under the
+  // lock so buildState() on the AsyncTCP task can't observe a torn has_/val_ pair
+  // and a value staged meanwhile is never lost. This must run before onChanged()
+  // so applyConfig() (which re-reads the Config) sees the new values in the same
+  // loopWeb() pass - the stale-read window the old inline path had is gone.
+  if (s_wc.config) s_stage.drain<ConfigLockGuard>(*s_wc.config);
 
   if (s_dirty) {
     s_dirty = false;
@@ -5248,11 +5212,15 @@ static bool stageMainSetting(os::Id id, const std::string& key, int32_t v) {
       s_haveProf = true;
       unlockConfig();
       break;
-    case os::Id::Param:      if (!stageParam(std::atoi(key.c_str() + 2), false, v)) return false; break;
-    case os::Id::ParamClear: if (!stageParam(std::atoi(key.c_str() + 4), true, 0)) return false; break;
-    case os::Id::RevertOverrides:
-      for (int i = 0; i < kParamMetaCount; i++) (void)stageParam((int)kParams[i].param, true, 0);
+    case os::Id::Param:   // p_<n>, clr_<n>: the table names only the params the page shows (kParams)
+    case os::Id::ParamClear:
+    case os::Id::RevertOverrides: {
+      const uint16_t which = id == os::Id::RevertOverrides
+                                 ? kPageParams
+                                 : ParamStage::maskOf(Param(std::atoi(key.c_str() + (id == os::Id::Param ? 2 : 4))));
+      if (!stagePins(which, id == os::Id::Param ? Staged::Set : Staged::Clear, v)) return false;
       break;
+    }
     case os::Id::ClockSync:  agent::loops::stageWebMutation("{\"action\":\"sntp\"}"); return true;
     case os::Id::ScrFlip:    s_flipPending = true; return true;
     case os::Id::SaverMin:   s_saverPending = true; return true;
@@ -5260,7 +5228,7 @@ static bool stageMainSetting(os::Id id, const std::string& key, int32_t v) {
     case os::Id::Theme:      s_ringRefresh = true; return true;
     default:                 return false;
   }
-  s_dirty = true;   // persisted by the main task's onChanged
+  s_dirty = true;   // applied by the main task's onChanged
   return true;
 }
 
@@ -5275,14 +5243,11 @@ static bool mainSettingValue(os::Id id, const std::string& key, int32_t& out, bo
     unlockConfig();
     return true;
   }
-  const int param = std::atoi(key.c_str() + 2);
-  const int slot = paramSlot(param);
-  if (id != os::Id::Param || !s_wc.config || slot < 0) return false;
-  lockConfig();
-  const bool known =
-      os::paramValue(*s_wc.config, param, (os::Staged)s_pendOv[slot], s_pendOvVal[slot], inForce, out);
-  unlockConfig();
-  return known;
+  if (id != os::Id::Param || !s_wc.config) return false;
+  if (!inForce && !sys::pinsStored()) return false;   // in force and not stored: a write is tried, never "unchanged"
+  const int param = std::atoi(key.c_str() + 2);   // a p_<n> row's: always a param
+  ConfigLockGuard lk;
+  return os::paramValue(*s_wc.config, param, s_stage.act(Param(param)), s_stage.value(Param(param)), inForce, out);
 }
 }  // namespace nimbus::net
 

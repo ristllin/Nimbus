@@ -57,6 +57,8 @@ earlier engine (v5.2.x) follows.
   - **OpenAI, and most Mistral models:** up to a new setting, "Earlier photos sent as images" (2 to 6, normally 6),
     under Tool use. Beyond it, the oldest photo becomes a one-line description at your next message.
   - **Cumulo router, and a few Mistral models:** at most 4, as before. An album of ten leaves no room for earlier ones.
+    On the router's standard model, which a new device uses until you choose one, photos went out as descriptions, each
+    a paid request; they now go as images.
   - **Z.ai and custom endpoints:** every photo is a one-line description.
   - If a provider refuses a request with photos, the device sends it once more with descriptions instead. If that
     works and your message had one new photo, that photo stays a description. If it had several, they are tried as
@@ -68,9 +70,11 @@ earlier engine (v5.2.x) follows.
   - **Monthly spend warning:** it stops nothing. It replaces the built-in warning at 80% of the ceiling, so set it below
     the ceiling.
   - **This month:** a graph of the month's spend against your monthly warning and ceiling, like a phone's data screen.
-    The line leaves out some costs the caps do count (voice, generated images, photo descriptions, memory search), so
-    it can end below the total shown above it. The caps follow the total.
+    The line leaves out some costs the caps do count (voice, generated images, memory search), so it can end below the
+    total shown above it. The caps follow the total.
   - The assistant can set a warning, or a new or lower cap, when you ask in a typed message.
+  - Two small costs now count too: photo descriptions, and the device's own check of a reply (a Claude model with an
+    Anthropic key, well under 0.001 USD each). v6.0.x left both out of every total.
 - **More settings from the chat.** The assistant can change any setting of the web page that is not held back for
   safety. Ask it for the list, or for one setting's value. A group, a member or a guest changes nothing, and a setting
   it does not know is refused. There are four classes (the full table is docs/settings-classes.md):
@@ -91,6 +95,9 @@ earlier engine (v5.2.x) follows.
 - **The web page says why it refuses a value.** For the settings the assistant can also change, a value that does not
   fit is now refused with the reason. Before, the page changed it silently, as the battery voltage and capacity
   fields still do.
+- **Fixed: values that did not last.** On the Freenove boards, and on any board without a memory card, the adjusted
+  ring, screen and alert values (LED brightness, status refresh, how long a "needs you" light stays on, and the like)
+  went back to normal after a restart. They are now kept, and you are told if one cannot be saved.
 - **Fixed: ring brightness.** Asking the assistant for a ring brightness now changes it. Before, it changed a value the
   ring did not use.
 - **Little room left for updates.** On the Freenove boards the new image leaves about 165,800 B free of the

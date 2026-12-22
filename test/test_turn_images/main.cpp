@@ -10,6 +10,9 @@
 #include "nimbus/harness/http.h"
 #include "nimbus/orch/caps.h"            // kImageRowMaxChars - the history's photo row
 #include "nimbus/orch/model_catalog.h"   // mistralVisionByName, classifyModel: the one Mistral vision rule
+#include "nimbus/orch/model_choices.h"
+#include "nimbus/orch/model_defaults.h"
+#include "nimbus/orch/router_route.h"
 #include "nimbus/orch/turn_images.h"
 
 // R1 (photos to the head as images): the portable pieces under every head renderer.
@@ -155,6 +158,28 @@ static void test_head_takes_images_table() {
   };
   for (const Row& r : rows)
     TEST_ASSERT_EQUAL_MESSAGE(r.yes, headTakesImages(r.host, r.model), (std::string(r.host) + "/" + r.model).c_str());
+}
+
+// E2-FIX611: a new device holds the router's default as a bare name ("gpt-5.6"), and every photo went out as a text
+// description. Every model the device offers for the router and its role defaults, bare and with its upstream in front:
+// the answer is the upstream's own.
+static void test_a_router_name_sees_as_its_upstream_does() {
+  std::vector<std::string> ids = choiceItems(staticModelChoices("cumulo"));
+  for (const RoleDefault& r : kRoleDefaults)
+    if (!std::strcmp(r.slot, "cumulo")) ids.push_back(r.fallback);
+  TEST_ASSERT_TRUE(ids.size() >= 7);
+  for (const char* up : {"openai", "anthropic", "mistral", "zai"})   // what the router's list adds, always "<up>/<id>"
+    for (const std::string& id : choiceItems(staticModelChoices(up))) ids.push_back(std::string(up) + "/" + id);
+  for (const std::string& id : ids) {
+    const RouterRoute r = resolveRouterRoute(id);
+    const bool sees = headTakesImages(r.upstream, r.model);
+    TEST_ASSERT_EQUAL_MESSAGE(sees, headTakesImages("cumulo", id), id.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(sees, headTakesImages("cumulo", r.upstream + "/" + r.model), id.c_str());
+  }
+  for (const char* bare : {"gpt-5.6", "gpt-5.6-terra", "gpt-5.6-luna", "GPT-5.6"})
+    TEST_ASSERT_TRUE_MESSAGE(headTakesImages("cumulo", bare), bare);
+  for (const char* no : {"", "cumulo/gpt-5.6", "claude-haiku-5-5", "mistral-large-latest", "gpt-image-2", "/gpt-5.6"})
+    TEST_ASSERT_FALSE_MESSAGE(headTakesImages("cumulo", no), no);
 }
 
 static void test_formats() {
@@ -664,6 +689,7 @@ int main(int, char**) {
   RUN_TEST(test_large_photo_in_transport_slices);
   RUN_TEST(test_plain_body_slices_read_back_exactly);
   RUN_TEST(test_head_takes_images_table);
+  RUN_TEST(test_a_router_name_sees_as_its_upstream_does);
   RUN_TEST(test_the_providers_list_decides_image_input);
   RUN_TEST(test_the_set_holds_its_refs);
   RUN_TEST(test_no_list_at_all_keeps_the_name_rule);

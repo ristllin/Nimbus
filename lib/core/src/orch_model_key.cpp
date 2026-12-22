@@ -2,6 +2,8 @@
 
 #include <cstring>
 
+#include "nimbus/orch/router_route.h"   // kRouterDefaultUpstream
+
 namespace nimbus {
 namespace orch {
 
@@ -168,7 +170,7 @@ size_t cumuloKey(const char* configured, const char* served, char* out) {
     const char* up = s.up ? s.up : inferUpstream(s.bare);
     return joinUpstream(up, s.up ? s.upLen : std::strlen(up), ns, out);
   }
-  return joinUpstream(c.up ? c.up : "openai", c.up ? c.upLen : 6, nc, out);
+  return joinUpstream(c.up ? c.up : kRouterDefaultUpstream, c.up ? c.upLen : sizeof(kRouterDefaultUpstream) - 1, nc, out);
 }
 
 }  // namespace

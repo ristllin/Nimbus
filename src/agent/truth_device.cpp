@@ -11,6 +11,7 @@
 #include "store.h"           // the Anthropic key
 #include "transport_tls.h"   // agent::deviceTransport(): the one TLS slot
 #include "nimbus/orch/head_switch.h"    // parkPause, pauseHolds - the probe's provider hold (E2-Z15 item 9)
+#include "nimbus/orch/seam_meter.h"     // answerUsage - what the probe cost
 #include "nimbus/orch/spend_ceiling.h"  // paidCallAllowed - the spend ceiling (E2-Z15 item 9)
 #include "nimbus/harness/turn_memory.h"  // PsramFirstScope (E2-Z17 B6)
 
@@ -69,6 +70,11 @@ truth::ProbeResult send(const truth::ProbeRequest& r) {
   truth::ProbeResult out;
   out.ms = millis() - t0;   // the check bounds it at 8 s
   out.verdict = sent ? truth::parseResponse(resp.status, resp.body) : truth::Verdict::Error;
+  // E2-FIX611: a paid request beside the turn's own: filed once, under its own tag, and counted by the limits. On the
+  // turn's task (tg_poll), as a sub-agent's is, with no lock held here; an answer with no usage files nothing.
+  if (sent && resp.status == 200)
+    store::recordSideSpend(nimbus::orch::requestSpend("anthropic", r.model.c_str(), nimbus::orch::answerUsage(resp.body.c_str())),
+                           "check");
   // A probe with no answer is logged by the transport's own exchange line (fail=...).
   return out;
 }

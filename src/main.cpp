@@ -2843,8 +2843,9 @@ static void lowBatteryPing() {
   agent::notice::toOwner(msg, agent::orchestrator::firstAllowedChat, /*block=*/false);
 }
 
-// Persist the current Config + Mode to NVS/SD. Best-effort: returns void, the
-// glue never blocks the UI on a missing SD card / closed NVS namespace.
+// Persist the current Config + Mode to NVS. Returns void: a write that did not land is
+// logged by name and told to the owner (sys::notePersist); a change from the web page or
+// the assistant was already stored before it was answered (webui.cpp stagePins).
 //
 // The persisted profile byte must always be the USER's pick (g_selector.user()),
 // never the transient forced/VBUS profile that a battery T1 event or an auto-Desk
@@ -3293,12 +3294,12 @@ nimbus::orch::ToolResult deviceStatus(ArduinoJson::JsonObjectConst, const nimbus
   s += ",\"fsTotal\":"; s += (uint32_t)LittleFS.totalBytes();
   s += ",\"fsUsed\":";  s += (uint32_t)LittleFS.usedBytes();
   {
-    bool fp; uint32_t fc; uint64_t fb; uint32_t ffree;
+    bool fp; uint32_t fc; uint64_t fb, ffree;
     agent::files::stats(fp, fc, fb, ffree);
     s += ",\"files\":{\"present\":"; s += fp ? "true" : "false";
     s += ",\"count\":"; s += fc;
-    s += ",\"bytes\":"; s += (uint32_t)fb;
-    s += ",\"freeBytes\":"; s += ffree; s += "}";
+    s += ",\"bytes\":"; s += String(fb);
+    s += ",\"freeBytes\":"; s += String(ffree); s += "}";
   }
   // Memory tiers as NUMBERS (count vs effective cap - the cap depends
   // on the storage tier, so the configured knob alone misleads).
@@ -4071,8 +4072,8 @@ void setup() {
     g_lowBattGate = nimbus::power::AlertGate(rtc ? s_rtcLowBattPingEp : stored);
   }
 
-  // Boot-load persisted state before configuring anything. A fresh device (no
-  // blob / no SD) leaves g_cfg at its defaults; loadMode falls back to Notifier.
+  // Boot-load persisted state before configuring anything. A fresh device leaves
+  // g_cfg at its defaults; loadMode falls back to Notifier.
   sys::loadConfig(g_cfg);
   const sys::Mode m = sys::loadMode(sys::Mode::Notifier);
   g_menu.setMode(m == sys::Mode::Orchestrator ? Mode::Orchestrator : Mode::Notifier);
@@ -6164,6 +6165,7 @@ static void factoryResetPreserveIdentity() {
       if (strPresent[i]) nvs_set_str(h, nimbus::config::kIdentityStrKeys[i], strv[i]);
     if (flipPresent) nvs_set_i32(h, nimbus::config::kIdentityIntKeyTftFlip, flip);
     nvs_set_i32(h, kModeKey, nimbus::orch::kFactoryResetSeedMode);   // CUM-230: land in setup
+    nvs_set_str(h, sys::kPinsKey, sys::kNoPins);   // E2-FIX611: an old card copy of the pinned values stays out
     nvs_commit(h);
     nvs_close(h);
   }
@@ -6369,6 +6371,9 @@ void loop() {
 #endif  // feed the F12 watchdog every iteration
   LOOP_AT();
   otaupd::tick();        // OTA: mark-valid once healthy + check/auto-install cadence
+  // E2-FIX611: pinned values refused in setup() (an old card copy), before the first eviction pass (in tick()): once more.
+  static bool s_pinsRetried = false;
+  if (!s_pinsRetried && (s_pinsRetried = true) && !sys::pinsStored()) persistConfig();
   LOOP_AT();
   otaLoopUx();           // OTA install panel/ring UX (no-op unless installing)
 #if !defined(NIMBUS_TEST) && !defined(NIMBUS_NOTIFIER_DEBUG)

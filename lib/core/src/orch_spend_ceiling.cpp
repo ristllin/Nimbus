@@ -459,14 +459,20 @@ void notePendingUsage(const char* host, const char* configuredModel, const Token
 
 void installSeamMeter(SeamSpendSink sink) { g_seamSink.store(sink); }
 
-void meterSeamUsage(SpendSeam seam, const char* provider, const char* model, const TokenUsage& u) {
-  if (!provider || !*provider) return;
-  if (u.empty() && !u.cacheReadTokens && !u.cacheWriteTokens) return;
-  NIMBUS_GATE_COUNT(g_meterReports, seam);
+TurnSpend requestSpend(const char* provider, const char* model, const TokenUsage& u) {
+  TurnSpend ts;
+  if (u.empty() && !u.cacheReadTokens && !u.cacheWriteTokens) return ts;
   TokenUsage billed = u;
   if (!billed.responses) billed.responses = 1;   // an answered request billed once
-  TurnSpend ts;
   ts.add(provider, model ? model : "", billed);
+  return ts;
+}
+
+void meterSeamUsage(SpendSeam seam, const char* provider, const char* model, const TokenUsage& u) {
+  if (!provider || !*provider) return;
+  const TurnSpend ts = requestSpend(provider, model, u);
+  if (ts.empty()) return;
+  NIMBUS_GATE_COUNT(g_meterReports, seam);
   const SeamSpendSink sink = g_seamSink.load();
   if (sink) sink(seam, provider, ts, 0);
 }

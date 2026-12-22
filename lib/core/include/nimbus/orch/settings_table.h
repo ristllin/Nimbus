@@ -22,9 +22,7 @@
 #include <cstdint>
 #include <string>
 
-namespace nimbus {
-class Config;
-}
+#include "nimbus/param_stage.h"   // Staged
 
 namespace nimbus {
 namespace orch {
@@ -186,8 +184,8 @@ struct Writer {
   // The value in force as a read shows it (a param's effective value); null: get.
   bool (*shown)(Id id, const std::string& key, Value& out) = nullptr;
 };
-// A main-task edit staged and not yet drained (the web surface's s_pendOv, drained by loopWeb): the order of PendOv.
-enum class Staged : uint8_t { None = 0, Set, Clear };
+// A main-task edit staged and not yet drained (the web surface's ParamStage, drained by loopWeb).
+using Staged = nimbus::Staged;
 // A Tune param's value as the next drain leaves it: a staged Set is its pin, a staged Clear none; else its override when
 // the owner pinned one (false when none, so pressing Set with the battery mode's own value still pins it, as the page
 // always did). With `inForce` the effective value (a read). So a later key of one action (or a page post before the
