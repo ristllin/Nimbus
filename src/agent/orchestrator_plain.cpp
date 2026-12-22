@@ -1223,6 +1223,18 @@ namespace {
 void recordSentLine(const std::string& chat, const std::string& line, bool outside, const char* tag) {
   recordNotice(String(chat.c_str()), String(line.c_str()), tag, outside);
 }
+// Lane E2-SML2: the history row of a message the schedule sent outside any turn, once per note: a restart between its
+// send and its append asks again, and the row is found by the note's id. The transcript's note is the sink's append.
+void recordFireRow(const std::string& chat, const std::string& words, const std::string& id) {
+  const String chatId(chat.c_str());
+  if (noAccess(chatId)) return;
+  {
+    PsramFirstScope psram;
+    if (plain::fireRowThere(noticeRows(chat), id)) return;
+  }
+  memory::captureMessage(chatId.c_str(), "assistant", nimbus::orch::MsgKind::Message, String(words.c_str()), "",
+                         String(plain::fireRowTags(id).c_str()));
+}
 // Lane E2-FIX610: the chat's stored rows show the line of a pause of this kind of the last hour (a restart, or another
 // chat's turn, emptied the binding's breaker since).
 bool pauseToldBefore(const std::string& chat, const char* tag) {
@@ -1233,6 +1245,7 @@ bool pauseToldBefore(const std::string& chat, const char* tag) {
 void channelDeps(plain::ChatBindingDeps& d) {
   d.sendPart = sendOnePart;
   d.recordLine = recordSentLine;
+  d.recordFire = recordFireRow;
   d.pauseTold = pauseToldBefore;
 }
 
@@ -3219,10 +3232,11 @@ JobEngine::Deps buildJobDeps() {
     bool queued = false;
     // notice-route: device line: recorded below (recordNotice), once the reply queue took it
     if (!deliver(String(chatId.c_str()), body, /*system=*/true, &queued)) return;   // screened out: never captured
-    memory::captureMessage(chatId.c_str(), "tool", nimbus::orch::MsgKind::Message, body, "", agent::kJobDeliveryTag);
-    // E2-NTC1: and in the person's conversation, fenced (a job's line may carry a sub-agent's words); tg_poll (the
-    // job pump runs in orchTick, the poll task's tick).
+    // E2-NTC1: in the person's conversation, fenced (a job's line may carry a sub-agent's words); tg_poll (the job
+    // pump runs in orchTick, the poll task's tick). E2-SML2: that notice's row is the history's one copy (the page
+    // draws every message row, so a second one showed the line twice); a line the queue refused keeps the job's row.
     if (queued) recordNotice(String(chatId.c_str()), body, "", true);
+    else memory::captureMessage(chatId.c_str(), "tool", nimbus::orch::MsgKind::Message, body, "", agent::kJobDeliveryTag);
   };
   // G40: engine 1's ring, panel and sound wiring (orchestrator_e1.cpp buildJobDeps): each job's state as an
   // attention event in its provider's colour (sound_fx plays done, error and needs-you from it), the spawn cue.

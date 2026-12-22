@@ -95,6 +95,10 @@ struct ChatBindingDeps {
   // the device records it in the conversation (outside: it still quotes a result from outside, a failed write's receipt;
   // tag: the row's own tag, "" for none). Null: nothing recorded. The model's reply never comes here (the turn stores it).
   void (*recordLine)(const std::string& chatId, const std::string& line, bool outside, const char* tag) = nullptr;
+  // Lane E2-SML2: a message the schedule sent to this chat outside any turn (a routine's note, a reminder as text, its
+  // stop line), as it left: its history row, written once per note `id` (notices.h fireRowTags; a restart may ask
+  // again). The transcript has its own routine note, so the row is no notice. Null: no rows are kept.
+  void (*recordFire)(const std::string& chatId, const std::string& words, const std::string& id) = nullptr;
   // Lane E2-FIX610: this chat was told of a pause of this kind within the last hour (a row with the own tag `tag`,
   // noticePauseTag). Asked for a binding's first pause only: a restart empties the breaker, never what the person read.
   // Null: not known, so it is told.
@@ -940,6 +944,7 @@ class ChatBinding {
       return appendOwnerNote(*engine_, note, at);
     };
     s.recheck = d_.heldRecheck;   // E2-Z17 G102: a long-held routine note's staleness check (null: as stored)
+    if (d_.recordFire) s.shown = [this](const HeldNote& n, bool fresh) { fireShown(n, fresh); };
     return s;
   }
 
@@ -1066,6 +1071,14 @@ class ChatBinding {
   }
 
  private:
+  // Lane E2-SML2: the row of a scheduled message: the text under the owner's output rules (none when the outbound
+  // screen withheld it in this run) and the stop line, the words the person got.
+  void fireShown(const HeldNote& n, bool fresh) const {
+    std::string words;
+    if (!n.text.empty() && !(fresh && withheld_)) words = d_.replyFilter ? d_.replyFilter(cfg_.chatId, n.text) : n.text;
+    if (!n.stop.empty()) words += (words.empty() ? "" : "\n") + stopLine(n.stop);
+    if (!words.empty()) d_.recordFire(cfg_.chatId, words, n.id);
+  }
   // G60: this chat's person from the host's tenant table; the chat id stays the binding's own.
   void refreshWho() {
     if (!d_.principalFor) return;

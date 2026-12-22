@@ -11,6 +11,7 @@
 #include <set>
 #include <utility>
 
+#include "nimbus/harness/plain/notices.h"   // kFireRowTag
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/mem_cap.h"   // utf8CapLen - a brief row cut on a character boundary
@@ -276,6 +277,14 @@ static bool clearBoundary(const orch::EpisodicMessage& m, const std::string& cle
   return !clearedThru.empty() && m.id == clearedThru;
 }
 
+// A row a sub-agent's brief may hold: a person's or the assistant's words. E2-NTC1: a device notice's row (ev:ntc) is no
+// one's words and may carry outside text unfenced: never in a brief. E2-SML2: nor a scheduled message's row (fire:<id>):
+// the brief is what it was before such rows were kept.
+static bool briefRow(const orch::EpisodicMessage& m) {
+  if ((m.role != "user" && m.role != "assistant") || isJobDelivery(m.tags) || m.text.empty()) return false;
+  return ("," + m.tags + ",").find(",ev:ntc,") == std::string::npos && m.tags.rfind(kFireRowTag, 0) != 0;
+}
+
 std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, size_t maxRows, size_t capBytes,
                          const std::string& clearedThru) {
   constexpr size_t kRowMax = 300;   // engine 1's preview row
@@ -284,10 +293,7 @@ std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, 
   for (const orch::EpisodicMessage& m : newestFirst) {
     if (lines.size() >= maxRows) break;
     if (clearBoundary(m, clearedThru)) break;
-    // E2-NTC1: a device notice's row (ev:ntc) is no one's words and may carry outside text unfenced: never in a brief.
-    if ((m.role != "user" && m.role != "assistant") || isJobDelivery(m.tags) || m.text.empty() ||
-        ("," + m.tags + ",").find(",ev:ntc,") != std::string::npos)
-      continue;
+    if (!briefRow(m)) continue;
     std::string text = m.text.substr(0, (size_t)nimbus::utf8CapLen(m.text.data(), (int)m.text.size(), (int)kRowMax));
     for (char& c : text)
       if (c == '\n' || c == '\r') c = ' ';

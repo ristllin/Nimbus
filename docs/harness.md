@@ -1125,6 +1125,12 @@ device binds it in `src/agent/schedule_device.cpp`, nimbusd in `hosted_loops.h`
 - **A reminder's fire makes no model call.** Its stored text goes to the owner byte for byte
   through the routine delivery (`deliverHeld`), never held for quiet hours, and his transcript
   gets the routine note. A reminder keeps its wall-clock time across a restart and the clock sync.
+- **Shown once in the chat's history (lane E2-SML2).** A routine's note, a note held for quiet hours, a
+  reminder sent as text and a stop line are also kept as one history row of their chat (`OwnerSink::shown`,
+  tag `fire:<note id>`): the web page draws history rows only, so without it nobody saw them there. The row is
+  written after the send and before the append, and again only if a restart came before it (found by its
+  id). The assistant never reads it: his transcript has the routine note, and the row is no notice, is not
+  imported and is left out of a sub-agent's brief.
 - **A routine's fire** runs through `runRoutine` with its definition from both files and its state
   at `/mem/routines/<id>.state` (temp and rename; a cut leaves the old file or a whole temp). A fire
   that read outside content marks its output in `outsideAt`, and the next fire opens tainted while

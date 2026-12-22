@@ -211,6 +211,10 @@ struct OwnerSink {
   std::string chatId;    // where its messages go
   DeliverFn deliver;
   std::function<Status(const std::string& note, uint64_t at)> append;
+  // Lane E2-SML2: the chat's history row of a note that went (the web page draws rows and nothing else), asked before
+  // the append and again after a restart that came between the two; the sink writes it once, found by the note's id.
+  // `fresh`: this run sent it. Null: the sink's own send recorded it (the device's bareSink), or no rows are kept.
+  std::function<void(const HeldNote& n, bool fresh)> shown;
   // E2-Z17 (G102, ruling 130 item 14): engine 1's staleness check of a note held kHeldRecheckAfterS or longer,
   // asked before it is sent: Drop (the answer was empty), Rewrite (`text` is sent in its place), or AsStored
   // (no check could run: no key, a limit, a held provider; the note goes as it was stored). Null: as stored.
@@ -306,6 +310,8 @@ Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& i
 // text whole inside the outside-content fence (jobs.h fenceOutsideContent; lane RB-RL), so it taints
 // the owner's next turn (plain/rails.h itemOutside).
 std::string heldNoteText(const HeldNote& n, int16_t tzMinutes, uint16_t dayStartMin);
+// A note's stop slug (HeldNote::stop) in the person's words: "Stopped partway (this is a big job)."
+std::string stopLine(const std::string& slug);
 
 // The owner engine's side, registered once at boot in HookSlot::Routines: bootResume loads the
 // outbox; idleStep (one unit a step) drops an expired or already delivered note, finishes the

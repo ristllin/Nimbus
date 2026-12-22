@@ -58,6 +58,13 @@ struct NoticeRow {
 // conversation is owed is ChatBinding::owes (the log's delivered set and what RAM shows).
 std::vector<NoticeRow> noticesToReplay(const std::vector<nimbus::orch::EpisodicMessage>& newestFirst);
 
+// Lane E2-SML2: the history row of a message the schedule sent outside any turn ("fire:<note id>,e2"). It is no notice:
+// the transcript holds the routine note, so it is never replayed, never imported and never in a sub-agent's brief.
+inline constexpr char kFireRowTag[] = "fire:";
+inline std::string fireRowTags(const std::string& id) { return kFireRowTag + id + ",e2"; }
+// Is the row of note `id` among `rows` (written before a restart, or before a failed append)?
+bool fireRowThere(const std::vector<nimbus::orch::EpisodicMessage>& rows, const std::string& id);
+
 // Is there a notice row with the own tag `tag` sent less than `withinS` seconds before `now` (epoch s; 0, or a row with
 // no exact time or a later one, the clock being unset or set back: no)?
 bool noticeSentWithin(const std::vector<nimbus::orch::EpisodicMessage>& rows, const char* tag, uint64_t now, uint32_t withinS);

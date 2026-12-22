@@ -24,12 +24,14 @@
 #include <vector>
 
 #include "../support/scripted_provider/scripted_provider.h"
+#include "nimbus/harness/plain/agents.h"   // briefContext
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/schedule_binding.h"
 #include "nimbus/harness/schedule_fire.h"
 #include "nimbus/orch/schedule_tool.h"
 #include "nimbus/orch/tx/capped_card.h"
 #include "nimbus/orch/tx/card_files.h"
+#include "nimbus/orch/tx/old_engine.h"   // dayRowOf, rowIdString
 #include "nimbus/orch/unattended_policy.h"
 
 namespace plain = agent::plain;
@@ -179,7 +181,7 @@ struct Device {
     plain::ChatBindingConfig c;
     c.provider = "anthropic";   // E2-R8a: the head slot has no default
     c.host = "api.anthropic.com";
-    c.chatKey = "web";
+    c.chatKey = chat;
     c.model = "claude-sonnet-5-5";
     c.summarizerModel = "claude-haiku-5-5";
     plain::ChatBindingDeps d;
@@ -192,6 +194,7 @@ struct Device {
       return true;
     };
     d.key = [] { return std::string("sk-fake-schedule-binding"); };
+    if (moreDeps) moreDeps(d);
     binding.reset(new plain::ChatBinding(c, d));
     TEST_ASSERT_TRUE(binding->boot().ok());
   }
@@ -254,16 +257,18 @@ struct Device {
     chatTurns = true;
   }
   orch::FireOutcome fire(const std::string& id, bool withOutbox = true) {
-    return sch::fire(host, orch::LoopFireRequest{id, std::string(), "web", std::string()}, fireBinding(withOutbox),
+    return sch::fire(host, orch::LoopFireRequest{id, std::string(), chat, std::string()}, fireBinding(withOutbox),
                      platform.nowEpoch());
   }
   std::string transcript() const {
     std::string all;
     for (const auto& kv : card.files)
-      if (kv.first.rfind("/mem/tx/web/", 0) == 0) all += kv.second;
+      if (kv.first.rfind("/mem/tx/" + chat + "/", 0) == 0) all += kv.second;
     return all;
   }
 
+  std::string chat = "web";                                // the chat every fire goes to (set before boot)
+  std::function<void(plain::ChatBindingDeps&)> moreDeps;   // a test's own deps
   Card card;
   tx::CardTxFiles files;
   tx::CardTxFiles routineFiles;
@@ -1134,6 +1139,8 @@ void test_wakeup_hops_match_engine_1_and_restart_after_the_owner_writes() {
   TEST_ASSERT_EQUAL(1, fireLast());
 }
 
+#include "shown_once_tests.h"   // lane E2-SML2: every message nobody asked for is shown once in its chat
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
@@ -1160,5 +1167,9 @@ int main(int, char**) {
   RUN_TEST(test_item6_a_whitespace_answer_never_blanks_the_note);
   RUN_TEST(test_item7_a_refused_or_cut_recheck_keeps_the_note);
   RUN_TEST(test_item8_the_recheck_sees_when_the_note_was_noticed);
+  RUN_TEST(test_sml2_every_message_nobody_asked_for_is_shown_once_in_every_chat);
+  RUN_TEST(test_sml2_a_restart_between_the_send_and_the_append_shows_the_note_once);
+  RUN_TEST(test_sml2_the_row_is_the_text_as_it_left_and_reaches_no_model);
+  RUN_TEST(test_sml2_the_device_writes_one_row_a_message);
   return UNITY_END();
 }

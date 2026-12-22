@@ -65,6 +65,13 @@ std::vector<NoticeRow> noticesToReplay(const std::vector<nimbus::orch::EpisodicM
   return out;
 }
 
+bool fireRowThere(const std::vector<nimbus::orch::EpisodicMessage>& rows, const std::string& id) {
+  const std::string tag = kFireRowTag + id;
+  for (const nimbus::orch::EpisodicMessage& m : rows)
+    if (tx::hasTag(m.tags, tag.c_str())) return true;
+  return false;
+}
+
 bool noticeSentWithin(const std::vector<nimbus::orch::EpisodicMessage>& rows, const char* tag, uint64_t now, uint32_t withinS) {
   for (const nimbus::orch::EpisodicMessage& m : rows) {
     const uint64_t at = tx::hasTag(m.tags, tag) ? rowAt(m.tags) : 0;

@@ -68,13 +68,6 @@ std::string stampTail(uint64_t at, int16_t tz, uint16_t dayStart) {
   return std::string(stamp + 1);
 }
 
-// The owner's copy pass (E2-COPYA): the stored slug said in the person's words, the one mapping a person's turn uses
-// (guards.h guardTripWords): "Stopped partway (this is a big job)."
-std::string stopLine(const std::string& slug) {
-  return std::string(texts::device_notes::kLimitStopped) + guardTripWords(guardTripOfSlug(slug)) +
-         texts::device_notes::kLimitStoppedEnd;
-}
-
 uint64_t fnv64(const std::string& s) {
   uint64_t h = 1469598103934665603ull;
   for (unsigned char c : s) {
@@ -229,6 +222,12 @@ std::string routineInputText(const RoutineFire& f, int16_t tzMinutes, uint16_t d
   out += ' ';
   out += f.def.instruction;
   return out;
+}
+
+// The owner's copy pass (E2-COPYA): the one mapping a person's turn uses (guards.h guardTripWords).
+std::string stopLine(const std::string& slug) {
+  return std::string(texts::device_notes::kLimitStopped) + guardTripWords(guardTripOfSlug(slug)) +
+         texts::device_notes::kLimitStoppedEnd;
 }
 
 // A reply written after the fire read outside content enters the owner's transcript whole inside the
@@ -469,7 +468,8 @@ Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& i
   HeldNote n = *found;
   if (!owner.deliver || !owner.append) return Status::fail(Err::InvalidArgument, "plain::deliverHeld");
   if (rechecked(held, owner, n, now, tzMinutes, dayStartMin)) return Status::success();   // E2-Z17 G102: dropped as stale
-  if (n.state != HeldState::Sent) {
+  const bool fresh = n.state != HeldState::Sent;
+  if (fresh) {
     TurnCtx ctx;
     ctx.chatKey = owner.chatKey;
     ctx.chatId = n.chatId.empty() ? owner.chatId : n.chatId;
@@ -497,6 +497,7 @@ Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& i
     }
     n.state = HeldState::Sent;
   }
+  if (owner.shown) owner.shown(n, fresh);
   const Status st = owner.append(heldNoteText(n, tzMinutes, dayStartMin), n.at);
   if (!st.ok() && st.err != Err::TooLarge) return st;   // owed: the idle step appends it later
   (void)held.done(n.id, n.key(), now);
