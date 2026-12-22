@@ -733,7 +733,7 @@ struct Archive::Pump {
   const std::function<bool()>*     yield;
 };
 
-enum class Archive::PumpEnd : uint8_t { Eof, SrcError, WriteError, TooLarge, Budget };
+enum class Archive::PumpEnd : uint8_t { Eof, SrcError, WriteError, TooLarge, Removed, Budget };
 
 namespace {
 
@@ -806,6 +806,15 @@ Step Archive::fromHeldCopy(Job& j, const Pump& p) {
   return Step::Idle;
 }
 
+// Lane E2-SML3: the job's chat was taken off the list since its message came. Nothing more of it is fetched, now or after
+// a restart: the item's last line says why, and what was fetched so far goes. Idle: the chat has its access. Engine 2 only.
+Step Archive::endRemoved() {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (isStrangerChat(jobs_.front().chat)) return endJob(PumpEnd::Removed, true, 0, -1);
+#endif
+  return Step::Idle;
+}
+
 Step Archive::runFront(Source& src, const Pump& p) {
   Job& j = jobs_.front();
   const std::string file = itemPath(j.chat, j.day, jobName(j));
@@ -817,7 +826,8 @@ Step Archive::runFront(Source& src, const Pump& p) {
     finishJob(done, "ok", stats_.mediaOk, size > 0 ? (uint64_t)size : 0, "");
     return Step::Done;
   }
-  const Step held = fromHeldCopy(j, p);
+  Step held = endRemoved();
+  if (held == Step::Idle) held = fromHeldCopy(j, p);
   if (held != Step::Idle) return held;
   const int64_t have = fs_.size(part);
   const uint64_t resumeAt = (have > 0 && !j.noResume) ? (uint64_t)have : 0;
@@ -852,10 +862,11 @@ Step Archive::endJob(PumpEnd end, bool closed, uint64_t got, int64_t expect) {
   const std::string file = itemPath(done.chat, done.day, jobName(done));
   const std::string part = file + ".part";
   if (end == PumpEnd::Budget && closed) return Step::Partial;
-  if (end == PumpEnd::TooLarge) {
+  if (end == PumpEnd::TooLarge || end == PumpEnd::Removed) {
     fs_.remove(part);
     jobs_.pop_front();
-    finishJob(done, "not archived: too large", stats_.notArchived, 0, "");
+    finishJob(done, end == PumpEnd::TooLarge ? "not archived: too large" : "not archived: sender not on the allowlist",
+              stats_.notArchived, 0, "");
     return Step::Failed;
   }
   if (end == PumpEnd::WriteError || !closed) return incompleteOrRetry(got, "card write failed");

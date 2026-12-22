@@ -413,6 +413,7 @@ class Archive {
   bool claimOut(const std::string& chat, const Now& now, OutSlot& slot);
   uint32_t claimOutSeq(const std::string& chat, const std::string& day);
   Step fromHeldCopy(Job& j, const Pump& p);
+  Step endRemoved();
   bool copyIn(Reader* src, const std::string& dstPath, uint64_t& bytes);
   bool keepTurnCopy(const Job& j, Reader* src, uint64_t want = 0);
   Step incompleteOrRetry(uint64_t got, const char* err);

@@ -480,6 +480,86 @@ static void test_strangers_are_text_only_and_capped() {
   TEST_ASSERT_TRUE(a.stats().strangerSkipped > 0);
 }
 
+// Lane E2-SML3: a chat taken off the list while its photos' full sizes wait. Nothing more of it is asked for: not a photo
+// not begun, not one half fetched, not one the turn holds a copy of, and not after a restart, which reads the queue from
+// the card. The other chat's come as before, and so do his own when nobody was removed.
+static void test_a_removed_chats_media_is_not_fetched_any_more() {
+  for (const bool removed : {true, false})
+    for (const int at : {0, 1, 2, 3}) {   // not begun; half fetched; the turn's copy held; a restart after the removal
+      const std::string what = (removed ? "removed, " : "still allowed, ") + std::to_string(at);
+      Card card;
+      bool allowed = true;
+      const auto trust = [&allowed](const std::string& c) { return c == "9" || allowed ? Trust::Allowed : Trust::Stranger; };
+      std::unique_ptr<Archive> a(new Archive(card));
+      a->setTrust(trust);
+      TgSource src;
+      for (const char* id : {"P", "Q", "MINE"}) src.files[id] = fakes::bytes(9000, 1);
+      const auto photo = [](const char* id) { return std::string("\"photo\":[{\"file_id\":\"") + id + "\",\"width\":9,\"height\":9}]"; };
+      const std::string p = page({update(1, "7", kOct18, photo("P")), update(2, "7", kOct18, photo("Q")), update(3, "9", kOct18, photo("MINE"))});
+      TEST_ASSERT_EQUAL_INT(3, a->captureInboundPage(p.data(), p.size(), {0, 0}));
+      uint8_t buf[4096];
+      uint32_t ms = 0;
+      const std::function<uint32_t()> now = [&ms] { return ms += 10; };
+      if (at == 1) TEST_ASSERT_EQUAL((int)Step::Partial, (int)a->downloadStep(src, buf, sizeof buf, 1, now, [] { return false; }));
+      if (at == 2) {
+        card.files["/mem/blobs/held.jpg"] = fakes::bytes(500, 2);
+        a->holdCopy(1, "small", "/mem/blobs/held.jpg", 500);
+      }
+      allowed = !removed;
+      const size_t asked = src.opened.size();
+      if (at == 3) {
+        a.reset(new Archive(card));
+        a->setTrust(trust);
+        TEST_ASSERT_EQUAL_INT(3, a->resumePending());
+      }
+      drain(*a, src);
+      size_t his = 0;
+      for (size_t i = asked; i < src.opened.size(); ++i) his += src.opened[i] != "MINE";
+      TEST_ASSERT_EQUAL_MESSAGE(removed, his == 0, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(!removed, card.files.count("/mem/tg/7/2026-10-18/1.jpg") > 0, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)card.files.count("/mem/tg/7/2026-10-18/1.jpg.part"), what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(card.files.count("/mem/tg/9/2026-10-18/3.jpg") > 0, what.c_str());
+      // Allowed again, and a restart: what was given up stays so.
+      if (!removed) continue;
+      allowed = true;
+      Archive later(card);
+      later.setTrust(trust);
+      TEST_ASSERT_EQUAL_MESSAGE(0, later.resumePending(), what.c_str());
+    }
+}
+
+// The same for every kind of file (the board saw a voice note fetched 8 s after the removal): the access is asked where a
+// job's download begins, not only where its message was recorded. What was saved before the removal stays, the messages too.
+static void test_a_removed_chats_file_of_any_kind_is_not_fetched() {
+  for (const char* kind : {"document", "voice", "audio", "video", "video_note", "sticker", "animation"}) {
+    Card card;
+    bool allowed = true;
+    Archive a(card);
+    a.setTrust([&allowed](const std::string&) { return allowed ? Trust::Allowed : Trust::Stranger; });
+    TgSource src;
+    src.files["BEFORE"] = src.files["AFTER"] = fakes::bytes(3000, 1);
+    const auto file = [kind](const char* id) { return std::string("\"") + kind + "\":{\"file_id\":\"" + id + "\",\"file_size\":3000}"; };
+    const std::string p = page({update(1, "7", kOct18, file("BEFORE")), update(2, "7", kOct18, file("AFTER"))});
+    TEST_ASSERT_EQUAL_INT(2, a.captureInboundPage(p.data(), p.size(), {0, 0}));
+    uint8_t buf[4096];
+    uint32_t ms = 0;
+    const std::function<uint32_t()> now = [&ms] { return ms += 1; };
+    TEST_ASSERT_EQUAL_MESSAGE((int)Step::Done, (int)a.downloadStep(src, buf, sizeof buf, 60000, now, [] { return false; }), kind);
+    const auto kept = card.files;
+    allowed = false;
+    TEST_ASSERT_EQUAL_MESSAGE((int)Step::Failed, (int)a.downloadStep(src, buf, sizeof buf, 60000, now, [] { return false; }), kind);
+    drain(a, src);
+    TEST_ASSERT_EQUAL_MESSAGE(1, src.opens, kind);   // BEFORE alone
+    TEST_ASSERT_EQUAL_MESSAGE(kept.size(), card.files.size(), kind);
+    size_t media = 0;
+    for (const auto& kv : kept) {
+      TEST_ASSERT_TRUE_MESSAGE(card.files.count(kv.first) > 0, kv.first.c_str());
+      media += kv.second == src.files["BEFORE"];
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(1, media, kind);
+  }
+}
+
 // Strangers rotating through 40 chat ids (several accounts, or the bot added to
 // groups) never get past the global budget or the chat-directory cap, and the
 // owner's chat is untouched, both while the flood runs and under storage pressure.
@@ -2540,6 +2620,8 @@ int main(int, char**) {
   RUN_TEST(test_control_bytes_keep_the_index_valid);
   RUN_TEST(test_album_items_share_a_group_and_keep_their_own_names);
   RUN_TEST(test_strangers_are_text_only_and_capped);
+  RUN_TEST(test_a_removed_chats_media_is_not_fetched_any_more);
+  RUN_TEST(test_a_removed_chats_file_of_any_kind_is_not_fetched);
   RUN_TEST(test_stranger_rotation_holds_the_global_budget);
   RUN_TEST(test_stranger_table_never_evicts);
   RUN_TEST(test_stranger_budget_survives_a_restart);

@@ -701,7 +701,8 @@ and an update served again reuses the archived file.
   what the device asked to send; delivery is not tracked there.
 - **Chats not on the allowlist** are saved as text only, within daily budgets (50
   updates per chat, 200 updates and 2 MB across all of them, at most 32 such chats
-  on the card), and their media is never downloaded
+  on the card), and their media is never downloaded, nor, on engine 2, what was still to be
+  downloaded of a chat you remove later
   ([security.md](security.md#telegram-archive-on-the-sd-card-v4514-bench-verification-pending)).
 
 **Layout.** One folder per chat and per day; the day of an inbound item is

@@ -175,6 +175,7 @@ struct TgSource : nimbus::tgarc::Source {
   std::set<std::string> gone;   // permanent: Telegram no longer has the file
   std::mt19937 rng{7};
   int opens = 0;
+  std::vector<std::string> opened;   // the file ids asked for, in order
   uint64_t lastResumeAsk = 0;
 
   std::string cur;
@@ -184,6 +185,7 @@ struct TgSource : nimbus::tgarc::Source {
   nimbus::tgarc::OpenResult open(const std::string& id, uint64_t resumeAt) override {
     nimbus::tgarc::OpenResult r;
     opens++;
+    opened.push_back(id);
     lastResumeAsk = resumeAt;
     if (gone.count(id)) { r.permanent = true; r.err = "file not found"; return r; }
     if (failOpens > 0) { failOpens--; r.err = "connect failed"; return r; }
