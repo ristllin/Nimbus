@@ -219,6 +219,8 @@ inline nimbus::orch::ToolResult spendControl(ArduinoJson::JsonObjectConst cfg, u
   for (unsigned b = bits; b; b &= b - 1) ++n;
   if (n != cfg.size()) return nimbus::orch::ToolResult::fail(tr::kControlNotApplied + std::string(tr::kControlKeys) + controlKeys());
   const bool allowed = s.allowed && s.allowed(chat);   // never a group, a member, a voice turn or no chat
+  // E2-SML2: the reason a table key gets for the same caller (settingsctl::refusalWords); the rule below names a member's.
+  const char* why = chat.empty() || chat[0] == '-' ? tr::kSetOwnerChat : tr::kSetSpoken;
   std::string out;
   for (int k = 0; k < nimbus::orch::kSpendFigureCount; ++k) {
     if (!(bits >> k & 1)) continue;
@@ -227,7 +229,7 @@ inline nimbus::orch::ToolResult spendControl(ArduinoJson::JsonObjectConst cfg, u
     if (!out.empty()) out += '\n';
     out += !rule.empty() ? tr::kControlNotApplied + rule
            : allowed     ? spendFigure(k, cfg[key], chat, s)
-                         : tr::kControlNotApplied + std::string(key);
+                         : std::string(tr::kControlNotApplied) + key + why;
   }
   return nimbus::orch::ToolResult::ok(out);
 }

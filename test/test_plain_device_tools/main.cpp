@@ -468,6 +468,45 @@ std::string spendCall(FakeSpend& f, const char* action, orch::Role role = orch::
 }
 }  // namespace
 
+// Lane E2-SML2: a spending figure refused for who asks says why, in the words the same caller gets for a price of the
+// settings table (mrate): the owner's assistant told him only "not applied: dailyCap" for a voice note. Every figure x
+// every caller the money rule refuses.
+static void test_sml2_a_refused_figure_gives_the_reason_a_table_setting_gets() {
+  struct Who {
+    const char* name;
+    const char* chat;
+    bool voiceNote;
+  };
+  const Who kWho[] = {{"a voice note", "1001", true}, {"hold-to-talk", "voice", false}, {"a group", "-100200", false},
+                      {"a voice note in a group", "-100200", true}, {"no chat", "", false}};
+  for (const Who& w : kWho) {
+    FakeSettings set;
+    set.spokenTurn = w.voiceNote;
+    pd::ControlDeps c;
+    c.settings = settingsDeps(set);
+    orch::Principal who;
+    who.ns = "owner";
+    who.role = orch::Role::Admin;
+    who.owner = true;
+    ArduinoJson::JsonDocument a;
+    deserializeJson(a, R"({"action":{"config":{"mrate":"openai:1000:2000:gpt-5.6"}}})");
+    const orch::ToolResult r =
+        pd::deviceControl(a.as<ArduinoJson::JsonObjectConst>(), who, false, w.chat, agent::DeviceApplyDeps{}, &c);
+    const std::string price = r.output + r.error;
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("not applied: mrate (", price.substr(0, 20).c_str(), w.name);
+    TEST_ASSERT_TRUE_MESSAGE(set.sets.empty(), w.name);
+    for (int k = 0; k < nimbus::orch::kSpendFigureCount; ++k) {
+      const std::string key = nimbus::orch::kSpendFigureKeys[k], what = std::string(w.name) + ", " + key;
+      FakeSpend f;
+      f.voiceNote = w.voiceNote;
+      const std::string got =
+          spendCall(f, (R"({"config":{")" + key + R"(":2500}})").c_str(), orch::Role::Admin, false, w.chat);
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(("not applied: " + key + price.substr(18)).c_str(), got.c_str(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(0, f.sets + f.proposals, what.c_str());
+    }
+  }
+}
+
 static void test_e2spd1_spending_figures_from_the_chat() {
   FakeSpend f;
   f.v[nimbus::orch::kFigDailyCap] = 10 * 1000000ULL;
@@ -516,11 +555,12 @@ static void test_e2spd1_spending_figures_from_the_chat() {
   TEST_ASSERT_FALSE(has(spendCall(f, R"({"type":"config","dailyWarn":100})", orch::Role::User), "applied: d"));
   TEST_ASSERT_TRUE(has(spendCall(f, R"({"type":"config","dailyWarn":100})", orch::Role::Admin, true), "not applied: "));
   for (const char* chat : {"-100200", "voice", ""})
-    TEST_ASSERT_EQUAL_STRING_MESSAGE("not applied: dailyWarn",
-                                     spendCall(f, R"({"type":"config","dailyWarn":100})", orch::Role::Admin, false, chat).c_str(),
-                                     chat);
+    TEST_ASSERT_TRUE_MESSAGE(
+        spendCall(f, R"({"type":"config","dailyWarn":100})", orch::Role::Admin, false, chat).rfind("not applied: dailyWarn", 0) == 0,
+        chat);
   f.voiceNote = true;
-  TEST_ASSERT_EQUAL_STRING("not applied: dailyCap", spendCall(f, R"({"type":"config","dailyCap":100})").c_str());
+  TEST_ASSERT_EQUAL_STRING("not applied: dailyCap (not from a voice message)",
+                           spendCall(f, R"({"type":"config","dailyCap":100})").c_str());
   f.voiceNote = false;
   TEST_ASSERT_EQUAL_STRING("applied: dailyWarn $1.00",
                            spendCall(f, R"({"type":"config","dailyWarn":100})", orch::Role::Admin, false, "web").c_str());
@@ -937,6 +977,7 @@ int main(int, char**) {
   RUN_TEST(test_device_control_applies_now_and_defers_restart_and_switch);
   RUN_TEST(test_device_control_refuses_a_member);
   RUN_TEST(test_e2spd1_spending_figures_from_the_chat);
+  RUN_TEST(test_sml2_a_refused_figure_gives_the_reason_a_table_setting_gets);
   RUN_TEST(test_e2set1_each_class_for_each_caller);
   RUN_TEST(test_e2set1_keys_not_from_the_chat_are_refused_and_never_read);
   RUN_TEST(test_e2set1_list_read_and_whole_refusals);
