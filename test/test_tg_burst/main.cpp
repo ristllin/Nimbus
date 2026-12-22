@@ -418,6 +418,7 @@ struct Run {
   uint32_t replyAfterMs = 0;                       // Device::replyAfterMs
   std::vector<uint32_t> sendsAtMs;                 // Device::sendsAtMs
   int maxHeldRun = 0;
+  std::vector<std::pair<uint32_t, int>>* cycles = nullptr;   // each cycle's end and its kind, when a test asks
   std::set<int32_t> replayable;   // uids of pages in flight at a restart
   std::set<int32_t> poisoned;     // uids of pages the poison guard acked unprocessed
   int dupNotices = 0, ceilingNotices = 0, poisonNotices = 0;
@@ -440,6 +441,7 @@ struct Run {
           const int32_t first = d.cursor.offset();
           const TgCycle c = d.cycleOnce();
           held = c.kind == TgCycle::Kind::Held ? held + 1 : 0;
+          if (cycles) cycles->push_back({w.now, (int)c.kind});
           maxHeldRun = std::max(maxHeldRun, held);
           (void)first;
         }
@@ -1061,13 +1063,18 @@ static void test_the_answer_ends_with_its_last_message() {
   }
 }
 
-// Photo then text: a text 2 s after the photo joins it (one turn, the photo first); a
-// text sent while the photo's turn runs is the next turn, with the note.
+// Photo then text: a text inside the short window after the photo joins it (one turn, the photo
+// first), one 2 s after an album's photo too; a text sent while the photo's turn runs is the
+// next turn, with the note.
 static void test_photo_then_text() {
-  {
+  struct Case {
+    const char* group;
+    uint32_t gap;
+  };
+  for (const Case& c : {Case{"", 1000}, Case{"GP", 2000}}) {
     Run r(27);
-    const int32_t puid = r.w.send("77", Attachment::Kind::Photo, "", 30000).uid;
-    const int32_t tuid = sendText(r.w, "77", "without the gravy", 32000).uid;
+    const int32_t puid = r.w.send("77", Attachment::Kind::Photo, "", 30000, c.group).uid;
+    const int32_t tuid = sendText(r.w, "77", "without the gravy", 30000 + c.gap).uid;
     r.go(200000);
     TEST_ASSERT_EQUAL_UINT(1, r.turns.size());
     TEST_ASSERT_EQUAL_INT32(puid, r.turns[0].uids[0]);
@@ -1144,6 +1151,50 @@ static void test_text_alone_waits_only_the_window() {
   }
 }
 
+// Lane E2-LAT3: a photo, file or voice note that is no album's (Telegram marks every item of an album) waits what a
+// text waits, 1.5 s, and not an album's 3 s; an album still waits 3 s after its last photo. Red on the base: 3 s for
+// every one of them.
+static void test_an_item_of_its_own_waits_only_the_short_window() {
+  struct Case {
+    const char* group;
+    uint32_t window;
+  };
+  for (const Attachment::Kind kind : {Attachment::Kind::Photo, Attachment::Kind::Document, Attachment::Kind::Voice})
+    for (const Case& c : {Case{"", 1500}, Case{"GS", 3000}}) {
+      Run r(60 + (uint32_t)kind);
+      std::vector<std::pair<uint32_t, int>> cycles;   // each cycle's end and its kind
+      r.cycles = &cycles;
+      Msg& m = r.w.send("77", kind, "", 30000, c.group);
+      if (kind == Attachment::Kind::Document) m.text = "#" + std::to_string(m.uid) + "#";   // its turn text's marker
+      r.go(100000);
+      checkExactlyOnce(r, false);
+      uint32_t taken = 0;   // when the page was no longer held
+      for (const auto& cy : cycles)
+        if (cy.second == (int)TgCycle::Kind::Held) taken = cy.first;
+      TEST_ASSERT_TRUE_MESSAGE(taken > 30000, "the page was never held");
+      TEST_ASSERT_TRUE_MESSAGE(taken - 30000 <= c.window + 2 * kRoundTripMs + nimbus::net::kSettleRepollMinMs,
+                               "held beyond its window");
+      TEST_ASSERT_TRUE_MESSAGE(taken - 30000 + nimbus::net::kSettleRepollMs >= c.window, "answered before its window");
+    }
+}
+
+// Several single photos, one after the other: those sent within 1.5 s of the last are one turn as before; one sent
+// later is a turn of its own, after the first. None is lost, none runs twice, whatever the pace.
+static void test_single_photos_one_after_the_other() {
+  for (uint32_t gap = 250; gap <= 6000; gap += 250) {
+    Run r(6100 + gap);
+    r.turnMinMs = r.turnMaxMs = 3000;
+    for (int i = 0; i < 4; ++i) r.w.send("77", Attachment::Kind::Photo, "", 30000 + gap * (uint32_t)i);
+    r.go(200000);
+    checkExactlyOnce(r, false);
+    checkOrderPerChat(r);
+    char msg[64];
+    std::snprintf(msg, sizeof msg, "single photos %u ms apart: %u turns", (unsigned)gap, (unsigned)r.turns.size());
+    TEST_ASSERT_TRUE_MESSAGE(gap > nimbus::net::kSettleQuietSingleMs || r.turns.size() == 1, msg);
+    TEST_ASSERT_TRUE_MESSAGE(gap < 3000 || r.turns.size() > 1, msg);
+  }
+}
+
 // Commands never wait: "/status" alone starts its turn on the poll that saw it. Sent
 // while a text is held, it ends the hold at the next re-poll (the text runs first, in
 // order, as its own turn).
@@ -1176,7 +1227,7 @@ static void test_command_alone_runs_at_once() {
   }
 }
 
-// The burst caps through the cycle: a text followed by another chat's photos, one every
+// The burst caps through the cycle: a text followed by another chat's album, a photo every
 // 2.5 s (each inside the media window), is answered at the maximum hold, never later; a
 // chat that sends a text every second is answered when its page is full, every message once
 // and in order; a fast burst of 12 texts is answered 10 at once (the page is full), then 2.
@@ -1187,7 +1238,7 @@ static void test_burst_caps() {
     const Msg& t = sendText(r.w, "77", "and another thing", 30000);
     const uint32_t arrived = t.arriveMs;
     const int32_t uid = t.uid;
-    for (int i = 0; i < 9; ++i) r.w.send("88", Attachment::Kind::Photo, "", 31000 + 2500 * (uint32_t)i);
+    for (int i = 0; i < 9; ++i) r.w.send("88", Attachment::Kind::Photo, "", 31000 + 2500 * (uint32_t)i, "GC");
     r.go(300000);
     checkExactlyOnce(r, false);
     checkOrderPerChat(r);
@@ -1334,6 +1385,8 @@ int main(int, char**) {
   RUN_TEST(test_photo_then_text);
   RUN_TEST(test_a_text_between_an_albums_photos_does_not_split_it);
   RUN_TEST(test_text_alone_waits_only_the_window);
+  RUN_TEST(test_an_item_of_its_own_waits_only_the_short_window);
+  RUN_TEST(test_single_photos_one_after_the_other);
   RUN_TEST(test_command_alone_runs_at_once);
   RUN_TEST(test_burst_caps);
   RUN_TEST(test_text_and_voice_note_are_one_turn);

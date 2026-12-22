@@ -114,27 +114,34 @@ inline bool commandUpdate(const tg::Update& u) {
   return u.attachment.kind == tg::Attachment::Kind::None && !u.forwarded && orch::isCommandText(u.text);
 }
 
+// What may still follow a turn candidate (the settle rule's window). Telegram marks every item of an album
+// (media_group_id): an item with no mark is no album's.
+inline SettleTail settleTailOf(const tg::Update& u) {
+  if (u.attachment.kind == tg::Attachment::Kind::None) return SettleTail::Text;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (u.mediaGroupId.empty()) return SettleTail::Single;
+#endif
+  return SettleTail::Media;
+}
 // What the settle rule needs from a page: its size and newest Telegram date, and over the
 // turn candidates of allowed chats (`allowed(chatId)`) whether one is a slash command
-// (commands never wait), whether one is a photo, file or voice note (an album's wait holds
-// whatever text falls between its photos) and the newest one: its update id (growth: a
-// stranger's message or an edit never restarts a hold) and its kind (what may follow it: the
-// text window after a plain text, the media window after a photo, file or voice note).
+// (commands never wait), whether one is an album's (an album's wait holds whatever falls
+// between its photos) and the newest one: its update id (growth: a stranger's message or an
+// edit never restarts a hold) and its kind (settleTailOf).
 template <class Allowed>
 inline SettlePage settlePageOf(const std::vector<tg::Update>& page, const orch::RawPage& rp, Allowed allowed) {
-  using Kind = tg::Attachment::Kind;
   SettlePage sp;
   sp.count = rp.count;
   sp.limit = rp.limit;
   for (const tg::Update& u : page) {
     if (u.date > sp.newestDate) sp.newestDate = u.date;
     if (!turnCandidate(u) || !allowed(u.chatId)) continue;
-    const bool media = u.attachment.kind != Kind::None;
+    const SettleTail kind = settleTailOf(u);
     sp.command = sp.command || commandUpdate(u);
-    sp.media = sp.media || media;
+    sp.album = sp.album || kind == SettleTail::Media;
     if (u.updateId <= sp.newestId) continue;
     sp.newestId = u.updateId;
-    sp.tail = media ? SettleTail::Media : SettleTail::Text;
+    sp.tail = kind;
   }
   return sp;
 }

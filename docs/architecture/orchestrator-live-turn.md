@@ -236,17 +236,19 @@ is `src/agent/telegram.cpp`). One cycle:
    timeout 0 on the same keep-alive socket after a pause of up to 1 s, shorter at the
    end of the window, plus the rest of the poll loop) until it has not grown for its
    window, which follows the newest message: 1.5 s after a plain text (for the photo,
-   file or voice note sent next) and 3 s after a photo, file or voice note (for the rest
-   of an album). A page that holds a photo, file or voice note anywhere waits 3 s at least,
-   so a text that falls between an album's photos does not split the album. Only a message from an allowed chat that could become a turn restarts
+   file or voice note sent next) and after a photo, file or voice note of its own (for the
+   text sent next), 3 s after an album's photo or file (for the rest of the album; Telegram
+   marks every item of an album with a `media_group_id`). A page that holds an album's item
+   anywhere waits 3 s at least, so a text that falls between an album's photos does not split
+   the album. Only a message from an allowed chat that could become a turn restarts
    the window (a stranger's message or an edit does not). It is answered at once when it
    holds a slash command from an allowed chat (commands never wait) or nothing that
    could become a turn, when it is full (10 updates), when its newest Telegram date is
    older than its window plus 2 s, or once 15 s have passed since its first item was
-   seen (the cap on a burst). The text window is short because every plain text pays it;
-   a photo that arrives after it runs as the next turn (step 4), told that the answer to
-   its text is already in the chat. While a text is held its chat sees Telegram's typing
-   indicator: once at first sight, again if texts keep coming past the indicator's 5 s, sent
+   seen (the cap on a burst). The short window is short because every plain text and every
+   single photo pays it; what arrives after it runs as the next turn (step 4), told that
+   the answer to the message before it is already in the chat. While a text is held its chat
+   sees Telegram's typing indicator: once at first sight, again if texts keep coming past the indicator's 5 s, sent
    on the open poll socket (no handshake; a socket that does not answer within 1.5 s is
    closed). A plain text with nothing after it is answered when its window ends. The
    hold is page-wide: another allowed chat's message can extend it (up to the 15 s cap)

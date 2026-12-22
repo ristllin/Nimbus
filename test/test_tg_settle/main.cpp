@@ -39,7 +39,7 @@ static SettlePage page(int count, SettleTail tail, int64_t newestDate = kNow, in
   p.count = count;
   p.limit = limit;
   p.tail = tail;
-  p.media = tail == SettleTail::Media;
+  p.album = tail == SettleTail::Media;
   p.newestId = 1000 + count;   // one more update = a new newest id
   p.newestDate = newestDate;
   return p;
@@ -55,7 +55,7 @@ static constexpr int kDispatch = (int)Settle::Dispatch;
 // Commands never wait: a page holding one is answered at first sight, whatever else it
 // holds and whatever the timing.
 static void test_command_never_waits() {
-  for (SettleTail tail : {SettleTail::Text, SettleTail::Media}) {
+  for (SettleTail tail : {SettleTail::Text, SettleTail::Single, SettleTail::Media}) {
     TgSettle s;
     SettlePage p = page(2, tail);
     p.command = true;
@@ -82,7 +82,7 @@ static void test_no_turn_candidate_dispatches_at_once() {
 
 // Page full: dispatched at first sight, whatever the timing (the item cap of a burst).
 static void test_full_page_dispatches_at_once() {
-  for (SettleTail tail : {SettleTail::Text, SettleTail::Media}) {
+  for (SettleTail tail : {SettleTail::Text, SettleTail::Single, SettleTail::Media}) {
     TgSettle s;
     TEST_ASSERT_EQUAL_INT(kDispatch, dispatchOf(s, 50, page(10, tail), 0));
     TEST_ASSERT_EQUAL_INT((int)SettleWhy::Full, (int)s.why());
@@ -113,12 +113,13 @@ static void test_growth_restarts_the_window() {
   TEST_ASSERT_EQUAL_INT(5, s.repolls());
 }
 
-// Lane E2-LAT2: a text alone waits 1.5 s on the shipped engine; photos, albums, files and voice notes keep their 3 s
-// (an album is still answered once), and the earlier engine keeps its 6 s.
+// Lanes E2-LAT2 and E2-LAT3: a text alone and a photo, file or voice note of its own wait 1.5 s on the shipped
+// engine; an album keeps its 3 s (it is still answered once), and the earlier engine keeps its 6 s.
 uint32_t e1TextWindowMs();   // e1_window.cpp: tg_settle.h compiled with no engine named
 static void test_the_windows_of_both_engines() {
   TEST_ASSERT_EQUAL_UINT32(1500, kSettleQuietTextMs);   // red on the base (6,000 ms)
   TEST_ASSERT_EQUAL_UINT32(3000, kSettleQuietMediaMs);
+  TEST_ASSERT_EQUAL_UINT32(1500, nimbus::net::settleQuietMs(SettleTail::Single));
   TEST_ASSERT_EQUAL_UINT32(6000, e1TextWindowMs());
 }
 
@@ -150,18 +151,18 @@ static void test_text_then_photo_inside_the_window() {
   }
 }
 
-// Photo then text: the text restarts the window, and the rest of the photo's album may still
+// An album's photo then a text: the text restarts the window, and the rest of the album may still
 // follow it, so the page waits the media window and the photo and its text are one page.
 static void test_photo_then_text_is_one_page() {
   TgSettle s;
   SettlePage both = page(2, SettleTail::Text);
-  both.media = true;
+  both.album = true;
   TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, page(1, SettleTail::Media), 0));
   TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, both, 2000));
   TEST_ASSERT_EQUAL_UINT32(kSettleRepollMs, s.repollInMs(2000));
   TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, both, 2000 + kSettleQuietMediaMs - 1));
   TEST_ASSERT_EQUAL_INT(kDispatch, dispatchOf(s, 50, both, 2000 + kSettleQuietMediaMs));
-  // A photo alone with nothing after it: the media window.
+  // An album's photo with nothing after it: the media window.
   TgSettle p;
   TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(p, 50, page(1, SettleTail::Media), 0));
   TEST_ASSERT_EQUAL_INT(kDispatch, dispatchOf(p, 50, page(1, SettleTail::Media), kSettleQuietMediaMs));
@@ -170,7 +171,7 @@ static void test_photo_then_text_is_one_page() {
 // The maximum hold: a page that keeps growing is answered at kSettleMaxHoldMs, never
 // later; one that stops growing earlier is answered on its quiet window instead.
 static void test_max_hold_bounds_a_growing_page() {
-  for (SettleTail tail : {SettleTail::Text, SettleTail::Media}) {
+  for (SettleTail tail : {SettleTail::Text, SettleTail::Single, SettleTail::Media}) {
     TgSettle g;
     int32_t id = 1;
     uint32_t at = 0;
@@ -325,7 +326,7 @@ static void test_every_tail_has_a_bounded_rule() {
 // pause of a window is shortened.
 static void test_repoll_bound_for_a_still_page() {
   std::mt19937 rng(7);
-  for (SettleTail tail : {SettleTail::Text, SettleTail::Media}) {
+  for (SettleTail tail : {SettleTail::Text, SettleTail::Single, SettleTail::Media}) {
     const uint32_t quiet = nimbus::net::settleQuietMs(tail);
     const int bound = (int)((quiet + kSettleRepollMs - 1) / kSettleRepollMs) + 1;
     for (int trial = 0; trial < 500; ++trial) {
@@ -353,12 +354,12 @@ static void test_hold_never_exceeds_the_maximum() {
     int count = 1;
     int32_t id = 100;
     uint32_t t = rng();
-    SettleTail tail = rng() % 2 ? SettleTail::Text : SettleTail::Media;
+    SettleTail tail = nimbus::net::kSettleTailAll[1 + rng() % 3];
     for (;;) {
       if (rng() % 3 == 0 && count < 9) {
         ++count;
         ++id;
-        tail = rng() % 2 ? SettleTail::Text : SettleTail::Media;
+        tail = nimbus::net::kSettleTailAll[1 + rng() % 3];
       }
       SettlePage p = page(count, tail);
       p.newestId = id;

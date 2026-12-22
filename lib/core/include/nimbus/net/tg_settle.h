@@ -29,10 +29,11 @@
 //     page that keeps growing is never held longer);
 //   - the page has not grown for the quiet window. The window follows the page's newest
 //     turn candidate: kSettleQuietTextMs after a plain text (the photo, file or voice
-//     note the owner sends next), kSettleQuietMediaMs after a photo, file or voice note
-//     (the rest of an album). A page that holds a photo, file or voice note anywhere waits
-//     the media window at least: a text that falls between an album's photos never cuts the
-//     wait for the rest of it. Growth (a newer turn candidate from an allowed chat)
+//     note the owner sends next), kSettleQuietMediaMs after an album's photo or file (the
+//     rest of it), kSettleQuietSingleMs after one that carries no album mark (Telegram's
+//     media_group_id) and after a voice note: nothing more of it can come. A page that holds an
+//     album's item anywhere waits the album's window at least: a text that falls between an
+//     album's photos never cuts the wait for the rest of it. Growth (a newer turn candidate from an allowed chat)
 //     restarts the window; a stranger's message or an edit does not.
 // Hold otherwise.
 //
@@ -62,6 +63,9 @@ constexpr uint32_t kSettleQuietTextMs = 1500;
 #else
 constexpr uint32_t kSettleQuietTextMs = 6000;
 #endif
+// A photo, file or voice note of its own (lane E2-LAT3): as a text, for what the sender adds next. The earlier engine
+// reads no album mark: every item is an album's to it.
+constexpr uint32_t kSettleQuietSingleMs = 1500;
 constexpr uint32_t kSettleMaxHoldMs = 15000;
 constexpr uint32_t kSettleDateMarginS = 2;
 constexpr uint32_t kSettleRepollMs = 1000;
@@ -75,18 +79,19 @@ constexpr int64_t kSettleClockSet = 1577836800LL;
 enum class SettleTail : uint8_t {
   None,    // no turn candidate (only edits, strangers, stickers)
   Text,    // a plain text: the photo, file or voice note sent next may follow
-  Media,   // a photo, file or voice note: the rest of an album may follow
+  Media,   // an album's photo or file: the rest of the album may follow
+  Single,  // a photo, file or voice note that is no album's: a text may follow
 };
 // Every kind, for the tests that walk them all. A new kind goes here too; settleQuietMs
 // has no default, so the compiler flags a kind with no window.
-constexpr SettleTail kSettleTailAll[] = {SettleTail::None, SettleTail::Text, SettleTail::Media};
+constexpr SettleTail kSettleTailAll[] = {SettleTail::None, SettleTail::Text, SettleTail::Media, SettleTail::Single};
 
 // What the rule needs to know about one fetched page (no update contents).
 struct SettlePage {
   int        count = 0;                 // whole updates in the page
   int        limit = 10;                // the getUpdates limit of this fetch
   SettleTail tail = SettleTail::None;   // the newest allowed turn candidate's kind
-  bool       media = false;             // an allowed chat sent a photo, file or voice note, whatever came after it
+  bool       album = false;             // an allowed chat sent an album's item, whatever came after it
   bool       command = false;           // an allowed chat sent a slash command
   int32_t    newestId = 0;              // the newest allowed turn candidate's update id (growth)
   int64_t    newestDate = 0;            // the largest Telegram date in the page (0: none)
@@ -114,6 +119,7 @@ inline uint32_t settleQuietMs(SettleTail t) {
   switch (t) {
     case SettleTail::Text: return kSettleQuietTextMs;
     case SettleTail::Media: return kSettleQuietMediaMs;
+    case SettleTail::Single: return kSettleQuietSingleMs;
     case SettleTail::None: break;
   }
   return 0;
@@ -130,7 +136,7 @@ class TgSettle {
       return finish(SettleWhy::Empty, nowMs);
     }
     track(offset, p.newestId, nowMs);
-    quiet_ = std::max(settleQuietMs(p.tail), p.media ? kSettleQuietMediaMs : 0u);
+    quiet_ = std::max(settleQuietMs(p.tail), p.album ? kSettleQuietMediaMs : 0u);
     const SettleWhy w = rule(p, nowMs, nowEpoch);
     if (w != SettleWhy::Waiting) return finish(w, nowMs);
     why_ = SettleWhy::Waiting;
