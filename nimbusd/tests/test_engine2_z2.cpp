@@ -80,7 +80,8 @@ struct Host {
   agent::SkillStore* skills = nullptr;
   std::function<agent::websearch::Result(const std::string&, int)> search;
   std::string head = "anthropic", headModel = "claude-haiku-5-5", photoDir;
-  std::function<int(nimbus::orch::TurnImages&)> upload;
+  std::function<int(nimbus::orch::TurnImages&, int&)> upload;
+  std::function<nimbus::orch::Role(const std::string&)> roleOf;
   std::function<bool(uint32_t)> deleteUploads;
   std::function<void(const std::string&, int, bool, const std::string&)> refused;
   std::function<void(const std::string&)> worked;
@@ -97,6 +98,7 @@ struct Host {
     o.routerHost = "router.test";
     o.photoDir = photoDir;
     o.uploadPhotos = upload;
+    if (roleOf) o.roleOf = roleOf;
     o.deleteUploads = deleteUploads;
     o.headRefused = refused;
     o.headWorked = worked;
@@ -441,15 +443,11 @@ void casePhotoIds(ndtest::Ctx& c) {
       h.headModel = "anthropic/claude-haiku-5-5";
     }
     int uploads = 0;
-    h.upload = [&uploads](nimbus::orch::TurnImages& set) {
-      int n = 0;
-      for (nimbus::orch::TurnImage& it : set.items) {
-        it.fileId = "file_z2_" + it.ref;
-        it.fileHost = "anthropic";
-        ++n;
-      }
+    h.upload = [&uploads](nimbus::orch::TurnImages& set, int& status) {
+      for (nimbus::orch::TurnImage& it : set.items) it.fileId = "file_z2_" + it.ref;
       ++uploads;
-      return n;
+      status = 200;
+      return int(set.items.size());
     };
     c.eq(h.start(), "", "the host starts");
     const std::string text = offerPhoto("owner", h.photoDir, bytes);
@@ -457,72 +455,148 @@ void casePhotoIds(ndtest::Ctx& c) {
     h.model.push(sp::say("It reads 4."));
     const nimbusd::PlainTurn t = h.host->say("owner", text, "web");
     c.ok(t.ending == nimbusd::PlainEnding::Reply && h.model.requests().size() == 2, "the photo turn runs two rounds");
-    const std::string& second = h.model.last().body;
-    if (!routed) {
-      c.ok(uploads == 1, "the photo is uploaded once (" + std::to_string(uploads) + ")");
-      c.ok(has(second, "file_z2_") && countOf(second, "\"type\":\"base64\"") == 0,
-           "the second round names it by file id and carries no bytes");
-    } else {
-      c.ok(uploads == 0, "a routed head uploads nothing");
-      c.ok(!has(second, "file_z2_") && countOf(second, "\"type\":\"base64\"") == 1, "...and sends the bytes inline");
-    }
+    // E2-PHO3: the reply waits for no upload: both rounds carry the bytes; the copy is made between turns, not while a
+    // message waits, and the next message names it.
+    for (const auto& r : h.model.requests())
+      c.ok(!has(r.body, "file_z2_") && countOf(r.body, "\"type\":\"base64\"") == 1, "a round of the photo's turn carries its bytes");
+    c.ok(uploads == 0, "nothing is uploaded in the turn");
+    (void)h.host->idle(/*ownerWaiting=*/true);
+    c.ok(uploads == 0, "no copy is made while a message waits");
+    c.ok(h.host->idle(false) == !routed && uploads == (routed ? 0 : 1),
+         routed ? "a routed head uploads nothing" : "the copy is made between turns");
+    (void)h.host->idle(false);
+    c.ok(uploads == (routed ? 0 : 1), "...once");
+    h.model.push(sp::say("Still 4."));
+    (void)h.host->say("owner", "sure?", "web");
+    c.ok(has(h.model.last().body, "file_z2_") == !routed && countOf(h.model.last().body, "\"type\":\"base64\"") == (routed ? 1u : 0u),
+         routed ? "...the next message carries the bytes again" : "...and the next message names it");
     h.host.reset();
     nimbus::orch::dropTurnImages();
     ndtest::rmTree(dir);
   }
 }
 
-// Lane E2-PHO2: a direct OpenAI head through the product's uploader and delete step, bound as main.cpp binds them: one
-// upload at OpenAI with its key, both rounds by id, and a /clear deletes the copy there on the idle step.
-void caseOpenAiPhotoCopy(ndtest::Ctx& c) {
-  std::printf("  (h2) E2-PHO2: a photo's copy at OpenAI\n");
+// Lane E2-PHO2, E2-PHO3: a direct OpenAI head through the product's uploader and delete step, bound as main.cpp binds them.
+// A photo over the limit under which OpenAI gets bytes: bytes in its own turn, one upload at OpenAI with its key after the
+// reply, the id in the next message, and a /clear deletes the copy there on the idle step. A small one: bytes, no copy. A
+// /clear before the copy is made: nothing goes up.
+struct FilesSeen : agent::HttpTransport {
+  std::vector<std::string> seen;
+  bool exec(const agent::HttpRequest& r, agent::HttpResponse& out, std::string&) override {
+    std::string auth;
+    for (const auto& h : r.headers)
+      if (h.first == "Authorization") auth = h.second;
+    seen.push_back(r.method + " " + r.host + r.path + " " + auth);
+    out.status = 200;
+    out.body = R"({"id":"file-z2pho2"})";
+    return true;
+  }
+};
+// The next message of the chat, then its /clear: `copied`, the photo has its copy at OpenAI.
+void afterTheReply(ndtest::Ctx& c, Host& h, FilesSeen& files, bool copied) {
+  h.model.push(sp::say("Yes."));
+  (void)h.host->say("owner", "sure?", "web");
+  const std::string& body = h.model.last().body;
+  c.ok(has(body, "\"file_id\":\"file-z2pho2\"") == copied && has(body, "data:image/") == !copied,
+       copied ? "the next message names the id and carries no bytes" : "the next message carries the bytes again");
+  files.seen.clear();
+  (void)h.host->clearCommand("yes");
+  for (int i = 0; i < 4 && agent::providers::pendingUploadDeletes(); ++i) (void)h.host->idle(false);
+  const std::string gone = files.seen.size() == 1 ? files.seen[0] : std::to_string(files.seen.size()) + " requests";
+  c.eq(gone, copied ? "DELETE api.openai.com/v1/files/file-z2pho2 Bearer k-fake-e2z2" : "0 requests", "/clear deletes the copy, if there is one");
+}
+void openAiPhoto(ndtest::Ctx& c, size_t size, bool clearFirst) {
   resetPark();
-  struct Files : agent::HttpTransport {
-    std::vector<std::string> seen;
-    bool exec(const agent::HttpRequest& r, agent::HttpResponse& out, std::string&) override {
-      std::string auth;
-      for (const auto& h : r.headers)
-        if (h.first == "Authorization") auth = h.second;
-      seen.push_back(r.method + " " + r.host + r.path + " " + auth);
-      out.status = 200;
-      out.body = R"({"id":"file-z2pho2"})";
-      return true;
-    }
-  } files;
+  FilesSeen files;
   agent::providers::ProviderDeps pd;
   pd.http = &files;
-  pd.key = [](const char* slug) { return "k-" + std::string(slug); };
+  pd.key = [](const char*) { return std::string("k-fake-e2z2"); };   // Host::keyFor's
   pd.nowMs = [] { return uint32_t(nimbusd::vclock::steadyMs()); };
   const std::string dir = ndtest::scratchDir("e2z2oai");
   std::string bytes("\xFF\xD8\xFF\xE0", 4);
-  bytes.resize(3000, 'q');
+  bytes.resize(size, 'q');
   Host h(dir);
   h.photoDir = dir + "/mem/photos";
   nimbusd::fsutil::mkdirs(h.photoDir);
   h.head = "openai";
   h.headModel = "gpt-5.6";
-  h.upload = [&pd](nimbus::orch::TurnImages& set) { return agent::providers::uploadTurnPhotos(pd, set); };
+  h.upload = [&pd](nimbus::orch::TurnImages& set, int& status) { return agent::providers::uploadTurnPhotos(pd, set, &status); };
   h.deleteUploads = [&pd](uint32_t nowMs) { return agent::providers::uploadDeleteStep(pd, nowMs); };
   c.eq(h.start(), "", "the host starts on OpenAI");
+  (void)h.host->clearCommand("yes");   // the copies the case before this one left of the same chat, at Anthropic
+  for (int i = 0; i < 8 && agent::providers::pendingUploadDeletes(); ++i) (void)h.host->idle(false);
+  files.seen.clear();
   const std::string text = offerPhoto("owner", h.photoDir, bytes);
   h.model.push(sp::call("calc", R"({"expression":"2+2"})"));
   h.model.push(sp::say("It reads 4."));
   const nimbusd::PlainTurn t = h.host->say("owner", text, "web");
   c.ok(t.ending == nimbusd::PlainEnding::Reply && h.model.requests().size() == 2, "the photo turn runs two rounds");
   for (const auto& r : h.model.requests())
-    c.ok(has(r.body, "\"file_id\":\"file-z2pho2\"") && !has(r.body, "data:image/"), "a round names the id and carries no bytes");
-  c.ok(files.seen.size() == 1 && files.seen[0] == "POST api.openai.com/v1/files Bearer k-openai", "one upload, at OpenAI");
-  (void)h.host->clearCommand("yes");
-  for (int i = 0; i < 4 && agent::providers::pendingUploadDeletes(); ++i) (void)h.host->idle(false);
-  // The case before this one left the same chat a copy at Anthropic: that one is deleted there, this one at OpenAI.
-  std::vector<std::string> gone(files.seen.begin() + 1, files.seen.end());
-  std::sort(gone.begin(), gone.end());
-  c.ok(gone.size() == 2 && has(gone[0], "DELETE api.anthropic.com/v1/files/") &&
-           gone[1] == "DELETE api.openai.com/v1/files/file-z2pho2 Bearer k-openai",
-       "/clear deletes each copy at its own home");
+    c.ok(!has(r.body, "file_id") && has(r.body, "data:image/"), "a round carries the photo's bytes");
+  c.ok(files.seen.empty(), "nothing is uploaded in the turn");
+  if (clearFirst) (void)h.host->clearCommand("yes");
+  for (int i = 0; i < 3; ++i) (void)h.host->idle(false);
+  const bool copied = size > 400000 && !clearFirst;
+  const std::string up = files.seen.size() == 1 ? files.seen[0] : std::to_string(files.seen.size()) + " requests";
+  c.eq(up, copied ? "POST api.openai.com/v1/files Bearer k-fake-e2z2" : "0 requests",
+       copied ? "one upload after the reply, at OpenAI" : clearFirst ? "/clear before the copy: nothing goes up" : "a small photo gets no copy");
+  if (!clearFirst) afterTheReply(c, h, files, copied);
   h.host.reset();
   nimbus::orch::dropTurnImages();
   ndtest::rmTree(dir);
+}
+void caseOpenAiPhotoCopy(ndtest::Ctx& c) {
+  std::printf("  (h2) E2-PHO2, E2-PHO3: a photo's copy at OpenAI\n");
+  openAiPhoto(c, 450000, false);
+  openAiPhoto(c, 450000, true);
+  openAiPhoto(c, 80000, false);
+}
+
+// E2-PHO3: a member's photo gets its copy after the reply too (the member's chat has a binding of its own). Not once he lost
+// his access, and nobody's once another head was picked.
+enum class Meanwhile { Nothing, AccessLost, OtherHead };
+void memberPhoto(ndtest::Ctx& c, Meanwhile what) {
+  resetPark();
+  const std::string dir = ndtest::scratchDir("e2z2member");
+  std::string bytes("\xFF\xD8\xFF\xE0", 4);
+  bytes.resize(3000, 'q');
+  Host h(dir);
+  h.photoDir = dir + "/mem/photos";
+  nimbusd::fsutil::mkdirs(h.photoDir);
+  bool member = true;
+  h.roleOf = [&member](const std::string& chat) {
+    return chat == "2002" && member ? nimbus::orch::Role::User : chat == "owner" ? nimbus::orch::Role::Admin : nimbus::orch::Role::Unknown;
+  };
+  std::string uploaded;
+  h.upload = [&uploaded](nimbus::orch::TurnImages& set, int& status) {
+    set.items[0].fileId = "file_z2m_" + set.items[0].ref;
+    uploaded += set.items[0].ref + ";";
+    status = 200;
+    return 1;
+  };
+  c.eq(h.start(), "", "the host starts");
+  const std::string text = offerPhoto("2002", h.photoDir, bytes);
+  h.model.push(sp::say("A meter."));
+  const nimbusd::PlainTurn t = h.host->say("2002", text, "telegram");
+  c.ok(t.ending == nimbusd::PlainEnding::Reply && uploaded.empty(), "the member's photo is answered with no upload");
+  member = what != Meanwhile::AccessLost;
+  if (what == Meanwhile::OtherHead) h.head = "openai", h.headModel = "gpt-5.6";
+  for (int i = 0; i < 3; ++i) (void)h.host->idle(false);
+  if (what == Meanwhile::Nothing) {
+    c.ok(countOf(uploaded, ";") == 1, "its copy is made between turns, once (" + uploaded + ")");
+    h.model.push(sp::say("Yes."));
+    (void)h.host->say("2002", "sure?", "telegram");
+    c.ok(has(h.model.last().body, "file_z2m_") && !has(h.model.last().body, "\"type\":\"base64\""), "...and named in the next message");
+  } else {
+    c.ok(uploaded.empty(), what == Meanwhile::AccessLost ? "access lost before the copy: none is made" : "another head before the copy: none is made");
+  }
+  h.host.reset();
+  nimbus::orch::dropTurnImages();
+  ndtest::rmTree(dir);
+}
+void caseMemberPhotoCopy(ndtest::Ctx& c) {
+  std::printf("  (h3) E2-PHO3: a member's photo\n");
+  for (Meanwhile m : {Meanwhile::Nothing, Meanwhile::AccessLost, Meanwhile::OtherHead}) memberPhoto(c, m);
 }
 
 void caseRouterBadge(ndtest::Ctx& c) {
@@ -577,6 +651,7 @@ int main() {
   caseRefused(c);
   casePhotoIds(c);
   caseOpenAiPhotoCopy(c);
+  caseMemberPhotoCopy(c);
   caseRouterBadge(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

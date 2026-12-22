@@ -111,6 +111,9 @@ struct ProviderRow {
   uint16_t emptyText;        // placeholder for an empty history text ("" = none needed)
   uint16_t toolFrameBytes;   // extra bytes per tool over the Anthropic shape
   uint16_t routedImagesMax;  // the router's per-request image count for this upstream (0 = not routable)
+  // E2-PHO3, on a head whose photo copies have a home (providers::photoHomeOf), in KB of 1,000 B:
+  uint16_t photoStayKB;      // the photos in view, while together at most this, are bytes in every request; no copy is made
+  uint16_t photoFirstKB;     // else a photo with no copy yet is bytes in its turn, together up to this; past it, uploaded first
   uint8_t markerSet;         // which marker rows are this provider's
   uint8_t pad;
 };
@@ -203,6 +206,9 @@ const char* slotName(Slot s);   // the TOML's name: "anthropic", ..., "custom_ch
 
 // A pool string of `t` ("" for an offset outside the pool).
 const char* poolStr(const CapsTable& t, uint16_t off);
+
+// A slot's provider row (null: none).
+const ProviderRow* providerOf(const CapsTable& t, Slot slot);
 
 // The marker rows of a provider, contiguous in the table.
 struct MarkerSpan {

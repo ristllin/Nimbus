@@ -10,6 +10,7 @@
 #include "nimbus/harness/log.h"
 #include "nimbus/orch/budget.h"       // kBudgetBytesPerToken - a window refusal's bytes per token
 #include "nimbus/orch/image_dims.h"   // a photo's pixel size, for its window cost
+#include "nimbus/orch/model_caps.h"   // ProviderRow: when a photo goes as bytes and when by its copy (E2-PHO3)
 #include "nimbus/orch/psram_alloc.h"
 #include "nimbus/orch/tx/log.h"   // kHeadMaxKeptIds: the kept ids head.json keeps (E2-PHO1)
 #include "wire.h"
@@ -464,6 +465,7 @@ uint32_t g_photoTurn = 0;   // E2-PHO1: the photo turn in flight (TurnPhotoIds::
 struct HomeState {
   uint32_t mark = kUploadExpiryE2S;   // its account (host, base path, key) and the copies' lifetime: head.json's mark of an id
   uint32_t sinceMs = 0;               // the last turn's open there at which nothing was held back (closed, refused)
+  uint32_t key = 0;                   // E2-PHO3: a hash of the key of the last turn there
   bool closed = false;                // it takes no uploads (noteUpload)
   orch::WorkingVector<orch::WorkingString> refused;   // photos it refused by themselves
   UploadDeleteBackoff wait;           // after a failed deletion there: one that is down holds back only its own
@@ -473,6 +475,11 @@ struct HomeNow {
   uint8_t home = 0;
   bool fresh = false;                 // an id was kept that head.json does not name yet (takeFreshIds)
   uint32_t lifeMs = 5u * 60000u;      // how long the provider keeps a cached prefix
+#if NIMBUS_PHOTO_HOMES > 1
+  bool stay = false;                  // openForms: the turn's photos in view are bytes in every request
+  bool copying = false;               // copyStep: between turns, where a message may come in
+  uint32_t firstLeft = 0;             // the bytes the turn's photos with no copy may still go as
+#endif
   HomeState at[kHomes];
   HomeState& here() { return at[kHomes > 1 ? home : 0]; }
 };
@@ -726,6 +733,8 @@ static std::unique_ptr<HttpRequest> fileRequest(const ProviderDeps& pd, const Fi
   rq->path = "/v1/files" + id;
   rq->headers = fileHeaders(h, pd, up ? up->type.c_str() : nullptr);
   rq->timeoutMs = up ? 60000 : 20000;
+  // Between turns a message may come in: 20 s and 1 s a 10,000 B (a slow link gets the photo through).
+  if (up && homeNow().copying) rq->timeoutMs = std::min<uint32_t>(60000, 20000 + (uint32_t)(up->photo[0].len / 10));
   if (up) rq->body = std::move(up->body), rq->splices = std::move(up->photo);
   return rq;
 }
@@ -1007,6 +1016,7 @@ void openIds(const OpenIds& o) {
   }
   if (!h.closed && h.refused.empty()) h.sinceMs = o.nowMs;
   h.mark = mark;
+  if (o.key) h.key = fnv(2166136261u, *o.key);
   dropWhere(fileRefs(), [](const FileRef& f, const void* c) {
     const OpenIds& n = *static_cast<const OpenIds*>(c);
     const bool old = n.epoch && f.keptAt && n.epoch > uint64_t(f.keptAt) + kKeptIdIdleE2Ms / 1000u;
@@ -1145,6 +1155,11 @@ int tendKeptUploads(uint32_t nowMs) { return imageparts::expireKept(nowMs); }
 int uploadTurnPhotos(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs, int* lastStatus) {
   int status = kUploadStatusNone;
   if (imageparts::uploadsClosed()) return 0;
+#if NIMBUS_PHOTO_HOMES > 1
+  const imageparts::HomeNow& n = imageparts::homeNow();
+  if (n.copying && lastStatus && imageparts::fnv(2166136261u, pd.key(imageparts::homeAt(n.home).slug)) != n.at[n.home].key)
+    return *lastStatus = kUploadOtherKey, 0;
+#endif
   return imageparts::antUploadImages(pd, imgs, imageparts::kMaxPendingDeletesE2, lastStatus ? lastStatus : &status,
                                      imageparts::kUploadExpiryE2S, imageparts::homeNow().home);
 }
@@ -1159,46 +1174,11 @@ int photoHomeOf(const std::string& provider, bool routed) {
 }
 bool uploadsPhotosFor(const std::string& provider, bool routed) { return photoHomeOf(provider, routed) >= 0; }
 
-std::string photoFileId(const std::string& chatKey, nimbus::orch::TurnImages* arriving, const std::string& ref,
-                        const std::function<int(nimbus::orch::TurnImages&)>& upload, uint32_t nowMs, const KeptRenew& renew) {
-  const auto holds = [&ref](const nimbus::orch::TurnImage& it) { return it.bytes && it.len && "p" + it.ref == ref; };
-  if (arriving && upload && arriving->uploadOnce && !arriving->uploadTried &&
-      std::any_of(arriving->items.begin(), arriving->items.end(), holds)) {
-    arriving->uploadTried = true;
-    // E2-PHO2: a photo sent before keeps the copy it has (the uploader skips an item with an id), and its id in the cache.
-    for (nimbus::orch::TurnImage& it : arriving->items) it.fileId = imageparts::heldFileId(chatKey, "p" + it.ref, nowMs, renew);
-    upload(*arriving);
-    for (nimbus::orch::TurnImage& it : arriving->items) {
-      if (!it.fileHost.empty() && !it.fileId.empty()) imageparts::keepFileId(chatKey, "p" + it.ref, it.fileId, nowMs);
-      it.fileId.clear();   // the kept list owns the id (its deletion included)
-    }
-  }
-  return imageparts::heldFileId(chatKey, ref, nowMs, renew);
-}
-
 uint32_t keptIdRenewAge(const std::string& chatKey, uint32_t nowMs, uint32_t lifetimeMs) {
   for (const auto& f : imageparts::fileRefs())   // a request named one of the chat's ids of this home inside the lifetime: warm
     if (f.home == imageparts::homeNow().home && f.chat == chatKey.c_str() && nowMs - f.usedMs <= lifetimeMs) return 0;
   const uint32_t maxAge = imageparts::kKeptIdIdleE2Ms;
   return lifetimeMs < maxAge ? maxAge - lifetimeMs : 1;
-}
-
-EarlierUpload earlierPhotoFileId(const std::string& chatKey, const std::string& ref, const CardCopy& copy,
-                                 PhotoUploadFn upload, uint32_t nowMs) {
-  EarlierUpload r;
-  if (!copy.bytes || !copy.len || !upload || ref.size() < 2 || ref[0] != 'p') return r;
-  nimbus::orch::TurnImages one;   // the card copy as a set of one (the uploader's shape); it never owns the bytes
-  one.items.push_back(nimbus::orch::TurnImage{});   // the vector's one realloc path (push_back of a value)
-  nimbus::orch::TurnImage& it = one.items.back();
-  it.ref.assign(ref, 1, std::string::npos);
-  it.mime = copy.mime;
-  it.bytes = copy.bytes;
-  it.len = copy.len;
-  it.k = it.n = 1;
-  if (upload(one, r.status) <= 0 || one.items[0].fileId.empty()) return r;
-  r.id = one.items[0].fileId;
-  r.kept = imageparts::keepFileId(chatKey, ref, r.id, nowMs);
-  return r;
 }
 
 namespace imageparts {
@@ -1213,9 +1193,127 @@ void setPhotoTurn(bool on) {
 }
 }  // namespace imageparts
 
+#if NIMBUS_PHOTO_HOMES > 1
+namespace {
+// What came of one upload.
+enum class Took : uint8_t {
+  Yes,       // the copy is made and its id kept
+  Refused,   // this photo by itself: not asked again before openIds opens anew
+  Down,      // a rate limit, the server, a full delete queue: no more for now
+  Lost,      // no answer: no more for now, and this photo not a second time by itself (the provider may hold the file, and
+             // nobody could name or delete it)
+  OtherKey   // between turns: the owner changed the key since
+};
+
+// The photo as a set of one (the uploader's shape; it never owns the bytes). On the heap, made by a frame of its own: the
+// upload runs deep in a turn on the poll task's stack. Null: no memory for it.
+__attribute__((noinline)) std::unique_ptr<nimbus::orch::TurnImages> setOfOne(const std::string& ref, const CardCopy& copy) {
+  std::unique_ptr<nimbus::orch::TurnImages> one(new (std::nothrow) nimbus::orch::TurnImages());
+  if (!one) return one;
+  one->items.push_back(nimbus::orch::TurnImage{});   // the vector's one realloc path (push_back of a value)
+  nimbus::orch::TurnImage& it = one->items.back();
+  it.ref.assign(ref, 1, std::string::npos);
+  it.mime = copy.mime;
+  it.bytes = copy.bytes;
+  it.len = copy.len;
+  it.k = it.n = 1;
+  return one;
+}
+
+// Photo `ref` of `chat` uploaded from `copy` to the home in force. `id`: its new id, also when the table had no room to keep
+// it (it then serves the turn in flight).
+Took uploadPhoto(const std::string& chat, const std::string& ref, const CardCopy& copy, const PhotoIo& io, uint32_t nowMs,
+                 std::string& id) {
+  id.clear();
+  if (!copy.bytes || !copy.len || !io.upload || ref.size() < 2 || ref[0] != 'p') return Took::Down;
+  const std::unique_ptr<nimbus::orch::TurnImages> one = setOfOne(ref, copy);
+  int status = 0;
+  if (one && io.upload(io.ctx, *one, status) > 0) id.swap(one->items[0].fileId);
+  if (!id.empty()) {
+    imageparts::keepFileId(chat, ref, id, nowMs);
+    return Took::Yes;
+  }
+  if (status <= 0) return Took::Lost;
+  if (status == kUploadOtherKey) return Took::OtherKey;
+  if (uploadsDownStatus(status) || status < 400) return Took::Down;
+  // At the bound the oldest goes, never this one: a photo in view that is not in the list would go up again in every request
+  // (review K3; a turn has 40 in view at the most).
+  auto& refused = imageparts::homeNow().here().refused;
+  if (refused.size() >= 64) refused.erase(refused.begin());
+  refused.push_back(nimbus::orch::workingCopy(ref));
+  return Took::Refused;
+}
+
+// The home in force would take an upload of photo `ref`.
+bool mayUpload(const std::string& ref) {
+  const auto& h = imageparts::homeNow().here();
+  return !h.closed && std::find(h.refused.begin(), h.refused.end(), ref.c_str()) == h.refused.end();
+}
+
+#ifndef ARDUINO
+int g_testStayKB = -1, g_testFirstKB = -1;
+#endif
+}  // namespace
+
+namespace imageparts {
+#ifndef ARDUINO
+void setPhotoLimitsForTest(int stayKB, int firstKB) { g_testStayKB = stayKB, g_testFirstKB = firstKB; }
+#endif
+
+bool openForms(uint32_t inView) {
+  namespace caps = nimbus::orch::caps;
+  HomeNow& h = homeNow();
+  static_assert(kHomes == 2 && (int)caps::Slot::Anthropic == 0 && (int)caps::Slot::OpenAI == 1, "kFileHomes in the slots' order");
+  const caps::ProviderRow* row = caps::providerOf(caps::builtinCaps(), (caps::Slot)h.home);
+  uint32_t stay = row ? row->photoStayKB : 0, first = row ? row->photoFirstKB : 0;
+#ifndef ARDUINO
+  if (g_testStayKB >= 0) stay = (uint32_t)g_testStayKB;
+  if (g_testFirstKB >= 0) first = (uint32_t)g_testFirstKB;
+#endif
+  h.stay = stay && inView <= stay * 1000u;
+  h.firstLeft = first * 1000u;
+  return h.stay;
+}
+
+bool copyDue(const WantedCopies& w, uint32_t nowMs) {
+  return w.next < w.refs.size() && homeNow().at[w.home].wait.due(nowMs);
+}
+
+namespace {
+struct Copying {   // a photo turn of its own, ended on every way out
+  Copying() { homeNow().copying = true, setPhotoTurn(true); }
+  ~Copying() { setPhotoTurn(false), homeNow().copying = false; }
+};
+}  // namespace
+
+bool copyStep(WantedCopies& w, const std::string& chatKey, const PhotoIo& io, uint32_t nowMs) {
+  const Copying turn;
+  homeNow().home = w.home;   // the next turn opens its own
+  pinFor(chatKey, w.refs);   // no copy of a photo in view gives up its place in the table for another
+  bool asked = false, made = false;
+  while (!asked && w.next < w.refs.size()) {
+    const std::string& ref = w.refs[w.next++];
+    CardCopy copy;
+    if (findRefAt(w.home, chatKey, ref) || !mayUpload(ref) || !io.read(io.ctx, ref, copy)) continue;
+    std::string id;
+    const Took took = uploadPhoto(chatKey, ref, copy, io, nowMs, id);
+    if (io.drop) io.drop(io.ctx, ref);
+    if (took == Took::OtherKey) return w.refs.clear(), false;
+    asked = true;
+    made = took == Took::Yes;
+    w.next -= took == Took::Down;   // still wanted
+    homeNow().here().wait.settled(took < Took::Down, nowMs);
+  }
+  return made;
+}
+}  // namespace imageparts
+
 void TurnPhotoIds::begin(const std::string& chatKey) {
   chat_ = chatKey;
   renewKnown_ = down_ = false;
+  bytes_.clear();
+  imageparts::homeNow().stay = false;
+  imageparts::homeNow().firstLeft = 0;
   imageparts::setPhotoTurn(true);
 }
 
@@ -1234,65 +1332,52 @@ void TurnPhotoIds::end() {
   imageparts::setPhotoTurn(false);
 }
 
-std::string TurnPhotoIds::arriving(nimbus::orch::TurnImages* set, const std::string& ref, PhotoUploadFn up,
-                                   uint32_t nowMs) {
-  const auto upload = [this, up](nimbus::orch::TurnImages& s) {
-    int status = kUploadStatusNone;
-    const int n = up(s, status);   // the set's worst status (worseUploadStatus)
-    if (uploadsDownStatus(status)) down_ = true;
-    return n;
-  };
-  return photoFileId(chat_, down_ ? nullptr : set, ref, upload, nowMs, renew(nowMs));
-}
-
-bool TurnPhotoIds::tryUpload(Earlier& e, PhotoUploadFn up, uint32_t nowMs) {
-  const EarlierUpload r = earlierPhotoFileId(chat_, e.ref, e.copy, up, nowMs);
-  e.id = r.id;
-  if (!r.id.empty()) return true;
-  auto& refused = imageparts::homeNow().here().refused;
-  if (uploadsDownStatus(r.status) || r.status < 400) {   // no answer, rate limit, server, a full delete queue: none more this turn
-    down_ = true;
-    return false;
-  }
-  // The photo itself: not asked again before openIds opens anew. At the bound the oldest goes, never this one: a photo in
-  // view that is not in the list would go up again in every request (review K3; a turn has 40 in view at the most).
-  if (refused.size() >= 64) refused.erase(refused.begin());
-  refused.push_back(nimbus::orch::workingCopy(e.ref));
-  return false;
+bool TurnPhotoIds::held(Ask& a, uint32_t nowMs) {
+  a.id = imageparts::heldFileId(chat_, a.ref, nowMs, renew(nowMs));
+  return !a.id.empty();
 }
 
 // E2-FIX610: the photo was deleted here, so its copies go too, at every home.
-bool TurnPhotoIds::goneHere(Earlier& e, const Io& io) {
-  if (!io.gone || !io.gone(io.ctx)) return false;
-  imageparts::dropPhoto(chat_, e.ref);
-  e.id.clear();
+bool TurnPhotoIds::goneHere(Ask& a, const PhotoIo& io) {
+  if (!io.gone || !io.gone(io.ctx, a.ref)) return false;
+  imageparts::dropPhoto(chat_, a.ref);
+  a.id.clear();
   return true;
 }
 
-// The card copy: uploaded when it may be (dropped after: the request names the id), else inline within the budget,
-// else dropped (its line).
-TurnPhotoIds::Form TurnPhotoIds::fromCard(Earlier& e, bool mayUpload, const Io& io, PhotoUploadFn up, uint32_t nowMs) {
-  if (!io.read || !io.read(io.ctx, e.copy)) {
-    (void)goneHere(e, io);
-    return Form::None;
+// The photo read, for the first time in this turn: bytes while the room for them lasts, else by a copy (the bytes dropped
+// after: the request names the id), else bytes within the planner's inline budget, else dropped (its line).
+TurnPhotoIds::Form TurnPhotoIds::fromCard(Ask& a, const PhotoIo& io, uint32_t nowMs) {
+  uint32_t& left = imageparts::homeNow().firstLeft;
+  const bool fits = a.copy.len <= left;
+  if (fits) left -= (uint32_t)a.copy.len;
+  if (!fits && ((imageparts::homeNow().stay && held(a, nowMs)) || (!down_ && mayUpload(a.ref)))) {
+    const Took took = a.id.empty() ? uploadPhoto(chat_, a.ref, a.copy, io, nowMs, a.id) : Took::Yes;
+    down_ = down_ || took >= Took::Down;
+    if (took == Took::Yes) {
+      if (io.drop) io.drop(io.ctx, a.ref);
+      return Form::Id;
+    }
   }
-  if (mayUpload && tryUpload(e, up, nowMs)) {
-    if (io.drop) io.drop(io.ctx);
-    return Form::Id;
+  if (fits || a.inlineOk) {
+    bytes_.push_back(a.ref);
+    return Form::Inline;
   }
-  if (e.inlineOk) return Form::Inline;
-  if (io.drop) io.drop(io.ctx);   // past the inline budget: its line, the copy not held
+  left = 0;   // so no other photo is read only to be left out
+  if (io.drop) io.drop(io.ctx, a.ref);   // past the inline budget: its line, the copy not held
   return Form::None;
 }
 
-TurnPhotoIds::Form TurnPhotoIds::earlier(Earlier& e, const Io& io, PhotoUploadFn up, uint32_t nowMs) {
-  e.id = photoFileId(chat_, nullptr, e.ref, nullptr, nowMs, renew(nowMs));
-  if (!e.id.empty()) return goneHere(e, io) ? Form::None : Form::Id;
-  const auto& refused = imageparts::homeNow().here().refused;
-  const bool mayUpload = !down_ && !imageparts::uploadsClosed() && std::find(refused.begin(), refused.end(), e.ref.c_str()) == refused.end();
-  if (!mayUpload && !e.inlineOk) return Form::None;   // no read at all: its line
-  return fromCard(e, mayUpload, io, up, nowMs);
+TurnPhotoIds::Form TurnPhotoIds::form(Ask& a, const PhotoIo& io, uint32_t nowMs) {
+  const bool given = std::find(bytes_.begin(), bytes_.end(), a.ref) != bytes_.end();
+  const imageparts::HomeNow& h = imageparts::homeNow();
+  if (!given && !h.stay && held(a, nowMs)) return goneHere(a, io) ? Form::None : Form::Id;
+  if (!given && !a.inlineOk && !h.firstLeft && (down_ || !mayUpload(a.ref))) return Form::None;   // no read at all: its line
+  if (io.read(io.ctx, a.ref, a.copy)) return given ? Form::Inline : fromCard(a, io, nowMs);
+  // Not read (the card away, no memory for it): by its copy, if one is held.
+  return !goneHere(a, io) && !given && held(a, nowMs) ? Form::Id : Form::None;
 }
+#endif
 
 }  // namespace providers
 }  // namespace agent

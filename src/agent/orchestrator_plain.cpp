@@ -145,9 +145,10 @@
 #include "nimbus/orch/model_caps.h"           // caps::slotName - a slot's key (E2-R8a)
 #include "nimbus/orch/model_catalog.h"        // parseModelStore - an unknown model marked unusable (E2-R8a)
 #include "telegram.h"           // telegram::ownerChat, sendPart, turnUpdateIds, seenIndex
+#include "photo_copy_step.h"    // E2-PHO3: photoCopyDue, photoCopyStep
 #include "restart_store.h"      // E2-Z58: restartStoreAsked, restartStoreRun
 #include "../sys/restart_card.h"   // E2-Z58: the one restart handler (this step first, then the card part)
-#include "nimbus/harness/providers.h"   // uploadTurnPhotos, photoFileId (E2-REP4)
+#include "nimbus/harness/providers.h"   // uploadTurnPhotos (E2-REP4), TurnPhotoIds
 #include "transport_tls.h"      // deviceTransport, deviceProviderDeps
 #include "tx_store_device.h"    // txdev::cardTxFiles
 #include "truth_device.h"       // E2-Z8 G35: the truth check's probe and state
@@ -644,71 +645,72 @@ struct PhotoIdsTurn {
 };
 
 // On the heap: 430 B of a turn's deepest stack (the upload is asked for while the request is built).
-int uploadOne(nimbus::orch::TurnImages& set, int& status) {
+int uploadOne(void*, nimbus::orch::TurnImages& set, int& status) {
   const std::unique_ptr<providers::ProviderDeps> pd(new (std::nothrow) providers::ProviderDeps(deviceProviderDeps()));
   if (!pd) return status = 0;   // no memory: as with no answer, the photo goes as bytes this turn
   return providers::uploadTurnPhotos(*pd, set, &status);
 }
 
-// An earlier photo on a direct Anthropic or OpenAI head: its id (a held one needs no card read: its size and type from the card's
-// stat), else its card copy for an inline part when the planner's budget takes it (out.inlineOk), else its line.
-struct EarlierRead {
-  const std::string& ref;
-  plain::Status st = plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.earlierById");
-};
-bool readEarlier(void* ctx, providers::CardCopy& copy) {
-  EarlierRead& r = *static_cast<EarlierRead*>(ctx);
+// Where TurnPhotoIds and the copy step get a photo's bytes: this message's own set, else the card. `ctx`: the last read's
+// status (plain::Status), for the planner's words about a photo that is not in the request.
+bool readPhoto(void* ctx, const std::string& ref, providers::CardCopy& copy) {
+  plain::Status& st = *static_cast<plain::Status*>(ctx);
   plain::PhotoBytes px;
-  r.st = carriedPhoto(r.ref, px);
-  if (!r.st.ok()) return false;
+  st = plain::photoBytesFrom(s_photos.get(), ref, px);
+  if (!st.ok()) st = carriedPhoto(ref, px);
+  if (!st.ok()) return false;
   copy.bytes = px.bytes, copy.len = px.len;
   copy.mime = nimbus::orch::sniffImageMime(px.bytes, px.len);   // a static literal: it outlives the call
   return true;
 }
-void dropEarlier(void* ctx) { dropCarriedCopy(static_cast<EarlierRead*>(ctx)->ref); }
-// E2-FIX610: the photo's file was deleted from the card (the card answers, before and after, and says it has none).
-bool goneEarlier(void* ctx) {
-  const std::string& ref = static_cast<EarlierRead*>(ctx)->ref;
+void dropPhotoCopy(void*, const std::string& ref) { dropCarriedCopy(ref); }
+// E2-FIX610: the photo's file was deleted from the card (the card answers, before and after, and says it has none); not a
+// photo of this message, which is in memory whatever the card holds.
+bool gonePhoto(void*, const std::string& ref) {
   if (!txdev::cardUsable() || ref.size() < 2) return false;
+  const std::string hash = ref.substr(1);
+  if (s_photos && s_photos->holds(hash)) return false;
   bool gone = false;
   {
     memory::Lock lk;
-    gone = plain::photoFileGone(memory::dataFs().mountpoint(), ref.substr(1));
+    gone = plain::photoFileGone(memory::dataFs().mountpoint(), hash);
   }
   return gone && txdev::cardUsable();
 }
+providers::PhotoIo photoIo(plain::Status& last) {
+  providers::PhotoIo io;
+  io.read = readPhoto, io.drop = dropPhotoCopy, io.gone = gonePhoto, io.upload = uploadOne, io.ctx = &last;
+  return io;
+}
 
-plain::Status earlierById(const std::string& ref, plain::PhotoBytes& out) {
-  EarlierRead r{ref};
-  providers::TurnPhotoIds::Io io;
-  io.read = readEarlier, io.drop = dropEarlier, io.gone = goneEarlier, io.ctx = &r;
-  providers::TurnPhotoIds::Earlier e;
-  e.ref = ref;
-  e.inlineOk = out.inlineOk;
-  const auto form = s_ids.earlier(e, io, uploadOne, (uint32_t)millis());
+// A photo on a direct Anthropic or OpenAI head, in the form TurnPhotoIds gives it for this turn: its bytes, its copy's id (a
+// held one needs no card read: its size and type from the card's stat), or a failure (its line).
+plain::Status photoByForm(const std::string& ref, plain::PhotoBytes& out) {
+  using Form = providers::TurnPhotoIds::Form;
+  plain::Status st = plain::Status::success();
+  providers::TurnPhotoIds::Ask a;
+  a.ref = ref;
+  a.inlineOk = out.inlineOk;
+  const Form form = s_ids.form(a, photoIo(st), (uint32_t)millis());
   out = plain::PhotoBytes{};
-  if (form == providers::TurnPhotoIds::Form::Id) {
-    out.fileId = e.id;
+  if (form == Form::None) return st.ok() ? plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.photoByForm") : st;
+  if (form == Form::Id) {
+    out.fileId = a.id;
     if (!photoSizeFor(ref, out.len, out.mime).ok()) out.mime = "image/jpeg";   // the provider holds it either way
     return plain::Status::success();
   }
-  if (form == providers::TurnPhotoIds::Form::None) return r.st.ok() ? plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.earlierById") : r.st;
-  out.bytes = e.copy.bytes, out.len = e.copy.len, out.mime = e.copy.mime;
+  out.bytes = a.copy.bytes, out.len = a.copy.len, out.mime = a.copy.mime;
   return plain::Status::success();
 }
 
-// The photo hook: this message's photos, else an earlier one from the card; on a direct Anthropic or OpenAI head by file id.
+// The photo hook: this message's photos, else an earlier one from the card; on a direct Anthropic or OpenAI head by its form.
 plain::Status photoFor(const std::string& ref, plain::PhotoBytes& out) {
+  if (s_ids.on()) return photoByForm(ref, out);
   const bool inlineOk = out.inlineOk;
-  if (!plain::photoBytesFrom(s_photos.get(), ref, out).ok()) {
-    out.inlineOk = inlineOk;
-    if (s_ids.on()) return earlierById(ref, out);
-    // E2-FIX612: the ids are off (a head with no home, a web page's rebuild) and it has no inline place: its line, no card read.
-    if (!inlineOk) return plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.earlierById");
-    return carriedPhoto(ref, out);
-  }
-  if (s_ids.on()) out.fileId = s_ids.arriving(s_photos.get(), ref, uploadOne, (uint32_t)millis());
-  return plain::Status::success();
+  if (plain::photoBytesFrom(s_photos.get(), ref, out).ok()) return plain::Status::success();
+  // E2-FIX612: the ids are off (a head with no home, a web page's rebuild) and it has no inline place: its line, no card read.
+  if (!inlineOk) return plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.photoFor");
+  return carriedPhoto(ref, out);
 }
 
 // Lane E2-PARK1: the same photo with no file id, for a fall-back head (nothing uploaded to the head's provider).
@@ -1590,7 +1592,26 @@ void storeHeldBeforeRestart() {
   // The card's part (close, unmount) follows in the same handler (src/sys/restart_card.cpp).
 }
 
+// E2-PHO3: the resident chat's photos get no copy any more (its next turn, if it has one, notes them anew).
+void endWantedCopies() {
+  if (s_chat && s_chat->engine()) s_chat->engine()->dropWantedCopies();
+}
+
 }  // namespace
+
+bool photoCopyDue() {
+  const plain::PlainEngine* e = s_chat ? s_chat->engine() : nullptr;
+  return e && e->photoCopyDue() && !s_inTurn.load(std::memory_order_relaxed) && !telegram::messageWaiting();
+}
+
+void photoCopyStep() {
+  if (!photoCopyDue()) return;
+  if (store::resolvedOrchHost() != s_chat->config().provider.c_str()) return endWantedCopies();   // another provider since
+  PsramFirstScope psramFirst;
+  plain::Status st = plain::Status::success();
+  (void)s_chat->engine()->photoCopyStep(photoIo(st));   // the uploader and the transport log it
+  dropCarried();   // what the step read, and its note of a photo the card did not give
+}
 
 bool restartStoreAsked() { return s_restartStore.load() == 1; }
 
@@ -2367,6 +2388,7 @@ bool heldIntoNew(plain::ChatBinding& held, bool standIn, const String& chatId, c
 // Lane E2-FIX610: the conversation `key` is over: its photo copies at the provider are deleted (plain/photo_copies.h).
 void dropPhotoCopies(const std::string& key) {
   if (key.empty()) return;
+  if (s_chat && s_chat->config().chatKey == key) endWantedCopies();   // the binding stays, for the turns it holds in RAM
   const int n = plain::endPhotoCopies(txFiles(), key, {(uint32_t)millis(), noticeNow()});
   if (n) alogf("e2: %s is over: %d photo copies at the provider are being deleted", key.c_str(), n);
 }
@@ -2375,6 +2397,7 @@ void dropPhotoCopies(const std::string& key) {
 std::atomic<bool> s_accessChanged{false};
 void dropRemovedCopies() {
   if (!s_accessChanged.exchange(false, std::memory_order_relaxed)) return;
+  if (s_chat && noAccess(String(s_chat->config().chatId.c_str()))) endWantedCopies();
   std::vector<std::string> folders;
   if (!txdev::txFolders(folders)) return s_accessChanged.store(true, std::memory_order_relaxed);   // away: the next pass
   const int n = plain::endRemovedPhotoCopies(

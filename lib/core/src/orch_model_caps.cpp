@@ -28,12 +28,6 @@ bool exactMatch(const char* model, const char* id) {
   return model[n] == 0 || isVersionSuffix(model + n);
 }
 
-const ProviderRow* providerOf(const CapsTable& t, Slot slot) {
-  for (size_t i = 0; i < t.providerCount; i++)
-    if (t.providers[i].slot == slot) return &t.providers[i];
-  return nullptr;
-}
-
 // Exact first, then the longest prefix, then the slot's '*' row.
 const ModelRow* matchRow(const CapsTable& t, Slot slot, const char* model) {
   const ModelRow* any = nullptr;
@@ -82,6 +76,12 @@ const CapsTable& builtinCaps() {
                                kCapsMarkers,   sizeof(kCapsMarkers) / sizeof(kCapsMarkers[0]),
                                kCapsPool,      sizeof(kCapsPool)};
   return t;
+}
+
+const ProviderRow* providerOf(const CapsTable& t, Slot slot) {
+  for (size_t i = 0; i < t.providerCount; i++)
+    if (t.providers[i].slot == slot) return &t.providers[i];
+  return nullptr;
 }
 
 const char* poolStr(const CapsTable& t, uint16_t off) { return off < t.poolBytes ? t.pool + off : ""; }

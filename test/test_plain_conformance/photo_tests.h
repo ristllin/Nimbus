@@ -17,6 +17,7 @@
 #include "nimbus/harness/providers.h"
 #include "nimbus/orch/tx/photo_text.h"
 #include "nimbus/orch/turn_images.h"
+#include "providers/image_parts.h"
 
 namespace photo_tests {
 
@@ -351,37 +352,51 @@ inline bool hasHeader(const sp::Recorded& r, const std::string& name, const std:
 inline void test_a_photo_is_uploaded_once_and_named_by_its_file_id_after() {
   txb::Battery b;
   const char fills[] = {'a', 'b', 'c', 'd'};
-  std::unique_ptr<nimbus::orch::TurnImages> arriving;
-  int uploads = 0;
-  std::string failRef;   // a photo whose upload the provider refuses
-  const auto upload = [&](nimbus::orch::TurnImages& set) {
-    int n = 0;
-    for (nimbus::orch::TurnImage& it : set.items) {
-      ++uploads;
-      if (it.ref == failRef) continue;
-      it.fileId = "file_" + it.ref;
-      it.fileHost = "anthropic";
-      ++n;
-    }
-    return n;
+  namespace pv = agent::providers;
+  pv::TurnPhotoIds ids;   // the product's own; its limits 0 and 0: a photo with no copy is uploaded before the request
+  pv::imageparts::loseKeptIdsForTest();
+  pv::imageparts::setPhotoLimitsForTest(0, 0);
+  struct Ctx {
+    txb::Battery& b;
+    int uploads = 0;
+    std::string failRef;   // a photo whose upload the provider refuses
+    std::string again;     // the suffix of a new upload's id
+  } cx{b};
+  int& uploads = cx.uploads;
+  std::string& failRef = cx.failRef;
+  pv::PhotoIo io;
+  io.ctx = &cx;
+  io.read = [](void* c, const std::string& ref, pv::CardCopy& copy) {
+    const std::string& s = static_cast<Ctx*>(c)->b.photoStore[ref];
+    copy.bytes = reinterpret_cast<const uint8_t*>(s.data()), copy.len = s.size();
+    return true;
+  };
+  io.upload = [](void* c, nimbus::orch::TurnImages& set, int& status) {
+    Ctx& x = *static_cast<Ctx*>(c);
+    ++x.uploads;
+    status = set.items[0].ref == x.failRef ? 400 : 200;
+    if (status == 400) return 0;
+    set.items[0].fileId = "file_" + set.items[0].ref + x.again;
+    return 1;
   };
   b.photoFileId = [&](const std::string& ref, plain::PhotoBytes& px) {
-    px.fileId = agent::providers::photoFileId(b.chatKey, arriving.get(), ref, upload, b.ms);
+    pv::TurnPhotoIds::Ask a;
+    a.ref = ref;
+    if (ids.form(a, io, b.ms) == pv::TurnPhotoIds::Form::Id) px.fileId = a.id;
   };
   const auto album = [&](std::vector<std::string> refs, const char* fill) {
-    arriving.reset(new nimbus::orch::TurnImages());
     std::vector<tx::Part> parts;
     for (size_t i = 0; i < refs.size(); ++i) {
       b.photoStore["p" + refs[i]] = jpeg(fill[i], 60000);
-      nimbus::orch::TurnImage it;
-      it.ref = refs[i];
-      it.mime = "image/jpeg";
-      it.bytes = reinterpret_cast<const uint8_t*>(b.photoStore["p" + refs[i]].data());
-      it.len = 60000;
-      arriving->items.push_back(it);
       parts.push_back(photoPart("p" + refs[i], 60000));
     }
     return parts;
+  };
+  const auto turn = [&](const char* text, plain::TurnOutcome& o, std::vector<tx::Part> parts = {}) {
+    ids.begin(b.chatKey);
+    const tx::Status st = b.owner(text, o, std::move(parts));
+    ids.end();
+    return st;
   };
   plain::TurnOutcome out;
   // The album's own turn: two rounds, one upload of each photo, ids on both rounds, no pixels.
@@ -389,7 +404,7 @@ inline void test_a_photo_is_uploaded_once_and_named_by_its_file_id_after() {
   std::vector<tx::Part> parts = album(refs, fills);
   b.model.push(sp::call("clock_now"));
   b.model.push(sp::say("Four meter photos."));
-  TXB_OK(b.owner("four meters", out, parts));
+  TXB_OK(turn("four meters", out, parts));
   TEST_ASSERT_EQUAL(2, (int)b.model.requests().size());
   TEST_ASSERT_EQUAL_MESSAGE(4, uploads, "the album was not uploaded exactly once");
   for (const sp::Recorded& r : b.model.requests()) {
@@ -399,11 +414,10 @@ inline void test_a_photo_is_uploaded_once_and_named_by_its_file_id_after() {
     TEST_ASSERT_TRUE_MESSAGE(hasHeader(r, "anthropic-beta", "files-api"), "a request naming a file has no Files beta");
   }
   // The next turn: the same ids, no upload, the closed part byte for byte.
-  arriving.reset();
   std::string prev = lastBody(b);
   b.advance(120);
   b.model.push(sp::say("The second read 18,251."));
-  TXB_OK(b.owner("what did the second read?", out));
+  TXB_OK(turn("what did the second read?", out));
   TEST_ASSERT_EQUAL(4, uploads);
   TEST_ASSERT_TRUE(has(lastBody(b), "\"file_id\":\"file_0000000b\""));
   TEST_ASSERT_TRUE_MESSAGE(stripCacheMarks(fromSystem(lastBody(b))).compare(0, aheadOfClosed(prev).size(), aheadOfClosed(prev)) == 0,
@@ -413,33 +427,33 @@ inline void test_a_photo_is_uploaded_once_and_named_by_its_file_id_after() {
   parts = album({"0000000e"}, "e");
   b.advance(60);
   b.model.push(sp::say("A fifth."));
-  TXB_OK(b.owner("one more", out, parts));
+  TXB_OK(turn("one more", out, parts));
   TEST_ASSERT_EQUAL(5, uploads);
   TEST_ASSERT_TRUE_MESSAGE(has(lastBody(b), pixelsOf('e')), "a photo whose upload failed was not sent inline");
-  arriving.reset();
   prev = lastBody(b);
   b.advance(60);
   b.model.push(sp::say("ok"));
-  TXB_OK(b.owner("and now?", out));
+  TXB_OK(turn("and now?", out));
   TEST_ASSERT_EQUAL_MESSAGE(5, uploads, "a photo already sent inline was uploaded later");
   TEST_ASSERT_TRUE(has(lastBody(b), pixelsOf('e')));
   TEST_ASSERT_TRUE(stripCacheMarks(fromSystem(lastBody(b))).compare(0, aheadOfClosed(prev).size(), aheadOfClosed(prev)) == 0);
-  // The provider no longer holds an id: the round goes once more with that photo inline.
+  // The provider no longer holds an id: every id the request named is forgotten, by the status alone (E2-PHO1 round 3, the
+  // owner's rule: no decision from a message's words), and the round goes once more with those photos uploaded again.
   b.advance(60);
   b.model.push(sp::httpError(404, R"({"type":"error","error":{"type":"not_found_error","message":"File not found: file_0000000a"}})"));
   b.model.push(sp::say("Still here."));
   const size_t before = b.model.requests().size();
-  TXB_OK(b.owner("the last meter again?", out));
+  cx.again = "_again";
+  TXB_OK(turn("the last meter again?", out));
   TEST_ASSERT_TRUE(out.delivered);
   TEST_ASSERT_EQUAL(before + 2, b.model.requests().size());
-  TEST_ASSERT_TRUE(has(b.model.requests()[before].body, "file_0000000a"));
-  TEST_ASSERT_TRUE_MESSAGE(has(lastBody(b), pixelsOf('a')), "a photo whose id the provider no longer holds was not sent inline");
-  TEST_ASSERT_FALSE(has(lastBody(b), "file_0000000a"));
-  // E2-PHO1 round 3 (the owner's rule: no decision from a message's words): a 404 forgets every id the request named,
-  // not only the one its words name; this rig's hook uploads no earlier photo, so they go inline too.
-  TEST_ASSERT_FALSE(has(lastBody(b), "file_0000000b"));
-  TEST_ASSERT_TRUE(has(lastBody(b), pixelsOf('b')));
-  TEST_ASSERT_EQUAL(5, uploads);
+  TEST_ASSERT_TRUE(has(b.model.requests()[before].body, "file_0000000a\""));
+  for (size_t i = 0; i < 3; ++i) {   // the fourth left the window of four when the fifth came
+    TEST_ASSERT_FALSE_MESSAGE(has(lastBody(b), "file_" + refs[i] + "\""), "an id the provider no longer holds was named again");
+    TEST_ASSERT_TRUE_MESSAGE(has(lastBody(b), "file_" + refs[i] + "_again\""), "a photo whose id was lost was not uploaded again");
+  }
+  TEST_ASSERT_EQUAL(8, uploads);
+  pv::imageparts::setPhotoLimitsForTest(-1, -1);
 }
 
 // Lane E2-REP4 (review F3): a ten-photo album to a model whose table row takes eight (Mistral Small) is

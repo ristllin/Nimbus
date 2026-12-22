@@ -95,7 +95,8 @@ struct BoundTurn {
   Chat c;
   BoundServer s;
   plain::TurnOutcome out;
-  explicit BoundTurn(Wire w, const char* model = "claude-sonnet-5-6") : c(Opts{w}) {
+  explicit BoundTurn(Wire w, const char* model = "claude-sonnet-5-6") : BoundTurn(Opts{w}, model) {}
+  explicit BoundTurn(const Opts& o, const char* model = "claude-sonnet-5-6") : c(o) {
     c.b->modelOverride = model;
     s.steps = {thinks(sp::call("clock_now"), 1), thinks(sp::call("clock_now"), 2), thinks(sp::call("clock_now"), 3), sp::say("done")};
     c.b->model.respondWith([this](const sp::Recorded& r, size_t i) { return s(r, i); });

@@ -92,6 +92,10 @@ struct Opts {
   uint16_t setting = tx::kPhotosInViewDefault;   // the owner's e2_photos_in_view
   uint16_t cacheMin = 5;                         // the owner's e2_cache_min
   bool noCard = false;                           // the card cannot give an earlier photo back
+  // E2-PHO3: the two limits of the provider row in KB, for the tests whose subject is the copies themselves: 0 and 0, a
+  // photo with no copy is uploaded before the request that shows it. -1: the product's own (photo_forms_tests.h).
+  int stayKB = 0, firstKB = 0;
+  bool copiesAfter = false;   // every turn is followed by the idle steps that make its copies
 };
 
 inline caps::Slot slotOfWire(Wire w) {
@@ -109,8 +113,10 @@ struct Chat {
   std::unique_ptr<txb::Battery> b;
   Opts o;
   int photos = 0, uploads = 0, attempts = 0;
+  uint32_t uploadTimeoutMs = 0;   // the last upload's
   int failStatus = 0;    // the fake Files API answers this status (0: every upload succeeds; -1: no answer)
   std::string failBody = "{}";
+  std::set<std::string> reads;         // photos read from the card (the test clears it)
   std::vector<std::string> heldRefs;   // card copies the photo-id composition holds (read, not dropped)
   int maxHeld = 0;
   std::vector<int> albumOf;    // each photo's message (album) number
@@ -126,11 +132,12 @@ struct Chat {
   std::map<std::string, Copy> account;   // every upload ever made, by its id
   std::set<std::string> deletedHere;     // photos whose file was deleted from the card (not one the card cannot read now)
   std::vector<std::string> arriving;        // this turn's photo refs
-  std::unique_ptr<nimbus::orch::TurnImages> set;   // this turn's set (the intake's, held in RAM)
   pv::TurnPhotoIds turnIds;
 
+  ~Chat() { ip::setPhotoLimitsForTest(-1, -1); }
   explicit Chat(const Opts& opts) : o(opts) {
     ip::loseKeptIdsForTest();
+    ip::setPhotoLimitsForTest(o.stayKB, o.firstKB);
     txb::Row row;
     const caps::Slot slot = slotOfWire(o.wire);
     if (slot != caps::Slot::Anthropic || routedWire(o.wire)) {
@@ -184,61 +191,64 @@ struct Chat {
     TXB_OK(b->powerCycle());
   }
   int upload(nimbus::orch::TurnImages& s, int& status);   // the product's uploader over FilesApi
-  // The device's photo hook (orchestrator_plain.cpp photoFor / earlierById) over the product's composition: an
-  // arriving photo from the intake's RAM set; an earlier one by its held id with no card read, else its card copy
+  // The device's photo hook (orchestrator_plain.cpp photoFor / photoByForm) over the product's composition: an arriving
+  // photo from the intake's RAM set (here photoStore); an earlier one by its held id with no card read, else its card copy
   // (photoStore: a missing entry is a card that cannot give it back).
+  bool isArriving(const std::string& ref) const { return std::find(arriving.begin(), arriving.end(), ref) != arriving.end(); }
+  bool unread = false;   // the last read found no copy
+  pv::PhotoIo io() {
+    pv::PhotoIo io;
+    io.ctx = this;
+    io.read = [](void* self, const std::string& ref, pv::CardCopy& copy) {   // the device keeps one copy a photo a turn (carriedPhoto)
+      Chat& c = *static_cast<Chat*>(self);
+      const auto it = c.b->photoStore.find(ref);
+      if ((c.unread = it == c.b->photoStore.end())) return false;
+      copy.bytes = reinterpret_cast<const uint8_t*>(it->second.data()), copy.len = it->second.size();
+      c.reads.insert(ref);
+      if (c.isArriving(ref)) return true;
+      auto& held = c.heldRefs;
+      if (std::find(held.begin(), held.end(), ref) == held.end()) held.push_back(ref);
+      c.maxHeld = std::max(c.maxHeld, (int)held.size());
+      return true;
+    };
+    io.gone = [](void* self, const std::string& ref) {   // E2-FIX610: the card answers and has no such file
+      const Chat& c = *static_cast<Chat*>(self);
+      return !c.isArriving(ref) && c.deletedHere.count(ref) > 0;
+    };
+    io.drop = [](void* self, const std::string& ref) {
+      auto& held = static_cast<Chat*>(self)->heldRefs;
+      held.erase(std::remove(held.begin(), held.end(), ref), held.end());
+    };
+    io.upload = [](void* self, nimbus::orch::TurnImages& one, int& status) { return static_cast<Chat*>(self)->upload(one, status); };
+    return io;
+  }
   tx::Status hook(const std::string& ref, plain::PhotoBytes& px) {
     const bool inlineOk = px.inlineOk;
     px = plain::PhotoBytes{};
-    static Chat* rig = nullptr;   // the product takes a plain function (the device's uploadOne)
-    rig = this;
-    const pv::PhotoUploadFn up = [](nimbus::orch::TurnImages& s, int& status) { return rig->upload(s, status); };
-    if (std::find(arriving.begin(), arriving.end(), ref) != arriving.end()) {
-      const std::string& bytes = b->photoStore[ref];
-      px.bytes = reinterpret_cast<const uint8_t*>(bytes.data()), px.len = bytes.size(), px.mime = "image/jpeg";
-      px.fileId = turnIds.arriving(set.get(), ref, up, b->ms);
-      return tx::Status::success();
-    }
     if (!turnIds.on()) {   // the device's photoFor with its ids off: no copy past the inline budget
       const auto it = b->photoStore.find(ref);
-      if (!inlineOk || it == b->photoStore.end()) return tx::Status::fail(inlineOk ? tx::Err::NotFound : tx::Err::Busy, "rig.carried");
+      if (it == b->photoStore.end() || (!inlineOk && !isArriving(ref)))
+        return tx::Status::fail(inlineOk ? tx::Err::NotFound : tx::Err::Busy, "rig.carried");
       px.bytes = reinterpret_cast<const uint8_t*>(it->second.data()), px.len = it->second.size(), px.mime = "image/jpeg";
       return tx::Status::success();
     }
-    struct Read {
-      Chat* c;
-      const std::string& ref;
-      bool unread;
-    } rd{this, ref, false};
-    pv::TurnPhotoIds::Io io;
-    io.ctx = &rd;
-    io.read = [](void* ctx, pv::CardCopy& copy) {   // the device keeps one copy a photo a turn (carriedPhoto)
-      Read& r = *static_cast<Read*>(ctx);
-      auto it = r.c->b->photoStore.find(r.ref);
-      if (it == r.c->b->photoStore.end()) return !(r.unread = true);
-      copy.bytes = reinterpret_cast<const uint8_t*>(it->second.data()), copy.len = it->second.size();
-      auto& held = r.c->heldRefs;
-      if (std::find(held.begin(), held.end(), r.ref) == held.end()) held.push_back(r.ref);
-      r.c->maxHeld = std::max(r.c->maxHeld, (int)held.size());
-      return true;
-    };
-    io.gone = [](void* ctx) {   // E2-FIX610: the card answers and has no such file
-      Read& r = *static_cast<Read*>(ctx);
-      return r.c->deletedHere.count(r.ref) > 0;
-    };
-    io.drop = [](void* ctx) {
-      Read& r = *static_cast<Read*>(ctx);
-      auto& held = r.c->heldRefs;
-      held.erase(std::remove(held.begin(), held.end(), r.ref), held.end());
-    };
-    pv::TurnPhotoIds::Earlier e;
-    e.ref = ref;
-    e.inlineOk = inlineOk;
-    const pv::TurnPhotoIds::Form f = turnIds.earlier(e, io, up, b->ms);
-    if (f == pv::TurnPhotoIds::Form::Id) px.fileId = e.id, px.mime = "image/jpeg";
-    if (f == pv::TurnPhotoIds::Form::Inline) px.bytes = e.copy.bytes, px.len = e.copy.len, px.mime = "image/jpeg";
-    if (f != pv::TurnPhotoIds::Form::None) return tx::Status::success();
-    return tx::Status::fail(rd.unread ? tx::Err::NotFound : tx::Err::Busy, "rig.earlier");
+    unread = false;
+    pv::TurnPhotoIds::Ask a;
+    a.ref = ref;
+    a.inlineOk = inlineOk;
+    const pv::TurnPhotoIds::Form f = turnIds.form(a, io(), b->ms);
+    if (f == pv::TurnPhotoIds::Form::None) return tx::Status::fail(unread ? tx::Err::NotFound : tx::Err::Busy, "rig.form");
+    px.mime = "image/jpeg";
+    if (f == pv::TurnPhotoIds::Form::Id) px.fileId = a.id;
+    else px.bytes = a.copy.bytes, px.len = a.copy.len;
+    return tx::Status::success();
+  }
+  // E2-PHO3: the device's step after the reply (photoCopyStep), once if a copy is due; true: one was made.
+  bool copyStep() {
+    if (!b->engine || !b->engine->photoCopyDue()) return false;
+    const bool made = b->engine->photoCopyStep(io());
+    heldRefs.clear();
+    return made;
   }
   std::vector<tx::Part> album(int n, size_t size = 60000) {
     std::vector<tx::Part> parts;
@@ -252,16 +262,7 @@ struct Chat {
   }
   void openTurn(const std::vector<tx::Part>& parts) {
     arriving.clear();
-    set.reset(new nimbus::orch::TurnImages());
-    for (const tx::Part& p : parts) {
-      arriving.push_back(p.ref);
-      nimbus::orch::TurnImage it;
-      it.ref = p.ref.substr(1);
-      it.mime = "image/jpeg";
-      it.bytes = reinterpret_cast<const uint8_t*>(b->photoStore[p.ref].data());
-      it.len = b->photoStore[p.ref].size();
-      set->items.push_back(it);
-    }
+    for (const tx::Part& p : parts) arriving.push_back(p.ref);
     if (idWire(o.wire)) turnIds.begin(b->chatKey);
   }
   void closeTurn() {
@@ -279,6 +280,8 @@ struct Chat {
     openTurn(parts);
     const tx::Status st = b->owner(text, out, std::move(parts));
     closeTurn();
+    while (o.copiesAfter && copyStep()) {
+    }
     return st;
   }
   tx::Status turn(const std::string& text, plain::TurnOutcome& out, std::vector<tx::Part> parts = {}) {
@@ -331,6 +334,7 @@ struct FilesApi : agent::HttpTransport {
     return at == std::string::npos ? std::string() : body.substr(at + head.size(), body.find("\r\n", at + head.size()) - at - head.size());
   }
   bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string& err) override {
+    const engine_tests::alloc_hook::Pause own;   // the account's own bookkeeping is never refused memory
     const int home = req.host == "api.openai.com";
     TEST_ASSERT_EQUAL_STRING(home ? "api.openai.com" : "api.anthropic.com", req.host.c_str());
     TEST_ASSERT_EQUAL_STRING_MESSAGE((home ? "Bearer " + c.keyAt(1) : c.keyAt(0)).c_str(),
@@ -355,6 +359,7 @@ struct FilesApi : agent::HttpTransport {
     TEST_ASSERT_EQUAL_STRING("2592000", field(body, home ? "expires_after[seconds]" : "expires_in_seconds").c_str());
     TEST_ASSERT_EQUAL_STRING(home ? "vision" : "", field(body, "purpose").c_str());
     ++c.attempts;
+    c.uploadTimeoutMs = req.timeoutMs;
     if (c.failStatus < 0) return err = "no response", false;
     if (c.failStatus) return out.status = c.failStatus, out.body = c.failBody, true;
     const size_t at = body.find("filename=\"") + 10;

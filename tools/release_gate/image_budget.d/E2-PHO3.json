@@ -1,0 +1,14 @@
+{
+  "lane": "E2-PHO3",
+  "allowance_bytes": 0,
+  "envs": {
+    "esp32s3": 1536,
+    "esp32s3-cyd": 1536,
+    "esp32s3-cyd-e2": 1536,
+    "esp32s3-e2": 1536,
+    "test-e2": 1536,
+    "esp32s3-cyd-e1": 0
+  },
+  "static_dram_bytes": 32,
+  "why": "Lane E2-PHO3 (v6.2.0): a photo goes as bytes in its own turn and its copy at the provider is uploaded after the reply (limit 1,500 B on engine 2, 0 on engine 1). Same-tree code bytes (check_image_size.measure) against 6fb4ee4d9: esp32s3-cyd-e2 +1,443 B (esp32s3-cyd-e1 against ba4dbe4fd: -377 B); the other engine-2 images take the same code, rounded up to 256 B. In it: the two limits of a provider's row, the rule for a photo's form (TurnPhotoIds, less the three upload functions it replaces), the copy step in the engine and the poll task's staged slot, and what ends the list of wanted copies (lost access, /clear, another key or provider, a fall-back head). Static DRAM +32 B on engine 2: the turn's limits beside the home in force, a mark of each home's key and the list of photos sent as bytes; engine 1 unchanged."
+}

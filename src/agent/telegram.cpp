@@ -3102,6 +3102,7 @@ nimbus::orch::SeenIndex& seenIndex() { return seenIndexRef(); }
 std::vector<uint64_t> turnUpdateIds(const String& chatId) { return turnUpdateIdsImpl(chatId); }
 std::vector<std::string> turnStoredPaths(const String& chatId) { return turnStoredPathsImpl(chatId); }
 bool sendPart(const String& chatId, const std::string& part) { return sendPartImpl(chatId, part); }
+bool messageWaiting() { return localTurnWaiting() || g_receiver.holding(); }
 #endif
 
 // ---- lane PROG: the running turn's round-boundary signals --------------------

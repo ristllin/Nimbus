@@ -51,7 +51,7 @@ MAX_MODEL_ROWS = 128
 MAX_DATA_BYTES = 8192
 STALE_DAYS = 120
 # sizeof() of the C++ rows (model_caps.h); test_model_caps pins the same figures.
-MODEL_ROW_BYTES, PROVIDER_ROW_BYTES, MARKER_ROW_BYTES = 26, 20, 8
+MODEL_ROW_BYTES, PROVIDER_ROW_BYTES, MARKER_ROW_BYTES = 26, 24, 8
 
 VERS = ("docs", "code", "probe", "recorded", "none", "default")
 SLOTS = ("anthropic", "openai", "mistral", "zai", "custom_chat", "custom_messages")
@@ -102,6 +102,8 @@ PROVIDER_FIELDS = {
     "empty_text": "str",
     "tool_frame_bytes": "u16",
     "routed_images_max": "u16",
+    "photo_stay_kb": "u16",
+    "photo_first_kb": "u16",
 }
 MARKER_KINDS = ("code", "type", "text")
 ERR_CLASSES = (
@@ -541,6 +543,8 @@ def provider_line(p: dict, set_index: int, pool: Pool) -> str:
         str(pool.add(v(p, "empty_text"))),
         str(v(p, "tool_frame_bytes")),
         str(v(p, "routed_images_max")),
+        str(v(p, "photo_stay_kb")),
+        str(v(p, "photo_first_kb")),
         str(set_index),
         "0",
     ]

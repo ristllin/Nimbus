@@ -273,8 +273,27 @@ struct OpenIds {
   uint32_t lifeMs = 0;   // the provider's cache life on this head (plain::cacheLifeS)
   uint32_t nowMs = 0;
   uint64_t epoch = 0;
+  const std::string* key = nullptr;   // E2-PHO3: the head's key (read in the call): the copies after the reply go up with no other
 };
 void openIds(const OpenIds& o);
+// E2-PHO3, at the open of a turn whose photos may go by id (after openIds): the forms of its photos (TurnPhotoIds) by the
+// limits of the home's provider row, `inView` being the stored bytes of the photos in view together. True: they are bytes in
+// every request and no copy is made of them.
+bool openForms(uint32_t inView);
+// E2-PHO3: the photos of a chat's last turn that a later request will name by a copy, to be uploaded once the reply is out.
+// In memory only: after a restart the next message sends such a photo as bytes, and its copy follows that reply.
+struct WantedCopies {
+  uint8_t home = 0;
+  size_t next = 0;                 // the first not looked at yet
+  std::vector<std::string> refs;   // the photos in view (each keeps its place in the table while the copies are made)
+};
+// A copy may be made now: one is wanted, and its home is not waiting after a failure (a deletion's wait counts too).
+bool copyDue(const WantedCopies& w, uint32_t nowMs);
+// One upload (a photo that has its copy, was refused, or cannot be read is passed over). True: a copy was made and its id
+// kept. A 429 or a 5xx: it stays wanted, and the home waits. No answer: the home waits, and the photo is passed over until
+// the next turn wants it (the provider may hold a file nobody can name). Another key by now: the list ends (the copy would be
+// let go at the next turn, which notes the photos anew).
+bool copyStep(WantedCopies& w, const std::string& chatKey, const PhotoIo& io, uint32_t nowMs);
 // The home in force takes no uploads now: the turn sends its photos as a head with no home does.
 bool uploadsClosed();
 // An id was kept since the last call: head.json does not name it yet.
@@ -288,6 +307,8 @@ inline uint32_t goneHead = 0;
 // id it holds, at every home, is dropped, its copy deleted. Returns how many.
 int keepOnlyRefs(const std::string& chatKey, const std::vector<std::string>& refs);
 #ifndef ARDUINO
+// Host tests: the two limits of every provider row, in KB (-1: the row's).
+void setPhotoLimitsForTest(int stayKB, int firstKB);
 // Host tests: a power cut loses the RAM table and the delete queue together.
 void loseKeptIdsForTest();
 // Host tests: an id kept by engine 1's path (its 60-minute idle rule and its delete bound of 32).

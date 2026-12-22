@@ -752,9 +752,10 @@ bool photoLinePiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part&
   return true;
 }
 
-// E2-PHO1: an earlier photo the head would take by id came back as bytes (its upload failed): the inline budget holds it.
+// E2-PHO1: an earlier photo the head would take by id came back as bytes the host has no room of its own for (its upload
+// failed): the inline budget holds it.
 bool cameBackInline(const Builder& b, const tx::Item& u, const std::string& ref, const PhotoBytes& px) {
-  return px.fileId.empty() && !b.in.inlineOnly && u.turn != b.in.turn->turn && overInlineBudget(b, ref, true);
+  return px.fileId.empty() && !px.inlineOk && !b.in.inlineOnly && u.turn != b.in.turn->turn && overInlineBudget(b, ref, true);
 }
 
 bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, bool opens) {
@@ -1260,14 +1261,14 @@ char viewNoPlace(const Builder& b, const std::string& ref, size_t places, size_t
   return places ? 0 : 'n';
 }
 
-// E2-PHO2: a photo in view that its own message cannot carry in this request: past the inline budget, and its head has no
-// copy to name (its upload was refused, or none is taken now). Asked of the host as its message will ask: no copy is read
-// for it there. A view of it takes a place, as of a photo out of view.
+// E2-PHO2: a photo in view that its own message cannot carry in this request: past the inline budget, its head has no copy
+// to name (its upload was refused, or none is taken now), and the host's own bound for bytes has no room (E2-PHO3). Asked of
+// the host as its message will ask. A view of it takes a place, as of a photo out of view.
 bool leftAtItsMessage(const Builder& b, const std::string& ref) {
   if (!b.in.photo || !overInlineBudget(b, ref, true)) return false;
   PhotoBytes px;
   px.inlineOk = false;
-  return !b.in.photo(ref, px).ok() || px.fileId.empty();
+  return !b.in.photo(ref, px).ok() || (px.fileId.empty() && !px.inlineOk);
 }
 
 // One open-turn view result as a candidate (newest first, each photo once), or its state d, or nothing (in view: c).

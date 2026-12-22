@@ -775,9 +775,14 @@ static void test_fix610_every_end_of_a_photo_copy_is_called() {
   const Call kCalls[] = {
       {kDevice, "bool clearChat(const String& chatId, String& why)", "dropPhotoCopies(ended);"},
       {kDevice, "int pollJobs()", "dropRemovedCopies();"},
-      {kDevice, "plain::Status earlierById(const std::string& ref, plain::PhotoBytes& out)", "io.gone = goneEarlier"},
-      {kDevice, "bool goneEarlier(void* ctx)", "plain::photoFileGone(memory::dataFs().mountpoint(), ref.substr(1))"},
-      {kDevice, "bool goneEarlier(void* ctx)", "return gone && txdev::cardUsable();"},
+      // E2-PHO3: and none is made for such a chat afterwards
+      {kDevice, "void dropPhotoCopies(const std::string& key)", "if (s_chat && s_chat->config().chatKey == key) endWantedCopies();"},
+      {kDevice, "void dropRemovedCopies()", "if (s_chat && noAccess(String(s_chat->config().chatId.c_str()))) endWantedCopies();"},
+      {kDevice, "void endWantedCopies()", "s_chat->engine()->dropWantedCopies();"},
+      {kDevice, "void photoCopyStep()", "if (store::resolvedOrchHost() != s_chat->config().provider.c_str()) return endWantedCopies();"},
+      {kDevice, "providers::PhotoIo photoIo(plain::Status& last)", "io.gone = gonePhoto"},
+      {kDevice, "bool gonePhoto(void*, const std::string& ref)", "plain::photoFileGone(memory::dataFs().mountpoint(), hash)"},
+      {kDevice, "bool gonePhoto(void*, const std::string& ref)", "return gone && txdev::cardUsable();"},
       // E2-PHO2: a turn and the boot that resumes one name their photos by id (the rig's Battery::aroundBoot does the same)
       {kDevice, "bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessage& msg,", "const PhotoIdsTurn ids(b.config());"},
       {kDevice, "plain::ChatBinding* chatFor(", "const PhotoIdsTurn ids(b->config(), noticeNow() != 0);"},
@@ -799,7 +804,7 @@ static void test_fix610_every_end_of_a_photo_copy_is_called() {
 static void test_fix612_no_photo_is_read_that_has_no_place() {
   const std::string src = slurp(kDevice);
   const std::string hook = functionBody(src, "plain::Status photoFor(const std::string& ref, plain::PhotoBytes& out)");
-  const size_t ids = hook.find("if (s_ids.on()) return earlierById(ref, out);");
+  const size_t ids = hook.find("if (s_ids.on()) return photoByForm(ref, out);");
   const size_t none = hook.find("if (!inlineOk) return plain::Status::fail(nimbus::orch::tx::Err::Busy, ");
   const size_t read = hook.find("return carriedPhoto(ref, out);");
   TEST_ASSERT_TRUE_MESSAGE(ids != std::string::npos && none != std::string::npos && read != std::string::npos, "a step of photoFor is gone");
@@ -811,8 +816,38 @@ static void test_fix612_no_photo_is_read_that_has_no_place() {
                            "a page's ask keeps the photos it read");
 }
 
+// Lane E2-PHO3: a photo's copy is made in the poll task's staged-work slot: between turns, never while a message waits (a
+// local one, or a Telegram page held for more of it), after a deletion that is due; what the step read is freed. The step
+// itself is driven in test_plain_conformance (photo_form_tests.h).
+static void test_pho3_a_copy_is_made_only_when_nobody_waits() {
+  struct Pin {
+    const char* file;
+    const char* signature;
+    const char* first;    // `first` stands before `then` ("": alone)
+    const char* then;
+  };
+  const Pin kPins[] = {
+      {kDevice, "bool photoCopyDue()", "e->photoCopyDue()", "!telegram::messageWaiting()"},
+      {kDevice, "bool photoCopyDue()", "!s_inTurn.load(", ""},
+      {kDevice, "void photoCopyStep()", "if (!photoCopyDue()) return;", "photoCopyStep(photoIo(st))"},
+      {kDevice, "void photoCopyStep()", "photoCopyStep(photoIo(st))", "dropCarried();"},
+      {"src/agent/telegram.cpp", "bool messageWaiting()", "localTurnWaiting()", "g_receiver.holding()"},
+      {"src/main.cpp", "static bool stagedWorkPending()", "agent::orchestrator::photoCopyDue()", ""},
+      {"src/main.cpp", "static void stagedWorkRun()", "if (!agent::vision::idleDue()) return agent::orchestrator::photoCopyStep();",
+       "agent::vision::idleStep();"},
+      {"nimbusd/src/engine2_host.h", "bool idle(bool ownerWaiting)", "if (tendUploads()) return true;", "if (!ownerWaiting && copyPhoto()) return true;"},
+  };
+  for (const Pin& p : kPins) {
+    const std::string body = functionBody(slurp(p.file), p.signature);
+    const size_t a = body.find(p.first), b = body.find(p.then);
+    TEST_ASSERT_TRUE_MESSAGE(a != std::string::npos && (!p.then[0] || (b != std::string::npos && a < b)),
+                             (std::string(p.signature) + ": " + p.first).c_str());
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_pho3_a_copy_is_made_only_when_nobody_waits);
   RUN_TEST(test_the_retired_dream_seam_has_no_caller);
   RUN_TEST(test_the_daily_cap_is_in_the_gates_one_decision);
   RUN_TEST(test_a_daily_cap_refuses_every_seam_until_midnight);

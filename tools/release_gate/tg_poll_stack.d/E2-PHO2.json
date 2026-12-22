@@ -37,11 +37,11 @@
       "why": "wire.h PhotoFn: orchestrator_plain.cpp sets ChatBindingDeps::photo and photoInline to photoFor and photoInlineFor, once, and nothing else; plain_route.cpp's photoRule wraps that one (own.photo), never itself"
     },
     {
-      "in": "TurnPhotoIds::(tryUpload|fromCard|goneHere|earlier|arriving)",
+      "in": "TurnPhotoIds::(fromCard|goneHere|form)|^agent::providers::imageparts::copyStep\\(|^agent::providers::\\(anonymous namespace\\)::uploadPhoto\\(",
       "targets": [
-        "^agent::orchestrator::\\(anonymous namespace\\)::(uploadOne|readEarlier|goneEarlier|dropEarlier)\\("
+        "^agent::orchestrator::\\(anonymous namespace\\)::(uploadOne|readPhoto|gonePhoto|dropPhotoCopy)\\("
       ],
-      "why": "image_parts.cpp TurnPhotoIds calls the upload function and the three Io functions it is given; orchestrator_plain.cpp (earlierById, photoFor) gives it these"
+      "why": "image_parts.cpp TurnPhotoIds, uploadPhoto and copyStep call the four functions of the PhotoIo they are given; orchestrator_plain.cpp (photoIo) gives them these"
     },
     {
       "in": "^agent::plain::answerWaiting\\(",
@@ -107,13 +107,6 @@
         "^std::_Function_handler<bool \\(agent::plain::ToolCall const&, agent::plain::TurnCtx const&, agent::plain::ToolOutput&\\).*bindTurnTools\\(.*>::_M_invoke\\("
       ],
       "why": "chat_binding.h dispatchCall: ChatBindingDeps::tools, orchestrator_plain.cpp bindTurnTools' lambda (search, view, files, connectors)"
-    },
-    {
-      "in": "^agent::providers::photoFileId\\(",
-      "targets": [
-        "^std::_Function_handler<int \\(nimbus::orch::TurnImages&\\).*TurnPhotoIds::arriving\\(.*>::_M_invoke\\("
-      ],
-      "why": "image_parts.cpp photoFileId: the upload TurnPhotoIds::arriving wraps (uploadOne)"
     },
     {
       "in": "^nimbus::orch::tx::\\(anonymous namespace\\)::Run::(planDigest0|askDigest0)\\(",

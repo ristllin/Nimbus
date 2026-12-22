@@ -143,9 +143,11 @@ second model describes the photo instead, and the assistant is told it has not s
 it.
 
 **With an Anthropic or OpenAI key, photos are uploaded to your own account there** (the key's workspace at
-Anthropic, its project at OpenAI). A copy there lets later replies see the photo without sending it again. A
+Anthropic, its project at OpenAI). A copy there lets later replies see the photo without sending it again. The
+device sends a new photo itself, and uploads the copy after the reply. OpenAI gets copies only once the photos in
+view are together over 400 KB; until then the device sends the photos themselves with each reply. A
 chat that used both providers has a copy at each. Each copy is kept until the photo leaves the conversation,
-at most 30 days. If the photo is still in the conversation then, your next message uploads it again. The
+at most 30 days from its upload. If the photo is still in the conversation then, a new copy is made. The
 device deletes a copy when the part of the conversation with the photo is summarized, when a person loses
 access, or when a later message to an Anthropic or OpenAI model in that chat finds the photo no longer on the card. **To delete the copies at once, send
 `/clear`:** that ends the conversation and deletes every copy it has, one after another. If the device

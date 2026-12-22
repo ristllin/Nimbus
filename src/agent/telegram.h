@@ -304,6 +304,9 @@ nimbus::orch::SeenIndex& seenIndex();
 // this task as Telegram HTML with the plain resend; never split or sanitized again. Archived like
 // every outbound send. True when Telegram took it. The poll task only (the one TLS slot).
 bool sendPart(const String& chatId, const std::string& part);
+// E2-PHO3: a message is here and its turn not started yet: a local one (voice, web, serial) in its queue, or a Telegram page
+// held while more of it may come. The poll task only.
+bool messageWaiting();
 // Lane E2-DEV: inside the MessageCallback, the Telegram update ids of the message being handled
 // when it is `chatId`'s (TurnInput::src); empty for an injected or local message.
 std::vector<uint64_t> turnUpdateIds(const String& chatId);

@@ -59,6 +59,7 @@ struct PlainEngine::ChatState {
   bool afterRestart = true;            // the first turn after boot opens cold
   bool idsRestored = false;               // E2-PHO1: head.json's kept photo ids are back in the table (once a boot)
   uint64_t copiesThru = UINT64_MAX;       // E2-FIX610: HeadState::thru when the photos it took lost their copies (endLeftCopies)
+  providers::imageparts::WantedCopies want;   // E2-PHO3: the last turn's photos whose copies are made after its reply
   // E2-PHO1: after a size refusal the photos caused (the resend with them shed was answered with the history untouched),
   // the earlier photos' stored bytes on that head ("host/model"), until a restart or a larger photo request is answered.
   std::string sizeBoundHead;
@@ -141,6 +142,12 @@ void dropRefused(tx::PhotoFacts& f, const std::vector<std::string>& no) {
     }
 }
 
+// E2-PHO3: no copy is wanted any more, until the next turn notes its photos.
+__attribute__((noinline)) void dropWanted(PlainEngine::ChatState& c) {
+  c.want.refs.clear();
+  c.want.next = 0;
+}
+
 // Lane E2-FIX610 (the owner's rule): a photo's copy at the provider lives until the photo leaves the conversation. Once a
 // summary is stored (HeadState::thru moved, never before), the copies of the photos it took are deleted; what stays is
 // every photo a later request may still show as an image, read from the items as photosAtOpen reads them (a photo past the
@@ -155,10 +162,21 @@ void endLeftCopies(const EngineDeps& d, PlainEngine::ChatState& c) {
     if (!shownPhotos(*d.arena, c.head.thru, 0, f)) return;
     dropRefused(f, c.head.refusedPhotos);
     const int n = providers::imageparts::keepOnlyRefs(d.chatKey, f.candidates);
+    std::vector<std::string>& want = c.want.refs;
+    for (size_t i = want.size(); i-- > 0;)
+      if (std::find(f.candidates.begin(), f.candidates.end(), want[i]) == f.candidates.end()) want.erase(want.begin() + (long)i);
+    c.want.next = 0;   // those looked at are passed over again
     c.copiesThru = c.head.thru;
     if (n) agent::hlog::logf("plain(%s): %d photo copies left the conversation: deleted at the provider", d.chatKey.c_str(), n);
   } catch (const std::bad_alloc&) {   // asked again at the next step
   }
+}
+
+// head.json names the chat's copies as the table has them now.
+void recordCopies(const EngineDeps& d, PlainEngine::ChatState& c) {
+  const uint64_t epoch = d.platform->nowEpoch ? d.platform->nowEpoch() : 0;
+  if (c.idsRestored && epoch) c.head.keptIds = providers::imageparts::keptIdsRecord(d.chatKey, d.platform->nowMs(), epoch);
+  if (d.log->isOpen()) (void)d.log->writeHead(c.head);   // a cache: Io loses nothing
 }
 
 // The model the provider named last (E2-P-SURF); an answer that names none keeps the one before.
@@ -197,6 +215,7 @@ struct Turn {
   bool lastRound = false;              // a guard tripped: this request goes with tool choice none
   bool photoRefusalResent = false;     // the round was re-sent once without photos a provider refused
   bool inlineOnly = false;             // E2-PHO1: a fall-back head took over, or the home takes no uploads: the inline budget
+  int8_t home = -1;                    // E2-PHO2: where the head's photo copies live (providers::photoHomeOf, at the open)
   // E2-PHO1: the photos the behavior check sent as their line (a 400, 413 or 422 on a request with photos): for this
   // turn only; persisted as refused only those new to the head, and only when that resend was answered.
   std::vector<std::string> photosDemoted;
@@ -998,8 +1017,8 @@ class TurnRun {
     return 0;
   }
   bool fileIdForm() const {
-    return !t_.inlineOnly && t_.setup.viewCap.fileRefCount && t_.setup.photo && (!t_.bodyCap || t_.bodyCap > tx::kFloorHeadBodyCap) &&
-           providers::uploadsPhotosFor(headSlugOf(t_.ctx, t_.setup.head), t_.setup.head.routed);
+    return t_.home >= 0 && !t_.inlineOnly && t_.setup.viewCap.fileRefCount && t_.setup.photo &&
+           (!t_.bodyCap || t_.bodyCap > tx::kFloorHeadBodyCap);
   }
 
   // E2-PHO1: once a boot, the ids head.json kept for this chat (a restart loses the RAM table, not the provider's files).
@@ -1016,18 +1035,28 @@ class TurnRun {
       c_.idsRestored = true;
     }
     const HeadEndpoint& h = t_.setup.head;
-    const int home = providers::photoHomeOf(headSlugOf(t_.ctx, h), h.routed);
-    if (home >= 0) {
-      ip::openIds(ip::OpenIds{(uint8_t)home, ip::accountOf(h.host, h.basePath, h.key ? h.key() : std::string()),
-                              t_.cacheLife * 1000u, nowMs, epoch()});
+    t_.home = (int8_t)providers::photoHomeOf(headSlugOf(t_.ctx, h), h.routed);
+    if (t_.home >= 0) {
+      const std::string key = h.key ? h.key() : std::string();
+      ip::openIds(ip::OpenIds{(uint8_t)t_.home, ip::accountOf(h.host, h.basePath, key), t_.cacheLife * 1000u, nowMs, epoch(), &key});
       t_.inlineOnly = ip::uploadsClosed();   // an inline turn from its open: the window, the budget and the views
     }
     if (epoch()) endLeftCopies(d_, c_);
   }
-  // head.json names the chat's copies as the table has them now.
-  void recordIds() {
-    if (c_.idsRestored && epoch()) c_.head.keptIds = providers::imageparts::keptIdsRecord(d_.chatKey, d_.platform->nowMs(), epoch());
-    if (d_.log->isOpen()) (void)d_.log->writeHead(c_.head);   // a cache: Io loses nothing
+  // E2-PHO3: the forms of the turn's photos, fixed here for the whole turn, and which of them want a copy after its reply:
+  // all in view, unless this head keeps them bytes. (Those that have one are passed over: imageparts::copyStep.)
+  void photoForms(const std::vector<std::string>& inView) {
+    dropWanted(c_);
+    if (t_.home < 0 || t_.inlineOnly || providers::imageparts::openForms(t_.openPhotoBytes)) return;
+    c_.want.home = (uint8_t)t_.home;
+    c_.want.refs = inView;
+  }
+
+  // A photo's stored bytes; where its message does not know them (0), the host's answer, else a whole place: never nothing.
+  size_t bytesOf(const std::string& ref, size_t stored) const {
+    std::string mime;
+    if (!stored && (!t_.setup.photoSize || !t_.setup.photoSize(ref, stored, mime).ok() || !stored)) return tx::kPhotoPlaceBytes;
+    return stored;
   }
 
   std::vector<std::string> photosAtOpen(const TurnInput& in, uint32_t& bytes, uint32_t& newest) const {
@@ -1047,7 +1076,7 @@ class TurnRun {
     std::vector<std::string> out;
     if (tx::visiblePhotos(f, out).ok()) {
       for (size_t i = 0; i < f.candidates.size(); ++i)
-        if (std::find(out.begin(), out.end(), f.candidates[i]) != out.end()) bytes += f.bytes[i];
+        if (std::find(out.begin(), out.end(), f.candidates[i]) != out.end()) bytes += bytesOf(f.candidates[i], f.bytes[i]);
       for (size_t i = 0; i < f.candidates.size() && !newest; ++i)   // the newest earlier candidate (the bound's floor)
         if (f.ownerTurnsSince[i] != 0) newest = f.bytes[i];
       return out;
@@ -1076,6 +1105,7 @@ class TurnRun {
     t.attempt = t_.ctx.attempt;
     t.photos = photosAtOpen(in, t_.openPhotoBytes, t_.newestEarlierBytes);
     providers::imageparts::pinFor(d_.chatKey, t.photos);   // E2-PHO1 (review 1): before any render names one
+    photoForms(t.photos);
     for (const tx::Part& p : in.parts)
       if (p.kind == tx::PartKind::Image) t_.arrivals.push_back(p.ref);
     t_.openPhotos = !t.photos.empty();
@@ -1477,7 +1507,7 @@ class TurnRun {
     if (!t_.suspectIds.empty()) providers::imageparts::forgetFileIds(t_.ctx.chatKey, t_.suspectIds);   // E2-PHO2: lostIds
     t_.suspectIds.clear();
     if (t_.setup.photosHeld) t_.setup.photosHeld(t_.plan.attached);   // the host frees what no request holds
-    if (providers::imageparts::takeFreshIds()) recordIds();   // E2-PHO2: a restart inside the turn loses no copy it made
+    if (providers::imageparts::takeFreshIds()) recordCopies(d_, c_);   // E2-PHO2: a restart inside the turn loses no copy it made
   }
 
   // ---- lane E2-PARK1: is the request refused, or the account? ---------------------------------------
@@ -1787,6 +1817,7 @@ class TurnRun {
     t_.setup.wire = nullptr;
     if (t_.setup.photoInline) t_.setup.photo = t_.setup.photoInline;   // E2-PARK1: no upload for a fall-back
     t_.inlineOnly = true;   // E2-PHO1: no file id on a fall-back head: the earlier photos keep the inline budget
+    dropWanted(c_);         // E2-PHO3: and no copy at the head that does not answer; its next own turn notes them again
     if (!t_.suspectIds.empty()) {   // E2-PHO2: the head before was gone: its photos went as lines for its sake, not theirs
       t_.suspectIds.clear();
       t_.photosDemoted.clear();
@@ -1934,8 +1965,10 @@ class TurnRun {
         if (c_.head.refusedPhotos.size() >= tx::kHeadMaxRefusedPhotos) c_.head.refusedPhotos.erase(c_.head.refusedPhotos.begin());
         c_.head.refusedPhotos.push_back(ref);
       }
-    if (!t_.photosNew.empty())
+    if (!t_.photosNew.empty()) {
+      dropWanted(c_);   // E2-PHO3: a photo not shown again needs no copy; the next turn notes the others
       hlog::logf("plain(%s): %u photos kept refused", d_.chatKey.c_str(), (unsigned)t_.photosNew.size());
+    }
     t_.photosNew.clear();
   }
 
@@ -3070,7 +3103,7 @@ class TurnRun {
     seeOwnChanges();   // after delivery: it reads the notes and the file list once more
     if (!t_.storeFailed) c_.head.openTurn = 0;   // a turn with no e item stays open
     c_.head.nextQ = c_.nextQ;
-    recordIds();
+    recordCopies(d_, c_);
     // E2-FIX610: a summary stored inside this turn (on the device no idle step runs between turns). After the record, so
     // head.json still names what is deleted now: a restart that loses the queue finds them again.
     endLeftCopies(d_, c_);
@@ -3514,6 +3547,26 @@ Status PlainEngine::idle(const IdleCtx& ctx, IdleOutcome& out) {
   if (deps_.hooks) out = deps_.hooks->runIdleStep(ctx);
   endLeftCopies(deps_, *chat_);   // E2-FIX610: a summary stored by this step
   return Status::success();
+}
+
+bool PlainEngine::photoCopyDue() const {
+  // Not before head.json's ids are back in the table (the clock was set at a turn's open): a photo may have its copy there.
+  return chat_ && chat_->idsRestored && providers::imageparts::copyDue(chat_->want, deps_.platform->nowMs());
+}
+
+void PlainEngine::dropWantedCopies() {
+  if (chat_) dropWanted(*chat_);
+}
+
+bool PlainEngine::photoCopyStep(const providers::PhotoIo& io) {
+  try {
+    if (!photoCopyDue()) return false;
+    if (!providers::imageparts::copyStep(chat_->want, deps_.chatKey, io, deps_.platform->nowMs())) return false;
+    recordCopies(deps_, *chat_);   // now, so a restart loses no copy it made
+    return true;
+  } catch (const std::bad_alloc&) {   // that photo is passed over: the next message sends it as bytes and wants its copy again
+    return false;
+  }
 }
 
 namespace {

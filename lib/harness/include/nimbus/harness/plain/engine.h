@@ -68,6 +68,9 @@ struct HeadState;
 // Seam declared by lane RB-B0a; the body (plain_engine.cpp) is written only by lanes
 // RB-E1a and RB-E1b.
 namespace agent {
+namespace providers {
+struct PhotoIo;   // nimbus/harness/providers.h
+}
 namespace plain {
 
 // One registry dispatch, with the caller's Principal (TurnCtx::who).
@@ -415,6 +418,15 @@ class PlainEngine {
   Status runTurn(const TurnInput& in, TurnOutcome& out);
   // One unit of idle work through the idleStep seam.
   Status idle(const IdleCtx& ctx, IdleOutcome& out);
+  // E2-PHO3, between turns, after the reply went out (the host calls it, never while a message waits): a photo of the last
+  // turn still wants its copy at the provider and one may be made now (the clock was set at a turn's open, its home is not waiting after a failure);
+  // the step uploads one and writes its id into head.json (true: a copy was made). A new binding of the chat (/clear, another
+  // chat, a restart) wants none until its next turn.
+  bool photoCopyDue() const;
+  bool photoCopyStep(const providers::PhotoIo& io);
+  // No copy is wanted any more, until the chat's next turn: it lost its access, a /clear that keeps the binding ended the
+  // conversation, or the owner picked another provider. (The host's call; another key ends the list by itself.)
+  void dropWantedCopies();
   // Lane E2-BFIX1: the items storage refused, written now in order (tx::TxLog::flushHeld); a
   // refusal leaves them held. heldItems(): how many are held in RAM only.
   Status flushHeld();

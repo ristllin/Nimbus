@@ -42,7 +42,7 @@
 #include "nimbus/orch/memory_tools.h"   // searchMemories (lane E2-P-MEM)
 #include "nimbus/orch/vector_memory.h"   // kMcpNs
 #include "nimbus/orch/tool_groups.h"   // registerMore (E2-Z6)
-#include "nimbus/harness/providers.h"   // photoFileId (E2-BFIX2)
+#include "nimbus/harness/providers.h"   // the kept file ids (E2-BFIX2)
 #include "nimbus/orch/turn_images.h"
 #include "../../lib/harness/src/providers/image_parts.h"   // dropFileRefs (E2-BFIX2)
 
@@ -1528,30 +1528,11 @@ void seedAlbum(Device& dev) {
   store.clear();
   for (int i = 0; i < g_albumCount; ++i) store[albumRef(i)] = albumJpeg(i);
   // The album's upload, as its own turn made it (the Files API, the kept ids of this chat).
-  std::unique_ptr<nimbus::orch::TurnImages> arriving;
-  arriving.reset(new nimbus::orch::TurnImages());
-  arriving->uploadOnce = true;
-  for (int i = 0; i < g_albumCount; ++i) {
-    nimbus::orch::TurnImage it;
-    it.ref = albumRef(i).substr(1);
-    it.mime = "image/jpeg";
-    it.bytes = reinterpret_cast<const uint8_t*>(store[albumRef(i)].data());
-    it.len = albumSize(i);
-    arriving->items.push_back(it);
-  }
-  const auto upload = [](nimbus::orch::TurnImages& set) {
-    for (nimbus::orch::TurnImage& it : set.items) {
-      it.fileId = "file_" + it.ref;
-      it.fileHost = "anthropic";
-    }
-    return (int)set.items.size();
-  };
-  const std::string newest = albumRef(g_albumCount - 1);   // the kept ids are bounded: the newest stays
   namespace ip = agent::providers::imageparts;   // as that turn's open did (bindAlbum's head), before the upload (E2-PHO2)
   ip::openIds({0, ip::accountOf("api.anthropic.com", "", "sk-fake-history"), 300000, dev.ms, 0});
-  TEST_ASSERT_EQUAL_STRING(("file_" + newest.substr(1)).c_str(),
-                           agent::providers::photoFileId("1001", arriving.get(), newest, upload, dev.ms).c_str());
-  arriving.reset();
+  for (int i = 0; i < g_albumCount; ++i) ip::keepFileId("1001", albumRef(i), "file_" + albumRef(i).substr(1), dev.ms);
+  const std::string newest = albumRef(g_albumCount - 1);   // the kept ids are bounded: the newest stays
+  TEST_ASSERT_EQUAL_STRING(("file_" + newest.substr(1)).c_str(), ip::heldFileId("1001", newest, dev.ms).c_str());
 }
 
 // The device binding on a direct Anthropic head (file ids) or a routed one (none).
@@ -1630,7 +1611,7 @@ void bindAlbum(Device& dev, bool fileRoute) {
     o.bytes = reinterpret_cast<const uint8_t*>(it->second.data());
     o.len = it->second.size();
     o.mime = "image/jpeg";
-    if (!g_inlineDirect) o.fileId = agent::providers::photoFileId("1001", nullptr, ref, nullptr, dp->ms);
+    if (!g_inlineDirect) o.fileId = agent::providers::imageparts::heldFileId("1001", ref, dp->ms);
     return plain::Status::success();
   };
   bd.turnTool = [&dev](const plain::ToolCall& call, const plain::TurnCtx& t, plain::ToolOutput& out) {

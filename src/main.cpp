@@ -161,6 +161,7 @@
 #include <WiFi.h>  // WiFi.status()/localIP() radio reads + the F8/F9 event echo (test)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "agent/commands_plain.h"   // e2cmd::compactNotStagedLine - the console COMPACT reply (G64, E2-Z15)
+#include "agent/photo_copy_step.h"   // E2-PHO3: a photo's copy at the provider is made after the reply
 #include "agent/restart_store.h"     // E2-Z58: a planned restart stores held turns first
 #endif
 #include "sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
@@ -3590,6 +3591,7 @@ static void otaEventHook(int ev, const char* a, const char* b) {
 static bool stagedWorkPending() {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   if (agent::orchestrator::restartStoreAsked()) return true;   // E2-Z58: a restart waits for held turns (5 s at most)
+  if (g_orchMode && agent::orchestrator::photoCopyDue()) return true;
 #endif
   return otaupd::onPollPending() ||
          (g_orchMode && (agent::memory::sdOutageNoticeDue(millis()) || agent::memory::sdRecoveryDue() ||
@@ -3615,6 +3617,9 @@ static void stagedWorkRun() {
   } else if (g_orchMode && agent::model_refresh::stagedPending()) {
     agent::model_refresh::runStaged();   // a model-list refresh whose own task did not fit
   } else if (g_orchMode) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    if (!agent::vision::idleDue()) return agent::orchestrator::photoCopyStep();   // E2-PHO3: a deletion goes first
+#endif
     agent::vision::idleStep();   // R1: an upload's deletion or a photo's record
   }
 }

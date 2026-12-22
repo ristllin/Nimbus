@@ -104,7 +104,8 @@ struct PhotoBytes {
   std::string mime;
   std::string fileId;               // Anthropic Files API id when uploaded, else ""
   // E2-PHO1, set by the planner before it asks: the photo's bytes may go inline in this request (an earlier photo
-  // within the host's inline budget). False: by its id, or its line, so the host never holds a copy for it.
+  // within the host's inline budget). False: by its id, or its line, so the host never holds a copy for it. The host's
+  // answer (E2-PHO3): true with bytes when its own bound for the turn takes them (TurnPhotoIds), whatever the planner asked.
   bool inlineOk = true;
 };
 using PhotoFn = std::function<Status(const std::string& ref, PhotoBytes& out)>;

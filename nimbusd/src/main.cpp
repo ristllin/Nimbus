@@ -282,8 +282,10 @@ void bindEngine2Parts(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
     return out;
   };
   o.modelFor = [&rig](const std::string& h) { return h == nimbusd::kCumuloSlug ? rig.cumuloModel() : rig.modelFor(h); };
-  // G104: photos uploaded once on a direct head that takes file ids, and the kept uploads deleted between turns.
-  o.uploadPhotos = [&rig](nimbus::orch::TurnImages& set) { return agent::providers::uploadTurnPhotos(rig.photoUploadDeps(), set); };
+  // G104: a photo's copy on a direct head that takes file ids, and the copies deleted between turns.
+  o.uploadPhotos = [&rig](nimbus::orch::TurnImages& set, int& status) {
+    return agent::providers::uploadTurnPhotos(rig.photoUploadDeps(), set, &status);
+  };
   o.deleteUploads = [&rig](uint32_t nowMs) { return agent::providers::uploadDeleteStep(rig.photoUploadDeps(), nowMs); };
   // G106: the Providers badge after an engine-2 head's refusal or answer, as engine 1's head turns record it.
   o.headRefused = [&rig](const std::string& slot, int status, bool, const std::string& body) {

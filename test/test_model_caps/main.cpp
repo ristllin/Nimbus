@@ -29,7 +29,7 @@ static bool directSlot(Slot s) { return s != Slot::CustomChat && s != Slot::Cust
 
 // ---- layout and size ---------------------------------------------------------------------------
 static_assert(sizeof(ModelRow) == 26, "gen_caps.py MODEL_ROW_BYTES");
-static_assert(sizeof(ProviderRow) == 20, "gen_caps.py PROVIDER_ROW_BYTES");
+static_assert(sizeof(ProviderRow) == 24, "gen_caps.py PROVIDER_ROW_BYTES");
 static_assert(sizeof(MarkerRow) == 8, "gen_caps.py MARKER_ROW_BYTES");
 
 static void test_table_data_is_counted_and_under_its_limit() {

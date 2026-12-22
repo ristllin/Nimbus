@@ -161,6 +161,7 @@ class Battery {
   std::map<std::string, std::string> photoStore;
   // After the photo hook found a photo's bytes: the binding's file id step (lane E2-REP4). Null: none.
   std::function<void(const std::string& ref, plain::PhotoBytes&)> photoFileId;
+  plain::PhotoSizeFn photoSize;   // the host's photoSize (null: the parts' own sizes)
   // E2-PHO1: the host's photo caps (TurnSetup::viewCap; default: the struct's), and a fault seam: a ref in photoBusy
   // answers Err::Busy (the device had no memory for its copy) for as many reads as its count says.
   plain::ViewCapacity viewCap;
@@ -419,6 +420,7 @@ class Battery {
     if (!headBasePath.empty()) out.head.basePath = headBasePath;
     out.wire = batteryWire(dialect);
     out.photoInline = photoInline;
+    out.photoSize = photoSize;
     if (photoHook) out.photo = photoHook;
     else if (!photoStore.empty())
       out.photo = [this](const std::string& ref, plain::PhotoBytes& o) {

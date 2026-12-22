@@ -61,8 +61,9 @@ inline void talkUntilCompacted(Chat& c, uint64_t past) {
 struct EndCase {
   End end;
   Restart restart;
-  char what[96];
+  char what[128];
   Wire wire = Wire::AnthropicId;
+  bool copiesAfter = false;   // E2-PHO3: photos go as bytes and each reply is followed by their copies; else copies first
 };
 // The files of the home the head is at, deleted by the owner in his account; the photos, deleted from the card.
 inline void deletedInTheAccount(Chat& c) {
@@ -163,7 +164,10 @@ inline bool namedSince(const Chat& c, size_t from, const std::string& id) {
   return false;
 }
 inline void oneEnd(const EndCase& e) {
-  Chat c(Opts{e.wire});
+  Opts o{e.wire};
+  o.firstKB = e.copiesAfter ? 600 : 0;
+  o.copiesAfter = e.copiesAfter;
+  Chat c(o);
   if (e.end == End::Compaction) c.b->compactFirst = false;   // the idle step's compaction, at the owner's word
   FilesApi api(c);
   const uint64_t photoQ = threePhotos(c);
@@ -181,17 +185,19 @@ inline void oneEnd(const EndCase& e) {
   c.b->advance(kExpiry);
   for (const auto& f : first) TEST_ASSERT_FALSE_MESSAGE(api.lives(f.second, /*anyKey=*/true), e.what);
 }
-inline EndCase endCase(End end, Restart restart, Wire wire) {
-  EndCase c{end, restart, {0}, wire};
+inline EndCase endCase(End end, Restart restart, Wire wire, bool copiesAfter = false) {
+  EndCase c{end, restart, {0}, wire, copiesAfter};
   static const char* const kWhen[] = {"no restart", "a restart before", "a restart after", "a restart after the deletions",
                                       "the binding built anew"};
-  std::snprintf(c.what, sizeof c.what, "%s: %s, %s", wireName(wire), endName(end), kWhen[(int)restart]);
+  std::snprintf(c.what, sizeof c.what, "%s: %s, %s%s", wireName(wire), endName(end), kWhen[(int)restart],
+                copiesAfter ? ", copies after the reply" : "");
   return c;
 }
 inline void test_every_way_a_copy_ends_before_and_after_a_restart() {
   for (Wire w : {Wire::AnthropicId, Wire::OpenAIId})
     for (int e = 0; e < (int)End::kCount; ++e)
-      for (int r = 0; r < (int)Restart::kCount; ++r) oneEnd(endCase((End)e, (Restart)r, w));
+      for (int r = 0; r < (int)Restart::kCount; ++r)
+        for (const bool copiesAfter : {false, true}) oneEnd(endCase((End)e, (Restart)r, w, copiesAfter));
 }
 
 // A compaction ends only the photos its stored summary took: one that fails, is refused by storage or is cut by a restart

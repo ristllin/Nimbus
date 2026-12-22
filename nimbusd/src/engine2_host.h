@@ -37,7 +37,7 @@
 #include "nimbus/harness/plain/openq.h"   // bindOpenQ (lane E2-Z9, G04)
 #include "nimbus/harness/plain/schedule_binding.h"   // heldFileOn, heldPathFor, drainHeld (lane E2-SCHED)
 #include "nimbus/harness/plain/texts.h"
-#include "nimbus/harness/providers.h"   // uploadsPhotosFor, photoFileId, the kept uploads (lane E2-Z2, G104)
+#include "nimbus/harness/providers.h"   // uploadsPhotosFor, TurnPhotoIds, the kept uploads (lane E2-Z2, G104)
 #include "nimbus/harness/websearch.h"
 #include "nimbus/orch/blob_store.h"
 #include "nimbus/orch/calc_tool.h"
@@ -227,10 +227,11 @@ struct Engine2Options {
   // G106: the head refused its key or credit (the park's facts), and a head that answered; null: none.
   std::function<void(const std::string& slot, int status, bool billing, const std::string& body)> headRefused;
   std::function<void(const std::string& slot)> headWorked;
-  // G104: a head that takes provider file ids (providers::uploadsPhotosFor: a direct Anthropic or OpenAI key) uploads a message's photos once
-  // (providers::uploadTurnPhotos over the instance's head deps) and names them by id in every round; the idle step
-  // deletes one queued upload a pass. Null: photos ride inline.
-  std::function<int(nimbus::orch::TurnImages& set)> uploadPhotos;
+  // G104: on a head whose photo copies have a home (providers::uploadsPhotosFor: a direct Anthropic or OpenAI key) a photo goes
+  // by its copy or as bytes as providers::TurnPhotoIds says (E2-PHO3, as the device): this uploads one, `status` its HTTP
+  // status (providers::uploadTurnPhotos over the instance's head deps). The idle step makes one copy or deletes one a pass.
+  // Null: photos ride inline.
+  std::function<int(nimbus::orch::TurnImages& set, int& status)> uploadPhotos;
   std::function<bool(uint32_t nowMs)> deleteUploads;   // settled (false: a failed delete, kept for later)
   // Lane E2-Z9: the hosted halves of lane E2-Z6's binding deps, each read when the binding reads it.
   std::function<std::string()> directive;   // G05: settings.json directive ("" = the shipped default); null: none
@@ -611,6 +612,7 @@ class Engine2Host {
   // Lane E2-FIX610: the conversation of generation `n` (`known`: its number was read) that a /clear ends keeps no photo
   // copy at the provider.
   void endCopiesOf(bool known, uint32_t n) {
+    if (binding_ && binding_->engine()) binding_->engine()->dropWantedCopies();   // E2-PHO3: also where the binding is kept
     if (known) (void)plain::endPhotoCopies(txFiles_, n ? o_.chatKey + "_c" + std::to_string(n) : o_.chatKey,
                                           {uint32_t(vclock::steadyMs()), uint64_t(vclock::epoch())});
   }
@@ -678,6 +680,7 @@ class Engine2Host {
     if (o_.loops && plain::drainHeld(held_, binding_->ownerSink(), vclock::epoch(), tzNow(), quiet(), dayStart()))
       return true;
     if (tendUploads()) return true;   // lane E2-Z2 (G104): a kept photo upload expires or is deleted
+    if (!ownerWaiting && copyPhoto()) return true;   // E2-PHO3: a photo's copy, made after the reply
     if (paused()) return false;   // no summarizer request past the ceiling (an attempt in flight has finished)
     plain::IdleCtx ctx;
     ctx.now = vclock::epoch();
@@ -1232,7 +1235,7 @@ class Engine2Host {
     curChat_ = chat;
     inTurn_ = true;
     attended_ = msg.trigger == plain::Trigger::Owner;
-    fileIdChat_ = uploadKeyFor(b);
+    if (takesCopies()) photoIds_.begin(b.config().chatKey);
     sent_.clear();
     unsent_.clear();
     gateSeen_ = gate_.refused();
@@ -1241,7 +1244,7 @@ class Engine2Host {
     PlainTurn t;
     t.status = b.turn(msg, t.out);
     inTurn_ = false;
-    fileIdChat_.clear();
+    photoIds_.end();
     attended_ = false;
     const bool stopped = gate_.refused() != gateSeen_ || pausedTold_;
     if (stopped && !pausedTold_) (void)deliverPart(kPausedLine);   // the ceiling stopped it and no part went yet
@@ -1278,10 +1281,9 @@ class Engine2Host {
     return t;
   }
 
-  // Lane E2-Z2 (G104): the chat key under which this turn's photo uploads are kept ("": inline).
-  std::string uploadKeyFor(const plain::ChatBinding& b) const {
-    const bool ids = o_.uploadPhotos && agent::providers::uploadsPhotosFor(head_.slot.provider, head_.slot.endpoint.routed);
-    return ids ? b.config().chatKey : std::string();
+  // Lane E2-Z2 (G104): the head's photos have a home for their copies (else they go inline).
+  bool takesCopies() const {
+    return o_.uploadPhotos && agent::providers::uploadsPhotosFor(head_.slot.provider, head_.slot.endpoint.routed);
   }
   // Lane E2-Z2 (G106): the Providers badge learns the refusal, or that the head answered (engine 1's onTurnEnd).
   void noteBadge(const plain::TurnOutcome& out) {
@@ -1518,13 +1520,53 @@ class Engine2Host {
     photoSet_.reset();   // its release hook settles the photo rows and frees the bytes
     carried_.clear();
   }
-  // The photo hook: the bytes, and on a head that takes file ids the photo's id too (the bytes stay, so a route
-  // that takes no file id sends them inline). Lane E2-Z2 (G104), as the device's photoFor.
+  // The photo hook: on a head whose copies have a home in the form TurnPhotoIds gives the photo for this turn (its bytes, or
+  // its copy's id with the bytes beside it, for a route that takes no id), else its bytes. As the device's photoFor.
   plain::Status photoFor(const std::string& ref, plain::PhotoBytes& out) {
+    const bool inlineOk = out.inlineOk;
     const plain::Status st = photoInlineFor(ref, out);
-    if (!st.ok() || fileIdChat_.empty()) return st;
-    out.fileId = agent::providers::photoFileId(fileIdChat_, photoSet_.get(), ref, o_.uploadPhotos, uint32_t(vclock::steadyMs()));
-    return st;
+    if (!st.ok() || !photoIds_.on()) return st;
+    agent::providers::TurnPhotoIds::Ask a;
+    a.ref = ref;
+    a.inlineOk = inlineOk;
+    using Form = agent::providers::TurnPhotoIds::Form;
+    const Form form = photoIds_.form(a, photoIo(), uint32_t(vclock::steadyMs()));
+    out.inlineOk = form == Form::Inline;
+    out.fileId = form == Form::Id ? a.id : std::string();
+    return form == Form::None ? plain::Status::fail(nimbus::orch::tx::Err::Busy, "nimbusd::Engine2Host::photoFor") : st;
+  }
+  agent::providers::PhotoIo photoIo() {
+    agent::providers::PhotoIo io;
+    io.ctx = this;
+    io.read = [](void* self, const std::string& ref, agent::providers::CardCopy& copy) {
+      plain::PhotoBytes px;
+      if (!static_cast<Engine2Host*>(self)->photoInlineFor(ref, px).ok()) return false;
+      copy.bytes = px.bytes, copy.len = px.len;
+      copy.mime = nimbus::orch::sniffImageMime(px.bytes, px.len);   // a static literal
+      return true;
+    };
+    io.upload = [](void* self, nimbus::orch::TurnImages& one, int& status) {
+      return static_cast<Engine2Host*>(self)->o_.uploadPhotos(one, status);
+    };
+    return io;
+  }
+  // E2-PHO3: one copy of a photo of a chat's last turn, after its reply. True when one was made.
+  bool copyPhoto() {
+    if (!takesCopies()) return false;
+    const bool otherHead = !(headNow() == head_);
+    for (plain::ChatBinding* b : {binding_.get(), member_.get()}) {
+      plain::PlainEngine* e = b ? b->engine() : nullptr;
+      if (!e || !e->photoCopyDue()) continue;
+      // Another head since that turn, or a member who lost his access: no more copies for it.
+      if (otherHead || (b == member_.get() && roleOf(b->config().chatId) == nimbus::orch::Role::Unknown)) {
+        e->dropWantedCopies();
+        continue;
+      }
+      const bool made = e->photoCopyStep(photoIo());
+      carried_.clear();
+      return made;
+    }
+    return false;
   }
   // Kept uploads near their expiry are queued for deletion; one queued deletion a pass. True when it worked.
   // Lane E2-Z7 (review of wave 1): after a failed delete that provider waits (UploadDeleteBackoff, E2-PHO2: each its own)
@@ -1717,7 +1759,7 @@ class Engine2Host {
   uint64_t lastTurnEnd_ = 0;
   uint32_t upkeepAtMs_ = 0;   // lane E2-Z2 (G01): the park's last upkeep
   plain::SkillToolDeps skillDeps_;   // lane E2-Z2 (G03)
-  std::string fileIdChat_;           // lane E2-Z2 (G104): the running turn's upload key ("": inline)
+  agent::providers::TurnPhotoIds photoIds_;   // lane E2-Z2 (G104): the running turn's photo forms (off: inline)
   bool rulesTaken_ = false;   // lane E2-Z2 (G02): rulesBlob_ was imported whole
   std::string rulesBlob_;
 };

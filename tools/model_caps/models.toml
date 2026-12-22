@@ -71,6 +71,7 @@ zai-cache = "https://docs.z.ai/guides/capabilities/cache"
 zai-codes = "https://docs.z.ai/api-reference/api-code"
 router-images = "cumulo-nimbus/packages/shared/src/router-images.ts:31-84 (the router's limits, measured 16 Nov 2026 where the docs give none)"
 design = "program-2026-10-18/analysis-2026-11-24/ROUTER-DESIGN.md (the fail-safe defaults of section 3.2 and the decisions of section 15)"
+photo-forms = "program-2026-10-18 bench/evidence/v6.1.0-board-early/ph11.json, ph16.json (an esp32s3-cyd-e2 board, 22 Dec 2026: uploads, and requests with 1 to 16 photos both ways)"
 rbw1b = "program-2026-10-18 RB-W1b evidence/LIVE-CONFORMANCE.md (claude-haiku-5-5, 19 Nov 2026), cited at lib/harness/src/providers/plain_wire_anthropic.cpp:314-322"
 
 # Compiled ids that are not heads, summarizers or routine models: the router never serves them,
@@ -94,6 +95,8 @@ cache_key = { v = "none", src = "ant-cache", read = "2026-11-24", ver = "docs" }
 empty_text = { v = "", src = "design", read = "2026-11-24", ver = "default" }
 tool_frame_bytes = { v = 0, src = "design", read = "2026-11-24", ver = "default", note = "the Anthropic tool shape is the reference the other figures are measured against" }
 routed_images_max = { v = 100, src = "router-images", read = "2026-11-24", ver = "code" }
+photo_stay_kb = { v = 0, src = "photo-forms", read = "2026-12-22", ver = "recorded", note = "0: a photo with a copy always goes by it; Anthropic answers 0 to 0.4 s later by id, and 4 photos of 80 KB as bytes take the board 1.4 s to send, in every request" }
+photo_first_kb = { v = 600, src = "photo-forms", read = "2026-12-22", ver = "recorded", note = "KB of 1,000 B; the board sends about 300 KB/s of body up to 450 KB and 90 to 220 KB/s from 1.5 MB on, against about 2 s an upload: past this an upload is the faster of the two" }
 
 [[provider]]
 slot = "openai"
@@ -106,6 +109,8 @@ cache_key = { v = "prompt_cache_key", src = "oai-cache", read = "2026-11-24", ve
 empty_text = { v = "", src = "design", read = "2026-11-24", ver = "default" }
 tool_frame_bytes = { v = 25, src = "design", read = "2026-11-24", ver = "default", note = "the design estimates 15 to 25 B; the high end until the battery measures it" }
 routed_images_max = { v = 1500, src = "router-images", read = "2026-11-24", ver = "code" }
+photo_stay_kb = { v = 400, src = "photo-forms", read = "2026-12-22", ver = "recorded", note = "KB of 1,000 B; by id OpenAI's first byte came 1.5 s later, for 1 photo and for 16 alike: sending this much takes the board about as long" }
+photo_first_kb = { v = 600, src = "photo-forms", read = "2026-12-22", ver = "recorded", note = "as at Anthropic" }
 
 [[provider]]
 slot = "mistral"
@@ -118,6 +123,8 @@ cache_key = { v = "prompt_cache_key", src = "mis-cache", read = "2026-11-24", ve
 empty_text = { v = "(empty)", src = "lib/harness/src/providers/mistral.cpp:305-312", read = "2026-11-24", ver = "code" }
 tool_frame_bytes = { v = 25, src = "design", read = "2026-11-24", ver = "default" }
 routed_images_max = { v = 100, src = "router-images", read = "2026-11-24", ver = "code" }
+photo_stay_kb = { v = 0, src = "design", read = "2026-12-22", ver = "default", note = "no home for photo copies: every photo is bytes" }
+photo_first_kb = { v = 0, src = "design", read = "2026-12-22", ver = "default" }
 
 [[provider]]
 slot = "zai"
@@ -130,6 +137,8 @@ cache_key = { v = "none", src = "zai-cache", read = "2026-11-24", ver = "docs" }
 empty_text = { v = "", src = "design", read = "2026-11-24", ver = "default" }
 tool_frame_bytes = { v = 25, src = "design", read = "2026-11-24", ver = "default" }
 routed_images_max = { v = 100, src = "router-images", read = "2026-11-24", ver = "code" }
+photo_stay_kb = { v = 0, src = "design", read = "2026-12-22", ver = "default", note = "no home for photo copies: every photo is bytes" }
+photo_first_kb = { v = 0, src = "design", read = "2026-12-22", ver = "default" }
 
 [[provider]]
 slot = "custom_chat"
@@ -142,6 +151,8 @@ cache_key = { v = "none", src = "design", read = "2026-11-24", ver = "default" }
 empty_text = { v = "", src = "design", read = "2026-11-24", ver = "default" }
 tool_frame_bytes = { v = 25, src = "design", read = "2026-11-24", ver = "default" }
 routed_images_max = { v = 0, src = "design", read = "2026-11-24", ver = "default", note = "a custom endpoint is never routed" }
+photo_stay_kb = { v = 0, src = "design", read = "2026-12-22", ver = "default", note = "no home for photo copies: every photo is bytes" }
+photo_first_kb = { v = 0, src = "design", read = "2026-12-22", ver = "default" }
 
 [[provider]]
 slot = "custom_messages"
@@ -154,6 +165,8 @@ cache_key = { v = "none", src = "design", read = "2026-11-24", ver = "default" }
 empty_text = { v = "", src = "design", read = "2026-11-24", ver = "default" }
 tool_frame_bytes = { v = 0, src = "design", read = "2026-11-24", ver = "default" }
 routed_images_max = { v = 0, src = "design", read = "2026-11-24", ver = "default" }
+photo_stay_kb = { v = 0, src = "design", read = "2026-12-22", ver = "default", note = "no home for photo copies: every photo is bytes" }
+photo_first_kb = { v = 0, src = "design", read = "2026-12-22", ver = "default" }
 
 # ================================================================================================
 # Templates (rows inherit one and override). The fail-safe template is design section 3.2's

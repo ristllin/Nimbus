@@ -8,7 +8,7 @@ namespace nimbus {
 namespace orch {
 namespace caps {
 
-inline constexpr size_t kCapsDataBytes = 2721;   // rows and pool, as gen_caps.py counts them
+inline constexpr size_t kCapsDataBytes = 2745;   // rows and pool, as gen_caps.py counts them
 
 // The string pool (offset 0 is the empty string).
 inline constexpr char kCapsPool[] =
@@ -141,12 +141,12 @@ inline constexpr ModelRow kCapsModels[] = {
 };
 
 inline constexpr ProviderRow kCapsProviders[] = {
-    {Slot::Anthropic, Dialect::Messages, Auth::XApiKey, CacheKey::None, 445, 0, 463, 467, 0, 0, 100, 0, 0},  // anthropic
-    {Slot::OpenAI, Dialect::Responses, Auth::Bearer, CacheKey::PromptCacheKey, 478, 0, 463, 0, 0, 25, 1500, 1, 0},  // openai
-    {Slot::Mistral, Dialect::Chat, Auth::Bearer, CacheKey::PromptCacheKey, 493, 0, 463, 0, 508, 25, 100, 2, 0},  // mistral
-    {Slot::Zai, Dialect::Chat, Auth::Bearer, CacheKey::None, 516, 525, 542, 0, 0, 25, 100, 3, 0},  // zai
-    {Slot::CustomChat, Dialect::Chat, Auth::Bearer, CacheKey::None, 0, 0, 463, 0, 0, 25, 0, 4, 0},  // custom_chat
-    {Slot::CustomMessages, Dialect::Messages, Auth::XApiKey, CacheKey::None, 0, 0, 463, 467, 0, 0, 0, 5, 0},  // custom_messages
+    {Slot::Anthropic, Dialect::Messages, Auth::XApiKey, CacheKey::None, 445, 0, 463, 467, 0, 0, 100, 0, 600, 0, 0},  // anthropic
+    {Slot::OpenAI, Dialect::Responses, Auth::Bearer, CacheKey::PromptCacheKey, 478, 0, 463, 0, 0, 25, 1500, 400, 600, 1, 0},  // openai
+    {Slot::Mistral, Dialect::Chat, Auth::Bearer, CacheKey::PromptCacheKey, 493, 0, 463, 0, 508, 25, 100, 0, 0, 2, 0},  // mistral
+    {Slot::Zai, Dialect::Chat, Auth::Bearer, CacheKey::None, 516, 525, 542, 0, 0, 25, 100, 0, 0, 3, 0},  // zai
+    {Slot::CustomChat, Dialect::Chat, Auth::Bearer, CacheKey::None, 0, 0, 463, 0, 0, 25, 0, 0, 0, 4, 0},  // custom_chat
+    {Slot::CustomMessages, Dialect::Messages, Auth::XApiKey, CacheKey::None, 0, 0, 463, 467, 0, 0, 0, 0, 0, 5, 0},  // custom_messages
 };
 
 inline constexpr MarkerRow kCapsMarkers[] = {

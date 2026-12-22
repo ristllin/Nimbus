@@ -495,15 +495,14 @@ inline void refusedUploads(Wire w, const Refusal& f) {
   for (int i = 0; i < 3; ++i) expectForm(c, c.last(), i, Form::Pixels, what);   // in the same turn, as bytes
   TEST_ASSERT_FALSE_MESSAGE(park.isParked(slugOf(w)), what);
   const int firstTurn = c.attempts;
-  TEST_ASSERT_EQUAL_MESSAGE(f.closes || f.status < 0 ? 1 : 3, firstTurn, what);
-  // The next turns: closed, none is asked for; a photo refused by itself: once more as an earlier one, then never;
-  // a busy or absent service: one a turn.
+  TEST_ASSERT_EQUAL_MESSAGE(f.photoOnly ? 3 : 1, firstTurn, what);   // each photo refused by itself, else no more this turn
+  // The next turns: closed, or each photo refused by itself: none is asked for; a busy or absent service: one a turn.
   for (int t = 0; t < 3; ++t) {
     c.b->advance(60);
     TXB_OK(c.turn("and now?", out));
     for (int i = 0; i < 3; ++i) expectForm(c, c.last(), i, Form::Pixels, what);
   }
-  TEST_ASSERT_EQUAL_MESSAGE(f.closes ? 0 : 3, c.attempts - firstTurn, what);
+  TEST_ASSERT_EQUAL_MESSAGE(f.closes || f.photoOnly ? 0 : 3, c.attempts - firstTurn, what);
   TEST_ASSERT_FALSE_MESSAGE(park.isParked(slugOf(w)), what);
   TEST_ASSERT_EQUAL_MESSAGE(spent, SpendSeen::reports(), what);
   // Deletions neither.
@@ -583,13 +582,13 @@ inline void whatAHomeRefused(int refusal) {
       c.failStatus = refusal;
       const std::vector<tx::Part> two = c.album(2);
       TXB_OK(c.turn("look", out, two));
-      TXB_OK(c.turn("again", out));   // (a photo refused in its album is asked for once more by itself)
-      TEST_ASSERT_EQUAL(refusal == 403 ? 1 : 4, c.attempts);
+      TXB_OK(c.turn("again", out));
+      TEST_ASSERT_EQUAL(refusal == 403 ? 1 : 2, c.attempts);
       c.failStatus = 0;
       waitFor(c, (Again)way, w);
       const int before = c.uploads;
       TXB_OK(c.turn("and now?", out, way == (int)Again::AnotherChat ? two : std::vector<tx::Part>{}));
-      const bool open = way >= (int)Again::AnotherKey || (way == (int)Again::AnotherChat && refusal != 403);
+      const bool open = way >= (int)Again::AnotherKey;
       char what[80];
       std::snprintf(what, sizeof what, "%s, HTTP %d, way %d", wireName(w), refusal, way);
       TEST_ASSERT_EQUAL_MESSAGE(open ? 2 : 0, c.uploads - before, what);
@@ -790,7 +789,7 @@ inline void test_the_stand_in_of_a_gone_model_sees_every_photo() {
       TEST_ASSERT_TRUE(out.delivered);
       TEST_ASSERT_EQUAL_STRING(secondGone ? "api.mistral.ai" : "api.openai.com", c.b->model.requests().back().req.host.c_str());
       for (int i = 0; i < c.photos; ++i) expectForm(c, c.last(), i, Form::Pixels, secondGone ? "the third head" : "the stand-in");
-      static const int kUploads[] = {7, 9, 10};   // the new one, and once the three before it; the first new one's own copy; the newest
+      static const int kUploads[] = {8, 9, 10};   // the new one, and once all four; then only the newest
       TEST_ASSERT_EQUAL_MESSAGE(kUploads[m], c.uploads, "the photos were uploaded again for a gone model");
     }
   }
