@@ -8,6 +8,7 @@ resolves in the shared window and price functions is test/test_model_caps (C++),
 import copy
 import datetime as dt
 import os
+import re
 import sys
 
 import pytest
@@ -18,7 +19,14 @@ sys.path.insert(0, os.path.join(REPO, "tools", "model_caps"))
 
 import gen_caps as gen  # noqa: E402
 
-TODAY = dt.date(2026, 11, 24)
+
+def newest_read() -> dt.date:
+    """The table's newest `read` date: the day these tests take as today, so a row read later is never "in the future"."""
+    with open(os.path.join(REPO, "tools", "model_caps", "models.toml"), encoding="utf-8") as fh:
+        return max(dt.date.fromisoformat(d) for d in re.findall(r'\bread = "(\d{4}-\d\d-\d\d)"', fh.read()))
+
+
+TODAY = newest_read()
 
 
 @pytest.fixture(scope="module")
