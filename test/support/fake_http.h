@@ -1,4 +1,7 @@
 #pragma once
+#include <ArduinoJson.h>
+
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -88,6 +91,23 @@ struct FakeHttpTransport : agent::HttpTransport {
     out.body = e.body;
     out.headers = e.headers;
     return true;
+  }
+
+  // One look at a managed-agent session whose events are `events` (lane E2-EVP1): the question for its ends, answered with
+  // the same list, and for one that has ended the list itself.
+  void look(const std::string& events, int times = 1) {
+    ArduinoJson::JsonDocument d;
+    deserializeJson(d, events);
+    bool ended = false;
+    for (ArduinoJson::JsonObjectConst ev : d["data"].as<ArduinoJson::JsonArrayConst>()) {
+      const std::string type = ev["type"] | "", why = ev["stop_reason"]["type"] | "";
+      ended = ended || type == "session.error" || type == "session.status_terminated" ||
+              (type == "session.status_idle" && !why.empty() && why != "requires_action");
+    }
+    for (int i = 0; i < times; ++i) {
+      script.push_back({"", "/events?order=desc", 200, events});
+      if (ended) script.push_back({"", "/events?types[]=agent.message", 200, events});
+    }
   }
 
   const std::string& lastBody() const {

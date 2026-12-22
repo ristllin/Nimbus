@@ -72,11 +72,11 @@ static const char kAntOutputsHint[] =
 static const int kAntOutputPolls = 2;
 static const uint32_t kAntOutputWaitMs = 40000;
 static const uint32_t kAntUnnamedWaitMs = 5000;
-// How many answers the device reads of one run's events (antReadOn).
+// How many pages the device reads of one run's events (antReadRun).
 static const int kAntEventPages = 10;
-// The wait of lane E2-TLS1 (reviews L4, J1 to J5) and the next pages of lane E2-EVP1. The earlier
+// The wait of lane E2-TLS1 (reviews L4, J1 to J5) and the look of lane E2-EVP1. The earlier
 // engine keeps its own: two polls more for a file the last message names, or a list that could
-// not be read; and the first page alone.
+// not be read; and the first page of the events at every look.
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
 static constexpr bool kAntNewWait = true;
 #else
@@ -765,28 +765,28 @@ static bool antEnds(JsonObjectConst ev) {
   return why[0] && strcmp(why, "requires_action") != 0;
 }
 
-// Lane E2-EVP1: the provider pages a run's events, oldest first, and names no size. `doc` is the first page of a run that has
-// another. Without an end on it, the end is looked for where it would stand, among the newest events (order=desc, the types that
-// end a run alone): none, and the run goes on. Once it has ended the other pages are added in their order, so the messages, the
-// tools and the files are read as if they had come in one answer; not newest first, for two events may bear the same time.
-// noinline: its documents stay off the frame of the look every other run gets.
-__attribute__((noinline)) static FabricErr antReadOn(const ProviderDeps& pd, const std::string& events, const std::string& path,
-                                                     const JsonDocument& filter, JsonDocument& doc, std::string& tail) {
-  bool ended = false;
-  for (JsonObjectConst ev : doc["data"].as<JsonArrayConst>()) ended = ended || antEnds(ev);
-  std::string next = doc["next_page"] | "";
+// Lane E2-EVP1: a look at a run asks for its ends alone, the newest first (177 B of a real one), and reads its events into `doc`
+// only when there is one; `doc` stays empty while it runs. The whole list grew to 113 KB in three minutes of a busy run, and a
+// device looks every 1.5 to 15 s. The events come in pages, 1,000 on one (measured), oldest first: they are added in their order
+// and read as if they had come in one answer. noinline: its document stays off antPoll's frame.
+__attribute__((noinline)) static FabricErr antReadRun(const ProviderDeps& pd, const std::string& events, const std::string& path,
+                                                      const JsonDocument& filter, JsonDocument& doc, std::string& tail) {
   JsonDocument page;
-  for (int read = ended ? 1 : 0; !next.empty() && read < kAntEventPages; ++read) {
-    const int code = antRequest(pd, "GET", read ? path + "&page=" + nimbus::orch::mcp::oauth::pctEncode(next)
-                                                : events + "?order=desc&types[]=session.status_idle&types[]=session.error"
-                                                           "&types[]=session.status_terminated",
-                                "", page, filter);
-    if (code != 200 || (!read && !antEnds(page["data"][0].as<JsonObjectConst>()))) return antPollErr(code, page);
-    for (JsonObjectConst ev : page["data"].as<JsonArrayConst>()) {
-      doc["data"].add(ev);
-      if (!read) break;   // the end alone, known now also if its own page is past the tenth
-    }
-    if (read) next = page["next_page"] | "";
+  FabricErr err = antPollErr(antRequest(pd, "GET", events + "?order=desc&limit=10&types[]=session.status_idle&types[]=session.error"
+                                                            "&types[]=session.status_terminated", "", page, filter), page);
+  JsonObjectConst end;
+  for (JsonObjectConst ev : page["data"].as<JsonArrayConst>())
+    if (end.isNull() && antEnds(ev)) end = ev;
+  if (err != FabricErr::Ok || end.isNull()) return err;
+  err = antPollErr(antRequest(pd, "GET", path, "", doc, filter), doc);
+  if (err != FabricErr::Ok) return err;
+  doc["data"].add(end);   // known, also if its own page is past the last one read
+  std::string next = doc["next_page"] | "";
+  for (int read = 1; !next.empty() && read < kAntEventPages; ++read) {
+    err = antPollErr(antRequest(pd, "GET", path + "&page=" + nimbus::orch::mcp::oauth::pctEncode(next), "", page, filter), page);
+    if (err != FabricErr::Ok) return err;
+    for (JsonObjectConst ev : page["data"].as<JsonArrayConst>()) doc["data"].add(ev);
+    next = page["next_page"] | "";
   }
   if (!next.empty()) tail += "\n[note: this run was too long to read whole - its last messages are missing here]";
   return FabricErr::Ok;
@@ -819,8 +819,8 @@ FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env
                 "?types[]=agent.message&types[]=session.status_idle&types[]=session.error"
                 "&types[]=agent.tool_use&types[]=agent.mcp_tool_use&types[]=agent.custom_tool_use" +
                 (kAntNewWait ? "&types[]=session.status_terminated" : "");
-  FabricErr got = antPollErr(antRequest(pd, "GET", path, "", doc, filter), doc);
-  if (got == FabricErr::Ok && kAntNewWait && doc["next_page"].is<const char*>()) got = antReadOn(pd, events, path, filter, doc, tail);
+  const FabricErr got = kAntNewWait ? antReadRun(pd, events, path, filter, doc, tail)
+                                    : antPollErr(antRequest(pd, "GET", path, "", doc, filter), doc);
   if (got != FabricErr::Ok) return got;
 
   bool done = false, errored = false, terminated = false;

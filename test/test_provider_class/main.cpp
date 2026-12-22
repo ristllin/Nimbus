@@ -748,19 +748,18 @@ static void test_sub_provenance_counts_per_provider() {
   }
   {   // Anthropic: agent.*tool_use events (and the poll asks for them)
     FakeProviderDeps d;
-    d.http.script.push_back({"", "", 200,
-        "{\"data\":[{\"type\":\"agent.tool_use\",\"name\":\"web_search\"},{\"type\":\"agent.tool_use\",\"name\":\"bash\"},"
+    d.http.look("{\"data\":[{\"type\":\"agent.tool_use\",\"name\":\"web_search\"},{\"type\":\"agent.tool_use\",\"name\":\"bash\"},"
         "{\"type\":\"agent.mcp_tool_use\",\"name\":\"notion_search\"},{\"type\":\"agent.message\",\"content\":"
-        "[{\"type\":\"text\",\"text\":\"done\"}]},{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}"});
+        "[{\"type\":\"text\",\"text\":\"done\"}]},{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}");
     d.http.script.push_back(harness_test::antSessionUsage());
     providers::ProviderDeps pd = d.contract();
     orch::ResultEnvelope env;
     providers::antPoll(pd, "anthropic:s1", env);
     TEST_ASSERT_EQUAL(3, env.toolRuns);
     TEST_ASSERT_EQUAL(1, env.webRuns);
-    TEST_ASSERT_TRUE(d.http.seen[0].path.find("types[]=agent.tool_use") != std::string::npos);
-    TEST_ASSERT_TRUE(d.http.seen[0].path.find("types[]=agent.mcp_tool_use") != std::string::npos);
-    TEST_ASSERT_TRUE(d.http.seen[0].path.find("types[]=agent.custom_tool_use") != std::string::npos);
+    TEST_ASSERT_TRUE(d.http.seen[1].path.find("types[]=agent.tool_use") != std::string::npos);
+    TEST_ASSERT_TRUE(d.http.seen[1].path.find("types[]=agent.mcp_tool_use") != std::string::npos);
+    TEST_ASSERT_TRUE(d.http.seen[1].path.find("types[]=agent.custom_tool_use") != std::string::npos);
   }
 }
 

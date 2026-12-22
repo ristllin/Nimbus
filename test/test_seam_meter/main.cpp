@@ -220,9 +220,9 @@ static void test_anthropic_session_usage_shape() {
 
 static void test_anthropic_finished_session_reads_its_usage() {
   FakeProviderDeps d;
-  d.http.script.push_back({"", "/v1/sessions/sess_1/events", 200,
-      "{\"data\":[{\"type\":\"agent.message\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]},"
-      "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}"});
+  const char* const ended = "{\"data\":[{\"type\":\"agent.message\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]},"
+      "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}";
+  d.http.look(ended);
   const Exchange noFiles{"", "/v1/files?scope_id=", 200, "{\"data\":[]}"};   // the output listing first
   d.http.script.push_back(noFiles);
   d.http.script.push_back({"", "/v1/sessions/sess_1", 200,
@@ -238,7 +238,7 @@ static void test_anthropic_finished_session_reads_its_usage() {
   TEST_ASSERT_EQUAL(15, (int)env.completionTokens);
   // A running session reads no usage (one request, no session GET).
   FakeProviderDeps run;
-  run.http.script.push_back({"", "/events", 200, "{\"data\":[]}"});
+  run.http.look("{\"data\":[]}");
   auto rpd = run.contract();
   agent::ResultEnvelope renv{};
   TEST_ASSERT_EQUAL((int)agent::FabricErr::Ok, (int)providers::antPoll(rpd, "anthropic:sess_1", renv));
@@ -247,7 +247,7 @@ static void test_anthropic_finished_session_reads_its_usage() {
   // retried (nothing metered yet, so the retry never double-counts).
   for (int status : {0, 429}) {
     FakeProviderDeps cut;
-    cut.http.script.push_back(d.http.script[0]);
+    cut.http.look(ended);
     cut.http.script.push_back(noFiles);
     Exchange e = transportCut(0);
     if (status) e = Exchange{"", "/v1/sessions/", status, "{}"};
@@ -260,7 +260,7 @@ static void test_anthropic_finished_session_reads_its_usage() {
   // delivered and the session's estimate counts, never zero.
   for (int status : {404, 503}) {
     FakeProviderDeps gone;
-    gone.http.script.push_back(d.http.script[0]);
+    gone.http.look(ended);
     gone.http.script.push_back(noFiles);
     gone.http.script.push_back({"", "/v1/sessions/", status, "{}"});
     auto gpd = gone.contract();

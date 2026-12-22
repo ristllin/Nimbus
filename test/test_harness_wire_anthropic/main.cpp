@@ -873,15 +873,14 @@ static const std::string kSwedenReport = [] {
 
 static void test_cum514_artifact_drops_the_narration() {
   FakeProviderDeps d;
-  d.http.script.push_back({"", "/v1/sessions/sess_1/events", 200,
-      "{\"data\":[" +
+  d.http.look("{\"data\":[" +
       antMsg("I'll start with Boverket's own pages on the current rules and any transition "
              "from BBR.") + "," +
       antMsg("The new fire rules are BFS 2024:7. I'll read Boverket's guidance and the "
              "regulation text.") + "," +
       antMsg("Those pages are mostly navigation. curl works. I'll write a helper.") + "," +
       antMsg(kSwedenReport) + "," +
-      "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}"});
+      "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}");
   d.http.script.push_back(kAntNoOutputs);
   d.http.script.push_back(harness_test::antSessionUsage());
   auto pd = d.contract();
@@ -901,10 +900,9 @@ static void test_cum514_artifact_drops_the_narration() {
 // keeps the longest and what follows.
 static void test_cum514_artifact_keeps_what_follows_the_report() {
   FakeProviderDeps d;
-  d.http.script.push_back({"", "", 200,
-      "{\"data\":[" + antMsg("Checking the sources first.") + "," + antMsg(kSwedenReport) + "," +
+  d.http.look("{\"data\":[" + antMsg("Checking the sources first.") + "," + antMsg(kSwedenReport) + "," +
       antMsg("Saved as sweden-rules.md.") + "," +
-      "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}"});
+      "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}");
   d.http.script.push_back(kAntNoOutputs);
   d.http.script.push_back(harness_test::antSessionUsage());
   auto pd = d.contract();
@@ -916,10 +914,9 @@ static void test_cum514_artifact_keeps_what_follows_the_report() {
   TEST_ASSERT_TRUE(r.size() > tail.size() && r.compare(r.size() - tail.size(), tail.size(), tail) == 0);
 
   FakeProviderDeps one;   // one message, several blocks: concatenated exactly as before
-  one.http.script.push_back({"", "", 200,
-      "{\"data\":[{\"type\":\"agent.message\",\"content\":["
+  one.http.look("{\"data\":[{\"type\":\"agent.message\",\"content\":["
       "{\"type\":\"text\",\"text\":\"curl 8.22.0\"},{\"type\":\"text\",\"text\":\", dated Sep 2\"}]},"
-      "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}"});
+      "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}");
   one.http.script.push_back(kAntNoOutputs);
   one.http.script.push_back(harness_test::antSessionUsage());
   auto opd = one.contract();
@@ -935,10 +932,9 @@ static void test_cum514_artifact_keeps_a_long_earlier_section() {
   const std::string sectionA(1500, 'a');
   const std::string sectionB(3000, 'b');
   FakeProviderDeps d;
-  d.http.script.push_back({"", "", 200,
-      "{\"data\":[" + antMsg("Let me check the sources.") + "," + antMsg(sectionA) + "," +
+  d.http.look("{\"data\":[" + antMsg("Let me check the sources.") + "," + antMsg(sectionA) + "," +
       antMsg("Fetching one more page.") + "," + antMsg(sectionB) + "," +
-      "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}"});
+      "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}");
   d.http.script.push_back(kAntNoOutputs);
   d.http.script.push_back(harness_test::antSessionUsage());
   auto pd = d.contract();
@@ -952,12 +948,11 @@ static void test_cum514_artifact_keeps_a_long_earlier_section() {
 static void test_cum514_short_report_still_drops_notes() {
   const std::string report(400, 'r');
   FakeProviderDeps d;
-  d.http.script.push_back({"", "", 200,
-      "{\"data\":[" + antMsg("I'll start by searching the official register for the current rules, "
+  d.http.look("{\"data\":[" + antMsg("I'll start by searching the official register for the current rules, "
                                "then read the guidance pages and the regulation text, and check "
                                "which version applies to a three-storey house.") + "," +
       antMsg(report) + "," +
-      "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}"});
+      "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}");
   d.http.script.push_back(kAntNoOutputs);
   d.http.script.push_back(harness_test::antSessionUsage());
   auto pd = d.contract();
@@ -969,9 +964,8 @@ static void test_cum514_short_report_still_drops_notes() {
 static void test_sub_poll_states() {
   {  // running: messages so far, no idle event
     FakeProviderDeps d;
-    d.http.script.push_back({"", "/v1/sessions/sess_1/events", 200,
-        "{\"data\":[{\"type\":\"agent.message\",\"content\":["
-        "{\"type\":\"text\",\"text\":\"working...\"}]}]}"});
+    d.http.look("{\"data\":[{\"type\":\"agent.message\",\"content\":["
+        "{\"type\":\"text\",\"text\":\"working...\"}]}]}");
     auto pd = d.contract();
     agent::ResultEnvelope env{};
     TEST_ASSERT_EQUAL((int)agent::FabricErr::Ok,
@@ -980,10 +974,9 @@ static void test_sub_poll_states() {
   }
   {  // done: idle end_turn; message chunks concatenate
     FakeProviderDeps d;
-    d.http.script.push_back({"", "", 200,
-        "{\"data\":[{\"type\":\"agent.message\",\"content\":["
+    d.http.look("{\"data\":[{\"type\":\"agent.message\",\"content\":["
         "{\"type\":\"text\",\"text\":\"part1 \"},{\"type\":\"text\",\"text\":\"part2\"}]},"
-        "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}"});
+        "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}");
     d.http.script.push_back(kAntNoOutputs);
     d.http.script.push_back(harness_test::antSessionUsage());
     auto pd = d.contract();
@@ -995,8 +988,7 @@ static void test_sub_poll_states() {
   }
   {  // error event
     FakeProviderDeps d;
-    d.http.script.push_back({"", "", 200,
-        "{\"data\":[{\"type\":\"session.error\",\"error\":{\"message\":\"sandbox died\"}}]}"});
+    d.http.look("{\"data\":[{\"type\":\"session.error\",\"error\":{\"message\":\"sandbox died\"}}]}");
     d.http.script.push_back(harness_test::antSessionUsage());
     auto pd = d.contract();
     agent::ResultEnvelope env{};

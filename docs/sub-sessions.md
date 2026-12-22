@@ -323,7 +323,7 @@ always-on web search, not on a dedicated deep-research model.
 
 | backend | create | poll | cancel | survives a restart? |
 |---|---|---|---|---|
-| **anthropic** | `POST /v1/environments` + `/v1/agents` (both cached: NVS, plus a RAM copy for the boot) → `POST /v1/sessions` → brief as a `user.message` event | `GET /v1/sessions/<sid>/events?types[]=agent.message&types[]=session.status_idle&types[]=session.error` | `user.interrupt` event | **yes** (session id in the journal) |
+| **anthropic** | `POST /v1/environments` + `/v1/agents` (both cached: NVS, plus a RAM copy for the boot) → `POST /v1/sessions` → brief as a `user.message` event | `GET /v1/sessions/<sid>/events?order=desc` for the types that end a run (idle, error, terminated); once there is one, the list with the messages and tool uses | `user.interrupt` event | **yes** (session id in the journal) |
 | **openai** | `POST /v1/responses` with `background:true, store:true` + always-on `web_search` tool | `GET /v1/responses/<id>` (status + output text + **usage**) | `POST /v1/responses/<id>/cancel` | **yes** (response id) |
 | **mistral** | `POST /v1/conversations`, which is **synchronous**: the reply streams back at dispatch and is cached on-device | poll serves the cached reply once as Done | cache-local | **no**: a restart loses the cache and the job reads as "expired" |
 | **custom** | `POST /v1/chat/completions` (or `/v1/messages`) - synchronous, single cache slot | cache, once | cache-local | no |
@@ -380,10 +380,10 @@ OpenAI background run that ends `incomplete` keeps the text it wrote, marked
 `[the agent stopped before it finished (<reason>): this is its partial answer]`;
 with no text it fails with that reason. A run stopped on its provider by somebody else,
 or ended by the provider itself, is reported once as a failed one.
-An Anthropic run's events come in pages, oldest first. When there is a next page and the
-first shows no end, the device asks for the newest events that can end a run; once it has
-ended the other pages are read in their order, ten in all at most, and a longer run's
-result says that its last messages are missing.
+While an Anthropic agent runs, the device asks for one thing: the newest events that can end
+a run, about 200 bytes. Only an ended run's events are read, page after page (1,000 events
+on one) in their order, ten pages at most; a longer run's result says that its last
+messages are missing.
 An Anthropic managed agent's files are collected when it has ended, and its provider
 lists them one by one, some seconds after that. So an ended agent is asked again until
 two looks in a row list the same number of files. While the list is empty it is asked

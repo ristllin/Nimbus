@@ -222,10 +222,8 @@ static void test_only_token_connectors_leave_the_plain_agent_body() {
 static void test_recorded_polls_running_then_done() {
   Recorded r;
   FakeProviderDeps d;
-  d.http.script.push_back({"api.anthropic.com", "/events?types[]=agent.message", 200,
-                           fixture("session_events_list_running_200.json")});
-  d.http.script.push_back({"api.anthropic.com", "/events?types[]=agent.message", 200,
-                           fixture("session_events_list_done_200.json")});
+  d.http.look(fixture("session_events_list_running_200.json"));
+  d.http.look(fixture("session_events_list_done_200.json"));
   // OA-107: a done session's output files are listed once (none here).
   d.http.script.push_back({"api.anthropic.com", "/v1/files?scope_id=", 200,
                            fixture("files_list_session_empty_200.json")});
@@ -567,7 +565,7 @@ static agent::ResultEnvelope pollIdle(const char* stopReason) {
   std::string ev = "{\"data\":[{\"type\":\"session.status_idle\"";
   if (stopReason) ev += std::string(",\"stop_reason\":{\"type\":\"") + stopReason + "\"}";
   ev += "}]}";
-  d.http.script.push_back({"", "/events", 200, ev});
+  d.http.look(ev);
   if (stopReason && !strcmp(stopReason, "end_turn"))   // a done session lists its output files
     d.http.script.push_back({"", "/v1/files?scope_id=sesn_1", 200, "{\"data\":[]}"});
   const bool running = !stopReason || !strcmp(stopReason, "requires_action");
@@ -597,13 +595,15 @@ static void test_poll_idle_stop_reasons() {
   }
 }
 
-// ---- lane E2-EVP1: a run with more events than one answer holds ------------------------------
-// The provider pages the list, oldest first. A session of `events`, `perPage` in an answer; what the device asked.
+// ---- lane E2-EVP1: a look asks for the end alone, and an ended run is read whole --------------
+// The provider pages the list, oldest first. A session of `events`, `perPage` in an answer; what the device asked, and how
+// much it was sent.
 struct PagedSession : agent::HttpTransport {
   std::vector<std::string> events;
   size_t perPage = 4;
   int failAt = 0;   // the n-th request fails, 1-based
   std::vector<std::string> asked;
+  size_t bytes = 0;
   static std::string message(const std::string& text) {
     return "{\"type\":\"agent.message\",\"content\":[{\"type\":\"text\",\"text\":\"" + text + "\"}]}";
   }
@@ -619,7 +619,7 @@ struct PagedSession : agent::HttpTransport {
     if (path.find("/events") == std::string::npos) return "{\"usage\":{\"input_tokens\":7,\"output_tokens\":3}}";
     if (path.find("order=desc") != std::string::npos) {   // only the types it asks for
       std::vector<std::string> ends;
-      for (auto e = events.rbegin(); e != events.rend(); ++e)
+      for (auto e = events.rbegin(); e != events.rend() && ends.size() < 10; ++e)
         if (e->find("\"session.") != std::string::npos) ends.push_back(*e);
       return "{\"data\":[" + joined(ends) + "],\"next_page\":null}";
     }
@@ -637,6 +637,7 @@ struct PagedSession : agent::HttpTransport {
     }
     out.status = 200;
     out.body = answer(req.path);
+    bytes += out.body.size();
     return true;
   }
 };
@@ -645,9 +646,32 @@ static agent::ResultEnvelope lookAtPages(PagedSession& s, FabricErr want = Fabri
   auto pd = d.contract();
   pd.http = &s;
   s.asked.clear();
+  s.bytes = 0;
   agent::ResultEnvelope env{};
   TEST_ASSERT_EQUAL((int)want, (int)providers::antPoll(pd, "anthropic:sesn_long", env));
   return env;
+}
+
+static const char kAskEnds[] = "/v1/sessions/sesn_long/events?order=desc&limit=10&types[]=session.status_idle&types[]=session.error&types[]=session.status_terminated";
+
+// While it runs a look asks one small question, however much the run has done. Red before: the whole list, 113 KB after three
+// minutes of a real busy run, every 1.5 to 15 s.
+static void test_a_look_at_a_running_agent_reads_no_events() {
+  PagedSession s;
+  s.perPage = 1000;
+  for (int i = 0; i < 900; ++i) s.events.push_back(i % 50 ? s.tool("bash") : s.message("Working on it."));
+  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)lookAtPages(s).state);
+  TEST_ASSERT_EQUAL(1, (int)s.asked.size());
+  TEST_ASSERT_EQUAL_STRING(kAskEnds, s.asked[0].c_str());
+  TEST_ASSERT_TRUE(s.bytes < 100);
+  s.events.push_back(s.idle("requires_action"));   // it waits for something: still running
+  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)lookAtPages(s).state);
+  TEST_ASSERT_EQUAL(1, (int)s.asked.size());
+  // An error is an end at once, as it was, whatever comes after it.
+  s.events.insert(s.events.begin() + 700, "{\"type\":\"session.error\",\"error\":{\"message\":\"out of space\"}}");
+  const agent::ResultEnvelope env = lookAtPages(s);
+  TEST_ASSERT_EQUAL((int)agent::JobState::Error, (int)env.state);
+  TEST_ASSERT_EQUAL_STRING("out of space", env.error);
 }
 
 // Three pages: the end and the report are on the last. Red before: the first page alone was read, the run never ended, and every
@@ -657,33 +681,17 @@ static void test_a_run_of_three_pages_is_seen_to_end_and_read_whole() {
   const std::string first(700, 'a'), report(2000, 'r');   // both are work, not a short note before it
   s.events = {s.message(first), s.tool("web_search"), s.tool("web_fetch"), s.tool("web_search"),
               s.tool("web_search"), s.message("Now I write it up."), s.tool("web_fetch"), s.tool("web_search"),
-              s.message(report)};
-  // It runs: one small question more, for its end alone.
+              s.message(report), s.idle("end_turn")};
   agent::ResultEnvelope env = lookAtPages(s);
-  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)env.state);
-  TEST_ASSERT_EQUAL(2, (int)s.asked.size());
-  TEST_ASSERT_TRUE(s.asked[0].find("order=") == std::string::npos && s.asked[0].find("page=") == std::string::npos);
-  TEST_ASSERT_EQUAL_STRING("/v1/sessions/sesn_long/events?order=desc&types[]=session.status_idle&types[]=session.error&types[]=session.status_terminated",
-                           s.asked[1].c_str());
-  // It waits for something: still running, whatever stands before it.
-  s.events.push_back(s.idle("requires_action"));
-  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)lookAtPages(s).state);
-  TEST_ASSERT_EQUAL(2, (int)s.asked.size());
-  // It has ended: the other two pages, in their order, then its files and its cost.
-  s.events.back() = s.idle("end_turn");
-  env = lookAtPages(s);
   TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
-  TEST_ASSERT_EQUAL(6, (int)s.asked.size());
-  TEST_ASSERT_EQUAL_STRING((s.asked[0] + "&page=p%2B%2F4%3D").c_str(), s.asked[2].c_str());
-  TEST_ASSERT_EQUAL_STRING((s.asked[0] + "&page=p%2B%2F8%3D").c_str(), s.asked[3].c_str());
+  TEST_ASSERT_EQUAL(6, (int)s.asked.size());   // its end, three pages in their order, its files, its cost
+  TEST_ASSERT_EQUAL_STRING(kAskEnds, s.asked[0].c_str());
+  TEST_ASSERT_TRUE(s.asked[1].find("order=") == std::string::npos && s.asked[1].find("page=") == std::string::npos);
+  TEST_ASSERT_EQUAL_STRING((s.asked[1] + "&page=p%2B%2F4%3D").c_str(), s.asked[2].c_str());
+  TEST_ASSERT_EQUAL_STRING((s.asked[1] + "&page=p%2B%2F8%3D").c_str(), s.asked[3].c_str());
   TEST_ASSERT_EQUAL_STRING((first + "\n\n" + report).c_str(), env.reply);
   TEST_ASSERT_EQUAL(6, env.toolRuns);
   TEST_ASSERT_EQUAL(6, env.webRuns);
-  // An error as its end, and one ended by its provider.
-  s.events.back() = "{\"type\":\"session.error\",\"error\":{\"message\":\"out of space\"}}";
-  env = lookAtPages(s);
-  TEST_ASSERT_EQUAL((int)agent::JobState::Error, (int)env.state);
-  TEST_ASSERT_EQUAL_STRING("out of space", env.error);
   s.events.back() = "{\"type\":\"session.status_terminated\"}";
   TEST_ASSERT_EQUAL((int)agent::JobState::Error, (int)lookAtPages(s).state);
   // A page that is cut: nothing is taken for the whole, and the next look reads it all.
@@ -694,22 +702,10 @@ static void test_a_run_of_three_pages_is_seen_to_end_and_read_whole() {
     s.failAt = 0;
     TEST_ASSERT_EQUAL_STRING((first + "\n\n" + report).c_str(), lookAtPages(s).reply);
   }
-}
-
-// A run that fits is asked as it always was; one whose first page ends with its end is not asked for it again.
-static void test_a_run_of_one_page_is_asked_as_before() {
-  PagedSession s;
-  s.events = {s.tool("web_search"), s.message("Found it.")};
-  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)lookAtPages(s).state);
-  TEST_ASSERT_EQUAL(1, (int)s.asked.size());
-  s.events.push_back(s.idle("end_turn"));
-  TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)lookAtPages(s).state);
-  TEST_ASSERT_EQUAL(3, (int)s.asked.size());   // the events, the files, the cost
-  s.events.push_back(s.tool("web_search"));    // a next page although the end was seen: read, not asked about
-  s.perPage = 3;
-  TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)lookAtPages(s).state);
+  // One page: its end, its events, its files, its cost.
+  s.perPage = 1000;
+  TEST_ASSERT_EQUAL_STRING((first + "\n\n" + report).c_str(), lookAtPages(s).reply);
   TEST_ASSERT_EQUAL(4, (int)s.asked.size());
-  TEST_ASSERT_TRUE(s.asked[1].find("&page=") != std::string::npos);
 }
 
 // Ten pages at most, and then it is said.
@@ -742,8 +738,7 @@ static void test_a_terminated_session_is_an_end() {
   };
   for (const Case& c : cases) {
     FakeProviderDeps d;
-    d.http.script.push_back({"", "&types[]=session.status_terminated", 200,
-                             std::string("{\"data\":[") + c.before + "{\"type\":\"session.status_terminated\"}]}"});
+    d.http.look(std::string("{\"data\":[") + c.before + "{\"type\":\"session.status_terminated\"}]}");
     if (c.want == agent::JobState::Done) d.http.script.push_back({"", "/v1/files?scope_id=sesn_t", 200, "{\"data\":[]}"});
     d.http.script.push_back(harness_test::antSessionUsage());
     auto pd = d.contract();
@@ -797,7 +792,7 @@ static void checkSandboxNote(const std::string& events, const char* path, const 
   Recorded r;
   FakeProviderDeps d;
   for (int i = 0; i < 3; i++) {
-    d.http.script.push_back({"api.anthropic.com", "/events?types[]=agent.message", 200, events});
+    d.http.look(events);
     d.http.script.push_back({"api.anthropic.com", "/v1/files?scope_id=" + r.sessionId, 200, "{\"data\":[]}"});
   }
   d.http.script.push_back(harness_test::antSessionUsage());   // the third poll finishes: its usage read
@@ -850,11 +845,10 @@ static void test_l19_37_sandbox_path_is_printable_ascii_only() {
 static void test_l19_37_no_sandbox_path_no_note() {
   Recorded r;
   FakeProviderDeps d;
-  d.http.script.push_back({"api.anthropic.com", "/events?types[]=agent.message", 200, sandboxDoneEvents(nullptr)});
+  d.http.look(sandboxDoneEvents(nullptr));
   d.http.script.push_back({"api.anthropic.com", "/v1/files?scope_id=" + r.sessionId, 200, "{\"data\":[]}"});
   d.http.script.push_back(harness_test::antSessionUsage());
-  d.http.script.push_back({"api.anthropic.com", "/events?types[]=agent.message", 200,
-                           fixture("session_events_list_done_200.json")});
+  d.http.look(fixture("session_events_list_done_200.json"));
   d.http.script.push_back({"api.anthropic.com", "/v1/files?scope_id=" + r.sessionId, 200, "{\"data\":[]}"});
   d.http.script.push_back(harness_test::antSessionUsage());
   auto pd = d.contract();
@@ -884,8 +878,7 @@ static void test_outputs_pdf_captured_as_artifact() {
   FakeProviderDeps d;
   const std::string sid = outputsSid();
   for (int look = 0; look < 2; look++) {
-    d.http.script.push_back({"api.anthropic.com", "/events?types[]=agent.message", 200,
-                             fixture("session_events_list_outputs_done_200.json")});
+    d.http.look(fixture("session_events_list_outputs_done_200.json"));
     d.http.script.push_back({"api.anthropic.com", "/v1/files?scope_id=" + sid, 200,
                              fixture("files_list_session_outputs_200.json")});
   }
@@ -908,7 +901,7 @@ static void test_outputs_pdf_captured_as_artifact() {
   // that did not).
   TEST_ASSERT_TRUE(std::string(env.reply).find("not retrieved") == std::string::npos);
   // The listing asks for this session only, with both betas, on the device key.
-  const agent::HttpRequest& lr = d.http.seen[1];
+  const agent::HttpRequest& lr = d.http.seen[2];   // after the question for its end and its events
   TEST_ASSERT_EQUAL_STRING("GET", lr.method.c_str());
   TEST_ASSERT_EQUAL_STRING(("/v1/files?scope_id=" + sid).c_str(), lr.path.c_str());
   TEST_ASSERT_EQUAL_STRING("files-api-2025-04-14,managed-agents-2026-04-01",
@@ -922,10 +915,10 @@ static void test_outputs_listing_lag_keeps_the_job_running() {
   FakeProviderDeps d;
   const std::string sid = outputsSid();
   const std::string done = fixture("session_events_list_outputs_done_200.json");
-  d.http.script.push_back({"", "/events", 200, done});
+  d.http.look(done);
   d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_empty_200.json")});
   for (int look = 0; look < 2; look++) {
-    d.http.script.push_back({"", "/events", 200, done});
+    d.http.look(done);
     d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_outputs_200.json")});
   }
   d.http.script.push_back(harness_test::antSessionUsage());
@@ -948,10 +941,10 @@ static void test_outputs_listing_failure_retries() {
   FakeProviderDeps d;
   const std::string sid = outputsSid();
   const std::string done = fixture("session_events_list_outputs_done_200.json");
-  d.http.script.push_back({"", "/events", 200, done});
+  d.http.look(done);
   d.http.script.push_back({"", "/v1/files?scope_id=", 500, "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal\"}}"});
   for (int look = 0; look < 2; look++) {
-    d.http.script.push_back({"", "/events", 200, done});
+    d.http.look(done);
     d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_outputs_200.json")});
   }
   d.http.script.push_back(harness_test::antSessionUsage());
@@ -976,7 +969,7 @@ static void test_quick_polls_wait_as_long_for_a_file() {
   const uint32_t began = d.now;
   for (int i = 0; i < 24; ++i) {
     const bool last = d.now - began >= 40000;
-    d.http.script.push_back({"", "/events", 200, fixture("session_events_list_outputs_done_200.json")});
+    d.http.look(fixture("session_events_list_outputs_done_200.json"));
     d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_empty_200.json")});
     if (last) d.http.script.push_back(harness_test::antSessionUsage());
     agent::ResultEnvelope env{};
@@ -1033,7 +1026,7 @@ static agent::ResultEnvelope lookOnce(FakeProviderDeps& d, const agent::provider
                                       const std::string& events, const std::string& files) {
   d.http.script.clear();
   d.http.idx = 0;
-  d.http.script.push_back({"", "/events", 200, events});
+  d.http.look(events);
   d.http.script.push_back({"", "/v1/files?scope_id=", files.empty() ? 429 : 200, files.empty() ? "{}" : files});
   d.http.script.push_back(harness_test::antSessionUsage());
   agent::ResultEnvelope env{};
@@ -1186,7 +1179,7 @@ static void test_a_cut_usage_read_starts_no_new_wait() {
     for (int i = 0; i < 40; ++i, d.now += 2300) {
       d.http.script.clear();
       d.http.idx = 0;
-      d.http.script.push_back({"", "/events", 200, events});
+      d.http.look(events);
       d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_empty_200.json")});
       d.http.script.push_back({"", "/v1/sessions/", 0, ""});
       agent::ResultEnvelope env{};
@@ -1197,7 +1190,7 @@ static void test_a_cut_usage_read_starts_no_new_wait() {
     TEST_ASSERT_TRUE(cut > 10);
     d.http.script.clear();
     d.http.idx = 0;
-    d.http.script.push_back({"", "/events", 200, events});
+    d.http.look(events);
     d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_empty_200.json")});
     d.http.script.push_back(harness_test::antSessionUsage());
     agent::ResultEnvelope env{};
@@ -1212,7 +1205,7 @@ static void test_outputs_wait_is_bounded() {
   FakeProviderDeps d;
   const std::string done = fixture("session_events_list_outputs_done_200.json");
   for (int i = 0; i < 3; i++) {
-    d.http.script.push_back({"", "/events", 200, done});
+    d.http.look(done);
     d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_empty_200.json")});
   }
   d.http.script.push_back(harness_test::antSessionUsage());   // the third poll finishes
@@ -1235,7 +1228,7 @@ static void test_outputs_wait_is_bounded() {
 // output file) is Done on its first poll and is never presented as a file.
 static void test_summary_only_session_is_not_a_file() {
   FakeProviderDeps d;
-  d.http.script.push_back({"", "/events", 200, fixture("session_events_list_done_200.json")});
+  d.http.look(fixture("session_events_list_done_200.json"));
   d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_empty_200.json")});
   d.http.script.push_back(harness_test::antSessionUsage());
   auto pd = d.contract();
@@ -1243,7 +1236,7 @@ static void test_summary_only_session_is_not_a_file() {
   TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, "anthropic:sesn_summary", env));
   TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
   TEST_ASSERT_EQUAL(0, env.artifactCount);
-  TEST_ASSERT_EQUAL(3, (int)d.http.seen.size());   // events, the file listing, the usage read
+  TEST_ASSERT_EQUAL(4, (int)d.http.seen.size());   // its end, events, the file listing, the usage read
 }
 
 // More files than the capture cap: the first kMaxArtifacts are captured and the
@@ -1256,7 +1249,7 @@ static void test_outputs_past_the_cap_are_named() {
             "\",\"filename\":\"f" + std::to_string(i) + ".png\",\"downloadable\":true}";
   list += "]}";
   for (int look = 0; look < 2; look++) {
-    d.http.script.push_back({"", "/events", 200, fixture("session_events_list_outputs_done_200.json")});
+    d.http.look(fixture("session_events_list_outputs_done_200.json"));
     d.http.script.push_back({"", "/v1/files?scope_id=", 200, list});
   }
   d.http.script.push_back(harness_test::antSessionUsage());
@@ -1272,7 +1265,7 @@ static void test_outputs_past_the_cap_are_named() {
 // A router-run session's files belong to the router account: no listing request.
 static void test_routed_session_lists_no_files() {
   FakeProviderDeps d;
-  d.http.script.push_back({"", "/events", 200, fixture("session_events_list_outputs_done_200.json")});
+  d.http.look(fixture("session_events_list_outputs_done_200.json"));
   d.http.script.push_back(harness_test::antSessionUsage());   // its usage is still read (the ceiling counts router spend)
   auto pd = d.contract();
   pd.routerBase = [] { return std::string("https://cumulo.example"); };
@@ -1280,7 +1273,7 @@ static void test_routed_session_lists_no_files() {
   agent::ResultEnvelope env{};
   TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, "anthropic:sesn_routed", env));
   TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
-  TEST_ASSERT_EQUAL(2, (int)d.http.seen.size());   // the events and the usage read: no listing
+  TEST_ASSERT_EQUAL(3, (int)d.http.seen.size());   // its end, the events and the usage read: no listing
 }
 
 // A file task tells the sub where to save; any other task is sent unchanged.
@@ -1324,8 +1317,8 @@ int main(int, char**) {
   RUN_TEST(test_2xx_without_id_is_named);
   RUN_TEST(test_oversized_session_id_refused_before_turn);
   RUN_TEST(test_poll_idle_stop_reasons);
+  RUN_TEST(test_a_look_at_a_running_agent_reads_no_events);
   RUN_TEST(test_a_run_of_three_pages_is_seen_to_end_and_read_whole);
-  RUN_TEST(test_a_run_of_one_page_is_asked_as_before);
   RUN_TEST(test_a_run_of_too_many_pages_says_so);
   RUN_TEST(test_a_terminated_session_is_an_end);
   RUN_TEST(test_refused_poll_logs_reason);
