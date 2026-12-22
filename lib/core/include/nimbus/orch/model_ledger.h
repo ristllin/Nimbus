@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "nimbus/orch/model_key.h"
+#include "nimbus/orch/spend_figures_flag.h"   // every file sees one ModelSpend layout
 
 // model_ledger - per-(provider, model) spend counters and per-model prices
 // (owner 2026-10-13: "different models cost differently for the same provider").
@@ -61,6 +62,11 @@ struct ModelSpend {
   uint64_t cacheR = 0, cacheW = 0;   // this period (excluded-from-input providers only)
   uint64_t cacheW1h = 0;             // the 1-hour-TTL part of cacheW this period (2x input; E2-FIX6)
   uint64_t totIn = 0, totOut = 0;    // all time (never rolls)
+#if NIMBUS_SPEND_FIGURES
+  // Lane E2-SML2: the all-time cache reads, writes and the 1-hour part of the writes, kept from this release on; a row
+  // of an older file starts them at this period's counters. A folded provider (cacheFoldedInNvs) has them in totIn too.
+  uint64_t totCr = 0, totCw = 0, totCw1h = 0;
+#endif
   uint32_t lastDay = 0;              // UTC day of the last record (eviction order)
 };
 
@@ -145,6 +151,9 @@ class ModelLedger {
     if (i >= rows_.size()) return;
     clearPeriodSpend(i);
     rows_[i].totIn = rows_[i].totOut = 0;
+#if NIMBUS_SPEND_FIGURES
+    rows_[i].totCr = rows_[i].totCw = rows_[i].totCw1h = 0;
+#endif
   }
   // Row i's period spend leaves the row entirely (its period counters, and the same
   // amounts off its all-time totals): a load-time rebase found the rows and the

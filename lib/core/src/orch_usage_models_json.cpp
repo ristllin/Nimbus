@@ -177,6 +177,19 @@ void earlierAllTimeCap(const UsageLedger& L, const std::string& prov, uint64_t& 
   out = t ? t->preTotOut : 0;
 }
 
+#if NIMBUS_SPEND_FIGURES
+// E2-SML2: of a row's all-time input `in`, what is no cache traffic (a folded provider counts that inside it).
+uint64_t freshIn(const std::string& prov, const ModelSpend& r, uint64_t in) {
+  return cacheFoldedInNvs(prov) ? in - minU(in, addCap(r.totCr, r.totCw)) : in;
+}
+// A row's all-time cache reads, 5-minute and 1-hour writes, each at its own price.
+uint64_t cacheMicro(const ModelSpend& r, const EffRate& rate, bool& approx) {
+  if ((r.totCr || r.totCw) && rateSrcIsEstimate(rate.srcIn)) approx = true;
+  const uint64_t written = addCap(costMicro(r.totCw - r.totCw1h, rate.cacheW), costMicro(r.totCw1h, rate.cacheW1h));
+  return addCap(costMicro(r.totCr, rate.cacheR), written);
+}
+#endif
+
 // All-time estimate (the All time tile): each model row's all-time tokens at its row
 // price; of the provider's all-time tokens no row covers, the earlier usage at the
 // residual price and the rest (their model was lost) at the provider's highest price;
@@ -195,7 +208,13 @@ uint64_t allTimeCents(const UsageLedger& L, const std::string& prov, bool& appro
     const uint64_t in = minU(r.totIn, remIn), out = minU(r.totOut, remOut);
     remIn -= in;
     remOut -= out;
+#if NIMBUS_SPEND_FIGURES
+    const EffRate rate = L.rowRate(prov, r.model);
+    add(freshIn(prov, r, in), out, rate);
+    micro = addCap(micro, cacheMicro(r, rate, approx));
+#else
     add(in, out, L.rowRate(prov, r.model));
+#endif
   }
   uint64_t capIn, capOut;
   earlierAllTimeCap(L, prov, capIn, capOut);
@@ -219,7 +238,15 @@ void provRateRow(Out& o, const UsageLedger& L, const std::string& prov, const Pr
   const EffRate res = L.residualRate(prov), any = L.effectiveRate(prov, ""),
                 oth = L.otherRate(prov);
   bool allApprox = false;
-  const uint64_t all = allTimeCents(L, prov, allApprox);
+  uint64_t all = allTimeCents(L, prov, allApprox);
+#if NIMBUS_SPEND_FIGURES
+  // E2-SML2: never under this period's: cache tokens no row accounts for (earlier usage, a lost model) have no all-time
+  // total, and the period's estimate prices them.
+  if (all < s.cents) {
+    all = s.cents;
+    allApprox = allApprox || s.approx;
+  }
+#endif
   o.f("%s\"%s\":{\"rIn\":%llu,\"rOut\":%llu,\"rCr\":%llu,\"rW5\":%llu,\"rW1h\":%llu,\"rCall\":%llu,"
       "\"src\":\"%s\",\"srcCall\":\"%s\",\"fIn\":%llu,\"fOut\":%llu,\"fSrc\":\"%s\",\"oIn\":%llu,"
       "\"oOut\":%llu,\"oCr\":%llu,\"oW5\":%llu,\"oW1h\":%llu,\"oSrc\":\"%s\","

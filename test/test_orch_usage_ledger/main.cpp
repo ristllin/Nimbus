@@ -2192,6 +2192,140 @@ static void bodyLedger(UsageLedger& L, std::vector<EditableModels>& ed) {
   ed.push_back(e);
 }
 
+// ---- lane E2-SML2: the All time figure counts cache tokens (it showed $0.55 beside $0.74 for This period) ------------
+using nimbus::orch::ModelSpend;
+static uint64_t allEstOf(const UsageLedger& L, const char* p) {
+  JsonDocument d;
+  usageModelsDoc(L, std::vector<EditableModels>(), d);
+  return d["provRate"][p]["allEst"] | 0ULL;
+}
+static TokenDelta cachedUse(uint64_t in, uint64_t out, uint64_t r, uint64_t w, uint64_t w1h) {
+  TokenDelta d;
+  d.in = in;
+  d.out = out;
+  d.cacheR = r;
+  d.cacheW = w;
+  d.cacheW1h = w1h;
+  return d;
+}
+struct CachedHead {
+  const char* prov;
+  const char* model;
+};
+// Cache tokens beside the input count (Anthropic) and inside it (OpenAI, Mistral, Z.ai).
+static const CachedHead kCached[] = {{"anthropic", "claude-sonnet-5-5"}, {"openai", "gpt-5.6-luna"},
+                                     {"mistral", "mistral-large-4-0"}, {"zai", "glm-5.3"}};
+
+// Everything used this month: All time is This period, to the cent. Months later it is the sum of the months.
+static void test_sml2_all_time_prices_cache_tokens_as_the_period_does() {
+  for (const CachedHead& h : kCached) {
+    UsageLedger L;
+    L.recordTokens(h.prov, cachedUse(1000000, 200000, 9000000, 1500000, 400000), 7, "", h.model, 20800);
+    TEST_ASSERT_TRUE_MESSAGE(L.estCents(h.prov) > 0, h.prov);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(L.estCents(h.prov), allEstOf(L, h.prov), h.prov);
+    uint64_t months = L.estCents(h.prov);
+    for (uint32_t m = 8; m < 12; ++m) {
+      L.recordTokens(h.prov, cachedUse(300000 * m, 50000, 4000000, 800000, m % 2 ? 0 : 300000), m, "", h.model, 20800 + 30 * m);
+      months += L.estCents(h.prov);
+      const uint64_t all = allEstOf(L, h.prov);
+      TEST_ASSERT_TRUE_MESSAGE(all >= months && all <= months + (m - 6), h.prov);   // a cent a month of rounding
+    }
+    // The totals survive a restart, and the row's text is the same again.
+    const std::string blob = L.models().serializeSpend();
+    ModelLedger R;
+    R.deserializeSpend(blob);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(blob.c_str(), R.serializeSpend().c_str(), h.prov);
+    const ModelSpend* row = R.findRow(h.prov, h.model);
+    TEST_ASSERT_NOT_NULL(row);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(9000000 + 4 * 4000000, row->totCr, h.prov);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(1500000 + 4 * 800000, row->totCw, h.prov);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(400000 + 2 * 300000, row->totCw1h, h.prov);
+  }
+}
+
+// A file from before the totals (10 or 11 fields) reads as it did and starts them at this period's counters; a row with
+// no cache traffic keeps the earlier form byte for byte; a hand-made tail is held to what a row can mean.
+static void test_sml2_an_older_spend_file_starts_the_cache_totals_at_the_period() {
+  ModelLedger M;
+  M.deserializeSpend("!v|1;!t;anthropic|claude-sonnet-5-5|7|100|20|900|300|5000|700|20800|50;openai|gpt-5.6|7|100|20|40|0|5000|700|20800");
+  const ModelSpend* a = M.findRow("anthropic", "claude-sonnet-5-5");
+  TEST_ASSERT_EQUAL_UINT64(5000, a->totIn);
+  TEST_ASSERT_EQUAL_UINT64(900, a->totCr);
+  TEST_ASSERT_EQUAL_UINT64(300, a->totCw);
+  TEST_ASSERT_EQUAL_UINT64(50, a->totCw1h);
+  TEST_ASSERT_EQUAL_UINT64(40, M.findRow("openai", "gpt-5.6")->totCr);
+  const std::string plain = "!v|1;!t;openai|gpt-5.6|7|100|20|0|0|5000|700|20800";
+  M.deserializeSpend(plain);
+  TEST_ASSERT_EQUAL_STRING(plain.c_str(), M.serializeSpend().c_str());
+  M.deserializeSpend("!v|1;!t;anthropic|claude-sonnet-5-5|7|1|1|900|300|1|1|20800|50|10|20|9999");
+  a = M.findRow("anthropic", "claude-sonnet-5-5");
+  TEST_ASSERT_EQUAL_UINT64(900, a->totCr);   // never under the period's
+  TEST_ASSERT_EQUAL_UINT64(300, a->totCw);
+  TEST_ASSERT_EQUAL_UINT64(300, a->totCw1h);   // never over the writes
+}
+
+// Every cached token recorded is in some row's all-time total, however the rows folded: more models than named rows, on
+// providers that take each other's room, over months, with a restart between them.
+static void test_sml2_folded_rows_keep_every_cached_token() {
+  UsageLedger L;
+  uint64_t r = 0, w = 0, w1h = 0;
+  for (uint32_t m = 7; m < 11; ++m) {
+    for (const CachedHead& h : kCached)
+      for (int i = 0; i < 14; ++i) {
+        const uint64_t n = 1000 + 100 * (uint64_t)i + m;
+        L.recordTokens(h.prov, cachedUse(10, 5, n, n / 2, n / 4), m, "", ("m-" + std::to_string(i)).c_str(), 20800 + 30 * m + i);
+        r += n, w += n / 2, w1h += n / 4;
+      }
+    L.models().deserializeSpend(L.models().serializeSpend());
+  }
+  uint64_t gotR = 0, gotW = 0, got1h = 0;
+  bool folded = false;
+  for (const ModelSpend& row : L.models().rows()) {
+    gotR += row.totCr, gotW += row.totCw, got1h += row.totCw1h;
+    folded = folded || std::strcmp(row.model, "~other") == 0;
+  }
+  TEST_ASSERT_TRUE(folded);
+  TEST_ASSERT_EQUAL_UINT64(r, gotR);
+  TEST_ASSERT_EQUAL_UINT64(w, gotW);
+  TEST_ASSERT_EQUAL_UINT64(w1h, got1h);
+}
+
+// Never under This period, whatever happened: months that turn, more models than rows (they fold into ~other), earlier
+// usage of a file with no rows, restarts, a row whose spend was dropped or forgotten.
+static void test_sml2_all_time_is_never_lower_than_this_period() {
+  uint32_t rnd = 20261222;
+  const auto next = [&rnd](uint32_t n) {
+    rnd = rnd * 1664525u + 1013904223u;
+    return (rnd >> 8) % n;
+  };
+  for (int run = 0; run < 12; ++run) {
+    UsageLedger L;
+    uint32_t period = 7;
+    if (run % 3 == 0)   // earlier usage: counted before the rows began
+      for (const CachedHead& h : kCached) L.recordTokens(h.prov, uint64_t(500000), uint64_t(90000), uint64_t(3000000), uint64_t(700000), period, "");
+    for (int i = 0; i < 120; ++i) {
+      const CachedHead& h = kCached[next(4)];
+      if (next(20) == 0) ++period;
+      const std::string model = next(3) ? std::string(h.model) : "m-" + std::to_string(next(14));
+      const uint64_t w = next(900000);
+      L.recordTokens(h.prov, cachedUse(next(400000), next(90000), next(5000000), w, next(2) ? w / 2 : 0), period, "",
+                     model.c_str(), 20800 + i);
+      if (next(25) == 0) L.models().dropAttribution(next((uint32_t)L.models().rows().size()));
+      if (next(40) == 0) L.models().forgetRow(next((uint32_t)L.models().rows().size()));
+      if (next(15) == 0) {
+        const std::string blob = L.models().serializeSpend();
+        L.models().deserializeSpend(blob);
+      }
+      for (const CachedHead& c : kCached)
+        TEST_ASSERT_TRUE_MESSAGE(allEstOf(L, c.prov) >= L.estCents(c.prov), c.prov);
+      for (const ModelSpend& r : L.models().rows()) {
+        TEST_ASSERT_TRUE_MESSAGE(r.totCr >= r.cacheR && r.totCw >= r.cacheW, r.model);
+        TEST_ASSERT_TRUE_MESSAGE(r.totCw1h >= r.cacheW1h && r.totCw1h <= r.totCw, r.model);
+      }
+    }
+  }
+}
+
 // The page's parts add up to the provider tile: per provider, the models' est + the
 // residual est + callEst == provRate.est == UsageLedger::estCents (byProvider.estCents).
 static void test_usage_models_json_parts_add_up_to_the_estimate() {
@@ -3361,6 +3495,10 @@ int main() {
   RUN_TEST(test_history_json_worst_case_fits);
   RUN_TEST(test_usage_models_json_worst_case_fits_and_parses);
   RUN_TEST(test_usage_models_json_parts_add_up_to_the_estimate);
+  RUN_TEST(test_sml2_all_time_prices_cache_tokens_as_the_period_does);
+  RUN_TEST(test_sml2_an_older_spend_file_starts_the_cache_totals_at_the_period);
+  RUN_TEST(test_sml2_folded_rows_keep_every_cached_token);
+  RUN_TEST(test_sml2_all_time_is_never_lower_than_this_period);
   RUN_TEST(test_usage_models_json_shows_lost_spend_at_the_fold_price);
   RUN_TEST(test_r4_openai_cache_split_priced_at_row_rates);
   RUN_TEST(test_r4_haiku_5_5_row_and_cache_rates);

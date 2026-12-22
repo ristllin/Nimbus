@@ -54,6 +54,11 @@ uint64_t satAdd(uint64_t a, uint64_t b) { return (UINT64_MAX - a < b) ? UINT64_M
 void foldTotals(ModelSpend& into, const ModelSpend& from) {
   into.totIn = satAdd(into.totIn, from.totIn);
   into.totOut = satAdd(into.totOut, from.totOut);
+#if NIMBUS_SPEND_FIGURES
+  into.totCr = satAdd(into.totCr, from.totCr);
+  into.totCw = satAdd(into.totCw, from.totCw);
+  into.totCw1h = satAdd(into.totCw1h, from.totCw1h);
+#endif
   if (from.lastDay > into.lastDay) into.lastDay = from.lastDay;
 }
 
@@ -284,6 +289,11 @@ void ModelLedger::dropAttribution(size_t i) {
   ModelSpend& r = rows_[i];
   r.totIn = r.totIn > r.tokIn ? r.totIn - r.tokIn : 0;
   r.totOut = r.totOut > r.tokOut ? r.totOut - r.tokOut : 0;
+#if NIMBUS_SPEND_FIGURES
+  r.totCr -= r.cacheR;   // never less than the period's (allTimeCache)
+  r.totCw -= r.cacheW;
+  r.totCw1h = std::min(r.totCw1h - r.cacheW1h, r.totCw);
+#endif
   clearPeriodSpend(i);
 }
 
@@ -370,6 +380,11 @@ void ModelLedger::record(const char* prov, const char* model, const TokenDelta& 
   r->totIn = satAdd(r->totIn, d.in);
   if (cacheInTotal) r->totIn = satAdd(satAdd(r->totIn, d.cacheR), d.cacheW);
   r->totOut = satAdd(r->totOut, d.out);
+#if NIMBUS_SPEND_FIGURES
+  r->totCr = satAdd(r->totCr, d.cacheR);
+  r->totCw = satAdd(r->totCw, d.cacheW);
+  r->totCw1h = satAdd(r->totCw1h, d.cacheW1h < d.cacheW ? d.cacheW1h : d.cacheW);
+#endif
   if (dayKey) r->lastDay = dayKey;
 }
 
@@ -468,6 +483,7 @@ void ModelLedger::replaceRouterRates(const std::vector<ModelRate>& rows) {
 
 // ---- text forms ------------------------------------------------------------------
 // spend row:  prov|model|periodKey|tokIn|tokOut|cacheR|cacheW|totIn|totOut|lastDay|cacheW1h
+//             |totCr|totCw|totCw1h   (engine 2, E2-SML2: with cacheW1h written too; a reader that stops earlier skips them)
 // tracking:   !t   (tracking started)
 // behind:     !n   (the provider counters' latest store did not land)
 // track:      !p|prov|periodKey|preIn|preOut|preCr|preCw|lostIn|lostOut|lostCr|lostCw|
@@ -504,6 +520,12 @@ std::string ModelLedger::serializeSpend() const {
     out.push_back('|'); appendU64(out, r.totIn);
     out.push_back('|'); appendU64(out, r.totOut);
     out.push_back('|'); appendU64(out, r.lastDay);
+#if NIMBUS_SPEND_FIGURES
+    if (r.totCr || r.totCw) {   // E2-SML2: the all-time cache tail, only when set
+      for (const uint64_t v : {r.cacheW1h, r.totCr, r.totCw, r.totCw1h}) { out.push_back('|'); appendU64(out, v); }
+      continue;
+    }
+#endif
     if (r.cacheW1h) { out.push_back('|'); appendU64(out, r.cacheW1h); }
   }
   return out;
@@ -528,6 +550,23 @@ void ModelLedger::parseTrack(const std::string& group) {
 }
 
 namespace {
+#if NIMBUS_SPEND_FIGURES
+// The all-time cache tail of a row, never less than its period's counters (a file from before the tail starts there).
+void allTimeCache(ModelSpend& r, const std::string* p, int np) {
+  if (np > 13) {
+    r.totCr = parseSat(p[11], UINT64_MAX);
+    r.totCw = parseSat(p[12], UINT64_MAX);
+    r.totCw1h = parseSat(p[13], UINT64_MAX);
+  }
+  r.totCr = std::max(r.totCr, r.cacheR);
+  r.totCw = std::max(r.totCw, r.cacheW);
+  r.totCw1h = std::min(std::max(r.totCw1h, r.cacheW1h), r.totCw);
+}
+constexpr int kRowFields = 14;
+#else
+void allTimeCache(ModelSpend&, const std::string*, int) {}
+constexpr int kRowFields = 11;
+#endif
 // One spend row from its '|' fields (the text form above; a missing tail field reads 0).
 ModelSpend spendRowOf(const std::string* p, int np) {
   ModelSpend r;
@@ -540,6 +579,7 @@ ModelSpend spendRowOf(const std::string* p, int np) {
   if (np > 9) r.lastDay = (uint32_t)parseSat(p[9], UINT32_MAX);
   if (np > 10) r.cacheW1h = parseSat(p[10], UINT64_MAX);
   if (r.cacheW1h > r.cacheW) r.cacheW1h = r.cacheW;   // never a negative 5-minute part
+  allTimeCache(r, p, np);
   return r;
 }
 }  // namespace
@@ -558,8 +598,8 @@ void ModelLedger::deserializeSpend(const std::string& s) {
       return true;   // the header, or a group a newer build added
     }
     if (rows_.size() >= kMaxRows) return false;   // the cap (tracks are written first)
-    std::string p[11];
-    const int np = splitBars(group, p, 11);
+    std::string p[kRowFields];
+    const int np = splitBars(group, p, kRowFields);
     if (np < 2 || !provKeySafe(p[0].c_str()) || !acceptModel(p[1].c_str())) return true;
     if (findRow(p[0].c_str(), p[1].c_str())) return true;   // a duplicate key: first wins
     rows_.push_back(spendRowOf(p, np));

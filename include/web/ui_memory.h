@@ -142,7 +142,13 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <div id=usageSummary class=tiles></div>
 <div id=usageByModel></div>
 <p class=hint>Token counts are actual billed usage. Dollar figures are estimates from the prices below - a close guide, not an invoice.</p>
-</div>
+)====="
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SML2: what the All time cost covers for usage from before the all-time cache totals (model_ledger.h totCr).
+R"=====(<p class=hint>All time counts cached tokens at their own price from version 6.2.0 on. The cost of earlier usage is approximate.</p>
+)====="
+#endif
+R"=====(</div>
 
 )====="
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2

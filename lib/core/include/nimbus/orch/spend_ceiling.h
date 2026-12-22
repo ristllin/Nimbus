@@ -4,6 +4,7 @@
 #include <ctime>
 #include <string>
 
+#include "nimbus/orch/spend_figures_flag.h"   // NIMBUS_SPEND_FIGURES
 #include "nimbus/orch/token_usage.h"
 #include "nimbus/orch/turn_spend.h"
 
@@ -28,14 +29,6 @@
 // The clock (fail-closed money): spend made while the clock is unset counts toward the
 // month the clock first reads; a clock set back never clears spend (the counter moves
 // to the earlier month and keeps its total); only a later month starts a new count.
-
-// Lane E2-SPD1: the owner's daily cap, monthly warning and their words are engine 2's (and the host's); an engine-1
-// image compiles them out, so its behavior and bytes stay as they were (provider_caps.h kSpendFigures).
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-#define NIMBUS_SPEND_FIGURES 1
-#else
-#define NIMBUS_SPEND_FIGURES 0
-#endif
 
 namespace nimbus {
 namespace orch {

@@ -1000,6 +1000,7 @@ a.mdlk{color:var(--teal)}
 <div id=usageSummary class=tiles></div>
 <div id=usageByModel></div>
 <p class=hint>Token counts are actual billed usage. Dollar figures are estimates from the prices below - a close guide, not an invoice.</p>
+<p class=hint>All time counts cached tokens at their own price from version 6.2.0 on. The cost of earlier usage is approximate.</p>
 </div>
 
 <div class=sec id=spendSec hidden><h2>This month</h2><p id=spH></p>
