@@ -2163,12 +2163,12 @@ static void archiveNow(const MediaSlot& m, const agent::ItemBytes& item) {
   (void)m, (void)item;
 #endif
 }
-static void archiveLater(const MediaSlot& m, const std::string& hash, const char* ext) {
+static void archiveLater(const MediaSlot& m, const std::string& hash, const char* ext, size_t len) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   if (!hash.empty())
-    agent::tgarchive::copyLater(m.updateId, m.fileId, nimbus::orch::blobPath("/mem/blobs", hash, ext));
+    agent::tgarchive::copyLater(m.updateId, m.fileId, nimbus::orch::blobPath("/mem/blobs", hash, ext), len);
 #else
-  (void)m, (void)hash, (void)ext;
+  (void)m, (void)hash, (void)ext, (void)len;
 #endif
 }
 
@@ -2215,7 +2215,7 @@ static bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string&
   g_slots[slot].media.kept = agent::memory::captureMediaFile(
       m.chatId, "user", photo ? nimbus::orch::MsgKind::Image : nimbus::orch::MsgKind::File,
       String(row.c_str()), item.bytes(), ext, m.date);
-  if (g_slots[slot].media.kept) archiveLater(m, contentHash, ext);
+  if (g_slots[slot].media.kept) archiveLater(m, contentHash, ext, item.size());
   if (g_slots[slot].media.kept && image)
     queueReread(m, label, fail, visionContext(turn, k, n), item.size(), ext);
   // The full store as a fact the owner already has, in this turn's text only (the
@@ -2291,7 +2291,7 @@ static bool processVoice(int slot, std::string& transcript) {
   agent::memory::captureMediaFile(v.chatId, "user", nimbus::orch::MsgKind::Audio,
                                   histV2 ? String() : text, note.bytes(), "ogg", v.date, &ref);
   copyField(s_voiceRef, sizeof s_voiceRef, ref);
-  archiveLater(v, ref, "ogg");
+  archiveLater(v, ref, "ogg", note.size());
   if (text.length() == 0) {
     sendNowRecorded(v.chatId, "Couldn't make out that voice message. Send it again, or type it instead.");
     return false;

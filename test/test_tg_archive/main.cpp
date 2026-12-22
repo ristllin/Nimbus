@@ -2243,8 +2243,8 @@ static void test_a_held_copy_is_archived_after_the_turn() {
   card.mkdirs("/mem/blobs");
   card.files["/mem/blobs/ab.jpg"] = src.files["P"];
   const auto before = card.files;
-  a.holdCopy(31, "P", "/mem/blobs/ab.jpg");
-  a.holdCopy(32, "P", "/mem/blobs/ab.jpg");   // no such item: nothing
+  a.holdCopy(31, "P", "/mem/blobs/ab.jpg", 82000);
+  a.holdCopy(32, "P", "/mem/blobs/ab.jpg", 82000);   // no such item: nothing
   TEST_ASSERT_TRUE_MESSAGE(before == card.files, "written before the reply");
   drain(a, src);
   TEST_ASSERT_EQUAL_INT(0, src.opens);
@@ -2267,7 +2267,7 @@ static void test_without_the_held_copy_telegram_is_asked() {
     a.captureInboundPage(p.data(), p.size(), {kOct18, 0});
     card.mkdirs("/mem/blobs");
     if (how[0] != 'g') card.files["/mem/blobs/ab.jpg"] = src.files["P"];
-    a.holdCopy(31, "P", "/mem/blobs/ab.jpg");
+    a.holdCopy(31, "P", "/mem/blobs/ab.jpg", 82000);
     if (std::string(how) == "refused") card.failRenameOnce = true;
     Archive b(card);
     if (std::string(how) == "restart") TEST_ASSERT_EQUAL_INT(1, b.resumePending());
@@ -2278,6 +2278,79 @@ static void test_without_the_held_copy_telegram_is_asked() {
     TEST_ASSERT_TRUE_MESSAGE(card.files["/mem/tg/9/2026-10-18/31.jpg"] == src.files["P"], how);
     TEST_ASSERT_FALSE_MESSAGE(card.files.count("/mem/tg/9/2026-10-18/31.jpg.part"), how);
   }
+}
+
+// Review T1, T3: a card's read that breaks off gives a short count and then the end of the file, never an error. The copy is
+// then no copy: Telegram is asked for the whole item, and nothing short is ever called saved. The smaller size kept in its
+// stead when the full one fails is held to the same length.
+struct CutCard : Card {
+  size_t endAt = 40960;
+  std::unique_ptr<nimbus::tgarc::Reader> openRead(const std::string& p) override {
+    auto r = Card::openRead(p);
+    if (r && p.compare(0, 11, "/mem/blobs/") == 0) static_cast<R*>(r.get())->data.resize(endAt);
+    return r;
+  }
+};
+static void test_a_held_copy_cut_short_is_no_copy() {
+  for (size_t endAt : {size_t(0), size_t(1), size_t(40960), size_t(81999)}) {
+    CutCard card;
+    card.endAt = endAt;
+    Archive a(card);
+    TgSource src;
+    src.files["P"] = fakes::bytes(82000, 9);
+    const std::string p = page({update(31, "9", kOct18, "\"photo\":[{\"file_id\":\"P\",\"width\":800,\"height\":600}]")});
+    a.captureInboundPage(p.data(), p.size(), {kOct18, 0});
+    card.mkdirs("/mem/blobs");
+    card.files["/mem/blobs/ab.jpg"] = src.files["P"];
+    a.holdCopy(31, "P", "/mem/blobs/ab.jpg", 82000);
+    drain(a, src);
+    TEST_ASSERT_EQUAL_INT(1, src.opens);
+    TEST_ASSERT_TRUE(card.files["/mem/tg/9/2026-10-18/31.jpg"] == src.files["P"]);
+    for (const std::string& l : card.lines(idx("9", "2026-10-18"))) {
+      JsonDocument d = parseLine(l);
+      if (d["ev"].is<const char*>() && std::string(d["st"] | "") == "ok") TEST_ASSERT_EQUAL_INT(82000, d["bytes"] | 0);
+    }
+  }
+  CutCard card;   // the full size cannot be had and the smaller one breaks off: nothing is kept in its stead
+  Archive a(card);
+  TgSource src;
+  src.failOpens = 99;
+  const std::string p = page({update(41, "9", kOct18,
+      "\"photo\":[{\"file_id\":\"mid\",\"width\":800,\"height\":600},{\"file_id\":\"big\",\"width\":1280,\"height\":960}]")});
+  a.captureInboundPage(p.data(), p.size(), {kOct18, 0});
+  card.mkdirs("/mem/blobs");
+  card.files["/mem/blobs/cd.jpg"] = fakes::bytes(82000, 4);
+  a.holdCopy(41, "mid", "/mem/blobs/cd.jpg", 82000);
+  drain(a, src);
+  TEST_ASSERT_EQUAL_UINT32(0, a.stats().turnCopies);
+  TEST_ASSERT_EQUAL_size_t(0, card.files.count("/mem/tg/9/2026-10-18/41.turn.jpg"));
+}
+
+// Review T4: a long held copy gives way to a waiting turn between two slices, keeps no part, and starts anew when nobody
+// waits; the 3 s of a tick do not end it (it could never be whole then).
+static void test_a_held_copy_gives_way_and_is_made_later() {
+  Card card;
+  Archive a(card);
+  TgSource src;
+  src.files["V"] = fakes::bytes(1000000, 9);
+  const std::string p = page({update(42, "9", kOct18, "\"voice\":{\"file_id\":\"V\",\"duration\":200}")});
+  a.captureInboundPage(p.data(), p.size(), {kOct18, 0});
+  card.mkdirs("/mem/blobs");
+  card.files["/mem/blobs/ef.ogg"] = src.files["V"];
+  a.holdCopy(42, "V", "/mem/blobs/ef.ogg", 1000000);
+  uint8_t buf[8192];
+  uint32_t ms = 0;
+  int slices = 0;
+  const std::function<uint32_t()> now = [&] { return ms += 500; };   // every slice half a second
+  const std::function<bool()> after3 = [&] { return ++slices == 3; };
+  TEST_ASSERT_EQUAL((int)Step::Partial, (int)a.downloadStep(src, buf, sizeof buf, 3000, now, after3));
+  TEST_ASSERT_EQUAL_INT(3, slices);
+  TEST_ASSERT_EQUAL_size_t(0, card.files.count("/mem/tg/9/2026-10-18/42.ogg.part"));
+  TEST_ASSERT_EQUAL_UINT32(1, a.pending());
+  const std::function<bool()> never = [] { return false; };
+  TEST_ASSERT_EQUAL((int)Step::Done, (int)a.downloadStep(src, buf, sizeof buf, 3000, now, never));
+  TEST_ASSERT_TRUE(card.files["/mem/tg/9/2026-10-18/42.ogg"] == src.files["V"]);
+  TEST_ASSERT_EQUAL_INT(0, src.opens);
 }
 
 // The turn read a smaller size than the archive keeps: the full size is fetched, and the turn's is written beside it only
@@ -2294,7 +2367,7 @@ static void test_a_held_smaller_size_is_kept_only_when_the_full_one_fails() {
     a.captureInboundPage(p.data(), p.size(), {kOct18, 0});
     card.mkdirs("/mem/blobs");
     card.files["/mem/blobs/cd.jpg"] = fakes::bytes(82000, 4);
-    a.holdCopy(41, "mid", "/mem/blobs/cd.jpg");
+    a.holdCopy(41, "mid", "/mem/blobs/cd.jpg", 82000);
     drain(a, src);
     const std::string dir = "/mem/tg/9/2026-10-18/";
     TEST_ASSERT_EQUAL_UINT32(fails ? 1 : 0, a.stats().turnCopies);
@@ -2507,6 +2580,8 @@ int main(int, char**) {
   RUN_TEST(test_a_held_copy_is_archived_after_the_turn);
   RUN_TEST(test_without_the_held_copy_telegram_is_asked);
   RUN_TEST(test_a_held_smaller_size_is_kept_only_when_the_full_one_fails);
+  RUN_TEST(test_a_held_copy_cut_short_is_no_copy);
+  RUN_TEST(test_a_held_copy_gives_way_and_is_made_later);
   RUN_TEST(test_incomplete_is_retried_within_its_tries);
   RUN_TEST(test_a_file_already_on_the_card_ends_its_job_with_a_status_line);
   RUN_TEST(test_media_status_fold_property);

@@ -482,30 +482,14 @@ bool Archive::enqueue(const Job& j) {
 
 // ---- one download, shared with the turn path -------------------------------------
 
-void Archive::holdCopy(int64_t updateId, const char* fileId, const std::string& path) {
+void Archive::holdCopy(int64_t updateId, const char* fileId, const std::string& path, uint64_t len) {
   const std::string base = inBase(updateId);
   for (Job& j : jobs_) {
     if (j.base != base) continue;
     j.held = path;
+    j.heldLen = len;
     j.heldWhole = j.fileId == fileId;
   }
-}
-
-// The job's file out of the turn's own one; false: the turn holds none of it, or the card refused, and Telegram is asked.
-bool Archive::fromHeldCopy(Job& j) {
-  if (j.held.empty() || !j.heldWhole) return false;
-  const std::string file = itemPath(j.chat, j.day, jobName(j)), part = file + ".part";
-  uint64_t bytes = 0;
-  const bool ok = copyIn(fs_.openRead(j.held).get(), part, bytes) && bytes && fs_.rename(part, file);
-  j.held.clear();
-  if (!ok) {
-    fs_.remove(part);
-    return false;
-  }
-  const Job done = j;
-  jobs_.pop_front();
-  finishJob(done, "ok", stats_.mediaOk, bytes, "");
-  return true;
 }
 
 Adopted Archive::adoptMedia(const std::string& chat, int64_t updateId, int64_t date, const std::string& fileId,
@@ -539,14 +523,14 @@ Adopted Archive::adoptMedia(const std::string& chat, int64_t updateId, int64_t d
 // The turn's own download, kept as "<base>.turn.<ext>" with its own status line (the
 // item is on the card from now on). The job is not touched: the full-size file is
 // still fetched, as an upgrade. A copy already there (a replayed turn) is kept as is.
-bool Archive::keepTurnCopy(const Job& j, Reader* src) {
+bool Archive::keepTurnCopy(const Job& j, Reader* src, uint64_t want) {
   const std::string name = turnCopyName(j.base, j.ext);
   if (!validItemName(name)) return false;
   const std::string file = itemPath(j.chat, j.day, name);
   if (fs_.exists(file)) return true;
   const std::string part = file + ".part";
   uint64_t bytes = 0;
-  if (!copyIn(src, part, bytes) || bytes == 0 || !fs_.rename(part, file)) {
+  if (!copyIn(src, part, bytes) || bytes == 0 || (want && bytes != want) || !fs_.rename(part, file)) {
     fs_.remove(part);
     return false;
   }
@@ -731,7 +715,7 @@ void Archive::finishJob(const Job& j, const char* st, uint32_t& counter, uint64_
 Step Archive::retryOrFail(const std::string& err, bool permanent) {
   Job j = jobs_.front();
   jobs_.pop_front();
-  if (!j.held.empty()) keepTurnCopy(j, fs_.openRead(j.held).get());   // the size the turn read, until the full one comes
+  if (!j.held.empty()) keepTurnCopy(j, fs_.openRead(j.held).get(), j.heldLen);   // the size the turn read, until the full one comes
   j.held.clear();
   if (permanent || ++j.tries >= kMaxTries) {
     finishJob(j, "failed", stats_.mediaFailed, 0, err.empty() ? "download failed" : err);
@@ -787,6 +771,41 @@ Step Archive::downloadStep(Source& src, uint8_t* buf, size_t cap, uint32_t budge
   return runFront(src, p);
 }
 
+namespace {
+// The turn's own file of an item, read as a download is.
+struct HeldSource : Source {
+  std::unique_ptr<Reader> file;
+  OpenResult open(const std::string&, uint64_t) override { return OpenResult{}; }
+  int read(uint8_t* buf, size_t cap) override { return file ? file->read(buf, cap) : -1; }
+  void close() override {}
+};
+}  // namespace
+
+// The job's file out of the turn's own one. Partial: it gave way, and starts anew on a later step (so it gives way to
+// `yield` alone: a budget it can never meet would never let it end). Idle: the turn holds none of it, or the copy is not
+// whole, and Telegram is asked.
+Step Archive::fromHeldCopy(Job& j, const Pump& p) {
+  if (j.held.empty() || !j.heldWhole) return Step::Idle;
+  HeldSource src;
+  src.file = fs_.openRead(j.held);
+  Pump all = p;
+  all.budgetMs = UINT32_MAX;
+  uint64_t got = 0;
+  bool closed = true;
+  const PumpEnd end = transfer(src, all, j, false, got, closed);
+  const std::string file = itemPath(j.chat, j.day, jobName(j)), part = file + ".part";
+  if (end == PumpEnd::Eof && closed && got == j.heldLen && fs_.rename(part, file)) {
+    const Job done = j;
+    jobs_.pop_front();
+    finishJob(done, "ok", stats_.mediaOk, got, "");
+    return Step::Done;
+  }
+  fs_.remove(part);
+  if (end == PumpEnd::Budget && closed) return Step::Partial;
+  j.held.clear();
+  return Step::Idle;
+}
+
 Step Archive::runFront(Source& src, const Pump& p) {
   Job& j = jobs_.front();
   const std::string file = itemPath(j.chat, j.day, jobName(j));
@@ -798,7 +817,8 @@ Step Archive::runFront(Source& src, const Pump& p) {
     finishJob(done, "ok", stats_.mediaOk, size > 0 ? (uint64_t)size : 0, "");
     return Step::Done;
   }
-  if (fromHeldCopy(j)) return Step::Done;
+  const Step held = fromHeldCopy(j, p);
+  if (held != Step::Idle) return held;
   const int64_t have = fs_.size(part);
   const uint64_t resumeAt = (have > 0 && !j.noResume) ? (uint64_t)have : 0;
   const OpenResult o = src.open(j.fileId, resumeAt);

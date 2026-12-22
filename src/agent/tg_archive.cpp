@@ -932,8 +932,8 @@ nimbus::net::ItemGot fetchItem(const char* fileId, const String& token, size_t c
       src, {fileId, cap, {[](size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }, free}}, out);
 }
 
-void copyLater(int32_t updateId, const char* fileId, const std::string& path) {
-  if (available() && ensure()) g_arc->holdCopy(updateId, fileId, path);
+void copyLater(int32_t updateId, const char* fileId, const std::string& path, size_t len) {
+  if (available() && ensure()) g_arc->holdCopy(updateId, fileId, path, len);
 }
 #endif
 

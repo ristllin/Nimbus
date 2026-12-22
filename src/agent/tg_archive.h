@@ -68,7 +68,7 @@ struct InboundRef {
 bool takeFromArchive(const InboundRef& in, const char* lfsPath, size_t cap, size_t& total);
 nimbus::net::ItemGot fetchItem(const char* fileId, const String& token, size_t cap, nimbus::net::TgItem& out);
 void adoptInbound(const InboundRef& in, const ItemBytes& item);
-void copyLater(int32_t updateId, const char* fileId, const std::string& path);
+void copyLater(int32_t updateId, const char* fileId, const std::string& path, size_t len);
 
 // For the restore upload (web task): whether the hand-over queue can take one more
 // index line (when not, the upload answers 429 and the tool retries), and whether an

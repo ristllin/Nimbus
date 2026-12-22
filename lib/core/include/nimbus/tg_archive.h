@@ -274,7 +274,8 @@ struct Stats {
 };
 struct Job {
   std::string chat, day, base, ext, fileId;
-  std::string held;               // the turn's own file of this item on the card
+  std::string held;               // the turn's own file of this item on the card, and how long the item is
+  uint64_t    heldLen = 0;
   bool        heldWhole = false;  // it is `fileId` itself, not another size of it
   uint8_t     tries = 0;
   bool        noResume = false;   // the server ignored a resume once: fetch whole
@@ -348,9 +349,10 @@ class Archive {
   Adopted adoptMedia(const std::string& chat, int64_t updateId, int64_t date, const std::string& fileId, Reader* src);
   // Lane E2-LAT3, the new engine: the same without a write before the reply. The turn keeps the item of update `updateId`
   // in a file of its own (`path`, Telegram's `fileId`); a job still waiting for the item copies it from there on its next step, when it is the
-  // very file, and else keeps it as turnCopyName() if the full size cannot be fetched. A restart before that step leaves
-  // the job as it was: the archive asks Telegram.
-  void holdCopy(int64_t updateId, const char* fileId, const std::string& path);
+  // very file, and else keeps it as turnCopyName() if the full size cannot be fetched. Only a copy of all `len` bytes
+  // counts: a card's read that breaks off looks like the end of the file. Any other, and a restart before that step: the
+  // archive asks Telegram.
+  void holdCopy(int64_t updateId, const char* fileId, const std::string& path, uint64_t len);
   // The other direction: the archive's finished media file for that update when it is
   // the file `fileId` ("" otherwise), so the turn path copies it instead of fetching.
   std::string mediaFor(const std::string& chat, int64_t updateId, int64_t date,
@@ -410,9 +412,9 @@ class Archive {
   bool indexHas(const std::string& indexPath, const std::string& needle);
   bool claimOut(const std::string& chat, const Now& now, OutSlot& slot);
   uint32_t claimOutSeq(const std::string& chat, const std::string& day);
-  bool fromHeldCopy(Job& j);
+  Step fromHeldCopy(Job& j, const Pump& p);
   bool copyIn(Reader* src, const std::string& dstPath, uint64_t& bytes);
-  bool keepTurnCopy(const Job& j, Reader* src);
+  bool keepTurnCopy(const Job& j, Reader* src, uint64_t want = 0);
   Step incompleteOrRetry(uint64_t got, const char* err);
   void finishJob(const Job& j, const char* st, uint32_t& counter, uint64_t bytes,
                  const std::string& err);
