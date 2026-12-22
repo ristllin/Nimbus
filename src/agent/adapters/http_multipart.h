@@ -37,6 +37,8 @@ struct Field {
 // with Lock-holding SD writers and the firmware allows only one task inside SD at a
 // time. The lock is taken per-call, never across the TLS write. Leave false for
 // LittleFS (voice/STT), which isn't under that mutex.
+// fileData/fileLen: the file part's bytes from memory (lane E2-LAT3: a voice note is never
+// written to flash); filePath and srcFs are then not read.
 // filePrefix/filePrefixLen: optional bytes injected between the file part's headers
 // and the on-disk bytes, counted into Content-Length. Lets STT stream a headerless
 // PCM capture as a WAV (44-byte RIFF header inline) WITHOUT writing a second copy
@@ -54,6 +56,8 @@ struct Field {
 struct Options {
   fs::FS* srcFs = nullptr;
   bool lockSrc = false;
+  const uint8_t* fileData = nullptr;
+  size_t fileLen = 0;
   const uint8_t* filePrefix = nullptr;
   size_t filePrefixLen = 0;
   uint32_t connectBudgetMs = 0;

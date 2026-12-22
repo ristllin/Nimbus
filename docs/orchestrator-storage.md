@@ -468,9 +468,13 @@ Content-addressed sidecars: on capture (Telegram voice note, mic record, inbound
 image/doc), hash the bytes → `/mem/blobs/<hash>.<ext>`, then
 `captureMessage(kind=Audio/Image/File, blobPath=…)`. The episodic row is the index;
 the file is the payload; identical bytes dedup for free. Ephemeral in-flight files
-(`/voice.pcm`, `/reply.mp3`, `/audio/tgvoice.ogg`) stay transient LittleFS scratch
+(`/voice.pcm`, `/reply.mp3`) stay transient LittleFS scratch
 (privacy-deleted per turn); the **durable copy** is the SD sidecar (erase the card
-to purge).
+to purge). An inbound Telegram photo, file or voice note is one block in PSRAM on the new
+engine (`nimbus/net/tg_item.h`): read once from the card when the archive holds it, else
+downloaded into it, and gone with its processing (a photo with its turn). Only when no
+block that large is free does it go over a file (`/audio/tgattach.bin`, `/audio/tgvoice.ogg`),
+as on the earlier engine.
 
 **Retention.** Every ~6 h the main loop runs `memory::pruneRetention(30)`
 (`nimbus/orch/retention.h` holds the portable rules, host-tested):
@@ -637,11 +641,11 @@ remount, the promote, and the held rows on the card after a restart.
   by name and, on a complete index, reference-count-scans away unreferenced blob
   sidecars; wired to `memory::pruneRetention()` behind the turn gate.
 - **Durable media sidecars, WIRED + ON-DEVICE VERIFIED** (§4): `memory::captureMediaFile`
-  STREAMS a LittleFS file → content-addressed `/mem/blobs/<hash>.<ext>` in a 512 B buffer
+  takes a block in memory, or STREAMS a LittleFS file → content-addressed `/mem/blobs/<hash>.<ext>` in a 512 B buffer
   (a streaming `BlobHasher`, so the ~480 KB mic PCM never loads whole into RAM), dedup +
   `.part`→rename atomic, then an episodic `Audio` row referencing it. Wired at three
-  capture sites: the **inbound Telegram voice note** (`/audio/tgvoice.ogg`, persisted
-  *before* the LittleFS privacy-delete), an **inbound Telegram photo or document**,
+  capture sites: the **inbound Telegram voice note** (persisted
+  *before* the working copy goes), an **inbound Telegram photo or document**,
   and the **on-device mic turn** (`/voice.pcm`). An inbound Telegram item's row is
   stamped with the time it was sent, not when it arrived, and tagged `sent:<epoch>`,
   so a late or redelivered photo never reads as new. An owner, routine or reply row also

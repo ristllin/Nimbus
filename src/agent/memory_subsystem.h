@@ -32,6 +32,7 @@
 // -> NVS. SD is the design's scale target for the vectors; LittleFS works with no
 // SD and holds the thousands of small int8 vectors a desk device accumulates.
 namespace agent {
+struct ItemBytes;   // item_bytes.h
 namespace memory {
 
 // Choose the filesystem for the vector/episodic blobs (and, via dataFs(), voice
@@ -402,21 +403,21 @@ bool clockSynced();
 void captureMedia(const char* sessionId, const char* role, nimbus::orch::MsgKind kind,
                   const String& text, const uint8_t* bytes, size_t len, const char* ext);
 
-// Like captureMedia but STREAMS a file already on LittleFS (`srcPath`) into the
-// content-addressed sidecar in a small buffer - never loading the whole file into RAM
-// (for large media like the ~480 KB mic recording). Content-address dedup: an
+// Like captureMedia but takes an item (item_bytes.h): a block in memory, or a file on
+// LittleFS STREAMED into the content-addressed sidecar in a small buffer - never loading the
+// whole file into RAM (large media like the ~480 KB mic recording). Content-address dedup: an
 // identical blob isn't re-copied. Returns true only when the row itself reached the
 // card too (the blob alone is not enough: a refused or queued row write is held in RAM
 // and lost by a restart, so storeFullFact must not say the item stays in history; the
 // Telegram caller also skips the photo's vision record and history ref then). SD-gated
-// no-op (returns false with no card). The caller keeps owning/deleting `srcPath`.
+// no-op (returns false with no card). The caller keeps owning/deleting the item.
 // `sentEpoch` (an inbound Telegram item's send time, 0 when none) stamps the row with
 // that time instead of the arrival hour and tags it "sent:<epoch>". `refOut`
 // (optional) receives the blob ref (the 16-hex content hash) the row carries: the
 // turn's owner row names its media by it (histV2 att: tag), so each photo or voice
 // note is stored once and joined to its turn.
 bool captureMediaFile(const char* sessionId, const char* role, nimbus::orch::MsgKind kind,
-                      const String& text, const char* srcPath, const char* ext, int64_t sentEpoch = 0,
+                      const String& text, const ItemBytes& item, const char* ext, int64_t sentEpoch = 0,
                       std::string* refOut = nullptr);
 
 // Retention maintenance (§4): on the SD append-log, prune day-streams older than

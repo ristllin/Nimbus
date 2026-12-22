@@ -29,6 +29,9 @@
 // SD-only by design: with no card the store reports absent (no silent tiny
 // LittleFS quota - honest degradation, same philosophy as the memory tiering).
 
+namespace agent {
+struct ItemBytes;   // item_bytes.h
+}
 namespace agent::files {
 
 #ifdef NIMBUS_TEST
@@ -141,18 +144,13 @@ class OpenWrite {
 // ---- direct ops (tools + endpoints) ----
 // Persist a (bounded) text artifact from a turn. Overwrites same project/name.
 // ownerNs (v3.7.0) stamps WHOSE artifact this is; empty = the device owner.
-// Store a file by STREAMING it from another filesystem (the media lane's
-// LittleFS staging copy), rather than holding it in memory the way saveText
-// does. Goes through the same index, so an inbound photo counts against the
+// Store an inbound item (item_bytes.h: a block in memory, or a staging file on LittleFS,
+// STREAMED rather than held in memory the way saveText does). Goes through the same index, so an inbound photo counts against the
 // sender's storage limit, appears in Memory & Files, and can be shared -
 // instead of landing in a blob directory nothing accounts for. `contentHash` (the blob
 // hash in hex, "" = unknown): a copy this sender already keeps in `project` is not
 // stored or charged a second time, and the call succeeds.
-struct StagedFile {
-  fs::FS& fs;
-  const char* path;
-};
-bool saveStream(const std::string& project, const std::string& name, const StagedFile& staged, std::string& err,
+bool saveStream(const std::string& project, const std::string& name, const ItemBytes& staged, std::string& err,
                 const std::string& ownerNs, const std::string& contentHash = std::string());
 // Does this sender already keep these bytes in chat `chatId`'s project?
 bool holdsSameContent(const char* chatId, const std::string& contentHash, const std::string& ns);

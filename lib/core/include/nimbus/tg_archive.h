@@ -342,9 +342,8 @@ class Archive {
   //     its own "ok" status line (`copy`: "turn"), so the item is on the card at turn
   //     time, and the full-size job stays queued; its own line follows when it lands.
   // Returns which (Adopted::No when there is no such job or the copy failed: the job
-  // stays queued either way).
-  Adopted adoptMedia(const std::string& chat, int64_t updateId, int64_t date, const std::string& fileId,
-                     Fs& src, const std::string& srcPath);
+  // stays queued either way). `src` reads the item (null: no copy).
+  Adopted adoptMedia(const std::string& chat, int64_t updateId, int64_t date, const std::string& fileId, Reader* src);
   // The other direction: the archive's finished media file for that update when it is
   // the file `fileId` ("" otherwise), so the turn path copies it instead of fetching.
   std::string mediaFor(const std::string& chat, int64_t updateId, int64_t date,
@@ -404,9 +403,8 @@ class Archive {
   bool indexHas(const std::string& indexPath, const std::string& needle);
   bool claimOut(const std::string& chat, const Now& now, OutSlot& slot);
   uint32_t claimOutSeq(const std::string& chat, const std::string& day);
-  bool copyIn(Fs& src, const std::string& srcPath, const std::string& dstPath,
-              uint64_t& bytes);
-  bool keepTurnCopy(const Job& j, Fs& src, const std::string& srcPath);
+  bool copyIn(Reader* src, const std::string& dstPath, uint64_t& bytes);
+  bool keepTurnCopy(const Job& j, Reader* src);
   Step incompleteOrRetry(uint64_t got, const char* err);
   void finishJob(const Job& j, const char* st, uint32_t& counter, uint64_t bytes,
                  const std::string& err);

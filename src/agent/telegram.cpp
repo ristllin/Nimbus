@@ -1597,27 +1597,75 @@ static const char* fetchToLfs(const MediaSlot& m, const char* localPath, size_t 
   return "download failed";
 }
 
-// The content hash of a staged file (the blob store's 16-hex FNV-1a digest): the
+// One inbound item's bytes while it is processed. On the new engine (lane E2-LAT3) one block in PSRAM, read once from
+// the card or downloaded into it: nothing is written to the internal flash. The staging file on LittleFS is what the
+// earlier engine uses, and the new one when no block that large is free. Both go when the item is done with.
+class StagedItem {
+ public:
+  explicit StagedItem(const char* lfsPath) : path_(lfsPath) {}
+  ~StagedItem() {
+    if (kept_) return;
+    if (item_.data) free(item_.data);
+    if (staged_) LittleFS.remove(path_);
+  }
+  // Brings `m` in, at most `cap` bytes: "" or the plain reason it could not (it goes into the turn's label).
+  const char* fetch(const MediaSlot& m, size_t cap) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    switch (agent::tgarchive::fetchItem({m.chatId, m.updateId, m.date, m.fileId}, g_token, cap, item_)) {
+      case nimbus::net::ItemGot::Ok: return "";
+      case nimbus::net::ItemGot::TooLarge: return "too large";
+      case nimbus::net::ItemGot::Failed: return "download failed";
+      case nimbus::net::ItemGot::NoMemory: break;
+    }
+    alogf("telegram: no block of PSRAM for media (update %ld): over the internal flash", (long)m.updateId);
+#endif
+    const char* why = fetchToLfs(m, path_, cap, fileLen_);
+    staged_ = !why[0];
+    return why;
+  }
+  size_t size() const { return item_.data ? item_.len : fileLen_; }
+  agent::ItemBytes bytes() const { return item_.data ? agent::ItemBytes(item_.data, item_.len) : agent::ItemBytes(path_); }
+  // The item in one block of at most `cap` bytes (read from the staging file when it is there); null: `why`.
+  uint8_t* block(size_t cap, size_t& len, const char*& why) {
+    if (!item_.data) item_.data = agent::vision::loadToPsram(path_, LittleFS, cap, item_.len, why);
+    else if (item_.len > cap) why = "too large";
+    len = item_.len;
+    return why[0] ? nullptr : item_.data;
+  }
+  // The block belongs to the turn's photos now: it stays readable here until the item is done with.
+  void keepBlock() {
+    kept_ = true;
+    if (staged_) LittleFS.remove(path_);
+    staged_ = false;
+  }
+
+ private:
+  const char*         path_;
+  nimbus::net::TgItem item_;
+  size_t              fileLen_ = 0;
+  bool                staged_ = false, kept_ = false;
+};
+
+// An item's content hash (the blob store's 16-hex FNV-1a digest): the
 // label's ref, the blob sidecar's name and the files store's dedupe key.
-static std::string hashFile(const char* localPath) {
-  File f = LittleFS.open(localPath, FILE_READ);
+static std::string hashItem(const agent::ItemBytes& item) {
+  agent::ItemReader f(item);
   if (!f) return std::string();
   nimbus::orch::BlobHasher h;
   uint8_t buf[512];
-  size_t n;
+  int n;
   while ((n = f.read(buf, sizeof(buf))) > 0) h.update(buf, n);
-  f.close();
   return h.hex();
 }
 
-// What the file store needs from the receive boundary: the staged file, its content
+// What the file store needs from the receive boundary: the item's bytes, its content
 // hash and Telegram's file_unique_id (the files lane dedupes on them), and the name it
 // is kept under: every stored attachment is named by its update id, so a photo can
 // never replace an older one after a restart and two documents with the same name
 // never overwrite each other.
 struct InboundFile {
   const MediaSlot& slot;
-  const char* lfsPath;
+  StagedItem& item;
   std::string hash;
   bool photo;
   bool image;   // R1: a photo, or a file in a format a head reads as an image
@@ -1646,7 +1694,7 @@ __attribute__((noinline)) static Kept storeInbound(const InboundFile& in, const 
     snprintf(proj, sizeof(proj), "inbox");
     snprintf(fname, sizeof(fname), "%s", nimbus::net::inboxDocName((uint64_t)in.slot.updateId, in.slot.fileName).c_str());
     std::string derr;
-    if (agent::files::saveStream(proj, fname, agent::files::StagedFile{LittleFS, in.lfsPath}, derr, who.ns)) {
+    if (agent::files::saveStream(proj, fname, in.item.bytes(), derr, who.ns)) {
       s_storedPath = std::string(proj) + "/" + fname;
       return Kept::Stored;
     }
@@ -1657,7 +1705,7 @@ __attribute__((noinline)) static Kept storeInbound(const InboundFile& in, const 
   }
 #endif
   std::string ferr;
-  if (agent::files::saveStream(proj, fname, agent::files::StagedFile{LittleFS, in.lfsPath}, ferr, who.ns, in.hash)) {
+  if (agent::files::saveStream(proj, fname, in.item.bytes(), ferr, who.ns, in.hash)) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
     s_storedPath = std::string(proj) + "/" + fname;   // a copy of bytes already kept adds no entry: no effect
 #endif
@@ -1706,11 +1754,10 @@ static const char* refusalOf(const MediaSlot& m, const nimbus::orch::Principal& 
 
 // The same limit once the bytes are here and the real size and content are known: a copy
 // this sender already keeps is not charged twice. `contentHash` is the file's blob hash.
-static const char* refusalAfterFetch(const MediaSlot& m, const nimbus::orch::Principal& who, const char* localPath,
-                                     uint32_t total, std::string& contentHash) {
-  contentHash = hashFile(localPath);
-  if (files::holdsSameContent(m.chatId, contentHash, who.ns) || !files::wouldExceedQuota(who, total)) return "";
-  LittleFS.remove(localPath);
+static const char* refusalAfterFetch(const MediaSlot& m, const nimbus::orch::Principal& who, const StagedItem& item,
+                                     std::string& contentHash) {
+  contentHash = hashItem(item.bytes());
+  if (files::holdsSameContent(m.chatId, contentHash, who.ns) || !files::wouldExceedQuota(who, item.size())) return "";
   return nimbus::orch::kMediaOverQuota;
 }
 
@@ -1839,8 +1886,8 @@ static bool failedSegment(nimbus::orch::MediaLabel& label, const char* why, int 
   return false;
 }
 
-// R1: photo k of n is kept for the head as an image: its bytes (staged at `in.lfsPath`)
-// are copied into one PSRAM buffer held for the turn, no caption call. Whatever head
+// R1: photo k of n is kept for the head as an image: its bytes, one PSRAM block,
+// are held for the turn, no caption call. Whatever head
 // is configured: the host that serves each request decides whether it sees the pixels
 // or reads a transcription (made only then), so a failover to a seeing host still
 // gets the photo. False (the caption step reads it now) when the format is not one a
@@ -1859,17 +1906,17 @@ static bool attachNative(const InboundFile& in, const String& ctx, nimbus::orch:
   }
   size_t len = 0;
   const char* why = "";
-  uint8_t* buf = agent::vision::loadToPsram(in.lfsPath, LittleFS, nimbus::orch::kImagePartBytes, len, why);
+  uint8_t* buf = in.item.block(nimbus::orch::kImagePartBytes, len, why);
   // The bytes decide, never the sender's declared type (admitImage sniffs them).
   const char* real = buf ? nimbus::orch::admitImage(*set, buf, len, why) : "";
   if (!*real) {
     if (buf) refused = nimbus::orch::imageRefusal(*set, buf, len);
     else if (len > nimbus::orch::kImagePartBytes) refused = nimbus::orch::PhotoRefusal::TooLarge;
     alogf("telegram: media %d/%d not attached (%s)", label.k, label.n, why);
-    free(buf);
     return false;
   }
   set->items.push_back(nimbus::orch::attachedImage(label, buf, len, real));
+  in.item.keepBlock();
   set->items.back().context = ctx.c_str();   // a blind host's reading gets the sender's words
   label.cls = nimbus::orch::MediaClass::Attached;
   alogf("telegram: media %d/%d attached for the head (%u bytes)", label.k, label.n, (unsigned)len);
@@ -1893,7 +1940,7 @@ static void transcribeStaged(const InboundFile& in, const String& ctx, nimbus::o
   }
   size_t len = 0;
   const char* why = "";
-  uint8_t* buf = agent::vision::loadToPsram(in.lfsPath, LittleFS, nimbus::orch::kImagePartBytes, len, why);
+  uint8_t* buf = in.item.block(nimbus::orch::kImagePartBytes, len, why);
   if (!buf) {
     fail = strcmp(why, "too large") == 0 ? agent::vision::ReadFail::TooLarge : agent::vision::ReadFail::LowMemory;
     label.cls = nimbus::orch::MediaClass::NotRead;
@@ -1902,7 +1949,6 @@ static void transcribeStaged(const InboundFile& in, const String& ctx, nimbus::o
   }
   const char* real = nimbus::orch::sniffImageMime(buf, len);   // the bytes decide the type
   if (!*real) {
-    free(buf);
     fail = agent::vision::ReadFail::Unsupported;
     label.cls = nimbus::orch::MediaClass::NotRead;
     label.detail = "not a photo format the device reads";
@@ -1910,7 +1956,6 @@ static void transcribeStaged(const InboundFile& in, const String& ctx, nimbus::o
   }
   alogf("telegram: media %d/%d describing", label.k, label.n);
   const agent::vision::CaptionResult r = agent::vision::read(buf, len, real, ctx);
-  free(buf);
   if (!r.text.empty()) {
     if (mm) mm->put(m.chatId, in.hash, ctx.c_str(), r.text);
     label.cls = nimbus::orch::MediaClass::Transcribed;
@@ -1931,7 +1976,7 @@ __attribute__((noinline)) static void describeStaged(const InboundFile& in, size
   const MediaSlot& m = in.slot;
   label.ref = in.hash;
   fail = agent::vision::ReadFail::None;
-  agent::tgarchive::adoptInbound({m.chatId, m.updateId, m.date, m.fileId}, in.lfsPath);
+  agent::tgarchive::adoptInbound({m.chatId, m.updateId, m.date, m.fileId}, in.item.bytes());
   if (!in.image) {
     if (nimbus::orch::isHeic(m.mime)) {   // no provider reads HEIC: the sender can resend it
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -2017,17 +2062,16 @@ static bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string&
   if (photo) maybeTyping(m.chatId);
   closePollSocket();
   nimbus::heapwatch::Scope downloading(nimbus::heapwatch::kTgDownload);
-  const char* localPath = "/audio/tgattach.bin";
-  size_t total = 0;
+  StagedItem item("/audio/tgattach.bin");
   alogf("telegram: media %d/%d fetch start (update %ld)", label.k, label.n, (long)m.updateId);
-  why = fetchToLfs(m, localPath, nimbus::tg::kPhotoBudget, total);
+  why = item.fetch(m, nimbus::tg::kPhotoBudget);
   std::string contentHash;
-  if (!why[0]) why = refusalAfterFetch(m, who, localPath, (uint32_t)total, contentHash);
+  if (!why[0]) why = refusalAfterFetch(m, who, item, contentHash);
   if (why[0]) return failedSegment(label, why, slot, seg);
-  alogf("telegram: attachment downloaded %u bytes", (unsigned)total);
+  alogf("telegram: attachment downloaded %u bytes", (unsigned)item.size());
   downloading.end();
   const bool image = photo || nimbus::orch::imagePartMime(m.mime)[0];
-  const InboundFile in{m, localPath, contentHash, photo, image};
+  const InboundFile in{m, item, contentHash, photo, image};
   agent::vision::ReadFail fail;
   describeStaged(in, turn, k, n, label, fail);
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -2045,14 +2089,13 @@ static bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string&
 #endif
   g_slots[slot].media.kept = agent::memory::captureMediaFile(
       m.chatId, "user", photo ? nimbus::orch::MsgKind::Image : nimbus::orch::MsgKind::File,
-      String(row.c_str()), localPath, photo ? "jpg" : "bin", m.date);
+      String(row.c_str()), item.bytes(), photo ? "jpg" : "bin", m.date);
   if (g_slots[slot].media.kept && image)
-    queueReread(m, label, fail, visionContext(turn, k, n), total, photo ? "jpg" : "bin");
+    queueReread(m, label, fail, visionContext(turn, k, n), item.size(), photo ? "jpg" : "bin");
   // The full store as a fact the owner already has, in this turn's text only (the
   // stored row and the history keep the label): the head answers the photo instead
   // of explaining the store again.
   if (full) seg += nimbus::orch::storeFullFact(photo, g_slots[slot].media.kept);
-  LittleFS.remove(localPath);
   return true;
 }
 
@@ -2091,25 +2134,24 @@ static bool processVoice(int slot, std::string& transcript) {
   }
   closePollSocket();
   nimbus::heapwatch::Scope downloading(nimbus::heapwatch::kTgDownload);
-  const char* localPath = "/audio/tgvoice.ogg";
-  size_t total = 0;
+  StagedItem note("/audio/tgvoice.ogg");   // privacy: gone with this function, wherever it was
   // 1 MB: the old 64 KB cap silently kept only the first 8-30 s of opus audio.
-  const char* why = fetchToLfs(v, localPath, 1048576, total);
+  const char* why = note.fetch(v, 1048576);
   if (why[0]) {
     alogf("telegram: voice note not fetched: %s", why);
     sendNowRecorded(v.chatId, "Couldn't receive that voice message. Send it again, or type it instead.");
     return false;
   }
-  alogf("telegram: voice downloaded %u bytes", (unsigned)total);
+  alogf("telegram: voice downloaded %u bytes", (unsigned)note.size());
   downloading.end();
-  agent::tgarchive::adoptInbound({v.chatId, v.updateId, v.date, v.fileId}, localPath);
-  String text = g_stt(localPath, "audio/ogg");
+  agent::tgarchive::adoptInbound({v.chatId, v.updateId, v.date, v.fileId}, note.bytes());
+  String text = g_stt(note.bytes(), "audio/ogg");
   if (text.length() == 0) {           // one retry: STT flakes are usually a transient
     vTaskDelay(pdMS_TO_TICKS(1200));  // TLS/provider hiccup (owner R5c: never silently
-    text = g_stt(localPath, "audio/ogg");   // ignore voice)
+    text = g_stt(note.bytes(), "audio/ogg");   // ignore voice)
   }
   // Durable audit copy of the inbound voice note -> /mem/blobs on the SD card, BEFORE
-  // the privacy-delete of the LittleFS working file (docs/orchestrator-storage.md
+  // the privacy-delete of the working copy (docs/orchestrator-storage.md
   // section 4). SD-gated no-op: with no card, nothing is retained. histV2 and engine 2: the
   // transcript is what the sender said, so it lives in the turn's owner row and the
   // audio row keeps the blob only (stored once); the turn names it by its ref.
@@ -2120,9 +2162,8 @@ static bool processVoice(int slot, std::string& transcript) {
 #endif
   std::string ref;
   agent::memory::captureMediaFile(v.chatId, "user", nimbus::orch::MsgKind::Audio,
-                                  histV2 ? String() : text, localPath, "ogg", v.date, &ref);
+                                  histV2 ? String() : text, note.bytes(), "ogg", v.date, &ref);
   copyField(s_voiceRef, sizeof s_voiceRef, ref);
-  LittleFS.remove(localPath);   // privacy: drop the LittleFS working copy
   if (text.length() == 0) {
     sendNowRecorded(v.chatId, "Couldn't make out that voice message. Send it again, or type it instead.");
     return false;

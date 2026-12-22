@@ -412,7 +412,8 @@ Speech and media share one uploader and a provider-configurable STT/TTS pair.
 
 **Shared multipart uploader (`http_multipart`).** A tiny RFC-2388
 `multipart/form-data` POST over `WiFiClientSecure` that streams **one** file
-straight from LittleFS so a multi-KB audio/image upload never sits in internal heap.
+straight from LittleFS, the card or a PSRAM block (an inbound voice note), so a multi-KB
+audio/image upload never sits in internal heap.
 It is HTTP/1.0 `Connection: close` with the `Content-Length` computed up front from
 the field framing plus the on-disk file size. Its TLS buffers come from the PSRAM
 allocator above. It backs both the STT upload and Telegram `sendVoice`/`sendPhoto`/

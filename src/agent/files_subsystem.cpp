@@ -1,4 +1,5 @@
 #include "agent/files_subsystem.h"
+#include "item_bytes.h"   // an inbound item, in memory or staged on LittleFS
 
 #include <FS.h>
 #include <algorithm>
@@ -664,7 +665,7 @@ bool holdsSameContent(const char* chatId, const std::string& contentHash, const 
   return g_store.sameContent(std::string("chat-") + chatId, strtoull(contentHash.c_str(), nullptr, 16), ns) != nullptr;
 }
 
-bool saveStream(const std::string& project, const std::string& name, const StagedFile& staged, std::string& err,
+bool saveStream(const std::string& project, const std::string& name, const ItemBytes& staged, std::string& err,
                 const std::string& ownerNs, const std::string& contentHash) {
   memory::Lock g;
   if (!available()) { err = "no SD card - artifact store absent"; return false; }
@@ -674,15 +675,15 @@ bool saveStream(const std::string& project, const std::string& name, const Stage
     alogf("files: %s/%s is a copy of %s - not stored again", project.c_str(), name.c_str(), same->name.c_str());
     return true;
   }
-  File src = staged.fs.open(staged.path, FILE_READ);
+  ItemReader src(staged);
   if (!src) { err = "couldn't read the staged file"; return false; }
   const size_t total = src.size();
-  if (checkRoomLocked(project, name, total, err)) { src.close(); return false; }   // FSCAP
+  if (checkRoomLocked(project, name, total, err)) return false;   // FSCAP
   fs::FS& fs = memory::dataFs();
   fs.mkdir(dirOf(project).c_str());
   fs.remove(kPartPath);
   File dstf = fs.open(kPartPath, FILE_WRITE);
-  if (!dstf) { src.close(); err = "SD open failed"; return false; }
+  if (!dstf) { err = "SD open failed"; return false; }
   uint8_t buf[512];
   size_t written = 0;
   bool ok = true;
@@ -691,7 +692,6 @@ bool saveStream(const std::string& project, const std::string& name, const Stage
     if ((int)dstf.write(buf, n) != n) { ok = false; break; }
     written += n;
   }
-  src.close();
   dstf.close();
   if (!ok || written != total) { fs.remove(kPartPath); err = "SD short write"; return false; }
   nimbus::orch::FileEntry e;

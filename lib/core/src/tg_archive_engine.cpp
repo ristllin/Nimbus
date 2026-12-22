@@ -483,20 +483,20 @@ bool Archive::enqueue(const Job& j) {
 // ---- one download, shared with the turn path -------------------------------------
 
 Adopted Archive::adoptMedia(const std::string& chat, int64_t updateId, int64_t date, const std::string& fileId,
-                            Fs& src, const std::string& srcPath) {
+                            Reader* src) {
   if (!validChatDir(chat) || fileId.empty()) return Adopted::No;
   const std::string day = dayFromEpoch(date), base = inBase(updateId);
   auto it = std::find_if(jobs_.begin(), jobs_.end(),
                          [&](const Job& j) { return j.chat == chat && j.day == day && j.base == base; });
   if (it == jobs_.end()) return Adopted::No;
   if (it->fileId != fileId)   // another rendition: kept beside, the full size stays due
-    return keepTurnCopy(*it, src, srcPath) ? Adopted::TurnCopy : Adopted::No;
+    return keepTurnCopy(*it, src) ? Adopted::TurnCopy : Adopted::No;
   const Job j = *it;
   const std::string file = itemPath(chat, day, jobName(j));
   const std::string part = file + ".part";
   uint64_t bytes = 0;
   if (!fs_.exists(file)) {
-    if (!copyIn(src, srcPath, part, bytes) || bytes == 0) {
+    if (!copyIn(src, part, bytes) || bytes == 0) {
       fs_.remove(part);
       return Adopted::No;   // the job stays queued: the archive fetches it itself
     }
@@ -513,14 +513,14 @@ Adopted Archive::adoptMedia(const std::string& chat, int64_t updateId, int64_t d
 // The turn's own download, kept as "<base>.turn.<ext>" with its own status line (the
 // item is on the card from now on). The job is not touched: the full-size file is
 // still fetched, as an upgrade. A copy already there (a replayed turn) is kept as is.
-bool Archive::keepTurnCopy(const Job& j, Fs& src, const std::string& srcPath) {
+bool Archive::keepTurnCopy(const Job& j, Reader* src) {
   const std::string name = turnCopyName(j.base, j.ext);
   if (!validItemName(name)) return false;
   const std::string file = itemPath(j.chat, j.day, name);
   if (fs_.exists(file)) return true;
   const std::string part = file + ".part";
   uint64_t bytes = 0;
-  if (!copyIn(src, srcPath, part, bytes) || bytes == 0 || !fs_.rename(part, file)) {
+  if (!copyIn(src, part, bytes) || bytes == 0 || !fs_.rename(part, file)) {
     fs_.remove(part);
     return false;
   }
@@ -615,16 +615,14 @@ bool Archive::captureOutText(const std::string& chat, const std::string& text,
   return true;
 }
 
-bool Archive::copyIn(Fs& src, const std::string& srcPath, const std::string& dstPath,
-                     uint64_t& bytes) {
+bool Archive::copyIn(Reader* src, const std::string& dstPath, uint64_t& bytes) {
   bytes = 0;
-  std::unique_ptr<Reader> r = src.openRead(srcPath);
   std::unique_ptr<Writer> w = fs_.openWrite(dstPath, false);
-  if (!r || !w) return false;
+  if (!src || !w) return false;
   std::vector<uint8_t> buf(kCopySlice);
   bool ok = true;
   int n;
-  while ((n = r->read(buf.data(), buf.size())) > 0) {
+  while ((n = src->read(buf.data(), buf.size())) > 0) {
     if (bytes + (uint64_t)n > kMaxFileBytes || !w->write(buf.data(), (size_t)n)) { ok = false; break; }
     bytes += (uint64_t)n;
   }
@@ -650,7 +648,7 @@ bool Archive::captureOutMedia(const OutMedia& om, Fs& src, const Now& now) {
   item["source"] = om.srcPath;
   if (!writeSmallAtomic(s.dir + "/" + a.raw, toJson(item))) { ++stats_.writeErrors; return false; }
   const std::string part = s.dir + "/" + a.file + ".part";
-  const bool copied = copyIn(src, om.srcPath, part, a.bytes) && fs_.rename(part, s.dir + "/" + a.file);
+  const bool copied = copyIn(src.openRead(om.srcPath).get(), part, a.bytes) && fs_.rename(part, s.dir + "/" + a.file);
   a.origin = om.origin;
   a.kind = om.kind;
   a.st = copied ? "ok" : "incomplete";

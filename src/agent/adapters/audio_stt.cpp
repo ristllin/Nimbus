@@ -9,6 +9,7 @@
 #include "nimbus/orch/seam_meter.h"    // meterTranscription - its spend (lane DEF)
 #include "nimbus/voice_flow.h"         // SttResult + the hold-to-talk error taxonomy (CUM-456)
 #include "http_multipart.h"
+#include "../item_bytes.h"
 #include "../agent_config.h"           // CUMULO_HOST_DEFAULT
 #include "../provider_gate.h"          // the one per-provider park (L19-8)
 #include "../store.h"
@@ -129,13 +130,13 @@ static void meterIfUnanswered(const SttProvider& prov, const String& err, uint32
 // provider HTTP error, a named router refusal, an unreadable reply, a busy device,
 // or no audio - and only an Ok with empty text is "Didn't catch that".
 // connectBudgetMs: 0 = the historical connect; the hold-to-talk path bounds it.
-static nimbus::voice::SttResult transcribeCommon(const char* localPath, const char* fname,
+static nimbus::voice::SttResult transcribeCommon(const ItemBytes& audio, const char* fname,
                                                  const char* mime, const uint8_t* prefix,
                                                  size_t prefixLen, uint32_t connectBudgetMs) {
   using Kind = nimbus::voice::SttResult::Kind;
   nimbus::heapwatch::Scope transcribing(nimbus::heapwatch::kStt);
   nimbus::voice::SttResult out;
-  if (!localPath || !localPath[0]) { out.kind = Kind::NoAudio; return out; }
+  if (!audio.data && (!audio.path || !audio.path[0])) { out.kind = Kind::NoAudio; return out; }
   SttProvider prov = resolve();
   out.provider = prov.slug;
   if (prov.key.length() == 0) {
@@ -147,21 +148,22 @@ static nimbus::voice::SttResult transcribeCommon(const char* localPath, const ch
 
   if (closedByPark(prov, out)) return out;
 
-  size_t fsz = 0;
-  { File f = LittleFS.open(localPath, FILE_READ); if (f) { fsz = f.size(); f.close(); } }
+  const size_t fsz = ItemReader(audio).size();
   STTDIAG("host=%s path=%s model=%s file=%s size=%u (+%u prefix) mime=%s",
           prov.host.c_str(), prov.path, prov.model, fname,
           (unsigned)fsz, (unsigned)prefixLen, mime ? mime : "");
 
   std::vector<httpmp::Field> fields = { {"model", prov.model} };  // Voxtral rejects response_format; text is default
   String resp, err;
-  httpmp::Options opt;   // LittleFS source, no SD lock
+  httpmp::Options opt;   // memory or LittleFS, no SD lock
+  opt.fileData = audio.data;
+  opt.fileLen = audio.len;
   opt.filePrefix = prefix;
   opt.filePrefixLen = prefixLen;
   opt.connectBudgetMs = connectBudgetMs;
   bool ok = httpmp::post(prov.host.c_str(), 443, prov.path,
                          prov.key, fields, "file", fname,
-                         mime && mime[0] ? mime : "audio/ogg", localPath, resp, err, opt);
+                         mime && mime[0] ? mime : "audio/ogg", audio.path, resp, err, opt);
   STTDIAG("http ok=%d err='%s' respLen=%u resp='%.160s'",
           ok ? 1 : 0, err.c_str(), (unsigned)resp.length(), resp.c_str());
   noteToPark(prov, ok, err, resp);
@@ -209,13 +211,13 @@ static nimbus::voice::SttResult transcribeCommon(const char* localPath, const ch
   return out;
 }
 
-String transcribe(const char* localPath, const char* mime) {
+String transcribe(const ItemBytes& audio, const char* mime) {
   // Filename extension from the mime so the provider picks the right decoder.
   const char* fname = "audio.ogg";
   if (mime && strstr(mime, "wav"))  fname = "audio.wav";
   else if (mime && strstr(mime, "mp3")) fname = "audio.mp3";
   else if (mime && strstr(mime, "mpeg")) fname = "audio.mp3";
-  return String(transcribeCommon(localPath, fname, mime, nullptr, 0, 0).text.c_str());
+  return String(transcribeCommon(audio, fname, mime, nullptr, 0, 0).text.c_str());
 }
 
 nimbus::voice::SttResult transcribePcmResult(const char* pcmPath, uint32_t sampleRate,

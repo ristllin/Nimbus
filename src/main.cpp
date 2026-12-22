@@ -163,6 +163,7 @@
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "agent/commands_plain.h"   // e2cmd::compactNotStagedLine - the console COMPACT reply (G64, E2-Z15)
 #include "agent/photo_copy_step.h"   // E2-PHO3: a photo's copy at the provider is made after the reply
+#include "agent/item_bytes.h"   // captureMediaFile takes a path as one
 #include "agent/restart_store.h"     // E2-Z58: a planned restart stores held turns first
 #endif
 #include "sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)

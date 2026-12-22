@@ -33,6 +33,7 @@
 #include <mbedtls/base64.h>
 #include "agent/tg_archive.h"         // TGARCDROP: drops the L19 leg's synthetic archive chat
 #include "nimbus/tg_archive.h"
+#include "agent/item_bytes.h"   // captureMediaFile takes a path as one
 #include "agent/memory_subsystem.h"    // STATUS - storage tier + vector stats
 #include "sys/agent_log.h"           // alogf - MEDIATEST result to /api/log
 #include "agent/adapters/audio_tts.h"  // SPKSAY - TTS + speaker test

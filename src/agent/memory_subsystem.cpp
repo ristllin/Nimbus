@@ -1,4 +1,5 @@
 #include "memory_subsystem.h"
+#include "item_bytes.h"   // an inbound item, in memory or staged on LittleFS
 #include "nimbus/orch/recall_warm.h"   // lane RB-TS1: the recall embedding made during the hold
 
 #include "prefs_subsystem.h"   // lane J: the standing-rules store + tools
@@ -3237,18 +3238,20 @@ static bool capturedRowLanded(const String& id, bool sdLog) {
 }
 
 bool captureMediaFile(const char* sessionId, const char* role, nimbus::orch::MsgKind kind,
-                      const String& text, const char* srcPath, const char* ext, int64_t sentEpoch,
+                      const String& text, const ItemBytes& item, const char* ext, int64_t sentEpoch,
                       std::string* refOut) {
-  if (!g_begun || !effHaveSd() || !srcPath) return false;
+  if (!g_begun || !effHaveSd()) return false;
   if (g_erasing) return false;   // durable store is being wiped - don't write a new blob into it
   uint8_t buf[512];
-  // Pass 1: stream-hash the source file (on LittleFS) in a small buffer - no full load.
-  File f = LittleFS.open(srcPath, FILE_READ);
-  if (!f) return false;
+  // Pass 1: hash the item (in memory, or streamed from its file on LittleFS in a small buffer).
   nimbus::orch::BlobHasher hasher;
-  size_t total = 0, n;
-  while ((n = f.read(buf, sizeof(buf))) > 0) { hasher.update(buf, n); total += n; }
-  f.close();
+  size_t total = 0;
+  int n;
+  {
+    ItemReader f(item);
+    if (!f) return false;
+    while ((n = f.read(buf, sizeof(buf))) > 0) { hasher.update(buf, n); total += n; }
+  }
   if (total == 0) return false;
   std::string path = nimbus::orch::blobPath(kBlobDir, hasher.hex(), ext ? ext : "");
   // Pass 2: stream-copy to the SD sidecar via a .part temp + rename (crash-atomic).
@@ -3259,13 +3262,13 @@ bool captureMediaFile(const char* sessionId, const char* role, nimbus::orch::Msg
   Lock cardLock;
   if (g_erasing) return false;
   if (!g_fs->exists(path.c_str())) {
-    File src = LittleFS.open(srcPath, FILE_READ);
+    ItemReader src(item);
     std::string tmp = path + ".part";
     File dst = g_fs->open(tmp.c_str(), FILE_WRITE);
-    if (!src || !dst) { if (src) src.close(); if (dst) dst.close(); alog("memory: media blob open failed"); return false; }
+    if (!src || !dst) { if (dst) dst.close(); alog("memory: media blob open failed"); return false; }
     bool ok = true;
-    while ((n = src.read(buf, sizeof(buf))) > 0) { if (dst.write(buf, n) != n) { ok = false; break; } }
-    src.close(); dst.close();
+    while ((n = src.read(buf, sizeof(buf))) > 0) { if ((int)dst.write(buf, n) != n) { ok = false; break; } }
+    dst.close();
     if (!ok) { g_fs->remove(tmp.c_str()); alog("memory: media blob copy failed"); return false; }
     g_fs->remove(path.c_str());
     if (!g_fs->rename(tmp.c_str(), path.c_str())) { alog("memory: media blob rename failed"); return false; }

@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
+#include "item_bytes.h"          // ItemBytes - an inbound item in memory or in its staging file
 #include "nimbus/tg_archive.h"   // nimbus::tgarc::Fs - the card seam the web routes read through
 
 // tg_archive - device seam for the Telegram archive on the SD card (the portable
@@ -49,7 +50,11 @@ bool onRestored(const nimbus::tgarc::Restored& r);
 // is the very file `fileId` (the same rendition), copy it to `lfsPath` on LittleFS (the
 // turn path's staging file) and return true, with `total` the bytes copied (the file
 // size with nothing copied when it is `cap` or more); false: the caller downloads it.
-// adoptInbound: the turn path downloaded this update's file to `lfsPath`; when the
+// fetchItem (lane E2-LAT3, the new engine): the same without a file: the archive's own
+// file read from the card once into PSRAM, else (it holds none, or the card refused the
+// read) the download, straight into PSRAM. The caller releases the block (free).
+// ItemGot::NoMemory: no block that large; the caller goes the old way over a file.
+// adoptInbound: the turn path holds this update's file; when the
 // archive is still waiting to fetch it, it keeps that download at once: as the file
 // itself when it is the same rendition, else as the item's turn copy (the full-size
 // file is still fetched later).
@@ -60,7 +65,8 @@ struct InboundRef {
   const char* fileId;   // the rendition the turn path wants
 };
 bool takeFromArchive(const InboundRef& in, const char* lfsPath, size_t cap, size_t& total);
-void adoptInbound(const InboundRef& in, const char* lfsPath);
+nimbus::net::ItemGot fetchItem(const InboundRef& in, const String& token, size_t cap, nimbus::net::TgItem& out);
+void adoptInbound(const InboundRef& in, const ItemBytes& item);
 
 // For the restore upload (web task): whether the hand-over queue can take one more
 // index line (when not, the upload answers 429 and the tool retries), and whether an

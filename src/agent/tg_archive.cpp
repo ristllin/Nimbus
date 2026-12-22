@@ -868,11 +868,30 @@ bool takeFromArchive(const InboundRef& in, const char* lfsPath, size_t cap, size
   return true;
 }
 
-void adoptInbound(const InboundRef& in, const char* lfsPath) {
-  if (!in.chat || !in.fileId || !lfsPath || !available() || !arc::isTelegramChat(in.chat)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+nimbus::net::ItemGot fetchItem(const InboundRef& in, const String& token, size_t cap, nimbus::net::TgItem& out) {
+  nimbus::net::ItemAsk ask{std::string(), in.fileId, cap,
+                           {[](size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM); }, free}};
+  if (available() && arc::isTelegramChat(in.chat)) {
+    ensure();
+    ask.held = g_arc->mediaFor(in.chat, in.updateId, in.date, in.fileId);
+  }
+  TgFileSource src(token);
+  const nimbus::net::ItemGot got = nimbus::net::bringItem(card(), src, ask, out);
+  if (got == nimbus::net::ItemGot::Ok && !ask.held.empty())
+    alogf("tg archive: media for update %ld reused (%u bytes), no second download", (long)in.updateId, (unsigned)out.len);
+  return got;
+}
+#endif
+
+void adoptInbound(const InboundRef& in, const ItemBytes& item) {
+  if (!in.chat || !in.fileId || !available() || !arc::isTelegramChat(in.chat)) return;
   ensure();
-  CardFs lfs(LittleFS, /*card=*/false);
-  const arc::Adopted kept = g_arc->adoptMedia(in.chat, in.updateId, in.date, in.fileId, lfs, lfsPath);
+  nimbus::net::BytesReader mem(item.data, item.len);
+  std::unique_ptr<arc::Reader> file;
+  if (!item.data) file = CardFs(LittleFS, /*card=*/false).openRead(item.path);
+  const arc::Adopted kept =
+      g_arc->adoptMedia(in.chat, in.updateId, in.date, in.fileId, item.data ? &mem : file.get());
   if (kept == arc::Adopted::No) return;
   alogf("tg archive: media for update %ld kept from the turn's download%s", (long)in.updateId,
         kept == arc::Adopted::TurnCopy ? " (its copy; the full size follows)" : "");

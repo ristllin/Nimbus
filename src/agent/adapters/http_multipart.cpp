@@ -1,6 +1,7 @@
 #include "http_multipart.h"
 
 #include <LittleFS.h>
+#include "nimbus/net/tg_item.h"   // BytesReader
 #include <WiFi.h>              // hostByName - the bounded-connect DNS pre-check
 #include <WiFiClientSecure.h>
 
@@ -63,9 +64,9 @@ bool post(const char* host, int port, const char* path, const String& bearer,
   const size_t filePrefixLen = opt.filePrefixLen;
   const uint32_t connectBudgetMs = opt.connectBudgetMs;
   fs::FS& src = opt.srcFs ? *opt.srcFs : LittleFS;   // nullptr = LittleFS (historical default)
-  const bool haveFile = filePath && filePath[0];
-  size_t fileSize = 0;
-  if (haveFile) {
+  const bool haveFile = opt.fileData || (filePath && filePath[0]);
+  size_t fileSize = opt.fileLen;
+  if (haveFile && !opt.fileData) {
     SdGuard g(lockSrc);
     File f = src.open(filePath, FILE_READ);
     if (!f) { err = nimbus::voice::kErrFileOpen; return false; }
@@ -154,12 +155,14 @@ bool post(const char* host, int port, const char* path, const String& bearer,
     // Stream the file: open/read/close each hold the SD mutex (lockSrc); the TLS
     // write happens OUTSIDE the lock so it's never held across the network.
     File f;
-    { SdGuard g(lockSrc); f = src.open(filePath, FILE_READ); }
-    if (f) {
+    nimbus::net::BytesReader mem(opt.fileData, opt.fileLen);
+    if (!opt.fileData) { SdGuard g(lockSrc); f = src.open(filePath, FILE_READ); }
+    if (f || opt.fileData) {
       uint8_t buf[512];
       for (;;) {
         int n;
-        { SdGuard g(lockSrc); if (!f.available()) break; n = f.read(buf, sizeof(buf)); }
+        if (opt.fileData) n = mem.read(buf, sizeof(buf));
+        else { SdGuard g(lockSrc); if (!f.available()) break; n = f.read(buf, sizeof(buf)); }
         if (n <= 0) break;
         // F25: bound the upload - a dead socket's send would otherwise grind the
         // WHOLE file through at ~30 s/chunk. write() returns short on a stalled
@@ -169,7 +172,7 @@ bool post(const char* host, int port, const char* path, const String& bearer,
         if (w != n || (int32_t)(millis() - opDeadline) >= 0) break;
       }
       SdGuard g(lockSrc);
-      f.close();
+      if (f) f.close();
     }
     c.print("\r\n");
   }

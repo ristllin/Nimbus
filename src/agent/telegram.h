@@ -30,6 +30,7 @@ namespace nimbus::orch { class SeenIndex; }   // RB-TG1 (nimbus/orch/seen_index.
 // setSttSink() and the note in telegram.cpp.
 
 namespace agent {
+struct ItemBytes;   // item_bytes.h
 namespace telegram {
 
 // from = sender display name, chatId = int64 as string, text = message text.
@@ -40,11 +41,11 @@ using MessageCallback = void (*)(const String& from, const String& chatId, const
 // active job count so the poll loop can shorten its long-poll while jobs run.
 using TickCallback = int (*)();
 
-// STT seam (LIVE-GATED + BENCH-BROKEN): transcribe a downloaded voice note file.
+// STT seam (LIVE-GATED + BENCH-BROKEN): transcribe a downloaded voice note.
 // Nuage used audio::sttFromFile (Mistral STT). Nimbus injects the impl so the
 // Telegram port is compile-clean with no audio dependency; unset => voice notes
-// are answered "please send text". Signature: (localPath, mime) -> transcript ("").
-using SttSink = String (*)(const char* localPath, const char* mime);
+// are answered "please send text". Signature: (the note, mime) -> transcript ("").
+using SttSink = String (*)(const ItemBytes& note, const char* mime);
 
 // Inbound-file seam (files lane): installed to capture Telegram documents/photos.
 // Given the attachment metadata, returns true if it handled storage (owns the

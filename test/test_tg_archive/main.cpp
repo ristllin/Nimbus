@@ -2127,7 +2127,7 @@ static void test_adopt_shares_the_turn_paths_download() {
   Card lfs;
   lfs.mkdirs("/audio");
   lfs.files["/audio/tgattach.bin"] = src.files["P"];
-  TEST_ASSERT_TRUE(a.adoptMedia("9", 31, kOct18, "P", lfs, "/audio/tgattach.bin") == Adopted::Whole);
+  TEST_ASSERT_TRUE(a.adoptMedia("9", 31, kOct18, "P", lfs.openRead("/audio/tgattach.bin").get()) == Adopted::Whole);
   TEST_ASSERT_EQUAL_UINT32(0, a.pending());
   TEST_ASSERT_TRUE(card.files["/mem/tg/9/2026-10-18/31.jpg"] == src.files["P"]);
   TEST_ASSERT_FALSE(card.files.count("/mem/tg/9/2026-10-18/31.jpg.part"));
@@ -2159,7 +2159,7 @@ static void test_adopt_keeps_the_turn_copy_of_another_rendition() {
   Card lfs;
   lfs.mkdirs("/audio");
   lfs.files["/audio/tgattach.bin"] = fakes::bytes(200000, 4);
-  TEST_ASSERT_TRUE(a.adoptMedia("9", 41, kOct18, "mid", lfs, "/audio/tgattach.bin") == Adopted::TurnCopy);
+  TEST_ASSERT_TRUE(a.adoptMedia("9", 41, kOct18, "mid", lfs.openRead("/audio/tgattach.bin").get()) == Adopted::TurnCopy);
   const std::string dir = "/mem/tg/9/2026-10-18/";
   TEST_ASSERT_TRUE(card.files[dir + "41.turn.jpg"] == lfs.files["/audio/tgattach.bin"]);
   TEST_ASSERT_FALSE(card.files.count(dir + "41.turn.jpg.part"));
@@ -2187,7 +2187,7 @@ static void test_adopt_keeps_the_turn_copy_of_another_rendition() {
   TEST_ASSERT_EQUAL_STRING("", a.mediaFor("9", 41, kOct18, "mid").c_str());
   // A replayed turn keeps the copy it has: no second copy, no second line.
   const size_t linesBefore = card.lines(idx("9", "2026-10-18")).size();
-  TEST_ASSERT_TRUE(a.adoptMedia("9", 41, kOct18, "mid", lfs, "/audio/tgattach.bin") == Adopted::TurnCopy);
+  TEST_ASSERT_TRUE(a.adoptMedia("9", 41, kOct18, "mid", lfs.openRead("/audio/tgattach.bin").get()) == Adopted::TurnCopy);
   TEST_ASSERT_EQUAL_size_t(linesBefore, card.lines(idx("9", "2026-10-18")).size());
   // The upgrade: the archive's own full-size download follows, with its own line.
   drain(a, src);
@@ -2212,7 +2212,7 @@ static void test_adopt_keeps_the_turn_copy_of_another_rendition() {
         "\"photo\":[{\"file_id\":\"mid2\",\"width\":1280,\"height\":960},"
         "{\"file_id\":\"big2\",\"width\":2560,\"height\":1920}]")});
     a.captureInboundPage(q.data(), q.size(), {kOct18, 0});
-    TEST_ASSERT_TRUE(a.adoptMedia("9", 43, kOct18, "mid2", lfs, "/audio/tgattach.bin") == Adopted::TurnCopy);
+    TEST_ASSERT_TRUE(a.adoptMedia("9", 43, kOct18, "mid2", lfs.openRead("/audio/tgattach.bin").get()) == Adopted::TurnCopy);
     Archive b(card);
     TEST_ASSERT_EQUAL_INT(1, b.resumePending());
   }
@@ -2220,11 +2220,11 @@ static void test_adopt_keeps_the_turn_copy_of_another_rendition() {
   const std::string v = page({update(42, "9", kOct18, "\"voice\":{\"file_id\":\"V\",\"duration\":2}")});
   a.captureInboundPage(v.data(), v.size(), {kOct18, 0});
   const uint32_t before = a.pending();
-  TEST_ASSERT_TRUE(a.adoptMedia("9", 42, kOct18, "V", lfs, "/audio/none.ogg") == Adopted::No);
+  TEST_ASSERT_TRUE(a.adoptMedia("9", 42, kOct18, "V", lfs.openRead("/audio/none.ogg").get()) == Adopted::No);
   TEST_ASSERT_EQUAL_UINT32(before, a.pending());
   lfs.files["/audio/tgvoice.ogg"] = fakes::bytes(9000, 5);
   // The same file: one copy, the job is done.
-  TEST_ASSERT_TRUE(a.adoptMedia("9", 42, kOct18, "V", lfs, "/audio/tgvoice.ogg") == Adopted::Whole);
+  TEST_ASSERT_TRUE(a.adoptMedia("9", 42, kOct18, "V", lfs.openRead("/audio/tgvoice.ogg").get()) == Adopted::Whole);
   TEST_ASSERT_EQUAL_UINT32(before - 1, a.pending());
   TEST_ASSERT_TRUE(card.files[dir + "42.ogg"] == lfs.files["/audio/tgvoice.ogg"]);
   TEST_ASSERT_FALSE(card.files.count(dir + "42.turn.ogg"));
