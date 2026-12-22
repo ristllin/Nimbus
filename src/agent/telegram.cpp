@@ -1723,7 +1723,7 @@ class StagedItem {
     const auto got = agent::tgarchive::fetchItem(m.fileId, g_token, cap, item_, [] { return !g_running; });
     if (got == nimbus::net::ItemGot::Ok) return "";
     if (got == nimbus::net::ItemGot::NoMemory) return nimbus::orch::kMediaLowMemory;
-    return got == nimbus::net::ItemGot::TooLarge ? "too large" : "download failed";
+    return got == nimbus::net::ItemGot::TooLarge ? nimbus::orch::kMediaTooLarge : "download failed";
   }
   size_t size() const { return item_.len; }
   agent::ItemBytes bytes() const { return agent::ItemBytes(item_.data, item_.len); }
@@ -3406,9 +3406,10 @@ void pollTask(void*) {
     // task's single TLS session, after the replies above went out), storage pressure.
     nimbus::pollwatch::beat("archive");
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    // Over the link: nothing to close. Not while a page is held (its own items come first), and one file a cycle, with
-    // Telegram asked between two: a message that waits is not kept waiting by an album's full sizes.
-    s_archiveOwes = agent::tgarchive::tick(g_token, [] { return idleWaitEnds() || g_receiver.holding(); }, nullptr);
+    // Over the link: nothing to close. Not while a page is held (its own items come first) nor before Telegram was asked
+    // after a turn (messageWaiting), and one file a cycle, with Telegram asked between two: a message that waits is not
+    // kept waiting by an album's full sizes.
+    s_archiveOwes = agent::tgarchive::tick(g_token, [] { return idleWaitEnds() || messageWaiting(); }, nullptr);
 #else
     agent::tgarchive::tick(g_token, &idleWaitEnds, &closePollSocket);
 #endif

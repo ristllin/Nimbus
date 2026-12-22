@@ -212,7 +212,6 @@ template <> struct can_carry_tls<WiFiClientSecure> : std::true_type {};
 namespace agent::telegram { void beforeTlsDial(const WiFiClientSecure& c); }   // telegram.cpp: one TLS session on the turn task
 #endif
 inline void beforeSecureDial(const WiFiClientSecure& c) {
-  nimbus::pollwatch::beat("connect");
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   agent::telegram::beforeTlsDial(c);
 #else
@@ -220,11 +219,13 @@ inline void beforeSecureDial(const WiFiClientSecure& c) {
 #endif
 }
 inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port) {
+  nimbus::pollwatch::beat("connect");
   beforeSecureDial(c);
   return nimbus::net::connectSecure<IPAddress>(c, host, nimbus_net_detail::securePort(host, port),
                                                nimbus::net::kKeepTimeout, nimbus_net_detail::SecureResolve{});
 }
 inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port, int32_t timeoutMs) {
+  nimbus::pollwatch::beat("connect");
   beforeSecureDial(c);
   return nimbus::net::connectSecure<IPAddress>(c, host, nimbus_net_detail::securePort(host, port), timeoutMs,
                                                nimbus_net_detail::SecureResolve{});

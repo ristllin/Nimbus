@@ -289,7 +289,7 @@ static void test_forwarded_commands_never_reach_the_command_path() {
   const std::string voice = bodyOf(code(), "static bool processVoice(");
   // Its bare transcript stands in no row of its own (review Y1): the turn's row holds the words.
   TEST_ASSERT_TRUE(voice.find("#else\n  const bool histV2 = true;") != std::string::npos);
-  TEST_ASSERT_TRUE(voice.find("histV2 ? String() : text, localPath") != std::string::npos);
+  TEST_ASSERT_TRUE(voice.find("histV2 ? String() : text, note.bytes()") != std::string::npos);
   const std::string row = bodyOf(code(), "static std::string storedRow(");
   TEST_ASSERT_TRUE(row.find("if (m.forwarded && !image) return agent::plain::forwardedAsData(m.forwardedFrom, rowSegment(label));") !=
                    std::string::npos);

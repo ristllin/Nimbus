@@ -793,7 +793,8 @@ static void test_fix610_every_end_of_a_photo_copy_is_called() {
       {kDevice, "bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessage& msg,", "const PhotoIdsTurn ids(b.config());"},
       {kDevice, "plain::ChatBinding* chatFor(", "const PhotoIdsTurn ids(b->config(), noticeNow() != 0);"},
       {kDevice, "~PhotoIdsTurn()", "dropCarried();"},   // and free what they read from the card, however the turn began
-      {"src/agent/telegram.cpp", "void pollTask(void*)", "agent::orchestrator::noteAccessChanged();"},
+      {"src/agent/telegram.cpp", "static void takeAccess()", "agent::orchestrator::noteAccessChanged();"},
+      {"src/agent/telegram.cpp", "void pollTask(void*)", "takeAccess();"},
       {"src/agent/orchestrator_common.cpp", "bool tenantSetRole(", "accessChanged();"},
       {"src/agent/orchestrator_common.cpp", "bool tenantRemove(", "accessChanged();"},
       {"nimbusd/src/engine2_host.h", "std::string clearCommand(const std::string& args)", "endCopiesOf(read, now);"},
@@ -840,7 +841,10 @@ static void test_pho3_a_copy_is_made_only_when_nobody_waits() {
       {"src/agent/telegram.cpp", "bool messageWaiting()", "localTurnWaiting()", "g_receiver.holding()"},
       // Lane E2-LAT2: a message sent on Telegram during the turn is known only once Telegram was asked after it.
       {"src/agent/telegram.cpp", "bool messageWaiting()", "g_token.length() && s_afterTurn.owed()", ""},
-      {"src/agent/telegram.cpp", "static void fetchOnePage(", "s_afterTurn.asked();", "tlsConnect(g_pollSc)"},
+      {"src/agent/telegram.cpp", "static void fetchOnePage(", "s_afterTurn.asked();", "askPoll(req,"},
+      // Lane E2-LAT3: the archive's copies and downloads wait for the same thing, and then have Telegram asked between two.
+      {"src/agent/telegram.cpp", "void pollTask(void*)", "[] { return idleWaitEnds() || messageWaiting(); }", ""},
+      {"src/agent/telegram.cpp", "void pollTask(void*)", "if (haveToken && s_archiveOwes", "drainAndDispatch("},
       {"src/agent/telegram.cpp", "void pollTask(void*)", "plan = s_afterTurn.plan(plan);", "drainAndDispatch("},
       {"src/agent/telegram.cpp", "void pollTask(void*)", "agent::tgarchive::tick(", "idlePause(askNow() ? 0 :"},
       {kDevice, "bool turnFor(", "const store::TurnFigures figures;", "telegram::turnEnded();"},

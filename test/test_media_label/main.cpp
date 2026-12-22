@@ -239,6 +239,8 @@ static void test_refused_media_reply_says_what_to_do() {
     TEST_ASSERT_EQUAL_STRING("The device is short of memory right now. Try again in a minute.",
                              mediaRefusedReply(nimbus::orch::kMediaLowMemory, many).c_str());
   TEST_ASSERT_TRUE(code("src/agent/telegram.cpp").find("ItemGot::NoMemory) return nimbus::orch::kMediaLowMemory;") != std::string::npos);
+  // The reason is known by its constant (failedSegment compares the pointer), never by words of its own.
+  TEST_ASSERT_TRUE(code("src/agent/telegram.cpp").find("ItemGot::TooLarge ? nimbus::orch::kMediaTooLarge :") != std::string::npos);
   // Any other reason (a download failure, a future refusal) still answers.
   for (const char* why : {"", "download failed", "some future reason"}) {
     TEST_ASSERT_TRUE(mediaRefusedReply(why, false).find("Try sending it again") != std::string::npos);
