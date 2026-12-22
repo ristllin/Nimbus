@@ -649,10 +649,16 @@ static void test_the_two_history_files_hold_what_ram_holds() {
   }
 }
 
-// Back to a release that knows the big file alone, and forward again, the same day or later: what it counted on the
-// day of the change stays, in RAM and, once a day has passed, in the big file.
-static void test_a_release_that_knows_one_file_in_between_loses_no_day() {
-  for (const bool laterDay : {false, true}) {
+// Back to a release that knows the big file alone, and forward again, the same day or later: of the day of the change
+// the larger of the two counts stays (this release's, or that one's, which went on from the day's first turn), in RAM
+// and, once a day has passed, in the big file.
+static void test_a_release_that_knows_one_file_in_between_keeps_the_larger_count() {
+  struct Case {
+    bool laterDay;
+    uint64_t there;   // what the earlier release counted on that day
+  };
+  for (const Case& c : {Case{false, 7000}, Case{true, 7000}, Case{false, 100}, Case{true, 100}}) {
+    const bool laterDay = c.laterDay;
     g_clockShift += 3 * 86400;
     const auto turn = [](uint32_t in) {
       const TurnFigures figures;
@@ -665,7 +671,7 @@ static void test_a_release_that_knows_one_file_in_between_loses_no_day() {
     old.deserialize(fileText(kHist));
     const uint64_t itBegan = dayTotals(old)[day];
     nimbus::orch::TokenDelta d;
-    d.in = 7000;
+    d.in = c.there;
     old.record("anthropic", "", day, d, 0);
     d.in = 300;
     if (laterDay) old.record("anthropic", "", day + 1, d, 0);
@@ -674,7 +680,7 @@ static void test_a_release_that_knows_one_file_in_between_loses_no_day() {
     forgetHistory();
     turn(50);
     const std::map<uint32_t, uint64_t> now = dayTotals(agent::store::g_hist);
-    TEST_ASSERT_EQUAL_UINT64(itBegan + 7000 + (laterDay ? 0 : 50), now.at(day));
+    TEST_ASSERT_EQUAL_UINT64(std::max<uint64_t>(itBegan + c.there, 1000) + (laterDay ? 0 : 50), now.at(day));
     if (laterDay) TEST_ASSERT_EQUAL_UINT64(350, now.at(day + 1));
     filesHoldTheHistory();
     g_clockShift += 86400;
@@ -721,7 +727,7 @@ int main(int, char**) {
   RUN_TEST(test_every_turn_of_the_device_holds_its_writes);
   RUN_TEST(test_a_full_history_costs_a_turn_nothing_more);
   RUN_TEST(test_the_two_history_files_hold_what_ram_holds);
-  RUN_TEST(test_a_release_that_knows_one_file_in_between_loses_no_day);
+  RUN_TEST(test_a_release_that_knows_one_file_in_between_keeps_the_larger_count);
   const int failed = UNITY_END();
   std::error_code ec;
   std::filesystem::remove_all(root, ec);

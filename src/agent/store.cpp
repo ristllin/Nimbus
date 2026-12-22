@@ -1716,7 +1716,7 @@ bool                       g_histLoaded = false;
 // Lane E2-LAT2: a day's rows stop changing when the day ends, so the big file is written once a day, whole, when a new
 // day's first turn is filed, and each turn writes only the rows of the days that may still change (today's, at most
 // kMaxPerDay) to a small file laid over it at the load. An earlier release reads and writes the big file alone: its
-// graph is short of the day's later turns, and what it adds to that day is kept when this release comes back.
+// graph is short of the day's later turns. When this release comes back, the larger of the day's two counts is kept.
 constexpr const char* kUsageTodayPath = "/data/usage_today.txt";
 uint32_t g_histClosed = 0;   // the big file holds every day before this one, as RAM does
 #endif

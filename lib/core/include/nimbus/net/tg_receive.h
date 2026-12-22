@@ -562,8 +562,9 @@ class TgReceiver {
     const uint32_t now = io.bestEpoch();
     if (!answeredEarly_) rememberBucket(i, now);   // recorded once (noteCurrentAnswered)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    // Lane E2-LAT2: the answer is in the chat from the moment it went out. The turn's later work (the reply check, the
-    // files) runs on after it, and a message sent meanwhile did see that answer.
+    // Lane E2-LAT2: the answer is in the chat from the moment its last message went out. The turn's later work (the
+    // reply's check, the files) runs on after it: a message sent meanwhile counts as sent after the answer, unless the
+    // check then sends its own line, which that message's sender had not read.
     noteAnswered(chat, answeredEarly_ ? answeredS_ : now);
 #else
     noteAnswered(chat, now);
