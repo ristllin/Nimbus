@@ -1429,7 +1429,8 @@ class TurnRun {
     account(t_.ex);
     if (memoryFailed()) return noMemory();   // E2-M1: before any fail-over
     if (!st.ok()) return failed(ExchangeErr::Other, st);
-    if ((again = photosRefused())) return Status::success();   // E2-P-PHOTO: once, the refused photos as their lines
+    if ((again = photosRefused() || thinkingRefused())) return Status::success();   // E2-P-PHOTO: once, the refused
+                                                                                      // photos as their lines
     if (routerFallback() || failOver()) {   // E2-Z6 G30 first, then E2-P-FO: the same round on the next head
       const Status cs = compose();
       if (!cs.ok() || !wired().ok()) return failed(ExchangeErr::Other, cs.ok() ? Status::fail(Err::NotFound, "plain::wireFor") : cs);
@@ -1468,6 +1469,10 @@ class TurnRun {
     tp.placedLast = t_.plan.viewPlaced;
     tp.attachedLast = t_.plan.attached;
     tp.viewPlaces = t_.plan.viewPlaces;
+    tp.formCount = t_.plan.formCount, tp.formHash = t_.plan.formHash;
+    if (t_.plan.formsChanged && !tp.thinkingOff)
+      hlog::logf("plain(%s): a photo changed its form: no thinking for the rest of the turn", d_.chatKey.c_str());
+    tp.thinkingOff = tp.thinkingOff || t_.plan.formsChanged;
     settleRefused();   // E2-PHO1: an answered resend names the photos that were the cause
     if (!t_.suspectIds.empty()) providers::imageparts::forgetFileIds(t_.ctx.chatKey, t_.suspectIds);   // E2-PHO2: lostIds
     t_.suspectIds.clear();
@@ -1827,8 +1832,19 @@ class TurnRun {
   bool photosRefused() {
     if (!photoCheckDue(t_.ex)) return false;
     demotePhotos();
+    if (t_.plan.thinking) t_.photosNew.clear();   // E2-MDL1: the thinking goes with them, so no photo is taken as the cause
     hlog::logf("plain(%s): photos refused %d: %u as lines", d_.chatKey.c_str(), t_.ex.httpStatus,
                (unsigned)t_.plan.attached.size());
+    return true;
+  }
+  // Lane E2-MDL1 (the coordinator's ruling of 22 Dec 2026): a plain 400 on a request that carried bound thinking, after the
+  // photo and file rules: the round goes once more without the turn's thinking, and so does the rest of the turn. By the
+  // status and by what the request carried, never by the body's words (Anthropic gives this refusal no code). Refused
+  // again, it is the person's line as any 400: the next request carries none, so this never asks twice.
+  bool thinkingRefused() {
+    if (t_.ex.err != ExchangeErr::Other || t_.ex.httpStatus != 400 || t_.ex.modelUnusable || !t_.plan.thinking) return false;
+    t_.photos.thinkingOff = true;
+    hlog::logf("plain(%s): refused 400 with thinking: asked once more without it", d_.chatKey.c_str());
     return true;
   }
   // E2-PHO1, by status alone (404) on a request that named file ids: every id it named is forgotten, and the round goes

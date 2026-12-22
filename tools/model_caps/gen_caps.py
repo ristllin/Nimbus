@@ -85,9 +85,9 @@ BITS = {
         "not_only_system",
     ),
 }
-BOOLS = ("image_in_tool_result", "file_ref", "tools", "drop_under_rung", "long_cache_ok")
+BOOLS = ("image_in_tool_result", "file_ref", "tools", "drop_under_rung", "long_cache_ok", "thinking_bound")
 U16 = ("image_max_kib", "images_max", "cache_min_tok")
-FLAG_BITS = ("image_in_tool_result", "file_ref", "tools", "long_cache_ok", "drop_under_rung")
+FLAG_BITS = ("image_in_tool_result", "file_ref", "tools", "long_cache_ok", "drop_under_rung", "thinking_bound")
 MODEL_FIELDS = tuple(ENUMS) + ("input", "image_formats", "tool_choice", "effort", "order_rules") + BOOLS + U16
 LINT_ONLY = ("refused_choices",)
 ROW_KEYS = ("slot", "kind", "match", "inherit", "deprecated_on")

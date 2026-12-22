@@ -123,6 +123,7 @@ struct RowRules {
   caps::IdRule idRule = caps::IdRule::AnthropicPattern;
   caps::ReplayScope replayScope = caps::ReplayScope::OpenTurn;
   bool dropUnderRung = true;
+  bool thinkingBound = false;   // models.toml thinking_bound (lane E2-MDL1)
   bool tools = true;
   uint8_t order = caps::order::kEndsOnUser | caps::order::kResultsFirstInUser | caps::order::kNoEmptyText |
                   caps::order::kMergeUsers | caps::order::kNotOnlySystem;
@@ -143,6 +144,7 @@ RowRules rowRules(const RenderInput& in) {
   r.idRule = row.idRule;
   r.replayScope = row.replayScope;
   r.dropUnderRung = row.flags & caps::flag::kDropUnderRung;
+  r.thinkingBound = row.flags & caps::flag::kThinkingBound;
   r.imagesMax = row.imagesMax;
   r.imageMaxBytes = (uint32_t)row.imageMaxKiB * 1024u;
   r.imageFormats = row.imageFormats;
@@ -358,6 +360,7 @@ std::string storedTag(const Facts& f, const Row& r, const std::string& requestMo
 bool replays(const RenderInput& in, const Facts& f, const Row& r) {
   if (f.rules.replayScope == caps::ReplayScope::OpenTurn && r.turn != in.turn->turn) return false;
   if (f.rules.dropUnderRung && !sendOpenTurnThinking(in)) return false;
+  if (f.rules.thinkingBound && in.turnPhotos && in.turnPhotos->thinkingOff) return false;
   return storedTag(f, r, in.turn->model) == f.tag;
 }
 
@@ -1652,6 +1655,46 @@ void planPhotosOf(const Builder& b, PlanPhotos& pp) {
     if (!floorDrops(b, ref) && std::find(pp.attached.begin(), pp.attached.end(), ref) == pp.attached.end())
       pp.never.push_back(ref);
 }
+
+// Lane E2-MDL1: signed thinking is bound to everything before it (models.toml thinking_bound; the coordinator's ruling
+// of 22 Dec 2026): a photo of the conversation that changed its form since the last answered request (its line for its
+// pixels, a file id for its bytes, another id for the same photo, a view's photo that gave its place up) makes the
+// request a 400 while thinking after it is sent. So what each block holds is hashed in send order, the thinking left
+// out, and the blocks the last answered request sent are compared with what it sent.
+uint32_t mixed(uint32_t h, const void* p, size_t n) {   // fnv1a
+  for (size_t i = 0; i < n; ++i) h = (h ^ static_cast<const uint8_t*>(p)[i]) * 16777619u;
+  return h;
+}
+uint32_t mixed(uint32_t h, const std::string& s) { return mixed(h, s.data(), s.size() + 1); }   // with its end
+uint32_t formOf(const Plan& out, const Piece& p, uint32_t h) {
+  const uint32_t what[] = {p.item, p.turn, (uint32_t)p.kind, (uint32_t)p.src, (uint32_t)(p.flags & (kStamp | kError | kViewed))};
+  h = mixed(h, what, sizeof what);
+  if (p.src == Src::Line || (p.flags & kStamp)) h = mixed(h, out.lines[p.line]);
+  if (p.kind != PieceKind::Photo && !(p.flags & kViewed)) return h;
+  const Photo& ph = out.photos[p.photo];
+  const uint32_t len = (uint32_t)(ph.bytes ? ph.len : 0);   // 0: by file id, which `text` is
+  return mixed(mixed(h, &len, sizeof len), out.lines[ph.text]);
+}
+void boundForms(const RenderInput& in, const RowRules& rules, Plan& out) {
+  PlanPhotos& pp = *in.planPhotos;
+  const TurnPhotos* was = in.turnPhotos;
+  uint32_t h = mixed(mixed(mixed(2166136261u, in.system->core), in.system->notes), in.system->digests);
+  bool same = false;
+  for (const Piece& p : out.pieces) {
+    if (p.kind == PieceKind::Meta) {
+      pp.thinking = rules.thinkingBound;
+      continue;
+    }
+    h = formOf(out, p, h);
+    if (was && ++pp.formCount == was->formCount) same = h == was->formHash;
+  }
+  pp.formHash = h;
+  if (!pp.thinking || !was || !was->formCount || same) return;
+  pp.thinking = false;
+  pp.formsChanged = true;
+  out.pieces.erase(std::remove_if(out.pieces.begin(), out.pieces.end(), [](const Piece& p) { return p.kind == PieceKind::Meta; }),
+                   out.pieces.end());
+}
 }  // namespace
 
 Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
@@ -1684,7 +1727,10 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
   for (const auto& a : b.aboveLines)   // E2-Z47 claim 16: a photo shed for real bytes is not attached above
     if (std::find(b.shed.begin(), b.shed.end(), a.first) != b.shed.end())
       out.lines[a.second.second] = a.second.first;   // the line it becomes (viewedPhotoContent)
-  if (in.planPhotos) planPhotosOf(b, *in.planPhotos);
+  if (in.planPhotos) {
+    planPhotosOf(b, *in.planPhotos);
+    boundForms(in, f.rules, out);
+  }
   messageMarks(out, in.turn->turn);
   return Status::success();
 }

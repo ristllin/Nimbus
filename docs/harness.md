@@ -1194,6 +1194,17 @@ after a restart.
   changes those bytes, and where the API enforces that check it refuses the request ("bound to a
   different conversation"), while the same request without the open turn's thinking is
   accepted (measured live, lanes/RB-W1b/evidence/LIVE-CONFORMANCE.md).
+- **Signed thinking and what came before it** (lane E2-MDL1; rows with `thinking_bound` in
+  `tools/model_caps/models.toml`): Opus and Sonnet 5.6 and Fable 5.2 always refuse a request
+  whose earlier content changed after the thinking it carries, and the 5.5 models may. A photo
+  can change its form inside a turn: refused or too large (its line), a lost file (another id,
+  or its bytes: even a second file id of the same photo counts), a view that gives its place up.
+  The planner hashes what each block holds, the thinking left out, and compares the blocks the
+  turn's last answered request sent; when one differs, this request and the rest of the turn
+  send no thinking (`TurnPhotos::thinkingOff`). For any other cause a plain 400 on a request
+  that carried such thinking is asked once more without it, after the photo and file rules, by
+  the status and what the request carried. Other rows keep their bytes. The next turn thinks as
+  before: a closed turn's thinking is never sent.
 - **Where photo copies live** (lane E2-PHO2): a home is the account an upload lands in, one entry of `kFileHomes`
   (`providers/image_parts.cpp`: the key's slug, the host, the auth header, the upload's form fields): Anthropic (0) and
   OpenAI (1), each on a direct key. `providers::photoHomeOf(provider, routed)` is the one place that says whether a head

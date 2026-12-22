@@ -213,6 +213,10 @@ struct TurnPhotos {
   std::vector<std::string> everPlaced;     // view refs that held a place in an answered request of this turn
   std::vector<std::string> everSent;       // every photo an answered request of this turn carried
   uint16_t viewPlaces = 0;                 // the view places of the last plan (its route, its photos in view)
+  // Lane E2-MDL1: what the last answered request sent before the answer (PlanPhotos::forms), and whether the turn's
+  // signed thinking stays out from here on (something before it changed, or a plain 400 on a request that carried it).
+  uint32_t formCount = 0, formHash = 0;
+  bool thinkingOff = false;
   // E2-Z64 round three: what the host said of a photo's size this turn (a seen line's way back reads it once a turn).
   struct SizeSeen {
     std::string ref;
@@ -235,6 +239,11 @@ struct PlanPhotos {
   std::vector<std::string> never;        // the views no place on this route can take (state d)
   std::vector<std::string> fileIds;      // E2-PHO1: the provider file ids the request names
   uint32_t sentBytes = 0;                // E2-PHO1: the stored bytes of the photos it carries inline
+  // Lane E2-MDL1: the blocks the request sends, the thinking not counted, and a hash of what each one holds as the
+  // provider reads it (a photo by its file id, its bytes or its line); whether bound thinking rides it, and whether it
+  // was left out because a block the last answered request sent holds something else now.
+  uint32_t formCount = 0, formHash = 0;
+  bool thinking = false, formsChanged = false;
 };
 
 struct TurnCtx {

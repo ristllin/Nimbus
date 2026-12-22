@@ -68,7 +68,8 @@ inline constexpr uint8_t kEndsOnUser = 1, kResultsFirstInUser = 2, kNoEmptyText 
                          kUserAfterToolOk = 16, kNotOnlySystem = 32;
 }
 namespace flag {
-inline constexpr uint8_t kImageInToolResult = 1, kFileRef = 2, kTools = 4, kLongCacheOk = 8, kDropUnderRung = 16;
+inline constexpr uint8_t kImageInToolResult = 1, kFileRef = 2, kTools = 4, kLongCacheOk = 8, kDropUnderRung = 16,
+                         kThinkingBound = 32;   // signed thinking goes back only behind the bytes it was served behind
 }
 
 // ---- rows (layouts pinned: gen_caps.py sizes the table with these figures) -------------------
