@@ -1,5 +1,5 @@
 // Lane E2-LAT2: what a turn writes to the device's own flash, and when. The PRODUCT files (src/agent/store.cpp,
-// spend_ceiling_store.cpp, truth_device.cpp, fs_atomic.cpp), compiled whole on the host over a test directory
+// spend_ceiling_store.cpp, truth_device.cpp, fs_atomic.cpp, fs_inplace.cpp), compiled whole on the host over a test directory
 // (test/support/device_fakes), and one scripted turn driven through them as src/agent/orchestrator_plain.cpp turnFor
 // drives them: the figures of a turn wait for its end, every limit reads RAM meanwhile, and each file is written once.
 // The counts below are a budget: a change that makes a turn write more fails here.
@@ -13,11 +13,32 @@
 #include <string>
 #include <vector>
 
+#include <fcntl.h>
 #include <unistd.h>   // getpid: one test directory per run
 
 #include "../../src/agent/fs_atomic.cpp"
+
+// fs_inplace.cpp's open, counted with the other changes ("i <path>": overwritten in place), and held to what makes the
+// one commit safe on littlefs: neither O_TRUNC nor O_CREAT, which store an empty file at the open.
+namespace agent {
+std::string inPlaceRoot() { return LittleFS.root; }
+}  // namespace agent
+int countedOpen(const char* path, int flags) {
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, flags & (O_TRUNC | O_CREAT), "the open stores an empty file");
+  const int fd = ::open(path, flags);
+  if (fd >= 0) LittleFS.changes.push_back("i " + std::string(path).substr(LittleFS.root.size()));
+  return fd;
+}
+#define open countedOpen
+#include "../../src/agent/fs_inplace.cpp"
+#undef open
 #include "../../src/agent/spend_ceiling_store.cpp"
+// store.cpp's days are the test's (the history's two files turn over at midnight).
+static int64_t g_clockShift = 0;
+static time_t shiftedTime(time_t*) { return ::time(nullptr) + (time_t)g_clockShift; }
+#define time(x) shiftedTime(x)
 #include "../../src/agent/store.cpp"
+#undef time
 #include "../../src/agent/truth_device.cpp"
 
 // ---- the device's other modules, as these files call them -------------------------------------------------------
@@ -102,6 +123,7 @@ using nimbus::orch::TurnSpend;
 constexpr const char* kLedger = "/data/usage_ledger.txt";
 constexpr const char* kModels = "/data/usage_models.txt";
 constexpr const char* kHist = "/data/usage_hist.txt";
+constexpr const char* kToday = "/data/usage_today.txt";
 constexpr const char* kCeiling = "/data/spend_ceiling.txt";
 constexpr const char* kTruth = "/data/truth_state.json";
 
@@ -127,7 +149,7 @@ std::string fileText(const char* path) {
 }
 
 // How often each file was changed since `from` in the record (a write to a .tmp and its rename are one change of the
-// target).
+// target; an overwrite in place is one).
 std::map<std::string, int> changedSince(size_t from) {
   std::map<std::string, int> n;
   for (size_t i = from; i < LittleFS.changes.size(); ++i) {
@@ -180,7 +202,12 @@ void usedDevice() {
   nimbus::orch::truth::State s = *agent::truthdev::plainState();
   s.head("anthropic|claude-sonnet-5-5|e2", nimbus::orch::truth::Truth::Enforce).c.turns += 1;
   agent::truthdev::savePlainState(s);
-  for (const char* f : {kLedger, kModels, kHist, kCeiling, kTruth}) TEST_ASSERT_TRUE_MESSAGE(LittleFS.exists(f), f);
+  for (const char* f : {kLedger, kModels, kToday, kCeiling, kTruth}) TEST_ASSERT_TRUE_MESSAGE(LittleFS.exists(f), f);
+}
+// Every change since `from` is an overwrite in place: no .tmp, no rename, one commit a file.
+void onlyInPlace(size_t from) {
+  for (size_t i = from; i < LittleFS.changes.size(); ++i)
+    TEST_ASSERT_EQUAL_INT_MESSAGE('i', LittleFS.changes[i][0], LittleFS.changes[i].c_str());
 }
 
 }  // namespace
@@ -214,10 +241,11 @@ static void test_a_short_turn_writes_each_file_once_after_it() {
   s.head("anthropic|claude-sonnet-5-5|e2", nimbus::orch::truth::Truth::Enforce).c.turns += 2;
   agent::truthdev::savePlainState(s);
   const std::map<std::string, int> n = changedSince(from);
-  for (const char* f : {kLedger, kModels, kHist, kCeiling, kTruth}) {
+  for (const char* f : {kLedger, kModels, kToday, kCeiling, kTruth}) {
     TEST_ASSERT_TRUE_MESSAGE(n.count(f), f);
     TEST_ASSERT_EQUAL_INT_MESSAGE(1, n.at(f), f);
   }
+  onlyInPlace(from);
   TEST_ASSERT_EQUAL_size_t(5, n.size());
   TEST_ASSERT_EQUAL_INT(1, fakes::requests);
   // Both amounts are in the files: the turn's and the check's.
@@ -322,12 +350,12 @@ static void test_outside_a_turn_every_record_is_written_at_once() {
   size_t from = LittleFS.changes.size();
   agent::store::recordSideSpend(sonnet(1000, 10), "spawn:anthropic");
   std::map<std::string, int> n = changedSince(from);
-  for (const char* f : {kLedger, kModels, kHist, kCeiling}) TEST_ASSERT_EQUAL_INT_MESSAGE(1, n[f], f);
+  for (const char* f : {kLedger, kModels, kToday, kCeiling}) TEST_ASSERT_EQUAL_INT_MESSAGE(1, n[f], f);
   from = LittleFS.changes.size();
   agent::store::recordProviderCall("tavily");
   n = changedSince(from);
   TEST_ASSERT_EQUAL_INT(1, n[kLedger]);
-  TEST_ASSERT_EQUAL_INT(1, n[kHist]);
+  TEST_ASSERT_EQUAL_INT(1, n[kToday]);
 }
 
 // A chat turn inside a routine's run: written once, at the outer end; a turn that billed nothing writes nothing.
@@ -343,7 +371,7 @@ static void test_nested_turns_write_once_and_an_unpaid_turn_not_at_all() {
     agent::store::recordProviderSpend(sonnet(500, 10), "routine");
   }
   const std::map<std::string, int> n = changedSince(from);
-  for (const char* f : {kLedger, kModels, kHist, kCeiling}) TEST_ASSERT_EQUAL_INT_MESSAGE(1, n.at(f), f);
+  for (const char* f : {kLedger, kModels, kToday, kCeiling}) TEST_ASSERT_EQUAL_INT_MESSAGE(1, n.at(f), f);
   from = LittleFS.changes.size();
   { const TurnFigures command; }
   TEST_ASSERT_EQUAL_INT(0, filesChanged(from));
@@ -364,6 +392,117 @@ static void test_a_failed_write_at_the_end_is_retried() {
   agent::spend::tick();
   TEST_ASSERT_EQUAL_UINT64(ledger + 1000, fileLedgerIn());
   TEST_ASSERT_EQUAL_UINT64(month + agent::store::priceSpendMicro(sonnet(1000, 10)), fileMonthMicro());
+}
+
+// ---- the usage history's two files -----------------------------------------------------------------------------------
+
+std::vector<std::string> rowsOf(const nimbus::orch::UsageHistory& h) {
+  std::vector<std::string> rows;
+  std::stringstream ss(h.serialize());
+  for (std::string row; std::getline(ss, row, ';');) rows.push_back(row);
+  std::sort(rows.begin(), rows.end());
+  return rows;
+}
+// A restart, as far as the history goes: the next turn reads its files again.
+void forgetHistory() {
+  agent::store::g_hist = nimbus::orch::UsageHistory();
+  agent::store::g_histLoaded = false;
+  agent::store::g_histClosed = 0;
+}
+// What the next start reads, the big file with the small one laid over it, is what RAM holds. (Rows older than the
+// history's 60 days stay in the big file until its next write: the first record after a start drops them.)
+void filesHoldTheHistory() {
+  static uint32_t newest = 0;   // the newest day the history was ever pruned on
+  newest = std::max(newest, (uint32_t)(shiftedTime(nullptr) / 86400));
+  nimbus::orch::UsageHistory h;
+  h.deserialize(fileText(kHist));
+  h.overlayDays(fileText(kToday));
+  h.prune(newest, 60);
+  nimbus::orch::UsageHistory ram = agent::store::g_hist;
+  ram.prune(newest, 60);
+  const std::vector<std::string> want = rowsOf(ram), got = rowsOf(h);
+  for (size_t i = 0; i < want.size() && i < got.size(); ++i) TEST_ASSERT_EQUAL_STRING(want[i].c_str(), got[i].c_str());
+  TEST_ASSERT_EQUAL_size_t(want.size(), got.size());
+}
+
+// A full history (60 days of 12 rows, about 39 KB) costs a turn no more than an empty one: the small file alone, under
+// 1.5 KB. The first turn of a new day writes the big one once.
+static void test_a_full_history_costs_a_turn_nothing_more() {
+  static const char* const kModelsOf12[] = {"claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-m4", "claude-m5",
+                                            "claude-m6", "claude-m7", "claude-m8", "claude-m9", "claude-m10", "claude-m11", "claude-m12"};
+  const int64_t shift = g_clockShift;
+  for (int day = 60; day >= 0; --day) {
+    g_clockShift = shift + 86400 * (61 - day);
+    const TurnFigures figures;
+    for (const char* m : kModelsOf12) {
+      TokenUsage u;
+      u.promptTokens = 1234567;
+      u.completionTokens = 45678;
+      u.responses = 1;
+      TurnSpend s;
+      s.add("anthropic", m, u);
+      agent::store::recordSideSpend(s, "fill");
+    }
+  }
+  TEST_ASSERT_TRUE(fileText(kHist).size() > 25000);
+  size_t from = LittleFS.changes.size();
+  {
+    const TurnFigures figures;
+    agent::store::recordProviderSpend(sonnet(4000, 6), "turn");
+  }
+  std::map<std::string, int> n = changedSince(from);
+  TEST_ASSERT_EQUAL_INT(0, n[kHist]);
+  TEST_ASSERT_EQUAL_INT(1, n[kToday]);
+  TEST_ASSERT_TRUE_MESSAGE(fileText(kToday).size() < 1500, "the small file grew with the history");
+  filesHoldTheHistory();
+  g_clockShift += 86400;
+  from = LittleFS.changes.size();
+  for (int i = 0; i < 3; ++i) {
+    const TurnFigures figures;
+    agent::store::recordProviderSpend(sonnet(4000, 6), "turn");
+  }
+  n = changedSince(from);
+  TEST_ASSERT_EQUAL_INT_MESSAGE(1, n[kHist], "the big file once a day");
+  TEST_ASSERT_EQUAL_INT(3, n[kToday]);
+  filesHoldTheHistory();
+  // A restart on that day does not write it again; nor does the first turn after an update from a release that kept the
+  // whole history in the big file.
+  for (const bool update : {false, true}) {
+    if (update) {
+      std::ofstream(LittleFS.at(kHist), std::ios::binary | std::ios::trunc) << agent::store::g_hist.serialize();
+      LittleFS.remove(kToday);
+    }
+    forgetHistory();
+    from = LittleFS.changes.size();
+    {
+      const TurnFigures figures;
+      agent::store::recordProviderSpend(sonnet(4000, 6), "turn");
+    }
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, changedSince(from)[kHist], update ? "after an update" : "after a restart");
+    filesHoldTheHistory();
+  }
+}
+
+// Whatever the days do (several turns a day, days left out, the clock set back a few days), whenever a write of the big
+// file fails and whenever the device restarts, the two files together hold what RAM holds after every turn.
+static void test_the_two_history_files_hold_what_ram_holds() {
+  uint32_t r = 7;
+  const auto next = [&r](uint32_t n) { return (r = r * 1103515245u + 12345u) / 65536u % n; };
+  for (int turn = 0; turn < 400; ++turn) {
+    const uint32_t what = next(20);
+    if (what < 5) g_clockShift += 86400 * (1 + next(3));
+    if (what == 5) g_clockShift -= 86400 * (1 + next(4));
+    const bool bigFails = next(4) == 0;
+    std::error_code ec;
+    if (bigFails) std::filesystem::create_directories(LittleFS.at("/data/usage_hist.txt.tmp"), ec);   // its open fails
+    {
+      const TurnFigures figures;
+      agent::store::recordProviderSpend(sonnet(1000 + next(9000), 10), "turn");
+    }
+    if (bigFails) std::filesystem::remove_all(LittleFS.at("/data/usage_hist.txt.tmp"), ec);
+    filesHoldTheHistory();
+    if (next(4) == 0) forgetHistory();
+  }
 }
 
 // Both ways a turn runs on the device open the hold just before it and end it before anything that may restart the
@@ -399,6 +538,8 @@ int main(int, char**) {
   RUN_TEST(test_a_failed_write_at_the_end_is_retried);
   RUN_TEST(test_a_cut_long_turn_counts_after_the_restart);
   RUN_TEST(test_every_turn_of_the_device_holds_its_writes);
+  RUN_TEST(test_a_full_history_costs_a_turn_nothing_more);
+  RUN_TEST(test_the_two_history_files_hold_what_ram_holds);
   const int failed = UNITY_END();
   std::error_code ec;
   std::filesystem::remove_all(root, ec);

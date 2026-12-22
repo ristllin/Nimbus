@@ -202,7 +202,7 @@ bool persistLocked() {
   saveDebtLocked(/*afterSave=*/false);
 #if NIMBUS_SPEND_FIGURES
   // Lane E2-SPD1: the owner's figures ride the same file.
-  const bool ok = agent::writeFileAtomic(kPath, fileTextLocked(), "spend_ceiling", false);
+  const bool ok = agent::overwriteFileWhole(kPath, fileTextLocked(), "spend_ceiling", false);
 #else
   const bool ok = agent::writeFileAtomic(
       kPath, nimbus::orch::serializeCeilingFile(g_st.c, g_st.day, g_st.caps), "spend_ceiling", false);

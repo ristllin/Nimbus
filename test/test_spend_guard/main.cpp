@@ -492,8 +492,8 @@ static void test_the_store_loads_and_enforces_without_a_clock() {
   TEST_ASSERT_TRUE(has(commit, "g_st.debt.noteCommit(total"));
   // The marker is written before the ceiling file and removed only after a save.
   const std::string persist = bodyOf(src, "bool persistLocked()");
-  TEST_ASSERT_TRUE(persist.find("saveDebtLocked(/*afterSave=*/false)") < persist.find("writeFileAtomic("));
-  TEST_ASSERT_TRUE(persist.find("saveDebtLocked(/*afterSave=*/true)") > persist.find("writeFileAtomic("));
+  TEST_ASSERT_TRUE(persist.find("saveDebtLocked(/*afterSave=*/false)") < persist.find("overwriteFileWhole(kPath,"));
+  TEST_ASSERT_TRUE(persist.find("saveDebtLocked(/*afterSave=*/true)") > persist.find("overwriteFileWhole(kPath,"));
 }
 
 // ---- (5) the count read back, the park, the probe ------------------------------------

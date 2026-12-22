@@ -30,4 +30,14 @@ bool writeFileAtomic(const char* path, const std::string& blob, const char* tag,
 // The same for a buffer the caller holds (lane E2-PRC2: the price file stays in its PSRAM buffer).
 bool writeFileAtomic(const char* path, const char* data, size_t n, const char* tag, bool logFailure = true);
 
+// The same promise for the small files every turn changes (the usage figures, the limits file, the reply check's
+// counts), at a third of the flash work: the file is overwritten where it is, in one commit (lane E2-LAT2,
+// fs_inplace.cpp says why that is safe). A file that is not there yet is written by writeFileAtomic. Only for a file
+// whose readers and writers share one lock or one task: a reader that holds it open meanwhile could read on into
+// blocks that are free again.
+bool overwriteFileWhole(const char* path, const std::string& blob, const char* tag, bool logFailure = true);
+#if defined(NIMBUS_NATIVE)
+std::string inPlaceRoot();   // a host test names its directory
+#endif
+
 }  // namespace agent

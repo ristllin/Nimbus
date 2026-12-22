@@ -1492,9 +1492,32 @@ int UsageHistory::prune(uint32_t todayKey, uint32_t keepDays) {
   return removed;
 }
 
-std::string UsageHistory::serialize() const {
+std::string UsageHistory::serialize() const { return serializeDays(0, UINT32_MAX); }
+
+uint32_t UsageHistory::newestDay() const {
+  uint32_t d = 0;
+  for (const auto& e : entries_) d = std::max(d, e.dayKey);
+  return d;
+}
+
+uint32_t UsageHistory::overlayDays(const std::string& s) {
+  UsageHistory over;
+  over.deserialize(s);
+  uint32_t first = 0;
+  for (const auto& e : over.entries_) {
+    if (!first || e.dayKey < first) first = e.dayKey;
+    entries_.erase(std::remove_if(entries_.begin(), entries_.end(), [&](const DayUsage& b) { return b.dayKey == e.dayKey; }),
+                   entries_.end());
+  }
+  if (entries_.capacity() < kMaxEntries) entries_.reserve(kMaxEntries);   // once
+  for (const auto& e : over.entries_) *push(e.prov, e.model, e.dayKey) = e;   // at the cap the oldest goes
+  return first;
+}
+
+std::string UsageHistory::serializeDays(uint32_t from, uint32_t before) const {
   std::string out;
   for (const auto& e : entries_) {
+    if (e.dayKey < from || e.dayKey >= before) continue;
     if (!out.empty()) out.push_back(';');
     appendU64(out, e.dayKey);
     out.push_back('|'); out += e.prov;

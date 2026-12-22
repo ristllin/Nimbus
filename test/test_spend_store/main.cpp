@@ -88,6 +88,9 @@ bool writeFileAtomic(const char* path, const std::string& blob, const char*, boo
   return LittleFS.rename(tmp.c_str(), path);
 }
 bool writeFileAtomic(const char*, const char*, size_t, const char*, bool) { return false; }
+bool overwriteFileWhole(const char* path, const std::string& blob, const char* tag, bool log) {   // the same promise
+  return writeFileAtomic(path, blob, tag, log);
+}
 }  // namespace agent
 
 namespace nimbus {

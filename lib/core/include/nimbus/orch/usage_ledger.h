@@ -572,6 +572,14 @@ class UsageHistory {
   std::string serialize() const;
   void        deserialize(const std::string& s);
 
+  // Lane E2-LAT2: the history in two files, so a turn writes its own day's rows (at most kMaxPerDay) and not the 720
+  // of a full history. The rows of days [from, before) in the form above; and such a text laid over what is loaded:
+  // its days replace the loaded ones. Returns the first day it held (0: none).
+  std::string serializeDays(uint32_t from, uint32_t before) const;
+  uint32_t    overlayDays(const std::string& s);
+  // The newest day with a bucket (0: none).
+  uint32_t    newestDay() const;
+
  private:
   DayUsage* find(uint32_t dayKey, const std::string& prov, const char* model);
   DayUsage* bucketFor(const std::string& prov, const char* model, uint32_t dayKey);

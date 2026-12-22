@@ -160,7 +160,7 @@ void savePlainState(const truth::State& s) {
   const PsramFirstScope psram;   // E2-Z17 (B6): the rendered state and its kept copy
   static std::string saved;
   const std::string json = truth::renderState(s);
-  if (json != saved && writeFileAtomic(kStatePath, json, "truth", /*logFailure=*/false)) saved = json;
+  if (json != saved && overwriteFileWhole(kStatePath, json, "truth", /*logFailure=*/false)) saved = json;
 }
 
 }  // namespace truthdev

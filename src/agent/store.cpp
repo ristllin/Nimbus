@@ -1507,7 +1507,7 @@ struct LedgerIo {
   }
   bool writeFileAtomic(const std::string& v) {
     LittleFS.mkdir("/data");
-    return agent::writeFileAtomic(kUsageLedgerPath, v, "usage_ledger", false);
+    return agent::overwriteFileWhole(kUsageLedgerPath, v, "usage_ledger", false);
   }
   bool readNvs(std::string& out) {
     if (!solide::memory::has(AKEY_USAGE_LEDGER)) return false;
@@ -1710,6 +1710,13 @@ uint32_t currentDayKey() {
 constexpr const char* kUsageHistPath = "/data/usage_hist.txt";
 nimbus::orch::UsageHistory g_hist;
 bool                       g_histLoaded = false;
+#if NIMBUS_SPEND_FIGURES
+// Lane E2-LAT2: a day's rows stop changing when the day ends, so the big file is written once a day, when a new day's
+// first turn is filed, and each turn writes only the rows of the days it does not hold (today's, at most kMaxPerDay)
+// to a small file laid over it at the load. An earlier release reads the big file alone: today's graph is then short.
+constexpr const char* kUsageTodayPath = "/data/usage_today.txt";
+uint32_t g_histClosed = 0;   // the big file holds every day before this one, as RAM does
+#endif
 
 nimbus::orch::UsageHistory& histLocked() {  // caller holds g_ledgerMx
   if (!g_histLoaded) {
@@ -1719,6 +1726,10 @@ nimbus::orch::UsageHistory& histLocked() {  // caller holds g_ledgerMx
       f.close();
       g_hist.deserialize(std::string(blob.c_str()));
     }
+#if NIMBUS_SPEND_FIGURES
+    g_histClosed = g_hist.newestDay();   // the day the big file was written on may have rows after it
+    if (const uint32_t first = g_hist.overlayDays(readFileQuiet(kUsageTodayPath))) g_histClosed = first;
+#endif
     g_histLoaded = true;
   }
   return g_hist;
@@ -1726,16 +1737,32 @@ nimbus::orch::UsageHistory& histLocked() {  // caller holds g_ledgerMx
 
 // Atomic since 2026-10 (tmp + rename): a power loss mid-write keeps the previous
 // history instead of truncating it.
+#if NIMBUS_SPEND_FIGURES
+void persistHistLocked() {  // caller holds g_ledgerMx
+  LittleFS.mkdir("/data");
+  const uint32_t today = currentDayKey();
+  if (today > g_histClosed) {   // the days before today are over: the big file takes them before the small one lets go
+    const std::string closed = g_hist.serializeDays(0, today);
+    if (closed.empty() || agent::writeFileAtomic(kUsageHistPath, closed, "usage_hist", false)) g_histClosed = today;
+    else logUsageFileFailure("usage_hist");
+  } else if (today) {
+    g_histClosed = today;   // a clock set back: the small file holds the days that may change again
+  }
+  if (!agent::overwriteFileWhole(kUsageTodayPath, g_hist.serializeDays(g_histClosed, UINT32_MAX), "usage_today", false))
+    logUsageFileFailure("usage_today");
+}
+#else
 void persistHistLocked() {  // caller holds g_ledgerMx
   LittleFS.mkdir("/data");
   if (!agent::writeFileAtomic(kUsageHistPath, g_hist.serialize(), "usage_hist", false))
     logUsageFileFailure("usage_hist");
 }
+#endif
 
 void persistModelsLocked() {  // caller holds g_ledgerMx
   if (!g_modelsLoaded) return;   // never overwrite a file that was not read
-  if (agent::writeFileAtomic(kUsageModelsPath, g_ledger.models().serializeSpend(),
-                             "usage_models", false))
+  if (agent::overwriteFileWhole(kUsageModelsPath, g_ledger.models().serializeSpend(),
+                                "usage_models", false))
     g_ledger.models().setSpendFileStored(true);
   else
     logUsageFileFailure("usage_models");
