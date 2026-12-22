@@ -12,6 +12,8 @@
 #include "nimbus/orch/tx/old_engine.h"
 #include "nimbus/orch/e2_settings_rows.h"
 #include "nimbus/orch/device_actions.h"
+#include "nimbus/orch/settings_table.h"
+#include "nimbus/profile.h"
 #include <map>
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/harness/plain/texts.h"
@@ -194,6 +196,47 @@ void test_pho1_the_photo_budget_is_one_setting_on_both_surfaces() {
   // The arithmetic is plain/photo_caps.h withPhotoBudget's (photo_budget_tests runs it); the binding feeds it the setting.
   pins("lib/harness/include/nimbus/harness/plain/chat_binding.h",
        {"return withPhotoBudget(d_.viewCapacity, d_.e2Settings().photosInView);"});
+}
+
+// Lane E2-SML2: device.status said ledBrightness 128 (the earlier engine's stored knob, which nothing uses) where the
+// ring ran at another value. It is the value in force of the param the assistant sets by that very name: the mode's
+// preset, the owner's pin, and a change staged this pass; in every battery mode and at every value.
+void test_sml2_the_status_names_the_rings_brightness_in_force() {
+  namespace os = nimbus::orch::settings;
+  const os::Row* row = os::find("ledBrightness");
+  TEST_ASSERT_NOT_NULL(row);
+  TEST_ASSERT_EQUAL_STRING("p_1", row->key);
+  TEST_ASSERT_TRUE(row->id == os::Id::Param);
+  TEST_ASSERT_EQUAL(1, (int)nimbus::Param::RingBrightness);
+  for (int m = 0; m < nimbus::kProfileCount; ++m) {
+    nimbus::Config c;
+    c.setProfile((nimbus::ProfileId)m);
+    int32_t v = -1;
+    TEST_ASSERT_TRUE(os::paramValue(c, 1, nimbus::Staged::None, 0, /*inForce=*/true, v));
+    const int32_t preset = v;
+    TEST_ASSERT_EQUAL(c.effective(nimbus::Param::RingBrightness), preset);
+    for (const int32_t pin : {int32_t(0), int32_t(30), int32_t(128), int32_t(255)}) {
+      c.setOverride(nimbus::Param::RingBrightness, pin);
+      TEST_ASSERT_TRUE(os::paramValue(c, 1, nimbus::Staged::None, 0, true, v));
+      TEST_ASSERT_EQUAL(pin, v);
+      TEST_ASSERT_TRUE(os::paramValue(c, 1, nimbus::Staged::Set, 77, true, v));
+      TEST_ASSERT_EQUAL(77, v);
+      TEST_ASSERT_TRUE(os::paramValue(c, 1, nimbus::Staged::Clear, 0, true, v));
+      TEST_ASSERT_EQUAL(preset, v);
+    }
+  }
+  // The device's status on engine 2 reads it there, once; the earlier engine's knob is on its own side only.
+  const std::string src = readFile("src/hw/selftest.cpp");
+  const size_t from = src.find("nimbus::orch::addText(o, \"theme\""), other = src.find("#else", from);
+  TEST_ASSERT_TRUE(from != std::string::npos && other != std::string::npos);
+  const std::string e2 = src.substr(from, other - from);
+  TEST_ASSERT_TRUE(e2.find("  addRingInForce(o);\n") != std::string::npos);
+  TEST_ASSERT_TRUE(e2.find("ledBright") == std::string::npos);
+  const size_t fn = src.find("static void addRingInForce(String& o) {");
+  TEST_ASSERT_TRUE(fn != std::string::npos);
+  const std::string body = src.substr(fn, src.find("\n}\n", fn) - fn);
+  TEST_ASSERT_TRUE(body.find("mainValue(nimbus::orch::settings::Id::Param, \"p_1\", ring, /*inForce=*/true)") != std::string::npos);
+  TEST_ASSERT_TRUE(body.find("o += \",\\\"ledBrightness\\\":\"; o += (int)ring;") != std::string::npos);
 }
 
 void test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces() {
@@ -648,6 +691,7 @@ int main(int, char**) {
   RUN_TEST(test_drm1_every_turn_reaches_the_daily_checks_record);
   RUN_TEST(test_drm1_the_suggestion_switch_is_one_setting_on_both_surfaces);
   RUN_TEST(test_cch1_the_cache_lifetime_is_one_setting_on_both_surfaces);
+  RUN_TEST(test_sml2_the_status_names_the_rings_brightness_in_force);
   RUN_TEST(test_cch1_both_surfaces_write_the_same_key_and_read_the_same_value);
   RUN_TEST(test_pho1_the_photo_budget_is_one_setting_on_both_surfaces);
   RUN_TEST(test_g61_no_card_runs_the_conversation_on_the_flash_tier);

@@ -15,6 +15,7 @@
 #include "agent/store.h"             // current config values -> device.status cfg{}
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "agent/cache_tips_device.h"  // E2-DRM1: dailyCheck -> device.status
+#include "agent/settings_apply.h"     // E2-SML2: the ring brightness in force -> device.status
 #endif
 #include "sfx/sound_fx.h"
 #include "sys/ota_update.h"          // fw/ota fields -> device.status
@@ -203,6 +204,16 @@ static void appendPrices(String& o) {
 #endif
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// E2-SML2: the ring's brightness in force (the Tune page's p_1, which config ledBrightness sets), never the earlier
+// engine's stored knob, which nothing uses here.
+static void addRingInForce(String& o) {
+  int32_t ring = 0;
+  if (!agent::settings::mainValue(nimbus::orch::settings::Id::Param, "p_1", ring, /*inForce=*/true)) return;
+  o += ",\"ledBrightness\":"; o += (int)ring;
+}
+#endif
+
 String deviceStatusJson() {
   const SelfTestInputs in = gather();
   const bool sd = solide::storage::available() && !nimbus::fault::active(nimbus::fault::SD);
@@ -265,8 +276,8 @@ String deviceStatusJson() {
   nimbus::orch::addText(o, "ttsProv", agent::store::ttsProvider().c_str());
   nimbus::orch::addText(o, "ttsVoice", agent::store::ttsVoice().c_str());
   nimbus::orch::addText(o, "theme", agent::store::theme().c_str());
-  o += ",\"ledBrightness\":"; o += agent::store::ledBright();
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  addRingInForce(o);
   const nimbus::orch::tx::EngineSettings e2 = agent::store::e2Settings();
   o += ",\"cacheMin\":"; o += (int)e2.cacheMin;   // E2-CCH1: the web page's e2_cache_min
   o += ",\"photosInView\":"; o += (int)e2.photosInView;   // E2-PHO1: the web page's e2_photos_in_view
@@ -276,6 +287,7 @@ String deviceStatusJson() {
   agent::cachetips::statusJson(tips, sizeof tips);
   o += "},\"dailyCheck\":"; o += tips;
 #else
+  o += ",\"ledBrightness\":"; o += agent::store::ledBright();
   o += "}";
 #endif
   o += "}";
