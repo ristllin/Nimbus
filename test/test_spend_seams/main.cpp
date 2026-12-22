@@ -790,6 +790,23 @@ static void test_fix610_every_end_of_a_photo_copy_is_called() {
   }
 }
 
+// Lane E2-FIX612: with the ids off (a turn resumed after a restart runs outside turnFor) a photo with no inline place
+// (PhotoBytes::inlineOk false) is its line before any card read, and the web pages' asks free the copies they had read.
+static void test_fix612_no_photo_is_read_that_has_no_place() {
+  const std::string src = slurp(kDevice);
+  const std::string hook = functionBody(src, "plain::Status photoFor(const std::string& ref, plain::PhotoBytes& out)");
+  const size_t ids = hook.find("if (s_ids.on()) return earlierById(ref, out);");
+  const size_t none = hook.find("if (!inlineOk) return plain::Status::fail(nimbus::orch::tx::Err::Busy, ");
+  const size_t read = hook.find("return carriedPhoto(ref, out);");
+  TEST_ASSERT_TRUE_MESSAGE(ids != std::string::npos && none != std::string::npos && read != std::string::npos, "a step of photoFor is gone");
+  TEST_ASSERT_TRUE_MESSAGE(ids < none && none < read, "the card is read before the place is asked");
+  TEST_ASSERT_EQUAL_MESSAGE(1, countOf(hook, "carriedPhoto("), "another way to the card");
+  const std::string asks = functionBody(src, "void serveWebAsks()");
+  const size_t answered = asks.find("plain::surface::askBox().answer(q.id, std::move(body));"), dropped = asks.find("dropCarried();");
+  TEST_ASSERT_TRUE_MESSAGE(answered != std::string::npos && dropped != std::string::npos && dropped > answered,
+                           "a page's ask keeps the photos it read");
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_retired_dream_seam_has_no_caller);
@@ -805,5 +822,6 @@ int main(int, char**) {
   RUN_TEST(test_fix610_a_new_line_about_an_account_fails_the_check);
   RUN_TEST(test_fix610_a_picture_error_about_the_account_is_marked_where_it_is_made);
   RUN_TEST(test_fix610_every_end_of_a_photo_copy_is_called);
+  RUN_TEST(test_fix612_no_photo_is_read_that_has_no_place);
   return UNITY_END();
 }

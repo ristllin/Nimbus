@@ -459,7 +459,38 @@ inline void test_a_provider_that_is_down_is_asked_now_and_then_and_every_copy_go
   TEST_ASSERT_TRUE(has(src, "if (deleteDue(now) || providers::keptUploadsDue(now)) return true;"));
 }
 
+// Lane E2-FIX612: one photo of an album the provider always answers 400 for. Which of the two it is nobody knows, so
+// neither is kept refused, and each message pays one refused request. A 400 says nothing of the copies (a lost id is a
+// 404), so after the first message nothing is uploaded and nothing deleted, and the ids stay.
+inline void test_a_bad_photo_in_view_uploads_and_deletes_nothing_again() {
+  Chat c(Opts{Wire::AnthropicId});
+  plain::TurnOutcome out;
+  c.b->model.respondWith([](const sp::Recorded& r, size_t) {
+    return has(r.body, "\"file_id\":\"file_" + hexOf(1) + "_") ? sp::httpError(400, errBody("invalid_request_error", "x"))
+                                                                : sp::say("ok");
+  });
+  const std::vector<tx::Part> parts = c.album(2);
+  std::map<std::string, std::string> first;
+  for (int message = 1; message <= 4; ++message) {
+    const std::string what = "message " + std::to_string(message);
+    const size_t before = c.b->model.requests().size();
+    c.b->advance(60);
+    TXB_OK(c.turnWith(what, out, message == 1 ? parts : std::vector<tx::Part>{}, {}));
+    if (message == 1) first = c.ids;
+    TEST_ASSERT_TRUE_MESSAGE(out.delivered, what.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(before + 2, c.b->model.requests().size(), what.c_str());   // refused once, then as lines
+    TEST_ASSERT_EQUAL_MESSAGE(2, c.uploads, what.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)pv::pendingUploadDeletes(), what.c_str());
+    for (int i = 0; i < 2; ++i) {
+      const std::string id = first[refOf(i)];
+      TEST_ASSERT_TRUE_MESSAGE(has(c.b->model.requests()[before].body, "\"file_id\":\"" + id + "\""), what.c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(id.c_str(), ip::heldFileId(c.b->chatKey, refOf(i), c.b->ms).c_str(), what.c_str());
+    }
+  }
+}
+
 inline void run7() {
+  RUN_TEST(test_a_bad_photo_in_view_uploads_and_deletes_nothing_again);
   RUN_TEST(test_every_way_a_copy_ends_before_and_after_a_restart);
   RUN_TEST(test_only_a_stored_summary_ends_a_copy);
   RUN_TEST(test_nothing_ends_on_a_guess_and_no_second_copy_stays);

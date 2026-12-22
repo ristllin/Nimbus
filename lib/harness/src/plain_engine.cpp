@@ -200,7 +200,6 @@ struct Turn {
   // turn only; persisted as refused only those new to the head, and only when that resend was answered.
   std::vector<std::string> photosDemoted;
   std::vector<std::string> photosNew;
-  std::vector<std::string> demotedIds;   // the file ids the refused request named
   std::string refusedHead;               // the head ("host/model") whose refusal demoted them
   std::vector<std::string> photosOverLimit;   // the photo rung's: their line says over the model limit (this turn)
   bool sizeShed = false;                 // a size refusal shed every photo already this turn
@@ -1753,7 +1752,6 @@ class TurnRun {
     if (t_.setup.photoInline) t_.setup.photo = t_.setup.photoInline;   // E2-PARK1: no upload for a fall-back
     t_.inlineOnly = true;   // E2-PHO1: no file id on a fall-back head: the earlier photos keep the inline budget
     t_.photosNew.clear();   // E2-PHO1: a refusal of the head before is never settled by this one
-    t_.demotedIds.clear();
     t_.pendingBound = 0;   // round 3: nor its size bound (set only for the head that refused)
     t_.sizeShed = false;   // the new head's own size refusal gets the photo rung once too
     t_.historyAtShed = t_.historyClimbs;
@@ -1795,7 +1793,6 @@ class TurnRun {
     if (!photoCheckDue(t_.ex)) return false;
     t_.photoRefusalResent = true;
     t_.refusedHead = headKey();
-    t_.demotedIds = t_.plan.fileIds;
     t_.photosNew.clear();
     for (const std::string& ref : t_.plan.attached) {
       t_.photosDemoted.push_back(ref);
@@ -1831,7 +1828,8 @@ class TurnRun {
     return true;
   }
   // The resend was answered: by the head that refused, the photos new to the head were the cause; kept in head.json
-  // (bounded, oldest out). None of them new: the earlier photos' ids were the cause (one the provider no longer takes).
+  // (bounded, oldest out). None of them new: nothing is kept and no id is forgotten (lane E2-FIX612: a lost id is a 404,
+  // forgetFileIdsOn404's; a 400 says nothing of the copies), so each message pays one refused request, no upload.
   // Review 4: an answered request settles the size bound: proposed by a size refusal and answered with the history as
   // it was (the photos were the cause): set; a turn that carried more photo bytes than the bound and was answered with
   // none shed: the bound is lifted.
@@ -1849,9 +1847,6 @@ class TurnRun {
   void settleRefused() {
     settleSizeBound();
     const bool sameHead = t_.refusedHead == headKey();
-    if (sameHead && t_.photoRefusalResent && t_.photosNew.empty() && !t_.demotedIds.empty())
-      providers::imageparts::forgetFileIds(t_.ctx.chatKey, t_.demotedIds);
-    t_.demotedIds.clear();
     if (!sameHead || t_.photosNew.size() != 1) t_.photosNew.clear();   // review d: several new ones: this turn only
     for (const std::string& ref : t_.photosNew)
       if (std::find(c_.head.refusedPhotos.begin(), c_.head.refusedPhotos.end(), ref) == c_.head.refusedPhotos.end()) {

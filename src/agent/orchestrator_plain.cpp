@@ -683,7 +683,10 @@ plain::Status photoFor(const std::string& ref, plain::PhotoBytes& out) {
   const bool inlineOk = out.inlineOk;
   if (!plain::photoBytesFrom(s_photos.get(), ref, out).ok()) {
     out.inlineOk = inlineOk;
-    return s_ids.on() ? earlierById(ref, out) : carriedPhoto(ref, out);
+    if (s_ids.on()) return earlierById(ref, out);
+    // E2-FIX612: the ids are off (a turn resumed after a restart) and it has no inline place: its line, no card read.
+    if (!inlineOk) return plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.earlierById");
+    return carriedPhoto(ref, out);
   }
   if (s_ids.on()) out.fileId = s_ids.arriving(s_photos.get(), ref, uploadOne, (uint32_t)millis());
   return plain::Status::success();
@@ -3342,6 +3345,7 @@ void serveWebAsks() {
         [](void* p) { heap_caps_free(p); });
   }
   plain::surface::askBox().answer(q.id, std::move(body));
+  dropCarried();   // the photos a rebuilt request read from the card (E2-FIX612)
 }
 
 // G92: a staged Summarize now runs here, on the turn task that owns the arena: the chat's compaction

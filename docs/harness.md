@@ -642,7 +642,8 @@ the same request, and none of them drops anything without a line that names it.
   a turn (the resend is a request like any, inside the turn's spend cap). Answered by the same head: the photos new
   to the head (this turn's own, never answered) stay refused in `head.json` (bounded) only when exactly one photo was
   new to it (several: this turn only, none kept); an answered resend whose photos
-  were all earlier ones forgets their file ids (uploaded again). Refused again, or answered by another head after a
+  were all earlier ones keeps nothing and forgets no file id (a lost id is a 404, below; a 400 says nothing of the
+  copies): while such a photo stays in view each message pays one refused request and uploads nothing. Refused again, or answered by another head after a
   fall-over: nothing kept. A refusal no status explains asks the account only after this check.
 - **The photo rung** (`ClimbAsk::photoRung`, asked through the caller's ladder only when the request carries a
   photo): a provider's size refusal (a 413, a window marker) on a request with photos sends every photo it carried as
