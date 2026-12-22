@@ -931,6 +931,7 @@ static nimbus::orch::ClassifiedUpdate handleUpdate(const nimbus::tg::Update& u, 
 // ---- getUpdates (persistent keep-alive poll socket) -------------------------
 static WiFiClientSecure g_pollSc;
 static bool             g_pollScOpen = false;
+static bool             s_pollChecked = true;   // the certificate setting it was dialed with
 // The archive hook skips a fetch that returned the very page the last one did (a held
 // page re-polled with nothing new): no re-read, no repeated log line every second.
 static nimbus::net::SamePage g_archivedPage;
@@ -939,6 +940,11 @@ void closePollSocket() {
   if (!g_pollScOpen) return;
   tlsClose(g_pollSc);
   g_pollScOpen = false;
+}
+
+static bool openPollSocket() {
+  s_pollChecked = store::tlsVerify();
+  return g_pollScOpen = tlsConnect(g_pollSc);
 }
 
 // Every TLS session of this task other than the poll socket opens here: the poll
@@ -954,7 +960,7 @@ static bool workConnect(WiFiClientSecure& sc) {
 class PollLinkSocket : public nimbus::net::LinkSocket {
  public:
   bool up() const override { return g_pollScOpen; }
-  bool connect() override { return g_pollScOpen = tlsConnect(g_pollSc); }
+  bool connect() override { return openPollSocket(); }
   void close() override { closePollSocket(); }
   bool send(const char* s, size_t n) override { return g_pollSc.write((const uint8_t*)s, n) == n; }
   int recv(uint8_t* buf, size_t cap, uint32_t waitMs) override {
@@ -1170,10 +1176,7 @@ static void telegramAsked(bool answered) {
 // or the wait was given up for a waiting local turn.
 enum class PollAnswer : uint8_t { Line, None, Yielded };
 static PollAnswer askPoll(const char* req, int longPollS, uint32_t& deadline, char* line, size_t cap) {
-  if (!g_pollScOpen) {
-    if (!tlsConnect(g_pollSc)) { alog("telegram: poll connect fail"); return PollAnswer::None; }
-    g_pollScOpen = true;
-  }
+  if (!g_pollScOpen && !openPollSocket()) { alog("telegram: poll connect fail"); return PollAnswer::None; }
   if (g_pollSc.print(req) == 0) { closePollSocket(); return PollAnswer::None; }
   deadline = millis() + (longPollS + 10) * 1000UL;
   if (awaitPollResponse(deadline, longPollS) == nimbus::net::TgWait::Yield) return PollAnswer::Yielded;
@@ -3258,6 +3261,8 @@ void pollTask(void*) {
     if (s_accessUnread && millis() - s_accessTriedMs >= kAccessRetryMs) s_allowReload = true;
 #endif
     takeAccess();
+    // A connection dialed with another certificate setting is not used any longer (review L2 of lane E2-TLS1).
+    if (g_pollScOpen && s_pollChecked != store::tlsVerify()) closePollSocket();
 
     // Live token swap: close the OLD bot's long-poll socket, adopt the new token,
     // and RESET the getUpdates offset - the stored offset belongs to the old bot,

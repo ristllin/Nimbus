@@ -273,6 +273,23 @@ void test_nobody_tells_a_client_whom_to_believe_but_set_trust() {
   TEST_ASSERT_TRUE(net.find("nimbus::net::setTrust(c, true,") != std::string::npos);
 }
 
+// Review L2: the poll's connection is kept open from question to question, so a change of the setting would reach it only
+// when something else closes it, and somebody on the way who answered while the check was off could keep it open for ever.
+// The poll task remembers how it was dialed and closes it itself, before its next question.
+void test_an_open_poll_connection_does_not_outlive_the_setting_it_was_dialed_with() {
+  const std::string tg = slurp("src/agent/telegram.cpp");
+  const size_t open = tg.find("static bool openPollSocket() {"), end = tg.find("\n}", open);
+  TEST_ASSERT_TRUE(open != std::string::npos);
+  const size_t asked = tg.find("s_pollChecked = store::tlsVerify();", open), dial = tg.find("tlsConnect(g_pollSc)", open);
+  TEST_ASSERT_TRUE(asked < dial && dial < end);   // asked before the dial: a change during it counts as one after it
+  TEST_ASSERT_EQUAL_size_t(dial, tg.rfind("tlsConnect(g_pollSc)"));   // nobody else dials it
+  TEST_ASSERT_EQUAL_size_t(dial, tg.find("tlsConnect(g_pollSc)"));
+  const size_t loop = tg.find("void pollTask(void*) {");
+  const size_t closes = tg.find("if (g_pollScOpen && s_pollChecked != store::tlsVerify()) closePollSocket();", loop);
+  TEST_ASSERT_TRUE(loop != std::string::npos && closes != std::string::npos);
+  TEST_ASSERT_TRUE(closes < tg.find("g_pollSched.plan(", loop) && closes < tg.find("drainAndDispatch(longPollS", loop));
+}
+
 // A timeout given to the seam is the one the socket and the reads run with, as
 // connect(ip, port, timeout) set it. With none, the client's own setting stands (the callers set
 // setConnectionTimeout before they dial).
@@ -458,6 +475,7 @@ int main(int, char**) {
   RUN_TEST(test_a_secure_dial_keeps_the_clients_verification_mode);
   RUN_TEST(test_a_client_that_lives_on_follows_the_setting_both_ways);
   RUN_TEST(test_nobody_tells_a_client_whom_to_believe_but_set_trust);
+  RUN_TEST(test_an_open_poll_connection_does_not_outlive_the_setting_it_was_dialed_with);
   RUN_TEST(test_the_timeout_reaches_the_socket_and_none_keeps_the_clients);
   RUN_TEST(test_the_name_is_resolved_once_outside_connect);
   RUN_TEST(test_a_failed_lookup_never_dials);

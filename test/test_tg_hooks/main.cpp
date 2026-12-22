@@ -176,9 +176,11 @@ static void test_pages_run_the_receive_cycle() {
 static void test_every_tls_session_closes_the_poll_socket_first() {
   const std::string& c = code();
   const std::vector<size_t> connects = findAll(c, "tlsConnect(");
-  TEST_ASSERT_EQUAL_size_t(4, connects.size());   // definition, the poll socket twice (its poll, the link), workConnect
-  TEST_ASSERT_TRUE(c.find("bool connect() override { return g_pollScOpen = tlsConnect(g_pollSc); }") != std::string::npos);
-  TEST_ASSERT_TRUE(bodyOf(c, "static PollAnswer askPoll(").find("tlsConnect(g_pollSc)") != std::string::npos);
+  TEST_ASSERT_EQUAL_size_t(3, connects.size());   // definition, the poll socket (its poll and the link), workConnect
+  TEST_ASSERT_TRUE(bodyOf(c, "static bool openPollSocket() {").find("tlsConnect(g_pollSc)") != std::string::npos);
+  TEST_ASSERT_EQUAL_size_t(3, findAll(c, "openPollSocket()").size());   // definition and the two
+  TEST_ASSERT_TRUE(c.find("bool connect() override { return openPollSocket(); }") != std::string::npos);
+  TEST_ASSERT_TRUE(bodyOf(c, "static PollAnswer askPoll(").find("!openPollSocket()") != std::string::npos);
   const std::string wc = bodyOf(c, "static bool workConnect(WiFiClientSecure& sc) {");
   TEST_ASSERT_TRUE(wc.find("closePollSocket();") < wc.find("tlsConnect(sc)"));
   // Every local TLS client is connected through workConnect.
