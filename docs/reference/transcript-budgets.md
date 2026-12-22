@@ -39,7 +39,7 @@ claude-sonnet-5-5 is measured: the full arm (61 turns, 105 requests, 1.72 reques
 | routed default (cumulo gpt-5.6), lift on | 84,818 | 6,993 | 0.7414 | 268.1 | 217.6 | 25 | no cache discount assumed |
 | routed Sonnet (cumulo anthropic/claude-sonnet-5-5), lift off | 35,908 | 10,070 | 0.1275 | 47.1 | 38.4 | 147 | no cache discount assumed |
 | routed Sonnet (cumulo anthropic/claude-sonnet-5-5), lift on | 85,607 | 8,412 | 0.2986 | 108.7 | 88.3 | 62 | no cache discount assumed |
-| mistral-large-4-0 direct, ASSUMED (held) | 84,818 | 6,993 | 0.2943 | 107.2 | 87.1 | 63 | no cache discount assumed |
+| mistral-large-4-0 direct, ASSUMED (held) | 84,818 | 6,993 | 0.1030 | 38.3 | 31.3 | 182 | no cache discount assumed |
 | paid custom endpoint (gpt-5.6-luna id) | 29,676 | 8,392 | 0.5299 | 191.9 | 155.9 | 35 | no cache discount assumed |
 
 ## Latency at full (reported, ruling 82 item 5)
