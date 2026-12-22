@@ -59,17 +59,23 @@ class ReplyBuffer {
     return lastSeq_;
   }
 
-  // How many replies arrived outside any web turn (device WebChatBook::asyncSeq).
+  // How many replies arrived outside any web turn, or after the message its page took as the turn's answer (device
+  // WebChatBook::asyncSeq).
   uint32_t asyncSeq() const {
     std::lock_guard<std::mutex> lk(mu_);
     return asyncSeq_;
   }
 
   // A web turn finished running. Turns run strictly in order, so the newest id is
-  // enough: every turn at or below it is over.
+  // enough: every turn at or below it is over. One that sent more than one message (the reply, then
+  // its check's line a second or two later) moves asyncSeq: the page took one of them and asks no
+  // more for this turn; it reads the history, where all of them are by now.
   void noteTurnEnded(uint64_t turnId) {
     std::lock_guard<std::mutex> lk(mu_);
     if (turnId > endedTurn_) endedTurn_ = turnId;
+    int sent = 0;
+    for (const Entry& e : entries_) sent += turnId && e.turnId == turnId && e.role == "assistant";
+    if (sent > 1) asyncSeq_++;
   }
 
   // Number of retained entries (for tests).

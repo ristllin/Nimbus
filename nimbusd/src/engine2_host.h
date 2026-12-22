@@ -1291,8 +1291,9 @@ class Engine2Host {
     else if (out.rounds > 0 && !out.switches && o_.headWorked) o_.headWorked(head_.slot.provider);
   }
 
-  // The turn's ending in engine 1's day stream: the answer, else its status line (the pause line when the ceiling
-  // stopped it).
+  // The turn's ending in engine 1's day stream: the answer and then its status line (a cut, a limit, what the reply's
+  // check found), or the line alone; the pause line when the ceiling stopped it. The web page reads the line here: its
+  // turn has the reply already when the line comes (lane E2-LAT2, ReplyBuffer::noteTurnEnded).
   // Lane E2-Z18 (G57): first the turn's summary row (the chip and the Turn anatomy button), and the answer row carries
   // "turn:m<row>", the id the button asks /api/trace for, as the device's turnRows writes them.
   void captureEnding(const std::string& chat, const PlainTurn& t, bool stopped, uint64_t row) {
@@ -1300,9 +1301,12 @@ class Engine2Host {
       o_.captureTurnEnd(chat, plain::surface::turnEndRow(t.out, head_.slot.provider, head_.slot.model, t.status.ok()),
                         plain::surface::turnEndTags(row));
     if (!o_.captureRow) return;
-    if (stopped) (void)o_.captureRow(chat, "system", kPausedLine, "e2");
-    else if (t.out.delivered && !t.out.text.empty()) (void)o_.captureRow(chat, "assistant", t.out.text, turnTags(row));
-    else if (!t.out.statusStored.empty()) (void)o_.captureRow(chat, "system", t.out.statusStored, "e2");
+    if (stopped) {
+      (void)o_.captureRow(chat, "system", kPausedLine, "e2");
+      return;
+    }
+    if (t.out.delivered && !t.out.text.empty()) (void)o_.captureRow(chat, "assistant", t.out.text, turnTags(row));
+    if (!t.out.statusStored.empty()) (void)o_.captureRow(chat, "system", t.out.statusStored, "e2");
   }
   static std::string turnTags(uint64_t row) {
     if (!row) return "e2";

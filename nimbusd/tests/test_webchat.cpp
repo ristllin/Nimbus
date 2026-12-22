@@ -37,6 +37,22 @@ static void checkBuffer(ndtest::Ctx& c) {
        "sinceJsonArray(after) returns only entries with a higher seq");
   c.ok(b.sinceJsonArray(4) == tail, "reads never clear the buffer (multi-tab safe)");
 
+  // Lane E2-LAT2: a web turn whose check found something sends its line after the page took the reply: the count the
+  // page watches moves once, when the turn is over; a turn of one message, or of none, moves nothing.
+  ReplyBuffer t(8);
+  t.push("user", "save milk");
+  t.push("assistant", "Saved it.", "owner", 1);
+  std::string got;
+  c.ok(t.matchWebTurn(1, "owner", got) == ReplyBuffer::TurnMatch::Own && got == "Saved it.", "the reply is there before the turn is over");
+  t.push("assistant", "Note: that did not go through.", "owner", 1);
+  c.eqi((long)t.asyncSeq(), 0, "nothing moves while the turn runs");
+  t.noteTurnEnded(1);
+  c.eqi((long)t.asyncSeq(), 1, "the turn sent a second message: the page reads the history");
+  t.push("assistant", "Hello.", "owner", 4);
+  t.noteTurnEnded(4);
+  t.noteTurnEnded(5);
+  c.eqi((long)t.asyncSeq(), 1, "one message, or none: the page has it all");
+
   ReplyBuffer e(4);
   e.push("assistant", "a\"b\\c\nd\te");
   c.ok(has(e.sinceJsonArray(0), "a\\\"b\\\\c\\nd\\te"),

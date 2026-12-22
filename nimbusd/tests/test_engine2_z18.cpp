@@ -118,6 +118,33 @@ void caseVoice(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-LAT2: the reply goes out before its check, so on the web page the check's line comes after the page has its
+// answer. The line has its own row in the history, after the reply's; a turn without one has none.
+void caseStatusLineRow(ndtest::Ctx& c) {
+  std::printf("  (c2) the status line of an answered turn is in the history\n");
+  const std::string dir = ndtest::scratchDir("e2z18line");
+  Host h(dir);
+  c.eq(h.start(h.options()), "", "the host starts");
+  h.model.push(sp::call("write_file", R"({"path":"../outside.md","text":"milk"})"));   // refused: a write that failed
+  h.model.push(sp::say("Saved it."));
+  (void)h.host->say("owner", "save milk", "web");
+  c.eqi((long)h.sent.size(), 2, "the reply, then the line");
+  int reply = -1, line = -1;
+  for (size_t i = 0; i < h.rows.size(); ++i) {
+    if (h.rows[i].role == "assistant" && h.rows[i].text == "Saved it.") reply = (int)i;
+    if (h.rows[i].role == "system" && has(h.rows[i].text, "did not go through")) line = (int)i;
+  }
+  c.ok(reply >= 0 && line == reply + 1, "both rows, in the order they were sent");
+  const size_t before = h.rows.size();
+  h.model.push(sp::say("Hello."));
+  (void)h.host->say("owner", "hi", "web");
+  int lines = 0;
+  for (size_t i = before; i < h.rows.size(); ++i) lines += h.rows[i].role == "system";
+  c.eqi(lines, 0, "a turn with no line has no such row");
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
 void caseTurnEnd(ndtest::Ctx& c) {
   std::printf("  (c) G57: the turn's summary row and its turn tag\n");
   const std::string dir = ndtest::scratchDir("e2z18turnend");
@@ -327,6 +354,7 @@ int main() {
   caseMemoryEdit(c);
   caseVoice(c);
   caseTurnEnd(c);
+  caseStatusLineRow(c);
   caseProjectSearch(c);
   caseOtherChat(c);
   caseWebSearchGate(c);
