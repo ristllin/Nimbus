@@ -26,7 +26,6 @@ inline std::string chatOfKey(const std::string& key) {
   return numbered ? key.substr(0, at) : key;
 }
 
-// The conversation `key` is over. Returns how many copies go.
 // Was the file of photo `hash` deleted from the card mounted at `mount`? Only a positive "no such file" for both names the
 // intake writes says so: stat takes no file handle, and a read error or a card with every handle taken is not ENOENT.
 inline bool photoFileGone(const char* mount, const std::string& hash) {
@@ -46,6 +45,7 @@ struct CopyClock {   // the device clock and the wall clock (0: not set)
   uint32_t nowMs = 0;
   uint64_t epoch = 0;
 };
+// The conversation `key` is over. Returns how many copies go.
 inline int endPhotoCopies(nimbus::orch::tx::TxFiles& files, const std::string& key, const CopyClock& t) {
   return providers::dropChatPhotoCopies(key, nimbus::orch::tx::keptIdsOf(files, key), t.nowMs, t.epoch);
 }
