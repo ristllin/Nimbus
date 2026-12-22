@@ -1,0 +1,12 @@
+{
+  "lane": "E2-MDL1",
+  "allowance_bytes": 3200,
+  "envs": {
+    "esp32s3-cyd-35-e1": 288,
+    "esp32s3-cyd-40-e1": 288,
+    "esp32s3-cyd-e1": 288,
+    "esp32s3-e1": 288,
+    "test-e2": 3200
+  },
+  "why": "Lane E2-MDL1 (v6.2.0): claude-opus-5-6 and claude-sonnet-5-6 with their prices and wire facts, and a turn's signed thinking that stays out once something before it changed. Rulings 490 and 494: 3,200 B on the engine-2 images. Same-tree code bytes (check_image_size.measure) at ec2a9ce07 against ba4dbe4fd: esp32s3-cyd-e2 +3,065 B, esp32s3-cyd +3,081 B, esp32s3-e2 +3,049 B, test-e2 +2,777 B, esp32s3-cyd-e1 +257 B (rows and the refusal's advice, shared code). Static DRAM +0 on all five. By symbol on esp32s3-cyd-e2: the comparison of what each block holds about 630 B, the default model that stays while its provider lists it about 1,500 B with its device seam, the resend and its log lines about 220 B, price and model rows about 200 B, the rest is the compiler's inlining."
+}
