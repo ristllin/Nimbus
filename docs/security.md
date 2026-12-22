@@ -456,6 +456,12 @@ The device checks that proof before it sends anything. The rules:
   embeddings. Updates, the price file, the cloud link, key checks, MCP servers and web pages always
   do the whole handshake.
 
+One known difference from the standard: RFC 5246 (section 7.2) wants a session dropped when a running
+connection ends with a fatal alert, and this code sees handshakes only, so it still offers that session
+once more. It is harmless here: each connection makes its own keys from two new random values, a server
+that dropped the session does the whole handshake, and a session that is itself broken fails at its next
+use and is dropped then.
+
 What stays true of the whole handshake as well: neither certificate dates nor revocation are checked.
 What is different: the connections of one hour share a secret, which stays in the device's memory that
 long, next to the provider keys. `test/test_tls_resume` holds the rules; `tools/tls_resume_lab/run.sh`
