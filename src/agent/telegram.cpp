@@ -2354,6 +2354,7 @@ static bool processVoice(int slot, std::string& transcript) {
   }
   alogf("telegram: voice downloaded %u bytes", (unsigned)note.size());
   downloading.end();
+  if (!mayStillWrite(v.chatId)) return false;   // review L9: not transcribed (paid) and not kept either
   archiveNow(v, note.bytes());
   closePollSocket();   // the speech provider is dialed next
   String text = g_stt(note.bytes(), "audio/ogg");

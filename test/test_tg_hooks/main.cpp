@@ -261,6 +261,10 @@ static void test_nothing_is_sent_after_a_wait_without_asking_for_the_access_agai
     TEST_ASSERT_TRUE_MESSAGE(asked < send, voice.substr(send, 90).c_str());
   }
   TEST_ASSERT_EQUAL_size_t(3, waited);
+  // Review L9: nor is a note that came whole sent to the speech service (paid, and kept) for a chat that is gone.
+  const size_t fetched = voice.find("downloading.end();"), heard = voice.find("g_stt(note.bytes()");
+  TEST_ASSERT_TRUE(fetched != std::string::npos && fetched < heard);
+  TEST_ASSERT_TRUE(voice.find("if (!mayStillWrite(v.chatId)) return false;", fetched) < heard);
   const std::string may = bodyOf(code(), "static bool mayStillWrite(const char* chatId) {");
   TEST_ASSERT_TRUE(may.find("takeAccess();") < may.find("if (allowed(chatId)) return true;"));
 }
