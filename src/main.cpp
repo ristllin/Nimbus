@@ -2855,11 +2855,17 @@ static void lowBatteryPing() {
 // overwrite the stored pick, so we persist a copy whose profile is the user's
 // choice and leave the live g_cfg (which drives effective()/presets) untouched.
 static void persistConfig() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  const bool modeStored = net::takeStaged();   // E2-SML2: a change stored since the last loopWeb is never saved over
+#else
+  const bool modeStored = false;
+#endif
   Config toSave = g_cfg;              // copy the sparse overrides
   toSave.setProfile(g_selector.user());  // ...but store the user's pick
   sys::saveConfig(toSave);
-  sys::saveMode(g_menu.mode() == Mode::Orchestrator ? sys::Mode::Orchestrator
-                                                    : sys::Mode::Notifier);
+  if (!modeStored)
+    sys::saveMode(g_menu.mode() == Mode::Orchestrator ? sys::Mode::Orchestrator
+                                                      : sys::Mode::Notifier);
   sys::saveBleEnabled(g_menu.bleEnabled());  // Connectivity > Bluetooth toggle
 }
 

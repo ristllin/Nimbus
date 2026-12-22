@@ -5165,6 +5165,13 @@ static bool mainSettingValue(os::Id id, const std::string& key, int32_t& out, bo
   ConfigLockGuard lk;
   return os::paramValue(*s_wc.config, param, s_stage.act(Param(param)), s_stage.value(Param(param)), inForce, out);
 }
+bool takeStaged() {
+  lockConfig();
+  if (s_haveProf && s_wc.selector) s_wc.selector->setUser((ProfileId)s_pendProf);
+  unlockConfig();
+  if (s_wc.config) s_stage.drain<ConfigLockGuard>(*s_wc.config);
+  return s_haveMode;
+}
 }  // namespace nimbus::net
 
 namespace agent {

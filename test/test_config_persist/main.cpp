@@ -106,8 +106,19 @@ struct Device {   // one running device: the live config, the staged changes, th
   }
   bool set(Param p, int32_t v) { return post(ParamStage::maskOf(p), Staged::Set, v); }
   void pass() { stage.drain<Lock>(live); }
-  // The main task's own save (main.cpp's persistConfig: the display's menu, a low battery, every web change).
+  // The battery mode as the page stores and stages it (webui.cpp stageMainSetting).
+  bool haveProf = false;
+  ProfileId pendProf = ProfileId::Balanced;
+  bool postProfile(ProfileId p) {
+    if (!sys::saveProfile(p)) return false;
+    pendProf = p;
+    return haveProf = true;
+  }
+  // The main task's own save (main.cpp's persistConfig: the display's menu, a low battery, every web change), which first
+  // takes what is staged (webui.cpp takeStaged, lane E2-SML2).
   bool persist() {
+    if (haveProf) sel.setUser(pendProf);
+    stage.drain<Lock>(live);
     Config c = live;
     c.setProfile(sel.user());
     return sys::saveConfig(c);
@@ -566,6 +577,58 @@ static void test_no_new_caller_of_the_spi_only_card_store() {
   TEST_ASSERT_EQUAL_INT(1, seen["src/sys/config_nvs.cpp"]);
 }
 
+// Lane E2-SML2: a change stored and staged after the pass's loopWeb, then a sleep (Power off, the low battery) in the
+// same pass: persistConfig saved the older set over it and the chip slept, so after the wake it was gone. Every param
+// set and cleared, the battery mode, and all of them at once; what was pinned before stays.
+static void test_sml2_a_sleep_right_after_a_change_keeps_it() {
+  for (const Board& b : kBoards) {
+    factoryDevice(b.kind, b.present);
+    for (int i = 0; i < kParamCount; ++i) {
+      const Param p = Param(i), other = Param((i + 1) % kParamCount);
+      Device d = boot();
+      TEST_ASSERT_TRUE(d.set(other, 7));
+      d.pass();
+      TEST_ASSERT_TRUE(d.set(p, 41));
+      TEST_ASSERT_TRUE(d.persist());   // no pass between the two
+      Device woke = boot();
+      TEST_ASSERT_TRUE_MESSAGE(woke.live.hasOverride(p), b.name);
+      TEST_ASSERT_EQUAL_MESSAGE(41, woke.live.effective(p), b.name);
+      TEST_ASSERT_EQUAL_MESSAGE(7, woke.live.effective(other), b.name);
+      TEST_ASSERT_TRUE(woke.post(ParamStage::maskOf(p), Staged::Clear, 0));
+      TEST_ASSERT_TRUE(woke.persist());
+      Device again = boot();
+      TEST_ASSERT_FALSE_MESSAGE(again.live.hasOverride(p), b.name);
+      TEST_ASSERT_TRUE(again.post(allParams(), Staged::Clear, 0));
+      again.pass();
+    }
+    Device d = boot();
+    TEST_ASSERT_TRUE(d.postProfile(ProfileId::BatterySaver));
+    TEST_ASSERT_TRUE(d.set(Param::DwellMs, 1234));
+    TEST_ASSERT_TRUE(d.persist());
+    Device woke = boot();
+    TEST_ASSERT_TRUE_MESSAGE(woke.live.profile() == ProfileId::BatterySaver, b.name);
+    TEST_ASSERT_EQUAL_MESSAGE(1234, woke.live.effective(Param::DwellMs), b.name);
+  }
+  // The device's own lines (Arduino only): the stages are taken before the set is copied, a stored mode change that
+  // waits is not written over, and both sleeps save through persistConfig.
+  const std::string web = slurp("src/net/webui.cpp"), app = slurp("src/main.cpp");
+  const auto body = [](const std::string& src, const char* head) {
+    const size_t at = src.find(head);
+    TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, head);
+    return src.substr(at, src.find("\n}\n", at) - at);
+  };
+  const std::string take = body(web, "bool takeStaged() {"), save = body(app, "static void persistConfig() {");
+  TEST_ASSERT_TRUE(take.find("if (s_haveProf && s_wc.selector) s_wc.selector->setUser((ProfileId)s_pendProf);") != std::string::npos);
+  TEST_ASSERT_TRUE(take.find("s_stage.drain<ConfigLockGuard>(*s_wc.config);") != std::string::npos);
+  TEST_ASSERT_TRUE(take.find("return s_haveMode;") != std::string::npos);
+  const size_t taken = save.find("const bool modeStored = net::takeStaged();");
+  TEST_ASSERT_TRUE(taken != std::string::npos && taken < save.find("Config toSave = g_cfg;"));
+  TEST_ASSERT_TRUE(taken < save.find("toSave.setProfile(g_selector.user());"));
+  TEST_ASSERT_TRUE(save.find("if (!modeStored)\n    sys::saveMode(") != std::string::npos);
+  for (const char* sleep : {"static void enterLowBattSleep() {", "static void enterPowerOffSleep() {"})
+    TEST_ASSERT_TRUE_MESSAGE(body(app, sleep).find("persistConfig();") < 40 + std::string(sleep).size(), sleep);
+}
+
 // The page and the assistant change a param one way only: saved, then staged; the main task drains it.
 static void test_the_web_surface_changes_a_param_only_through_the_stage() {
   const std::string src = slurp("src/net/webui.cpp");
@@ -633,6 +696,7 @@ int main() {
   RUN_TEST(test_no_reset_brings_an_old_value_back);
   RUN_TEST(test_no_new_caller_of_the_spi_only_card_store);
   RUN_TEST(test_the_web_surface_changes_a_param_only_through_the_stage);
+  RUN_TEST(test_sml2_a_sleep_right_after_a_change_keeps_it);
   RUN_TEST(test_every_moved_key_is_read_through_the_moved_store_rule);
   return UNITY_END();
 }

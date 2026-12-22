@@ -220,6 +220,11 @@ void webCallbacksTestWake(std::function<String()> fn);
 // task and fire onChanged/onModeChanged. Call every main loop.
 void loopWeb();
 
+// Engine 2 (lane E2-SML2), main task: what the page or the assistant stored and staged onto the live settings now, for
+// a save that comes before the next loopWeb (persistConfig: a sleep never reaches another one). The battery mode and the
+// params are taken (loopWeb still applies them); true when a stored mode change waits: its stored value stands.
+bool takeStaged();
+
 // True (once) if a web change wants the LED ring re-composed immediately - e.g. the
 // colour theme was switched. The main loop consumes this to refreshRing() so a web
 // theme change shows on the device instantly instead of at the next ring event.
