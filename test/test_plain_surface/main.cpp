@@ -438,7 +438,7 @@ static void test_what_a_page_staged_waits_until_the_next_pass_takes_it() {
   TEST_ASSERT_TRUE(slot.waiting());
   TEST_ASSERT_TRUE(slot.take(chat));
   TEST_ASSERT_FALSE(slot.waiting());
-  // The device: the four things a page stages, each taken by its own step of the pass that follows, none of them behind
+  // The device: the three things a page stages, each taken by its own step of the pass that follows, none of them behind
   // a condition of the pass; and the poll's idle waits end for them.
   const std::string orch = readFile("src/agent/orchestrator_plain.cpp");
   const size_t w = orch.find("bool pageWorkWaiting() {");
@@ -448,8 +448,7 @@ static void test_what_a_page_staged_waits_until_the_next_pass_takes_it() {
   TEST_ASSERT_TRUE(waits.find("return s_begun && (") != std::string::npos);
   const char* const staged[][2] = {{"askBox().waiting()", "\n  serveWebAsks();"},
                                    {"foldSlot().waiting()", "\n  drainManualFold();"},
-                                   {"s_convClearReq.load(", "\n  drainConvClear();"},
-                                   {"terminatesStaged()", "\n  drainTerminates();"}};
+                                   {"s_convClearReq.load(", "\n  drainConvClear();"}};
   for (const auto& s : staged) {
     TEST_ASSERT_TRUE_MESSAGE(has(waits, s[0]), s[0]);
     TEST_ASSERT_TRUE_MESSAGE(has(pass, s[1]), s[1]);
@@ -457,6 +456,11 @@ static void test_what_a_page_staged_waits_until_the_next_pass_takes_it() {
   TEST_ASSERT_EQUAL_size_t(pass.find("return"), pass.rfind("return", pass.find("drainConvClear();")));   // !s_begun alone
   TEST_ASSERT_TRUE(has(readFile("src/agent/telegram.cpp"), "loops::webMutationsWaiting() || orchestrator::pageWorkWaiting()"));
   TEST_ASSERT_TRUE(has(orch, "g_jobs->pumpToReport()"));
+  // A report's turn lets a person's waiting message go first, and the page lists its agent as done while it runs.
+  TEST_ASSERT_TRUE(has(orch, "d.ownerWaiting = g_sinks.ownerWaiting;"));
+  TEST_ASSERT_TRUE(has(readFile("src/main.cpp"), "sinks.ownerWaiting = ownerMessageWaiting;"));
+  const size_t pump = orch.find("int pumpJobs() {"), report = orch.find("plain::deliverReports(*g_jobs", pump);
+  TEST_ASSERT_TRUE(report != std::string::npos && orch.find("refreshSessionSnapshot();", pump) < report);
 }
 
 // G92: the page stages one Summarize now; a second waits (429); the turn task takes it once.

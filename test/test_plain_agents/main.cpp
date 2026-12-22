@@ -216,6 +216,7 @@ struct Device {
     };
     j.turnInFlight = [this] { return inTurn; };
     j.holdReports = [this] { return quiet; };   // orchestrator_plain.cpp buildJobDeps (E2-Z38)
+    j.ownerWaiting = [this] { return messageWaits; };   // ... and a person's message that waits (E2-LAT2)
     j.holdRoutineOnly = kept.hostedHold;          // E2-Z41: hosted holds a routine's spawns' reports only
     j.synthesize = [this](const std::string& chat) {
       if (engine1) {   // E2-Z7: engine 1 runs (a refused engine-2 start): its synthesis, which marks nothing
@@ -258,6 +259,7 @@ struct Device {
   }
   bool quiet = false;   // quiet hours (orchestrator_plain.cpp quietNow): reports wait (E2-Z38)
   std::vector<std::string> reportChats;   // whose report turns ran
+  bool messageWaits = false;   // a local turn is queued or a Telegram page held (main.cpp ownerMessageWaiting)
   bool busyReports = false;   // E2-Z53: the report turn answers Busy (a paused or held head)
 
   plain::Status boot() {
@@ -434,19 +436,23 @@ static void test_a_started_job_reports_back_as_its_own_turn() {
 
 // Lane E2-LAT2: the pass of the poll loop that sees the last agent end runs its report turn. It ran in the next one,
 // after an open long poll (up to 30 s). Two agents: one report turn, in the pass that saw the second end. A failure is
-// the same; a report that has to wait (quiet hours, no turn possible now) is tried once a pass, as before.
+// the same; a report that has to wait (quiet hours, no turn possible now) is tried once a pass, as before. A person's
+// message that waits already goes first, however long its turn takes: the report comes after it, whole, and never as the
+// raw fallback.
 static void test_a_report_comes_in_the_pass_that_saw_the_last_agent_end() {
   struct Case {
     const char* what;
     int agents;
     agent::JobState end;
-    bool quiet, busy;
+    bool quiet, busy, message;
   };
-  const Case cases[] = {{"one agent", 1, agent::JobState::Done, false, false},
-                        {"two agents", 2, agent::JobState::Done, false, false},
-                        {"a failed one", 1, agent::JobState::Error, false, false},
-                        {"quiet hours", 1, agent::JobState::Done, true, false},
-                        {"no turn now", 1, agent::JobState::Done, false, true}};
+  const Case cases[] = {{"one agent", 1, agent::JobState::Done, false, false, false},
+                        {"two agents", 2, agent::JobState::Done, false, false, false},
+                        {"a failed one", 1, agent::JobState::Error, false, false, false},
+                        {"quiet hours", 1, agent::JobState::Done, true, false, false},
+                        {"no turn now", 1, agent::JobState::Done, false, true, false},
+                        {"a message waits", 1, agent::JobState::Done, false, false, true},
+                        {"a message waits, two agents", 2, agent::JobState::Error, false, false, true}};
   for (const Case& c : cases) {
     Kept kept;
     kept.adapter.pollScript = {agent::JobState::Running, c.end};
@@ -457,6 +463,7 @@ static void test_a_report_comes_in_the_pass_that_saw_the_last_agent_end() {
     dev.model.push(sp::say("Here is what they found."));
     dev.quiet = c.quiet;
     dev.busyReports = c.busy;
+    dev.messageWaits = c.message;
     int passes = 0;
     while (dev.jobs->activeCount() && passes < 40) {
       TEST_ASSERT_EQUAL_MESSAGE(0, dev.reportsRun, c.what);
@@ -464,11 +471,15 @@ static void test_a_report_comes_in_the_pass_that_saw_the_last_agent_end() {
       ++passes;
     }
     TEST_ASSERT_TRUE_MESSAGE(passes < 40, c.what);
-    const bool now = !c.quiet && !c.busy;
+    const bool now = !c.quiet && !c.busy && !c.message;
     TEST_ASSERT_EQUAL_MESSAGE(now ? c.agents : 0, dev.reportsRun, c.what);
     TEST_ASSERT_EQUAL_MESSAGE(now ? 1 : 0, dev.reportTurns, c.what);
-    dev.quiet = dev.busyReports = false;
-    dev.pumps(4);
+    if (c.message) dev.pumps(8);   // 160 s: past the raw fallback's clock
+    TEST_ASSERT_TRUE_MESSAGE(dev.delivered.empty(), c.what);
+    dev.quiet = dev.busyReports = dev.messageWaits = false;
+    dev.pumps(1);
+    TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportTurns, c.what);
+    dev.pumps(3);
     TEST_ASSERT_EQUAL_MESSAGE(c.agents, dev.reportsRun, c.what);
     TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportTurns, c.what);
   }

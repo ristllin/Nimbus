@@ -736,13 +736,6 @@ void stageTerminate(const std::string& id) {
   portEXIT_CRITICAL(&g_termSpin);
 }
 
-bool terminatesStaged() {
-  portENTER_CRITICAL(&g_termSpin);
-  const bool staged = !g_termQueue.empty();
-  portEXIT_CRITICAL(&g_termSpin);
-  return staged;
-}
-
 
 // ---- delivery helpers -------------------------------------------------------
 

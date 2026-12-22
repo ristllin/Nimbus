@@ -80,6 +80,7 @@ struct Sinks {
   SpeakSink  speak  = nullptr;  // -> audio TTS (optional; bench-broken here)
   DeviceSink device = nullptr;  // -> ring/power executor (led/lights/reboot)
   RepliedSink replied = nullptr;   // -> the web chat's waiting page
+  bool (*ownerWaiting)() = nullptr;   // a person's message waits for the turn task (a local turn queued, a page held)
 };
 
 // How long a FAILED sub-agent's red arc holds on the ring before it is reaped

@@ -340,9 +340,9 @@ a quiet background turn; the next owner turn says it).
   a poll reconnect that are already under way. On the new engine what a web page
   staged for this task ends the idle waits the same way: a routine change, the
   question behind Turn anatomy or the summary card, Summarize now, Clear
-  conversation, an agent's Stop. The next pass takes it, so one item ends one wait.
+  conversation. The next pass takes it, so one item ends one wait.
   A finished agent needs no wait at all: the pass that sees the last one end runs
-  the report turn.
+  the report turn, after the turn of a person's message that already waits.
 - **Low-battery deep sleep**: full stop; config persisted; wake by the 5-minute
   timer. All
   loop state re-derives at the next boot (no backfill), and the first 10 min

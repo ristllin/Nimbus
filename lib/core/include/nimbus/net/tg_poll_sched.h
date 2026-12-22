@@ -98,8 +98,8 @@ constexpr uint32_t tgIdleSleepMs(bool localWaiting, uint32_t elapsedMs, uint32_t
 // work, something staged from the web page for this task's next pass, or a quiesce (not running).
 // From the page: a routine change (applied by the loops tick: a delete waited out up to a whole 30 s
 // long-poll, and a restart meanwhile dropped it) and, lane E2-LAT2, a page's question to the turn
-// task, Summarize now, Clear conversation and an agent's Stop. The next pass takes whatever it was,
-// so nothing staged once ends two waits.
+// task, Summarize now and Clear conversation. The next pass takes whatever it was, so nothing staged
+// once ends two waits.
 constexpr bool tgIdleEnds(bool localTurn, bool stagedWork, bool fromThePage, bool running) {
   return localTurn || stagedWork || fromThePage || !running;
 }

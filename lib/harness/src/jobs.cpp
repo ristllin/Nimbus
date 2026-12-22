@@ -1126,6 +1126,12 @@ bool JobEngine::reportHeld(const FreshResult& f) const {
   return !(d_.journal && d_.journal->unreportedNearFull());
 }
 
+bool JobEngine::reportsWait() const {
+  if (!hasFreshResults()) return false;
+  if (d_.ownerWaiting && d_.ownerWaiting()) return true;
+  return std::all_of(fresh_.begin(), fresh_.end(), [this](const FreshResult& f) { return reportHeld(f); });
+}
+
 uint32_t JobEngine::runOfTag(const std::string& tag) const {
   for (const auto& tr : tagRuns_)
     if (tr.first == tag) return tr.second;
@@ -1863,10 +1869,8 @@ int JobEngine::pump() {
   // parked) - and the raw fallback fires only after kSynthFallbackMs of that real
   // stuckness. New work starting re-arms the clock.
   // E2-Z38: quiet hours hold the reports; E2-Z41: only while every parked one is held (a routine's only on hosted)
-  // and never once the ring could not keep another waiting report.
-  const bool held = hasFreshResults() && std::all_of(fresh_.begin(), fresh_.end(), [this](const FreshResult& f) {
-                      return reportHeld(f);
-                    });
+  // and never once the ring could not keep another waiting report. E2-LAT2: and while a person's message waits.
+  const bool held = reportsWait();
   if (!hasFreshResults() || activeCount() != 0 || held) {
     drained_ = false;
   } else {

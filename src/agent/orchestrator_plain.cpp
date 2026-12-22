@@ -3294,6 +3294,7 @@ JobEngine::Deps buildJobDeps() {
   };
   d.turnInFlight = [] { return s_inTurn.load(std::memory_order_relaxed); };
   d.holdReports = reportsQuiet;
+  d.ownerWaiting = g_sinks.ownerWaiting;
   // The pump only names the chat whose reports are parked; pumpJobs runs them after the pump returns
   // (a direct call: the report turn's frames never sit under the pump's, nor under a std::function a
   // turn also calls, which the tg_poll stack gate would read as a turn inside a turn).
@@ -3329,6 +3330,7 @@ __attribute__((noinline)) int pumpJobs() {
   if (s_reportsFor.empty() || s_inTurn.load(std::memory_order_relaxed)) return n;   // never inside a turn
   const std::string chatId = std::move(s_reportsFor);
   s_reportsFor.clear();
+  refreshSessionSnapshot();   // E2-LAT2: the page lists the agent as done while its report's turn runs
   int ran = 0;
   const plain::Status st = plain::deliverReports(*g_jobs, chatId, reportTurnIn, ran);
   if (ran || !st.ok()) alogf("e2: agent reports for %s: %d ran, %s", chatId.c_str(), ran, nimbus::orch::tx::errSlug(st.err));
@@ -3456,7 +3458,7 @@ void serveWebAsks() {
 // Whatever a page staged for this pass: each of the drains above and below takes its own, run or refused.
 bool pageWorkWaiting() {
   return s_begun && (plain::surface::askBox().waiting() || plain::surface::foldSlot().waiting() ||
-                     s_convClearReq.load(std::memory_order_relaxed) || terminatesStaged());
+                     s_convClearReq.load(std::memory_order_relaxed));
 }
 
 // G92: a staged Summarize now runs here, on the turn task that owns the arena: the chat's compaction

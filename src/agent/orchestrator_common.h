@@ -42,7 +42,6 @@ extern bool                  s_inVoiceMessage;   // tg_poll only
 extern SemaphoreHandle_t g_sessMux;   // guards the snapshot; begin() creates it
 void refreshSessionSnapshot();        // tg_poll only: after begin() and each pump()
 void drainTerminates();               // tg_poll only: the staged session.terminate calls
-bool terminatesStaged();              // any task: one waits for that
 
 // ---- reply sinks (orchestrator_common.cpp) ----------------------------------------
 bool chatAllowed(const String& cid);                    // in the persisted Telegram allowlist

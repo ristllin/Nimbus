@@ -278,6 +278,9 @@ class JobEngine {
     // Lane E2-Z38 (engine 2; null on engine 1): true while parked results wait (quiet hours). No synthesis and no
     // raw fallback runs meanwhile and the stuck clock does not run; once it is false the pump takes them up.
     std::function<bool()> holdReports;
+    // Lane E2-LAT2 (engine 2; null on engine 1): a person's message waits for the turn task. Its turn goes first: the
+    // parked results wait as in quiet hours, their stuck clock too, and the next pump without one takes them up.
+    std::function<bool()> ownerWaiting;
     // Lane E2-Z41 (ruling 139 item 2): the hold applies to a routine's spawns only (hosted: v5.2.0 delivered an
     // attended spawn's report at once; only a routine's waits with the routine's own note). The device: false.
     bool holdRoutineOnly = false;
@@ -344,6 +347,7 @@ class JobEngine {
   // none (its v5.2.0 behaviour on hosted).
   void dropReportTurns() {
     d_.holdReports = nullptr;
+    d_.ownerWaiting = nullptr;
     d_.reportTurns = false;
     d_.readDoc = nullptr;
     d_.persistResult = nullptr;
@@ -419,6 +423,8 @@ class JobEngine {
   // Lane E2-Z41: is this parked result held now? The hold applies (to a routine's only, when so set) and lapses
   // when the ring of finished jobs could no longer keep another waiting report (review wave 6, finding 9).
   bool reportHeld(const FreshResult& f) const;
+  // Whether every parked result waits now: a person's message goes first, or quiet hours hold them all.
+  bool reportsWait() const;
 
   // Whose parked results a turn reads (CUM-830): the owner's turns read every result
   // a sub-agent started for the owner brought back (one person across channels), a
