@@ -986,6 +986,7 @@ class ChatBinding {
     // through the device's hook as a turn no person started (no typing, no line).
     r.pace = d_.pace;
     r.pendingSpend = pendingInLedgerCounts();   // E2-LAT2: as this chat's turns
+    r.paidHeld = d_.paidHeld;                   // E2-SML3: and stops where a limit does
     if (d_.fireAck)
       r.ack = d_.fireAck;   // par2-4: the device's own, whatever the routine's chat
     else if (d_.onProgress)

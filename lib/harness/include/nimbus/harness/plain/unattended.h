@@ -283,6 +283,9 @@ struct RoutineDeps {
   // E2-LAT2: each answered exchange's usage, in the ledger's counts (EngineDeps::pendingSpend): the fire's spend counts
   // toward the limits, and toward what a cut may lose, before `fired` files it whole. Null: none.
   std::function<void(const std::string& provider, const std::string& model, const nimbus::orch::TokenUsage& u)> pendingSpend;
+  // Lane E2-SML3: EngineDeps::paidHeld, asked before each further request of the fire: a limit of the owner's that the fire
+  // crossed stops it there, and FireReport::ownerLine says so. Null: the limits are read between fires only.
+  std::function<std::string(const std::string& provider)> paidHeld;
 };
 
 enum class FireResult : uint8_t {
@@ -297,6 +300,9 @@ struct FireReport {
   TurnOutcome outcome;            // the routine engine's turn (rounds, trip, status, end facts)
   std::string noteId;
   RoutineOutput output;           // for the state file (nextRoutineState)
+  // Lane E2-SML3: the owner's one line when his limit stopped the fire partway: which routine and why ("" else). The host
+  // sends it to him, whatever chat the routine's note goes to.
+  std::string ownerLine;
   Status status = Status::success();
 };
 // Run one fire: its own engine on routine-<id>, starting from its state alone, the Policy hook

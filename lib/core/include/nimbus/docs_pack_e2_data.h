@@ -1548,7 +1548,7 @@ control. This page explains both, in plain words.)NIMBUSDOC"},
 | Helpers (sub-agents) | Not started. A helper still running on a provider's side (OpenAI, Anthropic) is stopped, what it uses until it stops counts, and its result is not delivered; one message names the helpers being stopped. Raising the ceiling does not restart them. A helper that ran inside its one request (Mistral, Z.ai, Cumulo Nimbus, a custom endpoint) had already finished and keeps its result. Stopping a helper yourself always works. |
 | Photos and images | Not described or generated. |
 | Voice | Dictation and spoken replies are off. |
-| Routines | Skipped for as long as the pause lasts. They are not counted as runs and they are not switched off; the Routines list shows them as skipped. |
+| Routines | Skipped for as long as the pause lasts. They are not counted as runs and they are not switched off; the Routines list shows them as skipped. One that reaches the limit while it runs stops there, and you get one line that names it and the reason. |
 | Reminders and wakeups | Kept. Each one runs a few minutes after paid calls resume. |
 | Web search, memory search by meaning | Off. Memory is kept, and searching it by keyword still works. |
 | Screening of messages from guests and users | Off. Their message gets a short line that it could not be processed. |

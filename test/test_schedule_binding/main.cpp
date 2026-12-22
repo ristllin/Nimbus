@@ -212,6 +212,7 @@ struct Device {
       lastTools = rep.tools;   // E2-Z21 (item 6): what the fire's log line names
       filed = plain::turnSpendOf(rep.outcome, "anthropic", "claude-haiku-5-5");   // as orchestrator_plain.cpp files it
       billedBeforeFiled = billed.size();
+      ownerLine = rep.ownerLine;   // E2-SML3: what the host tells the owner
     };
     sch::FireBinding b = plain::fireBindingFor(*binding, &routineFiles, d);
     if (chatTurns) b.inChat = [this](const sch::ChatFire& f) { return chatTurn(f); };
@@ -302,6 +303,7 @@ struct Device {
   std::vector<Billed> billed;      // ChatBindingDeps::pendingSpend: each answered exchange, as it is billed
   orch::TurnSpend filed;           // the fire's whole spend, once it is over
   size_t billedBeforeFiled = 0;
+  std::string ownerLine;           // FireReport::ownerLine of the last fire
 };
 
 orch::ToolResult call(MemHost& h, const std::string& json, bool owner = false) {
@@ -424,6 +426,78 @@ void test_a_fires_requests_count_as_they_are_billed() {
   TEST_ASSERT_EQUAL_UINT32(cached, gotCached);
   TEST_ASSERT_EQUAL(1, (int)dev.filed.n);
   TEST_ASSERT_EQUAL_UINT32(gotIn, dev.filed.slot[0].in);
+}
+
+// Lane E2-SML3: a limit of the owner's that a fire crosses stops it before its next request, whichever limit and whosever
+// chat the routine delivers to. The owner gets one line that names the routine and the reason; the routine's chat hears
+// nothing, and the chat's own "told once a pause" is not used up (limitChat is not asked). A fire under its limits
+// runs to its end and says nothing.
+void test_a_limit_crossed_in_a_fire_stops_it_and_the_owner_reads_which_and_why() {
+  struct Limit {
+    std::string line, told;
+  };
+  const Limit limits[] = {
+      {orch::dayStopLine(), "The routine \"Three files\" stopped partway: today's spending cap is reached. Replies start again at "
+                            "midnight, or raise the cap on the device's web page under Assistant > Usage."},
+      {plain::accountStopLine(plain::AccountStop::MonthCap, true),
+       "The routine \"Three files\" stopped partway: this month's spending limit is reached. Raise it on the device's web page "
+       "under Assistant > Usage."},
+      {plain::overBudgetLine("anthropic"),
+       "The routine \"Three files\" stopped partway: the usage limit you set for the AI service (Anthropic) is reached. Raise it on the device's "
+       "web page under Assistant > Usage, or wait until it resets."},
+      {"Another service's words.", "The routine \"Three files\" stopped partway: Another service's words."},
+  };
+  for (const Limit& limit : limits)
+    for (const bool member : {false, true})
+      for (const size_t after : {size_t(1), size_t(2), size_t(99)}) {   // crossed by the first request, by the second, never
+        const std::string what = limit.told + (member ? " member, " : " owner, ") + std::to_string(after);
+        Device dev;
+        if (member) dev.chat = "2002", dev.role = orch::Role::User;
+        dev.wakeTools();
+        dev.chatTurns = false;
+        int asked = 0;
+        dev.moreDeps = [&](plain::ChatBindingDeps& d) {
+          d.paidHeld = [&](const std::string& p) {
+            TEST_ASSERT_EQUAL_STRING("anthropic", p.c_str());
+            return dev.billed.size() >= after ? limit.line : std::string();
+          };
+          d.limitChat = [&asked](const std::string&) { return ++asked, plain::LimitChat{false, false}; };
+        };
+        dev.boot();
+        const orch::ToolResult r = call(
+            dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"Three files"})");
+        TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+        for (int i = 0; i < 2; ++i) dev.model.push(sp::call("read_file", R"({"path":"notes/a.md"})", "Reading."));
+        dev.model.push(sp::say("Both read."));
+        asked = 0;
+        plain::limitTold().clear();
+        orch::providerPark().pause("anthropic", orch::kPauseProviderLimit);   // as the limits store pauses it meanwhile
+        const orch::FireOutcome o = dev.fire(idIn(r));
+        const bool untold = plain::limitTold().due("anthropic", dev.chat);
+        orch::providerPark().resume("anthropic", orch::kPauseProviderLimit);
+        plain::limitTold().clear();
+        const bool cut = after < 99;
+        TEST_ASSERT_TRUE_MESSAGE(untold, what.c_str());   // the chat's own line of the pause is still to come
+        TEST_ASSERT_EQUAL_MESSAGE(cut ? after : 3, dev.model.requests().size(), what.c_str());
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(cut ? limit.told.c_str() : "", dev.ownerLine.c_str(), what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(cut ? 0 : 1, dev.sent.size(), what.c_str());   // the routine's chat: its reply or nothing
+        TEST_ASSERT_TRUE_MESSAGE(o.ok, o.error.c_str());                         // not a failure: the routine runs again on its day
+        TEST_ASSERT_EQUAL_MESSAGE(!cut, o.answered, what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(0, asked, what.c_str());
+        uint32_t in = 0;
+        for (const Device::Billed& b : dev.billed) in += b.use.promptTokens;
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(in, dev.filed.slot[0].in, what.c_str());   // what it cost is filed
+      }
+  // The device tells the owner on the one road of its notices (the binding's report, whatever chat it ran for).
+  std::string src;
+  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
+    char buf[4096];
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) src.append(buf, n);
+    std::fclose(fp);
+  }
+  const size_t fired = src.find("d.fired = [provider, sub]"), end = src.find("\n    };", fired);
+  TEST_ASSERT_TRUE(fired != std::string::npos);
+  TEST_ASSERT_TRUE(src.find("(void)notice::toOwner(String(rep.ownerLine.c_str()), telegram::ownerChat);", fired) < end);
 }
 
 void test_an_engine_one_record_fires_on_engine_2_and_loops_json_is_byte_identical() {
@@ -1199,6 +1273,7 @@ int main(int, char**) {
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
   RUN_TEST(test_counter_a_routine_fire_makes_one_request_on_the_small_model);
   RUN_TEST(test_a_fires_requests_count_as_they_are_billed);
+  RUN_TEST(test_a_limit_crossed_in_a_fire_stops_it_and_the_owner_reads_which_and_why);
   RUN_TEST(test_an_engine_one_record_fires_on_engine_2_and_loops_json_is_byte_identical);
   RUN_TEST(test_an_update_changes_the_named_record_and_no_other);
   RUN_TEST(test_remind_makes_the_owners_record_approved_even_with_ask_first);

@@ -12,6 +12,7 @@
 
 #include "nimbus/harness/jobs.h"   // fenceOutsideContent: the one fence (RB-Q2a)
 #include "nimbus/harness/log.h"
+#include "nimbus/harness/plain/head_gate.h"   // routineCutLine
 #include "nimbus/harness/platform.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/connector_grant.h"   // a routine's connector grant (lane E2-P-CONN2)
@@ -544,6 +545,7 @@ struct Fire {
   std::unique_ptr<PlainEngine> engine;
   HeldNote note;
   bool captured = false;
+  std::string limit;   // the limit's line that stopped the fire (RoutineDeps::paidHeld)
   TurnInput input;   // the fire's turn, here and not on the tg_poll stack (lane E2-FIX2B)
 
   std::string noteId() const { return fire.def.id + "-" + std::to_string(fire.fireAt); }
@@ -627,6 +629,9 @@ struct Fire {
     };
     e.deliver = [this](const DeliverInput& in, DeliverOutcome& out) { return capture(in, out); };
     e.pendingSpend = deps.pendingSpend;   // E2-LAT2
+    if (deps.paidHeld) e.paidHeld = [this](const std::string& provider) { return limit = deps.paidHeld(provider); };
+    // Its line is its own (ownerLine): the chat's one line of the pause stays untold, and no log says it was kept from him.
+    e.limitChat = [](const std::string&) { return LimitChat{true, true}; };
     e.noCompaction = "routine-fires-start-from-their-state";   // nothing older is resident to compact
     e.failover = deps.failover;   // R8: a held head's fire starts on its stand-in
     return e;
@@ -661,9 +666,10 @@ bool depsOk(const RoutineDeps& d) {
          d.owner.deliver && d.owner.append;
 }
 
-// The fire's note, final: the limit it stopped at, or nothing at all (silence).
+// The fire's note, final: the limit it stopped at, or nothing at all (silence); and the owner's line when his own did.
 FireResult finish(Fire& f, const TurnOutcome& o, uint64_t now, FireReport& out) {
   const bool tripped = o.trip != GuardTrip::None;
+  if (!f.limit.empty()) routineCutLine(f.fire.def.name, f.limit, out.ownerLine);
   if (!f.captured && !tripped) return FireResult::Silent;
   if (!f.captured) {
     f.note.id = f.noteId();

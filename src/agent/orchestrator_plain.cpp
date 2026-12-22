@@ -2968,6 +2968,10 @@ nimbus::orch::FireOutcome fireEntry(const String& chatIn, const String& id) {
     d.fired = [provider, sub](const plain::FireReport& rep) {
       s_fireResult = fireResultWord(rep.result);   // E2-Z17 (B1): the fire's log line says where the note went
       s_fireTools = rep.tools;                     // E2-Z21 (item 6): and the tools it offered
+      if (!rep.ownerLine.empty()) {   // E2-SML3: a limit of the owner's stopped it: he is told, whose chat it is or not
+        s_fireResult = "cut(limit)";
+        (void)notice::toOwner(String(rep.ownerLine.c_str()), telegram::ownerChat);
+      }
       store::recordProviderSpend(plain::turnSpendOf(rep.outcome, provider, sub), "routine");
       // E2-FIX14: the park learns what the routine's head answered; nobody was told, so the owner's next
       // message still gets the episode's notice (engine 1: a routine may carry it, never take it).

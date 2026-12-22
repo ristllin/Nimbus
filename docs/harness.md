@@ -1101,7 +1101,10 @@ its own transcript, `routine-<id>` (a chat key holds `[a-z0-9_-]` only, so not `
   run at most 90 s past it (PRD section 6's gap between its 90 s guard and its 180 s wall); 0.25 USD a fire as a runaway stop (ruling 84 item 9; lane
   E2-PAR1). A fire that reaches one ends honestly: one last round with
   no tools, and what reaches the owner carries "Stopped partway (<limit>)." after the routine's text
-  (alone when the text is empty), never silence.
+  (alone when the text is empty), never silence. The owner's own limits (the daily cap, the monthly
+  one, a provider's) are read before each further request of the fire too (`RoutineDeps::paidHeld`):
+  one it crossed stops it there with no last round, and the owner reads one line that names the
+  routine and the reason (`FireReport::ownerLine`), whatever chat the routine writes to.
 - **Held delivery.** The fire's reply is stored first in the outbox (`HeldStore`, the binding's
   file), then sent to the owner's chat and appended **whole** to his transcript as one device note,
   `[routine <name> 2026-11-17 Tue 06:00] <text>` (`appendOwnerNote`; owner ruling 81: isolation

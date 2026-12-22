@@ -282,6 +282,16 @@ inline std::string accountStopLine(AccountStop s, bool owner, const std::string&
   return std::string();
 }
 
+// Lane E2-SML3: the owner's line about a routine one of his limits stopped partway: 'The routine "Morning brief" stopped
+// partway: ' and the limit's own words (`limit`, a line above), after the head every one of them starts with.
+inline void routineCutLine(const std::string& name, const std::string& limit, std::string& out) {
+  const size_t head = sizeof(person_words::kNotAnswered) - 1;
+  out = "The routine \"";
+  out += name;
+  out += "\" stopped partway: ";
+  out += limit.c_str() + (limit.compare(0, head, person_words::kNotAnswered) == 0 ? head : 0);
+}
+
 // A paused provider's line (the owner's copy pass, E2-COPYA): the overall monthly limit, or the one the owner set for
 // this service; a pause of his own.
 inline std::string pausedLine(const std::string& provider, uint8_t paused) {
