@@ -1093,6 +1093,16 @@ static nimbus::net::TgWait awaitPollResponse(uint32_t deadline, int timeoutS) {
 // rp.retryAfterS), a connect or socket failure, or a 200 body that does not parse. An
 // oversized batch leaves rp.count 0 (re-polled limit=1 next).
 // `yielded` is set when the idle wait was given up for a waiting local turn (CUM-462).
+// When a running turn peeks (turnAckQueued): every answered getUpdates counts as the look. Poll task only.
+static nimbus::net::PeekGate s_peekGate;
+static void telegramAsked(bool answered) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (answered) s_peekGate.looked(millis());
+#else
+  (void)answered;   // the earlier engine peeks at each turn's first boundary, as released
+#endif
+}
+
 static void fetchOnePage(int32_t offset, int longPollS, std::vector<nimbus::tg::Update>& out,
                          nimbus::orch::RawPage& rp, bool& yielded,
                          nimbus::net::TgPollOutcome* outcome = nullptr) {
@@ -1122,6 +1132,7 @@ static void fetchOnePage(int32_t offset, int longPollS, std::vector<nimbus::tg::
     // (neutral for CUM-308) and rp.count stays 0, so nothing is batched or acked.
     closePollSocket();
     yielded = true;
+    telegramAsked(true);   // nothing was waiting until now
     alogi("telegram: long-poll cut short for a local turn");
     return;
   }
@@ -1162,6 +1173,7 @@ static void fetchOnePage(int32_t offset, int longPollS, std::vector<nimbus::tg::
   // A 200 whose body is not an ok:true page backs off like any failed fetch, instead
   // of polling the same unreadable answer again a second later.
   rp.fetchError = !parsedOk;
+  telegramAsked(parsedOk);
   // A clean ok:true body (empty batch or real updates) is proof the token works;
   // an unparseable/ok:false body on a non-error status stays neutral (Transient),
   // never counted as an auth failure.
@@ -3198,17 +3210,25 @@ bool turnProgressLine(const String& chatId, const String& line, bool* left) {
 // advanced, so the post-turn poll still processes every message normally - and
 // acknowledges each one that arrived past the page being drained (the peek
 // re-serves that page; its updates are this turn's own input, never queued).
-// Rate-limited: a fast turn's boundaries are seconds apart and each peek is a
+// Rate-limited (PeekGate): a fast turn's boundaries are seconds apart and each peek is a
 // short TLS session.
-static constexpr uint32_t kPeekGapMs = 10000;
-static uint32_t s_lastPeekMs = 0;
 static int32_t s_peekAckedId = 0;   // high-water: Telegram update ids only grow
+
+// The updates that get the line: one a chat (the earlier engine: every message, as released).
+static std::vector<const nimbus::tg::Update*> ackLines(const std::vector<const nimbus::tg::Update*>& queued) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return nimbus::net::peekLines(queued, [](const std::string& chat) { return isAllowed(String(chat.c_str())); });
+#else
+  std::vector<const nimbus::tg::Update*> out;
+  for (const nimbus::tg::Update* u : queued)
+    if (!u->edited && !u->chatId.empty() && isAllowed(String(u->chatId.c_str()))) out.push_back(u);
+  return out;
+#endif
+}
 
 int turnAckQueued() {
   if (!enabled() || !g_token.length()) return 0;
-  const uint32_t now = millis();
-  if (s_lastPeekMs && now - s_lastPeekMs < kPeekGapMs) return 0;
-  s_lastPeekMs = now;
+  if (!s_peekGate.due(millis())) return 0;
   std::vector<nimbus::tg::Update> ups;
   nimbus::orch::RawPage rp;
   bool yielded = false;
@@ -3224,12 +3244,10 @@ int turnAckQueued() {
   // the portable, host-tested one (test_tg_peek).
   const auto toAck = nimbus::net::peekQueuedToAck(
       ups, s_peekAckedId, [](int32_t id) { return pageUpdate(id) != nullptr; });
-  for (const nimbus::tg::Update* pu : toAck) {
-    const nimbus::tg::Update& u = *pu;
-    s_peekAckedId = u.updateId;
-    if (u.edited || u.chatId.empty() || !isAllowed(String(u.chatId.c_str()))) continue;
+  if (!toAck.empty()) s_peekAckedId = toAck.back()->updateId;   // in id order
+  for (const nimbus::tg::Update* u : ackLines(toAck)) {
     // notice-route: the acknowledgement of a message its own turn stores next (a note would precede the message it answers)
-    if (sendNow(u.chatId.c_str(), "Got it. The assistant answers this after what it's working on now."))
+    if (sendNow(u->chatId.c_str(), "Got it. The assistant answers this after what it's working on now."))
       acked++;
   }
   return acked;

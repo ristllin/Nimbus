@@ -150,8 +150,9 @@ void turnTyping(const String& chatId);
 bool turnProgressLine(const String& chatId, const String& line, bool* left = nullptr);
 // Peek at messages that arrived while the turn runs (getUpdates timeout=0 at
 // the current offset; the offset is NOT advanced, so the post-turn poll still
-// processes them normally) and acknowledge each newly-seen allowed one
-// immediately. Rate-limited. Returns the count acknowledged.
+// processes them normally) and acknowledge the newly-seen ones of allowed chats
+// immediately, one line a chat. Rate-limited, the poll that brought the turn's own
+// message included (nimbus/net/tg_receive.h PeekGate). Returns the lines sent.
 int turnAckQueued();
 
 // Live token swap: adopt a NEW bot token without a reboot. Staged here (any task)

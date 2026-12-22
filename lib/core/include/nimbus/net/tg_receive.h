@@ -164,6 +164,44 @@ std::vector<const tg::Update*> peekQueuedToAck(const std::vector<tg::Update>& pe
   return out;
 }
 
+// Which of those updates get the line (lane E2-LAT2): each allowed chat's first, so an album or several messages in a
+// row are acknowledged once a peek, not once a photo. In id order; an edit is no message.
+template <class Allowed>
+std::vector<const tg::Update*> peekLines(const std::vector<const tg::Update*>& queued, Allowed allowed) {
+  std::vector<const tg::Update*> out;
+  for (const tg::Update* u : queued) {
+    if (u->edited || u->chatId.empty() || !allowed(u->chatId)) continue;
+    const bool had = std::any_of(out.begin(), out.end(), [u](const tg::Update* v) { return v->chatId == u->chatId; });
+    if (!had) out.push_back(u);
+  }
+  return out;
+}
+
+// When a running turn's boundary peeks (lane E2-LAT2). A peek is a connection of its own (about 0.7 s on a board), so
+// there is one at most every kGapMs after the last time Telegram was asked: by a peek, or by the poll that brought the
+// turn's own message, or by the long poll a local turn cut short (Telegram answers an open one the moment a message is
+// there). A message sent after that is acknowledged at the first boundary past the gap, as before; the peek at a
+// turn's first boundary, which could only see the page just read, is gone. Poll task only.
+class PeekGate {
+ public:
+  static constexpr uint32_t kGapMs = 10000;
+  // Telegram said at `nowMs` what waits.
+  void looked(uint32_t nowMs) {
+    asked_ = true;
+    atMs_ = nowMs;
+  }
+  // A boundary at `nowMs`: whether to peek now (it counts as the look, answered or not).
+  bool due(uint32_t nowMs) {
+    if (asked_ && nowMs - atMs_ < kGapMs) return false;
+    looked(nowMs);
+    return true;
+  }
+
+ private:
+  bool     asked_ = false;
+  uint32_t atMs_ = 0;
+};
+
 // The chat of the page's newest plain-text turn candidate from an allowed chat (the held
 // text the typing indicator is for); "" when there is none.
 template <class Allowed>

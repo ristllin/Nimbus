@@ -1,5 +1,6 @@
 #include <unity.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -22,6 +23,10 @@
 //     message that genuinely arrived mid-turn;
 //   - the high-water dedupes across peeks (one ack, not one per boundary);
 //   - the ack consumes nothing: the post-turn poll still runs the message's turn;
+//   - a chat gets one line a peek, however many messages (an album) it sent;
+//   - the poll that brought the turn's message counts as the look (PeekGate), so a short
+//     turn opens no connection to look again: the connections of a scripted short turn are
+//     counted, and a message sent mid-turn is acknowledged as soon after it as before;
 //   - the device seam: turnAckQueued routes through the filter (src grep, the
 //     test_tg_hooks style).
 
@@ -110,6 +115,59 @@ struct Device {
   std::vector<std::string> turnChats;
   std::vector<std::pair<int, std::pair<std::string, std::string>>> injects;
 
+  // The connections, as the device opens them (one at a time): the poll's stays open until anything else dials.
+  nimbus::net::PeekGate gate;
+  int connects = 0, peeks = 0;
+  bool pollOpen = false;
+  bool forgetPolls = false;      // the rule before: only a peek counts as the look
+  int failFetches = 0;           // the next fetches fail (Telegram did not answer)
+  int rounds = 0;                // > 0: a turn is the device's own order: that many head requests, reply, reply check
+  uint32_t roundMs = 1000;
+  std::vector<std::pair<int32_t, uint32_t>> ackedAt;   // (update, when its line went out), scripted turns
+  void dial() {
+    ++connects;
+    srv.now += 600;
+  }
+  void work(uint32_t ms) {
+    pollOpen = false;
+    dial();
+    srv.now += ms;
+  }
+  void boundary() {   // turnAckQueued
+    if (!gate.due(srv.now)) return;
+    ++peeks;
+    std::vector<Update> page;
+    const TgFetch f = fetch(cursor.offset(), 0, page);
+    pollOpen = false;
+    if (f.rp.fetchError) return;
+    const auto queued =
+        nimbus::net::peekQueuedToAck(page, ackHighWater, [&](int32_t id) { return rx.updateOf(id) != nullptr; });
+    if (!queued.empty()) ackHighWater = queued.back()->updateId;
+    for (const Update* u : nimbus::net::peekLines(queued, [this](const std::string& c) { return allowed(c); })) {
+      ackedAt.push_back({u->updateId, srv.now});
+      work(100);
+    }
+  }
+  void scriptedTurn() {
+    const uint32_t start = srv.now;
+    std::sort(arrivals.begin(), arrivals.end(), [](const Arrival& a, const Arrival& b) { return a.atMs < b.atMs; });
+    size_t next = 0;
+    for (int r = 0; r < rounds; ++r) {
+      for (; next < arrivals.size() && start + arrivals[next].atMs <= srv.now; ++next)
+        srv.send(arrivals[next].chat, "sent mid-turn");
+      boundary();
+      work(roundMs);
+    }
+    arrivals.clear();
+    work(100);    // the reply
+    work(1000);   // its check
+  }
+  struct Arrival {
+    uint32_t atMs;   // after the turn began
+    std::string chat;
+  };
+  std::vector<Arrival> arrivals;
+
   explicit Device(Server& s) : srv(s), guard(rtc), rx(cursor, batch, guard) {
     guard.boot(BootKind::PowerOn, kBuild);
     cursor.seed(0);
@@ -118,6 +176,15 @@ struct Device {
   // ---- Io ----
   TgFetch fetch(int32_t offset, int, std::vector<Update>& out) {
     TgFetch f;
+    if (!pollOpen) dial();
+    pollOpen = true;
+    if (failFetches > 0) {
+      --failFetches;
+      pollOpen = false;
+      f.rp.fetchError = true;
+      return f;
+    }
+    if (!forgetPolls) gate.looked(srv.now);
     srv.fetch(offset, out);
     f.rp.count = (int)out.size();
     f.rp.limit = 10;
@@ -148,6 +215,7 @@ struct Device {
       if (inj.first == turns) srv.send(inj.second.first, inj.second.second);
     ++turns;
     turnChats.push_back(chat);
+    if (rounds) return scriptedTurn();
     // The device's turnAckQueued (rate limit aside): the peek at the cursor's
     // offset, timeout 0, the offset NOT advanced.
     std::vector<Update> page;
@@ -249,6 +317,83 @@ static void test_filter_drops_high_water_and_page_keeps_the_rest() {
   TEST_ASSERT_EQUAL_INT(0, (int)none.size());
 }
 
+// An album sent while a turn runs: its chat gets one line, not one a photo; another chat's message in the same peek
+// gets its own; a stranger's and an edit none. All of them count as seen.
+static void test_a_chat_gets_one_line_a_peek() {
+  std::vector<Update> v(8);
+  for (size_t i = 0; i < v.size(); ++i) {
+    v[i].updateId = 10 + (int32_t)i;
+    v[i].chatId = i == 4 ? "200" : i == 5 ? "666" : "100";
+  }
+  v[0].edited = true;
+  std::vector<const Update*> queued;
+  for (const Update& u : v) queued.push_back(&u);
+  const auto lines = nimbus::net::peekLines(queued, [](const std::string& c) { return c != "666"; });
+  TEST_ASSERT_EQUAL_INT(2, (int)lines.size());
+  TEST_ASSERT_EQUAL_INT(11, lines[0]->updateId);
+  TEST_ASSERT_EQUAL_INT(14, lines[1]->updateId);
+  Server srv;
+  Device d(srv);
+  d.rounds = 6;
+  d.roundMs = 4000;
+  srv.send("100", "what changed in the update?");
+  for (int i = 0; i < 5; ++i) d.arrivals.push_back({2000u + 300u * i, "100"});   // five photos of one album
+  d.runUntilIdle();
+  TEST_ASSERT_EQUAL_INT(1, (int)d.ackedAt.size());
+}
+
+// The connections of a short turn, from the message's own poll to the idle one after it: the poll, the head's request,
+// the reply, its check, the next poll. A change that dials once more fails here; the peek at the first boundary was
+// such a one (about 0.7 s before every reply).
+static void test_a_short_turn_opens_five_connections() {
+  Server srv;
+  Device d(srv);
+  d.rounds = 1;
+  srv.send("100", "say ok");
+  d.runUntilIdle();
+  TEST_ASSERT_EQUAL_INT(1, d.turns);
+  TEST_ASSERT_EQUAL_INT(0, d.peeks);
+  TEST_ASSERT_EQUAL_INT(5, d.connects);
+}
+
+// A message sent at any moment of a long turn gets its line at the first boundary that comes 10 s after Telegram was
+// last asked, and never later than it did when the turn's first boundary peeked as well.
+static void test_a_message_sent_mid_turn_is_acknowledged_as_soon_as_before() {
+  for (uint32_t at = 500; at < 20000; at += 500) {
+    uint32_t when[2] = {0, 0};
+    for (const bool firstBoundaryPeeks : {false, true}) {   // true: the rule before (every poll forgotten)
+      Server srv;
+      Device d(srv);
+      d.rounds = 12;
+      d.roundMs = 2000;
+      srv.send("100", "a long one");
+      d.arrivals.push_back({at, "100"});
+      d.forgetPolls = firstBoundaryPeeks;
+      d.runUntilIdle();
+      TEST_ASSERT_EQUAL_INT(2, d.turns);
+      TEST_ASSERT_EQUAL_INT(1, (int)d.ackedAt.size());
+      when[firstBoundaryPeeks] = d.ackedAt[0].second;
+    }
+    TEST_ASSERT_TRUE_MESSAGE(when[0] <= when[1], "acknowledged later than before");
+  }
+}
+
+// Telegram did not answer the last poll (a cut line): nobody looked, so the turn's first boundary does.
+static void test_a_poll_that_failed_is_no_look() {
+  Server srv;
+  Device d(srv);
+  std::vector<Update> page;
+  TEST_ASSERT_TRUE(d.gate.due(srv.now));   // nothing asked since the start
+  srv.now += nimbus::net::PeekGate::kGapMs - 1;
+  TEST_ASSERT_FALSE(d.gate.due(srv.now));
+  d.failFetches = 1;
+  (void)d.fetch(0, 0, page);
+  srv.now += 1;
+  TEST_ASSERT_TRUE(d.gate.due(srv.now));
+  (void)d.fetch(0, 0, page);
+  TEST_ASSERT_FALSE(d.gate.due(srv.now));
+}
+
 // ---- the device seam (the test_tg_hooks style) ------------------------------------
 
 static std::string readFile(const char* path) {
@@ -312,6 +457,16 @@ static void test_device_peek_routes_through_the_filter() {
                            "the peek does not route through the host-tested filter");
   TEST_ASSERT_TRUE_MESSAGE(body.find("pageUpdate(") != std::string::npos,
                            "page membership does not come from the receiver's drained page");
+  // And through the gate and the one-line rule; every answered getUpdates, and the long poll a local turn cut short,
+  // counts as the look.
+  TEST_ASSERT_TRUE(body.find("if (!s_peekGate.due(millis())) return 0;") < body.find("fetchOnePage("));
+  TEST_ASSERT_TRUE(body.find(": ackLines(toAck))") != std::string::npos);
+  TEST_ASSERT_TRUE(tg.find("return nimbus::net::peekLines(queued,") != std::string::npos);
+  const size_t fetch = tg.find("static void fetchOnePage(");
+  const std::string poll = tg.substr(fetch, tg.find("\n}\n", fetch) - fetch);
+  const size_t cut = poll.find("telegramAsked(true);"), whole = poll.find("telegramAsked(parsedOk);");
+  TEST_ASSERT_TRUE(cut > poll.find("yielded = true;") && cut < poll.find("return;", poll.find("yielded = true;")));
+  TEST_ASSERT_TRUE(whole != std::string::npos && whole > cut);
 }
 
 int main(int, char**) {
@@ -319,6 +474,10 @@ int main(int, char**) {
   RUN_TEST(test_own_message_never_acked_mid_turn);
   RUN_TEST(test_no_update_of_the_drained_page_is_acked);
   RUN_TEST(test_filter_drops_high_water_and_page_keeps_the_rest);
+  RUN_TEST(test_a_chat_gets_one_line_a_peek);
+  RUN_TEST(test_a_short_turn_opens_five_connections);
+  RUN_TEST(test_a_message_sent_mid_turn_is_acknowledged_as_soon_as_before);
+  RUN_TEST(test_a_poll_that_failed_is_no_look);
   RUN_TEST(test_device_peek_routes_through_the_filter);
   return UNITY_END();
 }
