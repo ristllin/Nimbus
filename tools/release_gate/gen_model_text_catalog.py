@@ -167,6 +167,7 @@ NON_MODEL_FILES: dict = {
     "src/agent/connector_tools_dev.cpp": "E2-C2: the device binding of connector_tools and connector_call; its "
     "literals are the two tool names it registers, the provider's host and the HTTP request's header lines, never "
     "sent to a model (the tools' text is texts.h)",
+    "src/sys/lat_trace.cpp": "E2-LAT1: the turn profile of test images (LAT on, off, FLASH, FILL): console lines only",
     "src/sys/card_diag.cpp": "E2-Z57: the memory card's diagnostic console ops of test images (CARDRING?, CARDID?, "
     "...): lines printed on the serial console for the bench, never sent to a model",
     "lib/core/include/nimbus/orch/e2_settings_rows.h": "E2-Z16: the four engine-2 settings' field labels of the "

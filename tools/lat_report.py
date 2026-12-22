@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Where a turn's time went, from the rows a test board kept while `LAT on` was armed (src/sys/lat_trace.h).
+
+  python3 tools/lat_report.py stacks.bin files.bin firmware.elf [--from MS --to MS] [--min MS] [--below NAME] [--deep]
+
+The two .bin files are GET /api/test/lat?what=stacks and ?what=files, taken after `LAT off`; the ELF is the one the
+board runs. It prints the turn task's call tree with the milliseconds spent below each function (sampled every 10 ms),
+and each file's opens, bytes and milliseconds. Times are the board's millis(), as in the log with `LOGMS on`.
+"""
+
+import argparse
+import bisect
+import re
+import struct
+import subprocess
+from pathlib import Path
+
+SAMPLE = struct.Struct("<3I60I")
+FILEOP = struct.Struct("<7I2Hc11s64s")
+# below these a call tree says nothing more about the product (use --deep for a file system's or TLS's own calls)
+ENDS = re.compile(
+    r"NetworkClientSecure::|^(fs::|VFS|esp_vfs|vfs_littlefs|lfs_|f_|delay$|__wrap_|xQueue|pthread_|mbedtls_|nvs_|esp_flash)"
+)
+OPS = {"r": "read", "w": "write", "a": "append", "x": "absent", "m": "rename", "d": "delete", "s": "stat"}
+
+
+def pc_of(v: int) -> int:
+    """a return address as the CPU keeps it (window bits on top) -> the call's own address"""
+    return ((v & 0x3FFFFFFF) | 0x40000000 if v & 0x80000000 else v) - 3
+
+
+def names(pcs, elf):
+    """address -> the function there, by the ELF's symbol table (the app's own objects carry no line table)"""
+    nm = Path.home() / ".platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-nm"
+    out = subprocess.run([str(nm), "-nC", elf], capture_output=True, text=True, check=True).stdout
+    at, fn = [], []
+    for line in out.splitlines():
+        m = re.match(r"([0-9a-f]{8}) [tTwW] (.+)", line)
+        if m:
+            at.append(int(m[1], 16))
+            fn.append(short(m[2]))
+    return {p: fn[bisect.bisect_right(at, p) - 1] if p >= at[0] else hex(p) for p in pcs}
+
+
+def short(fn: str) -> str:
+    fn = re.sub(r"\{lambda.*?\}", "{lambda}", fn)
+    while "<" in fn:
+        less = re.sub(r"<[^<>]*>", "", fn)
+        if less == fn:
+            break
+        fn = less
+    return re.sub(r"\(anonymous namespace\)::", "", fn).split("(")[0].strip()[-80:]
+
+
+def tree(samples, nm, floor, below="", deep=False):
+    root = {}
+    for ms, end, pcs in samples:
+        node = root
+        path = [nm.get(pc_of(v), "?") for v in reversed(pcs) if v]
+        if below:
+            hit = [i for i, fn in enumerate(path) if below in fn]
+            if not hit:
+                continue
+            path = path[hit[0] :]
+        for fn in path:
+            node = node.setdefault(fn, [0, {}])
+            node[0] += end - ms
+            node = node[1]
+            if not deep and ENDS.search(fn):
+                break
+
+    def show(node, depth):
+        for fn, (ms, below) in sorted(node.items(), key=lambda kv: -kv[1][0]):
+            if ms < floor:
+                continue
+            kids = [v[0] for v in below.values()]
+            if len(kids) == 1 and kids[0] == ms:  # a plain chain: only its last call tells something
+                show(below, depth)
+                continue
+            print(f"{ms:7d} {'  ' * depth}{fn}")
+            show(below, depth + 1)
+
+    show(root, 0)
+
+
+def text(b: bytes) -> str:
+    return b.split(b"\0")[0].decode("utf-8", "replace")
+
+
+def main() -> None:
+    a = argparse.ArgumentParser()
+    a.add_argument("stacks"), a.add_argument("files"), a.add_argument("elf")
+    a.add_argument("--from", dest="lo", type=int, default=0)
+    a.add_argument("--to", dest="hi", type=int, default=1 << 32)
+    a.add_argument("--min", type=int, default=50)
+    a.add_argument("--below", default="", help="only the tree below the first function whose name holds this")
+    a.add_argument("--deep", action="store_true", help="go on below the file system, TLS and waits")
+    a = a.parse_args()
+    raw = [
+        SAMPLE.unpack_from(b, i)
+        for b in [Path(a.stacks).read_bytes()]
+        for i in range(0, len(b) - SAMPLE.size + 1, SAMPLE.size)
+    ]
+    rows = []
+    for k, s in enumerate(raw):
+        end = raw[k + 1][0] if k + 1 < len(raw) else s[1] + 10
+        lo, hi = max(s[0], a.lo), min(end, a.hi)
+        if hi > lo:
+            rows.append((lo, hi, s[3:]))
+    nm = names({pc_of(v) for r in rows for v in r[2] if v}, a.elf)
+    print(f"the turn task, {sum(r[1] - r[0] for r in rows)} ms in {len(rows)} places")
+    tree(rows, nm, a.min, a.below, a.deep)
+    by = {}
+    for b in [Path(a.files).read_bytes()]:
+        for i in range(0, len(b) - FILEOP.size + 1, FILEOP.size):
+            ms, ou, ru, wu, cu, rb, wb, nr, nw, op, task, path = FILEOP.unpack_from(b, i)
+            if a.lo <= ms < a.hi:
+                d = by.setdefault((text(task), OPS.get(op.decode(), "?"), text(path)), [0] * 7)
+                for j, v in enumerate((1, rb, wb, ou, ru, wu, cu)):
+                    d[j] += v
+    print(
+        f"\n{'task':10} {'what':7} {'n':>3} {'read B':>8} {'write B':>8} {'open ms':>8} {'read':>6} {'write':>6} {'close':>6}  file"
+    )
+    for (task, op, path), d in sorted(by.items(), key=lambda kv: -sum(kv[1][3:])):
+        print(
+            f"{task:10} {op:7} {d[0]:3d} {d[1]:8d} {d[2]:8d} {d[3] / 1000:8.1f} {d[4] / 1000:6.1f} {d[5] / 1000:6.1f} {d[6] / 1000:6.1f}  {path}"
+        )
+
+
+if __name__ == "__main__":
+    main()

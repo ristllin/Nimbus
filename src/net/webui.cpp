@@ -21,6 +21,7 @@
 #include "nimbus/orch/e2_settings_rows.h"   // engine 2's settings rows (E2-Z16: shared with nimbusd)
 #include "nimbus/orch/health_rows.h"   // parksJson: the park in /api/orch
 #include "nimbus/orch/connectors_wire.h"   // /api/test/connwire grid seam
+#include "../sys/lat_trace.h"              // E2-LAT1: /api/test/lat
 #include "nimbus/orch/mcp_alias.h"        // E2-Z17 G64: /api/test/astool reads engine 1's names on engine 2
 
 #include "version.h"  // NIMBUS_FW_VERSION/BUILD -> /api/state fw/build
@@ -4374,6 +4375,21 @@ void beginWeb(const WebConfig& wc) {
   // hardcoded to "web", and the privacy assertions need several distinct
   // principals. Rides the same inbound queue as every other injected message,
   // and reports a full queue rather than dropping (D3).
+#if defined(NIMBUS_LAT_TRACE)
+  // Lane E2-LAT1: the turn profile's rows (sys/lat_trace.h), as they lie in memory; the console's LAT off comes first.
+  s_server.on("/api/test/lat", HTTP_GET, [](AsyncWebServerRequest* r) {
+    if (authBlocked(r)) return;
+    const bool files = r->hasParam("what") && r->getParam("what")->value() == "files";
+    size_t n = 0;
+    const uint8_t* rows = nimbus::lat::rows(files, n);
+    if (!rows || !n) { r->send(404, "text/plain", "no rows"); return; }
+    r->send(r->beginResponse("application/octet-stream", n, [rows, n](uint8_t* b, size_t max, size_t at) -> size_t {
+      const size_t k = at >= n ? 0 : (n - at < max ? n - at : max);
+      memcpy(b, rows + at, k);
+      return k;
+    }));
+  });
+#endif
   s_server.on("/api/test/inject", HTTP_POST, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
     String chat = r->hasParam("chat", true) ? r->getParam("chat", true)->value() : "";

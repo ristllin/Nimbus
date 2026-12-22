@@ -106,6 +106,7 @@
 #include "agent/files_subsystem.h"       // CARDTIME replace - the file store's whole-file replace; CUTARM
 #include "nimbus/orch/psram_alloc.h"     // ALLOCREFUSE - the working allocator hooks
 #include "sys/link_time.h"               // LINKX phase marks, LOGMS serial stamps (lane RB-M2)
+#include "sys/lat_trace.h"               // LAT: where a turn's time goes (lane E2-LAT1)
 #include <ArduinoJson.h>
 
 // Lane RB-M2's timing state (declared in sys/link_time.h): test builds only, and every name
@@ -3235,6 +3236,12 @@ void dispatch(String line) {
 #endif
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   if (line.startsWith("AIDREAD ")) { aidReadCmd(line.substring(8)); return; }
+#endif
+#if defined(NIMBUS_LAT_TRACE)
+  if (line.startsWith("LAT ")) {
+    if (!nimbus::lat::command(line.substring(4))) reply("LAT: not done (no memory for its rows, no clock, or a bad count)");
+    return;
+  }
 #endif
   if (line == "LOGMS on" || line == "LOGMS off") {
     nimbus::linkTime::linkTimeLogMs = (line == "LOGMS on");
