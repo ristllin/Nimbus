@@ -34,8 +34,9 @@ earlier engine (v5.2.x) follows.
     downloads) went to the first chat on the allowed list, which on a shared device could be someone else.
   - When paid requests are stopped, the device gives the reason (a missing key, a spending limit, no credit) only in the
     owner's chats. Other chats are told that the assistant is paused and to ask the owner. The assistant, or a note
-    about a voice message or a photo, may still tell another person that a provider refused or is out of credit. A
-    person you made an admin can still use `/usage` and `/budget`.
+    about a voice message or a photo, may still tell another person the reason: that a provider refused, is out of
+    credit, is paused or has no key, or that a spending limit is reached. A person you made an admin can still use
+    `/usage` and `/budget`.
 - **One price everywhere.** The cost counted for each reply, the spend limits, the Usage page and the model list now
   use the same price for a model, your own prices included. A price you change counts from the next reply.
   - New built-in price: Claude Fable 5.2, 8 USD per million tokens in and 40 USD out. Fable 5.1 and 5.2, Opus 5 and
@@ -70,7 +71,7 @@ earlier engine (v5.2.x) follows.
   - **Monthly spend warning:** it stops nothing. It replaces the built-in warning at 80% of the ceiling, so set it below
     the ceiling.
   - **This month:** a graph of the month's spend against your monthly warning and ceiling, like a phone's data screen.
-    The line leaves out some costs the caps do count (voice, generated images, memory search), so it can end below the
+    The line leaves out some costs the caps do count (such as voice, generated images and memory search), so it can end below the
     total shown above it. The caps follow the total.
   - The assistant can set a warning, or a new or lower cap, when you ask in a typed message.
   - Two small costs now count too: photo descriptions, and the device's own check of a reply (a Claude model with an
@@ -103,13 +104,11 @@ earlier engine (v5.2.x) follows.
   could last until the next restart, and nobody was told. Now it ends by itself, and the chat gets one message with
   the reason and about how long. Meanwhile reminders arrive as plain text and helpers' results without a summary.
   Your own messages are always answered.
-- **Fixed: changing the model after an error.** Right after an AI service fails, you can ask the assistant to use another
-  model. Before, it refused in your next message.
 - **Fixed: the status the assistant reads.** The device's status was not valid data on the new engine, so a program
   reading it could fail. It is now.
 - **Fixed: ring brightness.** Asking the assistant for a ring brightness now changes it. Before, it changed a value the
   ring did not use.
-- **Little room left for updates.** On the Freenove boards the new image leaves about 150,200 B free of the
+- **Little room left for updates.** On the Freenove boards the new image leaves about 150,300 B free of the
   6,553,600 B an update may use; v6.0.1 left about 251,000 B. This changes nothing for you today. We lowered our own
   minimum from 200,000 B to 150,000 B for this release, and plan to make the image smaller before adding features.
 - **Who gets it by itself.** Only with automatic updates on; they are off unless you turned them on. `/update` or the
@@ -125,10 +124,10 @@ earlier engine (v5.2.x) follows.
 
 - **Computer tests (22 Dec, the release's code):** more than 7,500 tests, none failed. The release tools' own tests and
   the hosted service's tests pass.
-- **No test with a real AI service** was run on this release. Answer quality and what the cache costs are checked with
-  prepared answers only; answer quality was last measured for v6.0.0.
-- **Free room for an update (22 Dec):** 150,160 B on the Freenove 3.5 and 4.0 inch boards, 150,240 B on the 2.8 inch,
-  183,456 B on the Nimbus Classic; our minimum is 150,000 B.
+- **No test with a real AI service** was run on this release. Answer quality was not measured (last
+  measured for v6.0.0), and what the cache costs is checked with prepared answers only.
+- **Free room for an update (22 Dec):** 150,320 B on the Freenove 3.5 and 4.0 inch boards, 150,368 B on the 2.8 inch,
+  183,584 B on the Nimbus Classic; our minimum is 150,000 B.
 
 ### Known limits
 
@@ -137,8 +136,9 @@ earlier engine (v5.2.x) follows.
     each) and up to three times that for large ones; longer with a new album. A reply that uses tools sends them
     several times. Fewer photos in the setting is faster. Mistral may cut a request at 60 seconds; whether sending
     counts is not known.
-  - **Anthropic key:** photos are uploaded to your own Anthropic account, about 1 to 3 seconds for a usual photo and up to
-    10 for a large one. A copy is kept until the photo leaves the conversation, at most 30 days, so a break of days
+  - **Anthropic key:** photos are uploaded to your own Anthropic account, about 2 to 7 seconds for a usual photo and 10 or
+    more for a large one. The first message after this update, or after you change to a Claude model, uploads the chat's
+    earlier photos first: about 45 seconds to 2 minutes for 20 usual ones. A copy is kept until the photo leaves the conversation, at most 30 days, so a break of days
     uploads nothing again. A photo still in the conversation after that, or whose copy had to make room (48 copies for
     all chats), is uploaded again with your next message. `/clear` deletes a chat's copies at once, and so does removing
     a person.
@@ -152,6 +152,8 @@ earlier engine (v5.2.x) follows.
   to 1 hour. Your daily warning, monthly ceiling and provider limits stay.
 - **While the memory card does not answer,** something the device told you reaches the assistant after your next message,
   not before it. Replies to slash commands are not kept in the conversation.
+- **The web page's own chat** does not show a routine's message, or a reminder sent as plain text, although the assistant
+  knows them (v6.0.x has this too). In Telegram they arrive, so set routines and reminders for a Telegram chat.
 - **A price changed in two places:** if you change a price on the web page while a proposal for it waits, `/budget
   confirm` writes the proposal's price over yours.
 - **The daily check** forgets its last suggestion if its file is lost, so it could repeat one within 30 days.
@@ -159,14 +161,18 @@ earlier engine (v5.2.x) follows.
 
 ### Checked on a device
 
-On two Freenove 2.8 inch boards (21 and 22 Dec), with prepared answers in place of a real AI service. On this release's
-code before its last text changes:
+On two Freenove 2.8 inch boards (21 and 22 Dec), with prepared answers in place of a real AI service and simulated
+Telegram messages. On this release's code; all but the photo copies ran just before one last small photo fix:
 
-- five starts out of five in Orchestrator and in Notifier mode, and again after replacing v6.0.1 by cable, with nothing
-  lost;
-- the adjusted ring, screen and alert values stay after a restart;
+- five starts out of five in Orchestrator and in Notifier mode; after replacing v6.0.1 by cable, five out of five in
+  Orchestrator mode, with settings, limits, prices, a routine and the conversation kept;
+- an adjusted LED brightness and "needs you" time stay after a restart (the other ring, screen and alert values are
+  stored with them and were checked by computer tests);
+- six photos on the Cumulo router's standard model go as images, not as descriptions;
+- the spending pause of the assistant's follow-ups: one message with the reason and about how long, reminders as plain
+  text, your own message answered, and about an hour later the assistant went on by itself, with no restart;
 - the device's status reads as valid data;
-- after an AI service failed, the next message changed the model;
+- after an AI service failed once, the next message changed the model;
 - photo copies: uploaded once, not again after a restart, deleted after a summary and by `/clear`, and tried again when a
   deletion failed;
 - the checks of a reply and photo descriptions are counted.
@@ -177,20 +183,26 @@ On a build from before the last fixes:
 - a price you set, cache price included, is used by the next reply and stays after a restart;
 - a genuine price file is used; an altered, an older and a wrong one are refused;
 - the daily check sends its message once, never changes the setting, and records nothing when switched off;
-- settings saved on the web page stay after a restart, and a wrong value is refused with the reason;
+- settings saved on the web page stay after a restart (all but the ring, screen and alert values, which that build
+  still lost), and a wrong value is refused with the reason;
 - the assistant changes only what a setting's class allows;
 - a spending warning is in the conversation once, also after a restart, and not after `/clear`;
 - the daily cap stops paid calls, `/budget confirm` lifts it, and midnight ends it; the monthly warning comes, and the
   "This month" graph draws;
-- sixteen photos, ten of them a new album, went inside one request without running short of memory.
+- sixteen photos, ten of them a new album, fit in one request without running short of memory (the request was built,
+  not sent).
 
 ### Not yet checked on a device
 
-No Nimbus Classic is available, so its image is checked by computer tests only.
+No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests
+only.
 
-- anything with a real AI service: a real answer, what the cache saves, uploading and deleting real photo copies, and
-  how long sending photos takes;
-- the pause that ends by itself, and photos on the Cumulo router's standard model;
+- anything with a real AI service: a real answer, what the cache saves, uploading and deleting real photo copies, how
+  long sending photos takes, and whether memory is enough while a large photo request is sent;
+- anything through a real Telegram chat;
+- going back to v6.0.1;
+- the Prices table on the device's page;
+- the follow-ups' pause when they start too often, not cost too much;
 - the first start of the released image itself;
 - 20 to 30 earlier photos with an Anthropic key, and a copy reaching its 30 days;
 - the ring's brightness on a board with a light ring;
