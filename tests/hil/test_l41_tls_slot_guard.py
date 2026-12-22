@@ -258,10 +258,23 @@ def test_discovery_request_runs_inside_the_gate():
 def test_archive_tls_runs_only_on_the_poll_task():
     """The tg_archive.cpp exception holds only while its TLS (TgFileSource, used by
     runDownloads, reached from tick) runs inside telegram.cpp's pollTask and closes the
-    poll socket first. A second caller, or a download before the close, fails here."""
+    poll socket first. A second caller, or a download before the close, fails here.
+    Lane E2-LAT3: the new engine's TgFileSource opens no session at all, it asks over the
+    poll's own (telegram::tgLink), so its tick has nothing to close; its second user,
+    fetchItem, is a message's own photo, file or voice note, on the same task."""
     arc = (_SRC / "agent" / "tg_archive.cpp").read_text()
     users = [n for n, _, b in _functions(arc) if re.search(r"\bTgFileSource\s+\w+\s*\(", b)]
-    assert users == ["runDownloads"], f"TgFileSource opened outside runDownloads: {users}"
+    assert users == ["runDownloads", "fetchItem"], f"TgFileSource opened outside runDownloads and fetchItem: {users}"
+    e2 = arc[arc.index("class TgFileSource") : arc.index("class TgFileSource", arc.index("class TgFileSource") + 1)]
+    assert "net_(telegram::tgLink(), token.c_str())" in e2, "the new engine's source left the poll's session"
+    assert not re.search(r"WiFiClientSecure|connectTg|connectHost", e2.split("#else")[0]), (
+        "it opens a session of its own"
+    )
+    items = {
+        p.relative_to(_SRC).as_posix(): p.read_text().count("tgarchive::fetchItem(")
+        for p in sorted(_SRC.rglob("*.cpp"))
+    }
+    assert {k: v for k, v in items.items() if v} == {"agent/telegram.cpp": 2}, "an item is fetched somewhere else"
     run = _fn_map("agent/tg_archive.cpp")["runDownloads"][1]
     assert 0 <= run.find("beforeTls()") < run.find("TgFileSource "), "the poll socket must close before the download"
     callers = [
@@ -272,7 +285,10 @@ def test_archive_tls_runs_only_on_the_poll_task():
     ]
     assert callers == ["agent/telegram.cpp:pollTask"], f"archive downloads reached from: {callers}"
     poll = _fn_map("agent/telegram.cpp")["pollTask"][1]
-    assert re.search(r"tgarchive::tick\([^;]*&closePollSocket\)", poll), "tick must close the poll socket first"
+    ticks = re.findall(r"tgarchive::tick\(.*", poll)
+    assert len(ticks) == 2 and ticks[0].endswith("nullptr);") and ticks[1].endswith("&closePollSocket);"), (
+        "the earlier engine's tick must close the poll socket first"
+    )
 
 
 def test_allowlisted_helpers_are_called_by_a_slot_holder():

@@ -127,7 +127,7 @@ def test_the_look_guard_sees_the_question_replaced():
 def dedupe_faults(files_cpp: str, telegram_cpp: str) -> list:
     faults = []
     save = body_of(files_cpp, "bool saveStream(const std::string& project")
-    if not before(save, "g_store.sameContent(project, hash, ownerNs)", "staged.fs.open(") or not re.search(
+    if not before(save, "g_store.sameContent(project, hash, ownerNs)", "ItemReader src(staged)") or not re.search(
         r"sameContent\(project, hash, ownerNs\)\)\s*\{.*?return true;", save, re.S
     ):
         faults.append("saveStream stores a second copy")
@@ -148,7 +148,7 @@ def test_the_dedupe_guard_sees_each_revert():
     good_files = (
         "bool saveStream(const std::string& project) {\n"
         "  if (g_store.sameContent(project, hash, ownerNs)) {\n    return true;\n  }\n"
-        "  File src = staged.fs.open(p);\n}\n"
+        "  ItemReader src(staged);\n}\n"
         "bool holdsSameContent(int) {\n  return g_store.sameContent(a, b, c) != nullptr;\n}\n"
     )
     good_tg = (
