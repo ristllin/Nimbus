@@ -165,7 +165,9 @@ before anything unmounts or reformats the card, and during a factory erase.
 `transport: heaptrace` line and the per-round `headloop` line stay in the RAM ring and
 on serial. The durable log keeps the abnormal ones (no response, a 5xx, a capped round,
 internal memory under 12 KB free or an 8 KB largest block) and one folded relay summary
-every 15 minutes. These lines once filled 83-98% of every rotated SD file, so whatever
+every 15 minutes. On the new engine a question to a provider (a GET, which a running
+agent brings up to 23 times a minute) is durable only when it failed or an allocation
+did. These lines once filled 83-98% of every rotated SD file, so whatever
 led up to a crash aged out within hours.
 
 ### Boot record and crash report

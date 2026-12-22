@@ -349,7 +349,9 @@ a quiet background turn; the next owner turn says it).
   the poll lasts 5 seconds and an end is noticed within about 7, after ten minutes 15
   seconds and within about 17. It costs about 23 requests a minute to the provider and as
   many to Telegram in the first two minutes, then about 9, then 4 (3 before) and none when
-  none runs. A question lets a person's message that waits go first, for 15 seconds at most.
+  none runs. An answer that says nothing new is not written down by the engine but once in
+  15 seconds; the transport's trace line of each exchange stays in the RAM ring and on
+  serial. A question lets a person's message that waits go first, for 15 seconds at most.
   A provider that fails is asked every 30 seconds, then more slowly. Still one connection at
   a time. A run its provider reports as cancelled is over like one the owner stopped.
 - **Low-battery deep sleep**: full stop; config persisted; wake by the 5-minute

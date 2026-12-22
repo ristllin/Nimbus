@@ -2,7 +2,9 @@
 
 #include <ArduinoJson.h>
 #include <cstring>
+#include <fstream>
 #include <regex>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -274,6 +276,35 @@ static void test_abnormal_predicate() {
   TEST_ASSERT_TRUE(t.abnormal());
 }
 
+// Review L8 of lane E2-TLS1: a question (a GET) is asked again and again while an agent runs, 23 times a minute. On a board
+// whose largest free block is a little under 8 KB, as in a healthy exchange of v5.1.0 (36612/8180), each of them went to the
+// lasting log, which without a card holds 7 minutes of that. It is there when it failed or an allocation did; else in the
+// RAM ring and on the console.
+static void test_a_question_is_lasting_evidence_only_when_something_failed() {
+  ExchangeTrace t;
+  t.pre = t.conn = t.done = {36612, 8180};
+  t.minFree = 11000;
+  TEST_ASSERT_TRUE(t.abnormal());
+  t.question = true;
+  TEST_ASSERT_FALSE(t.abnormal());
+  t.af = 1;
+  TEST_ASSERT_TRUE(t.abnormal());
+  t.af = 0;
+  for (const Stage s : {Stage::Connect, Stage::Head, Stage::Body, Stage::Read, Stage::Headers, Stage::Parse}) {
+    t.fail = s;
+    TEST_ASSERT_TRUE(t.abnormal());
+  }
+  // The new engine's transport says which exchange is one, before anything can fail.
+  std::ifstream in("src/agent/transport_tls.cpp");
+  std::stringstream src;
+  src << in.rdbuf();
+  const std::string s = src.str();
+  const size_t made = s.find("ExchangeTrace trace;"), said = s.find("trace.question = req.method == \"GET\";", made);
+  TEST_ASSERT_TRUE(made != std::string::npos && said < s.find("tracedExchange(io, trace", made));
+  const size_t gate = s.rfind("#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2", said);
+  TEST_ASSERT_TRUE(gate > made && gate != std::string::npos);
+}
+
 // ---- the retained-document guard ------------------------------------------------
 // The device runs exactly this pair after a whole stream parse:
 // retainedTooLarge(measureJson(doc)). One string holds at most 65,535 B
@@ -329,6 +360,7 @@ int main() {
   RUN_TEST(test_healthy_line_keeps_the_field_order);
   RUN_TEST(test_errors_keep_the_markers_and_name_evidence);
   RUN_TEST(test_abnormal_predicate);
+  RUN_TEST(test_a_question_is_lasting_evidence_only_when_something_failed);
   RUN_TEST(test_retained_guard_fires_over_the_cap);
   RUN_TEST(test_retained_guard_quiet_under_the_cap);
   RUN_TEST(test_upload_and_pacing_ride_last_and_the_line_stays_short);

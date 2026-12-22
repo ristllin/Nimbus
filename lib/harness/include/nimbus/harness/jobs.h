@@ -306,10 +306,11 @@ class JobEngine {
     uint32_t pollIntervalMs    = 15000;  // AGENT_POLL_INTERVAL_MS
     // Engine 2 on a device (lane E2-TLS1): after an answer that came, one running agent is asked again this soon (in
     // turn, one request a pump), so an end is noticed within seconds. 0: after pollIntervalMs. An answer that says what
-    // the last one said changes nothing and writes nothing but once a pollIntervalMs; a provider that fails is asked at
-    // twice pollIntervalMs, then more slowly, as before. Once the newest agent has run for lookSoonMs the gap is
-    // lookLaterMs, and after lookLongMs it is pollIntervalMs again: who has waited that long does not notice some seconds,
-    // and a research run of an hour, or one that never ends, is not asked for all day.
+    // the last one said changes nothing and is written down here but once a pollIntervalMs (the transport's trace line
+    // stays, in the RAM ring alone); a provider that fails is asked at twice pollIntervalMs, then more slowly, as before.
+    // Once the newest agent has run for lookSoonMs the gap is lookLaterMs, and after lookLongMs it is pollIntervalMs
+    // again: who has waited that long does not notice some seconds, and a research run of an hour, or one that never
+    // ends, is not asked for all day.
     uint32_t lookGapMs         = 0;
     uint32_t lookLaterMs       = 5000;
     uint32_t lookSoonMs        = 120000;

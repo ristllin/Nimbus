@@ -433,6 +433,9 @@ class TlsTransport : public HttpTransport {
     trace.host = req.host.c_str();
     trace.path = req.path.c_str();
     trace.body = (uint32_t)bodyLength(req);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    trace.question = req.method == "GET";
+#endif
     trace.pre = sampleHeap();
     trace.atMs = millis();
     LINKTIME_BEGIN(trace.atMs);

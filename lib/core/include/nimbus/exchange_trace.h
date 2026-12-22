@@ -73,12 +73,14 @@ struct ExchangeTrace {
   uint32_t durMs = 0;      // how long it held the slot
   uint32_t wms = 0;        // the body's upload: its first slice to its last byte written
   uint32_t pms = 0;        // the part of wms spent waiting for DMA headroom between slices
+  bool question = false;   // engine 2: a GET, asked again and again while an agent runs
 
   // "transport: heaptrace api.x.com/v1/messages body=71508 pre=24760/11764 conn=20792/7156
   //  wrote=22128/10228 done=24600/11764 fail=body@8192 af=1 min=6900 at=42651042 ms=1712
   //  wms=830 pms=0" (always under kTraceLineMax).
   std::string line() const;
-  // Worth the durable log: a failure, a failed allocation, or memory near its floor.
+  // Worth the durable log: a failure, a failed allocation, or memory near its floor (not a question's: 23 a minute
+  // would push an earlier fault out of it within minutes).
   bool abnormal() const;
 };
 

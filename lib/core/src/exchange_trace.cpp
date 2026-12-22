@@ -51,6 +51,7 @@ std::string upLine(const ExchangeTrace& t) {
 
 bool ExchangeTrace::abnormal() const {
   if (fail != Stage::None || af > 0) return true;
+  if (question) return false;
   if (minFree != UINT32_MAX && minFree < kTraceMinFree) return true;
   // A (0,0) sample is "not taken" (no body, so no post-write sample), never a reading.
   for (const HeapSample* h : {&pre, &conn, &wrote, &done}) {
