@@ -1,3 +1,6 @@
+// The shipped engine's receive cycle (lane E2-LAT2): tg_settle.h's text window is the one value the two engines
+// do not share, and the native env names no engine.
+#define NIMBUS_ENGINE 2
 #include <unity.h>
 
 #include <algorithm>
@@ -937,10 +940,8 @@ static bool inOrder(const std::string& text, const char* a, const char* b) {
 // Long after any answer: a message sent then never crossed one.
 static constexpr uint32_t kLongAfterMs = 200000;
 
-// 25 Oct 2026: "Without the mac and cheese. Just the Sunday roast", then the plate 5 s
-// later by Telegram's dates, no media group. A text and a photo sent 0 to 5 s after it
-// (1, 3 and 5 s among them) are ONE turn, the text first, so the photo reads with the
-// text as its context; an album after the text joins the same way.
+// A text and a photo sent inside the text window after it are ONE turn, the text first, so
+// the photo reads with the text as its context; an album after the text joins the same way.
 static void test_text_then_photo_is_one_turn() {
   for (uint32_t gap = 0; gap <= nimbus::net::kSettleQuietTextMs; gap += 250) {
     Run r(25 + gap);
@@ -958,28 +959,43 @@ static void test_text_then_photo_is_one_turn() {
     TEST_ASSERT_TRUE(inOrder(one.text, "Sunday roast", "[image 1/1 ref="));
     TEST_ASSERT_FALSE(crossed(one));
   }
-  // The real dates: 1792931799 and 1792931804 (the photo 5 s after the text).
-  Run r(1025);
-  sendText(r.w, "77", "Without the mac and cheese. Just the Sunday roast", 1799000);
-  r.w.send("77", Attachment::Kind::Photo, "", 1804000);
-  TEST_ASSERT_EQUAL_INT64(5, r.w.all[1].date - r.w.all[0].date);
-  r.go(1900000);
-  TEST_ASSERT_EQUAL_UINT(1, r.turns.size());
-  // Text then a 3-photo album starting 4 s later: one turn, the text and all three.
+  // Text then a 3-photo album starting 1 s later: one turn, the text and all three.
   Run a(1026);
   sendText(a.w, "77", "lunch, both plates", 30000);
-  for (int i = 0; i < 3; ++i) a.w.send("77", Attachment::Kind::Photo, "", 34000 + 400 * (uint32_t)i, "GA");
+  for (int i = 0; i < 3; ++i) a.w.send("77", Attachment::Kind::Photo, "", 31000 + 400 * (uint32_t)i, "GA");
   a.go(200000);
   TEST_ASSERT_EQUAL_UINT(1, a.turns.size());
   TEST_ASSERT_EQUAL_UINT(4, a.turns[0].uids.size());
   TEST_ASSERT_TRUE(a.turns[0].text.find("[image 3/3 ref=") != std::string::npos);
 }
 
-// Past the window: a photo sent while its text's turn already runs (8 s after it, the
+// Lane E2-LAT2: a text, then an album 2 to 10 s after it, whatever the length of the text's
+// turn: each message is answered once, the album in one turn, and that turn is told the
+// text's answer is already in the chat whenever the first photo was sent before it.
+static void test_text_then_a_later_album_is_two_whole_turns() {
+  for (uint32_t gap = 2000; gap <= 10000; gap += 500)
+    for (uint32_t turnMs : {1000u, 4000u, 12000u}) {
+      Run r(2000 + gap + turnMs);
+      r.turnMinMs = r.turnMaxMs = turnMs;
+      const int32_t tuid = sendText(r.w, "77", "Without the mac and cheese. Just the Sunday roast", 30000).uid;
+      for (int i = 0; i < 3; ++i)
+        r.w.send("77", Attachment::Kind::Photo, "", 30000 + gap + 400 * (uint32_t)i, "GA");
+      const int64_t photoSent = r.w.all[1].date;
+      r.go(200000);
+      checkExactlyOnce(r, false);
+      TEST_ASSERT_EQUAL_UINT_MESSAGE(2, r.turns.size(), "the text's turn, then the album's");
+      TEST_ASSERT_EQUAL_INT32(tuid, r.turns[0].uids[0]);
+      TEST_ASSERT_EQUAL_UINT(3, r.turns[1].uids.size());
+      const int64_t textAnswered = kEpoch0 + (r.turns[0].startMs + turnMs) / 1000;
+      TEST_ASSERT_EQUAL_MESSAGE(photoSent < textAnswered, crossed(r.turns[1]), "the album's turn and the note");
+    }
+}
+
+// Past the window: a photo sent while its text's turn already runs (3 s after it, the
 // turn taking 6 s) is the next turn, and that turn is told the text's answer is already
 // in the chat; a photo sent long after the answer is a plain new turn, no note.
 static void test_late_photo_is_the_next_turn_and_knows_the_answer() {
-  for (uint32_t gap : {8000u, 9000u, 10000u, kLongAfterMs}) {
+  for (uint32_t gap : {3000u, 4000u, 5000u, 6000u, kLongAfterMs}) {
     Run r(26);
     r.turnMinMs = r.turnMaxMs = 6000;
     const int32_t tuid = sendText(r.w, "77", "Just the Sunday roast", 30000).uid;
@@ -1068,7 +1084,7 @@ static void test_command_alone_runs_at_once() {
     Run r(42);
     r.turnMinMs = r.turnMaxMs = 3000;
     const int32_t tuid = sendText(r.w, "77", "what's on today", 30000).uid;
-    const Msg& c = sendText(r.w, "77", "/status", 31500);
+    const Msg& c = sendText(r.w, "77", "/status", 30700);
     const uint32_t arrived = c.arriveMs;
     r.go(100000);
     TEST_ASSERT_EQUAL_UINT(2, r.turns.size());
@@ -1081,30 +1097,36 @@ static void test_command_alone_runs_at_once() {
   }
 }
 
-// The burst caps through the cycle: a chat that sends a text every 4 s (each inside the
-// text window) is answered at the maximum hold, never later, every message once and in
-// order; a fast burst of 12 texts is answered 10 at once (the page is full), then 2.
+// The burst caps through the cycle: a text followed by another chat's photos, one every
+// 2.5 s (each inside the media window), is answered at the maximum hold, never later; a
+// chat that sends a text every second is answered when its page is full, every message once
+// and in order; a fast burst of 12 texts is answered 10 at once (the page is full), then 2.
 static void test_burst_caps() {
   {
-    constexpr uint32_t kTurnMs = 2000;
     Run r(43);
-    r.turnMinMs = r.turnMaxMs = kTurnMs;
-    for (int i = 0; i < 10; ++i) sendText(r.w, "77", "and another thing", 30000 + 4000 * (uint32_t)i);
+    r.turnMinMs = r.turnMaxMs = 2000;
+    const Msg& t = sendText(r.w, "77", "and another thing", 30000);
+    const uint32_t arrived = t.arriveMs;
+    const int32_t uid = t.uid;
+    for (int i = 0; i < 9; ++i) r.w.send("88", Attachment::Kind::Photo, "", 31000 + 2500 * (uint32_t)i);
     r.go(300000);
     checkExactlyOnce(r, false);
     checkOrderPerChat(r);
-    // Measured from when the device could first see the turn's first message: its
-    // arrival, or the end of the turn running then; the poll after a turn reconnects
-    // and the hold ends on a re-poll.
-    for (size_t i = 0; i < r.turns.size(); ++i) {
-      const Turn& t = r.turns[i];
-      const uint32_t arrived = r.w.byUid(t.uids[0])->arriveMs;
-      const uint32_t seen = i ? std::max(arrived, r.turns[i - 1].startMs + kTurnMs) : arrived;
-      TEST_ASSERT_TRUE_MESSAGE(t.startMs - seen <= nimbus::net::kSettleMaxHoldMs + kHandshakeMs + 2 * kRoundTripMs +
-                                                         nimbus::net::kSettleRepollMs,
-                               "a burst held a message beyond the maximum hold");
-    }
-    TEST_ASSERT_TRUE(r.turns.size() >= 2);   // the cap split the endless burst
+    const uint32_t held = startOf(r, uid) - arrived;
+    TEST_ASSERT_TRUE_MESSAGE(held >= nimbus::net::kSettleMaxHoldMs, "the cap is what ended the hold");
+    TEST_ASSERT_TRUE_MESSAGE(held <= nimbus::net::kSettleMaxHoldMs + kHandshakeMs + 2 * kRoundTripMs +
+                                         nimbus::net::kSettleRepollMs,
+                             "a burst held a message beyond the maximum hold");
+    TEST_ASSERT_TRUE(r.turns.size() >= 3);   // the cap split the endless burst
+  }
+  {
+    Run r(143);
+    r.turnMinMs = r.turnMaxMs = 2000;
+    for (int i = 0; i < 25; ++i) sendText(r.w, "77", "and another thing", 30000 + 1000 * (uint32_t)i);
+    r.go(300000);
+    checkExactlyOnce(r, false);
+    checkOrderPerChat(r);
+    TEST_ASSERT_EQUAL_UINT(10, r.turns[0].uids.size());
   }
   {
     Run r(44);
@@ -1120,7 +1142,7 @@ static void test_burst_caps() {
 // first, then its transcript), and a text sent right after a voice note joins it; a
 // voice note past the window is the next turn and knows the text's answer exists.
 static void test_text_and_voice_note_are_one_turn() {
-  for (uint32_t gap : {1000u, 3000u, 5500u}) {
+  for (uint32_t gap : {500u, 1000u, 1400u}) {
     Run r(45 + gap);
     r.turnMinMs = r.turnMaxMs = 4000;
     const int32_t tuid = sendText(r.w, "77", "about dinner", 30000).uid;
@@ -1141,7 +1163,7 @@ static void test_text_and_voice_note_are_one_turn() {
   Run late(48);
   late.turnMinMs = late.turnMaxMs = 6000;
   sendText(late.w, "77", "about dinner", 30000);
-  late.w.send("77", Attachment::Kind::Voice, "", 39000);
+  late.w.send("77", Attachment::Kind::Voice, "", 33000);
   late.go(200000);
   TEST_ASSERT_EQUAL_UINT(2, late.turns.size());
   TEST_ASSERT_TRUE(crossed(late.turns[1]));
@@ -1162,18 +1184,16 @@ static void test_unheard_voice_note_keeps_its_text() {
   TEST_ASSERT_FALSE(r.pending());
 }
 
-// The typing indicator: a held plain text shows it at its first sight and once more after
-// Telegram's action lapsed (a 6 s window), to that text's chat only; a command, a photo
-// alone and a stranger's text never do.
+// The typing indicator: a held plain text shows it once, at its first sight, to that text's
+// chat only; a command, a photo alone and a stranger's text never do.
 static void test_typing_while_a_text_is_held() {
   Run r(50);
   const Msg& t = sendText(r.w, "77", "what's for dinner", 30000);
   const uint32_t arrived = t.arriveMs;
   r.go(100000);
-  TEST_ASSERT_EQUAL_UINT(2, r.typings.size());
+  TEST_ASSERT_EQUAL_UINT(1, r.typings.size());
   for (const auto& ty : r.typings) TEST_ASSERT_EQUAL_STRING("77", ty.second.c_str());
   TEST_ASSERT_TRUE(r.typings[0].first - arrived <= 2 * kRoundTripMs);   // at first sight
-  TEST_ASSERT_TRUE(r.typings[1].first - r.typings[0].first >= nimbus::net::kHoldTypingRepeatMs);
   Run q(51);
   sendText(q.w, "77", "/status", 30000);
   q.w.send("77", Attachment::Kind::Photo, "", 60000);
@@ -1190,7 +1210,7 @@ static void test_strangers_never_extend_a_hold() {
   const Msg& t = sendText(r.w, "77", "what's for dinner", 30000);
   const uint32_t arrived = t.arriveMs;
   const int32_t uid = t.uid;
-  sendText(r.w, "666", "hi, let me in", 33000);
+  sendText(r.w, "666", "hi, let me in", 31000);
   r.go(100000);
   const uint32_t latency = startOf(r, uid) - arrived;
   TEST_ASSERT_TRUE_MESSAGE(
@@ -1228,6 +1248,7 @@ int main(int, char**) {
   RUN_TEST(test_failed_media_alone_gets_a_plain_reply);
   RUN_TEST(test_injected_pages);
   RUN_TEST(test_text_then_photo_is_one_turn);
+  RUN_TEST(test_text_then_a_later_album_is_two_whole_turns);
   RUN_TEST(test_late_photo_is_the_next_turn_and_knows_the_answer);
   RUN_TEST(test_photo_then_text);
   RUN_TEST(test_text_alone_waits_only_the_window);

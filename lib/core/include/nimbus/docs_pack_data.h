@@ -1340,11 +1340,12 @@ reply. A voice note joins the reply the same way (one voice note per reply). A p
 that could not be fetched (too large, no memory card is answering) is named in the
 same reply; one sent on its own, with no caption, gets a short reply saying why.
 
-A plain text waits too: the device holds it about 6 seconds for a photo, file or voice
-note sent next, showing "typing" meanwhile, and anything that arrives in that time is
+A plain text waits a moment too: the device holds it about 1.5 seconds for a photo, file or
+voice note sent next, showing "typing" meanwhile, and anything that arrives in that time is
 answered with the text in one reply (a photo read with the text as its caption). A
-command never waits. A photo that arrives after the reply to its text has started gets
-its own reply, and the assistant knows the earlier reply is already in the chat.
+command never waits. A photo sent later, 3 seconds after its text for example, gets its own
+reply right after the text's, and the assistant knows both. To get one reply for both, send
+the photo with the text as its caption.
 
 Repeats and floods are bounded. When Telegram delivers a message that was already
 answered, or the same message arrives twice within 2 minutes before the first one

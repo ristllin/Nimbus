@@ -871,7 +871,7 @@ nimbus::orch::SeenIndex& seenIndex() {
   }
   return g_seen;   // not ready (PSRAM short): seen() is false and note() a no-op, as before RB-TG1
 }
-static_assert(nimbus::net::kSettleQuietTextMs == 6000, "E2-PAR1: engine 2 holds a text 6 s, as v5.2.1 (tg_settle.h)");
+static_assert(nimbus::net::kSettleQuietTextMs == 1500, "E2-LAT2: engine 2 holds a text alone 1.5 s (tg_settle.h)");
 static bool seenBefore(const nimbus::tg::Update& u) {
   if (!seenIndex().seen(u.chatId, (uint64_t)u.updateId)) return false;
   alogf("telegram: update %ld already taken: acked, not answered again", (long)u.updateId);

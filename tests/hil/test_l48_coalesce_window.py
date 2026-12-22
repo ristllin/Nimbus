@@ -5,9 +5,10 @@ plate's photo 5 s later by Telegram's dates (no media group). The device answere
 text alone ("If a photo or message was meant to arrive, it didn't reach me"), then the
 photo as a second turn. The settle rule (``lib/core/include/nimbus/net/tg_settle.h``,
 host-tested in ``test/test_tg_settle`` and end to end in ``test/test_tg_burst``) now
-holds a plain text for 6 s for what follows it (a photo, file or voice note), shows the
-chat Telegram's typing indicator meanwhile, never holds a command, and a photo that
-misses the window is the next turn, told the earlier answer is already in the chat.
+holds a plain text for 1.5 s for what follows it (a photo, file or voice note; lane
+E2-LAT2, it was 6 s), shows the chat Telegram's typing indicator meanwhile, never holds a
+command, and a photo that misses the window is the next turn, told the earlier answer is
+already in the chat.
 
 No phone and no user account can message the test bot, so these legs replay the
 sequence through TGINJECT pages marked ``settle`` (``{"ok":true,"settle":true,...}``,
@@ -19,7 +20,7 @@ put back after.
 
 Unit A (SD card, TEST build, the head on ``claude-haiku-5-5``, a few cents a run):
 
-* ``test_l48w_sunday_roast_is_one_reply``: the text, 3 s, the photo (a drawn plate, each
+* ``test_l48w_sunday_roast_is_one_reply``: the text, 0.8 s, the photo (a drawn plate, each
   food labeled, the meat a roast lamb the text never names): one settle dispatch of 2
   messages run as 1 turn, one user row holding the text before ``[image 1/1``, one
   reply, and that reply names the lamb (it read the photo) and does not say anything
@@ -28,10 +29,10 @@ Unit A (SD card, TEST build, the head on ``claude-haiku-5-5``, a few cents a run
   two turns, and the second is told the text's answer is already in the chat (its log
   line); both replies are printed.
 * ``test_l48w_plain_text_latency``: a plain text with nothing after it, three times: the
-  settle hold (device log) is at least the 6 s window and at most the window plus one
+  settle hold (device log) is at least the 1.5 s window and at most the window plus one
   re-poll, and the typing indicator was shown for it; the hold and the reply time are
   printed (the before/after table in the PR).
-* ``test_l48w_text_then_voice_is_one_turn``: a text, 3 s, a voice note (spoken words made
+* ``test_l48w_text_then_voice_is_one_turn``: a text, 0.8 s, a voice note (spoken words made
   with macOS ``say`` and ffmpeg): one turn, the text first, then ``(voice note)`` and the
   transcript; one reply (printed).
 
@@ -56,10 +57,10 @@ import tg_archive_bench as tb
 from device import ExpectTimeout
 
 MODEL = "claude-haiku-5-5"
-TEXT_WINDOW_MS = 6000  # nimbus::net::kSettleQuietTextMs
+TEXT_WINDOW_MS = 1500  # nimbus::net::kSettleQuietTextMs
 REPOLL_MS = 1000  # nimbus::net::kSettleRepollMs
 STAGE_PROJECT = "l48w"
-GAP_S = 3.0  # the replay's text-to-photo gap (the DoD's 3 s)
+GAP_S = 0.8  # the replay's text-to-photo gap, inside the text window
 DISPATCH_RE = re.compile(r"settle dispatch \(injected\) n=(\d+) after (\d+) ms \(([^)\s]+)\)")
 RAN_RE = re.compile(r"settled page ran: (\d+) messages? in (\d+) turn")
 CROSSED_LOG = "was sent before its chat's last answer went out"

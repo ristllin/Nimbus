@@ -10,11 +10,10 @@
 // Telegram delivers an album as one update per photo, and a phone uploads them one
 // by one, so the first poll after the owner taps Send often holds only the first
 // photo (and its caption), the next poll the second, and so on. A text and the photo
-// the owner sends a few seconds after it have the same shape (25 Oct 2026: "Without the
-// mac and cheese. Just the Sunday roast", then the plate, 5 s later by Telegram's
-// dates). Answering each page at once split them into separate turns, the first one
-// answered without the rest. So before the device classifies a page it asks this rule:
-// answer now (Dispatch), or wait a little for the rest (Hold).
+// sent right after it have the same shape. Answering each page at once split them into
+// separate turns, the first one answered without the rest. So before the device
+// classifies a page it asks this rule: answer now (Dispatch), or wait a little for the
+// rest (Hold).
 //
 // Dispatch when any of these holds (each pinned by test/test_tg_settle):
 //   - the page holds a slash command from an allowed chat: commands never wait;
@@ -35,13 +34,14 @@
 //     restarts the window; a stranger's message or an edit does not.
 // Hold otherwise.
 //
-// kSettleQuietTextMs comes from the owner's traffic: in four days the one text and photo
-// that belonged together were 5 s apart by Telegram's whole-second dates (4 to 6 s in
-// fact), and the nearest pair that did not (two separate entries) was 10 s apart. 6 s joins
-// every pair 5 s apart by those dates (owner ruling, 26 Oct 2026): a follow-up that
-// arrives within 6 s of the device first seeing the text (never earlier than the send),
-// plus the last re-poll's round trip. The windows run from that first sight. While a
-// text is held the chat sees Telegram's typing indicator (HoldTyping).
+// kSettleQuietTextMs (lane E2-LAT2, 22 Dec 2026): a text alone waits 1.5 s. It was 6 s, which joined
+// every photo sent up to 5 s after its text (owner ruling, 26 Oct 2026) and cost every
+// plain text 6 of the 14 s its reply took on a board. What arrives after the window is
+// the next turn, as any message sent during a turn is: it is told that the answer to the
+// text is already in the chat (kCrossedNote), so a photo 3 s after its text gets a reply
+// that knows both. The windows run from the device's first sight of the page (never
+// earlier than the send). While a text is held the chat sees Telegram's typing indicator
+// (HoldTyping).
 //
 // A hold is a per-cycle state on the one poll task, never a wait: the device re-polls
 // the same offset with timeout 0 after repollInMs(), keeping the keep-alive socket
@@ -49,17 +49,17 @@
 // turns, job polling and reply sends keep running between re-polls. repollInMs() is
 // kSettleRepollMs, or less when the window ends sooner, so a page that stopped growing
 // is answered at the end of its window plus the rest of one poll loop, never a whole
-// extra pause later (on the bench a held page was looked at every 2.5 s or so, and a
-// plain text held for a 5 s window was answered after 5.7 to 5.9 s). A page that does not
-// grow re-polls at most ceil(quiet / repoll) + 1 times.
+// extra pause later. A page that does not grow re-polls at most
+// ceil(quiet / repoll) + 1 times.
 namespace nimbus::net {
 
 constexpr uint32_t kSettleQuietMediaMs = 3000;
-// The text window, the same on both engines (lane E2-PAR1, parity audit media-text-hold). Engine 2
-// held a text 2 s (lane RB-TG1) on the strength of a round-boundary join (RB-TG2) that would fold
-// a message arriving mid-turn into the running turn; that join was never built, so a text and the
-// photo sent 2 to 6 s after it got two replies where the released engine gave one.
+// The text window. The earlier engine keeps the 6 s it was released with.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+constexpr uint32_t kSettleQuietTextMs = 1500;
+#else
 constexpr uint32_t kSettleQuietTextMs = 6000;
+#endif
 constexpr uint32_t kSettleMaxHoldMs = 15000;
 constexpr uint32_t kSettleDateMarginS = 2;
 constexpr uint32_t kSettleRepollMs = 1000;

@@ -1,3 +1,5 @@
+// The shipped engine's settle rule (lane E2-LAT2); e1_window.cpp gives the earlier engine's text window.
+#define NIMBUS_ENGINE 2
 #include <unity.h>
 
 #include <cstdint>
@@ -110,37 +112,34 @@ static void test_growth_restarts_the_window() {
   TEST_ASSERT_EQUAL_INT(5, s.repolls());
 }
 
-// Lane E2-PAR1 (parity audit media-text-hold): engine 2 holds a plain text as long as the released engine does,
-// 6 s (v5.2.1 tg_settle.h:58), so a text and the photo sent right after it get one reply. Engine 2's 2 s rested on a
-// round-boundary join (RB-TG2) that was never built.
-uint32_t e2TextWindowMs();   // e2_window.cpp: tg_settle.h compiled with NIMBUS_ENGINE 2
-static void test_the_text_window_is_the_released_6000_ms_on_both_engines() {
-  TEST_ASSERT_EQUAL_UINT32(6000, e2TextWindowMs());   // red on the base (2,000 ms on engine 2)
-  TEST_ASSERT_EQUAL_UINT32(6000, kSettleQuietTextMs);   // one window, no engine split (src/agent/telegram.cpp
-                                                         // static_asserts it in the engine-2 build)
+// Lane E2-LAT2: a text alone waits 1.5 s on the shipped engine; photos, albums, files and voice notes keep their 3 s
+// (an album is still answered once), and the earlier engine keeps its 6 s.
+uint32_t e1TextWindowMs();   // e1_window.cpp: tg_settle.h compiled with no engine named
+static void test_the_windows_of_both_engines() {
+  TEST_ASSERT_EQUAL_UINT32(1500, kSettleQuietTextMs);   // red on the base (6,000 ms)
+  TEST_ASSERT_EQUAL_UINT32(3000, kSettleQuietMediaMs);
+  TEST_ASSERT_EQUAL_UINT32(6000, e1TextWindowMs());
 }
 
-// A plain text waits the text window (6 s, the owner's ruling: it joins every text and
-// photo 5 s apart by Telegram's whole-second dates) for what the owner sends next; a lone
-// text is answered at its end.
+// A plain text waits the text window for what the owner sends next; a lone text is
+// answered at its end.
 static void test_lone_text_waits_the_text_window() {
-  TEST_ASSERT_EQUAL_UINT32(6000, kSettleQuietTextMs);
   TgSettle s;
-  for (uint32_t t = 0; t < kSettleQuietTextMs; t += 1000)
+  for (uint32_t t = 0; t < kSettleQuietTextMs; t += 250)
     TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, page(1, SettleTail::Text), t));
   TEST_ASSERT_EQUAL_INT(kDispatch, dispatchOf(s, 50, page(1, SettleTail::Text), kSettleQuietTextMs));
   TEST_ASSERT_EQUAL_INT((int)SettleWhy::Quiet, (int)s.why());
   TEST_ASSERT_EQUAL_UINT32(kSettleQuietTextMs, s.lastHeldMs());
 }
 
-// Text then a photo 1, 3, 5 or 6 s after the text was first seen: the photo grows the page
+// Text then a photo 0.5 to 1.4 s after the text was first seen: the photo grows the page
 // inside the text window, the page is held on for the rest of the album (the media
 // window), and both are dispatched together.
 static void test_text_then_photo_inside_the_window() {
-  for (uint32_t gap : {1000u, 3000u, 5000u, 5900u}) {
+  for (uint32_t gap : {500u, 1000u, 1400u}) {
     TgSettle s;
     uint32_t t = 0;
-    for (; t < gap; t += 500) TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, page(1, SettleTail::Text), t));
+    for (; t < gap; t += 100) TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, page(1, SettleTail::Text), t));
     t = gap;   // the re-poll that sees the photo (the last re-poll of a window lands at its end)
     TEST_ASSERT_EQUAL_INT_MESSAGE(kHold, dispatchOf(s, 50, page(2, SettleTail::Media), t), "the photo joined");
     for (t += 500; t < gap + kSettleQuietMediaMs; t += 500)
@@ -156,7 +155,7 @@ static void test_photo_then_text_is_one_page() {
   TgSettle s;
   TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, page(1, SettleTail::Media), 0));
   TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, page(2, SettleTail::Text), 2000));
-  TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, page(2, SettleTail::Text), 2000 + kSettleQuietMediaMs));
+  TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, page(2, SettleTail::Text), 2000 + kSettleQuietTextMs - 1));
   TEST_ASSERT_EQUAL_INT(kDispatch, dispatchOf(s, 50, page(2, SettleTail::Text), 2000 + kSettleQuietTextMs));
   // A photo alone with nothing after it: the media window.
   TgSettle p;
@@ -188,7 +187,7 @@ static void test_max_hold_bounds_a_growing_page() {
   TEST_ASSERT_EQUAL_INT((int)SettleWhy::Quiet, (int)s.why());
 }
 
-// The burst caps: texts every 4 s (each inside the text window) hold the page for at
+// The burst caps: texts every second (each inside the text window) hold the page for at
 // most kSettleMaxHoldMs from its first item, and a burst that fills the page is answered
 // at once (the item cap).
 static void test_burst_caps_items_and_total_wait() {
@@ -196,8 +195,10 @@ static void test_burst_caps_items_and_total_wait() {
   uint32_t t = 0;
   int n = 1;
   for (; t <= 60000; t += 1000) {
-    if (t % 4000 == 0 && t) ++n;   // one more text every 4 s, for ever
-    if (s.observe(50, page(n, SettleTail::Text), t, kNow) == Settle::Dispatch) break;
+    if (t) ++n;   // one more text every second, for ever (the page's own limit is out of the way)
+    SettlePage p = page(n, SettleTail::Text);
+    p.limit = 100;
+    if (s.observe(50, p, t, kNow) == Settle::Dispatch) break;
   }
   TEST_ASSERT_EQUAL_UINT32(kSettleMaxHoldMs, t);
   TEST_ASSERT_EQUAL_INT((int)SettleWhy::MaxHold, (int)s.why());
@@ -222,13 +223,13 @@ static void test_old_date_dispatches_at_once() {
   TEST_ASSERT_EQUAL_INT((int)SettleWhy::OldDate, (int)s.why());
   TgSettle edge;
   TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(edge, 50, page(2, SettleTail::Media, kNow - media), 0));
-  // Text: 6 s + 2 s = 8 s.
+  // Text: 1.5 s + 2 s: 3 s still holds, 4 s does not.
   const int64_t text = kSettleQuietTextMs / 1000 + 2;
   TgSettle txt;
   TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(txt, 50, page(1, SettleTail::Text, kNow - text), 0));
-  TgSettle txt8;
-  TEST_ASSERT_EQUAL_INT(kDispatch, dispatchOf(txt8, 50, page(1, SettleTail::Text, kNow - text - 1), 0));
-  TEST_ASSERT_EQUAL_INT((int)SettleWhy::OldDate, (int)txt8.why());
+  TgSettle old;
+  TEST_ASSERT_EQUAL_INT(kDispatch, dispatchOf(old, 50, page(1, SettleTail::Text, kNow - text - 1), 0));
+  TEST_ASSERT_EQUAL_INT((int)SettleWhy::OldDate, (int)old.why());
 }
 
 // An unset clock skips the date rule (a stale date is meaningless against it): the
@@ -266,7 +267,7 @@ static void test_repoll_pause_ends_at_the_window() {
   TEST_ASSERT_EQUAL_UINT32(kSettleRepollMs, s.repollInMs(0));   // not holding
   s.observe(50, page(1, SettleTail::Text), 0, kNow);
   TEST_ASSERT_EQUAL_UINT32(kSettleRepollMs, s.repollInMs(0));
-  TEST_ASSERT_EQUAL_UINT32(kSettleRepollMs, s.repollInMs(4200));
+  TEST_ASSERT_EQUAL_UINT32(kSettleRepollMs, s.repollInMs(kSettleQuietTextMs - kSettleRepollMs));
   TEST_ASSERT_EQUAL_UINT32(800, s.repollInMs(kSettleQuietTextMs - 800));
   TEST_ASSERT_EQUAL_UINT32(kSettleRepollMinMs, s.repollInMs(kSettleQuietTextMs - 10));
   TEST_ASSERT_EQUAL_UINT32(kSettleRepollMinMs, s.repollInMs(9000));   // past it: never a spin
@@ -374,10 +375,9 @@ static void test_hold_typing_is_rate_limited() {
   HoldTyping h;
   TEST_ASSERT_FALSE(h.due(false, 0));   // nothing held
   TEST_ASSERT_TRUE(h.due(true, 100));   // first sight of a held text
-  int sent = 1;
-  for (uint32_t t = 1100; t <= 100 + kSettleQuietTextMs; t += 1000) sent += h.due(true, t);
-  TEST_ASSERT_EQUAL_INT(2, sent);       // once more after 4.5 s, inside a 6 s window
-  TEST_ASSERT_FALSE(h.due(true, 100 + kSettleQuietTextMs + 1));
+  for (uint32_t t = 600; t < 100 + kHoldTypingRepeatMs; t += 500) TEST_ASSERT_FALSE(h.due(true, t));
+  TEST_ASSERT_TRUE(h.due(true, 100 + kHoldTypingRepeatMs));   // texts that keep coming: once more
+  TEST_ASSERT_FALSE(h.due(true, 101 + kHoldTypingRepeatMs));
   TEST_ASSERT_FALSE(h.due(false, 9000));   // the hold ended (dispatch, or a photo is the newest)
   TEST_ASSERT_TRUE(h.due(true, 9100));     // a new hold: at once
   // Over a whole 15 s maximum hold, re-polled every 300 ms: at most ceil(15000 / 4500).
@@ -427,7 +427,7 @@ int main(int, char**) {
   RUN_TEST(test_no_turn_candidate_dispatches_at_once);
   RUN_TEST(test_full_page_dispatches_at_once);
   RUN_TEST(test_growth_restarts_the_window);
-  RUN_TEST(test_the_text_window_is_the_released_6000_ms_on_both_engines);
+  RUN_TEST(test_the_windows_of_both_engines);
   RUN_TEST(test_lone_text_waits_the_text_window);
   RUN_TEST(test_text_then_photo_inside_the_window);
   RUN_TEST(test_photo_then_text_is_one_page);
