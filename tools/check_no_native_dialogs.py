@@ -38,7 +38,7 @@ ALLOWLIST: set[str] = set()
 
 
 def fragment_payload(path: Path) -> str:
-    return "".join(RAWSTR.findall(path.read_text()))
+    return "".join(RAWSTR.findall(path.read_text(encoding="utf-8")))
 
 
 def find_native_dialogs(text: str) -> list[tuple[int, str]]:

@@ -40,7 +40,7 @@ DELIM = "NIMBUSWEBUI"  # raw-string delimiter for the emitted parts
 
 
 def fragment_order() -> list[str]:
-    manifest = MANIFEST.read_text()
+    manifest = MANIFEST.read_text(encoding="utf-8")
     order = re.findall(r'#include "web/(ui_\w+)\.h"', manifest)
     if not order:
         sys.exit("FAIL: no fragment includes in web_pages.h")
@@ -48,7 +48,7 @@ def fragment_order() -> list[str]:
 
 
 def payload(path: Path) -> str:
-    m = RAWSTR.findall(path.read_text())
+    m = RAWSTR.findall(path.read_text(encoding="utf-8"))
     if not m:
         sys.exit(f"FAIL: no raw-string payload in {path}")
     return "".join(m)
@@ -57,7 +57,7 @@ def payload(path: Path) -> str:
 def logo_literal() -> str:
     """The /logo.svg string literal, extracted verbatim from ui_logo.h so its
     C-string escaping (\" etc.) is preserved exactly."""
-    m = re.search(r'UI_LOGO_SVG\[\]\s*PROGMEM\s*=\s*(".*")\s*;', LOGO.read_text(), re.S)
+    m = re.search(r'UI_LOGO_SVG\[\]\s*PROGMEM\s*=\s*(".*")\s*;', LOGO.read_text(encoding="utf-8"), re.S)
     if not m:
         sys.exit("FAIL: could not extract UI_LOGO_SVG from ui_logo.h")
     lit = m.group(1)
@@ -80,7 +80,7 @@ def main() -> None:
         if close in p:
             sys.exit(f"FAIL: fragment {n} contains the raw-string close delimiter")
 
-    if SNAPSHOT.exists() and SNAPSHOT.read_text() != page:
+    if SNAPSHOT.exists() and SNAPSHOT.read_text(encoding="utf-8") != page:
         sys.exit("FAIL: assembled page differs from tools/webui_page.snapshot "
                  "(re-bless it device-side with tools/webui_concat_check.py --bless "
                  "if the change is intentional)")
@@ -115,7 +115,7 @@ def main() -> None:
     out_text = "\n".join(lines)
     check = "--check" in sys.argv[1:]
     if check:
-        current = OUT.read_text() if OUT.exists() else ""
+        current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
         if current != out_text:
             sys.exit(
                 f"FAIL: {OUT.relative_to(ROOT)} is stale - a fragment changed but this "
@@ -126,7 +126,7 @@ def main() -> None:
               f"({len(order)} parts, {len(page.encode('utf-8'))} bytes)")
         return
 
-    OUT.write_text(out_text)
+    OUT.write_text(out_text, encoding="utf-8")
     print(f"OK: wrote {OUT.relative_to(ROOT)} "
           f"({len(order)} parts, {len(page.encode('utf-8'))} bytes)")
 

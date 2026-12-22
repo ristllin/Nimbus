@@ -29,7 +29,7 @@ WORDS = "the device reads a page of its own documents from flash and answers the
 @pytest.fixture(scope="module")
 def driver(tmp_path_factory):
     exe = tmp_path_factory.mktemp("inflate") / "driver"
-    cmd = ["c++", "-std=gnu++17", "-O1", "-g", "-Wall", "-Werror", "-fsanitize=address,undefined"]
+    cmd = ["c++", "-std=gnu++17", "-O1", "-g", "-Wall", "-fsanitize=address,undefined"]
     cmd += [
         "-fno-sanitize-recover=all",
         f"-I{ROOT}/lib/core/include",

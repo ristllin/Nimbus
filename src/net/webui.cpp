@@ -2452,21 +2452,21 @@ void beginWeb(const WebConfig& wc) {
   // firmware-embedded docs pack (title + id + a query-centered snippet), so the
   // web app's global search can cover the device's own documentation. Reuses the
   // byte-locked nimbus::docs::search the Orchestrator model uses. Token-gated.
+  static constexpr size_t kDocsSearchHits = 6;   // what the page shows (ui_js.h runSearch)
   s_server.on("/api/docs/search", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
     String q = r->hasParam("q") ? r->getParam("q")->value() : "";
     JsonDocument d;
     JsonArray arr = d["results"].to<JsonArray>();
     if (q.length() >= 2) {
-      const nimbus::docs::DocSection* hits[8] = {nullptr};
-      size_t n = nimbus::docs::search(std::string(q.c_str()), hits, 8);
+      nimbus::docs::DocHit hits[kDocsSearchHits];
+      size_t n = nimbus::docs::search(std::string(q.c_str()), hits, kDocsSearchHits);
       if (n == nimbus::docs::kUnread) { net::admission::sendBusy(r, /*html=*/false); return; }
-      for (size_t i = 0; i < n && i < 8; i++) {
-        if (!hits[i]) continue;
+      for (size_t i = 0; i < n; i++) {
         JsonObject o = arr.add<JsonObject>();
-        o["id"] = hits[i]->id;
-        o["title"] = hits[i]->title;
-        o["snippet"] = nimbus::docs::snippet(*hits[i], std::string(q.c_str()));
+        o["id"] = hits[i].section->id;
+        o["title"] = hits[i].section->title;
+        o["snippet"] = hits[i].snippet;
       }
     }
     String s; serializeJson(d, s);

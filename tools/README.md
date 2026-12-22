@@ -56,6 +56,7 @@ a generated file.
 | Tool | Role |
 |---|---|
 | **⚠ `git_version.py`** | PlatformIO `extra_scripts` - injects `git describe` as `NIMBUS_FW_BUILD`. Runs on **every** build (platformio.ini). |
+| **⚠ `pio_fresh_check.py`** | PlatformIO `extra_scripts` in `[s3]` - stops a device build when the packed web page (`include/web/page_gz.h`) or docs (`docs_pack*_gz.h`) are not made from their sources as they are, and names the generator to run. |
 | **⚠ `engine_filter.py`** | PlatformIO `extra_scripts` in `[s3]` - a device env builds one engine (`custom_nimbus_engine`, 1 when absent) and drops the other engine's sources listed in `tools/engine/` (`engine2_only.txt` for an engine-1 env, `engine1_only.txt` for the `*-e2` envs). Every new engine-2 source gets its line there; `release_gate/check_engine_filter.py` enforces it. Tests: `test_engine_filter.py`. |
 | **⚠ `make_manifest.py`** | Signs the OTA release manifest (release.yml). Message byte-identical to `nimbus::ota::buildSigMessage()`. `--prices` adds the signed price file entry; `--update-prices` rewrites only that entry between releases. |
 | **⚠ `release/gen_price_file.py`** | Writes the price file `release/prices.txt` from the firmware's price table (`--check`: the committed file is current). Published beside the manifest (docs/ota.md, "The price file"). |

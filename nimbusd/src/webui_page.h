@@ -1252,7 +1252,9 @@ let _signinMigrated=false;
   window._readsStale=()=>_gwait.clear();   // the upload's XHR and the Health panel's audio tests end merging too
   function _gnext(){
     if(_gbusy||!_gq.length)return;
-    const j=_gq.shift();_gbusy=true;
+    const j=_gq.shift();
+    if(j.live&&!j.live()){if(_gwait.get(j.key)===j.p)_gwait.delete(j.key);j.no('dropped');return _gnext();}
+    _gbusy=true;
     const ac=typeof AbortController==='function'?new AbortController():null;
     const t=setTimeout(()=>{if(ac)ac.abort();},18000);
     const end=()=>{clearTimeout(t);if(_gwait.get(j.key)===j.p)_gwait.delete(j.key);_gbusy=false;_gnext();};
@@ -1281,7 +1283,8 @@ let _signinMigrated=false;
     if(stale)_gwait.clear();
     if(!api)return stale?go().then(r=>{_gwait.clear();return r;},e=>{_gwait.clear();throw e;}):go();
     let p=_gwait.get(url);
-    if(!p){const j={key:url,run:go};p=new Promise((ok,no)=>{j.ok=ok;j.no=no;});j.p=p;_gwait.set(url,p);_gq.push(j);_gnext();}
+    if(p)p.j.live=p.j.live&&opt.live;
+    else{const j={key:url,run:go,live:opt.live};p=new Promise((ok,no)=>{j.ok=ok;j.no=no;});j.p=p;p.j=j;_gwait.set(url,p);_gq.push(j);_gnext();}
     return p.then(r=>r.clone());
   };
 })();
@@ -1559,7 +1562,7 @@ function openSearch(){
   inp.addEventListener('keydown',onSearchKey);
   inp.focus(); runSearch('');
 }
-function closeSearch(){const ov=$('searchOverlay');if(ov)ov.remove();}
+function closeSearch(){_sSeq++;clearTimeout(_sWait);const ov=$('searchOverlay');if(ov)ov.remove();}
 function onSearchKey(e){
   if(e.key==='Escape'){e.preventDefault();closeSearch();}
   else if(e.key==='ArrowDown'){e.preventDefault();_sMove(1);}
@@ -1586,28 +1589,30 @@ function searchIndexStatic(q){
   const all=HOSTED?SEARCH_INDEX.filter(x=>SEARCH_NOT_HOSTED.indexOf(x.label)<0):SEARCH_INDEX;
   return ql?all.filter(x=>(x.label+' '+x.kw).toLowerCase().indexOf(ql)>=0):all.slice();
 }
-let _sSeq=0;
+let _sSeq=0,_sWait=0;
 function runSearch(q){
-  q=(q||'').trim();const ql=q.toLowerCase();const seq=++_sSeq;
+  q=(q||'').trim();const ql=q.toLowerCase();const seq=++_sSeq,want={live:()=>seq===_sSeq};
   const groups=[{name:'Settings & actions',items:searchIndexStatic(q).map(x=>({label:x.label,cx:x.group,act:x.act}))},
     {name:'Files',items:[]},{name:'Memory',items:[]},{name:'Sessions',items:[]},{name:'Docs',items:[]}];
-  renderSearch(groups);
+  clearTimeout(_sWait);renderSearch(groups);
   if(q.length<2)return;
   const upd=(name,items)=>{if(seq!==_sSeq)return;const g=groups.find(x=>x.name===name);if(g){g.items=items;renderSearch(groups);}};
-  fetch('/api/files/list').then(cardJson).then(d=>{   // busy: the group stays as it was
+  const jobs=(typeof ORCH!=='undefined'&&ORCH&&ORCH.jobs)||[];
+  upd('Sessions',jobs.filter(j=>((j.tag+' '+j.model+' '+j.category)||'').toLowerCase().indexOf(ql)>=0).slice(0,6)
+    .map(j=>({label:j.tag+' - '+j.model,cx:(j.category||'')+' · '+(j.state||''),act:()=>goDest('home')})));
+  _sWait=setTimeout(()=>{
+  fetch('/api/files/list',want).then(cardJson).then(d=>{   // busy: the group stays as it was
     const toFiles=()=>{goDest('memory');_openGroup('Files');},hits=(d.files||[]).filter(f=>((f.project+'/'+f.name)||'').toLowerCase().indexOf(ql)>=0).slice(0,6)
       .map(f=>({label:f.project+'/'+f.name,cx:_fbytes(f.bytes),act:toFiles}));
     if(d.more||(d.archive&&d.archive.state!=='done'))hits.push({label:'Not every file was searched',cx:'Files lists the rest',act:toFiles});
     upd('Files',hits);}).catch(()=>{});
-  fetch('/api/mem/vector?limit=6&query='+encodeURIComponent(q)).then(cardJson).then(d=>{
+  fetch('/api/mem/vector?limit=6&query='+encodeURIComponent(q),want).then(cardJson).then(d=>{
     const rows=(d.items||d.results||d.rows||[]);
     upd('Memory',rows.slice(0,6).map(m=>({label:((m.text||m.content||m.summary||'memory')+'').slice(0,80),cx:'memory',act:()=>{goDest('memory');_openGroup('Long-term memory');}})));}).catch(()=>{});
-  const jobs=(typeof ORCH!=='undefined'&&ORCH&&ORCH.jobs)||[];
-  upd('Sessions',jobs.filter(j=>((j.tag+' '+j.model+' '+j.category)||'').toLowerCase().indexOf(ql)>=0).slice(0,6)
-    .map(j=>({label:j.tag+' - '+j.model,cx:(j.category||'')+' · '+(j.state||''),act:()=>goDest('home')})));
-  fetch('/api/docs/search?q='+encodeURIComponent(q)).then(r=>r.json()).then(d=>{
+  fetch('/api/docs/search?q='+encodeURIComponent(q),want).then(r=>r.json()).then(d=>{
     upd('Docs',(d.results||[]).slice(0,6).map(x=>({label:x.title||x.id,cx:(x.snippet||'').slice(0,80),
       act:()=>window.open('https://docs.cumulo-nimbus.ai/','_blank','noopener')})));}).catch(()=>{});
+  },200);
 }
 $('globalSearchBtn')&&($('globalSearchBtn').onclick=openSearch);
 document.addEventListener('keydown',e=>{

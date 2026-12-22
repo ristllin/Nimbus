@@ -77,13 +77,17 @@ bool appendBody(const DocSection& s, std::string& out);
 // occurrences, then table order. Fills out[0..n) best-first; returns n (never
 // more than max, and at most 16), or kUnread when there is no working memory to
 // read the bodies right now (never "no match" for text it did not read).
+//
+// Every hit comes with its snippet, one line around the earliest occurrence of any
+// counted query word in the body (title fallback: the body's first line), <= ~160
+// bytes, trimmed at UTF-8 boundaries. It is taken while the walk has the section's
+// block unpacked, so one search unpacks each block once, however many hits it has.
+struct DocHit {
+  const DocSection* section = nullptr;
+  std::string snippet;
+};
 inline constexpr size_t kUnread = SIZE_MAX;
-size_t search(const std::string& query, const DocSection** out, size_t max);
-
-// A one-line snippet around the earliest occurrence of any counted query word
-// in the section body (title fallback: the body's first line). <= ~160 bytes,
-// trimmed at UTF-8 boundaries. Empty when there is no working memory right now.
-std::string snippet(const DocSection& s, const std::string& query);
+size_t search(const std::string& query, DocHit* out, size_t max);
 
 // For an honest unknown-id error: up to max near-miss ids (same file prefix,
 // or ids containing the heading part), comma-separated; empty when none.

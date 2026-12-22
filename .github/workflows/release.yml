@@ -99,6 +99,15 @@ jobs:
         working-directory: Nimbus
         run: python3 tools/release_gate/check_driver_pin.py
 
+      # RELEASE GATE (lane E2-SIZE1): the web page and the docs ride the images as generated gzip
+      # headers no compiled file can compare with their sources: a stale one would publish the
+      # page as it was. (Every device build checks this again, tools/pio_fresh_check.py.)
+      - name: Release gate - the packed web page and docs are their sources
+        working-directory: Nimbus
+        run: |
+          python3 tools/gen_web_page.py --check
+          python3 tools/gen_docs_pack.py --check
+
       # RELEASE GATE (CUM-174 #4 / CUM-237): the OTA update flow must write only its
       # own bookkeeping NVS keys, never an owner's settings (Wi-Fi, provider key,
       # touch cal, screen model, theme). Source guard over src/sys/ota_update.cpp;

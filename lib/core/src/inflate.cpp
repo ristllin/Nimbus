@@ -91,18 +91,32 @@ int buildCode(uint16_t* count, uint16_t* symbol, const uint8_t* lengths, int n) 
 // A code may be complete, or a single one-bit code (RFC 1951, 3.2.7: a block with one distance).
 bool usable(int left, const uint16_t* count, int n) { return left == 0 || (left > 0 && n - count[0] == 1 && count[1] == 1); }
 
+// The next symbol of a code, one bit at a time. The bits are taken here and not through Stream::bits(): this loop is
+// where nearly all of the time goes.
 int decode(Stream& s, const uint16_t* count, const uint16_t* symbol) {
   int code = 0, first = 0, index = 0;
+  uint32_t hold = s.hold;
+  int have = s.have;
   for (int l = 1; l <= kMaxBits; l++) {
-    code |= (int)s.bits(1);
-    if (s.bad) return -1;
+    if (!have) {
+      if (s.in == s.end) break;
+      hold = *s.in++;
+      have = 8;
+    }
+    code |= (int)(hold & 1);
+    hold >>= 1;
+    have--;
     const int c = count[l];
-    if (code - first < c) return symbol[index + code - first];
+    if (code - first < c) {
+      s.hold = hold;
+      s.have = have;
+      return symbol[index + code - first];
+    }
     index += c;
     first = (first + c) * 2;
     code *= 2;
   }
-  s.bad = true;   // a bit pattern no code has
+  s.bad = true;   // the input ended, or a bit pattern no code has
   return -1;
 }
 

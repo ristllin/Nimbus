@@ -105,12 +105,12 @@ static void test_near_misses_for_wrong_heading() {
 // ---- search (the docs.search tool path) -------------------------------------
 
 static void test_search_finds_known_sections() {
-  const DocSection* hits[8];
+  DocHit hits[8];
   size_t n = search("scratchpad", hits, 8);
   TEST_ASSERT_GREATER_THAN(0, (int)n);
   bool anyBodyHasTerm = false;
   for (size_t i = 0; i < n; i++) {
-    std::string hay = std::string(hits[i]->title) + "\n" + bodyOf(*hits[i]);
+    std::string hay = std::string(hits[i].section->title) + "\n" + bodyOf(*hits[i].section);
     for (char& c : hay) c = (char)tolower((unsigned char)c);
     if (hay.find("scratchpad") != std::string::npos) anyBodyHasTerm = true;
   }
@@ -127,51 +127,52 @@ static bool hayHas(const DocSection* s, const char* word) {
 }
 
 static void test_search_ranks_full_matches_first_and_ignores_case() {
-  const DocSection* hits[8];
+  DocHit hits[8];
   size_t n = search("SPAWN brief", hits, 8);
   TEST_ASSERT_GREATER_THAN(0, (int)n);
-  TEST_ASSERT_TRUE(hayHas(hits[0], "spawn") && hayHas(hits[0], "brief"));
+  TEST_ASSERT_TRUE(hayHas(hits[0].section, "spawn") && hayHas(hits[0].section, "brief"));
   // Monotone: once a hit lacks a word, no later hit holds both.
   bool sawPartial = false;
   for (size_t i = 0; i < n; i++) {
-    const bool both = hayHas(hits[i], "spawn") && hayHas(hits[i], "brief");
-    TEST_ASSERT_TRUE_MESSAGE(!(both && sawPartial), hits[i]->id);
+    const bool both = hayHas(hits[i].section, "spawn") && hayHas(hits[i].section, "brief");
+    TEST_ASSERT_TRUE_MESSAGE(!(both && sawPartial), hits[i].section->id);
     if (!both) sawPartial = true;
-    TEST_ASSERT_TRUE_MESSAGE(hayHas(hits[i], "spawn") || hayHas(hits[i], "brief"), hits[i]->id);
+    TEST_ASSERT_TRUE_MESSAGE(hayHas(hits[i].section, "spawn") || hayHas(hits[i].section, "brief"), hits[i].section->id);
   }
 }
 
 // 1 of 3 words is enough; case and punctuation do not matter; common words
 // alone find nothing; the snippet anchors on a word that actually matched.
 static void test_search_partial_words_punctuation_and_common_words() {
-  const DocSection* base[8];
-  const DocSection* hits[8];
+  DocHit base[8];
+  DocHit hits[8];
   TEST_ASSERT_GREATER_THAN(0, (int)search("scratchpad", base, 8));
   TEST_ASSERT_GREATER_THAN(0, (int)search("scratchpad zzqxv wibblefrob", hits, 8));
-  TEST_ASSERT_EQUAL_STRING(base[0]->id, hits[0]->id);
+  TEST_ASSERT_EQUAL_STRING(base[0].section->id, hits[0].section->id);
   TEST_ASSERT_GREATER_THAN(0, (int)search("\xE2\x80\x9CSCRATCHPAD?!\xE2\x80\x9D", hits, 8));
-  TEST_ASSERT_EQUAL_STRING(base[0]->id, hits[0]->id);
+  TEST_ASSERT_EQUAL_STRING(base[0].section->id, hits[0].section->id);
   TEST_ASSERT_EQUAL(0, (int)search("what is the", hits, 8));
-  std::string snip = snippet(*base[0], "zzqxv scratchpad");
+  TEST_ASSERT_GREATER_THAN(0, (int)search("zzqxv scratchpad", hits, 8));
+  std::string snip = hits[0].snippet;
   for (char& c : snip) c = (char)tolower((unsigned char)c);
   TEST_ASSERT_TRUE(snip.find("scratchpad") != std::string::npos);
 }
 
 static void test_search_misses_garbage() {
-  const DocSection* hits[8];
+  DocHit hits[8];
   TEST_ASSERT_EQUAL(0, (int)search("zzxqv wibblefrob", hits, 8));
 }
 
 static void test_search_respects_max() {
-  const DocSection* hits[3];
+  DocHit hits[3];
   TEST_ASSERT_LESS_OR_EQUAL(3, (int)search("the", hits, 3));
 }
 
 static void test_snippet_is_bounded_and_relevant() {
-  const DocSection* hits[1];
+  DocHit hits[1];
   size_t n = search("scratchpad", hits, 1);
   TEST_ASSERT_EQUAL(1, (int)n);
-  std::string snip = snippet(*hits[0], "scratchpad");
+  std::string snip = hits[0].snippet;
   TEST_ASSERT_FALSE(snip.empty());
   TEST_ASSERT_LESS_OR_EQUAL(200, (int)snip.size());
 }
@@ -326,23 +327,27 @@ static std::string snippetText(const std::string& body, const std::string& query
   return body.substr(a, b - a);
 }
 
-// Every section's own title as a query, and a few of the shapes a model sends: the same hits in the same order, and
-// the same snippet of every hit.
+static void checkSearch(const PackUnderTest& p, const std::string& q, size_t max) {
+  const std::vector<std::string> want = searchText(p, q, max);
+  const std::vector<Hit> got = p.search(q, max);
+  TEST_ASSERT_EQUAL_UINT32_MESSAGE((uint32_t)want.size(), (uint32_t)got.size(), q.c_str());
+  for (size_t i = 0; i < got.size(); i++) {
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(want[i].c_str(), got[i].id.c_str(), q.c_str());
+    const char* body = nullptr;
+    for (const ReadableSection& t : p.texts)
+      if (got[i].id == t.id) body = t.body;
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(snippetText(body, q).c_str(), got[i].snippet.c_str(), q.c_str());
+  }
+}
+
+// Every section's own title as a query, and a few of the shapes a model sends, for as many hits as the callers ask
+// (6 the page, 8 the tools): the same hits in the same order, and the same snippet of every hit.
 static void test_search_and_snippets_match_the_readable_text() {
   for (const PackUnderTest& p : packs()) {
     std::vector<std::string> queries = {"scratchpad", "how do I set the ring brightness", "SPAWN brief", "zzxqv", "the is", ""};
     for (const ReadableSection& t : p.texts) queries.push_back(t.title);
-    for (const std::string& q : queries) {
-      const std::vector<std::string> want = searchText(p, q, 8);
-      const std::vector<std::string> got = p.search(q, 8);
-      TEST_ASSERT_TRUE_MESSAGE(want == got, q.c_str());
-      for (const std::string& id : got) {
-        const char* body = nullptr;
-        for (const ReadableSection& t : p.texts)
-          if (id == t.id) body = t.body;
-        TEST_ASSERT_EQUAL_STRING_MESSAGE(snippetText(body, q).c_str(), p.snippet(id, q).c_str(), q.c_str());
-      }
-    }
+    for (const std::string& q : queries)
+      for (size_t max : {1, 6, 8, 16}) checkSearch(p, q, max);
   }
 }
 
@@ -381,19 +386,18 @@ static void test_without_memory_a_read_says_so() {
         if (p) g_given++;
         std::free(p);
       });
-  const DocSection* hits[8];
+  DocHit hits[8];
   std::string out = "kept";
   g_refuse = true;
   TEST_ASSERT_FALSE(appendBody(section(0), out));
   TEST_ASSERT_EQUAL_STRING("kept", out.c_str());
   TEST_ASSERT_TRUE(search("scratchpad", hits, 8) == kUnread);
-  TEST_ASSERT_EQUAL_STRING("", snippet(section(0), "memory").c_str());
   g_refuse = false;
   TEST_ASSERT_TRUE(appendBody(section(0), out));
   TEST_ASSERT_EQUAL_INT(1, g_taken);
   const size_t n = search("scratchpad", hits, 8);
-  TEST_ASSERT_TRUE(n > 0 && n <= 8);
-  TEST_ASSERT_EQUAL_INT(2, g_taken);   // one piece for the whole walk
+  TEST_ASSERT_TRUE(n == 8 && !hits[7].snippet.empty());
+  TEST_ASSERT_EQUAL_INT(2, g_taken);   // one piece for the whole search, the eight snippets included
   TEST_ASSERT_EQUAL_INT(g_taken, g_given);
   TEST_ASSERT_LESS_OR_EQUAL_UINT32(18 * 1024, (uint32_t)g_size);
 }

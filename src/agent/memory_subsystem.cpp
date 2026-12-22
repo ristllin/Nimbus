@@ -1754,7 +1754,7 @@ nimbus::orch::ToolResult docsList(ArduinoJson::JsonObjectConst a, const nimbus::
 nimbus::orch::ToolResult docsSearch(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
   std::string q = a["query"].is<const char*>() ? std::string(a["query"].as<const char*>()) : std::string();
   if (q.empty()) return nimbus::orch::ToolResult::fail("missing 'query'");
-  const nimbus::docs::DocSection* hits[8];
+  nimbus::docs::DocHit hits[8];
   size_t n = nimbus::docs::search(q, hits, 8);
   if (n == nimbus::docs::kUnread) return nimbus::orch::ToolResult::fail(nimbus::cloud::kBusyBody);
   if (n == 0)
@@ -1764,8 +1764,8 @@ nimbus::orch::ToolResult docsSearch(ArduinoJson::JsonObjectConst a, const nimbus
   JsonArray arr = d.to<JsonArray>();
   for (size_t i = 0; i < n; i++) {
     JsonObject o = arr.add<JsonObject>();
-    o["id"] = hits[i]->id; o["title"] = hits[i]->title;
-    o["snippet"] = nimbus::docs::snippet(*hits[i], q);
+    o["id"] = hits[i].section->id; o["title"] = hits[i].section->title;
+    o["snippet"] = hits[i].snippet;
   }
   std::string s; serializeJson(d, s);
   return nimbus::orch::ToolResult::ok(s);

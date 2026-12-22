@@ -304,12 +304,12 @@ class LRig {
     reg_.add("docs.search", "Search your own device documentation (ranked keyword match).",
              [](ArduinoJson::JsonObjectConst a, const orch::Principal&) -> orch::ToolResult {
                const std::string q = a["query"] | "";
-               const nimbus::docs::DocSection* hits[8];
+               nimbus::docs::DocHit hits[8];
                const size_t n = nimbus::docs::search(q, hits, 8);
                if (n == nimbus::docs::kUnread) return orch::ToolResult::fail(nimbus::cloud::kBusyBody);
                std::string out;
                for (size_t i = 0; i < n; i++)
-                 out += std::string(hits[i]->id) + " | " + hits[i]->title + "\n";
+                 out += std::string(hits[i].section->id) + " | " + hits[i].section->title + "\n";
                return orch::ToolResult::ok(out.empty() ? std::string("no sections match") : out);
              },
              R"({"type":"object","properties":{"query":{"type":"string"}},"required":["query"]})");

@@ -33,7 +33,7 @@ RAWSTR = re.compile(r'R"=====\((.*?)\)====="', re.S)
 
 
 def fragment_payload(path: Path) -> str:
-    m = RAWSTR.findall(path.read_text())
+    m = RAWSTR.findall(path.read_text(encoding="utf-8"))
     if not m:
         sys.exit(f"FAIL: no raw-string payload in {path}")
     return "".join(m)
@@ -41,7 +41,7 @@ def fragment_payload(path: Path) -> str:
 
 def fragment_order() -> list[str]:
     """The fragment list from web_pages.h, cross-checked include-order vs parts-order."""
-    manifest = MANIFEST.read_text()
+    manifest = MANIFEST.read_text(encoding="utf-8")
     order = re.findall(r'#include "web/(ui_\w+)\.h"', manifest)
     if not order:
         sys.exit("FAIL: no fragment includes in web_pages.h")
@@ -105,11 +105,11 @@ def main() -> None:
         )
 
     if "--bless" in sys.argv:
-        SNAPSHOT.write_text(page)
+        SNAPSHOT.write_text(page, encoding="utf-8")
         print(f"blessed snapshot ({len(page)} bytes)")
         return
     if SNAPSHOT.exists():
-        if SNAPSHOT.read_text() != page:
+        if SNAPSHOT.read_text(encoding="utf-8") != page:
             sys.exit("FAIL: page differs from blessed snapshot (intentional? re-bless with --bless)")
         print(f"OK: {len(order)} fragments, {len(page)} bytes, snapshot match")
     else:

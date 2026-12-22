@@ -10,6 +10,10 @@ struct ReadableSection {
   const char* title;
   const char* body;
 };
+struct Hit {
+  std::string id;
+  std::string snippet;
+};
 struct PackUnderTest {
   const char* name;
   std::vector<ReadableSection> texts;
@@ -17,8 +21,7 @@ struct PackUnderTest {
   const char* (*id)(size_t);
   const char* (*title)(size_t);
   bool (*read)(const std::string& id, std::string& out);
-  std::vector<std::string> (*search)(const std::string& q, size_t max);
-  std::string (*snippet)(const std::string& id, const std::string& q);
+  std::vector<Hit> (*search)(const std::string& q, size_t max);
 };
 PackUnderTest engine1Pack();
 PackUnderTest engine2Pack();

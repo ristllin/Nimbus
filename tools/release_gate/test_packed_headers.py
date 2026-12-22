@@ -7,6 +7,7 @@ edited header and an image. Each case changes one thing in a copy of the tree an
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 import subprocess
@@ -18,8 +19,10 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
+import check_engine_filter  # noqa: E402
 import check_no_harness_lines as harness_lines  # noqa: E402
 import gz_embed  # noqa: E402
+import pio_fresh_check  # noqa: E402
 
 PAGE = "include/web/page_gz.h"
 DOCS = ("lib/core/include/nimbus/docs_pack_gz.h", "lib/core/include/nimbus/docs_pack_e2_gz.h")
@@ -201,6 +204,73 @@ def test_a_forbidden_line_inside_a_packed_body_is_still_found(tree, line, where)
     assert line.encode() not in image and harness_lines.found_lines(image) == []  # packed: not to be seen as it lies
     errs = harness_lines.problems({"cyd": image})
     assert errs and all(line[:20] in e for e in errs), errs
+
+
+class BuildStopped(Exception):
+    pass
+
+
+class PioEnv(dict):
+    """What pio_fresh_check.py asks of PlatformIO's construction environment."""
+
+    def __init__(self, root: Path, dump: bool = False, clean: bool = False):
+        super().__init__(PROJECT_DIR=str(root))
+        self.IsIntegrationDump, self.IsCleanTarget = (lambda: dump), (lambda: clean)
+
+    def Exit(self, code):  # noqa: N802 - SCons's name
+        raise BuildStopped(code)
+
+
+@pytest.mark.parametrize(
+    ("source", "words"),
+    [
+        ("include/web/ui_js.h", "Try a different word."),
+        ("include/web/ui_shell.h", "<title>"),
+        ("docs/led-ux.md", " the "),
+    ],
+)
+def test_a_device_build_stops_on_a_source_edited_without_its_generator(tree, capsys, source, words):
+    """Review S2: no compiled file includes the fragments, so only this hook stands between an edit and a board that
+    serves the page as it was."""
+    pio_fresh_check.run(PioEnv(tree))  # fresh: the build goes on
+    edit(tree / source, lambda t: t.replace(words, words + "x", 1))
+    capsys.readouterr()
+    with pytest.raises(BuildStopped) as stop:
+        pio_fresh_check.run(PioEnv(tree))
+    generator = "tools/gen_docs_pack.py" if source.startswith("docs/") else "tools/gen_web_page.py"
+    assert stop.value.args == (1,) and f"python3 {generator}" in capsys.readouterr().out
+    pio_fresh_check.run(PioEnv(tree, dump=True))  # an editor's project dump and a clean build nothing
+    pio_fresh_check.run(PioEnv(tree, clean=True))
+
+
+def test_every_device_env_runs_the_check_before_any_other_script():
+    ini = check_engine_filter.PioIni(str(ROOT / "platformio.ini"))
+    envs = ini.device_envs()
+    assert len(envs) > 20
+    for env in envs:
+        assert ini.scripts(env)[0] == "pre:tools/pio_fresh_check.py", env
+
+
+@pytest.mark.parametrize(
+    "path",
+    [".github/workflows/release.yml", ".github/workflows/checks.yml", "tools/build_all.sh", ".pre-commit-config.yaml"],
+)
+def test_every_gate_list_runs_both_checks(path):
+    text = (ROOT / path).read_text(encoding="utf-8")
+    for generator in set(GENERATOR.values()):
+        assert f"python3 {generator} --check" in text, (path, generator)
+
+
+@pytest.mark.parametrize(
+    "check_cmd",
+    ["tools/webui_concat_check.py", "tools/gen_web_page.py --check", "tools/gen_docs_pack.py --check"]
+    + ["tools/check_no_native_dialogs.py", "nimbusd/tools/gen_webui.py --check"],
+)
+def test_no_check_depends_on_the_machines_encoding(check_cmd):
+    """Review S4: the sources are UTF-8. A machine whose default is not (here plain ASCII) reads the same page."""
+    env = {**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    r = subprocess.run([sys.executable, *check_cmd.split()], cwd=ROOT, env=env, capture_output=True, timeout=120)
+    assert r.returncode == 0, (r.stdout + r.stderr).decode(errors="replace")
 
 
 def test_unpack_takes_only_whole_members():

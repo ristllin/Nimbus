@@ -1,6 +1,7 @@
 #include "nimbus/docs_pack.h"
 
 #include <cstring>
+#include <utility>
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "nimbus/docs_pack_e2_gz.h"   // GENERATED: engine 2's pages only (CURATED_E2, lane E2-Z3)
@@ -83,22 +84,21 @@ int sectionRank(const DocSection& s, const char* body, const orch::LexQuery& q) 
   return orch::lexRank(t);
 }
 
-// Insert section `s` with rank `r` into the best-first top list out[0..n)
-// (capacity max). Ties keep table order: a later section never displaces an
-// equal one.
-void insertRanked(const DocSection** out, int* ranks, size_t& n, size_t max,
-                  const DocSection* s, int r) {
-  if (n == max && r <= ranks[n - 1]) return;
+// Insert a hit with rank `r` into the best-first top list out[0..n) (capacity max), which has
+// room for it (takes()). Ties keep table order: a later section never displaces an equal one.
+void insertRanked(DocHit* out, int* ranks, size_t& n, size_t max, DocHit&& hit, int r) {
   if (n < max) n++;          // room to grow; else the worst entry is overwritten
   size_t at = n - 1;
   while (at > 0 && ranks[at - 1] < r) {
-    out[at] = out[at - 1];
+    out[at] = std::move(out[at - 1]);
     ranks[at] = ranks[at - 1];
     at--;
   }
-  out[at] = s;
+  out[at] = std::move(hit);
   ranks[at] = r;
 }
+
+bool takes(const int* ranks, size_t n, size_t max, int r) { return r > 0 && (n < max || r > ranks[n - 1]); }
 
 // Most hits one search ranks (the tools ask for 8). Bounds the rank scratch.
 constexpr size_t kSearchMax = 16;
@@ -113,6 +113,28 @@ std::string trimmed(const char* s, size_t n) {
   while (n && (*s == ' ' || *s == '\t')) s++, n--;
   while (n && (s[n - 1] == ' ' || s[n - 1] == '\t')) n--;
   return std::string(s, n);
+}
+
+// The one-line snippet of a body (search() in docs_pack.h says which line).
+std::string snippetOf(const char* body, size_t bodyLen, const orch::LexQuery& q) {
+  size_t pos = orch::lexFirstHit(body, bodyLen, q);
+  if (pos == std::string::npos) pos = 0;   // words only in the title -> first line
+  // The line containing the hit (scanned in the unpacked body, no lowered copy).
+  size_t a = pos;
+  while (a > 0 && body[a - 1] != '\n') a--;
+  size_t b = pos;
+  while (b < bodyLen && body[b] != '\n') b++;
+  // Bound to ~160 bytes around the hit, cut at UTF-8 boundaries. The end is
+  // clamped to the line BEFORE it is floored, so the floor never reads past it.
+  const size_t kMax = 160;
+  if (b - a > kMax) {
+    size_t start = (pos > a + 40) ? utf8Floor(body, pos - 40) : a;
+    size_t end = start + kMax;
+    end = (end >= b) ? b : utf8Floor(body, end);
+    a = start;
+    b = end;
+  }
+  return trimmed(body + a, b - a);
 }
 
 }  // namespace
@@ -142,7 +164,7 @@ bool appendBody(const DocSection& s, std::string& out) {
   return true;
 }
 
-size_t search(const std::string& query, const DocSection** out, size_t max) {
+size_t search(const std::string& query, DocHit* out, size_t max) {
   if (max > kSearchMax) max = kSearchMax;
   if (max == 0) return 0;
   const orch::LexQuery q = orch::lexParse(query);
@@ -154,35 +176,9 @@ size_t search(const std::string& query, const DocSection** out, size_t max) {
     const char* body = blocks.body(s);
     if (!body) return kUnread;
     const int r = sectionRank(s, body, q);
-    if (r > 0) insertRanked(out, ranks, n, max, &s, r);
+    if (takes(ranks, n, max, r)) insertRanked(out, ranks, n, max, DocHit{&s, snippetOf(body, s.len, q)}, r);
   }
   return n;
-}
-
-std::string snippet(const DocSection& s, const std::string& query) {
-  const orch::LexQuery q = orch::lexParse(query);
-  BlockReader blocks;
-  const char* body = blocks.body(s);
-  if (!body) return std::string();
-  const size_t bodyLen = s.len;
-  size_t pos = orch::lexFirstHit(body, bodyLen, q);
-  if (pos == std::string::npos) pos = 0;   // words only in the title -> first line
-  // The line containing the hit (scanned in the unpacked body, no lowered copy).
-  size_t a = pos;
-  while (a > 0 && body[a - 1] != '\n') a--;
-  size_t b = pos;
-  while (b < bodyLen && body[b] != '\n') b++;
-  // Bound to ~160 bytes around the hit, cut at UTF-8 boundaries. The end is
-  // clamped to the line BEFORE it is floored, so the floor never reads past it.
-  const size_t kMax = 160;
-  if (b - a > kMax) {
-    size_t start = (pos > a + 40) ? utf8Floor(body, pos - 40) : a;
-    size_t end = start + kMax;
-    end = (end >= b) ? b : utf8Floor(body, end);
-    a = start;
-    b = end;
-  }
-  return trimmed(body + a, b - a);
 }
 
 std::string nearMisses(const std::string& id, size_t max) {
