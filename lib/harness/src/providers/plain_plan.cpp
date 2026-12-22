@@ -1257,6 +1257,16 @@ char viewNoPlace(const Builder& b, const std::string& ref, size_t places, size_t
   return places ? 0 : 'n';
 }
 
+// E2-PHO2: a photo in view that its own message cannot carry in this request: past the inline budget, and its head has no
+// copy to name (its upload was refused, or none is taken now). Asked of the host as its message will ask: no copy is read
+// for it there. A view of it takes a place, as of a photo out of view.
+bool leftAtItsMessage(const Builder& b, const std::string& ref) {
+  if (!b.in.photo || !overInlineBudget(b, ref, true)) return false;
+  PhotoBytes px;
+  px.inlineOk = false;
+  return !b.in.photo(ref, px).ok() || px.fileId.empty();
+}
+
 // One open-turn view result as a candidate (newest first, each photo once), or its state d, or nothing (in view: c).
 void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, size_t realRoom, std::vector<ViewCand>& cands) {
   const std::string ref = viewedPhoto(it.n, it.x);
@@ -1271,7 +1281,7 @@ void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, 
   // In view (E2-Z45 item 1): state c only where the row attaches it at its rank; past the row's count or refused by
   // it, state d with its true reason (a photo whose read fails is placed by its message's piece: viewStateLine).
   const auto pos = std::find(b.f.photos.begin(), b.f.photos.end(), ref);
-  if (pos != b.f.photos.end() && !floorDrops(b, ref)) {
+  if (pos != b.f.photos.end() && !floorDrops(b, ref) && !leftAtItsMessage(b, ref)) {
     const size_t rank = (size_t)(pos - b.f.photos.begin());
     PhotoBytes px;
     const bool known = viewedSize(b, ref, px);

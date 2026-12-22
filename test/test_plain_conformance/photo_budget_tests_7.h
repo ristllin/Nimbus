@@ -12,47 +12,6 @@
 // own upload set.
 namespace photo_budget_tests {
 
-struct FilesApi : agent::HttpTransport {
-  Chat& c;
-  explicit FilesApi(Chat& chat) : c(chat) {}
-  // Files belong to a workspace: "sk-<workspace>-<key>".
-  static std::string workspaceOf(const std::string& key) { return key.substr(0, key.rfind('-')); }
-  bool lives(const std::string& id, bool anyKey = false) const {
-    const auto it = c.account.find(id);
-    return it != c.account.end() && !it->second.deleted &&
-           (anyKey || workspaceOf(it->second.key) == workspaceOf(c.b->headKeyText)) && c.b->epoch < it->second.born + kExpiry;
-  }
-  int down = 0, asked = 0;   // `down`: the status every deletion gets (0: it is done)
-  bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string&) override {
-    TEST_ASSERT_EQUAL_STRING("DELETE", req.method.c_str());
-    const std::string id = req.path.substr(std::strlen("/v1/files/"));
-    ++asked;
-    if (down) return out.status = down, out.body = "{}", true;
-    const bool mine = lives(id);
-    if (mine) c.account[id].deleted = true;
-    out.status = mine ? 200 : 404;
-    out.body = "{}";
-    return true;
-  }
-  pv::ProviderDeps deps() {
-    pv::ProviderDeps pd;
-    pd.http = this;
-    pd.key = [this](const char*) { return c.b->headKeyText; };
-    pd.nowMs = [this] { return c.b->ms; };
-    return pd;
-  }
-  void drain() {   // the idle step, one deletion a pass
-    const pv::ProviderDeps pd = deps();
-    for (int i = 0; i < 80 && pv::pendingUploadDeletes(); ++i) (void)pv::deletePendingUploads(pd, 1);
-    TEST_ASSERT_EQUAL(0, (int)pv::pendingUploadDeletes());
-  }
-  int copiesOf(const std::string& ref) const {
-    int n = 0;
-    for (const auto& a : c.account) n += a.second.ref == ref && lives(a.first);
-    return n;
-  }
-};
-
 enum class End : uint8_t { Compaction, CompactionInATurn, Clear, LostAccess, PhotoDeleted, TableFull, Refused404, KeyChanged, OtherWorkspace, Expiry, kCount };
 inline const char* endName(End e) {
   static const char* const kNames[] = {"a compaction", "a compaction at a turn's open", "/clear", "lost access", "the photo deleted",
@@ -62,13 +21,6 @@ inline const char* endName(End e) {
 }
 // Rebuilt: no restart, but another chat was served meanwhile, so the chat's binding is built anew and reads head.json.
 enum class Restart : uint8_t { None, Before, After, AfterDeleted, Rebuilt, kCount };
-
-// Every request of the head since `from` names only ids the account holds now under this key.
-inline void namesOnlyLiving(const Chat& c, const FilesApi& api, size_t from, const char* what) {
-  for (size_t i = from; i < c.b->model.requests().size(); ++i)
-    for (const auto& a : c.account)
-      if (has(c.b->model.requests()[i].body, "\"file_id\":\"" + a.first + "\"")) TEST_ASSERT_TRUE_MESSAGE(api.lives(a.first), what);
-}
 
 inline uint64_t coveredThru(const Chat& c) {
   uint64_t thru = 0;
@@ -109,8 +61,17 @@ inline void talkUntilCompacted(Chat& c, uint64_t past) {
 struct EndCase {
   End end;
   Restart restart;
-  char what[80];
+  char what[96];
+  Wire wire = Wire::AnthropicId;
 };
+// The files of the home the head is at, deleted by the owner in his account; the photos, deleted from the card.
+inline void deletedInTheAccount(Chat& c) {
+  for (auto& a : c.account)
+    if (a.second.home == c.homeNow()) a.second.deleted = true;
+}
+inline void deletedFromTheCard(Chat& c) {
+  for (int i = 0; i < 3; ++i) c.b->photoStore.erase(refOf(i)), c.deletedHere.insert(refOf(i));
+}
 // The copies end. True: the chat's own next turn is what ends them (nothing before it knows).
 inline bool endCopies(Chat& c, const EndCase& e, uint64_t lastPhotoQ) {
   switch (e.end) {
@@ -120,31 +81,26 @@ inline bool endCopies(Chat& c, const EndCase& e, uint64_t lastPhotoQ) {
     case End::LostAccess:
       (void)plain::endRemovedPhotoCopies(c.b->files, {c.b->chatKey}, [](const std::string&) { return true; }, {c.b->ms, c.b->epoch});
       break;
-    case End::PhotoDeleted:
-      for (int i = 0; i < 3; ++i) c.b->photoStore.erase(refOf(i)), c.deletedHere.insert(refOf(i));
-      return true;
+    case End::PhotoDeleted: deletedFromTheCard(c); return true;
     case End::TableFull:   // a turn of another chat names more photos than the table has places left
       ip::setPhotoTurn(true);
       for (size_t i = 0; i < ip::kMaxChatFileRefs; ++i)
         ip::keepFileId("2002", "pb" + std::to_string(i), "file_other_" + std::to_string(i), c.b->ms);
       ip::setPhotoTurn(false);
       break;
-    case End::Refused404:   // the owner deleted the files in his account
-      for (auto& a : c.account) a.second.deleted = true;
-      return true;
-    case End::KeyChanged: c.b->headKeyText = "sk-fake-second"; return true;
-    case End::OtherWorkspace: c.b->headKeyText = "sk-elsewhere-first"; return true;
+    case End::Refused404: deletedInTheAccount(c); return true;
+    case End::KeyChanged: c.setKey(FilesApi::workspaceOf(c.b->headKeyText) + "-second"); return true;
+    case End::OtherWorkspace: c.setKey("sk-elsewhere-first"); return true;
     case End::Expiry: pass(c, 30 * kDay); break;
     case End::kCount: break;
   }
   return false;
 }
 // Whether the device deletes the ended copies: not across a restart that lost its queue, except where the first turn after
-// it looks again (a compaction: head.json still named them); a changed key deletes what its workspace holds, unless a
-// restart came between (head.json's mark is another key's: nothing is asked for it); the rest are gone.
+// it looks again (a compaction: head.json still named them); a changed key deletes what its workspace holds, also when a
+// restart came between (E2-PHO2: head.json says which home an entry is at); the rest are gone.
 inline bool deletedByDevice(const EndCase& e) {
   if (e.end == End::Refused404 || e.end == End::OtherWorkspace || e.end == End::Expiry) return false;
-  if (e.end == End::KeyChanged && e.restart == Restart::Before) return false;
   return e.restart != Restart::After || e.end == End::Compaction;
 }
 // The restart undid the end: the place was taken in RAM only, the copies live, and head.json still names them.
@@ -157,7 +113,9 @@ inline bool overForTheChat(End e) { return e == End::Clear || e == End::LostAcce
 
 inline void powerCut(Chat& c) { c.restart(), c.b->ms = 5000; }
 inline void answered404(Chat& c) {
-  c.b->model.push(sp::httpError(404, R"({"type":"error","error":{"type":"not_found_error","message":"gone"}})"));
+  // OpenAI's as recorded (fixtures/openai_wire_2026-12/error_photo_gone.txt): no code, no param.
+  c.b->model.push(sp::httpError(404, c.homeNow() ? R"({"error":{"message":"Files [x] were not found","type":"invalid_request_error","param":null,"code":null}})"
+                                                 : R"({"type":"error","error":{"type":"not_found_error","message":"gone"}})"));
 }
 // Three photos in a chat's first message, then text; the last photo's message in the log.
 inline uint64_t threePhotos(Chat& c) {
@@ -185,6 +143,7 @@ inline size_t runEnd(Chat& c, FilesApi& api, const EndCase& e, uint64_t photoQ) 
   if (e.restart == Restart::Rebuilt) {   // the table and the queue stay; the other chat was cleared, so there is room again
     api.drain();   // the queue holds 64
     (void)ip::dropChatFileIds("2002", {}, c.b->ms, c.b->epoch);
+    api.drain();
     TXB_OK(c.b->powerCycle());
   }
   if (e.end == End::TableFull && refusedOnce(e)) answered404(c);
@@ -204,7 +163,7 @@ inline bool namedSince(const Chat& c, size_t from, const std::string& id) {
   return false;
 }
 inline void oneEnd(const EndCase& e) {
-  Chat c(Opts{Wire::AnthropicId});
+  Chat c(Opts{e.wire});
   if (e.end == End::Compaction) c.b->compactFirst = false;   // the idle step's compaction, at the owner's word
   FilesApi api(c);
   const uint64_t photoQ = threePhotos(c);
@@ -222,15 +181,17 @@ inline void oneEnd(const EndCase& e) {
   c.b->advance(kExpiry);
   for (const auto& f : first) TEST_ASSERT_FALSE_MESSAGE(api.lives(f.second, /*anyKey=*/true), e.what);
 }
+inline EndCase endCase(End end, Restart restart, Wire wire) {
+  EndCase c{end, restart, {0}, wire};
+  static const char* const kWhen[] = {"no restart", "a restart before", "a restart after", "a restart after the deletions",
+                                      "the binding built anew"};
+  std::snprintf(c.what, sizeof c.what, "%s: %s, %s", wireName(wire), endName(end), kWhen[(int)restart]);
+  return c;
+}
 inline void test_every_way_a_copy_ends_before_and_after_a_restart() {
-  for (int e = 0; e < (int)End::kCount; ++e)
-    for (int r = 0; r < (int)Restart::kCount; ++r) {
-      EndCase c{(End)e, (Restart)r, {0}};
-      static const char* const kWhen[] = {"no restart", "a restart before", "a restart after", "a restart after the deletions",
-                                          "the binding built anew"};
-      std::snprintf(c.what, sizeof c.what, "%s, %s", endName(c.end), kWhen[r]);
-      oneEnd(c);
-    }
+  for (Wire w : {Wire::AnthropicId, Wire::OpenAIId})
+    for (int e = 0; e < (int)End::kCount; ++e)
+      for (int r = 0; r < (int)Restart::kCount; ++r) oneEnd(endCase((End)e, (Restart)r, w));
 }
 
 // A compaction ends only the photos its stored summary took: one that fails, is refused by storage or is cut by a restart
@@ -316,28 +277,31 @@ inline void test_nothing_ends_on_a_guess_and_no_second_copy_stays() {
   namesOnlyLiving(n, files, n.b->model.requests().size() - 1, "the turn with a clock");
 }
 
-// head.json of another build (its uploads lived 2 hours: no mark) or of another key names ids nobody may use: none is
-// restored, so none is named, and nothing is asked of the account for them.
+// head.json of another build (its uploads lived 2 hours: no mark) names ids nobody may use: none is restored, so none is
+// named, and nothing is asked of the account for them. Those of another key are never named, and deleted under the key in
+// use (E2-PHO2: before, a restart between left them to their 30 days). A home this release does not know: neither.
 inline void test_a_record_of_another_build_or_key_is_never_named() {
   ip::loseKeptIdsForTest();
   const uint64_t now = 2000000000ull;
   const auto entry = [&](const char* ref, const char* tail) {
     return std::string(ref) + " file_x " + std::to_string(now - 600) + " " + std::to_string(now - 60) + tail;
   };
-  ip::openIds(0x1234u, now);
   char ours[16];
   std::snprintf(ours, sizeof ours, " %08lx", (unsigned long)(0x1234u ^ ip::kUploadExpiryE2S));
-  ip::restoreKeptIds("1001", {entry("pa1", ""), entry("pa2", " 0000abcd"), entry("pa3", ours)}, 700000, now);
+  const std::string later = std::string(ours) + " 7";
+  ip::restoreKeptIds("1001", {entry("pa1", ""), entry("pa2", " 0000abcd"), entry("pa3", ours), entry("pa5", later.c_str())}, 700000, now);
+  ip::openIds({0, 0x1234u, 300000, 700000, now});
   TEST_ASSERT_EQUAL_STRING("", ip::heldFileId("1001", "pa1", 700000).c_str());
   TEST_ASSERT_EQUAL_STRING("", ip::heldFileId("1001", "pa2", 700000).c_str());
   TEST_ASSERT_EQUAL_STRING("file_x", ip::heldFileId("1001", "pa3", 700000).c_str());
-  TEST_ASSERT_EQUAL(0, (int)pv::pendingUploadDeletes());
+  TEST_ASSERT_EQUAL_STRING("", ip::heldFileId("1001", "pa5", 700000).c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)pv::pendingUploadDeletes(), "another key's copy is deleted, and nothing else asked");
   // Never used since it was kept: rounding to seconds can put its use one second before.
   ip::restoreKeptIds("1002", {"pa4 file_y " + std::to_string(now - 60) + " " + std::to_string(now - 61) + ours}, 700000, now);
   TEST_ASSERT_EQUAL_STRING("file_y", ip::heldFileId("1002", "pa4", 700000).c_str());
-  // A /clear asks nothing for them either (another provider's id, after a way back from a later release).
-  TEST_ASSERT_EQUAL(1, ip::dropChatFileIds("1001", {entry("pa1", ""), entry("pa2", " 0000abcd"), entry("pa3", ours)}, 700000, now));
-  TEST_ASSERT_EQUAL(1, (int)pv::pendingUploadDeletes());
+  // A /clear asks nothing for the rest either.
+  TEST_ASSERT_EQUAL(1, ip::dropChatFileIds("1001", {entry("pa1", ""), entry("pa3", ours), entry("pa5", later.c_str())}, 700000, now));
+  TEST_ASSERT_EQUAL(2, (int)pv::pendingUploadDeletes());
   ip::loseKeptIdsForTest();
 }
 
@@ -397,7 +361,7 @@ inline void test_an_id_is_bound_to_its_host_its_path_and_its_key() {
     plain::TurnOutcome out;
     TXB_OK(c.turn("look", out, c.album(1)));
     powerCut(c);
-    if (what == 1) c.b->headKeyText = "sk-fake-second";
+    if (what == 1) c.setKey("sk-fake-second");
     if (what == 2) c.b->headBasePath = "/proxy/v1";
     if (what == 3) c.b->hostOverride = "eu.api.anthropic.com";
     TXB_OK(c.turn("and now?", out));
@@ -412,7 +376,6 @@ inline void test_a_provider_that_is_down_is_asked_now_and_then_and_every_copy_go
   Chat c(Opts{Wire::AnthropicId});
   FilesApi api(c);
   const pv::ProviderDeps pd = api.deps();
-  pv::UploadDeleteBackoff wait;
   const int n = 48;
   const uint32_t t0 = UINT32_MAX - 20u * 60u * 1000u;   // the uptime clock wraps meanwhile
   c.b->ms = t0;
@@ -425,14 +388,14 @@ inline void test_a_provider_that_is_down_is_asked_now_and_then_and_every_copy_go
   const auto passes = [&](uint32_t seconds) {   // the poll loop's passes, one a second: how many it had to give to a delete
     int busy = 0;
     for (uint32_t s = 0; s < seconds; ++s, c.b->advance(1))
-      if (pv::uploadDeleteDue(wait, c.b->ms)) pv::uploadDeleteStep(wait, pd, c.b->ms), ++busy;
+      if (pv::uploadDeleteDue(c.b->ms)) (void)pv::uploadDeleteStep(pd, c.b->ms), ++busy;
     return busy;
   };
-  api.down = 503;
+  api.down[0] = 503;
   TEST_ASSERT_TRUE_MESSAGE(passes(3600) <= 6, "a provider that is down was asked again and again");
   TEST_ASSERT_TRUE(api.asked >= 3 && api.asked <= 6);
   TEST_ASSERT_EQUAL(n, (int)pv::pendingUploadDeletes());
-  api.down = 0;
+  api.down[0] = 0;
   api.asked = 0;
   (void)passes(1800 + n);
   TEST_ASSERT_EQUAL(0, (int)pv::pendingUploadDeletes());
@@ -454,25 +417,24 @@ inline void test_a_provider_that_is_down_is_asked_now_and_then_and_every_copy_go
     for (size_t got; (got = std::fread(buf, 1, sizeof buf, f)) > 0;) src.append(buf, got);
     std::fclose(f);
   }
-  TEST_ASSERT_TRUE(has(src, "providers::uploadDeleteDue(s_deleteWait, now)") &&
-                   has(src, "providers::uploadDeleteStep(s_deleteWait, deviceProviderDeps(), now)"));
+  TEST_ASSERT_TRUE(has(src, "return providers::uploadDeleteDue(now);") &&
+                   has(src, "providers::uploadDeleteStep(deviceProviderDeps(), now);"));
   TEST_ASSERT_TRUE(has(src, "if (deleteDue(now) || providers::keptUploadsDue(now)) return true;"));
 }
 
 // Lane E2-FIX612: one photo of an album the provider always answers 400 for. Which of the two it is nobody knows, so
 // neither is kept refused, and each message pays one refused request. A 400 says nothing of the copies (a lost id is a
 // 404), so after the first message nothing is uploaded and nothing deleted, and the ids stay.
-inline void test_a_bad_photo_in_view_uploads_and_deletes_nothing_again() {
-  Chat c(Opts{Wire::AnthropicId});
+inline void badPhotoInView(Wire w) {
+  Chat c(Opts{w});
   plain::TurnOutcome out;
   c.b->model.respondWith([](const sp::Recorded& r, size_t) {
-    return has(r.body, "\"file_id\":\"file_" + hexOf(1) + "_") ? sp::httpError(400, errBody("invalid_request_error", "x"))
-                                                                : sp::say("ok");
+    return Chat::namedId(r.body, 1).empty() ? sp::say("ok") : sp::httpError(400, errBody("invalid_request_error", "x"));
   });
   const std::vector<tx::Part> parts = c.album(2);
   std::map<std::string, std::string> first;
   for (int message = 1; message <= 4; ++message) {
-    const std::string what = "message " + std::to_string(message);
+    const std::string what = std::string(wireName(w)) + ", message " + std::to_string(message);
     const size_t before = c.b->model.requests().size();
     c.b->advance(60);
     TXB_OK(c.turnWith(what, out, message == 1 ? parts : std::vector<tx::Part>{}, {}));
@@ -487,6 +449,9 @@ inline void test_a_bad_photo_in_view_uploads_and_deletes_nothing_again() {
       TEST_ASSERT_EQUAL_STRING_MESSAGE(id.c_str(), ip::heldFileId(c.b->chatKey, refOf(i), c.b->ms).c_str(), what.c_str());
     }
   }
+}
+inline void test_a_bad_photo_in_view_uploads_and_deletes_nothing_again() {
+  for (Wire w : {Wire::AnthropicId, Wire::OpenAIId}) badPhotoInView(w);
 }
 
 inline void run7() {

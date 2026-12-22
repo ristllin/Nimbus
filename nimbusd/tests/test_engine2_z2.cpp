@@ -81,6 +81,7 @@ struct Host {
   std::function<agent::websearch::Result(const std::string&, int)> search;
   std::string head = "anthropic", headModel = "claude-haiku-5-5", photoDir;
   std::function<int(nimbus::orch::TurnImages&)> upload;
+  std::function<bool(uint32_t)> deleteUploads;
   std::function<void(const std::string&, int, bool, const std::string&)> refused;
   std::function<void(const std::string&)> worked;
   std::unique_ptr<nimbusd::Engine2Host> host;
@@ -96,6 +97,7 @@ struct Host {
     o.routerHost = "router.test";
     o.photoDir = photoDir;
     o.uploadPhotos = upload;
+    o.deleteUploads = deleteUploads;
     o.headRefused = refused;
     o.headWorked = worked;
     o.summarizerModel = [] { return std::string("claude-haiku-5-5"); };
@@ -470,6 +472,55 @@ void casePhotoIds(ndtest::Ctx& c) {
   }
 }
 
+// Lane E2-PHO2: a direct OpenAI head through the product's uploader and delete step, bound as main.cpp binds them: one
+// upload at OpenAI with its key, both rounds by id, and a /clear deletes the copy there on the idle step.
+void caseOpenAiPhotoCopy(ndtest::Ctx& c) {
+  std::printf("  (h2) E2-PHO2: a photo's copy at OpenAI\n");
+  resetPark();
+  struct Files : agent::HttpTransport {
+    std::vector<std::string> seen;
+    bool exec(const agent::HttpRequest& r, agent::HttpResponse& out, std::string&) override {
+      std::string auth;
+      for (const auto& h : r.headers)
+        if (h.first == "Authorization") auth = h.second;
+      seen.push_back(r.method + " " + r.host + r.path + " " + auth);
+      out.status = 200;
+      out.body = R"({"id":"file-z2pho2"})";
+      return true;
+    }
+  } files;
+  agent::providers::ProviderDeps pd;
+  pd.http = &files;
+  pd.key = [](const char* slug) { return "k-" + std::string(slug); };
+  pd.nowMs = [] { return uint32_t(nimbusd::vclock::steadyMs()); };
+  const std::string dir = ndtest::scratchDir("e2z2oai");
+  std::string bytes("\xFF\xD8\xFF\xE0", 4);
+  bytes.resize(3000, 'q');
+  Host h(dir);
+  h.photoDir = dir + "/mem/photos";
+  nimbusd::fsutil::mkdirs(h.photoDir);
+  h.head = "openai";
+  h.headModel = "gpt-5.6";
+  h.upload = [&pd](nimbus::orch::TurnImages& set) { return agent::providers::uploadTurnPhotos(pd, set); };
+  h.deleteUploads = [&pd](uint32_t nowMs) { return agent::providers::uploadDeleteStep(pd, nowMs); };
+  c.eq(h.start(), "", "the host starts on OpenAI");
+  const std::string text = offerPhoto("owner", h.photoDir, bytes);
+  h.model.push(sp::call("calc", R"({"expression":"2+2"})"));
+  h.model.push(sp::say("It reads 4."));
+  const nimbusd::PlainTurn t = h.host->say("owner", text, "web");
+  c.ok(t.ending == nimbusd::PlainEnding::Reply && h.model.requests().size() == 2, "the photo turn runs two rounds");
+  for (const auto& r : h.model.requests())
+    c.ok(has(r.body, "\"file_id\":\"file-z2pho2\"") && !has(r.body, "data:image/"), "a round names the id and carries no bytes");
+  c.ok(files.seen.size() == 1 && files.seen[0] == "POST api.openai.com/v1/files Bearer k-openai", "one upload, at OpenAI");
+  (void)h.host->clearCommand("yes");
+  for (int i = 0; i < 4 && agent::providers::pendingUploadDeletes(); ++i) (void)h.host->idle(false);
+  c.ok(files.seen.size() == 2 && files.seen[1] == "DELETE api.openai.com/v1/files/file-z2pho2 Bearer k-openai",
+       "/clear deletes it there");
+  h.host.reset();
+  nimbus::orch::dropTurnImages();
+  ndtest::rmTree(dir);
+}
+
 void caseRouterBadge(ndtest::Ctx& c) {
   std::printf("  (i) G106: the router badge\n");
   resetPark();
@@ -521,6 +572,7 @@ int main() {
   caseMcp(c);
   caseRefused(c);
   casePhotoIds(c);
+  caseOpenAiPhotoCopy(c);
   caseRouterBadge(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

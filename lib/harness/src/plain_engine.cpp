@@ -144,8 +144,8 @@ void dropRefused(tx::PhotoFacts& f, const std::vector<std::string>& no) {
 // Lane E2-FIX610 (the owner's rule): a photo's copy at the provider lives until the photo leaves the conversation. Once a
 // summary is stored (HeadState::thru moved, never before), the copies of the photos it took are deleted; what stays is
 // every photo a later request may still show as an image, read from the items as photosAtOpen reads them (a photo past the
-// window of 20 or 30 stays too: it comes back when a newer one is refused, or when a view asks for it). On any head: the
-// ids are in the table whatever model answers now. After a restart the first turn on a direct key looks once more, so a
+// window of 20 or 30 stays too: it comes back when a newer one is refused, or when a view asks for it). On any head, and
+// of every home: the ids are in the table whatever model answers now. After a restart the first turn looks once more, so a
 // summary whose deletions a restart lost is made good. Nothing is decided while stored messages are not resident, or one
 // cannot be read: asked again later.
 void endLeftCopies(const EngineDeps& d, PlainEngine::ChatState& c) {
@@ -186,6 +186,7 @@ struct Turn {
   PlanPhotos plan;
   bool openPhotos = false;   // E2-Z35: the turn opened with photos in view (its e item then carries "sent")
   bool longCache = false;    // E2-CCH1: the stable marks keep 1 hour (TurnSetup::longCache, read at the open)
+  uint32_t cacheLife = kCacheShortS;   // E2-PHO2: how long the provider keeps what this head cached (cacheLifeS), seconds
   FirstRequest first;        // E2-DRM1: the turn's first clean request
   ExchangeResult ex;
   int16_t tz = 0;
@@ -195,11 +196,12 @@ struct Turn {
   std::vector<uint64_t> roundStart;    // the first q of each answered round (ladder rung 2)
   bool lastRound = false;              // a guard tripped: this request goes with tool choice none
   bool photoRefusalResent = false;     // the round was re-sent once without photos a provider refused
-  bool inlineOnly = false;             // E2-PHO1: a fall-back head took over (no file id for any photo)
+  bool inlineOnly = false;             // E2-PHO1: a fall-back head took over, or the home takes no uploads: the inline budget
   // E2-PHO1: the photos the behavior check sent as their line (a 400, 413 or 422 on a request with photos): for this
   // turn only; persisted as refused only those new to the head, and only when that resend was answered.
   std::vector<std::string> photosDemoted;
   std::vector<std::string> photosNew;
+  std::vector<std::string> suspectIds;   // E2-PHO2: the ids a 404 named on a head whose model was gone (lostIds)
   std::string refusedHead;               // the head ("host/model") whose refusal demoted them
   std::vector<std::string> photosOverLimit;   // the photo rung's: their line says over the model limit (this turn)
   bool sizeShed = false;                 // a size refusal shed every photo already this turn
@@ -689,6 +691,7 @@ class TurnRun {
     recallAtOpen(in.text);   // E2-Z6 G09
     if (!d_.setup) return fail(Status::fail(Err::InvalidArgument, "plain::PlainEngine::runTurn.setup"));
     if (!(st = d_.setup(t_.ctx, t_.setup)).ok() || !(st = sized()).ok()) return fail(st);
+    t_.cacheLife = cacheLifeS(t_.setup.head, t_.ctx, longCacheMarks(d_, t_.setup.longCache));
     restoreIds();   // E2-PHO1: before the photo hook names any id this turn
     if (!(st = storeOpen(in)).ok() || !(st = openChanges()).ok()) return st;
     if (in.startPast.held && !(st = startPast(in)).ok()) return fail(st);   // E2-PARK1
@@ -951,11 +954,12 @@ class TurnRun {
   // caps (Inline: base64, no provider file ids yet). No clock and no restart take part (lane
   // E2-FIX4). Any other photo renders as its line.
   // E2-PHO1: the earlier photos' own budget when the host gives one (ViewCapacity::earlierCount). By file id on a head
-  // that uploads (a direct Anthropic key): count and window tokens, no byte bound; while the cache is warm the photos in
+  // that uploads (a direct Anthropic or OpenAI key): a count, no byte bound; while the cache is warm the photos in
   // view at the last open stay (none leaves, none comes back) up to the warm maximum, and a cold open trims to the
-  // budget. Inline: the owner's budget (on a routed head also the bytes the router always takes beside a whole album,
-  // and after a size refusal half the bytes that were refused, for that head until a restart); the oldest leave it
-  // the turn after an album.
+  // budget; another head than the last turn's is cold too (E2-PHO2: its provider has cached nothing of this chat, and the
+  // copies it lacks go up with this message: 20 at most, not 30). Inline: the owner's budget (on a routed head also the
+  // bytes the router always takes beside a whole album, and after a size refusal half the bytes that were refused, for that
+  // head until a restart); the oldest leave it the turn after an album.
   void earlierBudget(tx::PhotoFacts& f, std::vector<std::string>& keep) const {
     const ViewCapacity& v = t_.setup.viewCap;
     if (!v.earlierCount) return;
@@ -966,7 +970,6 @@ class TurnRun {
       const bool warm = cacheWarm() && prev != 0;
       f.inViewMax = warm ? v.fileRefWarmCount : v.fileRefCount;
       f.inViewBytesMax = std::numeric_limits<uint32_t>::max();
-      f.tokensMax = (size_t)(warm ? v.fileRefWarmCount : v.fileRefCount) * tx::kPhotoTokensMax;
       if (warm && prev > 0) f.keep = &keep;
     } else {
       f.inViewMax = v.earlierCount;
@@ -978,39 +981,53 @@ class TurnRun {
   // The cache of this chat may still be warm: plain/prefix.h insideCacheLife, the frozen prefix's own rule (an unset or
   // stepped-back clock, or no request yet: warm, so no photo changes form; the lifetime plus its margin).
   bool cacheWarm() const {
-    return insideCacheLife(epoch(), c_.head.lastReqAt, d_.stablePrefix && t_.setup.longCache ? kCacheLongS : kCacheShortS);
+    return insideCacheLife(epoch(), c_.head.lastReqAt, t_.cacheLife);
   }
-  // The photos in view at the newest earlier turn's open: 1 found, 0 none resident, -1 resident but not readable now.
+  // The photos in view at the newest earlier turn's open: 1 found, 0 none resident or on another head, -1 resident but not
+  // readable now.
   int previousOpen(std::vector<std::string>& photos) const {
     tx::Item it;
     for (size_t i = d_.arena->count(); i-- > 0;) {
       tx::ArenaEntry e;
       if (!d_.arena->header(i, e).ok() || e.kind != tx::ItemKind::TurnOpen || e.turn == t_.ctx.turn) continue;
       if (!d_.arena->get(i, it).ok()) return -1;
+      if (it.head != headKey()) return 0;
       photos = it.photos;
       return 1;
     }
     return 0;
   }
   bool fileIdForm() const {
-    return t_.setup.viewCap.fileRefCount && t_.setup.photo && (!t_.bodyCap || t_.bodyCap > tx::kFloorHeadBodyCap) &&
+    return !t_.inlineOnly && t_.setup.viewCap.fileRefCount && t_.setup.photo && (!t_.bodyCap || t_.bodyCap > tx::kFloorHeadBodyCap) &&
            providers::uploadsPhotosFor(headSlugOf(t_.ctx, t_.setup.head), t_.setup.head.routed);
   }
 
   // E2-PHO1: once a boot, the ids head.json kept for this chat (a restart loses the RAM table, not the provider's files).
   // The clock unset (before SNTP): not yet, tried again next turn, and the stored list is left as it is.
-  // E2-FIX610: on a direct key only, as nothing names an id elsewhere; every such turn opens the ids for its key.
+  // E2-PHO2: on every head, so a summary ends the copies at every home whichever model answers now; a head with a home of its
+  // own then opens the ids for its account, clock or not: its uploads go there (after the restore: what head.json named of
+  // another account goes here).
   void restoreIds() {
-    const HeadEndpoint& h = t_.setup.head;
-    if (!epoch() || !providers::uploadsPhotosFor(headSlugOf(t_.ctx, h), h.routed)) return;
-    const uint32_t account = fnv1a(fnv1a(fnv1a(2166136261u, h.host), h.basePath), h.key ? h.key() : std::string());
-    providers::imageparts::openIds(account, epoch());
-    if (!c_.idsRestored) {
-      providers::imageparts::restoreKeptIds(d_.chatKey, c_.head.keptIds, d_.platform->nowMs(), epoch());
+    namespace ip = providers::imageparts;
+    const uint32_t nowMs = d_.platform->nowMs();
+    if (epoch() && !c_.idsRestored) {
+      ip::restoreKeptIds(d_.chatKey, c_.head.keptIds, nowMs, epoch());
       c_.copiesThru = UINT64_MAX;   // its ids are back: looked at once more
+      c_.idsRestored = true;
     }
-    c_.idsRestored = true;
-    endLeftCopies(d_, c_);
+    const HeadEndpoint& h = t_.setup.head;
+    const int home = providers::photoHomeOf(headSlugOf(t_.ctx, h), h.routed);
+    if (home >= 0) {
+      ip::openIds(ip::OpenIds{(uint8_t)home, ip::accountOf(h.host, h.basePath, h.key ? h.key() : std::string()),
+                              t_.cacheLife * 1000u, nowMs, epoch()});
+      t_.inlineOnly = ip::uploadsClosed();   // an inline turn from its open: the window, the budget and the views
+    }
+    if (epoch()) endLeftCopies(d_, c_);
+  }
+  // head.json names the chat's copies as the table has them now.
+  void recordIds() {
+    if (c_.idsRestored && epoch()) c_.head.keptIds = providers::imageparts::keptIdsRecord(d_.chatKey, d_.platform->nowMs(), epoch());
+    if (d_.log->isOpen()) (void)d_.log->writeHead(c_.head);   // a cache: Io loses nothing
   }
 
   std::vector<std::string> photosAtOpen(const TurnInput& in, uint32_t& bytes, uint32_t& newest) const {
@@ -1131,7 +1148,7 @@ class TurnRun {
     n.omitted = std::max(c_.droppedThru, t_.ladder.omitThrough);
     n.now = epoch();
     n.lastReqAt = c_.head.lastReqAt;
-    n.lifetimeS = t_.longCache ? kCacheLongS : kCacheShortS;   // E2-CCH1: the lifetime the marks ask for
+    n.lifetimeS = t_.cacheLife;   // E2-CCH1, E2-PHO2: the lifetime the marks ask for, or the provider's own
     return n;
   }
   bool prefixStorable() const { return d_.files && d_.log->isOpen() && !c_.unloaded; }
@@ -1392,13 +1409,12 @@ class TurnRun {
     req.bodyCap = t_.bodyCap;
     req.climb = [this](const ClimbAsk& ask) { return climb(ask); };
     if (r.photo) {   // a photo's file id the provider no longer holds: forgotten, sent once more without it
-      req.refusedRef = [this](int st, const std::string&) {   // E2-PHO1: by status (404), every id this render named
-        return providers::imageparts::forgetFileIdsOn404(t_.ctx.chatKey, t_.plan.fileIds, st);
-      };
+      req.refusedRef = [this](int st, const std::string&) { return lostIds(st); };
       req.fileIds = &t_.plan.fileIds;
     }
     t_.ex = ExchangeResult{};
     const Status st = runExchange(ExchangeDeps{d_.transport, d_.platform}, req, t_.ex);
+    noteGoneHead();
     askAccount(t_.ex);   // E2-PARK1: a refusal no status, type or code explains asks the account first
     account(t_.ex);
     if (memoryFailed()) return noMemory();   // E2-M1: before any fail-over
@@ -1442,7 +1458,10 @@ class TurnRun {
     tp.attachedLast = t_.plan.attached;
     tp.viewPlaces = t_.plan.viewPlaces;
     settleRefused();   // E2-PHO1: an answered resend names the photos that were the cause
+    if (!t_.suspectIds.empty()) providers::imageparts::forgetFileIds(t_.ctx.chatKey, t_.suspectIds);   // E2-PHO2: lostIds
+    t_.suspectIds.clear();
     if (t_.setup.photosHeld) t_.setup.photosHeld(t_.plan.attached);   // the host frees what no request holds
+    if (providers::imageparts::takeFreshIds()) recordIds();   // E2-PHO2: a restart inside the turn loses no copy it made
   }
 
   // ---- lane E2-PARK1: is the request refused, or the account? ---------------------------------------
@@ -1751,6 +1770,11 @@ class TurnRun {
     t_.setup.wire = nullptr;
     if (t_.setup.photoInline) t_.setup.photo = t_.setup.photoInline;   // E2-PARK1: no upload for a fall-back
     t_.inlineOnly = true;   // E2-PHO1: no file id on a fall-back head: the earlier photos keep the inline budget
+    if (!t_.suspectIds.empty()) {   // E2-PHO2: the head before was gone: its photos went as lines for its sake, not theirs
+      t_.suspectIds.clear();
+      t_.photosDemoted.clear();
+      t_.photoRefusalResent = false;
+    }
     t_.photosNew.clear();   // E2-PHO1: a refusal of the head before is never settled by this one
     t_.pendingBound = 0;   // round 3: nor its size bound (set only for the head that refused)
     t_.sizeShed = false;   // the new head's own size refusal gets the photo rung once too
@@ -1791,6 +1815,32 @@ class TurnRun {
   }
   bool photosRefused() {
     if (!photoCheckDue(t_.ex)) return false;
+    demotePhotos();
+    hlog::logf("plain(%s): photos refused %d: %u as lines", d_.chatKey.c_str(), t_.ex.httpStatus,
+               (unsigned)t_.plan.attached.size());
+    return true;
+  }
+  // E2-PHO1, by status alone (404) on a request that named file ids: every id it named is forgotten, and the round goes
+  // once more with fresh ones. E2-PHO2: not on a head that did not know its model at its last such request (Anthropic
+  // answers a gone model and a gone file alike): the round goes once more with the photos as their lines. Refused again:
+  // the model, and nothing was uploaded or forgotten for it; answered: the ids were the cause, and commitPhotos forgets them.
+  bool lostIds(int status) {
+    if (status != 404 || providers::imageparts::goneHead != headMark())
+      return providers::imageparts::forgetFileIdsOn404(t_.ctx.chatKey, t_.plan.fileIds, status);
+    demotePhotos();
+    t_.photosNew.clear();   // no photo is taken as refused
+    t_.suspectIds = t_.plan.fileIds;
+    return true;
+  }
+  // That memory: a head that names ids and whose provider does not know its model, until it answers (imageparts::goneHead;
+  // one place, so a fall-back's own unknown model never takes it).
+  void noteGoneHead() const {
+    uint32_t& gone = providers::imageparts::goneHead;
+    if (t_.ex.modelUnusable && fileIdForm()) gone = headMark();
+    else if (t_.ex.err == ExchangeErr::None && gone == headMark()) gone = 0;
+  }
+  // The photos of the request that was refused go as their lines for the rest of the turn.
+  void demotePhotos() {
     t_.photoRefusalResent = true;
     t_.refusedHead = headKey();
     t_.photosNew.clear();
@@ -1801,9 +1851,6 @@ class TurnRun {
           std::find(t_.photos.everSent.begin(), t_.photos.everSent.end(), ref) == t_.photos.everSent.end())
         t_.photosNew.push_back(ref);
     }
-    hlog::logf("plain(%s): photos refused %d: %u as lines", d_.chatKey.c_str(), t_.ex.httpStatus,
-               (unsigned)t_.plan.attached.size());
-    return true;
   }
   // The photo rung (exchange.h ClimbAsk::photoRung): a size refusal sheds every photo the request carried, once a turn (and
   // remembers, for this chat and head until a restart, half their stored bytes as the earlier photos' bound, so the
@@ -1834,6 +1881,7 @@ class TurnRun {
   // it was (the photos were the cause): set; a turn that carried more photo bytes than the bound and was answered with
   // none shed: the bound is lifted.
   std::string headKey() const { return t_.ctx.host + "/" + t_.ctx.model; }   // the head that answers now
+  uint32_t headMark() const { return fnv1a(2166136261u, headKey()); }
   void settleSizeBound() {
     const std::string head = headKey();
     if (t_.pendingBound && t_.historyClimbs == t_.historyAtShed) {
@@ -2989,8 +3037,7 @@ class TurnRun {
     seeOwnChanges();   // after delivery: it reads the notes and the file list once more
     if (!t_.storeFailed) c_.head.openTurn = 0;   // a turn with no e item stays open
     c_.head.nextQ = c_.nextQ;
-    if (c_.idsRestored && epoch()) c_.head.keptIds = providers::imageparts::keptIdsRecord(d_.chatKey, d_.platform->nowMs(), epoch());
-    if (d_.log->isOpen()) (void)d_.log->writeHead(c_.head);   // a cache: Io loses nothing
+    recordIds();
     // E2-FIX610: a summary stored inside this turn (on the device no idle step runs between turns). After the record, so
     // head.json still names what is deleted now: a restart that loses the queue finds them again.
     endLeftCopies(d_, c_);

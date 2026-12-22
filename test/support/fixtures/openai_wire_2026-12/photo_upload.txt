@@ -1,0 +1,14 @@
+recorded: lane E2-PHO2 scratch/probe.py (openai_03_upload_vision_30d), read 2026-12-21
+status: 200
+expect: stop=end
+{
+  "object": "file",
+  "id": "file-Openai03UploadVision30",
+  "purpose": "vision",
+  "filename": "photo.jpg",
+  "bytes": 62005,
+  "created_at": 1797893771,
+  "expires_at": 1800485771,
+  "status": "processed",
+  "status_details": null
+}

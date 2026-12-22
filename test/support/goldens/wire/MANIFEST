@@ -102,6 +102,7 @@ responses-openai-direct/error_context_length_exceeded.parse
 responses-openai-direct/error_insufficient_quota.parse
 responses-openai-direct/error_invalid_api_key.parse
 responses-openai-direct/error_model_not_found.parse
+responses-openai-direct/error_photo_gone.parse
 responses-openai-direct/failed_server_error.parse
 responses-openai-direct/foreign_ids.req
 responses-openai-direct/foreign_k_item.req
@@ -113,11 +114,13 @@ responses-openai-direct/incomplete_max_output_tokens.parse
 responses-openai-direct/incomplete_reasoning_only.parse
 responses-openai-direct/ladder_rung3_omit_through.req
 responses-openai-direct/near_cap_photo_turn.req
+responses-openai-direct/near_cap_photo_turn_file_ref.req
 responses-openai-direct/one_call.req
 responses-openai-direct/one_call_connectors.req
 responses-openai-direct/one_call_connectors_member.req
 responses-openai-direct/open_turn_reasoning.req
 responses-openai-direct/photo_in_view.req
+responses-openai-direct/photo_in_view_file_ref.req
 responses-openai-direct/photo_three_turns_later.req
 responses-openai-direct/reasoning_encrypted_then_text.parse
 responses-openai-direct/restart_mid_turn.req

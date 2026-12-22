@@ -778,6 +778,9 @@ static void test_fix610_every_end_of_a_photo_copy_is_called() {
       {kDevice, "plain::Status earlierById(const std::string& ref, plain::PhotoBytes& out)", "io.gone = goneEarlier"},
       {kDevice, "bool goneEarlier(void* ctx)", "plain::photoFileGone(memory::dataFs().mountpoint(), ref.substr(1))"},
       {kDevice, "bool goneEarlier(void* ctx)", "return gone && txdev::cardUsable();"},
+      // E2-PHO2: a turn and the boot that resumes one name their photos by id (the rig's Battery::aroundBoot does the same)
+      {kDevice, "bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessage& msg,", "const PhotoIdsTurn ids(b.config());"},
+      {kDevice, "plain::ChatBinding* chatFor(", "const PhotoIdsTurn ids(b->config());"},
       {"src/agent/telegram.cpp", "void pollTask(void*)", "agent::orchestrator::noteAccessChanged();"},
       {"src/agent/orchestrator_common.cpp", "bool tenantSetRole(", "accessChanged();"},
       {"src/agent/orchestrator_common.cpp", "bool tenantRemove(", "accessChanged();"},

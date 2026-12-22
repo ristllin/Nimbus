@@ -188,8 +188,8 @@ struct ViewCapacity {
   uint32_t viewsBytesMax = 0;
   // E2-PHO1: earlierCount > 0 gives the earlier photos their own budget beside the arrival turn's (which never
   // take its room): earlierCount / earlierBytes inline (the owner's photo budget; the oldest leave it the turn after an
-  // album), fileRefCount on a head that names photos by provider file id (a direct Anthropic key; tx::kPhotoTokensMax
-  // window tokens a photo), fileRefWarmCount the most the set may hold while the cache is warm (nothing leaves until a
+  // album), fileRefCount on a head that names photos by provider file id (a direct Anthropic or OpenAI
+  // key), fileRefWarmCount the most the set may hold while the cache is warm (nothing leaves until a
   // cold open), routedBytes for the earlier ones on a routed head (so the router's real-byte limit never sheds one).
   // 0: the caps above count the arrivals too (the hosted daemon's rule).
   uint16_t earlierCount = 0;

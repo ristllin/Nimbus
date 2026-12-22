@@ -629,9 +629,19 @@ void dropCarriedCopy(const std::string& ref) {
     }
 }
 
+// A turn of the binding `cfg` names its photos by id where its head has a home for their copies (E2-PHO1: pinned until it
+// ends; it ends on every way out, its unkept ids queued for deletion). Around the boot as well (E2-PHO2): the turn a restart
+// cut is resumed in there, and names the copies it has instead of holding up to 30 photos in memory.
+struct PhotoIdsTurn {
+  explicit PhotoIdsTurn(const plain::ChatBindingConfig& cfg) {
+    if (providers::uploadsPhotosFor(cfg.provider, cfg.routed)) s_ids.begin(cfg.chatKey);
+  }
+  ~PhotoIdsTurn() { s_ids.end(); }
+};
+
 int uploadOne(nimbus::orch::TurnImages& set, int& status) { return providers::uploadTurnPhotos(deviceProviderDeps(), set, &status); }
 
-// An earlier photo on a direct Anthropic head: its id (a held one needs no card read: its size and type from the card's
+// An earlier photo on a direct Anthropic or OpenAI head: its id (a held one needs no card read: its size and type from the card's
 // stat), else its card copy for an inline part when the planner's budget takes it (out.inlineOk), else its line.
 struct EarlierRead {
   const std::string& ref;
@@ -678,13 +688,13 @@ plain::Status earlierById(const std::string& ref, plain::PhotoBytes& out) {
   return plain::Status::success();
 }
 
-// The photo hook: this message's photos, else an earlier one from the card; on a direct Anthropic head by file id.
+// The photo hook: this message's photos, else an earlier one from the card; on a direct Anthropic or OpenAI head by file id.
 plain::Status photoFor(const std::string& ref, plain::PhotoBytes& out) {
   const bool inlineOk = out.inlineOk;
   if (!plain::photoBytesFrom(s_photos.get(), ref, out).ok()) {
     out.inlineOk = inlineOk;
     if (s_ids.on()) return earlierById(ref, out);
-    // E2-FIX612: the ids are off (a turn resumed after a restart) and it has no inline place: its line, no card read.
+    // E2-FIX612: the ids are off (a head with no home, a web page's rebuild) and it has no inline place: its line, no card read.
     if (!inlineOk) return plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.earlierById");
     return carriedPhoto(ref, out);
   }
@@ -1317,7 +1327,7 @@ plain::ChatBinding* chatFor(const String& chatId, nimbus::orch::Role role) {
   if (!b) return nullptr;
   plain::Status st;
   {
-    PsramFirstScope psramFirst;
+    PsramFirstScope psramFirst; const PhotoIdsTurn ids(b->config());   // the resumed turn's
     st = b->boot();
   }
   const nimbus::orch::tx::TxArena* a = b->arena();
@@ -1818,13 +1828,8 @@ bool turnFor(plain::ChatBinding& b, const String& chatId, const plain::ChatMessa
   turnBegins(chatId, msg);
   engineSetHeadArc(true);   // E2-P-TOOLS: the ring shows the turn working, as engine 1's TurnGuard does
   s_turnArcSinceMs.store(millis() | 1u, std::memory_order_relaxed);   // G107: the reaper's clock
-  // E2-REP4: photos by file id where the uploader serves the head (the route still checks the table).
-  if (providers::uploadsPhotosFor(b.config().provider, b.config().routed))   // E2-PHO1: ids pinned for the turn
-    s_ids.begin(b.config().chatKey, store::e2Settings().cacheMin * 60000u);
   {
-    struct IdsTurnEnd {   // E2-PHO1: the photo turn ends on every way out (its unkept ids queued for deletion)
-      ~IdsTurnEnd() { s_ids.end(); }
-    } idsTurnEnd;
+    const PhotoIdsTurn ids(b.config());   // E2-REP4: where the uploader serves the head (the route still checks the table)
     PsramFirstScope psramFirst;
     st = turnWithNotes(b, chatId, msg, std::move(owed), out);
   }

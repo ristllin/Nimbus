@@ -1,0 +1,8 @@
+recorded: lane E2-PHO2 scratch/probe.py (openai_30_delete), read 2026-12-21
+status: 200
+expect: stop=end
+{
+  "object": "file",
+  "deleted": true,
+  "id": "file-Openai03UploadVision30"
+}

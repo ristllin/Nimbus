@@ -130,7 +130,7 @@ inline constexpr char kNvsCacheMin[] = "e2CacheMin";
 // What both owner surfaces (the device's POST /api/orch and the hosted daemon's) say when e2_cache_min is not 5 or 60.
 inline constexpr char kCacheMinRefused[] = "Choose 5 minutes or 1 hour for the cache lifetime.";
 // Lane E2-PHO1 (owner: "6 photos or 1.5 MB"): how many earlier photos of the chat a head that takes photos inline
-// (every vision head but a direct Anthropic key, which names them by file id) is sent as images on each request,
+// (every vision head but a direct Anthropic or OpenAI key, which names them by file id) is sent as images on each request,
 // kPhotoPlaceBytes of stored photo each (6: 1,500,000 B; 4, the least by default before: 1,000,000 B against the
 // 600,000 B it replaces). The most, 6, is the device's memory bound (PROGRESS.md: the arrival album, the earlier
 // photos and the views). An owner may choose fewer for a faster reply.

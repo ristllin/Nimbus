@@ -59,6 +59,10 @@ struct Route {
 Status resolveRoute(const HeadEndpoint& head, const TurnCtx& turn, Route& out,
                     const nimbus::orch::caps::RefusedFields* refused = nullptr);
 
+// Lane E2-PHO2: how long the head's provider keeps a cached prefix, in seconds: OpenAI's models with explicit cache marks
+// at least 30 minutes (kCacheOpenAiS), else what the marks ask for (`longMarks`: 1 hour, else 5 minutes).
+uint32_t cacheLifeS(const HeadEndpoint& head, const TurnCtx& turn, bool longMarks);
+
 // What a pre-flight changes, owned by its caller (the exchange) so RenderInput's pointers stay valid:
 // the turn and endpoint copies it may narrow, and the caller's photo function it wraps.
 struct PreflightState {

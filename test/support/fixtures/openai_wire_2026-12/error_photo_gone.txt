@@ -1,0 +1,11 @@
+recorded: lane E2-PHO2 scratch/probe.py (openai_31_ask_deleted), read 2026-12-21
+status: 404
+expect: class=bad_request retry=no
+{
+  "error": {
+    "message": "Files [file-Openai03UploadVision30] were not found",
+    "type": "invalid_request_error",
+    "param": null,
+    "code": null
+  }
+}

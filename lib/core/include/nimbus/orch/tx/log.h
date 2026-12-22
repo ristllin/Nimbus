@@ -74,7 +74,7 @@ inline constexpr uint32_t kMaxSegment = 999999;       // seg-NNNNNN: six digits
 inline constexpr size_t kHeadMaxBytes = 16384;        // head.json, crc tail included
 inline constexpr size_t kHeadMaxPinned = 64;          // HeadState::pinned entries
 inline constexpr size_t kHeadMaxRefusedPhotos = 16;  // HeadState::refusedPhotos entries
-inline constexpr size_t kHeadMaxKeptIds = 48;        // HeadState::keptIds entries (E2-PHO1)
+inline constexpr size_t kHeadMaxKeptIds = 48;        // one list of HeadState::keptIds (E2-PHO1: v6.1.0 refuses a longer one)
 inline constexpr size_t kHeadMaxString = 128;         // profile and each pinned entry
 inline constexpr size_t kHeadMaxNoticeRows = 64;      // head.json n_rows (the replay window's notice rows at most)
 inline constexpr size_t kBulkMaxBytes = 512 * 1024;   // one bulk payload
@@ -132,8 +132,9 @@ struct HeadState {
   // Photo refs a provider refused as pixels in this chat (lane E2-REP4; kept only here, at most
   // kHeadMaxRefusedPhotos, the oldest given up first): each renders as its line after a restart too.
   std::vector<std::string> refusedPhotos;
-  // E2-PHO1: the photo file ids a direct Anthropic head holds for this chat ("<ref> <id> <epoch kept> <epoch used>",
-  // at most kHeadMaxKeptIds), so a restart names the same ids while the provider holds them.
+  // E2-PHO1: the photo file ids this chat has at its providers (image_parts.h keptIdsRecord's entries), so a restart
+  // names the same ids while a provider holds them. E2-PHO2: at most two lists of kHeadMaxKeptIds, written as "kept_ids"
+  // and, past it, "kept_more" (a release before it skips a list it does not know).
   std::vector<std::string> keptIds;
 };
 

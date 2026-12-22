@@ -219,6 +219,7 @@ image_formats = { v = ["jpeg", "png", "gif", "webp"], src = "oai-vision", read =
 image_max_kib = { v = 3072, src = "design", read = "2026-11-24", ver = "default", note = "OpenAI documents no per-image size" }
 images_max = { v = 1500, src = "oai-vision", read = "2026-11-24", ver = "docs" }
 image_in_tool_result = { v = false, src = "lib/harness/src/providers/image_parts.cpp:213-224", read = "2026-11-24", ver = "code", note = "engine 1 sends a looked photo in one user message after the outputs (O13)" }
+file_ref = { v = true, src = "test/support/fixtures/openai_wire_2026-12/photo_by_id.txt:4", read = "2026-12-21", ver = "recorded", note = "a photo uploaded with purpose vision and named by file_id, gpt-5.6-luna, 200; direct key only, and only with an uploader bound" }
 tools = { v = true, src = "oai-fc", read = "2026-11-24", ver = "docs" }
 tool_choice = { v = ["auto", "none", "required", "named"], src = "test/support/fixtures/openai_wire_2026-11/guard_round_none.txt:4", read = "2026-11-24", ver = "recorded", note = "none recorded on the guard round (R10 S4: text, no call); the rest from oai-responses" }
 id_rule = { v = "anthropic_pattern", src = "oai-fc", read = "2026-11-24", ver = "default", note = "the docs name no call_id pattern; a foreign id outside [A-Za-z0-9_-] (another engine's dotted id) is sent by the one-to-one hex rule, never as is (lane E2-R7)" }

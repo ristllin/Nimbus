@@ -442,6 +442,9 @@ inline void responsesCases(std::vector<Case>& out) {
   out.push_back(make("three_rounds", threeRounds(), f, sig));
   out.push_back(make("second_turn_after_tools", secondTurnAfterTools(), f, sig));
   out.push_back(make("stored_cut_answer", storedCutAnswer(), f, sig));
+  out.push_back(make("photo_in_view_file_ref", photoInView(), f, sig));   // E2-PHO2: by OpenAI file id, a viewed one too
+  out.push_back(make("near_cap_photo_turn_file_ref", nearCapPhotoTurn(), f, sig));
+  f.photos = Photos::Inline;   // no copy there (an upload that failed): the bytes, as before
   out.push_back(make("photo_in_view", photoInView(), f, sig));
   out.push_back(make("near_cap_photo_turn", nearCapPhotoTurn(), f, sig));
   f.viewBound = true;

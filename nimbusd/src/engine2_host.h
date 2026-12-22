@@ -227,11 +227,11 @@ struct Engine2Options {
   // G106: the head refused its key or credit (the park's facts), and a head that answered; null: none.
   std::function<void(const std::string& slot, int status, bool billing, const std::string& body)> headRefused;
   std::function<void(const std::string& slot)> headWorked;
-  // G104: a direct head that takes provider file ids (providers::uploadsPhotosFor) uploads a message's photos once
+  // G104: a head that takes provider file ids (providers::uploadsPhotosFor: a direct Anthropic or OpenAI key) uploads a message's photos once
   // (providers::uploadTurnPhotos over the instance's head deps) and names them by id in every round; the idle step
   // deletes one queued upload a pass. Null: photos ride inline.
   std::function<int(nimbus::orch::TurnImages& set)> uploadPhotos;
-  std::function<int()> deleteUploads;   // how many it settled (0: a failed delete, kept for later)
+  std::function<bool(uint32_t nowMs)> deleteUploads;   // settled (false: a failed delete, kept for later)
   // Lane E2-Z9: the hosted halves of lane E2-Z6's binding deps, each read when the binding reads it.
   std::function<std::string()> directive;   // G05: settings.json directive ("" = the shipped default); null: none
   // E2-Z32 (ruling 136 item 1): the catalog connectors not set up on this instance (orch::connectorSetups' ids).
@@ -1526,16 +1526,13 @@ class Engine2Host {
     out.fileId = agent::providers::photoFileId(fileIdChat_, photoSet_.get(), ref, o_.uploadPhotos, uint32_t(vclock::steadyMs()));
     return st;
   }
-  // Kept uploads unused for an hour are queued for deletion; one queued deletion a pass. True when it worked.
-  // Lane E2-Z7 (review of wave 1): a failed delete waits (UploadDeleteBackoff) and the idle step goes on to the
-  // compaction meanwhile; true only when a delete was settled.
+  // Kept uploads near their expiry are queued for deletion; one queued deletion a pass. True when it worked.
+  // Lane E2-Z7 (review of wave 1): after a failed delete that provider waits (UploadDeleteBackoff, E2-PHO2: each its own)
+  // and the idle step goes on to the compaction meanwhile; true only when a delete was settled.
   bool tendUploads() {
     const uint32_t now = uint32_t(vclock::steadyMs());
     if (agent::providers::keptUploadsDue(now)) return agent::providers::tendKeptUploads(now) > 0;
-    if (!o_.deleteUploads || !agent::providers::pendingUploadDeletes() || !deleteBackoff_.due(now)) return false;
-    const int done = o_.deleteUploads();
-    deleteBackoff_.settled(done, now);
-    return done > 0;
+    return o_.deleteUploads && agent::providers::uploadDeleteDue(now) && o_.deleteUploads(now);
   }
   // The photo's bytes only: this message's photos, else an earlier one in view, read back from the volume (a
   // fall-back head's form: nothing uploaded to the head's provider).
@@ -1714,7 +1711,6 @@ class Engine2Host {
   bool inChatFire_ = false;                  // E2-Z9 (G07): a wake-up's or reminder's turn in its chat runs
   nimbus::orch::UnattendedFacts fireFacts_;  // its class and hop for the policy table
   bool inTurn_ = false;
-  UploadDeleteBackoff deleteBackoff_;   // lane E2-Z7: a failed photo-upload delete waits before the next
   bool attended_ = false;     // a person's own message runs (lane E2-REP3: the action rules' attended turn)       // a person's turn runs (lane E2-REP3: its answers count as pending spend)
   uint32_t gateSeen_ = 0;     // the gate's refusals the person was told of
   bool pausedTold_ = false;   // the pause line went out in this turn

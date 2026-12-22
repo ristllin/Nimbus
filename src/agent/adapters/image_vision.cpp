@@ -452,11 +452,11 @@ void setUploadOnce(bool on) { g_uploadOnce = on; }
 bool uploadOnce() { return g_uploadOnce; }
 
 // An upload's deletion to ask for now. Engine 2 (lane E2-FIX610: a /clear or a compaction queues up to 48 at once): after
-// one that failed the next waits, so a provider that is down costs one connection now and then, not one every pass.
+// one that failed the next at that provider waits, so one that is down costs a connection now and then, not one every
+// pass, and holds back no other's (E2-PHO2).
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-static providers::UploadDeleteBackoff s_deleteWait;   // the poll task only
-static bool deleteDue(uint32_t now) { return providers::uploadDeleteDue(s_deleteWait, now); }
-static void deleteOne(uint32_t now) { providers::uploadDeleteStep(s_deleteWait, deviceProviderDeps(), now); }
+static bool deleteDue(uint32_t now) { return providers::uploadDeleteDue(now); }
+static void deleteOne(uint32_t now) { providers::uploadDeleteStep(deviceProviderDeps(), now); }
 #else
 static bool deleteDue(uint32_t) { return providers::pendingUploadDeletes() != 0; }
 static void deleteOne(uint32_t) { providers::deletePendingUploads(deviceProviderDeps(), 1); }

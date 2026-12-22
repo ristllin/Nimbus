@@ -265,6 +265,13 @@ struct Device {
       TEST_ASSERT_TRUE(plain::headSlotFor(ss, "cumulo", "anthropic/claude-haiku-5-5", slot).ok());
       plain::useSlot(slot, c);
     }
+    if (openai) {   // E2-PHO2: a direct OpenAI head
+      plain::SlotSettings ss;
+      ss.key = [](const std::string&) { return std::string("sk-fake-cache"); };
+      plain::HeadSlot slot;
+      TEST_ASSERT_TRUE(plain::headSlotFor(ss, "openai", "gpt-5.6", slot).ok());
+      plain::useSlot(slot, c);
+    }
     c.summarizerModel = "claude-haiku-5-5";
     c.timeZone = "Europe/London";
     plain::ChatBindingDeps d;
@@ -358,6 +365,7 @@ struct Device {
   uint32_t cacheMin = 60;
   bool settingsDep = true;   // false: the binding is given no settings at all (a rig, a fresh host)
   bool routed = false;       // the head through the Cumulo router
+  bool openai = false;       // a direct OpenAI head (gpt-5.6)
   std::vector<std::pair<std::string, std::string>> fallbacks;   // (provider, model) a failed round moves to
   // The lifetime in force: 60 only when the store says 60, else 5.
   uint32_t liveMin() const { return settingsDep && cacheMin == 60 ? 60 : 5; }
@@ -1269,6 +1277,26 @@ static void test_cch1_the_prefix_expiry_follows_the_marks_lifetime() {
   }
 }
 
+// Lane E2-PHO2: OpenAI keeps a cached prefix at least 30 minutes on gpt-5.6 and later, whatever lifetime the owner chose for
+// Anthropic: the frozen system part takes a note of its own only past that.
+static void test_pho2_the_prefix_of_an_openai_head_holds_for_half_an_hour() {
+  for (uint32_t cacheMin : {5u, 60u})
+    for (uint32_t gap : {120u, 600u, 1740u, 1920u}) {
+      Device dev;
+      dev.openai = true;
+      dev.cacheMin = cacheMin;
+      dev.settingsDep = true;
+      dev.say("1001", "one", {sp::call("note", R"({"op":"set","key":"own-pin","value":"saved by the head","pin":true})")});
+      dev.pause(gap);
+      dev.say("1001", "two");
+      const std::string& body = dev.sent.back().body;
+      const std::string system = body.substr(0, body.find("\"role\":\"user\""));   // the instructions and the developer messages
+      TEST_ASSERT_TRUE(system.size() < body.size() && body.find("saved by the head") != std::string::npos);
+      const std::string msg = "gap " + std::to_string(gap) + ", the owner's lifetime " + std::to_string(cacheMin);
+      TEST_ASSERT_EQUAL_MESSAGE(gap > 1860, system.find("saved by the head") != std::string::npos, msg.c_str());
+    }
+}
+
 // B: with 1 hour the bodies are the base's byte for byte (the golden was written by the tree before the lane,
 // e73490a40); with 5 minutes they are the same bytes with only the ttl field gone.
 static void test_cch1_one_hour_bodies_equal_the_base_golden() {
@@ -1419,6 +1447,7 @@ int main(int, char**) {
   RUN_TEST(test_cch1_every_combination_marks_obey_the_setting);
   RUN_TEST(test_cch1_a_fresh_device_and_an_old_nvs_get_five_minutes);
   RUN_TEST(test_cch1_the_prefix_expiry_follows_the_marks_lifetime);
+  RUN_TEST(test_pho2_the_prefix_of_an_openai_head_holds_for_half_an_hour);
   RUN_TEST(test_cch1_one_hour_bodies_equal_the_base_golden);
   RUN_TEST(test_cch1_a_change_between_turns_moves_the_marks_and_keeps_the_prefix);
   RUN_TEST(test_cch1_a_change_inside_a_turn_waits_for_the_next_turn);

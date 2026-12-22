@@ -280,11 +280,10 @@ struct UploadDeleteBackoff {
     fromMs = nowMs;
   }
 };
-// The device's idle step: a delete is due now, and one attempt.
-inline bool uploadDeleteDue(const UploadDeleteBackoff& b, uint32_t nowMs) { return pendingUploadDeletes() && b.due(nowMs); }
-inline void uploadDeleteStep(UploadDeleteBackoff& b, const ProviderDeps& pd, uint32_t nowMs) {
-  b.settled(deletePendingUploads(pd, 1), nowMs);
-}
+// Engine 2's idle step: a delete is due now, and one attempt (true: settled). E2-PHO2: each home (photoHomeOf) has a wait
+// of its own, so one that is down neither holds back another's deletions nor is asked at every pass.
+bool uploadDeleteDue(uint32_t nowMs);
+bool uploadDeleteStep(const ProviderDeps& pd, uint32_t nowMs);
 // Lane IMG: an Anthropic head keeps a turn's uploads to re-attach the photos to their
 // history messages in later turns (RAM only; every upload also expires at the provider:
 // engine 1's two hours after it was made, engine 2's after 30 days). The idle step tends
@@ -293,8 +292,8 @@ inline void uploadDeleteStep(UploadDeleteBackoff& b, const ProviderDeps& pd, uin
 bool keptUploadsDue(uint32_t nowMs);
 // Queue the deletion of every such upload; returns how many.
 int tendKeptUploads(uint32_t nowMs);
-// Lane E2-REP4, engine 2 on a direct Anthropic head: uploadTurnPhotos uploads a turn's photos once
-// (the Files API; a failed one stays inline) and returns the count; `lastStatus` (when given) the last upload's HTTP
+// Lane E2-REP4, engine 2 on a head with a home (below): uploadTurnPhotos uploads a turn's photos once to the home the
+// turn opened (imageparts::openIds; the Files API; a failed one stays inline) and returns the count; `lastStatus` (when given) the last upload's HTTP
 // status (0 or less: no answer). photoFileId is the photo hook's file id for photo `ref` of chat `chatKey`: the
 // arriving message's photos (`arriving`) are uploaded together through `upload` once, at the first request that shows
 // one of them (the set's uploadTried), before that request is rendered, and each id is kept under "p" + its ref. The
@@ -304,7 +303,11 @@ int uploadTurnPhotos(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs, int
 // copies at the provider is queued now (the idle step deletes one a pass): the kept ids and those of `record`, its
 // head.json's (tx::keptIdsOf). Returns how many.
 int dropChatPhotoCopies(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow);
-// Does uploadTurnPhotos serve a head on `provider` (its own slot, a direct key: not through the router)?
+// Lane E2-PHO2: where the photo copies of a head on `provider` live: 0 Anthropic, 1 OpenAI, both on a direct key; -1: that
+// head is sent the bytes (Mistral, Z.ai, a custom endpoint, any routed head). A home that is no direct provider is one more
+// entry there (image_parts.cpp kFileHomes).
+int photoHomeOf(const std::string& provider, bool routed);
+// Does uploadTurnPhotos serve a head on `provider`: has it a home?
 bool uploadsPhotosFor(const std::string& provider, bool routed);
 // E2-PHO1: a turn's renewal rule, fixed at its open: on (a cold open) renews every id that was older than ageMs at atMs
 // (device clock), so no id changes later in the turn as the clock moves.
@@ -348,7 +351,7 @@ EarlierUpload earlierPhotoFileId(const std::string& chatKey, const std::string& 
 // (src/agent/orchestrator_plain.cpp photoFor). The turn's first photo fixes the renewal rule (a cold open: no request
 // named the chat's ids within the cache lifetime) for the whole turn; begin() at the turn's open pins every id the turn names (never evicted during it).
 // An arriving photo goes by its set's one upload; an earlier one by its held id with no card read, else its card copy
-// uploaded once in the turn: after one failed attempt for a photo none more for it, and after no answer, a 429 or a
+// uploaded once: a photo the provider refused by itself is not asked again for a day (E2-PHO2), and after no answer, a 429 or a
 // 5xx none more for any photo this turn. With no id, the copy stays for an inline part only when `inlineOk` (the
 // planner's inline budget) and is dropped otherwise (its line).
 class TurnPhotoIds {
@@ -360,7 +363,7 @@ class TurnPhotoIds {
     bool (*gone)(void* ctx) = nullptr;                   // the card answers and has no such photo any more (E2-FIX610)
     void* ctx = nullptr;
   };
-  void begin(const std::string& chatKey, uint32_t lifetimeMs);
+  void begin(const std::string& chatKey);   // the home and the cache life are openIds', which the engine calls at the turn's open
   void end();
   bool on() const { return !chat_.empty(); }
   std::string arriving(nimbus::orch::TurnImages* set, const std::string& ref, PhotoUploadFn up, uint32_t nowMs);
@@ -377,13 +380,12 @@ class TurnPhotoIds {
  private:
   const KeptRenew& renew(uint32_t nowMs);
   bool tryUpload(Earlier& e, PhotoUploadFn up, uint32_t nowMs);
+  bool goneHere(Earlier& e, const Io& io);
   Form fromCard(Earlier& e, bool mayUpload, const Io& io, PhotoUploadFn up, uint32_t nowMs);
   std::string chat_;
   KeptRenew renew_;
-  uint32_t lifetimeMs_ = 0;
   bool renewKnown_ = false;
   bool down_ = false;
-  std::vector<std::string> failed_;                          // photos whose upload failed this turn
 };
 
 // ---- head-orchestrator turns (std::string space) ----------------------------

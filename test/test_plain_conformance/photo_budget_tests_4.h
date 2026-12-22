@@ -255,6 +255,7 @@ inline void test_the_over_cap_rung_sheds_the_oldest_photo_first() {
 inline void run5();
 inline void run6();
 inline void run7();
+inline void run8();
 inline void run4() {
   RUN_TEST(test_a_warm_turn_uploads_one_photo_and_moves_no_other_id);
   RUN_TEST(test_a_restart_with_48_ids_and_an_album_names_the_album_by_id);
@@ -273,6 +274,7 @@ inline void run4() {
   run5();
   run6();
   run7();
+  run8();
 }
 
 }  // namespace photo_budget_tests
@@ -280,3 +282,4 @@ inline void run4() {
 #include "photo_budget_tests_5.h"
 #include "photo_budget_tests_6.h"
 #include "photo_budget_tests_7.h"
+#include "photo_budget_tests_8.h"

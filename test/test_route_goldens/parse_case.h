@@ -26,6 +26,7 @@ inline constexpr const char* kOpenAIAnswers = "test/support/fixtures/openai_wire
 inline constexpr const char* kMistralRecorded = "test/support/fixtures/mistral_wire_2026-11/";
 inline constexpr const char* kZaiRecorded = "test/support/fixtures/zai_wire_2026-11/";
 inline constexpr const char* kOpenAIRecorded = "test/support/fixtures/openai_wire_2026-11/";
+inline constexpr const char* kOpenAIPhotos = "test/support/fixtures/openai_wire_2026-12/";   // lane E2-PHO2's probe, 21 Dec 2026
 
 struct Answer {
   const char* file;   // under dir
@@ -77,7 +78,8 @@ inline std::vector<Answer> answers() {
           {"tool_choice_none_ignored.txt", 200, kZai, kZaiRecorded},
           {"text_completed.txt", 200, kResponsesDirect, kOpenAIRecorded},
           {"error_invalid_api_key.txt", 401, kResponsesDirect, kOpenAIRecorded},
-          {"error_model_not_found.txt", 404, kResponsesDirect, kOpenAIRecorded}};
+          {"error_model_not_found.txt", 404, kResponsesDirect, kOpenAIRecorded},
+          {"error_photo_gone.txt", 404, kResponsesDirect, kOpenAIPhotos}};   // E2-PHO2: no code, so never the model's
 }
 
 // The answer as the transport serves it (the parse suite's own reading: trailing newlines off).

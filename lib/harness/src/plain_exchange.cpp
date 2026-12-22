@@ -399,7 +399,9 @@ class Exchange {
   void providerVerdict(const std::string& body) {
     // E2-PHO1: a 404 on a request that named file ids is first the files' (forgotten and uploaded again by refusedRef,
     // once); a second 404 after that resend, every id fresh, is the model's, as is one on a request that named none.
-    const bool namedIds = req_.fileIds && !req_.fileIds->empty();
+    // E2-PHO2: and one whose body has a typed code (OpenAI's model_not_found; a lost file has none there, and Anthropic's
+    // errors have no code at all).
+    const bool namedIds = req_.fileIds && !req_.fileIds->empty() && orch::wire::readErrorObject(body).code.empty();
     if (verdict_.cls == orch::caps::ErrClass::UnknownModel && (!namedIds || refResent_)) out_.modelUnusable = true;
     if (verdict_.cls != orch::caps::ErrClass::Refusal) return;
     step_ = ParsedStep{};
@@ -508,7 +510,7 @@ class Exchange {
   // A file reference the provider no longer holds: the caller forgets it and the same stored
   // state renders once more without it (inline bytes or the stub line).
   bool retryRefusedRef() {
-    if (refResent_ || !req_.refusedRef || (httpStatus_ != 400 && httpStatus_ != 404) || !fits(0)) return false;
+    if (refResent_ || out_.modelUnusable || !req_.refusedRef || (httpStatus_ != 400 && httpStatus_ != 404) || !fits(0)) return false;
     if (!req_.refusedRef(httpStatus_, refusedBody_)) return false;
     refResent_ = true;
     return true;

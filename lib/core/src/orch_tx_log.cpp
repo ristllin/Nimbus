@@ -245,11 +245,11 @@ void field(std::string& s, const char* key, uint64_t v) {
   putU64(s, v);
 }
 
-// One string list as head.json writes it: `open` (the key and its '['), each string, ']'.
-void putList(std::string& s, const char* open, const std::vector<std::string>& list) {
+// One string list as head.json writes it: `open` (the key and its '['), each string from `at` on, at most `most`, ']'.
+void putList(std::string& s, const char* open, const std::vector<std::string>& list, size_t at = 0, size_t most = SIZE_MAX) {
   s += open;
-  for (size_t i = 0; i < list.size(); ++i) {
-    if (i) s += ',';
+  for (size_t i = at; i < list.size() && i - at < most; ++i) {
+    if (i > at) s += ',';
     putStr(s, list[i]);
   }
   s += ']';
@@ -286,7 +286,8 @@ void encodeHead(const HeadState& h, const std::vector<uint64_t>& rows, std::stri
   }
   // E2-REP4, E2-PHO1: written only when there is one (older heads stay byte for byte)
   if (!h.refusedPhotos.empty()) putList(s, ",\"refused_photos\":[", h.refusedPhotos);
-  if (!h.keptIds.empty()) putList(s, ",\"kept_ids\":[", h.keptIds);
+  for (size_t at = 0; at < h.keptIds.size(); at += kHeadMaxKeptIds)
+    putList(s, at ? ",\"kept_more\":[" : ",\"kept_ids\":[", h.keptIds, at, kHeadMaxKeptIds);
   const uint32_t crc = crc32(s.data(), s.size());
   s += kTailHead;
   for (int i = 7; i >= 0; --i) s += kHex[(crc >> (4 * i)) & 15u];
@@ -344,13 +345,13 @@ bool readNum(HeadCursor& c, uint64_t& v) {
   return parseU64(s, static_cast<size_t>(c.p - s), v);
 }
 
+// The strings go after those `out` holds: a list may be written in two parts (kept_ids, kept_more).
 bool readStrList(HeadCursor& c, std::vector<std::string>& out) {
-  out.clear();
   if (!c.eat('[')) return false;
   if (c.eat(']')) return true;
-  for (;;) {
+  for (size_t n = 0;; ++n) {
     std::string s;
-    if (out.size() >= kHeadMaxPinned || !readStr(c, s, kHeadMaxString)) return false;
+    if (n >= kHeadMaxPinned || !readStr(c, s, kHeadMaxString)) return false;
     out.push_back(s);
     if (c.eat(']')) return true;
     if (!c.eat(',')) return false;
@@ -403,7 +404,8 @@ bool headList(const std::string& key, HeadCursor& c, HeadState& h, bool& ok) {
   };
   static const ListKey kLists[] = {{"pinned", &HeadState::pinned, SIZE_MAX},
                                    {"refused_photos", &HeadState::refusedPhotos, kHeadMaxRefusedPhotos},
-                                   {"kept_ids", &HeadState::keptIds, kHeadMaxKeptIds}};   // E2-PHO1
+                                   {"kept_ids", &HeadState::keptIds, kHeadMaxKeptIds},   // E2-PHO1
+                                   {"kept_more", &HeadState::keptIds, 2 * kHeadMaxKeptIds}};   // E2-PHO2
   for (const ListKey& k : kLists) {
     if (key != k.key) continue;
     ok = readStrList(c, h.*k.list) && (h.*k.list).size() <= k.max;
@@ -461,7 +463,7 @@ bool decodeHead(const char* data, size_t len, HeadState& out, std::vector<uint64
 
 bool headWithinLimits(const HeadState& h) {
   if (h.profile.size() > kHeadMaxString || h.pinned.size() > kHeadMaxPinned) return false;
-  if (h.refusedPhotos.size() > kHeadMaxRefusedPhotos || h.keptIds.size() > kHeadMaxKeptIds) return false;
+  if (h.refusedPhotos.size() > kHeadMaxRefusedPhotos || h.keptIds.size() > 2 * kHeadMaxKeptIds) return false;
   for (const std::string& p : h.pinned)
     if (p.size() > kHeadMaxString) return false;
   for (const std::string& p : h.refusedPhotos)

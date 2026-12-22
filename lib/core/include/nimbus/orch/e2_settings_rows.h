@@ -34,8 +34,9 @@ inline void e2SettingRows(ArduinoJson::JsonArray rows, const tx::EngineSettings&
   static const char* const kCache[] = {"5 minutes (cheaper for most chats)", "1 hour",
                                        "1 hour costs more unless you often reply 5 to 60 minutes apart."};
   choice(tx::kSettingCacheMin, "Cache lifetime", tx::kCacheMinDefault, tx::kCacheMinLong, e.cacheMin, kCache);
-  // E2-PHO1: the earlier photos an inline head gets as images (the device only).
-  if (photos) row(tx::kSettingPhotosInView, "Earlier photos sent as images", tx::kPhotosInViewMin, tx::kPhotosInViewMax, e.photosInView);
+  // E2-PHO1: the earlier photos an inline head gets as images (the device only); a direct Anthropic or OpenAI key sends
+  // uploaded copies instead (E2-PHO2), so the label says whose it is.
+  if (photos) row(tx::kSettingPhotosInView, "Earlier photos sent as images (Mistral, Cumulo)", tx::kPhotosInViewMin, tx::kPhotosInViewMax, e.photosInView);
   static const char* const kTips[] = {"Off", "On", "A message when another setting costs less."};
   if (daily) choice(tx::kSettingSuggest, "Setting suggestions from the daily check", 0, 1, e.suggest ? 1 : 0, kTips);
 }

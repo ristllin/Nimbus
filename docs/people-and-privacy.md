@@ -142,14 +142,20 @@ and the assistant can view it again later. If the model in use cannot see images
 second model describes the photo instead, and the assistant is told it has not seen
 it.
 
-**With an Anthropic key, photos are uploaded to your own Anthropic account.** A copy there lets later
-replies see the photo without sending it again. Each copy is kept until the photo leaves the conversation,
+**With an Anthropic or OpenAI key, photos are uploaded to your own account there** (the key's workspace at
+Anthropic, its project at OpenAI). A copy there lets later replies see the photo without sending it again. A
+chat that used both providers has a copy at each. Each copy is kept until the photo leaves the conversation,
 at most 30 days. If the photo is still in the conversation then, your next message uploads it again. The
 device deletes a copy when the part of the conversation with the photo is summarized, when a person loses
-access, or when a later message in that chat finds the photo no longer on the card. **To delete the copies at once, send
+access, or when a later message to an Anthropic or OpenAI model in that chat finds the photo no longer on the card. **To delete the copies at once, send
 `/clear`:** that ends the conversation and deletes every copy it has, one after another. If the device
 cannot finish (it restarts, stays offline or is erased, or the key was removed or replaced by one of
-another Anthropic workspace), Anthropic deletes the rest by itself 30 days after each upload.
+another workspace or project), the provider deletes the rest by itself 30 days after each upload. After a
+deletion the provider may keep a photo for a limited time under its own terms: OpenAI up to 30 days to check
+for abuse, and longer an image its safety scan flags. A zero-retention agreement does not cover these copies.
+
+With any other provider, through Cumulo, or with a key that may not store files, no copy is made there: the
+device sends the photos themselves with each reply.
 
 **Media needs an SD card.** With no card the device says so and suggests
 describing the file in words instead. It will not half-accept something it

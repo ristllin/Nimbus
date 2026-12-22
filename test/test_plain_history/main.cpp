@@ -1547,6 +1547,8 @@ void seedAlbum(Device& dev) {
     return (int)set.items.size();
   };
   const std::string newest = albumRef(g_albumCount - 1);   // the kept ids are bounded: the newest stays
+  namespace ip = agent::providers::imageparts;   // as that turn's open did (bindAlbum's head), before the upload (E2-PHO2)
+  ip::openIds({0, ip::accountOf("api.anthropic.com", "", "sk-fake-history"), 300000, dev.ms, 0});
   TEST_ASSERT_EQUAL_STRING(("file_" + newest.substr(1)).c_str(),
                            agent::providers::photoFileId("1001", arriving.get(), newest, upload, dev.ms).c_str());
   arriving.reset();

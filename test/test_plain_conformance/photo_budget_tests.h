@@ -36,10 +36,11 @@ using photo_tests::jpeg;
 using photo_tests::pixelsOf;
 
 // The wires a photo goes out on.
-enum class Wire : uint8_t { AnthropicId, AnthropicInline, OpenAI, Mistral, RoutedAnthropic, RoutedOpenAI, RoutedMistral, Zai };
+// OpenAI: a direct key whose uploads are not taken (bytes); OpenAIId: lane E2-PHO2, by file id.
+enum class Wire : uint8_t { AnthropicId, AnthropicInline, OpenAI, Mistral, RoutedAnthropic, RoutedOpenAI, RoutedMistral, Zai, OpenAIId };
 inline const char* wireName(Wire w) {
   static const char* const kNames[] = {"anthropic by id", "anthropic inline", "openai", "mistral", "routed anthropic",
-                                       "routed openai",   "routed mistral",   "zai"};
+                                       "routed openai",   "routed mistral",   "zai",    "openai by id"};
   return kNames[(int)w];
 }
 inline bool rowOf(caps::Slot slot, bool routed, txb::Row& out) {
@@ -50,7 +51,8 @@ inline bool rowOf(caps::Slot slot, bool routed, txb::Row& out) {
     }
   return false;
 }
-inline bool inlineWire(Wire w) { return w != Wire::AnthropicId && w != Wire::Zai; }
+inline bool idWire(Wire w) { return w == Wire::AnthropicId || w == Wire::OpenAIId; }
+inline bool inlineWire(Wire w) { return !idWire(w) && w != Wire::Zai; }
 inline bool routedWire(Wire w) { return w == Wire::RoutedAnthropic || w == Wire::RoutedOpenAI || w == Wire::RoutedMistral; }
 
 // Fills whose pixels never show up inside another's: a fill's base64 is one 4-character group repeated, so no group may
@@ -92,22 +94,35 @@ struct Opts {
   bool noCard = false;                           // the card cannot give an earlier photo back
 };
 
-// One chat on one wire, with its photos and (on a direct Anthropic key) its uploads.
+inline caps::Slot slotOfWire(Wire w) {
+  switch (w) {
+    case Wire::OpenAI: case Wire::RoutedOpenAI: case Wire::OpenAIId: return caps::Slot::OpenAI;
+    case Wire::Mistral: case Wire::RoutedMistral: return caps::Slot::Mistral;
+    case Wire::Zai: return caps::Slot::Zai;
+    default: return caps::Slot::Anthropic;
+  }
+}
+
+// One chat on one wire, with its photos and (on a direct Anthropic or OpenAI key) its uploads: the product's uploader over a
+// fake Files API at both homes (FilesApi below).
 struct Chat {
   std::unique_ptr<txb::Battery> b;
   Opts o;
   int photos = 0, uploads = 0, attempts = 0;
-  int failStatus = 0;    // the fake Files API answers this status (0: every upload succeeds)
+  int failStatus = 0;    // the fake Files API answers this status (0: every upload succeeds; -1: no answer)
+  std::string failBody = "{}";
   std::vector<std::string> heldRefs;   // card copies the photo-id composition holds (read, not dropped)
   int maxHeld = 0;
   std::vector<int> albumOf;    // each photo's message (album) number
   std::map<std::string, std::string> ids;   // ref -> its newest upload's id
   std::map<std::string, uint32_t> uploadedMs;   // id -> when it was uploaded (the device clock)
-  struct Copy {   // E2-FIX610: one file in an Anthropic account
+  struct Copy {   // E2-FIX610: one file in a provider's account (`home`: 0 Anthropic, 1 OpenAI)
     std::string ref, key;
     uint64_t born = 0;
     bool deleted = false;
+    int home = 0;
   };
+  std::string keys[2] = {"sk-fake-battery", "sk-other-battery"};   // the key of the home the head is not at (E2-PHO2)
   std::map<std::string, Copy> account;   // every upload ever made, by its id
   std::set<std::string> deletedHere;     // photos whose file was deleted from the card (not one the card cannot read now)
   std::vector<std::string> arriving;        // this turn's photo refs
@@ -117,10 +132,7 @@ struct Chat {
   explicit Chat(const Opts& opts) : o(opts) {
     ip::loseKeptIdsForTest();
     txb::Row row;
-    const caps::Slot slot = o.wire == Wire::OpenAI || o.wire == Wire::RoutedOpenAI     ? caps::Slot::OpenAI
-                            : o.wire == Wire::Mistral || o.wire == Wire::RoutedMistral ? caps::Slot::Mistral
-                            : o.wire == Wire::Zai                                     ? caps::Slot::Zai
-                                                                                      : caps::Slot::Anthropic;
+    const caps::Slot slot = slotOfWire(o.wire);
     if (slot != caps::Slot::Anthropic || routedWire(o.wire)) {
       TEST_ASSERT_TRUE_MESSAGE(rowOf(slot, routedWire(o.wire), row), wireName(o.wire));
       b.reset(new txb::Battery(row));
@@ -131,24 +143,47 @@ struct Chat {
     b->stablePrefix = true;   // a person's chat, as the device runs it
     b->longCache = o.cacheMin == tx::kCacheMinLong;
     if (o.noCard) b->photoStore["pffffffff"] = jpeg('~', 16);   // the hook stays installed, as on the device
-    if (o.wire == Wire::AnthropicId) b->photoHook = [this](const std::string& ref, plain::PhotoBytes& px) { return hook(ref, px); };
+    if (o.wire == Wire::OpenAIId) b->headKeyText = keys[1];
+    installHook();
   }
-  int upload(nimbus::orch::TurnImages& s, int& status) {
-    int n = 0;
-    for (nimbus::orch::TurnImage& it : s.items) {
-      ++attempts;
-      if (failStatus) continue;
-      ++uploads;
-      it.fileId = "file_" + it.ref + "_" + std::to_string(uploads);
-      it.fileHost = "anthropic";
-      ids["p" + it.ref] = it.fileId;
-      uploadedMs[it.fileId] = b->ms;
-      account[it.fileId] = Copy{"p" + it.ref, b->headKeyText, b->epoch, false};
-      ++n;
-    }
-    status = failStatus ? failStatus : 200;
-    return n;
+  int homeNow() const { return o.wire == Wire::OpenAIId ? 1 : 0; }
+  std::string keyAt(int home) const { return idWire(o.wire) && home == homeNow() ? b->headKeyText : keys[home]; }
+  void setKey(const std::string& k) { b->headKeyText = keys[homeNow()] = k; }
+  void installHook() {
+    b->photoHook = b->photoInline = nullptr;
+    b->aroundBoot = [this](bool on) {   // the device's PhotoIdsTurn around chatFor's boot; a restart has no intake's set
+      arriving.clear();
+      if (on && idWire(o.wire)) turnIds.begin(b->chatKey);
+      if (!on) turnIds.end();
+    };
+    if (!idWire(o.wire)) return;
+    b->photoHook = [this](const std::string& ref, plain::PhotoBytes& px) { return hook(ref, px); };
+    b->photoInline = [this](const std::string& ref, plain::PhotoBytes& px) {   // the device's photoInlineFor
+      const auto it = b->photoStore.find(ref);
+      if (it == b->photoStore.end()) return tx::Status::fail(tx::Err::NotFound, "rig.photoInline");
+      px.fileId.clear();
+      px.bytes = reinterpret_cast<const uint8_t*>(it->second.data()), px.len = it->second.size(), px.mime = "image/jpeg";
+      return tx::Status::success();
+    };
   }
+  // E2-PHO2: the owner picks another model: the chat's binding is built anew on it; the kept ids and the queue stay.
+  void switchTo(Wire w) {
+    if (idWire(o.wire)) keys[homeNow()] = b->headKeyText;
+    o.wire = w;
+    txb::Row row;
+    TEST_ASSERT_TRUE_MESSAGE(rowOf(slotOfWire(w), routedWire(w), row), wireName(w));
+    b->dialect = row.dialect;
+    b->hostOverride = row.host;
+    b->modelOverride = txb::turnModel(row);
+    b->routed = row.routed;
+    b->model.chatShape = row.slot == caps::Slot::Mistral ? sp::ChatShape::Mistral
+                         : row.slot == caps::Slot::Zai   ? sp::ChatShape::Zai
+                                                         : sp::ChatShape::OpenAI;
+    b->headKeyText = idWire(w) ? keys[homeNow()] : std::string("sk-elsewhere");
+    installHook();
+    TXB_OK(b->powerCycle());
+  }
+  int upload(nimbus::orch::TurnImages& s, int& status);   // the product's uploader over FilesApi
   // The device's photo hook (orchestrator_plain.cpp photoFor / earlierById) over the product's composition: an
   // arriving photo from the intake's RAM set; an earlier one by its held id with no card read, else its card copy
   // (photoStore: a missing entry is a card that cannot give it back).
@@ -162,6 +197,12 @@ struct Chat {
       const std::string& bytes = b->photoStore[ref];
       px.bytes = reinterpret_cast<const uint8_t*>(bytes.data()), px.len = bytes.size(), px.mime = "image/jpeg";
       px.fileId = turnIds.arriving(set.get(), ref, up, b->ms);
+      return tx::Status::success();
+    }
+    if (!turnIds.on()) {   // the device's photoFor with its ids off: no copy past the inline budget
+      const auto it = b->photoStore.find(ref);
+      if (!inlineOk || it == b->photoStore.end()) return tx::Status::fail(inlineOk ? tx::Err::NotFound : tx::Err::Busy, "rig.carried");
+      px.bytes = reinterpret_cast<const uint8_t*>(it->second.data()), px.len = it->second.size(), px.mime = "image/jpeg";
       return tx::Status::success();
     }
     struct Read {
@@ -221,7 +262,7 @@ struct Chat {
       it.len = b->photoStore[p.ref].size();
       set->items.push_back(it);
     }
-    if (o.wire == Wire::AnthropicId) turnIds.begin(b->chatKey, o.cacheMin * 60000u);
+    if (idWire(o.wire)) turnIds.begin(b->chatKey);
   }
   void closeTurn() {
     turnIds.end();
@@ -230,6 +271,10 @@ struct Chat {
     heldRefs.clear();
   }
   tx::Status turnWith(const std::string& text, plain::TurnOutcome& out, std::vector<tx::Part> parts, std::vector<sp::Step> steps) {
+    if (!b->engine) {   // as the device: the chat's binding boots before the turn opens
+      const tx::Status booted = b->boot();
+      if (!booted.ok()) return booted;
+    }
     for (sp::Step& s : steps) b->model.push(std::move(s));
     openTurn(parts);
     const tx::Status st = b->owner(text, out, std::move(parts));
@@ -242,24 +287,108 @@ struct Chat {
   const std::string& last() const { return b->model.requests().back().body; }
   Form formIn(const std::string& body, int i) const {
     if (has(body, pixelsOf(fillOf(i)))) return Form::Pixels;
-    if (has(body, "\"file_" + hexOf(i) + "_")) return Form::Id;
+    if (!namedId(body, i).empty()) return Form::Id;
     if (has(body, "[photo " + refOf(i))) return Form::Line;
     return Form::None;
   }
   bool image(const std::string& body, int i) const { return isImage(formIn(body, i)); }
   // The file id photo i goes by in `body` ("": none).
   static std::string namedId(const std::string& body, int i) {
-    const std::string head = "\"file_id\":\"file_" + hexOf(i) + "_";
-    const size_t at = body.find(head);
+    size_t at = body.find("\"file_id\":\"file_" + hexOf(i) + "_");
+    if (at == std::string::npos) at = body.find("\"file_id\":\"file-" + hexOf(i) + "-");   // OpenAI's
     if (at == std::string::npos) return std::string();
     const size_t from = at + 11, end = body.find('"', from);
     return body.substr(from, end - from);
   }
   void restart() {
-    if (o.wire == Wire::AnthropicId) ip::loseKeptIdsForTest();   // a power cut loses the RAM table and the queue
+    ip::loseKeptIdsForTest();   // a power cut loses the RAM table and the queue
     TXB_OK(b->powerCycle());
   }
 };
+
+// The Files API of both homes, for the product's uploader and its delete step. Files belong to a workspace or project:
+// "sk-<workspace>-<key>". It fails the test when a home is asked with another's key, shape or id.
+struct FilesApi : agent::HttpTransport {
+  Chat& c;
+  explicit FilesApi(Chat& chat) : c(chat) {}
+  static std::string workspaceOf(const std::string& key) { return key.substr(0, key.rfind('-')); }
+  bool lives(const std::string& id, bool anyKey = false) const {
+    const auto it = c.account.find(id);
+    return it != c.account.end() && !it->second.deleted &&
+           (anyKey || workspaceOf(it->second.key) == workspaceOf(c.keyAt(it->second.home))) &&
+           c.b->epoch < it->second.born + ip::kUploadExpiryE2S;
+  }
+  int down[2] = {0, 0}, askedAt[2] = {0, 0}, asked = 0;   // `down`: the status every deletion there gets (0: it is done)
+  static std::string headerOf(const agent::HttpRequest& r, const char* name) {
+    for (const auto& h : r.headers)
+      if (h.first == name) return h.second;
+    return std::string();
+  }
+  // A form field's value in a multipart body ("": no such field).
+  static std::string field(const std::string& body, const char* name) {
+    const std::string head = std::string("; name=\"") + name + "\"\r\n\r\n";
+    const size_t at = body.find(head);
+    return at == std::string::npos ? std::string() : body.substr(at + head.size(), body.find("\r\n", at + head.size()) - at - head.size());
+  }
+  bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string& err) override {
+    const int home = req.host == "api.openai.com";
+    TEST_ASSERT_EQUAL_STRING(home ? "api.openai.com" : "api.anthropic.com", req.host.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE((home ? "Bearer " + c.keyAt(1) : c.keyAt(0)).c_str(),
+                                     headerOf(req, home ? "Authorization" : "x-api-key").c_str(), "a home was asked with another key");
+    TEST_ASSERT_EQUAL(home, headerOf(req, "anthropic-beta").empty());
+    out.body = "{}";
+    if (req.method == "POST") return posted(req, home, out, err);
+    TEST_ASSERT_EQUAL_STRING("DELETE", req.method.c_str());
+    const std::string id = req.path.substr(std::strlen("/v1/files/"));
+    const auto file = c.account.find(id);
+    if (file != c.account.end()) TEST_ASSERT_EQUAL_MESSAGE(home, file->second.home, "a deletion went to another home");
+    ++asked, ++askedAt[home];
+    if (down[home]) return out.status = down[home], true;
+    const bool mine = lives(id);
+    if (mine) c.account[id].deleted = true;
+    out.status = mine ? 200 : 404;
+    return true;
+  }
+  bool posted(const agent::HttpRequest& req, int home, agent::HttpResponse& out, std::string& err) {
+    TEST_ASSERT_EQUAL_STRING("/v1/files", req.path.c_str());
+    const std::string body = agent::materializeBody(req);
+    TEST_ASSERT_EQUAL_STRING("2592000", field(body, home ? "expires_after[seconds]" : "expires_in_seconds").c_str());
+    TEST_ASSERT_EQUAL_STRING(home ? "vision" : "", field(body, "purpose").c_str());
+    ++c.attempts;
+    if (c.failStatus < 0) return err = "no response", false;
+    if (c.failStatus) return out.status = c.failStatus, out.body = c.failBody, true;
+    const size_t at = body.find("filename=\"") + 10;
+    const std::string ref = body.substr(at, body.find('.', at) - at);
+    const std::string id = (home ? "file-" + ref + "-" : "file_" + ref + "_") + std::to_string(++c.uploads);
+    c.ids["p" + ref] = id;
+    c.uploadedMs[id] = c.b->ms;
+    c.account[id] = Chat::Copy{"p" + ref, c.keyAt(home), c.b->epoch, false, home};
+    out.status = 200;
+    out.body = "{\"id\":\"" + id + "\"}";
+    return true;
+  }
+  pv::ProviderDeps deps() {
+    pv::ProviderDeps pd;
+    pd.http = this;
+    pd.key = [this](const char* slug) { return c.keyAt(std::strcmp(slug, "openai") == 0); };
+    pd.nowMs = [this] { return c.b->ms; };
+    return pd;
+  }
+  void drain() {   // the idle step, one deletion a pass
+    const pv::ProviderDeps pd = deps();
+    for (int i = 0; i < 160 && pv::pendingUploadDeletes(); ++i) (void)pv::deletePendingUploads(pd, 1);
+    TEST_ASSERT_EQUAL(0, (int)pv::pendingUploadDeletes());
+  }
+  int copiesOf(const std::string& ref, int home = -1) const {
+    int n = 0;
+    for (const auto& a : c.account) n += a.second.ref == ref && (home < 0 || a.second.home == home) && lives(a.first);
+    return n;
+  }
+};
+inline int Chat::upload(nimbus::orch::TurnImages& s, int& status) {
+  FilesApi api(*this);
+  return pv::uploadTurnPhotos(api.deps(), s, &status);
+}
 
 inline void dump(const std::string& body) {
   if (const char* d = std::getenv("PHO_DUMP")) {
@@ -273,6 +402,16 @@ inline void expectForm(const Chat& c, const std::string& body, int i, Form want,
   std::snprintf(msg, sizeof msg, "%s, %s: photo %d is %s, wanted %s", wireName(c.o.wire), when, i, formName(c.formIn(body, i)),
                 formName(want));
   TEST_ASSERT_TRUE_MESSAGE(c.formIn(body, i) == want, msg);
+}
+// Every head request since `from` names only ids that live at the home it went to, under the key in use.
+inline void namesOnlyLiving(const Chat& c, const FilesApi& api, size_t from, const char* what) {
+  for (size_t i = from; i < c.b->model.requests().size(); ++i)
+    for (const auto& a : c.account) {
+      const sp::Recorded& r = c.b->model.requests()[i];
+      if (!has(r.body, "\"file_id\":\"" + a.first + "\"")) continue;
+      TEST_ASSERT_EQUAL_MESSAGE(a.second.home, r.req.host == "api.openai.com", what);
+      TEST_ASSERT_TRUE_MESSAGE(api.lives(a.first), what);
+    }
 }
 inline std::string errBody(const char* type, const char* message) {
   return std::string(R"({"type":"error","error":{"type":")") + type + R"(","message":")" + message + R"("}})";

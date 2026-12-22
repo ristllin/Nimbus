@@ -1,0 +1,15 @@
+recorded: lane E2-PHO2 scratch/probe.py (openai_37_delete_again), read 2026-12-21
+status: 404
+expect: class=bad_request retry=no
+{
+  "detail": {
+    "code": null,
+    "message": "No such File object: file-Openai03UploadVision30"
+  },
+  "error": {
+    "code": null,
+    "message": "No such File object: file-Openai03UploadVision30",
+    "param": "id",
+    "type": "invalid_request_error"
+  }
+}

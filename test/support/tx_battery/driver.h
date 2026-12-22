@@ -171,6 +171,7 @@ class Battery {
   bool longCache = false;
   // E2-PHO1 (review 5): the whole photo hook, as a host composes it (null: photoStore's lookup and photoFileId).
   plain::PhotoFn photoHook;
+  plain::PhotoFn photoInline;   // the fall-back head's photos (TurnSetup::photoInline: bytes, never an id); null: photoHook's
   plain::FailoverFn failover;
 
   // The head a turn of this battery names (host and model), for a test that builds its own TurnInput.
@@ -189,6 +190,9 @@ class Battery {
     ms += seconds * 1000u;
   }
 
+  // E2-PHO2: what the device sets up around a boot (true: before; false: after), as the turn a cut stopped is resumed in it.
+  std::function<void(bool on)> aroundBoot;
+
   // Start (or restart) the process over the same storage, world and model.
   tx::Status boot(bool afterCrash = false) {
     killed = false;
@@ -199,7 +203,10 @@ class Battery {
     hooks.reset(new plain::PlainHooks());
     install();
     engine.reset(new plain::PlainEngine(deps()));
-    return guarded([&] { return engine->boot(plain::BootCtx{epoch, afterCrash}); });
+    if (aroundBoot) aroundBoot(true);
+    st = guarded([&] { return engine->boot(plain::BootCtx{epoch, afterCrash}); });
+    if (aroundBoot) aroundBoot(false);
+    return st;
   }
 
   // One owner message, as intake hands it to the engine.
@@ -410,6 +417,7 @@ class Battery {
     out.head.key = [this] { return headKeyText; };
     if (!headBasePath.empty()) out.head.basePath = headBasePath;
     out.wire = batteryWire(dialect);
+    out.photoInline = photoInline;
     if (photoHook) out.photo = photoHook;
     else if (!photoStore.empty())
       out.photo = [this](const std::string& ref, plain::PhotoBytes& o) {

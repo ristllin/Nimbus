@@ -620,13 +620,16 @@ the same request, and none of them drops anything without a line that names it.
   `ViewCapacity::earlierCount` (the device) gives the earlier photos their own budget beside the arrival
   turn's (`PhotoFacts::arrivalsApart`: an album never pushes an earlier photo out in its own turn, and no photo that
   left view comes back), newest message first, a message's photos in their order, with no reorder by last use. The
-  budget by form: by provider file id on a direct Anthropic key, 20 photos and 32,000 window tokens (`tokensMax`, 1,600
-  a photo, Anthropic's ceiling for the device's 1280 px photos), and while the cache is warm (its last request within
-  the lifetime) the photos in view at the last open stay, none leaving and none coming back, up to 30
+  budget by form: by provider file id on a direct Anthropic or OpenAI key, 20 photos (the count is the bound: a photo as
+  Telegram sends it is about 640 window tokens, a large one up to 4,784 at Claude and 3,000 at OpenAI with detail high,
+  so 20 are about 13,000 and at most 96,000 or 60,000), and while the cache is warm (its last request within
+  the lifetime, on the same head) the photos in view at the last open stay, none leaving and none coming back, up to 30
   (`fileRefWarmCount`, `PhotoFacts::keep`): the set is trimmed to 20 at the next cold open, so a photo changes form
-  only when nothing cached names it; inline (the photos re-sent with each request, so their upload time dominates)
-  the oldest leave the budget the turn after an album (one cache write, the intended trade); (OpenAI, an Anthropic
-  request whose ids are gone) the owner's setting `e2_photos_in_view` (2 to 6, default 6), 250,000 stored bytes a place (6: 1,500,000 B; never under
+  only when nothing cached names it. Another head than the last turn's opens cold (lane E2-PHO2), so the first message
+  after a change of provider uploads at most 20 photos, by the link model about a minute, a little over three on a
+  fragmented heap; inline (the photos re-sent with each request, so their upload time dominates)
+  the oldest leave the budget the turn after an album (one cache write, the intended trade); (Mistral, a head whose
+  uploads are not taken) the owner's setting `e2_photos_in_view` (2 to 6, default 6), 250,000 stored bytes a place (6: 1,500,000 B; never under
   the 4 photos and 600,000 B of before); a routed head also at most 980,000 B (so the router's 4,194,304 B always holds
   a whole album beside them and never sheds one); a floor head (an 85,000 B body cap: a few Mistral rows among them) keeps at most 4 earlier photos (fewer when the
   setting is lower) and at most
@@ -656,7 +659,11 @@ the same request, and none of them drops anything without a line that names it.
   (`PlanPhotos::sentBytes`, the arriving album's included) pass the bound lifts it. A body over its cap with no history
   rung left sheds the oldest photo it carries, one at a time: a turn never fails because of its photos. A 404 on a
   request that named file ids forgets every id it named (by status alone) and is sent once more with fresh ids; a
-  second 404 on that resend is the model's (marked unusable), as is a 404 on a request that named none.
+  second 404 on that resend is the model's (marked unusable), as is a 404 on a request that named none, and one whose
+  body has a typed code (OpenAI's `model_not_found`; a lost file has none there). Anthropic answers a gone model and a
+  gone file alike, so a head that names ids is remembered (`imageparts::goneHead`): its next 404 is asked once more with
+  the photos as their lines, nothing forgotten and nothing uploaded; an answer to that says the ids were the cause, and
+  they are forgotten then; a head that takes over instead gets the photos (lane E2-PHO2).
 - **The overflow ladder** (`nextRung`, one rung at a time): stub closed turns' bulk, oldest first and
   only as far as the body is over its cap (lane E2-FIX9, ruling 81; a later climb goes further), stub this
   turn's older bulk, omit the oldest whole turns as one named line (`omissionSpan` never
@@ -1182,6 +1189,28 @@ after a restart.
   changes those bytes, and where the API enforces that check it refuses the request ("bound to a
   different conversation"), while the same request without the open turn's thinking is
   accepted (measured live, lanes/RB-W1b/evidence/LIVE-CONFORMANCE.md).
+- **Where photo copies live** (lane E2-PHO2): a home is the account an upload lands in, one entry of `kFileHomes`
+  (`providers/image_parts.cpp`: the key's slug, the host, the auth header, the upload's form fields): Anthropic (0) and
+  OpenAI (1), each on a direct key. `providers::photoHomeOf(provider, routed)` is the one place that says whether a head
+  has one; a routed head has none and sends bytes. Every kept id holds its home and a mark (a hash of the upload's host,
+  base path and key with its lifetime). `openIds` at a turn's open sets the home, the account and the cache life in
+  force: from there on only that home's ids are named, kept, renewed and given room, 48 places each (64 hosted), and an
+  id of another account of it is let go, deleted under the key in use. A restore and the end of a conversation cover
+  every home, on every head; a photo gone from the card ends its copies, at every home, when a head with a home would name
+  it (on any other head they wait for that, a summary or a /clear). Deletions are one queue: each goes to its own home with that home's key; the wait
+  after a failure and the bound of 64 are per home, so one that is down holds back only its own.
+- **An upload is not a model call** (lane E2-PHO2; `wire::isPhotoCopyCall`): POST and DELETE `/v1/files` are never
+  counted or refused as spend, take no re-check of a parked provider and park none. A 401, 403, 404 or 405, or the typed
+  code `storage_quota_exceeded`, closes that home for uploads until its key changes, a restart, or 24 hours; a photo
+  refused by itself (another 4xx) is not tried again until then either. Each home remembers its own: a turn on the other
+  provider changes nothing. By status and code only, never by a message. While a home is closed its turns are inline turns
+  from their open (`Turn::inlineOnly`: the owner's budget, 6 photos, and the view tool for the rest). A photo in view that
+  its message cannot carry (past that budget, its upload refused) takes a place when it is viewed (`leftAtItsMessage`).
+- **The turn a restart cut** is resumed inside the boot of its chat; the device opens the photo ids around that boot too
+  (`PhotoIdsTurn`), so it names the copies it has and holds no photo it has an id for.
+- **How long a cache lives** (`plain::cacheLifeS`): 30 minutes on OpenAI's models with explicit cache marks (gpt-5.6 and
+  later, its documented minimum), else what the marks ask for (5 minutes, or the owner's hour). One figure for the photo
+  set, the renewal of ids and the frozen system part.
 - **Photos by file id across turns**: the photo function answers a kept id only while the
   provider still holds it (`imageparts::heldFileId`: younger than the provider's expiry less 20 minutes, whenever it
   was last used; lane E2-FIX610). Lane E2-PHO1: the photo hook's whole composition is
@@ -1190,10 +1219,10 @@ after a restart.
   turn (`KeptRenew`: at a cold open, when no request named the chat's ids within the cache lifetime, every id kept
   before now less that age plus the lifetime is renewed; never on a later request of the turn); every id the turn
   names is pinned (the table, 48 on the device, evicts this chat's unnamed ids first, then another chat's, never a
-  pinned one; full of pinned ids it uses the new id for the turn without keeping it); one failed upload a photo a turn,
-  and after no answer, a 429 or a 5xx none for any photo that turn; with no id the card copy stays only within the
+  pinned one; full of pinned ids it uses the new id for the turn without keeping it); after no answer, a 429 or a 5xx no upload for any photo that turn; with no id the card copy stays only within the
   planner's inline budget (`PhotoBytes::inlineOk`), else it is dropped and the photo reads its line. Each chat's ids
-  ride `head.json` (`kept_ids`, the most recently used first, an entry too long for `head.json` left out;
+  ride `head.json` (`kept_ids`, Anthropic's first, then OpenAI's, each the most recently used first and at most 48; past 48
+  in all the rest go in `kept_more`, which an older release skips; an entry too long for `head.json` left out;
   `restoreKeptIds` at the first turn after a boot with the clock set; with the clock unset nothing is restored and the
   stored list is kept). A restore fills FREE slots only, in that order, never evicting: a chat whose ids find no room
   gets none back (those copies are deleted) and its next turn uploads those photos again. While the cache stays warm the set grows to 30; past
@@ -1202,7 +1231,7 @@ after a restart.
   (`kUploadExpiryE2S`, set at the upload itself; engine 1's 2 hours), so the first message after a break of days
   names the copies it has and uploads none. Once a compaction's summary is stored (`HeadState::thru` moved, never before),
   `endLeftCopies` drops every id whose photo no resident message after the summary carries, on any head, and once more at the first
-  turn on a direct key after a restart; a photo past the window of 20 or 30 keeps its copy (it comes back when a newer one is refused or
+  turn after a restart; a photo past the window of 20 or 30 keeps its copy (it comes back when a newer one is refused or
   a view asks for it). An id whose file is gone from the card is dropped when a request would name it
   (`TurnPhotoIds::Io::gone`; only a positive "no such file", `photoFileGone`). `head.json`'s ids go back into the table
   once a boot for each chat, and after that the table is the truth. A conversation that is over keeps none (`plain/photo_copies.h`): a /clear
@@ -1211,13 +1240,12 @@ after a restart.
   expiry), and after one that failed (no answer, a 429, a 5xx) waits 60 s, then twice as long
   each time, at most 30 minutes (`UploadDeleteBackoff`, the device's and the hosted daemon's); a copy past its 30 days
   leaves the queue with no request. After a changed key no id is named again and each is deleted under the new key: files
-  belong to the workspace, so only a key of another workspace leaves them to the expiry. The queue is in RAM: a restart
-  leaves the rest to the expiry, as do a factory reset, a torn `head.json`, a power cut between an upload and the end of
-  its turn, and a restart between a key change and the chat's next turn. Each `kept_ids` entry ends with a mark, a hash of
-  the upload's host, base path and key with its lifetime, which the reader requires: an entry with another mark or none
-  (another key, another provider, a build whose uploads lived 2 hours) is left out and never named; nothing is asked for it either,
-  except when a conversation ends after a restart and before the first turn on a direct key: the account is not known yet,
-  so the deletion of every marked entry is asked for. Ages are unsigned differences of the
+  belong to the workspace or project, so only a key of another one leaves them to the expiry. The queue is in RAM: a restart
+  leaves the rest to the expiry, as do a factory reset, a torn `head.json` and a power cut between an upload and the
+  first answer of its turn (`head.json` is written then). An entry ends with its mark and its home. v6.1.0 wrote no home
+  (Anthropic was the only one) and requires its own mark, so it reads its own ids of a newer record and skips OpenAI's,
+  whose copies then go at their expiry; an entry with no mark (a build whose uploads lived 2 hours) or of a home this
+  release does not know is left out, never named and never asked for. Ages are unsigned differences of the
   uptime clock (right to 49.7 days) and are checked against the wall clock at a turn's open (`openIds`). Engine 1's
   delete queue keeps its bound of 32; engine 2's ids queue with
   room for 64. A refusal naming a file is forgotten and the request sent once more (above); the
@@ -1541,7 +1569,7 @@ each naming its replacement. The hosted settings are lane E2-Z9's. Lane E2-CCH1 
 (`cacheMin`, NVS `e2CacheMin`, field `e2_cache_min`): 5 minutes by default (unset, and any value but 60, reads 5)
 or 60. The binding sets `TurnSetup::longCache`, read once at each turn open of a person's chat: it
 sets both the stable marks' `"ttl":"1h"` (`RenderInput::longCache`) and the frozen prefix's expiry
-(`PrefixNow::lifetimeS`, 300 s or 3,600 s), so the two never disagree; a change between turns moves the next
+(`PrefixNow::lifetimeS`, 300 s or 3,600 s; 1,800 s on OpenAI's gpt-5.6 and later), so the two never disagree; a change between turns moves the next
 request's marks without rendering the frozen blocks afresh. Routine fires never set it (all their marks are 5
 minutes). Its page row is a choice list (`e2SettingRows` adds the labels of its min and max and a hint as a sixth and
 seventh element; a five-element row stays a number input). The assistant reads it in `device.status` `cfg.cacheMin`

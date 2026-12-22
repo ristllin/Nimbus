@@ -81,7 +81,7 @@ def test_the_cache_lifetime_row_offers_five_minutes_and_an_hour():
 def test_the_photo_budget_row_is_a_number_from_two_to_six():
     for rows in _golden_sets():
         (photos,) = [r for r in rows if r[0] == "e2_photos_in_view"]
-        assert photos[1:5] == ["Earlier photos sent as images", 2, 6, 6] and len(photos) == 5
+        assert photos[1:5] == ["Earlier photos sent as images (Mistral, Cumulo)", 2, 6, 6] and len(photos) == 5
         (h,) = _draw([photos])
         assert "type=number min=2 max=6" in h
 

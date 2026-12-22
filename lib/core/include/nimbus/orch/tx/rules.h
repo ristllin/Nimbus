@@ -293,10 +293,9 @@ struct PhotoFacts {
   // photo out in its own turn, and no photo that left comes back. The turn after, the album's photos are earlier ones
   // too: on an inline head (the photos re-sent with every request, upload time dominating the cached tokens) the
   // oldest then leave the budget (the intended trade, one cache write); on a file-id head `keep` holds the set while
-  // the cache is warm and a cold open trims it. tokensMax > 0 also bounds the earlier ones by their window tokens
-  // (kPhotoTokensMax each, the most a photo costs on a file-id head).
+  // the cache is warm and a cold open trims it. The count is the bound there: a photo is about 640 window tokens as
+  // Telegram sends it, up to 4,784 at Claude and 3,000 at OpenAI (detail high) for a large one (E2-PHO2).
   bool arrivalsApart = false;
-  size_t tokensMax = 0;
   // E2-PHO1: non-null: an earlier photo not in this list (the previous turn's photos in view) takes no place (a warm
   // cache on a file-id head: nothing comes back into view and nothing leaves it until a cold open).
   const std::vector<std::string>* keep = nullptr;
@@ -304,7 +303,6 @@ struct PhotoFacts {
   // ten leaves no earlier place). False: 0 reads as the mode's caps (the hosts before).
   bool capsGiven = false;
 };
-inline constexpr size_t kPhotoTokensMax = 1600;   // Anthropic's ceiling for one standard photo (1.15 megapixels)
 inline size_t photosInViewMax(PhotoMode m) {
   return m == PhotoMode::FileRef ? kFileRefPhotosInViewMax : m == PhotoMode::Inline ? kInlinePhotosInViewMax : 0;
 }

@@ -148,8 +148,8 @@ class LoopImages {
   nimbus::orch::Transcript& tr_;
 };
 
-// ---- upload once (Anthropic Files API) ---------------------------------------------
-// The beta the Files API and a file image source need.
+// ---- upload once (the provider's Files API) -----------------------------------------
+// The beta Anthropic's Files API and a file image source need.
 inline constexpr const char* kAntFilesBeta = "files-api-2025-04-14";
 // Upload every inline photo of `imgs` once (POST /v1/files, multipart, the raw
 // bytes spliced): each round then references it by file_id instead of re-sending
@@ -157,8 +157,9 @@ inline constexpr const char* kAntFilesBeta = "files-api-2025-04-14";
 // photo inline (logged). Returns the count uploaded.
 // `pendingMax`: the deletions already queued past which the set stays inline (engine 1: 32; engine 2: kMaxPendingDeletes).
 // `expiryS`: when the provider deletes the upload by itself (engine 1: kUploadExpiryS; engine 2: kUploadExpiryE2S).
+// `home` (E2-PHO2): the account they go to (photoHomeOf); its queue alone is counted against pendingMax.
 int antUploadImages(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs, size_t pendingMax = 32, int* lastStatus = nullptr,
-                    uint32_t expiryS = 2u * 60u * 60u);
+                    uint32_t expiryS = 2u * 60u * 60u, uint8_t home = 0);
 // A serialized request carries a file image source (it needs kAntFilesBeta): the
 // turn's photos, a re-attached history photo or a looked photo by file_id.
 bool bodyHasFileRef(const std::string& body);
@@ -180,6 +181,7 @@ inline constexpr size_t kMaxFileRefs = 16;
 // guard and up to ten photos in view per chat, keeps 64. At the bound the uploading chat's own longest unused goes
 // first, so one chat's album never evicts another chat's photos in view.
 // E2-PHO1: every earlier photo of a live chat goes by its id (20 in view beside a 10-photo album), so the device keeps 48.
+// E2-PHO2: of each home (providers.h photoHomeOf): a chat that moved to another provider needs both sets.
 #ifdef ARDUINO
 inline constexpr size_t kMaxChatFileRefs = 48;
 #else
@@ -241,26 +243,49 @@ void setPhotoTurn(bool on);
 bool forgetFileIdsOn404(const std::string& chatKey, const std::vector<std::string>& named, int httpStatus);
 void forgetFileIds(const std::string& chatKey, const std::vector<std::string>& ids);
 // E2-PHO1: the chat's kept ids as head.json keeps them (tx::HeadState::keptIds, "<ref> <id> <epoch kept> <epoch
-// used> <mark>", the most recently used first; the clock unset: none; an entry longer than head.json holds: left out), and
-// back after a restart, once a boot for each chat (after it the table is the truth): an entry the table lacks and the provider still holds (by the same age rule) is kept again
-// with its ages, into free slots only (never evicting), in the record's order; one with no slot is deleted at the
-// provider (its photo is uploaded again when it is next in view, and the old copy would stay for days), and so is one
-// whose photo has a newer copy. The mark is required: a hash of the account of the upload (its host, base path and key)
-// and of its lifetime. An entry with another mark (another key, another provider's id a later release wrote) or with none
-// (a build whose uploads lived 2 hours) is left out: never named, nothing asked for it; its copy goes at its own expiry.
+// used> <mark> <home>", home by home, at most 48 of each, the most recently used first; the clock unset: none; an entry
+// longer than head.json holds: left out), and back after a restart, once a boot for each chat (after it the table is the
+// truth): an entry the table lacks and the provider still holds (by the same age rule) is kept again with its ages, into
+// free slots of its home only (never evicting), in the record's order; one with no slot is deleted at the provider (its
+// photo is uploaded again when it is next in view, and the old copy would stay for days), and so is one whose photo has a
+// newer copy. The mark is required: a hash of the account of the upload (its host, base path and key) and of its lifetime;
+// openIds lets go the ids of another account of the home it opens. v6.1.0 wrote no home (Anthropic's); it reads its own
+// entries of this form and skips another home's by the mark. An entry with no mark (a build whose uploads lived 2 hours) or
+// of a home this release does not know is left out: never named, nothing asked for it; its copy goes at its own expiry.
 std::vector<std::string> keptIdsRecord(const std::string& chatKey, uint32_t nowMs, uint64_t epochNow);
 void restoreKeptIds(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow);
 // Lane E2-FIX610: the conversation `chatKey` is over (a /clear, a chat that lost its access): the deletion of every copy
 // it has at the provider is queued now, the table's and those only its head.json names (`record`: a restart leaves them
 // there until the chat's next turn; past their expiry they are skipped). Returns how many.
 int dropChatFileIds(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow);
-// The ids for a turn on a direct key, before any is named: `account` is a hash of where the uploads go (host, base path,
-// key). A changed key: no id is named again, and each is deleted under the new key. Files belong to the workspace, not to
-// the key: another key of the same workspace deletes them; one of another workspace is answered 404, and its copies go at
-// their expiry. And an id the wall clock says is past its age is dropped, whatever the uptime clock did meanwhile.
-void openIds(uint32_t account, uint64_t epochNow);
+// Where a head's uploads go, as a hash: its host, base path and key (v6.1.0's formula: head.json's marks stay good).
+uint32_t accountOf(const std::string& host, const std::string& basePath, const std::string& key);
+// The ids for a turn on a head with a home (photoHomeOf), before any is named or uploaded, the clock set or not: from here
+// on that home's are named, kept and given room (`account`: accountOf). A changed key: no id is named again,
+// and each is deleted under the new key. Files belong to the workspace or project, not to the key: another key of the same
+// one deletes them; one of another is answered 404, and its copies go at their expiry. And an id the wall clock says is
+// past its age is dropped, whatever the uptime clock did meanwhile. Uploads the home closed (401, 403, 404, 405, a full
+// store) and photos it refused by themselves are asked for again after another key there, or a day (each home's own: a turn
+// on the other one changes nothing).
+struct OpenIds {
+  uint8_t home = 0;
+  uint32_t account = 0;
+  uint32_t lifeMs = 0;   // the provider's cache life on this head (plain::cacheLifeS)
+  uint32_t nowMs = 0;
+  uint64_t epoch = 0;
+};
+void openIds(const OpenIds& o);
+// The home in force takes no uploads now: the turn sends its photos as a head with no home does.
+bool uploadsClosed();
+// An id was kept since the last call: head.json does not name it yet.
+bool takeFreshIds();
+// Photo `ref` of chat `chatKey` is gone from the device: its copies go, at every home.
+void dropPhoto(const std::string& chatKey, const std::string& ref);
+// E2-PHO2: the head (a hash of its host and model) that names file ids and did not know its model the last time; 0: none. Its
+// next 404 is asked once more with the photos as their lines before any id is taken as lost.
+inline uint32_t goneHead = 0;
 // The photos of chat `chatKey` that can still be images are `refs` (its messages after the newest summary): every other
-// id it holds is dropped, its copy deleted. Returns how many.
+// id it holds, at every home, is dropped, its copy deleted. Returns how many.
 int keepOnlyRefs(const std::string& chatKey, const std::vector<std::string>& refs);
 #ifndef ARDUINO
 // Host tests: a power cut loses the RAM table and the delete queue together.

@@ -39,7 +39,7 @@ inline Step stepOf(const Leg& g, Chat& c, uint32_t& seed, int t) {
   const uint32_t r = (seed >> 8) % 20;
   Step s;
   s.gap = 60 + (seed >> 12) % 150;
-  const uint32_t lifeS = g.o.cacheMin * 60u;
+  const uint32_t lifeS = slotOfWire(g.o.wire) == caps::Slot::OpenAI ? 1800u : g.o.cacheMin * 60u;   // E2-PHO2: at least 30 minutes there
   if (r == 0) s.gap = lifeS + 120, s.cold = true;
   if (g.expiry && (t == 6 || t == 14)) s.gap = ip::kUploadExpiryE2S, s.cold = true;   // past the provider's expiry, every leg
   if (r == 1) s.gap = lifeS + 120, s.cold = true;
@@ -53,8 +53,8 @@ inline Step stepOf(const Leg& g, Chat& c, uint32_t& seed, int t) {
 inline void checkStated(const Chat& c, const std::string& body, int arriving, const char* where) {
   const int earlier = c.photos - arriving;
   for (int i = earlier; i < c.photos; ++i)
-    expectForm(c, body, i, c.o.wire == Wire::Zai ? Form::Line : c.o.wire == Wire::AnthropicId ? Form::Id : Form::Pixels, where);
-  if (c.o.wire == Wire::AnthropicId && c.o.noCard) {   // review 5: a held id needs no card; no copy, so never inline
+    expectForm(c, body, i, c.o.wire == Wire::Zai ? Form::Line : idWire(c.o.wire) ? Form::Id : Form::Pixels, where);
+  if (idWire(c.o.wire) && c.o.noCard) {   // review 5: a held id needs no card; no copy, so never inline
     for (int i = 0; i < earlier; ++i)
       TEST_ASSERT_TRUE_MESSAGE(c.formIn(body, i) != Form::Pixels, where);
     return;
@@ -121,7 +121,7 @@ inline bool idsChangedByAgeOnly(Chat& c, const std::string& prevBody, const std:
   return changed;
 }
 inline bool allowedChange(const Chat& c, const Step& s, int prevArrived, int arriving) {
-  if (c.o.wire == Wire::AnthropicId) return s.cold || c.o.noCard;   // no card: an aged id leaves (checkById pins which)
+  if (idWire(c.o.wire)) return s.cold || c.o.noCard;   // no card: an aged id leaves (checkById pins which)
   if (c.o.noCard) return prevArrived > 0;
   if (!inlineWire(c.o.wire)) return false;
   return prevArrived > 0 || (routedWire(c.o.wire) && arriving > 0);
@@ -168,10 +168,10 @@ inline void legTurn(const Leg& g, Chat& c, RunState& st, const Step& s, int t) {
   std::snprintf(where, sizeof where, "%s set %d cache %dm card %d expiry %d turn %d (%d photos)", wireName(g.o.wire),
                 g.o.setting, g.o.cacheMin, !g.o.noCard, g.expiry, t, c.photos);
   checkStated(c, body, s.arrive, where);
-  if (g.o.wire == Wire::AnthropicId) checkById(c, st.prev, now, s, s.arrive, where);
+  if (idWire(g.o.wire)) checkById(c, st.prev, now, s, s.arrive, where);
   const std::vector<Form> head(now.begin(), now.begin() + (long)st.prev.size());
-  const bool byAge = g.o.wire == Wire::AnthropicId && !s.cold && !st.prevBody.empty() && idsChangedByAgeOnly(c, st.prevBody, body, where);
-  const bool byId = g.o.wire == Wire::AnthropicId && s.cold;   // a cold open may trim and renew
+  const bool byAge = idWire(g.o.wire) && !s.cold && !st.prevBody.empty() && idsChangedByAgeOnly(c, st.prevBody, body, where);
+  const bool byId = idWire(g.o.wire) && s.cold;   // a cold open may trim and renew
   if (!st.prevBody.empty() && !byAge && !byId && !(formsChanged(st.prev, head) && allowedChange(c, s, st.prevArrived, s.arrive))) {
     checkPrefix(st.prevBody, st.prevText, body, where);
     ++st.pairs;
@@ -191,7 +191,8 @@ inline int runLeg(const Leg& g, uint32_t seed) {
 
 inline void test_every_photo_takes_its_stated_form_and_the_prefix_only_grows() {
   const Wire wires[] = {Wire::AnthropicId,     Wire::AnthropicInline, Wire::OpenAI,        Wire::Mistral,
-                        Wire::RoutedAnthropic, Wire::RoutedOpenAI,    Wire::RoutedMistral, Wire::Zai};
+                        Wire::RoutedAnthropic, Wire::RoutedOpenAI,    Wire::RoutedMistral, Wire::Zai,
+                        Wire::OpenAIId};
   int legs = 0, pairs = 0;
   for (Wire w : wires)
     for (uint16_t setting = tx::kPhotosInViewMin; setting <= tx::kPhotosInViewMax; ++setting) {
@@ -199,7 +200,7 @@ inline void test_every_photo_takes_its_stated_form_and_the_prefix_only_grows() {
       for (uint16_t cache : {tx::kCacheMinDefault, tx::kCacheMinLong})
         for (bool noCard : {false, true})
           for (bool expiry : {false, true}) {
-            if (expiry && w != Wire::AnthropicId) continue;   // review 5: expiry is the ids'; no id elsewhere
+            if (expiry && !idWire(w)) continue;   // review 5: expiry is the ids'; no id elsewhere
             pairs += runLeg(Leg{Opts{w, setting, cache, noCard}, expiry}, 7u + (uint32_t)legs * 131u);
             ++legs;
           }

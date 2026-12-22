@@ -559,7 +559,7 @@ static void inViewCaps(const PhotoFacts& f, size_t& count, size_t& bytes) {
 }
 
 // The earlier photos, newest first, after the arrival's `out` (`bytes` theirs): E2-PHO1, with arrivalsApart the album's
-// photos take no earlier room (count, bytes or tokens).
+// photos take no earlier room (count or bytes).
 static void earlierInView(const PhotoFacts& f, size_t maxCount, size_t maxBytes, size_t bytes, std::vector<std::string>& out) {
   const size_t own = f.arrivalsApart ? out.size() : 0;
   if (f.arrivalsApart) bytes = 0;
@@ -568,8 +568,7 @@ static void earlierInView(const PhotoFacts& f, size_t maxCount, size_t maxBytes,
     if (f.keep && std::find(f.keep->begin(), f.keep->end(), f.candidates[i]) == f.keep->end()) continue;
     const size_t size = f.bytes.empty() ? 0 : f.bytes[i];
     const size_t count = out.size() - own;
-    if (count >= maxCount || bytes + size > maxBytes || (f.tokensMax && (count + 1) * kPhotoTokensMax > f.tokensMax))
-      break;   // the oldest fall out first
+    if (count >= maxCount || bytes + size > maxBytes) break;   // the oldest fall out first
     bytes += size;
     out.push_back(f.candidates[i]);
   }

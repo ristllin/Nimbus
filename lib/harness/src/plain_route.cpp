@@ -5,6 +5,7 @@
 
 #include "nimbus/harness/output_caps.h"
 #include "nimbus/harness/plain/exchange.h"   // headSlugOf
+#include "nimbus/harness/plain/prefix.h"     // the cache lifetimes
 #include "nimbus/orch/router_route.h"
 
 namespace agent {
@@ -144,6 +145,12 @@ Status resolveRoute(const HeadEndpoint& head, const TurnCtx& turn, Route& out, c
   nimbus::orch::tx::HeadBudget b;
   if (nimbus::orch::tx::budgetFor(out.key, nimbus::orch::tx::kDefaultProfile, b).ok()) out.bodyCap = b.bodyCap;
   return Status::success();
+}
+
+uint32_t cacheLifeS(const HeadEndpoint& head, const TurnCtx& turn, bool longMarks) {
+  Route r;
+  if (resolveRoute(head, turn, r).ok() && r.caps.row.cacheStyle == caps::CacheStyle::OpenaiBreakpoints) return kCacheOpenAiS;
+  return longMarks ? kCacheLongS : kCacheShortS;
 }
 
 uint16_t preflight(const Route& route, uint32_t capCeiling, PreflightState& own, RenderInput& in) {

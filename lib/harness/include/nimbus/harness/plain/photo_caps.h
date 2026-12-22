@@ -13,8 +13,9 @@ namespace plain {
 
 // E2-Z68: the most stored bytes the views of one request may carry on a direct, non-floor head (the PSRAM bound).
 inline constexpr uint32_t kViewsBytesMax = 1500000;
-// E2-PHO1: by file id on a direct Anthropic key, 20 earlier photos and 32,000 window tokens (1,600 a photo); while the
-// cache is warm the set may grow to 30 photos / 48,000 tokens and is trimmed back at the next cold open.
+// E2-PHO1: by file id on a direct Anthropic or OpenAI key, 20 earlier photos; while the cache is warm the set may grow to 30
+// and is trimmed back at the next cold open. 20 usual photos are about 13,000 window tokens; 20 large ones up to 96,000 at
+// Claude and 60,000 at OpenAI (tx/rules.h PhotoFacts).
 inline constexpr uint16_t kFileRefPhotos = 20, kFileRefPhotosWarm = 30;
 // On a routed head the earlier bytes that always fit the router's 4,194,304 B beside a whole album (85,000 B of text +
 // 2,796,204 B of album base64 leave 1,313,100 B: 984,825 B stored).
