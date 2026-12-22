@@ -60,14 +60,22 @@ static const char* kBetaManagedAgents = "managed-agents-2026-04-01";
 // Agents beta (the latter is what makes `scope_id` a known filter).
 static const char* kBetaSessionFiles = "files-api-2025-04-14,managed-agents-2026-04-01";
 // Where a managed-agent sub saves the files it builds for the owner, the line a
-// file task carries, and how many polls (and how long, when they come quickly) a done
-// session may wait for a named file to be listed (see antListOutputs).
+// file task carries, how many polls (and how long, when they come quickly) a done session
+// may wait for a named file to be listed, and how long for one nobody named (see
+// antFilesMayStillCome).
 static const char kAntOutputsDir[] = "/mnt/session/outputs/";
 static const char kAntOutputsHint[] =
     "\n\nSave each file you make for the owner under /mnt/session/outputs/ and name its "
     "path in your final message.";
 static const int kAntOutputPolls = 2;
 static const uint32_t kAntOutputWaitMs = 20000;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+static constexpr bool kAntAnyMessageNames = true;
+static constexpr uint32_t kAntUnnamedWaitMs = 5000;
+#else   // the earlier engine, as released: only the last message names a file
+static constexpr bool kAntAnyMessageNames = false;
+static constexpr uint32_t kAntUnnamedWaitMs = 0;
+#endif
 
 static int antRequest(const ProviderDeps& pd, const char* method, const std::string& path,
                       std::string body, JsonDocument& doc, const JsonDocument& filter,
@@ -579,19 +587,19 @@ static void antCountRuns(JsonArrayConst events, ResultEnvelope& env) {
 // session is done, antPoll lists them into artifacts[] and the device's
 // "anthropic" capture backend (provider_file_fetch) streams each one to the file
 // store. The listing lags the idle event by a second or two (measured: empty on
-// the first call, listed 2 s later), so a session whose final message names an
-// outputs path but lists nothing yet stays Running for kAntOutputPolls more polls, and
-// for kAntOutputWaitMs when they come faster, instead of finishing with its file left behind.
+// the first call, listed 2 s later), so a done session stays Running while a file of
+// it may still be on its way (antFilesMayStillCome).
 
-// Whether the last agent.message names a path under /mnt/session/outputs/.
+// Whether an agent.message names a path under /mnt/session/outputs/.
 static bool antNamesOutputs(JsonArrayConst events) {
-  JsonObjectConst last;
-  for (JsonObjectConst ev : events)
-    if (!strcmp(ev["type"] | "", "agent.message")) last = ev;
-  if (last.isNull()) return false;
-  for (JsonObjectConst c : last["content"].as<JsonArrayConst>())
-    if (strstr(c["text"] | "", kAntOutputsDir)) return true;
-  return false;
+  bool named = false;
+  for (JsonObjectConst ev : events) {
+    if (strcmp(ev["type"] | "", "agent.message") != 0) continue;
+    bool here = false;
+    for (JsonObjectConst c : ev["content"].as<JsonArrayConst>()) here = here || strstr(c["text"] | "", kAntOutputsDir);
+    named = here || (named && kAntAnyMessageNames);
+  }
+  return named;
 }
 
 // The session's output files into env.artifacts[] (the capture cap, then an
@@ -634,11 +642,12 @@ static int antListOutputs(const ProviderDeps& pd, const char* sid, ResultEnvelop
   return listed;
 }
 
-// Polls a done session spent waiting for its named outputs to be listed, keyed by
+// Polls a done session spent waiting for its files to be listed, and since when, keyed by
 // session (RAM, a few slots: sub-agents are polled one at a time on one task).
 struct AntOutputWait { char sid[64]; int polls; uint32_t sinceMs; };
 static AntOutputWait s_antWait[4];
-static bool antOutputsMayStillCome(const char* sid, uint32_t nowMs) {
+// Whether this look is within the first `polls` more, or `waitMs` after the first (0 = this host has no clock).
+static bool antStillWaits(const char* sid, uint32_t nowMs, int polls, uint32_t waitMs) {
   AntOutputWait* slot = &s_antWait[0];
   for (AntOutputWait& w : s_antWait) {
     if (!strncmp(w.sid, sid, sizeof(w.sid) - 1)) { slot = &w; break; }
@@ -650,9 +659,20 @@ static bool antOutputsMayStillCome(const char* sid, uint32_t nowMs) {
     slot->polls = 0;
     slot->sinceMs = nowMs;
   }
-  return ++slot->polls <= kAntOutputPolls || nowMs - slot->sinceMs < kAntOutputWaitMs;
+  return ++slot->polls <= polls || (nowMs && nowMs - slot->sinceMs < waitMs);
 }
-// The session finished: its slot is free again (a later run starts from zero).
+// The session has ended; may a file of it still be on its way to the listing? One whose
+// messages name the folder, or whose listing could not be read, waits as long as that can
+// take. One that names nothing but ran a tool that can write a file (any but the search and
+// the page fetch) waits a few seconds: nobody would hear of its file otherwise (lane E2-TLS1,
+// review L4). A run that only searched or wrote is over at once.
+static bool antFilesMayStillCome(JsonArrayConst events, const ResultEnvelope& env, int listed, const char* sid,
+                                 uint32_t nowMs) {
+  if (listed > 0 || listed == kAntListSkipped) return false;
+  if (listed == kAntListFailed || antNamesOutputs(events)) return antStillWaits(sid, nowMs, kAntOutputPolls, kAntOutputWaitMs);
+  return env.toolRuns > env.webRuns && antStillWaits(sid, nowMs, 0, kAntUnnamedWaitMs);
+}
+// The job is over, its usage read too: its slot is free again (a later run starts from zero).
 static void antOutputWaitDone(const char* sid) {
   for (AntOutputWait& w : s_antWait)
     if (!strncmp(w.sid, sid, sizeof(w.sid) - 1)) { w.sid[0] = 0; w.polls = 0; }
@@ -730,16 +750,13 @@ FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env
       strncpy(env.error, ev["error"]["message"] | "agent error", sizeof(env.error) - 1);
     }
   }
+  antCountRuns(doc["data"].as<JsonArrayConst>(), env);
   // OA-107 / L19-37 capture: a finished run lists its output files into artifacts[]
-  // first. A listing that failed, or a named file not listed yet (the listing lags
-  // the idle event): poll again, a bounded number of times, before finishing.
+  // first, and is polled again while one may still come.
   std::string tail;   // notes that must reach the head whole (the reply's tail channel)
   if (done && !errored) {
     const int listed = antListOutputs(pd, sid, env, tail);
-    const bool unsure = listed == kAntListFailed ||
-                        (listed == 0 && antNamesOutputs(doc["data"].as<JsonArrayConst>()));
-    if (unsure && antOutputsMayStillCome(sid, pd.nowMs ? pd.nowMs() : 0)) done = false;
-    else antOutputWaitDone(sid);
+    done = !antFilesMayStillCome(doc["data"].as<JsonArrayConst>(), env, listed, sid, pd.nowMs ? pd.nowMs() : 0);
   }
   // L19-37: a finished run whose deliverable stayed in its sandbox (no file was
   // captured into artifacts[]) says so, so its summary is never taken as the report.
@@ -752,13 +769,14 @@ FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env
     }
   }
   antArtifactText(doc["data"].as<JsonArrayConst>(), env.reply, sizeof(env.reply), tail);
-  antCountRuns(doc["data"].as<JsonArrayConst>(), env);
 
   if (errored)    env.state = JobState::Error;
   else if (done)  { env.state = JobState::Done; if (!env.reply[0]) strncpy(env.reply, "(done)", sizeof(env.reply)-1); }
   else            env.state = JobState::Running;
-  if (errored || done) return antSessionUsage(pd, sid, env);
-  return FabricErr::Ok;
+  if (!errored && !done) return FabricErr::Ok;
+  const FabricErr read = antSessionUsage(pd, sid, env);
+  if (read == FabricErr::Ok) antOutputWaitDone(sid);   // cut: the next look goes on from here, with no new wait
+  return read;
 }
 
 FabricErr antAnswer(const ProviderDeps& pd, const char* jobId, const char* userText) {

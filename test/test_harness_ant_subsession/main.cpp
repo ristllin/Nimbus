@@ -3,6 +3,8 @@
 
 #include <cstring>
 #include <fstream>
+#include <functional>
+#include <initializer_list>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -816,6 +818,122 @@ static void test_quick_polls_wait_as_long_for_a_file() {
   TEST_FAIL_MESSAGE("it never ended");
 }
 
+// ---- review L4 of lane E2-TLS1: a file the run's last message does not name ---------------------
+// A finished run's events: "tool:<name>" is a tool it used, anything else a message it wrote.
+static std::string endedAfter(std::initializer_list<const char*> what) {
+  JsonDocument d;
+  JsonArray data = d["data"].to<JsonArray>();
+  for (const std::string w : what) {
+    JsonObject ev = data.add<JsonObject>();
+    const bool tool = w.rfind("tool:", 0) == 0;
+    ev["type"] = tool ? "agent.tool_use" : "agent.message";
+    if (tool) {
+      ev["name"] = w.substr(5);
+      continue;
+    }
+    JsonObject c = ev["content"].add<JsonObject>();
+    c["type"] = "text";
+    c["text"] = w;
+  }
+  JsonObject idle = data.add<JsonObject>();
+  idle["type"] = "session.status_idle";
+  idle["stop_reason"]["type"] = "end_turn";
+  std::string out;
+  serializeJson(d, out);
+  return out;
+}
+// One session that ended at 0 and is asked every `gapMs`; its files are listed from `listedMs` on. How long the device
+// went on asking, and what it then had.
+struct Waited {
+  uint32_t ms = 0;
+  int files = 0;
+  std::string reply;
+};
+static Waited waitedFor(const char* sid, const std::string& events, uint32_t gapMs, uint32_t listedMs,
+                        std::function<void(agent::providers::ProviderDeps&)> change = nullptr) {
+  FakeProviderDeps d;
+  auto pd = d.contract();
+  if (change) change(pd);
+  const uint32_t began = d.now;
+  const std::string job = std::string("anthropic:") + sid;
+  for (int i = 0; i < 60; ++i, d.now += gapMs) {
+    d.http.script.clear();
+    d.http.idx = 0;
+    d.http.script.push_back({"", "/events", 200, events});
+    d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture(d.now - began >= listedMs ? "files_list_session_outputs_200.json"
+                                                                                              : "files_list_session_empty_200.json")});
+    d.http.script.push_back(harness_test::antSessionUsage());
+    agent::ResultEnvelope env{};
+    TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
+    if (env.state == agent::JobState::Done) return {d.now - began, env.artifactCount, env.reply};
+    TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)env.state);
+  }
+  TEST_FAIL_MESSAGE("it never ended");
+  return {};
+}
+
+// The listing lags the end by about two seconds, and the device now looks within two. Red before: done at once, without the file
+// and without a word about it.
+static void test_a_file_the_run_does_not_name_is_waited_for() {
+  const Waited w = waitedFor("sesn_unnamed", endedAfter({"tool:bash", "Done. I made report.pdf, three pages."}), 1800, 2000);
+  TEST_ASSERT_EQUAL(1, w.files);
+  TEST_ASSERT_TRUE(w.ms >= 2000 && w.ms <= 4000);
+  // Named in an earlier message, the last one says only "Done.": as a named one. Red before: "not retrieved", a second too early.
+  const std::string earlier = endedAfter({"tool:bash", "Saved to /mnt/session/outputs/report.pdf.", "Done."});
+  const Waited e = waitedFor("sesn_earlier", earlier, 1800, 9000);
+  TEST_ASSERT_EQUAL(1, e.files);
+  TEST_ASSERT_TRUE(e.reply.find("not retrieved") == std::string::npos);
+}
+
+// Nothing comes: five seconds for a run that used a tool of its own, nothing at all for one that only searched or wrote.
+static void test_a_run_without_a_file_is_not_waited_for_long() {
+  const uint32_t never = UINT32_MAX;
+  for (const char* tool : {"tool:bash", "tool:write", "tool:make_chart"}) {
+    const Waited w = waitedFor("sesn_nofile", endedAfter({"tool:web_search", tool, "The answer is 42."}), 1800, never);
+    TEST_ASSERT_TRUE_MESSAGE(w.ms >= 5000 && w.ms <= 7300, tool);
+    TEST_ASSERT_EQUAL_STRING("The answer is 42.", w.reply.c_str());
+  }
+  TEST_ASSERT_TRUE(waitedFor("sesn_web", endedAfter({"tool:web_search", "tool:web_fetch", "Found it."}), 1800, never).ms < 100);
+  TEST_ASSERT_TRUE(waitedFor("sesn_words", endedAfter({"Four."}), 1800, never).ms < 100);
+  // The hosted daemon asks every 15 s: one more look.
+  TEST_ASSERT_EQUAL_UINT32(15000, waitedFor("sesn_slow", endedAfter({"tool:bash", "Done."}), 15000, never).ms / 1000 * 1000);
+  // A host without a clock never waits for ever.
+  const auto noClock = [](agent::providers::ProviderDeps& pd) { pd.nowMs = nullptr; };
+  TEST_ASSERT_TRUE(waitedFor("sesn_noclock", endedAfter({"tool:bash", "Done."}), 1800, never, noClock).ms <= 2 * 1800);
+  TEST_ASSERT_TRUE(waitedFor("sesn_noclock2", endedAfter({"See /mnt/session/outputs/a.pdf"}), 1800, never, noClock).ms <= 3 * 1800);
+}
+
+// The wait is over and the last request, what the run cost, is cut: the next look asks for that alone and does not begin a new
+// wait, which would hide a provider that does not answer from the clock that gives it up.
+static void test_a_cut_usage_read_starts_no_new_wait() {
+  for (const char* text : {"Done.", "See /mnt/session/outputs/a.pdf"}) {
+    FakeProviderDeps d;
+    auto pd = d.contract();
+    const std::string events = endedAfter({"tool:bash", text});
+    int cut = 0;
+    for (int i = 0; i < 24; ++i, d.now += 2300) {
+      d.http.script.clear();
+      d.http.idx = 0;
+      d.http.script.push_back({"", "/events", 200, events});
+      d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_empty_200.json")});
+      d.http.script.push_back({"", "/v1/sessions/", 0, ""});
+      agent::ResultEnvelope env{};
+      const FabricErr err = providers::antPoll(pd, "anthropic:sesn_cutusage", env);
+      if (cut) TEST_ASSERT_EQUAL_MESSAGE((int)FabricErr::Network, (int)err, text);
+      cut += err == FabricErr::Network;
+    }
+    TEST_ASSERT_TRUE(cut > 10);
+    d.http.script.clear();
+    d.http.idx = 0;
+    d.http.script.push_back({"", "/events", 200, events});
+    d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_empty_200.json")});
+    d.http.script.push_back(harness_test::antSessionUsage());
+    agent::ResultEnvelope env{};
+    TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, "anthropic:sesn_cutusage", env));
+    TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
+  }
+}
+
 // The wait is bounded: a named file that never lists finishes the job after
 // kAntOutputPolls extra polls (no artifact; the head's result has no file note).
 static void test_outputs_wait_is_bounded() {
@@ -938,6 +1056,9 @@ int main(int, char**) {
   RUN_TEST(test_outputs_listing_lag_keeps_the_job_running);
   RUN_TEST(test_outputs_wait_is_bounded);
   RUN_TEST(test_quick_polls_wait_as_long_for_a_file);
+  RUN_TEST(test_a_file_the_run_does_not_name_is_waited_for);
+  RUN_TEST(test_a_run_without_a_file_is_not_waited_for_long);
+  RUN_TEST(test_a_cut_usage_read_starts_no_new_wait);
   RUN_TEST(test_outputs_listing_failure_retries);
   RUN_TEST(test_summary_only_session_is_not_a_file);
   RUN_TEST(test_outputs_past_the_cap_are_named);

@@ -2517,6 +2517,11 @@ interrupt is not confirmed either, the session joins the stop list. An
 OpenAI background run that ends `incomplete` keeps the text it wrote, marked
 `[the agent stopped before it finished (<reason>): this is its partial answer]`;
 with no text it fails with that reason.
+An Anthropic managed agent's files are collected when it has ended, and its provider
+lists them a second or two after that. So an ended agent is asked again while its list
+is empty: for up to 20 seconds when one of its messages names a file under
+`/mnt/session/outputs/`, for 5 when none does but it used a tool that can write one (any
+but web search and page fetch); an agent that only searched or wrote is finished at once.
 An Anthropic managed agent that names its deliverable under
 `/mnt/session/outputs/` and has no file captured into the result ends with
 `[report left in the sandbox, not retrieved: <path> - this reply is the agent's
