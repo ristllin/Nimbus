@@ -182,6 +182,8 @@ struct Device {
   int restartPct = 0;             // chance (per mille) of a restart at each step
   uint32_t turnMinMs = 5000, turnMaxMs = 120000;
   uint32_t replyAfterMs = 0;      // the turn's work before its reply goes out (turnMinMs..turnMaxMs is what follows it)
+  std::vector<uint32_t> sendsAtMs;   // what the turn sends (ms from its start; the last one ends its answer); empty: one
+                                     // reply after replyAfterMs
   int dupNotices = 0, ceilingNotices = 0, poisonNotices = 0, failedReplies = 0;
   std::vector<int32_t> lastPage;   // uids of the page fetched last
   std::vector<std::pair<uint32_t, std::string>>* typingsOut = nullptr;   // the run's typing log
@@ -353,15 +355,24 @@ struct Device {
     for (int32_t id : t.uids)
       if (const Msg* m = w.byUid(id))
         if (m->turnPoison) throw Restart{BootKind::Crash};
-    if (replyAfterMs) work(replyAfterMs);
-    // The reply goes out inside the turn (lane RB-TS1), before its remaining writes.
-    ++w.answersSent;
-    if (w.answerEarly) rx.noteCurrentAnswered(bestEpoch());
+    sendReply();
     for (int32_t id : t.uids)
       if (const Msg* m = w.byUid(id))
         if (m->answerCrash) throw Restart{BootKind::Crash};
     work(turnMinMs + rng() % (turnMaxMs - turnMinMs + 1));
     maybeRestart();
+  }
+  // The reply goes out inside the turn (lane RB-TS1), before its remaining writes: one message after replyAfterMs, or
+  // a line before the turn and the parts of a long reply (sendsAtMs), each told to the receiver as the device does.
+  void sendReply() {
+    const std::vector<uint32_t> one{replyAfterMs};
+    uint32_t at = 0;
+    for (uint32_t s : sendsAtMs.empty() ? one : sendsAtMs) {
+      if (s > at) work(s - at);
+      at = s;
+      if (w.answerEarly) rx.noteCurrentAnswered(bestEpoch());
+    }
+    ++w.answersSent;
   }
   void typing(const std::string& chat) { typings.push_back({w.now, chat}); }
   void notice(const TgNotice& n) {
@@ -405,6 +416,7 @@ struct Run {
   int restartPct = 0;
   uint32_t turnMinMs = 5000, turnMaxMs = 120000;   // each turn's duration (uniform)
   uint32_t replyAfterMs = 0;                       // Device::replyAfterMs
+  std::vector<uint32_t> sendsAtMs;                 // Device::sendsAtMs
   int maxHeldRun = 0;
   std::set<int32_t> replayable;   // uids of pages in flight at a restart
   std::set<int32_t> poisoned;     // uids of pages the poison guard acked unprocessed
@@ -420,6 +432,7 @@ struct Run {
       d.turnMinMs = turnMinMs;
       d.turnMaxMs = turnMaxMs;
       d.replyAfterMs = replyAfterMs;
+      d.sendsAtMs = sendsAtMs;
       d.poisoned = &poisoned;
       try {
         int held = 0;
@@ -1020,6 +1033,34 @@ static void test_late_photo_is_the_next_turn_and_knows_the_answer() {
   }
 }
 
+// The answer is in the chat once its last message is: a photo sent between the parts of a
+// long reply, or after a device line that went out before the turn's reply, is told of the
+// answer it had not seen yet; one sent after the last message is not.
+static void test_the_answer_ends_with_its_last_message() {
+  struct Case {
+    const char* what;
+    std::vector<uint32_t> sends;
+    uint32_t photoAt;   // after the text's turn began
+    bool note;
+  };
+  const Case cases[] = {
+      {"between the parts of a reply", {10000, 11500, 14000}, 12000, true},
+      {"after a line before the turn", {0, 9000}, 5000, true},
+      {"after the last part", {10000, 11500, 14000}, 16000, false},
+      {"after the one message", {9000}, 12000, false},
+  };
+  for (const Case& c : cases) {
+    Run r(2600);
+    r.sendsAtMs = c.sends;
+    r.turnMinMs = r.turnMaxMs = 6000;
+    sendText(r.w, "77", "Just the Sunday roast", 30000);
+    r.w.send("77", Attachment::Kind::Photo, "", 30000 + nimbus::net::kSettleQuietTextMs + c.photoAt);
+    r.go(300000);
+    TEST_ASSERT_EQUAL_UINT_MESSAGE(2, r.turns.size(), c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(c.note, crossed(r.turns[1]), c.what);
+  }
+}
+
 // Photo then text: a text 2 s after the photo joins it (one turn, the photo first); a
 // text sent while the photo's turn runs is the next turn, with the note.
 static void test_photo_then_text() {
@@ -1289,6 +1330,7 @@ int main(int, char**) {
   RUN_TEST(test_text_then_photo_is_one_turn);
   RUN_TEST(test_text_then_a_later_album_is_two_whole_turns);
   RUN_TEST(test_late_photo_is_the_next_turn_and_knows_the_answer);
+  RUN_TEST(test_the_answer_ends_with_its_last_message);
   RUN_TEST(test_photo_then_text);
   RUN_TEST(test_a_text_between_an_albums_photos_does_not_split_it);
   RUN_TEST(test_text_alone_waits_only_the_window);

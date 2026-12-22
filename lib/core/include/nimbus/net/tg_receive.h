@@ -193,12 +193,14 @@ class TgReceiver {
   // soon as the turn queues it, before the turn's remaining writes). Its messages are
   // recorded as answered now, once, so a crash in that remaining work does not run the
   // turn again on the re-served page and send its answer a second time. Inside runTurn only.
+  // Called for every message the turn sends: the last one's time is when its chat had been
+  // answered (a line before the turn, or the first part of a long reply, is not the answer).
   void noteCurrentAnswered(uint32_t nowS) {
-    if (inTurn_ && !answeredEarly_ && current_ < batch_.turnCount()) {
-      rememberBucket(current_, nowS);
-      answeredEarly_ = true;
-      answeredS_ = nowS;
-    }
+    if (!inTurn_ || current_ >= batch_.turnCount()) return;
+    answeredS_ = nowS;
+    if (answeredEarly_) return;
+    rememberBucket(current_, nowS);
+    answeredEarly_ = true;
   }
   // An update of the page being run, by id (nullptr: not in it). Valid inside the Io
   // calls of a dispatched page (processMedia, runTurn): the words a photo's sender wrote
