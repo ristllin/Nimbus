@@ -514,8 +514,12 @@ void caseOpenAiPhotoCopy(ndtest::Ctx& c) {
   c.ok(files.seen.size() == 1 && files.seen[0] == "POST api.openai.com/v1/files Bearer k-openai", "one upload, at OpenAI");
   (void)h.host->clearCommand("yes");
   for (int i = 0; i < 4 && agent::providers::pendingUploadDeletes(); ++i) (void)h.host->idle(false);
-  c.ok(files.seen.size() == 2 && files.seen[1] == "DELETE api.openai.com/v1/files/file-z2pho2 Bearer k-openai",
-       "/clear deletes it there");
+  // The case before this one left the same chat a copy at Anthropic: that one is deleted there, this one at OpenAI.
+  std::vector<std::string> gone(files.seen.begin() + 1, files.seen.end());
+  std::sort(gone.begin(), gone.end());
+  c.ok(gone.size() == 2 && has(gone[0], "DELETE api.anthropic.com/v1/files/") &&
+           gone[1] == "DELETE api.openai.com/v1/files/file-z2pho2 Bearer k-openai",
+       "/clear deletes each copy at its own home");
   h.host.reset();
   nimbus::orch::dropTurnImages();
   ndtest::rmTree(dir);
