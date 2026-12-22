@@ -1631,9 +1631,9 @@ struct AgentLoop {
     return w;
   }
 };
-static uint32_t worstOf(int agents, bool quick, uint32_t dialMs) {
+static uint32_t worstOf(int agents, bool quick, uint32_t dialMs, uint32_t after = 60000) {
   uint32_t w = 0;
-  for (uint32_t from = 60000; from < 82000; from += 211) w = std::max(w, AgentLoop(agents, quick, dialMs).worst(from));
+  for (uint32_t from = after; from < after + 22000; from += 211) w = std::max(w, AgentLoop(agents, quick, dialMs).worst(from));
   return w;
 }
 
@@ -1649,6 +1649,33 @@ static void test_an_agents_end_is_noticed_within_seconds() {
   TEST_ASSERT_TRUE_MESSAGE(oneWhole <= 4500 && fourWhole <= 15000, said);
 }
 
+// After two minutes the questions come more slowly, whatever the number of agents, until a new one starts. The report runs
+// when the last one ends, and by then it is the only one to ask: that end, alone, is what a person waits for.
+static void test_after_two_minutes_the_questions_come_more_slowly() {
+  const uint32_t one = worstOf(1, true, 200, 300000), oneWhole = worstOf(1, true, 650, 300000), four = worstOf(4, true, 200, 300000);
+  AgentLoop l(4, true, 200);   // three end early, the last after ten minutes
+  l.endAt = {130000, 200000, 400000, 600000};
+  while (l.noticedAt.size() < 4) l.pass();
+  const uint32_t last = l.noticedAt.rbegin()->second - 600000;
+  char said[200];
+  std::snprintf(said, sizeof said, "after five minutes, ms at most: one agent %u (whole handshakes %u), four that end together %u; the last of four after ten minutes %u; %d requests in them",
+                (unsigned)one, (unsigned)oneWhole, (unsigned)four, (unsigned)last, l.r.adapter.pollCount);
+  TEST_MESSAGE(said);
+  TEST_ASSERT_TRUE_MESSAGE(one <= 7000 && oneWhole <= 8000 && last <= 7000, said);
+  TEST_ASSERT_TRUE_MESSAGE(l.r.adapter.pollCount <= 140, said);   // 240 at the first pace
+  // A new agent beside an old one: the first pace again.
+  AgentLoop n(1, true, 200);
+  n.until(400000);
+  const int before = n.r.adapter.pollCount;
+  n.until(460000);
+  TEST_ASSERT_TRUE(n.r.adapter.pollCount - before <= 11);
+  n.endAt.push_back(UINT32_MAX);
+  n.r.eng->enqueueSpawn(sp(), "chat1");
+  const int then = n.r.adapter.pollCount;
+  n.until(520000);
+  TEST_ASSERT_TRUE(n.r.adapter.pollCount - then >= 20);
+}
+
 // What it costs, and what it does not: five minutes of one agent, then ten minutes of nothing.
 static void test_quick_looks_write_nothing_and_stop_with_the_agent() {
   AgentLoop was(1, false, 650), now(1, true, 200);
@@ -1662,7 +1689,7 @@ static void test_quick_looks_write_nothing_and_stop_with_the_agent() {
     std::snprintf(said, sizeof said, "%s: five minutes of one agent: %d requests to its provider, %d to Telegram, %d log lines, %d ring events",
                   l->quick ? "now" : "before", looks, asks, lines, rings);
     TEST_MESSAGE(said);
-    TEST_ASSERT_TRUE(l->quick ? looks <= 140 && looks >= 90 : looks <= 20);
+    TEST_ASSERT_TRUE(l->quick ? looks <= 80 && looks >= 60 : looks <= 20);
     TEST_ASSERT_TRUE_MESSAGE(lines <= 21 && rings <= 21, said);   // once in 15 s, as before
     TEST_ASSERT_TRUE_MESSAGE(l->r.store.puts <= 25, said);        // the journal's flash slot too
     while (l->noticedAt.empty()) l->pass();
@@ -1675,7 +1702,7 @@ static void test_quick_looks_write_nothing_and_stop_with_the_agent() {
   }
 }
 
-// A provider that fails is asked as slowly as before, and the long poll is as long; once it answers, quickly again.
+// A provider that fails is asked as slowly as before, and the long poll is as long; once it answers, at the usual pace again.
 static void test_a_failing_provider_is_not_asked_quickly() {
   AgentLoop l(1, true, 200);
   l.until(20000);
@@ -1692,7 +1719,7 @@ static void test_a_failing_provider_is_not_asked_quickly() {
   while (l.r.adapter.pollCount == before) l.pass();
   const uint32_t back = l.r.plat.ms;
   while (l.r.adapter.pollCount < before + 4) l.pass();
-  TEST_ASSERT_TRUE(l.r.plat.ms - back < 10000);
+  TEST_ASSERT_TRUE(l.r.plat.ms - back < 21000);   // three questions at the later pace, not 30 s for one
 }
 
 // ---- spawn refused with a 429 (CUM-465 part 3) -------------------------------
@@ -3415,6 +3442,7 @@ int main(int, char**) {
   RUN_TEST(test_error_delivers_failure_and_holds_attn_window);
   RUN_TEST(test_transient_backoff_doubles_then_resets);
   RUN_TEST(test_an_agents_end_is_noticed_within_seconds);
+  RUN_TEST(test_after_two_minutes_the_questions_come_more_slowly);
   RUN_TEST(test_quick_looks_write_nothing_and_stop_with_the_agent);
   RUN_TEST(test_a_failing_provider_is_not_asked_quickly);
   RUN_TEST(test_a_refused_spawn_moves_to_the_next_provider);

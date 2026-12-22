@@ -307,8 +307,11 @@ class JobEngine {
     // Engine 2 on a device (lane E2-TLS1): after an answer that came, one running agent is asked again this soon (in
     // turn, one request a pump), so an end is noticed within seconds. 0: after pollIntervalMs. An answer that says what
     // the last one said changes nothing and writes nothing but once a pollIntervalMs; a provider that fails is asked at
-    // twice pollIntervalMs, then more slowly, as before.
+    // twice pollIntervalMs, then more slowly, as before. Once the newest agent has run for lookSoonMs the gap is
+    // lookLaterMs: who has waited that long does not notice a few seconds, and a long research run is not asked for all day.
     uint32_t lookGapMs         = 0;
+    uint32_t lookLaterMs       = 5000;
+    uint32_t lookSoonMs        = 120000;
   };
 
   // Synthesis clock + reap grace (byte-moved constants).
@@ -751,7 +754,11 @@ class JobEngine {
   int      rrIndex_ = 0;                 // round-robin poll cursor
   uint32_t nextPollAt_ = 0;              // global poll gate
   uint32_t pollBackoffMs_;               // lookGap() baseline
-  uint32_t lookGap() const { return t_.lookGapMs ? t_.lookGapMs : t_.pollIntervalMs; }
+  uint32_t newestMs_ = 0;                // when the newest agent was started (this boot: or the boot itself)
+  uint32_t lookGap() const {
+    if (!t_.lookGapMs) return t_.pollIntervalMs;
+    return nowMs() - newestMs_ < t_.lookSoonMs ? t_.lookGapMs : t_.lookLaterMs;
+  }
   bool nothingNew(const nimbus::orch::JobRecord& rec);
 
   // Stuck-job watchdog (RAM only - JobRecord is an NVS-persisted POD whose

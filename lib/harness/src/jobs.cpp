@@ -179,7 +179,7 @@ static std::string spawnRefusal(FabricErr err, const std::string& provider, Rate
 // ---- JobEngine --------------------------------------------------------------
 
 JobEngine::JobEngine(Deps d, Tuning t)
-    : d_(std::move(d)), t_(t), pollBackoffMs_(lookGap()) {
+    : d_(std::move(d)), t_(t), pollBackoffMs_(0) {
   envSlot_.resize(1);   // the PSRAM-backed poll envelope slot
   // Reserve the (small, bounded) queues up front so enqueue never allocates on
   // the device - the replacement for the old malloc-while-pending tactic.
@@ -187,6 +187,8 @@ JobEngine::JobEngine(Deps d, Tuning t)
   fresh_.reserve(orch::kAgentMaxJobs);
   ledger_.reserve(kLedgerMax);
   nextPollAt_ = nowMs();   // was begin(): g_nextPollAt = millis()
+  newestMs_ = nowMs();
+  pollBackoffMs_ = lookGap();
 }
 
 void JobEngine::deliver(const std::string& chatId, const std::string& text) {
@@ -1700,6 +1702,7 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
   rec.state        = orch::JobState::Queued;
   rec.resultSeen   = false;
   rec.dispatchedAt = nowMs();
+  newestMs_ = rec.dispatchedAt;
   // A record the store refused (a full file system) is still held in RAM, so the job is
   // polled this run and only a restart loses it: the ledger and the owner say so.
   const bool durable = !d_.journal || d_.journal->write(rec);
