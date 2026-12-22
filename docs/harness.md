@@ -1038,7 +1038,9 @@ assistant, a receipt and every later turn hold the neutral words only (lane E2-S
   Providers row, a search in memories the reason for the keyword match, a voice note or a web search the service's
   refusal (a text over the limit or a busy network is said in every chat).
 - **A helper:** `JobEngine::accountWhy`. The reason reads "unknown error"; beside it, for the assistant alone, that it is
-  not to be started again unasked. That it may have run is said in every chat.
+  not to be started again unasked. That is what a refused start reads unless its place says that everybody may know
+  (`Refusal::Anyone`: no task, a full queue, the run's caps, the owner's connector). That it may have run is said in
+  every chat.
 - **A photo's "not read" note:** `vision::notReadWords`, by the typed cause.
 - **A status line:** the neutral line (`plain::accountWords`) or the member's sentence, always `(ref A08)`.
 
@@ -1150,7 +1152,8 @@ device binds it in `src/agent/schedule_device.cpp`, nimbusd in `hosted_loops.h`
   reminder sent as text and a stop line are also kept as one history row of their chat (`OwnerSink::shown`,
   tag `fire:<note id>`): the web page draws history rows only, so without it nobody saw them there. The row is
   written after the send and before the append, and again only if a restart came before it (found by its
-  id). The assistant never reads it: his transcript has the routine note, and the row is no notice, is not
+  id). In a chat whose replies the outbound screen judges, a note finished in a later pass gets no row: whether the
+  screen let it through is no longer known, and a row never says that a withheld text was delivered. The assistant never reads it: his transcript has the routine note, and the row is no notice, is not
   imported and is left out of a sub-agent's brief.
 - **A routine's fire** runs through `runRoutine` with its definition from both files and its state
   at `/mem/routines/<id>.state` (temp and rename; a cut leaves the old file or a whole temp). A fire
