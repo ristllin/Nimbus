@@ -2231,6 +2231,81 @@ static void test_adopt_keeps_the_turn_copy_of_another_rendition() {
   TEST_ASSERT_EQUAL_INT(0, card.violations);
 }
 
+// Lane E2-LAT3, the new engine: the turn keeps the item in the chat's own store and the archive is told where. Nothing is
+// written then (the reply waits for nothing); the next step copies the very file from there and Telegram is not asked.
+static void test_a_held_copy_is_archived_after_the_turn() {
+  Card card;
+  Archive a(card);
+  TgSource src;
+  src.files["P"] = fakes::bytes(82000, 9);
+  const std::string p = page({update(31, "9", kOct18, "\"photo\":[{\"file_id\":\"P\",\"width\":800,\"height\":600}]")});
+  a.captureInboundPage(p.data(), p.size(), {kOct18, 0});
+  card.mkdirs("/mem/blobs");
+  card.files["/mem/blobs/ab.jpg"] = src.files["P"];
+  const auto before = card.files;
+  a.holdCopy("9", 31, kOct18, "P", "/mem/blobs/ab.jpg");
+  a.holdCopy("9", 32, kOct18, "P", "/mem/blobs/ab.jpg");   // no such item: nothing
+  TEST_ASSERT_TRUE_MESSAGE(before == card.files, "written before the reply");
+  drain(a, src);
+  TEST_ASSERT_EQUAL_INT(0, src.opens);
+  TEST_ASSERT_EQUAL_UINT32(0, a.pending());
+  TEST_ASSERT_EQUAL_UINT32(1, a.stats().mediaOk);
+  TEST_ASSERT_TRUE(card.files["/mem/tg/9/2026-10-18/31.jpg"] == src.files["P"]);
+  TEST_ASSERT_TRUE(card.files["/mem/blobs/ab.jpg"] == src.files["P"]);   // the chat's own stays
+  TEST_ASSERT_EQUAL_STRING("ok", parseLine(card.lines(idx("9", "2026-10-18")).back())["st"] | "");
+  TEST_ASSERT_EQUAL_INT(0, card.violations);
+}
+
+// The held copy is gone, or the card refuses the write: Telegram has it. A restart before the copy: the same.
+static void test_without_the_held_copy_telegram_is_asked() {
+  for (const char* how : {"gone", "refused", "restart"}) {
+    Card card;
+    Archive a(card);
+    TgSource src;
+    src.files["P"] = fakes::bytes(82000, 9);
+    const std::string p = page({update(31, "9", kOct18, "\"photo\":[{\"file_id\":\"P\",\"width\":800,\"height\":600}]")});
+    a.captureInboundPage(p.data(), p.size(), {kOct18, 0});
+    card.mkdirs("/mem/blobs");
+    if (how[0] != 'g') card.files["/mem/blobs/ab.jpg"] = src.files["P"];
+    a.holdCopy("9", 31, kOct18, "P", "/mem/blobs/ab.jpg");
+    if (std::string(how) == "refused") card.failRenameOnce = true;
+    Archive b(card);
+    if (std::string(how) == "restart") TEST_ASSERT_EQUAL_INT(1, b.resumePending());
+    Archive& left = b.pending() ? b : a;
+    drain(left, src);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, src.opens, how);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, left.pending(), how);
+    TEST_ASSERT_TRUE_MESSAGE(card.files["/mem/tg/9/2026-10-18/31.jpg"] == src.files["P"], how);
+    TEST_ASSERT_FALSE_MESSAGE(card.files.count("/mem/tg/9/2026-10-18/31.jpg.part"), how);
+  }
+}
+
+// The turn read a smaller size than the archive keeps: the full size is fetched, and the turn's is written beside it only
+// when that fails, until it comes.
+static void test_a_held_smaller_size_is_kept_only_when_the_full_one_fails() {
+  for (int fails : {0, 1, 99}) {
+    Card card;
+    Archive a(card);
+    TgSource src;
+    src.files["big"] = fakes::bytes(170000, 3);
+    src.failOpens = fails;
+    const std::string p = page({update(41, "9", kOct18,
+        "\"photo\":[{\"file_id\":\"mid\",\"width\":800,\"height\":600},{\"file_id\":\"big\",\"width\":1280,\"height\":960}]")});
+    a.captureInboundPage(p.data(), p.size(), {kOct18, 0});
+    card.mkdirs("/mem/blobs");
+    card.files["/mem/blobs/cd.jpg"] = fakes::bytes(82000, 4);
+    a.holdCopy("9", 41, kOct18, "mid", "/mem/blobs/cd.jpg");
+    drain(a, src);
+    const std::string dir = "/mem/tg/9/2026-10-18/";
+    TEST_ASSERT_EQUAL_UINT32(fails ? 1 : 0, a.stats().turnCopies);
+    TEST_ASSERT_EQUAL(fails < 99, card.files.count(dir + "41.jpg") == 1);
+    TEST_ASSERT_EQUAL(fails == 99, card.files.count(dir + "41.turn.jpg") == 1);
+    if (fails < 99) TEST_ASSERT_TRUE(card.files[dir + "41.jpg"] == src.files["big"]);
+    TEST_ASSERT_EQUAL_UINT32(0, a.pending());
+    TEST_ASSERT_EQUAL_INT(0, card.violations);
+  }
+}
+
 // A job whose file is already on the card (it landed, and a restart lost its status
 // line) ends with an "ok" line, so its row never stays "pending" over a file that is
 // there; nothing is downloaded.
@@ -2429,6 +2504,9 @@ int main(int, char**) {
   RUN_TEST(test_seen_ring_overflow_still_dedupes);
   RUN_TEST(test_adopt_shares_the_turn_paths_download);
   RUN_TEST(test_adopt_keeps_the_turn_copy_of_another_rendition);
+  RUN_TEST(test_a_held_copy_is_archived_after_the_turn);
+  RUN_TEST(test_without_the_held_copy_telegram_is_asked);
+  RUN_TEST(test_a_held_smaller_size_is_kept_only_when_the_full_one_fails);
   RUN_TEST(test_incomplete_is_retried_within_its_tries);
   RUN_TEST(test_a_file_already_on_the_card_ends_its_job_with_a_status_line);
   RUN_TEST(test_media_status_fold_property);

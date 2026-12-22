@@ -715,21 +715,22 @@ is recognized without reading the card at all.
 /mem/tg/<chat>/<yyyy-mm-dd>/index.jsonl         one line per item, plus media status lines
 ```
 
-**The assistant's copy is kept at once.** When a turn downloads a photo, document or
-voice note, the archive keeps that download the moment it exists. If it is the same
-file the archive wants, it becomes the media file and nothing is downloaded twice.
-If it is another size (a turn reads Telegram's 800 px photo, the archive keeps the
-largest), it is kept as `<update_id>.turn.<ext>` with its own status line, so the
-item is on the card at turn time, and the full-size file is still downloaded later,
-with its own status line; once it lands, the smaller copy is removed.
+**No file is downloaded twice.** A photo, document or voice note a turn read is on the
+card already, in the chat's own store (`/mem/blobs`). After the reply the archive copies
+it from there; its line reads `pending` until then. If the archive keeps another size (a
+turn reads Telegram's 800 px photo, the archive the largest), it downloads that one after
+the reply. Only when that download fails is the turn's size kept beside it, as
+`<update_id>.turn.<ext>` with its own status line; once the full size lands, the smaller
+copy is removed.
 
 The outbound sequence continues from the names already in the day folder, so a
 restart or a clock jump never reuses one.
 
 **RAM and the radio.** A download never holds a file in RAM: it is written to the card
 in 8 KB slices from one PSRAM buffer, as `<name>.part`, renamed when complete. It runs
-on the Telegram task with the single TLS session (after replies have gone out), for at
-most 8 s per poll cycle, and resumes from the bytes already on the card. A local turn
+on the Telegram task over the poll's own connection (after replies have gone out), one
+file and at most 3 s per poll cycle, and resumes from the bytes already on the card.
+Between two of them Telegram is asked for new messages. A local turn
 or a factory reset cuts a transfer short; it resumes later. A card write or rename
 error leaves the `.part` file and an `incomplete` line, and the download is tried again
 from the `.part` on a later cycle; a network error is retried the same way. Each file

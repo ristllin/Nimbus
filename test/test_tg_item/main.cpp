@@ -205,6 +205,31 @@ static void test_a_block_reads_as_a_file_does() {
   TEST_ASSERT_EQUAL_INT(0, none.read(&b, 1));
 }
 
+// A block goes to a file whole, in slices of 16 KB; a file that takes less ends it, and the figure says so.
+static void test_a_block_is_written_in_slices() {
+  for (size_t size : {size_t(1), size_t(16384), size_t(16385), size_t(82000)}) {
+    const std::string item = fakes::bytes(size, 12);
+    std::string file;
+    int writes = 0;
+    auto put = [&](const uint8_t* d, size_t n) {
+      ++writes;
+      file.append(reinterpret_cast<const char*>(d), n);
+      return n;
+    };
+    TEST_ASSERT_EQUAL_size_t(size, nimbus::net::putItem(reinterpret_cast<const uint8_t*>(item.data()), size, put));
+    TEST_ASSERT_TRUE(file == item);
+    TEST_ASSERT_EQUAL_INT((int)((size + 16383) / 16384), writes);
+  }
+  size_t room = 20000;   // a card that fills up
+  auto put = [&](const uint8_t*, size_t n) {
+    const size_t took = std::min(n, room);
+    room -= took;
+    return took;
+  };
+  const std::string item = fakes::bytes(60000, 13);
+  TEST_ASSERT_EQUAL_size_t(20000, nimbus::net::putItem(reinterpret_cast<const uint8_t*>(item.data()), item.size(), put));
+}
+
 // The device's half: a photo, a file and a voice note come through StagedItem, which on the new engine knows no file at
 // all; what keeps, hashes, shows or sends the item reads it through ItemBytes.
 static void test_the_device_takes_the_block() {
@@ -229,6 +254,7 @@ int main(int, char**) {
   RUN_TEST(test_a_download_is_whole_or_nothing);
   RUN_TEST(test_too_large_and_no_block_keep_nothing);
   RUN_TEST(test_a_block_reads_as_a_file_does);
+  RUN_TEST(test_a_block_is_written_in_slices);
   RUN_TEST(test_the_device_takes_the_block);
   return UNITY_END();
 }

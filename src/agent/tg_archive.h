@@ -57,6 +57,9 @@ bool onRestored(const nimbus::tgarc::Restored& r);
 // adoptInbound: the turn path holds this update's file; when the archive is still
 // waiting to fetch it, it keeps that download at once: as the file itself when it is the same rendition, else as the item's turn copy (the full-size
 // file is still fetched later).
+// copyLater (lane E2-LAT3, the new engine): the same without a write before the reply: the
+// turn keeps the item at `path` on the card, and the archive copies it from there on a later
+// tick (Archive::holdCopy).
 struct InboundRef {
   const char* chat;     // the chat id
   int32_t     updateId;
@@ -66,6 +69,7 @@ struct InboundRef {
 bool takeFromArchive(const InboundRef& in, const char* lfsPath, size_t cap, size_t& total);
 nimbus::net::ItemGot fetchItem(const InboundRef& in, const String& token, size_t cap, nimbus::net::TgItem& out);
 void adoptInbound(const InboundRef& in, const ItemBytes& item);
+void copyLater(const InboundRef& in, const std::string& path);
 
 // For the restore upload (web task): whether the hand-over queue can take one more
 // index line (when not, the upload answers 429 and the tool retries), and whether an

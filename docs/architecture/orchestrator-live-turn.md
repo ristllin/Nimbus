@@ -280,9 +280,9 @@ is `src/agent/telegram.cpp`). One cycle:
    rolling hour, 12 of them reserved for the owner's chat, so the other allowed chats
    stop at 48; commands do not count) a turn is skipped, with one owner notice per
    trip. Otherwise every photo of the turn (its 800 px size) is taken from memory, or
-   fetched now over the poll socket when it is not there yet, hashed, handed to the archive
-   (which fetches its own largest size after the turn, one file a cycle, over the same
-   socket) and stored, in album order, with a typing indicator only while that socket is
+   fetched now over the poll socket when it is not there yet, hashed and stored, in album
+   order (the archive copies it after the turn, or fetches its own larger size then, one
+   file a cycle, over the same socket), with a typing indicator only while that socket is
    open and 4 s or more after the last; then the turn runs with every
    item of its bucket (`MessageBatcher::render`, the one label
    `nimbus/orch/media_label.h`). A failed item is part of the turn, never a separate

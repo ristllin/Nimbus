@@ -684,16 +684,9 @@ bool saveStream(const std::string& project, const std::string& name, const ItemB
   fs.remove(kPartPath);
   File dstf = fs.open(kPartPath, FILE_WRITE);
   if (!dstf) { err = "SD open failed"; return false; }
-  uint8_t buf[512];
-  size_t written = 0;
-  bool ok = true;
-  int n;
-  while ((n = src.read(buf, sizeof(buf))) > 0) {
-    if ((int)dstf.write(buf, n) != n) { ok = false; break; }
-    written += n;
-  }
+  const size_t written = writeItem(src, dstf);
   dstf.close();
-  if (!ok || written != total) { fs.remove(kPartPath); err = "SD short write"; return false; }
+  if (written != total) { fs.remove(kPartPath); err = "SD short write"; return false; }
   nimbus::orch::FileEntry e;
   e.owner = ownerNs;
   e.project = project; e.name = name;

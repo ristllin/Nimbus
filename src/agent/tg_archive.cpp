@@ -941,6 +941,12 @@ nimbus::net::ItemGot fetchItem(const InboundRef& in, const String& token, size_t
 }
 #endif
 
+void copyLater(const InboundRef& in, const std::string& path) {
+  if (!in.chat || !in.fileId || !available() || !arc::isTelegramChat(in.chat)) return;
+  ensure();
+  g_arc->holdCopy(in.chat, in.updateId, in.date, in.fileId, path);
+}
+
 void adoptInbound(const InboundRef& in, const ItemBytes& item) {
   if (!in.chat || !in.fileId || !available() || !arc::isTelegramChat(in.chat)) return;
   ensure();

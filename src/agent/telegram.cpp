@@ -2058,12 +2058,13 @@ static void transcribeStaged(const InboundFile& in, const String& ctx, nimbus::o
 // Steps 3-5 once the file is staged: the label's ref (the content hash), the archive's
 // copy (one download), then the photo to the head as an image (R1), else its
 // transcription or the typed reason it has none; a document keeps its name.
+static void archiveNow(const MediaSlot& m, const agent::ItemBytes& item);
 __attribute__((noinline)) static void describeStaged(const InboundFile& in, size_t turn, size_t k, size_t n, nimbus::orch::MediaLabel& label,
                            agent::vision::ReadFail& fail) {
   const MediaSlot& m = in.slot;
   label.ref = in.hash;
   fail = agent::vision::ReadFail::None;
-  agent::tgarchive::adoptInbound({m.chatId, m.updateId, m.date, m.fileId}, in.item.bytes());
+  archiveNow(m, in.item.bytes());
   if (!in.image) {
     if (nimbus::orch::isHeic(m.mime)) {   // no provider reads HEIC: the sender can resend it
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -2154,9 +2155,28 @@ static void afterFetch(const MediaSlot& m, bool photo) {
 #endif
 }
 
+// The archive's copy of an item. The earlier engine's: from its staging file, before the turn. The new one's: after the
+// reply, from the chat's own copy (`hash` names it in /mem/blobs), so a photo is written to the card once less before it.
+static void archiveNow(const MediaSlot& m, const agent::ItemBytes& item) {
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
+  agent::tgarchive::adoptInbound({m.chatId, m.updateId, m.date, m.fileId}, item);
+#else
+  (void)m, (void)item;
+#endif
+}
+static void archiveLater(const MediaSlot& m, const std::string& hash, const char* ext) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (!hash.empty())
+    agent::tgarchive::copyLater({m.chatId, m.updateId, m.date, m.fileId}, nimbus::orch::blobPath("/mem/blobs", hash, ext));
+#else
+  (void)m, (void)hash, (void)ext;
+#endif
+}
+
 static bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string& seg) {
   const MediaSlot& m = g_slots[slot];
   const bool photo = m.kind == (uint8_t)nimbus::tg::Attachment::Kind::Photo;
+  const char* const ext = photo ? "jpg" : "bin";
   nimbus::orch::MediaLabel label;
   label.kind = photo ? nimbus::orch::MediaKind::Image : nimbus::orch::MediaKind::File;
   label.k = (int)k + 1;
@@ -2195,9 +2215,10 @@ static bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string&
 #endif
   g_slots[slot].media.kept = agent::memory::captureMediaFile(
       m.chatId, "user", photo ? nimbus::orch::MsgKind::Image : nimbus::orch::MsgKind::File,
-      String(row.c_str()), item.bytes(), photo ? "jpg" : "bin", m.date);
+      String(row.c_str()), item.bytes(), ext, m.date);
+  if (g_slots[slot].media.kept) archiveLater(m, contentHash, ext);
   if (g_slots[slot].media.kept && image)
-    queueReread(m, label, fail, visionContext(turn, k, n), item.size(), photo ? "jpg" : "bin");
+    queueReread(m, label, fail, visionContext(turn, k, n), item.size(), ext);
   // The full store as a fact the owner already has, in this turn's text only (the
   // stored row and the history keep the label): the head answers the photo instead
   // of explaining the store again.
@@ -2250,7 +2271,7 @@ static bool processVoice(int slot, std::string& transcript) {
   }
   alogf("telegram: voice downloaded %u bytes", (unsigned)note.size());
   downloading.end();
-  agent::tgarchive::adoptInbound({v.chatId, v.updateId, v.date, v.fileId}, note.bytes());
+  archiveNow(v, note.bytes());
   closePollSocket();   // the speech provider is dialed next
   String text = g_stt(note.bytes(), "audio/ogg");
   if (text.length() == 0) {           // one retry: STT flakes are usually a transient
@@ -2271,6 +2292,7 @@ static bool processVoice(int slot, std::string& transcript) {
   agent::memory::captureMediaFile(v.chatId, "user", nimbus::orch::MsgKind::Audio,
                                   histV2 ? String() : text, note.bytes(), "ogg", v.date, &ref);
   copyField(s_voiceRef, sizeof s_voiceRef, ref);
+  archiveLater(v, ref, "ogg");
   if (text.length() == 0) {
     sendNowRecorded(v.chatId, "Couldn't make out that voice message. Send it again, or type it instead.");
     return false;

@@ -20,7 +20,7 @@ struct ItemBytes {
 // Reads it from the start. The block or the file must outlive the reader.
 class ItemReader {
  public:
-  explicit ItemReader(const ItemBytes& b) : mem_(b.data, b.len), len_(b.len), ok_(b.data != nullptr) {
+  explicit ItemReader(const ItemBytes& b) : mem_(b.data, b.len), data_(b.data), len_(b.len), ok_(b.data != nullptr) {
     if (ok_ || !b.path || !b.path[0]) return;
     f_ = LittleFS.open(b.path, FILE_READ);
     ok_ = static_cast<bool>(f_);
@@ -31,13 +31,25 @@ class ItemReader {
   }
   explicit operator bool() const { return ok_; }
   size_t size() const { return len_; }
+  const uint8_t* data() const { return data_; }   // null: a file
   int read(uint8_t* out, size_t cap) { return f_ ? (int)f_.read(out, cap) : mem_.read(out, cap); }
 
  private:
   nimbus::net::BytesReader mem_;
+  const uint8_t* data_;
   File   f_;
   size_t len_;
   bool   ok_;
 };
+
+// The item `src` was made for, not read yet, into `dst`; the bytes that landed. A staging file goes through a small buffer.
+inline size_t writeItem(ItemReader& src, File& dst) {
+  if (src.data()) return nimbus::net::putItem(src.data(), src.size(), [&](const uint8_t* d, size_t n) { return dst.write(d, n); });
+  size_t at = 0;
+  uint8_t buf[512];
+  for (int n; (n = src.read(buf, sizeof buf)) > 0; at += (size_t)n)
+    if ((int)dst.write(buf, n) != n) break;
+  return at;
+}
 
 }  // namespace agent

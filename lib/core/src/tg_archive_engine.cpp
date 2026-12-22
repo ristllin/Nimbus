@@ -482,6 +482,38 @@ bool Archive::enqueue(const Job& j) {
 
 // ---- one download, shared with the turn path -------------------------------------
 
+Job* Archive::jobOf(const std::string& chat, int64_t updateId, int64_t date) {
+  const std::string day = dayFromEpoch(date), base = inBase(updateId);
+  for (Job& j : jobs_)
+    if (j.chat == chat && j.day == day && j.base == base) return &j;
+  return nullptr;
+}
+
+void Archive::holdCopy(const std::string& chat, int64_t updateId, int64_t date, const std::string& fileId,
+                       const std::string& path) {
+  Job* j = jobOf(chat, updateId, date);
+  if (!j) return;
+  j->held = path;
+  j->heldId = fileId;
+}
+
+// The job's file out of the turn's own one; false: the turn holds none of it, or the card refused, and Telegram is asked.
+bool Archive::fromHeldCopy(Job& j) {
+  if (j.held.empty() || j.heldId != j.fileId) return false;
+  const std::string file = itemPath(j.chat, j.day, jobName(j)), part = file + ".part";
+  uint64_t bytes = 0;
+  const bool ok = copyIn(fs_.openRead(j.held).get(), part, bytes) && bytes && fs_.rename(part, file);
+  j.held.clear();
+  if (!ok) {
+    fs_.remove(part);
+    return false;
+  }
+  const Job done = j;
+  jobs_.pop_front();
+  finishJob(done, "ok", stats_.mediaOk, bytes, "");
+  return true;
+}
+
 Adopted Archive::adoptMedia(const std::string& chat, int64_t updateId, int64_t date, const std::string& fileId,
                             Reader* src) {
   if (!validChatDir(chat) || fileId.empty()) return Adopted::No;
@@ -705,6 +737,8 @@ void Archive::finishJob(const Job& j, const char* st, uint32_t& counter, uint64_
 Step Archive::retryOrFail(const std::string& err, bool permanent) {
   Job j = jobs_.front();
   jobs_.pop_front();
+  if (!j.held.empty()) keepTurnCopy(j, fs_.openRead(j.held).get());   // the size the turn read, until the full one comes
+  j.held.clear();
   if (permanent || ++j.tries >= kMaxTries) {
     finishJob(j, "failed", stats_.mediaFailed, 0, err.empty() ? "download failed" : err);
     return Step::Failed;
@@ -770,6 +804,7 @@ Step Archive::runFront(Source& src, const Pump& p) {
     finishJob(done, "ok", stats_.mediaOk, size > 0 ? (uint64_t)size : 0, "");
     return Step::Done;
   }
+  if (fromHeldCopy(j)) return Step::Done;
   const int64_t have = fs_.size(part);
   const uint64_t resumeAt = (have > 0 && !j.noResume) ? (uint64_t)have : 0;
   const OpenResult o = src.open(j.fileId, resumeAt);

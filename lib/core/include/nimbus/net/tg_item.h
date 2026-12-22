@@ -52,6 +52,15 @@ class BytesReader : public tgarc::Reader {
   size_t         left_;
 };
 
+// A block into a file, `put` being the file's write: in slices, for which the card takes one command each where a small
+// buffer costs it one for every 4 KB. The bytes that landed.
+template <class Put>
+size_t putItem(const uint8_t* data, size_t len, Put put) {
+  size_t at = 0;
+  for (size_t n = 1; n && at < len; at += n) n = put(data + at, std::min(kItemSlice, len - at));
+  return at;
+}
+
 // `r` (a Reader or a Source) into one block of `size` bytes. All of them, or nothing kept. With `exact` false `size` is
 // only the most there may be, and what came is the item.
 template <class R>

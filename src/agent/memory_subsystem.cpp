@@ -3266,8 +3266,7 @@ bool captureMediaFile(const char* sessionId, const char* role, nimbus::orch::Msg
     std::string tmp = path + ".part";
     File dst = g_fs->open(tmp.c_str(), FILE_WRITE);
     if (!src || !dst) { if (dst) dst.close(); alog("memory: media blob open failed"); return false; }
-    bool ok = true;
-    while ((n = src.read(buf, sizeof(buf))) > 0) { if ((int)dst.write(buf, n) != n) { ok = false; break; } }
+    const bool ok = writeItem(src, dst) == total;
     dst.close();
     if (!ok) { g_fs->remove(tmp.c_str()); alog("memory: media blob copy failed"); return false; }
     g_fs->remove(path.c_str());
