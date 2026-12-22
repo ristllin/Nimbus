@@ -1,0 +1,11 @@
+{
+  "lane": "E2-TLS1",
+  "allowance_bytes": 2304,
+  "envs": {
+    "test-cyd-e2": 4352,
+    "test-e2": 4352,
+    "esp32s3-cyd-e1": 64
+  },
+  "static_dram_bytes": 72,
+  "why": "Lane E2-TLS1 (after v6.2.0): a TLS dial goes on from the last session with its host instead of a whole handshake (src/sys/tls_resume.cpp, nimbus/net/tls_sessions.h). The lane's allowance is 3,000 B. Measured in one worktree against 85cd74755: esp32s3-cyd-e2 6,086,800 B to 6,088,976 B, +2,176 B; test-cyd-e2 +4,208 B over the recorded baseline (the console's TLSRESUME with its count and its line for each handshake); esp32s3-cyd-e1 +48 B over the recorded baseline (an embedding's connect names two overloads). Static DRAM: 13 B of names (the table's pointer, the era, the ground, the flag), +32 B in esp32s3-cyd-e2 with alignment, +72 B in test-cyd-e2 with the counters. The table itself is 5,032 B of PSRAM."
+}

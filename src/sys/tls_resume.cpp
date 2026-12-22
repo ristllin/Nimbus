@@ -20,9 +20,6 @@
 #include "nimbus/net/tls_sessions.h"
 #include "psram_static.h"
 #include "tls_resume.h"
-#ifdef NIMBUS_TEST
-#include "agent_log.h"
-#endif
 
 #if !defined(MBEDTLS_SSL_SESSION_TICKETS) || !defined(MBEDTLS_SSL_KEEP_PEER_CERTIFICATE) || \
     !defined(MBEDTLS_SSL_PROTO_TLS1_2) || defined(MBEDTLS_SSL_PROTO_TLS1_3)
@@ -146,8 +143,9 @@ void noteEnd(mbedtls_ssl_context* ssl, bool ok) {
   const bool shorter = ok && !ssl->session->peer_cert, refused = ok && !shorter && (began & 1u);
   for (Tally* t : {ok ? (shorter ? &s_short : &s_whole) : &s_failed, refused ? &s_refused : nullptr})
     if (t) t->n++, t->ms += ms;
-  alogif("tls: %s:%u %s %lu ms", ssl->hostname ? ssl->hostname : "?", (unsigned)portOf(ssl),
-         !ok ? "failed" : shorter ? "short" : refused ? "whole, session refused" : "whole", (unsigned long)ms);
+  // Straight to the console: the log's own way (a file on the card) is deeper than a handshake on this task's stack.
+  Serial.printf("tls: %s:%u %s %lu ms\n", ssl->hostname ? ssl->hostname : "?", (unsigned)portOf(ssl),
+                !ok ? "failed" : shorter ? "short" : refused ? "whole, session refused" : "whole", (unsigned long)ms);
 }
 #else
 void noteStart(mbedtls_ssl_context*) {}
