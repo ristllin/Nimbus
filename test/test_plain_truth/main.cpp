@@ -384,6 +384,42 @@ void test_no_reply_waits_for_its_check() {
     }
 }
 
+// A cut answer, or a guard's last round, that still held a write call: the call never ran, so it is no write that failed.
+// The person reads why the answer stops and how to go on, whatever the check says and also on a head it cannot ask; a
+// write that did run and fail before still earns its receipt.
+void test_a_call_that_never_ran_is_no_failed_write() {
+  for (const bool cut : {true, false})
+    for (const char* text : {"I am writing the list to notes/a.md now.", ""})
+      for (const bool probe : {true, false}) {
+        Rig r;
+        r.probe.answers = {truth::Verdict::Yes};
+        if (!probe) r.mode = plain::TruthMode::ReceiptOnly;
+        r.b.world.files["notes/a.md"] = "alpha";
+        r.b.model.respondWith([cut, text](const sp::Recorded& q, size_t) {
+          if (!cut && q.view.toolChoice != "none")
+            return sp::call("read_file", "{\"path\":\"notes/a.md\",\"offset\":" + std::to_string(q.step) + "}");
+          sp::Step s = sp::call("write_file", R"({"path":"notes/a.md","text":"the long list"})");
+          s.text = text;
+          if (cut) s.finish = sp::Finish::MaxTokens;
+          return s;
+        });
+        plain::TurnOutcome out;
+        (void)r.b.owner("write a long list to notes/a.md", out);
+        const std::string what = std::string(cut ? "cut" : "last round") + (*text ? "" : ", no text") + (probe ? "" : ", no probe");
+        TEST_ASSERT_TRUE_MESSAGE(contains(out.statusText, "Reply \"continue\" for the rest"), (what + ": " + out.statusText).c_str());
+        TEST_ASSERT_FALSE_MESSAGE(contains(out.statusText, "did not go through"), what.c_str());
+        TEST_ASSERT_EQUAL_STRING_MESSAGE("alpha", r.b.world.files["notes/a.md"].c_str(), what.c_str());
+        for (const std::string& asked : r.probe.users) TEST_ASSERT_FALSE_MESSAGE(contains(asked, "not run"), what.c_str());
+      }
+  Rig r;   // the counter: this write ran and failed, then the answer was cut
+  r.mode = plain::TruthMode::ReceiptOnly;
+  r.b.model.push(sp::call("append_file", R"({"path":"notes/a.md","text":"eggs"})"));
+  r.b.model.respondWith([](const sp::Recorded&, size_t) { return sp::cut("Added eggs and"); });
+  plain::TurnOutcome out;
+  (void)r.b.owner("add eggs", out);
+  TEST_ASSERT_TRUE_MESSAGE(contains(out.statusText, "did not go through"), out.statusText.c_str());
+}
+
 // The power goes while the check is out (Telegram then serves the message again): the reply was delivered once and
 // stays so, the boot closes the turn with no request, and the next turn has it in its conversation.
 void test_a_cut_inside_the_check_never_sends_the_reply_twice() {
@@ -753,6 +789,7 @@ int main(int, char**) {
   RUN_TEST(test_every_effect_tool_has_a_receipt_kind);
   RUN_TEST(test_a_flagged_reply_is_followed_by_its_line);
   RUN_TEST(test_no_reply_waits_for_its_check);
+  RUN_TEST(test_a_call_that_never_ran_is_no_failed_write);
   RUN_TEST(test_a_cut_inside_the_check_never_sends_the_reply_twice);
   RUN_TEST(test_no_second_hold_no_hold_on_a_cut_or_last_round);
   RUN_TEST(test_the_last_round_is_never_held_and_never_counted_as_held);

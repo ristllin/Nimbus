@@ -120,6 +120,9 @@ struct DeliverCtx {
   bool held = false;                   // this turn already held once: a Hold is not taken
   bool cut = false;                    // a cut answer: no further round, a Hold is not taken
   bool last = false;                   // a guard's last round: no further round, a Hold is not taken
+  // afterReply: the turn as it stood when the reply was made. Items from this q on are the reply's own step, stored
+  // since: the calls of a cut answer or a last round, never run (0: no bound).
+  uint64_t belowQ = 0;
 };
 struct DeliverDecision {
   DeliverVerdict verdict = DeliverVerdict::Deliver;

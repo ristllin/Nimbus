@@ -276,6 +276,7 @@ struct Turn {
   // Lane E2-LAT2: the reply's check (Seam::AfterReply), run once the reply is out: what it is asked about.
   bool checkDue = false, checkCut = false;
   const std::string* checked = nullptr;
+  uint64_t checkBelow = 0;             // the turn's next q when that reply was made (DeliverCtx::belowQ)
   bool textTried = false;              // the reply had its delivery, whatever came of it
   bool storageGone = false;            // storage gave an item of this turn up before the reply went out
   Status dStatus;                      // storing the d item
@@ -2181,11 +2182,13 @@ class TurnRun {
     takeStatus(d_.hooks->runBeforeDeliver(dc));
     checkLater(t_.heldText, true);
   }
-  // The reply's check is due once `text` went out.
+  // The reply's check is due once `text` went out. It judges the turn as it stands here, before the reply's own step is
+  // stored: a call that step still held never ran, and is no write that failed.
   void checkLater(const std::string& text, bool wasCut) {
     t_.checkDue = true;
     t_.checkCut = wasCut;
     t_.checked = &text;
+    t_.checkBelow = c_.nextQ;
   }
 
   // A cut answer: its text is delivered with the cut line; its calls are never run.
@@ -3161,6 +3164,7 @@ class TurnRun {
     dc.held = t_.held;
     dc.cut = t_.checkCut;
     dc.last = t_.lastRound;
+    dc.belowQ = t_.checkBelow;
     takeStatus(d_.hooks->runAfterReply(dc));
   }
 

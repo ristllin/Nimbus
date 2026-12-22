@@ -176,12 +176,16 @@ struct TurnRead {
   uint64_t oldestQ = 0;            // the arena's oldest resident q (0: empty)
 };
 
-void readArena(const tx::TxArena& arena, uint32_t turn, TurnRead& out) {
+// Item `i`'s header, when it is one of the items below `belowQ` (DeliverCtx::belowQ; 0: any is).
+bool headerBelow(const tx::TxArena& arena, size_t i, uint64_t belowQ, tx::ArenaEntry& e) {
+  return arena.header(i, e).ok() && (!belowQ || e.q < belowQ);
+}
+void readArena(const tx::TxArena& arena, uint32_t turn, uint64_t belowQ, TurnRead& out) {
   ReceiptScan scan;
   tx::Item it;
   for (size_t i = 0; i < arena.count(); ++i) {
     tx::ArenaEntry e;
-    if (!arena.header(i, e).ok()) continue;
+    if (!headerBelow(arena, i, belowQ, e)) continue;
     if (!out.oldestQ) out.oldestQ = e.q;
     const bool own = e.turn == turn && (e.kind == tx::ItemKind::User || e.kind == tx::ItemKind::DeviceNote);
     if (e.kind != tx::ItemKind::Call && e.kind != tx::ItemKind::Result && !own) continue;
@@ -204,6 +208,7 @@ class Binding {
     if (!c.turn || !c.text) return out;
     const uint32_t sent = probes_;   // every probe this binding sent: the difference is this reply's
     try {
+      belowQ_ = c.belowQ;
       firstAnswer(*c.turn, *c.text, out);
     } catch (const std::bad_alloc&) {   // a refused allocation skips the check: the reply goes out as it is
       out = DeliverDecision{};
@@ -286,7 +291,7 @@ class Binding {
     key_ = truth::stateKey(host_.c_str(), turn.model.c_str(), nimbus::orch::headqual::Line::E2);
     truth::HeadState& h = state_->head(key_, start_);
     TurnRead read;
-    readArena(*d_.arena, turn.turn, read);
+    readArena(*d_.arena, turn.turn, belowQ_, read);
     truth::Turn t;
     t.host = host_.c_str();
     t.tainted = turn.tainted;
@@ -406,7 +411,7 @@ class Binding {
   void queueShadow(const truth::Outcome&, const std::string& reply) {
     shadow_ = truth::Turn();
     TurnRead read;
-    readArena(*d_.arena, turn_, read);
+    readArena(*d_.arena, turn_, belowQ_, read);
     shadow_.mode = Truth::Shadow;
     shadow_.owner = read.owner;
     shadow_.reply = reply;
@@ -457,6 +462,7 @@ class Binding {
   truth::Counters turnCounters_;   // this turn's counts, added to the head's at the end (no pointer kept)
   Truth start_ = Truth::ReceiptOnly;
   uint32_t turn_ = 0, probes_ = 0;
+  uint64_t belowQ_ = 0;   // DeliverCtx::belowQ of the reply checked last
   int64_t nowEpoch_ = 0;
   bool open_ = false, finished_ = false, opened_ = false;
   uint64_t seenFrom_ = 0;            // the first result of this boot (an earlier one's mark is not known)
