@@ -42,7 +42,7 @@ You can add more providers later. You only need one to finish setup.
 ## Default models and the monthly spend ceiling
 
 Each provider starts on cost-conscious models: its standard model for the assistant
-(Claude Sonnet 5 on Anthropic, the mini class on OpenAI, Mistral Medium, GLM-5.3 on
+(Claude Sonnet 5.5 on Anthropic, the mini class on OpenAI, Mistral Large 4, GLM-5.3 on
 Z.ai) and its cheapest model for helpers, photo captions and routines (Claude
 Haiku 5.5, the nano class, Mistral Small, GLM-5.3 Flash). Stronger
 models are listed with their prices under **Assistant > Models**.

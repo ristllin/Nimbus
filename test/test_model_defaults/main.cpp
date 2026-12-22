@@ -62,7 +62,7 @@ static void test_fallbacks_are_priced_and_in_class() {
 // the rest haiku-5-5; OpenAI head mini class, subs nano class (the cheapest priced
 // OpenAI chat model); Mistral Large 4 head, small subs; Z.ai flash for subs.
 static void test_the_owner_shape() {
-  TEST_ASSERT_EQUAL_STRING("claude-sonnet-5", roleDefaultRow("anthropic", DefaultRole::Head)->fallback);
+  TEST_ASSERT_EQUAL_STRING("claude-sonnet-5-5", roleDefaultRow("anthropic", DefaultRole::Head)->fallback);
   for (DefaultRole r : {DefaultRole::Sub, DefaultRole::Caption, DefaultRole::Background})
     TEST_ASSERT_EQUAL_STRING("claude-haiku-5-5", roleDefaultRow("anthropic", r)->fallback);
   for (const RoleDefault& r : kRoleDefaults) {
@@ -147,17 +147,16 @@ static void test_cold_start_and_empty_lists_answer_the_named_fallback() {
 }
 
 static void test_harvested_list_picks_the_cheapest_class_member() {
-  // A tie (sonnet-5-5 and sonnet-5 cost the same): the named fallback wins even when
-  // listed second.
-  TEST_ASSERT_EQUAL_STRING("claude-sonnet-5",
-                           roleDefaultModel("anthropic", DefaultRole::Head,
-                                            "claude-opus-5,claude-sonnet-5-5,claude-sonnet-5", true)
-                               .c_str());
-  // The named id retired upstream: the cheapest priced member of the class left.
+  // A tie (sonnet-5-6, sonnet-5-5 and sonnet-5 cost the same): the named fallback wins even
+  // when listed second.
   TEST_ASSERT_EQUAL_STRING("claude-sonnet-5-5",
                            roleDefaultModel("anthropic", DefaultRole::Head,
-                                            "claude-opus-5,claude-sonnet-5-5,claude-sonnet-4-6", true)
+                                            "claude-sonnet-5-6,claude-sonnet-5-5,claude-sonnet-5", true)
                                .c_str());
+  // The named id retired upstream: the cheapest priced member of the class left, a model
+  // held as unproven (head_qual.h) losing a tie wherever it is listed.
+  for (const char* list : {"claude-opus-5,claude-sonnet-5-6,claude-sonnet-5", "claude-sonnet-5,claude-sonnet-5-6"})
+    TEST_ASSERT_EQUAL_STRING("claude-sonnet-5", roleDefaultModel("anthropic", DefaultRole::Head, list, true).c_str());
   // No class member listed at all (and never a pricier class): the named fallback.
   TEST_ASSERT_EQUAL_STRING("claude-haiku-5-5",
                            roleDefaultModel("anthropic", DefaultRole::Sub, "claude-opus-5,claude-sonnet-5", true)

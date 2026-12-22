@@ -574,15 +574,15 @@ static void test_no_default_is_above_the_sonnet_class() {
   TEST_ASSERT_EQUAL_UINT64(orch::defaultListPrice("zai", "glm-5.3"), orch::defaultPriceBound(dearSub, "glm-5.3,glm-5.3-flash"));
   TEST_ASSERT_EQUAL_STRING("glm-5.3-flash", orch::pickInClass(dearSub, "glm-5.3", orch::defaultListPrice("zai", "glm-5.3-flash")).c_str());
   // A harvested catalog whose cheapest class member is dearer than the bound is not picked: the fallback is.
-  TEST_ASSERT_EQUAL_STRING("claude-sonnet-5", orch::roleDefaultModel("anthropic", orch::DefaultRole::Head,
-                                                                     "claude-opus-5,claude-fable-5-2", true).c_str());
+  TEST_ASSERT_EQUAL_STRING("claude-sonnet-5-5", orch::roleDefaultModel("anthropic", orch::DefaultRole::Head,
+                                                                       "claude-opus-5,claude-fable-5-2", true).c_str());
 }
 
 // 7. What a fresh device (default NVS: nothing harvested, nothing stored) runs, per provider and role. Pinned
 // so a change of rows or rule shows here; the owner's table in PROGRESS.md is this list.
 static void test_what_a_fresh_device_runs() {
   struct Want { const char* slot; const char* head; const char* sub; } want[] = {
-      {"anthropic", "claude-sonnet-5", "claude-haiku-5-5"},
+      {"anthropic", "claude-sonnet-5-5", "claude-haiku-5-5"},
       {"openai", "gpt-5.6-luna", "gpt-6-luna"},
       {"mistral", "mistral-large-4-0", "mistral-small-latest"},
       {"zai", "glm-5.3", "glm-5.3-flash"},

@@ -8,6 +8,9 @@
 #include <vector>
 
 #include "nimbus/orch/model_catalog.h"
+#include "nimbus/orch/model_choices.h"
+#include "nimbus/orch/model_defaults.h"
+#include "nimbus/orch/model_selectable.h"
 
 using namespace nimbus::orch;
 
@@ -657,6 +660,126 @@ static void test_mistral_and_zai_short_lists_on_the_recorded_lists() {
   TEST_ASSERT_TRUE_MESSAGE(zai.find("glm-4") == std::string::npos || zai.find("glm-4") > zai.find("glm-5.3"), zai.c_str());
 }
 
+// ---- lane E2-MDL1: what a device whose owner picked nothing runs, as provider lists change ----------
+constexpr const char* kS5 = "claude-sonnet-5";
+constexpr const char* kS55 = "claude-sonnet-5-5";
+constexpr const char* kS56 = "claude-sonnet-5-6";
+static const uint32_t kDec22 = parseIsoTime("2026-12-22T08:00:00Z");
+
+static std::vector<ModelInfo> recordedRows(const char* folder, const char* provider, uint32_t now) {
+  const std::string path = std::string("test/support/fixtures/") + folder + "/" + provider + ".json";
+  FILE* f = std::fopen(path.c_str(), "rb");
+  TEST_ASSERT_NOT_NULL_MESSAGE(f, path.c_str());
+  std::string body;
+  char b[4096];
+  for (size_t n; (n = std::fread(b, 1, sizeof(b), f)) > 0;) body.append(b, n);
+  std::fclose(f);
+  return harvestOf(provider, body, now).rows;
+}
+
+static std::vector<ModelInfo> without(std::vector<ModelInfo> rows, const char* id) {
+  rows.erase(std::remove_if(rows.begin(), rows.end(), [&](const ModelInfo& m) { return m.id == id; }), rows.end());
+  return rows;
+}
+
+// One device: the list it stores (none: a fresh one) and the owner's pick ("": none), read as store.cpp reads them.
+struct Device {
+  std::string provider = "anthropic", store, pick;
+  void refresh(const std::vector<ModelInfo>& rows, uint32_t now) {
+    ModelStoreMeta meta;
+    meta.fetchedAt = now;
+    meta.choices = directChoices(provider, rows, now);
+    store = serializeModelStore(meta, rows);
+  }
+  std::string runs(DefaultRole role, uint32_t now = kDec22) const {
+    if (!pick.empty()) return pick;
+    ModelStoreMeta meta;
+    parseModelStoreHeader(store, meta);
+    return keptRoleDefault(provider.c_str(), role, effectiveModelChoices(provider.c_str(), meta.choices), !meta.choices.empty(),
+                           namedDefaults(provider.c_str(), store), now);
+  }
+};
+
+// The owner's rule: a named default stays while the provider still lists it (the whole list, not the short list's
+// eight), so no release at a provider moves a device. With the two models of 21 Dec claude-sonnet-5 is ninth and a
+// v6.1.0 device moved to claude-sonnet-5-5 by itself; the new engine names that one now, and nothing moves again.
+static void test_a_release_at_a_provider_never_moves_a_default() {
+  const std::vector<ModelInfo> oct = recordedRows("models_2026-10", "anthropic", kOct22);
+  const std::vector<ModelInfo> dec = recordedRows("models_2026-12", "anthropic", kDec22);
+  TEST_ASSERT_FALSE(csvHasId(directChoices("anthropic", dec, kDec22), kS5));   // the short list lost it
+  Device fresh;
+  TEST_ASSERT_EQUAL_STRING(kS55, fresh.runs(DefaultRole::Head).c_str());
+  Device from601;   // its stored list is older than the two models
+  from601.refresh(oct, kOct22);
+  TEST_ASSERT_EQUAL_STRING(kS55, from601.runs(DefaultRole::Head).c_str());
+  Device from610;   // it stored today's list and moved
+  from610.refresh(dec, kDec22);
+  TEST_ASSERT_EQUAL_STRING(kS55, from610.runs(DefaultRole::Head).c_str());
+  for (Device* d : {&fresh, &from601, &from610})   // whatever list comes next, every role stays where it was
+    for (const auto* list : {&dec, &oct, &dec}) {
+      d->refresh(*list, kDec22);
+      TEST_ASSERT_EQUAL_STRING(kS55, d->runs(DefaultRole::Head).c_str());
+      for (DefaultRole r : {DefaultRole::Sub, DefaultRole::Caption, DefaultRole::Background})
+        TEST_ASSERT_EQUAL_STRING("claude-haiku-5-5", d->runs(r).c_str());
+    }
+}
+
+// Gone from the list, the default is the cheapest of its class the provider lists, and between equal prices never the
+// model this firmware has not proven (head_qual.h) while a proven or expected one is there: 5.6 only when alone.
+static void test_a_default_the_provider_dropped_never_becomes_an_unproven_model_by_a_tie() {
+  const std::vector<ModelInfo> dec = recordedRows("models_2026-12", "anthropic", kDec22);
+  Device d;
+  d.refresh(without(dec, kS55), kDec22);
+  TEST_ASSERT_EQUAL_STRING(kS5, d.runs(DefaultRole::Head).c_str());
+  d.refresh(without(without(dec, kS55), kS5), kDec22);
+  TEST_ASSERT_EQUAL_STRING(kS56, d.runs(DefaultRole::Head).c_str());
+  // A named default past its announced end counts as gone, and not a day before.
+  std::vector<ModelInfo> ending = dec;
+  for (ModelInfo& m : ending)
+    if (m.id == kS55) m.retires = kDec22 + 86400;
+  d.refresh(ending, kDec22);
+  TEST_ASSERT_EQUAL_STRING(kS55, d.runs(DefaultRole::Head, kDec22).c_str());
+  TEST_ASSERT_EQUAL_STRING(kS55, d.runs(DefaultRole::Head, 0).c_str());   // clock unset: no date applies
+  TEST_ASSERT_TRUE(d.runs(DefaultRole::Head, kDec22 + 86401) != kS55);
+}
+
+// An owner's pick is the owner's: claude-sonnet-5 stays on today's list, is still accepted, and is not told as gone.
+static void test_an_owners_pick_stays_whatever_the_list() {
+  Device d;
+  d.pick = kS5;
+  for (const auto& list : {recordedRows("models_2026-10", "anthropic", kOct22), recordedRows("models_2026-12", "anthropic", kDec22)}) {
+    d.refresh(list, kDec22);
+    TEST_ASSERT_EQUAL_STRING(kS5, d.runs(DefaultRole::Head).c_str());
+    SelectableSources src;
+    src.storeText = &d.store;
+    src.defaultModel = kS55;
+    src.now = kDec22;
+    src.configured = {kS5};
+    TEST_ASSERT_TRUE(modelSelectable("anthropic", kS5, PickRole::Head, src));
+    TEST_ASSERT_TRUE(modelListed("anthropic", kS5, PickRole::Head, src));
+  }
+}
+
+// The rule for every provider and role, over every recorded list that names the default (an alias of a listed row
+// counts: Mistral lists mistral-large-4 with mistral-large-4-0 as its alias).
+static void test_a_listed_named_default_stays_for_every_provider_and_role() {
+  int kept = 0;
+  const char* lists[][2] = {{"models_2026-10", "anthropic"}, {"models_2026-12", "anthropic"}, {"models_2026-10", "openai"},
+                            {"models_2026-10", "mistral"},   {"models_2026-11", "mistral"},   {"models_2026-10", "zai"}};
+  for (const auto& l : lists) {
+    Device d;
+    d.provider = l[1];
+    d.refresh(recordedRows(l[0], l[1], kOct22), kDec22);
+    for (int r = 0; r < kDefaultRoleCount; ++r) {
+      const RoleDefault* row = roleDefaultRow(l[1], (DefaultRole)r);
+      if (!namedDefaults(l[1], d.store).until[r]) continue;
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(row->fallback, d.runs((DefaultRole)r).c_str(), l[1]);
+      ++kept;
+    }
+  }
+  TEST_ASSERT_EQUAL(6 * kDefaultRoleCount, kept);   // every list above names every role's default
+}
+
 // has_more: Anthropic's real pages at limit=5. Each page says whether more follow
 // and the cursor; reading them in turn yields the whole list, the same 14 models as
 // one limit=1000 read, in order.
@@ -1053,6 +1176,10 @@ int main(int, char**) {
   RUN_TEST(test_mistral_aliases_resolve_to_their_dated_model);
   RUN_TEST(test_store_image_input_from_api_capabilities);
   RUN_TEST(test_mistral_and_zai_short_lists_on_the_recorded_lists);
+  RUN_TEST(test_a_release_at_a_provider_never_moves_a_default);
+  RUN_TEST(test_a_default_the_provider_dropped_never_becomes_an_unproven_model_by_a_tie);
+  RUN_TEST(test_an_owners_pick_stays_whatever_the_list);
+  RUN_TEST(test_a_listed_named_default_stays_for_every_provider_and_role);
   RUN_TEST(test_nov_2026_alias_shape_harvest_store_and_json);
   UNITY_END();
   return 0;

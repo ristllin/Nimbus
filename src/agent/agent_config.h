@@ -43,9 +43,13 @@
 // store::orchModel / subModel read it. These are the HEAD defaults the rest of the
 // device names (the always-valid pick, the adapters' fallback); test_model_defaults
 // pins each to the table's head row:
-//   Anthropic claude-sonnet-5 (never opus or fable), OpenAI the mini class, Mistral
+//   Anthropic claude-sonnet-5-5 (never opus or fable; the earlier engine: claude-sonnet-5), OpenAI the mini class, Mistral
 //   medium, Z.ai glm-5.3, Cumulo the router default (the cloud meters it).
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#define ANT_MODEL     "claude-sonnet-5-5"
+#else
 #define ANT_MODEL     "claude-sonnet-5"
+#endif
 #define OPENAI_MODEL  "gpt-5.6-luna"
 #define MISTRAL_MODEL "mistral-large-4-0"
 #define ZAI_MODEL     "glm-5.3"

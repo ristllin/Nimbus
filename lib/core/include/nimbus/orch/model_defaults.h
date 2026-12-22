@@ -17,8 +17,8 @@
 // catalog. Each row names its class (the built-in price-table families it may come
 // from, model_price_defaults.h) and a named fallback: the release-time pick from the
 // recorded provider catalogs (test/support/fixtures/models_2026-10). The shape:
-//   anthropic  Head claude-sonnet-5 (the sonnet class; never opus or fable),
-//              Sub / Caption / Background claude-haiku-5-5;
+//   anthropic  Head claude-sonnet-5-5 (the sonnet class; never opus or fable; the earlier
+//              engine's is claude-sonnet-5), Sub / Caption / Background claude-haiku-5-5;
 //   openai     Head in the mini class, the rest in the nano class (the current
 //              catalog prices these as gpt-5.6-luna and gpt-6-luna);
 //   mistral    Head mistral-large-4-0 (Large 4 only, never Large 3; the id Lumi runs; owner ruling 104), the rest mistral-small-latest;
@@ -48,7 +48,11 @@ struct RoleDefault {
 };
 
 inline constexpr RoleDefault kRoleDefaults[] = {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    {"anthropic", DefaultRole::Head, "standard", "claude-sonnet", "claude-sonnet-5-5"},
+#else   // the earlier engine keeps its default (agent_config.h ANT_MODEL names the same)
     {"anthropic", DefaultRole::Head, "standard", "claude-sonnet", "claude-sonnet-5"},
+#endif
     {"anthropic", DefaultRole::Sub, "cheapest", "claude-haiku", "claude-haiku-5-5"},
     {"anthropic", DefaultRole::Caption, "cheapest", "claude-haiku", "claude-haiku-5-5"},
     {"anthropic", DefaultRole::Background, "cheapest", "claude-haiku", "claude-haiku-5-5"},
@@ -88,7 +92,8 @@ uint64_t defaultPriceCeiling();
 uint64_t defaultListPrice(const char* slot, const char* model);
 // The most a row's default may cost (the ceiling, none for the exempt router default; for any role
 // but the head also its provider's head pick from `catalogCsv`), and the cheapest member of the row's
-// class in `catalogCsv` within `bound` (the named fallback on a tie, the fallback when none is).
+// class in `catalogCsv` within `bound` (on a tie the named fallback, then a model head_qual.h does not hold on
+// engine 2, then the earlier item; the fallback when none is).
 uint64_t defaultPriceBound(const RoleDefault& row, const std::string& catalogCsv);
 std::string pickInClass(const RoleDefault& row, const std::string& catalogCsv, uint64_t bound);
 
@@ -106,6 +111,20 @@ bool inPriceClass(const RoleDefault& row, const char* model);
 // the named fallback when no member is listed. "" for a slot with no row.
 std::string roleDefaultModel(const char* slot, DefaultRole role, const std::string& catalogCsv,
                              bool harvested);
+
+// Lane E2-MDL1 (engine 2): a named default stays while the provider still offers it, whatever else it releases. The
+// short list holds eight models, so two releases can push the default off it while the provider serves it as before.
+// For each role, until when the provider's whole stored list offers the named fallback (its own row or an alias of a
+// live one): 0 = not listed, UINT32_MAX = no end announced, else its retire date. The device reads it once per stored
+// list and keeps it beside the list's header (the default is read on hot paths).
+struct NamedDefaults {
+  uint32_t until[kDefaultRoleCount] = {};
+};
+NamedDefaults namedDefaults(const char* slot, const std::string& storeText);
+// The default model with that rule: the named fallback while it is offered (`now` unix seconds, 0 = clock unset: no
+// date applies), else roleDefaultModel's pick.
+std::string keptRoleDefault(const char* slot, DefaultRole role, const std::string& catalogCsv, bool harvested,
+                            const NamedDefaults& named, uint32_t now);
 
 // ---- the turn in flight ---------------------------------------------------------
 // The role the current task's turn runs under. Thread-local: the device runs one turn

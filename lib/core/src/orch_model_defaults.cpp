@@ -2,6 +2,7 @@
 
 #include <cstring>
 
+#include "nimbus/orch/head_qual.h"   // a tie never goes to a model held on engine 2
 #include "nimbus/orch/model_choices.h"
 #include "nimbus/orch/price_lookup.h"   // the one price lookup (E2-PRC1)
 
@@ -79,10 +80,16 @@ bool inPriceClass(const RoleDefault& row, const char* model) {
   return fam && familyListed(row.families, fam);
 }
 
+// How a price tie is settled, lowest first: the named fallback, a proven or expected model, one held as unproven.
+static int tieRank(const RoleDefault& row, const std::string& id) {
+  if (id == row.fallback) return 0;
+  return headqual::lookup(row.slot, id.c_str(), headqual::Line::E2).state == headqual::State::Held ? 2 : 1;
+}
+
 std::string pickInClass(const RoleDefault& row, const std::string& catalogCsv, uint64_t bound) {
   std::string best;
   uint64_t bestCost = UINT64_MAX;
-  bool bestNamed = false;
+  int bestRank = 0;
   size_t start = 0;
   while (start <= catalogCsv.size()) {
     size_t comma = catalogCsv.find(',', start);
@@ -95,12 +102,12 @@ std::string pickInClass(const RoleDefault& row, const std::string& catalogCsv, u
     if (!inPriceClass(row, id.c_str())) continue;
     const uint64_t cost = defaultListPrice(row.slot, id.c_str());
     if (cost > bound) continue;
-    const bool named = id == row.fallback;
-    // Cheaper wins; on a tie the named fallback wins, else the earlier item.
-    if (cost < bestCost || (cost == bestCost && named && !bestNamed)) {
+    const int rank = tieRank(row, id);
+    // Cheaper wins; a tie goes by rank, else to the earlier item.
+    if (cost < bestCost || (cost == bestCost && rank < bestRank)) {
       best = id;
       bestCost = cost;
-      bestNamed = named;
+      bestRank = rank;
     }
   }
   return best.empty() ? std::string(row.fallback) : best;
@@ -112,6 +119,18 @@ std::string roleDefaultModel(const char* slot, DefaultRole role, const std::stri
   if (!row) return std::string();
   if (!harvested || catalogCsv.empty()) return row->fallback;
   return pickInClass(*row, catalogCsv, defaultPriceBound(*row, catalogCsv));
+}
+
+std::string keptRoleDefault(const char* slot, DefaultRole role, const std::string& catalogCsv, bool harvested,
+                            const NamedDefaults& named, uint32_t now) {
+  const RoleDefault* row = roleDefaultRow(slot, role);
+  const uint32_t until = named.until[(int)role];
+  if (!row || !until) return roleDefaultModel(slot, role, catalogCsv, harvested);
+  if (!now || until > now) return row->fallback;
+  std::string rest;   // past its announced end: the short list stored before it still names it
+  for (const std::string& id : choiceItems(catalogCsv))
+    if (id != row->fallback) rest += (rest.empty() ? "" : ",") + id;
+  return roleDefaultModel(slot, role, rest, harvested);
 }
 
 // ---- the turn in flight ---------------------------------------------------------

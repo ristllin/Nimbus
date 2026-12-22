@@ -289,7 +289,7 @@ model for everything that runs in the background:
 
 | Provider | The assistant | Helpers, photo captions and routines |
 |---|---|---|
-| Anthropic | Claude Sonnet 5 (`claude-sonnet-5`) | Claude Haiku 5.5 (`claude-haiku-5-5`) |
+| Anthropic | Claude Sonnet 5.5 (`claude-sonnet-5-5`) | Claude Haiku 5.5 (`claude-haiku-5-5`) |
 | OpenAI | the mini class (`gpt-5.6-luna`) | the nano class (`gpt-6-luna`) |
 | Mistral | Mistral Large 4 (`mistral-large-4-0`) | Mistral Small (`mistral-small-latest`) |
 | Z.ai | GLM-5.3 (`glm-5.3`) | GLM-5.3 Flash (`glm-5.3-flash`) |
@@ -301,8 +301,9 @@ for helpers. Routines, reminders and wakeups always run on the
 cheapest model with light reasoning, whatever the assistant runs on: nobody waits on
 them, and a routine that has nothing to say still pays for its thinking.
 
-When a provider retires a default model, the device picks the cheapest model of the
-same class that the provider still lists.
+A default stays as long as the provider lists it: a newer model never replaces it by
+itself. When a provider retires a default model, the device picks the cheapest model of
+the same class that the provider still lists.
 
 No default is priced above Claude Sonnet (2 USD per million input tokens plus 10 USD
 per million output tokens), and no helper default costs more than its provider's

@@ -384,14 +384,26 @@ String subPriority()      { return pcGet(&PSnap::subPriority); }
 // class from this provider's catalog. A custom endpoint runs its one configured model.
 // CUM-288 holds for every slot with a row: a router head (Cumulo, Z.ai) resolves to
 // its default model, never "", so the budget derives from the real window.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+static String storedChoices(const String& provider, nimbus::orch::NamedDefaults* named);   // the model store, below
+#endif
 static String defaultModelFor(const String& provider, nimbus::orch::DefaultRole role) {
   if (provider == "custom") return customModel();
   const char* p = provider.c_str();
   if (!nimbus::orch::roleDefaultRow(p, role)) return "";
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  nimbus::orch::NamedDefaults named;   // a default the provider still offers stays (lane E2-MDL1)
+  const String harvested = storedChoices(provider, &named);   // "" = never harvested
+  const std::string list =
+      nimbus::orch::effectiveModelChoices(p, std::string(harvested.c_str()));
+  return nimbus::orch::keptRoleDefault(p, role, list, harvested.length() > 0, named,
+                                       nimbus::orch::calendarNowOrZero(time(nullptr))).c_str();
+#else
   const String harvested = modelChoices(provider);   // "" = never harvested
   const std::string list =
       nimbus::orch::effectiveModelChoices(p, std::string(harvested.c_str()));
   return nimbus::orch::roleDefaultModel(p, role, list, harvested.length() > 0).c_str();
+#endif
 }
 
 String orchModel(const String& provider) {
@@ -760,6 +772,9 @@ struct ModelStoreSlot {
   bool        have = false;            // the text has a store header
   std::string text;
   nimbus::orch::ModelStoreMeta meta;   // its header, parsed once per load or write
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  nimbus::orch::NamedDefaults named;   // the role defaults its rows still offer, read with the header
+#endif
 };
 // The slots live in PSRAM (psram_static.h, 696 B of the merged tree's static DRAM, measured
 // by the release gate): task context only, read under g_modelMx, which stays internal.
@@ -793,6 +808,9 @@ const ModelStoreSlot& modelStoreLocked(int slot, const String& provider) {
   }
   f.close();
   s.have = nimbus::orch::parseModelStoreHeader(s.text, s.meta);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  s.named = nimbus::orch::namedDefaults(provider.c_str(), s.text);
+#endif
   return s;
 }
 }  // namespace
@@ -851,10 +869,16 @@ bool setModelStoreText(const String& provider, const std::string& text) {
   nimbus::orch::ModelStoreMeta meta;
   const bool have = nimbus::orch::parseModelStoreHeader(text, meta);
   std::string copy = text;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  const nimbus::orch::NamedDefaults named = nimbus::orch::namedDefaults(provider.c_str(), text);
+#endif
   std::lock_guard<std::mutex> lk(g_modelMx);
   ModelStoreSlot& s = g_modelStore.slot[slot];
   s.text.swap(copy);
   s.meta = std::move(meta);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  s.named = named;
+#endif
   s.have = have;
   s.loaded = true;
   return true;
@@ -869,6 +893,18 @@ String modelChoices(const String& provider) {
   const ModelStoreSlot& s = modelStoreLocked(slot, provider);
   return s.have ? String(s.meta.choices.c_str()) : String();
 }
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// The short list, with until when the whole list offers each role's named default: one lock, no copy of the text.
+static String storedChoices(const String& provider, nimbus::orch::NamedDefaults* named) {
+  const int slot = modelSlot(provider);
+  if (slot < 0) return String();
+  std::lock_guard<std::mutex> lk(g_modelMx);
+  const ModelStoreSlot& s = modelStoreLocked(slot, provider);
+  *named = s.named;
+  return s.have ? String(s.meta.choices.c_str()) : String();
+}
+#endif
 
 String modelListNote(const String& provider) {
   const int slot = modelSlot(provider);

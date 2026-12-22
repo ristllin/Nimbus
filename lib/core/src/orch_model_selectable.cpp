@@ -2,7 +2,10 @@
 
 #include "nimbus/orch/model_catalog.h"   // forEachStoreRow, rowOffered, sameModelKey
 #include "nimbus/orch/model_choices.h"   // choiceItems - the cold-start list
+#include "nimbus/orch/model_defaults.h"  // namedDefaults (its row match is this file's)
 #include "nimbus/orch/router_route.h"    // resolveRouterRoute, routableSelector
+
+#include <cstring>
 
 namespace nimbus {
 namespace orch {
@@ -127,6 +130,24 @@ bool modelSelectable(const std::string& provider, const std::string& id, PickRol
   const std::string want = pickKey(router, id);
   if (!want.empty() && isConfigured(router, want, src)) return true;   // never refuse a stored pick
   return modelListed(provider, id, role, src);
+}
+
+NamedDefaults namedDefaults(const char* slot, const std::string& storeText) {
+  NamedDefaults out;
+  if (!slot || storeText.empty()) return out;
+  const bool router = std::strcmp(slot, "cumulo") == 0;
+  std::string want[kDefaultRoleCount];
+  for (int r = 0; r < kDefaultRoleCount; ++r)
+    if (const RoleDefault* row = roleDefaultRow(slot, (DefaultRole)r)) want[r] = pickKey(router, row->fallback);
+  forEachStoreRow(slot, storeText, [&](const ModelInfo& m) {
+    for (int r = 0; r < kDefaultRoleCount; ++r) {
+      if (out.until[r] || want[r].empty()) continue;
+      if (rowOffered(m, (DefaultRole)r == DefaultRole::Head ? RoleOrchestrator : 0, 0) && rowNames(router, m, want[r]))
+        out.until[r] = m.retires ? m.retires : UINT32_MAX;
+    }
+    return true;
+  });
+  return out;
 }
 
 std::string canonicalModelFor(const std::string& provider, const std::string& storeText,

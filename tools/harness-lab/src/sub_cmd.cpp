@@ -25,7 +25,7 @@ namespace lab {
 
 namespace {
 
-const char* kDeviceDefaultModel = "claude-sonnet-5";   // src/agent/agent_config.h ANT_MODEL
+const char* kDeviceDefaultModel = "claude-sonnet-5-5";   // src/agent/agent_config.h ANT_MODEL
 
 uint32_t nowMs() {
   return (uint32_t)std::chrono::duration_cast<std::chrono::milliseconds>(
