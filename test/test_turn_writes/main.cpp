@@ -19,7 +19,10 @@
 #include "../../src/agent/fs_atomic.cpp"
 
 // fs_inplace.cpp's open, counted with the other changes ("i <path>": overwritten in place), and held to what makes the
-// one commit safe on littlefs: neither O_TRUNC nor O_CREAT, which store an empty file at the open.
+// one commit safe on littlefs: neither O_TRUNC nor O_CREAT, which store an empty file at the open. Its write, sync and
+// close as esp_littlefs answers them on a flash that takes nothing more: a write may fail, and then a sync would store
+// the file as it is now (cut) while the close drops it; a close that still has content to store fails, and then keeps
+// the descriptor.
 namespace agent {
 std::string inPlaceRoot() { return LittleFS.root; }
 }  // namespace agent
@@ -29,9 +32,35 @@ int countedOpen(const char* path, int flags) {
   if (fd >= 0) LittleFS.changes.push_back("i " + std::string(path).substr(LittleFS.root.size()));
   return fd;
 }
+enum class Refuses { Nothing, Write, Sync };
+static Refuses g_flash = Refuses::Nothing;
+static bool g_unsynced = false;       // the open file has content no sync tried to store
+static int g_keptDescriptors = 0, g_cutFilesStored = 0;
+ssize_t fakeWrite(int fd, const void* data, size_t n) {
+  g_unsynced = g_flash != Refuses::Write;   // a failed write marks the handle: the close drops it
+  return g_flash == Refuses::Write ? -1 : ::write(fd, data, n);
+}
+int fakeSync(int) {
+  g_cutFilesStored += g_flash == Refuses::Write;
+  g_unsynced = false;
+  return g_flash == Refuses::Sync ? -1 : 0;
+}
+int fakeClose(int fd) {
+  (void)::close(fd);
+  const bool fails = g_flash == Refuses::Sync && g_unsynced;
+  g_keptDescriptors += fails;
+  g_unsynced = false;
+  return fails ? -1 : 0;
+}
 #define open countedOpen
+#define write fakeWrite
+#define fsync fakeSync
+#define close fakeClose
 #include "../../src/agent/fs_inplace.cpp"
 #undef open
+#undef write
+#undef fsync
+#undef close
 #include "../../src/agent/spend_ceiling_store.cpp"
 // store.cpp's days are the test's (the history's two files turn over at midnight).
 static int64_t g_clockShift = 0;
@@ -394,6 +423,21 @@ static void test_a_failed_write_at_the_end_is_retried() {
   TEST_ASSERT_EQUAL_UINT64(month + agent::store::priceSpendMicro(sonnet(1000, 10)), fileMonthMicro());
 }
 
+// A flash that takes no more (every block and the directory's own block full): the overwrite is refused at its write or
+// at its sync, never syncs after a failed write, and its descriptor comes back every time, or the file could not be
+// deleted until a restart.
+static void test_a_refused_overwrite_keeps_no_descriptor() {
+  for (const Refuses at : {Refuses::Write, Refuses::Sync}) {
+    g_flash = at;
+    for (int i = 0; i < 20; ++i) TEST_ASSERT_FALSE(agent::overwriteFileWhole(kTruth, "{}", "test", false));
+  }
+  g_flash = Refuses::Nothing;
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, g_cutFilesStored, "a sync after a failed write");
+  TEST_ASSERT_EQUAL_INT(0, g_keptDescriptors);
+  TEST_ASSERT_TRUE(agent::overwriteFileWhole(kTruth, "{}", "test", false));
+  TEST_ASSERT_EQUAL_STRING("{}", fileText(kTruth).c_str());
+}
+
 // ---- the usage history's two files -----------------------------------------------------------------------------------
 
 std::vector<std::string> rowsOf(const nimbus::orch::UsageHistory& h) {
@@ -605,6 +649,7 @@ int main(int, char**) {
   RUN_TEST(test_nested_turns_write_once_and_an_unpaid_turn_not_at_all);
   RUN_TEST(test_a_failed_write_at_the_end_is_retried);
   RUN_TEST(test_a_cut_long_turn_counts_after_the_restart);
+  RUN_TEST(test_a_refused_overwrite_keeps_no_descriptor);
   RUN_TEST(test_every_turn_of_the_device_holds_its_writes);
   RUN_TEST(test_a_full_history_costs_a_turn_nothing_more);
   RUN_TEST(test_the_two_history_files_hold_what_ram_holds);
