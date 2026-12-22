@@ -6,6 +6,164 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
+## v6.2.0 - Faster replies, more photos with OpenAI, and forwarded messages that cannot give orders
+
+The update line the device shows is docs/release-notes/v6.2.0.txt: "Faster replies, more photos with OpenAI, clearer
+albums, and safer forwarded messages". Everything below is on the new engine (v6.x). No new release of the earlier
+engine (v5.2.x) follows.
+
+- **Replies come sooner.** A short text on Telegram was answered in about 5.3 seconds with Claude Sonnet 5.5 (v6.1.0:
+  14) and in about 4.7 seconds with OpenAI's gpt-5.6-luna (v6.1.0: 10). On the web page it was about 3 seconds (v6.1.0: 9)
+  and 2.5 (v6.1.0: 5). Measured on test boards with the real AI services and a stand-in for Telegram, so Telegram's own
+  delay comes on top.
+  - The device now waits 1.5 seconds for more after a text, not 6. **A photo sent later than that gets a reply of its own.**
+    That reply knows the text. For one reply, send the photo with the text as its caption.
+  - The reply goes out before the device writes down its cost and, with a Claude model, before it checks the reply. If the
+    check finds that the reply claims something the device did not do, a second message says so a few seconds later.
+  - A helper's result, and "Turn anatomy" on the web page, no longer wait up to 30 seconds for Telegram.
+  - Several messages sent while the assistant is busy get one "Got it", not one each.
+  - After a restart the device no longer says a message was lost when its reply had already gone out.
+- **Photos are answered much sooner.** On a test board one photo took 8 to 9 seconds instead of about 15, three took 14 to 15
+  instead of 32, and five large ones about 25 instead of more than a minute. Both sides are builds of this release, without
+  and with this change, and both still uploaded each photo before the reply. Voice notes and files take the same quicker way.
+  - The device fetches a photo, file or voice note while it waits for more, and "typing" shows as soon as one arrives.
+  - One on its own waits 1.5 seconds for more, not 3. **Single photos sent more than 1.5 seconds apart are no longer answered
+    together:** the first gets its own reply, and what arrives while the assistant is answering is taken together in the
+    next. The same goes for a text sent after a photo. For one reply, send an album, or write the text as the caption.
+  - The Telegram archive saves its copy after the reply. Until then, a second or two, its line says "not saved yet".
+  - If the device is short of memory, it says so and does not take the photo: try again in a minute.
+- **With an Anthropic key, a photo's copy is uploaded after the reply.** Before, you waited for it: about 2 seconds for one
+  photo and 4 for an album of four, measured on a test board. A message you send before the copies are made carries the
+  photos again and is slower. Of new photos over 600 KB together, the part above that is still uploaded first.
+- **More earlier photos with an OpenAI key.** The assistant now sees up to 20 earlier photos of a chat with each reply, and up
+  to 30 while you keep chatting. v6.1.0 sent at most 6.
+  - Up to 400 KB of photos go with each reply, as before. Above that, each photo is uploaded once to your own OpenAI project
+    and only named after that.
+  - The rules are those for Anthropic: a copy is kept until the photo leaves the conversation, at most 30 days, and
+    `/clear` deletes it. OpenAI may keep a deleted photo for a while under its own terms.
+  - A key that may not store files keeps working, with up to 6 earlier photos (your setting).
+  - The setting "Earlier photos sent as images" now matters only for Mistral, Cumulo and a key that may not store files.
+  - **The first message after this update can be slow, once:** see Known limits.
+- **Albums in the right order.** The assistant is now told which picture is which. In tries with the real service, Claude Haiku
+  put 55 of 60 albums in the right order before and 60 of 60 now. The other two models tried made no mistake either way.
+- **A picture that is too large is said plainly.** The device still takes pictures up to 512 KB. The assistant is now told that
+  it did not see the picture, why, and what you can do: send it as a photo, not as a file, or a smaller one.
+- **A message you forward is another person's.** The assistant reads a forwarded text, caption or voice note as information,
+  not as your request. Before, it could take a stranger's words for yours.
+  - In that reply it cannot change a role or anything that protects you, and cannot write to another chat.
+  - **"Add this to my notes" beside a forwarded message now waits for your approval.** A routine is not made in that reply: ask for
+    it in a message of your own.
+- **One owner, and always an admin.** The chat that gets the owner's messages may now always change settings. If you moved to
+  a new Telegram account before this version, the page's Home may ask you who the owner is.
+  - A group is never the owner. With no person on the Telegram list, the owner's messages go to the chat on the web page.
+  - The device refuses to remove the last admin while others are on the list, and says what to do first.
+  - A chat you remove gets no further answer, also not to a message that was already waiting, and no result of a helper. An
+    answer the assistant is already working on still arrives. Adding or removing somebody counts at once.
+- **Other people's chats are no longer told about your accounts.** In v6.1.0 the assistant, or a note about a photo, could still
+  tell a guest that a provider refused your key or was out of credit. Now the assistant there does not know it either. You
+  find the reason under Health and in the log.
+- **New Claude models.** Claude Opus 5.6 and Sonnet 5.6 have their own prices, the same as Opus 5.5 and Sonnet 5.5. v6.1.0
+  counted them at Anthropic's highest price. The device never picks them by itself.
+  - Where you never picked a Claude model, the assistant answers with Sonnet 5.5, not Sonnet 5, at the same price. It then stays
+    until Anthropic no longer offers it.
+  - Prices were read again on 22 December. Mistral Large 4 went from 2 and 6 USD per million tokens in and out to 0.70 and
+    2.10, and Mistral Small from 0.20 in to 0.15.
+- **The chat on the web page is complete.** Routines, reminders sent as plain text and "stopped partway" lines were missing
+  there. A helper's line showed twice. Both are fixed.
+- **Smaller fixes.**
+  - Something you said into the device's microphone is no longer lost when it restarts before answering.
+  - An album with a photo that crashes the device no longer restarts it again and again. Healthy photos of that album may be
+    skipped with it.
+  - When another model stepped in and part of the conversation could not be saved, you are now told both.
+  - "All time" on the Usage page now counts cached tokens, from this version on.
+  - A setting changed right before Power off, or before the device sleeps on low battery, is kept.
+  - A quote in someone's Telegram name no longer breaks the list of people.
+  - A spending figure asked for by voice is refused with the reason.
+  - A reply cut off by a restart no longer loads every photo of the chat into memory.
+  - The assistant no longer believes that older messages were answered by the earlier engine when they were not. Such
+    lines already in a conversation stay until it is next summarized, and one more may come after this update.
+  - Asked which settings it can change, the assistant now also names the cache lifetime, photos and suggestions.
+- **A smaller image and a faster page.** The web page opened in 0.5 seconds on a test board (v6.1.0: 2.2). The new image leaves
+  about @@ROOM@@ B free of the 6,553,600 B an update may use; v6.1.0 left about 150,300 B. If you load the page with a script,
+  it now always comes compressed (`curl --compressed`).
+- **Who gets it by itself.** Only with automatic updates on; they are off unless you turned them on. `/update` or the web
+  page's Install Update installs it on any model.
+  - **On v6.0.0, v6.0.1 or v6.1.0:** installs by itself, whatever the model.
+  - **On v5.2.x:** installs by itself only when the model that answers, and the main model of every other provider with a key,
+    is Claude Sonnet 5.5 on an Anthropic key. This step moves the device to the new engine, and the way back is a USB cable:
+    read the v6.0.0 entry first.
+  - **On the v5.9.0 test version:** held by the same rule. It already runs the new engine and stays on it. Install v6.2.0 by hand
+    if it does not come.
+  - **On v5.1.2 or older:** the device does not know that rule and installs it by itself.
+
+### Measured
+
+- **Reply times:** middle value of five short texts, on a board with little history. The v6.1.0 figures come from a second
+  board of the same kind. The reply goes to Telegram's stand-in, or shows on the web page.
+- **Photo times:** middle value of five single photos (82 KB) and of three albums, from the message to the reply, with Claude
+  Sonnet 5.5 and gpt-5.6-luna; the five large photos (190 KB each) were timed once or twice.
+- **Photo copies:** with the real services, an upload took 1.3 to 1.5 seconds for a photo of about 60 KB, and 2.9 seconds for
+  one of 420 KB.
+- **Computer tests (@@DATE@@, the release's code):** @@NATIVE@@ tests, none failed. The release tools' own tests and the hosted
+  service's tests pass.
+- **Free room for an update:** @@F35@@ B on the Freenove 3.5 and 4.0 inch boards, @@F28@@ B on the 2.8 inch, @@CLA@@ B on the
+  Nimbus Classic; our minimum is now 300,000 B (v6.1.0: 150,000 B).
+- **Answer quality** was not measured for this release (last measured for v6.0.0).
+
+### Known limits
+
+The limits listed for v6.1.0 still hold, with three changes: the web page's chat and "All time" are fixed, and with an
+Anthropic key only photos past the first 600 KB are uploaded before a reply.
+
+- **The first message after this update, in a chat with many photos and an OpenAI key,** uploads those past the first 600 KB
+  before it is answered: about 20 to 35 seconds for 20 photos (computed), once. Photos you sent before the update are included;
+  `/clear` before that message avoids it. The same holds for an Anthropic key when you come from v6.0.1 or older. In any
+  chat with pictures that first message also costs a little more, once.
+- **A long task with new photos can take longer.** The photos go along in every step of the task. In a computed example
+  (three photos of 190 KB, five steps, Anthropic) it is about 6 seconds slower than uploading first.
+- **A message sent right after a photo's reply** can wait for one photo copy and one file of the Telegram archive: usually up to
+  about 5 seconds, and up to a minute if the provider does not answer.
+- **Sending several large photos** (about 760 KB) took 2 to 4 seconds on a test board, but sometimes 10 to 19. The cause is not
+  known.
+- **Changing between Anthropic and OpenAI** in a chat with many photos: your first message still uploads those past the first
+  600 KB before it is answered. Twenty photos took 38 seconds on a build that uploaded all of them first.
+- **A forwarded photo** is seen like any photo. What is written on it cannot change a protected setting.
+- **A removed chat's helper** works on to its end and costs what it costs; only its result is dropped.
+- **If the power fails while a reply is being checked,** a correction that was due is lost.
+- **Going back to v6.1.0:** that day is short in the usage graph there. Limits, this month's figures and other days are not
+  affected. "All time" leaves out cached tokens there again, and starts counting them anew when you return. Photos already
+  copied to OpenAI are uploaded again when you return.
+- **Claude Opus 5.6 and Sonnet 5.6** sometimes refused a harmless number puzzle in our tries. If that happens, pick Sonnet 5.5.
+- **Hosted instances (Virtual Nimbus)** stay on v5.2.1 and get none of this release.
+
+### Checked on a device
+
+On two Freenove 2.8 inch boards (22 Dec), with the real AI services or prepared answers, and simulated Telegram messages. Each part
+ran on a build of its own, before the parts were put together:
+
+- the smaller image: the page, all of the device's own docs, both modes five starts out of five, and nothing lost when it
+  replaced v6.1.0 by cable;
+- reply times; one reply for an album with a text between its photos; no second reply and no message run twice after five
+  power cuts during the check; a helper's result within 2 seconds;
+- photos: the times above, the archive's files complete also after a power cut, an album of ten without running short of memory;
+- a photo's copy made after the reply, with both providers; no upload after a restart; `/clear` deleting the copies at both; a
+  provider that did not answer; a key that may not store files;
+- a chat added or removed on the web page, counted from its next message on.
+
+### Not yet checked on a device
+
+No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
+
+- this release put together, and its first start: new, and over v6.0.1, v5.2.1 and v5.9.0;
+- forwarded messages, moving the owner to another chat, guests' chats and the web page's chat;
+- the new Claude models and the new prices;
+- album labels, the words for a picture that is too large, and the microphone after a restart;
+- the wait on the first message after the update;
+- going back to v6.1.0;
+- anything through a real Telegram chat;
+- a board without a memory card, and a light ring's brightness;
+- the update over Wi-Fi to v6.2.0.
+
 ## v6.1.0 - Spend controls, more photos as images, prices that update, settings from the chat
 
 The update line the device shows is docs/release-notes/v6.1.0.txt: "More photos stay images, a daily spend cap,
