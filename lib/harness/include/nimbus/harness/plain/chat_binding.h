@@ -1617,6 +1617,8 @@ class ChatBinding {
     o.text.swap(o.others);
   }
   ToolOutput answerCall(const ToolCall& c, const TurnCtx& turn) {
+    // To the return: what device.control's settings (E2-SET1) and the row of a sent text (E2-SML3) judge by.
+    const DispatchTaint taint(turnTainted(turn), arena_.get(), engine_ ? engine_->digests() : nullptr);
     ToolOutput own;
     if (d_.turnTool && d_.turnTool(c, turn, own)) return own;   // E2-SRCH: search, view
     JsonDocument args;
@@ -1624,7 +1626,6 @@ class ChatBinding {
     // A direct call spelled with '_' (mcp_x_y) reaches the registry's dotted name, as one through `more` does (E2-REP2).
     const std::string regName = d_.registry->resolveName(c.name);
     const std::string& name = regName.empty() ? c.name : regName;
-    const DispatchTaint taint(turnTainted(turn));   // E2-SET1: what device.control's settings judge by (to the return)
     const nimbus::orch::ToolResult r = d_.registry->dispatch(name, args.as<JsonObjectConst>(), turn.who ? *turn.who : who_);
     ToolOutput o;
     o.id = c.id;

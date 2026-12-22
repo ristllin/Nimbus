@@ -74,6 +74,7 @@ DayRow dayRowOf(const EpisodicMessage& m) {
   r.spoken = r.media && m.kind == MsgKind::Audio && !m.text.empty() && m.tags.compare(0, 5, "sent:") != 0;
   r.ours = hasTag(m.tags, kStoredTag);
   r.held = !r.ours && hasTag(m.tags, kHeldTag);
+  r.outside = r.held && hasTag(m.tags, kOutsideTag);
   // harness conversation.h kClearBoundaryTag. E2-Z15 item 3: only the earlier engine's own /clear rows bound its
   // rows for engine 2's search and view (E2-CFIX2); engine 2's row (tagged e2) draws the web divider and stops
   // engine 1's history and a sub-agent's brief, which read the tags themselves.

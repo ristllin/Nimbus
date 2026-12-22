@@ -7,6 +7,8 @@
 
 #include "nimbus/harness/plain/hooks.h"
 #include "nimbus/harness/plain/turn.h"
+#include "nimbus/orch/tx/arena.h"
+#include "nimbus/orch/tx/digest.h"   // DigestEntry
 #include "nimbus/orch/tx/item.h"
 #include "nimbus/orch/unattended_policy.h"   // ToolUse, toolUseFor: the one tool classification (RB-Q2a)
 
@@ -80,8 +82,11 @@ const RailRow* taintExemptions(size_t& count);
 // Is this stored item outside content: a Result of class Outside, a User item with a File
 // part (a document the owner sent) or the fence in its text (a message he forwarded, plain/forwarded.h:
 // E2-SML2 W1), an Agent device note (a sub-agent's report), a Routine
-// device note carrying the outside-content fence (a routine's reply after outside content)?
+// device note carrying the outside-content fence (a routine's reply after outside content), an assistant's text sent here
+// from a conversation that held outside content (class Outside, lane E2-SML3)?
 bool itemOutside(const nimbus::orch::tx::Item& it);
+// Is an item stored after `q` outside content? `results`: a tool's results count too. `it`: the caller's buffer.
+bool holdsOutside(const nimbus::orch::tx::TxArena& arena, uint64_t q, bool results, nimbus::orch::tx::Item& it);
 // Does a turn's input taint it from the start: a sub-agent's report (Trigger::AgentResult)
 // a document part in the owner's message, or the fence in its text (a forwarded message, caption or voice
 // note)? His own photos and voice do not; typed text never does.
@@ -99,15 +104,25 @@ bool turnTainted(const TurnCtx& turn);
 // ChatBinding::dispatchCall around the registry's call and put back after it; false outside a dispatch. One task
 // dispatches (no concurrency on the device): a plain flag, no thread-local.
 bool dispatchTainted();
+// Lane E2-SML3: what the turn whose call runs now was shown (`shown`, `summaries`) holds outside content, read in this
+// turn or an earlier one: a text it sends to another chat may carry it there (notices.h sentRowTags). A turn is tainted by
+// what came since the last one only, and the person's next message sends it on. False outside a dispatch.
+bool dispatchShowsOutside();
 class DispatchTaint {
  public:
-  explicit DispatchTaint(bool tainted);
+  explicit DispatchTaint(bool tainted, const nimbus::orch::tx::TxArena* shown = nullptr,
+                         const std::vector<nimbus::orch::tx::DigestEntry>* summaries = nullptr);
   ~DispatchTaint();
   DispatchTaint(const DispatchTaint&) = delete;
   DispatchTaint& operator=(const DispatchTaint&) = delete;
+  struct Of {
+    bool tainted = false;
+    const nimbus::orch::tx::TxArena* shown = nullptr;
+    const std::vector<nimbus::orch::tx::DigestEntry>* summaries = nullptr;
+  };
 
  private:
-  bool prev_;
+  Of prev_;
 };
 
 // ---- the gate ------------------------------------------------------------------------------

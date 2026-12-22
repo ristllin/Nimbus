@@ -32,6 +32,7 @@ struct HostedSendParts {
   std::function<bool(const std::string& chat)> allowed;        // an approved Telegram chat
   std::function<std::string()> ownerChat;                      // the owner's Telegram chat ("" none)
   std::function<void(const std::string& chat, const std::string& text)> deliver;
+  std::function<void(const std::string& chat, const std::string& text)> sent;   // lane E2-SML3: a text went (its row)
   // One upload to Telegram: kind "photo" or "document"; false when it did not go (no bot, refused).
   std::function<bool(const std::string& chat, const std::string& kind, const std::string& name,
                      const std::string& bytes, const std::string& caption)>
@@ -121,6 +122,7 @@ inline ps::SendDeps deps(const HostedSendParts& p) {
   d.sendText = [p](const std::string& chat, const std::string& text) {
     if (!p.deliver) return false;
     p.deliver(chat, text);
+    if (p.sent) p.sent(chat, text);
     return true;
   };
   d.sendVoice = [](const std::string&, const std::string&) { return ps::VoiceSent{}; };   // never reached: voice is off

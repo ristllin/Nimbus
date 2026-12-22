@@ -360,6 +360,7 @@ void rowItem(const DayRow& r, uint64_t q, uint32_t turn, int16_t tz, Item& it) {
   } else {
     it.kind = ItemKind::Assistant;
     it.fin = true;
+    if (r.outside) it.cls = ResultClass::Outside;
     clipUtf8(it.x, kTier1AssistantText);
   }
 }

@@ -822,14 +822,7 @@ class TurnRun {
   // E2-SML2 W1): this turn is the first whose request carries it, so it is tainted, as
   // the turn a sub-agent's report arrives in is (lane RB-RL: plain/rails.h itemOutside).
   bool outsideSinceLastTurn() const {
-    tx::Item& it = t_.read;
-    for (size_t i = 0; i < d_.arena->count(); ++i) {
-      tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok() || e.q <= c_.lastRunQ) continue;
-      if (e.kind != tx::ItemKind::DeviceNote && e.kind != tx::ItemKind::User) continue;
-      if (d_.arena->get(i, it).ok() && itemOutside(it)) return true;
-    }
-    return false;
+    return holdsOutside(*d_.arena, c_.lastRunQ, /*results=*/false, t_.read);
   }
 
   // The owner message (u) before any model call; another trigger's text as its device note.

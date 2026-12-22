@@ -294,6 +294,7 @@ void encodeRoundKinds(Writer& w, const Item& it) {
       fieldU64(w, "rd", it.rd);
       fieldFlag(w, "fin", it.fin);
       fieldStr(w, "hdl", it.handle);   // a text over the message cap: where its whole is (RB-H81)
+      if (it.cls == ResultClass::Outside) fieldSlug(w, "cls", resultClassSlug(it.cls));   // E2-SML3: Item::cls
       return;
     case ItemKind::Call:
       fieldStr(w, "id", it.id);
@@ -805,7 +806,7 @@ const FieldRule kFields[] = {
     TX_STR("args", C, args),
     TX_BOOL("eff", C, eff),
     TX_BOOL("ok", R, ok),
-    {"cls", R, [](Cursor& c, Decoding& d) { return readSlug<ResultClass>(c, d.it.cls, resultClassSlug, 3, &kOutside); }},
+    {"cls", A | R, [](Cursor& c, Decoding& d) { return readSlug<ResultClass>(c, d.it.cls, resultClassSlug, 3, &kOutside); }},
     {"cls", H, [](Cursor& c, Decoding& d) { return readSlug<NoteClass>(c, d.it.note, noteClassSlug, kNoteClasses, &kUnknownNote); }},
     TX_STR("hdl", A | R, handle),
     TX_NUM("b", R, bytes),

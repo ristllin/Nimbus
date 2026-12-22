@@ -146,6 +146,7 @@ struct DayRow {
   // one the assistant sent here from another conversation. The import takes it as what it is, never as the earlier
   // engine's.
   bool held = false;
+  bool outside = false;   // lane E2-SML3: sent here by a turn that was shown outside content (tag "ev:out"): the item says so
   bool clearBoundary = false;   // the earlier engine's /clear row (tag "ev:clear"): older rows were cleared
   bool gapBefore = false;   // lane E2-Z73: a span the store could not read lies between the row before and this one
   std::string text;

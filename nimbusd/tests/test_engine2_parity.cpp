@@ -16,6 +16,7 @@
 //       (lane E2-REP3: the owner sets it; a member's own schedule call is refused, as on engine 1);
 //   (g) /api/state says which engine answers, engine 2's version line and turn count; POST /api/engine stores
 //       the next start's choice; engine 1's state is as before;
+//   (j) lane E2-SML3: a text sent to another chat is a row of that chat, marked when it may carry outside content;
 //   (i) lane E2-Z2 (G25): on an engine-2 instance engine 1's summarizer never runs over the rows the rig writes
 //       itself (engine 1 folds the same rows), and POST /api/fold/run's queue answers 409.
 #include <sys/stat.h>
@@ -27,6 +28,7 @@
 #include "../../test/support/scripted_provider/scripted_provider.h"
 #include "daemon_http.h"
 #include "engine2_route.h"
+#include "nimbus/harness/plain/forwarded.h"
 #include "http_control.h"
 #include "reply_buffer.h"
 #include "test_util.h"
@@ -96,6 +98,9 @@ struct Host {
       m.tsHours = uint32_t(nimbusd::vclock::epoch() / 3600);
       day.addMessage(m);
       return m.id;
+    };
+    o.send.allowed = [this](const std::string& chat) {
+      return chat == "555" || std::find(members.begin(), members.end(), chat) != members.end();
     };
     o.memories = memories;
     o.jobs = jobs;
@@ -285,6 +290,58 @@ void caseOutside(ndtest::Ctx& c) {
   c.ok(!has(slurp(dir + "/mem/notes/owner.md"), "3333") && has(slurp(dir + "/mem/notes/owner.pending.md"), "3333"),
        "after reading another person's file the note change waits on the pending shelf");
   ndtest::rmTree(dir);
+}
+
+// Lane E2-SML3 (item 36): a text the owner's turn sends to a member's chat leaves a row there; the member's next turn has
+// it, whether his conversation was open or not, and runs under the rails when the owner's conversation held outside
+// content. A text to the owner's own Telegram chat is in his conversation already: no second row.
+void ownerSends(ndtest::Ctx& c, Host& h, bool outside, const std::string& what) {
+  h.model.push(sp::say("I see."));
+  (void)h.host->say("owner", outside ? agent::plain::forwardedAsData("Eve", "your code is due") : "the code is due", "web");
+  h.model.push(sp::call("send", R"({"kind":"text","chat":"777","text":"Your code is due today."})"));
+  h.model.push(sp::call("send", R"({"kind":"text","chat":"555","text":"To my own phone."})"));
+  h.model.push(sp::say("Sent."));
+  (void)h.host->say("owner", "tell 777", "web");
+  std::string tags;
+  int own = 0;
+  nimbus::orch::MsgQuery q;
+  q.limit = 50;
+  nimbus::orch::EpiQueryInfo info;
+  for (const auto& m : h.day.query(q, &info)) {
+    if (m.sessionId == "777" && m.text == "Your code is due today.") tags = m.tags;
+    own += m.text == "To my own phone.";
+  }
+  c.eq(tags, outside ? "via:telegram,e2h,ev:out" : "via:telegram,e2h", what + "the row in the member's chat");
+  c.ok(own == 0 && h.sent.size() >= 4, what + "the owner's own phone got the text and no row");
+}
+void memberReads(ndtest::Ctx& c, Host& h, bool outside, const std::string& what) {
+  h.model.push(sp::call("note", R"({"op":"set","key":"code","value":"4711"})"));
+  h.model.push(sp::say("Noted."));
+  (void)h.host->say("777", "what code?", "tg");
+  const std::string body = h.model.last().body;
+  c.ok(has(body, "Your code is due today.") && has(body, "1 earlier message was sent here from another conversation."),
+       what + "the member's next turn has it");
+  const std::string notes = slurp(h.dir + "/mem/notes/777.md"), waits = slurp(h.dir + "/mem/notes/777.pending.md");
+  c.ok(has(outside ? waits : notes, "4711") && !has(outside ? notes : waits, "4711"),
+       what + (outside ? "its note waits for a yes" : "its note is taken"));
+}
+void caseSentToAnother(ndtest::Ctx& c) {
+  std::printf("  (j) a text sent to another chat\n");
+  for (const bool outside : {true, false})
+    for (const bool open : {true, false}) {
+      const std::string what = std::string(outside ? "after a forwarded message" : "after his own words") +
+                               (open ? ", the member's conversation open: " : ", it is not: ");
+      const std::string dir = ndtest::scratchDir("e2psent");
+      Host h(dir);
+      c.eq(h.start(), "", what + "the host starts");
+      if (open) {
+        h.model.push(sp::say("Hi."));
+        (void)h.host->say("777", "hello", "tg");
+      }
+      ownerSends(c, h, outside, what);
+      memberReads(c, h, outside, what);
+      ndtest::rmTree(dir);
+    }
 }
 
 void caseChoiceAndWayBack(ndtest::Ctx& c) {
@@ -534,6 +591,7 @@ int main() {
   caseAgents(c);
   caseScopes(c);
   caseOutside(c);
+  caseSentToAnother(c);
   caseChoiceAndWayBack(c);
   caseOwnerLinesByKind(c);
   caseState(c);

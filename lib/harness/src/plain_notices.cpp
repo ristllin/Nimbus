@@ -5,6 +5,7 @@
 #include <cstdlib>
 
 #include "nimbus/harness/jobs.h"           // fenceOutsideContent: the one fence (RB-Q2a)
+#include "nimbus/harness/plain/rails.h"    // dispatchShowsOutside
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/tx/item.h"
 #include "nimbus/orch/tx/old_engine.h"     // rowIdNumber, hasTag
@@ -20,6 +21,10 @@ std::string noticeRowTags(const std::string& own, uint64_t at, bool outside) {
   char t[64];
   std::snprintf(t, sizeof t, "%s%s%s%s,e2", own.empty() ? "" : ",", kNoticeTag, a, outside ? ",ev:out" : "");
   return own + t;
+}
+
+const char* sentRowTags() {   // tx::kHeldTag, tx::kOutsideTag
+  return dispatchShowsOutside() ? "via:telegram,e2h,ev:out" : "via:telegram,e2h";
 }
 
 std::string noticeNoteText(const std::string& words, uint64_t at, int16_t tzMinutes, uint16_t dayStartMin, bool outside) {
@@ -59,7 +64,7 @@ std::vector<NoticeRow> noticesToReplay(const std::vector<nimbus::orch::EpisodicM
     r.at = rowAt(m->tags);
     if (!r.at) r.at = (uint64_t)m->tsHours * 3600u;
     r.text = m->text;
-    r.outside = tx::hasTag(m->tags, kNoticeOutsideTag);
+    r.outside = tx::hasTag(m->tags, tx::kOutsideTag);
     out.push_back(std::move(r));
   }
   return out;

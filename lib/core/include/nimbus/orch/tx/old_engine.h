@@ -54,6 +54,8 @@ bool hasTag(const std::string& tags, const char* tag);
 // finds it.
 inline constexpr char kStoredTag[] = "e2";
 inline constexpr char kHeldTag[] = "e2h";
+// Beside them on a row whose words may come from outside content (a notice's; lane E2-SML3: a held message's).
+inline constexpr char kOutsideTag[] = "ev:out";
 std::string engine2RowTags(const std::string& role, const std::string& tags);
 
 OldFold oldFoldOf(const ChatFold& f);

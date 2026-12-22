@@ -272,6 +272,7 @@ struct Device {
     d.oldEngine = [this](tx::MigrateDeps& m) { return fill(m); };
     if (noCard) d.noCard = [] { return true; };
     d.parkHead = parkHead;   // E2-REP1: engine 1's gates on the summarizer too
+    d.outside = [](const std::string& tool) { return tool == "web_search"; };   // the tool says so (takeOutsideCall)
     binding.reset();
     binding.reset(new plain::ChatBinding(c, d));
     return binding->boot();
@@ -1793,6 +1794,8 @@ bool searchFinds(Device& dev, const std::string& query, const std::string& word)
   return has(text, word);
 }
 
+#include "sent_tests.h"   // lane E2-SML3: a text sent to another chat
+
 // What a first start with the card imports of seed(): the reference.
 tx::MigrationOutcome importWithCard() {
   Device ref;
@@ -1956,5 +1959,6 @@ int main(int, char**) {
   RUN_TEST(test_card1_two_starts_without_the_card_keep_both_exchanges_and_import_once);
   RUN_TEST(test_card1_every_sequence_of_starts_imports_once_and_keeps_every_exchange);
   RUN_TEST(test_card1_a_device_with_no_card_imports_its_flash_store_as_before);
+  sent::run();
   return UNITY_END();
 }

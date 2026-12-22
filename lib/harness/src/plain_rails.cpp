@@ -145,6 +145,7 @@ const RailRow* taintExemptions(size_t& count) {
 
 bool itemOutside(const tx::Item& it) {
   switch (it.kind) {
+    case tx::ItemKind::Assistant:   // sent here from a conversation that held outside content (E2-SML3)
     case tx::ItemKind::Result: return it.cls == tx::ResultClass::Outside;
     case tx::ItemKind::DeviceNote:   // a sub-agent's report; a routine's reply or a device notice the device fenced as outside
       return it.note == tx::NoteClass::Agent ||
@@ -153,6 +154,17 @@ bool itemOutside(const tx::Item& it) {
     case tx::ItemKind::User: return inputOutside(Trigger::Owner, it.x, it.parts);
     default: return false;
   }
+}
+
+bool holdsOutside(const tx::TxArena& arena, uint64_t q, bool results, tx::Item& it) {
+  for (size_t i = 0; i < arena.count(); ++i) {
+    tx::ArenaEntry e;
+    if (!arena.header(i, e).ok() || e.q <= q) continue;
+    const bool may = e.kind == tx::ItemKind::DeviceNote || e.kind == tx::ItemKind::User ||
+                     e.kind == tx::ItemKind::Assistant || (results && e.kind == tx::ItemKind::Result);
+    if (may && arena.get(i, it).ok() && itemOutside(it)) return true;
+  }
+  return false;
 }
 
 bool inputOutside(Trigger trigger, const std::string& text, const std::vector<tx::Part>& parts) {
@@ -175,11 +187,25 @@ bool readsOutsidePath(const std::string& tool, const std::string& argsJson) {
 bool turnTainted(const TurnCtx& turn) { return turn.tainted || turn.trigger == Trigger::AgentResult; }
 
 namespace {
-bool s_dispatchTainted = false;   // the call being dispatched (DispatchTaint)
+DispatchTaint::Of s_dispatch;   // the call being dispatched (DispatchTaint)
 }  // namespace
-bool dispatchTainted() { return s_dispatchTainted; }
-DispatchTaint::DispatchTaint(bool tainted) : prev_(s_dispatchTainted) { s_dispatchTainted = tainted; }
-DispatchTaint::~DispatchTaint() { s_dispatchTainted = prev_; }
+bool dispatchTainted() { return s_dispatch.tainted; }
+bool dispatchShowsOutside() {
+  if (s_dispatch.tainted) return true;
+  if (s_dispatch.summaries)
+    for (const tx::DigestEntry& d : *s_dispatch.summaries)   // a summary frames what it took from outside content
+      if (d.text.find(texts::summarizer::kFrameOpen) != std::string::npos) return true;
+  if (!s_dispatch.shown) return false;
+  tx::Item it;
+  return holdsOutside(*s_dispatch.shown, 0, /*results=*/true, it);
+}
+DispatchTaint::DispatchTaint(bool tainted, const tx::TxArena* shown, const std::vector<tx::DigestEntry>* summaries)
+    : prev_(s_dispatch) {
+  s_dispatch.tainted = tainted;
+  s_dispatch.shown = shown;
+  s_dispatch.summaries = summaries;
+}
+DispatchTaint::~DispatchTaint() { s_dispatch = prev_; }
 
 Status railFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, RailVerdict& out, size_t* row) {
   out = Verdict::Allow;

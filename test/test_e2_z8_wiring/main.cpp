@@ -424,7 +424,7 @@ void test_alb1_every_row_of_the_device_says_whose_it_is() {
   }
   TEST_ASSERT_EQUAL_MESSAGE(3, (int)writers, "a new writer of the day stream: give its rows engine2RowTags");
   // What a turn sent to another chat is held for that chat's import; the device's own lines go the notice route.
-  pins("src/agent/orchestrator_common.cpp", {"if (to != turnChat) return withTurnTag(\"via:telegram,e2h\");"});
+  pins("src/agent/orchestrator_common.cpp", {"if (to != turnChat) return withTurnTag(plain::sentRowTags());"});
   TEST_ASSERT_EQUAL_STRING("e2h", nimbus::orch::tx::kHeldTag);
   pins("src/agent/commands_plain.cpp", {"notice::recordRow(\"web\", String(r.mirror.c_str()), \"ev:budget\");"});
   pins("src/main.cpp", {(std::string("const char* tags = \"") + agent::plain::noticeRowTags("ev:orchboot", 0, false) + "\";").c_str()});

@@ -27,6 +27,7 @@
 #include "nimbus/harness/plain/connectors.h"   // lane E2-C2
 #include "nimbus/harness/plain/surface.h"   // lane E2-Z7 (G24): the web panels
 #include "nimbus/harness/plain/chat_binding.h"   // the device's binding (lane E2-P-HOST1)
+#include "nimbus/harness/plain/notices.h"        // sentRowTags (E2-SML3)
 #include "nimbus/harness/plain/photo_copies.h"   // E2-FIX610: /clear deletes the photo copies
 #include "nimbus/harness/plain/chat_commands.h"   // /clear's generation
 #include "nimbus/harness/plain/chat_photos.h"
@@ -396,6 +397,7 @@ class Engine2Host {
     sp.turnChat = [this] { return curChat_; };
     sp.webChat = o_.chatId;
     sp.deliver = o_.deliver;
+    sp.sent = [this](const std::string& chat, const std::string& text) { sentRow(chat, text); };
     sp.files = o_.files;
     sp.photoDir = o_.photoDir;
     (void)registerHostedSend(reg_, sp);
@@ -967,6 +969,15 @@ class Engine2Host {
     o_.deliver(o_.chatId, line);
     const std::string tg = o_.send.ownerChat ? o_.send.ownerChat() : std::string();
     if (!tg.empty() && tg != o_.chatId) o_.deliver(tg, line);
+  }
+  // Lane E2-SML3: a text the assistant sent to another conversation leaves a row there, as on the device
+  // (plain::sentRowTags): that conversation takes it in at its next start, and a member's resident one is let go so that
+  // its next turn is one. The owner's web chat and his Telegram chats are one conversation, which holds the call.
+  void sentRow(const std::string& chat, const std::string& text) {
+    const auto of = [this](const std::string& c) { return roleOf(c) == nimbus::orch::Role::Admin ? o_.chatId : c; };
+    if (!o_.captureRow || of(chat) == of(curChat_)) return;
+    (void)o_.captureRow(chat, "assistant", text, plain::sentRowTags());
+    if (member_ && member_->config().chatId == chat && !member_->unloaded()) member_.reset();
   }
   // A person's message the park holds: no request, engine 1's line (or nothing in that episode), and its row
   // in engine 1's day stream untagged, so the next import brings it into the conversation.

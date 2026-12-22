@@ -29,7 +29,6 @@ namespace plain {
 // The tag of every notice row, the tag that marks its words as from outside, and the one that carries its exact time
 // ("at:<epoch seconds>"; a row's own time has hour resolution only).
 inline constexpr char kNoticeTag[] = "ev:ntc";
-inline constexpr char kNoticeOutsideTag[] = "ev:out";
 inline constexpr char kNoticeAtTag[] = "at:";
 // The own tag of the line that says the chat's unattended turns pause, by the kind of pause (orch::ChatBreaker; lane
 // E2-FIX610): another kind has its own reason and length, so one told does not stand for the other.
@@ -41,6 +40,11 @@ inline constexpr char kNoticeClearTag[] = "ev:clear";
 
 // The row's tags: the caller's own (e.g. "ev:spend", "" for none), the notice tag, the time, the outside mark, "e2".
 std::string noticeRowTags(const std::string& own, uint64_t at, bool outside);
+
+// The tags of the row of a text the assistant sends to another chat, whose next start takes it in as sent from here
+// (tx::kHeldTag). Asked while the send runs: marked outside when what its turn was shown holds outside content
+// (rails.h dispatchShowsOutside), so that chat's next turn runs under the rails (lane E2-SML3).
+const char* sentRowTags();
 
 // The note's text: "[device sent 2026-11-17 Tue 13:02] <words>", the words fenced when they came from outside.
 std::string noticeNoteText(const std::string& words, uint64_t at, int16_t tzMinutes, uint16_t dayStartMin, bool outside);

@@ -11,6 +11,7 @@
 #include "nimbus/harness/head_arc.h"    // portable head-arc reconciler (W6)
 #include "nimbus/orch/voice_notes.h"     // cutForSpeech (ttsAnnounce)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/harness/plain/notices.h"  // sentRowTags (E2-SML3)
 #include "nimbus/harness/plain/texts.h"  // tenant.set_role's answer about the owner's chat (E2-SML2)
 #endif
 #include "nimbus/net/tg_owner.h"        // ownerChatOf
@@ -865,7 +866,7 @@ namespace {
 // transcript ("e2" by the store's door); to another chat, that chat's next start takes it in as sent from here.
 String sentRowTag(const String& to, const String& turnChat) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  if (to != turnChat) return withTurnTag("via:telegram,e2h");   // tx::kHeldTag
+  if (to != turnChat) return withTurnTag(plain::sentRowTags());   // held; marked where it may carry outside content
 #endif
   return withTurnTag("via:telegram");
 }

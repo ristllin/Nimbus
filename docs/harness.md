@@ -1531,6 +1531,14 @@ no reply for words.
   Such a note is outside content by the item rule, and the owner's next turn, the first whose
   request carries it, opens tainted, as the turn a sub-agent's report arrives in does. A routine
   that read nothing outside appends plain text and taints nothing.
+- **A text sent to another chat takes the mark along** (lane E2-SML3). A turn that reads outside
+  content may not send to another chat at all (the table below); the person's next message ("send it to
+  Ana") may, and the text can carry what was read. So the row in the other chat is tagged `ev:out` when
+  what the sending turn was shown holds outside content, from that turn or an earlier one: a result, a
+  forward, a document, a report, a framed line of the summary (`dispatchShowsOutside`,
+  `sentRowTags`). The import makes it an `a` item of class outside, which the item rule reads: that
+  chat's next turn opens tainted, a search or a view of it is outside content, and a text sent on from
+  there is marked too. Sent from a chat that held none, it marks nothing.
 - **One table decides a tainted turn.** Each call (a `more` call as the tool it reaches) is
   classed by the unattended policy's `toolUseFor` and matched against `kTaintExemptions`,
   first row wins, and a call no row names is refused:
