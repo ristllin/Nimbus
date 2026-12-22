@@ -58,8 +58,9 @@ static void test_no_notice_for_the_owner_is_lost_without_a_person() {
   const std::string src = readFile("src/agent/device_notice.cpp");
   const std::string e2 = src.substr(0, src.find("#else   // engine 1"));
   const std::string to = e2.substr(e2.find("bool toOwner("), 900);
-  TEST_ASSERT_TRUE(to.find("noticeRouteOf(ownerChat().c_str(), nimbus::net::OwnerNotice::Device)") != std::string::npos);
-  TEST_ASSERT_TRUE(to.find("record(String(r.chat.c_str()), text, r.tag, outside);") != std::string::npos);
+  TEST_ASSERT_TRUE(to.find("return owner.length() ? toChat(owner, text, block, outside) : toWeb(text, outside);") != std::string::npos);
+  TEST_ASSERT_TRUE(e2.find("noticeRouteOf(std::string(), nimbus::net::OwnerNotice::Device);\n  record(String(r.chat.c_str()), text, r.tag, outside);") !=
+                   std::string::npos);
   TEST_ASSERT_TRUE(e2.find(": toOwner(text, nullptr, s_out.block != 0, s_out.outside != 0);") != std::string::npos);
   TEST_ASSERT_TRUE(e2.find("bool reachesOwner(Resolver) { return true; }") != std::string::npos);
   for (const char* site : {"src/agent/provider_gate.cpp", "src/agent/memory_subsystem.cpp", "src/agent/adapters/image_vision.cpp",

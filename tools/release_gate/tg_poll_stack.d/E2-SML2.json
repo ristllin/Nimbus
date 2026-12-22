@@ -1,5 +1,5 @@
 {
-  "about": "Lane E2-SML2: a tool's answer passes one filter for other people's chats, so ChatBinding::dispatchCall calls answerCall, which holds what E2-PHO2's row for dispatchCall describes (the call into the turn's own tools). That row stays for an image where the two are one function.",
+  "about": "Lane E2-SML2: a tool's answer passes one filter for other people's chats, so ChatBinding::dispatchCall calls answerCall, which holds what E2-PHO2's row for dispatchCall describes (the call into the turn's own tools). That row stays for an image where the two are one function. The other rows are the test images': there the bench's scripted answer stands between the measured transport and the TLS one, and E2-LAT1 wraps newlib's file calls; both are read as cycles where the line table is whole.",
   "indirect": [
     {
       "in": "^agent::plain::ChatBinding::answerCall\\(",
@@ -7,6 +7,28 @@
         "^std::_Function_handler<bool \\(agent::plain::ToolCall const&, agent::plain::TurnCtx const&, agent::plain::ToolOutput&\\).*bindTurnTools\\(.*>::_M_invoke\\("
       ],
       "why": "chat_binding.h answerCall: ChatBindingDeps::turnTool, orchestrator_plain.cpp bindTurnTools' lambda (search, view, files, connectors)"
+    },
+    {
+      "in": "^agent::orchestrator::\\(anonymous namespace\\)::MeasuredTransport::exec\\(",
+      "targets": [
+        "^agent::TestAnswerTransport::exec\\(",
+        "^agent::\\(anonymous namespace\\)::TlsTransport::exec\\("
+      ],
+      "why": "orchestrator_plain.cpp MeasuredTransport::exec calls deviceTransport().exec: transport_tls.cpp's one TlsTransport, in a test build behind the one TestAnswerTransport; never another MeasuredTransport"
+    },
+    {
+      "in": "^agent::TestAnswerTransport::exec\\(",
+      "targets": [
+        "^agent::\\(anonymous namespace\\)::TlsTransport::exec\\("
+      ],
+      "why": "transport_tls.cpp deviceTransport: `static agent::TestAnswerTransport scripted(&real)`, its inner transport is the TlsTransport"
+    }
+  ],
+  "impossible_cycles": [
+    {
+      "caller": "^(read|write|close|open|rename|unlink|stat)$",
+      "callee": "^__wrap__(read|write|close|open|rename|unlink|stat)_r$",
+      "why": "src/sys/lat_trace.cpp (E2-LAT1, the test-cyd images): each wrapper times the real _read_r and the rest; tg_poll_stack.json's console row holds for them too (the console VFS forwards to the UART or USB-serial device it wraps, never back to the console)"
     }
   ]
 }

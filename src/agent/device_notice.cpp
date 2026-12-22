@@ -52,13 +52,19 @@ bool toChat(const String& chatId, const String& text, bool block, bool outside) 
   return queued;
 }
 
+// No person on the list: the web page is the owner's (E2-SML2 Y4). Its own frame: the deepest way of the turn task runs
+// through toOwner's.
+__attribute__((noinline)) static bool toWeb(const String& text, bool outside) {
+  if (!text.length()) return false;
+  const nimbus::net::NoticeRoute r = nimbus::net::noticeRouteOf(std::string(), nimbus::net::OwnerNotice::Device);
+  record(String(r.chat.c_str()), text, r.tag, outside);
+  return true;
+}
+
 bool toOwner(const String& text, Resolver, bool block, bool outside) {
   if (!telegram::onTurnTask()) return stage("", text, block, outside);
-  const nimbus::net::NoticeRoute r = nimbus::net::noticeRouteOf(ownerChat().c_str(), nimbus::net::OwnerNotice::Device);
-  if (r.telegram) return toChat(String(r.chat.c_str()), text, block, outside);
-  if (!text.length()) return false;
-  record(String(r.chat.c_str()), text, r.tag, outside);   // no person on the list: the web page is the owner's (E2-SML2 Y4)
-  return true;
+  const String owner = ownerChat();
+  return owner.length() ? toChat(owner, text, block, outside) : toWeb(text, outside);
 }
 bool reachesOwner(Resolver) { return true; }
 
