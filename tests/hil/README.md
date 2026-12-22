@@ -45,6 +45,22 @@ asking cannot disturb any board. `tests/hil/test_bench_guard_host.py` proves eac
 bus and a fake pyserial whose open is recorded: a refusal means no open happened. Do not write a forbidden MAC into
 any runner, test or doc; the host test fails on one.
 
+## A real model without a key on the board
+
+`tools/lan_provider.py` serves one provider's API on this computer's network address: it holds the key, passes a bench board's
+requests on, counts the money (its own stop, over restarts) and logs one line a request. The board's test build dials it by
+`HOSTVIA <host> <address>:<port>` (docs/tools-and-commands.md), with certificate checks off, and stores a placeholder key. Everything
+else on the board is as with the provider itself: the same host name, headers, body, TLS client and timeouts. The provider's
+answer reaches the board one local hop later, so times are measured on both sides of the server (`recv_ms`, `up_ms`).
+
+```bash
+python3 tools/lan_provider.py --provider anthropic --listen <this computer>:8444 --board <the board> \
+    --model claude-haiku-5-5 --cap-usd 0.50 --dir <folder> --env-file <the .env with the key>
+# on the board: tlsVerify off, a placeholder key saved, then on its console:
+#   HOSTVIA api.anthropic.com <this computer>:8444
+kill $(cat <folder>/anthropic.pid)     # when the step is over; a restart of the board ends HOSTVIA
+```
+
 ## The bench drivers (coverage/BENCH-5.0.0.md rows)
 
 The 5.0.0 bench plan's rows that had no command now have one each, all host-self-tested against
