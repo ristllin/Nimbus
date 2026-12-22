@@ -1185,8 +1185,25 @@ static void test_the_generated_table_is_current() {
   TEST_ASSERT_TRUE_MESSAGE(have == want, "request-budgets.md drifted from the code - re-bless with GOLDEN_UPDATE=1");
 }
 
+// Lane E2-MDL1: the models of 21 Dec 2026 have the window, output limit and tokenizer of their 5.5 siblings (official
+// pages, 22 Dec), so each gets its sibling's budget: the window, the read time, the body cap and the prompt target.
+static void test_the_5_6_models_get_their_siblings_budget() {
+  const char* pairs[][2] = {{"claude-sonnet-5-6", "claude-sonnet-5-5"}, {"claude-opus-5-6", "claude-opus-5-5"}};
+  for (const auto& p : pairs)
+    for (bool routed : {false, true}) {
+      const auto a = requestBudgetFor("anthropic", p[0], routed), b = requestBudgetFor("anthropic", p[1], routed);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(1000000, headWindowTokens("anthropic", p[0]), p[0]);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(b.targetTokens, a.targetTokens, p[0]);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(b.wireBodyBytes, a.wireBodyBytes, p[0]);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(b.minFinalTokens, a.minFinalTokens, p[0]);
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(b.tierTokens, a.tierTokens, p[0]);   // no size tier
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(readWindowMsFor("anthropic", p[1], routed), readWindowMsFor("anthropic", p[0], routed), p[0]);
+    }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_the_5_6_models_get_their_siblings_budget);
   RUN_TEST(test_every_head_inside_the_ruling_and_the_window);
   RUN_TEST(test_every_head_above_the_floor_fits_its_worst_round);
   RUN_TEST(test_haiku_inside_its_price_tier);

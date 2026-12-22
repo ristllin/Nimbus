@@ -182,6 +182,39 @@ static void test_the_money_safe_rule_keeps_capability_suffixes_apart() {
   TEST_ASSERT_FALSE(capsFor(Slot::Mistral, "claude-haiku-5-5", false).known);
 }
 
+constexpr uint8_t kClaudeEfforts = effort::kLow | effort::kMedium | effort::kHigh | effort::kXHigh | effort::kMax;
+
+// Lane E2-MDL1: the two models of 21 Dec 2026 have rows of their own (official pages, and the live probe of 22 Dec:
+// fixtures/anthropic_wire_2026-12). Thinking is always on: no thinking setting of an older model is ever sent to them.
+static void test_the_models_of_21_december_have_rows_of_their_own() {
+  for (const char* id : {"claude-opus-5-6", "claude-sonnet-5-6"}) {
+    const Caps c = capsFor(Slot::Anthropic, id, false);
+    TEST_ASSERT_TRUE_MESSAGE(c.matched->kind == MatchKind::Exact, id);
+    TEST_ASSERT_EQUAL_STRING(id, idOf(*c.matched));
+    TEST_ASSERT_EQUAL_MESSAGE(Thinking::AlwaysOn, c.row.thinking, id);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(kClaudeEfforts, c.row.effortSet, id);
+    TEST_ASSERT_EQUAL_MESSAGE(Replay::SignedBlocks, c.row.replay, id);
+    TEST_ASSERT_EQUAL_MESSAGE(ReplayScope::OpenTurn, c.row.replayScope, id);
+    TEST_ASSERT_EQUAL_UINT16_MESSAGE(512, c.row.cacheMinTok, id);
+    TEST_ASSERT_EQUAL_UINT16_MESSAGE(600, c.row.imagesMax, id);
+    TEST_ASSERT_EQUAL_UINT8_MESSAGE(choice::kAuto | choice::kNone, c.row.toolChoice, id);
+  }
+}
+
+// The class: a model nobody listed yet is never sent a thinking setting. Each Claude model since 5.5 refuses one an
+// older sibling took (disabled, then between_tools), so a family row sends none; only a listed model's row may.
+static void test_an_unlisted_claude_model_is_never_sent_a_thinking_setting() {
+  const CapsTable& t = builtinCaps();
+  int families = 0;
+  for (size_t i = 0; i < t.modelCount; i++) {
+    const ModelRow& r = t.models[i];
+    if (r.slot != Slot::Anthropic || r.kind == MatchKind::Exact) continue;
+    ++families;
+    TEST_ASSERT_TRUE_MESSAGE(r.thinking == Thinking::Off || r.thinking == Thinking::AlwaysOn, idOf(r));
+  }
+  TEST_ASSERT_TRUE(families >= 6);
+}
+
 // Lane E2-REP5 (review F5): an id the owner picks that no exact row lists keeps its family's photos, effort and
 // replay (engine 1 showed images to every claude-*); a truly unknown id keeps the fail-safe row (below).
 static void test_an_unlisted_snapshot_keeps_its_familys_facts() {
@@ -191,8 +224,9 @@ static void test_an_unlisted_snapshot_keeps_its_familys_facts() {
   TEST_ASSERT_TRUE(fable.row.effortSet & effort::kMedium);
   TEST_ASSERT_EQUAL(Replay::SignedBlocks, fable.row.replay);
   TEST_ASSERT_EQUAL(Thinking::AlwaysOn, fable.row.thinking);
-  const Caps sonnet = capsFor(Slot::Anthropic, "claude-sonnet-5-6", false);
-  TEST_ASSERT_EQUAL_UINT8(effort::kLow | effort::kMedium | effort::kHigh, sonnet.row.effortSet);
+  const Caps sonnet = capsFor(Slot::Anthropic, "claude-sonnet-5-7", false);
+  TEST_ASSERT_TRUE(sonnet.matched->kind == MatchKind::Prefix);
+  TEST_ASSERT_EQUAL_UINT8(kClaudeEfforts, sonnet.row.effortSet);   // as claude-sonnet-5-6, the newest listed
   const Caps old = capsFor(Slot::Anthropic, "claude-3-7-sonnet", false);   // any other claude-*: photos, nothing it may refuse
   TEST_ASSERT_TRUE(old.row.inputKinds & input::kImage);
   TEST_ASSERT_EQUAL_UINT8(0, old.row.effortSet);
@@ -415,6 +449,8 @@ int main(int, char**) {
   RUN_TEST(test_the_money_safe_rule_keeps_capability_suffixes_apart);
   RUN_TEST(test_an_unknown_model_gets_the_fail_safe_row);
   RUN_TEST(test_an_unlisted_snapshot_keeps_its_familys_facts);
+  RUN_TEST(test_the_models_of_21_december_have_rows_of_their_own);
+  RUN_TEST(test_an_unlisted_claude_model_is_never_sent_a_thinking_setting);
   RUN_TEST(test_rows_carry_the_facts_the_design_relies_on);
   RUN_TEST(test_a_routed_row_takes_the_routers_limits);
   RUN_TEST(test_every_refusal_only_narrows_every_row);

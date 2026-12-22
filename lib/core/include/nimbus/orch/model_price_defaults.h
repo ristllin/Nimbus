@@ -27,7 +27,7 @@ namespace orch {
 // The table's date, a full ISO date (lane E2-PRC2): a signed price file replaces a row of this
 // table only when the file's own date is NEWER (price_file.h), compared as text. Bump it with
 // every price change; tools/release/gen_price_file.py stamps the file with it.
-inline constexpr const char* kBuiltinPricesAsOf = "2026-12-20";
+inline constexpr const char* kBuiltinPricesAsOf = "2026-12-22";
 
 // A model row's request-size tier (claude-haiku-5-5 bills a request whose prompt is
 // over 100K tokens at its own, higher rates): the spend of such a request files under
@@ -76,14 +76,16 @@ inline constexpr BuiltinPrice kBuiltinPrices[] = {
     {"openai", "gpt-image-1", 10000000, 40000000, 0},
     {"openai", "gpt-4o-mini-transcribe", 3000000, 5000000, 0},
     {"openai", "*", 2500000, 10000000, 0},
-    // Anthropic list prices (pricing page, re-read 20 Dec 2026: P/analysis-2026-12-20/
-    // wave0-anthropic-limits-verified.md): input, output, cache read, 5-minute write,
-    // 1-hour write. Reads are 0.025x on Fable 5.x, 0.05x on Opus 5.5 and Sonnet 5.5,
+    // Anthropic list prices (platform.claude.com/docs/en/about-claude/pricing, re-read 22 Dec
+    // 2026, lane E2-MDL1: every row as the page): input, output, cache read, 5-minute write,
+    // 1-hour write. Reads are 0.025x on Fable 5.x, 0.05x on Opus and Sonnet 5.5 and 5.6,
     // 0.1x on the rest; writes 1.25x (5 minutes) and 2x (1 hour) everywhere.
     {"anthropic", "claude-fable-5-2", 8000000, 40000000, 0, 200000, 10000000, 16000000},
     {"anthropic", "claude-fable-5-1", 10000000, 50000000, 0, 250000, 12500000, 20000000},
+    {"anthropic", "claude-opus-5-6", 4000000, 20000000, 0, 200000, 5000000, 8000000},
     {"anthropic", "claude-opus-5-5", 4000000, 20000000, 0, 200000, 5000000, 8000000},
     {"anthropic", "claude-opus-5", 5000000, 25000000, 0, 500000, 6250000, 10000000},
+    {"anthropic", "claude-sonnet-5-6", 2000000, 10000000, 0, 100000, 2500000, 4000000},
     {"anthropic", "claude-sonnet-5-5", 2000000, 10000000, 0, 100000, 2500000, 4000000},
     {"anthropic", "claude-sonnet-5", 2000000, 10000000, 0, 200000, 2500000, 4000000},
     // A prompt over 100K tokens (input plus cache reads and writes) bills the whole

@@ -168,13 +168,15 @@ static void test_a_model_with_no_row_is_counted_high_everywhere() {
   TEST_ASSERT_TRUE(z.cacheR * 1000 >= z.in * 186);
 }
 
-// 2. The rows (pricing page, 20 Dec 2026): input, output, read, 5-minute write, 1-hour write.
+// 2. The rows (pricing page, 22 Dec 2026): input, output, read, 5-minute write, 1-hour write.
 static void test_the_anthropic_rows_are_the_pricing_page() {
   struct Row { const char* m; uint64_t in, out, r, w5, w1h; } rows[] = {
       {"claude-fable-5-2", 8000000, 40000000, 200000, 10000000, 16000000},
       {"claude-fable-5-1", 10000000, 50000000, 250000, 12500000, 20000000},
+      {"claude-opus-5-6", 4000000, 20000000, 200000, 5000000, 8000000},
       {"claude-opus-5-5", 4000000, 20000000, 200000, 5000000, 8000000},
       {"claude-opus-5", 5000000, 25000000, 500000, 6250000, 10000000},
+      {"claude-sonnet-5-6", 2000000, 10000000, 100000, 2500000, 4000000},
       {"claude-sonnet-5-5", 2000000, 10000000, 100000, 2500000, 4000000},
       {"claude-sonnet-5", 2000000, 10000000, 200000, 2500000, 4000000},
       {"claude-haiku-5-5", 100000, 500000, 10000, 125000, 200000},

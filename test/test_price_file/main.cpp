@@ -578,10 +578,10 @@ void test_the_fetch_is_due_only_for_a_newer_file_once_a_day() {
 void test_the_status_line_says_where_prices_come_from() {
   char line[640];
   TEST_ASSERT_TRUE(orch::priceStatusLine(line, sizeof line, nullptr, nullptr) > 0);
-  TEST_ASSERT_EQUAL_STRING("Prices: built-in table of 2026-12-20.", line);
+  TEST_ASSERT_EQUAL_STRING("Prices: built-in table of 2026-12-22.", line);
   useFile(doc("2027-01-15", kOneRow));
   orch::priceStatusLine(line, sizeof line, &g_file, "sig");
-  TEST_ASSERT_EQUAL_STRING("Prices: built-in table of 2026-12-20, updated 2027-01-15 from the price file. "
+  TEST_ASSERT_EQUAL_STRING("Prices: built-in table of 2026-12-22, updated 2027-01-15 from the price file. "
                            "The last price file was not used: its signature did not verify.", line);
   TEST_ASSERT_EQUAL(0, orch::priceStatusLine(line, 16, &g_file, nullptr));
 }

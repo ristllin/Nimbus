@@ -36,6 +36,7 @@ ant-structured = "https://platform.claude.com/docs/en/build-with-claude/structur
 ant-cache = "https://platform.claude.com/docs/en/build-with-claude/prompt-caching"
 ant-versioning = "https://platform.claude.com/docs/en/api/versioning"
 ant-stops = "https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons"
+ant-thinking = "https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration"
 oai-index = "https://developers.openai.com/api/docs/models"
 oai-gpt-6-luna = "https://developers.openai.com/api/docs/models/gpt-6-luna"
 oai-gpt-6-sol = "https://developers.openai.com/api/docs/models/gpt-6-sol"
@@ -314,6 +315,16 @@ refused_choices = { v = ["any", "named"], src = "ant-errors", read = "2026-11-24
 [[model]]
 slot = "anthropic"
 kind = "exact"
+match = "claude-opus-5-6"
+inherit = "claude5"
+thinking = { v = "always_on", src = "test/support/fixtures/anthropic_wire_2026-12/error_disabled_refused.json:1", read = "2026-12-22", ver = "recorded", note = "disabled, between_tools and enabled are each a 400 (ant-thinking says the same)" }
+effort = { v = ["low", "medium", "high", "xhigh", "max"], src = "ant-effort", read = "2026-12-22", ver = "docs" }
+cache_min_tok = { v = 512, src = "ant-cache", read = "2026-12-22", ver = "docs" }
+refused_choices = { v = ["any", "named"], src = "ant-tools", read = "2026-12-22", ver = "docs" }
+
+[[model]]
+slot = "anthropic"
+kind = "exact"
 match = "claude-opus-5-5"
 inherit = "claude5"
 thinking = { v = "always_on", src = "ant-effort", read = "2026-11-24", ver = "docs", note = "disabled is a 400" }
@@ -324,6 +335,16 @@ slot = "anthropic"
 kind = "exact"
 match = "claude-opus-5"
 inherit = "claude5"
+
+[[model]]
+slot = "anthropic"
+kind = "exact"
+match = "claude-sonnet-5-6"
+inherit = "claude5"
+thinking = { v = "always_on", src = "test/support/fixtures/anthropic_wire_2026-12/error_between_tools_refused.json:1", read = "2026-12-22", ver = "recorded", note = "between_tools, which claude-sonnet-5-5 takes, is a 400; so are disabled and enabled (ant-thinking says the same)" }
+effort = { v = ["low", "medium", "high", "xhigh", "max"], src = "ant-effort", read = "2026-12-22", ver = "docs", note = "the model's own default is medium (claude-sonnet-5-5: high); the engine always sends one" }
+cache_min_tok = { v = 512, src = "ant-cache", read = "2026-12-22", ver = "docs" }
+refused_choices = { v = ["any", "named"], src = "ant-tools", read = "2026-12-22", ver = "docs" }
 
 [[model]]
 slot = "anthropic"
@@ -360,8 +381,10 @@ deprecated_on = "retired by policy (tools/model_id_allowlist.json); kept so a de
 
 # Family prefix rows (lane E2-REP5, review F5): an id no exact row names (a newer snapshot the owner picks
 # from the provider's list) keeps its family's photos, effort set and replay instead of the fail-safe '*'
-# row. Each family row repeats its newest listed sibling; "claude-" alone keeps engine 1's images for every
-# claude-* id and sends no effort, thinking or structured form (an older model may refuse them).
+# row. Each family row repeats its newest listed sibling, but none has a thinking setting to send (always_on:
+# no field; lane E2-MDL1): each release since 5.5 refused the setting its older sibling took. "claude-" alone
+# keeps engine 1's images for every claude-* id and sends no effort, thinking or structured form (an older
+# model may refuse them).
 [[model]]
 slot = "anthropic"
 kind = "prefix"
@@ -386,7 +409,7 @@ slot = "anthropic"
 kind = "prefix"
 match = "claude-opus-5"
 inherit = "claude5"
-thinking = { v = "always_on", src = "ant-effort", read = "2026-11-24", ver = "docs", note = "as claude-opus-5-5, its newest listed sibling" }
+thinking = { v = "always_on", src = "ant-effort", read = "2026-11-24", ver = "docs", note = "as claude-opus-5-6, its newest listed sibling" }
 refused_choices = { v = ["any", "named"], src = "ant-errors", read = "2026-11-24", ver = "docs" }
 
 [[model]]
@@ -394,8 +417,7 @@ slot = "anthropic"
 kind = "prefix"
 match = "claude-sonnet-5"
 inherit = "claude5"
-thinking = { v = "between_tools", src = "ant-effort", read = "2026-11-24", ver = "docs", note = "as claude-sonnet-5-5, its newest listed sibling" }
-effort = { v = ["low", "medium", "high"], src = "ant-effort", read = "2026-11-24", ver = "docs", note = "between_tools at xhigh or max is a 400" }
+thinking = { v = "always_on", src = "ant-thinking", read = "2026-12-22", ver = "docs", note = "as claude-sonnet-5-6, its newest listed sibling; only claude-sonnet-5-5 takes between_tools" }
 refused_choices = { v = ["any", "named"], src = "ant-errors", read = "2026-11-24", ver = "docs" }
 
 [[model]]
@@ -403,6 +425,7 @@ slot = "anthropic"
 kind = "prefix"
 match = "claude-haiku-5"
 inherit = "claude5"
+thinking = { v = "always_on", src = "design", read = "2026-12-22", ver = "default", note = "fail-safe for a Haiku nobody listed yet: no field is never refused; claude-haiku-5-5 itself takes disabled (its own row)" }
 
 # ---- openai ----
 [[model]]

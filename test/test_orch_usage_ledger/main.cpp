@@ -2200,7 +2200,7 @@ static void test_usage_models_json_parts_add_up_to_the_estimate() {
   bodyLedger(L, ed);
   JsonDocument d;
   usageModelsDoc(L, ed, d);
-  TEST_ASSERT_EQUAL_STRING("2026-12-20", d["asOf"] | "");
+  TEST_ASSERT_EQUAL_STRING("2026-12-22", d["asOf"] | "");
   for (const char* p : {"anthropic", "openai", "tavily"}) {
     TEST_ASSERT_EQUAL_UINT64_MESSAGE(L.estCents(p), d["provRate"][p]["est"] | 0ULL, p);
     TEST_ASSERT_EQUAL_UINT64_MESSAGE(L.estCents(p), partsOf(d, p), p);

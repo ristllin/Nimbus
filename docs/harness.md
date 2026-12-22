@@ -1184,6 +1184,11 @@ after a restart.
   turn) and sends `omissionLine` (the engine's `tx::omissionLine` text) in their place, only
   when that line is set; the line opens the request whenever the ladder names one, also when the
   turns it names were already dropped from RAM by a full arena. The wire writes no text of its own.
+- **Thinking on the guard round** (its last request, tool choice none): the model's row in
+  `tools/model_caps/models.toml` says what is sent, never a model name in code. `thinking = adaptive`
+  sends `{"type":"disabled"}`, `between_tools` sends that type, both at effort high or below; `always_on`
+  sends no thinking field (Opus and Sonnet 5.6 answer either setting with a 400, and with the engine's
+  limit line after the results they answer in text). A Claude model with no row of its own is sent none.
 - **Signed thinking under the ladder**: once any rung is applied in a turn (an omission line
   naming turns a full arena dropped counts), none of the open turn's thinking is sent. A thinking block's signature binds every byte before it; a rung
   changes those bytes, and where the API enforces that check it refuses the request ("bound to a

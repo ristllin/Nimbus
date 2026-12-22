@@ -1,5 +1,5 @@
 nimbus-prices 1
-date 2026-12-20
+date 2026-12-22
 row p=openai m=gpt-6-astra in=10000000 out=50000000
 row p=openai m=gpt-6-sol in=2000000 out=10000000
 row p=openai m=gpt-6.1-sol in=2000000 out=10000000
@@ -15,8 +15,10 @@ row p=openai m=gpt-image-1 in=10000000 out=40000000
 row p=openai m=gpt-4o-mini-transcribe in=3000000 out=5000000
 row p=anthropic m=claude-fable-5-2 in=8000000 out=40000000 cr=200000 cw=10000000 cw1h=16000000
 row p=anthropic m=claude-fable-5-1 in=10000000 out=50000000 cr=250000 cw=12500000 cw1h=20000000
+row p=anthropic m=claude-opus-5-6 in=4000000 out=20000000 cr=200000 cw=5000000 cw1h=8000000
 row p=anthropic m=claude-opus-5-5 in=4000000 out=20000000 cr=200000 cw=5000000 cw1h=8000000
 row p=anthropic m=claude-opus-5 in=5000000 out=25000000 cr=500000 cw=6250000 cw1h=10000000
+row p=anthropic m=claude-sonnet-5-6 in=2000000 out=10000000 cr=100000 cw=2500000 cw1h=4000000
 row p=anthropic m=claude-sonnet-5-5 in=2000000 out=10000000 cr=100000 cw=2500000 cw1h=4000000
 row p=anthropic m=claude-sonnet-5 in=2000000 out=10000000 cr=200000 cw=2500000 cw1h=4000000
 row p=anthropic m=claude-haiku-5-5 in=100000 out=500000 cr=10000 cw=125000 cw1h=200000 long=100000

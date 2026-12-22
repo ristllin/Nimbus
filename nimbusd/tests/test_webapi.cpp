@@ -114,7 +114,7 @@ static void checkStatus(ndtest::Ctx& c, DaemonHttpTransport& cl, int port, const
   c.ok((ud["provRate"]["openai"]["oIn"] | 0ULL) == 10000000ULL &&
            (ud["provRate"]["openai"]["rIn"] | 0ULL) == 2500000ULL,
        "openai's fold price is its highest built-in price, the residual its default");
-  c.ok(has(um.body, "\"asOf\":\"2026-12-20\""), "usage/models names the built-in price date");
+  c.ok(has(um.body, "\"asOf\":\"2026-12-22\""), "usage/models names the built-in price date");
 }
 
 // Memory dashboard: real engine reads in the shapes the app renders.

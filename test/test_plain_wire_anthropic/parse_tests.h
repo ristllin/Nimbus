@@ -620,6 +620,13 @@ void test_the_guard_round_turns_thinking_off_where_the_row_says_how() {
       {"claude-haiku-5-5", "max", nullptr},
       {"claude-opus-5-5", "medium", nullptr},
       {"claude-fable-5-1", "medium", nullptr},
+      // Lane E2-MDL1: these refuse "disabled" and "between_tools" (guard_*_refused.json); with no thinking member and
+      // the engine's limit line both answered in text, 8 of 8. An unlisted model gets none either.
+      {"claude-sonnet-5-6", "medium", nullptr},
+      {"claude-sonnet-5-6", "low", nullptr},
+      {"claude-opus-5-6", "medium", nullptr},
+      {"claude-sonnet-5-7", "medium", nullptr},
+      {"claude-haiku-5-6", "medium", nullptr},
       {"claude-haiku-4-5", "", nullptr},
   };
   const std::string none = R"("tool_choice":{"type":"none"})", autoChoice = R"("tool_choice":{"type":"auto"})";

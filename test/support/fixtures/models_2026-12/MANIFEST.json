@@ -1,10 +1,11 @@
 {
-  "recorded_utc": "2026-12-20T00:00Z",
-  "recorded_by": "lane E2-PRC1, program-2026-10-18 (no keys, no request): the 2026-10 anthropic recording with claude-fable-5-2 added by hand from the pricing page and models overview re-read on 20 Dec 2026 (P/analysis-2026-12-20/wave0-anthropic-limits-verified.md: 1M context, 128K output); its other fields are copied from claude-fable-5-1 and its created_at is the date it was added",
+  "recorded_utc": "2026-12-22T07:12Z",
+  "recorded_by": "lane E2-MDL1, program-2026-10-18 (one free GET, the key never stored); replaces lane E2-PRC1's derived list of 20 Dec",
   "files": {
-    "anthropic.json": "GET https://api.anthropic.com/v1/models (20 Dec 2026 shape, derived)"
+    "anthropic.json": "GET https://api.anthropic.com/v1/models?limit=1000"
   },
   "consumers": [
+    "test/test_model_catalog",
     "tools/model_id_lint.py"
   ]
 }

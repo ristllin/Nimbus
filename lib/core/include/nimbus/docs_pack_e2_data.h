@@ -714,7 +714,7 @@ only when a newer one is announced, checks its signature, and keeps the file it 
 problem. Your own prices always win. A row from the file is used for a model the built-in
 table lacks, or when the file is newer than the table; a row far from the table's price is
 held back. The Software update panel and `device.status` show one line, for example
-"Prices: built-in table of 2026-12-20, updated 2027-01-15 from the price file." with any
+"Prices: built-in table of 2026-12-22, updated 2027-01-15 from the price file." with any
 rows held back and why the last file was not used.)NIMBUSDOC"},
   {"ota#the-candidate-channel", "The candidate channel",
    R"NIMBUSDOC(A device whose `/data/ota_channel.txt` holds `candidate` also reads

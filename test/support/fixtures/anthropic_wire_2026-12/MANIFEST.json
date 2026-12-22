@@ -1,0 +1,19 @@
+{
+  "recorded_utc": "2026-12-22T07:12Z to 07:18Z",
+  "recorded_by": "lane E2-MDL1, program-2026-10-18: direct requests with made-up content in the engine-2 wire's own form (anthropic-version 2023-06-01, effort medium), 0.130 USD; message and request ids scrubbed",
+  "files": {
+    "error_between_tools_refused.json": "POST https://api.anthropic.com/v1/messages, claude-sonnet-5-6: guard round with thinking {type: between_tools}: 400",
+    "error_disabled_refused.json": "POST https://api.anthropic.com/v1/messages, claude-opus-5-6: guard round with thinking {type: disabled}: 400",
+    "error_photo_became_a_line.json": "POST https://api.anthropic.com/v1/messages, claude-opus-5-6: round 2 with the turn's thinking, the photo of round 1 now a text line: 400",
+    "error_photo_id_became_bytes.json": "POST https://api.anthropic.com/v1/messages, claude-sonnet-5-6: round 2 with the turn's thinking, the photo of round 1 (file id) now base64: 400; a second file id of the same photo answers the same",
+    "photo_became_a_line_no_thinking.json": "POST https://api.anthropic.com/v1/messages, claude-opus-5-6: the same round 2 without the turn's thinking: 200",
+    "guard_round_limit_line_sonnet.json": "POST https://api.anthropic.com/v1/messages, claude-sonnet-5-6: guard round, tool_choice none, no thinking field, the engine's limit line after the results: text",
+    "guard_round_limit_line_opus.json": "POST https://api.anthropic.com/v1/messages, claude-opus-5-6: the same on claude-opus-5-6: text",
+    "refusal_after_thinking.json": "POST https://api.anthropic.com/v1/messages, claude-opus-5-6: a harmless number puzzle refused as cryptanalysis, after a thinking block"
+  },
+  "consumers": [
+    "test/test_plain_wire_anthropic",
+    "test/test_wire_errors",
+    "tools/model_caps/models.toml"
+  ]
+}

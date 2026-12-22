@@ -8,14 +8,16 @@ namespace nimbus {
 namespace orch {
 namespace caps {
 
-inline constexpr size_t kCapsDataBytes = 2635;   // rows and pool, as gen_caps.py counts them
+inline constexpr size_t kCapsDataBytes = 2721;   // rows and pool, as gen_caps.py counts them
 
 // The string pool (offset 0 is the empty string).
 inline constexpr char kCapsPool[] =
     "\0"
     "claude-fable-5-1\0"
+    "claude-opus-5-6\0"
     "claude-opus-5-5\0"
     "claude-opus-5\0"
+    "claude-sonnet-5-6\0"
     "claude-sonnet-5-5\0"
     "claude-sonnet-5\0"
     "claude-haiku-5-5\0"
@@ -98,97 +100,99 @@ inline constexpr char kCapsPool[] =
 inline constexpr ModelRow kCapsModels[] = {
     {0, Slot::Anthropic, MatchKind::Any, CapMode::Required, CapParam::MaxTokens, 1, 3, 3072, 4, 20, 1, IdRule::AnthropicPattern, Structured::None, Structured::None, Thinking::Off, 0, Replay::None, ReplayScope::OpenTurn, CacheStyle::Automatic, 1024, UsageMode::InputExcludesCache, 47},  // anthropic/*
     {1, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::AlwaysOn, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-fable-5-1
-    {18, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::AlwaysOn, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-opus-5-5
-    {34, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::Adaptive, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-opus-5
-    {48, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::BetweenTools, 28, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-sonnet-5-5
-    {66, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::Adaptive, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 1024, UsageMode::InputExcludesCache, 47},  // anthropic/claude-sonnet-5
-    {82, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::Adaptive, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-haiku-5-5
-    {99, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 100, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::Off, 0, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 4096, UsageMode::InputExcludesCache, 47},  // anthropic/claude-haiku-4-5
-    {116, Slot::Anthropic, MatchKind::Prefix, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::None, Structured::None, Thinking::Off, 0, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-
-    {124, Slot::Anthropic, MatchKind::Prefix, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::AlwaysOn, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-fable-5
-    {34, Slot::Anthropic, MatchKind::Prefix, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::AlwaysOn, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-opus-5
-    {66, Slot::Anthropic, MatchKind::Prefix, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::BetweenTools, 28, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-sonnet-5
-    {139, Slot::Anthropic, MatchKind::Prefix, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::Adaptive, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-haiku-5
+    {18, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::AlwaysOn, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-opus-5-6
+    {34, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::AlwaysOn, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-opus-5-5
+    {50, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::Adaptive, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-opus-5
+    {64, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::AlwaysOn, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-sonnet-5-6
+    {82, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::BetweenTools, 28, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-sonnet-5-5
+    {100, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::Adaptive, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 1024, UsageMode::InputExcludesCache, 47},  // anthropic/claude-sonnet-5
+    {116, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::Adaptive, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-haiku-5-5
+    {133, Slot::Anthropic, MatchKind::Exact, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 100, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::Off, 0, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 4096, UsageMode::InputExcludesCache, 47},  // anthropic/claude-haiku-4-5
+    {150, Slot::Anthropic, MatchKind::Prefix, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::None, Structured::None, Thinking::Off, 0, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-
+    {158, Slot::Anthropic, MatchKind::Prefix, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::AlwaysOn, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-fable-5
+    {50, Slot::Anthropic, MatchKind::Prefix, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::AlwaysOn, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-opus-5
+    {100, Slot::Anthropic, MatchKind::Prefix, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::AlwaysOn, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-sonnet-5
+    {173, Slot::Anthropic, MatchKind::Prefix, CapMode::Required, CapParam::MaxTokens, 3, 15, 7324, 600, 31, 3, IdRule::AnthropicPattern, Structured::AnthropicOutputConfig, Structured::AnthropicOutputConfig, Thinking::AlwaysOn, 124, Replay::SignedBlocks, ReplayScope::OpenTurn, CacheStyle::Explicit4, 512, UsageMode::InputExcludesCache, 47},  // anthropic/claude-haiku-5
     {0, Slot::OpenAI, MatchKind::Any, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 1, 3, 3072, 4, 20, 1, IdRule::Passthrough, Structured::None, Structured::None, Thinking::Off, 0, Replay::None, ReplayScope::OpenTurn, CacheStyle::Automatic, 1024, UsageMode::InputIncludesCache, 47},  // openai/*
-    {154, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 126, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-6-astra
-    {166, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 126, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-6.1-sol
-    {178, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-6-sol
-    {188, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-6-luna
-    {199, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-5.6-sol
-    {211, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-5.6
-    {219, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-5.6-terra
-    {233, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-5.6-luna
-    {246, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 0, Replay::None, ReplayScope::OpenTurn, CacheStyle::OpenaiImplicit, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-4o-mini
-    {258, Slot::OpenAI, MatchKind::Prefix, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-6
-    {211, Slot::OpenAI, MatchKind::Prefix, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-5.6
+    {188, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 126, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-6-astra
+    {200, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 126, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-6.1-sol
+    {212, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-6-sol
+    {222, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-6-luna
+    {233, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-5.6-sol
+    {245, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-5.6
+    {253, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-5.6-terra
+    {267, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-5.6-luna
+    {280, Slot::OpenAI, MatchKind::Exact, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 0, Replay::None, ReplayScope::OpenTurn, CacheStyle::OpenaiImplicit, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-4o-mini
+    {292, Slot::OpenAI, MatchKind::Prefix, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-6
+    {245, Slot::OpenAI, MatchKind::Prefix, CapMode::OmitDirectCeilRouted, CapParam::MaxOutputTokens, 3, 15, 3072, 1500, 6, 27, IdRule::AnthropicPattern, Structured::ResponsesTextFormat, Structured::ResponsesTextFormat, Thinking::Off, 127, Replay::EncryptedItems, ReplayScope::AllTurns, CacheStyle::OpenaiBreakpoints, 1024, UsageMode::InputIncludesCache, 63},  // openai/gpt-5.6
     {0, Slot::Mistral, MatchKind::Any, CapMode::SendAlways, CapParam::MaxTokens, 1, 3, 3072, 4, 20, 1, IdRule::Mistral9, Structured::None, Structured::None, Thinking::Off, 0, Replay::None, ReplayScope::OpenTurn, CacheStyle::Automatic, 1024, UsageMode::InputIncludesCache, 47},  // mistral/*
-    {264, Slot::Mistral, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 15, 20480, 100, 4, 31, IdRule::Mistral9, Structured::ChatJsonSchema, Structured::None, Thinking::Off, 28, Replay::ThinkChunks, ReplayScope::AllTurns, CacheStyle::KeyHint, 64, UsageMode::InputIncludesCache, 63},  // mistral/mistral-large-4-0
-    {282, Slot::Mistral, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 15, 20480, 100, 4, 31, IdRule::Mistral9, Structured::ChatJsonSchema, Structured::None, Thinking::Off, 28, Replay::ThinkChunks, ReplayScope::AllTurns, CacheStyle::KeyHint, 64, UsageMode::InputIncludesCache, 63},  // mistral/mistral-large-4
-    {298, Slot::Mistral, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 15, 20480, 100, 4, 31, IdRule::Mistral9, Structured::ChatJsonSchema, Structured::None, Thinking::Off, 28, Replay::ThinkChunks, ReplayScope::AllTurns, CacheStyle::KeyHint, 64, UsageMode::InputIncludesCache, 63},  // mistral/mistral-large-latest
-    {319, Slot::Mistral, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 15, 20480, 100, 4, 31, IdRule::Mistral9, Structured::ChatJsonSchema, Structured::None, Thinking::Off, 0, Replay::None, ReplayScope::AllTurns, CacheStyle::KeyHint, 64, UsageMode::InputIncludesCache, 63},  // mistral/mistral-large-2512
-    {338, Slot::Mistral, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 15, 20480, 8, 4, 31, IdRule::Mistral9, Structured::ChatJsonSchema, Structured::None, Thinking::Off, 1, Replay::ThinkChunks, ReplayScope::AllTurns, CacheStyle::KeyHint, 64, UsageMode::InputIncludesCache, 63},  // mistral/mistral-medium-latest
-    {360, Slot::Mistral, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 15, 20480, 8, 4, 31, IdRule::Mistral9, Structured::ChatJsonSchema, Structured::None, Thinking::Off, 1, Replay::ThinkChunks, ReplayScope::AllTurns, CacheStyle::KeyHint, 64, UsageMode::InputIncludesCache, 63},  // mistral/mistral-small-latest
+    {298, Slot::Mistral, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 15, 20480, 100, 4, 31, IdRule::Mistral9, Structured::ChatJsonSchema, Structured::None, Thinking::Off, 28, Replay::ThinkChunks, ReplayScope::AllTurns, CacheStyle::KeyHint, 64, UsageMode::InputIncludesCache, 63},  // mistral/mistral-large-4-0
+    {316, Slot::Mistral, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 15, 20480, 100, 4, 31, IdRule::Mistral9, Structured::ChatJsonSchema, Structured::None, Thinking::Off, 28, Replay::ThinkChunks, ReplayScope::AllTurns, CacheStyle::KeyHint, 64, UsageMode::InputIncludesCache, 63},  // mistral/mistral-large-4
+    {332, Slot::Mistral, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 15, 20480, 100, 4, 31, IdRule::Mistral9, Structured::ChatJsonSchema, Structured::None, Thinking::Off, 28, Replay::ThinkChunks, ReplayScope::AllTurns, CacheStyle::KeyHint, 64, UsageMode::InputIncludesCache, 63},  // mistral/mistral-large-latest
+    {353, Slot::Mistral, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 15, 20480, 100, 4, 31, IdRule::Mistral9, Structured::ChatJsonSchema, Structured::None, Thinking::Off, 0, Replay::None, ReplayScope::AllTurns, CacheStyle::KeyHint, 64, UsageMode::InputIncludesCache, 63},  // mistral/mistral-large-2512
+    {372, Slot::Mistral, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 15, 20480, 8, 4, 31, IdRule::Mistral9, Structured::ChatJsonSchema, Structured::None, Thinking::Off, 1, Replay::ThinkChunks, ReplayScope::AllTurns, CacheStyle::KeyHint, 64, UsageMode::InputIncludesCache, 63},  // mistral/mistral-medium-latest
+    {394, Slot::Mistral, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 15, 20480, 8, 4, 31, IdRule::Mistral9, Structured::ChatJsonSchema, Structured::None, Thinking::Off, 1, Replay::ThinkChunks, ReplayScope::AllTurns, CacheStyle::KeyHint, 64, UsageMode::InputIncludesCache, 63},  // mistral/mistral-small-latest
     {0, Slot::Zai, MatchKind::Any, CapMode::SendAlways, CapParam::MaxTokens, 1, 3, 3072, 4, 20, 1, IdRule::Passthrough, Structured::None, Structured::None, Thinking::Off, 0, Replay::None, ReplayScope::OpenTurn, CacheStyle::Automatic, 1024, UsageMode::InputIncludesCache, 47},  // zai/*
-    {381, Slot::Zai, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 1, 3, 4882, 4, 4, 9, IdRule::Passthrough, Structured::None, Structured::None, Thinking::AlwaysOn, 84, Replay::ReasoningContent, ReplayScope::AllTurns, CacheStyle::Automatic, 1024, UsageMode::InputIncludesCache, 47},  // zai/glm-5.3
-    {389, Slot::Zai, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 3, 4882, 4, 4, 9, IdRule::Passthrough, Structured::None, Structured::None, Thinking::AlwaysOn, 84, Replay::ReasoningContent, ReplayScope::AllTurns, CacheStyle::Automatic, 1024, UsageMode::InputIncludesCache, 47},  // zai/glm-5.3-flash
-    {403, Slot::Zai, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 1, 3, 4882, 4, 4, 9, IdRule::Passthrough, Structured::None, Structured::None, Thinking::Off, 4, Replay::ReasoningContent, ReplayScope::AllTurns, CacheStyle::Automatic, 1024, UsageMode::InputIncludesCache, 47},  // zai/glm-5.2
+    {415, Slot::Zai, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 1, 3, 4882, 4, 4, 9, IdRule::Passthrough, Structured::None, Structured::None, Thinking::AlwaysOn, 84, Replay::ReasoningContent, ReplayScope::AllTurns, CacheStyle::Automatic, 1024, UsageMode::InputIncludesCache, 47},  // zai/glm-5.3
+    {423, Slot::Zai, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 3, 3, 4882, 4, 4, 9, IdRule::Passthrough, Structured::None, Structured::None, Thinking::AlwaysOn, 84, Replay::ReasoningContent, ReplayScope::AllTurns, CacheStyle::Automatic, 1024, UsageMode::InputIncludesCache, 47},  // zai/glm-5.3-flash
+    {437, Slot::Zai, MatchKind::Exact, CapMode::SendAlways, CapParam::MaxTokens, 1, 3, 4882, 4, 4, 9, IdRule::Passthrough, Structured::None, Structured::None, Thinking::Off, 4, Replay::ReasoningContent, ReplayScope::AllTurns, CacheStyle::Automatic, 1024, UsageMode::InputIncludesCache, 47},  // zai/glm-5.2
     {0, Slot::CustomChat, MatchKind::Any, CapMode::Omit, CapParam::MaxTokens, 1, 3, 3072, 4, 16, 1, IdRule::Passthrough, Structured::None, Structured::None, Thinking::Off, 0, Replay::None, ReplayScope::OpenTurn, CacheStyle::Automatic, 1024, UsageMode::InputIncludesCache, 47},  // custom_chat/*
     {0, Slot::CustomMessages, MatchKind::Any, CapMode::Required, CapParam::MaxTokens, 1, 3, 3072, 4, 16, 1, IdRule::AnthropicPattern, Structured::None, Structured::None, Thinking::Off, 0, Replay::None, ReplayScope::OpenTurn, CacheStyle::Automatic, 1024, UsageMode::InputExcludesCache, 47},  // custom_messages/*
 };
 
 inline constexpr ProviderRow kCapsProviders[] = {
-    {Slot::Anthropic, Dialect::Messages, Auth::XApiKey, CacheKey::None, 411, 0, 429, 433, 0, 0, 100, 0, 0},  // anthropic
-    {Slot::OpenAI, Dialect::Responses, Auth::Bearer, CacheKey::PromptCacheKey, 444, 0, 429, 0, 0, 25, 1500, 1, 0},  // openai
-    {Slot::Mistral, Dialect::Chat, Auth::Bearer, CacheKey::PromptCacheKey, 459, 0, 429, 0, 474, 25, 100, 2, 0},  // mistral
-    {Slot::Zai, Dialect::Chat, Auth::Bearer, CacheKey::None, 482, 491, 508, 0, 0, 25, 100, 3, 0},  // zai
-    {Slot::CustomChat, Dialect::Chat, Auth::Bearer, CacheKey::None, 0, 0, 429, 0, 0, 25, 0, 4, 0},  // custom_chat
-    {Slot::CustomMessages, Dialect::Messages, Auth::XApiKey, CacheKey::None, 0, 0, 429, 433, 0, 0, 0, 5, 0},  // custom_messages
+    {Slot::Anthropic, Dialect::Messages, Auth::XApiKey, CacheKey::None, 445, 0, 463, 467, 0, 0, 100, 0, 0},  // anthropic
+    {Slot::OpenAI, Dialect::Responses, Auth::Bearer, CacheKey::PromptCacheKey, 478, 0, 463, 0, 0, 25, 1500, 1, 0},  // openai
+    {Slot::Mistral, Dialect::Chat, Auth::Bearer, CacheKey::PromptCacheKey, 493, 0, 463, 0, 508, 25, 100, 2, 0},  // mistral
+    {Slot::Zai, Dialect::Chat, Auth::Bearer, CacheKey::None, 516, 525, 542, 0, 0, 25, 100, 3, 0},  // zai
+    {Slot::CustomChat, Dialect::Chat, Auth::Bearer, CacheKey::None, 0, 0, 463, 0, 0, 25, 0, 4, 0},  // custom_chat
+    {Slot::CustomMessages, Dialect::Messages, Auth::XApiKey, CacheKey::None, 0, 0, 463, 467, 0, 0, 0, 5, 0},  // custom_messages
 };
 
 inline constexpr MarkerRow kCapsMarkers[] = {
-    {0, MarkerKind::Type, ErrClass::KeyAuth, 0, 401, 521},  // anthropic type authentication_error
-    {0, MarkerKind::Type, ErrClass::KeyForbidden, 0, 403, 542},  // anthropic type permission_error
-    {0, MarkerKind::Type, ErrClass::Billing, 0, 402, 559},  // anthropic type billing_error
-    {0, MarkerKind::Text, ErrClass::Billing, 0, 0, 573},  // anthropic text credit balance is too low
-    {0, MarkerKind::Text, ErrClass::Billing, 0, 400, 599},  // anthropic text reached your specified api usage limits
-    {0, MarkerKind::Type, ErrClass::RateLimited, 0, 429, 639},  // anthropic type rate_limit_error
-    {0, MarkerKind::Type, ErrClass::Server, 0, 529, 656},  // anthropic type overloaded_error
-    {0, MarkerKind::Type, ErrClass::Server, 0, 500, 673},  // anthropic type api_error
-    {0, MarkerKind::Type, ErrClass::Server, 0, 504, 683},  // anthropic type timeout_error
-    {0, MarkerKind::Type, ErrClass::Context, 0, 413, 697},  // anthropic type request_too_large
-    {0, MarkerKind::Text, ErrClass::Context, 0, 400, 715},  // anthropic text prompt is too long
-    {0, MarkerKind::Type, ErrClass::UnknownModel, 0, 404, 734},  // anthropic type not_found_error
-    {0, MarkerKind::Text, ErrClass::BadRequest, 0, 400, 750},  // anthropic text not valid json
-    {1, MarkerKind::Code, ErrClass::Billing, 0, 429, 765},  // openai code insufficient_quota
-    {1, MarkerKind::Code, ErrClass::Billing, 0, 429, 784},  // openai code credit_balance_exhausted
-    {1, MarkerKind::Code, ErrClass::Billing, 0, 429, 809},  // openai code organization_spend_limit_exceeded
-    {1, MarkerKind::Code, ErrClass::Billing, 0, 429, 843},  // openai code project_spend_limit_exceeded
-    {1, MarkerKind::Code, ErrClass::Billing, 0, 429, 872},  // openai code organization_usage_limit_exceeded
-    {1, MarkerKind::Code, ErrClass::Billing, 0, 0, 906},  // openai code billing_hard_limit_reached
-    {1, MarkerKind::Text, ErrClass::Billing, 0, 429, 933},  // openai text exceeded your current quota
-    {1, MarkerKind::Type, ErrClass::RateLimited, 0, 429, 639},  // openai type rate_limit_error
-    {1, MarkerKind::Code, ErrClass::RateLimited, 0, 429, 961},  // openai code slow_down
-    {1, MarkerKind::Code, ErrClass::Server, 0, 503, 971},  // openai code server_is_overloaded
-    {1, MarkerKind::Code, ErrClass::Context, 0, 400, 992},  // openai code context_length_exceeded
-    {1, MarkerKind::Code, ErrClass::UnknownModel, 0, 404, 1016},  // openai code model_not_found
-    {1, MarkerKind::Code, ErrClass::BadRequest, 0, 400, 1032},  // openai code invalid_json
-    {2, MarkerKind::Type, ErrClass::UnknownModel, 0, 400, 1045},  // mistral type invalid_model
-    {2, MarkerKind::Code, ErrClass::RefusedField, 0, 400, 1059},  // mistral code 3051
-    {2, MarkerKind::Text, ErrClass::BadRequest, 0, 0, 1064},  // mistral text there was an error parsing the body
-    {3, MarkerKind::Code, ErrClass::KeyAuth, 0, 401, 1100},  // zai code 1000
-    {3, MarkerKind::Code, ErrClass::KeyAuth, 0, 401, 1105},  // zai code 1001
-    {3, MarkerKind::Code, ErrClass::KeyAuth, 0, 401, 1110},  // zai code 1003
-    {3, MarkerKind::Code, ErrClass::Billing, 0, 429, 1115},  // zai code 1113
-    {3, MarkerKind::Code, ErrClass::UnknownModel, 0, 400, 1120},  // zai code 1211
-    {3, MarkerKind::Code, ErrClass::KeyForbidden, 0, 403, 1125},  // zai code 1220
-    {3, MarkerKind::Code, ErrClass::Server, 0, 500, 1130},  // zai code 1200
-    {3, MarkerKind::Code, ErrClass::Server, 0, 500, 1135},  // zai code 1230
-    {3, MarkerKind::Code, ErrClass::Server, 0, 500, 1140},  // zai code 1234
-    {3, MarkerKind::Code, ErrClass::Context, 0, 400, 1145},  // zai code 1261
-    {3, MarkerKind::Code, ErrClass::Refusal, 0, 400, 1150},  // zai code 1301
-    {3, MarkerKind::Code, ErrClass::RateLimited, 0, 429, 1155},  // zai code 1302
-    {3, MarkerKind::Code, ErrClass::Server, 0, 429, 1160},  // zai code 1305
-    {3, MarkerKind::Text, ErrClass::BadRequest, 0, 0, 1165},  // zai text json parse error
+    {0, MarkerKind::Type, ErrClass::KeyAuth, 0, 401, 555},  // anthropic type authentication_error
+    {0, MarkerKind::Type, ErrClass::KeyForbidden, 0, 403, 576},  // anthropic type permission_error
+    {0, MarkerKind::Type, ErrClass::Billing, 0, 402, 593},  // anthropic type billing_error
+    {0, MarkerKind::Text, ErrClass::Billing, 0, 0, 607},  // anthropic text credit balance is too low
+    {0, MarkerKind::Text, ErrClass::Billing, 0, 400, 633},  // anthropic text reached your specified api usage limits
+    {0, MarkerKind::Type, ErrClass::RateLimited, 0, 429, 673},  // anthropic type rate_limit_error
+    {0, MarkerKind::Type, ErrClass::Server, 0, 529, 690},  // anthropic type overloaded_error
+    {0, MarkerKind::Type, ErrClass::Server, 0, 500, 707},  // anthropic type api_error
+    {0, MarkerKind::Type, ErrClass::Server, 0, 504, 717},  // anthropic type timeout_error
+    {0, MarkerKind::Type, ErrClass::Context, 0, 413, 731},  // anthropic type request_too_large
+    {0, MarkerKind::Text, ErrClass::Context, 0, 400, 749},  // anthropic text prompt is too long
+    {0, MarkerKind::Type, ErrClass::UnknownModel, 0, 404, 768},  // anthropic type not_found_error
+    {0, MarkerKind::Text, ErrClass::BadRequest, 0, 400, 784},  // anthropic text not valid json
+    {1, MarkerKind::Code, ErrClass::Billing, 0, 429, 799},  // openai code insufficient_quota
+    {1, MarkerKind::Code, ErrClass::Billing, 0, 429, 818},  // openai code credit_balance_exhausted
+    {1, MarkerKind::Code, ErrClass::Billing, 0, 429, 843},  // openai code organization_spend_limit_exceeded
+    {1, MarkerKind::Code, ErrClass::Billing, 0, 429, 877},  // openai code project_spend_limit_exceeded
+    {1, MarkerKind::Code, ErrClass::Billing, 0, 429, 906},  // openai code organization_usage_limit_exceeded
+    {1, MarkerKind::Code, ErrClass::Billing, 0, 0, 940},  // openai code billing_hard_limit_reached
+    {1, MarkerKind::Text, ErrClass::Billing, 0, 429, 967},  // openai text exceeded your current quota
+    {1, MarkerKind::Type, ErrClass::RateLimited, 0, 429, 673},  // openai type rate_limit_error
+    {1, MarkerKind::Code, ErrClass::RateLimited, 0, 429, 995},  // openai code slow_down
+    {1, MarkerKind::Code, ErrClass::Server, 0, 503, 1005},  // openai code server_is_overloaded
+    {1, MarkerKind::Code, ErrClass::Context, 0, 400, 1026},  // openai code context_length_exceeded
+    {1, MarkerKind::Code, ErrClass::UnknownModel, 0, 404, 1050},  // openai code model_not_found
+    {1, MarkerKind::Code, ErrClass::BadRequest, 0, 400, 1066},  // openai code invalid_json
+    {2, MarkerKind::Type, ErrClass::UnknownModel, 0, 400, 1079},  // mistral type invalid_model
+    {2, MarkerKind::Code, ErrClass::RefusedField, 0, 400, 1093},  // mistral code 3051
+    {2, MarkerKind::Text, ErrClass::BadRequest, 0, 0, 1098},  // mistral text there was an error parsing the body
+    {3, MarkerKind::Code, ErrClass::KeyAuth, 0, 401, 1134},  // zai code 1000
+    {3, MarkerKind::Code, ErrClass::KeyAuth, 0, 401, 1139},  // zai code 1001
+    {3, MarkerKind::Code, ErrClass::KeyAuth, 0, 401, 1144},  // zai code 1003
+    {3, MarkerKind::Code, ErrClass::Billing, 0, 429, 1149},  // zai code 1113
+    {3, MarkerKind::Code, ErrClass::UnknownModel, 0, 400, 1154},  // zai code 1211
+    {3, MarkerKind::Code, ErrClass::KeyForbidden, 0, 403, 1159},  // zai code 1220
+    {3, MarkerKind::Code, ErrClass::Server, 0, 500, 1164},  // zai code 1200
+    {3, MarkerKind::Code, ErrClass::Server, 0, 500, 1169},  // zai code 1230
+    {3, MarkerKind::Code, ErrClass::Server, 0, 500, 1174},  // zai code 1234
+    {3, MarkerKind::Code, ErrClass::Context, 0, 400, 1179},  // zai code 1261
+    {3, MarkerKind::Code, ErrClass::Refusal, 0, 400, 1184},  // zai code 1301
+    {3, MarkerKind::Code, ErrClass::RateLimited, 0, 429, 1189},  // zai code 1302
+    {3, MarkerKind::Code, ErrClass::Server, 0, 429, 1194},  // zai code 1305
+    {3, MarkerKind::Text, ErrClass::BadRequest, 0, 0, 1199},  // zai text json parse error
 };
 
 }  // namespace caps
