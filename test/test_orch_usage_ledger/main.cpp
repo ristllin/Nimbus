@@ -2354,7 +2354,7 @@ static void test_r4_haiku_5_5_row_and_cache_rates() {
       {"openai", "gpt-6-luna", 100000, 500000},
       {"openai", "gpt-6-sol", 2000000, 10000000},
       {"openai", "gpt-6.1-sol", 2000000, 10000000},
-      {"mistral", "mistral-small-latest", 200000, 600000},
+      {"mistral", "mistral-small-latest", 150000, 600000},
   };
   for (const Row& x : rows) {
     const EffRate e = UsageLedger().effectiveRate(x.prov, x.m);
@@ -2362,11 +2362,6 @@ static void test_r4_haiku_5_5_row_and_cache_rates() {
     TEST_ASSERT_EQUAL_UINT64_MESSAGE(x.in, e.in, x.m);
     TEST_ASSERT_EQUAL_UINT64_MESSAGE(x.out, e.out, x.m);
   }
-  // gpt-5.6 is labelled with its promotion; the price stays the regular one.
-  const nimbus::orch::BuiltinPrice* sol = nimbus::orch::builtinModelPrice("openai", "gpt-5.6-sol");
-  TEST_ASSERT_NOT_NULL(sol);
-  TEST_ASSERT_NOT_NULL(sol->note);
-  TEST_ASSERT_NOT_NULL(std::strstr(sol->note, "promo $4 / $20"));
 }
 
 // A request whose prompt is over claude-haiku-5-5's 100K tier bills at $0.50 / $2.50:
@@ -3166,23 +3161,23 @@ static void test_b_every_openai_shaped_slot_splits_its_cached_tokens() {
 }
 
 // Mistral Large 4 at 100k with 99% read from the cache (the 15 Nov repeat): the ledger
-// prices the cached part at the cache rate (0.1x of the row's input; the price row itself
-// is unchanged, RULINGS-v3 item 9), not at the full input rate as v5.1.1 did.
+// prices the cached part at the cache rate (0.1x of the row's input, as the page states it),
+// not at the full input rate as v5.1.1 did.
 static void test_b_mistral_cached_reads_bill_at_the_cache_rate() {
   UsageLedger L;
   turn(L, "mistral", "mistral-large-4-0", ledgerDelta(slotOf("mistral", 10000000, 0, 9000000, 0)));
-  // 1M x $2 + 9M x $0.20 = $2.00 + $1.80
-  TEST_ASSERT_EQUAL_UINT64(380, L.estCents("mistral"));
+  // 1M x $0.70 + 9M x $0.07 = $0.70 + $0.63
+  TEST_ASSERT_EQUAL_UINT64(133, L.estCents("mistral"));
   UsageLedger Old;   // what v5.1.1 filed for the same responses
   turn(Old, "mistral", "mistral-large-4-0", td(10000000, 0));
-  TEST_ASSERT_EQUAL_UINT64(2000, Old.estCents("mistral"));
+  TEST_ASSERT_EQUAL_UINT64(700, Old.estCents("mistral"));
   // The budget-limit counter keeps the native count (cached tokens still count).
   TEST_ASSERT_EQUAL_UINT64(10000000, L.find("mistral")->tokens);
   TEST_ASSERT_EQUAL_UINT64(1000000, L.find("mistral")->tokensIn);
 }
 
 // GLM-5.3's own cache rate ($0.26 of $1.40) and Sonnet 5.5's ($0.10 of $2), from the price
-// rows; the gpt-5.6 promotion note runs to 30 Nov.
+// rows; the gpt-5.6 promotion is over (OpenAI's pricing page, 22 Dec 2026: $5 / $30, no note).
 static void test_b_price_rows() {
   const EffRate glm = UsageLedger().effectiveRate("zai", "glm-5.3");
   TEST_ASSERT_EQUAL_UINT64(260000, glm.cacheR);
@@ -3195,19 +3190,30 @@ static void test_b_price_rows() {
   for (const char* m : {"gpt-5.6", "gpt-5.6-sol"}) {
     const nimbus::orch::BuiltinPrice* p = nimbus::orch::builtinModelPrice("openai", m);
     TEST_ASSERT_NOT_NULL(p);
-    TEST_ASSERT_NOT_NULL(std::strstr(p->note, "30 Nov"));
-    TEST_ASSERT_EQUAL_UINT32(5000000, p->microIn);   // the regular price stays (fail-closed money)
+    TEST_ASSERT_NULL(p->note);
+    TEST_ASSERT_EQUAL_UINT32(5000000, p->microIn);
+    TEST_ASSERT_EQUAL_UINT32(30000000, p->microOut);
   }
-  // Mistral's row is unchanged until the owner confirms the console price.
-  const EffRate l4 = UsageLedger().effectiveRate("mistral", "mistral-large-4-0");
-  TEST_ASSERT_EQUAL_UINT64(2000000, l4.in);
-  TEST_ASSERT_EQUAL_UINT64(6000000, l4.out);
+  // Lane E2-MDL1: the providers' own pages of 22 Dec 2026 (docs.mistral.ai/models/mistral-large-4-0 and
+  // mistral-small-4-0-26-03, docs.z.ai/guides/overview/pricing), for the ids each page names. Mistral answers a
+  // request for mistral-large-4-0 as mistral-large-4, and a turn is filed under the name in the answer.
+  for (const char* m : {"mistral-large-4-0", "mistral-large-4", "mistral-large-latest"}) {
+    const EffRate l4 = UsageLedger().effectiveRate("mistral", m);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(700000, l4.in, m);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(2100000, l4.out, m);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(70000, l4.cacheR, m);
+  }
+  const EffRate small = UsageLedger().effectiveRate("mistral", "mistral-small-latest");
+  TEST_ASSERT_EQUAL_UINT64(150000, small.in);
+  TEST_ASSERT_EQUAL_UINT64(600000, small.out);
+  TEST_ASSERT_EQUAL_UINT64(30000, UsageLedger().effectiveRate("zai", "glm-5.3-flash").cacheR);
 }
 
 // Release review v5.1.2 (Z.ai cached input): on every host whose usage includes its cached
-// tokens and is split (ledgerDelta), no built-in row estimates a cached token cheaper than the
-// highest cached share a row of that host is known to bill (fail-closed money: an estimate never
-// reads cheaper than the bill). Before the fix glm-5.2, glm-5.3-flash and Z.ai's "*" row fell to
+// tokens and is split (ledgerDelta), nothing priced without a cache price of its own (a row that
+// names none, a model with no row) estimates a cached token cheaper than the highest cached share
+// a row of that host is known to bill (fail-closed money: an estimate never reads cheaper than
+// the bill); a row's own cache price is its page's. Before the fix glm-5.2, glm-5.3-flash and Z.ai's "*" row fell to
 // the 0.1x default while glm-5.3 bills 0.186x.
 // The built-in row of `host` with the highest known cached share, nullptr when none has one.
 static const nimbus::orch::BuiltinPrice* highestCacheShareRow(const char* host) {
@@ -3229,7 +3235,9 @@ static void test_b_no_included_row_estimates_cache_under_the_known_share() {
     for (size_t i = 0; i < nimbus::orch::kBuiltinPriceCount; i++) {
       const BuiltinPrice& r = nimbus::orch::kBuiltinPrices[i];
       if (std::strcmp(r.slot, host) != 0 || !r.microIn) continue;
-      const std::string model = std::strcmp(r.family, "*") == 0 ? std::string("an-unlisted-model") : r.family;
+      const bool any = std::strcmp(r.family, "*") == 0;
+      if (r.microCacheR && !any) continue;   // the page's own figure
+      const std::string model = any ? std::string("an-unlisted-model") : r.family;
       const EffRate e = UsageLedger().effectiveRate(host, model.c_str());
       const uint64_t cached = e.cacheR ? e.cacheR : e.in / 10;
       const std::string what = std::string(host) + "/" + r.family;
@@ -3238,7 +3246,7 @@ static void test_b_no_included_row_estimates_cache_under_the_known_share() {
       checked++;
     }
   }
-  TEST_ASSERT_TRUE(checked >= 4);   // every Z.ai row at least
+  TEST_ASSERT_TRUE(checked >= 2);   // Z.ai's unlisted model at least, and OpenAI's rows
 }
 
 // The NVS blob keeps Mistral's and Z.ai's input in its native, cache-included form with the

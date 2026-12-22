@@ -24,12 +24,13 @@ row p=anthropic m=claude-sonnet-5 in=2000000 out=10000000 cr=200000 cw=2500000 c
 row p=anthropic m=claude-haiku-5-5 in=100000 out=500000 cr=10000 cw=125000 cw1h=200000 long=100000
 row p=anthropic m=claude-haiku-5-5:long in=500000 out=2500000 cr=50000 cw=625000 cw1h=1000000
 row p=anthropic m=claude-haiku-4-5 in=1000000 out=5000000
-row p=mistral m=mistral-large-4-0 in=2000000 out=6000000
-row p=mistral m=mistral-large in=2000000 out=6000000
+row p=mistral m=mistral-large-4-0 in=700000 out=2100000
+row p=mistral m=mistral-large-4 in=700000 out=2100000
+row p=mistral m=mistral-large in=700000 out=2100000
 row p=mistral m=mistral-medium in=1500000 out=7500000
-row p=mistral m=mistral-small in=200000 out=600000
+row p=mistral m=mistral-small in=150000 out=600000
 row p=mistral m=mistral-embed in=100000 out=0
 row p=mistral m=mistral-moderation in=100000 out=0
 row p=zai m=glm-5.3 in=1400000 out=4400000 cr=260000
 row p=zai m=glm-5.2 in=1400000 out=4400000 cr=260000
-row p=zai m=glm-5.3-flash in=150000 out=500000 cr=27860
+row p=zai m=glm-5.3-flash in=150000 out=500000 cr=30000

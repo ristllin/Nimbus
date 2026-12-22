@@ -55,16 +55,15 @@ struct BuiltinPrice {
 // Prices are list prices as of kBuiltinPricesAsOf. Where a provider runs a time-
 // limited promotion, the row keeps the regular price (fail-closed money: an estimate
 // never reads cheaper than the bill once the promotion ends) and says so in `note`.
-inline constexpr const char* kGpt56PromoNote = "promo $4 / $20 until at least 30 Nov 2026";
-
 inline constexpr BuiltinPrice kBuiltinPrices[] = {
     {"openai", "gpt-6-astra", 10000000, 50000000, 0},
     {"openai", "gpt-6-sol", 2000000, 10000000, 0},
     {"openai", "gpt-6.1-sol", 2000000, 10000000, 0},
     {"openai", "gpt-6-luna", 100000, 500000, 0},
     // The gpt-5.6 alias routes to gpt-5.6-sol: one price, cache read $0.50, write $6.25.
-    {"openai", "gpt-5.6", 5000000, 30000000, 0, 500000, 6250000, 0, 0, kGpt56PromoNote},
-    {"openai", "gpt-5.6-sol", 5000000, 30000000, 0, 500000, 6250000, 0, 0, kGpt56PromoNote},
+    // (developers.openai.com/api/docs/pricing, 22 Dec 2026; the $4 / $20 promotion is over.)
+    {"openai", "gpt-5.6", 5000000, 30000000, 0, 500000, 6250000},
+    {"openai", "gpt-5.6-sol", 5000000, 30000000, 0, 500000, 6250000},
     {"openai", "gpt-5.6-terra", 2000000, 12000000, 0},
     {"openai", "gpt-5.6-luna", 200000, 1200000, 0},
     {"openai", "o4-mini-deep-research", 2000000, 8000000, 0},
@@ -94,21 +93,25 @@ inline constexpr BuiltinPrice kBuiltinPrices[] = {
     {"anthropic", "claude-haiku-5-5:long", 500000, 2500000, 0, 50000, 625000, 1000000},
     {"anthropic", "claude-haiku-4-5", 1000000, 5000000, 0},
     {"anthropic", "*", 3000000, 15000000, 0},
-    {"mistral", "mistral-large-4-0", 2000000, 6000000, 0},   // the family's rate
-    {"mistral", "mistral-large", 2000000, 6000000, 0},
+    // Large 4 (docs.mistral.ai/models/mistral-large-4-0, 22 Dec 2026: $0.70 / $2.10, cached $0.07, no
+    // promotion named) under each id its page lists: it answers as mistral-large-4, and mistral-large
+    // prices mistral-large-latest. Small 4 (mistral-small-4-0-26-03, same day): $0.15 / $0.60. The
+    // Medium page states no price any more (deprecated): the row is the last one read.
+    {"mistral", "mistral-large-4-0", 700000, 2100000, 0},
+    {"mistral", "mistral-large-4", 700000, 2100000, 0},
+    {"mistral", "mistral-large", 700000, 2100000, 0},
     {"mistral", "mistral-medium", 1500000, 7500000, 0},
-    {"mistral", "mistral-small", 200000, 600000, 0},
+    {"mistral", "mistral-small", 150000, 600000, 0},
     {"mistral", "mistral-embed", 100000, 0, 0},        // lane DEF: memory embeddings
     {"mistral", "mistral-moderation", 100000, 0, 0},   // lane DEF: the message classifier
     {"mistral", "*", 2000000, 6000000, 0},
-    // Cached input $0.26 (the 15 Nov z100_repeat leg: $0.028 against $0.139 cold). Z.ai's
-    // cached tokens leave the input count for every model (usage_ledger.cpp, Included), so
-    // every Z.ai row carries a cache-read rate: glm-5.3's measured share (0.186x) until a
-    // model's own is confirmed, rounded up (fail-closed money: never the 0.1x default, which
-    // reads 46 percent low on glm-5.3; test_orch_usage_ledger pins it).
+    // Cached input $0.26, $0.03 on Flash (docs.z.ai/guides/overview/pricing, 22 Dec 2026; the 15 Nov
+    // z100_repeat leg measured $0.26). Z.ai's cached tokens leave the input count for every model
+    // (usage_ledger.cpp, Included), so every Z.ai row carries a cache-read rate (fail-closed money:
+    // never the 0.1x default, which reads 46 percent low on glm-5.3; test_orch_usage_ledger pins it).
     {"zai", "glm-5.3", 1400000, 4400000, 0, 260000},
     {"zai", "glm-5.2", 1400000, 4400000, 0, 260000},
-    {"zai", "glm-5.3-flash", 150000, 500000, 0, 27860},
+    {"zai", "glm-5.3-flash", 150000, 500000, 0, 30000},
     {"zai", "*", 1400000, 4400000, 0, 260000},
     {"tavily", "*", 0, 0, 8000000},
 };
@@ -127,10 +130,10 @@ inline constexpr CacheShare kCacheShares[] = {
     {"openai", 100, 1250, 2000},      // the provider's cached-input rule as the ledger counts it
     {"anthropic", 100, 1250, 2000},   // pricing page: 0.1x read, 1.25x (5 minutes), 2x (1 hour)
     {"mistral", 100, 1250, 2000},
-    // Z.ai: glm-5.3's measured cached share (0.186x, rounded up), so a provider or router
-    // price, earlier usage and "~other" never read cached tokens at the 0.1x that is 46 percent
-    // low there (Z.ai's cached tokens leave the input count).
-    {"zai", 186, 1250, 2000},
+    // Z.ai: the highest cached share its price page has (Flash, 0.2x; glm-5.3 is 0.186x), so a
+    // provider or router price, earlier usage and "~other" never read cached tokens at the 0.1x
+    // that is 46 percent low there (Z.ai's cached tokens leave the input count).
+    {"zai", 200, 1250, 2000},
     {"tavily", 100, 1250, 2000},      // calls only: no tokens
 };
 inline const CacheShare& cacheShareOf(const char* slot) {

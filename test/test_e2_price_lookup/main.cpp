@@ -536,7 +536,7 @@ static void test_the_fold_rates_use_the_lookups_shares() {
   e.name = "zai";
   e.centsPerMIn = 140;
   e.cacheRead = 1000000;
-  TEST_ASSERT_EQUAL_UINT64(26, e.estCents());   // 0.186 x 1.40 = 0.2604 USD
+  TEST_ASSERT_EQUAL_UINT64(28, e.estCents());   // 0.2 x 1.40 = 0.28 USD: Z.ai's highest cached share
   e.name = "anthropic";
   e.cacheWrite = 1000000;
   e.cacheWrite1h = 400000;
