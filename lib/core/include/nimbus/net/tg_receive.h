@@ -79,6 +79,7 @@ struct TgCycle {
   int duplicates = 0;     // dropped by the duplicate breaker this cycle
   int ceilingSkips = 0;   // turns skipped at the hourly ceiling this cycle
   int poisonSkips = 0;    // buckets skipped by the poison guard this cycle
+  int accessSkips = 0;    // buckets of a chat that lost its access after its messages were taken (lane E2-LAT3)
 };
 
 // The duplicate key of an update: its chat, message id, date and content.
@@ -522,8 +523,19 @@ class TgReceiver {
   }
 
   // One bucket: its media in arrival order (or its voice note), then its one turn.
+  // Who may write is asked when the turn would start, not only when the page came: another chat's turn, or the bucket's own
+  // photos, can take minutes, and a chat removed on the web page meanwhile is not answered (lane E2-LAT3; its messages are
+  // acked and forgotten, as a stranger's).
+  template <class Io>
+  bool lostAccess(Io& io, size_t i, TgCycle& out) {
+    if (io.allowed(batch_.chatIdAt(i))) return false;
+    ++out.accessSkips;
+    return true;
+  }
+
   template <class Io>
   void runBucket(Io& io, size_t i, TgCycle& out) {
+    if (lostAccess(io, i, out)) return;
     if (poisonedBucket(io, i)) {
       ++out.poisonSkips;
       return;
@@ -549,6 +561,7 @@ class TgReceiver {
       else fetched = io.processMedia(i, k, n, batch_.mediaSlotAt(i, k), seg) || fetched;
       batch_.setMediaText(i, k, seg);
     }
+    if (lostAccess(io, i, out)) return;
     // Nothing to answer but failures (no text, no caption, no item fetched): one plain
     // reply says why, instead of a paid turn that could only say the same.
     if (n && !fetched && !hasWords(i)) {

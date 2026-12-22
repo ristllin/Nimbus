@@ -312,7 +312,9 @@ static constexpr int POLL_STACK_BYTES = 24576;
 // P8: public-mode mirror + a first-message approval ring, both updated live from
 // the web task without a reboot. g_allowlist stays POLL-TASK-OWNED (read in
 // allowed()); the web task never mutates it directly - it writes NVS + raises
-// s_allowReload, and the poll task re-reads at its loop top (drainReload). The
+// s_allowReload, and the poll task re-reads it (takeAccess): at its loop top, and on
+// the new engine when a page has come and when a turn would start; the change also ends
+// its idle waits. The
 // pending ring IS shared (poll pushes, web snapshots/approves), so it takes the
 // spinlock.
 static volatile bool g_public = false;
@@ -443,7 +445,8 @@ static bool idleWaitEnds() {
 #endif
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   return nimbus::net::tgIdleEnds(localTurnWaiting(), stagedWorkWaiting(),
-                                 loops::webMutationsWaiting() || orchestrator::pageWorkWaiting(), g_running);
+                                 loops::webMutationsWaiting() || orchestrator::pageWorkWaiting() || s_allowReload,
+                                 g_running);
 #else
   return localTurnWaiting() || stagedWorkWaiting() || !g_running;
 #endif
@@ -1115,6 +1118,19 @@ static nimbus::net::TgWait awaitPollResponse(uint32_t deadline, int timeoutS) {
     nimbus::pollwatch::beat("long-poll");
     vTaskDelay(1);
   }
+}
+
+// P8: a live allowlist / public-mode change (the owner approved a pending sender, edited a chip, or flipped public mode)
+// WITHOUT a reboot. Poll task only; the web task sets NVS and this flag.
+static void takeAccess() {
+  if (!s_allowReload) return;
+  s_allowReload = false;
+  g_allowlist = store::telegramAllowlist();
+  g_owners = store::telegramOwners();
+  g_public = store::telegramPublic();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  agent::orchestrator::noteAccessChanged();   // E2-FIX610: a removed chat keeps no photo copy at the provider
+#endif
 }
 
 // When a running turn peeks (turnAckQueued): every answered getUpdates counts as the look. Poll task only.
@@ -2555,7 +2571,12 @@ struct TgIo {
     return t >= kClockSet ? (int64_t)t : 0;
   }
   uint32_t bestEpoch() const { return deviceEpoch(); }
-  bool allowed(const std::string& chat) const { return telegram::allowed(String(chat.c_str())); }
+  bool allowed(const std::string& chat) const {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    takeAccess();   // lane E2-LAT3: the list in force now, for the page that just came and for a turn about to start
+#endif
+    return telegram::allowed(String(chat.c_str()));
+  }
   bool isOwnerChat(const std::string& chat) const { return ownerChat() == chat.c_str(); }
   nimbus::orch::ClassifiedUpdate classify(const nimbus::tg::Update& u) { return handleUpdate(u, polled); }
   bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string& seg) {
@@ -2804,6 +2825,7 @@ static int drainAndDispatch(int longPollS, nimbus::net::TgPollOutcome* outcome, 
           c.duplicates == 1 ? "" : "s", (unsigned)g_guard.dupDrops());
   if (c.ceilingSkips)
     alogf("telegram: hourly ceiling: %d turn%s skipped", c.ceilingSkips, c.ceilingSkips == 1 ? "" : "s");
+  if (c.accessSkips) alogf("telegram: %d turn%s of a chat that lost its access not run", c.accessSkips, c.accessSkips == 1 ? "" : "s");
   if (c.kind == nimbus::net::TgCycle::Kind::Poisoned || c.poisonSkips)
     alog("telegram: work that crashed the device twice was skipped unprocessed; the owner is told");
   return c.kind == nimbus::net::TgCycle::Kind::FetchError ? -1 : c.messages;
@@ -3193,18 +3215,7 @@ void pollTask(void*) {
       continue;
     }
 
-    // P8: pick up a live allowlist / public-mode change (owner approved a pending
-    // sender, edited a chip, or flipped public mode) WITHOUT a reboot. Poll-task
-    // owned; the web task only sets NVS + this flag.
-    if (s_allowReload) {
-      s_allowReload = false;
-      g_allowlist = store::telegramAllowlist();
-      g_owners = store::telegramOwners();
-      g_public = store::telegramPublic();
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-      agent::orchestrator::noteAccessChanged();   // E2-FIX610: a removed chat keeps no photo copy at the provider
-#endif
-    }
+    takeAccess();
 
     // Live token swap: close the OLD bot's long-poll socket, adopt the new token,
     // and RESET the getUpdates offset - the stored offset belongs to the old bot,

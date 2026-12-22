@@ -277,7 +277,9 @@ is `src/agent/telegram.cpp`). One cycle:
    waits for the next page.
    A photo with no caption is described with the text sent just before it in the same
    turn, as a caption would be.
-4. **Run each turn in order.** Past the hourly ceiling (60 inbound head turns in any
+4. **Run each turn in order.** Who may write is asked again when a turn would start: a chat
+   removed on the web page meanwhile is not answered. (A change there ends the open long poll,
+   so an added member's next message is answered at once.) Past the hourly ceiling (60 inbound head turns in any
    rolling hour, 12 of them reserved for the owner's chat, so the other allowed chats
    stop at 48; commands do not count) a turn is skipped, with one owner notice per
    trip. Otherwise every photo of the turn (its 800 px size) is taken from memory, or

@@ -13,6 +13,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/net/tg_poll_sched.h"   // tgIdleEnds
 #include "nimbus/net/tg_receive.h"
 #include "nimbus/orch/media_label.h"
 
@@ -105,10 +106,26 @@ struct World {
   int writes = 0;
   bool holding = false;
   int writesDuringHold = 0;
+  // Who may write, changed on the web page at `accessAt`: before it `before`, from it on `after` (a chat's id, or none).
+  uint32_t accessAt = 0;
+  std::string onlyBefore, onlyAfter;
+  std::map<std::string, int> brought;   // photos and voice notes fetched, by chat
+  bool mayWrite(const std::string& chat) const {
+    if (chat == "666") return false;   // a stranger
+    if (chat == onlyBefore) return now < accessAt;
+    return chat != onlyAfter || now >= accessAt;
+  }
   // RTC no-init memory: survives every restart but a power-on.
   TgGuardStore rtc{};
 
   int64_t epoch() const { return kEpoch0 + now / 1000; }
+  // When the first update from id `from` on arrives (UINT32_MAX: none was sent).
+  uint32_t firstFrom(int32_t from) const {
+    uint32_t at = UINT32_MAX;
+    for (const Msg& m : all)
+      if (m.uid >= from) at = std::min(at, m.arriveMs);
+    return at;
+  }
   void psramAdd(size_t n) {
     psram += n;
     psramPeak = std::max(psramPeak, psram);
@@ -237,15 +254,15 @@ struct Device {
     w.confirmed = std::max(w.confirmed, offset);   // getUpdates confirms below its offset
     // Telegram serves what it still holds: nothing below the confirmed point.
     const int32_t from = std::max(offset, w.confirmed);
-    auto ready = [&] {
-      for (const Msg& m : w.all)
-        if (m.uid >= from && m.arriveMs <= w.now) return true;
-      return false;
-    };
-    if (!ready() && timeoutS > 0) {
-      uint32_t next = w.now + (uint32_t)timeoutS * 1000;
-      for (const Msg& m : w.all)
-        if (m.uid >= from && m.arriveMs > w.now) next = std::min(next, m.arriveMs);
+    if (timeoutS > 0 && w.firstFrom(from) > w.now) {
+      const uint32_t next = std::min(w.now + (uint32_t)timeoutS * 1000, w.firstFrom(from));
+      // A change of who may write ends the wait, as what a page staged does (telegram.cpp idleWaitEnds).
+      if (w.accessAt > w.now && w.accessAt < next && nimbus::net::tgIdleEnds(false, false, true, true)) {
+        w.now = w.accessAt;
+        w.pollOpen = false;
+        f.yielded = true;
+        return f;
+      }
       w.now = next;
     }
     w.now += kRoundTripMs;
@@ -259,7 +276,7 @@ struct Device {
   uint32_t nowMs() const { return w.now; }
   int64_t nowEpoch() const { return w.epoch(); }
   uint32_t bestEpoch() const { return (uint32_t)w.epoch(); }
-  bool allowed(const std::string& chat) const { return chat != "666"; }   // 666: a stranger
+  bool allowed(const std::string& chat) const { return w.mayWrite(chat); }   // the list in force now (telegram.cpp takeAccess)
   bool isOwnerChat(const std::string& chat) const { return chat != "300"; }   // 300: a member
   ClassifiedUpdate classify(const Update& u) {
     const Msg* src = w.byUid(u.updateId);
@@ -291,6 +308,7 @@ struct Device {
   }
   bool processMedia(size_t, size_t k, size_t n, int slot, std::string& seg) {
     const int32_t uid = slots.at(slot);
+    ++w.brought[w.byUid(uid)->chat];
     const Msg* m = w.byUid(uid);
     maybeRestart();
     work(1500 + rng() % 2000);   // getFile + download
@@ -330,6 +348,7 @@ struct Device {
   }
   bool processVoice(int slot, std::string& transcript) {
     const int32_t uid = slots.at(slot);
+    ++w.brought[w.byUid(uid)->chat];
     maybeRestart();
     work(3000);
     const Msg* m = w.byUid(uid);
@@ -1195,6 +1214,45 @@ static void test_single_photos_one_after_the_other() {
   }
 }
 
+// Lane E2-LAT3 (found on the board): a member added on the web page while a poll is open is answered from then on, albums
+// too; what he had sent before that is a stranger's and is not.
+static void test_a_member_added_while_a_poll_is_open_is_answered() {
+  Run r(71);
+  r.w.onlyAfter = "88", r.w.accessAt = 40000;
+  const int32_t early = r.w.send("88", Attachment::Kind::Photo, "", 35000).uid;
+  std::vector<int32_t> album;
+  for (int i = 0; i < 3; ++i) album.push_back(r.w.send("88", Attachment::Kind::Photo, "", 40200 + 400 * (uint32_t)i, "GM").uid);
+  r.go(200000);
+  TEST_ASSERT_EQUAL_UINT(1, r.turns.size());
+  TEST_ASSERT_TRUE(r.turns[0].uids == album);
+  TEST_ASSERT_EQUAL_INT(0, (int)std::count(r.turns[0].uids.begin(), r.turns[0].uids.end(), early));
+}
+
+// ... and a chat that is removed is not answered any more, also when its messages were taken before: they wait behind
+// another chat's turn, or behind their own photos. Its later messages are a stranger's; the other chat loses nothing.
+static void test_a_removed_chat_is_not_answered_whatever_was_taken_before() {
+  enum Where { BehindATurn, BehindItsPhotos };
+  for (const Where at : {BehindATurn, BehindItsPhotos}) {
+    Run r(72 + at);
+    r.turnMinMs = r.turnMaxMs = 20000;
+    r.w.onlyBefore = "88";
+    int32_t mine = 0;
+    if (at == BehindATurn) mine = sendText(r.w, "77", "a long question", 30000).uid;
+    sendText(r.w, "88", "me too", 30100);
+    if (at == BehindATurn) r.w.send("88", Attachment::Kind::Voice, "", 30150);   // its transcript would be echoed to the chat
+    if (at == BehindItsPhotos)
+      for (int i = 0; i < 3; ++i) r.w.send("88", Attachment::Kind::Photo, "", 30200, "GR");
+    r.w.accessAt = 36000;   // inside the first chat's turn, or inside the photos' download
+    sendText(r.w, "88", "hello?", 90000);
+    r.go(200000);
+    for (const Turn& t : r.turns) TEST_ASSERT_EQUAL_STRING_MESSAGE("77", t.chat.c_str(), "a removed chat was answered");
+    TEST_ASSERT_EQUAL_UINT(at == BehindATurn ? 1 : 0, r.turns.size());
+    if (mine) TEST_ASSERT_EQUAL_INT32(mine, r.turns[0].uids[0]);
+    if (mine) TEST_ASSERT_EQUAL_INT_MESSAGE(0, r.w.brought["88"], "a removed chat's voice note was heard and echoed");
+    TEST_ASSERT_FALSE_MESSAGE(r.pending(), "a message was never acked");
+  }
+}
+
 // Commands never wait: "/status" alone starts its turn on the poll that saw it. Sent
 // while a text is held, it ends the hold at the next re-poll (the text runs first, in
 // order, as its own turn).
@@ -1387,6 +1445,8 @@ int main(int, char**) {
   RUN_TEST(test_text_alone_waits_only_the_window);
   RUN_TEST(test_an_item_of_its_own_waits_only_the_short_window);
   RUN_TEST(test_single_photos_one_after_the_other);
+  RUN_TEST(test_a_member_added_while_a_poll_is_open_is_answered);
+  RUN_TEST(test_a_removed_chat_is_not_answered_whatever_was_taken_before);
   RUN_TEST(test_command_alone_runs_at_once);
   RUN_TEST(test_burst_caps);
   RUN_TEST(test_text_and_voice_note_are_one_turn);

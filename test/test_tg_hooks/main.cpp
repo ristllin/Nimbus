@@ -212,6 +212,18 @@ static void test_every_tls_session_closes_the_poll_socket_first() {
   TEST_ASSERT_TRUE(fetch.find("hasUpdate") == std::string::npos);
 }
 
+// Lane E2-LAT3: a change of who may write ends the idle waits (an open long poll too), and the list is read again when a
+// page has come and when a turn would start (every io.allowed), not at the loop's top alone. Red before: up to 30 s late.
+static void test_a_change_of_access_counts_at_once() {
+  const std::string& c = code();
+  TEST_ASSERT_TRUE(bodyOf(c, "static bool idleWaitEnds() {").find("orchestrator::pageWorkWaiting() || s_allowReload") != std::string::npos);
+  const std::string take = bodyOf(c, "static void takeAccess() {");
+  TEST_ASSERT_TRUE(take.find("s_allowReload = false;") < take.find("g_allowlist = store::telegramAllowlist();"));   // a change meanwhile is read next time
+  const size_t io = c.find("bool allowed(const std::string& chat) const {");
+  TEST_ASSERT_TRUE(io != std::string::npos && c.find("takeAccess();", io) < c.find("return telegram::allowed(", io));
+  TEST_ASSERT_EQUAL_size_t(1, findAll(bodyOf(c, "void pollTask(void*) {"), "takeAccess();").size());
+}
+
 // A hold stores nothing: the stored offset is never written while a page is held (it
 // acked nothing either), and the held page re-polls at the settle pace.
 static void test_a_hold_writes_no_settings() {
@@ -461,6 +473,7 @@ int main(int, char**) {
   RUN_TEST(test_pages_run_the_receive_cycle);
   RUN_TEST(test_every_tls_session_closes_the_poll_socket_first);
   RUN_TEST(test_a_hold_writes_no_settings);
+  RUN_TEST(test_a_change_of_access_counts_at_once);
   RUN_TEST(test_media_slots_are_lazy_psram);
   RUN_TEST(test_forwarded_commands_never_reach_the_command_path);
   RUN_TEST(test_one_owner_rule_for_every_notice);
