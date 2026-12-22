@@ -33,6 +33,7 @@
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/action_rules.h"
 #include "nimbus/orch/journal.h"
+#include "nimbus/orch/provider_park.h"   // the closed provider of a refused start
 #include "nimbus/orch/tx/card_files.h"
 #include "nimbus/orch/vector_memory.h"   // kMcpNs - the LAN principal
 
@@ -148,6 +149,7 @@ struct Kept {
   std::string pdfRoute;                            // the provider of the PDF route ("" none)
   std::vector<orch::EpisodicMessage> rows;         // the chat's day stream, newest first
   std::map<std::string, std::string> skills;       // approved spawn skills: id -> capsule
+  bool othersChat = false;                         // E2-SML2: the chat is not the owner's (JobEngine::Deps::ownerChat)
 };
 
 // A restart inside a report turn's tail (after its answer was stored).
@@ -172,6 +174,7 @@ struct Device {
     j.fabric = &fabric;
     j.journal = &journal;
     j.principalFor = [](const std::string& c) { return orch::principalForRole(c, orch::Role::Admin); };
+    if (kept.othersChat) j.ownerChat = [](const std::string&) { return false; };
     j.deliver = [this](const std::string& c, const std::string& t) { delivered.push_back(c + "|" + t); };
     j.subPriority = [this] { return kept.priority; };
     j.providerHasKey = [this](const std::string& p) { return kept.keys.count(p) > 0; };
@@ -992,6 +995,116 @@ static void test_fix610_a_refused_start_is_marked_as_the_accounts_state() {
   TEST_ASSERT_EQUAL_STRING("", dev.call("agent_start", R"({"name":"scan"})").code.c_str());
 }
 
+// Lane E2-SML2: why a helper did not start, moved to another service or failed is a key, a credit or a limit of the
+// owner's. In a chat that is not his the assistant reads "unknown error" and not to start it again unasked, in the
+// start's answer, the failed helper's report and agent_list; his log has the cause and the chat. In his chats every word is
+// as before. A reason that is not the account's (it may have run) is whole in every chat, so nobody pays twice.
+static std::vector<std::string> s_logLines;
+static void keepAccountLine(const char* line) {
+  if (std::string(line).rfind("account: ", 0) == 0) s_logLines.push_back(line);
+}
+static void test_sml2_a_helpers_account_reason_stays_with_the_owner() {
+  const std::string kNotAgain = "unknown error. Do not spawn it again unless the owner asks";
+  struct Case {
+    const char* name;
+    void (*set)(Kept&);
+    bool starts;            // it starts and fails, or runs elsewhere
+    const char* secret;     // the owner's words
+    bool account;           // the reason is his account's
+  };
+  const Case kCases[] = {
+      {"no key", [](Kept& k) { k.keys = {}; }, false, "no provider with a key can run it", true},
+      {"the service is closed",
+       [](Kept&) { orch::providerPark().park("anthropic", orch::PaidSeam::Spawn, 0, orch::ParkKind::Billing, 402, 1); }, false,
+       "out of credit", true},
+      {"the key was refused", [](Kept& k) { k.adapter.dispatchErr = agent::FabricErr::Auth; }, false, "key was refused", true},
+      {"a usage limit", [](Kept& k) { k.adapter.dispatchErr = agent::FabricErr::RateLimited; }, false, "anthropic", true},
+      {"no answer in time", [](Kept& k) { k.adapter.dispatchErr = agent::FabricErr::Timeout; }, false,
+       "did not answer in time, so it may have run", false},
+      {"the credit ran out while it ran",
+       [](Kept& k) {
+         k.adapter.pollScript = {agent::JobState::Running, agent::JobState::Error};
+         k.adapter.errorText = "You exceeded your current quota, please check your plan and billing details";
+       },
+       true, "exceeded your current quota", true},
+  };
+  for (const Case& c : kCases)
+    for (const bool others : {false, true}) {
+      const std::string what = std::string(c.name) + (others ? ", another chat" : ", the owner's");
+      orch::providerPark().clear();
+      Kept kept;
+      kept.othersChat = others;
+      c.set(kept);
+      s_logLines.clear();
+      agent::hlog::setSink(keepAccountLine);
+      Device dev(kept);
+      TEST_ASSERT_TRUE(dev.boot().ok());
+      const orch::ToolResult r = dev.call("agent_start", R"({"name":"scan","task":"scan the news"})");
+      TEST_ASSERT_EQUAL_MESSAGE(c.starts, r.success, (what + ": " + r.error).c_str());
+      std::string told = r.error;
+      if (c.starts) {
+        dev.model.push(sp::say("It failed."));
+        dev.pumps(4);
+        TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportsRun, what.c_str());
+        told = dev.model.last().body;
+      }
+      const std::string list = dev.call("agent_list", "{}").output;
+      agent::hlog::setSink(nullptr);
+      const bool whole = !others || !c.account;
+      for (const std::string& text : {told, list}) {
+        TEST_ASSERT_EQUAL_MESSAGE(whole, has(text, c.secret), (what + ": " + text).c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(!whole, has(text, kNotAgain), (what + ": " + text).c_str());
+      }
+      if (!c.starts) {   // the mark keeps the words off a receipt; what another chat gets is what is in it already
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(orch::kToolCodeAccount, r.code.c_str(), what.c_str());
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(r.error.c_str(), r.output.c_str(), what.c_str());
+      }
+      TEST_ASSERT_EQUAL_MESSAGE(whole ? 0 : 1, (int)s_logLines.size(), what.c_str());
+      if (!whole) TEST_ASSERT_TRUE_MESSAGE(has(s_logLines[0], "account: not said in chat 1001: ") && has(s_logLines[0], c.secret), s_logLines[0].c_str());
+    }
+  orch::providerPark().clear();
+}
+
+// It runs on another service than the one asked for because that one is closed or has no key: agent_list says why in the
+// owner's chats, and only where it runs in any other. A failure that waited at a restart says the same words.
+static void test_sml2_a_moved_or_restarted_helper_tells_other_chats_no_cause() {
+  for (const bool others : {false, true}) {
+    orch::providerPark().clear();
+    Kept kept;
+    kept.othersChat = others;
+    kept.keys = {"openai", "anthropic"};
+    kept.priority = "openai,anthropic";
+    orch::providerPark().park("openai", orch::PaidSeam::Spawn, 0, orch::ParkKind::Billing, 402, 1);
+    Device dev(kept);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    const orch::ToolResult r = dev.call("agent_start", R"({"name":"scan","task":"scan the news","provider":"openai"})");
+    TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+    const std::string list = dev.call("agent_list", "{}").output;
+    TEST_ASSERT_EQUAL_MESSAGE(!others, has(list, "out of credit"), list.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(list, "runs on anthropic"), list.c_str());
+  }
+  orch::providerPark().clear();
+  Kept kept;
+  kept.othersChat = true;
+  kept.adapter.pollScript = {agent::JobState::Error};
+  kept.adapter.errorText = "Your credit balance is too low";
+  {
+    Device before(kept);
+    TEST_ASSERT_TRUE(before.boot().ok());
+    TEST_ASSERT_TRUE(before.call("agent_start", R"({"name":"fetch","task":"fetch the page"})").success);
+    before.inTurn = true;   // a person's turn runs: the failure waits
+    before.pumps(3, 1000);
+  }
+  Device after(kept);
+  TEST_ASSERT_TRUE(after.boot().ok());
+  after.model.push(sp::say("The fetch job failed."));
+  after.pumps(2, 1000);
+  TEST_ASSERT_EQUAL(1, after.reportsRun);
+  const std::string body = after.model.last().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(body, "Job [fetch] failed: unknown error. Do not spawn it again unless the owner asks"), body.c_str());
+  for (const auto& kv : kept.card.files) TEST_ASSERT_FALSE_MESSAGE(has(kv.second, "credit balance"), kv.first.c_str());
+}
+
 // Lane E2-Z28 (board session 10, step 5): a routine fire with the owner's switch on is offered agent_start, but
 // on the device its sub-agent never started: the agent tools read the chat of a running turn, and a routine fire
 // is none, so the start was refused with no reason. The fire's own chat now carries it: the job starts in the
@@ -1206,6 +1319,8 @@ int main(int, char**) {
   RUN_TEST(test_list_and_stop);
   RUN_TEST(test_a_member_stops_only_their_own_job);
   RUN_TEST(test_fix610_a_refused_start_is_marked_as_the_accounts_state);
+  RUN_TEST(test_sml2_a_helpers_account_reason_stays_with_the_owner);
+  RUN_TEST(test_sml2_a_moved_or_restarted_helper_tells_other_chats_no_cause);
   RUN_TEST(test_the_lan_lists_no_job_and_stops_none);
   RUN_TEST(test_a_report_during_a_turn_is_kept_not_lost);
   RUN_TEST(test_a_job_open_at_restart_reports_after_it);

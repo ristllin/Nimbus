@@ -1409,11 +1409,7 @@ struct OldMemories {
   }
   plain::HistoryDeps deps() {
     plain::HistoryDeps d;
-    d.memories = [this](const orch::Principal& who, const std::string& q, std::string& out) {
-      const orch::ToolResult r = orch::searchMemories(ctx, q, who);
-      out = r.success ? r.output : r.error;
-      return r.success;
-    };
+    d.memories = [this](const orch::Principal& who, const std::string& q) { return orch::searchMemories(ctx, q, who); };
     return d;
   }
 };
@@ -1446,6 +1442,12 @@ static void test_with_no_embedding_route_the_memories_scope_says_so_in_one_line(
   const plain::ToolOutput hit = call(h, t, "search", R"({"query":"boat","scope":"memories"})");
   TEST_ASSERT_FALSE(hit.isError);
   TEST_ASSERT_TRUE_MESSAGE(has(hit.text, "embeddings unavailable: no embeddings key for anthropic"), hit.text.c_str());
+  // E2-SML2: marked, with the words another chat gets: the same hits, the reason left out (ChatBinding::forOthers chooses).
+  TEST_ASSERT_TRUE(hit.account);
+  std::string others = hit.text;
+  const std::string why = "no embeddings key for anthropic";
+  others.replace(others.find(why), why.size(), "unavailable");
+  TEST_ASSERT_EQUAL_STRING(others.c_str(), hit.others.c_str());
   TEST_ASSERT_TRUE(has(hit.text, "pier 9"));
   const plain::ToolOutput none = call(h, t, "search", R"({"query":"kayak","scope":"memories"})");
   TEST_ASSERT_TRUE_MESSAGE(has(none.text, "No memories matched (keyword match, embeddings unavailable: no embeddings key for anthropic)."),

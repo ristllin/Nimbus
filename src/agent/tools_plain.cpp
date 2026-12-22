@@ -73,7 +73,7 @@ void registerWebSearch(orch::ToolRegistry& reg) {
       "web_search", decl->description,
       [](ArduinoJson::JsonObjectConst a, const orch::Principal& who) {
         markOutsideCall();   // marked even on its own refusal (conservative, as E2-TOOLS chose)
-        if (!searchKey()) return orch::ToolResult::fail(agent::plain::texts::tool_results::kWebSearchNoKey);
+        if (!searchKey()) return orch::ToolResult::failAccount(agent::plain::texts::tool_results::kWebSearchNoKey);
         const PsramFirstScope psram;
         ArduinoJson::JsonDocument args;
         args[kQuery] = a[kQuery];
@@ -81,7 +81,7 @@ void registerWebSearch(orch::ToolRegistry& reg) {
       },
       agent::plain::declSchema(*decl, false));
   // G97: hidden while no search key exists (engine 1's web.search gate), refused with the same line.
-  reg.setGate("web_search", searchKey, agent::plain::texts::tool_results::kWebSearchNoKey);
+  reg.setGate("web_search", searchKey, agent::plain::texts::tool_results::kWebSearchNoKey, orch::kToolCodeAccount);
 }
 
 // The origin of a call: attended inside a person's turn, tainted when that turn ran web_search,

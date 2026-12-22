@@ -30,6 +30,7 @@ struct FakeAdapter : agent::ManagedAgentAdapter {
   std::vector<agent::JobState> pollScript{agent::JobState::Running,
                                           agent::JobState::Done};
   std::string doneReply = "fake result";
+  std::string errorText;   // the service's words on the Error poll (E2-SML2; "" none)
   // Optional scripted sub-session usage, reported on every poll (real adapters
   // fill it only when the provider returns a usage object - e.g. OpenAI).
   uint32_t usageIn = 0, usageOut = 0;
@@ -74,6 +75,7 @@ struct FakeAdapter : agent::ManagedAgentAdapter {
     env.state = pollScript.empty() ? agent::JobState::Running : pollScript[i];
     env.promptTokens = usageIn;
     env.completionTokens = usageOut;
+    if (env.state == agent::JobState::Error) strncpy(env.error, errorText.c_str(), sizeof(env.error) - 1);
     if (env.state == agent::JobState::Done) {
       strncpy(env.reply, doneReply.c_str(), sizeof(env.reply) - 1);
       env.connectorCalls = connectorCalls;

@@ -327,6 +327,8 @@ void ToolRegistry::alsoReads(const std::string& name, std::initializer_list<cons
   }
 }
 
+static void noteIgnored(ToolResult& res, const std::string& ignored);
+
 ToolResult ToolRegistry::dispatch(const std::string& name, JsonObjectConst args,
                                   const Principal& who) const {
   // Policy gate FIRST - a denied/gated tool must never reach its handler, and
@@ -349,17 +351,21 @@ ToolResult ToolRegistry::dispatch(const std::string& name, JsonObjectConst args,
   // its honest reason, never reaching a handler that would need it.
   const GateEntry* g = gateFor(name);
   if (g && !g->open())
-    return ToolResult{false, "", g->reason.empty() ? ("tool unavailable: " + name) : g->reason, g->code};
+    return ToolResult{false, "", g->reason.empty() ? unavailableText(name) : g->reason, g->code};
   const std::string stop = beforeHandler(*t, name, args, argTypeText_);
   if (!stop.empty()) return ToolResult::fail(stop);
   ToolResult res = t->handler(args, who);
   // A tool argument never disappears in silence, on any provider (VNC gap pass, 1 Nov).
-  const std::string ignored = unknownArgs(*t, args);
-  if (!ignored.empty()) {
-    std::string& text = res.success ? res.output : res.error;
-    text += (text.empty() ? "" : "\n") + std::string("(not read: ") + ignored + ": this tool has no such argument)";
-  }
+  noteIgnored(res, unknownArgs(*t, args));
   return res;
+}
+
+std::string ToolRegistry::unavailableText(const std::string& name) { return "tool unavailable: " + name; }
+
+static void noteIgnored(ToolResult& res, const std::string& ignored) {
+  if (ignored.empty()) return;
+  std::string& text = res.success ? res.output : res.error;
+  text += (text.empty() ? "" : "\n") + std::string("(not read: ") + ignored + ": this tool has no such argument)";
 }
 
 // ---- unknown-tool recovery (CUM-538) ------------------------------------------

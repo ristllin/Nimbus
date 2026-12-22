@@ -1201,6 +1201,8 @@ void becomeResident(std::unique_ptr<plain::ChatBinding> b, const String& chatId)
 
 }  // namespace
 
+std::string otherChat(const std::string& chat) { return limitChatOf(chat).owner ? std::string() : chat; }
+
 void recordNotice(const String& chatId, const String& text, const char* ownTag, bool outside) {
   if (!chatId.length() || !text.length()) return;
   if (noAccess(chatId)) return;   // a chat that cannot converse has no conversation to keep it in
@@ -1656,7 +1658,8 @@ plain::AccountStop stopFor(const String& host) {
 }
 bool stopped(const String& host) { return stopFor(host) != plain::AccountStop::None; }
 std::string refusalFor(const String& host, const String& chatId) {
-  return plain::accountStopLine(stopFor(host), limitChatOf(std::string(chatId.c_str(), chatId.length())).owner);
+  const std::string chat(chatId.c_str(), chatId.length());
+  return plain::accountStopLine(stopFor(host), limitChatOf(chat).owner, chat);
 }
 
 // The person's message into the chat's day stream (the web chat's history, a later migration's

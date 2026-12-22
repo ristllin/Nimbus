@@ -589,11 +589,22 @@ bool rereadLater(ReadFail f) {
   return f == ReadFail::Billing || f == ReadFail::Auth || f == ReadFail::Closed || f == ReadFail::Network;
 }
 
-std::string notReadWords(const CaptionResult& r) {
-  return rereadLater(r.fail)
-             ? r.words + "; it is kept and re-read once the provider is back, so it need not be sent again"
+std::string notReadWords(const CaptionResult& r, const std::string& otherChat) {
+  const ReadFail f = r.fail;
+  std::string words = r.words;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (!otherChat.empty() &&
+      (f == ReadFail::NoProvider || f == ReadFail::Closed || f == ReadFail::Billing || f == ReadFail::Auth)) {
+    hlog::accountHidden(otherChat, words);
+    words = failWords(ReadFail::ProviderError, std::string(), 0);
+  }
+#else
+  (void)otherChat;   // the earlier engine names none
+#endif
+  return rereadLater(f)
+             ? words + "; it is kept and re-read once the provider is back, so it need not be sent again"
                          " (the owner can ask about it then)"
-             : r.words;
+             : words;
 }
 
 bool RecordQueue::push(const PendingRecord& r) {

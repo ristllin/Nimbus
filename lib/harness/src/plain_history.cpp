@@ -697,10 +697,13 @@ ToolOutput HistoryTools::searchFiles(const TurnCtx& turn, JsonObjectConst a, con
 
 // Scope memories (lane E2-P-MEM): engine 1's memory.search answer, whole and read only.
 ToolOutput HistoryTools::searchMemories(const TurnCtx& turn, const std::string& query) {
-  std::string text;
-  const bool answered = d_.memories(*turn.who, query, text);
-  logCall(turn, card_, text.size(), CallLog{kSearch, kMemories, answered ? size_t(1) : size_t(0), false, answered ? "ok" : "fail"});
-  return answered ? ok(std::move(text)) : fail(text);
+  nimbus::orch::ToolResult r = d_.memories(*turn.who, query);
+  std::string& text = r.success ? r.output : r.error;
+  logCall(turn, card_, text.size(), CallLog{kSearch, kMemories, r.success ? size_t(1) : size_t(0), false, r.success ? "ok" : "fail"});
+  ToolOutput out = r.success ? ok(std::move(text)) : fail(text);
+  out.account = r.code == nimbus::orch::kToolCodeAccount;
+  if (out.account) out.others = std::move(r.success ? r.error : r.output);
+  return out;
 }
 
 ToolOutput HistoryTools::view(const ToolCall&, const TurnCtx& turn, JsonObjectConst a) {

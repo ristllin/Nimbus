@@ -114,9 +114,11 @@ inline ToolResult sendWords(const SendDeps& d, ArduinoJson::JsonObjectConst a, c
   }
   const VoiceSent v = d.sendVoice(chat, text);
   if (v.delivered) return ToolResult::ok(tr::kSendVoiceDone + v.receipt);
-  std::string out = tr::kSendVoiceFailed + v.why;
-  if (v.notesSent) out += tr::kSendVoiceParts + std::to_string((unsigned long long)v.notesSent);
-  return ToolResult::fail(out);
+  // The voice code says why in words, with no class: another chat than the owner's gets none of them (E2-SML2).
+  std::string parts;
+  if (v.notesSent) parts = tr::kSendVoiceParts + std::to_string((unsigned long long)v.notesSent);
+  const std::string failed = tr::kSendVoiceFailed;   // "voice note not delivered: "
+  return ToolResult::failAccount(failed + v.why + parts, failed.substr(0, failed.size() - 2) + parts);
 }
 
 }  // namespace detail

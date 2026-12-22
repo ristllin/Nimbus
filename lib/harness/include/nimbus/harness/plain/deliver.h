@@ -376,12 +376,11 @@ inline std::string other(const std::string& who, int status, const ServiceWords&
 inline constexpr char kMemberRefusedWords[] =
     "Couldn't answer: @ isn't accepting this device's requests right now. Please let the person who set up this device "
     "know.";
-inline std::string memberRefused(const std::string& who, nimbus::orch::RefusalWords w, int status) {
-  return fillLine(kMemberRefusedWords, who, refusalRef(w), status);
-}
-inline std::string memberModelGone(const std::string& who) { return fillLine(kMemberRefusedWords, who, "A10"); }
-inline std::string memberOther(const std::string& who, int status, bool landed = false) {
-  return stepped("Couldn't get an answer from @.", " Send your message again.", who, landed, "A08", status);
+// E2-SML2: one reference for every refusal, and no HTTP status: "A11-402" named the owner's credit. The cause is in his
+// log and under Health.
+inline std::string memberRefused(const std::string& who) { return fillLine(kMemberRefusedWords, who, "A08"); }
+inline std::string memberOther(const std::string& who, bool landed = false) {
+  return stepped("Couldn't get an answer from @.", " Send your message again.", who, landed, "A08");
 }
 inline std::string modelGone(const std::string& who) {
   return fillLine("Couldn't answer: the AI model picked on this device is no longer offered by @. Pick another#.", who,

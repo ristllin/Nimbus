@@ -138,7 +138,7 @@ void recordBeep(bool ok, uint32_t whenMs) {
   s_beepWhenMs = whenMs ? whenMs : 1;
 }
 
-std::string reportJson(const Env& env) {
+std::string reportJson(const Env& env, bool providers) {
   using nimbus::fault::active;
   using nimbus::fault::Cap;
   const nimbus::hw::HalHealth& hal = nimbus::hw::halHealth();
@@ -268,7 +268,7 @@ std::string reportJson(const Env& env) {
                                      : "configured")};
   }
 
-  rows[n++] = providersRow();
+  if (providers) rows[n++] = providersRow();
 
   // Durable error log (CUM-407/CUM-409): surface the flash-wear byte count and any
   // lines the durable log dropped under card-lock contention. Degraded only when lines

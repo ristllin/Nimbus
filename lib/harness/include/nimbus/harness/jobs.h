@@ -642,6 +642,11 @@ class JobEngine {
   void ledgerQueued(const PendingSpawn& p);
   void ledgerStarted(const PendingSpawn& p, const char* tag, const std::string& provider,
                      const std::string& model, bool durable = true);
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  void ledgerMoved(const PendingSpawn& p, const std::string& moved);
+#else
+  void ledgerMoved(const PendingSpawn& p, const std::string& moved) { ledgerSwapped(p, moved); }
+#endif
   void ledgerSwapped(const PendingSpawn& p, const std::string& why);
   LedgerEntry* queuedEntry(const PendingSpawn& p);   // this spawn's Queued row, or nullptr
   void ledgerRefused(const std::string& chatId, const std::string& name, const std::string& task,
@@ -660,6 +665,13 @@ class JobEngine {
   // E2-FIX610: a line that names a key, a credit or a limit, or a step of the owner's: his chat's only (Deps::ownerChat;
   // spend_guard.h has the others'). `stopped`: of a helper that ran, else of one that did not start.
   void deliverAccount(const std::string& chatId, const std::string& ownersWords, bool stopped = false);
+  // Lane E2-SML2: `why` as the assistant of `chatId` may read it (the refusal note, the ledger, a failed helper's report):
+  // whole in the owner's chats; in any other "unknown error" and that it is not to be started again unasked.
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  std::string accountWhy(const std::string& chatId, const std::string& why) const;
+#else   // the earlier engine: every chat reads the reason
+  static const std::string& accountWhy(const std::string&, const std::string& why) { return why; }
+#endif
   void emitJobState(const char* tag, const char* backend, nimbus::orch::JobState st);
   void emitJobCleared(uint32_t key);
   std::string firstSubProvider() const;

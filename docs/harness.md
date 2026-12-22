@@ -1027,6 +1027,24 @@ answer is that resume's own: at most one resume and one boot send per turn, then
   card-only gap note keeps its q), and the engine counts a turn the boot closed as the last
   closed turn at its next open.
 
+### What another chat is told of the owner's accounts
+
+A key, a credit, a limit and a service's own refusal are the owner's to know. In any other chat (a member, a group, a
+second admin) such a text is replaced once, where it enters the chat and before it is stored, so the person, the
+assistant, a receipt and every later turn hold the neutral words only (lane E2-SML2):
+
+- **A tool's answer:** `ChatBinding::forOthers`. The tool marks the text (`ToolResult::failAccount`, `okAccount`) and may
+  bring the words for others; without them a failure reads "tool unavailable: <tool>". `system.health` leaves out its
+  Providers row, a search in memories the reason for the keyword match, a voice note why it failed.
+- **A helper:** `JobEngine::accountWhy`. The reason reads "unknown error", with the words that keep it from being started
+  again unasked; that it may have run is said in every chat.
+- **A photo's "not read" note:** `vision::notReadWords`, by the typed cause.
+- **A status line:** the neutral line (`plain::accountWords`) or the member's sentence, always `(ref A08)`.
+
+Each replacement writes one device log line with the chat and the true cause (`account: not said in chat ...`). A second
+admin keeps `/usage`, `/budget`, `device.status` and `device.log`: those go by his role.
+`tools/release_gate/check_account_words.py` fails a new place that builds a text from these words without the mark.
+
 ### Routines on engine 2: isolated runs and held delivery
 
 `plain_unattended.cpp` (`plain/unattended.h`, lane RB-U1a) runs a routine fire on its own engine and

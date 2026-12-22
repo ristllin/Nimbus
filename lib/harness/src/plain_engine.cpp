@@ -2126,8 +2126,9 @@ class TurnRun {
   std::string personLine(ExchangeErr err, std::string& kept) const {
     const ExchangeResult& ex = t_.ex;
     const bool landed = effectsLanded();
+    if (t_.memberLines) hlog::accountHidden(t_.ctx.chatId, ex.errorLine);   // E2-SML2: the owner's form, for his log
     if (ex.modelUnusable)   // the provider no longer knows the model: a member gets no owner-only step
-      return t_.memberLines ? person_lines::memberModelGone(servicePhraseOf(providerSlugOf(t_.ctx, t_.setup.head)))
+      return t_.memberLines ? person_lines::memberRefused(servicePhraseOf(providerSlugOf(t_.ctx, t_.setup.head)))
                             : ex.errorLine;
     const std::string slug = providerSlugOf(t_.ctx, t_.setup.head);
     const bool own = !landed && !t_.memberLines;   // the exchange's own line

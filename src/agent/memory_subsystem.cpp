@@ -1793,7 +1793,11 @@ nimbus::orch::ToolResult docsRead(ArduinoJson::JsonObjectConst a, const nimbus::
 nimbus::orch::ToolResult systemHealth(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
   agent::health::Env env;
   env.wifiKnown = true; env.wifiUp = true;   // a turn only runs with WiFi up
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return nimbus::orch::ToolResult::okAccount(agent::health::reportJson(env), agent::health::reportJson(env, /*providers=*/false));
+#else
   return nimbus::orch::ToolResult::ok(agent::health::reportJson(env));
+#endif
 }
 
 nimbus::orch::ToolResult tenantList(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal& who) {

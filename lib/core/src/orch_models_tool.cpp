@@ -235,8 +235,8 @@ void registerModelsTool(ToolRegistry& reg, const ModelsToolHandlers& h) {
         std::vector<std::string> provs = keyed;
         if (!q.provider.empty()) {
           if (std::find(keyed.begin(), keyed.end(), q.provider) == keyed.end())
-            return ToolResult::fail(q.provider + " has no API key on this device, so it has no "
-                                    "model list; only the owner adds keys");
+            return ToolResult::failAccount(q.provider + " has no API key on this device, so it has no "
+                                           "model list; only the owner adds keys");
           provs.assign(1, q.provider);
         }
         std::vector<RefreshNote> notes;

@@ -941,14 +941,21 @@ std::vector<std::string> queuedHits(const PendingEmbeds* pending, const LexQuery
 
 ToolResult lexicalSearchFallback(const MemoryContext& ctx, const std::string& query,
                                  int k, const Principal& who, const std::string& reasonWords) {
-  const std::string label = "keyword match, embeddings unavailable: " + reasonWords;
   const LexQuery lq = lexParse(query);   // the shared word rule (CUM-515)
   const auto found = lexicalHits(*ctx.vec, ctx.pending, lq, readSetFor(who),
                                  ctx.nowHours ? ctx.nowHours() : 0, (size_t)k);
-  if (found.empty()) return ToolResult::ok("No memories matched (" + label + ")." + commonWordsHint(lq));
   std::string out;
   for (const auto& f : found) out += "- " + f + "\n";
-  return ToolResult::ok("Found " + std::to_string(found.size()) + " memories (" + label + "):\n" + out);
+  const auto answer = [&](const std::string& why) {
+    const std::string label = "keyword match, embeddings unavailable: " + why;
+    if (found.empty()) return "No memories matched (" + label + ")." + commonWordsHint(lq);
+    return "Found " + std::to_string(found.size()) + " memories (" + label + "):\n" + out;
+  };
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  return ToolResult::okAccount(answer(reasonWords), answer("unavailable"));   // E2-SML2: why may be the owner's credit
+#else
+  return ToolResult::ok(answer(reasonWords));
+#endif
 }
 
 // ---- memory.search ----------------------------------------------------------

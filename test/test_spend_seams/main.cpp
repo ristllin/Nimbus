@@ -317,7 +317,7 @@ const MeterRow kStopRows[] = {
     {"the rule that stops", S::Head, "lib/harness/include/nimbus/harness/plain/head_gate.h", "inline AccountStop overallCap()",
      "spendStop() == nimbus::orch::SpendStop::Day ? AccountStop::DayCap"},
     {"the stop's line", S::Head, "lib/harness/include/nimbus/harness/plain/head_gate.h",
-     "inline std::string accountStopLine(AccountStop s, bool owner)", "accountWords(owner, nimbus::orch::dayStopLine())"},
+     "inline std::string accountStopLine(AccountStop s, bool owner, const std::string& chat = std::string())", "accountWords(owner, nimbus::orch::dayStopLine(), chat)"},
     {"a message no turn can answer", S::Head, "src/agent/orchestrator_plain.cpp",
      "plain::AccountStop stopFor(const String& host)", "plain::overallCap()"},
     {"a turn the gate stops", S::Head, "src/agent/orchestrator_plain.cpp", "void limitsInTurn(plain::ChatBindingDeps& d)",
@@ -642,7 +642,7 @@ struct LineRow {
   const char* guard;   // the choice of words in that body ("": it is made by its callers, the rows of kOutRows)
 };
 const LineRow kLineRows[] = {
-    {kHeadGate, "inline std::string accountStopLine(AccountStop s, bool owner)", 2, "accountWords(owner, "},
+    {kHeadGate, "inline std::string accountStopLine(AccountStop s, bool owner, const std::string& chat = std::string())", 2, "accountWords(owner, "},
     {kHeadGate, "inline std::string overBudgetLine(const std::string& provider)", 1, ""},
     {kHeadGate, "inline std::string pausedLine(const std::string& provider, uint8_t paused)", 2, ""},
     {kHeadGate, "inline std::string parkedShortLine(const std::string& provider, nimbus::orch::RefusalWords words)", 1, ""},
@@ -664,18 +664,18 @@ struct OutRow {
 };
 const OutRow kOutRows[] = {
     {kHeadGate, "overBudgetLine(", 2},   // its definition, limitLine
-    {kHeadGate, "accountWords(where.owner, overBudgetLine(provider))", 1},
+    {kHeadGate, "accountWords(where.owner, overBudgetLine(provider), chat)", 1},
     {kHeadGate, "pausedLine(", 3},       // its definition, parkedLine, limitLine
-    {kHeadGate, "accountWords(at.owner, pausedLine(provider, v.paused))", 1},
-    {kHeadGate, "accountWords(where.owner, pausedLine(provider, orch::kPauseProviderLimit))", 1},
+    {kHeadGate, "accountWords(at.owner, pausedLine(provider, v.paused), at.chat)", 1},
+    {kHeadGate, "accountWords(where.owner, pausedLine(provider, orch::kPauseProviderLimit), chat)", 1},
     {kHeadGate, "parkedShortLine(", 2},  // its definition, parkedLine
     {kHeadGate, "accountWords(at.owner, parkedShortLine(", 1},
     {kHeadGate, "parkedNotice(provider, label, key, kept)", 2},   // parkedLine, each only for the owner
     {kHeadGate, "if (at.owner && orch::providerPark().noticeDue(provider.c_str())) return parkedNotice(", 1},
     {kHeadGate, "if (!at.owner && !personWrote) return std::string();", 1},
-    {kHeadGate, "accountWords(where.owner, line)", 1},   // the line of a turn stopped between two rounds
+    {kHeadGate, "accountWords(where.owner, line, chat)", 1},   // the line of a turn stopped between two rounds
     {kDevice, "accountStopLine(", 2},    // refusalFor in the chat's words; limitsInTurn, which the engine words
-    {kDevice, "limitChatOf(std::string(chatId.c_str(), chatId.length())).owner)", 1},
+    {kDevice, "return plain::accountStopLine(stopFor(host), limitChatOf(chat).owner, chat);", 1},
     {kDevice, "overBudgetLine(", 1},     // limitsInTurn
     {kDevice, "refusalFor(", 3},         // its definition, answeredBeforeTurn, keptBinding
     {kDevice, "const std::string stop = refusalFor(host, chatId);", 1},   // read once: the line is that stop's

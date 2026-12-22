@@ -1846,7 +1846,7 @@ static void transcribeStaged(const InboundFile& in, const String& ctx, nimbus::o
   }
   fail = r.fail;
   label.cls = nimbus::orch::MediaClass::NotRead;
-  label.detail = agent::vision::notReadWords(r);   // a refusal: kept and read again later
+  label.detail = agent::vision::notReadWords(r, agent::orchestrator::otherChat(m.chatId));   // a refusal: kept, read again later
 }
 
 // Steps 3-5 once the file is staged: the label's ref (the content hash), the archive's

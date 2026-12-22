@@ -871,7 +871,7 @@ namespace {
 // known) or a member's (neither).
 std::string refusedLine(const std::string& who, orch::RefusalWords words, int httpStatus, const std::string& said,
                         LineFor f) {
-  return f.member ? person_lines::memberRefused(who, words, httpStatus)
+  return f.member ? person_lines::memberRefused(who)
                   : person_lines::refused(who, words, httpStatus, ServiceWords(said, f.quoted));
 }
 // The router's credit clamp: its credit words; after an effect landed, no "shorter message" resend.
@@ -900,7 +900,7 @@ std::string exchangeLine(ExchangeErr err, const std::string& slug, int httpStatu
     case ExchangeErr::Blocked: return l::blocked(f.landed);
     case ExchangeErr::Other: break;
   }
-  return f.member ? l::memberOther(who, httpStatus, f.landed) : l::other(who, httpStatus, ServiceWords(said, f.quoted), f.landed);
+  return f.member ? l::memberOther(who, f.landed) : l::other(who, httpStatus, ServiceWords(said, f.quoted), f.landed);
 }
 
 std::string failoverLine(const std::string& fromSlug, int httpStatus, orch::RefusalWords words,

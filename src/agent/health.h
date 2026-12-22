@@ -59,6 +59,7 @@ void recordBeep(bool ok, uint32_t whenMs);
 //   {"components":[{"key","label","state","detail"}...],"ok":N,"degraded":M,"absent":K}
 // state in {"ok","degraded","absent","unknown"}. Self-contained + allocation-
 // bounded; safe on any task.
-std::string reportJson(const Env& env);
+// `providers` false: without the Providers row (the owner's keys, credit and limits; lane E2-SML2).
+std::string reportJson(const Env& env, bool providers = true);
 
 }  // namespace agent::health

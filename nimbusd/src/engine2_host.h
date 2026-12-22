@@ -1655,7 +1655,14 @@ class Engine2Host {
     // Lane E2-Z18 (G95): a search in one project reads that project only.
     d.fileSearchIn = [this](const nimbus::orch::Principal& who, const std::string& q, const std::string& project,
                             plain::FileSearch& out) { return hostedFileSearch(*o_.files, who, q, out, project); };
-    d.memories = o_.memories;
+    if (o_.memories)   // E2-SML2: the hook answers a tool result; here every chat is the owner's, so nothing is marked
+      d.memories = [this](const nimbus::orch::Principal& who, const std::string& q) {
+        nimbus::orch::ToolResult r;
+        std::string text;
+        r.success = o_.memories(who, q, text);
+        (r.success ? r.output : r.error) = std::move(text);
+        return r;
+      };
     d.memoryEdit = o_.memoryEdit;   // G38: memory.edit behind more, owner and attended only (the action rules)
     return d;
   }

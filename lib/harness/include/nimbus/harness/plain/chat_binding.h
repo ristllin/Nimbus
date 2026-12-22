@@ -1534,6 +1534,25 @@ class ChatBinding {
   // plain_rig.h's dispatch: the registry's answer as the model sees it. Arguments that are not a
   // JSON object reach the handler as an empty object.
   ToolOutput dispatchCall(const ToolCall& c, const TurnCtx& turn) {
+    ToolOutput o = answerCall(c, turn);
+    if (o.account && !(ownerChat() && who_.owner)) forOthers(c, o);
+    return o;
+  }
+  // Lane E2-SML2, the one filter of the owner's account state in what a tool answers: in a chat that is not his (a
+  // member's, a group, a second admin's) a marked text is replaced here, before it is stored, so the model, the
+  // receipt, the stored result and every later turn hold the neutral words only. The cause goes to his log.
+  void forOthers(const ToolCall& c, ToolOutput& o) const {
+    hlog::accountHidden(cfg_.chatId, o.text);
+    if (!o.others.empty()) return o.text.swap(o.others);
+    std::string name = c.name;   // through `more`: the tool it named
+    if (d_.registry->isRouter(name)) {
+      JsonDocument args;
+      (void)deserializeJson(args, c.argsJson, DeserializationOption::NestingLimit(64));
+      name = args["name"] | name.c_str();
+    }
+    o.text = nimbus::orch::ToolRegistry::unavailableText(name);
+  }
+  ToolOutput answerCall(const ToolCall& c, const TurnCtx& turn) {
     ToolOutput own;
     if (d_.turnTool && d_.turnTool(c, turn, own)) return own;   // E2-SRCH: search, view
     JsonDocument args;
@@ -1549,7 +1568,8 @@ class ChatBinding {
     o.isError = !r.success;
     o.text = r.success ? r.output : r.error;
     o.outside = d_.outside && d_.outside(name);
-    o.account = !r.success && r.code == nimbus::orch::kToolCodeAccount;   // E2-FIX610: set where the error is made
+    o.account = r.code == nimbus::orch::kToolCodeAccount;   // E2-FIX610: set where the text is made
+    if (o.account) o.others = r.success ? r.error : r.output;
     if (r.success) (void)deferredFromCode(r.code, o.deferred, o.deferredArg);   // E2-P-TOOLS: restart, head switch
     return o;
   }

@@ -570,7 +570,7 @@ void test_z17_b2_b5_erase_refusal_and_the_no_card_photo() {
 // every listing and a call is refused with kWebSearchNoKey; with a key it is listed and runs. The gate as the device
 // sets it on its registry (tools_plain.cpp), and the registry's behaviour under it.
 void test_z17_g97_web_search_is_gated_on_a_key() {
-  pins("src/agent/tools_plain.cpp", {"reg.setGate(\"web_search\", searchKey, agent::plain::texts::tool_results::kWebSearchNoKey);"});
+  pins("src/agent/tools_plain.cpp", {"reg.setGate(\"web_search\", searchKey, agent::plain::texts::tool_results::kWebSearchNoKey, orch::kToolCodeAccount);"});
   nimbus::orch::ToolRegistry reg;
   bool key = false;
   reg.add("web_search", "Search the web.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {

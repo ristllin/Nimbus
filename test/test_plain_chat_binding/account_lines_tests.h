@@ -87,7 +87,7 @@ void judge(const Kind& k, const Row& r, const std::string& text, const char* wha
     return;
   }
   if (r.status && has(text, "Couldn't answer: the AI service (Anthropic) isn't accepting this device's requests right now."))
-    for (const char* no : {"key", "credit", "account", "limit", "Assistant >", "website"})
+    for (const char* no : {"key", "credit", "account", "limit", "Assistant >", "website", "(ref A06", "(ref A09", "(ref A1"})
       TEST_ASSERT_FALSE_MESSAGE(has(text, no), (std::string(what) + ": " + text).c_str());
   else
     TEST_ASSERT_EQUAL_STRING_MESSAGE(neutralLine().c_str(), text.c_str(), what);
@@ -241,7 +241,8 @@ void addPicture(Device& dev, bool account) {
 const char* const kNoted = "Note: the file change in this reply did not go through";
 
 // The turn's receipt names the failed picture; why it failed only in the owner's chats, or when it is no account's state.
-// The model reads the whole error in every chat. `cut`: the restart comes after the result, so its mark is lost.
+// The model reads the whole error in the owner's chats, "tool unavailable" in any other (E2-SML2). `cut`: the restart
+// comes after the result, so its mark is lost.
 void aPicture(const Kind& k, bool account, bool cut) {
   const std::string what = std::string("a picture") + (account ? " refused, " : " not stored, ") + (cut ? "resumed, " : "") + k.name;
   clearAll();
@@ -266,7 +267,9 @@ void aPicture(const Kind& k, bool account, bool cut) {
     TEST_ASSERT_TRUE_MESSAGE(dev.say("draw a cat").ok(), what.c_str());
   }
   const char* error = account ? kPictureError : "the card is full";
-  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, account ? "its key was refused" : error), what.c_str());
+  const char* read = !account ? error : k.owners ? "its key was refused" : "tool unavailable: image_generate";
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, read), what.c_str());
+  if (!k.owners) TEST_ASSERT_FALSE_MESSAGE(has(dev.model.last().body, "its key was refused"), what.c_str());
   // After a restart nothing says which error it was: outside his chats no reason is given.
   const bool named = k.owners || (!account && !cut);
   const std::string line = std::string(kNoted) + (named ? std::string(" (") + error + ")" : std::string());

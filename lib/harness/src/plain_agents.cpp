@@ -147,9 +147,11 @@ struct Tools {
   orch::ToolResult refused(const std::string& chatId) {
     return notStarted(d.jobs->takeSpawnNotes(chatId));
   }
-  // E2-FIX610: the job engine's reason is a key, a credit or a limit of the owner's in most of its refusals.
+  // E2-FIX610: the job engine's reason is a key, a credit or a limit of the owner's in most of its refusals. E2-SML2: it
+  // chose the words for this chat already (JobEngine::accountWhy); the mark keeps them off a receipt.
   static orch::ToolResult notStarted(const std::string& notes) {
-    return orch::ToolResult::failAccount(tr::kAgentNotStarted + notes);
+    const std::string text = tr::kAgentNotStarted + notes;
+    return orch::ToolResult::failAccount(text, text);
   }
 
   orch::ToolResult list(const orch::Principal& who) {

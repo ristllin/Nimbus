@@ -57,6 +57,10 @@
 #include "nimbus/orch/tool_groups.h"
 #include "nimbus/orch/tx/old_engine.h"
 #include "nimbus/harness/plain/chat_photos.h"
+#include "../../src/agent/tools_plain_send.h"   // account_tools_tests.h (E2-SML2), with the three below
+#include "nimbus/harness/websearch.h"
+#include "nimbus/orch/health_rows.h"
+#include "nimbus/orch/models_tool.h"
 #include "nimbus/harness/plain/head_gate.h"
 #include "nimbus/orch/degraded.h"   // the screen strip and card (the second read B8)
 #include "nimbus/orch/budget_command.h"   // usageText: the /budget pause reason (the third read)
@@ -6784,7 +6788,7 @@ static void test_third_read_a_members_refusal_line() {
     gone.model.push(sp::httpError(404, R"({"type":"error","error":{"type":"not_found_error","message":"model: claude-haiku-5-5"}})"));
   (void)gone.say("hello");
   const std::string& g = gone.out.statusText;
-  TEST_ASSERT_TRUE_MESSAGE(has(g, "Please let the person who set up this device know.") && has(g, "(ref A10)"), g.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(g, "Please let the person who set up this device know.") && has(g, "(ref A08)"), g.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(g, "Pick another") || has(g, "Assistant > Models"), g.c_str());
 }
 
@@ -8089,6 +8093,7 @@ static void test_ntc1_r8_an_instruction_in_a_download_name_never_changes_a_note_
   }
 }
 #include "account_lines_tests.h"
+#include "account_tools_tests.h"   // lane E2-SML2
 }  // namespace ntc1
 
 static void runNoticeTests() {
@@ -8134,6 +8139,9 @@ static void runNoticeTests() {
   RUN_TEST(ntc1::account_lines::test_fix610_a_members_resumed_turn_leaves_the_notice_to_the_owner);
   RUN_TEST(ntc1::account_lines::test_fix610_a_recheck_with_nothing_to_say_sends_nothing);
   RUN_TEST(ntc1::account_lines::test_fix610_a_line_over_a_held_note_is_kept_without_the_services_words);
+  RUN_TEST(ntc1::account_lines::test_sml2_no_other_chat_reads_the_owners_account_in_a_tool_result);
+  RUN_TEST(ntc1::account_lines::test_sml2_the_turns_own_tools_pass_the_same_filter);
+  RUN_TEST(ntc1::account_lines::test_sml2_a_members_refusal_has_one_reference_for_every_cause);
 }
 
 // The card and restart tests, then the notice tests (main stays under the length gate).

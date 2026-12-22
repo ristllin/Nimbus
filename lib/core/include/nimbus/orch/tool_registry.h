@@ -49,7 +49,16 @@ struct ToolResult {
 
   static ToolResult ok(const std::string& out) { return {true, out, "", ""}; }
   static ToolResult fail(const std::string& err) { return {false, "", err, ""}; }
+  // The mark kToolCodeAccount: the text states the owner's account. `others`: what a chat that is not his gets in its
+  // place, in the field the result does not use (lane E2-SML2, ChatBinding::dispatchCall, the one place that chooses);
+  // "" on a failure: ToolRegistry::unavailableText.
   static ToolResult failAccount(const std::string& err) { return {false, "", err, kToolCodeAccount}; }
+  static ToolResult failAccount(const std::string& err, const std::string& others) {
+    return {false, others, err, kToolCodeAccount};
+  }
+  static ToolResult okAccount(const std::string& out, const std::string& others) {
+    return {true, out, others, kToolCodeAccount};
+  }
 };
 
 // WHO is making this call (v3.7.0 - the per-principal data boundary). A tool
@@ -229,6 +238,8 @@ class ToolRegistry {
   // again replaces it, and a null `open` removes it. See tool_gates.h. `code`: the refusal's ToolResult::code
   // (kToolCodeAccount when the missing thing is a key of the owner's).
   void setGate(const std::string& name, std::function<bool()> open, const std::string& reason, const char* code = "");
+  // What a closed gate with no reason of its own answers: "tool unavailable: <name>".
+  static std::string unavailableText(const std::string& name);
   bool gateOpen(const std::string& name) const;   // true when ungated
 
   // ---- unknown-tool recovery (CUM-538) ---------------------------------------

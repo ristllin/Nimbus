@@ -147,12 +147,12 @@ void registerWebSearchTool(nimbus::orch::ToolRegistry& reg, const WebSearchToolD
             // billable call when the month's ceiling is reached; the count itself is
             // recorded on a successful search below.
             if (deps.overBudget && deps.overBudget())
-              return ToolResult::fail("web search skipped: Tavily monthly call budget reached");
+              return ToolResult::failAccount("web search skipped: Tavily monthly call budget reached");
             // Lane DEF: the monthly spend ceiling across all providers (a turn can cross
             // it mid-loop) - refused before the billable call.
             if (!nimbus::orch::paidCallAllowed(nimbus::orch::SpendSeam::Search))
-              return ToolResult::fail(std::string("web search skipped: ") +
-                                      nimbus::orch::kSpendFrozenError);
+              return ToolResult::failAccount(std::string("web search skipped: ") +
+                                             nimbus::orch::kSpendFrozenError);
             if (!deps.search) return ToolResult::fail("web search is not wired on this build");
             const int k = a["max_results"].is<int>() ? a["max_results"].as<int>() : 5;
             Result r = deps.search(q, k);
@@ -161,7 +161,7 @@ void registerWebSearchTool(nimbus::orch::ToolRegistry& reg, const WebSearchToolD
             if ((r.ok || r.billed) && deps.recordCall && !r.hosted) deps.recordCall();
             // Report the ACTUAL cause - one catch-all string used to send the model
             // retrying a search that could never work.
-            if (!r.ok) return ToolResult::fail("web search failed: " + r.err);
+            if (!r.ok) return ToolResult::failAccount("web search failed: " + r.err);   // the service's own words may be in it
             return ToolResult::ok(r.digest);
           },
           R"({"type":"object","properties":{"query":{"type":"string"},"max_results":{"type":"integer"}},"required":["query"]})");

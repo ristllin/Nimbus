@@ -86,7 +86,8 @@ void freeBytes(nimbus::orch::TurnImages& set) {
 std::unique_ptr<nimbus::orch::TurnImages> g_set;
 
 // A reading's segment: its transcription (named), or why there is none.
-std::string readingSegment(const std::string& tag, const CaptionResult& r) {
+// `chat`: the set's (E2-SML2: another chat than the owner's reads no cause that is his account's).
+std::string readingSegment(const std::string& tag, const CaptionResult& r, const std::string& chat) {
   nimbus::orch::MediaLabel l;
   l.kind = nimbus::orch::MediaKind::Image;
   if (!r.text.empty()) {
@@ -95,7 +96,7 @@ std::string readingSegment(const std::string& tag, const CaptionResult& r) {
     l.by = r.provider;
   } else {
     l.cls = nimbus::orch::MediaClass::NotRead;
-    l.detail = notReadWords(r);
+    l.detail = notReadWords(r, orchestrator::otherChat(chat));
   }
   return tag + nimbus::orch::mediaSuffix(l);
 }
@@ -104,18 +105,18 @@ std::string readingSegment(const std::string& tag, const CaptionResult& r) {
 // host renders the turn): its transcription, or why there is none. A reading that
 // failed for a passing reason (a refusal, a closed provider, no answer) is read again
 // once a provider is open (the turn's end queues it).
-std::string transcribeFor(nimbus::orch::TurnImage& it) {
+std::string transcribeFor(const nimbus::orch::TurnImages& set, nimbus::orch::TurnImage& it) {
   const CaptionResult r = read(it.bytes, it.len, it.mime.c_str(), String(it.context.c_str()), CaptionKind::Fallback);
   it.retryRead = r.text.empty() && rereadLater(r.fail);
-  return readingSegment(it.tag, r);
+  return readingSegment(it.tag, r, set.chatId);
 }
 
 // A blind host's reading of a photo image.look showed again: the answer to the head's
 // question (one caption request, made on first use).
-std::string answerFor(const nimbus::orch::TurnImage& it, const std::string& question) {
+std::string answerFor(const nimbus::orch::TurnImages& set, const nimbus::orch::TurnImage& it, const std::string& question) {
   const CaptionResult r =
       read(it.bytes, it.len, it.mime.c_str(), String(), CaptionKind::Question, String(question.c_str()));
-  return readingSegment(it.tag, r);
+  return readingSegment(it.tag, r, set.chatId);
 }
 
 // Queue the re-read of photo `it` (its turn's reading failed for a passing reason).
@@ -169,8 +170,11 @@ std::string newNonce() {
 void adopt(nimbus::orch::TurnImages& set) {
   if (set.nonce.empty()) set.nonce = newNonce();
   if (!set.release) set.release = endOfTurn;
-  if (!set.transcribe) set.transcribe = transcribeFor;
-  if (!set.answer) set.answer = answerFor;
+  // The set owns its hooks and is never copied or moved: the pointer lives as long as they do.
+  const nimbus::orch::TurnImages* s = &set;
+  if (!set.transcribe) set.transcribe = [s](nimbus::orch::TurnImage& it) { return transcribeFor(*s, it); };
+  if (!set.answer)
+    set.answer = [s](const nimbus::orch::TurnImage& it, const std::string& q) { return answerFor(*s, it, q); };
 }
 
 }  // namespace

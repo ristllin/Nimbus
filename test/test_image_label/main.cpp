@@ -182,8 +182,36 @@ static void test_recorded_billing_fixture_matches_the_label() {
   }().c_str());
 }
 
+// Lane E2-SML2: a photo that was not read goes into the sender's message with the reason. In a chat that is not the
+// owner's a reason that is his account's (no key, closed, no credit, a refused key) reads as a provider error, with the
+// tail that it is kept; every other reason, and every reason in his chats, is as it was. The cause goes to his log.
+static std::string s_hidden;
+static void test_sml2_a_photos_reason_names_no_account_in_another_chat() {
+  using vision::ReadFail;
+  const std::string kTail = "; it is kept and re-read once the provider is back, so it need not be sent again (the owner can ask about it then)";
+  for (int f = (int)ReadFail::NoProvider; f < (int)ReadFail::Count; ++f) {
+    vision::CaptionResult r;
+    r.fail = (ReadFail)f;
+    r.words = "the words of cause " + std::to_string(f);
+    const bool account = r.fail == ReadFail::NoProvider || r.fail == ReadFail::Closed || r.fail == ReadFail::Billing ||
+                         r.fail == ReadFail::Auth;
+    const std::string tail = vision::rereadLater(r.fail) ? kTail : std::string();
+    s_hidden.clear();
+    agent::hlog::setSink([](const char* line) { s_hidden = line; });
+    TEST_ASSERT_EQUAL_STRING_MESSAGE((r.words + tail).c_str(), vision::notReadWords(r).c_str(), vision::readFailSlug(r.fail));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", s_hidden.c_str(), vision::readFailSlug(r.fail));
+    const std::string other = vision::notReadWords(r, "2002");
+    agent::hlog::setSink(nullptr);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(((account ? std::string("provider error") : r.words) + tail).c_str(), other.c_str(),
+                                     vision::readFailSlug(r.fail));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(account ? ("account: not said in chat 2002: " + r.words).c_str() : "", s_hidden.c_str(),
+                                     vision::readFailSlug(r.fail));
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_sml2_a_photos_reason_names_no_account_in_another_chat);
   RUN_TEST(test_every_failure_class_has_its_own_label);
   RUN_TEST(test_r1_classes);
   RUN_TEST(test_label_never_carries_body_key_or_url);

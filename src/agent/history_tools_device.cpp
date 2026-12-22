@@ -102,15 +102,10 @@ bool fileSearchIn(const orch::Principal& who, const std::string& query, const st
 // Scope memories: engine 1's memory.search under the card lock, as engine 1 dispatched it (its embedding
 // request releases the lock, CardRelease). The embedding provider is picked from the keys the device
 // holds first (memory::noteProviderKeysChanged: engine 1's pick, QW5), as engine 1's recall does.
-bool memoriesSearch(const orch::Principal& who, const std::string& query, std::string& out) {
+orch::ToolResult memoriesSearch(const orch::Principal& who, const std::string& query) {
   memory::noteProviderKeysChanged();
-  orch::ToolResult r;
-  {
-    memory::Lock lk;
-    r = orch::searchMemories(s_mem, query, who);
-  }
-  out = r.success ? r.output : r.error;
-  return r.success;
+  memory::Lock lk;
+  return orch::searchMemories(s_mem, query, who);
 }
 
 bool fileSearch(const orch::Principal& who, const std::string& query, agent::plain::FileSearch& out) {

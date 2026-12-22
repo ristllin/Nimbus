@@ -82,8 +82,8 @@ struct HistoryDeps {
                      FileSearch& out)>
       fileSearchIn;
   // Lane E2-P-MEM, scope memories: the earlier engine's long-term memories, read only, answered by its
-  // memory.search (orch::searchMemories): its text, or false and its error line. Null: scope not valid.
-  std::function<bool(const nimbus::orch::Principal& who, const std::string& query, std::string& out)> memories;
+  // memory.search (orch::searchMemories), its account mark with it (E2-SML2). Null: scope not valid.
+  std::function<nimbus::orch::ToolResult(const nimbus::orch::Principal& who, const std::string& query)> memories;
   // Lane E2-Z6 G38: memory.edit, one earlier-engine memory changed by id through engine 1's own handlers
   // (op delete: memory.delete; pin, unpin: memory.pin; replace: memory.update with text; restore:
   // memory.archive restore), under the memory lock: true with the handler's answer, false with its error.
