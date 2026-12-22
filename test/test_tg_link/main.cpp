@@ -48,7 +48,7 @@ const nimbus::net::ItemMem kMem{take, give};
 // Telegram behind a socket: getFile, the files, the typing indicator and an empty getUpdates.
 struct Server : nimbus::net::LinkSocket {
   std::map<std::string, std::string> files;   // file id -> bytes; its path is "photos/<id>.jpg"
-  enum class Body { Length, CloseHeader, NoLength, Chunked } body = Body::Length;
+  enum class Body { Length, CloseHeader, NoLength, Chunked, AlwaysChunked } body = Body::Length;
   int  connects = 0, asks = 0;
   bool refuse = false;        // no connection to be had
   bool hangsUp = false;       // it closed the kept session: the next question finds it gone
@@ -115,7 +115,7 @@ struct Server : nimbus::net::LinkSocket {
     at = 0;
     if (form == Body::Length || form == Body::CloseHeader) out += "Content-Length: " + std::to_string(bytes.size()) + "\r\n";
     if (form == Body::CloseHeader || form == Body::NoLength || old) out += "Connection: close\r\n", last = true;
-    if (form == Body::Chunked) out += "Transfer-Encoding: chunked\r\n\r\n1\r\n" + bytes.substr(0, 1) + "\r\n";
+    if (form == Body::Chunked || form == Body::AlwaysChunked) out += "Transfer-Encoding: chunked\r\n\r\n1\r\n" + bytes.substr(0, 1) + "\r\n";
     else out += "\r\n" + bytes;
     if (cutAt >= 0 && lastAsk.find("/file/") != std::string::npos) {
       out.resize(out.size() - bytes.size() + (size_t)cutAt);
@@ -358,6 +358,14 @@ static void test_every_form_of_an_answer_is_read_right() {
     }
     if (form == Body::Length) TEST_ASSERT_EQUAL_INT(1, tg.connects);
   }
+  Server tg;   // chunks whatever it is asked: nothing, never the chunks' own bytes as a photo
+  TgLink l(tg);
+  tg.body = Body::AlwaysChunked;
+  tg.files["p"] = photo(500, 'q');
+  TgItem it;
+  TEST_ASSERT_EQUAL((int)ItemGot::Failed, (int)bring(l, "p", it));
+  TEST_ASSERT_EQUAL_INT(0, l.get("/botT/getUpdates").status);
+  TEST_ASSERT_FALSE(tg.up());
 }
 
 // Cut at any byte: never a short photo. The second try brings it whole; the archive's source says so with -1.
