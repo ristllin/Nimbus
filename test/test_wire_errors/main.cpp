@@ -228,6 +228,32 @@ static void test_a_refused_field_is_resent_once_and_remembered() {
                        .refused & refused::kEffort);
 }
 
+// Lane E2-MDL1: a refusal may go on with advice that names other fields (recorded 22 Dec 2026: "thinking.type.disabled"
+// is refused, 'set "output_config.effort" to "low"' is the advice). Only what is refused is switched off: a field the
+// request sent rightly stays on for the boot. A refusal of one sentence reads as before, whatever it names.
+static void test_a_refusals_advice_switches_no_other_field_off() {
+  const uint8_t set = wire::markerSetFor("anthropic");
+  for (const char* f : {"error_between_tools_refused.json", "error_disabled_refused.json"}) {
+    const std::string body = readFile(std::string(kFx) + "anthropic_wire_2026-12/" + f);
+    const wire::Classified r = wire::classifyProvider(set, 400, body);
+    TEST_ASSERT_TRUE_MESSAGE(r.cls == ErrClass::RefusedField, f);
+    TEST_ASSERT_EQUAL_UINT16_MESSAGE(refused::kThinking, r.refused, f);
+    TEST_ASSERT_EQUAL_UINT16_MESSAGE(refused::kThinking, wire::refusedFieldsOf(wire::readErrorObject(body)), f);
+  }
+  struct Want { const char* message; uint16_t fields; } wants[] = {
+      {"output_config.effort: Extra inputs are not permitted", refused::kEffort | refused::kStructured},
+      {"Invalid request. Unsupported parameter: 'effort'. Remove it or set max_tokens.", refused::kEffort},
+      {"effort and tool_choice are not supported together with an image", refused::kEffort | refused::kChoiceNone | refused::kImage},
+  };
+  for (const Want& w : wants) {
+    const std::string body = std::string(R"({"error":{"type":"invalid_request_error","message":")") + w.message + "\"}}";
+    TEST_ASSERT_EQUAL_UINT16_MESSAGE(w.fields, wire::classifyProvider(set, 400, body).refused, w.message);
+  }
+  // A code that says it, with words in no sentence that refuses: the whole message is read, as before.
+  TEST_ASSERT_EQUAL_UINT16(refused::kEffort, wire::refusedFieldsOf(wire::readErrorObject(
+      R"({"error":{"code":"unsupported_value","message":"Bad value. See effort."}})")));
+}
+
 // Engine 2's reasons are the cloud contract's 44, engine 1's 35 among them unchanged, and the
 // router cases read the contract's action.
 static void test_engine2_reasons_equal_the_cloud_contract() {
@@ -266,6 +292,7 @@ int main() {
   RUN_TEST(test_every_marker_row_has_a_fixture);
   RUN_TEST(test_billing_before_rate_and_codes_match_exactly);
   RUN_TEST(test_a_refused_field_is_resent_once_and_remembered);
+  RUN_TEST(test_a_refusals_advice_switches_no_other_field_off);
   RUN_TEST(test_engine2_reasons_equal_the_cloud_contract);
   return UNITY_END();
 }

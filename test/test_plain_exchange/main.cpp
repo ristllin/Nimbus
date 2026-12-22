@@ -17,6 +17,7 @@
 
 #include "../../lib/harness/src/providers/image_parts.h"
 #include "../../lib/harness/src/providers/plain_body.h"
+#include "../support/recorded_models.h"
 #include "../support/scripted_provider/scripted_provider.h"
 #include "nimbus/harness/platform.h"
 #include "nimbus/harness/plain/chat_binding.h"   // fallbackClassOf (E2-Z6 G34)
@@ -611,6 +612,26 @@ static void test_a_refused_field_is_resent_once_without_it() {
   expectOk(again.run());
   TEST_ASSERT_EQUAL(2, (int)again.model.requests().size());
   TEST_ASSERT_TRUE(again.out.err == ExchangeErr::Other);
+}
+
+// Lane E2-MDL1: the recorded refusal of a thinking setting names effort in its advice. The request goes again with its
+// effort, and the boot's memory switches the thinking setting off and nothing else.
+static void test_a_refused_thinking_setting_keeps_the_effort() {
+  const std::string refused = recorded::readFixture("test/support/fixtures/anthropic_wire_2026-12/error_disabled_refused.json");
+  nimbus::orch::caps::RefusedFields mem;
+  Rig r("anthropic", "claude-haiku-5-5");
+  r.model.push(sp::raw(400, refused));
+  r.model.push(sp::say("ok"));
+  plain::ExchangeDeps deps;
+  deps.transport = &r.model;
+  deps.platform = &gPlatform;
+  deps.refused = &mem;
+  expectOk(plain::runExchange(deps, r.req, r.out));
+  TEST_ASSERT_TRUE(r.out.err == ExchangeErr::None);
+  TEST_ASSERT_EQUAL(2, (int)r.model.requests().size());
+  TEST_ASSERT_TRUE(r.model.requests()[1].body.find("\"effort\"") != std::string::npos);
+  TEST_ASSERT_EQUAL_UINT16(nimbus::orch::caps::refused::kThinking,
+                           mem.fieldsFor(nimbus::orch::caps::Slot::Anthropic, "claude-haiku-5-5", false));
 }
 
 // No codec is asked for an output cap of 0 on a row that requires one; a caller's ceiling clamps it.
@@ -1854,6 +1875,7 @@ int main(int, char**) {
   RUN_TEST(test_a_full_window_climbs_one_rung_instead_of_the_cut_retry);
   RUN_TEST(test_a_timeout_above_the_read_window_is_lowered);
   RUN_TEST(test_a_refused_field_is_resent_once_without_it);
+  RUN_TEST(test_a_refused_thinking_setting_keeps_the_effort);
   RUN_TEST(test_a_required_cap_is_never_zero_and_a_ceiling_clamps_it);
   RUN_TEST(test_a_refused_file_reference_is_forgotten_and_sent_once_more);
   RUN_TEST(test_a_cut_answer_retries_once_then_is_delivered_with_its_line);

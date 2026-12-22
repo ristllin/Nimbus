@@ -74,12 +74,30 @@ uint16_t fieldsNamed(const std::string& lowered) {
   return m;
 }
 
-bool saysRefused(const ErrorObject& e, const std::string& lowered) {
-  if (e.code == "unsupported_parameter" || e.code == "unsupported_value" || e.code == "unknown_parameter")
-    return true;
+bool refusalWord(const std::string& lowered) {
   for (const char* w : kRefusalWords)
     if (has(lowered, w)) return true;
   return false;
+}
+
+bool saysRefused(const ErrorObject& e, const std::string& lowered) {
+  return e.code == "unsupported_parameter" || e.code == "unsupported_value" || e.code == "unknown_parameter" ||
+         refusalWord(lowered);
+}
+
+// The fields a refusal refuses: the body's param, and the message's sentences that refuse. A sentence of advice
+// after it ('... to minimize thinking, set "output_config.effort" to "low"', recorded 22 Dec 2026) names fields
+// that are fine as sent; they are read only when no sentence that refuses names one (lane E2-MDL1).
+uint16_t fieldsRefused(const ErrorObject& e, const std::string& lowered) {
+  uint16_t m = fieldsNamed(lower(e.param));
+  for (size_t at = 0; at < lowered.size();) {
+    const size_t dot = lowered.find(". ", at);
+    const size_t end = dot == std::string::npos ? lowered.size() : dot + 1;
+    const std::string sentence = lowered.substr(at, end - at);
+    if (refusalWord(sentence)) m |= fieldsNamed(sentence);
+    at = end;
+  }
+  return m ? m : fieldsNamed(lowered);
 }
 
 // A 400 or 404 naming a provider file id (Anthropic file_..., OpenAI file-...).
@@ -140,7 +158,7 @@ Classified made(ErrClass cls, bool byMarker) {
 // A RefusedField marker names its field in the message; with none named it is a plain 400.
 Classified refusedOrBad(const ErrorObject& e, const std::string& lowered, bool byMarker) {
   Classified r = made(ErrClass::RefusedField, byMarker);
-  r.refused = fieldsNamed(lower(e.param) + " " + lowered);
+  r.refused = fieldsRefused(e, lowered);
   if (!r.refused) r.cls = ErrClass::BadRequest;
   return r;
 }
@@ -292,8 +310,7 @@ uint8_t markerSetFor(const std::string& providerSlug) {
 
 uint16_t refusedFieldsOf(const ErrorObject& e) {
   const std::string lowered = lower(e.message);
-  if (!saysRefused(e, lowered)) return 0;
-  return fieldsNamed(lower(e.param) + " " + lowered);
+  return saysRefused(e, lowered) ? fieldsRefused(e, lowered) : 0;
 }
 
 bool resendWithout(caps::RefusedFields& mem, caps::Slot slot, const char* model, bool routed, uint16_t fields) {
