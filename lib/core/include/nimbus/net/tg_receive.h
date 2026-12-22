@@ -116,9 +116,10 @@ inline bool commandUpdate(const tg::Update& u) {
 
 // What the settle rule needs from a page: its size and newest Telegram date, and over the
 // turn candidates of allowed chats (`allowed(chatId)`) whether one is a slash command
-// (commands never wait) and the newest one: its update id (growth: a stranger's message
-// or an edit never restarts a hold) and its kind (what may follow it: the text window
-// after a plain text, the media window after a photo, file or voice note).
+// (commands never wait), whether one is a photo, file or voice note (an album's wait holds
+// whatever text falls between its photos) and the newest one: its update id (growth: a
+// stranger's message or an edit never restarts a hold) and its kind (what may follow it: the
+// text window after a plain text, the media window after a photo, file or voice note).
 template <class Allowed>
 inline SettlePage settlePageOf(const std::vector<tg::Update>& page, const orch::RawPage& rp, Allowed allowed) {
   using Kind = tg::Attachment::Kind;
@@ -128,10 +129,12 @@ inline SettlePage settlePageOf(const std::vector<tg::Update>& page, const orch::
   for (const tg::Update& u : page) {
     if (u.date > sp.newestDate) sp.newestDate = u.date;
     if (!turnCandidate(u) || !allowed(u.chatId)) continue;
+    const bool media = u.attachment.kind != Kind::None;
     sp.command = sp.command || commandUpdate(u);
+    sp.media = sp.media || media;
     if (u.updateId <= sp.newestId) continue;
     sp.newestId = u.updateId;
-    sp.tail = u.attachment.kind == Kind::None ? SettleTail::Text : SettleTail::Media;
+    sp.tail = media ? SettleTail::Media : SettleTail::Text;
   }
   return sp;
 }

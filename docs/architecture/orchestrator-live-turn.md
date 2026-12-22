@@ -237,7 +237,8 @@ is `src/agent/telegram.cpp`). One cycle:
    end of the window, plus the rest of the poll loop) until it has not grown for its
    window, which follows the newest message: 1.5 s after a plain text (for the photo,
    file or voice note sent next) and 3 s after a photo, file or voice note (for the rest
-   of an album). Only a message from an allowed chat that could become a turn restarts
+   of an album). A page that holds a photo, file or voice note anywhere waits 3 s at least,
+   so a text that falls between an album's photos does not split the album. Only a message from an allowed chat that could become a turn restarts
    the window (a stranger's message or an edit does not). It is answered at once when it
    holds a slash command from an allowed chat (commands never wait) or nothing that
    could become a turn, when it is full (10 updates), when its newest Telegram date is

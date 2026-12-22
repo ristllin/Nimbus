@@ -39,6 +39,7 @@ static SettlePage page(int count, SettleTail tail, int64_t newestDate = kNow, in
   p.count = count;
   p.limit = limit;
   p.tail = tail;
+  p.media = tail == SettleTail::Media;
   p.newestId = 1000 + count;   // one more update = a new newest id
   p.newestDate = newestDate;
   return p;
@@ -149,14 +150,17 @@ static void test_text_then_photo_inside_the_window() {
   }
 }
 
-// Photo then text: the text restarts the window as a text window (a second photo may
-// follow it too), so the photo and its text are one page.
+// Photo then text: the text restarts the window, and the rest of the photo's album may still
+// follow it, so the page waits the media window and the photo and its text are one page.
 static void test_photo_then_text_is_one_page() {
   TgSettle s;
+  SettlePage both = page(2, SettleTail::Text);
+  both.media = true;
   TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, page(1, SettleTail::Media), 0));
-  TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, page(2, SettleTail::Text), 2000));
-  TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, page(2, SettleTail::Text), 2000 + kSettleQuietTextMs - 1));
-  TEST_ASSERT_EQUAL_INT(kDispatch, dispatchOf(s, 50, page(2, SettleTail::Text), 2000 + kSettleQuietTextMs));
+  TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, both, 2000));
+  TEST_ASSERT_EQUAL_UINT32(kSettleRepollMs, s.repollInMs(2000));
+  TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(s, 50, both, 2000 + kSettleQuietMediaMs - 1));
+  TEST_ASSERT_EQUAL_INT(kDispatch, dispatchOf(s, 50, both, 2000 + kSettleQuietMediaMs));
   // A photo alone with nothing after it: the media window.
   TgSettle p;
   TEST_ASSERT_EQUAL_INT(kHold, dispatchOf(p, 50, page(1, SettleTail::Media), 0));

@@ -30,7 +30,9 @@
 //   - the page has not grown for the quiet window. The window follows the page's newest
 //     turn candidate: kSettleQuietTextMs after a plain text (the photo, file or voice
 //     note the owner sends next), kSettleQuietMediaMs after a photo, file or voice note
-//     (the rest of an album). Growth (a newer turn candidate from an allowed chat)
+//     (the rest of an album). A page that holds a photo, file or voice note anywhere waits
+//     the media window at least: a text that falls between an album's photos never cuts the
+//     wait for the rest of it. Growth (a newer turn candidate from an allowed chat)
 //     restarts the window; a stranger's message or an edit does not.
 // Hold otherwise.
 //
@@ -84,6 +86,7 @@ struct SettlePage {
   int        count = 0;                 // whole updates in the page
   int        limit = 10;                // the getUpdates limit of this fetch
   SettleTail tail = SettleTail::None;   // the newest allowed turn candidate's kind
+  bool       media = false;             // an allowed chat sent a photo, file or voice note, whatever came after it
   bool       command = false;           // an allowed chat sent a slash command
   int32_t    newestId = 0;              // the newest allowed turn candidate's update id (growth)
   int64_t    newestDate = 0;            // the largest Telegram date in the page (0: none)
@@ -127,7 +130,7 @@ class TgSettle {
       return finish(SettleWhy::Empty, nowMs);
     }
     track(offset, p.newestId, nowMs);
-    quiet_ = settleQuietMs(p.tail);
+    quiet_ = std::max(settleQuietMs(p.tail), p.media ? kSettleQuietMediaMs : 0u);
     const SettleWhy w = rule(p, nowMs, nowEpoch);
     if (w != SettleWhy::Waiting) return finish(w, nowMs);
     why_ = SettleWhy::Waiting;

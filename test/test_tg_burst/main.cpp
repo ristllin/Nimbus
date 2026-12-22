@@ -33,11 +33,12 @@
 //   - the poison guard acks a page after 2 crash resets on it;
 //   - the 15 Oct sequence: the turn that contains the follow-up text also contains all
 //     three photo segments, and no turn with that text runs before photo 3 is rendered;
-//   - the 25 Oct sequence and every window rule end to end: a text and the photo (or
-//     album) sent up to 5 s after it are one turn, the text first; a photo past the
+//   - every window rule end to end: a text and the photo (or album) sent inside the text
+//     window (1.5 s on the new engine) are one turn, the text first; a photo past the
 //     window is the next turn and is told the text's answer is already in the chat; a
-//     photo and the text 2 s after it are one turn; a plain text waits the text window
-//     and no longer; a command never waits; a burst is capped in items and in time.
+//     photo and the text 2 s after it are one turn; a text between an album's photos does
+//     not split the album; a plain text waits the text window and no longer; a command
+//     never waits; a burst is capped in items and in time.
 
 using nimbus::core::TgOffsetCursor;
 using nimbus::net::BootKind;
@@ -1044,6 +1045,35 @@ static void test_photo_then_text() {
   }
 }
 
+// A text that falls between the photos of an album, from the same chat or from another allowed
+// one, does not cut the album's wait: the photos are one turn, whatever the pace of the upload
+// (each photo inside the media window after the last thing sent) and wherever the text falls.
+static void test_a_text_between_an_albums_photos_does_not_split_it() {
+  for (const char* chat : {"77", "88"})
+    for (uint32_t gap = 400; gap <= 2600; gap += 200)
+      for (uint32_t after = 100; after < 2 * gap; after += 100) {
+        Run r(4000 + gap + after);
+        const uint32_t second = 60000 + gap, text = 60000 + after;
+        std::vector<int32_t> photos;
+        photos.push_back(r.w.send("77", Attachment::Kind::Photo, "", 60000, "GB").uid);
+        if (text < second) sendText(r.w, chat, "this is lunch", text);
+        photos.push_back(r.w.send("77", Attachment::Kind::Photo, "", second, "GB").uid);
+        if (text >= second) sendText(r.w, chat, "this is lunch", text);
+        photos.push_back(r.w.send("77", Attachment::Kind::Photo, "", 60000 + 2 * gap, "GB").uid);
+        r.go(200000);
+        checkExactlyOnce(r, false);
+        char msg[96];
+        std::snprintf(msg, sizeof msg, "photos %u ms apart, the text of %s %u ms after the first", (unsigned)gap, chat,
+                      (unsigned)after);
+        const bool same = std::strcmp(chat, "77") == 0;
+        TEST_ASSERT_EQUAL_UINT_MESSAGE(same ? 1 : 2, r.turns.size(), msg);
+        for (const Turn& t : r.turns) {
+          if (t.chat != "77") continue;
+          for (int32_t p : photos) TEST_ASSERT_EQUAL_INT_MESSAGE(1, std::count(t.uids.begin(), t.uids.end(), p), msg);
+        }
+      }
+}
+
 // When `id` started its turn (the first turn holding it), and when it arrived.
 static uint32_t startOf(const Run& r, int32_t id) {
   for (const Turn& t : r.turns)
@@ -1260,6 +1290,7 @@ int main(int, char**) {
   RUN_TEST(test_text_then_a_later_album_is_two_whole_turns);
   RUN_TEST(test_late_photo_is_the_next_turn_and_knows_the_answer);
   RUN_TEST(test_photo_then_text);
+  RUN_TEST(test_a_text_between_an_albums_photos_does_not_split_it);
   RUN_TEST(test_text_alone_waits_only_the_window);
   RUN_TEST(test_command_alone_runs_at_once);
   RUN_TEST(test_burst_caps);
