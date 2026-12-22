@@ -1997,10 +1997,7 @@ int JobEngine::pump() {
                      lost ? "its result was lost when the device restarted"
                           : "it expired or was not found on its provider");
       fireResult(rec.tag, orch::JobState::Error, rec.chatId, lost ? "lost at restart" : "expired");
-      emitJobState(rec.tag, rec.backend, orch::JobState::Error);
-      finishJob(rec, std::string(), orch::JobState::Error);
-      watchClear(rec.tag);
-      scheduleReap(rec.tag, attnHoldMs_);  // red is a CTA: hold, then clear - never forever
+      endFailed(rec);
       return d_.journal->count();
     }
     if (err != FabricErr::Ok) {   // transient: exponential backoff, cap 120 s
@@ -2034,10 +2031,7 @@ int JobEngine::pump() {
         }
         fireResult(rec.tag, orch::JobState::Error, rec.chatId, "lost contact");
         ledgerFinished(rec.tag, LedgerState::Failed, "its provider stopped answering about it");
-        emitJobState(rec.tag, rec.backend, orch::JobState::Error);
-        finishJob(rec, std::string(), orch::JobState::Error);
-        watchClear(rec.tag);
-        scheduleReap(rec.tag, attnHoldMs_);
+        endFailed(rec);
         return d_.journal->count();
       }
       pollBackoffMs_ = pollBackoffMs_ < 120000 ? std::max(pollBackoffMs_, t_.pollIntervalMs) * 2 : 120000;
@@ -2161,10 +2155,7 @@ int JobEngine::pump() {
       } else {
         deliver(rec.chatId, failText);
       }
-      emitJobState(rec.tag, rec.backend, orch::JobState::Error);
-      finishJob(rec, std::string(), orch::JobState::Error);
-      watchClear(rec.tag);
-      scheduleReap(rec.tag, attnHoldMs_);  // red is a CTA: hold the attention window, then clear
+      endFailed(rec);
     } else if (stopped) {
       stoppedElsewhere(rec);
     } else {
@@ -2196,10 +2187,15 @@ void JobEngine::stoppedElsewhere(const orch::JobRecord& rec) {
   static const char kWhy[] = "it was stopped on its provider before it finished";
   ledgerFinished(rec.tag, LedgerState::Failed, kWhy);
   parkFailure(rec.tag, jobLabel(rec), rec.chatId, failedLine(jobLabel(rec), kWhy));
+  endFailed(rec);
+}
+
+// A failed job's ring, record and clocks, after its reader was told or its report parked.
+void JobEngine::endFailed(const orch::JobRecord& rec) {
   emitJobState(rec.tag, rec.backend, orch::JobState::Error);
   finishJob(rec, std::string(), orch::JobState::Error);
   watchClear(rec.tag);
-  scheduleReap(rec.tag, attnHoldMs_);
+  scheduleReap(rec.tag, attnHoldMs_);   // red is a CTA: hold the attention window, then clear - never forever
 }
 
 // ---- the background stop list (lane QW4, CUM-774; round 3, merge review 1-4) ---------

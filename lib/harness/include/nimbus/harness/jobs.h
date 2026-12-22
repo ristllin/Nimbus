@@ -800,6 +800,7 @@ class JobEngine {
   void markStopping(const nimbus::orch::JobRecord& rec);
   void finishStopped(const nimbus::orch::JobRecord& rec);
   void stoppedElsewhere(const nimbus::orch::JobRecord& rec);
+  void endFailed(const nimbus::orch::JobRecord& rec);
   void toStopList(const nimbus::orch::JobRecord& rec, uint32_t cancelAtMs, uint8_t tries, uint32_t prepaid);
   bool keepStopping(Stopping e);
   void keepUnseenRun(const char* tag, const PendingSpawn& p, const std::string& model);
