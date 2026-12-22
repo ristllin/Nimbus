@@ -149,6 +149,23 @@ def test_the_default_tag_is_the_version_the_stable_release_builds(capsys):
     assert f"release notes for {want}: OK" in capsys.readouterr().out
 
 
+def test_a_drafts_own_marks_hold_a_tag(tmp_path, monkeypatch):
+    """Review S18 of v6.2.0: the marks a draft is written with (a figure to come, whose change a line is) are held like
+    the older ones; a link, a unit and a key in brackets are not marks."""
+    log = tmp_path / "changelog.md"
+    monkeypatch.setattr(rn, "CHANGELOG", log)
+    for body, want in (
+        ("- image @@ROOM@@ B free", "@@"),
+        ("- @@STAGE 2: read again@@", "@@"),
+        ("- photos sooner [LAT3]", "[LAT3]"),
+        ("- a label [ALB1] before each", "[ALB1]"),
+        ("- see [CUM1](https://example.test) and [F5] or [the docs](harness.md)", ""),
+        ("- done", ""),
+    ):
+        log.write_text(f"# Changelog\n\n## v6.2.0 - A\n\n{body}\n\n## v6.1.0 - B\n\n- [LAT9] @@\n", encoding="utf-8")
+        assert rn.placeholder_in_entry("v6.2.0") == want, body
+
+
 def test_a_tag_is_refused_while_its_changelog_entry_holds_a_placeholder(tmp_path, monkeypatch, capsys):
     """Lane E2-FLIP (review flip-docs-06): a release tag (release.yml passes --tag) is refused while the
     changelog entry of its version still holds the marked place for figures to fill; the per-push check

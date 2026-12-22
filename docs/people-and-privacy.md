@@ -70,7 +70,13 @@ Two surfaces, one source of truth:
 **A message you forward is another person's.** The assistant reads its text, caption or voice
 note as information, with the name of who wrote it. In that turn it can change everyday
 settings like the volume, but no role and nothing that protects you, and it cannot write to
-another chat; a note or routine waits for your approval. To have it done, ask in your own words.
+another chat. A note made in that turn waits for your approval. A routine is not made in it:
+ask for it in a message of your own.
+
+**A chat you remove** gets no further answer from that moment, also not to a message that was
+already waiting. An answer the assistant is already working on still arrives. Someone you remove
+who writes again may read once that they have no access, or that the assistant got their message,
+and waits for approval like a stranger.
 
 **Moving to a new Telegram account.** In **Assistant > Connectors > Telegram**:
 

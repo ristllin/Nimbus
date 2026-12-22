@@ -44,7 +44,8 @@ REPO = Path(__file__).resolve().parents[2]
 NOTES_DIR = REPO / "docs" / "release-notes"
 VERSION_H = REPO / "include" / "version.h"
 CHANGELOG = REPO / "docs" / "changelog.md"
-PLACEHOLDERS = ("_to be filled", "FINAL RUN FIGURES")  # the marked place for the final run's figures
+PLACEHOLDERS = ("_to be filled", "FINAL RUN FIGURES", "@@")  # the marked place for the final run's figures
+_LANE_MARK_RE = re.compile(r"\[[A-Z]{2,}\d+\](?!\()")  # a draft's note of whose change a line is: "[LAT3]"
 MAX_BYTES = 95  # the device's notes field is char[96] (ota_logic.h ManifestInfo::notes)
 
 _VERSION_RE = re.compile(r'^\s*#define\s+NIMBUS_FW_VERSION\s+"([^"]*)"', re.MULTILINE)
@@ -140,7 +141,10 @@ def placeholder_in_entry(tag: str) -> str:
     except OSError:
         return ""
     m = re.search(rf"^## {re.escape(version)}\b.*?(?=^## |\Z)", text, re.M | re.S)
-    return next((p for p in PLACEHOLDERS if m and p in m.group(0)), "")
+    if not m:
+        return ""
+    lane = _LANE_MARK_RE.search(m.group(0))
+    return next((p for p in PLACEHOLDERS if p in m.group(0)), lane.group(0) if lane else "")
 
 
 def main(argv: "list[str] | None" = None) -> int:

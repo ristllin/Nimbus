@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 13 files, 109 sections, ~135 KB (from 160 KB of markdown).
+// 13 files, 110 sections, ~136 KB (from 161 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -130,11 +130,21 @@ engine](engine2.md#owner-commands).)NIMBUSDOC"},
   called by name.
 - A turn runs up to the owner's max rounds (64 by default) and hard time limit (1,200 s by default),
   both set under Assistant > Tools > Tool use.
-- After outside content (a web search, a file someone sent, an agent's report) a change to notes,
-  skills or routines waits for the owner's approval.
+- After outside content (a web search, a file someone sent, a forwarded message, an agent's
+  report) a change to notes or skills waits for the owner's approval. A routine is not made in
+  such a turn: the owner asks for it in a message of his own.
+- A forwarded message is read as another person's words, with the name of who wrote it.
 - A wake-up runs as a turn in its own chat with that chat's conversation: it reads, may switch the
   light or speak, and may set its next wake-up (at most 3 in a row). A reminder sends its text, or
   runs as a short turn when the owner set it.)NIMBUSDOC"},
+  {"e2-tools-and-commands#photos-and-messages-sent-one-after-the-other-telegram", "Photos and messages sent one after the other (Telegram)",
+   R"NIMBUSDOC(- The device waits a moment for what belongs together: about 1.5 seconds after a text, a single
+  photo, a file or a voice note, and about 3 seconds after the last photo of an album. What
+  arrives in that time gets one reply.
+- So several single photos sent more than 1.5 seconds apart get a reply each. Sent as one album
+  (up to 10 photos) they get one. A text for a photo is best sent as its caption.
+- A photo or file may be at most 512 KB. Telegram makes a picture sent as a photo smaller by
+  itself; sent as a file it keeps its size and may be too large.)NIMBUSDOC"},
   {"e2-tools-and-commands#commands-people-use-every-day", "Commands people use every day",
    R"NIMBUSDOC(- `/clear` asks first; `/clear yes` starts a new conversation. The earlier one stays stored, and a
   "Conversation cleared." line marks where it ended.
@@ -1182,7 +1192,7 @@ rules.)NIMBUSDOC"},
 | **Budgets** (tokens, dollars, or calls per provider per month, reset day) | Web app: Assistant, Usage, Budgets - the dollar cap counts every model at its price, built-in estimates included | Device menu: not shown there; the assistant reads them in `device.status` (`usage.budget[]`). Hosted: no editor. |
 | **Usage graphs** (By model or By provider, tokens or dollars, 7/30/60 days) | Web app: Assistant, Usage, Spend over time (the By model / By provider choice is remembered in the browser) | Device menu: not shown there. Hosted: the graph shows its empty state. |)NIMBUSDOC"},
   {"modes-and-signals#4-notifier-vs-orchestrator-the-directive-orchestrator-3", "4. Notifier vs Orchestrator - The directive (Orchestrator) (3/3)",
-   R"NIMBUSDOC(| **Earlier photos sent as images (Mistral, Cumulo)** (new engine, 2 to 6, default 6) | Web app: Assistant, Tool use, under Tool rounds. How many of a chat's earlier photos go with each reply as real images to a provider that is sent the photo itself every time (Mistral, Cumulo, or an Anthropic or OpenAI key that may not store files); fewer gives a faster reply. Through Cumulo, and with the few Mistral models that take only a small request, at most 4 go (fewer when this is 2 or 3), and fewer while a new album takes the room. A direct Anthropic or OpenAI key shows the model every earlier photo of the chat, up to 20 (30 while you keep chatting), whatever this says. It goes by a copy in your own account there, uploaded after the reply to the message the photo came with; OpenAI is sent the photos themselves while they are together under 400 KB. A copy is kept until the photo leaves the conversation, at most 30 days, and `/clear` deletes it at once. After you change a chat with photos from one of the two to the other, your first message sends about 600 KB of them itself and uploads the rest first, which can take a minute. Photos past it, and every photo for a provider that cannot see images, go as a one-line description. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.photosInView`) and changes it only when you ask it in a message you write (`device.control` config `photosInView`): both write the same setting. A Virtual Nimbus keeps its own photo limits and does not show it. |
+   R"NIMBUSDOC(| **Earlier photos sent as images (Mistral, Cumulo)** (new engine, 2 to 6, default 6) | Web app: Assistant, Tool use, under Tool rounds. How many of a chat's earlier photos go with each reply as real images to a provider that is sent the photo itself every time (Mistral, Cumulo, or an Anthropic or OpenAI key that may not store files); fewer gives a faster reply. Through Cumulo, and with the few Mistral models that take only a small request, at most 4 go (fewer when this is 2 or 3), and fewer while a new album takes the room. A direct Anthropic or OpenAI key shows the model every earlier photo of the chat, up to 20 (30 while you keep chatting), whatever this says. It goes by a copy in your own account there, uploaded after the reply to the message the photo came with; OpenAI is sent the photos themselves while they are together under 400 KB. A copy is kept until the photo leaves the conversation, at most 30 days, and `/clear` deletes it at once. After you change a chat with photos from one of the two to the other, your first message sends about 600 KB of them itself and uploads the rest first, which can take a minute; the first message after an update to v6.2.0 in a chat with many photos does the same once (an OpenAI key; an Anthropic key when the device had v6.0.1 or older), about 20 to 35 seconds for 20 photos. Photos past it, and every photo for a provider that cannot see images, go as a one-line description. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.photosInView`) and changes it only when you ask it in a message you write (`device.control` config `photosInView`): both write the same setting. A Virtual Nimbus keeps its own photo limits and does not show it. |
 | **Cache lifetime** (new engine: "5 minutes (cheaper for most chats)", the default for every device, or "1 hour") | Web app: Assistant, Tool use, under Tool rounds. It sets how long a chat stays ready for a cheaper reply with an Anthropic model, direct or through Cumulo; 1 hour costs more to keep a chat ready and pays off only when you often reply 5 to 60 minutes apart. Other providers keep their own caching. | Device menu: not shown there. The assistant reads it (`device.status`, `cfg.cacheMin`) and changes it only when you ask it in a message you write (`device.control` config `cacheMin` 5 or 60): both write the same setting. A Virtual Nimbus page has the same choice; its assistant cannot change it. |)NIMBUSDOC"},
   {"modes-and-signals#spending-settings-the-new-engine", "Spending settings (the new engine)",
    R"NIMBUSDOC(| Setting | Canonical home | Other surface |
@@ -1912,7 +1922,7 @@ whole red ring rather than an arc with a gap. Stale segments age out on a timer 
 to the battery mode, so a finished or errored job cannot leave red pinned over a healthy
 set.)NIMBUSDOC"},
 };
-inline constexpr size_t kDocsTextCount = 109;
+inline constexpr size_t kDocsTextCount = 110;
 
 }  // namespace docs
 }  // namespace nimbus

@@ -11,11 +11,23 @@ engine](engine2.md#owner-commands).
   called by name.
 - A turn runs up to the owner's max rounds (64 by default) and hard time limit (1,200 s by default),
   both set under Assistant > Tools > Tool use.
-- After outside content (a web search, a file someone sent, an agent's report) a change to notes,
-  skills or routines waits for the owner's approval.
+- After outside content (a web search, a file someone sent, a forwarded message, an agent's
+  report) a change to notes or skills waits for the owner's approval. A routine is not made in
+  such a turn: the owner asks for it in a message of his own.
+- A forwarded message is read as another person's words, with the name of who wrote it.
 - A wake-up runs as a turn in its own chat with that chat's conversation: it reads, may switch the
   light or speak, and may set its next wake-up (at most 3 in a row). A reminder sends its text, or
   runs as a short turn when the owner set it.
+
+## Photos and messages sent one after the other (Telegram)
+
+- The device waits a moment for what belongs together: about 1.5 seconds after a text, a single
+  photo, a file or a voice note, and about 3 seconds after the last photo of an album. What
+  arrives in that time gets one reply.
+- So several single photos sent more than 1.5 seconds apart get a reply each. Sent as one album
+  (up to 10 photos) they get one. A text for a photo is best sent as its caption.
+- A photo or file may be at most 512 KB. Telegram makes a picture sent as a photo smaller by
+  itself; sent as a file it keeps its size and may be too large.
 
 ## Commands people use every day
 
