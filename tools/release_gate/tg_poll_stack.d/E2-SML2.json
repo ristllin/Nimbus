@@ -1,0 +1,12 @@
+{
+  "about": "Lane E2-SML2: a tool's answer passes one filter for other people's chats, so ChatBinding::dispatchCall calls answerCall, which holds what E2-PHO2's row for dispatchCall describes (the call into the turn's own tools). That row stays for an image where the two are one function.",
+  "indirect": [
+    {
+      "in": "^agent::plain::ChatBinding::answerCall\\(",
+      "targets": [
+        "^std::_Function_handler<bool \\(agent::plain::ToolCall const&, agent::plain::TurnCtx const&, agent::plain::ToolOutput&\\).*bindTurnTools\\(.*>::_M_invoke\\("
+      ],
+      "why": "chat_binding.h answerCall: ChatBindingDeps::turnTool, orchestrator_plain.cpp bindTurnTools' lambda (search, view, files, connectors)"
+    }
+  ]
+}
