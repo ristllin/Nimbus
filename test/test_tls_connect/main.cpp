@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/net/test_route.h"
 #include "nimbus/net/tls_connect.h"
 
 // The dial seam (nimbus/net/tls_connect.h; src/sys/net_util.h connectHost instantiates it for
@@ -36,6 +37,12 @@ namespace {
 
 struct Addr {
   uint32_t v = 0;
+  bool fromString(const char* s) {   // IPAddress::fromString, for the bench's route
+    unsigned a, b, c, d;
+    if (std::sscanf(s, "%u.%u.%u.%u", &a, &b, &c, &d) != 4) return false;
+    v = a << 24 | b << 16 | c << 8 | d;
+    return true;
+  }
   std::string toString() const {
     char b[20];
     std::snprintf(b, sizeof b, "%u.%u.%u.%u", (unsigned)(v >> 24) & 255u, (unsigned)(v >> 16) & 255u,
@@ -285,6 +292,78 @@ void test_the_plain_dial_guard_marks_tls_capable_clients() {
   TEST_ASSERT_FALSE(nimbus::net::can_carry_tls<FakePlain>::value);
 }
 
+// ---- HOSTVIA (test builds, nimbus/net/test_route.h; lane E2-LAN1), composed as src/sys/net_util.h does it ----
+namespace tr = nimbus::net::testroute;
+using Routed = tr::Routed<Resolve>;
+
+int dialRouted(FakeSecure& c, const char* host, Lookups* l) {
+  return nimbus::net::connectSecure<Addr>(c, host, tr::portOf(host, 443), 5000, Routed{Resolve{l}});
+}
+
+void test_a_routed_host_dials_the_bench_server_under_its_own_name() {
+  tr::clear();
+  TEST_ASSERT_TRUE(tr::set("api.anthropic.com 192.168.50.145:8444"));
+  Lookups l;
+  FakeSecure c;
+  c.peerHost = "api.anthropic.com";
+  TEST_ASSERT_EQUAL_INT(1, dialRouted(c, "api.anthropic.com", &l));
+  TEST_ASSERT_EQUAL_size_t(1, c.dials.size());
+  TEST_ASSERT_EQUAL_STRING("api.anthropic.com", c.dials[0].tlsName.c_str());
+  TEST_ASSERT_EQUAL_HEX32(0xC0A83291u, c.dials[0].addr);
+  TEST_ASSERT_EQUAL_UINT16(8444, c.dials[0].port);
+  TEST_ASSERT_EQUAL_INT32(5000, c.dials[0].timeout);
+  TEST_ASSERT_FALSE(c.dials[0].caArg || c.dials[0].certArg || c.dials[0].keyArg);
+  TEST_ASSERT_TRUE(l.asked.empty());
+  FakeSecure upper;
+  upper.peerHost = "API.Anthropic.com";
+  TEST_ASSERT_EQUAL_INT(1, dialRouted(upper, "API.Anthropic.com", &l));   // DNS names have no letter case
+  TEST_ASSERT_EQUAL_UINT16(8444, upper.dials[0].port);
+}
+
+// Every other host the firmware dials, and names that only look like the routed one, go where they always go; so does
+// the routed host once the route is taken back or replaced.
+void test_no_other_host_and_no_later_dial_takes_the_route() {
+  tr::clear();
+  TEST_ASSERT_TRUE(tr::set("api.anthropic.com 10.0.0.7:9000"));
+  for (const char* host : {"api.openai.com", "api.anthropic.com.evil.example", "xapi.anthropic.com", "api.anthropic.co",
+                           "anthropic.com", "api.telegram.org", "app.cumulo-nimbus.ai", "192.168.50.20"}) {
+    Lookups l;
+    FakeSecure c;
+    c.peerHost = host;
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, dialRouted(c, host, &l), host);
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(1, l.asked.size(), host);
+    TEST_ASSERT_EQUAL_HEX32_MESSAGE(l.answer, c.dials[0].addr, host);
+    TEST_ASSERT_EQUAL_UINT16_MESSAGE(443, c.dials[0].port, host);
+  }
+  TEST_ASSERT_TRUE(tr::set("api.openai.com 10.0.0.7:9000"));   // one route at a time
+  TEST_ASSERT_NULL(tr::routeOf("api.anthropic.com"));
+  TEST_ASSERT_NOT_NULL(tr::routeOf("api.openai.com"));
+  tr::clear();
+  Lookups l;
+  FakeSecure c;
+  c.peerHost = "api.openai.com";
+  TEST_ASSERT_EQUAL_INT(1, dialRouted(c, "api.openai.com", &l));
+  TEST_ASSERT_EQUAL_UINT16(443, c.dials[0].port);
+  TEST_ASSERT_EQUAL_size_t(1, l.asked.size());
+}
+
+// A route goes to the bench's own network only, and a line that is not one changes nothing.
+void test_only_a_private_address_and_port_is_a_route() {
+  tr::clear();
+  for (const char* line : {"api.anthropic.com 160.79.104.10:443", "api.anthropic.com 172.32.0.1:443", "api.anthropic.com 127.0.0.1:443",
+                           "api.anthropic.com 192.168.1.300:443", "api.anthropic.com 192.168.1.3:0", "api.anthropic.com 192.168.1.3:70000",
+                           "api.anthropic.com 192.168.1.3", "api.anthropic.com bench.local:443", "api.anthropic.com", "", "192.168.1.3:443",
+                           "api.anthropic.com 192.168.1.3:443 more"}) {
+    TEST_ASSERT_FALSE_MESSAGE(tr::set(line), line);
+    TEST_ASSERT_NULL_MESSAGE(tr::routeOf("api.anthropic.com"), line);
+  }
+  TEST_ASSERT_TRUE(tr::set("api.anthropic.com 172.16.0.1:8444"));
+  TEST_ASSERT_FALSE(tr::set("api.anthropic.com 8.8.8.8:443"));
+  TEST_ASSERT_EQUAL_STRING("172.16.0.1", tr::routeOf("api.anthropic.com")->addr.c_str());   // the one before stays
+  TEST_ASSERT_NULL(tr::routeOf(nullptr));
+  tr::clear();
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_an_address_dial_names_the_address_and_the_peer_refuses_it);
@@ -296,5 +375,8 @@ int main(int, char**) {
   RUN_TEST(test_a_secure_dial_without_a_name_is_refused);
   RUN_TEST(test_a_plain_dial_goes_by_address_with_its_timeout);
   RUN_TEST(test_the_plain_dial_guard_marks_tls_capable_clients);
+  RUN_TEST(test_a_routed_host_dials_the_bench_server_under_its_own_name);
+  RUN_TEST(test_no_other_host_and_no_later_dial_takes_the_route);
+  RUN_TEST(test_only_a_private_address_and_port_is_a_route);
   return UNITY_END();
 }

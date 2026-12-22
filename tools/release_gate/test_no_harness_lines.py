@@ -45,6 +45,13 @@ def test_every_image_is_read():
     assert len(errs) == 1 and errs[0].startswith("test-cyd:"), errs
 
 
+def test_the_bench_route_is_in_no_product_image():
+    held = _image("HOSTVIA off", "(Note: the device kept it.)")
+    assert gate.problems({"test-cyd-e2": held}, ALLOWED) == []
+    errs = gate.problems({"esp32s3-cyd": held, "test-cyd-e2": held}, ALLOWED)
+    assert len(errs) == 1 and errs[0].startswith("esp32s3-cyd:") and "HOSTVIA" in errs[0], errs
+
+
 def test_a_stale_allowed_entry_is_red():
     errs = gate.problems({"cyd": _image("Hello.")}, ALLOWED)
     assert len(errs) == 1 and "stale entry" in errs[0], errs

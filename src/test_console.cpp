@@ -23,6 +23,7 @@
 
 #include "agent/orchestrator.h"  // PROMPT? - dump the last composed World system prompt
 #include "agent/telegram.h"      // TGSEND - media-send smoke test
+#include "nimbus/net/test_route.h"   // HOSTVIA - a provider host by way of the bench's own server
 #include "sys/poll_watch.h"       // TGSTALL? - the poll task's liveness guard (lane TGSTALL)
 #include "agent/voice_reply.h"   // VOICETEXT - force the text of the next Telegram voice reply
 #include "agent/store.h"
@@ -750,6 +751,22 @@ void provFault(String arg) {
   if (status < 100 || status > 599) { reply("PROVFAULT status must be 100..599"); return; }
   agent::providers::setTestStatusOverride(std::string(host.c_str()), status, std::string(body.c_str()));
   Serial.printf("PROVFAULT %s %d armed (%u B body)\n", host.c_str(), status, (unsigned)body.length());
+  Serial.flush();
+}
+
+// HOSTVIA <host> <address>:<port> | HOSTVIA off | HOSTVIA ? (lane E2-LAN1): every TLS dial to that host goes to the
+// bench's own server on the local network (nimbus/net/test_route.h), which holds the provider key. RAM only.
+void hostVia(String arg) {
+  namespace tr = nimbus::net::testroute;
+  arg.trim();
+  if (arg == "off") tr::clear();
+  else if (arg.length() && arg != "?" && !tr::set(std::string(arg.c_str()))) {
+    reply("HOSTVIA usage: HOSTVIA <host> <private address>:<port> | off | ?");
+    return;
+  }
+  const tr::Route* r = tr::inForce().load();
+  if (r) Serial.printf("HOSTVIA %s by %s:%u\n", r->host.c_str(), r->addr.c_str(), (unsigned)r->port);
+  else Serial.println("HOSTVIA off");
   Serial.flush();
 }
 
@@ -3254,6 +3271,7 @@ void dispatch(String line) {
     return;
   }
 #endif
+  if (line.startsWith("HOSTVIA ")) { hostVia(line.substring(8)); return; }
   if (line.startsWith("PROVFAULT ")) {
     provFault(line.substring(10));
     return;

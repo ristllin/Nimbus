@@ -10,6 +10,9 @@
 
 #include "nimbus/net/dns_lookup.h"   // the lookup itself, host-tested against a fake lwIP
 #include "nimbus/net/tls_connect.h"  // the dial itself (lane SNI), host-tested against a fake client
+#ifdef NIMBUS_TEST
+#include "nimbus/net/test_route.h"   // HOSTVIA: one host by way of the bench's server (lane E2-LAN1)
+#endif
 #include "poll_watch.h"              // lane TGSTALL: every connect and close is a poll-task beat
 
 // agent::store::tlsVerify() - the outbound-TLS security switch. Forward-declared
@@ -162,6 +165,15 @@ namespace nimbus_net_detail {
 struct LockedResolve {
   bool operator()(const char* host, IPAddress& out) const { return resolveHostLocked(host, out); }
 };
+// What a TLS dial takes from the bench's HOSTVIA (test builds; a product image dials the lookup's address and
+// the caller's port).
+#ifdef NIMBUS_TEST
+using SecureResolve = nimbus::net::testroute::Routed<LockedResolve>;
+inline uint16_t securePort(const char* host, uint16_t port) { return nimbus::net::testroute::portOf(host, port); }
+#else
+using SecureResolve = LockedResolve;
+inline uint16_t securePort(const char*, uint16_t port) { return port; }
+#endif
 }  // namespace nimbus_net_detail
 
 // The device's client types for the template's plain-dial guard (nimbus/net/tls_connect.h).
@@ -198,12 +210,13 @@ template <> struct can_carry_tls<WiFiClientSecure> : std::true_type {};
 // the seam, and a secure overload that does not dial through connectSecure.
 inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port) {
   nimbus::pollwatch::beat("connect");
-  return nimbus::net::connectSecure<IPAddress>(c, host, port, nimbus::net::kKeepTimeout,
-                                               nimbus_net_detail::LockedResolve{});
+  return nimbus::net::connectSecure<IPAddress>(c, host, nimbus_net_detail::securePort(host, port),
+                                               nimbus::net::kKeepTimeout, nimbus_net_detail::SecureResolve{});
 }
 inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port, int32_t timeoutMs) {
   nimbus::pollwatch::beat("connect");
-  return nimbus::net::connectSecure<IPAddress>(c, host, port, timeoutMs, nimbus_net_detail::LockedResolve{});
+  return nimbus::net::connectSecure<IPAddress>(c, host, nimbus_net_detail::securePort(host, port), timeoutMs,
+                                               nimbus_net_detail::SecureResolve{});
 }
 inline int connectHost(WiFiClient& c, const char* host, uint16_t port) {   // plain TCP
   nimbus::pollwatch::beat("connect");

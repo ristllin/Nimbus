@@ -34,6 +34,10 @@ import gz_embed  # noqa: E402
 ENVS = ("esp32s3", "esp32s3-cyd", "test", "test-cyd")
 LEADS = (b"(Correction", b"(Note")
 
+# The bench's way past a provider's address (HOSTVIA, nimbus/net/test_route.h, lane E2-LAN1): a product image never
+# holds it, whatever else changes. The test images (their env names start with "test") do.
+TEST_ONLY = (b"HOSTVIA",)
+
 # The texts an image may still hold, by their start. Owner: the lane that deletes it, or
 # "device" for a line that states the device's own record of its own action. Empty since
 # RB-Q1c deleted the reply guard's later-promise line and reworded the two speech notes into
@@ -56,6 +60,12 @@ def found_lines(blob: bytes) -> "list[str]":
     return out
 
 
+def bench_words(name: str, blob: bytes) -> "list[str]":
+    """A product image holds none of the bench's words (TEST_ONLY); a test image may."""
+    held = [w.decode() for w in TEST_ONLY if w in blob] if not name.startswith("test") else []
+    return [f"{name}: a test build's command is in the image: {w!r}" for w in held]
+
+
 def problems(images: "dict[str, bytes]", allowed=ALLOWED) -> "list[str]":
     errs = []
     if not images:
@@ -68,6 +78,7 @@ def problems(images: "dict[str, bytes]", allowed=ALLOWED) -> "list[str]":
                 errs.append(f"{name}: a reply-check line is in the image: {line[:120]!r}")
             else:
                 used.add(hit)
+        errs += bench_words(name, blob)
     for i, a in enumerate(allowed):
         if i not in used:
             errs.append(f"stale entry, no image holds it any more (remove it): {a['text'][:80]!r} ({a['owner']})")
