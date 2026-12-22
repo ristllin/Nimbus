@@ -88,7 +88,7 @@ static void test_the_stop_is_exactly_count_plus_in_flight_at_a_cap() {
     for (int monthCapSet = 0; monthCapSet < 2; ++monthCapSet)
       for (int warns = 0; warns < 2; ++warns)
         for (int64_t delta = -1; delta <= 1; ++delta)
-          for (uint64_t inFlight : {0ULL, 3 * kCent}) {
+          for (uint64_t inFlight : {uint64_t(0), uint64_t(3 * kCent)}) {
             SpendCeiling c;
             c.setLimit(monthCapSet ? 20 * kUsd : 0);   // 0: the owner turned the monthly cap off
             DaySpend d;
