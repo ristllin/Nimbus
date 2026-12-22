@@ -597,6 +597,139 @@ static void test_poll_idle_stop_reasons() {
   }
 }
 
+// ---- lane E2-EVP1: a run with more events than one answer holds ------------------------------
+// The provider pages the list, oldest first. A session of `events`, `perPage` in an answer; what the device asked.
+struct PagedSession : agent::HttpTransport {
+  std::vector<std::string> events;
+  size_t perPage = 4;
+  int failAt = 0;   // the n-th request fails, 1-based
+  std::vector<std::string> asked;
+  static std::string message(const std::string& text) {
+    return "{\"type\":\"agent.message\",\"content\":[{\"type\":\"text\",\"text\":\"" + text + "\"}]}";
+  }
+  static std::string tool(const char* name) { return std::string("{\"type\":\"agent.tool_use\",\"name\":\"") + name + "\"}"; }
+  static std::string idle(const char* why) { return std::string("{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"") + why + "\"}}"; }
+  static std::string joined(const std::vector<std::string>& v) {
+    std::string out;
+    for (const std::string& e : v) out += (out.empty() ? "" : ",") + e;
+    return out;
+  }
+  std::string answer(const std::string& path) const {
+    if (path.find("/v1/files") == 0) return "{\"data\":[]}";
+    if (path.find("/events") == std::string::npos) return "{\"usage\":{\"input_tokens\":7,\"output_tokens\":3}}";
+    if (path.find("order=desc") != std::string::npos) {   // only the types it asks for
+      std::vector<std::string> ends;
+      for (auto e = events.rbegin(); e != events.rend(); ++e)
+        if (e->find("\"session.") != std::string::npos) ends.push_back(*e);
+      return "{\"data\":[" + joined(ends) + "],\"next_page\":null}";
+    }
+    const size_t mark = path.find("&page=p%2B%2F");   // the cursor "p+/<n>=": a value for a query, encoded
+    const size_t from = mark == std::string::npos ? 0 : (size_t)std::atoi(path.c_str() + mark + 13);
+    const size_t end = std::min(events.size(), from + perPage);
+    return "{\"data\":[" + joined({events.begin() + (long)from, events.begin() + (long)end}) + "],\"next_page\":" +
+           (end < events.size() ? "\"p+/" + std::to_string(end) + "=\"" : "null") + "}";
+  }
+  bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string& err) override {
+    asked.push_back(req.path);
+    if (failAt == (int)asked.size()) {
+      err = "cut";
+      return false;
+    }
+    out.status = 200;
+    out.body = answer(req.path);
+    return true;
+  }
+};
+static agent::ResultEnvelope lookAtPages(PagedSession& s, FabricErr want = FabricErr::Ok) {
+  static FakeProviderDeps d;
+  auto pd = d.contract();
+  pd.http = &s;
+  s.asked.clear();
+  agent::ResultEnvelope env{};
+  TEST_ASSERT_EQUAL((int)want, (int)providers::antPoll(pd, "anthropic:sesn_long", env));
+  return env;
+}
+
+// Three pages: the end and the report are on the last. Red before: the first page alone was read, the run never ended, and every
+// other agent's report waited for it.
+static void test_a_run_of_three_pages_is_seen_to_end_and_read_whole() {
+  PagedSession s;
+  const std::string first(700, 'a'), report(2000, 'r');   // both are work, not a short note before it
+  s.events = {s.message(first), s.tool("web_search"), s.tool("web_fetch"), s.tool("web_search"),
+              s.tool("web_search"), s.message("Now I write it up."), s.tool("web_fetch"), s.tool("web_search"),
+              s.message(report)};
+  // It runs: one small question more, for its end alone.
+  agent::ResultEnvelope env = lookAtPages(s);
+  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)env.state);
+  TEST_ASSERT_EQUAL(2, (int)s.asked.size());
+  TEST_ASSERT_TRUE(s.asked[0].find("order=") == std::string::npos && s.asked[0].find("page=") == std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("/v1/sessions/sesn_long/events?order=desc&types[]=session.status_idle&types[]=session.error&types[]=session.status_terminated",
+                           s.asked[1].c_str());
+  // It waits for something: still running, whatever stands before it.
+  s.events.push_back(s.idle("requires_action"));
+  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)lookAtPages(s).state);
+  TEST_ASSERT_EQUAL(2, (int)s.asked.size());
+  // It has ended: the other two pages, in their order, then its files and its cost.
+  s.events.back() = s.idle("end_turn");
+  env = lookAtPages(s);
+  TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
+  TEST_ASSERT_EQUAL(6, (int)s.asked.size());
+  TEST_ASSERT_EQUAL_STRING((s.asked[0] + "&page=p%2B%2F4%3D").c_str(), s.asked[2].c_str());
+  TEST_ASSERT_EQUAL_STRING((s.asked[0] + "&page=p%2B%2F8%3D").c_str(), s.asked[3].c_str());
+  TEST_ASSERT_EQUAL_STRING((first + "\n\n" + report).c_str(), env.reply);
+  TEST_ASSERT_EQUAL(6, env.toolRuns);
+  TEST_ASSERT_EQUAL(6, env.webRuns);
+  // An error as its end, and one ended by its provider.
+  s.events.back() = "{\"type\":\"session.error\",\"error\":{\"message\":\"out of space\"}}";
+  env = lookAtPages(s);
+  TEST_ASSERT_EQUAL((int)agent::JobState::Error, (int)env.state);
+  TEST_ASSERT_EQUAL_STRING("out of space", env.error);
+  s.events.back() = "{\"type\":\"session.status_terminated\"}";
+  TEST_ASSERT_EQUAL((int)agent::JobState::Error, (int)lookAtPages(s).state);
+  // A page that is cut: nothing is taken for the whole, and the next look reads it all.
+  s.events.back() = s.idle("end_turn");
+  for (const int at : {1, 2, 3, 4}) {
+    s.failAt = at;
+    lookAtPages(s, FabricErr::Network);
+    s.failAt = 0;
+    TEST_ASSERT_EQUAL_STRING((first + "\n\n" + report).c_str(), lookAtPages(s).reply);
+  }
+}
+
+// A run that fits is asked as it always was; one whose first page ends with its end is not asked for it again.
+static void test_a_run_of_one_page_is_asked_as_before() {
+  PagedSession s;
+  s.events = {s.tool("web_search"), s.message("Found it.")};
+  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)lookAtPages(s).state);
+  TEST_ASSERT_EQUAL(1, (int)s.asked.size());
+  s.events.push_back(s.idle("end_turn"));
+  TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)lookAtPages(s).state);
+  TEST_ASSERT_EQUAL(3, (int)s.asked.size());   // the events, the files, the cost
+  s.events.push_back(s.tool("web_search"));    // a next page although the end was seen: read, not asked about
+  s.perPage = 3;
+  TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)lookAtPages(s).state);
+  TEST_ASSERT_EQUAL(4, (int)s.asked.size());
+  TEST_ASSERT_TRUE(s.asked[1].find("&page=") != std::string::npos);
+}
+
+// Ten pages at most, and then it is said.
+static void test_a_run_of_too_many_pages_says_so() {
+  for (const int pages : {10, 11, 40}) {
+    PagedSession s;
+    s.perPage = 1;
+    s.events.push_back(s.message("The first finding."));
+    while ((int)s.events.size() < pages - 1) s.events.push_back(s.tool("web_search"));
+    s.events.push_back(s.idle("end_turn"));
+    const agent::ResultEnvelope env = lookAtPages(s);
+    int read = 0;
+    for (const std::string& p : s.asked) read += p.find("/events") != std::string::npos && p.find("order=") == std::string::npos;
+    TEST_ASSERT_EQUAL(10, read);
+    TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
+    const bool said = std::string(env.reply).find("\n[note: this run was too long to read whole - its last messages are missing here]") != std::string::npos;
+    TEST_ASSERT_EQUAL(pages > 10, said);
+  }
+}
+
 // Review J5 of lane E2-TLS1: a session its provider ended for good may show neither an idle nor an error event. Red before:
 // asked for ever, and every other agent's report waited for it.
 static void test_a_terminated_session_is_an_end() {
@@ -1191,6 +1324,9 @@ int main(int, char**) {
   RUN_TEST(test_2xx_without_id_is_named);
   RUN_TEST(test_oversized_session_id_refused_before_turn);
   RUN_TEST(test_poll_idle_stop_reasons);
+  RUN_TEST(test_a_run_of_three_pages_is_seen_to_end_and_read_whole);
+  RUN_TEST(test_a_run_of_one_page_is_asked_as_before);
+  RUN_TEST(test_a_run_of_too_many_pages_says_so);
   RUN_TEST(test_a_terminated_session_is_an_end);
   RUN_TEST(test_refused_poll_logs_reason);
   RUN_TEST(test_l19_37_sandbox_report_is_declared_not_retrieved);

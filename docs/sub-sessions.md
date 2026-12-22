@@ -380,6 +380,10 @@ OpenAI background run that ends `incomplete` keeps the text it wrote, marked
 `[the agent stopped before it finished (<reason>): this is its partial answer]`;
 with no text it fails with that reason. A run stopped on its provider by somebody else,
 or ended by the provider itself, is reported once as a failed one.
+An Anthropic run's events come in pages, oldest first. When there is a next page and the
+first shows no end, the device asks for the newest events that can end a run; once it has
+ended the other pages are read in their order, ten in all at most, and a longer run's
+result says that its last messages are missing.
 An Anthropic managed agent's files are collected when it has ended, and its provider
 lists them one by one, some seconds after that. So an ended agent is asked again until
 two looks in a row list the same number of files. While the list is empty it is asked

@@ -1,0 +1,11 @@
+{
+  "lane": "E2-EVP1",
+  "allowance_bytes": 2048,
+  "envs": {
+    "esp32s3-e1": 256,
+    "esp32s3-cyd-e1": 256,
+    "esp32s3-cyd-35-e1": 256,
+    "esp32s3-cyd-40-e1": 256
+  },
+  "why": "Lane E2-EVP1 (on E2-TLS1, 7c7632941): the next pages of a run's events. Measured against that commit: esp32s3-cyd-e2 6,092,544 B to 6,094,432 B, +1,888 B (antReadOn 1,035 B, antEnds 186 B, the copy of an event into another document and the texts); the lane had said about 500 before it was built. test-cyd-e2 +1,840 B, esp32s3-cyd-e1 +160 B (it does not read on). No static DRAM."
+}

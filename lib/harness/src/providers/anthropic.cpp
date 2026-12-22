@@ -16,6 +16,7 @@
 #include "nimbus/orch/connectors_wire.h"  // isFileSkill - the outputs hint on file tasks
 #include "nimbus/orch/compact.h"      // modelCtxTokens, ORCH_COMPACT_PROMPT (the fold round)
 #include "nimbus/orch/head_loop.h"    // runHeadLoop - the portable ReAct controller
+#include "nimbus/orch/mcp_oauth.h"    // pctEncode - a page cursor in a query
 #include "nimbus/orch/orch_schema.h"  // ORCH_SCHEMA_BODY - the wire contract
 #include "nimbus/orch/seam_meter.h"   // anthropicSessionUsage - a finished sub's spend
 #include "nimbus/orch/sub_provenance.h"  // ToolTally - the sub's tools by name (CUM-824)
@@ -71,8 +72,11 @@ static const char kAntOutputsHint[] =
 static const int kAntOutputPolls = 2;
 static const uint32_t kAntOutputWaitMs = 40000;
 static const uint32_t kAntUnnamedWaitMs = 5000;
-// The wait of lane E2-TLS1 (reviews L4, J1 to J5). The earlier engine keeps its own: two polls
-// more for a file the last message names, or a list that could not be read.
+// How many answers the device reads of one run's events (antReadOn).
+static const int kAntEventPages = 10;
+// The wait of lane E2-TLS1 (reviews L4, J1 to J5) and the next pages of lane E2-EVP1. The earlier
+// engine keeps its own: two polls more for a file the last message names, or a list that could
+// not be read; and the first page alone.
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
 static constexpr bool kAntNewWait = true;
 #else
@@ -744,6 +748,50 @@ static FabricErr antSessionUsage(const ProviderDeps& pd, const char* sid, Result
   return FabricErr::Ok;
 }
 
+static FabricErr antPollErr(int code, const JsonDocument& doc) {
+  if (code == 200)                return FabricErr::Ok;
+  if (code == 404)                return FabricErr::NotFound;   // session gone/expired
+  if (code == 401 || code == 403) return FabricErr::Auth;
+  if (code <= 0)                  return FabricErr::Network;     // transient
+  logCallFail("poll", code, doc);
+  return FabricErr::RemoteFail;
+}
+
+// Whether this event ends a run, as antPoll reads them.
+static bool antEnds(JsonObjectConst ev) {
+  const char* type = ev["type"] | "";
+  if (strcmp(type, "session.status_idle") != 0) return !strcmp(type, "session.error") || !strcmp(type, "session.status_terminated");
+  const char* why = ev["stop_reason"]["type"] | "";
+  return why[0] && strcmp(why, "requires_action") != 0;
+}
+
+// Lane E2-EVP1: the provider pages a run's events, oldest first, and names no size. `doc` is the first page of a run that has
+// another. Without an end on it, the end is looked for where it would stand, among the newest events (order=desc, the types that
+// end a run alone): none, and the run goes on. Once it has ended the other pages are added in their order, so the messages, the
+// tools and the files are read as if they had come in one answer; not newest first, for two events may bear the same time.
+// noinline: its documents stay off the frame of the look every other run gets.
+__attribute__((noinline)) static FabricErr antReadOn(const ProviderDeps& pd, const std::string& events, const std::string& path,
+                                                     const JsonDocument& filter, JsonDocument& doc, std::string& tail) {
+  bool ended = false;
+  for (JsonObjectConst ev : doc["data"].as<JsonArrayConst>()) ended = ended || antEnds(ev);
+  std::string next = doc["next_page"] | "";
+  JsonDocument page;
+  for (int read = ended ? 1 : 0; !next.empty() && read < kAntEventPages; ++read) {
+    const int code = antRequest(pd, "GET", read ? path + "&page=" + nimbus::orch::mcp::oauth::pctEncode(next)
+                                                : events + "?order=desc&types[]=session.status_idle&types[]=session.error"
+                                                           "&types[]=session.status_terminated",
+                                "", page, filter);
+    if (code != 200 || (!read && !antEnds(page["data"][0].as<JsonObjectConst>()))) return antPollErr(code, page);
+    for (JsonObjectConst ev : page["data"].as<JsonArrayConst>()) {
+      doc["data"].add(ev);
+      if (!read) break;   // the end alone, known now also if its own page is past the tenth
+    }
+    if (read) next = page["next_page"] | "";
+  }
+  if (!next.empty()) tail += "\n[note: this run was too long to read whole - its last messages are missing here]";
+  return FabricErr::Ok;
+}
+
 FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env) {
   const char* colon = strchr(jobId, ':');
   if (!colon) return FabricErr::BadRequest;
@@ -761,18 +809,19 @@ FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env
   di["stop_reason"]["type"] = true;
   di["error"]["message"] = true;
   di["name"] = true;   // agent.*tool_use: which tool ran (provenance)
+  filter["next_page"] = true;
   keepErrorEnvelope(filter);
 
   JsonDocument doc;
-  std::string path = std::string("/v1/sessions/") + sid +
-                "/events?types[]=agent.message&types[]=session.status_idle&types[]=session.error"
+  std::string tail;   // notes that must reach the head whole (the reply's tail channel)
+  const std::string events = std::string("/v1/sessions/") + sid + "/events";
+  const std::string path = events +
+                "?types[]=agent.message&types[]=session.status_idle&types[]=session.error"
                 "&types[]=agent.tool_use&types[]=agent.mcp_tool_use&types[]=agent.custom_tool_use" +
                 (kAntNewWait ? "&types[]=session.status_terminated" : "");
-  int code = antRequest(pd, "GET", path, "", doc, filter);
-  if (code == 404)                return FabricErr::NotFound;   // session gone/expired
-  if (code == 401 || code == 403) return FabricErr::Auth;
-  if (code <= 0)                  return FabricErr::Network;     // transient
-  if (code != 200)               { logCallFail("poll", code, doc); return FabricErr::RemoteFail; }
+  FabricErr got = antPollErr(antRequest(pd, "GET", path, "", doc, filter), doc);
+  if (got == FabricErr::Ok && kAntNewWait && doc["next_page"].is<const char*>()) got = antReadOn(pd, events, path, filter, doc, tail);
+  if (got != FabricErr::Ok) return got;
 
   bool done = false, errored = false, terminated = false;
   for (JsonObject ev : doc["data"].as<JsonArray>()) {
@@ -793,7 +842,6 @@ FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env
   antCountRuns(doc["data"].as<JsonArrayConst>(), env);
   // OA-107 / L19-37 capture: a finished run lists its output files into artifacts[]
   // first, and is polled again while one may still come.
-  std::string tail;   // notes that must reach the head whole (the reply's tail channel)
   if (done && !errored) {
     const int listed = antListOutputs(pd, sid, env, tail);
     const AntNamed named = antNamed(doc["data"].as<JsonArrayConst>(), env);

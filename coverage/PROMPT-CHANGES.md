@@ -2833,3 +2833,13 @@ PC-0175, PC-0176: not used.
 - lane: RB-R4 (lane E2-TLS1, 22 Dec 2026, review J2 to J5 of the agent part, asked for by the coordinator; the provider end lines file under RB-R4 as PC-0257 did)
 - prd: section 8.1 (a failure reaches the person as a report turn); AGENTS.md rule 9 (facts, no orders)
 - why: four ends of a sub-agent were silent, and the person who had asked was told nothing or waited for ever. (1) A run somebody stopped on its provider: "Job [a] failed: it was stopped on its provider before it finished" (49 B). (2) A session its provider ended for good, with no idle and no error event: "the agent was ended by its provider" (35 B). (3) A file the run names that never came while another did: "[file left in the sandbox, not retrieved: <path>]" (43 B, beside the note for a run none of whose files came). (4) A file list that could not be read for 40 s: "[its files could not be listed]" (32 B). They stand in a report turn's material, never in a cached part, and only when it happened. Facts, no order. jobs.cpp and providers/anthropic.cpp are shared, so the earlier engine's catalog holds them; its image never makes them (reportTurns off, kAntNewWait false). Red without them: test_plain_agents test_a_run_cancelled_elsewhere_holds_nobody_up, test_harness_ant_subsession test_a_terminated_session_is_an_end, test_a_second_file_that_is_listed_later_is_not_lost, test_a_list_that_cannot_be_read_is_waited_for_and_said.
+
+### PC-0705: a run too long to read whole says so (in the shared file; engine 2 alone reads the new text)
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53165 -> 53246
+- sha8: a8cf542c -> 6489de50
+- lane: RB-R4 (lane E2-EVP1, 22 Dec 2026, item 43 of the list, asked for by the coordinator; the provider end lines file under RB-R4 as PC-0704 did)
+- prd: section 8.1 (a failure reaches the person as a report turn); AGENTS.md rule 9 (facts, no orders)
+- why: the provider pages a run's events and antPoll read the first page alone, so a run with more never ended. The other pages are read now, ten in all at most; past them the report itself is most likely missing, and the result says "[note: this run was too long to read whole - its last messages are missing here]" (81 B) in the tail of the agent's result. A fact, no order; it stands in a report turn's material, only when it happened. The file is shared, so the earlier engine's catalog holds it; its image never makes it (kAntNewWait false). Test: test_harness_ant_subsession test_a_run_of_too_many_pages_says_so.
