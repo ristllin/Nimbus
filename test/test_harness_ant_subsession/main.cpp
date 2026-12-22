@@ -597,6 +597,30 @@ static void test_poll_idle_stop_reasons() {
   }
 }
 
+// Review J5 of lane E2-TLS1: a session its provider ended for good may show neither an idle nor an error event. Red before:
+// asked for ever, and every other agent's report waited for it.
+static void test_a_terminated_session_is_an_end() {
+  struct Case { const char* before; agent::JobState want; const char* error; };
+  const Case cases[] = {
+      {"", agent::JobState::Error, "the agent was ended by its provider"},
+      {"{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}},", agent::JobState::Done, ""},
+      {"{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"requires_action\"}},", agent::JobState::Error, "the agent was ended by its provider"},
+      {"{\"type\":\"session.error\",\"error\":{\"message\":\"out of space\"}},", agent::JobState::Error, "out of space"},
+  };
+  for (const Case& c : cases) {
+    FakeProviderDeps d;
+    d.http.script.push_back({"", "&types[]=session.status_terminated", 200,
+                             std::string("{\"data\":[") + c.before + "{\"type\":\"session.status_terminated\"}]}"});
+    if (c.want == agent::JobState::Done) d.http.script.push_back({"", "/v1/files?scope_id=sesn_t", 200, "{\"data\":[]}"});
+    d.http.script.push_back(harness_test::antSessionUsage());
+    auto pd = d.contract();
+    agent::ResultEnvelope env{};
+    TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, "anthropic:sesn_t", env));
+    TEST_ASSERT_EQUAL_MESSAGE((int)c.want, (int)env.state, c.before);
+    TEST_ASSERT_EQUAL_STRING(c.error, env.error);
+  }
+}
+
 // A refused poll logs its reason (and keeps the poll's own error mapping).
 static void test_refused_poll_logs_reason() {
   FakeProviderDeps d;
@@ -652,7 +676,7 @@ static void checkSandboxNote(const std::string& events, const char* path, const 
     TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
     TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)env.state);
     TEST_ASSERT_TRUE(std::string(env.reply).find("not retrieved") == std::string::npos);
-    d.now += 15000;   // the slow cadence
+    d.now += 20000;   // the old cadence, a pass of the loop with its long poll
   }
   env = agent::ResultEnvelope{};
   TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
@@ -722,18 +746,23 @@ static std::string outputsSid() {
 }
 
 // The capture core: a done session whose outputs are listed yields one file
-// artifact (the Files API id + the sandbox name), on the same poll.
+// artifact (the Files API id + the sandbox name), once a second look lists as many.
 static void test_outputs_pdf_captured_as_artifact() {
   FakeProviderDeps d;
   const std::string sid = outputsSid();
-  d.http.script.push_back({"api.anthropic.com", "/events?types[]=agent.message", 200,
-                           fixture("session_events_list_outputs_done_200.json")});
-  d.http.script.push_back({"api.anthropic.com", "/v1/files?scope_id=" + sid, 200,
-                           fixture("files_list_session_outputs_200.json")});
+  for (int look = 0; look < 2; look++) {
+    d.http.script.push_back({"api.anthropic.com", "/events?types[]=agent.message", 200,
+                             fixture("session_events_list_outputs_done_200.json")});
+    d.http.script.push_back({"api.anthropic.com", "/v1/files?scope_id=" + sid, 200,
+                             fixture("files_list_session_outputs_200.json")});
+  }
   d.http.script.push_back(harness_test::antSessionUsage());   // then the finished session's usage read
   auto pd = d.contract();
   agent::ResultEnvelope env{};
   const std::string job = "anthropic:" + sid;
+  TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
+  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)env.state);   // there may be a second one
+  env = agent::ResultEnvelope{};
   TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
   TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
   TEST_ASSERT_EQUAL(1, env.artifactCount);
@@ -762,16 +791,20 @@ static void test_outputs_listing_lag_keeps_the_job_running() {
   const std::string done = fixture("session_events_list_outputs_done_200.json");
   d.http.script.push_back({"", "/events", 200, done});
   d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_empty_200.json")});
-  d.http.script.push_back({"", "/events", 200, done});
-  d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_outputs_200.json")});
+  for (int look = 0; look < 2; look++) {
+    d.http.script.push_back({"", "/events", 200, done});
+    d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_outputs_200.json")});
+  }
   d.http.script.push_back(harness_test::antSessionUsage());
   auto pd = d.contract();
   const std::string job = "anthropic:" + sid + "-lag";
   agent::ResultEnvelope env{};
   TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
-  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)env.state);
-  env = agent::ResultEnvelope{};
-  TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
+  for (int look = 0; look < 2; look++) {   // listed, then listed again
+    TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)env.state);
+    env = agent::ResultEnvelope{};
+    TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
+  }
   TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
   TEST_ASSERT_EQUAL(1, env.artifactCount);
 }
@@ -784,16 +817,20 @@ static void test_outputs_listing_failure_retries() {
   const std::string done = fixture("session_events_list_outputs_done_200.json");
   d.http.script.push_back({"", "/events", 200, done});
   d.http.script.push_back({"", "/v1/files?scope_id=", 500, "{\"type\":\"error\",\"error\":{\"type\":\"api_error\",\"message\":\"Internal\"}}"});
-  d.http.script.push_back({"", "/events", 200, done});
-  d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_outputs_200.json")});
+  for (int look = 0; look < 2; look++) {
+    d.http.script.push_back({"", "/events", 200, done});
+    d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_outputs_200.json")});
+  }
   d.http.script.push_back(harness_test::antSessionUsage());
   auto pd = d.contract();
   const std::string job = "anthropic:" + sid + "-retry";
   agent::ResultEnvelope env{};
   TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
-  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)env.state);
-  env = agent::ResultEnvelope{};
-  TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
+  for (int look = 0; look < 2; look++) {   // listed, then listed again
+    TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)env.state);
+    env = agent::ResultEnvelope{};
+    TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
+  }
   TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
   TEST_ASSERT_EQUAL(1, env.artifactCount);
 }
@@ -804,8 +841,8 @@ static void test_quick_polls_wait_as_long_for_a_file() {
   FakeProviderDeps d;
   auto pd = d.contract();
   const uint32_t began = d.now;
-  for (int i = 0; i < 12; ++i) {
-    const bool last = d.now - began >= 20000;
+  for (int i = 0; i < 24; ++i) {
+    const bool last = d.now - began >= 40000;
     d.http.script.push_back({"", "/events", 200, fixture("session_events_list_outputs_done_200.json")});
     d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture("files_list_session_empty_200.json")});
     if (last) d.http.script.push_back(harness_test::antSessionUsage());
@@ -842,29 +879,42 @@ static std::string endedAfter(std::initializer_list<const char*> what) {
   serializeJson(d, out);
   return out;
 }
-// One session that ended at 0 and is asked every `gapMs`; its files are listed from `listedMs` on. How long the device
-// went on asking, and what it then had.
+// The files a session has listed `ms` after its end: a JSON body, or "" for a list that cannot be read now.
+using Listing = std::function<std::string(uint32_t ms)>;
+static std::string filesNamed(std::initializer_list<const char*> names) {
+  std::string out;
+  for (const std::string n : names)
+    out += (out.empty() ? "" : ",") + ("{\"type\":\"file\",\"id\":\"file_" + n + "\",\"filename\":\"" + n + "\",\"downloadable\":true}");
+  return "{\"data\":[" + out + "]}";
+}
+static Listing reportFrom(uint32_t atMs) {
+  return [atMs](uint32_t ms) { return ms >= atMs ? filesNamed({"report.pdf"}) : filesNamed({}); };
+}
+// One session that ended at 0 and is asked every `gapMs`: how long the device went on asking, and what it then had.
 struct Waited {
   uint32_t ms = 0;
   int files = 0;
   std::string reply;
 };
-static Waited waitedFor(const char* sid, const std::string& events, uint32_t gapMs, uint32_t listedMs,
+static agent::ResultEnvelope lookOnce(FakeProviderDeps& d, const agent::providers::ProviderDeps& pd, const std::string& sid,
+                                      const std::string& events, const std::string& files) {
+  d.http.script.clear();
+  d.http.idx = 0;
+  d.http.script.push_back({"", "/events", 200, events});
+  d.http.script.push_back({"", "/v1/files?scope_id=", files.empty() ? 429 : 200, files.empty() ? "{}" : files});
+  d.http.script.push_back(harness_test::antSessionUsage());
+  agent::ResultEnvelope env{};
+  TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, ("anthropic:" + sid).c_str(), env));
+  return env;
+}
+static Waited waitedFor(const char* sid, const std::string& events, uint32_t gapMs, const Listing& listing,
                         std::function<void(agent::providers::ProviderDeps&)> change = nullptr) {
   FakeProviderDeps d;
   auto pd = d.contract();
   if (change) change(pd);
   const uint32_t began = d.now;
-  const std::string job = std::string("anthropic:") + sid;
   for (int i = 0; i < 60; ++i, d.now += gapMs) {
-    d.http.script.clear();
-    d.http.idx = 0;
-    d.http.script.push_back({"", "/events", 200, events});
-    d.http.script.push_back({"", "/v1/files?scope_id=", 200, fixture(d.now - began >= listedMs ? "files_list_session_outputs_200.json"
-                                                                                              : "files_list_session_empty_200.json")});
-    d.http.script.push_back(harness_test::antSessionUsage());
-    agent::ResultEnvelope env{};
-    TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, job.c_str(), env));
+    const agent::ResultEnvelope env = lookOnce(d, pd, sid, events, listing(d.now - began));
     if (env.state == agent::JobState::Done) return {d.now - began, env.artifactCount, env.reply};
     TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)env.state);
   }
@@ -875,19 +925,19 @@ static Waited waitedFor(const char* sid, const std::string& events, uint32_t gap
 // The listing lags the end by about two seconds, and the device now looks within two. Red before: done at once, without the file
 // and without a word about it.
 static void test_a_file_the_run_does_not_name_is_waited_for() {
-  const Waited w = waitedFor("sesn_unnamed", endedAfter({"tool:bash", "Done. I made report.pdf, three pages."}), 1800, 2000);
+  const Waited w = waitedFor("sesn_unnamed", endedAfter({"tool:bash", "Done. I made report.pdf, three pages."}), 1800, reportFrom(2000));
   TEST_ASSERT_EQUAL(1, w.files);
-  TEST_ASSERT_TRUE(w.ms >= 2000 && w.ms <= 4000);
+  TEST_ASSERT_TRUE(w.ms >= 2000 && w.ms <= 6000);   // listed, and listed again
   // Named in an earlier message, the last one says only "Done.": as a named one. Red before: "not retrieved", a second too early.
   const std::string earlier = endedAfter({"tool:bash", "Saved to /mnt/session/outputs/report.pdf.", "Done."});
-  const Waited e = waitedFor("sesn_earlier", earlier, 1800, 9000);
+  const Waited e = waitedFor("sesn_earlier", earlier, 1800, reportFrom(9000));
   TEST_ASSERT_EQUAL(1, e.files);
   TEST_ASSERT_TRUE(e.reply.find("not retrieved") == std::string::npos);
 }
 
 // Nothing comes: five seconds for a run that used a tool of its own, nothing at all for one that only searched or wrote.
 static void test_a_run_without_a_file_is_not_waited_for_long() {
-  const uint32_t never = UINT32_MAX;
+  const Listing never = reportFrom(UINT32_MAX);
   for (const char* tool : {"tool:bash", "tool:write", "tool:make_chart"}) {
     const Waited w = waitedFor("sesn_nofile", endedAfter({"tool:web_search", tool, "The answer is 42."}), 1800, never);
     TEST_ASSERT_TRUE_MESSAGE(w.ms >= 5000 && w.ms <= 7300, tool);
@@ -903,6 +953,95 @@ static void test_a_run_without_a_file_is_not_waited_for_long() {
   TEST_ASSERT_TRUE(waitedFor("sesn_noclock2", endedAfter({"See /mnt/session/outputs/a.pdf"}), 1800, never, noClock).ms <= 3 * 1800);
 }
 
+// Review J2: files are listed one by one. The first one ended the wait, and a second that came a moment later was lost without a
+// word: it ends when two looks in a row list the same number. Whatever lies between the two, at each pace of the device.
+static void test_a_second_file_that_is_listed_later_is_not_lost() {
+  const std::string events = endedAfter({"tool:bash", "I made report.pdf and data.csv."});
+  for (const uint32_t gap : {1800u, 5300u, 15300u})
+    for (const uint32_t first : {0u, 500u, 2000u})
+      for (const uint32_t later : {100u, 500u, 1000u, 1700u}) {
+        const Waited w = waitedFor("sesn_two", events, gap, [&](uint32_t ms) {
+          return ms >= first + later ? filesNamed({"report.pdf", "data.csv"}) : ms >= first ? filesNamed({"report.pdf"}) : filesNamed({});
+        });
+        TEST_ASSERT_EQUAL(2, w.files);
+        TEST_ASSERT_TRUE(w.reply.find("not retrieved") == std::string::npos);
+      }
+  // A list that never settles ends too, 40 s after the end was first seen.
+  int n = 0;
+  const Waited restless = waitedFor("sesn_restless", events, 1800, [&](uint32_t) { return ++n % 2 ? filesNamed({"a"}) : filesNamed({"a", "b"}); });
+  TEST_ASSERT_TRUE(restless.ms >= 40000 && restless.ms <= 43000);
+  // One that was named and never came is said to be missing, beside the one that did.
+  const Waited one = waitedFor("sesn_missing",
+                               endedAfter({"tool:bash", "Saved /mnt/session/outputs/report.pdf and `/mnt/session/outputs/data.csv`."}),
+                               1800, reportFrom(0));
+  TEST_ASSERT_EQUAL(1, one.files);
+  TEST_ASSERT_TRUE_MESSAGE(one.reply.find("\n[file left in the sandbox, not retrieved: /mnt/session/outputs/data.csv]") != std::string::npos, one.reply.c_str());
+  TEST_ASSERT_TRUE(one.reply.find("retrieved: /mnt/session/outputs/report.pdf") == std::string::npos);
+  // Names a path cannot be read to the end of, the folder alone, a file named twice: nothing is missing.
+  const Waited all = waitedFor("sesn_all",
+                               endedAfter({"tool:bash", "In /mnt/session/outputs/: /mnt/session/outputs/My report.pdf, /mnt/session/outputs/r\u00e9sum\u00e9.pdf",
+                                           "Done: /mnt/session/outputs/charts/a.png."}),
+                               1800, [](uint32_t) { return filesNamed({"My report.pdf", "r\u00e9sum\u00e9.pdf", "a.png"}); });
+  TEST_ASSERT_EQUAL(3, all.files);
+  TEST_ASSERT_TRUE_MESSAGE(all.reply.find("not retrieved") == std::string::npos, all.reply.c_str());
+}
+
+// Review J4: the provider does not give the list for a while. As long as before the quick look: 40 s, and then it is said.
+static void test_a_list_that_cannot_be_read_is_waited_for_and_said() {
+  const std::string events = endedAfter({"tool:bash", "Done. I made report.pdf."});
+  for (const uint32_t back : {15000u, 25000u, 35000u}) {
+    const Waited w = waitedFor("sesn_unread", events, 1800, [&](uint32_t ms) { return ms < back ? std::string() : filesNamed({"report.pdf"}); });
+    TEST_ASSERT_EQUAL(1, w.files);
+    TEST_ASSERT_TRUE(w.reply.find("could not be listed") == std::string::npos);
+  }
+  const Listing silent = [](uint32_t) { return std::string(); };
+  const Waited w = waitedFor("sesn_unread", events, 1800, silent);
+  TEST_ASSERT_TRUE(w.ms >= 40000 && w.ms <= 43000);
+  TEST_ASSERT_EQUAL_STRING("Done. I made report.pdf.\n[its files could not be listed]", w.reply.c_str());
+  // A run that says where its file is keeps the note it had.
+  const Waited named = waitedFor("sesn_unread2", endedAfter({"tool:bash", "See /mnt/session/outputs/report.pdf"}), 1800, silent);
+  TEST_ASSERT_TRUE(named.reply.find("[report left in the sandbox, not retrieved: /mnt/session/outputs/report.pdf") != std::string::npos);
+  TEST_ASSERT_TRUE(named.reply.find("could not be listed") == std::string::npos);
+}
+
+// Review J1: the wait's memory has four places. A run that was stopped while it waited left its place taken for the whole boot;
+// after four, two agents that ended together took one place from each other for ever. The oldest goes, and a confirmed stop
+// gives its place back.
+static void test_stopped_runs_leave_the_wait_to_others() {
+  const std::string events = endedAfter({"tool:bash", "The answer is 42."}), none = filesNamed({});
+  int runs = 0;
+  for (int left = 0; left <= 6; ++left)
+    for (const uint32_t apart : {0u, 1000u, 3000u, 15000u})
+      for (const uint32_t gap : {1000u, 15000u}) {
+        FakeProviderDeps d;
+        d.now = 0xFFFFFFFFu - 60000;
+        auto pd = d.contract();
+        for (int i = 0; i < left; ++i, d.now += 500)
+          TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)lookOnce(d, pd, "sesn_left" + std::to_string(++runs), events, none).state);
+        if (runs % 2) d.now = 5000;   // the 32-bit clock wrapped meanwhile
+        const uint32_t began = d.now;
+        uint32_t end[2] = {0, 0};
+        for (int i = 0; i < 80 && !(end[0] && end[1]); ++i, d.now += gap)
+          for (int k = 0; k < 2; ++k) {
+            const uint32_t at = d.now - began;
+            if (end[k] || at < k * apart) continue;
+            if (lookOnce(d, pd, k ? "sesn_b" : "sesn_a", events, none).state == agent::JobState::Done) end[k] = at + 1;
+          }
+        TEST_ASSERT_TRUE_MESSAGE(end[0] && end[1], (std::to_string(left) + " left, " + std::to_string(apart) + " ms apart").c_str());
+        TEST_ASSERT_TRUE(end[1] <= apart + 2 * 15000 + 1000);
+      }
+  // The stop, confirmed: a later session of the same name begins its wait anew.
+  FakeProviderDeps d;
+  auto pd = d.contract();
+  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)lookOnce(d, pd, "sesn_stop", events, none).state);
+  d.http.script.clear();
+  d.http.idx = 0;
+  d.http.script.push_back({"", "/events", 404, "{}"});   // gone: nothing is left to stop
+  TEST_ASSERT_EQUAL((int)FabricErr::NotFound, (int)providers::antCancel(pd, "anthropic:sesn_stop"));
+  d.now += 6000;
+  TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)lookOnce(d, pd, "sesn_stop", events, none).state);
+}
+
 // The wait is over and the last request, what the run cost, is cut: the next look asks for that alone and does not begin a new
 // wait, which would hide a provider that does not answer from the clock that gives it up.
 static void test_a_cut_usage_read_starts_no_new_wait() {
@@ -911,7 +1050,7 @@ static void test_a_cut_usage_read_starts_no_new_wait() {
     auto pd = d.contract();
     const std::string events = endedAfter({"tool:bash", text});
     int cut = 0;
-    for (int i = 0; i < 24; ++i, d.now += 2300) {
+    for (int i = 0; i < 40; ++i, d.now += 2300) {
       d.http.script.clear();
       d.http.idx = 0;
       d.http.script.push_back({"", "/events", 200, events});
@@ -951,7 +1090,7 @@ static void test_outputs_wait_is_bounded() {
     env = agent::ResultEnvelope{};
     TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, "anthropic:sesn_bounded", env));
     states[i] = env.state;
-    d.now += 15000;   // the slow cadence
+    d.now += 20000;   // the old cadence, a pass of the loop with its long poll
   }
   TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)states[0]);
   TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)states[1]);
@@ -983,11 +1122,15 @@ static void test_outputs_past_the_cap_are_named() {
     list += std::string(i ? "," : "") + "{\"type\":\"file\",\"id\":\"file_" + std::to_string(i) +
             "\",\"filename\":\"f" + std::to_string(i) + ".png\",\"downloadable\":true}";
   list += "]}";
-  d.http.script.push_back({"", "/events", 200, fixture("session_events_list_outputs_done_200.json")});
-  d.http.script.push_back({"", "/v1/files?scope_id=", 200, list});
+  for (int look = 0; look < 2; look++) {
+    d.http.script.push_back({"", "/events", 200, fixture("session_events_list_outputs_done_200.json")});
+    d.http.script.push_back({"", "/v1/files?scope_id=", 200, list});
+  }
   d.http.script.push_back(harness_test::antSessionUsage());
   auto pd = d.contract();
   agent::ResultEnvelope env{};
+  TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, "anthropic:sesn_cap", env));
+  env = agent::ResultEnvelope{};
   TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, "anthropic:sesn_cap", env));
   TEST_ASSERT_EQUAL(nimbus::orch::kMaxArtifacts, env.artifactCount);
   TEST_ASSERT_TRUE(std::string(env.reply).find("2 more file(s)") != std::string::npos);
@@ -1048,6 +1191,7 @@ int main(int, char**) {
   RUN_TEST(test_2xx_without_id_is_named);
   RUN_TEST(test_oversized_session_id_refused_before_turn);
   RUN_TEST(test_poll_idle_stop_reasons);
+  RUN_TEST(test_a_terminated_session_is_an_end);
   RUN_TEST(test_refused_poll_logs_reason);
   RUN_TEST(test_l19_37_sandbox_report_is_declared_not_retrieved);
   RUN_TEST(test_l19_37_sandbox_path_is_printable_ascii_only);
@@ -1059,6 +1203,9 @@ int main(int, char**) {
   RUN_TEST(test_a_file_the_run_does_not_name_is_waited_for);
   RUN_TEST(test_a_run_without_a_file_is_not_waited_for_long);
   RUN_TEST(test_a_cut_usage_read_starts_no_new_wait);
+  RUN_TEST(test_a_second_file_that_is_listed_later_is_not_lost);
+  RUN_TEST(test_a_list_that_cannot_be_read_is_waited_for_and_said);
+  RUN_TEST(test_stopped_runs_leave_the_wait_to_others);
   RUN_TEST(test_outputs_listing_failure_retries);
   RUN_TEST(test_summary_only_session_is_not_a_file);
   RUN_TEST(test_outputs_past_the_cap_are_named);

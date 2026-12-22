@@ -353,7 +353,9 @@ a quiet background turn; the next owner turn says it).
   15 seconds; the transport's trace line of each exchange stays in the RAM ring and on
   serial. A question lets a person's message that waits go first, for 15 seconds at most.
   A provider that fails is asked every 30 seconds, then more slowly. Still one connection at
-  a time. A run its provider reports as cancelled is over like one the owner stopped.
+  a time. A run that somebody stopped on its provider is over, and its report says so.
+  A job whose questions all fail for 15 minutes is given up; time in which the device had no
+  Wi-Fi and asked nobody does not count.
 - **Low-battery deep sleep**: full stop; config persisted; wake by the 5-minute
   timer. All
   loop state re-derives at the next boot (no backfill), and the first 10 min

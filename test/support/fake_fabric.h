@@ -46,6 +46,7 @@ struct FakeAdapter : agent::ManagedAgentAdapter {
   // Optional scripted produced files (file id, file name), on the Done poll (a code sandbox's PDF).
   std::vector<std::pair<std::string, std::string>> doneFiles;
   int pollCount = 0;
+  std::function<void()> onPoll;   // runs at every poll, one that fails too (the time it takes)
 
   const char* backendId() const override { return backend.c_str(); }
   agent::Capabilities capabilities() const override { return {}; }
@@ -69,6 +70,7 @@ struct FakeAdapter : agent::ManagedAgentAdapter {
   }
 
   agent::FabricErr poll(const char* jobId, agent::ResultEnvelope& env) override {
+    if (onPoll) onPoll();
     if (pollErr != agent::FabricErr::Ok) return pollErr;
     size_t i = (size_t)pollCount < pollScript.size() ? pollCount
                                                      : pollScript.size() - 1;

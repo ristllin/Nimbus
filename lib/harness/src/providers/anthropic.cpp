@@ -1,5 +1,6 @@
 #include <ArduinoJson.h>
 
+#include <algorithm>
 #include <cstring>
 #include <functional>
 #include <map>
@@ -68,13 +69,14 @@ static const char kAntOutputsHint[] =
     "\n\nSave each file you make for the owner under /mnt/session/outputs/ and name its "
     "path in your final message.";
 static const int kAntOutputPolls = 2;
-static const uint32_t kAntOutputWaitMs = 20000;
+static const uint32_t kAntOutputWaitMs = 40000;
+static const uint32_t kAntUnnamedWaitMs = 5000;
+// The wait of lane E2-TLS1 (reviews L4, J1 to J5). The earlier engine keeps its own: two polls
+// more for a file the last message names, or a list that could not be read.
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-static constexpr bool kAntAnyMessageNames = true;
-static constexpr uint32_t kAntUnnamedWaitMs = 5000;
-#else   // the earlier engine, as released: only the last message names a file
-static constexpr bool kAntAnyMessageNames = false;
-static constexpr uint32_t kAntUnnamedWaitMs = 0;
+static constexpr bool kAntNewWait = true;
+#else
+static constexpr bool kAntNewWait = false;
 #endif
 
 static int antRequest(const ProviderDeps& pd, const char* method, const std::string& path,
@@ -535,28 +537,49 @@ static void antArtifactText(JsonArrayConst events, char* out, size_t cap, const 
   if (!tailNote.empty()) w.appendTail(tailNote);   // the one channel for what it reports
 }
 
+// The sandbox path that begins at `at`, "" for the outputs folder alone. Printable ASCII only
+// (agent text may carry control bytes or invisible characters): the path rides a log line and
+// the owner's reply.
+static std::string antPathAt(const char* at) {
+  const size_t dir = strlen(kAntOutputsDir);
+  size_t n = dir;
+  while ((unsigned char)at[n] > 0x20 && (unsigned char)at[n] < 0x7f && !strchr("`'\")]>,;", at[n]) && n < 160) n++;
+  while (n > dir && strchr(".:", at[n - 1])) n--;   // a sentence's own full stop
+  return n > dir ? std::string(at, n) : std::string();
+}
+
 // L19-37: the sandbox path the run's last agent.message names for its deliverable
 // ("/mnt/session/outputs/<file>"), "" when it names none. The managed agent writes a
 // long report to its sandbox and then summarises; on 19 Oct the device synthesised
 // from the 6 KB summary while the report stayed in the sandbox.
 static std::string antSandboxOutput(JsonArrayConst events) {
-  static const char kOutputs[] = "/mnt/session/outputs/";
   std::string found;
   for (JsonObjectConst ev : events) {
     if (strcmp(ev["type"] | "", "agent.message") != 0) continue;
     for (JsonObjectConst c : ev["content"].as<JsonArrayConst>()) {
       const char* t = c["text"] | "";
-      const char* at = strstr(t, kOutputs);
-      if (!at) continue;
-      // Printable ASCII only (agent text may carry control bytes or invisible
-      // characters): the path rides a log line and the owner's reply.
-      size_t n = strlen(kOutputs);
-      while ((unsigned char)at[n] > 0x20 && (unsigned char)at[n] < 0x7f && !strchr("`'\")]>,;", at[n]) && n < 160) n++;
-      while (n > strlen(kOutputs) && strchr(".:", at[n - 1])) n--;   // a sentence's own full stop
-      if (n > strlen(kOutputs)) found.assign(at, n);   // the LAST message that names one wins
+      const char* at = strstr(t, kAntOutputsDir);
+      const std::string path = at ? antPathAt(at) : std::string();
+      if (!path.empty()) found = path;   // the LAST message that names one wins
     }
   }
   return found;
+}
+
+// Review J2: the first path a message names whose file is not among the captured ones, "" for none. A path ends at a space
+// or a letter outside ASCII, so a captured name that begins like it counts as that file.
+static std::string antMissingOutput(JsonArrayConst events, const ResultEnvelope& env) {
+  for (JsonObjectConst ev : events) {
+    if (strcmp(ev["type"] | "", "agent.message") != 0) continue;
+    for (JsonObjectConst c : ev["content"].as<JsonArrayConst>())
+      for (const char* at = strstr(c["text"] | "", kAntOutputsDir); at; at = strstr(at + 1, kAntOutputsDir)) {
+        const std::string path = antPathAt(at), name = path.substr(path.rfind('/') + 1);
+        bool got = name.empty();
+        for (int i = 0; i < env.artifactCount; ++i) got = got || !strncmp(env.artifacts[i].label, name.c_str(), std::min(name.size(), sizeof(env.artifacts[i].label) - 1));
+        if (!got) return path;
+      }
+  }
+  return std::string();
 }
 
 // Provenance from the session's own event list: every agent.tool_use,
@@ -597,7 +620,7 @@ static bool antNamesOutputs(JsonArrayConst events) {
     if (strcmp(ev["type"] | "", "agent.message") != 0) continue;
     bool here = false;
     for (JsonObjectConst c : ev["content"].as<JsonArrayConst>()) here = here || strstr(c["text"] | "", kAntOutputsDir);
-    named = here || (named && kAntAnyMessageNames);
+    named = here || (named && kAntNewWait);
   }
   return named;
 }
@@ -642,40 +665,65 @@ static int antListOutputs(const ProviderDeps& pd, const char* sid, ResultEnvelop
   return listed;
 }
 
-// Polls a done session spent waiting for its files to be listed, and since when, keyed by
-// session (RAM, a few slots: sub-agents are polled one at a time on one task).
-struct AntOutputWait { char sid[64]; int polls; uint32_t sinceMs; };
+// What is known of a done session whose files may still be on their way to the listing, keyed
+// by session (RAM, a few places: sub-agents are polled one at a time on one task).
+struct AntOutputWait { char sid[64]; int polls; uint32_t sinceMs; int listed; };
 static AntOutputWait s_antWait[4];
-// Whether this look is within the first `polls` more, or `waitMs` after the first (0 = this host has no clock).
-static bool antStillWaits(const char* sid, uint32_t nowMs, int polls, uint32_t waitMs) {
+// The session's place: the one it has, else a free one, else the one whose wait began longest
+// ago (a stopped run may leave its place taken).
+static AntOutputWait& antOutputWait(const char* sid, uint32_t nowMs) {
   AntOutputWait* slot = &s_antWait[0];
   for (AntOutputWait& w : s_antWait) {
-    if (!strncmp(w.sid, sid, sizeof(w.sid) - 1)) { slot = &w; break; }
-    if (w.polls < slot->polls) slot = &w;   // else reuse the least-used slot
+    if (!strncmp(w.sid, sid, sizeof(w.sid) - 1)) return w;
+    if (slot->sid[0] && (!w.sid[0] || (int32_t)(w.sinceMs - slot->sinceMs) < 0)) slot = &w;
   }
-  if (strncmp(slot->sid, sid, sizeof(slot->sid) - 1)) {
-    strncpy(slot->sid, sid, sizeof(slot->sid) - 1);
-    slot->sid[sizeof(slot->sid) - 1] = 0;
-    slot->polls = 0;
-    slot->sinceMs = nowMs;
-  }
-  return ++slot->polls <= polls || (nowMs && nowMs - slot->sinceMs < waitMs);
+  *slot = AntOutputWait{};
+  strncpy(slot->sid, sid, sizeof(slot->sid) - 1);
+  slot->sinceMs = nowMs;
+  slot->listed = kAntListSkipped;   // no look yet
+  return *slot;
 }
-// The session has ended; may a file of it still be on its way to the listing? One whose
-// messages name the folder, or whose listing could not be read, waits as long as that can
-// take. One that names nothing but ran a tool that can write a file (any but the search and
-// the page fetch) waits a few seconds: nobody would hear of its file otherwise (lane E2-TLS1,
-// review L4). A run that only searched or wrote is over at once.
+// The session has ended; may a file of it still be on its way to the listing? Files are
+// listed one by one, so it is over when two looks in a row list the same number. With none
+// listed, a session whose messages name the folder, or whose listing could not be read, waits
+// as long as that can take. One that names nothing but ran a tool that can write a file (any
+// but the search and the page fetch) waits a few seconds: nobody would hear of its file
+// otherwise. A run that only searched or wrote is over at once. `nowMs` 0: this host has no
+// clock, and only the first polls count.
 static bool antFilesMayStillCome(JsonArrayConst events, const ResultEnvelope& env, int listed, const char* sid,
                                  uint32_t nowMs) {
-  if (listed > 0 || listed == kAntListSkipped) return false;
-  if (listed == kAntListFailed || antNamesOutputs(events)) return antStillWaits(sid, nowMs, kAntOutputPolls, kAntOutputWaitMs);
-  return env.toolRuns > env.webRuns && antStillWaits(sid, nowMs, 0, kAntUnnamedWaitMs);
+  if (listed == kAntListSkipped || (listed > 0 && !kAntNewWait)) return false;
+  const bool unnamed = listed == 0 && !antNamesOutputs(events);
+  if (unnamed && (!kAntNewWait || env.toolRuns <= env.webRuns)) return false;
+  AntOutputWait& w = antOutputWait(sid, nowMs);
+  if (listed > 0 && w.listed == listed) return false;
+  w.listed = listed;
+  if (++w.polls <= (unnamed ? 0 : kAntOutputPolls)) return true;
+  return nowMs && nowMs - w.sinceMs < (unnamed ? kAntUnnamedWaitMs : kAntOutputWaitMs);
 }
-// The job is over, its usage read too: its slot is free again (a later run starts from zero).
+// What a finished run made and the device did not get, in the reply's tail.
+static void antSayWhatIsMissing(JsonArrayConst events, const ResultEnvelope& env, int listed, const char* sid,
+                                std::string& tail) {
+  if (env.artifactCount) {   // some came: a named one that did not (past the capture cap it is said already)
+    const std::string path = kAntNewWait && listed <= env.artifactCount ? antMissingOutput(events, env) : std::string();
+    if (!path.empty()) tail += "\n[file left in the sandbox, not retrieved: " + path + "]";
+    return;
+  }
+  // L19-37: a finished run whose deliverable stayed in its sandbox (no file was
+  // captured into artifacts[]) says so, so its summary is never taken as the report.
+  const std::string path = antSandboxOutput(events);
+  if (!path.empty()) {
+    tail += "\n[report left in the sandbox, not retrieved: " + path +
+            " - this reply is the agent's summary, not the report]";
+    hlog::logf("anthropic: %s left its report in the sandbox (%s), not retrieved", sid, path.c_str());
+  } else if (kAntNewWait && listed == kAntListFailed) {
+    tail += "\n[its files could not be listed]";
+  }
+}
+// The job is over, its usage read too: its place is free again (a later run starts from zero).
 static void antOutputWaitDone(const char* sid) {
   for (AntOutputWait& w : s_antWait)
-    if (!strncmp(w.sid, sid, sizeof(w.sid) - 1)) { w.sid[0] = 0; w.polls = 0; }
+    if (!strncmp(w.sid, sid, sizeof(w.sid) - 1)) w = AntOutputWait{};
 }
 
 // Lane DEF: a finished session's billed usage (GET /v1/sessions/<id>). The events poll
@@ -733,14 +781,15 @@ FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env
   JsonDocument doc;
   std::string path = std::string("/v1/sessions/") + sid +
                 "/events?types[]=agent.message&types[]=session.status_idle&types[]=session.error"
-                "&types[]=agent.tool_use&types[]=agent.mcp_tool_use&types[]=agent.custom_tool_use";
+                "&types[]=agent.tool_use&types[]=agent.mcp_tool_use&types[]=agent.custom_tool_use" +
+                (kAntNewWait ? "&types[]=session.status_terminated" : "");
   int code = antRequest(pd, "GET", path, "", doc, filter);
   if (code == 404)                return FabricErr::NotFound;   // session gone/expired
   if (code == 401 || code == 403) return FabricErr::Auth;
   if (code <= 0)                  return FabricErr::Network;     // transient
   if (code != 200)               { logCallFail("poll", code, doc); return FabricErr::RemoteFail; }
 
-  bool done = false, errored = false;
+  bool done = false, errored = false, terminated = false;
   for (JsonObject ev : doc["data"].as<JsonArray>()) {
     const char* type = ev["type"] | "";
     if (!strcmp(type, "session.status_idle")) {
@@ -748,26 +797,24 @@ FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env
     } else if (!strcmp(type, "session.error")) {
       errored = true;
       strncpy(env.error, ev["error"]["message"] | "agent error", sizeof(env.error) - 1);
+    } else if (!strcmp(type, "session.status_terminated")) {
+      terminated = true;
     }
+  }
+  if (terminated && !done && !errored) {   // over for good, with no other word of its end (review J5)
+    errored = true;
+    strncpy(env.error, "the agent was ended by its provider", sizeof(env.error) - 1);
   }
   antCountRuns(doc["data"].as<JsonArrayConst>(), env);
   // OA-107 / L19-37 capture: a finished run lists its output files into artifacts[]
   // first, and is polled again while one may still come.
   std::string tail;   // notes that must reach the head whole (the reply's tail channel)
+  int listed = kAntListSkipped;
   if (done && !errored) {
-    const int listed = antListOutputs(pd, sid, env, tail);
+    listed = antListOutputs(pd, sid, env, tail);
     done = !antFilesMayStillCome(doc["data"].as<JsonArrayConst>(), env, listed, sid, pd.nowMs ? pd.nowMs() : 0);
   }
-  // L19-37: a finished run whose deliverable stayed in its sandbox (no file was
-  // captured into artifacts[]) says so, so its summary is never taken as the report.
-  if (done && !errored && env.artifactCount == 0) {
-    const std::string path = antSandboxOutput(doc["data"].as<JsonArrayConst>());
-    if (!path.empty()) {
-      tail += "\n[report left in the sandbox, not retrieved: " + path +
-              " - this reply is the agent's summary, not the report]";
-      hlog::logf("anthropic: %s left its report in the sandbox (%s), not retrieved", sid, path.c_str());
-    }
-  }
+  if (done && !errored) antSayWhatIsMissing(doc["data"].as<JsonArrayConst>(), env, listed, sid, tail);
   antArtifactText(doc["data"].as<JsonArrayConst>(), env.reply, sizeof(env.reply), tail);
 
   if (errored)    env.state = JobState::Error;
@@ -800,10 +847,12 @@ FabricErr antCancel(const ProviderDeps& pd, const char* jobId) {
   int code = antRequest(pd, "POST", path, std::move(body), doc, filter);
   // Round 3: accepted, but the session has not stopped yet (or its read failed): not
   // confirmed, so the job engine keeps it and counts it when it settles.
-  if (is2xx(code)) return wire::lastExchange().cancelUnsettled ? FabricErr::RemoteFail : FabricErr::Ok;
-  logCallFail("cancel", code, doc);
+  if (is2xx(code) && wire::lastExchange().cancelUnsettled) return FabricErr::RemoteFail;
+  if (!is2xx(code)) logCallFail("cancel", code, doc);
   // Lane QW4: a session the provider no longer has (404, 410) has nothing left running.
-  return (code == 404 || code == 410) ? FabricErr::NotFound : FabricErr::RemoteFail;
+  if (!is2xx(code) && code != 404 && code != 410) return FabricErr::RemoteFail;
+  antOutputWaitDone(colon + 1);   // nobody asks for its files any more
+  return is2xx(code) ? FabricErr::Ok : FabricErr::NotFound;
 }
 
 // Recursively drop "description" keys from a schema node. Anthropic's strict

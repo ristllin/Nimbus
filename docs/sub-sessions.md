@@ -378,12 +378,17 @@ reads its ceiling directly for this. An Anthropic sub whose starting turn got no
 interrupt is not confirmed either, the session joins the stop list. An
 OpenAI background run that ends `incomplete` keeps the text it wrote, marked
 `[the agent stopped before it finished (<reason>): this is its partial answer]`;
-with no text it fails with that reason.
+with no text it fails with that reason. A run stopped on its provider by somebody else,
+or ended by the provider itself, is reported once as a failed one.
 An Anthropic managed agent's files are collected when it has ended, and its provider
-lists them a second or two after that. So an ended agent is asked again while its list
-is empty: for up to 20 seconds when one of its messages names a file under
+lists them one by one, some seconds after that. So an ended agent is asked again until
+two looks in a row list the same number of files. While the list is empty it is asked
+again for up to 40 seconds when one of its messages names a file under
 `/mnt/session/outputs/`, for 5 when none does but it used a tool that can write one (any
 but web search and page fetch); an agent that only searched or wrote is finished at once.
+A list that cannot be read is tried for 40 seconds too, and the result then says
+`[its files could not be listed]`; a named file that never came while another did is
+named in `[file left in the sandbox, not retrieved: <path>]`.
 An Anthropic managed agent that names its deliverable under
 `/mnt/session/outputs/` and has no file captured into the result ends with
 `[report left in the sandbox, not retrieved: <path> - this reply is the agent's

@@ -497,7 +497,7 @@ class JobEngine {
                       bool unverified = false);
   const std::string& freshChatId() const { return freshChatId_; }
 
-  void noteSpawned() { nextDispatchAt_ = d_.platform.nowMs(); }  // dispatch-now nudge
+  void noteSpawned() { nextDispatch_.start(d_.platform.nowMs(), 0); }  // dispatch-now nudge
   void scheduleReap(const char* tag, uint32_t graceMs = kReapGraceMs);
   void reapDone();
   void setAttnHoldMs(uint32_t ms) { attnHoldMs_ = ms; }  // fed from Param::AttnHoldMs
@@ -755,8 +755,17 @@ class JobEngine {
   uint32_t notDurableNoteMs_ = 0;        // the last "will not survive a restart" line
   bool     notDurableNoted_ = false;
   int      rrIndex_ = 0;                 // round-robin poll cursor
-  uint32_t nextPollAt_ = 0;              // global poll gate
+  // A pause: when it began and how long it is. By the time that has passed, so neither the wrap of the 32-bit clock
+  // after 49.7 days nor a month with nothing to do holds it closed (lane E2-TLS1, review J7).
+  struct Pause {
+    uint32_t from = 0, ms = 0;
+    void start(uint32_t now, uint32_t length) { from = now, ms = length; }
+    uint32_t left(uint32_t now) const { return now - from < ms ? ms - (now - from) : 0; }
+  };
+  Pause    nextPoll_;                    // global poll gate
   uint32_t pollBackoffMs_;               // lookGap() baseline
+  uint32_t lookedMs_ = 0;                // when the last look at any job ended (0: none yet)
+  void forgetOldFailures();
   uint32_t newestMs_ = 0;                // when the newest agent was started (this boot: or the boot itself)
   uint32_t lookGap() const {
     const uint32_t age = nowMs() - newestMs_;
@@ -790,6 +799,7 @@ class JobEngine {
   bool stopJob(const nimbus::orch::JobRecord& rec);   // true: confirmed or gone
   void markStopping(const nimbus::orch::JobRecord& rec);
   void finishStopped(const nimbus::orch::JobRecord& rec);
+  void stoppedElsewhere(const nimbus::orch::JobRecord& rec);
   void toStopList(const nimbus::orch::JobRecord& rec, uint32_t cancelAtMs, uint8_t tries, uint32_t prepaid);
   bool keepStopping(Stopping e);
   void keepUnseenRun(const char* tag, const PendingSpawn& p, const std::string& model);
@@ -809,7 +819,7 @@ class JobEngine {
   bool frozenChecked_ = false;
 
   std::vector<PendingSpawn> pending_;
-  uint32_t nextDispatchAt_ = 0;
+  Pause    nextDispatch_;
   bool     dispatching_ = false;   // set around dispatchSpawn in pump (W6 arc gap)
 
   std::vector<FreshResult> fresh_;

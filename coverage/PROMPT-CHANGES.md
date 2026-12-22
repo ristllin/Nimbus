@@ -2823,3 +2823,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-TLS1 (22 Dec 2026, item 41 of the v6.2.0 list, asked for by the coordinator)
 - prd: section 4 (the listing behind more); AGENTS.md rule 9
 - why: image_generate's description said "(needs an OpenAI key)" to every reader. On a board a guest whose image failed was told 3 of 3 times (Haiku) that the owner's OpenAI key was the cause, which nobody had said (lanes/E2-BRD610, step 3.8, benchA-170327-r5b and -170748-r5c). The words leave the description (22 B) and stand as a note of the registration, " Needs an OpenAI key." (21 B), which more's listing adds for the owner alone (ToolRegistry::add ownerNote; groupListing). A guest's listing gets shorter, the owner's keeps the fact. No other tool a guest can list speaks of a key, a credit or an AI service: test_plain_files_tools (test_only_the_owner_reads_that_a_tool_needs_a_key) reads every group as a guest.
+
+### PC-0704: a sub-agent's end says what did not arrive (in the shared files; engine 2 alone reads the new texts)
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53006 -> 53165
+- sha8: aa9a1b91 -> a8cf542c
+- lane: RB-R4 (lane E2-TLS1, 22 Dec 2026, review J2 to J5 of the agent part, asked for by the coordinator; the provider end lines file under RB-R4 as PC-0257 did)
+- prd: section 8.1 (a failure reaches the person as a report turn); AGENTS.md rule 9 (facts, no orders)
+- why: four ends of a sub-agent were silent, and the person who had asked was told nothing or waited for ever. (1) A run somebody stopped on its provider: "Job [a] failed: it was stopped on its provider before it finished" (49 B). (2) A session its provider ended for good, with no idle and no error event: "the agent was ended by its provider" (35 B). (3) A file the run names that never came while another did: "[file left in the sandbox, not retrieved: <path>]" (43 B, beside the note for a run none of whose files came). (4) A file list that could not be read for 40 s: "[its files could not be listed]" (32 B). They stand in a report turn's material, never in a cached part, and only when it happened. Facts, no order. jobs.cpp and providers/anthropic.cpp are shared, so the earlier engine's catalog holds them; its image never makes them (reportTurns off, kAntNewWait false). Red without them: test_plain_agents test_a_run_cancelled_elsewhere_holds_nobody_up, test_harness_ant_subsession test_a_terminated_session_is_an_end, test_a_second_file_that_is_listed_later_is_not_lost, test_a_list_that_cannot_be_read_is_waited_for_and_said.

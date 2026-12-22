@@ -186,7 +186,7 @@ JobEngine::JobEngine(Deps d, Tuning t)
   pending_.reserve(orch::kAgentMaxJobs);
   fresh_.reserve(orch::kAgentMaxJobs);
   ledger_.reserve(kLedgerMax);
-  nextPollAt_ = nowMs();   // was begin(): g_nextPollAt = millis()
+  nextPoll_.start(nowMs(), 0);   // was begin(): g_nextPollAt = millis()
   newestMs_ = nowMs();
   pollBackoffMs_ = lookGap();
 }
@@ -1814,7 +1814,7 @@ std::string JobEngine::finishedBeforeRestartText() const {
 // At most ONE queued spawn, while in-flight sessions stay under the inflight cap and heap is
 // above the dispatch floor. Engine 2's agent_start calls it inside the turn (no poll, no synthesis).
 bool JobEngine::dispatchQueued() {
-  if (!d_.fabric || !d_.journal || pending_.empty() || nowMs() < nextDispatchAt_ ||
+  if (!d_.fabric || !d_.journal || pending_.empty() || nextDispatch_.left(nowMs()) ||
       d_.journal->count() >= t_.maxActiveInflight || freeHeap() < t_.dispatchMinHeap)
     return false;
   PendingSpawn p = pending_.front();
@@ -1833,8 +1833,8 @@ bool JobEngine::dispatchQueued() {
   dispatching_ = true;
   dispatchSpawn(p);
   dispatching_ = false;
-  nextDispatchAt_ = nowMs() + 2500;
-  nextPollAt_     = nowMs() + 1500;
+  nextDispatch_.start(nowMs(), 2500);
+  nextPoll_.start(nowMs(), 1500);
   return true;
 }
 
@@ -1842,8 +1842,16 @@ bool JobEngine::dispatchQueued() {
 
 int JobEngine::pumpToReport() {
   const size_t before = fresh_.size();
-  const int had = d_.journal ? d_.journal->count() : 0, n = pump();
-  return n == 0 && (had || fresh_.size() > before) ? pump() : n;   // the second only names the chat: no job is left to poll
+  const int n = pump();
+  return n == 0 && fresh_.size() > before ? pump() : n;   // the second only names the chat: no job is left to poll
+}
+
+// The 15 minutes after which a job whose looks all fail is given up are minutes in which somebody asked (review J6): not those
+// of a Wi-Fi outage, when this pump does not run. After a pause no backoff makes (twice its longest) they begin anew, for every
+// job: with several, each one's own last look is longer ago than that. From the end of a look, which may itself take two minutes.
+void JobEngine::forgetOldFailures() {
+  if (!d_.reportTurns || !lookedMs_ || nowMs() - lookedMs_ <= 240000) return;
+  for (JobWatch& w : watch_) w.firstErrMs = 0;
 }
 
 // Tuning::lookGapMs: the answer is the state the record already has, and this pass's log line, journal slot and ring
@@ -1857,9 +1865,7 @@ bool JobEngine::nothingNew(const orch::JobRecord& rec) {
 }
 
 uint32_t JobEngine::msToNextLook() const {
-  if (!activeJobCount()) return UINT32_MAX;
-  const uint32_t now = nowMs();
-  return now < nextPollAt_ ? nextPollAt_ - now : 0;
+  return activeJobCount() ? nextPoll_.left(nowMs()) : UINT32_MAX;
 }
 
 // The new cadence (lookGapMs): a look may hold the turn task, for seconds and up to two minutes when its provider goes silent,
@@ -1928,7 +1934,7 @@ int JobEngine::pump() {
     return d_.journal->count();
   }
 
-  if (nowMs() < nextPollAt_) return d_.journal->count();
+  if (nextPoll_.left(nowMs())) return d_.journal->count();
   int n = d_.journal->count();
   if (n == 0) return 0;
   if (lookGivesWay()) return n;
@@ -1951,24 +1957,26 @@ int JobEngine::pump() {
     orch::JobRecord rec;
     if (!d_.journal->get(i, rec)) continue;
     if (d_.reportTurns && !rec.resultSeen && rec.state == orch::JobState::Cancelled) {   // as v6.2.0 left it in the flash
-      finishStopped(rec);
+      stoppedElsewhere(rec);
       return d_.journal->count();
     }
     if (rec.resultSeen || orch::isTerminal(rec.state)) continue;
 
     rrIndex_    = (i + 1) % n;
-    nextPollAt_ = nowMs() + pollBackoffMs_;
+    nextPoll_.start(nowMs(), pollBackoffMs_);
 
+    forgetOldFailures();
     memset(&env_ref(), 0, sizeof(nimbus::orch::ResultEnvelope));
     uint32_t hBefore = freeHeap();
     FabricErr err = d_.fabric->poll(rec.jobId, env_ref());
+    lookedMs_ = nowMs() ? nowMs() : 1;
     // L19-36: the whole reply when the 16 KB envelope cut it ("" when it fit); taken
     // after every poll so a Running poll's copy never outlives it.
     size_t overflowDropped = 0;
     const std::string overflow = providers::takeReplyOverflow(&overflowDropped);
     if (err == FabricErr::Ok) {   // it answered: the usual cadence again
       pollBackoffMs_ = lookGap();
-      if (t_.lookGapMs) nextPollAt_ = nowMs() + pollBackoffMs_;
+      if (t_.lookGapMs) nextPoll_.start(nowMs(), pollBackoffMs_);
       if (nothingNew(rec)) return d_.journal->count();
     }
     hlog::logf("orchestrator: poll %s err=%d state=%d heap %u->%u", rec.tag, (int)err,
@@ -2033,7 +2041,7 @@ int JobEngine::pump() {
         return d_.journal->count();
       }
       pollBackoffMs_ = pollBackoffMs_ < 120000 ? std::max(pollBackoffMs_, t_.pollIntervalMs) * 2 : 120000;
-      nextPollAt_ = nowMs() + pollBackoffMs_;
+      nextPoll_.start(nowMs(), pollBackoffMs_);
       hlog::logf("orchestrator: poll %s transient err %d, backoff %ums", rec.tag, (int)err,
                  (unsigned)pollBackoffMs_);
       return d_.journal->count();
@@ -2055,7 +2063,7 @@ int JobEngine::pump() {
       }
     }
 
-    // Stopped by somebody else (review L5): over like one the owner stopped, so a parked report can come. Engine 2.
+    // Stopped by somebody else (review L5): it is over, so a parked report can come. Engine 2.
     const bool stopped = d_.reportTurns && env_ref().state == orch::JobState::Cancelled;
     // An end is stored with the seen mark below (finishJob): one write, not two.
     if (env_ref().state != orch::JobState::Done && env_ref().state != orch::JobState::Error && !stopped)
@@ -2158,7 +2166,7 @@ int JobEngine::pump() {
       watchClear(rec.tag);
       scheduleReap(rec.tag, attnHoldMs_);  // red is a CTA: hold the attention window, then clear
     } else if (stopped) {
-      finishStopped(rec);
+      stoppedElsewhere(rec);
     } else {
       // Running / NeedsInput update - but a PARKED job must not re-emit Running:
       // this fires every healthy poll (~15 s), so it would instantly un-park the
@@ -2180,6 +2188,18 @@ void JobEngine::finishStopped(const orch::JobRecord& rec) {
   emitJobState(rec.tag, rec.backend, orch::JobState::Cancelled);
   finishJob(rec, std::string(), orch::JobState::Cancelled);
   watchClear(rec.tag);
+}
+
+// A job somebody stopped on its provider and nobody here (review J3): whoever asked for it hears once, in a report turn, that
+// nothing will come.
+void JobEngine::stoppedElsewhere(const orch::JobRecord& rec) {
+  static const char kWhy[] = "it was stopped on its provider before it finished";
+  ledgerFinished(rec.tag, LedgerState::Failed, kWhy);
+  parkFailure(rec.tag, jobLabel(rec), rec.chatId, failedLine(jobLabel(rec), kWhy));
+  emitJobState(rec.tag, rec.backend, orch::JobState::Error);
+  finishJob(rec, std::string(), orch::JobState::Error);
+  watchClear(rec.tag);
+  scheduleReap(rec.tag, attnHoldMs_);
 }
 
 // ---- the background stop list (lane QW4, CUM-774; round 3, merge review 1-4) ---------
@@ -2641,7 +2661,7 @@ void JobEngine::awaitTag(const std::string& firstTag) {
     orch::JobRecord r;
     if (d_.journal->get(i, r) && firstTag.length() && firstTag == r.tag) { rrIndex_ = i; break; }
   }
-  nextPollAt_ = nowMs();
+  nextPoll_.start(nowMs(), 0);
 }
 
 int JobEngine::activeJobCount() const { return d_.journal ? d_.journal->count() : 0; }

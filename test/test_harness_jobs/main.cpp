@@ -1762,6 +1762,48 @@ static void test_a_look_lets_a_persons_message_go_first() {
   TEST_ASSERT_EQUAL(2, old.adapter.pollCount);
 }
 
+// Review J7: the 32-bit clock starts again after 49.7 days. Red before: an agent that ran across that moment was never asked again
+// (22 of 105 at the quick pace), and a device that had ever started one started no other until the old hour came round again.
+static void test_the_clock_wraps_while_an_agent_runs() {
+  for (const bool quick : {true, false})
+    for (uint32_t k = 0; k < 105; ++k) {
+      AgentLoop l(1, quick, 200);
+      l.r.plat.ms = 0u - 60000 - k * 211;   // idle for 49 days, then an agent a minute before the wrap
+      l.endAt[0] = UINT32_MAX;              // it runs
+      for (int i = 0; i < 200 && l.r.plat.ms > 0x80000000u; ++i) l.pass();
+      TEST_ASSERT_TRUE(l.r.plat.ms < 60000);
+      const int looks = l.r.adapter.pollCount;
+      TEST_ASSERT_TRUE(looks > 0);
+      const uint32_t from = l.r.plat.ms;
+      while (l.r.plat.ms - from < 60000) l.pass();
+      TEST_ASSERT_TRUE_MESSAGE(l.r.adapter.pollCount - looks >= 2, "not asked any more after the wrap");
+      l.endAt[0] = 0;   // and ends
+      const uint32_t end = l.r.plat.ms;
+      while (l.noticedAt.empty() && l.r.plat.ms - end < 60000) l.pass();
+      TEST_ASSERT_FALSE(l.noticedAt.empty());
+    }
+}
+static void test_an_agent_starts_after_the_wrap_and_after_a_month() {
+  const uint32_t day = 86400000u;
+  struct Case { const char* what; uint32_t ended, start; };
+  for (const Case& c : {Case{"an hour before the wrap, a start just after it", 0u - 3600000u, 5000u},
+                        Case{"ten days before the wrap, a start an hour after it", 0u - 10 * day, 3600000u},
+                        Case{"thirty idle days", day, 31 * day}, Case{"thirty idle days across the wrap", 0u - 10 * day, 20 * day}}) {
+    Rig r;
+    r.plat.ms = c.ended;
+    r.eng->enqueueSpawn(sp(), "chat1");
+    for (int i = 0; i < 60 && (r.eng->activeCount() || i < 2); ++i, r.plat.ms += 1000) r.eng->pump();
+    TEST_ASSERT_EQUAL_MESSAGE(0, r.eng->activeCount(), c.what);
+    TEST_ASSERT_EQUAL(1, (int)r.adapter.dispatched.size());
+    r.plat.ms = c.start;
+    r.eng->enqueueSpawn(sp(), "chat1");
+    r.eng->pump();
+    TEST_ASSERT_EQUAL_MESSAGE(2, (int)r.adapter.dispatched.size(), c.what);
+    for (int i = 0; i < 60 && r.eng->activeCount(); ++i, r.plat.ms += 1000) r.eng->pump();
+    TEST_ASSERT_EQUAL_MESSAGE(0, r.eng->activeCount(), c.what);
+  }
+}
+
 // A provider that fails is asked as slowly as before, and the long poll is as long; once it answers, at the usual pace again.
 static void test_a_failing_provider_is_not_asked_quickly() {
   AgentLoop l(1, true, 200);
@@ -3505,6 +3547,8 @@ int main(int, char**) {
   RUN_TEST(test_after_two_minutes_the_questions_come_more_slowly);
   RUN_TEST(test_after_ten_minutes_the_pace_is_the_old_one);
   RUN_TEST(test_a_look_lets_a_persons_message_go_first);
+  RUN_TEST(test_the_clock_wraps_while_an_agent_runs);
+  RUN_TEST(test_an_agent_starts_after_the_wrap_and_after_a_month);
   RUN_TEST(test_quick_looks_write_nothing_and_stop_with_the_agent);
   RUN_TEST(test_a_failing_provider_is_not_asked_quickly);
   RUN_TEST(test_a_refused_spawn_moves_to_the_next_provider);

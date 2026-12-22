@@ -489,8 +489,8 @@ static void test_a_report_comes_in_the_pass_that_saw_the_last_agent_end() {
 }
 
 // Review L5 of lane E2-TLS1: a run its provider reports as cancelled (stopped on the provider's own page, or before a restart
-// that lost the confirmation) is over like a stopped one. Red before: its record stayed for ever, so the other agent's finished
-// report never came and Telegram was asked every two seconds from then on.
+// that lost the confirmation) is over. Red before: its record stayed for ever, so the other agent's finished report never came
+// and Telegram was asked every two seconds from then on. Review J3: and whoever asked for it hears, once, that nothing will come.
 static void test_a_run_cancelled_elsewhere_holds_nobody_up() {
   for (int cancelled = 0; cancelled < 2; ++cancelled)   // the first or the second of two
     for (const bool last : {false, true}) {             // and whether it is the last to end
@@ -514,12 +514,62 @@ static void test_a_run_cancelled_elsewhere_holds_nobody_up() {
         dev.pumps(1);
       }
       TEST_ASSERT_EQUAL(1, dev.reportTurns);   // in the pass that saw the last one end
-      TEST_ASSERT_EQUAL(1, dev.reportsRun);
+      TEST_ASSERT_EQUAL(2, dev.reportsRun);
+      const std::string body = dev.model.last().body;
+      TEST_ASSERT_TRUE_MESSAGE(has(body, std::string("Job [") + (cancelled ? "b" : "a") + "] failed: it was stopped on its provider before it finished"), body.c_str());
       TEST_ASSERT_EQUAL(0, dev.journal.count());
       TEST_ASSERT_EQUAL_UINT32(UINT32_MAX, dev.jobs->msToNextLook());
       dev.pumps(3);
       TEST_ASSERT_EQUAL(1, dev.reportTurns);
       TEST_ASSERT_TRUE(dev.delivered.empty());
+    }
+}
+
+// Review J6: Wi-Fi is gone for a quarter of an hour and nobody asks. One failed look before it and one after are no 15 minutes of
+// silence: red before, the finished agent was given up as lost. A provider that stays silent is given up as before, however many
+// agents there are and however long each look takes.
+static void test_an_outage_in_which_nobody_asked_gives_no_agent_up() {
+  for (int agents = 1; agents <= 4; ++agents) {
+    Kept kept;
+    kept.adapter.pollScript = {agent::JobState::Running};
+    Device dev(kept);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    for (int i = 0; i < agents; ++i)
+      TEST_ASSERT_TRUE(dev.call("agent_start", (R"({"name":"a)" + std::to_string(i) + R"(","task":"look"})").c_str()).success);
+    dev.model.push(sp::say("Here is what they found."));
+    dev.pumps(3 * agents);
+    int failed = 0;
+    kept.adapter.onPoll = [&] { failed += kept.adapter.pollErr != agent::FabricErr::Ok; };
+    kept.adapter.pollErr = agent::FabricErr::Network;
+    while (failed < 2 * agents) dev.pumps(1);
+    dev.ms += 16 * 60000;   // the loop waits for Wi-Fi: no pump
+    while (failed < 2 * agents + 1) dev.pumps(1);
+    kept.adapter.pollErr = agent::FabricErr::Ok;
+    kept.adapter.pollScript = {agent::JobState::Done};
+    for (int i = 0; i < 200 && dev.jobs->activeCount(); ++i) dev.pumps(1);
+    dev.pumps(2);
+    TEST_ASSERT_EQUAL(1, dev.reportTurns);
+    TEST_ASSERT_EQUAL(agents, dev.reportsRun);
+    TEST_ASSERT_TRUE(!has(dev.model.last().body, "no response from"));
+  }
+  for (int agents = 1; agents <= 4; ++agents)
+    for (const uint32_t takes : {0u, 120000u}) {
+      Kept kept;
+      kept.adapter.pollScript = {agent::JobState::Running};
+      Device dev(kept);
+      TEST_ASSERT_TRUE(dev.boot().ok());
+      for (int i = 0; i < agents; ++i)
+        TEST_ASSERT_TRUE(dev.call("agent_start", (R"({"name":"a)" + std::to_string(i) + R"(","task":"look"})").c_str()).success);
+      dev.model.push(sp::say("They are lost."));
+      dev.pumps(3 * agents);
+      kept.adapter.onPoll = [&] { dev.ms += takes; };
+      kept.adapter.pollErr = agent::FabricErr::Network;
+      const uint32_t from = dev.ms;
+      while (dev.jobs->activeCount() && dev.ms - from < 5u * 3600000u) dev.pumps(1);
+      TEST_ASSERT_EQUAL(0, dev.jobs->activeCount());
+      TEST_ASSERT_TRUE(dev.ms - from < 3u * 3600000u);
+      dev.pumps(2);
+      TEST_ASSERT_TRUE(has(dev.model.last().body, "no response from"));
     }
 }
 
@@ -536,8 +586,11 @@ static void test_a_record_stored_as_cancelled_is_finished_after_the_update() {
   Device dev(kept);
   TEST_ASSERT_TRUE(dev.boot().ok());
   TEST_ASSERT_EQUAL(1, dev.journal.count());
+  dev.model.push(sp::say("It was stopped."));
   const int asked = kept.adapter.pollCount;
   dev.pumps(2);
+  TEST_ASSERT_EQUAL(1, dev.reportTurns);
+  TEST_ASSERT_TRUE(has(dev.model.last().body, "it was stopped on its provider before it finished"));
   TEST_ASSERT_EQUAL(0, dev.jobs->activeCount());
   TEST_ASSERT_EQUAL(0, dev.journal.count());
   TEST_ASSERT_EQUAL(asked, kept.adapter.pollCount);   // nobody needs to be asked
@@ -1542,6 +1595,7 @@ int main(int, char**) {
   RUN_TEST(test_a_report_comes_in_the_pass_that_saw_the_last_agent_end);
   RUN_TEST(test_a_run_cancelled_elsewhere_holds_nobody_up);
   RUN_TEST(test_a_record_stored_as_cancelled_is_finished_after_the_update);
+  RUN_TEST(test_an_outage_in_which_nobody_asked_gives_no_agent_up);
   RUN_TEST(test_a_report_waits_for_a_message_nobody_has_seen);
   RUN_TEST(test_list_and_stop);
   RUN_TEST(test_a_member_stops_only_their_own_job);
