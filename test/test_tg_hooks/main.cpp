@@ -275,6 +275,10 @@ static void test_one_owner_rule_for_every_notice() {
   TEST_ASSERT_EQUAL_STRING("333", ownerChatOf("  ", " 333 ,444", allow("333,444")).c_str());
   TEST_ASSERT_EQUAL_STRING("", ownerChatOf("", "", allow("")).c_str());
   TEST_ASSERT_EQUAL_STRING("444", ownerChatOf(",,444", "444", allow("444")).c_str());
+  // Lane E2-SML2: never a group, whose members would all read the owner's messages.
+  TEST_ASSERT_EQUAL_STRING("444", ownerChatOf("", "-100500,444", allow("-100500,444")).c_str());
+  TEST_ASSERT_EQUAL_STRING("444", ownerChatOf("-100500,444", "-100500,444", allow("-100500,444")).c_str());
+  TEST_ASSERT_EQUAL_STRING("", ownerChatOf("", "-100500", allow("-100500")).c_str());
 }
 
 // Every device notice the poll task raises has a route with or without a Telegram owner

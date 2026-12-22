@@ -13,6 +13,7 @@
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "nimbus/harness/plain/texts.h"  // tenant.set_role's answer about the owner's chat (E2-SML2)
 #endif
+#include "nimbus/net/tg_owner.h"        // ownerChatOf
 #include "nimbus/orch/loop_delivery.h"  // telegramOwnerOf: the owner rule from NVS lists (host-tested)
 #include "orch_persist.h"               // LittleFsTenantStoreIO - the tenant table on flash
 #include "../sys/agent_log.h"
@@ -142,10 +143,18 @@ bool chatAllowed(const String& cid) {
 }
 
 String firstAllowedChat() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // E2-SML2: the owner's chat, by the rule every notice uses, from the stored lists (any task).
+  const std::string allow(store::telegramAllowlist().c_str());
+  return String(nimbus::net::ownerChatOf(std::string(store::telegramOwners().c_str()), allow, [](const std::string& c) {
+                  return chatAllowed(String(c.c_str()));
+                }).c_str());
+#else
   String al = store::telegramAllowlist();
   int e = al.indexOf(','); if (e < 0) e = al.length();
   String t = al.substring(0, e); t.trim();
   return t;
+#endif
 }
 bool isChatAllowed(const String& cid) { return chatAllowed(cid); }
 
@@ -344,6 +353,18 @@ static bool peopleNow(nimbus::orch::people::State& s) {
   s.table = g_tenants;
   return store::telegramLists(s.owners, s.allow);
 }
+// The lists for a role (under the lock): when they cannot be read, the last that were; false: none was read yet.
+static bool listsForRole(std::string& owners, std::string& allow) {
+  static std::string& s_owners = *new std::string();
+  static std::string& s_allow = *new std::string();
+  static bool s_known = false;
+  if (store::telegramLists(owners, allow)) {
+    s_owners = owners, s_allow = allow;
+    return s_known = true;
+  }
+  if (s_known) owners = s_owners, allow = s_allow;
+  return s_known;
+}
 
 // A role or a limit is stored with the whole table: never over one that could not be read.
 static bool storeTenants() { return g_tenantsRead && LittleFsTenantStoreIO::saveChecked(g_tenants.dump()); }
@@ -413,12 +434,19 @@ nimbus::orch::Role roleOfChat(const String& chatId) {
   // The token/physically-authenticated local surfaces are the device itself.
   if (chatId == "web" || chatId == "serial" || chatId == "voice") return Role::Admin;
   const std::string id(chatId.c_str());
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Lane E2-SML2 H: the one rule over both stores (orch/people.h), from the stored lists (any task).
+  TenantLock lk;
+  needTenants();
+  std::string owners, allow;
+  const bool read = listsForRole(owners, allow);
+  return nimbus::orch::people::roleOf(g_tenants, owners, allow, read, id);
+#else
   Role r;
   bool known;
   bool tableHasAdmin;
   {
     TenantLock lk;
-    needTenants();
     known = g_tenants.known(id);
     r = g_tenants.roleOf(id);
     tableHasAdmin = g_tenants.adminCount() > 0;
@@ -427,12 +455,7 @@ nimbus::orch::Role roleOfChat(const String& chatId) {
   // revoking someone writes, and revoking must not be undone by the fallback
   // below. (A revoked chat deliberately stays on the Telegram allowlist so they
   // can still be told they no longer have access.)
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  // E2-SML2: an admin's row counts only while his chat is on the allowlist, whose rule for no list is people.h's.
-  if (known) return nimbus::orch::people::roleOfRow(r, isChatAllowed(chatId), store::telegramAllowlist().length() == 0);
-#else
   if (known) return r;
-#endif
   // No row at all: while no Admin row exists, the chat the Telegram owner rule names
   // is the owner (a freshly onboarded owner may change the device before the table
   // holds a row); otherwise an allow-listed chat is a User; anyone else is Unknown
@@ -445,6 +468,7 @@ nimbus::orch::Role roleOfChat(const String& chatId) {
       nimbus::orch::telegramOwnerOf(std::string(store::telegramAllowlist().c_str()),
                                      std::string(store::telegramOwners().c_str()), id),
       tableHasAdmin);
+#endif
 }
 
 // ---- tenant mutations (locked; every surface goes through these) -------------

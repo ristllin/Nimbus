@@ -346,7 +346,7 @@ Default per-provider models: `OPENAI_MODEL` = `gpt-5.6-luna`, `ANT_MODEL` =
 |---|---|---|---|---|
 | `tgToken` | string | `""` | Telegram bot token | **No - WRITE-ONLY.** UI exposes only `hasTg` (a boolean); the token is never read back into the UI |
 | `tgAllow` | string | `""` | Allowlisted chat ids (comma-separated) | Yes |
-| `tgOwners` | string | `""` | Owner chat ids (comma-separated); the first one that is on `tgAllow` is the owner's chat, and empty means the first allow entry is. On engine 2 the web page writes it together with `tgAllow` and the role table, so the owner's chat is an admin; it may name a chat that was removed. | Yes |
+| `tgOwners` | string | `""` | Owner chat ids (comma-separated); the first one that is on `tgAllow` is the owner's chat, and empty means the first allow entry is. On engine 2 a group is never the owner's chat, and the web page writes this together with `tgAllow` and the role table, so the owner's chat is an admin. | Yes |
 | `tgNames` | string | `""` | Display-name sidecar for known chats (`id:name,...`). Only allow-listed chats keep a name, one per chat, and the sidecar stays under 1,024 B (the oldest names go first): a rename of any other id is refused, and removing a chat from the allowlist drops its name. | Yes |
 | `tgBotName` | string | `""` | The connected bot's `@username` (from getMe), display only. | Yes |
 | `tgPublic` | bool | `false` | Open access: accept anyone who messages the bot. Default off. | Yes |

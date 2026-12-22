@@ -17,9 +17,10 @@
 //  - A chat gets the admin role only where the change names it: SetOwner, SetRole admin, the first person's chat allowed,
 //    the first person of a whole new list (Replace) the old owner is not on. When the owner's chat goes and another admin
 //    is there, the ownership moves to him; with only others there the change is refused.
-//  - A group (a chat id below zero) is never made the owner or an admin unasked: that would be every member of it.
+//  - A group (a chat id below zero) is never the owner's chat, and never made an admin unasked: that would be every member
+//    of it. With no person allowed there is no owner's chat, and the web page is the owner's.
 //  - An admin's row counts only while its chat is on the allowlist, and a chat that comes back comes back as a user. A list
-//    that is empty, or could not be read, takes no role away: the owner is never locked out by a store that is silent.
+//    that could not be read takes no role away: the owner is never locked out by a store that is silent.
 //
 // Only the page changes the owner (behind the device sign-in); no chat and no tool does.
 namespace nimbus::orch::people {
@@ -31,12 +32,15 @@ struct State {
 
 // The chat that gets the owner's messages, by the lists alone (net/tg_owner.h); "" when there is none.
 std::string ownerChat(const State& s);
-// A Telegram chat's role: its row, else roleWithoutRow. roleOfRow: an admin's row, only while its chat is allowed (or the
-// list says nothing: `noList`).
+// A Telegram chat's role: its row, an admin's only while its chat is allowed; with no row, roleWithoutRow. `read`: the
+// lists were read; else no admin's row is doubted.
+Role roleOf(const TenantStore& table, const std::string& owners, const std::string& allow, bool read, const std::string& id);
 Role roleOf(const State& s, const std::string& id);
-Role roleOfRow(Role row, bool allowed, bool noList);
-// The chat the page offers to make the owner: the owner's by the lists (else the first person's) when it is no admin or no
-// person's. "" when all is well, or nobody is there.
+// The chats roleWithoutRow makes an admin while no row does: the owners named, else the first allowed chat, a group too
+// (what such a device answered until now; it ends when a person is an admin).
+bool ownerByPlace(const std::string& owners, const std::string& allow, const std::string& id);
+// The chat the page offers to make the owner when the owner's chat is no admin, or there is none: the owner's, else an
+// admin's, a user's, the first person's. "" when all is well, or nobody is there.
 std::string ownerToFix(const State& s);
 
 // May a chat (the assistant's tenant.set_role) give `id` this role? Never one that takes the owner's chat its admin role,
@@ -44,9 +48,9 @@ std::string ownerToFix(const State& s);
 bool mayFromChat(const State& s, const std::string& id, Role role);
 // That change of the table; false: refused (`err` "": by mayFromChat).
 bool setFromChat(State& s, const std::string& id, Role role, std::string& err);
-// The table at a start, from the stored `blob`; with no rows yet, from the lists (TenantStore::adoptLegacy). True: store
-// it. `read` false: the flash did not answer. Then the lists say who the owner is for now, and nothing is stored over the
-// rows nobody could read.
+// The table at a start, from the stored `blob`; with no rows yet, each allowed chat with the role it has by the lists. True:
+// store it. `read` false: the flash did not answer. Then the lists say who the owner is for now, and nothing is stored over
+// the rows nobody could read.
 bool start(TenantStore& table, bool read, const std::string& blob, const std::string& owners, const std::string& allow);
 
 enum class Act : uint8_t { Allow, Remove, SetOwner, SetRole, Replace };
@@ -67,8 +71,7 @@ inline constexpr char kUnread[] = "The device couldn't read its list of chats. R
 struct Io {
   std::function<bool(const std::string&)> table, owners, allow;
 };
-// `now` becomes `after` in the stores, or stays: the new rows first, then the owners, the allowlist, and last the rows
-// that go. False: a save failed and what had been saved is put back. `now` is what is stored in either case.
+// `now` becomes `after` in the stores, or stays: the new rows first, then the owners, the allowlist, and last what goes. False: a save failed and what had been saved is put back. `now` is what is stored in either case.
 bool store(State& now, const State& after, const Io& io);
 
 }  // namespace nimbus::orch::people

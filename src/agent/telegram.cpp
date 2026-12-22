@@ -507,14 +507,8 @@ static void pendingRemove(const char* chatId) {
   portEXIT_CRITICAL(&s_tgMux);
 }
 
-bool allowed(const String& chatId) {
-  // SECURITY: FAIL CLOSED. The allowlist IS the device's Telegram auth boundary, and
-  // bots are discoverable by username, so an empty allowlist must reject everyone (was
-  // fail-OPEN = allow-all, letting any stranger drive live orchestrator turns). A
-  // properly provisioned device has tgAllow set; the poll task warns if it doesn't.
-  // (Only real inbound Telegram chats reach here; console/web/voice injects bypass this.)
-  if (g_public) return true;   // P8: owner opted into public mode (danger)
-  if (g_allowlist.length() == 0) return false;
+// Is it on the allowlist (public mode aside)?
+static bool listed(const String& chatId) {
   int start = 0;
   while (start < (int)g_allowlist.length()) {
     int end = g_allowlist.indexOf(',', start);
@@ -525,6 +519,16 @@ bool allowed(const String& chatId) {
     start = end + 1;
   }
   return false;
+}
+
+bool allowed(const String& chatId) {
+  // SECURITY: FAIL CLOSED. The allowlist IS the device's Telegram auth boundary, and
+  // bots are discoverable by username, so an empty allowlist must reject everyone (was
+  // fail-OPEN = allow-all, letting any stranger drive live orchestrator turns). A
+  // properly provisioned device has tgAllow set; the poll task warns if it doesn't.
+  // (Only real inbound Telegram chats reach here; console/web/voice injects bypass this.)
+  if (g_public) return true;   // P8: owner opted into public mode (danger)
+  return listed(chatId);   // an empty list: nobody
 }
 
 // The first entry of a comma-separated id list, trimmed ("" for an empty list).
@@ -544,7 +548,13 @@ static String firstListEntry(const String& list) {
 // itself is portable and host-tested (nimbus/net/tg_owner.h).
 String ownerChat() {
   return String(nimbus::net::ownerChatOf(g_owners.c_str(), g_allowlist.c_str(),
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+                                         // E2-SML2: on the list itself. In public mode every chat is allowed, and an
+                                         // owner who was removed is not the owner for that.
+                                         [](const std::string& c) { return listed(String(c.c_str())); })
+#else
                                          [](const std::string& c) { return allowed(String(c.c_str())); })
+#endif
                     .c_str());
 }
 

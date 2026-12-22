@@ -91,6 +91,18 @@ inline bool writeString(Kv& kv, const char* key, const Str& v) {
   return stringWriteLanded(drv, true, present, empty);
 }
 
+// A stored list, told apart from one that could not be read (lane E2-SML2): a present key that fails to read answers the
+// default, here a text no list can be. A key that holds "" is an empty list: versions up to 4.5.8 stored it so.
+template <typename Kv, typename Str>
+inline bool readList(Kv& kv, const char* key, Str& out) {
+  constexpr const char* kUnread = "\x01";
+  if (!kv.has(key)) return out = "", true;
+  out = kv.getString(key, kUnread);
+  if (!(out == kUnread)) return true;
+  out = "";
+  return false;
+}
+
 // Remove a key; true iff it is gone. An erase only FREES entries (it never
 // allocates), so it lands even on a 100% full partition - which is what makes the
 // storage-full remedy ("remove an unused provider key or connector") work there.

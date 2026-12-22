@@ -573,6 +573,32 @@ static void test_store_setters_return_bool() {
   TEST_ASSERT_TRUE(h.find("bool   setEmbedConfig(") != std::string::npos);
 }
 
+// Lane E2-SML2: an empty list is an answer in both forms (no key; "" as versions up to 4.5.8 stored it), and a present key
+// that cannot be read is none: with the two mixed up no change of who may use the device was ever possible again.
+static void test_a_list_is_empty_or_could_not_be_read() {
+  struct Unreadable : FakeNvs {   // nvsReadStr: a present key whose read fails answers the default
+    using FakeNvs::FakeNvs;
+    std::string getString(const char*, const char* def) { return def; }
+  };
+  FakeNvs nvs(200);
+  std::string v = "x";
+  TEST_ASSERT_TRUE(nimbus::store::readList(nvs, "tgAllow", v) && v.empty());   // never written, or erased
+  nvs.str["tgAllow"] = "";
+  v = "x";
+  TEST_ASSERT_TRUE(nimbus::store::readList(nvs, "tgAllow", v) && v.empty());
+  nvs.str["tgAllow"] = "1001,2002";
+  TEST_ASSERT_TRUE(nimbus::store::readList(nvs, "tgAllow", v));
+  TEST_ASSERT_EQUAL_STRING("1001,2002", v.c_str());
+  Unreadable bad(200);
+  TEST_ASSERT_TRUE(nimbus::store::readList(bad, "tgAllow", v) && v.empty());   // no key: nothing to read
+  bad.str["tgAllow"] = "1001,2002";
+  TEST_ASSERT_FALSE(nimbus::store::readList(bad, "tgAllow", v));
+  TEST_ASSERT_TRUE(v.empty());
+  const std::string st = readFile("src/agent/store.cpp");
+  for (const char* use : {"nimbus::store::readList(g_nvs, AKEY_TG_OWNERS, o)", "nimbus::store::readList(g_nvs, AKEY_TG_ALLOWLIST, a)"})
+    TEST_ASSERT_TRUE_MESSAGE(st.find(use) != std::string::npos, use);
+}
+
 // The text of one route handler: from its registration to the next registration
 // (s_server.on( or s_server.onNotFound(, whichever comes first).
 static std::string routeRegion(const std::string& src, const std::string& route) {
@@ -2382,6 +2408,7 @@ int main(int, char**) {
   RUN_TEST(test_nvs_budget_old_placement_exhausts_new_keeps_headroom);
   RUN_TEST(test_nvs_usage_bytes);
   RUN_TEST(test_store_writes_all_go_through_the_ledger);
+  RUN_TEST(test_a_list_is_empty_or_could_not_be_read);
   RUN_TEST(test_store_setters_return_bool);
   RUN_TEST(test_covered_routes_answer_through_sendSaved);
   RUN_TEST(test_every_nvs_writing_route_is_covered_or_tracked);

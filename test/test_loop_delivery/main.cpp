@@ -191,10 +191,16 @@ static void test_world_owner_rule() {
   TEST_ASSERT_FALSE(w.isOwnerChat("555"));
   w = deliveryWorld("tok", "555", "123");       // an owner must be allow-listed
   TEST_ASSERT_TRUE(w.ownerTelegram.empty());
-  w = deliveryWorld("tok", " ,123", "");        // isOwner reads the text before the first comma
-  TEST_ASSERT_TRUE(w.ownerTelegram.empty());
-  TEST_ASSERT_FALSE(w.isOwnerChat("123"));
+  w = deliveryWorld("tok", " ,123", "");        // engine 2: the first person on the list (engine 1: the text before the comma)
+  TEST_ASSERT_EQUAL_STRING("123", w.ownerTelegram.c_str());
   TEST_ASSERT_FALSE(w.isOwnerChat(""));
+  // Lane E2-SML2: a group is never the owner's chat, first on the list or named; a routine for the owner goes to the web.
+  for (const auto& g : {deliveryWorld("tok", "-100500", ""), deliveryWorld("tok", "-100500,123", "-100500"),
+                        deliveryWorld("tok", "-100500", "-100500,123")}) {
+    TEST_ASSERT_TRUE(g.ownerTelegram.empty() && g.ownerChats.empty());
+    TEST_ASSERT_EQUAL_STRING("web", resolveDelivery("", g, false).target.c_str());
+  }
+  TEST_ASSERT_EQUAL_STRING("123", deliveryWorld("tok", "-100500,123", "").ownerTelegram.c_str());
   TEST_ASSERT_FALSE(deliveryWorld("   ", "111", "").botToken);
 }
 

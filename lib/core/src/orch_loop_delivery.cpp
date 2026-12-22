@@ -1,6 +1,8 @@
 // orch_loop_delivery - see nimbus/orch/loop_delivery.h. Pure, host-tested.
 #include "nimbus/orch/loop_delivery.h"
 
+#include "nimbus/net/tg_owner.h"   // firstIn, mayOwn: the owner rule every notice uses
+
 #include <algorithm>
 
 #include "nimbus/orch/self_wakeup.h"   // isSelfWakeupId - the [SELF-WAKEUP] framing flag
@@ -91,12 +93,11 @@ DeliveryWorld deliveryWorld(const std::string& botToken, const std::string& allo
   const std::vector<std::string> allowed = entries(allowlist);
   const std::vector<std::string> listed = entries(owners);
   if (listed.empty()) {
-    // telegram::isOwner: the text before the first comma, NOT the first non-empty entry.
-    const std::string first = trimmed(allowlist.substr(0, allowlist.find(',')));
+    const std::string first = nimbus::net::detail::firstIn(allowlist);   // the one rule for it (net/tg_owner.h)
     if (!first.empty()) w.ownerChats.push_back(first);
   } else {
     for (const std::string& o : listed)
-      if (contains(allowed, o)) w.ownerChats.push_back(o);
+      if (contains(allowed, o) && nimbus::net::mayOwn(o)) w.ownerChats.push_back(o);
   }
   if (!w.ownerChats.empty()) w.ownerTelegram = w.ownerChats.front();
   return w;

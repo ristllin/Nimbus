@@ -5499,7 +5499,8 @@ function _ownerBanner(d){
   const tiles=$('devtiles');
   if(!fix||!tiles||!tiles.parentNode)return;
   b=document.createElement('div');b.id='tgOwnerFix';b.className='warnbox';b.setAttribute('role','status');b.style.margin='8px 0';b.dataset.k=key;
-  b.textContent="Telegram: the owner's chat, "+nm(fix)+", is not an admin, so the device refuses its requests to change settings. Choose the owner:";
+  b.textContent=tenantRoles[fix]==='admin'?'Telegram: no chat gets the messages for the owner. Choose the owner:':
+    "Telegram: the owner's chat, "+nm(fix)+", is not an admin, so the device refuses its requests to change settings. Choose the owner:";
   ids.forEach(id=>{const o=document.createElement('button');o.type='button';o.textContent='Make '+nm(id)+' the Owner';
     o.style.cssText='display:block;margin-top:8px';o.onclick=()=>tgPost('/api/telegram/role',{id:id,owner:1},'Owner set');b.appendChild(o);});
   tiles.parentNode.insertBefore(b,tiles);}

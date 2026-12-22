@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "nimbus/harness/log.h"   // accountHidden (E2-SML2)
+#include "nimbus/net/tg_owner.h"   // mayOwn
 #include "nimbus/harness/plain/engine.h"   // TurnOutcome
 #include "nimbus/orch/billing_refusal.h"   // billingShortAnswer
 #include "nimbus/orch/provider_caps.h"   // spendStop: today's cap or this month's limit (E2-SPD1)
@@ -89,7 +90,7 @@ inline std::string servicePhrase(const std::string& slug) { return "the AI servi
 // notice reaches it and the web page (main.cpp spendNoticePump); voice and serial are the owner's too, with no notice.
 inline LimitChat chatOnDevice(const std::string& chat, const std::string& telegramOwner) {
   LimitChat c;
-  c.notice = chat == "web" || (!chat.empty() && chat == telegramOwner);
+  c.notice = chat == "web" || (chat == telegramOwner && nimbus::net::mayOwn(chat));   // never a group (E2-SML2)
   c.owner = c.notice || chat == "voice" || chat == "serial";
   return c;
 }

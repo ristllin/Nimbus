@@ -35,12 +35,14 @@ Three rules the device enforces for you:
   refused while other people are on the list, in the web UI and in conversation
   alike, so the device can never be left without someone able to administer it.
   The web page itself always can, behind the device sign-in.
-- **The owner is one chat, and it is an admin.** Messages for the owner (a daily
-  suggestion, a spending notice) go to the owner's chat, and the same chat may
-  change settings. The first person you approve is the owner. When the owner's
-  chat is removed or set to user, another admin becomes the owner; with no other
-  admin the page refuses and says what to do first. Only the web page changes who
-  the owner is, never a chat or the assistant.
+- **The owner is one person's chat, and it is an admin.** Messages for the owner
+  (a daily suggestion, a spending notice) go to the owner's chat, and the same
+  chat may change settings. The first person you approve is the owner. When the
+  owner's chat is removed or set to user, another admin becomes the owner; with
+  no other admin the page refuses and says what to do first. Only the web page
+  changes who the owner is, never a chat or the assistant.
+- **A group is never the owner.** Everyone in it would read the owner's messages.
+  With no person on the list those messages stay on the web page.
 - **The owner is the admin from the first message.** While no one has the admin
   role yet, a chat on the Telegram allowlist with no role takes the owner rule: the
   chats named as owners (or, when none are named, the first chat on the allowlist)
@@ -64,10 +66,18 @@ Two surfaces, one source of truth:
   `tenant.set_role` and `tenant.set_quota`; each refuses any caller who is not
   an admin.
 
-**Moving to a new Telegram account.** Either remove the old chat first and then
-approve the new one, or approve the new one, click its badge until it says admin,
-and then remove the old one. If Home says that the owner's chat is not an admin
-(a device where this was done before version 6.2.0), choose the owner there.
+**Moving to a new Telegram account.** In **Assistant > Connectors > Telegram**:
+
+1. Write to the bot from the new account. It appears there, waiting for approval.
+2. Click **Approve**. The new chat is a user.
+3. Click its role badge until it says **admin**.
+4. Click the **×** on the old chat. The page says that the owner's chat is now the
+   new one. The old chat loses its access and its role.
+
+If the old account is lost and nobody else is on the list, you can also click the
+**×** on it first: the next person you approve is then the owner. If Home says that
+the owner's chat is not an admin (a device where the move was made before version
+6.2.0), choose the owner there.
 
 The model can never set a role for itself or change its own limits, and none
 of these tools run in a scheduled routine: a role change always comes from a

@@ -3,8 +3,7 @@
 #include <algorithm>
 #include <vector>
 
-#include "nimbus/net/tg_owner.h"          // ownerChatOf: the owner rule every notice uses
-#include "nimbus/orch/loop_delivery.h"    // telegramOwnerOf: the same rule for one chat
+#include "nimbus/net/tg_owner.h"   // ownerChatOf: the owner rule every notice uses
 
 namespace nimbus::orch::people {
 namespace {
@@ -12,7 +11,11 @@ namespace {
 using Ids = std::vector<std::string>;
 
 bool in(const Ids& v, const std::string& id) { return std::find(v.begin(), v.end(), id) != v.end(); }
-bool person(const std::string& id) { return !id.empty() && id[0] != '-'; }   // a group's id is below zero
+// A person's chat id is a number; a group's is one below zero.
+bool person(const std::string& id) {
+  return !id.empty() && id.size() <= 20 && id.find_first_not_of("0123456789") == std::string::npos;
+}
+bool group(const std::string& id) { return !id.empty() && id[0] == '-' && person(id.substr(1)); }
 void take(Ids& v, const std::string& id) { v.erase(std::remove(v.begin(), v.end(), id), v.end()); }
 
 Ids idsOf(const std::string& csv) {
@@ -34,15 +37,19 @@ std::string csvOf(const Ids& v) {
 }
 
 const char kNeedsAdmin[] = "The device needs an admin. Make another chat an admin first.";
+const char kNotAnId[] = "That is not a chat ID. A chat ID is one number, like 123456789.";
 const char kNotListed[] = "That chat is not on the list. Add it first.";
 const char kFull[] = "The list of people is full. Remove someone first.";
 
 // An allowed chat with no row gets one: the role it has (roleWithoutRow), written down. So every rule reads the table
-// alone, and no change of another chat's row can hand this one a role, or take the owner's.
+// alone, and no change of another chat's row can hand this one a role, or take the owner's. A group that is an admin only
+// by its place on the list gets no row: nobody made it one, and it is one no longer when a person is.
 TenantStore writtenDown(const State& s) {
   TenantStore t = s.table;
-  for (const std::string& id : idsOf(s.allow))
-    if (!t.known(id)) (void)t.put(id, roleOf(s, id));
+  for (const std::string& id : idsOf(s.allow)) {
+    const Role r = roleOf(s, id);
+    if (!t.known(id) && !(r == Role::Admin && !person(id))) (void)t.put(id, r);
+  }
   return t;
 }
 
@@ -57,7 +64,10 @@ struct Edit {
   explicit Edit(const State& s)
       : was(s), own(ownerChat(s)), table(writtenDown(s)), allow(idsOf(s.allow)), owners(idsOf(s.owners)) {}
   bool admin(const std::string& id) const { return person(id) && in(allow, id) && table.roleOf(id) == Role::Admin; }
-  bool anyPerson() const { return std::any_of(allow.begin(), allow.end(), person); }
+  std::string firstPerson() const {
+    const auto it = std::find_if(allow.begin(), allow.end(), person);
+    return it == allow.end() ? std::string() : *it;
+  }
   std::string firstUser() const {   // whom a whole new list names; never one that was revoked or made a guest
     for (const std::string& id : allow)
       if (person(id) && table.roleOf(id) == Role::User) return id;
@@ -69,15 +79,22 @@ struct Edit {
         if (admin(id)) return id;
     return std::string();
   }
-  // `id` first; behind it the chats that were owners and are admins still (routines may deliver to them), and the owner
-  // that leaves the list, who holds the place until the new allowlist is stored (store()).
+  // With no owners named, the first person on the allowlist is the owner (ownerChatOf): `id` goes to the front, so the
+  // change is one save, and one that lands on a full storage when somebody leaves. With owners named, `id` goes first
+  // among them; behind it those who are admins still (routines may deliver to them), and, for an `id` that is not on the
+  // old list, the owner who leaves: he holds the place until the new allowlist is stored (store()).
   void setOwner(const std::string& id) {
+    if (was.owners.empty()) {
+      if (firstPerson() == id) return;
+      take(allow, id);
+      allow.insert(allow.begin(), id);
+      return;
+    }
+    const bool arrives = !in(idsOf(was.allow), id);
     Ids v{id};
-    if (owners.empty() && !own.empty()) owners.push_back(own);
     for (const std::string& o : owners)
-      if (o != id && (admin(o) || (o == own && !in(allow, o)))) v.push_back(o);
-    const bool byOrder = was.owners.empty() && allow.front() == id && v.size() == 1;
-    owners = byOrder ? Ids() : v;
+      if (o != id && (admin(o) || (arrives && o == own))) v.push_back(o);
+    owners = v;
   }
   void ownerMoved(const std::string& id) {
     setOwner(id);
@@ -96,7 +113,7 @@ bool allowOne(Edit& e, const std::string& id) {
     if (e.table.known(id) && e.table.roleOf(id) == Role::Unknown) (void)e.table.put(id, Role::User);
     return true;
   }
-  const bool first = person(id) && !e.anyPerson();
+  const bool first = person(id) && e.firstPerson().empty();
   e.allow.push_back(id);
   e.arrives(id);
   if (!first) return true;
@@ -109,11 +126,9 @@ bool removeOne(Edit& e, const std::string& id) {
   const bool concerns = e.own == id || e.admin(id);
   take(e.allow, id);
   const std::string next = e.anAdmin();
-  if (concerns && next.empty() && e.anyPerson()) return e.words = kNeedsAdmin, false;
+  if (concerns && next.empty() && !e.firstPerson().empty()) return e.words = kNeedsAdmin, false;
   if (e.own == id && !next.empty()) e.ownerMoved(next);
-  // With nobody left to own the device the owners' list stays as it is: it names no allowed chat, and emptied before the
-  // allowlist is stored it would name the first of that one.
-  if (!next.empty()) take(e.owners, id);
+  take(e.owners, id);
   e.table.drop(id);
   return true;
 }
@@ -147,22 +162,30 @@ bool nameRole(Edit& e, const std::string& id, Role role) {
 // person's chat is the owner the list names.
 bool replaceList(Edit& e, const std::string& csv) {
   const Ids before = e.allow;
-  const bool hadPerson = e.anyPerson();
   e.allow = idsOf(csv);
   for (const std::string& id : e.allow)
     if (!in(before, id)) e.arrives(id);
-  if (e.allow.empty()) return true;   // the owners' list then names nobody
-  const bool stays = in(e.allow, e.own) && hadPerson;   // else the list names the owner: its first person's chat
-  if (stays && person(e.own)) return e.setOwner(e.own), true;
+  if (e.firstPerson().empty()) return true;   // nobody to own it: the page is the owner's
+  if (in(e.allow, e.own)) return e.setOwner(e.own), true;
   std::string next = e.anAdmin();
-  if (next.empty() && !stays) next = e.firstUser();
-  if (next.empty()) return stays || !e.anyPerson() || (e.words = kNeedsAdmin, false);
+  if (next.empty()) next = e.firstUser();
+  if (next.empty()) return e.words = kNeedsAdmin, false;
   if (!e.table.put(next, Role::Admin)) return e.words = kFull, false;
   e.setOwner(next);
   return true;
 }
 
+// The ids a change brings are chat ids, one each. An entry of another kind that is on the list already (an earlier version
+// took any text) may stay on it, and be taken off.
+bool idsAreIds(const Edit& e, const Change& c) {
+  const auto isId = [](const std::string& id) { return person(id) || group(id); };
+  if (c.act != Act::Replace) return isId(c.id) || (c.act == Act::Remove && in(e.allow, c.id));
+  const Ids v = idsOf(c.id);
+  return std::all_of(v.begin(), v.end(), [&](const std::string& id) { return isId(id) || in(e.allow, id); });
+}
+
 bool edit(Edit& e, const Change& c) {
+  if (!idsAreIds(e, c)) return e.words = kNotAnId, false;
   switch (c.act) {
     case Act::Allow: return allowOne(e, c.id);
     case Act::Remove: return removeOne(e, c.id);
@@ -173,22 +196,39 @@ bool edit(Edit& e, const Change& c) {
   return false;
 }
 
+// After every change: an admin's row whose chat is not on the list goes; with nobody left to own the device, so do the
+// owners named.
+void settle(Edit& e) {
+  if (e.firstPerson().empty()) e.owners.clear();
+  const std::vector<Tenant> rows = e.table.all();
+  for (const Tenant& t : rows)
+    if (t.role == Role::Admin && !in(e.allow, t.chatId)) e.table.drop(t.chatId);
+}
+
+// Who is the owner was changed: a group that is an admin still is said, since nobody sees it otherwise.
+std::string groupsLeft(const Edit& e) {
+  std::string out;
+  for (const std::string& id : e.allow)
+    if (group(id) && e.table.roleOf(id) == Role::Admin)
+      out += " The group " + id + " is still an admin: every member of it can change settings. Set it to user if you do not want that.";
+  return out;
+}
+
 // Rows on the way: the new table, where an admin of the old list who loses the role, or leaves, is one still, so the owner
-// of every step is an admin; anyone else who leaves is turned away already (Unknown), and his row goes last. When the
-// list is emptied the admins' rows go first: until it is, the owner's chat is one by roleWithoutRow, and after it no row is
-// left that an empty list would let count.
+// of every step is an admin; anyone else who leaves is turned away already (Unknown), and his row goes last.
 TenantStore between(const State& now, const State& after) {
-  TenantStore t = now.table;
+  const TenantStore was = writtenDown(now);   // the owner may have no row: he is one still
+  TenantStore t = was;
   const Ids before = idsOf(now.allow), next = idsOf(after.allow);
-  const std::vector<Tenant> rows = now.table.all();
-  const auto stays = [&](const Tenant& row) { return row.role == Role::Admin && in(before, row.chatId) && !next.empty(); };
+  const std::vector<Tenant> rows = was.all();
+  const auto stays = [&](const Tenant& row) { return row.role == Role::Admin && in(before, row.chatId); };
   for (const Tenant& row : rows) {
     if (after.table.known(row.chatId) || stays(row)) continue;
-    if (row.role != Role::Admin && in(before, row.chatId) && !in(next, row.chatId)) (void)t.put(row.chatId, Role::Unknown);
+    if (in(before, row.chatId) && !in(next, row.chatId)) (void)t.put(row.chatId, Role::Unknown);
     else t.drop(row.chatId);
   }
   for (const Tenant& row : after.table.all()) {
-    const Tenant* old = now.table.find(row.chatId);
+    const Tenant* old = was.find(row.chatId);
     if (!old || !stays(*old)) (void)t.put(row.chatId, row.role);
   }
   return t;
@@ -208,6 +248,8 @@ struct Saving {
     now.table = t;
     return savedRows = true;
   }
+  bool owners(const std::string& v) { return list(&State::owners, io.owners, v, triedOwners); }
+  bool allow(const std::string& v) { return list(&State::allow, io.allow, v, triedAllow); }
   bool list(std::string State::*which, const std::function<bool(const std::string&)>& save, const std::string& v, bool& tried) {
     if (v == now.*which) return true;
     tried = true;   // a failed save may have lost the old value
@@ -230,23 +272,30 @@ std::string ownerChat(const State& s) {
   return nimbus::net::ownerChatOf(csvOf(idsOf(s.owners)), csvOf(allow), [&](const std::string& id) { return in(allow, id); });
 }
 
-Role roleOfRow(Role row, bool allowed, bool noList) {
-  return row == Role::Admin && !allowed && !noList ? Role::Unknown : row;
+bool ownerByPlace(const std::string& owners, const std::string& allow, const std::string& id) {
+  const Ids named = idsOf(owners), allowed = idsOf(allow);
+  return in(allowed, id) && (named.empty() ? allowed.front() == id : in(named, id));
 }
 
-Role roleOf(const State& s, const std::string& id) {
-  const Ids allow = idsOf(s.allow);
-  const bool allowed = in(allow, id);
-  if (s.table.known(id)) return roleOfRow(s.table.roleOf(id), allowed, allow.empty());
-  return roleWithoutRow(allowed, telegramOwnerOf(s.allow, s.owners, id), s.table.adminCount() > 0);
+Role roleOf(const TenantStore& table, const std::string& owners, const std::string& allow, bool read, const std::string& id) {
+  const bool allowed = in(idsOf(allow), id);
+  if (table.known(id)) {
+    const Role row = table.roleOf(id);
+    return row == Role::Admin && read && !allowed ? Role::Unknown : row;
+  }
+  return roleWithoutRow(allowed, ownerByPlace(owners, allow, id), table.adminCount() > 0);
 }
+Role roleOf(const State& s, const std::string& id) { return roleOf(s.table, s.owners, s.allow, true, id); }
 
 std::string ownerToFix(const State& s) {
   const std::string own = ownerChat(s);
-  if (person(own)) return roleOf(s, own) == Role::Admin ? std::string() : own;
-  const Ids allow = idsOf(s.allow);
-  const auto it = std::find_if(allow.begin(), allow.end(), person);
-  return it == allow.end() ? std::string() : *it;
+  const Role is = own.empty() ? Role::Unknown : roleOf(s, own);
+  if (is == Role::Admin) return std::string();
+  if (is == Role::User) return own;
+  std::string best;
+  for (const std::string& id : idsOf(s.allow))   // an admin, else a user, else the first: never a revoked chat before them
+    if (person(id) && (best.empty() || roleOf(s, id) > roleOf(s, best))) best = id;
+  return best;
 }
 
 bool mayFromChat(const State& s, const std::string& id, Role role) {
@@ -264,12 +313,8 @@ bool setFromChat(State& s, const std::string& id, Role role, std::string& err) {
 bool start(TenantStore& table, bool read, const std::string& blob, const std::string& owners, const std::string& allow) {
   table.load(read ? blob : std::string());
   if (!table.all().empty()) return false;
-  const Ids allowed = idsOf(allow);
-  Ids still;   // the owners' list may name a chat that was removed
-  for (const std::string& id : idsOf(owners))
-    if (in(allowed, id)) still.push_back(id);
-  table.adoptLegacy(still, allowed);
-  return read;
+  table = writtenDown(State{owners, allow, table});   // each chat the role it has by the lists: a start changes nobody's
+  return read && !table.all().empty();
 }
 
 Plan plan(const State& now, const Change& c) {
@@ -277,27 +322,21 @@ Plan plan(const State& now, const Change& c) {
   Edit e(now);
   p.ok = edit(e, c);
   if (p.ok) {
-    // An admin's row goes with its chat. It stays while the list has no admin at all: gone, it would hand the role to a
-    // chat with no row (roleWithoutRow), and nobody named one.
-    const std::vector<Tenant> rows = e.table.all();
-    if (e.allow.empty() || !e.anAdmin().empty())
-      for (const Tenant& t : rows)
-        if (t.role == Role::Admin && !in(e.allow, t.chatId)) e.table.drop(t.chatId);
+    settle(e);
     p.after = State{csvOf(e.owners), csvOf(e.allow), e.table};
+    if (c.act == Act::SetOwner || ownerChat(p.after) != e.own) e.words += groupsLeft(e);
   }
-  p.words = std::move(e.words);
+  p.words = e.words.compare(0, 1, " ") ? e.words : e.words.substr(1);
   return p;
 }
 
 bool store(State& now, const State& after, const Io& io) {
   Saving s{now, now, io};
-  if (!s.rows(between(now, after)) || !s.list(&State::owners, io.owners, after.owners, s.triedOwners) ||
-      !s.list(&State::allow, io.allow, after.allow, s.triedAllow))
+  // An owners' list that is emptied goes after the allowlist, on which nobody is left: before, it would name another.
+  const bool last = after.owners.empty();
+  if (!s.rows(between(now, after)) || (!last && !s.owners(after.owners)) || !s.allow(after.allow) || !s.owners(after.owners))
     return s.back();
-  if (s.rows(after.table)) return true;
-  // Only rows that go are left. A chat that left the list keeps nothing by its row (roleOfRow): the removal stands, and
-  // the next change drops the row. A chat still on it keeps its role: nothing was changed.
-  return s.triedAllow || s.back();
+  return s.rows(after.table) || s.back();   // the rows that go
 }
 
 }  // namespace nimbus::orch::people

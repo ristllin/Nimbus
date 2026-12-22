@@ -4,7 +4,8 @@
 // tg_owner - which Telegram chat the device's own notices go to (storage full, the
 // duplicate and ceiling notices, the archive's card-pressure notice). One rule, used by
 // every notice: the first explicit owner that is still on the allowlist, else (no
-// owners set) the first allowlist entry; "" when there is none. A chat removed from the
+// owners set) the first allowlist entry; "" when there is none. On engine 2 a group is
+// never it (lane E2-SML2): every member would read the owner's messages. A chat removed from the
 // allowlist never receives a notice, even while the owners list still names it first.
 // Portable and host-tested (test_tg_hooks).
 namespace nimbus::net {
@@ -16,20 +17,43 @@ inline std::string trimmed(const std::string& s) {
   const size_t e = s.find_last_not_of(" \t\r\n");
   return s.substr(b, e - b + 1);
 }
+inline std::string firstIn(const std::string& allowlist) {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  for (size_t p = 0; p <= allowlist.size();) {
+    size_t e = allowlist.find(',', p);
+    if (e == std::string::npos) e = allowlist.size();
+    const std::string id = trimmed(allowlist.substr(p, e - p));
+    if (!id.empty() && id[0] >= '0' && id[0] <= '9') return id;   // a person's
+    p = e + 1;
+  }
+  return std::string();
+#else
+  return trimmed(allowlist.substr(0, allowlist.find(',')));
+#endif
+}
 }  // namespace detail
+
+// May this chat be the owner's? Not a group (an id below zero) on engine 2.
+inline bool mayOwn(const std::string& id) {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  return !id.empty() && id[0] != '-';
+#else
+  return !id.empty();
+#endif
+}
 
 // `owners` and `allowlist` are comma-separated chat ids; `allowed(chat)` is the
 // device's allowlist check.
 template <class AllowedFn>
 std::string ownerChatOf(const std::string& owners, const std::string& allowlist, AllowedFn allowed) {
   const std::string own = detail::trimmed(owners);
-  if (own.empty()) return detail::trimmed(allowlist.substr(0, allowlist.find(',')));
+  if (own.empty()) return detail::firstIn(allowlist);
   size_t start = 0;
   while (start <= own.size()) {
     size_t end = own.find(',', start);
     if (end == std::string::npos) end = own.size();
     const std::string entry = detail::trimmed(own.substr(start, end - start));
-    if (!entry.empty() && allowed(entry)) return entry;
+    if (mayOwn(entry) && allowed(entry)) return entry;
     start = end + 1;
   }
   return std::string();
