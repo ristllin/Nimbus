@@ -334,9 +334,10 @@ const char* migrationStepSlug(MigrationStep s) {
 namespace {
 
 // A row a batch imports: an owner or assistant row with text the earlier engine wrote, or one of
-// engine 2's own at or below `oursUpTo` (the P3 repair: those items are hidden under digest 0).
-bool importable(const DayRow& r, uint64_t oursUpTo) {
-  return (!r.ours || r.id <= oursUpTo) && (r.role == RowRole::Owner || r.role == RowRole::Assistant) && !r.text.empty();
+// engine 2's own at or below `oursUpTo` (the P3 repair: those items are hidden under digest 0). `heldOnly`: a held one.
+bool importable(const DayRow& r, uint64_t oursUpTo, bool heldOnly) {
+  return (heldOnly ? r.held : !r.ours || r.id <= oursUpTo) && (r.role == RowRole::Owner || r.role == RowRole::Assistant) &&
+         !r.text.empty();
 }
 
 // The u or a item a row becomes (q and turn are the caller's).
@@ -439,7 +440,7 @@ bool BatchBuilder::note(const Emit& emit) {
 
 // One row: an owner row (or the first row) opens a turn, closing the one before.
 bool BatchBuilder::row(const DayRow& r, const Emit& emit) {
-  if (r.id <= plan_.cut || r.id > plan_.hi || !importable(r, plan_.oursUpTo)) return true;
+  if (r.id <= plan_.cut || r.id > plan_.hi || !importable(r, plan_.oursUpTo, plan_.heldOnly)) return true;
   if (r.role == RowRole::Owner || !open_) {
     if (open_ && !closeTurn(emit)) return false;
     ++turn_;
@@ -489,6 +490,7 @@ struct Marker {
   bool repair = false;    // the first migration runs over engine-2 items stored with no marker (P3)
   uint32_t tries = 0;     // digest-0 asks so far
   uint64_t hi = 0;        // the newest row accounted for
+  uint64_t clr = 0;       // the newest row before the /clear that started this conversation (E2-SML3; 0: its first)
   bool d0Done = false;    // digest 0 stored (outcome)
   D0Plan d0;
   bool batch = false;
@@ -535,6 +537,7 @@ std::string encodeMarker(const Marker& m) {
   if (m.repair) num(s, "rep", 1);
   num(s, "tries", m.tries);
   num(s, "hi", m.hi);
+  if (m.clr) num(s, "clr", m.clr);
   num(s, "d0done", m.d0Done);
   if (m.d0.have) {
     num(s, "d0", 1);
@@ -601,6 +604,7 @@ bool decodeMarker(const std::string& text, Marker& m) {
   m.repair = u("rep") != 0;
   m.tries = (uint32_t)u("tries");
   m.hi = u("hi");
+  m.clr = u("clr");
   m.d0Done = u("d0done") != 0;
   if (u("d0")) {
     D0Plan& d = m.d0;
@@ -776,7 +780,7 @@ struct Run {
   // write leaves the record as it was. Either way the search reads what the record has not seen: correctness never
   // rests on this write, it only saves the search a read.
   void keepRecord() {
-    if (recLo == UINT64_MAX) return;
+    if (recLo == UINT64_MAX || d.cleared) return;   // the record is of the chat's own key
     OldRecord r;
     if (!readOldRecord(*d.files, d.chatKey, r)) r = OldRecord{0, 0, recLo, recLo};
     if (r.seen < recLo) return;   // a gap from what the record has seen: the search's read covers it
@@ -1142,7 +1146,7 @@ struct Run {
     return eachRow(lo, hi, [&](const DayRow& r) {
       if (!r.ours) recBnd = std::max(recBnd, r.id);   // E2-Z75: the chat's record
       if (r.clearBoundary) recClr = std::max(recClr, r.id);
-      if (!importable(r, oursUpTo)) return;
+      if (!importable(r, oursUpTo, d.cleared)) return;
       t.bytes += rowCost(r);
       ++t.rows;
       t.lastRow = r.id;
@@ -1193,6 +1197,7 @@ struct Run {
     p.hi = hi;
     p.tzMinutes = d.tzMinutes;
     p.searchBound = d.bound.search;
+    p.heldOnly = d.cleared;
     Status s;
     if (m.repair && !m.reentry && m.d0Done && !(s = oursBound(hi, p.oursUpTo)).ok()) return s;
     Totals t;
@@ -1201,7 +1206,7 @@ struct Run {
     if (!any) return s;
     Cutter cut{t, budget()};
     s = eachRow(lo, hi, [&](const DayRow& r) {
-      if (importable(r, p.oursUpTo)) count(p, r, cut.imports(r, rowCost(r)));
+      if (importable(r, p.oursUpTo, p.heldOnly)) count(p, r, cut.imports(r, rowCost(r)));
     });
     if (!s.ok()) return s;
     p.q0 = nextQ();
@@ -1439,7 +1444,7 @@ struct Run {
       if (!(s = d.rows->read(from, 0, kRowPage, page, end)).ok()) return s;
       for (const DayRow& r : page) {
         from = r.id;
-        if (!importable(r, 0)) continue;
+        if (!importable(r, 0, false)) continue;
         Item it;
         rowItem(r, 1, 1, d.tzMinutes, it);
         if (r.role == RowRole::Owner || j >= tail.size() || tail[j] != it.x) return Status::success();
@@ -1507,9 +1512,22 @@ struct Run {
     });
   }
 
+  // Lane E2-SML3: the first look of a conversation a /clear started: what was there up to that /clear is not its own. The
+  // marker is written now, so a later /clear row (another conversation's) never moves it.
+  Status startAfterClear() {
+    m.reentry = true;
+    m.step = MigrationStep::Done;
+    uint64_t row = 0;
+    const Status s = d.rows->newest(m.hi, &row);
+    if (row) m.hi = row;
+    m.clr = m.hi;
+    return s.ok() ? save() : s;
+  }
+
   // No marker: a fresh chat, a lost marker after an import, or engine-2 items stored before one.
   Status startWithoutMarker() {
     m = Marker{};
+    if (d.cleared) return startAfterClear();
     if (log.lastQ() == 0) return Status::success();
     bool imported = false;
     Status s = importedBefore(imported);
@@ -1528,6 +1546,7 @@ struct Run {
     Status s = log.open(head);
     if (!s.ok()) return s;
     if (!had && !(s = startWithoutMarker()).ok()) return s;
+    m.plan.heldOnly = d.cleared;
     out.reentry = m.reentry;
     if (!m.reentry && (m.step == MigrationStep::NotStarted || m.step == MigrationStep::Digest0)) {
       if (!(s = digest0Step()).ok()) return s;
@@ -1570,12 +1589,13 @@ Status migrate(const MigrateDeps& deps, MigrationOutcome& out) {
   }
 }
 
-Status isReentry(TxFiles& files, const std::string& chatKey, bool& out) {
+Status isReentry(TxFiles& files, const std::string& chatKey, bool& out, uint64_t* cleared) {
   out = false;
   if (!chatKeyOk(chatKey)) return Status::fail(Err::InvalidArgument, "tx::isReentry");
   try {
     Marker m;
     if (readMarker(files, chatKey, m)) out = m.reentry;
+    if (cleared) *cleared = m.clr;
     return Status::success();
   } catch (const std::bad_alloc&) {
     return Status::fail(Err::TooLarge, "tx::isReentry");

@@ -593,6 +593,10 @@ class Engine2Host {
       std::fprintf(stderr, "[nimbusd] engine2: /clear refused: conversation number %u not stored\n", unsigned(next));
       return kClearNotStoredLine;
     }
+    // Lane E2-Z9 (G74): engine 1's boundary row in the day stream once the new number is stored: the web chat draws its
+    // divider, and engine 1 after the way back stops its history there. Tagged e2, so engine 2's own import never takes it
+    // as conversation. Lane E2-SML3: before the new conversation starts, as on the device: its import starts there.
+    clearBoundaryRow();
     const std::string key = o_.chatKey + "_c" + std::to_string(next);
     endCopiesOf(read, now);
     if (held && !binding_->storeHeldAs(key).ok()) {
@@ -603,12 +607,7 @@ class Engine2Host {
     const std::string why = start();
     std::fprintf(stderr, "[nimbusd] engine2: /clear: conversation %s%s%s\n", key.c_str(), why.empty() ? "" : ": ",
                  why.c_str());
-    // Lane E2-Z9 (G74): engine 1's boundary row in the day stream once the new conversation is stored and running:
-    // the web chat draws its divider, and engine 1 after the way back stops its history there. Tagged e2, so engine
-    // 2's own import never takes it as conversation.
-    if (!why.empty()) return kNoStartLine;
-    clearBoundaryRow();
-    return kClearDoneLine;
+    return why.empty() ? kClearDoneLine : kNoStartLine;
   }
 
   // Lane E2-FIX610: the conversation of generation `n` (`known`: its number was read) that a /clear ends keeps no photo
@@ -1386,7 +1385,7 @@ class Engine2Host {
     if (!owner && o_.memberRows)   // lane E2-P-HOST2: the member's own earlier rows, never another chat's
       d.oldEngine = [this, chat](nimbus::orch::tx::MigrateDeps& m) {
         memberOld_.reset(new nimbus::orch::tx::EpisodicRowSource(
-            m.chatKey, [this, chat](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
+            m.chatId, [this, chat](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
               return o_.memberRows(chat, q, info);
             }));
         m.rows = memberOld_.get();
@@ -1618,9 +1617,9 @@ class Engine2Host {
   // The history import's deps from the earlier engine (ChatBindingDeps::oldEngine): its owner rows, its
   // fold record, and the old summary's export to the file store.
   bool fillOld(nimbus::orch::tx::MigrateDeps& m) {
-    oldRows_.reset(new nimbus::orch::tx::EpisodicRowSource(m.chatKey, o_.oldRows));
+    oldRows_.reset(new nimbus::orch::tx::EpisodicRowSource(m.chatId, o_.oldRows));
     m.rows = oldRows_.get();
-    if (o_.oldFold) m.fold = nimbus::orch::tx::oldFoldOf(o_.oldFold());
+    if (o_.oldFold && !m.cleared) m.fold = nimbus::orch::tx::oldFoldOf(o_.oldFold());
     m.tzMinutes = tzNow();
     m.exportText = [this](const std::string& path, const std::string& text) {
       const size_t slash = path.find('/');

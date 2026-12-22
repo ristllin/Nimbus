@@ -264,12 +264,13 @@ bool nextConversation(uint32_t& g, uint32_t cur, uint32_t top) {
   return true;
 }
 
-// One hit's line: its label (a cleared conversation's id starts with 'c'; after a /clear the earlier
-// engine's rows are of a cleared conversation too), then its excerpt, framed when outside content.
-std::string hitLine(const tx::SearchHit& h, const std::string& when, bool afterClear) {
+// One hit's line: its label (a cleared conversation's id starts with 'c'; a day row up to `cleared`, the last one a
+// /clear put before the turn's conversation, is of a cleared one too), then its excerpt, framed when outside content.
+std::string hitLine(const tx::SearchHit& h, const std::string& when, uint64_t cleared) {
   const std::string ex = (h.cutBefore ? R::kCutMark : "") + h.excerpt + (h.cutAfter ? R::kCutMark : "");
   const bool old = h.source == tx::HitSource::OldPerson || h.source == tx::HitSource::OldAssistant;
-  return label(h.id, when, shownSource(h.source, h.held), h.tool, h.outside, h.id[0] == 'c' || (old && afterClear)) + ": " +
+  const bool before = h.id[0] == 'c' || (old && tx::rowIdNumber(h.id) <= cleared);
+  return label(h.id, when, shownSource(h.source, h.held), h.tool, h.outside, before) + ": " +
          (h.outside ? framed(ex) : ex) + "\n";
 }
 
@@ -288,10 +289,21 @@ std::string restText(const tx::SearchOutcome& o, const When& when) {
   return o.next.empty() ? text : text + R::kBeforeEq + o.next;
 }
 
+// Lane E2-SML3: a held day row that a conversation took in is on the page already, as its item (within one conversation
+// tx::search drops it itself).
+bool onPage(const tx::SearchOutcome& all, const tx::SearchHit& row) {
+  if (!row.held) return false;
+  const tx::HitSource as = row.source == tx::HitSource::OldPerson ? tx::HitSource::Person : tx::HitSource::Assistant;
+  for (const tx::SearchHit& h : all.hits)
+    if (h.source == as && h.t / 3600 == row.t / 3600 && h.excerpt == row.excerpt) return true;
+  return false;
+}
+
 // One conversation's search into the page: its hits (an earlier conversation's ids under `pre`, "c<g>"),
 // the card it read, and its rest; its cursor under the same prefix.
 void absorb(tx::SearchOutcome& all, tx::SearchOutcome& o, const std::string& pre) {
   for (tx::SearchHit& h : o.hits) {
+    if (onPage(all, h)) continue;
     if (!pre.empty() && h.id[0] == 'r') h.id = pre + h.id;
     all.hits.push_back(std::move(h));
   }
@@ -382,6 +394,16 @@ bool HistoryTools::answer(const ToolCall& call, const TurnCtx& turn, ToolOutput&
   return true;
 }
 
+// Lane E2-SML3: the newest day row before the /clear that started the turn's conversation (its import's marker): 0 in a
+// chat's first one; every row where no marker says (a conversation from before this lane, until its next start).
+uint64_t HistoryTools::clearedThrough(const TurnCtx& turn) const {
+  if (turn.chatKey == turn.chatId) return 0;
+  uint64_t row = 0;
+  bool marker = false;
+  (void)tx::isReentry(*d_.files, turn.chatKey, marker, &row);
+  return row ? row : UINT64_MAX;
+}
+
 tx::OldRows* HistoryTools::oldFor(const TurnCtx& turn) const {
   // A chat's first conversation (its own key) holds what the import left behind; a later one reads
   // them as part of that cleared conversation (E2-CFIX2).
@@ -421,13 +443,13 @@ std::string HistoryTools::gapLine(const tx::SearchOutcome::Gap& g) const {
 // The hits, best first, then the rest: how many more matches the window holds and their dates, or
 // how far the reading went and that older parts were not read, with the cursor; or that it reached
 // the start of the range.
-// `afterClear`: the turn runs after a /clear, so the earlier engine's rows are of a cleared conversation.
-std::string HistoryTools::answerText(const tx::SearchOutcome& o, const tx::Status& st, bool afterClear) const {
+std::string HistoryTools::answerText(const tx::SearchOutcome& o, const tx::Status& st, const TurnCtx& turn) const {
   std::string text;
   if (!st.ok()) return R::kCardStopped + o.next;   // nothing above it claims absence (ruling 116)
+  const uint64_t cleared = o.oldRead ? clearedThrough(turn) : 0;
   for (const tx::SearchHit& h : o.hits) {
     const int16_t zone = h.hasTz ? h.tzMinutes : tz(h.t);
-    text += hitLine(h, h.hourOnly ? hourOf(h.t, zone) : whenOf(h.t, zone), afterClear);
+    text += hitLine(h, h.hourOnly ? hourOf(h.t, zone) : whenOf(h.t, zone), cleared);
   }
   // E2-Z75 (PC-0578): a continued window that waits on the earlier engine's /clear scan returns nothing and its own
   // cursor: no "no match" (its matches are not known yet), only that older rows are unread.
@@ -468,7 +490,7 @@ ToolOutput HistoryTools::search(const ToolCall&, const TurnCtx& turn, JsonObject
   tx::Status st = searchFrom(turn, chained, g, ask, o, d_.limits.wallMs);
   st = readOn(turn, chained, ask, t0, o, st);
   card_ = o.card;
-  ToolOutput out = ok(answerText(o, st, turn.chatKey != turn.chatId) + withheldLine(o.withheldRead));
+  ToolOutput out = ok(answerText(o, st, turn) + withheldLine(o.withheldRead));
   for (const tx::SearchHit& h : o.hits)   // E2-C2: a connector's answer shown holds the turn's fail-over
     if (!h.cp.empty()) out.connector = h.cp;
   out.isError = !st.ok() && o.hits.empty();
@@ -848,7 +870,7 @@ ToolOutput HistoryTools::viewOld(const TurnCtx& turn, uint64_t row, size_t offse
                        inputOutside(Trigger::Owner, r.text, {});        // a forwarded message (E2-SML2 Y2)
   const tx::HitSource src = r.role == tx::RowRole::Owner ? tx::HitSource::OldPerson : tx::HitSource::OldAssistant;
   const std::string body = offset < r.text.size() ? r.text.substr(offset, limit) : std::string();
-  const bool afterClear = turn.chatKey != turn.chatId;   // the rows belong to the chat's first conversation
+  const bool afterClear = row <= clearedThrough(turn);
   const std::string head = label(tx::rowIdString(row), hourOf(r.t, tz(r.t)), shownSource(src, r.held), "", outside, afterClear) + " " +
                            std::to_string(r.text.size());
   ToolOutput out = ok(page(head, outside ? framed(body) : body, offset, r.text.size(), body.size()));

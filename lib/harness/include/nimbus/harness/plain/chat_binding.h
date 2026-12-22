@@ -1163,10 +1163,11 @@ class ChatBinding {
            !cfg_.host.empty();
   }
   // Only the chat's own key (generation 0) takes the earlier engine's history: a conversation
-  // that /clear started (<chat>_c<n>, E2-CHAT) begins empty, and the import never fills it. E2-CARD1
-  // (CUM-1037): nor a start that did not reach the card holding it (ChatBindingDeps::importHeld).
+  // that /clear started (<chat>_c<n>, E2-CHAT) begins empty, and takes only what engine 2 held for it since that /clear
+  // (tx::MigrateDeps::cleared, lane E2-SML3). E2-CARD1 (CUM-1037): no import on a start that did not reach the card
+  // holding the rows (ChatBindingDeps::importHeld).
   bool importRunsHere() const {
-    if (!d_.oldEngine || cfg_.chatKey != cfg_.chatId) return false;
+    if (!d_.oldEngine) return false;
     if (!d_.importHeld || !d_.importHeld()) return true;
     say("e2: the earlier engine's conversation waits for the card");
     return false;
@@ -1192,6 +1193,8 @@ class ChatBinding {
     tx::MigrateDeps& m = *mp;
     m.files = d_.files;
     m.chatKey = cfg_.chatKey;
+    m.chatId = cfg_.chatId;
+    m.cleared = cfg_.chatKey != cfg_.chatId;
     m.head = headKey();
     m.arena = arena_.get();
     m.ramFollows = true;   // RAM turns are stored after the import (PlainEngine::reopen renumbers them)
@@ -1207,13 +1210,19 @@ class ChatBinding {
     if (importSettled()) return;
     say("e2: the earlier engine's conversation was not imported this time");
     const bool noCard = d_.noCard && d_.noCard();   // no card at all: RAM by design, nothing to hold for
-    importPending_ = !noCard && migrationStatus_.err != tx::Err::InvalidArgument;
+    importPending_ = !noCard && importHoldsChat(m.cleared);
     const bool same = !before.ok() && before.err == migrationStatus_.err &&
                       std::string(before.where ? before.where : "") == (migrationStatus_.where ? migrationStatus_.where : "");
     sameFailures_ = same ? sameFailures_ + 1 : 1;
     std::vector<std::string> names;
     cardAnswered_ = d_.files->list(tx::kTxRoot, names);   // the card answers: the cause is the import
     if (importStuck()) say("e2: the earlier engine's conversation fails to import the same way: the owner is offered /clear");
+  }
+  // Does an import that failed hold the chat's turns in RAM until it is done? E2-SML3: after a /clear only for a batch that
+  // began; rows that cannot be read are for a later start.
+  bool importHoldsChat(bool cleared) const {
+    namespace tx = nimbus::orch::tx;
+    return migrationStatus_.err != tx::Err::InvalidArgument && (!cleared || migration_.step == tx::MigrationStep::Rows);
   }
   // The import answered Done; or (E2-REP1) it stopped because its summarizer's provider is held (nothing
   // sent): it is pending and waits, the provider's cause, never the import's (not counted toward importStuck).

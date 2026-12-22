@@ -334,8 +334,13 @@ void EpisodicRowSource::markGap(const EpiQueryInfo& info, const std::vector<Epis
   if (gapPending_ && gapId_ == UINT64_MAX) gapId_ = 0;   // the next page's first row is the one after it
 }
 
-Status EpisodicRowSource::newest(uint64_t& id) {
+static void noteClear(const EpisodicMessage& m, uint64_t* clear) {
+  if (clear && hasTag(m.tags, "ev:clear")) *clear = std::max(*clear, rowIdNumber(m.id));
+}
+
+Status EpisodicRowSource::newest(uint64_t& id, uint64_t* clear) {
   id = 0;
+  if (clear) *clear = 0;
   // Lane E2-Z48: a trailing run of a person's media rows has no deciding row after it yet (the photo turn's own
   // intake, before its "e2" row): the newest row accounted for stays below it, so the next start decides those rows.
   // Lane E2-Z56: only once engine 2 has run in this chat (a row here is engine 2's, by either of its tags): a store
@@ -353,10 +358,11 @@ Status EpisodicRowSource::newest(uint64_t& id) {
   {
     MsgQuery q;
     q.sessionId = sid_;
-    q.limit = (int)kRowPage;
+    q.limit = (int)(clear ? kClearRows : kRowPage);
     EpiQueryInfo info;
     for (const EpisodicMessage& m : query_(q, info)) {
       id = std::max(id, rowIdNumber(m.id));
+      noteClear(m, clear);
       note(m);
     }
     ++queries_;

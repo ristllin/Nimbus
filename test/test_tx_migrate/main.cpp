@@ -90,6 +90,7 @@ struct World {
   tx::HeadKey head{"anthropic", "claude-sonnet-5-5", false};   // the import is sized per head (RB-H81)
   size_t budget = 0;                                            // 0: importBudgetFor(head)
   const tx::TxArena* arena = nullptr;
+  bool cleared = false;                                         // E2-SML3: a conversation a /clear started
 
   World() { src.reset(new StoreSource(old, kChat)); }
   tx::MigrateDeps deps() {
@@ -108,6 +109,8 @@ struct World {
     d.importBudget = budget;
     d.head = head;
     d.arena = arena;
+    d.chatId = kChat;
+    d.cleared = cleared;
     return d;
   }
   tx::Status run(tx::MigrationOutcome& out) { return tx::migrate(deps(), out); }
@@ -871,8 +874,15 @@ struct HeldKind {
   const char* name;
   std::vector<std::pair<const char*, const char*>> rows;   // role, tags
   const char* note;                                        // "" = none
+  // Lane E2-SML3: rows and then the /clear row that started this conversation: none of them comes in, nor after it one
+  // that engine 2 did not hold (tag "-": the earlier engine's; "e2": a turn's own).
+  std::vector<const char*> before = {};
+  bool comes(size_t i) const { return before.empty() || std::strstr(rows[i].second, "e2h"); }
 };
 void addHeldRows(World& w, const HeldKind& k) {
+  w.cleared = !k.before.empty();
+  for (const char* tags : k.before) w.old.add(kChat, kMonthStart + kDay, "user", "message", "cleared with the rest", tags);
+  if (w.cleared) w.old.add(kChat, kMonthStart + 2 * kDay, "system", "message", "conversation cleared", "ev:clear,e2");
   for (size_t i = 0; i < k.rows.size(); ++i)
     w.old.add(kChat, kMonthStart + 2 * kDay + (5 + i) * kHour, k.rows[i].first, "message", "row " + std::to_string(i), k.rows[i].second);
 }
@@ -881,9 +891,11 @@ void checkHeldRows(World& w, const HeldKind& k, const std::string& when) {
   std::vector<std::string> texts;
   for (const tx::Item& it : w.items())
     if ((it.kind == tx::ItemKind::User || it.kind == tx::ItemKind::Assistant) && it.x != "E2 item") texts.push_back(it.x);
-  TEST_ASSERT_EQUAL_MESSAGE(k.rows.size(), texts.size(), when.c_str());
-  for (size_t i = 0; i < texts.size(); ++i)
-    TEST_ASSERT_EQUAL_STRING_MESSAGE(("row " + std::to_string(i)).c_str(), texts[i].c_str(), when.c_str());
+  std::vector<std::string> want;
+  for (size_t i = 0; i < k.rows.size(); ++i)
+    if (k.comes(i)) want.push_back("row " + std::to_string(i));
+  TEST_ASSERT_EQUAL_MESSAGE(want.size(), texts.size(), when.c_str());
+  for (size_t i = 0; i < texts.size(); ++i) TEST_ASSERT_EQUAL_STRING_MESSAGE(want[i].c_str(), texts[i].c_str(), when.c_str());
 }
 void checkHeldNote(World& w, const HeldKind& k) {
   size_t notes = 0;
@@ -917,6 +929,10 @@ void test_alb1_held_rows_import_without_the_earlier_engines_note_through_every_r
       {"held beside the earlier engine's", {{"user", "from:Owner"}, {"assistant", "out:reply"}, {"user", "e2h"}},
        "[device] 1 turn between Mon 19 Oct 2026 05:00 and Mon 19 Oct 2026 06:00 was answered by the earlier engine; their "
        "tool work is not shown."},
+      {"held after a /clear", {{"user", "e2h"}, {"user", "from:Owner"}, {"user", "from:Owner,e2"}, {"user", "e2h"}}, "",
+       {"e2h", "from:Owner", "e2"}},
+      {"held and sent after a /clear", {{"user", "e2h"}, {"assistant", "out:reply"}, {"assistant", "via:telegram,e2h,ev:out"}},
+       "[device] 1 earlier message was sent here from another conversation.", {"e2h"}},
   };
   for (const HeldKind& k : kinds) {
     World clean;
@@ -1215,7 +1231,7 @@ void test_a_source_out_of_order_is_refused() {
       end = true;
       return tx::Status::success();
     }
-    tx::Status newest(uint64_t& id) override {
+    tx::Status newest(uint64_t& id, uint64_t*) override {
       id = 9;
       return tx::Status::success();
     }

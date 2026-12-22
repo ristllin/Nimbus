@@ -156,10 +156,42 @@ void exportEarlierNotesOnce() {
 
 }  // namespace
 
+namespace {
+// The earlier engine's fold record of the chat (its first conversation alone).
+void fillFold(tx::MigrateDeps& m) {
+  {
+    ReadOnlyFoldIO io;
+    keepFoldCopy(io.load());
+    nimbus::orch::FoldStore folds;
+    folds.begin(&io);
+    m.fold = tx::oldFoldOf(folds.get(m.chatKey));
+  }
+  bool mirrored = false;
+  if (!tx::dropMirroredPointer(*s_rows, m.fold, mirrored).ok() || !mirrored) return;
+  ReadOnlyFoldIO io;
+  std::string blob;
+  size_t size = 0;
+  // R7: the shared record file is rewritten only from a read of its full length; a short one does nothing.
+  if (!readFlashWhole(kChatsumPath, blob, size))
+    alogf("e2: import: %s read short (%u of %u B): no put-back", kChatsumPath, (unsigned)blob.size(), (unsigned)size);
+  if (putBackFoldRecord(m.chatKey, blob, size)) {   // the earlier engine's own record, read again
+    nimbus::orch::FoldStore folds;
+    folds.begin(&io);
+    m.fold = tx::oldFoldOf(folds.get(m.chatKey));
+    mirrored = false;
+    (void)tx::dropMirroredPointer(*s_rows, m.fold, mirrored);
+  }
+  if (mirrored)
+    alogf("e2: import: the fold record of chat %s is engine 2's own mirror; its pointer is not used", m.chatKey.c_str());
+}
+}  // namespace
+
 bool fill(tx::MigrateDeps& m) {
   exportEarlierNotesOnce();
+  // E2-SML3: the first look after a /clear looks for its row, which only a whole index can say is not there.
+  if (m.cleared && !historyReady(m.chatKey, /*quiet=*/true)) return false;
   s_rows.reset(new (std::nothrow) tx::EpisodicRowSource(
-      m.chatKey, [](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
+      m.chatId, [](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
         std::vector<nimbus::orch::EpisodicMessage> rows;
         {
           memory::Lock lk;
@@ -169,32 +201,8 @@ bool fill(tx::MigrateDeps& m) {
         return rows;
       }));
   if (!s_rows) return false;
-  {
-    ReadOnlyFoldIO io;
-    keepFoldCopy(io.load());
-    nimbus::orch::FoldStore folds;
-    folds.begin(&io);
-    m.fold = tx::oldFoldOf(folds.get(m.chatKey));
-  }
   m.rows = s_rows.get();
-  bool mirrored = false;
-  if (tx::dropMirroredPointer(*s_rows, m.fold, mirrored).ok() && mirrored) {
-    ReadOnlyFoldIO io;
-    std::string blob;
-    size_t size = 0;
-    // R7: the shared record file is rewritten only from a read of its full length; a short one does nothing.
-    if (!readFlashWhole(kChatsumPath, blob, size))
-      alogf("e2: import: %s read short (%u of %u B): no put-back", kChatsumPath, (unsigned)blob.size(), (unsigned)size);
-    if (putBackFoldRecord(m.chatKey, blob, size)) {   // the earlier engine's own record, read again
-      nimbus::orch::FoldStore folds;
-      folds.begin(&io);
-      m.fold = tx::oldFoldOf(folds.get(m.chatKey));
-      mirrored = false;
-      (void)tx::dropMirroredPointer(*s_rows, m.fold, mirrored);
-    }
-    if (mirrored)
-      alogf("e2: import: the fold record of chat %s is engine 2's own mirror; its pointer is not used", m.chatKey.c_str());
-  }
+  if (!m.cleared) fillFold(m);
   m.tzMinutes = (int16_t)orchestrator::utcOffsetAt((uint32_t)time(nullptr));
   m.exportText = [](const std::string& path, const std::string& text) {
     const size_t slash = path.find('/');

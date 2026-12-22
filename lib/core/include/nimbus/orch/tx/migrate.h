@@ -78,6 +78,7 @@ namespace tx {
 inline constexpr uint32_t kDigest0Tries = 2;          // asks of digest 0, every start together
 inline constexpr size_t kOldSummaryMaxBytes = 6144;   // v5.1.2's summary cap: the most carried as digest 0
 inline constexpr size_t kRowPage = 64;                // rows per RowSource::read
+inline constexpr size_t kClearRows = 256;             // how far back RowSource::newest looks for a /clear row
 inline constexpr size_t kMarkerMaxBytes = 8192;       // migrated.json with its crc tail
 inline constexpr const char* kExportDir = "export-pre-v2";
 
@@ -159,8 +160,9 @@ class RowSource {
   // At most `max` rows with after < id <= upTo (upTo 0: no bound), oldest first; `end` is true
   // when no row of that range follows them. Io when the store did not answer.
   virtual Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out, bool& end) = 0;
-  // The newest row id of this chat (0: none).
-  virtual Status newest(uint64_t& id) = 0;
+  // The newest row id of this chat (0: none). Lane E2-SML3: `clear`, when given, gets the newest /clear row, either
+  // engine's, among the chat's last kClearRows rows (0: none there).
+  virtual Status newest(uint64_t& id, uint64_t* clear = nullptr) = 0;
   // Lane E2-Z75: a span the store could not read was named after the last row handed out (no row after it yet).
   virtual bool gapPending() const { return false; }
 };
@@ -219,6 +221,12 @@ bool hasPathLikeToken(const std::string& text);
 struct MigrateDeps {
   TxFiles* files = nullptr;
   std::string chatKey;
+  // Lane E2-SML3: the chat whose rows the source reads, and whether `chatKey` is a conversation a /clear started
+  // (<chat>_c<n>). That one takes only what engine 2 held for it (DayRow::held) after the chat's newest /clear row: no
+  // digest 0, no fold, no row of the earlier engine's. With no such row in the chat's last kClearRows nothing that is
+  // there already comes in; a /clear starts its conversation at once, so its row is the newest at the first look.
+  std::string chatId;
+  bool cleared = false;
   RowSource* rows = nullptr;
   OldFold fold;
   Digest0Fn digest0;         // unset: digest 0 is not asked (the omission line stands in)
@@ -288,7 +296,8 @@ Status dryRun(const MigrateDeps& deps, MigrationReport& out);
 
 // True when /mem/tx/<chatKey> holds a finished migration: the next start is a re-entry. Items
 // without a marker are not one (the next start runs the first migration, lane E2-FIX2B).
-Status isReentry(TxFiles& files, const std::string& chatKey, bool& out);
+// `cleared` (lane E2-SML3): the newest day row a /clear put before the conversation (0: none known).
+Status isReentry(TxFiles& files, const std::string& chatKey, bool& out, uint64_t* cleared = nullptr);
 
 // ---- the import batch, pure (also used by the dry run and the tests) ----------------------
 
@@ -306,6 +315,7 @@ struct ImportPlan {
   uint64_t oursUpTo = 0;      // engine 2's own rows up to this id are imported too (0: none; P3 repair)
   int16_t tzMinutes = 0;
   bool searchBound = false;   // E2-FIX5: the named rows' line names search only when it is bound
+  bool heldOnly = false;      // E2-SML3: a conversation a /clear started (MigrateDeps::cleared; not in the marker)
 };
 // The batch's note text (the PRD's line, and the named rows when there are any). "" when there is nothing to say: only
 // messages of the person that a device line answered (E2-ALB1); the batch then has no note.

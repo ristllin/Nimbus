@@ -1797,9 +1797,12 @@ the chat's FoldStore record (`OldFold`: the summary and its two pointers).
   note. A photo, a file or a Telegram voice row is decided by the message's own row after it. The
   microphone's row counts as engine 2's only when a later message of the person holds its words: the
   device stores the row when he speaks and the turn waits in memory, so a restart in between leaves the
-  row alone, and it comes in once. The import runs in a chat's first conversation only: after the chat's first /clear, a
-  held message (his, or one sent there from another conversation) is not brought in; `search` finds it,
-  under the label "before /clear". Rows stored by
+  row alone, and it comes in once. A conversation a /clear started (`<chat>_c<n>`) takes the held rows
+  alone (his, or sent there from another conversation), those after the chat's newest `/clear` row, looked
+  for once, when the conversation starts, among the chat's last 256 rows, and kept in its `migrated.json`
+  (`MigrateDeps::cleared`; lane E2-SML3): no row of the earlier engine's, no digest 0, and a look that
+  fails never keeps the chat from answering. `search` says
+  "before /clear" of the rows up to that one. Rows stored by
   v6.1.0 or before have no `e2h`: those since the last start are imported once more under the old
   line at the first start after the update, and the lines already in a conversation stay in it until a
   compaction folds them.
