@@ -150,6 +150,10 @@ struct ChatBindingDeps {
   nimbus::orch::truth::ProbeFn truthProbe;
   nimbus::orch::truth::State* truthState = nullptr;
   std::function<void(const nimbus::orch::truth::State&)> truthSave;
+  // Lane E2-LAT2: the running turn's whole reply is out (`text` as it left, `m` its message's row): called once a turn,
+  // before the reply's check asks its provider, or with the turn's last delivery when no check asks. The device writes
+  // the chat's history row and lets the web page have the reply here, not when the turn is over. Null: nobody to tell.
+  std::function<void(const std::string& chatId, const std::string& text, uint64_t m)> replied;
   // E2-REP2: the owner's tool servers waiting for his approval, named in his turn's tools index. Null: none.
   std::function<std::vector<std::string>()> toolServersWaiting;
   // E2-Z35 (ruling 137 item 2a): how many photos and stored bytes the open turn's view results may carry in one
@@ -759,6 +763,8 @@ class ChatBinding {
     refreshWho();   // G60: the person's quota as the Members page has it now
     shown_.clear();
     withheld_ = false;
+    replyTold_ = false;
+    replyRow_ = msg.m;
     openProbe(msg);
     personTurn_ = person;   // E2-PAR1: only a person's turn shows a progress line or typing
     if (reporter_) {
@@ -788,6 +794,7 @@ class ChatBinding {
     } catch (const std::bad_alloc&) {
       st = Status::fail(tx::Err::TooLarge, "plain::ChatBinding::turn.memory");
     }
+    replyOut_ = nullptr;   // it pointed into the turn
     turnDone(msg, out, person);
     return st.err == tx::Err::Busy ? Status::fail(tx::Err::Io, st.where) : st;   // Busy: nothing was stored
   }
@@ -999,6 +1006,8 @@ class ChatBinding {
   // The reply as it left in the last turn, after the owner's output rules ("" when no reply went
   // out, or when no rule is bound: the model's text is what left). E2-FIX14: the chat's history row.
   const std::string& shownReply() const { return shown_; }
+  // The last turn's reply was told as it went out (ChatBindingDeps::replied).
+  bool replyTold() const { return replyTold_; }
   // The outbound screen withheld the last turn's reply (nothing of it was sent).
   bool replyWithheld() const { return withheld_; }
 
@@ -1206,6 +1215,8 @@ class ChatBinding {
     t.probe = d_.truthProbe;
     t.state = d_.truthState ? d_.truthState : &truthState_;
     t.save = d_.truthSave;
+    t.askingCtx = this;
+    t.asking = [](void* b) { static_cast<ChatBinding*>(b)->tellReply(); };
     t.older = recentFromLog(*d_.files, cfg_.chatKey);
     nimbus::orch::ToolRegistry* reg = d_.registry;
     t.resolves = [reg](const std::string& name) { return reg->has(reg->resolveName(name)); };
@@ -1825,7 +1836,16 @@ class ChatBinding {
     const Status st = deliverReply(in, out);
     if (in.statusText && out.statusSent && !before && heldStatus_.empty())   // sent: deliverTurn had its turn
       recordSent(in.turn->chatId, in.statusKept ? *in.statusKept : lastPart_, in.statusOutside);   // it goes last: that part
+    if (in.text && out.sent && !withheld_) replyOut_ = shown_.empty() ? in.text : &shown_;   // as it left
+    if (!in.more) tellReply();   // the turn's last delivery
     return st;
+  }
+  // Lane E2-LAT2: ChatBindingDeps::replied, once a turn, when some of its reply went out (a turn's only: a resumed
+  // one's reply is filed by the device's resumed hook).
+  void tellReply() {
+    if (!replyOut_ || replyTold_ || !busy_) return;
+    replyTold_ = true;
+    if (d_.replied) d_.replied(cfg_.chatId, *replyOut_, replyRow_);
   }
   Status deliverReply(const DeliverInput& in, DeliverOutcome& out) {
     DeliverInput go = in;
@@ -1862,6 +1882,9 @@ class ChatBinding {
   uint32_t sent_ = 0, refused_ = 0;
   std::string shown_;           // the reply as it left (E2-FIX14)
   bool withheld_ = false;       // the outbound screen withheld it
+  const std::string* replyOut_ = nullptr;   // the running turn's reply once some of it went out (E2-LAT2: tellReply)
+  bool replyTold_ = false;
+  uint64_t replyRow_ = 0;       // its message's row in the chat's history
   bool probeTurn_ = false;      // this turn is the park's re-check (E2-REP1)
   bool startTold_ = false;      // this stand-in turn carries the episode's notice (E2-PARK1 R13)
   std::string heldStatus_;      // its status line, sent once its answer is known (E2-REP1)

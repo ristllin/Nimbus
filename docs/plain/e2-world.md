@@ -22,7 +22,8 @@ What the assistant is told each turn, and where the rest comes from when it need
 
 ## Checks around a reply
 
-A reply that says an action happened when it did not is caught by the truth check: a failed write
-gets its receipt, and on a head the probe can read the reply is held and corrected first. A refused
+A reply that says an action happened when it did not is caught by the truth check: the reply goes out
+at once, is then checked, and a second message follows when the check finds something (a write that
+failed, or nothing saved this turn). A refused
 router model answers on the last model that worked, then on the router's default, and the owner is
 told.

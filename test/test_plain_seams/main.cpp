@@ -132,9 +132,9 @@ static void test_engine_before_boot_sends_nothing() {
 
 // ---- the hooks registry ------------------------------------------------------------
 
-static void test_hooks_declares_the_six_seams() {
-  const char* want[] = {"beforeDispatch", "afterResult", "beforeDeliver", "afterDeliver", "idleStep", "bootResume"};
-  TEST_ASSERT_EQUAL(6, (int)plain::kSeamCount);
+static void test_hooks_declares_the_seven_seams() {
+  const char* want[] = {"beforeDispatch", "afterResult", "beforeDeliver", "afterDeliver", "idleStep", "bootResume", "afterReply"};
+  TEST_ASSERT_EQUAL(7, (int)plain::kSeamCount);
   for (size_t i = 0; i < plain::kSeamCount; ++i) TEST_ASSERT_EQUAL_STRING(want[i], plain::seamName(plain::kAllSeams[i]));
 }
 
@@ -152,6 +152,9 @@ static void test_registration_rules() {
   // The Observer slot never decides: refused on the deciding seams, allowed elsewhere.
   TEST_ASSERT_TRUE(h.beforeDispatch(plain::HookSlot::Observer, run).err == tx::Err::InvalidArgument);
   TEST_ASSERT_TRUE(h.beforeDeliver(plain::HookSlot::Observer, [](const plain::DeliverCtx&) {
+                     return plain::DeliverDecision{};
+                   }).err == tx::Err::InvalidArgument);
+  TEST_ASSERT_TRUE(h.afterReply(plain::HookSlot::Observer, [](const plain::DeliverCtx&) {
                      return plain::DeliverDecision{};
                    }).err == tx::Err::InvalidArgument);
   TEST_ASSERT_TRUE(h.idleStep(plain::HookSlot::Observer, [](const plain::IdleCtx&) { return plain::IdleOutcome{}; }).err ==
@@ -344,7 +347,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_stub_answers_not_implemented);
   RUN_TEST(test_engine_before_boot_sends_nothing);
-  RUN_TEST(test_hooks_declares_the_six_seams);
+  RUN_TEST(test_hooks_declares_the_seven_seams);
   RUN_TEST(test_registration_rules);
   RUN_TEST(test_dispatch_runs_in_slot_order);
   RUN_TEST(test_deliver_holds_at_most_once);

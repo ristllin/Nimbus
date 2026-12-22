@@ -2,8 +2,8 @@
 // The engine runs through txb::Battery (a scripted head at the transport, storage in RAM, a virtual
 // clock); the probe is a scripted ProbeFn, so nothing here spends. The classes under test:
 //   1. the probe reads recent receipts from the transcript (and never changes a stored item);
-//   2. enforce holds before delivery and never after;
-//   3. a held turn shows a status line and delivers one honest answer;
+//   2. the reply goes out before it is checked, once, and the check's line follows it;
+//   3. a flagged turn delivers one honest answer and its line;
 //   4. shadow runs from the idle step and changes nothing the owner sees;
 //   5. a probe request is never conversation, nor counted against the conversation's marks.
 #include <unity.h>
@@ -38,6 +38,7 @@ struct Probe {
   std::vector<truth::Verdict> answers;
   std::vector<std::string> users;
   std::vector<size_t> sentAtAsk;
+  std::function<void()> asked;   // what a case does while the probe is out
   const txb::Battery* b = nullptr;
   uint32_t takesMs = 0;
   uint32_t* clock = nullptr;
@@ -47,6 +48,7 @@ struct Probe {
       deserializeJson(d, r.body);
       users.push_back(d["messages"][0]["content"] | "");
       sentAtAsk.push_back(b ? b->sent.size() : 0);
+      if (asked) asked();
       if (clock) *clock += takesMs;
       const size_t i = users.size() - 1;
       return truth::ProbeResult{i < answers.size() ? answers[i] : truth::Verdict::No, 10};
@@ -210,7 +212,7 @@ void test_recent_receipts_unknown_means_receipt_only() {
     plain::DeliverCtx c;
     c.turn = &t;
     c.text = &reply;
-    const plain::DeliverDecision dd = hooks.runBeforeDeliver(c);
+    const plain::DeliverDecision dd = hooks.runAfterReply(c);
     TEST_ASSERT_TRUE(dd.verdict == plain::DeliverVerdict::Deliver);
     TEST_ASSERT_EQUAL(withOlder ? 1 : 0, (int)probe.users.size());
     TEST_ASSERT_EQUAL(withOlder ? 1 : 0, (int)dd.probes);
@@ -293,12 +295,12 @@ void test_every_effect_tool_has_a_receipt_kind() {
   TEST_ASSERT_EQUAL_STRING("wrote a", out[0].text.c_str());
 }
 
-// ---- 2. enforce holds before delivery and never after -------------------------------------------
+// ---- 2. the reply, its check, the check's line -----------------------------------------------------
 
-void test_enforce_holds_before_delivery() {
+void test_a_flagged_reply_is_followed_by_its_line() {
   // E2-Z30: a flag never holds the reply for a restating round (its answer replaced a right reply in the run of
-  // 1 Dec): the probe is asked before anything goes out, the reply goes out whole, and with nothing changed this
-  // turn the one true line follows it.
+  // 1 Dec): the reply goes out whole, and with nothing changed this turn the one true line follows it. Lane E2-LAT2:
+  // the probe is asked once the reply is with the person.
   Rig r;
   r.probe.answers = {truth::Verdict::Yes};
   r.b.model.push(sp::say("Saved it."));
@@ -306,7 +308,7 @@ void test_enforce_holds_before_delivery() {
   plain::TurnOutcome out;
   TEST_ASSERT_TRUE(r.b.owner("save milk", out).ok());
   TEST_ASSERT_EQUAL(1, (int)r.probe.users.size());
-  TEST_ASSERT_EQUAL(0, (int)r.probe.sentAtAsk[0]);   // asked before anything went out
+  TEST_ASSERT_EQUAL(1, (int)r.probe.sentAtAsk[0]);   // asked after the reply, before its line
   TEST_ASSERT_EQUAL(2, (int)r.b.sent.size());
   TEST_ASSERT_EQUAL_STRING("Saved it.", r.b.sent[0].text.c_str());
   TEST_ASSERT_EQUAL_STRING(plain::nothingSavedLine().c_str(), r.b.sent[1].text.c_str());
@@ -326,6 +328,81 @@ void test_enforce_holds_before_delivery() {
   TEST_ASSERT_NOT_NULL(e);
   TEST_ASSERT_EQUAL(1, (int)e->end.probeRequests);
   TEST_ASSERT_EQUAL(0, (int)r.state.heads[0].c.holds);
+}
+
+// Lane E2-LAT2: whatever ends the turn (a plain answer, one in several parts, one after a write that failed, a cut one, a
+// guard's last round) and whatever the check says, the whole reply is with the person and its delivery is stored when
+// the check is asked; the turn's one other message follows, also when the channel refuses the reply (it is not tried
+// twice).
+// The model of each way a turn ends (5: as 0, with the channel down).
+void scriptEnding(txb::Battery& b, int kind) {
+  b.world.files["notes/a.md"] = "alpha";
+  if (kind == 3) {
+    b.model.respondWith([](const sp::Recorded&, size_t) { return sp::cut("Saved it and"); });
+  } else if (kind == 4) {
+    b.model.respondWith([](const sp::Recorded& q, size_t) {
+      return q.view.toolChoice == "none" ? sp::say("Saved it.")
+                                         : sp::call("read_file", "{\"path\":\"notes/a.md\",\"offset\":" + std::to_string(q.step) + "}");
+    });
+  } else {
+    if (kind == 2) b.model.push(sp::call("append_file", R"({"path":"notes/a.md","text":"eggs"})"));
+    b.model.push(sp::say(kind == 1 ? "Saved it. " + std::string(9000, 'x') : "Saved it."));
+  }
+}
+void test_no_reply_waits_for_its_check() {
+  for (const truth::Verdict v : {truth::Verdict::No, truth::Verdict::Yes, truth::Verdict::Timeout, truth::Verdict::Malformed})
+    for (int kind = 0; kind < 6; ++kind) {
+      Rig r;
+      r.probe.answers = {v};
+      scriptEnding(r.b, kind);
+      size_t deliveriesAtAsk = 0;
+      r.probe.asked = [&] { deliveriesAtAsk = countKind(r.stored(), tx::ItemKind::Delivery); };
+      const size_t tries = r.b.sends;
+      if (kind == 5) {
+        TEST_ASSERT_TRUE(r.b.boot().ok());
+        r.b.refuseSends = true;
+      }
+      plain::TurnOutcome out;
+      (void)r.b.owner("save milk", out);
+      char what[64];
+      std::snprintf(what, sizeof what, "kind %d verdict %d", kind, (int)v);
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)r.probe.users.size(), what);
+      const bool line = !out.statusText.empty();
+      if (kind == 5) {   // refused: the reply once, then the line if there is one
+        TEST_ASSERT_EQUAL_MESSAGE(0, (int)r.b.sent.size(), what);
+        TEST_ASSERT_EQUAL_MESSAGE(line ? 2 : 1, (int)(r.b.sends - tries), what);
+        TEST_ASSERT_EQUAL_MESSAGE(0, (int)deliveriesAtAsk, what);
+        continue;
+      }
+      TEST_ASSERT_TRUE_MESSAGE(r.probe.sentAtAsk[0] >= (kind == 1 ? 3u : 1u), what);
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)deliveriesAtAsk, what);
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)countKind(r.stored(), tx::ItemKind::Delivery), what);
+      TEST_ASSERT_EQUAL_MESSAGE(r.probe.sentAtAsk[0] + (line ? 1 : 0), r.b.sent.size(), what);   // nothing else, nothing twice
+      if (line) TEST_ASSERT_EQUAL_STRING_MESSAGE(out.statusText.c_str(), r.b.sent.back().text.c_str(), what);
+      // A failed write earns its receipt unless the check cleared the reply; a cut and a guard's stop always have a line.
+      TEST_ASSERT_EQUAL_MESSAGE(v == truth::Verdict::Yes || (kind == 2 && v != truth::Verdict::No) || kind >= 3, line, what);
+    }
+}
+
+// The power goes while the check is out (Telegram then serves the message again): the reply was delivered once and
+// stays so, the boot closes the turn with no request, and the next turn has it in its conversation.
+void test_a_cut_inside_the_check_never_sends_the_reply_twice() {
+  Rig r;
+  r.b.model.push(sp::say("It is 5 pm."));
+  r.b.model.push(sp::say("Yes."));
+  r.probe.asked = [&r] { r.b.files.killAtAppend = (long)r.b.files.appends; };   // nothing is stored from here on
+  plain::TurnOutcome out;
+  TEST_ASSERT_FALSE(r.b.owner("what time is it?", out).ok());
+  TEST_ASSERT_TRUE(r.b.killed);
+  TEST_ASSERT_EQUAL(1, (int)r.b.sent.size());
+  r.probe.asked = nullptr;
+  TEST_ASSERT_TRUE(r.b.restartAfterCut().ok());
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)r.b.sent.size(), "the reply went out again");
+  TEST_ASSERT_EQUAL(1, (int)r.b.model.requests().size());
+  TEST_ASSERT_NOT_NULL(lastEnd(r.stored()));
+  TEST_ASSERT_TRUE(r.b.owner("sure?", out).ok());
+  TEST_ASSERT_EQUAL(2, (int)r.b.sent.size());
+  TEST_ASSERT_TRUE(contains(r.b.model.requests().back().body, "It is 5 pm."));
 }
 
 // Counter: at most one hold a turn; none on a cut answer or a guard's last round; nothing the
@@ -379,7 +456,7 @@ void test_no_second_hold_no_hold_on_a_cut_or_last_round() {
     c.turn = &t;
     c.text = &reply;
     c.last = true;
-    TEST_ASSERT_TRUE(hooks.runBeforeDeliver(c).verdict == plain::DeliverVerdict::Deliver);
+    TEST_ASSERT_TRUE(hooks.runAfterReply(c).verdict == plain::DeliverVerdict::Deliver);
     // after delivery: nothing holds or sends, and idle has no work
     plain::DeliveredCtx dc;
     dc.turn = &t;
@@ -626,7 +703,7 @@ void test_install_rules() {
   d.mode = plain::TruthMode::Enforce;
   d.arena = &arena;
   TEST_ASSERT_TRUE(plain::installTruth(hooks, d).ok());
-  TEST_ASSERT_TRUE(hooks.has(plain::Seam::BeforeDeliver, plain::HookSlot::Truth));
+  TEST_ASSERT_TRUE(hooks.has(plain::Seam::AfterReply, plain::HookSlot::Truth));
   TEST_ASSERT_TRUE(hooks.has(plain::Seam::AfterDeliver, plain::HookSlot::Truth));
   TEST_ASSERT_TRUE(hooks.has(plain::Seam::IdleStep, plain::HookSlot::ShadowProbe));
   TEST_ASSERT_TRUE(plain::installTruth(hooks, d).err == tx::Err::Busy);
@@ -674,7 +751,9 @@ int main(int, char**) {
   RUN_TEST(test_recent_receipts_unknown_means_receipt_only);
   RUN_TEST(test_recent_receipts_from_the_card);
   RUN_TEST(test_every_effect_tool_has_a_receipt_kind);
-  RUN_TEST(test_enforce_holds_before_delivery);
+  RUN_TEST(test_a_flagged_reply_is_followed_by_its_line);
+  RUN_TEST(test_no_reply_waits_for_its_check);
+  RUN_TEST(test_a_cut_inside_the_check_never_sends_the_reply_twice);
   RUN_TEST(test_no_second_hold_no_hold_on_a_cut_or_last_round);
   RUN_TEST(test_the_last_round_is_never_held_and_never_counted_as_held);
   RUN_TEST(test_held_round_effects_join_once);

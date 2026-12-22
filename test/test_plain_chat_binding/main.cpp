@@ -92,6 +92,7 @@
 #include "nimbus/harness/plain/agents.h"      // briefContext (E2-NTC1 review)
 #include "nimbus/harness/plain/rails.h"       // itemOutside (E2-NTC1)
 #include "nimbus/orch/episodic.h"
+#include "nimbus/harness/web_chat.h"   // E2-LAT2: the page that waits for a web turn's reply
 
 namespace plain = agent::plain;
 namespace sp = harness_test::scripted;
@@ -5945,6 +5946,86 @@ static void test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed() {
   }
 }
 
+// Lane E2-LAT2: a web turn as the device wires it (the channel feeds the page's book, ChatBindingDeps::replied hands
+// the reply over, handleMessage's end closes the turn). While the reply's check is out the page already has the whole
+// reply, its history row is written, and the turn's cost is not filed; the check's line comes after, told once the
+// turn is over. With no check asked (another provider's head) a limit's line stays in the same answer, as before. A
+// turn with no reply hands nothing over and still ends the page's wait.
+static void test_lat2_the_web_page_has_the_reply_while_the_turn_goes_on() {
+  struct Case { const char* what; bool probe; bool answer; bool flag; };
+  for (const Case& k : {Case{"a flagged reply", true, true, true}, Case{"a clean reply", true, true, false},
+                        Case{"no check on this head", false, true, false}, Case{"no reply", true, false, false}}) {
+    Device dev;
+    agent::WebChatBook book(7);
+    std::vector<std::string> log;   // what happened, in order
+    const auto page = [&](const std::string& id) { return book.view(id, 0); };
+    std::string id;
+    dev.moreDeps = [&](plain::ChatBindingDeps& d) {
+      d.sendPart = [&](const std::string&, const std::string& part) {
+        book.deliver(part);
+        return true;
+      };
+      d.replied = [&](const std::string& chat, const std::string& text, uint64_t) {
+        log.push_back("replied " + chat + " " + text);
+        book.answered();
+      };
+      d.truthProbe = [&](const nimbus::orch::truth::ProbeRequest&) {
+        log.push_back(page(id).state == agent::WebChatBook::State::Answered ? "check, page has: " + page(id).reply : "check, page waits");
+        return nimbus::orch::truth::ProbeResult{k.flag ? nimbus::orch::truth::Verdict::Yes : nimbus::orch::truth::Verdict::No, 10};
+      };
+      if (!k.probe) d.truthProbe = nullptr;   // what the device's plainProbe gives for a head with no probe wire
+      const auto usage = d.usage;
+      d.usage = [&log, usage](const plain::TurnOutcome& o) {
+        log.push_back("cost filed");
+        if (usage) usage(o);
+      };
+    };
+    TEST_ASSERT_TRUE_MESSAGE(dev.boot().ok(), k.what);
+    if (k.answer) dev.model.push(sp::say("Noted."));
+    else dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::httpError(400); });
+    id = book.open("remember milk", 0);
+    TEST_ASSERT_EQUAL(1, book.begin("remember milk"));
+    const uint32_t async = book.asyncSeq();
+    (void)dev.say("remember milk");
+    book.end();
+    std::string all;
+    for (const std::string& l : log) all += l + "\n";
+    const std::string want = std::string(k.answer ? "replied 1001 Noted.\n" : "") + (k.answer && k.probe ? "check, page has: Noted.\n" : "") + "cost filed\n";
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(want.c_str(), all.c_str(), k.what);
+    TEST_ASSERT_TRUE_MESSAGE(page(id).state == agent::WebChatBook::State::Answered, k.what);
+    if (k.answer) TEST_ASSERT_EQUAL_STRING_MESSAGE("Noted.", page(id).reply.c_str(), k.what);   // the check's line is not in it
+    else TEST_ASSERT_FALSE_MESSAGE(page(id).reply.empty(), k.what);   // the plain line for why
+    TEST_ASSERT_EQUAL_MESSAGE(async + (k.answer ? 1 : 0), book.asyncSeq(), k.what);
+    TEST_ASSERT_EQUAL_MESSAGE(k.flag ? 1 : 0, (int)dev.recorded.size() - (k.answer ? 0 : 1), k.what);   // the line's own row
+    TEST_ASSERT_EQUAL_MESSAGE(k.answer, dev.binding->replyTold(), k.what);
+  }
+}
+
+// ... and a second turn on the same binding tells its own reply (the flag is a turn's), a withheld reply is told to
+// nobody.
+static void test_lat2_the_reply_is_told_once_a_turn() {
+  Device dev;
+  std::vector<std::string> told;
+  bool screen = true;
+  dev.moreDeps = [&](plain::ChatBindingDeps& d) {
+    d.replied = [&](const std::string&, const std::string& text, uint64_t) { told.push_back(text); };
+    d.replyFilter = [](const std::string&, const std::string& t) { return t + "!"; };
+    d.replyScreen = [&](const std::string&, const std::string&) { return screen; };
+  };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  for (const char* a : {"One", "Two"}) {
+    dev.model.push(sp::say(a));
+    TEST_ASSERT_TRUE(dev.say("hi").ok());
+  }
+  screen = false;
+  dev.model.push(sp::say("Three"));
+  (void)dev.say("hi");
+  TEST_ASSERT_EQUAL(2, (int)told.size());
+  TEST_ASSERT_EQUAL_STRING("One!", told[0].c_str());   // as it left
+  TEST_ASSERT_EQUAL_STRING("Two!", told[1].c_str());
+  TEST_ASSERT_FALSE(dev.binding->replyTold());
+}
+
 // E2-Z34 item 1 (board-11 A1, the fault inside the boot's first ~20 s, before the numbers were read): the first
 // message is never refused because the card does not answer. Its turn runs under a stand-in conversation (the
 // chat's bare key), held in memory; when the card answers the number is read and the held turn is stored in the
@@ -6318,6 +6399,8 @@ static void runTruthLineTests() {
   RUN_TEST(test_z30_a_flagged_true_claim_goes_out_as_written);
   RUN_TEST(test_z30_a_flagged_claim_with_nothing_changed_keeps_the_reply_and_adds_the_truth);
   RUN_TEST(test_z36_3_a_partly_backed_claim_gets_the_line_of_what_landed);
+  RUN_TEST(test_lat2_the_web_page_has_the_reply_while_the_turn_goes_on);
+  RUN_TEST(test_lat2_the_reply_is_told_once_a_turn);
   RUN_TEST(test_z43_2_the_line_counts_what_it_does_not_show_and_marks_a_cut);
   RUN_TEST(test_z43_3_a_send_is_not_called_saved);
   RUN_TEST(test_z43_4_a_capped_flagged_turn_shows_the_limit_line_and_the_note);

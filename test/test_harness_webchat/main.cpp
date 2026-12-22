@@ -670,12 +670,50 @@ static void test_legacy_watch_and_turn_paths() {
   TEST_ASSERT_EQUAL_STRING("{}", agent::chatGetJson(bareWatch, bare).c_str());
 }
 
+// Lane E2-LAT2: the reply is handed to the waiting page when it is whole, not when its turn is over (2.4 s later on a
+// board): the POST's poll answers with it at once, what the same turn still delivers (the reply check's line) is
+// announced once the turn ended, when its row is in the history, and a turn whose reply never came still ends.
+static void test_a_reply_is_there_before_its_turn_ends() {
+  WebChatBook b(7);
+  const std::string one = post(b, "save milk"), two = post(b, "and eggs");
+  TEST_ASSERT_EQUAL(1, b.begin("save milk"));
+  b.answered();   // nothing delivered yet: nothing to hand over
+  TEST_ASSERT_TRUE(getTurn(b, one)["pending"].as<bool>());
+  b.deliver("Saved.");
+  TEST_ASSERT_TRUE(getTurn(b, one)["pending"].as<bool>());
+  b.answered();
+  JsonDocument d = getTurn(b, one);
+  TEST_ASSERT_TRUE(d["done"].as<bool>());
+  TEST_ASSERT_EQUAL_STRING("Saved.", d["reply"]);
+  TEST_ASSERT_TRUE(getTurn(b, two)["pending"].as<bool>());
+  const uint32_t async = b.asyncSeq();
+  b.deliver("Heads-up: nothing was saved this turn.");
+  b.answered();   // the turn's last delivery says so again: the reply stays as it was handed over
+  TEST_ASSERT_EQUAL_STRING("Saved.", getTurn(b, one)["reply"]);
+  TEST_ASSERT_EQUAL_UINT32(async, b.asyncSeq());   // its row may not be written yet
+  b.end();
+  TEST_ASSERT_EQUAL_UINT32(async + 1, b.asyncSeq());   // once: the page reads the history again
+  TEST_ASSERT_EQUAL_STRING("Saved.", getTurn(b, one)["reply"]);
+  // The next turn starts clean, and one with no reply ends its page's wait at its end.
+  TEST_ASSERT_EQUAL(1, b.begin("and eggs"));
+  b.answered();
+  TEST_ASSERT_TRUE(getTurn(b, two)["pending"].as<bool>());
+  b.end();
+  TEST_ASSERT_TRUE(getTurn(b, two)["done"].as<bool>());
+  TEST_ASSERT_EQUAL_STRING("", getTurn(b, two)["reply"]);
+  TEST_ASSERT_EQUAL_UINT32(async + 1, b.asyncSeq());
+  // Outside a booked turn (a routine, a kept message) it does nothing.
+  b.answered();
+  TEST_ASSERT_EQUAL_UINT32(async + 1, b.asyncSeq());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_delivery_between_two_turns_is_not_the_second_turns_reply);
   RUN_TEST(test_a_refused_post_says_why_in_each_of_the_three_states);
   RUN_TEST(test_a_message_for_a_task_gone_for_good_is_refused_before_booking);
   RUN_TEST(test_failover_notice_rides_its_own_turn);
+  RUN_TEST(test_a_reply_is_there_before_its_turn_ends);
   RUN_TEST(test_spawn_acks_after_the_turn_are_async);
   RUN_TEST(test_spawn_only_turn_is_done_with_no_reply);
   RUN_TEST(test_batched_posts_share_one_turn);

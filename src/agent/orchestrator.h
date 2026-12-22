@@ -70,11 +70,16 @@ using SpeakSink = nimbus::orch::SpeakOutcome (*)(const String& chatId, const Str
 // (actions log as no-ops when unset - the pre-P5 behavior).
 using DeviceSink = void (*)(const nimbus::orch::ValidatedAction& a);
 
+// The running turn's whole reply to `chatId` was handed over (engine 2, lane E2-LAT2): the turn itself goes on (the
+// reply's check, its files). Called on the turn task, after the reply's history row was written. Nullable.
+using RepliedSink = void (*)(const String& chatId);
+
 struct Sinks {
   EventSink  event  = nullptr;  // -> attn::Router (required for ring/panel feedback)
   SendSink   send   = nullptr;  // -> telegram::send (required to answer the owner)
   SpeakSink  speak  = nullptr;  // -> audio TTS (optional; bench-broken here)
   DeviceSink device = nullptr;  // -> ring/power executor (led/lights/reboot)
+  RepliedSink replied = nullptr;   // -> the web chat's waiting page
 };
 
 // How long a FAILED sub-agent's red arc holds on the ring before it is reaped

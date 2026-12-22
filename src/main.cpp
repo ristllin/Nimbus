@@ -949,6 +949,7 @@ namespace agent::orchestrator {
 bool answeringKept();
 }
 #endif
+static String s_voiceTurnText;   // what the running voice turn showed so far (tg_poll only)
 static bool orchSendSink(const String& chatId, const String& text) {
 #ifdef NIMBUS_NOTIFIER_DEBUG
   // Mirror every orchestrator reply to serial so a `TURN` test (no Telegram) can
@@ -968,8 +969,11 @@ static bool orchSendSink(const String& chatId, const String& text) {
   // Telegram. Runs on the poll task, so hand it to the main loop via a flag (the
   // panel is main-loop-owned) under the config lock.
   if (chatId == "voice") {
+    // A second message of the same turn (the reply's check found something) joins the reply on the panel, it does not
+    // replace it (lane E2-LAT2: it now comes a second or two after the reply).
+    s_voiceTurnText = s_voiceTurnText.length() ? s_voiceTurnText + "\n\n" + text : text;
     net::ConfigLockGuard lk;
-    g_voiceReply = text;
+    g_voiceReply = s_voiceTurnText;
     g_voiceReplyPending = true;
     return true;
   }
@@ -1138,6 +1142,13 @@ static void answerIfPaused(const String& chatId, bool answered) {
                chatId.c_str(), queued ? "queued" : "reply queue full");
 }
 
+// Lane E2-LAT2: a web turn's reply is there: the page that waits for it gets it now, not when the turn is over.
+static void orchReplied(const String& chatId) {
+  if (chatId != "web") return;
+  std::lock_guard<std::mutex> lk(g_webChatMx);
+  g_webChat.answered();
+}
+
 // Incoming Telegram message -> one orchestrator turn (runs on the poll task, with
 // the Telegram TLS socket already closed by the client).
 static void orchOnMessage(const String& from, const String& chatId,
@@ -1146,6 +1157,7 @@ static void orchOnMessage(const String& from, const String& chatId,
   // of its handleMessage - the turn runs synchronously on this task, so every
   // delivery to chat "web" in between is this turn's and nothing else's.
   const bool web = chatId == "web";
+  s_voiceTurnText = String();
   if (web || chatId == "voice" || chatId == "serial") g_localTurns.served();   // handed on: no longer waiting
   if (web) {
     std::lock_guard<std::mutex> lk(g_webChatMx);
@@ -2955,6 +2967,7 @@ static void orchestratorBegin() {
   sinks.send   = orchSendSink;    // -> Telegram
   sinks.speak  = orchSpeakSink;   // tts action -> Telegram audio (device-speaker tool: P6)
   sinks.device = orchDeviceSink;  // -> led/lights/reboot executor (main loop applies)
+  sinks.replied = orchReplied;    // -> the web chat's waiting page
   ORCH_MARK("orch: begin");
   agent::orchestrator::begin(&g_fabric, sinks);
   prefsFirstBootSeed();

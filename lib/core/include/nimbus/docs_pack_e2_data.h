@@ -233,8 +233,9 @@ keeps no scratchpad.)NIMBUSDOC"},
   the model; a move away from a paused head needs the owner's word.
 - History: `search` and `view`; documentation: `docs.read`.)NIMBUSDOC"},
   {"e2-world#checks-around-a-reply", "Checks around a reply",
-   R"NIMBUSDOC(A reply that says an action happened when it did not is caught by the truth check: a failed write
-gets its receipt, and on a head the probe can read the reply is held and corrected first. A refused
+   R"NIMBUSDOC(A reply that says an action happened when it did not is caught by the truth check: the reply goes out
+at once, is then checked, and a second message follows when the check finds something (a write that
+failed, or nothing saved this turn). A refused
 router model answers on the last model that worked, then on the router's default, and the owner is
 told.)NIMBUSDOC"},
   // ---- guides ----

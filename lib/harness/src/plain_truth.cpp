@@ -199,13 +199,12 @@ class Binding {
  public:
   explicit Binding(const TruthDeps& d) : d_(d), state_(d.state ? d.state : &own_) {}
 
-  DeliverDecision beforeDeliver(const DeliverCtx& c) {
+  DeliverDecision afterReply(const DeliverCtx& c) {
     DeliverDecision out;
     if (!c.turn || !c.text) return out;
     const uint32_t sent = probes_;   // every probe this binding sent: the difference is this reply's
     try {
-      if (c.held && open_ && turn_ == c.turn->turn) heldRound(*c.turn, *c.text, out);
-      else firstAnswer(*c.turn, *c.text, out);
+      firstAnswer(*c.turn, *c.text, out);
     } catch (const std::bad_alloc&) {   // a refused allocation skips the check: the reply goes out as it is
       out = DeliverDecision{};
     }
@@ -226,7 +225,7 @@ class Binding {
 
   void afterDeliver(const DeliveredCtx& c) {
     if (!open_ || !c.turn || c.turn->turn != turn_) return;
-    if (!finished_) close(c.text ? *c.text : std::string(), false);   // a held round that failed
+    if (!finished_) close(c.text ? *c.text : std::string(), false);   // a refused allocation cut the check short
     end();
   }
 
@@ -249,6 +248,7 @@ class Binding {
     if (!d_.probe) return nullptr;
     return [this](const truth::ProbeRequest& r) {
       ++probes_;
+      if (d_.asking) d_.asking(d_.askingCtx);
       return d_.probe(r);
     };
   }
@@ -260,14 +260,6 @@ class Binding {
     open(turn);
     (void)check_.atFinal(reply, /*canHold=*/false);
     close(reply, true, &out);
-  }
-
-  // The held round answered (or, from the engine's failure path, the held reply itself goes out:
-  // then the round gave nothing).
-  void heldRound(const TurnCtx& turn, const std::string& reply, DeliverDecision& out) {
-    noteNew(turn);   // what the held round itself did
-    check_.taint(turn.tainted);
-    close(reply, !reply.empty() && reply != heldReply_, &out);
   }
 
   // Counters holds uint32_t fields only (orch_truth.cpp asserts it): added field by field.
@@ -287,7 +279,6 @@ class Binding {
     finished_ = false;
     report_ = TruthReport{};
     report_.turn = turn.turn;
-    heldReply_.clear();
     HeadEndpoint e;
     e.host = turn.host;
     host_ = providerSlugOf(turn, e);
@@ -303,9 +294,7 @@ class Binding {
     t.owner = read.owner;
     t.nowEpoch = nowEpoch_ = d_.now ? d_.now() : (int64_t)turn.startedAt;
     t.utcOffsetSec = read.tzMinutes * 60;
-    noted_ = 0;
     landed_.clear();
-    for (const Receipt& r : read.receipts) noted_ += r.turn == turn.turn;
     for (const Receipt& r : read.receipts) {
       if (r.turn != turn.turn) continue;
       t.now.push_back(effect(r));
@@ -337,18 +326,6 @@ class Binding {
     e.kind = receiptKind(r.tool, reached);
     e.target = r.target;   // E2-Z23 (G35): a failed write stands until the same target lands
     return e;
-  }
-
-  // The effects the held round added since the check opened.
-  void noteNew(const TurnCtx& turn) {
-    TurnRead read;
-    readArena(*d_.arena, turn.turn, read);
-    size_t seen = 0;
-    for (const Receipt& r : read.receipts) {
-      if (r.turn != turn.turn || seen++ < noted_) continue;
-      check_.note(effect(r));
-    }
-    noted_ = std::max(noted_, seen);
   }
 
   // The chat's newest successful receipts before this turn, oldest first; true when they are its
@@ -476,12 +453,11 @@ class Binding {
   truth::State* state_;
   truth::TurnCheck check_;
   TruthReport report_;
-  std::string host_, key_, heldReply_;
+  std::string host_, key_;
   truth::Counters turnCounters_;   // this turn's counts, added to the head's at the end (no pointer kept)
   Truth start_ = Truth::ReceiptOnly;
   uint32_t turn_ = 0, probes_ = 0;
   int64_t nowEpoch_ = 0;
-  size_t noted_ = 0;
   bool open_ = false, finished_ = false, opened_ = false;
   uint64_t seenFrom_ = 0;            // the first result of this boot (an earlier one's mark is not known)
   std::vector<uint64_t> account_;    // the results of turn accountTurn_ that state the owner's account
@@ -503,11 +479,11 @@ class Binding {
 Status installTruth(PlainHooks& hooks, const TruthDeps& deps) {
   if (deps.mode == TruthMode::Off) return Status::success();
   if (!deps.arena) return Status::fail(Err::InvalidArgument, "plain::installTruth");
-  if (hooks.has(Seam::BeforeDeliver, HookSlot::Truth) || hooks.has(Seam::AfterDeliver, HookSlot::Truth) ||
+  if (hooks.has(Seam::AfterReply, HookSlot::Truth) || hooks.has(Seam::AfterDeliver, HookSlot::Truth) ||
       hooks.has(Seam::AfterResult, HookSlot::Truth) || hooks.has(Seam::IdleStep, HookSlot::ShadowProbe))
     return Status::fail(Err::Busy, "plain::installTruth");
   std::shared_ptr<Binding> b = std::make_shared<Binding>(deps);
-  Status st = hooks.beforeDeliver(HookSlot::Truth, [b](const DeliverCtx& c) { return b->beforeDeliver(c); });
+  Status st = hooks.afterReply(HookSlot::Truth, [b](const DeliverCtx& c) { return b->afterReply(c); });
   if (st.ok()) st = hooks.afterResult(HookSlot::Truth, [b](const ResultCtx& c) { b->afterResult(c); });
   if (st.ok()) st = hooks.afterDeliver(HookSlot::Truth, [b](const DeliveredCtx& c) { b->afterDeliver(c); });
   if (st.ok()) st = hooks.idleStep(HookSlot::ShadowProbe, [b](const IdleCtx& c) { return b->idle(c); });

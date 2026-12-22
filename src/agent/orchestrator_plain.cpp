@@ -1100,6 +1100,23 @@ plain::OwnerSink::Recheck heldRecheck(const std::string& note, std::string& text
 
 std::string s_cumuloLastGood;   // G30: the router's last selector that answered (tg_poll; engine 1's g_cumuloLastGood)
 
+String turnTags(uint64_t row);   // below
+
+// The answer's row in the chat's history, as it left (after the owner's output rules, E2-FIX14), and G41's reply cue:
+// once per turn.
+void fileReply(const String& chatId, const String& text, uint64_t m) {
+  memory::captureMessage(chatId.c_str(), "assistant", nimbus::orch::MsgKind::Message, text, "", turnTags(m));
+  ::sfx::fire(nimbus::sfx::Ev::ReplySent);
+}
+
+// Lane E2-LAT2 (ChatBindingDeps::replied): the running turn's reply is with the person. Its row goes first, so a page
+// that asks for the history the moment it has the reply finds it there.
+void replyHandedOver(const std::string& chat, const std::string& text, uint64_t m) {
+  const String chatId(chat.c_str());
+  if (!text.empty()) fileReply(chatId, String(text.c_str()), m);
+  if (g_sinks.replied) g_sinks.replied(chatId);
+}
+
 void parityDeps(plain::ChatBindingDeps& d, const std::string& provider) {
   d.heldRecheck = heldRecheck;      // E2-Z17 G102: a long-held routine note's staleness check
   d.principalFor = chatPrincipal;   // G60: the member's quota as the Members page has it now
@@ -1116,6 +1133,7 @@ void parityDeps(plain::ChatBindingDeps& d, const std::string& provider) {
   d.truthProbe = truthdev::plainProbe(provider);
   d.truthState = truthdev::plainState();
   d.truthSave = truthdev::savePlainState;
+  d.replied = replyHandedOver;   // E2-LAT2: its history row and the web page, now and not at the turn's end
   d.directive = [] { return std::string(store::sysPrompt().c_str()); };   // G05: "" is the shipped default
   d.e2Settings = [] { return store::e2Settings(); };   // G12: the person's turn ceiling and compaction
   // G04: the owner's open questions on his turns (the binding asks only then), and the raise-once check
@@ -1836,19 +1854,16 @@ void turnBegins(const String& chatId, const plain::ChatMessage& msg) {
   if (plain::turnStartCue(msg.trigger, chatId.c_str())) ::sfx::fire(nimbus::sfx::Ev::TurnStart);   // G41: "Roger that."
 }
 
-// After a turn: its rows in the chat's history (G57: the summary row first, the chip and the Turn anatomy
-// button; then the answer, E2-FIX14, or its line, E2-FIX11) and G41's reply cue, once per turn.
+// After a turn: its summary row in the chat's history (G57: the chip and the Turn anatomy button).
 void turnRows(const plain::ChatBinding& b, const String& chatId, const plain::ChatMessage& msg,
               const plain::TurnOutcome& out, const plain::Status& st) {
   if (msg.m)
     memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Log,
                            String(plain::surface::turnEndRow(out, b.config().provider, b.config().model, st.ok()).c_str()), "",
                            String(plain::surface::turnEndTags(msg.m).c_str()));
-  if (out.delivered && !out.text.empty())   // the reply as it left (after the owner's output rules)
-    memory::captureMessage(chatId.c_str(), "assistant", nimbus::orch::MsgKind::Message, historyText(b, out), "",
-                           turnTags(msg.m));
-  // E2-NTC1: the turn's status line is recorded where it went out (ChatBinding::deliverRecorded, d.recordLine).
-  if (plain::replySentCue(out)) ::sfx::fire(nimbus::sfx::Ev::ReplySent);   // G41: once per turn
+  // The answer's row and its sound went with the answer (replyHandedOver); the turn's status line is recorded where it
+  // went out (E2-NTC1: ChatBinding::deliverRecorded, d.recordLine).
+  if (!b.replyTold() && plain::replySentCue(out)) fileReply(chatId, historyText(b, out), msg.m);
 }
 
 // One turn of `b` for `msg` (its day-stream row already written) and what follows it: the figures,

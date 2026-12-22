@@ -80,6 +80,11 @@ class WebChatBook {
   void deliverAsync(const std::string& text);
   // tg_poll: the web turn ended. Its claimed turns become Answered.
   void end();
+  // tg_poll: the running turn's reply is whole (lane E2-LAT2): its claimed turns are Answered with it now, while the
+  // turn goes on (the reply's check, the files). What the turn still delivers is not in that reply; the page draws it,
+  // and the turn's summary, from the history: end() moves asyncSeq() for it, once every row is written. A turn that
+  // delivered nothing yet stays Running.
+  void answered();
 
   View view(const std::string& id, uint32_t nowMs) const;
   uint32_t asyncSeq() const { return asyncSeq_; }
@@ -102,6 +107,7 @@ class WebChatBook {
   std::vector<Entry> turns_;     // oldest first
   PsText current_;               // deliveries of the running turn so far
   bool inTurn_ = false;          // begin() claimed at least one booked turn
+  bool answeredEarly_ = false;   // answered() handed that turn's reply over before its end
   uint32_t seq_;
   uint32_t asyncSeq_ = 0;
 };

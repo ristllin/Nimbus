@@ -62,7 +62,12 @@ void test_the_device_seams_fire_the_three_cues() {
   const std::string orch = source("src/agent/orchestrator_plain.cpp"), notes = source("src/agent/notes_device.cpp");
   TEST_ASSERT_FALSE(orch.empty() || notes.empty());
   TEST_ASSERT_TRUE(has(orch, "if (plain::turnStartCue(msg.trigger, chatId.c_str())) ::sfx::fire(nimbus::sfx::Ev::TurnStart);"));
-  TEST_ASSERT_TRUE(has(orch, "if (plain::replySentCue(out)) ::sfx::fire(nimbus::sfx::Ev::ReplySent);"));
+  // Lane E2-LAT2: the reply's cue goes with the reply (its history row, then the sound), once: at the turn's end only
+  // for a reply that was not told as it went out.
+  const size_t file = orch.find("void fileReply("), sound = orch.find("::sfx::fire(nimbus::sfx::Ev::ReplySent);");
+  TEST_ASSERT_TRUE(file != std::string::npos && sound > file && sound < orch.find("void replyHandedOver("));
+  TEST_ASSERT_EQUAL(sound, orch.rfind("::sfx::fire(nimbus::sfx::Ev::ReplySent);"));
+  TEST_ASSERT_TRUE(has(orch, "if (!b.replyTold() && plain::replySentCue(out)) fileReply("));
   TEST_ASSERT_TRUE(has(notes, "::sfx::fire(nimbus::sfx::Ev::MemSaved);"));
 }
 

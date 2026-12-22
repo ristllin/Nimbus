@@ -117,6 +117,7 @@ int WebChatBook::begin(const std::string& turnText) {
     claimed++;
   }
   inTurn_ = true;
+  answeredEarly_ = false;
   current_.clear();
   return claimed;
 }
@@ -132,12 +133,20 @@ void WebChatBook::deliverAsync(const std::string& text) {
   if (!text.empty()) asyncSeq_++;
 }
 
+void WebChatBook::answered() {
+  if (!inTurn_ || current_.empty()) return;
+  for (auto& e : turns_)
+    if (e.state == State::Running) { e.state = State::Answered; e.reply = current_; }
+  answeredEarly_ = true;
+}
+
 void WebChatBook::end() {
   if (!inTurn_) return;
+  if (answeredEarly_) asyncSeq_++;   // its claimed turns are Answered already: the rest is in the history now
   for (auto& e : turns_)
     if (e.state == State::Running) { e.state = State::Answered; e.reply = current_; }
   current_.clear();
-  inTurn_ = false;
+  inTurn_ = answeredEarly_ = false;
 }
 
 WebChatBook::View WebChatBook::view(const std::string& id, uint32_t nowMs) const {

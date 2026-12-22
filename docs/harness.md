@@ -498,8 +498,8 @@ The seams are declared up front so each lane fills one body:
   `plain::wireFor`), request composition (`request.h`), guards, delivery, and one header
   per module that hooks in (resume, compaction, rails, media, routines, agents, truth,
   documents).
-- `plain/hooks.h` - the six seams the engine calls: `beforeDispatch`, `afterResult`,
-  `beforeDeliver`, `afterDeliver`, `idleStep`, `bootResume`. Modules register into a
+- `plain/hooks.h` - the seven seams the engine calls: `beforeDispatch`, `afterResult`,
+  `beforeDeliver`, `afterDeliver`, `idleStep`, `bootResume`, `afterReply`. Modules register into a
   fixed `HookSlot`; a seam runs its handlers in slot order, never registration order,
   and a slot holds one handler.
 
@@ -807,8 +807,8 @@ durability around it and nothing that reads, edits or appends to the model's tex
   delivered and the d and e items stored.
 - **Endings**: a failed exchange ends the turn with its one plain line; a cut answer is
   delivered with the cut line and its calls are answered "not run"; `beforeDeliver` may hold
-  the reply once (one device item, one more round). Then delivery, the d item, `afterDeliver`,
-  the superseded reads (x), the e item (cause, counts, tokens, per-exchange sizes, change
+  the reply once (one device item, one more round). Then the reply, the d item, `afterReply` (the
+  truth check), the turn's one status line, `afterDeliver`, the superseded reads (x), the e item (cause, counts, tokens, per-exchange sizes, change
   points, prompt and manifest hashes) and head.json. A result pairs with the OLDEST open call of
   its id (the loop and every wire alike).
 - **Through `more`**: every rule keyed on the tool (effect class and intent, outside content and
@@ -820,10 +820,15 @@ durability around it and nothing that reads, edits or appends to the model's tex
   call runs with the whole argument; the whole arguments go to the bulk file), assistant text
   over 12,288 B is stored as a stub with the text in the bulk file while the delivered reply stays
   whole. Results pair with their calls by the call's q, never by id alone.
-- **The truth seam**: `beforeDeliver` asks every handler, also on a held turn and on a cut answer;
+- **The holding seam**: `beforeDeliver` asks every handler, also on a held turn and on a cut answer;
   the loop takes a Hold at most once a turn and never on a cut, and sends a handler's status line
-  (the failed-write receipt) when the turn has none of its own. A held reply whose extra round
-  fails is delivered with the failure's line.
+  when the turn has none of its own. A held reply whose extra round fails is delivered with the
+  failure's line. No handler of the product registers there.
+- **The truth seam** (lane E2-LAT2): `afterReply` runs once a turn, with the reply already at the
+  person's and its d item stored, so a restart inside a slow check never sends the reply again. The
+  line a handler gives (the failed-write receipt, the note on a flagged reply) takes its rank among
+  the lines of the turn's end as if it had been asked first, and goes out in the one status message
+  after the reply. A channel that refused the reply is not asked for it a second time.
 - **Nothing to deliver**: an answer with no text and no call (empty content, a refusal) gets the
   exchange's plain line for a person; a routine's empty text stays its silence.
 - **The day start** (RB-REC5) rides the turn: `TurnSetup::dayStartMin` from the host fills
@@ -950,7 +955,7 @@ wire (`test/support/tx_battery/stub_wire.h`, replaced by the real wire as each l
 (RB-G0: the measured probe, the facts item, the receipt line, the modes and their counters) to three
 seams. Nothing it does reads the reply for words, rewrites a stored item or adds one of its own.
 
-- **Inputs from the transcript**: at `beforeDeliver` (HookSlot::Truth) this turn's effects and the
+- **Inputs from the transcript**: at `afterReply` (HookSlot::Truth) this turn's effects and the
   chat's recent receipts are read from the arena: each c item of an effect tool (`eff`) paired with
   the r item that answers it in its turn (by id, else in order; a `more` call is named by its
   target). Recent receipts are the successful ones of earlier turns, the newest 50, cleaned to the
@@ -961,13 +966,15 @@ seams. Nothing it does reads the reply for words, rewrites a stored item or adds
 - **Mode**: `startMode(provider slug, model, e2)` and the head's stored state
   (`truth_state.json` through `TruthDeps::state` and `save`); a tainted turn is receipt-only;
   `TruthDeps::mode` caps it (Off registers nothing).
-- **Enforce holds before delivery, never after**: a yes holds the reply (one
-  `[device] effects this turn: ...` item, one more round, `DeliverCtx::last` and `cut` refuse a
-  hold); the round's reply is delivered unchanged, or the held reply when the round fails or comes
-  back empty. The second `beforeDeliver` (held) decides the failed-write receipt, which rides out
-  as the turn's status line after the reply. A hold ticks `TruthDeps::progress` with
-  `ProgressKind::ProviderWait`, so a held turn past the first-line threshold shows the progress
-  line, apart from the answer.
+- **The reply never waits for its check** (E2-Z30, lane E2-LAT2): the reply goes out as written,
+  then the probe is asked (up to 8 s; most take one to two). Nothing is held and no round is added.
+  What the check finds is the turn's status line, a message of its own after the reply: the
+  failed-write receipt, or the one true line of a flagged reply ("Heads-up: nothing was saved this
+  turn. ..."). `ChatBindingDeps::replied` is called just before the probe goes out (or with the
+  turn's last delivery when none does): the device writes the reply's history row there and hands
+  the reply to the web page that waits for it (`WebChatBook::answered`), while the turn goes on.
+  The check's line, the turn's summary row and anything else that turn still delivers reach the page
+  from the history, once the turn ended.
 - **Shadow runs from the idle step**: a shadow turn is delivered as it is and queued;
   `idleStep` (HookSlot::ShadowProbe) probes it once and writes counters only.
 - **A probe request is not conversation**: it goes through `TruthDeps::probe`, never the engine's

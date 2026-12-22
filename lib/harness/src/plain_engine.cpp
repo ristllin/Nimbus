@@ -272,6 +272,12 @@ struct Turn {
   const std::string* replyText = nullptr;   // what goes out: answer, else the held reply
   DeliverOutcome out;                  // delivery progress, recorded at each send
   bool deliverDone = false;            // delivery finished
+  // Lane E2-LAT2: the reply's check (Seam::AfterReply), run once the reply is out: what it is asked about.
+  bool checkDue = false, checkCut = false;
+  const std::string* checked = nullptr;
+  bool textTried = false;              // the reply had its delivery, whatever came of it
+  bool storageGone = false;            // storage gave an item of this turn up before the reply went out
+  Status dStatus;                      // storing the d item
   bool dAttempted = false;             // the d item was tried (never twice)
   bool afterRan = false;               // afterDeliver ran (once, whatever the d item did)
   bool endStored = false;              // the e item is stored
@@ -2160,7 +2166,7 @@ class TurnRun {
     return true;
   }
 
-  // A held reply whose extra round failed goes out (settle()): the truth seam sees it once more, as
+  // A held reply whose extra round failed goes out (settle()): the holding seam sees it once more, as
   // the reply that is delivered, so a failed-write receipt it owes still rides out (RB-G1).
   void heldRoundFailed() {
     if (!t_.held || !d_.hooks) return;
@@ -2170,6 +2176,13 @@ class TurnRun {
     dc.held = true;
     dc.cut = true;
     takeStatus(d_.hooks->runBeforeDeliver(dc));
+    checkLater(t_.heldText, true);
+  }
+  // The reply's check is due once `text` went out.
+  void checkLater(const std::string& text, bool wasCut) {
+    t_.checkDue = true;
+    t_.checkCut = wasCut;
+    t_.checked = &text;
   }
 
   // A cut answer: its text is delivered with the cut line; its calls are never run.
@@ -2178,7 +2191,8 @@ class TurnRun {
     t_.answer.swap(t_.ex.step.text);   // in hand before anything is stored, never copied
     t_.cause = "cut";
     setStatus(t_.ex.status, t_.ex.errorLine, &t_.ex.errorLineStored);
-    if (d_.hooks) {   // the truth seam sees a cut answer too; it cannot hold one
+    checkLater(t_.answer, true);
+    if (d_.hooks) {   // the holding seam sees a cut answer too; it cannot hold one
       DeliverCtx dc;
       dc.turn = &t_.ctx;
       dc.text = &t_.answer;
@@ -2386,7 +2400,7 @@ class TurnRun {
   }
 
   // ---- what the model said ----------------------------------------------------------------
-  // The reply, after the truth seam: held once, it is stored as an interim text with the
+  // The reply, after the holding seam: held once, it is stored as an interim text with the
   // device's facts item after it and the loop asks once more.
   Status finalAnswer(const ParsedStep& step) {
     t_.answer.swap(t_.ex.step.text);   // the reply in hand before anything is stored, never copied
@@ -2409,6 +2423,7 @@ class TurnRun {
       t_.answered = true;
       t_.emptyRefusal = step.stop == StopReason::Refusal;
       answerCause(step);
+      checkLater(t_.answer, false);
     }
     Status st = storeAnswer(step, !hold, hold ? t_.heldText : t_.answer);
     for (size_t i = 0; st.ok() && i < step.calls.size(); ++i) {   // the last round still called
@@ -2595,9 +2610,15 @@ class TurnRun {
   // line: the limit line when the last allowed round only called tools, the provider's line
   // for an empty answer. A routine's empty text stays its silence.
   void settle() {
+    settleReply();
+    settleLine();
+  }
+  void settleReply() {
     t_.replyText = replyOf();
     t_.reply = t_.replyText != nullptr;   // a pointer: the reply is never copied to go out
     lastShare();
+  }
+  void settleLine() {
     if (t_.reply && t_.trip != GuardTrip::None && personTrigger(t_.ctx.trigger))   // the guard that stopped it
       setLimitLine();
     if (t_.reply || !personTrigger(t_.ctx.trigger)) return;
@@ -3096,11 +3117,15 @@ class TurnRun {
   // Delivery first: nothing that allocates much (the superseded-read scan) runs before the
   // reply in hand has gone out.
   __attribute__((noinline)) Status close() {   // E2-PHO2: out of run's frame, which every round of the turn pays for
-    settle();
-    switchedLine();
+    settleReply();
     (void)d_.log->flushHeld(*d_.arena);   // E2-BFIX1: the turn's buffers are gone; what storage refused goes now, in order
     heldWritten();
-    closingFacts();
+    t_.storageGone = t_.storageLineDue && !c_.unloaded && turnUnstored() && d_.log->lostCount() != t_.lostAtOpen;
+    const bool refused = t_.storeFailed;
+    replyThenCheck();
+    settleLine();
+    switchedLine();
+    closingFacts(refused);
     // notice-route: the reply (stored by the turn) and the status line (recorded by ChatBinding::deliverRecorded)
     deliver();
     Status st = storeDelivery();   // the d item and afterDeliver, before the scan below allocates
@@ -3118,14 +3143,33 @@ class TurnRun {
     return st;
   }
 
-  // The turn's status line, the superseded reads and the change points, before delivery.
-  void closingFacts() {
+  // Lane E2-LAT2: the reply goes out first, then it is checked (a paid request of one to eight seconds on some heads),
+  // then the turn's one status message goes, the check's line in it as before: the person gets the same words in the
+  // same order, and the reply waits for nothing. The d item is stored between the two: a restart inside the check finds
+  // the reply delivered and never sends it again. The check's line is set before the lines of the turn's end, so ranks
+  // and joins fall as they did when it was asked first.
+  void replyThenCheck() {
+    if (!t_.checkDue || !d_.hooks || !d_.hooks->registered(Seam::AfterReply)) return;
+    deliverReply();
+    if (t_.out.sent) (void)storeDelivery();
+    DeliverCtx dc;
+    dc.turn = &t_.ctx;
+    dc.text = t_.checked;
+    dc.held = t_.held;
+    dc.cut = t_.checkCut;
+    dc.last = t_.lastRound;
+    takeStatus(d_.hooks->runAfterReply(dc));
+  }
+
+  // The turn's status line, the superseded reads and the change points, before the last delivery. `refused`: the arena
+  // refused an item before the reply went out (the d item's own refusal is no line, as when it came last).
+  void closingFacts(bool refused) {
     if (t_.cause.empty()) t_.cause = "stopped";
     const std::string storedLost = texts::device_notes::kStorageLostLine;   // the stored form, as before the pass
-    if (t_.storeFailed) refusedLine();
+    if (refused) refusedLine();
     // E2-Z63: given up this turn. Items still held are stored by the held step when storage takes them again, so
     // the person is told nothing for them (the owner's copy pass, E2-COPYA).
-    else if (t_.storageLineDue && !c_.unloaded && turnUnstored() && d_.log->lostCount() != t_.lostAtOpen)
+    else if (t_.storageGone)
       setStatus(StatusLine::StorageState, storageLostLine(), &storedLost);
     if (t_.sawOutside) event("change:outside");
     if (t_.sawMeta) event("change:thinking");   // closed-turn thinking is not replayed (ruling 13)
@@ -3160,12 +3204,12 @@ class TurnRun {
 
   // The d item, tried once: a refusal while it is stored never stores it twice.
   Status storeDelivery() {
-    if (t_.dAttempted) return Status::success();
+    if (t_.dAttempted) return t_.dStatus;
     t_.dAttempted = true;
     if (t_.storeFailed || !t_.out.sent) return Status::success();
     tx::Item& dItem = blank(tx::ItemKind::Delivery);
     dItem.msgIds = t_.out.msgIds;
-    return put(dItem);
+    return t_.dStatus = put(dItem);
   }
 
   // afterDeliver, once, whether or not the d item could be stored (ruling 59 item 2).
@@ -3232,20 +3276,36 @@ class TurnRun {
     if (t_.deliverDone) return;
     DeliverInput in;
     in.turn = &t_.ctx;
-    if (withText && t_.replyText && !t_.out.replyDone) {
-      in.text = t_.replyText;
-      in.fromPart = t_.out.parts;
-    }
+    if (withText && !t_.textTried) replyInto(in);
     if (!t_.out.statusSent && t_.statusRef) {
       in.status = t_.status;
       in.statusText = t_.statusRef;
       if (!t_.statusKept.empty()) in.statusKept = &t_.statusKept;
       in.statusOutside = t_.statusOutside;
     }
+    handOver(in);
+    t_.deliverDone = withText;
+  }
+  void handOver(const DeliverInput& in) {
     // notice-route: the reply (stored by the turn) and the status line (recorded by ChatBinding::deliverRecorded)
     const Status st = d_.deliver ? d_.deliver(in, t_.out) : deliverTurn(DeliverDeps{d_.channel, d_.hooks, d_.log}, in, t_.out);
     if (st.notImplemented()) sendEach(in);
-    t_.deliverDone = withText;
+  }
+  void replyInto(DeliverInput& in) const {
+    if (!t_.replyText || t_.out.replyDone) return;
+    in.text = t_.replyText;
+    in.fromPart = t_.out.parts;
+  }
+  // The reply alone, ahead of its check. One delivery, as ever: a reply the channel refused is not tried again when the
+  // status line goes. (A refused allocation leaves here with textTried unset: the refusal path goes on from the part.)
+  void deliverReply() {
+    DeliverInput in;
+    in.turn = &t_.ctx;
+    in.more = true;
+    replyInto(in);
+    if (!in.text) return;
+    handOver(in);
+    t_.textTried = true;
   }
   void sendEach(const DeliverInput& in) {
     if (!d_.channel || !d_.channel->send) return;

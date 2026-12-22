@@ -21,15 +21,13 @@ class TxFiles;
 // check itself is lib/core's (nimbus::orch::truth, lane RB-G0: the measured probe, the facts item,
 // the receipt line, the modes and their counters); this binds it to the engine's seams:
 //
-//   beforeDeliver (HookSlot::Truth)    this turn's effects and the chat's recent receipts are read
+//   afterReply (HookSlot::Truth)       the reply is out (lane E2-LAT2: it never waits for its check):
+//                                      this turn's effects and the chat's recent receipts are read
 //                                      from the transcript (the arena's c and r items; RecentSource
-//                                      for what is no longer resident), the probe is asked, and in
-//                                      enforce mode a yes holds the reply BEFORE delivery: one
-//                                      '[device] effects this turn: ...' item and one more round; what
-//                                      that round answers is delivered unchanged. The second call
-//                                      (DeliverCtx::held) decides the failed-write receipt. Nothing
-//                                      is held after delivery, on a cut answer or on a guard's last
-//                                      round, and at most once a turn (the engine's rule too).
+//                                      for what is no longer resident) and the probe is asked. What it
+//                                      finds is the turn's status line, a message of its own after the
+//                                      reply: the failed-write receipt, or the one true line a flagged
+//                                      reply gets (E2-Z30: nothing is held for another round).
 //   afterDeliver (HookSlot::Truth)     the turn's check closes: counters, the mode move (nextMode),
 //                                      the state saved; a shadow turn is queued.
 //   idleStep (HookSlot::ShadowProbe)   shadow mode: one queued turn is probed after delivery;
@@ -38,10 +36,7 @@ class TxFiles;
 // The probe never rewrites, drops or adds a stored item of its own: it reads the transcript. A
 // probe request is not conversation: it goes through TruthDeps::probe (never the engine's
 // transport), is counted in DeliverDecision::probes (the e item's probeRequests, their own column)
-// and never in the head requests, the turn's tokens or the conversation's marks. A hold never makes
-// the owner's answer poorer or silent: when the extra round fails or comes back empty, the held
-// reply is what goes out. A held turn ticks TruthDeps::progress (the RB-E3 status-line class), so a
-// long hold says the device is waiting for the model's answer.
+// and never in the head requests, the turn's tokens or the conversation's marks.
 //
 // Seam declared by lane RB-B0a; the body (plain_truth.cpp) is lane RB-G1's.
 namespace agent {
@@ -88,7 +83,7 @@ struct TruthReport {
   uint32_t turn = 0;
   nimbus::orch::truth::Truth mode = nimbus::orch::truth::Truth::ReceiptOnly;   // the turn's effective mode
   bool ringKnown = false;    // the recent receipts were the chat's whole record
-  uint8_t probes = 0;        // probe requests sent before delivery
+  uint8_t probes = 0;        // probe requests sent for the reply
   bool held = false;         // the reply was held for one facts-only round
   bool retried = false;      // that round's reply went out
   bool receipt = false;      // a failed-write receipt went out
@@ -121,6 +116,10 @@ struct TruthDeps {
   // his account (ToolOutput::account, or a result of an earlier boot, whose mark is not kept) is named with no reason.
   bool (*ownerChat)(const void* ctx) = nullptr;   // a plain pointer: asked of the live binding, with no closure
   const void* ownerCtx = nullptr;
+  // Lane E2-LAT2: called just before a probe goes out: the reply it is about is with the person, and the turn waits for
+  // the answer from here on (up to kProbeTimeoutMs). A plain pointer, as ownerChat. Null: nobody to tell.
+  void (*asking)(void* ctx) = nullptr;
+  void* askingCtx = nullptr;
 };
 
 // Registers the three handlers. InvalidArgument (nothing registered) without an arena; Busy when a

@@ -58,6 +58,9 @@ struct DeliverInput {
   // them, so it is the device's words and taints nothing. Null: it quotes none and is kept as it went.
   const std::string* statusKept = nullptr;
   bool statusOutside = false;   // it still quotes a result from outside (a receipt of one): kept fenced
+  // Lane E2-LAT2: the reply alone, ahead of its check: the turn's status line, if it gets one, comes with a delivery
+  // of its own. The last delivery of a turn never says so, also when it has nothing left to send.
+  bool more = false;
 };
 
 // Progress, recorded the moment each send succeeds (not when the call returns): when a

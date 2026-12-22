@@ -12,21 +12,22 @@
 #include "nimbus/harness/plain/turn.h"
 
 // plain/hooks.h - the seams of the plain engine (PRD section 1, "Seams instead of a
-// shared file"). The engine calls six seams at fixed points of a turn; intents, rails,
+// shared file"). The engine calls seven seams at fixed points of a turn; intents, rails,
 // truth, agents, routines, media, suppression, compaction and resume register their
 // handlers here from their own files, so no lane edits plain_engine.cpp to hook in.
 //
 //   beforeDispatch  before one tool call runs (suppression, intent, taint gating)
 //   afterResult     after its result is stored, before the next request leaves
-//   beforeDeliver   before the reply is delivered (the truth seam)
+//   beforeDeliver   before the reply is delivered (a handler that may hold it for one more round)
 //   afterDeliver    after delivery and the d item
 //   idleStep        idle work, one unit per step, in fixed order
 //   bootResume      once at boot, before the first turn (crash resume, stored-not-sent)
+//   afterReply      once the reply went out, before the turn's status line does (the truth seam, lane E2-LAT2)
 //
 // Order never depends on who registered first: each handler sits in a HookSlot, and a
 // seam runs its handlers in slot order. One handler per slot per seam; a second
 // registration in a taken slot is refused (Err::Busy). The Observer slot observes only:
-// it is refused on the deciding seams (beforeDispatch, beforeDeliver, idleStep). Handlers
+// it is refused on the deciding seams (beforeDispatch, beforeDeliver, afterReply, idleStep). Handlers
 // are registered once at boot, before the first turn; registering while a turn runs is
 // not supported.
 //
@@ -37,10 +38,10 @@
 namespace agent {
 namespace plain {
 
-// The six seams, by name.
-enum class Seam : uint8_t { BeforeDispatch = 0, AfterResult = 1, BeforeDeliver = 2, AfterDeliver = 3, IdleStep = 4, BootResume = 5 };
-inline constexpr Seam kAllSeams[] = {Seam::BeforeDispatch, Seam::AfterResult, Seam::BeforeDeliver,
-                                     Seam::AfterDeliver,   Seam::IdleStep,    Seam::BootResume};
+// The seven seams, by name.
+enum class Seam : uint8_t { BeforeDispatch = 0, AfterResult = 1, BeforeDeliver = 2, AfterDeliver = 3, IdleStep = 4, BootResume = 5, AfterReply = 6 };
+inline constexpr Seam kAllSeams[] = {Seam::BeforeDispatch, Seam::AfterResult, Seam::BeforeDeliver, Seam::AfterDeliver,
+                                     Seam::IdleStep,       Seam::BootResume,  Seam::AfterReply};
 inline constexpr size_t kSeamCount = sizeof(kAllSeams) / sizeof(kAllSeams[0]);
 inline const char* seamName(Seam s) {
   switch (s) {
@@ -50,6 +51,7 @@ inline const char* seamName(Seam s) {
     case Seam::AfterDeliver: return "afterDeliver";
     case Seam::IdleStep: return "idleStep";
     case Seam::BootResume: return "bootResume";
+    case Seam::AfterReply: return "afterReply";
   }
   return "?";
 }
@@ -189,12 +191,15 @@ class PlainHooks {
   Status afterDeliver(HookSlot slot, AfterDeliverFn fn);
   Status idleStep(HookSlot slot, IdleStepFn fn);
   Status bootResume(HookSlot slot, BootResumeFn fn);
+  Status afterReply(HookSlot slot, BeforeDeliverFn fn);
 
   // What the engine calls. beforeDispatch: slot order, the first verdict other than
   // Run decides. afterResult and afterDeliver: every handler, slot order.
   // beforeDeliver: every handler in slot order (held and cut turns included); the first
   // Hold decides the verdict, the first status line rides along and the probes add up. The engine takes a Hold
   // at most once a turn and never on a cut answer.
+  // afterReply: as beforeDeliver, over the reply that just went out: its status line is the turn's, sent next; a
+  // Hold means nothing there.
   // idleStep: slot order, stops at the first handler that worked; nothing runs while
   // ctx.ownerWaiting. bootResume: every handler; the first failure is returned after all ran.
   DispatchDecision runBeforeDispatch(const DispatchCtx& ctx) const;
@@ -205,6 +210,7 @@ class PlainHooks {
   // One slot's idle handler alone (the engine's urgent compaction); worked false when none is there.
   IdleOutcome runIdleSlot(HookSlot slot, const IdleCtx& ctx) const;
   Status runBootResume(const BootCtx& ctx) const;
+  DeliverDecision runAfterReply(const DeliverCtx& ctx) const;
 
   // How many handlers a seam holds, and whether a slot is taken (tests, boot log).
   size_t registered(Seam seam) const;
@@ -218,6 +224,7 @@ class PlainHooks {
   std::array<AfterDeliverFn, kHookSlotCount> afterDeliver_{};
   std::array<IdleStepFn, kHookSlotCount> idleStep_{};
   std::array<BootResumeFn, kHookSlotCount> bootResume_{};
+  std::array<BeforeDeliverFn, kHookSlotCount> afterReply_{};
 };
 
 // ---- the registry ----------------------------------------------------------------
@@ -269,6 +276,10 @@ inline Status PlainHooks::bootResume(HookSlot slot, BootResumeFn fn) {
   return hooks_detail::put(bootResume_, slot, std::move(fn), "plain::PlainHooks::bootResume", false);
 }
 
+inline Status PlainHooks::afterReply(HookSlot slot, BeforeDeliverFn fn) {
+  return hooks_detail::put(afterReply_, slot, std::move(fn), "plain::PlainHooks::afterReply", true);
+}
+
 inline DispatchDecision PlainHooks::runBeforeDispatch(const DispatchCtx& ctx) const {
   for (size_t i = 0; i < kHookSlotCount; ++i) {
     if (!beforeDispatch_[i]) continue;
@@ -285,11 +296,12 @@ inline void PlainHooks::runAfterResult(const ResultCtx& ctx) const {
     if (f) f(ctx);
 }
 
-inline DeliverDecision PlainHooks::runBeforeDeliver(const DeliverCtx& ctx) const {
+namespace hooks_detail {
+inline DeliverDecision decideAll(const std::array<BeforeDeliverFn, kHookSlotCount>& slots, const DeliverCtx& ctx) {
   DeliverDecision out;
   for (size_t i = 0; i < kHookSlotCount; ++i) {
-    if (!beforeDeliver_[i]) continue;
-    DeliverDecision d = beforeDeliver_[i](ctx);
+    if (!slots[i]) continue;
+    DeliverDecision d = slots[i](ctx);
     out.probes = (uint8_t)std::min<unsigned>(255u, (unsigned)out.probes + d.probes);
     if (out.status == StatusLine::None && d.status != StatusLine::None) {
       out.status = d.status;
@@ -304,6 +316,9 @@ inline DeliverDecision PlainHooks::runBeforeDeliver(const DeliverCtx& ctx) const
   }
   return out;
 }
+}  // namespace hooks_detail
+inline DeliverDecision PlainHooks::runBeforeDeliver(const DeliverCtx& ctx) const { return hooks_detail::decideAll(beforeDeliver_, ctx); }
+inline DeliverDecision PlainHooks::runAfterReply(const DeliverCtx& ctx) const { return hooks_detail::decideAll(afterReply_, ctx); }
 
 // A refused allocation in one handler does not keep the later ones from running (the reply
 // went out: every observer and deferred step hears of it); the refusal is raised after them.
@@ -358,6 +373,7 @@ inline size_t PlainHooks::registered(Seam seam) const {
     case Seam::AfterDeliver: return hooks_detail::countOf(afterDeliver_);
     case Seam::IdleStep: return hooks_detail::countOf(idleStep_);
     case Seam::BootResume: return hooks_detail::countOf(bootResume_);
+    case Seam::AfterReply: return hooks_detail::countOf(afterReply_);
   }
   return 0;
 }
@@ -370,6 +386,7 @@ inline bool PlainHooks::has(Seam seam, HookSlot slot) const {
     case Seam::AfterDeliver: return hooks_detail::taken(afterDeliver_, slot);
     case Seam::IdleStep: return hooks_detail::taken(idleStep_, slot);
     case Seam::BootResume: return hooks_detail::taken(bootResume_, slot);
+    case Seam::AfterReply: return hooks_detail::taken(afterReply_, slot);
   }
   return false;
 }
