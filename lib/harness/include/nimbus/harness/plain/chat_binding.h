@@ -1071,11 +1071,13 @@ class ChatBinding {
   }
 
  private:
-  // Lane E2-SML2: the row of a scheduled message: the text under the owner's output rules (none when the outbound
-  // screen withheld it in this run) and the stop line, the words the person got.
+  // Lane E2-SML2: the row of a scheduled message: the text under the owner's output rules and the stop line, the words
+  // the person got. No text when the outbound screen withheld it in this run; in a later one nobody knows whether it
+  // did, so a chat the screen judges (never an admin's) gets none: a row never says a withheld text was delivered.
   void fireShown(const HeldNote& n, bool fresh) const {
     std::string words;
-    if (!n.text.empty() && !(fresh && withheld_)) words = d_.replyFilter ? d_.replyFilter(cfg_.chatId, n.text) : n.text;
+    const bool left = fresh ? !withheld_ : who_.owner || !d_.replyScreen;
+    if (!n.text.empty() && left) words = d_.replyFilter ? d_.replyFilter(cfg_.chatId, n.text) : n.text;
     if (!n.stop.empty()) words += (words.empty() ? "" : "\n") + stopLine(n.stop);
     if (!words.empty()) d_.recordFire(cfg_.chatId, words, n.id);
   }
@@ -1542,15 +1544,18 @@ class ChatBinding {
   // member's, a group, a second admin's) a marked text is replaced here, before it is stored, so the model, the
   // receipt, the stored result and every later turn hold the neutral words only. The cause goes to his log.
   void forOthers(const ToolCall& c, ToolOutput& o) const {
-    hlog::accountHidden(cfg_.chatId, o.text);
-    if (!o.others.empty()) return o.text.swap(o.others);
-    std::string name = c.name;   // through `more`: the tool it named
-    if (d_.registry->isRouter(name)) {
-      JsonDocument args;
-      (void)deserializeJson(args, c.argsJson, DeserializationOption::NestingLimit(64));
-      name = args["name"] | name.c_str();
+    if (o.others.empty()) {
+      std::string name = c.name;   // through `more`: the tool it named
+      if (d_.registry->isRouter(name)) {
+        JsonDocument args;
+        (void)deserializeJson(args, c.argsJson, DeserializationOption::NestingLimit(64));
+        name = args["name"] | name.c_str();
+      }
+      o.others = nimbus::orch::ToolRegistry::unavailableText(name);
     }
-    o.text = nimbus::orch::ToolRegistry::unavailableText(name);
+    if (o.text == o.others) return;   // the tool chose this chat's words already (agent_start)
+    hlog::accountHidden(cfg_.chatId, o.text);
+    o.text.swap(o.others);
   }
   ToolOutput answerCall(const ToolCall& c, const TurnCtx& turn) {
     ToolOutput own;

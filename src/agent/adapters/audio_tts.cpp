@@ -146,7 +146,8 @@ int readStatus(WiFiClientSecure& c, uint32_t deadline, long* contentLength) {
 
 // A refused request: read the short error body, tell the park, log it, name it in why.
 void noteRefusal(WiFiClientSecure& c, const TtsProvider& prov, int status, uint32_t deadline,
-                 String* why) {
+                 String* why, bool* account) {
+  if (account) *account = status != 0;   // 0: no answer came
   char errb[160] = {};
   int n = 0;
   while ((int32_t)(millis() - deadline) < 0 && n < (int)sizeof(errb) - 1 && (c.available() || c.connected())) {
@@ -233,7 +234,7 @@ struct TtsResult {
 
 // Send the request and stream the answer into outPath. Holds the work slot the
 // caller took; a clip that is not whole comes back as 0 bytes with why set.
-TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const TtsRequest& rq, String* why) {
+TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const TtsRequest& rq, String* why, bool* account) {
   TtsResult res;
   const String& body = rq.body;
   const char* outPath = rq.outPath;
@@ -248,7 +249,7 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
   long contentLength = -1;
   const int status = readStatus(c, deadline, &contentLength);
   if (status < 200 || status >= 300) {
-    noteRefusal(c, prov, status, deadline, why);
+    noteRefusal(c, prov, status, deadline, why, account);
     if (status == 0) setWhy(why, "the voice provider did not answer in time");
     res.unanswered = status == 0;
     return res;
@@ -293,8 +294,9 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
 }  // namespace
 
 size_t synthesizeToFile(const String& text, const char* outPath,
-                        const char* format, const char* voice, String* why) {
+                        const char* format, const char* voice, String* why, bool* account) {
   setWhy(why, "");
+  if (account) *account = false;
   if (text.length() == 0 || !outPath || !outPath[0]) { setWhy(why, "nothing to say"); return 0; }
   const bool needWav = (format && strcmp(format, "wav") == 0);
   TtsProvider prov = resolve(voice);
@@ -311,6 +313,7 @@ size_t synthesizeToFile(const String& text, const char* outPath,
   if (prov.key.length() == 0) {
     alogf("tts: no key for provider %s", store::ttsProvider().c_str());
     setWhy(why, "no voice provider key is set");
+    if (account) *account = true;
     return 0;
   }
   // L19-8: a provider the one park closed (out of credit or a refused key learned on
@@ -318,6 +321,7 @@ size_t synthesizeToFile(const String& text, const char* outPath,
   const nimbus::orch::ParkVerdict gv = gate::check(prov.slug.c_str(), nimbus::orch::PaidSeam::Tts, prov.key);
   if (!gv.open) {
     setWhy(why, gate::words(prov.slug.c_str(), gv));
+    if (account) *account = true;
     return 0;
   }
 
@@ -356,7 +360,7 @@ size_t synthesizeToFile(const String& text, const char* outPath,
     setWhy(why, String("could not reach ") + prov.host);
   } else {
     res = requestAndStream(c, prov,
-                           TtsRequest{body, outPath, deadline, needWav, nimbus::orch::speechChars(text.c_str())}, why);
+                           TtsRequest{body, outPath, deadline, needWav, nimbus::orch::speechChars(text.c_str())}, why, account);
   }
   tlsClose(c);
   slot.release();

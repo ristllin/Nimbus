@@ -4,6 +4,7 @@ Run: python3 -m pytest tools/release_gate
 """
 
 import os
+import re
 
 import check_account_words as aw
 
@@ -99,27 +100,107 @@ def test_engine_1_branches_are_skipped():
     assert makers(src) == [] and fails(src) == []
 
 
-# The real sources with one mark taken off: each of the four places the words enter a chat.
-def test_the_marks_of_today_are_each_needed():
-    for path, marked, bare in (
+def source(path):
+    with open(os.path.join(aw.REPO, path), encoding="utf-8") as f:
+        return f.read()
+
+
+def found(path, src):
+    return [*aw.scan_makers(path, src), *aw.scan_fails(path, src), *aw.scan_marks(path, src)]
+
+
+# Every mark of today, one at a time, wherever it stands: the file with that one gone fails.
+def test_every_single_mark_of_today_is_needed():
+    tried = 0
+    for path, kinds in aw.MARKS.items():
+        src = source(path)
+        assert not found(path, src), path
+        for kind in kinds:
+            for m in re.finditer(aw.MARK_RX.get(kind, r"\b" + kind + r"\b"), src):
+                gone = src[: m.start()] + "x" * (m.end() - m.start()) + src[m.end() :]
+                if aw.marks_in(path, gone) == aw.marks_in(path, src):
+                    continue  # in a comment, or the earlier engine's branch
+                assert found(path, gone), (path, kind, m.start())
+                tried += 1
+    assert tried == sum(n for kinds in aw.MARKS.values() for n in kinds.values())
+
+
+# The review of 22 Dec: eleven marks came off unseen. Each as somebody would write it.
+def test_a_mark_changed_to_a_plain_answer_is_seen():
+    for path, marked, plain in (
+        (
+            "src/agent/tools_plain.cpp",
+            "ToolResult::failAccount(agent::plain::texts::tool_results::kWebSearchNoKey)",
+            "ToolResult::fail(agent::plain::texts::tool_results::kWebSearchNoKey)",
+        ),
+        (
+            "src/agent/tools_plain.cpp",
+            "tool_results::kWebSearchNoKey, orch::kToolCodeAccount);",
+            "tool_results::kWebSearchNoKey);",
+        ),
+        (
+            "src/agent/files_subsystem.cpp",
+            'failAccount("no image provider - set an OpenAI key")',
+            'fail("no image provider - set an OpenAI key")',
+        ),
+        (
+            "src/agent/files_subsystem.cpp",
+            "account ? nimbus::orch::ToolResult::failAccount(why) : nimbus::orch::ToolResult::fail(why)",
+            "nimbus::orch::ToolResult::fail(why)",
+        ),
+        ("src/agent/adapters/image_gen.cpp", 'if (key.length() == 0) { account = true; ', "if (key.length() == 0) { "),
+        (
+            "lib/harness/src/websearch.cpp",
+            'failAccount("web search skipped: Tavily monthly call budget reached")',
+            'fail("web search skipped: Tavily monthly call budget reached")',
+        ),
         (
             "lib/harness/src/websearch.cpp",
             'failAccount(std::string("web search skipped: ")',
             'fail(std::string("web search skipped: ")',
         ),
+        ("lib/harness/src/websearch.cpp", "if (!r.noAnswer) failed.code = nimbus::orch::kToolCodeAccount;", ""),
         (
-            "lib/harness/src/websearch.cpp",
-            'failAccount("web search failed: " + r.err)',
-            'fail("web search failed: " + r.err)',
+            "src/agent/memory_subsystem.cpp",
+            "ToolResult::okAccount(agent::health::reportJson(env), agent::health::reportJson(env, /*providers=*/false))",
+            "ToolResult::ok(agent::health::reportJson(env))",
+        ),
+        (
+            "lib/core/src/orch_memory_tools.cpp",
+            'ToolResult::okAccount(answer(reasonWords), answer("unavailable"))',
+            "ToolResult::ok(answer(reasonWords))",
         ),
         ("lib/core/src/orch_models_tool.cpp", "failAccount(q.provider", "fail(q.provider"),
-        ("src/agent/tools_plain_send.h", "failAccount(failed + v.why", "fail(failed + v.why"),
-        ("lib/harness/src/jobs.cpp", "accountWhy(rec.chatId, env_ref().error[0]", "std::string(env_ref().error[0]"),
+        (
+            "lib/harness/src/jobs.cpp",
+            'accountWhy(chatId, "no provider with a key can run it")',
+            '"no provider with a key can run it"',
+        ),
+        ("lib/harness/src/jobs.cpp", "accountWhy(chatId, closedWhy)", "closedWhy"),
+        ("lib/harness/src/jobs.cpp", "accountWhy(chatId, refusal)", "refusal"),
+        (
+            "lib/harness/src/jobs.cpp",
+            'ledgerMoved(p, why + "; runs on " + alt)',
+            'ledgerSwapped(p, why + "; runs on " + alt)',
+        ),
+        (
+            "src/agent/tools_plain_send.h",
+            "return ToolResult::failAccount(failed + v.why + parts, failed.substr(0, failed.size() - 2) + parts);",
+            "return ToolResult::fail(failed + v.why + parts);",
+        ),
         ("src/agent/adapters/image_vision.cpp", "notReadWords(r, orchestrator::otherChat(chat))", "notReadWords(r)"),
         ("src/agent/telegram.cpp", "notReadWords(r, agent::orchestrator::otherChat(m.chatId))", "notReadWords(r)"),
     ):
-        with open(os.path.join(aw.REPO, path), encoding="utf-8") as f:
-            src = f.read()
+        src = source(path)
         assert src.count(marked) == 1, (path, marked)
-        broken = src.replace(marked, bare)
-        assert makers(broken, path) or fails(broken, path), (path, marked)
+        assert found(path, src.replace(marked, plain)), (path, marked)
+
+
+def test_a_new_mark_is_entered_and_a_new_file_with_one_too():
+    path = "src/agent/tools_plain.cpp"
+    more = source(path) + "\nauto f() { return ToolResult::failAccount(why); }\n"
+    assert [f.rule for f in aw.scan_marks(path, more)] == ["failAccount: 2 where MARKS has 1: enter the new mark there"]
+    assert [f.rule for f in aw.scan_marks("src/agent/new_tool.cpp", "return ToolResult::failAccount(why);")] == [
+        "failAccount: 1 where MARKS has 0: enter the new mark there"
+    ]
+    assert not list(aw.scan_marks("src/agent/new_tool.cpp", "const uint32_t account = fnv1a(h);"))

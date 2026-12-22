@@ -1740,10 +1740,13 @@ static std::string mayHaveRunNote(const std::string& provider, bool timedOut) {
 }
 
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-std::string JobEngine::accountWhy(const std::string& chatId, const std::string& why) const {
+std::string JobEngine::accountWhy(const std::string& chatId, const std::string& why, std::string* hint) const {
   if (!d_.ownerChat || d_.ownerChat(chatId)) return why;
-  hlog::accountHidden(chatId, why);
-  return kUnknownError + mayHaveRunNote(std::string(), true);
+  if (why != kUnknownError) hlog::accountHidden(chatId, why);
+  const std::string notAgain = mayHaveRunNote(std::string(), true);
+  if (!hint) return kUnknownError + notAgain;
+  *hint = notAgain;
+  return kUnknownError;
 }
 #endif
 
@@ -2084,12 +2087,13 @@ int JobEngine::pump() {
       // results (the final report says which subs failed) instead of pinging
       // the owner mid-run - 50 subs must not mean up to 50 failure messages.
       // A failure with nothing else live IS the final report: deliver as before.
-      const std::string why = accountWhy(rec.chatId, env_ref().error[0] ? env_ref().error : kUnknownError);
+      std::string hint;
+      const std::string why = accountWhy(rec.chatId, env_ref().error[0] ? env_ref().error : kUnknownError, &hint);
       const std::string failText = failedLine(jobLabel(rec), why.c_str());
-      ledgerFinished(rec.tag, LedgerState::Failed, why, env_ref().toolNames);
+      ledgerFinished(rec.tag, LedgerState::Failed, why + hint, env_ref().toolNames);
       // Engine 2 (E2-P-SUB2): always parked, so it reaches the person as a report turn.
       if (d_.reportTurns || activeCount() > 1 || !pending_.empty()) {   // >1: this job still counts
-        parkFailure(rec.tag, jobLabel(rec), rec.chatId, failText);
+        parkFailure(rec.tag, jobLabel(rec), rec.chatId, failText, hint);
       } else {
         deliver(rec.chatId, failText);
       }
@@ -2418,9 +2422,10 @@ bool JobEngine::stopping(const char* tagOrJobId) const {
 }
 
 void JobEngine::parkFailure(const char* tag, const std::string& label, const std::string& chatId,
-                            const std::string& text) {
+                            const std::string& text, const std::string& hint) {
   addFreshResult(tag, label.c_str(), std::string("FAILED: ") + text,
                  nimbus::orch::nsForChat(chatId, /*admin=*/false), /*failed=*/true);
+  fresh_.back().hint += hint;
   freshChatId_ = chatId;
 }
 
@@ -2462,7 +2467,9 @@ void JobEngine::restoreUnreported() {
     if (!w.failed && slash && d_.readDoc)
       text = d_.readDoc(w.chatId, std::string(w.artifact, (size_t)(slash - w.artifact)), std::string(slash + 1));
     if (text.empty()) {   // a failure (said as one: E2-REP6), or a result whose file cannot be read
-      parkFailure(w.tag, label, w.chatId, w.failed ? failedLine(label, accountWhy(w.chatId, kUnknownError).c_str()) : lostAtRestartLine(label));
+      std::string hint;
+      if (w.failed) (void)accountWhy(w.chatId, kUnknownError, &hint);
+      parkFailure(w.tag, label, w.chatId, w.failed ? failedLine(label, kUnknownError) : lostAtRestartLine(label), hint);
     } else {
       addFreshResult(w.tag, label.c_str(), text, nimbus::orch::nsForChat(w.chatId, /*admin=*/false));
       fresh_.back().saved.push_back(w.artifact);

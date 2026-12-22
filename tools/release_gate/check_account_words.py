@@ -7,12 +7,16 @@ helper's reason in JobEngine::accountWhy, a photo's note in vision::notReadWords
 them needs the mark (ToolResult::failAccount, okAccount) or the call where the words are made. A new place that builds a
 text from these words and forgets it would tell a guest that the owner is out of credit, and no other test would see it.
 
-The scan is inverted. Two rules, over the code engine 2 compiles in src/ and lib/:
+The scan is inverted. Three rules, over the code engine 2 compiles in src/ and lib/:
   1. A use of one of the WORD MAKERS (the park's words, the spend stop, an embedding refusal, a photo's reason) must be in
      a call that marks or replaces them, in a log line, or in KNOWN below with the reason why it reaches no other chat.
   2. A tool result built from more than fixed words (`ToolResult::fail(err)`, `fail("..." + why)`) is counted per file
      against LOCAL_FAILS, each file with where its words come from. One more, or a new file, fails until someone has
      looked: failAccount when a service's answer or an account's state can be in it, else the count and the reason here.
+  3. The marks themselves are counted per file against MARKS: a mark taken off (or changed to a plain answer) fails, and a
+     new one is entered there. This is what sees `fail(why)` in place of `account ? failAccount(why) : fail(why)`.
+Not judged: a fixed literal that names an account ("OpenAI is out of credit") in a plain answer; rule 3 sees only that a
+mark which stood there is gone.
 A line may also carry its reason itself:  // account-words: <reason>
 
 Usage:
@@ -69,11 +73,11 @@ KNOWN: Dict[Tuple[str, str], str] = {
     (
         "lib/core/src/orch_memory_tools.cpp",
         "const std::string cause = embedFailReasonFor(t.kind, t.detail);",
-    ): "memory.write: engine 2 registers memory.edit only, the owner's (setAdminOnly)",
+    ): "memory.write: engine 2 registers memory.edit only, open by role (setAdminOnly): an admin reads the accounts' state in device.status too",
     (
         "lib/core/src/orch_memory_tools.cpp",
         "ToolResult::fail(embedFailReasonFor(t.kind, t.detail)",
-    ): "memory.write and memory.update: engine 2 has them behind memory.edit, the owner's",
+    ): "memory.write and memory.update: engine 2 has them behind memory.edit, open by role (setAdminOnly)",
     (
         "lib/core/src/orch_memory_tools.cpp",
         "std::string w = embedFailWords(t.kind, t.detail);",
@@ -81,7 +85,7 @@ KNOWN: Dict[Tuple[str, str], str] = {
     (
         "lib/core/src/orch_memory_tools.cpp",
         "embedFailLabelReason(eerr);",
-    ): "memory.archive: engine 2 has it behind memory.edit and the LAN server, the owner's",
+    ): "memory.archive: engine 2 has it behind memory.edit, open by role, and the LAN server, the owner's",
     (
         "lib/harness/include/nimbus/harness/plain/head_gate.h",
         "why = orch::parkWords(provider.c_str(), v);",
@@ -105,7 +109,7 @@ KNOWN: Dict[Tuple[str, str], str] = {
     (
         "lib/harness/src/plain_connectors.cpp",
         "why = orch::kSpendFrozenError;",
-    ): "connector_call: the owner writing now only (orch_action_rules)",
+    ): "connector_call: open by role, an admin writing now (orch_action_rules)",
     ("lib/harness/src/vision_caption.cpp", "return closedWords(provider, v);"): "parkedWords itself",
     (
         "lib/harness/src/vision_caption.cpp",
@@ -124,7 +128,7 @@ KNOWN: Dict[Tuple[str, str], str] = {
     (
         "src/agent/adapters/audio_tts.cpp",
         "setWhy(why, gate::words(prov.slug.c_str(), gv));",
-    ): "a voice note's why: send marks every failure; speak is the owner's",
+    ): "account = true beside it: VoiceSent::account, send marks it; speak goes by role",
     (
         "src/agent/adapters/image_gen.cpp",
         "errOut = nimbus::orch::kSpendFrozenError;",
@@ -165,7 +169,7 @@ LOCAL_FAILS: Dict[str, Tuple[int, str]] = {
     "lib/core/src/orch_file_tools.cpp": (42, "the arguments, the path rules and the card"),
     "lib/core/src/orch_memory_tools.cpp": (
         13,
-        "memory.write, update, archive and edit: on engine 2 behind memory.edit, the owner's (setAdminOnly)",
+        "memory.write, update, archive and edit: on engine 2 behind memory.edit, open by role (setAdminOnly)",
     ),
     "lib/core/src/orch_models_tool.cpp": (1, "the query's own fault"),
     "lib/core/src/orch_notes.cpp": (10, "the arguments and the notebook file"),
@@ -177,8 +181,8 @@ LOCAL_FAILS: Dict[str, Tuple[int, str]] = {
     "lib/core/src/orch_tool_registry.cpp": (5, "the access rules' lines and the arguments"),
     "lib/harness/include/nimbus/harness/plain/chat_skill_tools.h": (2, "the skill's text and the card"),
     "lib/harness/src/plain_agents.cpp": (1, "the job's id"),
-    "lib/harness/src/plain_history.cpp": (1, "memory.edit: the owner's (setAdminOnly)"),
-    "src/agent/connectors.cpp": (5, "the owner's connected tool servers: the owner writing now only"),
+    "lib/harness/src/plain_history.cpp": (1, "memory.edit: open by role (setAdminOnly)"),
+    "src/agent/connectors.cpp": (5, "the connected tool servers: open by role, an admin writing now"),
     "src/agent/files_subsystem.cpp": (
         10,
         "the arguments, the card, and a picture's error with no account in it (failAccount beside it)",
@@ -187,12 +191,70 @@ LOCAL_FAILS: Dict[str, Tuple[int, str]] = {
     "src/agent/pdf_tool.cpp": (2, "the document and the card"),
     "src/agent/tools_plain_device.h": (8, "the settings table's reasons"),
     "src/agent/tools_plain_files.cpp": (4, "the arguments and the paths"),
-    "src/agent/tools_plain_send.h": (1, "speak: the owner's (orch_action_rules)"),
+    "src/agent/tools_plain_send.h": (
+        2,
+        "speak, open by role; a voice note's length, the network, Telegram (VoiceSent::account is false)",
+    ),
     "src/sfx/music.cpp": (1, "the track's name"),
 }
 
 FAIL = re.compile(r"\bToolResult::fail\s*\(")
 FIXED = re.compile(r"^\s*(\"\"|(\w+::)*k[A-Z]\w*|(\w+::)*\w*[tT]exts?::\w+|\s|\+|std::string\b|\(|\)|,)*\s*$")
+
+
+# The marks, per file and kind: what replaces, or lets replace, a text about the owner's accounts.
+MARK_KINDS = (
+    "failAccount", "okAccount", "kToolCodeAccount", "accountWhy", "ledgerMoved", "deliverAccount", "accountWords",
+    "otherChat", "accountHidden", "forOthers", "memberRefused", "memberOther", "noAnswer", "account",
+)  # fmt: skip
+# A flag is counted where it is declared, set or read as a member; otherChat where the device asks whose chat it is.
+FLAG = r"(?:\.|->|\*|\bbool&?\s+)\s*{0}\b|(?<![\w>]\s)\b{0}\s*=(?!=)"  # not another type's variable of that name
+MARK_RX = {
+    "account": FLAG.format("account"),
+    "noAnswer": FLAG.format("noAnswer"),
+    "otherChat": r"\borchestrator::otherChat\b",
+}
+MARKS: Dict[str, Dict[str, int]] = {
+    "lib/core/include/nimbus/orch/tool_registry.h": {"failAccount": 2, "okAccount": 1, "kToolCodeAccount": 4},
+    "lib/core/src/orch_memory_tools.cpp": {"okAccount": 1},
+    "lib/core/src/orch_models_tool.cpp": {"failAccount": 1},
+    "lib/harness/include/nimbus/harness/jobs.h": {"accountWhy": 2, "ledgerMoved": 2, "deliverAccount": 1},
+    "lib/harness/include/nimbus/harness/log.h": {"accountHidden": 1},
+    "lib/harness/include/nimbus/harness/plain/chat_binding.h": {
+        "kToolCodeAccount": 1,
+        "accountHidden": 1,
+        "forOthers": 2,
+        "account": 3,
+    },
+    "lib/harness/include/nimbus/harness/plain/deliver.h": {"memberRefused": 1, "memberOther": 1},
+    "lib/harness/include/nimbus/harness/plain/head_gate.h": {"accountWords": 9, "accountHidden": 1},
+    "lib/harness/include/nimbus/harness/plain/turn.h": {"account": 1},
+    "lib/harness/include/nimbus/harness/websearch.h": {"noAnswer": 1},
+    "lib/harness/src/jobs.cpp": {"accountWhy": 11, "ledgerMoved": 4, "deliverAccount": 10, "accountHidden": 2},
+    "lib/harness/src/plain_agents.cpp": {"failAccount": 1},
+    "lib/harness/src/plain_engine.cpp": {"accountHidden": 1, "memberRefused": 1},
+    "lib/harness/src/plain_exchange.cpp": {"memberRefused": 1, "memberOther": 1},
+    "lib/harness/src/plain_history.cpp": {"kToolCodeAccount": 1, "account": 2},
+    "lib/harness/src/plain_truth.cpp": {"account": 1},
+    "lib/harness/src/providers/custom.cpp": {"noAnswer": 2},
+    "lib/harness/src/providers/mistral.cpp": {"noAnswer": 2},
+    "lib/harness/src/vision_caption.cpp": {"accountHidden": 1},
+    "lib/harness/src/websearch.cpp": {"failAccount": 2, "kToolCodeAccount": 1, "noAnswer": 2},
+    "src/agent/adapters/audio_tts.cpp": {"account": 7},
+    "src/agent/adapters/audio_tts.h": {"account": 1},
+    "src/agent/adapters/image_gen.cpp": {"account": 6},
+    "src/agent/adapters/image_gen.h": {"account": 1},
+    "src/agent/adapters/image_vision.cpp": {"otherChat": 1},
+    "src/agent/files_subsystem.cpp": {"failAccount": 2, "account": 1},
+    "src/agent/memory_subsystem.cpp": {"okAccount": 1},
+    "src/agent/telegram.cpp": {"otherChat": 1},
+    "src/agent/tools_plain.cpp": {"failAccount": 1, "kToolCodeAccount": 1},
+    "src/agent/tools_plain_files.cpp": {"kToolCodeAccount": 1},
+    "src/agent/tools_plain_send.cpp": {"account": 2},
+    "src/agent/tools_plain_send.h": {"failAccount": 1, "account": 2},
+    "src/agent/voice_reply.cpp": {"account": 4},
+    "src/agent/voice_reply.h": {"account": 1},
+}
 
 
 class Finding(NamedTuple):
@@ -288,6 +350,32 @@ def scan_fails(path: str, src: str) -> Iterator[Finding]:
         )
 
 
+# Another thing of the same name: a mail account's name in a connector's arguments.
+NO_MARK = {("lib/harness/src/plain_connectors.cpp", "account")}
+
+
+def marks_in(path: str, src: str) -> Dict[str, int]:
+    """How often each kind of mark stands in the code engine 2 compiles of `path`."""
+    e1 = engine1_lines(src.split("\n"))
+    code = "\n".join(l for n, l in enumerate(blank_comments_and_strings(src).split("\n"), 1) if n not in e1)
+    out = {}
+    for kind in MARK_KINDS:
+        n = len(re.findall(MARK_RX.get(kind, r"\b" + kind + r"\b"), code))
+        if n and (path, kind) not in NO_MARK:
+            out[kind] = n
+    return out
+
+
+def scan_marks(path: str, src: str) -> Iterator[Finding]:
+    have, want = marks_in(path, src), MARKS.get(path, {})
+    for kind in MARK_KINDS:
+        a, b = have.get(kind, 0), want.get(kind, 0)
+        if a < b:
+            yield Finding(path, 1, f"{kind}: {a} left of {b}: a text about the owner's accounts lost its mark (MARKS)")
+        elif a > b:
+            yield Finding(path, 1, f"{kind}: {a} where MARKS has {b}: enter the new mark there")
+
+
 def scan(roots=ROOTS) -> List[Finding]:
     skip = engine1_files()
     out: List[Finding] = []
@@ -299,6 +387,7 @@ def scan(roots=ROOTS) -> List[Finding]:
             src = f.read()
         out.extend(scan_makers(rel, src))
         out.extend(scan_fails(rel, src))
+        out.extend(scan_marks(rel, src))
     return out
 
 

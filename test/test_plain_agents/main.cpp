@@ -1065,6 +1065,30 @@ static void test_sml2_a_helpers_account_reason_stays_with_the_owner() {
   orch::providerPark().clear();
 }
 
+// The words for the assistant stand beside a failed helper's text: when no report turn can run (the head is held), the
+// device sends the raw text to the person, and he reads that it failed, never an order meant for the assistant.
+static void test_sml2_the_raw_report_of_a_failed_helper_holds_no_order_to_the_assistant() {
+  for (const bool others : {true, false}) {
+    orch::providerPark().clear();
+    Kept kept;
+    kept.othersChat = others;
+    kept.adapter.pollScript = {agent::JobState::Error};
+    kept.adapter.errorText = "Your credit balance is too low";
+    Device dev(kept);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"scan","task":"scan the news"})").success);
+    dev.busyReports = true;
+    dev.pumps(12);   // past the minute after which the raw results go out
+    TEST_ASSERT_EQUAL(0, dev.reportsRun);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.delivered.size(), others ? "another chat" : "the owner's");
+    const std::string& got = dev.delivered[0];
+    TEST_ASSERT_TRUE_MESSAGE(has(got, others ? "Job [scan] failed: unknown error" : "Job [scan] failed: Your credit balance is too low"), got.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(has(got, "Do not spawn"), got.c_str());
+    const std::string list = dev.call("agent_list", "{}").output;
+    TEST_ASSERT_EQUAL_MESSAGE(others, has(list, "unknown error. Do not spawn it again unless the owner asks"), list.c_str());
+  }
+}
+
 // It runs on another service than the one asked for because that one is closed or has no key: agent_list says why in the
 // owner's chats, and only where it runs in any other. A failure that waited at a restart says the same words.
 static void test_sml2_a_moved_or_restarted_helper_tells_other_chats_no_cause() {
@@ -1321,6 +1345,7 @@ int main(int, char**) {
   RUN_TEST(test_fix610_a_refused_start_is_marked_as_the_accounts_state);
   RUN_TEST(test_sml2_a_helpers_account_reason_stays_with_the_owner);
   RUN_TEST(test_sml2_a_moved_or_restarted_helper_tells_other_chats_no_cause);
+  RUN_TEST(test_sml2_the_raw_report_of_a_failed_helper_holds_no_order_to_the_assistant);
   RUN_TEST(test_the_lan_lists_no_job_and_stops_none);
   RUN_TEST(test_a_report_during_a_turn_is_kept_not_lost);
   RUN_TEST(test_a_job_open_at_restart_reports_after_it);

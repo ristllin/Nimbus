@@ -311,6 +311,32 @@ static void test_a_hosted_search_is_not_a_tavily_call() {
   }
 }
 
+// E2-SML2: what the search service answered is the owner's account (its key, its quota); a network that brought no answer
+// is not, and every chat's assistant reads which of the two it was.
+static void test_sml2_only_a_services_own_refusal_is_the_owners_account() {
+  const struct { const char* name; Exchange ex; const char* says; bool account; } cases[] = {
+      {"no network", harness_test::transportCut(0, "connect timeout"), "network: connect timeout", false},
+      {"a refused key", {"", "", 401, R"({"detail":{"error":"Unauthorized: missing or invalid API key."}})", ""}, "invalid API key", true},
+      {"a full quota", {"", "", 432, R"({"detail":{"error":"This request exceeds your plan's set usage limit."}})", ""}, "usage limit", true},
+  };
+  for (const auto& k : cases) {
+    FakeHttpTransport http;
+    http.script.push_back(k.ex);
+    nimbus::orch::ToolRegistry reg;
+    agent::websearch::WebSearchToolDeps wd;
+    wd.search = [&http](const std::string& q, int n) { return agent::websearch::search(http, "k", q, n); };
+    agent::websearch::registerWebSearchTool(reg, wd);
+    JsonDocument a;
+    a["query"] = "latest python";
+    nimbus::orch::Principal who;
+    who.owner = true;
+    const nimbus::orch::ToolResult r = reg.dispatch("web.search", a.as<JsonObjectConst>(), who);
+    TEST_ASSERT_FALSE_MESSAGE(r.success, k.name);
+    TEST_ASSERT_TRUE_MESSAGE(r.error.find(k.says) != std::string::npos, r.error.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(k.account, r.code == nimbus::orch::kToolCodeAccount, k.name);
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_large_response_parses);
@@ -332,5 +358,6 @@ int main(int, char**) {
   RUN_TEST(test_missing_fields_do_not_produce_garbage);
   RUN_TEST(test_a_control_byte_in_the_query_leaves_escaped);
   RUN_TEST(test_a_hosted_search_is_not_a_tavily_call);
+  RUN_TEST(test_sml2_only_a_services_own_refusal_is_the_owners_account);
   return UNITY_END();
 }

@@ -29,10 +29,11 @@ void addSearch(Device& dev, const agent::websearch::WebSearchToolDeps& d) {
     return inner->dispatch("web.search", a, who);
   }, R"({"type":"object","properties":{"query":{"type":"string"}},"required":["query"]})");
 }
-void addVoice(Device& dev, const char* why, size_t parts) {
+void addVoice(Device& dev, const char* why, size_t parts, bool account = true) {
   static std::string s_why;
   static size_t s_parts;
-  s_why = why, s_parts = parts;
+  static bool s_account;
+  s_why = why, s_parts = parts, s_account = account;
   agent::plainsend::SendDeps d;
   d.inTurn = [] { return true; };
   d.target = [](const std::string&, const nimbus::orch::Principal&, bool) { return std::string("2002"); };
@@ -42,7 +43,7 @@ void addVoice(Device& dev, const char* why, size_t parts) {
   d.screen = [](const std::string&, std::string&) { return true; };
   d.sendVoice = [](const std::string&, const std::string&) {
     agent::plainsend::VoiceSent v;
-    v.why = s_why, v.notesSent = s_parts;
+    v.why = s_why, v.notesSent = s_parts, v.account = s_account;
     return v;
   };
   TEST_ASSERT_TRUE(agent::plainsend::registerSendTools(dev.reg, d));
@@ -175,6 +176,51 @@ static void test_sml2_no_other_chat_reads_the_owners_account_in_a_tool_result() 
         // speech is never behind more; a call through it to `send` is allowed all the same
         aSource(s, k, routed);
       }
+  clearAll();
+}
+
+// A reason that is not the account's is one a guest can do something about: every chat's assistant reads it whole, and
+// nothing goes to the log. A start whose words the job engine chose for this chat is not changed, and not logged, twice.
+void addLongVoice(Device& d) {
+  addVoice(d, "the text is 3,000 characters, over the 2,400-character limit for one voice reply", 0, false);
+}
+agent::websearch::Result silentSearch(const std::string&, int) {
+  agent::websearch::Result r;
+  r.err = "network: timed out after 20 s";
+  r.noAnswer = true;
+  return r;
+}
+void addSilentSearch(Device& d) {
+  agent::websearch::WebSearchToolDeps w;
+  w.search = silentSearch;
+  addSearch(d, w);
+}
+nimbus::orch::ToolResult fullQueue(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+  const std::string text = "not started: - 'scan' did not start: the spawn queue is full (8 waiting)";
+  return nimbus::orch::ToolResult::failAccount(text, text);   // plain_agents.cpp notStarted
+}
+void addFullQueue(Device& d) { d.reg.add("agent_start", "Start.", fullQueue, "{\"type\":\"object\"}"); }
+static void test_sml2_a_reason_that_is_not_the_accounts_is_read_in_every_chat() {
+  const Source kPlain[] = {
+      {"a text over the voice limit", "send", "{\"kind\":\"voice\",\"text\":\"hello\"}", addLongVoice, "over the 2,400-character limit", ""},
+      {"a search with no answer", "web_search", "{\"query\":\"trains\"}", addSilentSearch, "network: timed out after 20 s", ""},
+      {"a full queue", "agent_start", "{}", addFullQueue, "the spawn queue is full (8 waiting)", ""},
+  };
+  for (const Source& s : kPlain)
+    for (const Kind& k : kKinds) {
+      const std::string what = std::string(s.name) + ", " + k.name;
+      clearAll();
+      Logged log;
+      Device dev;
+      nimbus::orch::registerMore(dev.reg);
+      s.add(dev);
+      bootAs(dev, k, what.c_str());
+      dev.model.push(sp::call(s.tool, s.args));
+      dev.model.push(sp::say("Done with it."));
+      TEST_ASSERT_TRUE_MESSAGE(dev.say("please do it").ok(), what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, s.secret), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)log.lines.size(), what.c_str());
+    }
   clearAll();
 }
 

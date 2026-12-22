@@ -194,7 +194,7 @@ static void test_sml2_a_photos_reason_names_no_account_in_another_chat() {
     r.fail = (ReadFail)f;
     r.words = "the words of cause " + std::to_string(f);
     const bool account = r.fail == ReadFail::NoProvider || r.fail == ReadFail::Closed || r.fail == ReadFail::Billing ||
-                         r.fail == ReadFail::Auth;
+                         r.fail == ReadFail::Auth || r.fail == ReadFail::ProviderError;
     const std::string tail = vision::rereadLater(r.fail) ? kTail : std::string();
     s_hidden.clear();
     agent::hlog::setSink([](const char* line) { s_hidden = line; });
@@ -207,6 +207,20 @@ static void test_sml2_a_photos_reason_names_no_account_in_another_chat() {
     TEST_ASSERT_EQUAL_STRING_MESSAGE(account ? ("account: not said in chat 2002: " + r.words).c_str() : "", s_hidden.c_str(),
                                      vision::readFailSlug(r.fail));
   }
+  // The router's credit clamp keeps the class of a provider error and says what is left of his credit (readRefusal); any
+  // other provider error says nothing of it, so nothing is replaced and nothing logged.
+  vision::CaptionResult clamp;
+  clamp.fail = ReadFail::ProviderError;
+  clamp.words = "this request is larger than the remaining credits allow";
+  agent::hlog::setSink([](const char* line) { s_hidden = line; });
+  s_hidden.clear();
+  TEST_ASSERT_EQUAL_STRING("provider error", vision::notReadWords(clamp, "2002").c_str());
+  TEST_ASSERT_EQUAL_STRING("account: not said in chat 2002: this request is larger than the remaining credits allow", s_hidden.c_str());
+  s_hidden.clear();
+  clamp.words = vision::failWords(ReadFail::ProviderError, "", 0);
+  TEST_ASSERT_EQUAL_STRING("provider error", vision::notReadWords(clamp, "2002").c_str());
+  TEST_ASSERT_EQUAL_STRING("", s_hidden.c_str());
+  agent::hlog::setSink(nullptr);
 }
 
 int main(int, char**) {

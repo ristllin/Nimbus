@@ -593,10 +593,11 @@ std::string notReadWords(const CaptionResult& r, const std::string& otherChat) {
   const ReadFail f = r.fail;
   std::string words = r.words;
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  if (!otherChat.empty() &&
-      (f == ReadFail::NoProvider || f == ReadFail::Closed || f == ReadFail::Billing || f == ReadFail::Auth)) {
-    hlog::accountHidden(otherChat, words);
+  // ProviderError too: its words may be the router's credit clamp (readRefusal: "larger than the remaining credits allow").
+  if (!otherChat.empty() && (f == ReadFail::NoProvider || f == ReadFail::Closed || f == ReadFail::Billing ||
+                             f == ReadFail::Auth || f == ReadFail::ProviderError)) {
     words = failWords(ReadFail::ProviderError, std::string(), 0);
+    if (words != r.words) hlog::accountHidden(otherChat, r.words);
   }
 #else
   (void)otherChat;   // the earlier engine names none

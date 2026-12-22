@@ -184,6 +184,7 @@ struct Device {
     c.chatKey = chat;
     c.model = "claude-sonnet-5-5";
     c.summarizerModel = "claude-haiku-5-5";
+    c.role = role;
     plain::ChatBindingDeps d;
     d.platform = &platform;
     d.transport = &model;
@@ -268,6 +269,7 @@ struct Device {
   }
 
   std::string chat = "web";                                // the chat every fire goes to (set before boot)
+  orch::Role role = orch::Role::Admin;                     // whose chat it is
   std::function<void(plain::ChatBindingDeps&)> moreDeps;   // a test's own deps
   Card card;
   tx::CardTxFiles files;
@@ -1170,6 +1172,7 @@ int main(int, char**) {
   RUN_TEST(test_sml2_every_message_nobody_asked_for_is_shown_once_in_every_chat);
   RUN_TEST(test_sml2_a_restart_between_the_send_and_the_append_shows_the_note_once);
   RUN_TEST(test_sml2_the_row_is_the_text_as_it_left_and_reaches_no_model);
+  RUN_TEST(test_sml2_a_withheld_note_finished_later_gets_no_row);
   RUN_TEST(test_sml2_the_device_writes_one_row_a_message);
   return UNITY_END();
 }

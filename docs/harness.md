@@ -1035,15 +1035,18 @@ assistant, a receipt and every later turn hold the neutral words only (lane E2-S
 
 - **A tool's answer:** `ChatBinding::forOthers`. The tool marks the text (`ToolResult::failAccount`, `okAccount`) and may
   bring the words for others; without them a failure reads "tool unavailable: <tool>". `system.health` leaves out its
-  Providers row, a search in memories the reason for the keyword match, a voice note why it failed.
-- **A helper:** `JobEngine::accountWhy`. The reason reads "unknown error", with the words that keep it from being started
-  again unasked; that it may have run is said in every chat.
+  Providers row, a search in memories the reason for the keyword match, a voice note or a web search the service's
+  refusal (a text over the limit or a busy network is said in every chat).
+- **A helper:** `JobEngine::accountWhy`. The reason reads "unknown error"; beside it, for the assistant alone, that it is
+  not to be started again unasked. That it may have run is said in every chat.
 - **A photo's "not read" note:** `vision::notReadWords`, by the typed cause.
 - **A status line:** the neutral line (`plain::accountWords`) or the member's sentence, always `(ref A08)`.
 
-Each replacement writes one device log line with the chat and the true cause (`account: not said in chat ...`). A second
-admin keeps `/usage`, `/budget`, `device.status` and `device.log`: those go by his role.
-`tools/release_gate/check_account_words.py` fails a new place that builds a text from these words without the mark.
+Each replacement writes one device log line with the chat and the true cause (`account: not said in chat ...`). What a
+role opens stays as the role has it: a second admin reads the state of the accounts in `/usage`, `/budget`,
+`device.status`, `device.log`, `memory.edit` and the connector tools, in his own chat too.
+`tools/release_gate/check_account_words.py` fails a new place that builds a text from these words without the mark, and a
+file that has fewer marks than it had.
 
 ### Routines on engine 2: isolated runs and held delivery
 

@@ -567,7 +567,8 @@ class JobEngine {
   // unreported from before this boot.
   void restoreUnreported();
   // A failure line parked as `chatId`'s result (failed: the engine's own line), for the report.
-  void parkFailure(const char* tag, const std::string& label, const std::string& chatId, const std::string& text);
+  void parkFailure(const char* tag, const std::string& label, const std::string& chatId, const std::string& text,
+                   const std::string& hint = std::string());   // FreshResult::hint: the assistant reads it, no person
   bool restoredUnreported_ = false;
   // Where a spawn runs: the provider (explicit hint, connector routing, then
   // firstSubProvider), its adapter and the model. A provider with no key of its
@@ -665,12 +666,13 @@ class JobEngine {
   // E2-FIX610: a line that names a key, a credit or a limit, or a step of the owner's: his chat's only (Deps::ownerChat;
   // spend_guard.h has the others'). `stopped`: of a helper that ran, else of one that did not start.
   void deliverAccount(const std::string& chatId, const std::string& ownersWords, bool stopped = false);
-  // Lane E2-SML2: `why` as the assistant of `chatId` may read it (the refusal note, the ledger, a failed helper's report):
-  // whole in the owner's chats; in any other "unknown error" and that it is not to be started again unasked.
+  // Lane E2-SML2: `why` as `chatId` may read it (the refusal note, the ledger, a failed helper's report): whole in the
+  // owner's chats; in any other "unknown error", and that it is not to be started again unasked. That sentence is the
+  // assistant's: with `hint` it goes there and not into the text, which a person gets when no report turn can run.
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  std::string accountWhy(const std::string& chatId, const std::string& why) const;
+  std::string accountWhy(const std::string& chatId, const std::string& why, std::string* hint = nullptr) const;
 #else   // the earlier engine: every chat reads the reason
-  static const std::string& accountWhy(const std::string&, const std::string& why) { return why; }
+  static const std::string& accountWhy(const std::string&, const std::string& why, std::string* = nullptr) { return why; }
 #endif
   void emitJobState(const char* tag, const char* backend, nimbus::orch::JobState st);
   void emitJobCleared(uint32_t key);

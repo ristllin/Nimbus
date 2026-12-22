@@ -98,6 +98,7 @@ Result search(HttpTransport& http, const std::string& apiKey,
 
   if (status == 0) {
     res.err = "network: " + (err.empty() ? std::string("transport failed") : err);
+    res.noAnswer = true;
     return res;
   }
   if (status < 200 || status >= 300) {
@@ -161,7 +162,12 @@ void registerWebSearchTool(nimbus::orch::ToolRegistry& reg, const WebSearchToolD
             if ((r.ok || r.billed) && deps.recordCall && !r.hosted) deps.recordCall();
             // Report the ACTUAL cause - one catch-all string used to send the model
             // retrying a search that could never work.
-            if (!r.ok) return ToolResult::failAccount("web search failed: " + r.err);   // the service's own words may be in it
+            // E2-SML2: the service's own words may be in it, unless none came: then every chat's assistant reads why.
+            if (!r.ok) {
+              ToolResult failed = ToolResult::fail("web search failed: " + r.err);   // account-words: marked below
+              if (!r.noAnswer) failed.code = nimbus::orch::kToolCodeAccount;
+              return failed;
+            }
             return ToolResult::ok(r.digest);
           },
           R"({"type":"object","properties":{"query":{"type":"string"},"max_results":{"type":"integer"}},"required":["query"]})");

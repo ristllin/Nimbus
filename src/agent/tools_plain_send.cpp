@@ -114,6 +114,7 @@ ps::SendDeps deviceDeps() {
     v.notesSent = o.notesSent;
     v.receipt = o.receipt;
     v.why = o.why;
+    v.account = o.account;
     return v;
   };
   d.speak = [](const std::string& text, std::string& why) {

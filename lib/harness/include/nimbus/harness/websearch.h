@@ -30,6 +30,9 @@ struct Result {
   bool        billed = false;
   // The provider's own search ran instead of Tavily: not a Tavily call on its budget.
   bool        hosted = false;
+  // Lane E2-SML2: `err` is the network's, or an empty answer's: nothing of the account and no words of the service in it.
+  // Set only where that is known; any other error is marked (registerWebSearchTool).
+  bool        noAnswer = false;
 };
 
 // One search round-trip. `maxResults` is clamped to [1,10].

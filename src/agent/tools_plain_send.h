@@ -33,6 +33,7 @@ struct VoiceSent {
   size_t notesSent = 0;
   std::string receipt;   // Telegram's message id of the first note
   std::string why;
+  bool account = false;   // why: the speech service refused it, its gate is closed or it has no key (E2-SML2)
 };
 
 struct SendDeps {
@@ -114,11 +115,12 @@ inline ToolResult sendWords(const SendDeps& d, ArduinoJson::JsonObjectConst a, c
   }
   const VoiceSent v = d.sendVoice(chat, text);
   if (v.delivered) return ToolResult::ok(tr::kSendVoiceDone + v.receipt);
-  // The voice code says why in words, with no class: another chat than the owner's gets none of them (E2-SML2).
   std::string parts;
   if (v.notesSent) parts = tr::kSendVoiceParts + std::to_string((unsigned long long)v.notesSent);
   const std::string failed = tr::kSendVoiceFailed;   // "voice note not delivered: "
-  return ToolResult::failAccount(failed + v.why + parts, failed.substr(0, failed.size() - 2) + parts);
+  // The text's length, a busy network, Telegram: every chat's assistant reads why, so it can do something about it.
+  if (!v.account) return ToolResult::fail(failed + v.why + parts);
+  return ToolResult::failAccount(failed + v.why + parts, failed.substr(0, failed.size() - 2) + parts);   // E2-SML2
 }
 
 }  // namespace detail

@@ -49,15 +49,21 @@ String tempPath() {
   return String(p);
 }
 
-// One note: synthesize, upload, delete. False with `why` when it did not arrive.
+// Why a note did not arrive; `account`: the speech service refused it, its gate is closed or it has no key (E2-SML2).
+struct NoteFail {
+  String why;
+  bool   account = false;
+};
+
+// One note: synthesize, upload, delete. False with `fail` when it did not arrive.
 bool sendNote(const String& chat, const std::string& note, size_t k, size_t n, VoiceNoteSent& sent,
-              String& why) {
+              NoteFail& fail) {
   const String path = tempPath();
   String ttsWhy;
-  const size_t clip = tts::synthesizeToFile(String(note.c_str()), path.c_str(), "mp3", nullptr, &ttsWhy);
+  const size_t clip = tts::synthesizeToFile(String(note.c_str()), path.c_str(), "mp3", nullptr, &ttsWhy, &fail.account);
   if (!clip) {
     LittleFS.remove(path);   // synthesizeToFile removes a cut clip; this covers the rest
-    why = String("text-to-speech failed: ") + (ttsWhy.length() ? ttsWhy : String("no audio came back"));
+    fail.why = String("text-to-speech failed: ") + (ttsWhy.length() ? ttsWhy : String("no audio came back"));
     return false;
   }
   char title[40];
@@ -70,7 +76,7 @@ bool sendNote(const String& chat, const std::string& note, size_t k, size_t n, V
   const telegram::MediaReceipt r = telegram::sendMediaNow(chat, "audio", path.c_str(), opt);
   LittleFS.remove(path);   // a delivered clip was archived before sendMediaNow returned
   if (!r.ok) {
-    why = String("Telegram did not accept it (") + r.error + ")";
+    fail.why = String("Telegram did not accept it (") + r.error + ")";
     return false;
   }
   sent.messageId = r.messageId;
@@ -120,15 +126,16 @@ Outcome deliver(const String& chatId, const String& asked) {
   const uint32_t started = millis();
   for (size_t i = 0; i < plan.notes.size(); i++) {
     VoiceNoteSent one;
-    String why;
+    NoteFail fail;
     const size_t chars = nimbus::orch::textChars(plan.notes[i]);
     const bool fits = nimbus::orch::voiceNoteFits(millis() - started, i, chars);
-    if (!fits) why = nimbus::orch::voiceBudgetText().c_str();
-    if (!fits || !sendNote(chatId, plan.notes[i], i + 1, plan.notes.size(), one, why)) {
-      o.toolText = nimbus::orch::voiceFailedText(sent, plan.notes.size(), std::string(why.c_str()));
-      o.why = why.c_str();
+    if (!fits) fail.why = nimbus::orch::voiceBudgetText().c_str();
+    if (!fits || !sendNote(chatId, plan.notes[i], i + 1, plan.notes.size(), one, fail)) {
+      o.toolText = nimbus::orch::voiceFailedText(sent, plan.notes.size(), std::string(fail.why.c_str()));
+      o.why = fail.why.c_str();
+      o.account = fail.account;
       alogf("voice: %u of %u note(s) reached Telegram; stopped: %s", (unsigned)sent.size(),
-            (unsigned)plan.notes.size(), why.c_str());
+            (unsigned)plan.notes.size(), fail.why.c_str());
       return o;
     }
     sent.push_back(one);

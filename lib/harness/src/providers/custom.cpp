@@ -720,6 +720,7 @@ websearch::Result zaiWebSearch(const ProviderDeps& pd, const std::string& query,
   if (code <= 0) {
     res.err = wire::headTransportError(pd, t0, kZaiHeadTimeoutMs);
     res.billed = wire::lastExchange().noResponse;
+    res.noAnswer = !wire::lastExchange().spendFrozen;   // the spend stop answers here too
     return res;
   }
   if (code != 200) {
@@ -732,6 +733,7 @@ websearch::Result zaiWebSearch(const ProviderDeps& pd, const std::string& query,
                                answer.size(), 1);
   if (answer.empty()) {
     res.err = "the search came back with no text";
+    res.noAnswer = true;
     return res;
   }
   res.ok = true;

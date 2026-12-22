@@ -28,6 +28,7 @@
 
 #include "nimbus/harness/prompt_layout.h"
 #include "nimbus/orch/body_budget.h"
+#include "nimbus/orch/spend_ceiling.h"    // installSpendFreeze
 #include "nimbus/orch/request_budget.h"   // minFinalTokensFor: the minimum final the doc states
 #include "nimbus/orch/transcript.h"
 
@@ -1933,6 +1934,37 @@ static void test_web_search_walks_to_zai_then_says_why() {
   }
 }
 
+// E2-SML2: only a search no answer came to is not the owner's account (Result::noAnswer: every chat's assistant reads
+// why). The service's refusal is his, and so is his own spend stop, which answers with no request sent.
+static void test_sml2_a_hosted_search_knows_a_silent_network_from_a_refusal() {
+  const std::string kNoText = "{\"choices\":[{\"message\":{\"content\":\"\"}}],\"outputs\":[],\"usage\":{}}";
+  const struct { const char* name; harness_test::Exchange ex; bool frozen, noAnswer; } cases[] = {
+      {"no network", harness_test::transportCut(0, "connect timeout"), false, true},
+      {"no text", {"", "", 200, kNoText}, false, true},
+      {"out of credit", {"", "", 402, "{\"message\":\"no credit\",\"error\":{\"message\":\"no credit\"}}"}, false, false},
+      {"the spend stop", {"", "", 200, kNoText}, true, false},
+  };
+  for (const bool zai : {false, true})
+    for (const auto& k : cases) {
+      const std::string what = std::string(zai ? "zai, " : "mistral, ") + k.name;
+      providers::clearHostParks();
+      FakeProviderDeps d;
+      d.http.script.push_back(k.ex);
+      auto pd = d.contract();
+      pd.customBase = [] { return std::string("https://api.z.ai"); };
+      pd.customPathPrefix = [] { return std::string("/api/paas/v4"); };
+      pd.customKey = [] { return std::string("tok"); };
+      pd.customConv = [] { return std::string("openai"); };
+      if (k.frozen) orch::installSpendFreeze([] { return true; });
+      const auto r = zai ? providers::zaiWebSearch(pd, "trains", 5) : providers::mistralWebSearch(pd, "trains");
+      orch::installSpendFreeze(nullptr);
+      TEST_ASSERT_FALSE_MESSAGE(r.ok, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(k.frozen ? 0 : 1, (int)d.http.seen.size(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(k.noAnswer, r.noAnswer, (what + ": " + r.err).c_str());
+    }
+  providers::clearHostParks();
+}
+
 // ---- R1: photos to the head as images --------------------------------------------
 // Chat-completions image_url parts (a data URL string, Mistral's documented form),
 // each after a text label, the turn text last, in the seeded user message only; the
@@ -2333,6 +2365,7 @@ int main(int, char**) {
   RUN_TEST(test_a_sub_on_a_model_refusing_builtins_keeps_its_tools);
   RUN_TEST(test_web_search_runs_on_mistral_builtin);
   RUN_TEST(test_web_search_walks_to_zai_then_says_why);
+  RUN_TEST(test_sml2_a_hosted_search_knows_a_silent_network_from_a_refusal);
   RUN_TEST(test_fold_is_a_plain_completion);
   RUN_TEST(test_r1_image_url_parts_in_the_seeded_user_message);
   RUN_TEST(test_r1_mistral_model_without_image_input_reads_transcriptions);

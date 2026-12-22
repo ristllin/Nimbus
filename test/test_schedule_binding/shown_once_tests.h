@@ -231,6 +231,33 @@ void test_sml2_the_row_is_the_text_as_it_left_and_reaches_no_model() {
   TEST_ASSERT_TRUE(tx::dayRowOf(s.history.rows[0]).ours);
 }
 
+// A note the outbound screen withheld from a member, whose append failed or was cut by a restart: the pass that finishes
+// it does not know the verdict, so no row says that he got it. A note that went keeps the row of its own pass; the
+// owner's chat is never screened, so its row is written in whichever pass comes to it.
+void test_sml2_a_withheld_note_finished_later_gets_no_row() {
+  for (const bool member : {true, false})
+    for (const bool withheld : {true, false}) {
+      const std::string what = std::string(member ? "a member" : "the owner") + (withheld ? ", withheld" : ", sent");
+      Shown s(member ? "2002" : "1001", false);
+      s.dev.role = member ? orch::Role::User : orch::Role::Admin;
+      s.dev.moreDeps = [withheld](plain::ChatBindingDeps& d) {
+        recordRows(d);
+        d.replyScreen = [withheld](const std::string&, const std::string&) { return !withheld; };
+      };
+      s.dev.boot();
+      TEST_ASSERT_TRUE(s.dev.held.put(noteOf(s, kWords, "", plain::HeldState::Ready)).ok());
+      plain::OwnerSink sink = s.dev.binding->ownerSink();
+      sink.append = [](const std::string&, uint64_t) { return plain::Status::fail(tx::Err::Io, "test.append"); };
+      TEST_ASSERT_FALSE(plain::drainHeld(s.dev.held, sink, s.dev.platform.nowEpoch(), 0, s.awake(), plain::kDayStartDefaultMin));
+      TEST_ASSERT_EQUAL_MESSAGE(withheld ? 0 : 1, s.sends(kWords), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(withheld ? 0 : 1, s.history.holding(kWords), what.c_str());
+      s.dev.boot();   // a restart: the verdict is gone
+      TEST_ASSERT_TRUE_MESSAGE(s.drain(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(withheld && member ? 0 : 1, s.history.holding(kWords), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(withheld ? 0 : 1, s.sends(kWords), what.c_str());
+    }
+}
+
 // The device's side (Arduino only): its recorder, the binding it is given to, and one row for a helper's line.
 void test_sml2_the_device_writes_one_row_a_message() {
   std::string src;

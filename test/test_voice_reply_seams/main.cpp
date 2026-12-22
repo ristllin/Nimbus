@@ -156,6 +156,26 @@ static void test_a_clip_is_used_only_when_whole() {
   TEST_ASSERT_EQUAL_size_t(0, count(tts, "millis() + 25000"));
 }
 
+// E2-SML2: a failed voice note is the owner's account only where the speech service refused it, its gate is closed or it
+// has no key; the text's length, the time, a network with no answer and Telegram are not (VoiceSent::account).
+static void test_sml2_only_the_speech_service_marks_a_failed_note() {
+  const std::string tts = code("src/agent/adapters/audio_tts.cpp");
+  TEST_ASSERT_EQUAL_size_t(1, count(tts, "if (account) *account = false;"));
+  TEST_ASSERT_EQUAL_size_t(2, count(tts, "if (account) *account = true;"));
+  TEST_ASSERT_EQUAL_size_t(1, count(tts, "if (account) *account = status != 0;"));
+  TEST_ASSERT_EQUAL_size_t(4, count(tts, "*account = "));
+  const std::string synth = bodyOf(tts, "size_t synthesizeToFile(");
+  TEST_ASSERT_TRUE(before(synth, "*account = false;", "nothing to say"));
+  for (const char* gate : {"if (prov.key.length() == 0) {", "if (!gv.open) {"})
+    TEST_ASSERT_TRUE_MESSAGE(between(synth, gate, "return 0;").find("*account = true;") != std::string::npos, gate);
+  TEST_ASSERT_TRUE(bodyOf(tts, "void noteRefusal(").find("*account = status != 0;") != std::string::npos);
+  const std::string voice = code("src/agent/voice_reply.cpp");
+  TEST_ASSERT_TRUE(bodyOf(voice, "bool sendNote(").find("&ttsWhy, &fail.account);") != std::string::npos);
+  TEST_ASSERT_EQUAL_size_t(1, count(voice, ".account = "));
+  TEST_ASSERT_TRUE(voice.find("o.account = fail.account;") != std::string::npos);
+  TEST_ASSERT_TRUE(code("src/agent/tools_plain_send.cpp").find("v.account = o.account;") != std::string::npos);
+}
+
 static void test_spoken_only_after_the_speaker_opened() {
   const std::string orch = code("src/agent/orchestrator_common.cpp");   // the reply sinks (RB-SEAM1b)
   const std::string speak = bodyOf(orch, "bool speakOnDevice(const String& text, bool capture, String* why) {");
@@ -178,6 +198,7 @@ int main(int, char**) {
   RUN_TEST(test_the_reply_tools_run_outside_the_card_lock);
   RUN_TEST(test_every_speaker_open_is_checked_and_reported);
   RUN_TEST(test_a_clip_is_used_only_when_whole);
+  RUN_TEST(test_sml2_only_the_speech_service_marks_a_failed_note);
   RUN_TEST(test_spoken_only_after_the_speaker_opened);
   RUN_TEST(test_the_voice_result_is_the_receipt);
   return UNITY_END();

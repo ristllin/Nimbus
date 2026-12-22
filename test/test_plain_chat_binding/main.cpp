@@ -8140,6 +8140,7 @@ static void runNoticeTests() {
   RUN_TEST(ntc1::account_lines::test_fix610_a_recheck_with_nothing_to_say_sends_nothing);
   RUN_TEST(ntc1::account_lines::test_fix610_a_line_over_a_held_note_is_kept_without_the_services_words);
   RUN_TEST(ntc1::account_lines::test_sml2_no_other_chat_reads_the_owners_account_in_a_tool_result);
+  RUN_TEST(ntc1::account_lines::test_sml2_a_reason_that_is_not_the_accounts_is_read_in_every_chat);
   RUN_TEST(ntc1::account_lines::test_sml2_the_turns_own_tools_pass_the_same_filter);
   RUN_TEST(ntc1::account_lines::test_sml2_a_members_refusal_has_one_reference_for_every_cause);
 }

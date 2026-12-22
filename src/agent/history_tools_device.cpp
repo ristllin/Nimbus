@@ -173,7 +173,9 @@ void registerHistory(orch::ToolRegistry& reg, const orch::MemoryContext& mem) {
 
 bool lanMemorySearch(const orch::Principal& who, const std::string& query, std::string& out) {
   if (!s_memBound) return (out = agent::plain::texts::tool_results::kMemBadArgs, false);
-  return memoriesSearch(who, query, out);
+  const orch::ToolResult r = memoriesSearch(who, query);
+  out = r.success ? r.output : r.error;
+  return r.success;
 }
 
 bool lanFileSearch(const orch::Principal& who, const std::string& query, const std::string& project, std::string& out) {

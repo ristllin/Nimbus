@@ -29,10 +29,11 @@ String activeProvider();
 // The read window is sized to the text (nimbus::orch::ttsDeadlineMs). A clip the
 // window or a dropped connection cut short is never used: the partial file is
 // removed and 0 returned, with "truncated at N B" in `why` (when given), as every
-// other failure names its reason there.
+// other failure names its reason there. `account` (when given): that reason is the provider's refusal, its closed gate or
+// its missing key, never the network's or the device's.
 size_t synthesizeToFile(const String& text, const char* outPath,
                         const char* format = "mp3", const char* voice = nullptr,
-                        String* why = nullptr);
+                        String* why = nullptr, bool* account = nullptr);
 
 }  // namespace tts
 }  // namespace agent

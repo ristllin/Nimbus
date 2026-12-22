@@ -675,11 +675,15 @@ const OutRow kOutRows[] = {
     {kHeadGate, "if (!at.owner && !personWrote) return std::string();", 1},
     {kHeadGate, "accountWords(where.owner, line, chat)", 1},   // the line of a turn stopped between two rounds
     {kDevice, "accountStopLine(", 2},    // refusalFor in the chat's words; limitsInTurn, which the engine words
-    {kDevice, "return plain::accountStopLine(stopFor(host), limitChatOf(chat).owner, chat);", 1},
+    {kDevice, "return plain::accountStopLine(stop, limitChatOf(chat).owner, chat);", 1},
     {kDevice, "overBudgetLine(", 1},     // limitsInTurn
     {kDevice, "refusalFor(", 3},         // its definition, answeredBeforeTurn, keptBinding
-    {kDevice, "const std::string stop = refusalFor(host, chatId);", 1},   // read once: the line is that stop's
-    {kDevice, "line = refusalFor(host, chatId);", 1},
+    {kDevice, "const std::string stop = refusalFor(stopFor(host), chatId);", 1},   // read once: the line is that stop's
+    // A kept message's line is made only while it is still to be said (E2-SML2: making it logs the cause), by the one
+    // caller that says it.
+    {kDevice, "if (line && !keptTold(chatId)) *line = refusalFor(stop, chatId);", 1},
+    {kDevice, "keptBinding(chatId, &line);\n  if (!b) return keptStalled(chatId, line.c_str());", 1},
+    {kDevice, "keptBinding(chatId, nullptr);\n  return b && b->holdsMessage(w.src, w.m);", 1},
     {kDevice, "|| told || !limitChatOf(std::string(chatId.c_str())).owner) return;", 1},   // the text-mode line is his
     {kDevice, "pausedLine(", 0},
     {kDevice, "d.ownerChat = [](const std::string& chat) { return limitChatOf(chat).owner; };", 1},

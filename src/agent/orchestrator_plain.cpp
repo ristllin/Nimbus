@@ -1657,9 +1657,9 @@ plain::AccountStop stopFor(const String& host) {
   return spend::frozen() ? plain::overallCap() : plain::AccountStop::None;
 }
 bool stopped(const String& host) { return stopFor(host) != plain::AccountStop::None; }
-std::string refusalFor(const String& host, const String& chatId) {
+std::string refusalFor(plain::AccountStop stop, const String& chatId) {
   const std::string chat(chatId.c_str(), chatId.length());
-  return plain::accountStopLine(stopFor(host), limitChatOf(chat).owner, chat);
+  return plain::accountStopLine(stop, limitChatOf(chat).owner, chat);
 }
 
 // The person's message into the chat's day stream (the web chat's history, a later migration's
@@ -2033,15 +2033,21 @@ bool keepMessage(const String& text, const String& fromName, const String& chatI
   return line ? sayInstead(chatId, line) : true;
 }
 
-// The binding a kept message is answered on (null: no turn can run; `line` is the person's line and
-// `setting` says whether a setting is the cause: no key, not Claude, the monthly limit).
-plain::ChatBinding* keptBinding(const String& chatId, std::string& line, bool& setting) {
-  const String host = store::resolvedOrchHost();
-  line = refusalFor(host, chatId);
-  setting = !line.empty();
-  if (setting) return nullptr;
+// Was the person told why his kept messages wait (keptStalled)?
+bool keptTold(const String& chatId) {
+  return std::find(s_keptStallTold.begin(), s_keptStallTold.end(), std::string(chatId.c_str())) != s_keptStallTold.end();
+}
+// The binding a kept message is answered on (null: no turn can run; `line`, for a caller that says it, is the person's
+// line). E2-SML2: a setting's line (no key, a cap) is made only while it is still to be said: making it writes the cause
+// to the owner's log.
+plain::ChatBinding* keptBinding(const String& chatId, std::string* line) {
+  const plain::AccountStop stop = stopFor(store::resolvedOrchHost());   // read once: the line is that stop's
+  if (stop != plain::AccountStop::None) {
+    if (line && !keptTold(chatId)) *line = refusalFor(stop, chatId);
+    return nullptr;
+  }
   plain::ChatBinding* b = chatFor(chatId, roleOfChat(chatId));
-  if (!b) line = s_noStartWhy ? s_noStartWhy : kNoStartLine;
+  if (!b && line) *line = s_noStartWhy ? s_noStartWhy : kNoStartLine;
   return b;
 }
 
@@ -2051,8 +2057,7 @@ plain::ChatBinding* keptBinding(const String& chatId, std::string& line, bool& s
 // ruling 81); the person is told the cause once while it lasts (ruling 116; null or "": no line).
 plain::WaitingAnswer keptStalled(const String& chatId, const char* line, const char* kept = nullptr) {
   s_keptRetryAt = millis() | 1;
-  for (const std::string& c : s_keptStallTold)
-    if (c == chatId.c_str()) return plain::WaitingAnswer::Later;
+  if (keptTold(chatId)) return plain::WaitingAnswer::Later;
   s_keptStallTold.push_back(chatId.c_str());
   alogf("e2: chat %s cannot run a turn yet: its kept messages wait and are tried again in a minute", chatId.c_str());
   if (line && *line) sayInstead(chatId, line, kept);
@@ -2068,8 +2073,7 @@ plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& ch
     return plain::WaitingAnswer::Done;
   }
   std::string line;
-  bool setting = false;
-  plain::ChatBinding* b = keptBinding(chatId, line, setting);
+  plain::ChatBinding* b = keptBinding(chatId, &line);
   if (!b) return keptStalled(chatId, line.c_str());
   if (heapLow(chatId)) {   // G62: kept, tried again in a minute; no line, so no told mark
     s_keptRetryAt = millis() | 1;   // the held head's line still goes on a later try (review of wave 1)
@@ -2078,7 +2082,7 @@ plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& ch
   // Told already and still held: the park is only read, so the retries spend none of its latches.
   const String host = store::resolvedOrchHost();
   std::string why;
-  if (std::find(s_keptStallTold.begin(), s_keptStallTold.end(), std::string(chatId.c_str())) != s_keptStallTold.end() &&
+  if (keptTold(chatId) &&
       plain::headHeld(host.c_str(), keyOf(host.c_str()), store::providerOverBudget(host), (uint32_t)millis(), why) &&
       !standInNow())
     return keptStalled(chatId, nullptr);
@@ -2114,9 +2118,7 @@ plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& ch
 
 // Did a turn take this message before a restart (its row or update ids are in the conversation)?
 bool keptTaken(const plain::WaitingMessage& w, const String& chatId) {
-  std::string line;
-  bool setting = false;
-  plain::ChatBinding* b = keptBinding(chatId, line, setting);
+  plain::ChatBinding* b = keptBinding(chatId, nullptr);
   return b && b->holdsMessage(w.src, w.m);
 }
 
@@ -2152,7 +2154,7 @@ void answerKeptMessages() {
 // (a block, the limit, the park); `sent` then says whether a line went out. `gate` holds the verdict.
 bool answeredBeforeTurn(const String& text, const String& fromName, const String& chatId, const String& host,
                         plain::MessageGate& gate, bool& sent) {
-  const std::string stop = refusalFor(host, chatId);   // read once: a stop that lifts meanwhile never leaves him with nothing
+  const std::string stop = refusalFor(stopFor(host), chatId);   // read once: a stop that lifts meanwhile never leaves him with nothing
   if (!stop.empty()) {
     captureOwnerRow(text, fromName, chatId, false);
     leaveToImport(chatId);

@@ -1548,6 +1548,7 @@ websearch::Result mistralWebSearch(const ProviderDeps& pd, const std::string& qu
   if (code <= 0) {
     res.err = wire::headTransportError(pd, t0, kSyncSubCeilingMs);
     res.billed = wire::lastExchange().noResponse;
+    res.noAnswer = !wire::lastExchange().spendFrozen;   // the spend stop answers here too
     return res;
   }
   if (code != 200) {
@@ -1566,6 +1567,7 @@ websearch::Result mistralWebSearch(const ProviderDeps& pd, const std::string& qu
                                requestChars, reply.size(), runs);
   if (reply.empty()) {
     res.err = "the search came back with no text";
+    res.noAnswer = true;
     return res;
   }
   res.ok = true;
