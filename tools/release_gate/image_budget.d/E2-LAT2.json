@@ -1,0 +1,12 @@
+{
+  "lane": "E2-LAT2",
+  "allowance_bytes": 8448,
+  "envs": {
+    "esp32s3-e1": 2304,
+    "esp32s3-cyd-e1": 2304,
+    "esp32s3-cyd-35-e1": 2304,
+    "esp32s3-cyd-40-e1": 2304
+  },
+  "static_dram_bytes": 224,
+  "why": "Lane E2-LAT2 (v6.2.0): every reply sooner. A short Sonnet reply on Telegram takes 5.3 s from the message (14.0 s in v6.1.0) and 3.0 s on the web page, measured on the bench at the lane's tip before its rebase. The lane's brief set no image limit (\"image is no issue\"). Same-tree code bytes (check_image_size.measure) against 356ef33e2: esp32s3-cyd-e2 6,006,799 B to 6,015,137 B, +8,338 B; test-e2 +8,354 B; both rounded up to 8,448 B, and the other engine-2 images take the same code. Engine 1 (esp32s3-cyd-e1 5,662,489 B to 5,664,529 B, +2,040 B, rounded up to 2,304 B): the usage history's day file and the in-place overwrite sit in shared code. In it, by symbols: the reply handed over before its check, with the rules for a line that follows it (about 2,400 B), the usage history written one day at a time and read back whole (about 1,500 B), files overwritten in place, spend figures held to the turn's end and written before a restart (about 1,300 B), one line a chat for messages that wait, reports and page questions that end the long poll, littlefs reads through a buffer (about 1,200 B); the rest are small. The slot keeps 472,032 B free. Static DRAM +216 B on engine 2 (esp32s3-cyd-e2 91,164 B to 91,380 B): 128 B are the read buffer that saves a heap block for every 128 B littlefs reads; engine 1 +40 B."
+}
