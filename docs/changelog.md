@@ -105,9 +105,9 @@ follows.
   Telegram's stand-in, so Telegram's own delay comes on top. For the web page a script asked every 0.4 seconds.
 - **One connection to Anthropic or OpenAI:** about 1.55 seconds with a full check, about 0.03 when it starts from the last one.
   To Telegram: about 0.65.
-- **Computer tests (@@DATE@@, the release's code):** @@NATIVE@@ tests, none failed. The release tools' own tests and the hosted
+- **Computer tests (23 Dec, the release's code):** more than 7,800 tests, none failed. The release tools' own tests and the hosted
   service's tests pass.
-- **Free room for an update:** @@F35@@ B on the Freenove 3.5 and 4.0 inch boards, @@F28@@ B on the 2.8 inch, @@CLA@@ B on the
+- **Free room for an update:** 471,408 B on the Freenove 3.5 and 4.0 inch boards, 471,488 B on the 2.8 inch, 504,944 B on the
   Nimbus Classic; our minimum is 300,000 B.
 - **Answer quality** was not measured for this release (last measured for v6.0.0).
 
@@ -153,7 +153,7 @@ No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their i
 - how soon the device is ready after a reply from Claude;
 - a restart while a helper's report is answered, a chat that no longer started, and a reply of line breaks alone;
 - what a helper's report costs, and the open connection while a helper runs;
-- all of its points above: another person's chat, the routine at your limit, removed chats' photos;
+- another person's chat, the routine at your limit, and a removed chat's photos;
 - photo copies through Cumulo;
 - anything through a real Telegram chat; Telegram's real servers only refused our made-up token;
 - a board without a memory card, and a light ring's brightness;
