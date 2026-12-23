@@ -293,7 +293,12 @@ inline void test_an_album_on_a_bad_link_does_not_trip_the_spend_guard() {
 // tool call. `restart`: the first message after one, where nothing is known of the conversation.
 struct Cold {
   Chat c{"claude-fable-5-2"};
-  explicit Cold(bool restart, bool hour = false) {
+  explicit Cold(bool restart, bool hour = false, bool connector = false) {
+    if (connector) {   // one of the owner's, with a watch of its own
+      plain::connectorWatch = plain::ConnectorWatch();
+      c.connectors = [] { return std::vector<nimbus::orch::ConnectorInfo>{con1::server("notes", "anthropic")}; };
+      TEST_ASSERT_TRUE(c.boot(c.name).ok());
+    }
     if (hour) {   // the owner's one-hour cache, from the conversation's start
       c.moreDeps = [](plain::ChatBindingDeps& d) {
         d.monthCeilingMicro = [] { return (uint64_t)20000000; };
@@ -340,6 +345,38 @@ inline void test_a_lost_try_before_an_answer_that_writes_the_cache_is_no_second_
       }
     }
 }
+// Review U1: the same request again is refused, and the round is asked anew without the connector, in an exchange of its own. The
+// provider would have refused the lost one too, so it wrote nothing: the turn costs what it costs without the refusal.
+inline void test_a_lost_try_before_a_refused_one_is_no_second_write() {
+  for (const bool restart : {false, true})
+    for (const int tries : {1, 2}) {
+      Cold plainOne(restart, false, true);
+      const uint32_t whole = plainOne.c.whole, without = plainOne.turn(tries, whole);
+      Cold refused(restart, false, true);
+      const size_t before = refused.c.model.requests().size();
+      for (int i = 0; i < tries; ++i) refused.c.model.push(lost());
+      refused.c.model.push(sp::httpError(400, R"({"type":"error","error":{"type":"invalid_request_error","message":"no"}})"));
+      const uint32_t cost = refused.turn(0, whole);
+      const std::string what = std::string(restart ? "after a restart, " : "cold, ") + std::to_string(tries) + " lost: " +
+                               std::to_string(cost) + " against " + std::to_string(without);
+      TEST_ASSERT_EQUAL_MESSAGE(tries + 3, (int)(refused.c.model.requests().size() - before), what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(refused.c.out.trip == plain::GuardTrip::None && refused.c.out.delivered, what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(cost <= without, what.c_str());
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(cost, (uint32_t)refused.c.filed(), "the guard and the ledger count two figures");
+      plain::connectorWatch = plain::ConnectorWatch();
+    }
+}
+// Review U3: another chat kept the shared start warm, so the answer writes only a part (here a fifth) itself. A lost try that ran
+// would have written that part too: it had written nothing.
+inline void test_a_lost_try_before_an_answer_that_writes_a_part_is_no_write() {
+  for (const bool hour : {false, true}) {
+    Cold good(false, hour), bad(false, hour);
+    const uint32_t part = good.c.whole / 5, plainTurn = good.turn(0, part), cost = bad.turn(1, part);
+    const std::string what = std::string(hour ? "an hour: " : "") + std::to_string(cost) + " against " + std::to_string(plainTurn);
+    TEST_ASSERT_TRUE_MESSAGE(cost > plainTurn && cost < plainTurn + 100000, what.c_str());
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(cost, (uint32_t)bad.c.filed(), "the guard and the ledger count two figures");
+  }
+}
 // The other way round: the answer reads the conversation, so the lost try did write it. It stays counted as the write it was.
 inline void test_a_lost_try_whose_cache_the_answer_reads_keeps_its_write() {
   Cold bad(false);
@@ -349,6 +386,8 @@ inline void test_a_lost_try_whose_cache_the_answer_reads_keeps_its_write() {
 
 inline void run() {
   RUN_TEST(test_a_lost_try_before_an_answer_that_writes_the_cache_is_no_second_write);
+  RUN_TEST(test_a_lost_try_before_a_refused_one_is_no_second_write);
+  RUN_TEST(test_a_lost_try_before_an_answer_that_writes_a_part_is_no_write);
   RUN_TEST(test_a_lost_try_whose_cache_the_answer_reads_keeps_its_write);
   RUN_TEST(test_a_backup_that_answers_leaves_the_main_models_figures);
   RUN_TEST(test_photos_of_a_lost_request_are_new_once);

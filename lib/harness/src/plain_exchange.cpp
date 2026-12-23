@@ -369,6 +369,8 @@ class Exchange {
   // stays bad counts the conversation whole once.
   void countIfLost(bool answered, const std::string& err) {   // Malformed: a 2xx cut short, or one nobody can read
     if (answered ? verdict_.err == ExchangeErr::Malformed : orch::sentWithoutAnswer(0, err)) countLost();
+    // Review U1: this body is refused, so the lost tries of it were too and wrote nothing (what follows may be a new exchange).
+    if (verdict_.err == ExchangeErr::Other && httpStatus_ / 100 == 4) lostWroteNothing(UINT32_MAX);
   }
   // This request is the conversation's last now: true when the one before it went to the same model by the same way.
   bool nextOnThisHead() {
@@ -417,19 +419,19 @@ class Exchange {
       lastIs(whole, whole, l.output, l.writes);
     hlog::logf("plain: sent, no whole answer: counted at an estimate");   // the figures: the engine's usage line
   }
-  // Lane E2-UNA2 (review Z5): the answer after lost tries wrote to the cache itself, half of what one was counted for or more:
-  // then the lost one had written nothing. Its tokens count as read, not as the same conversation written twice. (With one
-  // that reads instead, the lost one did write: it stays as counted.)
+  // Lane E2-UNA2 (review Z5): the answer after lost tries wrote to the cache itself, an eighth of what one was counted for or
+  // more: then the lost one had written nothing. Its tokens count as read, not as the same conversation written twice. (With
+  // one that reads instead, the lost one did write: it stays as counted.) An eighth, because the start of the request can be
+  // warm from another chat (review U3): after a lost try that did write, the same body writes next to nothing.
   void lostWroteNothing(uint32_t answerWrote) {
-    const auto read = [&](uint32_t& lost, uint32_t& counted) {
-      if (!lost || answerWrote < lost / 2) return;
-      counted -= lost;
-      usage_.cacheReadTokens += lost;
-      lost = 0;
-    };
-    if (in_.longCache && lostWrite_ && answerWrote >= lostWrite_ / 2) usage_.cacheWrite1hTokens -= lostWrite_;
-    read(lostWrite_, usage_.cacheWriteTokens);
-    read(out_.lost.prompt, usage_.promptTokens);
+    const uint32_t wrote = answerWrote >= lostWrite_ / 8 ? lostWrite_ : 0;
+    const uint32_t prompt = answerWrote >= out_.lost.prompt / 8 ? out_.lost.prompt : 0;
+    if (in_.longCache) usage_.cacheWrite1hTokens -= wrote;
+    usage_.cacheWriteTokens -= wrote;
+    usage_.promptTokens -= prompt;
+    usage_.cacheReadTokens += wrote + prompt;
+    lostWrite_ -= wrote;
+    out_.lost.prompt -= prompt;
   }
   // An answer that names no usage: both ways at about 3.5 B a token (ruling 79 item 1), the photos' bytes with them.
   void noUsage(orch::TokenUsage& u, size_t answerBytes) {

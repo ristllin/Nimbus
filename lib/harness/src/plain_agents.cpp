@@ -247,9 +247,12 @@ static std::vector<JobEngine::FreshResult> heldOf(const JobEngine& jobs, std::ve
   return kept;
 }
 
-// Lane E2-UNA2 (list item 81): a report turn that said nothing sends its results as they are, but not those of a helper that a
-// routine started: "tell me only when something changed" is a normal order, and its silence is the answer.
-static bool goesOutRaw(const Status& ranAs, const JobEngine::FreshResult& f) { return ranAs.err == Err::NotFound && !f.routine; }
+// Lane E2-UNA2 (list item 81): a report turn that said nothing sends its results as they are. Where the model itself chose to say
+// nothing, not those of a helper that a routine started: "tell me only when something changed" is a normal order, and its silence
+// is the answer.
+static bool goesOutRaw(const Status& ranAs, const JobEngine::FreshResult& f) {
+  return ranAs.err == Err::Untold || (ranAs.err == Err::NotFound && !f.routine);
+}
 
 Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTurnFn& turn, int& ran) {
   ran = 0;
@@ -264,8 +267,9 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
   std::vector<std::string> chats;
   for (const JobEngine::FreshResult& f : taken)
     if (std::find(chats.begin(), chats.end(), reportChat(f, chatId)) == chats.end()) chats.push_back(reportChat(f, chatId));
+  const uint32_t run = jobs.takenRun();   // read once: what goes out raw below takes results too (review U12)
   for (size_t c = 0; c < chats.size(); ++c) {
-    jobs.setSpawnOrigin(JobEngine::SpawnOrigin{true, true, false, jobs.takenRun()});   // one wave of the run
+    jobs.setSpawnOrigin(JobEngine::SpawnOrigin{true, true, false, run});   // one wave of the run
     const Status st = turn(chats[c], joinedNotes(taken, chatId, chats[c]));
     jobs.setSpawnOrigin(JobEngine::SpawnOrigin{});
     const bool busy = st.err == Err::Busy;

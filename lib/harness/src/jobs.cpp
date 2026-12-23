@@ -2176,6 +2176,8 @@ int JobEngine::pump() {
                      nimbus::orch::nsForChat(rec.chatId, /*admin=*/false),
                      /*failed=*/false, unverified);
       fresh_.back().saved = std::move(saved);
+      // Lane E2-UNA2 (review U16): no word and no file of the helper's, so all of it is the device's own words.
+      if (!env_ref().reply[0] && !env_ref().artifactCount && overflow.empty()) fresh_.back().outside = false;
       showReport(reply, front, env_ref().reportAt, overflow);
       // How many tools the sub ran, from the provider's own record (lane S);
       // CUM-824: and which ones, by name. The web mark rides the same record.

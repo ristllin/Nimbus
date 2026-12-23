@@ -576,9 +576,9 @@ class Engine2Host {
     msg.ch = chat == o_.chatId ? "web" : "tg";
     msg.tzMinutes = tzNow();
     textSent_ = false;
-    const PlainTurn t = runTurn(*b, chat, msg);
-    // Lane E2-UNA2, as the device's (a chat turn here has no limit inside it yet); a report may send its words itself here.
-    return textSent_ ? t.status : plain::reportTurnEnd(t.status, t.out);
+    PlainTurn t = runTurn(*b, chat, msg);
+    t.out.delivered = t.out.delivered || textSent_;   // a report may send its words itself here
+    return plain::reportTurnEnd(t.status, t.out);     // lane E2-UNA2, as the device's (a chat turn here has no limit inside it yet)
   }
 
   // The owner's /clear (the device's two steps): "yes" or "confirm" starts a new conversation under the

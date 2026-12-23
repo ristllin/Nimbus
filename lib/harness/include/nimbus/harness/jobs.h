@@ -702,8 +702,8 @@ class JobEngine {
   mutable std::vector<uint32_t> timedOutAt_;
   void expireTimeouts() const;
   void noteDispatchTimeout();
-  // `outside`: see deliversOutside(). Without it the text is the device's own words alone, with the names a job's record holds
-  // (at most 23 characters: a longer one from the head is cut, JobRecord::name).
+  // `outside`: see deliversOutside(). Without it the text is the device's own words alone, with the names the head gave: a job's
+  // or a connector's (at most 23 characters: a longer one is cut, JobRecord::name), a provider's (15) and a model's (39).
   void deliver(const std::string& chatId, const std::string& text, bool outside = false);
   bool outside_ = false;
   mutable bool textOutside_ = false;   // the last ownerText holds words from outside (FreshResult::outside)

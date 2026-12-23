@@ -157,7 +157,8 @@ FENCED_SITES = (
     # unless the device wrote it, one of them marks the whole text, and the raw findings go out with that mark.
     (
         ("src", "agent", "orchestrator_plain.cpp"),
-        r"recordNotice\(String\(chatId\.c_str\(\)\), body, \"\", !g_jobs \|\| g_jobs->deliversOutside\(\)\)",
+        r"const bool outside = !g_jobs \|\| g_jobs->deliversOutside\(\);[^}]*/\*system=\*/!outside, &queued\)[^}]*"
+        r"recordNotice\(String\(chatId\.c_str\(\)\), body, \"\", outside\)",
     ),
     (("lib", "harness", "include", "nimbus", "harness", "jobs.h"), r"bool outside = true;"),
     (("lib", "harness", "src", "jobs.cpp"), r"textOutside_ \|= f\.outside;"),

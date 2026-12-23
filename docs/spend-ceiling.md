@@ -89,8 +89,10 @@ does not normally read lower than the bill:
 | A helper whose stop is not confirmed 15 minutes after it was asked, or that cannot be followed at all | 50,000 input tokens at its model's price, at once (what its provider reports later counts only above that) |
 
 Not counted: a request that never went out or that the provider refused, a call that only sets a helper up on Claude (it runs no
-model), and a reply's requests that a restart or a power cut ends (a turn is counted when it is over). When the answer after a
-lost try shows that it had to store the conversation itself, the lost try is counted as one that only read it.
+model), and a reply's requests that a restart or a power cut ends (a turn is counted when it is over). When a later try of the
+same message shows that it had to store the conversation itself, or the provider refuses it, the lost try is counted as one that
+only read it. A message you send again after "Couldn't reach the AI service" counts as new, so the conversation can then be
+counted as stored twice.
 
 Replies, helpers, photo descriptions, the check and web searches also show on the **Usage** page under their provider. The
 rest of this list (the web searches helpers run included) counts toward the ceiling only.

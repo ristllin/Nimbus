@@ -2154,7 +2154,7 @@ class TurnRun {
     event("memory");
     if (t_.ex.err == ExchangeErr::None) t_.ex.err = ExchangeErr::Transport;   // the exchange's own state refused: no answer
     if (replyOf()) {   // round 3 (finding A): only a reply that will really go out (replyOf, as settle reads it)
-      t_.cause = "reply";
+      t_.cause = kCauseReply;
       return Status::success();
     }
     t_.cause = "memory";
@@ -2494,7 +2494,7 @@ class TurnRun {
   // The final answer's cause: the reply, the guard that ended the turn, or an empty answer a person
   // gets a plain line for (a held reply that goes out is a reply: ruling 59 item 5).
   void answerCause(const ParsedStep& step) {
-    t_.cause = t_.trip == GuardTrip::None ? "reply" : std::string("limit:") + guardTripSlug(t_.trip);
+    t_.cause = t_.trip == GuardTrip::None ? kCauseReply : std::string("limit:") + guardTripSlug(t_.trip);
     const bool heldGoesOut = (t_.held && !blankText(t_.heldText)) || !blankText(t_.interim);
     if (blankText(t_.answer) && step.calls.empty() && personTrigger(t_.ctx.trigger) && !heldGoesOut) t_.cause = "empty";
   }

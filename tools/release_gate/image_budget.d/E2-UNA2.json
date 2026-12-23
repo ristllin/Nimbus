@@ -1,0 +1,9 @@
+{
+  "lane": "E2-UNA2",
+  "allowance_bytes": 992,
+  "envs": {
+    "esp32s3-cyd-e1": 224
+  },
+  "static_dram_bytes": 0,
+  "why": "Lane E2-UNA2 (it takes E2-UNA1's commit over): 1,888 B granted for both on the eight images (1,632 B, and 256 B for the review's cures), 896 B of them in E2-UNA1.json, the rest here. Code bytes in one worktree against 63ac27e15, both lanes together: esp32s3-cyd-e2 and esp32s3-e2 +1,852 B, test-cyd-e2 +1,804 B; the review's cures are 249 B, 233 B and 249 B of it. The earlier engine's esp32s3-cyd-e1 +255 B, from the shared job engine: 32 B in E2-UNA1.json, 224 B here. No static DRAM."
+}

@@ -296,7 +296,10 @@ void test_sml2_the_device_writes_one_row_a_message() {
   TEST_ASSERT_TRUE(has(src, "if (plain::fireRowThere(noticeRows(chat), id)) return;"));
   TEST_ASSERT_TRUE(has(src, "String(plain::fireRowTags(id).c_str()));"));
   TEST_ASSERT_TRUE(has(src, "d.recordFire = recordFireRow;"));
-  TEST_ASSERT_TRUE(has(src, "if (queued) recordNotice(String(chatId.c_str()), body, \"\", !g_jobs || g_jobs->deliversOutside());\n"
+  // Lane E2-UNA2 (review U11): a sub-agent's words pass the screen of a reply, the device's own lines do not need it.
+  TEST_ASSERT_TRUE(has(src, "const bool outside = !g_jobs || g_jobs->deliversOutside();"));
+  TEST_ASSERT_TRUE(has(src, "if (!deliver(String(chatId.c_str()), body, /*system=*/!outside, &queued)) return;"));
+  TEST_ASSERT_TRUE(has(src, "if (queued) recordNotice(String(chatId.c_str()), body, \"\", outside);\n"
                             "    else memory::captureMessage(chatId.c_str(), \"tool\""));
   // A sink with no binding (bareSink) has the one recorder of bareOwnerSink, with the note's mark.
   const size_t bare = src.find("plain::OwnerSink bareSink("), end = src.find("\n}\n", bare);

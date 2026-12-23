@@ -22,6 +22,7 @@ enum class Err : uint8_t {
   TooLarge = 6,         // over a stated ceiling (a line over 60,000 B, an arena full)
   Io = 7,               // the storage layer refused (card gone, rename failed)
   Busy = 8,             // a registration slot already holds a handler
+  Untold = 9,           // a report turn ended without a word, not by the model's choice (plain::reportTurnEnd; no turn returns it)
 };
 
 inline const char* errSlug(Err e) {
@@ -35,6 +36,7 @@ inline const char* errSlug(Err e) {
     case Err::TooLarge: return "too-large";
     case Err::Io: return "io";
     case Err::Busy: return "busy";
+    case Err::Untold: return "untold";
   }
   return "unknown";
 }

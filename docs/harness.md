@@ -798,7 +798,8 @@ durability around it and nothing that reads, edits or appends to the model's tex
     its cache or the last answer showed one, so what it brought (a photo: 3,000 tokens) is new once and the next one reads it
     (a summary's request marks none: each counts whole). The heads a round moves to have a record of their own
     (`ChatState::lastRequest[1]`): a backup's answer leaves the own head's figures as they are. When an answer of the same exchange writes to the cache
-    itself, half of what a lost try was counted for or more, that try had written nothing: its tokens move to the reads
+    itself, an eighth of what a lost try was counted for or more, or the provider refuses the same request (a 4xx that is no
+    key, credit or rate refusal), that try had written nothing: its tokens move to the reads
     (`lostWroteNothing`, lane E2-UNA2), so a cold conversation counts whole once. `ExchangeResult::lost` and
     `TurnOutcome::lost` carry the estimated prompt and output tokens apart, for the readers that count use and not money. An estimate never sets `maxRequestIn`, so it is not the size a compaction starts on. A turn
     that a restart cuts files nothing. Inside a hosted chat turn the ceiling counts the answered requests, and the lost
@@ -1168,7 +1169,7 @@ its own transcript, `routine-<id>` (a chat key holds `[a-z0-9_-]` only, so not `
   OpenAI instead") is not read as after outside content. Nor is a line of the job engine: a start that was
   refused, a stop, a job that was lost (lane E2-UNA2). It says of each line whose words it holds
   (`JobEngine::deliversOutside`), and only a sub-agent's findings or a provider's own reason in a failure are
-  fenced. A failed write's receipt that quotes a result
+  fenced, and screened as a reply is (the owner's output rules, the outbound screen of a guest's chat). A failed write's receipt that quotes a result
   from outside stays fenced (`statusOutside`, from the result's own mark: only when its bulk file
   took nothing, else the receipt holds its stub). A notice raised on another task is copied into fixed PSRAM slots
   under a spinlock (`StagedNotices`) and sent and recorded on tg_poll. The progress line is never

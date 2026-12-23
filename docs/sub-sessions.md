@@ -506,8 +506,14 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    start, with its closing lines (those of a reply over 16 KB are not in its file); a report turn the restart cut before
    its answer was stored runs once more. One that a limit of yours stopped before any reply has told
    nobody: its results go out as they are after a minute, or are told once the limit is raised. One that
-   ended without a word, for whatever cause, sends its results as they are at once (`plain::reportTurnEnd`), but not
-   those of a helper that a routine started: a routine may stay silent. Mid-run the chat stays quiet: results accumulate until every
+   ended without a word, for whatever cause, sends its results as they are at once (`plain::reportTurnEnd`). Only where
+   the model itself said nothing do the results of a helper that a routine started stay untold: a routine may be silent.
+   Known limits: words the model wrote beside a tool call count as the report, so the results do not follow them. Of
+   three or more long results sent so, those that no longer fit in 8 KB show 160 characters and name no file (the
+   assistant knows the files). A restart in the moment between the end of such a turn and the sending loses the
+   message, not the files. A report turn that starts the next helper without a word sends its results at once, and the
+   later report tells them again. On a hosted instance a file sent with a caption does not count as a word, so the
+   results follow it. Mid-run the chat stays quiet: results accumulate until every
    spawned sub-agent has finished (the batch **drains**).
 2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
    block and a `[SYSTEM]` preamble - no user message. It runs under the same

@@ -317,6 +317,7 @@ struct FirstRequest {
 };
 
 inline constexpr char kCausePaused[] = "paused";   // TurnEndFacts::cause: a limit of the owner's stopped the turn (paidHeld)
+inline constexpr char kCauseReply[] = "reply";     // ... the model ended it itself, with its answer or with a blank one
 
 struct TurnOutcome {
   TurnOutcome() noexcept;        // out of line, as TurnInput's
@@ -371,17 +372,22 @@ struct TurnOutcome {
   FirstRequest first;            // E2-DRM1: the daily check's record (last: no other field's offset moves)
 };
 
-// What the host answers for a report turn that ran (lane E2-UNA2): its own status, but when nobody was told anything
-//   Busy      a limit of the owner's stopped it (review Z1): the result stays waiting. It is told when a turn may run again, or
-//             goes out as it is after the minute (JobEngine::deliverOwnerFallback);
-//   NotFound  it ended without a word of the model's, whatever the cause, a failed provider's line or none (list item 81): the
-//             result goes out as it is, now (deliverReports).
+// What the host answers for a report turn (lane E2-UNA2), whatever the turn's own code was, for only these four mean something to
+// deliverReports:
+//   ok        told: a reply went out, or stands ready for the next start, or it was told before and no turn ran (no cause);
+//   Busy      nothing was stored, or a limit of the owner's stopped it (review Z1): the result stays waiting. It is told when a turn
+//             may run again, or goes out as it is after the minute (JobEngine::deliverOwnerFallback);
+//   NotFound  the model ended it without a word (list item 81): the result goes out as it is, now, but not a routine's helper's,
+//             where silence can be the answer;
+//   Untold    it ended without a word for any other cause: the rounds used up, a failed provider, a limit of its own, the device's
+//             memory (review U2, U7, U8). The result goes out as it is, a routine's helper's too.
 inline Status reportTurnEnd(const Status& st, const TurnOutcome& out) {
-  if (!st.ok() || out.delivered) return st;
-  if (out.end.cause == kCausePaused) return Status::fail(nimbus::orch::tx::Err::Busy, "plain::reportTurnEnd.paused");
-  // (no cause: no turn ran, for it was told before; a text that did not go out is sent by the next start)
-  if (out.end.cause.empty() || !out.text.empty()) return st;
-  return Status::fail(nimbus::orch::tx::Err::NotFound, "plain::reportTurnEnd.silent");
+  using nimbus::orch::tx::Err;
+  if (st.err == Err::Busy) return st;
+  const bool paused = st.ok() && out.end.cause == kCausePaused;
+  if (out.delivered || (!paused && (!out.text.empty() || (st.ok() && out.end.cause.empty())))) return Status::success();
+  const Err why = paused ? Err::Busy : st.ok() && out.end.cause == kCauseReply ? Err::NotFound : Err::Untold;
+  return Status::fail(why, "plain::reportTurnEnd");
 }
 
 // Lane E2-CFIX1: the model that answered the turn: the last head's share after a switch, else `head`
