@@ -182,7 +182,7 @@ void testTaintedTurnGoesPending(ndtest::Ctx& c) {
 
 // ---- (c) the origin comes from the running turn ----------------------------------------------
 void testOriginFromTurn(ndtest::Ctx& c) {
-  std::printf("\n-- (c) every unattended trigger goes pending; a person's message runs\n");
+  std::printf("\n-- (c) every unattended trigger goes pending; a person's message runs, a resumed one too\n");
   const std::string root = freshRoot("c");
   nimbusd::HostedNotes hn(root);
   orch::ToolRegistry reg;
@@ -204,7 +204,8 @@ void testOriginFromTurn(ndtest::Ctx& c) {
       const std::string key = "k" + std::to_string(n++);
       call.argsJson = R"({"op":"set","key":")" + key + R"(","value":"v"})";
       const plain::ToolOutput o = d(call, turn);
-      const bool attended = !tainted && (tr == plain::Trigger::Owner || tr == plain::Trigger::Console);
+      // His own message, resumed after a restart as well (lane E2-CCH2, review F4: as on the device).
+      const bool attended = !tainted && (tr == plain::Trigger::Owner || tr == plain::Trigger::Console || tr == plain::Trigger::Resume);
       const bool saved = has(fileAt(root + "/notes/owner.md"), key + ": v");
       const std::string what = std::string(plain::triggerSlug(tr)) + (tainted ? " tainted" : "");
       c.ok(!o.isError, what + ": the call is answered without error");
@@ -214,7 +215,7 @@ void testOriginFromTurn(ndtest::Ctx& c) {
     }
   }
   std::vector<notes::PendingNote> kept;
-  c.ok(hn.pending(owner, kept) && kept.size() == 10, "every call that is not attended is pending (10 of 12)");
+  c.ok(hn.pending(owner, kept) && kept.size() == 9, "every call that is not attended is pending (9 of 12)");
   // A call that reaches the handler with no turn recorded (no dispatch wrapper) is kept.
   JsonDocument args;
   deserializeJson(args, R"({"op":"set","key":"bare","value":"v"})");

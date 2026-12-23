@@ -252,18 +252,21 @@ void testOrigins(ndtest::Ctx& c) {
   };
   const std::string routine = R"({"op":"create","kind":"routine","every":"daily 07:00","text":"brief"})";
   const std::string reminder = "{\"op\":\"create\",\"kind\":\"reminder\",\"when\":\"" + whenIn(900) + "\",\"text\":\"stand up\"}";
-  for (plain::Trigger tr : {plain::Trigger::Routine, plain::Trigger::AgentResult, plain::Trigger::Notice, plain::Trigger::Resume}) {
+  for (plain::Trigger tr : {plain::Trigger::Routine, plain::Trigger::AgentResult, plain::Trigger::Notice}) {
     c.ok(callAs(tr, routine).isError, "an unattended turn cannot create a routine");
     c.ok(!callAs(tr, R"({"op":"list"})").isError, "it may list");
   }
   c.ok(!callAs(plain::Trigger::Routine, reminder).isError, "it may set a reminder");
   c.ok(!callAs(plain::Trigger::Owner, routine).isError, "the owner's own turn creates a routine");
+  // Only a person's message is ever resumed after a restart: it is his own (lane E2-CCH2, review F4).
+  c.ok(!callAs(plain::Trigger::Resume, R"({"op":"create","kind":"routine","every":"daily 08:00","text":"news"})").isError,
+       "and so does his message when it resumes");
   // No turn recorded (a registry call outside the dispatch binding): unattended, fail closed.
   JsonDocument a;
   deserializeJson(a, routine);
   c.ok(!h.rig->registry().dispatch("schedule", a.as<JsonObjectConst>(), owner).success,
        "a call with no turn recorded cannot create a routine");
-  c.eqi((int)h.loops.count(), 2, "one reminder and the owner's routine");
+  c.eqi((int)h.loops.count(), 3, "one reminder and the owner's two routines");
   ndtest::rmTree(root);
 }
 
