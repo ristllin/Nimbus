@@ -36,6 +36,7 @@
 
 #include "../support/scripted_provider/scripted_provider.h"
 #include "nimbus/harness/plain/agents.h"   // agentReportNote: a report turn's note (lane E2-INT630)
+#include "nimbus/harness/plain/arg_types.h"   // registerMore: engine 2's `more` (lane E2-CCH2)
 #include "nimbus/harness/plain/chat_binding.h"
 #if __has_include("nimbus/harness/plain/prefix.h")
 #include "nimbus/harness/plain/prefix.h"
@@ -49,6 +50,7 @@
 #endif
 #include "nimbus/harness/plain/head_slot.h"
 #include "nimbus/harness/plain/request.h"
+#include "nimbus/orch/action_rules.h"   // installActionRules: who may call what (lane E2-CCH2)
 #include "nimbus/orch/tx/budget.h"
 #include "nimbus/orch/tx/card_files.h"
 #ifndef E2_CCH1_BASE
@@ -271,6 +273,46 @@ struct Device {
     note.clear();
     (void)jobs.takeFreshResultsFor(jobs.freshScopeFor(chat), nullptr, nullptr, nullptr);
   }
+  // Lane E2-CCH2: every tool the device keeps in the array and one of a group only the owner reaches, under the
+  // device's own access rules (memory_subsystem.cpp), so a turn nobody writes is offered what it is offered there.
+  void rules() {
+    const auto add = [this](const std::string& name, const std::string& description, const std::string& schema) {
+      reg.add(name, description,
+              [this, name](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+                ran.push_back(name);
+                return nimbus::orch::ToolResult::ok("ran " + name);
+              },
+              schema);
+    };
+    for (const auto& d : plain::texts::tool_descriptions::kTools) {
+      const std::string name = d.name;
+      if (!reg.has(name) && name != "more" && name.rfind("connector_", 0) != 0) add(name, d.description, plain::declSchema(d, false));
+    }
+    add("tenant.list", "The people of this device.", R"({"type":"object","properties":{}})");
+    plain::registerMore(reg);
+    nimbus::orch::installActionRules(
+        reg, [this] { return facts.cls != nimbus::orch::TurnClass::Attended; }, [this] { return resident; },
+        [this](const std::string& name, ArduinoJson::JsonObjectConst args, const nimbus::orch::ActionCaller& c) {
+          return c.lan ? std::string() : nimbus::orch::unattendedRefusal(facts, name, args);
+        });
+    voice = true;
+  }
+  // A turn nobody writes, in the chat: a report (reportTurn) or a wake-up's or a reminder's fire (chatFireTurn).
+  void unattended(const std::string& chat, nimbus::orch::TurnClass cls, const std::string& text, std::vector<sp::Step> steps = {}) {
+    const bool report = cls == nimbus::orch::TurnClass::SubagentReport;
+    if (report) facts = plain::reportTurnFacts(nullptr);
+    else facts.cls = cls;
+    trigger = report ? plain::Trigger::AgentResult : plain::Trigger::Routine;
+    say(chat, text, std::move(steps));
+    trigger = plain::Trigger::Owner;
+    facts = nimbus::orch::UnattendedFacts{};
+  }
+  nimbus::orch::UnattendedFacts facts;   // the running turn's class for the access rules
+  std::vector<std::string> ran;          // the tools rules() added that ran
+  std::vector<std::string> shelf;        // the calls the rails put on the approval shelf
+  std::vector<std::string> parts;        // what the person was sent
+  std::string openQ;                     // his open questions, as the store renders them
+  bool voice = false;                    // voice replies are on
   std::string note;                    // the parked results' notes
   agent::JobEngine jobs{agent::JobEngine::Deps{}};
   plain::Trigger trigger = plain::Trigger::Owner;
@@ -304,7 +346,10 @@ struct Device {
     d.transport = &model;
     d.files = &files;
     d.registry = &reg;
-    d.sendPart = [](const std::string&, const std::string&) { return true; };
+    d.sendPart = [this](const std::string&, const std::string& text) { return parts.push_back(text), true; };
+    d.openQuestions = [this] { return openQ; };
+    if (voice) d.voiceReplies = [this] { return voice; };
+    d.railPending = [this](const plain::TurnCtx&, const plain::ToolCall& c) { return shelf.push_back(c.name), plain::Status::success(); };
     d.key = [] { return std::string("sk-fake-cache"); };
     d.jobs = &jobs;
     d.pinnedNotes = [this](const nimbus::orch::Principal&) {
@@ -1156,6 +1201,128 @@ static void test_a_file_beside_a_helpers_report_still_renders() {
   dev.say("1001", "next");
   TEST_ASSERT_TRUE(systemOf(dev.sent.back().body).find("agents/job0001-look.md") != std::string::npos);
 }
+// ---- lane E2-CCH2: every kind of turn in one chat sends the bytes the provider already holds ----
+// The provider reads its cache by the whole request ahead of the new part (model, effort, tools, system text, then the
+// messages in order), so whole bodies are compared here, field by field, over the kinds of turn that run in a chat.
+namespace {
+using Class = nimbus::orch::TurnClass;
+struct Kind {
+  const char* name;
+  Class cls;
+};
+const Kind kKinds[] = {{"a helper's report", Class::SubagentReport}, {"a wake-up", Class::Wakeup}, {"a reminder", Class::Reminder}};
+
+std::string json(ArduinoJson::JsonVariantConst v) {
+  std::string out;
+  serializeJson(v, out);
+  return out;
+}
+// The fields two requests of a chat differ in ("" when they agree), the messages left out; a list's entries by number.
+// What a request may cost (max_tokens) moves with the room left and is no part of what the provider keeps.
+std::string changedFields(const std::string& a, const std::string& b) {
+  ArduinoJson::JsonDocument x, y;
+  TEST_ASSERT_TRUE(!deserializeJson(x, stripMarks(a)) && !deserializeJson(y, stripMarks(b)));
+  std::set<std::string> keys;
+  for (ArduinoJson::JsonPair kv : x.as<ArduinoJson::JsonObject>()) keys.insert(kv.key().c_str());
+  for (ArduinoJson::JsonPair kv : y.as<ArduinoJson::JsonObject>()) keys.insert(kv.key().c_str());
+  std::string out;
+  for (const std::string& k : keys) {
+    if (k == "max_tokens" || k == "max_output_tokens" || k == "messages" || k == "input" || json(x[k]) == json(y[k])) continue;
+    out += (out.empty() ? "" : " ") + k;
+    if (k != "system") continue;
+    for (size_t i = 0; i < std::max(x[k].size(), y[k].size()); ++i)
+      if (json(x[k][i]) != json(y[k][i])) out += "[" + std::to_string(i) + "]";
+  }
+  return out;
+}
+// What changed over `chat`'s requests from `first` on, one entry a pair that differs.
+std::string changes(const Device& dev, size_t first) {
+  std::string out;
+  for (size_t i = first + 1; i < dev.sent.size(); ++i) {
+    const std::string c = changedFields(dev.sent[i - 1].body, dev.sent[i].body);
+    if (!c.empty()) out += (out.empty() ? "" : "; ") + std::string("request ") + std::to_string(i - first + 1) + ": " + c;
+  }
+  return out;
+}
+}  // namespace
+
+// The owner writes, a turn nobody writes runs, the owner writes again, all within the cache's life.
+static void test_cch2_every_kind_of_turn_keeps_the_whole_prefix() {
+  std::string red;
+  for (const bool openai : {false, true})
+    for (const Kind& k : kKinds) {
+      Device dev;
+      dev.openai = openai;
+      dev.rules();
+      dev.say("1001", "one");
+      dev.pause(30);
+      dev.say("1001", "two");
+      dev.pause(30);
+      dev.unattended("1001", k.cls, k.name);
+      dev.pause(30);
+      dev.say("1001", "three");
+      const std::string c = changes(dev, 0);
+      if (!c.empty()) red += std::string("\n  ") + (openai ? "openai, " : "anthropic, ") + k.name + ": " + c;
+    }
+  TEST_ASSERT_EQUAL_STRING("", red.c_str());
+}
+// The same with the owner's open questions standing: they ride with the notes, on his turns only.
+static void test_cch2_open_questions_stay_in_a_turn_nobody_writes() {
+  Device dev;
+  dev.rules();
+  dev.openQ = "- which day suits the trip?";
+  dev.say("1001", "one");
+  dev.pause(30);
+  dev.unattended("1001", Class::SubagentReport, "a helper's report");
+  dev.pause(30);
+  dev.say("1001", "two");
+  TEST_ASSERT_EQUAL_STRING("", changes(dev, 0).c_str());
+}
+// A file saved on the web page between two messages: the head learns of it, and the prefix stands.
+static void test_cch2_a_file_from_outside_keeps_the_whole_prefix() {
+  Device dev;
+  dev.rules();
+  dev.say("1001", "one");
+  dev.pause(30);
+  dev.touch("inbox/upload.csv");
+  dev.say("1001", "two");
+  TEST_ASSERT_TRUE_MESSAGE(dev.sent.back().body.find("inbox/upload.csv") != std::string::npos, "the head was not told");
+  TEST_ASSERT_EQUAL_STRING("", changes(dev, 0).c_str());
+}
+// What is closed to a turn nobody writes is refused at the call, whatever the request offers: nothing runs, nothing waits
+// for approval, and the head reads why.
+struct ClosedCall {
+  const char* tool;
+  const char* args;
+};
+const ClosedCall kClosedCalls[] = {{"write_file", R"({"path":"notes/a.md","content":"x"})"},
+                                   {"append_file", R"({"path":"lists/shopping.md","text":"x"})"},
+                                   {"note", R"({"op":"set","key":"k","value":"v"})"},
+                                   {"send", R"({"kind":"text","text":"hello"})"},
+                                   {"schedule", R"({"op":"create","kind":"reminder","when":"in 1 hour","text":"x"})"},
+                                   {"schedule", R"({"op":"create","kind":"routine","when":"daily 09:00","text":"x"})"}};
+// "" when `call` was refused in a turn of kind `k`, else what happened to it.
+std::string slipped(const Kind& k, const ClosedCall& call) {
+  Device dev;
+  dev.rules();
+  dev.say("1001", "one");
+  const std::map<std::string, std::string> pinned = dev.pinned, unpinned = dev.unpinned;
+  const size_t files = dev.store.size();
+  dev.unattended("1001", k.cls, k.name, {sp::call(call.tool, call.args)});
+  const std::string& body = dev.sent.back().body;
+  const size_t at = body.rfind("\"tool_result\"");
+  std::string out;
+  if (!dev.ran.empty() || dev.pinned != pinned || dev.unpinned != unpinned || dev.store.size() != files) out += " ran";
+  if (!dev.shelf.empty()) out += " waits for approval";
+  if (at == std::string::npos || body.find("\"is_error\":true", at) == std::string::npos) out += " is no error to the head";
+  return out.empty() ? out : std::string("\n  ") + k.name + ", " + call.tool + " " + call.args + ":" + out;
+}
+static void test_cch2_what_is_closed_is_refused_at_the_call() {
+  std::string red;
+  for (const Kind& k : kKinds)
+    for (const ClosedCall& c : kClosedCalls) red += slipped(k, c);
+  TEST_ASSERT_EQUAL_STRING("", red.c_str());
+}
 // [fix6-unit-begin]
 // C8: the turn the blocks lean on left out of the request renders them; the own-addition rules.
 static void test_a_left_out_turn_the_blocks_lean_on_renders_them() {
@@ -1512,6 +1679,10 @@ int main(int, char**) {
   RUN_TEST(test_a_photo_an_album_or_a_document_that_opens_the_turn_keeps_the_prefix);
   RUN_TEST(test_a_helpers_saved_report_keeps_the_prefix);
   RUN_TEST(test_a_file_beside_a_helpers_report_still_renders);
+  RUN_TEST(test_cch2_every_kind_of_turn_keeps_the_whole_prefix);
+  RUN_TEST(test_cch2_open_questions_stay_in_a_turn_nobody_writes);
+  RUN_TEST(test_cch2_a_file_from_outside_keeps_the_whole_prefix);
+  RUN_TEST(test_cch2_what_is_closed_is_refused_at_the_call);
   RUN_TEST(test_outside_files_beside_an_arriving_photo_still_render);
   // [fix6-unit-begin]
   RUN_TEST(test_a_left_out_turn_the_blocks_lean_on_renders_them);
