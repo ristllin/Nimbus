@@ -1402,8 +1402,8 @@ struct Run {
   }
 
 
-  // The newest mirrored owner row in the log and the assistant texts stored after it.
-  Status logTail(uint64_t& lastM, std::vector<std::string>& tail) {
+  // The newest mirrored owner row in the log (`at`: its message's time) and the assistant texts stored after it.
+  Status logTail(uint64_t& lastM, std::vector<std::string>& tail, uint64_t* at = nullptr) {
     std::vector<uint32_t> segs;
     Status s = segmentList(*d.files, d.chatKey, segs);
     if (!s.ok() || segs.empty()) return s;
@@ -1422,7 +1422,10 @@ struct Run {
         continue;
       }
       after = it.m && it.m >= lastM;
-      if (after) lastM = it.m, tail.clear();
+      if (!after) continue;
+      lastM = it.m;
+      tail.clear();
+      if (at) *at = it.t;
     }
     return Status::success();
   }
@@ -1436,6 +1439,10 @@ struct Run {
     Status s = logTail(lastM, tail);
     if (!s.ok()) return s;
     hi = std::max(lastM, d.fold.thru);
+    return pastTail(tail, hi);
+  }
+  Status pastTail(const std::vector<std::string>& tail, uint64_t& hi) {
+    Status s = Status::success();
     std::vector<DayRow> page;
     size_t j = 0;
     for (uint64_t from = hi;;) {
@@ -1444,9 +1451,11 @@ struct Run {
       if (!(s = d.rows->read(from, 0, kRowPage, page, end)).ok()) return s;
       for (const DayRow& r : page) {
         from = r.id;
-        if (!importable(r, 0, false)) continue;
+        if (!importable(r, 0, m.plan.heldOnly)) continue;
         Item it;
         rowItem(r, 1, 1, d.tzMinutes, it);
+        // In a conversation a /clear started the texts sent here stand among the answers of its own turns (E2-SML3 N14).
+        if (m.plan.heldOnly) j = std::find(tail.begin() + (long)j, tail.end(), it.x) - tail.begin();
         if (r.role == RowRole::Owner || j >= tail.size() || tail[j] != it.x) return Status::success();
         ++j;
         hi = r.id;
@@ -1468,8 +1477,9 @@ struct Run {
     if (!decodeLine(line.data(), line.size(), it).ok()) return false;
     return h.kind == ItemKind::TurnEnd ? it.end.cause == "import" : it.x.find(mt::kEarlierKept) != std::string::npos;
   }
-  Status importedBefore(bool& imported) {
-    imported = true;
+  // The first item an import stored (`item`), and the day row the first mirrored owner message names (0: none).
+  Status scanLog(bool& item, uint64_t& firstM) {
+    item = false;
     std::vector<uint32_t> segs;
     Status s = segmentList(*d.files, d.chatKey, segs);
     if (!s.ok() || segs.empty()) return s;
@@ -1477,14 +1487,19 @@ struct Run {
     if (!(s = cur.start(segs.front(), 0)).ok()) return s;
     std::string line;
     LineHeader h;
-    uint64_t firstM = 0;
-    for (bool have = true; have;) {
-      if (!(s = cur.next(line, h, have)).ok()) return s;
-      if (!have) break;
-      if (importItem(h, line)) return Status::success();
+    for (bool have = true; have && !item;) {
+      if (!(s = cur.next(line, h, have)).ok() || !have) return s;
+      item = importItem(h, line);
       Item it;
       if (!firstM && h.kind == ItemKind::User && decodeLine(line.data(), line.size(), it).ok()) firstM = it.m;
     }
+    return Status::success();
+  }
+  Status importedBefore(bool& imported) {
+    uint64_t firstM = 0;
+    Status s = scanLog(imported, firstM);
+    if (!s.ok() || imported) return s;
+    imported = true;
     if (!firstM) return Status::success();
     std::vector<DayRow> page;
     bool end = false;
@@ -1512,16 +1527,60 @@ struct Run {
     });
   }
 
+  // Lane E2-SML3 N14: no marker was read: is there none? A read that fails answers as an absent file does, so the folder is
+  // asked. Io: it cannot be listed, or it names one that does not read now (the next start looks again). One that reads and
+  // is no marker (an empty file, a damaged one) is as one that is gone.
+  Status markerGone() {
+    std::string dir, path, text;
+    std::vector<std::string> names;
+    Marker none;
+    size_t n = 0;
+    if (!txDir(d.chatKey, dir).ok() || !migratedPath(d.chatKey, path).ok() || !d.files->list(dir, names))
+      return Status::fail(Err::Io, "tx::migrate marker list");
+    if (std::find(names.begin(), names.end(), path.substr(path.rfind('/') + 1)) == names.end()) return Status::success();
+    if (d.files->size(path, n) && (n == 0 || (readWhole(*d.files, path, text) && !decodeMarker(text, none)))) return Status::success();
+    return Status::fail(Err::Io, "tx::migrate marker unread");
+  }
+
+  // The newest day row this log holds, as an owner's message it mirrors or a text sent here (0: none known). A conversation
+  // the flash tier carried to the card names rows of that tier's own store: what a number names here counts only when it is
+  // an owner's row of about the message's hour.
+  static bool namesOwnRow(const std::vector<DayRow>& page, uint64_t m, uint64_t at) {
+    if (page.empty() || page[0].id != m || page[0].role != RowRole::Owner || !(page[0].ours || page[0].held)) return false;
+    const uint64_t t = page[0].t;
+    return at && t && (at > t ? at - t : t - at) <= 2 * 3600u;
+  }
+  Status storedUpTo(uint64_t& hi) {
+    uint64_t lastM = 0, at = 0;
+    std::vector<std::string> tail;
+    std::vector<DayRow> page;
+    bool end = false;
+    Status s = logTail(lastM, tail, &at);
+    if (s.ok() && lastM) s = d.rows->read(lastM - 1, lastM, 1, page, end);
+    if (!s.ok() || !namesOwnRow(page, lastM, at)) return s;
+    hi = lastM;
+    return pastTail(tail, hi);
+  }
+
   // Lane E2-SML3: the first look of a conversation a /clear started: what was there up to that /clear is not its own. The
   // marker is written now, so a later /clear row (another conversation's) never moves it.
+  // N13: with no /clear row in reach it starts at the newest message this conversation's log mirrors: what came after that is
+  // after its /clear. A log that mirrors none starts at the newest row there is. N14: a marker lost after an import: what the
+  // log holds of what was held is not brought in again.
   Status startAfterClear() {
-    m.reentry = true;
+    m.reentry = m.plan.heldOnly = true;
     m.step = MigrationStep::Done;
-    uint64_t row = 0;
-    const Status s = d.rows->newest(m.hi, &row);
-    if (row) m.hi = row;
-    m.clr = m.hi;
-    return s.ok() ? save() : s;
+    uint64_t newest = 0, row = 0, firstM = 0, stored = 0;
+    bool imported = false;
+    Status s = markerGone();
+    if (s.ok()) s = d.rows->newest(newest, &row);
+    if (s.ok() && row) s = scanLog(imported, firstM);
+    if (s.ok() && (!row || imported)) s = storedUpTo(stored);
+    if (!s.ok()) return s;
+    m.hi = std::max(row, stored);
+    if (!m.hi) m.hi = newest;
+    m.clr = row ? row : m.hi;
+    return save();
   }
 
   // No marker: a fresh chat, a lost marker after an import, or engine-2 items stored before one.

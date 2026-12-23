@@ -1817,7 +1817,11 @@ the chat's FoldStore record (`OldFold`: the summary and its two pointers).
   alone (his, or sent there from another conversation), those after the chat's newest `/clear` row, looked
   for once, when the conversation starts, among the chat's last 256 rows, and kept in its `migrated.json`
   (`MigrateDeps::cleared`; lane E2-SML3): no row of the earlier engine's, no digest 0, and a look that
-  fails never keeps the chat from answering. `search` says
+  fails never keeps the chat from answering. A first look that comes later, with no such row in reach,
+  starts at the newest message the conversation's own log mirrors. A marker that is there and does not read
+  waits for the next start; one that is lost brings in nothing the log already holds. A conversation the
+  internal flash carries to the card goes on without its marker: that store numbers its rows for itself,
+  so a number counts only where the card's row is of the message's hour. `search` says
   "before /clear" of the rows up to that one. Rows stored by
   v6.1.0 or before have no `e2h`: those since the last start are imported once more under the old
   line at the first start after the update, and the lines already in a conversation stay in it until a

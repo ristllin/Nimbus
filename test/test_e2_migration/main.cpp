@@ -73,6 +73,7 @@ class Card : public tx::CardOps {
   std::set<std::string> dirs{"/"};
   bool down = false;            // the card is fitted but does not answer (lane E2-FIX2B, P3)
   bool refuseMarker = false;    // the migration marker's save is refused (P3, sequence B)
+  bool markerUnread = false;    // the marker does not open: a read of it answers as if it were not there (E2-SML3 N14)
   bool present() override { return !down; }
   bool mayWrite() override { return true; }
   uint32_t largestInternal() override { return 64 * 1024; }
@@ -89,13 +90,13 @@ class Card : public tx::CardOps {
   bool readAt(const std::string& p, size_t off, char* buf, size_t want, size_t& got) override {
     got = 0;
     auto it = files.find(p);
-    if (it == files.end()) return false;
+    if (it == files.end() || (markerUnread && p.find("migrated.json") != std::string::npos)) return false;
     if (off < it->second.size()) got = it->second.copy(buf, want, off);
     return true;
   }
   bool fileSize(const std::string& p, size_t& out) override {
     auto it = files.find(p);
-    if (it == files.end()) return false;
+    if (it == files.end() || (markerUnread && p.find("migrated.json") != std::string::npos)) return false;
     out = it->second.size();
     return true;
   }
@@ -278,9 +279,11 @@ struct Device {
     binding.reset(new plain::ChatBinding(c, d));
     return binding->boot();
   }
-  plain::Status say(const std::string& text) {
+  // `row`: the day row the message was stored as (orchestrator_plain.cpp, msg.m); 0: none.
+  plain::Status say(const std::string& text, uint64_t row = 0) {
     plain::ChatMessage m;
     m.text = text;
+    m.m = row;
     m.ch = "web";
     out = plain::TurnOutcome{};
     return binding->turn(m, out);

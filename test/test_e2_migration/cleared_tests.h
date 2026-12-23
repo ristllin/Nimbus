@@ -4,7 +4,7 @@
 // main.cpp after its Device, stored() and searched().
 namespace cleared {
 
-const uint32_t kH = kHour0 + 4;
+const uint32_t kH = kEpoch0 / 3600;   // the hour of the turns below: a row and its message are of one time
 struct Row {
   const char* role;
   std::string tags;
@@ -32,7 +32,7 @@ struct Chat {
   }
   void turn(const std::string& text) {   // his message answered by a turn, and the rows it leaves
     stored(dev.old, "user", orch::MsgKind::Message, text, kH, plain::ownerRowTags("Owner", true));
-    TEST_ASSERT_TRUE(dev.say(text).ok());
+    TEST_ASSERT_TRUE(dev.say(text, dev.old.next - 1).ok());
     stored(dev.old, "assistant", orch::MsgKind::Message, "Noted.", kH, "e2,turn:m00000100");
   }
   size_t shown(const std::string& words) {   // how often his next request carries the words
@@ -76,7 +76,7 @@ static void test_what_was_held_after_a_clear_comes_into_that_conversation_once()
 }
 
 // A conversation a build before this lane left: no marker, its own turns in the log. The chat's newest /clear row says
-// where it starts; with no such row nothing that is there comes in, and what is held from then on does.
+// where it starts; with no such row the newest message its log mirrors does, and what is held after that comes in.
 static void test_a_conversation_with_no_marker_starts_at_its_clear_row() {
   for (const bool row : {true, false}) {
     Chat c;
@@ -86,13 +86,112 @@ static void test_a_conversation_with_no_marker_starts_at_its_clear_row() {
     c.turn("good morning");
     c.row(kHis, "buy two lemons");
     c.dropMarker();
-    TEST_ASSERT_EQUAL(row ? 1u : 0u, c.start());
-    TEST_ASSERT_EQUAL(row ? 1u : 0u, c.shown("buy two lemons"));
+    TEST_ASSERT_EQUAL(1u, c.start());
+    TEST_ASSERT_EQUAL(1u, c.shown("buy two lemons"));
     TEST_ASSERT_EQUAL(0u, count(c.dev.lastBody(), "BEFORE"));
     c.row(kSent, "Dinner is at eight");
     TEST_ASSERT_EQUAL(1u, c.start());
     TEST_ASSERT_EQUAL(1u, c.shown("Dinner is at eight"));
   }
+}
+
+// N13: more rows than one look covers lie after the /clear before the first look takes place: the binding booted while the
+// index was being read in and stayed, or the version came later. What is held then still comes in, and nothing of before
+// the /clear does.
+static void test_a_first_look_long_after_the_clear_starts_at_the_conversations_own_newest_message() {
+  for (const Row& r : {kHis, kSent})
+    for (const int turns : {21, 131})
+      for (const bool lateIndex : {true, false}) {
+        const std::string what = r.tags + ", " + std::to_string(turns) + " turns, " + (lateIndex ? "the index was late" : "no marker");
+        Chat c;
+        (void)c.start();
+        c.row(r, "BEFORE");
+        c.dev.indexWhole = !lateIndex;
+        c.clear();
+        for (int i = 0; i < turns; ++i) c.turn("line " + std::to_string(i));
+        c.dev.indexWhole = true;
+        if (!lateIndex) c.dropMarker();
+        c.row(r, "pay the rent on Friday");
+        TEST_ASSERT_EQUAL_MESSAGE(1u, c.start(), what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(1u, c.shown("pay the rent on Friday"), what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(0u, count(c.dev.lastBody(), "BEFORE"), what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(0u, c.start(), what.c_str());
+      }
+}
+
+// N14: a marker that does not read at one start, one that is gone, one that is damaged or empty: what came in once is not
+// brought in again, and what is held after it still comes.
+void markerFault(const std::string& fault, int turnsAfter, bool his) {
+  const std::string what = fault + ", " + std::to_string(turnsAfter) + " turns after the import" + (his ? "" : ", a sent text alone");
+  Chat c;
+  (void)c.start();
+  c.clear();
+  c.turn("good morning");
+  if (his) c.row(kHis, "buy two lemons");
+  c.dev.old.row("user", orch::MsgKind::Message, "EARLIER", kH, "from:Owner");   // the way back and forward again
+  c.row(kSent, "Dinner is at eight");
+  TEST_ASSERT_EQUAL_MESSAGE(his ? 2u : 1u, c.start(), what.c_str());
+  for (int i = 0; i < turnsAfter; ++i) c.turn("line " + std::to_string(i));
+  const std::string marker = "/mem/tx/" + c.key() + "/migrated.json";
+  TEST_ASSERT_TRUE(c.dev.card.files.count(marker) > 0);
+  const std::string kept = c.dev.card.files[marker];
+  const bool unread = fault == "unread";
+  c.dev.card.markerUnread = unread;
+  if (fault == "gone") c.dev.card.files.erase(marker);
+  if (fault == "damaged") c.dev.card.files[marker] = "{\"v\":1,\"hi\":7,";
+  if (fault == "empty") c.dev.card.files[marker].clear();
+  TEST_ASSERT_EQUAL_MESSAGE(0u, c.start(), what.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(c.dev.binding->importPending(), what.c_str());   // it answers all the same
+  if (unread) TEST_ASSERT_EQUAL_STRING_MESSAGE(kept.c_str(), c.dev.card.files[marker].c_str(), what.c_str());
+  c.turn("are you there?");
+  c.dev.card.markerUnread = false;
+  c.row(kHis, "and a loaf of bread");
+  TEST_ASSERT_EQUAL_MESSAGE(1u, c.start(), what.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(his, c.shown("buy two lemons"), what.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(1u, count(c.dev.lastBody(), "Dinner is at eight"), what.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(1u, count(c.dev.lastBody(), "and a loaf of bread"), what.c_str());
+}
+static void test_a_marker_that_cannot_be_read_brings_nothing_in_twice() {
+  for (const char* fault : {"unread", "gone", "damaged", "empty"})
+    for (const int turnsAfter : {0, 2})
+      for (const bool his : {true, false}) markerFault(fault, turnsAfter, his);
+}
+
+// N15: right after a /clear the card goes away, the person talks for a day on the internal flash, the card comes back: that
+// day is the current conversation, because the card's own holds nothing yet but the marker of its /clear. The flash tier
+// numbers its rows for itself (from the same number here): neither its marker nor a number its items name is taken for a
+// row of the card's, so nothing of before the /clear comes in, and what is held from then on does.
+static void test_a_day_without_the_card_after_a_clear_goes_on_and_brings_nothing_old_back() {
+  for (const bool evidence : {true, false})   // the device knows that the card holds the memories, or not (then flash has a marker)
+    for (const int since : {0, 300}) {        // rows on the card after its /clear row: beyond the look or not
+      const std::string what = std::string(evidence ? "held, " : "no evidence, ") + std::to_string(since) + " rows since";
+      Chat c;
+      (void)c.start();
+      for (int i = 0; i < 3; ++i)   // the flash tier's rows get these numbers too
+        stored(c.dev.old, "user", orch::MsgKind::Message, "BEFORE" + std::to_string(i), kH - 40, kHis.tags);
+      c.clear();
+      for (int i = 0; i < since; ++i) stored(c.dev.old, "tool", orch::MsgKind::ToolOutput, "{}", kH, "e2");
+      Device& d = c.dev;
+      d.onFlash = true;
+      d.held = evidence;
+      TEST_ASSERT_TRUE_MESSAGE(d.boot(currentKey(d.flashFiles)).ok(), what.c_str());
+      for (const char* text : {"hello", "my parking spot is 77B"}) {
+        stored(d.flashOld, "user", orch::MsgKind::Message, text, kH, plain::ownerRowTags("Owner", true));
+        TEST_ASSERT_TRUE_MESSAGE(d.say(text, d.flashOld.next - 1).ok(), what.c_str());
+      }
+      TEST_ASSERT_EQUAL_MESSAGE(!evidence, flashHoldsMarker(d.flash), what.c_str());
+      TEST_ASSERT_FALSE_MESSAGE(startWithCard(d, ""), what.c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("1001_c2", currentKey(d.files).c_str(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(0u, d.binding->migration().imported, what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(d.binding->migrationStatus().ok(), what.c_str());
+      c.g = 2;
+      TEST_ASSERT_EQUAL_MESSAGE(1u, c.shown("my parking spot is 77B"), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(0u, count(d.lastBody(), "BEFORE"), what.c_str());
+      c.row(kHis, "buy two lemons");
+      TEST_ASSERT_EQUAL_MESSAGE(1u, c.start(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(1u, c.shown("buy two lemons"), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(0u, count(d.lastBody(), "BEFORE"), what.c_str());
+    }
 }
 
 // The marker or an item the card refuses, or an index not yet whole: the chat answers all the same unless a batch had
@@ -177,6 +276,9 @@ static void test_the_newest_clear_row_is_found_among_the_last_rows() {
 void run() {
   RUN_TEST(test_what_was_held_after_a_clear_comes_into_that_conversation_once);
   RUN_TEST(test_a_conversation_with_no_marker_starts_at_its_clear_row);
+  RUN_TEST(test_a_first_look_long_after_the_clear_starts_at_the_conversations_own_newest_message);
+  RUN_TEST(test_a_marker_that_cannot_be_read_brings_nothing_in_twice);
+  RUN_TEST(test_a_day_without_the_card_after_a_clear_goes_on_and_brings_nothing_old_back);
   RUN_TEST(test_a_refusal_after_a_clear_never_keeps_the_chat_from_answering);
   RUN_TEST(test_search_says_before_clear_of_what_was_before_it);
   RUN_TEST(test_the_newest_clear_row_is_found_among_the_last_rows);

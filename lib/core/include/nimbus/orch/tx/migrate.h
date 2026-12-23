@@ -223,8 +223,9 @@ struct MigrateDeps {
   std::string chatKey;
   // Lane E2-SML3: the chat whose rows the source reads, and whether `chatKey` is a conversation a /clear started
   // (<chat>_c<n>). That one takes only what engine 2 held for it (DayRow::held) after the chat's newest /clear row: no
-  // digest 0, no fold, no row of the earlier engine's. With no such row in the chat's last kClearRows nothing that is
-  // there already comes in; a /clear starts its conversation at once, so its row is the newest at the first look.
+  // digest 0, no fold, no row of the earlier engine's. With no such row in the chat's last kClearRows it starts after the
+  // newest message the conversation's own log mirrors, and a log that mirrors none after the newest row there is; a /clear
+  // starts its conversation at once, so its row is the newest at the first look.
   std::string chatId;
   bool cleared = false;
   RowSource* rows = nullptr;
