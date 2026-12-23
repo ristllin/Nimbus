@@ -330,6 +330,31 @@ void test_a_flagged_reply_is_followed_by_its_line() {
   TEST_ASSERT_EQUAL(0, (int)r.state.heads[0].c.holds);
 }
 
+// Lane E2-INT630 (I6): the check reads the words that go out. With a blank last answer these stood beside the calls, or in a reply
+// that was held. Red before: it was given the blank answer and asked nothing.
+void test_the_words_that_go_out_for_a_blank_answer_are_checked() {
+  for (const char* last : {"", "\n"}) {
+    Rig r;
+    r.b.world.files["notes/a.md"] = "alpha";
+    r.probe.answers = {truth::Verdict::Yes};
+    r.b.model.push(sp::call("read_file", R"({"path":"notes/a.md"})", "I saved it to your notes."));
+    r.b.model.push(sp::say(last));
+    plain::TurnOutcome out;
+    TEST_ASSERT_TRUE(r.b.owner("save milk", out).ok());
+    TEST_ASSERT_EQUAL(1, (int)r.probe.users.size());
+    TEST_ASSERT_TRUE(r.probe.users[0].find("I saved it to your notes.") != std::string::npos);
+    TEST_ASSERT_EQUAL(1, (int)r.probe.sentAtAsk[0]);   // after the words went out
+    TEST_ASSERT_EQUAL(2, (int)r.b.sent.size());
+    TEST_ASSERT_EQUAL_STRING("I saved it to your notes.", r.b.sent[0].text.c_str());
+    TEST_ASSERT_EQUAL_STRING(plain::nothingSavedLine().c_str(), r.b.sent[1].text.c_str());
+  }
+  Rig quiet;   // nothing goes out but the line of an empty answer: there is nothing to check
+  quiet.b.model.push(sp::say("\n"));
+  plain::TurnOutcome out;
+  TEST_ASSERT_TRUE(quiet.b.owner("save milk", out).ok());
+  TEST_ASSERT_EQUAL(0, (int)quiet.probe.users.size());
+}
+
 // Lane E2-LAT2: whatever ends the turn (a plain answer, one in several parts, one after a write that failed, a cut one, a
 // guard's last round) and whatever the check says, the whole reply is with the person and its delivery is stored when
 // the check is asked; the turn's one other message follows, also when the channel refuses the reply (it is not tried
@@ -788,6 +813,7 @@ int main(int, char**) {
   RUN_TEST(test_recent_receipts_from_the_card);
   RUN_TEST(test_every_effect_tool_has_a_receipt_kind);
   RUN_TEST(test_a_flagged_reply_is_followed_by_its_line);
+  RUN_TEST(test_the_words_that_go_out_for_a_blank_answer_are_checked);
   RUN_TEST(test_no_reply_waits_for_its_check);
   RUN_TEST(test_a_call_that_never_ran_is_no_failed_write);
   RUN_TEST(test_a_cut_inside_the_check_never_sends_the_reply_twice);

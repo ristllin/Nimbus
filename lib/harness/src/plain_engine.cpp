@@ -2194,14 +2194,16 @@ class TurnRun {
     dc.held = true;
     dc.cut = true;
     takeStatus(d_.hooks->runBeforeDeliver(dc));
-    checkLater(t_.heldText, true);
+    checkLater(true);
   }
-  // The reply's check is due once `text` went out. It judges the turn as it stands here, before the reply's own step is
-  // stored: a call that step still held never ran, and is no write that failed.
-  void checkLater(const std::string& text, bool wasCut) {
+  // The reply's check is due once it went out: the text that does (replyOf: with a blank answer a held reply or the words beside
+  // the calls, E2-INT630). It judges the turn as it stands here, before the reply's own step is stored: a call that step still
+  // held never ran, and is no write that failed.
+  void checkLater(bool wasCut) {
+    const std::string* goes = replyOf();
     t_.checkDue = true;
     t_.checkCut = wasCut;
-    t_.checked = &text;
+    t_.checked = goes ? goes : &t_.answer;
     t_.checkBelow = c_.nextQ;
   }
 
@@ -2211,7 +2213,7 @@ class TurnRun {
     t_.answer.swap(t_.ex.step.text);   // in hand before anything is stored, never copied
     t_.cause = "cut";
     setStatus(t_.ex.status, t_.ex.errorLine, &t_.ex.errorLineStored);
-    checkLater(t_.answer, true);
+    checkLater(true);
     if (d_.hooks) {   // the holding seam sees a cut answer too; it cannot hold one
       DeliverCtx dc;
       dc.turn = &t_.ctx;
@@ -2443,7 +2445,7 @@ class TurnRun {
       t_.answered = true;
       t_.emptyRefusal = step.stop == StopReason::Refusal;
       answerCause(step);
-      checkLater(t_.answer, false);
+      checkLater(false);
     }
     Status st = storeAnswer(step, !hold, hold ? t_.heldText : t_.answer);
     for (size_t i = 0; st.ok() && i < step.calls.size(); ++i) {   // the last round still called
