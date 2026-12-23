@@ -785,7 +785,11 @@ static void test_fix610_every_end_of_a_photo_copy_is_called() {
       {kDevice, "void dropPhotoCopies(const std::string& key)", "if (s_chat && s_chat->config().chatKey == key) endWantedCopies();"},
       {kDevice, "void dropRemovedCopies()", "if (s_chat && noAccess(String(s_chat->config().chatId.c_str()))) endWantedCopies();"},
       {kDevice, "void endWantedCopies()", "s_chat->engine()->dropWantedCopies();"},
-      {kDevice, "void photoCopyStep()", "if (store::resolvedOrchHost() != s_chat->config().provider.c_str()) return endWantedCopies();"},
+      {kDevice, "void photoCopyStep()", "if (host != c.provider.c_str() || (c.routed && store::orchModel(host) != c.model.c_str())) return endWantedCopies();"},
+      // E2-PHO4: a copy kept through the Cumulo router is made and deleted there, whichever head the chat is on now
+      {kDevice, "std::unique_ptr<providers::ProviderDeps> photoDeps()", "pd->routerBase = routerBase;\n  pd->routerKey = routerKey;"},
+      {kDevice, "int uploadOne(void*, nimbus::orch::TurnImages& set, int& status)", "= photoDeps();"},
+      {kDevice, "void photoDeleteStep()", "if (const auto pd = photoDeps()) (void)providers::uploadDeleteStep(*pd, (uint32_t)millis());"},
       {kDevice, "providers::PhotoIo photoIo(plain::Status& last)", "io.gone = gonePhoto"},
       {kDevice, "bool gonePhoto(void*, const std::string& ref)", "plain::photoFileGone(memory::dataFs().mountpoint(), hash)"},
       {kDevice, "bool gonePhoto(void*, const std::string& ref)", "return gone && txdev::cardUsable();"},

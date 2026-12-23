@@ -37,7 +37,7 @@
 #include "nimbus/harness/plain/openq.h"   // bindOpenQ (lane E2-Z9, G04)
 #include "nimbus/harness/plain/schedule_binding.h"   // heldFileOn, heldPathFor, drainHeld (lane E2-SCHED)
 #include "nimbus/harness/plain/texts.h"
-#include "nimbus/harness/providers.h"   // uploadsPhotosFor, TurnPhotoIds, the kept uploads (lane E2-Z2, G104)
+#include "nimbus/harness/providers.h"   // photoHomeOf, TurnPhotoIds, the kept uploads (lane E2-Z2, G104)
 #include "nimbus/harness/websearch.h"
 #include "nimbus/orch/blob_store.h"
 #include "nimbus/orch/calc_tool.h"
@@ -227,7 +227,7 @@ struct Engine2Options {
   // G106: the head refused its key or credit (the park's facts), and a head that answered; null: none.
   std::function<void(const std::string& slot, int status, bool billing, const std::string& body)> headRefused;
   std::function<void(const std::string& slot)> headWorked;
-  // G104: on a head whose photo copies have a home (providers::uploadsPhotosFor: a direct Anthropic or OpenAI key) a photo goes
+  // G104: on a head whose photo copies have a home (providers::photoHomeOf: a direct Anthropic or OpenAI key) a photo goes
   // by its copy or as bytes as providers::TurnPhotoIds says (E2-PHO3, as the device): this uploads one, `status` its HTTP
   // status (providers::uploadTurnPhotos over the instance's head deps). The idle step makes one copy or deletes one a pass.
   // Null: photos ride inline.
@@ -1283,7 +1283,7 @@ class Engine2Host {
 
   // Lane E2-Z2 (G104): the head's photos have a home for their copies (else they go inline).
   bool takesCopies() const {
-    return o_.uploadPhotos && agent::providers::uploadsPhotosFor(head_.slot.provider, head_.slot.endpoint.routed);
+    return o_.uploadPhotos && !head_.slot.endpoint.routed && agent::providers::photoHomeOf(head_.slot.provider) >= 0;
   }
   // Lane E2-Z2 (G106): the Providers badge learns the refusal, or that the head answered (engine 1's onTurnEnd).
   void noteBadge(const plain::TurnOutcome& out) {

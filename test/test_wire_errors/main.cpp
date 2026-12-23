@@ -254,11 +254,11 @@ static void test_a_refusals_advice_switches_no_other_field_off() {
       R"({"error":{"code":"unsupported_value","message":"Bad value. See effort."}})")));
 }
 
-// Engine 2's reasons are the cloud contract's 44, engine 1's 35 among them unchanged, and the
+// Engine 2's reasons are the cloud contract's 48 (E2-PHO4: with the three about photo copies), engine 1's 35 among them unchanged, and the
 // router cases read the contract's action.
 static void test_engine2_reasons_equal_the_cloud_contract() {
   const size_t n = sizeof(kRouterReasonsE2) / sizeof(kRouterReasonsE2[0]);
-  TEST_ASSERT_EQUAL(44, (int)n);
+  TEST_ASSERT_EQUAL(48, (int)n);
   for (const RouterReasonRow& old : kRouterReasons) {
     bool same = false;
     for (const RouterReasonRow& r : kRouterReasonsE2)
@@ -268,7 +268,9 @@ static void test_engine2_reasons_equal_the_cloud_contract() {
   }
   static const char* const kNew[] = {"large_body_busy",       "body_read_timeout", "image_source_not_allowed",
                                      "too_many_images",       "image_too_large",   "image_unsupported_type",
-                                     "model_no_image_input",  "file_source_not_allowed", "deadline_too_short"};
+                                     "model_no_image_input",  "file_source_not_allowed", "deadline_too_short",
+                                     "stored_state_not_allowed", "photo_copies_off", "image_file_unknown",
+                                     "photo_delete_pending"};
   for (const char* r : kNew) {
     TEST_ASSERT_NULL_MESSAGE(routerReasonRow(r), r);   // engine 1's table is not regenerated
     const RouterAnswer a = wire::readRouterAnswerE2(std::string(R"({"reason":")") + r + R"("})");

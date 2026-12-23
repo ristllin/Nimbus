@@ -14,7 +14,8 @@ inline void test_a_restore_into_a_full_table_evicts_nothing() {
   plain::TurnOutcome out;
   for (int t = 0; t < 5; ++t) {
     a.b->advance(60), b.b->advance(60);
-    TXB_OK(a.turn("ten", out, a.album(t < 4 ? 10 : 8)));
+    if (t < 4) TXB_OK(a.turn("ten", out, a.album(t < 3 ? 10 : 8)));   // past the 48 places of both chats
+    else TXB_OK(a.turn("more", out));
     if (t < 2) TXB_OK(b.turn("ten", out, b.album(10)));
     else TXB_OK(b.turn("more", out));
   }
@@ -24,6 +25,7 @@ inline void test_a_restore_into_a_full_table_evicts_nothing() {
   a.b->advance(60), b.b->advance(60);
   TXB_OK(a.turn("A after the restart", out));
   const int free = (int)ip::kMaxChatFileRefs - (int)ip::fileRefCount();
+  TEST_ASSERT_TRUE_MESSAGE(free > 0 && free < 20, "B's 20 fit whole or not at all: the case proves nothing");
   std::map<int, std::string> before;
   for (int i = 0; i < 20; ++i) before[i] = b.ids[refOf(i)];
   const int uploads = b.uploads;
@@ -35,10 +37,11 @@ inline void test_a_restore_into_a_full_table_evicts_nothing() {
   int kept = 0;
   for (int i = 0; i < 20; ++i) kept += has(b.last(), "\"file_id\":\"" + before[i] + "\"");
   TEST_ASSERT_TRUE_MESSAGE(kept >= std::min(20, free), "a restored id of B was evicted by B's own restore");
-  TEST_ASSERT_TRUE_MESSAGE(pv::pendingUploadDeletes() - pending <= (size_t)std::max(0, 20 - free), "a restore queued deletes");
+  // Each of B's that found no place goes, and its photo's new copy takes the place of A's longest unused.
+  TEST_ASSERT_TRUE_MESSAGE(pv::pendingUploadDeletes() - pending <= (size_t)(2 * (20 - free)), "a restore queued deletes");
 }
 
-// The restore itself, at the bound: A's 48 records fill the table, B's 20 go only into the free slots (the most recently
+// The restore itself, at the bound: A's 36 records leave 12 places, B's 20 go only into those (the most recently
 // used first); nothing is evicted, A's ids all stay; a copy of B's with no slot is deleted at the provider (lane
 // E2-FIX610: it would stay there for days, and its photo is uploaded again).
 inline void test_a_restore_at_the_bound_fills_free_slots_only() {
@@ -47,15 +50,16 @@ inline void test_a_restore_at_the_bound_fills_free_slots_only() {
   std::vector<std::string> a, b;
   char mark[16];   // E2-FIX610: the upload's key (none here) and lifetime
   std::snprintf(mark, sizeof mark, " %08lx", (unsigned long)ip::kUploadExpiryE2S);
-  for (int i = 0; i < 48; ++i) a.push_back("pa" + std::to_string(8000 + i) + " file_ra" + std::to_string(i) + " " + std::to_string(now - 600) + " " + std::to_string(now - 60) + mark);
+  const int nA = 36;
+  for (int i = 0; i < nA; ++i) a.push_back("pa" + std::to_string(8000 + i) + " file_ra" + std::to_string(i) + " " + std::to_string(now - 600) + " " + std::to_string(now - 60) + mark);
   for (int i = 0; i < 20; ++i)   // B's record: entry i used i seconds before the restart
     b.push_back("pb" + std::to_string(8000 + i) + " file_rb" + std::to_string(i) + " " + std::to_string(now - 600) + " " + std::to_string(now - 10 - (uint64_t)i) + mark);
   ip::restoreKeptIds("chatA", a, 100000, now);
   ip::restoreKeptIds("chatB", b, 100000, now);
-  const int free = (int)ip::kMaxChatFileRefs - 48;
+  const int free = (int)ip::kMaxChatFileRefs - nA;
   TEST_ASSERT_EQUAL_MESSAGE(20 - free, (int)pv::pendingUploadDeletes(), "a restore deletes what it has no slot for, only");
   TEST_ASSERT_EQUAL((int)ip::kMaxChatFileRefs, (int)ip::fileRefCount());
-  for (int i = 0; i < 48; ++i)
+  for (int i = 0; i < nA; ++i)
     TEST_ASSERT_EQUAL_STRING_MESSAGE(("file_ra" + std::to_string(i)).c_str(), ip::heldFileId("chatA", "pa" + std::to_string(8000 + i), 100000).c_str(),
                                      "a restore evicted another chat's id");
   for (int i = 0; i < 20; ++i)

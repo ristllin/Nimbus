@@ -4,8 +4,10 @@
 #include <cstring>
 
 #include "nimbus/harness/output_caps.h"
+#include "nimbus/harness/plain/photo_caps.h"   // photoHomeOfHead
 #include "nimbus/harness/plain/exchange.h"   // headSlugOf
 #include "nimbus/harness/plain/prefix.h"     // the cache lifetimes
+#include "nimbus/harness/providers.h"         // photoHomeOf
 #include "nimbus/orch/router_route.h"
 
 namespace agent {
@@ -98,7 +100,7 @@ uint16_t photoRule(const caps::ModelRow& row, PreflightState& own, RenderInput& 
     own.turn.photosBlind = true;
     return was ? 0 : dropped::kPhotos;
   }
-  if (row.flags & caps::flag::kFileRef) return 0;
+  if ((row.flags & caps::flag::kFileRef) || in.routedIds) return 0;
   in.inlineOnly = true;   // E2-PHO1: the planner holds the earlier photos to the inline budget
   own.photo = in.photo;
   in.photo = [&own](const std::string& ref, PhotoBytes& px) {
@@ -145,6 +147,11 @@ Status resolveRoute(const HeadEndpoint& head, const TurnCtx& turn, Route& out, c
   nimbus::orch::tx::HeadBudget b;
   if (nimbus::orch::tx::budgetFor(out.key, nimbus::orch::tx::kDefaultProfile, b).ok()) out.bodyCap = b.bodyCap;
   return Status::success();
+}
+
+int photoHomeOfHead(const std::string& slug, bool routed, Dialect d) {
+  if (routed) return d == Dialect::AnthropicMessages ? 2 : d == Dialect::OpenAIResponses ? 3 : -1;
+  return providers::photoHomeOf(slug);
 }
 
 uint32_t cacheLifeS(const HeadEndpoint& head, const TurnCtx& turn, bool longMarks) {

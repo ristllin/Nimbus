@@ -23,6 +23,7 @@
 #include "photo_budget_tests.h"
 #include "thinking_bound_tests.h"
 #include "photo_form_tests.h"
+#include "photo_router_tests.h"
 #include "photo_label_tests.h"
 #include "x3_tests.h"
 
@@ -231,6 +232,7 @@ int main(int, char**) {
   photo_budget_tests::run();
   photo_budget_tests::runThinkingBound();
   photo_form_tests::run();
+  photo_router_tests::run();
   x3_tests::run();
   return UNITY_END();
 }

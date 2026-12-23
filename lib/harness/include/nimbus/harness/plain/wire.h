@@ -168,6 +168,9 @@ struct RenderInput {
   // E2-PHO1: no photo of this request can go by file id (a fall-back head, a route that takes none): the earlier
   // photos in view past the host's inline budget are not read and render as their line.
   bool inlineOnly = false;
+  // E2-PHO4: through the Cumulo router the photo hook may answer with the number of a copy kept there; false: a routed
+  // request names no file (the route drops an id it is given).
+  bool routedIds = false;
   const TurnPhotos* turnPhotos = nullptr;
   PlanPhotos* planPhotos = nullptr;
 };

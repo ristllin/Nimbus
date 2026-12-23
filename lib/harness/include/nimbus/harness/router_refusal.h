@@ -114,6 +114,9 @@ inline RefusalKind kindOfReason(const std::string& why) {
 // A 404 for the model or its upstream, or the upstream's own 400 naming the
 // model unknown: the router does not offer it.
 inline bool refusesTheModel(const RouterRefusal& r) {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (r.reason == "image_file_unknown") return false;   // E2-PHO4: a photo's copy, not the model (engine 1 names none)
+#endif
   if (r.status == 404) return true;
   return r.status == 400 && (namesUnknownModel(r.reason) || namesUnknownModel(r.message));
 }

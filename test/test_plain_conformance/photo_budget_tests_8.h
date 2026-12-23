@@ -275,7 +275,7 @@ inline void test_each_home_has_its_own_places() {
   }
 }
 
-// The 49th at a home: hosted keeps 64 places, the device 48; the bound is each home's own.
+// The 49th at a home: the bound is each home's own.
 inline void test_a_full_home_takes_its_own_place_only() {
   for (uint8_t full = 0; full < 2; ++full) {
     ip::loseKeptIdsForTest();
@@ -437,8 +437,11 @@ inline void test_a_full_delete_queue_holds_back_its_own_home_for_the_turn_only()
       FilesApi api(c);
       plain::TurnOutcome out;
       TXB_OK(c.turn("open", out));
-      for (int i = 0; i < 64; ++i) ip::keepFileId("2002", "pw" + std::to_string(i), "gone" + std::to_string(i), c.b->ms, false);
-      TEST_ASSERT_EQUAL(64, ip::dropChatFileIds("2002", {}, c.b->ms, c.b->epoch));
+      for (const int n : {48, 16}) {   // the table holds 48 at a home, the queue 64
+        for (int i = 0; i < n; ++i) ip::keepFileId("2002", "pw" + std::to_string(i), "gone" + std::to_string(n + i), c.b->ms, false);
+        TEST_ASSERT_EQUAL(n, ip::dropChatFileIds("2002", {}, c.b->ms, c.b->epoch));
+      }
+      TEST_ASSERT_EQUAL(64, (int)pv::pendingUploadDeletes());
       TXB_OK(c.turnWith("three", out, c.album(3), {sp::call("clock_now"), sp::say("ok")}));
       c.b->advance(60);
       TXB_OK(c.turn("still full", out));

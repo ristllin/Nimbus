@@ -34,52 +34,56 @@ they disagree). Tracks CUM-888, CUM-862 and CUM-569.
 
 ## The table
 
-| reason                             | HTTP | retryable | device action  | meaning                                                                                                                                                                                             |
-| ---------------------------------- | ---- | --------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `missing_router_key`               | 401  | no        | `park_auth`    | No bearer key on the request.                                                                                                                                                                       |
-| `invalid_router_key`               | 401  | no        | `park_auth`    | The bearer key is unknown or revoked.                                                                                                                                                               |
-| `unknown_provider`                 | 404  | no        | `fix_request`  | The path names an upstream the router does not have.                                                                                                                                                |
-| `router_not_configured`            | 501  | no        | `fail_over`    | This deployment has no provider gateway.                                                                                                                                                            |
-| `rate_limited`                     | 429  | yes       | `retry_later`  | This key passed the per-minute burst bound. The live wait is in retryAfterMs.                                                                                                                       |
-| `request_too_large`                | 413  | no        | `fix_request`  | The body is over the router's size limit, so it was not read.                                                                                                                                       |
-| `large_body_busy`                  | 413  | yes       | `retry_later`  | Every slot for bodies over 1 MiB on this server stayed busy for the short wait. The live wait is in retryAfterMs. A 413, so firmware that predates this reason resends the turn without its photos. |
-| `body_read_timeout`                | 408  | yes       | `retry_later`  | A body over 1 MiB stopped arriving, so the router stopped waiting for it.                                                                                                                           |
-| `invalid_request`                  | 400  | no        | `fix_request`  | The HTTP server could not read this request, for example a malformed Content-Type.                                                                                                                  |
-| `router_internal_error`            | 500  | yes       | `retry_later`  | The router itself failed, for example a database fault. The wallet was not debited.                                                                                                                 |
-| `router_disabled`                  | 503  | yes       | `fail_over`    | An admin switched the whole router off.                                                                                                                                                             |
-| `provider_disabled`                | 503  | yes       | `fail_over`    | An admin switched this upstream off.                                                                                                                                                                |
-| `ceiling_reached`                  | 429  | yes       | `fail_over`    | The platform's own monthly spend ceiling was hit. Not this account's wallet.                                                                                                                        |
-| `funding_cap_reached`              | 402  | yes       | `fail_over`    | This upstream hit the platform's funding limit. Not this account's wallet.                                                                                                                          |
-| `endpoint_not_allowed`             | 403  | no        | `fix_request`  | The path is not an allowlisted, meterable endpoint.                                                                                                                                                 |
-| `invalid_json`                     | 400  | no        | `fix_request`  | The body did not parse as JSON, so it was not forwarded.                                                                                                                                            |
-| `invalid_body`                     | 400  | no        | `fix_request`  | A Mistral conversations body was not a JSON object.                                                                                                                                                 |
-| `agents_blocked`                   | 400  | no        | `fix_request`  | A Mistral conversations body named a stored agent or conversation.                                                                                                                                  |
-| `inline_tools_only`                | 400  | no        | `fix_request`  | A Mistral conversations body used a tool that is not inline.                                                                                                                                        |
-| `model_not_priced`                 | 403  | no        | `fix_request`  | The model has no confirmed price, or the request names no model.                                                                                                                                    |
-| `native_tool_not_metered`          | 403  | no        | `fix_request`  | A provider-native tool has a surcharge that cannot be metered on a paying key.                                                                                                                      |
-| `audio_duration_unknown`           | 422  | no        | `fix_request`  | The audio's billable duration could not be read from the file.                                                                                                                                      |
-| `unsupported_media_type`           | 415  | no        | `fix_request`  | The upload is a container the router cannot measure.                                                                                                                                                |
-| `streaming_not_supported`          | 400  | no        | `fix_request`  | Streaming is not available on this path. Resend without stream:true.                                                                                                                                |
-| `image_source_not_allowed`         | 400  | no        | `fix_request`  | An image is a file id on the shared provider account, or a URL that is not https.                                                                                                                   |
-| `too_many_images`                  | 400  | no        | `fix_request`  | More images than this upstream and model take in one request.                                                                                                                                       |
-| `image_too_large`                  | 413  | no        | `fix_request`  | One image is over the router's per-image size limit.                                                                                                                                                |
-| `image_unsupported_type`           | 400  | no        | `fix_request`  | An image is not JPEG, PNG, WebP or GIF by its own bytes, or not in canonical base64.                                                                                                                |
-| `model_no_image_input`             | 400  | no        | `fix_request`  | The model does not take image input. A model whose vision is unknown is forwarded.                                                                                                                  |
-| `file_source_not_allowed`          | 400  | no        | `fix_request`  | A document, file, audio or video part is a file id on the shared provider account, or a URL that is not https.                                                                                      |
-| `account_suspended`                | 403  | no        | `park_auth`    | An admin suspended this account. Credits do not lift a suspension.                                                                                                                                  |
-| `credits_or_subscription_required` | 402  | no        | `park_billing` | No credits, no subscription and no complimentary access.                                                                                                                                            |
-| `insufficient_credits`             | 402  | no        | `park_billing` | The wallet is empty or below zero. The only refusal that means an empty wallet.                                                                                                                     |
-| `insufficient_credits_for_call`    | 402  | no        | `retry_capped` | The wallet has credits but cannot cover this call's worst case. retryable turns true when finishing in-flight calls would let the same request through.                                             |
-| `credits_held_in_flight`           | 429  | yes       | `retry_later`  | The wallet has credits, but other in-flight calls hold all of them for now.                                                                                                                         |
-| `budget_exceeded`                  | 402  | no        | `park_billing` | This key hit its own monthly budget. The wallet may still hold credits.                                                                                                                             |
-| `upstream_rate_limited`            | 429  | yes       | `fail_over`    | Every key slot of this upstream answered 429.                                                                                                                                                       |
-| `upstream_quota_exhausted`         | 429  | yes       | `fail_over`    | The platform's account at this upstream is out of quota or credit.                                                                                                                                  |
-| `upstream_auth_failed`             | 502  | yes       | `fail_over`    | This upstream rejected the platform's key. The caller's Cumulo key is fine.                                                                                                                         |
-| `upstream_error`                   | 502  | yes       | `fail_over`    | This upstream answered 5xx on a path with no fallback (streaming or media).                                                                                                                         |
-| `fallback_exhausted`               | 502  | yes       | `fail_over`    | Retries and fallback rules ran out without a clean quota or throttle answer.                                                                                                                        |
-| `provider_timeout`                 | 504  | yes       | `fail_over`    | The upstream did not answer before the deadline.                                                                                                                                                    |
-| `deadline_too_short`               | 504  | no        | `fix_request`  | The request's x-cumulo-deadline-ms left less than 5 seconds, so nothing was sent. Not about the upstream: do not cool it.                                                                           |
-| `provider_unreachable`             | 502  | yes       | `fail_over`    | The router could not reach the upstream at all.                                                                                                                                                     |
+| reason                             | HTTP | retryable | device action  | meaning                                                                                                                                                                                                                                                           |
+| ---------------------------------- | ---- | --------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `missing_router_key`               | 401  | no        | `park_auth`    | No bearer key on the request.                                                                                                                                                                                                                                     |
+| `invalid_router_key`               | 401  | no        | `park_auth`    | The bearer key is unknown or revoked.                                                                                                                                                                                                                             |
+| `unknown_provider`                 | 404  | no        | `fix_request`  | The path names an upstream the router does not have.                                                                                                                                                                                                              |
+| `router_not_configured`            | 501  | no        | `fail_over`    | This deployment has no provider gateway.                                                                                                                                                                                                                          |
+| `rate_limited`                     | 429  | yes       | `retry_later`  | This key passed the per-minute burst bound. The live wait is in retryAfterMs.                                                                                                                                                                                     |
+| `request_too_large`                | 413  | no        | `fix_request`  | The body is over the router's size limit, so it was not read.                                                                                                                                                                                                     |
+| `large_body_busy`                  | 413  | yes       | `retry_later`  | Every slot for bodies over 1 MiB on this server stayed busy for the short wait. The live wait is in retryAfterMs. A 413, so firmware that predates this reason resends the turn without its photos.                                                               |
+| `body_read_timeout`                | 408  | yes       | `retry_later`  | A body over 1 MiB stopped arriving, so the router stopped waiting for it.                                                                                                                                                                                         |
+| `invalid_request`                  | 400  | no        | `fix_request`  | The HTTP server could not read this request, for example a malformed Content-Type.                                                                                                                                                                                |
+| `router_internal_error`            | 500  | yes       | `retry_later`  | The router itself failed, for example a database fault. The wallet was not debited.                                                                                                                                                                               |
+| `router_disabled`                  | 503  | yes       | `fail_over`    | An admin switched the whole router off.                                                                                                                                                                                                                           |
+| `provider_disabled`                | 503  | yes       | `fail_over`    | An admin switched this upstream off.                                                                                                                                                                                                                              |
+| `ceiling_reached`                  | 429  | yes       | `fail_over`    | The platform's own monthly spend ceiling was hit. Not this account's wallet.                                                                                                                                                                                      |
+| `funding_cap_reached`              | 402  | yes       | `fail_over`    | This upstream hit the platform's funding limit. Not this account's wallet.                                                                                                                                                                                        |
+| `endpoint_not_allowed`             | 403  | no        | `fix_request`  | The path is not an allowlisted, meterable endpoint.                                                                                                                                                                                                               |
+| `invalid_json`                     | 400  | no        | `fix_request`  | The body did not parse as JSON, so it was not forwarded.                                                                                                                                                                                                          |
+| `invalid_body`                     | 400  | no        | `fix_request`  | A Mistral conversations, OpenAI Responses or OpenAI chat body was not a JSON object.                                                                                                                                                                              |
+| `agents_blocked`                   | 400  | no        | `fix_request`  | A Mistral conversations body named a stored agent or conversation.                                                                                                                                                                                                |
+| `inline_tools_only`                | 400  | no        | `fix_request`  | A Mistral conversations body used a tool that is not inline.                                                                                                                                                                                                      |
+| `stored_state_not_allowed`         | 400  | no        | `fix_request`  | An OpenAI request asks for state stored at OpenAI (previous_response_id, conversation, prompt, background, an item_reference, a reasoning item without its encrypted_content). The router stores nothing there, so the whole conversation must be in the request. |
+| `model_not_priced`                 | 403  | no        | `fix_request`  | The model has no confirmed price, or the request names no model.                                                                                                                                                                                                  |
+| `native_tool_not_metered`          | 403  | no        | `fix_request`  | A provider-native tool has a surcharge that cannot be metered on a paying key.                                                                                                                                                                                    |
+| `audio_duration_unknown`           | 422  | no        | `fix_request`  | The audio's billable duration could not be read from the file.                                                                                                                                                                                                    |
+| `unsupported_media_type`           | 415  | no        | `fix_request`  | The upload is a container the router cannot measure.                                                                                                                                                                                                              |
+| `streaming_not_supported`          | 400  | no        | `fix_request`  | Streaming is not available on this path. Resend without stream:true.                                                                                                                                                                                              |
+| `image_source_not_allowed`         | 400  | no        | `fix_request`  | An image is a file id on the shared provider account, or a URL that is not https.                                                                                                                                                                                 |
+| `too_many_images`                  | 400  | no        | `fix_request`  | More images than this upstream and model take in one request.                                                                                                                                                                                                     |
+| `image_too_large`                  | 413  | no        | `fix_request`  | One image is over the router's per-image size limit.                                                                                                                                                                                                              |
+| `image_unsupported_type`           | 400  | no        | `fix_request`  | An image is not JPEG, PNG, WebP or GIF by its own bytes, or not in canonical base64.                                                                                                                                                                              |
+| `model_no_image_input`             | 400  | no        | `fix_request`  | The model does not take image input. A model whose vision is unknown is forwarded.                                                                                                                                                                                |
+| `file_source_not_allowed`          | 400  | no        | `fix_request`  | A document, file, audio or video part, or a provider's own tool, names a file id on the shared provider account, or a URL is not https.                                                                                                                           |
+| `photo_copies_off`                 | 403  | no        | `fix_request`  | No photo copy is kept for this account now: switched off, no credit and no subscription, or the day's uploads are used up. Send photos inline.                                                                                                                    |
+| `image_file_unknown`               | 404  | no        | `fix_request`  | A photo number that is not this account's, not this upstream's, changed, or not usable now. Forget it and send the photo inline or upload it again.                                                                                                               |
+| `photo_delete_pending`             | 503  | yes       | `retry_later`  | A photo copy is not deleted yet: the upstream did not confirm it, or the account sent too many deletions in this minute. Send it again after retryAfterMs. The copy ends by itself 28 days after its upload.                                                      |
+| `account_suspended`                | 403  | no        | `park_auth`    | An admin suspended this account. Credits do not lift a suspension.                                                                                                                                                                                                |
+| `credits_or_subscription_required` | 402  | no        | `park_billing` | No credits, no subscription and no complimentary access.                                                                                                                                                                                                          |
+| `insufficient_credits`             | 402  | no        | `park_billing` | The wallet is empty or below zero. The only refusal that means an empty wallet.                                                                                                                                                                                   |
+| `insufficient_credits_for_call`    | 402  | no        | `retry_capped` | The wallet has credits but cannot cover this call's worst case. retryable turns true when finishing in-flight calls would let the same request through.                                                                                                           |
+| `credits_held_in_flight`           | 429  | yes       | `retry_later`  | The wallet has credits, but other in-flight calls hold all of them for now.                                                                                                                                                                                       |
+| `budget_exceeded`                  | 402  | no        | `park_billing` | This key hit its own monthly budget. The wallet may still hold credits.                                                                                                                                                                                           |
+| `upstream_rate_limited`            | 429  | yes       | `fail_over`    | Every key slot of this upstream answered 429.                                                                                                                                                                                                                     |
+| `upstream_quota_exhausted`         | 429  | yes       | `fail_over`    | The platform's account at this upstream is out of quota or credit.                                                                                                                                                                                                |
+| `upstream_auth_failed`             | 502  | yes       | `fail_over`    | This upstream rejected the platform's key. The caller's Cumulo key is fine.                                                                                                                                                                                       |
+| `upstream_error`                   | 502  | yes       | `fail_over`    | This upstream answered 5xx on a path with no fallback (streaming or media).                                                                                                                                                                                       |
+| `fallback_exhausted`               | 502  | yes       | `fail_over`    | Retries and fallback rules ran out without a clean quota or throttle answer.                                                                                                                                                                                      |
+| `provider_timeout`                 | 504  | yes       | `fail_over`    | The upstream did not answer before the deadline.                                                                                                                                                                                                                  |
+| `deadline_too_short`               | 504  | no        | `fix_request`  | The request's x-cumulo-deadline-ms left less than 5 seconds, so nothing was sent. Not about the upstream: do not cool it.                                                                                                                                         |
+| `provider_unreachable`             | 502  | yes       | `fail_over`    | The router could not reach the upstream at all.                                                                                                                                                                                                                   |
 
 ## Image input
 
@@ -90,7 +94,8 @@ Mistral `image_url` as a string or an object, in chat and in conversations; Z.ai
 
 1. The source: a provider file id (`file_id`, an Anthropic `file` source) is refused,
    because the provider account is shared. A remote URL must be https.
-   `image_source_not_allowed`.
+   `image_source_not_allowed`. The one id it takes is its own number for a photo copy, see
+   "Photo copies at Anthropic and OpenAI".
 2. The count, per upstream and model (the Limits table below). `too_many_images`.
 3. Each image's decoded size against the per-image limit. `image_too_large`.
 4. Each image's magic bytes: JPEG, PNG, WebP or GIF, base64 in the body.
@@ -104,14 +109,103 @@ v0.4.44: a provider file id or a URL that is not https is `file_source_not_allow
 says `file input`; inline ones are forwarded unchanged, and a request carrying any is never
 substituted by the fallback engine.
 
+From cumulo v0.4.47 a file id is refused in every position a provider reads: beside an
+`image_url`, a data URL or inline bytes in the same part (`image_source_not_allowed` for an image,
+`file_source_not_allowed` for a file), and in a provider's own tool (`container.file_ids`,
+`input_image_mask.file_id`: `file_source_not_allowed`), also when the tool is defined in the middle of
+the conversation, and in the page of an earlier Anthropic `web_fetch_tool_result`. A `file_id` in a customer's own tool schema,
+in the arguments or the text result of an earlier call, or in the citations of an earlier answer is
+never read as one: a connector's argument may have that name.
+
 Every one of the image messages contains the words `image input`, every image reason is a 400 or
-a 413, and for these reasons `error` is an object, `{"type": "<reason>", "message": "..."}`, next to
+a 413, and for these reasons (and `stored_state_not_allowed`) `error` is an object, `{"type": "<reason>", "message": "..."}`, next to
 the plain-string `reason`. That is what firmware older than these reasons needs: v5.1.1's
 Anthropic and OpenAI heads read only `error.message`, its Mistral head reads `message`, and each
 re-sends the turn once without its photos when `refusedImages` matches a 413 or a 400 naming
 `image input` (a 415, or a bare string `error`, failed the turn instead; tested by replaying
 v5.1.1's parser in `apps/api/src/firmware-v511-replay.test.ts`). Firmware that knows the reasons
 does the same on any of them. None of them is retryable unchanged and none charges anything. A served call that carried images answers `x-cumulo-images: <count>`.
+
+## Photo copies at Anthropic and OpenAI
+
+**Switched off as released.** Every upload answers `photo_copies_off` until the owner opens a
+provider for named accounts or for everyone. Before this release both calls below answered 403
+`endpoint_not_allowed`. Now, with everything off, `POST` on `/v1/files` answers 403
+`photo_copies_off`, and `DELETE` on `/v1/files/<anything>` answers 404 `image_file_unknown`, because
+a deletion works with the switches off too. Every other method there is refused as before.
+
+A device uploads a photo once and names it afterwards, instead of sending its bytes with every
+request. The copy lies in the platform's account at the provider and ends there by itself 28 days
+after the upload. Three calls, for `anthropic` and `openai` only:
+
+| call                                          | served                             | refused                                                                                                                                                                                                                                             |
+| --------------------------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /router/<provider>/v1/files`            | 200 `{"id": "cph1_..."}`           | 403 `photo_copies_off`, 429 `rate_limited`, 400 `image_unsupported_type`, 413 `image_too_large`, 413 `large_body_busy`, 402 `credits_or_subscription_required` (photos over 1 MiB), any upstream refusal, the kill switch, `account_suspended`, 401 |
+| `DELETE /router/<provider>/v1/files/<number>` | 200 `{"id": ..., "deleted": true}` | 404 `image_file_unknown`, 503 `photo_delete_pending`, 403 `account_suspended`, 401                                                                                                                                                                  |
+| a request that names photos by number         | as any request                     | 404 `image_file_unknown`, 400 `image_source_not_allowed`, 400 `too_many_images` (more than 20 by number), and whatever else refuses a request                                                                                                       |
+
+- **Upload**: `multipart/form-data`. Only the part named `file` is read: one JPEG, PNG, WebP or GIF
+  of at most 3,144,704 bytes (1,024 fewer than a photo sent inline may have, so that the checker can
+  take it too) and at most 65,535 pixels a side, among the first 32 parts. Every other field, the file name and the request's headers stay here:
+  the router sends a form of its own, with the provider's own expiry.
+- **The number** is up to 76 characters of `A-Z a-z 0-9 _ - .` and is good for the account and the
+  provider it was given for. Any key of the account may use it. It is not the provider's file id: a
+  real one is refused as before, `image_source_not_allowed`.
+- **Where it may stand**: `{"type": "image", "source": {"type": "file", "file_id": "<number>"}}` in an
+  Anthropic message, in a tool result or in a document made of blocks, and
+  `{"type": "input_image", "file_id": "<number>"}` in OpenAI's Responses input, a function's output
+  included. Nothing else that names an image may stand beside it (`image_url: null` may). Send the
+  same headers as with a direct key: the router adds none.
+- **A 404** has two senders and one meaning: forget every number the request named, and send the
+  photos inline or upload them again. `image_file_unknown` is the router's. A 404 without a `reason`
+  is the provider's own, for a copy that expired or was deleted.
+- **A 403 on the upload** means the same for every photo: send bytes, and ask again a day later. An
+  account without credit and without subscription gets it too, but for a photo over 1 MiB a step
+  earlier and as 402 `credits_or_subscription_required`. Read that one as the 403.
+- **An upload without an answer** (502, 504) may have left a copy at the provider that nobody has a
+  number for. It ends with its key or its account, or on day 28. The router gives the provider 50 s.
+  A client that hangs up earlier gets no number, and the router deletes the copy again when it sees
+  that the connection is closed.
+- **Limits**: 30 uploads a minute (429) and 200 a day (403) per account, 300 a minute for all
+  accounts together per provider (429). Each api pod holds its share of them.
+- **A deletion** is never stopped by a switch, the kill switch or an empty wallet. Only a suspension
+  stops it. The provider's own 404 counts as deleted, a 404 made on the way does not. 30 deletions a
+  minute per account go to the provider; more answer 503 `photo_delete_pending` with the wait in
+  `retryAfterMs`. Any 503 means the copy may still be there: send the same deletion again later.
+- **Money**: an upload is free. A request that names photos is estimated as if their bytes were in
+  it, and billed by the provider's own token count, which is the same for both.
+- **Keys**: a call about a stored file uses the platform's main key at the provider, never its
+  fallback key, because the file lies in the main key's account. When the provider refuses the main
+  key or its account (401, 403, no quota or no credit left), a request that names photos answers 404
+  `image_file_unknown` and an upload 403 `photo_copies_off`. Sent again with the photos inline, the
+  request may use the fallback key, so the chat goes on. After such a 404 the same account's uploads
+  to that provider answer the 403 for ten minutes, also when the provider would take them. Each api
+  pod knows only the 404s it gave itself, so an upload right after one can still be taken: do not
+  upload again for the message that got the 404.
+- **An older router** answers a number with 400 `image_source_not_allowed` and an upload with 403
+  `endpoint_not_allowed`. Read them like the 404 and the 403 above.
+
+A copy also ends without the device: when the account refuses copies, when the key that made it is
+revoked (a device's own key ends with its pairing; a new spending cap replaces the key and keeps the
+copies, but a key revoked first and replaced later does not), when the account is deleted, and when the switch no longer covers the account.
+
+## Stored state at OpenAI
+
+From cumulo v0.4.47 the router sends `store: false` on every OpenAI `/v1/responses` and
+`/v1/chat/completions` call, whatever the request says, and refuses a request that needs something
+stored there with `stored_state_not_allowed` (400, not retryable, `fix_request`, `error` an object
+like the image reasons). The body names the field: `"field": "previous_response_id"`, or
+`conversation`, `prompt`, `background`, or `input[<n>]` for an item that is only an id: an
+`item_reference`, or a reasoning item without its `encrypted_content`. For the latter the message says
+to ask for `"include": ["reasoning.encrypted_content"]` and to send each reasoning item back as it
+came. On chat, `metadata` is dropped together with storing, because OpenAI refuses it otherwise.
+
+No released firmware sends any of them on a routed call. v4.5.12, v4.6.4, v5.2.1, v6.0.1 and
+v6.1.0 write `store: true` on a turn without the tool loop, and read nothing back by id: every
+turn carries its whole conversation, and the id of the last answer is cleared when the turn ends.
+Background responses are used only with the owner's own OpenAI key, not through the router.
+Firmware that wants reasoning to carry over inside a turn keeps asking for
+`reasoning.encrypted_content`, as all of them do.
 
 ## Limits
 

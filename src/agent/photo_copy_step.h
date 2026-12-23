@@ -6,4 +6,5 @@
 namespace agent::orchestrator {
 bool photoCopyDue();   // a copy is wanted, no message waits and its provider is not waiting after a failure
 void photoCopyStep();
+void photoDeleteStep();   // one queued deletion of a copy, at its own home (the photo step's: vision::idleStep)
 }  // namespace agent::orchestrator

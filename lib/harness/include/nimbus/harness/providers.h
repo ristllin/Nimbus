@@ -279,6 +279,11 @@ struct UploadDeleteBackoff {
     waitMs = done > 0 ? 0 : !waitMs ? kFirstMs : waitMs * 2 < kMaxMs ? waitMs * 2 : kMaxMs;
     fromMs = nowMs;
   }
+  // The other side named a wait itself (the router's retryAfterMs): the least one, within the longest; the doubling goes on.
+  void asked(uint32_t ms) {
+    ms = ms < kMaxMs ? ms : kMaxMs;
+    if (ms > waitMs) waitMs = ms;
+  }
 };
 // Engine 2's idle step: a delete is due now, and one attempt (true: settled). E2-PHO2: each home (photoHomeOf) has a wait
 // of its own, so one that is down neither holds back another's deletions nor is asked at every pass.
@@ -300,12 +305,11 @@ int uploadTurnPhotos(const ProviderDeps& pd, nimbus::orch::TurnImages& imgs, int
 // copies at the provider is queued now (the idle step deletes one a pass): the kept ids and those of `record`, its
 // head.json's (tx::keptIdsOf). Returns how many.
 int dropChatPhotoCopies(const std::string& chatKey, const std::vector<std::string>& record, uint32_t nowMs, uint64_t epochNow);
-// Lane E2-PHO2: where the photo copies of a head on `provider` live: 0 Anthropic, 1 OpenAI, both on a direct key; -1: that
-// head is sent the bytes (Mistral, Z.ai, a custom endpoint, any routed head). A home that is no direct provider is one more
-// entry there (image_parts.cpp kFileHomes).
-int photoHomeOf(const std::string& provider, bool routed);
-// Does uploadTurnPhotos serve a head on `provider`: has it a home?
-bool uploadsPhotosFor(const std::string& provider, bool routed);
+// Lane E2-PHO2: where the photo copies of a head on `provider` live, with a direct key: 0 Anthropic, 1 OpenAI; -1: that head
+// is sent the bytes (Mistral, Z.ai, a custom endpoint). E2-PHO4: 2 and 3 are the same two through the Cumulo router
+// (plain/photo_caps.h photoHomeOfHead, image_parts.cpp kFileHomes). The deps of the calls about a copy (uploadTurnPhotos,
+// uploadDeleteStep) name the router in routerBase and routerKey; only the copies kept there go through it.
+int photoHomeOf(const std::string& provider);
 // E2-PHO1: a turn's renewal rule, fixed at its open: on (a cold open) renews every id that was older than ageMs at atMs
 // (device clock), so no id changes later in the turn as the clock moves.
 struct KeptRenew {

@@ -198,6 +198,9 @@ struct ViewCapacity {
   uint16_t fileRefCount = 0;
   uint16_t fileRefWarmCount = 0;
   uint32_t routedBytes = 0;
+  // E2-PHO4: the host keeps photo copies through the Cumulo router too (the device). A routed head's photos in view stay the
+  // ones above either way: a copy changes how a photo travels, not how many are shown. false: bytes (the hosted daemon).
+  bool routedIds = false;
 };
 
 // E2-Z35 (ruling 138 item 3): a turn's view placements, in the engine's turn state, counted from ANSWERED requests:

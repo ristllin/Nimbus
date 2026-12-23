@@ -30,23 +30,23 @@ inline void test_a_warm_turn_uploads_one_photo_and_moves_no_other_id() {
 }
 
 // ---- round 2 item 2: ids restored after a restart are not pinned ---------------------------------------------------
-// 48 ids restored for chat A after a restart (20 in view, 28 out of view), chat B in the rest of the table, then an
+// 44 ids restored for chat A after a restart (at most 30 in view, 14 out of view), chat B in the rest of the table, then an
 // album: its uploads take A's out-of-view ids' room, never chat B's, and every album photo goes by its id.
-inline void test_a_restart_with_48_ids_and_an_album_names_the_album_by_id() {
+inline void test_a_restart_with_44_ids_and_an_album_names_the_album_by_id() {
   Chat c(Opts{Wire::AnthropicId});
   plain::TurnOutcome out;
   for (int t = 0; t < 5; ++t) {
     c.b->advance(60);
-    TXB_OK(c.turn("ten", out, c.album(t < 4 ? 10 : 8)));
+    TXB_OK(c.turn("ten", out, c.album(t < 4 ? 10 : 4)));
   }
   c.b->advance(60);
   c.restart();
-  for (size_t i = 0; i + 48 < ip::kMaxChatFileRefs; ++i)
+  for (size_t i = 0; i + 44 < ip::kMaxChatFileRefs; ++i)
     ip::keepFileId("chatB", "pb" + std::to_string(6000 + i), "file_b" + std::to_string(i), c.b->ms);
   c.b->advance(60);
   TXB_OK(c.turn("an album", out, c.album(10)));
-  for (int i = 48; i < 58; ++i) expectForm(c, c.last(), i, Form::Id, "the album after a restart");
-  for (size_t i = 0; i + 48 < ip::kMaxChatFileRefs; ++i)
+  for (int i = 44; i < 54; ++i) expectForm(c, c.last(), i, Form::Id, "the album after a restart");
+  for (size_t i = 0; i + 44 < ip::kMaxChatFileRefs; ++i)
     TEST_ASSERT_EQUAL_STRING_MESSAGE(("file_b" + std::to_string(i)).c_str(),
                                      ip::heldFileId("chatB", "pb" + std::to_string(6000 + i), c.b->ms).c_str(),
                                      "the album took another chat's id while this chat had out-of-view ids");
@@ -258,7 +258,7 @@ inline void run7();
 inline void run8();
 inline void run4() {
   RUN_TEST(test_a_warm_turn_uploads_one_photo_and_moves_no_other_id);
-  RUN_TEST(test_a_restart_with_48_ids_and_an_album_names_the_album_by_id);
+  RUN_TEST(test_a_restart_with_44_ids_and_an_album_names_the_album_by_id);
   RUN_TEST(test_a_second_404_after_fresh_ids_marks_the_model);
   RUN_TEST(test_the_size_bound_is_set_only_when_the_photos_were_the_cause);
   RUN_TEST(test_the_size_bound_is_not_set_when_the_history_climbed);

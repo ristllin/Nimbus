@@ -2,6 +2,7 @@
 // plain/photo_caps.h - the device's photo caps (lane E2-PHO1), host-testable: the device binding
 // (src/agent/orchestrator_plain.cpp) and the tests read the same figures.
 #include <cstdint>
+#include <string>
 
 #include "nimbus/harness/plain/turn.h"
 #include "nimbus/orch/turn_images.h"
@@ -21,6 +22,10 @@ inline constexpr uint16_t kFileRefPhotos = 20, kFileRefPhotosWarm = 30;
 // 2,796,204 B of album base64 leave 1,313,100 B: 984,825 B stored).
 inline constexpr uint32_t kRoutedEarlierBytes = 980000;
 
+// Where the photo copies of a head live (providers::photoHomeOf; -1: it is sent bytes). E2-PHO4: behind the Cumulo router the
+// head's wire says which provider it reaches (head_slot.h: Messages is Anthropic's, Responses OpenAI's).
+int photoHomeOfHead(const std::string& slug, bool routed, Dialect d);   // plain_route.cpp
+
 // The device's caps: in view 4 / 600,000 B (the hosted rule, kept for a host without earlierCount), views 10, the
 // arrival album's limits, and the earlier-photo budget by form (the owner's inline budget at its default).
 inline ViewCapacity deviceViewCapacity() {
@@ -31,6 +36,7 @@ inline ViewCapacity deviceViewCapacity() {
   v.fileRefCount = kFileRefPhotos;
   v.fileRefWarmCount = kFileRefPhotosWarm;
   v.routedBytes = kRoutedEarlierBytes;
+  v.routedIds = true;
   return v;
 }
 

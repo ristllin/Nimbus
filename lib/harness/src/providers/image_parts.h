@@ -177,16 +177,13 @@ bool bodyHasFileRef(const std::string& body);
 // delete it by itself after kUploadExpiryS, so one a restart left behind (the ids live
 // in RAM) is gone by then.
 inline constexpr size_t kMaxFileRefs = 16;
-// E2-Z45 item 10: engine 2's per-chat kept ids (keepFileId). The device keeps 16; a hosted build, with no PSRAM to
-// guard and up to ten photos in view per chat, keeps 64. At the bound the uploading chat's own longest unused goes
-// first, so one chat's album never evicts another chat's photos in view.
-// E2-PHO1: every earlier photo of a live chat goes by its id (20 in view beside a 10-photo album), so the device keeps 48.
+// Engine 2's kept ids (keepFileId), the same on the device and hosted. At the bound the uploading chat's own longest unused
+// goes first, so one chat's album never evicts another chat's photos in view (E2-Z45 item 10).
+// E2-PHO1: every earlier photo of a live chat goes by its id (20 in view beside a 10-photo album): 48.
 // E2-PHO2: of each home (providers.h photoHomeOf): a chat that moved to another provider needs both sets.
-#ifdef ARDUINO
-inline constexpr size_t kMaxChatFileRefs = 48;
-#else
-inline constexpr size_t kMaxChatFileRefs = 64;
-#endif
+// E2-PHO4: and 96 of all homes together. Both are what one head.json names (tx::kHeadMaxKeptIds, two lists), so a restart
+// forgets no copy and /clear deletes every one.
+inline constexpr size_t kMaxChatFileRefs = 48, kMaxAllFileRefs = 96;
 inline constexpr uint32_t kKeptUploadIdleMs = 60u * 60u * 1000u;   // the longest cache TTL
 inline constexpr uint32_t kUploadExpiryS = 2u * 60u * 60u;         // the API takes 3,600 or more
 // Lane E2-FIX610 (the owner's rule, 21 Dec 2026): engine 2's copy of a photo lives until the photo leaves the conversation,
@@ -196,6 +193,8 @@ inline constexpr uint32_t kUploadExpiryS = 2u * 60u * 60u;         // the API ta
 // longer on the card, a 404, a /clear, a chat that lost its access.
 inline constexpr uint32_t kUploadExpiryE2S = 30u * 24u * 60u * 60u;
 inline constexpr uint32_t kKeptIdIdleE2Ms = (kUploadExpiryE2S - 20u * 60u) * 1000u;
+// E2-PHO4: through the Cumulo router a copy ends 28 days after its upload (the router's own expiry).
+inline constexpr uint32_t kUploadExpiryRouterS = 28u * 24u * 60u * 60u;
 // Ages are unsigned differences of the 32-bit uptime clock, right up to 49.7 days (never read as signed: 30 days are past
 // 2^31 ms). An id past its age has 19 days to be seen by an idle step or a turn; openIds asks the wall clock besides.
 static_assert(uint64_t(kUploadExpiryE2S) * 1000u + 10ull * 86400u * 1000u < (1ull << 32), "an age must not pass the clock's wrap");
@@ -237,8 +236,8 @@ void pinFor(const std::string& chatKey, const std::vector<std::string>& refs);
 // E2-PHO1: the photo turn in flight (TurnPhotoIds::begin; 0 at its end): ids it names are pinned.
 void setPhotoTurn(bool on);
 // E2-PHO1 (no decision by a message's words): a 404 on a request that named file ids (`named`, the render's): the
-// provider does not hold one. Every id the request named is forgotten, by the status alone (no word of the answer is
-// read); the next render uploads those photos again from their card copies. Any other status: false (a 400, 413 or 422 on a request with
+// provider does not hold one. (E2-PHO4: so says the Cumulo router too, by its two typed reasons: the engine's lostIds.)
+// Every id the request named is forgotten, by the status alone (no word of the answer is read); the next render uploads those photos again from their card copies. Any other status: false (a 400, 413 or 422 on a request with
 // photos is the engine's one photo check). forgetFileIds forgets the given ids of `chatKey` (their deletion queued).
 bool forgetFileIdsOn404(const std::string& chatKey, const std::vector<std::string>& named, int httpStatus);
 void forgetFileIds(const std::string& chatKey, const std::vector<std::string>& ids);

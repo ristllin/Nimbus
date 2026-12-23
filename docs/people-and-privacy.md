@@ -190,7 +190,14 @@ another workspace or project), the provider deletes the rest by itself 30 days a
 deletion the provider may keep a photo for a limited time under its own terms: OpenAI up to 30 days to check
 for abuse, and longer an image its safety scan flags. A zero-retention agreement does not cover these copies.
 
-With any other provider, through Cumulo, or with a key that may not store files, no copy is made there: the
+**With a Cumulo key it depends on whether Cumulo keeps copies for your account.** Where it does not, no copy is
+made: the photos themselves go with each reply. To find out, the device offers one photo after a reply, at most
+once a day for each provider behind Cumulo (and after a restart or a new key), and Cumulo turns it away. Where Cumulo does, the copy lies in Cumulo's
+own account at Anthropic or OpenAI, and only your Cumulo account can use it. The rules above hold there too,
+`/clear` included, and a copy the device cannot delete ends by itself 28 days after its upload, or when you
+revoke the key that made it.
+
+With any other provider, or with a key that may not store files, no copy is made there: the
 device sends the photos themselves with each reply.
 
 **Media needs an SD card.** With no card the device says so and suggests

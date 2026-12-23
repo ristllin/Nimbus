@@ -10,6 +10,7 @@
 #include "../agent_config.h"        // CUMULO_HOST_DEFAULT
 #include "../memory_subsystem.h"    // dataFs, the photo's stored copy and its row
 #include "../orchestrator.h"        // inScheduledTurn, firstAllowedChat - the billing notice
+#include "../photo_copy_step.h"     // photoDeleteStep (engine 2)
 #include "../device_notice.h"       // E2-NTC1: the one route
 #include "../store.h"
 #include "../telegram.h"            // send - the billing notice
@@ -474,7 +475,7 @@ bool uploadOnce() { return g_uploadOnce; }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // It gives way to a waiting message as the copies do (review S3, S5): asked by idleDue and idleStep both, on the poll task.
 static bool deleteDue(uint32_t now) { return providers::uploadDeleteDue(now) && !telegram::messageWaiting(); }
-static void deleteOne(uint32_t now) { providers::uploadDeleteStep(deviceProviderDeps(), now); }
+static void deleteOne(uint32_t) { orchestrator::photoDeleteStep(); }
 #else
 static bool deleteDue(uint32_t) { return providers::pendingUploadDeletes() != 0; }
 static void deleteOne(uint32_t) { providers::deletePendingUploads(deviceProviderDeps(), 1); }

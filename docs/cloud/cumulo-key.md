@@ -55,6 +55,16 @@ no Cumulo key is set (a Virtual Nimbus does not offer it). To mint one:
 The device creates a key for itself with that monthly cap, which renews each
 billing period, and stores it the same way. You can revoke it anytime in the app.
 
+### Photos
+
+A photo in the conversation goes through Cumulo to the model with each reply that shows it. Where Cumulo keeps
+temporary copies for your account, the device uploads a photo once, after the reply to the message it came with, and
+names the copy from then on; the assistant sees the same photos either way. An OpenAI model gets the photos themselves
+while they are together under 400 KB. Where Cumulo keeps no copies, the photos go each time and nothing is kept; to
+find out which it is, the device offers one photo a day after a reply. What such a copy is and when it is
+deleted: [Photos and files sent to the device](../people-and-privacy.md#photos-and-files-sent-to-the-device).
+A Virtual Nimbus always sends the photos themselves.
+
 ### On a Virtual Nimbus
 
 A Virtual Nimbus with only a Cumulo key runs the whole assistant through it, the

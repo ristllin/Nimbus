@@ -638,7 +638,7 @@ void dropCarriedCopy(const std::string& ref) {
 // card is freed with it, whatever started it: a message, a wake-up, a sub-agent's report, that resume.
 struct PhotoIdsTurn {
   explicit PhotoIdsTurn(const plain::ChatBindingConfig& cfg, bool wanted = true) {
-    if (wanted && providers::uploadsPhotosFor(cfg.provider, cfg.routed)) s_ids.begin(cfg.chatKey);
+    if (wanted && plain::photoHomeOfHead(cfg.provider, cfg.routed, cfg.dialect) >= 0) s_ids.begin(cfg.chatKey);
   }
   ~PhotoIdsTurn() {
     s_ids.end();
@@ -646,9 +646,25 @@ struct PhotoIdsTurn {
   }
 };
 
-// On the heap: 430 B of a turn's deepest stack (the upload is asked for while the request is built).
+std::string keyOf(const std::string& p);   // below, with the slots
+// The Cumulo router's base URL or host.
+std::string routerBase() {
+  const String b = store::cumuloBase();
+  return b.length() ? b.c_str() : CUMULO_HOST_DEFAULT;
+}
+std::string routerKey() { return keyOf("cumulo"); }
+// What a call about a photo's copy goes out with. E2-PHO4: the router beside the direct keys: a chat may hold copies at both,
+// whichever head it is on, and image_parts.cpp sends only those kept through Cumulo there. On the heap: 430 B of a turn's
+// deepest stack (an upload is asked for while the request is built). Null: no memory for it.
+std::unique_ptr<providers::ProviderDeps> photoDeps() {
+  std::unique_ptr<providers::ProviderDeps> pd(new (std::nothrow) providers::ProviderDeps(deviceProviderDeps()));
+  if (!pd) return pd;
+  pd->routerBase = routerBase;
+  pd->routerKey = routerKey;
+  return pd;
+}
 int uploadOne(void*, nimbus::orch::TurnImages& set, int& status) {
-  const std::unique_ptr<providers::ProviderDeps> pd(new (std::nothrow) providers::ProviderDeps(deviceProviderDeps()));
+  const std::unique_ptr<providers::ProviderDeps> pd = photoDeps();
   if (!pd) return status = 0;   // no memory: as with no answer, the photo goes as bytes this turn
   return providers::uploadTurnPhotos(*pd, set, &status);
 }
@@ -747,8 +763,7 @@ plain::SlotSettings slotSettings() {
   set.customConv = store::customConv().c_str();
   set.customTools = provider_verify::customToolsVerified();
   set.zaiHost = store::zaiBase().c_str();
-  const String router = store::cumuloBase();
-  set.routerHost = router.length() ? router.c_str() : CUMULO_HOST_DEFAULT;
+  set.routerHost = routerBase();
   return set;
 }
 
@@ -1643,9 +1658,16 @@ bool photoCopyDue() {
   return e && e->photoCopyDue() && !s_inTurn.load(std::memory_order_relaxed) && !telegram::messageWaiting();
 }
 
+void photoDeleteStep() {
+  if (const auto pd = photoDeps()) (void)providers::uploadDeleteStep(*pd, (uint32_t)millis());
+}
+
 void photoCopyStep() {
   if (!photoCopyDue()) return;
-  if (store::resolvedOrchHost() != s_chat->config().provider.c_str()) return endWantedCopies();   // another provider since
+  // Another provider since, or, on Cumulo, another model (its provider is in its name): the next message notes the photos anew.
+  const plain::ChatBindingConfig& c = s_chat->config();
+  const String host = store::resolvedOrchHost();
+  if (host != c.provider.c_str() || (c.routed && store::orchModel(host) != c.model.c_str())) return endWantedCopies();
   PsramFirstScope psramFirst;
   plain::Status st = plain::Status::success();
   (void)s_chat->engine()->photoCopyStep(photoIo(st));   // the uploader and the transport log it

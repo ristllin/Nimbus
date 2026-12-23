@@ -100,23 +100,33 @@ inline bool endCopies(Chat& c, const EndCase& e, uint64_t lastPhotoQ) {
 // Whether the device deletes the ended copies: not across a restart that lost its queue, except where the first turn after
 // it looks again (a compaction: head.json still named them); a changed key deletes what its workspace holds, also when a
 // restart came between (E2-PHO2: head.json says which home an entry is at); the rest are gone.
+inline bool undone(const EndCase& e);
 inline bool deletedByDevice(const EndCase& e) {
+  if (undone(e)) return false;
   if (e.end == End::Refused404 || e.end == End::OtherWorkspace || e.end == End::Expiry) return false;
   return e.restart != Restart::After || e.end == End::Compaction;
 }
 // The restart undid the end: the place was taken in RAM only, the copies live, and head.json still names them.
-inline bool undone(const EndCase& e) { return e.end == End::TableFull && e.restart == Restart::After; }
+// E2-PHO4: and another key of the same Cumulo account ends nothing: the numbers are the account's.
+inline bool undone(const EndCase& e) {
+  return (e.end == End::TableFull && e.restart == Restart::After) || (e.end == End::KeyChanged && cumuloWire(e.wire));
+}
 // The next request is answered 404: only the account knows that the copies are gone.
 inline bool refusedOnce(const EndCase& e) {
+  if (e.end == End::OtherWorkspace && cumuloWire(e.wire)) return true;   // only the router knows whose number it is
   return e.end == End::Refused404 || (e.end == End::TableFull && e.restart == Restart::AfterDeleted);
 }
 inline bool overForTheChat(End e) { return e == End::Clear || e == End::LostAccess; }
 
 inline void powerCut(Chat& c) { c.restart(), c.b->ms = 5000; }
+// A lost file as the provider says it. OpenAI's as recorded (fixtures/openai_wire_2026-12/error_photo_gone.txt): no code, no param.
+inline sp::Step goneAtProvider(bool openai) {
+  return sp::httpError(404, openai ? R"({"error":{"message":"Files [x] were not found","type":"invalid_request_error","param":null,"code":null}})"
+                                   : R"({"type":"error","error":{"type":"not_found_error","message":"gone"}})");
+}
 inline void answered404(Chat& c) {
-  // OpenAI's as recorded (fixtures/openai_wire_2026-12/error_photo_gone.txt): no code, no param.
-  c.b->model.push(sp::httpError(404, c.homeNow() ? R"({"error":{"message":"Files [x] were not found","type":"invalid_request_error","param":null,"code":null}})"
-                                                 : R"({"type":"error","error":{"type":"not_found_error","message":"gone"}})"));
+  if (cumuloWire(c.o.wire)) return;   // the router's fake says it by itself
+  c.b->model.push(goneAtProvider(c.homeNow()));
 }
 // Three photos in a chat's first message, then text; the last photo's message in the log.
 inline uint64_t threePhotos(Chat& c) {
@@ -194,10 +204,11 @@ inline EndCase endCase(End end, Restart restart, Wire wire, bool copiesAfter = f
   return c;
 }
 inline void test_every_way_a_copy_ends_before_and_after_a_restart() {
-  for (Wire w : {Wire::AnthropicId, Wire::OpenAIId})
+  for (Wire w : {Wire::AnthropicId, Wire::OpenAIId, Wire::CumuloAnthropic, Wire::CumuloOpenAI})
     for (int e = 0; e < (int)End::kCount; ++e)
       for (int r = 0; r < (int)Restart::kCount; ++r)
-        for (const bool copiesAfter : {false, true}) oneEnd(endCase((End)e, (Restart)r, w, copiesAfter));
+        for (const bool copiesAfter : {false, true})   // through Cumulo none is made before the reply (E2-PHO4)
+          if (copiesAfter || !cumuloWire(w)) oneEnd(endCase((End)e, (Restart)r, w, copiesAfter));
 }
 
 // A compaction ends only the photos its stored summary took: one that fails, is refused by storage or is cut by a restart
@@ -424,7 +435,7 @@ inline void test_a_provider_that_is_down_is_asked_now_and_then_and_every_copy_go
     std::fclose(f);
   }
   TEST_ASSERT_TRUE(has(src, "return providers::uploadDeleteDue(now)") &&
-                   has(src, "providers::uploadDeleteStep(deviceProviderDeps(), now);"));
+                   has(src, "static void deleteOne(uint32_t) { orchestrator::photoDeleteStep(); }"));
   TEST_ASSERT_TRUE(has(src, "if (deleteDue(now) || providers::keptUploadsDue(now)) return true;"));
   // Review S3, S5: a deletion gives way to a waiting message as a copy does; what asks and what deletes ask one function.
   TEST_ASSERT_TRUE(has(src, "return providers::uploadDeleteDue(now) && !telegram::messageWaiting(); }"));

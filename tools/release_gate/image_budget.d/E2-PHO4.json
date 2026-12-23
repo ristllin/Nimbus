@@ -1,0 +1,14 @@
+{
+  "lane": "E2-PHO4",
+  "allowance_bytes": 0,
+  "envs": {
+    "esp32s3": 2048,
+    "esp32s3-cyd": 2048,
+    "esp32s3-cyd-e2": 2048,
+    "esp32s3-e2": 2048,
+    "test-e2": 2048,
+    "esp32s3-cyd-e1": 32
+  },
+  "static_dram_bytes": 72,
+  "why": "Lane E2-PHO4 (the release after v6.2.0): photo copies through a Cumulo key, the device's side. Same-tree code bytes (check_image_size.measure) against 0f713651f: esp32s3-cyd-e2, esp32s3 and esp32s3-e2 +2,041 B, test-e2 +1,945 B (2,048 B granted, ruling 520). In it: two more photo homes and the call to them through applyRouter (about 480 B), the router beside the direct keys for a copy's calls and its deletions (430 B), the wait and the typed answers of the router (170 B), the bound of 96 copies over all homes, no upload inside a turn at a Cumulo home, four more reasons of the contract's table, exception tables. Static DRAM +72 B on engine 2: the state of two more homes (36 B each). Engine 1: no function of its own changed; +11 B are the docs pack's place in the image."
+}

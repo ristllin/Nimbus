@@ -20,6 +20,7 @@
 
 #include "nimbus/harness/plain/photo_caps.h"
 #include "nimbus/orch/request_budget.h"   // the device link's upload and pacing model
+#include "nimbus/orch/router_reasons_e2.h"   // the contract's table (RouterState)
 #include "photo_tests.h"
 #include "providers/image_parts.h"
 
@@ -37,10 +38,12 @@ using photo_tests::pixelsOf;
 
 // The wires a photo goes out on.
 // OpenAI: a direct key whose uploads are not taken (bytes); OpenAIId: lane E2-PHO2, by file id.
-enum class Wire : uint8_t { AnthropicId, AnthropicInline, OpenAI, Mistral, RoutedAnthropic, RoutedOpenAI, RoutedMistral, Zai, OpenAIId };
+// CumuloAnthropic, CumuloOpenAI: lane E2-PHO4, through the router with copies kept there (RouterFake below); Routed*: as before it.
+enum class Wire : uint8_t { AnthropicId, AnthropicInline, OpenAI, Mistral, RoutedAnthropic, RoutedOpenAI, RoutedMistral, Zai, OpenAIId, CumuloAnthropic, CumuloOpenAI };
 inline const char* wireName(Wire w) {
   static const char* const kNames[] = {"anthropic by id", "anthropic inline", "openai", "mistral", "routed anthropic",
-                                       "routed openai",   "routed mistral",   "zai",    "openai by id"};
+                                       "routed openai",   "routed mistral",   "zai",    "openai by id",
+                                       "cumulo to anthropic", "cumulo to openai"};
   return kNames[(int)w];
 }
 inline bool rowOf(caps::Slot slot, bool routed, txb::Row& out) {
@@ -51,9 +54,16 @@ inline bool rowOf(caps::Slot slot, bool routed, txb::Row& out) {
     }
   return false;
 }
-inline bool idWire(Wire w) { return w == Wire::AnthropicId || w == Wire::OpenAIId; }
+inline bool cumuloWire(Wire w) { return w == Wire::CumuloAnthropic || w == Wire::CumuloOpenAI; }
+inline bool idWire(Wire w) { return w == Wire::AnthropicId || w == Wire::OpenAIId || cumuloWire(w); }
 inline bool inlineWire(Wire w) { return !idWire(w) && w != Wire::Zai; }
-inline bool routedWire(Wire w) { return w == Wire::RoutedAnthropic || w == Wire::RoutedOpenAI || w == Wire::RoutedMistral; }
+inline bool routedWire(Wire w) {
+  return w == Wire::RoutedAnthropic || w == Wire::RoutedOpenAI || w == Wire::RoutedMistral || cumuloWire(w);
+}
+// Where a wire's copies live (image_parts.cpp kFileHomes).
+inline int homeOfWire(Wire w) {
+  return w == Wire::OpenAIId ? 1 : w == Wire::CumuloAnthropic ? 2 : w == Wire::CumuloOpenAI ? 3 : 0;
+}
 
 // Fills whose pixels never show up inside another's: a fill's base64 is one 4-character group repeated, so no group may
 // be a rotation of another's ('g' and 'v' are: "Z2dn" sits inside "dnZ2dnZ2").
@@ -100,11 +110,37 @@ struct Opts {
 
 inline caps::Slot slotOfWire(Wire w) {
   switch (w) {
-    case Wire::OpenAI: case Wire::RoutedOpenAI: case Wire::OpenAIId: return caps::Slot::OpenAI;
+    case Wire::OpenAI: case Wire::RoutedOpenAI: case Wire::OpenAIId: case Wire::CumuloOpenAI: return caps::Slot::OpenAI;
     case Wire::Mistral: case Wire::RoutedMistral: return caps::Slot::Mistral;
     case Wire::Zai: return caps::Slot::Zai;
     default: return caps::Slot::Anthropic;
   }
+}
+
+// Lane E2-PHO4: the Cumulo router as its contract describes it (tools/router_contract/router-refusal-contract-cloud.md, "Photo
+// copies at Anthropic and OpenAI"): what the test sets of it. Its answers are FilesApi's (uploads, deletions) and
+// routerAnswers' (requests that name a photo).
+struct RouterState {
+  bool old = false;          // a router of before the copies: no upload, no number
+  bool off = false;          // the owner's switch: no upload, no naming; deletions go on
+  std::string uploadReason;  // every upload is refused with this reason ("": it is taken)
+  std::string deleteReason;  // every deletion
+  std::string nameReason;    // the next requests that name a photo, nameTimes of them (-1: every one), whatever it says to uploads
+  int nameTimes = 1;
+  uint32_t retryAfterMs = 0; // the wait a refusal names
+  std::set<std::string> revoked;   // keys that are no longer good
+  int refusedUploads = 0, refusedRequests = 0, deletions = 0;
+};
+// A refusal as the router writes it, status and retryable from the contract's table.
+inline std::string routerBody(const std::string& reason, int& status, uint32_t retryAfterMs = 0) {
+  for (const nimbus::orch::RouterReasonRow& r : nimbus::orch::kRouterReasonsE2)
+    if (reason == r.reason) {
+      status = r.http;
+      return "{\"error\":\"" + reason + "\",\"reason\":\"" + reason + "\",\"message\":\"words nobody reads\",\"charged\":false,\"retryable\":" +
+             (r.retryable ? "true" : "false") + (retryAfterMs ? ",\"retryAfterMs\":" + std::to_string(retryAfterMs) : std::string()) + "}";
+    }
+  TEST_FAIL_MESSAGE(reason.c_str());
+  return std::string();
 }
 
 // One chat on one wire, with its photos and (on a direct Anthropic or OpenAI key) its uploads: the product's uploader over a
@@ -128,7 +164,10 @@ struct Chat {
     bool deleted = false;
     int home = 0;
   };
-  std::string keys[2] = {"sk-fake-battery", "sk-other-battery"};   // the key of the home the head is not at (E2-PHO2)
+  // The key of a home the head is not at (E2-PHO2); 2 and 3 are one Cumulo key ("<account>-<n>").
+  std::string keys[4] = {"sk-fake-battery", "sk-other-battery", "ck-one-first", "ck-one-first"};
+  RouterState router;
+  std::vector<sp::Step> script;   // the model's answers behind the router, one an accepted request
   std::map<std::string, Copy> account;   // every upload ever made, by its id
   std::set<std::string> deletedHere;     // photos whose file was deleted from the card (not one the card cannot read now)
   std::vector<std::string> arriving;        // this turn's photo refs
@@ -150,13 +189,22 @@ struct Chat {
     b->stablePrefix = true;   // a person's chat, as the device runs it
     b->longCache = o.cacheMin == tx::kCacheMinLong;
     if (o.noCard) b->photoStore["pffffffff"] = jpeg('~', 16);   // the hook stays installed, as on the device
-    if (o.wire == Wire::OpenAIId) b->headKeyText = keys[1];
+    if (homeNow()) b->headKeyText = keys[homeNow()];
     installHook();
   }
-  int homeNow() const { return o.wire == Wire::OpenAIId ? 1 : 0; }
-  std::string keyAt(int home) const { return idWire(o.wire) && home == homeNow() ? b->headKeyText : keys[home]; }
-  void setKey(const std::string& k) { b->headKeyText = keys[homeNow()] = k; }
+  int homeNow() const { return homeOfWire(o.wire); }
+  std::string keyAt(int home) const {
+    const bool same = home == homeNow() || (home >= 2 && homeNow() >= 2);
+    return idWire(o.wire) && same ? b->headKeyText : keys[home];
+  }
+  void setKey(const std::string& k) { storeKey(homeNow(), b->headKeyText = k); }
+  void storeKey(int home, const std::string& k) {
+    keys[home] = k;
+    if (home >= 2) keys[2] = keys[3] = k;
+  }
+  void behindRouter();   // the model's requests go through routerAnswers
   void installHook() {
+    if (cumuloWire(o.wire)) behindRouter();
     b->photoHook = b->photoInline = nullptr;
     b->aroundBoot = [this](bool on) {   // the device's PhotoIdsTurn around chatFor's boot; a restart has no intake's set
       arriving.clear();
@@ -175,7 +223,7 @@ struct Chat {
   }
   // E2-PHO2: the owner picks another model: the chat's binding is built anew on it; the kept ids and the queue stay.
   void switchTo(Wire w) {
-    if (idWire(o.wire)) keys[homeNow()] = b->headKeyText;
+    if (idWire(o.wire)) storeKey(homeNow(), b->headKeyText);
     o.wire = w;
     txb::Row row;
     TEST_ASSERT_TRUE_MESSAGE(rowOf(slotOfWire(w), routedWire(w), row), wireName(w));
@@ -276,7 +324,10 @@ struct Chat {
       const tx::Status booted = b->boot();
       if (!booted.ok()) return booted;
     }
-    for (sp::Step& s : steps) b->model.push(std::move(s));
+    for (sp::Step& s : steps) {
+      if (cumuloWire(o.wire)) script.push_back(std::move(s));   // answered by routerAnswers
+      else b->model.push(std::move(s));
+    }
     openTurn(parts);
     const tx::Status st = b->owner(text, out, std::move(parts));
     closeTurn();
@@ -299,6 +350,8 @@ struct Chat {
   static std::string namedId(const std::string& body, int i) {
     size_t at = body.find("\"file_id\":\"file_" + hexOf(i) + "_");
     if (at == std::string::npos) at = body.find("\"file_id\":\"file-" + hexOf(i) + "-");   // OpenAI's
+    if (at == std::string::npos) at = body.find("\"file_id\":\"cph1_file_" + hexOf(i) + "_");   // the router's numbers
+    if (at == std::string::npos) at = body.find("\"file_id\":\"cph1_file-" + hexOf(i) + "-");
     if (at == std::string::npos) return std::string();
     const size_t from = at + 11, end = body.find('"', from);
     return body.substr(from, end - from);
@@ -319,9 +372,9 @@ struct FilesApi : agent::HttpTransport {
     const auto it = c.account.find(id);
     return it != c.account.end() && !it->second.deleted &&
            (anyKey || workspaceOf(it->second.key) == workspaceOf(c.keyAt(it->second.home))) &&
-           c.b->epoch < it->second.born + ip::kUploadExpiryE2S;
+           c.b->epoch < it->second.born + (it->second.home >= 2 ? ip::kUploadExpiryRouterS : ip::kUploadExpiryE2S);
   }
-  int down[2] = {0, 0}, askedAt[2] = {0, 0}, asked = 0;   // `down`: the status every deletion there gets (0: it is done)
+  int down[4] = {0, 0, 0, 0}, askedAt[4] = {0, 0, 0, 0}, asked = 0;   // `down`: the status every deletion there gets (0: it is done)
   static std::string headerOf(const agent::HttpRequest& r, const char* name) {
     for (const auto& h : r.headers)
       if (h.first == name) return h.second;
@@ -335,6 +388,7 @@ struct FilesApi : agent::HttpTransport {
   }
   bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string& err) override {
     const engine_tests::alloc_hook::Pause own;   // the account's own bookkeeping is never refused memory
+    if (req.host == txb::kRouterHost) return throughRouter(req, out, err);
     const int home = req.host == "api.openai.com";
     TEST_ASSERT_EQUAL_STRING(home ? "api.openai.com" : "api.anthropic.com", req.host.c_str());
     TEST_ASSERT_EQUAL_STRING_MESSAGE((home ? "Bearer " + c.keyAt(1) : c.keyAt(0)).c_str(),
@@ -353,18 +407,60 @@ struct FilesApi : agent::HttpTransport {
     out.status = mine ? 200 : 404;
     return true;
   }
+  // E2-PHO4: the router's two file calls. It fails the test when it is asked with a provider's key, a form it does not
+  // need, or a number of another home.
+  bool refused(const std::string& reason, agent::HttpResponse& out) {
+    return out.body = routerBody(reason, out.status, c.router.retryAfterMs), true;
+  }
+  bool throughRouter(const agent::HttpRequest& req, agent::HttpResponse& out, std::string& err) {
+    const int home = req.path.rfind("/router/openai/", 0) == 0 ? 3 : 2;
+    const std::string files = std::string("/router/") + (home == 3 ? "openai" : "anthropic") + "/v1/files";
+    TEST_ASSERT_EQUAL_STRING(files.c_str(), req.path.substr(0, files.size()).c_str());
+    TEST_ASSERT_TRUE(req.tls && req.port == 443);
+    TEST_ASSERT_TRUE_MESSAGE(headerOf(req, "x-api-key").empty(), "a provider's key went to the router");
+    const std::string key = c.keyAt(home);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(("Bearer " + key).c_str(), headerOf(req, "Authorization").c_str(), "the router was asked with another key");
+    if (c.router.revoked.count(key)) return refused("invalid_router_key", out);
+    if (req.method == "POST") {
+      TEST_ASSERT_EQUAL_STRING(files.c_str(), req.path.c_str());
+      const std::string why = c.router.old ? "endpoint_not_allowed" : c.router.off ? "photo_copies_off" : c.router.uploadReason;
+      if (!why.empty()) return ++c.attempts, ++c.router.refusedUploads, refused(why, out);
+      return posted(req, home, out, err);
+    }
+    TEST_ASSERT_EQUAL_STRING("DELETE", req.method.c_str());
+    const std::string id = req.path.substr(files.size() + 1);
+    ++asked, ++askedAt[home], ++c.router.deletions;
+    if (c.router.old) return refused("endpoint_not_allowed", out);
+    if (!c.router.deleteReason.empty()) return refused(c.router.deleteReason, out);
+    if (down[home]) return out.status = down[home], out.body = "{}", true;
+    const auto file = c.account.find(id);
+    if (file == c.account.end() || !lives(id)) return refused("image_file_unknown", out);
+    TEST_ASSERT_EQUAL_MESSAGE(home, file->second.home, "a deletion went to another home");
+    file->second.deleted = true;
+    out.body = "{\"id\":\"" + id + "\",\"deleted\":true}";
+    return out.status = 200, true;
+  }
+  // The number of a copy: the longest the contract allows (76), over the provider's file id, its sizes and a signature.
+  static std::string numberOf(const std::string& file) {
+    std::string n = "cph1_" + file + ".rs.zk.1fw0.";
+    return n + std::string(76 - n.size(), 'S');
+  }
   bool posted(const agent::HttpRequest& req, int home, agent::HttpResponse& out, std::string& err) {
-    TEST_ASSERT_EQUAL_STRING("/v1/files", req.path.c_str());
     const std::string body = agent::materializeBody(req);
-    TEST_ASSERT_EQUAL_STRING("2592000", field(body, home ? "expires_after[seconds]" : "expires_in_seconds").c_str());
-    TEST_ASSERT_EQUAL_STRING(home ? "vision" : "", field(body, "purpose").c_str());
+    if (home < 2) {   // (the router reads the part `file` alone and sends a form of its own)
+      TEST_ASSERT_EQUAL_STRING("/v1/files", req.path.c_str());
+      TEST_ASSERT_EQUAL_STRING("2592000", field(body, home ? "expires_after[seconds]" : "expires_in_seconds").c_str());
+      TEST_ASSERT_EQUAL_STRING(home ? "vision" : "", field(body, "purpose").c_str());
+    }
+    TEST_ASSERT_TRUE(has(body, "; name=\"file\"; filename=\""));
     ++c.attempts;
     c.uploadTimeoutMs = req.timeoutMs;
     if (c.failStatus < 0) return err = "no response", false;
     if (c.failStatus) return out.status = c.failStatus, out.body = c.failBody, true;
     const size_t at = body.find("filename=\"") + 10;
     const std::string ref = body.substr(at, body.find('.', at) - at);
-    const std::string id = (home ? "file-" + ref + "-" : "file_" + ref + "_") + std::to_string(++c.uploads);
+    std::string id = (home % 2 ? "file-" + ref + "-" : "file_" + ref + "_") + std::to_string(++c.uploads);
+    if (home >= 2) id = numberOf(id);
     c.ids["p" + ref] = id;
     c.uploadedMs[id] = c.b->ms;
     c.account[id] = Chat::Copy{"p" + ref, c.keyAt(home), c.b->epoch, false, home};
@@ -375,7 +471,9 @@ struct FilesApi : agent::HttpTransport {
   pv::ProviderDeps deps() {
     pv::ProviderDeps pd;
     pd.http = this;
-    pd.key = [this](const char* slug) { return c.keyAt(std::strcmp(slug, "openai") == 0); };
+    pd.key = [this](const char* slug) { return c.keyAt(!std::strcmp(slug, "cumulo") ? 2 : !std::strcmp(slug, "openai")); };
+    pd.routerBase = [] { return std::string("https://") + txb::kRouterHost; };
+    pd.routerKey = [this] { return c.keyAt(2); };
     pd.nowMs = [this] { return c.b->ms; };
     return pd;
   }
@@ -390,6 +488,45 @@ struct FilesApi : agent::HttpTransport {
     return n;
   }
 };
+// The router's answer to a request for the model (`up`: 2 to Anthropic, 3 to OpenAI): its own refusal, or the next of the
+// script. A number counts only while its copy lives in this account at this provider.
+inline sp::Step routerAnswers(Chat& c, const sp::Recorded& r) {
+  FilesApi api(c);
+  const int up = r.req.path.rfind("/router/openai/", 0) == 0 ? 3 : 2;
+  int status = 0;
+  const auto refuse = [&](const std::string& reason) {
+    ++c.router.refusedRequests;
+    const std::string body = routerBody(reason, status, c.router.retryAfterMs);
+    return sp::httpError(status, body);
+  };
+  if (c.router.revoked.count(c.keyAt(up))) return refuse("invalid_router_key");
+  int named = 0;
+  const std::string mark = "\"file_id\":\"";
+  for (size_t at = r.body.find(mark); at != std::string::npos; at = r.body.find(mark, at + 1)) {
+    const size_t from = at + mark.size();
+    const std::string id = r.body.substr(from, r.body.find('"', from) - from);
+    ++named;
+    if (c.router.old || id.rfind("cph1_", 0) != 0) return refuse("image_source_not_allowed");
+    if (!c.router.nameReason.empty()) {
+      const std::string why = c.router.nameReason;
+      if (c.router.nameTimes > 0 && --c.router.nameTimes == 0) c.router.nameReason.clear();
+      return refuse(why);
+    }
+    const auto it = c.account.find(id);
+    if (c.router.off || it == c.account.end() || it->second.home != up || !api.lives(id)) return refuse("image_file_unknown");
+  }
+  TEST_ASSERT_TRUE_MESSAGE(named <= 20, "more photos by number than the router takes");
+  if (up == 2)   // the router adds no header: the provider needs its files beta, and only with a number
+    TEST_ASSERT_EQUAL_MESSAGE(named > 0, FilesApi::headerOf(r.req, "anthropic-beta") == ip::kAntFilesBeta, "the files beta header");
+  TEST_ASSERT_FALSE_MESSAGE(c.script.empty(), "the script ran out");
+  sp::Step s = std::move(c.script.front());
+  c.script.erase(c.script.begin());
+  return s;
+}
+inline void Chat::behindRouter() {
+  b->model.respondWith([this](const sp::Recorded& r, size_t) { return routerAnswers(*this, r); });
+}
+
 inline int Chat::upload(nimbus::orch::TurnImages& s, int& status) {
   FilesApi api(*this);
   return pv::uploadTurnPhotos(api.deps(), s, &status);
@@ -414,7 +551,8 @@ inline void namesOnlyLiving(const Chat& c, const FilesApi& api, size_t from, con
     for (const auto& a : c.account) {
       const sp::Recorded& r = c.b->model.requests()[i];
       if (!has(r.body, "\"file_id\":\"" + a.first + "\"")) continue;
-      TEST_ASSERT_EQUAL_MESSAGE(a.second.home, r.req.host == "api.openai.com", what);
+      const bool openai = r.req.host == "api.openai.com" || r.req.path.rfind("/router/openai/", 0) == 0;
+      TEST_ASSERT_EQUAL_MESSAGE(a.second.home, openai + 2 * (r.req.host == txb::kRouterHost), what);
       TEST_ASSERT_TRUE_MESSAGE(api.lives(a.first), what);
     }
 }

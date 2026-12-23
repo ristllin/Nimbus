@@ -1267,14 +1267,33 @@ after a restart.
   before: a closed turn's thinking is never sent.
 - **Where photo copies live** (lane E2-PHO2): a home is the account an upload lands in, one entry of `kFileHomes`
   (`providers/image_parts.cpp`: the key's slug, the host, the auth header, the upload's form fields): Anthropic (0) and
-  OpenAI (1), each on a direct key. `providers::photoHomeOf(provider, routed)` is the one place that says whether a head
-  has one; a routed head has none and sends bytes. Every kept id holds its home and a mark (a hash of the upload's host,
+  OpenAI (1), each on a direct key, and the same two through the Cumulo router (2, 3: next point).
+  `plain::photoHomeOfHead` is the one place that says whether a head has one; the others are sent bytes. Every kept id holds its home and a mark (a hash of the upload's host,
   base path and key with its lifetime). `openIds` at a turn's open sets the home, the account and the cache life in
-  force: from there on only that home's ids are named, kept, renewed and given room, 48 places each (64 hosted), and an
+  force: from there on only that home's ids are named, kept, renewed and given room, 48 places each and 96 in all, what `head.json` can name (E2-PHO4: past
+  that the copy used longest ago goes at any home, its deletion queued, never one the turn in flight names), and an
   id of another account of it is let go, deleted under the key in use. A restore and the end of a conversation cover
   every home, on every head; a photo gone from the card ends its copies, at every home, when a head with a home would name
   it (on any other head they wait for that, a summary or a /clear). Deletions are one queue: each goes to its own home with that home's key; the wait
   after a failure and the bound of 64 are per home, so one that is down holds back only its own.
+- **Copies through the Cumulo router** (lane E2-PHO4; the router's side is its refusal contract, "Photo copies",
+  `tools/router_contract/router-refusal-contract-cloud.md`): the copy lies in Cumulo's account at Anthropic or OpenAI under a
+  number that is good for one Cumulo account. Upload and deletion are the same two calls, rewritten by `wire::applyRouter`
+  (`/router/<provider>/v1/files`, the Cumulo key); the head's wire says which provider it reaches. The mark is the router's
+  host, not the key: another key of the account names the same numbers, another account's is answered 404. A copy ends 28
+  days after its upload there (30 on a direct key), so its number is not named past that. No upload is made inside a
+  turn there (`mayUploadNow`): a photo with no copy goes as bytes, which a routed request always had room for, and its copy
+  is made after the reply; so a request sent again after a refused number names none. The router's typed answers count by
+  `reason`, `retryable` and `retryAfterMs`, never by words: a 403 (`photo_copies_off`; a router of before the copies:
+  `endpoint_not_allowed`) or a 402 closes the home for a day or until the key changes; a refusal it calls retryable, a 429 and
+  a 5xx wait as after a failed deletion (60 s, doubling to 30 minutes) and never less than it says; a 502 or 504 on an upload is no answer. A request refused
+  with 404 `image_file_unknown`, or by a router of before with 400 `image_source_not_allowed`, forgets the numbers it named
+  and goes once more with the photos as bytes (`TurnRun::lostIds`); with any other reason they stay, and `image_file_unknown` is never read as a refused model
+  (`router_refusal::classifyRefusal`), so no model choice moves for a photo. What is shown does not
+  change: a routed head's photos in view are those it had before (`ViewCapacity::routedIds` only lets its requests name
+  copies; the hosted daemon leaves it off and sends bytes). As released the router keeps no copies: then every request is
+  byte for byte what it was, and one upload a day is refused at each provider. An
+  entry of `head.json` with a home a release does not know is skipped.
 - **An upload is not a model call** (lane E2-PHO2; `fileCall` in `providers/image_parts.cpp` sends it, not
   `wire::exchange`): POST and DELETE `/v1/files` are never counted or refused as spend, take no re-check of a parked
   provider and park none. The short answer is read whole and parsed when the request is over: an upload runs while the
@@ -1331,7 +1350,7 @@ after a restart.
   file is still there); the turn's first photo fixes the renewal cutoff for the whole
   turn (`KeptRenew`: at a cold open, when no request named the chat's ids within the cache lifetime, every id kept
   before now less that age plus the lifetime is renewed; never on a later request of the turn); every id the turn
-  names is pinned (the table, 48 on the device, evicts this chat's unnamed ids first, then another chat's, never a
+  names is pinned (the table, 48 at a home and 96 in all, evicts this chat's unnamed ids first, then another chat's, never a
   pinned one; full of pinned ids it uses the new id for the turn without keeping it); after no answer, a 429 or a 5xx no upload for any photo that turn; with no id and no room for its bytes the card copy stays only within the
   planner's inline budget (`PhotoBytes::inlineOk`), else it is dropped and the photo reads its line. Each chat's ids
   ride `head.json` (`kept_ids`, Anthropic's first, then OpenAI's, each the most recently used first and at most 48; past 48

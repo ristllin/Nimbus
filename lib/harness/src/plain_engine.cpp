@@ -15,6 +15,7 @@
 #include "nimbus/harness/log.h"
 #include "nimbus/harness/plain/compact.h"   // recheckAsk: the account check (E2-PARK1)
 #include "nimbus/harness/plain/exchange.h"
+#include "nimbus/harness/plain/photo_caps.h"   // photoHomeOfHead (E2-PHO4)
 #include "nimbus/harness/plain/route.h"     // dropped::: the cache-relevant parts of a request (E2-DRM1)
 #include "nimbus/harness/plain/prefix.h"   // the frozen system part (lane E2-CACHE)
 #include "nimbus/harness/plain/rails.h"   // the item taint rule (RB-RL)
@@ -1029,9 +1030,13 @@ class TurnRun {
     }
     return 0;
   }
+  // This head's requests may name photos by their copies.
+  bool namesIds() const { return t_.home >= 0 && !t_.inlineOnly && t_.setup.photo; }
+  // And, through the Cumulo router, by their numbers there: a copy held there is named also while no upload is taken.
+  bool namesRouted() const { return t_.setup.head.routed && t_.home >= 0; }
+  // And show as many earlier ones as copies allow (a direct key; through the router the photos in view stay as they were).
   bool fileIdForm() const {
-    return t_.home >= 0 && !t_.inlineOnly && t_.setup.viewCap.fileRefCount && t_.setup.photo &&
-           (!t_.bodyCap || t_.bodyCap > tx::kFloorHeadBodyCap);
+    return namesIds() && !t_.setup.head.routed && t_.setup.viewCap.fileRefCount && (!t_.bodyCap || t_.bodyCap > tx::kFloorHeadBodyCap);
   }
 
   // E2-PHO1: once a boot, the ids head.json kept for this chat (a restart loses the RAM table, not the provider's files).
@@ -1048,10 +1053,13 @@ class TurnRun {
       c_.idsRestored = true;
     }
     const HeadEndpoint& h = t_.setup.head;
-    t_.home = (int8_t)providers::photoHomeOf(headSlugOf(t_.ctx, h), h.routed);
+    t_.home = h.routed && !t_.setup.viewCap.routedIds ? -1 : (int8_t)photoHomeOfHead(headSlugOf(t_.ctx, h), h.routed, t_.ctx.dialect);
     if (t_.home >= 0) {
       const std::string key = h.key ? h.key() : std::string();
-      ip::openIds(ip::OpenIds{(uint8_t)t_.home, ip::accountOf(h.host, h.basePath, key), t_.cacheLife * 1000u, nowMs, epoch(), &key});
+      // E2-PHO4: through the router the account is the router's host (and the home: which provider), not the key: a copy's
+      // number is good for every key of its Cumulo account, and another account's is answered 404.
+      ip::openIds(ip::OpenIds{(uint8_t)t_.home, ip::accountOf(h.host, h.basePath, h.routed ? h.host : key),
+                              t_.cacheLife * 1000u, nowMs, epoch(), &key});
       t_.inlineOnly = ip::uploadsClosed();   // an inline turn from its open: the window, the budget and the views
     }
     if (epoch()) endLeftCopies(d_, c_);
@@ -1447,6 +1455,7 @@ class TurnRun {
     r.overLimitPhotos = &t_.photosOverLimit;   // E2-PHO1: the photo rung's
     r.viewCap = t_.setup.viewCap;               // E2-Z35: the host's photo caps
     r.inlineOnly = t_.inlineOnly;
+    r.routedIds = namesRouted();
     r.turnPhotos = &t_.photos;
     r.planPhotos = &t_.plan;
     r.ladder = &t_.ladder;
@@ -1901,7 +1910,13 @@ class TurnRun {
   // once more with fresh ones. E2-PHO2: not on a head that did not know its model at its last such request (Anthropic
   // answers a gone model and a gone file alike): the round goes once more with the photos as their lines. Refused again:
   // the model, and nothing was uploaded or forgotten for it; answered: the ids were the cause, and commitPhotos forgets them.
+  // E2-PHO4: the Cumulo router says it by its reason: a number it does not know (404), or, a router of before the copies, no
+  // file id at all (400). With another reason the refusal is not about a photo's copy.
   bool lostIds(int status) {
+    const std::string& why = t_.ex.routerReason;
+    const bool unknown = why == "image_file_unknown" || why == "image_source_not_allowed";
+    if (!why.empty() && !unknown) return false;
+    if (unknown) status = 404;
     if (status != 404 || providers::imageparts::goneHead != headMark())
       return providers::imageparts::forgetFileIdsOn404(t_.ctx.chatKey, t_.plan.fileIds, status);
     demotePhotos();
@@ -1913,7 +1928,7 @@ class TurnRun {
   // one place, so a fall-back's own unknown model never takes it).
   void noteGoneHead() const {
     uint32_t& gone = providers::imageparts::goneHead;
-    if (t_.ex.modelUnusable && fileIdForm()) gone = headMark();
+    if (t_.ex.modelUnusable && namesIds()) gone = headMark();
     else if (t_.ex.err == ExchangeErr::None && gone == headMark()) gone = 0;
   }
   // The photos of the request that was refused go as their lines for the rest of the turn.
