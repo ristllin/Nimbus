@@ -88,6 +88,13 @@ struct Rig {
     for (size_t i = from; i < dev.model.requests().size(); ++i) out.push_back(dev.model.requests()[i].body);
     return out;
   }
+  // The conversation's file on the card, once a connector call stands in it.
+  std::string log() const {
+    for (const auto& f : dev.card.files)
+      if (has(f.second, "\"mcptoolu_1\"") && !has(f.first, ".txb")) return f.first;
+    TEST_FAIL_MESSAGE("no connector call on the card");
+    return "";
+  }
   std::string next(const std::string& text = "And now?") {
     dev.model.push(sp::say("Well."));
     return say(text)[0];
@@ -264,6 +271,45 @@ void test_mct1_the_turn_still_fails_over_and_the_fallback_reads_the_stub() {
   TEST_ASSERT_EQUAL_STRING("api.openai.com", r.dev.model.last().req.host.c_str());
   inOrder(talk(b.back()), {"docs__search", "[stub removed from this history", "\"note\""});
   TEST_ASSERT_FALSE(has(b.back(), "WIKI-SAYS-41"));
+  // The same once `view` has shown Claude the result: that answer is a stub for the fall-back too.
+  const std::string t = talk(b.back()), after = t.substr(t.find("view id=r") + 8);
+  const std::string id = after.substr(0, after.find(' '));
+  bool viewed = false;
+  r.dev.model.respondWith([&](const sp::Recorded& m, size_t) {
+    if (m.req.host == "api.openai.com") return sp::say("From the fall-back again.");
+    if (viewed) return sp::httpError(500);
+    viewed = true;
+    return sp::call("view", "{\"id\":\"" + id + "\"}");
+  });
+  const std::vector<std::string> c = r.say("show it again");
+  TEST_ASSERT_EQUAL_STRING("api.openai.com", r.dev.model.last().req.host.c_str());
+  bool claudeRead = false;
+  for (const std::string& body : c) claudeRead = claudeRead || has(body, kSecret);
+  TEST_ASSERT_TRUE_MESSAGE(claudeRead, id.c_str());
+  TEST_ASSERT_FALSE(has(c.back(), "WIKI-SAYS-41"));
+}
+
+// Signed thinking goes back once and in its place: Claude's stands ahead of the first connector call; on OpenAI a reasoning
+// item follows the call it came after.
+void test_mct1_thinking_keeps_its_place_beside_the_calls() {
+  Rig r;
+  r.boot();
+  r.dev.model.push(claude({R"({"type":"thinking","thinking":"Hm.","signature":"c2lnbmVk"})", use("mcptoolu_1", "one"), res("mcptoolu_1", "FIRST"),
+                           use("mcptoolu_2", "two"), res("mcptoolu_2", "SECOND"), device()}, "tool_use"));
+  r.dev.model.push(sp::say("Done."));
+  const std::string t = talk(r.say("look twice").at(1));
+  inOrder(t, {"c2lnbmVk", "\"mcptoolu_1\"", "FIRST", "\"mcptoolu_2\"", "SECOND", "\"note\""});
+  TEST_ASSERT_EQUAL(1, (int)count(t, "c2lnbmVk"));
+
+  Rig o("openai");
+  o.boot();
+  o.dev.model.push(openai({ocall("mcp_1", R"("error":null,"output":"FIRST")"),
+                           R"({"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":"ZW5jcnlwdGVk"})",
+                           R"({"type":"function_call","id":"fc_1","call_id":"call_1","name":"note","arguments":"{\"op\":\"set\",\"key\":\"pin1\"}"})"}));
+  o.dev.model.push(sp::say("Done."));
+  const std::string u = talk(o.say("look it up").at(1));
+  inOrder(u, {"FIRST", "ZW5jcnlwdGVk", "\"note\""});
+  TEST_ASSERT_EQUAL(1, (int)count(u, "ZW5jcnlwdGVk"));
 }
 
 // A connector call beside a device call waits at the provider (its page on mixed turns): it did not run, and says so. The
@@ -302,8 +348,17 @@ void test_mct1_a_cut_answer_keeps_the_calls_it_ran() {
     r.say("look it up");
     TEST_ASSERT_EQUAL(twice ? 2 : 1, (int)r.dev.sent.size());   // the cut line behind a cut reply
     TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[0], twice ? "Half again" : "All of it."), r.dev.sent[0].c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)count(r.dev.card.files[r.log()], "change:outside"), "the turn's end says that it holds outside content");
     inOrder(talk(r.next()), {R"("id":"mcptoolu_1")", "[stub removed", R"("id":"mcptoolu_2")", tr::kRanUnanswered, twice ? "Half again" : "All of it."});
   }
+  Rig r;   // the new answer's signed thinking was made without the kept calls in front of it: Claude would refuse it behind them
+  r.boot();
+  r.dev.model.push(claude({use("mcptoolu_1", "one"), res("mcptoolu_1", kSecret)}, "max_tokens"));
+  r.dev.model.push(claude({R"({"type":"thinking","thinking":"Hm.","signature":"c2lnbmVk"})", device()}, "tool_use"));
+  r.dev.model.push(sp::say("Done."));
+  const std::string t = talk(r.say("look it up").at(2));
+  inOrder(t, {R"("id":"mcptoolu_1")", kSecret, "\"note\""});
+  TEST_ASSERT_FALSE(has(t, "c2lnbmVk"));
 }
 
 // An answer with a call and no word: the person gets the plain line for an empty answer, once, and the call is kept.
@@ -388,12 +443,9 @@ void test_mct1_a_power_cut_after_any_stored_line() {
   const sp::Step answer = claude({said("Looking. "), use("mcptoolu_1", "pin"), res("mcptoolu_1", kSecret), said("Then "), use("mcptoolu_2", "two"), res("mcptoolu_2", "2"), said("found it.")});
   whole.dev.model.push(answer);
   whole.say("look it up");
-  std::string path;
-  for (const auto& f : whole.dev.card.files)
-    if (has(f.second, "\"mcptoolu_1\"") && !has(f.first, ".txb")) path = f.first;
-  TEST_ASSERT_FALSE(path.empty());
+  const std::string path = whole.log();
   const std::string all = whole.dev.card.files[path];
-  int sentWhole = 0, askedAgain = 0;
+  int sentWhole = 0, askedAgain = 0, resultLost = 0;
   for (size_t at = all.find("look it up"); (at = all.find('\n', at)) != std::string::npos; ++at) {
     Rig r;
     r.dev.card.files = whole.dev.card.files;
@@ -409,8 +461,13 @@ void test_mct1_a_power_cut_after_any_stored_line() {
     if (has(out, "Looking. Then found it.")) ++sentWhole;
     else TEST_ASSERT_FALSE_MESSAGE(has(out, "Looking.") && !has(out, "Answered anew."), (out + "\nleft:\n" + left).c_str());
     if (has(out, "Answered anew.")) ++askedAgain;
+    if (left.rfind(R"({"k":"r")", 0) == 0 && has(left.substr(0, left.find('\n')), "\"mcptoolu_1\"")) {   // cut between the two
+      ++resultLost;
+      TEST_ASSERT_TRUE_MESSAGE(has(r.dev.model.last().body, tr::kOutcomeUnknown), "the call ran, its result was not stored");
+    }
     TEST_ASSERT_TRUE_MESSAGE(r.dev.sent.size() <= 2, out.c_str());
   }
+  TEST_ASSERT_EQUAL(1, resultLost);
   TEST_ASSERT_TRUE_MESSAGE(sentWhole >= 1, "the stored reply is sent");
   TEST_ASSERT_TRUE_MESSAGE(askedAgain >= 5, std::to_string(askedAgain).c_str());
 }
@@ -461,6 +518,7 @@ void run() {
   RUN_TEST(test_mct1_another_providers_model_never_reads_the_result);
   RUN_TEST(test_mct1_a_summary_at_another_provider_reads_no_result);
   RUN_TEST(test_mct1_the_turn_still_fails_over_and_the_fallback_reads_the_stub);
+  RUN_TEST(test_mct1_thinking_keeps_its_place_beside_the_calls);
   RUN_TEST(test_mct1_a_call_that_waits_did_not_run);
   RUN_TEST(test_mct1_a_cut_answer_keeps_the_calls_it_ran);
   RUN_TEST(test_mct1_an_answer_of_a_call_alone);

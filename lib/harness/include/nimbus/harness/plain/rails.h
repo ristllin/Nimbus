@@ -87,8 +87,8 @@ const RailRow* taintExemptions(size_t& count);
 // from a conversation that held outside content (class Outside, lane E2-SML3)?
 bool itemOutside(const nimbus::orch::tx::Item& it);
 // Does this item say that its turn, a closed one, held outside content: the rule above, or the end of a turn that read
-// some ("change:outside")? A connector that runs at the provider leaves no result item: its turn's end is the only
-// trace (E2-SML3 N1). One reading for the mark of a sent text and for the summary's slice. The answer keeps its class.
+// some ("change:outside")? A connector that ran at the provider left no result item before lane E2-MCT1: in such a turn
+// its end is the only trace (E2-SML3 N1). One reading for the mark of a sent text and for the summary's slice. The answer keeps its class.
 bool turnItemOutside(const nimbus::orch::tx::Item& it);
 // Is an item stored after `q` outside content? `results`: a tool's results count too, and what a turn's end says
 // (turnItemOutside). `it`: the caller's buffer.

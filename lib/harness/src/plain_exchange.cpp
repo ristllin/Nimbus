@@ -503,13 +503,13 @@ class Exchange {
   }
 
   // Lane E2-MCT1: the answer asked for again takes the place of the cut one, but the connector calls the provider ran inside
-  // that one did run: they stay, ahead of its own. Its thinking was made without them in front: left out.
+  // that one did run: they stay, ahead of its own (storing them marks the turn outside). Its thinking was made without them
+  // in front: left out.
   __attribute__((noinline)) void keepRan(ParsedStep& step) {
     if (cutStep_.ran.empty()) return;
     for (RanCall& c : cutStep_.ran) c.textBefore = 0;
     for (RanCall& c : step.ran) cutStep_.ran.push_back(std::move(c));
     step.ran.swap(cutStep_.ran);
-    step.outside = step.outside || cutStep_.outside;
     step.meta.clear();
   }
 
