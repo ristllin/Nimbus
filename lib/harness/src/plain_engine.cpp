@@ -2461,8 +2461,8 @@ class TurnRun {
   // gets a plain line for (a held reply that goes out is a reply: ruling 59 item 5).
   void answerCause(const ParsedStep& step) {
     t_.cause = t_.trip == GuardTrip::None ? "reply" : std::string("limit:") + guardTripSlug(t_.trip);
-    const bool heldGoesOut = (t_.held && !t_.heldText.empty()) || !t_.interim.empty();
-    if (t_.answer.empty() && step.calls.empty() && personTrigger(t_.ctx.trigger) && !heldGoesOut) t_.cause = "empty";
+    const bool heldGoesOut = (t_.held && !blankText(t_.heldText)) || !blankText(t_.interim);
+    if (blankText(t_.answer) && step.calls.empty() && personTrigger(t_.ctx.trigger) && !heldGoesOut) t_.cause = "empty";
   }
 
   // At most one status line a turn, by precedence: a failed-write receipt (a seam's) is never
@@ -2661,11 +2661,12 @@ class TurnRun {
   }
 
   // The reply in hand: the answer, else the held reply, else the text the model wrote beside its
-  // calls when the last round said nothing (RB-H81).
+  // calls when the last round said nothing (RB-H81). Spaces and line breaks alone are nothing said (lane E2-EVP2: such an answer
+  // was sent as the reply, the person got nothing, and the words beside the calls were lost); its item is stored as it came.
   const std::string* replyOf() const {
-    if (!t_.answer.empty()) return &t_.answer;
-    if (t_.held && !t_.heldText.empty()) return &t_.heldText;
-    return t_.answered && !t_.interim.empty() ? &t_.interim : nullptr;
+    if (!blankText(t_.answer)) return &t_.answer;
+    if (t_.held && !blankText(t_.heldText)) return &t_.heldText;
+    return t_.answered && !blankText(t_.interim) ? &t_.interim : nullptr;
   }
 
   // k, a and c items in the order the model gave them, before any call runs.

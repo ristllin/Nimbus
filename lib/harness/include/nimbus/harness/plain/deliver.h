@@ -93,6 +93,8 @@ struct DeliverOutcome {
 // EngineDeps::deliver. deps.hooks and deps.log are not read (the engine runs the seams).
 // InvalidArgument without a channel or a turn.
 Status deliverTurn(const DeliverDeps& deps, const DeliverInput& in, DeliverOutcome& out);
+// Spaces and line breaks alone: a text no channel shows. As a reply it is none (lane E2-EVP2).
+bool blankText(const std::string& s);
 
 // The e item of a turn (lane RB-E3): `out` (a TurnEnd item with its q, turn and time set by the
 // caller) gets the facts, bounded so the line always encodes, measured at the widest q and time

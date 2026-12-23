@@ -882,6 +882,61 @@ inline void test_an_empty_answer_gets_one_plain_line() {
   }
 }
 
+// Lane E2-EVP2: a final reply of spaces and line breaks alone is an empty one, on every wire. The words beside a call go out; without
+// any the person gets the line of an empty answer. Red before: the turn ended as a reply and the person got nothing. The item is
+// stored as it came, and no later request changes by it.
+struct BlankRun {
+  std::vector<txb::SentMessage> sent;
+  std::string cause, stored, why;
+  bool stable = false;
+};
+inline BlankRun blankRun(plain::Dialect d, const std::string& final, const std::string& beside) {
+  txb::Battery b(d);
+  b.world.files["notes/a.md"] = "alpha";
+  b.model.push(sp::call("read_file", R"({"path":"notes/a.md"})", beside));
+  b.model.push(sp::say(final));
+  plain::TurnOutcome out;
+  TXB_OK(b.owner("what does a say", out));
+  BlankRun r;
+  r.sent = b.sent;
+  r.cause = lastEnd(storedOf(b))->end.cause;
+  for (const tx::Item& it : storedOf(b))
+    if (it.fin) r.stored = it.x;
+  b.model.push(sp::say("Yes."));
+  TXB_OK(b.owner("really", out));
+  r.stable = b.model.allPrefixStable(r.why);
+  return r;
+}
+inline void test_a_blank_reply_is_an_empty_one() {
+  for (plain::Dialect d : plain::kAllDialects)
+    for (const std::string& beside : {std::string("The note says alpha."), std::string(), std::string("\n")}) {
+      const BlankRun empty = blankRun(d, "", beside);
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)empty.sent.size(), plain::dialectSlug(d));
+      for (const std::string& final : {std::string("\n"), std::string(" \r\n\t \n")}) {
+        const BlankRun r = blankRun(d, final, beside);
+        TEST_ASSERT_EQUAL_MESSAGE(1, (int)r.sent.size(), plain::dialectSlug(d));
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(empty.sent[0].text.c_str(), r.sent[0].text.c_str(), plain::dialectSlug(d));
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(empty.cause.c_str(), r.cause.c_str(), plain::dialectSlug(d));
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(final.c_str(), r.stored.c_str(), plain::dialectSlug(d));   // as it came
+        TEST_ASSERT_TRUE_MESSAGE(r.stable, r.why.c_str());
+      }
+      if (beside == "The note says alpha.") TEST_ASSERT_EQUAL_STRING_MESSAGE(beside.c_str(), empty.sent[0].text.c_str(), plain::dialectSlug(d));
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(beside.size() > 1 ? "reply" : "empty", empty.cause.c_str(), plain::dialectSlug(d));
+    }
+}
+// A reply with words is what it was, its line breaks at both ends too: stored and sent byte for byte.
+inline void test_a_reply_with_line_breaks_around_its_words_is_unchanged() {
+  for (plain::Dialect d : plain::kAllDialects) {
+    const std::string words = "\n\n It says alpha.\n \n";
+    const BlankRun r = blankRun(d, words, "Beside.");
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)r.sent.size(), plain::dialectSlug(d));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(words.c_str(), r.sent[0].text.c_str(), plain::dialectSlug(d));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(words.c_str(), r.stored.c_str(), plain::dialectSlug(d));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("reply", r.cause.c_str(), plain::dialectSlug(d));
+    TEST_ASSERT_TRUE_MESSAGE(r.stable, r.why.c_str());
+  }
+}
+
 // E: a refusal after the reply went out sends nothing more and still closes the turn.
 inline void test_a_refused_allocation_after_the_reply_keeps_the_reply() {
   txb::Battery b;
@@ -1446,12 +1501,12 @@ inline void holdOnce(txb::Battery& b) {
 }
 
 inline void test_a_held_reply_survives_a_cut_or_empty_extra_round() {
-  for (int mode = 0; mode < 2; ++mode) {
+  for (int mode = 0; mode < 3; ++mode) {
     txb::Battery b;
     holdOnce(b);
     b.model.push(sp::say("Logged it."));
     if (mode == 0) b.model.respondWith([](const sp::Recorded&, size_t) { return sp::cut(""); });
-    else b.model.push(sp::say(""));
+    else b.model.push(sp::say(mode == 1 ? "" : "\n"));
     plain::TurnOutcome out;
     TXB_OK(b.owner("log it", out));
     TEST_ASSERT_TRUE(b.sent.size() >= 1);
@@ -3028,6 +3083,8 @@ inline void run() {
   RUN_TEST(test_a_delete_through_more_rebuilds_the_recent_files);
   RUN_TEST(test_a_write_through_more_supersedes_the_earlier_read);
   RUN_TEST(test_an_empty_answer_gets_one_plain_line);
+  RUN_TEST(test_a_blank_reply_is_an_empty_one);
+  RUN_TEST(test_a_reply_with_line_breaks_around_its_words_is_unchanged);
   RUN_TEST(test_a_refused_allocation_after_the_reply_keeps_the_reply);
   RUN_TEST(test_rung_three_sizes_turns_by_what_they_render);
   RUN_TEST(test_an_item_the_arena_refuses_ends_the_turn_with_a_true_line);

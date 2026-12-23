@@ -269,7 +269,7 @@ struct Device {
   std::vector<std::string> reportChats;   // whose report turns ran
   bool messageWaits = false;   // a local turn is queued or a Telegram page held (main.cpp ownerMessageWaiting)
   std::function<bool()> waitsBy;   // the device's own rule (nimbus::net::messageWaits), when a test asks it
-  bool cutAtSend = false, limitReached = false;
+  bool cutAtSend = false, limitReached = false, channelDown = false;
   std::function<std::string(const std::string&)> paidHeld;   // the owner's monthly limit inside a turn (ChatBindingDeps::paidHeld)
   bool busyReports = false;   // E2-Z53: the report turn answers Busy (a paused or held head)
 
@@ -291,6 +291,7 @@ struct Device {
     d.paidHeld = paidHeld;
     d.sendPart = [this](const std::string& chat, const std::string& part) {
       if (cutAtSend) throw ReportCut{};   // E2-EVP2: a restart before the stored answer goes out
+      if (channelDown) return false;
       sent.push_back(chat + "|" + part);
       return true;
     };
@@ -1314,6 +1315,33 @@ static void test_a_blank_answer_cut_before_its_end_lets_the_chat_start() {
     }
 }
 
+// ... and a channel that is down is no answer with nothing to send: the turn stays open, start after start, until the words go out,
+// once. So for a stored answer, and for the words beside the calls of a blank one.
+static void test_an_answer_a_channel_refuses_stays_for_a_later_boot() {
+  for (const bool blank : {false, true}) {
+    Kept kept;
+    personTurnCut(kept, [&](Device& dev) {
+      if (blank) blankAnswer(dev, true);
+      else dev.model.push(sp::say("On Tuesday."));
+      dev.cutAtSend = true;
+    });
+    for (int boot = 0; boot < 3; ++boot) {
+      Device down(kept);
+      down.channelDown = true;
+      const plain::Status st = down.boot();
+      TEST_ASSERT_FALSE(st.ok());
+      TEST_ASSERT_EQUAL_STRING("plain::deliverTurn.part", st.where);
+      TEST_ASSERT_FALSE(has(transcript(kept.card), "\"k\":\"e\""));   // not closed
+    }
+    for (const int sent : {1, 0}) {
+      Device up(kept);
+      TEST_ASSERT_TRUE(up.boot().ok());
+      TEST_ASSERT_EQUAL(sent, (int)up.sent.size());
+      if (sent) TEST_ASSERT_EQUAL_STRING(blank ? "1001|The first words.\n\nThe second words." : "1001|On Tuesday.", up.sent[0].c_str());
+    }
+  }
+}
+
 // S3: a chat that an earlier version left so (recorded with the code before this cure: the cut, then three starts that failed)
 // starts, says what was never said, and goes on.
 static void test_a_chat_stuck_by_an_earlier_version_starts_again() {
@@ -2140,6 +2168,7 @@ int main(int, char**) {
   RUN_TEST(test_a_result_behind_the_first_of_a_told_note_is_told);
   RUN_TEST(test_a_second_try_is_told_that_it_is_one);
   RUN_TEST(test_a_blank_answer_cut_before_its_end_lets_the_chat_start);
+  RUN_TEST(test_an_answer_a_channel_refuses_stays_for_a_later_boot);
   RUN_TEST(test_a_chat_stuck_by_an_earlier_version_starts_again);
   RUN_TEST(test_a_report_turn_that_stopped_by_itself_is_not_run_again);
   RUN_TEST(test_a_job_under_the_engine_1_fall_back_is_synthesized_once);

@@ -51,7 +51,6 @@ bool listed(StatusLine s) {
 bool onePart(const std::string& text) {
   return text.size() <= nimbus::orch::kTelegramPartBytes && text.find('<') == std::string::npos;
 }
-bool blank(const std::string& s) { return s.find_first_not_of(" \t\r\n") == std::string::npos; }
 
 // Part `i` of the reply, unless an earlier attempt sent it (`fromPart`). Progress is recorded
 // the moment it went out; a refused part ends the reply (a later one would arrive out of order).
@@ -132,7 +131,7 @@ namespace {
 Status sendReply(const DeliverDeps& deps, const std::string& chat, const DeliverInput& in, DeliverOutcome& out) {
   Status st = Status::success();
   if (onePart(*in.text)) {   // the reply as it is: nothing allocated on the way out
-    if (!blank(*in.text)) st = sendPart(deps, chat, *in.text, 0, in.fromPart, out);
+    if (!blankText(*in.text)) st = sendPart(deps, chat, *in.text, 0, in.fromPart, out);
   } else {   // the device's own function: the sanitiser, then the split and the part bound
     const std::vector<std::string> parts = nimbus::orch::telegramParts(*in.text);
     for (size_t i = 0; st.ok() && i < parts.size(); ++i) st = sendPart(deps, chat, parts[i], i, in.fromPart, out);
@@ -158,11 +157,13 @@ Status deliverTurn(const DeliverDeps& deps, const DeliverInput& in, DeliverOutco
   const std::string& chat = in.turn->chatId;
   Status st = Status::success();
   if (in.text && !out.replyDone) st = sendReply(deps, chat, in, out);
-  if (!in.statusText || blank(*in.statusText) || out.statusSent) return st;   // no empty message
+  if (!in.statusText || blankText(*in.statusText) || out.statusSent) return st;   // no empty message
   if (!listed(in.status)) return Status::fail(Err::InvalidArgument, "plain::deliverTurn.unlisted");
   const Status line = sendStatus(deps, chat, *in.statusText, out);
   return st.ok() ? line : st;
 }
+
+bool blankText(const std::string& s) { return s.find_first_not_of(" \t\r\n") == std::string::npos; }
 
 // ---- the e item --------------------------------------------------------------------------------
 Status turnEndItem(const TurnCtx& turn, const tx::TurnEndFacts& facts, tx::Item& out) {

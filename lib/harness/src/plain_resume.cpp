@@ -227,7 +227,6 @@ class BootResume {
     return Status::success();
   }
 
-  static bool blank(const std::string& s) { return s.find_first_not_of(" \t\r\n") == std::string::npos; }
   // The whole text of the a item in item_ (a long one's is in the bulk file: RB-H81).
   bool wholeText(std::string& text) {
     text = item_.x;
@@ -240,7 +239,7 @@ class BootResume {
     for (size_t i = 0; i < d_.arena->count(); ++i) {
       tx::ArenaEntry e;
       if (!d_.arena->header(i, e).ok() || e.turn != turn || e.kind != tx::ItemKind::Assistant) continue;
-      if (!d_.arena->get(i, item_).ok() || !wholeText(text) || blank(text)) continue;
+      if (!d_.arena->get(i, item_).ok() || !wholeText(text) || blankText(text)) continue;
       if (!all.empty()) all += "\n\n";
       all += text;
     }
@@ -250,7 +249,7 @@ class BootResume {
   __attribute__((noinline)) Status sendStored(const intents::OpenTurn& open, std::string& sentText) {   // off run's frame
     std::string text;
     if (!readAt(open.answerQ) || !wholeText(text)) return Status::fail(Err::NotFound, "plain::resume.answer");
-    if (blank(text)) text = besideCalls(open.turn);
+    if (blankText(text)) text = besideCalls(open.turn);
     DeliverInput in;
     in.turn = &ctx_;
     in.text = &text;

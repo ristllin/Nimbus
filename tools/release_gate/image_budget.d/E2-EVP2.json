@@ -1,5 +1,5 @@
 {
   "lane": "E2-EVP2",
-  "allowance_bytes": 1024,
-  "why": "Lane E2-EVP2 (on rb-main fde40879d), 1,024 B granted in all. esp32s3-cyd-e2 6,098,912 B to 6,099,920 B, +1,008 B: a sub-agent's report turn that a restart cut in its request runs once more, +144 B; its review (S1 to S3): each result of a joined note is judged by itself, a second try is told that it is one (117 B of text), and a stored answer that is blank no longer keeps the chat from starting, +864 B. No static DRAM."
+  "allowance_bytes": 1152,
+  "why": "Lane E2-EVP2 (on rb-main fde40879d), 1,152 B granted in all. esp32s3-cyd-e2 6,098,912 B to 6,100,016 B, +1,104 B: a sub-agent's report turn that a restart cut in its request runs once more, +144 B; its review (S1 to S3): each result of a joined note is judged by itself, a second try is told that it is one (117 B of text), and a stored answer that is blank no longer keeps the chat from starting, +848 B; a reply of spaces and line breaks alone is an empty one, +112 B. No static DRAM."
 }
