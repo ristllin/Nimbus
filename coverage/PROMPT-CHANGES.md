@@ -2873,3 +2873,13 @@ PC-0175, PC-0176: not used.
 - lane: RB-R4 (lane E2-EVP1, 23 Dec 2026, the review of the cures, V2 and V3, and the last review, Y1 and Y3, ordered by the coordinator)
 - prd: section 8.1 (what a sub-agent's result says); AGENTS.md rule 9 (facts, no orders)
 - why: (1) an agent that used tools, met an error its session recovered from and ended with nothing said was "(done)", and the error was said nowhere; its result ends with "[note: its provider had an error during this run]" now (50 B). A fixed line, never the provider's words: they can tell of the owner's limit or credit, and the result can be another person's (docs/harness.md). The log has the words. A tool server's error keeps its own line (PC-0706). (2) a reply and its file hold 256 KB; when a run's messages are more, the earliest give way, and nothing said so. The reply and its file begin with "[<n> bytes of its earliest messages were not kept]" now, and the notes of the result, which a report turn reads, have the same line (50 B, once in the image). Both are facts, no orders, only when they are true; the earlier engine makes neither. Tests: test_harness_ant_subsession test_an_error_the_session_recovers_from_is_no_end, test_the_report_is_kept_when_the_notes_are_more_than_the_file, test_a_reply_of_just_256_kb_is_kept_whole; test_plain_agents test_a_result_never_has_the_words_of_a_providers_error, test_a_turn_is_told_of_messages_that_were_not_kept.
+
+### PC-0709: a report turn that runs again after a restart is told so
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2372 -> 2489
+- sha8: eb3223b5 -> 531201e7
+- lane: E2-EVP2 (23 Dec 2026, S2 of its review, ordered by the coordinator)
+- prd: section 8.1 (a result reaches the person as a report turn); AGENTS.md rule 9 (facts, no orders)
+- why: a report turn that a restart cut in its request runs once more. A person's message can come first: its request carries the report's note, and the answer may have told the result already (shown by a run: two paid turns, the same news twice). The second turn has one device note behind the report: "A restart cut the first try of this report. If an answer after it told the person this already, say only what is new." (117 B). Only in such a turn, once, never in a first one. The turn still runs, because the person's message may have been about something else. The ceiling moves by exactly these bytes. Whether a model follows the line was not tried with a real one. Test: test_plain_agents test_a_second_try_is_told_that_it_is_one.

@@ -445,6 +445,9 @@ inline constexpr char kOnlyDone[] = "only this was changed, sent or started this
 inline constexpr char kAndMore[] = "; and ";
 inline constexpr char kMore[] = " more";
 inline constexpr char kSavedThisTurn[] = " was saved this turn.";
+// A report turn that runs again after a restart cut its first try (lane E2-EVP2; PC-0709), stored after the report.
+inline constexpr char kReportAgain[] = "A restart cut the first try of this report. If an answer after it told the person this already, "
+                                       "say only what is new.";
 }  // namespace device_notes
 
 // The classes other lanes fill (each starts empty; PRD section 4 ceilings).

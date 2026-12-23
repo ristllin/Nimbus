@@ -15,6 +15,7 @@
 #include "nimbus/harness/log.h"
 #include "nimbus/harness/plain/chat_skills.h"
 #include "nimbus/harness/plain/compact.h"
+#include "nimbus/harness/jobs.h"   // kOutsideContentCloseLine: the one fence (RB-Q2a)
 #include "nimbus/harness/plain/deliver.h"
 #include "nimbus/harness/plain/engine.h"
 #include "nimbus/harness/plain/guards.h"
@@ -747,9 +748,9 @@ class ChatBinding {
     if (busy_) return Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.busy");
     // Review of wave 2: a wake-up's or reminder's turn (Routine) is no person's either: the breaker counts and holds it.
     const bool person = msg.trigger != Trigger::AgentResult && msg.trigger != Trigger::Routine;
-    if (reportedBefore(msg)) return Status::success();   // E2-REP6: its turn ran before a restart
     TurnInput& in = in_;
     renew(in);
+    if (!takeText(msg, in)) return Status::success();   // E2-REP6: every report of it was told before a restart
     // E2-PARK1: a held head's message starts on its fall-back; with none open now, nothing is stored or sent.
     if (msg.standIn && !standInFor(msg, in)) return Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.held");
     const uint32_t now = d_.platform->nowMs();
@@ -778,14 +779,12 @@ class ChatBinding {
     }
     in.ctx = turnCtx();
     in.ctx.trigger = msg.trigger;
-    in.text = msg.text;
     in.ch = msg.ch;
     in.src = msg.src;
     in.tzMinutes = msg.tzMinutes;
     in.m = msg.m;
     in.parts = msg.parts;
     in.stored = msg.stored;
-    in.notes = msg.notes;
     in.ctx.photosBlind = msg.photosBlind;
     in.neutralSwitch = !ownerChat();   // R11: a member's or group's switch line names only the model that answered
     in.memberLines = !ownerChat();     // the copy pass's third read: a refusal's member form
@@ -1026,37 +1025,56 @@ class ChatBinding {
     return true;
   }
 
-  // E2-REP6 (review F4): the job tag a report turn's note names on its first line
+  // E2-REP6 (review F4): the job tag a report's section of an agent note names on its first line, at `at`
   // ("[agent report] <name> id=<tag>...", agentReportNote); "" for any other text.
-  static std::string reportTagOf(const std::string& note) {
+  static std::string reportTagOf(const std::string& note, size_t at = 0) {
     namespace dn = texts::stubs;
-    if (note.rfind(dn::kAgentReport, 0) != 0) return std::string();
-    const std::string head = note.substr(0, note.find('\n'));
-    const size_t at = head.rfind(dn::kAgentId);
-    if (at == std::string::npos) return std::string();
-    const size_t from = at + std::char_traits<char>::length(dn::kAgentId);
+    if (note.compare(at, sizeof(dn::kAgentReport) - 1, dn::kAgentReport) != 0) return std::string();
+    const std::string head = note.substr(at, note.find('\n', at) - at);
+    const size_t id = head.rfind(dn::kAgentId);
+    if (id == std::string::npos) return std::string();
+    const size_t from = id + std::char_traits<char>::length(dn::kAgentId);
     return head.substr(from, head.find(' ', from) - from);
   }
-
-  // A report turn whose note the conversation holds already (logged): it is not run again.
-  bool reportedBefore(const ChatMessage& msg) const {
-    const std::string tag = msg.trigger == Trigger::AgentResult ? reportTagOf(msg.text) : std::string();
-    if (!holdsReport(tag)) return false;
-    agent::hlog::logf("plain(%s): the report of %s is in the conversation already: not run again", cfg_.chatId.c_str(),
-                      tag.c_str());
-    return true;
+  // Where the section of a joined note that begins at `at` ends (lane E2-EVP2, S1 of its review): behind its fence's closing line.
+  // With a line end after it that line stands between two sections alone, and a helper's own words cannot make it
+  // (fenceOutsideContent defangs it).
+  static size_t sectionEnd(const std::string& note, size_t at) {
+    const size_t close = note.find(agent::kOutsideContentCloseLine, at);
+    return close == std::string::npos ? note.size() : close + std::strlen(agent::kOutsideContentCloseLine) - 1;
   }
 
-  // Was the report of job `tag` told already? Its agent note is in the conversation in RAM, and the note's own turn came to an
-  // end of its own: a final answer or a delivery (the boot's resume sends a stored answer), or a stop it told of itself. A report
-  // turn whose answer was stored before a restart, and whose job was not yet marked reported, is not run a second time. One a
-  // restart cut before that told nobody (lane E2-EVP2: the boot only closes it): it runs again, once. A note that is there
+  // The turn's text and the device's facts beside it. Of a report turn's note the results that were told already are left out
+  // (logged): each is judged by itself, whatever it was joined with. One a restart cut before is said to be so. False: all were told.
+  bool takeText(const ChatMessage& msg, TurnInput& in) const {
+    in.notes = msg.notes;
+    in.text = msg.text;
+    bool again = false;
+    for (size_t at = 0; msg.trigger == Trigger::AgentResult && at < in.text.size();) {
+      const std::string tag = reportTagOf(in.text, at);
+      const size_t next = sectionEnd(in.text, at) + 1;
+      const int held = tag.empty() ? 0 : noteInRam(nimbus::orch::tx::NoteClass::Agent, 0, &tag);
+      again = again || held == kCutNote;
+      if (!held || held == kCutNote) {
+        at = next;
+        continue;
+      }
+      agent::hlog::logf("plain(%s): the report of %s is in the conversation already: not run again", cfg_.chatId.c_str(), tag.c_str());
+      in.text.erase(at, next - at);
+    }
+    if (!in.text.empty() && in.text.size() < msg.text.size() && in.text.back() == '\n') in.text.pop_back();   // its last one left
+    if (again) in.notes.push_back(texts::device_notes::kReportAgain);
+    return !in.text.empty() || msg.text.empty();
+  }
+
+  // The report of job `tag` was told when its agent note is in the conversation in RAM, and the note's own turn came to an end of
+  // its own: a final answer or a delivery (the boot's resume sends a stored answer), or a stop it told of itself. A report whose
+  // answer was stored before a restart, and whose job was not yet marked reported, is not told a second time. One a restart cut
+  // before that told nobody (lane E2-EVP2: the boot only closes the turn): it runs again, once. A report whose note is there
   // twice counts as told, so a report turn that brings the device down is not tried for ever.
-  bool holdsReport(const std::string& tag) const {
-    return !tag.empty() && noteInRam(nimbus::orch::tx::NoteClass::Agent, 0, &tag) != 0;
-  }
-  // The newest device note of class `cls` in RAM: a notice of row `row`, or a told agent note of job `tag` (holdsReport). 0:
-  // none; 1: stored on the card; -1: held in RAM (the card refused it). One decoding loop for both (image bytes).
+  static constexpr int kCutNote = 2;
+  // The newest device note of class `cls` in RAM: a notice of row `row`, or a told report of job `tag`. 0: none; 1: stored on
+  // the card; -1: held in RAM (the card refused it); kCutNote: a report that was not told. One decoding loop (image bytes).
   int noteInRam(nimbus::orch::tx::NoteClass cls, uint64_t row, const std::string* tag) const {
     namespace tx = nimbus::orch::tx;
     tx::ArenaEntry e;
@@ -1067,14 +1085,18 @@ class ChatBinding {
       if (!arena_->header(i, e).ok() || !(e.kind == tx::ItemKind::DeviceNote || (tag && mayEndTurn(e.kind))) || !arena_->get(i, it).ok())
         continue;
       if (endsTurn(it)) ended = e.turn;
-      if (e.kind != tx::ItemKind::DeviceNote || !noteIs(it, cls, row, tag)) continue;
+      if (!noteIs(it, cls, row, tag)) continue;
       if (!tag || cut || e.turn == ended) return (e.flags & tx::kItemNotStored) ? -1 : 1;
       cut = true;
     }
-    return 0;
+    return cut ? kCutNote : 0;
   }
   static bool noteIs(const nimbus::orch::tx::Item& it, nimbus::orch::tx::NoteClass cls, uint64_t row, const std::string* tag) {
-    return it.note == cls && (tag ? reportTagOf(it.x) == *tag : it.m == row);
+    if (it.kind != nimbus::orch::tx::ItemKind::DeviceNote || it.note != cls) return false;
+    if (!tag) return it.m == row;
+    for (size_t at = 0; at < it.x.size(); at = sectionEnd(it.x, at) + 1)
+      if (reportTagOf(it.x, at) == *tag) return true;
+    return false;
   }
   static bool mayEndTurn(nimbus::orch::tx::ItemKind k) {
     using K = nimbus::orch::tx::ItemKind;

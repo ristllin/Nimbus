@@ -1,0 +1,6 @@
+{"k":"u","q":1,"turn":1,"t":1794920521,"x":"When do the bins go out?","ch":"tg","z":"8d8f5194"}
+{"k":"t","q":2,"turn":1,"t":1794920521,"tr":"owner","hd":"api.anthropic.com/claude-haiku-5-5","pf":"full","z":"a08931cc"}
+{"k":"a","q":3,"turn":1,"t":1794920521,"x":"The bins go out on Tuesday.","rd":1,"z":"a1c64d66"}
+{"k":"c","q":4,"turn":1,"t":1794920521,"id":"toolu_s000c00","n":"agent_list","args":"{}","rd":1,"z":"68dfc53d"}
+{"k":"r","q":5,"turn":1,"t":1794920521,"id":"toolu_s000c00","n":"agent_list","x":"no jobs","b":7,"l":1,"st":"[stub agent_list r5 7B 1L 13:02] (removed from this history after you read it in full and replied)","z":"4c5c082e"}
+{"k":"a","q":6,"turn":1,"t":1794920521,"rd":2,"fin":true,"z":"06dabebe"}

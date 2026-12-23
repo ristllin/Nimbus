@@ -227,20 +227,42 @@ class BootResume {
     return Status::success();
   }
 
+  static bool blank(const std::string& s) { return s.find_first_not_of(" \t\r\n") == std::string::npos; }
+  // The whole text of the a item in item_ (a long one's is in the bulk file: RB-H81).
+  bool wholeText(std::string& text) {
+    text = item_.x;
+    return item_.handle.empty() || d_.log->readBulk(item_.handle, 0, tx::kBulkMaxBytes, text).ok();
+  }
+  // What the turn was sending when its final answer is blank: the words written beside its calls, in their order (the engine's
+  // keepInterim).
+  std::string besideCalls(uint32_t turn) {
+    std::string all, text;
+    for (size_t i = 0; i < d_.arena->count(); ++i) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok() || e.turn != turn || e.kind != tx::ItemKind::Assistant) continue;
+      if (!d_.arena->get(i, item_).ok() || !wholeText(text) || blank(text)) continue;
+      if (!all.empty()) all += "\n\n";
+      all += text;
+    }
+    return all;
+  }
+
   __attribute__((noinline)) Status sendStored(const intents::OpenTurn& open, std::string& sentText) {   // off run's frame
-    if (!readAt(open.answerQ)) return Status::fail(Err::NotFound, "plain::resume.answer");
-    std::string text = item_.x;   // a long reply: its whole text from the bulk file (RB-H81)
-    if (!item_.handle.empty() && !d_.log->readBulk(item_.handle, 0, tx::kBulkMaxBytes, text).ok())
-      return Status::fail(Err::NotFound, "plain::resume.answer");
+    std::string text;
+    if (!readAt(open.answerQ) || !wholeText(text)) return Status::fail(Err::NotFound, "plain::resume.answer");
+    if (blank(text)) text = besideCalls(open.turn);
     DeliverInput in;
     in.turn = &ctx_;
     in.text = &text;
     DeliverOutcome out;
     // notice-route: the model's own final answer, already in the transcript as its a item at open.answerQ
     const Status sent = d_.deliver(in, out);
+    // Nothing to send: the turn is closed. Lane E2-EVP2 (S3 of its review): it was taken for a refused send, at every boot, and the
+    // chat never started again.
+    if (!out.sent && sent.ok()) return close(kCauseClosed, false);
     if (!out.sent) {   // nothing reached the owner: the attempt is given back, a later boot sends it
       (void)count(open.turn, made_);
-      return sent.ok() ? Status::fail(Err::Io, "plain::resume.send") : sent;
+      return sent;
     }
     sentText = text;
     item_ = tx::Item{};
