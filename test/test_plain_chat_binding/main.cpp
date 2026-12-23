@@ -8500,6 +8500,7 @@ static void test_ntc1_r8_an_instruction_in_a_download_name_never_changes_a_note_
 #include "account_lines_tests.h"
 #include "account_tools_tests.h"   // lane E2-SML2
 }  // namespace ntc1
+#include "unanswered_tests.h"   // lane E2-UNA1
 
 static void runNoticeTests() {
   RUN_TEST(ntc1::test_pho2_the_bindings_own_input_and_outcome_start_empty_each_turn);
@@ -8681,6 +8682,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids);
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low);
   RUN_TEST(test_e2z72_the_files_search_and_the_import_tick_between_reads);
+  una1::run();
   runPrc1Tests();
   runTruthLineTests();
   runCardRestartAndNoticeTests();   // E2-Z27 to E2-Z63, E2-NTC1 (main stays under the length gate)

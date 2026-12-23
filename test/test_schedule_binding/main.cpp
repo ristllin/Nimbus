@@ -33,6 +33,7 @@
 #include "nimbus/orch/tx/card_files.h"
 #include "nimbus/orch/tx/old_engine.h"   // dayRowOf, rowIdString
 #include "nimbus/orch/unattended_policy.h"
+#include "nimbus/orch/usage_ledger.h"   // priceTurnMicro (E2-UNA1)
 
 namespace plain = agent::plain;
 namespace sp = harness_test::scripted;
@@ -509,6 +510,49 @@ void test_a_limit_crossed_in_a_fire_stops_it_and_the_owner_reads_which_and_why()
   const size_t fired = src.find("d.fired = [provider, sub]"), end = src.find("\n    };", fired);
   TEST_ASSERT_TRUE(fired != std::string::npos);
   TEST_ASSERT_TRUE(src.find("(void)notice::toOwner(String(rep.ownerLine.c_str()), telegram::ownerChat);", fired) < end);
+}
+
+// Lane E2-UNA1: a routine on a link that loses requests, against the owner's daily cap. Two lost tries and the answer cross it:
+// the fire stops before its next request and the owner reads why. A link that is dead all day files each run, until the cap
+// holds the next one back.
+void test_a_routine_on_a_dead_link_reaches_the_daily_cap() {
+  const auto priced = [](const Device& dev) {
+    orch::TurnSpend s;
+    for (const Device::Billed& b : dev.billed) s.add(b.provider.c_str(), b.model.c_str(), b.use);
+    return orch::UsageLedger().priceTurnMicro(s);
+  };
+  const auto lost = [] { return sp::transportCut(4000, "no response"); };
+  uint64_t cap = 0;
+  for (const bool bad : {false, true}) {
+    Device dev;
+    dev.wakeTools();
+    dev.moreDeps = [&](plain::ChatBindingDeps& d) {
+      d.paidHeld = [&](const std::string&) { return cap && priced(dev) >= cap ? orch::dayStopLine() : std::string(); };
+    };
+    dev.boot();
+    const std::string id = idIn(call(dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"Three files"})"));
+    if (bad) dev.model.push(lost()), dev.model.push(lost());
+    dev.model.push(sp::call("read_file", R"({"path":"notes/a.md"})"));
+    dev.model.push(sp::say("Read."));
+    TEST_ASSERT_TRUE(dev.fire(id).ok);
+    if (!bad) {   // the same run on a good link: the cap is a little above what all of it costs
+      TEST_ASSERT_EQUAL_STRING("", dev.ownerLine.c_str());
+      cap = priced(dev) + 1;
+      continue;
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(3, dev.model.requests().size(), "the cap was passed and nobody counted it");
+    TEST_ASSERT_TRUE_MESSAGE(dev.ownerLine.rfind("The routine \"Three files\" stopped partway: today's spending cap", 0) == 0, dev.ownerLine.c_str());
+    TEST_ASSERT_TRUE(dev.filed.n);
+  }
+  Device dead;
+  dead.wakeTools();
+  dead.boot();
+  const std::string id = idIn(call(dead.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"Three files"})"));
+  dead.model.respondWith([&](const sp::Recorded&, size_t) { return lost(); });
+  int fires = 0;
+  for (; priced(dead) < 200000 && fires < 200; ++fires) (void)dead.fire(id);
+  TEST_ASSERT_TRUE_MESSAGE(fires < 200, "a routine can lose requests all day and never reach the cap");
+  TEST_ASSERT_TRUE_MESSAGE(has(dead.model.last().body, "\"cache_control\""), "a routine's request marks no cache");
 }
 
 // N12: what a cut run leaves on its record: skipped, not worked, in the list the assistant reads, with its tokens and no
@@ -1371,6 +1415,7 @@ int main(int, char**) {
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
   RUN_TEST(test_counter_a_routine_fire_makes_one_request_on_the_small_model);
   RUN_TEST(test_a_fires_requests_count_as_they_are_billed);
+  RUN_TEST(test_a_routine_on_a_dead_link_reaches_the_daily_cap);
   marked::run();
   RUN_TEST(test_a_limit_crossed_in_a_fire_stops_it_and_the_owner_reads_which_and_why);
   RUN_TEST(test_a_run_a_limit_cut_is_kept_as_skipped);

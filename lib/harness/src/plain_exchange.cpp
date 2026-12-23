@@ -13,10 +13,12 @@
 #include "nimbus/harness/output_caps.h"
 #include "nimbus/harness/platform.h"
 #include "nimbus/harness/plain/deliver.h"   // person_words: the person's lines (E2-COPYA)
+#include "nimbus/harness/plain/guards.h"   // kGuardOutputTokens (E2-UNA1)
 #include "nimbus/harness/plain/route.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/providers.h"   // kRoutedDeadlineHeader, kRoutedDeadlineSlackMs
 #include "nimbus/harness/router_refusal.h"   // the router's refusal ladder (E2-Z6 G30)
+#include "nimbus/orch/spend_guard.h"         // sentWithoutAnswer, sentRequestEstimate (E2-UNA1)
 #include "providers/wire.h"                 // lastExchange: a hung read against a body cut short (E2-Z6 G34)
 #include "nimbus/orch/billing_refusal.h"
 #include "nimbus/orch/head_loop.h"   // classifyHttpStatus: engine 1's switch rule (E2-P-FO)
@@ -126,7 +128,8 @@ uint32_t minU(uint32_t a, uint32_t b) { return a < b ? a : b; }
 // The state of one exchange: its requests, waits and retries.
 class Exchange {
  public:
-  Exchange(const ExchangeDeps& d, const ExchangeRequest& r, ExchangeResult& o) : deps_(d), req_(r), out_(o) {}
+  Exchange(const ExchangeDeps& d, const ExchangeRequest& r, ExchangeResult& o)
+      : deps_(d), req_(r), out_(o), last_(r.last ? *r.last : ownLast_) {}
 
   Status run() {
     out_ = ExchangeResult{};
@@ -353,6 +356,74 @@ class Exchange {
     // Lane E2-M1: the device's own memory failed the request (the transport's heap reading, never its text): sent
     // again or to another provider it fails the same way. After read(): an unreadable answer is Malformed only there.
     localMemory_ = memoryFailed(answered, resp);
+    countIfLost(answered, err);
+  }
+
+  // ---- lane E2-UNA1: what a request that went out and got no whole answer cost ------------------------------------
+  // The provider may well have run and billed it (CUM-776), so it counts like an answered one, wherever a turn's usage
+  // goes. On the high side, by the conversation's last request: its tokens are known, what it read and wrote stands in the
+  // cache for its lifetime and is billed as read again, and what came since is one token per two characters, 3,000 a photo.
+  // With no such request (the first after a restart, another model, a body a compaction made smaller): the whole body at that
+  // rate, nothing cached, as the earlier engine counts it. A lost request that was run wrote its cache as well, where it marks
+  // one or the last answer showed one: it is the last request from then on, so what it brought is new once, and a link that
+  // stays bad counts the conversation whole once.
+  void countIfLost(bool answered, const std::string& err) {   // Malformed: a 2xx cut short, or one nobody can read
+    if (answered ? verdict_.err == ExchangeErr::Malformed : orch::sentWithoutAnswer(0, err)) countLost();
+  }
+  // This request is the conversation's last now: true when the one before it went to the same model by the same way.
+  bool nextOnThisHead() {
+    uint32_t h = 2166136261u + routed_ + ((uint32_t)route_.slot << 1) + ((uint32_t)route_.hasSlot << 8);
+    for (const char c : model_) h = (h ^ (unsigned char)c) * 16777619u;
+    const bool same = last_.head == h;
+    last_.head = h;
+    return same;
+  }
+  void lastIs(uint32_t whole, uint32_t cached, uint32_t output, bool writes) {
+    last_.textBytes = (uint32_t)http_.body.size();
+    last_.photos = (uint32_t)http_.splices.size();
+    last_.whole = whole;
+    last_.cached = cached;
+    last_.output = output;
+    last_.writes = writes;
+    last_.atMs = now();
+  }
+  static uint32_t tokensOf(uint32_t text, uint32_t photos) {   // a photo is 1,600 tokens at the most (tx/rules.h)
+    return (text + photos * orch::tx::kPhotoCapBytes + orch::kEstimateCharsPerToken - 1) / orch::kEstimateCharsPerToken;
+  }
+  void countLost() {
+    LastRequest& l = last_;
+    const uint32_t text = (uint32_t)http_.body.size(), photos = (uint32_t)http_.splices.size();
+    if (!nextOnThisHead() || text < l.textBytes - l.textBytes / 8) lastIs(tokensOf(text, photos), 0, 0, false);
+    const uint32_t read = now() - l.atMs < cacheLifeS(*in_.head, *in_.turn, in_.longCache) * 1000u ? l.cached : 0;
+    const uint32_t whole = l.whole + tokensOf(text > l.textBytes ? text - l.textBytes : 0, photos > l.photos ? photos - l.photos : 0);
+    const uint32_t rest = whole - read;
+    usage_.cacheReadTokens += read;
+    if (l.writes) {
+      usage_.cacheWriteTokens += rest;
+      if (in_.longCache) usage_.cacheWrite1hTokens += rest;
+    } else {
+      usage_.promptTokens += rest;
+    }
+    // A hang is no long answer: the output cap lets the slowest model end inside the wait.
+    usage_.completionTokens += std::max(kGuardOutputTokens, l.output);
+    ++usage_.responses;
+    // Only a conversation's own request marks its cache: a summary's or the park's check does not (they keep no `last`).
+    const orch::caps::CacheStyle c = route_.caps.row.cacheStyle;
+    if (req_.last && (l.cached || c == orch::caps::CacheStyle::Explicit4 || c == orch::caps::CacheStyle::OpenaiBreakpoints))
+      lastIs(whole, whole, l.output, l.writes);
+    hlog::logf("plain: sent, no whole answer: counted at an estimate");   // the figures: the engine's usage line
+  }
+  // An answer that names no usage: both ways at about 3.5 B a token (ruling 79 item 1), the photos' bytes with them.
+  void noUsage(orch::TokenUsage& u, size_t answerBytes) {
+    u.promptTokens = out_.requestBytes / 7 * 2;
+    u.completionTokens = (uint32_t)answerBytes / 7 * 2;
+    u.responses = 1;
+    out_.usageMissing = true;
+  }
+  void noteAnswered(const orch::TokenUsage& u) {
+    if (!u.maxRequestIn) return;
+    const bool wrote = nextOnThisHead() && last_.writes;   // (none in this answer: nothing was new)
+    lastIs(u.maxRequestIn, minU(u.cacheReadTokens + u.cacheWriteTokens, u.maxRequestIn), u.completionTokens, wrote || u.cacheWriteTokens);
   }
 
   // E2-PHO1: the request carries a photo (inline or by its file id): only then is the photo rung asked.
@@ -419,6 +490,8 @@ class Exchange {
       parseNoMemory_ = ps.where == kParseNoMemory;   // E2-M1 round 3: the parse's own memory, by pointer
       return;
     }
+    if (step.usage.empty() && !step.usage.maxRequestIn) noUsage(step.usage, resp.body.size());   // E2-UNA1
+    noteAnswered(step.usage);
     usage_ += step.usage;
     const bool cut = step.stop == StopReason::MaxTokens, full = step.stop == StopReason::Context;
     if (cut || full || step.stop == StopReason::Refusal)
@@ -609,6 +682,8 @@ class Exchange {
   const ExchangeDeps& deps_;
   const ExchangeRequest& req_;
   ExchangeResult& out_;
+  LastRequest ownLast_;   // E2-UNA1: with none of the caller's
+  LastRequest& last_;
   RenderInput base_, in_;   // the caller's input (endpoint copied) and the pre-flighted one of the render
   HeadEndpoint head_;
   Route route_;
