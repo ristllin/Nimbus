@@ -324,18 +324,20 @@ routines in both states.
 
 A connector that runs at the AI provider is used by the provider itself, so no rule at the call sees it: what the
 request carries is the only gate (`ChatBinding::connectorRide` on engine 2, one rule for the device and the hosted
-twin). A wake-up or a reminder in the chat carries the owner's connectors only with the same switch on, and never when
-its text was written after outside content; without them it carries nothing the provider runs, its own tools included.
-For a routine whose text was written after outside content the switch counts as off as well: no connectors, no web
-search and no sub-agents. What a routine read on an earlier run takes nothing from it. A
-sub-agent's report carries the provider's own tools and never a connector. The switch opens nothing else to a wake-up or
-a reminder: a web search or a sub-agent of theirs is still refused.
+twin). A routine carries the owner's connectors with the switch on. A wake-up or a reminder in the chat carries what the
+owner's own message there does, whatever the switch says; a web search of the device's or a sub-agent of theirs is
+refused in both states. A sub-agent's report carries the provider's own tools and never a connector. An entry that was
+set for another person's chat (a member, a group, a second admin) after outside content is marked, and the mark closes
+both ways: its wake-up or reminder carries nothing the provider runs, and for a routine the switch counts as off (no
+connectors, no web search, no sub-agents). An entry for the owner's own chats is never marked, also when its text was
+written after outside content: his next message there would have the same connectors with the same text in view. What a
+routine read on an earlier run takes nothing from it.
 
 | Class | Read | Write files | Memory | Scratchpad | Send (own chat) | Spend | Schedule | Light, sound, speech | Settings |
 |---|---|---|---|---|---|---|---|---|---|
 | Routine (owner's) | yes | listed paths only (none on v5.2.0) | no | no | no | only with his switch | follow-up wakeup | no | no |
-| Reminder (owner's /remind) | yes | no | no | no | no | no; his connectors at the provider with his switch | no | yes | no |
-| Wakeup (assistant's, often at the owner's word) | yes | no | no | no | no | no; his connectors at the provider with his switch | next hop, at most 3 | yes | no |
+| Reminder (owner's /remind) | yes | no | no | no | no | no; his connectors at the provider as in his own message | no | yes | no |
+| Wakeup (assistant's, often at the owner's word) | yes | no | no | no | no | no; his connectors at the provider as in his own message | next hop, at most 3 | yes | no |
 | Self-wakeup (held note) | one short request, no tools | | | | | | | | |
 | Sub-agent report | yes | no | no | yes | a named artifact (the earlier engine; engine 2: nothing) | next wave, run caps | no | no | no |
 | Update notice | no model call: a fixed string | | | | | | | | |

@@ -468,7 +468,6 @@ struct ChatMessage {
   // Lane E2-SML3: a wake-up's or reminder's text written after outside content was read (schedule::ChatFire::outside): it is
   // the turn's task as ever, and the turn runs under the rails from its start.
   bool outside = false;
-  bool connectors = false;   // lane E2-CCH2: a wake-up or a reminder, and the owner's routine switch is on (connectorRide)
   bool closed = false;       // lane E2-CCH2: the turn runs under a class of the unattended policy: its note says what is closed
 };
 
@@ -815,12 +814,13 @@ class ChatBinding {
   }
   // Lane E2-CCH2: what the provider runs itself in this turn (its own tools, the owner's connectors there). No access rule of
   // the device sees such a call, so it is decided here, for both hosts, by what the request carries: a person's message as
-  // ever; a report the provider's own tools only; a wake-up or a reminder what his routines get (runRoutine): everything
-  // with his routine switch on, nothing without it, and nothing when its text was written after outside content.
+  // ever, and a wake-up or a reminder in his chat the same, except one whose entry was set for another person's chat after
+  // outside content (ChatMessage::outside), which carries nothing; a report the provider's own tools only. The owner's
+  // routine switch is asked for a routine's own run alone (runRoutine).
   static nimbus::orch::ConnectorGrant connectorRide(const ChatMessage& msg) {
     using nimbus::orch::ConnectorGrant;
     if (msg.trigger == Trigger::AgentResult) return ConnectorGrant::BuiltinsOnly;
-    const bool rides = personTrigger(msg.trigger) || (msg.connectors && !msg.outside);
+    const bool rides = personTrigger(msg.trigger) || (msg.trigger == Trigger::Routine && !msg.outside);
     return rides ? nimbus::orch::currentConnectorGrant() : ConnectorGrant::None;
   }
   // The binding's own outcome, empty, for the next turn (E2-PHO2). It and the input live in the binding, which is on the

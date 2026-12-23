@@ -55,10 +55,11 @@ in firmware ([Security](#security)).
 | **Anthropic** | - (the head turn is a single forced tool; MCP cannot run mid-turn) | ✅ remote MCP by URL (`mcp_servers`); a pasted token or a completed Sign in is forwarded as the server's authorization token |
 | **Mistral** | ✅ Studio built-ins + Studio-named connectors - **single-shot turns**; ✗ when the Orchestrator's model is in the mistral-large-4 family (it refuses Mistral's built-in connectors, so those runs move to a sub-agent) | ✅ sub-agents run over the Conversations API; built-ins *and* Studio connectors attach to the spawn dispatch (server-side) |
 
-**When nobody writes** (the new engine): connectors that run at the provider are
-part of a routine, and of a wake-up or a reminder in your chat, only after
-`/loop grants on`, and never when its text was written after outside content (a
-forwarded message, a web page). A sub-agent's report never carries them.
+**When nobody writes** (the new engine): a routine has the connectors that run at
+the provider only after `/loop grants on`. A wake-up or a reminder in your own
+chat has the ones your own message there has, whatever that switch says. Two
+turns never have them: a sub-agent's report, and an entry that was set for
+another person's chat after outside content (a forwarded message, a web page).
 
 Two consequences:
 

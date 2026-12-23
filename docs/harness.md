@@ -1926,11 +1926,11 @@ caused the turn:
   or edited, an open question that was asked, a changed setting (voice, time
   zone, a connector), a tool that opens or closes.
 - **A connector that the provider itself runs** (mail or a calendar on a Claude or an OpenAI head: `mcp_toolset`, `mcp`)
-  is left out of a report's turn, because the provider would use it without asking the device. So it is, with the
-  provider's own tools, in a wake-up or a reminder in the chat, unless the owner's routine switch (`/loop grants on`) is
-  on and the text was not written after outside content (`ChatBinding::connectorRide`). The tools of such a turn are then
-  other ones. So an owner with such a connector on his head still pays for the whole conversation at every report, and
-  with the switch off at every wake-up in the chat too; only his next message can read what his last one stored.
+  is left out of a report's turn, because the provider would use it without asking the device. The tools of such a turn
+  are then other ones, so an owner with such a connector on his head still pays for the whole conversation at every
+  report; only his next message can read what his last one stored. A wake-up or a reminder in the chat carries it as his
+  own message there does, whatever his routine switch says, except one whose entry was set for another person's chat
+  after outside content: that one carries nothing the provider runs (`ChatBinding::connectorRide`).
 
 A binding registers each always-on tool with the declared bytes,
 `reg.add(d->name, d->description, handler, plain::declSchema(*d, shortHost))` with

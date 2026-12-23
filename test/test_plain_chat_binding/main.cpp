@@ -869,27 +869,23 @@ static void test_a_routine_carries_the_owners_connectors_only_with_his_switch_on
 }
 
 // Lane E2-CCH2: the provider runs the owner's connectors itself, where no access rule of the device sees the call, so the
-// request is the only gate. A wake-up or a reminder in the chat follows his routines' switch, and never carries them when
-// its text was written after outside content; a sub-agent's report carries the provider's built-ins only. With the switch
-// off nothing of the provider's rides, as in his routines; with it on the request starts as his own message's does.
+// request is the only gate. A wake-up or a reminder in the chat carries what his own message would; one whose entry was set
+// for another person's chat after outside content carries nothing; a sub-agent's report the provider's built-ins only.
 namespace {
 struct RideCase {
   const char* what;
   plain::Trigger trigger;
-  bool allowed, marked;
+  bool marked;
   enum { Nothing, BuiltIns, Everything } rides;
 };
-const RideCase kRides[] = {{"wake-up, switch off", plain::Trigger::Routine, false, false, RideCase::Nothing},
-                           {"wake-up, switch on", plain::Trigger::Routine, true, false, RideCase::Everything},
-                           {"wake-up, switch on, after outside content", plain::Trigger::Routine, true, true, RideCase::Nothing},
-                           {"report", plain::Trigger::AgentResult, false, false, RideCase::BuiltIns},
-                           {"report, switch on", plain::Trigger::AgentResult, true, false, RideCase::BuiltIns},
-                           {"device notice, switch off", plain::Trigger::Notice, false, false, RideCase::Nothing}};
+const RideCase kRides[] = {{"wake-up", plain::Trigger::Routine, false, RideCase::Everything},
+                           {"wake-up, marked", plain::Trigger::Routine, true, RideCase::Nothing},
+                           {"report", plain::Trigger::AgentResult, false, RideCase::BuiltIns},
+                           {"device notice", plain::Trigger::Notice, false, RideCase::Nothing}};
 // One turn of the chat as `k`; its first request.
 sp::Recorded ridesOn(Device& dev, const RideCase& k) {
   plain::ChatMessage m;
   m.trigger = k.trigger;
-  m.connectors = k.allowed;
   m.outside = k.marked;
   m.text = "[device] look into the mail";
   const size_t at = dev.model.requests().size();
@@ -899,7 +895,7 @@ sp::Recorded ridesOn(Device& dev, const RideCase& k) {
 }
 bool remote(const std::string& body) { return has(body, "mcp") || has(body, "gmail") || has(body, "docs.example"); }
 }  // namespace
-static void test_cch2_a_wakeup_in_the_chat_follows_the_routine_switch() {
+static void test_cch2_a_wakeup_in_the_chat_carries_what_his_message_does() {
   for (const auto& h : {std::make_pair("anthropic", "claude-haiku-5-5"), std::make_pair("openai", "gpt-5.6-luna")}) {
     const std::string p = h.first;
     Device dev;
@@ -921,8 +917,8 @@ static void test_cch2_a_wakeup_in_the_chat_follows_the_routine_switch() {
     }
   }
 }
-// A wake-up that a restart cut is closed, never resumed: no request leaves at the next start, with the switch on or off.
-// The entry fires again from the schedule, by the switch and the mark as they are then.
+// A wake-up that a restart cut is closed, never resumed: no request leaves at the next start. The entry fires again from
+// the schedule, by its mark as it is then.
 static void test_cch2_a_wakeup_a_restart_cut_sends_nothing_at_the_next_start() {
   Device dev;
   dev.connectors = ownerConnectors;
@@ -933,7 +929,7 @@ static void test_cch2_a_wakeup_a_restart_cut_sends_nothing_at_the_next_start() {
   dev.model.cutAt = (long)dev.model.requests().size();
   bool cut = false;
   try {
-    (void)ridesOn(dev, kRides[1]);
+    (void)ridesOn(dev, kRides[0]);
   } catch (const Cut&) {
     cut = true;
   }
@@ -945,9 +941,8 @@ static void test_cch2_a_wakeup_a_restart_cut_sends_nothing_at_the_next_start() {
   TEST_ASSERT_TRUE(dev.boot().ok());
   TEST_ASSERT_EQUAL_MESSAGE(asked, dev.model.requests().size(), "nothing leaves at the start");
   TEST_ASSERT_EQUAL_INT((int)nimbus::orch::intents::BootAction::Close, (int)dev.binding->lastResume().action);
-  TEST_ASSERT_TRUE(remote(ridesOn(dev, kRides[1]).body));
-  TEST_ASSERT_FALSE(remote(ridesOn(dev, kRides[2]).body));
-  TEST_ASSERT_FALSE(remote(ridesOn(dev, kRides[0]).body));
+  TEST_ASSERT_TRUE(remote(ridesOn(dev, kRides[0]).body));
+  TEST_ASSERT_FALSE(remote(ridesOn(dev, kRides[1]).body));
 }
 
 static void test_the_arena_and_the_cost_follow_the_head() {
@@ -8704,7 +8699,7 @@ static void runCutTurnTests() {
 
 // Lane E2-CCH2 (a list of its own: main stays within its length).
 static void runCch2() {
-  RUN_TEST(test_cch2_a_wakeup_in_the_chat_follows_the_routine_switch);
+  RUN_TEST(test_cch2_a_wakeup_in_the_chat_carries_what_his_message_does);
   RUN_TEST(test_cch2_a_wakeup_a_restart_cut_sends_nothing_at_the_next_start);
   RUN_TEST(test_cch2_a_fire_of_its_own_keeps_its_own_list);
 }

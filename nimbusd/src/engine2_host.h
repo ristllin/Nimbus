@@ -794,7 +794,7 @@ class Engine2Host {
     fireFacts_ = nimbus::orch::UnattendedFacts{};
     fireFacts_.cls = f.cls;
     fireFacts_.hops = f.hops;
-    msg.connectors = fireFacts_.routineGrants = o_.loops && o_.loops->routineGrants();   // lane E2-CCH2: connectorRide
+    fireFacts_.routineGrants = o_.loops && o_.loops->routineGrants();
     msg.closed = true;   // a report turn has no class here: files, notes and sending stay open to it (docs/security.md)
     inChatFire_ = true;
     routineSpawnOrigin(f.cls == nimbus::orch::TurnClass::Wakeup && fireFacts_.routineGrants);

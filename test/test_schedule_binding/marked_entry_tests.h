@@ -367,8 +367,8 @@ void withConnectors(Device& dev, bool grants) {
   };
   dev.boot();
 }
-// Lane E2-CCH2: a routine written after outside content never gets the owner's connectors, whatever his switch says: for it the
-// switch counts as off, so no sub-agent of it carries them either. A routine of his own words gets them.
+// Lane E2-CCH2: a marked routine (set for another person's chat after outside content) never gets the owner's connectors: for
+// it the switch counts as off, so no sub-agent of it carries them either. One without the mark gets them with the switch on.
 void test_a_marked_routine_never_gets_the_owners_connectors() {
   for (const bool marked : {true, false})
     for (const bool grants : {true, false}) {

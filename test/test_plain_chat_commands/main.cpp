@@ -371,10 +371,10 @@ static void test_e2copyb_routine_and_ota_test_are_aliases() {
 // keeps engine 1's line. The web page's "Erase memory" says nothing was erased (engine 2 keeps no assistant
 // memory), never "Saved".
 static void test_the_grants_and_erase_memory_lines_are_true_on_engine_2() {
-  TEST_ASSERT_EQUAL_STRING("Done. Routines and wake-ups can now use your connected services (for example your calendar or email) "
+  TEST_ASSERT_EQUAL_STRING("Done. Routines can now use your connected services (for example your calendar or email) "
                            "without asking each time.",
                            agent::plain::routineGrantsLine(true));
-  TEST_ASSERT_EQUAL_STRING("Done. Routines and wake-ups now just send you messages and won't use your connected services.",
+  TEST_ASSERT_EQUAL_STRING("Done. Routines now just send you messages and won't use your connected services.",
                            agent::plain::routineGrantsLine(false));
   const std::string mem = agent::plain::kNoAssistantMemoryLine;
   TEST_ASSERT_TRUE(mem.find("Nothing to erase here.") == 0 && mem.find("/prefs") != std::string::npos);

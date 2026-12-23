@@ -227,8 +227,8 @@ plain::RoutineFire routineFire(const LoopRecord& l, const Extra* e, const std::v
   }
   f.fireAt = fireAt;
   f.last = last;
-  // Lane E2-CCH2: written after outside content: the owner's switch counts as off for it, so neither the run nor a sub-agent
-  // of it carries his connectors. What it read last time (its state) takes nothing from it.
+  // Lane E2-CCH2: a marked entry (set for another person's chat after outside content): the owner's switch counts as off for
+  // it, so neither the run nor a sub-agent of it carries his connectors. What it read last time takes nothing from it.
   f.grants = grants && !(e && e->outside);
   return f;
 }

@@ -82,8 +82,8 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
   conversation, and answers there). A routine the assistant creates waits for the owner's approval.
 - A routine reads, sets its follow-up and replies. It sees none of the chat. With `/loop grants on`
   (off by default) it may also search the web, start sub-agents and use the owner's connectors at the
-  AI provider. The same switch lets a wake-up or a reminder use those connectors. It counts for none
-  of them whose text was written after outside content.
+  AI provider. A wake-up or a reminder in his own chat has the connectors his own message has there.
+  An entry set for another person's chat after outside content has none.
 - `agent_start` takes a `name`, a `task`, up to 4 `files`, and optionally a `model` or a
   `connector`. The brief carries the task and the files, never the conversation. Each report
   arrives as its own turn. A run started from report turns may start at most 2 further waves,
@@ -108,7 +108,7 @@ Every command except `/help` is owner-only and runs before any model call.
 | `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
 | `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
 | `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). |
-| `/loop grants on\|off` | Lets routines start sub-agents and use your connectors, and wake-ups and reminders the connectors, or not. |
+| `/loop grants on\|off` | Lets routines start sub-agents and use your connectors, or not. |
 | `/compact` | Summarizes this conversation now. |
 | `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. |
 | `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. |

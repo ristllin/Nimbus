@@ -15,9 +15,10 @@
 //   (k) E2-Z5 G07, hosted half: a wake-up's turn in its chat runs on that chat's binding, thinks as the chat, and its
 //       class's policy row refuses a write;
 //   (l) addendum a: an engine-2 instance serves engine 2's docs pack;
-//   (n) lane E2-CCH2: a wake-up or a reminder in the chat carries the owner's connectors at the provider by his routine
-//       switch, never after outside content; a report carries none;
-//   (o) lane E2-CCH2: nor does a routine that is marked as written after outside content.
+//   (n) lane E2-CCH2: a wake-up or a reminder in the chat carries the owner's connectors at the provider as his own message
+//       does, whatever his routine switch says; one whose entry is marked (set for another person's chat after outside
+//       content) and a report carry none;
+//   (o) lane E2-CCH2: nor does a routine whose entry is marked.
 #include <string>
 #include <vector>
 
@@ -484,10 +485,10 @@ std::vector<nimbus::orch::ConnectorInfo> docsConnector() {   // a tool server th
   ci.enabled = true;
   return {ci};
 }
-// Lane E2-CCH2: what the provider runs itself in a turn of the chat nobody wrote: the owner's connectors by his routine
-// switch, never after outside content; a report the provider's own tools only.
+// Lane E2-CCH2: what the provider runs itself in a turn of the chat nobody wrote: in a wake-up or a reminder what the
+// owner's own message has, the switch of his routines on or off; none in a marked one; a report the provider's own tools.
 void caseWakeupConnectors(ndtest::Ctx& c) {
-  std::printf("  (n) E2-CCH2: a wake-up's connectors follow the routine switch\n");
+  std::printf("  (n) E2-CCH2: a wake-up has the connectors of his own message\n");
   const std::string dir = ndtest::scratchDir("e2z9ride");
   Host h(dir);
   nimbusd::HostedLoops loops;
@@ -508,20 +509,28 @@ void caseWakeupConnectors(ndtest::Ctx& c) {
     return last();
   };
   using nimbus::orch::TurnClass;
-  c.ok(!fires(false, TurnClass::Wakeup) && !fires(false, TurnClass::Reminder), "switch off: a wake-up and a reminder carry none");
-  loops.setRoutineGrants(true);
-  c.ok(fires(false, TurnClass::Wakeup) && fires(false, TurnClass::Reminder), "switch on: both carry the owner's connectors");
-  c.ok(!fires(true, TurnClass::Wakeup) && !fires(true, TurnClass::Reminder), "...and none when the text was written after outside content");
-  h.model.push(sp::say("The report is in."));
-  c.ok(h.host->reportTurn("owner", "[agent report] plan id=t1").ok() && !last(), "a report carries none, whatever the switch");
   h.model.push(sp::say("Hello."));
   (void)h.host->say("owner", "hello", "web");
-  c.ok(last(), "his next message has them");
+  const std::string his = aheadOfMessages(h.model.last().body);
+  c.ok(last(), "his own message has them");
+  for (const bool on : {false, true}) {
+    const std::string at = on ? "switch on: " : "switch off: ";
+    loops.setRoutineGrants(on);
+    for (const TurnClass cls : {TurnClass::Wakeup, TurnClass::Reminder}) {
+      const std::string what = at + (cls == TurnClass::Wakeup ? "a wake-up" : "a reminder");
+      c.ok(fires(false, cls), what + " has them too");
+      c.ok(aheadOfMessages(h.model.last().body) == his, what + " sends what his message sent ahead of the conversation");
+      c.ok(!fires(true, cls), what + " of a marked entry has none");
+    }
+    h.model.push(sp::say("The report is in."));
+    c.ok(h.host->reportTurn("owner", "[agent report] plan id=t1").ok() && !last(), at + "a report has none");
+  }
   h.host.reset();
   ndtest::rmTree(dir);
 }
 
-// Lane E2-CCH2: a routine written after outside content (its mark in loops2.json) never gets the owner's connectors.
+// Lane E2-CCH2: a routine whose entry is marked (loops2.json: set for another person's chat after outside content) never
+// gets the owner's connectors.
 void caseMarkedRoutine(ndtest::Ctx& c) {
   std::printf("  (o) E2-CCH2: a marked routine gets no connectors, whatever the switch\n");
   const std::string dir = ndtest::scratchDir("e2z9marked");
