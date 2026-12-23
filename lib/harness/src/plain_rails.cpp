@@ -268,11 +268,10 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   ArduinoJson::JsonDocument args;
   if (!verdictFor(*dc.turn, call, dc.effect, args, v, nullptr).ok()) return d;
   if (v == Verdict::Allow) return DispatchDecision{};
-  if (v == Verdict::Refuse) {
+  if (v == Verdict::Refuse || closedHere(deps, *dc.turn, call.name, args, d.text)) {
     if (deps.noted) deps.noted(*dc.turn, call, false);
     return d;
   }
-  if (closedHere(deps, *dc.turn, call.name, args, d.text)) return d;
   d.text = texts::tool_results::kRailNoPending;
   if (!deps.pending || !deps.pending(*dc.turn, call).ok()) {
     if (deps.noted) deps.noted(*dc.turn, call, false);
