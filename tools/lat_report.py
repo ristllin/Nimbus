@@ -96,13 +96,16 @@ def text(b: bytes) -> str:
 
 
 def tls_dials(log: str) -> dict:
-    """the dials of a console log, by (host, whole or short or failed, curve); one printed twice counts once"""
+    """the dials of a console log, by (host, whole or short or failed, curve); one printed twice counts once. A dial with no
+    host was not seen from its beginning (its setup and total mean nothing): refused, never a row of a table"""
     out, seen = {}, set()
     for line in log.splitlines():
         m = re.search(r"LAT TLS (\{.*\})\s*$", line)
         if m and m[1] not in seen:
             seen.add(m[1])
             d = json.loads(m[1])
+            if not d["host"]:
+                raise ValueError(f"a dial with no host, the profile did not see it begin: {m[1][:80]}")
             out.setdefault((d["host"], d["done"], d["curve"]), []).append(d)
     return out
 
@@ -113,7 +116,7 @@ def tls_parts(d: dict) -> list:
     sigs = [s for s in d["sigs"] if s[0] == "chain"]
     parts = [("the name", d["name"]), ("TCP", d["tcp"]), ("the client's setup", d["setup"])]
     parts += [(f"wait: {k}", v[1]) for k, v in d["steps"].items() if v[1]]
-    parts.append(("our hello", work.get("start", 0) + work.get("client hello", 0)))
+    parts.append(("our hello", work.get("client hello", 0)))
     parts.append((f"{d['certs']} certificates read", d["parse"]))
     parts += [(f"chain signature {i + 1}: {s[1]} {s[2]}", s[3]) for i, s in enumerate(sigs)]
     rest = work.get("certificate", 0) - d["parse"] - sum(s[3] for s in sigs)
@@ -124,15 +127,34 @@ def tls_parts(d: dict) -> list:
     return parts + [("other", total - sum(us for _, us in parts)), ("all of it", total)]
 
 
+def tls_columns(dials: list) -> list:
+    """(what, its milliseconds in the dials that have it), in the order of a dial: a part met late stands after its neighbour"""
+    order, by = [], {}
+    for d in dials:
+        before = None
+        for what, us in tls_parts(d):
+            if what not in by:
+                order.insert(order.index(before) + 1 if before else 0, what)
+            by.setdefault(what, []).append(us / 1000)
+            before = what
+    return [(what, by[what]) for what in order]
+
+
+def tls_row(what: str, v: list, dials: int) -> str:
+    """no wait is a wait of 0; any other part that only some dials have (another chain) says how many"""
+    some = ""
+    if what.startswith("wait: "):
+        v = v + [0] * (dials - len(v))
+    elif len(v) < dials:
+        some = f" ({len(v)} of {dials})"
+    return f"  {statistics.median(v):8.1f} ({min(v):.1f}, {max(v):.1f})  {what}{some}"
+
+
 def tls_table(log: str) -> str:
     out = []
     for (host, done, curve), dials in sorted(tls_dials(log).items()):
         out.append(f"{host}, {done}, {curve}: median of {len(dials)}, ms (smallest, largest)")
-        by = {}
-        for d in dials:
-            for what, us in tls_parts(d):
-                by.setdefault(what, []).append(us / 1000)
-        out += [f"  {statistics.median(v):8.1f} ({min(v):.1f}, {max(v):.1f})  {what}" for what, v in by.items()]
+        out += [tls_row(what, v, len(dials)) for what, v in tls_columns(dials)]
         blocks = statistics.median(d["blocks"] for d in dials)
         out.append(f"  {blocks:8.0f} blocks taken, {statistics.median(d['small'] for d in dials):.0f} of 128 B or less")
     return "\n".join(out)

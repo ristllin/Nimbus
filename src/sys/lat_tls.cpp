@@ -85,7 +85,7 @@ void finish(uint8_t how) {
 }
 
 const char* stepName(int i) {
-  static const char* const k[kSteps] = {"start", "client hello", "server hello", "certificate", "key exchange", "certificate request",
+  static const char* const k[kSteps] = {"", "client hello", "server hello", "certificate", "key exchange", "certificate request",
                                         "server done", "own certificate", "own key", "own proof", "own cipher", "own finish",
                                         "server cipher", "server finish", "flush", "wrapup", "ticket"};
   return k[i];
@@ -278,6 +278,7 @@ extern "C" {
 int __real_lwip_connect(int, const struct sockaddr*, socklen_t);
 int __real_mbedtls_ctr_drbg_seed(mbedtls_ctr_drbg_context*, int (*)(void*, unsigned char*, size_t), void*, const unsigned char*, size_t);
 int __real_mbedtls_ssl_setup(mbedtls_ssl_context*, const mbedtls_ssl_config*);
+int __real_mbedtls_ssl_write_client_hello(mbedtls_ssl_context*);
 int __real_mbedtls_ssl_handshake_client_step(mbedtls_ssl_context*);
 int __real_mbedtls_x509_crt_parse_der(mbedtls_x509_crt*, const unsigned char*, size_t);
 int __real_mbedtls_mpi_exp_mod(mbedtls_mpi*, const mbedtls_mpi*, const mbedtls_mpi*, const mbedtls_mpi*, mbedtls_mpi*);
@@ -296,18 +297,27 @@ int __wrap_mbedtls_ctr_drbg_seed(mbedtls_ctr_drbg_context* c, int (*f)(void*, un
 }
 int __wrap_mbedtls_ssl_setup(mbedtls_ssl_context* ssl, const mbedtls_ssl_config* conf) {
   if (s_on && s_p256First) mbedtls_ssl_conf_groups(const_cast<mbedtls_ssl_config*>(conf), kP256First);
-  return __real_mbedtls_ssl_setup(ssl, conf);
-}
-
-int __wrap_mbedtls_ssl_handshake_client_step(mbedtls_ssl_context* ssl) {
-  Dial* d = mine();
-  if (!d) return __real_mbedtls_ssl_handshake_client_step(ssl);
-  const int step = s_step = ssl->state;
-  if (step == MBEDTLS_SSL_HELLO_REQUEST) {
+  const int rc = __real_mbedtls_ssl_setup(ssl, conf);
+  if (Dial* d = mine()) {   // the last thing before the handshake; the core has set the name (ssl_client.cpp start_ssl_client)
     d->setupUs = lap();
     s_begin = s_mark;
     strlcpy(d->host, ssl->hostname ? ssl->hostname : "?", sizeof d->host);
   }
+  return rc;
+}
+
+// The library's handshake step does its first two states itself (ssl_tls.c mbedtls_ssl_handshake_step, 3.6.5): the hello is
+// written here, and the client step below is asked from the server's hello on.
+int __wrap_mbedtls_ssl_write_client_hello(mbedtls_ssl_context* ssl) {
+  const uint32_t t0 = us();
+  const int rc = __real_mbedtls_ssl_write_client_hello(ssl);
+  if (Dial* d = mine()) d->workUs[MBEDTLS_SSL_CLIENT_HELLO] += us() - t0;
+  return rc;
+}
+int __wrap_mbedtls_ssl_handshake_client_step(mbedtls_ssl_context* ssl) {
+  Dial* d = mine();
+  if (!d) return __real_mbedtls_ssl_handshake_client_step(ssl);
+  const int step = s_step = ssl->state;
   const uint32_t t0 = us();
   const int rc = __real_mbedtls_ssl_handshake_client_step(ssl);
   const uint32_t t1 = us();

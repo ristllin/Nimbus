@@ -9,6 +9,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import lat_report  # noqa: E402
@@ -29,7 +31,6 @@ DIAL = {
     "blocks": 9000,
     "small": 8800,
     "steps": {
-        "start": [50, 0],
         "client hello": [900, 0],
         "server hello": [700, 45000],
         "certificate": [98500, 12000],
@@ -51,6 +52,7 @@ def test_the_parts_add_up_to_the_dial():
     assert sum(v for k, v in parts.items() if k != "all of it") == parts["all of it"]
     assert parts["the chain's names and hashes and the roots' search"] == 98500 - 8000 - 39000
     assert parts["wait: server hello"] == 45000
+    assert parts["our hello"] == 900
     assert min(parts.values()) >= 0
 
 
@@ -74,6 +76,32 @@ def test_the_table_is_a_median_by_host_kind_and_curve():
     assert "chain signature 1: RSA 4096" in table
 
 
+def rows(log: list) -> list:
+    return [r.strip() for r in lat_report.tls_table("\n".join(log)).splitlines()]
+
+
+def test_a_part_that_only_some_dials_have():
+    """a wait that did not happen is 0; a signature of another chain says how many dials had it"""
+    waits = {**DIAL["steps"], "certificate request": [10, 20000]}
+    other = [["chain", "EC", 256, 90000], *DIAL["sigs"][1:]]
+    t = rows([line(at=i) for i in range(9)] + [line(at=9, steps=waits, sigs=other)])
+    assert "0.0 (0.0, 20.0)  wait: certificate request" in t
+    assert "90.0 (90.0, 90.0)  chain signature 1: EC 256 (1 of 10)" in t
+    assert "30.0 (30.0, 30.0)  chain signature 1: RSA 4096 (9 of 10)" in t
+    assert "45.0 (45.0, 45.0)  wait: server hello" in t
+    # each where a dial has it, the total last
+    at = [next(i for i, r in enumerate(t) if what in r) for what in ("wait: server cipher", "our hello", "all of it")]
+    late = next(i for i, r in enumerate(t) if "wait: certificate request" in r)
+    assert at[0] < late < at[1] < at[2] == len(t) - 2
+
+
+def test_a_dial_whose_beginning_was_not_seen_is_refused():
+    """what the profile printed before the hello and the setup were wrapped: no host, a total since the start"""
+    steps = {k: v for k, v in DIAL["steps"].items() if k != "client hello"}
+    with pytest.raises(ValueError, match="no host"):
+        lat_report.tls_table("\n".join([line(), line(host="", setup=0, all=95_641_900, steps=steps)]))
+
+
 def flags(name: str) -> str:
     ini = (ROOT / "platformio.ini").read_text()
     m = re.search(rf"^{name} = (.*(?:\n[ \t]+.*)*)", ini, re.M)
@@ -85,7 +113,13 @@ def test_every_wrapper_has_its_flag_and_only_the_bench_has_them():
     src = (ROOT / "src/sys/lat_tls.cpp").read_text()
     wrapped = set(re.findall(r"^int __wrap_(\w+)\(", src, re.M))
     assert wrapped == set(re.findall(r"--wrap=(\w+)", flags("lat_tls_flags")))
-    assert len(wrapped) == 9
+    assert len(wrapped) == 10
+    # the library writes its hello outside the client step: the dial's beginning is the end of its setup
+    body = {w: src[src.index(f"int __wrap_{w}(") :].split("\n}\n")[0] for w in wrapped}
+    for want in ("strlcpy(d->host", "s_begin = s_mark;", "d->setupUs = lap();"):
+        assert want in body["mbedtls_ssl_setup"] and src.count(want) == 1, want
+    assert "workUs[MBEDTLS_SSL_CLIENT_HELLO] +=" in body["mbedtls_ssl_write_client_hello"]
+    assert "HELLO_REQUEST" not in body["mbedtls_ssl_handshake_client_step"]
     for w in wrapped:
         assert re.search(rf"= __real_{w}\(|return __real_{w}\(", src), f"{w} never calls the library"
     ini = (ROOT / "platformio.ini").read_text()
