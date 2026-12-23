@@ -633,6 +633,9 @@ bool ensure() {
   g_arc->setTrust([](const std::string& chat) {
     return telegram::isAllowed(String(chat.c_str())) ? arc::Trust::Allowed : arc::Trust::Stranger;
   });
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  g_arc->setNobodyAllowed(telegram::nobodyAllowed);   // E2-SML3 N16
+#endif
   refreshRedactions(store::telegramToken());
   return true;
 }
@@ -776,11 +779,14 @@ const char* stepName(arc::Step s) {
   return "?";
 }
 
+// Something waits that may be asked for now: with nobody allowed at all it stays waiting (E2-SML3 N16).
+bool mayDownload(const String& token) { return token.length() && g_arc->pending() && !g_arc->nobodyAllowed(); }
+
 // Fetch pending media for up to kTickBudgetMs: keep going after a finished job,
 // stop on anything else (paused, retry later, nothing to do). The new engine stops after one
 // job; true: another can go on at once.
 bool runDownloads(const String& token, bool (*yield)(), void (*beforeTls)()) {
-  if (!token.length() || !g_arc->pending()) return false;
+  if (!mayDownload(token)) return false;
   if (!g_slice) g_slice = (uint8_t*)heap_caps_malloc(kSlice, MALLOC_CAP_SPIRAM);
   if (!g_slice) return false;
   if (beforeTls) beforeTls();   // one TLS session at a time: the poll socket goes first

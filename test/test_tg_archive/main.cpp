@@ -560,6 +560,44 @@ static void test_a_removed_chats_file_of_any_kind_is_not_fetched() {
   }
 }
 
+// Lane E2-SML3 N16: while nobody is allowed at all nothing is fetched and nothing is given up. The list may only have read
+// as empty at the start: once it is there again the files come. When the owner did empty it, the next list decides.
+static void test_an_empty_list_leaves_the_waiting_files_waiting() {
+  for (const bool restart : {true, false})
+    for (const bool back : {true, false}) {
+      const std::string what = std::string(restart ? "a start that read no list, " : "the owner removed the last chat, ") + (back ? "the same list again" : "another chat");
+      Card card;
+      std::set<std::string> list = {"7"};
+      const auto wire = [&list](Archive& a) {
+        a.setTrust([&list](const std::string& c) { return list.count(c) ? Trust::Allowed : Trust::Stranger; });
+        a.setNobodyAllowed([&list] { return list.empty(); });
+      };
+      std::unique_ptr<Archive> a(new Archive(card));
+      wire(*a);
+      TgSource src;
+      src.files["P"] = src.files["Q"] = fakes::bytes(9000, 1);
+      const std::string p = page({update(1, "7", kOct18, "\"photo\":[{\"file_id\":\"P\",\"width\":9,\"height\":9}]"),
+                                  update(2, "7", kOct18, "\"photo\":[{\"file_id\":\"Q\",\"width\":9,\"height\":9}]")});
+      TEST_ASSERT_EQUAL_INT(2, a->captureInboundPage(p.data(), p.size(), {0, 0}));
+      list.clear();
+      if (restart) {
+        a.reset(new Archive(card));
+        wire(*a);
+        TEST_ASSERT_EQUAL_INT(2, a->resumePending());
+      }
+      const auto before = card.files;
+      drain(*a, src);
+      TEST_ASSERT_EQUAL_MESSAGE(0, src.opens, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(2, a->pending(), what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(before == card.files, what.c_str());   // no line says they were given up
+      list = {back ? "7" : "9"};
+      drain(*a, src);
+      TEST_ASSERT_EQUAL_MESSAGE(0, a->pending(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(back ? 2 : 0, src.opens, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(back ? 1 : 0, (int)card.files.count("/mem/tg/7/2026-10-18/1.jpg"), what.c_str());
+    }
+}
+
 // Strangers rotating through 40 chat ids (several accounts, or the bot added to
 // groups) never get past the global budget or the chat-directory cap, and the
 // owner's chat is untouched, both while the flood runs and under storage pressure.
@@ -1873,6 +1911,15 @@ int countIn(const std::string& code, const std::string& needle, std::pair<size_t
 
 }  // namespace src
 
+// Lane E2-SML3 N16 on the device: the archive asks the list in force, and a tick with nobody on it owes nothing (a tick that
+// owes runs again at once).
+static void test_the_device_waits_while_nobody_is_allowed() {
+  const std::string code = src::stripComments(src::readFile("src/agent/tg_archive.cpp"));
+  TEST_ASSERT_TRUE(code.find("g_arc->setNobodyAllowed(telegram::nobodyAllowed);") != std::string::npos);
+  TEST_ASSERT_TRUE(code.find("return token.length() && g_arc->pending() && !g_arc->nobodyAllowed(); }") != std::string::npos);
+  TEST_ASSERT_TRUE(code.find("if (!mayDownload(token)) return false;") != std::string::npos);
+}
+
 static void test_every_outbound_send_site_passes_an_archive_hook() {
   const std::string code = src::stripComments(src::readFile("src/agent/telegram.cpp"));
   TEST_ASSERT_TRUE_MESSAGE(code.size() > 10000, "telegram.cpp not found (run from the repo root)");
@@ -2622,6 +2669,8 @@ int main(int, char**) {
   RUN_TEST(test_strangers_are_text_only_and_capped);
   RUN_TEST(test_a_removed_chats_media_is_not_fetched_any_more);
   RUN_TEST(test_a_removed_chats_file_of_any_kind_is_not_fetched);
+  RUN_TEST(test_an_empty_list_leaves_the_waiting_files_waiting);
+  RUN_TEST(test_the_device_waits_while_nobody_is_allowed);
   RUN_TEST(test_stranger_rotation_holds_the_global_budget);
   RUN_TEST(test_stranger_table_never_evicts);
   RUN_TEST(test_stranger_budget_survives_a_restart);

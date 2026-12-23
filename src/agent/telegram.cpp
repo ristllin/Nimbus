@@ -3950,6 +3950,7 @@ String pendingJson() {
 }
 
 bool isAllowed(const String& chatId) { return allowed(chatId); }   // for the web list badge
+bool nobodyAllowed() { return !g_public && !firstListEntry(g_allowlist).length(); }
 
 // Role check: is `chatId` an OWNER (may change settings / trigger OTA), vs a plain
 // allow-listed MEMBER (conversational turns only)? An owner MUST first be allow-

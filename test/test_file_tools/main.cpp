@@ -874,16 +874,21 @@ std::string sourceOf(const char* path) {
 
 // Lane E2-SML3: whose files a request names under "Recent files". Every caller gets his own and the shared ones he may
 // read, the owner too: his request named a member's photos and the model spoke of them as this chat's. list_files still
-// shows him all of them. Both hosts take the list from this one function.
+// shows him all of them. Both hosts take the list from this one function. What a helper of his made is filed as his own
+// (the agents project, below); one an earlier version filed under his chat's number stays as it is, in list_files alone.
 static void test_the_recent_files_are_the_persons_own() {
   Rig rig;
   struct Stored {
-    const char *project, *name, *owner;
+    const char *project, *name;
+    std::string owner;
     bool shared;
   };
   for (const Stored& f : {Stored{"chat", "before-owners.jpg", "", false}, Stored{"notes", "boat.md", "owner", false},
                           Stored{"chat", "anna-1.jpg", "chat:2002", false}, Stored{"notes", "anna-list.md", "chat:2002", true},
-                          Stored{"chat", "ben-1.jpg", "chat:3003", false}}) {
+                          Stored{"chat", "ben-1.jpg", "chat:3003", false},
+                          Stored{"agents", "j2-tea-shops.pdf", principalForRole("1002", Role::Admin).ns, false},
+                          Stored{"agents", "j1-earlier.pdf", "chat:1002", false},
+                          Stored{"agents", "j3-ferry.md", principalForRole("2002", Role::User).ns, false}}) {
     FileEntry e;
     e.project = f.project;
     e.name = f.name;
@@ -898,9 +903,9 @@ static void test_the_recent_files_are_the_persons_own() {
     Principal who;
     const char* paths;
   };
-  const char* const owners = "chat/before-owners.jpg notes/anna-list.md notes/boat.md ";
+  const char* const owners = "agents/j2-tea-shops.pdf chat/before-owners.jpg notes/anna-list.md notes/boat.md ";
   for (const Case& c : {Case{kOwner, owners}, Case{principalForRole("1002", Role::Admin), owners},
-                        Case{kMemberA, "chat/anna-1.jpg notes/anna-list.md "},
+                        Case{kMemberA, "agents/j3-ferry.md chat/anna-1.jpg notes/anna-list.md "},
                         Case{kMemberB, "chat/ben-1.jpg notes/anna-list.md "}, Case{kNobody, ""}}) {
     std::vector<nimbus::orch::tx::RecentFile> files;
     recentFilesOf(rig.io.store, c.who, files);
@@ -915,7 +920,7 @@ static void test_the_recent_files_are_the_persons_own() {
     TEST_ASSERT_EQUAL_STRING_MESSAGE(c.paths, all.c_str(), c.who.ns.c_str());
   }
   const ToolResult every = rig.call("list_files", "{}");
-  for (const char* p : {"chat/anna-1.jpg", "chat/ben-1.jpg", "chat/before-owners.jpg"})
+  for (const char* p : {"chat/anna-1.jpg", "chat/ben-1.jpg", "chat/before-owners.jpg", "agents/j1-earlier.pdf"})
     TEST_ASSERT_TRUE_MESSAGE(every.output.find(p) != std::string::npos, p);
   for (const auto& host : {std::make_pair("src/agent/files_subsystem.cpp", "bool recentFiles("),
                            std::make_pair("nimbusd/src/hosted_file_tools.h", " recentFilesFor(")}) {
@@ -923,6 +928,11 @@ static void test_the_recent_files_are_the_persons_own() {
     const size_t at = src.find(host.second), use = src.find("recentFilesOf(", at);
     TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos && use != std::string::npos && use - at < 400, host.first);
   }
+  // Both files of a helper on the device, its report and what it made, are filed as its chat's person's (as rig.h does).
+  const std::string seam = sourceOf("src/agent/orchestrator_plain.cpp");
+  TEST_ASSERT_TRUE(seam.find("files::saveText(project, file, text, err, chatPrincipal(chatId).ns)") != std::string::npos);
+  TEST_ASSERT_TRUE(seam.find("captureProviderFile(backend, fileId, fileName, project, name, tag, chatPrincipal(chatId).ns)") !=
+                   std::string::npos);
 }
 
 static void test_quotas_and_room_hold_for_every_write() {

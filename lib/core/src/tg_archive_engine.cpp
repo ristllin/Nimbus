@@ -766,7 +766,7 @@ Step Archive::downloadStep(Source& src, uint8_t* buf, size_t cap, uint32_t budge
     overflowed_ = false;
     resumePending();
   }
-  if (jobs_.empty() || !buf || !cap) return Step::Idle;
+  if (jobs_.empty() || !buf || !cap || nobodyAllowed()) return Step::Idle;
   const Pump p{buf, cap, budgetMs, &nowMs, &yield};
   return runFront(src, p);
 }

@@ -3245,17 +3245,16 @@ void jobFileDeps(JobEngine::Deps& d) {
     std::string path, err;
     if (project != plain::kAgentsProject || !plain::agentReportPath(tag, name, path).ok()) return std::string();
     const std::string file = path.substr(project.size() + 1);
-    if (!files::saveText(project, file, text, err, nimbus::orch::nsForChat(chatId, /*admin=*/false)))
+    if (!files::saveText(project, file, text, err, chatPrincipal(chatId).ns))   // the owner's under "owner" (E2-SML3 N4)
       return "[persist FAILED: " + files::refusalForHead(err) + "]";
     return "[saved: " + path + "]";
   };
-  // G44: a file the sub-agent produced (a code sandbox PDF, a chart) saved under the spawning chat's namespace,
-  // as engine 1 does; its line is the saved-file outcome, so the report turn may send it.
+  // G44: a file the sub-agent produced (a code sandbox PDF, a chart) saved as the spawning chat's person's own (as the
+  // report above); its line is the saved-file outcome, so the report turn may send it.
   d.fetchArtifact = [](const std::string& backend, const std::string& fileId, const std::string& fileName,
                        const std::string& project, const std::string& name, const std::string& tag,
                        const std::string& chatId) {
-    const std::string note = agent::captureProviderFile(backend, fileId, fileName, project, name, tag,
-                                                        nimbus::orch::nsForChat(chatId, /*admin=*/false));
+    const std::string note = agent::captureProviderFile(backend, fileId, fileName, project, name, tag, chatPrincipal(chatId).ns);
     static const char kFileSaved[] = "[file saved: ";   // the JobEngine records "[saved: p/f]" among the saved files
     return note.rfind(kFileSaved, 0) == 0 ? "[saved: " + note.substr(sizeof(kFileSaved) - 1) : note;
   };

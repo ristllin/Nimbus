@@ -319,6 +319,10 @@ class Archive {
   // Who may have media fetched (unset: every chat). Called per inbound update and
   // per day directory in the pressure pass.
   void setTrust(std::function<Trust(const std::string& chat)> fn) { trust_ = std::move(fn); }
+  // Lane E2-SML3 N16: is no chat allowed at all (unset: never asked)? While so, no download starts and none is ended: an
+  // empty list may be one that was not read, and what ends as "not on the allowlist" never comes back.
+  void setNobodyAllowed(std::function<bool()> fn) { nobody_ = std::move(fn); }
+  bool nobodyAllowed() const { return nobody_ && nobody_(); }
   // Exact strings never written to the card in any record (the device's own keys
   // and bot token); shorter than 8 characters is ignored.
   void setRedactions(std::vector<std::string> secrets);
@@ -453,6 +457,7 @@ class Archive {
   // Next outbound seq per (chat/day), learned from the directory on first use.
   std::vector<std::pair<std::string, uint32_t>> seqCache_;
   std::function<Trust(const std::string&)> trust_;
+  std::function<bool()> nobody_;
   Trust curTrust_ = Trust::Allowed;
   // The stranger budgets for the newest day seen (re-read from the card when a later
   // day starts, so a restart does not hand out a fresh budget): per-chat counts (at

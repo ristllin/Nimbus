@@ -167,6 +167,7 @@ void applyToken(const String& token);
 // P8: live allowlist management + first-message approval (the web surface).
 String pendingJson();                          // [{chatId,name,preview}] awaiting approval
 bool   isAllowed(const String& chatId);        // is a chat currently allowed?
+bool   nobodyAllowed();                        // the list in force is empty and the bot is not public (poll task)
 bool   isOwner(const String& chatId);          // is a chat an OWNER (settings/OTA) vs member (chat only)
 void   reloadAllowlist();                      // re-read allowlist + owners + public flag (no reboot)
 // Worst (smallest) free stack the poll task - which runs the whole turn + tool
