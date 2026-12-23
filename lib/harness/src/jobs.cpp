@@ -811,6 +811,12 @@ void JobEngine::deliverOwnerFallback() {
   fresh_ = std::move(kept);
 }
 
+void JobEngine::deliverRaw(std::vector<FreshResult> results) {
+  fresh_.swap(results);
+  deliverOwnerFallback();
+  restoreFresh(std::move(results));
+}
+
 // ---- the spawn ledger (lane L, UNIFIED 3.17) ------------------------------------
 // The head kept "6 subs placed ... VERIFY files_list" in its cross-turn notes on
 // 17-18 Oct, so every later turn (the dream too) polled a dead project. The truth

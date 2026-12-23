@@ -371,12 +371,17 @@ struct TurnOutcome {
   FirstRequest first;            // E2-DRM1: the daily check's record (last: no other field's offset moves)
 };
 
-// What the host answers for a report turn that ran (lane E2-UNA2, review Z1): its own status, but Busy when a limit of the
-// owner's stopped it before any reply. Nobody was told, so the result stays waiting: it is told when a turn may run again, or
-// goes out as it is after the minute (JobEngine::deliverOwnerFallback).
+// What the host answers for a report turn that ran (lane E2-UNA2): its own status, but when nobody was told anything
+//   Busy      a limit of the owner's stopped it (review Z1): the result stays waiting. It is told when a turn may run again, or
+//             goes out as it is after the minute (JobEngine::deliverOwnerFallback);
+//   NotFound  it ended without a word of the model's, whatever the cause, a failed provider's line or none (list item 81): the
+//             result goes out as it is, now (deliverReports).
 inline Status reportTurnEnd(const Status& st, const TurnOutcome& out) {
-  if (!st.ok() || out.delivered || out.end.cause != kCausePaused) return st;
-  return Status::fail(nimbus::orch::tx::Err::Busy, "plain::reportTurnEnd.paused");
+  if (!st.ok() || out.delivered) return st;
+  if (out.end.cause == kCausePaused) return Status::fail(nimbus::orch::tx::Err::Busy, "plain::reportTurnEnd.paused");
+  // (no cause: no turn ran, for it was told before; a text that did not go out is sent by the next start)
+  if (out.end.cause.empty() || !out.text.empty()) return st;
+  return Status::fail(nimbus::orch::tx::Err::NotFound, "plain::reportTurnEnd.silent");
 }
 
 // Lane E2-CFIX1: the model that answered the turn: the last head's share after a switch, else `head`

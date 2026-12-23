@@ -831,6 +831,24 @@ void caseReportCut(ndtest::Ctx& c) {
   ndtest::rmTree(once);
 }
 
+// Lane E2-UNA2 (list item 81): a report turn that says nothing answers so, and the caller sends the findings as they are
+// (plain::deliverReports, test_plain_agents). One that sent its words with the send tool has told.
+void caseReportSilent(ndtest::Ctx& c) {
+  std::printf("  (o3) an agent's report turn that says nothing says so to its caller\n");
+  using nimbus::orch::tx::Err;
+  for (const bool sends : {false, true}) {
+    const std::string dir = ndtest::scratchDir("e2reportsilent");
+    Host h(dir);
+    if (sends) h.model.push(sp::call("send", R"({"kind":"text","text":"Three shops sell it."})"));
+    h.model.push(sp::say(" \n"));
+    c.eq(h.start(), "", "the host starts");
+    const Err e = h.host->reportTurn("12345", "[agent report] tea-shops id=job0007\nThree shops sell oolong.").err;
+    c.ok(e == (sends ? Err::None : Err::NotFound), sends ? "it told by the send tool" : "nobody was told");
+    c.ok(h.sent.size() == (sends ? 1u : 0u), "what was sent");
+    ndtest::rmTree(dir);
+  }
+}
+
 void caseProgress(ndtest::Ctx& c) {
   std::printf("  (p) typing and the progress line on a long Telegram turn\n");
   setenv("NIMBUSD_TEST_CLOCK", "1", 1);
@@ -871,6 +889,7 @@ int main() {
   caseModelChange(c);
   caseCompactCommand(c);
   caseLostRequests(c);
+  caseReportSilent(c);
   caseCompactionSpend(c);
   caseDelete(c);
   caseHistory(c);

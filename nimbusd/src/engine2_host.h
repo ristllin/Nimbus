@@ -399,7 +399,10 @@ class Engine2Host {
     sp.turnChat = [this] { return curChat_; };
     sp.webChat = o_.chatId;
     sp.deliver = o_.deliver;
-    sp.sent = [this](const std::string& chat, const std::string& text) { sentRow(chat, text); };
+    sp.sent = [this](const std::string& chat, const std::string& text) {
+      textSent_ = textSent_ || chat == curChat_;
+      sentRow(chat, text);
+    };
     sp.files = o_.files;
     sp.photoDir = o_.photoDir;
     (void)registerHostedSend(reg_, sp);
@@ -572,8 +575,10 @@ class Engine2Host {
     msg.text = note;
     msg.ch = chat == o_.chatId ? "web" : "tg";
     msg.tzMinutes = tzNow();
+    textSent_ = false;
     const PlainTurn t = runTurn(*b, chat, msg);
-    return plain::reportTurnEnd(t.status, t.out);   // lane E2-UNA2, as the device's (a chat turn here has no limit inside it yet)
+    // Lane E2-UNA2, as the device's (a chat turn here has no limit inside it yet); a report may send its words itself here.
+    return textSent_ ? t.status : plain::reportTurnEnd(t.status, t.out);
   }
 
   // The owner's /clear (the device's two steps): "yes" or "confirm" starts a new conversation under the
@@ -1795,6 +1800,7 @@ class Engine2Host {
   std::map<std::string, std::string> carried_;           // earlier photos read back this turn, by hash
   std::vector<std::string> sent_, unsent_;
   std::string curChat_;
+  bool textSent_ = false;   // the running report turn sent its chat a text with the send tool (lane E2-UNA2)
   Engine2Head head_;          // the head the chats were booted on (lane E2-R8b)
   // Lane E2-REP3: an answered request of a running turn, priced as pending spend (the head's provider and model,
   // as the turn's own spend is booked), so the ceiling is checked against it before the turn's next request.

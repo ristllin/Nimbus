@@ -1565,6 +1565,52 @@ static void test_a_report_the_limit_stopped_is_told_when_the_limit_is_raised() {
     }
 }
 
+// List item 81 (board, luna, one report in twelve): a report turn that ended without a word, and nobody heard of the helper. The
+// person gets its findings as they are, once, in this pump: no second turn, no minute, and nothing again after a restart.
+static void test_a_report_turn_that_says_nothing_sends_the_findings() {
+  for (const char* words : {"", " \n\t ", "the rounds are used up", "no answer from the provider"}) {   // the last one has its line, too
+    Kept kept;
+    answersOf(kept, 0, 0);
+    {
+      Device dev(kept);
+      TEST_ASSERT_TRUE(dev.boot().ok());
+      TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+      if (words[0] == 't') dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::call("agent_list"); });
+      else if (words[0] == 'n') dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::transportCut(4000, "no response"); });
+      else dev.model.push(sp::say(words));
+      dev.pumps(6, 5000);
+      TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportTurns, words);
+      TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportsRun, words);
+      TEST_ASSERT_EQUAL_MESSAGE(words[0] == 'n', (int)dev.sent.size(), words);
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.delivered.size(), words);
+      TEST_ASSERT_TRUE_MESSAGE(has(dev.delivered[0], "The answer of 1."), dev.delivered[0].c_str());
+      dev.pumps(30, 5000);
+      TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportTurns, words);
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.delivered.size(), words);
+    }
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    after.pumps(20, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()), words);
+  }
+}
+// Only the silent turn's results are sent so; a turn that answered sends nothing beside its words.
+static void test_only_the_silent_report_is_sent_as_it_is() {
+  Kept kept;
+  answersOf(kept, 0, 0);
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  for (const char* a : {R"({"name":"sum","task":"add it up"})", R"({"name":"tax","task":"look it up"})"}) TEST_ASSERT_TRUE(dev.call("agent_start", a).success);
+  dev.model.push(sp::say(""));
+  dev.model.push(sp::say("Both are in."));
+  dev.pumps(10, 5000);
+  TEST_ASSERT_TRUE(dev.reportTurns >= 1);
+  const std::string raw = dev.delivered.empty() ? "" : dev.delivered[0];
+  TEST_ASSERT_EQUAL(1, (int)dev.delivered.size());
+  TEST_ASSERT_EQUAL_MESSAGE(dev.reportTurns == 1, has(raw, "The answer of 1.") && has(raw, "The answer of 2."), raw.c_str());
+  TEST_ASSERT_EQUAL(dev.reportTurns - 1, (int)dev.sent.size());
+}
+
 // E2-Z7 (review of wave 1, money): engine 2 was stored but its start was refused and engine 1 runs
 // (NimbusdRig::refuseEngine2 drops the job engine's report mode before the pump): a finished job is
 // synthesized once, and a restart parks it no second time (no paid synthesis, no report sent again).
@@ -2371,6 +2417,8 @@ int main(int, char**) {
   RUN_TEST(test_a_report_turn_that_stopped_by_itself_is_not_run_again);
   RUN_TEST(test_a_report_the_limit_stopped_goes_out_as_it_is);
   RUN_TEST(test_a_report_told_before_the_limit_stopped_its_turn_stays_told);
+  RUN_TEST(test_a_report_turn_that_says_nothing_sends_the_findings);
+  RUN_TEST(test_only_the_silent_report_is_sent_as_it_is);
   RUN_TEST(test_a_report_the_limit_stopped_is_told_when_the_limit_is_raised);
   RUN_TEST(test_a_job_under_the_engine_1_fall_back_is_synthesized_once);
   RUN_TEST(test_a_failed_job_waiting_at_restart_is_reported_as_failed);

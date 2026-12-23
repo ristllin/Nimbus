@@ -238,17 +238,21 @@ std::string joinedNotes(const std::vector<JobEngine::FreshResult>& taken, const 
 
 }  // namespace
 
+// Lane E2-Z41: a result the quiet-hours hold keeps (on hosted a routine's only) waits: out of `taken`. The others run now.
+static std::vector<JobEngine::FreshResult> heldOf(const JobEngine& jobs, std::vector<JobEngine::FreshResult>& taken) {
+  std::vector<JobEngine::FreshResult> kept;
+  for (auto it = taken.begin(); it != taken.end();)
+    if (jobs.reportHeld(*it)) kept.push_back(std::move(*it)), it = taken.erase(it);
+    else ++it;
+  return kept;
+}
+
 Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTurnFn& turn, int& ran) {
   ran = 0;
   if (!turn) return Status::fail(Err::InvalidArgument, "plain::deliverReports");
   const JobEngine::FreshScope scope = jobs.freshScopeFor(chatId);
   std::vector<JobEngine::FreshResult> taken = jobs.peekFreshFor(scope);
-  if (taken.empty()) return Status::success();
-  // Lane E2-Z41: a result the quiet-hours hold keeps (on hosted a routine's only) waits; the others run now.
-  std::vector<JobEngine::FreshResult> kept;
-  for (auto it = taken.begin(); it != taken.end();)
-    if (jobs.reportHeld(*it)) kept.push_back(std::move(*it)), it = taken.erase(it);
-    else ++it;
+  std::vector<JobEngine::FreshResult> kept = heldOf(jobs, taken);
   if (taken.empty()) return Status::success();
   (void)jobs.takeFreshResultsFor(scope, nullptr, nullptr, nullptr);   // consumed here, put back below if not run
   jobs.restoreFresh(std::move(kept));
@@ -260,16 +264,19 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
     jobs.setSpawnOrigin(JobEngine::SpawnOrigin{true, true, false, jobs.takenRun()});   // one wave of the run
     const Status st = turn(chats[c], joinedNotes(taken, chatId, chats[c]));
     jobs.setSpawnOrigin(JobEngine::SpawnOrigin{});
-    std::vector<JobEngine::FreshResult> rest;
+    const bool busy = st.err == Err::Busy;
+    std::vector<JobEngine::FreshResult> rest;   // put back: this chat's and the next ones'; or this chat's, which it said nothing of
     for (const JobEngine::FreshResult& f : taken) {
       const auto at = std::find(chats.begin(), chats.end(), reportChat(f, chatId)) - chats.begin();
-      if (at > (long)c || (at == (long)c && st.err == Err::Busy)) rest.push_back(f);
-      else if (at == (long)c) jobs.markReported(f.tag), ++ran;
+      if (at < (long)c || (at > (long)c && !busy)) continue;
+      if (!busy) jobs.markReported(f.tag), ++ran;
+      if (busy || st.err == Err::NotFound) rest.push_back(f);
     }
-    if (st.err == Err::Busy) {
+    if (busy) {
       jobs.restoreFresh(std::move(rest));
       return st;
     }
+    if (!rest.empty()) jobs.deliverRaw(std::move(rest));   // lane E2-UNA2: they go out as they are
   }
   return Status::success();
 }

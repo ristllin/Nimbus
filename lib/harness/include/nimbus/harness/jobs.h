@@ -465,6 +465,8 @@ class JobEngine {
 #endif
   std::vector<FreshResult> peekFreshFor(const FreshScope& s) const;
   void restoreFresh(std::vector<FreshResult> taken);
+  // Lane E2-UNA2: these to their chats as they are, now; the parked ones wait on.
+  void deliverRaw(std::vector<FreshResult> results);
   // The same for a chat's spawn-refusal notes (what takeSpawnNotes returned).
   void restoreSpawnNotes(const std::string& chatId, const std::string& notes, bool mayHaveRun);
   // `unverified` (optional, CUM-536) reports whether any taken result opened with
