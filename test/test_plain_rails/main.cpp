@@ -67,23 +67,25 @@ const Probe kProbes[] = {
     {"image_generate", R"({"prompt":"a train"})", A, -1},
     {"speak", R"({"text":"the train is late"})", A, -1},
     {"send", R"({"kind":"file","path":"notes/trains.md"})", A, -1},
-    {"send", R"({"kind":"file","path":"notes/trains.md","chat_id":"1001"})", A, -1},
-    {"send", R"({"kind":"file","path":"notes/trains.md","chat_id":"2002"})", R, -1},   // another chat
+    {"send", R"({"kind":"file","path":"notes/trains.md","chat":"1001"})", A, -1},
+    {"send", R"({"kind":"file","path":"notes/trains.md","chat":"2002"})", R, -1},   // another chat
     {"send", R"({"kind":"file","path":"notes/trains.md","to":"2002"})", R, -1},        // a key it does not name
-    {"send", R"({"kind":"file","path":"notes/trains.md","chat_id":2002})", R, -1},     // a number, another chat
-    {"send", R"({"kind":"file","path":"notes/trains.md","chat_id":1001})", A, -1},     // a number, this chat
-    {"send", R"({"kind":"file","path":"notes/trains.md","chat_id":true})", R, -1},
+    {"send", R"({"kind":"text","text":"Which train?","ask":true})", A, -1},            // a question the turn waits on
+    {"send", R"({"kind":"text","text":"Which train?","ask":true,"chat":"2002"})", R, -1},
+    {"send", R"({"kind":"file","path":"notes/trains.md","chat":2002})", R, -1},     // a number, another chat
+    {"send", R"({"kind":"file","path":"notes/trains.md","chat":1001})", A, -1},     // a number, this chat
+    {"send", R"({"kind":"file","path":"notes/trains.md","chat":true})", R, -1},
     {"schedule", R"({"op":"list"})", A, -1},
     {"schedule", R"({"op":"create","kind":"reminder","when":"07:00","text":"Train at 07:15"})", A, -1},
     {"schedule", R"({"kind":"reminder","when":"07:00","text":"Train at 07:15"})", A, -1},
     {"schedule", R"({"op":"update","kind":"reminder","id":"r3","when":"07:10","text":"Train at 07:25"})", P, -1},   // the id may name a routine
     {"schedule", R"({"op":"update","kind":"reminder","when":"07:10","text":"Train at 07:25"})", P, -1},
-    {"schedule", R"({"op":"create","kind":"reminder","when":"07:00","text":"x","chat_id":"2002"})", R, -1},
+    {"schedule", R"({"op":"create","kind":"reminder","when":"07:00","text":"x","chat":"2002"})", R, -1},
     {"schedule", R"({"op":"create","kind":"reminder","when":"07:00","text":""})", P, -1},
     {"schedule", R"({"op":"create","kind":"reminder","when":"07:00","text":"x","instruction":"look it up"})", P, -1},
     {"schedule", R"({"op":"create","kind":"routine","when":"daily 07:00","text":"check the trains"})", P, -1},
     {"schedule", R"({"op":"update","kind":"routine","id":"r1","text":"check the buses"})", P, -1},
-    {"schedule", R"({"op":"create","kind":"routine","when":"daily 07:00","text":"x","chat_id":"2002"})", R, -1},
+    {"schedule", R"({"op":"create","kind":"routine","when":"daily 07:00","text":"x","chat":"2002"})", R, -1},
     {"schedule", R"({"op":"delete","id":"r1"})", R, -1},
     {"note", R"({"op":"set","key":"train","value":"07:15","kind":"fact","pin":false})", P, -1},
     {"note", R"({"op":"remove","key":"train"})", P, -1},
@@ -204,6 +206,52 @@ void test_a_tainted_turn_changes_a_setting_only_when_it_is_open() {
       TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::railVerdictSlug(want),
                                        plain::railVerdictSlug(verdictOf(turnOf(false, plain::Trigger::AgentResult), p)),
                                        args.c_str());
+    }
+  }
+}
+
+// Lane E2-SML3: the rails read the argument the tool reads. For every tool whose manifest takes a chat, in a turn that
+// read outside content: a call that names another chat by that argument is refused, never kept for approval, whatever else
+// it carries; one that names this chat is judged as one that names none. A new tool with a chat needs its calls here.
+void test_every_tool_that_takes_a_chat_is_judged_by_its_own_argument() {
+  struct Calls {
+    const char* tool;
+    std::vector<const char*> args;   // each without its closing brace, no chat named
+  };
+  const Calls calls[] = {
+      {"send", {R"({"kind":"text","text":"x")", R"({"kind":"file","path":"notes/a.md")", R"({"kind":"photo","ref":"p0123abcd","caption":"x")"}},
+      {"schedule", {R"({"op":"create","kind":"reminder","when":"07:00","text":"x")", R"({"op":"create","kind":"routine","every":"daily 07:00","text":"x")",
+                    R"({"op":"create","kind":"wakeup","when":"07:00","text":"x")", R"({"op":"update","id":"lp000001","text":"x")", R"({"kind":"reminder","when":"07:00","text":"x")"}},
+      {"tenant.set_role", {R"({"role":"admin")"}},
+      {"tenant.set_quota", {R"({"bytes":0)"}},
+  };
+  std::vector<std::string> takers;
+  const auto collect = [&takers](const auto& pack) {
+    for (const auto& d : pack)
+      if (std::string(d.schema).find("\"chat\":{") != std::string::npos) takers.push_back(d.name);
+  };
+  collect(plain::texts::tool_descriptions::kTools);
+  collect(plain::texts::tool_descriptions::kBehindMore);
+  TEST_ASSERT_EQUAL_MESSAGE(sizeof calls / sizeof calls[0], takers.size(), "a tool that takes a chat and has no calls here");
+  for (const std::string& tool : takers) {
+    const Calls* c = nullptr;
+    for (const Calls& k : calls)
+      if (tool == k.tool) c = &k;
+    TEST_ASSERT_NOT_NULL_MESSAGE(c, tool.c_str());
+    for (const char* base : c->args) {
+      const auto with = [&](const std::string& chat) {
+        const std::string args = std::string(base) + chat + "}";
+        return std::string(plain::railVerdictSlug(verdictOf(turnOf(true), Probe{c->tool, args.c_str(), A, -1})));
+      };
+      const std::string none = with("");
+      for (const char* key : {"chat", "chat_id"}) {
+        const std::string named = std::string(",\"") + key + "\":";
+        for (const char* other : {"\"2002\"", "2002", "true", "{}"})
+          TEST_ASSERT_EQUAL_STRING_MESSAGE("refuse", with(named + other).c_str(), (tool + " " + base + named + other).c_str());
+        for (const char* own : {"\"1001\"", "1001", "\"\""})   // "" is what the tools read as none
+          TEST_ASSERT_EQUAL_STRING_MESSAGE(none.c_str(), with(named + own).c_str(), (tool + " " + base + named + own).c_str());
+      }
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("refuse", with(R"(,"chat":"2002","chat_id":"1001")").c_str(), tool.c_str());
     }
   }
 }
@@ -1000,6 +1048,7 @@ void test_a_routine_note_after_outside_content_taints_the_owners_next_turn() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_exemption_table_decides_every_call_of_a_tainted_turn);
+  RUN_TEST(test_every_tool_that_takes_a_chat_is_judged_by_its_own_argument);
   RUN_TEST(test_every_tool_use_has_a_row);
   RUN_TEST(test_a_tainted_turn_changes_a_setting_only_when_it_is_open);
   RUN_TEST(test_an_untainted_turn_is_never_gated);

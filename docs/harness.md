@@ -1549,7 +1549,7 @@ no reply for words.
 | read | more | a call whose target is unknown | refuse |
 | spend | agent_start | any | pending |
 | read, write, spend, ambient | any | any | allow |
-| send | any | this chat only (no other `chat_id`; keys kind, path, ref, text, caption) | allow |
+| send | any | this chat only (`chat`, the argument send and schedule read, names none or this one, nor does `chat_id`; keys kind, path, ref, text, caption, ask) | allow |
 | schedule | schedule | `op: list` | allow |
 | schedule | schedule | a new fixed-text reminder to this chat | allow |
 | schedule | schedule | any other create or update to this chat (an update's id may name a routine) | pending |

@@ -60,13 +60,16 @@ bool onlyKeys(ArduinoJson::JsonObjectConst a, std::initializer_list<const char*>
   return true;
 }
 
-// No `chat_id`, or the turn's own chat (a string or a number).
-bool thisChat(ArduinoJson::JsonObjectConst a, const TurnCtx& turn) {
-  ArduinoJson::JsonVariantConst c = a["chat_id"];
+// No chat named (absent or ""), or the turn's own (a string or a number). The tools' argument is `chat`; `chat_id`, the
+// released engine's name for it, names one too (no tool here reads it): neither may be another chat.
+bool ownChat(ArduinoJson::JsonVariantConst c, const TurnCtx& turn) {
   if (c.isNull()) return true;
-  if (c.is<const char*>()) return turn.chatId == c.as<const char*>();
+  if (c.is<const char*>()) return !*c.as<const char*>() || turn.chatId == c.as<const char*>();
   if (c.is<long long>()) return turn.chatId == std::to_string(c.as<long long>());
   return false;
+}
+bool thisChat(ArduinoJson::JsonObjectConst a, const TurnCtx& turn) {
+  return ownChat(a["chat"], turn) && ownChat(a["chat_id"], turn);
 }
 
 std::string field(ArduinoJson::JsonObjectConst a, const char* key) {
@@ -81,14 +84,14 @@ bool changeOp(ArduinoJson::JsonObjectConst a) { return isCreate(a) || field(a, "
 // A new reminder only: an update names an id whose entry the rail cannot see (it may be a routine).
 bool fixedReminder(ArduinoJson::JsonObjectConst a, const TurnCtx& turn) {
   return isCreate(a) && field(a, "kind") == "reminder" && !field(a, "text").empty() && thisChat(a, turn) &&
-         onlyKeys(a, {"op", "kind", "when", "text", "chat_id"});
+         onlyKeys(a, {"op", "kind", "when", "text", "chat", "chat_id"});
 }
 
 bool argsMatch(RailArgs rule, ArduinoJson::JsonObjectConst a, const TurnCtx& turn) {
   switch (rule) {
     case Args::Any: return true;
     case Args::Listing: return a["name"].isNull();
-    case Args::ThisChat: return thisChat(a, turn) && onlyKeys(a, {"kind", "path", "ref", "text", "caption", "chat_id"});
+    case Args::ThisChat: return thisChat(a, turn) && onlyKeys(a, {"kind", "path", "ref", "text", "caption", "ask", "chat", "chat_id"});
     case Args::ScheduleList: return field(a, "op") == "list";
     case Args::FixedReminder: return fixedReminder(a, turn);
     case Args::ScheduleChange: return changeOp(a) && thisChat(a, turn);
