@@ -1909,13 +1909,15 @@ class TurnRun {
     if (thinkingRefused()) return true;   // alone first: it is bound to the tools, so it could not go with them unseen
     tp.thinkingOff = tp.thinkingOff || t_.plan.thinking;
     tp.connectors = TurnPhotos::Connectors::Open;
-    connectorWatch.refused();
+    connectorWatch.refused(t_.ctx.startedMs);
     hlog::logf("plain(%s): refused %d with connectors: asked once more without", d_.chatKey.c_str(), t_.ex.httpStatus);
     return true;
   }
   bool photosRefused() {
     if (!photoCheckDue(t_.ex)) return false;
     demotePhotos();
+    if (t_.photos.connectors == TurnPhotos::Connectors::Checked)   // E2-CON1: with the photos as lines they may be the cause too
+      t_.photos.connectors = t_.rounds ? TurnPhotos::Connectors::Later : TurnPhotos::Connectors::First;
     if (t_.plan.thinking) t_.photosNew.clear();   // E2-MDL1: the thinking goes with them, so no photo is taken as the cause
     hlog::logf("plain(%s): photos refused %d: %u as lines", d_.chatKey.c_str(), t_.ex.httpStatus,
                (unsigned)t_.plan.attached.size());

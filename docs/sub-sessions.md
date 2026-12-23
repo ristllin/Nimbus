@@ -483,8 +483,10 @@ has** (`antDispatch` in `lib/harness/src/providers/anthropic.cpp`):
   connectors, the model and the instructions it was made from. The device compares them at
   every start of a helper and updates the agent in place when they differ
   (`anthropic: agent <id> updated`), and once after a restart. A helper that is running keeps
-  what it started with. If the update is refused, the helper starts with the earlier set-up and
-  the next one tries again. Over the Cumulo router no connector rides, so nothing is compared.
+  what it started with. If the update does not land, that one helper starts with lists of its own
+  (`agent_with_overrides`): today's connectors when the fault is passing, none when the provider
+  refused the update. So a helper never runs with a connector you removed or switched off. The
+  next one tries the update again. Over the Cumulo router no connector rides, so nothing is compared.
 
 The host harness runs this whole chain live: `nimbus-lab sub` in
 `tools/harness-lab` (add `--nvs-full` to reproduce a full partition).

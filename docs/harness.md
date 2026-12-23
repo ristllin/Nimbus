@@ -1275,13 +1275,20 @@ after a restart.
   before: a closed turn's thinking is never sent.
 - **A refused request that carried the owner's connectors** (lane E2-CON1; `plain/connector_watch.h`): a 400, 422 or 424 with
   no class of its own is asked once more without them, before the photos and the paid account check, because a server the
-  provider cannot use makes it refuse every request. Answered: with one left out, that one is found; with several, each is tried
-  again from the next turn on, one a turn. Refused again: another cause, they come back and the turn asks no more on their
-  account. A connector left out is tried again after 30 minutes, at a turn's first request only: thinking is bound to the tools
-  it was made under, so inside a turn the open turn's thinking is left out alone first, and goes with the connectors after that.
-  A fall-over leaves the verdict open. `providerTools` leaves the connector out and says so after the last tool's description
-  (`kConnOut`), so a refused try leaves the cached prefix byte for byte as it was. The owner's lines go out at the turn's end in
-  his own chat (`ChatBinding::tellConnectors`). Helpers on OpenAI keep the full list: no recorded answer shows what a dead
+  provider cannot use makes it refuse every request. The header has the whole table of what follows: a first refusal of one is
+  tried again at the next turn, its second one is told and starts a rest of 30 minutes, each connector with its own time; several
+  go together and come back one a turn, and one in trouble again within 30 minutes is looked for in the same turn, at most three
+  alone. So over three hours with one connector that fails now and then the tools change at most 12 times in 36 messages (a test
+  holds it), and a change is what costs: the conversation is cached anew. Refused without them too: another cause, they come back
+  and the turn asks no more on their account, unless its photos go as their lines after that. A try is made at a turn's first
+  request only: thinking is bound to the tools it was made under, so inside a turn the open turn's thinking is left out alone
+  first, and goes with the connectors after that. A fall-over leaves the verdict open. Who rode is read from what the codec wrote.
+  `providerTools` leaves the connector out and says so after the last tool's description (`kConnOut`, for those this head would
+  carry), so a refused try leaves the cached prefix byte for byte as it was. That fact and the owner's lines
+  (`ChatBinding::tellConnectors`, at the turn's end) stand in his own chats alone (`HeadEndpoint::ownersChat`); a second admin's
+  chat and a group have neither, nor that Mistral refused his key. He hears of one connector two hours after its last line at the
+  earliest and three times a day at the most, when it is not as he last heard; his own change of it does not wait. That memory
+  is by the wall clock and in the file, so a restart does not shorten it. Helpers on OpenAI keep the full list: no recorded answer shows what a dead
   server does to them.
 - **Where photo copies live** (lane E2-PHO2): a home is the account an upload lands in, one entry of `kFileHomes`
   (`providers/image_parts.cpp`: the key's slug, the host, the auth header, the upload's form fields): Anthropic (0) and

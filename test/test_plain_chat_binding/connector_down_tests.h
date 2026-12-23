@@ -6,7 +6,7 @@
 
 namespace con1 {
 
-constexpr uint32_t kHalfHour = plain::ConnectorWatch::kTryAgainMs;
+constexpr uint32_t kHalfHour = plain::ConnectorWatch::kRestMs, kTwoHours = plain::ConnectorWatch::kQuietS * 1000;
 
 std::string between(const std::string& s, const char* from, const char* to) {
   const size_t a = s.find(from), b = a == std::string::npos ? a : s.find(to, a);
@@ -106,27 +106,40 @@ struct Rig {
     TEST_ASSERT_EQUAL_STRING_MESSAGE(expected.c_str(), said.c_str(), at);
     if (answered) TEST_ASSERT_TRUE_MESSAGE(has(dev.sent.at(before), "Here is the answer."), dev.sent.at(before).c_str());
   }
+  // Dead: its first refusal is nobody's business yet, its second one is told and starts its rest.
+  void found(const std::string& carried, const std::string& name, int line = __builtin_LINE());
   std::string tools() const { return between(dev.model.last().body, "\"tools\":[", "\"tool_choice\""); }
 };
 std::string gone(const std::string& name) {
   return "The connector \"" + name + "\" can't be reached, so answers go on without it. It is tried again in about 30 minutes. "
          "Check it under Assistant > Connectors, or switch it off there.";
 }
+int naming(const std::vector<std::string>& lines, const std::string& word) {
+  int n = 0;
+  for (const std::string& l : lines) n += has(l, word);
+  return n;
+}
 std::string back(const std::string& name) { return "The connector \"" + name + "\" works again."; }
+void Rig::found(const std::string& carried, const std::string& name, int line) {
+  turn((carried + "! -").c_str(), {}, true, line);
+  turn((carried + "! -").c_str(), {gone(name)}, true, line);
+}
 const char kFact[] = " Connectors left out for now, because a request with them failed (server down or sign-in refused; the device "
                      "tries again): benchtools";
 
-// One connector, its server down, no second provider: every message is answered, at one refused request in all; the owner reads
-// one line, and the assistant has the fact from the resend on.
+// One connector, its server down, no second provider: every message is answered, at two refused requests in all; the owner reads
+// one line, and the assistant has the fact from the first resend on.
 void test_a_connector_that_cannot_be_reached_does_not_take_the_assistant_away() {
   Rig r({"benchtools"});
   r.p.down = {"benchtools"};
   r.boot();
-  r.turn("benchtools! -", {gone("benchtools")});
+  r.turn("benchtools! -");
   const auto& asked = r.dev.model.requests();
   TEST_ASSERT_EQUAL_MESSAGE(2, (int)asked.size(), "no account check, no other request");
   TEST_ASSERT_FALSE(has(asked[0].body, "left out for now"));
   TEST_ASSERT_EQUAL_MESSAGE(1, (int)count(asked[1].body, kFact), "the assistant knows it in that very turn");
+  r.turn("benchtools! -", {gone("benchtools")});   // asked once more at the next message: a hiccup is no outage
+  TEST_ASSERT_EQUAL(4, (int)asked.size());
   r.dev.oweRows();   // as the device hands a chat the lines it was sent
   r.turn("-");
   r.turn("-");
@@ -140,7 +153,7 @@ void test_a_connector_left_out_is_tried_again_and_its_return_is_told_once() {
   Rig r({"benchtools"});
   r.p.down = {"benchtools"};
   r.boot();
-  r.turn("benchtools! -", {gone("benchtools")});
+  r.found("benchtools", "benchtools");
   const std::string without = r.tools();
   r.dev.ms += kHalfHour - 60000;
   r.turn("-");
@@ -151,24 +164,47 @@ void test_a_connector_left_out_is_tried_again_and_its_return_is_told_once() {
   r.p.down.clear();
   r.turn("-");
   r.dev.ms += kHalfHour;
-  r.turn("benchtools", {back("benchtools")});
+  r.turn("benchtools");   // an hour after the line that it is gone: he hears of it two hours after that line
   TEST_ASSERT_FALSE(has(r.tools(), "left out for now"));
   const std::string with = r.tools();
   r.turn("benchtools");
   TEST_ASSERT_EQUAL_STRING(with.c_str(), r.tools().c_str());
-  r.p.down = {"benchtools"};   // the next outage is told again
+  r.dev.ms += kHalfHour * 2;
+  r.turn("benchtools", {back("benchtools")});
+  r.turn("benchtools");
+  r.p.down = {"benchtools"};
+  r.turn("benchtools! -");
+  r.turn("benchtools! -");   // out for good since he heard that it works: the next line says so, in its time
+  r.dev.ms += kTwoHours;
   r.turn("benchtools! -", {gone("benchtools")});
 }
 
-// The same after a restart: still out, not told again, tried half an hour later. The file is written when the state changes,
-// not at each message or at a try that finds nothing new.
-void test_a_restart_changes_nothing_for_a_connector_left_out() {
+// One that comes and goes between two lines is no news: he last heard that it is gone, and it is.
+void test_what_he_heard_last_and_is_so_is_not_said_again() {
   Rig r({"benchtools"});
   r.p.down = {"benchtools"};
   r.boot();
-  r.turn("benchtools! -", {gone("benchtools")});
+  r.found("benchtools", "benchtools");
+  r.p.down.clear();
+  r.dev.ms += kHalfHour;
+  r.turn("benchtools");
+  r.p.down = {"benchtools"};
+  r.turn("benchtools! -");   // back a moment ago: no second chance
+  r.dev.ms += kTwoHours;
+  r.turn("benchtools! -");
+  r.turn("-");
+}
+
+// The same after a restart: still out, not told again; its first message is a try, as nobody knows how long the device was off. The
+// file is written when the state changes, not at each message or at a try that finds nothing new.
+void test_a_restart_tries_at_once_and_tells_nothing_twice() {
+  Rig r({"benchtools"});
+  r.p.down = {"benchtools"};
+  r.boot();
+  r.found("benchtools", "benchtools");
   const int saves = r.saves;
   r.restart();
+  r.turn("benchtools! -");
   r.turn("-");
   r.dev.ms += kHalfHour;
   r.turn("benchtools! -");
@@ -176,10 +212,10 @@ void test_a_restart_changes_nothing_for_a_connector_left_out() {
   TEST_ASSERT_EQUAL_MESSAGE(saves, r.saves, "nothing has changed");
   r.restart();
   r.p.down.clear();
-  r.turn("-");
-  r.dev.ms += kHalfHour;
+  r.turn("benchtools");   // a restart does not shorten the two hours
+  r.dev.ms += kTwoHours;
+  r.restart();
   r.turn("benchtools", {back("benchtools")});
-  TEST_ASSERT_EQUAL_STRING("", r.file.c_str());
   for (const char* torn : {"zz", "0123456", "0123456789abcdefA", "0123456789abcdef"}) {   // a file that holds nothing known: none out
     r.file = torn;
     r.restart();
@@ -219,9 +255,10 @@ void test_two_dead_connectors_are_each_found_and_told() {
   r.turn("docs");
   r.dev.ms += kHalfHour;
   r.p.down = {"wiki"};   // the first one is up again: tried one a message, the longest without a try first
-  r.turn("benchtools+docs", {back("benchtools")});
-  r.turn("benchtools+docs+wiki! benchtools+docs");
   r.turn("benchtools+docs");
+  r.turn("benchtools+docs+wiki! benchtools+docs");
+  r.dev.ms += kTwoHours;
+  r.turn("benchtools+docs+wiki! benchtools+docs", {back("benchtools")});   // each has its own time
 }
 
 // The server goes down inside a tool turn, with a connector beside it that works. Claude's thinking is bound to the tools it was
@@ -254,11 +291,12 @@ void test_a_connector_that_dies_inside_a_tool_turn_does_not_end_it() {
     };
     if (dies) {
       // A refusal of the thinking is always a 400: with another status it goes with the connectors, not alone before them.
-      r.turn(c.status == 400 ? "benchtools benchtools! benchtools! -" : "benchtools benchtools! -", {gone("benchtools")});
+      r.turn(c.status == 400 ? "benchtools benchtools! benchtools! -" : "benchtools benchtools! -");
     } else {
       r.turn("benchtools benchtools! benchtools");
     }
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)count(r.dev.model.last().body, "\"type\":\"tool_result\""), "the turn's tool result is kept");
+    if (dies) r.turn("benchtools! -", {gone("benchtools")});
     r.turn(dies ? "-" : "benchtools");
   }
 }
@@ -292,7 +330,7 @@ void test_a_try_refused_for_another_cause_changes_nothing() {
   Rig r({"benchtools"});
   r.p.down = {"benchtools"};
   r.boot();
-  r.turn("benchtools! -", {gone("benchtools")});
+  r.found("benchtools", "benchtools");
   r.dev.ms += kHalfHour;
   r.p.alsoRefuses = [](const std::string& body) { return has(body, "\"tools\""); };
   r.turn("benchtools! -! account", {}, /*answered=*/false);
@@ -301,27 +339,54 @@ void test_a_try_refused_for_another_cause_changes_nothing() {
   r.turn("-");
 }
 
-// Only the owner's own chat reads of it: not a member's (which carries no connector), not a group he writes in. What was found
-// there is told at his next message in his chat.
+// Only the owner's own chat reads of it, in a line and in the assistant's fact: not a member's (which carries no connector), not a
+// group he writes in, not a second admin's. What was found there is told at his next message in his chat.
 void test_only_the_owners_chat_reads_of_a_connector() {
   Rig r({"benchtools"});
   r.p.down = {"benchtools"};
-  r.dev.role = nimbus::orch::Role::User;
-  r.boot("2002");
-  r.turn("-");
-  TEST_ASSERT_FALSE(has(r.dev.model.last().body, "benchtools"));
-  r.dev.role = nimbus::orch::Role::Admin;
-  r.boot("-100500");
-  r.turn("benchtools! -");
-  r.boot("2002");
-  r.dev.role = nimbus::orch::Role::User;
-  r.boot("2002");
-  r.turn("-");
-  TEST_ASSERT_FALSE(has(r.dev.model.last().body, "benchtools"));
+  const auto chat = [&r](const char* id, nimbus::orch::Role role, const char* carried) {
+    r.dev.role = role;
+    r.boot(id);
+    r.turn(carried);
+    TEST_ASSERT_FALSE_MESSAGE(has(r.dev.model.last().body, "benchtools") || has(r.dev.model.last().body, "left out for now"), id);
+  };
+  chat("2002", nimbus::orch::Role::User, "-");
+  chat("-100500", nimbus::orch::Role::Admin, "benchtools! -");
+  chat("3003", nimbus::orch::Role::Admin, "benchtools! -");
+  chat("2002", nimbus::orch::Role::User, "-");
   r.dev.role = nimbus::orch::Role::Admin;
   r.boot();
   r.turn("-", {gone("benchtools")});
+  TEST_ASSERT_TRUE(has(r.dev.model.last().body, kFact));
   r.turn("-");
+  // A member's turn when a try is due carries nothing, so it says nothing of the connector, and a refusal of it is no connector's:
+  // the owner's next one is the try.
+  r.dev.ms += kTwoHours;
+  chat("2002", nimbus::orch::Role::User, "-");
+  r.p.alsoRefuses = [](const std::string& body) { return has(body, "\"tools\""); };
+  r.turn("-! account", {}, /*answered=*/false);
+  r.p.alsoRefuses = nullptr;
+  r.dev.role = nimbus::orch::Role::Admin;
+  r.boot();
+  r.turn("benchtools! -");
+  r.turn("-");
+}
+// Nor that Mistral refused his key.
+void test_a_refused_key_is_read_in_the_owners_chat_alone() {
+  for (const char* id : {"1001", "3003", "-100500"}) {
+    Rig r({"docs"});
+    r.dev.reg.add("more", "More tools.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) { return nimbus::orch::ToolResult::ok("x"); });
+    r.dev.moreDeps = [](plain::ChatBindingDeps& d) {
+      d.connectorFacts = [] {
+        plain::ConnectorFacts f;
+        f.state = plain::FoundState::KeyRefused;
+        return f;
+      };
+    };
+    r.boot(id);
+    r.turn("docs");
+    TEST_ASSERT_EQUAL_MESSAGE(std::string(id) == "1001", has(r.tools(), "Mistral refused the key"), id);
+  }
 }
 
 // The owner acts. Switched off: forgotten, nothing said. A new address or token: tried at the next message, not half an hour
@@ -330,14 +395,18 @@ void test_what_the_owner_changes_is_tried_at_the_next_message() {
   Rig r({"benchtools"});
   r.p.down = {"benchtools"};
   r.boot();
-  r.turn("benchtools! -", {gone("benchtools")});
+  r.found("benchtools", "benchtools");
   r.token = "tok-new";
-  r.turn("benchtools! -", {gone("benchtools")});
+  r.turn("benchtools! -", {gone("benchtools")});   // he changed it and looks for the answer: no two hours
   r.turn("-");
   r.list[0].url = "https://moved.example.test/mcp";
   r.p.down.clear();
   r.turn("benchtools", {back("benchtools")});
   r.p.down = {"benchtools"};
+  r.turn("benchtools! -");
+  r.token = "tok-newer";
+  r.turn("benchtools! -");   // three lines today: no fourth, whatever he does
+  r.dev.ms += 12 * kTwoHours;
   r.turn("benchtools! -", {gone("benchtools")});
   r.list[0].enabled = false;
   r.turn("-");
@@ -353,7 +422,7 @@ void test_a_token_that_renews_itself_is_no_change() {
   r.list[0].hasOauth = true;
   r.p.down = {"benchtools"};
   r.boot();
-  r.turn("benchtools! -", {gone("benchtools")});
+  r.found("benchtools", "benchtools");
   r.token = "tok-hour-two";
   r.turn("-");
 }
@@ -368,7 +437,7 @@ void test_openai_the_same_and_the_sandbox_stays() {
     r.p.status = status;
     r.p.down = {"benchtools"};
     r.boot();
-    r.turn("benchtools! -", {gone("benchtools")});
+    r.found("benchtools", "benchtools");
     TEST_ASSERT_TRUE(has(r.dev.model.last().body, "\"code_interpreter\""));
     TEST_ASSERT_EQUAL(1, (int)count(r.dev.model.last().body, kFact));
     r.turn("-");
@@ -395,7 +464,7 @@ void test_a_connector_that_never_rode_is_not_blamed() {
   r.p.status = 424;
   r.p.down = {"benchtools"};
   r.boot();
-  r.turn("benchtools! -", {gone("benchtools")});
+  r.found("benchtools", "benchtools");
   TEST_ASSERT_TRUE(has(r.tools().empty() ? r.dev.model.last().body : r.tools(), kFact));
 }
 
@@ -420,6 +489,7 @@ void test_an_open_verdict_is_not_settled_by_another_turn() {
   r.boot();
   r.p.down.clear();
   r.turn("benchtools");   // it is up again: nobody was told, nothing is said
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("", r.file.c_str(), "answered with it: nothing is wrong");
 }
 
 // With a second provider the head answers itself: a dead connector is no reason to leave it.
@@ -428,7 +498,7 @@ void test_the_head_is_not_left_for_a_dead_connector() {
   r.p.down = {"benchtools"};
   r.dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
   r.boot();
-  r.turn("benchtools! -", {gone("benchtools")});
+  r.found("benchtools", "benchtools");
   TEST_ASSERT_EQUAL_STRING("api.anthropic.com", r.dev.model.last().req.host.c_str());
 }
 
@@ -450,7 +520,7 @@ void test_another_heads_answer_is_no_verdict() {
   TEST_ASSERT_EQUAL_STRING_MESSAGE("", r.file.c_str(), "no verdict");
   busy = false;
   nimbus::orch::providerPark().clear();
-  r.turn("benchtools! -", {gone("benchtools")});
+  r.found("benchtools", "benchtools");
 }
 
 // The line is owed until the channel took it.
@@ -465,6 +535,7 @@ void test_the_line_is_owed_until_it_was_sent() {
     };
   };
   r.boot();
+  r.turn("benchtools! -");
   r.turn("benchtools! -");
   r.turn("-");
   refuses = false;
@@ -496,19 +567,282 @@ void test_a_routine_is_not_lost_to_a_dead_connector() {
   TEST_ASSERT_TRUE(plain::runRoutine(rd, fire, rep).ok());
   TEST_ASSERT_EQUAL_STRING("benchtools! -", r.p.log.c_str());
   TEST_ASSERT_TRUE(has(r.dev.model.last().body, kFact));
+  r.turn("benchtools! -", {gone("benchtools")});
+  r.turn("-");
+}
+
+// ---- the review of 668ae4f36 (analysis-2026-12-21/review-con1.md) -----------------------------------------------------
+
+// D1: a dead connector and a photo the provider refuses, in one message. Each is found: the photo goes as its line, the connector is
+// out, the message is answered, and so are the next ones.
+void test_a_refused_photo_beside_a_dead_connector_hides_neither() {
+  Rig r({"benchtools"});
+  nimbus::orch::TurnImages set;
+  onePhoto(set);
+  r.p.down = {"benchtools"};
+  r.p.alsoRefuses = [](const std::string& body) { return has(body, "\"type\":\"image\""); };
+  r.boot();
+  r.dev.photos = &set;
+  r.turn("benchtools! -! benchtools! -");
+  r.dev.photos = nullptr, r.dev.stored = &set;
+  r.turn("benchtools! -", {gone("benchtools")});
+  for (int i = 0; i < 8; ++i) r.dev.ms += 5 * 60000 / 2, r.turn("-");
+}
+// A photo the provider refuses after a tool round, with a connector that works: it is back in the request that is answered.
+void test_a_photo_refused_inside_a_turn_costs_no_connector() {
+  Rig r({"docs"});
+  nimbus::orch::TurnImages set;
+  onePhoto(set);
+  bool tool = true;
+  r.p.answer = [&tool] {
+    const bool now = tool;
+    tool = false;
+    return now ? sp::call("read_file", R"({"path":"notes.txt"})") : sp::say("Here is the answer.");
+  };
+  r.p.alsoRefuses = [](const std::string& body) { return has(body, "\"type\":\"image\"") && has(body, "\"tool_result\""); };
+  r.boot();
+  r.dev.photos = &set;
+  r.turn("docs docs! -! docs");
+  TEST_ASSERT_EQUAL_STRING("", r.file.c_str());
+}
+// ... and the other way round: refused photos in view do not keep a connector out that works again.
+void test_photos_in_view_that_are_refused_do_not_keep_a_connector_out() {
+  Rig r({"benchtools"});
+  nimbus::orch::TurnImages set;
+  for (int i = 0; i < 2; ++i) onePhoto(set);
+  set.items[1].ref = "fedcba9876543210";
+  r.p.down = {"benchtools"};
+  r.boot();
+  r.found("benchtools", "benchtools");
+  r.p.down.clear();
+  r.p.alsoRefuses = [](const std::string& body) { return has(body, "\"type\":\"image\""); };
+  r.dev.photos = &set;
+  r.turn("-! -");   // no connector rides: the photos go as their lines
+  r.dev.photos = nullptr, r.dev.stored = &set;
+  r.dev.ms += kTwoHours;
+  r.p.log.clear();
+  TEST_ASSERT_TRUE(r.dev.say("A message.").ok());
+  TEST_ASSERT_TRUE_MESSAGE(r.p.log.size() >= 10 && r.p.log.compare(r.p.log.size() - 10, 10, "benchtools") == 0, r.p.log.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent.back(), "works again"), r.dev.sent.back().c_str());
+}
+
+// D2 to D5, the watch over time. One message every five minutes; `down(i)`: who is dead at message i. What it costs and what the
+// owner gets: how often the tools changed (each time the conversation is written to the cache anew), the messages a connector
+// rode in, the refused requests, his lines.
+struct Hours {
+  int changes = 0, refused = 0, lines = 0, most = 0;
+  std::map<std::string, int> rode, told;     // told: his lines of that one
+  std::vector<uint32_t> at;                  // when they came (ms), of `flappy`
+  std::string say() const {
+    std::string out = std::to_string(changes) + " changes, " + std::to_string(refused) + " refused (at most " + std::to_string(most) + " a message), " +
+                      std::to_string(lines) + " lines";
+    for (const auto& r : rode) out += ", " + r.first + " in " + std::to_string(r.second);
+    return out;
+  }
+};
+Hours over(Rig& r, int messages, uint32_t stepMs, const std::function<std::vector<std::string>(int)>& down) {
+  Hours h;
+  std::string before;
+  for (int i = 0; i < messages; ++i) {
+    r.p.down = down(i);
+    r.p.log.clear();
+    const size_t sent = r.dev.sent.size();
+    TEST_ASSERT_TRUE(r.dev.say("A message.").ok());
+    TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent.at(sent), "Here is the answer."), (std::to_string(i) + ": " + r.p.log).c_str());
+    h.lines += (int)(r.dev.sent.size() - sent) - 1;
+    for (size_t l = sent + 1; l < r.dev.sent.size(); ++l)
+      for (const std::string& n : r.p.names)
+        if (has(r.dev.sent[l], "\"" + n + "\"")) ++h.told[n], n == "flappy" ? h.at.push_back(r.dev.ms) : void();
+    const int refused = (int)count(r.p.log, "!");
+    h.refused += refused, h.most = std::max(h.most, refused);
+    h.changes += !before.empty() && before != r.tools();
+    before = r.tools();
+    for (const std::string& n : r.p.names) h.rode[n] += r.p.carries(r.dev.model.last().body, n);
+    r.dev.ms += stepMs;
+  }
+  return h;
+}
+void test_over_three_hours_the_tools_change_seldom() {
+  struct Case {
+    std::vector<std::string> names;
+    int every;   // `flappy` fails at one message in so many, by a fixed drawing
+  };
+  Hours worst;
+  int docs = 36;
+  for (const Case& c : {Case{{"docs", "flappy"}, 2}, Case{{"docs", "flappy"}, 3}, Case{{"docs", "flappy"}, 10}, Case{{"flappy"}, 3},
+                        Case{{"dead", "docs", "flappy"}, 3}, Case{{"docs", "flappy", "dead"}, 5}, Case{{"flappy", "docs", "wiki", "dead"}, 3}})
+    for (uint32_t seed = 1; seed <= 12; ++seed) {
+      Rig r(c.names);
+      r.boot();
+      uint32_t x = seed * 2654435761u;
+      const Hours h = over(r, 36, 5 * 60000, [&](int) {
+        std::vector<std::string> down;
+        x = x * 1664525u + 1013904223u;
+        if ((x >> 16) % (uint32_t)c.every == 0) down.push_back("flappy");
+        if (std::find(c.names.begin(), c.names.end(), "dead") != c.names.end()) down.push_back("dead");
+        return down;
+      });
+      const std::string what = std::to_string(c.names.size()) + " connectors, one in " + std::to_string(c.every) + ", drawing " + std::to_string(seed) + ": " + h.say();
+      if (std::getenv("CON_FIGURES")) std::printf("CON %s\n", what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(h.changes <= 12, what.c_str());     // 35 before
+      TEST_ASSERT_TRUE_MESSAGE(h.most <= 3, what.c_str());         // (at worst 5: the one on trial, three alone, all)
+      TEST_ASSERT_TRUE_MESSAGE(h.told.count("flappy") ? h.told.at("flappy") <= 2 : true, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(c.names.size() > 2, h.told.count("dead") ? h.told.at("dead") : 0, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)h.told.count("docs"), what.c_str());   // nothing was ever wrong with it
+      worst.changes = std::max(worst.changes, h.changes), worst.refused = std::max(worst.refused, h.refused);
+      worst.lines = std::max(worst.lines, h.lines), worst.most = std::max(worst.most, h.most);
+      if (h.rode.count("docs")) docs = std::min(docs, h.rode.at("docs"));
+    }
+  if (std::getenv("CON_FIGURES")) std::printf("CON worst: %s, docs in at least %d\n", worst.say().c_str(), docs);
+  TEST_ASSERT_TRUE_MESSAGE(docs >= 30, std::to_string(docs).c_str());   // the healthy one rides on
+}
+// Over three days: two lines of one connector stand two hours apart, and no four of them in one day.
+void test_over_days_a_connector_that_comes_and_goes_is_seldom_news() {
+  for (uint32_t seed = 1; seed <= 4; ++seed) {
+    Rig r({"docs", "flappy"});
+    r.boot();
+    uint32_t x = seed * 2654435761u;
+    const Hours h = over(r, 216, 20 * 60000, [&x](int) {
+      x = x * 1664525u + 1013904223u;
+      return (x >> 16) % 2 ? std::vector<std::string>{} : std::vector<std::string>{"flappy"};
+    });
+    TEST_ASSERT_TRUE_MESSAGE(h.at.size() >= 3, h.say().c_str());
+    for (size_t i = 1; i < h.at.size(); ++i) TEST_ASSERT_TRUE(h.at[i] - h.at[i - 1] >= kTwoHours);
+    for (size_t i = 3; i < h.at.size(); ++i) TEST_ASSERT_TRUE(h.at[i] - h.at[i - 3] >= 12 * kTwoHours);
+    TEST_ASSERT_TRUE_MESSAGE(h.at.size() >= 6, h.say().c_str());   // and three again after a day of silence
+  }
+}
+// D4: a server that sleeps and is woken by the first call is used from the second message on, and nobody is told of an outage.
+void test_a_server_that_wakes_at_the_first_call_is_used() {
+  Rig r({"benchtools"});
+  r.boot();
+  const Hours h = over(r, 40, 5 * 60000, [](int i) { return i ? std::vector<std::string>{} : std::vector<std::string>{"benchtools"}; });
+  TEST_ASSERT_EQUAL_MESSAGE(39, h.rode.at("benchtools"), h.say().c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(0, h.lines, h.say().c_str());
+}
+// D3: one that works again is tried after its own half hour, whatever another one does meanwhile.
+void test_each_connector_rests_its_own_time() {
+  Rig r({"alpha", "flappy", "wiki"});
+  r.boot();
+  const Hours h = over(r, 60, 3 * 60000, [](int i) {
+    if (i < 3) return std::vector<std::string>{"alpha"};
+    return i % 3 ? std::vector<std::string>{} : std::vector<std::string>{"flappy"};
+  });
+  TEST_ASSERT_TRUE_MESSAGE(h.rode.at("alpha") >= 45, h.say().c_str());
+  TEST_ASSERT_TRUE_MESSAGE(h.rode.at("wiki") >= 50, h.say().c_str());
+}
+// D5: a device switched off and on between short uses tries at each start.
+void test_short_sessions_still_find_it_again() {
+  Rig r({"benchtools"});
+  r.p.down = {"benchtools"};
+  r.boot();
+  r.found("benchtools", "benchtools");
+  r.p.down.clear();
+  r.restart();
+  r.turn("benchtools");
+  r.dev.ms += kTwoHours;
+  r.turn("benchtools", {back("benchtools")});
+}
+// D2: in trouble again within the half hour, the one at fault is looked for in that same message, at most three alone, the latest in
+// trouble first; then all go, as at the first time.
+void test_a_second_outage_is_searched_in_the_same_message() {
+  Rig r({"a", "b", "c", "d", "e"});
+  r.boot();
+  r.p.down = {"d"};
+  r.turn("a+b+c+d+e! -");
+  r.p.down.clear();
+  for (const char* t : {"a", "a+b", "a+b+c", "a+b+c+d", "a+b+c+d+e"}) r.dev.ms += 60000, r.turn(t);
+  r.p.down = {"d"};   // e came back last, then d
+  r.turn("a+b+c+d+e! a+b+c+d! a+b+c+e", {gone("d")});
+  r.turn("a+b+c+e");
+  r.p.down = {"a", "d"};   // a came back first: it is not among the three
+  r.turn("a+b+c+e! a+b+c! a+b+e! a+c+e! -");
+  r.turn("a! -", {gone("a")});
+  r.turn("b");
+}
+
+// D7: a card the wire leaves off is never the cause: one no Claude request holds, and Gmail with a sign-in that failed.
+void test_a_card_that_is_not_on_the_wire_is_not_blamed() {
+  for (const bool openai : {false, true}) {
+    Rig r({"gh"}, openai ? "openai" : "anthropic");
+    if (openai) r.model = "gpt-5.6-luna", r.list[0].connectorId = "connector_gmail", r.list[0].auth = 0;
+    else r.list[0].prov = "any", r.token = "tok-gh";
+    r.list[0].kind = "connector", r.list[0].url.clear();
+    int asked = 0;
+    r.p.alsoRefuses = [&asked](const std::string& body) { return has(body, "\"tools\"") && !asked++; };   // a passing 400
+    r.boot();
+    (void)r.dev.say("A message.");
+    TEST_ASSERT_EQUAL_STRING("-! account", r.p.log.c_str());
+    TEST_ASSERT_EQUAL_STRING("", r.file.c_str());
+    TEST_ASSERT_EQUAL(0, naming(r.dev.sent, "\"gh\""));
+  }
+}
+// D8, D11: the fact names only what this head would carry.
+void test_another_providers_connector_is_not_named() {
+  Rig r({"benchtools"});
+  r.p.down = {"benchtools"};
+  r.boot();
+  r.found("benchtools", "benchtools");
+  r.dev.provider = "openai", r.model = "gpt-5.6-luna";
+  r.boot();
+  r.turn("-");
+  TEST_ASSERT_FALSE(has(r.dev.model.last().body, "left out for now"));
+  r.dev.provider = "anthropic", r.model = "claude-sonnet-5-5";
+  r.boot();
+  r.turn("-");
+  TEST_ASSERT_TRUE(has(r.dev.model.last().body, kFact));
+}
+// D12: a name the assistant's list cannot hold has a word in its place; a long one is cut between two letters for the owner.
+void test_a_name_survives_as_it_can() {
+  Rig r({"benchtools"});
+  const std::string hebrew = "\xd7\x9b\xd7\x9c\xd7\x99\xd7\x9d", longOne = std::string(63, 'x') + "\xc3\xa9tude";
+  for (const std::string& name : {hebrew, longOne}) {
+    r.p.names = r.p.down = {name};
+    r.list[0].name = name;
+    r.boot();
+    r.turn((name + "! -").c_str());
+    TEST_ASSERT_TRUE(has(r.dev.model.last().body, name == hebrew ? "tries again): one without a readable name\"" : "tries again): xxx"));
+    r.turn((name + "! -").c_str(), {gone(name == hebrew ? hebrew : std::string(63, 'x'))});
+  }
+}
+// D14: a host that sends nothing more in this turn (the daemon after its pause line) keeps the line for the next one.
+void test_a_line_waits_for_a_turn_that_can_carry_it() {
+  Rig r({"benchtools"});
+  r.p.down = {"benchtools"};
+  plain::connectorWatch.hold = true;
+  r.boot();
+  r.turn("benchtools! -");
+  r.turn("benchtools! -");
+  r.turn("-");
+  plain::connectorWatch.hold = false;
   r.turn("-", {gone("benchtools")});
 }
 
 void run() {
+  RUN_TEST(test_a_refused_photo_beside_a_dead_connector_hides_neither);
+  RUN_TEST(test_a_photo_refused_inside_a_turn_costs_no_connector);
+  RUN_TEST(test_photos_in_view_that_are_refused_do_not_keep_a_connector_out);
+  RUN_TEST(test_over_three_hours_the_tools_change_seldom);
+  RUN_TEST(test_over_days_a_connector_that_comes_and_goes_is_seldom_news);
+  RUN_TEST(test_what_he_heard_last_and_is_so_is_not_said_again);
+  RUN_TEST(test_a_server_that_wakes_at_the_first_call_is_used);
+  RUN_TEST(test_each_connector_rests_its_own_time);
+  RUN_TEST(test_short_sessions_still_find_it_again);
+  RUN_TEST(test_a_second_outage_is_searched_in_the_same_message);
+  RUN_TEST(test_a_card_that_is_not_on_the_wire_is_not_blamed);
+  RUN_TEST(test_another_providers_connector_is_not_named);
+  RUN_TEST(test_a_name_survives_as_it_can);
+  RUN_TEST(test_a_line_waits_for_a_turn_that_can_carry_it);
   RUN_TEST(test_a_connector_that_cannot_be_reached_does_not_take_the_assistant_away);
   RUN_TEST(test_a_connector_left_out_is_tried_again_and_its_return_is_told_once);
-  RUN_TEST(test_a_restart_changes_nothing_for_a_connector_left_out);
+  RUN_TEST(test_a_restart_tries_at_once_and_tells_nothing_twice);
   RUN_TEST(test_of_several_connectors_only_the_dead_one_stays_out);
   RUN_TEST(test_two_dead_connectors_are_each_found_and_told);
   RUN_TEST(test_a_connector_that_dies_inside_a_tool_turn_does_not_end_it);
   RUN_TEST(test_another_cause_costs_one_refused_request_and_no_connector);
   RUN_TEST(test_a_try_refused_for_another_cause_changes_nothing);
   RUN_TEST(test_only_the_owners_chat_reads_of_a_connector);
+  RUN_TEST(test_a_refused_key_is_read_in_the_owners_chat_alone);
   RUN_TEST(test_what_the_owner_changes_is_tried_at_the_next_message);
   RUN_TEST(test_a_token_that_renews_itself_is_no_change);
   RUN_TEST(test_openai_the_same_and_the_sandbox_stays);

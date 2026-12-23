@@ -10,11 +10,15 @@ namespace con1 {
 
 // Anthropic's agents by its documented rules: an update replaces the fields it names and keeps the others (so a list is emptied
 // only by an empty list), a session runs with what its agent holds when it is made, an archived agent starts no session.
+constexpr char kRefused[] = R"({"type":"error","error":{"type":"invalid_request_error","message":"tools: another fault"}})";
 struct Agents : agent::HttpTransport {
   struct One { JsonDocument config; bool archived = false; };
   Recorded r;
   std::map<std::string, One> all;
   std::vector<std::string> ran;   // each session's connector address ("" for none)
+  std::string lastSession;        // the last session request
+  uint32_t updateWaitMs = 0;      // how long the last update may wait
+  bool refusesOverrides = false;
   int agentRequests = 0, updateStatus = 200;   // 0: the update gets no answer
 
   static std::string address(const JsonDocument& config) { return std::string(config["mcp_servers"][0]["url"] | ""); }
@@ -27,7 +31,7 @@ struct Agents : agent::HttpTransport {
     ++agentRequests;
     if (path.size() > 11 && updateStatus != 200) {
       out.status = updateStatus;
-      out.body = R"({"type":"error","error":{"type":"invalid_request_error","message":"tools: another fault"}})";
+      out.body = kRefused;
       return;
     }
     std::string id = path.size() > 11 ? path.substr(11) : "agent_" + std::to_string(all.size() + 1);
@@ -45,17 +49,29 @@ struct Agents : agent::HttpTransport {
     JsonDocument sent;
     deserializeJson(sent, body);
     const std::string id = sent["agent"].is<const char*>() ? sent["agent"] | "" : sent["agent"]["id"] | "";
+    lastSession = body;
     JsonDocument config = all[id].config;
-    for (JsonPair p : sent["agent"].as<JsonObject>()) config[p.key()] = p.value();   // a session's own overrides
-    if (all[id].archived) out.status = 400;
-    else ran.push_back(address(config));
-    out.body = all[id].archived ? fixture("session_create_400_archived_agent.json") : r.session;
+    const bool own = sent["agent"].is<JsonObject>();
+    for (JsonPair p : sent["agent"].as<JsonObject>()) config[p.key()] = p.value();   // a session's own lists, whole
+    if (all[id].archived || (own && (refusesOverrides || !fits(config)))) {
+      out.status = 400;
+      out.body = all[id].archived ? fixture("session_create_400_archived_agent.json") : std::string(kRefused);
+      return;
+    }
+    ran.push_back(address(config));
+    out.body = r.session;
+  }
+  // Every server has its toolset, and every toolset its server.
+  static bool fits(const JsonDocument& config) {
+    size_t sets = 0;
+    for (JsonObjectConst t : config["tools"].as<JsonArrayConst>()) sets += t["type"] == "mcp_toolset";
+    return sets == config["mcp_servers"].size() && config["tools"][0]["type"] == "agent_toolset_20260401";
   }
   bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string&) override {
     out.status = 200;
     const std::string path = req.path.substr(std::min(req.path.find("/v1/"), req.path.size()));   // over the router: behind its own
     if (path == "/v1/environments") out.body = r.env;
-    else if (path.rfind("/v1/agents", 0) == 0) onAgents(path, req.body, out);
+    else if (path.rfind("/v1/agents", 0) == 0) updateWaitMs = path.size() > 11 ? req.timeoutMs : 0, onAgents(path, req.body, out);
     else if (path == "/v1/sessions") onSession(req.body, out);
     else out.body = r.send;
     return out.status != 0;
@@ -67,9 +83,9 @@ struct Host {
   Agents provider;
   std::string server;   // the owner's connector, "" for none
   bool routed = false;
-  std::string runsWith;   // what the next helper is to run with, when it is not `server`
   const char* model = "claude-sonnet-5";
-  void helper(const char* what, int agents = 1) {
+  void helper(const char* what, int agents = 1) { helper(what, server.c_str(), agents); }
+  void helper(const char* what, const char* runsWith, int agents = 1) {
     auto pd = d.contract();
     if (routed) pd.routerBase = [] { return std::string("https://app.cumulo-nimbus.ai"); };
     pd.http = &provider;
@@ -80,7 +96,7 @@ struct Host {
     };
     char jobId[72] = {};
     TEST_ASSERT_EQUAL_MESSAGE((int)FabricErr::Ok, (int)providers::antDispatch(pd, "claude-sonnet-5", directive(model), jobId), what);
-    TEST_ASSERT_EQUAL_STRING_MESSAGE(runsWith.empty() ? server.c_str() : runsWith.c_str(), provider.ran.back().c_str(), what);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(runsWith, provider.ran.back().c_str(), what);
     TEST_ASSERT_EQUAL_MESSAGE(agents, provider.live(), what);
   }
 };
@@ -104,21 +120,46 @@ inline void test_an_unchanged_set_up_is_used_as_it_is_and_a_change_across_a_rest
   h.server = "https://b.example.test/mcp", h.helper("changed while it was off");
 }
 
-// An update that is refused or gets no answer costs no helper: it runs with the set-up as it was, and the next one tries again.
-inline void test_an_update_that_fails_is_tried_again_and_loses_no_helper() {
-  for (int status : {400, 429, 500, 0}) {
+// Review D10: an update that did not land costs no helper, and none ever runs with a connector that was removed or changed since.
+// The session has lists of its own then: those of now when the fault is passing (no answer, 429, 5xx); the built-in tools alone
+// when the provider refused, as it may be the lists it refuses. The next helper tries the update again. It holds the turn task
+// for 15 s at the most (D15).
+inline void test_an_update_that_fails_never_leaves_a_removed_connector() {
+  for (int status : {400, 403, 429, 500, 529, 0}) {
+    const std::string at = std::to_string(status);
+    const bool passing = status != 400 && status != 403;
     providers::antForgetIds();
     Host h;
     h.server = "https://a.example.test/mcp", h.helper("first");
     h.provider.updateStatus = status;
-    h.server = "https://b.example.test/mcp", h.runsWith = "https://a.example.test/mcp";
-    h.helper("refused"), h.helper("refused again");
-    TEST_ASSERT_EQUAL(3, h.provider.agentRequests);
+    h.server = "https://b.example.test/mcp";
+    h.helper(at.c_str(), passing ? h.server.c_str() : "");
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(15000, h.provider.updateWaitMs, at.c_str());
+    TEST_ASSERT_TRUE(h.provider.lastSession.find("\"type\":\"agent_with_overrides\"") != std::string::npos);
+    h.server = "";
+    h.helper((at + ", removed").c_str());
+    TEST_ASSERT_TRUE_MESSAGE(h.provider.lastSession.find("example.test") == std::string::npos, h.provider.lastSession.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(3, h.provider.agentRequests, "tried at each helper");
     TEST_ASSERT_TRUE(LogCapture::contains(status ? "anthropic: update agent HTTP" : "anthropic: update agent: no response"));
     h.provider.updateStatus = 200;
-    h.runsWith.clear();
     h.helper("taken");
+    TEST_ASSERT_TRUE(h.provider.lastSession.find("agent_with_overrides") == std::string::npos);
   }
+}
+// The provider refuses that form too: the helper is not started, and the reason is read as any refused start's.
+inline void test_a_session_whose_own_lists_are_refused_does_not_start() {
+  Host h;
+  h.server = "https://a.example.test/mcp", h.helper("first");
+  h.provider.updateStatus = 500, h.provider.refusesOverrides = true;
+  h.server = "";
+  auto pd = h.d.contract();
+  pd.http = &h.provider;
+  pd.attachAnthropic = nullptr;
+  char jobId[72] = {};
+  TEST_ASSERT_EQUAL((int)FabricErr::BadRequest, (int)providers::antDispatch(pd, "claude-sonnet-5", directive(), jobId));
+  TEST_ASSERT_EQUAL(1, (int)h.provider.ran.size());
+  TEST_ASSERT_EQUAL_STRING("", jobId);
+  TEST_ASSERT_TRUE(LogCapture::contains("anthropic: create session HTTP 400: invalid_request_error: tools: another fault"));
 }
 
 // Two models are two agents: a change reaches each at its own next helper, and one never stands for the other.
@@ -150,7 +191,8 @@ inline void test_over_the_router_an_agent_is_used_as_it_is() {
 }
 
 inline void run() {
-  RUN_TEST(test_an_update_that_fails_is_tried_again_and_loses_no_helper);
+  RUN_TEST(test_an_update_that_fails_never_leaves_a_removed_connector);
+  RUN_TEST(test_a_session_whose_own_lists_are_refused_does_not_start);
   RUN_TEST(test_each_models_agent_is_kept_up_to_date);
   RUN_TEST(test_over_the_router_an_agent_is_used_as_it_is);
   RUN_TEST(test_a_changed_connector_reaches_the_next_helper);

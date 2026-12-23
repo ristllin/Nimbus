@@ -2908,11 +2908,11 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: tool_descriptions
 - kind: build
-- bytes: 12760 -> 12882
-- sha8: 11ee65c0 -> 4b16d561
+- bytes: 12760 -> 12910
+- sha8: 11ee65c0 -> 41e033ba
 - lane: E2-CON1 (23 Dec 2026, asked for by the coordinator)
 - prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
-- why: a provider refuses every request that names a connector whose server it cannot use, so the device leaves that connector out for a while (plain/connector_watch.h). Without a word the assistant tells the owner that it has no such tool. The last tool's description ends with " Connectors left out for now, because a request with them failed (server down or sign-in refused; the device tries again):" and the names (122 B). It stands only in a request that leaves one out, on the owner's own grant, from the resend of that very turn on; written by the code that leaves the connector out, so it is never there without cause. The tool list changes in that request anyway: no cached part is lost for it. Whether a model answers from it was not tried with a real one (the operator's proof, B 2). Tests: test_plain_chat_binding test_a_connector_that_cannot_be_reached_does_not_take_the_assistant_away, test_only_the_owners_chat_reads_of_a_connector.
+- why: a provider refuses every request that names a connector whose server it cannot use, so the device leaves that connector out for a while (plain/connector_watch.h). Without a word the assistant tells the owner that it has no such tool. The last tool's description ends with " Connectors left out for now, because a request with them failed (server down or sign-in refused; the device tries again):" and the names (123 B; a name with no letter the list can hold is "one without a readable name", 27 B). It stands only in a request that leaves one out which this head would carry, in the owner's own chats alone (review D9: a second admin's chat and a group get no word of it), from the resend of that very turn on; written by the code that leaves the connector out, so it is never there without cause. The tool list changes in that request anyway: no cached part is lost for it. Whether a model answers from it was not tried with a real one (the operator's proof does it). Tests: test_plain_chat_binding test_a_connector_that_cannot_be_reached_does_not_take_the_assistant_away, test_only_the_owners_chat_reads_of_a_connector, test_another_providers_connector_is_not_named.
 
 ### PC-0713: a log label of the helpers' set-up (in the shared file; no text a model reads)
 - catalog: e1

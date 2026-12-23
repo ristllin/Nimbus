@@ -854,11 +854,9 @@ class ChatBinding {
   // Lane E2-CON1: which connector is left out for now, or works again: once, in the owner's own chat.
   void tellConnectors() {
     if (!d_.connectors || !ownerChat() || !who_.owner) return;
-    while (connectorWatch.owes()) {
-      const std::string l = connectorWatch.line(d_.connectors());
-      if (!l.empty() && !sendDevice(cfg_.chatId, l, false)) return;   // owed until the channel took it
-      connectorWatch.told();
-    }
+    const uint32_t now = (uint32_t)d_.platform->nowEpoch();
+    for (char line[256]; connectorWatch.owed(d_.connectors, now, line); connectorWatch.told(now))
+      if (!sendDevice(cfg_.chatId, line, false)) return;   // owed until the channel took it
   }
   // After a turn ran: the unloaded line, the park, the breaker, the progress line and the usage.
   void turnDone(const ChatMessage& msg, const TurnOutcome& out, bool person) {
@@ -1594,6 +1592,8 @@ class ChatBinding {
   void ownerFacts(RequestFacts& f) const {
     if (!who_.owner) return;
     if (d_.connectorFacts) f.connectors = d_.connectorFacts();
+    // Lane E2-CON1: that a service refused the owner's key is read in no other chat, a second admin's neither.
+    if (f.connectors.state == FoundState::KeyRefused && !ownerChat()) f.connectors.state = FoundState::NoKey;
     if (d_.openQuestions) f.openQuestions = d_.openQuestions();
   }
   // E2-PHO1: the host's photo caps with the owner's inline photo budget (earlier photos, kPhotoPlaceBytes each).
@@ -1625,6 +1625,7 @@ class ChatBinding {
     background_ = fire;   // E2-Z17 G31: a head the turn moves to thinks the same way
     out.head.effort = headEffortFor(cfg_.provider, t.model, providers::RoundKind::ToolRound, background_);
     out.head.connectors = d_.connectors;   // lane E2-P-CONN2: the turn's requests only, never the summarizer's
+    out.head.ownersChat = d_.connectors && ownerChat();   // lane E2-CON1
     out.head.bearer = d_.bearer;
     out.wire = nullptr;   // wireFor(the head's dialect)
     out.storedRounds = cfg_.storedRounds;

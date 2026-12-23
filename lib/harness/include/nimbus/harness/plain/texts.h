@@ -253,7 +253,8 @@ inline constexpr char kConnMore[] = " more not shown";
 // (plain/connector_watch.h); the names follow.
 inline constexpr char kConnOut[] =
     " Connectors left out for now, because a request with them failed (server down or sign-in refused; the device tries "
-    "again):";
+    "again): ";
+inline constexpr char kConnNoName[] = "one without a readable name";
 
 // Declared here, listed behind more (its group's listing shows these bytes): never in the
 // array. A binding registers it with plain::toolDecl like an always-on tool.

@@ -1,6 +1,6 @@
 {
   "lane": "E2-CON1",
-  "allowance_bytes": 4608,
-  "static_dram_bytes": 256,
-  "why": "Lane E2-CON1 (23 Dec 2026), 4,608 B granted by the coordinator after the measure. In one worktree against 4b8afffcd, esp32s3-cyd-e2: what each part costs, by the image without it: the owner's two lines 912 B, the file over a restart 608 B, a changed connector reaches the helpers 512 B, the fact for the assistant 432 B, the rest (leaving connectors out, finding the dead one, trying again) about 1,700 B. Static DRAM: the watch's table (24 connectors, 8 B each) and the helpers' eight hashes."
+  "allowance_bytes": 5632,
+  "static_dram_bytes": 480,
+  "why": "Lane E2-CON1 (23 Dec 2026), 5,632 B granted by the coordinator for all eight images. A dead connector is left out, found, tried again and told (its review's table of rules, each connector with its own time and what the owner last heard of it), a changed one reaches the helpers and a removed one never runs in one. Measured in one worktree against 4b8afffcd; the figures are in the lane's page. Static DRAM: the watch's table (24 connectors, 16 B each) and the helpers' eight hashes."
 }

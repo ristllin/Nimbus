@@ -294,6 +294,17 @@ bool forwardsToProviderHead(const ConnectorInfo& c, const char* head) {
   return true;
 }
 
+bool onProviderWire(const ConnectorInfo& c, const char* head, const std::string& bearer) {
+  if (c.kind == "builtin" || !forwardsToProviderHead(c, head)) return false;
+  if (!std::strcmp(head, "anthropic")) return c.kind == "mcp" && !c.url.empty();   // Anthropic = BYO MCP by URL
+  // First-party connector_id entries REQUIRE authorization ("Must specify
+  // 'authorization' parameter with 'connector_id'" - grid-validated
+  // 2026-08-07): attaching one without a token 400s the ENTIRE turn, the
+  // same blast radius as the server_label bug below. Enabled-but-unauthed
+  // stays a catalog/setup note, never a poisoned request.
+  return c.kind != "connector" || !bearer.empty();
+}
+
 std::string connectorConfigError(const ConnectorInfo& c) {
   if (c.url.empty()) {
     // An MCP server needs its address (Mistral reads a non-built-in entry as a
@@ -435,27 +446,22 @@ void attachOpenAIWire(JsonDocument& d, const std::vector<ConnectorInfo>& cs, con
   if (attachNothing()) return;   // a turn that may not spend: no tool rides it (RB-Q2a)
   for (const ConnectorInfo& c : cs) {
     if (builtinsOnly && c.kind != "builtin") continue;  // cumulo route: built-ins only
-    if (!forwardsToProviderHead(c, "openai")) continue;
     // OpenAI hosted built-ins ride their own tool type, NOT the mcp shape (a
     // builtin routed through the mcp branch would 400 on the missing server_url).
     // code_interpreter is the one we attach: it can PRODUCE FILES (incl. PDF -
     // verified live 2026-08-08; Mistral's sandbox 500s on PDF/CSV, so OpenAI is
     // the PDF path) which the device captures via the container-files endpoint.
     if (c.kind == "builtin") {
-      if ((c.type.empty() ? c.name : c.type) == "code_interpreter") {
+      if (forwardsToProviderHead(c, "openai") && (c.type.empty() ? c.name : c.type) == "code_interpreter") {
         JsonObject t = d["tools"].add<JsonObject>();
         t["type"] = "code_interpreter";
         t["container"]["type"] = "auto";
       }
       continue;   // no other OpenAI builtins are wired; never fall into mcp shape
     }
+    if (!forwardsToProviderHead(c, "openai")) continue;   // no token is asked for one that does not ride
     std::string b = bearer ? bearer(c) : std::string();
-    // First-party connector_id entries REQUIRE authorization ("Must specify
-    // 'authorization' parameter with 'connector_id'" - grid-validated
-    // 2026-08-07): attaching one without a token 400s the ENTIRE turn, the
-    // same blast radius as the server_label bug below. Enabled-but-unauthed
-    // stays a catalog/setup note, never a poisoned request.
-    if (c.kind == "connector" && b.empty()) continue;
+    if (!onProviderWire(c, "openai", b)) continue;
     JsonObject t = d["tools"].add<JsonObject>();
     t["type"] = "mcp";
     t["require_approval"] = "never";  // headless: no approval UI exists
@@ -1361,8 +1367,7 @@ void attachAnthropicWire(JsonDocument& agentBody, const std::vector<ConnectorInf
     // Anthropic has no built-in connector kind here, so a cumulo route (built-ins
     // only) attaches NOTHING - the owner's BYO MCP servers stay off the shared key.
     if (builtinsOnly) continue;
-    if (!forwardsToProviderHead(c, "anthropic")) continue;
-    if (c.kind != "mcp" || c.url.empty()) continue;  // Anthropic = BYO MCP by URL
+    if (!onProviderWire(c, "anthropic", std::string())) continue;
     JsonObject s = agentBody["mcp_servers"].add<JsonObject>();
     s["type"] = "url";
     s["url"] = c.url;

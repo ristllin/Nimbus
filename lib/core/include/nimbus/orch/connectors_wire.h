@@ -254,6 +254,9 @@ bool urlRoutableToProviderHead(const std::string& url);
 //     (keyed on url PRESENCE, not kind, so a connector entry that falls back to
 //     server_url cannot smuggle a private URL past the guard).
 bool forwardsToProviderHead(const ConnectorInfo& c, const char* head);
+// Whether an "openai" or "anthropic" request holds the connector, `bearer` its token: the one rule of attachOpenAIWire and
+// attachAnthropicWire for the owner's own (not the built-ins). Lane E2-CON1.
+bool onProviderWire(const ConnectorInfo& c, const char* head, const std::string& bearer);
 
 // Config-time validation for one connector entry (empty = safe to save). Returns
 // a short, owner-facing error when the entry would be forwarded to a provider

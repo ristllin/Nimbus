@@ -81,6 +81,8 @@ static constexpr bool kAntNewWait = true;
 #else
 static constexpr bool kAntNewWait = false;
 #endif
+// How long an agent's update may keep the turn task waiting (review D15): the next helper tries again.
+static constexpr uint32_t kAntUpdateMs = 15000;
 // How many pages the device reads of one run's events (antReadRun).
 static constexpr int kAntEventPages = kAntNewWait ? 10 : 1;
 
@@ -252,15 +254,21 @@ struct Created {
   int code = 0;
   bool deadRef = false;   // the call refused a cached id itself (cachedIdsDead)
 };
-static Created createCall(const ProviderDeps& pd, const Directive& d, const char* what,
+// What a call is named in the log, and how long it may wait.
+struct Call {
+  const char* what;
+  uint32_t timeoutMs;
+  Call(const char* w, uint32_t t = kHeadRoundCeilingMs) : what(w), timeoutMs(t) {}
+};
+static Created createCall(const ProviderDeps& pd, const Directive& d, const Call& call,
                           const char* path, std::string body, FabricErr& err) {
   JsonDocument filter; filter["id"] = true; keepErrorEnvelope(filter);
   JsonDocument doc;
   Created out;
-  out.code = antRequest(pd, "POST", path, std::move(body), doc, filter);
+  out.code = antRequest(pd, "POST", path, std::move(body), doc, filter, call.timeoutMs);
   const char* id = doc["id"] | "";
   if (is2xx(out.code) && id[0]) out.id = id;
-  else err = chainErr(d, what, out.code, doc);
+  else err = chainErr(d, call.what, out.code, doc);
   out.deadRef = cachedIdsDead(out.code, doc);
   return out;
 }
@@ -338,18 +346,24 @@ static void fitMcpServers(JsonDocument& agent) {
 // Lane E2-CON1: an agent holds what it was made from, so a connector added, changed or removed since never reached a helper.
 // Its set-up is compared by a hash at every dispatch, and the agent updated in place when it differs, or once after a restart
 // (the hash is not stored; an update that changes nothing makes no new version). A session that runs keeps the version it
-// started with. The update refused or unanswered: the helper runs with the set-up as it was, and the next one tries again (a
-// gone or archived agent is found by the session's own request, as before). `made`: the agent was just created from `body`.
+// started with. `made`: the agent was just created from `body`.
+// `own` (review D10: a helper never runs with a connector the owner has removed): when the update did not land, the lists this one
+// session gets of its own, as the end of a JSON object. No answer, a 429 or a 5xx say nothing of the lists: those of now. Another
+// refusal may be theirs: the built-in tools alone. The next helper tries the update again.
 static void agentUpToDate(const ProviderDeps& pd, const Directive& d, const std::string& id, std::string body, AntIds& ids,
-                          bool made) {
+                          std::string* own) {
   const std::hash<std::string> hash;
-  size_t& known = ids.setUps[hash(id) % 8];   // two agents on one slot: an update more than needed, never one less
-  const size_t now = hash(id + body);
-  if (known == now) return;
-  if (!made) {
+  const size_t whose = hash(id), now = whose ^ hash(body);
+  size_t& known = ids.setUps[whose % 8];   // two agents on one slot: an update more than needed, never one less
+  if (known != now && own) {
     if (body.find("\"mcp_servers\"") == std::string::npos) body.replace(body.size() - 1, 1, ",\"mcp_servers\":[]}");   // left out: kept
     FabricErr err;
-    if (createCall(pd, d, "update agent", ("/v1/agents/" + id).c_str(), std::move(body), err).id.empty()) return;
+    const int code = createCall(pd, d, {"update agent", kAntUpdateMs}, ("/v1/agents/" + id).c_str(), body, err).code;
+    if (!is2xx(code)) {
+      if (code <= 0 || code == 429 || code >= 500) *own = body.substr(body.find(",\"tools\":"));
+      else *own = ",\"tools\":[{\"type\":\"agent_toolset_20260401\"}],\"mcp_servers\":[]}";
+      return;
+    }
     hlog::logf("anthropic: agent %s updated", id.c_str());
   }
   known = now;
@@ -359,9 +373,10 @@ static void agentUpToDate(const ProviderDeps& pd, const Directive& d, const std:
 // model needs its own agent: the cached id for `model`, created on first use.
 // The owner's connectors ride the agent too, so a sub-agent started for anyone else
 // (connector_grant.h: built-ins only) never reuses the owner's agent: it gets one
-// of its own, keyed "<model>~b" (a model name never holds '~'). "" + `err` on failure.
+// of its own, keyed "<model>~b" (a model name never holds '~'). "" + `err` on failure. `own`:
+// the session's own lists, when it needs them (agentUpToDate).
 static std::string agentFor(const ProviderDeps& pd, const Directive& d, const char* defaultModel,
-                            AntIds& ids, FabricErr& err) {
+                            AntIds& ids, FabricErr& err, std::string& own) {
   const char* model = safeModel(d.model, defaultModel);
   const bool builtins = nimbus::orch::currentConnectorGrant() == nimbus::orch::ConnectorGrant::BuiltinsOnly;
   const std::string key = std::string(model) + (builtins ? "~b" : "");
@@ -391,7 +406,7 @@ static std::string agentFor(const ProviderDeps& pd, const Directive& d, const ch
     hlog::logf("anthropic: agent %s for %s", cached.c_str(), key.c_str());
     writeThrough(pd.setAntAgentMap, pd.antAgentMap, ids.agentMap, "agent map");
   }
-  if (kAntNewWait) agentUpToDate(pd, d, cached, std::move(body), ids, made);
+  if (kAntNewWait) agentUpToDate(pd, d, cached, std::move(body), ids, made ? nullptr : &own);
   return cached;
 }
 
@@ -417,11 +432,15 @@ static int sendTurn(const ProviderDeps& pd, const char* sessionId, const char* t
 
 // The session request, built from the ids THIS dispatch resolved (never re-read
 // from the cache it just wrote - the CUM-481 bug).
-static std::string sessionBody(const std::string& agentId, const std::string& envId) {
-  JsonDocument doc;
-  doc["agent"]          = agentId;   // string shorthand = the agent's latest version
-  doc["environment_id"] = envId;
-  return serializeBody(doc);
+static std::string sessionBody(const std::string& agentId, const std::string& envId, const std::string& own) {
+  std::string b = own.empty() ? "{\"agent\":\"" : "{\"agent\":{\"type\":\"agent_with_overrides\",\"id\":\"";   // the bare id = its latest version
+  b += agentId;
+  b += '"';
+  b += own;   // this session's own lists, to the object's end
+  b += ",\"environment_id\":\"";
+  b += envId;
+  b += "\"}";
+  return b;
 }
 
 // Lane QW4 (CUM-776): the turn that starts the run got no answer. When it went out, the
@@ -448,11 +467,12 @@ FabricErr antDispatch(const ProviderDeps& pd, const char* defaultModel,
   FabricErr err = FabricErr::RemoteFail;
   const std::string envId = envFor(pd, d, ids, err);
   if (envId.empty()) return err;
-  const std::string agentId = agentFor(pd, d, defaultModel, ids, err);   // per-model agent (cached)
+  std::string own;
+  const std::string agentId = agentFor(pd, d, defaultModel, ids, err, own);   // per-model agent (cached)
   if (agentId.empty()) return err;
 
   const Created session =
-      createCall(pd, d, "create session", "/v1/sessions", sessionBody(agentId, envId), err);
+      createCall(pd, d, "create session", "/v1/sessions", sessionBody(agentId, envId, own), err);
   if (session.deadRef) {
     // The cached env/agent are gone or archived provider-side - forget them
     // (RAM and NVS) so the next dispatch recreates them.

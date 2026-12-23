@@ -63,6 +63,7 @@ struct HeadEndpoint {
   // (nimbus/orch/connectors_wire.h, the Code sandbox switch applied) and each one's bearer, read at
   // render time and never stored. Null: no provider-side connector or sandbox rides the request.
   std::function<std::vector<nimbus::orch::ConnectorInfo>()> connectors;
+  bool ownersChat = false;   // lane E2-CON1: the chat is the owner's own, so a request may say which of them is left out, and why
   std::function<std::string(const nimbus::orch::ConnectorInfo&)> bearer;
 };
 

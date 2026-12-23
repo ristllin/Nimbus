@@ -340,6 +340,7 @@ class CeilingGate : public agent::HttpTransport {
   bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string& err) override {
     if (paused_ && paused_()) {
       ++refused_;
+      agent::plain::connectorWatch.hold = true;   // deliverPart: the pause line, and nothing after it (lane E2-CON1)
       out.status = 0;
       err = nimbus::orch::kSpendFrozenError;
       return false;
@@ -1548,7 +1549,7 @@ class Engine2Host {
   // No request was refused yet and the pause line has not gone: before a turn or anything else that delivers, and after it.
   void freshParts() {
     gateSeen_ = gate_.refused();
-    pausedTold_ = false;
+    pausedTold_ = plain::connectorWatch.hold = false;
   }
   // One part of the running turn to the chat it came from (a boot's resume or a fire: the owner chat).
   bool deliverPart(const std::string& raw, const std::string& to = std::string()) {

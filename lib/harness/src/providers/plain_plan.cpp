@@ -1826,6 +1826,19 @@ std::string attachingHead(const RenderInput& in) {
 
 }  // namespace
 
+const std::string& describe(const RenderInput& in, const ToolSpec& t, const ProviderTools& pt) {
+  return pt.last.empty() || &t != &in.tools->back() ? t.description : pt.last;
+}
+
+// Lane E2-CON1: of the owner's connectors, those left out for now are switched off in `cs`; in his own chats the last tool's
+// description says which and why (another person's chat reads nothing of his servers).
+static void leaveOut(const RenderInput& in, const std::string& head, const orch::BearerFn& bearer, std::vector<orch::ConnectorInfo>& cs,
+                     ProviderTools& out) {
+  if (in.head->ownersChat) out.last = in.tools->back().description;
+  in.planPhotos->connectors = connectorWatch.look(cs, bearer, head.c_str(), in.turnPhotos->connectors == TurnPhotos::Connectors::First,
+                                                  in.turn->startedMs, in.head->ownersChat ? &out.last : nullptr);
+}
+
 void providerTools(const RenderInput& in, ProviderTools& out) {
   out = ProviderTools{};
   if (!in.turn || !in.head || !in.head->connectors || !in.tools || in.tools->empty()) return;
@@ -1836,11 +1849,7 @@ void providerTools(const RenderInput& in, ProviderTools& out) {
   const orch::ConnectorGrantScope grant(granted);
   std::vector<orch::ConnectorInfo> cs = in.head->connectors();
   const orch::BearerFn bearer = in.head->bearer ? orch::BearerFn(in.head->bearer) : orch::BearerFn();
-  if (granted == orch::ConnectorGrant::Owner && in.planPhotos && in.turnPhotos) {   // lane E2-CON1: less those left out for now
-    in.planPhotos->connectors = connectorWatch.look(cs, bearer, head.c_str(), in.turnPhotos->connectors == TurnPhotos::Connectors::First,
-                                                    in.turn->startedMs, out.last);
-    if (!out.last.empty()) out.last.insert(0, in.tools->back().description + texts::tool_descriptions::kConnOut);
-  }
+  if (granted == orch::ConnectorGrant::Owner && in.planPhotos && in.turnPhotos) leaveOut(in, head, bearer, cs, out);
   if (head == "anthropic") anthropicTools(cs, bearer, out);
   else openaiTools(cs, bearer, out);
 }
