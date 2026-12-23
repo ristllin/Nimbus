@@ -2923,3 +2923,13 @@ PC-0175, PC-0176: not used.
 - lane: RB-R4 (lane E2-CON1, 23 Dec 2026; the provider end lines file under RB-R4 as PC-0708 did)
 - prd: section 8.1 (what a sub-agent runs with); AGENTS.md rule 9 (facts, no orders)
 - why: "update agent" (12 B) names the call in the device log when an agent's set-up is brought up to date, as "create agent" beside it does. No model reads it. Engine 2 alone makes the call.
+
+### PC-0714: a sub-agent's brief says which part is its job
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 13158 -> 13340
+- sha8: e9f139af -> c6074661
+- lane: E2-BRF1 (23 Dec 2026, ordered by the coordinator)
+- prd: section 6 (sub-agents); AGENTS.md rule 9 (facts, no orders)
+- why: the block of chat lines behind a sub-agent's task said only where the lines came from. On the board many of 14 sub-agents (Haiku) took the newest line, the owner's order to start them, for their own task and reported "I can't start a helper"; the assistant then told the owner that the sub-agent had not started. The block now says what is so: the lines are background and not its job, the assistant deals with them, starting it was part of that and is done, its job is the task above, and the lines may hold a detail the task leaves out (245 B in place of 63 B). The owner's order stays in the brief, because the task sometimes forgets a detail of it. No line is named as that order: the brief of a sub-agent that waits for a free slot is built when the slot frees, and a later message may stand behind the order by then. The cap of 1,200 B now counts the lines alone, so the longer words take no line's place. The device and a hosted instance use the one text; the earlier engine's keeps its own. No request of the head changes. Whether Haiku now does the task was not tried with a real model: 14 orders for it stand in the lane's ORDERS.md. Test: test_plain_agents test_a_brief_says_which_part_is_the_job; hosted: test_engine2_z7 (f).

@@ -309,7 +309,7 @@ void fenceBriefRow(orch::EpisodicMessage& m) {
 std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, size_t maxRows, size_t capBytes,
                          const std::string& clearedThru) {
   std::vector<std::string> lines;   // newest first
-  size_t total = sizeof(tr::kBriefContext) - 1;
+  size_t total = 0;
   for (const orch::EpisodicMessage& m : newestFirst) {
     if (lines.size() >= maxRows) break;
     if (clearBoundary(m, clearedThru)) break;

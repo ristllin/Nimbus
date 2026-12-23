@@ -638,7 +638,12 @@ inline constexpr char kAgentStopping[] = "stopping id=";
 inline constexpr char kAgentNoJob[] = "no such job: ";
 // A sub-agent's brief (lane E2-Z1, G45; PC-0300): engine 1's block of the conversation the task came from
 // (orchestrator_e1.cpp chatContext), after the task, in an attended spawn only (jobs.cpp).
-inline constexpr char kBriefContext[] = "[CONTEXT] (the conversation this task came from, oldest first)\n";
+// Lane E2-BRF1 (PC-0714): a helper took the order that started it for its own task. The words name no line as that
+// order: a queued helper's brief is built when its slot frees, and later messages may stand behind the order by then.
+inline constexpr char kBriefContext[] =
+    "[CONTEXT] (background, not your job: the conversation the task above came from, oldest first. The assistant deals with "
+    "it; starting you was part of that and is done. Your job is only the task above; these lines may hold a detail it "
+    "leaves out.)\n";
 // send and speak (lane E2-P-OUT1, src/agent/tools_plain_send.h; PC-0238): what was sent where, or why
 // not. Facts only.
 inline constexpr char kSendNotInTurn[] = "not sent: no conversation turn is running";

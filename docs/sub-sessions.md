@@ -184,7 +184,9 @@ this order:
   bytes; oldest lines clipped first,
   `(earlier messages omitted - byte budget)` marker when clipped). This is what
   makes "book the place we talked about" actionable. Appended AFTER the task so
-  the task stays the lead instruction (pinned by `test_harness_jobs`).
+  the task stays the lead instruction (pinned by `test_harness_jobs`). On the new engine the block's
+  first line also says that the lines are background and not the sub-agent's job, that the assistant
+  deals with them, and that the order that started it is done; the budget is 1,200 bytes of lines.
 - **[ATTACHED]** (v4.0.0): the full text of each document named in the spawn's
   `attach` array, read from the file store at dispatch and spliced in by the
   firmware. The model references documents by name - cheap output tokens - and

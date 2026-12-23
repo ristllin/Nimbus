@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 13 files, 110 sections, ~137 KB (from 162 KB of markdown).
+// 13 files, 110 sections, ~137 KB (from 163 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -87,7 +87,8 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
   AI provider. A wake-up or a reminder in his own chat has the connectors his own message has there.
   An entry set for another person's chat after outside content has none.
 - `agent_start` takes a `name`, a `task`, up to 4 `files`, and optionally a `model` or a
-  `connector`. The brief carries the task and the files, never the conversation. Each report
+  `connector`. The brief carries the task and the files, and after a person's message up to 6 of
+  the chat's last messages as background. Each report
   arrives as its own turn. A run started from report turns may start at most 2 further waves,
   16 sub-agents in all, and lasts at most 2 hours.)NIMBUSDOC"},
   {"engine2#setting-suggestions", "Setting suggestions",

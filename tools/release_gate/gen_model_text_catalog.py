@@ -338,7 +338,9 @@ E2_CEILINGS = {
     # Ruling of 21 Dec 2026 (lane E2-SET1, within the +1,000 B it allowed): moved by exactly the words device_control's
     # settings add (the refusal of each class and reason, the list's words, the two risk notes, PC-0690; the money text
     # rows' forms and the clr_ row's number, PC-0692).
-    "tool_results": 13166,
+    # Lane E2-BRF1 (23 Dec 2026, ordered by the coordinator): to exactly the size with PC-0714, the words over the chat
+    # lines in a sub-agent's brief (182 B more; only in a brief, never in the head's request).
+    "tool_results": 13340,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

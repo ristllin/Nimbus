@@ -3652,7 +3652,8 @@ class NimbusdRig {
     if (rows.empty()) return std::string();
     if (opt_.engine == 2)   // E2-SML3 N6, as the device's briefContext: a marked text stands there as data
       for (orch::EpisodicMessage& m : rows) agent::plain::fenceBriefRow(m);
-    return "[CONTEXT] (the conversation this task came from, oldest first)\n" +
+    return (opt_.engine == 2 ? agent::plain::texts::tool_results::kBriefContext
+                             : "[CONTEXT] (the conversation this task came from, oldest first)\n") +
            agent::dream::buildEpisodicDigest(rows, kSpawnBriefBytes);
   }
   static constexpr size_t kSpawnBriefBytes = 1200;   // device brief budget at the 200K anchor

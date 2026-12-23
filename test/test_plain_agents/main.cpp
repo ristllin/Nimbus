@@ -1683,8 +1683,9 @@ static void test_a_brief_carries_the_recent_conversation() {
   TEST_ASSERT_EQUAL(2, (int)count(plain::briefContext(after, 6, 1200, "r98"), "user: "));
   TEST_ASSERT_EQUAL(0, (int)count(plain::briefContext(after, 6, 1200, "r98"), "user: hello"));
   TEST_ASSERT_EQUAL(6, (int)count(plain::briefContext(after, 6, 1200, "r1"), "user: "));   // a cutoff not in view: none
+  const size_t most = sizeof(plain::texts::tool_results::kBriefContext) - 1 + 1200;   // the block's words, then the lines' bytes
   TEST_ASSERT_TRUE(plain::briefContext(std::vector<orch::EpisodicMessage>(30, row("user", std::string(290, 'x').c_str())), 6,
-                                       1200).size() <= 1200);
+                                       1200).size() <= most);
   // Lane E2-SML3 N6: a text sent here after outside content (ev:out) is data in the brief, one line, whole or cut inside
   // its fence, its own closing line neutralised, counted in the block's bytes. The same text unmarked is as it was.
   const std::string open = std::string("assistant: ") + agent::kOutsideContentOpen + " ", close = " [end outside content]\n";
@@ -1699,7 +1700,41 @@ static void test_a_brief_carries_the_recent_conversation() {
   TEST_ASSERT_TRUE_MESSAGE(longOne.rfind(open + "xxx", 0) == 0 && has(longOne, "xxx" + close), longOne.c_str());
   TEST_ASSERT_EQUAL(sizeof("assistant: ") - 1 + 300 + 1, longOne.size());
   TEST_ASSERT_TRUE(plain::briefContext(std::vector<orch::EpisodicMessage>(30, row("assistant", std::string(290, 'x').c_str(), kMarked)),
-                                       6, 1200).size() <= 1200);
+                                       6, 1200).size() <= most);
+}
+
+// Lane E2-BRF1 (PC-0714). On the board a helper took the order that started it for its own task and reported "I can't start
+// a helper". The brief says which part is the job and that the lines are background. It names no line as that order: a
+// queued helper's brief is built when its slot frees, and a later message may stand behind the order by then.
+static void test_a_brief_says_which_part_is_the_job() {
+  const auto row = [](const char* role, const std::string& text) {
+    orch::EpisodicMessage m;
+    m.role = role;
+    m.text = text;
+    m.tags = "e2";
+    return m;
+  };
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Running};
+  kept.rows = {row("user", "Thanks. What is 12 times 9?"),
+               row("user", "Start one helper that looks up when the museum on Mill Lane opens."),
+               row("assistant", "The two helpers from before are done.")};
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"hours","task":"find the museum's opening hours"})").success);
+  const std::string& brief = kept.adapter.dispatched[0].instruction;
+  const char kWhole[] =
+      "find the museum's opening hours\n\n"
+      "[CONTEXT] (background, not your job: the conversation the task above came from, oldest first. The assistant deals with "
+      "it; starting you was part of that and is done. Your job is only the task above; these lines may hold a detail it "
+      "leaves out.)\n"
+      "assistant: The two helpers from before are done.\n"
+      "user: Start one helper that looks up when the museum on Mill Lane opens.\n"
+      "user: Thanks. What is 12 times 9?\n";
+  TEST_ASSERT_TRUE_MESSAGE(has(brief, kWhole), brief.c_str());
+  // The longer words take no line's place: four lines of 284 B, 1,136 B in all, stood in the brief before.
+  const std::vector<orch::EpisodicMessage> four(4, row("user", std::string(277, 'x')));
+  TEST_ASSERT_EQUAL(4, (int)count(plain::briefContext(four, 6, 1200), "user: "));
 }
 
 // The device seam's text (src/agent/orchestrator_plain.cpp links only into an engine-2 image).
@@ -2225,6 +2260,7 @@ int main(int, char**) {
   RUN_TEST(test_agent_start_puts_a_saved_skill_in_front_of_the_brief);
   RUN_TEST(test_a_produced_file_is_saved_and_a_file_task_takes_the_pdf_route);
   RUN_TEST(test_a_brief_carries_the_recent_conversation);
+  RUN_TEST(test_a_brief_says_which_part_is_the_job);
   RUN_TEST(test_a_routine_with_grants_starts_its_sub_agent_and_the_report_arrives_once);
   RUN_TEST(test_a_report_in_quiet_hours_waits_and_goes_once_when_they_end);
   RUN_TEST(test_hosted_holds_only_a_routine_spawns_report_in_quiet_hours);

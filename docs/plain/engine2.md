@@ -85,7 +85,8 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
   AI provider. A wake-up or a reminder in his own chat has the connectors his own message has there.
   An entry set for another person's chat after outside content has none.
 - `agent_start` takes a `name`, a `task`, up to 4 `files`, and optionally a `model` or a
-  `connector`. The brief carries the task and the files, never the conversation. Each report
+  `connector`. The brief carries the task and the files, and after a person's message up to 6 of
+  the chat's last messages as background. Each report
   arrives as its own turn. A run started from report turns may start at most 2 further waves,
   16 sub-agents in all, and lasts at most 2 hours.
 
