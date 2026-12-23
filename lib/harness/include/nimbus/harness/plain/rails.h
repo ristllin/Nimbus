@@ -110,7 +110,7 @@ bool turnTainted(const TurnCtx& turn);
 // dispatches (no concurrency on the device): a plain flag, no thread-local.
 bool dispatchTainted();
 // Lane E2-SML3: what the turn whose call runs now was shown (`shown`, `summaries`) holds outside content, read in this
-// turn or an earlier one: a text it sends to another chat may carry it there (notices.h sentRowTags). A turn is tainted by
+// turn or an earlier one: a text it sends to another person may carry it there (notices.h sentRowTags). A turn is tainted by
 // what came since the last one only, and the person's next message sends it on. False outside a dispatch.
 bool dispatchShowsOutside();
 class DispatchTaint {

@@ -1534,19 +1534,24 @@ no reply for words.
   Such a note is outside content by the item rule, and the owner's next turn, the first whose
   request carries it, opens tainted, as the turn a sub-agent's report arrives in does. A routine
   that read nothing outside appends plain text and taints nothing.
-- **A text sent to another chat takes the mark along** (lane E2-SML3). A turn that reads outside
+- **A text sent to another person takes the mark along** (lane E2-SML3). A turn that reads outside
   content may not send to another chat at all (the table below); the person's next message ("send it to
   Ana") may, and the text can carry what was read. So the row in the other chat is tagged `ev:out` when
-  what the sending turn was shown holds outside content, from that turn or an earlier one: a result, a
+  that chat is another person's (`plain::samePerson`: the owner's web page, voice, serial and Telegram chat
+  are one person's, a member, a group and a second admin are not; on an instance every Admin chat is one
+  conversation, so one person's) and what the sending turn was shown holds outside content, from that turn or an earlier one: a result, a
   forward, a document, a report, the end of a turn that a connector at the provider answered (it leaves no
   result item; `turnItemOutside`, which the summary's slice reads too), a framed line of the summary
   (`dispatchShowsOutside`, `sentRowTags`). The import makes it an `a` item of class outside, which the item rule reads: that
   chat's next turn opens tainted, a search or a view of it is outside content, and a text sent on from
   there is marked too. In a sub-agent's brief its words stand inside the fence (`fenceBriefRow`). Sent
-  from a chat that held none, it marks nothing.
+  from a chat that held none, or between the owner's own chats, it marks nothing: in the chat it came from
+  the assistant's own answer is unmarked one message later too. One gap is known: an old answer from a
+  connector at the provider that comes back by `search`, `view` or the recall (after a /clear) reads as the
+  assistant's own words, so what is passed on from there is not marked.
 - **So does an entry of the schedule** (lane E2-SML3): the call that makes a reminder, a routine or a
-  wake-up, or gives it a new text, marks it (`outside` in loops2.json) when its turn read outside
-  content, or, for another chat, when its conversation held some. A reminder is words: its note
+  wake-up for another person's chat, or gives it a new text, marks it (`outside` in loops2.json) by the same
+  rule; one for a chat of his own is never marked (`schedule::Host::samePerson`). A reminder is words: its note
   is fenced where it arrives, and that chat's next turn opens tainted. A routine and a wake-up are
   tasks: the text stays the task of the turn and the turn runs under the rails from its start
   (`ChatMessage::outside`; the wake-up's note carries `"out":true`, which the item rule reads). The person

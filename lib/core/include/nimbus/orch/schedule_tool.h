@@ -64,7 +64,7 @@ struct Extra {
   std::vector<uint64_t> outsideAt;   // fire times of state outputs from a fire that read outside content
   uint8_t hops = 0;                  // a wake-up set by a wake-up's turn: that turn's hop (G07); 0 from an attended turn
   uint64_t setAt = 0;                // lane E2-Z28: when it was set (a message from the owner after it ends its chain)
-  bool outside = false;              // lane E2-SML3: its text may come from outside content (CallCtx): so may its note
+  bool outside = false;              // lane E2-SML3: for another person's chat, and its text may come from outside content
 };
 
 std::string dumpSidecar(const std::vector<Extra>& extras);
@@ -119,6 +119,9 @@ class Host {
   virtual void forgetState(const std::string& id) { (void)id; }
   // G96 (E2-Z8): may an entry deliver to `chatId` (the device's allow-list)? Default: no other chat.
   virtual bool chatAllowed(const std::string& chatId) { (void)chatId; return false; }
+  // Lane E2-SML3: are two chats one person's? The mark of outside content goes with a text to another person's chat alone.
+  // Default: a chat is its own person.
+  virtual bool samePerson(const std::string& a, const std::string& b) { return a == b; }
   // E2-PAR1 (v5.2.1 loops::createLoop's alert): a record the assistant created, or changed back to waiting, that waits
   // for the owner's approval; the device tells the owner how to approve or deny it. Called once per change, after
   // withTable returned (never under the table's lock). Default: nobody to tell.
@@ -139,9 +142,9 @@ struct CallCtx {
   // G07: the hop of the wake-up turn that calls (UnattendedFacts::hops; 0 outside one). An unattended
   // turn may set a wake-up only from a wake-up's own turn, below kMaxWakeHops and with no outside content.
   uint8_t hops = 0;
-  // Lane E2-SML3: the turn read outside content (a reminder is all it may set, for its own chat); what it was shown holds
-  // some, from an earlier turn too (plain/rails.h dispatchShowsOutside): what counts for an entry of another chat.
-  bool tainted = false, outside = false;
+  // Lane E2-SML3: what the turn was shown holds outside content, from an earlier turn too (plain/rails.h
+  // dispatchShowsOutside): what counts for an entry of another person's chat.
+  bool outside = false;
 };
 
 // One `schedule` call: op create | update | delete | list; kind reminder | routine | wakeup; id, when, text,

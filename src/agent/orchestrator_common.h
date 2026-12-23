@@ -45,6 +45,7 @@ void drainTerminates();               // tg_poll only: the staged session.termin
 
 // ---- reply sinks (orchestrator_common.cpp) ----------------------------------------
 bool chatAllowed(const String& cid);                    // in the persisted Telegram allowlist
+bool samePerson(const std::string& a, const std::string& b);   // engine 2: plain::samePerson over the owner's chat as stored
 bool telegramDeliverable(const std::string& chatId);    // HarnessConfig::telegramDeliverable
 // The moderation gate (CUM-69): role and switch gate, then classify and decide.
 nimbus::orch::ModAction moderateGate(nimbus::orch::ModGate gate, const String& chatId,

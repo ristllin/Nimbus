@@ -382,6 +382,7 @@ class Engine2Host {
     if (o_.loops) {
       o_.loops->attachSchedule(reg_);
       o_.loops->setStateFiles(&routineFiles_);
+      o_.loops->setSamePerson(samePersonFn());   // E2-SML3
     }
     if (o_.jobs) {   // lane E2-P-HOST2: the device's agent tools over the instance's one JobEngine
       plain::AgentsDeps a;
@@ -989,13 +990,19 @@ class Engine2Host {
     const std::string tg = o_.send.ownerChat ? o_.send.ownerChat() : std::string();
     if (!tg.empty() && tg != o_.chatId) o_.deliver(tg, line);
   }
+  // Lane E2-SML3: on an instance the web chat and every Admin chat are one conversation, so one person's.
+  HostedLoops::SamePersonFn samePersonFn() const {
+    return [roleOf = o_.roleOf, owner = o_.chatId](const std::string& a, const std::string& b) {
+      const auto of = [&](const std::string& c) { return !roleOf || c == owner || roleOf(c) == nimbus::orch::Role::Admin ? owner : c; };
+      return of(a) == of(b);
+    };
+  }
   // Lane E2-SML3: a text the assistant sent to another conversation leaves a row there, as on the device
   // (plain::sentRowTags): that conversation takes it in at its next start, and a member's resident one is let go so that
   // its next turn is one. The owner's web chat and his Telegram chats are one conversation, which holds the call.
   void sentRow(const std::string& chat, const std::string& text) {
-    const auto of = [this](const std::string& c) { return roleOf(c) == nimbus::orch::Role::Admin ? o_.chatId : c; };
-    if (!o_.captureRow || of(chat) == of(curChat_)) return;
-    (void)o_.captureRow(chat, "assistant", text, plain::sentRowTags());
+    if (!o_.captureRow || samePersonFn()(chat, curChat_)) return;
+    (void)o_.captureRow(chat, "assistant", text, plain::sentRowTags(/*samePerson=*/false));
     if (member_ && member_->config().chatId == chat && member_->reload()) member_.reset();
   }
   // A person's message the park holds: no request, engine 1's line (or nothing in that episode), and its row

@@ -95,6 +95,13 @@ inline LimitChat chatOnDevice(const std::string& chat, const std::string& telegr
   return c;
 }
 
+// Lane E2-SML3: are two of the device's chats one person's? The same chat, or two of the owner's own: the web page, voice,
+// serial and his Telegram chat. A member, a group, a second admin is another person. The one question of the mark of outside
+// content, for a text sent (notices.h sentRowTags) and for an entry of the schedule (schedule::Host::samePerson).
+inline bool samePerson(const std::string& a, const std::string& b, const std::string& telegramOwner) {
+  return a == b || (chatOnDevice(a, telegramOwner).owner && chatOnDevice(b, telegramOwner).owner);
+}
+
 // A key, a credit, a cap or a limit is the owner's to know and to change. `owner`: the chat is his (LimitChat::owner:
 // his Telegram chat, the web page, voice, serial); every other chat (a member, a group, a second admin) is told the one
 // neutral line: no cause, no amount, no step of his. Every line below, and the device's own, passes here.

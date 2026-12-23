@@ -17,7 +17,7 @@
 #include "nimbus/orch/owner_prefs.h"   // standingBlocksFire - a rule binds a routine (lane POL2)
 #include "nimbus/orch/spend_ceiling.h"   // isSpendFrozenError
 #include "nimbus/orch/tool_registry.h"
-#include "nimbus/harness/plain/rails.h"     // dispatchTainted, dispatchShowsOutside (E2-SML3)
+#include "nimbus/harness/plain/rails.h"     // dispatchShowsOutside (E2-SML3)
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema (engine 2's schedule)
 #include "nimbus/harness/schedule_fire.h"     // its fires (RB-U1b)
 #include "nimbus/orch/schedule_tool.h"        // engine 2's schedule tool and loops2.json (RB-U1b)
@@ -262,7 +262,6 @@ class HostedLoops {
       ctx.chatId = t.chatId;
       ctx.hops = hops ? hops() : 0;
       ctx.ownerTurn = t.who && t.who->owner;   // E2-Z18 (G96): the owner's own message may aim at another allowed chat
-      ctx.tainted = agent::plain::dispatchTainted();
       ctx.outside = agent::plain::dispatchShowsOutside();   // E2-SML3
       struct Scope {
         const nimbus::orch::schedule::CallCtx* prev;
@@ -289,6 +288,9 @@ class HostedLoops {
   // Where routine state files live (the instance's transcript storage, FireBinding::files): a
   // deleted routine's state goes with it. Null: nothing is removed.
   void setStateFiles(nimbus::orch::tx::TxFiles* files) { stateFiles_ = files; }
+  // Lane E2-SML3: whether two chats are one person's (Engine2Host). Null: a chat is its own person.
+  using SamePersonFn = std::function<bool(const std::string& a, const std::string& b)>;
+  void setSamePerson(SamePersonFn fn) { samePerson_ = std::move(fn); }
 
  private:
   // Engine 2's view of this table for the schedule tool (single engine thread: no lock of its own).
@@ -320,6 +322,7 @@ class HostedLoops {
     // Lane E2-Z18 (G96): another chat an entry may deliver to: an approved one (engine 1's loop.create chat_id; the
     // fire re-checks it), as the device's chatAllowed.
     bool chatAllowed(const std::string& chat) override { return o_.h_.chatAllowed && o_.h_.chatAllowed(chat); }
+    bool samePerson(const std::string& a, const std::string& b) override { return o_.samePerson_ ? o_.samePerson_(a, b) : a == b; }
     void waitsForOwner(const nimbus::orch::LoopRecord& l) override { o_.alertWaiting(l); }   // E2-PAR1
     void forgetState(const std::string& id) override {
       if (!o_.stateFiles_) return;
@@ -599,6 +602,7 @@ class HostedLoops {
   std::string path_, modePath_, sidecarPath_;
   nimbus::orch::ToolRegistry* scheduleReg_ = nullptr;
   nimbus::orch::tx::TxFiles* stateFiles_ = nullptr;
+  SamePersonFn samePerson_;
   bool askFirst_ = false;
   bool routineGrants_ = false;
   void persistMode() { fsutil::writeFileAtomic(modePath_, std::string(askFirst_ ? "1" : "0") + (routineGrants_ ? "1" : "0")); }

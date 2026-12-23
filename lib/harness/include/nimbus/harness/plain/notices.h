@@ -42,9 +42,10 @@ inline constexpr char kNoticeClearTag[] = "ev:clear";
 std::string noticeRowTags(const std::string& own, uint64_t at, bool outside);
 
 // The tags of the row of a text the assistant sends to another chat, whose next start takes it in as sent from here
-// (tx::kHeldTag). Asked while the send runs: marked outside when what its turn was shown holds outside content
-// (rails.h dispatchShowsOutside), so that chat's next turn runs under the rails (lane E2-SML3).
-const char* sentRowTags();
+// (tx::kHeldTag). Asked while the send runs: marked outside when the chat is another person's (`samePerson` false) and what
+// the sending turn was shown holds outside content (rails.h dispatchShowsOutside), so that chat's next turn runs under the
+// rails (lane E2-SML3).
+const char* sentRowTags(bool samePerson);
 
 // The note's text: "[device sent 2026-11-17 Tue 13:02] <words>", the words fenced when they came from outside.
 std::string noticeNoteText(const std::string& words, uint64_t at, int16_t tzMinutes, uint16_t dayStartMin, bool outside);

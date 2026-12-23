@@ -260,9 +260,10 @@ struct Call {
     return chat;
   }
 
-  // Lane E2-SML3: may the text this call gives entry `l` come from outside content? As a sent text: for another chat
-  // by what the conversation holds, for this one by the turn alone.
-  bool fromOutside(const LoopRecord& l) const { return l.chatId == ctx.chatId ? ctx.tainted : ctx.outside; }
+  // Lane E2-SML3: does entry `l` take the mark of outside content along? As a sent text: into another person's chat, when
+  // the conversation holds some. In his own chats the assistant's own answer is unmarked one message later too. An entry
+  // with no chat goes to the owner, who alone sets entries for others.
+  bool fromOutside(const LoopRecord& l) { return ctx.outside && !l.chatId.empty() && !host.samePerson(l.chatId, ctx.chatId); }
 
   // The live wakeups (their sidecar entries).
   int wakeups() {

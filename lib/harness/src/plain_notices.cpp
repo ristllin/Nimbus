@@ -23,8 +23,8 @@ std::string noticeRowTags(const std::string& own, uint64_t at, bool outside) {
   return own + t;
 }
 
-const char* sentRowTags() {   // tx::kHeldTag, tx::kOutsideTag
-  return dispatchShowsOutside() ? "via:telegram,e2h,ev:out" : "via:telegram,e2h";
+const char* sentRowTags(bool samePerson) {   // tx::kHeldTag, tx::kOutsideTag
+  return !samePerson && dispatchShowsOutside() ? "via:telegram,e2h,ev:out" : "via:telegram,e2h";
 }
 
 std::string noticeNoteText(const std::string& words, uint64_t at, int16_t tzMinutes, uint16_t dayStartMin, bool outside) {

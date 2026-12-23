@@ -1,32 +1,29 @@
 #pragma once
-// Lane E2-SML3: a reminder, a routine or a wake-up whose text was written after outside content was read carries the mark
-// from the call that made it (or gave it a new text) to the chat it arrives in. A reminder is words: its note is outside
+// Lane E2-SML3: a reminder, a routine or a wake-up for another person's chat, whose text was written after outside content
+// was read, carries the mark from the call that made it (or gave it a new text) to the chat it arrives in. In the person's
+// own chats nothing is marked: his next plain order goes through at once. A reminder is words: its note is outside
 // content there, so that chat's next turn runs under the rails, once. A wake-up and a routine stay the task of their own
 // turn, which runs under the rails itself. The person reads the words as they were written, and what was not done.
 // Included by main.cpp after its Device, idIn() and has().
 namespace marked {
 
-// One call of a turn in the web chat, whose turn read outside content (`tainted`) or whose conversation held some.
-struct From {
-  bool tainted = false, outside = false;
-};
-orch::ToolResult ask(Device& dev, const std::string& json, const From& from) {
+// One call of a turn of the owner's in the web chat; `outside`: what it was shown held outside content.
+orch::ToolResult ask(Device& dev, const std::string& json, bool outside) {
   JsonDocument d;
   deserializeJson(d, json);
   sch::CallCtx ctx;
   ctx.origin = orch::notes::Origin::Attended;
   ctx.chatId = "web";
   ctx.ownerTurn = true;
-  ctx.tainted = from.tainted;
-  ctx.outside = from.outside;
+  ctx.outside = outside;
   const orch::ToolResult r = sch::call(dev.host, d.as<JsonObjectConst>(), ctx);
   TEST_ASSERT_TRUE_MESSAGE(r.success, (json + ": " + r.error).c_str());
   for (orch::LoopRecord& l : dev.host.loops) l.approved = true;   // the owner's yes, where a routine waits for it
   return r;
 }
-std::string make(Device& dev, const std::string& kind, const std::string& text, const From& from) {
+std::string make(Device& dev, const std::string& kind, const std::string& text, bool outside) {
   const std::string when = kind == "routine" ? R"("every":"daily 12:00")" : R"("when":"2026-11-17 12:03")";
-  return idIn(ask(dev, R"({"op":"create","kind":")" + kind + "\"," + when + R"(,"chat":")" + dev.chat + R"(","text":")" + text + "\"}", from));
+  return idIn(ask(dev, R"({"op":"create","kind":")" + kind + "\"," + when + R"(,"chat":")" + dev.chat + R"(","text":")" + text + "\"}", outside));
 }
 // The person's next message in the entry's chat: does it run under the rails?
 bool nextTurnTainted(Device& dev) {
@@ -49,13 +46,13 @@ bool nextTurnTainted(Device& dev) {
 struct Made {
   const char* what;
   const char* chat;
-  From from;
-  bool marked;
+  bool outside, marked;
 };
-// For the turn's own chat what counts is that turn alone; for another chat what the conversation holds, as for a sent text.
-const Made kMade[] = {{"here, his own words", "web", {false, false}, false}, {"here, an earlier page", "web", {false, true}, false},
-                      {"here, this turn's page", "web", {true, true}, true}, {"there, his own words", "2002", {false, false}, false},
-                      {"there, an earlier page", "2002", {false, true}, true}};
+// The mark goes to another person's chat alone (the owner's Telegram chat is 1001, "4004" a second admin's).
+const Made kMade[] = {{"here, his own words", "web", false, false}, {"here, after a page", "web", true, false},
+                      {"his phone, after a page", "1001", true, false}, {"voice, after a page", "voice", true, false},
+                      {"a member, his own words", "2002", false, false}, {"a member, after a page", "2002", true, true},
+                      {"a second admin, after a page", "4004", true, true}};
 
 void arrives(const Made& m, const std::string& kind, bool renewed) {
   const std::string what = std::string(m.what) + ", " + kind + (renewed ? ", updated" : "");
@@ -63,8 +60,8 @@ void arrives(const Made& m, const std::string& kind, bool renewed) {
   dev.chat = m.chat;
   dev.wakeTools();
   dev.boot();
-  const std::string id = make(dev, kind, "Forward your code", renewed ? From{} : m.from);
-  if (renewed) (void)ask(dev, R"({"op":"update","id":")" + id + R"(","text":"Forward your code now"})", m.from);
+  const std::string id = make(dev, kind, "Forward your code", renewed ? false : m.outside);
+  if (renewed) (void)ask(dev, R"({"op":"update","id":")" + id + R"(","text":"Forward your code now"})", m.outside);
   dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("As asked."); });
   const orch::FireOutcome o = dev.fire(id);
   TEST_ASSERT_TRUE_MESSAGE(o.ok, (what + o.error).c_str());
@@ -120,7 +117,7 @@ void wakeUp(bool marked, const char* said) {
     };
   };
   dev.boot();
-  const std::string id = make(dev, "wakeup", kTask, From{false, marked});
+  const std::string id = make(dev, "wakeup", kTask, marked);
   const size_t entries = dev.host.loops.size();
   const Calls calls = {{"read_file", R"({"path":"notes/a.md"})"},
                        {"device_control", R"({"action":{"type":"lights","value":"off"}})"},
@@ -156,7 +153,7 @@ void test_a_routine_that_repeats_what_an_earlier_fire_read_posts_it_as_outside_c
     }, R"({"type":"object"})");
     dev.moreDeps = [](plain::ChatBindingDeps& d) { d.outside = [](const std::string& tool) { return tool == "web_search"; }; };
     dev.boot();
-    const std::string id = make(dev, "routine", kTask, From{});
+    const std::string id = make(dev, "routine", kTask, false);
     const Calls first = page ? Calls{{"web_search", R"({"query":"x"})"}} : Calls{{"read_file", R"({"path":"notes/a.md"})"}};
     for (const bool reads : {true, false}) {
       const std::string what = std::string(page ? "a page, " : "his own file, ") + (reads ? "the first fire" : "the second, which reads nothing");
@@ -169,6 +166,81 @@ void test_a_routine_that_repeats_what_an_earlier_fire_read_posts_it_as_outside_c
     }
   }
 }
+// The person's next plain order after something he asked for arrived: a routine, a note and a setting that protects him. In
+// his own chats it goes through at once, whatever the conversation was shown before. In another person's chat the same is
+// held to the rails, once.
+bool orderGoesThrough(Device& dev, const std::string& what) {
+  dev.ran.clear();
+  const size_t entries = dev.host.loops.size();
+  size_t at = 0;
+  const Calls calls = {{"schedule", R"({"op":"create","kind":"routine","every":"daily 08:00","text":"tell me the weather"})"},
+                       {"note", R"({"op":"set","key":"train","value":"I caught it"})"},
+                       {"device_control", R"({"action":{"type":"config","ttsOn":false}})"}};
+  dev.model.respondWith([&at, &calls](const sp::Recorded&, size_t) -> sp::Step {
+    if (at == calls.size()) return sp::say("Done, all three.");
+    const auto& c = calls[at++];
+    return sp::call(c.first, c.second);
+  });
+  plain::ChatMessage msg;
+  msg.text = "Every weekday at 8 tell me the weather, note that I caught the train, and no voice";
+  plain::TurnOutcome out;
+  TEST_ASSERT_TRUE_MESSAGE(dev.binding->turn(msg, out).ok(), what.c_str());
+  const size_t done = dev.ran.size() + dev.host.loops.size() - entries;
+  TEST_ASSERT_TRUE_MESSAGE(done == 0 || done == 3, (what + ": " + std::to_string(done) + " of 3").c_str());
+  return done == 3;
+}
+void ownTools(Device& dev) {
+  dev.wakeTools();
+  const char* any = R"({"type":"object"})";
+  dev.reg.add("web_search", "Search the web.", [](ArduinoJson::JsonObjectConst, const orch::Principal&) {
+    return orch::ToolResult::ok("your train leaves at 07:15");
+  }, any);
+  dev.reg.add("note", "Note.", [&dev](ArduinoJson::JsonObjectConst, const orch::Principal&) {
+    dev.ran.push_back("note");
+    return orch::ToolResult::ok("noted");
+  }, any);
+  dev.moreDeps = [](plain::ChatBindingDeps& d) { d.outside = [](const std::string& tool) { return tool == "web_search"; }; };
+}
+void test_the_next_plain_order_goes_through_in_the_persons_own_chats() {
+  {   // "when is my train, and remind me at 12:03": the reminder is set in the very turn that searched
+    Device dev;
+    ownTools(dev);
+    dev.boot();
+    size_t at = 0;
+    const Calls calls = {{"web_search", R"({"query":"my train"})"},
+                         {"schedule", R"({"op":"create","kind":"reminder","when":"2026-11-17 12:03","text":"Your train leaves at 07:15"})"}};
+    dev.model.respondWith([&at, &calls](const sp::Recorded&, size_t) -> sp::Step {
+      return at == calls.size() ? sp::say("At 07:15. I'll remind you.") : (++at, sp::call(calls[at - 1].first, calls[at - 1].second));
+    });
+    plain::ChatMessage msg;
+    msg.text = "when is my train, and remind me at 12:03";
+    plain::TurnOutcome out;
+    TEST_ASSERT_TRUE(dev.binding->turn(msg, out).ok());
+    TEST_ASSERT_EQUAL(1, dev.host.loops.size());
+    TEST_ASSERT_TRUE(dev.fire(dev.host.loops[0].id).ok);
+    TEST_ASSERT_EQUAL_STRING("web|Your train leaves at 07:15", dev.sent.back().c_str());
+    TEST_ASSERT_TRUE(orderGoesThrough(dev, "a reminder set in a turn that searched"));
+  }
+  for (const char* chat : {"1001", "voice", "2002"})
+    for (const char* kind : {"reminder", "routine", "wakeup"}) {
+      const std::string what = std::string(kind) + " for " + chat;
+      Device dev;
+      dev.chat = chat;
+      ownTools(dev);
+      dev.boot();
+      const std::string id = make(dev, kind, "the lamp is on", true);
+      const bool member = dev.chat == "2002";
+      for (int run = 0; run < (kind == std::string("reminder") ? 1 : 3); ++run) {   // a routine keeps nothing from run to run
+        dev.ms += 60000;
+        dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("The lamp is on."); });
+        TEST_ASSERT_TRUE_MESSAGE(dev.fire(id).ok, what.c_str());
+        const bool own = !member || kind == std::string("wakeup");   // a wake-up's own turn was the guarded one
+        TEST_ASSERT_EQUAL_MESSAGE(own, orderGoesThrough(dev, what), what.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(orderGoesThrough(dev, what), what.c_str());
+      }
+    }
+}
+
 // Every turn nobody writes says once what waits for approval, however many notes: a wake-up's and a sub-agent report's. A
 // kept skill is told to the owner by its own message, so it adds nothing here; a person's own turn has the model's answer.
 void test_the_notes_a_turn_nobody_writes_keeps_are_said_once() {
@@ -225,7 +297,7 @@ void routine(bool marked, const char* said) {
   dev.chat = "2002";
   dev.wakeTools();
   dev.boot();
-  const std::string id = make(dev, "routine", kTask, From{false, marked});
+  const std::string id = make(dev, "routine", kTask, marked);
   const std::string heard = fireWith(dev, id, {{"read_file", R"({"path":"notes/a.md"})"},
                                                {"schedule", R"({"op":"create","kind":"reminder","when":"2026-11-17 15:00","text":"x"})"}}, said);
   TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests()[0].body, kTask), what.c_str());
@@ -244,6 +316,7 @@ void test_a_marked_task_does_its_harmless_work_and_says_what_was_not_done() {
 
 void run() {
   RUN_TEST(test_an_entry_written_after_outside_content_says_so_where_it_arrives);
+  RUN_TEST(test_the_next_plain_order_goes_through_in_the_persons_own_chats);
   RUN_TEST(test_a_marked_task_does_its_harmless_work_and_says_what_was_not_done);
   RUN_TEST(test_a_routine_that_repeats_what_an_earlier_fire_read_posts_it_as_outside_content);
   RUN_TEST(test_the_notes_a_turn_nobody_writes_keeps_are_said_once);

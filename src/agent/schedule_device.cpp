@@ -9,8 +9,9 @@
 #include "fs_atomic.h"                       // agent::writeFileAtomic
 #include "loops_subsystem.h"                 // the table, its lock and its clock math (engine-2 view)
 #include "memory_subsystem.h"                // the card lock, dataFs, haveSd (a deleted routine's state)
+#include "orchestrator_common.h"             // samePerson (E2-SML3)
 #include "telegram.h"                        // isAllowed - another chat an entry delivers to (G96)
-#include "nimbus/harness/plain/rails.h"      // dispatchTainted, dispatchShowsOutside (E2-SML3)
+#include "nimbus/harness/plain/rails.h"      // dispatchShowsOutside (E2-SML3)
 #include "nimbus/harness/plain/request.h"    // toolDecl, declSchema
 #include "nimbus/harness/turn_memory.h"      // PsramFirstScope
 
@@ -63,6 +64,7 @@ class DeviceHost : public sch::Host {
     const String c(chatId.c_str());
     return c == "web" || c == "voice" || telegram::isAllowed(c);
   }
+  bool samePerson(const std::string& a, const std::string& b) override { return orchestrator::samePerson(a, b); }   // E2-SML3
   // E2-PAR1: the owner is told a record the assistant made or changed waits for him: engine 1's createLoop line in
   // sentence case (review par-rules-6; engine 1's own row is frozen in its model-text catalog, this one is owner-only).
   void waitsForOwner(const orch::LoopRecord& l) override {
@@ -104,7 +106,6 @@ void registerSchedule(orch::ToolRegistry& reg, orch::notes::OriginFn origin, Cha
         ctx.ownerTurn = p.owner;   // E2-Z15 item 8: the owner's own turn may aim at another allowed chat
         ctx.chatId = chat ? chat() : std::string();
         ctx.hops = hops ? hops() : 0;   // G07: a wake-up's turn sets its next hop
-        ctx.tainted = agent::plain::dispatchTainted();
         ctx.outside = agent::plain::dispatchShowsOutside();   // E2-SML3
         return sch::call(deviceHost(), args, ctx);   // a refused allocation is its error result
       },

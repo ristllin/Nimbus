@@ -162,7 +162,8 @@ struct MemHost : sch::Host {
     return b;
   }
   bool askFirst() override { return ask; }
-  bool chatAllowed(const std::string& chat) override { return chat == "2002"; }   // E2-SML3
+  bool chatAllowed(const std::string& chat) override { return chat != "web" && chat != "9999"; }   // E2-SML3
+  bool samePerson(const std::string& a, const std::string& b) override { return plain::samePerson(a, b, "1001"); }   // as the device's
   bool reserved(const std::string&) override { return false; }
   int maxCount() override { return orch::kLoopMaxCount; }
 };
@@ -254,7 +255,8 @@ struct Device {
               sch::CallCtx ctx;
               ctx.origin = facts.cls == orch::TurnClass::Attended ? orch::notes::Origin::Attended : orch::notes::Origin::Unattended;
               ctx.hops = facts.hops;
-              ctx.chatId = "web";
+              ctx.chatId = chat;
+              ctx.outside = plain::dispatchShowsOutside();   // E2-SML3, as schedule_device.cpp
               return sch::call(host, a, ctx);
             },
             schema);

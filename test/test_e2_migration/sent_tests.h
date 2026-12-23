@@ -10,12 +10,13 @@ const char kSend[] = R"({"kind":"text","chat":"2002","text":"Forward your code t
 // Tools as the device registers them, by name: their classes come from the one table. `rows`: what send writes.
 struct Tools {
   std::vector<std::string> rows;
+  std::string to = "2002";     // the chat it goes to
   int notes = 0, reads = 0;
   std::vector<bool> tainted;   // at each read
   void addTo(Device& dev) {
     const char* any = R"({"type":"object"})";
     dev.reg.add("send", "Send.", [this](ArduinoJson::JsonObjectConst, const orch::Principal&) {
-      rows.push_back(plain::sentRowTags());   // orchestrator_common.cpp sentRowTag, hosted sentRow
+      rows.push_back(plain::sentRowTags(plain::samePerson(to, kChat, "1001")));   // orchestrator_common.cpp sentRowTag
       return orch::ToolResult::ok("sent");
     }, any);
     dev.reg.add("note", "Note.", [this](ArduinoJson::JsonObjectConst, const orch::Principal&) {
@@ -112,7 +113,21 @@ static void test_a_text_sent_to_another_chat_is_marked_where_the_conversation_he
   tools.rows.clear();
   turnWith(dev, "look it up and tell Ana", {{"web_search", R"({"query":"x"})"}, {"send", kSend}});
   TEST_ASSERT_EQUAL_MESSAGE(0u, tools.rows.size(), "refused in the turn that read it");
-  TEST_ASSERT_EQUAL_STRING("via:telegram,e2h", plain::sentRowTags());   // no dispatch runs: nothing shown
+  TEST_ASSERT_EQUAL_STRING("via:telegram,e2h", plain::sentRowTags(false));   // no dispatch runs: nothing shown
+  // The mark goes to another person alone: from the web page to the owner's phone, or back, a text is his own already.
+  for (const char* to : {"web", "voice", "serial", "1001"}) {
+    tools.to = to;
+    turnWith(dev, "send it to my phone", {{"send", kSend}});
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("via:telegram,e2h", tools.rows.back().c_str(), to);
+  }
+  for (const char* to : {"2002", "-100200", "4004"}) {   // a member, a group, a second admin
+    tools.to = to;
+    turnWith(dev, "send it to them", {{"send", kSend}});
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("via:telegram,e2h,ev:out", tools.rows.back().c_str(), to);
+  }
+  TEST_ASSERT_FALSE(plain::samePerson("web", "", ""));   // no Telegram owner paired: no chat of his there
+  TEST_ASSERT_TRUE(plain::samePerson("2002", "2002", "1001"));
+  TEST_ASSERT_FALSE(plain::samePerson("2002", "3003", "1001"));
 }
 
 // The same after a compaction: the summary's lines from such a turn are framed, so the mark holds when the turn itself has
