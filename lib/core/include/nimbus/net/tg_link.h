@@ -45,7 +45,10 @@ constexpr int64_t  kLinkRestMax = 1024, kLinkSaidRestMax = 32 * 1024;   // read 
 struct LinkAsk {
   uint64_t from = 0;                 // a file from this byte on
   uint32_t headMs = kLinkHeadMs;     // the longest silence before and inside the answer's head
-  bool     hint = false;             // nobody needs the answer: a kept session that stays silent is closed, and not asked again on a new one
+  // Nobody needs the answer: a kept session that stays silent is closed, and not asked again on a new one; a body that does
+  // not come is waited for as long as the head.
+  bool     hint = false;
+  uint32_t bodyMs() const { return hint ? headMs : kLinkBodyMs; }
 };
 
 class TgLink {
@@ -84,6 +87,7 @@ class TgLink {
   int64_t left_ = 0;        // of the body; -1: it ends with the session
   bool    close_ = false;   // the session ends with this answer
   bool    said_ = false;    // it is a message's
+  uint32_t bodyMs_ = kLinkBodyMs;   // the longest silence inside it (a message's: kLinkSaidMs)
   bool    silent_ = false;  // the last line ended with nothing coming, not with the session
 };
 

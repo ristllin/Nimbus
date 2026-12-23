@@ -71,6 +71,7 @@ LinkHead TgLink::head(uint32_t waitMs) {
 LinkHead TgLink::get(const char* where, const char* token, const char* what, const char* name, const LinkAsk& how) {
   end();
   said_ = false;
+  bodyMs_ = how.bodyMs();
   LinkHead h;
   bool old = false;   // HTTP/1.0, for a server that answers in chunks: its body then ends with the session
   for (int t = 0; t < 3; ++t) {
@@ -109,7 +110,7 @@ void TgLink::answered(TgSendSeen& seen) {
 
 int TgLink::read(uint8_t* buf, size_t cap) {
   if (left_ == 0) return 0;
-  const int n = s_.recv(buf, left_ > 0 ? std::min<size_t>(cap, (size_t)left_) : cap, said_ ? kLinkSaidMs : kLinkBodyMs);
+  const int n = s_.recv(buf, left_ > 0 ? std::min<size_t>(cap, (size_t)left_) : cap, said_ ? kLinkSaidMs : bodyMs_);
   if (n > 0) {
     if (left_ > 0) left_ -= n;
     if (left_ == 0 && close_) s_.close();

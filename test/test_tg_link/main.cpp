@@ -62,6 +62,7 @@ struct Server : nimbus::net::LinkSocket {
   bool refuse = false;        // no connection to be had
   bool hangsUp = false;       // it closed the kept session: the next question finds it gone
   bool mute = false;          // takes every question and answers none
+  bool headOnly = false;      // answers with the head alone, the session stays open
   long cutAt = -1;            // the next file ends after this many bytes, the session with it
   bool ranges = true;
   long rangeShift = 0;        // a 206 that starts elsewhere
@@ -152,6 +153,7 @@ struct Server : nimbus::net::LinkSocket {
     if (form == Body::CloseHeader || form == Body::NoLength || old) out += "Connection: close\r\n", last = true;
     if (form == Body::Chunked || form == Body::AlwaysChunked) out += "Transfer-Encoding: chunked\r\n\r\n1\r\n" + bytes.substr(0, 1) + "\r\n";
     else out += "\r\n" + bytes;
+    if (headOnly) out.resize(out.size() - bytes.size());
     if (cutAt >= 0 && lastAsk.find("/file/") != std::string::npos) {
       out.resize(out.size() - bytes.size() + (size_t)cutAt);
       last = true, cutAt = -1;
@@ -814,6 +816,30 @@ static void test_a_hint_is_not_asked_again_after_silence() {
   TEST_ASSERT_EQUAL_UINT32(2 * nimbus::net::kLinkHeadMs, tg.silence);
 }
 
+// A head with a length and no body (review X1): the hint's bound holds for it too, once, and the link is closed. The next
+// question's body is waited for as long as before, and a message's as a message's.
+static void test_a_hints_body_is_waited_for_no_longer_than_its_head() {
+  Server tg;
+  TgLink l(tg);
+  tg.headOnly = true;
+  const auto waited = [&](const char* path, const nimbus::net::LinkAsk& how) {
+    tg.silence = 0;
+    TEST_ASSERT_EQUAL_INT(200, l.get(path, "", "", "7", how).status);
+    l.end();
+    TEST_ASSERT_FALSE(tg.up());
+    return tg.silence;
+  };
+  TEST_ASSERT_EQUAL_UINT32(1500, waited("/botT/sendChatAction?action=typing&chat_id=", {0, 1500, true}));
+  TEST_ASSERT_EQUAL_UINT32(nimbus::net::kLinkBodyMs, waited("/botT/getFile?file_id=", {}));
+  TEST_ASSERT_EQUAL_UINT32(1500, waited("/botT/sendChatAction?action=typing&chat_id=", {0, 1500, true}));
+  tg.silence = 0;
+  TgSendSeen seen;
+  say(l, tg, "x", seen);
+  l.end();
+  TEST_ASSERT_EQUAL_INT(200, seen.status);
+  TEST_ASSERT_EQUAL_UINT32(nimbus::net::kLinkSaidMs, tg.silence);
+}
+
 // A request that did not go out whole, or whose writer was thrown out of it: nothing was taken, and nobody asks on after
 // half a request. No connection to be had: said so.
 static void test_half_a_message_leaves_no_session() {
@@ -917,6 +943,7 @@ int main(int, char**) {
   RUN_TEST(test_a_lost_answer_is_not_asked_for_again);
   RUN_TEST(test_a_status_cut_inside_its_number_is_a_lost_answer);
   RUN_TEST(test_a_hint_is_not_asked_again_after_silence);
+  RUN_TEST(test_a_hints_body_is_waited_for_no_longer_than_its_head);
   RUN_TEST(test_half_a_message_leaves_no_session);
   RUN_TEST(test_the_connections_of_a_turn);
   RUN_TEST(test_a_peek_rides_on_typing);

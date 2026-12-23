@@ -278,8 +278,8 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
   TEST_ASSERT_TRUE(bodyOf(e2, "__attribute__((noinline)) static bool writeMessage(").find("\"POST /bot%s/sendMessage HTTP/1.%d") !=
                    std::string::npos);
   TEST_ASSERT_EQUAL_size_t(2, findAll(e2, "writeMessage(").size());   // its definition and:
-  // Once a message, on both levels (review O8): each call with the line before it, so no loop stands around it. One more
-  // copy after a lost answer is the reply's rule alone (tg_reply_drain.h).
+  // Once a message, on every level (reviews O8, X2): each call with the line before it, so no loop stands around it. One
+  // more copy after a lost answer is the reply's rule alone (tg_reply_drain.h).
   const std::string raw = bodyOf(e2, "static bool doSendMessageRaw("), impl = bodyOf(e2, "static bool doSendMessageImpl(");
   TEST_ASSERT_TRUE(raw.find("  nimbus::net::TgLink& link = theLink();\n"
                             "  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, htmlMode, replyTo); });\n") !=
@@ -295,6 +295,23 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
   for (const std::string& body : {raw, impl})
     for (const char* again : {"while (", "goto ", "do {"}) TEST_ASSERT_TRUE_MESSAGE(body.find(again) == std::string::npos, again);
   TEST_ASSERT_TRUE(impl.find("for (") == std::string::npos);
+  // The level above: the queue's send, the new engine's own reply (one try, the rule makes the tries), a direct line.
+  TEST_ASSERT_TRUE(bodyOf(e2, "static nimbus::net::TgSend doSendMessage(")
+                       .find("  nimbus::net::TgSend proved = nimbus::net::TgSend::NotSent;\n"
+                             "  doSendMessageImpl(chatId, text, 0, &proved);\n"
+                             "  return proved;") != std::string::npos);
+  TEST_ASSERT_TRUE(bodyOf(e2, "bool sendPartImpl(")
+                       .find("  nimbus::net::TgPartTries tries;\n"
+                             "  const nimbus::net::TgPartEnd end = nimbus::net::sendTgPartTried(\n"
+                             "      [&] {\n"
+                             "        nimbus::net::TgTry t;\n"
+                             "        (void)doSendMessageImpl(chatId.c_str(), part.c_str(), 0, nullptr, &t);\n"
+                             "        return t;\n"
+                             "      },\n") != std::string::npos);
+  const std::string now = bodyOf(e2, "static bool sendNow(");
+  TEST_ASSERT_EQUAL_size_t(1, findAll(now, "for (").size());
+  TEST_ASSERT_TRUE(now.find("  for (const std::string& part : nimbus::orch::telegramParts(text ? text : \"\"))\n"
+                            "    if (!doSendMessageImpl(chatId, part.c_str(), replyTo, proved)) return false;\n") != std::string::npos);
   // What else goes out on that session: the link's own questions (get() writes a GET) and the poll's.
   for (const std::string& s : linesWith(e2, {"g_pollSc.print(", "g_pollSc.write(", "g_pollSc.printf(", "g_pollSc.println("}))
     TEST_ASSERT_TRUE_MESSAGE(s.find("if (g_pollSc.print(req) == 0) { closePollSocket(); return PollAnswer::None; }") != std::string::npos ||
