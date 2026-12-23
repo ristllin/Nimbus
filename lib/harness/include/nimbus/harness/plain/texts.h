@@ -452,9 +452,10 @@ inline constexpr char kReportAgain[] = "A restart cut the first try of this repo
 // list itself stands ahead of it in the provider's cache); then the list's own lines, ", " between two.
 inline constexpr char kFilesNew[] = "[device] Recent files, new or changed: ";
 // Lane E2-CCH2 (PC-0711): behind the messages of a report's, a wake-up's or a reminder's turn, whose request offers the
-// tools of the owner's own message (the provider's cache): what the access rules close to it.
-inline constexpr char kClosedHere[] = "[device] No person wrote this turn: files, notes, routines, settings and sending are "
-                                      "closed in it; the reply is sent.";
+// tools of the owner's own message (the provider's cache): what the access rules close to it. It ends by itself: after a
+// silent turn it stands directly ahead of his next message.
+inline constexpr char kClosedHere[] = "[device] No person wrote this: until one writes, files, notes, routines, settings and "
+                                      "sending are closed; the reply is sent.";
 }  // namespace device_notes
 
 // The classes other lanes fill (each starts empty; PRD section 4 ceilings).
