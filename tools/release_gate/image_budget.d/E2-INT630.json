@@ -1,0 +1,5 @@
+{
+  "lane": "E2-INT630",
+  "allowance_bytes": 768,
+  "why": "Lane E2-INT630 (on lane E2-SML3 3d1eadfaa), 768 B granted. esp32s3-cyd-e2 6,081,584 B to 6,082,176 B, +592 B: the files a helper's end saves no longer make the provider write the conversation again (I3), a blank answer a restart cut is told as a lost reply (I5), the reply check reads what goes out (I6), Telegram's link stays open while an agent runs (I1), sentences in the docs pack (I13). No static DRAM."
+}

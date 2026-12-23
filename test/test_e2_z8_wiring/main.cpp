@@ -356,8 +356,8 @@ void test_drm1_every_turn_reaches_the_daily_checks_record() {
 
 // Lane E2-INT630 (I3): a person's message knows the files that were saved for the results still waiting here, on both hosts.
 void test_int630_the_waiting_results_files_reach_every_chat() {
-  pins(kSeam, {"if (g_jobs) g_jobs->parkedFiles(chat, out);"});
-  pins("nimbusd/src/engine2_host.h", {"if (o_.jobs) o_.jobs->parkedFiles(of, out);"});
+  pins(kSeam, {"d.jobs = g_jobs;"});
+  pins("nimbusd/src/engine2_host.h", {"d.jobs = o_.jobs;"});
 }
 
 // G35: the truth check's probe (Anthropic heads with a key) and its state file reach every engine-2 chat.

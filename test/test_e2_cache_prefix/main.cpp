@@ -257,7 +257,10 @@ struct Device {
     f.model = "look";
     f.text = "What " + name + " found.";
     f.saved = saved;
-    for (const std::string& p : saved) touch(p), parked.push_back(p);
+    f.chatId = "1001";
+    f.byOwner = false;   // this engine knows no owner: a result is its chat's alone
+    for (const std::string& p : saved) touch(p);
+    jobs.restoreFresh({f});   // parked until its report turn
     note += (note.empty() ? "" : "\n") + plain::agentReportNote(f);
   }
   // The report turn: the parked results in one note, as deliverReports joins them.
@@ -266,10 +269,10 @@ struct Device {
     say(chat, note);
     trigger = plain::Trigger::Owner;
     note.clear();
-    parked.clear();
+    (void)jobs.takeFreshResultsFor(jobs.freshScopeFor(chat), nullptr, nullptr, nullptr);
   }
   std::string note;                    // the parked results' notes
-  std::vector<std::string> parked;     // and their saved files (JobEngine::parkedFiles)
+  agent::JobEngine jobs{agent::JobEngine::Deps{}};
   plain::Trigger trigger = plain::Trigger::Owner;
 
   plain::Status boot(const std::string& chat) {
@@ -303,9 +306,7 @@ struct Device {
     d.registry = &reg;
     d.sendPart = [](const std::string&, const std::string&) { return true; };
     d.key = [] { return std::string("sk-fake-cache"); };
-    d.parkedFiles = [this](const std::string& of, std::vector<std::string>& out) {
-      if (of == "1001") out.insert(out.end(), parked.begin(), parked.end());
-    };
+    d.jobs = &jobs;
     d.pinnedNotes = [this](const nimbus::orch::Principal&) {
       std::string out;
       for (const auto& kv : pinned) out += (out.empty() ? "" : "\n") + kv.first + ": " + kv.second;

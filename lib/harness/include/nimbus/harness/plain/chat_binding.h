@@ -252,9 +252,8 @@ struct ChatBindingDeps {
   std::function<void(const std::string& provider, const std::string& model, const nimbus::orch::TokenUsage& u)> pendingSpend;
   std::function<std::string(const std::string& provider)> paidHeld;
   std::function<LimitChat(const std::string& chat)> limitChat;   // E2-CFIX3: EngineDeps::limitChat
-  // Lane E2-INT630: adds the files that were saved for `chat`'s own sub-agent results that wait for their report turn
-  // (JobEngine::parkedFiles). Null: none.
-  std::function<void(const std::string& chat, std::vector<std::string>& out)> parkedFiles;
+  // Lane E2-INT630: the job engine whose waiting results this chat's messages know the files of (JobEngine::parkedFiles). Null: none.
+  const JobEngine* jobs = nullptr;
   // Lane E2-FIX14: what engine 1's deliver() does to a model's reply before it leaves
   // (src/agent/orchestrator_common.cpp), each the shared code engine 1 calls. replyFilter: the owner's
   // output rules for this chat (prefs::filtersForRole, orch::applyOutputFilters: the no-dash rule);
@@ -1055,11 +1054,10 @@ class ChatBinding {
 
   // The files the head line of a report's section names (agentReportNote: "... saved whole as <path>", once for each).
   static void savedFilesOf(const std::string& head, std::vector<std::string>& out) {
-    const std::string mark = texts::stubs::kAgentSaved;
-    for (size_t at = head.find(mark); at != std::string::npos;) {
-      const size_t from = at + mark.size();
-      at = head.find(mark, from);
-      out.push_back(head.substr(from, at == std::string::npos ? at : at - from));
+    constexpr size_t kMark = sizeof(texts::stubs::kAgentSaved) - 1;
+    for (size_t at = head.find(texts::stubs::kAgentSaved), next; at != std::string::npos; at = next) {
+      next = head.find(texts::stubs::kAgentSaved, at + kMark);
+      out.push_back(head.substr(at + kMark, next - at - kMark));   // the last one: to the end
     }
   }
 
@@ -1071,7 +1069,7 @@ class ChatBinding {
     in.notes = msg.notes;
     in.text = msg.text;
     in.stored = msg.stored;
-    if (personTrigger(msg.trigger) && d_.parkedFiles) d_.parkedFiles(cfg_.chatId, in.stored);
+    if (personTrigger(msg.trigger) && d_.jobs) d_.jobs->parkedFiles(cfg_.chatId, in.stored);
     bool again = false;
     for (size_t at = 0; msg.trigger == Trigger::AgentResult && at < in.text.size();) {
       const std::string tag = reportTagOf(in.text, at);
