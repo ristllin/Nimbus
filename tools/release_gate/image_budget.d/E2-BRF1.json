@@ -1,0 +1,5 @@
+{
+  "lane": "E2-BRF1",
+  "allowance_bytes": 256,
+  "why": "Lane E2-BRF1 (on rb-main 63ac27e15), 256 B granted. esp32s3-cyd-e2 6,088,816 B to 6,089,008 B, +192 B: the words over the chat lines in a sub-agent's brief say which part is its job (PC-0714, 245 B in place of 63 B); the rest is one docs sentence that was wrong. No static DRAM."
+}
