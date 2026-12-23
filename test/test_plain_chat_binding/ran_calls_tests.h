@@ -415,7 +415,46 @@ void test_mct1_a_power_cut_after_any_stored_line() {
   TEST_ASSERT_TRUE_MESSAGE(askedAgain >= 5, std::to_string(askedAgain).c_str());
 }
 
+// A fault of v6.3.0: a turn cut after a Mistral connector answered resumes on Claude, which reads that answer as its stub. The
+// next tool's own result was read into the same item, kept the connector's mark and went as a stub too: Claude never read it.
+void test_mct1_a_tools_result_after_a_connectors_answer_is_read() {
+  Device dev;
+  dev.fallbacks = {{"mistral", "mistral-large-4-0"}};
+  addAppend(dev.reg);
+  dev.reg.add("look", "Look.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) { return nimbus::orch::ToolResult::ok("IT-IS-GREEN"); },
+              R"({"type":"object","properties":{}})");
+  dev.reg.setClass("look", nimbus::orch::ToolClass{"device", nimbus::orch::Taint::Internal, nimbus::orch::EffectClass::Read});
+  dev.turnToolHook = [](const plain::ToolCall& c, const plain::TurnCtx&, plain::ToolOutput& o) {
+    if (c.name != "append_file") return false;   // stands in for connector_call
+    o.id = c.id, o.name = c.name, o.connector = "mistral", o.outside = true;
+    o.text = agent::fenceOutsideContent("MARK-1");
+    return true;
+  };
+  dev.connectorShare = [](const std::string&) { return false; };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  int mistral = 0, claudes = 0;
+  dev.model.respondWith([&mistral](const sp::Recorded& r, size_t) {
+    if (r.req.host == "api.anthropic.com") return sp::httpError(500);
+    if (mistral++) throw Cut{};   // the unit restarts once the answer is stored
+    return sp::call("append_file", R"({"path":"a/b.txt","text":"x"})");
+  });
+  try {
+    (void)dev.say("How many threads?");
+    TEST_FAIL_MESSAGE("not cut");
+  } catch (const Cut&) {
+  }
+  dev.binding.release();
+  dev.ms += 30000;
+  dev.fallbacks.clear();
+  dev.model.respondWith([&claudes](const sp::Recorded&, size_t) { return claudes++ ? sp::say("Green.") : sp::call("look", "{}"); });
+  (void)dev.boot();
+  TEST_ASSERT_EQUAL(2, claudes);
+  TEST_ASSERT_FALSE(has(dev.model.last().body, "MARK-1"));
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "IT-IS-GREEN"), talk(dev.model.last().body).c_str());
+}
+
 void run() {
+  RUN_TEST(test_mct1_a_tools_result_after_a_connectors_answer_is_read);
   RUN_TEST(test_mct1_a_connector_call_stays_in_the_conversation_on_both_wires);
   RUN_TEST(test_mct1_the_open_turn_shows_the_result_whole);
   RUN_TEST(test_mct1_two_calls_keep_their_own_results_and_a_failure_stays_one);
