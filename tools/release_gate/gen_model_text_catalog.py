@@ -173,6 +173,7 @@ NON_MODEL_FILES: dict = {
     "literals are the two tool names it registers, the provider's host and the HTTP request's header lines, never "
     "sent to a model (the tools' text is texts.h)",
     "src/sys/lat_trace.cpp": "E2-LAT1: the turn profile of test images (LAT on, off, FLASH, FILL): console lines only",
+    "src/sys/lat_tls.cpp": "E2-LAT4: the parts of a TLS handshake on test images (LAT TLS, LAT CURVE): console lines only",
     "src/sys/tls_resume.cpp": "E2-TLS1: the test images' count of whole and short TLS handshakes (TLSRESUME): console lines only",
     "src/sys/card_diag.cpp": "E2-Z57: the memory card's diagnostic console ops of test images (CARDRING?, CARDID?, "
     "...): lines printed on the serial console for the bench, never sent to a model",
