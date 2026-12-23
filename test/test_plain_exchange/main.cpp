@@ -24,8 +24,6 @@
 #include "nimbus/harness/plain/exchange.h"
 #include "nimbus/harness/plain/route.h"
 #include "nimbus/orch/psram_alloc.h"
-#include "nimbus/orch/spend_guard.h"     // unansweredEstimate (E2-UNA1)
-#include "nimbus/orch/usage_ledger.h"    // its price
 #include "nimbus/orch/wire_limits.h"
 #include "nimbus/tg_html.h"
 #include "nimbus/utf8.h"
@@ -58,7 +56,6 @@ struct TestWire : plain::WireCodec {
   const LadderState* ladder = nullptr;
   std::string forcedBody;   // non-empty: rendered as is (a wire that breaks the rules)
   int copies = 1;           // the owner text sent as this many messages
-  const std::string* photo = nullptr;   // sent as bytes after the texts
   mutable int renders = 0;
   int failFromRender = 0;   // > 0: that render and every later one fails
   plain::Dialect dialect() const override { return plain::Dialect::AnthropicMessages; }
@@ -81,10 +78,6 @@ struct TestWire : plain::WireCodec {
     if (!in.head->effort.empty()) w.key("output_config").beginObject().key("effort").str(in.head->effort).endObject();
     w.key("messages").beginArray();
     for (int i = 0; i < copies; ++i) w.beginObject().key("role").str("user").key("content").str(t).endObject();
-    if (photo) {
-      w.beginObject().key("role").str("user").key("content").beginStr();
-      w.splice(reinterpret_cast<const uint8_t*>(photo->data()), photo->size()).endStr().endObject();
-    }
     w.endArray();
     w.endObject();
     return w.status();
@@ -111,7 +104,7 @@ struct TestWire : plain::WireCodec {
                : stop == "tool_use" ? plain::StopReason::ToolUse
                : stop == "refusal"  ? plain::StopReason::Refusal
                                     : plain::StopReason::EndTurn;
-    out.usage.maxRequestIn = out.usage.promptTokens = doc["usage"]["input_tokens"] | 0;
+    out.usage.promptTokens = doc["usage"]["input_tokens"] | 0;
     out.usage.completionTokens = doc["usage"]["output_tokens"] | 0;
     return plain::Status::success();
   }
@@ -1858,132 +1851,6 @@ static void test_a_failed_render_after_a_cut_delivers_the_cut() {
   TEST_ASSERT_EQUAL(0, (int)first.model.requests().size());
 }
 
-// ======================================================================================
-// Lane E2-UNA1: what a request that went out and got no whole answer is counted at
-// ======================================================================================
-namespace {
-constexpr uint32_t kBytesPerToken10 = 35;   // 3.5 bytes a token, as measured on chats
-uint64_t sonnetMicro(const nimbus::orch::TokenUsage& u) {
-  nimbus::orch::TurnSpend s;
-  s.add("anthropic", "claude-sonnet-5-5", u);
-  return nimbus::orch::UsageLedger().priceTurnMicro(s);
-}
-// The exchange's mark of a head, learned from an answered request.
-uint32_t headMarkOf(const char* host, const char* model) {
-  Rig r(host, model);
-  plain::LastRequest last;
-  r.req.last = &last;
-  sp::Step s = sp::say("ok");
-  s.usage.input = 10;
-  r.model.push(s);
-  expectOk(r.run());
-  TEST_ASSERT_TRUE(last.head != 0);
-  return last.head;
-}
-// A conversation of `tokens`, 95 % of it answered (and so in the cache) `agoMs` before the request that is lost.
-struct Lost {
-  Rig r;
-  plain::LastRequest last;
-  Lost(uint32_t tokens, uint32_t agoMs, int tries) {
-    r.req.bodyCap = 1000000;
-    r.wire.copies = 20;
-    r.wire.text = std::string((size_t)tokens * kBytesPerToken10 / 10 / 20, 'a');
-    last.head = headMarkOf("anthropic", "claude-sonnet-5-5");
-    last.whole = last.cached = tokens / 100 * 95;
-    last.textBytes = last.whole * kBytesPerToken10 / 10;
-    last.output = 300;
-    last.writes = true;
-    gClock = 5000000;
-    last.atMs = gClock - agoMs;
-    if (agoMs == UINT32_MAX) last = plain::LastRequest{};   // the first after a restart
-    r.req.last = &last;
-    for (int i = 0; i < tries; ++i) r.model.push(sp::transportCut(4000, "no response"));
-    if (tries < 3) r.req.once = true;
-    expectOk(r.run());
-    TEST_ASSERT_EQUAL(tries, (int)r.out.requests);
-  }
-  const nimbus::orch::TokenUsage& counted() const { return r.out.step.usage; }
-};
-nimbus::orch::TokenUsage billOf(uint32_t read, uint32_t written, uint32_t output) {
-  nimbus::orch::TokenUsage u;
-  u.cacheReadTokens = read, u.cacheWriteTokens = written, u.completionTokens = output, u.responses = 1;
-  return u;
-}
-}  // namespace
-
-// The figures: never under the bill (the cached part read, the new part written, an answer of 300 tokens), and not many
-// times it, where the whole body at the full input price is ten times it.
-static void test_a_lost_request_is_counted_above_its_bill_and_near_it() {
-  for (const uint32_t tokens : {10000u, 50000u, 100000u})
-    for (const int tries : {1, 3}) {
-      // The first of them writes what is new, the ones after it read it there.
-      const uint64_t again = (uint64_t)(tries - 1) * sonnetMicro(billOf(tokens, 0, 300));
-      const uint64_t bill = sonnetMicro(billOf(tokens / 100 * 95, tokens / 100 * 5, 300)) + again;
-      const uint64_t bySize = (uint64_t)tries * sonnetMicro(nimbus::orch::unansweredEstimate({tokens * kBytesPerToken10 / 10, 0, 4000, 8192, false}));
-      const uint64_t now = sonnetMicro(Lost(tokens, 60000, tries).counted());
-      const uint64_t cold = sonnetMicro(Lost(tokens, 600000, tries).counted());
-      const uint64_t restarted = sonnetMicro(Lost(tokens, UINT32_MAX, tries).counted());
-      const uint64_t coldBill = sonnetMicro(billOf(0, tokens, 300)) + again;
-      if (std::getenv("UNA_FIGURES"))
-        std::printf("UNA %u tokens x%d: earlier engine's %llu; warm: bill %llu, now %llu; cold: bill %llu, now %llu; after a restart now %llu\n",
-                    (unsigned)tokens, tries, (unsigned long long)bySize, (unsigned long long)bill, (unsigned long long)now,
-                    (unsigned long long)coldBill, (unsigned long long)cold, (unsigned long long)restarted);
-      TEST_ASSERT_TRUE_MESSAGE(now >= bill && now <= 3 * bill, "warm");
-      TEST_ASSERT_TRUE_MESSAGE(cold >= coldBill && cold <= 2 * coldBill, "cold");
-      TEST_ASSERT_TRUE_MESSAGE(restarted >= coldBill && restarted <= 2 * coldBill, "after a restart");
-      if (tokens == 100000) TEST_ASSERT_TRUE_MESSAGE(bySize > 8 * bill, "the case is not what it says");
-    }
-}
-
-// What came since the last answer: a photo sent as bytes counts 3,000 tokens (1,600 is the most a provider bills), once and
-// only when it is new; with the owner's
-// one-hour cache what is new is a one-hour write, and the cache lives that long.
-static void test_a_new_photo_and_the_one_hour_cache() {
-  static const std::string kPixels(3000, '\x7f');
-  for (const uint32_t before : {0u, 1u})
-    for (const bool hour : {false, true}) {
-      Rig r;
-      r.wire.photo = &kPixels;
-      r.in.longCache = hour;
-      plain::LastRequest last;
-      last.head = headMarkOf("anthropic", "claude-sonnet-5-5");
-      last.whole = last.cached = 50000, last.photos = before, last.writes = true;
-      gClock = 5000000;
-      last.atMs = gClock - 20 * 60000;
-      r.req.last = &last;
-      r.req.once = true;
-      r.model.push(sp::transportCut(4000, "no response"));
-      expectOk(r.run());
-      const auto& u = r.out.step.usage;
-      const uint32_t fresh = (hour ? 0 : 50000) + (before ? 0 : 3000);
-      TEST_ASSERT_EQUAL_UINT32(hour ? 50000 : 0, u.cacheReadTokens);
-      TEST_ASSERT_UINT32_WITHIN(200, fresh + 100, u.cacheWriteTokens);
-      TEST_ASSERT_EQUAL_UINT32(hour ? u.cacheWriteTokens : 0, u.cacheWrite1hTokens);
-    }
-}
-
-// What the last answered request shows holds for its own conversation on its own model only.
-static void test_without_a_last_answered_request_the_size_decides() {
-  enum { Nothing, AnotherModel, ACompactedBody, kWays };
-  for (int way = 0; way < kWays; ++way) {
-    Rig r;
-    r.wire.text = std::string(20000, 'a');
-    plain::LastRequest last;
-    last.head = headMarkOf("anthropic", way == AnotherModel ? "claude-haiku-5-5" : "claude-sonnet-5-5");
-    last.whole = last.cached = 5700, last.textBytes = way == ACompactedBody ? 60000 : 20000, last.atMs = gClock, last.writes = true;
-    if (way != Nothing) r.req.last = &last;
-    r.req.once = true;
-    r.model.push(sp::transportCut(4000, "no response"));
-    expectOk(r.run());
-    const auto& u = r.out.step.usage;
-    TEST_ASSERT_EQUAL_UINT32(0, u.cacheReadTokens);
-    TEST_ASSERT_EQUAL_UINT32(0, u.cacheWriteTokens);
-    TEST_ASSERT_EQUAL_UINT32((r.out.requestBytes + 1) / 2, u.promptTokens);
-    TEST_ASSERT_EQUAL_UINT32(740, u.completionTokens);
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, u.maxRequestIn, "an estimate read as a whole prompt starts a compaction");
-  }
-}
-
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_writer_escapes_every_control_byte);
@@ -2035,8 +1902,5 @@ int main(int, char**) {
   RUN_TEST(test_a_late_cut_with_no_room_is_not_asked_again);
   RUN_TEST(test_a_failed_render_after_a_cut_delivers_the_cut);
   RUN_TEST(test_the_provider_markers_decide_the_class);
-  RUN_TEST(test_a_lost_request_is_counted_above_its_bill_and_near_it);
-  RUN_TEST(test_without_a_last_answered_request_the_size_decides);
-  RUN_TEST(test_a_new_photo_and_the_one_hour_cache);
   return UNITY_END();
 }

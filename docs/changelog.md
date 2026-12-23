@@ -68,10 +68,6 @@ follows.
 - **A routine stops at your spending limit.** Before, one that was already running went on to its own limit of 0.25 USD. Now it
   stops, and you are told which routine and which limit. That run is not finished later; the routine runs again at its next
   time.
-- **A lost answer now counts toward your spending limits.** When a request went out and no whole answer came back, the AI service
-  may still bill it. For replies and routines, such a request counted as nothing. Now it counts at an estimate, as a rule a little
-  above the bill, so on a bad connection you can reach a limit earlier than before. An answer from a service that reports no usage
-  counts too.
 - **Smaller fixes.**
   - A restart at the wrong moment could leave a chat that no longer started ("The assistant couldn't start this conversation").
     Such a chat starts again with this version. If the answer that the restart cut was empty, you read that the reply was
@@ -127,8 +123,6 @@ message, and the guess about a key.
 - **The device does not notice when a server's certificate is past its date,** in this and every earlier release. It still
   checks who issued the certificate, the server's name and the signatures, so a server that never had a valid certificate for
   that name is refused.
-- **A lost answer can still cost more than its estimate** when it was very long: 3,000 tokens cost about 0.03 USD with Claude
-  Sonnet 5.5, and the estimate has less than 0.01 for that part. A reply's request that a restart or a power cut ends is not counted at all.
 - **A connector is always connected to afresh.** So are updates, web pages the assistant opens, and hold to talk.
 - **A long result is still cut** to about 3,500 characters for the assistant. When a report is spread over several messages, its
   beginning can be missing there; the saved file has it.
@@ -160,7 +154,6 @@ No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their i
 - a restart while a helper's report is answered, a chat that no longer started, and a reply of line breaks alone;
 - what a helper's report costs, and the open connection while a helper runs;
 - all of its points above: another person's chat, the routine at your limit, removed chats' photos;
-- a lost answer counted toward the limits;
 - photo copies through Cumulo;
 - anything through a real Telegram chat; Telegram's real servers only refused our made-up token;
 - a board without a memory card, and a light ring's brightness;

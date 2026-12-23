@@ -217,11 +217,6 @@ const MeterRow kMeters[] = {
     // estimate: every provider request (the wire), the caption step, the download scan.
     {"a sent request with no answer", S::Wire, "lib/harness/src/providers/wire.h", "inline int exchange(",
      "meterUnanswered(pd, host, req,"},
-    // Lane E2-UNA1: engine 2's requests (a turn's, a routine's, a summary's, the park's check) all go out in one place.
-    {"a request of engine 2 with no whole answer", S::Wire, "lib/harness/src/plain_exchange.cpp", "void send()",
-     "countIfLost(answered, err);"},
-    {"an answer of engine 2 that names no usage", S::Wire, "lib/harness/src/plain_exchange.cpp",
-     "void read(const HttpResponse& resp)", "noUsage(step.usage, resp.body.size());"},
     {"a caption with no answer", S::VisionFallback, "lib/harness/src/vision_caption.cpp",
      "CaptionResult askOne(", "sentRequestEstimate("},
     {"a scan with no answer", S::UrlFetch, "src/agent/adapters/url_fetch.cpp", "int scanVerdict(",
