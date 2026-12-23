@@ -2790,6 +2790,7 @@ class TurnRun {
   static constexpr size_t kRanShownMax = 9000;
   void ranHead(const std::string& words, tx::Item& r) {
     const bool kept = !r.handle.empty();
+    if (words.size() <= (kept ? t_.bulkWholeCap : kRanShownMax)) return;
     std::string head;
     if (tx::longTextHead(words, kRanShownMax, kept ? tx::viewPointer(r.q, bound()) : std::string(), head, kept).ok())
       r.x = agent::fenceOutsideContent(head);
@@ -3199,7 +3200,7 @@ class TurnRun {
         r.handle.clear();   // no bulk storage: kept inline, up to the whole-result cap
         r.x = text.substr(0, tx::kBulkWholeMax);
       }
-      if (words && words->size() > (r.handle.empty() ? kRanShownMax : t_.bulkWholeCap)) ranHead(*words, r);
+      if (words) ranHead(*words, r);
     } else {
       r.x = text;
     }
