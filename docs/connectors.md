@@ -55,6 +55,12 @@ in firmware ([Security](#security)).
 | **Anthropic** | - (the head turn is a single forced tool; MCP cannot run mid-turn) | ✅ remote MCP by URL (`mcp_servers`); a pasted token or a completed Sign in is forwarded as the server's authorization token |
 | **Mistral** | ✅ Studio built-ins + Studio-named connectors - **single-shot turns**; ✗ when the Orchestrator's model is in the mistral-large-4 family (it refuses Mistral's built-in connectors, so those runs move to a sub-agent) | ✅ sub-agents run over the Conversations API; built-ins *and* Studio connectors attach to the spawn dispatch (server-side) |
 
+**When nobody writes** (the new engine): connectors that run at the provider are
+part of a routine, and of a wake-up or a reminder in your chat, only after
+`/loop grants on`, and never of a wake-up or a reminder whose text was written
+after outside content (a forwarded message, a web page). A sub-agent's report
+never carries them.
+
 Two consequences:
 
 - **The current provider matters.** A Mistral connector is only live when
@@ -375,11 +381,11 @@ the key on the Models page.
 OpenAI, Anthropic and Z.ai keys tell nothing about connectors; their connectors
 stay the cards you set up by hand.
 
-**What the assistant knows.** On your own messages (never a member's or a
-guest's, a routine's, or a sub-agent's report) the assistant reads one line
+**What the assistant knows.** In your chats (never a member's or a guest's, nor
+in a routine's own run) the assistant reads one line
 naming every connector the device knows: the ones found from the key with the
 labels you gave their accounts in Mistral, and the working hand-set-up cards with
-their provider. It can then use two tools on those turns: one lists a found
+their provider. On your own messages it can then use two tools: one lists a found
 connector's accounts and tools, the other runs one tool for one account and
 reads the answer in the same turn. A connector with several accounts needs the
 account named; the assistant is told the names when it leaves it out.

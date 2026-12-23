@@ -31,6 +31,7 @@
 #include "nimbus/harness/plain/rails.h"   // installRails - the safety rails (lane E2-FSAFE)
 #include "nimbus/harness/plain/truth.h"   // installTruth - the truth check (lane E2-Z6, G35)
 #include "nimbus/harness/platform.h"
+#include "nimbus/orch/connector_grant.h"  // ConnectorGrantScope: what the provider runs itself (E2-CCH2)
 #include "nimbus/orch/directive.h"        // effectiveDirective (E2-Z6 G05)
 #include "nimbus/orch/fallback_rules.h"   // the owner's fallback rule set (E2-P-FO)
 #include "nimbus/orch/model_catalog.h"    // modelSizeClass
@@ -467,6 +468,7 @@ struct ChatMessage {
   // Lane E2-SML3: a wake-up's or reminder's text written after outside content was read (schedule::ChatFire::outside): it is
   // the turn's task as ever, and the turn runs under the rails from its start.
   bool outside = false;
+  bool connectors = false;   // lane E2-CCH2: a wake-up or a reminder, and the owner's routine switch is on (connectorRide)
 };
 
 // Lane E2-P-FO: the heads a failed round may move to, as engine 1's fallbackOrder picks them
@@ -800,6 +802,7 @@ class ChatBinding {
     owedInto(in);   // E2-NTC1: after the reload, before the message
     Status st;
     try {
+      const nimbus::orch::ConnectorGrantScope ride(connectorRide(msg));
       st = engine_->runTurn(in, out);
     } catch (const std::bad_alloc&) {
       st = Status::fail(tx::Err::TooLarge, "plain::ChatBinding::turn.memory");
@@ -807,6 +810,16 @@ class ChatBinding {
     replyOut_ = nullptr;   // it pointed into the turn
     turnDone(msg, out, person);
     return st.err == tx::Err::Busy ? Status::fail(tx::Err::Io, st.where) : st;   // Busy: nothing was stored
+  }
+  // Lane E2-CCH2: what the provider runs itself in this turn (its own tools, the owner's connectors there). No access rule of
+  // the device sees such a call, so it is decided here, for both hosts, by what the request carries: a person's message as
+  // ever; a report the provider's own tools only; a wake-up or a reminder what his routines get (runRoutine): everything
+  // with his routine switch on, nothing without it, and nothing when its text was written after outside content.
+  static nimbus::orch::ConnectorGrant connectorRide(const ChatMessage& msg) {
+    using nimbus::orch::ConnectorGrant;
+    if (msg.trigger == Trigger::AgentResult) return ConnectorGrant::BuiltinsOnly;
+    const bool rides = personTrigger(msg.trigger) || (msg.connectors && !msg.outside);
+    return rides ? nimbus::orch::currentConnectorGrant() : ConnectorGrant::None;
   }
   // The binding's own outcome, empty, for the next turn (E2-PHO2). It and the input live in the binding, which is on the
   // heap (PSRAM on the device): the turn does not lie on top of them on the poll task's stack, and no allocation of theirs

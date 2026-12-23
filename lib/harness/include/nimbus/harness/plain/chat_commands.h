@@ -87,8 +87,8 @@ inline constexpr HelpLine kHelpLines[] = {
              "/play stop"},
     {"loop", "/loop off lp1a2b3c - pause a routine by its ID from /loops (also /loop on, /loop approve, /loop delete; "
              "/routine works the same)"},
-    {"loop", "/loop grants on - let routines use your connected services (like your calendar) without asking; "
-             "/loop grants off stops it"},
+    {"loop", "/loop grants on - let routines, wake-ups and reminders use your connected services (like your calendar) "
+             "without asking; /loop grants off stops it"},
     {"skill", "/skill list - see the assistant's skills (how-tos it saved); /skill show and a name reads one"},
     {"skill", "/skill approve and a name - turn on a skill the assistant wrote or changed (also /skill deny, "
               "/skill delete)"},
@@ -137,11 +137,12 @@ inline void applyCommandAlias(nimbus::orch::Command& c) {
 
 // ---- lines engine 1's own would not make true on engine 2 (lane E2-FIX14) ---------------------------
 // Device copy for the owner, never model text. "/loop grants on|off" (lane E2-Z3, G51): a routine turn takes the
-// owner's connectors and may start sub-agents when the switch is on (plain_unattended.cpp, lane E2-P-CONN2).
+// owner's connectors and may start sub-agents when the switch is on (plain_unattended.cpp, lane E2-P-CONN2); a wake-up or
+// a reminder in the chat takes the connectors its provider runs by the same switch (ChatBinding::connectorRide, E2-CCH2).
 inline const char* routineGrantsLine(bool on) {
-  return on ? "Done. Routines can now use your connected services (for example your calendar or email) without asking "
-              "each time."
-            : "Done. Routines now just send you messages and won't use your connected services.";
+  return on ? "Done. Routines, wake-ups and reminders can now use your connected services (for example your calendar or "
+              "email) without asking each time."
+            : "Done. Routines, wake-ups and reminders now just send you messages and won't use your connected services.";
 }
 // Engine 1's nightly upkeep record (lane E2-Z3, G103). Engine 2 runs no upkeep: the record stays in
 // /data/loops.json for the way back (engine 1 re-ensures it at boot), but /loops, the web Loops tab and

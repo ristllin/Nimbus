@@ -12,9 +12,11 @@
 //   (i) addendum b: a member's held note is a Rules page row the owner approves;
 //   (j) G06, addendum b: a routine with the owner's switch on opens a run of its own for its sub-agents, and with
 //       it off opens none and its agent_start is refused;
-//   (k) E2-Z5 G07, hosted half: a wake-up's turn in its chat runs on that chat's binding, thinks low, and its
+//   (k) E2-Z5 G07, hosted half: a wake-up's turn in its chat runs on that chat's binding, thinks as the chat, and its
 //       class's policy row refuses a write;
-//   (l) addendum a: an engine-2 instance serves engine 2's docs pack.
+//   (l) addendum a: an engine-2 instance serves engine 2's docs pack;
+//   (m) lane E2-CCH2: a wake-up or a reminder in the chat carries the owner's connectors at the provider by his routine
+//       switch, never after outside content; a report carries none.
 #include <string>
 #include <vector>
 
@@ -472,6 +474,51 @@ void caseWakeupInChat(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-CCH2: what the provider runs itself in a turn of the chat nobody wrote: the owner's connectors by his routine
+// switch, never after outside content; a report the provider's own tools only.
+void caseWakeupConnectors(ndtest::Ctx& c) {
+  std::printf("  (m) E2-CCH2: a wake-up's connectors follow the routine switch\n");
+  const std::string dir = ndtest::scratchDir("e2z9ride");
+  Host h(dir);
+  nimbusd::HostedLoops loops;
+  nimbusd::HostedLoopHooks hooks;
+  hooks.world = [] { return nimbus::orch::deliveryWorld("", "", ""); };
+  loops.begin(dir, hooks);
+  nimbusd::Engine2Options o = h.options();
+  o.loops = &loops;
+  o.connectors = [] {
+    nimbus::orch::ConnectorInfo ci;
+    ci.name = ci.type = "docs";
+    ci.prov = "anthropic";
+    ci.kind = "mcp";
+    ci.url = "https://mcp.docs.example.test/mcp";
+    ci.enabled = true;
+    return std::vector<nimbus::orch::ConnectorInfo>{ci};
+  };
+  c.eq(h.start(o), "", "the host starts");
+  const auto last = [&h] { return has(h.model.last().body, "\"mcp_servers\""); };
+  const auto fires = [&h, &last](bool marked, nimbus::orch::TurnClass cls) {
+    nimbus::orch::schedule::ChatFire f = wakeUp("Wake-up: look into the mail.", 1);
+    f.outside = marked;
+    f.cls = cls;
+    h.model.push(sp::say("Seen."));
+    (void)h.host->chatFireTurn(*h.host->binding(), "owner", f, false);
+    return last();
+  };
+  using nimbus::orch::TurnClass;
+  c.ok(!fires(false, TurnClass::Wakeup) && !fires(false, TurnClass::Reminder), "switch off: a wake-up and a reminder carry none");
+  loops.setRoutineGrants(true);
+  c.ok(fires(false, TurnClass::Wakeup) && fires(false, TurnClass::Reminder), "switch on: both carry the owner's connectors");
+  c.ok(!fires(true, TurnClass::Wakeup) && !fires(true, TurnClass::Reminder), "...and none when the text was written after outside content");
+  h.model.push(sp::say("The report is in."));
+  c.ok(h.host->reportTurn("owner", "[agent report] plan id=t1").ok() && !last(), "a report carries none, whatever the switch");
+  h.model.push(sp::say("Hello."));
+  (void)h.host->say("owner", "hello", "web");
+  c.ok(last(), "his next message has them");
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
 void caseDocs(ndtest::Ctx& c) {
   std::printf("  (l) addendum a: engine 2's docs pack\n");
   c.ok(nimbus::docs::find("engine2#intro") == nullptr, "engine 1's pack is the default");
@@ -504,6 +551,7 @@ int main() {
   caseHeldNotes(c);
   caseRoutineAgents(c);
   caseWakeupInChat(c);
+  caseWakeupConnectors(c);
   caseDocs(c);   // last: the pack stays switched
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

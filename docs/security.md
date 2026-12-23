@@ -321,11 +321,18 @@ turn writes carries the fence's mark, so a later turn reads it as data. The owne
 connectors, search the web and start sub-agents (never with an attach); light and speech stay off for
 routines in both states.
 
+A connector that runs at the AI provider is used by the provider itself, so no rule at the call sees it: what the
+request carries is the only gate (`ChatBinding::connectorRide` on engine 2, one rule for the device and the hosted
+twin). A wake-up or a reminder in the chat carries the owner's connectors only with the same switch on, and never when
+its text was written after outside content; without them it carries nothing the provider runs, its own tools included. A
+sub-agent's report carries the provider's own tools and never a connector. The switch opens nothing else to a wake-up or
+a reminder: a web search or a sub-agent of theirs is still refused.
+
 | Class | Read | Write files | Memory | Scratchpad | Send (own chat) | Spend | Schedule | Light, sound, speech | Settings |
 |---|---|---|---|---|---|---|---|---|---|
 | Routine (owner's) | yes | listed paths only (none on v5.2.0) | no | no | no | only with his switch | follow-up wakeup | no | no |
-| Reminder (owner's /remind) | yes | no | no | no | no | no | no | yes | no |
-| Wakeup (assistant's, often at the owner's word) | yes | no | no | no | no | no | next hop, at most 3 | yes | no |
+| Reminder (owner's /remind) | yes | no | no | no | no | no; his connectors at the provider with his switch | no | yes | no |
+| Wakeup (assistant's, often at the owner's word) | yes | no | no | no | no | no; his connectors at the provider with his switch | next hop, at most 3 | yes | no |
 | Self-wakeup (held note) | one short request, no tools | | | | | | | | |
 | Sub-agent report | yes | no | no | yes | a named artifact | next wave, run caps | no | no | no |
 | Update notice | no model call: a fixed string | | | | | | | | |

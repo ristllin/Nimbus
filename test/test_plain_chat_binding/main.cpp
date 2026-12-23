@@ -868,6 +868,88 @@ static void test_a_routine_carries_the_owners_connectors_only_with_his_switch_on
   }
 }
 
+// Lane E2-CCH2: the provider runs the owner's connectors itself, where no access rule of the device sees the call, so the
+// request is the only gate. A wake-up or a reminder in the chat follows his routines' switch, and never carries them when
+// its text was written after outside content; a sub-agent's report carries the provider's built-ins only. With the switch
+// off nothing of the provider's rides, as in his routines; with it on the request starts as his own message's does.
+namespace {
+struct RideCase {
+  const char* what;
+  plain::Trigger trigger;
+  bool allowed, marked;
+  enum { Nothing, BuiltIns, Everything } rides;
+};
+const RideCase kRides[] = {{"wake-up, switch off", plain::Trigger::Routine, false, false, RideCase::Nothing},
+                           {"wake-up, switch on", plain::Trigger::Routine, true, false, RideCase::Everything},
+                           {"wake-up, switch on, after outside content", plain::Trigger::Routine, true, true, RideCase::Nothing},
+                           {"report", plain::Trigger::AgentResult, false, false, RideCase::BuiltIns},
+                           {"report, switch on", plain::Trigger::AgentResult, true, false, RideCase::BuiltIns},
+                           {"device notice, switch off", plain::Trigger::Notice, false, false, RideCase::Nothing}};
+// One turn of the chat as `k`; its first request.
+sp::Recorded ridesOn(Device& dev, const RideCase& k) {
+  plain::ChatMessage m;
+  m.trigger = k.trigger;
+  m.connectors = k.allowed;
+  m.outside = k.marked;
+  m.text = "[device] look into the mail";
+  const size_t at = dev.model.requests().size();
+  dev.model.push(sp::say("Seen."));
+  TEST_ASSERT_TRUE_MESSAGE(dev.binding->turn(m, dev.out).ok(), k.what);
+  return dev.model.requests()[at];
+}
+bool remote(const std::string& body) { return has(body, "mcp") || has(body, "gmail") || has(body, "docs.example"); }
+}  // namespace
+static void test_cch2_a_wakeup_in_the_chat_follows_the_routine_switch() {
+  for (const auto& h : {std::make_pair("anthropic", "claude-haiku-5-5"), std::make_pair("openai", "gpt-5.6-luna")}) {
+    const std::string p = h.first;
+    Device dev;
+    dev.provider = p;
+    dev.connectors = ownerConnectors;
+    dev.bearer = [](const nimbus::orch::ConnectorInfo& c) { return c.name == "gmail" ? std::string("tok-gmail") : std::string(); };
+    addReadFile(dev.reg);
+    TEST_ASSERT_TRUE_MESSAGE(dev.boot(h.second).ok(), h.first);
+    for (const RideCase& k : kRides) {
+      const std::string what = p + ", " + k.what;
+      const sp::Recorded r = ridesOn(dev, k);
+      if (k.rides == RideCase::Everything) expectAttached(p, r, what);
+      else TEST_ASSERT_FALSE_MESSAGE(remote(r.body), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(p == "openai" && k.rides != RideCase::Nothing, has(r.body, "code_interpreter"), what.c_str());
+      const size_t at = dev.model.requests().size();   // his next message has them again
+      dev.model.push(sp::say("Hello."));
+      TEST_ASSERT_TRUE_MESSAGE(dev.say("hi").ok(), what.c_str());
+      expectAttached(p, dev.model.requests()[at], what + ", then his message");
+    }
+  }
+}
+// A wake-up that a restart cut is closed, never resumed: no request leaves at the next start, with the switch on or off.
+// The entry fires again from the schedule, by the switch and the mark as they are then.
+static void test_cch2_a_wakeup_a_restart_cut_sends_nothing_at_the_next_start() {
+  Device dev;
+  dev.connectors = ownerConnectors;
+  addReadFile(dev.reg);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::say("Hello."));
+  TEST_ASSERT_TRUE(dev.say("hi").ok());
+  dev.model.cutAt = (long)dev.model.requests().size();
+  bool cut = false;
+  try {
+    (void)ridesOn(dev, kRides[1]);
+  } catch (const Cut&) {
+    cut = true;
+  }
+  TEST_ASSERT_TRUE_MESSAGE(cut, "the restart fell into the wake-up's request");
+  dev.model.cutAt = -1;
+  const size_t asked = dev.model.requests().size();
+  dev.binding.release();   // the restart: the RAM state is gone as it was
+  dev.ms += 30000;
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_EQUAL_MESSAGE(asked, dev.model.requests().size(), "nothing leaves at the start");
+  TEST_ASSERT_EQUAL_INT((int)nimbus::orch::intents::BootAction::Close, (int)dev.binding->lastResume().action);
+  TEST_ASSERT_TRUE(remote(ridesOn(dev, kRides[1]).body));
+  TEST_ASSERT_FALSE(remote(ridesOn(dev, kRides[2]).body));
+  TEST_ASSERT_FALSE(remote(ridesOn(dev, kRides[0]).body));
+}
+
 static void test_the_arena_and_the_cost_follow_the_head() {
   for (const char* model : {"claude-haiku-5-5", "claude-sonnet-5-5"}) {
     Device dev;
@@ -8630,6 +8712,8 @@ int main(int, char**) {
   RUN_TEST(test_a_tool_servers_tools_are_behind_more_and_its_answer_taints_the_turn);
   RUN_TEST(test_the_owners_provider_connectors_ride_each_head_and_their_answer_taints_the_turn);
   RUN_TEST(test_a_routine_carries_the_owners_connectors_only_with_his_switch_on);
+  RUN_TEST(test_cch2_a_wakeup_in_the_chat_follows_the_routine_switch);
+  RUN_TEST(test_cch2_a_wakeup_a_restart_cut_sends_nothing_at_the_next_start);
   RUN_TEST(test_a_turn_that_read_an_inbox_file_keeps_its_note_change_pending);
   RUN_TEST(test_a_rebooted_binding_carries_the_earlier_turns);
   RUN_TEST(test_the_seen_index_is_rebuilt_from_the_card);

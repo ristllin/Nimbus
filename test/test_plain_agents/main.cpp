@@ -1721,7 +1721,7 @@ static void test_the_device_seam_wires_the_report_class_and_the_runs() {
   TEST_ASSERT_FALSE_MESSAGE(src.empty(), "src/agent/orchestrator_plain.cpp not read");
   for (const char* pin : {"return s_reportTurn.load(std::memory_order_relaxed) || s_fireTurn.load(std::memory_order_relaxed);",
                           "return plain::reportTurnFacts();",
-                          "const nimbus::orch::ConnectorGrantScope grant(nimbus::orch::ConnectorGrant::BuiltinsOnly);",
+                          "msg.connectors = routineGrantsNow();",   // lane E2-CCH2: the rest is ChatBinding::connectorRide
                           "if (g_jobs && person) plain::beginPersonRun(*g_jobs, chatId.c_str());",
                           "routineOrigin(kind);",
                           "d.reportProject = plain::kAgentsProject;"})

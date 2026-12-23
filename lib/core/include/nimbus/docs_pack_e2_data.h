@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 13 files, 110 sections, ~137 KB (from 162 KB of markdown).
+// 13 files, 110 sections, ~137 KB (from 163 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -83,7 +83,9 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
   that runs on a cadence) or a wake-up (a turn that runs once in its chat, with that chat's
   conversation, and answers there). A routine the assistant creates waits for the owner's approval.
 - A routine reads, sets its follow-up and replies. It sees none of the chat. With `/loop grants on`
-  it may also start sub-agents, and reaches the owner's connectors only through them.
+  it may also search the web, start sub-agents and use the owner's connectors that run at the AI
+  provider. The same switch lets a wake-up or a reminder in the chat use those connectors, unless its
+  text was written after outside content. It is off by default.
 - `agent_start` takes a `name`, a `task`, up to 4 `files`, and optionally a `model` or a
   `connector`. The brief carries the task and the files, never the conversation. Each report
   arrives as its own turn. A run started from report turns may start at most 2 further waves,
@@ -103,7 +105,7 @@ each cache lifetime. When the other would save at least $1 and 10 percent a mont
 | `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
 | `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
 | `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). |
-| `/loop grants on\|off` | Lets routines start sub-agents (which reach your connectors), or not. |
+| `/loop grants on\|off` | Lets routines start sub-agents and use your connectors, and wake-ups and reminders use your connectors, or not. |
 | `/compact` | Summarizes this conversation now. |
 | `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. |
 | `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. |
@@ -130,13 +132,16 @@ engine](engine2.md#owner-commands).)NIMBUSDOC"},
   called by name.
 - A turn runs up to the owner's max rounds (64 by default) and hard time limit (1,200 s by default),
   both set under Assistant > Tools > Tool use.
-- After outside content (a web search, a file someone sent, a forwarded message, an agent's
-  report) a change to notes or skills waits for the owner's approval. A routine is not made in
-  such a turn: the owner asks for it in a message of his own.
+- After outside content (a web search, a file someone sent, a forwarded message) a change to notes
+  or skills waits for the owner's approval. A routine is not made in such a turn: the owner asks for
+  it in a message of his own. In a turn nobody wrote (an agent's report, a wake-up, a reminder) such
+  a change is refused at once.
 - A forwarded message is read as another person's words, with the name of who wrote it.
 - A wake-up runs as a turn in its own chat with that chat's conversation: it reads, may switch the
   light or speak, and may set its next wake-up (at most 3 in a row). A reminder sends its text, or
-  runs as a short turn when the owner set it.)NIMBUSDOC"},
+  runs as a short turn when the owner set it. Both use connected services that run at the AI provider
+  (mail, a calendar) only after the owner's `/loop grants on`, and never when their text was written
+  after outside content.)NIMBUSDOC"},
   {"e2-tools-and-commands#photos-and-messages-sent-one-after-the-other-telegram", "Photos and messages sent one after the other (Telegram)",
    R"NIMBUSDOC(- The device waits a moment for what belongs together: about 1.5 seconds after a text, a single
   photo, a file or a voice note, and about 3 seconds after the last photo of an album. What

@@ -77,7 +77,6 @@
 #include "nimbus/harness/plain/agents.h"   // the agent tools and the report turn (lane E2-P-SUB)
 #include "nimbus/harness/plain/fetch_notes.h"   // fetchNote, ChatNotes - a download's outcome (E2-OWN1)
 #include "nimbus/orch/action_rules.h"     // actionAllowed - the needs-you ask is the owner's (G42)
-#include "nimbus/orch/connector_grant.h"   // ConnectorGrantScope - a report turn's built-ins only (G10)
 #include "nimbus/harness/plain/guards.h"   // kStuckArcMs - the stuck-turn reaper (G107)
 #include "adapters/adapter_factory.h"      // backendHue - a sub-agent's ring colour (G40)
 #include "../sfx/sound_fx.h"               // the spawn sound (G40), the turn cues (G41)
@@ -2813,6 +2812,10 @@ bool routineHeld(sch::Kind kind, const String& host, nimbus::orch::FireOutcome& 
   return true;
 }
 
+// E2-Z15 item 12 (ruling 133 item 3): while a fitted card is held from boot the routines run from flash, where
+// the card's outside-content marks cannot be read: fail closed, as after outside content (no grants).
+bool routineGrantsNow() { return loops::routineGrants() && !txdev::cardHeldFromBoot(); }
+
 // G07, G50: a wake-up's or an owner reminder's turn in its chat (engine 1 runs it there, with the chat's
 // conversation): its device note, the class of its fire for the seams, its reply an ordinary reply.
 nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const String& chat, const sch::ChatFire& f, bool standIn) {
@@ -2821,6 +2824,7 @@ nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const String& chat
   msg.standIn = standIn;
   msg.text = f.text;
   msg.outside = f.outside;   // E2-SML3
+  msg.connectors = routineGrantsNow();   // lane E2-CCH2: his connectors at the provider, by his routine switch
   msg.ch = channelOf(chat);
   msg.tzMinutes = tzNow();
   s_fireFacts = nimbus::orch::UnattendedFacts{};
@@ -2866,10 +2870,6 @@ void bindChatTurns(sch::FireBinding& fb, plain::ChatBinding* b, const String& ch
   // E2-Z17 (B1): a wake-up in quiet hours waits for their end, then runs in its chat.
   if (fb.quiet) fb.quietLeftS = (uint32_t)(plain::quietEndAfter(quietNow(), now, tzNow()) - now);
 }
-
-// E2-Z15 item 12 (ruling 133 item 3): while a fitted card is held from boot the routines run from flash, where
-// the card's outside-content marks cannot be read: fail closed, as after outside content (no grants).
-bool routineGrantsNow() { return loops::routineGrants() && !txdev::cardHeldFromBoot(); }
 
 // Review of wave 2: an isolated routine or wake-up fire is a turn nobody writes for the registry's rails
 // (inScheduledTurn, unattendedFacts: engine 1's OwnerAttended rows close to it); a wake-up's in-chat turn sets
@@ -3181,12 +3181,8 @@ plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
   s_inTurn.store(true, std::memory_order_relaxed);
   s_turnChat = chat;
   s_reportTurn.store(true, std::memory_order_relaxed);   // G10: the SubagentReport class for this turn
-  {
-    // Engine 1's grant for a report turn (engine.cpp runTurn): the provider's built-ins, never the owner's
-    // provider-side connectors.
-    const nimbus::orch::ConnectorGrantScope grant(nimbus::orch::ConnectorGrant::BuiltinsOnly);
-    (void)turnFor(*b, chat, msg, &st);   // the shared turn: journaled, figures, history row, deferred effects
-  }
+  // The provider's own tools, never the owner's connectors there: ChatBinding::connectorRide.
+  (void)turnFor(*b, chat, msg, &st);   // the shared turn: journaled, figures, history row, deferred effects
   s_reportTurn.store(false, std::memory_order_relaxed);
   s_turns.fetch_add(1, std::memory_order_relaxed);
   plain::surface::askBox().invalidate();   // round 3: no earlier turn's page served as the last one

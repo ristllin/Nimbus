@@ -794,7 +794,7 @@ class Engine2Host {
     fireFacts_ = nimbus::orch::UnattendedFacts{};
     fireFacts_.cls = f.cls;
     fireFacts_.hops = f.hops;
-    fireFacts_.routineGrants = o_.loops && o_.loops->routineGrants();
+    msg.connectors = fireFacts_.routineGrants = o_.loops && o_.loops->routineGrants();   // lane E2-CCH2: connectorRide
     inChatFire_ = true;
     routineSpawnOrigin(f.cls == nimbus::orch::TurnClass::Wakeup && fireFacts_.routineGrants);
     const PlainTurn t = runTurn(b, chat, msg);

@@ -11,13 +11,16 @@ engine](engine2.md#owner-commands).
   called by name.
 - A turn runs up to the owner's max rounds (64 by default) and hard time limit (1,200 s by default),
   both set under Assistant > Tools > Tool use.
-- After outside content (a web search, a file someone sent, a forwarded message, an agent's
-  report) a change to notes or skills waits for the owner's approval. A routine is not made in
-  such a turn: the owner asks for it in a message of his own.
+- After outside content (a web search, a file someone sent, a forwarded message) a change to notes
+  or skills waits for the owner's approval. A routine is not made in such a turn: the owner asks for
+  it in a message of his own. In a turn nobody wrote (an agent's report, a wake-up, a reminder) such
+  a change is refused at once.
 - A forwarded message is read as another person's words, with the name of who wrote it.
 - A wake-up runs as a turn in its own chat with that chat's conversation: it reads, may switch the
   light or speak, and may set its next wake-up (at most 3 in a row). A reminder sends its text, or
-  runs as a short turn when the owner set it.
+  runs as a short turn when the owner set it. Both use connected services that run at the AI provider
+  (mail, a calendar) only after the owner's `/loop grants on`, and never when their text was written
+  after outside content.
 
 ## Photos and messages sent one after the other (Telegram)
 

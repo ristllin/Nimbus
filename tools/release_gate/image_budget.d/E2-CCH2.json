@@ -1,5 +1,5 @@
 {
   "lane": "E2-CCH2",
   "allowance_bytes": 1024,
-  "why": "Lane E2-CCH2 (on v6.3.0's release commit 4b8afffcd), 1,024 B granted. esp32s3-cyd-e2 6,082,176 B to 6,082,800 B, +624 B: what a request offers follows the caller, never the turn (ToolRegistry::offeredTo), the rails ask the access rules before the approval shelf, a file changed outside the conversation is told in one device note. One function in place of two for the file list's changes. No static DRAM."
+  "why": "Lane E2-CCH2 (on v6.3.0's release commit 4b8afffcd), 1,024 B granted. esp32s3-cyd-e2 6,082,176 B to 6,083,152 B, +976 B: what a request offers follows the caller, never the turn (ToolRegistry::offeredTo), the rails ask the access rules before the approval shelf, a file changed outside the conversation is told in one device note. a wake-up's connectors follow the routine switch, with the docs pack's words for it. One function in place of two for the file list's changes. No static DRAM."
 }
