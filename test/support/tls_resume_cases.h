@@ -40,6 +40,7 @@ struct Dial {
   Check check = Check::Bundle;
   uint16_t port = 443;
   bool goOn = true;                 // the caller says so
+  bool lately = false;              // but only from a session that proved itself a moment ago
   uint32_t ground = 7;              // the access point and the clock when the dial begins
   uint32_t groundAtHello = 7;       // and when its hello goes out, a lookup and a connect later
   enum { Finish, Cut, Hang, Vanish } end = Finish;   // the handshake; Vanish: never heard of again, not even closed
@@ -49,6 +50,7 @@ struct Dial {
   bool sameClient = false;          // the client of the dial before, dialing again
   std::function<void()> midway;     // runs when the hello is out
   std::function<void()> late;       // runs inside the handshake's last step
+  std::function<void()> unanswered; // runs when the handshake is over and nothing was answered yet
 };
 struct Outcome {
   bool ok = false;        // the handshake finished and a word went both ways
@@ -84,6 +86,7 @@ class Cases {
     aTryThatFailsIsNotRepeated();
     aShortOneIsProvedByItsFirstAnswer();
     aServerThatAlwaysBreaksThere();
+    aCallerWithOneTryOnly();
     twoFailuresInARowRestTheHost();
     twoAtOnceAreNoFailure();
     theRestOutlivesOtherHosts();
@@ -338,6 +341,59 @@ class Cases {
       for (int minute = 0; minute < 180; ++minute, g_nowSec += 60) lost += !run(s, d).ok;
       want("two lost tries an hour, not every dial", lost >= 2 && lost <= 6);
     }
+  }
+
+  // R11, the callers with time for one try (lane E2-TLS2): they go on from a session that a short connection has proved in the
+  // last two minutes, by an answer that was read. From no other one.
+  void aCallerWithOneTryOnly() {
+    fresh();
+    Server s{Spec()};
+    Dial one;
+    one.lately = true;
+    want("no session yet: whole", whole(s, one) && !last_.offered);
+    want("one that was only made: whole", whole(s, one) && !last_.offered);
+    want("a caller with more tries takes it", shorter(s));
+    want("proved a moment ago: on", shorter(s, one));
+    g_nowSec += 119;
+    want("and two minutes long", shorter(s, one));
+    g_nowSec += 119;
+    want("each answer proves it again, its own too", shorter(s, one));
+    g_nowSec += 120;
+    want("no longer", whole(s, one) && !last_.offered);
+    want("its new session serves others", shorter(s));
+    g_nowSec += 130;
+    Outcome meanwhile;
+    Dial first;
+    first.unanswered = [&] { meanwhile = lib_.dial(s, one); };
+    want("another connection's handshake alone proves nothing", shorter(s, first) && meanwhile.ok && !meanwhile.offered);
+    provedNoMore(one);
+  }
+  void provedNoMore(const Dial& one) {
+    const auto provedNew = [&](Server& s) {
+      fresh();
+      return whole(s) && shorter(s) && shorter(s, one);
+    };
+    for (const auto then : {Dial::Alert, Dial::Close, Dial::Silence, Dial::WriteFails, Dial::LetGo}) {
+      Server s{Spec()};
+      Dial bad;
+      bad.then = then;
+      want("proved", provedNew(s));
+      want("then one that is never answered", !run(s, bad).ok && last_.offered);
+      want("whole, and its session is only made", whole(s, one) && whole(s, one) && !last_.offered);
+    }
+    Server s{Spec()};
+    want("proved", provedNew(s));
+    s.loseKeys();
+    want("a server that lost its keys: whole, in the same connection", whole(s, one) && last_.offered);
+    want("the new session is only made", whole(s, one) && !last_.offered);
+    want("proved", provedNew(s));
+    nimbus::tlsresume::forget();
+    want("everything forgotten: whole", whole(s, one) && !last_.offered);
+    want("proved", provedNew(s));
+    Dial breaks = one;
+    breaks.then = Dial::Alert;
+    want("its own try that breaks", !run(s, breaks).ok && last_.offered);
+    want("costs that one: whole until others have proved a session again", whole(s, one) && whole(s, one) && shorter(s) && shorter(s, one));
   }
 
   // R9.

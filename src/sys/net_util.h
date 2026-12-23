@@ -238,7 +238,7 @@ inline int connectHost(WiFiClientSecure& c, const char* host, uint16_t port, int
   nimbus::pollwatch::beat("connect");
   beforeSecureDial(c);
   const uint16_t to = nimbus_net_detail::securePort(host, port);
-  if (goOn.now) nimbus::tlsresume::mark(c, to);
+  if (goOn.now) nimbus::tlsresume::mark(c, to, goOn.onlyLately);
   return nimbus::net::connectSecure<IPAddress>(c, host, to, timeoutMs, nimbus_net_detail::SecureResolve{});
 }
 inline int connectHost(WiFiClient& c, const char* host, uint16_t port) {   // plain TCP

@@ -82,7 +82,7 @@ struct Lib {
     c.session_negotiate = &fresh;
     c.wire = &wire;
     tlscases::g_ground = d.ground;
-    if (d.goOn) nimbus::tlsresume::markDial(&c, d.port);
+    if (d.goOn) nimbus::tlsresume::markDial(&c, d.port, d.lately);
     else mbedtls_ssl_set_user_data_n(&c, tlscases::kForeignMark);
     tlscases::g_ground = d.groundAtHello;
 
@@ -93,6 +93,7 @@ struct Lib {
     if (d.end == Dial::Finish || d.end == Dial::Cut) r = __wrap_mbedtls_ssl_handshake(&c);
     Outcome out;
     out.secret = r == 0 && tlscases::hasSecret(*c.session);
+    if (r == 0 && d.unanswered) d.unanswered();
     out.ok = r == 0 && aWordEachWay(c, wire.shorter ? d.then : Dial::Answer);
     out.offered = wire.offered;
     out.shorter = out.ok && wire.shorter;
@@ -422,9 +423,10 @@ static void test_who_may_go_on() {
     TEST_ASSERT_TRUE_MESSAGE(src.find("connectHost(") != std::string::npos, f.c_str());
     TEST_ASSERT_TRUE_MESSAGE(src.find("tlsresume") == std::string::npos, f.c_str());
   }
-  // Three of them are in a hurry at times, with one try: whole then (review K12).
+  // Three of them are in a hurry at times, with one try: whole then (review K12), the provider transport where the host was
+  // not answering on that very session a moment ago (lane E2-TLS2).
   TEST_ASSERT_TRUE(slurp("src/agent/adapters/embeddings.cpp").find("nimbus::tlsresume::GoOn{!web})") != std::string::npos);
-  TEST_ASSERT_TRUE(slurp("src/agent/transport_tls.cpp").find("GoOn goOn{req.timeoutMs >= kShortBoundMs};") != std::string::npos);
+  TEST_ASSERT_TRUE(slurp("src/agent/transport_tls.cpp").find("GoOn goOn{true, req.timeoutMs < kShortBoundMs};") != std::string::npos);
   TEST_ASSERT_TRUE(slurp("src/agent/adapters/http_multipart.cpp").find("GoOn goOn{connectBudgetMs == 0};") != std::string::npos);
   // The provider transport's other users go on with it, and the document for the owner says so (review K13).
   for (const char* f : {"src/agent/adapters/tavily.cpp", "src/agent/safety_activity_store.cpp"})
@@ -438,7 +440,7 @@ static void test_who_may_go_on() {
 // nothing of it reaches NVS, a file or a product image's log; engine 1 has none of it.
 static void test_the_seam() {
   const std::string net = slurp("src/sys/net_util.h");
-  const size_t at = net.find("nimbus::tlsresume::GoOn goOn) {"), mark = net.find("nimbus::tlsresume::mark(c, to);", at);
+  const size_t at = net.find("nimbus::tlsresume::GoOn goOn) {"), mark = net.find("nimbus::tlsresume::mark(c, to, goOn.onlyLately);", at);
   TEST_ASSERT_TRUE(at != std::string::npos && mark != std::string::npos);
   TEST_ASSERT_TRUE(net.find("const uint16_t to = nimbus_net_detail::securePort(host, port);", at) < mark);
   TEST_ASSERT_TRUE(mark < net.find("connectSecure<IPAddress>(c, host, to,", at));

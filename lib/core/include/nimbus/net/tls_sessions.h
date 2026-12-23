@@ -36,6 +36,7 @@ class TlsSessions {
   static constexpr uint32_t kKeepSec = 3600;   // at most this long after the certificate was checked
   static constexpr uint32_t kRestSec = 3600;   // whole handshakes only, after kStrikes tries that failed
   static constexpr uint8_t kStrikes = 2;
+  static constexpr uint32_t kLatelySec = 120;   // a session proved itself "a moment ago"
   static constexpr size_t kHostMax = 64;       // a longer name is never kept
 
   // Whatever was kept before `era` changed is gone (another trust setting, another network).
@@ -50,12 +51,14 @@ class TlsSessions {
       if (s.live && nowSec - s.checkedSec >= s.lifeSec) drop(s);
   }
 
-  // The session `who` may try with this host now, or nullptr. It is out until `finished` puts it back.
-  const Kept* offer(const char* host, uint16_t port, const void* who, uint32_t nowSec) {
+  // The session `who` may try with this host now, or nullptr. It is out until `finished` puts it back. `onlyLately`: only one
+  // that a short connection has proved in the last kLatelySec, for a caller with time for one try (lane E2-TLS2).
+  const Kept* offer(const char* host, uint16_t port, const void* who, uint32_t nowSec, bool onlyLately = false) {
     broke(who, nowSec);   // its last try never said how it ended
     expire(nowSec);
     Slot* s = find(host, port);
     if (!s || !s->live || s->lent) return nullptr;   // or another dial is at it now: no fault of anybody
+    if (onlyLately && !(s->proved && nowSec - s->provedSec < kLatelySec)) return nullptr;
     s->lent = who;
     s->used = ++clock_;
     return &s->kept;
@@ -74,8 +77,12 @@ class TlsSessions {
   }
 
   // The first answer on a short connection was read.
-  void proved(const char* host, uint16_t port) {
-    if (Slot* s = find(host, port)) s->strikes = 0;
+  void proved(const char* host, uint16_t port, uint32_t nowSec) {
+    Slot* s = find(host, port);
+    if (!s) return;
+    s->strikes = 0;
+    s->proved = s->live;   // or a newer one of the same host, which another dial put in its place meanwhile
+    s->provedSec = nowSec;
   }
   // It ended before one: a try that failed (`failed`), or one the device gave up itself with nothing wrong.
   void unproved(const char* host, uint16_t port, bool failed, uint32_t nowSec) {
@@ -127,8 +134,9 @@ class TlsSessions {
     uint16_t port;
     uint8_t strikes;       // tries in a row that failed
     bool live;             // `kept` holds a session
+    bool proved;           // and a short connection from it was answered, at provedSec
     const void* lent;      // the dial that is trying it
-    uint32_t used, checkedSec, lifeSec, struckSec;
+    uint32_t used, checkedSec, lifeSec, struckSec, provedSec;
     Kept kept;
   };
 
@@ -160,7 +168,7 @@ class TlsSessions {
   }
   void drop(Slot& s) {
     wipe(&s.kept, sizeof s.kept);
-    s.live = false;
+    s.live = s.proved = false;
     s.lent = nullptr;
   }
   Slot slots_[N];

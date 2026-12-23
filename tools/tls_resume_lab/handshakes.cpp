@@ -254,7 +254,9 @@ struct Lib {
     return __real_mbedtls_ssl_handshake(&c);
   }
   // As the core does it (ssl_client.cpp data_to_read, get_ssl_receive): what is there is asked with an empty read.
-  static bool aWordEachWay(mbedtls_ssl_context& c, mbedtls_ssl_context& s, Pipe& pipe, Dial::Then then) {
+  static bool aWordEachWay(mbedtls_ssl_context& c, mbedtls_ssl_context& s, Pipe& pipe, Dial::Then then,
+                           const std::function<void()>& before) {
+    if (before) before();
     const unsigned char word[] = "ping";
     unsigned char at[8] = {}, back[8] = {};
     if (then == Dial::WriteFails) mbedtls_ssl_set_bio(&c, &pipe, reset, clientRecv, nullptr);
@@ -319,7 +321,7 @@ struct Lib {
     mbedtls_ssl_init(&v);
     mbedtls_ssl_config_init(&conf);
     tlscases::g_ground = d.ground;
-    if (d.goOn) nimbus::tlsresume::markDial(&c, d.port);
+    if (d.goOn) nimbus::tlsresume::markDial(&c, d.port, d.lately);
     else mbedtls_ssl_set_user_data_n(&c, tlscases::kForeignMark);
     client(c, conf, d, pipe);
     tlscases::g_ground = d.groundAtHello;
@@ -336,7 +338,7 @@ struct Lib {
     must(!done || wentOn == s.took, "both ends say the same about what it was");
     must(d.goOn || mbedtls_ssl_get_user_data_n(&c) == tlscases::kForeignMark, "another library's word is left alone");
     out.secret = done && tlscases::hasSecret(*c.session);
-    out.ok = done && aWordEachWay(c, v, pipe, wentOn ? d.then : Dial::Answer);
+    out.ok = done && aWordEachWay(c, v, pipe, wentOn ? d.then : Dial::Answer, d.unanswered);
     out.shorter = out.ok && wentOn;
     if (out.ok) count(out.shorter, t.us);
     (d.end == Dial::Vanish ? mbedtls_ssl_free : __wrap_mbedtls_ssl_free)(&c);

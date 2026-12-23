@@ -464,8 +464,10 @@ The device checks that proof before any request goes out. The rules:
   for an hour.
 - **Only where a person waits.** Telegram, the AI providers, web search, voice notes, speech and a turn's
   embeddings; the safety report to the cloud uses the same path as the providers and goes with them. A
-  request that has time for one try only does the whole handshake: the check of a reply, hold to talk, a
-  memory search on the web page. Updates, the price file, the cloud link, key checks, MCP servers and
+  request that has time for one try only does the whole handshake: hold to talk, a memory search on the web
+  page. The check of a reply (and any other provider request with less than 12 seconds) goes on only from a
+  session that proved itself in the last two minutes, by an answer on a connection that went on from it: it
+  comes a second or two after the turn's last request, and if the try is lost the reply is out already. Updates, the price file, the cloud link, key checks, MCP servers and
   web pages always do.
 
 What somebody who watches the network can learn from it: behind one access point he can recognize this

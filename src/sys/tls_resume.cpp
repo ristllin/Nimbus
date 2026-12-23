@@ -47,9 +47,11 @@ namespace {
 
 constexpr size_t kTicketMax = 1024;
 constexpr uint32_t kOffered = 0xFFFFFFFFu;   // a ticket's lifetime while it is only ours: the server's new one has another
-// A dial's mark, in the context's own user word: one of these bytes, the era's low byte, the port.
+// A dial's mark, in the context's own user word: one of these bytes, the era's low byte, the port. A word that is a pointer
+// of somebody else has none of them at the top: the S3's memory is mapped below 0x61000000.
 constexpr uint32_t kMayGoOn = 0xA5000000u;    // until its handshake ended
 constexpr uint32_t kUnproved = 0xA6000000u;   // then, after a short one, until its first answer
+constexpr uint32_t kOnlyLately = 0x08000000u;   // beside the first: its caller has one try (GoOn::onlyLately)
 
 // A kept session: the library's struct, its ticket beside it, and no certificate.
 struct Kept {
@@ -83,9 +85,11 @@ class Held {
 uint32_t nowSec() { return static_cast<uint32_t>(esp_timer_get_time() / 1000000); }
 
 uint32_t markNow(uint32_t kind, uint16_t port) { return kind | (s_era.load() & 0xFFu) << 16 | port; }
-uint16_t portOf(mbedtls_ssl_context* ssl) { return static_cast<uint16_t>(mbedtls_ssl_get_user_data_n(ssl)); }
-bool mayGoOn(mbedtls_ssl_context* ssl) { return mbedtls_ssl_get_user_data_n(ssl) == markNow(kMayGoOn, portOf(ssl)); }
-bool hasMark(mbedtls_ssl_context* ssl, uint32_t kind) { return (mbedtls_ssl_get_user_data_n(ssl) & ~uintptr_t{0xFFFFFFu}) == kind; }
+uintptr_t wordOf(mbedtls_ssl_context* ssl) { return mbedtls_ssl_get_user_data_n(ssl) & ~uintptr_t{kOnlyLately}; }
+bool onlyLately(mbedtls_ssl_context* ssl) { return mbedtls_ssl_get_user_data_n(ssl) & kOnlyLately; }
+uint16_t portOf(mbedtls_ssl_context* ssl) { return static_cast<uint16_t>(wordOf(ssl)); }
+bool mayGoOn(mbedtls_ssl_context* ssl) { return wordOf(ssl) == markNow(kMayGoOn, portOf(ssl)); }
+bool hasMark(mbedtls_ssl_context* ssl, uint32_t kind) { return (wordOf(ssl) & ~uintptr_t{0xFFFFFFu}) == kind; }
 
 // The dial asks for the check, the bundle's roots and callback do it, and the device shows no certificate of its own.
 bool checksTheServer(const mbedtls_ssl_context* ssl) {
@@ -105,7 +109,7 @@ void offer(mbedtls_ssl_context* ssl) {
   if (!on() || !checksTheServer(ssl)) return;
   Held held;
   if (!held) return;
-  const Kept* k = s_table.offer(ssl->hostname, portOf(ssl), ssl, nowSec());
+  const Kept* k = s_table.offer(ssl->hostname, portOf(ssl), ssl, nowSec(), onlyLately(ssl));
   if (!k) return;
   if (mbedtls_ssl_set_session(ssl, &k->s) == 0) {
     ssl->session_negotiate->ticket_lifetime = kOffered;
@@ -192,7 +196,7 @@ void first(mbedtls_ssl_context* ssl, First what) {
   if (what == First::Failed) noteUnanswered();
   Held held;
   if (!held) return;
-  if (what == First::Answer) s_table.proved(ssl->hostname, port);
+  if (what == First::Answer) s_table.proved(ssl->hostname, port, nowSec());
   else s_table.unproved(ssl->hostname, port, what == First::Failed, nowSec());
 }
 
@@ -216,9 +220,9 @@ void tick(uint32_t nowMs) {
   if (Held held; held) s_table.expire(nowSec());
 }
 
-void markDial(mbedtls_ssl_context* ssl, uint16_t port) {
+void markDial(mbedtls_ssl_context* ssl, uint16_t port, bool onlyLately) {
   standHere();
-  mbedtls_ssl_set_user_data_n(ssl, markNow(kMayGoOn, port));
+  mbedtls_ssl_set_user_data_n(ssl, markNow(kMayGoOn, port) | (onlyLately ? kOnlyLately : 0));
 }
 
 void letGoDial(mbedtls_ssl_context* ssl) {
@@ -281,8 +285,8 @@ uint32_t groundNow() {
   return nimbus::net::tlsGroundOf(ap.bssid, time(nullptr));
 }
 
-void mark(NetworkClientSecure& c, uint16_t port) {
-  if (mbedtls_ssl_context* ssl = Peek::of(c)) markDial(ssl, port);
+void mark(NetworkClientSecure& c, uint16_t port, bool onlyLately) {
+  if (mbedtls_ssl_context* ssl = Peek::of(c)) markDial(ssl, port, onlyLately);
 }
 void letGo(NetworkClientSecure& c) {
   if (mbedtls_ssl_context* ssl = Peek::of(c)) letGoDial(ssl);

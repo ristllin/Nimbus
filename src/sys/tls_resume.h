@@ -15,19 +15,22 @@ struct mbedtls_ssl_context;
 
 namespace nimbus::tlsresume {
 
-// `now` false: whole all the same (a caller that has only one try this time).
+// `now` false: whole all the same (a caller that has only one try this time, and loses a person's words with it: hold to
+// talk). `onlyLately`: a caller with one try and little to lose (the check of a reply that is out already) goes on only from a
+// session that proved itself in the last two minutes: a connection that went on from it was answered (lane E2-TLS2).
 struct GoOn {
   bool now = true;
+  bool onlyLately = false;
 };
 
 #if (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2) || defined(NIMBUS_TLS_RESUME_HOST)
 // Before the connect: this dial may go on, and its session may be kept.
-void mark(NetworkClientSecure& c, uint16_t port);
+void mark(NetworkClientSecure& c, uint16_t port, bool onlyLately);
 // The device closes this client before an answer came, and nothing is wrong (a long poll given up for a waiting turn): no
 // failed try, but no proof either, so the next dial is whole.
 void letGo(NetworkClientSecure& c);
 // The same two for the library's context.
-void markDial(mbedtls_ssl_context* ssl, uint16_t port);
+void markDial(mbedtls_ssl_context* ssl, uint16_t port, bool onlyLately = false);
 void letGoDial(mbedtls_ssl_context* ssl);
 // The trust setting changed: nothing kept before serves a dial after it. Any task, never waits.
 void forget();
@@ -37,7 +40,7 @@ void tick(uint32_t nowMs);
 // goes out. The host builds bring their own.
 uint32_t groundNow();
 #else
-inline void mark(NetworkClientSecure&, uint16_t) {}
+inline void mark(NetworkClientSecure&, uint16_t, bool) {}
 inline void letGo(NetworkClientSecure&) {}
 inline void forget() {}
 inline void tick(uint32_t) {}
