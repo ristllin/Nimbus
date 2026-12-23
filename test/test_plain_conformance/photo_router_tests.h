@@ -350,34 +350,46 @@ inline void test_the_named_wait_does_not_stop_the_doubling() {
     }
 }
 
-// Uploads refused until their wait is half an hour, then /clear: its deletions do not wait for that. One that is refused starts
-// a wait of its own, at 60 s.
-inline void test_a_clear_does_not_wait_for_refused_uploads() {
-  for (Wire w : {Wire::CumuloAnthropic, Wire::CumuloOpenAI, Wire::AnthropicId}) {
-    Chat c(shipped(w));
-    FilesApi api(c);
-    const pv::ProviderDeps pd = api.deps();
-    plain::TurnOutcome out;
-    TXB_OK(c.turn("look", out, three(c)));
-    TEST_ASSERT_EQUAL(3, copyAll(c));
-    TXB_OK(c.turn("one more", out, c.album(1, 150000)));
-    c.router.uploadReason = "provider_disabled", c.router.retryAfterMs = 300000;
-    c.failStatus = 529;   // a direct key's
-    for (const uint32_t minutes : {5, 10, 20, 0}) {
-      while (!due(c)) c.b->advance(60);
-      TEST_ASSERT_FALSE(c.copyStep());
-      if (minutes) c.b->advance(minutes * 60);
-    }
-    TEST_ASSERT_FALSE(due(c));
-    c.b->advance(1);
-    TEST_ASSERT_EQUAL(3, plain::endPhotoCopies(c.b->files, c.b->chatKey, {c.b->ms, c.b->epoch}));
-    TEST_ASSERT_TRUE_MESSAGE(pv::uploadDeleteDue(c.b->ms), wireName(w));
-    c.router.deleteReason = "photo_delete_pending", c.router.retryAfterMs = 0;
-    api.down[0] = 529;
-    TEST_ASSERT_FALSE(pv::uploadDeleteStep(pd, c.b->ms));
-    TEST_ASSERT_FALSE_MESSAGE(pv::uploadDeleteDue(c.b->ms + 59999), wireName(w));
-    TEST_ASSERT_TRUE_MESSAGE(pv::uploadDeleteDue(c.b->ms + 60000), wireName(w));
+// Uploads refused until their wait is long, then /clear: no deletion of the conversation waits for that, whether the /clear
+// queues it, a summary queued it before, or the queue is full and it takes another's place. One that is refused starts a wait
+// of its own, at 60 s.
+enum class Queued : uint8_t { ByTheClear, InAFullQueue, ByASummary, kCount };
+inline void clearAfterRefusedUploads(Wire w, Queued how) {
+  const std::string what = std::string(wireName(w)) + ", case " + std::to_string((int)how);
+  Chat c(shipped(w));
+  c.b->compactFirst = false;
+  FilesApi api(c);
+  plain::TurnOutcome out;
+  TXB_OK(c.turn("look", out, three(c)));
+  TEST_ASSERT_EQUAL(3, copyAll(c));
+  TXB_OK(c.turn("one more", out, c.album(1, 150000)));
+  talk(c, 14);
+  c.router.uploadReason = "provider_disabled", c.router.retryAfterMs = 300000;
+  c.failStatus = 529;   // a direct key's
+  for (int i = 0; i < 4; ++i) {
+    while (!due(c)) c.b->advance(60);
+    TEST_ASSERT_FALSE(c.copyStep());
   }
+  if (how == Queued::ByASummary) compactNow(c);
+  for (int i = 0; how == Queued::InAFullQueue && i < 64; ++i) {
+    ip::keepFileId("2002", "pw" + std::to_string(i), "other" + std::to_string(i), c.b->ms, false);
+    ip::dropPhoto("2002", "pw" + std::to_string(i));
+  }
+  const int before = (int)pv::pendingUploadDeletes();
+  TEST_ASSERT_EQUAL_MESSAGE(how == Queued::ByASummary ? 3 : how == Queued::InAFullQueue ? 64 : 0, before, what.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(before && pv::uploadDeleteDue(c.b->ms), "nothing waits: the case proves nothing");
+  c.b->advance(1);
+  (void)plain::endPhotoCopies(c.b->files, c.b->chatKey, {c.b->ms, c.b->epoch});
+  TEST_ASSERT_TRUE_MESSAGE(pv::uploadDeleteDue(c.b->ms), what.c_str());
+  c.router.deleteReason = "photo_delete_pending", c.router.retryAfterMs = 0;
+  api.down[c.homeNow()] = 529;
+  TEST_ASSERT_FALSE(pv::uploadDeleteStep(api.deps(), c.b->ms));
+  TEST_ASSERT_FALSE_MESSAGE(pv::uploadDeleteDue(c.b->ms + 59999), what.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(pv::uploadDeleteDue(c.b->ms + 60000), what.c_str());
+}
+inline void test_a_clear_does_not_wait_for_refused_uploads() {
+  for (Wire w : {Wire::CumuloAnthropic, Wire::CumuloOpenAI, Wire::AnthropicId, Wire::OpenAIId})
+    for (int how = 0; how < (int)Queued::kCount; ++how) clearAfterRefusedUploads(w, (Queued)how);
 }
 
 // A request that names photos is refused with each reason once. The two that are about the number: the numbers are forgotten

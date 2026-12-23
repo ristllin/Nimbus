@@ -1164,8 +1164,10 @@ int dropChatFileIds(const std::string& chatKey, const std::vector<std::string>& 
   const size_t was = pendingDeletes().size();
   restoreKeptIds(chatKey, record, nowMs, epochNow);   // those only head.json names, then every one
   keepOnlyRefs(chatKey, {});
-  // E2-PHO4: these are asked now, whatever a refused upload made their homes wait for (another home's wait stays).
-  for (size_t i = was; i < pendingDeletes().size(); ++i) homeNow().at[pendingDeletes()[i].home].wait = {};
+  // E2-PHO4: the conversation's are asked now, also those queued before (a summary's), whatever a refused upload made their
+  // homes wait for (another home's wait stays).
+  for (const FileRef& f : pendingDeletes())
+    if (f.chat == chatKey.c_str()) homeNow().at[f.home].wait = {};
   return (int)(pendingDeletes().size() - was);
 }
 

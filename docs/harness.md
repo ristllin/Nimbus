@@ -1370,7 +1370,8 @@ after a restart.
   and a chat that lost its access queue the deletion of every copy, the table's and those only its `head.json` names;
   the idle step deletes one a pass (the hosted daemon does so for a /clear, and leaves a removed member's copies to their
   expiry), and after one that failed (no answer, a 429, a 5xx) waits 60 s, then twice as long
-  each time, at most 30 minutes (`UploadDeleteBackoff`, the device's and the hosted daemon's); a copy past its 30 days
+  each time, at most 30 minutes (`UploadDeleteBackoff`, the device's and the hosted daemon's); a /clear or a lost access sets the wait back to zero at each
+  home that still has a copy of that conversation to delete, so it is asked at once, and another home's wait stays; a copy past its 30 days
   leaves the queue with no request. After a changed key no id is named again and each is deleted under the new key: files
   belong to the workspace or project, so only a key of another one leaves them to the expiry. The queue is in RAM: a restart
   leaves the rest to the expiry, as do a factory reset, a torn `head.json` and a power cut between an upload made before

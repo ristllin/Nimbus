@@ -4,9 +4,9 @@
 namespace photo_budget_tests {
 
 // ---- round 3 item 1: a restore fills free slots only, never evicting -------------------------------------------------
-// Chat A keeps 48 ids, chat B 20 (every one in view); both restart. A's turn restores its 48; B's turn restores into the
-// free slots only (the table's bound less A's), and the rest of B's photos are uploaded once each: B's restored ids stay,
-// none of them is evicted by another restore of B's.
+// Chat A sends 38 photos, chat B 20 (every one in view): more than the 48 places they share, so A keeps the ids of its newest.
+// Both restart. A's turn restores those; B's turn restores into the free slots only (the table's bound less A's), and the
+// rest of B's photos are uploaded once each: B's restored ids stay, none of them is evicted by another restore of B's.
 inline void test_a_restore_into_a_full_table_evicts_nothing() {
   Chat a(Opts{Wire::AnthropicId});
   Chat b(Opts{Wire::AnthropicId});   // its constructor clears the table: A's photos come after it
