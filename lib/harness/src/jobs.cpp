@@ -507,7 +507,7 @@ void JobEngine::showReport(std::string& text, size_t front, size_t at, const std
   std::string notes(text, close);
   if (at) {
     notes.insert(0, fr.saved.empty() ? "]" : "; the saved file has them]");
-    notes.insert(0, "\n[the agent's earlier notes are left out here");
+    notes.insert(0, "\n[the agent's earlier messages are left out here");
   }
   text.resize(close);
   fr.text.resize(front);

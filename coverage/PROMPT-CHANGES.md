@@ -2854,12 +2854,22 @@ PC-0175, PC-0176: not used.
 - prd: section 8.1 (what a sub-agent's result says); AGENTS.md rule 9 (facts, no orders)
 - why: one real run (22 Dec 2026) with a tool server that cannot be reached: session.error mcp_connection_failed_error, retry_status retrying, before the first model request, then the answer and end_turn. Up to v6.2.0 such a run was taken for failed and its answer lost; now the answer counts, and the assistant cannot tell from it that a connector was missing. The tail of that result says "[note: a tool server could not be used during this run (no connection, or its login was refused)]" (98 B). A fact, no order, no name, only for the two mcp_ errors (mcp_connection_failed_error, mcp_authentication_failed_error; the words are true of both) and only when it happened. The earlier engine's image never makes it. Test: test_harness_ant_subsession test_an_error_the_session_recovers_from_is_no_end.
 
-### PC-0707: a result that is cut says that the agent's earlier notes are left out (in the shared file; engine 2 alone reads it)
+### PC-0707: a result that is cut says that the agent's earlier messages are left out (in the shared file; engine 2 alone reads it)
 - catalog: e1
 - class: device_notes
 - kind: spec
-- bytes: 53355 -> 53426
-- sha8: 462cadaa -> 52667ad4
+- bytes: 53355 -> 53429
+- sha8: 462cadaa -> 968720f0
 - lane: RB-R4 (lane E2-EVP1, 23 Dec 2026, the last reader's G1 and G3, ordered by the coordinator)
 - prd: section 8.1 (what a sub-agent's result says); AGENTS.md rule 9 (facts, no orders)
-- why: a report turn reads 3,500 B of a result. It read the first ones: with some longer working notes before the report these were the notes, not the report, and the lines that close a result were cut off (a missing file, a tool server that could not be used, where the whole reply is saved). Now a longer result is cut around its report, and one line says what is not there: "[the agent's earlier notes are left out here; the saved file has them]", or without its second half when nothing was saved (71 B in two parts). Only when notes before the report were left out. A result that fits stays byte for byte. The earlier engine never makes it. Test: test_plain_agents test_a_cut_result_shows_the_report_and_its_closing_notes.
+- why: a report turn reads 3,500 B of a result. It read the first ones: with some longer working notes before the report these were the notes, not the report, and the lines that close a result were cut off (a missing file, a tool server that could not be used, where the whole reply is saved). Now a longer result is cut around its report, and one line says what is not there: "[the agent's earlier messages are left out here; the saved file has them]", or without its second half when nothing was saved (74 B in two parts; "messages", because one of them can be a part of the report). Only when messages before the report were left out. A result that fits stays byte for byte. The earlier engine never makes it. Test: test_plain_agents test_a_cut_result_shows_the_report_and_its_closing_notes.
+
+### PC-0708: a run that said nothing gives the words of its error, and a reply over 256 KB says what is missing (in the shared file; engine 2 alone makes them)
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53429 -> 53486
+- sha8: 968720f0 -> 03353b71
+- lane: RB-R4 (lane E2-EVP1, 23 Dec 2026, the review of the cures, V2 and V3, ordered by the coordinator)
+- prd: section 8.1 (what a sub-agent's result says); AGENTS.md rule 9 (facts, no orders)
+- why: (1) an agent that used tools, met an error its session recovered from and ended with no message was "(done)", and the error was said nowhere; its result ends with "[note: <the error's words, at most 200>]" now (8 B in the catalog). A tool server's error keeps its own line (PC-0706). (2) a reply and its file hold 256 KB; when a run's messages are more, the earliest give way, and nothing said so. The reply and its file begin with "[<n> bytes of its earliest messages were not kept]" now (49 B). Both are facts, no orders, only when they are true; the earlier engine makes neither. Tests: test_harness_ant_subsession test_an_error_the_session_recovers_from_is_no_end, test_the_report_is_kept_when_the_notes_are_more_than_the_file, test_a_reply_of_just_256_kb_is_kept_whole.

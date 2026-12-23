@@ -518,32 +518,53 @@ static void antAppendMessage(JsonObjectConst ev, wire::ReplyWriter& w) {
 // the overflow record whole, L19-36).
 static const size_t kAntNarrationMin = 240;
 static const size_t kAntNarrationMax = 600;
-// What a message takes of the reply, with the blank line; a short working note `before` the longest one takes nothing.
-static size_t antRoom(JsonObjectConst m, bool before, size_t narration) {
-  const size_t n = antMessageLen(m);
-  return before && n < narration ? 0 : n + 2;
-}
-// When what is kept is more than a reply and its file hold, the earliest of it gives way, in its order. Answers where the longest
-// message begins in the whole reply.
-static uint32_t antArtifactText(JsonArrayConst messages, char* out, size_t cap, const std::string& tailNote) {
-  int at = -1, idx = 0;
-  size_t best = 0, total = 0, begins = 0;
+// The bytes of each message, 0 for one that is left out: a short working note. `at`: the longest one's place.
+static std::vector<uint32_t> antSizes(JsonArrayConst messages, size_t& at) {
+  std::vector<uint32_t> size(messages.size());
+  size_t i = 0;
   for (JsonObjectConst m : messages) {
-    const size_t n = antMessageLen(m);
-    if (at < 0 || n >= best) { at = idx; best = n; }
-    ++idx;
+    size[i] = (uint32_t)antMessageLen(m);
+    if (size[i] >= size[at]) at = i;
+    ++i;
   }
-  const size_t narration = std::min(std::max(best / 4, kAntNarrationMin), kAntNarrationMax);
-  idx = 0;
-  for (JsonObjectConst m : messages) total += antRoom(m, idx++ < at, narration);
+  if (!size.empty()) {
+    const size_t narration = std::min(std::max<size_t>(size[at] / 4, kAntNarrationMin), kAntNarrationMax);
+    for (i = 0; i < at; ++i)
+      if (size[i] < narration) size[i] = 0;
+  }
+  return size;
+}
+// When they are more than a reply and its file hold, the earliest are left out too, never the longest. Answers the bytes of these.
+static size_t antGivesWay(std::vector<uint32_t>& size, size_t at) {
+  size_t total = 0, gone = 0;
+  for (const uint32_t n : size) total += n ? n + 2 : 0;   // with the blank line between two
+  for (size_t i = 0; i < at && total + (gone ? 64 : 0) > kReplyOverflowMax + 2; ++i) {   // 64: the line that says so
+    if (!size[i]) continue;
+    total -= size[i] + 2;
+    gone += size[i];
+    size[i] = 0;
+  }
+  return gone;
+}
+// Answers where the report begins in the whole reply: at the first message that is at least half as long as the longest, or, when
+// that one lies too far before it for a report turn to reach the longest, at the longest itself.
+static uint32_t antArtifactText(JsonArrayConst messages, char* out, size_t cap, const std::string& tailNote) {
+  size_t at = 0, i = 0, begins = 0;
+  std::vector<uint32_t> size = antSizes(messages, at);
   wire::ReplyWriter w(out, cap);
-  idx = 0;
+  const size_t gone = kAntNewWait ? antGivesWay(size, at) : 0;
+  if (gone) {
+    char line[64];
+    w.append(line, (size_t)snprintf(line, sizeof(line), "[%u bytes of its earliest messages were not kept]", (unsigned)gone));
+  }
+  bool begun = false;
   for (JsonObjectConst m : messages) {
-    const size_t n = antRoom(m, idx < at, narration);
-    const bool gives = kAntNewWait && idx < at && total > kReplyOverflowMax;
-    if (gives) total -= n;
-    if (idx++ == at) begins = w.whole + (w.used ? 2 : 0);
-    if (n && !gives) antAppendMessage(m, w);
+    const size_t n = size[i];
+    const bool longest = i++ == at;
+    if (!n) continue;
+    const size_t here = w.whole + (w.used ? 2 : 0);
+    if ((!begun && n * 2 >= size[at]) || (longest && here - begins > 3000)) begins = here, begun = true;
+    antAppendMessage(m, w);
   }
   if (!tailNote.empty()) w.appendTail(tailNote);   // the one channel for what it reports
   return (uint32_t)begins;
@@ -779,8 +800,8 @@ struct AntRun {
                       // to misses the library's own limit of 65,535 slots, and writes over itself (review H1)
   bool done = false, errored = false, terminated = false, ended = false;
   bool byError = false;   // it ended by errors, and `error`, the newest one's text, is why
-  bool noServer = false;  // a tool server of its could not be used (mcp_connection_failed_error, mcp_authentication_failed_error)
   std::string error;
+  std::string kinds;   // the types of its errors, each one once
   bool whole = true;   // no page is left, and its messages fit a document
   nimbus::orch::ToolTally byName;
   std::string tail;   // notes that must reach the head whole (the reply's tail channel)
@@ -809,9 +830,9 @@ static void antTake(AntRun& r, JsonObjectConst ev, ResultEnvelope& env) {
   } else if (!strcmp(type, "session.error")) {
     r.error = ev["error"]["message"] | "agent error";
     if (antEnds(ev)) r.errored = r.byError = true;
-    const char* const kind = ev["error"]["type"] | "";
-    if (kAntNewWait && !r.noServer && !strncmp(kind, "mcp_", 4)) {
-      r.noServer = true;
+    const char* const kind = ev["error"]["type"] | "unknown";
+    if (kAntNewWait && r.kinds.find(kind) == std::string::npos) {   // one log line for each
+      r.kinds += kind;
       hlog::logf("anthropic: %s", logSafe(kind + (": " + r.error), 200).c_str());
     }
     if (!kAntNewWait) strncpy(env.error, r.error.c_str(), sizeof(env.error) - 1);   // the last word wins there
@@ -822,8 +843,17 @@ static void antTake(AntRun& r, JsonObjectConst ev, ResultEnvelope& env) {
   }
 }
 
+// A finished run that had an error: what its result says of it.
+static void antSayError(AntRun& r) {
+  if (r.kinds.find("mcp_") != std::string::npos)   // mcp_connection_failed_error, mcp_authentication_failed_error
+    r.tail += "\n[note: a tool server could not be used during this run (no connection, or its login was refused)]";
+  else if (!r.messages().size())
+    r.tail.append("\n[note: ").append(logSafe(r.error, 200)).append("]");
+}
+
 // What the ends that were read come to: a failed run and its reason, or a finished one. The words of an error count when the run
-// ended by errors, or with nothing said: a session that could not even begin ends its turn as well, and "(done)" would hide it.
+// ended by errors, or with nothing said and no tool used: a session that could not even begin ends its turn as well, and "(done)"
+// would hide it. One that worked and said nothing is done, and its result has the words.
 static void antSettle(AntRun& r, ResultEnvelope& env) {
   if (r.terminated && !r.done && !r.errored) {   // over for good, with no other word of its end (review J5)
     r.errored = r.byError = true;
@@ -831,8 +861,7 @@ static void antSettle(AntRun& r, ResultEnvelope& env) {
   }
   if (r.done && !r.errored && !r.error.empty() && !r.messages().size() && !env.toolRuns) r.errored = r.byError = true;
   if (kAntNewWait && r.byError && !r.error.empty()) strncpy(env.error, r.error.c_str(), sizeof(env.error) - 1);
-  if (r.done && !r.errored && r.noServer)
-    r.tail += "\n[note: a tool server could not be used during this run (no connection, or its login was refused)]";
+  if (r.done && !r.errored && !r.error.empty()) antSayError(r);
 }
 
 // One question about a run's events, answered into `page`.

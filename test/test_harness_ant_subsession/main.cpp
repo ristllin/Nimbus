@@ -11,6 +11,7 @@
 
 #include "../support/fake_platform.h"
 #include "../support/fake_provider_deps.h"
+#include "../support/paged_session.h"
 #include "nimbus/harness/providers.h"
 #include "nimbus/harness/rate_limit.h"
 
@@ -35,6 +36,8 @@
 
 using harness_test::FakeProviderDeps;
 using harness_test::LogCapture;
+using harness_test::PagedSession;
+using harness_test::lookAtPages;
 using harness_test::headerOf;
 using harness_test::reqBody;
 namespace providers = agent::providers;
@@ -596,67 +599,6 @@ static void test_poll_idle_stop_reasons() {
 }
 
 // ---- lane E2-EVP1: a look asks for the end alone, and an ended run is read whole --------------
-// The provider pages the list, oldest first. A session of `events`, `perPage` in an answer; what the device asked, and how
-// much it was sent.
-struct PagedSession : agent::HttpTransport {
-  std::vector<std::string> events;
-  size_t perPage = 4;
-  int failAt = 0;   // the n-th request fails, 1-based
-  int behind = 0;   // so many content requests get a list without the last `hidden` events
-  size_t hidden = 0;
-  std::vector<std::string> asked;
-  size_t bytes = 0;
-  static std::string message(const std::string& text) {
-    return "{\"type\":\"agent.message\",\"content\":[{\"type\":\"text\",\"text\":\"" + text + "\"}]}";
-  }
-  static std::string tool(const char* name) { return std::string("{\"type\":\"agent.tool_use\",\"name\":\"") + name + "\"}"; }
-  static std::string idle(const char* why) { return std::string("{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"") + why + "\"}}"; }
-  static std::string joined(const std::vector<std::string>& v) {
-    std::string out;
-    for (const std::string& e : v) out += (out.empty() ? "" : ",") + e;
-    return out;
-  }
-  std::string answer(const std::string& path) {
-    if (path.find("/v1/files") == 0) return "{\"data\":[]}";
-    if (path.find("/events") == std::string::npos) return "{\"usage\":{\"input_tokens\":7,\"output_tokens\":3}}";
-    if (path.find("order=desc&limit=10") != std::string::npos) {   // only the types it asks for
-      const bool said = path.find("types[]=agent.message") != std::string::npos;
-      std::vector<std::string> newest;
-      for (auto e = events.rbegin(); e != events.rend() && newest.size() < 10; ++e)
-        if (e->find(said ? "\"agent.message\"" : "\"session.") != std::string::npos) newest.push_back(*e);
-      return "{\"data\":[" + joined(newest) + "],\"next_page\":\"p+/10=\"}";
-    }
-    TEST_ASSERT_TRUE_MESSAGE(path.find("&limit=1000") != std::string::npos, "the page size is asked for, not left to the provider");
-    const size_t mark = path.find("&page=p%2B%2F");   // the cursor "p+/<n>=": a value for a query, encoded
-    const size_t from = mark == std::string::npos ? 0 : (size_t)std::atoi(path.c_str() + mark + 13);
-    const size_t there = events.size() - (behind-- > 0 ? hidden : 0);
-    const size_t end = std::min(there, from + perPage);
-    return "{\"data\":[" + joined({events.begin() + (long)from, events.begin() + (long)end}) + "],\"next_page\":" +
-           (end < there ? "\"p+/" + std::to_string(end) + "=\"" : "null") + "}";
-  }
-  bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string& err) override {
-    asked.push_back(req.path);
-    if (failAt == (int)asked.size()) {
-      err = "cut";
-      return false;
-    }
-    out.status = 200;
-    out.body = answer(req.path);
-    bytes += out.body.size();
-    return true;
-  }
-};
-static agent::ResultEnvelope lookAtPages(PagedSession& s, FabricErr want = FabricErr::Ok) {
-  static FakeProviderDeps d;
-  auto pd = d.contract();
-  pd.http = &s;
-  s.asked.clear();
-  s.bytes = 0;
-  agent::ResultEnvelope env{};
-  TEST_ASSERT_EQUAL((int)want, (int)providers::antPoll(pd, "anthropic:sesn_long", env));
-  return env;
-}
-
 static const char kAskEnds[] = "/v1/sessions/sesn_long/events?order=desc&limit=10&types[]=session.status_idle&types[]=session.error&types[]=session.status_terminated";
 
 // While it runs a look asks one small question, however much the run has done. Red before: the whole list, 113 KB after three
@@ -699,6 +641,7 @@ static void test_an_error_the_session_recovers_from_is_no_end() {
       {"an error after the report", {report, bad, end}, St::Done, "The report." + without},
       {"another kind is not said", {picture, report, end}, St::Done, "The report."},
       {"it worked and said nothing", {bad, search, end}, St::Done, without},
+      {"it worked and said nothing, and the error was another", {search, picture, end}, St::Done, "\n[note: unreadable]"},
       {"it ended with nothing said", {bad, end}, St::Error, text},
       {"it used up its tries", {bad, search, PagedSession::idle("retries_exhausted")}, St::Error, text},
       {"the provider ended it", {search, bad, gone}, St::Error, text},
@@ -716,6 +659,13 @@ static void test_an_error_the_session_recovers_from_is_no_end() {
     TEST_ASSERT_EQUAL_MESSAGE((int)c.want, (int)env.state, c.what);
     TEST_ASSERT_EQUAL_STRING_MESSAGE(c.words.c_str(), c.want == St::Error ? env.error : env.reply, c.what);
   }
+  LogCapture::install();   // each kind of error is one line of the log
+  PagedSession s;
+  s.perPage = 1000;
+  s.events = {bad, picture, bad, picture, report, end};
+  (void)lookAtPages(s);
+  TEST_ASSERT_EQUAL(1, LogCapture::count("anthropic: mcp_connection_failed_error: Failed to connect"));
+  TEST_ASSERT_EQUAL(1, LogCapture::count("anthropic: media_processing_failed_error: unreadable"));
 }
 
 // Three pages: the end and the report are on the last. Red before: the first page alone was read, the run never ended, and every
@@ -855,6 +805,26 @@ static void test_the_report_is_kept_when_the_notes_are_more_than_the_file() {
   TEST_ASSERT_TRUE(whole.find("1000 n") == std::string::npos && whole.find("1399 n") != std::string::npos);
   TEST_ASSERT_TRUE(whole.find("1398 n") < whole.find("1399 n"));
   TEST_ASSERT_TRUE(whole.compare(env.reportAt, report.size(), report) == 0);   // where the report begins
+  const int left = std::atoi(whole.c_str() + whole.find("\n\n") + 2) - 1000;   // the first line says how much is missing
+  TEST_ASSERT_TRUE(left > 0);
+  TEST_ASSERT_EQUAL(0, (int)whole.find("[" + std::to_string(left * 700) + " bytes of its earliest messages were not kept]\n\n"));
+}
+
+// To the byte: 256 KB are kept whole, and one more makes one message give way.
+static void test_a_reply_of_just_256_kb_is_kept_whole() {
+  for (const int over : {0, 1}) {
+    PagedSession s;
+    s.perPage = 1000;
+    for (int i = 0; i < 370; ++i) s.events.push_back(s.message(std::to_string(1000 + i) + " " + std::string(695, 'n')));
+    s.events.push_back(s.message(std::string((size_t)(256 * 1024 - 370 * 702 + over), 'r')));
+    s.events.push_back(s.idle("end_turn"));
+    (void)lookAtPages(s);
+    size_t dropped = 1;
+    const std::string whole = providers::takeReplyOverflow(&dropped);
+    TEST_ASSERT_EQUAL(0, (int)dropped);
+    TEST_ASSERT_EQUAL(0, (int)whole.find(over ? "[700 bytes of its earliest messages were not kept]\n\n1001 n" : "1000 n"));
+    if (!over) TEST_ASSERT_EQUAL(256 * 1024, (int)whole.size());
+  }
 }
 
 // Review H2: what is read of a run lives where the binding says, the device's PSRAM, and nothing of it stays behind.
@@ -1498,6 +1468,7 @@ int main(int, char**) {
   RUN_TEST(test_a_run_that_fills_ten_pages_is_read_whole);
   RUN_TEST(test_the_newest_messages_always_come);
   RUN_TEST(test_the_report_is_kept_when_the_notes_are_more_than_the_file);
+  RUN_TEST(test_a_reply_of_just_256_kb_is_kept_whole);
   RUN_TEST(test_a_run_is_read_into_the_bindings_memory);
   RUN_TEST(test_a_list_that_is_behind_its_end_is_asked_again);
   RUN_TEST(test_a_terminated_session_is_an_end);

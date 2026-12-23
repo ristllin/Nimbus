@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "../support/fake_fabric.h"
+#include "../support/paged_session.h"
 #include "../support/scripted_provider/scripted_provider.h"
 #include "nimbus/harness/jobs.h"
 #include "nimbus/harness/plain/agents.h"
@@ -599,7 +600,7 @@ static void test_a_record_stored_as_cancelled_is_finished_after_the_update() {
 
 // The last reader's G1 and G3 (lane E2-EVP1): a report turn reads 3,500 B of a result. With some longer working notes before the
 // report that was the notes, and what stands at the end, a tool server that could not be used among it, was cut away. Of a result
-// that is cut it reads the report from its first word, the closing lines, and that the earlier notes are in the saved file.
+// that is cut it reads the report from its first word, the closing lines, and that the earlier messages are in the saved file.
 enum class Seen { Turn, Routine, Raw };
 static std::string resultSeen(Kept& kept, Seen way) {
   Device dev(kept);
@@ -645,12 +646,45 @@ static void test_a_cut_result_shows_the_report_and_its_closing_notes() {
       TEST_ASSERT_TRUE_MESSAGE(has(got, "was NOT called"), what.c_str());
       TEST_ASSERT_TRUE_MESSAGE(has(got, c.report.substr(0, 1500)), what.c_str());
       TEST_ASSERT_TRUE_MESSAGE(has(got, c.closing.substr(c.closing.empty() ? 0 : 1)), what.c_str());
-      TEST_ASSERT_EQUAL_MESSAGE(c.notesOut, has(got, "[the agent's earlier notes are left out here; the saved file has them]"), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(c.notesOut, has(got, "[the agent's earlier messages are left out here; the saved file has them]"), what.c_str());
       TEST_ASSERT_EQUAL_MESSAGE(!c.notesOut && !c.before.empty(), has(got, "Working note 0"), what.c_str());
       TEST_ASSERT_EQUAL_MESSAGE(c.whole, has(got, c.report), what.c_str());
       TEST_ASSERT_TRUE_MESSAGE(std::any_of(kept.saved.begin(), kept.saved.end(),   // the file has all of it, as it was written
                                            [&](const auto& f) { return f.second.find(whole) != std::string::npos; }), c.what);
     }
+}
+
+// The reader's V1: a report written in several messages begins with its first part, not with its longest one. Where it begins is
+// what the real antPoll says.
+static void test_a_report_in_several_messages_begins_with_its_first_part() {
+  struct Case { const char* what; std::vector<int> parts; int from; };   // the sizes, and the first one the turn reads
+  const Case cases[] = {{"three parts", {2600, 3000, 900}, 0},
+                        {"two parts that all but fit", {1600, 1880}, 0},
+                        {"two halves", {2000, 2000}, 0},
+                        {"ten notes and a short report", {400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 700}, 10},
+                        {"a table that fills the view alone", {1500, 5000}, 1}};
+  const auto part = [](int i, int size) { return "Part " + std::to_string(i) + " begins. " + std::string((size_t)size - 15 - (i > 9), 'p'); };
+  for (const Case& c : cases) {
+    harness_test::PagedSession s;
+    s.perPage = 1000;
+    for (size_t i = 0; i < c.parts.size(); ++i) {
+      s.events.push_back(s.message(part((int)i, c.parts[i])));
+      s.events.push_back(s.tool("web_search"));
+    }
+    s.events.push_back(s.idle("end_turn"));
+    Kept kept;
+    kept.adapter.pollScript = {agent::JobState::Done};
+    kept.adapter.onPoll = [&] {
+      const agent::ResultEnvelope env = harness_test::lookAtPages(s);
+      kept.adapter.doneReply = env.reply;
+      kept.adapter.reportAt = env.reportAt;
+    };
+    const std::string got = resultSeen(kept, Seen::Turn);
+    TEST_ASSERT_TRUE_MESSAGE(has(got, part(c.from, std::min(c.parts[(size_t)c.from], 3000))), c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(c.from == 0, has(got, "Part 0 begins"), c.what);
+    TEST_ASSERT_EQUAL_MESSAGE(c.from > 0, has(got, "[the agent's earlier messages are left out here; the saved file has them]"), c.what);
+    TEST_ASSERT_TRUE_MESSAGE(c.parts != std::vector<int>({1600, 1880}) || has(got, part(1, 1800)), c.what);   // its end gives room to the saved line
+  }
 }
 
 // The same when the result is read again from its file after a restart.
@@ -1675,6 +1709,7 @@ int main(int, char**) {
   RUN_TEST(test_a_record_stored_as_cancelled_is_finished_after_the_update);
   RUN_TEST(test_an_outage_in_which_nobody_asked_gives_no_agent_up);
   RUN_TEST(test_a_cut_result_shows_the_report_and_its_closing_notes);
+  RUN_TEST(test_a_report_in_several_messages_begins_with_its_first_part);
   RUN_TEST(test_a_cut_result_keeps_its_closing_notes_over_a_restart);
   RUN_TEST(test_a_report_waits_for_a_message_nobody_has_seen);
   RUN_TEST(test_list_and_stop);

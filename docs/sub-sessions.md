@@ -382,7 +382,8 @@ with no text it fails with that reason. A run stopped on its provider by somebod
 or ended by the provider itself, is reported once as a failed one. An error an Anthropic
 session recovers from by itself (`retry_status` `retrying`: a connector that does not answer,
 a picture that cannot be read) ends nothing: the run's report counts, and says when a tool server could not be used. Its words
-are the reason when the run ends by errors, or with nothing said.
+are the reason when the run ends by errors, or with nothing said and no tool used; a run that used tools and
+said nothing is done, and its result has the words. The log has one line for each kind of error.
 While an Anthropic agent runs, the device asks for one thing: the newest events that can end
 a run, about 200 bytes. Only an ended run's events are read, page after page (1,000 events
 on one) in their order, ten pages at most. A longer run, or one with more messages than the
@@ -484,10 +485,13 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
 
 1. Terminal poll → the result is parked as a **fresh result** (UTF-8-capped at
    3500 chars). On engine 2 a longer result is cut around its report: an Anthropic
-   agent's report comes first (its longest message, from the first word), then as much
-   as fits, then the lines in brackets at its end, with one line saying that earlier
-   notes were left out and that the saved file has them. The saved file has all of it,
-   in order. Mid-run the chat stays quiet: results accumulate until every
+   agent's report comes first (from the first message at least half as long as the
+   longest, or from the longest when that start lies more than 3,000 bytes before it),
+   then as much as fits, then the lines in brackets at its end, with one line saying
+   that earlier messages were left out and that the saved file has them. The saved file
+   has it in order, up to 256 KB; of a longer one the earliest messages give way, and
+   its first line says how much. After a restart a waiting result is read from its
+   start, with its closing lines (those of a reply over 16 KB are not in its file). Mid-run the chat stays quiet: results accumulate until every
    spawned sub-agent has finished (the batch **drains**).
 2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
    block and a `[SYSTEM]` preamble - no user message. It runs under the same

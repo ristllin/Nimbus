@@ -1,11 +1,11 @@
 {
   "lane": "E2-EVP1",
-  "allowance_bytes": 4096,
+  "allowance_bytes": 4608,
   "envs": {
-    "esp32s3-e1": 1984,
-    "esp32s3-cyd-e1": 1984,
-    "esp32s3-cyd-35-e1": 1984,
-    "esp32s3-cyd-40-e1": 1984
+    "esp32s3-e1": 2944,
+    "esp32s3-cyd-e1": 2944,
+    "esp32s3-cyd-35-e1": 2944,
+    "esp32s3-cyd-40-e1": 2944
   },
-  "why": "Lane E2-EVP1 (on rb-main 0f713651f, E2-TLS1 in it), as measured (ruling 526). esp32s3-cyd-e2 6,092,528 B to 6,096,608 B, +4,080 B: a look at an Anthropic agent asks for its end alone and an ended run is read page after page, +2,304 B with the review's H1 to H8; a session.error by its retry_status (H3) and the line about a tool server, about +800 B; the reply check's dial from a session proved a moment ago, about +220 B; the last reader's G1 to G7, among them the view of a result that is cut around its report, +752 B. test-cyd-e2 +3,648 B, esp32s3-cyd-e1 +1,856 B (the shared agent wire, whose old rules it keeps, and its docs pack). No static DRAM."
+  "why": "Lane E2-EVP1 (on rb-main b05c5fc5d), 4,608 B granted in all. esp32s3-cyd-e2 6,094,592 B to 6,098,832 B, +4,240 B, both built in one worktree: a look at an Anthropic agent asks for its end alone and an ended run is read page after page, +2,304 B with the review's H1 to H8; a session.error by its retry_status (H3) and the line about a tool server, about +800 B; the reply check's dial from a session proved a moment ago, about +220 B; the last reader's G1 to G7 (a result that is cut is cut around its report) +752 B; the review of these cures (V1 to V3) about +160 B. esp32s3-cyd-e1 +2,784 B against 0f713651f (the shared agent wire, whose old rules it keeps, and its docs pack). No static DRAM."
 }
