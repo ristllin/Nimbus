@@ -2,11 +2,11 @@
   "lane": "E2-SML3",
   "allowance_bytes": 0,
   "envs": {
-    "esp32s3-e1": 512,
-    "esp32s3-cyd-e1": 512,
-    "esp32s3-cyd-35-e1": 512,
-    "esp32s3-cyd-40-e1": 512
+    "esp32s3-e1": 768,
+    "esp32s3-cyd-e1": 768,
+    "esp32s3-cyd-35-e1": 768,
+    "esp32s3-cyd-40-e1": 768
   },
   "static_dram_bytes": 16,
-  "why": "Lane E2-SML3 (22 Dec 2026). Measured in one checkout against 30ed524c7: esp32s3-cyd-e2 6,092,528 B to 6,069,456 B, -23,072 B: the five items +3,152 B (items 44 and 38 +464 B before they were trimmed, 39 and 26 about +1,200 B, 36 about +700 B, 32 about +1,000 B) and one stored item's constructor out of line -26,224 B. With the review's cures esp32s3-cyd-e2 is 6,075,392 B (+5,936 B), still -17,136 B to the base. esp32s3-cyd-e1 +384 B (its docs pack, and the shared archive and routine records). Static DRAM +8 B (what the running tool call was shown)."
+  "why": "Lane E2-SML3 (23 Dec 2026). Measured in one checkout against rb-main f484bbf7b: esp32s3-cyd-e2 6,099,584 B to 6,081,584 B, -18,000 B: one stored item's constructor out of line gives back 26,224 B, the items and the reviews' cures take about 8,200 B. esp32s3-cyd-e1 5,875,648 B to 5,876,304 B, +656 B: 430 B are its docs pack, the rest the shared archive, file and routine records. Static DRAM +8 B (what the running tool call was shown)."
 }
