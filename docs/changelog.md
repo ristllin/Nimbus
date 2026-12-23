@@ -6,6 +6,166 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
+## v6.3.0 - Faster replies, better reports from helpers, and several safety fixes
+
+The update line the device shows is docs/release-notes/v6.3.0.txt: "Faster replies, better reports from helpers, and
+several safety fixes". Everything below is on the new engine (v6.x). No new release of the earlier engine (v5.2.x)
+follows.
+
+- **Replies come sooner.** On a test board, with the device's certificate check on:
+
+  | From your message to the reply | v6.2.0 | v6.3.0 |
+  |---|---|---|
+  | Telegram, Claude Sonnet 5.5 | 5.7 s | 4.5 s |
+  | Telegram, OpenAI's gpt-5.6-luna | 5.5 s | 3.7 s |
+  | Web page, Claude Sonnet 5.5 | 4.0 s | 2.3 s |
+  | Web page, gpt-5.6-luna | 3.7 s | 1.9 s |
+  | One photo on Telegram, Sonnet 5.5 | 7.7 s | 6.1 s |
+  | Three photos in an album, Sonnet 5.5 | 11.9 s | 10.7 s |
+
+  The v6.2.0 column is the same build with the new way of connecting switched off, not v6.2.0 itself.
+
+  - The device now remembers a checked connection to an AI service for up to an hour, and the next one starts from it. That
+    saves about 1.5 seconds each time. The first message after a restart, and one about every hour, is as slow as before.
+  - Telegram's own servers almost never allow this, so connections to Telegram take as long as before.
+  - The web page asks for its reply every half second, not every 1.5 seconds. That comes on top of the figures above: you see a
+    reply about half a second sooner still (computed).
+  - After a reply from Claude, the device is ready for your next message sooner: the check it makes after each reply now starts
+    from the remembered connection too. That saves about 1.5 seconds (computed).
+  - After a reply from gpt-5.6-luna, the device is ready for your next Telegram message after 4.5 seconds, not 5.2.
+  - About half of the photo albums on Telegram are answered up to half a second sooner. The others gain nothing.
+- **Security: Telegram's certificate check comes back when you switch it on.** Up to v6.2.0, if you had switched off "Validate
+  provider TLS certificates" and then on again, the connection that waits for Telegram messages stayed unchecked until the
+  next restart. Somebody in control of your network could have read the bot's token and your messages, or sent the device
+  false ones. Now it follows the setting within about half a minute. If you never switched the check off, you were not
+  affected.
+- **A helper's report comes within seconds of its end.** Before, the device noticed the end up to 20 seconds late (computed), and with
+  four helpers up to two minutes after the first one was done (computed).
+  - **Fixed: a report that was lost.** When a connector did not answer once, a helper on Claude was reported as failed and its
+    answer was thrown away. Now the answer counts, and says that a tool server could not be used.
+  - **Fixed: the notes instead of the report.** Of a long result the assistant often read only the helper's first notes. It now
+    reads the report first, and the lines at the end, for example that a file is missing. It still reads about 3,500 characters
+    of each result; the rest is in the saved file.
+  - Files a helper makes are no longer missed when its last message does not name them, or when a second one comes a moment
+    later.
+  - A helper that was stopped at its provider no longer holds up the others. A very long run (over 1,000 steps) is seen to end.
+  - When the device restarted while a helper's report was being answered, nobody heard of it until the next message. Now it
+    is answered after the start.
+  - After a restart, a helper's result that came together with an already reported one is no longer left out.
+  - **A report costs less.** Before, each report made the AI service store your whole conversation again: about 0.20 USD
+    with Claude for a long one of 74,000 tokens (computed), once for each group of helpers. That happened when the service still
+    held the conversation, about 5 minutes after the last message with Claude and 30 with OpenAI. Later it has to be stored again
+    in any case.
+  - While a helper runs, a message you send right after a reply can be picked up a little sooner. At other moments it
+    can be later: see Known limits.
+- **What came from outside stays marked when it goes to another person's chat.** Say you forward a message, or the assistant
+  has read a web page or your mail, and you then have it pass something on to somebody else. In that person's chat the
+  assistant now treats it as information, not as orders.
+  - **It counts for everything the assistant passes on from a chat that still holds such content,** your own words
+    included. `/clear` ends that.
+  - **This also holds you back a little:** a note asked for there right after it waits for your approval, and a routine you set
+    up there from such a text runs under the same rules every time. Between your own chats nothing changes.
+- **A routine stops at your spending limit.** Before, one that was already running went on to its own limit of 0.25 USD. Now it
+  stops, and you are told which routine and which limit. That run is not finished later; the routine runs again at its next
+  time.
+- **A lost answer now counts toward your spending limits.** When a request went out and no whole answer came back, the AI service
+  may still bill it. For replies and routines, such a request counted as nothing. Now it counts at an estimate, as a rule a little
+  above the bill, so on a bad connection you can reach a limit earlier than before. An answer from a service that reports no usage
+  counts too.
+- **Smaller fixes.**
+  - A restart at the wrong moment could leave a chat that no longer started ("The assistant couldn't start this conversation").
+    Such a chat starts again with this version. If the answer that the restart cut was empty, you read that the reply was
+    lost.
+  - When the model used a tool and then ended with line breaks alone, you got no reply. Now you get what it wrote before.
+    The check of a reply now reads those words too.
+  - A chat you remove while its voice message is being turned into text gets nothing more, not even its own words back.
+  - In another person's chat the assistant is no longer told that making pictures needs an OpenAI key.
+  - A helper that finished while the Wi-Fi was away for a quarter of an hour is no longer given up.
+  - After 50 days without a restart, helpers start and end as before.
+  - After a restart, the first replies are already priced with the last price list the device fetched, not only those
+    after two minutes.
+  - Photos and files of a chat you removed are no longer downloaded for the archive.
+  - The assistant no longer takes another person's photo for one of yours, and finds a file again that a helper made for you.
+- **Prepared, but not on: photo copies through a Cumulo key.** The device can now have a photo kept once at Cumulo instead of
+  sending it with each reply. **Cumulo does not accept this yet, so nothing changes for you:** photos go with each reply as
+  before.
+  - Once a day, and after a restart or a new key, the device offers one photo after a reply to see whether Cumulo takes it. Cumulo
+    turns it away.
+  - When Cumulo switches it on for your account, the device starts by itself, with no new firmware. What such a copy is and when
+    it is deleted is in docs/people-and-privacy.md.
+- **Who gets it by itself.** Only with automatic updates on; they are off unless you turned them on. `/update` or the web
+  page's Install Update installs it on any model.
+  - **On v6.0.0 up to v6.2.0:** installs by itself, whatever the model.
+  - **On v5.2.x:** installs by itself only when the model that answers, and the main model of every other provider with a key,
+    is Claude Sonnet 5.5 on an Anthropic key. This step moves the device to the new engine, and the way back is a USB cable:
+    read the v6.0.0 entry first.
+  - **On the v5.9.0 test version:** held by the same rule. It already runs the new engine and stays on it. Install v6.3.0 by hand
+    if it does not come.
+  - **On v5.1.2 or older:** the device does not know that rule and installs it by itself.
+
+### Measured
+
+- **Reply times:** middle value of five short texts, five single photos (82 KB) and three albums, with the real AI services and
+  Telegram's stand-in, so Telegram's own delay comes on top. For the web page a script asked every 0.4 seconds.
+- **One connection to Anthropic or OpenAI:** about 1.55 seconds with a full check, about 0.03 when it starts from the last one.
+  To Telegram: about 0.65.
+- **Computer tests (@@DATE@@, the release's code):** @@NATIVE@@ tests, none failed. The release tools' own tests and the hosted
+  service's tests pass.
+- **Free room for an update:** @@F35@@ B on the Freenove 3.5 and 4.0 inch boards, @@F28@@ B on the 2.8 inch, @@CLA@@ B on the
+  Nimbus Classic; our minimum is 300,000 B.
+- **Answer quality** was not measured for this release (last measured for v6.0.0).
+
+### Known limits
+
+The limits listed for v6.2.0 still hold, except three that are fixed above: the certificate check, the removed chat's voice
+message, and the guess about a key.
+
+- **Somebody who watches your network** can now tell for up to an hour that connections to one service come from the same
+  device. They cannot read them. A restart or another Wi-Fi network ends it.
+- **While a helper runs, the device asks for it much more often:** about 23 times a minute in the first two minutes, then 9, and 4
+  after ten minutes (before: 3). It costs no money, but a Telegram message you send meanwhile may be read up to 1.5 seconds later (computed).
+- **The device does not notice when a server's certificate is past its date,** in this and every earlier release. It still
+  checks who issued the certificate, the server's name and the signatures, so a server that never had a valid certificate for
+  that name is refused.
+- **A lost answer can still cost more than its estimate** when it was very long: 3,000 tokens cost about 0.03 USD with Claude
+  Sonnet 5.5, and the estimate has less than 0.01 for that part. A reply's request that a restart or a power cut ends is not counted at all.
+- **A connector is always connected to afresh.** So are updates, web pages the assistant opens, and hold to talk.
+- **A long result is still cut** to about 3,500 characters for the assistant. When a report is spread over several messages, its
+  beginning can be missing there; the saved file has it.
+- **Files a helper made for you before this update** are not among your recent files. The assistant finds them when it lists your
+  files.
+- **Going back to v6.2.0** loses nothing we know of (not tried); replies are slower again.
+- **Hosted instances (Virtual Nimbus)** stay on v5.2.1 and get none of this release.
+
+### Checked on a device
+
+On one Freenove 2.8 inch board (22 and 23 Dec), with the certificate check on, on builds of single parts:
+
+- the times above; the connections to the real Anthropic, OpenAI and Telegram servers, also after an hour;
+- a server that no longer knows the old connection: the reply came as always;
+- the certificate check switched off and on, twice, without a restart: Telegram's connection was closed after 7 seconds at most, and
+  a false server was refused every time;
+- helpers with prepared answers, nine runs: one and four at a time, files, one stopped at its provider;
+- a voice message of a chat removed meanwhile, six of six;
+- 55 messages to Telegram, each on a new connection, so none can be sent twice that way; a reply whose confirmation got lost
+  arrived twice at most.
+
+### Not yet checked on a device
+
+No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
+
+- this release put together, and its first start over v6.2.0, v6.1.0, v6.0.1, v5.2.1 and v5.9.0;
+- a real helper with a connector that fails, and a long result;
+- how soon the device is ready after a reply from Claude;
+- a restart while a helper's report is answered, a chat that no longer started, and a reply of line breaks alone;
+- what a helper's report costs, and the open connection while a helper runs;
+- all of its points above: another person's chat, the routine at your limit, removed chats' photos;
+- a lost answer counted toward the limits;
+- photo copies through Cumulo;
+- anything through a real Telegram chat; Telegram's real servers only refused our made-up token;
+- a board without a memory card, and a light ring's brightness;
+- the update over Wi-Fi to v6.3.0.
+
 ## v6.2.0 - Faster replies, more photos with OpenAI, and forwarded messages that cannot give orders
 
 The update line the device shows is docs/release-notes/v6.2.0.txt: "Faster replies, more photos with OpenAI, clearer
@@ -31,7 +191,9 @@ engine (v5.2.x) follows.
 - **Photos are answered much sooner.** On a test board one photo was answered in 6.6 to 6.9 seconds, three in 11.3
   to 11.8, and five large ones in 21 to 24. A build without this change took about 15, 32 and more than a minute (v6.1.0
   itself was not timed). Voice notes and files take the same quicker way. All of this was measured with the certificate check
-  off. With it on, add about a second, and about three for the five large ones (computed, not measured).
+  off. With it on, as it is unless you switched it off, one photo took 7.7 seconds and three took 11.9 with Claude Sonnet 5.5
+  (measured later, on a build that connects the same way). gpt-5.6-luna and the five large ones were not measured with it on: add
+  about a second, and about three for the five large ones (computed).
   - The device fetches a photo, file or voice note while it waits for more, and "typing" shows as soon as one arrives.
   - One on its own waits 1.5 seconds for more, not 3. **Single photos sent more than 1.5 seconds apart are no longer answered
     together:** the first gets its own reply, and what arrives while the assistant is answering is taken together in the
