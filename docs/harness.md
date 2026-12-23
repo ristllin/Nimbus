@@ -1832,7 +1832,12 @@ the chat's FoldStore record (`OldFold`: the summary and its two pointers).
   carried out on it at the next start with it (`plain/flash_carry.h`, before any chat boots): where nothing was
   said in the card's current conversation, the chat gets the device's `/clear` row in the card's history and a
   fresh number, and what was said after that /clear goes on; a conversation of the card's own that holds
-  anything stays the current one. `search` says
+  anything stays the current one. Three limits are accepted. A chat the earlier engine wrote in, and engine 2
+  never started on the card, still gets its first import, so that conversation stays current, with a message
+  held before the /clear. Where no /clear was made without the card, a first conversation with nothing said in
+  it but the import's marker counts as the card's own, so the day's talk goes in as a closed one that search
+  finds. A card that refuses the fresh number and then takes other writes has not carried the /clear out, and a
+  message held before it can come in. `search` says
   "before /clear" of the rows up to that one. Rows stored by
   v6.1.0 or before have no `e2h`: those since the last start are imported once more under the old
   line at the first start after the update, and the lines already in a conversation stay in it until a
