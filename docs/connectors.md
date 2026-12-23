@@ -511,7 +511,7 @@ order of 12 Dec 2026 overrides it for connectors reached through a provider key.
     changed its address or token you hear at once.
   - With several connectors, all are left out for the one message. From the next message on
     the device tries one at a time, so the good ones are back after a few messages. If one
-    fails again within 30 minutes, the device looks for it in that same message.
+    fails again within a day, the device looks for it in that same message.
   - A new address or a new pasted token is tried at your next message. To have it tried at once
     after a repair or a new sign-in: switch it off, send a message, switch it on.
   - Each time a connector goes or comes back, the provider stores the conversation anew: about

@@ -1277,9 +1277,11 @@ after a restart.
   no class of its own is asked once more without them, before the photos and the paid account check, because a server the
   provider cannot use makes it refuse every request. The header has the whole table of what follows: a first refusal of one is
   tried again at the next turn, its second one is told and starts a rest of 30 minutes, each connector with its own time; several
-  go together and come back one a turn, and one in trouble again within 30 minutes is looked for in the same turn, at most three
-  alone. So over three hours with one connector that fails now and then the tools change at most 12 times in 36 messages (a test
-  holds it), and a change is what costs: the conversation is cached anew. Refused without them too: another cause, they come back
+  go together and come back one a turn, never one known dead before one that is not, then the longest without a try; one in
+  trouble again within a day is looked for in the same turn, at most three alone, and a fourth when it is the last. So over three
+  hours with one connector that fails now and then the tools change at most 12 times in 36 messages, and a change is what costs:
+  the conversation is cached anew. With one message an hour a healthy one rides in nine of ten from the third on, beside a dead
+  one or one that comes and goes (tests hold both). Refused without them too: another cause, they come back
   and the turn asks no more on their account, unless its photos go as their lines after that. A try is made at a turn's first
   request only: thinking is bound to the tools it was made under, so inside a turn the open turn's thinking is left out alone
   first, and goes with the connectors after that. A fall-over leaves the verdict open. Who rode is read from what the codec wrote.

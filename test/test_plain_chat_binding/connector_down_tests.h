@@ -416,6 +416,46 @@ void test_what_the_owner_changes_is_tried_at_the_next_message() {
   r.turn("benchtools");
 }
 
+// Review J2-3: his last word of it is true in the end, though a line about his change could not go out: three were read that day, or
+// another admin's message found it still dead.
+void test_works_again_is_not_lost_behind_his_change() {
+  for (const bool full : {true, false}) {
+    Rig r({"benchtools"});
+    r.p.down = {"benchtools"};
+    r.boot();
+    r.found("benchtools", "benchtools");
+    if (full) {
+      for (const char* t : {"tok-2", "tok-3"}) r.token = t, r.turn("benchtools! -", {gone("benchtools")});
+      r.token = "tok-4";
+      r.turn("benchtools! -");
+    } else {
+      r.token = "tok-2";
+      r.dev.role = nimbus::orch::Role::Admin;
+      r.boot("3003");
+      r.turn("benchtools! -");
+      r.boot();
+    }
+    r.token = "tok-good";
+    r.p.down.clear();
+    if (full) r.turn("benchtools"), r.dev.ms += 12 * kTwoHours;
+    r.turn("benchtools", {back("benchtools")});
+  }
+}
+// One he repaired is the first to be tried, and nobody says that it is dead before that.
+void test_the_one_he_changed_is_tried_first() {
+  Rig r({"alpha", "wiki"});
+  r.p.down = {"alpha", "wiki"};
+  r.boot();
+  r.turn("alpha+wiki! -");
+  r.turn("alpha! -", {gone("alpha")});
+  r.turn("wiki! -", {gone("wiki")});
+  r.dev.ms += kTwoHours;
+  r.list[1].url = "https://moved.example.test/mcp";
+  r.p.down = {"alpha"};
+  r.turn("wiki", {back("wiki")});
+  r.turn("alpha+wiki! wiki");
+}
+
 // A token that is minted anew by itself is no change of the owner's: no try before its time.
 void test_a_token_that_renews_itself_is_no_change() {
   Rig r({"benchtools"});
@@ -632,11 +672,12 @@ void test_photos_in_view_that_are_refused_do_not_keep_a_connector_out() {
 struct Hours {
   int changes = 0, refused = 0, lines = 0, most = 0;
   std::map<std::string, int> rode, told;     // told: his lines of that one
+  std::map<std::string, int> later;          // rode, from the third message on
   std::vector<uint32_t> at;                  // when they came (ms), of `flappy`
   std::string say() const {
     std::string out = std::to_string(changes) + " changes, " + std::to_string(refused) + " refused (at most " + std::to_string(most) + " a message), " +
                       std::to_string(lines) + " lines";
-    for (const auto& r : rode) out += ", " + r.first + " in " + std::to_string(r.second);
+    for (const auto& r : later) out += ", " + r.first + " in " + std::to_string(r.second);
     return out;
   }
 };
@@ -657,7 +698,10 @@ Hours over(Rig& r, int messages, uint32_t stepMs, const std::function<std::vecto
     h.refused += refused, h.most = std::max(h.most, refused);
     h.changes += !before.empty() && before != r.tools();
     before = r.tools();
-    for (const std::string& n : r.p.names) h.rode[n] += r.p.carries(r.dev.model.last().body, n);
+    for (const std::string& n : r.p.names) {
+      const bool in = r.p.carries(r.dev.model.last().body, n);
+      h.rode[n] += in, h.later[n] += in && i >= 2;
+    }
     r.dev.ms += stepMs;
   }
   return h;
@@ -695,6 +739,58 @@ void test_over_three_hours_the_tools_change_seldom() {
     }
   if (std::getenv("CON_FIGURES")) std::printf("CON worst: %s, docs in at least %d\n", worst.say().c_str(), docs);
   TEST_ASSERT_TRUE_MESSAGE(docs >= 30, std::to_string(docs).c_str());   // the healthy one rides on
+}
+// Reviews J2-1, J2-2: the same for an owner who writes once an hour, over two days, so that every rest is over at each message.
+// Wherever the dead one or the one that comes and goes stands in the list, a healthy one rides in nine of ten messages from the
+// third on. One drawing alone may miss five of the 46: four until all are back after the first outage, and one more.
+void test_one_message_an_hour_keeps_the_healthy_ones() {
+  struct Case {
+    std::vector<std::string> names;
+    int every;
+  };
+  constexpr int kDrawings = 3, kFromThird = 46;
+  for (const Case& c : {Case{{"flappy"}, 3}, Case{{"dead"}, 3}, Case{{"dead", "docs"}, 3}, Case{{"docs", "dead"}, 3}, Case{{"flappy", "docs"}, 2},
+                        Case{{"docs", "flappy"}, 3}, Case{{"dead", "docs", "wiki", "mail"}, 3}, Case{{"flappy", "docs", "wiki", "mail"}, 2},
+                        Case{{"flappy", "docs", "wiki", "mail"}, 3}, Case{{"docs", "flappy", "wiki", "mail"}, 3}, Case{{"docs", "wiki", "flappy", "mail"}, 5},
+                        Case{{"docs", "wiki", "mail", "flappy"}, 10}, Case{{"dead", "docs", "flappy", "wiki"}, 3}, Case{{"docs", "flappy", "wiki", "dead"}, 5}}) {
+    std::map<std::string, int> rode;
+    for (uint32_t seed = 1; seed <= kDrawings; ++seed) {
+      Rig r(c.names);
+      r.boot();
+      uint32_t x = seed * 2654435761u;
+      const Hours h = over(r, 48, 60 * 60000, [&](int) {
+        x = x * 1664525u + 1013904223u;
+        return (x >> 16) % (uint32_t)c.every ? std::vector<std::string>{"dead"} : std::vector<std::string>{"flappy", "dead"};
+      });
+      std::string what = "one in " + std::to_string(c.every) + ", drawing " + std::to_string(seed) + ":";
+      for (const std::string& n : c.names) what += " " + n;
+      what += ": " + h.say();
+      if (std::getenv("CON_FIGURES")) std::printf("CON hourly %s\n", what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(h.most <= 4, what.c_str());   // of four in use each may be left out alone
+      for (const auto& t : h.told) TEST_ASSERT_TRUE_MESSAGE((t.first == "dead" && t.second == 1) || (t.first == "flappy" && t.second <= 6), what.c_str());
+      for (const std::string& n : c.names) {
+        if (n == "flappy" || n == "dead") continue;
+        rode[n] += h.later.at(n);
+        TEST_ASSERT_TRUE_MESSAGE(h.later.at(n) >= kFromThird - 5, (n + ", " + what).c_str());
+      }
+    }
+    for (const auto& n : rode) TEST_ASSERT_TRUE_MESSAGE(n.second * 10 >= kDrawings * kFromThird * 9, (n.first + " of " + std::to_string(c.names.size())).c_str());
+  }
+}
+// J2-1, the device switched on for one message at a time: every start makes each of them due, and the dead one is the first.
+void test_a_restart_before_each_message_brings_the_healthy_ones_back() {
+  Rig r({"dead", "docs", "wiki"});
+  r.p.down = {"dead"};
+  r.boot();
+  r.turn("dead+docs+wiki! -");
+  r.restart();
+  r.turn("dead! -", {gone("dead")});
+  r.restart();
+  r.turn("docs");
+  r.restart();
+  r.turn("docs+wiki");
+  r.restart();
+  r.turn("dead+docs+wiki! docs+wiki");
 }
 // Over three days: two lines of one connector stand two hours apart, and no four of them in one day.
 void test_over_days_a_connector_that_comes_and_goes_is_seldom_news() {
@@ -743,22 +839,112 @@ void test_short_sessions_still_find_it_again() {
   r.dev.ms += kTwoHours;
   r.turn("benchtools", {back("benchtools")});
 }
-// D2: in trouble again within the half hour, the one at fault is looked for in that same message, at most three alone, the latest in
-// trouble first; then all go, as at the first time.
+// D2, J2-2: in trouble again within a day, the one at fault is looked for in that same message, the latest in trouble first, at most
+// three alone, and a fourth when it is the last. Then all go, as at the first time; those cleared are tried before the others, so
+// that the next search begins with the others.
 void test_a_second_outage_is_searched_in_the_same_message() {
-  Rig r({"a", "b", "c", "d", "e"});
+  Rig r({"a", "b", "c", "d", "e", "f"});
   r.boot();
   r.p.down = {"d"};
-  r.turn("a+b+c+d+e! -");
+  r.turn("a+b+c+d+e+f! -");
   r.p.down.clear();
-  for (const char* t : {"a", "a+b", "a+b+c", "a+b+c+d", "a+b+c+d+e"}) r.dev.ms += 60000, r.turn(t);
-  r.p.down = {"d"};   // e came back last, then d
-  r.turn("a+b+c+d+e! a+b+c+d! a+b+c+e", {gone("d")});
-  r.turn("a+b+c+e");
-  r.p.down = {"a", "d"};   // a came back first: it is not among the three
-  r.turn("a+b+c+e! a+b+c! a+b+e! a+c+e! -");
-  r.turn("a! -", {gone("a")});
-  r.turn("b");
+  for (const char* t : {"a", "a+b", "a+b+c", "a+b+c+d", "a+b+c+d+e", "a+b+c+d+e+f"}) r.dev.ms += 60000, r.turn(t);
+  r.p.down = {"d"};   // f came back last, then e, then d
+  r.turn("a+b+c+d+e+f! a+b+c+d+e! a+b+c+d+f! a+b+c+e+f", {gone("d")});
+  r.turn("a+b+c+e+f");
+  r.p.down = {"a", "d"};   // a came back first: it is not among the three of five
+  r.turn("a+b+c+e+f! a+b+c+e! a+b+c+f! a+b+e+f! -");
+  for (const char* t : {"c", "c+e", "c+e+f"}) r.dev.ms += 60000, r.turn(t);
+  r.turn("a+c+e+f! c+e+f", {gone("a")});
+  r.dev.ms += 60000;
+  r.turn("b+c+e+f");
+  r.p.down = {"a", "c", "d"};   // of four in use each one, the first one back at last
+  r.turn("b+c+e+f! c+e+f! b+c+e! b+c+f! b+e+f", {gone("c")});
+}
+
+// The fresh reader's random runs in a small form: servers that die and come back, messages from a minute to four hours apart, and
+// in each mode one thing more. Every message is answered (over() holds it), at six refused requests at the most, and no line comes
+// too soon. Then an hour of calm: the healthy ones are in use, the dead one is told, and his last line of each is true.
+struct RandomRun {
+  enum Mode { kPlain, kRestarts, kHisChanges, kOthers, kClockGoes, kClockJumps, kModes };
+  Rig r;
+  const int mode;
+  uint32_t x;
+  std::string what;
+  std::map<std::string, std::vector<uint32_t>> lines;   // when he read one of it
+  std::map<std::string, std::string> last;
+  std::map<std::string, uint32_t> changed;
+  std::vector<std::string> dead;
+
+  RandomRun(const std::vector<std::string>& names, int run)
+      : r(names), mode(run % kModes), x((uint32_t)(run * 16 + (int)names.size()) * 2654435761u),
+        what(std::to_string(names.size()) + " connectors, run " + std::to_string(run) + ", ") {
+    r.boot();
+  }
+  uint32_t draw(size_t of) { return ((x = x * 1664525u + 1013904223u) >> 16) % (uint32_t)of; }
+  void servers() {   // each one's state holds for some messages; every other one only blinks
+    for (size_t i = 0; i < r.p.names.size(); ++i) {
+      const auto at = std::find(dead.begin(), dead.end(), r.p.names[i]);
+      if (at == dead.end() ? draw(6) : draw(i % 2 ? 2 : 6)) continue;
+      if (at == dead.end()) dead.push_back(r.p.names[i]);
+      else dead.erase(at);
+    }
+  }
+  void clockAt(uint32_t add, bool set = true) {
+    r.dev.platform.nowEpoch = [this, add, set] { return set ? kEpoch0 + add + r.dev.ms / 1000u : 0; };
+  }
+  void happens() {
+    nimbus::orch::ConnectorInfo& one = r.list[draw(r.list.size())];
+    if (mode == kClockGoes) return clockAt(0, draw(2));
+    if (draw(4)) return;
+    if (mode == kRestarts) r.restart();
+    if (mode == kHisChanges) one.url += "x", changed[one.name] = r.dev.ms;
+    if (mode == kOthers) one.enabled = !one.enabled;
+    if (mode == kClockJumps) clockAt(draw(6) * 86400);
+  }
+  void message() {
+    const size_t sent = r.dev.sent.size();
+    const Hours h = over(r, 1, 0, [this](int) { return dead; });
+    TEST_ASSERT_TRUE_MESSAGE(h.most <= 6, (what + r.p.log).c_str());
+    for (size_t l = sent + 1; l < r.dev.sent.size(); ++l)
+      for (const std::string& c : r.p.names)
+        if (has(r.dev.sent[l], "\"" + c + "\"")) lines[c].push_back(r.dev.ms), last[c] = r.dev.sent[l];
+  }
+  void calm(const std::vector<std::string>& down) {
+    dead = down;
+    for (auto& c : r.list) c.enabled = true;
+    if (mode >= kClockGoes) clockAt(9 * 86400);
+    for (int i = 0; i < 12; ++i) r.dev.ms += 5 * 60000, message();
+    for (const std::string& c : r.p.names)
+      TEST_ASSERT_EQUAL_MESSAGE(!isDead(c), r.p.carries(r.dev.model.last().body, c), (what + c + ": " + r.p.log).c_str());
+    r.dev.ms += 25 * 3600000;
+    message();   // what was held back for the day's sake
+  }
+  bool isDead(const std::string& c) const { return std::find(dead.begin(), dead.end(), c) != dead.end(); }
+  void judge(const std::string& c) {
+    if (isDead(c) || mode != kOthers)   // (one he switched off himself is forgotten: no "works again")
+      TEST_ASSERT_EQUAL_MESSAGE(isDead(c), has(last[c], "can't be reached"), (what + c + ": " + last[c]).c_str());
+    if (mode >= kClockGoes) return;
+    const std::vector<uint32_t>& at = lines[c];
+    for (size_t i = 1; i < at.size(); ++i)
+      TEST_ASSERT_TRUE_MESSAGE(at[i] - at[i - 1] >= kTwoHours || (changed.count(c) && changed[c] > at[i - 1]), (what + c + ", too soon").c_str());
+    for (size_t i = 3; i < at.size(); ++i) TEST_ASSERT_TRUE_MESSAGE(at[i] - at[i - 3] >= 12 * kTwoHours, (what + c + ", four in a day").c_str());
+  }
+};
+void test_random_runs_end_well() {
+  const std::vector<std::string> six = {"ann", "bob", "cat", "dan", "eve", "fay"};
+  for (const int n : {1, 2, 4, 6})
+    for (int run = 0; run < 2 * RandomRun::kModes; ++run) {
+      RandomRun t({six.begin(), six.begin() + n}, run);
+      for (int i = 0; i < 30; ++i) {
+        t.r.dev.ms += (const uint32_t[]){1, 5, 31, 60, 240}[t.draw(5)] * 60000;
+        t.servers();
+        t.happens();
+        t.message();
+      }
+      t.calm(run / RandomRun::kModes ? std::vector<std::string>{six[(size_t)n / 2]} : std::vector<std::string>{});
+      for (const std::string& c : t.r.p.names) t.judge(c);
+    }
 }
 
 // D7: a card the wire leaves off is never the cause: one no Claude request holds, and Gmail with a sign-in that failed.
@@ -823,12 +1009,15 @@ void run() {
   RUN_TEST(test_a_photo_refused_inside_a_turn_costs_no_connector);
   RUN_TEST(test_photos_in_view_that_are_refused_do_not_keep_a_connector_out);
   RUN_TEST(test_over_three_hours_the_tools_change_seldom);
+  RUN_TEST(test_one_message_an_hour_keeps_the_healthy_ones);
+  RUN_TEST(test_a_restart_before_each_message_brings_the_healthy_ones_back);
   RUN_TEST(test_over_days_a_connector_that_comes_and_goes_is_seldom_news);
   RUN_TEST(test_what_he_heard_last_and_is_so_is_not_said_again);
   RUN_TEST(test_a_server_that_wakes_at_the_first_call_is_used);
   RUN_TEST(test_each_connector_rests_its_own_time);
   RUN_TEST(test_short_sessions_still_find_it_again);
   RUN_TEST(test_a_second_outage_is_searched_in_the_same_message);
+  RUN_TEST(test_random_runs_end_well);
   RUN_TEST(test_a_card_that_is_not_on_the_wire_is_not_blamed);
   RUN_TEST(test_another_providers_connector_is_not_named);
   RUN_TEST(test_a_name_survives_as_it_can);
@@ -844,6 +1033,8 @@ void run() {
   RUN_TEST(test_only_the_owners_chat_reads_of_a_connector);
   RUN_TEST(test_a_refused_key_is_read_in_the_owners_chat_alone);
   RUN_TEST(test_what_the_owner_changes_is_tried_at_the_next_message);
+  RUN_TEST(test_works_again_is_not_lost_behind_his_change);
+  RUN_TEST(test_the_one_he_changed_is_tried_first);
   RUN_TEST(test_a_token_that_renews_itself_is_no_change);
   RUN_TEST(test_openai_the_same_and_the_sandbox_stays);
   RUN_TEST(test_a_status_that_is_no_connectors_asks_nothing_twice);

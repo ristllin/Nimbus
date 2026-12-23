@@ -10,17 +10,22 @@
 //   one, for the first time                      out; tried again at the next message; nobody is told
 //   one, again (its try), or in trouble within   out; it rests kRestMs of its own, then it is tried; the owner is told, once
 //     the last kRestMs
-//   several, none in trouble within kRestMs      all out for this message; from the next one on one a message is tried
-//   several, one in trouble within kRestMs       looked for in this message, one at a time, the latest trouble first, kSingles at
-//                                                the most; then all out, as above
+//   several, none in trouble for a day           all out for this message; from the next one on one a message is tried
+//   several, one in trouble within a day         looked for in this message: left out one at a time, the latest in trouble first,
+//                                                kSingles at the most and one more when it is the last; then all out, as above
 //   again without any                            another cause: they come back, and this turn asks no more (undo)
 //   nobody: a try was answered                   in use again; the owner may be told, when he last heard that it was gone
 //   a restart                                    each one that is out is tried, one a message
 //
+// The one tried is never one known dead while one that is not waits, and of those the longest without a try: a dead one at the head
+// of the list keeps nobody out, however seldom he writes (reviews J2-1, J2-2: he may write once an hour, after every rest). For a
+// day after an outage a refusal with another cause costs that search too: up to six refused requests more, none of them billed.
+// With more than kSingles + 1 in use a search can still end with all of them out.
+//
 // A try is made only at a turn's first request: Claude binds its thinking to the tools it was made under, so a change inside a
 // turn can be refused by itself. A connector that is switched off or removed is forgotten; one whose address or token changed is
-// tried at the next turn, and told again when it is still dead. An OAuth sign-in made anew is not seen here (its token changes
-// by itself): the next try finds it.
+// not known dead any more, so the next turn tries it, and it is told again when it is still dead. An OAuth sign-in made anew is not
+// seen here (its token changes by itself): the next try finds it.
 //
 // What the owner hears is its own thing: one that comes and goes is one piece of news. A line is owed when what he last heard of a
 // connector is not how it is now; the next one of the same connector comes kQuietS after the last at the earliest, and at most
@@ -87,15 +92,27 @@ class ConnectorWatch {
   };
   struct Entry {
     uint32_t id;          // the connector's name and provider
-    uint16_t setUp;       // its address and token (a hash); 0: not looked at yet
+    uint16_t setUp;       // its address and token (a hash)
     uint16_t flags;
     uint32_t atMs;
     uint32_t saidS;       // when he read the last line of it (epoch seconds; 0: none, or the clock was not set)
   };
-  static bool mayTell(const Entry& e, uint32_t nowS);
-  static bool recent(const Entry& e, uint32_t nowMs) { return (e.flags & kSeen) && nowMs - e.atMs < kRestMs; }
+  // (Used once each: defined here, so that the compiler keeps no copy.) A line of it may go out now.
+  static bool mayTell(const Entry& e, uint32_t nowS) {
+    const uint32_t since = nowS - e.saidS;
+    if (nowS && since >= kDayS) return true;   // the first one too
+    if ((e.flags & kLines) == kLines) return false;
+    return !e.saidS || (nowS && (since >= kQuietS || (e.flags & kChanged)));   // (0: said while the clock was not set)
+  }
+  static bool recent(const Entry& e, uint32_t nowMs, uint32_t within) { return (e.flags & kSeen) && nowMs - e.atMs < within; }
+  // 0: in use, or its rest is not over. Else the more, the sooner it is tried: one not known dead before one that is, then the
+  // longest without a try (review J2-1: the first of the list alone kept the others out). After a restart `atMs` is 0, before all.
+  static uint32_t waits(const Entry& e, uint32_t nowMs) {
+    if (!(e.flags & kOut) || (!(e.flags & kDue) && recent(e, nowMs, kRestMs))) return 0;
+    return (e.flags & kFound ? 1 : 1u << 31) | (nowMs - e.atMs) >> 1;
+  }
   void read();
-  void match(const Infos& cs, const nimbus::orch::BearerFn& bearer);
+  Entry* match(const Infos& cs, const nimbus::orch::BearerFn& bearer, const char* head, uint32_t nowMs);
   bool askOne(uint32_t nowMs);
   static void rest(Entry& e, uint32_t nowMs);   // `atMs` is now; not due before kRestMs
   void store();
