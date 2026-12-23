@@ -191,8 +191,9 @@ JobEngine::JobEngine(Deps d, Tuning t)
   pollBackoffMs_ = lookGap();
 }
 
-void JobEngine::deliver(const std::string& chatId, const std::string& text) {
+void JobEngine::deliver(const std::string& chatId, const std::string& text, bool outside) {
   if (accessEnded(chatId)) return hlog::logf("orchestrator: a line for a chat with no access dropped (%.24s)", chatId.c_str());
+  outside_ = outside;
   if (d_.deliver) d_.deliver(chatId, text);
 }
 void JobEngine::deliverAccount(const std::string& chatId, const std::string& ownersWords, bool stopped) {
@@ -764,8 +765,10 @@ std::string JobEngine::ownerText(const FreshScope* scope) const {
   std::string b = "Here are the raw findings; the summary step did not complete.\n";
   const size_t kBudget = 8192;   // same bound as the seed: Telegram splits, the web
                                  // reply slot does not
+  textOutside_ = false;
   for (const auto& f : fresh_) {
     if (scope && !inScope(f, *scope)) continue;
+    textOutside_ |= f.outside;
     // An engine failure line already names its sub ("Job [label] failed: why") -
     // the same line the owner gets when it fails alone - so it needs no title.
     // Decided by the out-of-band flag, never by the text: a sub-agent's own reply
@@ -806,7 +809,7 @@ void JobEngine::deliverOwnerFallback() {
       (void)takeFreshResultsFor(only, nullptr, nullptr, nullptr);
       if (fresh_.size() == before) fresh_.erase(fresh_.begin());   // never loop
     }
-    deliver(chatId, text);
+    deliver(chatId, text, textOutside_);
   }
   fresh_ = std::move(kept);
 }
@@ -1203,7 +1206,10 @@ bool JobEngine::runAdmits(const std::string& chatId, const orch::Spawn& s) {
   if (!capSaid_) {
     capSaid_ = true;
     // The owner's copy pass (E2-COPYA): the bounds (2 waves, 16 sub-agents, 2 hours) stay in the code and the log.
-    deliver(chatId, "The assistant paused \"" + s.name + "\" partway to keep the cost down. Reply \"continue\" to let "
+    // Lane E2-UNA2: on engine 2 no more of the head's name than a job's record holds (deliver's rule).
+    std::string name = s.name;
+    if (d_.reportTurns) name.resize((size_t)nimbus::utf8CapLen(name.c_str(), (int)name.size(), sizeof(orch::JobRecord::name) - 1));
+    deliver(chatId, "The assistant paused \"" + name + "\" partway to keep the cost down. Reply \"continue\" to let "
                     "it finish.");
   }
   return false;
@@ -2190,6 +2196,7 @@ int JobEngine::pump() {
       if (d_.reportTurns || activeCount() > 1 || !pending_.empty()) {   // >1: this job still counts
         parkFailure(rec.tag, jobLabel(rec), rec.chatId, failText);
         if (!ownersChat(rec.chatId)) fresh_.back().hint += notAgain();   // the assistant reads it, never a person
+        else fresh_.back().outside = why != kUnknownError;   // the provider's own reason (lane E2-UNA2)
       } else {
         deliver(rec.chatId, failText);
       }
@@ -2537,6 +2544,7 @@ void JobEngine::parkFailure(const char* tag, const std::string& label, const std
                             const std::string& text) {
   addFreshResult(tag, label.c_str(), std::string("FAILED: ") + text,
                  nimbus::orch::nsForChat(chatId, /*admin=*/false), /*failed=*/true);
+  fresh_.back().outside = false;
   freshChatId_ = chatId;
 }
 

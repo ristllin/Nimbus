@@ -296,7 +296,7 @@ void test_sml2_the_device_writes_one_row_a_message() {
   TEST_ASSERT_TRUE(has(src, "if (plain::fireRowThere(noticeRows(chat), id)) return;"));
   TEST_ASSERT_TRUE(has(src, "String(plain::fireRowTags(id).c_str()));"));
   TEST_ASSERT_TRUE(has(src, "d.recordFire = recordFireRow;"));
-  TEST_ASSERT_TRUE(has(src, "if (queued) recordNotice(String(chatId.c_str()), body, \"\", true);\n"
+  TEST_ASSERT_TRUE(has(src, "if (queued) recordNotice(String(chatId.c_str()), body, \"\", !g_jobs || g_jobs->deliversOutside());\n"
                             "    else memory::captureMessage(chatId.c_str(), \"tool\""));
   // A sink with no binding (bareSink) has the one recorder of bareOwnerSink, with the note's mark.
   const size_t bare = src.find("plain::OwnerSink bareSink("), end = src.find("\n}\n", bare);

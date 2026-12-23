@@ -1165,7 +1165,10 @@ its own transcript, `routine-<id>` (a chat key holds `[a-z0-9_-]` only, so not `
   went, less a sentence that quotes the service's own words (lane E2-FIX610: the fact is set where
   the words are put in, and the line without them is built beside it: `DeliverInput::statusKept`,
   `MessageGate::kept`), so a failure is the device's own words and the person's next message ("use
-  OpenAI instead") is not read as after outside content. A failed write's receipt that quotes a result
+  OpenAI instead") is not read as after outside content. Nor is a line of the job engine: a start that was
+  refused, a stop, a job that was lost (lane E2-UNA2). It says of each line whose words it holds
+  (`JobEngine::deliversOutside`), and only a sub-agent's findings or a provider's own reason in a failure are
+  fenced. A failed write's receipt that quotes a result
   from outside stays fenced (`statusOutside`, from the result's own mark: only when its bulk file
   took nothing, else the receipt holds its stub). A notice raised on another task is copied into fixed PSRAM slots
   under a spinlock (`StagedNotices`) and sent and recorded on tg_poll. The progress line is never

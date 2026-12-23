@@ -118,7 +118,8 @@ class JobEngine {
     // log breadcrumbs, tests, and the future web trace tab.
     Hooks hooks;
 
-    // Owner delivery (device: Telegram reply queue + full-queue logging).
+    // Owner delivery (device: Telegram reply queue + full-queue logging). JobEngine::deliversOutside() says, during the call,
+    // whether the text holds words from outside the device.
     std::function<void(const std::string& chatId, const std::string& text)> deliver;
     // Attention-event sink (device: attn::Router via g_sinks.event). Nullable.
     std::function<void(const nimbus::attn::Event&)> event;
@@ -428,6 +429,7 @@ class JobEngine {
     std::string tag, model, text, hint, ringTag;
     std::string provenance;    // " [tools: n, web: m]" / " [no tools ran]" ("" = engine line)
     bool failed = false;   // an engine failure line, not a sub-agent's finding
+    bool outside = true;   // lane E2-UNA2: words from outside the device in it; false: a failure in the device's own words
     bool unverified = false;   // its connector never ran (CUM-536), or a live task ran no tool
     bool web = false;          // the sub ran a web search or fetch (provider record)
     std::string chatId;    // the chat that started it ("" = the device's own)
@@ -494,7 +496,11 @@ class JobEngine {
   // Deliver an owner-facing results text through the job engine's own delivery
   // sink. The synthesis turn's failure path uses it so its raw fallback lands
   // exactly like the stuck-synthesis one (same seam, same device handling).
-  void deliverResults(const std::string& chatId, const std::string& text) { deliver(chatId, text); }
+  void deliverResults(const std::string& chatId, const std::string& text) { deliver(chatId, text, /*outside=*/true); }
+  // Lane E2-UNA2 (list item 83): asked by the host inside Deps::deliver. True: the text holds a sub-agent's words, or a
+  // provider's own reason, so in the conversation it stands in the outside-content fence. False: the device's own words, which
+  // taint nothing, so the person's next order runs (plain/notices.h).
+  bool deliversOutside() const { return outside_; }
   // `failed` marks the engine's OWN failure lines (provenance out of band: a
   // sub-agent reply that merely starts with "FAILED: " is still a finding).
   // `unverified` marks a result whose task asked for a connector that never ran
@@ -696,7 +702,11 @@ class JobEngine {
   mutable std::vector<uint32_t> timedOutAt_;
   void expireTimeouts() const;
   void noteDispatchTimeout();
-  void deliver(const std::string& chatId, const std::string& text);
+  // `outside`: see deliversOutside(). Without it the text is the device's own words alone, with the names a job's record holds
+  // (at most 23 characters: a longer one from the head is cut, JobRecord::name).
+  void deliver(const std::string& chatId, const std::string& text, bool outside = false);
+  bool outside_ = false;
+  mutable bool textOutside_ = false;   // the last ownerText holds words from outside (FreshResult::outside)
   // E2-FIX610: a line that names a key, a credit or a limit, or a step of the owner's: his chat's only (Deps::ownerChat;
   // spend_guard.h has the others'). `stopped`: of a helper that ran, else of one that did not start.
   void deliverAccount(const std::string& chatId, const std::string& ownersWords, bool stopped = false);

@@ -153,7 +153,15 @@ FENCED_SITES = (
     (("src", "agent", "prefs_subsystem.cpp"), r"notice::toOwner\([^;]*/\*outside=\*/true\)"),
     (("src", "agent", "tools_plain_skills.cpp"), r"notice::toOwner\([^;]*/\*outside=\*/true\)"),
     (("src", "main.cpp"), r"routine alert quotes[^;]*?agent::notice::toOwner\([^;]*/\*outside=\*/true\)"),
-    (("src", "agent", "orchestrator_plain.cpp"), r"recordNotice\(String\(chatId\.c_str\(\)\), body, \"\", true\)"),
+    # Lane E2-UNA2: the job engine says whose words its line holds; no answer counts as outside. A result is outside words
+    # unless the device wrote it, one of them marks the whole text, and the raw findings go out with that mark.
+    (
+        ("src", "agent", "orchestrator_plain.cpp"),
+        r"recordNotice\(String\(chatId\.c_str\(\)\), body, \"\", !g_jobs \|\| g_jobs->deliversOutside\(\)\)",
+    ),
+    (("lib", "harness", "include", "nimbus", "harness", "jobs.h"), r"bool outside = true;"),
+    (("lib", "harness", "src", "jobs.cpp"), r"textOutside_ \|= f\.outside;"),
+    (("lib", "harness", "src", "jobs.cpp"), r"deliver\(chatId, text, textOutside_\);"),
     (("src", "agent", "telegram.cpp"), r"Couldn't send \"\) \+ base[^;]*/\*outside=\*/true\)"),
     # E2-FIX610: not fenced but left out: the gate's line is kept without the service's own words (MessageGate::kept).
     (("src", "agent", "orchestrator_plain.cpp"), r"sayInstead\(chatId, gate\.line\.c_str\(\), gate\.kept\.c_str\(\)\)"),

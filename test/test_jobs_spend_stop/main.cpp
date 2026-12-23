@@ -281,6 +281,7 @@ static void test_a_kept_job_on_an_unreachable_provider_is_held_then_counted() {
   TEST_ASSERT_EQUAL(1, (int)r.usage.size());       // never twice
   TEST_ASSERT_EQUAL(before + 1, r.delivered.size());
   TEST_ASSERT_TRUE(r.delivered.back().second.find("stopped responding, so its result won't arrive") != std::string::npos);
+  TEST_ASSERT_FALSE_MESSAGE(r.eng->deliversOutside(), "the device's own words (lane E2-UNA2)");
   TEST_ASSERT_FALSE(r.eng->hasFreshResults());
 }
 

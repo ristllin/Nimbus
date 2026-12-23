@@ -3291,10 +3291,11 @@ JobEngine::Deps buildJobDeps() {
     bool queued = false;
     // notice-route: device line: recorded below (recordNotice), once the reply queue took it
     if (!deliver(String(chatId.c_str()), body, /*system=*/true, &queued)) return;   // screened out: never captured
-    // E2-NTC1: in the person's conversation, fenced (a job's line may carry a sub-agent's words); tg_poll (the job
-    // pump runs in orchTick, the poll task's tick). E2-SML2: that notice's row is the history's one copy (the page
-    // draws every message row, so a second one showed the line twice); a line the queue refused keeps the job's row.
-    if (queued) recordNotice(String(chatId.c_str()), body, "", true);
+    // E2-NTC1: in the person's conversation, fenced when a sub-agent's words are in it (lane E2-UNA2: the device's own lines
+    // are not, so the next order of the person's runs); tg_poll (the job pump runs in orchTick, the poll task's tick).
+    // E2-SML2: that notice's row is the history's one copy (the page draws every message row, so a second one showed the
+    // line twice); a line the queue refused keeps the job's row.
+    if (queued) recordNotice(String(chatId.c_str()), body, "", !g_jobs || g_jobs->deliversOutside());
     else memory::captureMessage(chatId.c_str(), "tool", nimbus::orch::MsgKind::Message, body, "", agent::kJobDeliveryTag);
   };
   // G40: engine 1's ring, panel and sound wiring (orchestrator_e1.cpp buildJobDeps): each job's state as an

@@ -8,7 +8,9 @@
 // it. The note is "[device sent <message stamp>] <the exact words>"; words from outside the device (a site, a file name,
 // text a model wrote) sit inside the outside-content fence, so they never carry the device's authority (plain/rails.h
 // itemOutside). A provider's own reason is not kept at all (E2-FIX610: deliver.h DeliverInput::statusKept, head_gate.h
-// MessageGate::kept), so a failure line is the device's own words and taints nothing. The progress line is never recorded (deliver.h: it has no store).
+// MessageGate::kept), so a failure line is the device's own words and taints nothing. The job engine says of each of its lines
+// whose words it holds (JobEngine::deliversOutside, lane E2-UNA2): a sub-agent's findings and a provider's own reason are
+// outside, a start refused, a stop or a job lost is not. The progress line is never recorded (deliver.h: it has no store).
 //
 // The row is what makes the note durable: a chat whose engine is not resident (another chat holds the one binding, a
 // restart came first, the chat never booted) gets its notes at its next turn by replaying its notice rows newer than the
