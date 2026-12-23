@@ -66,7 +66,8 @@ inline std::string agentChat(bool inTurn, const std::string& turnChat, bool inFi
 std::string agentReportNote(const JobEngine::FreshResult& f);
 
 // Runs one report turn in `chatId` with `note`. Busy: the turn did not start (nothing was stored)
-// and the report is put back. NotFound: it ran and said nothing, so the report goes out as it is (plain::reportTurnEnd has both).
+// and the report is put back. NotFound: it ran and said nothing, so the report goes out as it is (plain::reportTurnEnd has both),
+// but not that of a helper a routine started, which may stay silent.
 // Any other status: the turn ran.
 using ReportTurnFn = std::function<Status(const std::string& chatId, const std::string& note)>;
 

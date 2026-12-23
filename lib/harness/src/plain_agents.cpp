@@ -247,6 +247,10 @@ static std::vector<JobEngine::FreshResult> heldOf(const JobEngine& jobs, std::ve
   return kept;
 }
 
+// Lane E2-UNA2 (list item 81): a report turn that said nothing sends its results as they are, but not those of a helper that a
+// routine started: "tell me only when something changed" is a normal order, and its silence is the answer.
+static bool goesOutRaw(const Status& ranAs, const JobEngine::FreshResult& f) { return ranAs.err == Err::NotFound && !f.routine; }
+
 Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTurnFn& turn, int& ran) {
   ran = 0;
   if (!turn) return Status::fail(Err::InvalidArgument, "plain::deliverReports");
@@ -265,12 +269,12 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
     const Status st = turn(chats[c], joinedNotes(taken, chatId, chats[c]));
     jobs.setSpawnOrigin(JobEngine::SpawnOrigin{});
     const bool busy = st.err == Err::Busy;
-    std::vector<JobEngine::FreshResult> rest;   // put back: this chat's and the next ones'; or this chat's, which it said nothing of
+    std::vector<JobEngine::FreshResult> rest;   // put back: this chat's and the next ones'; or this chat's, to go out as they are
     for (const JobEngine::FreshResult& f : taken) {
       const auto at = std::find(chats.begin(), chats.end(), reportChat(f, chatId)) - chats.begin();
       if (at < (long)c || (at > (long)c && !busy)) continue;
       if (!busy) jobs.markReported(f.tag), ++ran;
-      if (busy || st.err == Err::NotFound) rest.push_back(f);
+      if (busy || goesOutRaw(st, f)) rest.push_back(f);
     }
     if (busy) {
       jobs.restoreFresh(std::move(rest));

@@ -1613,6 +1613,41 @@ static void test_a_report_turn_that_says_nothing_sends_the_findings() {
     TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()), words);
   }
 }
+// The other side: a routine's helper whose report turn says nothing stays silent, as in v6.3.0 ("tell me only when something
+// changed"), after a restart too. Beside it a helper a person started: his findings go out, and they alone.
+static void routineStarts(Device& dev, const char* args) {
+  dev.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, false, true, dev.jobs->beginRun()});   // fireEntry, grants on
+  dev.inFire = true;
+  ArduinoJson::JsonDocument a;
+  deserializeJson(a, args);
+  const orch::ToolResult r = dev.reg.dispatch("agent_start", a.as<ArduinoJson::JsonObjectConst>(), orch::principalForRole(kChat, orch::Role::Admin));
+  dev.inFire = false;
+  dev.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{});
+  TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
+}
+static void test_a_routines_helper_may_stay_silent() {
+  for (const bool person : {false, true}) {
+    Kept kept;
+    answersOf(kept, 0, 0);
+    {
+      Device dev(kept);
+      TEST_ASSERT_TRUE(dev.boot().ok());
+      routineStarts(dev, R"({"name":"watch","task":"has the page changed?"})");
+      if (person) TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+      dev.model.push(sp::say(""));
+      dev.pumps(40, 5000);
+      TEST_ASSERT_EQUAL(1, dev.reportTurns);
+      TEST_ASSERT_EQUAL(person ? 2 : 1, dev.reportsRun);
+      TEST_ASSERT_EQUAL(0, (int)dev.sent.size());
+      TEST_ASSERT_EQUAL(person, (int)dev.delivered.size());
+      if (person) TEST_ASSERT_TRUE_MESSAGE(has(dev.delivered[0], "The answer of 2.") && !has(dev.delivered[0], "The answer of 1."), dev.delivered[0].c_str());
+    }
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    after.pumps(20, 5000);
+    TEST_ASSERT_EQUAL(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()));
+  }
+}
 // Only the silent turn's results are sent so; a turn that answered sends nothing beside its words.
 static void test_only_the_silent_report_is_sent_as_it_is() {
   Kept kept;
@@ -2549,6 +2584,7 @@ int main(int, char**) {
   RUN_TEST(test_a_report_the_limit_stopped_goes_out_as_it_is);
   RUN_TEST(test_a_report_told_before_the_limit_stopped_its_turn_stays_told);
   RUN_TEST(test_a_report_turn_that_says_nothing_sends_the_findings);
+  RUN_TEST(test_a_routines_helper_may_stay_silent);
   RUN_TEST(test_only_the_silent_report_is_sent_as_it_is);
   RUN_TEST(test_the_devices_own_job_lines_do_not_stop_the_next_order);
   RUN_TEST(test_a_line_holds_no_more_of_the_heads_name_than_a_record);

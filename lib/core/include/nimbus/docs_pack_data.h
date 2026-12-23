@@ -2642,7 +2642,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    start, with its closing lines (those of a reply over 16 KB are not in its file); a report turn the restart cut before
    its answer was stored runs once more. One that a limit of yours stopped before any reply has told
    nobody: its results go out as they are after a minute, or are told once the limit is raised. One that
-   ended without a word, for whatever cause, sends its results as they are at once (`plain::reportTurnEnd`). Mid-run the chat stays quiet: results accumulate until every
+   ended without a word, for whatever cause, sends its results as they are at once (`plain::reportTurnEnd`), but not
+   those of a helper that a routine started: a routine may stay silent. Mid-run the chat stays quiet: results accumulate until every
    spawned sub-agent has finished (the batch **drains**).
 2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
    block and a `[SYSTEM]` preamble - no user message. It runs under the same
@@ -2670,10 +2671,10 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    such as "my calendar"; talk about calendars in general does not count). A
    catalog name that is an ordinary English word (Linear, Notion, Slack) counts
    only inside a phrase ("Linear issues", "post it in slack", "put it in my
-   notion", "Linear connector"), so "explain linear regression" is not a Linear
-   request; a lowercase "in slack", "on slack" or "to slack" ends the ask ("tend)NIMBUSDOC"},
+   notion", "Linear connector"), so "explain linear regression" is not a Linear)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-2", "Results - how output reaches you (2/4)",
-   R"NIMBUSDOC(   to slack in August" and "slack periods" are the word) and "from slack" counts
+   R"NIMBUSDOC(   request; a lowercase "in slack", "on slack" or "to slack" ends the ask ("tend
+   to slack in August" and "slack periods" are the word) and "from slack" counts
    at the end of the ask or before the next step, a time or a topic ("summarize
    the messages from slack about the outage", "from slack since Monday" count;
    "from slack to taut" and "from slack demand" do not), never after the words
@@ -2715,10 +2716,10 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    tool on that turn hears that memory writes are refused this turn, through
    that field too, and why, instead of the usual "call memory_write now". Refusing (rather than tagging) keeps the
    guess out of memory in that turn; a later turn can store it only when asked,
-   and the marker stays on every copy it would read. Known limits: the match is
-   lexical (a task that never names the connector is not marked, and the sub)NIMBUSDOC"},
+   and the marker stays on every copy it would read. Known limits: the match is)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-3", "Results - how output reaches you (3/4)",
-   R"NIMBUSDOC(   system prompt's no-invention rule is the backstop), and adapters that cannot
+   R"NIMBUSDOC(   lexical (a task that never names the connector is not marked, and the sub
+   system prompt's no-invention rule is the backstop), and adapters that cannot
    see tool runs leave the fields zero, so their results are delivered as
    before.)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-4", "Results - how output reaches you (4/4)",
