@@ -779,10 +779,12 @@ static void antTake(AntRun& r, JsonObjectConst ev, ResultEnvelope& env) {
   if (!strcmp(type, "agent.message")) {
     JsonObject m = r.doc["data"].add<JsonObject>();
     m["type"] = "agent.message";
+    JsonArray blocks = m["content"].to<JsonArray>();
     for (JsonObjectConst c : ev["content"].as<JsonArrayConst>()) {
-      JsonObject block = m["content"].add<JsonObject>();
-      block["type"] = c["type"];
-      block["text"] = c["text"];
+      if (strcmp(c["type"] | "", "text") != 0) continue;
+      JsonObject block = blocks.add<JsonObject>();
+      block["type"] = "text";
+      block["text"] = c["text"].as<const char*>();
     }
   } else if (!strcmp(type, "session.status_idle")) {
     applyIdle(ev["stop_reason"]["type"] | "", r.done, r.errored, env);
@@ -805,9 +807,9 @@ static FabricErr antNewestMessages(const ProviderDeps& pd, const std::string& ev
   if (r.doc.overflowed()) r.doc.clear();
   const JsonArrayConst newest = page["data"].as<JsonArrayConst>();
   for (size_t i = newest.size(); i-- > 0;) {
-    const JsonVariantConst text = newest[i]["content"][0]["text"];
+    const char* text = newest[i]["content"][0]["text"] | "";
     bool have = false;
-    for (JsonObjectConst m : r.messages()) have = have || m["content"][0]["text"] == text;
+    for (JsonObjectConst m : r.messages()) have = have || !strcmp(m["content"][0]["text"] | "", text);
     if (!have) antTake(r, newest[i].as<JsonObjectConst>(), env);
   }
   r.tail += "\n[note: this run was too long to read whole - some of its earlier messages are missing here]";
