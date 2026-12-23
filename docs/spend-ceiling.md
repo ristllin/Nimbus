@@ -72,7 +72,7 @@ Everything that calls a paid model or service counts toward the ceiling:
 
 Where the provider reports the usage of a call, that usage is counted at the model's
 price. Where it reports none, the device estimates on the high side, so the count
-never reads lower than the bill:
+does not normally read lower than the bill:
 
 | Call | Estimate when the provider reports no usage |
 |---|---|
@@ -83,8 +83,13 @@ never reads lower than the bill:
 | Generated images | the largest size at the requested quality: 0.016 (low), 0.063 (medium), 0.25 USD (high or other models) |
 | A web search a helper runs on its provider | 0.03 USD each |
 | An OpenAI helper's code interpreter | 0.03 USD a run |
-| A request that was sent and got no answer (it timed out, or the answer was cut): replies, helpers, photo descriptions, the download scan, memory, moderation and web searches | one token per two characters sent (a photo counts 16,000 tokens), on the provider and model it named: the provider may well have run it. A reply or helper request also counts the answer a model could have written while it waited, 200 tokens a second up to the request's own limit, and a helper start (an OpenAI background run, a Mistral run) at least 50,000 input tokens. Generated images count their per-image price, voice its usual price, a web search one call |
+| A reply, a routine's run or a conversation summary (new engine) whose request was sent and got no whole answer | what the conversation's last answer shows: what the provider then kept in its cache at the cache price while that cache lives (with Anthropic 5 minutes, or the hour you chose), everything else at the full or cache-write price, one token per two characters for what is new, 3,000 for a new photo. With no earlier answer on that model since the device started: one token per two characters of the whole request. On Claude and on the OpenAI models whose cache the device marks, the next such requests of that conversation then count as reading the cache the first one wrote; on other providers each counts whole until one is answered. Each also counts an answer of 740 tokens, or as long as the last one; a longer answer that never arrived costs more than this |
+| A reply (new engine) from a service that reports no usage | one token per 3.5 characters, for what was sent and for the answer |
+| Any other request that was sent and got no answer (it timed out, or the answer was cut): replies on the earlier engine, helpers, photo descriptions, the download scan, memory, moderation and web searches | one token per two characters sent (a photo counts 16,000 tokens), on the provider and model it named: the provider may well have run it. A reply or helper request also counts the answer a model could have written while it waited, 200 tokens a second up to the request's own limit, and a helper start (an OpenAI background run, a Mistral run) at least 50,000 input tokens. Generated images count their per-image price, voice its usual price, a web search one call |
 | A helper whose stop is not confirmed 15 minutes after it was asked, or that cannot be followed at all | 50,000 input tokens at its model's price, at once (what its provider reports later counts only above that) |
+
+Not counted: a request that never went out or that the provider refused, and a reply's requests that a restart or a power cut
+ends (a turn is counted when it is over).
 
 Replies, helpers, photo descriptions, the check and web searches also show on the **Usage** page under their provider. The
 rest of this list (the web searches helpers run included) counts toward the ceiling only.

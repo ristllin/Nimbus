@@ -786,9 +786,20 @@ durability around it and nothing that reads, edits or appends to the model's tex
     reaches the next turn's cap and the spend-rate breaker's cap without a restart. Compaction
     runs on the idle step, outside every turn, so the per-turn cap cannot see it: its requests
     count in the spend-rate breaker's hour (unattended spend) and in the monthly ceiling. A head with no rates is not priced: the spend guard measures nothing
-    there (the e item's USD stays 0). An answer that reports no usage at all still counts toward
-    size and spend: a floor of the request's bytes over 3.5 at the input rate, with the event
-    `usage:missing`.
+    there (the e item's USD stays 0). An answer that reports no usage at all still counts, toward
+    size and spend and in what the turn files (lane E2-UNA1): both ways at 3.5 bytes a token, with the event
+    `usage:missing`. So does a request that went out and got no whole answer (no response, headers or body cut;
+    `orch::sentWithoutAnswer`, a 2xx that does not parse): the exchange (`countIfLost`, plain_exchange.cpp) adds an
+    estimate for each to its usage, which every reader takes from there: the guards, `pendingSpend`, the filed turn, a
+    compaction's count. The estimate goes by `LastRequest`, what the conversation's last answered request was billed
+    for (RAM, beside the chat's state): its cached part as cache reads inside `cacheLifeS`, the rest and what is new at
+    the write or input price, 740 tokens of output or the last answer's. Without one (a restart, another model, a body
+    more than an eighth smaller) the body's size decides. A counted request is itself the last one from then on where it marks
+    its cache or the last answer showed one, so what it brought (a photo: 3,000 tokens) is new once and the next one reads it
+    (a summary's request marks none: each counts whole). The heads a round moves to have a record of their own
+    (`ChatState::lastRequest[1]`): a backup's answer leaves the own head's figures as they are. An estimate never sets `maxRequestIn`, so it is not the size a compaction starts on. A turn
+    that a restart cuts files nothing. Inside a hosted chat turn the ceiling counts the answered requests, and the lost
+    ones when the turn is over.
   - Between turns, per chat (`orch::ChatBreaker`, lib/core `spend_guard.h`): a turn no person started
     (a wake-up, an owner's reminder, a sub-agent's report) does not start once such turns and the
     chat's compaction cost more than `spendRateCapMicro` in the rolling hour, or 20 of them started

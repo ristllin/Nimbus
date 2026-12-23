@@ -3469,6 +3469,24 @@ void test_the_form_refused_or_ignored_and_storage_failures() {
 }
 
 
+// Lane E2-UNA1: a summarizer request that went out and got no answer counts too, each try once; one that never left does not.
+void test_a_summarizer_request_with_no_answer_is_counted() {
+  for (const bool sent : {true, false}) {
+    Chat c;
+    oneSliceDays(c);
+    c.model.respondWith([&](const sp::Recorded&, size_t) { return sp::transportCut(2000, sent ? "no response" : "connect failed"); });
+    (void)c.step();
+    TEST_ASSERT_TRUE(c.model.requests().size() >= 1);
+    TEST_ASSERT_EQUAL(sent ? 1 : 0, (int)c.spent.size());
+    if (!sent) continue;
+    TEST_ASSERT_EQUAL(c.model.requests().size(), (size_t)c.spent[0].second.responses);
+    // Each at its whole size: a summary's request marks no cache, so none of them reads what another one wrote.
+    TEST_ASSERT_TRUE(c.model.last().body.find("cache_control") == std::string::npos);
+    TEST_ASSERT_TRUE(c.spent[0].second.promptTokens >= c.model.requests().size() * c.model.last().body.size() / 2);
+    TEST_ASSERT_EQUAL_UINT32(0, c.spent[0].second.cacheReadTokens);
+  }
+}
+
 // Every paid summarizer request is counted (lane E2-CMP, found by E2-CACHE): each ask hands its billed tokens
 // (input, output, cache read and write, the 1-hour part) to CompactDeps::spent, the path the binding files a turn's
 // spend through; an answer not taken was paid too and is counted; a request that never left is not.
@@ -3508,7 +3526,7 @@ void test_every_summarizer_request_is_counted() {
   TEST_ASSERT_EQUAL(1, (int)d.spent.size());
   TEST_ASSERT_EQUAL(1000u, d.spent[0].second.promptTokens);
   TEST_ASSERT_EQUAL(2, (int)d.spent[0].second.responses);
-  // A transport that never answered bills nothing.
+  // A request that never went out bills nothing.
   Chat e;
   oneSliceDays(e);
   e.answer([] { return sp::transportCut(45000); });
@@ -3598,5 +3616,6 @@ int main(int, char**) {
   RUN_TEST(test_the_form_refused_or_ignored_and_storage_failures);
   RUN_TEST(test_a_model_that_refuses_the_form_is_asked_in_lines_from_then_on);
   RUN_TEST(test_every_summarizer_request_is_counted);
+  RUN_TEST(test_a_summarizer_request_with_no_answer_is_counted);
   return UNITY_END();
 }

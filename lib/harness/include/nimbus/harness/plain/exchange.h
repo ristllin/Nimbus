@@ -155,6 +155,19 @@ struct ExchangeDeps {
   nimbus::orch::caps::RefusedFields* refused = nullptr;
 };
 
+// Lane E2-UNA1: a conversation's last request, as its provider billed it (a lost one: as it is counted). The caller keeps it
+// beside the conversation (RAM) and the exchange writes it; the next one that goes out and gets no whole answer goes by it.
+struct LastRequest {
+  uint32_t head = 0;        // a hash of provider and model (0: none yet)
+  uint32_t textBytes = 0;   // its body, the photos left out
+  uint32_t photos = 0;      // photos sent as bytes
+  uint32_t whole = 0;       // its prompt in tokens, the cached ones too
+  uint32_t cached = 0;      // of them read from the cache or written to it: what the next one reads
+  uint32_t output = 0;
+  uint32_t atMs = 0;
+  bool writes = false;      // what is not cached yet is billed as a cache write
+};
+
 struct ExchangeRequest {
   const WireCodec* wire = nullptr;
   const RenderInput* render = nullptr;   // turn and head are required; maxTokens is the exchange's
@@ -169,10 +182,14 @@ struct ExchangeRequest {
   uint32_t retryCeiling = 0;   // E2-R4b: the cut retry's ceiling under capCeiling (the summarizer's second rung); 0 = capCeiling
   bool summary = false;        // E2-REP5: the summarizer's request: its cap table and time fit are RoundKind::Fold's
   bool once = false;           // E2-PARK1: one request, never sent again (the park's re-check)
+  LastRequest* last = nullptr;   // E2-UNA1: this conversation's; null: a lost request counts by its size alone
 };
 
 struct ExchangeResult {
-  ParsedStep step;             // the answer; usage is the sum of every answered request
+  ParsedStep step;             // the answer; usage is the sum of every answered request. E2-UNA1: with an estimate for
+                               // each that was sent and got no whole answer, or whose answer names no usage (maxRequestIn
+                               // is an answered request's alone)
+  bool usageMissing = false;   // E2-UNA1: an answer named no usage
   ExchangeErr err = ExchangeErr::None;
   int httpStatus = 0;          // the last answer's status (0: no answer, or nothing sent)
   uint8_t retries = 0;         // requests sent beyond the first

@@ -61,6 +61,8 @@ struct PlainEngine::ChatState {
   std::unique_ptr<LastTurn> last;      // the last closed turn, for the turn inspector (lane E2-P-SURF)
   bool booted = false;
   bool afterRestart = true;            // the first turn after boot opens cold
+  LastRequest lastRequest[2];             // E2-UNA1: what the conversation's last request was billed for: at its own head, and at
+                                          // one a round moved to (a backup's answer says nothing of the own head's cache)
   bool idsRestored = false;               // E2-PHO1: head.json's kept photo ids are back in the table (once a boot)
   uint64_t copiesThru = UINT64_MAX;       // E2-FIX610: HeadState::thru when the photos it took lost their copies (endLeftCopies)
   providers::imageparts::WantedCopies want;   // E2-PHO3: the last turn's photos whose copies are made after its reply
@@ -1468,6 +1470,7 @@ class TurnRun {
     req.deadlineMs = std::min<uint32_t>(used < wall ? wall - used : 1, kExchangeMaxMs);
     req.bodyCap = t_.bodyCap;
     req.climb = [this](const ClimbAsk& ask) { return climb(ask); };
+    req.last = &c_.lastRequest[t_.switches != 0];
     if (r.photo) {   // a photo's file id the provider no longer holds: forgotten, sent once more without it
       req.refusedRef = [this](int st, const std::string&) { return lostIds(st); };
       req.fileIds = &t_.plan.fileIds;
@@ -2049,18 +2052,14 @@ class TurnRun {
     t_.end.cacheWrite1hTokens += std::min(u.cacheWrite1hTokens, u.cacheWriteTokens);
     keepServed(t_.end.servedModel, u.servedModel);   // E2-P-SURF: the usage rows name it
     // The guards' inputs: size counts every prompt token (cached ones too); spend prices them. An
-    // answer that reports no usage at all still counts: a floor from the request's bytes (about 3.5 B
-    // a token, kDefaultRequestTokens' rule) at the input rate, named by an event (ruling 79 item 1).
+    // answer that reports no usage at all still counts: by its bytes (about 3.5 B a token,
+    // kDefaultRequestTokens' rule; the exchange's noUsage, E2-UNA1), named by an event (ruling 79 item 1).
     RequestTokens rt{u.promptTokens, u.completionTokens, u.cacheReadTokens, u.cacheWriteTokens, u.cacheWrite1hTokens};
     const bool answered = ex.requests && (ex.err == ExchangeErr::None || ex.err == ExchangeErr::Cut);
     // Compaction's hot trigger reads the last answered request's whole prompt, never the turn's sum
-    // (ruling 91 T4-ADV-01): maxRequestIn is input plus cache in every provider's meaning; a wire
-    // that reports no whole prompt leaves its input count.
-    if (answered && (u.maxRequestIn || u.promptTokens)) t_.end.lastPromptTokens = u.maxRequestIn ? u.maxRequestIn : u.promptTokens;
-    if (answered && !rt.prompt && !rt.output && !rt.cacheRead && !rt.cacheWrite) {
-      rt.prompt = (uint32_t)std::min<uint64_t>((uint64_t)ex.requestBytes * 2 / 7, UINT32_MAX);
-      event("usage:missing");
-    }
+    // (ruling 91 T4-ADV-01): maxRequestIn is input plus cache in every provider's meaning, and never an estimate.
+    if (answered && u.maxRequestIn) t_.end.lastPromptTokens = u.maxRequestIn;
+    if (ex.usageMissing) event("usage:missing");
     const uint64_t size = (uint64_t)t_.sizeTokens + rt.prompt + rt.cacheRead + rt.cacheWrite;
     t_.sizeTokens = (uint32_t)std::min<uint64_t>(size, UINT32_MAX);
     t_.end.microUsd = (uint32_t)std::min<uint64_t>((uint64_t)t_.end.microUsd + requestMicroUsd(t_.setup.cost, rt), UINT32_MAX);

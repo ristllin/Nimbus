@@ -1,0 +1,17 @@
+{
+  "lane": "E2-UNA1",
+  "allowance_bytes": 0,
+  "envs": {
+    "esp32s3": 896,
+    "esp32s3-cyd": 896,
+    "esp32s3-cyd-e2": 896,
+    "esp32s3-e2": 896,
+    "test": 896,
+    "test-cyd": 896,
+    "test-e2": 896,
+    "test-cyd-e2": 896,
+    "esp32s3-cyd-e1": 32
+  },
+  "static_dram_bytes": 0,
+  "why": "Lane E2-UNA1: on engine 2 a request that was sent and got no whole answer, and an answer that names no usage, count (the exchange's countLost, noUsage and the conversation's LastRequest). Same-tree code bytes (check_image_size.measure) against 3d1eadfaa: esp32s3-cyd-e2 +781 B; the other engine-2 images take the same code. The docs pack grows by about 0.5 KB, counted apart. No static RAM; 64 B beside each chat's state. Engine 1: no code of its own changed."
+}
