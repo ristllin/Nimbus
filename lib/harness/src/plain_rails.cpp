@@ -219,12 +219,14 @@ DispatchTaint::DispatchTaint(bool tainted, const tx::TxArena* shown, const std::
 }
 DispatchTaint::~DispatchTaint() { s_dispatch = prev_; }
 
-Status railFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, RailVerdict& out, size_t* row) {
+namespace {
+// railFor, with the call's arguments left in `doc` (read only in a tainted turn).
+Status verdictFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, ArduinoJson::JsonDocument& doc,
+                  RailVerdict& out, size_t* row) {
   out = Verdict::Allow;
   if (row) *row = kRowCount;
   if (!turnTainted(turn)) return Status::success();
   out = Verdict::Refuse;   // fail closed from here on
-  ArduinoJson::JsonDocument doc;
   if (!parseArgs(call.argsJson, doc)) return Status::success();
   const ArduinoJson::JsonObjectConst a = doc.as<ArduinoJson::JsonObjectConst>();
   Use use = orch::toolUseFor(call.name, a);
@@ -237,17 +239,22 @@ Status railFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, R
   }
   return Status::success();
 }
+}  // namespace
+
+Status railFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, RailVerdict& out, size_t* row) {
+  ArduinoJson::JsonDocument doc;
+  return verdictFor(turn, call, declaredEffect, doc, out, row);
+}
 
 namespace {
 
-// Lane E2-CCH2: the access rules refuse `call` in this turn, as its own dispatch would; `why` gets their words.
-bool closedHere(const RailsDeps& deps, const TurnCtx& turn, const ToolCall& call, std::string& why) {
+// Lane E2-CCH2: the access rules refuse the call in this turn, as its own dispatch would; `why` gets their words.
+bool closedHere(const RailsDeps& deps, const TurnCtx& turn, const std::string& name, const ArduinoJson::JsonDocument& args,
+                std::string& why) {
   if (!deps.registry || !turn.who) return false;
-  ArduinoJson::JsonDocument args;
-  (void)parseArgs(call.argsJson, args);   // railFor read them
-  const auto access = deps.registry->accessFor(call.name, args.as<ArduinoJson::JsonObjectConst>(), *turn.who);
+  auto access = deps.registry->accessFor(name, args.as<ArduinoJson::JsonObjectConst>(), *turn.who);
   if (access.kind == orch::ToolRegistry::Verdict::Allow) return false;
-  if (!access.reason.empty()) why = access.reason;
+  if (!access.reason.empty()) why.swap(access.reason);
   return true;
 }
 
@@ -258,13 +265,14 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   if (!dc.turn || !dc.call) return d;   // the engine always passes both: anything else is refused
   const ToolCall& call = dc.target ? *dc.target : *dc.call;
   RailVerdict v = Verdict::Refuse;
-  if (!railFor(*dc.turn, call, dc.effect, v).ok()) return d;
+  ArduinoJson::JsonDocument args;
+  if (!verdictFor(*dc.turn, call, dc.effect, args, v, nullptr).ok()) return d;
   if (v == Verdict::Allow) return DispatchDecision{};
   if (v == Verdict::Refuse) {
     if (deps.noted) deps.noted(*dc.turn, call, false);
     return d;
   }
-  if (closedHere(deps, *dc.turn, call, d.text)) return d;
+  if (closedHere(deps, *dc.turn, call.name, args, d.text)) return d;
   d.text = texts::tool_results::kRailNoPending;
   if (!deps.pending || !deps.pending(*dc.turn, call).ok()) {
     if (deps.noted) deps.noted(*dc.turn, call, false);
