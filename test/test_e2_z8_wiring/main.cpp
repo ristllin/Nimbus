@@ -384,7 +384,8 @@ void test_g58_g59_the_profile_and_live_settings_reach_the_binding() {
 void test_g74_clear_writes_the_boundary_row() {
   const std::string src = readFile(kSeam);
   const size_t gen = src.find("if (!advanceGeneration(chatId)) {");
-  const size_t row = src.find("String(kClearRowTags));");
+  const size_t row = src.find("(void)clearRow(chatId.c_str());");
+  TEST_ASSERT_TRUE_MESSAGE(has(src, "String(kClearRowTags)).length() > 0;"), "clearRow writes the row");
   TEST_ASSERT_TRUE(has(src, (std::string("kClearRowText = \"") + agent::kClearBoundaryText + "\";").c_str()));
   TEST_ASSERT_TRUE(has(src, (std::string("kClearRowTags = \"") + agent::kClearBoundaryTag + ",e2\";").c_str()));
   TEST_ASSERT_TRUE(gen != std::string::npos);
@@ -541,7 +542,11 @@ void test_z15_a_card_held_from_boot_runs_on_flash_and_is_carried_back() {
                                          "bool flashThisBoot() { return noCardAtBoot() || cardHeldFromBoot(); }",
                                          "sch::routineTier(cardUsable(), flashThisBoot(),"});
   pins(kSeam, {"bool routineGrantsNow() { return loops::routineGrants() && !txdev::cardHeldFromBoot(); }",
-               "carryFlashOnce();       // E2-Z15 item 12", "plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders, migratedev::importDue);",
+               "carryFlashOnce();       // E2-Z15 item 12", "plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders, ask);",
+               // E2-SML3: a /clear made without the card: its row, before any chat boots; a chat with its number alone too
+               "const plain::CarryAsk ask{migratedev::importDue, migratedev::earlierRows, clearRow};",
+               "if (folders.empty() && !notesCarried && plain::numberedChats(txdev::flashTxFiles()).empty()) return",
+               "(void)clearRow(chatId.c_str());",
                "if (!r.kept) memory::clearCardHold();", "d.importHeld = importHeld;",
                "if (!told && live == liveSeen && txdev::cardHeldFromBoot()) return void(told = true);"});
   pins("src/agent/memory_subsystem.cpp", {"if (nimbus::card::heldUntilRestart()) return nimbus::SdNotice::HeldAtBootE2;",

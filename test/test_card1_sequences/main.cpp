@@ -64,6 +64,7 @@ class Card : public tx::CardOps {
   bool refuseMarker = false;    // the migration marker's save is refused (P3, sequence B)
   int markerWrites = 0;          // marker writes seen
   int markerWritesLeft = -1;     // marker writes allowed before a cut (-1: no cut)
+  int removesLeft = -1;          // removals before one is refused, as all after it (-1: none is)
   int writesLeft = -1;           // writes allowed before the card stops taking them (-1: no limit)
   bool present() override { return !down; }
   bool mayWrite() override { return true; }
@@ -111,7 +112,11 @@ class Card : public tx::CardOps {
     files.erase(a);
     return true;
   }
-  bool remove(const std::string& p) override { return files.erase(p) > 0; }
+  bool remove(const std::string& p) override {
+    if (removesLeft == 0) return false;
+    if (removesLeft > 0) --removesLeft;
+    return files.erase(p) > 0;
+  }
   bool listFiles(const std::string& dir, std::vector<std::string>& names) override {
     const std::string pre = dir + "/";
     for (const auto& kv : files)
@@ -234,12 +239,12 @@ struct Device {
   // The device's fill (migrate_device.cpp) over the host fakes.
   bool fill(tx::MigrateDeps& m) {
     OldEngine& src = onFlash ? flashOld : old;   // E2-CARD1: the flash tier's own (empty) store on a card-less start
-    rows.reset(new tx::EpisodicRowSource(m.chatKey, [&src](const orch::MsgQuery& q, orch::EpiQueryInfo& info) {
+    rows.reset(new tx::EpisodicRowSource(m.chatId, [&src](const orch::MsgQuery& q, orch::EpiQueryInfo& info) {
       return src.store.query(q, &info);
     }));
     orch::FoldStore folds;
     folds.begin(&src.fold);
-    m.fold = tx::oldFoldOf(folds.get(m.chatKey));
+    if (!m.cleared) m.fold = tx::oldFoldOf(folds.get(m.chatKey));   // E2-SML3, as migrate_device.cpp
     m.rows = rows.get();
     bool mirrored = false;
     (void)tx::dropMirroredPointer(*rows, m.fold, mirrored);
@@ -277,9 +282,10 @@ struct Device {
     binding.reset(new plain::ChatBinding(c, d));
     return binding->boot();
   }
-  plain::Status say(const std::string& text) {
+  plain::Status say(const std::string& text, uint64_t row = 0) {   // `row`: the message's day row (0: none)
     plain::ChatMessage m;
     m.text = text;
+    m.m = row;
     m.ch = "web";
     out = plain::TurnOutcome{};
     return binding->turn(m, out);
@@ -435,6 +441,22 @@ plain::CarryImportDue dueOn(Device& dev) {
   };
 }
 
+// The host's answers and its /clear row, as carryFlashOnce gives them (`due`: the carry's question; unset: the card's rows).
+plain::CarryAsk askOn(Device& dev, const plain::CarryImportDue& due = nullptr) {
+  return plain::CarryAsk{due ? due : dueOn(dev),
+                         [&dev](const std::string& chat) {
+                           orch::MsgQuery q;
+                           q.sessionId = chat;
+                           q.limit = tx::kEarlierLook;
+                           return tx::holdsEarlierRows(dev.old.store.query(q), tx::kEarlierLook);
+                         },
+                         [&dev](const std::string& chat) {
+                           dev.old.row("system", orch::MsgKind::Message, "Conversation cleared.", (uint32_t)(kEpoch0 / 3600),
+                                       "ev:clear,e2", chat.c_str());
+                           return true;
+                         }};
+}
+
 size_t g_refNote = 0;   // the earlier-engine note a start with the card leaves in the first conversation
 
 struct Run {
@@ -509,7 +531,7 @@ struct Run {
       if (has(kv.first, "migrated.json")) flashMarkers.insert(kv.second);
     if (s.carryFails && s.carryWrites < 0) dev.card.down = true;
     if (s.carryFails && s.carryWrites >= 0) dev.card.writesLeft = s.carryWrites;
-    const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, folders, due ? due : dueOn(dev));
+    const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, folders, askOn(dev, due));
     dev.card.down = false;
     dev.card.writesLeft = -1;
     if (!r.kept) record = false;
@@ -778,7 +800,7 @@ static void test_card1_one_carry_decides_per_chat() {
   card.dirs.insert("/mem");
   card.dirs.insert(tx::kTxRoot);
   const plain::CarryReport r = plain::carryConversations(
-      fl, cd, foldersOf(flash), [](const std::string& chat) { return chat == "1001"; });
+      fl, cd, foldersOf(flash), plain::CarryAsk{[](const std::string& chat) { return chat == "1001"; }});
   TEST_ASSERT_EQUAL(2, (int)r.conversations);
   uint32_t g = 0;
   TEST_ASSERT_TRUE(plain::readGeneration(cd, "1001", g) == plain::GenRead::Absent);   // number 0 kept for the import
@@ -840,6 +862,8 @@ static void test_card1_a_cursor_above_every_closed_conversation_is_refused() {
   TEST_ASSERT_TRUE(searchCall(dev.files, kChat, R"({"query":"zebra","before":"c2:"})").isError);
 }
 
+#include "steps_tests.h"   // lane E2-SML3: every short sequence of steps, with the day rows
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_card1_reference_import_leaves_its_note);
@@ -850,5 +874,6 @@ int main(int, char**) {
   RUN_TEST(test_card1_one_carry_decides_per_chat);
   RUN_TEST(test_card1_a_chat_v600_left_on_c1_keeps_it_current);
   RUN_TEST(test_card1_a_cursor_above_every_closed_conversation_is_refused);
+  steps::run();
   return UNITY_END();
 }

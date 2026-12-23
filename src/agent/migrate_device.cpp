@@ -232,14 +232,33 @@ bool historyReady(const std::string& chatKey, bool quiet) {
   return reentry;
 }
 
-bool importDue(const std::string& chatKey) {
+namespace {
+// The chat's newest rows on the card's store, `limit` at most; false: there is no such store (`cannotTell` when its index is
+// still being built).
+bool newestOnCard(const std::string& chatKey, int limit, std::vector<nimbus::orch::EpisodicMessage>& out, bool& cannotTell) {
   if (!memory::haveSd()) return false;
-  if (!memory::episodicIndexComplete()) return true;
+  cannotTell = !memory::episodicIndexComplete();
+  if (cannotTell) return true;
   nimbus::orch::MsgQuery q;
   q.sessionId = chatKey;
-  q.limit = 1;
+  q.limit = limit;
   memory::Lock lk;
-  return !memory::episodic().query(q).empty();
+  out = memory::episodic().query(q);
+  return true;
+}
+}  // namespace
+
+bool importDue(const std::string& chatKey) {
+  std::vector<nimbus::orch::EpisodicMessage> rows;
+  bool cannotTell = false;
+  return newestOnCard(chatKey, 1, rows, cannotTell) && (cannotTell || !rows.empty());
+}
+
+bool earlierRows(const std::string& chatKey) {
+  std::vector<nimbus::orch::EpisodicMessage> rows;
+  bool cannotTell = false;
+  return newestOnCard(chatKey, (int)tx::kEarlierLook, rows, cannotTell) &&
+         (cannotTell || tx::holdsEarlierRows(rows, tx::kEarlierLook));
 }
 
 uint32_t lastQueries() { return s_rows ? s_rows->queries() : 0; }

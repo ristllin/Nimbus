@@ -42,6 +42,9 @@ bool historyReady(const std::string& chatKey, bool quiet = false);
 // card's earlier-engine store hold rows of this chat? An index still being built cannot tell: then yes (number 0 is
 // kept for an import that may find nothing; no conversation is lost, the flash one is closed and found by search).
 bool importDue(const std::string& chatKey);
+// Lane E2-SML3: does it hold rows the earlier engine wrote for this chat (tx::holdsEarlierRows)? An index still being built
+// cannot tell: then yes.
+bool earlierRows(const std::string& chatKey);
 
 #ifdef NIMBUS_TEST
 // Test builds (the TXASIDE console verb): /mem/tx/<chat> renamed to /mem/tx-aside/<chat>-<epoch>,

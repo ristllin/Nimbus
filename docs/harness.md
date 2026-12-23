@@ -1828,7 +1828,11 @@ the chat's FoldStore record (`OldFold`: the summary and its two pointers).
   starts at the newest message the conversation's own log mirrors. A marker that is there and does not read
   waits for the next start; one that is lost brings in nothing the log already holds. A conversation the
   internal flash carries to the card goes on without its marker: that store numbers its rows for itself,
-  so a number counts only where the card's row is of the message's hour. `search` says
+  so a number counts only where the card's row is of the message's hour. A /clear made without the card is
+  carried out on it at the next start with it (`plain/flash_carry.h`, before any chat boots): where nothing was
+  said in the card's current conversation, the chat gets the device's `/clear` row in the card's history and a
+  fresh number, and what was said after that /clear goes on; a conversation of the card's own that holds
+  anything stays the current one. `search` says
   "before /clear" of the rows up to that one. Rows stored by
   v6.1.0 or before have no `e2h`: those since the last start are imported once more under the old
   line at the first start after the update, and the lines already in a conversation stay in it until a

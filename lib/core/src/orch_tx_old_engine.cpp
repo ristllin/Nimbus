@@ -83,6 +83,12 @@ DayRow dayRowOf(const EpisodicMessage& m) {
   return r;
 }
 
+bool holdsEarlierRows(const std::vector<EpisodicMessage>& newest, size_t asked) {
+  if (newest.size() >= asked) return true;
+  return std::any_of(newest.begin(), newest.end(),
+                     [](const EpisodicMessage& m) { return !hasTag(m.tags, kStoredTag) && !hasTag(m.tags, kHeldTag); });
+}
+
 std::string engine2RowTags(const std::string& role, const std::string& tags) {
   const bool person = role == "user";
   if ((!person && role != "assistant") || hasTag(tags, kStoredTag) || hasTag(tags, kHeldTag)) return tags;

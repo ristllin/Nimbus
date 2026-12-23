@@ -1759,7 +1759,7 @@ bool startWithCard(Device& dev, const std::string& said) {
       q.limit = 1;
       return !dev.old.store.query(q).empty();
     };
-    const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, flashFolders(dev.flash), due);
+    const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, flashFolders(dev.flash), plain::CarryAsk{due});
     TEST_ASSERT_EQUAL(0, (int)r.kept);
     dev.held = false;
   }
