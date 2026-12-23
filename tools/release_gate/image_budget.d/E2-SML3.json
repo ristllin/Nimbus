@@ -1,0 +1,12 @@
+{
+  "lane": "E2-SML3",
+  "allowance_bytes": 0,
+  "envs": {
+    "esp32s3-e1": 256,
+    "esp32s3-cyd-e1": 256,
+    "esp32s3-cyd-35-e1": 256,
+    "esp32s3-cyd-40-e1": 256
+  },
+  "static_dram_bytes": 16,
+  "why": "Lane E2-SML3 (22 Dec 2026). Measured in one checkout against 30ed524c7: esp32s3-cyd-e2 6,092,528 B to 6,069,456 B, -23,072 B: the five items +3,152 B (items 44 and 38 +464 B before they were trimmed, 39 and 26 about +1,200 B, 36 about +700 B, 32 about +1,000 B) and one stored item's constructor out of line -26,224 B. esp32s3-cyd-e1 +160 B (its docs pack and one more branch in the archive's queue). Static DRAM +8 B (what the running tool call was shown)."
+}
