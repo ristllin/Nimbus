@@ -29,7 +29,6 @@ using intents::BootAction;
 namespace {
 
 // The e item causes and the event of a boot-closed turn (machine slugs, frozen once stored).
-constexpr char kCauseClosed[] = "resume:closed";
 constexpr char kCauseSent[] = "resume:sent-stored";
 constexpr char kCauseNotice[] = "resume:notice";
 

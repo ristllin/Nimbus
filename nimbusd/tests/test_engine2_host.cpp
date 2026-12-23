@@ -28,6 +28,7 @@
 //   (m) the safety rails: after web_search a note change goes to the pending shelf, not the notes;
 //   (n) /clear asks, then starts a new conversation; the earlier transcript stays;
 //   (o) a turn a restart cut after a tool ran is resumed once at the next start (the tool not run again);
+//   (o2) an agent report turn a restart cut runs once more, and not a third time (lane E2-EVP2);
 //   (p) a long Telegram turn gets the typing keep-alive and the one progress line.
 // Lane E2-SRCH4:
 //   (q) search reads the earlier engine's owner rows the import left behind (the final run of v6.0.0: 1,800 rows over
@@ -727,6 +728,50 @@ void caseResume(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-EVP2 (T4 of the review of 23 Dec): the boot closes a report turn a restart cut, and nobody was told. It runs once more;
+// cut again, it counts as told.
+void caseReportCut(ndtest::Ctx& c) {
+  std::printf("  (o2) an agent's report turn cut by a restart runs once more\n");
+  const std::string dir = ndtest::scratchDir("e2reportcut");
+  const std::string note = "[agent report] tea-shops id=job0007\nThree shops sell oolong.";
+  for (int cuts = 0; cuts < 3; ++cuts) {
+    std::unique_ptr<Host> h(new Host(dir));
+    h->model.push(sp::say("Three shops sell it."));
+    h->model.cutAt = cuts == 2 ? 99 : 0;   // the first two hosts are cut in the request
+    c.eq(h->start(), "", "the host starts");
+    bool cut = false, ok = false;
+    try {
+      ok = h->host->reportTurn("12345", note).ok();
+    } catch (const Cut&) {
+      cut = true;
+    }
+    c.ok(cut == (cuts < 2), cuts < 2 ? "the restart cuts the report turn" : "the third time no turn runs");
+    if (!cut) c.ok(ok && h->model.requests().empty() && h->sent.empty(), "...it counts as told: no request, nothing sent");
+    (void)h->host.release();   // the restart: no destructor runs at a cut
+    (void)h.release();
+  }
+  const std::string once = ndtest::scratchDir("e2reportonce");
+  std::unique_ptr<Host> h(new Host(once));
+  h->model.push(sp::say("Three shops sell it."));
+  h->model.cutAt = 0;
+  c.eq(h->start(), "", "the host starts");
+  try {
+    (void)h->host->reportTurn("12345", note);
+  } catch (const Cut&) {
+  }
+  (void)h->host.release();
+  (void)h.release();
+  Host again(once);
+  again.model.push(sp::say("Three shops sell it."));
+  c.eq(again.start(), "", "the next start boots");
+  c.ok(again.model.requests().empty() && again.sent.empty(), "the boot itself says nothing");
+  c.ok(again.host->reportTurn("12345", note).ok() && again.model.requests().size() == 1, "the report turn runs once more");
+  c.ok(again.sent.size() == 1 && again.sent[0].text == "Three shops sell it.", "the owner is told once");
+  c.ok(again.host->reportTurn("12345", note).ok() && again.model.requests().size() == 1, "...and it is told then");
+  ndtest::rmTree(dir);
+  ndtest::rmTree(once);
+}
+
 void caseProgress(ndtest::Ctx& c) {
   std::printf("  (p) typing and the progress line on a long Telegram turn\n");
   setenv("NIMBUSD_TEST_CLOCK", "1", 1);
@@ -778,6 +823,7 @@ int main() {
   caseRails(c);
   caseClear(c);
   caseResume(c);
+  caseReportCut(c);
   caseProgress(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

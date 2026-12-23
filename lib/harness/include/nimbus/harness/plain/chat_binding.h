@@ -1047,24 +1047,43 @@ class ChatBinding {
     return true;
   }
 
-  // Does the conversation in RAM hold the agent note of job `tag` already? A report turn whose answer
-  // was stored before a restart, and whose job was not yet marked reported, is not run a second time
-  // (the boot's resume sent its stored answer).
+  // Was the report of job `tag` told already? Its agent note is in the conversation in RAM, and the note's own turn came to an
+  // end of its own: a final answer or a delivery (the boot's resume sends a stored answer), or a stop it told of itself. A report
+  // turn whose answer was stored before a restart, and whose job was not yet marked reported, is not run a second time. One a
+  // restart cut before that told nobody (lane E2-EVP2: the boot only closes it): it runs again, once. A note that is there
+  // twice counts as told, so a report turn that brings the device down is not tried for ever.
   bool holdsReport(const std::string& tag) const {
     return !tag.empty() && noteInRam(nimbus::orch::tx::NoteClass::Agent, 0, &tag) != 0;
   }
-  // The newest device note of class `cls` in RAM: a notice of row `row`, or an agent note of job `tag`. 0: none;
-  // 1: stored on the card; -1: held in RAM (the card refused it). One decoding loop for both (image bytes).
+  // The newest device note of class `cls` in RAM: a notice of row `row`, or a told agent note of job `tag` (holdsReport). 0:
+  // none; 1: stored on the card; -1: held in RAM (the card refused it). One decoding loop for both (image bytes).
   int noteInRam(nimbus::orch::tx::NoteClass cls, uint64_t row, const std::string* tag) const {
     namespace tx = nimbus::orch::tx;
     tx::ArenaEntry e;
     tx::Item it;
+    uint32_t ended = 0;   // the newest turn behind this place that came to an end of its own
+    bool cut = false;     // a note of `tag` stood in a turn that did not
     for (size_t i = arena_ ? arena_->count() : 0; i-- > 0;) {
-      if (!arena_->header(i, e).ok() || e.kind != tx::ItemKind::DeviceNote || !arena_->get(i, it).ok() || it.note != cls)
+      if (!arena_->header(i, e).ok() || !(e.kind == tx::ItemKind::DeviceNote || (tag && mayEndTurn(e.kind))) || !arena_->get(i, it).ok())
         continue;
-      if (tag ? reportTagOf(it.x) == *tag : it.m == row) return (e.flags & tx::kItemNotStored) ? -1 : 1;
+      if (endsTurn(it)) ended = e.turn;
+      if (e.kind != tx::ItemKind::DeviceNote || !noteIs(it, cls, row, tag)) continue;
+      if (!tag || cut || e.turn == ended) return (e.flags & tx::kItemNotStored) ? -1 : 1;
+      cut = true;
     }
     return 0;
+  }
+  static bool noteIs(const nimbus::orch::tx::Item& it, nimbus::orch::tx::NoteClass cls, uint64_t row, const std::string* tag) {
+    return it.note == cls && (tag ? reportTagOf(it.x) == *tag : it.m == row);
+  }
+  static bool mayEndTurn(nimbus::orch::tx::ItemKind k) {
+    using K = nimbus::orch::tx::ItemKind;
+    return k == K::Assistant || k == K::Delivery || k == K::TurnEnd;
+  }
+  // The turn came to an end of its own with this item; the boot's closing of a cut one is none.
+  static bool endsTurn(const nimbus::orch::tx::Item& it) {
+    using K = nimbus::orch::tx::ItemKind;
+    return it.fin || it.kind == K::Delivery || (it.kind == K::TurnEnd && it.end.cause != kCauseClosed);
   }
 
   // Lane E2-FIX13: does the conversation in RAM hold this message as a person's item already (its

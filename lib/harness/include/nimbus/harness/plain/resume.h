@@ -56,6 +56,8 @@ namespace agent {
 namespace plain {
 
 inline constexpr uint8_t kMaxAutoResumes = 1;
+// The e item cause of a cut turn the boot only closes: nobody read its answer (a machine slug, frozen once stored).
+inline constexpr char kCauseClosed[] = "resume:closed";
 
 // What the seam did at boot (ResumeDeps::done).
 struct ResumeReport {

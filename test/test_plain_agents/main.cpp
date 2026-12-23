@@ -73,7 +73,9 @@ class Card : public tx::CardOps {
   bool exists(const std::string& p) override { return files.count(p) || dirs.count(p); }
   bool isDir(const std::string& p) override { return dirs.count(p) > 0; }
   bool mkdir(const std::string& p) override { return dirs.insert(p).second; }
+  std::function<void(const std::string&)> beforeAppend;   // E2-EVP2: a restart before a line is stored (it throws)
   size_t append(const std::string& p, const char* d, size_t n) override {
+    if (beforeAppend) beforeAppend(std::string(d, n));
     files[p].append(d, n);
     return n;
   }
@@ -265,6 +267,8 @@ struct Device {
   std::vector<std::string> reportChats;   // whose report turns ran
   bool messageWaits = false;   // a local turn is queued or a Telegram page held (main.cpp ownerMessageWaiting)
   std::function<bool()> waitsBy;   // the device's own rule (nimbus::net::messageWaits), when a test asks it
+  bool cutAtSend = false, limitReached = false;
+  std::function<std::string(const std::string&)> paidHeld;   // the owner's monthly limit inside a turn (ChatBindingDeps::paidHeld)
   bool busyReports = false;   // E2-Z53: the report turn answers Busy (a paused or held head)
 
   plain::Status boot() {
@@ -282,7 +286,9 @@ struct Device {
     d.transport = &model;
     d.files = &files;
     d.registry = &reg;
+    d.paidHeld = paidHeld;
     d.sendPart = [this](const std::string& chat, const std::string& part) {
+      if (cutAtSend) throw ReportCut{};   // E2-EVP2: a restart before the stored answer goes out
       sent.push_back(chat + "|" + part);
       return true;
     };
@@ -1034,6 +1040,131 @@ static void test_a_restart_after_a_report_turn_does_not_report_it_twice() {
   TEST_ASSERT_EQUAL(0, (int)again.model.requests().size());
 }
 
+// ---- lane E2-EVP2 (the review's T4): a restart while a report turn runs -------------------------
+// Two agents end and their joined report turn runs until a restart cuts it (`prepare` says where): one boot of the device.
+static void reportTurnCut(Kept& kept, bool start, const std::function<void(Device&)>& prepare) {
+  Device dev(kept);
+  dev.paidHeld = [&dev](const std::string&) { return dev.limitReached ? std::string("The monthly limit is reached.") : std::string(); };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  if (start)
+    for (const char* a : {R"({"name":"sum","task":"add it up"})", R"({"name":"tax","task":"look it up"})"}) TEST_ASSERT_TRUE(dev.call("agent_start", a).success);
+  prepare(dev);
+  bool cut = false;
+  try {
+    dev.pumps(6, 5000);
+  } catch (const ReportCut&) {
+    cut = true;
+  }
+  TEST_ASSERT_TRUE(cut);
+}
+static void inRequest(Device& dev) {
+  dev.model.push(sp::say("It is 42."));
+  dev.model.expectEach([](const sp::Recorded&, std::string&) -> bool { throw ReportCut{}; });
+}
+
+// Red before: the power went while the report's request was out, the boot closed that turn, the note was in the conversation, and
+// both results were marked as reported. Nobody was told. Now the turn runs once more, with both results; the person hears of them
+// once. Cut a second time it counts as told: a report turn that brings the device down is not tried for ever.
+static void test_a_report_turn_cut_in_its_request_runs_once_more() {
+  for (const int cuts : {1, 2}) {
+    Kept kept;
+    kept.adapter.pollScript = {agent::JobState::Done};
+    kept.adapter.doneReply = "The answer is 42.";
+    for (int i = 0; i < cuts; ++i) reportTurnCut(kept, i == 0, inRequest);
+    const std::string what = std::to_string(cuts) + " cuts";
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    after.model.push(sp::say("It is 42."));
+    after.pumps(20, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(cuts == 1, (int)after.model.requests().size(), what.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(cuts == 1, (int)after.sent.size(), what.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)after.delivered.size(), what.c_str());   // nothing raw
+    TEST_ASSERT_EQUAL_MESSAGE(2, after.reportsRun, what.c_str());              // both are marked
+    for (const char* tag : {"[agent report] sum id=job0000", "[agent report] tax id=job0001"}) {
+      TEST_ASSERT_EQUAL_MESSAGE(2, (int)count(transcript(kept.card), tag), what.c_str());
+      if (cuts == 1) TEST_ASSERT_TRUE_MESSAGE(has(after.model.last().body, tag), tag);
+    }
+    Device again(kept);   // and that was all
+    TEST_ASSERT_TRUE(again.boot().ok());
+    again.pumps(6, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(0, again.reportsRun + (int)again.model.requests().size() + (int)again.sent.size() + (int)again.delivered.size(),
+                              what.c_str());
+  }
+}
+
+// The answer was stored, and the restart came before it went out: the boot sends it, once; no second paid request.
+static void test_a_report_answer_stored_before_a_restart_goes_out_once() {
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Done};
+  kept.adapter.doneReply = "The answer is 42.";
+  reportTurnCut(kept, true, [](Device& dev) {
+    dev.model.push(sp::say("It is 42."));
+    dev.cutAtSend = true;
+  });
+  Device after(kept);
+  TEST_ASSERT_TRUE(after.boot().ok());
+  after.pumps(20, 5000);
+  TEST_ASSERT_EQUAL(0, (int)after.model.requests().size());
+  TEST_ASSERT_EQUAL(1, (int)after.sent.size());
+  TEST_ASSERT_TRUE(has(after.sent[0], "It is 42."));
+  TEST_ASSERT_EQUAL(0, (int)after.delivered.size());
+  TEST_ASSERT_EQUAL(2, after.reportsRun);
+}
+
+// The answer went out, or was tried twice, and the restart came before the turn's end was stored: it is told, nothing runs again.
+static void test_a_report_answer_that_went_out_is_told() {
+  for (const bool sent : {true, false}) {
+    Kept kept;
+    kept.adapter.pollScript = {agent::JobState::Done};
+    kept.adapter.doneReply = "The answer is 42.";
+    reportTurnCut(kept, true, [&](Device& dev) {
+      dev.model.push(sp::say("It is 42."));
+      dev.cutAtSend = !sent;
+      if (sent) kept.card.beforeAppend = [](const std::string& line) { if (has(line, "\"k\":\"e\"")) throw ReportCut{}; };
+    });
+    kept.card.beforeAppend = nullptr;
+    if (!sent) {   // the boot's own try is cut too
+      Device dev(kept);
+      dev.cutAtSend = true;
+      bool cut = false;
+      try {
+        (void)dev.boot();
+      } catch (const ReportCut&) {
+        cut = true;
+      }
+      TEST_ASSERT_TRUE(cut);
+    }
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    after.pumps(20, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()), sent ? "sent" : "tried");
+    TEST_ASSERT_EQUAL_MESSAGE(2, after.reportsRun, sent ? "sent" : "tried");
+  }
+}
+
+// A report turn that stopped by itself (the provider's error, the owner's monthly limit after its first round) and told so is
+// told, as before: a restart before its results are marked starts no other one.
+static void test_a_report_turn_that_stopped_by_itself_is_not_run_again() {
+  for (const bool limit : {false, true}) {
+    Kept kept;
+    kept.adapter.pollScript = {agent::JobState::Done};
+    kept.adapter.doneReply = "The answer is 42.";
+    reportTurnCut(kept, true, [&](Device& dev) {
+      dev.limitReached = limit;
+      if (limit) dev.model.push(sp::call("agent_list"));
+      for (int i = 0; i < 12; ++i) dev.model.push(sp::httpError(400, R"({"type":"error","error":{"type":"invalid_request_error","message":"no"}})"));
+      dev.cutAfterReport = true;
+    });
+    TEST_ASSERT_TRUE_MESSAGE(has(transcript(kept.card), limit ? "\"paused\"" : "\"provider"), transcript(kept.card).c_str());
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    after.pumps(20, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)after.model.requests().size(), limit ? "limit" : "provider");
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)after.delivered.size(), limit ? "limit" : "provider");
+    TEST_ASSERT_EQUAL_MESSAGE(2, after.reportsRun, limit ? "limit" : "provider");
+  }
+}
+
 // E2-Z7 (review of wave 1, money): engine 2 was stored but its start was refused and engine 1 runs
 // (NimbusdRig::refuseEngine2 drops the job engine's report mode before the pump): a finished job is
 // synthesized once, and a restart parks it no second time (no paid synthesis, no report sent again).
@@ -1776,6 +1907,10 @@ int main(int, char**) {
   RUN_TEST(test_a_failed_job_is_a_report_turn);
   RUN_TEST(test_a_queued_job_stops);
   RUN_TEST(test_a_restart_after_a_report_turn_does_not_report_it_twice);
+  RUN_TEST(test_a_report_turn_cut_in_its_request_runs_once_more);
+  RUN_TEST(test_a_report_answer_stored_before_a_restart_goes_out_once);
+  RUN_TEST(test_a_report_answer_that_went_out_is_told);
+  RUN_TEST(test_a_report_turn_that_stopped_by_itself_is_not_run_again);
   RUN_TEST(test_a_job_under_the_engine_1_fall_back_is_synthesized_once);
   RUN_TEST(test_a_failed_job_waiting_at_restart_is_reported_as_failed);
   RUN_TEST(test_two_finished_jobs_are_one_report_turn);

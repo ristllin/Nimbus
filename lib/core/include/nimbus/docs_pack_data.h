@@ -2627,7 +2627,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    that earlier messages were left out and that the saved file has them. The saved file
    has it in order, up to 256 KB; of a longer one the earliest messages give way, and
    its first line and the result's last ones say how much. After a restart a waiting result is read from its
-   start, with its closing lines (those of a reply over 16 KB are not in its file). Mid-run the chat stays quiet: results accumulate until every
+   start, with its closing lines (those of a reply over 16 KB are not in its file); a report turn the restart cut before
+   its answer was stored runs once more. Mid-run the chat stays quiet: results accumulate until every
    spawned sub-agent has finished (the batch **drains**).
 2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
    block and a `[SYSTEM]` preamble - no user message. It runs under the same
@@ -2660,10 +2661,10 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    to slack in August" and "slack periods" are the word) and "from slack" counts
    at the end of the ask or before the next step, a time or a topic ("summarize
    the messages from slack about the outage", "from slack since Monday" count;
-   "from slack to taut" and "from slack demand" do not), never after the words
-   that make it the verb or the idiom ("teams tend)NIMBUSDOC"},
+   "from slack to taut" and "from slack demand" do not), never after the words)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-2", "Results - how output reaches you (2/3)",
-   R"NIMBUSDOC(   to slack.", "we ran low on slack."), while Slack Connect, a Slack canvas,
+   R"NIMBUSDOC(   that make it the verb or the idiom ("teams tend
+   to slack.", "we ran low on slack."), while Slack Connect, a Slack canvas,
    huddle or workflow name it in any case; "my notion" and "my linear" count
    after "in", "into" or "to" at the end of the ask, Linear's prepositional
    phrases need the capital ("In Linear, list my bugs"), and none is part of a
