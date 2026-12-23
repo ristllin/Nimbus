@@ -3429,12 +3429,16 @@ void pollTask(void*) {
                                                    : "auth recovered - token accepted again");
       noteDrainResult(n, yielded, retryAfterS);
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
       // Free the single arena before ANY non-poll TLS this cycle: active-job polling, a
       // queued reply, or an injected message. A held page keeps it open otherwise.
+      // The new engine needs none of it: whatever this task dials closes the link first (beforeTlsDial, TgLink::say),
+      // and a link nothing dials past stays open, also while an agent runs (lane E2-INT630).
       if (g_pollScOpen && (g_activeJobs > 0 ||
                            (g_replyQ   && uxQueueMessagesWaiting(g_replyQ)   > 0) ||
                            (g_inboundQ && uxQueueMessagesWaiting(g_inboundQ) > 0)))
         closePollSocket();
+#endif
     }
 
     // The stored offset follows the RAM cursor (a newly acked page now; while a write

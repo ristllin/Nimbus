@@ -421,6 +421,18 @@ static void test_the_poll_beside_agents_is_bound_to_their_next_look() {
   TEST_ASSERT_TRUE(readCode("src/agent/orchestrator_e1.cpp").find("AGENT_LOOK_GAP_MS") == std::string::npos);
 }
 
+// Lane E2-INT630 (I1): the new engine's loop leaves the link open after a poll, also while an agent runs; what this task dials
+// closes it. Only the earlier engine closes it ahead of its other dials.
+static void test_the_link_is_closed_after_a_poll_on_the_earlier_engine_alone() {
+  const std::string poll = bodyOf(code(), "void pollTask(void*) {");
+  const size_t close = poll.find("if (g_pollScOpen && (g_activeJobs > 0 ||");
+  TEST_ASSERT_TRUE(close != std::string::npos);
+  const size_t guard = poll.rfind("#if", close);
+  TEST_ASSERT_EQUAL_STRING("#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1", poll.substr(guard, poll.find('\n', guard) - guard).c_str());
+  TEST_ASSERT_TRUE(poll.find("#endif", guard) > close);
+  TEST_ASSERT_TRUE(code().find("if (&c != &g_pollSc && onTurnTask()) closePollSocket();") != std::string::npos);
+}
+
 // A hold stores nothing: the stored offset is never written while a page is held (it
 // acked nothing either), and the held page re-polls at the settle pace.
 static void test_a_hold_writes_no_settings() {
@@ -689,6 +701,7 @@ int main(int, char**) {
   RUN_TEST(test_a_hold_writes_no_settings);
   RUN_TEST(test_a_change_of_access_counts_at_once);
   RUN_TEST(test_the_poll_beside_agents_is_bound_to_their_next_look);
+  RUN_TEST(test_the_link_is_closed_after_a_poll_on_the_earlier_engine_alone);
   RUN_TEST(test_nothing_is_sent_after_a_wait_without_asking_for_the_access_again);
   RUN_TEST(test_a_message_is_first_on_its_connection_whoever_sends_it);
   RUN_TEST(test_a_refused_poll_is_read_to_its_end_before_anybody_is_told);
