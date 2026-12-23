@@ -288,7 +288,68 @@ inline void test_an_album_on_a_bad_link_does_not_trip_the_spend_guard() {
   }
 }
 
+// Lane E2-UNA2 (Z5): one lost try in a conversation whose cache is gone, then the answer writes that cache itself: the lost one
+// had written nothing, so the conversation counts whole once and not twice. On the dearest model the turn goes on past its first
+// tool call. `restart`: the first message after one, where nothing is known of the conversation.
+struct Cold {
+  Chat c{"claude-fable-5-2"};
+  explicit Cold(bool restart, bool hour = false) {
+    if (hour) {   // the owner's one-hour cache, from the conversation's start
+      c.moreDeps = [](plain::ChatBindingDeps& d) {
+        d.monthCeilingMicro = [] { return (uint64_t)20000000; };
+        d.e2Settings = [] {
+          nimbus::orch::tx::EngineSettings s;
+          s.cacheMin = 60;
+          return s;
+        };
+      };
+      TEST_ASSERT_TRUE(c.boot(c.name).ok());
+    }
+    c.grow();
+    c.ms += (hour ? 70 : 20) * 60000;
+    if (restart) TEST_ASSERT_TRUE(c.boot(c.name).ok());
+  }
+  sp::Step step(sp::Step s, uint32_t read, uint32_t written) {
+    s.model = c.name;
+    s.usage.input = 100, s.usage.cacheRead = read, s.usage.cacheWrite = written, s.usage.output = 200;
+    return s;
+  }
+  // `wrote`: what the answer after the lost tries wrote to the cache; the rest of the conversation it read.
+  uint32_t turn(int lostTries, uint32_t wrote) {
+    for (int i = 0; i < lostTries; ++i) c.model.push(lost());
+    c.model.push(step(sp::call("calc", R"({"expression":"2+2"})"), c.whole - std::min(c.whole, wrote), wrote));
+    c.model.push(step(sp::say("Four."), c.whole, 300));
+    TEST_ASSERT_TRUE(c.Device::say("What is two and two?").ok());
+    return c.out.end.microUsd;
+  }
+};
+inline void test_a_lost_try_before_an_answer_that_writes_the_cache_is_no_second_write() {
+  for (const bool restart : {false, true})
+    for (const bool hour : {false, true}) {
+      Cold good(restart, hour);
+      const uint32_t whole = good.c.whole, plainTurn = good.turn(0, whole);
+      TEST_ASSERT_TRUE(good.c.out.delivered);
+      for (const int tries : {1, 2}) {
+        Cold bad(restart, hour);
+        const uint32_t cost = bad.turn(tries, whole);
+        const std::string what = std::string(restart ? "after a restart, " : "cold, ") + (hour ? "an hour, " : "") + std::to_string(tries) + " lost: " +
+                                 std::to_string(cost) + " against " + std::to_string(plainTurn);
+        TEST_ASSERT_TRUE_MESSAGE(bad.c.out.trip == plain::GuardTrip::None && bad.c.out.delivered, what.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(cost > plainTurn && cost < plainTurn + (uint32_t)tries * 100000, what.c_str());
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(cost, (uint32_t)bad.c.filed(), "the guard and the ledger count two figures");
+      }
+    }
+}
+// The other way round: the answer reads the conversation, so the lost try did write it. It stays counted as the write it was.
+inline void test_a_lost_try_whose_cache_the_answer_reads_keeps_its_write() {
+  Cold bad(false);
+  const uint32_t whole = bad.c.whole, cost = bad.turn(1, 300);
+  TEST_ASSERT_TRUE_MESSAGE(cost > whole * 10, std::to_string(cost).c_str());   // 10 USD a million written
+}
+
 inline void run() {
+  RUN_TEST(test_a_lost_try_before_an_answer_that_writes_the_cache_is_no_second_write);
+  RUN_TEST(test_a_lost_try_whose_cache_the_answer_reads_keeps_its_write);
   RUN_TEST(test_a_backup_that_answers_leaves_the_main_models_figures);
   RUN_TEST(test_photos_of_a_lost_request_are_new_once);
   RUN_TEST(test_an_album_on_a_bad_link_does_not_trip_the_spend_guard);

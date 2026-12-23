@@ -573,7 +573,7 @@ class Engine2Host {
     msg.ch = chat == o_.chatId ? "web" : "tg";
     msg.tzMinutes = tzNow();
     const PlainTurn t = runTurn(*b, chat, msg);
-    return t.status;
+    return plain::reportTurnEnd(t.status, t.out);   // lane E2-UNA2, as the device's (a chat turn here has no limit inside it yet)
   }
 
   // The owner's /clear (the device's two steps): "yes" or "confirm" starts a new conversation under the

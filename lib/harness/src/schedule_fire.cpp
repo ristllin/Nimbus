@@ -37,10 +37,12 @@ bool hasOutside(const plain::FireReport& r) {
   return std::find(ev.begin(), ev.end(), kOutsideEvent) != ev.end();
 }
 
+// What the routine used, for its daily tokens (lane E2-UNA2): not what was estimated for requests nobody answered. Those are
+// money (filed with the fire's spend), but no use of the routine: a bad day of its provider does not switch it off.
 TokenUsage tokensOf(const plain::FireReport& r) {
   TokenUsage t;
-  t.promptTokens = r.outcome.end.promptTokens;
-  t.completionTokens = r.outcome.end.outputTokens;
+  t.promptTokens = r.outcome.end.promptTokens - r.outcome.lost.prompt;
+  t.completionTokens = r.outcome.end.outputTokens - r.outcome.lost.output;
   t.cacheReadTokens = r.outcome.end.cacheReadTokens;
   t.cacheWriteTokens = r.outcome.end.cacheWriteTokens;
   t.cacheWrite1hTokens = r.outcome.end.cacheWrite1hTokens;
@@ -124,7 +126,8 @@ FireOutcome outcomeOf(const plain::Status& st, const plain::FireReport& rep, uin
   // A silent fire is not "the same result again" (the repeat breaker hashes this).
   o.detail = rep.output.text.empty() ? std::to_string(now) : rep.output.text;
   o.tokens = tokensOf(rep);
-  o.cut = o.ok && !rep.ownerLine.empty();
+  // E2-UNA2: nor did one work that its provider never answered. No failure of the routine's: three would switch it off.
+  o.cut = o.ok && (!rep.ownerLine.empty() || (!rep.outcome.rounds && rep.outcome.end.cause.rfind("provider:", 0) == 0));
   if (!o.ok) o.error = statusText(st.ok() ? rep.status : st);
   return o;
 }

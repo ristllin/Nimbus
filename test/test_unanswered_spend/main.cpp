@@ -237,6 +237,38 @@ static void test_an_anthropic_turn_with_no_answer_interrupts_its_session() {
   TEST_ASSERT_EQUAL(3, (int)u.http.seen.size());
 }
 
+// Lane E2-UNA2: what sets a helper up at Anthropic (an environment, an agent, a session) runs no model and costs nothing: with
+// no answer it counts nothing. The message that starts the run counts, as before.
+static void test_a_lost_set_up_call_of_a_helper_counts_nothing() {
+  agent::Directive dir{};
+  dir.instruction = "research tea";
+  const char* const kPaths[] = {"/v1/environments", "/v1/agents", "/v1/sessions", "/v1/sessions/sess_1/events"};
+  for (int lostAt = 0; lostAt < 4; ++lostAt) {
+    providers::antForgetIds();
+    g_meter.clear();
+    FakeProviderDeps d;
+    const char* const ids[] = {"env_1", "ag_1", "sess_1"};
+    for (int i = 0; i < lostAt; ++i) d.http.script.push_back({"", kPaths[i], 200, std::string("{\"id\":\"") + ids[i] + "\"}"});
+    d.http.script.push_back(harness_test::transportCut(2000, "no response"));
+    auto pd = d.contract();
+    char job[72] = {};
+    TEST_ASSERT_TRUE((int)providers::antDispatch(pd, "claude-sonnet-5", dir, job) != (int)agent::FabricErr::Ok);
+    TEST_ASSERT_EQUAL_STRING(kPaths[lostAt], d.http.seen[lostAt].path.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(lostAt == 3, g_meter.size() > 0, kPaths[lostAt]);
+  }
+  (void)providers::takeUnseenRun();
+  // The same over the Cumulo router; and no other service's path of the same name.
+  struct Case {
+    const char *host, *path;
+    bool free;
+  };
+  for (const Case& c : {Case{"api.anthropic.com", "/v1/agents/ag_1", true}, Case{"app.cumulo-nimbus.ai", "/router/anthropic/v1/agents", true},
+                        Case{"app.cumulo-nimbus.ai", "/router/anthropic/v1/sessions/sess_1/events", false},
+                        Case{"app.cumulo-nimbus.ai", "/router/anthropic/v1/messages", false}, Case{"api.anthropic.com", "/v1/messages", false},
+                        Case{"api.mistral.ai", "/v1/agents/completions", false}, Case{"openrouter.ai", "/v1/sessions", false}})
+    TEST_ASSERT_EQUAL_MESSAGE(c.free, wire::setsUpOnly(c.host, c.path), c.path);
+}
+
 // The caption step (its own transport, not the wire): a photo sent with no answer counts
 // its estimate in the caption's billed usage, the photo at the image estimate.
 static void test_a_caption_with_no_answer_is_counted() {
@@ -401,6 +433,7 @@ int main(int, char**) {
   RUN_TEST(test_an_in_request_sub_on_the_custom_endpoint_is_counted_as_custom);
   RUN_TEST(test_a_head_borrowing_the_custom_adapter_is_filed_on_its_provider);
   RUN_TEST(test_an_anthropic_turn_with_no_answer_interrupts_its_session);
+  RUN_TEST(test_a_lost_set_up_call_of_a_helper_counts_nothing);
   RUN_TEST(test_a_caption_with_no_answer_is_counted);
   RUN_TEST(test_caption_attempts_are_filed_on_their_own_providers);
   RUN_TEST(test_a_search_with_no_answer_is_marked_billed);

@@ -40,6 +40,7 @@
 #include "nimbus/orch/journal.h"
 #include "nimbus/orch/model_refresh.h"   // LocalTurnWait
 #include "nimbus/orch/provider_park.h"   // the closed provider of a refused start
+#include "nimbus/orch/usage_ledger.h"    // priceTurnMicro (E2-UNA2)
 #include "nimbus/orch/tx/card_files.h"
 #include "nimbus/orch/vector_memory.h"   // kMcpNs - the LAN principal
 
@@ -247,7 +248,7 @@ struct Device {
   void runReports(const std::string& chat) {
     int ran = 0;
       (void)plain::deliverReports(*jobs, chat, [this](const std::string& c, const std::string& note) {
-        if (busyReports) return plain::Status::fail(tx::Err::Busy, "test.reportTurn.busy");
+        if (busyReports || (limitHolds && limitHolds())) return plain::Status::fail(tx::Err::Busy, "test.reportTurn.busy");
         if (quiet && !kept.hostedHold && !journal.unreportedNearFull())   // the device's reportTurnIn gate (E2-Z53)
           return plain::Status::fail(tx::Err::Busy, "test.reportTurn.quiet");
         report = plain::TurnOutcome{};
@@ -261,7 +262,7 @@ struct Device {
         const plain::Status st = binding->turn(m, report);
         inTurn = reportTurn = false;
         if (cutAfterReport) throw ReportCut{};   // E2-REP6: a restart before deliverReports marks it reported
-        return st;
+        return plain::reportTurnEnd(st, report);   // as the device's
       }, ran);
       reportsRun += ran;
   }
@@ -272,6 +273,8 @@ struct Device {
   bool cutAtSend = false, limitReached = false, channelDown = false;
   std::function<std::string(const std::string&)> paidHeld;   // the owner's monthly limit inside a turn (ChatBindingDeps::paidHeld)
   bool busyReports = false;   // E2-Z53: the report turn answers Busy (a paused or held head)
+  std::function<bool()> limitHolds;   // E2-UNA2: the same gate, by what was spent (reportTurnIn: stopped, headHeld)
+  std::function<void(plain::ChatBindingDeps&)> moreDeps;
 
   plain::Status boot() {
     plain::ChatBindingConfig c;
@@ -297,6 +300,7 @@ struct Device {
     };
     d.key = [] { return std::string("sk-fake-binding"); };
     d.usage = [this](const plain::TurnOutcome&) { ++usages; };
+    if (moreDeps) moreDeps(d);
     binding.reset(new plain::ChatBinding(c, d));
     return binding->boot();
   }
@@ -1167,7 +1171,7 @@ static void test_a_new_result_joined_behind_a_told_one_is_told() {
     TEST_ASSERT_EQUAL_MESSAGE(2, after.reportsRun, what);
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)count(transcript(kept.card), "The answer of 1."), what);   // the told one is not stored again
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)count(transcript(kept.card), "The answer of 2."), what);
-    TEST_ASSERT_FALSE_MESSAGE(has(after.model.last().body, "A restart cut the first try"), what);
+    TEST_ASSERT_FALSE_MESSAGE(has(after.model.last().body, "The first try of this report was cut short"), what);
   }
 }
 
@@ -1271,7 +1275,7 @@ static void test_the_files_of_waiting_results_are_known() {
 
 // S2: a person wrote between the cut and the second try, and got the result as an answer. The second try is told so, and only it.
 static void test_a_second_try_is_told_that_it_is_one() {
-  static const char kLine[] = "A restart cut the first try of this report. If an answer after it told the person this already, say only what is new.";
+  static const char kLine[] = "The first try of this report was cut short. If an answer after it told the person this already, say only what is new.";
   Kept kept;
   answersOf(kept, 0, 0);
   reportTurnCut(kept, true, [](Device& dev) {
@@ -1424,8 +1428,9 @@ static void test_a_report_answer_that_went_out_is_told() {
   }
 }
 
-// A report turn that stopped by itself (the provider's error, the owner's monthly limit after its first round) and told so is
-// told, as before: a restart before its results are marked starts no other one.
+// A report turn that stopped by itself at the provider's error and told so is told, as before: a restart before its results are
+// marked starts no other one. Lane E2-UNA2 (review Z1), decided anew: one the owner's limit stopped after its first round told of
+// the limit and not of the results. After a restart they are told, once.
 static void test_a_report_turn_that_stopped_by_itself_is_not_run_again() {
   for (const bool limit : {false, true}) {
     Kept kept;
@@ -1440,11 +1445,124 @@ static void test_a_report_turn_that_stopped_by_itself_is_not_run_again() {
     TEST_ASSERT_TRUE_MESSAGE(has(transcript(kept.card), limit ? "\"paused\"" : "\"provider"), transcript(kept.card).c_str());
     Device after(kept);
     TEST_ASSERT_TRUE(after.boot().ok());
+    if (limit) after.model.push(sp::say("Both are 42."));
     after.pumps(20, 5000);
-    TEST_ASSERT_EQUAL_MESSAGE(0, (int)after.model.requests().size(), limit ? "limit" : "provider");
+    TEST_ASSERT_EQUAL_MESSAGE(limit, (int)after.model.requests().size(), limit ? "limit" : "provider");
+    TEST_ASSERT_EQUAL_MESSAGE(limit, (int)after.sent.size(), limit ? "limit" : "provider");
     TEST_ASSERT_EQUAL_MESSAGE(0, (int)after.delivered.size(), limit ? "limit" : "provider");
     TEST_ASSERT_EQUAL_MESSAGE(2, after.reportsRun, limit ? "limit" : "provider");
   }
+}
+
+// Lane E2-UNA2 (Z1): a report turn the owner's limit stopped before any reply has told nobody. The result stays waiting: its raw
+// text goes out after the minute, once, with no request; or, when the limit is raised before that, a report turn tells it.
+// `lost`: the head's requests get no answer, their estimate passes the cap, and the backup, ready to answer, is never asked.
+// Else the first request is answered with a tool call and passes the cap by its own cost (as v6.2.0 lost it too).
+struct Capped {
+  Kept kept;
+  std::unique_ptr<Device> dev;
+  uint64_t cap = 0, spent = 0;
+  bool holds() const { return cap && spent >= cap; }
+  explicit Capped(bool lost) {
+    kept.adapter.pollScript = {agent::JobState::Done};
+    kept.adapter.doneReply = "The answer is 42.";
+    dev.reset(new Device(kept));
+    dev->moreDeps = [this](plain::ChatBindingDeps& d) {
+      d.pendingSpend = [this](const std::string& p, const std::string& m, const orch::TokenUsage& u) {
+        orch::TurnSpend s;
+        s.add(p.c_str(), m.c_str(), u);
+        spent += orch::UsageLedger().priceTurnMicro(s);
+      };
+      d.paidHeld = [this](const std::string&) { return holds() ? orch::dayStopLine() : std::string(); };
+      d.fallbacks = [](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) {
+        plain::SlotSettings set;
+        set.key = [](const std::string&) { return std::string("sk-fake-binding"); };
+        plain::FallbackPlan plan;
+        plan.priority = {"openai"};
+        plan.model = [](const std::string&) { return std::string("gpt-5.6-luna"); };
+        plain::fallbackSlots(set, plan, ask, out);
+      };
+    };
+    dev->limitHolds = [this] { return holds(); };
+    TEST_ASSERT_TRUE(dev->boot().ok());
+    TEST_ASSERT_TRUE(dev->call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+    cap = 1;
+    for (int i = 0; lost && i < 3; ++i) dev->model.push(sp::transportCut(4000, "no response"));
+    if (!lost) dev->model.push(sp::call("agent_list"));
+    while (dev->reportTurns < 1) dev->pumps(1, 1000);
+    TEST_ASSERT_EQUAL_STRING("paused", dev->report.end.cause.c_str());
+    TEST_ASSERT_FALSE(dev->report.delivered);
+    TEST_ASSERT_EQUAL(1, (int)dev->sent.size());
+    TEST_ASSERT_TRUE_MESSAGE(has(dev->sent[0], "today's spending cap is reached"), dev->sent[0].c_str());
+  }
+};
+static void test_a_report_the_limit_stopped_goes_out_as_it_is() {
+  for (const bool lost : {true, false}) {
+    Capped c(lost);
+    const size_t asked = c.dev->model.requests().size();
+    c.dev->pumps(30, 5000);
+    TEST_ASSERT_EQUAL(asked, c.dev->model.requests().size());
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)c.dev->delivered.size(), lost ? "lost" : "answered");
+    TEST_ASSERT_TRUE_MESSAGE(has(c.dev->delivered[0], "Here are the raw findings") && has(c.dev->delivered[0], "The answer is 42."), c.dev->delivered[0].c_str());
+    c.cap = 0;   // the cap is raised later: it was told, no turn runs for it
+    c.dev->pumps(10, 5000);
+    TEST_ASSERT_EQUAL(asked, c.dev->model.requests().size());
+    TEST_ASSERT_EQUAL(1, (int)c.dev->delivered.size());
+  }
+}
+// A limit's stop after a reply had gone out (the engine sends a held one): that report is told. Stored so by hand, as nothing holds
+// a reply back today.
+static void test_a_report_told_before_the_limit_stopped_its_turn_stays_told() {
+  Kept kept;
+  answersOf(kept, 0, 0);
+  reportTurnCut(kept, true, [](Device& dev) {
+    dev.model.push(sp::say("Both are in."));
+    dev.cutAfterReport = true;
+  });
+  int changed = 0;
+  for (auto& f : kept.card.files) {   // the chat's last end item, written anew with its crc
+    std::string& file = f.second;
+    const size_t key = file.rfind("\"k\":\"e\"");
+    if (key == std::string::npos) continue;
+    const size_t from = file.rfind('\n', key) + 1, len = file.find('\n', key) + 1 - from;   // (npos + 1: the first line)
+    tx::Item it;
+    std::string line;
+    if (!tx::decodeLine(file.data() + from, len, it).ok() || it.end.cause != "reply") continue;
+    it.end.cause = "paused";
+    TEST_ASSERT_TRUE(tx::encodeLine(it, line).ok());
+    file.replace(from, len, line);
+    ++changed;
+  }
+  TEST_ASSERT_EQUAL(1, changed);
+  Device after(kept);
+  TEST_ASSERT_TRUE(after.boot().ok());
+  after.pumps(20, 5000);
+  TEST_ASSERT_EQUAL(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()));
+  TEST_ASSERT_EQUAL(2, after.reportsRun);
+}
+static void test_a_report_the_limit_stopped_is_told_when_the_limit_is_raised() {
+  for (const bool lost : {true, false})
+    for (const int stops : {1, 2}) {   // raised a little, stopped again, raised again
+      Capped c(lost);
+      const std::string what = std::string(lost ? "lost, " : "answered, ") + std::to_string(stops) + " stops";
+      for (int i = 1; i < stops; ++i) {
+        c.cap = c.spent + 1;
+        c.dev->model.push(sp::call("agent_list"));
+        c.dev->pumps(1, 5000);
+        TEST_ASSERT_EQUAL_MESSAGE(i + 1, c.dev->reportTurns, what.c_str());
+        TEST_ASSERT_EQUAL_STRING("paused", c.dev->report.end.cause.c_str());
+      }
+      c.cap = 0;
+      c.dev->model.push(sp::say("The sum is 42."));
+      c.dev->pumps(1, 5000);
+      TEST_ASSERT_TRUE_MESSAGE(c.dev->report.delivered, what.c_str());
+      TEST_ASSERT_EQUAL_STRING("1001|The sum is 42.", c.dev->sent.back().c_str());
+      TEST_ASSERT_TRUE(has(c.dev->model.last().body, "The answer is 42."));
+      const size_t asked = c.dev->model.requests().size();
+      c.dev->pumps(30, 5000);
+      TEST_ASSERT_EQUAL_MESSAGE(asked, c.dev->model.requests().size(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)c.dev->delivered.size(), "told, and the raw text beside it");
+    }
 }
 
 // E2-Z7 (review of wave 1, money): engine 2 was stored but its start was refused and engine 1 runs
@@ -2251,6 +2369,9 @@ int main(int, char**) {
   RUN_TEST(test_an_answer_a_channel_refuses_stays_for_a_later_boot);
   RUN_TEST(test_a_chat_stuck_by_an_earlier_version_starts_again);
   RUN_TEST(test_a_report_turn_that_stopped_by_itself_is_not_run_again);
+  RUN_TEST(test_a_report_the_limit_stopped_goes_out_as_it_is);
+  RUN_TEST(test_a_report_told_before_the_limit_stopped_its_turn_stays_told);
+  RUN_TEST(test_a_report_the_limit_stopped_is_told_when_the_limit_is_raised);
   RUN_TEST(test_a_job_under_the_engine_1_fall_back_is_synthesized_once);
   RUN_TEST(test_a_failed_job_waiting_at_restart_is_reported_as_failed);
   RUN_TEST(test_two_finished_jobs_are_one_report_turn);

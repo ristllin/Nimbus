@@ -557,6 +557,52 @@ void test_a_routine_on_a_dead_link_reaches_the_daily_cap() {
   TEST_ASSERT_TRUE_MESSAGE(has(dead.model.last().body, "\"cache_control\""), "a routine's request marks no cache");
 }
 
+// Lane E2-UNA2 (Z6, Z2, Z3): what a run lost on a bad link costs money and is filed, but it is no use of the routine: its daily
+// tokens count the answered requests alone, so a bad day does not switch it off. A run nobody answered did not work and is no
+// failure either: its record says skipped.
+void test_lost_requests_are_money_and_no_tokens_of_the_routine() {
+  const auto lost = [] { return sp::transportCut(4000, "no response"); };
+  uint32_t good = 0;
+  for (const int tries : {0, 2, 3}) {
+    Device dev;
+    dev.wakeTools();
+    dev.boot();
+    const std::string id = idIn(call(dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"Three files"})"));
+    for (int i = 0; i < tries; ++i) dev.model.push(lost());
+    if (tries < 3) dev.model.push(sp::call("read_file", R"({"path":"notes/a.md"})")), dev.model.push(sp::say("Read."));
+    const orch::FireOutcome o = dev.fire(id);
+    const std::string what = std::to_string(tries) + " lost, tokens " + std::to_string(o.tokens.total());
+    TEST_ASSERT_TRUE_MESSAGE(o.ok, o.error.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(dev.filed.n && dev.filed.slot[0].in, "the money is not filed");
+    if (!tries) good = o.tokens.total();
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(tries < 3 ? good : 0, o.tokens.total(), what.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(tries == 3, o.cut, what.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", dev.ownerLine.c_str(), "no limit of the owner's stopped it");
+    orch::LoopRecord& l = dev.host.loops[0];
+    l.approved = true;
+    l.consecFails = 2;
+    orch::onFireResult(l, o.ok, o.tokens, orch::fnv64(o.detail), kEpoch0);
+    orch::noteFireError(l, o.ok, o.error);
+    orch::noteFireCut(l, o);
+    TEST_ASSERT_EQUAL(0, l.consecFails);
+    const std::string list = call(dev.host, R"({"op":"list"})").output;
+    TEST_ASSERT_TRUE_MESSAGE(has(list, tries == 3 ? "(last skipped)" : "(last ok)"), list.c_str());
+  }
+}
+// ... one that worked and then lost its provider is not called skipped: it did something, and its first answer's tokens count.
+void test_a_run_that_worked_and_lost_its_provider_is_not_skipped() {
+  Device dev;
+  dev.wakeTools();
+  dev.boot();
+  const std::string id = idIn(call(dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"Three files"})"));
+  dev.model.push(sp::call("read_file", R"({"path":"notes/a.md"})"));
+  for (int i = 0; i < 3; ++i) dev.model.push(sp::transportCut(4000, "no response"));
+  const orch::FireOutcome o = dev.fire(id);
+  TEST_ASSERT_TRUE_MESSAGE(o.ok, o.error.c_str());
+  TEST_ASSERT_FALSE(o.cut);
+  TEST_ASSERT_TRUE(o.tokens.total());
+}
+
 // N12: what a cut run leaves on its record: skipped, not worked, in the list the assistant reads, with its tokens and no
 // failure; the next whole run says it worked. Both hosts settle a fire by the same three calls, in this order.
 void test_a_run_a_limit_cut_is_kept_as_skipped() {
@@ -1420,8 +1466,10 @@ int main(int, char**) {
   RUN_TEST(test_counter_a_routine_fire_makes_one_request_on_the_small_model);
   RUN_TEST(test_a_fires_requests_count_as_they_are_billed);
   RUN_TEST(test_a_routine_on_a_dead_link_reaches_the_daily_cap);
+  RUN_TEST(test_lost_requests_are_money_and_no_tokens_of_the_routine);
   marked::run();
   RUN_TEST(test_a_limit_crossed_in_a_fire_stops_it_and_the_owner_reads_which_and_why);
+  RUN_TEST(test_a_run_that_worked_and_lost_its_provider_is_not_skipped);
   RUN_TEST(test_a_run_a_limit_cut_is_kept_as_skipped);
   RUN_TEST(test_a_limit_and_a_stop_of_the_routines_own_on_one_request_are_one_message);
   RUN_TEST(test_a_routines_name_stands_as_plain_words_in_the_owners_line);

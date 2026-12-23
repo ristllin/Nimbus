@@ -401,17 +401,35 @@ class Exchange {
     if (l.writes) {
       usage_.cacheWriteTokens += rest;
       if (in_.longCache) usage_.cacheWrite1hTokens += rest;
+      lostWrite_ += rest;
     } else {
       usage_.promptTokens += rest;
+      out_.lost.prompt += rest;
     }
     // A hang is no long answer: the output cap lets the slowest model end inside the wait.
-    usage_.completionTokens += std::max(kGuardOutputTokens, l.output);
+    const uint32_t wrote = std::max(kGuardOutputTokens, l.output);
+    usage_.completionTokens += wrote;
+    out_.lost.output += wrote;
     ++usage_.responses;
     // Only a conversation's own request marks its cache: a summary's or the park's check does not (they keep no `last`).
     const orch::caps::CacheStyle c = route_.caps.row.cacheStyle;
     if (req_.last && (l.cached || c == orch::caps::CacheStyle::Explicit4 || c == orch::caps::CacheStyle::OpenaiBreakpoints))
       lastIs(whole, whole, l.output, l.writes);
     hlog::logf("plain: sent, no whole answer: counted at an estimate");   // the figures: the engine's usage line
+  }
+  // Lane E2-UNA2 (review Z5): the answer after lost tries wrote to the cache itself, half of what one was counted for or more:
+  // then the lost one had written nothing. Its tokens count as read, not as the same conversation written twice. (With one
+  // that reads instead, the lost one did write: it stays as counted.)
+  void lostWroteNothing(uint32_t answerWrote) {
+    const auto read = [&](uint32_t& lost, uint32_t& counted) {
+      if (!lost || answerWrote < lost / 2) return;
+      counted -= lost;
+      usage_.cacheReadTokens += lost;
+      lost = 0;
+    };
+    if (in_.longCache && lostWrite_ && answerWrote >= lostWrite_ / 2) usage_.cacheWrite1hTokens -= lostWrite_;
+    read(lostWrite_, usage_.cacheWriteTokens);
+    read(out_.lost.prompt, usage_.promptTokens);
   }
   // An answer that names no usage: both ways at about 3.5 B a token (ruling 79 item 1), the photos' bytes with them.
   void noUsage(orch::TokenUsage& u, size_t answerBytes) {
@@ -492,6 +510,7 @@ class Exchange {
     }
     if (step.usage.empty() && !step.usage.maxRequestIn) noUsage(step.usage, resp.body.size());   // E2-UNA1
     noteAnswered(step.usage);
+    lostWroteNothing(step.usage.cacheWriteTokens);
     usage_ += step.usage;
     const bool cut = step.stop == StopReason::MaxTokens, full = step.stop == StopReason::Context;
     if (cut || full || step.stop == StopReason::Refusal)
@@ -702,6 +721,7 @@ class Exchange {
   ParsedStep step_, cutStep_;
   bool haveCut_ = false;
   nimbus::orch::TokenUsage usage_;
+  uint32_t lostWrite_ = 0;   // E2-UNA2: what the lost tries of it were counted to write to the cache (countLost)
   uint8_t sameHost_ = 0, capClimbs_ = 0;
   bool cutRetried_ = false, refusedClimbed_ = false, routerResent_ = false, refResent_ = false;
   bool photoRungUsed_ = false;   // E2-PHO1: the size refusal's photo rung, once an exchange

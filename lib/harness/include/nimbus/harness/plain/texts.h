@@ -451,8 +451,9 @@ inline constexpr char kOnlyDone[] = "only this was changed, sent or started this
 inline constexpr char kAndMore[] = "; and ";
 inline constexpr char kMore[] = " more";
 inline constexpr char kSavedThisTurn[] = " was saved this turn.";
-// A report turn that runs again after a restart cut its first try (lane E2-EVP2; PC-0709), stored after the report.
-inline constexpr char kReportAgain[] = "A restart cut the first try of this report. If an answer after it told the person this already, "
+// A report turn that runs again after a restart cut its first try (lane E2-EVP2; PC-0709), or a limit of the owner's (lane
+// E2-UNA2; PC-0715), stored after the report.
+inline constexpr char kReportAgain[] = "The first try of this report was cut short. If an answer after it told the person this already, "
                                        "say only what is new.";
 // Lane E2-CCH2 (PC-0710): files that changed since the "Recent files" list went out, told behind the conversation (the
 // list itself stands ahead of it in the provider's cache); then the list's own lines, ", " between two.

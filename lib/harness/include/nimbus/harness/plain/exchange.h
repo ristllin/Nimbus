@@ -168,6 +168,12 @@ struct LastRequest {
   bool writes = false;      // what is not cached yet is billed as a cache write
 };
 
+// Lane E2-UNA2: of a usage's prompt and output tokens, those estimated for requests nobody answered (no cached ones: they are
+// in no count of tokens).
+struct LostTokens {
+  uint32_t prompt = 0, output = 0;
+};
+
 struct ExchangeRequest {
   const WireCodec* wire = nullptr;
   const RenderInput* render = nullptr;   // turn and head are required; maxTokens is the exchange's
@@ -190,6 +196,7 @@ struct ExchangeResult {
                                // each that was sent and got no whole answer, or whose answer names no usage (maxRequestIn
                                // is an answered request's alone)
   bool usageMissing = false;   // E2-UNA1: an answer named no usage
+  LostTokens lost;             // E2-UNA2: their part of step.usage
   ExchangeErr err = ExchangeErr::None;
   int httpStatus = 0;          // the last answer's status (0: no answer, or nothing sent)
   uint8_t retries = 0;         // requests sent beyond the first

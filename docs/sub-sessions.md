@@ -504,7 +504,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    has it in order, up to 256 KB; of a longer one the earliest messages give way, and
    its first line and the result's last ones say how much. After a restart a waiting result is read from its
    start, with its closing lines (those of a reply over 16 KB are not in its file); a report turn the restart cut before
-   its answer was stored runs once more. Mid-run the chat stays quiet: results accumulate until every
+   its answer was stored runs once more. One that a limit of yours stopped before any reply has told
+   nobody: its results go out as they are after a minute, or are told once the limit is raised. Mid-run the chat stays quiet: results accumulate until every
    spawned sub-agent has finished (the batch **drains**).
 2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
    block and a `[SYSTEM]` preamble - no user message. It runs under the same

@@ -797,7 +797,10 @@ durability around it and nothing that reads, edits or appends to the model's tex
     more than an eighth smaller) the body's size decides. A counted request is itself the last one from then on where it marks
     its cache or the last answer showed one, so what it brought (a photo: 3,000 tokens) is new once and the next one reads it
     (a summary's request marks none: each counts whole). The heads a round moves to have a record of their own
-    (`ChatState::lastRequest[1]`): a backup's answer leaves the own head's figures as they are. An estimate never sets `maxRequestIn`, so it is not the size a compaction starts on. A turn
+    (`ChatState::lastRequest[1]`): a backup's answer leaves the own head's figures as they are. When an answer of the same exchange writes to the cache
+    itself, half of what a lost try was counted for or more, that try had written nothing: its tokens move to the reads
+    (`lostWroteNothing`, lane E2-UNA2), so a cold conversation counts whole once. `ExchangeResult::lost` and
+    `TurnOutcome::lost` carry the estimated prompt and output tokens apart, for the readers that count use and not money. An estimate never sets `maxRequestIn`, so it is not the size a compaction starts on. A turn
     that a restart cuts files nothing. Inside a hosted chat turn the ceiling counts the answered requests, and the lost
     ones when the turn is over.
   - Between turns, per chat (`orch::ChatBreaker`, lib/core `spend_guard.h`): a turn no person started
@@ -1118,7 +1121,9 @@ its own transcript, `routine-<id>` (a chat key holds `[a-z0-9_-]` only, so not `
   one it crossed stops it there with no last round, and the owner reads one line that names the
   routine and the reason (`FireReport::ownerLine`), whatever chat the routine writes to. That line
   speaks for the run alone when the routine's own stop fell on the same request. The run is not taken
-  up again; its fire and tokens count, and its record says skipped (`FireOutcome::cut`). The hosted
+  up again; its fire and tokens count, and its record says skipped (`FireOutcome::cut`). So does the record of a run whose provider never
+  answered (lane E2-UNA2): it is no failure of the routine. A routine's tokens are those of its answered requests; the lost
+  ones are filed as money. The hosted
   daemon does the same at its monthly ceiling.
 - **Held delivery.** The fire's reply is stored first in the outbox (`HeldStore`, the binding's
   file), then sent to the owner's chat and appended **whole** to his transcript as one device note,

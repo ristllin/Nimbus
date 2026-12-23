@@ -198,6 +198,7 @@ struct Turn {
   std::vector<ToolSpec> tools;
   const WireCodec* wire = nullptr;
   uint32_t bodyCap = 0;                // the head's body cap (budget()); 0 only before it runs
+  LostTokens lost;                     // TurnOutcome::lost
   uint32_t messageCap = tx::kInlineMessageCap;   // text kept inline (tx::HeadBudget::messageCap)
   uint32_t bulkWholeCap = tx::kBulkWholeMax;     // tier 2 whole in its own turn (tx::HeadBudget::bulkWholeCap)
   GuardLimits limits;
@@ -1592,8 +1593,9 @@ class TurnRun {
     ex.errorLine = exchangeLine(ex.err, slug, ex.httpStatus, ex.words, ex.reason, LineFor{false, false, &ex.quotes});
     ex.errorLineStored = exchangeLineStored(ex.err, slug, ex.httpStatus);   // no provider words stored (E2-FIX11)
   }
-  // The one small request (plain::recheckAsk) on the answering head; its usage is the turn's.
-  Check accountCheck() {
+  // The one small request (plain::recheckAsk) on the answering head; its usage is the turn's. Always part of its one caller: a
+  // frame of its own puts 784 B on top of askNow's, under the request, on the poll task's stack (lane E2-UNA2).
+  inline __attribute__((always_inline)) Check accountCheck() {
     SummarizerRung rung;
     rung.endpoint = t_.setup.head;
     rung.endpoint.effort.clear();   // R6: the provider's default effort, never the refused request's setting
@@ -1622,7 +1624,7 @@ class TurnRun {
     heldRoundFailed();
     t_.ex = ExchangeResult{};
     t_.ex.err = ExchangeErr::Other;
-    t_.cause = "paused";
+    t_.cause = kCausePaused;
     event("paused:" + slotNow());
     // E2-CFIX1, E2-CFIX3: under the provider's own dollar limit the freeze notice is the pause's one line where it
     // lands (nothing sent there); any other chat is told here, once per pause (a dollar limit is not a token budget).
@@ -2036,6 +2038,7 @@ class TurnRun {
   void account(const ExchangeResult& ex) {
     noteFirst(ex);   // E2-DRM1: before the count moves
     t_.end.headRequests += ex.requests;
+    t_.lost.prompt += ex.lost.prompt, t_.lost.output += ex.lost.output;   // E2-UNA2
     if (ex.requests) {
       c_.head.lastReqAt = epoch();
       t_.end.exchanges.push_back(exchangeFacts(ex));   // with the request by reference (RB-E3)
@@ -3615,6 +3618,7 @@ Status PlainEngine::runTurn(const TurnInput& in, TurnOutcome& out) {
   out.rounds = t->rounds;
   out.toolCalls = t->end.tools;
   out.headRequests = t->end.headRequests;
+  out.lost = t->lost;
   out.trip = t->trip;
   out.status = t->status;
   out.parkHost = t->parkHost;

@@ -318,7 +318,23 @@ inline nimbus::orch::SeamRoute estimateRoute(const ProviderDeps& pd, const char*
   return r;
 }
 
+// Lane E2-UNA2: a call that only sets a helper up at Anthropic (its environment, its agent, its session) runs no model and
+// costs nothing; the message to the session starts the run. The earlier engine counts such a one as before.
+inline bool setsUpOnly(const char* host, const std::string& path) {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  static const char kRouted[] = "/router/anthropic";
+  const bool routed = path.rfind(kRouted, 0) == 0;
+  if (!routed && std::strcmp(host, "api.anthropic.com") != 0) return false;
+  const std::string p = routed ? path.substr(sizeof(kRouted) - 1) : path;
+  return p.rfind("/v1/agents", 0) == 0 || p == "/v1/environments" || p == "/v1/sessions";
+#else
+  (void)host, (void)path;
+  return false;
+#endif
+}
+
 inline void meterUnanswered(const ProviderDeps& pd, const char* host, const HttpRequest& req, uint32_t heldMs) {
+  if (setsUpOnly(host, req.path)) return;
   nimbus::orch::UnansweredRequest ur;   // round 3: output for the time it was held, a run's start
   ur.bodyChars = req.body.size();
   ur.images = req.splices.size();

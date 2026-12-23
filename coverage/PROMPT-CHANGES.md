@@ -2933,3 +2933,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-BRF1 (23 Dec 2026, ordered by the coordinator)
 - prd: section 6 (sub-agents); AGENTS.md rule 9 (facts, no orders)
 - why: the block of chat lines behind a sub-agent's task said only where the lines came from. On the board many of 14 sub-agents (Haiku) took the newest line, the owner's order to start them, for their own task and reported "I can't start a helper"; the assistant then told the owner that the sub-agent had not started. The block now says what is so: the lines are background and not its job, the assistant deals with them, starting it was part of that and is done, its job is the task above, and the lines may hold a detail the task leaves out (245 B in place of 63 B). The owner's order stays in the brief, because the task sometimes forgets a detail of it. No line is named as that order: the brief of a sub-agent that waits for a free slot is built when the slot frees, and a later message may stand behind the order by then. The cap of 1,200 B now counts the lines alone, so the longer words take no line's place. The device and a hosted instance use the one text; the earlier engine's keeps its own. No request of the head changes. Whether Haiku now does the task was not tried with a real model: 14 orders for it stand in the lane's ORDERS.md. Test: test_plain_agents test_a_brief_says_which_part_is_the_job; hosted: test_engine2_z7 (f).
+
+### PC-0715: the line of a report turn that runs again is true after a limit's stop as well
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2652 -> 2652
+- sha8: 06e1c2fd -> f0948ca2
+- lane: E2-UNA2 (23 Dec 2026, review Z1 of v6.3.0's last seams, ordered by the coordinator)
+- prd: section 8.1 (a result reaches the person as a report turn); AGENTS.md rule 9 (facts, no orders)
+- why: a report turn that the owner's limit stopped before any reply told nobody, so its results are told when a turn may run again (they counted as told, and nothing came). The second turn has the line of PC-0709 behind the report, for the same reason: an answer in between may have told them. It said "A restart cut the first try of this report.", which is not true after a limit. It says "The first try of this report was cut short." now, true for both, as many bytes. Tests: test_plain_agents test_a_second_try_is_told_that_it_is_one, test_a_report_the_limit_stopped_is_told_when_the_limit_is_raised.

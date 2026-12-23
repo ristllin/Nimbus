@@ -831,6 +831,7 @@ class ChatBinding {
     if (!busy_) renew(out_);
     return out_;
   }
+  const TurnOutcome& lastOutcome() const { return out_; }   // of the last turn that ran on freshOutcome()
   // E2-NTC1: the owed notices (owes()), each on its own, in row order: appended with their rows when the stored
   // conversation is loaded, else carried as this turn's notes after the message. Once one is carried every later one
   // is carried too, so they keep their order.
@@ -1116,7 +1117,9 @@ class ChatBinding {
   }
 
   // The report of job `tag` was told when its agent note is in the conversation in RAM, and the note's own turn came to an end of
-  // its own: a final answer or a delivery (the boot's resume sends a stored answer), or a stop it told of itself. A report whose
+  // its own: a final answer or a delivery (the boot's resume sends a stored answer), or a stop it told of itself. Not the stop at
+  // a limit of the owner's before any reply (lane E2-UNA2, review Z1): that line says nothing of the report, so it is told when a
+  // turn may run again, however often a limit came between. A report whose
   // answer was stored before a restart, and whose job was not yet marked reported, is not told a second time. One a restart cut
   // before that told nobody (lane E2-EVP2: the boot only closes the turn): it runs again, once. A report whose note is there
   // twice counts as told, so a report turn that brings the device down is not tried for ever.
@@ -1127,18 +1130,27 @@ class ChatBinding {
     namespace tx = nimbus::orch::tx;
     tx::ArenaEntry e;
     tx::Item it;
-    uint32_t ended = 0;   // the newest turn behind this place that came to an end of its own
-    bool cut = false;     // a note of `tag` stood in a turn that did not
+    TurnEnds ends;
+    bool cut = false, stopped = false;   // a note of `tag` stood in a turn a restart cut; in one a limit stopped
     for (size_t i = arena_ ? arena_->count() : 0; i-- > 0;) {
-      if (!arena_->header(i, e).ok() || !(e.kind == tx::ItemKind::DeviceNote || (tag && mayEndTurn(e.kind))) || !arena_->get(i, it).ok())
-        continue;
-      if (endsTurn(it)) ended = e.turn;
+      if (!arena_->header(i, e).ok() || !readFor(e.kind, tag) || !arena_->get(i, it).ok()) continue;
+      ends.see(it, e.turn);
       if (!noteIs(it, cls, row, tag)) continue;
-      if (!tag || cut || e.turn == ended) return (e.flags & tx::kItemNotStored) ? -1 : 1;
-      cut = true;
+      const bool limit = ends.stopped(e.turn);
+      if (!tag || e.turn == ends.ended || (cut && !limit)) return (e.flags & tx::kItemNotStored) ? -1 : 1;
+      (limit ? stopped : cut) = true;
     }
-    return cut ? kCutNote : 0;
+    return cut || stopped ? kCutNote : 0;
   }
+  // Of the turns behind a place, read backward: the newest that came to an end of its own, and that a limit stopped.
+  struct TurnEnds {
+    uint32_t ended = 0, limited = 0;
+    void see(const nimbus::orch::tx::Item& it, uint32_t turn) {
+      if (endsTurn(it)) ended = turn;
+      if (it.kind == nimbus::orch::tx::ItemKind::TurnEnd && it.end.cause == kCausePaused) limited = turn;
+    }
+    bool stopped(uint32_t turn) const { return turn == limited && turn != ended; }   // (a reply before the stop has its own item)
+  };
   static bool noteIs(const nimbus::orch::tx::Item& it, nimbus::orch::tx::NoteClass cls, uint64_t row, const std::string* tag) {
     if (it.kind != nimbus::orch::tx::ItemKind::DeviceNote || it.note != cls) return false;
     if (!tag) return it.m == row;
@@ -1146,14 +1158,15 @@ class ChatBinding {
       if (reportTagOf(it.x, at) == *tag) return true;
     return false;
   }
-  static bool mayEndTurn(nimbus::orch::tx::ItemKind k) {
+  // The kinds noteInRam decodes: the notes, and for a report what may end a turn.
+  static bool readFor(nimbus::orch::tx::ItemKind k, bool report) {
     using K = nimbus::orch::tx::ItemKind;
-    return k == K::Assistant || k == K::Delivery || k == K::TurnEnd;
+    return k == K::DeviceNote || (report && (k == K::Assistant || k == K::Delivery || k == K::TurnEnd));
   }
-  // The turn came to an end of its own with this item; the boot's closing of a cut one is none.
+  // The turn came to an end of its own with this item; the boot's closing of a cut one is none, nor a limit's stop.
   static bool endsTurn(const nimbus::orch::tx::Item& it) {
     using K = nimbus::orch::tx::ItemKind;
-    return it.fin || it.kind == K::Delivery || (it.kind == K::TurnEnd && it.end.cause != kCauseClosed);
+    return it.fin || it.kind == K::Delivery || (it.kind == K::TurnEnd && it.end.cause != kCauseClosed && it.end.cause != kCausePaused);
   }
 
   // Lane E2-FIX13: does the conversation in RAM hold this message as a person's item already (its
