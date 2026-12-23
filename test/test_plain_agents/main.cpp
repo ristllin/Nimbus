@@ -1596,6 +1596,14 @@ static void routineStarts(Device& dev, const char* args) {
   dev.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{});
   TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
 }
+// Lane E2-MCT1: Claude's answer, cut behind a connector call that the provider ran in it; `words`: what it said before.
+static sp::Step cutBehindAConnector(const std::string& words = "") {
+  const std::string said = words.empty() ? "" : R"({"type":"text","text":")" + words + R"("},)";
+  return sp::raw(200, R"({"id":"msg_m1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[)" + said +
+                          R"({"type":"mcp_tool_use","id":"mcptoolu_1","name":"search","server_name":"docs","input":{"q":"sum"}},)"
+                          R"({"type":"mcp_tool_result","tool_use_id":"mcptoolu_1","is_error":false,"content":[{"type":"text","text":"WIKI-41"}]}],)"
+                          R"("stop_reason":"max_tokens","stop_sequence":null,"usage":{"input_tokens":20,"output_tokens":9}})");
+}
 // The ways a report turn ends without a word. `models`: the model ended it itself. `lines`: what the device says of the fault.
 struct SilentEnd {
   const char* what;
@@ -1617,6 +1625,14 @@ static const std::vector<SilentEnd>& silentEnds() {
        always([] { return sp::httpError(400, R"({"type":"error","error":{"type":"invalid_request_error","message":"no"}})"); })},
       {"no memory for the turn", false, 1, [](Device& d) { d.limitHolds = [] { return !(g_failNextNothrow = true); }; }},
       {"no memory in the turn", false, 1, always([]() -> sp::Step { throw std::bad_alloc(); })},
+      // E2-MCT1: the turn goes on from a cut answer whose connector call ran; only what ends it says how it ended.
+      {"cut behind a connector call, then a blank answer", true, 0,
+       [](Device& d) { d.model.push(cutBehindAConnector()), d.model.push(sp::say("")); }},
+      {"cut behind a connector call, and again", false, 1, always([] { return cutBehindAConnector(); })},
+      {"cut behind a connector call, then the provider's fault", false, 1,
+       [](Device& d) { d.model.respondWith([](const sp::Recorded&, size_t n) { return n ? sp::httpError(500, "{}") : cutBehindAConnector(); }); }},
+      {"cut behind a connector call, then no memory", false, 1,
+       [](Device& d) { d.model.respondWith([](const sp::Recorded&, size_t n) { return n ? sp::memoryCut() : cutBehindAConnector(); }); }},
   };
   return kEnds;
 }
@@ -1646,6 +1662,49 @@ static void test_a_report_turn_that_says_nothing_sends_the_findings() {
         dev.pumps(30, 5000);
         TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportTurns, what.c_str());
         TEST_ASSERT_EQUAL_MESSAGE(raw, (int)dev.delivered.size(), what.c_str());
+      }
+      Device after(kept);
+      TEST_ASSERT_TRUE(after.boot().ok());
+      after.pumps(20, 5000);
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()), what.c_str());
+    }
+}
+// Lane E2-MCT1: a report turn whose answer is cut behind a connector call goes on from it. Its words are the report, however the
+// next request ends: told once, and never the findings beside them; not again after a restart.
+static void test_a_report_cut_behind_a_connector_call_is_told_once() {
+  struct Next {
+    const char* what;
+    std::function<sp::Step()> step;
+    const char* told;    // the first message
+    bool cutLine;        // and the cut line behind it
+  };
+  const Next nexts[] = {
+      {"the rest", [] { return sp::say("The sum is 42."); }, "1001|The sum is 42.", false},
+      {"nothing more", [] { return sp::say(""); }, "1001|It is about", false},
+      {"cut again", [] { return cutBehindAConnector("So the sum is"); }, "1001|So the sum is", true},
+      {"the provider's fault", [] { return sp::httpError(500, "{}"); }, "1001|It is about", true},
+      {"no memory", [] { return sp::memoryCut(); }, "1001|It is about", true},
+  };
+  for (const bool routine : {false, true})
+    for (const Next& n : nexts) {
+      const std::string what = std::string(routine ? "a routine's helper, " : "a person's helper, ") + n.what;
+      Kept kept;
+      answersOf(kept, 0, 0);
+      {
+        Device dev(kept);
+        TEST_ASSERT_TRUE(dev.boot().ok());
+        if (routine) routineStarts(dev, R"({"name":"watch","task":"has the page changed?"})");
+        else TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+        dev.model.respondWith([&](const sp::Recorded&, size_t i) { return i ? n.step() : cutBehindAConnector("It is about"); });
+        dev.pumps(30, 5000);
+        TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportTurns, what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportsRun, what.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(dev.report.delivered, what.c_str());
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(n.cutLine ? "cut" : "reply", dev.report.end.cause.c_str(), what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(1 + n.cutLine, (int)dev.sent.size(), what.c_str());
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(n.told, dev.sent[0].c_str(), what.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests()[1].body, "WIKI-41"), what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(0, (int)dev.delivered.size(), "told, and the raw text beside it");
       }
       Device after(kept);
       TEST_ASSERT_TRUE(after.boot().ok());
@@ -2654,6 +2713,7 @@ int main(int, char**) {
   RUN_TEST(test_a_report_the_limit_stopped_goes_out_as_it_is);
   RUN_TEST(test_a_report_told_before_the_limit_stopped_its_turn_stays_told);
   RUN_TEST(test_a_report_turn_that_says_nothing_sends_the_findings);
+  RUN_TEST(test_a_report_cut_behind_a_connector_call_is_told_once);
   RUN_TEST(test_a_told_report_is_never_followed_by_its_findings);
   RUN_TEST(test_a_silent_report_lends_its_run_to_no_other_chat);
   RUN_TEST(test_a_routines_helper_may_stay_silent);
