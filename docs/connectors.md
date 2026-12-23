@@ -57,9 +57,8 @@ in firmware ([Security](#security)).
 
 **When nobody writes** (the new engine): connectors that run at the provider are
 part of a routine, and of a wake-up or a reminder in your chat, only after
-`/loop grants on`, and never of a wake-up or a reminder whose text was written
-after outside content (a forwarded message, a web page). A sub-agent's report
-never carries them.
+`/loop grants on`, and never when its text was written after outside content (a
+forwarded message, a web page). A sub-agent's report never carries them.
 
 Two consequences:
 

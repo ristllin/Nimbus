@@ -82,8 +82,8 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
   conversation, and answers there). A routine the assistant creates waits for the owner's approval.
 - A routine reads, sets its follow-up and replies. It sees none of the chat. With `/loop grants on`
   (off by default) it may also search the web, start sub-agents and use the owner's connectors at the
-  AI provider. The same switch lets a wake-up or a reminder use those connectors, unless its text was
-  written after outside content.
+  AI provider. The same switch lets a wake-up or a reminder use those connectors. It counts for none
+  of them whose text was written after outside content.
 - `agent_start` takes a `name`, a `task`, up to 4 `files`, and optionally a `model` or a
   `connector`. The brief carries the task and the files, never the conversation. Each report
   arrives as its own turn. A run started from report turns may start at most 2 further waves,

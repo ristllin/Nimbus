@@ -103,7 +103,7 @@ struct RoutineFire {
   RoutineDef def;
   uint64_t fireAt = 0;                 // epoch seconds; 0: the clock is not set (refused)
   std::vector<RoutineOutput> last;     // its state, oldest first
-  bool grants = false;                 // the owner's switch "/loop grants on" (ruling 76 item 7)
+  bool grants = false;                 // the owner's switch "/loop grants on" (ruling 76 item 7); never for a marked entry
 };
 
 // The policy facts of a fire (class Routine, the owner's switch, the definition's paths as the

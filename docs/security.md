@@ -325,7 +325,9 @@ routines in both states.
 A connector that runs at the AI provider is used by the provider itself, so no rule at the call sees it: what the
 request carries is the only gate (`ChatBinding::connectorRide` on engine 2, one rule for the device and the hosted
 twin). A wake-up or a reminder in the chat carries the owner's connectors only with the same switch on, and never when
-its text was written after outside content; without them it carries nothing the provider runs, its own tools included. A
+its text was written after outside content; without them it carries nothing the provider runs, its own tools included.
+For a routine whose text was written after outside content the switch counts as off as well: no connectors, no web
+search and no sub-agents. What a routine read on an earlier run takes nothing from it. A
 sub-agent's report carries the provider's own tools and never a connector. The switch opens nothing else to a wake-up or
 a reminder: a web search or a sub-agent of theirs is still refused.
 

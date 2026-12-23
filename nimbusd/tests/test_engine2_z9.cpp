@@ -15,8 +15,9 @@
 //   (k) E2-Z5 G07, hosted half: a wake-up's turn in its chat runs on that chat's binding, thinks as the chat, and its
 //       class's policy row refuses a write;
 //   (l) addendum a: an engine-2 instance serves engine 2's docs pack;
-//   (m) lane E2-CCH2: a wake-up or a reminder in the chat carries the owner's connectors at the provider by his routine
-//       switch, never after outside content; a report carries none.
+//   (n) lane E2-CCH2: a wake-up or a reminder in the chat carries the owner's connectors at the provider by his routine
+//       switch, never after outside content; a report carries none;
+//   (o) lane E2-CCH2: nor does a routine that is marked as written after outside content.
 #include <string>
 #include <vector>
 
@@ -474,10 +475,19 @@ void caseWakeupInChat(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+std::vector<nimbus::orch::ConnectorInfo> docsConnector() {   // a tool server the Anthropic head runs itself
+  nimbus::orch::ConnectorInfo ci;
+  ci.name = ci.type = "docs";
+  ci.prov = "anthropic";
+  ci.kind = "mcp";
+  ci.url = "https://mcp.docs.example.test/mcp";
+  ci.enabled = true;
+  return {ci};
+}
 // Lane E2-CCH2: what the provider runs itself in a turn of the chat nobody wrote: the owner's connectors by his routine
 // switch, never after outside content; a report the provider's own tools only.
 void caseWakeupConnectors(ndtest::Ctx& c) {
-  std::printf("  (m) E2-CCH2: a wake-up's connectors follow the routine switch\n");
+  std::printf("  (n) E2-CCH2: a wake-up's connectors follow the routine switch\n");
   const std::string dir = ndtest::scratchDir("e2z9ride");
   Host h(dir);
   nimbusd::HostedLoops loops;
@@ -486,15 +496,7 @@ void caseWakeupConnectors(ndtest::Ctx& c) {
   loops.begin(dir, hooks);
   nimbusd::Engine2Options o = h.options();
   o.loops = &loops;
-  o.connectors = [] {
-    nimbus::orch::ConnectorInfo ci;
-    ci.name = ci.type = "docs";
-    ci.prov = "anthropic";
-    ci.kind = "mcp";
-    ci.url = "https://mcp.docs.example.test/mcp";
-    ci.enabled = true;
-    return std::vector<nimbus::orch::ConnectorInfo>{ci};
-  };
+  o.connectors = docsConnector;
   c.eq(h.start(o), "", "the host starts");
   const auto last = [&h] { return has(h.model.last().body, "\"mcp_servers\""); };
   const auto fires = [&h, &last](bool marked, nimbus::orch::TurnClass cls) {
@@ -515,6 +517,49 @@ void caseWakeupConnectors(ndtest::Ctx& c) {
   h.model.push(sp::say("Hello."));
   (void)h.host->say("owner", "hello", "web");
   c.ok(last(), "his next message has them");
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
+// Lane E2-CCH2: a routine written after outside content (its mark in loops2.json) never gets the owner's connectors.
+void caseMarkedRoutine(ndtest::Ctx& c) {
+  std::printf("  (o) E2-CCH2: a marked routine gets no connectors, whatever the switch\n");
+  const std::string dir = ndtest::scratchDir("e2z9marked");
+  Host h(dir);
+  nimbusd::HostedLoops loops;
+  nimbusd::HostedLoopHooks hooks;
+  hooks.world = [] { return nimbus::orch::deliveryWorld("", "", ""); };
+  hooks.fire = [&h](const nimbus::orch::LoopFireRequest& r) { return h.host->fire(r); };
+  loops.begin(dir, hooks);
+  loops.setRoutineGrants(true);
+  nimbusd::Engine2Options o = h.options();
+  o.loops = &loops;
+  o.connectors = docsConnector;
+  c.eq(h.start(o), "", "the host starts");
+  JsonDocument every;
+  deserializeJson(every, R"({"kind":"interval","every_seconds":300})");
+  c.ok(loops.create("mail", "look into the mail", "owner", every.as<JsonObjectConst>(), false, false).ok, "the owner sets a routine");
+  std::vector<nimbus::orch::LoopRecord> back;
+  c.ok(nimbus::orch::loadLoops(slurp(dir + "/loops.json"), back) && back.size() == 1 && loops.approve(back[0].id), "...and approves it");
+  const uint64_t have = nimbusd::vclock::epoch() % 86400;   // noon: outside quiet hours
+  nimbusd::vclock::advance(have <= 12 * 3600 ? 12 * 3600 - have : 86400 - (have - 12 * 3600));
+  loops.tick(false, nullptr);
+  const auto carries = [&] {
+    const size_t before = h.model.requests().size();
+    h.model.push(sp::say("Nothing new."));
+    nimbusd::vclock::advance(400);
+    loops.tick(false, nullptr);
+    c.ok(h.model.requests().size() == before + 1, "the routine's fire is one request");
+    return has(h.model.last().body, "\"mcp_servers\"");
+  };
+  c.ok(carries(), "his own words, switch on: it carries his connectors");
+  namespace sch = nimbus::orch::schedule;
+  std::vector<sch::Extra> extras;
+  (void)sch::loadSidecar(slurp(dir + "/loops2.json"), extras);
+  if (extras.empty()) extras.emplace_back(), extras.back().id = back[0].id;
+  extras[0].outside = true;
+  c.ok(nimbusd::fsutil::writeFileAtomic(dir + "/loops2.json", sch::dumpSidecar(extras)), "the entry is marked");
+  c.ok(!carries(), "marked: none, with the switch on");
   h.host.reset();
   ndtest::rmTree(dir);
 }
@@ -552,6 +597,7 @@ int main() {
   caseRoutineAgents(c);
   caseWakeupInChat(c);
   caseWakeupConnectors(c);
+  caseMarkedRoutine(c);
   caseDocs(c);   // last: the pack stays switched
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

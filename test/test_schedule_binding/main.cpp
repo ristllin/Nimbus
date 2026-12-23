@@ -27,6 +27,7 @@
 #include "nimbus/harness/plain/agents.h"   // briefContext
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/schedule_binding.h"
+#include "nimbus/orch/connectors_wire.h"   // ConnectorInfo (lane E2-CCH2)
 #include "nimbus/harness/schedule_fire.h"
 #include "nimbus/orch/schedule_tool.h"
 #include "nimbus/orch/tx/capped_card.h"

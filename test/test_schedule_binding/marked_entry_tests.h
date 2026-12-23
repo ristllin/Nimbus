@@ -346,7 +346,60 @@ void test_a_marked_task_does_its_harmless_work_and_says_what_was_not_done() {
     }
 }
 
+// A second admin's chat with the owner's connectors on a Claude head, and the tools his routine switch opens.
+void withConnectors(Device& dev, bool grants) {
+  dev.chat = "4004";
+  dev.grants = grants;
+  dev.wakeTools();
+  for (const char* n : {"web_search", "agent_start"})
+    dev.reg.add(n, "A tool.", [](ArduinoJson::JsonObjectConst, const orch::Principal&) { return orch::ToolResult::ok("a page"); }, R"({"type":"object"})");
+  dev.moreDeps = [](plain::ChatBindingDeps& d) {
+    d.outside = [](const std::string& tool) { return tool == "web_search"; };
+    d.connectors = [] {
+      orch::ConnectorInfo c;
+      c.name = c.type = "docs";
+      c.prov = "anthropic";
+      c.kind = "mcp";
+      c.url = "https://mcp.docs.example.test/mcp";
+      c.enabled = true;
+      return std::vector<orch::ConnectorInfo>{c};
+    };
+  };
+  dev.boot();
+}
+// Lane E2-CCH2: a routine written after outside content never gets the owner's connectors, whatever his switch says: for it the
+// switch counts as off, so no sub-agent of it carries them either. A routine of his own words gets them.
+void test_a_marked_routine_never_gets_the_owners_connectors() {
+  for (const bool marked : {true, false})
+    for (const bool grants : {true, false}) {
+      Device dev;
+      withConnectors(dev, grants);
+      (void)fireWith(dev, make(dev, "routine", kTask, marked), {}, "Good morning.");
+      const std::string& body = dev.model.requests()[0].body;
+      const std::string what = std::string(marked ? "marked" : "his own words") + (grants ? ", switch on" : ", switch off");
+      for (const char* open : {"\"mcp_servers\"", "\"agent_start\"", "\"web_search\""})
+        TEST_ASSERT_EQUAL_MESSAGE(grants && !marked, has(body, open), (what + ": " + open).c_str());
+      TEST_ASSERT_TRUE_MESSAGE(has(body, "\"read_file\""), what.c_str());
+    }
+}
+// What a routine read last time taints its next run and takes nothing of the switch: "look into my mail every morning" works
+// on the second morning too.
+void test_a_routine_that_read_outside_content_keeps_the_switch() {
+  Device dev;
+  withConnectors(dev, true);
+  const std::string id = make(dev, "routine", kTask, false);
+  (void)fireWith(dev, id, {{"web_search", R"({"query":"x"})"}}, "Three new letters.");
+  const size_t before = dev.model.requests().size();
+  dev.ms += 24 * 3600 * 1000;
+  (void)fireWith(dev, id, {}, "Nothing new.");
+  const std::string& body = dev.model.requests()[before].body;
+  TEST_ASSERT_TRUE_MESSAGE(has(body, "Three new letters."), "it reads its last output");
+  TEST_ASSERT_TRUE(has(body, "\"mcp_servers\""));
+}
+
 void run() {
+  RUN_TEST(test_a_marked_routine_never_gets_the_owners_connectors);
+  RUN_TEST(test_a_routine_that_read_outside_content_keeps_the_switch);
   RUN_TEST(test_an_entry_written_after_outside_content_says_so_where_it_arrives);
   RUN_TEST(test_the_next_plain_order_goes_through_in_the_persons_own_chats);
   RUN_TEST(test_a_marked_task_does_its_harmless_work_and_says_what_was_not_done);
