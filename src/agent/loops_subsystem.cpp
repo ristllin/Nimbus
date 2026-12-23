@@ -747,6 +747,7 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
     // (kLoopMaxFiresPerDay + the device rate window) bound the fan-out blast radius.
     orch::onFireResult(*l, o.ok, o.tokens, orch::fnv64(o.detail), nowEpoch);
     orch::noteFireError(*l, o.ok, o.error);   // why it failed, on the record (lane T)
+    orch::noteFireCut(*l, o);
     g_dev.tokensToday += o.tokens.total();
     // W20: a one-shot wakeup fires ONCE then retires. Exception: if the TURN
     // failed (provider outage) before it reached the owner, one short retry - a

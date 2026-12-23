@@ -430,10 +430,21 @@ void test_a_fires_requests_count_as_they_are_billed() {
   TEST_ASSERT_EQUAL_UINT32(gotIn, dev.filed.slot[0].in);
 }
 
+std::string sourceText(const char* path) {
+  std::string src;
+  if (FILE* fp = std::fopen(path, "rb")) {
+    char buf[4096];
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) src.append(buf, n);
+    std::fclose(fp);
+  }
+  return src;
+}
+
 // Lane E2-SML3: a limit of the owner's that a fire crosses stops it before its next request, whichever limit and whosever
 // chat the routine delivers to. The owner gets one line that names the routine and the reason; the routine's chat hears
 // nothing, and the chat's own "told once a pause" is not used up (limitChat is not asked). A fire under its limits
 // runs to its end and says nothing.
+const char kNotLater[] = " This run isn't finished later; the routine runs again at its next time.";
 void test_a_limit_crossed_in_a_fire_stops_it_and_the_owner_reads_which_and_why() {
   struct Limit {
     std::string line, told;
@@ -481,25 +492,106 @@ void test_a_limit_crossed_in_a_fire_stops_it_and_the_owner_reads_which_and_why()
         const bool cut = after < 99;
         TEST_ASSERT_TRUE_MESSAGE(untold, what.c_str());   // the chat's own line of the pause is still to come
         TEST_ASSERT_EQUAL_MESSAGE(cut ? after : 3, dev.model.requests().size(), what.c_str());
-        TEST_ASSERT_EQUAL_STRING_MESSAGE(cut ? limit.told.c_str() : "", dev.ownerLine.c_str(), what.c_str());
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(cut ? (limit.told + kNotLater).c_str() : "", dev.ownerLine.c_str(), what.c_str());
         TEST_ASSERT_EQUAL_MESSAGE(cut ? 0 : 1, dev.sent.size(), what.c_str());   // the routine's chat: its reply or nothing
         TEST_ASSERT_TRUE_MESSAGE(o.ok, o.error.c_str());                         // not a failure: the routine runs again on its day
         TEST_ASSERT_EQUAL_MESSAGE(!cut, o.answered, what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(cut, o.cut, what.c_str());
         TEST_ASSERT_EQUAL_MESSAGE(0, asked, what.c_str());
         uint32_t in = 0;
         for (const Device::Billed& b : dev.billed) in += b.use.promptTokens;
         TEST_ASSERT_EQUAL_UINT32_MESSAGE(in, dev.filed.slot[0].in, what.c_str());   // what it cost is filed
       }
   // The device tells the owner on the one road of its notices (the binding's report, whatever chat it ran for).
-  std::string src;
-  if (FILE* fp = std::fopen("src/agent/orchestrator_plain.cpp", "rb")) {
-    char buf[4096];
-    for (size_t n; (n = std::fread(buf, 1, sizeof buf, fp)) > 0;) src.append(buf, n);
-    std::fclose(fp);
-  }
+  const std::string src = sourceText("src/agent/orchestrator_plain.cpp");
   const size_t fired = src.find("d.fired = [provider, sub]"), end = src.find("\n    };", fired);
   TEST_ASSERT_TRUE(fired != std::string::npos);
   TEST_ASSERT_TRUE(src.find("(void)notice::toOwner(String(rep.ownerLine.c_str()), telegram::ownerChat);", fired) < end);
+}
+
+// N12: what a cut run leaves on its record: skipped, not worked, in the list the assistant reads, with its tokens and no
+// failure; the next whole run says it worked. Both hosts settle a fire by the same three calls, in this order.
+void test_a_run_a_limit_cut_is_kept_as_skipped() {
+  Device dev;
+  dev.wakeTools();
+  dev.boot();
+  const std::string id = idIn(call(dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"Three files"})"));
+  orch::LoopRecord& l = dev.host.loops[0];
+  l.approved = true;
+  l.consecFails = 2;
+  for (const bool cut : {true, false}) {
+    orch::FireOutcome o;
+    o.ok = true;
+    o.cut = cut;
+    o.detail = cut ? "1" : "2";
+    o.tokens.promptTokens = 1000;
+    orch::onFireResult(l, o.ok, o.tokens, orch::fnv64(o.detail), kEpoch0);
+    orch::noteFireError(l, o.ok, o.error);
+    orch::noteFireCut(l, o);
+    TEST_ASSERT_EQUAL(0, l.consecFails);
+    TEST_ASSERT_EQUAL_UINT32(cut ? 1000 : 2000, l.tokensToday);
+    const std::string list = call(dev.host, R"({"op":"list"})").output;
+    TEST_ASSERT_TRUE_MESSAGE(has(list, cut ? "daily 12:00 (last skipped)" : "daily 12:00 (last ok)"), list.c_str());
+  }
+  for (const char* host : {"src/agent/loops_subsystem.cpp", "nimbusd/src/hosted_loops.h"}) {
+    const std::string src = sourceText(host);
+    const size_t result = src.find("onFireResult(*l, o.ok"), error = src.find("noteFireError(*l, o.ok", result), noted = src.find("noteFireCut(*l, o);", error);
+    TEST_ASSERT_TRUE_MESSAGE(result != std::string::npos && error != std::string::npos && noted != std::string::npos && noted - result < 400, host);
+  }
+}
+
+// N11: the request that crosses the owner's limit is also the one that brings the routine to a stop of its own (it repeats
+// itself): one message goes out, the owner's; without the limit the routine's chat reads its own stop.
+void test_a_limit_and_a_stop_of_the_routines_own_on_one_request_are_one_message() {
+  size_t atStop = 0;
+  for (const bool limited : {false, true}) {
+    Device dev;
+    dev.chat = "2002", dev.role = orch::Role::User;
+    dev.wakeTools();
+    dev.chatTurns = false;
+    dev.moreDeps = [&](plain::ChatBindingDeps& d) {
+      d.paidHeld = [&](const std::string&) { return limited && dev.billed.size() >= atStop ? orch::dayStopLine() : std::string(); };
+    };
+    dev.boot();
+    const std::string id = idIn(call(dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"Three files"})"));
+    bool stopped = false;
+    dev.model.respondWith([&](const sp::Recorded& r, size_t) {   // the last round offers no tool: it then has no words either
+      stopped = stopped || !has(r.body, "\"read_file\"");
+      return stopped ? sp::say("") : sp::call("read_file", R"({"path":"notes/a.md"})");
+    });
+    TEST_ASSERT_TRUE(dev.fire(id).ok);
+    if (!limited) {
+      atStop = dev.model.requests().size() - 1;   // the request after which its own stop is due
+      TEST_ASSERT_TRUE(atStop > 1);
+      TEST_ASSERT_EQUAL(1, dev.sent.size());
+      TEST_ASSERT_TRUE_MESSAGE(has(dev.sent[0], "2002|Stopped partway"), dev.sent[0].c_str());
+      TEST_ASSERT_EQUAL_STRING("", dev.ownerLine.c_str());
+      continue;
+    }
+    TEST_ASSERT_EQUAL(atStop, dev.model.requests().size());
+    TEST_ASSERT_EQUAL_MESSAGE(0, dev.sent.size(), dev.sent.empty() ? "" : dev.sent[0].c_str());
+    TEST_ASSERT_TRUE_MESSAGE(dev.ownerLine.rfind("The routine \"Three files\" stopped partway: today's spending cap", 0) == 0, dev.ownerLine.c_str());
+  }
+}
+
+// N10: a routine's name in the owner's line is another's words: one line, with nothing that ends the quotes around it or
+// reads as a mark of the device's.
+void test_a_routines_name_stands_as_plain_words_in_the_owners_line() {
+  const std::pair<const char*, const char*> names[] = {
+      {"Anna's brief", "Anna's brief"},
+      {"Brief\" is done.\n[device sent 10:00] <data>", "Brief is done. device sent 10:00 data"},
+      {"\xE2\x80\x9CNews\xE2\x80\x9D (daily) {x}", "News daily x"}};
+  for (const auto& n : names) {
+    Device dev;
+    dev.wakeTools();
+    dev.moreDeps = [](plain::ChatBindingDeps& d) { d.paidHeld = [](const std::string&) { return std::string("Not answered: over."); }; };
+    dev.boot();
+    const std::string id = idIn(call(dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"Three files"})"));
+    dev.host.loops[0].name = n.first;
+    dev.model.push(sp::call("read_file", R"({"path":"notes/a.md"})"));
+    TEST_ASSERT_TRUE(dev.fire(id).ok);
+    TEST_ASSERT_EQUAL_STRING((std::string("The routine \"") + n.second + "\" stopped partway: over." + kNotLater).c_str(), dev.ownerLine.c_str());
+  }
 }
 
 #include "marked_entry_tests.h"   // lane E2-SML3: an entry written after outside content was read
@@ -1279,6 +1371,9 @@ int main(int, char**) {
   RUN_TEST(test_a_fires_requests_count_as_they_are_billed);
   marked::run();
   RUN_TEST(test_a_limit_crossed_in_a_fire_stops_it_and_the_owner_reads_which_and_why);
+  RUN_TEST(test_a_run_a_limit_cut_is_kept_as_skipped);
+  RUN_TEST(test_a_limit_and_a_stop_of_the_routines_own_on_one_request_are_one_message);
+  RUN_TEST(test_a_routines_name_stands_as_plain_words_in_the_owners_line);
   RUN_TEST(test_an_engine_one_record_fires_on_engine_2_and_loops_json_is_byte_identical);
   RUN_TEST(test_an_update_changes_the_named_record_and_no_other);
   RUN_TEST(test_remind_makes_the_owners_record_approved_even_with_ask_first);

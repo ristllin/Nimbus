@@ -577,6 +577,7 @@ class HostedLoops {
     }
     nimbus::orch::onFireResult(*l, o.ok, o.tokens, nimbus::orch::fnv64(o.detail), now);
     nimbus::orch::noteFireError(*l, o.ok, o.error);
+    nimbus::orch::noteFireCut(*l, o);
     dev_.tokensToday += o.tokens.total();
     say("loops: fired '" + l->name + "' ok=" + (o.ok ? "1" : "0") + " tokens=" + std::to_string(o.tokens.total()) +
         " next=" + std::to_string(l->nextRun));

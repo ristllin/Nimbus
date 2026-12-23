@@ -220,6 +220,9 @@ struct FireOutcome {
   // replied mid-loop) - also when the fire then failed. Such a fire is never run again
   // early: a retry would send the owner the same message twice.
   bool        answered = false;
+  // Lane E2-SML3 N12: a limit of the owner's stopped the run partway: its fire and tokens count, it is no failure, and its
+  // record says skipped (noteFireCut), not worked.
+  bool        cut = false;
 };
 // A fire was ATTEMPTED (reached a provider) unless it was deferred for memory. Only
 // an attempt rolls the outcome (consecFails / daily fire / semantic-repeat); a memory
@@ -290,6 +293,10 @@ void onFireResult(LoopRecord& l, bool ok, const TokenUsage& used, uint64_t reply
 // Keep a fire's failure cause on the record (lane T): `error` (FireOutcome.error, the
 // first cause first) cut to kLoopErrMax on a character boundary; an ok fire clears it.
 void noteFireError(LoopRecord& l, bool ok, const std::string& error);
+// After them, for a run that was cut (FireOutcome::cut): kept as skipped.
+inline void noteFireCut(LoopRecord& l, const FireOutcome& o) {
+  if (o.cut) l.lastResult = LastResult::Skipped;
+}
 // The consec-fail breaker after a failed fire (lane M). A normal loop trips at
 // maxConsecFails: the caller disables it and alerts once. A RESERVED firmware loop
 // (the dream) never trips - its failures are counted and reported by its own glue -

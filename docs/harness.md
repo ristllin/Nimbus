@@ -1104,7 +1104,10 @@ its own transcript, `routine-<id>` (a chat key holds `[a-z0-9_-]` only, so not `
   (alone when the text is empty), never silence. The owner's own limits (the daily cap, the monthly
   one, a provider's) are read before each further request of the fire too (`RoutineDeps::paidHeld`):
   one it crossed stops it there with no last round, and the owner reads one line that names the
-  routine and the reason (`FireReport::ownerLine`), whatever chat the routine writes to.
+  routine and the reason (`FireReport::ownerLine`), whatever chat the routine writes to. That line
+  speaks for the run alone when the routine's own stop fell on the same request. The run is not taken
+  up again; its fire and tokens count, and its record says skipped (`FireOutcome::cut`). The hosted
+  daemon does the same at its monthly ceiling.
 - **Held delivery.** The fire's reply is stored first in the outbox (`HeldStore`, the binding's
   file), then sent to the owner's chat and appended **whole** to his transcript as one device note,
   `[routine <name> 2026-11-17 Tue 06:00] <text>` (`appendOwnerNote`; owner ruling 81: isolation

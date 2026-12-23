@@ -381,6 +381,179 @@ void testEngine2HostFires(ndtest::Ctx& c) {
   ndtest::rmTree(root);
 }
 
+// ---- (g) the monthly ceiling and the entries (lane E2-SML3, N8 and N9) -------------------------------
+// The instance with a ceiling in tokens: an answered request is pending until its turn or fire commits, as main.cpp's.
+struct Ceiling {
+  std::string root;
+  nimbusd::PosixFiles files;
+  sp::ScriptedProvider model{sp::Dialect::Anthropic};
+  std::vector<std::string> sent, rows;
+  nimbusd::HostedLoops loops;
+  std::unique_ptr<nimbusd::Engine2Host> host;
+  uint32_t pending = 0, spent = 0, limit = UINT32_MAX;
+  static uint32_t tokens(const orch::TurnSpend& s) { return s.total().promptTokens + s.total().completionTokens; }
+
+  Ceiling(ndtest::Ctx& c, const std::string& name, const std::vector<orch::LoopRecord>& stored = {}) : root(freshRoot(name)), files(root + "/mem/files") {
+    if (!stored.empty()) nimbusd::fsutil::writeFileAtomic(root + "/loops.json", orch::dumpLoops(stored));
+    nimbusd::HostedLoopHooks hooks;
+    hooks.world = [] { return orch::deliveryWorld("bot-token-fake", "555,777", "555"); };
+    hooks.chatAllowed = [](const std::string& chat) { return chat == "777"; };
+    hooks.fire = [this](const orch::LoopFireRequest& r) { return host->fire(r); };
+    loops.begin(root, hooks);
+    nimbusd::Engine2Options o;
+    o.dataDir = root;
+    o.files = &files;
+    o.head = [] { return std::string("anthropic"); };
+    o.model = [] { return std::string("claude-sonnet-5-5"); };
+    o.summarizerModel = [] { return std::string("claude-haiku-5-5"); };
+    o.key = [] { return std::string("sk-fake-ceiling"); };
+    o.utcOffsetMin = [](uint32_t) { return 0; };
+    o.deliver = [this](const std::string& chat, const std::string& text) { sent.push_back(chat + "|" + text); };
+    o.transport = &model;
+    o.loops = &loops;
+    o.chatId = orch::kHostedWebChatId;
+    o.roleOf = [](const std::string& chat) { return chat == "777" ? orch::Role::User : orch::Role::Admin; };
+    o.send.ownerChat = [] { return std::string("555"); };
+    o.captureRow = [this](const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
+      rows.push_back(chat + "|" + role + "|" + text + "|" + tags);
+      return std::string("m00000001");
+    };
+    o.pendingSpend = [this](const orch::TurnSpend& s) { pending += tokens(s); };
+    o.spend = [this](const orch::TurnSpend& s, const std::string&) { spent += tokens(s), pending = 0; };
+    o.paused = [this] { return spent + pending >= limit; };
+    host.reset(new nimbusd::Engine2Host(o));
+    c.eq(host->start(), "", name + ": the host starts");
+  }
+  ~Ceiling() {
+    host.reset();
+    ndtest::rmTree(root);
+  }
+  // The next answered request reaches the ceiling.
+  void almostThere() { limit = spent + 1; }
+  // A person's turn the ceiling stops midway: one request, then the pause line.
+  void stoppedTurn(ndtest::Ctx& c, const std::string& what) {
+    almostThere();
+    sent.clear();
+    const size_t asked = model.requests().size();
+    model.push(sp::call("calc", R"({"expression":"2+2"})"));
+    host->say(orch::kHostedWebChatId, "add things", "web");
+    c.ok(model.requests().size() == asked + 1 && sent.size() == 1 && sent[0] == web(nimbusd::kPausedLine), what + "a turn is stopped midway");
+    sent.clear();
+  }
+  static std::string web(const std::string& text) { return std::string(orch::kHostedWebChatId) + "|" + text; }
+  std::string said() const {
+    std::string all;
+    for (const std::string& s : sent) all += s + "\n";
+    return all;
+  }
+};
+
+// A routine that crosses the ceiling stops before its next request, and the owner reads which one and why, in his web chat
+// and his Telegram chat, whosever chat it is; it is kept as skipped, waits while the ceiling holds, and runs whole after.
+void testRoutineAtTheCeiling(ndtest::Ctx& c) {
+  std::printf("\n-- (g) the ceiling stops a routine too\n");
+  for (const char* chat : {"", "777"}) {
+    const std::string what = *chat ? "a member's: " : "the owner's: ";
+    Ceiling h(c, *chat ? "g777" : "g");
+    alignClockTo(12, 0);
+    h.model.push(sp::call("schedule", std::string(R"({"op":"create","kind":"routine","every":"every 5 min","text":"count things")") +
+                                          (*chat ? R"(,"chat":"777"})" : "}")));
+    h.model.push(sp::say("Set."));
+    h.host->say(orch::kHostedWebChatId, "every five minutes, count things", "web");
+    std::vector<orch::LoopRecord> back;
+    c.ok(orch::loadLoops(fileAt(h.root + "/loops.json"), back) && back.size() == 1 && h.loops.approve(back[0].id), what + "it is approved");
+    h.loops.tick(false, nullptr);
+    const auto fire = [&h] {
+      h.sent.clear();
+      h.rows.clear();
+      nimbusd::vclock::advance(320);
+      h.loops.tick(false, nullptr);
+    };
+    const auto last = [&h, &back] {
+      back.clear();
+      return orch::loadLoops(fileAt(h.root + "/loops.json"), back) && back.size() == 1 ? back[0].lastResult : orch::LastResult::None;
+    };
+    h.almostThere();
+    const size_t asked = h.model.requests().size();
+    h.model.push(sp::call("calc", R"({"expression":"1+1"})"));
+    fire();
+    c.eqi((int)h.model.requests().size(), (int)asked + 1, what + "one request, then the ceiling holds");
+    const std::string line = "The routine \"count things\" stopped partway: this month's spending limit is reached. Raise it on the web page "
+                             "under Assistant > Usage. This run isn't finished later; the routine runs again at its next time.";
+    c.eq(h.said(), h.web(line) + "\n555|" + line + "\n", what + "the owner reads which and why, and no other chat a word");
+    c.ok(h.rows.size() == 1 && h.rows[0] == h.web("system|" + line + "|e2"), what + "...and it stands in his web chat's history");
+    c.ok(last() == orch::LastResult::Skipped && back[0].firesToday == 1 && back[0].tokensToday > 0, what + "kept as skipped, its fire and tokens counted");
+    fire();
+    c.ok(h.model.requests().size() == asked + 1 && h.sent.empty(), what + "the next one waits, and nothing is said again");
+    h.limit = UINT32_MAX;
+    h.model.push(sp::say("Two things."));
+    fire();
+    c.eq(h.said(), (*chat ? "777|" : std::string(orch::kHostedWebChatId) + "|") + std::string("Two things.\n"), what + "raised: it runs whole");
+    c.ok(last() == orch::LastResult::Ok, what + "...and is kept as worked");
+  }
+}
+
+// While the ceiling holds, what costs nothing still arrives: a reminder the assistant set, due after a turn the ceiling
+// stopped midway; the owner's own, whose turn in the chat could not be paid; one while the head is held; a note kept for
+// the end of quiet hours. Its words, with no request and no line about the ceiling beside them.
+void testRemindersAtTheCeiling(ndtest::Ctx& c) {
+  std::printf("\n-- (h) a reminder arrives while the ceiling holds\n");
+  const std::string text = "take your pills";
+  {
+    Ceiling h(c, "h1");
+    alignClockTo(12, 0);
+    h.model.push(sp::call("schedule", "{\"op\":\"create\",\"kind\":\"reminder\",\"when\":\"" + whenIn(300) + "\",\"text\":" + jsonStr(text) + "}"));
+    h.model.push(sp::say("Set."));
+    h.host->say(orch::kHostedWebChatId, "remind me in five minutes", "web");
+    h.stoppedTurn(c, "the assistant's: ");
+    nimbusd::vclock::advance(400);
+    h.loops.tick(false, nullptr);
+    c.eq(h.said(), h.web(text) + "\n", "the assistant's reminder arrives after a stopped turn");
+    c.eqi((int)h.loops.count(), 0, "...once");
+  }
+  for (const char* state : {"the ceiling holds", "the ceiling holds after a stopped turn", "the head is held", "nothing is in the way"}) {
+    orch::LoopRecord l;
+    l.id = "lp0000a1";
+    l.name = l.prompt = text;
+    l.chatId = orch::kHostedWebChatId;
+    l.sched.kind = orch::SchedKind::Once;
+    l.sched.intervalSec = 600;
+    alignClockTo(12, 0);
+    l.nextRun = nimbusd::vclock::epoch() + 300;
+    l.enabled = l.approved = true;
+    l.createdBy = orch::CreatedBy::Owner;
+    const std::string what = std::string("the owner's own, ") + state + ": ", at = state;
+    Ceiling h(c, "h2", {l});
+    if (has(at, "stopped turn")) h.stoppedTurn(c, what);
+    else if (has(at, "ceiling")) h.limit = 0;
+    const bool clear = has(at, "nothing");
+    if (clear) h.model.push(sp::say("Time for your pills."));
+    if (has(at, "head")) orch::providerPark().pause("anthropic", orch::kPauseProviderLimit);
+    const size_t asked = h.model.requests().size();
+    nimbusd::vclock::advance(400);
+    h.loops.tick(false, nullptr);
+    orch::providerPark().resume("anthropic", orch::kPauseProviderLimit);
+    c.eq(h.said(), h.web(clear ? "Time for your pills." : text) + "\n", what + "it arrives");
+    c.eqi((int)h.model.requests().size(), (int)asked + clear, what + "a turn in the chat only where one can be paid");
+    c.eqi((int)h.loops.count(), 0, what + "once");
+  }
+  Ceiling h(c, "h3");
+  alignClockTo(23, 50);   // quiet hours
+  h.model.push(sp::call("schedule", R"({"op":"create","kind":"routine","every":"every 5 min","text":"say ORBIT"})"));
+  h.model.push(sp::say("Set."));
+  h.host->say(orch::kHostedWebChatId, "every five minutes say ORBIT", "web");
+  std::vector<orch::LoopRecord> back;
+  c.ok(orch::loadLoops(fileAt(h.root + "/loops.json"), back) && back.size() == 1 && h.loops.approve(back[0].id), "the routine is approved");
+  h.loops.tick(false, nullptr);
+  h.model.push(sp::say("ORBIT"));
+  nimbusd::vclock::advance(320);
+  h.loops.tick(false, nullptr);
+  h.stoppedTurn(c, "a held note: ");
+  nimbusd::vclock::advance(10 * 3600);
+  (void)h.host->idle(false);
+  c.eq(h.said(), h.web("ORBIT") + "\n", "the note held for quiet hours arrives after a stopped turn");
+}
+
 // Lane E2-COPYB (third read, item 7): a one-shot that reached the owner and then failed retires with no message and
 // one log line; one that failed twice before reaching anyone is said by who created it (ref L02).
 void testOneShotRetirements(ndtest::Ctx& c) {
@@ -451,6 +624,8 @@ int main() {
   testEngineOneToolsUnchanged(c);
   testEngine2HostFires(c);
   testOneShotRetirements(c);
+  testRoutineAtTheCeiling(c);
+  testRemindersAtTheCeiling(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

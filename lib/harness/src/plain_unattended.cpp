@@ -52,6 +52,15 @@ std::string oneLine(const std::string& s, size_t cap) {
   return out;
 }
 
+// A routine's name inside a line of the device's own (E2-SML3 N10; a model or another person may have written it): one line,
+// with no quote or bracket that could end the line's quotes or read as a mark of the device's.
+std::string nameInLine(const std::string& name) {
+  std::string out = oneLine(name, kNameMax);
+  for (const char* mark : {"\"", "\xE2\x80\x9C", "\xE2\x80\x9D", "\xE2\x80\x9E", "[", "]", "(", ")", "{", "}", "<", ">"})
+    for (size_t at; (at = out.find(mark)) != std::string::npos;) out.erase(at, std::strlen(mark));
+  return out;
+}
+
 // Cut on a character boundary at most `cap` bytes.
 std::string cutText(const std::string& s, size_t cap) {
   if (s.size() <= cap) return s;
@@ -674,18 +683,24 @@ bool depsOk(const RoutineDeps& d) {
          d.owner.deliver && d.owner.append;
 }
 
-// The fire's note, final: the limit it stopped at, or nothing at all (silence); and the owner's line when his own did.
-FireResult finish(Fire& f, const TurnOutcome& o, uint64_t now, FireReport& out) {
-  const bool tripped = o.trip != GuardTrip::None;
-  if (!f.limit.empty()) routineCutLine(f.fire.def.name, f.limit, out.ownerLine);
-  if (!f.captured && !tripped && !f.railed) return FireResult::Silent;
+// The note as it goes: how the fire stopped, and whether it writes from outside content.
+void closeNote(Fire& f, const TurnOutcome& o, uint64_t now) {
   if (!f.captured) f.openNote();
-  f.note.stop = tripped ? guardTripSlug(o.trip) : f.railed ? kRailStop : "";
+  f.note.stop = o.trip != GuardTrip::None ? guardTripSlug(o.trip) : f.railed ? kRailStop : "";
   // A fire that opened tainted (its state or its instruction came from outside content) writes from it too (E2-SML3).
   f.note.outside = f.deps.head.tainted || std::find(o.end.events.begin(), o.end.events.end(), "change:outside") != o.end.events.end();
   f.note.state = HeldState::Ready;
   // P8: held for quiet hours, it lives its whole hold after they end.
   f.note.expires = std::max(f.note.expires, quietEndAfter(f.deps.quiet, now, f.deps.tzMinutes) + f.holdS());
+}
+
+// The fire's note, final: the limit it stopped at, or nothing at all (silence); and the owner's line when his own did.
+FireResult finish(Fire& f, const TurnOutcome& o, uint64_t now, FireReport& out) {
+  if (!f.limit.empty()) routineCutLine(nameInLine(f.fire.def.name), f.limit, out.ownerLine);
+  // Nothing to say, or (N11) the owner's limit stopped it before its last round: his line alone speaks for the run.
+  const bool says = f.limit.empty() && (o.trip != GuardTrip::None || f.railed);
+  if (!f.captured && !says) return FireResult::Silent;
+  closeNote(f, o, now);
   out.noteId = f.note.id;
   (void)f.deps.held->dropExpired(now);   // room for this one before the outbox counts as full
   const Status put = f.deps.held->put(f.note);

@@ -678,6 +678,7 @@ class Engine2Host {
   // did work (a paid call may have run).
   bool idle(bool ownerWaiting) {
     if (!running()) return false;
+    freshParts();
     // Lane E2-SCHED: a routine note held for quiet hours goes once they end (one note a step).
     if (o_.loops && plain::drainHeld(held_, binding_->ownerSink(), vclock::epoch(), tzNow(), quiet(), dayStart()))
       return true;
@@ -735,6 +736,16 @@ class Engine2Host {
     return true;
   }
 
+  // Lane E2-SML3 N9: an owner's reminder is a turn in its chat only while such a turn can be paid and answered, on the
+  // stand-in where one is open (the device's bindChatTurns); else its stored text goes. Any other fire: as it is.
+  bool fireIsATurn(const std::string& id, bool& standIn) {
+    std::string held;
+    if (o_.loops->firesAsRoutine(id)) return true;
+    if (paused()) return false;
+    if (!headHeldNow(held)) return true;
+    return standIn = standInNow();
+  }
+
   // Lane E2-SCHED: the routines tick's fire hook while engine 2 runs (the engine thread, between
   // turns). The owner's entries deliver to the owner conversation, as the hosted owner chat is one; lane
   // E2-P-SUB2: an entry a member set runs in and posts to that member's chat (their binding), and waits
@@ -749,7 +760,10 @@ class Engine2Host {
       o.retryAfterSec = 60;
       return o;
     }
+    freshParts();
+    const bool turn = fireIsATurn(req.id, standIn);
     nimbus::orch::schedule::FireBinding b = fireBinding(route, standIn);
+    if (!turn) b.inChat = nullptr;
     nimbus::orch::LoopFireRequest owner = req;
     owner.chatId = route.chat;
     const std::string chatBefore = curChat_;
@@ -966,6 +980,10 @@ class Engine2Host {
     if (plain::headHeld(p, keyOf(p), false, nowMs, held)) return;   // held again since: no "back" line
     const std::string line = plain::backLine(p, p == head_.slot.provider ? head_.slot.model : std::string());
     std::fprintf(stderr, "[nimbusd] engine2: %s answers again: the owner is told\n", p.c_str());
+    tellOwner(line);
+  }
+  // A line of the instance's own to the owner: his web chat and his Telegram chat.
+  void tellOwner(const std::string& line) {
     if (!o_.deliver) return;
     o_.deliver(o_.chatId, line);
     const std::string tg = o_.send.ownerChat ? o_.send.ownerChat() : std::string();
@@ -1218,8 +1236,21 @@ class Engine2Host {
     r.tzMinutes = tzNow();
     r.held = &held_;
     r.quiet = quiet();
+    // Lane E2-SML3 N8: each answered request counts toward the ceiling at once, and the ceiling stops the fire before its
+    // next one; the owner reads which routine and why, whosever chat it is. `answered` counts a turn's requests alone.
+    if (o_.pendingSpend)
+      r.pendingSpend = [this](const std::string& p, const std::string& m, const nimbus::orch::TokenUsage& u) {
+        nimbus::orch::TurnSpend s;
+        s.add(p.c_str(), m.c_str(), plain::ledgerUsage(p, m, u));
+        o_.pendingSpend(s);
+      };
+    r.paidHeld = [this](const std::string&) { return paused() ? std::string(kPausedLine) : std::string(); };
     const plain::Status st = plain::runRoutine(r, f, out);
     routineSpawnOrigin(false, /*clear=*/true);
+    if (!out.ownerLine.empty()) {
+      tellOwner(out.ownerLine);
+      if (o_.captureRow) (void)o_.captureRow(o_.chatId, "system", out.ownerLine, "e2");
+    }
     if (o_.spend) o_.spend(plain::turnSpendOf(out.outcome, head_.slot.provider, r.head.model), "routine");   // like a turn
     return st;
   }
@@ -1250,8 +1281,7 @@ class Engine2Host {
     if (takesCopies()) photoIds_.begin(b.config().chatKey);
     sent_.clear();
     unsent_.clear();
-    gateSeen_ = gate_.refused();
-    pausedTold_ = false;
+    freshParts();
     spawnOriginFor(chat, msg.trigger);
     PlainTurn t;
     t.status = b.turn(msg, t.out);
@@ -1260,6 +1290,7 @@ class Engine2Host {
     attended_ = false;
     const bool stopped = gate_.refused() != gateSeen_ || pausedTold_;
     if (stopped && !pausedTold_) (void)deliverPart(kPausedLine);   // the ceiling stopped it and no part went yet
+    freshParts();   // E2-SML3 N9: what goes out after this turn (a reminder, a held note) is not its failure line
     curChat_.clear();
     t.sent.swap(sent_);
     t.unsent.swap(unsent_);
@@ -1492,6 +1523,11 @@ class Engine2Host {
     return plain::Status::fail(tx::Err::InvalidArgument, "nimbusd::Engine2Host::skill");
   }
 
+  // No request was refused yet and the pause line has not gone: before a turn or anything else that delivers, and after it.
+  void freshParts() {
+    gateSeen_ = gate_.refused();
+    pausedTold_ = false;
+  }
   // One part of the running turn to the chat it came from (a boot's resume or a fire: the owner chat).
   bool deliverPart(const std::string& raw, const std::string& to = std::string()) {
     // Lane E2-R8b: the ceiling stopped the turn: the pause line in place of the failure line, and nothing after it.

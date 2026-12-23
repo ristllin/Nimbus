@@ -124,6 +124,7 @@ FireOutcome outcomeOf(const plain::Status& st, const plain::FireReport& rep, uin
   // A silent fire is not "the same result again" (the repeat breaker hashes this).
   o.detail = rep.output.text.empty() ? std::to_string(now) : rep.output.text;
   o.tokens = tokensOf(rep);
+  o.cut = o.ok && !rep.ownerLine.empty();
   if (!o.ok) o.error = statusText(st.ok() ? rep.status : st);
   return o;
 }
