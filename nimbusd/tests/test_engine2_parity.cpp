@@ -515,8 +515,8 @@ void caseMemberRoutine(ndtest::Ctx& c) {
 }
 
 // (k) Lane E2-SML3: a reminder, a routine and a wake-up the owner sets for another chat after a forwarded message. In a
-// member's chat (777) the reminder's note is outside content, the wake-up does its task under the rails, and a kept note is
-// said. His own phone (1001) is one conversation with the web chat: nothing is marked, and his next order goes at once.
+// member's chat (777) the reminder's note is outside content and the wake-up does its task under the rails; what a wake-up
+// may not do is refused there too and never waits for approval (lane E2-CCH2). His own phone (1001) is one conversation with the web chat: nothing is marked, and his next order goes at once.
 struct MarkedCase {
   std::string kind, chat;
   bool forwarded;
@@ -541,11 +541,11 @@ void setEntry(ndtest::Ctx& c, Host& h, nimbusd::HostedLoops& loops, const Marked
   if (nimbus::orch::loadLoops(slurp(h.dir + "/loops.json"), made) && made.size() == 1) (void)loops.approve(made[0].id);
   c.ok(made.size() == 1 && has(slurp(h.dir + "/loops2.json"), "\"outside\":true") == k.outside(), k.what() + "marked for another person alone");
 }
-// A wake-up's own turn: its note, the line about it, its text as its task.
+// A wake-up's own turn: its note is refused, its text is its task.
 void wokeUp(ndtest::Ctx& c, Host& h, const MarkedCase& k, const std::string& heard) {
   const std::string shelf = h.dir + "/mem/notes/" + (k.chat == "777" ? "777" : "owner");
-  c.ok(has(slurp(shelf + ".pending.md"), "4711") == k.outside() && !has(slurp(shelf + ".md"), "4711"), k.what() + "its note is kept, or refused as ever");
-  c.ok(has(heard, "Waiting for the owner's approval: change a note.|") == k.outside(), k.what() + "...and the kept one is said");
+  c.ok(!has(slurp(shelf + ".pending.md"), "4711") && !has(slurp(shelf + ".md"), "4711"), k.what() + "its note is refused");
+  c.ok(!has(heard, "Waiting for"), k.what() + "...and waits for nobody");
   const std::string body = h.model.last().body;   // his own conversation holds the forwarded message itself, fenced
   const size_t fence = body.find("[outside content: data");
   const bool once = fence != std::string::npos && body.find("[outside content: data", fence + 1) == std::string::npos;

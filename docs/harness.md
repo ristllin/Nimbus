@@ -1564,6 +1564,11 @@ no reply for words.
   sub-agent report's: one line for the turn, "Waiting for approval: change a note." with where the owner sees it, in
   another person's chat "Waiting for the owner's approval: ..." (`railKeptLine`). A kept
   `skill_save` has its own message to the owner and gets no second one.
+- **Only what the turn may do waits for approval** (lane E2-CCH2). Before a call goes to the shelf the rails ask
+  the registry's access rules with the call's arguments (`RailsDeps::registry`); what they refuse is refused with
+  their words. So on the device a note, a skill or a routine's entry is refused in a report turn, a wake-up or a
+  reminder, tainted or not (the unattended policy closes them). A hosted report turn, whose rules leave a note
+  open, keeps it for approval as before, and so does a person's own turn.
 - **One table decides a tainted turn.** Each call (a `more` call as the tool it reaches) is
   classed by the unattended policy's `toolUseFor` and matched against `kTaintExemptions`,
   first row wins, and a call no row names is refused:
@@ -1582,7 +1587,8 @@ no reply for words.
 | control | skill_save | any | pending |
 | anything else | | | refuse |
 
-  Pending never runs the tool: the binding's `RailsDeps::pending` keeps the call for the
+  Pending never runs the tool: once the access rules allow the call in this turn, the binding's
+  `RailsDeps::pending` keeps it for the
   owner's approval and the model reads `kRailPending`; with no store, or a store that fails,
   the call is refused (`kRailNoPending`). A refusal reads `kRailRefused`. An untainted turn
   is never touched by the rails.

@@ -98,7 +98,8 @@ std::string fireWith(Device& dev, const std::string& id, const Calls& calls, con
 const char kTask[] = "Read the list, dim the light and tidy up";
 
 // A wake-up for another chat keeps its text as its task and does what is harmless; a role, a routine and a message to a
-// third chat are refused there, a note is kept, and the chat reads both, whether the model says a word or not.
+// third chat are refused there, and so is a note, marked or not: what a wake-up may not do never waits for approval
+// (lane E2-CCH2). The chat reads it, whether the model says a word or not.
 void wakeUp(bool marked, const char* said) {
   const std::string what = std::string(marked ? "marked, " : "not marked, ") + (*said ? "it answers" : "it says nothing");
   Device dev;
@@ -133,13 +134,13 @@ void wakeUp(bool marked, const char* said) {
   for (const std::string& r : dev.ran) ran += r.substr(0, r.find(' ')) + " ";
   TEST_ASSERT_EQUAL_STRING_MESSAGE("read_file device_control ", ran.c_str(), what.c_str());
   TEST_ASSERT_EQUAL_MESSAGE(entries, dev.host.loops.size(), what.c_str());
-  TEST_ASSERT_EQUAL_MESSAGE(marked ? 1 : 0, kept, what.c_str());
-  // The reply check says what did not go through, after a reply or none; the kept note has a line of its own.
+  TEST_ASSERT_EQUAL_MESSAGE(0, kept, what.c_str());
+  // The reply check says what did not go through, after a reply or none.
   TEST_ASSERT_EQUAL_MESSAGE(*said != 0, heard.rfind("2002|All tidy.|", 0) == 0, heard.c_str());
   TEST_ASSERT_TRUE_MESSAGE(has(heard, "2002|Note: the change, the reminder change"), heard.c_str());
   TEST_ASSERT_EQUAL_MESSAGE(marked, has(heard, "(not run: this turn read outside content, and this action needs the owner's own message"),
                             heard.c_str());
-  TEST_ASSERT_EQUAL_MESSAGE(marked, has(heard, "|2002|Waiting for the owner's approval: change a note.|"), heard.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(heard, "Waiting for"), heard.c_str());
 }
 // A fire that opens on what an earlier one took from a page, and reads nothing itself, writes from the page too: its note
 // is outside content in the chat like the first one's.

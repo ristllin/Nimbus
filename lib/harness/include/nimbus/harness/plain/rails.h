@@ -10,6 +10,7 @@
 #include "nimbus/orch/tx/arena.h"
 #include "nimbus/orch/tx/digest.h"   // DigestEntry
 #include "nimbus/orch/tx/item.h"
+#include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/unattended_policy.h"   // ToolUse, toolUseFor: the one tool classification (RB-Q2a)
 
 // plain/rails.h - the safety rails on the plain engine (PRD section 8.1). None reads the
@@ -154,6 +155,9 @@ using RailNotedFn = std::function<void(const TurnCtx& turn, const ToolCall& call
 struct RailsDeps {
   RailPendingFn pending;   // null: a Pending verdict is refused (nothing is kept, nothing runs)
   RailNotedFn noted;       // null: nothing is told
+  // Lane E2-CCH2: whose access rules a call must pass before it may wait for approval: what they refuse in this turn is
+  // refused with their words, never kept. Null: nothing is asked (a rig with no rules).
+  const nimbus::orch::ToolRegistry* registry = nullptr;
 };
 
 // Registers the gate in HookSlot::Rails on beforeDispatch: Allow is Run, Pending is Answer

@@ -240,6 +240,17 @@ Status railFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, R
 
 namespace {
 
+// Lane E2-CCH2: the access rules refuse `call` in this turn, as its own dispatch would; `why` gets their words.
+bool closedHere(const RailsDeps& deps, const TurnCtx& turn, const ToolCall& call, std::string& why) {
+  if (!deps.registry || !turn.who) return false;
+  ArduinoJson::JsonDocument args;
+  (void)parseArgs(call.argsJson, args);   // railFor read them
+  const auto access = deps.registry->accessFor(call.name, args.as<ArduinoJson::JsonObjectConst>(), *turn.who);
+  if (access.kind == orch::ToolRegistry::Verdict::Allow) return false;
+  if (!access.reason.empty()) why = access.reason;
+  return true;
+}
+
 DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   DispatchDecision d;
   d.verdict = DispatchVerdict::Refuse;
@@ -253,6 +264,7 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
     if (deps.noted) deps.noted(*dc.turn, call, false);
     return d;
   }
+  if (closedHere(deps, *dc.turn, call, d.text)) return d;
   d.text = texts::tool_results::kRailNoPending;
   if (!deps.pending || !deps.pending(*dc.turn, call).ok()) {
     if (deps.noted) deps.noted(*dc.turn, call, false);

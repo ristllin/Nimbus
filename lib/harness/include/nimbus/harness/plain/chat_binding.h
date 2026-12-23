@@ -1260,6 +1260,7 @@ class ChatBinding {
     (void)installSuppression(*hooks_);
     RailsDeps rails;
     rails.pending = d_.railPending;
+    rails.registry = d_.registry;
     rails.noted = [this](const TurnCtx& t, const ToolCall& c, bool kept) { railNoted(t, c, kept); };
     Status st = installRails(*hooks_, rails);
     if (st.ok()) {
