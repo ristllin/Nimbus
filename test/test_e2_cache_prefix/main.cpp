@@ -40,6 +40,7 @@
 #include "nimbus/harness/plain/agents.h"   // agentReportNote: a report turn's note (lane E2-INT630)
 #include "nimbus/harness/plain/arg_types.h"   // registerMore: engine 2's `more` (lane E2-CCH2)
 #include "nimbus/harness/plain/chat_binding.h"
+#include "nimbus/harness/plain/connector_watch.h"   // lane E2-CON1
 #if __has_include("nimbus/harness/plain/prefix.h")
 #include "nimbus/harness/plain/prefix.h"
 #define E2_CACHE_TREE 1   // the lane's tree; the tree before it runs the rule-A cases only (red)
@@ -321,6 +322,7 @@ struct Device {
   bool hostedReport = false;             // a report as on the hosted twin: no class, so ChatMessage::closed is off
   std::vector<std::string> parts;        // what the person was sent
   std::string openQ;                     // his open questions, as the store renders them
+  std::vector<nimbus::orch::ConnectorInfo> connectors;   // his, which the provider itself runs (lane E2-CON1)
   std::string answer;                    // the head's last words of a turn ("": "done: " and the message)
   bool voice = false;                    // voice replies are on
   std::string note;                    // the parked results' notes
@@ -359,6 +361,7 @@ struct Device {
     d.sendPart = [this](const std::string&, const std::string& text) { return parts.push_back(text), true; };
     d.openQuestions = [this] { return openQ; };
     if (voice) d.voiceReplies = [this] { return voice; };
+    d.connectors = [this] { return connectors; };
     d.railPending = [this](const plain::TurnCtx&, const plain::ToolCall& c) { return shelf.push_back(c.name), plain::Status::success(); };
     d.railNoted = [this](const plain::TurnCtx&, const plain::ToolCall& c, bool kept) { told.push_back(c.name + (kept ? " kept" : " blocked")); };
     if (probeSays >= 0)
@@ -1418,6 +1421,56 @@ static void test_cch2_open_questions_stay_in_a_turn_nobody_writes() {
   dev.say("1001", "two");
   TEST_ASSERT_EQUAL_STRING("", changes(dev, 0).c_str());
 }
+// Lane E2-CON1: a connector whose server is down is left out and named at the end of the last tool's description, ahead of all the
+// provider keeps. That stands in every turn of the owner's chat, whatever the turn's own request may carry, so a report, a wake-up
+// or a reminder between two messages changes nothing. Beside it a healthy one: a report carries none (E2-CCH2's limit), a wake-up
+// does, and his next message finds what his last one stored.
+static nimbus::orch::ConnectorInfo toolServer(const std::string& name, bool openai) {
+  nimbus::orch::ConnectorInfo c;
+  c.name = c.type = name;
+  c.prov = openai ? "openai" : "anthropic", c.kind = "mcp", c.url = "https://" + name + ".example.test/mcp";
+  c.enabled = true;
+  return c;
+}
+// What is wrong when a turn of kind `k` runs between two of his messages while benchtools is left out ("": nothing).
+static std::string besideOneLeftOut(const Kind& k, bool openai, bool docs) {
+  plain::connectorWatch = plain::ConnectorWatch();
+  Device dev;
+  dev.openai = openai;
+  dev.rules();
+  dev.connectors = {toolServer("benchtools", openai)};
+  if (docs) dev.connectors.push_back(toolServer("docs", openai));
+  const sp::Step refused = sp::httpError(400, R"({"type":"error","error":{"type":"invalid_request_error","message":"down"}})");
+  dev.say("1001", "one", {refused});   // all are left out, then the dead one is tried again and found, then docs is back
+  dev.pause(30);
+  dev.say("1001", "two", {refused});
+  dev.pause(30);
+  dev.say("1001", "three");
+  const size_t his = dev.sent.size() - 1;
+  dev.pause(30);
+  dev.unattended("1001", k.cls, k.name);
+  dev.pause(30);
+  dev.say("1001", "four");
+  std::string out;
+  TEST_ASSERT_EQUAL(his + 3, dev.sent.size());
+  for (size_t i = his; i < dev.sent.size(); ++i)
+    if (dev.sent[i].body.find("tries again): benchtools\"") == std::string::npos) out += " request " + std::to_string(i - his + 1) + " does not say it;";
+  if (docs && dev.sent[his].body.find("docs.example.test") == std::string::npos) out += " docs is not in use;";
+  out += changedFields(dev.sent[his].body, dev.sent.back().body);
+  if (!docs || k.cls != Class::SubagentReport) out += changes(dev, his);
+  return out;
+}
+static void test_con1_a_connector_left_out_keeps_the_whole_prefix() {
+  std::string red;
+  for (const bool openai : {false, true})
+    for (const bool docs : {false, true})
+      for (const Kind& k : kKinds) {
+        const std::string c = besideOneLeftOut(k, openai, docs);
+        if (!c.empty()) red += std::string("\n  ") + (openai ? "openai, " : "anthropic, ") + k.name + (docs ? ", docs beside it: " : ": ") + c;
+      }
+  plain::connectorWatch = plain::ConnectorWatch();
+  TEST_ASSERT_EQUAL_STRING("", red.c_str());
+}
 // A file saved on the web page between two messages: the head learns of it, and the prefix stands.
 static void test_cch2_a_file_from_outside_keeps_the_whole_prefix() {
   Device dev;
@@ -2007,6 +2060,7 @@ int main(int, char**) {
   RUN_TEST(test_cch2_every_kind_of_turn_keeps_the_whole_prefix);
   RUN_TEST(test_cch2_open_questions_stay_in_a_turn_nobody_writes);
   RUN_TEST(test_cch2_a_file_from_outside_keeps_the_whole_prefix);
+  RUN_TEST(test_con1_a_connector_left_out_keeps_the_whole_prefix);
   RUN_TEST(test_cch2_what_is_closed_is_refused_at_the_call);
   RUN_TEST(test_cch2_a_wakeup_may_set_its_next_hop_and_nothing_else_of_the_schedule);
   RUN_TEST(test_cch2_a_refused_change_is_told_to_the_safety_tab);

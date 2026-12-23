@@ -1831,12 +1831,15 @@ const std::string& describe(const RenderInput& in, const ToolSpec& t, const Prov
 }
 
 // Lane E2-CON1: of the owner's connectors, those left out for now are switched off in `cs`; in his own chats the last tool's
-// description says which and why (another person's chat reads nothing of his servers).
-static void leaveOut(const RenderInput& in, const std::string& head, const orch::BearerFn& bearer, std::vector<orch::ConnectorInfo>& cs,
-                     ProviderTools& out) {
-  if (in.head->ownersChat) out.last = in.tools->back().description;
-  in.planPhotos->connectors = connectorWatch.look(cs, bearer, head.c_str(), in.turnPhotos->connectors == TurnPhotos::Connectors::First,
-                                                  in.turn->startedMs, in.head->ownersChat ? &out.last : nullptr);
+// description says which and why (another person's chat reads nothing of his servers). It stands ahead of all the provider keeps,
+// so every turn of his chat says it, a report too, which carries none of them (`rides` false): the watch learns nothing from that.
+static void leaveOut(const RenderInput& in, const std::string& head, const orch::BearerFn& bearer, bool rides,
+                     std::vector<orch::ConnectorInfo>& cs, ProviderTools& out) {
+  std::string* const said = in.head->ownersChat ? &out.last : nullptr;
+  if (said) *said = in.tools->back().description;
+  const bool first = rides && in.turnPhotos->connectors == TurnPhotos::Connectors::First;
+  const bool carries = connectorWatch.look(cs, bearer, head.c_str(), first, in.turn->startedMs, said);
+  in.planPhotos->connectors = rides && carries;
 }
 
 void providerTools(const RenderInput& in, ProviderTools& out) {
@@ -1849,7 +1852,8 @@ void providerTools(const RenderInput& in, ProviderTools& out) {
   const orch::ConnectorGrantScope grant(granted);
   std::vector<orch::ConnectorInfo> cs = in.head->connectors();
   const orch::BearerFn bearer = in.head->bearer ? orch::BearerFn(in.head->bearer) : orch::BearerFn();
-  if (granted == orch::ConnectorGrant::Owner && in.planPhotos && in.turnPhotos) leaveOut(in, head, bearer, cs, out);
+  const bool rides = granted == orch::ConnectorGrant::Owner;
+  if ((rides || in.head->ownersChat) && in.planPhotos && in.turnPhotos) leaveOut(in, head, bearer, rides, cs, out);
   if (head == "anthropic") anthropicTools(cs, bearer, out);
   else openaiTools(cs, bearer, out);
 }

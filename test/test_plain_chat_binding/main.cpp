@@ -8633,6 +8633,7 @@ static void test_ntc1_r8_an_instruction_in_a_download_name_never_changes_a_note_
 #include "connector_down_tests.h"   // lane E2-CON1
 
 static void runNoticeTests() {
+  con1::run();   // lane E2-CON1
   RUN_TEST(ntc1::test_pho2_the_bindings_own_input_and_outcome_start_empty_each_turn);
   RUN_TEST(ntc1::test_ntc1_a_the_reply_to_a_notice_carries_the_notice_once_with_its_time);
   RUN_TEST(ntc1::test_ntc1_b_after_a_restart_the_notice_is_there_once_never_twice);
@@ -8819,7 +8820,6 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids);
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_thinks_as_the_chat);
   RUN_TEST(test_e2z72_the_files_search_and_the_import_tick_between_reads);
-  con1::run();
   runPrc1Tests();
   runTruthLineTests();
   runCardRestartAndNoticeTests();   // E2-Z27 to E2-Z63, E2-NTC1 (main stays under the length gate)

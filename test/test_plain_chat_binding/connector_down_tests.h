@@ -371,6 +371,34 @@ void test_only_the_owners_chat_reads_of_a_connector() {
   r.turn("benchtools! -");
   r.turn("-");
 }
+// The watch learns from requests that carried his connectors alone. A report and a marked wake-up in his chat carry none (lane
+// E2-CCH2, connectorRide): refused, they blame no connector, answered they clear none, and they are no try. A wake-up of his own is
+// as his message. Each of them has the fact in its request, as his own have (test_e2_cache_prefix compares the bytes).
+void test_a_turn_that_carries_none_teaches_the_watch_nothing() {
+  Rig r({"benchtools", "docs"});
+  r.boot();
+  const auto nobodys = [&r](plain::Trigger t, bool marked, const char* carried) {
+    plain::ChatMessage m;
+    m.trigger = t, m.outside = marked, m.text = "[device] look into it";
+    r.p.log.clear();
+    (void)r.dev.binding->turn(m, r.dev.out);
+    TEST_ASSERT_EQUAL_STRING(carried, r.p.log.c_str());
+  };
+  using T = plain::Trigger;
+  r.turn("benchtools+docs");
+  r.p.alsoRefuses = [](const std::string& body) { return has(body, "\"tools\""); };
+  nobodys(T::AgentResult, false, "-! account");
+  nobodys(T::Routine, true, "-!");   // (the account was asked a moment ago)
+  r.p.alsoRefuses = nullptr;
+  r.p.down = {"benchtools"};
+  r.turn("benchtools+docs! -");
+  for (const bool marked : {false, true}) {
+    nobodys(marked ? T::Routine : T::AgentResult, marked, "-");
+    TEST_ASSERT_TRUE_MESSAGE(has(r.dev.model.last().body, (std::string(kFact) + ", docs").c_str()), marked ? "marked" : "report");
+  }
+  nobodys(T::Routine, false, "benchtools! -");
+  r.turn("docs");
+}
 // Nor that Mistral refused his key.
 void test_a_refused_key_is_read_in_the_owners_chat_alone() {
   for (const char* id : {"1001", "3003", "-100500"}) {
@@ -1031,6 +1059,7 @@ void run() {
   RUN_TEST(test_another_cause_costs_one_refused_request_and_no_connector);
   RUN_TEST(test_a_try_refused_for_another_cause_changes_nothing);
   RUN_TEST(test_only_the_owners_chat_reads_of_a_connector);
+  RUN_TEST(test_a_turn_that_carries_none_teaches_the_watch_nothing);
   RUN_TEST(test_a_refused_key_is_read_in_the_owners_chat_alone);
   RUN_TEST(test_what_the_owner_changes_is_tried_at_the_next_message);
   RUN_TEST(test_works_again_is_not_lost_behind_his_change);

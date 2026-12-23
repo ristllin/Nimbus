@@ -1281,13 +1281,13 @@ after a restart.
   trouble again within a day is looked for in the same turn, at most three alone, and a fourth when it is the last. So over three
   hours with one connector that fails now and then the tools change at most 12 times in 36 messages, and a change is what costs:
   the conversation is cached anew. With one message an hour a healthy one rides in nine of ten from the third on, beside a dead
-  one or one that comes and goes (tests hold both). Refused without them too: another cause, they come back
-  and the turn asks no more on their account, unless its photos go as their lines after that. A try is made at a turn's first
+  one or one that comes and goes (tests hold both). Refused without them too: another cause, they come back and the turn asks no more on their account, unless its photos go as their lines after that. A try is made at a turn's first
   request only: thinking is bound to the tools it was made under, so inside a turn the open turn's thinking is left out alone
   first, and goes with the connectors after that. A fall-over leaves the verdict open. Who rode is read from what the codec wrote.
   `providerTools` leaves the connector out and says so after the last tool's description (`kConnOut`, for those this head would
-  carry), so a refused try leaves the cached prefix byte for byte as it was. That fact and the owner's lines
-  (`ChatBinding::tellConnectors`, at the turn's end) stand in his own chats alone (`HeadEndpoint::ownersChat`); a second admin's
+  carry), so a refused try leaves the cached prefix byte for byte as it was. Every turn of his chat has that fact, a report
+  too, though it carries no connector: it stands ahead of the conversation, and the watch learns only from a request that
+  carried one. That fact and the owner's lines (`ChatBinding::tellConnectors`, at the turn's end) stand in his own chats alone (`HeadEndpoint::ownersChat`); a second admin's
   chat and a group have neither, nor that Mistral refused his key. He hears of one connector two hours after its last line at the
   earliest and three times a day at the most, when it is not as he last heard; his own change of it does not wait. That memory
   is by the wall clock and in the file, so a restart does not shorten it. Helpers on OpenAI keep the full list: no recorded answer shows what a dead
@@ -1952,7 +1952,8 @@ caused the turn:
   are then other ones, so an owner with such a connector on his head still pays for the whole conversation at every
   report; only his next message can read what his last one stored. A wake-up or a reminder in the chat carries it as his
   own message there does, whatever his routine switch says, except one whose entry was set for another person's chat
-  after outside content: that one carries nothing the provider runs (`ChatBinding::connectorRide`).
+  after outside content: that one carries nothing the provider runs (`ChatBinding::connectorRide`). One that is left out
+  because its server is down (`kConnOut`) is named in every turn alike, so with that one alone a report costs nothing more.
 
 A binding registers each always-on tool with the declared bytes,
 `reg.add(d->name, d->description, handler, plain::declSchema(*d, shortHost))` with
