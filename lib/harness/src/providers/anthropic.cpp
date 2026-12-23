@@ -769,6 +769,7 @@ struct AntRun {
                       // to misses the library's own limit of 65,535 slots, and writes over itself (review H1)
   bool done = false, errored = false, terminated = false, ended = false;
   bool byError = false;   // it ended by errors, and `error`, the newest one's text, is why
+  bool noServer = false;  // a tool server of its did not answer (mcp_connection_failed_error, mcp_authentication_failed_error)
   std::string error;
   bool whole = true;   // no page is left, and its messages fit a document
   nimbus::orch::ToolTally byName;
@@ -798,6 +799,7 @@ static void antTake(AntRun& r, JsonObjectConst ev, ResultEnvelope& env) {
   } else if (!strcmp(type, "session.error")) {
     r.error = ev["error"]["message"] | "agent error";
     if (antEnds(ev)) r.errored = r.byError = true;
+    r.noServer = r.noServer || !strncmp(ev["error"]["type"] | "", "mcp_", 4);
     if (!kAntNewWait) strncpy(env.error, r.error.c_str(), sizeof(env.error) - 1);   // the last word wins there
   } else if (!strcmp(type, "session.status_terminated")) {
     r.terminated = true;
@@ -815,6 +817,7 @@ static void antSettle(AntRun& r, ResultEnvelope& env) {
   }
   if (r.done && !r.errored && !r.error.empty() && !r.messages().size()) r.errored = r.byError = true;
   if (kAntNewWait && r.byError && !r.error.empty()) strncpy(env.error, r.error.c_str(), sizeof(env.error) - 1);
+  if (r.done && !r.errored && r.noServer) r.tail += "\n[note: a tool server did not answer during this run]";
 }
 
 // The newest messages of a run whose middle is not read (review H5): the report is the last thing an agent writes. A document
@@ -849,6 +852,7 @@ static void antEventFilter(JsonDocument& filter) {
   ci["type"] = true; ci["text"] = true;
   di["stop_reason"]["type"] = true;
   di["error"]["message"] = true;
+  di["error"]["type"] = true;
   di["error"]["retry_status"]["type"] = true;
   di["name"] = true;   // agent.*tool_use: which tool ran (provenance)
   filter["next_page"] = true;

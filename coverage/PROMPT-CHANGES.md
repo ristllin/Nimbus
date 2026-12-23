@@ -2843,3 +2843,13 @@ PC-0175, PC-0176: not used.
 - lane: RB-R4 (lane E2-EVP1, 22 Dec 2026, item 43 of the list, asked for by the coordinator; the provider end lines file under RB-R4 as PC-0704 did)
 - prd: section 8.1 (a failure reaches the person as a report turn); AGENTS.md rule 9 (facts, no orders)
 - why: the provider pages a run's events (1,000 on a page, measured 22 Dec 2026) and antPoll read the first page alone, so a run with more never ended. An ended run's pages are read now, ten at most, and a document holds about 6,500 messages. Of a longer run the ten newest messages are read as well, the report among them, and the result says "[note: this run was too long to read whole - some of its earlier messages are missing here]" (92 B) in the tail of the agent's result. A fact, no order; it stands in a report turn's material, only when it happened. The file is shared, so the earlier engine's catalog holds it; its image never makes it (kAntNewWait false). Tests: test_harness_ant_subsession test_a_run_of_too_many_pages_keeps_its_report, test_a_run_that_fills_ten_pages_is_read_whole.
+
+### PC-0706: a finished run says that a tool server did not answer (in the shared file; engine 2 alone reads the new text)
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53257 -> 53310
+- sha8: 5097c030 -> 3ce07483
+- lane: RB-R4 (lane E2-EVP1, 23 Dec 2026, review H3, asked for by the coordinator; the provider end lines file under RB-R4 as PC-0704 did)
+- prd: section 8.1 (what a sub-agent's result says); AGENTS.md rule 9 (facts, no orders)
+- why: one real run (22 Dec 2026) with a tool server that cannot be reached: session.error mcp_connection_failed_error, retry_status retrying, before the first model request, then the answer and end_turn. Up to v6.2.0 such a run was taken for failed and its answer lost; now the answer counts, and the assistant cannot tell from it that a connector was missing. The tail of that result says "[note: a tool server did not answer during this run]" (53 B with the four letters by which the error's type is told). A fact, no order, no name, only for the two mcp_ errors and only when it happened. The earlier engine's image never makes it. Test: test_harness_ant_subsession test_an_error_the_session_recovers_from_is_no_end.

@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class system bytes=43781 ceiling=47989 entries=411 sha8=035ecd2c
-# class device_notes bytes=53257 ceiling=54203 entries=1421 sha8=5097c030
+# class device_notes bytes=53310 ceiling=54203 entries=1422 sha8=3ce07483
 # class tool_descriptions bytes=21789 ceiling=23131 entries=99 sha8=62a30ab5
 # class tool_results bytes=36642 ceiling=41962 entries=1081 sha8=b99fffa4
 # class side_prompts bytes=7373 ceiling=9795 entries=113 sha8=84c79b60
@@ -1252,6 +1252,7 @@ device_notes	lib/harness/src/providers/anthropic.cpp	dbcdc15c	13	"session usage"
 device_notes	lib/harness/src/providers/anthropic.cpp	dbcdc15c	13	"session usage"
 device_notes	lib/harness/src/providers/anthropic.cpp	b4c655ae	11	"agent error"
 device_notes	lib/harness/src/providers/anthropic.cpp	d98d52d3	35	"the agent was ended by its provider"
+device_notes	lib/harness/src/providers/anthropic.cpp	1b907561	53	"\n[note: a tool server did not answer during this run]"
 device_notes	lib/harness/src/providers/anthropic.cpp	9289c894	92	"\n[note: this run was too long to read whole - some of its earlier messages are missing here]"
 device_notes	lib/harness/src/providers/anthropic.cpp	13b18603	16	"the user message"
 device_notes	lib/harness/src/providers/anthropic.cpp	aa0fe8f3	14	"replayed prose"

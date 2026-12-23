@@ -682,7 +682,11 @@ static void test_an_error_the_session_recovers_from_is_no_end() {
     return std::string("{\"type\":\"session.error\",\"error\":{\"type\":\"mcp_connection_failed_error\",\"message\":\"") + text + "\"" +
            (next ? std::string(",\"retry_status\":{\"type\":\"") + next + "\"}" : "") + "}}";
   };
+  // The recorded one (22 Dec 2026, evidence/session-error.txt): a tool server that cannot be reached, before the first model
+  // request; then the answer, and end_turn. In v6.2.0 every run with such a server lost its answer.
   const std::string bad = error("retrying", "Failed to connect to MCP server 'none'"), text = "Failed to connect to MCP server 'none'";
+  const std::string without = "\n[note: a tool server did not answer during this run]";
+  const std::string picture = "{\"type\":\"session.error\",\"error\":{\"type\":\"media_processing_failed_error\",\"message\":\"unreadable\",\"retry_status\":{\"type\":\"retrying\"}}}";
   const std::string report = PagedSession::message("The report."), search = PagedSession::tool("web_search");
   const std::string end = PagedSession::idle("end_turn"), gone = "{\"type\":\"session.status_terminated\"}";
   struct Case { const char* what; std::vector<std::string> events; agent::JobState want; std::string words; };
@@ -690,8 +694,10 @@ static void test_an_error_the_session_recovers_from_is_no_end() {
   const Case cases[] = {
       {"it works on", {bad, search}, St::Running, ""},
       {"many of them", {bad, bad, bad, bad, bad, bad, bad, bad, bad, bad, bad, search}, St::Running, ""},
-      {"and ends well", {bad, search, report, end}, St::Done, "The report."},
-      {"an error after the report", {report, bad, end}, St::Done, "The report."},
+      {"as recorded", {bad, report, end}, St::Done, "The report." + without},
+      {"and ends well", {bad, search, report, end}, St::Done, "The report." + without},
+      {"an error after the report", {report, bad, end}, St::Done, "The report." + without},
+      {"another kind is not said", {picture, report, end}, St::Done, "The report."},
       {"it ended with nothing said", {bad, end}, St::Error, text},
       {"it used up its tries", {bad, search, PagedSession::idle("retries_exhausted")}, St::Error, text},
       {"the provider ended it", {search, bad, gone}, St::Error, text},

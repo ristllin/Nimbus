@@ -2519,8 +2519,8 @@ OpenAI background run that ends `incomplete` keeps the text it wrote, marked
 with no text it fails with that reason. A run stopped on its provider by somebody else,
 or ended by the provider itself, is reported once as a failed one. An error an Anthropic
 session recovers from by itself (`retry_status` `retrying`: a connector that does not answer,
-a picture that cannot be read) ends nothing: the run's report counts. Its words are the
-reason when the run ends by errors, or with nothing said.
+a picture that cannot be read) ends nothing: the run's report counts, and says when a tool server did not answer. Its words
+are the reason when the run ends by errors, or with nothing said.
 While an Anthropic agent runs, the device asks for one thing: the newest events that can end
 a run, about 200 bytes. Only an ended run's events are read, page after page (1,000 events
 on one) in their order, ten pages at most. A longer run, or one with more messages than the
