@@ -872,26 +872,45 @@ void test_a_custom_slot_row_is_held_back() {
   TEST_ASSERT_EQUAL_STRING("my-model", g_file.heldIds[0]);
 }
 
-// Lane E2-SML3: the stored file is read at the poll task's start, before its first turn, inside the pause the task makes
-// anyway, on engine 2 alone; a check that runs already is left to read it (one reader at a time).
+// Lanes E2-SML3, E2-SML4: the stored file is read at the poll task's start, before Wi-Fi (so before its first turn and the first
+// page), on engine 2 alone; a check that runs already is left to read it (one reader at a time).
 void test_the_stored_file_is_read_before_the_first_turn() {
   const std::string poll = readFile("src/agent/telegram.cpp");
   const size_t task = poll.find("void pollTask(void*) {");
   const size_t loop = poll.find("while (g_running) {", task);
   TEST_ASSERT_TRUE(task != std::string::npos && loop != std::string::npos);
   const std::string start = poll.substr(task, loop - task);
-  const size_t wifi = start.find("!wifiReady()"), guard = start.find("NIMBUS_ENGINE == 2"), read = start.find("otaupd::readStoredPrices();"),
-               rest = start.find("vTaskDelay(pdMS_TO_TICKS(spent < 3000 ? 3000 - spent : 0));"), other = start.find("#else");
-  TEST_ASSERT_TRUE_MESSAGE(read != std::string::npos, "read before the first turn");
-  TEST_ASSERT_TRUE(wifi < guard && guard < read && read < rest && rest < other);
+  const size_t guard = start.find("NIMBUS_ENGINE == 2"), read = start.find("otaupd::readStoredPrices();"), end = start.find("#endif"),
+               wifi = start.find("!wifiReady()");
+  TEST_ASSERT_TRUE_MESSAGE(read < wifi, "read before a page can ask");
+  TEST_ASSERT_TRUE(guard < read && read < end && end < wifi && wifi != std::string::npos);
   const std::string ota = readFile("src/sys/ota_update.cpp");
   const size_t fn = ota.find("void readStoredPrices() {");
   TEST_ASSERT_TRUE(fn != std::string::npos);
   const std::string body = ota.substr(fn, ota.find("\n}\n", fn) - fn);
-  const size_t claim = body.find("g_taskRunning.compare_exchange_strong(idle, true)"), load = body.find("(void)loadStoredPrices();"),
+  const size_t claim = body.find("g_taskRunning.compare_exchange_strong(idle, true)"), load = body.find("if (loadStoredPrices()) nimbus::orch::setPricesKnown();"),
                done = body.find("g_taskRunning = false;");
   TEST_ASSERT_TRUE(claim < load && load < done && done != std::string::npos);
   TEST_ASSERT_TRUE(body.find("activePriceFile()") < claim && body.find("!agent::flashMounted()") < claim);
+  // Lane E2-SML4: a check that finds the state known says so too, and the spend file's floor waits for it: at the load, and in
+  // what settles it later (before a paid call, and each minute).
+  TEST_ASSERT_TRUE(ota.find("loadStoredPrices();\n  if (known) nimbus::orch::setPricesKnown();") != std::string::npos);
+  const std::string spend = readFile("src/agent/spend_ceiling_store.cpp");
+  for (const char* line : {"g_st.debt.floor = monthNow() == 0 || !nimbus::orch::pricesKnown();", "g_st.debt.seed || g_st.debt.floor) return false;",
+                           "!g_st.debt.owed(prices)) return false;", "g_st.debt.settle(g_st.c, month, mtd, prices);"})
+    TEST_ASSERT_TRUE_MESSAGE(spend.find(line) != std::string::npos, line);
+}
+
+// Lane E2-SML4: unknown until the start has looked; then known, with a file in force or without one.
+void test_the_state_of_the_prices_is_known_once_somebody_looked() {
+  orch::setActivePriceFile(nullptr);
+  TEST_ASSERT_FALSE(orch::pricesKnown());
+  orch::setActivePriceFile(&g_file);
+  TEST_ASSERT_TRUE(orch::pricesKnown());
+  orch::setActivePriceFile(nullptr);
+  TEST_ASSERT_FALSE(orch::pricesKnown());
+  orch::setPricesKnown();   // no file stored
+  TEST_ASSERT_TRUE(orch::pricesKnown());
 }
 
 int main() {
@@ -940,6 +959,7 @@ int main() {
   RUN_TEST(test_an_unreadable_stored_file_heals_after_three_checks);
   RUN_TEST(test_every_refusal_reads_as_words);
   RUN_TEST(test_the_stored_file_is_read_before_the_first_turn);
+  RUN_TEST(test_the_state_of_the_prices_is_known_once_somebody_looked);
   RUN_TEST(test_a_custom_slot_row_is_held_back);
   return UNITY_END();
 }

@@ -265,6 +265,7 @@ size_t heldPart(char* buf, size_t cap, size_t n, const PriceFile& f) {
 }
 
 std::atomic<const PriceFile*> g_active{nullptr};
+std::atomic<bool> g_known{false};
 
 }  // namespace
 
@@ -331,6 +332,8 @@ PriceLoad priceLoadVerdict(bool opened, size_t size, size_t got, const char* acc
 
 void setActivePriceFile(const PriceFile* f) { g_active.store(f, std::memory_order_release); }
 const PriceFile* activePriceFile() { return g_active.load(std::memory_order_acquire); }
+void setPricesKnown() { g_known.store(true, std::memory_order_release); }
+bool pricesKnown() { return activePriceFile() || g_known.load(std::memory_order_acquire); }
 
 bool priceFileNewer(const PriceFile& f) { return std::strcmp(f.date, kBuiltinPricesAsOf) > 0; }
 

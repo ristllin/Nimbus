@@ -212,7 +212,7 @@ void ClockDebt::noteCommit(uint64_t micro, bool clock) {
   if (!clock) provisional = addSatMicro(provisional, micro);
 }
 
-ClockDebt::Settled ClockDebt::settle(SpendCeiling& c, uint32_t month, uint64_t ledgerMonthToDateMicro) {
+ClockDebt::Settled ClockDebt::settle(SpendCeiling& c, uint32_t month, uint64_t ledgerMonthToDateMicro, bool prices) {
   Settled out;
   if (month == 0) return out;
   out.changed = reconcileProvisional(c, month, seed != 0, ledgerMonthToDateMicro, provisional);
@@ -221,11 +221,11 @@ ClockDebt::Settled ClockDebt::settle(SpendCeiling& c, uint32_t month, uint64_t l
     out.seeded = true;
     out.migration = seed == 2;
     out.changed = true;
-  } else if (floor) {
+  } else if (floor && prices) {
     out.changed = floorFromLedger(c, month, ledgerMonthToDateMicro) || out.changed;
   }
+  floor = floor && !seed && !prices;
   seed = 0;
-  floor = false;
   return out;
 }
 

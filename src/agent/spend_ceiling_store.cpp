@@ -17,6 +17,7 @@
 #include "nimbus/orch/loop_delivery.h"   // deliveryChannelOf - which chats get the paused reply
 #include "nimbus/orch/model_price_defaults.h"   // setCustomEndpointPaid - the custom endpoint's estimate
 #include "nimbus/orch/provider_park.h"   // the one per-provider park: its pause switch
+#include "nimbus/orch/price_file.h"      // pricesKnown: a floor waits for the stored price file
 #include "nimbus/orch/spend_guard.h"     // customEndpointIsLocal, the provisional month, the ledger floor
 #include "nimbus/orch/usage_ledger.h"    // civilDayKey - the daily warning's local day
 #include "store.h"
@@ -279,9 +280,10 @@ void refreshCustomPricing();
 // this release. False when nothing is owed or the clock is still unset.
 bool reconcileLocked() {
   const uint32_t month = monthNow();
-  if (month == 0 || !g_st.debt.owed()) return false;
+  const bool prices = nimbus::orch::pricesKnown();   // lane E2-SML4: a floor waits for the stored price file
+  if (month == 0 || !g_st.debt.owed(prices)) return false;
   const uint64_t mtd = g_st.debt.needsLedger() ? store::monthToDateMicro() : 0;
-  const nimbus::orch::ClockDebt::Settled done = g_st.debt.settle(g_st.c, month, mtd);
+  const nimbus::orch::ClockDebt::Settled done = g_st.debt.settle(g_st.c, month, mtd, prices);
   const bool changed = g_st.caps.roll(dateNow()) || done.changed;
   if (!done.seeded) return changed;
   seedProvidersLocked();
@@ -375,7 +377,7 @@ bool readStateLocked() {
 // counted). Needs the clock; a provisional count is floored when it is reconciled.
 bool floorLocked() {
   const uint32_t month = monthNow();
-  if (month == 0 || g_st.debt.seed) return false;
+  if (month == 0 || g_st.debt.seed || g_st.debt.floor) return false;
   const uint64_t before = g_st.c.spentMicro;
   if (!nimbus::orch::floorFromLedger(g_st.c, month, store::monthToDateMicro())) return false;
   alogf("spend: this month's count raised to the usage ledger's estimate (%s, was %s)",
@@ -394,7 +396,7 @@ bool loadedLocked() {
   refreshCustomPricing();
   g_st.loaded = true;
   loadDebtLocked();
-  g_st.debt.floor = monthNow() == 0;
+  g_st.debt.floor = monthNow() == 0 || !nimbus::orch::pricesKnown();
   const bool earlier = readStateLocked();
   bool changed = applyRulesLocked() || earlier;
   // The owner's provider limits now stop paid calls (and the overall ceiling is off for

@@ -459,6 +459,36 @@ static void test_clock_debt_survives_restarts_and_settles_once() {
   TEST_ASSERT_TRUE(none.owed());
 }
 
+// Lane E2-SML4 (list item 67): the ledger's estimate of the month is priced by the built-in rows until the stored price file was
+// read (36.00 USD in place of the 5.20 USD that file makes of it), and a floor never comes down. So it waits, however often it is
+// asked, while what the start owed besides is settled at once; then it holds once, as before.
+static void test_a_floor_waits_until_the_prices_are_known() {
+  for (const uint64_t ledger : {uint64_t(5200000), uint64_t(5900000)}) {
+    SpendCeiling c = SpendCeiling::firstBoot(202612, false, 0, false);
+    c.add(5200000, 202612);
+    ClockDebt d;
+    d.floor = true;
+    for (int i = 0; i < 3; ++i) {
+      TEST_ASSERT_FALSE(d.owed(false));
+      TEST_ASSERT_FALSE(d.settle(c, 202612, 36000000, false).changed);
+      TEST_ASSERT_EQUAL_UINT64(5200000ULL, c.spentMicro);
+    }
+    TEST_ASSERT_TRUE(d.owed(true));
+    TEST_ASSERT_EQUAL(ledger > 5200000, d.settle(c, 202612, ledger, true).changed);
+    TEST_ASSERT_EQUAL_UINT64(ledger, c.spentMicro);
+    TEST_ASSERT_FALSE(d.owed(true));
+  }
+  SpendCeiling november = SpendCeiling::firstBoot(202611, false, 0, false);
+  november.add(9000000, 202611);
+  ClockDebt d;
+  d.floor = true;
+  d.provisional = 700000;   // spent before the clock was set
+  TEST_ASSERT_TRUE(d.owed(false));
+  TEST_ASSERT_TRUE(d.settle(november, 202612, 36000000, false).changed);
+  TEST_ASSERT_EQUAL_UINT64(700000ULL, november.spentMicro);
+  TEST_ASSERT_TRUE(d.floor && !d.provisional && !d.owed(false));
+}
+
 static void test_clock_debt_marker_reads_old_and_bad_markers_fail_closed() {
   ClockDebt d;
   TEST_ASSERT_TRUE(d.deserialize("2"));   // the earlier marker
@@ -995,6 +1025,7 @@ int main(int, char**) {
   RUN_TEST(test_spend_made_without_a_clock_survives_a_month_that_changed_meanwhile);
   RUN_TEST(test_reconcile_adds_the_owed_seed_once_even_after_an_early_roll);
   RUN_TEST(test_clock_debt_survives_restarts_and_settles_once);
+  RUN_TEST(test_a_floor_waits_until_the_prices_are_known);
   RUN_TEST(test_clock_debt_marker_reads_old_and_bad_markers_fail_closed);
   RUN_TEST(test_the_store_loads_and_enforces_without_a_clock);
   RUN_TEST(test_a_count_read_back_is_floored_at_the_ledger);

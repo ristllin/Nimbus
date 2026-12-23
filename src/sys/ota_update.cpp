@@ -1071,6 +1071,7 @@ static void pricesAfterCheck() {
   static uint8_t s_loadFails = 0;
   if (!agent::flashMounted()) return;
   const bool known = nimbus::orch::activePriceFile() || loadStoredPrices();
+  if (known) nimbus::orch::setPricesKnown();
   s_loadFails = known ? 0 : (uint8_t)(s_loadFails < 255 ? s_loadFails + 1 : 255);
   const nimbus::ota::PricesRef& ref = g_manifest.prices;
   const PriceFile* held = nimbus::orch::activePriceFile();
@@ -1087,7 +1088,7 @@ static void pricesAfterCheck() {
 void readStoredPrices() {
   bool idle = false;   // the claim every check and install takes: one reader of the file at a time
   if (nimbus::orch::activePriceFile() || !agent::flashMounted() || !g_taskRunning.compare_exchange_strong(idle, true)) return;
-  (void)loadStoredPrices();
+  if (loadStoredPrices()) nimbus::orch::setPricesKnown();
   g_taskRunning = false;
 }
 

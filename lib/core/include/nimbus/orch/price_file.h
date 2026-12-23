@@ -132,6 +132,15 @@ PriceLoad priceLoadVerdict(bool opened, size_t size, size_t got, const char* acc
 void setActivePriceFile(const PriceFile* f);
 const PriceFile* activePriceFile();
 
+// Lane E2-SML4: whether the stored file's state is known since the start: one is in force, or there is none. Until then what the
+// usage ledger says of this month is priced by the built-in rows alone, so nothing that only ever rises may take it over.
+#if NIMBUS_PRICE_FILE
+void setPricesKnown();
+bool pricesKnown();
+#else
+inline bool pricesKnown() { return true; }
+#endif
+
 // True when `f`'s date is newer than the built-in table's: only then does its row replace a built-in one.
 bool priceFileNewer(const PriceFile& f);
 

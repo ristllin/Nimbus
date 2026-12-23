@@ -3282,18 +3282,14 @@ static bool askNow() {
 void pollTask(void*) {
   s_loopMs = millis();
   bool haveToken = g_token.length() > 0;   // non-const: a live token swap updates it
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  otaupd::readStoredPrices();   // before Wi-Fi: no page and no turn counts money at the built-in prices first (E2-SML4)
+#endif
   while (g_running && !wifiReady()) {
     nimbus::pollwatch::beat("wifi wait");
     vTaskDelay(pdMS_TO_TICKS(500));
   }
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  const uint32_t up = millis();
-  otaupd::readStoredPrices();   // E2-SML3: before the first turn, inside the pause below
-  const uint32_t spent = millis() - up;
-  vTaskDelay(pdMS_TO_TICKS(spent < 3000 ? 3000 - spent : 0));   // let the association RX burst drain before first TLS
-#else
   vTaskDelay(pdMS_TO_TICKS(3000));   // let the association RX burst drain before first TLS
-#endif
 
   // The ONE read of the stored offset: the RAM cursor is the truth from here on, and
   // the drain never re-reads NVS (the re-read after every drain is what turned a full

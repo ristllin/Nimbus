@@ -420,9 +420,10 @@ new model, a row with no output price where the provider's default bills one; a 
 for the same model; a size tier (`long=`) without its `<model>:long` row (the model keeps
 the table's tier, or has none); and a row the device cannot use. The accepted file is stored as
 `/data/prices.txt` (the signature line, then the document; written to a temporary file and
-renamed). At a start, once the network is up and before the first reply, it is checked again
-in full before it prices anything (until then the built-in table prices; the first update
-check reads it where the start could not): after a complete read, a stored file whose signature does not verify, or that
+renamed). At a start, before the network is up, it is checked again in full before it
+prices anything, so no reply and no page counts at the built-in table's prices first (the
+first update check reads it where the start could not; until then this month's count is not
+raised to the usage ledger's estimate): after a complete read, a stored file whose signature does not verify, or that
 fails any other check, is deleted and the built-in table applies; a file that would not
 open or read, or a check that could not run (no memory), stays, the panel says "The last
 price file was not used: the device could not read or check it now", and the next check

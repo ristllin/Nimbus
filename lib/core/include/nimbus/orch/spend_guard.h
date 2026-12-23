@@ -118,10 +118,12 @@ bool reconcileProvisional(SpendCeiling& c, uint32_t month, bool seedOwed,
 // file, so a restart before the clock is set keeps them.
 struct ClockDebt {
   uint8_t  seed = 0;          // 0 none; 1 the ledger's month-to-date; 2 that and the first-boot notice
-  bool     floor = false;     // floor at the ledger once the clock is set (RAM: each load decides)
+  bool     floor = false;     // floor at the ledger once the clock is set and its prices are known (RAM: each load decides)
   uint64_t provisional = 0;   // spend committed while the clock was unset
 
-  bool owed() const { return seed || floor || provisional; }
+  // `prices` (lane E2-SML4): the state of the stored price file is known (price_file.h pricesKnown). Until then a floor waits: at
+  // the built-in prices it could raise the count for good.
+  bool owed(bool prices = true) const { return seed || provisional || (floor && prices); }
   bool needsLedger() const { return seed || floor; }   // settle() reads the ledger's estimate
   // The marker's content: what must survive a restart ("" when nothing does).
   std::string serialize() const;
@@ -139,7 +141,7 @@ struct ClockDebt {
   };
   // The clock reads `month` (0: nothing happens): settle the debt into `c`, the ledger's
   // estimate of this month being `ledgerMonthToDateMicro` (read only when needsLedger()).
-  Settled settle(SpendCeiling& c, uint32_t month, uint64_t ledgerMonthToDateMicro);
+  Settled settle(SpendCeiling& c, uint32_t month, uint64_t ledgerMonthToDateMicro, bool prices = true);
 };
 
 // A count read back from flash, for the month `month` (non-zero), never below the usage
