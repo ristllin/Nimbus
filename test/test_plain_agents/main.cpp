@@ -1722,6 +1722,7 @@ static void test_the_device_seam_wires_the_report_class_and_the_runs() {
   for (const char* pin : {"return s_reportTurn.load(std::memory_order_relaxed) || s_fireTurn.load(std::memory_order_relaxed);",
                           "return plain::reportTurnFacts();",
                           "msg.connectors = routineGrantsNow();",   // lane E2-CCH2: the rest is ChatBinding::connectorRide
+                          "msg.trigger = plain::Trigger::AgentResult;\n  msg.closed = true;", "routine switch\n  msg.closed = true;",
                           "if (g_jobs && person) plain::beginPersonRun(*g_jobs, chatId.c_str());",
                           "routineOrigin(kind);",
                           "d.reportProject = plain::kAgentsProject;"})

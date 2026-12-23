@@ -66,6 +66,13 @@ std::string targetOf(const tx::Item& c) {
   const char* name = d["name"] | static_cast<const char*>(nullptr);
   return name && *name ? std::string(name) : c.n;
 }
+// Do the arguments (a `more` call's hold the tool's inside) give `key` this `value`? Both with their quotes: a quote inside a
+// text is escaped in JSON, so what matches is a whole string. A scan: no JSON reader for one field.
+bool gives(const std::string& args, const char* key, const char* value) {
+  size_t at = args.find(key);
+  if (at != std::string::npos) at = args.find_first_not_of(" :\t\r\n", at + std::strlen(key));
+  return at != std::string::npos && args.compare(at, std::strlen(value), value) == 0;
+}
 
 std::string firstLine(const std::string& s) { return s.substr(0, s.find('\n')); }
 }  // namespace
@@ -75,8 +82,11 @@ std::string firstLine(const std::string& s) { return s.substr(0, s.find('\n')); 
 void ReceiptScan::add(const tx::Item& it, std::vector<Receipt>& out) {
   if (!open_.empty() && it.turn != open_.front().turn) open_.clear();
   if (it.kind == tx::ItemKind::Call) {
-    open_.push_back(Open{it.turn, it.id, targetOf(it), it.eff, it.n == nimbus::orch::kMoreTool,
-                         it.eff ? truth::targetOfArgs(it.args) : std::string()});
+    // Lane E2-CCH2: a list (schedule's) changes nothing; text to this chat arrives with the reply as well.
+    const bool effect = it.eff && !gives(it.args, "\"op\"", "\"list\"");
+    const bool words = gives(it.args, "\"kind\"", "\"text\"") && it.args.find("\"chat\"") == std::string::npos;
+    open_.push_back(Open{it.turn, it.id, targetOf(it), effect, it.n == nimbus::orch::kMoreTool,
+                         effect ? truth::targetOfArgs(it.args) : std::string(), words});
     return;
   }
   if (it.kind != tx::ItemKind::Result || open_.empty()) return;
@@ -92,8 +102,9 @@ void ReceiptScan::add(const tx::Item& it, std::vector<Receipt>& out) {
   r.tool = call.tool;
   r.routed = call.routed;
   r.target = call.target;
+  r.words = call.words;
   r.ok = it.ok;
-  r.text = firstLine(it.x.empty() ? it.st : it.x);
+  r.text = firstLine(it.x.empty() && it.ok ? it.st : it.x);   // a failure's stub is no reason to tell a person (E2-CCH2)
   r.outside = it.cls == tx::ResultClass::Outside && !it.x.empty();   // kept inline: the bulk file was not written
   out.push_back(std::move(r));
 }
@@ -262,6 +273,8 @@ class Binding {
   // answered the facts item as a new message and that answer replaced the reply, once a right one). The reply goes
   // out as written; close() adds the one true line the receipts support.
   void firstAnswer(const TurnCtx& turn, const std::string& reply, DeliverDecision& out) {
+    closed_ = turn.closed;
+    replied_ = !blankText(reply);
     open(turn);
     (void)check_.atFinal(reply, /*canHold=*/false);
     close(reply, true, &out);
@@ -329,6 +342,10 @@ class Binding {
     e.unsaid = !r.ok && d_.ownerChat && !d_.ownerChat(d_.ownerCtx) && statesAccount(r.q);
     const bool reached = !r.routed || (d_.resolves ? d_.resolves(r.tool) : nimbus::orch::toolClassRow(r.tool) != nullptr);
     e.kind = receiptKind(r.tool, reached);
+    if (closed_ && !r.ok) {   // lane E2-CCH2: named without the device's reason; text that came with the reply needs no line
+      e.unsaid = true;
+      if (r.words && replied_) e.kind = Kind::Read;   // only send has a kind "text"
+    }
     e.target = r.target;   // E2-Z23 (G35): a failed write stands until the same target lands
     return e;
   }
@@ -468,6 +485,7 @@ class Binding {
   uint64_t seenFrom_ = 0;            // the first result of this boot (an earlier one's mark is not known)
   std::vector<uint64_t> account_;    // the results of turn accountTurn_ that state the owner's account
   uint32_t accountTurn_ = 0;
+  bool closed_ = false, replied_ = false;   // the reply checked last: its turn is TurnCtx::closed; it has words
   std::vector<truth::TurnEffect> landed_;   // E2-Z36: this turn's writes that landed (their receipts say so)
   // The recent receipts kept across turns (they stay after compaction takes them from the arena).
   std::vector<Receipt> kept_;

@@ -795,6 +795,7 @@ class Engine2Host {
     fireFacts_.cls = f.cls;
     fireFacts_.hops = f.hops;
     msg.connectors = fireFacts_.routineGrants = o_.loops && o_.loops->routineGrants();   // lane E2-CCH2: connectorRide
+    msg.closed = true;   // a report turn has no class here: files, notes and sending stay open to it (docs/security.md)
     inChatFire_ = true;
     routineSpawnOrigin(f.cls == nimbus::orch::TurnClass::Wakeup && fireFacts_.routineGrants);
     const PlainTurn t = runTurn(b, chat, msg);
@@ -1499,7 +1500,7 @@ class Engine2Host {
   void laneZ9Deps(plain::ChatBindingDeps& d, bool owner) {
     d.directive = o_.directive;   // G05
     d.connectorsToAdd = o_.connectorsToAdd;   // E2-Z32
-    d.connectorFacts = o_.connectorFacts;     // E2-C2: the binding reads it on the owner's own turns only
+    d.connectorFacts = o_.connectorFacts;     // E2-C2: the binding reads it in the owner's chats only
     d.connectorShare = o_.connectorShare;
     if (owner) {   // G04: the owner's list, never a member's
       d.openQuestions = o_.openQuestions;

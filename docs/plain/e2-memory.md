@@ -26,7 +26,7 @@ owner's approval.
 
 ## Open questions
 
-The owner's open follow-ups ride his own turns. `openq.edit` (behind `more`) adds, removes and
+The owner's open follow-ups ride every turn of his chats. `openq.edit` (behind `more`) adds, removes and
 lists them; one already raised is not raised again until he mentions it.
 
 ## The earlier engine's material

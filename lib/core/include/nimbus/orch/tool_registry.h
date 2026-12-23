@@ -199,7 +199,8 @@ class ToolRegistry {
   using ListingRule = bool (*)(const std::string& name, const Principal& who);
   void setListingRule(ListingRule rule) { listing_ = rule; }
   // Registered, no router, its gate open, not admin-only for a non-admin, not off in the table, and the rule allows it.
-  bool offeredTo(const std::string& name, const Principal& who) const;
+  // `now`: by the resolvers instead, as `more` lists and reaches a tool in the turn in flight.
+  bool offeredTo(const std::string& name, const Principal& who, bool now = false) const;
 
   // Set/replace the static verdict for one tool name (Allow removes the entry).
   void setPolicy(const std::string& name, Verdict v);

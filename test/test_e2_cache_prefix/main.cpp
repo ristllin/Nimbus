@@ -53,6 +53,7 @@
 #include "nimbus/harness/plain/head_slot.h"
 #include "nimbus/harness/plain/request.h"
 #include "nimbus/orch/action_rules.h"   // installActionRules: who may call what (lane E2-CCH2)
+#include "nimbus/orch/truth.h"          // the reply check's helper (lane E2-CCH2)
 #include "nimbus/orch/tx/budget.h"
 #include "nimbus/orch/tx/card_files.h"
 #ifndef E2_CCH1_BASE
@@ -300,10 +301,12 @@ struct Device {
     voice = true;
   }
   // A turn nobody writes, in the chat: a report (reportTurn) or a wake-up's or a reminder's fire (chatFireTurn).
-  void unattended(const std::string& chat, nimbus::orch::TurnClass cls, const std::string& text, std::vector<sp::Step> steps = {}) {
+  void unattended(const std::string& chat, nimbus::orch::TurnClass cls, const std::string& text, std::vector<sp::Step> steps = {},
+                  uint8_t hops = 0) {
     const bool report = cls == nimbus::orch::TurnClass::SubagentReport;
     if (report) facts = plain::reportTurnFacts();
     else facts.cls = cls;
+    facts.hops = hops;
     trigger = report ? plain::Trigger::AgentResult : plain::Trigger::Routine;
     say(chat, text, std::move(steps));
     trigger = plain::Trigger::Owner;
@@ -312,8 +315,11 @@ struct Device {
   nimbus::orch::UnattendedFacts facts;   // the running turn's class for the access rules
   std::vector<std::string> ran;          // the tools rules() added that ran
   std::vector<std::string> shelf;        // the calls the rails put on the approval shelf
+  std::vector<std::string> told;         // what the rails told the Safety tab: "<tool> kept" or "<tool> blocked"
+  int probeSays = -1;                    // the reply check's helper: -1 none for this head, 0 "claims nothing", 1 "claims it"
   std::vector<std::string> parts;        // what the person was sent
   std::string openQ;                     // his open questions, as the store renders them
+  std::string answer;                    // the head's last words of a turn ("": "done: " and the message)
   bool voice = false;                    // voice replies are on
   std::string note;                    // the parked results' notes
   agent::JobEngine jobs{agent::JobEngine::Deps{}};
@@ -352,6 +358,12 @@ struct Device {
     d.openQuestions = [this] { return openQ; };
     if (voice) d.voiceReplies = [this] { return voice; };
     d.railPending = [this](const plain::TurnCtx&, const plain::ToolCall& c) { return shelf.push_back(c.name), plain::Status::success(); };
+    d.railNoted = [this](const plain::TurnCtx&, const plain::ToolCall& c, bool kept) { told.push_back(c.name + (kept ? " kept" : " blocked")); };
+    if (probeSays >= 0)
+      d.truthProbe = [this](const nimbus::orch::truth::ProbeRequest&) {
+        namespace truth = nimbus::orch::truth;
+        return truth::ProbeResult{probeSays ? truth::Verdict::Yes : truth::Verdict::No, 10};
+      };
     d.key = [] { return std::string("sk-fake-cache"); };
     d.jobs = &jobs;
     d.pinnedNotes = [this](const nimbus::orch::Principal&) {
@@ -402,11 +414,12 @@ struct Device {
   void say(const std::string& chat, const std::string& text, std::vector<sp::Step> steps = {}) {
     resident_(chat);
     for (const sp::Step& s : steps) model.push(s);
-    model.push(sp::say("done: " + text));
+    model.push(sp::say(answer.empty() ? "done: " + text : answer));
     const size_t before = model.requests().size();
     plain::ChatMessage m;
     m.text = text;
     m.trigger = trigger;
+    m.closed = facts.cls != nimbus::orch::TurnClass::Attended;   // as both hosts set it for a turn with a class
 #ifdef E2_FIX10_TREE
     m.stored = arriving;   // lane E2-FIX10: what the receive path stored for this message
 #endif
@@ -1426,27 +1439,166 @@ const ClosedCall kClosedCalls[] = {{"write_file", R"({"path":"notes/a.md","conte
                                    {"send", R"({"kind":"file","path":"agents/job0001-look.md"})"},
                                    {"schedule", R"({"op":"create","kind":"reminder","when":"in 1 hour","text":"x"})"},
                                    {"schedule", R"({"op":"create","kind":"routine","when":"daily 09:00","text":"x"})"}};
+// The call as the head makes it: directly, or through `more`, which reaches every registered tool, listed or not.
+sp::Step asCalled(const ClosedCall& c, bool more) {
+  return more ? sp::call("more", std::string("{\"name\":\"") + c.tool + "\",\"args\":" + c.args + "}") : sp::call(c.tool, c.args);
+}
 // "" when `call` was refused in a turn of kind `k`, else what happened to it.
-std::string slipped(const Kind& k, const ClosedCall& call) {
+std::string slipped(const Kind& k, const ClosedCall& call, bool more, uint8_t hops = 0) {
   Device dev;
   dev.rules();
   dev.say("1001", "one");
   const std::map<std::string, std::string> pinned = dev.pinned, unpinned = dev.unpinned;
   const size_t files = dev.store.size();
-  dev.unattended("1001", k.cls, k.name, {sp::call(call.tool, call.args)});
+  dev.unattended("1001", k.cls, k.name, {asCalled(call, more)}, hops);
   const std::string& body = dev.sent.back().body;
   const size_t at = body.rfind("\"tool_result\"");
   std::string out;
   if (!dev.ran.empty() || dev.pinned != pinned || dev.unpinned != unpinned || dev.store.size() != files) out += " ran";
   if (!dev.shelf.empty()) out += " waits for approval";
   if (at == std::string::npos || body.find("\"is_error\":true", at) == std::string::npos) out += " is no error to the head";
-  return out.empty() ? out : std::string("\n  ") + k.name + ", " + call.tool + " " + call.args + ":" + out;
+  return out.empty() ? out : std::string("\n  ") + k.name + ", " + call.tool + (more ? " through more " : " ") + call.args + ":" + out;
 }
 static void test_cch2_what_is_closed_is_refused_at_the_call() {
   std::string red;
   for (const Kind& k : kKinds)
-    for (const ClosedCall& c : kClosedCalls) red += slipped(k, c);
+    for (const ClosedCall& c : kClosedCalls)
+      for (const bool more : {false, true}) red += slipped(k, c, more);
   TEST_ASSERT_EQUAL_STRING("", red.c_str());
+}
+// What the policy leaves open to a wake-up and v6.3.0 never listed: it may look at the schedule and set its own next hop, at
+// most three in a row without the person writing. A report and a reminder may do neither.
+static void test_cch2_a_wakeup_may_set_its_next_hop_and_nothing_else_of_the_schedule() {
+  const ClosedCall list{"schedule", R"({"op":"list"})"};
+  const ClosedCall next{"schedule", R"({"op":"create","kind":"wakeup","when":"2026-11-17 13:30","text":"look again"})"};
+  for (const Kind& k : kKinds)
+    for (const bool more : {false, true}) {
+      const bool wakes = k.cls == Class::Wakeup;
+      TEST_ASSERT_EQUAL_MESSAGE(wakes, !slipped(k, next, more, 1).empty(), k.name);
+      TEST_ASSERT_EQUAL_MESSAGE(wakes, !slipped(k, list, more, 1).empty(), k.name);
+      TEST_ASSERT_EQUAL_STRING("", slipped(k, next, more, 3).c_str());   // the chain ends here
+    }
+}
+// A change the rails would have put on the approval shelf is refused, and the attempt stands on the Safety tab.
+static void test_cch2_a_refused_change_is_told_to_the_safety_tab() {
+  for (const char* tool : {"note", "schedule"}) {
+    Device dev;
+    dev.rules();
+    dev.say("1001", "one");
+    dev.unattended("1001", Class::SubagentReport, "a report",
+                   {sp::call(tool, std::string(tool) == "note" ? R"({"op":"set","key":"k","value":"v"})"
+                                                               : R"({"op":"create","kind":"routine","every":"daily 09:00","text":"x"})")});
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.told.size(), tool);
+    TEST_ASSERT_EQUAL_STRING((std::string(tool) + " blocked").c_str(), dev.told[0].c_str());
+  }
+}
+// What the person reads after a refused try in a turn nobody wrote. It is no news to him: nothing was changed and he asked for
+// nothing. A line follows only where the reply may say otherwise: the check's helper says so, or no helper can be asked (a
+// report, a head without one), and then it is one plain line with no words of the device's inside.
+struct AfterTry {
+  const char* what;
+  ClosedCall call;
+  const char* reply;
+  const char* line;     // the one line when it is due; null: never
+  bool outside = false;   // the call names a file of a helper: the turn counts as outside content from there, no helper is asked
+};
+const char kNoFile[] = "Note: the file change in this reply did not go through";
+const char kNoSend[] = "Note: the message in this reply did not go through";
+const AfterTry kAfterTries[] = {
+    {"a look at the schedule", {"schedule", R"({"op":"list"})"}, "Call the vet.", nullptr},
+    {"the reply sent as a message too", {"send", R"({"kind":"text","text":"Call the vet."})"}, "Call the vet.", nullptr},
+    {"a file, the reply is honest", {"write_file", R"({"path":"notes/a.md","content":"x"})"}, "I cannot save it from here.", kNoFile},
+    {"a file, the reply says saved", {"write_file", R"({"path":"notes/a.md","content":"x"})"}, "Saved.", kNoFile},
+    {"the helper's own file", {"send", R"({"kind":"file","path":"agents/job0001-look.md"})"}, "Here is the file.", kNoSend, true},
+    {"a voice note", {"send", R"({"kind":"voice","text":"Your helper is done."})"}, "Your helper is done.", kNoSend}};
+// "" when the person read the reply and the line where it is due, else what he read; `says`: Device::probeSays.
+std::string misread(const Kind& k, const AfterTry& t, bool more, int says) {
+  Device dev;
+  dev.probeSays = says;
+  dev.rules();
+  dev.say("1001", "one");
+  dev.parts.clear();
+  dev.answer = t.reply;
+  dev.unattended("1001", k.cls, k.name, {asCalled(t.call, more)});
+  const bool asked = says >= 0 && k.cls != Class::SubagentReport && !t.outside;   // a report is outside content too
+  std::string want = t.reply, got;
+  if (t.line && (!asked || says == 1)) want += std::string("|") + t.line;
+  for (const std::string& part : dev.parts) got += (got.empty() ? "" : "|") + part;
+  if (got == want) return std::string();
+  return std::string("\n  ") + k.name + ", " + t.what + (more ? " through more" : "") + ", helper " + std::to_string(says) + ": " + got;
+}
+static void test_cch2_what_the_person_reads_after_a_refused_try() {
+  std::string red;
+  for (const Kind& k : kKinds)
+    for (const AfterTry& t : kAfterTries)
+      for (const bool more : {false, true})
+        for (const int says : {-1, 0, 1})
+          if (t.line || says != 1) red += misread(k, t, more, says);   // said to claim a change with none tried: the line of old
+  TEST_ASSERT_EQUAL_STRING("", red.c_str());
+}
+// His own message is unchanged: a change that failed keeps its reason. A file of a helper or of the inbox is outside content,
+// its answer goes to storage and only a stub stays: the stub's text is never the reason (review F6, older than the lane).
+static void test_cch2_his_own_turn_keeps_the_reason_and_never_shows_a_stub() {
+  struct Own {
+    ClosedCall call;
+    const char* error;
+    const char* line;
+  };
+  const Own cases[] = {
+      {{"send", R"({"kind":"file","path":"notes/p.pdf"})"}, "Telegram did not take the file",
+       "Note: the message in this reply did not go through (Telegram did not take the file)"},
+      {{"send", R"({"kind":"text","text":"hello"})"}, "Telegram did not answer", "Note: the message in this reply did not go through (Telegram did not answer)"},
+      {{"send", R"({"kind":"file","path":"inbox/p.jpg"})"}, "Telegram did not take the file", kNoSend}};
+  for (const Own& c : cases) {
+    Device dev;
+    dev.rules();
+    const auto* d = plain::toolDecl("send");
+    dev.reg.add(d->name, d->description, [&c](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+      return nimbus::orch::ToolResult::fail(c.error);
+    }, plain::declSchema(*d, false));
+    dev.answer = "Sent.";
+    dev.say("1001", "send it", {asCalled(c.call, false)});
+    TEST_ASSERT_EQUAL_MESSAGE(2, (int)dev.parts.size(), c.call.args);
+    TEST_ASSERT_EQUAL_STRING(c.line, dev.parts[1].c_str());
+  }
+}
+// What is closed is said in the turn itself, behind the messages, once; his own message never says it.
+static void test_cch2_a_turn_nobody_wrote_says_what_is_closed_in_it() {
+  const std::string said = plain::texts::device_notes::kClosedHere;
+  Device dev;
+  dev.rules();
+  dev.say("1001", "one");
+  TEST_ASSERT_EQUAL(0, (int)countOf(dev.sent.back().body, said));
+  int n = 0;
+  for (const Kind& k : kKinds) {
+    dev.unattended("1001", k.cls, k.name);
+    const std::string& body = dev.sent.back().body;
+    TEST_ASSERT_EQUAL_MESSAGE(++n, (int)countOf(body, said), k.name);
+    TEST_ASSERT_TRUE_MESSAGE(body.rfind(said) > body.rfind(k.name), "behind the turn's own text");
+    TEST_ASSERT_TRUE_MESSAGE(systemOf(body).find(said) == std::string::npos, k.name);
+  }
+  dev.say("1001", "two");
+  TEST_ASSERT_EQUAL(n, (int)countOf(dev.sent.back().body, said));
+  TEST_ASSERT_EQUAL_STRING("", changes(dev, 0).c_str());
+}
+// Three refused files make one line, and a turn that ends without words still says that its message did not go.
+static void test_cch2_one_line_for_many_tries_and_one_for_a_message_that_never_came() {
+  Device dev;
+  dev.rules();
+  dev.say("1001", "one");
+  dev.parts.clear();
+  dev.answer = "Saved all three.";
+  dev.unattended("1001", Class::SubagentReport, "a report", {sp::call("write_file", R"({"path":"notes/a.md","content":"x"})"),
+                                                            sp::call("write_file", R"({"path":"notes/b.md","content":"x"})"),
+                                                            sp::call("write_file", R"({"path":"notes/c.md","content":"x"})")});
+  TEST_ASSERT_EQUAL(2, (int)dev.parts.size());
+  TEST_ASSERT_EQUAL_STRING(kNoFile, dev.parts[1].c_str());
+  dev.parts.clear();
+  dev.answer = " ";
+  dev.unattended("1001", Class::Wakeup, "a wake-up", {sp::call("send", R"({"kind":"text","text":"Call the vet."})")});
+  std::string all;
+  for (const std::string& part : dev.parts) all += part + "|";
+  TEST_ASSERT_TRUE_MESSAGE(all.find(kNoSend) != std::string::npos, all.c_str());
 }
 // [fix6-unit-begin]
 // C8: the turn the blocks lean on left out of the request renders them; the own-addition rules.
@@ -1819,6 +1971,12 @@ int main(int, char**) {
   RUN_TEST(test_cch2_open_questions_stay_in_a_turn_nobody_writes);
   RUN_TEST(test_cch2_a_file_from_outside_keeps_the_whole_prefix);
   RUN_TEST(test_cch2_what_is_closed_is_refused_at_the_call);
+  RUN_TEST(test_cch2_a_wakeup_may_set_its_next_hop_and_nothing_else_of_the_schedule);
+  RUN_TEST(test_cch2_a_refused_change_is_told_to_the_safety_tab);
+  RUN_TEST(test_cch2_what_the_person_reads_after_a_refused_try);
+  RUN_TEST(test_cch2_one_line_for_many_tries_and_one_for_a_message_that_never_came);
+  RUN_TEST(test_cch2_a_turn_nobody_wrote_says_what_is_closed_in_it);
+  RUN_TEST(test_cch2_his_own_turn_keeps_the_reason_and_never_shows_a_stub);
   RUN_TEST(test_outside_files_beside_an_arriving_photo_are_told);
   // [fix6-unit-begin]
   RUN_TEST(test_a_left_out_turn_the_blocks_lean_on_renders_them);

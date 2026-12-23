@@ -1558,17 +1558,17 @@ no reply for words.
   is fenced where it arrives, and that chat's next turn opens tainted. A routine and a wake-up are
   tasks: the text stays the task of the turn and the turn runs under the rails from its start
   (`ChatMessage::outside`; the wake-up's note carries `"out":true`, which the item rule reads). The person
-  reads what was not done: the reply check names a refused call, and a routine's own run, which has no
-  reply check, ends in `kRailRoutineLine`.
-- **A note kept for approval is said** (lane E2-SML3) at the end of a turn nobody writes, a wake-up's or a
-  sub-agent report's: one line for the turn, "Waiting for approval: change a note." with where the owner sees it, in
+  reads what was not done where the reply may say otherwise (below, "a refused try"), and a routine's own run, which
+  has no reply check, ends in `kRailRoutineLine`.
+- **A note kept for approval is said** (lane E2-SML3) at the end of a turn nobody writes, today a hosted sub-agent
+  report's alone (the next point): one line for the turn, "Waiting for approval: change a note." with where the owner sees it, in
   another person's chat "Waiting for the owner's approval: ..." (`railKeptLine`). A kept
   `skill_save` has its own message to the owner and gets no second one.
 - **Only what the turn may do waits for approval** (lane E2-CCH2). Before a call goes to the shelf the rails ask
   the registry's access rules with the call's arguments (`RailsDeps::registry`); what they refuse is refused with
   their words. So on the device a note, a skill or a routine's entry is refused in a report turn, a wake-up or a
-  reminder, tainted or not (the unattended policy closes them). A hosted report turn, whose rules leave a note
-  open, keeps it for approval as before, and so does a person's own turn.
+  reminder, tainted or not (the unattended policy closes them), and the attempt stands on the Safety tab. A hosted
+  report turn, whose rules leave a note open, keeps it for approval as before, and so does a person's own turn.
 - **One table decides a tainted turn.** Each call (a `more` call as the tool it reaches) is
   classed by the unattended policy's `toolUseFor` and matched against `kTaintExemptions`,
   first row wins, and a call no row names is refused:
@@ -1905,16 +1905,25 @@ caused the turn:
   what the owner's own message is offered: `ToolRegistry::offeredTo` asks the caller's own row
   (`setListingRule`, installed by `installActionRules` and by the hosted `installAccess`), and the connector line, the
   connector tools and the open questions stand in every turn of his chat. What is closed to such a turn is refused at
-  the call by the access rules, which read the turn in flight; the head reads why, and the person reads "did not go
-  through" when the reply claims it. `more` lists what the turn may call now.
+  the call by the access rules, which read the turn in flight. `more` lists what the turn may call now. One device note
+  behind the turn's own text says what is closed (`kClosedHere`, `ChatMessage::closed`: both hosts set it for a turn with
+  a class of the unattended policy; a hosted report has none).
+- **A refused try is no news for the person** (`TurnCtx::closed`, `plain_truth.cpp` `effect`). A list counts as a read, in
+  every turn. In a turn that is closed, a text the head tried to send to this chat is left out when the reply has words,
+  and another change that did not go through is named without the device's reason: "Note: the file change in this reply
+  did not go through". That line comes when the reply check says the reply claims it, and always where the check cannot be
+  asked: in a report, after outside content, and on a head without one (every head but a direct Claude). A stub's text is
+  never a reason, in any turn.
 - **A wake-up or a reminder in the chat thinks at the chat's effort**, not at low. It may think more, which is billed as
   output; a routine's or a wake-up's own run (`fireSetup`) shares nothing with the chat and stays at low.
-- **A file that changed outside the conversation** (the web page, another chat, a routine) is told once, in one device
+- **A file that changed outside the conversation** (the web page, another chat, a routine) is told once, with the turn's
+  own ones when both changed in it, and with every file when the clock moved by an hour, in one device
   note behind the message that first sees it: "[device] Recent files, new or changed: ..." (`outsideFiles`,
   `tellFiles`). The list ahead of the conversation stays as it was sent. It is made anew when the provider's cache is
   gone anyway, when a listed file was deleted there, at a compaction, at `/clear`, and when the note would pass 512 B.
 - **What still makes the provider read the whole conversation anew:** a compaction, `/clear`, another model, a listed file
-  deleted or a rule, a pinned note or a skill changed outside the conversation, an open question that was asked, a changed setting (voice, time
+  deleted or a rule, a pinned note or a skill changed outside the conversation, a pinned note the assistant itself removed
+  or edited, an open question that was asked, a changed setting (voice, time
   zone, a connector), a tool that opens or closes.
 - **A connector that the provider itself runs** (mail or a calendar on a Claude or an OpenAI head: `mcp_toolset`, `mcp`)
   is left out of a report's turn, because the provider would use it without asking the device. So it is, with the

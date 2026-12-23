@@ -219,16 +219,11 @@ std::string spelledFor(const Principal& who, const std::string& regName) {
 
 namespace {
 
-// Listed, and callable through more, for this caller: registered, not a router, its gate
+// Listed, and callable through more, for this caller in this turn: registered, not a router, its gate
 // open, no policy refusal, not admin-only for a non-admin, and not refused by the access
 // rules for a call with no arguments. A direct call checks all of these but admin-only
 // (the handler refuses there), so more is never wider than a direct call.
-bool reachable(const ToolRegistry& reg, const std::string& name, const Principal& who) {
-  if (!reg.has(name) || reg.isRouter(name) || !reg.gateOpen(name)) return false;
-  if (reg.isAdminOnly(name) && !who.perms().manageTenants) return false;
-  if (reg.policyFor(name).kind != ToolRegistry::Verdict::Allow) return false;
-  return reg.accessFor(name, JsonObjectConst(), who).kind == ToolRegistry::Verdict::Allow;
-}
+bool reachable(const ToolRegistry& reg, const std::string& name, const Principal& who) { return reg.offeredTo(name, who, /*now=*/true); }
 
 // Cut at most `max` bytes, never inside a UTF-8 character.
 std::string clipUtf8(const std::string& s, size_t max) {

@@ -8562,9 +8562,9 @@ static void test_fix610_the_notice_the_owner_still_owes_is_kept_without_the_prov
   TEST_ASSERT_TRUE(has(src, "recordNotice(chatId, String(kept && *kept ? kept : line), \"\", /*outside=*/false);"));
 }
 
-// A failed write's receipt quotes its result's first line. A result from outside is kept in the bulk file, so that line
-// is its stub, the device's words; when the bulk file took nothing the service's own text is on the line and in the
-// receipt: the note is fenced and the next turn is after outside content, with a fail-over before it or not. The mark
+// A failed write's receipt quotes its result's first line. A result from outside is kept in the bulk file and only its stub
+// stays, which is no reason to tell a person (lane E2-CCH2): the receipt has none; when the bulk file took nothing the
+// service's own text is on the line and in the receipt: the note is fenced and the next turn is after outside content, with a fail-over before it or not. The mark
 // is the result's own, never read from the text: the device's own tool failing with the same words marks nothing.
 static void test_fix610_a_receipt_that_quotes_an_outside_result_is_kept_fenced() {
   for (const bool failOver : {false, true})
@@ -8594,8 +8594,9 @@ static void test_fix610_a_receipt_that_quotes_an_outside_result_is_kept_fenced()
         });
         TEST_ASSERT_TRUE_MESSAGE(dev.say("add x to a/b.txt").ok(), what);
         TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.recorded.size(), what);
-        TEST_ASSERT_TRUE_MESSAGE(has(dev.sent.back(), "did not go through ("), dev.sent.back().c_str());
-        const bool quotes = !outside || bulkRefused;   // the receipt holds the result's words, not a stub
+        const bool quotes = !outside || bulkRefused;   // the receipt holds the result's words
+        TEST_ASSERT_TRUE_MESSAGE(has(dev.sent.back(), "did not go through"), dev.sent.back().c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(quotes, has(dev.sent.back(), "did not go through ("), dev.sent.back().c_str());
         TEST_ASSERT_EQUAL_MESSAGE(quotes, has(dev.sent.back(), "the owner approved it"), dev.sent.back().c_str());
         const bool fenced = outside && bulkRefused;
         TEST_ASSERT_EQUAL_MESSAGE(fenced, has(dev.recorded[0], "1001|out|"), dev.recorded[0].c_str());
@@ -8701,6 +8702,13 @@ static void runCutTurnTests() {
   RUN_TEST(test_a_second_cut_inside_the_resume_gives_the_plain_notice);
 }
 
+// Lane E2-CCH2 (a list of its own: main stays within its length).
+static void runCch2() {
+  RUN_TEST(test_cch2_a_wakeup_in_the_chat_follows_the_routine_switch);
+  RUN_TEST(test_cch2_a_wakeup_a_restart_cut_sends_nothing_at_the_next_start);
+  RUN_TEST(test_cch2_a_fire_of_its_own_keeps_its_own_list);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
@@ -8712,8 +8720,6 @@ int main(int, char**) {
   RUN_TEST(test_a_tool_servers_tools_are_behind_more_and_its_answer_taints_the_turn);
   RUN_TEST(test_the_owners_provider_connectors_ride_each_head_and_their_answer_taints_the_turn);
   RUN_TEST(test_a_routine_carries_the_owners_connectors_only_with_his_switch_on);
-  RUN_TEST(test_cch2_a_wakeup_in_the_chat_follows_the_routine_switch);
-  RUN_TEST(test_cch2_a_wakeup_a_restart_cut_sends_nothing_at_the_next_start);
   RUN_TEST(test_a_turn_that_read_an_inbox_file_keeps_its_note_change_pending);
   RUN_TEST(test_a_rebooted_binding_carries_the_earlier_turns);
   RUN_TEST(test_the_seen_index_is_rebuilt_from_the_card);
@@ -8816,11 +8822,11 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash);
   RUN_TEST(test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids);
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_thinks_as_the_chat);
-  RUN_TEST(test_cch2_a_fire_of_its_own_keeps_its_own_list);
   RUN_TEST(test_e2z72_the_files_search_and_the_import_tick_between_reads);
   runPrc1Tests();
   runTruthLineTests();
   runCardRestartAndNoticeTests();   // E2-Z27 to E2-Z63, E2-NTC1 (main stays under the length gate)
+  runCch2();
   return UNITY_END();
 }
 

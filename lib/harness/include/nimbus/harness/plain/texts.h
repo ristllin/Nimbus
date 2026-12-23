@@ -121,7 +121,7 @@ inline constexpr char kNotes[] = "Pinned notes:";
 // standing rule (/prefs, the Rules page, note kind rule) reads as one; under "Pinned notes:" Haiku took it as a fact.
 inline constexpr char kRules[] = "Standing rules, to follow in every reply:";
 // E2-Z6 G04 (PC-0380): the owner's open questions (engine 1's [OPEN QUESTIONS] band, openq.txt), last in the
-// notes block, on his turns only; the second sentence only when openq_edit is callable.
+// notes block, in every turn of his chats; the second sentence only when openq_edit is callable.
 inline constexpr char kOpenQ[] =
     "[OPEN QUESTIONS] the owner left these open: ask about each at most once, when it fits; raised ones were asked.";
 inline constexpr char kOpenQRemove[] = "Remove one with openq_edit once it is resolved or withdrawn.";
@@ -451,6 +451,10 @@ inline constexpr char kReportAgain[] = "A restart cut the first try of this repo
 // Lane E2-CCH2 (PC-0710): files that changed since the "Recent files" list went out, told behind the conversation (the
 // list itself stands ahead of it in the provider's cache); then the list's own lines, ", " between two.
 inline constexpr char kFilesNew[] = "[device] Recent files, new or changed: ";
+// Lane E2-CCH2 (PC-0711): behind the messages of a report's, a wake-up's or a reminder's turn, whose request offers the
+// tools of the owner's own message (the provider's cache): what the access rules close to it.
+inline constexpr char kClosedHere[] = "[device] No person wrote this turn: files, notes, routines, settings and sending are "
+                                      "closed in it; the reply is sent.";
 }  // namespace device_notes
 
 // The classes other lanes fill (each starts empty; PRD section 4 ceilings).

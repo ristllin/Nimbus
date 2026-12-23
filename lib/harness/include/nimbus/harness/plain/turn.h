@@ -264,6 +264,7 @@ struct TurnCtx {
   uint64_t startedAt = 0;       // epoch seconds; 0 = clock not set
   uint32_t startedMs = 0;       // monotonic
   bool tainted = false;         // the request carries an outside result whole
+  bool closed = false;          // lane E2-CCH2: nobody wrote it and the unattended policy closes changes to it (ChatMessage::closed)
   // Lane E2-P-PHOTO: the head takes no image input (orch::headTakesImages, the binding's call): no
   // photo is shown as pixels; each renders as its line with the description stored at arrival.
   bool photosBlind = false;

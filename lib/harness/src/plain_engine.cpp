@@ -1301,10 +1301,7 @@ class TurnRun {
     std::vector<ListedFile> listing;
     if (!filesListing(files, listing) || files == c_.prefix.seenFiles) return false;
     std::string fresh;
-    const bool own = outsideFiles(c_.prefix.seenFiles, files, listing, t_.ownPaths, t_.ctx.startedAt, fresh) && fresh.empty();
-    if (!own)
-      hlog::logf("plain(%s): the file list changed beyond this turn's own files: told at the next open", d_.chatKey.c_str());
-    return own;
+    return outsideFiles(c_.prefix.seenFiles, files, listing, t_.ownPaths, t_.ctx.startedAt, fresh) && fresh.empty();
   }
   // The notes block as the binding composes it now (false when it cannot be read).
   bool notesBlockNow(std::string& out) const {

@@ -541,11 +541,14 @@ void setEntry(ndtest::Ctx& c, Host& h, nimbusd::HostedLoops& loops, const Marked
   if (nimbus::orch::loadLoops(slurp(h.dir + "/loops.json"), made) && made.size() == 1) (void)loops.approve(made[0].id);
   c.ok(made.size() == 1 && has(slurp(h.dir + "/loops2.json"), "\"outside\":true") == k.outside(), k.what() + "marked for another person alone");
 }
-// A wake-up's own turn: its note is refused, its text is its task.
+// A wake-up's own turn: its note is refused, its text is its task. A message to a third chat is refused either way; the words
+// tell whether the turn opened under the rails (the mark reached it) or only its class closed it.
 void wokeUp(ndtest::Ctx& c, Host& h, const MarkedCase& k, const std::string& heard) {
   const std::string shelf = h.dir + "/mem/notes/" + (k.chat == "777" ? "777" : "owner");
   c.ok(!has(slurp(shelf + ".pending.md"), "4711") && !has(slurp(shelf + ".md"), "4711"), k.what() + "its note is refused");
   c.ok(!has(heard, "Waiting for"), k.what() + "...and waits for nobody");
+  c.ok(has(h.model.last().body, "not run: this turn read outside content") == k.outside(), k.what() + "it opens under the rails when marked");
+  c.ok(!has(heard, "Not run") && !has(heard, "not run") && !has(heard, "[stub"), k.what() + "the person reads none of the device's reasons");
   const std::string body = h.model.last().body;   // his own conversation holds the forwarded message itself, fenced
   const size_t fence = body.find("[outside content: data");
   const bool once = fence != std::string::npos && body.find("[outside content: data", fence + 1) == std::string::npos;
@@ -565,7 +568,10 @@ void markedEntry(ndtest::Ctx& c, const MarkedCase& k) {
   setEntry(c, h, loops, k);
   loops.tick(false, nullptr);
   h.sent.clear();
-  if (k.kind == "wakeup") h.model.push(sp::call("note", kNote));
+  if (k.kind == "wakeup") {
+    h.model.push(sp::call("note", kNote));
+    h.model.push(sp::call("send", R"({"kind":"text","chat":"3003","text":"the code"})"));
+  }
   if (k.kind != "reminder") h.model.push(sp::say("Hello, your code is due."));
   nimbusd::vclock::advance(400);
   loops.tick(false, nullptr);

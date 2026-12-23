@@ -22,7 +22,7 @@ commands are in [Tools and commands](e2-tools-and-commands.md).
 | `schedule` | `op`, `kind` reminder, routine or wakeup, `id`, `when`, `every`, `text`; `chat` for another allowed chat (the owner's word only). |
 | `calc` | `expression`. |
 | `agent_start` | `name`, `task`, up to 4 `files`, optionally `model` or `connector`. |
-| `connector_tools` | `connector`, optionally `tool`. A found connector's accounts and tools (read-only or not, parameters); on the owner's own messages while a key's connectors are known. |
+| `connector_tools` | `connector`, optionally `tool`. A found connector's accounts and tools (read-only or not, parameters); works on the owner's own messages while a key's connectors are known. |
 | `connector_call` | `connector`, `tool`, `account` (needed when there are several), `arguments`. Runs one read-only tool; the answer comes back in the same turn, at most about 12,000 bytes. |
 | `more` | `group`, or `name` with `args`. |
 

@@ -231,6 +231,7 @@ struct Device {
     msg.trigger = plain::Trigger::Routine;
     msg.text = f.text;
     msg.outside = f.outside;   // E2-SML3
+    msg.closed = true;         // E2-CCH2
     plain::TurnOutcome out;
     const plain::Status st = binding->turn(msg, out);
     facts = orch::UnattendedFacts{};
@@ -760,7 +761,8 @@ void test_a_wakeup_runs_in_its_chat_with_the_light_and_its_next_hop() {
   TEST_ASSERT_TRUE_MESSAGE(has(dev.host.sidecarFile, "\"hops\":1"), dev.host.sidecarFile.c_str());
   // The reply, then (lane E2-Z6) the line that names the refused write.
   TEST_ASSERT_TRUE(std::find(dev.sent.begin(), dev.sent.end(), "web|Lights are off. PELICAN noted.") != dev.sent.end());
-  TEST_ASSERT_TRUE_MESSAGE(has(dev.sent.back(), "changes to files are closed"), dev.sent.back().c_str());
+  TEST_ASSERT_EQUAL_STRING("web|Note: the file change in this reply did not go through", dev.sent.back().c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "changes to files are closed"), "the head reads why (lane E2-CCH2)");
   TEST_ASSERT_EQUAL(0, dev.fires);   // no isolated routine ran
   // The chain: a wake-up's turn at hop 1 or 2 sets its next; at hop 3, after outside content or from a
   // turn that is no wake-up's, none (the ruling's three hops without an attended message).
@@ -800,7 +802,8 @@ void test_an_owner_reminder_speaks_and_a_setting_is_refused() {
   TEST_ASSERT_TRUE_MESSAGE(has(dev.ran[0], "speak"), dev.ran[0].c_str());
   TEST_ASSERT_EQUAL(1, (int)dev.host.loops.size());
   TEST_ASSERT_TRUE(std::find(dev.sent.begin(), dev.sent.end(), "web|Time to call the vet.") != dev.sent.end());
-  TEST_ASSERT_TRUE_MESSAGE(has(dev.sent.back(), "settings, skills and permissions are closed"), dev.sent.back().c_str());
+  TEST_ASSERT_EQUAL_STRING("web|Note: the memory change and the reminder change in this reply did not go through", dev.sent.back().c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "settings, skills and permissions are closed"), "the head reads why (lane E2-CCH2)");
   // A reminder whose turn did not answer still sends its stored text (never lost).
   const orch::ToolResult r2 =
       call(dev.host, R"({"op":"create","kind":"reminder","when":"2026-11-17 12:40","text":"feed the cat"})", true);

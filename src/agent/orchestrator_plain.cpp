@@ -2825,6 +2825,7 @@ nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const String& chat
   msg.text = f.text;
   msg.outside = f.outside;   // E2-SML3
   msg.connectors = routineGrantsNow();   // lane E2-CCH2: his connectors at the provider, by his routine switch
+  msg.closed = true;
   msg.ch = channelOf(chat);
   msg.tzMinutes = tzNow();
   s_fireFacts = nimbus::orch::UnattendedFacts{};
@@ -3173,6 +3174,7 @@ plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
   if (!b) return busy;
   plain::ChatMessage msg;
   msg.trigger = plain::Trigger::AgentResult;
+  msg.closed = true;
   msg.standIn = standIn;
   msg.text = note;
   msg.ch = channelOf(chat);

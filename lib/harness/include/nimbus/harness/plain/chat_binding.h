@@ -469,6 +469,7 @@ struct ChatMessage {
   // the turn's task as ever, and the turn runs under the rails from its start.
   bool outside = false;
   bool connectors = false;   // lane E2-CCH2: a wake-up or a reminder, and the owner's routine switch is on (connectorRide)
+  bool closed = false;       // lane E2-CCH2: the turn runs under a class of the unattended policy: its note says what is closed
 };
 
 // Lane E2-P-FO: the heads a failed round may move to, as engine 1's fallbackOrder picks them
@@ -787,6 +788,7 @@ class ChatBinding {
     in.ctx = turnCtx();
     in.ctx.trigger = msg.trigger;
     in.ctx.tainted = msg.outside;
+    in.ctx.closed = msg.closed;
     railNotes_ = 0;
     in.ch = msg.ch;
     in.src = msg.src;
@@ -1100,6 +1102,7 @@ class ChatBinding {
     }
     if (!in.text.empty() && in.text.size() < msg.text.size() && in.text.back() == '\n') in.text.pop_back();   // its last one left
     if (again) in.notes.push_back(texts::device_notes::kReportAgain);
+    if (msg.closed) in.notes.push_back(texts::device_notes::kClosedHere);
     return !in.text.empty() || msg.text.empty();
   }
 

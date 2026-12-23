@@ -135,11 +135,13 @@ void wakeUp(bool marked, const char* said) {
   TEST_ASSERT_EQUAL_STRING_MESSAGE("read_file device_control ", ran.c_str(), what.c_str());
   TEST_ASSERT_EQUAL_MESSAGE(entries, dev.host.loops.size(), what.c_str());
   TEST_ASSERT_EQUAL_MESSAGE(0, kept, what.c_str());
-  // The reply check says what did not go through, after a reply or none.
+  // The reply check says what did not go through, after a reply or none, without the device's reasons (lane E2-CCH2); the
+  // head reads them, and they tell the marked turn from the other.
   TEST_ASSERT_EQUAL_MESSAGE(*said != 0, heard.rfind("2002|All tidy.|", 0) == 0, heard.c_str());
   TEST_ASSERT_TRUE_MESSAGE(has(heard, "2002|Note: the change, the reminder change"), heard.c_str());
-  TEST_ASSERT_EQUAL_MESSAGE(marked, has(heard, "(not run: this turn read outside content, and this action needs the owner's own message"),
-                            heard.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(heard, "ot run: "), heard.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(marked, has(dev.model.last().body, "not run: this turn read outside content, and this action needs the owner's own message"),
+                            what.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(heard, "Waiting for"), heard.c_str());
 }
 // A fire that opens on what an earlier one took from a page, and reads nothing itself, writes from the page too: its note

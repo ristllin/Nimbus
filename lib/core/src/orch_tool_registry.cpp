@@ -223,10 +223,10 @@ ToolRegistry::Verdict ToolRegistry::accessFor(const std::string& name, JsonObjec
   return access_ ? access_(name, args, who) : Verdict::allow();
 }
 
-bool ToolRegistry::offeredTo(const std::string& name, const Principal& who) const {
+bool ToolRegistry::offeredTo(const std::string& name, const Principal& who, bool now) const {
   const Tool* t = find(name);
   if (!t || t->router || !gateOpen(name) || (t->adminOnly && !who.perms().manageTenants)) return false;
-  if (!listing_) return policyFor(name).kind == Verdict::Allow && accessFor(name, JsonObjectConst(), who).kind == Verdict::Allow;
+  if (now || !listing_) return policyFor(name).kind == Verdict::Allow && accessFor(name, JsonObjectConst(), who).kind == Verdict::Allow;
   for (const auto& p : policies_)
     if (p.name == name) return false;   // table entries are never Allow
   return listing_(name, who);

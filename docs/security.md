@@ -312,10 +312,11 @@ at most 16 sub-agents in 2 hours; a refused wave is said in one plain line. A ro
 spend runs in its own run and never resets another. After a restart no run is open, so unattended spawns
 wait for a person's message. Sub-agent results reach the report turn fenced as outside content (a result
 cannot close the fence, whatever its case or spacing), and a turn that has seen outside content sends only a
-file the device itself saved for the results, never one a result's text names (on engine 2 a report turn sends
-nothing: its reply is what reaches the chat). On engine 2 such a turn is offered the same tools as the person's own
-message, so that the provider's cache keeps the conversation; every tool closed to its class is refused at the call, and
-a refused change never waits for approval. A scratchpad entry such a
+file the device itself saved for the results, never one a result's text names. On engine 2 such a turn is offered the
+same tools as the person's own message, so that the provider's cache keeps the conversation; every tool closed to its
+class is refused at the call. On the device a report turn sends nothing (its reply is what reaches the chat), and a
+refused change never waits for approval. The hosted twin gives a report turn no class: it may write files and send to
+its own chat, and a note waits for approval. A scratchpad entry such a
 turn writes carries the fence's mark, so a later turn reads it as data. The owner's routine switch
 (`/loop grants on|off` on the device and the hosted twin, off by default) lets his routines use his
 connectors, search the web and start sub-agents (never with an attach); light and speech stay off for
@@ -334,7 +335,7 @@ a reminder: a web search or a sub-agent of theirs is still refused.
 | Reminder (owner's /remind) | yes | no | no | no | no | no; his connectors at the provider with his switch | no | yes | no |
 | Wakeup (assistant's, often at the owner's word) | yes | no | no | no | no | no; his connectors at the provider with his switch | next hop, at most 3 | yes | no |
 | Self-wakeup (held note) | one short request, no tools | | | | | | | | |
-| Sub-agent report | yes | no | no | yes | a named artifact | next wave, run caps | no | no | no |
+| Sub-agent report | yes | no | no | yes | a named artifact (the earlier engine; engine 2: nothing) | next wave, run caps | no | no | no |
 | Update notice | no model call: a fixed string | | | | | | | | |
 
 **What is not covered yet** (tracked for the next release):
