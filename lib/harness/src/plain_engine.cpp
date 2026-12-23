@@ -1268,21 +1268,17 @@ class TurnRun {
   // the turn's own (the conversation holds that message), by the same path rule as a call's. So are the files
   // a report turn's results were saved to (lane E2-INT630). What else changed in the list is told in one device
   // note behind the message (lane E2-CCH2). The seen list moves and the turn's first item becomes what the blocks
-  // lean on (ownFrom). False: the list is rendered anew: the provider holds nothing any more, more changed than a
-  // note should say, an item of this turn was not stored, or the store gave no whole answer.
+  // lean on (ownFrom). False: the list is rendered anew: the provider holds nothing any more, a file was deleted, more
+  // changed than a note should say, an item of this turn was not stored, or the store gave no whole answer.
   bool tellFiles(const PrefixNow& now) {
     if (t_.inboundSeen || t_.storeFailed || t_.notStored || t_.ctx.trigger == Trigger::Resume) return false;
     if (!insideCacheLife(now.now, now.lastReqAt, now.lifetimeS)) return false;
     std::string text;
     std::vector<ListedFile> listing;
-    bool told = false;
     if (!filesListing(text, listing) || text != now.files) return false;
-    text = filesNote(c_.prefix.seenFiles, now.files, listing, t_.inbound, told);
-    if (!told || text.size() > kFilesNoteMax) return false;
-    if (!text.empty()) {
-      if (!note(text, tx::NoteClass::Notice).ok()) return false;
-      event("files:told");
-    }
+    if (!outsideFiles(c_.prefix.seenFiles, now.files, listing, t_.inbound, /*since=*/0, text)) return false;
+    if (text.size() > kFilesNoteMax || (!text.empty() && !note(text, tx::NoteClass::Notice).ok())) return false;
+    if (!text.empty()) event("files:told");
     t_.inboundMoved = true;
     t_.inboundSeenBefore = c_.prefix.seenFiles;
     t_.inboundOwnFromBefore = c_.prefix.ownFrom;
@@ -1304,9 +1300,10 @@ class TurnRun {
   bool ownFiles(std::string& files) const {
     std::vector<ListedFile> listing;
     if (!filesListing(files, listing) || files == c_.prefix.seenFiles) return false;
-    const bool own = ownFilesChange(c_.prefix.seenFiles, files, listing, t_.ownPaths, t_.ctx.startedAt);
+    std::string fresh;
+    const bool own = outsideFiles(c_.prefix.seenFiles, files, listing, t_.ownPaths, t_.ctx.startedAt, fresh) && fresh.empty();
     if (!own)
-      hlog::logf("plain(%s): the file list changed beyond this turn's own files: rendered at the next open", d_.chatKey.c_str());
+      hlog::logf("plain(%s): the file list changed beyond this turn's own files: told at the next open", d_.chatKey.c_str());
     return own;
   }
   // The notes block as the binding composes it now (false when it cannot be read).

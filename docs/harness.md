@@ -1909,12 +1909,12 @@ caused the turn:
   through" when the reply claims it. `more` lists what the turn may call now.
 - **A wake-up or a reminder in the chat thinks at the chat's effort**, not at low. It may think more, which is billed as
   output; a routine's or a wake-up's own run (`fireSetup`) shares nothing with the chat and stays at low.
-- **A file that changed outside the conversation** (the web page, another chat, a routine, a delete) is told once, in one
-  device note behind the message that first sees it: "[device] Recent files, new or changed: ..." (`filesNote`,
+- **A file that changed outside the conversation** (the web page, another chat, a routine) is told once, in one device
+  note behind the message that first sees it: "[device] Recent files, new or changed: ..." (`outsideFiles`,
   `tellFiles`). The list ahead of the conversation stays as it was sent. It is made anew when the provider's cache is
-  gone anyway, at a compaction, at `/clear`, and when the note would pass 512 B.
-- **What still makes the provider read the whole conversation anew:** a compaction, `/clear`, another model, a rule, a
-  pinned note or a skill changed outside the conversation, an open question that was asked, a changed setting (voice, time
+  gone anyway, when a listed file was deleted there, at a compaction, at `/clear`, and when the note would pass 512 B.
+- **What still makes the provider read the whole conversation anew:** a compaction, `/clear`, another model, a listed file
+  deleted or a rule, a pinned note or a skill changed outside the conversation, an open question that was asked, a changed setting (voice, time
   zone, a connector), a tool that opens or closes.
 - **A connector that the provider itself runs** (mail or a calendar on a Claude or an OpenAI head: `mcp_toolset`, `mcp`)
   is left out of a report's turn, because the provider would use it without asking the device. The tools of that turn are

@@ -516,11 +516,11 @@ std::string ruleA(const Device& dev, const std::string& chat) {
 }
 
 // Lane E2-CCH2: "" when `chat`'s prefix stood and its last request tells of `path` in one device note behind the
-// messages (`gone`: as deleted), else what is wrong.
-std::string told(const Device& dev, const std::string& path, bool gone = false) {
+// messages, else what is wrong.
+std::string told(const Device& dev, const std::string& path) {
   const std::string broken = ruleA(dev, "1001");
   if (!broken.empty()) return broken;
-  const std::string head = gone ? plain::texts::device_notes::kFilesGone : plain::texts::device_notes::kFilesNew;
+  const std::string head = plain::texts::device_notes::kFilesNew;
   const std::string& body = dev.sent.back().body;
   int n = 0;
   for (size_t at = body.find(head); at != std::string::npos; at = body.find(head, at + 1)) {
@@ -1008,10 +1008,13 @@ static void test_a_record_left_only_as_its_temporary_copy_is_read() {
 // next request must tell of (lane E2-CCH2).
 struct Tell {
   const char* path = nullptr;
-  bool gone = false;
+  bool gone = false;   // deleted from outside: the list is made anew without it, and nothing is told
 };
 std::string kept(const Device& dev, const Tell& tell) {
-  return tell.path ? told(dev, tell.path, tell.gone) : ruleA(dev, "1001");
+  if (!tell.gone) return tell.path ? told(dev, tell.path) : ruleA(dev, "1001");
+  const std::string& body = dev.sent.back().body;
+  const bool anew = ruleA(dev, "1001").find("system part") != std::string::npos && systemOf(body).find(tell.path) == std::string::npos;
+  return anew && body.find(plain::texts::device_notes::kFilesNew) == std::string::npos ? std::string() : "the list was not made anew";
 }
 std::string ownChange(const char* tool, const std::string& path, bool full, std::function<void(Device&)> during = nullptr,
                       bool fail = false, const Tell& tell = Tell()) {
@@ -1083,9 +1086,10 @@ static void test_a_file_changed_from_outside_is_told() {
   // during a turn whose own call deleted a file: an outside delete of another listed file
   const Tell noShopping{"lists/shopping.md", true};
   TEST_ASSERT_EQUAL_STRING("", ownChange("delete_file", "journal/start.md", false, [](Device& d) { d.drop("lists/shopping.md"); }, false, noShopping).c_str());
-  // a full list: the head deletes a file while a file below the list's size is written from outside
-  const Tell old{"archive/old-25.md"};
-  TEST_ASSERT_EQUAL_STRING("", ownChange("delete_file", "journal/start.md", true, [](Device& d) { d.touch("archive/old-25.md"); }, false, old).c_str());
+  // a full list: the head deletes a file while a file below the list's size is written from outside: the deleted one
+  // still stands in the list, so it is made anew
+  TEST_ASSERT_TRUE(ownChange("delete_file", "journal/start.md", true, [](Device& d) { d.touch("archive/old-25.md"); })
+                       .find("system part") != std::string::npos);
   // a full list: the head deletes a file while the oldest file, below the list's size, is deleted from
   // outside: no listed line changes but the one the delete lets in, so nothing is hidden and nothing is told
   TEST_ASSERT_EQUAL_STRING("", ownChange("delete_file", "journal/start.md", true, [](Device& d) { d.drop("archive/old-29.md"); }).c_str());
@@ -1098,7 +1102,7 @@ static void test_a_failed_file_call_is_not_the_turns_own() {
   // a failed call that changed nothing leaves nothing to tell
   TEST_ASSERT_EQUAL_STRING("", ownChange("append_file", "log/daily.md", false, nullptr, true).c_str());
 }
-// More changes than one note should say, and a cache that is gone anyway: the list is rendered anew and nothing is told.
+// More changes than one note should say, and a cache that is gone anyway: the list is made anew and nothing is told.
 static void test_cch2_many_changes_or_a_cold_cache_render_the_list() {
   for (const bool cold : {false, true}) {
     Device dev;
@@ -1126,24 +1130,32 @@ static void test_cch2_the_note_and_the_list_never_both_miss_a_file() {
   n.omitted = 40;
   TEST_ASSERT_EQUAL((int)plain::PrefixRender::Compaction, (int)plain::decidePrefix(f, n));
 }
-// The note's words from the two lists: what is new, changed or gone beside the turn's own paths.
+// The note's words from the two lists: what is new or changed beside the turn's own paths; false when only a new list says it.
 static void test_cch2_the_files_note() {
   using L = plain::ListedFile;
-  const std::vector<L> store{{"b (Tue 17 Nov 2026 13:02)", "b", 5}, {"a", "a", 0}, {"old", "old", 1}};
-  bool told = false;
-  const auto note = [&](const char* seen, const char* now, const std::vector<std::string>& own = {}) {
-    return plain::filesNote(seen, now, store, own, told);
+  const std::vector<L> store{{"b (Tue 17 Nov 2026 13:02)", "b", 50}, {"a", "a", 0}, {"old", "old", 10}};
+  std::string fresh = "left over";
+  const auto note = [&](const char* seen, const char* now, const std::vector<std::string>& own = {}, uint64_t since = 0) {
+    return plain::outsideFiles(seen, now, store, own, since, fresh);
   };
-  const std::string fresh = plain::texts::device_notes::kFilesNew, gone = plain::texts::device_notes::kFilesGone;
-  TEST_ASSERT_EQUAL_STRING((fresh + "b (Tue 17 Nov 2026 13:02)").c_str(), note("a", "b (Tue 17 Nov 2026 13:02)\na").c_str());
-  TEST_ASSERT_TRUE(told);
-  TEST_ASSERT_EQUAL_STRING("", note("a", "b (Tue 17 Nov 2026 13:02)\na", {"b"}).c_str());   // its own
-  TEST_ASSERT_TRUE(told);
-  TEST_ASSERT_EQUAL_STRING("", note("a\nold", "a").c_str());   // pushed out by the size: still there
-  TEST_ASSERT_EQUAL_STRING((fresh + "b (Tue 17 Nov 2026 13:02)\n" + gone + "x, y (Tue 7 Nov 2026 09:00)").c_str(),
-                           note("a\nx\ny (Tue 7 Nov 2026 09:00)", "b (Tue 17 Nov 2026 13:02)\na").c_str());
-  TEST_ASSERT_EQUAL_STRING("", note("a", "nobody knows this line\na").c_str());   // the store cannot account for it
-  TEST_ASSERT_FALSE(told);
+  const std::string head = plain::texts::device_notes::kFilesNew;
+  TEST_ASSERT_TRUE(note("a", "b (Tue 17 Nov 2026 13:02)\na"));
+  TEST_ASSERT_EQUAL_STRING((head + "b (Tue 17 Nov 2026 13:02)").c_str(), fresh.c_str());
+  TEST_ASSERT_TRUE(note("", "b (Tue 17 Nov 2026 13:02)\na\nold"));
+  TEST_ASSERT_EQUAL_STRING((head + "old, a, b (Tue 17 Nov 2026 13:02)").c_str(), fresh.c_str());   // the oldest first
+  TEST_ASSERT_TRUE(note("a", "b (Tue 17 Nov 2026 13:02)\na", {"b"}));   // its own
+  TEST_ASSERT_EQUAL_STRING("", fresh.c_str());
+  TEST_ASSERT_TRUE(note("b (Mon 16 Nov 2026 13:02)\na\nold", "b (Tue 17 Nov 2026 13:02)\na"));   // written again; one pushed out
+  TEST_ASSERT_EQUAL_STRING((head + "b (Tue 17 Nov 2026 13:02)").c_str(), fresh.c_str());
+  TEST_ASSERT_TRUE(note("a", "a\nold", {}, 40));   // let in again by the turn's own calls: older than the turn
+  TEST_ASSERT_EQUAL_STRING("", fresh.c_str());
+  TEST_ASSERT_TRUE(note("a", "old\na", {}, 40));   // older too, but above one that was there: not by the list's size
+  TEST_ASSERT_FALSE(fresh.empty());
+  TEST_ASSERT_TRUE(note("a", "b (Tue 17 Nov 2026 13:02)\na", {}, 50));   // written in the turn's first second
+  TEST_ASSERT_FALSE(fresh.empty());
+  TEST_ASSERT_FALSE(note("a\nx (Tue 7 Nov 2026 09:00)", "a"));      // deleted there
+  TEST_ASSERT_TRUE(note("a\nx (Tue 7 Nov 2026 09:00)", "a", {"x"}));   // deleted by the turn
+  TEST_ASSERT_FALSE(note("a", "nobody knows this line\na"));   // the store cannot account for it
 }
 // ---- lane E2-FIX10: files the device stored for the message that opens the turn (red on 6ac66b2b0) ----
 // One message carrying `paths` (stored before its turn opens) between two plain turns; `full`: the
@@ -1418,6 +1430,12 @@ static void test_a_left_out_turn_the_blocks_lean_on_renders_them() {
   plain::renderPrefix(f, n);
   TEST_ASSERT_EQUAL(0, (int)f.ownFrom);
 }
+// The file list changed only by this turn's own calls: nothing to tell and nothing gone.
+static bool ownOnly(const std::string& seen, const std::string& now, const std::vector<plain::ListedFile>& listing,
+                    const std::vector<std::string>& ownPaths, uint64_t openedAt) {
+  std::string fresh;
+  return plain::outsideFiles(seen, now, listing, ownPaths, openedAt, fresh) && fresh.empty();
+}
 static void test_the_own_addition_rules() {
   const std::vector<std::string> own{"saved: b: 2 (12 of 4096 B)"}, hdr{"Pinned notes:"};
   TEST_ASSERT_TRUE(plain::ownNotesAddition("Pinned notes:\na: 1", "Pinned notes:\na: 1", "Pinned notes:\na: 1\nb: 2", own, hdr));
@@ -1427,31 +1445,31 @@ static void test_the_own_addition_rules() {
   TEST_ASSERT_FALSE(plain::ownNotesAddition("a: 1", "a: 1\nb: 2", "a: 1", own, hdr));  // an own addition removed
   // The file list, by path (lane E2-FIX8; replaces E2-FIX6's addition-only rule, whose cases stay here).
   const std::vector<plain::ListedFile> listing{{"x.md (Mon 11 Nov 2026 10:01)", "x.md", 100}, {"y.md (Mon 12 Nov 2026 10:02)", "y.md", 200}};
-  TEST_ASSERT_TRUE(plain::ownFilesChange("x.md (Mon 11 Nov 2026 10:01)", "y.md (Mon 12 Nov 2026 10:02)\nx.md (Mon 11 Nov 2026 10:01)", listing, {"y.md"}, 300));
-  TEST_ASSERT_TRUE(plain::ownFilesChange("x.md (Mon 11 Nov 2026 10:01)", "y.md (Mon 12 Nov 2026 10:02)", listing, {"y.md"}, 300));   // x fell out of the size
-  TEST_ASSERT_FALSE(plain::ownFilesChange("x.md (Mon 11 Nov 2026 10:01)\nz.md (Mon 13 Nov 2026 10:03)", "x.md (Mon 11 Nov 2026 10:01)", listing, {}, 300));   // z is gone
-  TEST_ASSERT_FALSE(plain::ownFilesChange("x.md (Mon 11 Nov 2026 10:01)", "y.md (Mon 12 Nov 2026 10:02)\nx.md (Mon 11 Nov 2026 10:01)", listing, {}, 300));   // not this turn's
+  TEST_ASSERT_TRUE(ownOnly("x.md (Mon 11 Nov 2026 10:01)", "y.md (Mon 12 Nov 2026 10:02)\nx.md (Mon 11 Nov 2026 10:01)", listing, {"y.md"}, 300));
+  TEST_ASSERT_TRUE(ownOnly("x.md (Mon 11 Nov 2026 10:01)", "y.md (Mon 12 Nov 2026 10:02)", listing, {"y.md"}, 300));   // x fell out of the size
+  TEST_ASSERT_FALSE(ownOnly("x.md (Mon 11 Nov 2026 10:01)\nz.md (Mon 13 Nov 2026 10:03)", "x.md (Mon 11 Nov 2026 10:01)", listing, {}, 300));   // z is gone
+  TEST_ASSERT_FALSE(ownOnly("x.md (Mon 11 Nov 2026 10:01)", "y.md (Mon 12 Nov 2026 10:02)\nx.md (Mon 11 Nov 2026 10:01)", listing, {}, 300));   // not this turn's
   // an append moves its entry to the top with a new time; a delete takes it out
   const std::vector<plain::ListedFile> l2{{"a.md (Mon 19 Nov 2026 10:09)", "a.md", 900}, {"b.md (Mon 15 Nov 2026 10:05)", "b.md", 500}, {"c.md (Mon 14 Nov 2026 10:04)", "c.md", 400}};
-  TEST_ASSERT_TRUE(plain::ownFilesChange("b.md (Mon 15 Nov 2026 10:05)\na.md (Mon 13 Nov 2026 10:03)\nc.md (Mon 14 Nov 2026 10:04)", "a.md (Mon 19 Nov 2026 10:09)\nb.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"a.md"}, 800));
-  TEST_ASSERT_FALSE(plain::ownFilesChange("b.md (Mon 15 Nov 2026 10:05)\na.md (Mon 13 Nov 2026 10:03)\nc.md (Mon 14 Nov 2026 10:04)", "a.md (Mon 19 Nov 2026 10:09)\nb.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"b.md"}, 800));
-  TEST_ASSERT_TRUE(plain::ownFilesChange("b.md (Mon 15 Nov 2026 10:05)\nd.md (Mon 14 Nov 2026 10:04)\nc.md (Mon 14 Nov 2026 10:04)", "b.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"d.md"}, 800));
-  TEST_ASSERT_FALSE(plain::ownFilesChange("b.md (Mon 15 Nov 2026 10:05)\nd.md (Mon 14 Nov 2026 10:04)\nc.md (Mon 14 Nov 2026 10:04)", "b.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"a.md"}, 800));
-  // another entry changed beside an own one, or two others swapped: not own
-  TEST_ASSERT_FALSE(plain::ownFilesChange("b.md (Mon 11 Nov 2026 10:01)\nc.md (Mon 14 Nov 2026 10:04)", "a.md (Mon 19 Nov 2026 10:09)\nb.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"a.md"}, 800));
-  TEST_ASSERT_FALSE(plain::ownFilesChange("c.md (Mon 14 Nov 2026 10:04)\nb.md (Mon 15 Nov 2026 10:05)", "b.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {}, 800));
+  TEST_ASSERT_TRUE(ownOnly("b.md (Mon 15 Nov 2026 10:05)\na.md (Mon 13 Nov 2026 10:03)\nc.md (Mon 14 Nov 2026 10:04)", "a.md (Mon 19 Nov 2026 10:09)\nb.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"a.md"}, 800));
+  TEST_ASSERT_FALSE(ownOnly("b.md (Mon 15 Nov 2026 10:05)\na.md (Mon 13 Nov 2026 10:03)\nc.md (Mon 14 Nov 2026 10:04)", "a.md (Mon 19 Nov 2026 10:09)\nb.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"b.md"}, 800));
+  TEST_ASSERT_TRUE(ownOnly("b.md (Mon 15 Nov 2026 10:05)\nd.md (Mon 14 Nov 2026 10:04)\nc.md (Mon 14 Nov 2026 10:04)", "b.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"d.md"}, 800));
+  TEST_ASSERT_FALSE(ownOnly("b.md (Mon 15 Nov 2026 10:05)\nd.md (Mon 14 Nov 2026 10:04)\nc.md (Mon 14 Nov 2026 10:04)", "b.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"a.md"}, 800));
+  // another entry changed beside an own one: not own; two others in another order with the same lines: the list says the same
+  TEST_ASSERT_FALSE(ownOnly("b.md (Mon 11 Nov 2026 10:01)\nc.md (Mon 14 Nov 2026 10:04)", "a.md (Mon 19 Nov 2026 10:09)\nb.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"a.md"}, 800));
+  TEST_ASSERT_TRUE(ownOnly("c.md (Mon 14 Nov 2026 10:04)\nb.md (Mon 15 Nov 2026 10:05)", "b.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {}, 800));
   // came into the bottom after an own delete: only with a write time before the turn opened
-  TEST_ASSERT_TRUE(plain::ownFilesChange("b.md (Mon 15 Nov 2026 10:05)\nd.md (Mon 14 Nov 2026 10:04)", "b.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"d.md"}, 800));
-  TEST_ASSERT_FALSE(plain::ownFilesChange("b.md (Mon 15 Nov 2026 10:05)\nd.md (Mon 14 Nov 2026 10:04)", "b.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"d.md"}, 400));
-  TEST_ASSERT_FALSE(plain::ownFilesChange("b.md (Mon 15 Nov 2026 10:05)\nd.md (Mon 14 Nov 2026 10:04)", "b.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"d.md"}, 0));
+  TEST_ASSERT_TRUE(ownOnly("b.md (Mon 15 Nov 2026 10:05)\nd.md (Mon 14 Nov 2026 10:04)", "b.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"d.md"}, 800));
+  TEST_ASSERT_FALSE(ownOnly("b.md (Mon 15 Nov 2026 10:05)\nd.md (Mon 14 Nov 2026 10:04)", "b.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"d.md"}, 400));
+  TEST_ASSERT_FALSE(ownOnly("b.md (Mon 15 Nov 2026 10:05)\nd.md (Mon 14 Nov 2026 10:04)", "b.md (Mon 15 Nov 2026 10:05)\nc.md (Mon 14 Nov 2026 10:04)", l2, {"d.md"}, 0));
   // a line of another path that merely starts with an own path is not an own entry
   const std::string w = " (Tue 17 Nov 2026 13:02)", w1 = " (Sun 1 Nov 2026 09:00)";
-  TEST_ASSERT_TRUE(plain::ownFilesChange("x" + w + "\nc.md (Mon 14 Nov 2026 10:04)", "c.md (Mon 14 Nov 2026 10:04)", l2, {"x"}, 800));
-  TEST_ASSERT_TRUE(plain::ownFilesChange("x" + w1 + "\nc.md (Mon 14 Nov 2026 10:04)", "c.md (Mon 14 Nov 2026 10:04)", l2, {"x"}, 800));
-  TEST_ASSERT_TRUE(plain::ownFilesChange("x\nc.md (Mon 14 Nov 2026 10:04)", "c.md (Mon 14 Nov 2026 10:04)", l2, {"x"}, 800));   // no time shown
-  TEST_ASSERT_FALSE(plain::ownFilesChange("x (b)" + w + "\nc.md (Mon 14 Nov 2026 10:04)", "c.md (Mon 14 Nov 2026 10:04)", l2, {"x"}, 800));
-  TEST_ASSERT_FALSE(plain::ownFilesChange("x (1)\nc.md (Mon 14 Nov 2026 10:04)", "c.md (Mon 14 Nov 2026 10:04)", l2, {"x"}, 800));   // "x (1)", no time
-  TEST_ASSERT_FALSE(plain::ownFilesChange("x.bak" + w + "\nc.md (Mon 14 Nov 2026 10:04)", "c.md (Mon 14 Nov 2026 10:04)", l2, {"x"}, 800));
+  TEST_ASSERT_TRUE(ownOnly("x" + w + "\nc.md (Mon 14 Nov 2026 10:04)", "c.md (Mon 14 Nov 2026 10:04)", l2, {"x"}, 800));
+  TEST_ASSERT_TRUE(ownOnly("x" + w1 + "\nc.md (Mon 14 Nov 2026 10:04)", "c.md (Mon 14 Nov 2026 10:04)", l2, {"x"}, 800));
+  TEST_ASSERT_TRUE(ownOnly("x\nc.md (Mon 14 Nov 2026 10:04)", "c.md (Mon 14 Nov 2026 10:04)", l2, {"x"}, 800));   // no time shown
+  TEST_ASSERT_FALSE(ownOnly("x (b)" + w + "\nc.md (Mon 14 Nov 2026 10:04)", "c.md (Mon 14 Nov 2026 10:04)", l2, {"x"}, 800));
+  TEST_ASSERT_FALSE(ownOnly("x (1)\nc.md (Mon 14 Nov 2026 10:04)", "c.md (Mon 14 Nov 2026 10:04)", l2, {"x"}, 800));   // "x (1)", no time
+  TEST_ASSERT_FALSE(ownOnly("x.bak" + w + "\nc.md (Mon 14 Nov 2026 10:04)", "c.md (Mon 14 Nov 2026 10:04)", l2, {"x"}, 800));
 }
 // [fix6-unit-end]
 

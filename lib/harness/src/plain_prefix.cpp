@@ -210,37 +210,29 @@ bool otherEntries(const std::string& seen, const std::string& now, const std::ve
 }
 }  // namespace
 
-bool ownFilesChange(const std::string& seen, const std::string& now, const std::vector<ListedFile>& listing,
-                    const std::vector<std::string>& ownPaths, uint64_t openedAt) {
+bool outsideFiles(const std::string& seen, const std::string& now, const std::vector<ListedFile>& listing,
+                  const std::vector<std::string>& ownPaths, uint64_t since, std::string& fresh) {
   std::vector<std::string> before, after;
+  fresh.clear();
   if (!otherEntries(seen, now, listing, ownPaths, before, after)) return false;
-  size_t k = 0;
-  while (k < before.size() && k < after.size() && before[k] == after[k]) ++k;
-  if (k < before.size() && k < after.size()) return false;   // another entry changed or moved
-  for (size_t i = k; i < before.size(); ++i)   // left the bottom: the file is there as it was
-    if (!listed(listing, before[i])) return false;
-  for (size_t i = k; i < after.size(); ++i) {   // came into the bottom (room the own entries left): written before the open
-    const uint64_t at = listed(listing, after[i])->lastWrite;
-    if (!at || !openedAt || at >= openedAt) return false;
+  bool end = true;   // below every entry that was there: where the list's size lets one in again
+  for (size_t i = after.size(); i-- > 0;) {   // the oldest first
+    const std::string& line = after[i];
+    if (named(before, line)) {
+      end = false;
+      continue;
+    }
+    const uint64_t at = listed(listing, line)->lastWrite;
+    if (end && at && at < since) continue;
+    fresh += fresh.empty() ? texts::device_notes::kFilesNew : ", ";
+    fresh += line;
+  }
+  for (const std::string& line : before) {
+    bool there = false;
+    for (const ListedFile& f : listing) there = there || lineOf(line, f.path);
+    if (!there) return false;
   }
   return true;
-}
-
-std::string filesNote(const std::string& seen, const std::string& now, const std::vector<ListedFile>& listing,
-                      const std::vector<std::string>& ownPaths, bool& told) {
-  namespace dn = texts::device_notes;
-  std::vector<std::string> before, after;
-  told = otherEntries(seen, now, listing, ownPaths, before, after);
-  if (!told) return std::string();
-  const auto in = [](const std::vector<std::string>& v, const std::string& l) { return std::find(v.begin(), v.end(), l) != v.end(); };
-  std::string fresh, gone;
-  for (const std::string& l : after)
-    if (!in(before, l)) fresh += (fresh.empty() ? dn::kFilesNew : ", ") + l;
-  for (const std::string& l : before) {
-    const bool there = std::any_of(listing.begin(), listing.end(), [&](const ListedFile& f) { return lineOf(l, f.path); });
-    if (!there) gone += (gone.empty() ? dn::kFilesGone : ", ") + l;
-  }
-  return fresh + (fresh.empty() || gone.empty() ? "" : "\n") + gone;
 }
 
 Status encodePrefix(const FrozenPrefix& f, std::string& out) {

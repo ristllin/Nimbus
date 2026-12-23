@@ -17,13 +17,13 @@
 //   compaction or the overflow path moved a pointer (the digests, the stub or the drop point),
 //   the tool set or the core changed (a tool, a gate, the model, the time zone name),
 //   the pinned notes, rules or skills changed from outside this conversation,
-//   many files changed from outside this conversation (more than kFilesNoteMax of them to tell),
+//   a listed file was deleted from outside this conversation, or more changed there than one note says (kFilesNoteMax),
 //   the provider's cache has expired anyway (the last request is older than its lifetime),
 //   /clear (a new conversation: a new chat key, a new record).
 // Whose turn it is changes nothing (lane E2-CCH2): a helper's report, a wake-up or a reminder in the
 // chat is offered the tools, the core, the notes and the effort of the owner's own message, and what is
 // closed to it is refused at the call. Files changed from outside (another chat, a routine, the web page)
-// are told behind the message, in one device note (filesNote); the seen list moves as for an own change.
+// are told behind the message, in one device note (outsideFiles); the seen list moves as for an own change.
 // A note the head saves, a file it writes, a chat switch, a restart, a pause, the time of day
 // and a routine firing in another chat are not on the list either: the blocks rendered at the last
 // listed event are sent again, byte for byte, read back from the record beside the
@@ -41,9 +41,9 @@
 //     note tool's result holds the stored line);
 //   - the file list is compared by path (lane E2-FIX8): an entry added, removed, moved or changed
 //     (its write time) belongs to a path a successful, stored call of this turn named (a create,
-//     an append, an edit, an overwrite, a delete); every other entry is unchanged and in the same
-//     order, except entries that left the bottom of the list or came back into it by its size.
-// Anything else leaves the seen marks as they were, so the next open renders afresh, named.
+//     an append, an edit, an overwrite, a delete); every other entry is unchanged, except entries that left
+//     the bottom of the list or came back into it by its size.
+// Anything else leaves the seen marks as they were, so the next open tells it or renders afresh, named.
 // The q of the first turn relied on is kept (ownFrom): once the ladder or a full arena leaves
 // that turn out of the request, the blocks render afresh, mid-turn included.
 //
@@ -115,22 +115,14 @@ struct ListedFile {
   std::string path;
   uint64_t lastWrite = 0;   // epoch seconds; 0: not known
 };
-// Did the recent-files list go from `seen` to `now` only by this turn's own calls (lane E2-FIX8)?
-// Compared by path, not by line: an entry of a path in `ownPaths` (the paths the turn's successful,
-// stored calls named) may be added, removed, moved or changed in any way. Every other entry must
-// keep its line and its order, with two exceptions the list's byte size makes: entries at the
-// bottom of `seen` that left the list while the file is there as it was (a line in `listing`), and
-// entries that came into the bottom of `now` (room the own entries left) whose write time is known
-// and before `openedAt`, the turn's open (an outside write during the turn stamps a later time).
-// `listing` is every file the store holds now.
-bool ownFilesChange(const std::string& seen, const std::string& now, const std::vector<ListedFile>& listing,
-                    const std::vector<std::string>& ownPaths, uint64_t openedAt);
-
-// Lane E2-CCH2: what changed from `seen` to `now` beside the files in `ownPaths` (files another chat, a routine or the web
-// page saved or deleted), as the text of one device note; "" when nothing did, or when the store cannot account for a
-// line of `now` (`told` false: the list must be rendered anew). An entry the list's size pushed out is no change.
-std::string filesNote(const std::string& seen, const std::string& now, const std::vector<ListedFile>& listing,
-                      const std::vector<std::string>& ownPaths, bool& told);
+// What changed from `seen` to `now` beside the files in `ownPaths` (lanes E2-FIX8 and E2-CCH2): compared by path, so an
+// entry of an own path (one the turn's successful, stored calls named, or its message brought) may be added, removed, moved
+// or changed in any way. `fresh`: the text of one device note with the other entries that are new or changed ("" when none
+// is). An entry the list's size pushed out is no change, nor is one it let in again: written before `since`, the turn's
+// open, when the turn's own calls made the room (0: every new entry counts). False: a file is gone, or `listing` (every
+// file the store holds now) cannot account for a line: only the list made anew says that.
+bool outsideFiles(const std::string& seen, const std::string& now, const std::vector<ListedFile>& listing,
+                  const std::vector<std::string>& ownPaths, uint64_t since, std::string& fresh);
 
 // The record's bytes and back. decode: Torn when the shape or the checksum is wrong.
 Status encodePrefix(const FrozenPrefix& f, std::string& out);
