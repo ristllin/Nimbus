@@ -2520,8 +2520,9 @@ with no text it fails with that reason. A run stopped on its provider by somebod
 or ended by the provider itself, is reported once as a failed one.
 While an Anthropic agent runs, the device asks for one thing: the newest events that can end
 a run, about 200 bytes. Only an ended run's events are read, page after page (1,000 events
-on one) in their order, ten pages at most; a longer run's result says that its last
-messages are missing.
+on one) in their order, ten pages at most. A longer run, or one with more messages than the
+device can hold (about 6,500), keeps what was read from its beginning or none of it, and its
+ten newest messages, and its result says that some of its earlier messages are missing.
 An Anthropic managed agent's files are collected when it has ended, and its provider
 lists them one by one, some seconds after that. So an ended agent is asked again until
 two looks in a row list the same number of files. While the list is empty it is asked

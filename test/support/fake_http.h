@@ -93,19 +93,25 @@ struct FakeHttpTransport : agent::HttpTransport {
     return true;
   }
 
-  // One look at a managed-agent session whose events are `events` (lane E2-EVP1): the question for its ends, answered with
-  // the same list, and for one that has ended the list itself.
+  // One look at a managed-agent session whose events are `events` (lane E2-EVP1): the question for its ends, answered as the
+  // provider does (those events alone, the newest first, ten at most), and for one that has ended the list itself.
   void look(const std::string& events, int times = 1) {
-    ArduinoJson::JsonDocument d;
+    ArduinoJson::JsonDocument d, ends;
     deserializeJson(d, events);
+    const ArduinoJson::JsonArrayConst all = d["data"].as<ArduinoJson::JsonArrayConst>();
+    const ArduinoJson::JsonArray newest = ends["data"].to<ArduinoJson::JsonArray>();
+    ends["next_page"] = nullptr;
     bool ended = false;
-    for (ArduinoJson::JsonObjectConst ev : d["data"].as<ArduinoJson::JsonArrayConst>()) {
-      const std::string type = ev["type"] | "", why = ev["stop_reason"]["type"] | "";
-      ended = ended || type == "session.error" || type == "session.status_terminated" ||
-              (type == "session.status_idle" && !why.empty() && why != "requires_action");
+    for (size_t i = all.size(); i-- > 0 && newest.size() < 10;) {
+      const std::string type = all[i]["type"] | "", why = all[i]["stop_reason"]["type"] | "";
+      if (type != "session.error" && type != "session.status_terminated" && type != "session.status_idle") continue;
+      newest.add(all[i]);
+      ended = ended || type != "session.status_idle" || (!why.empty() && why != "requires_action");
     }
+    std::string answer;
+    serializeJson(ends, answer);
     for (int i = 0; i < times; ++i) {
-      script.push_back({"", "/events?order=desc", 200, events});
+      script.push_back({"", "/events?order=desc", 200, answer});
       if (ended) script.push_back({"", "/events?types[]=agent.message", 200, events});
     }
   }

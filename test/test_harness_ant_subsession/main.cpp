@@ -602,6 +602,8 @@ struct PagedSession : agent::HttpTransport {
   std::vector<std::string> events;
   size_t perPage = 4;
   int failAt = 0;   // the n-th request fails, 1-based
+  int behind = 0;   // so many content requests get a list without the last `hidden` events
+  size_t hidden = 0;
   std::vector<std::string> asked;
   size_t bytes = 0;
   static std::string message(const std::string& text) {
@@ -614,20 +616,23 @@ struct PagedSession : agent::HttpTransport {
     for (const std::string& e : v) out += (out.empty() ? "" : ",") + e;
     return out;
   }
-  std::string answer(const std::string& path) const {
+  std::string answer(const std::string& path) {
     if (path.find("/v1/files") == 0) return "{\"data\":[]}";
     if (path.find("/events") == std::string::npos) return "{\"usage\":{\"input_tokens\":7,\"output_tokens\":3}}";
-    if (path.find("order=desc") != std::string::npos) {   // only the types it asks for
-      std::vector<std::string> ends;
-      for (auto e = events.rbegin(); e != events.rend() && ends.size() < 10; ++e)
-        if (e->find("\"session.") != std::string::npos) ends.push_back(*e);
-      return "{\"data\":[" + joined(ends) + "],\"next_page\":null}";
+    if (path.find("order=desc&limit=10") != std::string::npos) {   // only the types it asks for
+      const bool said = path.find("types[]=agent.message") != std::string::npos;
+      std::vector<std::string> newest;
+      for (auto e = events.rbegin(); e != events.rend() && newest.size() < 10; ++e)
+        if (e->find(said ? "\"agent.message\"" : "\"session.") != std::string::npos) newest.push_back(*e);
+      return "{\"data\":[" + joined(newest) + "],\"next_page\":\"p+/10=\"}";
     }
+    TEST_ASSERT_TRUE_MESSAGE(path.find("&limit=1000") != std::string::npos, "the page size is asked for, not left to the provider");
     const size_t mark = path.find("&page=p%2B%2F");   // the cursor "p+/<n>=": a value for a query, encoded
     const size_t from = mark == std::string::npos ? 0 : (size_t)std::atoi(path.c_str() + mark + 13);
-    const size_t end = std::min(events.size(), from + perPage);
+    const size_t there = events.size() - (behind-- > 0 ? hidden : 0);
+    const size_t end = std::min(there, from + perPage);
     return "{\"data\":[" + joined({events.begin() + (long)from, events.begin() + (long)end}) + "],\"next_page\":" +
-           (end < events.size() ? "\"p+/" + std::to_string(end) + "=\"" : "null") + "}";
+           (end < there ? "\"p+/" + std::to_string(end) + "=\"" : "null") + "}";
   }
   bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string& err) override {
     asked.push_back(req.path);
@@ -708,22 +713,101 @@ static void test_a_run_of_three_pages_is_seen_to_end_and_read_whole() {
   TEST_ASSERT_EQUAL(4, (int)s.asked.size());
 }
 
-// Ten pages at most, and then it is said.
-static void test_a_run_of_too_many_pages_says_so() {
+static const char kMiddleMissing[] = "\n[note: this run was too long to read whole - some of its earlier messages are missing here]";
+static bool saidMissing(const agent::ResultEnvelope& env) { return std::string(env.reply).find(kMiddleMissing) != std::string::npos; }
+
+// Ten pages at most. A longer run keeps its beginning and its newest messages, the report among them, and says what is missing
+// (review H5: it kept the first ten pages, and the report is the last thing an agent writes).
+static void test_a_run_of_too_many_pages_keeps_its_report() {
   for (const int pages : {10, 11, 40}) {
     PagedSession s;
     s.perPage = 1;
-    s.events.push_back(s.message("The first finding."));
-    while ((int)s.events.size() < pages - 1) s.events.push_back(s.tool("web_search"));
+    const std::string first(700, 'a'), report(2000, 'r'), closing(700, 'c');
+    s.events.push_back(s.message(first));
+    while ((int)s.events.size() < pages - 3) s.events.push_back(s.tool("web_search"));
+    s.events.push_back(s.message(report));
+    s.events.push_back(s.message(closing));
     s.events.push_back(s.idle("end_turn"));
     const agent::ResultEnvelope env = lookAtPages(s);
     int read = 0;
     for (const std::string& p : s.asked) read += p.find("/events") != std::string::npos && p.find("order=") == std::string::npos;
     TEST_ASSERT_EQUAL(10, read);
     TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
-    const bool said = std::string(env.reply).find("\n[note: this run was too long to read whole - its last messages are missing here]") != std::string::npos;
-    TEST_ASSERT_EQUAL(pages > 10, said);
+    TEST_ASSERT_EQUAL_STRING((first + "\n\n" + report + "\n\n" + closing + (pages > 10 ? kMiddleMissing : "")).c_str(), env.reply);
   }
+}
+
+// Review H1: a document has 65,535 slots on the device, and on this host since that review. At about 8,700 events the merged one
+// wrote over itself: an endless look, or a working note for the report. Tools are counted and only messages are kept now.
+static agent::ResultEnvelope longRun(int events, int messagesPerHundred) {
+  PagedSession s;
+  s.perPage = 1000;
+  for (int i = 0; i < events - 2; ++i)
+    s.events.push_back(i * messagesPerHundred / 100 != (i + 1) * messagesPerHundred / 100
+                           ? s.message("Now I run the tests again, number " + std::to_string(i) + ".") : s.tool("bash"));
+  s.events.push_back(s.message("The report. " + std::string(3000, 'r')));
+  s.events.push_back(s.idle("end_turn"));
+  return lookAtPages(s);
+}
+static void test_a_run_that_fills_ten_pages_is_read_whole() {
+  const std::string report = "The report. " + std::string(3000, 'r');
+  for (const int events : {2000, 8600, 8745, 9000, 10000})
+    for (const int messages : {30, 50}) {
+      const agent::ResultEnvelope env = longRun(events, messages);
+      const std::string what = std::to_string(events) + " events, " + std::to_string(messages) + " in 100 messages";
+      TEST_ASSERT_EQUAL_MESSAGE((int)agent::JobState::Running, (int)env.state, what.c_str());   // its files are waited for: it used bash
+      TEST_ASSERT_TRUE_MESSAGE(std::string(env.reply) == report, what.c_str());
+      TEST_ASSERT_TRUE(env.toolRuns > events / 2 - 2 && env.toolRuns < events);
+    }
+  // Messages alone: more than a document holds, on its last page or before. The newest are kept, and it is said.
+  for (const int events : {6900, 9000}) {
+    const agent::ResultEnvelope full = longRun(events, 100);
+    TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)full.state);
+    TEST_ASSERT_TRUE(std::string(full.reply) == report + kMiddleMissing);
+  }
+}
+
+// Review H2: what is read of a run lives where the binding says, the device's PSRAM, and nothing of it stays behind.
+struct CountingAllocator : ArduinoJson::Allocator {
+  size_t blocks = 0, live = 0;
+  void* allocate(size_t n) override { ++blocks, ++live; return std::malloc(n); }
+  void deallocate(void* p) override { live -= p != nullptr; std::free(p); }
+  void* reallocate(void* p, size_t n) override { live += !p; return std::realloc(p, n); }
+};
+static void test_a_run_is_read_into_the_bindings_memory() {
+  PagedSession s;
+  s.perPage = 400;
+  for (int i = 0; i < 700; ++i) s.events.push_back(s.message("A short message, number " + std::to_string(i) + "."));
+  s.events.push_back(s.idle("end_turn"));
+  CountingAllocator memory;
+  FakeProviderDeps d;
+  auto pd = d.contract();
+  pd.http = &s;
+  pd.alloc = &memory;
+  agent::ResultEnvelope env{};
+  TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)providers::antPoll(pd, "anthropic:sesn_long", env));
+  TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
+  TEST_ASSERT_TRUE(memory.blocks >= 2 * 700);   // each text in its page and in the run
+  TEST_ASSERT_EQUAL(0, (int)memory.live);
+}
+
+// Review H7: the list is asked after the answer that named the end. One that does not have the end yet is behind: it is asked
+// again at the next looks, twice at most, and never taken for the whole before.
+static void test_a_list_that_is_behind_its_end_is_asked_again() {
+  PagedSession s;
+  const std::string report(2000, 'r');
+  s.events = {s.message("I look first."), s.tool("web_search"), s.message(report), s.idle("end_turn")};
+  s.hidden = 2;
+  for (const int looks : {0, 1, 2}) {
+    s.behind = looks;
+    for (int i = 0; i < looks; ++i) TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)lookAtPages(s).state);
+    const agent::ResultEnvelope env = lookAtPages(s);
+    TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
+    TEST_ASSERT_EQUAL_STRING(report.c_str(), env.reply);
+  }
+  s.behind = 100;   // it never comes: an odd answer keeps no agent open
+  for (int i = 0; i < 2; ++i) TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)lookAtPages(s).state);
+  TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)lookAtPages(s).state);
 }
 
 // Review J5 of lane E2-TLS1: a session its provider ended for good may show neither an idle nor an error event. Red before:
@@ -1319,7 +1403,10 @@ int main(int, char**) {
   RUN_TEST(test_poll_idle_stop_reasons);
   RUN_TEST(test_a_look_at_a_running_agent_reads_no_events);
   RUN_TEST(test_a_run_of_three_pages_is_seen_to_end_and_read_whole);
-  RUN_TEST(test_a_run_of_too_many_pages_says_so);
+  RUN_TEST(test_a_run_of_too_many_pages_keeps_its_report);
+  RUN_TEST(test_a_run_that_fills_ten_pages_is_read_whole);
+  RUN_TEST(test_a_run_is_read_into_the_bindings_memory);
+  RUN_TEST(test_a_list_that_is_behind_its_end_is_asked_again);
   RUN_TEST(test_a_terminated_session_is_an_end);
   RUN_TEST(test_refused_poll_logs_reason);
   RUN_TEST(test_l19_37_sandbox_report_is_declared_not_retrieved);
