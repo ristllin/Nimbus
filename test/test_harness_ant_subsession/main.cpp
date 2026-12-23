@@ -672,11 +672,43 @@ static void test_a_look_at_a_running_agent_reads_no_events() {
   s.events.push_back(s.idle("requires_action"));   // it waits for something: still running
   TEST_ASSERT_EQUAL((int)agent::JobState::Running, (int)lookAtPages(s).state);
   TEST_ASSERT_EQUAL(1, (int)s.asked.size());
-  // An error is an end at once, as it was, whatever comes after it.
-  s.events.insert(s.events.begin() + 700, "{\"type\":\"session.error\",\"error\":{\"message\":\"out of space\"}}");
-  const agent::ResultEnvelope env = lookAtPages(s);
-  TEST_ASSERT_EQUAL((int)agent::JobState::Error, (int)env.state);
-  TEST_ASSERT_EQUAL_STRING("out of space", env.error);
+}
+
+// Review H3: a session.error says itself what comes next (retry_status, in the provider's reference). "retrying": the session
+// works on, without the connector or the picture that failed, and its report is worth as much as any. Red before: the agent was
+// given up at the next look, its report never read and the rest of its cost never counted.
+static void test_an_error_the_session_recovers_from_is_no_end() {
+  const auto error = [](const char* next, const char* text) {
+    return std::string("{\"type\":\"session.error\",\"error\":{\"type\":\"mcp_connection_failed_error\",\"message\":\"") + text + "\"" +
+           (next ? std::string(",\"retry_status\":{\"type\":\"") + next + "\"}" : "") + "}}";
+  };
+  const std::string bad = error("retrying", "Failed to connect to MCP server 'none'"), text = "Failed to connect to MCP server 'none'";
+  const std::string report = PagedSession::message("The report."), search = PagedSession::tool("web_search");
+  const std::string end = PagedSession::idle("end_turn"), gone = "{\"type\":\"session.status_terminated\"}";
+  struct Case { const char* what; std::vector<std::string> events; agent::JobState want; std::string words; };
+  using St = agent::JobState;
+  const Case cases[] = {
+      {"it works on", {bad, search}, St::Running, ""},
+      {"many of them", {bad, bad, bad, bad, bad, bad, bad, bad, bad, bad, bad, search}, St::Running, ""},
+      {"and ends well", {bad, search, report, end}, St::Done, "The report."},
+      {"an error after the report", {report, bad, end}, St::Done, "The report."},
+      {"it ended with nothing said", {bad, end}, St::Error, text},
+      {"it used up its tries", {bad, search, PagedSession::idle("retries_exhausted")}, St::Error, text},
+      {"the provider ended it", {search, bad, gone}, St::Error, text},
+      {"the last of two", {error("retrying", "first"), bad, gone}, St::Error, text},
+      {"another reason keeps its own words", {bad, report, PagedSession::idle("budget_reached")}, St::Error, "the agent stopped early (budget_reached)"},
+      {"the turn is dead", {bad, error("exhausted", "overloaded")}, St::Error, "overloaded"},
+      {"the session is", {search, error("terminal", "no money left")}, St::Error, "no money left"},
+      {"one that says nothing of it, as before", {report, error(nullptr, "out of space"), search}, St::Error, "out of space"},
+  };
+  for (const Case& c : cases) {
+    PagedSession s;
+    s.perPage = 1000;
+    s.events = c.events;
+    const agent::ResultEnvelope env = lookAtPages(s);
+    TEST_ASSERT_EQUAL_MESSAGE((int)c.want, (int)env.state, c.what);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.words.c_str(), c.want == St::Error ? env.error : env.reply, c.what);
+  }
 }
 
 // Three pages: the end and the report are on the last. Red before: the first page alone was read, the run never ended, and every
@@ -1402,6 +1434,7 @@ int main(int, char**) {
   RUN_TEST(test_oversized_session_id_refused_before_turn);
   RUN_TEST(test_poll_idle_stop_reasons);
   RUN_TEST(test_a_look_at_a_running_agent_reads_no_events);
+  RUN_TEST(test_an_error_the_session_recovers_from_is_no_end);
   RUN_TEST(test_a_run_of_three_pages_is_seen_to_end_and_read_whole);
   RUN_TEST(test_a_run_of_too_many_pages_keeps_its_report);
   RUN_TEST(test_a_run_that_fills_ten_pages_is_read_whole);

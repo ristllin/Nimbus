@@ -751,10 +751,13 @@ static FabricErr antPollErr(int code, const JsonDocument& doc) {
   return FabricErr::RemoteFail;
 }
 
-// Whether this event ends a run, as antPoll reads them.
+// Whether this event ends a run. An idle does by its reason (applyIdle). A session.error says itself what comes next: after
+// "retrying" the session works on, without the connector or the picture that failed; anything else (exhausted, terminal, or a
+// word this code does not know) is an end (review H3 of lane E2-EVP1). The earlier engine takes each error for one.
 static bool antEnds(JsonObjectConst ev) {
   const char* type = ev["type"] | "";
-  if (strcmp(type, "session.status_idle") != 0) return !strcmp(type, "session.error") || !strcmp(type, "session.status_terminated");
+  if (!strcmp(type, "session.error")) return !kAntNewWait || strcmp(ev["error"]["retry_status"]["type"] | "", "retrying") != 0;
+  if (strcmp(type, "session.status_idle") != 0) return !strcmp(type, "session.status_terminated");
   const char* why = ev["stop_reason"]["type"] | "";
   return why[0] && strcmp(why, "requires_action") != 0;
 }
@@ -765,6 +768,8 @@ struct AntRun {
   JsonDocument doc;   // {"data": the messages in their order}. Never parsed into: a document that was parsed into and then added
                       // to misses the library's own limit of 65,535 slots, and writes over itself (review H1)
   bool done = false, errored = false, terminated = false, ended = false;
+  bool byError = false;   // it ended by errors, and `error`, the newest one's text, is why
+  std::string error;
   bool whole = true;   // no page is left, and its messages fit a document
   nimbus::orch::ToolTally byName;
   std::string tail;   // notes that must reach the head whole (the reply's tail channel)
@@ -787,15 +792,29 @@ static void antTake(AntRun& r, JsonObjectConst ev, ResultEnvelope& env) {
       block["text"] = c["text"].as<const char*>();
     }
   } else if (!strcmp(type, "session.status_idle")) {
-    applyIdle(ev["stop_reason"]["type"] | "", r.done, r.errored, env);
+    const char* why = ev["stop_reason"]["type"] | "";
+    applyIdle(why, r.done, r.errored, env);
+    r.byError = r.byError || !strcmp(why, "retries_exhausted");
   } else if (!strcmp(type, "session.error")) {
-    r.errored = true;
-    strncpy(env.error, ev["error"]["message"] | "agent error", sizeof(env.error) - 1);
+    r.error = ev["error"]["message"] | "agent error";
+    if (antEnds(ev)) r.errored = r.byError = true;
+    if (!kAntNewWait) strncpy(env.error, r.error.c_str(), sizeof(env.error) - 1);   // the last word wins there
   } else if (!strcmp(type, "session.status_terminated")) {
     r.terminated = true;
   } else {
     antCountTool(type, ev, env, r.byName);
   }
+}
+
+// What the ends that were read come to: a failed run and its reason, or a finished one. The words of an error count when the run
+// ended by errors, or with nothing said: a session that could not even begin ends its turn as well, and "(done)" would hide it.
+static void antSettle(AntRun& r, ResultEnvelope& env) {
+  if (r.terminated && !r.done && !r.errored) {   // over for good, with no other word of its end (review J5)
+    r.errored = r.byError = true;
+    strncpy(env.error, "the agent was ended by its provider", sizeof(env.error) - 1);
+  }
+  if (r.done && !r.errored && !r.error.empty() && !r.messages().size()) r.errored = r.byError = true;
+  if (kAntNewWait && r.byError && !r.error.empty()) strncpy(env.error, r.error.c_str(), sizeof(env.error) - 1);
 }
 
 // The newest messages of a run whose middle is not read (review H5): the report is the last thing an agent writes. A document
@@ -822,7 +841,7 @@ static bool antListIsBehind(const char* sid, uint32_t nowMs) {
   return w.behind < kAntOutputPolls && ++w.behind;
 }
 
-// Only the event type, message text, idle stop_reason, tool name and error message (plus a refused poll's error envelope).
+// Only the event type, message text, idle stop_reason, tool name, error message and what follows it (plus a refused poll's error envelope).
 static void antEventFilter(JsonDocument& filter) {
   JsonObject di = filter["data"].add<JsonObject>();
   di["type"] = true;
@@ -830,6 +849,7 @@ static void antEventFilter(JsonDocument& filter) {
   ci["type"] = true; ci["text"] = true;
   di["stop_reason"]["type"] = true;
   di["error"]["message"] = true;
+  di["error"]["retry_status"]["type"] = true;
   di["name"] = true;   // agent.*tool_use: which tool ran (provenance)
   filter["next_page"] = true;
   keepErrorEnvelope(filter);
@@ -896,11 +916,9 @@ FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env
   const FabricErr got = antReadRun(pd, sid, now, run, env);
   if (got != FabricErr::Ok) return got;
   run.byName.copyTo(env.toolNames);
-  bool done = run.done, errored = run.errored;
-  if (run.terminated && !done && !errored) {   // over for good, with no other word of its end (review J5)
-    errored = true;
-    strncpy(env.error, "the agent was ended by its provider", sizeof(env.error) - 1);
-  }
+  antSettle(run, env);
+  const bool errored = run.errored;
+  bool done = run.done;
   // OA-107 / L19-37 capture: a finished run lists its output files into artifacts[]
   // first, and is polled again while one may still come.
   if (done && !errored) {

@@ -106,7 +106,8 @@ struct FakeHttpTransport : agent::HttpTransport {
       const std::string type = all[i]["type"] | "", why = all[i]["stop_reason"]["type"] | "";
       if (type != "session.error" && type != "session.status_terminated" && type != "session.status_idle") continue;
       newest.add(all[i]);
-      ended = ended || type != "session.status_idle" || (!why.empty() && why != "requires_action");
+      const std::string next = all[i]["error"]["retry_status"]["type"] | "";
+      ended = ended || (type != "session.status_idle" ? next != "retrying" : !why.empty() && why != "requires_action");
     }
     std::string answer;
     serializeJson(ends, answer);
