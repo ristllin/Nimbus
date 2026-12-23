@@ -1815,17 +1815,13 @@ void anthropicTools(const std::vector<orch::ConnectorInfo>& cs, const orch::Bear
     t["type"] = "mcp_toolset";
     t["mcp_server_name"] = s["name"];
     joinOne(t.as<JsonVariantConst>(), out.tools);
-    out.names += " " + ranName(s["name"] | "", "");
   }
 }
 
 void openaiTools(const std::vector<orch::ConnectorInfo>& cs, const orch::BearerFn& bearer, ProviderTools& out) {
   JsonDocument d;
   orch::attachOpenAIWire(d, cs, bearer);
-  for (JsonVariantConst t : d["tools"].as<JsonArrayConst>()) {
-    joinOne(t, out.tools);
-    if (t["server_label"].is<const char*>()) out.names += " " + ranName(t["server_label"] | "", "");
-  }
+  for (JsonVariantConst t : d["tools"].as<JsonArrayConst>()) joinOne(t, out.tools);
 }
 
 // The head the request reaches, when it is one whose own connectors engine 1 attached: "anthropic" on
@@ -1855,7 +1851,8 @@ static void leaveOut(const RenderInput& in, const std::string& head, const orch:
   in.planPhotos->connectors = rides && carries;
 }
 
-static void attach(const RenderInput& in, ProviderTools& out) {
+void providerTools(const RenderInput& in, ProviderTools& out) {
+  out = ProviderTools{};
   if (!in.turn || !in.head || !in.head->connectors || !in.tools || in.tools->empty()) return;
   if (in.route ? in.route->routed : in.head->routed) return;   // engine 1's router route: no connector, no sandbox
   const std::string head = attachingHead(in);
@@ -1868,12 +1865,6 @@ static void attach(const RenderInput& in, ProviderTools& out) {
   if ((rides || in.head->ownersChat) && in.planPhotos && in.turnPhotos) leaveOut(in, head, bearer, rides, cs, out);
   if (head == "anthropic") anthropicTools(cs, bearer, out);
   else openaiTools(cs, bearer, out);
-}
-
-void providerTools(const RenderInput& in, ProviderTools& out) {
-  out = ProviderTools{};
-  attach(in, out);
-  if (in.planPhotos) in.planPhotos->servers.swap(out.names);
 }
 
 }  // namespace plan

@@ -507,7 +507,8 @@ class Exchange {
   __attribute__((noinline)) void keepRan(ParsedStep& step) {
     if (cutStep_.ran.empty()) return;
     for (RanCall& c : cutStep_.ran) c.textBefore = 0;
-    step.ran.insert(step.ran.begin(), std::make_move_iterator(cutStep_.ran.begin()), std::make_move_iterator(cutStep_.ran.end()));
+    for (RanCall& c : step.ran) cutStep_.ran.push_back(std::move(c));
+    step.ran.swap(cutStep_.ran);
     step.outside = step.outside || cutStep_.outside;
     step.meta.clear();
   }

@@ -23,7 +23,8 @@ Status found(const WireCodec& w, const WireCodec*& out) {
 }  // namespace
 
 std::string ranName(const std::string& connector, const std::string& tool) {
-  std::string out = connector + "__" + tool;
+  std::string out = connector;
+  (out += "__") += tool;
   if (out.size() > 64) out.resize(64);
   for (char& c : out)
     if (!std::isalnum((unsigned char)c) && c != '_' && c != '-') c = '_';

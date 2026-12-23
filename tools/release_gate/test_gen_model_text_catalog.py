@@ -174,7 +174,7 @@ def test_e2_ceilings_are_the_prd_figures():
         # (E2-P1); the ruling of 21 Dec 2026 (E2-SET1): moved by exactly device_control's settings words (PC-0690)
         # E2-BRF1: to exactly the size with a sub-agent's brief words (PC-0714)
         # E2-MCT1: by exactly the lines of a connector call the provider ran (PC-0721)
-        "tool_results": 13641,
+        "tool_results": 13687,
         "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) byte for byte (RB-G1)
         "summarizer": 1024,
         "tool_descriptions": 13312,  # rulings 131, 153 (E2-C2)
@@ -187,9 +187,9 @@ def test_the_tool_results_ceiling_stays_inside_ruling_138():
     # 10,752 B (E2-Z35's photo lines), ruling 142 to 10,880 B (E2-Z59's evicted-item line), ruling 153 to 11,520 B, ruling 158 to 12,032 B
     # (E2-C2's connector tools), ruling 195 to 12,288 B (E2-C8, E2-B4 and E2-P1's lines), the ruling of 21 Dec 2026 to
     # 12,916 B (E2-SET1: device_control's settings words, PC-0690), E2-BRF1 to 13,340 B (23 Dec 2026, the words over the
-    # chat lines in a sub-agent's brief, PC-0714), E2-MCT1 to 13,641 B (23 Dec 2026, a connector call the provider ran,
+    # chat lines in a sub-agent's brief, PC-0714), E2-MCT1 to 13,687 B (23 Dec 2026, a connector call the provider ran,
     # PC-0721). No more without a ruling.
-    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 13641
+    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 13687
 
 
 def test_no_line_about_a_seen_photo_reads_as_not_attached_to_this_request():

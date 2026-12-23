@@ -252,7 +252,6 @@ struct PlanPhotos {
   uint32_t formCount = 0, formHash = 0;
   bool thinking = false, formsChanged = false;
   bool connectors = false;               // lane E2-CON1: whether it carries one of the owner's (connector_watch.h)
-  std::string servers;                   // lane E2-MCT1: the connectors it carries, each " " and ranName(its name, "")
 };
 
 struct TurnCtx {

@@ -1514,6 +1514,32 @@ static std::vector<std::string> closedEntries(const std::string& body, size_t wa
   out.resize(std::min(want == SIZE_MAX ? newest : want, out.size()));
   return out;
 }
+// What the providers' order rules say against a request's calls ("" nothing): each call once, its one result next (Claude: in
+// the very next message), no result without its call.
+static std::string orderFault(const std::string& body) {
+  ArduinoJson::JsonDocument d;
+  TEST_ASSERT_FALSE(deserializeJson(d, body));
+  std::set<std::string> open, seen;
+  const auto call = [&](const char* id) { return seen.insert(id).second && open.insert(id).second; };
+  if (!d["messages"].isNull()) {
+    for (ArduinoJson::JsonVariantConst m : d["messages"].as<ArduinoJson::JsonArrayConst>()) {
+      const bool user = m["role"] == "user";
+      for (ArduinoJson::JsonVariantConst b : m["content"].as<ArduinoJson::JsonArrayConst>()) {
+        const std::string id = b["tool_use_id"] | "";
+        if (b["type"] == "tool_result" && !open.erase(id)) return "a result without its call: " + id;
+        if (b["type"] == "tool_use" && !call(b["id"] | "")) return "a call twice: " + std::string(b["id"] | "");
+      }
+      if (user && !open.empty()) return "no result in the next message: " + *open.begin();
+    }
+    return open.empty() ? "" : "no result: " + *open.begin();
+  }
+  for (ArduinoJson::JsonVariantConst e : d["input"].as<ArduinoJson::JsonArrayConst>()) {
+    const std::string id = e["call_id"] | "";
+    if (e["type"] == "function_call" && !call(id.c_str())) return "a call twice: " + id;
+    if (e["type"] == "function_call_output" && !open.erase(id)) return "a result without its call: " + id;
+  }
+  return open.empty() ? "" : "no result: " + *open.begin();
+}
 // Days with such answers between every other act: what was sent once keeps its bytes, on both wires.
 static void test_mct1_connector_answers_keep_the_prefix_over_generated_days() {
   for (uint32_t seed = 0; seed < 24; ++seed) {
@@ -1547,6 +1573,7 @@ static void test_mct1_connector_answers_keep_the_prefix_over_generated_days() {
     const Sent* prev = nullptr;
     for (const Sent& s : dev.sent) {
       if (s.chat != "1001") continue;
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("", orderFault(s.body).c_str(), s.body.c_str());
       if (prev) {
         const std::vector<std::string> was = closedEntries(prev->body), is = closedEntries(s.body, was.size());
         TEST_ASSERT_EQUAL(was.size(), is.size());

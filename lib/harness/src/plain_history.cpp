@@ -461,13 +461,10 @@ static std::string heldLine(const std::string& cp) {
   return std::string(R::kConnNot) + R::kConnConsent + R::kConnNotMade;
 }
 
-// Lane E2-MCT1: the owner's switch opens connector_call's answers only, so an answer another provider's connector gave has
-// its own words; both held, both are said.
+// Lane E2-MCT1: the owner's switch opens connector_call's answers only, so where no such answer was held, only one another
+// provider's connector gave, the line has its own words.
 std::string HistoryTools::withheldLine(bool held) const {
-  std::string out;
-  if (held && heldOwn_) out += "\n" + std::string(R::kSrcConnHeld) + R::kConnConsent + "]";
-  if (held && heldRan_) out += "\n" + std::string(R::kSrcConnHeld) + R::kRanElsewhere + "]";
-  return out;
+  return held ? "\n" + std::string(R::kSrcConnHeld) + (heldOwn_ ? R::kConnConsent : R::kRanElsewhere) + "]" : std::string();
 }
 
 
@@ -485,7 +482,7 @@ ToolOutput HistoryTools::search(const ToolCall&, const TurnCtx& turn, JsonObject
   std::string inner;
   if (earlier(turn, ask.before, ':', g, inner)) ask.before = inner;
   tx::SearchOutcome o;
-  heldOwn_ = heldRan_ = false;
+  heldOwn_ = false;
   const uint32_t t0 = nowMs();
   tx::Status st = searchFrom(turn, chained, g, ask, o, d_.limits.wallMs);
   st = readOn(turn, chained, ask, t0, o, st);
@@ -638,7 +635,7 @@ tx::SearchDeps HistoryTools::depsFor(const TurnCtx& turn, bool own, uint32_t g, 
   // E2-C2 round 3: the deps live only inside this call, while `turn` does: no copy of the turn is kept.
   sd.withheld = [this, t = &turn](const tx::Item& it) {
     const bool held = connectorHeld(it.cp, *t);
-    if (held) (tx::ranThere(it.cp) ? heldRan_ : heldOwn_) = true;
+    heldOwn_ = heldOwn_ || (held && !tx::ranThere(it.cp));
     return held;
   };
   return sd;

@@ -129,7 +129,7 @@ class HistoryTools {
   ToolOutput search(const ToolCall& call, const TurnCtx& turn, ArduinoJson::JsonObjectConst a);
   bool connectorHeld(const std::string& cp, const TurnCtx& turn) const;
   std::string withheldLine(bool held) const;
-  bool heldOwn_ = false, heldRan_ = false;   // the last search held back a connector_call answer; one a provider ran (E2-MCT1)
+  bool heldOwn_ = false;   // the last search held back an answer of connector_call's (E2-MCT1)
   bool filesFound(const TurnCtx& turn, const std::string& project, const std::string& query, FileSearch& found) const;
   nimbus::orch::tx::Status searchFrom(const TurnCtx& turn, bool chained, uint32_t g, nimbus::orch::tx::SearchAsk ask,
                                       nimbus::orch::tx::SearchOutcome& all, uint32_t wallMs);

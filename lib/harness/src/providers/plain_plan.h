@@ -124,7 +124,6 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out);
 struct ProviderTools {
   std::vector<std::string> tools;     // entries for the request's tools[]
   std::vector<std::string> servers;   // entries for the Messages mcp_servers[]
-  std::string names;                  // lane E2-MCT1: PlanPhotos::servers, until it is handed over
   std::string last;                   // lane E2-CON1: the last tool's description with what was left out; "": as it is
   size_t bytes() const {
     size_t n = last.size();

@@ -2784,9 +2784,9 @@ class TurnRun {
     r.cp = from;
     return capture(r, agent::fenceOutsideContent(ran.result), &ran, nullptr, &ran.result);
   }
-  // A long result of such a call: the whole is in the bulk file, the item shows the head of the words and names view, as a
-  // long assistant text does (no card: the rest is not kept, and it says so). Any byte may take six in the stored line:
-  // this many always fit it.
+  // A result of such a call over what its open turn shows whole: the item holds the head of the words and names view, as a
+  // long assistant text does; the whole is in the bulk file. With no bulk file everything stands on the item's line, where any
+  // byte may take six: this many always fit it, and the head says that the rest is not kept.
   static constexpr size_t kRanShownMax = 9000;
   void ranHead(const std::string& words, tx::Item& r) {
     const bool kept = !r.handle.empty();
@@ -3035,28 +3035,22 @@ class TurnRun {
     return st;
   }
 
-  // Lane E2-MCT1: a call of a name the history shows a connector's call under. The connector is in this request, or its call
-  // is in the conversation; "" for every other name.
-  __attribute__((noinline)) std::string theirsLine(const std::string& name) {
-    namespace tr = texts::tool_results;
-    const orch::ToolRegistry* reg = t_.setup.facts.reg;
-    if (name.find("__") == std::string::npos || (reg && reg->has(name))) return std::string();
-    for (size_t p = name.find("__"); p != std::string::npos; p = name.find("__", p + 1))
-      if ((t_.plan.servers + " ").find(" " + name.substr(0, p + 2) + " ") != std::string::npos)
-        return tr::kRanTheirs + name.substr(0, p) + tr::kRanCall + name.substr(p + 2) + tr::kRanThere;
+  // Lane E2-MCT1: whether `name` is no tool here and marks a connector call of this conversation, which its provider ran.
+  __attribute__((noinline)) bool marksRanCall(const std::string& name) {
+    if (t_.setup.facts.reg && t_.setup.facts.reg->has(name)) return false;
     for (size_t i = 0; i < d_.arena->count(); ++i) {
       tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok() || e.kind != tx::ItemKind::Call || !d_.arena->get(i, t_.read).ok()) continue;
-      if (tx::ranThere(t_.read.cp) && t_.read.n == name) return tr::kRanTheirs + name.substr(0, name.find("__")) + tr::kRanGone;
+      if (d_.arena->header(i, e).ok() && e.kind == tx::ItemKind::Call && d_.arena->get(i, t_.read).ok() &&
+          tx::ranThere(t_.read.cp) && t_.read.n == name)
+        return true;
     }
-    return std::string();
+    return false;
   }
 
   Status runCall(const ToolCall& call) {
-    const std::string theirs = theirsLine(call.name);
-    if (!theirs.empty()) {   // no run: no approval, no outside content; only the same call again is no progress
-      t_.progress.noteCall(call.name, call.argsJson, false, true, theirs);
-      return answerUnrun(call, theirs.c_str());
+    if (marksRanCall(call.name)) {   // no run: no approval, no outside content; only the same call again is no progress
+      t_.progress.noteCall(call.name, call.argsJson, false, true, texts::tool_results::kRanNoTool);
+      return answerUnrun(call, texts::tool_results::kRanNoTool);
     }
     const CallView view = viewOf(call);
     const orch::ToolClass& cls = view.cls;
@@ -3205,7 +3199,7 @@ class TurnRun {
         r.handle.clear();   // no bulk storage: kept inline, up to the whole-result cap
         r.x = text.substr(0, tx::kBulkWholeMax);
       }
-      if (words && words->size() > kRanShownMax) ranHead(*words, r);
+      if (words && words->size() > (r.handle.empty() ? kRanShownMax : t_.bulkWholeCap)) ranHead(*words, r);
     } else {
       r.x = text;
     }

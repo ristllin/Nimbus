@@ -170,6 +170,34 @@ void test_mct1_two_calls_keep_their_own_results_and_a_failure_stays_one() {
   inOrder(later, {"docs__search", " outside content; view id=r", "docs__search", " failed, outside content; view id=r"});
 }
 
+// Two calls under one id, which no request may carry: both run, both results stay with their calls, in order, and every later
+// request names each by an id of its own, the same one each time.
+void test_mct1_two_calls_of_one_id_keep_both_results() {
+  for (const std::string p : {"anthropic", "openai"}) {
+    Rig r(p);
+    r.boot();
+    const auto one = [](const char* said) { return ocall("mcp_1", R"("error":null,"output":")" + std::string(said) + "\""); };
+    r.dev.model.push(p == "anthropic" ? claude({use("mcptoolu_1", "one"), use("mcptoolu_1", "two"), res("mcptoolu_1", "FIRST"), res("mcptoolu_1", "SECOND"), device()}, "tool_use")
+                                      : openai({one("FIRST"), one("SECOND"), R"({"type":"function_call","id":"fc_1","call_id":"call_1","name":"note","arguments":"{\"op\":\"set\",\"key\":\"pin1\"}"})"}));
+    r.dev.model.push(sp::say("Done."));
+    const std::string t = talk(r.say("look twice").at(1));
+    inOrder(t, {"__search", "FIRST", "__search", "SECOND", "\"note\""});
+    const std::string key = p == "anthropic" ? "\"id\":\"mcptoolu_1" : "\"type\":\"function_call\",\"call_id\":\"mcp_1";
+    const std::string answers = p == "anthropic" ? "\"tool_use_id\":\"mcptoolu_1" : "\"type\":\"function_call_output\",\"call_id\":\"mcp_1";
+    const auto ids = [](const std::string& body, const std::string& before) {
+      std::vector<std::string> out;
+      for (size_t at = body.find(before); at != std::string::npos; at = body.find(before, at + 1))
+        out.push_back(body.substr(at + before.size(), body.find('"', at + before.size()) - at - before.size()));
+      return out;
+    };
+    const std::vector<std::string> calls = ids(t, key);
+    TEST_ASSERT_EQUAL_MESSAGE(2, (int)calls.size(), t.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(calls[0] != calls[1], t.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(ids(t, answers) == calls, t.c_str());
+    TEST_ASSERT_TRUE(ids(talk(r.next()), key) == calls);
+  }
+}
+
 // Another provider's model never reads the result, in the conversation, by view or by search, and the owner's switch does not
 // open it; back on its own provider the bytes are the old ones and view shows it.
 void test_mct1_another_providers_model_never_reads_the_result() {
@@ -290,10 +318,12 @@ void test_mct1_an_answer_of_a_call_alone() {
   inOrder(talk(r.next()), {"docs__search", "[stub removed", "And now?"});
 }
 
-// A result of any size and any bytes: the item shows its head inside the fence and says what is left; view has the rest.
+// A result of any size and any bytes: over what an open turn shows whole, the item shows its head inside the fence and says
+// what is left, and view has the rest; with no card for it, the same from 9,000 B on, and the rest is not kept.
 void test_mct1_a_long_result_shows_its_head_and_says_so() {
   std::string big = "WIKI-SAYS-41 ";
-  while (big.size() < 150000) big += "\"\\\" \xC3\xA9\x01 ";
+  while (big.size() < 200000) big += "\"\\\" \xC3\xA9\x01 ";
+  big += "THE-TAIL";
   for (bool card : {true, false}) {
     Rig r;
     r.dev.card.refuseBulk = !card;
@@ -305,12 +335,26 @@ void test_mct1_a_long_result_shows_its_head_and_says_so() {
     TEST_ASSERT_TRUE_MESSAGE(b[1].size() < b[0].size() + 80000, std::to_string(b[1].size()).c_str());
     inOrder(talk(b[1]), {"WIKI-SAYS-41", "[text continues: ", card ? "B more: view id=r" : "B more: not kept", "[end outside content]", "\"note\""});
     TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent.back(), "Done."), r.dev.sent.back().c_str());
-    r.next();
+    if (!card) continue;
+    const std::string at = b[1].substr(b[1].find("B more: view id=") + 16);
+    r.dev.model.push(sp::call("view", "{\"id\":\"" + at.substr(0, at.find(']')) + "\",\"offset\":199000}"));
+    r.dev.model.push(sp::say("Well."));
+    TEST_ASSERT_TRUE_MESSAGE(has(r.say("the rest, please")[1], "THE-TAIL"), "view has the rest");
+  }
+  const std::string mid = std::string(20000, 'm') + "THE-TAIL";
+  for (bool card : {true, false}) {
+    Rig r;
+    r.dev.card.refuseBulk = !card;
+    r.boot();
+    r.dev.model.push(claude({use("mcptoolu_1", "pin"), res("mcptoolu_1", mid), device()}, "tool_use"));
+    r.dev.model.push(sp::say("Done."));
+    TEST_ASSERT_EQUAL_MESSAGE(card, has(r.say("look it up")[1], "THE-TAIL"), "whole, as a tool's of ours, where it is kept");
   }
 }
 
-// The stored name called by the model itself: told whose tool it is, or that it is not there; no approval, no outside content.
-void test_mct1_a_call_of_the_stored_name_is_told_where_it_belongs() {
+// The stored name called by the model itself: told what it is, whether the connector is there or gone; no approval, no outside
+// content. A name no connector call has is an unknown tool, as before.
+void test_mct1_a_call_of_the_stored_name_is_told_what_it_is() {
   Rig r;
   r.boot();
   r.dev.model.push(claude({use("mcptoolu_1", "pin"), res("mcptoolu_1", kSecret), said("Found it.")}));
@@ -318,17 +362,18 @@ void test_mct1_a_call_of_the_stored_name_is_told_where_it_belongs() {
   const std::string call = R"({"type":"tool_use","id":"toolu_o1","name":"docs__search","input":{"q":"pin"}})";
   r.dev.model.push(claude({call, device()}, "tool_use"));
   r.dev.model.push(sp::say("Done."));
-  TEST_ASSERT_TRUE(has(r.say("once more")[1], "not run: a tool of the connector docs; call search there"));
+  TEST_ASSERT_TRUE(has(r.say("once more")[1], tr::kRanNoTool));
   TEST_ASSERT_EQUAL_MESSAGE(1, r.notes, "nothing came from outside: the note beside it is written");
   r.dev.connectors = [] { return std::vector<nimbus::orch::ConnectorInfo>(); };   // the owner took it away
   r.again("anthropic");
   r.dev.model.push(claude({call}, "tool_use"));
   r.dev.model.push(sp::say("Done."));
-  TEST_ASSERT_TRUE(has(r.say("and again")[1], "not run: a tool of the connector docs; not available now"));
+  const std::string gone = r.say("and again").at(1);
+  TEST_ASSERT_TRUE_MESSAGE(has(gone.substr(gone.rfind("toolu_o1")), tr::kRanNoTool), "the last answer");
   r.dev.model.push(claude({R"({"type":"tool_use","id":"toolu_o2","name":"other__search","input":{}})"}, "tool_use"));
   r.dev.model.push(sp::say("Done."));
-  const std::string unknown = talk(r.say("another")[1]);
-  TEST_ASSERT_FALSE_MESSAGE(has(unknown, "the connector other"), unknown.c_str());   // an unknown tool, as before
+  const std::string unknown = talk(r.say("another").at(1));
+  TEST_ASSERT_FALSE_MESSAGE(has(unknown.substr(unknown.rfind("toolu_o2")), tr::kRanNoTool), unknown.c_str());
   size_t n = 0;   // no tool of the device's has such a name
   const nimbus::orch::ToolClassRow* rows = nimbus::orch::toolClassTable(n);
   for (size_t i = 0; i < n; ++i) TEST_ASSERT_FALSE_MESSAGE(has(rows[i].name, "__"), rows[i].name);
@@ -381,7 +426,8 @@ void run() {
   RUN_TEST(test_mct1_a_cut_answer_keeps_the_calls_it_ran);
   RUN_TEST(test_mct1_an_answer_of_a_call_alone);
   RUN_TEST(test_mct1_a_long_result_shows_its_head_and_says_so);
-  RUN_TEST(test_mct1_a_call_of_the_stored_name_is_told_where_it_belongs);
+  RUN_TEST(test_mct1_two_calls_of_one_id_keep_both_results);
+  RUN_TEST(test_mct1_a_call_of_the_stored_name_is_told_what_it_is);
   RUN_TEST(test_mct1_a_power_cut_after_any_stored_line);
 }
 
