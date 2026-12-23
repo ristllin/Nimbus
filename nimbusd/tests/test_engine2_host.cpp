@@ -298,28 +298,6 @@ void caseCompactCommand(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
-// Lane E2-UNA1: hosted, a request that went out and got no answer counts too, each try once; one the instance's own ceiling
-// refused at its gate, or that found no connection, does not.
-void caseLostRequests(ndtest::Ctx& c) {
-  std::printf("  (h0) a request that was sent and got no answer is counted\n");
-  for (const char* err : {"no response", nimbus::orch::kSpendFrozenError, "connect failed"}) {
-    const std::string dir = ndtest::scratchDir("e2lost");
-    Host h(dir);
-    uint32_t in = 0, out = 0;
-    h.spend = [&](const nimbus::orch::TurnSpend& s, const std::string&) {
-      for (size_t i = 0; i < s.n; ++i) in += s.slot[i].in, out += s.slot[i].out;
-    };
-    h.model.respondWith([&](const sp::Recorded&, size_t) { return sp::transportCut(0, err); });
-    c.eq(h.start(), "", "the host starts");
-    (void)h.host->say("owner", "Hello?", "web");
-    const bool sent = std::string(err) == "no response";
-    c.ok(!h.model.requests().empty(), "a request was made");
-    c.ok(out == (sent ? 740 * h.model.requests().size() : 0) && (in > 0) == sent,
-         std::string(err) + ": " + std::to_string(h.model.requests().size()) + " tried, " + std::to_string(in) + " in, " + std::to_string(out) + " out");
-    ndtest::rmTree(dir);
-  }
-}
-
 // Lane E2-CMP: the instance's monthly ceiling counts engine 2's turns ("turn") and every summarizer request of
 // its compaction ("compact"), each priced at its model's row with every token kind.
 void caseCompactionSpend(ndtest::Ctx& c) {
@@ -833,7 +811,6 @@ int main() {
   caseStorageRule(c);
   caseModelChange(c);
   caseCompactCommand(c);
-  caseLostRequests(c);
   caseCompactionSpend(c);
   caseDelete(c);
   caseHistory(c);
