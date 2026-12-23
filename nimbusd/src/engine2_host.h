@@ -1039,8 +1039,8 @@ class Engine2Host {
   // engine 1's registry), with engine 2's own names read as engine 1's through the device's shared mapping
   // (toolActionKey, lane E2-Z7 G08: schedule by its operation and kind, the agent tools as session.*, note as
   // memory.write, speak as reply.speak, skill_* as skill.*). send keeps the hosted reading: reply.telegram or
-  // files.send by its kind (another chat: their other_chat rows). A person's own message is attended; anything
-  // else (a routine, a report, a resumed turn) is not.
+  // files.send by its kind (another chat: their other_chat rows). A person's own message is attended; a message
+  // resumed after a restart is his own too (bootAttended); anything else (a routine, a report) is not.
   static std::string actionKey(const std::string& name, ArduinoJson::JsonObjectConst a, const std::string& turnChat,
                                const nimbus::orch::ActionCaller& c) {
     if (name == "send") {

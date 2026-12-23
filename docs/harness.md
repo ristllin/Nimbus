@@ -1567,8 +1567,9 @@ no reply for words.
 - **Only what the turn may do waits for approval** (lane E2-CCH2). Before a call goes to the shelf the rails ask
   the registry's access rules with the call's arguments (`RailsDeps::registry`); what they refuse is refused with
   their words. So on the device a note, a skill or a routine's entry is refused in a report turn, a wake-up or a
-  reminder, tainted or not (the unattended policy closes them), and the attempt stands on the Safety tab. A hosted
-  report turn, whose rules leave a note open, keeps it for approval as before, and so does a person's own turn.
+  reminder, tainted or not (the unattended policy closes them), and in a turn that read outside content the attempt
+  stands on the Safety tab. A hosted report turn, whose rules leave a note open, keeps it for approval as before, and so
+  does a person's own turn.
 - **One table decides a tainted turn.** Each call (a `more` call as the tool it reaches) is
   classed by the unattended policy's `toolUseFor` and matched against `kTaintExemptions`,
   first row wins, and a call no row names is refused:
