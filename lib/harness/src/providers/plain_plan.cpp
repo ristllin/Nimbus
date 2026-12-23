@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "nimbus/harness/log.h"
+#include "nimbus/harness/plain/connector_watch.h"   // the connectors left out for now (lane E2-CON1)
 #include "nimbus/harness/plain/exchange.h"   // providerSlugOf (lane E2-P-CONN2)
 #include "nimbus/harness/plain/history.h"   // viewedPhoto (lane E2-SRCH)
 #include "nimbus/harness/plain/route.h"     // the request's row (lane E2-R4b)
@@ -1831,11 +1832,16 @@ void providerTools(const RenderInput& in, ProviderTools& out) {
   if (in.route ? in.route->routed : in.head->routed) return;   // engine 1's router route: no connector, no sandbox
   const std::string head = attachingHead(in);
   if (head.empty()) return;
-  const bool messages = head == "anthropic";
-  const orch::ConnectorGrantScope grant(turnGrant(*in.turn));
-  const std::vector<orch::ConnectorInfo> cs = in.head->connectors();
+  const orch::ConnectorGrant granted = turnGrant(*in.turn);
+  const orch::ConnectorGrantScope grant(granted);
+  std::vector<orch::ConnectorInfo> cs = in.head->connectors();
   const orch::BearerFn bearer = in.head->bearer ? orch::BearerFn(in.head->bearer) : orch::BearerFn();
-  if (messages) anthropicTools(cs, bearer, out);
+  if (granted == orch::ConnectorGrant::Owner && in.planPhotos && in.turnPhotos) {   // lane E2-CON1: less those left out for now
+    in.planPhotos->connectors = connectorWatch.look(cs, bearer, head.c_str(), in.turnPhotos->connectors == TurnPhotos::Connectors::First,
+                                                    in.turn->startedMs, out.last);
+    if (!out.last.empty()) out.last.insert(0, in.tools->back().description + texts::tool_descriptions::kConnOut);
+  }
+  if (head == "anthropic") anthropicTools(cs, bearer, out);
   else openaiTools(cs, bearer, out);
 }
 

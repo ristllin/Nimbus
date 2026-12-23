@@ -501,7 +501,16 @@ void attachMistral(JsonDocument& d) {
 }
 
 void attachAnthropic(JsonDocument& agentBody) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Lane E2-CON1: read for a helper at every start, to see a change. A server with a sign-in is left off a helper
+  // (anthropic.cpp fitMcpServers), so only whether there is one matters: no token is minted for it.
+  const nimbus::orch::BearerFn bearer = [](const nimbus::orch::ConnectorInfo& c) {
+    return std::string(c.hasToken || c.hasOauth ? "-" : "");
+  };
+  nimbus::orch::attachAnthropicWire(agentBody, portableList(), bearer);
+#else
   nimbus::orch::attachAnthropicWire(agentBody, portableList(), bearerClosure());
+#endif
 }
 
 std::vector<nimbus::orch::ConnectorInfo> attachList() { return portableList(); }

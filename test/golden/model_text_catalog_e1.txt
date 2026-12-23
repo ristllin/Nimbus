@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class system bytes=43781 ceiling=47989 entries=411 sha8=035ecd2c
-# class device_notes bytes=53529 ceiling=54203 entries=1426 sha8=2d64bd17
+# class device_notes bytes=53541 ceiling=54203 entries=1427 sha8=2cf8b4dc
 # class tool_descriptions bytes=21789 ceiling=23131 entries=99 sha8=62a30ab5
 # class tool_results bytes=36642 ceiling=41962 entries=1081 sha8=b99fffa4
 # class side_prompts bytes=7373 ceiling=9795 entries=113 sha8=84c79b60
@@ -1230,6 +1230,7 @@ device_notes	lib/harness/src/providers/anthropic.cpp	f4136750	19	"reply carried 
 device_notes	lib/harness/src/providers/anthropic.cpp	8181317f	12	" is archived"
 device_notes	lib/harness/src/providers/anthropic.cpp	ca568036	10	"create env"
 device_notes	lib/harness/src/providers/anthropic.cpp	70b25249	6	"env id"
+device_notes	lib/harness/src/providers/anthropic.cpp	2b4b75a7	12	"update agent"
 device_notes	lib/harness/src/providers/anthropic.cpp	9f6e551d	14	"Nimbus Agent ("
 device_notes	lib/harness/src/providers/anthropic.cpp	05475c9e	180	"You are an autonomous assistant agent running on a managed sandbox. Use your tools (bash, web search/fetch, files) to complete the task fully, then give the final result concisely."
 device_notes	lib/harness/src/providers/anthropic.cpp	57e0599f	12	"create agent"

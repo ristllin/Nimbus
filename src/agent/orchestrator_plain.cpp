@@ -1285,6 +1285,17 @@ void channelDeps(plain::ChatBindingDeps& d) {
   d.pauseTold = pauseToldBefore;
 }
 
+// A small file of the flash whole, "" when there is none (at most 8,192 B).
+std::string smallFile(const char* path) {
+  std::string out;
+  File f = LittleFS.open(path, "r");
+  if (!f) return out;
+  while (f.available() && out.size() < 8192) out += (char)f.read();
+  f.close();
+  return out;
+}
+constexpr const char* kConnectorsOutPath = "/data/connectors_out.bin";   // lane E2-CON1
+
 // A new binding for the chat, not booted yet (null: it cannot be made).
 std::unique_ptr<plain::ChatBinding> newBinding(const String& chatId, nimbus::orch::Role role, const plain::SlotSettings& set,
                                                const plain::HeadSlot& head) {
@@ -1330,6 +1341,8 @@ std::unique_ptr<plain::ChatBinding> newBinding(const String& chatId, nimbus::orc
   d.outside = [](const std::string&) { return tools::takeOutsideCall(); };
   d.connectors = [] { return connectors::attachList(); };   // E2-P-CONN2: plain_plan.h providerTools
   d.bearer = [](const nimbus::orch::ConnectorInfo& c) { return connectors::attachBearer(c); };
+  plain::connectorWatch.load = [] { return smallFile(kConnectorsOutPath); };   // lane E2-CON1
+  plain::connectorWatch.save = [](const std::string& b) { return agent::writeFileAtomic(kConnectorsOutPath, b, "connectors_out", false); };
   d.toolServersWaiting = [] { return connectors::mcp::pendingServers(); };   // E2-REP2
   d.connectorsToAdd = [] { return connectors::notSetUp(); };   // E2-Z32 (ruling 136 item 1)
   d.railPending = railKeep;
@@ -3253,14 +3266,7 @@ void jobFileDeps(JobEngine::Deps& d) {
     const std::vector<nimbus::orch::EpisodicMessage> rows = briefRows(chatId, 12);
     return plain::briefContext(rows, 6, 1200, clearedThru(chatId));
   };
-  d.loadStopping = [] {
-    std::string out;
-    File f = LittleFS.open(kStopListPath, "r");
-    if (!f) return out;
-    while (f.available() && out.size() < 8192) out += (char)f.read();
-    f.close();
-    return out;
-  };
+  d.loadStopping = [] { return smallFile(kStopListPath); };
   d.saveStopping = [](const std::string& text) {
     LittleFS.mkdir("/data");
     return agent::writeFileAtomic(kStopListPath, text, "jobs_stopping", false);

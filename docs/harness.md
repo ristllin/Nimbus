@@ -1273,6 +1273,16 @@ after a restart.
   conversation it sends no thinking, without one it sends what the cut turn thought. A fall-back
   head starts with its own thinking. Other rows keep their bytes. The next turn thinks as
   before: a closed turn's thinking is never sent.
+- **A refused request that carried the owner's connectors** (lane E2-CON1; `plain/connector_watch.h`): a 400, 422 or 424 with
+  no class of its own is asked once more without them, before the photos and the paid account check, because a server the
+  provider cannot use makes it refuse every request. Answered: with one left out, that one is found; with several, each is tried
+  again from the next turn on, one a turn. Refused again: another cause, they come back and the turn asks no more on their
+  account. A connector left out is tried again after 30 minutes, at a turn's first request only: thinking is bound to the tools
+  it was made under, so inside a turn the open turn's thinking is left out alone first, and goes with the connectors after that.
+  A fall-over leaves the verdict open. `providerTools` leaves the connector out and says so after the last tool's description
+  (`kConnOut`), so a refused try leaves the cached prefix byte for byte as it was. The owner's lines go out at the turn's end in
+  his own chat (`ChatBinding::tellConnectors`). Helpers on OpenAI keep the full list: no recorded answer shows what a dead
+  server does to them.
 - **Where photo copies live** (lane E2-PHO2): a home is the account an upload lands in, one entry of `kFileHomes`
   (`providers/image_parts.cpp`: the key's slug, the host, the auth header, the upload's form fields): Anthropic (0) and
   OpenAI (1), each on a direct key, and the same two through the Cumulo router (2, 3: next point).

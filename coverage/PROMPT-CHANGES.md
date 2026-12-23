@@ -2903,3 +2903,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-CCH2 (23 Dec 2026, ruling 2 of the coordinator on the review of this lane, F5; worded anew after its second review, H3)
 - prd: section 8.1 (a result reaches the person as a report turn); AGENTS.md rule 9 (facts, no orders)
 - why: a sub-agent's report, a wake-up and a reminder in the chat now send the tools and the core text of the owner's own message, so that the provider's cache keeps the conversation. With them came the voice sentence and the tools that such a turn may not use, and nothing in the request said so: a refused try costs one more request. One device note behind the turn's own text says it: "[device] No person wrote this: until one writes, files, notes, routines, settings and sending are closed; the reply is sent." (124 B). A fact, no order. It says when it ends, because after a turn without an answer (a silent wake-up, a refused request) it stands directly ahead of the owner's next message (shown by the request's bytes; the first form, 117 B, said "closed in it"). Whether a model ever read the first form as valid for his order was not tried. Only in a turn that runs under a class of the unattended policy (the device's reports, wake-ups and reminders; the hosted wake-ups and reminders; a hosted report has no class, files and sending are open to it, and nothing is said). It stays in the conversation, about 30 tokens a turn. Whether it lowers the number of refused tries was not tried with a real model yet: the board step counts them with it and without it. Test: test_e2_cache_prefix test_cch2_a_turn_nobody_wrote_says_what_is_closed_in_it.
+
+### PC-0712: a request that leaves a connector out says so
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 12760 -> 12882
+- sha8: 11ee65c0 -> 4b16d561
+- lane: E2-CON1 (23 Dec 2026, asked for by the coordinator)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: a provider refuses every request that names a connector whose server it cannot use, so the device leaves that connector out for a while (plain/connector_watch.h). Without a word the assistant tells the owner that it has no such tool. The last tool's description ends with " Connectors left out for now, because a request with them failed (server down or sign-in refused; the device tries again):" and the names (122 B). It stands only in a request that leaves one out, on the owner's own grant, from the resend of that very turn on; written by the code that leaves the connector out, so it is never there without cause. The tool list changes in that request anyway: no cached part is lost for it. Whether a model answers from it was not tried with a real one (the operator's proof, B 2). Tests: test_plain_chat_binding test_a_connector_that_cannot_be_reached_does_not_take_the_assistant_away, test_only_the_owners_chat_reads_of_a_connector.
+
+### PC-0713: a log label of the helpers' set-up (in the shared file; no text a model reads)
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53529 -> 53541
+- sha8: 2d64bd17 -> 2cf8b4dc
+- lane: RB-R4 (lane E2-CON1, 23 Dec 2026; the provider end lines file under RB-R4 as PC-0708 did)
+- prd: section 8.1 (what a sub-agent runs with); AGENTS.md rule 9 (facts, no orders)
+- why: "update agent" (12 B) names the call in the device log when an agent's set-up is brought up to date, as "create agent" beside it does. No model reads it. Engine 2 alone makes the call.

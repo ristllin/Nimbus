@@ -1467,6 +1467,10 @@ class Engine2Host {
     };
     d.connectors = o_.connectors;   // lane E2-REP3: the instance's connectors ride a direct head
     d.bearer = o_.bearer;
+    static std::string outPath;   // lane E2-CON1: one instance a process, one watch
+    outPath = o_.dataDir + "/mem/connectors_out.bin";
+    plain::connectorWatch.load = [] { return hostedTextIO(outPath).load(); };
+    plain::connectorWatch.save = [](const std::string& b) { return hostedTextIO(outPath).save(b); };
     d.moreSetup = [this](const plain::TurnCtx&, plain::TurnSetup& s) { s.bodyCapLimit = o_.bodyCapLimit; };
     laneZ9Deps(d, owner);
     return d;

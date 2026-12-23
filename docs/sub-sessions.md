@@ -479,6 +479,12 @@ has** (`antDispatch` in `lib/harness/src/providers/anthropic.cpp`):
   needs a token is left off and logged (`anthropic: connector <name> needs a
   vault credential - left off the sub-agent`): the API refuses inline MCP
   tokens, and the spawn would otherwise fail at agent creation.
+- **A changed connector reaches the next helper (the new engine).** An agent keeps the
+  connectors, the model and the instructions it was made from. The device compares them at
+  every start of a helper and updates the agent in place when they differ
+  (`anthropic: agent <id> updated`), and once after a restart. A helper that is running keeps
+  what it started with. If the update is refused, the helper starts with the earlier set-up and
+  the next one tries again. Over the Cumulo router no connector rides, so nothing is compared.
 
 The host harness runs this whole chain live: `nimbus-lab sub` in
 `tools/harness-lab` (add `--nvs-full` to reproduce a full partition).

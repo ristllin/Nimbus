@@ -495,6 +495,21 @@ order of 12 Dec 2026 overrides it for connectors reached through a provider key.
   the Mistral conversation whenever you add, toggle, or remove a connector
   (connectors are pinned at conversation creation, so this is required for a
   change to apply).
+- **A connector that can't be reached is left out for a while (the new engine).** Claude
+  refuses every request that names a server it can't use. The device then asks once more
+  without your connectors, so you get your answer, and it reads from what happens which one
+  was the cause, never from the refusal's words. A refused request costs nothing. It does the
+  same on OpenAI.
+  - You read it once: *The connector "name" can't be reached, so answers go on without it.*
+    Check its address and sign-in under **Assistant > Connectors**, or switch it off there.
+  - The device tries it again after about 30 minutes, at your next message. When it works
+    again, you read that once too. A restart changes nothing.
+  - With several connectors, all are left out for the one message. From the next message on
+    the device tries one at a time, so the good ones are back after a few messages.
+  - A new address or a new pasted token is tried at your next message. A new sign-in is found
+    at the next try.
+  - Each time a connector goes or comes back, the provider stores the conversation anew: about
+    0.25 USD for 100,000 tokens on Claude Sonnet 5.5.
 - **Private repos:** a Studio GitHub connector only sees repos its authorized
   account or org can access - a private repo returns "not accessible" even
   though the connector itself is working.

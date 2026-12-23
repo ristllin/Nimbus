@@ -75,13 +75,16 @@ static FabricErr openaiSub(FakeProviderDeps& rig) {
   char job[72] = {};
   return prov::oaiDispatch(pd, "api.openai.com", "sk-fake-oai", "gpt-5.6", "openai", directive(), job);
 }
-// Managed Agents: the cached environment and agent, a session created, then the
-// turn that starts the run is the request cut.
+// Managed Agents: the cached environment and agent (brought up to date once after a
+// restart, lane E2-CON1), a session created, then the turn that starts the run is the
+// request cut.
+static const Exchange kUpdated{"", "/v1/agents/ag_1", 200, "{\"id\":\"ag_1\"}"};
 static FabricErr anthropicSub(FakeProviderDeps& rig) {
   rig.antEnv = "env_1";
   rig.antAgents = "claude-sonnet-5=ag_1;";
+  prov::antForgetIds();
   rig.http.script.insert(rig.http.script.begin(),
-                         Exchange{"", "/v1/sessions", 200, "{\"id\":\"sess_1\"}"});
+                         {kUpdated, Exchange{"", "/v1/sessions", 200, "{\"id\":\"sess_1\"}"}});
   const prov::ProviderDeps pd = rig.contract();
   char job[72] = {};
   return prov::antDispatch(pd, "claude-sonnet-5", directive(), job);
@@ -160,6 +163,8 @@ static void test_anthropic_session_cut_did_not_start() {
   FakeProviderDeps rig;
   rig.antEnv = "env_1";
   rig.antAgents = "claude-sonnet-5=ag_1;";
+  prov::antForgetIds();
+  rig.http.script.push_back(kUpdated);
   rig.http.script.push_back(transportCut(1000, "no response"));
   const prov::ProviderDeps pd = rig.contract();
   char job[72] = {};

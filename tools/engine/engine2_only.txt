@@ -33,6 +33,7 @@ lib/core/src/tg_inbox.cpp
 
 lib/harness/src/plain_agents.cpp
 lib/harness/src/plain_compact.cpp
+lib/harness/src/plain_connector_watch.cpp
 lib/harness/src/plain_connectors.cpp
 lib/harness/src/plain_deliver.cpp
 lib/harness/src/plain_docs.cpp

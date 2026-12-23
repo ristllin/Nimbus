@@ -350,7 +350,7 @@ R7_NOINLINE Status toolsArray(BodyWriter& w, const RenderInput& in, const plan::
   for (const ToolSpec& t : *in.tools) {
     if (!oneObject(t.schemaJson)) return Status::fail(Err::InvalidArgument, "plain::openai.render.toolSchema");
     putText(typed(w, "function"), "name", t.name, Over::Refuse);
-    if (!t.description.empty()) putText(w, "description", t.description, Over::Refuse);
+    if (!t.description.empty()) putText(w, "description", plan::describe(in, t, pt), Over::Refuse);
     // strict false: the registry's schemas are not strict-shaped (engine-1 O8; Responses
     // defaults strict to true).
     w.key("parameters").raw(t.schemaJson).key("strict").boolean(false).endObject();

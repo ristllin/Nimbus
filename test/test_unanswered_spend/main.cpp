@@ -180,10 +180,12 @@ static void test_a_head_borrowing_the_custom_adapter_is_filed_on_its_provider() 
 // poll or stop it: the session is interrupted at once, and the confirmed interrupt reads
 // the session back and counts what it used (beside the turn's own estimate).
 static void test_an_anthropic_turn_with_no_answer_interrupts_its_session() {
+  const harness_test::Exchange updated{"", "/v1/agents/ag_1", 200, "{\"id\":\"ag_1\"}"};   // E2-CON1: once after a restart
   providers::antForgetIds();
   FakeProviderDeps d;
   d.antEnv = "env_1";
   d.antAgents = "claude-sonnet-5=ag_1;";
+  d.http.script.push_back(updated);
   d.http.script.push_back({"", "/v1/sessions", 200, "{\"id\":\"sess_1\"}"});
   d.http.script.push_back(harness_test::transportCut(2000, "no response"));
   d.http.script.push_back({"", "/v1/sessions/sess_1/events", 200, "{\"data\":[]}"});
@@ -195,13 +197,13 @@ static void test_an_anthropic_turn_with_no_answer_interrupts_its_session() {
   dir.instruction = "research tea";
   char job[72] = {};
   TEST_ASSERT_EQUAL((int)agent::FabricErr::Timeout, (int)providers::antDispatch(pd, "claude-sonnet-5", dir, job));
-  TEST_ASSERT_EQUAL(4, (int)d.http.seen.size());
-  TEST_ASSERT_TRUE(d.http.seen[2].body.find("user.interrupt") != std::string::npos);
-  TEST_ASSERT_EQUAL_STRING("GET", d.http.seen[3].method.c_str());
+  TEST_ASSERT_EQUAL(5, (int)d.http.seen.size());
+  TEST_ASSERT_TRUE(d.http.seen[3].body.find("user.interrupt") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("GET", d.http.seen[4].method.c_str());
   TEST_ASSERT_EQUAL(2, (int)g_meter.size());
   TEST_ASSERT_EQUAL((int)orch::SpendSeam::Wire, (int)g_meter[0].seam);   // the turn's estimate
   TEST_ASSERT_EQUAL_STRING("anthropic", g_meter[0].provider.c_str());
-  TEST_ASSERT_EQUAL_UINT32(estimateOf(d.http.seen[1]), g_meter[0].in);
+  TEST_ASSERT_EQUAL_UINT32(estimateOf(d.http.seen[2]), g_meter[0].in);
   TEST_ASSERT_EQUAL((int)orch::SpendSeam::Sub, (int)g_meter[1].seam);    // the session read back
   TEST_ASSERT_EQUAL_STRING("claude-sonnet-5", g_meter[1].model.c_str());
   TEST_ASSERT_EQUAL_UINT32(900, g_meter[1].in);
@@ -213,12 +215,13 @@ static void test_an_anthropic_turn_with_no_answer_interrupts_its_session() {
   FakeProviderDeps f;
   f.antEnv = "env_1";
   f.antAgents = "claude-sonnet-5=ag_1;";
+  f.http.script.push_back(updated);
   f.http.script.push_back({"", "/v1/sessions", 200, "{\"id\":\"sess_3\"}"});
   f.http.script.push_back(harness_test::transportCut(2000, "no response"));
   f.http.script.push_back(harness_test::transportCut(2000, "no response"));
   auto pf = f.contract();
   TEST_ASSERT_EQUAL((int)agent::FabricErr::Timeout, (int)providers::antDispatch(pf, "claude-sonnet-5", dir, job));
-  TEST_ASSERT_EQUAL(3, (int)f.http.seen.size());
+  TEST_ASSERT_EQUAL(4, (int)f.http.seen.size());
   TEST_ASSERT_EQUAL_STRING("anthropic:sess_3", providers::takeUnseenRun().c_str());
   TEST_ASSERT_EQUAL_STRING("", providers::takeUnseenRun().c_str());   // taken once
   // A turn that never left starts nothing: no interrupt.
@@ -226,11 +229,12 @@ static void test_an_anthropic_turn_with_no_answer_interrupts_its_session() {
   FakeProviderDeps u;
   u.antEnv = "env_1";
   u.antAgents = "claude-sonnet-5=ag_1;";
+  u.http.script.push_back(updated);
   u.http.script.push_back({"", "/v1/sessions", 200, "{\"id\":\"sess_2\"}"});
   u.http.script.push_back(harness_test::transportCut(0, "head write failed"));
   auto pu = u.contract();
   providers::antDispatch(pu, "claude-sonnet-5", dir, job);
-  TEST_ASSERT_EQUAL(2, (int)u.http.seen.size());
+  TEST_ASSERT_EQUAL(3, (int)u.http.seen.size());
 }
 
 // The caption step (its own transport, not the wire): a photo sent with no answer counts

@@ -221,6 +221,9 @@ struct TurnPhotos {
   // signed thinking stays out from here on (something before it changed, or a plain 400 on a request that carried it).
   uint32_t formCount = 0, formHash = 0;
   bool thinkingOff = false;
+  // Lane E2-CON1 (connector_watch.h): the turn's first request, the only one that tries a connector left out before; a later
+  // one; a connector was left out of the resend and its verdict is open; refused without them too: no more on their account.
+  enum class Connectors : uint8_t { First, Later, Open, Checked } connectors = Connectors::First;
   // E2-Z64 round three: what the host said of a photo's size this turn (a seen line's way back reads it once a turn).
   struct SizeSeen {
     std::string ref;
@@ -248,6 +251,7 @@ struct PlanPhotos {
   // was left out because a block the last answered request sent holds something else now (or may: a resumed turn).
   uint32_t formCount = 0, formHash = 0;
   bool thinking = false, formsChanged = false;
+  bool connectors = false;               // lane E2-CON1: whether it carries one of the owner's (connector_watch.h)
 };
 
 struct TurnCtx {

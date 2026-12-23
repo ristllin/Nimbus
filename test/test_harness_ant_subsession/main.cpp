@@ -78,6 +78,10 @@ static void scriptCreates(FakeProviderDeps& d, const Recorded& r, bool env, bool
   if (env) d.http.script.push_back({"api.anthropic.com", "/v1/environments", 200, r.env});
   if (agent) d.http.script.push_back({"api.anthropic.com", "/v1/agents", 200, r.agent});
 }
+// Lane E2-CON1: the first helper after a restart brings the stored agent's set-up up to date, before its session.
+static void scriptUpdate(FakeProviderDeps& d, const std::string& id) {
+  d.http.script.push_back({"api.anthropic.com", "/v1/agents/" + id, 200, "{\"id\":\"" + id + "\",\"version\":1}"});
+}
 static void scriptSessionAndTurn(FakeProviderDeps& d, const Recorded& r) {
   d.http.script.push_back({"api.anthropic.com", "/v1/sessions", 200, r.session});
   d.http.script.push_back({"api.anthropic.com", "/events", 200, r.send});
@@ -220,6 +224,8 @@ static void test_only_token_connectors_leave_the_plain_agent_body() {
   TEST_ASSERT_EQUAL_STRING(kGoldenAgentBody, reqBody(d, 1).c_str());
 }
 
+#include "agent_setup_tests.h"   // lane E2-CON1
+
 // The recorded polls: an empty typed event list is Running, then the agent's
 // chunked message + session.status_idle(end_turn) is Done with the chunks joined.
 static void test_recorded_polls_running_then_done() {
@@ -285,6 +291,7 @@ static void test_session_never_sent_without_ids_any_cache_state() {
     if (c.envInNvs) d.antEnv = r.envId;
     if (c.agentInNvs) d.antAgents = "claude-sonnet-5=" + r.agentId + ";";
     scriptCreates(d, r, !c.envInNvs, !c.agentInNvs);
+    if (c.agentInNvs) scriptUpdate(d, r.agentId);
     scriptSessionAndTurn(d, r);
     scriptSessionAndTurn(d, r);
     char jobId[72] = {};
@@ -338,6 +345,7 @@ static void test_stale_404_forgets_ids_even_when_clear_is_dropped() {
   d.nvsFull = true;
   d.antEnv = "env_stale";
   d.antAgents = "claude-sonnet-5=ag_stale;";
+  scriptUpdate(d, "ag_stale");
   d.http.script.push_back({"", "/v1/sessions", 404,
       "{\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"agent not found\"}}"});
   scriptCreates(d, r, true, true);
@@ -349,7 +357,7 @@ static void test_stale_404_forgets_ids_even_when_clear_is_dropped() {
   TEST_ASSERT_EQUAL(1, countPath(d, "/v1/environments"));   // re-created, not the stale id
   const std::string retry =
       "{\"agent\":\"" + r.agentId + "\",\"environment_id\":\"" + r.envId + "\"}";
-  TEST_ASSERT_EQUAL_STRING(retry.c_str(), reqBody(d, 3).c_str());
+  TEST_ASSERT_EQUAL_STRING(retry.c_str(), reqBody(d, 4).c_str());
 }
 
 // EVERY recorded answer that means "a cached id is dead" (deleted, unknown, or
@@ -371,6 +379,7 @@ static void test_every_dead_id_answer_forgets_the_cache() {
     providers::antForgetIds();
     d.antEnv = "env_cached";
     d.antAgents = "claude-sonnet-5=ag_cached;";
+    scriptUpdate(d, "ag_cached");
     d.http.script.push_back({"", "/v1/sessions", c.code, fixture(c.fixture)});
     char jobId[72] = {};
     TEST_ASSERT_NOT_EQUAL_MESSAGE((int)FabricErr::Ok, (int)dispatch(d, directive(), jobId), c.fixture);
@@ -510,6 +519,7 @@ static void test_error_excerpt_bounded_and_printable() {
   FakeProviderDeps d;
   d.antEnv = "env_1";
   d.antAgents = "claude-sonnet-5=ag_1;";
+  scriptUpdate(d, "ag_1");
   std::string msg = "line one\\nline two \xC3\xA9 ";   // a JSON-escaped newline + a UTF-8 e-acute
   while (msg.size() < 600) msg += "more detail ";
   d.http.script.push_back({"", "/v1/sessions", 400,
@@ -543,14 +553,16 @@ static void test_oversized_session_id_refused_before_turn() {
   FakeProviderDeps d;
   d.antEnv = "env_1";
   d.antAgents = "claude-sonnet-5=ag_1;";
+  scriptUpdate(d, "ag_1");
   const std::string longId = "sesn_" + std::string(57, 'x');   // 62 chars > 61
   d.http.script.push_back({"", "/v1/sessions", 200, "{\"id\":\"" + longId + "\"}"});
   char jobId[72] = {};
   TEST_ASSERT_EQUAL((int)FabricErr::RemoteFail, (int)dispatch(d, directive(), jobId));
-  TEST_ASSERT_EQUAL(1, (int)d.http.seen.size());   // no user.message went out
+  TEST_ASSERT_EQUAL(2, (int)d.http.seen.size());   // the update and the session: no user.message went out
   TEST_ASSERT_TRUE(LogCapture::contains("anthropic: create session: id too long (62 chars)"));
   // 61 chars still fits: "anthropic:" + 61 + NUL = 72.
   providers::antForgetIds();
+  scriptUpdate(d, "ag_1");
   const std::string maxId = "sesn_" + std::string(56, 'y');
   d.http.script.push_back({"", "/v1/sessions", 200, "{\"id\":\"" + maxId + "\"}"});
   d.http.script.push_back({"", "/events", 200, "{\"data\":[]}"});
@@ -1454,6 +1466,7 @@ int main(int, char**) {
   RUN_TEST(test_cold_dispatch_golden_requests);
   RUN_TEST(test_mcp_connectors_fitted_to_managed_agents_shape);
   RUN_TEST(test_only_token_connectors_leave_the_plain_agent_body);
+  con1::run();
   RUN_TEST(test_recorded_polls_running_then_done);
   RUN_TEST(test_session_never_sent_without_ids_any_cache_state);
   RUN_TEST(test_full_nvs_logged_once_then_served_from_ram);

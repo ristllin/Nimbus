@@ -65,6 +65,7 @@ Rule of thumb:
 | Provider park (out-of-credit and refused-key parks, their re-check times, the once-per-episode billing notice and its one short answer, and the daily spend warning, per provider) | **LittleFS** | `/data/provpark.txt` (a few lines; rewritten whole on every change) | unchanged |
 | Sub-agent journal (running helpers and the last 8 finished) | **LittleFS** | `/data/agjournal.json` (the `agjournal` NVS slots `j0..j5` until v4.5.16; see [the sub-agent journal](#the-sub-agent-journal)) | unchanged |
 | Managed-agent ids (Anthropic environment and agent map) | **LittleFS** | `/data/ant_env.txt`, `/data/ant_agents.txt` (the `antEnv` and `antAgents` NVS keys until v4.5.16) | unchanged |
+| Connectors left out for now ([connectors.md](connectors.md#operational-notes)) | **LittleFS** | `/data/connectors_out.bin` (8 bytes a connector, written when one goes or comes back) | unchanged |
 | Routines | **LittleFS** | `/data/loops.json` (written atomically; a routine fires only after its next slot was saved) | unchanged |
 | Provider keys / routing / config | **NVS** | `solide::memory` keys | unchanged |
 | Verify cache | **NVS** | `vfy_*` | unchanged |

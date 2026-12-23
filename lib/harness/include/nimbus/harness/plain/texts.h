@@ -249,6 +249,11 @@ inline constexpr char kConnRefused[] = " none known, Mistral refused the key.";
 inline constexpr char kConnChanged[] = " none known, the key changed since the last search.";
 inline constexpr char kConnCards[] = " Connectors set up by hand, reached with agent_start (connector, provider):";
 inline constexpr char kConnMore[] = " more not shown";
+// Lane E2-CON1 (PC-0710): after the last tool's description, in a request that leaves out some of the owner's connectors
+// (plain/connector_watch.h); the names follow.
+inline constexpr char kConnOut[] =
+    " Connectors left out for now, because a request with them failed (server down or sign-in refused; the device tries "
+    "again):";
 
 // Declared here, listed behind more (its group's listing shows these bytes): never in the
 // array. A binding registers it with plain::toolDecl like an always-on tool.

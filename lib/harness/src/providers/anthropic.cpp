@@ -75,7 +75,7 @@ static const uint32_t kAntUnnamedWaitMs = 5000;
 // The wait of lane E2-TLS1 (reviews L4, J1 to J5) and the look of lane E2-EVP1. The earlier
 // engine waits only for a file the last message names, or a list that could not be read: two polls
 // more, or kAntOutputWaitMs, whichever is longer (the two polls alone up to v6.2.0); and it reads the
-// first page of the events at every look.
+// first page of the events at every look. It also leaves an agent as it was first made (lane E2-CON1: agentUpToDate).
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
 static constexpr bool kAntNewWait = true;
 #else
@@ -188,6 +188,7 @@ struct AntIds {
   size_t      owner = 0;       // std::hash of the key the ids belong to
   std::string envId;
   std::string agentMap;
+  size_t setUps[kAntNewWait ? 8 : 1] = {};   // lane E2-CON1: the set-up an agent is known to hold (agentUpToDate), this boot only
 };
 static AntIds& antIdStore() { static AntIds ids; return ids; }
 
@@ -334,6 +335,26 @@ static void fitMcpServers(JsonDocument& agent) {
   }
 }
 
+// Lane E2-CON1: an agent holds what it was made from, so a connector added, changed or removed since never reached a helper.
+// Its set-up is compared by a hash at every dispatch, and the agent updated in place when it differs, or once after a restart
+// (the hash is not stored; an update that changes nothing makes no new version). A session that runs keeps the version it
+// started with. The update refused or unanswered: the helper runs with the set-up as it was, and the next one tries again (a
+// gone or archived agent is found by the session's own request, as before). `made`: the agent was just created from `body`.
+static void agentUpToDate(const ProviderDeps& pd, const Directive& d, const std::string& id, std::string body, AntIds& ids,
+                          bool made) {
+  const std::hash<std::string> hash;
+  size_t& known = ids.setUps[hash(id) % 8];   // two agents on one slot: an update more than needed, never one less
+  const size_t now = hash(id + body);
+  if (known == now) return;
+  if (!made) {
+    if (body.find("\"mcp_servers\"") == std::string::npos) body.replace(body.size() - 1, 1, ",\"mcp_servers\":[]}");   // left out: kept
+    FabricErr err;
+    if (createCall(pd, d, "update agent", ("/v1/agents/" + id).c_str(), std::move(body), err).id.empty()) return;
+    hlog::logf("anthropic: agent %s updated", id.c_str());
+  }
+  known = now;
+}
+
 // Anthropic pins the model on the AGENT (no per-session model field), so each
 // model needs its own agent: the cached id for `model`, created on first use.
 // The owner's connectors ride the agent too, so a sub-agent started for anyone else
@@ -345,7 +366,7 @@ static std::string agentFor(const ProviderDeps& pd, const Directive& d, const ch
   const bool builtins = nimbus::orch::currentConnectorGrant() == nimbus::orch::ConnectorGrant::BuiltinsOnly;
   const std::string key = std::string(model) + (builtins ? "~b" : "");
   std::string cached = agentInMap(ids.agentMap, key);
-  if (!cached.empty()) return cached;
+  if (!cached.empty() && (!kAntNewWait || pd.routerBase)) return cached;   // over the router no connector rides an agent
   std::string body;
   {
     JsonDocument doc;
@@ -362,12 +383,16 @@ static std::string agentFor(const ProviderDeps& pd, const Directive& d, const ch
     if (pd.attachAnthropic) { pd.attachAnthropic(doc); fitMcpServers(doc); }
     body = serializeBody(doc);
   }
-  const Created agent = createCall(pd, d, "create agent", "/v1/agents", std::move(body), err);
-  if (agent.id.empty()) return std::string();
-  ids.agentMap += key + "=" + agent.id + ";";
-  hlog::logf("anthropic: agent %s for %s", agent.id.c_str(), key.c_str());
-  writeThrough(pd.setAntAgentMap, pd.antAgentMap, ids.agentMap, "agent map");
-  return agent.id;
+  const bool made = cached.empty();
+  if (made) {
+    cached = createCall(pd, d, "create agent", "/v1/agents", kAntNewWait ? body : std::move(body), err).id;
+    if (cached.empty()) return cached;
+    ids.agentMap += key + "=" + cached + ";";
+    hlog::logf("anthropic: agent %s for %s", cached.c_str(), key.c_str());
+    writeThrough(pd.setAntAgentMap, pd.antAgentMap, ids.agentMap, "agent map");
+  }
+  if (kAntNewWait) agentUpToDate(pd, d, cached, std::move(body), ids, made);
+  return cached;
 }
 
 // Send a user.message turn to an existing session. Returns the HTTP status;

@@ -788,6 +788,7 @@ static void test_sub_dispatch_stale_404_clears_caches() {
   FakeProviderDeps d;
   d.antEnv = "env_stale";
   d.antAgents = "claude-sonnet-4-6=ag_stale;";
+  d.http.script.push_back({"", "/v1/agents/ag_stale", 404, "{}"});   // E2-CON1: the update after a restart finds it gone too
   d.http.script.push_back({"", "/v1/sessions", 404, "{}"});
   auto pd = d.contract();
   agent::Directive dir; dir.instruction = "x";
@@ -839,11 +840,28 @@ static void test_sub_a_non_owner_sub_agent_never_reuses_the_owners_agent() {
   TEST_ASSERT_TRUE(d.http.seen[0].path.find("/v1/agents") != std::string::npos);   // a new agent, not the owner's
   TEST_ASSERT_TRUE(bodyHas(d, 1, "\"agent\":\"ag_b\""));
   TEST_ASSERT_EQUAL_STRING("claude-sonnet-4-6=ag_owner;claude-sonnet-4-6~b=ag_b;", d.antAgents.c_str());
-  // The owner's next sub-agent still runs on the owner's agent.
+  // The owner's next sub-agent still runs on the owner's agent. Lane E2-CON1: brought up to date first, with his connector.
+  pd.attachAnthropic = [](JsonDocument& doc) {   // as the device's: his connectors on his own grant alone
+    if (nimbus::orch::currentConnectorGrant() != nimbus::orch::ConnectorGrant::Owner) return;
+    JsonObject s = doc["mcp_servers"].add<JsonObject>();
+    s["type"] = "url", s["url"] = "https://owners.example.test/mcp", s["name"] = "docs";
+  };
+  d.http.script.push_back({"", "/v1/agents/ag_owner", 200, "{\"id\":\"ag_owner\"}"});
   d.http.script.push_back({"", "/v1/sessions", 200, "{\"id\":\"sess_2\"}"});
   d.http.script.push_back({"", "/v1/sessions/sess_2/events", 200, "{\"data\":[]}"});
   TEST_ASSERT_EQUAL((int)agent::FabricErr::Ok, (int)providers::antDispatch(pd, "claude-sonnet-4-6", dir, jobId));
-  TEST_ASSERT_TRUE(bodyHas(d, 3, "\"agent\":\"ag_owner\""));
+  TEST_ASSERT_TRUE(bodyHas(d, 3, "owners.example.test"));
+  TEST_ASSERT_TRUE(bodyHas(d, 4, "\"agent\":\"ag_owner\""));
+  // After a restart a member's agent is brought up to date as well: with no connector of the owner's.
+  providers::antForgetIds();
+  d.http.script.push_back({"", "/v1/agents/ag_b", 200, "{\"id\":\"ag_b\"}"});
+  d.http.script.push_back({"", "/v1/sessions", 200, "{\"id\":\"sess_3\"}"});
+  d.http.script.push_back({"", "/v1/sessions/sess_3/events", 200, "{\"data\":[]}"});
+  const nimbus::orch::ConnectorGrantScope member(nimbus::orch::ConnectorGrant::BuiltinsOnly);
+  TEST_ASSERT_EQUAL((int)agent::FabricErr::Ok, (int)providers::antDispatch(pd, "claude-sonnet-4-6", dir, jobId));
+  TEST_ASSERT_FALSE(bodyHas(d, 6, "owners.example.test"));
+  TEST_ASSERT_TRUE(bodyHas(d, 6, "\"mcp_servers\":[]"));
+  TEST_ASSERT_TRUE(bodyHas(d, 7, "\"agent\":\"ag_b\""));
 }
 
 // A finished session's output listing (GET /v1/files?scope_id=<session>): empty,

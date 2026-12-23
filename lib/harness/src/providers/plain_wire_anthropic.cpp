@@ -309,7 +309,7 @@ Status toolsArray(BodyWriter& w, const RenderInput& in, const plan::ProviderTool
   for (const ToolSpec& t : *in.tools) {
     if (!oneObject(t.schemaJson)) return Status::fail(Err::InvalidArgument, "plain::anthropic.render.toolSchema");
     w.beginObject().key("name").str(t.name);
-    if (!t.description.empty()) w.key("description").str(t.description);
+    if (!t.description.empty()) w.key("description").str(plan::describe(in, t, pt));
     w.key("input_schema").raw(t.schemaJson).endObject();
   }
   for (const std::string& t : pt.tools) w.raw(t);   // the toolsets (lane E2-P-CONN2)

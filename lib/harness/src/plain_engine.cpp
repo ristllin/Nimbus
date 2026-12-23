@@ -14,6 +14,7 @@
 #include "nimbus/harness/channel.h"
 #include "nimbus/harness/log.h"
 #include "nimbus/harness/plain/compact.h"   // recheckAsk: the account check (E2-PARK1)
+#include "nimbus/harness/plain/connector_watch.h"   // the connectors left out for now (lane E2-CON1)
 #include "nimbus/harness/plain/exchange.h"
 #include "nimbus/harness/plain/photo_caps.h"   // photoHomeOfHead (E2-PHO4)
 #include "nimbus/harness/plain/route.h"     // dropped::: the cache-relevant parts of a request (E2-DRM1)
@@ -1500,6 +1501,7 @@ class TurnRun {
   // carried ("sent:p<ref>"), so a closed turn's view results read as seen from then on, after a restart too.
   void commitPhotos() {
     TurnPhotos& tp = t_.photos;
+    connectorsAnswered();
     for (const std::string& ref : t_.plan.viewPlaced) {
       if (std::find(tp.placedLast.begin(), tp.placedLast.end(), ref) != tp.placedLast.end()) continue;
       bool found = false;
@@ -1545,8 +1547,8 @@ class TurnRun {
     // the account's: no check, no park of the router's chat seam.
     if (d_.routerFallback && !ex.routerReason.empty()) return false;
     return ex.err == ExchangeErr::Other && clientRefusal(ex.httpStatus) && !ex.modelUnusable && !ex.failOver &&
-           !photoCheckDue(ex) && !thinkingCheckDue(ex);   // E2-PHO1, E2-MDL1: the photos and the thinking are checked first
-                                                          // (by behavior, not by the message)
+           !connectorCheckDue(ex) && !photoCheckDue(ex) && !thinkingCheckDue(ex);   // E2-CON1, E2-PHO1, E2-MDL1: what the
+                                                          // request carried is checked first (by behavior, not by the message)
   }
   void askAccount(ExchangeResult& ex) {
     if (!d_.accountCheckDue || !unexplained(ex)) return;
@@ -1844,6 +1846,7 @@ class TurnRun {
     }
     t_.photosNew.clear();   // E2-PHO1: a refusal of the head before is never settled by this one
     t_.photos.thinkingOff = false;   // E2-MDL1: nor does it keep this head's own thinking out
+    t_.photos.connectors = TurnPhotos::Connectors::Later;   // E2-CON1: nor is a connector's verdict its own (it carries none)
     t_.pendingBound = 0;   // round 3: nor its size bound (set only for the head that refused)
     t_.sizeShed = false;   // the new head's own size refusal gets the photo rung once too
     t_.historyAtShed = t_.historyClimbs;
@@ -1881,7 +1884,35 @@ class TurnRun {
     return ex.err == ExchangeErr::Other && !t_.photoRefusalResent && !t_.plan.attached.empty() &&
            (ex.httpStatus == 400 || ex.httpStatus == 422);
   }
-  bool refusedParts() { return photosRefused() || thinkingRefused(); }   // the refused photos as their lines first
+  bool refusedParts() { return connectorsRefused() || photosRefused() || thinkingRefused(); }   // the photos as lines first
+  // Lane E2-CON1 (plain/connector_watch.h): a refusal of a request that carried the owner's connectors is checked first, as a
+  // dead one refuses each message: once more without them (or without the one on trial). Refused again: they come back, and the
+  // photos and the account are asked as before. A 422 and a 424 are other providers' words for the same refusal.
+  bool connectorCheckDue(const ExchangeResult& ex) const {
+    const int s = ex.httpStatus;
+    return ex.err == ExchangeErr::Other && (s == 400 || s == 422 || s == 424) && !ex.modelUnusable &&
+           t_.photos.connectors != TurnPhotos::Connectors::Checked && t_.plan.connectors;
+  }
+  void connectorsAnswered() {
+    TurnPhotos::Connectors& c = t_.photos.connectors;
+    if (t_.plan.connectors || c == TurnPhotos::Connectors::Open) connectorWatch.answered(t_.ctx.startedMs);
+    if (c != TurnPhotos::Connectors::Checked) c = TurnPhotos::Connectors::Later;
+  }
+  bool connectorsRefused() {
+    TurnPhotos& tp = t_.photos;
+    if (!connectorCheckDue(t_.ex)) {
+      if (t_.ex.err != ExchangeErr::Other || tp.connectors != TurnPhotos::Connectors::Open) return false;
+      connectorWatch.undo();
+      tp.connectors = TurnPhotos::Connectors::Checked;
+      return false;
+    }
+    if (thinkingRefused()) return true;   // alone first: it is bound to the tools, so it could not go with them unseen
+    tp.thinkingOff = tp.thinkingOff || t_.plan.thinking;
+    tp.connectors = TurnPhotos::Connectors::Open;
+    connectorWatch.refused();
+    hlog::logf("plain(%s): refused %d with connectors: asked once more without", d_.chatKey.c_str(), t_.ex.httpStatus);
+    return true;
+  }
   bool photosRefused() {
     if (!photoCheckDue(t_.ex)) return false;
     demotePhotos();

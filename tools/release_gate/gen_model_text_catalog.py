@@ -142,6 +142,8 @@ E1_SOURCES = {
 # added under SCAN_DIRS with prose literals outside a log call must be in a catalog or here
 # (check_no_prompt_patch.py, with a git base).
 NON_MODEL_FILES: dict = {
+    "lib/harness/include/nimbus/harness/plain/connector_watch.h": "E2-CON1: the device's two lines to the owner (a "
+    "connector is left out for now, or works again); what the model is told of it is texts.h kConnOut",
     "lib/core/include/nimbus/orch/people.h": "E2-SML2 H: the web page's sentence when the list of chats cannot be read",
     "lib/core/src/orch_people.cpp": "E2-SML2 H: the web page's sentences for the person who changes who may use the "
     "device (a refusal, who the owner is now); a tool's refusal is in texts.h",

@@ -88,6 +88,8 @@ struct Host {
   FakeConnectors mistral;
   nimbus::orch::ConnectorRegistry reg = registry();
   std::mutex regMu;
+  std::vector<nimbus::orch::ConnectorInfo> own;   // the instance's connectors at the head's provider (lane E2-CON1)
+  std::string told;                               // the device's own lines
   std::unique_ptr<nimbusd::Engine2Host> host;
   explicit Host(const std::string& d) : dir(d), files(d + "/mem/files") {}
   std::string start() {
@@ -101,7 +103,8 @@ struct Host {
     o.utcOffsetMin = [](uint32_t) { return 0; };
     o.dayStartMin = [] { return uint16_t(240); };
     o.timeZone = "Europe/London";
-    o.deliver = [](const std::string&, const std::string&) {};
+    o.deliver = [this](const std::string&, const std::string& text) { told += text + "\n"; };
+    o.connectors = [this] { return own; };
     o.transport = &model;
     o.roleOf = [](const std::string& chat) {   // chat 12345 is an approved member
       return chat == "12345" ? nimbus::orch::Role::User : nimbus::orch::Role::Admin;
@@ -209,6 +212,37 @@ void caseLimitHeadersAndBound(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-CON1: a connector of the owner's whose server is dead. The provider refuses each request with it, the daemon answers
+// without it, and its file on the volume keeps that over a restart: no refused request and no second line after it.
+void caseADeadConnector(ndtest::Ctx& c) {
+  std::printf("  (d) a dead connector: the turn is answered without it, told once, and the same after a restart\n");
+  const std::string dir = ndtest::scratchDir("e2con1");
+  int refused = 0, lines = 0;
+  for (int run = 0; run < 2; ++run) {
+    agent::plain::connectorWatch = agent::plain::ConnectorWatch();   // a daemon's start
+    Host h(dir);
+    nimbus::orch::ConnectorInfo own;
+    own.name = own.type = "benchtools";
+    own.prov = "anthropic", own.kind = "mcp", own.url = "https://benchtools.example.test/mcp";
+    own.enabled = true;
+    h.own = {own};
+    h.model.respondWith([&refused](const sp::Recorded& r, size_t) {
+      if (!has(r.body, "\"mcp_servers\"")) return sp::say("Here is the answer.");
+      ++refused;
+      return sp::httpError(400, R"({"type":"error","error":{"type":"invalid_request_error","message":"mcp_servers(0): a fault"}})");
+    });
+    c.eq(h.start(), "", "the host starts");
+    const nimbusd::PlainTurn t = h.host->say("owner", "Hello", "web");
+    c.ok(t.ending == nimbusd::PlainEnding::Reply && t.stated == "Here is the answer.", "the turn is answered");
+    c.ok(has(h.model.last().body, agent::plain::texts::tool_descriptions::kConnOut), "the head knows what was left out");
+    lines += has(h.told, "The connector \"benchtools\" can't be reached");
+  }
+  c.ok(refused == 1, "one refused request in both runs");
+  c.ok(lines == 1, "one line in both runs");
+  agent::plain::connectorWatch = agent::plain::ConnectorWatch();
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -217,6 +251,7 @@ int main() {
   caseOwnerReadsThroughAConnector(c);
   caseSwitchOffRefuses(c);
   caseLimitHeadersAndBound(c);
+  caseADeadConnector(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

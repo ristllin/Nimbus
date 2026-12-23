@@ -16,6 +16,7 @@
 #include "nimbus/harness/plain/chat_skills.h"
 #include "nimbus/harness/plain/compact.h"
 #include "nimbus/harness/jobs.h"   // kOutsideContentCloseLine: the one fence (RB-Q2a)
+#include "nimbus/harness/plain/connector_watch.h"   // the connectors left out for now (lane E2-CON1)
 #include "nimbus/harness/plain/deliver.h"
 #include "nimbus/harness/plain/engine.h"
 #include "nimbus/harness/plain/guards.h"
@@ -850,12 +851,22 @@ class ChatBinding {
     }
   }
 
+  // Lane E2-CON1: which connector is left out for now, or works again: once, in the owner's own chat.
+  void tellConnectors() {
+    if (!d_.connectors || !ownerChat() || !who_.owner) return;
+    while (connectorWatch.owes()) {
+      const std::string l = connectorWatch.line(d_.connectors());
+      if (!l.empty() && !sendDevice(cfg_.chatId, l, false)) return;   // owed until the channel took it
+      connectorWatch.told();
+    }
+  }
   // After a turn ran: the unloaded line, the park, the breaker, the progress line and the usage.
   void turnDone(const ChatMessage& msg, const TurnOutcome& out, bool person) {
     const OwnerLine k = engine_->unloaded() ? unloadedKind() : OwnerLine::None;
     if (k != OwnerLine::None)
       (void)sendDevice(cfg_.chatId, d_.ownerLineWords ? d_.ownerLineWords(k) : std::string(ownerLineText(k)), false);
     if (railNotes_) (void)sendDevice(cfg_.chatId, railKeptLine(railNotes_, ownerChat() && who_.owner), false);   // E2-SML3
+    tellConnectors();
     noteHead(msg, out);   // E2-FIX14: the shared park learns what the head answered
     settleRouter(out);    // E2-Z6 G30
     breaker_.spent(person, out.end.microUsd, d_.platform->nowMs());
