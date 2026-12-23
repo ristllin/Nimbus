@@ -3,8 +3,12 @@
   "allowance_bytes": 0,
   "envs": {
     "test-cyd": 5632,
-    "test-cyd-e2": 5632
+    "test-cyd-e2": 5632,
+    "esp32s3-e1": 128,
+    "esp32s3-cyd-e1": 128,
+    "esp32s3-cyd-35-e1": 128,
+    "esp32s3-cyd-40-e1": 128
   },
   "static_dram_bytes": 48,
-  "why": "Lane E2-LAT4 (after v6.2.0). Measured in one worktree against 30ed524c7: esp32s3-cyd-e2 6,025,514 B to 6,024,906 B, -608 B (one way to Telegram instead of three); esp32s3-cyd-e1 unchanged at 5,671,342 B; test-cyd-e2 6,214,218 B to 6,219,450 B, +5,232 B, the bench's profile of a TLS handshake (src/sys/lat_tls.cpp), which is in no other image."
+  "why": "Lane E2-LAT4 (after v6.2.0). Measured in one worktree, da4a15ff3 against 30ed524c7: esp32s3-cyd-e2 6,025,514 B to 6,025,082 B, -432 B (one way to Telegram instead of three); esp32s3-cyd-e1 5,671,342 B to 5,671,374 B, +32 B (a refused poll is read to its end before the owner is told, code both engines share); test-cyd-e2 6,214,218 B to 6,219,562 B, +5,344 B, the bench's profile of a TLS handshake (src/sys/lat_tls.cpp), which is in no other image. Static DRAM: esp32s3-cyd-e2 and esp32s3-cyd-e1 +0 B, test-cyd-e2 94,995 B to 95,035 B, +40 B (the profile's pointers and marks)."
 }
