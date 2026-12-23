@@ -717,7 +717,8 @@ and ledger shape, the photo table per head kind, every split of turns for the la
   a context refusal climbs the ladder to rung 3 and sends once more; a billing or key refusal
   parks the host; a cut answer is asked once more at the retry cap, then delivered with its
   status line, and none of its calls is dispatched (a retry with no more room than the cut
-  request is not sent); a 400 or 404 on a request that named a file is handed to the caller's
+  request is not sent; one that already holds connector calls the provider ran is not asked again
+  here, because the same request would not show them: "Endings" below); a 400 or 404 on a request that named a file is handed to the caller's
   `refusedRef`; engine 2 answers by status alone (`imageparts::forgetFileIdsOn404`: a 404 forgets every id
   the request named, no word of the answer read; a second 404 on the resend, every id fresh, marks the model) and the same state is rendered and sent once
   more, the photo uploaded again from the card; anything else is one plain line. Lane E2-PHO1: the transport's one clock covers the connect, the
@@ -842,7 +843,9 @@ durability around it and nothing that reads, edits or appends to the model's tex
   them in `Deferred` order (head switch, install, restart) after `runTurn` returns, the reply
   delivered and the d and e items stored.
 - **Endings**: a failed exchange ends the turn with its one plain line; a cut answer is
-  delivered with the cut line and its calls are answered "not run"; `beforeDeliver` may hold
+  delivered with the cut line and its calls are answered "not run". A cut answer that holds connector
+  calls the provider ran is first stored as a round, and the same head goes on from their results with
+  the retry's larger limit, once a turn (`goOn`, lane E2-MCT1). `beforeDeliver` may hold
   the reply once (one device item, one more round). Then the reply, the d item, `afterReply` (the
   truth check), the turn's one status line, `afterDeliver`, the superseded reads (x), the e item (cause, counts, tokens, per-exchange sizes, change
   points, prompt and manifest hashes) and head.json. A result pairs with the OLDEST open call of
@@ -1581,8 +1584,8 @@ no reply for words.
   that chat is another person's (`plain::samePerson`: the owner's web page, voice, serial and Telegram chat
   are one person's, a member, a group and a second admin are not; on an instance every Admin chat is one
   conversation, so one person's) and what the sending turn was shown holds outside content, from that turn or an earlier one: a result, a
-  forward, a document, a report, the end of a turn that a connector at the provider answered (it leaves no
-  result item; `turnItemOutside`, which the summary's slice reads too), a framed line of the summary
+  forward, a document, a report, the end of a turn that a connector at the provider answered (one stored
+  before lane E2-MCT1 has no result item; `turnItemOutside`, which the summary's slice reads too), a framed line of the summary
   (`dispatchShowsOutside`, `sentRowTags`). The import (a chat's first conversation takes such a row, a cleared one
   does not) makes it an `a` item of class outside, which the item rule reads: that
   chat's next turn opens tainted, a search or a view of it is outside content, and a text sent on from

@@ -552,6 +552,11 @@ Status mirroredOf(TxFiles& files, const std::string& chatKey, std::vector<uint64
   return st;
 }
 
+// Whether an item makes the answers of its turn outside content: one that is itself (`outside`), but not the result of a
+// connector call the provider ran (lane E2-MCT1): the owner may look back at such an answer and give an order in the same
+// message, and the recall brings it back, as before that result was stored. The result itself stays outside.
+bool marksItsTurn(const Item& it, bool outside) { return outside && (it.kind != ItemKind::Result || !ranThere(it.cp)); }
+
 // ---- one window ------------------------------------------------------------------------------
 struct Scan {
   const SearchDeps& d;
@@ -672,7 +677,7 @@ struct Scan {
     decoded = false;
     if (h.kind != ItemKind::Result && h.kind != ItemKind::DeviceNote && h.kind != ItemKind::User) return;
     if (!(decoded = decodeLine(ln.data, ln.len, it).ok())) return;
-    if (outsideItem()) taintedTurns.push_back(h.turn);
+    if (marksItsTurn(it, outsideItem())) taintedTurns.push_back(h.turn);
     if (it.kind == ItemKind::User && it.m) mirrored.push_back(it.m), mirroredIn.push_back({ln.seg, it.m});
   }
 
@@ -1520,7 +1525,7 @@ bool lineOfTurnOutside(const Line& ln, uint32_t turn, const std::function<bool(c
   past = h.turn != turn;
   seen = true;
   if (past || (h.kind != ItemKind::Result && h.kind != ItemKind::DeviceNote && h.kind != ItemKind::User)) return false;
-  return decodeLine(ln.data, ln.len, it).ok() && outside(it);
+  return decodeLine(ln.data, ln.len, it).ok() && marksItsTurn(it, outside(it));
 }
 }  // namespace
 

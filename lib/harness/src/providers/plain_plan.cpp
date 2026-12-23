@@ -238,7 +238,10 @@ size_t noteFacts(const RenderInput& in, const tx::Item& it, Facts& f) {
       break;
   }
   size_t est = it.x.size() + it.args.size() + it.st.size() + 96;
-  if (it.kind == tx::ItemKind::Result && !it.handle.empty()) est += it.bytes;
+  // The bulk file's bytes only where this request may show them: not behind a head of the text, and not an outside result of a
+  // closed turn (its stub). Every such result counted whole for as long as it was in RAM: the wires reserve the body by this sum.
+  const bool stub = it.cls == tx::ResultClass::Outside && it.turn != in.turn->turn;
+  if (it.kind == tx::ItemKind::Result && !it.handle.empty() && it.x.empty() && !stub) est += it.bytes;
   return est;
 }
 

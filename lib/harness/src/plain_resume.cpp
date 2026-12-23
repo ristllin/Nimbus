@@ -68,6 +68,7 @@ class BootResume {
   tx::HeadState& head_;
   TurnCtx ctx_;
   tx::Item item_;          // the item being stored, and one read back
+  bool unread_ = false;    // a long text's bulk file did not read back (wholeText)
   TurnInput in_;           // the resumed turn's
   uint8_t made_ = 0;       // resumes and boot sends already made for the newest turn
   bool roomy_ = true;      // the arena has room for the boot's own items
@@ -98,7 +99,9 @@ class BootResume {
   // itself unless it is the stub an older engine left (the stub's opening as tx::stubText writes
   // it for that q). The head a long reply keeps inline is never sent as the reply.
   bool wholeAnswer(const intents::OpenTurn& open) {
-    if (!readAt(open.answerQ)) return false;
+    unread_ = false;
+    (void)besideCalls(open.turn, true);
+    if (unread_ || !readAt(open.answerQ)) return false;   // no part of the reply goes out as if it were all
     // Lane E2-INT630 (I5): a blank answer with no words beside its calls is none to send: a person gets the notice that the reply was
     // lost, a turn no person started is closed.
     if (item_.handle.empty() && blankText(item_.x)) return !blankText(besideCalls(open.turn));
@@ -233,12 +236,14 @@ class BootResume {
   // The whole text of the a item in item_ (a long one's is in the bulk file: RB-H81).
   bool wholeText(std::string& text) {
     text = item_.x;
-    return item_.handle.empty() || d_.log->readBulk(item_.handle, 0, tx::kBulkMaxBytes, text).ok();
+    const bool ok = item_.handle.empty() || d_.log->readBulk(item_.handle, 0, tx::kBulkMaxBytes, text).ok();
+    unread_ = unread_ || !ok;
+    return ok;
   }
   // What the turn was sending when its final answer is blank: the words written beside its calls, in their order (the engine's
   // keepInterim). Lane E2-MCT1: one answer's text lies in several items when connector calls the provider ran stand in it; they
   // are joined as they were said.
-  // `last`: that round's alone.
+  // `last`: that round's alone (unread_: a part of it did not read back).
   std::string besideCalls(uint32_t turn, bool last = false) {
     std::string all, text;
     int round = -1;
@@ -249,7 +254,7 @@ class BootResume {
       if (e.kind != tx::ItemKind::Assistant || !d_.arena->get(i, item_).ok()) continue;
       const bool next = round != item_.rd;
       round = item_.rd;
-      if (next && last) all.clear();
+      if (next && last) all.clear(), unread_ = false;
       if (!wholeText(text) || (!last && blankText(text))) continue;
       if (next && !all.empty()) all += "\n\n";
       all += text;

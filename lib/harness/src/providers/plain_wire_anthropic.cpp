@@ -727,7 +727,11 @@ void stepOf(const std::string& body, Answer& a, ParsedStep& step) {
     else if (b.type == "tool_use") callOf(body, b, step);
     else if (b.type == "thinking" || b.type == "redacted_thinking") thinkingOf(body, b, r, step);
     else r.replayed = false;   // a block the round does not store, or stores in another form (a connector's)
-    if (b.type == "mcp_tool_use") ranOf(body, b, step);
+    if (b.type == "mcp_tool_use") {
+      // Stored ahead of the device's calls: thinking that came after one of those would stand behind it (Replay above).
+      while (!step.meta.empty() && step.meta.back().beforeCall) step.meta.pop_back();
+      ranOf(body, b, step);
+    }
     if (b.type == "mcp_tool_result") ranResult(b, step);
   }
   // Lane E2-MCT1: beside a device call, or in a paused answer, a connector call waits for its own blocks to come back. Our

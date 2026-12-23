@@ -287,9 +287,10 @@ void test_the_connector_calls_of_an_answer_keep_their_results_and_their_place() 
   TEST_ASSERT_TRUE(parse(head + said + call("mcp_1", R"("status":"completed","error":null,"output":"3 issues")") +
                              call("mcp_2", R"("status":"failed","error":{"type":"http_error","code":502},"output":null)") +
                              call("mcp_3", R"("status":"failed","error":"refused","output":null)") +
-                             call("mcp_4", R"("status":"incomplete","error":null,"output":null)") + rs + msg, s).ok());
+                             call("mcp_4", R"("status":"incomplete","error":null,"output":null)") + rs +
+                             call("mcp_5", R"("status":"completed","error":null,"output":null)") + msg, s).ok());
   TEST_ASSERT_EQUAL_STRING("Looking. Done.", s.text.c_str());
-  TEST_ASSERT_EQUAL(4, (int)s.ran.size());
+  TEST_ASSERT_EQUAL(5, (int)s.ran.size());
   TEST_ASSERT_EQUAL(0, (int)s.calls.size());
   TEST_ASSERT_EQUAL_STRING("github__search", s.ran[0].name.c_str());
   TEST_ASSERT_EQUAL_STRING(R"({"q":1})", s.ran[0].argsJson.c_str());
@@ -302,8 +303,11 @@ void test_the_connector_calls_of_an_answer_keep_their_results_and_their_place() 
   TEST_ASSERT_TRUE(!s.ran[2].ok && s.ran[2].answered);
   TEST_ASSERT_FALSE(s.ran[3].answered);
   TEST_ASSERT_FALSE(s.ran[3].notRun);
+  TEST_ASSERT_TRUE_MESSAGE(s.ran[4].answered && s.ran[4].ok && s.ran[4].result.empty(), "done, with nothing to say");
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)s.meta.size(), "a reasoning item ahead of a connector call is not kept");
+  TEST_ASSERT_TRUE(parse(head + call("mcp_1", R"("error":null,"output":"3 issues")") + rs + msg, s).ok());
   TEST_ASSERT_EQUAL(1, (int)s.meta.size());
-  TEST_ASSERT_EQUAL(4, (int)s.meta[0].ranBefore);
+  TEST_ASSERT_EQUAL(1, (int)s.meta[0].ranBefore);
 }
 
 int main(int, char**) {

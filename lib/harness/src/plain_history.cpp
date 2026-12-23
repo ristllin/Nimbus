@@ -800,6 +800,7 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
   size_t total = 0;
   tx::TextPage pg{offset, limit};
   if (st.ok()) {
+    if (it.kind != tx::ItemKind::Result) it.cp.clear();   // E2-MCT1: a call and its arguments are read by any model
     if (connectorHeld(it.cp, turn)) return fail(heldLine(it.cp));   // E2-C2 (ruling 158 A1): this head may not get it
     showClosedSummary(it, cleared, pg);
   }

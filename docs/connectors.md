@@ -412,9 +412,10 @@ What the assistant writes about these answers stays in the conversation, and
 any model it runs on later reads it, whatever the switch says.
 
 **Connectors that Anthropic or OpenAI runs itself.** Each call, its arguments
-and its result are written to the SD card as part of the conversation, and only
-the provider that ran the call is ever sent the result again: another
-provider's model reads that the call was made, not what came back.
+and its result are written to the SD card as part of the conversation. Any
+model the assistant later runs on reads the call and its arguments, as it reads
+what the assistant wrote. Only the provider that ran the call is ever sent the
+result again.
 
 **Checking an account.** Each account shows "not checked" until you press
 **Check** beside it, and "checking" while the device has that check queued or

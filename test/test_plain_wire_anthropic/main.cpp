@@ -2609,6 +2609,44 @@ void test_a_connector_call_without_a_result_says_whether_it_ran() {
   TEST_ASSERT_TRUE(s.outside && s.ran[0].answered && !s.ran[0].notRun && s.ran[1].notRun);
 }
 
+// Signed thinking behind a device call goes back only when no connector call follows it: those are stored ahead of the device's.
+void test_thinking_a_connector_call_would_come_to_stand_in_front_of_is_left_out() {
+  const auto thinking = [](const std::string& sig) { return R"({"type":"thinking","thinking":"Hm.","signature":")" + sig + R"("})"; };
+  const std::string start = thinking("AAAA") + "," + kDevice + "," + thinking("BBBB");
+  const plain::ParsedStep with = ranStep(start + "," + kUseA, "tool_use"), without = ranStep(start, "tool_use");
+  TEST_ASSERT_EQUAL(1, (int)with.meta.size());
+  TEST_ASSERT_TRUE(with.meta[0].bytes.find("AAAA") != std::string::npos);
+  TEST_ASSERT_EQUAL(2, (int)without.meta.size());
+}
+
+// The body is reserved by what the request shows, not by the bulk files of results that go out as a stub or as a head: each
+// such answer took its whole size in every later request, until the device refused the block.
+void test_the_reserved_body_does_not_grow_with_results_shown_as_stubs() {
+  Rig rig;
+  txb::Convo c;
+  for (int i = 0; i < 12; ++i) {
+    c.openTurn();
+    c.owner("ask " + std::to_string(i));
+    const std::string id = c.call("web_search", R"({"q":"x"})");
+    c.outside(id, "web_search", R"({"q":"x"})", txb::payload("PAGE", 50000));
+    c.nextRound();
+    c.say("found it");
+    c.close();
+  }
+  c.openTurn();
+  c.owner("ask 12: read a long one");
+  const std::string id = c.call("web_search", R"({"q":"y"})");
+  c.outside(id, "web_search", R"({"q":"y"})", txb::payload("LAST", 50000));
+  c.nextRound();
+  Out open, head;
+  RENDER_OK(rig, c, open);
+  TEST_ASSERT_TRUE_MESSAGE(open.body.size() > 50000, "the open turn's stands whole");
+  TEST_ASSERT_TRUE_MESSAGE(open.req.body.capacity() < open.body.size() + 40000, std::to_string(open.req.body.capacity()).c_str());
+  c.items.back().x = "LAST and its head";
+  RENDER_OK(rig, c, head);
+  TEST_ASSERT_TRUE_MESSAGE(head.req.body.capacity() < head.body.size() + 40000, std::to_string(head.req.body.capacity()).c_str());
+}
+
 }  // namespace
 
 #include "parse_tests.h"
@@ -2648,6 +2686,8 @@ int main(int, char**) {
   RUN_TEST(test_the_owners_tool_servers_ride_the_owners_request_and_no_one_elses);
   RUN_TEST(test_the_connector_calls_of_an_answer_keep_their_results_and_their_place);
   RUN_TEST(test_a_connector_call_without_a_result_says_whether_it_ran);
+  RUN_TEST(test_thinking_a_connector_call_would_come_to_stand_in_front_of_is_left_out);
+  RUN_TEST(test_the_reserved_body_does_not_grow_with_results_shown_as_stubs);
   RUN_TEST(test_a_tool_server_result_in_the_answer_marks_the_step_outside);
   parse_tests::run();
   return UNITY_END();

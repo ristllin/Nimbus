@@ -243,8 +243,9 @@ struct SearchDeps {
   OldRows* old = nullptr;          // null: the transcript only (a /clear generation, the daemon)
   // The rails' item rule (plain::itemOutside): a stored item that was outside content when stored.
   // Null: results of class Outside only. A hit from such an item, from a summary that holds a data
-  // frame, from an assistant text of a turn that holds one, or from an earlier engine's assistant or
-  // photo row (its class is not known: fail closed) is outside.
+  // frame, from an assistant text of a turn that holds one (not counting the result of a connector call the
+  // provider ran: lane E2-MCT1), or from an earlier engine's assistant or photo row (its class is not known:
+  // fail closed) is outside.
   std::function<bool(const Item& it)> itemOutside;
   // Lane E2-C2 round 3 (ruling 158 A1 as amended): a stored item this call may not search at all (a connector's
   // answer the turn's head may not get). It is never matched, ranked or counted; the outcome only says the range
@@ -366,8 +367,8 @@ Status findPhoto(TxFiles& files, const std::string& chatKey, const std::string& 
                  PhotoScan& scan);
 
 // Whether turn `turn` of this conversation holds an item `outside` says was outside content (its
-// assistant texts are then outside too): read back from the newest line to that turn. Io when a read
-// was refused.
+// assistant texts are then outside too; the result of a connector call the provider ran does not count):
+// read back from the newest line to that turn. Io when a read was refused.
 Status turnHoldsOutside(TxFiles& files, const std::string& chatKey, uint32_t turn,
                         const std::function<bool(const Item& it)>& outside, bool& holds);
 

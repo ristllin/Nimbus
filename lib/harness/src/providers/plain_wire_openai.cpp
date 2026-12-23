@@ -621,7 +621,7 @@ R7_NOINLINE void ranOf(Item& it, ParsedStep& step) {
   c.id = it.id;
   c.name = ranName(it.label, it.name);
   c.argsJson = it.argsString && runnableArgs(it.args) ? it.args : std::string("{}");
-  c.answered = it.answered;
+  c.answered = it.answered || it.status == "completed";   // one with nothing to say has a null output
   c.ok = it.error.empty() && it.status != "failed";
   c.result.swap(it.output.empty() ? it.error : it.output);
   c.textBefore = step.text.size();

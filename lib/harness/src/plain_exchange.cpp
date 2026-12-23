@@ -190,7 +190,12 @@ class Exchange {
     base_.head = &head_;
     refused_ = deps_.refused ? deps_.refused : &ownRefused_;
     slug_ = headSlugOf(*in->turn, *in->head);
-    return routeOf(*in->turn);
+    const Status st = routeOf(*in->turn);
+    if (st.ok() && req_.afterCut) {   // as the cut retry, with no cut answer in hand
+      cutRetried_ = true;
+      cutEffort_ = providers::tableCap(tableHost_, model_, kind()).retryEffort;
+    }
+    return st;
   }
 
   // The route (plain/route.h): the upstream and bare model of a routed head, the cap table's host,
@@ -232,6 +237,9 @@ class Exchange {
     return st;
   }
 
+  // The cap table's figure for the next request; the one after a cut answer (afterCut) has the first one's where no more fits.
+  uint32_t tokensNow() const { return cutRetried_ && (haveCut_ || cap_.retryTokens) ? cap_.retryTokens : cap_.maxTokens; }
+
   // The cap the next request carries: main's load-aware cap for this body inside the time
   // left (rendered once at the table's cap to measure the body), the retry cap after a cut,
   // or the router's clamp.
@@ -248,10 +256,10 @@ class Exchange {
     cap_ = providers::outputCapFor(tableHost_, model_, kind(), minU(window_, remaining()), load);
     if (req_.capCeiling) ceilCaps(load);
     // the cut retry takes the retry cap of this request's own fit (the time left now)
-    uint32_t tokens = cutRetried_ ? cap_.retryTokens : cap_.maxTokens;
+    uint32_t tokens = tokensNow();
     if (routerCap_ && (!tokens || routerCap_ < tokens)) tokens = routerCap_;
     // a retry that would send what the cut request sent is not taken: it would be cut again
-    noRoom_ = cutRetried_ && tokens <= cutSentTokens_ && head_.effort == cutSentEffort_;
+    noRoom_ = haveCut_ && cutRetried_ && tokens <= cutSentTokens_ && head_.effort == cutSentEffort_;
     if (tokens != asked_) st = renderAt(tokens);
     http_.cappedResend = routerCap_ != 0 && tokens == routerCap_;
     return st;
@@ -502,17 +510,6 @@ class Exchange {
     refusalAnswer_ = true;
   }
 
-  // Lane E2-MCT1: the answer asked for again takes the place of the cut one, but the connector calls the provider ran inside
-  // that one did run: they stay, ahead of its own (storing them marks the turn outside). Its thinking was made without them
-  // in front: left out.
-  __attribute__((noinline)) void keepRan(ParsedStep& step) {
-    if (cutStep_.ran.empty()) return;
-    for (RanCall& c : cutStep_.ran) c.textBefore = 0;
-    for (RanCall& c : step.ran) cutStep_.ran.push_back(std::move(c));
-    step.ran.swap(cutStep_.ran);
-    step.meta.clear();
-  }
-
   void read(const HttpResponse& resp) {
     ParsedStep step;
     const Status ps = req_.wire->parse(resp, step);
@@ -525,7 +522,6 @@ class Exchange {
     noteAnswered(step.usage);
     lostWroteNothing(step.usage.cacheWriteTokens);
     usage_ += step.usage;
-    if (haveCut_) keepRan(step);
     const bool cut = step.stop == StopReason::MaxTokens, full = step.stop == StopReason::Context;
     if (cut || full || step.stop == StopReason::Refusal)
       for (ToolCall& c : step.calls) c.complete = false;   // cut, cut short or refused arguments never run
@@ -544,6 +540,8 @@ class Exchange {
   // Whether the exchange sends again (after any wait), by the class of the last answer.
   bool again() {
     if (req_.once) return false;   // E2-PARK1: the re-check is one request
+    // Lane E2-MCT1: the connector calls the provider ran in the cut answer did run; the same request would not show them.
+    if (haveCut_ && !cutStep_.ran.empty()) return false;
     // E2-M1: never another head; the same one once at most, and never after a hung read (G34 first: round 2 finding B).
     if (localMemory_) return verdict_.err != ExchangeErr::Timeout && retryAfterMemory();
     switch (verdict_.err) {

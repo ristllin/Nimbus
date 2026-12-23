@@ -219,6 +219,8 @@ struct Turn {
   uint32_t startMs = 0;
   uint16_t rounds = 0;                 // answered requests
   uint16_t toolRounds = 0;             // rounds whose calls ran (the round guard counts these)
+  uint16_t cutRound = 0;               // E2-MCT1: `rounds` when a cut answer was gone on from (goOn), once a turn; 0: none
+  size_t ranShown = 0;                 // E2-MCT1: the bytes of provider-run connector results this turn's requests show
   std::vector<uint64_t> roundStart;    // the first q of each answered round (ladder rung 2)
   bool lastRound = false;              // a guard tripped: this request goes with tool choice none
   bool photoRefusalResent = false;     // the round was re-sent once without photos a provider refused
@@ -379,6 +381,37 @@ class TurnRun {
   // Lane E2-MCT1: a connector call the provider had not run when its answer ended: one more round, as after a device call.
   static bool waits(const ParsedStep& step) {
     return std::any_of(step.ran.begin(), step.ran.end(), [](const RanCall& c) { return c.notRun; });
+  }
+  // Lane E2-MCT1: a cut answer whose connector calls the provider ran is never asked again without them (exchange.h) and never
+  // handed to another head without them (failOver). It is stored as a round and the same head goes on from what came back, with
+  // the cut retry's larger limit: once a turn, and not on a guard's last round. The next cut answer goes out as it stands.
+  bool goesOn() const {
+    return t_.ex.err == ExchangeErr::Cut && !t_.ex.step.ran.empty() && !t_.cutRound && !t_.lastRound;
+  }
+  bool afterCut() const { return t_.cutRound && t_.cutRound == t_.rounds; }   // that round has no answer yet
+  // `again`: the round boundary allows the request.
+  __attribute__((noinline)) Status goOn(bool& again) {
+    ParsedStep& step = t_.ex.step;
+    t_.cutRound = ++t_.rounds;
+    std::vector<MetaPart>& m = step.meta;   // thinking the cut left unfinished, or with half a text behind it
+    while (!m.empty() && m.back().ranBefore == step.ran.size() && m.back().beforeCall == step.calls.size()) m.pop_back();
+    if (!step.text.empty()) keepInterim(step.text);
+    Status st = storeAnswer(step, false);
+    if (st.ok()) st = answerCut();
+    ++t_.toolRounds;
+    t_.progress.endRound();
+    if (!st.ok() || t_.storeFailed) return st;
+    again = (st = boundary()).ok();
+    return st;
+  }
+  // The device calls of a cut answer never run.
+  Status answerCut() {
+    Status st = Status::success();
+    for (size_t i = 0; st.ok() && i < t_.ex.step.calls.size(); ++i) {
+      t_.curCallQ = callQOf(i);
+      st = answerUnrun(t_.ex.step.calls[i], texts::tool_results::kNotRunCut);
+    }
+    return st;
   }
   // Text the model already wrote in this turn beside its calls: when the last round answers with
   // nothing, it is the reply, never lost behind a provider line (RB-W1b's report, lane RB-H81).
@@ -1477,6 +1510,7 @@ class TurnRun {
     req.bodyCap = t_.bodyCap;
     req.climb = [this](const ClimbAsk& ask) { return climb(ask); };
     req.last = &c_.lastRequest[t_.switches != 0];
+    req.afterCut = afterCut();
     if (r.photo) {   // a photo's file id the provider no longer holds: forgotten, sent once more without it
       req.refusedRef = [this](int st, const std::string&) { return lostIds(st); };
       req.fileIds = &t_.plan.fileIds;
@@ -1497,7 +1531,7 @@ class TurnRun {
     }
     if (t_.ex.err == ExchangeErr::Cut) {   // E2-Z45 item 5: a cut answer is an answered request
       commitPhotos();
-      return cut();
+      return cut(again);
     }
     if (t_.ex.err != ExchangeErr::None) return failed(t_.ex.err, Status::success());
     ++t_.rounds;
@@ -1649,6 +1683,7 @@ class TurnRun {
     const ExchangeResult& ex = t_.ex;
     if (!d_.failover || ex.err == ExchangeErr::None || t_.switches >= kMaxFailovers) return false;
     if (!ex.failOver && !switchesHost(ex.err, ex.httpStatus, ex.providerBody)) return false;
+    if (ex.err == ExchangeErr::Cut && (afterCut() || !ex.step.ran.empty())) return false;   // E2-MCT1: goesOn, cut
     FailoverAsk ask;
     ask.provider = slotNow();
     ask.model = t_.ctx.model;
@@ -2137,7 +2172,9 @@ class TurnRun {
       return st;
     }
     t_.cause = std::string("provider:") + exchangeErrSlug(err);   // a held reply goes out: settle()
-    if (t_.ex.errorLine.empty()) {
+    if (afterCut() && !t_.held) {
+      cutReply(t_.interim);
+    } else if (t_.ex.errorLine.empty()) {
       failLine(err);
     } else {
       std::string kept;
@@ -2161,6 +2198,7 @@ class TurnRun {
     if (t_.ex.err == ExchangeErr::None) t_.ex.err = ExchangeErr::Transport;   // the exchange's own state refused: no answer
     if (replyOf()) {   // round 3 (finding A): only a reply that will really go out (replyOf, as settle reads it)
       t_.cause = kCauseReply;
+      if (afterCut() && !t_.held) cutReply(t_.interim);
       return Status::success();
     }
     t_.cause = "memory";
@@ -2246,27 +2284,29 @@ class TurnRun {
     t_.checkBelow = c_.nextQ;
   }
 
-  // A cut answer: its text is delivered with the cut line; its calls are never run.
-  Status cut() {
+  // A cut answer: its text is delivered with the cut line; its calls are never run. Unless it is gone on from.
+  Status cut(bool& again) {
+    if (goesOn()) return goOn(again);
     ++t_.rounds;
     t_.answer.swap(t_.ex.step.text);   // in hand before anything is stored, never copied
+    cutReply(t_.answer);
+    const Status st = storeAnswer(t_.ex.step, true, t_.answer);
+    return st.ok() ? answerCut() : st;
+  }
+
+  // A cut answer's words are the reply: the cut line behind them (his "continue" goes on from there), and the seams.
+  void cutReply(const std::string& words) {
     t_.cause = "cut";
-    setStatus(t_.ex.status, t_.ex.errorLine, &t_.ex.errorLineStored);
+    const std::string stored = exchangeLineStored(ExchangeErr::Cut, std::string(), 0);
+    setStatus(StatusLine::CutAnswer, exchangeLine(ExchangeErr::Cut, std::string(), 0), &stored);
     checkLater(true);
-    if (d_.hooks) {   // the holding seam sees a cut answer too; it cannot hold one
-      DeliverCtx dc;
-      dc.turn = &t_.ctx;
-      dc.text = &t_.answer;
-      dc.held = t_.held;
-      dc.cut = true;
-      takeStatus(d_.hooks->runBeforeDeliver(dc));
-    }
-    Status st = storeAnswer(t_.ex.step, true, t_.answer);
-    for (size_t i = 0; st.ok() && i < t_.ex.step.calls.size(); ++i) {
-      t_.curCallQ = callQOf(i);
-      st = answerUnrun(t_.ex.step.calls[i], texts::tool_results::kNotRunCut);
-    }
-    return st;
+    if (!d_.hooks) return;   // the holding seam sees a cut answer too; it cannot hold one
+    DeliverCtx dc;
+    dc.turn = &t_.ctx;
+    dc.text = &words;
+    dc.held = t_.held;
+    dc.cut = true;
+    takeStatus(d_.hooks->runBeforeDeliver(dc));
   }
 
   // The overflow ladder (tx::nextRung), one rung per call; false when no rung is left. Rung 1
@@ -2701,12 +2741,13 @@ class TurnRun {
   }
 
   // The reply in hand: the answer, else the held reply, else the text the model wrote beside its
-  // calls when the last round said nothing (RB-H81). Spaces and line breaks alone are nothing said (lane E2-EVP2: such an answer
-  // was sent as the reply, the person got nothing, and the words beside the calls were lost); its item is stored as it came.
+  // calls when the last round said nothing (RB-H81) or the round after a cut answer failed (E2-MCT1). Spaces and line breaks
+  // alone are nothing said (lane E2-EVP2: such an answer was sent as the reply, the person got nothing, and the words beside
+  // the calls were lost); its item is stored as it came.
   const std::string* replyOf() const {
     if (!blankText(t_.answer)) return &t_.answer;
     if (t_.held && !blankText(t_.heldText)) return &t_.heldText;
-    return t_.answered && !blankText(t_.interim) ? &t_.interim : nullptr;
+    return (t_.answered || afterCut()) && !blankText(t_.interim) ? &t_.interim : nullptr;
   }
 
   // k, a and c items in the order the model gave them, before any call runs.
@@ -2725,7 +2766,7 @@ class TurnRun {
       c.n = step.calls[i].name;
       if (!(st = tierArgs(c.n, step.calls[i].argsJson, c.args, c.st)).ok()) break;
       t_.longArgs |= !c.st.empty();
-      c.eff = viewOf(step.calls[i]).cls.effect == orch::EffectClass::Effect;
+      c.eff = !marksRanCall(c.n) && viewOf(step.calls[i]).cls.effect == orch::EffectClass::Effect;
       c.rd = a_round();
       st = put(c);
       t_.callQ.push_back(c.q);
@@ -2763,7 +2804,7 @@ class TurnRun {
       tx::Item& c = blank(tx::ItemKind::Call);
       c.id = ran.id;
       c.n = ran.name;
-      if (!ran.notRun) c.cp = from;
+      c.cp = from;   // one that did not run too: its name calls nothing here (marksRanCall)
       if (!(st = tierArgs(c.n, ran.argsJson, c.args, c.st)).ok()) break;
       t_.longArgs |= !c.st.empty();
       c.rd = a_round();
@@ -2780,6 +2821,7 @@ class TurnRun {
     if (!ran.answered) return capture(r, ran.notRun ? texts::tool_results::kRanNotRun
                                                     : texts::tool_results::kRanUnanswered, &ran);
     t_.sawOutside = t_.ctx.tainted = true;   // a cut answer's too: the turn's end says it
+    t_.progress.noteCall(ran.name, ran.argsJson, false, !ran.ok, ran.result);   // work done, as a call of the device's
     r.cls = tx::ResultClass::Outside;
     r.cp = from;
     return capture(r, agent::fenceOutsideContent(ran.result), &ran, nullptr, &ran.result);
@@ -2787,12 +2829,18 @@ class TurnRun {
   // A result of such a call over what its open turn shows whole: the item holds the head of the words and names view, as a
   // long assistant text does; the whole is in the bulk file. With no bulk file everything stands on the item's line, where any
   // byte may take six: this many always fit it, and the head says that the rest is not kept.
-  static constexpr size_t kRanShownMax = 9000;
+  // One answer can hold many results: once a turn's requests show a quarter of the body cap of them, the next are short heads
+  // (else the turn ends as too large, or the summary comes early). Settled when stored: no later request changes.
+  static constexpr size_t kRanShownMax = 9000, kRanShownLeast = 1500;
   void ranHead(const std::string& words, tx::Item& r) {
     const bool kept = !r.handle.empty();
-    if (words.size() <= (kept ? t_.bulkWholeCap : kRanShownMax)) return;
+    const size_t whole = kept ? t_.bulkWholeCap : kRanShownMax, room = t_.bodyCap / 4;
+    const auto fits = [&](size_t n) { return n <= kRanShownLeast || t_.ranShown + n <= room; };
+    const size_t shown = words.size() <= whole && fits(words.size()) ? words.size() : fits(kRanShownMax) ? kRanShownMax : kRanShownLeast;
+    t_.ranShown += shown;
     std::string head;
-    if (tx::longTextHead(words, kRanShownMax, kept ? tx::viewPointer(r.q, bound()) : std::string(), head, kept).ok())
+    if (shown < words.size() &&
+        tx::longTextHead(words, shown, kept ? tx::viewPointer(r.q, bound()) : std::string(), head, kept).ok())
       r.x = agent::fenceOutsideContent(head);
   }
   uint8_t a_round() const { return (uint8_t)std::min<uint16_t>(t_.rounds, 255); }

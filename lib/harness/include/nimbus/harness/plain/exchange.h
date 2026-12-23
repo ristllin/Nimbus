@@ -54,7 +54,9 @@ struct Platform;
 //        a cut answer (StopReason::MaxTokens): one retry at the retry cap (more room, and a
 //          lower effort where the table says so) when the window allows one, else or when
 //          the retry is cut too: the text is kept, every call of the cut answer is marked
-//          incomplete (never dispatched), err Cut and the CutAnswer status line;
+//          incomplete (never dispatched), err Cut and the CutAnswer status line; one whose connector
+//          calls the provider ran (ParsedStep::ran) is not asked again here: the same request would
+//          not show them (lane E2-MCT1; the engine asks on, `afterCut`);
 //        anything else: one plain line.
 //      A routed head follows the router refusal contract (router_refusals.h): the clamp
 //      resends once with the output cap the router names, a short retry_after waits and
@@ -189,6 +191,7 @@ struct ExchangeRequest {
   bool summary = false;        // E2-REP5: the summarizer's request: its cap table and time fit are RoundKind::Fold's
   bool once = false;           // E2-PARK1: one request, never sent again (the park's re-check)
   LastRequest* last = nullptr;   // E2-UNA1: this conversation's; null: a lost request counts by its size alone
+  bool afterCut = false;       // E2-MCT1: the request that goes on after a cut answer: the cut retry's cap and effort
 };
 
 struct ExchangeResult {
