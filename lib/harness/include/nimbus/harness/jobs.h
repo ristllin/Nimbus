@@ -627,7 +627,8 @@ class JobEngine {
   // L19-35: the job reached a terminal state: keep it in the journal's finished ring
   // (with the file its result was saved to), then mark its record seen.
   void finishJob(const nimbus::orch::JobRecord& rec, const std::string& artifact,
-                 nimbus::orch::JobState final);
+                 nimbus::orch::JobState final,
+                 const std::vector<std::string>& saved = {});
   // SPAWN-JOURNAL-DURABILITY: the ack for a job whose record did not store.
   void deliverNotDurableAck(const PendingSpawn& p, const std::string& chatId, const std::string& suffix);
   std::string spawnProvider(const PendingSpawn& p) const;

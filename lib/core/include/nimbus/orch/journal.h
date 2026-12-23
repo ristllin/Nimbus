@@ -85,9 +85,12 @@ struct FinishedJob {
   // Engine 2 (lane E2-P-SUB2): its result waits for its report turn. Set at the finish, cleared once
   // the report turn ran; one still set at a boot is read back and reported then.
   bool     unreported = false;
+  // Lane E2-SML4: the other files saved for it, one path a line, while it is unreported: its report turn after a restart names
+  // them and may send them. The last ones are left out where the stored record would grow past its buffer.
+  std::string files;
 };
 
-// Same contract as serializeRecord: nothing usable is written when it would not fit.
+// Same contract as serializeRecord: nothing usable is written when it would not fit (without its files).
 size_t serializeFinished(const FinishedJob& f, char* buf, size_t sz);
 bool   deserializeFinished(const char* buf, FinishedJob& out);
 

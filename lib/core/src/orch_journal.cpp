@@ -71,7 +71,13 @@ size_t serializeFinished(const FinishedJob& f, char* buf, size_t sz) {
   d["cid"] = f.chatId;
   if (f.failed) d["fail"] = true;
   if (f.unreported) d["unrep"] = true;
-  const size_t need = measureJson(d);
+  size_t need = 0;
+  for (std::string files = f.files;; files.resize(files.rfind('\n') == std::string::npos ? 0 : files.rfind('\n'))) {
+    if (files.empty()) d.remove("fs");
+    else d["fs"] = files;
+    need = measureJson(d);
+    if (need < sz || files.empty()) break;
+  }
   if (need + 1 > sz) {
     if (sz) buf[0] = 0;
     return need;
@@ -83,7 +89,7 @@ size_t serializeFinished(const FinishedJob& f, char* buf, size_t sz) {
 bool deserializeFinished(const char* buf, FinishedJob& f) {
   JsonDocument d;
   if (deserializeJson(d, buf)) return false;
-  std::memset(&f, 0, sizeof(f));
+  f = FinishedJob{};
   std::strncpy(f.tag,        d["tag"] | "", sizeof(f.tag) - 1);
   std::strncpy(f.name,       d["nm"]  | "", sizeof(f.name) - 1);
   std::strncpy(f.prj,        d["prj"] | "", sizeof(f.prj) - 1);
@@ -94,6 +100,7 @@ bool deserializeFinished(const char* buf, FinishedJob& f) {
   f.seq = d["q"] | 0u;
   f.failed = d["fail"] | false;
   f.unreported = d["unrep"] | false;
+  f.files = d["fs"] | "";
   return f.tag[0] != 0;
 }
 
@@ -230,6 +237,7 @@ bool Journal::markReported(const char* tag) {
   if (i < 0) return false;
   if (!fin_[i].job.unreported) return true;
   fin_[i].job.unreported = false;
+  fin_[i].job.files.clear();
   return saveFinished(i);
 }
 

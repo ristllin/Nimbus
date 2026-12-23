@@ -1292,6 +1292,36 @@ static void test_the_files_of_waiting_results_are_known() {
   TEST_ASSERT_TRUE(here.empty());
 }
 
+// Lane E2-SML4 (list item 61): the files a helper made are named after a restart, and the report turn may send them, whether the
+// result still waited when the device stopped or its report turn was cut. Red before: only the saved report was named.
+static void test_the_files_of_a_result_outlive_a_restart() {
+  const std::vector<std::string> files = {"agents/job0000-sum.md", "agents/trip plan.pdf", "agents/map.png"};
+  for (const bool inTurn : {false, true}) {
+    Kept kept;
+    kept.adapter.pollScript = {agent::JobState::Done};
+    kept.adapter.doneReply = "The plan is in the PDF.";
+    kept.adapter.doneFiles = {{"file_1", "trip plan.pdf"}, {"file_2", "map.png"}};
+    if (inTurn) {
+      reportTurnCut(kept, true, inRequest);
+    } else {
+      Device before(kept);
+      TEST_ASSERT_TRUE(before.boot().ok());
+      TEST_ASSERT_TRUE(before.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+      before.busyReports = true;
+      before.pumps(3, 5000);
+    }
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    after.model.push(sp::say("Here is the plan."));
+    after.pumps(6, 5000);
+    TEST_ASSERT_EQUAL(1, after.reportTurns);
+    for (const std::string& f : files) {
+      TEST_ASSERT_TRUE_MESSAGE(has(after.model.last().body, " saved whole as " + f), f.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(std::find(after.artifacts.begin(), after.artifacts.end(), f) != after.artifacts.end(), f.c_str());
+    }
+  }
+}
+
 // S2: a person wrote between the cut and the second try, and got the result as an answer. The second try is told so, and only it.
 static void test_a_second_try_is_told_that_it_is_one() {
   static const char kLine[] = "The first try of this report was cut short. If an answer after it told the person this already, say only what is new.";
@@ -2705,6 +2735,7 @@ int main(int, char**) {
   RUN_TEST(test_each_result_of_a_joined_note_has_its_own_second_try);
   RUN_TEST(test_a_result_behind_the_first_of_a_told_note_is_told);
   RUN_TEST(test_the_files_of_waiting_results_are_known);
+  RUN_TEST(test_the_files_of_a_result_outlive_a_restart);
   RUN_TEST(test_a_second_try_is_told_that_it_is_one);
   RUN_TEST(test_a_blank_answer_cut_before_its_end_lets_the_chat_start);
   RUN_TEST(test_an_answer_a_channel_refuses_stays_for_a_later_boot);
