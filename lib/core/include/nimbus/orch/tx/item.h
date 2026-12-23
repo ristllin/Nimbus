@@ -172,6 +172,7 @@ struct TurnEndFacts {
 // The decoded item. Common fields first, then the fields each kind uses; a field a
 // kind does not use stays at its default and is not written.
 struct Item {
+  Item();   // out of line: its 20 fields are set in one place of the image, not at every use
   uint64_t q = 0;                  // per-chat sequence number: the only order
   ItemKind kind = ItemKind::User;
   uint32_t turn = 0;

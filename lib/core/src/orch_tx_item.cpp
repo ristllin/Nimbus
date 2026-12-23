@@ -902,6 +902,8 @@ Status frame(const char* data, size_t& len, const char* where) {
 
 }  // namespace
 
+Item::Item() = default;
+
 Status decodeLine(const char* data, size_t len, Item& out) {
   clearItem(out);
   Status st = frame(data, len, "tx::decodeLine");
