@@ -719,62 +719,6 @@ static void test_e2z27_the_conversation_numbers_are_read_after_the_carry() {
   TEST_ASSERT_EQUAL(1, inBegin);
 }
 
-// Lane E2-SML3 (U9, U10): which chats a /clear made without the card reaches, and what the host is asked. The whole life of
-// such chats, step by step: test_card1_sequences.
-namespace {
-struct ClearCase {
-  const char* what;
-  std::vector<std::string> card, flash;   // files, below /mem/tx/
-  uint32_t cardAt, flashAt;
-  bool earlier;                // the card holds an earlier engine's rows of the chat
-  bool cleared;                // the /clear row is asked for
-  uint32_t now;                // the chat's number on the card afterwards
-};
-void put(tx::CardTxFiles& f, const std::vector<std::string>& files, uint32_t at) {
-  for (const std::string& name : files) TEST_ASSERT_TRUE(f.writeWhole("/mem/tx/" + name, "x " + name));
-  if (at) TEST_ASSERT_TRUE(agent::plain::storeGeneration(f, "web", at));
-}
-uint32_t numberOf(tx::CardTxFiles& f) {
-  uint32_t n = 99;
-  TEST_ASSERT_TRUE(agent::plain::readGeneration(f, "web", n) != agent::plain::GenRead::Unknown);
-  return n;
-}
-void clearCarried(const ClearCase& k, bool refused) {   // `refused`: the history does not take the row
-  FakeCard cc, fc;
-  tx::CardTxFiles card(cc), flash(fc);
-  put(card, k.card, k.cardAt);
-  put(flash, k.flash, k.flashAt);
-  std::vector<std::string> asked, folders;
-  agent::plain::CarryAsk ask;
-  ask.importDue = [&k](const std::string&) { return k.earlier; };
-  ask.earlierRows = ask.importDue;
-  ask.cleared = [&asked, refused](const std::string& chat) { return asked.push_back(chat), !refused; };
-  for (const std::string& f : k.flash) folders.push_back(f.substr(0, f.find('/')));
-  const agent::plain::CarryReport r = agent::plain::carryConversations(flash, card, folders, ask);
-  TEST_ASSERT_EQUAL_MESSAGE(k.cleared ? 1 : 0, asked.size(), k.what);
-  const bool stays = refused && k.cleared;   // nothing moves then: the next boot tries again
-  TEST_ASSERT_EQUAL_MESSAGE(stays ? k.cardAt : k.now, numberOf(card), k.what);
-  TEST_ASSERT_EQUAL_MESSAGE(stays ? k.flashAt : 0, numberOf(flash), k.what);
-  TEST_ASSERT_EQUAL_MESSAGE(stays ? folders.size() : 0, r.kept, k.what);
-  TEST_ASSERT_EQUAL_MESSAGE(k.cleared && !stays ? 1 : 0, r.cleared, k.what);
-}
-}  // namespace
-void test_sml3_a_clear_made_on_flash_is_carried_out_on_the_card() {
-  const std::string seg = "/seg-000001.jsonl", mark = "/migrated.json";
-  const ClearCase cases[] = {
-      {"nothing said there, the card's own empty", {"web_c1" + mark}, {}, 1, 1, false, true, 2},
-      {"nothing said there, the card's first empty", {"web" + mark, "web/head.json"}, {}, 0, 1, false, true, 1},
-      {"talk, then the /clear", {"web_c1" + mark}, {"web" + seg}, 1, 1, false, true, 2},
-      {"the /clear, then talk", {"web_c1" + mark}, {"web_c1" + seg}, 1, 1, false, true, 3},
-      {"talk, the /clear, talk", {}, {"web" + seg, "web_c1" + seg}, 0, 1, false, true, 3},
-      {"the card's own holds something", {"web_c1" + seg}, {"web" + seg}, 1, 1, false, false, 3},
-      {"no /clear there", {"web_c1" + mark}, {"web" + seg}, 1, 0, false, false, 2},
-      {"an earlier engine's conversation is due", {}, {"web" + seg}, 0, 1, true, false, 0},
-  };
-  for (const ClearCase& k : cases)
-    for (const bool refused : {false, true}) clearCarried(k, refused);
-}
-
 // ---- E2-Z37 (review items 5 and 6): the carry is exactly once and restartable at every step ----------------------
 namespace {
 
@@ -1127,7 +1071,6 @@ int main(int, char**) {
   RUN_TEST(test_the_flash_tier_takes_bulk_from_the_chat_with_the_most_and_never_compares_turns_across_chats);
   RUN_TEST(test_the_flash_conversations_and_notes_are_carried_to_the_card_once);
   RUN_TEST(test_e2z27_the_conversation_numbers_are_read_after_the_carry);
-  RUN_TEST(test_sml3_a_clear_made_on_flash_is_carried_out_on_the_card);
   RUN_TEST(test_e2z37_the_carry_is_exactly_once_and_restartable_at_every_step);
   RUN_TEST(test_e2z37_a_failed_last_number_write_keeps_the_flash_copy);
   RUN_TEST(test_e2z37_the_line_ending_counts_both_kinds_of_chat);

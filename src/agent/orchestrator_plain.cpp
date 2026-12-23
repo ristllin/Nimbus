@@ -2255,8 +2255,6 @@ void takeModelNoticeFor(const String& chatId) {
   sayInstead(chatId, line.c_str());   // E2-NTC1: recorded in his conversation (it was a "system" row nothing read)
 }
 
-bool clearRow(const std::string& chat);   // the /clear row, below with clearChat
-
 // E2-Z15 item 12 (ruling 133 item 4): at the first boot where the card answers, the conversations and the members'
 // notes the flash tier kept go to the card once (plain/flash_carry.h), before any chat boots on the card, with one
 // line to the owner. Held routine notes on flash go by loadOutboxes (E2-Z12). tg_poll only.
@@ -2267,20 +2265,17 @@ void carryFlashOnce() {
   if (!txdev::cardUsable() || !flashMounted()) return;
   const std::vector<std::string> folders = txdev::flashFolders();
   const uint32_t notesCarried = notesdev::carryMemberNotes();
-  // E2-SML3: a chat cleared without the card, with nothing said there, has a number on flash and no folder.
-  if (folders.empty() && !notesCarried && plain::numberedChats(txdev::flashTxFiles()).empty()) return memory::clearCardHold();
+  if (folders.empty() && !notesCarried) return memory::clearCardHold();
   plain::CarryReport r;
   {
     PsramFirstScope psram;   // E2-CARD1: a chat whose import is due keeps its first conversation for it
-    // E2-SML3: its /clear row goes into the card's history here, before any chat boots (clearChat writes the same one).
-    const plain::CarryAsk ask{migratedev::importDue, migratedev::earlierRows, clearRow};
-    r = plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders, ask);
+    r = plain::carryConversations(txdev::flashTxFiles(), txdev::cardTxFiles(), folders, migratedev::importDue);
   }
   if (!r.kept) memory::clearCardHold();
   s_gens.clear();   // the card's numbers moved: read again (primeGenerations, after the carry)
-  alogf("e2: flash carried to the card: conversations=%u current=%u stayed=%u unreached=%u kept=%u cleared=%u bytes=%u notes=%u",
+  alogf("e2: flash carried to the card: conversations=%u current=%u stayed=%u unreached=%u kept=%u bytes=%u notes=%u",
         (unsigned)r.conversations, (unsigned)r.current, (unsigned)r.stayed, (unsigned)r.unreached, (unsigned)r.kept,
-        (unsigned)r.cleared, (unsigned)r.bytes, (unsigned)notesCarried);
+        (unsigned)r.bytes, (unsigned)notesCarried);
   const String owner = notice::ownerChat();   // E2-NTC1: the one resolver
   const char* line = r.kept ? kFlashCarryKeptLine : kFlashCarriedLine;   // the counts are in the log line above
   if (r.kept || r.conversations || notesCarried) (void)sayInstead(owner.length() ? owner : String("web"), line);
@@ -2481,12 +2476,6 @@ std::string endedKey(const plain::ChatBinding* held, const String& chatId) {
   return held ? held->config().chatKey : txKeyFor(chatId);
 }
 
-// The boundary row of a /clear in the chat's history; false: the history is not open.
-bool clearRow(const std::string& chat) {
-  return memory::captureMessage(chat.c_str(), "system", nimbus::orch::MsgKind::Message, String(kClearRowText), "",
-                                String(kClearRowTags)).length() > 0;
-}
-
 bool clearChat(const String& chatId, String& why) {
   why = String();
   flushHeldNowIfCard();   // E2-Z52: held turns to their own conversation first
@@ -2511,7 +2500,8 @@ bool clearChat(const String& chatId, String& why) {
   noteClearCutoff(chatId);   // the new conversation starts here, whatever the binding answers next
   // G74 (E2-Z8): engine 1's boundary row, once the new number is stored: the web chat's divider, the
   // earlier engine's history and a sub-agent's brief stop at it, after a restart too (tagged e2: never imported).
-  (void)clearRow(chatId.c_str());
+  (void)memory::captureMessage(chatId.c_str(), "system", nimbus::orch::MsgKind::Message, String(kClearRowText), "",
+                               String(kClearRowTags));
   const std::string key = txKeyFor(chatId);
   const bool keepHeld = (standIn || moveHeld) && !heldIntoNew(*held, standIn, chatId, key);
   if (held && !keepHeld) {   // round 3: reload() or heldIntoNew stored what was held

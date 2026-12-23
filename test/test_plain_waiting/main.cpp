@@ -105,7 +105,7 @@ class DeadRows : public tx::RowSource {
   plain::Status read(uint64_t, uint64_t, size_t, std::vector<tx::DayRow>&, bool&) override {
     return plain::Status::fail(tx::Err::Io, "test.rows");
   }
-  plain::Status newest(uint64_t&, uint64_t*) override { return plain::Status::fail(tx::Err::Io, "test.rows"); }
+  plain::Status newest(uint64_t&) override { return plain::Status::fail(tx::Err::Io, "test.rows"); }
 };
 
 // The unit restarts at the request of a given index (-1: none): the scripted head, cut (E2-FIX12's way).

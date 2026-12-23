@@ -636,10 +636,9 @@ static void test_e2z37_a_carried_flash_conversation_is_earlier_and_search_reache
 }
 
 // E2-Z50 (ruling 140 item 4: E2-Z44's refusal of flash-numbered ids is withdrawn): the card had no conversation of
-// its own, so the newest of three flash conversations goes on (card numbers 2, 3, 4: a /clear made on flash takes a fresh
-// number, 1, before anything is copied, E2-SML3). A search from the current
+// its own, so the newest of three flash conversations goes on (card numbers 1, 2, 3). A search from the current
 // conversation returns a hit of the oldest carried conversation, view opens it by the id the card gave, and a page
-// cursor into an earlier conversation continues the search. Red with the refusal (it refused c2r<q> and c2:).
+// cursor into an earlier conversation continues the search. Red with the refusal (it refused c1r<q> and c1:).
 static void test_e2z50_ids_the_card_gives_open_in_a_carried_current_conversation() {
   txb::MemFiles card, flash;
   Past f0(flash, "1001"), f1(flash, "1001_c1"), f2(flash, "1001_c2");
@@ -650,14 +649,14 @@ static void test_e2z50_ids_the_card_gives_open_in_a_carried_current_conversation
   TEST_ASSERT_EQUAL(1, (int)plain::carryConversations(flash, card, {"1001", "1001_c1", "1001_c2"}).current);
   uint32_t g = 0;
   TEST_ASSERT_TRUE(plain::readGeneration(card, "1001", g) == plain::GenRead::Value);
-  TEST_ASSERT_EQUAL(4, (int)g);
+  TEST_ASSERT_EQUAL(3, (int)g);
   plain::HistoryDeps d;
   d.files = &card;
   plain::HistoryTools h(d);
   const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
-  const plain::TurnCtx t = turnOf("1001_c4", "1001", owner);
+  const plain::TurnCtx t = turnOf("1001_c3", "1001", owner);
   const plain::ToolOutput s = call(h, t, "search", R"({"query":"gate code"})");
-  const std::string id = "c2r" + std::to_string(f0.factQ);
+  const std::string id = "c1r" + std::to_string(f0.factQ);
   TEST_ASSERT_TRUE_MESSAGE(has(s.text, id + " "), s.text.c_str());
   const plain::ToolOutput v = call(h, t, "view", "{\"id\":\"" + id + "\"}");
   TEST_ASSERT_TRUE_MESSAGE(!v.isError && has(v.text, "gate code is 1111"), v.text.c_str());
@@ -673,7 +672,7 @@ static void test_e2z50_ids_the_card_gives_open_in_a_carried_current_conversation
     const std::string cur = text.substr(k + 7, text.find_first_of("\n ", k + 7) - k - 7);
     const plain::ToolOutput p = call(hs, t, "search", "{\"query\":\"ordinary message\",\"before\":\"" + cur + "\"}");
     TEST_ASSERT_FALSE_MESSAGE(p.isError, p.text.c_str());
-    reached = p.text.rfind("c2r", 0) == 0;
+    reached = p.text.rfind("c1r", 0) == 0;
     text = p.text;
   }
   TEST_ASSERT_TRUE_MESSAGE(reached, "the cursor reaches the oldest carried conversation");

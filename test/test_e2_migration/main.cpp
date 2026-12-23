@@ -73,8 +73,6 @@ class Card : public tx::CardOps {
   std::set<std::string> dirs{"/"};
   bool down = false;            // the card is fitted but does not answer (lane E2-FIX2B, P3)
   bool refuseMarker = false;    // the migration marker's save is refused (P3, sequence B)
-  int removesLeft = -1;         // removals before one is refused, as all after it (-1: none is; E2-SML3 U12)
-  bool markerUnread = false;    // the marker does not open: a read of it answers as if it were not there (E2-SML3 N14)
   bool present() override { return !down; }
   bool mayWrite() override { return true; }
   uint32_t largestInternal() override { return 64 * 1024; }
@@ -91,13 +89,13 @@ class Card : public tx::CardOps {
   bool readAt(const std::string& p, size_t off, char* buf, size_t want, size_t& got) override {
     got = 0;
     auto it = files.find(p);
-    if (it == files.end() || (markerUnread && p.find("migrated.json") != std::string::npos)) return false;
+    if (it == files.end()) return false;
     if (off < it->second.size()) got = it->second.copy(buf, want, off);
     return true;
   }
   bool fileSize(const std::string& p, size_t& out) override {
     auto it = files.find(p);
-    if (it == files.end() || (markerUnread && p.find("migrated.json") != std::string::npos)) return false;
+    if (it == files.end()) return false;
     out = it->second.size();
     return true;
   }
@@ -112,11 +110,7 @@ class Card : public tx::CardOps {
     files.erase(a);
     return true;
   }
-  bool remove(const std::string& p) override {
-    if (removesLeft == 0) return false;
-    if (removesLeft > 0) --removesLeft;
-    return files.erase(p) > 0;
-  }
+  bool remove(const std::string& p) override { return files.erase(p) > 0; }
   bool listFiles(const std::string& dir, std::vector<std::string>& names) override {
     const std::string pre = dir + "/";
     for (const auto& kv : files)
@@ -238,14 +232,13 @@ struct Device {
   }
   // The device's fill (migrate_device.cpp) over the host fakes.
   bool fill(tx::MigrateDeps& m) {
-    if (m.cleared && !indexWhole) return false;   // E2-SML3
     OldEngine& src = onFlash ? flashOld : old;   // E2-CARD1: the flash tier's own (empty) store on a card-less start
-    rows.reset(new tx::EpisodicRowSource(m.chatId, [&src](const orch::MsgQuery& q, orch::EpiQueryInfo& info) {
+    rows.reset(new tx::EpisodicRowSource(m.chatKey, [&src](const orch::MsgQuery& q, orch::EpiQueryInfo& info) {
       return src.store.query(q, &info);
     }));
     orch::FoldStore folds;
     folds.begin(&src.fold);
-    if (!m.cleared) m.fold = tx::oldFoldOf(folds.get(m.chatKey));
+    m.fold = tx::oldFoldOf(folds.get(m.chatKey));
     m.rows = rows.get();
     bool mirrored = false;
     (void)tx::dropMirroredPointer(*rows, m.fold, mirrored);
@@ -284,11 +277,9 @@ struct Device {
     binding.reset(new plain::ChatBinding(c, d));
     return binding->boot();
   }
-  // `row`: the day row the message was stored as (orchestrator_plain.cpp, msg.m); 0: none.
-  plain::Status say(const std::string& text, uint64_t row = 0) {
+  plain::Status say(const std::string& text) {
     plain::ChatMessage m;
     m.text = text;
-    m.m = row;
     m.ch = "web";
     out = plain::TurnOutcome{};
     return binding->turn(m, out);
@@ -302,7 +293,6 @@ struct Device {
   int digestAsks = 0;
   std::string summarized = kDigest;   // the summarizer's answer (digest 0, then compaction's changes)
   bool noCard = false;
-  bool indexWhole = true;   // E2-SML3: the device's historyReady, asked for a conversation a /clear started
   bool parkHead = false;
   Card card;
   tx::CardTxFiles files;
@@ -538,7 +528,7 @@ static void test_an_import_that_never_finishes_offers_clear_and_clear_keeps_the_
     TEST_ASSERT_EQUAL(1u, g);
     TEST_ASSERT_TRUE(dev.boot(key).ok());
     TEST_ASSERT_FALSE(dev.binding->unloaded());
-    TEST_ASSERT_EQUAL(0u, dev.binding->migration().imported);
+    TEST_ASSERT_FALSE(dev.binding->migrationRan());
     dev.sent.clear();
     TEST_ASSERT_TRUE(dev.say(restart ? "and again?" : "what do you know?").ok());
     for (const std::string& part : dev.sent) TEST_ASSERT_TRUE(part != plain::kImportStuckLine && part != plain::kNotLoadedLine);
@@ -1208,11 +1198,14 @@ static void test_the_import_fills_only_the_chats_own_key() {
   seed(dev);
   const std::string cleared = std::string(kChat) + "_c1";
   TEST_ASSERT_TRUE(dev.boot(cleared).ok());
-  TEST_ASSERT_EQUAL(0u, dev.binding->migration().imported);   // E2-SML3: it looks for what engine 2 held, and there is none
+  TEST_ASSERT_FALSE(dev.binding->migrationRan());
   TEST_ASSERT_EQUAL(0, dev.digestAsks);
   for (const auto& kv : dev.card.files) TEST_ASSERT_TRUE_MESSAGE(kv.first.find("/" + std::string(kChat) + "/") == std::string::npos, kv.first.c_str());
   TEST_ASSERT_TRUE(dev.say("what is my locker code?").ok());
   TEST_ASSERT_FALSE_MESSAGE(has(dev.lastBody(), "my locker code is 4417"), "the cleared conversation starts empty");
+  bool marked = false;
+  for (const auto& kv : dev.card.files) marked = marked || kv.first.find(cleared + "/migrated.json") != std::string::npos;
+  TEST_ASSERT_FALSE(marked);
   // The own key is still imported whole.
   TEST_ASSERT_TRUE(dev.boot().ok());
   TEST_ASSERT_TRUE(dev.binding->migrationRan());
@@ -1759,7 +1752,7 @@ bool startWithCard(Device& dev, const std::string& said) {
       q.limit = 1;
       return !dev.old.store.query(q).empty();
     };
-    const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, flashFolders(dev.flash), plain::CarryAsk{due});
+    const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, flashFolders(dev.flash), due);
     TEST_ASSERT_EQUAL(0, (int)r.kept);
     dev.held = false;
   }
@@ -1805,7 +1798,6 @@ bool searchFinds(Device& dev, const std::string& query, const std::string& word)
 }
 
 #include "sent_tests.h"   // lane E2-SML3: a text sent to another chat
-#include "cleared_tests.h"   // lane E2-SML3: what was held after a /clear
 
 // What a first start with the card imports of seed(): the reference.
 tx::MigrationOutcome importWithCard() {
@@ -1971,6 +1963,5 @@ int main(int, char**) {
   RUN_TEST(test_card1_every_sequence_of_starts_imports_once_and_keeps_every_exchange);
   RUN_TEST(test_card1_a_device_with_no_card_imports_its_flash_store_as_before);
   sent::run();
-  cleared::run();
   return UNITY_END();
 }

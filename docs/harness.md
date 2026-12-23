@@ -1543,7 +1543,8 @@ no reply for words.
   conversation, so one person's) and what the sending turn was shown holds outside content, from that turn or an earlier one: a result, a
   forward, a document, a report, the end of a turn that a connector at the provider answered (it leaves no
   result item; `turnItemOutside`, which the summary's slice reads too), a framed line of the summary
-  (`dispatchShowsOutside`, `sentRowTags`). The import makes it an `a` item of class outside, which the item rule reads: that
+  (`dispatchShowsOutside`, `sentRowTags`). The import (a chat's first conversation takes such a row, a cleared one
+  does not) makes it an `a` item of class outside, which the item rule reads: that
   chat's next turn opens tainted, a search or a view of it is outside content, and a text sent on from
   there is marked too. In a sub-agent's brief its words stand inside the fence (`fenceBriefRow`). Sent
   from a chat that held none, or between the owner's own chats, it marks nothing: in the chat it came from
@@ -1820,25 +1821,9 @@ the chat's FoldStore record (`OldFold`: the summary and its two pointers).
   note. A photo, a file or a Telegram voice row is decided by the message's own row after it. The
   microphone's row counts as engine 2's only when a later message of the person holds its words: the
   device stores the row when he speaks and the turn waits in memory, so a restart in between leaves the
-  row alone, and it comes in once. A conversation a /clear started (`<chat>_c<n>`) takes the held rows
-  alone (his, or sent there from another conversation), those after the chat's newest `/clear` row, looked
-  for once, when the conversation starts, among the chat's last 256 rows, and kept in its `migrated.json`
-  (`MigrateDeps::cleared`; lane E2-SML3): no row of the earlier engine's, no digest 0, and a look that
-  fails never keeps the chat from answering. A first look that comes later, with no such row in reach,
-  starts at the newest message the conversation's own log mirrors. A marker that is there and does not read
-  waits for the next start; one that is lost brings in nothing the log already holds. A conversation the
-  internal flash carries to the card goes on without its marker: that store numbers its rows for itself,
-  so a number counts only where the card's row is of the message's hour. A /clear made without the card is
-  carried out on it at the next start with it (`plain/flash_carry.h`, before any chat boots): where nothing was
-  said in the card's current conversation, the chat gets the device's `/clear` row in the card's history and a
-  fresh number, and what was said after that /clear goes on; a conversation of the card's own that holds
-  anything stays the current one. Three limits are accepted. A chat the earlier engine wrote in, and engine 2
-  never started on the card, still gets its first import, so that conversation stays current, with a message
-  held before the /clear. Where no /clear was made without the card, a first conversation with nothing said in
-  it but the import's marker counts as the card's own, so the day's talk goes in as a closed one that search
-  finds. A card that refuses the fresh number and then takes other writes has not carried the /clear out, and a
-  message held before it can come in. `search` says
-  "before /clear" of the rows up to that one. Rows stored by
+  row alone, and it comes in once. The import runs in a chat's first conversation only: after the chat's first /clear, a
+  held message (his, or one sent there from another conversation) is not brought in; `search` finds it,
+  under the label "before /clear". Rows stored by
   v6.1.0 or before have no `e2h`: those since the last start are imported once more under the old
   line at the first start after the update, and the lines already in a conversation stay in it until a
   compaction folds them.

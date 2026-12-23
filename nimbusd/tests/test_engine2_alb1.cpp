@@ -5,8 +5,7 @@
 // stream, the import of the next start), as main.cpp wires it:
 //   (a) a line the instance wrote itself (the spending warning, a command's answer), then a restart;
 //   (b) a person's message a device line answered (the head's provider is parked), as the very first message and after a turn;
-//   (c) an instance that DID run the earlier engine keeps its line, for that engine's turns only;
-//   (d) lane E2-SML3: the same after a /clear: what was held since comes in, what was held before does not.
+//   (c) an instance that DID run the earlier engine keeps its line, for that engine's turns only.
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -212,41 +211,6 @@ void caseCameFromEarlier(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
-// Lane E2-SML3 (item 32): after a /clear a held message comes into the conversation that /clear started, at the next start;
-// what was held before it never does, the next /clear's own start included (its row is written before it).
-void caseHeldAfterClear(ndtest::Ctx& c) {
-  std::printf("  (d) messages a device line answered, around two /clears\n");
-  const std::string dir = ndtest::scratchDir("e2alb1clear");
-  Instance in(dir);
-  c.eq(in.start(), "", "the host starts");
-  in.model.push(sp::say("Hello."));
-  in.route.say(nimbusd::kWebChatId, "hi", {});
-  const auto held = [&in](const char* text) {
-    nimbus::orch::providerPark().pause("anthropic", nimbus::orch::kPauseOwner);
-    in.route.say(nimbusd::kWebChatId, text, {});
-    nimbus::orch::providerPark().resume("anthropic", nimbus::orch::kPauseOwner);
-  };
-  for (const char* text : {"call the plumber", "buy two lemons"}) {
-    held(text);
-    c.eq(in.host->clearCommand("yes"), nimbusd::kClearDoneLine, "/clear");
-    c.eqi((long)in.host->binding()->migration().imported, 0, "...and its conversation starts empty");
-  }
-  held("feed the cat");
-  in.host.reset();
-  c.eq(in.start(), "", "a restart");
-  c.eqi((long)in.host->binding()->migration().imported, 1, "...takes the one message held since");
-  in.model.push(sp::say("The cat."));
-  in.route.say(nimbusd::kWebChatId, "what did I ask for?", {});
-  const std::string body = in.model.last().body;
-  c.eqi((long)countOf(body, "feed the cat"), 1, "it is in the conversation once");
-  c.ok(!has(body, "call the plumber") && !has(body, "buy two lemons") && !has(body, kEarlier), "nothing of the cleared ones is");
-  in.host.reset();
-  c.eq(in.start(), "", "one more restart");
-  c.eqi((long)in.host->binding()->migration().imported, 0, "...takes nothing more");
-  in.host.reset();
-  ndtest::rmTree(dir);
-}
-
 }  // namespace
 
 int main() {
@@ -259,7 +223,6 @@ int main() {
   caseHeld(c, true);
   caseHeld(c, false);
   caseCameFromEarlier(c);
-  caseHeldAfterClear(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

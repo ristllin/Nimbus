@@ -32,8 +32,8 @@
 //     while its turn is open (the wire, viewedPhoto).
 //
 // The conversation is the turn's: TurnCtx::chatKey and TurnCtx::who, never an argument. A member's
-// turn reads only its own chat (who.ns names the chat); after a /clear (<chat>_c<n>) the day rows up to that
-// /clear are told as of a cleared conversation, and a cleared conversation's transcript is another key, never read. The
+// turn reads only its own chat (who.ns names the chat); a generation /clear started (<chat>_c<n>) has
+// no earlier-engine rows, and a cleared conversation's transcript is another key, never read. The
 // tools are answered through the turn (answer(), called from the binding's dispatch before the
 // registry); the registry entries only carry the declarations and refuse every other route (the LAN,
 // a direct dispatch with no turn). A result taken from outside content is outside again
@@ -137,8 +137,7 @@ class HistoryTools {
   void keepRecord(nimbus::orch::tx::SearchDeps& sd);
   std::string gapLine(const nimbus::orch::tx::SearchOutcome::Gap& g) const;
   std::string answerText(const nimbus::orch::tx::SearchOutcome& o, const nimbus::orch::tx::Status& st,
-                         const TurnCtx& turn) const;
-  uint64_t clearedThrough(const TurnCtx& turn) const;
+                         bool afterClear) const;
   ToolOutput searchNotes(const TurnCtx& turn, ArduinoJson::JsonObjectConst a, const std::string& query);
   ToolOutput searchFiles(const TurnCtx& turn, ArduinoJson::JsonObjectConst a, const std::string& query);
   ToolOutput searchMemories(const TurnCtx& turn, const std::string& query);

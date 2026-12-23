@@ -178,13 +178,10 @@ class StoreSource : public tx::RowSource {
     end = true;
     return tx::Status::success();
   }
-  tx::Status newest(uint64_t& id, uint64_t* clear) override {
+  tx::Status newest(uint64_t& id) override {
     id = 0;
-    for (const OldRow& r : store_.rows) {
-      if (r.session != session_) continue;
-      id = r.id;
-      if (clear && r.text == "conversation cleared") *clear = r.id;   // E2-SML3
-    }
+    for (const OldRow& r : store_.rows)
+      if (r.session == session_) id = r.id;
     return tx::Status::success();
   }
 

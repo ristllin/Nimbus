@@ -41,8 +41,8 @@ inline constexpr char kNoticeClearTag[] = "ev:clear";
 // The row's tags: the caller's own (e.g. "ev:spend", "" for none), the notice tag, the time, the outside mark, "e2".
 std::string noticeRowTags(const std::string& own, uint64_t at, bool outside);
 
-// The tags of the row of a text the assistant sends to another chat, whose next start takes it in as sent from here
-// (tx::kHeldTag). Asked while the send runs: marked outside when the chat is another person's (`samePerson` false) and what
+// The tags of the row of a text the assistant sends to another chat, whose first conversation takes it in at its next start
+// as sent from here (tx::kHeldTag; after a /clear it stays a day row, which search finds). Asked while the send runs: marked outside when the chat is another person's (`samePerson` false) and what
 // the sending turn was shown holds outside content (rails.h dispatchShowsOutside), so that chat's next turn runs under the
 // rails (lane E2-SML3).
 const char* sentRowTags(bool samePerson);

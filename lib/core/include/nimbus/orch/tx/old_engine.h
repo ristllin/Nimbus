@@ -50,16 +50,13 @@ bool hasTag(const std::string& tags, const char* tag);
 //   "e2h"  held for the import, once: a person's message no turn stored, or one the assistant sent to another chat.
 // A row that has one of the two keeps its tags; else a person's row gets "e2h" (its turn, or a device line, comes
 // after it: markMedia decides a photo, file or voice row) and an assistant's "e2". The import runs in a chat's first
-// conversation, and, for the held rows alone, in the one a /clear started (MigrateDeps::cleared).
+// conversation only (chat_binding.h importRunsHere): what is held after a /clear stays in the day rows, where search
+// finds it.
 inline constexpr char kStoredTag[] = "e2";
 inline constexpr char kHeldTag[] = "e2h";
 // Beside them on a row whose words may come from outside content (a notice's; lane E2-SML3: a held message's).
 inline constexpr char kOutsideTag[] = "ev:out";
 std::string engine2RowTags(const std::string& role, const std::string& tags);
-// Lane E2-SML3: among a chat's newest rows, asked for `asked` of them, is one an earlier engine wrote? A page full of
-// engine 2's own cannot tell what lies below it: then yes.
-inline constexpr size_t kEarlierLook = 64;
-bool holdsEarlierRows(const std::vector<EpisodicMessage>& newest, size_t asked);
 
 OldFold oldFoldOf(const ChatFold& f);
 
@@ -94,7 +91,7 @@ class EpisodicRowSource : public RowSource {
  public:
   EpisodicRowSource(std::string sessionId, EpiQueryFn query) : sid_(std::move(sessionId)), query_(std::move(query)) {}
   Status read(uint64_t after, uint64_t upTo, size_t max, std::vector<DayRow>& out, bool& end) override;
-  Status newest(uint64_t& id, uint64_t* clear = nullptr) override;
+  Status newest(uint64_t& id) override;
   // Store calls made, and spans the card would not give back (named in the device log).
   uint32_t queries() const { return queries_; }
   const std::vector<std::string>& unreadable() const { return unreadable_; }
