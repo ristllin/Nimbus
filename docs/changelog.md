@@ -31,8 +31,10 @@ follows.
   - The web page asks for its reply every half second, not every 1.5 seconds. That comes on top of the figures above: you see a
     reply about half a second sooner still (computed).
   - After a reply from Claude, the device is ready for your next message about 1.5 seconds sooner (6.7 seconds after your message,
-    not 8.2, on a test board): the check it makes after each reply now starts from the remembered connection too.
-  - After a reply from gpt-5.6-luna, the device is ready for your next Telegram message a little sooner (4.8 seconds, not 5.0).
+    not 8.2, on a test board). Counted from the reply it is 2.0 seconds, not 3.7. The check it
+    makes after each reply now starts from the remembered connection too.
+  - After a reply from gpt-5.6-luna, the device is ready for your next Telegram message a little sooner (4.8 seconds
+    after your message, not 5.0). Counted from the reply it is 0.5 seconds, not 1.1.
   - About half of the photo albums on Telegram are answered up to half a second sooner. The others gain nothing.
 - **Security: Telegram's certificate check comes back when you switch it on.** Up to v6.2.0, if you had switched off "Validate
   provider TLS certificates" and then on again, the connection that waits for Telegram messages stayed unchecked until the
@@ -104,13 +106,16 @@ follows.
   Telegram's stand-in, so Telegram's own delay comes on top. For the web page a script asked every 0.4 seconds.
 - **The release's own code, measured again (23 Dec, five short texts each):** Telegram 4.4 seconds with Sonnet 5.5 and 4.0 with
   gpt-5.6-luna, the web page 2.1 and 2.0. That is within about 0.3 seconds of the table. The times until the device is ready for your
-  next message come from this round, on Telegram, and are compared with an earlier build of this release, not with v6.2.0.
+  next message come from this round, on Telegram, and are compared with an earlier build of this release, not with v6.2.0. The times
+  counted from the reply come from a second round for the new code (three texts with Sonnet, five with gpt-5.6-luna): in the first
+  one our stand-in for Telegram had held the new code up by about 0.2 seconds.
 - **One connection to Anthropic or OpenAI:** about 1.55 seconds with a full check, about 0.03 when it starts from the last one.
   To Telegram: about 0.65.
 - **Computer tests (23 Dec, the release's code):** more than 7,800 tests, none failed. The release tools' own tests and the hosted
   service's tests pass.
 - **Free room for an update:** 471,408 B on the Freenove 3.5 and 4.0 inch boards, 471,488 B on the 2.8 inch, 504,944 B on the
   Nimbus Classic; our minimum is 300,000 B.
+- **Lowest free internal memory while three web pages load,** five runs: 9.4 to 14.3 KB, middle 12.3 (v6.2.0: 12.0), no crash.
 - **Answer quality** was not measured for this release (last measured for v6.0.0).
 
 ### Known limits
@@ -151,10 +156,13 @@ On two Freenove 2.8 inch boards (23 Dec), this release put together:
 
 - a new board, and updates by cable over v6.2.0 and v6.0.1: settings, limits, your own price and conversations kept, and fifteen
   starts in assistant mode without a crash;
+- after publishing, the update over Wi-Fi from v6.2.0 to v6.3.0: up on the new version 80 seconds after the install was asked for,
+  and marked good after 199. Settings, conversations, your own price and the price file were kept, five starts followed without a
+  crash, a second check said "up-to-date", and the bytes in the flash are the published ones;
 - the certificate check switched on while Telegram's connection is open, also right after a reply: a false server got nothing more;
 - after a forwarded message and after a web page: your own next order went through at once. After you passed a forwarded message on, a
   note in the other person's chat waited; when that person asked for it again, it was saved;
-- 197 messages to Telegram, each the first on its connection, so none can be sent twice that way;
+- 340 messages to Telegram, each the first on its connection, so none can be sent twice that way;
 - the power cut while a helper's report is answered, once and twice: one report at most, and no third try;
 - a routine at your limit, a removed chat's photos, and the prices at the start;
 - a Cumulo key with photo copies off: no copy before a reply, one refused offer, and each photo answered;
@@ -178,8 +186,7 @@ No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their i
 - a chat that no longer started, and a reply of line breaks alone;
 - photo copies through Cumulo when it accepts them, and what Cumulo's own servers answer today;
 - anything through a real Telegram chat; Telegram's real servers only refused our made-up token;
-- a board without a memory card, and a light ring's brightness;
-- the update over Wi-Fi to v6.3.0.
+- a board without a memory card, and a light ring's brightness.
 
 ## v6.2.0 - Faster replies, more photos with OpenAI, and forwarded messages that cannot give orders
 
