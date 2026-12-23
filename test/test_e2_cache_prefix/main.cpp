@@ -15,8 +15,10 @@
 //     and not), file writes, chat switches, restarts, pauses of any length and routines firing in
 //     another chat;
 //   - counter-tests: each listed event does change the bytes ahead of the conversation (the
-//     outside note, the outside file, the tool set, the expired cache, /clear), and the decision
-//     names compaction, the stub pointer and a full-arena drop;
+//     outside note, the tool set, the expired cache, /clear), and the decision names compaction, the
+//     stub pointer and a full-arena drop; a file changed from outside does not (lane E2-CCH2): the
+//     next request tells of it behind the messages;
+//   - whole request bodies over the kinds of turn that run in one chat (lane E2-CCH2);
 //   - the 1-hour lifetime sits on the stable points only, in the order the API takes;
 //   - the record: a torn record is rendered afresh, an unreadable card is never taken as absent.
 #include <unity.h>
@@ -513,6 +515,21 @@ std::string ruleA(const Device& dev, const std::string& chat) {
   return std::string();
 }
 
+// Lane E2-CCH2: "" when `chat`'s prefix stood and its last request tells of `path` in one device note behind the
+// messages (`gone`: as deleted), else what is wrong.
+std::string told(const Device& dev, const std::string& path, bool gone = false) {
+  const std::string broken = ruleA(dev, "1001");
+  if (!broken.empty()) return broken;
+  const std::string head = gone ? plain::texts::device_notes::kFilesGone : plain::texts::device_notes::kFilesNew;
+  const std::string& body = dev.sent.back().body;
+  int n = 0;
+  for (size_t at = body.find(head); at != std::string::npos; at = body.find(head, at + 1)) {
+    const std::string line = body.substr(at, std::min(body.find('"', at), body.find("\\n", at)) - at);
+    n += line.find(" " + path + " (") != std::string::npos;   // the list's line: the path, then its time
+  }
+  return n == 1 ? std::string() : path + " was told " + std::to_string(n) + " times";
+}
+
 // One generated day: actions drawn from the list rule A must hold over.
 enum class Act {
   Chat, PinnedNote, UnpinnedNote, WriteFile, Switch, Restart, Pause, RoutineElsewhere,
@@ -695,7 +712,10 @@ static void test_a_file_from_outside_reaches_the_next_request() {
   dev.pause(30);
   dev.store.push_back(tx::RecentFile{"inbox/upload.csv", dev.now()});   // the web Files panel
   dev.say("1001", "two");
-  TEST_ASSERT_TRUE(dev.sent.back().body.find("inbox/upload.csv") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("", told(dev, "inbox/upload.csv").c_str());
+  dev.pause(30);
+  dev.say("1001", "three");   // told once, not in every turn
+  TEST_ASSERT_EQUAL_STRING("", told(dev, "inbox/upload.csv").c_str());
 }
 static void test_a_note_saved_in_another_chat_reaches_this_one() {
   Device dev;
@@ -913,7 +933,7 @@ static void test_an_outside_file_during_a_tool_turn_reaches_the_next_request() {
   dev.during = nullptr;
   dev.pause(30);
   dev.say("1001", "next");
-  TEST_ASSERT_TRUE(systemOf(dev.sent.back().body).find("inbox/upload.csv") != std::string::npos);
+  TEST_ASSERT_EQUAL_STRING("", told(dev, "inbox/upload.csv").c_str());
 }
 // The reviewer's case: a read in the turn shows the outside line; a read is never the head's own.
 static void test_an_outside_note_a_read_shows_is_still_not_the_heads_own() {
@@ -984,9 +1004,17 @@ static void test_a_record_left_only_as_its_temporary_copy_is_read() {
 }
 // ---- lane E2-FIX8: a change to existing files by the turn's own successful calls (red on 970a707e9) ----
 // One turn whose only call is `tool` on `path`, between two plain turns; `full`: the store holds more
-// files than the list's 600 B shows. `during` runs inside the call (an outside change meanwhile).
+// files than the list's 600 B shows. `during` runs inside the call (an outside change meanwhile); `tell`: the file the
+// next request must tell of (lane E2-CCH2).
+struct Tell {
+  const char* path = nullptr;
+  bool gone = false;
+};
+std::string kept(const Device& dev, const Tell& tell) {
+  return tell.path ? told(dev, tell.path, tell.gone) : ruleA(dev, "1001");
+}
 std::string ownChange(const char* tool, const std::string& path, bool full, std::function<void(Device&)> during = nullptr,
-                      bool fail = false) {
+                      bool fail = false, const Tell& tell = Tell()) {
   Device dev;
   if (full) dev.fill(30);
   dev.say("1001", "one");
@@ -998,7 +1026,7 @@ std::string ownChange(const char* tool, const std::string& path, bool full, std:
   dev.failFiles = false;
   dev.pause(90);
   dev.say("1001", "next");
-  return ruleA(dev, "1001");
+  return kept(dev, tell);
 }
 struct OwnCase {
   const char* tool;
@@ -1036,9 +1064,10 @@ static void test_own_appends_turn_after_turn_keep_the_prefix() {
   std::vector<Act> acts{Act::AppendFile, Act::Chat, Act::DeleteFile, Act::EditFile, Act::OverwriteFile, Act::Restart};
   TEST_ASSERT_EQUAL_STRING("", runGenerated(11, 12, &acts).c_str());
 }
-// Counter-tests: the same changes made from outside, by a failed call, or to a path the turn did not
-// name, render afresh at the next open (rule A breaks with no listed event: the system part moved).
-static void test_a_file_changed_from_outside_still_renders() {
+// Counter-tests: the same changes made from outside, by a failed call, or to a path the turn did not name are not the
+// turn's own: the next message's turn tells of them in one device note, and the prefix stands (lane E2-CCH2; before it
+// the list was rendered anew and the provider wrote the whole conversation).
+static void test_a_file_changed_from_outside_is_told() {
   // between turns: the web page appends to a listed file
   {
     Device dev;
@@ -1046,34 +1075,81 @@ static void test_a_file_changed_from_outside_still_renders() {
     dev.pause(90);
     dev.touch("log/daily.md");
     dev.say("1001", "two");
-    TEST_ASSERT_TRUE(ruleA(dev, "1001").find("system part") != std::string::npos);
+    TEST_ASSERT_EQUAL_STRING("", told(dev, "log/daily.md").c_str());
   }
   // during a turn whose own call appended to another file
-  TEST_ASSERT_TRUE(ownChange("append_file", "log/daily.md", false, [](Device& d) { d.touch("lists/shopping.md"); })
-                       .find("system part") != std::string::npos);
+  const Tell shopping{"lists/shopping.md"};
+  TEST_ASSERT_EQUAL_STRING("", ownChange("append_file", "log/daily.md", false, [](Device& d) { d.touch("lists/shopping.md"); }, false, shopping).c_str());
   // during a turn whose own call deleted a file: an outside delete of another listed file
-  TEST_ASSERT_TRUE(ownChange("delete_file", "journal/start.md", false, [](Device& d) { d.drop("lists/shopping.md"); })
-                       .find("system part") != std::string::npos);
+  const Tell noShopping{"lists/shopping.md", true};
+  TEST_ASSERT_EQUAL_STRING("", ownChange("delete_file", "journal/start.md", false, [](Device& d) { d.drop("lists/shopping.md"); }, false, noShopping).c_str());
   // a full list: the head deletes a file while a file below the list's size is written from outside
-  TEST_ASSERT_TRUE(ownChange("delete_file", "journal/start.md", true, [](Device& d) { d.touch("archive/old-25.md"); })
-                       .find("system part") != std::string::npos);
+  const Tell old{"archive/old-25.md"};
+  TEST_ASSERT_EQUAL_STRING("", ownChange("delete_file", "journal/start.md", true, [](Device& d) { d.touch("archive/old-25.md"); }, false, old).c_str());
   // a full list: the head deletes a file while the oldest file, below the list's size, is deleted from
-  // outside: no listed line changes but the one the delete lets in, so nothing is hidden and nothing renders
+  // outside: no listed line changes but the one the delete lets in, so nothing is hidden and nothing is told
   TEST_ASSERT_EQUAL_STRING("", ownChange("delete_file", "journal/start.md", true, [](Device& d) { d.drop("archive/old-29.md"); }).c_str());
 }
 static void test_a_failed_file_call_is_not_the_turns_own() {
   // the call failed; the same path changed meanwhile from outside
-  TEST_ASSERT_TRUE(ownChange("append_file", "log/daily.md", false, [](Device& d) { d.touch("log/daily.md"); }, true)
-                       .find("system part") != std::string::npos);
-  TEST_ASSERT_TRUE(ownChange("delete_file", "journal/start.md", false, [](Device& d) { d.drop("journal/start.md"); }, true)
-                       .find("system part") != std::string::npos);
-  // a failed call that changed nothing leaves nothing to render
+  const Tell daily{"log/daily.md"}, noStart{"journal/start.md", true};
+  TEST_ASSERT_EQUAL_STRING("", ownChange("append_file", "log/daily.md", false, [](Device& d) { d.touch("log/daily.md"); }, true, daily).c_str());
+  TEST_ASSERT_EQUAL_STRING("", ownChange("delete_file", "journal/start.md", false, [](Device& d) { d.drop("journal/start.md"); }, true, noStart).c_str());
+  // a failed call that changed nothing leaves nothing to tell
   TEST_ASSERT_EQUAL_STRING("", ownChange("append_file", "log/daily.md", false, nullptr, true).c_str());
+}
+// More changes than one note should say, and a cache that is gone anyway: the list is rendered anew and nothing is told.
+static void test_cch2_many_changes_or_a_cold_cache_render_the_list() {
+  for (const bool cold : {false, true}) {
+    Device dev;
+    dev.cacheMin = 5;
+    dev.say("1001", "one");
+    dev.pause(cold ? expiredAfterS(5) + 1 : 30);
+    for (int i = 0; i < (cold ? 1 : 14); ++i) dev.touch("uploads/a-rather-long-name-for-one-file-" + std::to_string(i) + ".csv");
+    dev.say("1001", "two");
+    const std::string& body = dev.sent.back().body;
+    TEST_ASSERT_TRUE_MESSAGE(systemOf(body).find("uploads/a-rather-long-name-for-one-file-") != std::string::npos, cold ? "cold" : "many");
+    TEST_ASSERT_TRUE(body.find(plain::texts::device_notes::kFilesNew) == std::string::npos);
+  }
+}
+// The note leaves the request (its turn is compacted or dropped): the list stands in the system part again, up to date.
+static void test_cch2_the_note_and_the_list_never_both_miss_a_file() {
+  plain::FrozenPrefix f;
+  plain::PrefixNow n;
+  n.files = "a.md";
+  plain::renderPrefix(f, n);
+  f.seenFiles = "b.md\na.md";   // told in the turn whose first item is 40
+  f.ownFrom = 40;
+  n.files = "b.md\na.md";
+  n.omitted = 39;
+  TEST_ASSERT_EQUAL((int)plain::PrefixRender::None, (int)plain::decidePrefix(f, n));
+  n.omitted = 40;
+  TEST_ASSERT_EQUAL((int)plain::PrefixRender::Compaction, (int)plain::decidePrefix(f, n));
+}
+// The note's words from the two lists: what is new, changed or gone beside the turn's own paths.
+static void test_cch2_the_files_note() {
+  using L = plain::ListedFile;
+  const std::vector<L> store{{"b (Tue 17 Nov 2026 13:02)", "b", 5}, {"a", "a", 0}, {"old", "old", 1}};
+  bool told = false;
+  const auto note = [&](const char* seen, const char* now, const std::vector<std::string>& own = {}) {
+    return plain::filesNote(seen, now, store, own, told);
+  };
+  const std::string fresh = plain::texts::device_notes::kFilesNew, gone = plain::texts::device_notes::kFilesGone;
+  TEST_ASSERT_EQUAL_STRING((fresh + "b (Tue 17 Nov 2026 13:02)").c_str(), note("a", "b (Tue 17 Nov 2026 13:02)\na").c_str());
+  TEST_ASSERT_TRUE(told);
+  TEST_ASSERT_EQUAL_STRING("", note("a", "b (Tue 17 Nov 2026 13:02)\na", {"b"}).c_str());   // its own
+  TEST_ASSERT_TRUE(told);
+  TEST_ASSERT_EQUAL_STRING("", note("a\nold", "a").c_str());   // pushed out by the size: still there
+  TEST_ASSERT_EQUAL_STRING((fresh + "b (Tue 17 Nov 2026 13:02)\n" + gone + "x, y (Tue 7 Nov 2026 09:00)").c_str(),
+                           note("a\nx\ny (Tue 7 Nov 2026 09:00)", "b (Tue 17 Nov 2026 13:02)\na").c_str());
+  TEST_ASSERT_EQUAL_STRING("", note("a", "nobody knows this line\na").c_str());   // the store cannot account for it
+  TEST_ASSERT_FALSE(told);
 }
 // ---- lane E2-FIX10: files the device stored for the message that opens the turn (red on 6ac66b2b0) ----
 // One message carrying `paths` (stored before its turn opens) between two plain turns; `full`: the
 // list is past its 600 B. `before` runs just before that message arrives (an outside change meanwhile).
-std::string arrivalTurn(const std::vector<std::string>& paths, bool full, std::function<void(Device&)> before = nullptr) {
+std::string arrivalTurn(const std::vector<std::string>& paths, bool full, std::function<void(Device&)> before = nullptr,
+                        const Tell& tell = Tell()) {
   Device dev;
   if (full) dev.fill(30);
   dev.say("1001", "one");
@@ -1083,7 +1159,7 @@ std::string arrivalTurn(const std::vector<std::string>& paths, bool full, std::f
   dev.say("1001", "[image 1/1] (attached: the photo itself is in this message)");
   dev.pause(90);
   dev.say("1001", "next");
-  return ruleA(dev, "1001");
+  return kept(dev, tell);
 }
 static void test_a_photo_an_album_or_a_document_that_opens_the_turn_keeps_the_prefix() {
   const std::vector<std::vector<std::string>> cases{
@@ -1099,27 +1175,30 @@ static void test_a_photo_an_album_or_a_document_that_opens_the_turn_keeps_the_pr
   std::vector<Act> acts{Act::PhotoArrives, Act::Chat, Act::DocumentArrives, Act::PhotoArrives, Act::Restart, Act::AppendFile};
   TEST_ASSERT_EQUAL_STRING("", runGenerated(13, 12, &acts).c_str());
 }
-// Counter-tests: every outside change still renders afresh (rule A breaks: the system part moved).
-static void test_outside_files_beside_an_arriving_photo_still_render() {
+// Counter-tests: every outside change beside the photo is told, once, and the photo itself is not.
+static void test_outside_files_beside_an_arriving_photo_are_told() {
   const std::vector<std::string> photo{"chat-1001/photo-601.jpg"};
-  auto renders = [](const std::string& why) { return why.find("system part") != std::string::npos; };
-  // the web Files panel between turns
-  TEST_ASSERT_TRUE(renders(arrivalTurn(photo, false, [](Device& d) { d.touch("uploads/plan.pdf"); })));
-  // another chat's photo or document, stored for that chat's message
-  TEST_ASSERT_TRUE(renders(arrivalTurn(photo, false, [](Device& d) { d.arrive({"chat-2002/photo-9.jpg"}, false); })));
-  TEST_ASSERT_TRUE(renders(arrivalTurn(photo, false, [](Device& d) { d.arrive({"inbox/9-x.pdf"}, false); })));
-  // a file a routine wrote, a file another task changed or deleted
-  TEST_ASSERT_TRUE(renders(arrivalTurn(photo, false, [](Device& d) { d.touch("routines/report.md"); })));
-  TEST_ASSERT_TRUE(renders(arrivalTurn(photo, false, [](Device& d) { d.touch("log/daily.md"); })));
-  TEST_ASSERT_TRUE(renders(arrivalTurn(photo, false, [](Device& d) { d.drop("lists/shopping.md"); })));
-  // the same with a full list: an outside write, and an outside delete of the bottom listed file
-  TEST_ASSERT_TRUE(renders(arrivalTurn(photo, true, [](Device& d) { d.touch("archive/old-27.md"); })));
-  TEST_ASSERT_TRUE(renders(arrivalTurn(photo, true, [](Device& d) { d.drop("archive/old-0.md"); })));
-  // a stored path whose store did not happen (named, but not in the store) beside an outside file
-  TEST_ASSERT_TRUE(renders(arrivalTurn({"chat-1001/photo-x.jpg"}, false, [](Device& d) {
-    d.touch("uploads/other.pdf");
-    d.arriving.push_back("chat-1001/photo-never.jpg");
-  })));
+  struct Case {
+    bool full;
+    std::function<void(Device&)> before;
+    Tell tell;
+  };
+  const Case cases[] = {
+      {false, [](Device& d) { d.touch("uploads/plan.pdf"); }, {"uploads/plan.pdf"}},   // the web Files panel between turns
+      // another chat's photo or document, stored for that chat's message
+      {false, [](Device& d) { d.arrive({"chat-2002/photo-9.jpg"}, false); }, {"chat-2002/photo-9.jpg"}},
+      {false, [](Device& d) { d.arrive({"inbox/9-x.pdf"}, false); }, {"inbox/9-x.pdf"}},
+      // a file a routine wrote, a file another task changed or deleted
+      {false, [](Device& d) { d.touch("routines/report.md"); }, {"routines/report.md"}},
+      {false, [](Device& d) { d.touch("log/daily.md"); }, {"log/daily.md"}},
+      {false, [](Device& d) { d.drop("lists/shopping.md"); }, {"lists/shopping.md", true}},
+      // the same with a full list: an outside write, and an outside delete of a listed file
+      {true, [](Device& d) { d.touch("archive/old-27.md"); }, {"archive/old-27.md"}},
+      {true, [](Device& d) { d.drop("archive/old-0.md"); }, {"archive/old-0.md", true}},
+      // a stored path whose store did not happen (named, but not in the store) beside an outside file
+      {false, [](Device& d) { d.touch("uploads/other.pdf"), d.arriving.push_back("chat-1001/photo-never.jpg"); }, {"uploads/other.pdf"}}};
+  for (const Case& c : cases) TEST_ASSERT_EQUAL_STRING_MESSAGE("", arrivalTurn(photo, c.full, c.before, c.tell).c_str(), c.tell.path);
+  TEST_ASSERT_TRUE(arrivalTurn(photo, false, nullptr, {"chat-1001/photo-601.jpg"}).find("told 0 times") != std::string::npos);
   // a message with stored paths whose own item the card refused: nothing moves; after a restart the
   // photo's line shows
   {
@@ -1137,7 +1216,7 @@ static void test_outside_files_beside_an_arriving_photo_still_render() {
     TEST_ASSERT_TRUE(systemOf(dev.sent.back().body).find("chat-1001/photo-701.jpg") != std::string::npos);
   }
   // the message is stored but a later item of its turn is refused: the open's move is undone, so the next
-  // turn (no restart) renders the list with the photo
+  // turn (no restart) tells of the photo
   {
     Device dev;
     dev.say("1001", "one");
@@ -1150,7 +1229,7 @@ static void test_outside_files_beside_an_arriving_photo_still_render() {
     dev.card.refuseAppends = false;
     dev.pause(90);
     dev.say("1001", "next");
-    TEST_ASSERT_TRUE(systemOf(dev.sent.back().body).find("chat-1001/photo-702.jpg") != std::string::npos);
+    TEST_ASSERT_EQUAL_STRING("", told(dev, "chat-1001/photo-702.jpg").c_str());
   }
   // paths passed with a turn that is not the person's message (a routine's or a notice's) count for nothing:
   // the device passes them only with the message that carries them (turnStoredPaths), and the engine takes
@@ -1176,9 +1255,8 @@ static void test_a_helpers_saved_report_keeps_the_prefix() {
       TEST_ASSERT_EQUAL_STRING_MESSAGE("", ruleA(dev, "1001").c_str(), person ? "a message between" : "the report turn");
     }
 }
-// Counter-tests: a file no result of this chat names still renders, and so does one whose note the card refused.
-static void test_a_file_beside_a_helpers_report_still_renders() {
-  const auto renders = [](Device& dev) { return ruleA(dev, "1001").find("system part") != std::string::npos; };
+// Counter-tests: a file no result of this chat names is told; one whose report's note the card refused stands in the list.
+static void test_a_file_beside_a_helpers_report_is_told() {
   for (const char* other : {"agents/job0009-other-chat.md", "agents/job0001-look.md.bak", "uploads/plan.pdf"}) {
     Device dev;
     dev.say("1001", "look it up");
@@ -1186,7 +1264,8 @@ static void test_a_file_beside_a_helpers_report_still_renders() {
     dev.helperEnds("job0001", {"agents/job0001-look.md"});
     dev.touch(other);
     dev.report("1001");
-    TEST_ASSERT_TRUE_MESSAGE(renders(dev), other);
+    TEST_ASSERT_EQUAL_STRING("", told(dev, other).c_str());
+    TEST_ASSERT_TRUE(told(dev, "agents/job0001-look.md").find("told 0 times") != std::string::npos);   // the report names it
   }
   Device dev;
   dev.say("1001", "look it up");
@@ -1675,16 +1754,19 @@ int main(int, char**) {
   RUN_TEST(test_a_record_left_only_as_its_temporary_copy_is_read);
   RUN_TEST(test_create_append_edit_overwrite_delete_by_the_heads_own_call_keep_the_prefix);
   RUN_TEST(test_own_appends_turn_after_turn_keep_the_prefix);
-  RUN_TEST(test_a_file_changed_from_outside_still_renders);
+  RUN_TEST(test_a_file_changed_from_outside_is_told);
+  RUN_TEST(test_cch2_many_changes_or_a_cold_cache_render_the_list);
+  RUN_TEST(test_cch2_the_note_and_the_list_never_both_miss_a_file);
+  RUN_TEST(test_cch2_the_files_note);
   RUN_TEST(test_a_failed_file_call_is_not_the_turns_own);
   RUN_TEST(test_a_photo_an_album_or_a_document_that_opens_the_turn_keeps_the_prefix);
   RUN_TEST(test_a_helpers_saved_report_keeps_the_prefix);
-  RUN_TEST(test_a_file_beside_a_helpers_report_still_renders);
+  RUN_TEST(test_a_file_beside_a_helpers_report_is_told);
   RUN_TEST(test_cch2_every_kind_of_turn_keeps_the_whole_prefix);
   RUN_TEST(test_cch2_open_questions_stay_in_a_turn_nobody_writes);
   RUN_TEST(test_cch2_a_file_from_outside_keeps_the_whole_prefix);
   RUN_TEST(test_cch2_what_is_closed_is_refused_at_the_call);
-  RUN_TEST(test_outside_files_beside_an_arriving_photo_still_render);
+  RUN_TEST(test_outside_files_beside_an_arriving_photo_are_told);
   // [fix6-unit-begin]
   RUN_TEST(test_a_left_out_turn_the_blocks_lean_on_renders_them);
   RUN_TEST(test_the_own_addition_rules);

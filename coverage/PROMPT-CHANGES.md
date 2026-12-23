@@ -2883,3 +2883,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-EVP2 (23 Dec 2026, S2 of its review, ordered by the coordinator)
 - prd: section 8.1 (a result reaches the person as a report turn); AGENTS.md rule 9 (facts, no orders)
 - why: a report turn that a restart cut in its request runs once more. A person's message can come first: its request carries the report's note, and the answer may have told the result already (shown by a run: two paid turns, the same news twice). The second turn has one device note behind the report: "A restart cut the first try of this report. If an answer after it told the person this already, say only what is new." (117 B). Only in such a turn, once, never in a first one. The turn still runs, because the person's message may have been about something else. The ceiling moves by exactly these bytes. Whether a model follows the line was not tried with a real one. Test: test_plain_agents test_a_second_try_is_told_that_it_is_one.
+
+### PC-0710: files changed outside the conversation are told behind the message
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2489 -> 2560
+- sha8: 531201e7 -> 548b5ebc
+- lane: E2-CCH2 (23 Dec 2026, list items 73 and 73b, ordered by the coordinator)
+- prd: section 4 (the recent-files list; the system part stays as sent between two turns); AGENTS.md rule 9 (facts, no orders)
+- why: the "Recent files" list stands ahead of the conversation, so one file saved on the web page, by another chat or by a routine made the provider read and store the whole conversation again (shown on the board, v6.3.0 step 3.2b, for a sub-agent's file: 0 read, 9,648 stored). The list now stays as it was sent, and the first message after the change carries one device note with the list's own lines: "[device] Recent files, new or changed: inbox/upload.csv (Tue 17 Nov 2026 13:02)", and for a deleted one "[device] Recent files, deleted: ..." (71 B of words in all). Only when something changed that the conversation does not hold already, once, never the files the message or a report brought; over 512 B the list is made anew instead. A file's name stood in the system text before; it stands in a device line now, no more trusted than there. With the same lane a report, a wake-up and a reminder in the chat are offered the owner's own tools and core text: no new words, the existing ones in more turns. Whether a model uses the note was not tried with a real one yet (board step prepared). Tests: test_e2_cache_prefix test_cch2_the_files_note, test_a_file_changed_from_outside_is_told.

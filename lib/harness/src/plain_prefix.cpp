@@ -1,6 +1,8 @@
 // The frozen system part of a conversation (plain/prefix.h, lane E2-CACHE).
 #include "nimbus/harness/plain/prefix.h"
 
+#include "nimbus/harness/plain/texts.h"
+
 #include <algorithm>
 #include <iterator>
 #include <cstdlib>
@@ -222,6 +224,23 @@ bool ownFilesChange(const std::string& seen, const std::string& now, const std::
     if (!at || !openedAt || at >= openedAt) return false;
   }
   return true;
+}
+
+std::string filesNote(const std::string& seen, const std::string& now, const std::vector<ListedFile>& listing,
+                      const std::vector<std::string>& ownPaths, bool& told) {
+  namespace dn = texts::device_notes;
+  std::vector<std::string> before, after;
+  told = otherEntries(seen, now, listing, ownPaths, before, after);
+  if (!told) return std::string();
+  const auto in = [](const std::vector<std::string>& v, const std::string& l) { return std::find(v.begin(), v.end(), l) != v.end(); };
+  std::string fresh, gone;
+  for (const std::string& l : after)
+    if (!in(before, l)) fresh += (fresh.empty() ? dn::kFilesNew : ", ") + l;
+  for (const std::string& l : before) {
+    const bool there = std::any_of(listing.begin(), listing.end(), [&](const ListedFile& f) { return lineOf(l, f.path); });
+    if (!there) gone += (gone.empty() ? dn::kFilesGone : ", ") + l;
+  }
+  return fresh + (fresh.empty() || gone.empty() ? "" : "\n") + gone;
 }
 
 Status encodePrefix(const FrozenPrefix& f, std::string& out) {

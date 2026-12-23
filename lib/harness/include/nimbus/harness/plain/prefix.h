@@ -17,11 +17,15 @@
 //   compaction or the overflow path moved a pointer (the digests, the stub or the drop point),
 //   the tool set or the core changed (a tool, a gate, the model, the time zone name),
 //   the pinned notes, rules or skills changed from outside this conversation,
-//   the file list changed from outside this conversation (another chat, a routine, the web),
+//   many files changed from outside this conversation (more than kFilesNoteMax of them to tell),
 //   the provider's cache has expired anyway (the last request is older than its lifetime),
 //   /clear (a new conversation: a new chat key, a new record).
+// Whose turn it is changes nothing (lane E2-CCH2): a helper's report, a wake-up or a reminder in the
+// chat is offered the tools, the core, the notes and the effort of the owner's own message, and what is
+// closed to it is refused at the call. Files changed from outside (another chat, a routine, the web page)
+// are told behind the message, in one device note (filesNote); the seen list moves as for an own change.
 // A note the head saves, a file it writes, a chat switch, a restart, a pause, the time of day
-// and a routine firing in another chat are not on the list: the blocks rendered at the last
+// and a routine firing in another chat are not on the list either: the blocks rendered at the last
 // listed event are sent again, byte for byte, read back from the record beside the
 // transcript after a chat switch or a restart.
 //
@@ -65,6 +69,7 @@ inline bool insideCacheLife(uint64_t now, uint64_t lastReqAt, uint32_t lifetimeS
   return !now || !lastReqAt || now <= lastReqAt || now - lastReqAt <= (uint64_t)lifetimeS + kCacheExpiryMarginS;
 }
 inline constexpr size_t kPrefixRecordMax = 64 * 1024;   // a record over this is not stored
+inline constexpr size_t kFilesNoteMax = 512;   // lane E2-CCH2: more changed files than this render the list anew
 
 // What composition gives at a turn open, by part.
 struct PrefixNow {
@@ -120,6 +125,12 @@ struct ListedFile {
 // `listing` is every file the store holds now.
 bool ownFilesChange(const std::string& seen, const std::string& now, const std::vector<ListedFile>& listing,
                     const std::vector<std::string>& ownPaths, uint64_t openedAt);
+
+// Lane E2-CCH2: what changed from `seen` to `now` beside the files in `ownPaths` (files another chat, a routine or the web
+// page saved or deleted), as the text of one device note; "" when nothing did, or when the store cannot account for a
+// line of `now` (`told` false: the list must be rendered anew). An entry the list's size pushed out is no change.
+std::string filesNote(const std::string& seen, const std::string& now, const std::vector<ListedFile>& listing,
+                      const std::vector<std::string>& ownPaths, bool& told);
 
 // The record's bytes and back. decode: Torn when the shape or the checksum is wrong.
 Status encodePrefix(const FrozenPrefix& f, std::string& out);

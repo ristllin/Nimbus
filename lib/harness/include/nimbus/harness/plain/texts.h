@@ -448,6 +448,10 @@ inline constexpr char kSavedThisTurn[] = " was saved this turn.";
 // A report turn that runs again after a restart cut its first try (lane E2-EVP2; PC-0709), stored after the report.
 inline constexpr char kReportAgain[] = "A restart cut the first try of this report. If an answer after it told the person this already, "
                                        "say only what is new.";
+// Lane E2-CCH2 (PC-0710): files that changed since the "Recent files" list went out, told behind the conversation (the
+// list itself stands ahead of it in the provider's cache); then the list's own lines, ", " between two.
+inline constexpr char kFilesNew[] = "[device] Recent files, new or changed: ";
+inline constexpr char kFilesGone[] = "[device] Recent files, deleted: ";
 }  // namespace device_notes
 
 // The classes other lanes fill (each starts empty; PRD section 4 ceilings).

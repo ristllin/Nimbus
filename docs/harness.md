@@ -1631,7 +1631,7 @@ The recent-files list (`recentFilesList`, at most 600 B) is the device's own: pa
 last write, newest first, of the person's own files and the shared ones he may read
 (`recentFilesOf`; the owner's list too: `list_files` shows him every file). `RecentFilesBlock` rebuilds it at a cold turn open and at the
 close of a turn that moved or deleted a file (`changesFileSet`), and keeps it byte for
-byte otherwise. `mirrorChatsum` (the v5.1.1 FoldStore format) stays in the library, but no device
+byte otherwise; in a person's chat the list is part of the frozen start of the request (below, lane E2-CCH2). `mirrorChatsum` (the v5.1.1 FoldStore format) stays in the library, but no device
 binding calls it: engine 2 never writes the earlier engine's `/data/chatsum.txt` (lane E2-FIX2B,
 finding P5, ruling 115 item 3). A flash back to v5.2.x finds its own summary and pointer as it left
 them.
@@ -1909,8 +1909,12 @@ caused the turn:
   through" when the reply claims it. `more` lists what the turn may call now.
 - **A wake-up or a reminder in the chat thinks at the chat's effort**, not at low. It may think more, which is billed as
   output; a routine's or a wake-up's own run (`fireSetup`) shares nothing with the chat and stays at low.
-- **What still makes the provider read the whole conversation anew:** a compaction, `/clear`, another model, a file, a
-  rule, a pinned note or a skill changed outside the conversation, an open question that was asked, a changed setting (voice, time
+- **A file that changed outside the conversation** (the web page, another chat, a routine, a delete) is told once, in one
+  device note behind the message that first sees it: "[device] Recent files, new or changed: ..." (`filesNote`,
+  `tellFiles`). The list ahead of the conversation stays as it was sent. It is made anew when the provider's cache is
+  gone anyway, at a compaction, at `/clear`, and when the note would pass 512 B.
+- **What still makes the provider read the whole conversation anew:** a compaction, `/clear`, another model, a rule, a
+  pinned note or a skill changed outside the conversation, an open question that was asked, a changed setting (voice, time
   zone, a connector), a tool that opens or closes.
 - **A connector that the provider itself runs** (mail or a calendar on a Claude or an OpenAI head: `mcp_toolset`, `mcp`)
   is left out of a report's turn, because the provider would use it without asking the device. The tools of that turn are

@@ -834,7 +834,7 @@ class TurnRun {
     const Trigger tr = t_.ctx.trigger;
     if (tr == Trigger::Routine) return note(in.text, tx::NoteClass::Routine, nullptr, marked);
     if (tr == Trigger::AgentResult) {   // lane E2-INT630: the files its results were saved to are the turn's own, as a message's
-      t_.inbound = in.stored;   // seeInbound takes them only when the note was stored
+      t_.inbound = in.stored;   // tellFiles takes them only when the note was stored
       return note(in.text, tx::NoteClass::Agent);
     }
     if (tr == Trigger::Notice) return note(in.text, tx::NoteClass::Notice);
@@ -1229,8 +1229,9 @@ class TurnRun {
   // named as a change point.
   void freeze(const RequestFacts& f, uint32_t manifest) {
     const PrefixNow now = prefixNow(f, manifest);
-    seeInbound(now.files);
-    const PrefixRender why = decidePrefix(c_.prefix, now);
+    PrefixRender why = decidePrefix(c_.prefix, now);
+    if (why == PrefixRender::Files && tellFiles(now)) why = PrefixRender::None;
+    t_.inboundSeen = true;   // the turn's first composition only (later ones are mid-turn)
     if (why != PrefixRender::None) {
       renderPrefix(c_.prefix, now);
       c_.prefixDirty = true;
@@ -1265,28 +1266,30 @@ class TurnRun {
   }
   // Lane E2-FIX10, at the open: the files the device stored for the message that opens this turn are
   // the turn's own (the conversation holds that message), by the same path rule as a call's. So are the files
-  // a report turn's results were saved to (lane E2-INT630). The seen list moves and the turn's first item
-  // becomes what the blocks lean on (ownFrom); anything else in the list's change still renders. Once a turn,
-  // and only when every item so far was stored.
-  void seeInbound(const std::string& files) {
-    if (t_.inboundSeen) return;   // the turn's first composition only (later ones are mid-turn)
-    t_.inboundSeen = true;
-    if (!d_.stablePrefix || !c_.prefix.valid || t_.inbound.empty()) return;
-    if (t_.storeFailed || t_.notStored || files == c_.prefix.seenFiles) return;
+  // a report turn's results were saved to (lane E2-INT630). What else changed in the list is told in one device
+  // note behind the message (lane E2-CCH2). The seen list moves and the turn's first item becomes what the blocks
+  // lean on (ownFrom). False: the list is rendered anew: the provider holds nothing any more, more changed than a
+  // note should say, an item of this turn was not stored, or the store gave no whole answer.
+  bool tellFiles(const PrefixNow& now) {
+    if (t_.inboundSeen || t_.storeFailed || t_.notStored || t_.ctx.trigger == Trigger::Resume) return false;
+    if (!insideCacheLife(now.now, now.lastReqAt, now.lifetimeS)) return false;
     std::string text;
     std::vector<ListedFile> listing;
-    const bool own = filesListing(text, listing) && text == files &&
-                     ownFilesChange(c_.prefix.seenFiles, files, listing, t_.inbound, t_.ctx.startedAt);
-    if (!own) {
-      hlog::logf("plain(%s): the file list changed beyond this message's own files: rendered now", d_.chatKey.c_str());
-      return;
+    bool told = false;
+    if (!filesListing(text, listing) || text != now.files) return false;
+    text = filesNote(c_.prefix.seenFiles, now.files, listing, t_.inbound, told);
+    if (!told || text.size() > kFilesNoteMax) return false;
+    if (!text.empty()) {
+      if (!note(text, tx::NoteClass::Notice).ok()) return false;
+      event("files:told");
     }
     t_.inboundMoved = true;
     t_.inboundSeenBefore = c_.prefix.seenFiles;
     t_.inboundOwnFromBefore = c_.prefix.ownFrom;
-    c_.prefix.seenFiles = files;
+    c_.prefix.seenFiles = now.files;
     if (!c_.prefix.ownFrom || t_.firstQ < c_.prefix.ownFrom) c_.prefix.ownFrom = t_.firstQ;
     c_.prefixDirty = true;
+    return true;
   }
   // At the close: a turn with an item the card refused moves nothing (ruling 116), the open's move
   // included; the next open renders the list afresh.
