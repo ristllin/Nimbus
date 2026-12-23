@@ -304,7 +304,7 @@ is `src/agent/telegram.cpp`). One cycle:
    page holding a command checkpoints after each bucket), so a reset anywhere re-serves
    the page and the duplicate breaker skips what was already answered.
 
-**One connection to Telegram.** A new connection to Telegram costs 0.6 to 0.7 s (its servers never go on from an
+**One connection to Telegram.** A new connection to Telegram costs 0.6 to 0.7 s (its servers hardly ever go on from an
 earlier TLS session), so the new engine sends its messages, its typing indicator and its file downloads over the
 poll's own (`nimbus/net/tg_link.h`), which closes when the task dials anybody else over TLS. A file the assistant
 sends (photo, voice note, document) has a connection of its own; the poll's closes before it. During a turn the typing
