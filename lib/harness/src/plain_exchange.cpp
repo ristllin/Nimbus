@@ -502,6 +502,16 @@ class Exchange {
     refusalAnswer_ = true;
   }
 
+  // Lane E2-MCT1: the answer asked for again takes the place of the cut one, but the connector calls the provider ran inside
+  // that one did run: they stay, ahead of its own. Its thinking was made without them in front: left out.
+  __attribute__((noinline)) void keepRan(ParsedStep& step) {
+    if (cutStep_.ran.empty()) return;
+    for (RanCall& c : cutStep_.ran) c.textBefore = 0;
+    step.ran.insert(step.ran.begin(), std::make_move_iterator(cutStep_.ran.begin()), std::make_move_iterator(cutStep_.ran.end()));
+    step.outside = step.outside || cutStep_.outside;
+    step.meta.clear();
+  }
+
   void read(const HttpResponse& resp) {
     ParsedStep step;
     const Status ps = req_.wire->parse(resp, step);
@@ -514,6 +524,7 @@ class Exchange {
     noteAnswered(step.usage);
     lostWroteNothing(step.usage.cacheWriteTokens);
     usage_ += step.usage;
+    if (haveCut_) keepRan(step);
     const bool cut = step.stop == StopReason::MaxTokens, full = step.stop == StopReason::Context;
     if (cut || full || step.stop == StopReason::Refusal)
       for (ToolCall& c : step.calls) c.complete = false;   // cut, cut short or refused arguments never run

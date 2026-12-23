@@ -188,8 +188,15 @@ struct Facts {
   std::vector<uint32_t> omitted;      // turns the omission line stands for, oldest first
   RowRules rules;                     // the request's row
   std::string tag;                    // the request's replay tag
+  std::string reaches;                // the provider it reaches (reachedProvider; lane E2-MCT1)
   std::vector<std::pair<uint32_t, std::string>> turnModel;   // each resident t item's model
 };
+
+// The provider whose models read the request: "" over the router, or not known.
+std::string reachedProvider(const RenderInput& in) {
+  if (!in.head || (in.route ? in.route->routed : in.head->routed)) return std::string();
+  return in.route ? std::string(in.route->provider) : providerSlugOf(*in.turn, *in.head);
+}
 
 // Whether a stored item writes a block at all (a blank text or a broken meta item does not).
 bool emitsBlock(const tx::Item& it, uint16_t dayStartMin, FragmentOk sendable, bool blankOut) {
@@ -1016,9 +1023,9 @@ void logUnread(const RenderInput& in, const tx::Item& it) {
 
 // The whole text of a result: inline (its x), or its bulk payload (into `own`). A bulk file that is
 // missing or short is never sent as less without a word (finding P11): the marker stands in its
-// place, then the stub.
+// place, then the stub. Both on one item (lane E2-MCT1): the text is the head of a long one, which names view.
 Src wholeText(const RenderInput& in, const tx::Item& it, std::string& own) {
-  if (it.handle.empty()) return Src::X;
+  if (it.handle.empty() || !it.x.empty()) return Src::X;
   if (!in.bulk) return Src::St;   // a render with no bulk reader (stubs by design)
   if (in.bulk(it.handle, own).ok()) return Src::Line;
   logUnread(in, it);
@@ -1035,6 +1042,7 @@ tx::ShowFacts showFacts(const RenderInput& in, const Facts& f) {
   sf.superseded = &f.superseded;
   sf.ladderStubThrough = in.ladder ? in.ladder->stubThrough : 0;
   sf.stubConnectors = in.ladder ? &in.ladder->stubConnectors : nullptr;   // lane E2-C2 round 3
+  sf.reaches = &f.reaches;   // lane E2-MCT1
   return sf;
 }
 
@@ -1748,6 +1756,7 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
   f.sendable = sendable;
   f.rules = rowRules(in);
   f.tag = replayTag(in.turn->dialect, in.head && in.head->routed, in.turn->model);
+  f.reaches = reachedProvider(in);
   Status st = readFacts(in, *in.items, f);
   if (!st.ok()) return st;
   chooseOmitted(in, f);
@@ -1806,20 +1815,24 @@ void anthropicTools(const std::vector<orch::ConnectorInfo>& cs, const orch::Bear
     t["type"] = "mcp_toolset";
     t["mcp_server_name"] = s["name"];
     joinOne(t.as<JsonVariantConst>(), out.tools);
+    out.names += " " + ranName(s["name"] | "", "");
   }
 }
 
 void openaiTools(const std::vector<orch::ConnectorInfo>& cs, const orch::BearerFn& bearer, ProviderTools& out) {
   JsonDocument d;
   orch::attachOpenAIWire(d, cs, bearer);
-  for (JsonVariantConst t : d["tools"].as<JsonArrayConst>()) joinOne(t, out.tools);
+  for (JsonVariantConst t : d["tools"].as<JsonArrayConst>()) {
+    joinOne(t, out.tools);
+    if (t["server_label"].is<const char*>()) out.names += " " + ranName(t["server_label"] | "", "");
+  }
 }
 
 // The head the request reaches, when it is one whose own connectors engine 1 attached: "anthropic" on
 // the Messages wire, "openai" on Responses; "" for every other head (Mistral, Z.ai, a custom endpoint).
 std::string attachingHead(const RenderInput& in) {
   const Dialect d = in.route ? in.route->dialect : in.turn->dialect;
-  const std::string provider = in.route ? in.route->provider : providerSlugOf(*in.turn, *in.head);
+  const std::string provider = reachedProvider(in);   // never routed: providerTools
   if (d == Dialect::AnthropicMessages && provider == "anthropic") return provider;
   return d == Dialect::OpenAIResponses && provider == "openai" ? provider : std::string();
 }
@@ -1842,8 +1855,7 @@ static void leaveOut(const RenderInput& in, const std::string& head, const orch:
   in.planPhotos->connectors = rides && carries;
 }
 
-void providerTools(const RenderInput& in, ProviderTools& out) {
-  out = ProviderTools{};
+static void attach(const RenderInput& in, ProviderTools& out) {
   if (!in.turn || !in.head || !in.head->connectors || !in.tools || in.tools->empty()) return;
   if (in.route ? in.route->routed : in.head->routed) return;   // engine 1's router route: no connector, no sandbox
   const std::string head = attachingHead(in);
@@ -1856,6 +1868,12 @@ void providerTools(const RenderInput& in, ProviderTools& out) {
   if ((rides || in.head->ownersChat) && in.planPhotos && in.turnPhotos) leaveOut(in, head, bearer, rides, cs, out);
   if (head == "anthropic") anthropicTools(cs, bearer, out);
   else openaiTools(cs, bearer, out);
+}
+
+void providerTools(const RenderInput& in, ProviderTools& out) {
+  out = ProviderTools{};
+  attach(in, out);
+  if (in.planPhotos) in.planPhotos->servers.swap(out.names);
 }
 
 }  // namespace plan

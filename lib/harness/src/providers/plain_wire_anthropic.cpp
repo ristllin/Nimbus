@@ -438,8 +438,8 @@ Status renderBody(const RenderInput& in, HttpRequest& out) {
 //                     a stored line cannot hold (tx::kMaxLineBytes) is not kept (wire.h MetaPart:
 //                     the open turn's next request goes without it; the provider accepts that,
 //                     evidence/LIVE-CONFORMANCE.md)
-//   mcp_tool_use      a provider-side connector call and its answer (lane E2-P-CONN2): not stored
-//   mcp_tool_result   (the model's text after them is); a result marks the step outside content
+//   mcp_tool_use      a connector call Claude ran and its answer (lane E2-MCT1): one RanCall, its result's text parts
+//   mcp_tool_result   joined by line breaks; a result marks the step outside content (lane E2-P-CONN2)
 //   other block types are not ours to act on and are passed over.
 // stop_reason: end_turn and stop_sequence end the turn, tool_use asks for the calls, max_tokens is a
 // cut and model_context_window_exceeded a full window (lane E2-R4a: StopReason::Context; every call
@@ -456,6 +456,8 @@ struct Block {
   bool thinkingText = false;          // thinking: its "thinking" is a string
   bool signature = false;             // a non-empty "signature" (thinking)
   bool data = false;                  // a non-empty "data" (redacted_thinking)
+  std::string server, result, callId; // mcp_tool_use: its server; mcp_tool_result: its text and the call it answers
+  bool isError = false;               // mcp_tool_result
   uint32_t seen = 0;                  // the fields read (a field given twice is not one answer)
 };
 
@@ -492,10 +494,26 @@ bool nonEmpty(JsonReader& j, bool& out) {
   return true;
 }
 
+bool optStr(JsonReader& j, std::string& out) { return j.peek('"') ? j.str(&out) : j.skip(); }
+
+// A connector's answer (lane E2-MCT1): a string, or its text parts; anything else in it holds no words.
+bool resultField(JsonReader& j, std::string& out) {
+  if (!j.peek('[')) return optStr(j, out);
+  return j.array([&j, &out] {
+    if (!j.peek('{')) return j.skip();
+    std::string type, text;
+    if (!j.object([&](const std::string& k) { return k == "type" ? optStr(j, type) : k == "text" ? optStr(j, text) : j.skip(); }))
+      return false;
+    if (type == "text") out += (out.empty() ? "" : "\n") + text;
+    return true;
+  });
+}
+
 bool blockField(JsonReader& j, const std::string& key, Block& b) {
-  static const char* const kFields[] = {"type", "text", "id", "name", "input", "thinking", "signature", "data"};
+  static const char* const kFields[] = {"type",      "text", "id",          "name",    "input",    "thinking",
+                                        "signature", "data", "server_name", "content", "is_error", "tool_use_id"};
   uint32_t k = 0;
-  if (!fieldOnce(key, kFields, 8, b.seen, k)) return false;
+  if (!fieldOnce(key, kFields, sizeof kFields / sizeof kFields[0], b.seen, k)) return false;
   switch (k) {
     case 0: return j.str(&b.type);
     case 1: return j.str(&b.text);
@@ -508,6 +526,12 @@ bool blockField(JsonReader& j, const std::string& key, Block& b) {
       return j.str(nullptr);
     case 6: return nonEmpty(j, b.signature);
     case 7: return nonEmpty(j, b.data);
+    case 8: return optStr(j, b.server);
+    case 9: return resultField(j, b.result);
+    case 10:
+      b.isError = j.peek('t');
+      return j.skip();
+    case 11: return optStr(j, b.callId);
     default: return j.skip();
   }
 }
@@ -657,6 +681,26 @@ void callOf(const std::string& body, const Block& b, ParsedStep& step) {
   step.calls.push_back(std::move(c));
 }
 
+// A connector call Claude ran (lane E2-MCT1), and its answer: the oldest call of that id still without one.
+void ranOf(const std::string& body, const Block& b, ParsedStep& step) {
+  RanCall c;
+  c.id = b.id;
+  c.name = ranName(b.server, b.name);
+  c.argsJson = b.inputRunnable ? body.substr(b.inputFrom, b.inputTo - b.inputFrom) : std::string("{}");
+  c.textBefore = step.text.size();
+  step.ran.push_back(std::move(c));
+}
+void ranResult(Block& b, ParsedStep& step) {
+  step.outside = true;   // lane E2-P-CONN2: a tool server the provider called for the owner answered inside this answer
+  for (RanCall& c : step.ran) {
+    if (c.answered || c.id != b.callId) continue;
+    c.answered = true;
+    c.ok = !b.isError;
+    c.result.swap(b.result);
+    return;
+  }
+}
+
 void thinkingOf(const std::string& body, const Block& b, Replay& r, ParsedStep& step) {
   const bool signedBlock = b.type == "thinking" ? b.thinkingText && b.signature : b.data;
   MetaPart m;
@@ -675,17 +719,21 @@ void usageOf(const Answer& a, ParsedStep& step) {
   step.usage.maxRequestIn = (uint32_t)std::min<uint64_t>(whole, UINT32_MAX);
 }
 
-void stepOf(const std::string& body, const Answer& a, ParsedStep& step) {
+void stepOf(const std::string& body, Answer& a, ParsedStep& step) {
   step.stop = stopOf(a.stop);
   Replay r;
-  for (const Block& b : a.blocks) {
+  for (Block& b : a.blocks) {
     if (b.type == "text") textOf(b, r, step);
     else if (b.type == "tool_use") callOf(body, b, step);
     else if (b.type == "thinking" || b.type == "redacted_thinking") thinkingOf(body, b, r, step);
-    else r.replayed = false;   // a block the round does not store
-    // Lane E2-P-CONN2: a tool server the provider called for the owner answered inside this answer.
-    if (b.type == "mcp_tool_result") step.outside = true;
+    else r.replayed = false;   // a block the round does not store, or stores in another form (a connector's)
+    if (b.type == "mcp_tool_use") ranOf(body, b, step);
+    if (b.type == "mcp_tool_result") ranResult(b, step);
   }
+  // Lane E2-MCT1: beside a device call, or in a paused answer, a connector call waits for its own blocks to come back. Our
+  // form does not send them, so it never runs (platform.claude.com, "Mixing server tools and client tools in one turn").
+  const bool whole = a.stop == "tool_use" || a.stop == "pause_turn";
+  for (RanCall& c : step.ran) c.notRun = whole && !c.answered;
   if (step.stop == StopReason::Refusal) {
     step.calls.clear();   // a refused answer runs nothing
     step.refusal = a.refusal.empty() ? a.stop : a.refusal;

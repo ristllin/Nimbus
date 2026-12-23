@@ -34,6 +34,7 @@ tx::Status openCalls(const tx::TxArena& arena, std::vector<OpenCall>& out) {
       o.call.turn = it.turn;
       o.call.id = it.id;
       o.call.n = it.n;
+      o.intent = tx::ranThere(it.cp);   // lane E2-MCT1: the provider ran it before the device stored it
       open.push_back(o);
       continue;
     }

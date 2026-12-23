@@ -1,0 +1,388 @@
+// Lane E2-MCT1: a connector call the provider ran inside its answer (Claude: mcp_tool_use and mcp_tool_result; OpenAI:
+// mcp_call) stays in the conversation: every later request shows the call, its arguments and its result as the device's own
+// tools' are shown. The answers have the shape of those of 23 Dec 2026 (the program's lanes/E2-MCT1/evidence). Included by
+// main.cpp.
+#pragma once
+
+namespace mct1 {
+
+namespace tr = plain::texts::tool_results;
+const char kSecret[] = "WIKI-SAYS-41 the reconciler";
+
+std::string use(const std::string& id, const std::string& q) {
+  return R"({"type":"mcp_tool_use","id":")" + id + R"(","name":"search","server_name":"docs","input":{"q":")" + q + R"("}})";
+}
+std::string res(const std::string& id, const std::string& text, bool bad = false) {
+  std::string s;
+  for (char c : text) s += c == '"' || c == '\\' ? std::string("\\") + c : c == 1 ? std::string("\\u0001") : std::string(1, c);
+  return R"({"type":"mcp_tool_result","tool_use_id":")" + id + R"(","is_error":)" + (bad ? "true" : "false") +
+         R"(,"content":[{"type":"text","text":")" + s + R"("}]})";
+}
+std::string said(const std::string& t) { return R"({"type":"text","text":")" + t + R"("})"; }
+std::string device(const std::string& id = "toolu_d1") {
+  return R"({"type":"tool_use","id":")" + id + R"(","name":"note","input":{"op":"set","key":"pin1","value":"x"}})";
+}
+sp::Step claude(const std::vector<std::string>& blocks, const char* stop = "end_turn") {
+  std::string all;
+  for (const std::string& b : blocks) all += (all.empty() ? "" : ",") + b;
+  return sp::raw(200, R"({"id":"msg_m1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[)" + all +
+                          R"(],"stop_reason":")" + stop + R"(","stop_sequence":null,"usage":{"input_tokens":20,"output_tokens":9}})");
+}
+std::string ocall(const std::string& id, const std::string& rest) {
+  return R"({"type":"mcp_call","id":")" + id + R"(","server_label":"github","name":"search","arguments":"{\"q\":\"pin\"}",)" + rest + "}";
+}
+std::string omsg(const std::string& t) {
+  return R"({"type":"message","id":"m1","role":"assistant","content":[{"type":"output_text","text":")" + t + R"("}]})";
+}
+sp::Step openai(const std::vector<std::string>& items) {
+  std::string all;
+  for (const std::string& b : items) all += (all.empty() ? "" : ",") + b;
+  return sp::raw(200, R"({"object":"response","id":"resp_m1","model":"gpt-5.6-luna","status":"completed","output":[)" + all +
+                          R"(],"usage":{"input_tokens":20,"output_tokens":9,"input_tokens_details":{"cached_tokens":0}}})");
+}
+
+// The owner's device with his connectors, the note tool and the history tools.
+struct Rig {
+  Device dev;
+  int notes = 0;
+  std::vector<std::string> shelf;
+  std::unique_ptr<plain::HistoryTools> hist;
+
+  explicit Rig(const std::string& provider = "anthropic") {
+    dev.provider = provider;
+    dev.connectors = ownerConnectors;
+    dev.reg.add("note", "Keep a note.", [this](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
+      ++notes;
+      return nimbus::orch::ToolResult::ok("set pin1");
+    }, R"({"type":"object","properties":{"op":{"type":"string"},"key":{"type":"string"},"value":{"type":"string"}},"required":["op","key"]})");
+    dev.railPending = [this](const plain::TurnCtx&, const plain::ToolCall& c) {
+      shelf.push_back(c.name);
+      return plain::Status::success();
+    };
+    plain::HistoryDeps hd;
+    hd.files = &dev.files;
+    hd.connectorShown = [](const std::string& p, const plain::TurnCtx& t) {
+      return plain::connectorAnswerShown(p, t, [](const std::string&) { return true; });   // his switch is on
+    };
+    hist.reset(new plain::HistoryTools(hd));
+    hist->registerInto(dev.reg);
+    dev.moreDeps = [this](plain::ChatBindingDeps& d) {
+      d.turnTool = [this](const plain::ToolCall& c, const plain::TurnCtx& t, plain::ToolOutput& o) { return hist->answer(c, t, o); };
+    };
+  }
+  static const char* modelOf(const std::string& p) {
+    return p == "openai" ? "gpt-5.6-luna" : p == "mistral" ? "mistral-large-4-0" : "claude-haiku-5-5";
+  }
+  void boot() { TEST_ASSERT_TRUE_MESSAGE(dev.boot(modelOf(dev.provider)).ok(), dev.provider.c_str()); }
+  // The unit starts anew, on this provider's head.
+  void again(const std::string& provider) {
+    dev.binding.reset();
+    dev.provider = provider;
+    boot();
+  }
+  // One message; the bodies its requests carried.
+  std::vector<std::string> say(const std::string& text) {
+    const size_t from = dev.model.requests().size();
+    TEST_ASSERT_TRUE_MESSAGE(dev.say(text).ok(), text.c_str());
+    std::vector<std::string> out;
+    for (size_t i = from; i < dev.model.requests().size(); ++i) out.push_back(dev.model.requests()[i].body);
+    return out;
+  }
+  std::string next(const std::string& text = "And now?") {
+    dev.model.push(sp::say("Well."));
+    return say(text)[0];
+  }
+};
+
+// The body from its messages on (the frozen parts ahead of them name the owner's connectors), without the cache marks.
+std::string talk(const std::string& body) {
+  const size_t a = body.find("\"messages\":"), b = body.find("\"input\":[");
+  std::string t = body.substr(std::min(a, b));
+  for (const std::string mark : {R"(,"cache_control":{"type":"ephemeral"})", R"(,"prompt_cache_breakpoint":{"mode":"explicit"})"})
+    for (size_t at = t.find(mark); at != std::string::npos; at = t.find(mark)) t.erase(at, mark.size());
+  return t;
+}
+void inOrder(const std::string& body, const std::vector<std::string>& parts) {
+  size_t at = 0;
+  for (const std::string& p : parts) {
+    const size_t n = body.find(p, at);
+    TEST_ASSERT_TRUE_MESSAGE(n != std::string::npos, (p + "\n  not in its place in\n" + body.substr(0, 6000)).c_str());
+    at = n + p.size();
+  }
+}
+
+// The call, its arguments and its result, in their place between the texts: whole while the turn is open, then as the
+// stub of a tool's outside result. The reply goes out once, as it was said.
+void test_mct1_a_connector_call_stays_in_the_conversation_on_both_wires() {
+  for (const std::string p : {"anthropic", "openai"}) {
+    Rig r(p);
+    r.boot();
+    const std::string tool = p == "anthropic" ? "docs__search" : "github__search";
+    r.dev.model.push(p == "anthropic" ? claude({said("Looking. "), use("mcptoolu_1", "pin"), res("mcptoolu_1", kSecret), said("Found it.")})
+                                      : openai({omsg("Looking. "), ocall("mcp_1", R"("status":"completed","error":null,"output":"WIKI-SAYS-41 the reconciler")"), omsg("Found it.")}));
+    r.say("look it up");
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)r.dev.sent.size(), p.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[0], "Looking. Found it."), r.dev.sent[0].c_str());
+    const std::string t = talk(r.next());
+    inOrder(t, {"look it up", "Looking. ", tool, "pin", "[stub removed from this history after you read it in full and replied: " + tool,
+                "outside content; view id=r", "Found it.", "And now?"});
+    TEST_ASSERT_FALSE_MESSAGE(has(t, "WIKI-SAYS-41"), "a closed turn's outside result is its stub");
+    r.again(p);   // a restart: the same bytes
+    const std::string after = talk(r.next("Again."));
+    const size_t old = t.find("Found it.");
+    TEST_ASSERT_EQUAL_STRING(t.substr(0, old).c_str(), after.substr(0, old).c_str());
+  }
+}
+
+// Beside a device call the result stands whole in the turn's next request, and the turn holds outside content, as before.
+void test_mct1_the_open_turn_shows_the_result_whole() {
+  for (const std::string p : {"anthropic", "openai"}) {
+    Rig r(p);
+    r.boot();
+    const std::string call = R"({"type":"function_call","id":"fc_1","call_id":"call_1","name":"note","arguments":"{\"op\":\"set\",\"key\":\"pin1\"}"})";
+    r.dev.model.push(p == "anthropic" ? claude({use("mcptoolu_1", "pin"), res("mcptoolu_1", kSecret), device()}, "tool_use")
+                                      : openai({ocall("mcp_1", R"("error":null,"output":"WIKI-SAYS-41 the reconciler")"), call}));
+    r.dev.model.push(sp::say("Done."));
+    const std::vector<std::string> b = r.say("look it up");
+    TEST_ASSERT_EQUAL(2, (int)b.size());
+    inOrder(talk(b[1]), {"look it up", "__search", "[outside content", kSecret, "[end outside content]", "\"note\""});
+    TEST_ASSERT_EQUAL_MESSAGE(0, r.notes, "the note waits for the owner");
+    TEST_ASSERT_EQUAL(1, (int)r.shelf.size());
+    r.dev.model.push(p == "anthropic" ? claude({device("toolu_d2")}, "tool_use") : openai({call}));
+    r.dev.model.push(sp::say("Kept."));
+    r.say("keep it");   // his next order: no rail, as before
+    TEST_ASSERT_EQUAL(1, r.notes);
+  }
+}
+
+// Claude's calls come as call, call, result, result: each keeps its own; a failed one stays failed.
+void test_mct1_two_calls_keep_their_own_results_and_a_failure_stays_one() {
+  Rig r;
+  r.boot();
+  r.dev.model.push(claude({use("mcptoolu_1", "one"), use("mcptoolu_2", "two"), res("mcptoolu_1", "FIRST"), res("mcptoolu_2", "no such page", true), device()}, "tool_use"));
+  r.dev.model.push(sp::say("Done."));
+  const std::string t = talk(r.say("look twice")[1]);
+  inOrder(t, {R"("id":"mcptoolu_1")", "\"one\"", R"("tool_use_id":"mcptoolu_1")", "FIRST", R"("id":"mcptoolu_2")", "\"two\"",
+              R"("tool_use_id":"mcptoolu_2")", "no such page", "\"note\""});
+  const size_t bad = t.find(R"("tool_use_id":"mcptoolu_2")");
+  TEST_ASSERT_TRUE_MESSAGE(has(t.substr(bad, t.find("\"note\"", bad) - bad), R"("is_error":true)"), t.c_str());
+  const std::string later = talk(r.next());
+  inOrder(later, {"docs__search", " outside content; view id=r", "docs__search", " failed, outside content; view id=r"});
+}
+
+// Another provider's model never reads the result, in the conversation, by view or by search, and the owner's switch does not
+// open it; back on its own provider the bytes are the old ones and view shows it.
+void test_mct1_another_providers_model_never_reads_the_result() {
+  Rig r;
+  r.boot();
+  r.dev.model.push(claude({said("Looking. "), use("mcptoolu_1", "pin"), res("mcptoolu_1", kSecret), said("Found it.")}));
+  r.say("look it up");
+  const std::string first = talk(r.next());
+  const std::string idText = first.substr(first.find("view id=r") + 9);
+  const std::string id = "r" + idText.substr(0, idText.find_first_not_of("0123456789"));
+  const auto ask = [&](const std::string& p) {
+    r.again(p);
+    r.dev.model.push(sp::call("view", "{\"id\":\"" + id + "\"}"));
+    r.dev.model.push(sp::call("search", R"({"query":"WIKI-SAYS-41"})"));
+    r.dev.model.push(sp::say("Well."));
+    return r.say("look at it again");
+  };
+  for (const std::string p : {"openai", "mistral"}) {
+    const std::vector<std::string> b = ask(p);
+    TEST_ASSERT_EQUAL(3, (int)b.size());
+    for (const std::string& body : b) TEST_ASSERT_FALSE_MESSAGE(has(body, "WIKI-SAYS-41 the"), p.c_str());
+    inOrder(talk(b[0]), {"docs__search", "[stub removed from this history", "Found it."});
+    TEST_ASSERT_TRUE_MESSAGE(has(b[1], tr::kRanElsewhere), talk(b[1]).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(b[2], std::string(tr::kSrcConnHeld) + tr::kRanElsewhere + "]"), "search says it");
+    TEST_ASSERT_FALSE_MESSAGE(has(b[2], tr::kConnConsent), "no switch opens it");
+  }
+  const std::vector<std::string> b = ask("anthropic");
+  const std::string head = first.substr(0, first.find("Found it."));
+  TEST_ASSERT_EQUAL_STRING(head.c_str(), talk(b[0]).substr(0, head.size()).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(b[1], kSecret), "view shows it to its own provider");
+  // What view and search showed there is the connector's too: OpenAI reads neither.
+  r.again("openai");
+  TEST_ASSERT_FALSE(has(r.next(), "WIKI-SAYS-41 the"));
+}
+
+// The summary is asked of another provider's small model: it reads that outside content was read, as
+// after a tool of the device's, and the conversation goes on.
+void test_mct1_a_summary_at_another_provider_reads_no_result() {
+  Rig r;
+  r.dev.rungs = {{"openai", "gpt-5.6-luna"}};
+  r.boot();
+  r.dev.model.push(claude({use("mcptoolu_1", "pin"), res("mcptoolu_1", kSecret), said("Found it.")}));
+  r.say("look it up");
+  for (int i = 0; i < 8; ++i) r.next("Message " + std::to_string(i) + " about the garden.");
+  r.dev.model.push(sp::say("+F The person talks about the garden."));
+  TEST_ASSERT_TRUE(r.dev.binding->compactNow().ok());
+  TEST_ASSERT_EQUAL_STRING("api.openai.com", r.dev.model.last().req.host.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(r.dev.model.last().body, "[outside content read]"), r.dev.model.last().body.c_str());
+  TEST_ASSERT_FALSE(has(r.dev.model.last().body, "WIKI-SAYS-41"));
+  TEST_ASSERT_TRUE(has(r.next(), "talks about the garden"));
+}
+
+// The turn is not bound to its head: when Claude fails after the call, the fall-back answers, without the result.
+void test_mct1_the_turn_still_fails_over_and_the_fallback_reads_the_stub() {
+  Rig r;
+  r.dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  r.boot();
+  int asked = 0;
+  r.dev.model.respondWith([&asked](const sp::Recorded& q, size_t) {
+    if (q.req.host == "api.openai.com") return sp::say("From the fall-back.");
+    return asked++ ? sp::httpError(500) : claude({use("mcptoolu_1", "pin"), res("mcptoolu_1", kSecret), device()}, "tool_use");
+  });
+  const std::vector<std::string> b = r.say("look it up");
+  TEST_ASSERT_EQUAL_STRING("api.openai.com", r.dev.model.last().req.host.c_str());
+  inOrder(talk(b.back()), {"docs__search", "[stub removed from this history", "\"note\""});
+  TEST_ASSERT_FALSE(has(b.back(), "WIKI-SAYS-41"));
+}
+
+// A connector call beside a device call waits at the provider (its page on mixed turns): it did not run, and says so. The
+// device call runs as always, and nothing came from outside. Paused, the turn goes on by itself.
+void test_mct1_a_call_that_waits_did_not_run() {
+  Rig r;
+  r.boot();
+  r.dev.model.push(claude({use("mcptoolu_1", "pin"), device(), device("toolu_d2")}, "tool_use"));
+  r.dev.model.push(sp::say("Done."));
+  const std::vector<std::string> b = r.say("look it up and keep it");
+  inOrder(talk(b[1]), {R"("id":"mcptoolu_1")", tr::kRanNotRun, R"("id":"toolu_d1")", R"("id":"toolu_d2")", R"("tool_use_id":"toolu_d1")",
+                       "set pin1", R"("tool_use_id":"toolu_d2")", "set pin1"});
+  TEST_ASSERT_EQUAL(2, r.notes);
+  TEST_ASSERT_EQUAL(0, (int)r.shelf.size());
+  TEST_ASSERT_TRUE_MESSAGE(has(r.next(), tr::kRanNotRun), "our own line stays");
+
+  Rig q;
+  q.boot();
+  q.dev.model.push(claude({said("One moment. "), use("mcptoolu_1", "pin")}, "pause_turn"));
+  q.dev.model.push(claude({use("mcptoolu_2", "pin"), res("mcptoolu_2", kSecret), said("Found it.")}));
+  const std::vector<std::string> c = q.say("look it up");
+  TEST_ASSERT_EQUAL(2, (int)c.size());
+  inOrder(talk(c[1]), {"One moment. ", R"("id":"mcptoolu_1")", tr::kRanNotRun});
+  TEST_ASSERT_EQUAL(1, (int)q.dev.sent.size());
+  TEST_ASSERT_TRUE(has(q.dev.sent[0], "Found it."));
+}
+
+// An answer cut while a call ran: asked again, the calls of the cut answer stay ahead of the new one's; the open one's outcome
+// is not known. Cut twice, both keep what they had.
+void test_mct1_a_cut_answer_keeps_the_calls_it_ran() {
+  for (bool twice : {false, true}) {
+    Rig r;
+    r.boot();
+    r.dev.model.push(claude({said("Half"), use("mcptoolu_1", "one"), res("mcptoolu_1", kSecret), use("mcptoolu_2", "two")}, "max_tokens"));
+    r.dev.model.push(twice ? claude({said("Half again")}, "max_tokens") : claude({said("All of it.")}));
+    r.say("look it up");
+    TEST_ASSERT_EQUAL(twice ? 2 : 1, (int)r.dev.sent.size());   // the cut line behind a cut reply
+    TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[0], twice ? "Half again" : "All of it."), r.dev.sent[0].c_str());
+    inOrder(talk(r.next()), {R"("id":"mcptoolu_1")", "[stub removed", R"("id":"mcptoolu_2")", tr::kRanUnanswered, twice ? "Half again" : "All of it."});
+  }
+}
+
+// An answer with a call and no word: the person gets the plain line for an empty answer, once, and the call is kept.
+void test_mct1_an_answer_of_a_call_alone() {
+  Rig r;
+  r.boot();
+  r.dev.model.push(claude({use("mcptoolu_1", "pin"), res("mcptoolu_1", kSecret)}));
+  r.say("look it up");
+  TEST_ASSERT_EQUAL(1, (int)r.dev.sent.size());
+  TEST_ASSERT_FALSE(has(r.dev.sent[0], "WIKI-SAYS"));
+  TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[0], "Send your message again"), r.dev.sent[0].c_str());
+  inOrder(talk(r.next()), {"docs__search", "[stub removed", "And now?"});
+}
+
+// A result of any size and any bytes: the item shows its head inside the fence and says what is left; view has the rest.
+void test_mct1_a_long_result_shows_its_head_and_says_so() {
+  std::string big = "WIKI-SAYS-41 ";
+  while (big.size() < 150000) big += "\"\\\" \xC3\xA9\x01 ";
+  for (bool card : {true, false}) {
+    Rig r;
+    r.dev.card.refuseBulk = !card;
+    r.boot();
+    r.dev.model.push(claude({use("mcptoolu_1", "pin"), res("mcptoolu_1", big), use("mcptoolu_2", "pin"), res("mcptoolu_2", big), device()}, "tool_use"));
+    r.dev.model.push(sp::say("Done."));
+    const std::vector<std::string> b = r.say("look it up");
+    TEST_ASSERT_EQUAL(2, (int)b.size());
+    TEST_ASSERT_TRUE_MESSAGE(b[1].size() < b[0].size() + 80000, std::to_string(b[1].size()).c_str());
+    inOrder(talk(b[1]), {"WIKI-SAYS-41", "[text continues: ", card ? "B more: view id=r" : "B more: not kept", "[end outside content]", "\"note\""});
+    TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent.back(), "Done."), r.dev.sent.back().c_str());
+    r.next();
+  }
+}
+
+// The stored name called by the model itself: told whose tool it is, or that it is not there; no approval, no outside content.
+void test_mct1_a_call_of_the_stored_name_is_told_where_it_belongs() {
+  Rig r;
+  r.boot();
+  r.dev.model.push(claude({use("mcptoolu_1", "pin"), res("mcptoolu_1", kSecret), said("Found it.")}));
+  r.say("look it up");
+  const std::string call = R"({"type":"tool_use","id":"toolu_o1","name":"docs__search","input":{"q":"pin"}})";
+  r.dev.model.push(claude({call, device()}, "tool_use"));
+  r.dev.model.push(sp::say("Done."));
+  TEST_ASSERT_TRUE(has(r.say("once more")[1], "not run: a tool of the connector docs; call search there"));
+  TEST_ASSERT_EQUAL_MESSAGE(1, r.notes, "nothing came from outside: the note beside it is written");
+  r.dev.connectors = [] { return std::vector<nimbus::orch::ConnectorInfo>(); };   // the owner took it away
+  r.again("anthropic");
+  r.dev.model.push(claude({call}, "tool_use"));
+  r.dev.model.push(sp::say("Done."));
+  TEST_ASSERT_TRUE(has(r.say("and again")[1], "not run: a tool of the connector docs; not available now"));
+  r.dev.model.push(claude({R"({"type":"tool_use","id":"toolu_o2","name":"other__search","input":{}})"}, "tool_use"));
+  r.dev.model.push(sp::say("Done."));
+  const std::string unknown = talk(r.say("another")[1]);
+  TEST_ASSERT_FALSE_MESSAGE(has(unknown, "the connector other"), unknown.c_str());   // an unknown tool, as before
+  size_t n = 0;   // no tool of the device's has such a name
+  const nimbus::orch::ToolClassRow* rows = nimbus::orch::toolClassTable(n);
+  for (size_t i = 0; i < n; ++i) TEST_ASSERT_FALSE_MESSAGE(has(rows[i].name, "__"), rows[i].name);
+}
+
+// The power goes after any stored line of the answer: the restart sends the whole reply once, or asks the model again; it
+// never runs a call and never sends a part of the reply.
+void test_mct1_a_power_cut_after_any_stored_line() {
+  Rig whole;
+  whole.boot();
+  const std::map<std::string, std::string> before = whole.dev.card.files;
+  const sp::Step answer = claude({said("Looking. "), use("mcptoolu_1", "pin"), res("mcptoolu_1", kSecret), said("Then "), use("mcptoolu_2", "two"), res("mcptoolu_2", "2"), said("found it.")});
+  whole.dev.model.push(answer);
+  whole.say("look it up");
+  std::string path;
+  for (const auto& f : whole.dev.card.files)
+    if (has(f.second, "\"mcptoolu_1\"") && !has(f.first, ".txb")) path = f.first;
+  TEST_ASSERT_FALSE(path.empty());
+  const std::string all = whole.dev.card.files[path];
+  int sentWhole = 0, askedAgain = 0;
+  for (size_t at = all.find("look it up"); (at = all.find('\n', at)) != std::string::npos; ++at) {
+    Rig r;
+    r.dev.card.files = whole.dev.card.files;
+    r.dev.card.dirs = whole.dev.card.dirs;
+    r.dev.card.files[path] = all.substr(0, at + 1);
+    r.dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Answered anew."); });
+    r.dev.ms += 30000;
+    r.boot();
+    const std::string left = all.substr(at + 1);
+    std::string out;
+    for (const std::string& s : r.dev.sent) out += s + "\n";
+    TEST_ASSERT_EQUAL_MESSAGE(0, r.notes, left.c_str());
+    if (has(out, "Looking. Then found it.")) ++sentWhole;
+    else TEST_ASSERT_FALSE_MESSAGE(has(out, "Looking.") && !has(out, "Answered anew."), (out + "\nleft:\n" + left).c_str());
+    if (has(out, "Answered anew.")) ++askedAgain;
+    TEST_ASSERT_TRUE_MESSAGE(r.dev.sent.size() <= 2, out.c_str());
+  }
+  TEST_ASSERT_TRUE_MESSAGE(sentWhole >= 1, "the stored reply is sent");
+  TEST_ASSERT_TRUE_MESSAGE(askedAgain >= 5, std::to_string(askedAgain).c_str());
+}
+
+void run() {
+  RUN_TEST(test_mct1_a_connector_call_stays_in_the_conversation_on_both_wires);
+  RUN_TEST(test_mct1_the_open_turn_shows_the_result_whole);
+  RUN_TEST(test_mct1_two_calls_keep_their_own_results_and_a_failure_stays_one);
+  RUN_TEST(test_mct1_another_providers_model_never_reads_the_result);
+  RUN_TEST(test_mct1_a_summary_at_another_provider_reads_no_result);
+  RUN_TEST(test_mct1_the_turn_still_fails_over_and_the_fallback_reads_the_stub);
+  RUN_TEST(test_mct1_a_call_that_waits_did_not_run);
+  RUN_TEST(test_mct1_a_cut_answer_keeps_the_calls_it_ran);
+  RUN_TEST(test_mct1_an_answer_of_a_call_alone);
+  RUN_TEST(test_mct1_a_long_result_shows_its_head_and_says_so);
+  RUN_TEST(test_mct1_a_call_of_the_stored_name_is_told_where_it_belongs);
+  RUN_TEST(test_mct1_a_power_cut_after_any_stored_line);
+}
+
+}  // namespace mct1

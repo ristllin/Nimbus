@@ -216,6 +216,7 @@ struct Item {
   // r (lane E2-C2, ruling 158 A1): the provider whose connector answered ("mistral"); "" for every other result,
   // and for every result stored before it. view and search show such a result only where connector_call itself
   // would be allowed on the turn that asks.
+  // c and r (lane E2-MCT1): the provider that ran the connector itself, inside its own answer (ranThere).
   std::string cp;
   std::string st;                  // r: the stub text, computed once at capture (<= 400 B); c: the
                                    // arguments with each long string as its stub (tx::shownArgs)
@@ -242,6 +243,12 @@ struct Item {
   // e
   TurnEndFacts end;
 };
+
+// Lane E2-MCT1: whether a connector's mark (Item::cp) names a provider that ran the call inside its own answer ("anthropic",
+// "openai", "?" when it was not known): its result reaches that provider's models only (showResult, view, search). "mistral" is the
+// device's own connector_call, under the owner's switch (plain/connectors.h).
+inline constexpr char kOwnCallProvider[] = "mistral";
+inline bool ranThere(const std::string& cp) { return !cp.empty() && cp != kOwnCallProvider; }
 
 inline constexpr size_t kMaxLineBytes = 60000;      // with its newline; a longer line is refused, never cut
 inline constexpr size_t kTier1OwnerText = 12288;    // owner text kept inline

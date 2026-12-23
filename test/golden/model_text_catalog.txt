@@ -4,7 +4,7 @@
 # class core bytes=3204 ceiling=3204 entries=66 sha8=9c56ce92
 # class device_notes bytes=2652 ceiling=2652 entries=99 sha8=f0948ca2
 # class stubs bytes=855 ceiling=855 entries=38 sha8=889ec402
-# class tool_results bytes=13340 ceiling=13340 entries=816 sha8=c6074661
+# class tool_results bytes=13641 ceiling=13641 entries=823 sha8=fd40cb04
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12910 ceiling=13312 entries=145 sha8=41e033ba
@@ -711,6 +711,13 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	174a1d75	27	"not r
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	893d62e6	42	"not run: could not record the action first"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	829192d5	35	"not run: the turn reached its limit"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	59e63f5b	92	"outcome unknown: the device stopped while this call ran; it may or may not have taken effect"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	773baf87	90	"outcome unknown: the answer ended while this call ran; it may or may not have taken effect"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d585c45c	79	"a connector at another provider answered; its result is not shown to this model"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	12e303ce	33	"not run: a tool of the connector "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	3fa4fb1e	7	"; call "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	5df179ea	6	" there"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	ad056f2c	19	"; not available now"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	60b2b058	67	"not run: the answer ended first; call it again if you still need it"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	45c32e59	77	"no result: the device restarted before this call finished; it changed nothing"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c8d3aea1	47	"failed: the tool stopped with an internal error"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	36142d16	133	"not run again: an earlier call this turn had the same tool and arguments, nothing was written since, and its result above still holds"

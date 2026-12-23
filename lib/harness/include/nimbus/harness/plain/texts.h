@@ -498,6 +498,20 @@ inline constexpr char kNotRunLimit[] = "not run: the turn reached its limit";
 // A stored call with no stored result (the turn stopped while it ran), closed at the next turn open.
 inline constexpr char kOutcomeUnknown[] =
     "outcome unknown: the device stopped while this call ran; it may or may not have taken effect";
+// Lane E2-MCT1 (PC-0715): a connector call the provider ran whose answer never came: the model's answer ended first.
+inline constexpr char kRanUnanswered[] =
+    "outcome unknown: the answer ended while this call ran; it may or may not have taken effect";
+// view, and search after kSrcConnHeld, of a connector's result on a head of another provider than the one that ran the call
+// (PC-0716): the servers are signed in to the owner's accounts.
+inline constexpr char kRanElsewhere[] = "a connector at another provider answered; its result is not shown to this model";
+// A call of the name a connector's call is stored under (ranName), which no tool here has (PC-0718): the connector, then what
+// to do: "not run: a tool of the connector docs; call search there", or "; not available now" when no request carries it.
+inline constexpr char kRanTheirs[] = "not run: a tool of the connector ";
+inline constexpr char kRanCall[] = "; call ";
+inline constexpr char kRanThere[] = " there";
+inline constexpr char kRanGone[] = "; not available now";
+// One the provider had not started (RanCall::notRun; PC-0717).
+inline constexpr char kRanNotRun[] = "not run: the answer ended first; call it again if you still need it";
 // A stored call with no stored result and no stored intent, answered at the boot after a cut
 // (lane RB-X1, plain_resume.cpp): no effect runs before its intent is stored, so it changed
 // nothing (a call whose intent is stored gets kOutcomeUnknown instead).

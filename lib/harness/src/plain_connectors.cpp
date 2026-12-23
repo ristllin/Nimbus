@@ -212,7 +212,8 @@ std::string turnHeadProvider(const TurnCtx& turn) { return providerOfHost(turn);
 
 bool connectorAnswerShown(const std::string& provider, const TurnCtx& turn,
                           const std::function<bool(const std::string& provider)>& share) {
-  return turnHeadProvider(turn) == provider || (share && share(provider));
+  if (turnHeadProvider(turn) == provider) return true;
+  return !orch::tx::ranThere(provider) && share && share(provider);   // the switch is for connector_call's (E2-MCT1)
 }
 
 orch::ToolHandler connectorRegistryHandler() {

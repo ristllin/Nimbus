@@ -2943,3 +2943,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-UNA2 (23 Dec 2026, review Z1 of v6.3.0's last seams, ordered by the coordinator)
 - prd: section 8.1 (a result reaches the person as a report turn); AGENTS.md rule 9 (facts, no orders)
 - why: a report turn that the owner's limit stopped before any reply told nobody, so its results are told when a turn may run again (they counted as told, and nothing came). The second turn has the line of PC-0709 behind the report, for the same reason: an answer in between may have told them. It said "A restart cut the first try of this report.", which is not true after a limit. It says "The first try of this report was cut short." now, true for both, as many bytes. Tests: test_plain_agents test_a_second_try_is_told_that_it_is_one, test_a_report_the_limit_stopped_is_told_when_the_limit_is_raised.
+
+### PC-0721: a connector call the provider ran: no result, another provider's result, and its name called here
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 13340 -> 13641
+- sha8: c6074661 -> fd40cb04
+- lane: E2-MCT1 (23 Dec 2026; the texts by the coordinator's rulings on the plan and on the tries)
+- prd: section 8.1 (the rails: outside content; a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: a call that the provider ran inside its own answer (Claude mcp_tool_use, OpenAI mcp_call) was thrown away, so the assistant denied that it had looked anything up. It is stored now as a call and its result. Four facts had no words. (1) The answer was cut while the call ran: "outcome unknown: the answer ended while this call ran; it may or may not have taken effect" (90 B, the sentence a stopped device's own calls have). (2) The provider had not started it, because a device call stood beside it or the answer paused: "not run: the answer ended first; call it again if you still need it" (67 B; the ordered words named the device call, which is not true of a paused answer). (3) view and search of such a result on another provider's model, which never reads it: "a connector at another provider answered; its result is not shown to this model" (79 B). (4) The model called the stored name itself (once in six Haiku tries): "not run: a tool of the connector docs; call search there", or "; not available now" (65 B in four parts). The ceiling moves by 301 B (13340 -> 13641). Tests: test_plain_chat_binding ran_calls_tests.h; tries with real models in the lane's evidence/TRIES.md.
+
+### PC-0722: the stub of a failed outside result says "failed" (engine 2; a file the catalog does not scan)
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 855 -> 855
+- sha8: 889ec402 -> 889ec402
+- lane: E2-MCT1 (23 Dec 2026, the coordinator's ruling 2b)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: the OpenAI wire has no error mark beside a result, so after its turn a failed connector call or web fetch read as one that had answered. The stub reads "r7 failed, outside content" in place of "r7 outside content" (+8 B, lib/core/src/orch_tx_rules.cpp kOutsideFailed), for results stored from now on: a stub is stored with its result and never written again. Test: test_tx_stub_rule test_rules_show_result_table.

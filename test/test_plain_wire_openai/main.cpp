@@ -273,6 +273,39 @@ void test_a_provider_connector_run_marks_the_step_outside_and_drops_its_reasonin
   TEST_ASSERT_EQUAL(1, (int)step.meta.size());
 }
 
+// Lane E2-MCT1: the connector calls OpenAI ran, with their output or their error, and their place in the text; a kept
+// reasoning item says how many of them stood before it.
+void test_the_connector_calls_of_an_answer_keep_their_results_and_their_place() {
+  const std::string head = R"({"object":"response","model":"gpt-5.6-luna","status":"completed","output":[)";
+  const std::string said = R"({"type":"message","role":"assistant","content":[{"type":"output_text","text":"Looking. "}]},)";
+  const std::string rs = R"({"type":"reasoning","id":"rs_c2","summary":[],"encrypted_content":"gAAAA2"},)";
+  const std::string msg = R"({"type":"message","role":"assistant","content":[{"type":"output_text","text":"Done."}]}]})";
+  const auto call = [](const std::string& id, const std::string& rest) {
+    return R"({"type":"mcp_call","id":")" + id + R"(","server_label":"github","name":"search","arguments":"{\"q\":1}",)" + rest + "},";
+  };
+  plain::ParsedStep s;
+  TEST_ASSERT_TRUE(parse(head + said + call("mcp_1", R"("status":"completed","error":null,"output":"3 issues")") +
+                             call("mcp_2", R"("status":"failed","error":{"type":"http_error","code":502},"output":null)") +
+                             call("mcp_3", R"("status":"failed","error":"refused","output":null)") +
+                             call("mcp_4", R"("status":"incomplete","error":null,"output":null)") + rs + msg, s).ok());
+  TEST_ASSERT_EQUAL_STRING("Looking. Done.", s.text.c_str());
+  TEST_ASSERT_EQUAL(4, (int)s.ran.size());
+  TEST_ASSERT_EQUAL(0, (int)s.calls.size());
+  TEST_ASSERT_EQUAL_STRING("github__search", s.ran[0].name.c_str());
+  TEST_ASSERT_EQUAL_STRING(R"({"q":1})", s.ran[0].argsJson.c_str());
+  TEST_ASSERT_EQUAL_STRING("3 issues", s.ran[0].result.c_str());
+  TEST_ASSERT_TRUE(s.ran[0].ok && s.ran[0].answered);
+  TEST_ASSERT_EQUAL(9, (int)s.ran[0].textBefore);
+  TEST_ASSERT_EQUAL_STRING(R"({"type":"http_error","code":502})", s.ran[1].result.c_str());
+  TEST_ASSERT_TRUE(!s.ran[1].ok && s.ran[1].answered);
+  TEST_ASSERT_EQUAL_STRING("refused", s.ran[2].result.c_str());
+  TEST_ASSERT_TRUE(!s.ran[2].ok && s.ran[2].answered);
+  TEST_ASSERT_FALSE(s.ran[3].answered);
+  TEST_ASSERT_FALSE(s.ran[3].notRun);
+  TEST_ASSERT_EQUAL(1, (int)s.meta.size());
+  TEST_ASSERT_EQUAL(4, (int)s.meta[0].ranBefore);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_stop_table_over_every_synthetic_answer);
@@ -283,5 +316,6 @@ int main(int, char**) {
   RUN_TEST(test_the_route_gives_the_path_and_the_cap);
   RUN_TEST(test_every_battery_request_has_the_documented_shape);
   RUN_TEST(test_a_provider_connector_run_marks_the_step_outside_and_drops_its_reasoning);
+  RUN_TEST(test_the_connector_calls_of_an_answer_keep_their_results_and_their_place);
   return UNITY_END();
 }

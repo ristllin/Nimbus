@@ -12,6 +12,7 @@
 #include <new>
 
 #include "nimbus/harness/channel.h"
+#include "nimbus/harness/jobs.h"   // fenceOutsideContent (lane E2-MCT1)
 #include "nimbus/harness/log.h"
 #include "nimbus/harness/plain/compact.h"   // recheckAsk: the account check (E2-PARK1)
 #include "nimbus/harness/plain/connector_watch.h"   // the connectors left out for now (lane E2-CON1)
@@ -363,7 +364,7 @@ class TurnRun {
       if (!st.ok() || t_.ex.err != ExchangeErr::None) break;               // failed or cut: ended
       const ParsedStep& step = t_.ex.step;
       if (step.outside) t_.sawOutside = t_.ctx.tainted = true;            // a provider-side connector answered
-      if (step.calls.empty() || t_.lastRound) {                            // no call: the text is the reply
+      if ((step.calls.empty() && !waits(step)) || t_.lastRound) {          // no call: the text is the reply
         if (!(st = finalAnswer(step)).ok() || t_.answered) break;
         continue;                                                          // held once: one more round
       }
@@ -375,6 +376,10 @@ class TurnRun {
   }
 
  private:
+  // Lane E2-MCT1: a connector call the provider had not run when its answer ended: one more round, as after a device call.
+  static bool waits(const ParsedStep& step) {
+    return std::any_of(step.ran.begin(), step.ran.end(), [](const RanCall& c) { return c.notRun; });
+  }
   // Text the model already wrote in this turn beside its calls: when the last round answers with
   // nothing, it is the reply, never lost behind a provider line (RB-W1b's report, lane RB-H81).
   void keepInterim(const std::string& text) {
@@ -1669,8 +1674,9 @@ class TurnRun {
     return false;
   }
   // Lane E2-C2: the providers whose connector answers this turn holds (each once).
+  // Not those of a connector the provider ran itself: another provider's head reads their stubs (tx::ShowFacts::reaches).
   void noteConnector(const std::string& provider) {
-    if (provider.empty()) return;
+    if (provider.empty() || tx::ranThere(provider)) return;
     if (std::find(t_.connectorFrom.begin(), t_.connectorFrom.end(), provider) == t_.connectorFrom.end())
       t_.connectorFrom.push_back(provider);
   }
@@ -2707,14 +2713,10 @@ class TurnRun {
   Status storeAnswer(const ParsedStep& step, bool fin) { return storeAnswer(step, fin, step.text); }
   Status storeAnswer(const ParsedStep& step, bool fin, const std::string& text) {
     t_.roundStart.push_back(c_.nextQ);
-    Status st = meta(step, 0);
-    if (st.ok() && (!text.empty() || step.calls.empty())) {
-      tx::Item& a = blank(tx::ItemKind::Assistant);
-      a.rd = (uint8_t)std::min<uint16_t>(t_.rounds, 255);
-      a.fin = fin;
-      st = tierText(text, a);   // over tier 1: bulk and a stub; the delivered text stays whole
-      if (st.ok()) st = put(a);
-    }
+    size_t said = 0;   // the text stored so far: what stood before the provider's own calls
+    Status st = step.ran.empty() ? Status::success() : storeRan(step, text, said);
+    if (st.ok()) st = meta(step, 0, step.ran.size());
+    if (st.ok()) st = storeRest(step, text, said, fin);
     t_.callQ.clear();
     for (size_t i = 0; st.ok() && i < step.calls.size(); ++i) {
       if (i && !(st = meta(step, (uint16_t)i)).ok()) break;
@@ -2731,6 +2733,66 @@ class TurnRun {
     }
     if (st.ok() && !step.calls.empty()) st = meta(step, (uint16_t)step.calls.size());
     return st;
+  }
+  // What the answer said after `said`; an answer without a call of the device's has such an item, blank or not.
+  Status storeRest(const ParsedStep& step, const std::string& text, size_t said, bool fin) {
+    if (text.size() <= said && (!step.calls.empty() || (!fin && !step.ran.empty()))) return Status::success();
+    return storeText(said ? text.substr(said) : text, fin);
+  }
+  Status storeText(const std::string& text, bool fin) {
+    tx::Item& a = blank(tx::ItemKind::Assistant);
+    a.rd = a_round();
+    a.fin = fin;
+    Status st = tierText(text, a);   // over tier 1: bulk and a stub; the delivered text stays whole
+    return st.ok() ? put(a) : st;
+  }
+
+  // Lane E2-MCT1: the connector calls the provider ran inside this answer, each as a call and its result where it stood
+  // between the texts, so that every later request shows them. They ran already: no intent, no effect of ours, no round.
+  __attribute__((noinline)) Status storeRan(const ParsedStep& step, const std::string& text, size_t& said) {
+    Status st = Status::success();
+    std::string from = slotNow();
+    if (from.empty()) from = "?";   // not known: no model reads the result
+    for (size_t i = 0; st.ok() && i < step.ran.size(); ++i) {
+      const RanCall& ran = step.ran[i];
+      if (!(st = meta(step, 0, i)).ok()) break;
+      const size_t upTo = std::min(ran.textBefore, text.size());
+      if (upTo > said) st = storeText(text.substr(said, upTo - said), false);
+      said = std::max(said, upTo);
+      if (!st.ok()) break;
+      tx::Item& c = blank(tx::ItemKind::Call);
+      c.id = ran.id;
+      c.n = ran.name;
+      if (!ran.notRun) c.cp = from;
+      if (!(st = tierArgs(c.n, ran.argsJson, c.args, c.st)).ok()) break;
+      t_.longArgs |= !c.st.empty();
+      c.rd = a_round();
+      if ((st = put(c)).ok()) st = ranResult(ran, from);
+    }
+    return st;
+  }
+  // The result: the connector's words as outside content, its provider with it. None came: our own line, no outside content.
+  Status ranResult(const RanCall& ran, const std::string& from) {
+    tx::Item& r = blank(tx::ItemKind::Result);
+    r.id = ran.id;
+    r.n = ran.name;
+    r.ok = ran.ok && ran.answered;
+    if (!ran.answered) return capture(r, ran.notRun ? texts::tool_results::kRanNotRun
+                                                    : texts::tool_results::kRanUnanswered, &ran);
+    t_.sawOutside = t_.ctx.tainted = true;   // a cut answer's too: the turn's end says it
+    r.cls = tx::ResultClass::Outside;
+    r.cp = from;
+    return capture(r, agent::fenceOutsideContent(ran.result), &ran, nullptr, &ran.result);
+  }
+  // A long result of such a call: the whole is in the bulk file, the item shows the head of the words and names view, as a
+  // long assistant text does (no card: the rest is not kept, and it says so). Any byte may take six in the stored line:
+  // this many always fit it.
+  static constexpr size_t kRanShownMax = 9000;
+  void ranHead(const std::string& words, tx::Item& r) {
+    const bool kept = !r.handle.empty();
+    std::string head;
+    if (tx::longTextHead(words, kRanShownMax, kept ? tx::viewPointer(r.q, bound()) : std::string(), head, kept).ok())
+      r.x = agent::fenceOutsideContent(head);
   }
   uint8_t a_round() const { return (uint8_t)std::min<uint16_t>(t_.rounds, 255); }
   uint64_t callQOf(size_t i) const { return i < t_.callQ.size() ? t_.callQ[i] : 0; }
@@ -2847,9 +2909,10 @@ class TurnRun {
     return tx::longTextHead(text, cap, kept ? tx::viewPointer(c_.nextQ, bound()) : std::string(), a.x, kept);
   }
 
-  Status meta(const ParsedStep& step, uint16_t beforeCall) {
+  // `ran`: before the first call, how many of the provider's own calls stood ahead of the part (lane E2-MCT1).
+  Status meta(const ParsedStep& step, uint16_t beforeCall, size_t ran = 0) {
     for (const MetaPart& m : step.meta) {
-      if (m.beforeCall != beforeCall) continue;
+      if (m.beforeCall != beforeCall || (!beforeCall && m.ranBefore != ran)) continue;
       tx::Item& k = blank(tx::ItemKind::RoundMeta);
       k.x = m.bytes;
       k.rd = a_round();
@@ -2972,7 +3035,29 @@ class TurnRun {
     return st;
   }
 
+  // Lane E2-MCT1: a call of a name the history shows a connector's call under. The connector is in this request, or its call
+  // is in the conversation; "" for every other name.
+  __attribute__((noinline)) std::string theirsLine(const std::string& name) {
+    namespace tr = texts::tool_results;
+    const orch::ToolRegistry* reg = t_.setup.facts.reg;
+    if (name.find("__") == std::string::npos || (reg && reg->has(name))) return std::string();
+    for (size_t p = name.find("__"); p != std::string::npos; p = name.find("__", p + 1))
+      if ((t_.plan.servers + " ").find(" " + name.substr(0, p + 2) + " ") != std::string::npos)
+        return tr::kRanTheirs + name.substr(0, p) + tr::kRanCall + name.substr(p + 2) + tr::kRanThere;
+    for (size_t i = 0; i < d_.arena->count(); ++i) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok() || e.kind != tx::ItemKind::Call || !d_.arena->get(i, t_.read).ok()) continue;
+      if (tx::ranThere(t_.read.cp) && t_.read.n == name) return tr::kRanTheirs + name.substr(0, name.find("__")) + tr::kRanGone;
+    }
+    return std::string();
+  }
+
   Status runCall(const ToolCall& call) {
+    const std::string theirs = theirsLine(call.name);
+    if (!theirs.empty()) {   // no run: no approval, no outside content; only the same call again is no progress
+      t_.progress.noteCall(call.name, call.argsJson, false, true, theirs);
+      return answerUnrun(call, theirs.c_str());
+    }
     const CallView view = viewOf(call);
     const orch::ToolClass& cls = view.cls;
     const PhotoView photoView = photoViewPolicy(view);   // E2-Z35: a view of a photo, decided before it runs
@@ -3108,7 +3193,9 @@ class TurnRun {
 
   // Tier 1 inline (a receipt of at most 2,048 B), tier 2 to the bulk file (larger internal
   // results, every outside result); the stub is computed once here and stored on the line.
-  Status capture(tx::Item& r, const std::string& text, const ToolCall* call, bool* stored = nullptr) {
+  // `words`: a provider's own connector call's, without the fence `text` has (lane E2-MCT1).
+  Status capture(tx::Item& r, const std::string& text, const ToolCall* call, bool* stored = nullptr,
+                 const std::string* words = nullptr) {
     r.q = c_.nextQ;   // the stub names it; put() assigns the same q
     r.bytes = (uint32_t)text.size();
     r.lines = text.empty() ? 0 : 1 + (uint32_t)std::count(text.begin(), text.end(), '\n');
@@ -3118,6 +3205,7 @@ class TurnRun {
         r.handle.clear();   // no bulk storage: kept inline, up to the whole-result cap
         r.x = text.substr(0, tx::kBulkWholeMax);
       }
+      if (words && words->size() > kRanShownMax) ranHead(*words, r);
     } else {
       r.x = text;
     }
@@ -3133,6 +3221,7 @@ class TurnRun {
     // (it shows the file as it is, not what the write answered), so only a read's result names it.
     if (r.cls != tx::ResultClass::Outside && r.n == "read_file") f.again = tx::wayBack(r.n, f.args);
     f.cls = r.cls;
+    f.failed = !r.ok;
     f.noCard = r.cls != tx::ResultClass::Receipt && r.handle.empty();
     f.bound = bound();
     if (!tx::stubText(f, r.st).ok()) r.st.clear();

@@ -340,7 +340,9 @@ E2_CEILINGS = {
     # rows' forms and the clr_ row's number, PC-0692).
     # Lane E2-BRF1 (23 Dec 2026, ordered by the coordinator): to exactly the size with PC-0714, the words over the chat
     # lines in a sub-agent's brief (182 B more; only in a brief, never in the head's request).
-    "tool_results": 13340,
+    # Lane E2-MCT1 (23 Dec 2026, ordered by the coordinator): moved by exactly the words added, PC-0721, what stands in
+    # place of the result of a connector call the provider ran (301 B on 13,340 B; each shown only when its case occurs).
+    "tool_results": 13641,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

@@ -710,6 +710,32 @@ void test_rules_show_result_table() {
           }
   tx::ShowAs got;
   TEST_ASSERT_TRUE(tx::showResult(tx::Item{}, tx::ShowFacts{}, got).err == tx::Err::InvalidArgument);
+  // Lane E2-MCT1: in the open turn, a connector's result that another provider than the request's ran is its stub; "" is the
+  // router or a provider not known. connector_call's own ("mistral") and every other result: as before.
+  for (const char* cp : {"", "mistral", "anthropic", "openai", "?"})
+    for (const char* to : {"", "mistral", "anthropic", "openai"}) {
+      tx::Item r;
+      r.kind = tx::ItemKind::Result;
+      r.q = 11, r.turn = 2, r.cls = tx::ResultClass::Outside, r.cp = cp;
+      const std::string reaches = to;
+      tx::ShowFacts f;
+      f.openTurn = 2;
+      TXB_OK(tx::showResult(r, f, got));
+      TEST_ASSERT_EQUAL_MESSAGE((int)tx::ShowAs::Whole, (int)got, cp);
+      f.reaches = &reaches;
+      TXB_OK(tx::showResult(r, f, got));
+      const bool ran = std::string(cp) == "anthropic" || std::string(cp) == "openai" || std::string(cp) == "?";
+      TEST_ASSERT_EQUAL_MESSAGE((int)(ran && reaches != cp), (int)(got == tx::ShowAs::Stub), (reaches + " reads " + cp).c_str());
+    }
+  tx::StubFacts sf;   // a failed outside result says so in its stub; no other class does
+  sf.tool = "docs__search", sf.args = "{}", sf.q = 7, sf.cls = tx::ResultClass::Outside, sf.failed = true, sf.bound.view = true;
+  std::string st;
+  TXB_OK(tx::stubText(sf, st));
+  TEST_ASSERT_EQUAL_STRING("[stub removed from this history after you read it in full and replied: docs__search({}) r7 failed, outside content; "
+                           "view id=r7 shows it again]", st.c_str());
+  sf.cls = tx::ResultClass::Bulk;
+  TXB_OK(tx::stubText(sf, st));
+  TEST_ASSERT_TRUE_MESSAGE(st.find("failed") == std::string::npos, st.c_str());
 }
 
 // Rung 3 over its class: the omitted prefix never reaches the newest 6 owner turns, frees

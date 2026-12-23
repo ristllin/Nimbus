@@ -303,6 +303,7 @@ void encodeRoundKinds(Writer& w, const Item& it) {
       fieldFlag(w, "eff", it.eff);
       fieldStr(w, "st", it.st);   // long arguments: their stub form, shown once the turn closed (RB-H81)
       fieldU64(w, "rd", it.rd);
+      fieldStr(w, "cp", it.cp);   // lane E2-MCT1: a call the provider ran
       return;
     case ItemKind::Intent:
       fieldStr(w, "id", it.id);
@@ -819,7 +820,7 @@ const FieldRule kFields[] = {
     TX_NUM("b", R, bytes),
     TX_NUM("l", R, lines),
     TX_STR("st", C | R, st),
-    TX_STR("cp", R, cp),
+    TX_STR("cp", C | R, cp),
     TX_STR("day", S, day),
     TX_NUM("thru", S, thru),
     TX_BOOL("ext", S, ext),
@@ -868,7 +869,7 @@ void clearItem(Item& it) {
   it.tzMinutes = 0, it.m = 0;
   it.trigger.clear(), it.head.clear(), it.profile.clear(), it.photos.clear();
   it.attempt = 0, it.rd = 0, it.fin = false, it.wr.clear();
-  it.id.clear(), it.n.clear(), it.args.clear(), it.handle.clear(), it.st.clear();
+  it.id.clear(), it.n.clear(), it.args.clear(), it.handle.clear(), it.st.clear(), it.cp.clear();
   it.eff = false, it.ok = true, it.cls = ResultClass::Receipt, it.bytes = 0, it.lines = 0;
   it.note = NoteClass::Unknown;
   it.day.clear(), it.why.clear(), it.sup.clear(), it.msgIds.clear();

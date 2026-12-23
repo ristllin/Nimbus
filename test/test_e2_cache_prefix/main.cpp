@@ -420,7 +420,7 @@ struct Device {
   void say(const std::string& chat, const std::string& text, std::vector<sp::Step> steps = {}) {
     resident_(chat);
     for (const sp::Step& s : steps) model.push(s);
-    model.push(sp::say(answer.empty() ? "done: " + text : answer));
+    model.push(!rawAnswer.empty() ? sp::raw(200, rawAnswer) : sp::say(answer.empty() ? "done: " + text : answer));
     const size_t before = model.requests().size();
     plain::ChatMessage m;
     m.text = text;
@@ -441,6 +441,7 @@ struct Device {
   agent::Platform platform;
   uint32_t ms = 1000;
   sp::ScriptedProvider model;
+  std::string rawAnswer;   // lane E2-MCT1: the answer's body, in place of a text
   Card card;
   tx::CardTxFiles files;
   nimbus::orch::ToolRegistry reg;
@@ -1471,6 +1472,90 @@ static void test_con1_a_connector_left_out_keeps_the_whole_prefix() {
   plain::connectorWatch = plain::ConnectorWatch();
   TEST_ASSERT_EQUAL_STRING("", red.c_str());
 }
+// Lane E2-MCT1: an answer in which the provider ran connectors, as each wire writes it: `n` calls, the last failed; `waits`: one
+// more that has not run; `reads`: a device call after them.
+static std::string ranAnswer(bool openai, int n, bool waits, bool reads) {
+  std::string b, e;
+  for (int i = 0; i < n + (waits ? 1 : 0); ++i) {
+    const std::string id = "ran" + std::to_string(i);
+    const bool bad = i && i + 1 == n;
+    if (openai) {
+      b += R"({"type":"mcp_call","id":")" + id + R"(","server_label":"docs","name":"search","arguments":"{\"q\":1}",)" +
+           (i >= n ? R"("status":"incomplete","error":null,"output":null)" : bad ? R"("status":"failed","error":"gone","output":null)"
+                                                                                  : R"("status":"completed","error":null,"output":"three \"rows\"")") + "},";
+      continue;
+    }
+    b += R"({"type":"mcp_tool_use","id":")" + id + R"(","name":"search","server_name":"docs","input":{"q":1}},)";
+    if (i < n) e += R"({"type":"mcp_tool_result","tool_use_id":")" + id + R"(","is_error":)" + (bad ? "true" : "false") + R"(,"content":[{"type":"text","text":"three rows"}]},)";
+  }
+  if (openai)
+    return R"({"object":"response","id":"resp_1","model":"gpt-5.6-luna","status":"completed","output":[)" + b +
+           (reads ? R"({"type":"function_call","id":"fc_1","call_id":"call_r1","name":"read_file","arguments":"{\"path\":\"notes/a.md\"}"})"
+                  : R"({"type":"message","id":"m1","role":"assistant","content":[{"type":"output_text","text":"Three."}]})") +
+           R"(],"usage":{"input_tokens":20,"output_tokens":9,"input_tokens_details":{"cached_tokens":0}}})";
+  return R"({"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":"Looking."},)" + b + e +
+         (reads ? R"({"type":"tool_use","id":"toolu_r1","name":"read_file","input":{"path":"notes/a.md"}}],"stop_reason":"tool_use")"
+                : R"({"type":"text","text":"Three."}],"stop_reason":"end_turn")") +
+         R"(,"stop_sequence":null,"usage":{"input_tokens":20,"output_tokens":9}})";
+}
+// The entries of a request's messages ahead of its newest message from the person, without the cache marks.
+static std::vector<std::string> closedEntries(const std::string& body, size_t want = SIZE_MAX) {
+  std::string s = stripMarks(body);
+  const std::string mark = R"(,"prompt_cache_breakpoint":{"mode":"explicit"})";
+  for (size_t at = s.find(mark); at != std::string::npos; at = s.find(mark, at)) s.erase(at, mark.size());
+  ArduinoJson::JsonDocument d;
+  TEST_ASSERT_FALSE(deserializeJson(d, s));
+  std::vector<std::string> out;
+  size_t newest = 0;
+  for (ArduinoJson::JsonVariantConst e : d[d["messages"].isNull() ? "input" : "messages"].as<ArduinoJson::JsonArrayConst>()) {
+    if (e["role"] == "user" && std::string(e["content"][0]["text"] | "").rfind("[20", 0) == 0) newest = out.size();   // its time
+    out.push_back(e["role"] == "developer" ? std::string("the notes and the files") : json(e));   // ruleA's
+  }
+  out.resize(std::min(want == SIZE_MAX ? newest : want, out.size()));
+  return out;
+}
+// Days with such answers between every other act: what was sent once keeps its bytes, on both wires.
+static void test_mct1_connector_answers_keep_the_prefix_over_generated_days() {
+  for (uint32_t seed = 0; seed < 24; ++seed) {
+    Device dev;
+    dev.openai = seed % 2;
+    dev.connectors = {toolServer("docs", dev.openai)};
+    dev.rules();
+    std::mt19937 rng(900 + seed);
+    dev.say("1001", "hello");
+    int ran = 0;
+    for (int i = 0; i < 12; ++i) {
+      const std::string n = std::to_string(i);
+      if (rng() % 2) {
+        chatAct(dev, rng, (Act)(rng() % 8), n);
+        continue;
+      }
+      ++ran;
+      dev.pause(20 + rng() % 200);
+      const int calls = 1 + rng() % 3;
+      if (rng() % 2) {
+        dev.rawAnswer = ranAnswer(dev.openai, calls, false, false);
+        dev.say("1001", "ask the connector " + n);
+        dev.rawAnswer.clear();
+      } else {
+        dev.say("1001", "ask the connector and read " + n, {sp::raw(200, ranAnswer(dev.openai, calls - 1, true, true))});
+      }
+    }
+    TEST_ASSERT_TRUE(ran > 0);
+    TEST_ASSERT_TRUE_MESSAGE(dev.sent.back().body.find("docs__search") != std::string::npos, "the calls ride");
+    if (!dev.openai) TEST_ASSERT_EQUAL_STRING_MESSAGE("", ruleA(dev, "1001").c_str(), std::to_string(seed).c_str());
+    const Sent* prev = nullptr;
+    for (const Sent& s : dev.sent) {
+      if (s.chat != "1001") continue;
+      if (prev) {
+        const std::vector<std::string> was = closedEntries(prev->body), is = closedEntries(s.body, was.size());
+        TEST_ASSERT_EQUAL(was.size(), is.size());
+        for (size_t i = 0; i < was.size(); ++i) TEST_ASSERT_EQUAL_STRING_MESSAGE(was[i].c_str(), is[i].c_str(), std::to_string(seed).c_str());
+      }
+      prev = &s;
+    }
+  }
+}
 // A file saved on the web page between two messages: the head learns of it, and the prefix stands.
 static void test_cch2_a_file_from_outside_keeps_the_whole_prefix() {
   Device dev;
@@ -2059,6 +2144,7 @@ int main(int, char**) {
   RUN_TEST(test_a_file_beside_a_helpers_report_is_told);
   RUN_TEST(test_cch2_every_kind_of_turn_keeps_the_whole_prefix);
   RUN_TEST(test_cch2_open_questions_stay_in_a_turn_nobody_writes);
+  RUN_TEST(test_mct1_connector_answers_keep_the_prefix_over_generated_days);
   RUN_TEST(test_cch2_a_file_from_outside_keeps_the_whole_prefix);
   RUN_TEST(test_con1_a_connector_left_out_keeps_the_whole_prefix);
   RUN_TEST(test_cch2_what_is_closed_is_refused_at_the_call);

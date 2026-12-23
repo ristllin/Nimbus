@@ -5214,6 +5214,10 @@ shared memory pool would let anyone who can write a memory put words into
 everyone else's conversations, including an admin's, which is a prompt
 injection channel. Device-level facts live in the admin's namespace instead.
 
+**What a connector answered is part of the conversation.** With the new engine
+the SD card keeps each connector call the assistant made, its arguments and its
+result, for as long as it keeps the rest of that conversation.
+
 **Files may be shared, and sharing is read-only.** A person can mark their own
 file shared, which makes it visible and readable to everyone. It does not
 become writable: another person cannot overwrite it, and cannot un-share it

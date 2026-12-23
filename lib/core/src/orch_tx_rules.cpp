@@ -30,6 +30,8 @@ constexpr const char kArgNotContent[] = ": an argument sent earlier, not content
 constexpr const char kArgFile[] = " shows the file";
 constexpr const char kOutsideFrame[] = ": ";
 constexpr const char kOutsideMid[] = " outside content";
+constexpr const char kOutsideFailed[] = " failed, outside content";   // lane E2-MCT1
+const char* outsideMid(const StubFacts& f) { return f.failed ? kOutsideFailed : kOutsideMid; }
 constexpr const char kNoClock[] = "--:--";
 constexpr const char kOmissionMid[] = " earlier turns, ";
 constexpr const char kOmissionTail[] = ", not shown: search finds them]";
@@ -303,7 +305,7 @@ Status stubText(const StubFacts& f, std::string& out) {
     std::string call = s.substr(std::strlen(kStubOpen));   // the tool
     call += '(';
     appendLine(call, f.args, kStubArgsPreviewBytes, true);
-    call += ") r" + q + kOutsideMid;
+    call += ") r" + q + outsideMid(f);
     s = std::string(kStubOpen) + (f.noCard ? kPhotoNotAttached : kResultShownInFull) + kOutsideFrame + call;
     if (f.noCard) {
       s += kResultNoCard;
@@ -564,14 +566,21 @@ bool looksLikeStub(const std::string& text) {
   return text[b - 1] == ']' || text[b - 1] == ')';
 }
 
+namespace {
+// A connector's answer the request's head may not get: another provider ran the call itself (lane E2-MCT1), or
+// connector_call's, named by the engine (lane E2-C2 round 3).
+bool notForThisHead(const std::string& cp, const ShowFacts& f) {
+  if (f.reaches && ranThere(cp)) return cp != *f.reaches;
+  return f.stubConnectors && std::find(f.stubConnectors->begin(), f.stubConnectors->end(), cp) != f.stubConnectors->end();
+}
+}  // namespace
+
 Status showResult(const Item& r, const ShowFacts& f, ShowAs& out) {
   out = ShowAs::Whole;
   if (r.kind != ItemKind::Result || (f.superseded && !std::is_sorted(f.superseded->begin(), f.superseded->end())))
     return Status::fail(Err::InvalidArgument, "tx::showResult");
   if (f.superseded && std::binary_search(f.superseded->begin(), f.superseded->end(), r.q)) out = ShowAs::Stub;
-  else if (!r.cp.empty() && f.stubConnectors &&   // lane E2-C2 round 3: its head may not get it
-           std::find(f.stubConnectors->begin(), f.stubConnectors->end(), r.cp) != f.stubConnectors->end())
-    out = ShowAs::Stub;
+  else if (!r.cp.empty() && notForThisHead(r.cp, f)) out = ShowAs::Stub;
   else if (r.cls == ResultClass::Receipt) out = ShowAs::Whole;   // tier 1: verbatim until compacted
   else if (r.q <= f.pointer) out = ShowAs::Stub;
   else if (r.cls == ResultClass::Outside && r.turn != f.openTurn) out = ShowAs::Stub;

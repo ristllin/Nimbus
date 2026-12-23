@@ -87,6 +87,7 @@ inline tx::Item fullItem(tx::ItemKind kind, uint64_t q, Rng& r, size_t textMax =
   it.bytes = static_cast<uint32_t>(r.nonzero(0xFFFFFFFFu));
   it.lines = static_cast<uint32_t>(r.nonzero(0xFFFFFFFFu));
   it.st = anyBytes(r, 120);
+  it.cp = word(r, 9);
   it.note = static_cast<tx::NoteClass>(r.below(7));
   it.day = anyBytes(r, 10);
   it.thru = r.nonzero(UINT64_MAX - 1);
@@ -148,11 +149,11 @@ inline tx::Item project(const tx::Item& in) {
       o.x = in.x, o.rd = in.rd, o.fin = in.fin, o.handle = in.handle;
       if (in.cls == tx::ResultClass::Outside) o.cls = in.cls;   // the one class an a carries (E2-SML3)
       break;
-    case tx::ItemKind::Call: o.id = in.id, o.n = in.n, o.args = in.args, o.eff = in.eff, o.rd = in.rd, o.st = in.st; break;
+    case tx::ItemKind::Call: o.id = in.id, o.n = in.n, o.args = in.args, o.eff = in.eff, o.rd = in.rd, o.st = in.st, o.cp = in.cp; break;
     case tx::ItemKind::Intent: o.id = in.id, o.n = in.n; break;
     case tx::ItemKind::Result:
       o.id = in.id, o.n = in.n, o.ok = in.ok, o.cls = in.cls, o.x = in.x, o.handle = in.handle, o.bytes = in.bytes,
-      o.lines = in.lines, o.st = in.st;
+      o.lines = in.lines, o.st = in.st, o.cp = in.cp;
       break;
     case tx::ItemKind::RoundMeta: o.x = in.x, o.rd = in.rd, o.wr = in.wr; break;
     case tx::ItemKind::DeviceNote:
@@ -182,7 +183,7 @@ inline std::string firstDifference(const tx::Item& a, const tx::Item& b) {
   TXGEN_SAME(ch) TXGEN_SAME(src) TXGEN_SAME(m) TXGEN_SAME(trigger) TXGEN_SAME(head) TXGEN_SAME(profile)
   TXGEN_SAME(attempt) TXGEN_SAME(photos) TXGEN_SAME(rd) TXGEN_SAME(wr) TXGEN_SAME(fin) TXGEN_SAME(id) TXGEN_SAME(n)
   TXGEN_SAME(args) TXGEN_SAME(eff) TXGEN_SAME(ok) TXGEN_SAME(cls) TXGEN_SAME(handle) TXGEN_SAME(bytes)
-  TXGEN_SAME(lines) TXGEN_SAME(st) TXGEN_SAME(note) TXGEN_SAME(day) TXGEN_SAME(thru) TXGEN_SAME(ext)
+  TXGEN_SAME(lines) TXGEN_SAME(st) TXGEN_SAME(cp) TXGEN_SAME(note) TXGEN_SAME(day) TXGEN_SAME(thru) TXGEN_SAME(ext)
   TXGEN_SAME(stub) TXGEN_SAME(why) TXGEN_SAME(sup) TXGEN_SAME(msgIds) TXGEN_SAME(end.cause)
   TXGEN_SAME(end.rounds) TXGEN_SAME(end.tools) TXGEN_SAME(end.headRequests) TXGEN_SAME(end.probeRequests)
   TXGEN_SAME(end.promptTokens) TXGEN_SAME(end.outputTokens) TXGEN_SAME(end.cacheReadTokens)

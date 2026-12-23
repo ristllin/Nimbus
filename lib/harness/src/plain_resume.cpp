@@ -236,15 +236,33 @@ class BootResume {
     return item_.handle.empty() || d_.log->readBulk(item_.handle, 0, tx::kBulkMaxBytes, text).ok();
   }
   // What the turn was sending when its final answer is blank: the words written beside its calls, in their order (the engine's
-  // keepInterim).
+  // keepInterim). Lane E2-MCT1: one answer's text lies in several items when connector calls the provider ran stand in it; they
+  // are joined as they were said.
   std::string besideCalls(uint32_t turn) {
+    std::string all, text;
+    int round = -1;
+    for (size_t i = 0; i < d_.arena->count(); ++i) {
+      tx::ArenaEntry e;
+      if (!d_.arena->header(i, e).ok() || e.turn != turn) continue;
+      if (e.kind == tx::ItemKind::TurnOpen) round = -1;   // a resumed attempt counts its rounds anew
+      if (e.kind != tx::ItemKind::Assistant) continue;
+      if (!d_.arena->get(i, item_).ok() || !wholeText(text) || blankText(text)) continue;
+      if (!all.empty() && round != item_.rd) all += "\n\n";
+      round = item_.rd;
+      all += text;
+    }
+    return all;
+  }
+  // The parts of the answer in item_ said before it (lane E2-MCT1), oldest first; item_ is another item afterwards.
+  std::string saidBefore(uint32_t turn) {
+    const uint64_t q = item_.q;
+    const uint8_t round = item_.rd;
     std::string all, text;
     for (size_t i = 0; i < d_.arena->count(); ++i) {
       tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok() || e.turn != turn || e.kind != tx::ItemKind::Assistant) continue;
-      if (!d_.arena->get(i, item_).ok() || !wholeText(text) || blankText(text)) continue;
-      if (!all.empty()) all += "\n\n";
-      all += text;
+      if (!d_.arena->header(i, e).ok() || e.turn != turn || e.q >= q) continue;
+      if (e.kind == tx::ItemKind::TurnOpen) all.clear();
+      if (e.kind == tx::ItemKind::Assistant && d_.arena->get(i, item_).ok() && item_.rd == round && wholeText(text)) all += text;
     }
     return all;
   }
@@ -252,6 +270,7 @@ class BootResume {
   __attribute__((noinline)) Status sendStored(const intents::OpenTurn& open, std::string& sentText) {   // off run's frame
     std::string text;
     if (!readAt(open.answerQ) || !wholeText(text)) return Status::fail(Err::NotFound, "plain::resume.answer");
+    text.insert(0, saidBefore(open.turn));
     if (blankText(text)) text = besideCalls(open.turn);
     DeliverInput in;
     in.turn = &ctx_;

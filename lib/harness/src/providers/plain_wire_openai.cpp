@@ -444,7 +444,8 @@ R7_NOINLINE Status renderBody(const RenderInput& in, HttpRequest& out) {
 //   reasoning         one MetaPart: {"type","id","summary","encrypted_content"} as served, before
 //                     the call it preceded; one without encrypted content, or one a stored line
 //                     cannot hold, is not kept
-//   mcp_call          a provider-side connector ran (lane E2-P-CONN2): the step is outside content
+//   mcp_call          a connector call the provider ran (lane E2-MCT1): one RanCall, its output or its error (an
+//                     error that is no string as served); the step is outside content (lane E2-P-CONN2)
 //   other items       not ours to act on, passed over (mcp_list_tools, code_interpreter_call, ...); a
 //                     reasoning item followed by one is not kept, since it is never sent without the item
 //                     after it
@@ -458,6 +459,8 @@ R7_NOINLINE Status renderBody(const RenderInput& in, HttpRequest& out) {
 
 struct Item {
   std::string type, id, callId, name, args, enc, text, refusal;
+  std::string label, output, error, status;   // mcp_call
+  bool answered = false;                      // mcp_call: an output or an error came
   size_t summaryFrom = 0, summaryTo = 0;   // the summary list's bytes
   bool argsString = false, summaryList = false;
   uint32_t seen = 0;
@@ -487,15 +490,33 @@ bool contentPart(Ctx& c) {
   return true;
 }
 
+// The fields of a connector call the provider ran (lane E2-MCT1), by their place in itemKey's list.
+R7_NOINLINE bool ranKey(Ctx& c, uint32_t k) {
+  Item& it = *c.it;
+  if (k == 8) return optStr(c.j, it.label);
+  if (k == 9) return optStr(c.j, it.status);
+  if (k > 11 || c.j.peek('n')) return c.j.skip();   // null: none
+  if (c.j.peek('"')) it.answered = true;
+  if (k == 10) return optStr(c.j, it.output);
+  it.answered = true;
+  if (c.j.peek('"')) return c.j.str(&it.error);
+  const size_t from = c.j.at();
+  if (!c.j.skip()) return false;
+  it.error = c.j.body().substr(from, c.j.at() - from);
+  return true;
+}
+
 bool itemKey(Ctx& c, const std::string& key) {
-  static const char* const kFields[] = {"type", "id", "call_id", "name", "arguments", "encrypted_content", "content", "summary"};
+  static const char* const kFields[] = {"type",    "id",      "call_id",      "name",   "arguments", "encrypted_content",
+                                        "content", "summary", "server_label", "status", "output",    "error"};
   Item& it = *c.it;
   uint32_t k = 0;
-  if (!fieldOnce(key, kFields, 8, it.seen, k)) return false;
+  if (!fieldOnce(key, kFields, sizeof kFields / sizeof kFields[0], it.seen, k)) return false;
   std::string* const into[] = {&it.type, &it.id, &it.callId, &it.name, &it.args, &it.enc};
   if (k == 4) it.argsString = c.j.peek('"');
   if (k < 6) return optStr(c.j, *into[k]);
   if (k == 6) return c.j.peek('[') ? readList(c, contentPart) : c.j.skip();
+  if (k > 7) return ranKey(c, k);
   if (k != 7) return c.j.skip();
   it.summaryList = c.j.peek('[');
   it.summaryFrom = c.j.at();
@@ -580,6 +601,7 @@ R7_NOINLINE void reasoningOf(const std::string& body, const Item& it, ParsedStep
   if (!w.status().ok() || !fitsALine(bytes)) return;
   MetaPart m;
   m.beforeCall = (uint16_t)std::min<size_t>(step.calls.size(), UINT16_MAX);
+  m.ranBefore = (uint16_t)std::min<size_t>(step.ran.size(), UINT16_MAX);
   m.bytes = std::move(bytes);
   step.meta.push_back(std::move(m));
 }
@@ -592,6 +614,19 @@ R7_NOINLINE void callOf(const Item& it, ParsedStep& step) {
   if (c.complete) c.argsJson = it.args;
   else c.argsJson.assign("{}", 2);
   step.calls.push_back(std::move(c));
+}
+
+R7_NOINLINE void ranOf(Item& it, ParsedStep& step) {
+  RanCall c;
+  c.id = it.id;
+  c.name = ranName(it.label, it.name);
+  c.argsJson = it.argsString && runnableArgs(it.args) ? it.args : std::string("{}");
+  c.answered = it.answered;
+  c.ok = it.error.empty() && it.status != "failed";
+  c.result.swap(it.output.empty() ? it.error : it.output);
+  c.textBefore = step.text.size();
+  step.ran.push_back(std::move(c));
+  step.outside = true;
 }
 
 R7_NOINLINE StopReason stopOf(const Answer& a, const ParsedStep& step, const std::string& refusal) {
@@ -614,10 +649,10 @@ bool followedByUnsent(const Answer& a, size_t i) {
   return next != "message" && next != "function_call" && next != "reasoning";
 }
 
-R7_NOINLINE void stepOf(const std::string& body, const Answer& a, ParsedStep& step) {
+R7_NOINLINE void stepOf(const std::string& body, Answer& a, ParsedStep& step) {
   std::string refusal;
   for (size_t i = 0; i < a.items.size(); ++i) {
-    const Item& it = a.items[i];
+    Item& it = a.items[i];
     if (it.type == "message") {
       step.text += it.text;
       refusal += it.refusal;
@@ -626,7 +661,7 @@ R7_NOINLINE void stepOf(const std::string& body, const Answer& a, ParsedStep& st
     } else if (it.type == "reasoning") {
       if (!followedByUnsent(a, i)) reasoningOf(body, it, step);
     } else if (it.type == "mcp_call") {
-      step.outside = true;
+      ranOf(it, step);
     }
   }
   step.stop = stopOf(a, step, refusal);

@@ -445,8 +445,29 @@ bool HistoryTools::connectorHeld(const std::string& cp, const TurnCtx& turn) con
 
 // Lane E2-C2 round 3: one fixed line, the same whatever the query, when the range read held a connector's answer this
 // turn's head may not get (never searched).
-static std::string withheldLine(bool held) {
-  return held ? "\n" + std::string(texts::tool_results::kSrcConnHeld) + texts::tool_results::kConnConsent + "]" : std::string();
+// E2-C2: the provider whose connector's answer the hits show, which holds the turn's fail-over; of two marks the tighter one,
+// a provider's own (E2-MCT1).
+static std::string shownFrom(const std::vector<tx::SearchHit>& hits) {
+  std::string cp;
+  for (const tx::SearchHit& h : hits)
+    if (!h.cp.empty() && !tx::ranThere(cp)) cp = h.cp;
+  return cp;
+}
+
+// view's answer in place of one: another provider's connector gave it (E2-MCT1), or connector_call did and this read was
+// not made (lane E2-C8, ruling 188).
+static std::string heldLine(const std::string& cp) {
+  if (tx::ranThere(cp)) return R::kRanElsewhere;
+  return std::string(R::kConnNot) + R::kConnConsent + R::kConnNotMade;
+}
+
+// Lane E2-MCT1: the owner's switch opens connector_call's answers only, so an answer another provider's connector gave has
+// its own words; both held, both are said.
+std::string HistoryTools::withheldLine(bool held) const {
+  std::string out;
+  if (held && heldOwn_) out += "\n" + std::string(R::kSrcConnHeld) + R::kConnConsent + "]";
+  if (held && heldRan_) out += "\n" + std::string(R::kSrcConnHeld) + R::kRanElsewhere + "]";
+  return out;
 }
 
 
@@ -464,13 +485,13 @@ ToolOutput HistoryTools::search(const ToolCall&, const TurnCtx& turn, JsonObject
   std::string inner;
   if (earlier(turn, ask.before, ':', g, inner)) ask.before = inner;
   tx::SearchOutcome o;
+  heldOwn_ = heldRan_ = false;
   const uint32_t t0 = nowMs();
   tx::Status st = searchFrom(turn, chained, g, ask, o, d_.limits.wallMs);
   st = readOn(turn, chained, ask, t0, o, st);
   card_ = o.card;
   ToolOutput out = ok(answerText(o, st, turn.chatKey != turn.chatId) + withheldLine(o.withheldRead));
-  for (const tx::SearchHit& h : o.hits)   // E2-C2: a connector's answer shown holds the turn's fail-over
-    if (!h.cp.empty()) out.connector = h.cp;
+  out.connector = shownFrom(o.hits);
   out.isError = !st.ok() && o.hits.empty();
   // An excerpt of outside content is outside content.
   out.outside = std::any_of(o.hits.begin(), o.hits.end(), [](const tx::SearchHit& h) { return h.outside; });
@@ -615,7 +636,11 @@ tx::SearchDeps HistoryTools::depsFor(const TurnCtx& turn, bool own, uint32_t g, 
   sd.itemOutside = storedOutside;
   sd.unsearched = texts::device_notes::kClosedHere;
   // E2-C2 round 3: the deps live only inside this call, while `turn` does: no copy of the turn is kept.
-  sd.withheld = [this, t = &turn](const tx::Item& it) { return connectorHeld(it.cp, *t); };
+  sd.withheld = [this, t = &turn](const tx::Item& it) {
+    const bool held = connectorHeld(it.cp, *t);
+    if (held) (tx::ranThere(it.cp) ? heldRan_ : heldOwn_) = true;
+    return held;
+  };
   return sd;
 }
 
@@ -778,9 +803,7 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
   size_t total = 0;
   tx::TextPage pg{offset, limit};
   if (st.ok()) {
-    if (connectorHeld(it.cp, turn))   // E2-C2 (ruling 158 A1): a connector's answer this head may not get
-      return fail(std::string(texts::tool_results::kConnNot) + texts::tool_results::kConnConsent +
-                  texts::tool_results::kConnNotMade);   // lane E2-C8 (ruling 188): this read was not made
+    if (connectorHeld(it.cp, turn)) return fail(heldLine(it.cp));   // E2-C2 (ruling 158 A1): this head may not get it
     showClosedSummary(it, cleared, pg);
   }
   offset = pg.offset;

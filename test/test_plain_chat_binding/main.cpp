@@ -8632,6 +8632,7 @@ static void test_ntc1_r8_an_instruction_in_a_download_name_never_changes_a_note_
 }  // namespace ntc1
 #include "connector_down_tests.h"   // lane E2-CON1
 #include "unanswered_tests.h"   // lane E2-UNA1
+#include "ran_calls_tests.h"        // lane E2-MCT1
 
 static void runNoticeTests() {
   con1::run();   // lane E2-CON1
@@ -8711,6 +8712,7 @@ static void runCch2() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
+  mct1::run();
   runDownloadNoteTests();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);

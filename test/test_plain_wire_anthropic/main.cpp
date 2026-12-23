@@ -2526,8 +2526,7 @@ void test_the_owners_tool_servers_ride_the_owners_request_and_no_one_elses() {
   TEST_ASSERT_TRUE_MESSAGE(out.req.body == noToolsPlain.req.body && out.req.headers == noToolsPlain.req.headers, "no tools");
 }
 
-// The answer of a turn whose connector ran: the mcp blocks are not stored, the text after them is, and
-// the step is outside content; an answer with no mcp_tool_result is not.
+// The answer of a turn whose connector ran: the step is outside content; an answer with no mcp_tool_result is not.
 void test_a_tool_server_result_in_the_answer_marks_the_step_outside() {
   const plain::WireCodec* wire = nullptr;
   TEST_ASSERT_TRUE(plain::wireFor(plain::Dialect::AnthropicMessages, wire).ok());
@@ -2548,6 +2547,66 @@ void test_a_tool_server_result_in_the_answer_marks_the_step_outside() {
   r.body.erase(at, r.body.find(R"({"type":"text","text":"Bed 3)") - at);
   TEST_ASSERT_TRUE(wire->parse(r, step).ok());
   TEST_ASSERT_FALSE(step.outside);
+}
+
+// Lane E2-MCT1: the connector calls Claude ran, each with its own result by id (two calls, then two results, as Haiku
+// answered on 23 Dec 2026) and with its place in the text.
+plain::ParsedStep ranStep(const std::string& blocks, const char* stop) {
+  const plain::WireCodec* wire = nullptr;
+  TEST_ASSERT_TRUE(plain::wireFor(plain::Dialect::AnthropicMessages, wire).ok());
+  agent::HttpResponse r;
+  r.status = 200;
+  r.body = R"({"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[)" + blocks +
+           R"(],"stop_reason":")" + stop + R"(","stop_sequence":null,"usage":{"input_tokens":10,"output_tokens":5}})";
+  plain::ParsedStep step;
+  TEST_ASSERT_TRUE(wire->parse(r, step).ok());
+  return step;
+}
+const std::string kUseA = R"({"type":"mcp_tool_use","id":"mcptoolu_A","name":"ask wiki","server_name":"deep.wiki","input":{"q":"a"}})";
+const std::string kUseB = R"({"type":"mcp_tool_use","id":"mcptoolu_B","name":"read","server_name":"docs","input":{"n":2}})";
+const std::string kResA = R"({"type":"mcp_tool_result","tool_use_id":"mcptoolu_A","is_error":false,"content":[{"type":"text","text":"one"},{"type":"image","source":{"type":"base64","data":"QUJD"}},{"type":"text","text":"two"}]})";
+const std::string kResB = R"({"type":"mcp_tool_result","tool_use_id":"mcptoolu_B","is_error":true,"content":"no such page"})";
+const std::string kDevice = R"({"type":"tool_use","id":"toolu_1","name":"view","input":{"id":"r5"}})";
+
+void test_the_connector_calls_of_an_answer_keep_their_results_and_their_place() {
+  const std::string t1 = R"({"type":"text","text":"Looking. "},)", t2 = R"(,{"type":"text","text":"Found it."})";
+  const plain::ParsedStep s = ranStep(t1 + kUseA + "," + kUseB + "," + kResB + "," + kResA + t2, "end_turn");
+  TEST_ASSERT_EQUAL_STRING("Looking. Found it.", s.text.c_str());
+  TEST_ASSERT_EQUAL(0, (int)s.calls.size());
+  TEST_ASSERT_EQUAL(2, (int)s.ran.size());
+  TEST_ASSERT_TRUE(s.outside);
+  TEST_ASSERT_EQUAL_STRING("deep_wiki__ask_wiki", s.ran[0].name.c_str());
+  TEST_ASSERT_EQUAL_STRING("mcptoolu_A", s.ran[0].id.c_str());
+  TEST_ASSERT_EQUAL_STRING(R"({"q":"a"})", s.ran[0].argsJson.c_str());
+  TEST_ASSERT_EQUAL_STRING("one\ntwo", s.ran[0].result.c_str());
+  TEST_ASSERT_TRUE(s.ran[0].ok && s.ran[0].answered && !s.ran[0].notRun);
+  TEST_ASSERT_EQUAL(9, (int)s.ran[0].textBefore);
+  TEST_ASSERT_EQUAL_STRING("no such page", s.ran[1].result.c_str());
+  TEST_ASSERT_TRUE(!s.ran[1].ok && s.ran[1].answered);
+}
+
+// Without a result: not run yet when the answer ended whole (beside a device call, or paused); not known when it was cut.
+void test_a_connector_call_without_a_result_says_whether_it_ran() {
+  const struct {
+    std::string blocks;
+    const char* stop;
+    bool notRun, outside;
+    int calls;
+  } rows[] = {{kUseA + "," + kDevice, "tool_use", true, false, 1},
+              {kUseA, "pause_turn", true, false, 0},
+              {kUseA, "max_tokens", false, false, 0},
+              {kUseA, "model_context_window_exceeded", false, false, 0},
+              {kUseA, "end_turn", false, false, 0}};
+  for (const auto& r : rows) {
+    const plain::ParsedStep s = ranStep(r.blocks, r.stop);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)s.ran.size(), r.stop);
+    TEST_ASSERT_FALSE_MESSAGE(s.ran[0].answered, r.stop);
+    TEST_ASSERT_EQUAL_MESSAGE(r.notRun, s.ran[0].notRun, r.stop);
+    TEST_ASSERT_EQUAL_MESSAGE(r.outside, s.outside, r.stop);
+    TEST_ASSERT_EQUAL_MESSAGE(r.calls, (int)s.calls.size(), r.stop);
+  }
+  const plain::ParsedStep s = ranStep(kUseB + "," + kResB + "," + kUseA + "," + kDevice, "tool_use");   // one ran, one waits
+  TEST_ASSERT_TRUE(s.outside && s.ran[0].answered && !s.ran[0].notRun && s.ran[1].notRun);
 }
 
 }  // namespace
@@ -2587,6 +2646,8 @@ int main(int, char**) {
   RUN_TEST(test_the_measured_framing_per_block_is_inside_the_battery_allowances);
   RUN_TEST(test_the_photo_lines_are_inside_the_battery_allowances);
   RUN_TEST(test_the_owners_tool_servers_ride_the_owners_request_and_no_one_elses);
+  RUN_TEST(test_the_connector_calls_of_an_answer_keep_their_results_and_their_place);
+  RUN_TEST(test_a_connector_call_without_a_result_says_whether_it_ran);
   RUN_TEST(test_a_tool_server_result_in_the_answer_marks_the_step_outside);
   parse_tests::run();
   return UNITY_END();

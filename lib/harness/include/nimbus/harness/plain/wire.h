@@ -205,11 +205,25 @@ inline std::string replayTag(Dialect d, bool routed, const std::string& model) {
 struct MetaPart {
   uint16_t beforeCall = 0;
   std::string bytes;
+  uint16_t ranBefore = 0;   // how many of the step's ran calls came before it (lane E2-MCT1)
 };
+
+// Lane E2-MCT1: a connector call the provider ran inside this answer. The engine stores it as a call and its result, never
+// runs it: it stands apart from ParsedStep::calls. `name` is ranName's; `complete` says nothing here.
+struct RanCall : ToolCall {
+  std::string result;       // the connector's words, or its error
+  bool ok = true;           // false: the provider says it failed
+  bool answered = false;    // a result came (false: the answer was cut while it ran, or `notRun`)
+  bool notRun = false;      // no result in an answer that ended whole: the provider had not run it yet
+  size_t textBefore = 0;    // the bytes of ParsedStep::text said before it
+};
+// "<connector>__<tool>" as both providers take a tool name: [A-Za-z0-9_-], at most 64 bytes.
+std::string ranName(const std::string& connector, const std::string& tool);
 
 // One response, parsed.
 struct ParsedStep {
   std::string text;                 // assistant text (empty when the round only calls)
+  std::vector<RanCall> ran;         // the provider's own connector calls, in order
   std::vector<ToolCall> calls;
   std::vector<MetaPart> meta;       // stored as k items, in order
   std::string refusal;              // the provider's refusal text, when it refused

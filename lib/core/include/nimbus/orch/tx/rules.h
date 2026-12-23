@@ -131,6 +131,7 @@ struct StubFacts {
   bool noCard = false;     // no storage card: the full result is not kept, no view hint
   std::string again;       // the call that reads it again (tx::wayBack; E2-VERB), "" = the view hint
   BoundTools bound;        // E2-FIX5: the view hint only when view is bound
+  bool failed = false;     // outside results (lane E2-MCT1): the call failed, which not every wire can mark beside the text
 };
 
 // The stub text, one line of valid UTF-8, at most kStubMaxBytes:
@@ -141,7 +142,7 @@ struct StubFacts {
 //   else none.
 //  outside (lane E2-BFIX3): '[stub removed from this history after you read it in full and replied: <tool>(<args,
 //   120 B>) r<q> outside content; view id=r<q> shows it again]' built from the tool, the call's arguments and q:
-//   never a byte of the result, and no size; view not bound: '... outside content]' (or names `again`); no card:
+//   never a byte of the result, and no size ('r<q> failed, outside content' when the call failed); view not bound: '... outside content]' (or names `again`); no card:
 //   '[stub shown earlier in this conversation; not attached to this request: ... outside content; full result not
 //   kept: no storage card]'.
 //  noCard: '<preview> ... (shown earlier in this conversation; not attached to this request; full result not kept:
@@ -262,8 +263,10 @@ struct ShowFacts {
   // Lane E2-C2 round 3: a result marked with one of these connector providers (Item::cp) is a stub, its own open
   // turn included (null or empty: none).
   const std::vector<std::string>* stubConnectors = nullptr;
+  // Lane E2-MCT1: the provider the request reaches ("" over the router, or not known); null: not a request (a count).
+  const std::string* reaches = nullptr;
 };
-// How a stored r item renders: Stub when superseded; a receipt otherwise Whole (Ruling 16);
+// How a stored r item renders: Stub when superseded, or when another provider than the request's ran it (ranThere); a receipt otherwise Whole (Ruling 16);
 // a tier-2 result at or below the pointer, an outside result outside its own open turn, or
 // open-turn tier-2 at or below ladderStubThrough: Stub. InvalidArgument for a non-r item or
 // an unsorted superseded list.
