@@ -73,8 +73,9 @@ static const int kAntOutputPolls = 2;
 static const uint32_t kAntOutputWaitMs = 40000;
 static const uint32_t kAntUnnamedWaitMs = 5000;
 // The wait of lane E2-TLS1 (reviews L4, J1 to J5) and the look of lane E2-EVP1. The earlier
-// engine keeps its own: two polls more for a file the last message names, or a list that could
-// not be read; and the first page of the events at every look.
+// engine waits only for a file the last message names, or a list that could not be read: two polls
+// more, or kAntOutputWaitMs, whichever is longer (the two polls alone up to v6.2.0); and it reads the
+// first page of the events at every look.
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
 static constexpr bool kAntNewWait = true;
 #else

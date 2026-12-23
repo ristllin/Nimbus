@@ -315,7 +315,9 @@ model chosen keeps it.
 
 Other defaults keep a single request from turning into a long bill:
 
-- one reply runs at most 8 tool rounds and 10 minutes;
+- a reply to your message runs at most 64 tool rounds and 20 minutes, and stops
+  earlier when it makes no progress or reaches its cost limit (8 rounds and 10
+  minutes on the earlier engine);
 - the assistant can start at most 6 helpers per reply, with at most 4 running at
   once and 8 waiting;
 - routines run at most 24 times a day each, and use at most 120,000 tokens a day

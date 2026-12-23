@@ -68,7 +68,7 @@ Order matters; each step is in `src/main.cpp::setup()` or
 | task | watchdog | runs |
 |---|---|---|
 | main loop (core 1) | **8 s panic WDT** | rendering, ring, touch, battery/thermal/OTA ticks, staged device actions, `reapStuckTurn`, retention prune (6 h) |
-| **`tg_poll`** (core 0) | **none, deliberately** (its long-poll blocks ~25 s) | everything agentic, single-writer: Telegram long-poll, every LLM turn (owner, synthesis, scheduled, post-OTA), the loops tick (20 s gate), the dream firing, the sub-agent dispatch/poll pump (~15 s), staged-mutation drains |
+| **`tg_poll`** (core 0) | **none, deliberately** (its long-poll blocks ~25 s) | everything agentic, single-writer: Telegram long-poll, every LLM turn (owner, synthesis, scheduled, post-OTA), the loops tick (20 s gate), the dream firing, the sub-agent dispatch/poll pump (every pass of the task), staged-mutation drains |
 | AsyncTCP | none | all `/api/*` + `/mcp` handlers - they **stage** mutations and read snapshots, never touch agentic state directly |
 | screen / leds / sfx | none | rendering + input + audio |
 
@@ -203,8 +203,9 @@ a quiet background turn; the next owner turn says it).
   provider-thread reset, then the `## CONVERSATION SUMMARY` prompt section; state is
   rollback-safe on LittleFS.
 - **Sub-agents** (see [sub-sessions.md](sub-sessions.md)): fire-and-forget
-  background workers on provider fabrics; ≤6 tracked / 4 in-flight; polled
-  ~15 s; once every sub has finished, one unattended synthesis turn reports
+  background workers on provider fabrics; ≤6 tracked / 4 in-flight; asked again
+  1.5 s after an answer, 5 s once the newest has run for two minutes, 15 s after
+  ten (every 15 s on engine 1 and on a hosted instance); once every sub has finished, one unattended synthesis turn reports
   (raw-delivery fallback 60 s after that drain, so results are never lost).
 - **Routines**: owner- or agent-created `{schedule, prompt}`
   records fire scheduled turns. The fire decision is a pure, hard-coded gate
@@ -1023,10 +1024,10 @@ the next request leaves. At boot, after the engine filled the arena from the car
 |---|---|
 | its e item | nothing |
 | its d item, no e item | close it: the e item only (cause `resume:closed`) |
-| the final answer (a, fin), no d item, an attempt left | send it with no model call, then d and e (cause and event `resume:sent-stored`); any turn, a routine's included |
-| no final answer, a turn no person started (a routine, an agent report, a notice) | close it, never resumed |
+| the final answer (a, fin), no d item, an attempt left | send it with no model call, then d and e (cause and event `resume:sent-stored`); any turn, a routine's included. A blank answer sends the words written beside its calls |
+| no final answer, a turn no person started (a routine, an agent report, a notice) | close it, never resumed; an agent report then runs once more as a new turn |
 | no final answer, a person's turn | one automatic resume: trigger `resume`, the same turn number, attempt + 1, through the engine's own `runTurn` (tainted when the turn already read outside content; its own items are never dropped to make room) |
-| no attempt left, or the stored answer is only its stub | a person's turn: the plain crash notice (`nimbus::orch::crashNotice`) as the one status line, then the e item (cause `resume:notice`); any other: close it |
+| no attempt left, or the stored answer is only its stub, or it is blank with no words beside its calls | a person's turn: the plain crash notice (`nimbus::orch::crashNotice`) as the one status line, then the e item (cause `resume:notice`); any other: close it |
 
 An attempt is left while fewer than one was made, or when exactly one was made and the stored
 answer is that resume's own: at most one resume and one boot send per turn, then the notice.

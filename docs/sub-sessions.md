@@ -328,7 +328,9 @@ always-on web search, not on a dedicated deep-research model.
 | **mistral** | `POST /v1/conversations`, which is **synchronous**: the reply streams back at dispatch and is cached on-device | poll serves the cached reply once as Done | cache-local | **no**: a restart loses the cache and the job reads as "expired" |
 | **custom** | `POST /v1/chat/completions` (or `/v1/messages`) - synchronous, single cache slot | cache, once | cache-local | no |
 
-The device polls round-robin every ~15 s on the `tg_poll` task. The result
+The device asks one running sub-agent at a time, in turn, on the `tg_poll` task: 1.5 s
+after an answer, 5 s once the newest has run for two minutes, 15 s after ten (every 15 s
+on engine 1 and on a hosted instance). The result
 envelope carries up to **16 KB** of reply (PSRAM-backed, v4.0.0 -
 large enough for a sub-agent to return a whole document). A **longer reply is kept
 whole**: the writer every adapter uses holds the full text when it cuts the
@@ -508,7 +510,7 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    scaffolding (no `[FRESH RESULTS]` header, job tags or `results.get` handles).
 4. A failure while other sub-agents still run joins the fresh results (the
    final report names it); a failure with nothing else running is delivered at
-   once: `Job [<name>] failed: <error>`.
+   once: `Job [<name>] failed: <error>`. On engine 2 every failure is told in a report turn.
 5. **Connector provenance.** A result whose task asked for an attached
    connector that never ran opens with an honest marker, and its turn stores
    nothing. The Mistral sub-agent is synchronous, so the dispatch response
@@ -588,7 +590,7 @@ another message.
 | talk to a RUNNING sub-session | **No.** The fabric is fire-and-forget; `tell`/`poll` are refused everywhere (schema, tool registry, prompt self-model). The one adjacent seam - Anthropic's `answer()` for NeedsInput resume - exists in the adapter but has no caller. |
 | kill a running session | **Yes** - `session_ops terminate` from a turn (synchronous), or `session.terminate` over LAN MCP / web (staged to `tg_poll`). Note: a terminated job produces no `[FRESH RESULTS]` entry and no `ev:subresult` row. |
 | resume / re-address a PAST (completed) session | **No.** Once its result is consumed the journal slot is reclaimed; there is no session handle to call back. Past work survives only as episodic rows, any artifact the sub-agent saved, and whatever a later turn of the owner's stores (since v5.2.0 the synthesis turn writes no memory and no file: the unattended policy, `docs/security.md`). |
-| see what a sub-agent did internally | **Not on-device.** Only the final reply text crosses the wire. The full internal transcript (tool calls, thinking) exists provider-side - Anthropic's events API could stream it, but the device deliberately requests only three event types. Capturing it is a documented follow-up. |
+| see what a sub-agent did internally | **Not on-device.** Only the final reply text crosses the wire. The full internal transcript (tool calls, thinking) exists provider-side - Anthropic's events API could stream it, but the device deliberately requests only the few event types it needs. Capturing it is a documented follow-up. |
 
 ## What is persisted, where
 
@@ -603,7 +605,7 @@ battery-lab's host-side tool, not firmware.)
 | spawn + result trace rows (`ev:spawn` / `ev:subresult`, the glass-box disclosure) | episodic store, the **spawning chat's** session, kind=log | yes (SD day-streams) |
 | the sub-agent's final reply | 16 KB envelope → 3500 char fresh result → the synthesis turn's reply + anything it `mem_write`s; the full reply in the `ev:subresult` row; a reply longer than the envelope saved whole as a file in the job's project (or `results`) | via episodic / vector memory; the file via `files.read` |
 | the sub-agent's internal transcript | **not stored** - provider-side only | - |
-| pending spawn queue, fresh results awaiting synthesis | RAM | no - lost on restart (results already delivered per-job survive as chat messages) |
+| pending spawn queue, fresh results awaiting synthesis | RAM | no - lost on restart (results already delivered per-job survive as chat messages); on engine 2 a waiting result is read again from its saved file and reported, the queued starts are lost |
 | the stop list (runs whose stop is not yet confirmed: tag, provider job id, model, chat, the estimate already counted) | flash file `/data/jobs_stopping.txt`, up to 24 | yes - the stop is asked again at once after a restart |
 
 **No-SD degradation** (same tiering as everything else,
