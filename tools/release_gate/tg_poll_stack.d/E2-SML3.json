@@ -1,12 +1,12 @@
 {
-  "about": "Lane E2-SML3: named rows for calls the test-e2 image of this lane reads wrong, each a mistake the config names already as an impossible cycle, met here from its other end (the walk's order follows the link order). A file system or file deleted behind a shared_ptr was taken for the archive's HeldSource, whose card reader takes a lock that logs (tg_poll_stack.json, memory::lock); TgLink::end's own session was taken for the download source over it (E2-LAT3.json).",
+  "about": "Lane E2-SML3: named rows for calls the test-e2 image of this lane reads wrong, each a mistake the config names already as an impossible cycle, met here from its other end (the walk's order follows the link order). A file system deleted behind a shared_ptr was taken for the archive's HeldSource, whose card reader takes a lock that logs (tg_poll_stack.json, memory::lock); TgLink::end's own session was taken for the download source over it (E2-LAT3.json).",
   "indirect": [
     {
-      "in": "^std::_Sp_counted_ptr<(VFSImpl|LittleFSImpl|VFSFileImpl)\\*, .*>::_M_dispose\\(\\)$",
+      "in": "^std::_Sp_counted_ptr<(VFSImpl|LittleFSImpl)\\*, .*>::_M_dispose\\(\\)$",
       "targets": [
         "^{1}::~{1}\\(\\)$"
       ],
-      "why": "FS.h FSImplPtr and FileImplPtr: a shared_ptr made from a new VFSImpl (SD.cpp), LittleFSImpl (LittleFS.cpp) or VFSFileImpl (vfs_api.cpp); its dispose deletes that object and nothing else"
+      "why": "FS.h FSImplPtr: a shared_ptr made from a new VFSImpl (SD.cpp) or LittleFSImpl (LittleFS.cpp); its dispose deletes that object and nothing else"
     },
     {
       "in": "^nimbus::net::TgLink::end\\(",
