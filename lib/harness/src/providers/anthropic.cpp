@@ -553,10 +553,8 @@ static uint32_t antArtifactText(JsonArrayConst messages, char* out, size_t cap, 
   std::vector<uint32_t> size = antSizes(messages, at);
   wire::ReplyWriter w(out, cap);
   const size_t gone = kAntNewWait ? antGivesWay(size, at) : 0;
-  if (gone) {
-    char line[64];
-    w.append(line, (size_t)snprintf(line, sizeof(line), "[%u bytes of its earliest messages were not kept]", (unsigned)gone));
-  }
+  char lost[64] = "";   // the first line of the reply, which its file has, and the first of its notes, which a report turn reads
+  if (gone) w.append(lost + 1, (size_t)snprintf(lost, sizeof(lost), "\n[%u bytes of its earliest messages were not kept]", (unsigned)gone) - 1);
   bool begun = false;
   for (JsonObjectConst m : messages) {
     const size_t n = size[i];
@@ -566,7 +564,7 @@ static uint32_t antArtifactText(JsonArrayConst messages, char* out, size_t cap, 
     if ((!begun && n * 2 >= size[at]) || (longest && here - begins > 3000)) begins = here, begun = true;
     antAppendMessage(m, w);
   }
-  if (!tailNote.empty()) w.appendTail(tailNote);   // the one channel for what it reports
+  if (gone || !tailNote.empty()) w.appendTail(lost + tailNote);   // the one channel for what it reports
   return (uint32_t)begins;
 }
 
@@ -807,6 +805,11 @@ struct AntRun {
   std::string tail;   // notes that must reach the head whole (the reply's tail channel)
   explicit AntRun(const ProviderDeps& pd) : doc(makeDoc(pd)) {}
   JsonArrayConst messages() const { return doc["data"].as<JsonArrayConst>(); }
+  bool said() const {   // it wrote something: a message can be empty
+    for (JsonObjectConst m : messages())
+      if (antMessageLen(m)) return true;
+    return false;
+  }
 };
 
 // One event of a run: an end, a tool (counted at once), or a message, which is kept.
@@ -843,23 +846,24 @@ static void antTake(AntRun& r, JsonObjectConst ev, ResultEnvelope& env) {
   }
 }
 
-// A finished run that had an error: what its result says of it.
+// A finished run that had an error: what its result says of it. Never the provider's words: they can tell of the owner's account,
+// and the result can be another person's (docs/harness.md). The log has them.
 static void antSayError(AntRun& r) {
   if (r.kinds.find("mcp_") != std::string::npos)   // mcp_connection_failed_error, mcp_authentication_failed_error
     r.tail += "\n[note: a tool server could not be used during this run (no connection, or its login was refused)]";
-  else if (!r.messages().size())
-    r.tail.append("\n[note: ").append(logSafe(r.error, 200)).append("]");
+  else if (!r.said())
+    r.tail += "\n[note: its provider had an error during this run]";
 }
 
 // What the ends that were read come to: a failed run and its reason, or a finished one. The words of an error count when the run
 // ended by errors, or with nothing said and no tool used: a session that could not even begin ends its turn as well, and "(done)"
-// would hide it. One that worked and said nothing is done, and its result has the words.
+// would hide it. One that worked and said nothing is done, and its result says that there was an error.
 static void antSettle(AntRun& r, ResultEnvelope& env) {
   if (r.terminated && !r.done && !r.errored) {   // over for good, with no other word of its end (review J5)
     r.errored = r.byError = true;
     strncpy(env.error, "the agent was ended by its provider", sizeof(env.error) - 1);
   }
-  if (r.done && !r.errored && !r.error.empty() && !r.messages().size() && !env.toolRuns) r.errored = r.byError = true;
+  if (r.done && !r.errored && !r.error.empty() && !r.said() && !env.toolRuns) r.errored = r.byError = true;
   if (kAntNewWait && r.byError && !r.error.empty()) strncpy(env.error, r.error.c_str(), sizeof(env.error) - 1);
   if (r.done && !r.errored && !r.error.empty()) antSayError(r);
 }

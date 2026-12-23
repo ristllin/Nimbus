@@ -2521,7 +2521,7 @@ or ended by the provider itself, is reported once as a failed one. An error an A
 session recovers from by itself (`retry_status` `retrying`: a connector that does not answer,
 a picture that cannot be read) ends nothing: the run's report counts, and says when a tool server could not be used. Its words
 are the reason when the run ends by errors, or with nothing said and no tool used; a run that used tools and
-said nothing is done, and its result has the words. The log has one line for each kind of error.
+said nothing is done, and its result says that its provider had an error. The words are in the log, one line for each kind of error.
 While an Anthropic agent runs, the device asks for one thing: the newest events that can end
 a run, about 200 bytes. Only an ended run's events are read, page after page (1,000 events
 on one) in their order, ten pages at most. A longer run, or one with more messages than the
@@ -2622,11 +2622,11 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    R"NIMBUSDOC(1. Terminal poll → the result is parked as a **fresh result** (UTF-8-capped at
    3500 chars). On engine 2 a longer result is cut around its report: an Anthropic
    agent's report comes first (from the first message at least half as long as the
-   longest, or from the longest when that start lies more than 3,000 bytes before it),
-   then as much as fits, then the lines in brackets at its end, with one line saying
+   longest, or from the longest when that start lies more than 3,000 bytes before it;
+   room that would stay empty goes to what stands before), then as much as fits, then the lines in brackets at its end, with one line saying
    that earlier messages were left out and that the saved file has them. The saved file
    has it in order, up to 256 KB; of a longer one the earliest messages give way, and
-   its first line says how much. After a restart a waiting result is read from its
+   its first line and the result's last ones say how much. After a restart a waiting result is read from its
    start, with its closing lines (those of a reply over 16 KB are not in its file). Mid-run the chat stays quiet: results accumulate until every
    spawned sub-agent has finished (the batch **drains**).
 2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
@@ -2661,10 +2661,10 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    at the end of the ask or before the next step, a time or a topic ("summarize
    the messages from slack about the outage", "from slack since Monday" count;
    "from slack to taut" and "from slack demand" do not), never after the words
-   that make it the verb or the idiom ("teams tend
-   to slack.", "we ran low on slack."), while Slack Connect, a Slack canvas,)NIMBUSDOC"},
+   that make it the verb or the idiom ("teams tend)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-2", "Results - how output reaches you (2/3)",
-   R"NIMBUSDOC(   huddle or workflow name it in any case; "my notion" and "my linear" count
+   R"NIMBUSDOC(   to slack.", "we ran low on slack."), while Slack Connect, a Slack canvas,
+   huddle or workflow name it in any case; "my notion" and "my linear" count
    after "in", "into" or "to" at the end of the ask, Linear's prepositional
    phrases need the capital ("In Linear, list my bugs"), and none is part of a
    title ("from Linear Algebra Done Right", "from Slack: Getting Past Burnout";

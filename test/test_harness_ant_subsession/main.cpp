@@ -629,6 +629,7 @@ static void test_an_error_the_session_recovers_from_is_no_end() {
   const std::string bad = error("retrying", "Failed to connect to MCP server 'none'"), text = "Failed to connect to MCP server 'none'";
   const std::string without = "\n[note: a tool server could not be used during this run (no connection, or its login was refused)]";
   const std::string picture = "{\"type\":\"session.error\",\"error\":{\"type\":\"media_processing_failed_error\",\"message\":\"unreadable\",\"retry_status\":{\"type\":\"retrying\"}}}";
+  const std::string other = "\n[note: its provider had an error during this run]", empty = "{\"type\":\"agent.message\",\"content\":[]}";
   const std::string report = PagedSession::message("The report."), search = PagedSession::tool("web_search");
   const std::string end = PagedSession::idle("end_turn"), gone = "{\"type\":\"session.status_terminated\"}";
   struct Case { const char* what; std::vector<std::string> events; agent::JobState want; std::string words; };
@@ -641,7 +642,9 @@ static void test_an_error_the_session_recovers_from_is_no_end() {
       {"an error after the report", {report, bad, end}, St::Done, "The report." + without},
       {"another kind is not said", {picture, report, end}, St::Done, "The report."},
       {"it worked and said nothing", {bad, search, end}, St::Done, without},
-      {"it worked and said nothing, and the error was another", {search, picture, end}, St::Done, "\n[note: unreadable]"},
+      {"it worked and said nothing, and the error was another", {search, picture, end}, St::Done, other},
+      {"its one message is empty", {search, picture, empty, end}, St::Done, other},
+      {"its one message has no words, and no tool ran", {picture, PagedSession::message(""), end}, St::Error, "unreadable"},
       {"it ended with nothing said", {bad, end}, St::Error, text},
       {"it used up its tries", {bad, search, PagedSession::idle("retries_exhausted")}, St::Error, text},
       {"the provider ended it", {search, bad, gone}, St::Error, text},
@@ -807,12 +810,16 @@ static void test_the_report_is_kept_when_the_notes_are_more_than_the_file() {
   TEST_ASSERT_TRUE(whole.compare(env.reportAt, report.size(), report) == 0);   // where the report begins
   const int left = std::atoi(whole.c_str() + whole.find("\n\n") + 2) - 1000;   // the first line says how much is missing
   TEST_ASSERT_TRUE(left > 0);
-  TEST_ASSERT_EQUAL(0, (int)whole.find("[" + std::to_string(left * 700) + " bytes of its earliest messages were not kept]\n\n"));
+  const std::string line = "[" + std::to_string(left * 700) + " bytes of its earliest messages were not kept]";
+  TEST_ASSERT_EQUAL(0, (int)whole.find(line + "\n\n"));
+  const std::string reply = env.reply;   // and the last one of the reply's notes, which a report turn reads
+  TEST_ASSERT_TRUE(reply.size() > line.size() && reply.compare(reply.size() - line.size() - 1, line.size() + 1, "\n" + line) == 0);
 }
 
-// To the byte: 256 KB are kept whole, and one more makes one message give way.
+// To the byte: 256 KB are kept whole, and one more makes one message give way; 690 more make two, for the line that says so has
+// no room beside the rest after one.
 static void test_a_reply_of_just_256_kb_is_kept_whole() {
-  for (const int over : {0, 1}) {
+  for (const int over : {0, 1, 690}) {
     PagedSession s;
     s.perPage = 1000;
     for (int i = 0; i < 370; ++i) s.events.push_back(s.message(std::to_string(1000 + i) + " " + std::string(695, 'n')));
@@ -822,7 +829,8 @@ static void test_a_reply_of_just_256_kb_is_kept_whole() {
     size_t dropped = 1;
     const std::string whole = providers::takeReplyOverflow(&dropped);
     TEST_ASSERT_EQUAL(0, (int)dropped);
-    TEST_ASSERT_EQUAL(0, (int)whole.find(over ? "[700 bytes of its earliest messages were not kept]\n\n1001 n" : "1000 n"));
+    TEST_ASSERT_EQUAL(0, (int)whole.find(over > 1 ? "[1400 bytes of its earliest messages were not kept]\n\n1002 n"
+                                       : over ? "[700 bytes of its earliest messages were not kept]\n\n1001 n" : "1000 n"));
     if (!over) TEST_ASSERT_EQUAL(256 * 1024, (int)whole.size());
   }
 }

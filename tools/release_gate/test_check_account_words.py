@@ -55,6 +55,30 @@ def test_a_mark_in_the_statement_before_does_not_cover_the_next():
     assert [n for n, _ in makers(src)] == [3]
 
 
+# The fault of 23 Dec (lane E2-EVP1, Y1): an error's words in the note of a result, which a member's chat read.
+def test_an_adapter_puts_no_error_words_into_a_result():
+    def found(src, path="lib/harness/src/providers/anthropic.cpp"):
+        return [f.line for f in aw.scan_results(path, "void f() {\n  " + src + "\n}")]
+
+    for bad in (
+        'r.tail.append("\\n[note: ").append(logSafe(r.error, 200)).append("]");',
+        'run.tail += "\\n[note: " + r.error + "]";',
+        'tailNote = std::string("x") +\n      env.error;',
+        'w.appendTail(std::string(doc["error"]["message"] | ""));',
+        "strncpy(env.reply, r->error.c_str(), sizeof(env.reply) - 1);",
+        "r.tail += antErrExcerpt(doc);",
+    ):
+        assert found(bad), bad
+    for good in (
+        'r.tail += "\\n[note: its provider had an error during this run]";',
+        "strncpy(env.error, r.error.c_str(), sizeof(env.error) - 1);",
+        'hlog::logf("anthropic: %s", logSafe(kind + (": " + r.error), 200).c_str());',
+        "r.tail += r.error;   // account-words: the owner's own page",
+    ):
+        assert found(good) == [], good
+    assert found("r.tail += r.error;", "lib/harness/src/jobs.cpp") == []
+
+
 def test_a_marker_needs_its_reason():
     assert makers("void f() {\n  why = kSpendFrozenError;   // account-words:\n}")[0][1].endswith("no reason")
 

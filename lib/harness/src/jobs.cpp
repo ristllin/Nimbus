@@ -505,14 +505,18 @@ void JobEngine::showReport(std::string& text, size_t front, size_t at, const std
   for (size_t line; text[close - 1] == ']' && (line = text.rfind('\n', close - 1)) != std::string::npos; close = line)
     if (text[line + 1] != '[' || text.size() - line > kClosingMax) break;
   std::string notes(text, close);
+  text.resize(close);
+  const std::string& from = overflow.empty() ? text : overflow;
+  size_t begin = std::min(from.size(), overflow.empty() ? front + at : at);
   if (at) {
+    // Room that would stay empty goes to what stands before the report, from the beginning of a paragraph on (74: the line).
+    const size_t room = kCap - front - notes.size() - 74;
+    if (from.size() - begin + 2 <= room) begin = std::min(begin, from.find("\n\n", from.size() - room) + 2);
     notes.insert(0, fr.saved.empty() ? "]" : "; the saved file has them]");
     notes.insert(0, "\n[the agent's earlier messages are left out here");
   }
-  text.resize(close);
   fr.text.resize(front);
-  const std::string& from = overflow.empty() ? text : overflow;
-  fr.text.append(from, std::min(from.size(), overflow.empty() ? front + at : at), kCap + 1);
+  fr.text.append(from, begin, kCap + 1);
   if (fr.text.size() + notes.size() > kCap) {
     fr.text.resize((size_t)nimbus::utf8CapLen(fr.text.c_str(), (int)fr.text.size(), (int)(kCap - notes.size())));
     fr.text += "\xE2\x80\xA6";

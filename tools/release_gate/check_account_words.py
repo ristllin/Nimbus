@@ -7,7 +7,7 @@ helper's reason in JobEngine::accountWhy (every refused start, unless it is mark
 them needs the mark (ToolResult::failAccount, okAccount) or the call where the words are made. A new place that builds a
 text from these words and forgets it would tell a guest that the owner is out of credit, and no other test would see it.
 
-The scan is inverted. Three rules, over the code engine 2 compiles in src/ and lib/:
+The scan is inverted. Four rules, over the code engine 2 compiles in src/ and lib/:
   1. A use of one of the WORD MAKERS (the park's words, the spend stop, an embedding refusal, a photo's reason) must be in
      a call that marks or replaces them, in a log line, or in KNOWN below with the reason why it reaches no other chat.
   2. A tool result built from more than fixed words (`ToolResult::fail(err)`, `fail("..." + why)`) is counted per file
@@ -15,6 +15,8 @@ The scan is inverted. Three rules, over the code engine 2 compiles in src/ and l
      looked: failAccount when a service's answer or an account's state can be in it, else the count and the reason here.
   3. The marks themselves are counted per file against MARKS: a mark taken off (or changed to a plain answer) fails, and a
      new one is entered there. This is what sees `fail(why)` in place of `account ? failAccount(why) : fail(why)`.
+  4. In an adapter (lib/harness/src/providers) a provider's error words never go into a reply or its notes: a result is read
+     in the chat that started the agent, whoever's it is, and only its `error` field is replaced for another chat (lane E2-EVP1).
 Not judged: a fixed literal that names an account ("OpenAI is out of credit") in a plain answer; rule 3 sees only that a
 mark which stood there is gone.
 A line may also carry its reason itself:  // account-words: <reason>
@@ -32,6 +34,7 @@ import sys
 from typing import Dict, Iterator, List, NamedTuple, Tuple
 
 from check_critical_sections import blank_comments_and_strings
+from check_fold_health import strip_comments
 from check_notice_route import REPO, engine1_files, engine1_lines, walk
 
 ROOTS = ("src", "lib")
@@ -318,6 +321,32 @@ def scan_makers(path: str, src: str) -> Iterator[Finding]:
             )
 
 
+# Rule 4: what a sub-agent's result says, and a provider's words about an error.
+ADAPTERS = "lib/harness/src/providers/"
+RESULT_TEXT = re.compile(
+    r"\btail\w*\s*(\+=|=(?!=)|\.\s*(append|assign|insert)\b)|\bappendTail\s*\(|\benv\s*\.\s*reply\b"
+)
+ERROR_WORDS = re.compile(
+    r"(\.|->)\s*error\b|\[\s*\"error\"\s*\]|\b\w*(ErrExcerpt|errExcerpt|errorText|errorExcerpt)\s*\("
+)
+
+
+def scan_results(path: str, src: str) -> Iterator[Finding]:
+    if not path.startswith(ADAPTERS):
+        return
+    raw = src.split("\n")
+    code = strip_comments(src).split("\n")
+    e1 = engine1_lines(raw)
+    for n, line in enumerate(code, 1):
+        if n in e1 or not line.rstrip().endswith((";", "{", "}")):
+            continue
+        text = statement(code, n)
+        if RESULT_TEXT.search(text) and ERROR_WORDS.search(text) and not marker_reason(raw, n):
+            yield Finding(
+                path, n, "a provider's error words in a result: it can be another person's (the log has them)"
+            )
+
+
 def is_declaration(line: str) -> bool:
     """A declaration or definition of a maker itself: a type and nothing else before its name."""
     head = line[: MAKERS.search(line).start()]
@@ -409,6 +438,7 @@ def scan(roots=ROOTS) -> List[Finding]:
         out.extend(scan_makers(rel, src))
         out.extend(scan_fails(rel, src))
         out.extend(scan_marks(rel, src))
+        out.extend(scan_results(rel, src))
     return out
 
 

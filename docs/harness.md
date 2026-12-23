@@ -1067,7 +1067,7 @@ assistant, a receipt and every later turn hold the neutral words only (lane E2-S
 - **A helper:** `JobEngine::accountWhy`. The reason reads "unknown error"; beside it, for the assistant alone, that it is
   not to be started again unasked. That is what a refused start reads unless its place says that everybody may know
   (`Refusal::Anyone`: no task, a full queue, the run's caps, the owner's connector). That it may have run is said in
-  every chat.
+  every chat. A result never has the provider's words about an error: "its provider had an error during this run".
 - **A photo's "not read" note:** `vision::notReadWords`, by the typed cause.
 - **A status line:** the neutral line (`plain::accountWords`) or the member's sentence, always `(ref A08)`.
 

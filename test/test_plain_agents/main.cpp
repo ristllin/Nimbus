@@ -654,37 +654,83 @@ static void test_a_cut_result_shows_the_report_and_its_closing_notes() {
     }
 }
 
-// The reader's V1: a report written in several messages begins with its first part, not with its longest one. Where it begins is
-// what the real antPoll says.
+// The adapter answers with what the real antPoll makes of `s`.
+static void pollsSession(Kept& kept, harness_test::PagedSession& s) {
+  s.perPage = 1000;
+  kept.adapter.pollScript = {agent::JobState::Done};
+  kept.adapter.onPoll = [&kept, &s] {
+    const agent::ResultEnvelope env = harness_test::lookAtPages(s);
+    kept.adapter.doneReply = env.reply;
+    kept.adapter.reportAt = env.reportAt;
+    kept.adapter.toolRuns = env.toolRuns;
+  };
+}
+
+// The reader's V1 and Y2: a report written in several messages begins with its first part, not with its longest one, or, when that
+// one lies too far behind, with as many parts as there is room for.
 static void test_a_report_in_several_messages_begins_with_its_first_part() {
-  struct Case { const char* what; std::vector<int> parts; int from; };   // the sizes, and the first one the turn reads
-  const Case cases[] = {{"three parts", {2600, 3000, 900}, 0},
-                        {"two parts that all but fit", {1600, 1880}, 0},
-                        {"two halves", {2000, 2000}, 0},
-                        {"ten notes and a short report", {400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 700}, 10},
-                        {"a table that fills the view alone", {1500, 5000}, 1}};
+  // The sizes, the first part the turn reads, and how many parts from there on it reads whole.
+  struct Case { const char* what; std::vector<int> parts; int from, whole; bool closing; };
+  const Case cases[] = {{"three parts", {2600, 3000, 900}, 0, 1, false},
+                        {"two parts that all but fit", {1600, 1880}, 0, 1, false},
+                        {"two halves", {2000, 2000}, 0, 1, false},
+                        {"ten notes and a short report", {400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 700}, 10, 1, false},
+                        {"a table that fills the view alone", {1500, 5000}, 1, 0, false},
+                        {"three equal parts", {1600, 1600, 1600}, 1, 2, false},
+                        {"five equal parts", {1000, 1000, 1000, 1000, 1000}, 2, 3, false},
+                        {"six parts and long closing lines", {800, 806, 812, 818, 824, 830}, 3, 3, true}};
   const auto part = [](int i, int size) { return "Part " + std::to_string(i) + " begins. " + std::string((size_t)size - 15 - (i > 9), 'p'); };
   for (const Case& c : cases) {
     harness_test::PagedSession s;
-    s.perPage = 1000;
+    if (c.closing) s.events.push_back(R"({"type":"session.error","error":{"type":"mcp_connection_failed_error","message":"x","retry_status":{"type":"retrying"}}})");
     for (size_t i = 0; i < c.parts.size(); ++i) {
       s.events.push_back(s.message(part((int)i, c.parts[i])));
       s.events.push_back(s.tool("web_search"));
     }
     s.events.push_back(s.idle("end_turn"));
     Kept kept;
-    kept.adapter.pollScript = {agent::JobState::Done};
-    kept.adapter.onPoll = [&] {
-      const agent::ResultEnvelope env = harness_test::lookAtPages(s);
-      kept.adapter.doneReply = env.reply;
-      kept.adapter.reportAt = env.reportAt;
-    };
+    pollsSession(kept, s);
+    if (c.closing) kept.adapter.connectorAsked = "crm_x";   // its mark stands before the reply
     const std::string got = resultSeen(kept, Seen::Turn);
-    TEST_ASSERT_TRUE_MESSAGE(has(got, part(c.from, std::min(c.parts[(size_t)c.from], 3000))), c.what);
+    TEST_ASSERT_TRUE_MESSAGE(has(got, part(c.from, std::min(c.parts[(size_t)c.from], 3000)).substr(0, 1800)), c.what);
+    for (int i = 0; i < c.whole; ++i) TEST_ASSERT_TRUE_MESSAGE(has(got, part(c.from + i, c.parts[(size_t)(c.from + i)])), c.what);
     TEST_ASSERT_EQUAL_MESSAGE(c.from == 0, has(got, "Part 0 begins"), c.what);
     TEST_ASSERT_EQUAL_MESSAGE(c.from > 0, has(got, "[the agent's earlier messages are left out here; the saved file has them]"), c.what);
-    TEST_ASSERT_TRUE_MESSAGE(c.parts != std::vector<int>({1600, 1880}) || has(got, part(1, 1800)), c.what);   // its end gives room to the saved line
+    TEST_ASSERT_EQUAL_MESSAGE(c.closing, has(got, kServerNote.substr(1)), c.what);
   }
+}
+
+// The reader's Y3: of messages that no file has, the turn that reads the report is told too.
+static void test_a_turn_is_told_of_messages_that_were_not_kept() {
+  harness_test::PagedSession s;
+  for (int i = 0; i < 400; ++i) s.events.push_back(s.message(std::string(700, 'n')));
+  s.events.push_back(s.message(std::string(3000, 'r')));
+  s.events.push_back(s.idle("end_turn"));
+  Kept kept;
+  pollsSession(kept, s);
+  const std::string got = resultSeen(kept, Seen::Turn);
+  TEST_ASSERT_TRUE(has(got, std::string(3000, 'r')));
+  TEST_ASSERT_TRUE_MESSAGE(has(got, "[21700 bytes of its earliest messages were not kept]"), got.substr(got.size() - 900).c_str());
+}
+
+// The reader's Y1: a limit or a credit is the owner's to know. The words of a provider's error are in no result: not in a report
+// turn, not in the raw form, not in the saved file, in no chat.
+static void test_a_result_never_has_the_words_of_a_providers_error() {
+  for (const Seen way : {Seen::Turn, Seen::Raw})
+    for (const bool others : {true, false}) {
+      harness_test::PagedSession s;
+      s.events = {s.tool("web_search"),
+                  R"({"type":"session.error","error":{"type":"model_rate_limited_error","message":"This request would exceed your organization's rate limit of 30,000 input tokens per minute","retry_status":{"type":"retrying"}}})",
+                  s.idle("end_turn")};
+      Kept kept;
+      kept.othersChat = others;
+      pollsSession(kept, s);
+      std::string all = resultSeen(kept, way);
+      TEST_ASSERT_TRUE_MESSAGE(has(all, "[note: its provider had an error during this run]"), all.c_str());
+      TEST_ASSERT_FALSE(kept.saved.empty());
+      for (const auto& f : kept.saved) all += f.second;
+      TEST_ASSERT_FALSE_MESSAGE(has(all, "rate limit") || has(all, "organization"), all.c_str());
+    }
 }
 
 // The same when the result is read again from its file after a restart.
@@ -1710,6 +1756,8 @@ int main(int, char**) {
   RUN_TEST(test_an_outage_in_which_nobody_asked_gives_no_agent_up);
   RUN_TEST(test_a_cut_result_shows_the_report_and_its_closing_notes);
   RUN_TEST(test_a_report_in_several_messages_begins_with_its_first_part);
+  RUN_TEST(test_a_turn_is_told_of_messages_that_were_not_kept);
+  RUN_TEST(test_a_result_never_has_the_words_of_a_providers_error);
   RUN_TEST(test_a_cut_result_keeps_its_closing_notes_over_a_restart);
   RUN_TEST(test_a_report_waits_for_a_message_nobody_has_seen);
   RUN_TEST(test_list_and_stop);
