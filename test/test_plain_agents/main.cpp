@@ -1317,7 +1317,11 @@ static void personTurnCut(Kept& kept, const std::function<void(Device&)>& prepar
 }
 
 // S3: a turn whose final reply was blank, cut before its end was stored. Its words stood beside its calls: the boot sends them once,
-// in their order; without any it closes the turn. Red before: the boot took it for a refused send, and so did every later one.
+// in their order. Without any a person gets the notice that the reply was lost (lane E2-INT630, I5: it was closed in silence, and
+// the device dropped its own notice), and a report turn is closed. Red before S3: the boot took it for a refused send, for ever.
+static const char kLostReply[] =
+    "1001|The device had a problem and restarted while answering your message from 13:02, so the reply was lost. Part of what you "
+    "asked may already be done, so check before you send it again. (ref R02)";
 static void test_a_blank_answer_cut_before_its_end_lets_the_chat_start() {
   for (const bool report : {false, true})
     for (const bool words : {false, true}) {
@@ -1332,8 +1336,8 @@ static void test_a_blank_answer_cut_before_its_end_lets_the_chat_start() {
         Device after(kept);
         TEST_ASSERT_TRUE_MESSAGE(after.boot().ok(), what.c_str());
         after.pumps(6, 5000);
-        TEST_ASSERT_EQUAL_MESSAGE(words && !boot, (int)after.sent.size(), what.c_str());
-        if (words && !boot) TEST_ASSERT_EQUAL_STRING_MESSAGE("1001|The first words.\n\nThe second words.", after.sent[0].c_str(), what.c_str());
+        const std::string want = boot || (report && !words) ? "" : words ? "1001|The first words.\n\nThe second words." : kLostReply;
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(want.c_str(), told(after).substr(0, want.size() + 1).c_str(), what.c_str());
         TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.delivered.size()), what.c_str());
         TEST_ASSERT_EQUAL_MESSAGE(report && !boot ? 2 : 0, after.reportsRun, what.c_str());
       }

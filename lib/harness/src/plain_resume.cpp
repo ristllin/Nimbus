@@ -99,6 +99,9 @@ class BootResume {
   // it for that q). The head a long reply keeps inline is never sent as the reply.
   bool wholeAnswer(const intents::OpenTurn& open) {
     if (!readAt(open.answerQ)) return false;
+    // Lane E2-INT630 (I5): a blank answer with no words beside its calls is none to send: a person gets the notice that the reply was
+    // lost, a turn no person started is closed.
+    if (item_.handle.empty() && blankText(item_.x)) return !blankText(besideCalls(open.turn));
     std::string whole;
     if (!item_.handle.empty()) return d_.log->readBulk(item_.handle, 0, tx::kBulkMaxBytes, whole).ok();
     tx::StubFacts f;
@@ -256,7 +259,7 @@ class BootResume {
     DeliverOutcome out;
     // notice-route: the model's own final answer, already in the transcript as its a item at open.answerQ
     const Status sent = d_.deliver(in, out);
-    // Nothing to send: the turn is closed. Lane E2-EVP2 (S3 of its review): it was taken for a refused send, at every boot, and the
+    // Nothing a channel shows (markup alone): the turn is closed. Lane E2-EVP2 (S3 of its review): it was taken for a refused send, at every boot, and the
     // chat never started again.
     if (!out.sent && sent.ok()) return close(kCauseClosed, false);
     if (!out.sent) {   // nothing reached the owner: the attempt is given back, a later boot sends it
