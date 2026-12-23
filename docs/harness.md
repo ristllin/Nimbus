@@ -1909,11 +1909,12 @@ caused the turn:
   behind the turn's own text says what is closed (`kClosedHere`, `ChatMessage::closed`: both hosts set it for a turn with
   a class of the unattended policy; a hosted report has none).
 - **A refused try is no news for the person** (`TurnCtx::closed`, `plain_truth.cpp` `effect`). A list counts as a read, in
-  every turn. In a turn that is closed, a text the head tried to send to this chat is left out when the reply has words,
-  and another change that did not go through is named without the device's reason: "Note: the file change in this reply
-  did not go through". That line comes when the reply check says the reply claims it, and always where the check cannot be
-  asked: in a report, after outside content, and on a head without one (every head but a direct Claude). A stub's text is
-  never a reason, in any turn.
+  every turn: it earns no line, and the reply check sees it. In a turn that is closed, and in a report on the hosted twin
+  too, a change that did not go through is named without the device's reason: "Note: the file change in this reply did not
+  go through". That line comes when the reply check says the reply claims it, and always where the check cannot be
+  asked: in a report, after outside content, and on a head without one (every head but a direct Claude). In a closed turn
+  a text the head tried to send to this chat is left out when the reply has words; a hosted report may send, so there it
+  is named. A stub's text is never a reason, in any turn.
 - **A wake-up or a reminder in the chat thinks at the chat's effort**, not at low. It may think more, which is billed as
   output; a routine's or a wake-up's own run (`fireSetup`) shares nothing with the chat and stays at low.
 - **A file that changed outside the conversation** (the web page, another chat, a routine) is told once, with the turn's

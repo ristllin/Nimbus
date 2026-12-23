@@ -523,8 +523,16 @@ void caseWakeupConnectors(ndtest::Ctx& c) {
       c.ok(!fires(true, cls), what + " of a marked entry has none");
     }
     h.model.push(sp::say("The report is in."));
-    c.ok(h.host->reportTurn("owner", "[agent report] plan id=t1").ok() && !last(), at + "a report has none");
+    const size_t asked = h.model.requests().size();
+    c.ok(h.host->reportTurn("owner", on ? "[agent report] plan id=t2" : "[agent report] plan id=t1").ok(), at + "a report's turn");
+    c.ok(h.model.requests().size() == asked + 1 && !last(), "...has none");
   }
+  // A report has no class here: what it tried and may not is named, without the device's reason (he wrote nothing).
+  h.model.push(sp::call("schedule", R"({"op":"create","kind":"routine","every":"daily 09:00","text":"x"})"));
+  h.model.push(sp::say("Your helper is done."));
+  h.sent.clear();
+  c.ok(h.host->reportTurn("owner", "[agent report] plan id=t3").ok(), "a report that tries to set a routine");
+  c.eq(h.all(), "Your helper is done.\nNote: the reminder change in this reply did not go through\n", "...is answered in plain words");
   h.host.reset();
   ndtest::rmTree(dir);
 }

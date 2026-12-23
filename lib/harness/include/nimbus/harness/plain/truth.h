@@ -71,6 +71,7 @@ struct Receipt {
   bool routed = false;   // the call went through `more` (tool is the name it asked for)
   std::string target;    // E2-Z23 (G35): what the call changed (truth::targetOfArgs of its arguments)
   bool words = false;    // lane E2-CCH2: a send of text to the turn's own chat, where the reply arrives anyway
+  bool list = false;     // lane E2-CCH2: the call only listed (schedule's): it changed nothing
 };
 
 // Receipts stored before the arena's oldest resident item (the card): the newest `want` of them
@@ -142,7 +143,7 @@ class ReceiptScan {
     std::string id, tool;
     bool effect, routed;
     std::string target;   // E2-Z23 (G35)
-    bool words;           // Receipt::words
+    bool words, list;     // Receipt::words, Receipt::list
   };
   std::vector<Open> open_;
 };

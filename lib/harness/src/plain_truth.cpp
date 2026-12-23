@@ -83,10 +83,9 @@ void ReceiptScan::add(const tx::Item& it, std::vector<Receipt>& out) {
   if (!open_.empty() && it.turn != open_.front().turn) open_.clear();
   if (it.kind == tx::ItemKind::Call) {
     // Lane E2-CCH2: a list (schedule's) changes nothing; text to this chat arrives with the reply as well.
-    const bool effect = it.eff && !gives(it.args, "\"op\"", "\"list\"");
     const bool words = gives(it.args, "\"kind\"", "\"text\"") && it.args.find("\"chat\"") == std::string::npos;
-    open_.push_back(Open{it.turn, it.id, targetOf(it), effect, it.n == nimbus::orch::kMoreTool,
-                         effect ? truth::targetOfArgs(it.args) : std::string(), words});
+    open_.push_back(Open{it.turn, it.id, targetOf(it), it.eff, it.n == nimbus::orch::kMoreTool,
+                         it.eff ? truth::targetOfArgs(it.args) : std::string(), words, gives(it.args, "\"op\"", "\"list\"")});
     return;
   }
   if (it.kind != tx::ItemKind::Result || open_.empty()) return;
@@ -103,6 +102,7 @@ void ReceiptScan::add(const tx::Item& it, std::vector<Receipt>& out) {
   r.routed = call.routed;
   r.target = call.target;
   r.words = call.words;
+  r.list = call.list;
   r.ok = it.ok;
   r.text = firstLine(it.x.empty() && it.ok ? it.st : it.x);   // a failure's stub is no reason to tell a person (E2-CCH2)
   r.outside = it.cls == tx::ResultClass::Outside && !it.x.empty();   // kept inline: the bulk file was not written
@@ -274,6 +274,7 @@ class Binding {
   // out as written; close() adds the one true line the receipts support.
   void firstAnswer(const TurnCtx& turn, const std::string& reply, DeliverDecision& out) {
     closed_ = turn.closed;
+    quiet_ = turn.closed || turn.trigger == Trigger::AgentResult;
     replied_ = !blankText(reply);
     open(turn);
     (void)check_.atFinal(reply, /*canHold=*/false);
@@ -342,10 +343,11 @@ class Binding {
     e.unsaid = !r.ok && d_.ownerChat && !d_.ownerChat(d_.ownerCtx) && statesAccount(r.q);
     const bool reached = !r.routed || (d_.resolves ? d_.resolves(r.tool) : nimbus::orch::toolClassRow(r.tool) != nullptr);
     e.kind = receiptKind(r.tool, reached);
-    if (closed_ && !r.ok) {   // lane E2-CCH2: named without the device's reason; text that came with the reply needs no line
-      e.unsaid = true;
-      if (r.words && replied_) e.kind = Kind::Read;   // only send has a kind "text"
-    }
+    // Lane E2-CCH2. A list is a read: no line and nothing saved, but the check sees what the reply may quote. A failed call
+    // of a turn he did not write is named without the device's reason; in a closed one text that came with the reply needs
+    // no line (only send has a kind "text").
+    if (!r.ok && quiet_) e.unsaid = true;
+    if (r.list || (!r.ok && closed_ && r.words && replied_)) e.kind = Kind::Read;
     e.target = r.target;   // E2-Z23 (G35): a failed write stands until the same target lands
     return e;
   }
@@ -485,7 +487,8 @@ class Binding {
   uint64_t seenFrom_ = 0;            // the first result of this boot (an earlier one's mark is not known)
   std::vector<uint64_t> account_;    // the results of turn accountTurn_ that state the owner's account
   uint32_t accountTurn_ = 0;
-  bool closed_ = false, replied_ = false;   // the reply checked last: its turn is TurnCtx::closed; it has words
+  // The reply checked last: its turn is TurnCtx::closed; that, or a report (hosted: not closed); it has words.
+  bool closed_ = false, quiet_ = false, replied_ = false;
   std::vector<truth::TurnEffect> landed_;   // E2-Z36: this turn's writes that landed (their receipts say so)
   // The recent receipts kept across turns (they stay after compaction takes them from the arena).
   std::vector<Receipt> kept_;

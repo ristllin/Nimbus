@@ -317,6 +317,8 @@ struct Device {
   std::vector<std::string> shelf;        // the calls the rails put on the approval shelf
   std::vector<std::string> told;         // what the rails told the Safety tab: "<tool> kept" or "<tool> blocked"
   int probeSays = -1;                    // the reply check's helper: -1 none for this head, 0 "claims nothing", 1 "claims it"
+  std::string checkAsked;                // the request of the newest reply check
+  bool hostedReport = false;             // a report as on the hosted twin: no class, so ChatMessage::closed is off
   std::vector<std::string> parts;        // what the person was sent
   std::string openQ;                     // his open questions, as the store renders them
   std::string answer;                    // the head's last words of a turn ("": "done: " and the message)
@@ -360,8 +362,9 @@ struct Device {
     d.railPending = [this](const plain::TurnCtx&, const plain::ToolCall& c) { return shelf.push_back(c.name), plain::Status::success(); };
     d.railNoted = [this](const plain::TurnCtx&, const plain::ToolCall& c, bool kept) { told.push_back(c.name + (kept ? " kept" : " blocked")); };
     if (probeSays >= 0)
-      d.truthProbe = [this](const nimbus::orch::truth::ProbeRequest&) {
+      d.truthProbe = [this](const nimbus::orch::truth::ProbeRequest& r) {
         namespace truth = nimbus::orch::truth;
+        checkAsked = r.body;
         return truth::ProbeResult{probeSays ? truth::Verdict::Yes : truth::Verdict::No, 10};
       };
     d.key = [] { return std::string("sk-fake-cache"); };
@@ -419,7 +422,7 @@ struct Device {
     plain::ChatMessage m;
     m.text = text;
     m.trigger = trigger;
-    m.closed = facts.cls != nimbus::orch::TurnClass::Attended;   // as both hosts set it for a turn with a class
+    m.closed = facts.cls != nimbus::orch::TurnClass::Attended && !hostedReport;   // as both hosts set it for a turn with a class
 #ifdef E2_FIX10_TREE
     m.stored = arriving;   // lane E2-FIX10: what the receive path stored for this message
 #endif
@@ -1536,6 +1539,40 @@ static void test_cch2_what_the_person_reads_after_a_refused_try() {
           if (t.line || says != 1) red += misread(k, t, more, says);   // said to claim a change with none tried: the line of old
   TEST_ASSERT_EQUAL_STRING("", red.c_str());
 }
+// A report on the hosted twin is not closed: files and sending are open to it. What did not go through there is named, a
+// message too, and without the device's reason all the same: he did not write that turn.
+static void test_cch2_a_hosted_report_names_a_failed_change_without_the_reason() {
+  struct Case {
+    ClosedCall call;
+    const char* line;
+  };
+  const Case cases[] = {{{"schedule", R"({"op":"create","kind":"routine","every":"daily 09:00","text":"x"})"},
+                         "Note: the reminder change in this reply did not go through"},
+                        {{"send", R"({"kind":"text","text":"Your helper is done."})"}, kNoSend}};
+  for (const Case& c : cases) {
+    Device dev;
+    dev.hostedReport = true;
+    dev.rules();
+    dev.say("1001", "one");
+    dev.parts.clear();
+    dev.answer = "Your helper is done.";
+    dev.unattended("1001", Class::SubagentReport, "a report", {asCalled(c.call, false)});
+    TEST_ASSERT_EQUAL_MESSAGE(2, (int)dev.parts.size(), c.call.args);
+    TEST_ASSERT_EQUAL_STRING(c.line, dev.parts[1].c_str());
+  }
+}
+// A list changes nothing, but it backs what a reply quotes from it: the reply check is shown it, as up to v6.3.0.
+static void test_cch2_the_reply_check_sees_a_list() {
+  for (const bool more : {false, true}) {
+    Device dev;
+    dev.probeSays = 0;
+    dev.rules();
+    dev.answer = "Yes, your vet routine is set, every day.";
+    dev.say("1001", "is my vet routine set?", {asCalled({"schedule", R"({"op":"list"})"}, more)});
+    TEST_ASSERT_TRUE_MESSAGE(dev.checkAsked.find("- schedule ok: ran schedule") != std::string::npos, dev.checkAsked.c_str());
+    TEST_ASSERT_EQUAL(1, (int)dev.parts.size());
+  }
+}
 // His own message is unchanged: a change that failed keeps its reason. A file of a helper or of the inbox is outside content,
 // its answer goes to storage and only a stub stays: the stub's text is never the reason (review F6, older than the lane).
 static void test_cch2_his_own_turn_keeps_the_reason_and_never_shows_a_stub() {
@@ -1977,6 +2014,8 @@ int main(int, char**) {
   RUN_TEST(test_cch2_one_line_for_many_tries_and_one_for_a_message_that_never_came);
   RUN_TEST(test_cch2_a_turn_nobody_wrote_says_what_is_closed_in_it);
   RUN_TEST(test_cch2_his_own_turn_keeps_the_reason_and_never_shows_a_stub);
+  RUN_TEST(test_cch2_a_hosted_report_names_a_failed_change_without_the_reason);
+  RUN_TEST(test_cch2_the_reply_check_sees_a_list);
   RUN_TEST(test_outside_files_beside_an_arriving_photo_are_told);
   // [fix6-unit-begin]
   RUN_TEST(test_a_left_out_turn_the_blocks_lean_on_renders_them);
