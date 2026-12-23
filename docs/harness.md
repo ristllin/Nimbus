@@ -1907,7 +1907,8 @@ caused the turn:
   connector tools and the open questions stand in every turn of his chat. What is closed to such a turn is refused at
   the call by the access rules, which read the turn in flight. `more` lists what the turn may call now. One device note
   behind the turn's own text says what is closed (`kClosedHere`, `ChatMessage::closed`: both hosts set it for a turn with
-  a class of the unattended policy; a hosted report has none).
+  a class of the unattended policy; a hosted report has none). `search` and the recall pass that sentence by
+  (`SearchDeps::unsearched`): its words are common ones, and it stands behind every such turn.
 - **A refused try is no news for the person** (`TurnCtx::closed`, `plain_truth.cpp` `effect`). A list counts as a read, in
   every turn: it earns no line, and the reply check sees it. In a turn that is closed, and in a report on the hosted twin
   too, a change that did not go through is named without the device's reason: "Note: the file change in this reply did not

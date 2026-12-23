@@ -3598,6 +3598,36 @@ static void test_z6_g09_an_older_line_comes_back_at_turn_open_verbatim() {
   }
 }
 
+// Lane E2-CCH2 (review H4): every turn nobody wrote stores the device's sentence on what is closed in it, of common words
+// ("files", "settings"). It fills no page of a search and takes no place in the recall; view still shows it by its id.
+static void test_cch2_the_closing_sentence_fills_no_search_and_no_recall() {
+  const char kSettings[] = "the router settings are 9600 baud";
+  const std::string said = plain::texts::device_notes::kClosedHere;
+  Device dev(true);
+  dev.recallAtOpen = true;
+  Past past(dev.files, "1001");
+  past.weeks(40, kSettings);
+  past.digest();
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  for (int i = 0; i < 14; ++i) {
+    plain::ChatMessage m;
+    m.trigger = plain::Trigger::Routine;
+    m.closed = true;
+    m.text = "[device] look at the oven";
+    dev.model.push(sp::say("It is off."));
+    TEST_ASSERT_TRUE(dev.binding->turn(m, dev.out).ok());
+  }
+  dev.model.push(sp::call("search", R"({"query":"settings"})"));
+  dev.model.push(sp::say("9600 baud."));
+  TEST_ASSERT_TRUE(dev.say("the settings?").ok());
+  const auto& reqs = dev.model.requests();
+  TEST_ASSERT_TRUE_MESSAGE(has(reqs[14].body, said), "the sentence stands in the conversation");
+  TEST_ASSERT_TRUE_MESSAGE(has(reqs[14].body, std::string("person: remember: ") + kSettings), "the recall has his line");
+  const std::string found = reqs[15].body.substr(reqs[15].body.rfind("\"tool_result\""));
+  TEST_ASSERT_TRUE_MESSAGE(has(found, kSettings), found.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(found, "[device]"), found.c_str());
+}
+
 // Lane E2-LAT2: a message that crossed an answer carries the device's note about it; the recall looks for the
 // person's words alone, so the older line comes back as it does for the plain text, and the head still reads the note.
 static void test_a_crossed_message_recalls_what_its_plain_text_does() {
@@ -4996,6 +5026,7 @@ int main(int, char**) {
   RUN_TEST(test_with_no_embedding_route_the_memories_scope_says_so_in_one_line);
   RUN_TEST(test_z6_g38_memory_edit_deletes_and_replaces_through_engine_1s_handlers);
   RUN_TEST(test_z6_g09_an_older_line_comes_back_at_turn_open_verbatim);
+  RUN_TEST(test_cch2_the_closing_sentence_fills_no_search_and_no_recall);
   RUN_TEST(test_z13_2_the_same_older_line_is_recalled_once);
   RUN_TEST(test_a_crossed_message_recalls_what_its_plain_text_does);
   RUN_TEST(test_srch3_every_planted_fact_is_found_by_one_call_at_the_owners_size);

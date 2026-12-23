@@ -558,6 +558,7 @@ class TurnRun {
     sd.files = d_.files;
     sd.chatKey = d_.chatKey;
     sd.itemOutside = [](const tx::Item& it) { return itemOutside(it); };
+    sd.unsearched = texts::device_notes::kClosedHere;
     sd.nowMs = d_.platform->nowMs;
     sd.pace = d_.pace;   // E2-Z72: the recall's scan yields at its chunk boundaries too
     sd.limits.maxHits = 8;

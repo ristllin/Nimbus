@@ -692,6 +692,12 @@ struct Scan {
     return !searchedKind(h.kind) || !inRange(h.t, a) || withheldLine(ln, h, decoded);
   }
 
+  // The decoded line is a device sentence of common words the caller named, or an earlier answer of this very search.
+  bool noMatch() const {
+    if (it.kind == ItemKind::DeviceNote) return d.unsearched && it.x == d.unsearched;
+    return it.kind == ItemKind::Result && ownResult(it.n);
+  }
+
   // E2-Z59 (ruling 144): a closed conversation's summary is matched and cut from its text as shown.
   bool shownSummary(ItemKind k) const { return k == ItemKind::Digest && !d.idPrefix.empty(); }
 
@@ -705,7 +711,7 @@ struct Scan {
     const bool shown = shownSummary(h.kind);   // E2-Z59: matched as shown
     if (!bulk && !shown && !allIn(ln.data, ln.len, words)) return Status::success();   // a word missing: no decode
     if (!decoded && !decodeLine(ln.data, ln.len, it).ok()) return Status::success();
-    if (it.kind == ItemKind::Result && ownResult(it.n)) return Status::success();
+    if (noMatch()) return Status::success();
     SearchHit hit = hitOfItem();   // before textOf takes the item's text
     std::string text;
     bool searched = false;

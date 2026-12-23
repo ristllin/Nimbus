@@ -250,6 +250,7 @@ struct SearchDeps {
   // answer the turn's head may not get). It is never matched, ranked or counted; the outcome only says the range
   // read held one (SearchOutcome::withheldRead). Null: none.
   std::function<bool(const Item& it)> withheld;
+  const char* unsearched = nullptr;   // lane E2-CCH2: a device note of exactly this text is no match (view shows it)
   std::function<uint32_t()> nowMs; // monotonic, the card time; null: none
   // Lane E2-Z72: called at the scan's chunk boundaries (after each card read, after each page of the earlier
   // engine's rows), never under the card lock. The device yields its task for one tick there, so the tasks below
