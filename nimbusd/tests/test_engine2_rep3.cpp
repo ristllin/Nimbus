@@ -8,7 +8,7 @@
 // and the review's findings (24 Nov): (A) a member cannot list, change or delete the owner's schedule or set a
 // wake-up (the released engine's rules and lines), the owner still can; (B) a head change keeps the owner's turns
 // held in RAM (the chat stays on its earlier model and says so); (C) a refused key parks the head: the next
-// message sends no request.
+// message sends no request; (D) lane E2-SML3: nothing lets go of an open conversation while the volume refuses its items.
 #include <sys/stat.h>
 #include <unistd.h>
 #include <cstdlib>
@@ -44,6 +44,7 @@ struct Host {
   std::vector<Upload> uploads;
   std::unique_ptr<nimbusd::Engine2Host> host;
   nimbusd::Engine2Options o;
+  std::string headModel = "claude-haiku-5-5";   // the head of a case that changes it
 
   explicit Host(const std::string& d) : dir(d), files(d + "/mem/files") {
     o.dataDir = dir;
@@ -312,6 +313,68 @@ void caseMemberSchedule(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// (D) A conversation is open and the volume refuses the items of one turn: they are in RAM alone. Whatever lets go of
+// that conversation writes them first, and leaves it where it is while the volume still refuses them.
+enum class LetGo { TextSentThere, AnotherMember, HeadChange, Clear };
+void letGo(ndtest::Ctx& c, Host& h, LetGo by, bool back, const std::string& what) {
+  h.sent.clear();
+  const size_t asked = h.model.requests().size();
+  if (by == LetGo::TextSentThere) {
+    h.model.push(sp::call("send", R"({"kind":"text","chat":"777","text":"Dinner is at eight."})"));
+    h.model.push(sp::say("Sent."));
+    (void)h.host->say("owner", "tell 777", "web");
+  } else if (by == LetGo::AnotherMember) {
+    if (back) h.model.push(sp::say("Hi."));
+    (void)h.host->say("888", "hello", "tg");
+    c.ok((h.model.requests().size() == asked + 1) == back, what + "the other member is answered only when it can be let go");
+    c.ok(back || (h.sent.size() == 1 && h.sent[0].chat == "888"), what + "...and told so otherwise");
+  } else if (by == LetGo::HeadChange) {
+    h.headModel = "claude-sonnet-5-5";
+  } else {
+    const std::string line = h.host->clearCommand("yes");
+    c.eq(line, back ? nimbusd::kClearDoneLine : nimbusd::kClearNotStoredLine, what + "its answer");
+  }
+}
+void heldWhileOpen(ndtest::Ctx& c, LetGo by, bool back) {
+  static const char* const kBy[] = {"a text sent there", "another member's message", "a head change", "/clear"};
+  const std::string what = std::string(kBy[int(by)]) + (back ? ", the volume answers again: " : ", it still refuses: ");
+  const bool members = by == LetGo::TextSentThere || by == LetGo::AnotherMember;
+  const std::string chat = members ? "777" : "owner", dir = ndtest::scratchDir("e2rep3open"), store = dir + "/mem/tx/" + chat;
+  Host h(dir);
+  h.o.model = [&h] { return h.headModel; };
+  h.o.roleOf = [](const std::string& who) {
+    return who == "777" || who == "888" ? nimbus::orch::Role::User : nimbus::orch::Role::Admin;
+  };
+  h.o.send.allowed = [](const std::string& to) { return to == "777"; };
+  h.o.captureRow = [](const std::string&, const char*, const std::string&, const std::string&) { return std::string("m00000001"); };
+  c.eq(h.start(), "", what + "the host starts");
+  h.model.push(sp::say("Hi."));
+  (void)h.host->say(chat, "hello", "tg");
+  ::chmod(store.c_str(), 0);
+  h.model.push(sp::say("Noted."));
+  (void)h.host->say(chat, "The code word is PLUM.", "tg");
+  agent::plain::ChatBinding* b = members ? h.host->memberBinding() : h.host->binding();
+  c.ok(b && !b->unloaded() && b->engine()->heldItems(), what + "the turn is in RAM alone, the conversation open");
+  if (back) ::chmod(store.c_str(), 0700);
+  letGo(c, h, by, back, what);
+  h.model.push(sp::say("PLUM."));
+  (void)h.host->say(chat, "What is the code word?", "tg");
+  ::chmod(store.c_str(), 0700);
+  const bool cleared = by == LetGo::Clear && back;
+  c.ok(has(h.model.last().body, "The code word is PLUM.") == !cleared, what + "the next turn has what was said");
+  std::string stored;
+  (void)nimbusd::fsutil::readFile(store + "/seg-000001.jsonl", stored);
+  c.ok(!back || has(stored, "The code word is PLUM."), what + "...and it is stored");
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+void caseHeldWhileOpen(ndtest::Ctx& c) {
+  std::printf("  (D) the items the volume refuses are never dropped\n");
+  if (geteuid() == 0) return c.ok(true, "skipped as root: permissions cannot make the volume stop answering");
+  for (const LetGo by : {LetGo::TextSentThere, LetGo::AnotherMember, LetGo::HeadChange, LetGo::Clear})
+    for (const bool back : {true, false}) heldWhileOpen(c, by, back);
+}
+
 void caseHeldOnHeadChange(ndtest::Ctx& c) {
   std::printf("  (B) a head change keeps the turns held in RAM\n");
   if (geteuid() == 0) {   // root ignores directory permissions (the Docker build stage)
@@ -380,6 +443,7 @@ int main() {
   caseModeration(c);
   caseMemberSchedule(c);
   caseHeldOnHeadChange(c);
+  caseHeldWhileOpen(c);
   caseParkedHead(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

@@ -583,8 +583,9 @@ class Engine2Host {
     for (char& ch : a) ch = char(std::tolower((unsigned char)ch));
     if (a != "yes" && a != "confirm") return kClearAskLine;
     // A binding whose turns are held only in RAM keeps them (ruling 81): only a history import that
-    // cannot finish lets /clear store them as the start of the new conversation (E2-FIX3).
-    const bool held = binding_ && binding_->unloaded() && !binding_->reload();
+    // cannot finish lets /clear store them as the start of the new conversation (E2-FIX3). reload(), here and wherever a
+    // binding is let go (E2-SML3 N3): items the volume refused while the conversation is open are written first too.
+    const bool held = binding_ && !binding_->reload();
     if (held && !binding_->importStuck()) return kClearNotStoredLine;
     uint32_t now = 0, next = 0;
     const bool read = plain::readGeneration(txFiles_, o_.chatKey, now) != plain::GenRead::Unknown;
@@ -870,7 +871,7 @@ class Engine2Host {
   std::string keyOf(const std::string& slot) const { return o_.keyFor ? o_.keyFor(slot) : o_.key ? o_.key() : ""; }
   // The owner's binding holds turns only in RAM and the volume still does not take them: it keeps its head.
   bool heldOnOldHead() {
-    if (!binding_ || !binding_->unloaded() || binding_->reload()) return false;
+    if (!binding_ || binding_->reload()) return false;
     std::fprintf(stderr, "[nimbusd] engine2: the owner's chat keeps %s %s until its turns held in RAM are stored\n",
                  head_.slot.provider.c_str(), head_.slot.model.c_str());
     return true;
@@ -977,7 +978,7 @@ class Engine2Host {
     const auto of = [this](const std::string& c) { return roleOf(c) == nimbus::orch::Role::Admin ? o_.chatId : c; };
     if (!o_.captureRow || of(chat) == of(curChat_)) return;
     (void)o_.captureRow(chat, "assistant", text, plain::sentRowTags());
-    if (member_ && member_->config().chatId == chat && !member_->unloaded()) member_.reset();
+    if (member_ && member_->config().chatId == chat && member_->reload()) member_.reset();
   }
   // A person's message the park holds: no request, engine 1's line (or nothing in that episode), and its row
   // in engine 1's day stream untagged, so the next import brings it into the conversation.
@@ -1142,7 +1143,7 @@ class Engine2Host {
     keep = same && c.provider == head_.slot.provider && c.model == head_.slot.model && (key.empty() || c.chatKey == key) &&
            !settingsStale(c);   // lane E2-Z9 (G58, G59)
     if (keep) return member_.get();
-    if (member_->unloaded() && !member_->reload()) {
+    if (!member_->reload()) {
       keep = true;
       if (same) return member_.get();
       line = hostedOwnerLine(member_->elsewhereKind());
