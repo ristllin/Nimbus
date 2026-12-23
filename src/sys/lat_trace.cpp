@@ -150,6 +150,7 @@ bool command(const String& arg) {
   int days = 0, rows = 0;
   if (sscanf(arg.c_str(), "FILL %d %d", &days, &rows) == 2) return fillUsage(days, rows);
   if (arg == "FLASH") return flashReads();
+  if (arg == "CURVE" || arg.startsWith("TLS")) return tlsCommand(arg);
   if (arg == "off") s_on = false;
   if (arg == "on") {
     s_on = false;

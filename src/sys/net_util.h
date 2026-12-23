@@ -13,6 +13,7 @@
 #ifdef NIMBUS_TEST
 #include "nimbus/net/test_route.h"   // HOSTVIA: a host by way of the bench's server (lane E2-LAN1)
 #endif
+#include "lat_trace.h"               // lane E2-LAT4: the bench's handshake profile (empty in every other image)
 #include "poll_watch.h"              // lane TGSTALL: every connect and close is a poll-task beat
 #include "tls_resume.h"              // lane E2-TLS1: GoOn, a dial that may go on from the host's last session
 
@@ -213,6 +214,9 @@ template <> struct can_carry_tls<WiFiClientSecure> : std::true_type {};
 namespace agent::telegram { void beforeTlsDial(const WiFiClientSecure& c); }   // telegram.cpp: one TLS session on the turn task
 #endif
 inline void beforeSecureDial(const WiFiClientSecure& c) {
+#if defined(NIMBUS_TEST) && defined(NIMBUS_LAT_TRACE)
+  nimbus::lat::dialBegins();
+#endif
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   agent::telegram::beforeTlsDial(c);
 #else

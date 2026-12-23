@@ -3,6 +3,11 @@
 
   python3 tools/lat_report.py stacks.bin files.bin firmware.elf [--from MS --to MS] [--min MS] [--below NAME] [--deep]
 
+  python3 tools/lat_report.py tls console.log
+
+`tls`: the parts of the board's TLS handshakes, from the lines `LAT TLS ?` printed (src/sys/lat_tls.cpp): medians over the
+dials of one host, one kind and one curve.
+
 The two .bin files are GET /api/test/lat?what=stacks and ?what=files, taken after `LAT off`; the ELF is the one the
 board runs. It prints the turn task's call tree with the milliseconds spent below each function (sampled every 10 ms),
 and each file's opens, bytes and milliseconds. Times are the board's millis(), as in the log with `LOGMS on`.
@@ -10,9 +15,12 @@ and each file's opens, bytes and milliseconds. Times are the board's millis(), a
 
 import argparse
 import bisect
+import json
 import re
+import statistics
 import struct
 import subprocess
+import sys
 from pathlib import Path
 
 SAMPLE = struct.Struct("<3I60I")
@@ -87,6 +95,49 @@ def text(b: bytes) -> str:
     return b.split(b"\0")[0].decode("utf-8", "replace")
 
 
+def tls_dials(log: str) -> dict:
+    """the dials of a console log, by (host, whole or short or failed, curve); one printed twice counts once"""
+    out, seen = {}, set()
+    for line in log.splitlines():
+        m = re.search(r"LAT TLS (\{.*\})\s*$", line)
+        if m and m[1] not in seen:
+            seen.add(m[1])
+            d = json.loads(m[1])
+            out.setdefault((d["host"], d["done"], d["curve"]), []).append(d)
+    return out
+
+
+def tls_parts(d: dict) -> list:
+    """one dial's parts, (what, microseconds): they add up to the dial, `other` is what no part names"""
+    work = {k: v[0] for k, v in d["steps"].items()}
+    sigs = [s for s in d["sigs"] if s[0] == "chain"]
+    parts = [("the name", d["name"]), ("TCP", d["tcp"]), ("the client's setup", d["setup"])]
+    parts += [(f"wait: {k}", v[1]) for k, v in d["steps"].items() if v[1]]
+    parts.append(("our hello", work.get("start", 0) + work.get("client hello", 0)))
+    parts.append((f"{d['certs']} certificates read", d["parse"]))
+    parts += [(f"chain signature {i + 1}: {s[1]} {s[2]}", s[3]) for i, s in enumerate(sigs)]
+    rest = work.get("certificate", 0) - d["parse"] - sum(s[3] for s in sigs)
+    parts.append(("the chain's names and hashes and the roots' search", rest))
+    parts += [(f"the server's signature: {s[1]} {s[2]}", s[3]) for s in d["sigs"] if s[0] == "key"]
+    parts += [(f"our key on {d['curve']}", d["make"]), ("the secret", d["secret"])]
+    total = d["name"] + d["tcp"] + d["setup"] + d["all"]
+    return parts + [("other", total - sum(us for _, us in parts)), ("all of it", total)]
+
+
+def tls_table(log: str) -> str:
+    out = []
+    for (host, done, curve), dials in sorted(tls_dials(log).items()):
+        out.append(f"{host}, {done}, {curve}: median of {len(dials)}, ms (smallest, largest)")
+        by = {}
+        for d in dials:
+            for what, us in tls_parts(d):
+                by.setdefault(what, []).append(us / 1000)
+        out += [f"  {statistics.median(v):8.1f} ({min(v):.1f}, {max(v):.1f})  {what}" for what, v in by.items()]
+        blocks = statistics.median(d["blocks"] for d in dials)
+        out.append(f"  {blocks:8.0f} blocks taken, {statistics.median(d['small'] for d in dials):.0f} of 128 B or less")
+    return "\n".join(out)
+
+
 def main() -> None:
     a = argparse.ArgumentParser()
     a.add_argument("stacks"), a.add_argument("files"), a.add_argument("elf")
@@ -128,4 +179,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) == 3 and sys.argv[1] == "tls":
+        print(tls_table(Path(sys.argv[2]).read_text(errors="replace")))
+    else:
+        main()

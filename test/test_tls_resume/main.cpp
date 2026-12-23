@@ -5,6 +5,7 @@
 // on the library's own sources.
 #include <unity.h>
 
+#include <algorithm>
 #include <atomic>
 #include <sstream>   // before the line below: the library's own headers keep their words
 #include <cstring>
@@ -459,10 +460,12 @@ static void test_the_seam() {
   const std::string ini = slurp("platformio.ini");
   const size_t two = ini.find("\n[engine2]\n"), next = ini.find("\n[", two + 1);
   TEST_ASSERT_TRUE(ini.find("${engine2.tls_wrap_flags}", two) < next);
-  for (const char* f : {"handshake", "read", "free"}) {
+  std::string flags = ini;   // one blank after each: the bench's profile wraps a step of the handshake by a longer name
+  std::replace(flags.begin(), flags.end(), '\n', ' ');
+  for (const char* f : {"handshake ", "read ", "free "}) {
     const std::string wrap = std::string("-Wl,--wrap=mbedtls_ssl_") + f;
-    TEST_ASSERT_TRUE_MESSAGE(ini.find(wrap) > two && ini.find(wrap) < next, f);
-    TEST_ASSERT_EQUAL_size_t(ini.find(wrap), ini.rfind(wrap));
+    TEST_ASSERT_TRUE_MESSAGE(flags.find(wrap) > two && flags.find(wrap) < next, f);
+    TEST_ASSERT_EQUAL_size_t(flags.find(wrap), flags.rfind(wrap));
   }
   // Where the device stands is read from the radio and the clock (K9), when a dial begins and at its hello (K10); the
   // poll says when it gives up an answer itself; the main loop wipes what is over.
