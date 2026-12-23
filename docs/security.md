@@ -327,7 +327,7 @@ request carries is the only gate (`ChatBinding::connectorRide` on engine 2, one 
 twin). A routine carries the owner's connectors with the switch on. A wake-up or a reminder in the chat carries what the
 owner's own message there does, whatever the switch says; a web search of the device's or a sub-agent of theirs is
 refused in both states. A sub-agent's report carries the provider's own tools and never a connector. An entry that was
-set for another person's chat (a member, a group, a second admin) after outside content is marked, and the mark closes
+set for another person's chat (a member, a group, on the device a second admin) after outside content is marked, and the mark closes
 both ways: its wake-up or reminder carries nothing the provider runs, and for a routine the switch counts as off (no
 connectors, no web search, no sub-agents). An entry for the owner's own chats is never marked, also when its text was
 written after outside content: his next message there would have the same connectors with the same text in view. What a
