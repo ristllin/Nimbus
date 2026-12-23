@@ -1,0 +1,10 @@
+{
+  "lane": "E2-LAT4",
+  "allowance_bytes": 0,
+  "envs": {
+    "test-cyd": 5632,
+    "test-cyd-e2": 5632
+  },
+  "static_dram_bytes": 48,
+  "why": "Lane E2-LAT4 (after v6.2.0). Measured in one worktree against 30ed524c7: esp32s3-cyd-e2 6,025,514 B to 6,024,906 B, -608 B (one way to Telegram instead of three); esp32s3-cyd-e1 unchanged at 5,671,342 B; test-cyd-e2 6,214,218 B to 6,219,450 B, +5,232 B, the bench's profile of a TLS handshake (src/sys/lat_tls.cpp), which is in no other image."
+}
