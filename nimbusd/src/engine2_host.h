@@ -445,7 +445,7 @@ class Engine2Host {
     std::unique_ptr<plain::ChatBinding> b(
         new plain::ChatBinding(chatConfig(key, o_.chatId, nimbus::orch::Role::Admin), bindingDeps(o_.chatId, true)));
     (void)held_.load();
-    const plain::Status st = b->boot();
+    const plain::Status st = bootAttended(*b);
     if (b->migrationRan()) logImport(*b);
     if (!st.ok())
       return std::string("engine 2 did not start: ") + nimbus::orch::tx::errSlug(st.err) + "@" + (st.where ? st.where : "");
@@ -1153,7 +1153,7 @@ class Engine2Host {
       return nullptr;
     }
     std::unique_ptr<plain::ChatBinding> b(new plain::ChatBinding(chatConfig(key, chat, role), bindingDeps(chat, false)));
-    const plain::Status st = b->boot();
+    const plain::Status st = bootAttended(*b);
     if (b->migrationRan()) logImport(*b);
     if (!st.ok()) {
       std::fprintf(stderr, "[nimbusd] engine2: chat %s did not start: %s@%s\n", chat.c_str(),
@@ -1284,6 +1284,16 @@ class Engine2Host {
     if (!o_.jobs || trigger == plain::Trigger::AgentResult || inChatFire_) return;   // E2-Z9: a fire set its own
     if (trigger == plain::Trigger::Owner || trigger == plain::Trigger::Console) plain::beginPersonRun(*o_.jobs, chat);
     else o_.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, false, false, 0u});
+  }
+
+  // A boot may resume a turn a restart cut, and only a person's own message is ever resumed (intents::bootAction): it counts
+  // as his, as on the device, so what he ordered in it is done (review F4 of lane E2-CCH2).
+  plain::Status bootAttended(plain::ChatBinding& b) {
+    const bool was = attended_;
+    attended_ = true;
+    const plain::Status st = b.boot();
+    attended_ = was;
+    return st;
   }
 
   // One turn of `b` in `chat` and what follows it: the parts sent, the answer's row in engine 1's day stream,

@@ -68,12 +68,11 @@ class PosixNotesIo : public notes::NotesIo {
 };
 
 // The origin of a call in `turn`: tainted when the turn read outside content (or is a sub-agent
-// report), unattended when no person's message or the console started it, else attended.
+// report), unattended when no person's message or the console started it, else attended (his message resumed after a
+// restart too, as on the device).
 inline notes::Origin originOf(const agent::plain::TurnCtx& turn) {
   if (agent::plain::turnTainted(turn)) return notes::Origin::Tainted;
-  if (turn.trigger == agent::plain::Trigger::Owner || turn.trigger == agent::plain::Trigger::Console)
-    return notes::Origin::Attended;
-  return notes::Origin::Unattended;
+  return agent::plain::personTrigger(turn.trigger) ? notes::Origin::Attended : notes::Origin::Unattended;
 }
 inline const char* originSlug(notes::Origin o) {
   switch (o) {

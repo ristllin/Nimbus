@@ -28,6 +28,7 @@
 //   (m) the safety rails: after web_search a note change goes to the pending shelf, not the notes;
 //   (n) /clear asks, then starts a new conversation; the earlier transcript stays;
 //   (o) a turn a restart cut after a tool ran is resumed once at the next start (the tool not run again);
+//   (o1) an order a restart cut in its first request is carried out as the owner's own at the next start (lane E2-CCH2);
 //   (o2) an agent report turn a restart cut runs once more, and not a third time (lane E2-EVP2);
 //   (p) a long Telegram turn gets the typing keep-alive and the one progress line.
 // Lane E2-SRCH4:
@@ -92,6 +93,7 @@ struct Host {
   bool importOld = false;
   std::function<agent::websearch::Result(const std::string&, int)> search;
   std::vector<std::string> progress;   // "<chat>|typing" or "<chat>|<line>"
+  nimbusd::HostedLoops* loops = nullptr;   // the routines (lane E2-CCH2)
 
   explicit Host(const std::string& d) : dir(d), files(d + "/mem/files") {}
 
@@ -131,6 +133,7 @@ struct Host {
       };
     }
     o.webSearch.search = search;
+    o.loops = loops;
     o.turnProgress = [this](const std::string& chat, bool keepAlive, const std::string& line) {
       progress.push_back(chat + "|" + (keepAlive ? std::string("typing") : line));
     };
@@ -728,6 +731,40 @@ void caseResume(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-CCH2 (review F4): the owner's order, cut in its first request, is his own at the next start too: the routine is
+// set, and no line tells him that an automatic turn cannot.
+void caseResumedOrder(ndtest::Ctx& c) {
+  std::printf("  (o1) an order cut by a restart is carried out as his own\n");
+  const std::string dir = ndtest::scratchDir("e2resumeorder");
+  nimbusd::HostedLoops loops;
+  nimbusd::HostedLoopHooks hooks;
+  hooks.world = [] { return nimbus::orch::deliveryWorld("", "", ""); };
+  loops.begin(dir, hooks);
+  std::unique_ptr<Host> h(new Host(dir));
+  h->loops = &loops;
+  h->model.cutAt = 0;
+  c.eq(h->start(), "", "the host starts");
+  bool cut = false;
+  try {
+    (void)h->host->say("owner", "every day at nine, tell me the weather", "web");
+  } catch (const Cut&) {
+    cut = true;
+  }
+  c.ok(cut, "the restart cut the first request");
+  (void)h->host.release();
+  (void)h.release();
+  Host again(dir);
+  again.loops = &loops;
+  again.model.push(sp::call("schedule", R"({"op":"create","kind":"routine","every":"daily 09:00","text":"the weather"})"));
+  again.model.push(sp::say("Every day at nine."));
+  c.eq(again.start(), "", "the next start boots");
+  std::vector<nimbus::orch::LoopRecord> made;
+  c.ok(nimbus::orch::loadLoops(slurp(dir + "/loops.json"), made) && made.size() == 1, "the routine is set, once");
+  c.ok(again.sent.size() == 1 && again.sent[0].text == "Every day at nine.", "the owner reads the answer and no other line");
+  again.host.reset();
+  ndtest::rmTree(dir);
+}
+
 // Lane E2-EVP2 (T4 of the review of 23 Dec): the boot closes a report turn a restart cut, and nobody was told. It runs once more;
 // cut again, it counts as told.
 void caseReportCut(ndtest::Ctx& c) {
@@ -823,6 +860,7 @@ int main() {
   caseRails(c);
   caseClear(c);
   caseResume(c);
+  caseResumedOrder(c);
   caseReportCut(c);
   caseProgress(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
