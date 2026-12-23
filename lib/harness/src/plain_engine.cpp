@@ -833,7 +833,10 @@ class TurnRun {
     if (in.text.empty() && in.parts.empty()) return Status::success();
     const Trigger tr = t_.ctx.trigger;
     if (tr == Trigger::Routine) return note(in.text, tx::NoteClass::Routine, nullptr, marked);
-    if (tr == Trigger::AgentResult) return note(in.text, tx::NoteClass::Agent);
+    if (tr == Trigger::AgentResult) {   // lane E2-INT630: the files its results were saved to are the turn's own, as a message's
+      t_.inbound = in.stored;   // seeInbound takes them only when the note was stored
+      return note(in.text, tx::NoteClass::Agent);
+    }
     if (tr == Trigger::Notice) return note(in.text, tx::NoteClass::Notice);
     tx::Item& u = blank(tx::ItemKind::User);
     u.x = in.text;
@@ -1261,9 +1264,10 @@ class TurnRun {
     saveFrozen();
   }
   // Lane E2-FIX10, at the open: the files the device stored for the message that opens this turn are
-  // the turn's own (the conversation holds that message), by the same path rule as a call's. The seen
-  // list moves and the turn's first item becomes what the blocks lean on (ownFrom); anything else in the
-  // list's change still renders. Once a turn, and only when every item so far was stored.
+  // the turn's own (the conversation holds that message), by the same path rule as a call's. So are the files
+  // a report turn's results were saved to (lane E2-INT630). The seen list moves and the turn's first item
+  // becomes what the blocks lean on (ownFrom); anything else in the list's change still renders. Once a turn,
+  // and only when every item so far was stored.
   void seeInbound(const std::string& files) {
     if (t_.inboundSeen) return;   // the turn's first composition only (later ones are mid-turn)
     t_.inboundSeen = true;

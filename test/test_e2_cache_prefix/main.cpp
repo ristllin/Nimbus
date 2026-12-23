@@ -35,6 +35,7 @@
 #include <vector>
 
 #include "../support/scripted_provider/scripted_provider.h"
+#include "nimbus/harness/plain/agents.h"   // agentReportNote: a report turn's note (lane E2-INT630)
 #include "nimbus/harness/plain/chat_binding.h"
 #if __has_include("nimbus/harness/plain/prefix.h")
 #include "nimbus/harness/plain/prefix.h"
@@ -249,6 +250,27 @@ struct Device {
     if (own) arriving.insert(arriving.end(), paths.begin(), paths.end());
   }
   void pause(uint32_t s) { ms += s * 1000u; }
+  // Lane E2-INT630: a helper of `chat` ended. The device saved its report (and a file it made), and parked the result.
+  void helperEnds(const std::string& name, const std::vector<std::string>& saved) {
+    agent::JobEngine::FreshResult f;
+    f.tag = name;
+    f.model = "look";
+    f.text = "What " + name + " found.";
+    f.saved = saved;
+    for (const std::string& p : saved) touch(p), parked.push_back(p);
+    note += (note.empty() ? "" : "\n") + plain::agentReportNote(f);
+  }
+  // The report turn: the parked results in one note, as deliverReports joins them.
+  void report(const std::string& chat) {
+    trigger = plain::Trigger::AgentResult;
+    say(chat, note);
+    trigger = plain::Trigger::Owner;
+    note.clear();
+    parked.clear();
+  }
+  std::string note;                    // the parked results' notes
+  std::vector<std::string> parked;     // and their saved files (JobEngine::parkedFiles)
+  plain::Trigger trigger = plain::Trigger::Owner;
 
   plain::Status boot(const std::string& chat) {
     resident = chat;
@@ -281,6 +303,9 @@ struct Device {
     d.registry = &reg;
     d.sendPart = [](const std::string&, const std::string&) { return true; };
     d.key = [] { return std::string("sk-fake-cache"); };
+    d.parkedFiles = [this](const std::string& of, std::vector<std::string>& out) {
+      if (of == "1001") out.insert(out.end(), parked.begin(), parked.end());
+    };
     d.pinnedNotes = [this](const nimbus::orch::Principal&) {
       std::string out;
       for (const auto& kv : pinned) out += (out.empty() ? "" : "\n") + kv.first + ": " + kv.second;
@@ -333,6 +358,7 @@ struct Device {
     const size_t before = model.requests().size();
     plain::ChatMessage m;
     m.text = text;
+    m.trigger = trigger;
 #ifdef E2_FIX10_TREE
     m.stored = arriving;   // lane E2-FIX10: what the receive path stored for this message
 #endif
@@ -1084,6 +1110,51 @@ static void test_outside_files_beside_an_arriving_photo_still_render() {
   // the device passes them only with the message that carries them (turnStoredPaths), and the engine takes
   // them only from a stored person's item.
 }
+// ---- lane E2-INT630 (I3): the files a helper's end saves are its report's own -------------------
+// A helper of this chat ended and its report was saved before the report turn opens. Red before: the new line in the file list
+// made the provider write the whole conversation again, once for each wave of helpers.
+static void test_a_helpers_saved_report_keeps_the_prefix() {
+  for (const bool full : {false, true})
+    for (const bool person : {false, true}) {   // a person's message comes between the save and the report turn
+      Device dev;
+      if (full) dev.fill(30);
+      dev.say("1001", "look it up");
+      dev.pause(60);
+      dev.helperEnds("job0001", {"agents/job0001-look.md", "agents/trip plan.pdf"});
+      dev.helperEnds("job0002", {"agents/job0002-look.md"});
+      if (person) dev.say("1001", "are they done?");
+      dev.pause(60);
+      dev.report("1001");
+      dev.pause(60);
+      dev.say("1001", "next");
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("", ruleA(dev, "1001").c_str(), person ? "a message between" : "the report turn");
+    }
+}
+// Counter-tests: a file no result of this chat names still renders, and so does one whose note the card refused.
+static void test_a_file_beside_a_helpers_report_still_renders() {
+  const auto renders = [](Device& dev) { return ruleA(dev, "1001").find("system part") != std::string::npos; };
+  for (const char* other : {"agents/job0009-other-chat.md", "agents/job0001-look.md.bak", "uploads/plan.pdf"}) {
+    Device dev;
+    dev.say("1001", "look it up");
+    dev.pause(60);
+    dev.helperEnds("job0001", {"agents/job0001-look.md"});
+    dev.touch(other);
+    dev.report("1001");
+    TEST_ASSERT_TRUE_MESSAGE(renders(dev), other);
+  }
+  Device dev;
+  dev.say("1001", "look it up");
+  dev.pause(60);
+  dev.tolerateFaults = true;
+  dev.card.refuseAppends = true;
+  dev.helperEnds("job0001", {"agents/job0001-look.md"});
+  dev.report("1001");
+  dev.card.refuseAppends = false;
+  dev.binding.reset();
+  dev.pause(60);
+  dev.say("1001", "next");
+  TEST_ASSERT_TRUE(systemOf(dev.sent.back().body).find("agents/job0001-look.md") != std::string::npos);
+}
 // [fix6-unit-begin]
 // C8: the turn the blocks lean on left out of the request renders them; the own-addition rules.
 static void test_a_left_out_turn_the_blocks_lean_on_renders_them() {
@@ -1438,6 +1509,8 @@ int main(int, char**) {
   RUN_TEST(test_a_file_changed_from_outside_still_renders);
   RUN_TEST(test_a_failed_file_call_is_not_the_turns_own);
   RUN_TEST(test_a_photo_an_album_or_a_document_that_opens_the_turn_keeps_the_prefix);
+  RUN_TEST(test_a_helpers_saved_report_keeps_the_prefix);
+  RUN_TEST(test_a_file_beside_a_helpers_report_still_renders);
   RUN_TEST(test_outside_files_beside_an_arriving_photo_still_render);
   // [fix6-unit-begin]
   RUN_TEST(test_a_left_out_turn_the_blocks_lean_on_renders_them);

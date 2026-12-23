@@ -1401,6 +1401,9 @@ class Engine2Host {
     d.compactCtl = hostedTextIO(o_.dataDir + "/mem/compact_ctl.txt");
     d.log = [](const std::string& line) { std::fprintf(stderr, "[nimbusd] engine2: %s\n", line.c_str()); };
     d.recentFiles = [this](const nimbus::orch::Principal& who) { return fileTools_.recentFilesFor(who); };
+    d.parkedFiles = [this](const std::string& of, std::vector<std::string>& out) {   // lane E2-INT630
+      if (o_.jobs) o_.jobs->parkedFiles(of, out);
+    };
     d.photo = [this](const std::string& ref, plain::PhotoBytes& out) { return photoFor(ref, out); };
     // E2-Z35 (ruling 137 item 2a): no device to protect: the album limit, and 2,500,000 stored bytes (3.33 MB of
     // base64, inside the router's 4,194,304 B real-byte limit with the text beside it).

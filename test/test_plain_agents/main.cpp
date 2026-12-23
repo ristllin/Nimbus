@@ -1244,6 +1244,31 @@ static void test_a_result_behind_the_first_of_a_told_note_is_told() {
   }
 }
 
+// Lane E2-INT630 (I3): the files that were saved for the results waiting here, for this chat alone, until their report turn.
+static void test_the_files_of_waiting_results_are_known() {
+  Kept kept;
+  answersOf(kept, 0, 0);
+  kept.adapter.doneFiles = {{"file_1", "trip plan.pdf"}};
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+  dev.busyReports = true;
+  dev.pumps(3, 5000);
+  std::vector<std::string> here, there;
+  dev.jobs->parkedFiles(kChat, here);
+  dev.jobs->parkedFiles("another", there);
+  TEST_ASSERT_EQUAL(2, (int)here.size());
+  TEST_ASSERT_EQUAL_STRING("agents/job0000-sum.md", here[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("agents/trip plan.pdf", here[1].c_str());
+  TEST_ASSERT_TRUE(there.empty());
+  dev.busyReports = false;
+  dev.model.push(sp::say("It is in."));
+  dev.pumps(2, 5000);
+  here.clear();
+  dev.jobs->parkedFiles(kChat, here);
+  TEST_ASSERT_TRUE(here.empty());
+}
+
 // S2: a person wrote between the cut and the second try, and got the result as an answer. The second try is told so, and only it.
 static void test_a_second_try_is_told_that_it_is_one() {
   static const char kLine[] = "A restart cut the first try of this report. If an answer after it told the person this already, say only what is new.";
@@ -2181,6 +2206,7 @@ int main(int, char**) {
   RUN_TEST(test_a_new_result_joined_behind_a_told_one_is_told);
   RUN_TEST(test_each_result_of_a_joined_note_has_its_own_second_try);
   RUN_TEST(test_a_result_behind_the_first_of_a_told_note_is_told);
+  RUN_TEST(test_the_files_of_waiting_results_are_known);
   RUN_TEST(test_a_second_try_is_told_that_it_is_one);
   RUN_TEST(test_a_blank_answer_cut_before_its_end_lets_the_chat_start);
   RUN_TEST(test_an_answer_a_channel_refuses_stays_for_a_later_boot);

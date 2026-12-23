@@ -252,6 +252,9 @@ struct ChatBindingDeps {
   std::function<void(const std::string& provider, const std::string& model, const nimbus::orch::TokenUsage& u)> pendingSpend;
   std::function<std::string(const std::string& provider)> paidHeld;
   std::function<LimitChat(const std::string& chat)> limitChat;   // E2-CFIX3: EngineDeps::limitChat
+  // Lane E2-INT630: adds the files that were saved for `chat`'s own sub-agent results that wait for their report turn
+  // (JobEngine::parkedFiles). Null: none.
+  std::function<void(const std::string& chat, std::vector<std::string>& out)> parkedFiles;
   // Lane E2-FIX14: what engine 1's deliver() does to a model's reply before it leaves
   // (src/agent/orchestrator_common.cpp), each the shared code engine 1 calls. replyFilter: the owner's
   // output rules for this chat (prefs::filtersForRole, orch::applyOutputFilters: the no-dash rule);
@@ -789,7 +792,6 @@ class ChatBinding {
     in.tzMinutes = msg.tzMinutes;
     in.m = msg.m;
     in.parts = msg.parts;
-    in.stored = msg.stored;
     in.ctx.photosBlind = msg.photosBlind;
     in.neutralSwitch = !ownerChat();   // R11: a member's or group's switch line names only the model that answered
     in.memberLines = !ownerChat();     // the copy pass's third read: a refusal's member form
@@ -1051,14 +1053,29 @@ class ChatBinding {
     return close == std::string::npos ? note.size() : close + std::strlen(agent::kOutsideContentCloseLine) - 1;
   }
 
+  // The files the head line of a report's section names (agentReportNote: "... saved whole as <path>", once for each).
+  static void savedFilesOf(const std::string& head, std::vector<std::string>& out) {
+    const std::string mark = texts::stubs::kAgentSaved;
+    for (size_t at = head.find(mark); at != std::string::npos;) {
+      const size_t from = at + mark.size();
+      at = head.find(mark, from);
+      out.push_back(head.substr(from, at == std::string::npos ? at : at - from));
+    }
+  }
+
   // The turn's text and the device's facts beside it. Of a report turn's note the results that were told already are left out
   // (logged): each is judged by itself, whatever it was joined with. One a restart cut before is said to be so. False: all were told.
+  // Lane E2-INT630: `in.stored`, the files this conversation holds or is about to: the message's own, those a report's head names,
+  // and for a person's message those of the results that wait for their report turn here. They render no file list anew.
   bool takeText(const ChatMessage& msg, TurnInput& in) const {
     in.notes = msg.notes;
     in.text = msg.text;
+    in.stored = msg.stored;
+    if (personTrigger(msg.trigger) && d_.parkedFiles) d_.parkedFiles(cfg_.chatId, in.stored);
     bool again = false;
     for (size_t at = 0; msg.trigger == Trigger::AgentResult && at < in.text.size();) {
       const std::string tag = reportTagOf(in.text, at);
+      savedFilesOf(in.text.substr(at, in.text.find('\n', at) - at), in.stored);
       const size_t next = sectionEnd(in.text, at) + 1;
       const int held = tag.empty() ? 0 : noteInRam(nimbus::orch::tx::NoteClass::Agent, 0, &tag);
       again = again || held == kCutNote;

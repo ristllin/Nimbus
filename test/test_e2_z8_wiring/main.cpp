@@ -354,6 +354,12 @@ void test_drm1_every_turn_reaches_the_daily_checks_record() {
         "if (!cleanFirstRequest(ex, t_.end.headRequests, t_.switches, d_.stablePrefix)) return;"});
 }
 
+// Lane E2-INT630 (I3): a person's message knows the files that were saved for the results still waiting here, on both hosts.
+void test_int630_the_waiting_results_files_reach_every_chat() {
+  pins(kSeam, {"if (g_jobs) g_jobs->parkedFiles(chat, out);"});
+  pins("nimbusd/src/engine2_host.h", {"if (o_.jobs) o_.jobs->parkedFiles(of, out);"});
+}
+
 // G35: the truth check's probe (Anthropic heads with a key) and its state file reach every engine-2 chat.
 void test_g35_the_truth_check_has_its_probe_and_state() {
   pins(kSeam, {"d.truthProbe = truthdev::plainProbe(provider);", "d.truthState = truthdev::plainState();",
@@ -746,6 +752,7 @@ int main(int, char**) {
   RUN_TEST(test_g04_open_questions_are_wired_on_the_device);
   RUN_TEST(test_g05_the_directive_is_wired_on_the_device);
   RUN_TEST(test_g12_the_engine2_settings_are_stored_shown_and_read);
+  RUN_TEST(test_int630_the_waiting_results_files_reach_every_chat);
   RUN_TEST(test_g35_the_truth_check_has_its_probe_and_state);
   RUN_TEST(test_drm1_every_turn_reaches_the_daily_checks_record);
   RUN_TEST(test_drm1_the_suggestion_switch_is_one_setting_on_both_surfaces);

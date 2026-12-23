@@ -372,6 +372,11 @@ class JobEngine {
   // device recorded when it saved them (never text inside a result).
   uint32_t takenRun() const { return takenRun_; }
   const std::vector<std::string>& takenSaved() const { return takenSaved_; }
+  // The files saved for the results of `chat` itself that wait for their report turn, added to `out` (lane E2-INT630).
+  void parkedFiles(const std::string& chat, std::vector<std::string>& out) const {
+    for (const FreshResult& f : fresh_)
+      if (f.chatId == chat) out.insert(out.end(), f.saved.begin(), f.saved.end());
+  }
   // A run's caps on what turns nobody is writing may start in it.
   static constexpr int kRunMaxReportWaves = 2;
   static constexpr int kRunMaxSpawns = 16;
