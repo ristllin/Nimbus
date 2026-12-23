@@ -429,6 +429,15 @@ void caseRoutineAgents(ndtest::Ctx& c) {
   }
 }
 
+// A wake-up's turn of its text, at `hops` of its chain.
+nimbus::orch::schedule::ChatFire wakeUp(const std::string& text, uint8_t hops) {
+  nimbus::orch::schedule::ChatFire f;
+  f.text = text;
+  f.cls = nimbus::orch::TurnClass::Wakeup;
+  f.hops = hops;
+  return f;
+}
+
 void caseWakeupInChat(ndtest::Ctx& c) {
   std::printf("  (k) E2-Z5 G07: a wake-up's turn in its chat\n");
   const std::string dir = ndtest::scratchDir("e2z9wake");
@@ -436,8 +445,7 @@ void caseWakeupInChat(ndtest::Ctx& c) {
   c.eq(h.start(h.options()), "", "the host starts");
   h.model.push(sp::call("write_file", R"({"path":"notes/w.md","content":"x"})"));
   h.model.push(sp::say("Checked the plan."));
-  const nimbus::orch::FireOutcome out = h.host->chatFireTurn(*h.host->binding(), "owner", "Wake-up: check the plan.",
-                                                             nimbus::orch::TurnClass::Wakeup, 1, false);
+  const nimbus::orch::FireOutcome out = h.host->chatFireTurn(*h.host->binding(), "owner", wakeUp("Wake-up: check the plan.", 1), false);
   c.ok(out.ok && out.answered, "the wake-up is answered in its chat");
   c.ok(has(h.model.requests()[0].body, "Wake-up: check the plan."), "...as a turn of the chat's own binding");
   c.ok(has(h.model.requests()[0].body, "\"effort\":\"low\""), "...thinking low");

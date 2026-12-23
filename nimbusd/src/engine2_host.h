@@ -765,20 +765,21 @@ class Engine2Host {
   // own head, the class of its fire (TurnClass::Wakeup or Reminder, the wake-up's hop) checked on every call by the
   // one policy table, unattended under the action rules, and its spawns as a routine's (a run of its own only for a
   // wake-up with the owner's switch on). The money gates and the park apply as to every turn.
-  nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const std::string& chat, const std::string& text,
-                                         nimbus::orch::TurnClass cls, uint8_t hops, bool standIn) {
+  nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const std::string& chat,
+                                         const nimbus::orch::schedule::ChatFire& f, bool standIn) {
     plain::ChatMessage msg;
+    msg.outside = f.outside;   // E2-SML3
     msg.trigger = plain::Trigger::Routine;
     msg.standIn = standIn;
-    msg.text = text;
+    msg.text = f.text;
     msg.ch = chat == o_.chatId ? "web" : "tg";
     msg.tzMinutes = tzNow();
     fireFacts_ = nimbus::orch::UnattendedFacts{};
-    fireFacts_.cls = cls;
-    fireFacts_.hops = hops;
+    fireFacts_.cls = f.cls;
+    fireFacts_.hops = f.hops;
     fireFacts_.routineGrants = o_.loops && o_.loops->routineGrants();
     inChatFire_ = true;
-    routineSpawnOrigin(cls == nimbus::orch::TurnClass::Wakeup && fireFacts_.routineGrants);
+    routineSpawnOrigin(f.cls == nimbus::orch::TurnClass::Wakeup && fireFacts_.routineGrants);
     const PlainTurn t = runTurn(b, chat, msg);
     routineSpawnOrigin(false, /*clear=*/true);
     inChatFire_ = false;
@@ -1203,7 +1204,7 @@ class Engine2Host {
     // Lane E2-Z9 (E2-Z5 G07, G50): a wake-up, and an owner's reminder, is a turn in its chat.
     const std::string fireChat = route.chat;
     b.inChat = [this, target, fireChat, standIn](const nimbus::orch::schedule::ChatFire& f) {
-      return chatFireTurn(*target, fireChat, f.text, f.cls, f.hops, standIn);
+      return chatFireTurn(*target, fireChat, f, standIn);
     };
     return b;
   }

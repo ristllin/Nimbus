@@ -132,7 +132,7 @@ FireOutcome fireRoutine(Host& host, const LoopRecord& rec, const Extra* e, const
   std::vector<plain::RoutineOutput> last;
   if (!b.files || !loadState(*b.files, rec.id, last)) return notNow(host, rec.id, kNoCard, true);
   if (!b.run) return notNow(host, rec.id, kNoChat, true);   // P15: its real reason, not "no card"
-  const bool tainted = opensTainted(e, last);
+  const bool tainted = opensTainted(e, last) || (e && e->outside);
   // The fire and its report on the heap (lane E2-FIX2B): the tg_poll stack keeps its floor on the
   // routine path (tools/release_gate/check_tg_poll_stack.py). A refused allocation waits, as no card.
   std::unique_ptr<plain::RoutineFire> fp(new (std::nothrow) plain::RoutineFire(routineFire(rec, e, last, now, b.grants)));
@@ -161,6 +161,7 @@ ChatFire chatFire(const LoopRecord& rec, const Extra* e, Kind kind, const std::s
   f.id = rec.id;
   f.chatId = chatId;
   f.text = plain::routineInputText(routineFire(rec, e, {}, now, false), b.tzMinutes, b.dayStartMin);
+  f.outside = e && e->outside;
   f.cls = kind == Kind::Wakeup ? TurnClass::Wakeup : TurnClass::Reminder;
   // Engine 1's count (engine.cpp wakeHops_): the wake-up fires since the owner last wrote. Hop 1 for one set by an
   // attended turn or set before his newest message; the third fire may set no fourth (kMaxWakeHops).
@@ -236,7 +237,7 @@ bool opensTainted(const Extra* e, const std::vector<plain::RoutineOutput>& last)
   return false;
 }
 
-FireOutcome fireReminder(const FireBinding& b, const LoopRecord& l, const std::string& chatId, uint64_t now) {
+FireOutcome fireReminder(const FireBinding& b, const LoopRecord& l, const std::string& chatId, uint64_t now, bool outside) {
   plain::HeldStore once(plain::HeldFile{[] { return std::string(); }, [](const std::string&) { return true; }});
   plain::HeldNote n;
   n.id = l.id + '-' + std::to_string(now);
@@ -246,6 +247,7 @@ FireOutcome fireReminder(const FireBinding& b, const LoopRecord& l, const std::s
   n.at = now;
   n.expires = now + plain::kHeldNoteExpiryS;
   n.text = l.prompt;
+  n.outside = outside;
   n.state = plain::HeldState::Ready;
   FireOutcome o;
   o.detail = l.prompt;
@@ -310,7 +312,7 @@ FireOutcome fire(Host& host, const LoopFireRequest& req, const FireBinding& b, u
   FireOutcome inChat;
   if (inChatFire(b, kind, ownerReminder, [&] { return b.inChat(chatFire(rec, e, kind, chatId, b, now)); }, inChat))
     return inChat;
-  if (kind == Kind::Reminder) return fireReminder(b, rec, chatId, now);
+  if (kind == Kind::Reminder) return fireReminder(b, rec, chatId, now, e && e->outside);
   return fireRoutine(host, rec, e, b, now);
 }
 

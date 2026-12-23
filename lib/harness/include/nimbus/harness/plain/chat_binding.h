@@ -462,6 +462,9 @@ struct ChatMessage {
   bool probe = false;                            // the park's re-check request (MessageGate::probe, E2-FIX14)
   bool standIn = false;                          // the head is held: start on its fall-back (GateVerdict::StandIn, E2-PARK1)
   std::vector<std::string> notes;                // TurnInput::notes: device facts for this chat (E2-OWN1)
+  // Lane E2-SML3: a wake-up's or reminder's text written after outside content was read (schedule::ChatFire::outside): it is
+  // the turn's task as ever, and the turn runs under the rails from its start.
+  bool outside = false;
 };
 
 // Lane E2-P-FO: the heads a failed round may move to, as engine 1's fallbackOrder picks them
@@ -779,6 +782,8 @@ class ChatBinding {
     }
     in.ctx = turnCtx();
     in.ctx.trigger = msg.trigger;
+    in.ctx.tainted = msg.outside;
+    railNotes_ = 0;
     in.ch = msg.ch;
     in.src = msg.src;
     in.tzMinutes = msg.tzMinutes;
@@ -834,6 +839,7 @@ class ChatBinding {
     const OwnerLine k = engine_->unloaded() ? unloadedKind() : OwnerLine::None;
     if (k != OwnerLine::None)
       (void)sendDevice(cfg_.chatId, d_.ownerLineWords ? d_.ownerLineWords(k) : std::string(ownerLineText(k)), false);
+    if (railNotes_) (void)sendDevice(cfg_.chatId, railKeptLine(railNotes_), false);   // E2-SML3
     noteHead(msg, out);   // E2-FIX14: the shared park learns what the head answered
     settleRouter(out);    // E2-Z6 G30
     breaker_.spent(person, out.end.microUsd, d_.platform->nowMs());
@@ -1248,7 +1254,7 @@ class ChatBinding {
     (void)installSuppression(*hooks_);
     RailsDeps rails;
     rails.pending = d_.railPending;
-    rails.noted = d_.railNoted;
+    rails.noted = [this](const TurnCtx& t, const ToolCall& c, bool kept) { railNoted(t, c, kept); };
     Status st = installRails(*hooks_, rails);
     if (st.ok()) {
       driver_.reset(new CompactDriver(compactDeps()));
@@ -1261,6 +1267,11 @@ class ChatBinding {
     if (st.ok()) st = installTruth(*hooks_, truthDeps());   // E2-Z6 G35: engine 1's check on every reply
     if (st.ok()) st = installResume(*hooks_, resumeDeps());   // E2-FIX12: the device binding never installed it
     return st;
+  }
+  // Lane E2-SML3: the notes the rails keep for approval in a turn nobody writes are said at its end (turnDone).
+  void railNoted(const TurnCtx& t, const ToolCall& c, bool kept) {
+    if (d_.railNoted) d_.railNoted(t, c, kept);
+    railNotes_ += kept && c.name == "note" && (t.trigger == Trigger::Routine || t.trigger == Trigger::AgentResult);
   }
   // E2-Z6 G35: the truth check's deps: this chat's arena and stored receipts, the registry's names, the
   // progress line's clock, enforce with no move to shadow.
@@ -1959,6 +1970,7 @@ class ChatBinding {
   bool busy_ = false;
   bool migrationRan_ = false;
   bool importPending_ = false;
+  uint16_t railNotes_ = 0;   // railNoted: this turn's kept notes
   uint32_t sameFailures_ = 0;   // the import's failures in a row with the same error and place (E2-FIX3)
   bool cardAnswered_ = false;   // the card listed /mem/tx after the import's last failure
   std::string movedTo_;         // storeHeldAs's key: the held turns go there only

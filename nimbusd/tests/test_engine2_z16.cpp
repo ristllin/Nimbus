@@ -177,6 +177,15 @@ std::string tomorrowNoon() {
   return b;
 }
 
+// A wake-up's turn of its text, at `hops` of its chain.
+nimbus::orch::schedule::ChatFire wakeUp(const std::string& text, uint8_t hops) {
+  nimbus::orch::schedule::ChatFire f;
+  f.text = text;
+  f.cls = nimbus::orch::TurnClass::Wakeup;
+  f.hops = hops;
+  return f;
+}
+
 void caseWakeHops(ndtest::Ctx& c) {
   std::printf("  (c) a wake-up's next hop\n");
   for (uint8_t hop : {uint8_t(1), nimbus::orch::kMaxWakeHops}) {
@@ -193,8 +202,7 @@ void caseWakeHops(ndtest::Ctx& c) {
     h.model.push(sp::call("schedule", "{\"op\":\"create\",\"kind\":\"wakeup\",\"when\":\"" + tomorrowNoon() +
                                           "\",\"text\":\"look at the plan again\"}"));
     h.model.push(sp::say("Set."));
-    (void)h.host->chatFireTurn(*h.host->binding(), "owner", "Wake-up: look at the plan.", nimbus::orch::TurnClass::Wakeup,
-                               hop, false);
+    (void)h.host->chatFireTurn(*h.host->binding(), "owner", wakeUp("Wake-up: look at the plan.", hop), false);
     const bool created = loops.count() == before + 1;
     if (hop == 1) {
       c.ok(created, "at hop 1 the wake-up's turn sets the next wake-up");
@@ -213,8 +221,7 @@ void caseNeverStarted(ndtest::Ctx& c) {
   Host h(dir);
   c.eq(h.start(h.options()), "", "the host starts");
   // standIn with no fall-back to stand in: the turn does not start (Busy), nothing is sent.
-  const nimbus::orch::FireOutcome o = h.host->chatFireTurn(*h.host->binding(), "owner", "Wake-up: check.",
-                                                           nimbus::orch::TurnClass::Wakeup, 1, true);
+  const nimbus::orch::FireOutcome o = h.host->chatFireTurn(*h.host->binding(), "owner", wakeUp("Wake-up: check.", 1), true);
   c.ok(h.model.requests().empty(), "no request left");
   c.ok(o.deferred && o.retryAfterSec > 0 && !o.ok, "the fire is deferred to a later try, not counted as failed");
   h.host.reset();

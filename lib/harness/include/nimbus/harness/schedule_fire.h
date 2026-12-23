@@ -39,6 +39,7 @@ struct ChatFire {
   TurnClass cls = TurnClass::Wakeup;
   uint8_t hops = 0;              // a wake-up's hop of its chain (UnattendedFacts::hops); 0 for a reminder
   uint64_t at = 0;               // the fire's epoch
+  bool outside = false;          // lane E2-SML3: Extra::outside: the text is still this turn's task, and it runs under the rails
 };
 
 // What a binding gives one fire.
@@ -87,7 +88,9 @@ FireOutcome chatTurnOutcome(const plain::Status& st, bool replied, uint64_t now)
 
 // A reminder's fire: its stored text, byte for byte, to the owner as a routine note
 // (plain::deliverHeld), never held for quiet hours, no model call.
-FireOutcome fireReminder(const FireBinding& b, const LoopRecord& l, const std::string& chatId, uint64_t now);
+// `outside` (Extra::outside, lane E2-SML3): its note is fenced, so the chat's next turn reads it as outside content.
+FireOutcome fireReminder(const FireBinding& b, const LoopRecord& l, const std::string& chatId, uint64_t now,
+                         bool outside = false);
 // The loops-subsystem fire hook for engine 2: a reminder (above) or a routine (runRoutine through
 // `b.run`, then its state, its outside mark and its outcome). A routine with no card is not run:
 // it is marked Skipped with lastErr "no card" and the fire reads as deferred (not counted). With

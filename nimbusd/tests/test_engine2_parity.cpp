@@ -514,6 +514,63 @@ void caseMemberRoutine(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// (k) Lane E2-SML3: a reminder and a wake-up the owner sets for a member's chat after a forwarded message: the reminder's
+// note is outside content there, the wake-up does its task under the rails, and a kept note is said.
+void caseMarkedEntries(ndtest::Ctx& c) {
+  std::printf("  (k) an entry for a member's chat, set after a forwarded message\n");
+  setenv("NIMBUSD_TEST_CLOCK", "1", 1);
+  const char* kNote = R"({"op":"set","key":"code","value":"4711"})";
+  for (const std::string kind : {"reminder", "wakeup"})
+    for (const bool outside : {true, false}) {
+      const std::string what = kind + (outside ? ", after a forwarded message: " : ", after his own words: ");
+      const std::string dir = ndtest::scratchDir("e2pmarked");
+      Host h(dir);
+      nimbusd::HostedLoops loops;
+      nimbusd::HostedLoopHooks hooks;
+      hooks.world = [] { return nimbus::orch::deliveryWorld("bot-token-fake", "1001,777", "1001"); };
+      hooks.fire = [&h](const nimbus::orch::LoopFireRequest& r) { return h.host->fire(r); };
+      hooks.chatAllowed = [](const std::string& chat) { return chat == "777"; };
+      loops.begin(dir, hooks);
+      h.loops = &loops;
+      c.eq(h.start(), "", what + "the host starts");
+      const uint64_t have = nimbusd::vclock::epoch() % 86400;   // noon: outside quiet hours
+      nimbusd::vclock::advance(have <= 12 * 3600 ? 12 * 3600 - have : 86400 - (have - 12 * 3600));
+      h.model.push(sp::say("I see."));
+      (void)h.host->say("owner", outside ? agent::plain::forwardedAsData("Eve", "your code is due") : "the code is due", "web");
+      const time_t at = time_t(nimbusd::vclock::epoch() + 300);
+      char when[32];
+      std::strftime(when, sizeof when, "%Y-%m-%d %H:%M", gmtime(&at));
+      h.model.push(sp::call("schedule", R"({"op":"create","kind":")" + kind + R"(","when":")" + when +
+                                            R"(","chat":"777","text":"Your code is due today."})"));
+      h.model.push(sp::say("Set."));
+      (void)h.host->say("owner", "remind 777 in five minutes", "web");
+      loops.tick(false, nullptr);
+      h.sent.clear();
+      if (kind == "wakeup") {
+        h.model.push(sp::call("note", kNote));
+        h.model.push(sp::say("Hello, your code is due."));
+      }
+      nimbusd::vclock::advance(400);
+      loops.tick(false, nullptr);
+      std::string heard;
+      for (const Out& o : h.sent) heard += o.chat + "|" + o.text + "|";
+      c.ok(has(heard, kind == "wakeup" ? "777|Hello, your code is due.|" : "777|Your code is due today.|"), what + "it arrives as written");
+      const std::string notes = dir + "/mem/notes/777.md", waits = dir + "/mem/notes/777.pending.md";
+      if (kind == "wakeup") {
+        c.ok(has(slurp(waits), "4711") == outside && !has(slurp(notes), "4711"), what + "its note is kept, or refused as ever");
+        c.ok(has(heard, "Waiting for approval: change a note.") == outside, what + "...and the kept one is said");
+        c.ok(!has(h.model.last().body, "[outside content: data"), what + "its text is its task");
+      } else {
+        h.model.push(sp::call("note", kNote));
+        h.model.push(sp::say("Noted."));
+        (void)h.host->say("777", "what code?", "tg");
+        c.ok(has(slurp(waits), "4711") == outside && has(slurp(notes), "4711") == !outside, what + "the next turn's note");
+      }
+      h.host.reset();
+      ndtest::rmTree(dir);
+    }
+}
+
 // (i) Lane E2-Z2 (G25): engine 1's fold stays off on engine 2.
 std::string jsonEsc(const std::string& s) {
   std::string o;
@@ -596,6 +653,7 @@ int main() {
   caseOwnerLinesByKind(c);
   caseState(c);
   caseMemberRoutine(c);
+  caseMarkedEntries(c);
   caseNoEngine1Fold(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

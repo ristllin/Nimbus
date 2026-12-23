@@ -12,6 +12,7 @@
 #include "nimbus/orch/action_rules.h"   // actionRuleRow
 #include "nimbus/orch/mcp_client.h"     // serverOf: a remote tool server's tool
 #include "nimbus/orch/path_rules.h"
+#include "nimbus/orch/schedule_tool.h"   // kOutsideEvent
 #include "nimbus/orch/tool_groups.h"   // kMoreTool
 
 namespace agent {
@@ -151,7 +152,7 @@ bool itemOutside(const tx::Item& it) {
     case tx::ItemKind::Assistant:   // sent here from a conversation that held outside content (E2-SML3)
     case tx::ItemKind::Result: return it.cls == tx::ResultClass::Outside;
     case tx::ItemKind::DeviceNote:   // a sub-agent's report; a routine's reply or a device notice the device fenced as outside
-      return it.note == tx::NoteClass::Agent ||
+      return it.note == tx::NoteClass::Agent || it.cls == tx::ResultClass::Outside ||   // or its turn opened under the rails
              ((it.note == tx::NoteClass::Routine || it.note == tx::NoteClass::Notice) &&   // Notice: lane E2-NTC1
               it.x.find(agent::kOutsideContentOpen) != std::string::npos);
     case tx::ItemKind::User: return inputOutside(Trigger::Owner, it.x, it.parts);
@@ -159,13 +160,21 @@ bool itemOutside(const tx::Item& it) {
   }
 }
 
+bool turnItemOutside(const tx::Item& it) {
+  if (it.kind != tx::ItemKind::TurnEnd) return itemOutside(it);
+  for (const std::string& e : it.end.events)   // a list cut short (plain_deliver.cpp) may have lost it: closed
+    if (e == orch::schedule::store::kOutsideEvent || e == "events:cut") return true;
+  return false;
+}
+
 bool holdsOutside(const tx::TxArena& arena, uint64_t q, bool results, tx::Item& it) {
   for (size_t i = 0; i < arena.count(); ++i) {
     tx::ArenaEntry e;
     if (!arena.header(i, e).ok() || e.q <= q) continue;
     const bool may = e.kind == tx::ItemKind::DeviceNote || e.kind == tx::ItemKind::User ||
-                     e.kind == tx::ItemKind::Assistant || (results && e.kind == tx::ItemKind::Result);
-    if (may && arena.get(i, it).ok() && itemOutside(it)) return true;
+                     e.kind == tx::ItemKind::Assistant ||
+                     (results && (e.kind == tx::ItemKind::Result || e.kind == tx::ItemKind::TurnEnd));
+    if (may && arena.get(i, it).ok() && turnItemOutside(it)) return true;
   }
   return false;
 }

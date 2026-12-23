@@ -328,6 +328,7 @@ void encodeFields(Writer& w, const Item& it) {
       fieldStr(w, "x", it.x);
       fieldSlug(w, "cls", noteClassSlug(it.note));
       fieldU64(w, "m", it.m);   // E2-NTC1: the day-stream row a device notice mirrors (0: none, not written)
+      fieldFlag(w, "out", it.cls == ResultClass::Outside);   // E2-SML3: Item::cls ("cls" is the note's own here)
       return;
     case ItemKind::Digest:
       fieldStr(w, "x", it.x);
@@ -808,6 +809,12 @@ const FieldRule kFields[] = {
     TX_BOOL("ok", R, ok),
     {"cls", A | R, [](Cursor& c, Decoding& d) { return readSlug<ResultClass>(c, d.it.cls, resultClassSlug, 3, &kOutside); }},
     {"cls", H, [](Cursor& c, Decoding& d) { return readSlug<NoteClass>(c, d.it.note, noteClassSlug, kNoteClasses, &kUnknownNote); }},
+    {"out", H, [](Cursor& c, Decoding& d) {
+       bool outside = false;
+       if (!readBool(c, outside)) return false;
+       if (outside) d.it.cls = ResultClass::Outside;
+       return true;
+     }},
     TX_STR("hdl", A | R, handle),
     TX_NUM("b", R, bytes),
     TX_NUM("l", R, lines),

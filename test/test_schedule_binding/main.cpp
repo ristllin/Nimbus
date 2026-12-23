@@ -162,6 +162,7 @@ struct MemHost : sch::Host {
     return b;
   }
   bool askFirst() override { return ask; }
+  bool chatAllowed(const std::string& chat) override { return chat == "2002"; }   // E2-SML3
   bool reserved(const std::string&) override { return false; }
   int maxCount() override { return orch::kLoopMaxCount; }
 };
@@ -228,6 +229,7 @@ struct Device {
     plain::ChatMessage msg;
     msg.trigger = plain::Trigger::Routine;
     msg.text = f.text;
+    msg.outside = f.outside;   // E2-SML3
     plain::TurnOutcome out;
     const plain::Status st = binding->turn(msg, out);
     facts = orch::UnattendedFacts{};
@@ -499,6 +501,8 @@ void test_a_limit_crossed_in_a_fire_stops_it_and_the_owner_reads_which_and_why()
   TEST_ASSERT_TRUE(fired != std::string::npos);
   TEST_ASSERT_TRUE(src.find("(void)notice::toOwner(String(rep.ownerLine.c_str()), telegram::ownerChat);", fired) < end);
 }
+
+#include "marked_entry_tests.h"   // lane E2-SML3: an entry written after outside content was read
 
 void test_an_engine_one_record_fires_on_engine_2_and_loops_json_is_byte_identical() {
   Device dev;
@@ -1273,6 +1277,7 @@ int main(int, char**) {
   RUN_TEST(test_a_due_reminder_sends_exactly_its_text_and_makes_no_provider_request);
   RUN_TEST(test_counter_a_routine_fire_makes_one_request_on_the_small_model);
   RUN_TEST(test_a_fires_requests_count_as_they_are_billed);
+  marked::run();
   RUN_TEST(test_a_limit_crossed_in_a_fire_stops_it_and_the_owner_reads_which_and_why);
   RUN_TEST(test_an_engine_one_record_fires_on_engine_2_and_loops_json_is_byte_identical);
   RUN_TEST(test_an_update_changes_the_named_record_and_no_other);

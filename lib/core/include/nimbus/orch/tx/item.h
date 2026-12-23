@@ -207,7 +207,8 @@ struct Item {
   std::string args;                // c: the arguments JSON (or a long-argument stub)
   bool eff = false;                // c: an effect tool
   bool ok = true;                  // r
-  ResultClass cls = ResultClass::Receipt;   // r; an a sent here from a conversation that held outside content: Outside
+  ResultClass cls = ResultClass::Receipt;   // r; an a sent here from a conversation that held outside content, or
+                                            // the h of a turn that ran under the rails from its start: Outside
   std::string handle;              // r bulk, and an a text over the message cap: where the whole
                                    // lives (b/<turn>.txb + offset)
   uint32_t bytes = 0;              // r: payload size

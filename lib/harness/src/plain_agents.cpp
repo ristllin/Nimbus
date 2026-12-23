@@ -15,6 +15,7 @@
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/mem_cap.h"   // utf8CapLen - a brief row cut on a character boundary
+#include "nimbus/orch/tx/old_engine.h"   // kOutsideTag
 #include "nimbus/orch/vector_memory.h"   // kMcpNs - the LAN principal sees no job (engine 1's sessionVisible)
 
 namespace agent {
@@ -287,16 +288,33 @@ static bool briefRow(const orch::EpisodicMessage& m) {
   return ("," + m.tags + ",").find(",ev:ntc,") == std::string::npos && m.tags.rfind(kFireRowTag, 0) != 0;
 }
 
+constexpr size_t kRowMax = 300;   // engine 1's preview row
+
+static std::string cutAt(const std::string& text, size_t max) {
+  return text.substr(0, (size_t)nimbus::utf8CapLen(text.data(), (int)text.size(), (int)max));
+}
+
+static bool markedRow(const orch::EpisodicMessage& m) {
+  return ("," + m.tags + ",").find("," + std::string(orch::tx::kOutsideTag) + ",") != std::string::npos;
+}
+
+static std::string fencedWords(const std::string& text) {
+  return fenceOutsideContent(cutAt(text, kRowMax - fenceOutsideContent(std::string()).size()));
+}
+
+void fenceBriefRow(orch::EpisodicMessage& m) {
+  if (markedRow(m)) m.text = fencedWords(m.text);
+}
+
 std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, size_t maxRows, size_t capBytes,
                          const std::string& clearedThru) {
-  constexpr size_t kRowMax = 300;   // engine 1's preview row
   std::vector<std::string> lines;   // newest first
   size_t total = sizeof(tr::kBriefContext) - 1;
   for (const orch::EpisodicMessage& m : newestFirst) {
     if (lines.size() >= maxRows) break;
     if (clearBoundary(m, clearedThru)) break;
     if (!briefRow(m)) continue;
-    std::string text = m.text.substr(0, (size_t)nimbus::utf8CapLen(m.text.data(), (int)m.text.size(), (int)kRowMax));
+    std::string text = markedRow(m) ? fencedWords(m.text) : cutAt(m.text, kRowMax);
     for (char& c : text)
       if (c == '\n' || c == '\r') c = ' ';
     std::string line = m.role + ": " + text + "\n";

@@ -33,6 +33,7 @@
 #include "nimbus/cloud/relay_slot.h"   // kBusyBody
 #include "nimbus/docs_pack.h"
 #include "nimbus/harness/conversation.h"
+#include "nimbus/harness/plain/agents.h"          // fenceBriefRow (E2-SML3)
 #include "nimbus/harness/plain/chat_commands.h"   // hostedHelpText: engine 2's /help (E2-PAR1)
 #include "engine2_parity.h"   // lane E2-P-HOST2: engine 2's sub-agent files and its rows
 #include "nimbus/harness/dream.h"
@@ -3647,8 +3648,10 @@ class NimbusdRig {
     q.limit = 12;   // 6 shown; headroom for the skipped job-delivery rows
     // Not past a /clear, no job rows (device chatContext): a raw fallback carries
     // sub-agent web text, and it must not ride the next brief as conversation.
-    const auto rows = agent::liveConversation(overlay_.query(q), std::string(), 6);
+    auto rows = agent::liveConversation(overlay_.query(q), std::string(), 6);
     if (rows.empty()) return std::string();
+    if (opt_.engine == 2)   // E2-SML3 N6, as the device's briefContext: a marked text stands there as data
+      for (orch::EpisodicMessage& m : rows) agent::plain::fenceBriefRow(m);
     return "[CONTEXT] (the conversation this task came from, oldest first)\n" +
            agent::dream::buildEpisodicDigest(rows, kSpawnBriefBytes);
   }

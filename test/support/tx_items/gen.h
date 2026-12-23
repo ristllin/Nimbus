@@ -155,7 +155,10 @@ inline tx::Item project(const tx::Item& in) {
       o.lines = in.lines, o.st = in.st;
       break;
     case tx::ItemKind::RoundMeta: o.x = in.x, o.rd = in.rd, o.wr = in.wr; break;
-    case tx::ItemKind::DeviceNote: o.x = in.x, o.note = in.note, o.m = in.m; break;   // m: E2-NTC1, a notice's row
+    case tx::ItemKind::DeviceNote:
+      o.x = in.x, o.note = in.note, o.m = in.m;   // m: E2-NTC1, a notice's row
+      if (in.cls == tx::ResultClass::Outside) o.cls = in.cls;   // E2-SML3
+      break;
     case tx::ItemKind::Digest: o.x = in.x, o.day = in.day, o.thru = in.thru, o.ext = in.ext; break;
     case tx::ItemKind::PointerMove: o.stub = in.stub, o.why = in.why, o.sup = in.sup; break;
     case tx::ItemKind::Delivery: o.msgIds = in.msgIds; break;

@@ -85,7 +85,12 @@ const RailRow* taintExemptions(size_t& count);
 // device note carrying the outside-content fence (a routine's reply after outside content), an assistant's text sent here
 // from a conversation that held outside content (class Outside, lane E2-SML3)?
 bool itemOutside(const nimbus::orch::tx::Item& it);
-// Is an item stored after `q` outside content? `results`: a tool's results count too. `it`: the caller's buffer.
+// Does this item say that its turn, a closed one, held outside content: the rule above, or the end of a turn that read
+// some ("change:outside")? A connector that runs at the provider leaves no result item: its turn's end is the only
+// trace (E2-SML3 N1). One reading for the mark of a sent text and for the summary's slice. The answer keeps its class.
+bool turnItemOutside(const nimbus::orch::tx::Item& it);
+// Is an item stored after `q` outside content? `results`: a tool's results count too, and what a turn's end says
+// (turnItemOutside). `it`: the caller's buffer.
 bool holdsOutside(const nimbus::orch::tx::TxArena& arena, uint64_t q, bool results, nimbus::orch::tx::Item& it);
 // Does a turn's input taint it from the start: a sub-agent's report (Trigger::AgentResult)
 // a document part in the owner's message, or the fence in its text (a forwarded message, caption or voice

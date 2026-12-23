@@ -2827,6 +2827,7 @@ nimbus::orch::FireOutcome chatFireTurn(plain::ChatBinding& b, const String& chat
   msg.trigger = plain::Trigger::Routine;
   msg.standIn = standIn;
   msg.text = f.text;
+  msg.outside = f.outside;   // E2-SML3
   msg.ch = channelOf(chat);
   msg.tzMinutes = tzNow();
   s_fireFacts = nimbus::orch::UnattendedFacts{};

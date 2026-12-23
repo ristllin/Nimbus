@@ -10,6 +10,7 @@
 #include "loops_subsystem.h"                 // the table, its lock and its clock math (engine-2 view)
 #include "memory_subsystem.h"                // the card lock, dataFs, haveSd (a deleted routine's state)
 #include "telegram.h"                        // isAllowed - another chat an entry delivers to (G96)
+#include "nimbus/harness/plain/rails.h"      // dispatchTainted, dispatchShowsOutside (E2-SML3)
 #include "nimbus/harness/plain/request.h"    // toolDecl, declSchema
 #include "nimbus/harness/turn_memory.h"      // PsramFirstScope
 
@@ -103,6 +104,8 @@ void registerSchedule(orch::ToolRegistry& reg, orch::notes::OriginFn origin, Cha
         ctx.ownerTurn = p.owner;   // E2-Z15 item 8: the owner's own turn may aim at another allowed chat
         ctx.chatId = chat ? chat() : std::string();
         ctx.hops = hops ? hops() : 0;   // G07: a wake-up's turn sets its next hop
+        ctx.tainted = agent::plain::dispatchTainted();
+        ctx.outside = agent::plain::dispatchShowsOutside();   // E2-SML3
         return sch::call(deviceHost(), args, ctx);   // a refused allocation is its error result
       },
       agent::plain::declSchema(*decl, false));

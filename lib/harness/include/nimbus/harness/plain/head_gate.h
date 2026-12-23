@@ -282,6 +282,17 @@ inline std::string accountStopLine(AccountStop s, bool owner, const std::string&
   return std::string();
 }
 
+// Lane E2-SML3: turns nobody writes (a wake-up, a helper's report, a routine) may run under the rails. What they refuse in a
+// chat's own turn the reply check says after the reply; these two it does not: notes kept for approval (one line for the
+// turn; a kept skill_save is told to the owner by its own message, chat_skill_tools.h), and a routine's own run, which has
+// no such check (there a schedule change is all its mark takes from it).
+inline std::string railKeptLine(unsigned notes) {
+  return "Waiting for approval: change " + (notes == 1 ? std::string("a note.") : std::to_string(notes) + " notes.");
+}
+inline constexpr char kRailRoutineLine[] =
+    "Not done: set a reminder or change a routine. A web page or a forwarded message was read first, so ask for it in a message "
+    "of your own.";
+
 // Lane E2-SML3: the owner's line about a routine one of his limits stopped partway: 'The routine "Morning brief" stopped
 // partway: ' and the limit's own words (`limit`, a line above), after the head every one of them starts with.
 inline void routineCutLine(const std::string& name, const std::string& limit, std::string& out) {

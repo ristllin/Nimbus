@@ -178,6 +178,7 @@ bool readExtra(JsonObjectConst o, Extra& e) {
   e.holdS = o[kHoldS] | 0u;
   e.hops = (uint8_t)(o[kHops] | 0u);
   e.setAt = o[kSetAt] | (uint64_t)0;
+  e.outside = o[kOutside] | false;
   for (JsonVariantConst x : o[kOutsideAt].as<JsonArrayConst>()) e.outsideAt.push_back(x | 0ull);
   return true;
 }
@@ -258,6 +259,10 @@ struct Call {
     else if (!host.chatAllowed(chat)) refusal = kChatNotAllowed;
     return chat;
   }
+
+  // Lane E2-SML3: may the text this call gives entry `l` come from outside content? As a sent text: for another chat
+  // by what the conversation holds, for this one by the turn alone.
+  bool fromOutside(const LoopRecord& l) const { return l.chatId == ctx.chatId ? ctx.tainted : ctx.outside; }
 
   // The live wakeups (their sidecar entries).
   int wakeups() {
@@ -341,6 +346,7 @@ struct Call {
     e.kind = kind;
     e.hops = ctx.origin == notes::Origin::Attended ? 0 : ctx.hops;   // G07: the chain the next hop continues
     e.setAt = host.clock().now;   // E2-Z28: an owner's message after this restarts the chain (engine 1)
+    e.outside = fromOutside(l);
     extras.erase(std::remove_if(extras.begin(), extras.end(), [&](const Extra& x) { return x.id == e.id; }), extras.end());
     extras.push_back(e);
     std::vector<LoopRecord> next = *live;
@@ -371,6 +377,19 @@ struct Call {
     return bad;
   }
 
+  // The mark of the text entry `l` has now; an old record with no side entry gets one only when it is marked.
+  void markText(const LoopRecord& l, Kind k) {
+    const bool outside = fromOutside(l);
+    for (Extra& e : extras)
+      if (e.id == l.id) return void(e.outside = outside);
+    if (!outside) return;
+    Extra e;
+    e.id = l.id;
+    e.kind = k;
+    e.outside = true;
+    extras.push_back(e);
+  }
+
   void update() {
     const std::string id = str(a, kId);
     if (id.empty()) return void(out = ToolResult::fail(kNoId));
@@ -385,6 +404,7 @@ struct Call {
     const std::string bad = applyUpdate(*l, k);
     if (!bad.empty()) return void(out = ToolResult::fail(bad));
     const LoopRecord done = *l;
+    if (!a[kText].isNull()) markText(done, k);
     if (!commit(next)) return;
     out = ToolResult::ok(kUpdated + line(done));
     if (wasApproved && !done.approved) waiting.push_back(done);   // put back to waiting: told once
@@ -460,6 +480,7 @@ std::string dumpSidecar(const std::vector<Extra>& extras) {
     if (e.holdS) o[kHoldS] = e.holdS;
     if (e.hops) o[kHops] = e.hops;
     if (e.setAt) o[kSetAt] = e.setAt;
+    if (e.outside) o[kOutside] = true;
     if (!e.outsideAt.empty()) {
       JsonArray m = o[kOutsideAt].to<JsonArray>();
       for (uint64_t at : e.outsideAt) m.add(at);

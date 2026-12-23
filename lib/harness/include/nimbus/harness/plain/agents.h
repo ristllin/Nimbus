@@ -83,8 +83,12 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
 // oldest first, one line each ("user: ..."), at most 300 B a row and `capBytes` in all (the newest kept);
 // job deliveries and system rows left out, nothing before engine 1's /clear boundary, nor at or before
 // the row `clearedThru` (engine 2's /clear: the newest row of the conversation it closed; "" none). "" when no row.
+// A row tagged ev:out is fenced (fenceBriefRow).
 std::string briefContext(const std::vector<nimbus::orch::EpisodicMessage>& newestFirst, size_t maxRows,
                          size_t capBytes, const std::string& clearedThru = std::string());
+// Lane E2-SML3 N6: a text sent here from a conversation that held outside content (tag ev:out) stands in a brief inside
+// the one fence, as data, cut so that the closing line stays in the row's 300 B. Any other row is left as it is.
+void fenceBriefRow(nimbus::orch::EpisodicMessage& m);
 
 // Engine 1's spawn origin of a person's turn (engine.cpp noteWrote and runTurn, ruling 80 item 1): the
 // message starts a new run of its chat, and the turn's spawns are attended ones in it.

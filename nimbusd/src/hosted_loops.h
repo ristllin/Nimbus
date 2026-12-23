@@ -17,6 +17,7 @@
 #include "nimbus/orch/owner_prefs.h"   // standingBlocksFire - a rule binds a routine (lane POL2)
 #include "nimbus/orch/spend_ceiling.h"   // isSpendFrozenError
 #include "nimbus/orch/tool_registry.h"
+#include "nimbus/harness/plain/rails.h"     // dispatchTainted, dispatchShowsOutside (E2-SML3)
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema (engine 2's schedule)
 #include "nimbus/harness/schedule_fire.h"     // its fires (RB-U1b)
 #include "nimbus/orch/schedule_tool.h"        // engine 2's schedule tool and loops2.json (RB-U1b)
@@ -261,6 +262,8 @@ class HostedLoops {
       ctx.chatId = t.chatId;
       ctx.hops = hops ? hops() : 0;
       ctx.ownerTurn = t.who && t.who->owner;   // E2-Z18 (G96): the owner's own message may aim at another allowed chat
+      ctx.tainted = agent::plain::dispatchTainted();
+      ctx.outside = agent::plain::dispatchShowsOutside();   // E2-SML3
       struct Scope {
         const nimbus::orch::schedule::CallCtx* prev;
         explicit Scope(const nimbus::orch::schedule::CallCtx* now) : prev(scheduleCall()) { scheduleCall() = now; }

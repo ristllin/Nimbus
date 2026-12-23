@@ -71,8 +71,9 @@ Two surfaces, one source of truth:
 note as information, with the name of who wrote it. In that turn it can change everyday
 settings like the volume, but no role and nothing that protects you, and it cannot write to
 another chat. A note made in that turn waits for your approval. A routine is not made in it:
-ask for it in a message of your own. When you then ask it to pass something on to another chat, its
-next answer there is held to the same rules, once.
+ask for it in a message of your own. When you then ask it to pass something on to another chat, as a
+message or a reminder, its next answer there is held to the same rules, once. A routine or a wakeup
+you have it set up there is held to them each time it runs.
 
 **A chat you remove** gets no further answer from that moment, also not to a message that was
 already waiting. An answer the assistant is already working on still arrives. Someone you remove

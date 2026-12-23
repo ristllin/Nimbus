@@ -159,7 +159,7 @@ struct HeldNote {
   uint64_t at = 0;          // the fire's time (the label's stamp)
   uint64_t expires = 0;     // epoch seconds; past it the note is dropped unsent
   std::string text;         // the routine's reply, exactly as the model wrote it
-  std::string stop;         // the guard slug when the fire stopped at a limit ("" when it did not)
+  std::string stop;         // the guard slug when the fire stopped at a limit; kRailStop (E2-SML3); "" for neither
   bool outside = false;     // the fire read outside content (its e item's change:outside): for the rails
   HeldState state = HeldState::Pending;
   // Review of wave 4: the staleness re-check ran (or could not run) for this note: it is never asked again, so a
@@ -205,6 +205,10 @@ class HeldStore {
   };
   std::vector<Delivered> keys_;
 };
+
+// HeldNote::stop of a fire that was kept from setting or changing an entry only because outside content was read first, in
+// it or before its text was written (lane E2-SML3): stopLine says it with the reply, so it is not silent.
+inline constexpr char kRailStop[] = "rail";
 
 // How a note reaches the owner: his chat's delivery (deliverTurn over the channel, or the
 // binding's own EngineDeps::deliver) and an append to his transcript (appendOwnerNote).

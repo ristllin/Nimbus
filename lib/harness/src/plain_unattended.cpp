@@ -227,6 +227,7 @@ std::string routineInputText(const RoutineFire& f, int16_t tzMinutes, uint16_t d
 
 // The owner's copy pass (E2-COPYA): the one mapping a person's turn uses (guards.h guardTripWords).
 std::string stopLine(const std::string& slug) {
+  if (slug == kRailStop) return kRailRoutineLine;
   return std::string(texts::device_notes::kLimitStopped) + guardTripWords(guardTripOfSlug(slug)) +
          texts::device_notes::kLimitStoppedEnd;
 }
@@ -545,6 +546,7 @@ struct Fire {
   std::unique_ptr<PlainEngine> engine;
   HeldNote note;
   bool captured = false;
+  mutable bool railed = false;   // a call refused only because the fire is tainted (kRailStop)
   std::string limit;   // the limit's line that stopped the fire (RoutineDeps::paidHeld)
   TurnInput input;   // the fire's turn, here and not on the tg_poll stack (lane E2-FIX2B)
 
@@ -581,20 +583,26 @@ struct Fire {
     if (!r.empty()) {
       d.verdict = DispatchVerdict::Refuse;
       d.text = r;
+      railed = railed || (c.turn->tainted && orch::unattendedRefusal(routineFacts(fire), tc.name, a.as<JsonObjectConst>()).empty());
     }
     return d;
+  }
+
+  uint64_t holdS() const { return fire.def.holdS ? fire.def.holdS : kHeldNoteExpiryS; }
+  void openNote() {
+    note.id = noteId();
+    note.routine = fire.def.id;
+    note.name = fire.def.name;
+    note.chatId = deps.owner.chatId;
+    note.at = fire.fireAt;
+    note.expires = fire.fireAt + holdS();
   }
 
   // The fire's delivery: the reply goes into the outbox first (durable), never straight out.
   Status capture(const DeliverInput& in, DeliverOutcome& out) {
     if (in.text && !in.text->empty() && !captured) {
       captured = true;
-      note.id = noteId();
-      note.routine = fire.def.id;
-      note.name = fire.def.name;
-      note.chatId = deps.owner.chatId;
-      note.at = fire.fireAt;
-      note.expires = fire.fireAt + (fire.def.holdS ? fire.def.holdS : kHeldNoteExpiryS);
+      openNote();
       note.text = *in.text;
       note.state = HeldState::Pending;
       (void)deps.held->put(note);   // durable before the turn closes; finish() puts it again, final
@@ -670,21 +678,14 @@ bool depsOk(const RoutineDeps& d) {
 FireResult finish(Fire& f, const TurnOutcome& o, uint64_t now, FireReport& out) {
   const bool tripped = o.trip != GuardTrip::None;
   if (!f.limit.empty()) routineCutLine(f.fire.def.name, f.limit, out.ownerLine);
-  if (!f.captured && !tripped) return FireResult::Silent;
-  if (!f.captured) {
-    f.note.id = f.noteId();
-    f.note.routine = f.fire.def.id;
-    f.note.name = f.fire.def.name;
-    f.note.chatId = f.deps.owner.chatId;
-    f.note.at = f.fire.fireAt;
-    f.note.expires = f.fire.fireAt + (f.fire.def.holdS ? f.fire.def.holdS : kHeldNoteExpiryS);
-  }
-  if (tripped) f.note.stop = guardTripSlug(o.trip);
-  f.note.outside = std::find(o.end.events.begin(), o.end.events.end(), "change:outside") != o.end.events.end();
+  if (!f.captured && !tripped && !f.railed) return FireResult::Silent;
+  if (!f.captured) f.openNote();
+  f.note.stop = tripped ? guardTripSlug(o.trip) : f.railed ? kRailStop : "";
+  // A fire that opened tainted (its state or its instruction came from outside content) writes from it too (E2-SML3).
+  f.note.outside = f.deps.head.tainted || std::find(o.end.events.begin(), o.end.events.end(), "change:outside") != o.end.events.end();
   f.note.state = HeldState::Ready;
   // P8: held for quiet hours, it lives its whole hold after they end.
-  const uint64_t hold = f.fire.def.holdS ? f.fire.def.holdS : kHeldNoteExpiryS;
-  f.note.expires = std::max(f.note.expires, quietEndAfter(f.deps.quiet, now, f.deps.tzMinutes) + hold);
+  f.note.expires = std::max(f.note.expires, quietEndAfter(f.deps.quiet, now, f.deps.tzMinutes) + f.holdS());
   out.noteId = f.note.id;
   (void)f.deps.held->dropExpired(now);   // room for this one before the outbox counts as full
   const Status put = f.deps.held->put(f.note);

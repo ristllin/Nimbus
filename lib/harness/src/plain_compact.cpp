@@ -296,7 +296,7 @@ struct Unit {
 
 // What one decoded item says about its turn.
 void noteItem(const tx::Item& it, Unit& u) {
-  u.tainted |= itemOutside(it);   // one item rule (RB-RL: plain/rails.h)
+  u.tainted |= turnItemOutside(it);   // one item rule (RB-RL: plain/rails.h), and what the turn's end says (E2-SML3 N1)
   switch (it.kind) {
     case tx::ItemKind::User:
       u.owner = u.content = true;
@@ -314,7 +314,7 @@ void noteItem(const tx::Item& it, Unit& u) {
   }
 }
 
-bool decoded(tx::ItemKind k) { return rendered(k) || k == tx::ItemKind::Intent; }
+bool decoded(tx::ItemKind k) { return rendered(k) || k == tx::ItemKind::Intent || k == tx::ItemKind::TurnEnd; }
 
 // A turn's items are one unit even when something stored between turns (a digest, turn 0)
 // landed inside it: the units from its first part to here become one, so a turn is never split.

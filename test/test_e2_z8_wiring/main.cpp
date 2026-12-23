@@ -425,6 +425,10 @@ void test_alb1_every_row_of_the_device_says_whose_it_is() {
   TEST_ASSERT_EQUAL_MESSAGE(3, (int)writers, "a new writer of the day stream: give its rows engine2RowTags");
   // What a turn sent to another chat is held for that chat's import; the device's own lines go the notice route.
   pins("src/agent/orchestrator_common.cpp", {"if (to != turnChat) return withTurnTag(plain::sentRowTags());"});
+  // E2-SML3: what the schedule call's turn read marks the entry, and the entry's mark goes into the turn it fires
+  // (test_schedule_binding's marked entries run both ends).
+  pins("src/agent/schedule_device.cpp", {"ctx.tainted = agent::plain::dispatchTainted();", "ctx.outside = agent::plain::dispatchShowsOutside();"});
+  pins(kSeam, {"msg.outside = f.outside;"});
   TEST_ASSERT_EQUAL_STRING("e2h", nimbus::orch::tx::kHeldTag);
   // E2-SML3: the import reads the chat's rows whatever conversation it fills, and after a /clear only over a whole index.
   pins("src/agent/migrate_device.cpp", {"m.chatId, [](const nimbus::orch::MsgQuery& q", "if (!m.cleared) fillFold(m);",

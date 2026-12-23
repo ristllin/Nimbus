@@ -583,10 +583,11 @@ class TurnRun {
     (void)note(x, tx::NoteClass::Notice);
   }
 
-  Status note(const std::string& text, tx::NoteClass cls, bool* stored = nullptr) {
+  Status note(const std::string& text, tx::NoteClass cls, bool* stored = nullptr, bool outside = false) {
     tx::Item& h = blank(tx::ItemKind::DeviceNote);
     h.x = text;
     h.note = cls;
+    if (outside) h.cls = tx::ResultClass::Outside;
     return put(h, stored);
   }
 
@@ -827,10 +828,11 @@ class TurnRun {
 
   // The owner message (u) before any model call; another trigger's text as its device note.
   Status storeInput(const TurnInput& in) {
+    const bool marked = t_.ctx.tainted;   // by the caller: the entry this turn runs was written after outside content (E2-SML3)
     t_.ctx.tainted = t_.ctx.tainted || inputOutside(t_.ctx.trigger, in.text, in.parts) || outsideSinceLastTurn();   // RB-RL
     if (in.text.empty() && in.parts.empty()) return Status::success();
     const Trigger tr = t_.ctx.trigger;
-    if (tr == Trigger::Routine) return note(in.text, tx::NoteClass::Routine);
+    if (tr == Trigger::Routine) return note(in.text, tx::NoteClass::Routine, nullptr, marked);
     if (tr == Trigger::AgentResult) return note(in.text, tx::NoteClass::Agent);
     if (tr == Trigger::Notice) return note(in.text, tx::NoteClass::Notice);
     tx::Item& u = blank(tx::ItemKind::User);

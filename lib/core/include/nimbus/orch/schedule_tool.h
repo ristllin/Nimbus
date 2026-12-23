@@ -46,7 +46,7 @@ enum class Kind : uint8_t { Reminder = 0, Routine = 1, Wakeup = 2 };
 namespace store {
 inline constexpr char kV[] = "v", kLoops[] = "loops", kTools[] = "tools", kPaths[] = "paths", kHoldS[] = "holdS",
                       kOutsideAt[] = "outsideAt", kHops[] = "hops",
-                      kSetAt[] = "setAt";
+                      kSetAt[] = "setAt", kOutside[] = "outside";
 inline constexpr char kStateExt[] = ".state", kTmpExt[] = ".tmp";
 inline constexpr char kOutsideEvent[] = "change:outside";
 inline constexpr char kNoCard[] = "no card";   // a routine's lastErr when it could not run for want of a card
@@ -64,6 +64,7 @@ struct Extra {
   std::vector<uint64_t> outsideAt;   // fire times of state outputs from a fire that read outside content
   uint8_t hops = 0;                  // a wake-up set by a wake-up's turn: that turn's hop (G07); 0 from an attended turn
   uint64_t setAt = 0;                // lane E2-Z28: when it was set (a message from the owner after it ends its chain)
+  bool outside = false;              // lane E2-SML3: its text may come from outside content (CallCtx): so may its note
 };
 
 std::string dumpSidecar(const std::vector<Extra>& extras);
@@ -138,6 +139,9 @@ struct CallCtx {
   // G07: the hop of the wake-up turn that calls (UnattendedFacts::hops; 0 outside one). An unattended
   // turn may set a wake-up only from a wake-up's own turn, below kMaxWakeHops and with no outside content.
   uint8_t hops = 0;
+  // Lane E2-SML3: the turn read outside content (a reminder is all it may set, for its own chat); what it was shown holds
+  // some, from an earlier turn too (plain/rails.h dispatchShowsOutside): what counts for an entry of another chat.
+  bool tainted = false, outside = false;
 };
 
 // One `schedule` call: op create | update | delete | list; kind reminder | routine | wakeup; id, when, text,
