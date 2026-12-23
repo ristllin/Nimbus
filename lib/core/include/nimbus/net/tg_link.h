@@ -41,13 +41,20 @@ constexpr uint32_t kLinkBodyMs = 20000;   // and inside its body
 constexpr uint32_t kLinkSaidMs = 10000;   // a message's answer: the person waits for what comes after it
 constexpr int64_t  kLinkRestMax = 1024, kLinkSaidRestMax = 32 * 1024;   // read away to keep the session: more is a new dial's worth
 
+// How a question is asked.
+struct LinkAsk {
+  uint64_t from = 0;                 // a file from this byte on
+  uint32_t headMs = kLinkHeadMs;     // the longest silence before and inside the answer's head
+  bool     hint = false;             // nobody needs the answer: a kept session that stays silent is closed, and not asked again on a new one
+};
+
 class TgLink {
  public:
   explicit TgLink(LinkSocket& s) : s_(s) {}
-  // GET the path that is `where` + `token` + `what` + `name`, from byte `from` on. A kept session that ended before it answered is opened again once: nothing was
-  // answered, and a GET may be asked twice. After it read() gives the body and end() leaves the rest of it.
-  LinkHead get(const char* where, const char* token, const char* what, const char* name, uint64_t from = 0,
-               uint32_t headMs = kLinkHeadMs);
+  // GET the path that is `where` + `token` + `what` + `name`. A kept session that ended or stayed silent before it answered
+  // is opened again once: nothing was answered, and a GET may be asked twice. After it read() gives the body and end()
+  // leaves the rest of it.
+  LinkHead get(const char* where, const char* token, const char* what, const char* name, const LinkAsk& how = LinkAsk());
   // A message, by the rule above: a new connection, `write()` puts the request on it (true: every byte of it), the answer's
   // status. Never asked again here. `seen` is filled step by step: who is thrown out of it still knows what was proved.
   // After it read() and end() as above; the session stays open for the next question.
@@ -77,6 +84,7 @@ class TgLink {
   int64_t left_ = 0;        // of the body; -1: it ends with the session
   bool    close_ = false;   // the session ends with this answer
   bool    said_ = false;    // it is a message's
+  bool    silent_ = false;  // the last line ended with nothing coming, not with the session
 };
 
 // getFile, then the file, over the link.
@@ -90,7 +98,7 @@ class LinkSource : public tgarc::Source {
 
  private:
   bool resolve(const std::string& fileId, tgarc::OpenResult& r);
-  LinkHead file(uint64_t from) { return link_.get("/file/bot", token_.c_str(), "/", path_.c_str(), from); }
+  LinkHead file(uint64_t from) { return link_.get("/file/bot", token_.c_str(), "/", path_.c_str(), LinkAsk{from}); }
   TgLink&     link_;
   std::string token_, pathFor_, path_;   // the download path of the file asked for last (Telegram keeps it an hour)
 };

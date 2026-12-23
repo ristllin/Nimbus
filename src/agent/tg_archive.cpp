@@ -305,6 +305,7 @@ class TgFileSource : public arc::Source {
     std::string path;
     if (arc::localInjectPath(fileId, path)) return local_.open(path, resumeAt);
 #endif
+    telegram::dropLinkOfOtherTrust();
     return net_.open(fileId, resumeAt);
   }
   int read(uint8_t* to, size_t cap) override {

@@ -947,6 +947,12 @@ static bool openPollSocket() {
   return g_pollScOpen = tlsConnect(g_pollSc);
 }
 
+// Before the poll socket is asked anything: one dialed with another certificate setting is not used any longer (review L2
+// of lane E2-TLS1). The setting can change while a poll waits or a turn runs, and the socket serves both.
+static void dropOtherTrust() {
+  if (g_pollScOpen && s_pollChecked != store::tlsVerify()) closePollSocket();
+}
+
 // Every TLS session of this task other than the poll socket opens here on the earlier engine: the poll
 // socket closes first, so at most one session is ever resident. That is what lets a
 // held page keep the keep-alive socket open between its re-polls (tg_settle.h). On the new one everything Telegram is
@@ -1051,14 +1057,13 @@ static void readPollHeaders(uint32_t deadline, long& contentLen, bool& serverClo
   }
 }
 
-// A getUpdates answer other than 200: classify it, read Telegram's retry_after (the
+// A getUpdates answer other than 200: read Telegram's retry_after (the
 // Retry-After header, else parameters.retry_after in the error body), close the
-// socket and report a fetch error, so the loop backs off (honoring retry_after)
-// instead of polling again a second later. Only the head of the error body is read.
+// socket, report a fetch error, so the loop backs off (honoring retry_after)
+// instead of polling again a second later, and classify it. Only the head of the error body is read.
 static void failPollStatus(int status, uint32_t deadline, nimbus::orch::RawPage& rp,
                            nimbus::net::TgPollOutcome* outcome) {
   static constexpr long kErrBodyCap = 1024;
-  classifyPollStatus(status, outcome);
   long contentLen = -1;
   bool serverClose = false;
   int retryAfter = -1;
@@ -1073,6 +1078,7 @@ static void failPollStatus(int status, uint32_t deadline, nimbus::orch::RawPage&
   rp.retryAfterS = retryAfter;
   rp.fetchError = true;
   alogf("telegram: getUpdates HTTP %d (retry_after %d)", status, retryAfter);
+  classifyPollStatus(status, outcome);   // last: its notice may go out at once, over this very socket (review O1)
 }
 
 // Read the response body into the PSRAM arena. Returns 0 with `body`/`stored` set on
@@ -1993,14 +1999,16 @@ static constexpr uint32_t kTypingGapMs = 4000;
 static_assert(nimbus::net::PeekGate::kRideMs + kTypingGapMs <= nimbus::net::PeekGate::kGapMs, "a peek rides on a typing");
 static uint32_t s_lastTypingMs = 0;
 static bool     s_typedOnce = false;
-// "Typing" is a hint: whoever waits for its answer waits this long at most, then the session is closed.
+// "Typing" is a hint: an open session that stays silent this long is closed and not asked again (one that had ended is
+// dialed anew, and a new one is waited for as long).
 static constexpr uint32_t kHoldTypingWaitMs = 1500;
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // Over the link, opened when it is not: what follows (a peek, the next poll) goes over it too.
 static bool linkTyping(const char* chatId) {
-  const nimbus::net::LinkHead h =
-      theLink().get("/bot", g_token.c_str(), "/sendChatAction?action=typing&chat_id=", chatId, 0, kHoldTypingWaitMs);
+  dropOtherTrust();
+  const nimbus::net::LinkHead h = theLink().get("/bot", g_token.c_str(), "/sendChatAction?action=typing&chat_id=", chatId,
+                                                nimbus::net::LinkAsk{0, kHoldTypingWaitMs, /*hint=*/true});
   theLink().end();
   s_typedOnce = true;
   s_lastTypingMs = millis();
@@ -2584,9 +2592,10 @@ static void noteTaken();
 // sight, again when Telegram's action lapses), sent on the open keep-alive poll socket:
 // no handshake, still one TLS session. Best effort and bounded: skipped with no token, no
 // open socket (a handshake for a hint is not worth it) or a chat that is not a real,
-// allowed Telegram chat (the text's own chat sees it, nobody else); a socket whose answer
-// is not read whole within kHoldTypingWaitMs is closed (the next poll reconnects), so a
-// failure never holds the poll task longer than that.
+// allowed Telegram chat (the text's own chat sees it, nobody else); a socket that stays silent
+// for kHoldTypingWaitMs is closed (the next poll reconnects), so a slow moment of Telegram
+// never holds the poll task longer than that. On the new engine a socket the server had ended
+// is dialed anew at once, as the next poll would.
 
 static bool realChatId(const std::string& chat) {
   if (chat.empty()) return false;
@@ -3333,8 +3342,7 @@ void pollTask(void*) {
     if (s_accessUnread && millis() - s_accessTriedMs >= kAccessRetryMs) s_allowReload = true;
 #endif
     takeAccess();
-    // A connection dialed with another certificate setting is not used any longer (review L2 of lane E2-TLS1).
-    if (g_pollScOpen && s_pollChecked != store::tlsVerify()) closePollSocket();
+    dropOtherTrust();
 
     // Live token swap: close the OLD bot's long-poll socket, adopt the new token,
     // and RESET the getUpdates offset - the stored offset belongs to the old bot,
@@ -3571,6 +3579,7 @@ bool messageWaiting() {
 }
 void turnEnded() { s_afterTurn.turnEnded(); }
 nimbus::net::TgLink& tgLink() { return theLink(); }
+void dropLinkOfOtherTrust() { dropOtherTrust(); }
 // Review T5: every TLS dial of the firmware asks here first (connectHost, src/sys/net_util.h), so whatever this task dials,
 // its poll socket is closed before; another task's dial changes nothing (the socket is this task's alone).
 void beforeTlsDial(const WiFiClientSecure& c) {
@@ -3645,6 +3654,7 @@ static std::vector<const nimbus::tg::Update*> ackLines(const std::vector<const n
 int turnAckQueued() {
   if (!enabled() || !g_token.length()) return 0;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  dropOtherTrust();
   if (!s_peekGate.due(millis(), g_pollScOpen)) return 0;
 #else
   if (!s_peekGate.due(millis())) return 0;

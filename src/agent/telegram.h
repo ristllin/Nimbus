@@ -308,6 +308,8 @@ nimbus::orch::SeenIndex& seenIndex();
 // file) or tells it (a message, the first thing on a new one: tg_link.h). The poll task only; whoever dials another host
 // closes it first (closePollSocket).
 nimbus::net::TgLink& tgLink();
+// Before a file is asked for over it: one dialed with another certificate setting than the one in force is closed.
+void dropLinkOfOtherTrust();
 // Lane E2-DEV: one part the engine's deliver function already made (plain/deliver.h), sent now on
 // this task as Telegram HTML with the plain resend; never split or sanitized again. Archived like
 // every outbound send. True when Telegram took it. The poll task only (the one TLS slot).

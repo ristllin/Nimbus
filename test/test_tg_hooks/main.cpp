@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -277,9 +278,23 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
   TEST_ASSERT_TRUE(bodyOf(e2, "__attribute__((noinline)) static bool writeMessage(").find("\"POST /bot%s/sendMessage HTTP/1.%d") !=
                    std::string::npos);
   TEST_ASSERT_EQUAL_size_t(2, findAll(e2, "writeMessage(").size());   // its definition and:
-  TEST_ASSERT_TRUE(e2.find("link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, htmlMode, replyTo); });") !=
+  // Once a message, on both levels (review O8): each call with the line before it, so no loop stands around it. One more
+  // copy after a lost answer is the reply's rule alone (tg_reply_drain.h).
+  const std::string raw = bodyOf(e2, "static bool doSendMessageRaw("), impl = bodyOf(e2, "static bool doSendMessageImpl(");
+  TEST_ASSERT_TRUE(raw.find("  nimbus::net::TgLink& link = theLink();\n"
+                            "  link.say(told.seen, [&] { return writeMessage(g_pollSc, chatId, text, htmlMode, replyTo); });\n") !=
                    std::string::npos);
   TEST_ASSERT_EQUAL_size_t(1, findAll(e2, ".say(").size());
+  TEST_ASSERT_EQUAL_size_t(1, findAll(raw, "for (").size());   // the answer's bytes
+  TEST_ASSERT_TRUE(raw.find("for (int got; n < 511 && (got = link.read(") != std::string::npos);
+  TEST_ASSERT_TRUE(impl.find("resending plain to %s\", chatId);\n"
+                             "    doSendMessageRaw(chatId, html ? p.html.c_str() : p.plain.c_str(), html, replyTo, one, tried);\n"
+                             "    return one;\n") != std::string::npos);
+  TEST_ASSERT_EQUAL_size_t(2, findAll(e2, "doSendMessageRaw(").size());   // its definition and this call
+  TEST_ASSERT_EQUAL_size_t(1, findAll(impl, "sendTgPart(").size());
+  for (const std::string& body : {raw, impl})
+    for (const char* again : {"while (", "goto ", "do {"}) TEST_ASSERT_TRUE_MESSAGE(body.find(again) == std::string::npos, again);
+  TEST_ASSERT_TRUE(impl.find("for (") == std::string::npos);
   // What else goes out on that session: the link's own questions (get() writes a GET) and the poll's.
   for (const std::string& s : linesWith(e2, {"g_pollSc.print(", "g_pollSc.write(", "g_pollSc.printf(", "g_pollSc.println("}))
     TEST_ASSERT_TRUE_MESSAGE(s.find("if (g_pollSc.print(req) == 0) { closePollSocket(); return PollAnswer::None; }") != std::string::npos ||
@@ -296,9 +311,32 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
   TEST_ASSERT_EQUAL_size_t(1, findAll(up, "  WiFiClientSecure c;").size());
   TEST_ASSERT_EQUAL_size_t(1, findAll(up, "\"POST ").size());
   TEST_ASSERT_TRUE(up.find("c.print(\"Connection: close") != std::string::npos);
-  // And nobody else tells Telegram anything: the other files that name it ask.
+  // And nobody else tells Telegram anything: of all the device's sources two more name it, and they ask.
+  size_t files = 0;
+  std::vector<std::string> named;
+  for (const auto& e : std::filesystem::recursive_directory_iterator("src")) {
+    const std::string path = e.path().generic_string(), ext = e.path().extension().string();
+    if (!e.is_regular_file() || (ext != ".cpp" && ext != ".h")) continue;
+    ++files;
+    const std::string src = readCode(path.c_str());
+    if (src.find("api.telegram.org") != std::string::npos || src.find("TG_HOST") != std::string::npos) named.push_back(path);
+  }
+  TEST_ASSERT_TRUE(files > 200);
+  std::sort(named.begin(), named.end());
+  TEST_ASSERT_TRUE((named == std::vector<std::string>{"src/agent/provider_verify.cpp", "src/agent/telegram.cpp", "src/agent/tg_archive.cpp"}));
   for (const char* f : {"src/agent/tg_archive.cpp", "src/agent/provider_verify.cpp"})
     TEST_ASSERT_TRUE_MESSAGE(readCode(f).find("sendMessage") == std::string::npos, f);
+}
+
+// Review O1: a poll that Telegram refuses may have something to tell the owner (another client polls this bot), and inside a
+// turn that goes out at once over the same socket: the refusal is read to its end and the socket closed before.
+static void test_a_refused_poll_is_read_to_its_end_before_anybody_is_told() {
+  const std::string fail = bodyOf(code(), "static void failPollStatus(");
+  const size_t told = fail.find("classifyPollStatus(status, outcome);");
+  TEST_ASSERT_TRUE(told != std::string::npos);
+  for (const char* first : {"readPollHeaders(", "readBodyN(", "closePollSocket();"})
+    TEST_ASSERT_TRUE_MESSAGE(fail.rfind(first) != std::string::npos && fail.rfind(first) < told, first);
+  TEST_ASSERT_EQUAL_size_t(2, findAll(code(), "classifyPollStatus(").size());   // its definition and this call
 }
 
 static void test_a_token_swap_forgets_the_held_page() {
@@ -553,7 +591,7 @@ static void test_hold_seams() {
   }
   TEST_ASSERT_TRUE(bodyOf(engineCode(1), "static void holdTyping(const std::string& chat) {").find("millis() + kHoldTypingWaitMs") != std::string::npos);
   // The new engine's, held or at a turn's step, is one question over the link with the same bound (lane E2-LAT4).
-  TEST_ASSERT_TRUE(bodyOf(engineCode(2), "static bool linkTyping(").find("chatId, 0, kHoldTypingWaitMs);") != std::string::npos);
+  TEST_ASSERT_TRUE(bodyOf(engineCode(2), "static bool linkTyping(").find("nimbus::net::LinkAsk{0, kHoldTypingWaitMs, true});") != std::string::npos);
   TEST_ASSERT_TRUE(bodyOf(engineCode(2), "static void maybeTyping(").find("linkTyping(chatId);") != std::string::npos);
   TEST_ASSERT_TRUE(code().find("void typing(const std::string& chat) { holdTyping(chat); }") != std::string::npos);
   const std::string fetch = bodyOf(code(), "static void fetchOnePage(");
@@ -636,6 +674,7 @@ int main(int, char**) {
   RUN_TEST(test_the_poll_beside_agents_is_bound_to_their_next_look);
   RUN_TEST(test_nothing_is_sent_after_a_wait_without_asking_for_the_access_again);
   RUN_TEST(test_a_message_is_first_on_its_connection_whoever_sends_it);
+  RUN_TEST(test_a_refused_poll_is_read_to_its_end_before_anybody_is_told);
   RUN_TEST(test_a_token_swap_forgets_the_held_page);
   RUN_TEST(test_media_slots_are_lazy_psram);
   RUN_TEST(test_forwarded_commands_never_reach_the_command_path);

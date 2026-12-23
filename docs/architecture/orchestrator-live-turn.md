@@ -304,14 +304,16 @@ is `src/agent/telegram.cpp`). One cycle:
    page holding a command checkpoints after each bucket), so a reset anywhere re-serves
    the page and the duplicate breaker skips what was already answered.
 
-**One connection to Telegram.** A new connection to Telegram costs 0.6 to 0.7 s (its servers never go on from an earlier
-TLS session), so the new engine sends everything over the poll's own (`nimbus/net/tg_link.h`), which closes when the task
-dials anybody else. During a turn the typing indicator (at most every 4 s) opens it before the next model request when it
-is closed, and the look for messages that arrived meanwhile goes along when the last one is 6 s old; without a typing
-indicator (a turn no person started) that look comes every 10 s. A message is only ever the first thing on a connection
-just dialed: whatever is open is closed first, because a kept connection that ends under a message leaves open whether it
-arrived. After it the connection stays open, so the next poll dials nothing when nothing was asked of a provider after
-the reply (the reply's check on a head that has one).
+**One connection to Telegram.** A new connection to Telegram costs 0.6 to 0.7 s (its servers never go on from an
+earlier TLS session), so the new engine sends its messages, its typing indicator and its file downloads over the
+poll's own (`nimbus/net/tg_link.h`), which closes when the task dials anybody else over TLS. A file the assistant
+sends (photo, voice note, document) has a connection of its own; the poll's closes before it. During a turn the typing
+indicator (at most every 4 s) opens it before the next model request when it is closed, and the look for messages that
+arrived meanwhile goes along when the last one is 6 s old; without a typing indicator (a turn no person started) that
+look comes every 10 s. A message is only ever the first thing on a connection just dialed: whatever is open is closed
+first, because a kept connection that ends under a message leaves open whether it arrived. After it the connection
+stays open, so the next poll dials nothing when nothing was asked of a provider after the reply (the reply's check on
+a head that has one).
 
 The owner notices this cycle raises (the hourly ceiling, work that crashed the device
 twice; a repeat the duplicate breaker skips is only logged, never told), and the settings-storage and file-store notices the poll task

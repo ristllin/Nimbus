@@ -233,7 +233,7 @@ static void test_without_the_gate_a_local_turn_polls_early() {
 }
 
 // The device wiring the simulation stands for (src/agent/telegram.cpp): any status but
-// 200 goes to failPollStatus (classify, read retry_after, close, fetch error); a 200
+// 200 goes to failPollStatus (read retry_after, close, fetch error, classify); a 200
 // that does not parse is a fetch error; the cycle plan is gated on the backoff; and the
 // error path hands retry_after to the backoff.
 static void test_device_wiring_uses_the_rule() {

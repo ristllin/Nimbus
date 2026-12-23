@@ -275,7 +275,8 @@ void test_nobody_tells_a_client_whom_to_believe_but_set_trust() {
 
 // Review L2: the poll's connection is kept open from question to question, so a change of the setting would reach it only
 // when something else closes it, and somebody on the way who answered while the check was off could keep it open for ever.
-// The poll task remembers how it was dialed and closes it itself, before its next question.
+// The poll task remembers how it was dialed and closes it itself, before its next question: at its loop's top, and as the
+// connection serves a turn too (lane E2-LAT4, review O5) before "typing", a peek and a file.
 void test_an_open_poll_connection_does_not_outlive_the_setting_it_was_dialed_with() {
   const std::string tg = slurp("src/agent/telegram.cpp");
   const size_t open = tg.find("static bool openPollSocket() {"), end = tg.find("\n}", open);
@@ -285,9 +286,21 @@ void test_an_open_poll_connection_does_not_outlive_the_setting_it_was_dialed_wit
   TEST_ASSERT_EQUAL_size_t(dial, tg.rfind("tlsConnect(g_pollSc)"));   // nobody else dials it
   TEST_ASSERT_EQUAL_size_t(dial, tg.find("tlsConnect(g_pollSc)"));
   const size_t loop = tg.find("void pollTask(void*) {");
-  const size_t closes = tg.find("if (g_pollScOpen && s_pollChecked != store::tlsVerify()) closePollSocket();", loop);
+  const size_t closes = tg.find("  dropOtherTrust();", loop);
   TEST_ASSERT_TRUE(loop != std::string::npos && closes != std::string::npos);
   TEST_ASSERT_TRUE(closes < tg.find("g_pollSched.plan(", loop) && closes < tg.find("drainAndDispatch(longPollS", loop));
+  const auto comes = [](const std::string& in, const char* fn, const char* first, const char* then) {
+    const size_t at = in.find(fn), stop = in.find("\n}", at), a = in.find(first, at), b = in.find(then, at);
+    TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos && a < b && b < stop, fn);
+  };
+  comes(tg, "static void dropOtherTrust() {", "if (g_pollScOpen && s_pollChecked != store::tlsVerify())", "closePollSocket();");
+  comes(tg, "static bool linkTyping(", "  dropOtherTrust();", "theLink().get(");
+  comes(tg, "int turnAckQueued() {", "  dropOtherTrust();", "s_peekGate.due(millis(), g_pollScOpen)");
+  comes(tg, "void dropLinkOfOtherTrust() {", "dropOtherTrust();", "}");
+  const std::string arc = slurp("src/agent/tg_archive.cpp");
+  const size_t file = arc.find("    return net_.open(fileId, resumeAt);");
+  const std::string before = "    telegram::dropLinkOfOtherTrust();\n";
+  TEST_ASSERT_TRUE(file != std::string::npos && arc.compare(file - before.size(), before.size(), before) == 0);
 }
 
 // A timeout given to the seam is the one the socket and the reads run with, as

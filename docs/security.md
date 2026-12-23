@@ -412,7 +412,8 @@ credential.
 
 The setting counts from the next connection, in both directions, also for the one client object that lives
 on from connection to connection (the Telegram poll's). A poll connection that was dialed under the other
-setting is closed before its next question: half a minute at most, when the running long poll ends. Up to
+setting is closed before its next question, also inside a turn (the typing indicator, the look for waiting
+messages, a photo's download): half a minute at most, when the running long poll ends. Up to
 v6.2.0 that client stayed unchecked until a restart once the setting had been off
 (`nimbus::net::setTrust`, `test/test_tls_connect`).
 

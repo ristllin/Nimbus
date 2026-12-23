@@ -43,15 +43,17 @@ bool linkPathSafe(const std::string& s) {
 
 // One header line; what is past `cap` is read and dropped, so a long header leaves no tail to be read as the next line.
 int TgLink::line(char* buf, int cap, uint32_t waitMs) {
-  int i = 0;
+  int i = 0, n = 0;
   uint8_t c = 0;
-  while (s_.recv(&c, 1, waitMs) == 1 && c != '\n')
+  while ((n = s_.recv(&c, 1, waitMs)) == 1 && c != '\n')
     if (c != '\r' && i < cap - 1) buf[i++] = (char)c;
   buf[i] = 0;
+  silent_ = n == 0;
   return i;
 }
 
-// The final one: a 1xx before it is only a word that it comes (RFC 9110 15.2).
+// The final one: a 1xx before it is only a word that it comes (RFC 9110 15.2). No three digits, no answer: a line cut
+// inside its number says nothing.
 LinkHead TgLink::head(uint32_t waitMs) {
   char buf[160];
   for (int heads = 0; heads < 4; ++heads) {
@@ -59,26 +61,28 @@ LinkHead TgLink::head(uint32_t waitMs) {
     if (line(buf, sizeof buf, waitMs) == 0) return h;
     const char* sp = std::strchr(buf, ' ');
     h.status = sp ? std::atoi(sp + 1) : 0;
+    if (h.status < 100 || h.status > 599) break;
     for (int i = 0; i < 64 && line(buf, sizeof buf, waitMs) > 0; ++i) headLine(buf, h);
-    if (h.status < 100 || h.status > 199) return h;
+    if (h.status > 199) return h;
   }
   return LinkHead{};
 }
 
-LinkHead TgLink::get(const char* where, const char* token, const char* what, const char* name, uint64_t from, uint32_t headMs) {
+LinkHead TgLink::get(const char* where, const char* token, const char* what, const char* name, const LinkAsk& how) {
   end();
   said_ = false;
   LinkHead h;
   bool old = false;   // HTTP/1.0, for a server that answers in chunks: its body then ends with the session
   for (int t = 0; t < 3; ++t) {
     char ask[480], range[48] = "";
-    if (from) std::snprintf(range, sizeof range, "Range: bytes=%llu-\r\n", (unsigned long long)from);
+    if (how.from) std::snprintf(range, sizeof range, "Range: bytes=%llu-\r\n", (unsigned long long)how.from);
     const int n = std::snprintf(ask, sizeof ask, "GET %s%s%s%s HTTP/1.%d\r\nHost: api.telegram.org\r\nConnection: %s\r\n%s\r\n",
                                 where, token, what, name, old ? 0 : 1, old ? "close" : "keep-alive", range);
     const bool kept = s_.up();
     if (n >= (int)sizeof ask || (!kept && !s_.connect())) return LinkHead{};
-    h = s_.send(ask, (size_t)n) ? head(headMs) : LinkHead{};
-    const bool again = h.status ? h.chunked && !old : kept;
+    silent_ = false;
+    h = s_.send(ask, (size_t)n) ? head(how.headMs) : LinkHead{};
+    const bool again = h.status ? h.chunked && !old : kept && !(how.hint && silent_);
     if (!again) break;
     old = old || h.chunked;
     s_.close();

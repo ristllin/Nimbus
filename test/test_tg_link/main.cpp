@@ -70,7 +70,9 @@ struct Server : nimbus::net::LinkSocket {
   std::string lastAsk;
   // Messages (sendMessage): the texts that reached the chat, and what becomes of the next answer.
   std::vector<std::string> chat;
-  enum class Told { Ok, LostEnd, LostSilent, Early } told = Told::Ok;   // taken and no answer (the session ends, or says nothing); a 100 first
+  enum class Told { Ok, LostEnd, LostSilent, Early, Cut } told = Told::Ok;   // taken and no answer (the session ends, or says nothing); a 100 first; as `cut`
+  std::string cut;            // all that comes of the answer before the session ends
+  uint32_t silence = 0;       // ms waited for an answer that did not come
   int  sayStatus = 200;
   size_t sayBody = 400;       // the answer names the whole message again
   int  onThis = 0;            // questions on this connection
@@ -109,8 +111,9 @@ struct Server : nimbus::net::LinkSocket {
     if (!mute) answer(s);
     return true;
   }
-  int recv(uint8_t* b, size_t cap, uint32_t) override {
+  int recv(uint8_t* b, size_t cap, uint32_t waitMs) override {
     TEST_ASSERT_TRUE_MESSAGE(open, "read from a closed session");
+    if (at == out.size() && !last) silence += waitMs;
     if (at == out.size()) return last ? -1 : 0;
     const size_t n = std::min({cap, out.size() - at, (size_t)(1 + rng() % 1400)});
     out.copy((char*)b, n, at);
@@ -127,6 +130,7 @@ struct Server : nimbus::net::LinkSocket {
     if (sayStatus / 100 == 2) body += std::string(sayBody, 'm') + "\"}";
     reply(sayStatus, body);
     if (told == Told::Early) out = "HTTP/1.1 100 Continue\r\n\r\n" + out;
+    if (told == Told::Cut) out = cut, last = true;
     return true;
   }
   bool open = false, last = false;
@@ -757,6 +761,59 @@ static void test_a_lost_answer_is_not_asked_for_again() {
   }
 }
 
+// An answer cut inside its status line (review O3): "20" of a 200 is no refusal, so no plain copy follows a message that
+// may be in the chat. Three digits are the proof, whatever is missing after them.
+static void test_a_status_cut_inside_its_number_is_a_lost_answer() {
+  for (const char* cut : {"HTTP/1.1", "HTTP/1.1 ", "HTTP/1.1 2", "HTTP/1.1 20", "HTTP/1.1 99", "HTTP/1.1 700 x\r\n\r\n", "nonsense"}) {
+    Server tg;
+    TgLink l(tg);
+    tg.told = Server::Told::Cut, tg.cut = cut;
+    TgSendSeen seen;
+    const TgSend r = nimbus::net::sendTgPart([&](bool) {
+      say(l, tg, "x", seen);
+      l.end();
+      return nimbus::net::classifyTgSend(seen);
+    });
+    TEST_ASSERT_TRUE_MESSAGE(r == TgSend::Unconfirmed, cut);
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, seen.status, cut);
+    TEST_ASSERT_EQUAL_size_t_MESSAGE(1, tg.chat.size(), cut);
+    TEST_ASSERT_FALSE_MESSAGE(tg.up(), cut);
+  }
+  Server tg;
+  TgLink l(tg);
+  tg.told = Server::Told::Cut, tg.cut = "HTTP/1.1 200";
+  TgSendSeen seen;
+  say(l, tg, "x", seen);
+  TEST_ASSERT_EQUAL_INT(200, seen.status);
+}
+
+// "Typing" is a hint (review O2): a kept session that stays silent costs one wait and no connection, and is closed; one
+// that had ended is dialed anew. What somebody needs, a file, is asked again after silence too: a kept session dropped
+// without a word shows no other way.
+static void test_a_hint_is_not_asked_again_after_silence() {
+  const nimbus::net::LinkAsk hint{0, 1500, true};
+  Server tg;
+  TgLink l(tg);
+  poll(l);
+  tg.mute = true;
+  TEST_ASSERT_EQUAL_INT(0, l.get("/botT/sendChatAction?action=typing&chat_id=", "", "", "77", hint).status);
+  l.end();
+  TEST_ASSERT_EQUAL_INT(1, tg.connects);
+  TEST_ASSERT_EQUAL_UINT32(1500, tg.silence);
+  TEST_ASSERT_FALSE(tg.up());
+  tg.mute = false;
+  poll(l);
+  TEST_ASSERT_EQUAL_INT(2, tg.connects);
+  tg.hangsUp = true;
+  TEST_ASSERT_EQUAL_INT(200, l.get("/botT/sendChatAction?action=typing&chat_id=", "", "", "77", hint).status);
+  l.end();
+  TEST_ASSERT_EQUAL_INT(3, tg.connects);
+  tg.mute = true, tg.silence = 0;
+  TEST_ASSERT_EQUAL_INT(0, l.get("/botT/getFile?file_id=", "", "", "p").status);
+  TEST_ASSERT_EQUAL_INT(4, tg.connects);
+  TEST_ASSERT_EQUAL_UINT32(2 * nimbus::net::kLinkHeadMs, tg.silence);
+}
+
 // A request that did not go out whole, or whose writer was thrown out of it: nothing was taken, and nobody asks on after
 // half a request. No connection to be had: said so.
 static void test_half_a_message_leaves_no_session() {
@@ -858,6 +915,8 @@ int main(int, char**) {
   RUN_TEST(test_a_message_is_the_first_thing_on_its_connection);
   RUN_TEST(test_a_message_is_proved_by_its_status);
   RUN_TEST(test_a_lost_answer_is_not_asked_for_again);
+  RUN_TEST(test_a_status_cut_inside_its_number_is_a_lost_answer);
+  RUN_TEST(test_a_hint_is_not_asked_again_after_silence);
   RUN_TEST(test_half_a_message_leaves_no_session);
   RUN_TEST(test_the_connections_of_a_turn);
   RUN_TEST(test_a_peek_rides_on_typing);
