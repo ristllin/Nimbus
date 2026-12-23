@@ -494,6 +494,32 @@ void JobEngine::addFreshResult(const char* tag, const char* model, const std::st
   fresh_.push_back(std::move(fr));
 }
 
+// The newest result is longer than a turn reads (engine 2, the last reader's G1 and G3). In place of its first 3,500 bytes:
+// `front` bytes the device put before the reply, the report from its first word (`at`, in the whole reply), and the lines in
+// brackets that close it. `overflow`: the whole reply when its envelope was too small. `text` is used up.
+void JobEngine::showReport(std::string& text, size_t front, size_t at, const std::string& overflow) {
+  constexpr size_t kCap = 3500, kClosingMax = 900;
+  if (!d_.reportTurns || text.size() <= kCap || (int)fresh_.size() > orch::kAgentMaxJobs) return;
+  FreshResult& fr = fresh_.back();
+  size_t close = text.size();
+  for (size_t line; text[close - 1] == ']' && (line = text.rfind('\n', close - 1)) != std::string::npos; close = line)
+    if (text[line + 1] != '[' || text.size() - line > kClosingMax) break;
+  std::string notes(text, close);
+  if (at) {
+    notes.insert(0, fr.saved.empty() ? "]" : "; the saved file has them]");
+    notes.insert(0, "\n[the agent's earlier notes are left out here");
+  }
+  text.resize(close);
+  fr.text.resize(front);
+  const std::string& from = overflow.empty() ? text : overflow;
+  fr.text.append(from, std::min(from.size(), overflow.empty() ? front + at : at), kCap + 1);
+  if (fr.text.size() + notes.size() > kCap) {
+    fr.text.resize((size_t)nimbus::utf8CapLen(fr.text.c_str(), (int)fr.text.size(), (int)(kCap - notes.size())));
+    fr.text += "\xE2\x80\xA6";
+  }
+  fr.text += notes;
+}
+
 bool JobEngine::chatIsOwner(const std::string& chatId) const {
   // Unwired: nothing can say who this is, so it is nobody's owner (no connectors, only
   // its own chat's results). A host that runs sub-agents wires principalFor.
@@ -2092,6 +2118,7 @@ int JobEngine::pump() {
       // this same pump cadence after a short coalesce window) decides what the
       // owner actually sees. If the synthesis can't run (heap/provider down), the
       // fallback (60 s after the batch drains) delivers the raw results - never lost.
+      const size_t front = reply.size() - strlen(env_ref().reply);   // its unverified mark; read before a line is added
       emitJobState(rec.tag, rec.backend, orch::JobState::Done);
       ledgerFinished(rec.tag, LedgerState::Done, std::string(), env_ref().toolNames);
       watchClear(rec.tag);
@@ -2133,6 +2160,7 @@ int JobEngine::pump() {
                      nimbus::orch::nsForChat(rec.chatId, /*admin=*/false),
                      /*failed=*/false, unverified);
       fresh_.back().saved = std::move(saved);
+      showReport(reply, front, env_ref().reportAt, overflow);
       // How many tools the sub ran, from the provider's own record (lane S);
       // CUM-824: and which ones, by name. The web mark rides the same record.
       fresh_.back().provenance = nimbus::orch::freshProvenanceTag(env_ref().toolRuns, env_ref().webRuns) +
@@ -2568,6 +2596,7 @@ void JobEngine::restoreUnreported() {
     } else {
       addFreshResult(w.tag, label.c_str(), text, nimbus::orch::nsForChat(w.chatId, /*admin=*/false));
       fresh_.back().saved.push_back(w.artifact);
+      showReport(text, 0, 0, "");
       freshChatId_ = w.chatId;
     }
     hlog::logf("orchestrator: %s's report waited at the restart; it comes now", w.tag);

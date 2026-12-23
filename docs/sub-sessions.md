@@ -381,7 +381,7 @@ OpenAI background run that ends `incomplete` keeps the text it wrote, marked
 with no text it fails with that reason. A run stopped on its provider by somebody else,
 or ended by the provider itself, is reported once as a failed one. An error an Anthropic
 session recovers from by itself (`retry_status` `retrying`: a connector that does not answer,
-a picture that cannot be read) ends nothing: the run's report counts, and says when a tool server did not answer. Its words
+a picture that cannot be read) ends nothing: the run's report counts, and says when a tool server could not be used. Its words
 are the reason when the run ends by errors, or with nothing said.
 While an Anthropic agent runs, the device asks for one thing: the newest events that can end
 a run, about 200 bytes. Only an ended run's events are read, page after page (1,000 events
@@ -483,7 +483,11 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
 ## Results - how output reaches you
 
 1. Terminal poll → the result is parked as a **fresh result** (UTF-8-capped at
-   3500 chars). Mid-run the chat stays quiet: results accumulate until every
+   3500 chars). On engine 2 a longer result is cut around its report: an Anthropic
+   agent's report comes first (its longest message, from the first word), then as much
+   as fits, then the lines in brackets at its end, with one line saying that earlier
+   notes were left out and that the saved file has them. The saved file has all of it,
+   in order. Mid-run the chat stays quiet: results accumulate until every
    spawned sub-agent has finished (the batch **drains**).
 2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
    block and a `[SYSTEM]` preamble - no user message. It runs under the same

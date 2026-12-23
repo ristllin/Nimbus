@@ -518,27 +518,35 @@ static void antAppendMessage(JsonObjectConst ev, wire::ReplyWriter& w) {
 // the overflow record whole, L19-36).
 static const size_t kAntNarrationMin = 240;
 static const size_t kAntNarrationMax = 600;
-static void antArtifactText(JsonArrayConst events, char* out, size_t cap, const std::string& tailNote) {
+// What a message takes of the reply, with the blank line; a short working note `before` the longest one takes nothing.
+static size_t antRoom(JsonObjectConst m, bool before, size_t narration) {
+  const size_t n = antMessageLen(m);
+  return before && n < narration ? 0 : n + 2;
+}
+// When what is kept is more than a reply and its file hold, the earliest of it gives way, in its order. Answers where the longest
+// message begins in the whole reply.
+static uint32_t antArtifactText(JsonArrayConst messages, char* out, size_t cap, const std::string& tailNote) {
   int at = -1, idx = 0;
-  size_t best = 0;
-  for (JsonObjectConst ev : events) {
-    if (!strcmp(ev["type"] | "", "agent.message")) {
-      const size_t n = antMessageLen(ev);
-      if (at < 0 || n >= best) { at = idx; best = n; }
-    }
+  size_t best = 0, total = 0, begins = 0;
+  for (JsonObjectConst m : messages) {
+    const size_t n = antMessageLen(m);
+    if (at < 0 || n >= best) { at = idx; best = n; }
     ++idx;
   }
-  const size_t quarter = best / 4 > kAntNarrationMin ? best / 4 : kAntNarrationMin;
-  const size_t narration = quarter < kAntNarrationMax ? quarter : kAntNarrationMax;
+  const size_t narration = std::min(std::max(best / 4, kAntNarrationMin), kAntNarrationMax);
+  idx = 0;
+  for (JsonObjectConst m : messages) total += antRoom(m, idx++ < at, narration);
   wire::ReplyWriter w(out, cap);
   idx = 0;
-  for (JsonObjectConst ev : events) {
-    const bool before = idx++ < at;
-    if (strcmp(ev["type"] | "", "agent.message") != 0) continue;
-    if (before && antMessageLen(ev) < narration) continue;   // short working note
-    antAppendMessage(ev, w);
+  for (JsonObjectConst m : messages) {
+    const size_t n = antRoom(m, idx < at, narration);
+    const bool gives = kAntNewWait && idx < at && total > kReplyOverflowMax;
+    if (gives) total -= n;
+    if (idx++ == at) begins = w.whole + (w.used ? 2 : 0);
+    if (n && !gives) antAppendMessage(m, w);
   }
   if (!tailNote.empty()) w.appendTail(tailNote);   // the one channel for what it reports
+  return (uint32_t)begins;
 }
 
 // The sandbox path that begins at `at`, "" for the outputs folder alone. Printable ASCII only
@@ -569,10 +577,9 @@ static bool antCaptured(const ResultEnvelope& env, const std::string& path) {
   for (int i = 0; i < env.artifactCount; ++i) got = got || !strncmp(env.artifacts[i].label, name, n);
   return got;
 }
-static AntNamed antNamed(JsonArrayConst events, const ResultEnvelope& env) {
+static AntNamed antNamed(JsonArrayConst messages, const ResultEnvelope& env) {
   AntNamed out;
-  for (JsonObjectConst ev : events) {
-    if (strcmp(ev["type"] | "", "agent.message") != 0) continue;
+  for (JsonObjectConst ev : messages) {
     bool here = false;
     for (JsonObjectConst c : ev["content"].as<JsonArrayConst>()) {
       const char* const text = c["text"] | "";
@@ -726,7 +733,10 @@ static FabricErr antSessionUsage(const ProviderDeps& pd, const char* sid, Result
     if (code > 0) logCallFail("session usage", code, doc);
     return FabricErr::Network;
   }
-  nimbus::orch::meterSubSearchRuns("anthropic", env.webRuns);   // billed per search, beside the tokens
+  // Billed per search, beside the tokens. The session's own count when it is larger: a run that was not read whole.
+  const JsonVariantConst ran = doc["usage"]["server_tool_use"];
+  const uint32_t counted = (ran["web_search_requests"] | 0u) + (ran["web_fetch_requests"] | 0u);
+  nimbus::orch::meterSubSearchRuns("anthropic", std::max<uint32_t>(env.webRuns, kAntNewWait ? counted : 0));
   if (code != 200) {
     logCallFail("session usage", code, doc);
     env.promptTokens = nimbus::orch::kSessionInputEstimateTokens;
@@ -769,7 +779,7 @@ struct AntRun {
                       // to misses the library's own limit of 65,535 slots, and writes over itself (review H1)
   bool done = false, errored = false, terminated = false, ended = false;
   bool byError = false;   // it ended by errors, and `error`, the newest one's text, is why
-  bool noServer = false;  // a tool server of its did not answer (mcp_connection_failed_error, mcp_authentication_failed_error)
+  bool noServer = false;  // a tool server of its could not be used (mcp_connection_failed_error, mcp_authentication_failed_error)
   std::string error;
   bool whole = true;   // no page is left, and its messages fit a document
   nimbus::orch::ToolTally byName;
@@ -799,7 +809,11 @@ static void antTake(AntRun& r, JsonObjectConst ev, ResultEnvelope& env) {
   } else if (!strcmp(type, "session.error")) {
     r.error = ev["error"]["message"] | "agent error";
     if (antEnds(ev)) r.errored = r.byError = true;
-    r.noServer = r.noServer || !strncmp(ev["error"]["type"] | "", "mcp_", 4);
+    const char* const kind = ev["error"]["type"] | "";
+    if (kAntNewWait && !r.noServer && !strncmp(kind, "mcp_", 4)) {
+      r.noServer = true;
+      hlog::logf("anthropic: %s", logSafe(kind + (": " + r.error), 200).c_str());
+    }
     if (!kAntNewWait) strncpy(env.error, r.error.c_str(), sizeof(env.error) - 1);   // the last word wins there
   } else if (!strcmp(type, "session.status_terminated")) {
     r.terminated = true;
@@ -815,24 +829,43 @@ static void antSettle(AntRun& r, ResultEnvelope& env) {
     r.errored = r.byError = true;
     strncpy(env.error, "the agent was ended by its provider", sizeof(env.error) - 1);
   }
-  if (r.done && !r.errored && !r.error.empty() && !r.messages().size()) r.errored = r.byError = true;
+  if (r.done && !r.errored && !r.error.empty() && !r.messages().size() && !env.toolRuns) r.errored = r.byError = true;
   if (kAntNewWait && r.byError && !r.error.empty()) strncpy(env.error, r.error.c_str(), sizeof(env.error) - 1);
-  if (r.done && !r.errored && r.noServer) r.tail += "\n[note: a tool server did not answer during this run]";
+  if (r.done && !r.errored && r.noServer)
+    r.tail += "\n[note: a tool server could not be used during this run (no connection, or its login was refused)]";
+}
+
+// One question about a run's events, answered into `page`.
+static FabricErr antAsk(const ProviderDeps& pd, const std::string& path, const JsonDocument& filter, JsonDocument& page) {
+  return antPollErr(antRequest(pd, "GET", path, "", page, filter), page);
+}
+
+// Whether a kept message says what these blocks say.
+static bool antSame(JsonArrayConst kept, JsonArrayConst blocks) {
+  size_t i = 0;
+  for (JsonObjectConst c : blocks) {
+    if (strcmp(c["type"] | "", "text") != 0) continue;
+    if (strcmp(kept[i++]["text"] | "", c["text"] | "") != 0) return false;
+  }
+  return i == kept.size();
 }
 
 // The newest messages of a run whose middle is not read (review H5): the report is the last thing an agent writes. A document
-// that is full begins anew with them. One that is there already is not taken twice.
+// that is full, or gets full by them, begins anew with them. One that is there already is not taken twice.
 static FabricErr antNewestMessages(const ProviderDeps& pd, const std::string& events, const JsonDocument& filter,
                                    JsonDocument& page, AntRun& r, ResultEnvelope& env) {
-  const FabricErr err = antPollErr(antRequest(pd, "GET", events + "?order=desc&limit=10&types[]=agent.message", "", page, filter), page);
-  if (err != FabricErr::Ok) return err;
   if (r.doc.overflowed()) r.doc.clear();
+  const FabricErr err = antAsk(pd, events + "?order=desc&limit=10&types[]=agent.message", filter, page);
+  if (err != FabricErr::Ok) return err;
   const JsonArrayConst newest = page["data"].as<JsonArrayConst>();
-  for (size_t i = newest.size(); i-- > 0;) {
-    const char* text = newest[i]["content"][0]["text"] | "";
-    bool have = false;
-    for (JsonObjectConst m : r.messages()) have = have || !strcmp(m["content"][0]["text"] | "", text);
-    if (!have) antTake(r, newest[i].as<JsonObjectConst>(), env);
+  for (int round = 0; round < 2; ++round) {
+    for (size_t i = newest.size(); i-- > 0;) {
+      bool have = false;
+      for (JsonObjectConst m : r.messages()) have = have || antSame(m["content"], newest[i]["content"]);
+      if (!have) antTake(r, newest[i], env);
+    }
+    if (!r.doc.overflowed()) break;
+    r.doc.clear();
   }
   r.tail += "\n[note: this run was too long to read whole - some of its earlier messages are missing here]";
   return FabricErr::Ok;
@@ -844,39 +877,12 @@ static bool antListIsBehind(const char* sid, uint32_t nowMs) {
   return w.behind < kAntOutputPolls && ++w.behind;
 }
 
-// Only the event type, message text, idle stop_reason, tool name, error message and what follows it (plus a refused poll's error envelope).
-static void antEventFilter(JsonDocument& filter) {
-  JsonObject di = filter["data"].add<JsonObject>();
-  di["type"] = true;
-  JsonObject ci = di["content"].add<JsonObject>();
-  ci["type"] = true; ci["text"] = true;
-  di["stop_reason"]["type"] = true;
-  di["error"]["message"] = true;
-  di["error"]["type"] = true;
-  di["error"]["retry_status"]["type"] = true;
-  di["name"] = true;   // agent.*tool_use: which tool ran (provenance)
-  filter["next_page"] = true;
-  keepErrorEnvelope(filter);
-}
-
-// The newest event that ends the run, into `end`; none, and it goes on.
-static FabricErr antNewestEnd(const ProviderDeps& pd, const std::string& events, const JsonDocument& filter, JsonDocument& page,
-                              JsonDocument& end) {
-  const FabricErr err = antPollErr(antRequest(pd, "GET", events + "?order=desc&limit=10&types[]=session.status_idle&types[]=session.error"
-                                              "&types[]=session.status_terminated", "", page, filter), page);
-  if (err != FabricErr::Ok) return err;
-  for (JsonObjectConst ev : page["data"].as<JsonArrayConst>())
-    if (end.isNull() && antEnds(ev)) end.set(ev);
-  return err;
-}
-
 // The run's events, page after page in their order.
 static FabricErr antReadPages(const ProviderDeps& pd, const std::string& path, const JsonDocument& filter, JsonDocument& page,
                               AntRun& r, ResultEnvelope& env) {
   std::string next;
   for (int read = 0; read < kAntEventPages; ++read) {
-    const std::string at = read ? path + "&page=" + nimbus::orch::mcp::oauth::pctEncode(next) : path;
-    const FabricErr err = antPollErr(antRequest(pd, "GET", at, "", page, filter), page);
+    const FabricErr err = antAsk(pd, read ? path + "&page=" + nimbus::orch::mcp::oauth::pctEncode(next) : path, filter, page);
     if (err != FabricErr::Ok) return err;
     for (JsonObjectConst ev : page["data"].as<JsonArrayConst>()) antTake(r, ev, env);
     next = page["next_page"] | "";
@@ -891,19 +897,27 @@ static FabricErr antReadPages(const ProviderDeps& pd, const std::string& path, c
 // come in pages, 1,000 on one at most, oldest first, and are read as if they had come in one answer. A run that goes on leaves
 // `r` empty. The earlier engine reads the first page at every look, as released.
 static FabricErr antReadRun(const ProviderDeps& pd, const char* sid, uint32_t nowMs, AntRun& r, ResultEnvelope& env) {
-  JsonDocument filter, page = makeDoc(pd), end = makeDoc(pd);
-  antEventFilter(filter);
+  // Only the event type, message text, idle stop_reason, tool name, error message and what follows it (plus a refused poll's
+  // error envelope).
+  JsonDocument filter, page = makeDoc(pd), ends = makeDoc(pd);
+  deserializeJson(filter, R"({"data":[{"type":1,"content":[{"type":1,"text":1}],"stop_reason":{"type":1},"name":1,)"
+                          R"("error":{"type":1,"message":1,"retry_status":{"type":1}}}],"next_page":1})");
+  keepErrorEnvelope(filter);
   const std::string events = std::string("/v1/sessions/") + sid + "/events";
   const std::string path = events + "?types[]=agent.message&types[]=session.status_idle&types[]=session.error"
                            "&types[]=agent.tool_use&types[]=agent.mcp_tool_use&types[]=agent.custom_tool_use" +
                            (kAntNewWait ? "&types[]=session.status_terminated&limit=1000" : "");
   if (!kAntNewWait) return antReadPages(pd, path, filter, page, r, env);
-  FabricErr err = antNewestEnd(pd, events, filter, page, end);
+  FabricErr err = antAsk(pd, events + "?order=desc&limit=10&types[]=session.status_idle&types[]=session.error"
+                         "&types[]=session.status_terminated", filter, ends);
+  JsonObjectConst end;   // the newest one; none, and the run goes on
+  for (JsonObjectConst ev : ends["data"].as<JsonArrayConst>())
+    if (end.isNull() && antEnds(ev)) end = ev;
   if (err != FabricErr::Ok || end.isNull()) return err;
   err = antReadPages(pd, path, filter, page, r, env);
   if (err == FabricErr::Ok && !r.whole) err = antNewestMessages(pd, events, filter, page, r, env);
   if (err != FabricErr::Ok || r.ended) return err;
-  if (!r.whole || !antListIsBehind(sid, nowMs)) antTake(r, end.as<JsonObjectConst>(), env);
+  if (!r.whole || !antListIsBehind(sid, nowMs)) antTake(r, end, env);
   return err;
 }
 
@@ -931,7 +945,7 @@ FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env
     done = !antFilesMayStillCome(named.folder, env, listed, sid, now);
     if (done) antSayWhatIsMissing(named, env, listed, sid, run.tail);
   }
-  antArtifactText(run.messages(), env.reply, sizeof(env.reply), run.tail);
+  env.reportAt = antArtifactText(run.messages(), env.reply, sizeof(env.reply), run.tail);
 
   if (errored)    env.state = JobState::Error;
   else if (done)  { env.state = JobState::Done; if (!env.reply[0]) strncpy(env.reply, "(done)", sizeof(env.reply)-1); }

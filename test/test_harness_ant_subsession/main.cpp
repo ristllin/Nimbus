@@ -685,7 +685,7 @@ static void test_an_error_the_session_recovers_from_is_no_end() {
   // The recorded one (22 Dec 2026, evidence/session-error.txt): a tool server that cannot be reached, before the first model
   // request; then the answer, and end_turn. In v6.2.0 every run with such a server lost its answer.
   const std::string bad = error("retrying", "Failed to connect to MCP server 'none'"), text = "Failed to connect to MCP server 'none'";
-  const std::string without = "\n[note: a tool server did not answer during this run]";
+  const std::string without = "\n[note: a tool server could not be used during this run (no connection, or its login was refused)]";
   const std::string picture = "{\"type\":\"session.error\",\"error\":{\"type\":\"media_processing_failed_error\",\"message\":\"unreadable\",\"retry_status\":{\"type\":\"retrying\"}}}";
   const std::string report = PagedSession::message("The report."), search = PagedSession::tool("web_search");
   const std::string end = PagedSession::idle("end_turn"), gone = "{\"type\":\"session.status_terminated\"}";
@@ -698,6 +698,7 @@ static void test_an_error_the_session_recovers_from_is_no_end() {
       {"and ends well", {bad, search, report, end}, St::Done, "The report." + without},
       {"an error after the report", {report, bad, end}, St::Done, "The report." + without},
       {"another kind is not said", {picture, report, end}, St::Done, "The report."},
+      {"it worked and said nothing", {bad, search, end}, St::Done, without},
       {"it ended with nothing said", {bad, end}, St::Error, text},
       {"it used up its tries", {bad, search, PagedSession::idle("retries_exhausted")}, St::Error, text},
       {"the provider ended it", {search, bad, gone}, St::Error, text},
@@ -803,6 +804,57 @@ static void test_a_run_that_fills_ten_pages_is_read_whole() {
     TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)full.state);
     TEST_ASSERT_TRUE(std::string(full.reply) == report + kMiddleMissing);
   }
+}
+
+// The last reader's G2: the ten newest messages are taken whatever the document holds by then, and a message is "there already"
+// only when all of it is.
+static void test_the_newest_messages_always_come() {
+  const std::string report = "The report. " + std::string(3000, 'r');
+  for (const int read : {6530, 6545, 6550, 6554}) {   // messages in the ten pages that are read: just under and over what fits
+    PagedSession s;
+    s.perPage = 1000;
+    for (int i = 0; i < read; ++i) s.events.push_back(s.message("Now I run the tests again, number " + std::to_string(i) + "."));
+    while (s.events.size() < 10000) s.events.push_back(s.tool("web_search"));
+    for (int i = 0; i < 40; ++i) s.events.push_back(s.message("Late note " + std::to_string(i) + "."));
+    s.events.push_back(s.message(report));
+    s.events.push_back(s.idle("end_turn"));
+    const agent::ResultEnvelope env = lookAtPages(s);
+    TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
+    TEST_ASSERT_TRUE_MESSAGE(std::string(env.reply) == report + kMiddleMissing, std::to_string(read).c_str());
+  }
+  PagedSession s;
+  s.perPage = 1;
+  const auto two = [](const std::string& second) {
+    return "{\"type\":\"agent.message\",\"content\":[{\"type\":\"text\",\"text\":\"Here is the report:\"},{\"type\":\"text\",\"text\":\"" + second + "\"}]}";
+  };
+  s.events = {two(std::string(300, 'd'))};
+  while (s.events.size() < 12) s.events.push_back(s.tool("web_search"));
+  s.events.push_back(two(report));
+  s.events.push_back(s.idle("end_turn"));
+  TEST_ASSERT_TRUE(std::string(lookAtPages(s).reply).find(report) != std::string::npos);
+}
+
+// The last reader's G1: a reply and its file hold 256 KB. When the messages are more, the earliest notes give way, never the
+// report; the order stays.
+static void test_the_report_is_kept_when_the_notes_are_more_than_the_file() {
+  PagedSession s;
+  s.perPage = 1000;
+  for (int i = 0; i < 400; ++i) {
+    s.events.push_back(s.message(std::to_string(1000 + i) + " " + std::string(695, 'n')));
+    s.events.push_back(s.tool("web_search"));
+  }
+  const std::string report = "The report. " + std::string(2988, 'r');
+  s.events.push_back(s.message(report));
+  s.events.push_back(s.idle("end_turn"));
+  const agent::ResultEnvelope env = lookAtPages(s);
+  TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
+  size_t dropped = 1;
+  const std::string whole = providers::takeReplyOverflow(&dropped);
+  TEST_ASSERT_EQUAL(0, (int)dropped);
+  TEST_ASSERT_TRUE(whole.size() > 250000 && whole.compare(whole.size() - report.size(), report.size(), report) == 0);
+  TEST_ASSERT_TRUE(whole.find("1000 n") == std::string::npos && whole.find("1399 n") != std::string::npos);
+  TEST_ASSERT_TRUE(whole.find("1398 n") < whole.find("1399 n"));
+  TEST_ASSERT_TRUE(whole.compare(env.reportAt, report.size(), report) == 0);   // where the report begins
 }
 
 // Review H2: what is read of a run lives where the binding says, the device's PSRAM, and nothing of it stays behind.
@@ -1444,6 +1496,8 @@ int main(int, char**) {
   RUN_TEST(test_a_run_of_three_pages_is_seen_to_end_and_read_whole);
   RUN_TEST(test_a_run_of_too_many_pages_keeps_its_report);
   RUN_TEST(test_a_run_that_fills_ten_pages_is_read_whole);
+  RUN_TEST(test_the_newest_messages_always_come);
+  RUN_TEST(test_the_report_is_kept_when_the_notes_are_more_than_the_file);
   RUN_TEST(test_a_run_is_read_into_the_bindings_memory);
   RUN_TEST(test_a_list_that_is_behind_its_end_is_asked_again);
   RUN_TEST(test_a_terminated_session_is_an_end);

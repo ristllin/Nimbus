@@ -495,6 +495,7 @@ class JobEngine {
   void addFreshResult(const char* tag, const char* model, const std::string& text,
                       const std::string& ns = std::string(), bool failed = false,
                       bool unverified = false);
+  void showReport(std::string& text, size_t front, size_t at, const std::string& overflow);
   const std::string& freshChatId() const { return freshChatId_; }
 
   void noteSpawned() { nextDispatch_.start(d_.platform.nowMs(), 0); }  // dispatch-now nudge

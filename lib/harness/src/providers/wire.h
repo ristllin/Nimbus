@@ -977,6 +977,7 @@ struct ReplyWriter {
   size_t cap;        // sizeof the buffer, NUL included
   size_t used = 0;
   size_t textEnd = 0;   // where the reply text ends (a marker or a tail may follow)
+  size_t whole = 0;     // bytes of reply so far, what the buffer did not take included
   bool cut = false;
   ReplyWriter(char* o, size_t c) : out(o), cap(c) {
     if (cap) out[0] = 0;
@@ -992,6 +993,7 @@ struct ReplyWriter {
       s = fixed.data();
       n = fixed.size();
     }
+    whole += n;
     if (cut) {
       replyOverflowAppend(s, n);
       return false;

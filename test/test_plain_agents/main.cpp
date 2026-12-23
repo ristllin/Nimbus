@@ -29,6 +29,7 @@
 #include "../support/scripted_provider/scripted_provider.h"
 #include "nimbus/harness/jobs.h"
 #include "nimbus/harness/plain/agents.h"
+#include "nimbus/harness/reply_overflow.h"
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/net/tg_poll_sched.h"   // messageWaits (E2-LAT3)
@@ -594,6 +595,83 @@ static void test_a_record_stored_as_cancelled_is_finished_after_the_update() {
   TEST_ASSERT_EQUAL(0, dev.jobs->activeCount());
   TEST_ASSERT_EQUAL(0, dev.journal.count());
   TEST_ASSERT_EQUAL(asked, kept.adapter.pollCount);   // nobody needs to be asked
+}
+
+// The last reader's G1 and G3 (lane E2-EVP1): a report turn reads 3,500 B of a result. With some longer working notes before the
+// report that was the notes, and what stands at the end, a tool server that could not be used among it, was cut away. Of a result
+// that is cut it reads the report from its first word, the closing lines, and that the earlier notes are in the saved file.
+enum class Seen { Turn, Routine, Raw };
+static std::string resultSeen(Kept& kept, Seen way) {
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.inFire = way == Seen::Routine;
+  if (dev.inFire) dev.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, false, true, dev.jobs->beginRun()});
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"a","task":"look"})").success);
+  dev.inFire = false;
+  dev.model.push(sp::say("Here it is."));
+  dev.busyReports = way == Seen::Raw;   // no turn is possible: the results go out as they are
+  dev.pumps(dev.busyReports ? 12 : 4);
+  return dev.busyReports ? dev.delivered.at(0) : dev.model.last().body;
+}
+static const std::string kServerNote = "\n[note: a tool server could not be used during this run (no connection, or its login was refused)]";
+static const std::string kBriefReport = "THE REPORT " + std::string(1489, 'r'), kFullReport = "THE REPORT " + std::string(3589, 'r') + " its end";
+
+static void test_a_cut_result_shows_the_report_and_its_closing_notes() {
+  std::string notes;
+  for (int i = 0; i < 10; ++i) notes += "Working note " + std::to_string(i) + " " + std::string(385, 'n') + "\n\n";
+  std::string many = notes;
+  while (many.size() < 24000) many += notes;
+  struct Case { const char* what; std::string before, report, closing; bool notesOut, whole; };
+  const Case cases[] = {{"ten notes before it", notes, kBriefReport, "", true, true},
+                        {"a long one with a note after it", "", kFullReport, kServerNote, false, false},
+                        {"both", notes, kFullReport, kServerNote, true, false},
+                        {"it begins behind the 16 KB of the reply", many, kBriefReport, kServerNote, true, true},
+                        {"it fits", "Working note 0.\n\n", kBriefReport, kServerNote, false, true}};
+  for (const Case& c : cases)
+    for (const Seen way : {Seen::Turn, Seen::Routine, Seen::Raw}) {
+      Kept kept;
+      const std::string whole = c.before + c.report;
+      const bool spills = whole.size() > 16000;
+      kept.adapter.pollScript = {agent::JobState::Running, agent::JobState::Done};
+      kept.adapter.doneReply = (spills ? whole.substr(0, 16000) + "\n[cut at 16 KB]" : whole) + c.closing;
+      kept.adapter.reportAt = (uint32_t)c.before.size();
+      kept.adapter.connectorAsked = "crm_x";   // it never ran: the device's own mark stands before the reply
+      kept.adapter.onPoll = [&] {
+        agent::providers::replyOverflowReset();
+        if (spills) agent::providers::replyOverflowStart(whole.data(), whole.size());
+      };
+      const std::string got = resultSeen(kept, way);
+      const std::string what = std::string(c.what) + ", way " + std::to_string((int)way) + ": " + got.substr(0, 300);
+      TEST_ASSERT_TRUE_MESSAGE(has(got, "was NOT called"), what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(has(got, c.report.substr(0, 1500)), what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(has(got, c.closing.substr(c.closing.empty() ? 0 : 1)), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(c.notesOut, has(got, "[the agent's earlier notes are left out here; the saved file has them]"), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(!c.notesOut && !c.before.empty(), has(got, "Working note 0"), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(c.whole, has(got, c.report), what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(std::any_of(kept.saved.begin(), kept.saved.end(),   // the file has all of it, as it was written
+                                           [&](const auto& f) { return f.second.find(whole) != std::string::npos; }), c.what);
+    }
+}
+
+// The same when the result is read again from its file after a restart.
+static void test_a_cut_result_keeps_its_closing_notes_over_a_restart() {
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Done};
+  kept.adapter.doneReply = kFullReport + kServerNote;
+  {
+    Device before(kept);
+    TEST_ASSERT_TRUE(before.boot().ok());
+    TEST_ASSERT_TRUE(before.call("agent_start", R"({"name":"a","task":"look"})").success);
+    before.busyReports = true;
+    before.pumps(2);
+  }
+  Device after(kept);
+  TEST_ASSERT_TRUE(after.boot().ok());
+  after.model.push(sp::say("Here it is."));
+  after.pumps(4);
+  const std::string got = after.model.last().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(got, kFullReport.substr(0, 1500)), got.substr(0, 300).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(got, kServerNote.substr(1)), got.substr(0, 300).c_str());
 }
 
 // Review S2 of v6.2.0: the device asks the rule its photo copies ask. A message sent on Telegram during the turn is known to
@@ -1596,6 +1674,8 @@ int main(int, char**) {
   RUN_TEST(test_a_run_cancelled_elsewhere_holds_nobody_up);
   RUN_TEST(test_a_record_stored_as_cancelled_is_finished_after_the_update);
   RUN_TEST(test_an_outage_in_which_nobody_asked_gives_no_agent_up);
+  RUN_TEST(test_a_cut_result_shows_the_report_and_its_closing_notes);
+  RUN_TEST(test_a_cut_result_keeps_its_closing_notes_over_a_restart);
   RUN_TEST(test_a_report_waits_for_a_message_nobody_has_seen);
   RUN_TEST(test_list_and_stop);
   RUN_TEST(test_a_member_stops_only_their_own_job);

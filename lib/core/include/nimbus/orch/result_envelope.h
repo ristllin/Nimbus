@@ -61,6 +61,7 @@ struct ResultEnvelope {
                               // it in full). ⚠ The envelope slot must live in
                               // PSRAM, never a static/internal buffer - the
                               // JobEngine allocates its slot via WorkingAllocator.
+  uint32_t reportAt    = 0;   // where the report begins in the whole reply, behind the agent's earlier notes (Anthropic)
   char     error[128]  = {};  // set when state==Error
   // Sub-session token usage, filled ONLY from a real provider `usage` object at the
   // terminal poll (the OpenAI Responses poll; the Anthropic session read once the

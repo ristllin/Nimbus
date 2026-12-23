@@ -272,6 +272,27 @@ static void test_anthropic_finished_session_reads_its_usage() {
   }
 }
 
+// The last reader's G4: a run that was not read whole has more searches than were read. The session's own count is taken when it
+// is the larger one, never instead.
+static void test_a_sessions_own_search_count_counts_when_it_is_larger() {
+  for (const int own : {0, 1, 2, 7}) {
+    setUp();
+    FakeProviderDeps d;
+    d.http.look("{\"data\":[{\"type\":\"agent.tool_use\",\"name\":\"web_search\"},{\"type\":\"agent.tool_use\",\"name\":\"web_fetch\"},"
+                "{\"type\":\"agent.message\",\"content\":[{\"type\":\"text\",\"text\":\"ok\"}]},"
+                "{\"type\":\"session.status_idle\",\"stop_reason\":{\"type\":\"end_turn\"}}]}");
+    d.http.script.push_back({"", "/v1/files?scope_id=", 200, "{\"data\":[]}"});
+    d.http.script.push_back({"", "/v1/sessions/", 200, "{\"usage\":{\"server_tool_use\":{\"web_search_requests\":" + std::to_string(own) +
+                             ",\"web_fetch_requests\":1}}}"});
+    auto pd = d.contract();
+    agent::ResultEnvelope env{};
+    TEST_ASSERT_EQUAL((int)agent::FabricErr::Ok, (int)providers::antPoll(pd, "anthropic:sess_1", env));
+    TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
+    TEST_ASSERT_EQUAL((int)(std::max(2, own + 1) * kProviderSearchRunMicro), (int)total(SpendSeam::Sub));
+    TEST_ASSERT_EQUAL(2, env.webRuns);   // what its record shows
+  }
+}
+
 // An OpenAI sub's terminal poll: its web searches and a code-interpreter container count
 // beside the tokens (which the job engine files from the envelope); a running poll
 // meters nothing.
@@ -373,6 +394,7 @@ int main(int, char**) {
   RUN_TEST(test_every_default_seam_model_has_its_own_price_row);
   RUN_TEST(test_anthropic_session_usage_shape);
   RUN_TEST(test_anthropic_finished_session_reads_its_usage);
+  RUN_TEST(test_a_sessions_own_search_count_counts_when_it_is_larger);
   RUN_TEST(test_openai_sub_meters_searches_and_its_container);
   RUN_TEST(test_mistral_sub_meters_its_usage_and_search_runs);
   RUN_TEST(test_compat_and_custom_subs_meter_their_usage_or_an_estimate);
