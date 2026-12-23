@@ -318,12 +318,15 @@ static void test_e2c9_more_keeps_the_base_words_in_every_connector_state() {
     owner->facts.connectorsToAdd.clear();
     TEST_ASSERT_EQUAL_STRING((desc + k.second).c_str(), moreOf(compose(owner->facts)).c_str());
   }
-  // His routine turn: the list, no state line, in every key state.
-  owner->turn.trigger = plain::Trigger::Routine;
-  for (const auto& k : states) {
-    owner->facts.connectors.state = k.first;
-    owner->facts.connectorsToAdd = {"github"};
-    TEST_ASSERT_EQUAL_STRING((desc + list).c_str(), moreOf(compose(owner->facts)).c_str());
+  // A turn in his chat that he did not write: the same bytes in every key state (lane E2-CCH2: they stand ahead of the
+  // conversation in the provider's cache).
+  for (const plain::Trigger other : {plain::Trigger::Routine, plain::Trigger::AgentResult}) {
+    owner->turn.trigger = other;
+    for (const auto& k : states) {
+      owner->facts.connectors.state = k.first;
+      owner->facts.connectorsToAdd = {"github"};
+      TEST_ASSERT_EQUAL_STRING((desc + list + k.second).c_str(), moreOf(compose(owner->facts)).c_str());
+    }
   }
   for (Who w : {Who::Member, Who::Guest})   // neither list nor line, in either key state
     for (plain::FoundState st : {plain::FoundState::NoKey, plain::FoundState::Finished}) {

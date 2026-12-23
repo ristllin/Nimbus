@@ -359,7 +359,7 @@ std::string groupsIndex(const ToolRegistry& reg, const Principal& who, const cha
     const bool listed = std::strcmp(g.name, ToolClass::kConnectorsGroup) == 0;
     std::string line;
     for (const ToolRegistry::Spec& s : specs) {
-      if (groupOf(reg, s.name) != std::string(g.name) || !reachable(reg, s.name, who)) continue;
+      if (groupOf(reg, s.name) != std::string(g.name) || !reg.offeredTo(s.name, who)) continue;   // the index stands in the prefix
       if (!listed) {
         const char* w = words ? words(g.name) : nullptr;
         line = std::string(g.name) + ": " + (w && *w ? w : g.about);

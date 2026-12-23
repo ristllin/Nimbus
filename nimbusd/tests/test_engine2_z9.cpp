@@ -438,17 +438,32 @@ nimbus::orch::schedule::ChatFire wakeUp(const std::string& text, uint8_t hops) {
   return f;
 }
 
+// A request's bytes ahead of its messages: model, effort, system text, tools (max_tokens moves with the room left).
+std::string aheadOfMessages(const std::string& body) {
+  const size_t at = body.find("\"max_tokens\":"), msgs = body.find("\"messages\":[");
+  if (at == std::string::npos || msgs == std::string::npos) return "no request: " + body.substr(0, 200);
+  return body.substr(0, at) + body.substr(body.find(',', at), msgs - body.find(',', at));
+}
+
 void caseWakeupInChat(ndtest::Ctx& c) {
   std::printf("  (k) E2-Z5 G07: a wake-up's turn in its chat\n");
   const std::string dir = ndtest::scratchDir("e2z9wake");
   Host h(dir);
   c.eq(h.start(h.options()), "", "the host starts");
+  // Lane E2-CCH2: tools, system text and effort are those of the owner's own message, byte for byte.
+  h.model.push(sp::say("Hello."));
+  (void)h.host->say("owner", "hello", "web");
+  const std::string his = aheadOfMessages(h.model.requests()[0].body);
+  h.model.push(sp::say("The report is in."));
+  c.ok(h.host->reportTurn("owner", "[agent report] plan id=t1").ok(), "a report's turn runs");
+  c.eq(aheadOfMessages(h.model.requests()[1].body), his, "a report's turn sends what his message sent ahead of the conversation");
   h.model.push(sp::call("write_file", R"({"path":"notes/w.md","content":"x"})"));
   h.model.push(sp::say("Checked the plan."));
   const nimbus::orch::FireOutcome out = h.host->chatFireTurn(*h.host->binding(), "owner", wakeUp("Wake-up: check the plan.", 1), false);
   c.ok(out.ok && out.answered, "the wake-up is answered in its chat");
-  c.ok(has(h.model.requests()[0].body, "Wake-up: check the plan."), "...as a turn of the chat's own binding");
-  c.ok(has(h.model.requests()[0].body, "\"effort\":\"low\""), "...thinking low");
+  c.ok(has(h.model.requests()[2].body, "Wake-up: check the plan."), "...as a turn of the chat's own binding");
+  c.eq(aheadOfMessages(h.model.requests()[2].body), his, "...with what his message sent ahead of the conversation");
+  c.ok(has(his, "\"effort\":\"medium\"") && has(his, "\"name\":\"write_file\""), "...the chat's effort and tools");
   c.ok(has(h.model.last().body, "a wakeup"), "the wake-up's policy row refuses its write");
   std::string back;
   c.ok(!h.files.fetch("notes", "w.md", back), "...and nothing was written");

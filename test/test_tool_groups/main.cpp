@@ -363,6 +363,53 @@ static void test_scoping_holds_through_more_for_every_tool() {
                    .c_str());
 }
 
+// Lane E2-CCH2: what a request offers follows the caller alone (it stands ahead of the conversation in the provider's cache);
+// what a call may do follows the turn, before and after. For every registered tool and caller: offered is what an attended
+// turn of that caller may call with no arguments, in an attended and in an unattended turn, and an unattended owner's call
+// of a tool the rules close to it runs nothing, directly and through more, offered or not.
+static void test_the_offer_follows_the_caller_and_the_call_follows_the_turn() {
+  int closed = 0;
+  for (int adminOnly = 0; adminOnly < 2; adminOnly++) {
+    Rig rig;
+    if (adminOnly)
+      for (const std::string& n : rig.names) rig.reg.setAdminOnly(n);
+    for (int c = 0; c < kClasses; c++) {
+      const ClassCaller cc = classCaller(c);
+      for (const std::string& n : rig.names) {
+        rig.as(cc);
+        rig.unattended = false;
+        const bool may = rig.reg.accessFor(n, JsonObjectConst(), cc.who).kind == ToolRegistry::Verdict::Allow &&
+                         (!adminOnly || cc.who.perms().manageTenants);
+        TEST_ASSERT_EQUAL_MESSAGE(may, rig.reg.offeredTo(n, cc.who), (n + " for " + kClassNames[c]).c_str());
+        rig.unattended = true;
+        TEST_ASSERT_EQUAL_MESSAGE(may, rig.reg.offeredTo(n, cc.who), (n + " unattended, for " + kClassNames[c]).c_str());
+        if (rig.reg.accessFor(n, JsonObjectConst(), cc.who).kind == ToolRegistry::Verdict::Allow) continue;
+        rig.ran.clear();
+        TEST_ASSERT_FALSE(rig.reg.dispatch(n, JsonObjectConst(), cc.who).success);
+        TEST_ASSERT_FALSE(callMore(rig.reg, moreJson(n, "{}"), cc.who).success);
+        TEST_ASSERT_EQUAL_MESSAGE(0, rig.total(), n.c_str());
+        closed += may;
+      }
+    }
+  }
+  TEST_ASSERT_TRUE_MESSAGE(closed > 0, "no tool was offered and closed: the test looked at nothing");
+}
+// The index of groups stands in the same place: the same words in both kinds of turn; what more lists is the turn's.
+static void test_the_groups_index_is_the_callers_in_every_turn() {
+  Rig rig;
+  const ClassCaller owner = classCaller(OwnerTurn);
+  rig.as(owner);
+  const std::string attended = groupsIndex(rig.reg, owner.who, nullptr, kToolsIndexMax);
+  const std::string people = callMore(rig.reg, R"({"group":"people"})", owner.who).output;
+  rig.unattended = true;
+  TEST_ASSERT_EQUAL_STRING(attended.c_str(), groupsIndex(rig.reg, owner.who, nullptr, kToolsIndexMax).c_str());
+  TEST_ASSERT_TRUE(attended.find("people: ") != std::string::npos);
+  TEST_ASSERT_TRUE(listedIn(people, "tenant_list"));
+  TEST_ASSERT_FALSE(listedIn(callMore(rig.reg, R"({"group":"people"})", owner.who).output, "tenant_list"));
+  // Off in the table, or its gate closed: off for everybody, in every turn.
+  rig.reg.setPolicy("tenant.list", ToolRegistry::Verdict::deny("off"));
+  TEST_ASSERT_FALSE(rig.reg.offeredTo("tenant.list", owner.who));
+}
 // Counter-test: the checker catches a dispatcher that runs the tool as someone else, or
 // that skips the admin-only mark.
 static void test_scoping_checker_catches_a_leaky_dispatcher() {
@@ -808,6 +855,8 @@ int main(int, char**) {
   RUN_TEST(test_undeclared_tool_is_outside_with_effects);
   RUN_TEST(test_scoping_holds_through_more_for_every_tool);
   RUN_TEST(test_scoping_checker_catches_a_leaky_dispatcher);
+  RUN_TEST(test_the_offer_follows_the_caller_and_the_call_follows_the_turn);
+  RUN_TEST(test_the_groups_index_is_the_callers_in_every_turn);
   RUN_TEST(test_listing_matches_what_more_runs);
   RUN_TEST(test_more_is_a_router_with_the_inner_rule);
   RUN_TEST(test_more_call_uses_the_registry_checks);

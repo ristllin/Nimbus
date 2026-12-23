@@ -113,7 +113,7 @@ struct ChatBindingDeps {
   // E2-Z6 G05: the owner's stored directive (device store::sysPrompt, hosted settings directive), read each
   // turn; "" renders the shipped default (effectiveDirective). Null: no directive (a host not wired yet).
   std::function<std::string()> directive;
-  // E2-Z6 G04: the owner's open questions (OpenQuestions::renderBlock under its lock), read on his turns only,
+  // E2-Z6 G04: the owner's open questions (OpenQuestions::renderBlock under its lock), read in his chats only,
   // and the raise-once check after each completed owner turn (orch::observeOpenQ over his message and the
   // reply as it left). Null: none.
   std::function<std::string()> openQuestions;
@@ -846,9 +846,10 @@ class ChatBinding {
     breaker_.spent(person, out.end.microUsd, d_.platform->nowMs());
     if (reporter_) reporter_->close(d_.platform->nowMs(), out.delivered);   // "Done." only with a reply (E2-COPYA)
     if (d_.usage) d_.usage(out);
-    // G04: engine 1's raise-once check on the owner's own completed turn, over the reply as it left.
-    if (d_.observeOpenQ && who_.owner && personTrigger(msg.trigger) && out.delivered)
-      d_.observeOpenQ(msg.text, shown_.empty() ? out.text : shown_);
+    // G04: engine 1's raise-once check over the reply as it left. Lane E2-CCH2: every turn of the chat shows the open
+    // questions, so every one may ask one; only a person's words can drop or reopen one.
+    if (d_.observeOpenQ && who_.owner && out.delivered)
+      d_.observeOpenQ(personTrigger(msg.trigger) ? msg.text : std::string(), shown_.empty() ? out.text : shown_);
   }
 
   // A compaction of this chat now (/compact): the driver's manual run, stepped here until it has
@@ -1561,16 +1562,20 @@ class ChatBinding {
     return e;
   }
 
-  // Lane E2-C2: the connector line's facts, on the owner's own turns only.
-  void connectorFacts(const TurnCtx& t, RequestFacts& f) const {
-    if (d_.connectorFacts && who_.owner && personTrigger(t.trigger)) f.connectors = d_.connectorFacts();
+  // The facts that ride in the owner's chat only: the connector line's (lane E2-C2) and his open questions (G04). Lane
+  // E2-CCH2: in every turn of the chat, whoever caused it, for they stand ahead of the conversation in the provider's cache.
+  void ownerFacts(RequestFacts& f) const {
+    if (!who_.owner) return;
+    if (d_.connectorFacts) f.connectors = d_.connectorFacts();
+    if (d_.openQuestions) f.openQuestions = d_.openQuestions();
   }
   // E2-PHO1: the host's photo caps with the owner's inline photo budget (earlier photos, kPhotoPlaceBytes each).
   ViewCapacity viewCapNow() const {
     if (!d_.viewCapacity.earlierCount || !d_.e2Settings) return d_.viewCapacity;
     return withPhotoBudget(d_.viewCapacity, d_.e2Settings().photosInView);   // plain/photo_caps.h
   }
-  Status setup(const TurnCtx& t, TurnSetup& out) {
+  // A turn of the chat; `fire`: a routine's or a wake-up's own run, which shares nothing with the chat's requests.
+  Status setup(const TurnCtx& t, TurnSetup& out, bool fire = false) {
     out.facts.reg = d_.registry;
     out.facts.admin = who_.owner;
     out.facts.timeZone = cfg_.timeZone;
@@ -1579,9 +1584,8 @@ class ChatBinding {
     if (d_.voiceReplies) out.facts.voice = d_.voiceReplies() ? RequestFacts::Voice::On : RequestFacts::Voice::Off;   // G52
     if (d_.toolServersWaiting) out.facts.toolServersWaiting = d_.toolServersWaiting();
     if (d_.connectorsToAdd && who_.owner) out.facts.connectorsToAdd = d_.connectorsToAdd();   // E2-Z32
-    connectorFacts(t, out.facts);   // E2-C2
+    if (!fire) ownerFacts(out.facts);
     skillFacts(t, out.facts);
-    if (d_.openQuestions && who_.owner && personTrigger(t.trigger)) out.facts.openQuestions = d_.openQuestions();
     out.photo = d_.photo;
     out.photoSize = d_.photoSize;
     out.viewCap = viewCapNow();   // E2-Z35: the host's
@@ -1589,8 +1593,9 @@ class ChatBinding {
     out.photoInline = d_.photoInline;   // E2-PARK1
     out.dayStartMin = cfg_.dayStartMin;
     out.head = endpoint();
-    // E2-FIX14: as nimbusd sends for the same model; E2-Z6 G31: a routine or wake-up fire thinks low, as on engine 1.
-    background_ = t.trigger == Trigger::Routine;   // E2-Z17 G31: a head the turn moves to thinks the same way
+    // E2-FIX14: as nimbusd sends for the same model; E2-Z6 G31: a fire of its own thinks low, as on engine 1. Lane
+    // E2-CCH2: a wake-up or a reminder in the chat thinks as the chat does (another effort loses the provider's cache).
+    background_ = fire;   // E2-Z17 G31: a head the turn moves to thinks the same way
     out.head.effort = headEffortFor(cfg_.provider, t.model, providers::RoundKind::ToolRound, background_);
     out.head.connectors = d_.connectors;   // lane E2-P-CONN2: the turn's requests only, never the summarizer's
     out.head.bearer = d_.bearer;
@@ -1609,7 +1614,7 @@ class ChatBinding {
   // marks 5 minutes whatever the owner chose for his chat, and it never passes turn(), so the price the last
   // person turn read may be stale (lane E2-PRC1, re-check of 3ded71bf4). No price for its head: the chat's.
   Status fireSetup(const TurnCtx& t, TurnSetup& out) {
-    const Status st = setup(t, out);
+    const Status st = setup(t, out, /*fire=*/true);
     if (!st.ok()) return st;
     out.longCache = false;
     HeadRates r;
@@ -1997,7 +2002,7 @@ class ChatBinding {
   bool ridingKnown_ = false;
   std::unique_ptr<PlainEngine> engine_;
   std::string lastGood_;   // G30: the last router selector that answered this chat
-  bool background_ = false;   // E2-Z17 G31: the running turn is a routine or a wake-up (its effort is low)
+  bool background_ = false;   // E2-Z17 G31: the running turn is a fire of its own (its effort is low)
   nimbus::orch::truth::State truthState_;   // the truth check's state when the host keeps none (G35)
   TurnInput in_;             // the turn in flight's, kept until the next one (freshOutcome)
   TurnOutcome out_;

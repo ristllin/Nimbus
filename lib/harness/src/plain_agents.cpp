@@ -332,11 +332,10 @@ void beginPersonRun(JobEngine& jobs, const std::string& chatId) {
   jobs.setSpawnOrigin(JobEngine::SpawnOrigin{false, false, false, jobs.beginRun(chatId)});
 }
 
-orch::UnattendedFacts reportTurnFacts(const std::vector<std::string>* artifacts) {
+orch::UnattendedFacts reportTurnFacts() {
   orch::UnattendedFacts f;
   f.cls = orch::TurnClass::SubagentReport;
   f.outside = true;
-  f.artifacts = artifacts;
   return f;
 }
 

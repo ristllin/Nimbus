@@ -5390,9 +5390,17 @@ static void test_z6_g04_open_questions_ride_the_owners_turn_and_openq_edit_runs_
     TEST_ASSERT_EQUAL(owner, has(b, "(q1) photograph the pot label"));
     TEST_ASSERT_EQUAL(owner, has(b, "openq_edit"));
     TEST_ASSERT_EQUAL(2, (int)q.count());   // the member's call added nothing
+    // Lane E2-CCH2: a report's turn in the same chat shows what his messages show, and what it asks counts as asked.
+    plain::ChatMessage m;
+    m.trigger = plain::Trigger::AgentResult;
+    m.text = "[agent report] tyres id=t1";
+    dev.model.push(sp::say("Did you photograph the pot label?"));
+    TEST_ASSERT_TRUE(dev.binding->turn(m, dev.out).ok());
+    TEST_ASSERT_EQUAL(owner, has(dev.model.last().body, "(q1) photograph the pot label"));
   }
-  TEST_ASSERT_EQUAL(1, (int)seen.size());
+  TEST_ASSERT_EQUAL(2, (int)seen.size());
   TEST_ASSERT_EQUAL_STRING("remind me to check the bike tyre some time|Noted the tyre.", seen[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("|Did you photograph the pot label?", seen[1].c_str());   // the note is not the owner's words
 }
 
 // G12: engine 2's own stored settings reach the attended turn (its round ceiling) and /budget (the recent part
@@ -5498,8 +5506,9 @@ static void test_e2z23_g35_a_failed_write_stands_until_the_same_target_lands() {
   TEST_ASSERT_FALSE_MESSAGE(has(all, "the memory change") || has(all, "the setting"), all.c_str());
 }
 
-// G31: a routine or wake-up fire on a Claude head sends effort "low", as engine 1 pins background turns; the
-// owner's chat turn still sends "medium". An OpenAI reasoning head gets "low" in the background only.
+// G31: a routine's or a wake-up's own run on a Claude head sends effort "low", as engine 1 pins background turns; a turn
+// of the owner's chat sends "medium", and so does a wake-up or a report in it (lane E2-CCH2: another effort loses the
+// provider's cache of the conversation). An OpenAI reasoning head gets "low" in the background only.
 static void test_z6_g31_a_routine_fire_thinks_low_and_a_chat_turn_medium() {
   Device dev;
   TEST_ASSERT_TRUE(dev.boot().ok());
@@ -5522,6 +5531,14 @@ static void test_z6_g31_a_routine_fire_thinks_low_and_a_chat_turn_medium() {
   dev.model.push(sp::say("Hi."));
   TEST_ASSERT_TRUE(dev.say("hello").ok());
   TEST_ASSERT_TRUE(has(dev.model.last().body, "\"effort\":\"medium\""));
+  for (const plain::Trigger in : {plain::Trigger::Routine, plain::Trigger::AgentResult}) {
+    plain::ChatMessage m;
+    m.trigger = in;
+    m.text = "[device] in the chat";
+    dev.model.push(sp::say("Seen."));
+    TEST_ASSERT_TRUE(dev.binding->turn(m, dev.out).ok());
+    TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "\"effort\":\"medium\""), plain::triggerSlug(in));
+  }
   namespace pr = agent::providers;
   TEST_ASSERT_EQUAL_STRING("low", plain::headEffortFor("openai", "gpt-6-luna", pr::RoundKind::ToolRound, true).c_str());
   TEST_ASSERT_EQUAL_STRING("", plain::headEffortFor("openai", "gpt-6-luna").c_str());
@@ -5888,9 +5905,8 @@ static void test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_the
 static void test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash() { z59SpanAndStart(true, false); }
 static void test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids() { z59SpanAndStart(false, true); }
 
-// E2-Z17 (G31): a wake-up's turn whose head fails over to another provider asks the head it moves to to think low
-// too, as the background turn does (engine 1's BackgroundTurnScope covers the whole fire); a person's turn that
-// fails over the same way does not.
+// E2-Z17 (G31), lane E2-CCH2: a wake-up's turn in the chat whose head fails over to another provider thinks there as a
+// person's turn that fails over the same way.
 static std::string failoverBody(bool routine) {
   Device dev;
   dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
@@ -5906,14 +5922,14 @@ static std::string failoverBody(bool routine) {
   return dev.model.last().body;
 }
 
-static void test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low() {
+static void test_e2z17_g31_a_wakeup_that_fails_over_thinks_as_the_chat() {
   const std::string bg = failoverBody(true), person = failoverBody(false);
-  TEST_ASSERT_TRUE_MESSAGE(has(bg, "\"effort\":\"low\""), bg.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(bg, "\"effort\":\"low\""), bg.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(person, "\"effort\":\"low\""), person.c_str());
 }
 
-// E2-Z21 (G31): the router ladder's path (routerTargets): a wake-up's turn whose router pick is refused moves to
-// the router's default and still asks it to think low; a person's turn on the same ladder does not.
+// E2-Z21 (G31), lane E2-CCH2: the router ladder's path (routerTargets): a wake-up's turn in the chat whose router pick is
+// refused moves to the router's default and thinks there as a person's turn on the same ladder.
 static std::string routerFallbackBody(bool routine) {
   Device dev;
   dev.provider = "cumulo";
@@ -5936,9 +5952,9 @@ static std::string routerFallbackBody(bool routine) {
   return last;
 }
 
-static void test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low() {
+static void test_e2z21_g31_a_wakeup_on_the_router_ladder_thinks_as_the_chat() {
   const std::string bg = routerFallbackBody(true), person = routerFallbackBody(false);
-  TEST_ASSERT_TRUE_MESSAGE(has(bg, "\"effort\":\"low\""), bg.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(bg, "\"effort\":\"low\""), bg.c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(person, "\"effort\":\"low\""), person.c_str());
 }
 
@@ -6974,7 +6990,7 @@ static void runCardAndRestartTests() {
   RUN_TEST(test_e2z63_r2_refused_writes_with_the_card_mounted_name_the_check);
   RUN_TEST(test_e2z63_r2_items_given_up_get_their_own_true_line);
   RUN_TEST(test_sml2_a_storage_loss_is_told_after_a_silent_fail_over);
-  RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_still_thinks_low);
+  RUN_TEST(test_e2z21_g31_a_wakeup_on_the_router_ladder_thinks_as_the_chat);
   RUN_TEST(test_e2z17_g61_no_card_keeps_the_conversation_on_flash);
   RUN_TEST(test_e2z24_no_tier_keeps_the_chat_and_says_the_true_reason);
   RUN_TEST(test_e2z27_a_message_in_a_card_stall_is_answered_held_written_and_recalled);
@@ -8679,7 +8695,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_the_card);
   RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash);
   RUN_TEST(test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids);
-  RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_still_thinks_low);
+  RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_thinks_as_the_chat);
   RUN_TEST(test_e2z72_the_files_search_and_the_import_tick_between_reads);
   runPrc1Tests();
   runTruthLineTests();

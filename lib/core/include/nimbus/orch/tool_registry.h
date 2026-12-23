@@ -192,6 +192,15 @@ class ToolRegistry {
   // The access verdict for one call (Allow with no resolver installed).
   Verdict accessFor(const std::string& name, ArduinoJson::JsonObjectConst args, const Principal& who) const;
 
+  // Lane E2-CCH2: what engine 2's requests offer `who`. A chat's tools and system text stand ahead of the conversation in
+  // the provider's cache, so they follow the caller alone, never the turn in flight (nobody writing it): that is judged
+  // at the call, by the resolvers above. `rule`: may this caller ever call `name` (installActionRules installs it). None
+  // installed: the resolvers' own verdict for a call with no arguments.
+  using ListingRule = bool (*)(const std::string& name, const Principal& who);
+  void setListingRule(ListingRule rule) { listing_ = rule; }
+  // Registered, no router, its gate open, not admin-only for a non-admin, not off in the table, and the rule allows it.
+  bool offeredTo(const std::string& name, const Principal& who) const;
+
   // Set/replace the static verdict for one tool name (Allow removes the entry).
   void setPolicy(const std::string& name, Verdict v);
   void clearPolicies() { policies_.clear(); }
@@ -364,6 +373,7 @@ class ToolRegistry {
   std::vector<PolicyEntry> policies_;
   PolicyResolver           resolver_;
   AccessResolver           access_;
+  ListingRule              listing_ = nullptr;
 
   struct GateEntry { std::string name; std::function<bool()> open; std::string reason; const char* code; };
   std::vector<GateEntry> gates_;

@@ -94,9 +94,9 @@ void fenceBriefRow(nimbus::orch::EpisodicMessage& m);
 // message starts a new run of its chat, and the turn's spawns are attended ones in it.
 void beginPersonRun(JobEngine& jobs, const std::string& chatId);
 
-// The unattended facts of a report turn (ruling 76, the SubagentReport row): outside content was seen,
-// so a send carries only a file the results saved (`artifacts`: JobEngine::takenSaved).
-nimbus::orch::UnattendedFacts reportTurnFacts(const std::vector<std::string>* artifacts);
+// The unattended facts of a report turn (ruling 76, the SubagentReport row): outside content was seen, and no file is
+// named, so every send is refused (lane E2-CCH2: the request offers send now; the turn's reply is what reaches the chat).
+nimbus::orch::UnattendedFacts reportTurnFacts();
 
 }  // namespace plain
 }  // namespace agent

@@ -87,21 +87,12 @@ void addPara(std::string& out, const std::string& para) {
   out += para;
 }
 
-// Listed and callable for this caller: the same test RB-N4's index and listing use
-// (registered, not a router, gate open, no policy refusal, admin-only only for an
-// admin, the access rules allow a call with no arguments).
-bool reachable(const ToolRegistry& reg, const std::string& name, const Principal& who) {
-  if (name.empty() || !reg.has(name) || reg.isRouter(name) || !reg.gateOpen(name)) return false;
-  if (reg.isAdminOnly(name) && !who.perms().manageTenants) return false;
-  if (reg.policyFor(name).kind != ToolRegistry::Verdict::Allow) return false;
-  return reg.accessFor(name, ArduinoJson::JsonObjectConst(), who).kind == ToolRegistry::Verdict::Allow;
-}
-
-// `more` is a router: it is offered when registered and not refused by policy or gate.
+// `more` is a router: it is offered when registered and not refused by policy or gate. Any other tool: what the caller
+// may ever call, whoever caused the turn (ToolRegistry::offeredTo, lane E2-CCH2).
 bool offered(const ToolRegistry& reg, const std::string& name, const Principal& who) {
   if (reg.has(name) && reg.isRouter(name))
     return reg.gateOpen(name) && reg.policyFor(name).kind == ToolRegistry::Verdict::Allow;
-  return reachable(reg, name, who);
+  return reg.offeredTo(name, who);
 }
 
 // A declared tool is in the array only while the registry keeps it always on: one a
@@ -333,23 +324,19 @@ Status composeBody(const RequestFacts& facts, SystemBlocks& out) {
   return Status::success();
 }
 
-// Lane E2-C2: the owner's own turn (a person's message, never a routine, a report or an unattended turn).
-bool connectorTurn(const RequestFacts& f) { return f.turn->who->owner && personTrigger(f.turn->trigger); }
-
 bool listed(const std::vector<ToolSpec>& tools, const char* name) {
   for (const ToolSpec& t : tools)
     if (t.name == name) return true;
   return false;
 }
 
-// E2-Z32: the connectors the owner can still set up, after more's description (his turns only; "" when none).
+// E2-Z32: the connectors the owner can still set up, after more's description (in his chats only; "" when none).
 // Lane E2-C2: then the one line naming the connectors the device knows and how each is reached.
 std::string connectorsLine(const RequestFacts& f, const std::vector<ToolSpec>& tools) {
-  const std::string known = connectorTurn(f) ? connectorLine(f.connectors, listed(tools, kConnectorToolsName) &&
-                                                                                 listed(tools, kConnectorCallName),
-                                                             listed(tools, "agent_start"))
-                                             : std::string();
-  if (!f.turn->who->owner || f.connectorsToAdd.empty()) return known;
+  if (!f.turn->who->owner) return std::string();
+  const bool callable = listed(tools, kConnectorToolsName) && listed(tools, kConnectorCallName);
+  const std::string known = connectorLine(f.connectors, callable, listed(tools, "agent_start"));
+  if (f.connectorsToAdd.empty()) return known;
   std::string names;
   for (const std::string& n : f.connectorsToAdd) {
     const std::string one = oneLine(n, 32);
@@ -359,10 +346,11 @@ std::string connectorsLine(const RequestFacts& f, const std::vector<ToolSpec>& t
   return std::string(td::kMoreConnectors) + names + "." + known;
 }
 
-// Lane E2-C2: the two connector tools are offered only on the owner's own turn while a registry holds an account.
+// Lane E2-C2: the two connector tools are offered in the owner's chats only, while a registry holds an account; a call in
+// a turn he did not write is refused (ConnectorTools::ownerTurn).
 bool connectorToolShown(const RequestFacts& f, const char* name) {
   const bool conn = std::strcmp(name, kConnectorToolsName) == 0 || std::strcmp(name, kConnectorCallName) == 0;
-  return !conn || (connectorTurn(f) && f.connectors.hasAccount());
+  return !conn || (f.turn->who->owner && f.connectors.hasAccount());
 }
 
 Status manifestBody(const RequestFacts& facts, std::vector<ToolSpec>& out) {
@@ -464,7 +452,7 @@ std::vector<std::string> uncallableNames(const std::string& text, const std::vec
   for (size_t at = 0; nextWord(text, at, word, call);) {
     if (!lowerName(word) || (!call && !known.count(word)) || callable.count(word)) continue;
     const std::string regName = reg.resolveName(word);
-    if (moreOffered(tools) && !reg.classOf(regName).alwaysOn() && reachable(reg, regName, who)) continue;
+    if (moreOffered(tools) && !reg.classOf(regName).alwaysOn() && reg.offeredTo(regName, who)) continue;
     if (bad.insert(word).second) out.push_back(word);
   }
   return out;

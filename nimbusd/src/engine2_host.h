@@ -1057,6 +1057,11 @@ class Engine2Host {
       if (why.empty() && inChatFire_) why = nimbus::orch::unattendedRefusal(fireFacts_, name, args);   // E2-Z9 (G07)
       return why.empty() ? nimbus::orch::ToolRegistry::Verdict::allow() : nimbus::orch::ToolRegistry::Verdict::deny(why);
     });
+    // Lane E2-CCH2: what a chat's requests offer follows the caller alone (ToolRegistry::offeredTo), by the same keys.
+    reg_.setListingRule([](const std::string& name, const nimbus::orch::Principal& who) {
+      const nimbus::orch::ActionCaller c = nimbus::orch::actionCaller(who, false);
+      return nimbus::orch::actionAllowed(actionKey(name, ArduinoJson::JsonObjectConst(), std::string(), c), c);
+    });
   }
   Engine2Head headNow() const {
     return engine2Head(o_.head ? o_.head() : std::string(), o_.model ? o_.model() : std::string(), o_.routerHost,
@@ -1451,15 +1456,7 @@ class Engine2Host {
     };
     d.connectors = o_.connectors;   // lane E2-REP3: the instance's connectors ride a direct head
     d.bearer = o_.bearer;
-    d.moreSetup = [this](const plain::TurnCtx& t, plain::TurnSetup& s) {
-      // PRD section 3: thinking as today (adaptive, effort medium), as engine 1 sends: the output table's
-      // head-round effort for the model, the same function the device's binding reads (E2-FIX14). Lane E2-Z9
-      // (G31): a routine or wake-up fire (Trigger::Routine) thinks low, as engine 1's background turns.
-      s.head.effort = plain::headEffortFor(
-          head_.upstream, head_.slot.endpoint.routed ? nimbus::orch::resolveRouterRoute(t.model).model : t.model,
-          agent::providers::RoundKind::ToolRound, t.trigger == plain::Trigger::Routine);
-      s.bodyCapLimit = o_.bodyCapLimit;
-    };
+    d.moreSetup = [this](const plain::TurnCtx&, plain::TurnSetup& s) { s.bodyCapLimit = o_.bodyCapLimit; };
     laneZ9Deps(d, owner);
     return d;
   }

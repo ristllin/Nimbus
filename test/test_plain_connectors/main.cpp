@@ -406,18 +406,20 @@ struct Req {
 };
 }  // namespace
 
-static void test_role_matrix_only_the_owners_own_turn_holds_the_line_and_tools() {
+// The line and the tools stand in every turn of the owner's chat (lane E2-CCH2: ahead of the conversation in the
+// provider's cache); only a turn he wrote runs them.
+static void test_role_matrix_the_owners_chat_holds_the_line_and_only_his_own_turn_runs_the_tools() {
   Rig rig;
   const ConnectorRegistry r = registry();
   const plain::ConnectorFacts cf = plain::connectorFacts(&r, plain::FoundState::Finished, {{"notes_app", "openai"}});
   struct Case {
     Role role;
     plain::Trigger trigger;
-    bool yes;
-  } cases[] = {{Role::Admin, plain::Trigger::Owner, true},    {Role::Admin, plain::Trigger::Console, true},
-               {Role::Admin, plain::Trigger::Routine, false}, {Role::Admin, plain::Trigger::AgentResult, false},
-               {Role::Admin, plain::Trigger::Notice, false},  {Role::User, plain::Trigger::Owner, false},
-               {Role::Guest, plain::Trigger::Owner, false}};
+    bool yes, runs;
+  } cases[] = {{Role::Admin, plain::Trigger::Owner, true, true},    {Role::Admin, plain::Trigger::Console, true, true},
+               {Role::Admin, plain::Trigger::Routine, true, false}, {Role::Admin, plain::Trigger::AgentResult, true, false},
+               {Role::Admin, plain::Trigger::Notice, true, false},  {Role::User, plain::Trigger::Owner, false, false},
+               {Role::Guest, plain::Trigger::Owner, false, false},  {Role::User, plain::Trigger::AgentResult, false, false}};
   for (const Case& c : cases) {
     Req q(rig, c.role, c.trigger, cf);
     const std::string more = q.more();
@@ -425,7 +427,7 @@ static void test_role_matrix_only_the_owners_own_turn_holds_the_line_and_tools()
     TEST_ASSERT_EQUAL(c.yes, q.listed(plain::kConnectorCallName));
     TEST_ASSERT_EQUAL_MESSAGE(c.yes, has(more, "mailx"), more.c_str());
     TEST_ASSERT_EQUAL(c.yes, has(more, "notes_app"));
-    // The handler refuses anyway (a): the same turn kinds.
+    // The handler refuses every turn he did not write (a).
     Fake f;
     Principal who = principalForRole(c.role == Role::Admin ? "1001" : "2002", c.role);
     plain::TurnCtx t;
@@ -438,7 +440,8 @@ static void test_role_matrix_only_the_owners_own_turn_holds_the_line_and_tools()
     call.argsJson = R"({"connector":"mailx","tool":"list_things"})";
     plain::ToolOutput out;
     TEST_ASSERT_TRUE(tools.answer(call, t, out));
-    if (!c.yes) {
+    TEST_ASSERT_EQUAL(c.runs, plain::ConnectorTools::ownerTurn(t));
+    if (!c.runs) {
       TEST_ASSERT_EQUAL_STRING(notRun(tr::kConnOwner).c_str(), out.text.c_str());
       TEST_ASSERT_TRUE(f.asked.empty());
     }
@@ -1320,7 +1323,7 @@ int main(int, char**) {
   RUN_TEST(test_hostile_labels_cannot_forge_the_line);
   RUN_TEST(test_line_is_bounded_with_a_true_count);
   RUN_TEST(test_c6_the_line_holds_the_owners_size);
-  RUN_TEST(test_role_matrix_only_the_owners_own_turn_holds_the_line_and_tools);
+  RUN_TEST(test_role_matrix_the_owners_chat_holds_the_line_and_only_his_own_turn_runs_the_tools);
   RUN_TEST(test_line_bytes_are_identical_between_turns_and_move_only_with_the_registry_or_cards);
   RUN_TEST(test_call_refusals_in_order);
   RUN_TEST(test_call_path_comes_from_the_registry_and_the_arguments_pass_as_given);

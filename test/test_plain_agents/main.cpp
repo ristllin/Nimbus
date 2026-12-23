@@ -351,7 +351,7 @@ struct Device {
     orch::installActionRules(reg, [this] { return reportTurn; }, [this] { return inTurn ? std::string(kChat) : std::string(); },
                              [this](const std::string& n, ArduinoJson::JsonObjectConst a, const orch::ActionCaller& c) {
                                if (c.lan || !reportTurn) return std::string();
-                               return orch::unattendedRefusal(plain::reportTurnFacts(&artifacts), n, a);
+                               return orch::unattendedRefusal(plain::reportTurnFacts(), n, a);
                              });
   }
 
@@ -1519,7 +1519,8 @@ static void test_two_finished_jobs_are_one_report_turn() {
 }
 
 // G10: a report turn keeps ruling 76's SubagentReport row: text in a result cannot write the owner's
-// files, use his tool servers or drive the speaker; a file the results saved still goes to its chat.
+// files, use his tool servers, drive the speaker or send anything, a file the results saved included (lane E2-CCH2: the
+// request offers send now, as in the owner's own message; its reply is what reaches the chat).
 static void test_a_report_turn_keeps_the_sub_agent_report_policy() {
   Kept kept;
   kept.adapter.pollScript = {agent::JobState::Done};
@@ -1547,7 +1548,7 @@ static void test_a_report_turn_keeps_the_sub_agent_report_policy() {
   TEST_ASSERT_EQUAL(0, ran["speak"]);
   TEST_ASSERT_EQUAL(0, ran["mcp.mail.send"]);
   TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "in a message they write"), dev.model.last().body.c_str());
-  TEST_ASSERT_EQUAL_MESSAGE(1, ran["send"], dev.model.last().body.c_str());   // the saved report to its chat; not the text
+  TEST_ASSERT_EQUAL_MESSAGE(0, ran["send"], dev.model.last().body.c_str());
 }
 
 // G48: a report turn starts the next wave inside the run's caps (2 waves), the third is refused with the
@@ -1719,8 +1720,7 @@ static void test_the_device_seam_wires_the_report_class_and_the_runs() {
   const std::string src = seamSource();
   TEST_ASSERT_FALSE_MESSAGE(src.empty(), "src/agent/orchestrator_plain.cpp not read");
   for (const char* pin : {"return s_reportTurn.load(std::memory_order_relaxed) || s_fireTurn.load(std::memory_order_relaxed);",
-                          "plain::reportTurnFacts(&s_reportArtifacts)",
-                          "s_reportArtifacts = g_jobs ? g_jobs->takenSaved() : std::vector<std::string>();",
+                          "return plain::reportTurnFacts();",
                           "const nimbus::orch::ConnectorGrantScope grant(nimbus::orch::ConnectorGrant::BuiltinsOnly);",
                           "if (g_jobs && person) plain::beginPersonRun(*g_jobs, chatId.c_str());",
                           "routineOrigin(kind);",

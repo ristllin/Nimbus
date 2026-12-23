@@ -139,6 +139,7 @@ Status routineRegistry(const orch::ToolRegistry& base, const RoutineFire& f, orc
   try {
     const std::vector<std::string> allowed = routineTools(f, base);
     out = base;
+    out.setListingRule(nullptr);   // lane E2-CCH2: a fire of its own offers what it may do now; it shares no chat's cache
     // `more` never stays: a copy's `more` still reaches the base registry (tool_groups.h
     // registerMore). The fire registers its own on its copy (Fire::build).
     for (const orch::ToolInfo& t : base.manifest())

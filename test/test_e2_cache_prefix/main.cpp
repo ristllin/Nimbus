@@ -300,7 +300,7 @@ struct Device {
   // A turn nobody writes, in the chat: a report (reportTurn) or a wake-up's or a reminder's fire (chatFireTurn).
   void unattended(const std::string& chat, nimbus::orch::TurnClass cls, const std::string& text, std::vector<sp::Step> steps = {}) {
     const bool report = cls == nimbus::orch::TurnClass::SubagentReport;
-    if (report) facts = plain::reportTurnFacts(nullptr);
+    if (report) facts = plain::reportTurnFacts();
     else facts.cls = cls;
     trigger = report ? plain::Trigger::AgentResult : plain::Trigger::Routine;
     say(chat, text, std::move(steps));
@@ -1299,6 +1299,7 @@ const ClosedCall kClosedCalls[] = {{"write_file", R"({"path":"notes/a.md","conte
                                    {"append_file", R"({"path":"lists/shopping.md","text":"x"})"},
                                    {"note", R"({"op":"set","key":"k","value":"v"})"},
                                    {"send", R"({"kind":"text","text":"hello"})"},
+                                   {"send", R"({"kind":"file","path":"agents/job0001-look.md"})"},
                                    {"schedule", R"({"op":"create","kind":"reminder","when":"in 1 hour","text":"x"})"},
                                    {"schedule", R"({"op":"create","kind":"routine","when":"daily 09:00","text":"x"})"}};
 // "" when `call` was refused in a turn of kind `k`, else what happened to it.

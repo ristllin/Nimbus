@@ -1891,9 +1891,31 @@ holds no prose of its own.
 - A sentence that names a tool appears only when that caller can call the tool
   (`uncallableNames`), so a guest is never told to schedule.
 - The same facts give the same bytes: nothing else is read (no turn number, round, clock or
-  taint), and each fact moves only its own block, so the provider's cache keeps hitting.
+  taint, nor what caused the turn), and each fact moves only its own block, so the provider's cache keeps hitting.
 - A refused allocation fails the call with `TooLarge` and every output empty, so no partial
   system text or tools array is ever sent (ruling 30).
+
+#### Every turn of a chat starts with the same bytes (lane E2-CCH2)
+
+A provider charges little for what it has read a few minutes ago, but only up to the first byte that differs. The order
+is effort and tools, system text, then the messages. So what stands ahead of the messages follows the person, never what
+caused the turn:
+
+- **Tools, core, notes and effort.** A sub-agent's report, a wake-up and a reminder answered in the chat are offered
+  what the owner's own message is offered: `ToolRegistry::offeredTo` asks the caller's own row
+  (`setListingRule`, installed by `installActionRules` and by the hosted `installAccess`), and the connector line, the
+  connector tools and the open questions stand in every turn of his chat. What is closed to such a turn is refused at
+  the call by the access rules, which read the turn in flight; the head reads why, and the person reads "did not go
+  through" when the reply claims it. `more` lists what the turn may call now.
+- **A wake-up or a reminder in the chat thinks at the chat's effort**, not at low. It may think more, which is billed as
+  output; a routine's or a wake-up's own run (`fireSetup`) shares nothing with the chat and stays at low.
+- **What still makes the provider read the whole conversation anew:** a compaction, `/clear`, another model, a file, a
+  rule, a pinned note or a skill changed outside the conversation, an open question that was asked, a changed setting (voice, time
+  zone, a connector), a tool that opens or closes.
+- **A connector that the provider itself runs** (mail or a calendar on a Claude or an OpenAI head: `mcp_toolset`, `mcp`)
+  is left out of a report's turn, because the provider would use it without asking the device. The tools of that turn are
+  then other ones. So an owner with such a connector on his head still pays for the whole conversation at every report;
+  only his next message can read what his last one stored.
 
 A binding registers each always-on tool with the declared bytes,
 `reg.add(d->name, d->description, handler, plain::declSchema(*d, shortHost))` with

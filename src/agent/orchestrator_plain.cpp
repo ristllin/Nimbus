@@ -239,7 +239,7 @@ std::atomic<uint32_t> s_turns{0};        // messages answered since boot (any ta
 String                s_turnChat;        // turn task only, as engine 1's currentChat()
 // G10: a sub-agent's report turn runs as engine 1's SubagentReport class (inScheduledTurn, unattendedFacts):
 // the action rules then refuse files, memory, schedules, the light and speech, settings and the owner's
-// tool servers (ruling 76), and a send carries only a file the results saved (s_reportArtifacts).
+// tool servers (ruling 76), and every send (lane E2-CCH2: the request offers it now; its reply is what reaches the chat).
 std::atomic<bool>     s_reportTurn{false};
 // Lane E2-Z5 G07, G50: a wake-up's or an owner reminder's turn in its chat runs as engine 1's fire class
 // (TurnClass::Wakeup or Reminder, the wake-up's hop): the same seams as a report turn read it.
@@ -249,7 +249,6 @@ std::string s_fireChat;   // E2-Z28: the chat of an isolated routine or wake-up 
 bool s_fireChatTurnRan = false;   // E2-Z28: this fire ran a turn in its chat (turn task only)
 uint64_t s_ownerWroteAt = 0;      // E2-Z28: the owner's last message (epoch s): a wake-up chain restarts after it
 std::atomic<uint32_t> s_turnArcSinceMs{0};   // G107: when this turn lit the head arc (0: no turn's arc)
-std::vector<std::string> s_reportArtifacts;   // turn task only
 
 String (*s_otaInstallHook)() = nullptr;
 
@@ -3181,7 +3180,6 @@ plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
   plain::Status st = busy;
   s_inTurn.store(true, std::memory_order_relaxed);
   s_turnChat = chat;
-  s_reportArtifacts = g_jobs ? g_jobs->takenSaved() : std::vector<std::string>();
   s_reportTurn.store(true, std::memory_order_relaxed);   // G10: the SubagentReport class for this turn
   {
     // Engine 1's grant for a report turn (engine.cpp runTurn): the provider's built-ins, never the owner's
@@ -3190,7 +3188,6 @@ plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
     (void)turnFor(*b, chat, msg, &st);   // the shared turn: journaled, figures, history row, deferred effects
   }
   s_reportTurn.store(false, std::memory_order_relaxed);
-  s_reportArtifacts.clear();
   s_turns.fetch_add(1, std::memory_order_relaxed);
   plain::surface::askBox().invalidate();   // round 3: no earlier turn's page served as the last one
   s_turnChat = String();
@@ -3608,7 +3605,7 @@ bool fileSendForTurn() {
          (localChat(s_turnChat) || telegramDeliverable(std::string()));
 }
 nimbus::orch::UnattendedFacts unattendedFacts() {
-  if (s_reportTurn.load(std::memory_order_relaxed)) return plain::reportTurnFacts(&s_reportArtifacts);
+  if (s_reportTurn.load(std::memory_order_relaxed)) return plain::reportTurnFacts();
   return s_fireTurn.load(std::memory_order_relaxed) ? s_fireFacts : nimbus::orch::UnattendedFacts{};
 }
 String currentChat() { return s_turnChat; }

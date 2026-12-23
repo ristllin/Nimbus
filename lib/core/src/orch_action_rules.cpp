@@ -420,6 +420,12 @@ const ConfigKnob* configKnobTable(size_t& count) {
 
 std::string configKnobKey(const char* knob) { return std::string("device.config.") + (knob ? knob : ""); }
 
+// ToolRegistry::ListingRule: the caller's row for a call with no arguments, as in a message a person writes.
+static bool everAllowed(const std::string& name, const Principal& who) {
+  const ActionCaller c = actionCaller(who, false);
+  return actionAllowed(toolActionKey(name, ArduinoJson::JsonObjectConst(), c), c);
+}
+
 void installActionRules(ToolRegistry& reg, std::function<bool()> unattended,
                         std::function<std::string()> turnChat, ExtraActionRule extra) {
   reg.setAccessResolver([unattended, turnChat, extra](const std::string& name, ArduinoJson::JsonObjectConst args,
@@ -434,6 +440,7 @@ void installActionRules(ToolRegistry& reg, std::function<bool()> unattended,
     if (why.empty() && extra) why = extra(name, args, c);
     return why.empty() ? ToolRegistry::Verdict::allow() : ToolRegistry::Verdict::deny(why);
   });
+  reg.setListingRule(everAllowed);
 }
 
 }  // namespace orch
