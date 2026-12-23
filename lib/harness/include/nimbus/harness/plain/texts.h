@@ -213,8 +213,8 @@ inline constexpr ToolDecl kTools[] = {
      "Returns its id.",
      R"({"type":"object","properties":{"name":{"type":"string"},"task":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"provider":{"type":"string"},"model":{"type":"string"},"category":{"type":"string"},"skill":{"type":"string"},"connector":{"type":"string"}},"required":["name","task"]})",
      nullptr},
-    // Lane E2-C2 (ruling 153 item 2, PC-0580): the connectors found from a provider key, on the owner's own turns
-    // only and only while the registry holds an account (plain/connectors.h).
+    // Lane E2-C2 (ruling 153 item 2, PC-0580): the connectors found from a provider key, in the owner's chats only
+    // and only while the registry holds an account (plain/connectors.h); refused in a turn he did not write.
     {"connector_tools",
      "A found connector's accounts and tools: each tool's name, ro (read-only) or changes, its parameters and a "
      "short description; with tool, that tool's parameters in full.",

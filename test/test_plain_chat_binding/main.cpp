@@ -83,6 +83,7 @@
 #include "nimbus/orch/connectors_wire.h"   // provider-side connectors (E2-P-CONN2)
 #include "nimbus/orch/media_label.h"
 #include "nimbus/orch/tool_groups.h"   // registerMore
+#include "nimbus/orch/action_rules.h"   // installActionRules (lane E2-CCH2)
 #include "../test_mcp_client/real_fixtures.h"   // engine 1's fake tool server: a real server's bytes
 #include "nimbus/orch/tx/card_files.h"
 #include "nimbus/orch/no_dash.h"
@@ -5905,6 +5906,41 @@ static void test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_the
 static void test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash() { z59SpanAndStart(true, false); }
 static void test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids() { z59SpanAndStart(false, true); }
 
+// Lane E2-CCH2: a routine's own run shares no request with the chat, so it is offered what it may call now and reads none of
+// the chat's facts; the owner's message, and a report's turn in his chat, are offered what he may ever call.
+static void test_cch2_a_fire_of_its_own_keeps_its_own_list() {
+  Device dev;
+  for (const char* n : {"read_file", "schedule"})
+    dev.reg.add(n, "A tool.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) { return nimbus::orch::ToolResult::ok("done"); },
+                plain::declSchema(*plain::toolDecl(n), false));
+  bool unattended = false;
+  nimbus::orch::installActionRules(dev.reg, [&unattended] { return unattended; });
+  dev.moreDeps = [](plain::ChatBindingDeps& d) { d.openQuestions = [] { return std::string("(q1) which day?"); }; };
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  std::string heldText;
+  plain::HeldStore held(plain::HeldFile{[&heldText] { return heldText; }, [&heldText](const std::string& t) { return heldText = t, true; }});
+  plain::RoutineDeps rd = dev.binding->routineDeps("claude-haiku-5-5");
+  rd.held = &held;
+  plain::RoutineFire fire;
+  fire.def.id = "lpcch2";
+  fire.def.instruction = "Say good morning.";
+  fire.fireAt = kEpoch0 + dev.ms / 1000u;
+  unattended = true;
+  dev.model.push(sp::say("Good morning."));
+  plain::FireReport rep;
+  TEST_ASSERT_TRUE(plain::runRoutine(rd, fire, rep).ok());
+  const std::string own = dev.model.last().body;
+  plain::ChatMessage m;
+  m.trigger = plain::Trigger::AgentResult;
+  m.text = "[agent report] plan id=t1";
+  dev.model.push(sp::say("It is in."));
+  TEST_ASSERT_TRUE(dev.binding->turn(m, dev.out).ok());
+  const std::string report = dev.model.last().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(own, "\"name\":\"read_file\"") && has(report, "\"name\":\"read_file\""), own.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(own, "\"name\":\"schedule\"") || has(own, "which day?"), own.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(report, "\"name\":\"schedule\"") && has(report, "which day?"), report.c_str());
+}
+
 // E2-Z17 (G31), lane E2-CCH2: a wake-up's turn in the chat whose head fails over to another provider thinks there as a
 // person's turn that fails over the same way.
 static std::string failoverBody(bool routine) {
@@ -8696,6 +8732,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash);
   RUN_TEST(test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids);
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_thinks_as_the_chat);
+  RUN_TEST(test_cch2_a_fire_of_its_own_keeps_its_own_list);
   RUN_TEST(test_e2z72_the_files_search_and_the_import_tick_between_reads);
   runPrc1Tests();
   runTruthLineTests();

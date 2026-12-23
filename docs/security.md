@@ -312,7 +312,10 @@ at most 16 sub-agents in 2 hours; a refused wave is said in one plain line. A ro
 spend runs in its own run and never resets another. After a restart no run is open, so unattended spawns
 wait for a person's message. Sub-agent results reach the report turn fenced as outside content (a result
 cannot close the fence, whatever its case or spacing), and a turn that has seen outside content sends only a
-file the device itself saved for the results, never one a result's text names. A scratchpad entry such a
+file the device itself saved for the results, never one a result's text names (on engine 2 a report turn sends
+nothing: its reply is what reaches the chat). On engine 2 such a turn is offered the same tools as the person's own
+message, so that the provider's cache keeps the conversation; every tool closed to its class is refused at the call, and
+a refused change never waits for approval. A scratchpad entry such a
 turn writes carries the fence's mark, so a later turn reads it as data. The owner's routine switch
 (`/loop grants on|off` on the device and the hosted twin, off by default) lets his routines use his
 connectors, search the web and start sub-agents (never with an attach); light and speech stay off for

@@ -73,7 +73,7 @@ struct RequestFacts {
   // owner's turns; it changes only when the connector set or the keys change, so the cached part stays stable.
   std::vector<std::string> connectorsToAdd;
   // Lane E2-C2: what the device knows of connectors (the last finished sweep and the working hand-entered cards),
-  // for the line after more's description and the two connector tools; the owner's own turns only.
+  // for the line after more's description and the two connector tools; in the owner's chats only (lane E2-CCH2).
   ConnectorFacts connectors;
   std::string timeZone;        // IANA name ("Europe/London"); "" when not set
   // E2-Z6 G52: the Voice replies setting (Unknown: not told, no sentence).

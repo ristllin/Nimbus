@@ -1116,6 +1116,39 @@ static void test_cch2_many_changes_or_a_cold_cache_render_the_list() {
     TEST_ASSERT_TRUE(body.find(plain::texts::device_notes::kFilesNew) == std::string::npos);
   }
 }
+// The outside write falls into a turn that goes on for a while and changes no file itself: the next message's turn is told,
+// also when it is the first file of all (nothing in the list to stand above).
+static void test_cch2_a_file_written_in_the_middle_of_a_turn_is_told() {
+  for (const bool first : {false, true}) {
+    Device dev;
+    if (first) dev.store.clear();
+    dev.say("1001", "one");
+    dev.during = [&dev] {
+      dev.touch("inbox/upload.csv");
+      dev.pause(20);   // the turn's next request leaves later than the write
+    };
+    dev.say("1001", "look", {sp::call("read_file", R"({"path":"notes/a.md"})")});
+    dev.during = nullptr;
+    dev.pause(30);
+    dev.say("1001", "next");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("", told(dev, "inbox/upload.csv").c_str(), first ? "the first file" : "one more file");
+  }
+}
+// The same in a turn that is composed again (its head fails over): the list is made anew there, a note is for a turn's open.
+static void test_cch2_a_turn_composed_again_shows_the_new_list() {
+  Device dev;
+  dev.routed = true;   // the router fails, the owner's own key answers
+  dev.fallbacks = {{"anthropic", "claude-haiku-5-5"}};
+  dev.say("1001", "one");
+  dev.during = [&dev] { dev.touch("inbox/upload.csv"); };
+  dev.model.push(sp::call("read_file", R"({"path":"notes/a.md"})"));
+  for (int i = 0; i < 3; ++i) dev.model.push(sp::httpError(500, ""));
+  dev.say("1001", "look");
+  dev.during = nullptr;
+  const std::string& body = dev.sent.back().body;
+  TEST_ASSERT_TRUE(systemOf(body).find("inbox/upload.csv") != std::string::npos);
+  TEST_ASSERT_TRUE(body.find(plain::texts::device_notes::kFilesNew) == std::string::npos);
+}
 // The note leaves the request (its turn is compacted or dropped): the list stands in the system part again, up to date.
 static void test_cch2_the_note_and_the_list_never_both_miss_a_file() {
   plain::FrozenPrefix f;
@@ -1776,6 +1809,8 @@ int main(int, char**) {
   RUN_TEST(test_cch2_many_changes_or_a_cold_cache_render_the_list);
   RUN_TEST(test_cch2_the_note_and_the_list_never_both_miss_a_file);
   RUN_TEST(test_cch2_the_files_note);
+  RUN_TEST(test_cch2_a_file_written_in_the_middle_of_a_turn_is_told);
+  RUN_TEST(test_cch2_a_turn_composed_again_shows_the_new_list);
   RUN_TEST(test_a_failed_file_call_is_not_the_turns_own);
   RUN_TEST(test_a_photo_an_album_or_a_document_that_opens_the_turn_keeps_the_prefix);
   RUN_TEST(test_a_helpers_saved_report_keeps_the_prefix);

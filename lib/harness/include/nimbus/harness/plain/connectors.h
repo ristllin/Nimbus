@@ -19,7 +19,7 @@
 // plain/connectors.h - lane E2-C2 (rulings 152 and 153): the head knows every connector its keys reach and can
 // read through the ones a key found, whichever provider the head is.
 //
-// THE LINE (connectorLine): one stable line after `more`'s description, on the owner's own turns only, naming
+// THE LINE (connectorLine): one stable line after `more`'s description, in every turn of the owner's chats, naming
 // the connectors found from the Mistral key (name, its accounts' labels) and the working hand-entered cards (name,
 // provider), each with the way to reach it. It is built from ConnectorFacts, which the host makes from the LAST
 // FINISHED sweep (never from a sweep in progress) and the cards: no state of an account, no count of tools, no
