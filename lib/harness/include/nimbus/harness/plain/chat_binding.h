@@ -839,7 +839,7 @@ class ChatBinding {
     const OwnerLine k = engine_->unloaded() ? unloadedKind() : OwnerLine::None;
     if (k != OwnerLine::None)
       (void)sendDevice(cfg_.chatId, d_.ownerLineWords ? d_.ownerLineWords(k) : std::string(ownerLineText(k)), false);
-    if (railNotes_) (void)sendDevice(cfg_.chatId, railKeptLine(railNotes_), false);   // E2-SML3
+    if (railNotes_) (void)sendDevice(cfg_.chatId, railKeptLine(railNotes_, ownerChat() && who_.owner), false);   // E2-SML3
     noteHead(msg, out);   // E2-FIX14: the shared park learns what the head answered
     settleRouter(out);    // E2-Z6 G30
     breaker_.spent(person, out.end.microUsd, d_.platform->nowMs());

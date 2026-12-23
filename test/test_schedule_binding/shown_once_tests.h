@@ -298,8 +298,11 @@ void test_sml2_the_device_writes_one_row_a_message() {
   TEST_ASSERT_TRUE(has(src, "d.recordFire = recordFireRow;"));
   TEST_ASSERT_TRUE(has(src, "if (queued) recordNotice(String(chatId.c_str()), body, \"\", true);\n"
                             "    else memory::captureMessage(chatId.c_str(), \"tool\""));
-  // A sink with no binding records in its send (bareSink): it is given no second recorder.
+  // A sink with no binding (bareSink) has the one recorder of bareOwnerSink, with the note's mark.
   const size_t bare = src.find("plain::OwnerSink bareSink("), end = src.find("\n}\n", bare);
   TEST_ASSERT_TRUE(bare != std::string::npos && end != std::string::npos);
-  TEST_ASSERT_FALSE(has(src.substr(bare, end - bare), "s.shown"));
+  const std::string body = src.substr(bare, end - bare);
+  TEST_ASSERT_TRUE(has(body, "return plain::bareOwnerSink("));
+  TEST_ASSERT_EQUAL(body.find("recordNotice("), body.rfind("recordNotice("));
+  TEST_ASSERT_TRUE(has(body, "recordNotice(String(chatId.c_str()), String(words.c_str()), \"\", outside);"));
 }

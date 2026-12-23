@@ -121,12 +121,13 @@ static void test_a_first_look_long_after_the_clear_starts_at_the_conversations_o
 
 // N14: a marker that does not read at one start, one that is gone, one that is damaged or empty: what came in once is not
 // brought in again, and what is held after it still comes.
-void markerFault(const std::string& fault, int turnsAfter, bool his) {
-  const std::string what = fault + ", " + std::to_string(turnsAfter) + " turns after the import" + (his ? "" : ", a sent text alone");
+void markerFault(const std::string& fault, int turnsAfter, bool his, bool turnBefore) {
+  const std::string what = fault + ", " + std::to_string(turnsAfter) + " turns after the import" + (his ? "" : ", a sent text alone") +
+                           (turnBefore ? "" : ", he had not written yet");
   Chat c;
   (void)c.start();
   c.clear();
-  c.turn("good morning");
+  if (turnBefore) c.turn("good morning");
   if (his) c.row(kHis, "buy two lemons");
   c.dev.old.row("user", orch::MsgKind::Message, "EARLIER", kH, "from:Owner");   // the way back and forward again
   c.row(kSent, "Dinner is at eight");
@@ -154,7 +155,8 @@ void markerFault(const std::string& fault, int turnsAfter, bool his) {
 static void test_a_marker_that_cannot_be_read_brings_nothing_in_twice() {
   for (const char* fault : {"unread", "gone", "damaged", "empty"})
     for (const int turnsAfter : {0, 2})
-      for (const bool his : {true, false}) markerFault(fault, turnsAfter, his);
+      for (const bool his : {true, false})
+        for (const bool turnBefore : {true, false}) markerFault(fault, turnsAfter, his, turnBefore);
 }
 
 // N15: right after a /clear the card goes away, the person talks for a day on the internal flash, the card comes back: that
@@ -192,6 +194,40 @@ static void test_a_day_without_the_card_after_a_clear_goes_on_and_brings_nothing
       TEST_ASSERT_EQUAL_MESSAGE(1u, c.shown("buy two lemons"), what.c_str());
       TEST_ASSERT_EQUAL_MESSAGE(0u, count(d.lastBody(), "BEFORE"), what.c_str());
     }
+}
+
+// U12: the internal flash refuses a removal while its conversation goes to the card (or the power is cut there), after
+// `removals` of them, perhaps with one more start without the card before the next one with it. The marker the flash tier
+// wrote is never on the card, so nothing of before the /clear comes in, and the day's talk is there once.
+void carryCutAt(int removals, bool anotherStart) {
+  const std::string what = std::to_string(removals) + " removals" + (anotherStart ? ", another start without the card" : "");
+  Chat c;
+  (void)c.start();
+  c.row(kHis, "BEFORE");
+  c.clear();
+  Device& d = c.dev;
+  d.onFlash = true;   // no sign of a card: the import runs over the flash tier's own store, and leaves its marker there
+  TEST_ASSERT_TRUE_MESSAGE(d.boot(currentKey(d.flashFiles)).ok(), what.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(d.say("my parking spot is 77B").ok(), what.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(flashHoldsMarker(d.flash), what.c_str());
+  d.flash.removesLeft = removals;
+  (void)plain::carryConversations(d.flashFiles, d.files, flashFolders(d.flash));
+  for (int again = 0; again < 2; ++again) {
+    for (const auto& kv : d.card.files)
+      TEST_ASSERT_FALSE_MESSAGE(has(kv.first, "_c2/migrated.json") && !again, (what + ": " + kv.first).c_str());
+    if (!again && anotherStart) TEST_ASSERT_TRUE_MESSAGE(d.boot(currentKey(d.flashFiles)).ok(), what.c_str());
+    d.flash.removesLeft = -1;
+    if (again || anotherStart) (void)plain::carryConversations(d.flashFiles, d.files, flashFolders(d.flash));
+    d.onFlash = false;
+    TEST_ASSERT_TRUE_MESSAGE(d.boot(currentKey(d.files)).ok(), what.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(d.say("where did I park?").ok(), what.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(1u, count(d.lastBody(), "my parking spot is 77B"), what.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(0u, count(d.lastBody(), "BEFORE"), what.c_str());
+  }
+}
+static void test_a_carry_that_cannot_clear_the_flash_brings_nothing_old_back() {
+  for (int removals = 0; removals < 6; ++removals)
+    for (const bool anotherStart : {true, false}) carryCutAt(removals, anotherStart);
 }
 
 // The marker or an item the card refuses, or an index not yet whole: the chat answers all the same unless a batch had
@@ -279,6 +315,7 @@ void run() {
   RUN_TEST(test_a_first_look_long_after_the_clear_starts_at_the_conversations_own_newest_message);
   RUN_TEST(test_a_marker_that_cannot_be_read_brings_nothing_in_twice);
   RUN_TEST(test_a_day_without_the_card_after_a_clear_goes_on_and_brings_nothing_old_back);
+  RUN_TEST(test_a_carry_that_cannot_clear_the_flash_brings_nothing_old_back);
   RUN_TEST(test_a_refusal_after_a_clear_never_keeps_the_chat_from_answering);
   RUN_TEST(test_search_says_before_clear_of_what_was_before_it);
   RUN_TEST(test_the_newest_clear_row_is_found_among_the_last_rows);

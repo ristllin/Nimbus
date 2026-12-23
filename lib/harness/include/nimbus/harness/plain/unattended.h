@@ -219,7 +219,7 @@ struct OwnerSink {
   std::function<Status(const std::string& note, uint64_t at)> append;
   // Lane E2-SML2: the chat's history row of a note that went (the web page draws rows and nothing else), asked before
   // the append and again after a restart that came between the two; the sink writes it once, found by the note's id.
-  // `fresh`: this run sent it. Null: the sink's own send recorded it (the device's bareSink), or no rows are kept.
+  // `fresh`: this run sent it. Null: no rows are kept.
   std::function<void(const HeldNote& n, bool fresh)> shown;
   // E2-Z17 (G102, ruling 130 item 14): engine 1's staleness check of a note held kHeldRecheckAfterS or longer,
   // asked before it is sent: Drop (the answer was empty), Rewrite (`text` is sent in its place), or AsStored
@@ -227,6 +227,11 @@ struct OwnerSink {
   enum class Recheck : uint8_t { AsStored = 0, Drop, Rewrite };
   std::function<Recheck(const std::string& note, std::string& text)> recheck;
 };
+// The sink of a chat whose conversation cannot start (only a reminder goes there, a routine waits): `deliver` sends, there is
+// no transcript to append to, and what went (the whole text, else the stop line) is given to `record` with the note's
+// mark, so that the chat's next turn takes it in fenced when it came from outside content (lane E2-SML3 U4).
+OwnerSink bareOwnerSink(const std::string& chatId, DeliverFn deliver,
+                        std::function<void(const std::string& words, bool outside)> record);
 inline constexpr uint64_t kHeldRecheckAfterS = 3 * 3600;   // engine 1 rechecked a self-wakeup note held this long
 // Review of wave 4: what a re-check's reply means. Only a reply that ended its turn normally (`endTurn`) after an
 // answered request counts; then an empty text is the one well-formed "nothing to send" (Drop) and a text with

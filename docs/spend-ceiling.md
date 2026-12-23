@@ -44,7 +44,7 @@ Everything that calls a paid model:
 | Photos and images | Not described or generated. |
 | Voice | Dictation and spoken replies are off. |
 | Routines | Skipped for as long as the pause lasts. They are not counted as runs and they are not switched off; the Routines list shows them as skipped. One that reaches the limit while it runs stops there and is not finished later: you get one line that names it and the reason, and the list shows that run as skipped. |
-| Reminders and wakeups | A wakeup is kept and runs a few minutes after paid calls resume. A reminder arrives at its time, as its plain text (on the earlier engine it is kept like a wakeup). |
+| Reminders and wakeups | A wakeup is kept and runs a few minutes after paid calls resume. A wakeup that reaches the limit while it runs stops there and is not finished later; the chat says that the limit was reached. A reminder arrives at its time, as its plain text (on the earlier engine it is kept like a wakeup). |
 | Web search, memory search by meaning | Off. Memory is kept, and searching it by keyword still works. |
 | Screening of messages from guests and users | Off. Their message gets a short line that it could not be processed. |
 

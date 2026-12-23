@@ -6,8 +6,9 @@
 // boots the chat on its current conversation. Over generated sequences from six initial states (a card with the
 // earlier engine's rows: never imported, imported at 0, imported and cleared to 2, an import cut halfway; a device
 // that never had a card: with a flash store, without), each with /clear, failed and part-way carries, the invariants:
-// one import, by the first start that reaches the card, with the note a start with the card leaves; no marker outside
-// the chat's first conversation except one an evidence-less start left on flash (it rides into a closed one); every
+// one import, by the first start that reaches the card, with the note a start with the card leaves; no marker that the
+// flash tier wrote on the card (one an evidence-less start left there stays behind; a /clear on the card writes the
+// card's own: E2-SML3); every
 // word said is stored once and found by a search from the current conversation; the card's current conversation stays
 // current and whole. Then the review's cases (refused record write, the record removed, no banner, nothing to import)
 // and a cursor above the highest closed conversation. Derived from the independent verifier's generator (16 Dec).
@@ -448,6 +449,7 @@ struct Run {
   int cardStarts = 0;
   size_t refNote = 0;
   std::vector<std::string> errs;
+  std::set<std::string> flashMarkers;   // the markers the flash tier held at each carry, by their text
   std::vector<std::string> words;
   std::string snapKey, snap;   // the card's current conversation after the last start with the card
   int wordNo = 0;
@@ -502,20 +504,22 @@ struct Run {
     if (dev.held && dev.binding->migrationRan()) err("an import ran on a start that waits for the card");
     messages(s);
   }
+  void carry(const StartSpec& s, const std::vector<std::string>& folders) {
+    for (const auto& kv : dev.flash.files)
+      if (has(kv.first, "migrated.json")) flashMarkers.insert(kv.second);
+    if (s.carryFails && s.carryWrites < 0) dev.card.down = true;
+    if (s.carryFails && s.carryWrites >= 0) dev.card.writesLeft = s.carryWrites;
+    const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, folders, due ? due : dueOn(dev));
+    dev.card.down = false;
+    dev.card.writesLeft = -1;
+    if (!r.kept) record = false;
+    if (!s.carryFails && r.kept) err("carry kept " + std::to_string(r.kept));
+  }
   // As carryFlashOnce: the carry (the record cleared when nothing stayed on flash), then the chat.
   void startCard(const StartSpec& s) {
     const std::vector<std::string> folders = foldersOf(dev.flash);
-    if (folders.empty()) {
-      record = false;
-    } else {
-      if (s.carryFails && s.carryWrites < 0) dev.card.down = true;
-      if (s.carryFails && s.carryWrites >= 0) dev.card.writesLeft = s.carryWrites;
-      const plain::CarryReport r = plain::carryConversations(dev.flashFiles, dev.files, folders, due ? due : dueOn(dev));
-      dev.card.down = false;
-      dev.card.writesLeft = -1;
-      if (!r.kept) record = false;
-      if (!s.carryFails && r.kept) err("carry kept " + std::to_string(r.kept));
-    }
+    if (folders.empty()) record = false;
+    else carry(s, folders);
     dev.onFlash = false;
     dev.held = false;
     prevSeen = true;
@@ -536,8 +540,8 @@ struct Run {
       if (has(kv.first, "migrated.json") && !evidenceLess) return err(w + ": a marker on flash " + kv.first);
     const std::string first = std::string(tx::kTxRoot) + "/" + kChat + "/";
     for (const auto& kv : dev.card.files)
-      if (has(kv.first, "migrated.json") && kv.first.rfind(first, 0) != 0 && !evidenceLess)
-        return err(w + ": a marker outside the chat's first conversation " + kv.first);
+      if (has(kv.first, "migrated.json") && kv.first.rfind(first, 0) != 0 && flashMarkers.count(kv.second))
+        return err(w + ": the flash tier's marker on the card " + kv.first);
   }
   void checkImport(const std::string& w) {
     const int want = (state == 1 || state == 4) ? 1 : 0;

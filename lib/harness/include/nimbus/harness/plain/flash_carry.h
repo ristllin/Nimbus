@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -119,22 +120,16 @@ inline void uncarry(nimbus::orch::tx::TxFiles& card, const std::string& dir, con
   for (const std::string& f : files) (void)card.remove(dir + "/" + f);
 }
 
+// The import's own file in a conversation's folder (tx::migratedPath), and its temp.
+inline bool importMarker(const std::string& f) { return f == "migrated.json" || f == "migrated.json.tmp"; }
+
 // True when the card's current conversation of `chat` (number `at`) holds anything: the card's own state wins. The import's
 // marker says that number 0 was imported; a later number gets one at its /clear, before anything is said in it (E2-SML3), so
 // there it is no content.
 inline bool cardHasConversation(nimbus::orch::tx::TxFiles& card, const std::string& chat, uint32_t at) {
   std::vector<std::string> files;
   if (!folderFiles(card, conversationDir(chat, at), files)) return true;   // cannot tell: as if it has one
-  const auto content = [at](const std::string& f) { return at == 0 || (f != "migrated.json" && f != "migrated.json.tmp"); };
-  return std::any_of(files.begin(), files.end(), content);
-}
-
-// The import's marker names rows of the store it ran over, and the flash tier's own store numbers them for itself: a
-// conversation carried to a number above 0 goes on without its marker (E2-SML3), and the import looks anew. Number 0 keeps
-// it: there it says that the import ran.
-inline void dropFlashMarker(nimbus::orch::tx::TxFiles& card, const std::string& chat, uint32_t n) {
-  if (n)
-    for (const char* f : {"/migrated.json", "/migrated.json.tmp"}) (void)card.remove(conversationDir(chat, n) + f);
+  return std::any_of(files.begin(), files.end(), [at](const std::string& f) { return at == 0 || !importMarker(f); });
 }
 
 // ---- E2-Z37 (review item 5): exactly once, restartable at every step ------------------------------------------
@@ -360,9 +355,13 @@ NIMBUS_CARRY_STEP bool carryTarget(ChatCarry& c, const std::string& name, const 
 
 enum class FolderStep : uint8_t { Next, Stop, Undropped };
 
-// One flash folder to the card, then off flash.
-NIMBUS_CARRY_STEP FolderStep carryOne(ChatCarry& c, const std::string& name, const std::vector<std::string>& files, bool newest,
+// One flash folder to the card, then off flash. The import's marker stays behind (E2-SML3 U12): it names rows of the store it
+// ran over, and the flash tier's own store numbers them for itself. A carried conversation goes on without one, and the
+// import looks anew. `all`: the folder's files; one that holds a marker alone is a conversation all the same.
+NIMBUS_CARRY_STEP FolderStep carryOne(ChatCarry& c, const std::string& name, const std::vector<std::string>& all, bool newest,
                            CarryReport& r) {
+  std::vector<std::string> files;
+  std::copy_if(all.begin(), all.end(), std::back_inserter(files), [](const std::string& f) { return !importMarker(f); });
   const std::string src = std::string(nimbus::orch::tx::kTxRoot) + "/" + name;
   uint32_t n = 0;
   CopyState st = CopyState::Empty;
@@ -385,8 +384,7 @@ NIMBUS_CARRY_STEP FolderStep carryOne(ChatCarry& c, const std::string& name, con
   c.cursor = std::max(c.cursor, n);
   // A removal that fails leaves the marker naming this folder: it counts as kept (E2-Z44), and the next boot finds
   // the copy whole, removes the rest and counts it once.
-  if (!dropCarried(c.flash, src, files)) return FolderStep::Undropped;
-  dropFlashMarker(c.card, c.chat, n);
+  if (!dropCarried(c.flash, src, all)) return FolderStep::Undropped;
   ++c.carried;
   ++r.conversations;
   return FolderStep::Next;
@@ -431,10 +429,7 @@ NIMBUS_CARRY_STEP bool carryStart(ChatCarry& c, CarryReport& r) {
 NIMBUS_CARRY_STEP void carryEnd(ChatCarry& c, bool moving, CarryReport& r) {
   if (c.carried && c.current) ++r.current;
   if (c.carried && !c.current) ++r.stayed, r.unreached += usedAbove(c.card, c.chat, c.at);
-  if (c.mark.kind == 'f' && !moving) {
-    dropFlashMarker(c.card, c.chat, c.mark.to);   // again, for a cut between the last removal and it
-    (void)c.card.remove(carryMarkPath(c.chat));
-  }
+  if (c.mark.kind == 'f' && !moving) (void)c.card.remove(carryMarkPath(c.chat));
   (void)c.flash.remove(generationPath(c.chat));
   (void)c.flash.remove(generationPath(c.chat) + ".tmp");
 }
@@ -467,7 +462,7 @@ inline bool carryChat(nimbus::orch::tx::TxFiles& flash, nimbus::orch::tx::TxFile
 // card holds no conversation yet (number 0 empty, none stored) keeps number 0 as its current one, for the import at the
 // next start, and its flash conversations go in as earlier, closed ones (search reaches them from the current one,
 // plain_history.cpp). A marker an import over the flash tier's own store left (a card-less start with no evidence of the
-// card, ChatBindingDeps::importHeld unset) does not go along (dropFlashMarker). A chat with nothing to import, or one the
+// card, ChatBindingDeps::importHeld unset) does not go along (carryOne). A chat with nothing to import, or one the
 // card already holds (a later number current, as v6.0.0 left some), goes on as before: its newest flash conversation
 // current, or the card's own.
 using CarryImportDue = std::function<bool(const std::string& chat)>;

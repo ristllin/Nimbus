@@ -2751,27 +2751,20 @@ int16_t tzNow() { return (int16_t)utcOffsetAt((uint32_t)time(nullptr)); }
 
 // The chat a fire delivers to with no binding (a head engine 2 cannot boot): the reminder's text
 // still goes, through the same one-part send. E2-NTC1: with no transcript to append to, what went is recorded as the
-// device's notice (its row; the chat's next turn takes it). Only a reminder goes here (a routine waits), so no outside.
+// device's notice (its row; the chat's next turn takes it), with its mark (E2-SML3 U4). Only a reminder goes here.
 plain::OwnerSink bareSink(const std::string& chatId) {
   static Channel ch;
   ch.send = sendOnePart;
   ch.isAllowed = [](const std::string&) { return true; };
-  plain::OwnerSink s;
-  s.chatKey = chatId;
-  s.chatId = chatId;
-  s.deliver = [chatId](const plain::DeliverInput& in, plain::DeliverOutcome& out) {
-    const plain::Status st = plain::deliverTurn(plain::DeliverDeps{&ch, nullptr, nullptr}, in, out);
-    // What went: the whole reminder (every part), else its stop line (one short device line, never over one part).
-    const String chat(chatId.c_str());
-    if (out.replyDone && in.text) recordNotice(chat, String(in.text->c_str()), "", false);
-    else if (out.statusSent && in.statusText) recordNotice(chat, String(in.statusText->c_str()), "", false);
-    return st;
-  };
-  s.append = [chatId](const std::string&, uint64_t) {
-    alogf("e2: reminder to %s sent with no transcript (the chat could not start)", chatId.c_str());
-    return plain::Status::success();
-  };
-  return s;
+  return plain::bareOwnerSink(
+      chatId,
+      [](const plain::DeliverInput& in, plain::DeliverOutcome& out) {
+        return plain::deliverTurn(plain::DeliverDeps{&ch, nullptr, nullptr}, in, out);
+      },
+      [chatId](const std::string& words, bool outside) {
+        recordNotice(String(chatId.c_str()), String(words.c_str()), "", outside);
+        alogf("e2: reminder to %s sent with no transcript (the chat could not start)", chatId.c_str());
+      });
 }
 
 // A fire with no chat binding (a head engine 2 cannot boot): the reminder's text still goes; a

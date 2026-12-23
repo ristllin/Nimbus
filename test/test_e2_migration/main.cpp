@@ -73,6 +73,7 @@ class Card : public tx::CardOps {
   std::set<std::string> dirs{"/"};
   bool down = false;            // the card is fitted but does not answer (lane E2-FIX2B, P3)
   bool refuseMarker = false;    // the migration marker's save is refused (P3, sequence B)
+  int removesLeft = -1;         // removals before one is refused, as all after it (-1: none is; E2-SML3 U12)
   bool markerUnread = false;    // the marker does not open: a read of it answers as if it were not there (E2-SML3 N14)
   bool present() override { return !down; }
   bool mayWrite() override { return true; }
@@ -111,7 +112,11 @@ class Card : public tx::CardOps {
     files.erase(a);
     return true;
   }
-  bool remove(const std::string& p) override { return files.erase(p) > 0; }
+  bool remove(const std::string& p) override {
+    if (removesLeft == 0) return false;
+    if (removesLeft > 0) --removesLeft;
+    return files.erase(p) > 0;
+  }
   bool listFiles(const std::string& dir, std::vector<std::string>& names) override {
     const std::string pre = dir + "/";
     for (const auto& kv : files)

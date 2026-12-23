@@ -480,6 +480,26 @@ OwnerSink::Recheck recheckVerdict(bool answered, bool endTurn, const std::string
   return blank(text) ? OwnerSink::Recheck::AsStored : OwnerSink::Recheck::Rewrite;
 }
 
+OwnerSink bareOwnerSink(const std::string& chatId, DeliverFn deliver,
+                        std::function<void(const std::string& words, bool outside)> record) {
+  const auto went = std::make_shared<std::string>();
+  OwnerSink s;
+  s.chatKey = s.chatId = chatId;
+  s.deliver = [deliver, went](const DeliverInput& in, DeliverOutcome& out) {
+    // notice-route: `shown` below gives it to the caller's record
+    const Status st = deliver(in, out);
+    went->clear();
+    if (out.replyDone && in.text) *went = *in.text;   // every part
+    else if (out.statusSent && in.statusText) *went = *in.statusText;   // one short device line
+    return st;
+  };
+  s.shown = [record, went](const HeldNote& n, bool fresh) {
+    if (fresh && !went->empty()) record(*went, n.outside);
+  };
+  s.append = [](const std::string&, uint64_t) { return Status::success(); };
+  return s;
+}
+
 Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& id, uint64_t now, int16_t tzMinutes,
                    uint16_t dayStartMin) {
   const HeldNote* found = held.find(id);
@@ -507,7 +527,7 @@ Status deliverHeld(HeldStore& held, const OwnerSink& owner, const std::string& i
     sending.state = HeldState::Sent;
     (void)held.put(sending);
     DeliverOutcome o;
-    // notice-route: the sink's append below records the note (ChatBinding::ownerSink; the device's bareSink records)
+    // notice-route: the sink's append below records the note (ChatBinding::ownerSink), or its `shown` (bareOwnerSink)
     (void)owner.deliver(in, o);
     // The text is the note: it must have gone (a stop line alone, when there is no text). Stays; tried again.
     if (n.text.empty() ? !o.statusSent : !o.sent) {

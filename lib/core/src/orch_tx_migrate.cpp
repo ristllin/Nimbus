@@ -1402,7 +1402,8 @@ struct Run {
   }
 
 
-  // The newest mirrored owner row in the log (`at`: its message's time) and the assistant texts stored after it.
+  // The newest mirrored owner row in the log (`at`: its message's time) and the assistant texts stored after it. In a
+  // conversation a /clear started, texts sent there may come before he writes: they count from the start (E2-SML3 U13).
   Status logTail(uint64_t& lastM, std::vector<std::string>& tail, uint64_t* at = nullptr) {
     std::vector<uint32_t> segs;
     Status s = segmentList(*d.files, d.chatKey, segs);
@@ -1412,7 +1413,7 @@ struct Run {
     std::string line;
     LineHeader h;
     Item it;
-    bool after = false;
+    bool after = m.plan.heldOnly;
     for (bool have = true; have;) {
       if (!(s = cur.next(line, h, have)).ok()) return s;
       if (!have || (h.kind != ItemKind::User && h.kind != ItemKind::Assistant)) continue;
@@ -1544,21 +1545,22 @@ struct Run {
 
   // The newest day row this log holds, as an owner's message it mirrors or a text sent here (0: none known). A conversation
   // the flash tier carried to the card names rows of that tier's own store: what a number names here counts only when it is
-  // an owner's row of about the message's hour.
+  // an owner's row of about the message's hour. `clear`: the /clear row found (0: none), from which texts sent there count
+  // while he has not written.
   static bool namesOwnRow(const std::vector<DayRow>& page, uint64_t m, uint64_t at) {
     if (page.empty() || page[0].id != m || page[0].role != RowRole::Owner || !(page[0].ours || page[0].held)) return false;
     const uint64_t t = page[0].t;
     return at && t && (at > t ? at - t : t - at) <= 2 * 3600u;
   }
-  Status storedUpTo(uint64_t& hi) {
+  Status storedUpTo(uint64_t clear, uint64_t& hi) {
     uint64_t lastM = 0, at = 0;
     std::vector<std::string> tail;
     std::vector<DayRow> page;
     bool end = false;
     Status s = logTail(lastM, tail, &at);
     if (s.ok() && lastM) s = d.rows->read(lastM - 1, lastM, 1, page, end);
-    if (!s.ok() || !namesOwnRow(page, lastM, at)) return s;
-    hi = lastM;
+    if (!s.ok() || (lastM ? !namesOwnRow(page, lastM, at) : !clear)) return s;
+    hi = lastM ? lastM : clear;
     return pastTail(tail, hi);
   }
 
@@ -1575,7 +1577,7 @@ struct Run {
     Status s = markerGone();
     if (s.ok()) s = d.rows->newest(newest, &row);
     if (s.ok() && row) s = scanLog(imported, firstM);
-    if (s.ok() && (!row || imported)) s = storedUpTo(stored);
+    if (s.ok() && (!row || imported)) s = storedUpTo(row, stored);
     if (!s.ok()) return s;
     m.hi = std::max(row, stored);
     if (!m.hi) m.hi = newest;

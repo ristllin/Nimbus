@@ -1180,7 +1180,8 @@ device binds it in `src/agent/schedule_device.cpp`, nimbusd in `hosted_loops.h`
   engine 2 reminders count against the eight entries, not against engine 1's four armed wakeups.
 - **A reminder's fire makes no model call.** Its stored text goes to the owner byte for byte
   through the routine delivery (`deliverHeld`), never held for quiet hours, and his transcript
-  gets the routine note. A reminder keeps its wall-clock time across a restart and the clock sync.
+  gets the routine note; where that chat cannot start, what went is kept as a device notice with the same
+  mark (`bareOwnerSink`). A reminder keeps its wall-clock time across a restart and the clock sync.
 - **Shown once in the chat's history (lane E2-SML2).** A routine's note, a note held for quiet hours, a
   reminder sent as text and a stop line are also kept as one history row of their chat (`OwnerSink::shown`,
   tag `fire:<note id>`): the web page draws history rows only, so without it nobody saw them there. The row is
@@ -1558,7 +1559,8 @@ no reply for words.
   reads what was not done: the reply check names a refused call, and a routine's own run, which has no
   reply check, ends in `kRailRoutineLine`.
 - **A note kept for approval is said** (lane E2-SML3) at the end of a turn nobody writes, a wake-up's or a
-  sub-agent report's: one line for the turn, "Waiting for approval: change a note." (`railKeptLine`). A kept
+  sub-agent report's: one line for the turn, "Waiting for approval: change a note." with where the owner sees it, in
+  another person's chat "Waiting for the owner's approval: ..." (`railKeptLine`). A kept
   `skill_save` has its own message to the owner and gets no second one.
 - **One table decides a tainted turn.** Each call (a `more` call as the tool it reaches) is
   classed by the unattended policy's `toolUseFor` and matched against `kTaintExemptions`,

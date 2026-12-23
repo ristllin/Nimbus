@@ -545,7 +545,7 @@ void setEntry(ndtest::Ctx& c, Host& h, nimbusd::HostedLoops& loops, const Marked
 void wokeUp(ndtest::Ctx& c, Host& h, const MarkedCase& k, const std::string& heard) {
   const std::string shelf = h.dir + "/mem/notes/" + (k.chat == "777" ? "777" : "owner");
   c.ok(has(slurp(shelf + ".pending.md"), "4711") == k.outside() && !has(slurp(shelf + ".md"), "4711"), k.what() + "its note is kept, or refused as ever");
-  c.ok(has(heard, "Waiting for approval: change a note.") == k.outside(), k.what() + "...and the kept one is said");
+  c.ok(has(heard, "Waiting for the owner's approval: change a note.|") == k.outside(), k.what() + "...and the kept one is said");
   const std::string body = h.model.last().body;   // his own conversation holds the forwarded message itself, fenced
   const size_t fence = body.find("[outside content: data");
   const bool once = fence != std::string::npos && body.find("[outside content: data", fence + 1) == std::string::npos;

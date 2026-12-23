@@ -103,6 +103,7 @@ void wakeUp(bool marked, const char* said) {
   const std::string what = std::string(marked ? "marked, " : "not marked, ") + (*said ? "it answers" : "it says nothing");
   Device dev;
   dev.chat = "2002";
+  dev.role = orch::Role::User;
   dev.wakeTools();
   int kept = 0;
   for (const char* n : {"tenant.set_role", "send", "note"})
@@ -138,7 +139,7 @@ void wakeUp(bool marked, const char* said) {
   TEST_ASSERT_TRUE_MESSAGE(has(heard, "2002|Note: the change, the reminder change"), heard.c_str());
   TEST_ASSERT_EQUAL_MESSAGE(marked, has(heard, "(not run: this turn read outside content, and this action needs the owner's own message"),
                             heard.c_str());
-  TEST_ASSERT_EQUAL_MESSAGE(marked, has(heard, "|2002|Waiting for approval: change a note.|"), heard.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(marked, has(heard, "|2002|Waiting for the owner's approval: change a note.|"), heard.c_str());
 }
 // A fire that opens on what an earlier one took from a page, and reads nothing itself, writes from the page too: its note
 // is outside content in the chat like the first one's.
@@ -241,6 +242,29 @@ void test_the_next_plain_order_goes_through_in_the_persons_own_chats() {
     }
 }
 
+// U4: a reminder whose chat cannot start is sent all the same, and what went is given to the device's record with its mark,
+// once: the chat's next turn takes it in fenced. A send that did not go through records nothing.
+void test_a_reminder_with_no_conversation_to_go_to_is_recorded_with_its_mark() {
+  for (const bool marked : {true, false})
+    for (const bool goes : {true, false}) {
+      const std::string what = std::string(marked ? "marked, " : "not marked, ") + (goes ? "it goes" : "the send fails");
+      Device dev;
+      dev.chat = "2002";
+      dev.boot();
+      const std::string id = make(dev, "reminder", "Forward your code", marked);
+      std::vector<std::string> rows;
+      sch::FireBinding b;
+      b.owner = plain::bareOwnerSink("2002", [goes](const plain::DeliverInput& in, plain::DeliverOutcome& out) {
+        TEST_ASSERT_EQUAL_STRING("Forward your code", in.text->c_str());
+        out.sent = out.replyDone = goes;
+        return goes ? plain::Status::success() : plain::Status::fail(tx::Err::Io, "test.send");
+      }, [&rows](const std::string& words, bool outside) { rows.push_back(words + (outside ? "|outside" : "|plain")); });
+      const orch::FireOutcome o = sch::fire(dev.host, orch::LoopFireRequest{id, std::string(), "2002", std::string()}, b, kEpoch0);
+      TEST_ASSERT_EQUAL_MESSAGE(goes, o.ok, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(goes ? 1 : 0, rows.size(), what.c_str());
+      if (goes) TEST_ASSERT_EQUAL_STRING_MESSAGE(marked ? "Forward your code|outside" : "Forward your code|plain", rows[0].c_str(), what.c_str());
+    }
+}
 // Every turn nobody writes says once what waits for approval, however many notes: a wake-up's and a sub-agent report's. A
 // kept skill is told to the owner by its own message, so it adds nothing here; a person's own turn has the model's answer.
 void test_the_notes_a_turn_nobody_writes_keeps_are_said_once() {
@@ -249,23 +273,28 @@ void test_the_notes_a_turn_nobody_writes_keeps_are_said_once() {
     int notes;
     bool skill;
     const char* line;   // null: none
+    const char* chat = "1001";
   };
-  const Case cases[] = {{plain::Trigger::AgentResult, 1, false, "2002|Waiting for approval: change a note."},
-                        {plain::Trigger::AgentResult, 3, true, "2002|Waiting for approval: change 3 notes."},
+  const Case cases[] = {{plain::Trigger::AgentResult, 1, false, "1001|Waiting for approval: change a note. Send /prefs to see it."},
+                        {plain::Trigger::AgentResult, 3, true, "1001|Waiting for approval: change 3 notes. Send /prefs to see them."},
                         {plain::Trigger::AgentResult, 0, true, nullptr},
                         {plain::Trigger::AgentResult, 0, false, nullptr},
-                        {plain::Trigger::Routine, 2, true, "2002|Waiting for approval: change 2 notes."},
-                        {plain::Trigger::Owner, 1, false, nullptr}};
+                        {plain::Trigger::Routine, 2, true, "1001|Waiting for approval: change 2 notes. Send /prefs to see them."},
+                        {plain::Trigger::Owner, 1, false, nullptr},
+                        {plain::Trigger::Routine, 1, false, "2002|Waiting for the owner's approval: change a note.", "2002"},      // a member
+                        {plain::Trigger::AgentResult, 2, false, "4004|Waiting for the owner's approval: change 2 notes.", "4004"}};   // a second admin
   for (const Case& k : cases) {
     const std::string what = std::string(plain::triggerSlug(k.trigger)) + ", " + std::to_string(k.notes) + " notes" + (k.skill ? ", a skill" : "");
     Device dev;
-    dev.chat = "2002";
+    dev.chat = k.chat;
+    if (dev.chat == "2002") dev.role = orch::Role::User;
     dev.wakeTools();
     for (const char* n : {"skill_save", "note"})
       dev.reg.add(n, "A tool.", [](ArduinoJson::JsonObjectConst, const orch::Principal&) { return orch::ToolResult::ok("done"); },
                   R"({"type":"object"})");
     dev.moreDeps = [](plain::ChatBindingDeps& d) {
       d.railPending = [](const plain::TurnCtx&, const plain::ToolCall&) { return plain::Status::success(); };
+      d.limitChat = [](const std::string& chat) { return plain::chatOnDevice(chat, "1001"); };   // as the device's
     };
     dev.boot();
     int notes = 0;
@@ -285,7 +314,7 @@ void test_the_notes_a_turn_nobody_writes_keeps_are_said_once() {
       dev.sent.clear();
       TEST_ASSERT_TRUE_MESSAGE(dev.binding->turn(msg, out).ok(), what.c_str());
       std::string said;
-      for (const std::string& s : dev.sent) said += has(s, "Waiting for approval") ? s : "";
+      for (const std::string& s : dev.sent) said += has(s, "Waiting for") ? s : "";
       TEST_ASSERT_EQUAL_STRING_MESSAGE(k.line && !turn ? k.line : "", said.c_str(), what.c_str());
     }
   }
@@ -319,6 +348,7 @@ void run() {
   RUN_TEST(test_the_next_plain_order_goes_through_in_the_persons_own_chats);
   RUN_TEST(test_a_marked_task_does_its_harmless_work_and_says_what_was_not_done);
   RUN_TEST(test_a_routine_that_repeats_what_an_earlier_fire_read_posts_it_as_outside_content);
+  RUN_TEST(test_a_reminder_with_no_conversation_to_go_to_is_recorded_with_its_mark);
   RUN_TEST(test_the_notes_a_turn_nobody_writes_keeps_are_said_once);
 }
 
