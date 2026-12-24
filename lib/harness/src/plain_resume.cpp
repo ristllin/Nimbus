@@ -264,6 +264,7 @@ class BootResume {
   }
 
   __attribute__((noinline)) Status sendStored(const intents::OpenTurn& open, std::string& sentText) {   // off run's frame
+    if (d_.toldElsewhere && d_.toldElsewhere(open.turn)) return close(kCauseClosed, false);
     std::string text;
     if (!readAt(open.answerQ) || !wholeText(text)) return Status::fail(Err::NotFound, "plain::resume.answer");
     text = besideCalls(open.turn, true);

@@ -1214,6 +1214,26 @@ class ChatBinding {
     const size_t at = it.x.find(want);
     return at != std::string::npos && (it.x[at + want.size()] == ' ' || it.x[at + want.size()] == '.');
   }
+  // Lane E2-RPT2 (review W3): the results that this report turn had are all told, by the ledger of the jobs. Its answer never left, for
+  // the chat could not start, and they went out as they are meanwhile.
+  bool resultsTold(uint32_t turn) const {
+    namespace tx = nimbus::orch::tx;
+    const std::string id = texts::stubs::kAgentId;
+    tx::ArenaEntry e;
+    tx::Item it;
+    bool any = false;
+    for (size_t i = 0; i < arena_->count(); ++i) {
+      if (!arena_->header(i, e).ok() || e.turn != turn || e.kind != tx::ItemKind::DeviceNote || !arena_->get(i, it).ok()) continue;
+      const bool note = it.note == tx::NoteClass::Agent;   // its first line's one tag, else every one that the device's line names again
+      if (!note && it.x.rfind(texts::device_notes::kReportAgain, 0) != 0) continue;
+      for (size_t at = it.x.find(id); at != std::string::npos; at = note ? std::string::npos : it.x.find(id, at)) {
+        at += id.size();
+        if (!d_.jobs->reported(it.x.substr(at, it.x.find_first_of(" .\n", at) - at))) return false;
+        any = true;
+      }
+    }
+    return any;
+  }
   static bool readFor(nimbus::orch::tx::ItemKind k) {
     using K = nimbus::orch::tx::ItemKind;
     return k == K::DeviceNote || k == K::Delivery || k == K::TurnEnd;
@@ -1430,6 +1450,7 @@ class ChatBinding {
     r.now = d_.platform->nowEpoch;   // a copy: no lambda of the same signature wrapping it (the tg_poll stack gate)
     r.deviceName = d_.deviceName;
     r.memberLines = !ownerChat();   // E2-FIX610: a member's resumed turn gets the member's lines too, as turn()'s
+    if (d_.jobs) r.toldElsewhere = [this](uint32_t turn) { return resultsTold(turn); };
     r.done = [this](const ResumeReport& rep) {
       resume_ = rep;
       resumeRan_ = true;

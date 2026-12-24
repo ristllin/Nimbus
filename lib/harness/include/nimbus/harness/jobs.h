@@ -379,6 +379,7 @@ class JobEngine {
     for (const FreshResult& f : fresh_)
       if (f.chatId == chat) out.insert(out.end(), f.saved.begin(), f.saved.end());
   }
+  bool reported(const std::string& tag) const;   // by the ledger of finished jobs, which outlasts a restart (false: not in it)
   // A run's caps on what turns nobody is writing may start in it.
   static constexpr int kRunMaxReportWaves = 2;
   static constexpr int kRunMaxSpawns = 16;

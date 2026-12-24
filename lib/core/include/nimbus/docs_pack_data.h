@@ -2651,18 +2651,20 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    conversation, and all of a chat's come in one turn: one that the conversation cannot keep (a line holds 60,000
    bytes) goes out as it is, and the turn tells the others. A report turn that a limit of yours stopped before any reply has told
    nobody: its results go out as they are after a minute, or are told once the limit is raised. A result that was told
-   before a restart is not repeated then either (`ChatBinding::judgeReports`). One that
+   before a restart is not repeated then either (`ChatBinding::judgeReports`). An answer that a restart cut before its
+   sending goes out at the next start, unless the results went out as they are meanwhile (Telegram was away and the chat could
+   not start): then it is only closed. A result that
    ended without a word, for whatever cause, or whose answer the channel refused, sends its results as they are at
    once (`plain::reportTurnEnd`), after a restart too. Only where
    the model itself said nothing do the results of a helper that a routine started stay untold: a routine may be silent.
    Known limits: words the model wrote beside a tool call count as the report, so the results do not follow them. Of
    three or more long results sent so, those that no longer fit in 8 KB show 160 characters and name no file (the
    assistant knows the files). Results that go out as they are go out at once, as an answer does. While Telegram cannot
-   be reached they wait in the job journal, which outlasts a restart, and are tried again every minute; where Telegram named a pause
-   (up to an hour), after it. A text of more than 4,000 bytes is several messages: those behind the first pass the device's
-   reply queue, which holds 16 in RAM, and a restart loses what waits there. The oldest message in it stays until Telegram takes or)NIMBUSDOC"},
+   be reached they wait in the job journal, which outlasts a restart, and are tried again every minute; where Telegram named a pause)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-2", "Results - how output reaches you (2/4)",
-   R"NIMBUSDOC(   refuses it; with fewer than four places free it is given up after six tries, as before, so a line that comes late in a long outage is
+   R"NIMBUSDOC(   (up to an hour), after it. A text of more than 4,000 bytes is several messages: those behind the first pass the device's
+   reply queue, which holds 16 in RAM, and a restart loses what waits there. The oldest message in it stays until Telegram takes or
+   refuses it; with fewer than four places free it is given up after six tries, as before, so a line that comes late in a long outage is
    still taken. The files and the chat's history keep both. On a hosted instance the results leave through its own
    Telegram sender, and nothing tries them again there. A report turn that starts the next helper without a word sends its results at once, and the
    later report tells them again. On a hosted instance a file sent with a caption does not count as a word, so the
@@ -2699,12 +2701,12 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    notion", "Linear connector"), so "explain linear regression" is not a Linear
    request; a lowercase "in slack", "on slack" or "to slack" ends the ask ("tend
    to slack in August" and "slack periods" are the word) and "from slack" counts
-   at the end of the ask or before the next step, a time or a topic ("summarize
-   the messages from slack about the outage", "from slack since Monday" count;
-   "from slack to taut" and "from slack demand" do not), never after the words
-   that make it the verb or the idiom ("teams tend)NIMBUSDOC"},
+   at the end of the ask or before the next step, a time or a topic ("summarize)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-3", "Results - how output reaches you (3/4)",
-   R"NIMBUSDOC(   to slack.", "we ran low on slack."), while Slack Connect, a Slack canvas,
+   R"NIMBUSDOC(   the messages from slack about the outage", "from slack since Monday" count;
+   "from slack to taut" and "from slack demand" do not), never after the words
+   that make it the verb or the idiom ("teams tend
+   to slack.", "we ran low on slack."), while Slack Connect, a Slack canvas,
    huddle or workflow name it in any case; "my notion" and "my linear" count
    after "in", "into" or "to" at the end of the ask, Linear's prepositional
    phrases need the capital ("In Linear, list my bugs"), and none is part of a

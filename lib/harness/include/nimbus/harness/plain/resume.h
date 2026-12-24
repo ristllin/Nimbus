@@ -32,7 +32,8 @@ struct HeadState;
 //    - the final answer is stored and whole, an attempt left: it is sent with no model call, then
 //      d and e (any turn, a routine's included). The boot cannot know whether a cut fell before or
 //      inside the earlier send, so a reply that went out just before the cut goes out twice; the e
-//      item names it ("resume:sent-stored");
+//      item names it ("resume:sent-stored"). Not where the person heard of it another way since
+//      (ResumeDeps::toldElsewhere): the e item only;
 //    - no final answer, a turn no person started (a routine, an agent report, a notice): the e item
 //      only, never resumed;
 //    - no final answer, a person's turn: one automatic resume, a turn with trigger Resume, the same
@@ -92,6 +93,8 @@ struct ResumeDeps {
   std::string deviceName;                       // the crash notice's name ("": Nimbus)
   bool memberLines = false;   // the chat is not the owner's: TurnInput::memberLines and ::neutralSwitch of the resumed turn
   std::function<void(const ResumeReport&)> done;   // optional: what the seam did
+  // Optional, lane E2-RPT2: what the stored answer of `turn` tells went out another way since (a sub-agent's results as they are).
+  std::function<bool(uint32_t turn)> toldElsewhere;
 };
 
 // Registers the seam in HookSlot::Resume. InvalidArgument (nothing registered) when a

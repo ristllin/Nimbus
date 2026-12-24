@@ -255,6 +255,7 @@ struct Device {
   }
 
   int refused = 0;   // the texts of results of which nothing left
+  bool bootsLate = false;   // the chat boots in the pump that needs it, and again until it could
   void delivers(const std::string& c, const std::string& t) {
     if (channelDown && jobs->deliversResults()) return ++refused, jobs->notTaken();   // the device's resultsOut (lane E2-RPT2)
     delivered.push_back(c + "|" + t);
@@ -274,6 +275,8 @@ struct Device {
   void runReports(const std::string& chat) {
     int ran = 0;
       (void)plain::deliverReports(*jobs, chat, [this](const std::string& c, std::vector<agent::JobEngine::FreshResult>& results) {
+        if (bootsLate) bootsLate = !boot().ok();   // the device's chatFor: no chat before it booted
+        if (bootsLate) return plain::Status::fail(tx::Err::Busy, "test.reportTurn.noChat");
         if (busyReports || (limitHolds && limitHolds())) {   // both hosts: the head is held, the results are judged all the same
           binding->judgeReports(results);
           return plain::Status::fail(tx::Err::Busy, "test.reportTurn.busy");
@@ -330,6 +333,7 @@ struct Device {
     d.transport = &model;
     d.files = &files;
     d.registry = &reg;
+    d.jobs = jobs.get();   // as both hosts
     d.paidHeld = paidHeld;
     d.sendPart = [this](const std::string& chat, const std::string& part) {
       if (cutAtSend) throw ReportCut{};   // E2-EVP2: a restart before the stored answer goes out
@@ -2397,6 +2401,50 @@ static void test_findings_wait_until_telegram_is_back() {
     TEST_ASSERT_EQUAL_MESSAGE(0, (int)(dev->delivered.size() + dev->sent.size()), what);
   }
 }
+// Lane E2-RPT2 (review W1 and W3): the power goes before a report's stored answer is sent, and the router is away for minutes after
+// it. The chat cannot boot meanwhile, for the boot sends that answer. Whenever Telegram is back, and after one more restart in
+// between too, the person is told once: by the answer, or by the findings where they left first. Red before W3: by both then.
+static void test_a_cut_answer_and_its_findings_are_told_once() {
+  int byAnswer = 0, byFindings = 0;
+  for (int back = 40; back < 68; ++back)
+    for (const bool restart : {false, true}) {
+      const std::string what = "back at pump " + std::to_string(back) + (restart ? ", one more restart" : "");
+      Kept kept;
+      answersOf(kept, 0, 0);
+      {
+        Device dev(kept);
+        TEST_ASSERT_TRUE(dev.boot().ok());
+        TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+        dev.model.push(sp::say("It is 42."));
+        dev.cutAtSend = true;
+        bool cut = false;
+        try {
+          dev.pumps(6, 5000);
+        } catch (const ReportCut&) {
+          cut = true;
+        }
+        TEST_ASSERT_TRUE(cut);
+      }
+      std::unique_ptr<Device> dev;
+      const auto starts = [&] { dev.reset(new Device(kept)), dev->channelDown = dev->bootsLate = true; };
+      starts();
+      if (restart) dev->pumps(30, 5000), starts();
+      dev->pumps(back, 5000);
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)(dev->sent.size() + dev->delivered.size()), what.c_str());
+      dev->channelDown = false;
+      dev->pumps(40, 5000);
+      if (dev->bootsLate) TEST_ASSERT_TRUE_MESSAGE(dev->boot().ok(), what.c_str());   // the person's next message boots it
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)(dev->sent.size() + dev->delivered.size()), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)dev->model.requests().size(), what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(dev->sent.empty() ? has(dev->delivered[0], "The answer of 1.") : has(dev->sent[0], "It is 42."), what.c_str());
+      ++(dev->sent.empty() ? byFindings : byAnswer);
+      dev.reset(new Device(kept));
+      TEST_ASSERT_TRUE(dev->boot().ok());
+      dev->pumps(30, 5000);
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)(dev->sent.size() + dev->delivered.size()), what.c_str());
+    }
+  TEST_ASSERT_TRUE_MESSAGE(byAnswer > 20 && byFindings >= 2, (std::to_string(byAnswer) + " and " + std::to_string(byFindings)).c_str());
+}
 // A reply that went out is told, whatever failed behind it: no code of the turn's own brings the findings beside it (review U7).
 static void test_a_told_report_is_never_followed_by_its_findings() {
   using tx::Err;
@@ -3572,6 +3620,7 @@ int main(int, char**) {
   RUN_TEST(test_a_report_cut_behind_a_connector_call_is_told_once);
   RUN_TEST(test_a_report_answer_the_channel_refused_sends_the_findings);
   RUN_TEST(test_findings_wait_until_telegram_is_back);
+  RUN_TEST(test_a_cut_answer_and_its_findings_are_told_once);
   RUN_TEST(test_a_told_report_is_never_followed_by_its_findings);
   RUN_TEST(test_a_silent_report_lends_its_run_to_no_other_chat);
   RUN_TEST(test_a_routines_helper_may_stay_silent);

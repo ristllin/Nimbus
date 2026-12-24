@@ -2639,6 +2639,13 @@ void JobEngine::markReported(const std::string& tag) {
     hlog::logf("orchestrator: report mark for %s not stored", tag.c_str());
 }
 
+bool JobEngine::reported(const std::string& tag) const {
+  orch::FinishedJob f;
+  for (int i = 0; d_.journal && d_.journal->finished(i, f); ++i)
+    if (tag == f.tag) return !f.unreported;
+  return false;
+}
+
 // The names in a finished record's `files`, one a line.
 static void addNames(const char* at, std::vector<std::string>& to) {
   while (*at) {
