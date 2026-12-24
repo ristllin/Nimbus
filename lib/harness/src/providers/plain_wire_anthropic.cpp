@@ -488,11 +488,14 @@ bool inputField(JsonReader& j, Block& b) {
   return true;
 }
 
-// A string field whose only fact is whether it is empty.
-bool nonEmpty(JsonReader& j, bool& out) {
-  std::string scratch;
-  if (!j.str(&scratch)) return false;
-  out = !scratch.empty();
+// A string of a thinking block, whose only facts are that it is there, quotes and all longer than `more` bytes, and whole. In an
+// answer the transport shortened it may have lost its end (lane E2-BIG1, review B1): then the block is not kept.
+bool thoughtField(JsonReader& j, size_t more, bool& whole) {
+  uint32_t lost = 0;
+  (void)j.peek('"');
+  const size_t from = j.at();
+  if (!j.losing(lost, [&j] { return j.str(nullptr); })) return false;
+  whole = !lost && j.at() - from > more;
   return true;
 }
 
@@ -514,11 +517,9 @@ bool resultField(JsonReader& j, Block& b) {
   });
 }
 
-// The one field whose strings the transport may have shortened (lane E2-BIG1); in another block it is refused (parseBody).
+// The field whose strings may be shortened and are still kept (lane E2-BIG1); in another block it is refused (parseBody).
 bool contentOf(JsonReader& j, Block& b) {
-  j.leftOut = &b.leftOut;
-  const bool ok = resultField(j, b);
-  j.leftOut = nullptr;
+  const bool ok = j.losing(b.leftOut, [&j, &b] { return resultField(j, b); });
   b.shortened = b.shortened || b.leftOut;
   return ok;
 }
@@ -535,11 +536,9 @@ bool blockField(JsonReader& j, const std::string& key, Block& b) {
     case 3: return j.str(&b.name);
     case 4: return inputField(j, b);
     case 5:
-      if (!j.peek('"')) return j.skip();   // read as not a thinking text below
-      b.thinkingText = true;
-      return j.str(nullptr);
-    case 6: return nonEmpty(j, b.signature);
-    case 7: return nonEmpty(j, b.data);
+      return j.peek('"') ? thoughtField(j, 1, b.thinkingText) : j.skip();   // no string: not a thinking text below
+    case 6: return thoughtField(j, 2, b.signature);
+    case 7: return thoughtField(j, 2, b.data);
     case 8: return optStr(j, b.server);
     case 9: return contentOf(j, b);
     case 10:

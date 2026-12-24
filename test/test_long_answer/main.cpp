@@ -198,7 +198,7 @@ static void test_a_cut_at_every_byte_ends_on_a_character() {
 
 // A text of escapes alone, cut again and again while it still arrives, in an escape too.
 static void test_the_room_runs_out_again_and_again() {
-  constexpr size_t kLimit = 40000;   // 20,000, 10,000, then 5,000 B
+  constexpr size_t kLimit = 40000;   // 20,000 B a string, then 15,000 and so on, to 4,743
   for (const bool claude : {true, false})
     for (size_t piece = 1; piece <= 40; ++piece) {
       std::vector<Text> all(6);
@@ -231,7 +231,7 @@ static void test_any_answer_in_any_pieces() {
     }
     ++refused;   // only where every text at its shortest has no room
     size_t keep = limit / 2, least = answer(claude, std::vector<Text>(all.size())).size();
-    while (keep / 2 >= 4096) keep /= 2;
+    while (keep / 4 * 3 >= 4096) keep = keep / 4 * 3;
     for (const Text& t : all) least += std::min(t.raw.size(), keep + 24);
     TEST_ASSERT_TRUE_MESSAGE(least + 512 + 16 > limit, (at + ": refused with room left").c_str());
     plain::ParsedStep step;
@@ -252,8 +252,6 @@ static void test_only_a_connectors_result_may_lose_its_end() {
   };
   const Case cases[] = {
       {"a reply", true, R"(,{"type":"text","text":")" + x + "\"}"},
-      {"thinking", true, R"(,{"type":"thinking","thinking":")" + x + R"(","signature":"s"})"},
-      {"a signature", true, R"(,{"type":"thinking","thinking":"t","signature":")" + x + "\"}"},
       {"a call's arguments", true, R"(,{"type":"tool_use","id":"t1","name":"note","input":{"v":")" + x + "\"}}"},
       {"a connector call's arguments", true, R"(,{"type":"mcp_tool_use","id":"t1","name":"n","server_name":"s","input":{"v":")" + x + "\"}}"},
       {"a fetched page", true, R"(,{"type":"web_fetch_tool_result","tool_use_id":"t1","content":{"type":"web_fetch_result","content":{"source":{"data":")" + x + "\"}}}}"},
@@ -261,7 +259,7 @@ static void test_only_a_connectors_result_may_lose_its_end() {
       {"text of another tool", true, R"(,{"type":"some_tool_result","tool_use_id":"t1","content":")" + x + "\"}"},
       {"a result's own fields", true, R"(,{"type":"mcp_tool_result","tool_use_id":"t1","note":")" + x + R"(","content":"ok"})"},
       {"a message", false, R"(,{"type":"message","id":"m9","role":"assistant","content":[{"type":"output_text","text":")" + x + "\"}]}"},
-      {"reasoning", false, R"(,{"type":"reasoning","id":"r1","summary":[],"encrypted_content":")" + x + "\"}"},
+      {"a summary", false, R"(,{"type":"reasoning","id":"r1","summary":[{"type":"summary_text","text":")" + x + R"("}],"encrypted_content":"e"})"},
       {"arguments", false, R"(,{"type":"function_call","id":"f1","call_id":"f1","name":"note","arguments":")" + x + "\"}"},
       {"a connector call's arguments", false, R"(,{"type":"mcp_call","id":"t1","server_label":"s","name":"n","error":null,"output":"ok","arguments":")" + x + "\"}"},
       {"an error", false, R"(,{"type":"mcp_call","id":"t1","server_label":"s","name":"n","arguments":"{}","output":null,"error":")" + x + "\"}"},
@@ -277,6 +275,63 @@ static void test_only_a_connectors_result_may_lose_its_end() {
     const Read r = read(sent, kLimit);
     TEST_ASSERT_TRUE_MESSAGE(r.room && r.shortened, c.name);
     TEST_ASSERT_FALSE_MESSAGE(parse(c.claude, r, step).ok(), c.name);
+  }
+}
+
+// Review B1: many results of a middle size, and one string of the model's own that is longer than the results may stay. What only
+// comes back to the model later (thinking, its signature, OpenAI's encrypted reasoning) loses its end and is not kept, the rest
+// is read; and the results are not cut shorter than they must be, so a reply is not the string that is cut.
+static void test_the_models_own_long_strings_do_not_lose_the_answer() {
+  struct Case {
+    bool claude;
+    int results;
+    size_t each, own;
+    const char* what;   // "": a reply of that size
+  };
+  const Case cases[] = {{true, 12, 24, 17 * 1024, "signature"},  {true, 20, 16, 9 * 1024, "signature"},
+                        {true, 6, 60, 57600, "signature"},       {true, 12, 24, 17 * 1024, "thinking"},
+                        {true, 12, 24, 17 * 1024, "data"},       {false, 20, 16, 9 * 1024, "encrypted"},
+                        {false, 12, 24, 17 * 1024, "encrypted"}, {true, 40, 8, 5 * 1024, ""},
+                        {false, 40, 8, 5 * 1024, ""}};
+  int cuts = 0;
+  for (const Case& c : cases) {
+    Text t;
+    t.fill(c.each * 1024);
+    const std::string own(c.own, 'o'), what = c.what, at = what + " " + std::to_string(c.results) + " x " + std::to_string(c.each) + " KB";
+    std::string part;
+    if (what == "signature") part = R"(,{"type":"thinking","thinking":"t","signature":")" + own + "\"}";
+    if (what == "thinking") part = R"(,{"type":"thinking","thinking":")" + own + R"(","signature":"s"})";
+    if (what == "data") part = R"(,{"type":"redacted_thinking","data":")" + own + "\"}";
+    if (what == "encrypted") part = R"(,{"type":"reasoning","id":"rs_1","summary":[],"encrypted_content":")" + own + "\"}";
+    if (what.empty()) part = c.claude ? R"(,{"type":"text","text":")" + own + "\"}" : R"(,{"type":"message","id":"m9","role":"assistant","content":[{"type":"output_text","text":")" + own + "\"}]}";
+    part += c.claude ? R"(,{"type":"text","text":"Done."})" : R"(,{"type":"message","id":"m9","role":"assistant","content":[{"type":"output_text","text":"Done."}]})";
+    const Read r = read(answer(c.claude, std::vector<Text>(c.results, t), part), 256 * 1024);
+    TEST_ASSERT_TRUE_MESSAGE(r.room && r.shortened, at.c_str());
+    plain::ParsedStep step;
+    const plain::Status st = parse(c.claude, r, step);
+    TEST_ASSERT_TRUE_MESSAGE(st.ok(), (at + ": " + st.where).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(c.results, (int)step.ran.size(), at.c_str());
+    const bool cutIt = r.resp.body.find(own) == std::string::npos;   // twelve results of 24 KB may stay longer than 17 KB each
+    TEST_ASSERT_EQUAL_MESSAGE(what == "encrypted" && !cutIt, (int)step.meta.size(), at.c_str());
+    cuts += cutIt;
+    TEST_ASSERT_TRUE_MESSAGE(step.text.size() > 5 && step.text.compare(step.text.size() - 5, 5, "Done.") == 0, at.c_str());
+    if (what.empty()) TEST_ASSERT_TRUE_MESSAGE(step.text.find(own + "Done.") != std::string::npos, at.c_str());
+    TEST_ASSERT_EQUAL_UINT32(2041, step.usage.promptTokens);
+  }
+  TEST_ASSERT_TRUE_MESSAGE(cuts >= 1, "no string of the model's own was cut: the rows show nothing");
+  // Before every connector call Claude's thinking is sent back: whole it is kept, without its end neither it nor what follows.
+  for (const size_t own : {(size_t)3000, (size_t)30000}) {
+    const std::string sent = answer(true, {}, R"(,{"type":"thinking","thinking":"t","signature":")" + std::string(own, 'o') +
+                                                  R"("},{"type":"tool_use","id":"t1","name":"note","input":{}},{"type":"thinking","thinking":"u","signature":"s"})" +
+                                                  R"(,{"type":"some_tool_result","content":[)" + std::string(40000, ' ') + "]}");
+    const size_t at = sent.find(R"({"type":"text","text":"Looking)");
+    std::string first = sent;   // without the text before it, which ends the run by itself
+    first.erase(at, sent.find("},", at) + 2 - at);
+    const Read r = read(first, first.size() - (own > 3000 ? 100 : 0));
+    plain::ParsedStep step;
+    TEST_ASSERT_TRUE(parse(true, r, step).ok());
+    TEST_ASSERT_EQUAL(own > 3000, r.shortened);
+    TEST_ASSERT_EQUAL_MESSAGE(own > 3000 ? 0 : 2, (int)step.meta.size(), std::to_string(own).c_str());
   }
 }
 
@@ -357,6 +412,7 @@ int main(int, char**) {
   RUN_TEST(test_the_room_runs_out_again_and_again);
   RUN_TEST(test_any_answer_in_any_pieces);
   RUN_TEST(test_only_a_connectors_result_may_lose_its_end);
+  RUN_TEST(test_the_models_own_long_strings_do_not_lose_the_answer);
   RUN_TEST(test_a_picture_in_a_result_costs_no_words);
   RUN_TEST(test_an_answer_of_many_short_texts_has_no_room);
   RUN_TEST(test_an_answer_that_broke_off_is_not_too_long);

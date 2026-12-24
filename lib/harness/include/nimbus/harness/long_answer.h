@@ -7,8 +7,8 @@
 //
 // A connector the provider runs can put a text of any length into an answer. An answer that fits stays as it came. Only
 // where the next bytes would pass the limit are its longest strings shortened, in the body itself and with no second
-// buffer: each to half the limit, and again to half of that each time the room runs out, never under 4 KB. What still
-// comes of a shortened string is counted and dropped, so the rest of the answer (what the model said, its usage) is read.
+// buffer: each to half the limit, and again to three quarters of that each time the room runs out, never under 4 KB. What
+// still comes of a shortened string is counted and dropped, so the rest of the answer (what the model said, its usage) is read.
 //
 // It knows JSON strings, not providers. A shortened string ends in kCutMark and the number of its bytes that were left out.
 // The mark is a control byte, which no JSON string may hold, so every strict reader refuses it: plain_json_reader.h takes it

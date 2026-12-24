@@ -29,9 +29,10 @@ bool LongAnswer::add(const char* p, size_t n) {
   return true;
 }
 
-// The body once more from its start, written over itself, its strings at half of what they may hold now.
+// The body once more from its start, written over itself, its strings at three quarters of what they may hold now (at first
+// half the limit): in small steps, so that no string is cut that the longer ones could have made room for (review B1).
 bool LongAnswer::shorten() {
-  const size_t keep = (keep_ ? keep_ : limit_) / 2, end = b_.size();
+  const size_t keep = keep_ ? keep_ / 4 * 3 : limit_ / 2, end = b_.size();
   if (keep < kKeepLeast) return false;
   const bool open = in_ && cut_;   // the string that still arrives has lost some already: it goes on where it stood
   const size_t lost = open ? len_ - (w_ - from_) : 0;

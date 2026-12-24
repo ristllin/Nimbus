@@ -498,12 +498,8 @@ R7_NOINLINE bool ranKey(Ctx& c, uint32_t k) {
   if (k == 9) return optStr(c.j, it.status);
   if (k > 11 || c.j.peek('n')) return c.j.skip();   // null: none
   if (c.j.peek('"')) it.answered = true;
-  if (k == 10) {   // the one string the transport may have shortened; another item's is refused (parseBody)
-    c.j.leftOut = &it.leftOut;
-    const bool ok = optStr(c.j, it.output);
-    c.j.leftOut = nullptr;
-    return ok;
-  }
+  // The string that may be shortened and is still kept (lane E2-BIG1); another item's is refused (parseBody).
+  if (k == 10) return c.j.losing(it.leftOut, [&c, &it] { return optStr(c.j, it.output); });
   it.answered = true;
   if (c.j.peek('"')) return c.j.str(&it.error);
   const size_t from = c.j.at();
@@ -512,15 +508,24 @@ R7_NOINLINE bool ranKey(Ctx& c, uint32_t k) {
   return true;
 }
 
+// Encrypted reasoning that lost its end in an answer the transport shortened is none (review B1): the item is not kept.
+R7_NOINLINE bool encKey(Ctx& c) {
+  uint32_t lost = 0;
+  const bool ok = c.j.losing(lost, [&c] { return optStr(c.j, c.it->enc); });
+  if (lost) c.it->enc.clear();
+  return ok;
+}
+
 bool itemKey(Ctx& c, const std::string& key) {
   static const char* const kFields[] = {"type",    "id",      "call_id",      "name",   "arguments", "encrypted_content",
                                         "content", "summary", "server_label", "status", "output",    "error"};
   Item& it = *c.it;
   uint32_t k = 0;
   if (!fieldOnce(key, kFields, sizeof kFields / sizeof kFields[0], it.seen, k)) return false;
-  std::string* const into[] = {&it.type, &it.id, &it.callId, &it.name, &it.args, &it.enc};
+  std::string* const into[] = {&it.type, &it.id, &it.callId, &it.name, &it.args};
+  if (k == 5) return encKey(c);
   if (k == 4) it.argsString = c.j.peek('"');
-  if (k < 6) return optStr(c.j, *into[k]);
+  if (k < 5) return optStr(c.j, *into[k]);
   if (k == 6) return c.j.peek('[') ? readList(c, contentPart) : c.j.skip();
   if (k > 7) return ranKey(c, k);
   if (k != 7) return c.j.skip();

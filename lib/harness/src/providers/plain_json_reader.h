@@ -73,6 +73,15 @@ class JsonReader {
   // Where the transport may have shortened a string (long_answer.h): the bytes left out are added here. Null: such a string
   // is not JSON, as any with a raw control byte.
   uint32_t* leftOut = nullptr;
+  // `read()` reads such strings: what they lost is added to `lost`.
+  template <typename F>
+  bool losing(uint32_t& lost, F read) {
+    uint32_t* const before = leftOut;
+    leftOut = &lost;
+    const bool ok = read();
+    leftOut = before;
+    return ok;
+  }
   // A non-negative integer (saturating at UINT32_MAX) or null (0).
   bool count(uint32_t& out);
   // Any one value, read without recursion (the device's stack never grows with the answer's
