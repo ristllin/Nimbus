@@ -557,7 +557,7 @@ class Engine2Host {
 
   // Lane E2-P-HOST2: one sub-agent's report as its own turn in the chat that started it (plain::deliverReports,
   // after the job pump, between turns). Busy, nothing stored, when no turn can run for that chat now.
-  plain::Status reportTurn(const std::string& chat, const std::string& note) {
+  plain::Status reportTurn(const std::string& chat, std::vector<agent::JobEngine::FreshResult>& results) {
     const plain::Status busy = plain::Status::fail(nimbus::orch::tx::Err::Busy, "nimbusd::Engine2Host::reportTurn");
     const nimbus::orch::Role role = roleOf(chat);
     std::string line;
@@ -572,7 +572,7 @@ class Engine2Host {
     plain::ChatMessage msg;
     msg.trigger = plain::Trigger::AgentResult;
     msg.standIn = standIn;
-    msg.text = note;
+    msg.reports = &results;
     msg.ch = chat == o_.chatId ? "web" : "tg";
     msg.tzMinutes = tzNow();
     textSent_ = false;

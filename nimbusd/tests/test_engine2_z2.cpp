@@ -28,6 +28,7 @@
 #include "hosted_skills.h"
 #include "http_control.h"
 #include "reply_buffer.h"
+#include "report_turn.h"
 #include "nimbus/orch/provider_park.h"
 #include "test_util.h"
 
@@ -234,7 +235,7 @@ void caseRules(ndtest::Ctx& c) {
   // A note an agent's report changed waits for the owner; /prefs lists it and approves it.
   h.model.push(sp::call("note", R"({"op":"set","key":"tea","value":"Buy oolong.","pin":true})"));
   h.model.push(sp::say("Noted."));
-  (void)h.host->reportTurn(nimbusd::kWebChatId, "Agent tea-shops finished: three shops sell oolong.");
+  (void)ndtest::reportTurn(*h.host, nimbusd::kWebChatId, "job0007", "three shops sell oolong.");
   c.ok(!has(slurp(dir + "/mem/notes/owner.md"), "oolong") && has(slurp(dir + "/mem/notes/owner.pending.md"), "oolong"),
        "the report's note change is held");
   std::vector<nimbus::orch::notes::PendingNote> held;

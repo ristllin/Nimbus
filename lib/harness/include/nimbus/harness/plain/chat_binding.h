@@ -13,6 +13,7 @@
 #include "nimbus/harness/channel.h"
 #include "nimbus/harness/http.h"
 #include "nimbus/harness/log.h"
+#include "nimbus/harness/plain/agents.h"   // agentReportNote (lane E2-RPT2)
 #include "nimbus/harness/plain/chat_skills.h"
 #include "nimbus/harness/plain/compact.h"
 #include "nimbus/harness/jobs.h"   // kOutsideContentCloseLine: the one fence (RB-Q2a)
@@ -460,8 +461,8 @@ struct ChatMessage {
   std::vector<nimbus::orch::tx::Part> parts;     // its photos (Image parts "p<ref>")
   bool photosBlind = false;                      // TurnCtx::photosBlind: the head takes no images (E2-P-PHOTO)
   std::vector<std::string> stored;               // TurnInput::stored (lane E2-FIX10)
-  // Lane E2-P-SUB: Owner for a person's message; AgentResult for a sub-agent's report turn (text is
-  // its agent device note, outside content, so the rails gate its writes; plain/agents.h).
+  // Lane E2-P-SUB: Owner for a person's message; AgentResult for a sub-agent's report turn (`reports`: each
+  // is an agent device note, outside content, so the rails gate its writes; plain/agents.h).
   Trigger trigger = Trigger::Owner;
   bool probe = false;                            // the park's re-check request (MessageGate::probe, E2-FIX14)
   bool standIn = false;                          // the head is held: start on its fall-back (GateVerdict::StandIn, E2-PARK1)
@@ -469,6 +470,7 @@ struct ChatMessage {
   // Lane E2-SML3: a wake-up's or reminder's text written after outside content was read (schedule::ChatFire::outside): it is
   // the turn's task as ever, and the turn runs under the rails from its start.
   bool outside = false;
+  std::vector<agent::JobEngine::FreshResult>* reports = nullptr;   // lane E2-RPT2: a report turn's results; `fate` is set in each
   bool closed = false;       // lane E2-CCH2: the turn runs under a class of the unattended policy: its note says what is closed
 };
 
@@ -758,7 +760,8 @@ class ChatBinding {
     const bool person = msg.trigger != Trigger::AgentResult && msg.trigger != Trigger::Routine;
     TurnInput& in = in_;
     renew(in);
-    if (!takeText(msg, in)) return Status::success();   // E2-REP6: every report of it was told before a restart
+    const Status taken = takeText(msg, in);
+    if (!taken.ok()) return taken.err == tx::Err::NotFound ? Status::success() : taken;
     // E2-PARK1: a held head's message starts on its fall-back; with none open now, nothing is stored or sent.
     if (msg.standIn && !standInFor(msg, in)) return Status::fail(tx::Err::Busy, "plain::ChatBinding::turn.held");
     const uint32_t now = d_.platform->nowMs();
@@ -810,6 +813,7 @@ class ChatBinding {
       st = Status::fail(tx::Err::TooLarge, "plain::ChatBinding::turn.memory");
     }
     replyOut_ = nullptr;   // it pointed into the turn
+    refusedReports(msg, out.reportsRefused);
     turnDone(msg, out, person);
     return st.err == tx::Err::Busy ? Status::fail(tx::Err::Io, st.where) : st;   // Busy: nothing was stored
   }
@@ -967,9 +971,6 @@ class ChatBinding {
     for (const NoticeRow& r : owed) left += owes(r.id);
     return left;
   }
-  // The notice note of row `id` in the conversation in RAM: 0 none, 1 stored on the card, -1 held (not stored).
-  int noticeInRam(uint64_t id) const { return id ? noteInRam(nimbus::orch::tx::NoteClass::Notice, id, nullptr) : 0; }
-
   // Lane E2-SCHED: this chat as the sink of a reminder or routine fire (plain::deliverHeld): its
   // channel's delivery and a routine device note appended to its transcript between its turns.
   OwnerSink ownerSink() {
@@ -1059,114 +1060,126 @@ class ChatBinding {
     return true;
   }
 
-  // E2-REP6 (review F4): the job tag a report's section of an agent note names on its first line, at `at`
-  // ("[agent report] <name> id=<tag>...", agentReportNote); "" for any other text.
-  static std::string reportTagOf(const std::string& note, size_t at = 0) {
-    namespace dn = texts::stubs;
-    if (note.compare(at, sizeof(dn::kAgentReport) - 1, dn::kAgentReport) != 0) return std::string();
-    const std::string head = note.substr(at, note.find('\n', at) - at);
-    const size_t id = head.rfind(dn::kAgentId);
-    if (id == std::string::npos) return std::string();
-    const size_t from = id + std::char_traits<char>::length(dn::kAgentId);
-    return head.substr(from, head.find(' ', from) - from);
-  }
-  // Where the section of a joined note that begins at `at` ends (lane E2-EVP2, S1 of its review): behind its fence's closing line.
-  // With a line end after it that line stands between two sections alone, and a helper's own words cannot make it
-  // (fenceOutsideContent defangs it).
-  static size_t sectionEnd(const std::string& note, size_t at) {
-    const size_t close = note.find(agent::kOutsideContentCloseLine, at);
-    return close == std::string::npos ? note.size() : close + std::strlen(agent::kOutsideContentCloseLine) - 1;
-  }
-
-  // The files the head line of a report's section names (agentReportNote: "... saved whole as <path>", once for each).
-  static void savedFilesOf(const std::string& head, std::vector<std::string>& out) {
-    constexpr size_t kMark = sizeof(texts::stubs::kAgentSaved) - 1;
-    for (size_t at = head.find(texts::stubs::kAgentSaved), next; at != std::string::npos; at = next) {
-      next = head.find(texts::stubs::kAgentSaved, at + kMark);
-      out.push_back(head.substr(at + kMark, next - at - kMark));   // the last one: to the end
-    }
-  }
-
-  // The turn's text and the device's facts beside it. Of a report turn's note the results that were told already are left out
-  // (logged): each is judged by itself, whatever it was joined with. One a restart cut before is said to be so. False: all were told.
-  // Lane E2-INT630: `in.stored`, the files this conversation holds or is about to: the message's own, those a report's head names,
-  // and for a person's message those of the results that wait for their report turn here. They render no file list anew.
-  bool takeText(const ChatMessage& msg, TurnInput& in) const {
+  // The turn's text and the device's facts beside it. NotFound: a report turn with nothing to tell in a turn (each result says
+  // why: FreshResult::fate). Busy: no memory to read the results' notes: they wait.
+  // Lane E2-INT630: `in.stored`, the files this conversation holds or is about to: the message's own, those of a report turn's
+  // results, and for a person's message those of the results that wait for their report turn here. They render no file list anew.
+  Status takeText(const ChatMessage& msg, TurnInput& in) const {
     in.notes = msg.notes;
     in.text = msg.text;
     in.stored = msg.stored;
     if (personTrigger(msg.trigger) && d_.jobs) d_.jobs->parkedFiles(cfg_.chatId, in.stored);
-    bool again = false;
-    for (size_t at = 0; msg.trigger == Trigger::AgentResult && at < in.text.size();) {
-      const std::string tag = reportTagOf(in.text, at);
-      savedFilesOf(in.text.substr(at, in.text.find('\n', at) - at), in.stored);
-      const size_t next = sectionEnd(in.text, at) + 1;
-      const int held = tag.empty() ? 0 : noteInRam(nimbus::orch::tx::NoteClass::Agent, 0, &tag);
-      again = again || held == kCutNote;
-      if (!held || held == kCutNote) {
-        at = next;
+    try {
+      if (msg.reports && !takeReports(*msg.reports, in)) return Status::fail(nimbus::orch::tx::Err::NotFound, "plain::ChatBinding::turn.told");
+    } catch (const std::bad_alloc&) {
+      return Status::fail(nimbus::orch::tx::Err::Busy, "plain::ChatBinding::turn.memory");
+    }
+    if (msg.closed) in.notes.push_back(texts::device_notes::kClosedHere);
+    return Status::success();
+  }
+  static void refusedReports(const ChatMessage& msg, uint32_t refused) {
+    for (size_t i = 0; refused; ++i, refused >>= 1)
+      if (refused & 1u) (*msg.reports)[i].fate = agent::JobEngine::FreshResult::Fate::Raw;
+  }
+  // Lane E2-RPT2: each result is judged by itself, whatever it comes with. Its note is stored once: one whose turn was cut short
+  // is named again by the device's line behind it, and that line is the count of its second try.
+  bool takeReports(std::vector<agent::JobEngine::FreshResult>& results, TurnInput& in) const {
+    using Fate = agent::JobEngine::FreshResult::Fate;
+    namespace dn = texts::device_notes;
+    std::string again;
+    bool any = false;
+    for (agent::JobEngine::FreshResult& f : results) {
+      bool before = false, inView = false;
+      f.fate = fateOf(f.tag, before, inView);
+      in.reports.emplace_back();   // its place, in a refusal's bit too (TurnOutcome::reportsRefused)
+      if (f.fate != Fate::InTurn) {
+        agent::hlog::logf("plain(%s): the report of %s %s", cfg_.chatId.c_str(), f.tag.c_str(),
+                          f.fate == Fate::Told ? "is in the conversation already: not run again" : "goes out as it is");
         continue;
       }
-      agent::hlog::logf("plain(%s): the report of %s is in the conversation already: not run again", cfg_.chatId.c_str(), tag.c_str());
-      in.text.erase(at, next - at);
+      any = true;
+      in.stored.insert(in.stored.end(), f.saved.begin(), f.saved.end());
+      if (before) again += texts::stubs::kAgentId + f.tag;
+      if (inView) in.reportsAgain = true;
+      else in.reports.back() = agentReportNote(f);
     }
-    if (!in.text.empty() && in.text.size() < msg.text.size() && in.text.back() == '\n') in.text.pop_back();   // its last one left
-    if (again) in.notes.push_back(texts::device_notes::kReportAgain);
-    if (msg.closed) in.notes.push_back(texts::device_notes::kClosedHere);
-    return !in.text.empty() || msg.text.empty();
+    if (!again.empty()) in.notes.push_back(dn::kReportAgain + again + dn::kReportAgainEnd);
+    return any;
   }
 
-  // The report of job `tag` was told when its agent note is in the conversation in RAM, and the note's own turn came to an end of
-  // its own: a final answer or a delivery (the boot's resume sends a stored answer), or a stop it told of itself. Not the stop at
-  // a limit of the owner's before any reply (lane E2-UNA2, review Z1): that line says nothing of the report, so it is told when a
-  // turn may run again, however often a limit came between. A report whose
-  // answer was stored before a restart, and whose job was not yet marked reported, is not told a second time. One a restart cut
-  // before that told nobody (lane E2-EVP2: the boot only closes the turn): it runs again, once. A report whose note is there
-  // twice counts as told, so a report turn that brings the device down is not tried for ever.
-  static constexpr int kCutNote = 2;
-  // The newest device note of class `cls` in RAM: a notice of row `row`, or a told report of job `tag`. 0: none; 1: stored on
-  // the card; -1: held in RAM (the card refused it); kCutNote: a report that was not told. One decoding loop (image bytes).
-  int noteInRam(nimbus::orch::tx::NoteClass cls, uint64_t row, const std::string* tag) const {
+  // What becomes of the result of job `tag`, by the conversation in RAM. `before`: a turn had it and did not tell it; `inView`:
+  // its note stands in the request. Of the turns that had it (its note, or the line that names it again):
+  //   one with a final answer or a delivery (the boot's resume sends a stored answer) told it: a result whose job was not marked
+  //     before a restart is not told a second time;
+  //   one a limit of the owner's stopped before any reply told nothing (lane E2-UNA2, review Z1) and does not count: the result is
+  //     told when a turn may run again, however often a limit came between;
+  //   one that ended by itself without a word (a failed provider, the rounds used up) sends it out as it is (lane E2-RPT2);
+  //   one a restart cut runs again, once (lane E2-EVP2: the boot only closes it). Cut twice it goes out as it is: a report turn
+  //     that brings the device down is not tried for ever.
+  agent::JobEngine::FreshResult::Fate fateOf(const std::string& tag, bool& before, bool& inView) const {
     namespace tx = nimbus::orch::tx;
+    using Fate = agent::JobEngine::FreshResult::Fate;
     tx::ArenaEntry e;
     tx::Item it;
     TurnEnds ends;
-    bool cut = false, stopped = false;   // a note of `tag` stood in a turn a restart cut; in one a limit stopped
+    int cuts = 0;
     for (size_t i = arena_ ? arena_->count() : 0; i-- > 0;) {
-      if (!arena_->header(i, e).ok() || !readFor(e.kind, tag) || !arena_->get(i, it).ok()) continue;
+      if (!arena_->header(i, e).ok() || !readFor(e.kind) || !arena_->get(i, it).ok()) continue;
       ends.see(it, e.turn);
-      if (!noteIs(it, cls, row, tag)) continue;
-      const bool limit = ends.stopped(e.turn);
-      if (!tag || e.turn == ends.ended || (cut && !limit)) return (e.flags & tx::kItemNotStored) ? -1 : 1;
-      (limit ? stopped : cut) = true;
+      const bool note = noteOf(it, tag);
+      if (!note && !namedAgain(it, tag)) continue;
+      if (e.turn == ends.told) return Fate::Told;
+      if (e.turn == ends.silent) return Fate::Raw;
+      before = true;
+      inView = inView || (note && engine_->head() && e.q > engine_->head()->thru);
+      if (e.turn != ends.limited && ++cuts == 2) return Fate::Raw;
     }
-    return cut || stopped ? kCutNote : 0;
+    return Fate::InTurn;
   }
-  // Of the turns behind a place, read backward: the newest that came to an end of its own, and that a limit stopped.
+  // Of the turns behind a place, read backward: the newest that told, that ended by itself without a word, that a limit stopped.
+  // The boot's closing of a cut one is no end.
   struct TurnEnds {
-    uint32_t ended = 0, limited = 0;
+    uint32_t told = 0, silent = 0, limited = 0;
     void see(const nimbus::orch::tx::Item& it, uint32_t turn) {
-      if (endsTurn(it)) ended = turn;
-      if (it.kind == nimbus::orch::tx::ItemKind::TurnEnd && it.end.cause == kCausePaused) limited = turn;
+      using K = nimbus::orch::tx::ItemKind;
+      const std::string& cause = it.end.cause;
+      if (it.fin || it.kind == K::Delivery || (it.kind == K::TurnEnd && cause == kCauseReply)) told = turn;
+      else if (it.kind == K::TurnEnd && cause != kCauseClosed) (cause == kCausePaused ? limited : silent) = turn;
     }
-    bool stopped(uint32_t turn) const { return turn == limited && turn != ended; }   // (a reply before the stop has its own item)
   };
-  static bool noteIs(const nimbus::orch::tx::Item& it, nimbus::orch::tx::NoteClass cls, uint64_t row, const std::string* tag) {
-    if (it.kind != nimbus::orch::tx::ItemKind::DeviceNote || it.note != cls) return false;
-    if (!tag) return it.m == row;
-    for (size_t at = 0; at < it.x.size(); at = sectionEnd(it.x, at) + 1)
-      if (reportTagOf(it.x, at) == *tag) return true;
-    return false;
+  // The first line of an agent note names its job ("[agent report] <name> id=<tag>[ failed][ saved whole as <file>]...",
+  // agentReportNote): the device wrote it. A helper's own words stand behind it, inside the fence, and the names it gave its
+  // files behind the tag.
+  static bool noteOf(const nimbus::orch::tx::Item& it, const std::string& tag) {
+    namespace dn = texts::stubs;
+    if (it.kind != nimbus::orch::tx::ItemKind::DeviceNote || it.note != nimbus::orch::tx::NoteClass::Agent) return false;
+    std::string head = it.x.substr(0, it.x.find('\n'));
+    head.resize(std::min(head.size(), head.find(dn::kAgentSaved)));
+    const size_t id = head.rfind(dn::kAgentId);
+    const std::string want = dn::kAgentId + tag;
+    return id != std::string::npos && (head.compare(id, std::string::npos, want) == 0 ||
+                                       head.compare(id, std::string::npos, want + dn::kAgentFailed) == 0);
   }
-  // The kinds noteInRam decodes: the notes, and for a report what may end a turn.
-  static bool readFor(nimbus::orch::tx::ItemKind k, bool report) {
-    using K = nimbus::orch::tx::ItemKind;
-    return k == K::DeviceNote || (report && (k == K::Assistant || k == K::Delivery || k == K::TurnEnd));
+  static bool namedAgain(const nimbus::orch::tx::Item& it, const std::string& tag) {
+    if (it.kind != nimbus::orch::tx::ItemKind::DeviceNote || it.x.rfind(texts::device_notes::kReportAgain, 0) != 0) return false;
+    const std::string want = texts::stubs::kAgentId + tag;
+    const size_t at = it.x.find(want);
+    return at != std::string::npos && (it.x[at + want.size()] == ' ' || it.x[at + want.size()] == '.');
   }
-  // The turn came to an end of its own with this item; the boot's closing of a cut one is none, nor a limit's stop.
-  static bool endsTurn(const nimbus::orch::tx::Item& it) {
+  static bool readFor(nimbus::orch::tx::ItemKind k) {
     using K = nimbus::orch::tx::ItemKind;
-    return it.fin || it.kind == K::Delivery || (it.kind == K::TurnEnd && it.end.cause != kCauseClosed && it.end.cause != kCausePaused);
+    return k == K::DeviceNote || k == K::Assistant || k == K::Delivery || k == K::TurnEnd;
+  }
+  // The newest notice of row `row` in RAM. 0: none; 1: stored on the card; -1: held in RAM (the card refused it).
+  int noticeInRam(uint64_t row) const {
+    namespace tx = nimbus::orch::tx;
+    tx::ArenaEntry e;
+    tx::Item it;
+    for (size_t i = arena_ && row ? arena_->count() : 0; i-- > 0;)
+      if (arena_->header(i, e).ok() && e.kind == tx::ItemKind::DeviceNote && arena_->get(i, it).ok() &&
+          it.note == tx::NoteClass::Notice && it.m == row)
+        return (e.flags & tx::kItemNotStored) ? -1 : 1;
+    return 0;
   }
 
   // Lane E2-FIX13: does the conversation in RAM hold this message as a person's item already (its

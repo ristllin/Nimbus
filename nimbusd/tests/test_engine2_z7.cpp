@@ -24,6 +24,7 @@
 #include "engine2_route.h"
 #include "http_control.h"
 #include "reply_buffer.h"
+#include "report_turn.h"
 #include "test_util.h"
 
 namespace sp = harness_test::scripted;
@@ -91,7 +92,7 @@ void caseRuns(ndtest::Ctx& c) {
   rig.jobs().setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, true, false, 0u});
   h.model.push(sp::call("agent_start", R"({"name":"early","task":"step"})"));
   h.model.push(sp::say("Noted."));
-  (void)h.host->reportTurn("owner", "Agent early finished: step done.");
+  (void)ndtest::reportTurn(*h.host, "owner", "job0001", "step done.");
   rig.jobs().setSpawnOrigin(agent::JobEngine::SpawnOrigin{});
   c.ok(has(h.model.last().body, "'early' did not start: no run is open for automatic follow-ups"),
        "a report wave with no run open says that no run is open");
@@ -109,7 +110,7 @@ void caseRuns(ndtest::Ctx& c) {
     h.model.push(sp::call("agent_start", "{\"name\":\"" + name + "\",\"task\":\"step " + std::to_string(wave) + "\"}"));
     h.model.push(sp::say("Next."));
     h.sent.clear();
-    (void)h.host->reportTurn("owner", "Agent w finished: step done.");
+    (void)ndtest::reportTurn(*h.host, "owner", "r" + name, "step done.");
     rig.jobs().setSpawnOrigin(agent::JobEngine::SpawnOrigin{});
     // this wave's own result names its job: refused by the caps, or past them (no key in this test: the fabric's line)
     const bool refused = has(h.model.last().body, "'" + name + "' did not start: " + kCapped);
@@ -348,7 +349,7 @@ void caseQuietReports(ndtest::Ctx& c) {
   c.ok(rig.jobs().reportHeld(routine), "in quiet hours a routine spawn's report is held");
   c.ok(!rig.jobs().reportHeld(attended), "...the owner's own spawn's is not (v5.2.0: at once)");
   h.model.push(sp::say("The job is done."));
-  const agent::plain::Status ran = h.host->reportTurn("owner", "Agent mine finished: done.");
+  const agent::plain::Status ran = ndtest::reportTurn(*h.host, "owner", "job0009", "done.");
   c.ok(ran.ok() && !h.sent.empty() && h.sent.back().text == "The job is done.", "the report turn itself runs at once");
   quiet = false;
   c.ok(!rig.jobs().reportHeld(routine), "once quiet hours end the routine's report is not held");

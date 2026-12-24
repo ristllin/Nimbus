@@ -247,6 +247,7 @@ struct Turn {
   std::vector<uint64_t> callQ;         // the q of each call of the round being run (pairing)
   uint64_t curCallQ = 0;               // the q of the call whose result is being stored
   bool storeFailed = false;            // the arena refused an item: the turn ends
+  uint32_t reportsRefused = 0;         // TurnOutcome::reportsRefused (E2-RPT2)
   uint32_t lostAtOpen = 0;             // TxLog::lostCount() at the open (E2-BFIX1: an item given up this turn)
   bool storageLineDue = false;
   bool fileSetChanged = false;
@@ -876,13 +877,11 @@ class TurnRun {
   Status storeInput(const TurnInput& in) {
     const bool marked = t_.ctx.tainted;   // by the caller: the entry this turn runs was written after outside content (E2-SML3)
     t_.ctx.tainted = t_.ctx.tainted || inputOutside(t_.ctx.trigger, in.text, in.parts) || outsideSinceLastTurn();   // RB-RL
+    if (!in.reports.empty()) return storeReports(in);
     if (in.text.empty() && in.parts.empty()) return Status::success();
     const Trigger tr = t_.ctx.trigger;
     if (tr == Trigger::Routine) return note(in.text, tx::NoteClass::Routine, nullptr, marked);
-    if (tr == Trigger::AgentResult) {   // lane E2-INT630: the files its results were saved to are the turn's own, as a message's
-      t_.inbound = in.stored;   // tellFiles takes them only when the note was stored
-      return note(in.text, tx::NoteClass::Agent);
-    }
+    if (tr == Trigger::AgentResult) return note(in.text, tx::NoteClass::Agent);
     if (tr == Trigger::Notice) return note(in.text, tx::NoteClass::Notice);
     tx::Item& u = blank(tx::ItemKind::User);
     u.x = in.text;
@@ -898,6 +897,24 @@ class TurnRun {
     for (uint64_t s : in.src) c_.head.hw = std::max(c_.head.hw, s);
     c_.head.mHi = std::max(c_.head.mHi, in.m);
     return st;
+  }
+
+  // Lane E2-RPT2: one the conversation cannot keep costs itself alone: the outcome names it, and it goes out as it is. None kept:
+  // the turn ends with no request and no line about it.
+  Status storeReports(const TurnInput& in) {
+    t_.inbound = in.stored;   // lane E2-INT630: the files its results were saved to are the turn's own, as a message's
+    Status st = Status::success();
+    bool any = in.reportsAgain;
+    for (size_t i = 0; i < in.reports.size(); ++i) {
+      if (in.reports[i].empty()) continue;
+      const Status put = note(in.reports[i], tx::NoteClass::Agent);
+      any = any || put.ok();
+      if (put.ok()) continue;
+      st = put;
+      t_.storeFailed = false;
+      t_.reportsRefused |= 1u << (i & 31);
+    }
+    return any ? Status::success() : st;
   }
 
   // The head's budget (tx::budgetFor). The head is what the setup configured: its provider slug, else
@@ -3769,6 +3786,7 @@ Status PlainEngine::runTurn(const TurnInput& in, TurnOutcome& out) {
   // The plain fields first; the copies that allocate each stand alone (a refusal leaves them
   // empty, never the call).
   out.delivered = t->out.sent;
+  out.reportsRefused = t->reportsRefused;
   out.rounds = t->rounds;
   out.toolCalls = t->end.tools;
   out.headRequests = t->end.headRequests;

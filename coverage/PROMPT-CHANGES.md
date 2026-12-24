@@ -3043,3 +3043,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-RPT2 (24 Dec 2026, list item 91, ordered by the coordinator)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: a helper that a routine's or a report's turn starts with files runs without them, and the answer read "started id=... job=..." only. Neither the person nor the model learned of it until the next refused start named it. The answer of that very start ends with " without its files: a turn nobody is writing cannot give it any" now, for a started and for a waiting helper. Test: test_plain_agents test_a_start_says_that_its_helper_runs_without_its_files.
+
+### PC-0751: the second try of a report names its reports
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2652 -> 2652
+- sha8: f0948ca2 -> 451a9f42
+- lane: E2-RPT2 (24 Dec 2026, ordered by the coordinator)
+- prd: section 6 (sub-agents: a report as its own turn)
+- why: the line of PC-0709 and PC-0715 ("The first try of this report was cut short. ...") stood behind a second copy of the report. The report is stored once now, so the line stands alone and names each one: "The turn of these reports was cut short: id=job0000 id=job0001. If an answer after them told the person this already, say only what is new." It is also the device's count of that second try. Test: test_plain_agents test_a_second_try_is_told_that_it_is_one.

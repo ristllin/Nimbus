@@ -49,6 +49,7 @@
 #include "nimbus/orch/episodic.h"
 #include "nimbus/orch/episodic_log.h"   // E2-SRCH4: the daemon's own store, hydrated as a start
 #include "spend_ceiling_vn.h"
+#include "report_turn.h"
 #include "test_util.h"
 
 namespace sp = harness_test::scripted;
@@ -788,11 +789,13 @@ void caseResumedOrder(ndtest::Ctx& c) {
 }
 
 // Lane E2-EVP2 (T4 of the review of 23 Dec): the boot closes a report turn a restart cut, and nobody was told. It runs once more;
-// cut again, it counts as told.
+// cut again, its result goes out as it is (lane E2-RPT2: before, it counted as told and nobody heard of it).
 void caseReportCut(ndtest::Ctx& c) {
   std::printf("  (o2) an agent's report turn cut by a restart runs once more\n");
   const std::string dir = ndtest::scratchDir("e2reportcut");
-  const std::string note = "[agent report] tea-shops id=job0007\nThree shops sell oolong.";
+  using Fate = agent::JobEngine::FreshResult::Fate;
+  Fate fate = Fate::InTurn;
+  const auto report = [&fate](Host& h) { return ndtest::reportTurn(*h.host, "12345", "job0007", "Three shops sell oolong.", &fate); };
   for (int cuts = 0; cuts < 3; ++cuts) {
     std::unique_ptr<Host> h(new Host(dir));
     h->model.push(sp::say("Three shops sell it."));
@@ -800,12 +803,12 @@ void caseReportCut(ndtest::Ctx& c) {
     c.eq(h->start(), "", "the host starts");
     bool cut = false, ok = false;
     try {
-      ok = h->host->reportTurn("12345", note).ok();
+      ok = report(*h).ok();
     } catch (const Cut&) {
       cut = true;
     }
     c.ok(cut == (cuts < 2), cuts < 2 ? "the restart cuts the report turn" : "the third time no turn runs");
-    if (!cut) c.ok(ok && h->model.requests().empty() && h->sent.empty(), "...it counts as told: no request, nothing sent");
+    if (!cut) c.ok(ok && h->model.requests().empty() && h->sent.empty() && fate == Fate::Raw, "...no request: it goes out as it is");
     (void)h->host.release();   // the restart: no destructor runs at a cut
     (void)h.release();
   }
@@ -815,7 +818,7 @@ void caseReportCut(ndtest::Ctx& c) {
   h->model.cutAt = 0;
   c.eq(h->start(), "", "the host starts");
   try {
-    (void)h->host->reportTurn("12345", note);
+    (void)report(*h);
   } catch (const Cut&) {
   }
   (void)h->host.release();
@@ -824,9 +827,9 @@ void caseReportCut(ndtest::Ctx& c) {
   again.model.push(sp::say("Three shops sell it."));
   c.eq(again.start(), "", "the next start boots");
   c.ok(again.model.requests().empty() && again.sent.empty(), "the boot itself says nothing");
-  c.ok(again.host->reportTurn("12345", note).ok() && again.model.requests().size() == 1, "the report turn runs once more");
+  c.ok(report(again).ok() && again.model.requests().size() == 1, "the report turn runs once more");
   c.ok(again.sent.size() == 1 && again.sent[0].text == "Three shops sell it.", "the owner is told once");
-  c.ok(again.host->reportTurn("12345", note).ok() && again.model.requests().size() == 1, "...and it is told then");
+  c.ok(report(again).ok() && again.model.requests().size() == 1 && fate == Fate::Told, "...and it is told then");
   ndtest::rmTree(dir);
   ndtest::rmTree(once);
 }
@@ -842,7 +845,7 @@ void caseReportSilent(ndtest::Ctx& c) {
     if (sends) h.model.push(sp::call("send", R"({"kind":"text","text":"Three shops sell it."})"));
     h.model.push(sp::say(" \n"));
     c.eq(h.start(), "", "the host starts");
-    const Err e = h.host->reportTurn("12345", "[agent report] tea-shops id=job0007\nThree shops sell oolong.").err;
+    const Err e = ndtest::reportTurn(*h.host, "12345", "job0007", "Three shops sell oolong.").err;
     c.ok(e == (sends ? Err::None : Err::NotFound), sends ? "it told by the send tool" : "nobody was told");
     c.ok(h.sent.size() == (sends ? 1u : 0u), "what was sent");
     ndtest::rmTree(dir);

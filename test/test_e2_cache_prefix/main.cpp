@@ -267,14 +267,15 @@ struct Device {
     f.byOwner = false;   // this engine knows no owner: a result is its chat's alone
     for (const std::string& p : saved) touch(p);
     jobs.restoreFresh({f});   // parked until its report turn
-    note += (note.empty() ? "" : "\n") + plain::agentReportNote(f);
   }
-  // The report turn: the parked results in one note, as deliverReports joins them.
+  // The report turn: the parked results, a note for each, as deliverReports hands them over.
   void report(const std::string& chat) {
+    std::vector<agent::JobEngine::FreshResult> parked = jobs.peekFreshFor(jobs.freshScopeFor(chat));
+    reports = &parked;
     trigger = plain::Trigger::AgentResult;
-    say(chat, note);
+    say(chat, "");
     trigger = plain::Trigger::Owner;
-    note.clear();
+    reports = nullptr;
     (void)jobs.takeFreshResultsFor(jobs.freshScopeFor(chat), nullptr, nullptr, nullptr);
   }
   // Lane E2-CCH2: every tool the device keeps in the array and one of a group only the owner reaches, under the
@@ -325,7 +326,7 @@ struct Device {
   std::vector<nimbus::orch::ConnectorInfo> connectors;   // his, which the provider itself runs (lane E2-CON1)
   std::string answer;                    // the head's last words of a turn ("": "done: " and the message)
   bool voice = false;                    // voice replies are on
-  std::string note;                    // the parked results' notes
+  std::vector<agent::JobEngine::FreshResult>* reports = nullptr;   // a report turn's results
   agent::JobEngine jobs{agent::JobEngine::Deps{}};
   plain::Trigger trigger = plain::Trigger::Owner;
 
@@ -425,6 +426,7 @@ struct Device {
     plain::ChatMessage m;
     m.text = text;
     m.trigger = trigger;
+    m.reports = reports;
     m.closed = facts.cls != nimbus::orch::TurnClass::Attended && !hostedReport;   // as both hosts set it for a turn with a class
 #ifdef E2_FIX10_TREE
     m.stored = arriving;   // lane E2-FIX10: what the receive path stored for this message
@@ -1516,29 +1518,35 @@ static std::vector<std::string> closedEntries(const std::string& body, size_t wa
 }
 // What the providers' order rules say against a request's calls ("" nothing): each call once, its one result next (Claude: in
 // the very next message), no result without its call.
+struct Calls {
+  std::set<std::string> open, seen;
+  bool call(const char* id) { return seen.insert(id).second && open.insert(id).second; }
+  std::string left() const { return open.empty() ? "" : "no result: " + *open.begin(); }
+};
+static std::string messagesFault(ArduinoJson::JsonArrayConst messages) {
+  Calls c;
+  for (ArduinoJson::JsonVariantConst m : messages) {
+    const bool user = m["role"] == "user";
+    for (ArduinoJson::JsonVariantConst b : m["content"].as<ArduinoJson::JsonArrayConst>()) {
+      const std::string id = b["tool_use_id"] | "";
+      if (b["type"] == "tool_result" && !c.open.erase(id)) return "a result without its call: " + id;
+      if (b["type"] == "tool_use" && !c.call(b["id"] | "")) return "a call twice: " + std::string(b["id"] | "");
+    }
+    if (user && !c.open.empty()) return "no result in the next message: " + *c.open.begin();
+  }
+  return c.left();
+}
 static std::string orderFault(const std::string& body) {
   ArduinoJson::JsonDocument d;
   TEST_ASSERT_FALSE(deserializeJson(d, body));
-  std::set<std::string> open, seen;
-  const auto call = [&](const char* id) { return seen.insert(id).second && open.insert(id).second; };
-  if (!d["messages"].isNull()) {
-    for (ArduinoJson::JsonVariantConst m : d["messages"].as<ArduinoJson::JsonArrayConst>()) {
-      const bool user = m["role"] == "user";
-      for (ArduinoJson::JsonVariantConst b : m["content"].as<ArduinoJson::JsonArrayConst>()) {
-        const std::string id = b["tool_use_id"] | "";
-        if (b["type"] == "tool_result" && !open.erase(id)) return "a result without its call: " + id;
-        if (b["type"] == "tool_use" && !call(b["id"] | "")) return "a call twice: " + std::string(b["id"] | "");
-      }
-      if (user && !open.empty()) return "no result in the next message: " + *open.begin();
-    }
-    return open.empty() ? "" : "no result: " + *open.begin();
-  }
+  if (!d["messages"].isNull()) return messagesFault(d["messages"].as<ArduinoJson::JsonArrayConst>());
+  Calls c;
   for (ArduinoJson::JsonVariantConst e : d["input"].as<ArduinoJson::JsonArrayConst>()) {
     const std::string id = e["call_id"] | "";
-    if (e["type"] == "function_call" && !call(id.c_str())) return "a call twice: " + id;
-    if (e["type"] == "function_call_output" && !open.erase(id)) return "a result without its call: " + id;
+    if (e["type"] == "function_call" && !c.call(id.c_str())) return "a call twice: " + id;
+    if (e["type"] == "function_call_output" && !c.open.erase(id)) return "a result without its call: " + id;
   }
-  return open.empty() ? "" : "no result: " + *open.begin();
+  return c.left();
 }
 // Days with such answers between every other act: what was sent once keeps its bytes, on both wires.
 static void test_mct1_connector_answers_keep_the_prefix_over_generated_days() {

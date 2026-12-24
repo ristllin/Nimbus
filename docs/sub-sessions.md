@@ -504,9 +504,13 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    has it in order, up to 256 KB; of a longer one the earliest messages give way, and
    its first line and the result's last ones say how much. After a restart a waiting result is read from its
    start, with its closing lines (those of a reply over 16 KB are not in its file); a report turn the restart cut before
-   its answer was stored runs once more. One that a limit of yours stopped before any reply has told
+   its answer was stored runs once more. It finds the results where the first try stored them, and one line of the
+   device's names them; cut a second time, they go out as they are. Every result is a note of its own in the
+   conversation, and all of a chat's come in one turn: one that the conversation cannot keep (a line holds 60,000
+   bytes) goes out as it is, and the turn tells the others. A report turn that a limit of yours stopped before any reply has told
    nobody: its results go out as they are after a minute, or are told once the limit is raised. One that
-   ended without a word, for whatever cause, sends its results as they are at once (`plain::reportTurnEnd`). Only where
+   ended without a word, for whatever cause, sends its results as they are at once (`plain::reportTurnEnd`), after a
+   restart too. Only where
    the model itself said nothing do the results of a helper that a routine started stay untold: a routine may be silent.
    Known limits: words the model wrote beside a tool call count as the report, so the results do not follow them. Of
    three or more long results sent so, those that no longer fit in 8 KB show 160 characters and name no file (the

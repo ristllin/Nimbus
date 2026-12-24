@@ -3177,7 +3177,7 @@ bool reportsQuiet() { return plain::inQuiet(quietNow(), (uint64_t)time(nullptr),
 
 // One report turn in `chat` (plain::deliverReports, from the job pump between turns). Busy, with
 // nothing stored, when no turn can run for that chat now: the report waits in the JobEngine.
-plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
+plain::Status reportTurnIn(const std::string& chatId, std::vector<JobEngine::FreshResult>& results) {
   const plain::Status busy = plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.reportTurn");
   if (reportsQuiet() && !g_journal.unreportedNearFull()) return busy;   // E2-Z53: the job engine's own lapse
   const String chat(chatId.c_str());
@@ -3201,7 +3201,7 @@ plain::Status reportTurnIn(const std::string& chatId, const std::string& note) {
   msg.trigger = plain::Trigger::AgentResult;
   msg.closed = true;
   msg.standIn = standIn;
-  msg.text = note;
+  msg.reports = &results;
   msg.ch = channelOf(chat);
   msg.tzMinutes = (int16_t)(utcOffsetAt((uint32_t)time(nullptr)));
   plain::Status st = busy;

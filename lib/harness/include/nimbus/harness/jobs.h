@@ -438,6 +438,9 @@ class JobEngine {
     uint32_t run = 0;      // the run its job counted against (RB-Q2a; 0 after a restart)
     bool routine = false;  // lane E2-Z41: a routine's own turn started it (RAM; false after a restart)
     std::vector<std::string> saved;   // the files the device saved for it ("p/n")
+    // Lane E2-RPT2: what the chat's binding made of it (ChatBinding::turn): in the report turn; not in it, it goes out as it is;
+    // told before.
+    enum class Fate : uint8_t { InTurn, Raw, Told } fate = Fate::InTurn;
   };
   // Lane E2-Z41: is this parked result held now? The hold applies (to a routine's only, when so set) and lapses
   // when the ring of finished jobs could no longer keep another waiting report (review wave 6, finding 9).

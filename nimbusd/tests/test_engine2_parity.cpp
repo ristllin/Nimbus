@@ -32,6 +32,7 @@
 #include "nimbus/harness/plain/forwarded.h"
 #include "http_control.h"
 #include "reply_buffer.h"
+#include "report_turn.h"
 #include "test_util.h"
 
 namespace sp = harness_test::scripted;
@@ -225,7 +226,7 @@ void caseAgents(ndtest::Ctx& c) {
   c.ok(row && std::string(row->owner.c_str()) == m777.ns, "...filed under that member");
   c.eq(nimbusd::hostedReadDoc(h.files, m777, "agents", "j8-scan.md"), "Member findings.", "...who reads it");
   c.eq(nimbusd::hostedReadDoc(h.files, m888, "agents", "j8-scan.md"), "", "...and another member does not");
-  const agent::plain::Status st = h.host->reportTurn("owner", "Agent tea-shops finished: three shops sell oolong.");
+  const agent::plain::Status st = ndtest::reportTurn(*h.host, "owner", "job0007", "three shops sell oolong.");
   c.ok(st.ok(), "the report runs as its own turn");
   c.ok(has(h.model.last().body, "three shops sell oolong"), "...carrying the report");
   c.ok(!has(slurp(dir + "/mem/notes/owner.md"), "oolong") && has(slurp(dir + "/mem/notes/owner.pending.md"), "oolong"),

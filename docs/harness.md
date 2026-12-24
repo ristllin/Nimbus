@@ -1046,7 +1046,7 @@ the next request leaves. At boot, after the engine filled the arena from the car
 | its e item | nothing |
 | its d item, no e item | close it: the e item only (cause `resume:closed`) |
 | the final answer (a, fin), no d item, an attempt left | send it with no model call, then d and e (cause and event `resume:sent-stored`); any turn, a routine's included. A blank answer sends the words written beside its calls |
-| no final answer, a turn no person started (a routine, an agent report, a notice) | close it, never resumed; an agent report then runs once more as a new turn |
+| no final answer, a turn no person started (a routine, an agent report, a notice) | close it, never resumed; an agent report then runs once more as a new turn, and cut again its results go out as they are |
 | no final answer, a person's turn | one automatic resume: trigger `resume`, the same turn number, attempt + 1, through the engine's own `runTurn` (tainted when the turn already read outside content; its own items are never dropped to make room) |
 | no attempt left, or the stored answer is only its stub, or it is blank with no words beside its calls | a person's turn: the plain crash notice (`nimbus::orch::crashNotice`) as the one status line, then the e item (cause `resume:notice`); any other: close it |
 

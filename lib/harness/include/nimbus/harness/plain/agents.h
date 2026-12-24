@@ -24,7 +24,7 @@
 //   - agent_list: the chat's jobs from the ledger, then any open journal job a restart left.
 //   - agent_stop({id}): JobEngine::cancel; a job still queued is stopped by its name.
 //   - arrival: the JobEngine's synthesis seam names a chat with parked results; the results of
-//     that chat's scope become one report turn per chat (Trigger::AgentResult: its text is stored as one
+//     that chat's scope become one report turn per chat (Trigger::AgentResult: each result is stored as its own
 //     agent device note, outside content, and the turn's writes go through the rails). A turn
 //     that could not start puts the rest back (JobEngine::restoreFresh): never lost; the
 //     JobEngine's stuck fallback still delivers them raw after its 60 s.
@@ -61,19 +61,19 @@ inline std::string agentChat(bool inTurn, const std::string& turnChat, bool inFi
   return inFire ? fireChat : std::string();
 }
 
-// The device note a report turn stores: its header line (name, id, the file it was saved to,
+// The device note a report turn stores for one result: its header line (name, id, the file it was saved to,
 // failed or not), then the report inside the outside-content fence.
 std::string agentReportNote(const JobEngine::FreshResult& f);
 
-// Runs one report turn in `chatId` with `note`. Busy: the turn did not start (nothing was stored)
-// and the report is put back. NotFound, Untold: it ran and told nobody, so the report goes out as it is (plain::reportTurnEnd has
+// Runs one report turn in `chatId` with `results` (ChatMessage::reports: the binding says of each what became of it). Busy: the
+// turn did not start (nothing was stored) and the results are put back. NotFound, Untold: it ran and told nobody, so the report goes out as it is (plain::reportTurnEnd has
 // all of them); with NotFound the model chose to say nothing, and the helper of a routine stays silent.
 // Any other status: the turn ran.
-using ReportTurnFn = std::function<Status(const std::string& chatId, const std::string& note)>;
+using ReportTurnFn = std::function<Status(const std::string& chatId, std::vector<JobEngine::FreshResult>& results)>;
 
 // The arrival: every parked result of `chatId`'s scope, oldest first, as ONE report turn per chat
 // that started them (engine 1's one synthesis, the owner design of 2026-08-10: never a message per
-// result). That turn's note is each result's agentReportNote, one after another. Its spawns are one
+// result), with one note for each result. Its spawns are one
 // wave of the results' run (JobEngine::setSpawnOrigin, report and unattended: runAdmits bounds them).
 // `ran` counts the results reported; each one's job is marked reported (JobEngine::markReported), so
 // a restart never reports it again. A turn that did not start stops the arrival and puts its results

@@ -272,7 +272,7 @@ void renew(T& t) {
 }
 
 // What a turn starts from. A person's message (Owner, Console) is stored as a u item before
-// any model call; a Routine, AgentResult or Notice text as one device note of its class; a
+// any model call; a Routine or Notice text as one device note of its class, and each of a report turn's results as one; a
 // Resume carries no text (the message is already stored).
 struct TurnInput {
   TurnInput() noexcept;          // out of line (plain_engine.cpp): the image holds it once
@@ -288,6 +288,10 @@ struct TurnInput {
   // whose store succeeded. At the open they count as the turn's own change to the recent-files
   // list (plain/prefix.h): the conversation holds the message that carries them.
   std::vector<std::string> stored;
+  // Lane E2-RPT2: a report turn's notes, one for each result, each stored as its own agent note ("": that one is not stored
+  // here). reportsAgain: a result whose note the conversation holds already is told in this turn too.
+  std::vector<std::string> reports;
+  bool reportsAgain = false;
   // Lane E2-PARK1: the head is held (startPast.held): the turn starts on the first fall-back the binding's
   // order names and sends nothing to the head. startLine: the person's line on the stand-in's reply ("":
   // none, the episode was told), startStored its form with no provider words; startKept: startLine without the
@@ -373,6 +377,7 @@ struct TurnOutcome {
   // Lane E2-BIG1: the whole prompt of the turn's last answer whose figure is no size of the conversation: the provider ran
   // connector calls in it and counts what they gave, or it was refused. It only tells the ledger that a long request is paid.
   uint32_t paidPrompt = 0;
+  uint32_t reportsRefused = 0;   // lane E2-RPT2: bit i: the conversation could not keep TurnInput::reports[i]
 };
 
 // What the host answers for a report turn (lane E2-UNA2), whatever the turn's own code was, for only these four mean something to

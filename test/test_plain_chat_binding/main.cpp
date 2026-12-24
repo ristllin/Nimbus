@@ -8098,16 +8098,20 @@ static void test_ntc1_r15_every_early_return_of_a_turn_leaves_the_owed_rows_owed
     TEST_ASSERT_EQUAL((int)tx::Err::InvalidArgument, (int)r.first.err);
     TEST_ASSERT_EQUAL(1, (int)r.second);
   }
-  {   // a report turn run before a restart (reportedBefore)
+  {   // a report turn run before a restart: its one result was told
     Device dev;
     TEST_ASSERT_TRUE(dev.boot().ok());
     dev.model.push(sp::say("The digest is ready."));
     TEST_ASSERT_TRUE(reportWithOwed(dev).ok());
     plain::ChatMessage m;
     m.trigger = plain::Trigger::AgentResult;
-    m.text = "[agent report] digest id=j1\nThe digest is ready.";
+    std::vector<agent::JobEngine::FreshResult> results(1);
+    results[0].tag = "j1";
+    results[0].text = "The digest is ready.";
+    m.reports = &results;
     const auto r = turnWith(dev, m);
     TEST_ASSERT_TRUE(r.first.ok());
+    TEST_ASSERT_TRUE(results[0].fate == agent::JobEngine::FreshResult::Fate::Told);
     TEST_ASSERT_EQUAL(1, (int)r.second);
   }
   {   // a held head with no fall-back open (the held stand-in return)
@@ -8711,6 +8715,11 @@ static void runCch2() {
   RUN_TEST(test_cch2_a_fire_of_its_own_keeps_its_own_list);
 }
 
+static void runE2z59Tests() {
+  RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash);
+  RUN_TEST(test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
@@ -8821,8 +8830,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z17_g53_the_first_message_of_each_channel_carries_its_form);
   RUN_TEST(test_e2z17_g53_the_channel_note_comes_back_after_a_compaction);
   RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_the_card);
-  RUN_TEST(test_e2z59_the_summary_names_its_span_and_view_reads_turn_one_on_flash);
-  RUN_TEST(test_e2z59_r2_after_clear_the_closed_summary_names_its_own_ids);
+  runE2z59Tests();
   RUN_TEST(test_e2z17_g31_a_wakeup_that_fails_over_thinks_as_the_chat);
   RUN_TEST(test_e2z72_the_files_search_and_the_import_tick_between_reads);
   runPrc1Tests();

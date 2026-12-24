@@ -260,14 +260,15 @@ struct Device {
   // is parked, taken up by the pump once they end (E2-Z38).
   void runReports(const std::string& chat) {
     int ran = 0;
-      (void)plain::deliverReports(*jobs, chat, [this](const std::string& c, const std::string& note) {
+      (void)plain::deliverReports(*jobs, chat, [this](const std::string& c, std::vector<agent::JobEngine::FreshResult>& results) {
         if (busyReports || (limitHolds && limitHolds())) return plain::Status::fail(tx::Err::Busy, "test.reportTurn.busy");
         if (quiet && !kept.hostedHold && !journal.unreportedNearFull())   // the device's reportTurnIn gate (E2-Z53)
           return plain::Status::fail(tx::Err::Busy, "test.reportTurn.quiet");
         report = plain::TurnOutcome{};
         plain::ChatMessage m;   // the same turn function a person's message takes
         m.trigger = plain::Trigger::AgentResult;
-        m.text = note;
+        m.reports = &results;
+        if (bend) bend(results);
         inTurn = reportTurn = true;   // the device's reportTurnIn: s_inTurn, s_reportTurn and its artifacts
         artifacts = jobs->takenSaved();
         ++reportTurns;
@@ -279,6 +280,7 @@ struct Device {
       }, ran);
       reportsRun += ran;
   }
+  std::function<void(std::vector<agent::JobEngine::FreshResult>&)> bend;   // E2-RPT2: the results as the report turn gets them
   bool quiet = false;   // quiet hours (orchestrator_plain.cpp quietNow): reports wait (E2-Z38)
   std::vector<std::string> reportChats;   // whose report turns ran
   bool messageWaits = false;   // a local turn is queued or a Telegram page held (main.cpp ownerMessageWaiting)
@@ -878,7 +880,7 @@ static void test_a_report_during_a_turn_is_kept_not_lost() {
   TEST_ASSERT_EQUAL(0, dev.reportsRun);
   TEST_ASSERT_EQUAL(1, (int)dev.jobs->peekFreshFor(dev.jobs->freshScopeFor(kChat)).size());
   int ran = -1;
-  const plain::Status busy = plain::deliverReports(*dev.jobs, kChat, [](const std::string&, const std::string&) {
+  const plain::Status busy = plain::deliverReports(*dev.jobs, kChat, [](const std::string&, std::vector<agent::JobEngine::FreshResult>&) {
     return plain::Status::fail(tx::Err::Busy, "test.busy");
   }, ran);
   TEST_ASSERT_TRUE(busy.err == tx::Err::Busy);
@@ -1090,7 +1092,8 @@ static void inRequest(Device& dev) {
 
 // Red before: the power went while the report's request was out, the boot closed that turn, the note was in the conversation, and
 // both results were marked as reported. Nobody was told. Now the turn runs once more, with both results; the person hears of them
-// once. Cut a second time it counts as told: a report turn that brings the device down is not tried for ever.
+// once. Lane E2-RPT2: their text is not stored a second time, the device's line names them; and cut a second time they go out as
+// they are (before, they counted as told and nobody heard of them): a report turn that brings the device down is not tried for ever.
 static void test_a_report_turn_cut_in_its_request_runs_once_more() {
   for (const int cuts : {1, 2}) {
     Kept kept;
@@ -1104,10 +1107,11 @@ static void test_a_report_turn_cut_in_its_request_runs_once_more() {
     after.pumps(20, 5000);
     TEST_ASSERT_EQUAL_MESSAGE(cuts == 1, (int)after.model.requests().size(), what.c_str());
     TEST_ASSERT_EQUAL_MESSAGE(cuts == 1, (int)after.sent.size(), what.c_str());
-    TEST_ASSERT_EQUAL_MESSAGE(0, (int)after.delivered.size(), what.c_str());   // nothing raw
+    TEST_ASSERT_EQUAL_MESSAGE(cuts == 2, (int)after.delivered.size(), what.c_str());
+    if (cuts == 2) TEST_ASSERT_EQUAL_MESSAGE(2, (int)count(after.delivered[0], "The answer is 42."), after.delivered[0].c_str());
     TEST_ASSERT_EQUAL_MESSAGE(2, after.reportsRun, what.c_str());              // both are marked
     for (const char* tag : {"[agent report] sum id=job0000", "[agent report] tax id=job0001"}) {
-      TEST_ASSERT_EQUAL_MESSAGE(2, (int)count(transcript(kept.card), tag), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)count(transcript(kept.card), tag), what.c_str());
       if (cuts == 1) TEST_ASSERT_TRUE_MESSAGE(has(after.model.last().body, tag), tag);
     }
     Device again(kept);   // and that was all
@@ -1194,7 +1198,7 @@ static void test_a_new_result_joined_behind_a_told_one_is_told() {
   }
 }
 
-// S1 (b): two cuts for the first result, one for the new helper's: the first counts as told, the other one runs once more.
+// S1 (b): two cuts for the first result, one for the new helper's: the first goes out as it is, the other one runs once more.
 static void test_each_result_of_a_joined_note_has_its_own_second_try() {
   Kept kept;
   answersOf(kept, 2, 3);
@@ -1224,8 +1228,98 @@ static void test_each_result_of_a_joined_note_has_its_own_second_try() {
   after.pumps(20, 5000);
   TEST_ASSERT_EQUAL(1, (int)after.model.requests().size());
   TEST_ASSERT_EQUAL(2, after.reportsRun);
-  TEST_ASSERT_EQUAL(2, (int)count(transcript(kept.card), "The answer of 1."));   // not a third time
-  TEST_ASSERT_EQUAL(2, (int)count(transcript(kept.card), "The answer of 2."));
+  TEST_ASSERT_EQUAL(1, (int)after.delivered.size());
+  TEST_ASSERT_TRUE_MESSAGE(has(after.delivered[0], "The answer of 1.") && !has(after.delivered[0], "The answer of 2."), after.delivered[0].c_str());
+  TEST_ASSERT_EQUAL(1, (int)count(told(after), "The second is in."));
+  for (const char* text : {"The answer of 1.", "The answer of 2."}) TEST_ASSERT_EQUAL_MESSAGE(1, (int)count(transcript(kept.card), text), text);
+}
+
+// Lane E2-RPT2 (the review's T5 and T1): results share no line of the conversation. Four long ones, three of them of characters the
+// stored line writes with six bytes each, are one turn, though a helper it started runs on. Red before: together they were over the
+// line's 60,000 B: no request, "That step was too big for the device to keep", and all four raw.
+static void test_long_results_share_no_line_of_the_conversation() {
+  Kept kept;
+  kept.adapter.pollBy = [&kept](const char* job) {
+    const int who = std::atoi(std::strrchr(job, '-') + 1);
+    kept.adapter.doneReply = "The answer of " + std::to_string(who) + "." + std::string(3400, who < 4 ? '\x01' : 'x');
+    return who > 4 ? agent::JobState::Running : agent::JobState::Done;
+  };
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.busyReports = true;
+  plain::beginPersonRun(*dev.jobs, kChat);
+  for (const char* n : {"a", "b", "c", "d"}) TEST_ASSERT_TRUE(dev.call("agent_start", std::string(R"({"name":")") + n + R"(","task":"look"})").success);
+  for (int i = 0; i < 20 && dev.jobs->peekFreshFor(dev.jobs->freshScopeFor(kChat)).size() < 4; ++i) dev.pumps(1, 5000);
+  TEST_ASSERT_EQUAL(4, (int)dev.jobs->peekFreshFor(dev.jobs->freshScopeFor(kChat)).size());
+  dev.busyReports = false;
+  dev.model.push(sp::call("agent_start", kStartNext));
+  dev.model.push(sp::say("All four are in."));
+  dev.pumps(3, 5000);
+  TEST_ASSERT_EQUAL(1, dev.reportTurns);
+  TEST_ASSERT_EQUAL(1, (int)dev.sent.size());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.sent[0], "All four are in."), dev.sent[0].c_str());
+  for (const std::string& d : dev.delivered) TEST_FAIL_MESSAGE(d.substr(0, 300).c_str());   // nothing raw
+  TEST_ASSERT_EQUAL(4, dev.reportsRun);
+  for (const char* n : {"1", "2", "3", "4"}) TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "The answer of " + std::string(n) + "."), n);
+}
+
+// Lane E2-RPT2 (T5): one the conversation cannot keep costs itself alone: it goes out as it is, the others are told in their turn.
+// None kept: no request, and nobody hears of a step that was too big. `both`: the good one cannot be kept either.
+static void test_a_refused_result_goes_out_alone() {
+  for (const bool both : {false, true}) {
+    Kept kept;
+    answersOf(kept, 0, 0);
+    Device dev(kept);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    dev.busyReports = true;
+    for (const char* n : {"a", "b"}) TEST_ASSERT_TRUE(dev.call("agent_start", std::string(R"({"name":")") + n + R"(","task":"look"})").success);
+    dev.pumps(3, 5000);
+    dev.busyReports = false;
+    dev.bend = [both](std::vector<agent::JobEngine::FreshResult>& results) {
+      TEST_ASSERT_EQUAL(2, (int)results.size());
+      for (size_t i = 0; i < 1u + both; ++i) results[i].hint = std::string(61000, 'h');
+    };
+    if (!both) dev.model.push(sp::say("The second is in."));
+    dev.pumps(3, 5000);
+    TEST_ASSERT_EQUAL(!both, (int)dev.model.requests().size());
+    TEST_ASSERT_EQUAL(!both, (int)dev.sent.size());
+    TEST_ASSERT_EQUAL(1, (int)dev.delivered.size());
+    TEST_ASSERT_TRUE_MESSAGE(has(dev.delivered[0], "The answer of 1.") && has(dev.delivered[0], "The answer of 2.") == both, dev.delivered[0].substr(0, 400).c_str());
+    TEST_ASSERT_EQUAL(2, dev.reportsRun);
+    if (!both) TEST_ASSERT_TRUE(has(dev.model.last().body, "The answer of 2.") && !has(dev.model.last().body, "The answer of 1."));
+    dev.model.push(sp::say("Fine."));   // and the chat goes on
+    TEST_ASSERT_TRUE(dev.say("Thanks.").ok());
+    TEST_ASSERT_TRUE(has(dev.sent.back(), "Fine."));
+  }
+}
+
+// Lane E2-RPT2: a told result whose mark a restart lost, beside a new one whose turn says nothing. Red before: both went out raw, so
+// the told one came twice.
+static void test_a_told_result_is_not_sent_again_beside_a_silent_one() {
+  Kept kept;
+  answersOf(kept, 2, 3);
+  {
+    Device before(kept);
+    TEST_ASSERT_TRUE(before.boot().ok());
+    askedFor(before);
+    before.model.push(sp::call("agent_start", kStartNext));
+    before.model.push(sp::say("The first is in."));
+    before.cutAfterReport = true;
+    try {
+      before.pumps(6, 5000);
+    } catch (const ReportCut&) {
+    }
+  }
+  Device after(kept);
+  after.quiet = true;   // both wait and come together
+  TEST_ASSERT_TRUE(after.boot().ok());
+  after.pumps(6, 5000);
+  after.quiet = false;
+  after.model.push(sp::say(""));
+  after.pumps(6, 5000);
+  TEST_ASSERT_EQUAL(1, (int)after.delivered.size());
+  TEST_ASSERT_TRUE_MESSAGE(has(after.delivered[0], "The answer of 2.") && !has(after.delivered[0], "The answer of 1."), after.delivered[0].c_str());
+  TEST_ASSERT_EQUAL(2, after.reportsRun);
 }
 
 // S1 (c): an answered note held both results, and the restart came between their two marks: the second is not told again. Its own
@@ -1347,7 +1441,8 @@ static void test_a_result_with_many_files_names_the_first_ones_after_a_restart()
 
 // S2: a person wrote between the cut and the second try, and got the result as an answer. The second try is told so, and only it.
 static void test_a_second_try_is_told_that_it_is_one() {
-  static const char kLine[] = "The first try of this report was cut short. If an answer after it told the person this already, say only what is new.";
+  static const char kLine[] = "The turn of these reports was cut short: id=job0000 id=job0001. If an answer after them told the person this "
+                              "already, say only what is new.";
   Kept kept;
   answersOf(kept, 0, 0);
   reportTurnCut(kept, true, [](Device& dev) {
@@ -1500,8 +1595,8 @@ static void test_a_report_answer_that_went_out_is_told() {
   }
 }
 
-// A report turn that stopped by itself at the provider's error and told so is told, as before: a restart before its results are
-// marked starts no other one. Lane E2-UNA2 (review Z1), decided anew: one the owner's limit stopped after its first round told of
+// A report turn that stopped by itself at the provider's error told of that and not of the results: a restart before they are marked
+// starts no other turn, and they go out as they are (lane E2-RPT2; before, nobody heard of them). Lane E2-UNA2 (review Z1), decided anew: one the owner's limit stopped after its first round told of
 // the limit and not of the results. After a restart they are told, once.
 static void test_a_report_turn_that_stopped_by_itself_is_not_run_again() {
   for (const bool limit : {false, true}) {
@@ -1521,7 +1616,8 @@ static void test_a_report_turn_that_stopped_by_itself_is_not_run_again() {
     after.pumps(20, 5000);
     TEST_ASSERT_EQUAL_MESSAGE(limit, (int)after.model.requests().size(), limit ? "limit" : "provider");
     TEST_ASSERT_EQUAL_MESSAGE(limit, (int)after.sent.size(), limit ? "limit" : "provider");
-    TEST_ASSERT_EQUAL_MESSAGE(0, (int)after.delivered.size(), limit ? "limit" : "provider");
+    TEST_ASSERT_EQUAL_MESSAGE(!limit, (int)after.delivered.size(), limit ? "limit" : "provider");
+    if (!limit) TEST_ASSERT_EQUAL_MESSAGE(2, (int)count(after.delivered[0], "The answer is 42."), after.delivered[0].c_str());
     TEST_ASSERT_EQUAL_MESSAGE(2, after.reportsRun, limit ? "limit" : "provider");
   }
 }
@@ -2907,6 +3003,9 @@ int main(int, char**) {
   RUN_TEST(test_a_report_answer_that_went_out_is_told);
   RUN_TEST(test_a_new_result_joined_behind_a_told_one_is_told);
   RUN_TEST(test_each_result_of_a_joined_note_has_its_own_second_try);
+  RUN_TEST(test_long_results_share_no_line_of_the_conversation);
+  RUN_TEST(test_a_told_result_is_not_sent_again_beside_a_silent_one);
+  RUN_TEST(test_a_refused_result_goes_out_alone);
   RUN_TEST(test_a_result_behind_the_first_of_a_told_note_is_told);
   RUN_TEST(test_the_files_of_waiting_results_are_known);
   RUN_TEST(test_the_files_of_a_result_outlive_a_restart);

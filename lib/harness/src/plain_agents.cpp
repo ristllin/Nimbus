@@ -230,15 +230,6 @@ const std::string& reportChat(const JobEngine::FreshResult& f, const std::string
   return f.chatId.empty() ? chatId : f.chatId;
 }
 
-// Every result of `chat`, its report notes one after another.
-std::string joinedNotes(const std::vector<JobEngine::FreshResult>& taken, const std::string& chatId,
-                        const std::string& chat) {
-  std::string note;
-  for (const JobEngine::FreshResult& f : taken)
-    if (reportChat(f, chatId) == chat) note += (note.empty() ? "" : "\n") + agentReportNote(f);
-  return note;
-}
-
 }  // namespace
 
 // Lane E2-Z41: a result the quiet-hours hold keeps (on hosted a routine's only) waits: out of `taken`. The others run now.
@@ -252,8 +243,10 @@ static std::vector<JobEngine::FreshResult> heldOf(const JobEngine& jobs, std::ve
 
 // Lane E2-UNA2 (list item 81): a report turn that said nothing sends its results as they are. Where the model itself chose to say
 // nothing, not those of a helper that a routine started: "tell me only when something changed" is a normal order, and its silence
-// is the answer.
+// is the answer. Lane E2-RPT2: one the turn did not take goes out too, one told before never.
 static bool goesOutRaw(const Status& ranAs, const JobEngine::FreshResult& f) {
+  using Fate = JobEngine::FreshResult::Fate;
+  if (f.fate != Fate::InTurn) return f.fate == Fate::Raw;
   return ranAs.err == Err::Untold || (ranAs.err == Err::NotFound && !f.routine);
 }
 
@@ -266,28 +259,23 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
   if (taken.empty()) return Status::success();
   (void)jobs.takeFreshResultsFor(scope, nullptr, nullptr, nullptr);   // consumed here, put back below if not run
   jobs.restoreFresh(std::move(kept));
-  // One turn per chat, in the order each chat's first result came (results kept in their order).
-  std::vector<std::string> chats;
-  for (const JobEngine::FreshResult& f : taken)
-    if (std::find(chats.begin(), chats.end(), reportChat(f, chatId)) == chats.end()) chats.push_back(reportChat(f, chatId));
   const uint32_t run = jobs.takenRun();   // read once: what goes out raw below takes results too (review U12)
-  for (size_t c = 0; c < chats.size(); ++c) {
+  while (!taken.empty()) {   // one turn per chat, in the order each chat's first result came (results kept in their order)
+    const std::string chat = reportChat(taken.front(), chatId);
+    std::vector<JobEngine::FreshResult> mine, rest;
+    for (JobEngine::FreshResult& f : taken) (reportChat(f, chatId) == chat ? mine : rest).push_back(std::move(f));
     jobs.setSpawnOrigin(JobEngine::SpawnOrigin{true, true, false, run});   // one wave of the run
-    const Status st = turn(chats[c], joinedNotes(taken, chatId, chats[c]));
+    const Status st = turn(chat, mine);
     jobs.setSpawnOrigin(JobEngine::SpawnOrigin{});
-    const bool busy = st.err == Err::Busy;
-    std::vector<JobEngine::FreshResult> rest;   // put back: this chat's and the next ones'; or this chat's, to go out as they are
-    for (const JobEngine::FreshResult& f : taken) {
-      const auto at = std::find(chats.begin(), chats.end(), reportChat(f, chatId)) - chats.begin();
-      if (at < (long)c || (at > (long)c && !busy)) continue;
-      if (!busy) jobs.markReported(f.tag), ++ran;
-      if (busy || goesOutRaw(st, f)) rest.push_back(f);
-    }
-    if (busy) {
-      jobs.restoreFresh(std::move(rest));
+    taken = std::move(rest);
+    if (st.err == Err::Busy) {   // put back: this chat's, then the next ones'
+      jobs.restoreFresh(std::move(taken));
+      jobs.restoreFresh(std::move(mine));
       return st;
     }
-    if (!rest.empty()) jobs.deliverRaw(std::move(rest));   // lane E2-UNA2: they go out as they are
+    for (const JobEngine::FreshResult& f : mine) jobs.markReported(f.tag), ++ran;
+    mine.erase(std::remove_if(mine.begin(), mine.end(), [&st](const JobEngine::FreshResult& f) { return !goesOutRaw(st, f); }), mine.end());
+    if (!mine.empty()) jobs.deliverRaw(std::move(mine));   // lane E2-UNA2: they go out as they are
   }
   return Status::success();
 }

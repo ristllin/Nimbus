@@ -26,6 +26,7 @@
 #include "docs_pack_e2.h"
 #include "engine2_route.h"
 #include "nimbus/orch/directive.h"
+#include "report_turn.h"
 #include "test_util.h"
 
 namespace sp = harness_test::scripted;
@@ -459,7 +460,7 @@ void caseWakeupInChat(ndtest::Ctx& c) {
   (void)h.host->say("owner", "hello", "web");
   const std::string his = aheadOfMessages(h.model.requests()[0].body);
   h.model.push(sp::say("The report is in."));
-  c.ok(h.host->reportTurn("owner", "[agent report] plan id=t1").ok(), "a report's turn runs");
+  c.ok(ndtest::reportTurn(*h.host, "owner", "t1", "The plan.").ok(), "a report's turn runs");
   c.eq(aheadOfMessages(h.model.requests()[1].body), his, "a report's turn sends what his message sent ahead of the conversation");
   h.model.push(sp::call("write_file", R"({"path":"notes/w.md","content":"x"})"));
   h.model.push(sp::say("Checked the plan."));
@@ -524,14 +525,14 @@ void caseWakeupConnectors(ndtest::Ctx& c) {
     }
     h.model.push(sp::say("The report is in."));
     const size_t asked = h.model.requests().size();
-    c.ok(h.host->reportTurn("owner", on ? "[agent report] plan id=t2" : "[agent report] plan id=t1").ok(), at + "a report's turn");
+    c.ok(ndtest::reportTurn(*h.host, "owner", on ? "t2" : "t1", "The plan.").ok(), at + "a report's turn");
     c.ok(h.model.requests().size() == asked + 1 && !last(), "...has none");
   }
   // A report has no class here: what it tried and may not is named, without the device's reason (he wrote nothing).
   h.model.push(sp::call("schedule", R"({"op":"create","kind":"routine","every":"daily 09:00","text":"x"})"));
   h.model.push(sp::say("Your helper is done."));
   h.sent.clear();
-  c.ok(h.host->reportTurn("owner", "[agent report] plan id=t3").ok(), "a report that tries to set a routine");
+  c.ok(ndtest::reportTurn(*h.host, "owner", "t3", "The plan.").ok(), "a report that tries to set a routine");
   c.eq(h.all(), "Your helper is done.\nNote: the reminder change in this reply did not go through\n", "...is answered in plain words");
   h.host.reset();
   ndtest::rmTree(dir);

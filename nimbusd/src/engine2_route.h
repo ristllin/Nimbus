@@ -116,8 +116,7 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
   rig.setEngine2Reports([&rig, &host](const std::string& chat) {
     int ran = 0;
     const agent::plain::Status st = agent::plain::deliverReports(
-        rig.jobs(), chat, [&host](const std::string& c, const std::string& note) { return host.reportTurn(c, note); },
-        ran);
+        rig.jobs(), chat, [&host](const std::string& c, std::vector<agent::JobEngine::FreshResult>& r) { return host.reportTurn(c, r); }, ran);
     if (ran || !st.ok())
       std::fprintf(stderr, "[nimbusd] engine2: agent reports for %s: %d ran, %s\n", chat.c_str(), ran,
                    nimbus::orch::tx::errSlug(st.err));
