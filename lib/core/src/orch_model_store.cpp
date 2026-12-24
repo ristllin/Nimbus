@@ -340,6 +340,7 @@ void appendRow(std::string& out, const ModelInfo& m) {
   if (m.probed) out += 'p';
   if (m.apiCaps) out += 'a';
   if (m.deprecated) out += 'd';
+  if (m.saysImages) out += 'i';
   out += '\t';
   if (m.priced) appendU32(out, m.priceIn);
   out += '\t';
@@ -466,7 +467,7 @@ void resetRow(ModelInfo& out) {
     s->clear();
   out.roles = out.caps = 0;
   out.usable = true;
-  out.probed = out.apiCaps = out.deprecated = out.priced = false;
+  out.probed = out.apiCaps = out.deprecated = out.priced = out.saysImages = false;
   out.ctxTokens = out.maxOutTokens = out.created = out.retires = out.priceIn = out.priceOut = 0;
   out.size = 0;
 }
@@ -476,6 +477,7 @@ void applyFlags(const char* p, size_t n, ModelInfo& out) {
   out.usable = flags.find('u') != std::string::npos;
   out.probed = flags.find('p') != std::string::npos;
   out.apiCaps = flags.find('a') != std::string::npos;
+  out.saysImages = flags.find('i') != std::string::npos;
   out.deprecated = flags.find('d') != std::string::npos;
 }
 }  // namespace
@@ -769,7 +771,7 @@ int storeImageInput(const std::string& provider, const std::string& storeText, c
   ModelInfo m;
   if (!parseModelStoreLine(provider, storeText.data() + b, (e == std::string::npos ? storeText.size() : e) - b, m))
     return -1;
-  if (!m.apiCaps) return -1;
+  if (!m.apiCaps || (provider == "cumulo" && !m.saysImages)) return -1;   // the device's own guess is no word of the list's
   return m.hasCap(CapVision) ? 1 : 0;
 }
 

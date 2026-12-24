@@ -68,6 +68,7 @@ struct ModelInfo {
   std::string family;            // coarse id-family bucket ("gpt-5", "claude-opus", ...)
   bool        apiCaps = false;   // capability/window fields came from the API, not heuristics
   bool        deprecated = false;
+  bool        saysImages = false;   // cumulo only (E2-FBK1): the router's row said whether it takes images ("vision")
   std::string upstream;          // cumulo only: upstream provider slug; "" otherwise
   // Lane F (the model store): what the provider says about the model, cleaned
   // (untrusted text). All optional: a provider that does not say leaves them empty.

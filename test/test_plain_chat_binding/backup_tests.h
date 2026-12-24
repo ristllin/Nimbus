@@ -133,6 +133,28 @@ static void test_fbk1_a_main_head_its_providers_list_says_sees_gets_both_photos(
   TEST_ASSERT_EQUAL_MESSAGE(0, (int)s.lines, "photos in the request as a line");
 }
 
+// An optional field the model does not take is refused once and left out: the row made anew for it still sees.
+static void test_fbk1_a_refused_field_takes_no_photo_with_it() {
+  Listed list(kMistralList);
+  Device dev;
+  dev.provider = dev.headHost = "mistral";
+  dev.headModel = "zai-glm-5-4";
+  TEST_ASSERT_TRUE(dev.boot("zai-glm-5-4").ok());
+  dev.model.respondWith([](const sp::Recorded& r, size_t) {
+    return has(r.body, "\"max_tokens\"")
+               ? sp::httpError(400, R"({"error":{"message":"Unsupported parameter","code":"unsupported_parameter","param":"max_tokens"}})")
+               : sp::say("Two pictures.");
+  });
+  orch::TurnImages set;
+  twoPhotos(set);
+  dev.photos = &set;
+  TEST_ASSERT_TRUE(dev.say(kTwo).ok());
+  dev.photos = nullptr;
+  const Seen s = seenByMistral(dev);
+  TEST_ASSERT_EQUAL_MESSAGE(2, (int)s.asked, "refused for its field, then once more without it");
+  TEST_ASSERT_EQUAL(2, (int)s.pixels);
+}
+
 // The class: for every model the person can pick from a provider's recorded list, direct and over the router, the binding's
 // answer (plain::seesPhotos: the message's parts, a fall-back's target) and the request's own row (preflight's photo rule)
 // are one, and a model said to see has limits its photos fit.
@@ -179,6 +201,14 @@ static void test_fbk1_one_answer_to_whether_a_model_sees() {
         if (!binding && row) blindBinding += " " + p + ":" + id;
       }
     }
+  }
+  for (const orch::ModelInfo& m : list.add("cumulo", fileText("test/support/fixtures/router_vision_rule_f7d43981.json"))) {
+    const std::string id = m.upstream + "/" + m.id;
+    if (!orch::rowOffered(m, orch::RoleOrchestrator, (uint32_t)kEpoch0)) continue;
+    const bool binding = sees("cumulo", id), row = rowSees(dev, "cumulo", id);
+    ++models;
+    if (binding && !row) blindRow += " cumulo:" + id;
+    if (!binding && row) blindBinding += " cumulo:" + id;
   }
   std::printf("fbk1: %u heads; the binding says it sees, the row does not:%s\nfbk1: the row says it sees, the binding does not:%s\n",
               (unsigned)models, blindRow.c_str(), blindBinding.c_str());
@@ -426,15 +456,46 @@ static void test_fbk1_the_list_then_the_table_then_the_name() {
   TEST_ASSERT_FALSE_MESSAGE(sees("mistral", "mistral-large-latest"), "the list's no, over the table's yes");
 }
 
+// Over the router its own list is asked where the upstream's says nothing (no key there, or a list without the fact), and a
+// row of it without "vision" says nothing either: the device's guess about a new row is no word of the router's.
+static void test_fbk1_the_routers_own_list_where_the_upstreams_says_nothing() {
+  Listed list(kMistralList);
+  std::string routers = fileText("test/support/fixtures/router_vision_rule_f7d43981.json");
+  const size_t rows0 = routers.find("\"data\":[");   // and one made up, whose name and table row say yes and the router no
+  routers.insert(rows0 + 8, R"({"id":"openai/gpt-6-made-up","object":"model","owned_by":"openai","size_class":"medium","vision":false},)");
+  TEST_ASSERT_TRUE(sees("cumulo", "openai/gpt-6-made-up"));
+  (void)list.add("cumulo", routers);
+  Device dev;
+  for (const char* m : {"zai/glm-4.6v", "zai/glm-5v-turbo", "openai/o3-pro", "openai/gpt-4-turbo"}) {
+    TEST_ASSERT_TRUE_MESSAGE(sees("cumulo", m), m);
+    TEST_ASSERT_TRUE_MESSAGE(rowSees(dev, "cumulo", m), m);
+  }
+  TEST_ASSERT_FALSE_MESSAGE(sees("zai", "glm-4.6v"), "his own Z.ai key: the router's list is not asked");
+  for (const char* m : {"openai/gpt-6-made-up", "gpt-6-made-up"}) TEST_ASSERT_FALSE_MESSAGE(sees("cumulo", m), m);
+  std::string no = kMistralList;
+  for (size_t at; (at = no.find("\"vision\":true")) != std::string::npos;) no.replace(at, 13, "\"vision\":false");
+  TEST_ASSERT_TRUE(sees("cumulo", "mistral/mistral-large-4-0"));
+  (void)list.add("mistral", no);
+  TEST_ASSERT_FALSE_MESSAGE(sees("cumulo", "mistral/mistral-large-latest"), "the upstream's own word comes first");
+  // The list of 13 Oct 2026: a size for each of its rows, "vision" for none.
+  const std::vector<orch::ModelInfo> rows = list.add("cumulo", fileText("test/support/fixtures/router_models_2026-10-13.json"));
+  TEST_ASSERT_TRUE(rows.size() > 100);
+  for (const orch::ModelInfo& m : rows)
+    TEST_ASSERT_EQUAL_MESSAGE(-1, storeSays("cumulo", (m.upstream + "/" + m.id).c_str()), m.id.c_str());
+  for (const char* m : {"openai/gpt-4.1", "openai/o3", "zai/glm-5.3-flash"}) TEST_ASSERT_TRUE_MESSAGE(sees("cumulo", m), m);
+}
+
 static void run() {
   RUN_TEST(test_fbk1_the_list_then_the_table_then_the_name);
   RUN_TEST(test_fbk1_a_bad_photo_first_after_a_start_blinds_nobody);
   RUN_TEST(test_fbk1_the_name_rule_against_the_routers_list);
   RUN_TEST(test_fbk1_a_backup_that_sees_gets_the_photos_of_a_main_head_that_does_not);
+  RUN_TEST(test_fbk1_the_routers_own_list_where_the_upstreams_says_nothing);
   RUN_TEST(test_fbk1_one_answer_to_whether_a_model_sees);
   RUN_TEST(test_fbk1_two_large_photos_in_a_long_conversation_reach_the_backup);
   RUN_TEST(test_fbk1_a_backup_with_a_row_of_its_own_gets_both_photos);
   RUN_TEST(test_fbk1_a_backup_its_providers_list_says_sees_gets_both_photos);
   RUN_TEST(test_fbk1_a_main_head_its_providers_list_says_sees_gets_both_photos);
+  RUN_TEST(test_fbk1_a_refused_field_takes_no_photo_with_it);
 }
 }  // namespace fbk1

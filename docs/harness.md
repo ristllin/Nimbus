@@ -667,7 +667,8 @@ the same request, and none of them drops anything without a line that names it.
   bytes): never the turn's placements or this request's room, so a line already sent keeps its bytes.
 - **Does the model take photos** (`plain/photo_sight.h`, lane E2-FBK1): one answer, `plain::seesPhotos`, for the
   message's parts, a fall-back's target and the request's own row (`resolveRow`), direct and over the router: the
-  provider's stored list where it says yes or no, then the model's own row in the compiled table, then the name rule.
+  provider's stored list where it says yes or no (over the router, where that says nothing, the router's own list: a row
+  of it without `vision` says nothing), then the model's own row in the compiled table, then the name rule.
   A model with no row of its own keeps the careful limits of its provider's last row (4 images, JPEG or PNG; at OpenAI's
   own key no file ids, so its photos go as bytes and no copy is uploaded: `photoHomeOfHead`). Nothing is
   remembered of a model that refused photos: a refusal is the photo's and the turn's, as below. A main head that takes

@@ -139,7 +139,8 @@ int tableImageInput(const nimbus::orch::RouterRoute& r) {
 
 bool seesPhotos(const std::string& provider, const std::string& model) {
   const nimbus::orch::RouterRoute r = reached(provider, model);
-  const int listed = nimbus::orch::listedImageInput(r.upstream, r.model);
+  int listed = nimbus::orch::listedImageInput(r.upstream, r.model);
+  if (listed < 0 && provider == "cumulo") listed = nimbus::orch::listedImageInput(provider, r.upstream + "/" + r.model);
   if (listed >= 0) return listed == 1;
   const int table = tableImageInput(r);
   return table >= 0 ? table == 1 : nimbus::orch::headTakesImages(r.upstream, r.model);   // no list spoke: the name rule
@@ -151,7 +152,8 @@ void resolveRow(const HeadEndpoint& head, const TurnCtx& turn, Route& out, const
   if (out.slot == caps::Slot::CustomChat && head.toolsVerified) out.caps.row.flags |= caps::flag::kTools;
   if (refused) out.refused = refused->fieldsFor(out.slot, out.model.c_str(), out.routed);
   // Photos by the answer the message was built on (lane E2-FBK1), never by the table alone.
-  if (!seesPhotos(out.provider, out.model)) out.caps.row = caps::narrowed(out.caps.row, caps::refused::kImage);
+  const bool sees = out.routed ? seesPhotos("cumulo", out.provider + "/" + out.model) : seesPhotos(out.provider, out.model);
+  if (!sees) out.caps.row = caps::narrowed(out.caps.row, caps::refused::kImage);
   else if (!(out.refused & caps::refused::kImage)) out.caps.row.inputKinds |= caps::input::kImage;
 }
 

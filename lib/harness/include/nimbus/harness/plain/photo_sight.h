@@ -10,7 +10,7 @@ namespace plain {
 
 // In this order: the provider's own list where it says yes or no (orch::listedImageInput); the model's own row in the
 // compiled table (tools/model_caps/models.toml); the name rule (orch::headTakesImages). "cumulo": the provider and model its
-// selector names, asked the same way. A refusal of a photo is the photo's and the turn's (plain_engine.cpp photosRefused):
+// selector names, asked the same way, and where that provider's list says nothing the router's own list. A refusal of a photo is the photo's and the turn's (plain_engine.cpp photosRefused):
 // it says nothing of the model.
 bool seesPhotos(const std::string& provider, const std::string& model);
 

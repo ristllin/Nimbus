@@ -305,7 +305,7 @@ void overlayCumulo(JsonObjectConst m, ModelInfo& mi) {
     const bool vision = m["vision"].as<bool>();
     mi.caps = vision ? (uint16_t)(mi.caps | CapVision) : (uint16_t)(mi.caps & ~CapVision);
     mi.roles = vision ? (uint16_t)(mi.roles | RoleVision) : (uint16_t)(mi.roles & ~RoleVision);
-    mi.apiCaps = true;
+    mi.apiCaps = mi.saysImages = true;
   }
   const char sc = ((const char*)(m["size_class"] | ""))[0];
   if (sc != 's' && sc != 'm' && sc != 'l') return;
