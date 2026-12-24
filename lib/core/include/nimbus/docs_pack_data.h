@@ -2652,7 +2652,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    Known limits: words the model wrote beside a tool call count as the report, so the results do not follow them. Of
    three or more long results sent so, those that no longer fit in 8 KB show 160 characters and name no file (the
    assistant knows the files). A restart in the moment between the end of such a turn and the sending loses the
-   message, not the files. A report turn that starts the next helper without a word sends its results at once, and the
+   message, not the files; so it does for results that go out as they are because they were cut twice or the
+   conversation could not keep them. A report turn that starts the next helper without a word sends its results at once, and the
    later report tells them again. On a hosted instance a file sent with a caption does not count as a word, so the
    results follow it. A restart in the moment between the end of a report turn and the note that its results are told
    has two effects: a routine's silent results go out once, and on a hosted instance so do those of a report turn that
@@ -2664,10 +2665,10 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    content: no `reboot`, no `ttsOn`, no `loop.create`, etc.).
 3. If the synthesis cannot run (low memory, provider down) for 60 s **after the
    drain**, or the synthesis turn itself fails, the raw results are delivered
-   directly, so results are never lost to a stuck head. The clock starts at the
-   drain, not at the first result, so subs that finish minutes apart still get)NIMBUSDOC"},
+   directly, so results are never lost to a stuck head. The clock starts at the)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-2", "Results - how output reaches you (2/4)",
-   R"NIMBUSDOC(   their synthesis. The raw delivery is written for the owner: one line
+   R"NIMBUSDOC(   drain, not at the first result, so subs that finish minutes apart still get
+   their synthesis. The raw delivery is written for the owner: one line
    ("Here are the raw findings; the summary step did not complete."), then
    each sub-agent's name and its findings, with none of the model-facing
    scaffolding (no `[FRESH RESULTS]` header, job tags or `results.get` handles).
@@ -2709,10 +2710,10 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    separator or mixed case, such as `crm-eu` or `HubSpot`, counts anywhere), and an
    explicit id such as `notion_mcp` still reads as Notion. After it, `countsAsConnectorRun` decides which runs count for that
    connector (named by its id, catalog id, device name or type):
-   provider built-ins (`isProviderBuiltinTool`) and runs named for another
-   attached connector (`gmail_search` when Google Calendar was asked) do not;)NIMBUSDOC"},
+   provider built-ins (`isProviderBuiltinTool`) and runs named for another)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-3", "Results - how output reaches you (3/4)",
-   R"NIMBUSDOC(   unclaimed or nameless runs do, so real data is never called a guess on a
+   R"NIMBUSDOC(   attached connector (`gmail_search` when Google Calendar was asked) do not;
+   unclaimed or nameless runs do, so real data is never called a guess on a
    naming hunch. The `ResultEnvelope` carries `connectorCalls` and
    `connectorAsked`; the log line is
    `mistral sub: connectors attached=1 calls=0 asked=Google Calendar`. When

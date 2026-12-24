@@ -516,7 +516,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    Known limits: words the model wrote beside a tool call count as the report, so the results do not follow them. Of
    three or more long results sent so, those that no longer fit in 8 KB show 160 characters and name no file (the
    assistant knows the files). A restart in the moment between the end of such a turn and the sending loses the
-   message, not the files. A report turn that starts the next helper without a word sends its results at once, and the
+   message, not the files; so it does for results that go out as they are because they were cut twice or the
+   conversation could not keep them. A report turn that starts the next helper without a word sends its results at once, and the
    later report tells them again. On a hosted instance a file sent with a caption does not count as a word, so the
    results follow it. A restart in the moment between the end of a report turn and the note that its results are told
    has two effects: a routine's silent results go out once, and on a hosted instance so do those of a report turn that
