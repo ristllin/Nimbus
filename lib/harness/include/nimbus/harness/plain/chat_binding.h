@@ -749,6 +749,12 @@ class ChatBinding {
     return storeHeldAs(key).ok();
   }
 
+  // reload() for a turn; not of a chat held for its new conversation, which the caller stores first (E2-FIX3). Part of turn(): a
+  // re-read can ask for a summary, and a frame between the two lies under that request on the poll task's stack.
+  inline __attribute__((always_inline)) void reloadIf(bool now) {
+    if (now && movedTo_.empty()) (void)reload();
+  }
+
   // One message through the loop: a person's, or a sub-agent's report (msg.trigger AgentResult,
   // lane E2-P-SUB). The breaker admits every person's message (it holds back only turns no person
   // started: a report it holds is Busy with nothing stored); the spend is recorded after.
@@ -760,6 +766,7 @@ class ChatBinding {
     const bool person = msg.trigger != Trigger::AgentResult && msg.trigger != Trigger::Routine;
     TurnInput& in = in_;
     renew(in);
+    reloadIf(msg.reports);   // what was told stands in the stored conversation: read before the results are judged (review R7)
     const Status taken = takeText(msg, in);
     if (!taken.ok()) return taken.err == tx::Err::NotFound ? Status::success() : taken;
     // E2-PARK1: a held head's message starts on its fall-back; with none open now, nothing is stored or sent.
@@ -803,7 +810,7 @@ class ChatBinding {
     in.memberLines = !ownerChat();     // the copy pass's third read: a refusal's member form
     // Lane E2-STORE: a chat whose stored conversation could not be loaded tries again before
     // the turn, so the turn sees the whole conversation as soon as the card answers.
-    if (movedTo_.empty()) reload();   // E2-FIX3: held for the new conversation, the caller stores it first
+    reloadIf(true);
     owedInto(in);   // E2-NTC1: after the reload, before the message
     Status st;
     try {
@@ -1079,8 +1086,6 @@ class ChatBinding {
   // Lane E2-INT630: `in.stored`, the files this conversation holds or is about to: the message's own, those of a report turn's
   // results, and for a person's message those of the results that wait for their report turn here. They render no file list anew.
   Status takeText(const ChatMessage& msg, TurnInput& in) {
-    // Lane E2-RPT2 (review R7): what was told stands in the stored conversation: it is read before the results are judged.
-    if (msg.reports && movedTo_.empty()) reload();
     in.notes = msg.notes;
     in.text = msg.text;
     in.stored = msg.stored;
@@ -1121,7 +1126,7 @@ class ChatBinding {
       else in.reports.back() = " ", ++notes;   // its text below
     }
     // One turn's results take a sixth of what the conversation holds before a summary, in equal parts (each at least the 3,500 B of
-    // the raw form): with two of 7 KB at every third message a small head's was summarized at up to 23 messages in a row.
+    // the raw form): with two of 7 KB at every third message a small head's was summarized at up to 27 messages in a row.
     nimbus::orch::tx::EngineSettings set;
     nimbus::orch::tx::HeadBudget b;
     const uint32_t room = notes && ownersMarks(set, b).ok() ? b.marks.high / 6 / notes : 0;
