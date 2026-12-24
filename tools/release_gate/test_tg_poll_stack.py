@@ -388,6 +388,18 @@ def test_a_call_ruled_out_deeper_down_is_left_out_along_the_way():
     assert m.below[2] == 32 and m.below[3] == 1033 and not st.stale_rows(m)
 
 
+def test_the_small_requests_of_a_turn_have_what_their_row_says():
+    """tg_poll_stack.d/E2-BIG1.json leaves a photo's upload and a summary out under askOnce: it may set neither
+    callback. The account check keeps a frame of its own, or its 800 B lie under every request of a turn."""
+    harness = os.path.join(REPO, "lib", "harness", "src")
+    with open(os.path.join(harness, "plain_compact.cpp"), encoding="utf-8") as f:
+        body = f.read().split("Status askOnce(", 1)[1].split("\n}\n", 1)[0]
+    assert "return runExchange(" in body
+    assert ".photo" not in body and ".climb" not in body
+    with open(os.path.join(harness, "plain_engine.cpp"), encoding="utf-8") as f:
+        assert "__attribute__((noinline)) Check accountCheck() {" in f.read()
+
+
 def test_a_dynamic_frame_needs_a_bound():
     funcs = {1: fn(1, 4, "root", 10), 2: fn(2, 4, "vla", 20)}
     funcs[1].calls = [(10, 2)]

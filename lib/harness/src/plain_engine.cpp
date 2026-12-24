@@ -1634,9 +1634,9 @@ class TurnRun {
     ex.errorLine = exchangeLine(ex.err, slug, ex.httpStatus, ex.words, ex.reason, LineFor{false, false, &ex.quotes});
     ex.errorLineStored = exchangeLineStored(ex.err, slug, ex.httpStatus);   // no provider words stored (E2-FIX11)
   }
-  // The one small request (plain::recheckAsk) on the answering head; its usage is the turn's. Always part of its one caller: a
-  // frame of its own puts 784 B on top of askNow's, under the request, on the poll task's stack (lane E2-UNA2).
-  inline __attribute__((always_inline)) Check accountCheck() {
+  // The one small request (plain::recheckAsk) on the answering head; its usage is the turn's. A frame of its own (lane
+  // E2-BIG1): the rung and the result below are near 800 B, which every other request of the turn had under it in askNow's.
+  __attribute__((noinline)) Check accountCheck() {
     SummarizerRung rung;
     rung.endpoint = t_.setup.head;
     rung.endpoint.effort.clear();   // R6: the provider's default effort, never the refused request's setting

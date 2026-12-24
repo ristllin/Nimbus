@@ -1,0 +1,12 @@
+{
+  "about": "Lane E2-BIG1: the small one-off requests of a turn (the account check, the stale-note check) carry no photo and ask nobody to shorten the conversation. They were charged a photo's upload and a summary of the conversation under them, neither of which can happen there (the summarizer's own request has such a row in E2-PHO2.json).",
+  "calls_without": [
+    {
+      "caller": "^agent::plain::\\(anonymous namespace\\)::askOnce\\(",
+      "callee": "^agent::plain::runExchange\\(",
+      "along": "^agent::plain::(plan::|\\(anonymous namespace\\)::|resolveRoute|preflight)",
+      "without": "PhotoBytes&\\)( const)?$|PhotoBytes&\\)>::operator\\(\\)|_Function_handler<nimbus::orch::tx::Status \\(.*PhotoBytes&\\)|agent::plain::ClimbAsk const&\\)( const)?$|_Function_handler<bool \\(agent::plain::ClimbAsk const&\\)",
+      "why": "plain_compact.cpp askOnce makes its RenderInput and its ExchangeRequest itself and sets neither a photo callback (one line of text is its input) nor ExchangeRequest::climb; plain_route.cpp photoRule wraps a callback only where there is one, and the planner asks for a photo only through it; plain_exchange.cpp calls req_.climb only where it is set"
+    }
+  ]
+}
