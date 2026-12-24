@@ -563,12 +563,13 @@ class Engine2Host {
     std::string line;
     std::string held;
     const bool standIn = !paused() && headHeldNow(held) && standInNow();   // lane E2-Z2 (G01): on the stand-in
-    if (!paused() && !standIn && headHeldNow(held)) {   // lane E2-REP3: the report waits while the park holds the head
-      std::fprintf(stderr, "[nimbusd] engine2: an agent report for %s waits: %s\n", chat.c_str(), held.c_str());
+    plain::ChatBinding* b = role == nimbus::orch::Role::Admin ? binding_.get() : memberFor(chat, role, line);
+    if (!b) return busy;
+    if (paused() || (!standIn && headHeldNow(held))) {   // lane E2-REP3: the report waits while the park holds the head
+      std::fprintf(stderr, "[nimbusd] engine2: an agent report for %s waits: %s\n", chat.c_str(), paused() ? "paused" : held.c_str());
+      b->judgeReports(results);   // lane E2-RPT2: one told before a restart waits for nothing
       return busy;
     }
-    plain::ChatBinding* b = paused() ? nullptr : role == nimbus::orch::Role::Admin ? binding_.get() : memberFor(chat, role, line);
-    if (!b) return busy;
     plain::ChatMessage msg;
     msg.trigger = plain::Trigger::AgentResult;
     msg.standIn = standIn;

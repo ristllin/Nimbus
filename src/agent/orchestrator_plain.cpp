@@ -3182,21 +3182,23 @@ plain::Status reportTurnIn(const std::string& chatId, std::vector<JobEngine::Fre
   if (reportsQuiet() && !g_journal.unreportedNearFull()) return busy;   // E2-Z53: the job engine's own lapse
   const String chat(chatId.c_str());
   const String host = store::resolvedOrchHost();
-  if (s_inTurn.load(std::memory_order_relaxed) || chat.length() == 0 || hasKept(chat) || stopped(host) ||
+  if (s_inTurn.load(std::memory_order_relaxed) || chat.length() == 0 || hasKept(chat) ||
       waitsForHistory(chat, true) || heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP))   // G62: below the floors the report waits
     return busy;
   // E2-FIX14: a report turn sends no request while the head is over its limit, parked or paused: the report
   // waits in the JobEngine (it never takes the park's re-check; a person's message does).
-  std::string held;
-  const bool h =
+  std::string held = "stopped";
+  const bool stop = stopped(host);
+  const bool h = stop ||
       plain::headHeld(host.c_str(), keyOf(host.c_str()), store::providerOverBudget(host), (uint32_t)millis(), held);
-  const bool standIn = unattendedStandIn(host.c_str(), h);   // R8: on the stand-in when one is open
-  if (h && !standIn) {
-    alogf("e2: an agent report for %s waits: %s", chatId.c_str(), held.c_str());
-    return busy;
-  }
+  const bool standIn = !stop && unattendedStandIn(host.c_str(), h);   // R8: on the stand-in when one is open
   plain::ChatBinding* b = chatFor(chat, roleOfChat(chat));
   if (!b) return busy;
+  if (h && !standIn) {
+    alogf("e2: an agent report for %s waits: %s", chatId.c_str(), held.c_str());
+    b->judgeReports(results);   // E2-RPT2: one told before a restart waits for nothing
+    return busy;
+  }
   plain::ChatMessage msg;
   msg.trigger = plain::Trigger::AgentResult;
   msg.closed = true;

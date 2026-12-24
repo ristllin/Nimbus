@@ -261,7 +261,10 @@ struct Device {
   void runReports(const std::string& chat) {
     int ran = 0;
       (void)plain::deliverReports(*jobs, chat, [this](const std::string& c, std::vector<agent::JobEngine::FreshResult>& results) {
-        if (busyReports || (limitHolds && limitHolds())) return plain::Status::fail(tx::Err::Busy, "test.reportTurn.busy");
+        if (busyReports || (limitHolds && limitHolds())) {   // both hosts: the head is held, the results are judged all the same
+          binding->judgeReports(results);
+          return plain::Status::fail(tx::Err::Busy, "test.reportTurn.busy");
+        }
         if (quiet && !kept.hostedHold && !journal.unreportedNearFull())   // the device's reportTurnIn gate (E2-Z53)
           return plain::Status::fail(tx::Err::Busy, "test.reportTurn.quiet");
         report = plain::TurnOutcome{};
@@ -1683,6 +1686,50 @@ static void test_a_blank_report_turn_cut_before_the_mark_sends_the_findings() {
   }
 }
 
+// "It is 42." went out for the first helper, and the power went before the mark.
+static void toldAndCut(Kept& kept) {
+  answersOf(kept, 0, 0);
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+  dev.model.push(sp::say("It is 42."));
+  dev.cutAfterReport = true;
+  bool cut = false;
+  try {
+    dev.pumps(6, 5000);
+  } catch (const ReportCut&) {
+    cut = true;
+  }
+  TEST_ASSERT_TRUE(cut);
+  TEST_ASSERT_EQUAL_STRING("1001|It is 42.", told(dev).c_str());
+}
+// Lane E2-RPT2 (review R1): after the restart no report turn can run (a held head, a reached limit). A result that was told is not
+// repeated by the raw form after the minute; nor when the limit stops the turn of a new result that waits beside it, which goes
+// out alone. Red before: each of them went out a second time, "the summary step did not complete" in front.
+static void test_a_told_result_stays_told_while_no_report_turn_can_run() {
+  Kept held;
+  toldAndCut(held);
+  Device after(held);
+  TEST_ASSERT_TRUE(after.boot().ok());
+  after.busyReports = true;
+  after.pumps(40, 5000);
+  TEST_ASSERT_EQUAL(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()));
+  TEST_ASSERT_EQUAL(1, after.reportsRun);
+
+  Kept stopped;
+  toldAndCut(stopped);
+  Device next(stopped);
+  next.paidHeld = [](const std::string&) { return std::string("The monthly limit is reached."); };
+  TEST_ASSERT_TRUE(next.boot().ok());
+  TEST_ASSERT_TRUE(next.call("agent_start", R"({"name":"tax","task":"look it up"})").success);
+  next.model.push(sp::call("agent_list"));
+  next.limitHolds = [&next] { return next.reportTurns > 0; };   // the limit stopped the first one: the head is held from there on
+  next.pumps(40, 5000);
+  TEST_ASSERT_EQUAL(1, next.reportTurns);
+  TEST_ASSERT_EQUAL(1, (int)next.delivered.size());
+  TEST_ASSERT_TRUE_MESSAGE(has(next.delivered[0], "The answer of 2."), next.delivered[0].c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(next.delivered[0], "The answer of 1."), next.delivered[0].c_str());
+}
 // The answer went out and the restart came before the turn's end was stored: it is told, nothing runs again. One that was tried
 // twice and cut each time went to nobody (lane E2-RPT2, review R3, decided by the coordinator: this test took it as told before):
 // the results get their one more try, and the line that comes with it says that he may have been told already.
@@ -3158,6 +3205,7 @@ int main(int, char**) {
   RUN_TEST(test_a_report_turn_cut_in_its_request_runs_once_more);
   RUN_TEST(test_a_report_answer_stored_before_a_restart_goes_out_once);
   RUN_TEST(test_a_blank_report_turn_cut_before_the_mark_sends_the_findings);
+  RUN_TEST(test_a_told_result_stays_told_while_no_report_turn_can_run);
   RUN_TEST(test_a_report_answer_that_went_out_is_told);
   RUN_TEST(test_a_new_result_joined_behind_a_told_one_is_told);
   RUN_TEST(test_each_result_of_a_joined_note_has_its_own_second_try);

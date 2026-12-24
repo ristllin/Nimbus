@@ -508,7 +508,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    device's names them; cut a second time, they go out as they are. Every result is a note of its own in the
    conversation, and all of a chat's come in one turn: one that the conversation cannot keep (a line holds 60,000
    bytes) goes out as it is, and the turn tells the others. A report turn that a limit of yours stopped before any reply has told
-   nobody: its results go out as they are after a minute, or are told once the limit is raised. One that
+   nobody: its results go out as they are after a minute, or are told once the limit is raised. A result that was told
+   before a restart is not repeated then either (`ChatBinding::judgeReports`). One that
    ended without a word, for whatever cause, or whose answer the channel refused, sends its results as they are at
    once (`plain::reportTurnEnd`), after a restart too. Only where
    the model itself said nothing do the results of a helper that a routine started stay untold: a routine may be silent.

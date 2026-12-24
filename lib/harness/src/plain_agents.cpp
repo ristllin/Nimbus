@@ -277,13 +277,17 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
     const Status st = turn(chat, mine);
     jobs.setSpawnOrigin(JobEngine::SpawnOrigin{});
     taken = std::move(rest);
-    if (st.err == Err::Busy) {   // put back: this chat's, then the next ones'
+    const bool waits = st.err == Err::Busy;
+    mine.erase(std::remove_if(mine.begin(), mine.end(), [&](const JobEngine::FreshResult& f) {
+      const bool done = !waits || f.fate == JobEngine::FreshResult::Fate::Told;   // one told before does not wait with the others (review R1)
+      if (done) jobs.markReported(f.tag), ++ran;
+      return done && (waits || !goesOutRaw(st, f));
+    }), mine.end());
+    if (waits) {   // put back: this chat's, then the next ones'
       jobs.restoreFresh(std::move(taken));
       jobs.restoreFresh(std::move(mine));
       return st;
     }
-    for (const JobEngine::FreshResult& f : mine) jobs.markReported(f.tag), ++ran;
-    mine.erase(std::remove_if(mine.begin(), mine.end(), [&st](const JobEngine::FreshResult& f) { return !goesOutRaw(st, f); }), mine.end());
     if (!mine.empty()) jobs.deliverRaw(std::move(mine));   // lane E2-UNA2: they go out as they are
   }
   return Status::success();

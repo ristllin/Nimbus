@@ -817,6 +817,12 @@ class ChatBinding {
     turnDone(msg, out, person);
     return st.err == tx::Err::Busy ? Status::fail(tx::Err::Io, st.where) : st;   // Busy: nothing was stored
   }
+  // Lane E2-RPT2 (review R1): the host can run no report turn now (a held head, a reached limit). What was told already is found out
+  // all the same, so deliverReports lets those go and the raw form after the minute does not repeat them.
+  void judgeReports(std::vector<agent::JobEngine::FreshResult>& results) const {
+    bool before = false, inView = false;
+    for (agent::JobEngine::FreshResult& f : results) f.fate = fateOf(f.tag, before, inView);
+  }
   // Lane E2-CCH2: what the provider runs itself in this turn (its own tools, the owner's connectors there). No access rule of
   // the device sees such a call, so it is decided here, for both hosts, by what the request carries: a person's message as
   // ever, and a wake-up or a reminder in his chat the same, except one whose entry was set for another person's chat after
