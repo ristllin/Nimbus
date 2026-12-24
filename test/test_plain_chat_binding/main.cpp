@@ -2734,28 +2734,6 @@ static void test_the_device_ends_its_crash_journal_with_the_reply() {
   TEST_ASSERT_TRUE(has(body("void turnEnded() {"), "stage(nimbus::sys::Stage::Idle);"));
 }
 
-// Lane E2-RPT2 (review W4): two starts find the head held (a limit reached): they send no request and use up no attempt, so the first
-// one after it answers. Red before: the second said that the reply was lost.
-static void test_a_held_head_costs_a_cut_turn_no_attempt() {
-  Device dev;
-  dev.parkHead = true;
-  cutAfterTheAppend(dev);
-  const size_t asked = dev.model.requests().size();
-  nimbus::orch::providerPark().pause(nimbus::orch::kPauseAllProviders, nimbus::orch::kPauseSpendCeiling);
-  for (int start = 0; start < 2; ++start) {
-    TEST_ASSERT_EQUAL_MESSAGE((int)nimbus::orch::tx::Err::Busy, (int)dev.boot().err, std::to_string(start).c_str());
-    TEST_ASSERT_EQUAL_MESSAGE(0, (int)dev.sent.size(), std::to_string(start).c_str());
-  }
-  nimbus::orch::providerPark().resume(nimbus::orch::kPauseAllProviders, nimbus::orch::kPauseSpendCeiling);
-  TEST_ASSERT_EQUAL(asked, dev.model.requests().size());
-  dev.model.push(sp::say("Added 2026-11-24, market, 5.55 to budget/week47.csv."));
-  TEST_ASSERT_TRUE(dev.boot().ok());
-  TEST_ASSERT_EQUAL(asked + 1, dev.model.requests().size());
-  TEST_ASSERT_EQUAL(1, appendRuns);
-  TEST_ASSERT_EQUAL(1, (int)dev.sent.size());
-  TEST_ASSERT_EQUAL_STRING("1001|Added 2026-11-24, market, 5.55 to budget/week47.csv.", dev.sent[0].c_str());
-}
-
 static void test_a_second_cut_inside_the_resume_gives_the_plain_notice() {
   Device dev;
   cutAfterTheAppend(dev);
@@ -2876,6 +2854,33 @@ const char kCreditBody[] =
     R"({"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}})";
 
 }  // namespace
+
+// Lane E2-RPT2 (last reading, X1): the head is out of credit, a stand-in is open, and the power went in the middle of a person's turn. The
+// first start that finds the head held uses the turn's one resume up: from the next one on the chat starts, tells him that the reply was
+// lost, and the stand-in answers. Red with an attempt given back there: the chat did not start for as long as the head was held.
+static void test_a_held_head_behind_a_cut_turn_leaves_the_chat_to_its_stand_in() {
+  Device dev;
+  dev.parkHead = true;
+  dev.fallbacks = {{"openai", "gpt-5.6"}};
+  cutAfterTheAppend(dev);
+  nimbus::orch::providerPark().park("anthropic", nimbus::orch::PaidSeam::Chat, 0, nimbus::orch::ParkKind::Billing, 400, dev.ms);
+  bool up = false;   // the device's chatFor: a chat whose boot is not ok is booted again by the next message
+  int answered = 0;
+  for (int i = 0; i < 4; ++i) {
+    dev.ms += 120000;
+    if (!up) up = dev.boot().ok();
+    TEST_ASSERT_EQUAL_MESSAGE(i > 0, up, std::to_string(i).c_str());
+    if (!up) continue;
+    const std::string text = "Answer " + std::to_string(i) + ".";
+    dev.model.push(sp::say(text));
+    TEST_ASSERT_EQUAL((int)plain::GateVerdict::StandIn, (int)message(dev, "message " + std::to_string(i)).verdict);
+    TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "gpt-5.6"), std::to_string(i).c_str());
+    answered += sentWith(dev.sent, text);
+  }
+  TEST_ASSERT_EQUAL(3, answered);
+  TEST_ASSERT_EQUAL(1, sentWith(dev.sent, "the reply was lost"));
+  TEST_ASSERT_EQUAL(1, appendRuns);
+}
 
 // D1: a refused key parks the head in the shared park, exactly as engine 1 does. The refused turn's own
 // line told the person (the episode's notice); the next message sends no request and gets engine 1's
@@ -8727,7 +8732,6 @@ static void runCutTurnTests() {
   RUN_TEST(test_a_refused_reply_after_a_resumed_turn_is_told_to_nobody);
   RUN_TEST(test_the_order_around_a_photos_reply);
   RUN_TEST(test_the_device_ends_its_crash_journal_with_the_reply);
-  RUN_TEST(test_a_held_head_costs_a_cut_turn_no_attempt);
   RUN_TEST(test_a_second_cut_inside_the_resume_gives_the_plain_notice);
 }
 
@@ -8778,6 +8782,7 @@ int main(int, char**) {
   RUN_TEST(test_a_merge_cut_part_way_resumes_without_a_second_copy);
   runCutTurnTests();
   RUN_TEST(test_after_a_reload_earlier_results_are_shown_whole);
+  RUN_TEST(test_a_held_head_behind_a_cut_turn_leaves_the_chat_to_its_stand_in);
   RUN_TEST(test_a_refused_key_parks_the_head_and_the_next_message_sends_no_request);
   RUN_TEST(test_an_empty_credit_parks_the_head_until_the_recheck_answers);
   RUN_TEST(test_a_recheck_refused_again_gets_the_short_answer_each_time);

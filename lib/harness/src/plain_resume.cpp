@@ -327,9 +327,7 @@ class BootResume {
       in.tzMinutes = item_.tzMinutes;
       in.ch = item_.ch;
     }
-    const Status st = d_.runTurn(in, outcome);
-    if (st.err == Err::Busy) (void)count(open.turn, made_);   // held by the host before a request: given back, a later boot runs it (review W4)
-    return st;
+    return d_.runTurn(in, outcome);
   }
 };
 
