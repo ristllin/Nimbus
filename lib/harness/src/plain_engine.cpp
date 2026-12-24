@@ -3298,7 +3298,14 @@ class TurnRun {
     f.noCard = r.cls != tx::ResultClass::Receipt && r.handle.empty();
     f.bound = bound();
     if (!tx::stubText(f, r.st).ok()) r.st.clear();
+    sizeOfHead(r);
     return put(r, stored);
+  }
+  // Lane E2-SML5: a connector's long answer, the one result with a head beside its file, is stored as long as that head. v6.3.0
+  // reserves each request by the sum of these sizes: after a way back some long look-ups left no room for a photo, and more of
+  // them no memory.
+  static void sizeOfHead(tx::Item& r) {
+    if (!r.handle.empty() && !r.x.empty()) r.bytes = (uint32_t)r.x.size();
   }
 
   // A successful, stored effect call's evidence for the frozen system part (seeOwnChanges): its result

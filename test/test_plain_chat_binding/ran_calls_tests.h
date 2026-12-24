@@ -585,6 +585,18 @@ void test_mct1_a_long_result_shows_its_head_and_says_so() {
     inOrder(talk(b[1]), {"WIKI-SAYS-41", "[text continues: ", card ? "B more: view id=r" : "B more: not kept", "[end outside content]", "\"note\""});
     TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent.back(), "Done."), r.dev.sent.back().c_str());
     if (!card) continue;
+    // Lane E2-SML5 (integration review I8): its stored size is that of the head it shows. v6.3.0 reserves every request by the sum
+    // of these sizes, so after a way back some long look-ups filled the memory. The stub's words are those of the whole result.
+    tx::Item it;
+    int kept = 0;
+    for (size_t i = 0; i < r.dev.binding->arena()->count(); ++i) {
+      if (!r.dev.binding->arena()->get(i, it).ok() || it.kind != tx::ItemKind::Result || it.cls != tx::ResultClass::Outside) continue;
+      ++kept;
+      TEST_ASSERT_TRUE(it.x.size() > 1000 && it.x.size() < 20000);
+      TEST_ASSERT_EQUAL_UINT32(it.x.size(), it.bytes);
+      TEST_ASSERT_TRUE_MESSAGE(has(it.st, "outside content; view id=r" + std::to_string(it.q) + " shows it again]"), it.st.c_str());
+    }
+    TEST_ASSERT_EQUAL(2, kept);
     const std::string at = b[1].substr(b[1].find("B more: view id=") + 16);
     r.dev.model.push(sp::call("view", "{\"id\":\"" + at.substr(0, at.find(']')) + "\",\"offset\":199000}"));
     r.dev.model.push(sp::say("Well."));
