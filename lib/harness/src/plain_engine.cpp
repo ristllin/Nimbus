@@ -351,6 +351,7 @@ struct Turn {
   tx::Item read;                       // an item decoded from the arena
   tx::StubFacts stub;
   std::string again;                   // the long arguments' way back (tx::wayBack), while tierArgs runs
+  uint32_t paidPrompt = 0;             // E2-BIG1: TurnOutcome::paidPrompt (last: no other field's offset moves)
 };
 
 class TurnRun {
@@ -1896,6 +1897,7 @@ class TurnRun {
     t_.photos.thinkingOff = false;   // E2-MDL1: nor does it keep this head's own thinking out
     t_.photos.connectors = TurnPhotos::Connectors::Later;   // E2-CON1: nor is a connector's verdict its own (it carries none)
     t_.pendingBound = 0;   // round 3: nor its size bound (set only for the head that refused)
+    t_.paidPrompt = 0;     // E2-BIG1: nor the price of its long request
     t_.sizeShed = false;   // the new head's own size refusal gets the photo rung once too
     t_.historyAtShed = t_.historyClimbs;
     t_.bodyCap = cap;
@@ -2101,11 +2103,11 @@ class TurnRun {
     // answer that reports no usage at all still counts: by its bytes (about 3.5 B a token,
     // kDefaultRequestTokens' rule; the exchange's noUsage, E2-UNA1), named by an event (ruling 79 item 1).
     RequestTokens rt{u.promptTokens, u.completionTokens, u.cacheReadTokens, u.cacheWriteTokens, u.cacheWrite1hTokens};
-    // (E2-BIG1: one that was read and is too long names it too, and the ledger prices a long request by it.)
-    const bool answered = ex.requests && (ex.err == ExchangeErr::None || ex.err == ExchangeErr::Cut || ex.err == ExchangeErr::TooLong);
+    const bool answered = ex.requests && (ex.err == ExchangeErr::None || ex.err == ExchangeErr::Cut);
     // Compaction's hot trigger reads the last answered request's whole prompt, never the turn's sum
     // (ruling 91 T4-ADV-01): maxRequestIn is input plus cache in every provider's meaning, and never an estimate.
-    if (answered && u.maxRequestIn) t_.end.lastPromptTokens = u.maxRequestIn;
+    // Lane E2-BIG1: nor what connectors gave the model inside the answer: the next request shows a head of it, or nothing.
+    if (u.maxRequestIn) (answered && ex.step.ran.empty() ? t_.end.lastPromptTokens : t_.paidPrompt) = u.maxRequestIn;
     if (ex.usageMissing) event("usage:missing");
     const uint64_t size = (uint64_t)t_.sizeTokens + rt.prompt + rt.cacheRead + rt.cacheWrite;
     t_.sizeTokens = (uint32_t)std::min<uint64_t>(size, UINT32_MAX);
@@ -3785,6 +3787,7 @@ Status PlainEngine::runTurn(const TurnInput& in, TurnOutcome& out) {
   out.unusableModel = t->unusableModel;
   out.switches = t->switches;
   out.first = t->first;   // E2-DRM1
+  out.paidPrompt = t->paidPrompt;
   out.routerMovesPick = t->routerMovesPick;
   // A deferred effect's bit is set only once its argument is copied: never a head switch without its head.
   for (size_t k = 0; k < kDeferredKinds; ++k) {

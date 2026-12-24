@@ -549,7 +549,7 @@ inline nimbus::orch::TurnSpend turnSpendOf(const TurnOutcome& out, const std::st
       u.cacheWriteTokens = h.cacheWriteTokens;
       u.cacheWrite1hTokens = h.cacheWrite1hTokens;
       u.responses = h.requests;
-      if (i + 1 == out.shares.size()) u.maxRequestIn = out.end.lastPromptTokens;
+      if (i + 1 == out.shares.size()) u.maxRequestIn = std::max(out.end.lastPromptTokens, out.paidPrompt);
       s.add(h.provider.c_str(), h.model.c_str(), ledgerUsage(h.provider, h.model, u));
     }
     return s;
@@ -562,7 +562,7 @@ inline nimbus::orch::TurnSpend turnSpendOf(const TurnOutcome& out, const std::st
   u.cacheWrite1hTokens = out.end.cacheWrite1hTokens;   // the ledger prices it at 2x (R3; lane E2-CACHE)
   u.responses = out.headRequests;
   u.servedModel = out.end.servedModel;   // E2-P-SURF: the row is the model that answered, not only the one asked
-  u.maxRequestIn = out.end.lastPromptTokens;
+  u.maxRequestIn = std::max(out.end.lastPromptTokens, out.paidPrompt);
   u = ledgerUsage(provider, model, u);
   s.add(provider.c_str(), model.c_str(), u);   // files nothing when nothing was billed
   return s;

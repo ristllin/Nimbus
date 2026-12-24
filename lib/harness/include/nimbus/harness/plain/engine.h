@@ -370,6 +370,9 @@ struct TurnOutcome {
   DeferredEffects deferred;
   nimbus::orch::tx::TurnEndFacts end;
   FirstRequest first;            // E2-DRM1: the daily check's record (last: no other field's offset moves)
+  // Lane E2-BIG1: the whole prompt of the turn's last answer whose figure is no size of the conversation: the provider ran
+  // connector calls in it and counts what they gave, or it was refused. It only tells the ledger that a long request is paid.
+  uint32_t paidPrompt = 0;
 };
 
 // What the host answers for a report turn (lane E2-UNA2), whatever the turn's own code was, for only these four mean something to

@@ -3,6 +3,8 @@
 // made the model fetch and read the same again. Included by main.cpp, after ran_calls_tests.h.
 #pragma once
 
+#include "nimbus/orch/request_budget.h"   // observedRatioX100
+
 namespace big1 {
 
 const char kNote[] = "[device] No reply: the answer was longer than this device can take; nothing of it was kept, and connector calls in it may have run.";
@@ -175,12 +177,82 @@ void test_big1_a_refused_answer_is_counted_by_its_own_usage() {
       TEST_ASSERT_EQUAL_MESSAGE(1, (int)c.usage.size(), model);
       in[readable] = c.usage[0].slot[0].in, out[readable] = c.usage[0].slot[0].out, micro[readable] = (uint32_t)c.filed();
       TEST_ASSERT_EQUAL_UINT32_MESSAGE(micro[readable], c.out.end.microUsd, model);
+      // Compaction reads this as the size of the conversation: nothing of a refused answer is in it, so no history is summed up for it.
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(readable ? 150020 : 0, c.out.end.lastPromptTokens, model);
     }
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(150020, in[0], model);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(in[1], in[0], model);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(out[1], out[0], model);
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(micro[1], micro[0], model);
   }
+}
+
+// What a connector gave the model inside an answer is in the provider's figure for it and not in the next request, which shows a
+// short head of it or nothing. So that figure pays the request and is no size of the conversation: no history is summed up for it,
+// after a good answer as after one that was too long. (A plain answer of that figure does ask for a summary, as before.) Engine 2
+// learns no bytes to a token from any of them.
+void test_big1_a_long_look_up_sums_up_no_history() {
+  enum { Short, Good, TooLong, Plain };
+  nimbus::orch::clearObservedRatios();
+  for (const char* model : {"claude-haiku-5-5", "claude-sonnet-5-5"})
+    for (const uint32_t in : {90000u, 150000u}) {
+      size_t body[4] = {}, asked[4] = {};
+      for (const int which : {Short, Good, TooLong, Plain}) {
+        una1::Chat c(model);
+        c.grow();
+        const size_t before = c.model.requests().size() + 2;
+        sp::Step s = which == Good ? mct1::claude({mct1::said("Looking. "), mct1::use("mcptoolu_1", "bat"), mct1::res("mcptoolu_1", std::string(200 * 1024, 'w')), mct1::said("A cat.")})
+                     : which == TooLong ? tooLong("anthropic") : mct1::claude({mct1::said("Short.")});
+        const uint32_t figure = which == Short ? 60000 : in;
+        s.rawBody.replace(s.rawBody.find("\"input_tokens\":20,"), 18, "\"input_tokens\":" + std::to_string(figure) + ",");
+        s.rawBody.replace(s.rawBody.find("claude-haiku-5-5"), 16, model);
+        c.model.push(s);
+        (void)c.say("Read the whole wiki of bat.");
+        TEST_ASSERT_EQUAL_STRING(which == TooLong ? "provider:too-long" : "reply", c.out.end.cause.c_str());
+        TEST_ASSERT_EQUAL_UINT32_MESSAGE(figure, c.usage[0].slot[0].in, "what is paid is the provider's figure");
+        TEST_ASSERT_EQUAL_UINT32(c.out.end.microUsd, (uint32_t)c.filed());
+        for (int i = 0; i < 8; ++i) c.model.push(sp::say("+F The person asks about bats."));
+        for (int i = 0; i < 4; ++i) {
+          c.ms += 600000;
+          plain::IdleCtx ctx;
+          ctx.now = c.platform.nowEpoch(), ctx.nowMs = c.platform.nowMs(), ctx.clockSet = ctx.now != 0, ctx.quietForS = 600;
+          plain::IdleOutcome o;
+          (void)c.binding->engine()->idle(ctx, o);
+        }
+        (void)c.say("And now?");
+        asked[which] = c.model.requests().size() - before, body[which] = c.model.last().body.size();
+        TEST_ASSERT_EQUAL_UINT16(0, nimbus::orch::observedRatioX100("api.anthropic.com", model));
+      }
+      const std::string at = std::string(model) + " " + std::to_string(in);
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)asked[Short], at.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(asked[Plain] > 0, (at + ": the figure is too small to show anything").c_str());
+      for (const int which : {Good, TooLong}) {
+        TEST_ASSERT_EQUAL_MESSAGE(0, (int)asked[which], (at + ": a summary was paid").c_str());
+        TEST_ASSERT_TRUE_MESSAGE(body[which] + 1000 > body[Short], (at + ": less history, " + std::to_string(body[which]) + " B").c_str());
+      }
+    }
+}
+
+// Only the head that was asked for so long a request pays its price: the backup that ends the turn (Haiku, the one with a dearer
+// row for them) is filed at its own.
+void test_big1_a_backup_does_not_pay_the_other_heads_long_request() {
+  una1::Chat c;
+  c.provider = "openai";
+  c.fallbacks = {{"anthropic", "claude-haiku-5-5"}};
+  TEST_ASSERT_TRUE(c.boot("gpt-5.6-luna").ok());
+  sp::Step s = mct1::openai({mct1::ocall("mcp_1", R"("error":null,"output":"A cat.")"),
+                             R"({"type":"function_call","id":"fc_1","call_id":"call_1","name":"calc","arguments":"{}"})"});
+  s.rawBody.replace(s.rawBody.find("\"input_tokens\":20,"), 18, "\"input_tokens\":150020,");
+  c.model.push(s);
+  for (int i = 0; i < 3; ++i) c.model.push(una1::lost());
+  s = una1::say("From the backup.", 1000, 0, 0, 60);
+  s.model = "claude-haiku-5-5";
+  c.model.push(s);
+  (void)c.say("Read the wiki of bat.");
+  TEST_ASSERT_EQUAL_STRING("reply", c.out.end.cause.c_str());
+  TEST_ASSERT_EQUAL(2, (int)c.usage[0].n);
+  TEST_ASSERT_EQUAL_STRING("anthropic", c.usage[0].slot[1].host);
+  TEST_ASSERT_EQUAL_STRING("claude-haiku-5-5", c.usage[0].slot[1].model);
 }
 
 // Review B12: what a connector gave the model inside an answer that was lost, the model read once and new. The answer to the one
@@ -218,6 +290,8 @@ void run() {
   RUN_TEST(test_big1_the_bytes_that_arrived_are_counted);
   RUN_TEST(test_big1_a_refused_answer_is_counted_by_its_own_usage);
   RUN_TEST(test_big1_what_a_connector_gave_a_lost_answer_stays_new);
+  RUN_TEST(test_big1_a_long_look_up_sums_up_no_history);
+  RUN_TEST(test_big1_a_backup_does_not_pay_the_other_heads_long_request);
 }
 
 }  // namespace big1

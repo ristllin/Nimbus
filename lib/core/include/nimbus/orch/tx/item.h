@@ -159,7 +159,8 @@ struct TurnEndFacts {
   std::string servedModel;
   // The whole prompt of the turn's last answered request (orch::TokenUsage::maxRequestIn: input
   // plus cache reads and writes, whatever each provider leaves in or out of its input count);
-  // 0 when no request was answered or the line predates it. Compaction's hot trigger reads this,
+  // 0 when no request was answered or the line predates it; never of an answer in which the provider ran connector
+  // calls (lane E2-BIG1: their results are in that count, and not in the next request). Compaction's hot trigger reads this,
   // never the summed promptTokens (lane RB-H81, ruling 91 T4-ADV-01).
   uint32_t lastPromptTokens = 0;
   uint32_t ms = 0;
