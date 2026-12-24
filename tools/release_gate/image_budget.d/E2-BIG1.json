@@ -1,0 +1,6 @@
+{
+  "lane": "E2-BIG1",
+  "allowance_bytes": 2752,
+  "static_dram_bytes": 0,
+  "why": "Lane E2-BIG1 (24 Dec 2026, up to 3,072 B on esp32s3-cyd-e2 by the coordinator): an answer over the 256 KB the device can hold. Code bytes in one worktree against b8f7d0cc3: esp32s3-cyd-e2 +2,384 B, test-cyd-e2 +2,688 B, esp32s3-e2 +2,416 B, test-e2 +2,672 B, esp32s3-cyd-e1 +128 B (three fields more in the shared request and answer structs, no new code). The parts: the class, its note and its line (464 B on esp32s3-cyd-e2), the reader that shortens the longest strings of an answer (long_answer.cpp), the two wires' acceptance of such a string, the line break after a connector call, a frame of its own for the account check. No static DRAM."
+}
