@@ -4,7 +4,9 @@
 #pragma once
 
 #include <algorithm>
+#include <functional>
 #include <map>
+#include <string>
 
 namespace con1 {
 
@@ -15,6 +17,7 @@ constexpr char kRefused[] = R"({"type":"error","error":{"type":"invalid_request_
 struct Agents : agent::HttpTransport {
   struct One { JsonDocument config; bool archived = false; };
   Recorded r;
+  std::string stem = "agent_";   // an agent's id is this and its number
   std::map<std::string, One> all;
   std::vector<std::string> ran;   // each session's connector address ("" for none)
   std::string lastSession;        // the last session request
@@ -40,7 +43,7 @@ struct Agents : agent::HttpTransport {
       out.body = kRefused;
       return;
     }
-    std::string id = path.size() > 11 ? path.substr(11) : "agent_" + std::to_string(all.size() + 1);
+    std::string id = path.size() > 11 ? path.substr(11) : stem + std::to_string(all.size() + 1);
     if (path.size() > 11 && all[id].archived) {
       out.status = 400;
       out.body = kRefused;
@@ -264,9 +267,27 @@ inline void test_sml5_a_set_up_that_cannot_be_read_is_dropped_once() {
   TEST_ASSERT_EQUAL_MESSAGE(2, h.provider.envs, "the last one stays");
 }
 
-// Two models are two agents: a change reaches each at its own next helper, and one never stands for the other.
-inline void test_each_models_agent_is_kept_up_to_date() {
+// The device remembers what an agent holds in one of eight places, by the hash of its id (agentUpToDate, anthropic.cpp). Which ids
+// share a place differs from one C++ library to the next, so ids of either kind are looked for here.
+inline bool onePlace(const std::string& a, const std::string& b) {
+  const std::hash<std::string> hash;
+  return hash(a) % 8 == hash(b) % 8;
+}
+inline std::string stemWhoseTwoAgents(bool share) {
+  for (int i = 0; i < 1000; ++i) {
+    const std::string stem = "agent_" + std::to_string(i) + "_";
+    if (onePlace(stem + "1", stem + "2") == share) return stem;
+  }
+  TEST_FAIL_MESSAGE("no such ids");
+  return "";
+}
+
+// Two models are two agents: a change reaches each at its own next helper, and one never stands for the other. With nothing
+// changed no request is spent, but for two agents on one place: each is updated again, once a helper, and never less.
+inline void agentsOfTwoModels(bool share) {
+  providers::antForgetIds();
   Host h;
+  h.provider.stem = stemWhoseTwoAgents(share);
   const auto both = [&h](const char* what) {
     for (const char* m : {"claude-sonnet-5", "claude-haiku-5-5"}) {
       h.model = m;
@@ -278,8 +299,10 @@ inline void test_each_models_agent_is_kept_up_to_date() {
   h.server = "https://a.example.test/mcp", both("changed");
   const int asked = h.provider.agentRequests;
   both("nothing changed");
-  TEST_ASSERT_EQUAL(asked, h.provider.agentRequests);
+  TEST_ASSERT_EQUAL_MESSAGE(share ? asked + 2 : asked, h.provider.agentRequests, h.provider.stem.c_str());
 }
+inline void test_each_models_agent_is_kept_up_to_date() { agentsOfTwoModels(false); }
+inline void test_two_agents_on_one_place_are_updated_more_often_never_less() { agentsOfTwoModels(true); }
 
 // Over the Cumulo router no connector rides an agent, so there is nothing to bring up to date and no request for it.
 inline void test_over_the_router_an_agent_is_used_as_it_is() {
@@ -299,6 +322,7 @@ inline void run() {
   RUN_TEST(test_sml5_another_refusal_makes_no_new_set_up);
   RUN_TEST(test_sml5_a_set_up_that_cannot_be_read_is_dropped_once);
   RUN_TEST(test_each_models_agent_is_kept_up_to_date);
+  RUN_TEST(test_two_agents_on_one_place_are_updated_more_often_never_less);
   RUN_TEST(test_over_the_router_an_agent_is_used_as_it_is);
   RUN_TEST(test_a_changed_connector_reaches_the_next_helper);
   RUN_TEST(test_an_unchanged_set_up_is_used_as_it_is_and_a_change_across_a_restart_is_seen);
