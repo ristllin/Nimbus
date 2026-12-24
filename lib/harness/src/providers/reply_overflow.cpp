@@ -57,6 +57,12 @@ std::string takeUnseenRun() {
   return out;
 }
 
+namespace {
+uint32_t s_counted = 0;
+}  // namespace
+void noteCounted(uint32_t inputTokens) { s_counted = inputTokens; }
+uint32_t countedAlready() { return s_counted; }
+
 std::string takeReplyOverflow(size_t* dropped) {
   Overflow& o = store();
   std::string out;

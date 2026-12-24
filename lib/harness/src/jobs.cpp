@@ -2461,7 +2461,9 @@ void JobEngine::serviceStopList() {
 
 void JobEngine::askStop(size_t i) {
   Stopping& e = stopping_[i];
+  if (d_.reportTurns) providers::noteCounted(e.prepaid);   // lane E2-SML4: a confirmed stop's bill counts beyond it alone
   const FabricErr err = d_.fabric->cancel(e.jobId.c_str());
+  providers::noteCounted(0);
   if (err == FabricErr::Ok || err == FabricErr::NotFound) {
     hlog::logf("orchestrator: %s stop confirmed on its provider (err %d)", e.tag.c_str(), (int)err);
     endStop(i);
@@ -2524,11 +2526,13 @@ void JobEngine::stopUnreachable(size_t i) {
 void JobEngine::countFinal(const Stopping& e) {
   if (!d_.recordSpawnUsage) return;
   orch::TokenUsage u;
-  u.promptTokens = env_ref().promptTokens > e.prepaid ? env_ref().promptTokens - e.prepaid : 0;
+  const uint32_t less = d_.reportTurns ? 0 : e.prepaid;   // engine 1; engine 2 takes the difference in money
+  u.promptTokens = env_ref().promptTokens > less ? env_ref().promptTokens - less : 0;
   u.completionTokens = env_ref().completionTokens;
   u.cacheReadTokens = env_ref().cacheReadTokens;
   u.cacheWriteTokens = env_ref().cacheWriteTokens;
   u.responses = 1;
+  if (d_.reportTurns) u = orch::billBeyond(e.backend, e.model, u, e.prepaid);
   hlog::logf("orchestrator: %s counted at its end (%s in=%u out=%u, %u already counted)", e.jobId.c_str(),
              e.backend.c_str(), (unsigned)env_ref().promptTokens, (unsigned)u.completionTokens,
              (unsigned)e.prepaid);

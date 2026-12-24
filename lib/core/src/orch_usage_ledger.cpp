@@ -336,6 +336,27 @@ struct MicroSum {
   }
 };
 
+}  // namespace
+
+TokenUsage billBeyond(const std::string& prov, const std::string& model, const TokenUsage& bill, uint32_t counted) {
+  if (!counted) return bill;
+  SpendSlot s;
+  std::strncpy(s.host, prov.c_str(), sizeof(s.host) - 1);
+  s.in = bill.promptTokens, s.out = bill.completionTokens;
+  s.cacheR = bill.cacheReadTokens, s.cacheW = bill.cacheWriteTokens, s.cacheW1h = bill.cacheWrite1hTokens;
+  const EffRate rate = priceOf(prov, model).rate;
+  MicroSum whole;
+  whole.addTokens(ledgerDelta(s), rate);
+  const uint64_t had = costMicro(counted, rate.in);
+  if (whole.micro <= had) return TokenUsage();
+  TokenUsage rest = bill;
+  for (uint32_t* t : {&rest.promptTokens, &rest.completionTokens, &rest.cacheReadTokens, &rest.cacheWriteTokens, &rest.cacheWrite1hTokens})
+    *t = (uint32_t)((uint64_t)*t * (whole.micro - had) / whole.micro);
+  return rest;
+}
+
+namespace {
+
 // Whether a component with this spend resolved to a price, and whether that price
 // leaned on a built-in estimate.
 void notePriced(PriceSummary& s, const TokenDelta& t, const EffRate& r) {

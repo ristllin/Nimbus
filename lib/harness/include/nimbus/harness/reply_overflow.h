@@ -38,5 +38,10 @@ std::string takeReplyOverflow(size_t* dropped = nullptr);
 void noteUnseenRun(const std::string& jobId);
 std::string takeUnseenRun();   // "" when none; clears it
 
+// Lane E2-SML4: the input tokens the job engine counted already for the run it asks to stop (0: none). Said around that one cancel:
+// the wire that confirms the stop and reads the run's bill counts only what is beyond them.
+void noteCounted(uint32_t inputTokens);
+uint32_t countedAlready();
+
 }  // namespace providers
 }  // namespace agent

@@ -364,8 +364,8 @@ every 15 s, one request a pump: a confirmed stop, or a final poll counted as the
 provider reports it (0 included; a poll that cannot read the usage, or a run that lists
 work but no tokens, counts the session estimate), ends it. A run the provider no longer
 has (404) ends with nothing more to count. Fifteen minutes after a run joined the list
-(or after 15 minutes of failed polls) the session estimate is counted at once (a later
-final read counts only what exceeds it); after 6 hours of failed polls, or a day on the
+(or after 15 minutes of failed polls) the session estimate is counted at once (a stop
+confirmed later, or a final read, counts only what the run's real bill costs above it); after 6 hours of failed polls, or a day on the
 list whatever the polls say, the run is dropped with a message. The list holds 24 runs;
 a full list drops its oldest, counted at the estimate first. A list that cannot be saved
 counts the new run's estimate at once. An Anthropic session counts as stopped only when

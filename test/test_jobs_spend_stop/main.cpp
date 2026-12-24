@@ -10,6 +10,7 @@
 
 #include "../support/fake_fabric.h"
 #include "../support/fake_platform.h"
+#include "../support/fake_provider_deps.h"
 #include "nimbus/harness/jobs.h"
 #include "nimbus/harness/plain/head_gate.h"   // chatOnDevice: whose chat it is (E2-FIX610)
 #include "nimbus/harness/plain/texts.h"       // kAgentNoRun
@@ -19,6 +20,7 @@
 #include "nimbus/orch/seam_meter.h"
 #include "nimbus/orch/spend_ceiling.h"
 #include "nimbus/orch/spend_guard.h"
+#include "nimbus/orch/usage_ledger.h"
 
 // Lane QW4: a helper is never dropped while it can still bill, and a spend freeze stops
 // the helpers it pauses.
@@ -63,6 +65,8 @@ struct Store : orch::JournalStore {
 struct UnseenAdapter : FakeAdapter {
   std::string unseen;   // the run id prefix ("" = dispatch normally)
   int attempts = 0;
+  std::function<agent::FabricErr(const char*)> stopsBy;   // set: a cancel goes over the real wire
+  agent::FabricErr cancel(const char* job) override { return stopsBy ? stopsBy(job) : FakeAdapter::cancel(job); }
   agent::FabricErr dispatch(const agent::Directive& d, char outJobId[72]) override {
     ++attempts;
     if (unseen.empty()) return FakeAdapter::dispatch(d, outJobId);
@@ -82,7 +86,7 @@ struct Rig {
   Store store;
   orch::Journal journal;
   std::vector<std::pair<std::string, std::string>> delivered;
-  struct Usage { std::string backend; uint32_t in; };
+  struct Usage { std::string backend; uint32_t in; orch::TokenUsage all; };
   std::vector<Usage> usage;
   std::set<std::string> keyless;     // the providers with no key of their own
   std::set<std::string> ended;       // E2-SML2: the chats that lost their access (Deps::accessEnded)
@@ -119,7 +123,7 @@ struct Rig {
     d.modelIsValid = [this](const std::string&, const std::string&) { return !choices; };
     d.modelChoices = [this](const std::string& p) { return choices ? choices(p) : std::string(); };
     d.recordSpawnUsage = [this](const std::string& b, const std::string&, const orch::TokenUsage& u) {
-      usage.push_back({b, u.promptTokens});
+      usage.push_back({b, u.promptTokens, u});
     };
     d.loadStopping = [this] { return toLoad; };
     d.saveStopping = [this](const std::string& v) {
@@ -518,6 +522,63 @@ static void test_a_stop_that_cannot_be_saved_is_counted_at_once() {
   TEST_ASSERT_EQUAL(1, r.eng->stoppingCount());   // still followed this run
 }
 
+// Lane E2-SML4 (list item 65): a helper that was counted at the estimate and is then confirmed stopped, or read to its end, costs
+// what its provider reports, once, and never less than the estimate: whatever its bill is made of. Red before: its whole bill came
+// on top of the 50,000 tokens when the stop was confirmed, and all but its input when it was read.
+static orch::TurnSpend g_filed;
+static uint64_t moneyOf(const orch::TokenUsage& u) {
+  orch::TurnSpend s;
+  s.add("openai", "gpt-6-luna", u);
+  return orch::UsageLedger().priceTurnMicro(s);
+}
+static void test_a_helper_given_up_is_charged_once() {
+  struct Bill {
+    const char* what;
+    uint32_t in, cached, out;
+  };
+  for (const Bill& b : {Bill{"more than the estimate", 90000, 0, 2000}, Bill{"mostly from the cache", 400000, 390000, 3000},
+                        Bill{"less than the estimate", 9000, 5000, 400}, Bill{"a short run", 9000, 0, 400}, Bill{"nothing", 0, 0, 0}})
+    for (const bool confirmed : {true, false}) {
+      if (!confirmed && b.cached) continue;   // (the fake adapter's poll reports no cache)
+      Rig r(true, true);
+      g_filed = orch::TurnSpend();
+      orch::installSeamMeter([](orch::SpendSeam, const char* p, const orch::TurnSpend& s, uint64_t) {
+        if (s.n) g_filed.add(p, s.slot[0].model, s.total());
+      });
+      orch::TokenUsage real;
+      real.promptTokens = b.in, real.cacheReadTokens = b.cached, real.completionTokens = b.out, real.responses = 1;
+      harness_test::FakeProviderDeps wire;
+      wire.http.script.push_back({"", "/cancel", 200, "{\"status\":\"cancelled\"}"});
+      wire.http.script.push_back({"", "/v1/responses/job-1", 200,
+                                  "{\"status\":\"cancelled\",\"model\":\"gpt-6-luna\",\"usage\":{\"input_tokens\":" + std::to_string(b.in) +
+                                      ",\"output_tokens\":" + std::to_string(b.out) + ",\"input_tokens_details\":{\"cached_tokens\":" +
+                                      std::to_string(b.cached) + "}}}"});
+      const auto deps = wire.contract();
+      if (confirmed) r.openai.stopsBy = [&deps](const char* job) { return agent::providers::oaiCancel(deps, "api.openai.com", "sk-fake-oai", job); };
+      else r.openai.cancelScript = {agent::FabricErr::RemoteFail};
+      orch::Spawn s;
+      s.task = "research tea", s.provider = "openai", s.model = "gpt-6-luna";
+      r.eng->enqueueSpawn(s, "chat1");
+      r.at(r.plat.ms + 3000);
+      r.openai.pollErr = agent::FabricErr::Network;   // it runs, and every look fails
+      while (!r.usage.size() && r.plat.ms < 40u * 60u * 1000u) r.at(r.plat.ms + 30000);
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)r.usage.size(), b.what);
+      TEST_ASSERT_EQUAL_UINT32(orch::kSessionInputEstimateTokens, r.usage[0].in);
+      const uint64_t estimate = moneyOf(r.usage[0].all);
+      r.openai.pollErr = agent::FabricErr::Ok;
+      r.openai.pollBy = [](const char*) { return agent::JobState::Error; };
+      r.openai.usageIn = b.in, r.openai.usageOut = b.out;
+      for (int i = 0; i < 40 && r.eng->stoppingCount(); ++i) r.at(r.plat.ms + 30000);
+      TEST_ASSERT_EQUAL_MESSAGE(0, r.eng->stoppingCount(), b.what);
+      uint64_t charged = orch::UsageLedger().priceTurnMicro(g_filed);
+      for (const Rig::Usage& u : r.usage) charged += moneyOf(u.all);
+      const std::string what = std::string(b.what) + (confirmed ? ", confirmed: " : ", read: ") + std::to_string(charged) + " of " +
+                               std::to_string(std::max(estimate, moneyOf(real)));
+      TEST_ASSERT_UINT64_WITHIN_MESSAGE(5, std::max(estimate, moneyOf(real)), charged, what.c_str());
+    }
+  orch::installSeamMeter(nullptr);
+}
+
 static void test_the_stopped_message_names_what_paused_them() {
   const std::string one = orch::helpersStoppedText({"research (gpt-6-luna)"}, false, {"OpenAI"});
   TEST_ASSERT_EQUAL_STRING("Your spending limit is reached (the limit for OpenAI), so the assistant stopped \"research "
@@ -691,6 +752,7 @@ int main(int, char**) {
   RUN_TEST(test_the_stop_list_keeps_the_pump_running);
   RUN_TEST(test_a_run_that_never_stops_is_counted_and_bounded);
   RUN_TEST(test_a_stop_that_cannot_be_saved_is_counted_at_once);
+  RUN_TEST(test_a_helper_given_up_is_charged_once);
   RUN_TEST(test_the_stopped_message_names_what_paused_them);
   RUN_TEST(test_fix610_a_helper_refusal_names_no_account_outside_the_owners_chats);
   RUN_TEST(test_sml2_no_line_goes_to_a_chat_with_no_access);

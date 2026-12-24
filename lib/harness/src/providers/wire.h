@@ -22,6 +22,7 @@
 #include "nimbus/orch/spend_guard.h"    // lane QW4: sentWithoutAnswer, sentRequestEstimate
 #include "nimbus/orch/spend_ceiling.h"  // lane DEF: the paid-call gate before any request
 #include "nimbus/orch/token_usage_json.h"   // lane QW4: tokenUsageFromJson - that usage read
+#include "nimbus/orch/usage_ledger.h"  // billBeyond: a run counted before (lane E2-SML4)
 #include "nimbus/orch/wire_limits.h"   // kJsonStrGuard - the provider-bound string ceiling
 #include "nimbus/json_strict.h"        // serializeStrictJson: no raw control byte leaves
 #include "nimbus/utf8.h"               // utf8Valid / utf8Repair / boundary-safe cuts
@@ -626,7 +627,8 @@ inline bool meterCancelledJob(const ProviderDeps& pd, const char* host, uint16_t
   const std::unique_ptr<const nimbus::orch::SeamRoute> route(
       new nimbus::orch::SeamRoute(nimbus::orch::seamRouteFor(host, c.jobPath.c_str(), b.model.c_str())));
   const nimbus::orch::SeamRoute& r = *route;
-  nimbus::orch::meterSeamUsage(nimbus::orch::SpendSeam::Sub, r.provider.c_str(), r.model.c_str(), b.u);
+  nimbus::orch::meterSeamUsage(nimbus::orch::SpendSeam::Sub, r.provider.c_str(), r.model.c_str(),
+                               nimbus::orch::billBeyond(r.provider, r.model, b.u, countedAlready()));
   nimbus::orch::meterSubSearchRuns(r.provider.c_str(), b.webRuns);
   if (b.container)
     nimbus::orch::meterSeamMicro(nimbus::orch::SpendSeam::Sub, r.provider.c_str(),
