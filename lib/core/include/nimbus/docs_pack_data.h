@@ -4508,7 +4508,9 @@ file and at most 3 s per poll cycle, and resumes from the bytes already on the c
 Between two of them Telegram is asked for new messages. A local turn
 or a factory reset cuts a transfer short; it resumes later. A card write or rename
 error leaves the `.part` file and an `incomplete` line, and the download is tried again
-from the `.part` on a later cycle; a network error is retried the same way. Each file
+from the `.part` on a later cycle; a network error is retried the same way, after a pause
+that grows while Telegram gives nothing (10 s, doubled each time, five minutes at the
+most; a file or a new message ends it). Each file
 gets four tries in all (the `incomplete` lines count them across a restart), then its
 last line says `failed` or `incomplete`. After a restart the archive fetches again
 whatever is still due in each chat's 14 newest day folders.
@@ -4523,9 +4525,9 @@ clean-up: those passes never touch `/mem/tg`. It is removed only by:
   back above one and a half times that mark: every day of the chats not on the
   allowlist first, then the allowlisted chats' oldest days. The newest allowlisted
   day is always kept, and the owner is told once per low-space episode.
-- the factory reset with storage erase, which deletes the whole `/mem` tree.
-
-**Reading it.** The web page's **Telegram archive** group (Memory) lists the chats
+- the factory reset with storage erase, which deletes the whole `/mem` tree.)NIMBUSDOC"},
+  {"memory#4-the-telegram-archive-sd-card-3", "4. The Telegram archive (SD card) (3/3)",
+   R"NIMBUSDOC(**Reading it.** The web page's **Telegram archive** group (Memory) lists the chats
 and their days, shows a day's items, opens a record or a photo in place, and
 **Export Day** saves a whole day as a ZIP. Each item says where its file stands: saved
 (a View or Save button), a smaller copy saved with the full size still to come, not
@@ -4546,9 +4548,9 @@ file held in memory). All need the device sign-in token, and the item and ZIP
 downloads go through the same memory admission as the page and the Files list:
 they slow down, or answer "busy" with a retry time, when the device is short of
 working memory. Saved media also appears on the web page under Memory, then Files,
-as read-only `telegram-<chat>` folders.)NIMBUSDOC"},
-  {"memory#4-the-telegram-archive-sd-card-3", "4. The Telegram archive (SD card) (3/3)",
-   R"NIMBUSDOC(**Restoring a backup.** `tools/tg_archive_import.py` uploads a folder of backed-up
+as read-only `telegram-<chat>` folders.
+
+**Restoring a backup.** `tools/tg_archive_import.py` uploads a folder of backed-up
 media sidecars into the archive (each under the chat and day of the memory row that
 referenced it), through `POST /api/tg/archive/import`. It is a dry run unless asked to
 write, and a rerun skips what is already there.)NIMBUSDOC"},

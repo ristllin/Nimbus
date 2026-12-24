@@ -779,8 +779,12 @@ const char* stepName(arc::Step s) {
   return "?";
 }
 
-// Something waits that may be asked for now: with nobody allowed at all it stays waiting (E2-SML3 N16).
-bool mayDownload(const String& token) { return token.length() && g_arc->pending() && !g_arc->nobodyAllowed(); }
+// Something waits that may be asked for now: with nobody allowed at all it stays waiting (E2-SML3 N16), and for a while after a
+// try that Telegram gave nothing for (E2-SML5; the earlier engine tries at every tick).
+bool mayDownload(const String& token) {
+  if (kOneJobATick && g_arc->resting(millis())) return false;
+  return token.length() && g_arc->pending() && !g_arc->nobodyAllowed();
+}
 
 // Fetch pending media for up to kTickBudgetMs: keep going after a finished job,
 // stop on anything else (paused, retry later, nothing to do). The new engine stops after one

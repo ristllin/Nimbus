@@ -1026,6 +1026,57 @@ static void test_source_errors_retry_then_fail_with_a_row() {
   TEST_ASSERT_TRUE(step(a, src) == Step::Failed);
 }
 
+// Lane E2-SML5 (list item 58): the Telegram task comes by every 2.5 s, and with Telegram unreachable it tried a download each time.
+// The pause between two tries grows, to five minutes at the most: an hour without Telegram costs nine photos few tries and not one
+// file. Once Telegram gives something again (a file, a new message) nothing waits any more.
+struct Visits {
+  Archive& a;
+  TgSource& src;
+  std::vector<uint32_t> tries;   // when each was, in s
+  void go(uint32_t seconds) {
+    for (const uint32_t end = g_ms + seconds * 1000; (int32_t)(end - g_ms) > 0; g_ms += 2500)
+      if (a.pending() && !a.resting(g_ms)) {
+        tries.push_back(g_ms / 1000);
+        step(a, src);
+      }
+  }
+};
+static void test_sml5_the_pause_grows_while_telegram_is_unreachable() {
+  for (const uint32_t start : {1000u, 0xFFFFFFFFu - 60000}) {   // the clock's wrap too
+    Card card;
+    Archive a(card);
+    TgSource src;
+    for (int i = 0; i < 9; ++i) {
+      const std::string id = "P" + std::to_string(i);
+      src.files[id] = fakes::bytes(1000, (uint8_t)i);
+      captureOneMedia(a, 100 + i, id.c_str(), 1000);
+    }
+    g_ms = start;
+    Visits v{a, src, {}};
+    src.failOpens = 1000;
+    v.go(35);
+    TEST_ASSERT_TRUE_MESSAGE(v.tries.size() <= 3, (std::to_string(v.tries.size()) + " tries in 35 s").c_str());
+    v.go(3600 - 35);
+    TEST_ASSERT_TRUE_MESSAGE(v.tries.size() <= 20, (std::to_string(v.tries.size()) + " tries in an hour").c_str());
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, a.stats().mediaFailed, "an outage costs no file");
+    src.failOpens = 0;
+    v.go(305);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(9, a.stats().mediaOk, "it is back: the next try within five minutes, the others at once");
+
+    captureOneMedia(a, 120, "Q", 1000);
+    src.files["Q"] = fakes::bytes(1000, 1);
+    src.failOpens = 1;
+    v.tries.clear();
+    v.go(3);
+    TEST_ASSERT_TRUE_MESSAGE(a.resting(g_ms), "one fault: a short pause");
+    captureOneMedia(a, 121, "R", 1000);
+    src.files["R"] = fakes::bytes(1000, 2);
+    TEST_ASSERT_FALSE_MESSAGE(a.resting(g_ms), "a message came: Telegram is there");
+    v.go(5);
+    TEST_ASSERT_EQUAL_UINT32(11, a.stats().mediaOk);
+  }
+}
+
 static void test_resume_pass_after_a_reboot() {
   Card card;
   {
@@ -1912,11 +1963,12 @@ int countIn(const std::string& code, const std::string& needle, std::pair<size_t
 }  // namespace src
 
 // Lane E2-SML3 N16 on the device: the archive asks the list in force, and a tick with nobody on it owes nothing (a tick that
-// owes runs again at once).
+// owes runs again at once). Nor does one in the pause after a try that Telegram gave nothing for (E2-SML5).
 static void test_the_device_waits_while_nobody_is_allowed() {
   const std::string code = src::stripComments(src::readFile("src/agent/tg_archive.cpp"));
   TEST_ASSERT_TRUE(code.find("g_arc->setNobodyAllowed(telegram::nobodyAllowed);") != std::string::npos);
-  TEST_ASSERT_TRUE(code.find("return token.length() && g_arc->pending() && !g_arc->nobodyAllowed(); }") != std::string::npos);
+  TEST_ASSERT_TRUE(code.find("return token.length() && g_arc->pending() && !g_arc->nobodyAllowed();") != std::string::npos);
+  TEST_ASSERT_TRUE(code.find("if (kOneJobATick && g_arc->resting(millis())) return false;") != std::string::npos);
   TEST_ASSERT_TRUE(code.find("if (!mayDownload(token)) return false;") != std::string::npos);
 }
 
@@ -2690,6 +2742,7 @@ int main(int, char**) {
   RUN_TEST(test_a_transfer_paused_at_the_very_end_completes);
   RUN_TEST(test_a_server_that_ignores_resume_gets_a_whole_fetch);
   RUN_TEST(test_source_errors_retry_then_fail_with_a_row);
+  RUN_TEST(test_sml5_the_pause_grows_while_telegram_is_unreachable);
   RUN_TEST(test_resume_pass_after_a_reboot);
   RUN_TEST(test_queue_overflow_is_never_a_loss);
   RUN_TEST(test_outbound_text_is_archived_whole_before_splitting);

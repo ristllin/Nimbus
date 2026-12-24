@@ -364,6 +364,11 @@ class Archive {
 
   // Queued jobs, plus one while an overflow waits for the resume pass to re-read it.
   size_t pending() const { return jobs_.size() + (overflowed_ ? 1 : 0); }
+  // Lane E2-SML5: a try that Telegram gave nothing for is followed by a pause (10 s, doubled each time, five minutes at the most)
+  // until it gives a file or a message. The new engine asks before each step.
+  bool resting(uint32_t nowMs) const {
+    return misses_ && nowMs - missedAt_ < (misses_ > 5 ? 300000u : 5000u << misses_);
+  }
   // Downloads. One step fetches the next job, writing the card in `cap`-byte slices,
   // until it ends, `budgetMs` passes (Partial: resumed next step) or `yield` says
   // stop. A write failure leaves the .part file and an "incomplete" status line, and
@@ -451,6 +456,8 @@ class Archive {
   std::vector<std::string> redact_;
   std::deque<Job>     jobs_;
   bool                overflowed_ = false;
+  uint8_t             misses_ = 0;     // tries in a row that Telegram gave nothing for (resting)
+  uint32_t            missedAt_ = 0;   // when the last of them ended
   Stats               stats_;
   int64_t             lastServerEpoch_ = 0;
   uint32_t            lastServerMs_ = 0;

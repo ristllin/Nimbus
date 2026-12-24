@@ -266,6 +266,7 @@ void Archive::noteSeen(uint32_t chat, int64_t id) {
 int Archive::captureInboundPage(const char* body, size_t len, const Now& now) {
   std::vector<Span> spans;
   splitResult(body, len, spans);
+  if (!spans.empty()) misses_ = 0;   // Telegram is there
   int added = 0;
   for (const Span& s : spans)
     if (archiveOneUpdate(body + s.off, s.len, now)) ++added;
@@ -768,7 +769,13 @@ Step Archive::downloadStep(Source& src, uint8_t* buf, size_t cap, uint32_t budge
   }
   if (jobs_.empty() || !buf || !cap || nobodyAllowed()) return Step::Idle;
   const Pump p{buf, cap, budgetMs, &nowMs, &yield};
-  return runFront(src, p);
+  const Step s = runFront(src, p);
+  if (s == Step::Done || s == Step::Partial) misses_ = 0;
+  else if (s == Step::Retry || (s == Step::Failed && misses_)) {   // a last try's too
+    misses_ += misses_ < 6;
+    missedAt_ = nowMs();
+  }
+  return s;
 }
 
 namespace {

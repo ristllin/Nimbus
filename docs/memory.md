@@ -737,7 +737,9 @@ file and at most 3 s per poll cycle, and resumes from the bytes already on the c
 Between two of them Telegram is asked for new messages. A local turn
 or a factory reset cuts a transfer short; it resumes later. A card write or rename
 error leaves the `.part` file and an `incomplete` line, and the download is tried again
-from the `.part` on a later cycle; a network error is retried the same way. Each file
+from the `.part` on a later cycle; a network error is retried the same way, after a pause
+that grows while Telegram gives nothing (10 s, doubled each time, five minutes at the
+most; a file or a new message ends it). Each file
 gets four tries in all (the `incomplete` lines count them across a restart), then its
 last line says `failed` or `incomplete`. After a restart the archive fetches again
 whatever is still due in each chat's 14 newest day folders.
