@@ -666,14 +666,22 @@ ToolResult Notebook::approve(const Principal& who, const std::string& id) {
   }
 }
 
-bool Notebook::takeOthersWaiting() {
-  bool waiting = false;
+bool Notebook::othersWaiting() {
+  std::string waiting, unread;
   for (const Line& l : splitLines(others_)) {
     std::string file;
-    waiting = waiting || (io_.read(l.raw, Shelf::Pending, file) && !parsePendingFile(file).empty());
+    const bool read = io_.read(l.raw, Shelf::Pending, file);
+    if (read && parsePendingFile(file).empty()) continue;   // answered
+    (read ? waiting : unread) += l.raw + '\n';
   }
-  others_.clear();
-  return waiting;
+  told_ = waiting.size();
+  others_ = waiting + unread;
+  return told_ != 0;
+}
+
+void Notebook::othersTold() {
+  others_.erase(0, told_);
+  told_ = 0;
 }
 
 ToolResult Notebook::reject(const Principal& who, const std::string& id) {

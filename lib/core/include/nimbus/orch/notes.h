@@ -158,9 +158,11 @@ class Notebook {
   ToolResult approve(const Principal& who, const std::string& id);
   ToolResult reject(const Principal& who, const std::string& id);
 
-  // Lane E2-SML4: was a call kept in another person's chat since this was last asked, and does one of that person's
-  // still wait? The owner is told once (othersNotesLine). A restart forgets it; the Rules page lists them all.
-  bool takeOthersWaiting();
+  // Lane E2-SML4: was a call kept in another person's chat since the owner was last told, and does one of that person's
+  // still wait? The owner is told once (tellOthersNotes): othersTold, once the line was accepted. A person whose list could
+  // not be read is asked about again. A restart forgets it; the Rules page lists them all.
+  bool othersWaiting();
+  void othersTold();
 
   // Register `note` with the manifest's description and schema (plain::toolDecl("note")).
   // The registry must not outlive this object.
@@ -177,6 +179,7 @@ class Notebook {
   bool load(const std::string& person, Shelves& s);
   NotesIo& io_;
   std::string others_;   // whose calls were kept since, one person a line (more than fit: the line says where all of them are)
+  size_t told_ = 0;      // how much of it the last othersWaiting found waiting
 };
 
 }  // namespace notes

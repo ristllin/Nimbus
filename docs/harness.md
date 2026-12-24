@@ -1615,9 +1615,10 @@ no reply for words.
   `/prefs` or on the Rules page, every kept call of the same person with the same operation, key and words leaves
   the list (`Notebook::run`). Another text under that key keeps waiting.
 - **The owner hears of a note kept in another person's chat** (lane E2-SML4): one line when a note was kept there
-  since the last line and one of that person's still waits (`othersNotesLine`), within 30 s and outside his quiet hours, with none of their words. In that
-  chat the model reads that it is approved on the owner's Rules page, not there (`kApprovedElsewhere`). A restart in between forgets the
-  line, not the note: the Rules page lists it.
+  since the last line and one of that person's still waits (`tellOthersNotes`), within 30 s and outside his quiet
+  hours, with none of their words. A line the reply queue refused, or a list that could not be read, is tried again
+  30 s later. In that chat the model reads that the note is approved on the owner's Rules page, not there
+  (`kApprovedElsewhere`). A restart in between forgets the line, not the note: the Rules page lists it.
 - **Only what the turn may do waits for approval** (lane E2-CCH2). Before a call goes to the shelf the rails ask
   the registry's access rules with the call's arguments (`RailsDeps::registry`); what they refuse is refused with
   their words. So on the device a note, a skill or a routine's entry is refused in a report turn, a wake-up or a

@@ -3103,12 +3103,13 @@ void tellBack() {
 // Lane E2-SML4: a note kept for his approval in another person's chat: one line, outside quiet hours.
 void tellOthersNotes() {
   const uint64_t now = (uint64_t)time(nullptr);
-  const char* line;
-  {
-    memory::Lock lk;   // the notes' files (E2-Z15 item 6)
-    line = plain::othersNotesLine(notesdev::notebook(), now < 1000000000 || plain::inQuiet(quietNow(), now, tzNow()));
-  }
-  if (line) (void)notice::toOwner(line, telegram::ownerChat);
+  plain::tellOthersNotes(
+      now < 1000000000 || plain::inQuiet(quietNow(), now, tzNow()),
+      [](auto on) {
+        memory::Lock lk;   // the notes' files (E2-Z15 item 6)
+        on(notesdev::notebook());
+      },
+      [](const char* line) { return notice::toOwner(line, telegram::ownerChat); });
 }
 
 // Between turns, every 30 s: a lifted dollar-limit pause is noted, one due re-check goes out (so no person's
