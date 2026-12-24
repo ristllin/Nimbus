@@ -216,7 +216,10 @@ struct RanCall : ToolCall {
   bool answered = false;    // a result came (false: the answer was cut while it ran, or `notRun`)
   bool notRun = false;      // no result in an answer that ended whole: the provider had not run it yet
   size_t textBefore = 0;    // the bytes of ParsedStep::text said before it
+  uint8_t tail = 0;         // the last bytes of `result` that are the device's line: how much of it was not kept (E2-BIG1)
 };
+// Ends the result with that line; nothing when `leftOut` is 0.
+void sayLeftOut(RanCall& c, uint32_t leftOut);
 // "<connector>__<tool>" as both providers take a tool name: [A-Za-z0-9_-], at most 64 bytes.
 std::string ranName(const std::string& connector, const std::string& tool);
 

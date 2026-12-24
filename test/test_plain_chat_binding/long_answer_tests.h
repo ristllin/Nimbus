@@ -8,15 +8,54 @@ namespace big1 {
 const char kNote[] = "[device] No reply: the answer was longer than this device can take; nothing of it was kept.";
 const char kLine[] = "That answer was too long for the device, so none of it was kept. Ask for less at once, such as one page or one section. (ref A16)";
 
-// What the device's transport gives of such an answer: its first 256 KB, and the flag.
-sp::Step tooLong(const std::string& provider) {
-  const std::string wiki(284 * 1024, 'w');
-  sp::Step s = provider == "anthropic"
-                   ? mct1::claude({mct1::said("Looking. "), mct1::use("mcptoolu_1", "bat"), mct1::res("mcptoolu_1", wiki), mct1::said("A cat.")})
-                   : mct1::openai({mct1::ocall("mcp_1", R"("error":null,"output":")" + wiki + "\""), mct1::omsg("A cat.")});
-  s.rawBody.resize(256 * 1024);
-  s.tooLong = true;
+// Answers of 284 KB, read as the device reads (long_answer.h). A long result of a connector loses its end; a long reply does
+// not, so that answer is too long.
+const std::string kWiki(284 * 1024, 'w');
+sp::Step wikiRead(const std::string& provider, const std::string& more = "", const char* stop = "end_turn") {
+  std::vector<std::string> parts;
+  if (provider == "anthropic") parts = {mct1::said("Looking. "), mct1::use("mcptoolu_1", "bat"), mct1::res("mcptoolu_1", kWiki), mct1::said("A cat.")};
+  else parts = {mct1::ocall("mcp_1", R"("error":null,"output":")" + kWiki + "\""), mct1::omsg("A cat.")};
+  if (!more.empty()) parts.push_back(more);
+  sp::Step s = provider == "anthropic" ? mct1::claude(parts, stop) : mct1::openai(parts);
+  s.deviceReads = true;
   return s;
+}
+sp::Step tooLong(const std::string& provider) {
+  sp::Step s = provider == "anthropic" ? mct1::claude({mct1::said(kWiki)}) : mct1::openai({mct1::omsg(kWiki)});
+  s.deviceReads = true;
+  return s;
+}
+
+// The board's case: the reply arrives, the look-up stays in the conversation, and a greeting after it brings no second one.
+void test_big1_a_long_result_loses_its_end_and_the_answer_arrives() {
+  for (const std::string p : {"anthropic", "openai"}) {
+    mct1::Rig r(p);
+    r.boot();
+    r.dev.model.push(wikiRead(p));
+    r.say("Read the whole wiki of bat.");
+    TEST_ASSERT_EQUAL(1, (int)r.dev.model.requests().size());
+    TEST_ASSERT_EQUAL_STRING(p == "anthropic" ? "1001|Looking. A cat." : "1001|A cat.", r.dev.sent.back().c_str());
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(9, r.dev.out.end.outputTokens, "the answer's own usage, no estimate");
+    const std::string body = r.next("Hello, are you there?");
+    TEST_ASSERT_EQUAL(2, (int)r.dev.model.requests().size());
+    mct1::inOrder(mct1::talk(body), {"Read the whole wiki of bat.", "A cat.", "Hello, are you there?"});
+    TEST_ASSERT_TRUE_MESSAGE(body.find(kNote) == std::string::npos, "the note, and there was an answer");
+  }
+}
+
+// The open turn's next request shows the start of it, the way to what was kept, and how much was not; so does view.
+void test_big1_the_result_says_how_much_was_not_kept() {
+  mct1::Rig r;
+  r.boot();
+  r.dev.model.push(wikiRead("anthropic", mct1::device(), "tool_use"));
+  r.dev.model.push(sp::say("Done."));
+  const std::string body = r.say("Read the whole wiki of bat.")[1];
+  const std::string line = "[text continues: 159744B more: not kept]";   // 284 KB less 128 KB
+  mct1::inOrder(mct1::talk(body), {"wwww", "B more: view id=r", line, "[end outside content]", "\"note\""});
+  const std::string at = body.substr(body.find("B more: view id=") + 16);
+  r.dev.model.push(sp::call("view", "{\"id\":\"" + at.substr(0, at.find(']')) + "\",\"offset\":130000}"));
+  r.dev.model.push(sp::say("Well."));
+  mct1::inOrder(r.say("The rest, please.")[1], {"wwww", line});
 }
 
 void test_big1_the_conversation_says_why_there_is_no_reply() {
@@ -51,21 +90,24 @@ void test_big1_no_other_head_is_asked() {
 
 // What arrived is counted: the model read the connector's result, and the provider billed it.
 void test_big1_the_bytes_that_arrived_are_counted() {
+  const sp::Step sent = tooLong("anthropic");
   una1::Chat shortOne, longOne;
   shortOne.model.push(una1::cutBody());
   (void)shortOne.say("Read the whole wiki of bat.");
-  longOne.model.push(tooLong("anthropic"));
+  longOne.model.push(sent);
   (void)longOne.say("Read the whole wiki of bat.");
   const auto& a = shortOne.usage[0].slot[0];
   const auto& b = longOne.usage[0].slot[0];
   TEST_ASSERT_EQUAL_UINT32(740, a.out);   // what came of it was less than that: counted as before
   TEST_ASSERT_EQUAL_UINT32(740, b.out);
-  TEST_ASSERT_EQUAL_UINT32(256 * 1024 / 7 * 2 - 740, b.in - a.in);
+  TEST_ASSERT_EQUAL_UINT32(sent.rawBody.size() / 7 * 2 - 740, b.in - a.in);   // all of it, what was dropped too
   TEST_ASSERT_EQUAL_UINT32((uint32_t)longOne.filed(), (uint32_t)longOne.toldMicro());   // the limits inside the turn read it too
   TEST_ASSERT_EQUAL_UINT32((uint32_t)longOne.filed(), longOne.out.end.microUsd);
 }
 
 void run() {
+  RUN_TEST(test_big1_a_long_result_loses_its_end_and_the_answer_arrives);
+  RUN_TEST(test_big1_the_result_says_how_much_was_not_kept);
   RUN_TEST(test_big1_the_conversation_says_why_there_is_no_reply);
   RUN_TEST(test_big1_no_other_head_is_asked);
   RUN_TEST(test_big1_the_bytes_that_arrived_are_counted);

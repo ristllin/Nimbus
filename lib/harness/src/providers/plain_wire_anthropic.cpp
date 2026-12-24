@@ -458,6 +458,8 @@ struct Block {
   bool data = false;                  // a non-empty "data" (redacted_thinking)
   std::string server, result, callId; // mcp_tool_use: its server; mcp_tool_result: its text and the call it answers
   bool isError = false;               // mcp_tool_result
+  bool shortened = false;             // the transport left out a part of "content" (lane E2-BIG1) ...
+  uint32_t leftOut = 0;               // ... these bytes of its text
   uint32_t seen = 0;                  // the fields read (a field given twice is not one answer)
 };
 
@@ -497,16 +499,28 @@ bool nonEmpty(JsonReader& j, bool& out) {
 bool optStr(JsonReader& j, std::string& out) { return j.peek('"') ? j.str(&out) : j.skip(); }
 
 // A connector's answer (lane E2-MCT1): a string, or its text parts; anything else in it holds no words.
-bool resultField(JsonReader& j, std::string& out) {
-  if (!j.peek('[')) return optStr(j, out);
-  return j.array([&j, &out] {
+bool resultField(JsonReader& j, Block& b) {
+  if (!j.peek('[')) return optStr(j, b.result);
+  return j.array([&j, &b] {
     if (!j.peek('{')) return j.skip();
     std::string type, text;
+    const uint32_t before = b.leftOut;
     if (!j.object([&](const std::string& k) { return k == "type" ? optStr(j, type) : k == "text" ? optStr(j, text) : j.skip(); }))
       return false;
-    if (type == "text") out += (out.empty() ? "" : "\n") + text;
+    b.shortened = b.shortened || b.leftOut != before;
+    if (type == "text") b.result += (b.result.empty() ? "" : "\n") + text;
+    else b.leftOut = before;   // a picture's bytes: never kept
     return true;
   });
+}
+
+// The one field whose strings the transport may have shortened (lane E2-BIG1); in another block it is refused (parseBody).
+bool contentOf(JsonReader& j, Block& b) {
+  j.leftOut = &b.leftOut;
+  const bool ok = resultField(j, b);
+  j.leftOut = nullptr;
+  b.shortened = b.shortened || b.leftOut;
+  return ok;
 }
 
 bool blockField(JsonReader& j, const std::string& key, Block& b) {
@@ -527,7 +541,7 @@ bool blockField(JsonReader& j, const std::string& key, Block& b) {
     case 6: return nonEmpty(j, b.signature);
     case 7: return nonEmpty(j, b.data);
     case 8: return optStr(j, b.server);
-    case 9: return resultField(j, b.result);
+    case 9: return contentOf(j, b);
     case 10:
       b.isError = j.peek('t');
       return j.skip();
@@ -697,6 +711,7 @@ void ranResult(Block& b, ParsedStep& step) {
     c.answered = true;
     c.ok = !b.isError;
     c.result.swap(b.result);
+    sayLeftOut(c, b.leftOut);
     return;
   }
 }
@@ -745,6 +760,13 @@ void stepOf(const std::string& body, Answer& a, ParsedStep& step) {
   usageOf(a, step);
 }
 
+// Why no answer can hold this block, or null: a call that cannot be answered; a string without its end where only a
+// connector's result may lose it (lane E2-BIG1).
+const char* unusable(const Block& b) {
+  if (b.type == "tool_use" && (b.id.empty() || b.name.empty())) return "plain::anthropic.parse.callWithoutIdOrName";
+  return b.shortened && b.type != "mcp_tool_result" ? "plain::anthropic.parse.shortened" : nullptr;
+}
+
 Status parseBody(const HttpResponse& in, ParsedStep& out) {
   if (in.status < 200 || in.status > 299) return Status::fail(Err::InvalidArgument, "plain::anthropic.parse.status");
   if (!nimbus::utf8Valid(in.body)) return Status::fail(Err::InvalidArgument, "plain::anthropic.parse.utf8");
@@ -754,9 +776,8 @@ Status parseBody(const HttpResponse& in, ParsedStep& out) {
     return Status::fail(Err::InvalidArgument, "plain::anthropic.parse.json");
   if (!a.isMessage || !a.content || a.notAssistant)
     return Status::fail(Err::InvalidArgument, "plain::anthropic.parse.notAMessage");
-  for (const Block& b : a.blocks)   // a call that cannot be answered is not an answer
-    if (b.type == "tool_use" && (b.id.empty() || b.name.empty()))
-      return Status::fail(Err::InvalidArgument, "plain::anthropic.parse.callWithoutIdOrName");
+  for (const Block& b : a.blocks)
+    if (const char* why = unusable(b)) return Status::fail(Err::InvalidArgument, why);
   ParsedStep step;
   stepOf(in.body, a, step);
   out = std::move(step);

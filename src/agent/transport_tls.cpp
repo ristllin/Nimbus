@@ -17,6 +17,7 @@
 #include "agent_config.h"
 #include "nimbus/exchange_trace.h"   // the traced exchange: one line on every path
 #include "nimbus/fault.h"
+#include "nimbus/harness/long_answer.h"   // lane E2-BIG1: an answer over the limit keeps what the model said
 #include "nimbus/harness/test_answer_transport.h"   // the bench's scripted answer (test builds)
 #include "nimbus/orch/spend_guard.h"   // noteHttpDateHeader - a time base without NTP (lane QW4)
 #include "nimbus/orch/key_owner.h"     // lane E2-Z74: the documented key-owner headers (RAM, never logged)
@@ -314,7 +315,28 @@ struct TlsIo {
     return false;
   }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Lane E2-BIG1: a model's answer over the limit keeps what the model said: its longest strings are shortened.
+  bool readAnswer() {
+    uint8_t buf[512];
+    LongAnswer answer(out->body, kMaxResponseBody);
+    bool room = true;
+    while (room && !expired()) {
+      const int n = client->read(buf, sizeof(buf));
+      if (n > 0) room = answer.add((const char*)buf, (size_t)n);
+      else if (!client->connected() && !client->available()) break;
+      else { nimbus::pollwatch::beat("provider read"); delay(2); }
+    }
+    out->tooLong = !room || answer.shortened();
+    out->arrived = answer.arrived();
+    return true;
+  }
+#endif
+
   bool readBody() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    if (!doc && req.shortenTexts) return readAnswer();
+#endif
     if (!doc) {
       uint8_t buf[512];
       while (!expired() && out->body.size() < kMaxResponseBody) {
@@ -323,7 +345,6 @@ struct TlsIo {
         else if (!client->connected() && !client->available()) break;
         else { nimbus::pollwatch::beat("provider read"); delay(2); }
       }
-      out->tooLong = out->body.size() >= kMaxResponseBody;
       return true;
     }
     // STREAMING filter-parse off the socket. The parser pulls bytes as it goes
@@ -398,7 +419,7 @@ class TlsTransport : public HttpTransport {
   int execCore(const HttpRequest& req, HttpResponse* out, JsonDocument* doc,
                const JsonDocument* filter, std::string& err) {
     err.clear();
-    if (out) { out->status = 0; out->tooLong = false; out->body.clear(); }
+    if (out) { out->status = 0; out->body.clear(); }
     if (doc) doc->clear();
 
     // FAULT provider (TEST-only; active() is constant-false in production):

@@ -461,6 +461,7 @@ struct Item {
   std::string type, id, callId, name, args, enc, text, refusal;
   std::string label, output, error, status;   // mcp_call
   bool answered = false;                      // mcp_call: an output or an error came
+  uint32_t leftOut = 0;                       // the bytes of `output` the transport left out (lane E2-BIG1)
   size_t summaryFrom = 0, summaryTo = 0;   // the summary list's bytes
   bool argsString = false, summaryList = false;
   uint32_t seen = 0;
@@ -497,7 +498,12 @@ R7_NOINLINE bool ranKey(Ctx& c, uint32_t k) {
   if (k == 9) return optStr(c.j, it.status);
   if (k > 11 || c.j.peek('n')) return c.j.skip();   // null: none
   if (c.j.peek('"')) it.answered = true;
-  if (k == 10) return optStr(c.j, it.output);
+  if (k == 10) {   // the one string the transport may have shortened; another item's is refused (parseBody)
+    c.j.leftOut = &it.leftOut;
+    const bool ok = optStr(c.j, it.output);
+    c.j.leftOut = nullptr;
+    return ok;
+  }
   it.answered = true;
   if (c.j.peek('"')) return c.j.str(&it.error);
   const size_t from = c.j.at();
@@ -624,6 +630,7 @@ R7_NOINLINE void ranOf(Item& it, ParsedStep& step) {
   c.answered = it.answered || it.status == "completed";   // one with nothing to say has a null output
   c.ok = it.error.empty() && it.status != "failed";
   c.result.swap(it.output.empty() ? it.error : it.output);
+  sayLeftOut(c, it.leftOut);
   c.textBefore = step.text.size();
   step.ran.push_back(std::move(c));
   step.outside = true;
@@ -681,6 +688,13 @@ R7_NOINLINE void stepOf(const std::string& body, Answer& a, ParsedStep& step) {
   step.usage.promptTokens = cached < a.usage.promptTokens ? (uint32_t)(a.usage.promptTokens - cached) : 0;
 }
 
+// Why no answer can hold this item, or null: a call that cannot be answered; a string without its end where only a
+// connector's result may lose it (lane E2-BIG1).
+const char* unusable(const Item& it) {
+  if (it.type == "function_call" && (it.callId.empty() || it.name.empty())) return "plain::openai.parse.callWithoutIdOrName";
+  return it.leftOut && it.type != "mcp_call" ? "plain::openai.parse.shortened" : nullptr;
+}
+
 R7_NOINLINE Status parseBody(const HttpResponse& in, ParsedStep& out) {
   if (in.status < 200 || in.status > 299) return Status::fail(Err::InvalidArgument, "plain::openai.parse.status");
   if (!nimbus::utf8Valid(in.body)) return Status::fail(Err::InvalidArgument, "plain::openai.parse.utf8");
@@ -691,9 +705,8 @@ R7_NOINLINE Status parseBody(const HttpResponse& in, ParsedStep& out) {
   if (!readObject(c, topKey) || !j.end()) return Status::fail(Err::InvalidArgument, "plain::openai.parse.json");
   if (a.object != "response" || !a.output) return Status::fail(Err::InvalidArgument, "plain::openai.parse.notAResponse");
   if (a.status == "failed" || a.error) return Status::fail(Err::InvalidArgument, "plain::openai.parse.failed");
-  for (const Item& it : a.items)   // a call that cannot be answered is not an answer
-    if (it.type == "function_call" && (it.callId.empty() || it.name.empty()))
-      return Status::fail(Err::InvalidArgument, "plain::openai.parse.callWithoutIdOrName");
+  for (const Item& it : a.items)
+    if (const char* why = unusable(it)) return Status::fail(Err::InvalidArgument, why);
   ParsedStep step;
   stepOf(in.body, a, step);
   out = std::move(step);

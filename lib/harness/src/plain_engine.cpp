@@ -2828,7 +2828,7 @@ class TurnRun {
     t_.progress.noteCall(ran.name, ran.argsJson, false, !ran.ok, ran.result);   // work done, as a call of the device's
     r.cls = tx::ResultClass::Outside;
     r.cp = from;
-    return capture(r, agent::fenceOutsideContent(ran.result), &ran, nullptr, &ran.result);
+    return capture(r, agent::fenceOutsideContent(ran.result), &ran, nullptr, &ran);
   }
   // A result of such a call over what its open turn shows whole: the item holds the head of the words and names view, as a
   // long assistant text does; the whole is in the bulk file. With no bulk file everything stands on the item's line, where any
@@ -2836,7 +2836,8 @@ class TurnRun {
   // One answer can hold many results: once a turn's requests show a quarter of the body cap of them, the next are short heads
   // (else the turn ends as too large, or the summary comes early). Settled when stored: no later request changes.
   static constexpr size_t kRanShownMax = 9000, kRanShownLeast = 1500;
-  void ranHead(const std::string& words, tx::Item& r) {
+  void ranHead(const RanCall& ran, tx::Item& r) {
+    const std::string& words = ran.result;
     const bool kept = !r.handle.empty();
     const size_t whole = kept ? t_.bulkWholeCap : kRanShownMax, room = t_.bodyCap / 4;
     const auto fits = [&](size_t n) { return n <= kRanShownLeast || t_.ranShown + n <= room; };
@@ -2845,7 +2846,7 @@ class TurnRun {
     std::string head;
     if (shown < words.size() &&
         tx::longTextHead(words, shown, kept ? tx::viewPointer(r.q, bound()) : std::string(), head, kept).ok())
-      r.x = agent::fenceOutsideContent(head);
+      r.x = agent::fenceOutsideContent(head.append(words, words.size() - ran.tail, std::string::npos));   // E2-BIG1
   }
   uint8_t a_round() const { return (uint8_t)std::min<uint16_t>(t_.rounds, 255); }
   uint64_t callQOf(size_t i) const { return i < t_.callQ.size() ? t_.callQ[i] : 0; }
@@ -3242,7 +3243,7 @@ class TurnRun {
   // results, every outside result); the stub is computed once here and stored on the line.
   // `words`: a provider's own connector call's, without the fence `text` has (lane E2-MCT1).
   Status capture(tx::Item& r, const std::string& text, const ToolCall* call, bool* stored = nullptr,
-                 const std::string* words = nullptr) {
+                 const RanCall* ran = nullptr) {
     r.q = c_.nextQ;   // the stub names it; put() assigns the same q
     r.bytes = (uint32_t)text.size();
     r.lines = text.empty() ? 0 : 1 + (uint32_t)std::count(text.begin(), text.end(), '\n');
@@ -3252,7 +3253,7 @@ class TurnRun {
         r.handle.clear();   // no bulk storage: kept inline, up to the whole-result cap
         r.x = text.substr(0, tx::kBulkWholeMax);
       }
-      if (words) ranHead(*words, r);
+      if (ran) ranHead(*ran, r);
     } else {
       r.x = text;
     }

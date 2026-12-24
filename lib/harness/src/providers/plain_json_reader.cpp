@@ -15,5 +15,16 @@ bool fieldOnce(const std::string& key, const char* const* fields, uint32_t n, ui
   return true;
 }
 
+bool cutEnd(const std::string& s, size_t& i, uint32_t* leftOut) {
+  if (!leftOut || s[i] != kCutMark) return false;
+  uint32_t n = 0;
+  const size_t from = ++i;
+  for (; i < s.size() && s[i] >= '0' && s[i] <= '9'; ++i) n = n * 10 + (uint32_t)(s[i] - '0');
+  if (i == from || i >= s.size() || s[i] != '"') return false;
+  ++i;
+  *leftOut += n;
+  return true;
+}
+
 }  // namespace plain
 }  // namespace agent

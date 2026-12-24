@@ -443,6 +443,15 @@ bool longTextCut(const std::string& text) {
   return false;
 }
 
+// "[text continues: <n>B more: <where>]" on a line of its own.
+static void textContinues(std::string& s, size_t rest, const char* where) {
+  s += kTextContinues;
+  s += std::to_string(rest);
+  s += kTextMore;
+  s += where;
+  s += ']';
+}
+
 Status longTextHead(const std::string& text, size_t cap, const std::string& where, std::string& out) {
   if (!cap) {
     out.clear();
@@ -455,11 +464,7 @@ Status longTextHead(const std::string& text, size_t cap, const std::string& wher
   size_t n = cap;   // on a character: never a sequence cut in two
   while (n > 0 && ((unsigned char)text[n] & 0xC0) == 0x80) --n;
   std::string s = text.substr(0, n);
-  s += kTextContinues;
-  s += std::to_string(text.size() - n);
-  s += kTextMore;
-  s += where.empty() ? std::string(kTextNotKept) : where;
-  s += ']';
+  textContinues(s, text.size() - n, where.empty() ? kTextNotKept : where.c_str());
   out.swap(s);
   return Status::success();
 }
@@ -473,6 +478,12 @@ Status longTextHead(const std::string& text, size_t cap, const std::string& wher
       out.compare(out.size() - notKept.size(), notKept.size(), notKept) == 0)
     out.replace(out.size() - notKept.size(), notKept.size(), "B more]");
   return st;
+}
+
+std::string textNotKept(uint32_t bytes) {
+  std::string s;
+  textContinues(s, bytes, "not kept");
+  return s;
 }
 
 Status photoStub(const std::string& ref8, const std::string& when, std::string& out, bool viewBound) {

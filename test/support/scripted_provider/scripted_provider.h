@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cctype>
 #include <cstdint>
 #include <functional>
@@ -6,6 +7,7 @@
 #include <vector>
 
 #include "nimbus/harness/http.h"
+#include "nimbus/harness/long_answer.h"
 #include "request_view.h"
 #include "script.h"
 #include "wire_answers.h"
@@ -183,6 +185,18 @@ class ScriptedProvider : public agent::HttpTransport {
     return true;
   }
 
+  // Lane E2-BIG1: as transport_tls.cpp readAnswer, with the device's 256 KB; not asked for it, the device just stops there.
+  static void deviceRead(bool shortenTexts, agent::HttpResponse& out) {
+    constexpr size_t kLimit = 256 * 1024;
+    if (!shortenTexts) return out.body.resize(std::min(out.body.size(), kLimit));
+    std::string sent;
+    sent.swap(out.body);
+    agent::LongAnswer in(out.body, kLimit);
+    bool room = true;
+    for (size_t at = 0; room && at < sent.size(); at += 512) room = in.add(sent.data() + at, std::min<size_t>(512, sent.size() - at));
+    out.tooLong = !room || in.shortened();
+    out.arrived = in.arrived();
+  }
   static bool answer(const Recorded& rec, const Step& s, ChatShape shape, agent::HttpResponse& out, std::string& err) {
     out.localMemory = s.localMemory;   // lane E2-M1: the transport's reading of the device's memory, any step
     out.tooLong = s.tooLong;
@@ -196,6 +210,7 @@ class ScriptedProvider : public agent::HttpTransport {
     if (!s.rawBody.empty()) out.body = s.rawBody;
     else if (s.status < 200 || s.status >= 300) out.body = s.errorBody.empty() ? renderError(rec.dialect, s.status, shape) : s.errorBody;
     else out.body = renderAnswer(rec.dialect, s, rec.step, shape);
+    if (s.deviceReads) deviceRead(rec.req.shortenTexts, out);
     return true;
   }
 

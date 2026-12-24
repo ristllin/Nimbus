@@ -75,6 +75,9 @@ struct HttpRequest {
   // response once the body passes this many bytes and returns what it holds. A
   // download of unknown size uses it so an oversized file is not read whole.
   size_t maxResponseBytes = 0;
+  // Lane E2-BIG1: the response is a model's answer. A transport with a size limit of its own shortens the longest strings of
+  // one that would pass it (long_answer.h), and the caller's strict reader decides whether it can do without them.
+  bool shortenTexts = false;
   // Payloads spliced into `body` at send time (see BodySplice); empty = `body` is
   // the whole request body. Content-Length is bodyLength(), never body.size().
   BodySplices splices;
@@ -301,8 +304,9 @@ struct HttpResponse {
   // allocation failed during the request, or internal free under the turn floor at the
   // failure), never from the error text. The same request fails on every provider then.
   bool        localMemory = false;
-  // Lane E2-BIG1: the transport stopped reading at its own size limit, so `body` may be the start of a longer answer.
+  // Lane E2-BIG1: the answer was longer than the transport holds: `body` is its start, or has shortened strings.
   bool        tooLong = false;
+  size_t      arrived = 0;   // the bytes that came then (0: the body's)
 };
 
 // The error-header capture rule, shared by every transport: an error status, a

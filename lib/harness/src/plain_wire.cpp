@@ -6,6 +6,8 @@
 
 #include <cctype>
 
+#include "nimbus/orch/tx/rules.h"
+
 namespace agent {
 namespace plain {
 
@@ -29,6 +31,13 @@ std::string ranName(const std::string& connector, const std::string& tool) {
   for (char& c : out)
     if (!std::isalnum((unsigned char)c) && c != '_' && c != '-') c = '_';
   return out;
+}
+
+void sayLeftOut(RanCall& c, uint32_t leftOut) {
+  if (!leftOut) return;
+  const std::string line = nimbus::orch::tx::textNotKept(leftOut);
+  c.result += line;
+  c.tail = (uint8_t)line.size();
 }
 
 Status wireFor(Dialect dialect, const WireCodec*& out) {

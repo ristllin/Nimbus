@@ -332,6 +332,7 @@ class Exchange {
     if (routed_ && answerMs > providers::kRoutedDeadlineSlackMs)
       http_.headers.emplace_back(providers::kRoutedDeadlineHeader,
                                  std::to_string(answerMs - providers::kRoutedDeadlineSlackMs));
+    http_.shortenTexts = true;
     HttpResponse resp;
     std::string err;
     ++out_.requests;
@@ -364,7 +365,7 @@ class Exchange {
     // Lane E2-M1: the device's own memory failed the request (the transport's heap reading, never its text): sent
     // again or to another provider it fails the same way. After read(): an unreadable answer is Malformed only there.
     localMemory_ = memoryFailed(answered, resp);
-    countIfLost(answered, err, resp.body.size());
+    countIfLost(answered, err, std::max(resp.body.size(), resp.arrived));
   }
 
   // ---- lane E2-UNA1: what a request that went out and got no whole answer cost ------------------------------------

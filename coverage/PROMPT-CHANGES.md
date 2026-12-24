@@ -3013,3 +3013,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-BIG1 (24 Dec 2026, ordered by the coordinator)
 - prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
 - why: an answer over 256 KB (a connector's result that Claude or OpenAI fetched inside it) could not be read. The person's message stood in the conversation with no answer behind it, so at each later message, a greeting too, the model fetched the same 284 KB again and failed again, about 0.08 USD each time (the board, 23 Dec 2026). Now a note stands behind that message: "[device] No reply: the answer was longer than this device can take; nothing of it was kept." (91 B, shown only then; the same words without "[device] " are the stored line). No order in it: the model may answer the next message, or ask for less. Tests: test_plain_chat_binding test_big1_the_conversation_says_why_there_is_no_reply; test_plain_exchange test_an_answer_over_the_transports_limit_is_too_long.
+
+### PC-0741: a connector's result whose end the device never held says how much is missing (engine 2; a file the catalog does not scan)
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 855 -> 855
+- sha8: 889ec402 -> 889ec402
+- lane: E2-BIG1 (24 Dec 2026, ordered by the coordinator)
+- prd: section 8.1 (the rails: outside content); AGENTS.md rule 9 (facts, no orders)
+- why: where an answer would pass the 256 KB the device can hold, a connector's result in it is shortened while it is read, so that the reply still arrives. Its last line says what is missing, in the words the device has for a long text: "[text continues: 159744B more: not kept]" (lib/core/src/orch_tx_rules.cpp textNotKept). It stands at the end of the stored result, where view reads it, and behind the head an open turn shows. An answer that fits has no such line. Tests: test_long_answer; test_plain_chat_binding test_big1_the_result_says_how_much_was_not_kept.

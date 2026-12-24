@@ -4,6 +4,8 @@
 #include <cstring>
 #include <string>
 
+#include "nimbus/harness/long_answer.h"
+
 // plain_json_reader.h - the strict JSON reader of engine 2's wires (lane RB-W1b, moved out of
 // plain_wire_anthropic.cpp by lane E2-R2b so every codec reads answers the same way). INTERNAL
 // to lib/harness/src/providers/plain_wire_*.cpp. No JSON document: no 65,535 B string limit, no
@@ -17,6 +19,10 @@ namespace plain {
 // The index of `key` in `fields` (n when none), its bit set in `seen`; false when a known field
 // comes twice (a field given twice is not one answer). For a codec's object of known fields.
 bool fieldOnce(const std::string& key, const char* const* fields, uint32_t n, uint32_t& seen, uint32_t& k);
+
+// The end of a string the transport shortened (long_answer.h), its mark at `i`: the bytes left out, added to `leftOut`, and
+// the quote. False: it is not that, or no string may be shortened here (null).
+bool cutEnd(const std::string& s, size_t& i, uint32_t* leftOut);
 
 namespace {
 
@@ -64,6 +70,9 @@ class JsonReader {
 
   // One string; its decoded text into `out` when given (escapes and surrogate pairs to UTF-8).
   bool str(std::string* out);
+  // Where the transport may have shortened a string (long_answer.h): the bytes left out are added here. Null: such a string
+  // is not JSON, as any with a raw control byte.
+  uint32_t* leftOut = nullptr;
   // A non-negative integer (saturating at UINT32_MAX) or null (0).
   bool count(uint32_t& out);
   // Any one value, read without recursion (the device's stack never grows with the answer's
@@ -134,7 +143,7 @@ bool JsonReader::str(std::string* out) {
       ++i_;
       return true;
     }
-    if (c < 0x20) return false;   // a raw control byte: not JSON
+    if (c < 0x20) return cutEnd(s_, i_, leftOut);   // a raw control byte: not JSON
     if (c == '\\') {
       if (!escape(out)) return false;
       continue;

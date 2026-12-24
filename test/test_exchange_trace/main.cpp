@@ -303,11 +303,13 @@ static void test_a_question_is_lasting_evidence_only_when_something_failed() {
   TEST_ASSERT_TRUE(made != std::string::npos && said < s.find("tracedExchange(io, trace", made));
   const size_t gate = s.rfind("#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2", said);
   TEST_ASSERT_TRUE(gate > made && gate != std::string::npos);
-  // Lane E2-BIG1: where the read stops at the size limit, the answer says so (HttpResponse::tooLong), and each exchange
-  // starts without it.
-  const size_t loop = s.find("out->body.size() < kMaxResponseBody"), flag = s.find("out->tooLong = out->body.size() >= kMaxResponseBody;", loop);
-  TEST_ASSERT_TRUE(loop != std::string::npos && flag < s.find("return true;", loop));
-  TEST_ASSERT_TRUE(s.find("out->tooLong = false;", flag) != std::string::npos);
+  // Lane E2-BIG1: a model's answer goes through the reader that test_long_answer tests, at the device's limit, and one that
+  // passed the limit says so; any other whole-body answer (a file, a page) is read as before.
+  const size_t reader = s.find("bool readAnswer() {"), body = s.find("bool readBody() {", reader);
+  for (const char* line : {"LongAnswer answer(out->body, kMaxResponseBody);", "room = answer.add((const char*)buf, (size_t)n);",
+                           "out->tooLong = !room || answer.shortened();", "out->arrived = answer.arrived();"})
+    TEST_ASSERT_TRUE_MESSAGE(s.find(line, reader) < body, line);
+  TEST_ASSERT_TRUE(s.find("if (!doc && req.shortenTexts) return readAnswer();", body) < s.find("if (!doc) {", body));
 }
 
 // ---- the retained-document guard ------------------------------------------------

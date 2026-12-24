@@ -104,6 +104,7 @@ struct Step {
   bool localMemory = false;        // the device's own memory failed it (HttpResponse::localMemory, lane E2-M1): a cut, or a
                                    // 2xx whose body the memory cut (rawBody short)
   bool tooLong = false;            // the transport stopped at its size limit (HttpResponse::tooLong, lane E2-BIG1)
+  bool deviceReads = false;        // the answer comes through the device's reader (long_answer.h), 512 B at a time
   uint32_t takesMs = 0;            // advanced on ScriptedProvider::clock
   agent::HeaderList headers;
 };

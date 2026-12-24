@@ -261,6 +261,7 @@ void test_long_paths_beat() {
       {"src/agent/transport_tls.cpp", "int read() override {", "nimbus::pollwatch::beat(\"provider read\"); delay(1);"},
       {"src/agent/transport_tls.cpp", "int readStatus() {", "else { nimbus::pollwatch::beat(\"provider read\"); delay(2); }"},
       {"src/agent/transport_tls.cpp", "bool readHeaders(int code) {", "else { nimbus::pollwatch::beat(\"provider read\"); delay(2); }"},
+      {"src/agent/transport_tls.cpp", "bool readAnswer() {", "else { nimbus::pollwatch::beat(\"provider read\"); delay(2); }"},
       {"src/agent/transport_tls.cpp", "bool readBody() {", "else { nimbus::pollwatch::beat(\"provider read\"); delay(2); }"},
       {"src/agent/transport_tls.cpp", "void paceForHeadroom() {",
        "auto sleep = [](uint32_t ms) { nimbus::pollwatch::beat(\"provider write\"); vTaskDelay("},
