@@ -5,6 +5,7 @@
 #include <unity.h>
 
 #include <algorithm>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <utility>
@@ -293,8 +294,8 @@ static void test_the_models_own_long_strings_do_not_lose_the_answer() {
                         {true, 6, 60, 57600, "signature", true},        {true, 2, 100, 140 * 1024, "signature", true},
                         {true, 2, 100, 140 * 1024, "thinking", true},   {true, 2, 100, 140 * 1024, "data", true},
                         {false, 20, 16, 9 * 1024, "encrypted", false},  {false, 12, 24, 17 * 1024, "encrypted", false},
-                        {false, 2, 100, 140 * 1024, "encrypted", true}, {true, 40, 8, 5 * 1024, "", false},
-                        {false, 40, 8, 5 * 1024, "", false}};
+                        {false, 2, 100, 140 * 1024, "encrypted", true}, {false, 40, 8, 12 * 1024, "encrypted", true},
+                        {true, 40, 8, 5 * 1024, "", false},             {false, 40, 8, 5 * 1024, "", false}};
   for (const Case& c : cases) {
     Text t;
     t.fill(c.each * 1024);
@@ -429,6 +430,21 @@ static void test_the_servers_own_mark_is_never_taken() {
   }
 }
 
+// The mark ends a string and names how many bytes are gone. In any other form (a body that no reader of ours wrote, as on the
+// hosted instance) it is a raw control byte, and the answer is no JSON: a result never ends early without a word.
+static void test_a_mark_that_names_no_loss_is_no_mark() {
+  for (const bool claude : {true, false})
+    for (const char* tail : {"7", "", "0", "00", "4294967296", "7x", "-7"}) {
+      Text t;
+      t.add(std::string("half\x1A") + tail, "half");
+      Read r;
+      r.resp.status = 200;
+      r.resp.body = answer(claude, {t});
+      plain::ParsedStep step;
+      TEST_ASSERT_EQUAL_MESSAGE(!std::strcmp(tail, "7"), parse(claude, r, step).ok(), tail);
+    }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_an_answer_that_fits_stays_as_it_came);
@@ -443,5 +459,6 @@ int main(int, char**) {
   RUN_TEST(test_an_answer_of_many_short_texts_has_no_room);
   RUN_TEST(test_an_answer_that_broke_off_is_not_too_long);
   RUN_TEST(test_the_servers_own_mark_is_never_taken);
+  RUN_TEST(test_a_mark_that_names_no_loss_is_no_mark);
   return UNITY_END();
 }
