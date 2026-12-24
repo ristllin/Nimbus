@@ -498,6 +498,7 @@ void JobEngine::addFreshResult(const char* tag, const char* model, const std::st
   fresh_.push_back(std::move(fr));
 }
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
 static constexpr char kLeftOut[] = "\n[the agent's earlier messages are left out here";
 // Where the lines in brackets begin that close `text`. Behind the device's line of a cut reply stands the reply: lines in brackets
 // there are the helper's (lane E2-RPT2), but for the one above.
@@ -559,6 +560,10 @@ std::string JobEngine::FreshResult::shown(size_t room) const {
   if (cutLine) all.erase(cutLine - 1, all.find('\n', cutLine) - (cutLine - 1));
   return all;
 }
+#else   // the earlier engine runs no report turn: what addFreshResult kept
+void JobEngine::showReport(const std::string&, size_t, uint32_t, const std::string&) {}
+std::string JobEngine::FreshResult::shown(size_t) const { return text; }
+#endif
 
 bool JobEngine::chatIsOwner(const std::string& chatId) const {
   // Unwired: nothing can say who this is, so it is nobody's owner (no connectors, only

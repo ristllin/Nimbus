@@ -1,9 +1,9 @@
 {
   "lane": "E2-RPT2",
-  "allowance_bytes": 0,
+  "allowance_bytes": 2048,
   "envs": {
-    "esp32s3-cyd-e1": 768
+    "esp32s3-cyd-e1": 0
   },
   "static_dram_bytes": 0,
-  "why": "Lane E2-RPT2 (24 Dec 2026, up to 3,584 B by the coordinator): a report turn reads a helper's whole report, and each result is told once. Code bytes against 9bfb088c9: esp32s3-cyd-e2 1,568 B less at the last commit, esp32s3-cyd-e1 +746 B at 8ed7a840b. The parts on esp32s3-cyd-e2, before the last step: a start that says it runs without its files 272 B, one note and one fate for each result 112 B, the ladder's rung for reports 176 B, the cures of the review 400 B, the whole report 1,088 B. The last step hands the results on without rendering the earlier engine's text of them, which this image then no longer holds: 3,648 B less. On the earlier engine's image the shared cut of a long result and the split of its take. No static DRAM."
+  "why": "Lane E2-RPT2 (24 Dec 2026, up to 3,584 B by the coordinator): a report turn reads up to 17 KB of a helper's report, and each result is told once. Code bytes against 9bfb088c9, both built in one worktree: esp32s3-cyd-e2 +1,984 B, test-cyd-e2 +1,696 B, esp32s3-cyd-e1 250 B less. The parts on esp32s3-cyd-e2: up to the second review (4becf3d7d) 1,584 B less, for results are handed on without the earlier engine's text of them (3,648 B); the second try that holds its report, the room the reports share, and findings that are sent at once and wait for Telegram 1,776 B; the ledger's word against a stored answer and the end of a turn whose answer did not leave 1,040 B; the other cures of that review 752 B. The view of a long result is left out of the earlier engine's image, which runs no report turn. No static DRAM."
 }
