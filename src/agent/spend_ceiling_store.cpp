@@ -278,9 +278,11 @@ void refreshCustomPricing();
 // meanwhile, an owed seed adds the ledger's estimates on top, a load made with no clock
 // is floored at the ledger), with the first-boot notice of a device that spent before
 // this release. False when nothing is owed or the clock is still unset.
-bool reconcileLocked() {
+// Lane E2-SML4: a floor waits for the stored price file; and in a commit (`floor` false) for the frozen() behind it: the
+// ledger holds that bill already, and a floor taken before it is counted would count it twice.
+bool reconcileLocked(bool floor = true) {
   const uint32_t month = monthNow();
-  const bool prices = nimbus::orch::pricesKnown();   // lane E2-SML4: a floor waits for the stored price file
+  const bool prices = floor && nimbus::orch::pricesKnown();
   if (month == 0 || !g_st.debt.owed(prices)) return false;
   const uint64_t mtd = g_st.debt.needsLedger() ? store::monthToDateMicro() : 0;
   const nimbus::orch::ClockDebt::Settled done = g_st.debt.settle(g_st.c, month, mtd, prices);
@@ -681,7 +683,7 @@ void commit(const Part* parts, size_t n, bool turn) {
     const bool wasFrozen = g_st.c.frozen;
     // Lane QW4: a commit right after the clock is set must not roll the count past what
     // the start without a clock still owes.
-    bool changed = reconcileLocked();
+    bool changed = reconcileLocked(/*floor=*/false);
     for (size_t i = 0; i < n; ++i) {
       if (!parts[i].micro) continue;
       total = nimbus::orch::addSatMicro(total, parts[i].micro);

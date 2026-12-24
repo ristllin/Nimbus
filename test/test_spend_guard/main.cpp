@@ -512,13 +512,14 @@ static void test_the_store_loads_and_enforces_without_a_clock() {
   TEST_ASSERT_TRUE(load.find("loadDebtLocked();") < load.find("readStateLocked()"));
   TEST_ASSERT_TRUE(has(load, "reconcileLocked()"));
   TEST_ASSERT_TRUE(has(bodyOf(src, "void firstLoadLocked()"), "oweSeedLocked("));
-  TEST_ASSERT_TRUE(has(bodyOf(src, "bool reconcileLocked()"), "g_st.debt.settle("));
+  TEST_ASSERT_TRUE(has(bodyOf(src, "bool reconcileLocked(bool floor = true)"), "g_st.debt.settle("));
   // Whatever a start without a clock owes lands at the first chance: a freeze check,
   // the tick, or a commit (before it can roll the count into the month without it).
   for (const char* fn : {"void tick()", "bool frozen()", "void commit(const Part* parts, size_t n, bool turn)"})
-    TEST_ASSERT_TRUE_MESSAGE(has(bodyOf(src, fn), "reconcileLocked()"), fn);
+    TEST_ASSERT_TRUE_MESSAGE(has(bodyOf(src, fn), "reconcileLocked("), fn);
   const std::string commit = bodyOf(src, "void commit(const Part* parts, size_t n, bool turn)");
-  TEST_ASSERT_TRUE(commit.find("reconcileLocked()") < commit.find("g_st.c.add(total"));
+  // Its floor waits for the freeze check behind it (lane E2-SML4: the ledger holds the bill already).
+  TEST_ASSERT_TRUE(commit.find("reconcileLocked(/*floor=*/false)") < commit.find("g_st.c.add(total"));
   TEST_ASSERT_TRUE(has(commit, "g_st.debt.noteCommit(total"));
   // The marker is written before the ceiling file and removed only after a save.
   const std::string persist = bodyOf(src, "bool persistLocked()");

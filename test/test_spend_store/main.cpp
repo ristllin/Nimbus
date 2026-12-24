@@ -295,6 +295,32 @@ static void test_spend_with_no_clock_is_not_carried_into_the_next_day() {
   TEST_ASSERT_EQUAL_UINT64(0, testDaySpent());
 }
 
+// Lane E2-SML4 (review, money): the usage ledger files a bill before the limits count it. When the prices become known just then,
+// the month's floor is taken after the bill is counted, never before: at 2 USD counted and a bill of 1 the month stands at 3, or
+// at the ledger's figure when that is higher. Red before: the floor took the ledger's 3 with the bill in it, and the bill came on
+// top (4), so a limit of 4 stopped paid replies a dollar early.
+static void test_a_floor_never_counts_the_bill_of_the_moment_twice() {
+  const auto stands = [](uint64_t micro) {   // what the month's count is: at that limit it stops, a micro-dollar above it does not
+    return setLimitMicro(micro) && frozen() && setLimitMicro(micro + 1) && !frozen();
+  };
+  for (const uint64_t earlier : {0 * kUsd, 2 * kUsd}) {   // what the ledger knows beyond the count
+    setUp();
+    nimbus::orch::setActivePriceFile(nullptr);   // the stored file's state is not known yet
+    TEST_ASSERT_TRUE(setLimitMicro(50 * kUsd));
+    spend(2 * kUsd);
+    fakes::monthMicro = earlier + 2 * kUsd;
+    testRestart();
+    TEST_ASSERT_FALSE(frozen());
+    TEST_ASSERT_TRUE(stands(2 * kUsd));   // the floor waits
+    TEST_ASSERT_TRUE(setLimitMicro(50 * kUsd));
+    fakes::monthMicro += 1 * kUsd;        // store.cpp's order: the ledger files the bill first
+    nimbus::orch::setPricesKnown();
+    spend(1 * kUsd);
+    TEST_ASSERT_TRUE_MESSAGE(stands(earlier + 3 * kUsd), stateJson().c_str());
+  }
+  nimbus::orch::setActivePriceFile(nullptr);
+}
+
 // A main line whose day tail is damaged (the ceiling's fields read) is a torn line: recounted, today's count from the
 // ledger, so a daily cap's stop holds (never a day of zero under the cap).
 static void test_a_damaged_day_tail_recounts_today() {
@@ -484,6 +510,7 @@ int main(int, char**) {
   RUN_TEST(test_an_unopenable_file_is_kept_and_the_owners_figure_applies);
   RUN_TEST(test_spend_with_no_clock_counts_once_on_the_day_the_clock_reads);
   RUN_TEST(test_spend_with_no_clock_is_not_carried_into_the_next_day);
+  RUN_TEST(test_a_floor_never_counts_the_bill_of_the_moment_twice);
   RUN_TEST(test_a_damaged_day_tail_recounts_today);
   RUN_TEST(test_an_unchanged_owner_figure_wins_at_the_reopen);
   RUN_TEST(test_the_clock_wait_record_is_written_while_unread);
