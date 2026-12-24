@@ -642,6 +642,44 @@ void test_mct1_a_power_cut_after_any_stored_line() {
   TEST_ASSERT_TRUE_MESSAGE(askedAgain >= 5, std::to_string(askedAgain).c_str());
 }
 
+// Lane E2-SML5 (list item 51): the turn a restart goes on with holds outside content as soon as a connector's answer is stored in
+// it, whatever stood beside the call: a call that changes something is then held as in the run that was cut. Before that it is not.
+void test_sml5_a_resumed_turn_knows_that_a_connector_answered_in_it() {
+  int held = 0, ran = 0;
+  for (const std::string p : {"anthropic", "openai"}) {
+    Rig whole(p);
+    whole.boot();
+    const std::string id = p == "anthropic" ? "mcptoolu_1" : "mcp_1";
+    whole.dev.model.push(p == "anthropic" ? claude({said("Looking. "), use(id, "pin"), res(id, kSecret), device()}, "tool_use")
+                                          : openai({omsg("Looking. "), ocall(id, std::string(R"("error":null,"output":")") + kSecret + "\""),
+                                                    R"({"type":"function_call","id":"fc_1","call_id":"call_1","name":"note","arguments":"{\"op\":\"set\",\"key\":\"pin1\"}"})"}));
+    whole.dev.model.push(sp::say("Done."));
+    whole.say("look it up and note it");
+    TEST_ASSERT_EQUAL_MESSAGE(0, whole.notes, "the run that is cut holds the note");
+    std::string path;
+    for (const auto& f : whole.dev.card.files)
+      if (has(f.second, "\"" + id + "\"") && !has(f.first, ".txb")) path = f.first;
+    const std::string all = whole.dev.card.files[path];
+    for (size_t at = all.find("look it up"); (at = all.find('\n', at)) != std::string::npos; ++at) {
+      const std::string kept = all.substr(0, at + 1);
+      if (has(kept, "\"Done.\"")) break;   // the reply is stored: it is sent, nobody is asked
+      Rig r(p);
+      r.dev.card.files = whole.dev.card.files;
+      r.dev.card.dirs = whole.dev.card.dirs;
+      r.dev.card.files[path] = kept;
+      int asked = 0;
+      r.dev.model.respondWith([&asked](const sp::Recorded&, size_t) { return asked++ ? sp::say("Done.") : sp::call("note", R"({"op":"set","key":"pin1"})"); });
+      r.dev.ms += 30000;
+      r.boot();
+      TEST_ASSERT_EQUAL_MESSAGE(2, asked, kept.substr(kept.rfind('\n', kept.size() - 2) + 1).c_str());
+      const bool answered = has(kept, "{\"k\":\"r\"");   // the first result line is the connector's
+      TEST_ASSERT_EQUAL_MESSAGE(answered ? 0 : 1, r.notes, kept.substr(kept.rfind('\n', kept.size() - 2) + 1).c_str());
+      ++(answered ? held : ran);
+    }
+  }
+  TEST_ASSERT_TRUE_MESSAGE(held >= 4 && ran >= 4, (std::to_string(held) + " held, " + std::to_string(ran) + " ran").c_str());
+}
+
 // The same with a part of the reply that does not read back: he is told that the reply was lost, never given the rest as if it
 // were all.
 void test_mct1_a_reply_with_an_unreadable_part_is_not_sent() {
@@ -707,6 +745,7 @@ void test_mct1_a_tools_result_after_a_connectors_answer_is_read() {
 }
 
 void run() {
+  RUN_TEST(test_sml5_a_resumed_turn_knows_that_a_connector_answered_in_it);
   RUN_TEST(test_mct1_a_tools_result_after_a_connectors_answer_is_read);
   RUN_TEST(test_mct1_a_connector_call_stays_in_the_conversation_on_both_wires);
   RUN_TEST(test_mct1_the_open_turn_shows_the_result_whole);
