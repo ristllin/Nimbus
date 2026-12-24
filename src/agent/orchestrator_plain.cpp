@@ -362,8 +362,9 @@ bool sendOnePart(const std::string& chat, const std::string& part) {
     const bool delivered = deliver(c, String(part.c_str()), /*system=*/false, &queued);
     return delivered && queued;
   }
+  // E2-FBK1 (item 98): it waits when Telegram cannot be reached; a report turn's does not, there the findings follow.
   // notice-route: the model reply (stored by the turn) or a device line (recorded by sendDevice, deliverRecorded, bareSink)
-  return telegram::sendPart(c, part);
+  return telegram::sendPart(c, part, !s_reportTurn.load(std::memory_order_relaxed));
 }
 
 std::unique_ptr<plain::ChatBinding> s_chat;   // the one resident chat (tg_poll only)

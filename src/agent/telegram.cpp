@@ -99,6 +99,10 @@ struct PendingReply {
                         // replies / sub-agent results are split into parts of at most
                         // kTelegramPartBytes by send() BEFORE they reach this buffer.
   bool    answerEnd;    // the last part of the running turn's answer (send(turnAnswer), RB-TS1)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  bool    held;         // lane E2-FBK1: a part of an answer that waits for Telegram (sendPartImpl), counted in s_heldParts
+  uint8_t unsure;       // of it: its posts with no answer so far
+#endif
 };                      // (the front part's failed attempts: s_frontTries, lane RB-TS1)
 
 struct InboundMsg {
@@ -2905,18 +2909,43 @@ static nimbus::net::TgPartEnd triedPart(const String& chatId, const std::string&
 }
 static bool isOut(nimbus::net::TgPartEnd end) { return end == nimbus::net::TgPartEnd::Sent || end == nimbus::net::TgPartEnd::LeftAsSent; }
 
-bool sendPartImpl(const String& chatId, const std::string& part) {
+// Lane E2-FBK1 (item 98): the parts of answers in the reply queue (poll task only), and one more behind them.
+static uint8_t s_heldParts = 0;
+static bool holdPart(const String& chatId, const std::string& part, uint8_t unsure) {
+  PsramItem<PendingReply> item;
+  PendingReply* const r = item.p;
+  if (!r || !g_replyQ || part.size() >= sizeof(r->text)) return false;
+  chatId.toCharArray(r->chatId, sizeof(r->chatId));
+  memcpy(r->text, part.c_str(), part.size() + 1);
+  r->held = true;
+  r->unsure = unsure;
+  const bool ok = xQueueSend(g_replyQ, r, 0) == pdTRUE;
+  s_heldParts += ok;
+  alogf("telegram: a part of the answer for %s %s", chatId.c_str(), ok ? "waits for Telegram" : "is lost: the reply queue is full");
+  return ok;
+}
+static void drainReplyQueue(bool haveToken);
+
+bool sendPartImpl(const String& chatId, const std::string& part, bool mayWait) {
   if (!enabled() || chatId.length() == 0 || part.empty()) return false;
   agent::tgarchive::onOutboundText(chatId, String(part.c_str()), "send");   // archive hook
+  ReplyStage* const stage = ensureReplyStage();
   uint32_t retryAfterS = 0;
-  uint8_t unsure = 0;
-  const bool ok = isOut(triedPart(chatId, part, retryAfterS, unsure));
+  nimbus::net::TgPartEnd end = nimbus::net::TgPartEnd::GaveUp;
+  const nimbus::net::TgAnswerPart got = nimbus::net::sendTgAnswerPart(
+      mayWait && stage && onTurnTask(), [] { return s_heldParts > 0; }, [] { drainReplyQueue(true); },
+      [&](uint8_t& unsure) { return end = triedPart(chatId, part, retryAfterS, unsure); },
+      [&](uint8_t unsure) {
+        if (!s_heldParts) stage->wait.onError(millis(), retryAfterS || end == nimbus::net::TgPartEnd::RateLimited ? (int)retryAfterS : -1);
+        return holdPart(chatId, part, unsure);
+      });
+  const bool ok = got == nimbus::net::TgAnswerPart::Out;
   // RB-TS1: a part of the running turn's answer is out: its message is recorded as answered now,
   // so a crash in the rest of the turn does not run it again on the re-served page.
   const size_t turn = g_receiver.currentTurn();
   if (ok && s_turnWindow && turn < g_batch.turnCount() && chatId == g_batch.chatIdAt(turn))
     g_receiver.noteCurrentAnswered(deviceEpoch());
-  return ok;
+  return got != nimbus::net::TgAnswerPart::Lost;
 }
 
 // Lane E2-RPT2 (review W1): one part of a sub-agent's results. The caller tries it again while Telegram is away, so it is archived once it
@@ -2924,7 +2953,7 @@ bool sendPartImpl(const String& chatId, const std::string& part) {
 bool sendResultImpl(const String& chatId, const std::string& part, bool& left, uint8_t& unsure) {
   left = false;
   ReplyStage* const stage = ensureReplyStage();
-  if (!enabled() || !stage || !stage->wait.mayPoll(millis())) return false;
+  if (!enabled() || !stage || s_heldParts || !stage->wait.mayPoll(millis())) return false;   // E2-FBK1: an answer that waits goes first
   uint32_t retryAfterS = 0;
   const nimbus::net::TgPartEnd end = triedPart(chatId, part, retryAfterS, unsure);
   const bool ok = isOut(end);
@@ -3245,6 +3274,17 @@ static void noteDrainStep(const PendingReply& r, nimbus::net::TgDrainStep step, 
     alogf("telegram: one part for %s dropped after %u failed sends", r.chatId, (unsigned)t.tries);
 }
 
+// Lane E2-FBK1: a waiting part of an answer comes to the front with its unsure posts, and leaves the queue.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+static void frontSeen(const PendingReply& r) {
+  if (!s_frontTries.tries) s_frontTries.unconfirmed = r.unsure;
+}
+static void heldLeaves(const PendingReply& r) { s_heldParts -= r.held && s_heldParts; }
+#else
+static void frontSeen(const PendingReply&) {}
+static void heldLeaves(const PendingReply&) {}
+#endif
+
 // Send what waits in the reply queue, oldest first. Without a token the queue is
 // drained and discarded: the send sink mirrored every reply to serial already.
 __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
@@ -3256,15 +3296,21 @@ __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
   s_frontTries.stays = uxQueueSpacesAvailable(g_replyQ) >= nimbus::net::kTgKeepRoom;   // lane E2-RPT2: while there is room behind it
 #endif
   if (!haveToken) {
-    while (xQueueReceive(g_replyQ, reply, 0) == pdTRUE) {}
+    while (xQueueReceive(g_replyQ, reply, 0) == pdTRUE) heldLeaves(*reply);
   } else if (!s_frontTries.stays || stage->wait.mayPoll(millis())) {
     nimbus::net::drainTgReplies(
-        *reply, s_frontTries, [](PendingReply& r) { return xQueuePeek(g_replyQ, &r, 0) == pdTRUE; },
+        *reply, s_frontTries,
+        [](PendingReply& r) {
+          if (xQueuePeek(g_replyQ, &r, 0) != pdTRUE) return false;
+          frontSeen(r);
+          return true;
+        },
         [reply](nimbus::net::TgDrainStep why) {
           // Inside the turn: the last part of its answer is out (or, its answer lost twice,
           // taken as out), so its message is recorded as answered now (tg_receive.h).
           if (reply->answerEnd && s_turnWindow && why != nimbus::net::TgDrainStep::GiveUp)
             g_receiver.noteCurrentAnswered(deviceEpoch());
+          heldLeaves(*reply);
           xQueueReceive(g_replyQ, reply, 0);   // the part just peeked (one consumer)
         },
         [stage](const PendingReply& r) {
@@ -3625,7 +3671,7 @@ void pollTask(void*) {
 nimbus::orch::SeenIndex& seenIndex() { return seenIndexRef(); }
 std::vector<uint64_t> turnUpdateIds(const String& chatId) { return turnUpdateIdsImpl(chatId); }
 std::vector<std::string> turnStoredPaths(const String& chatId) { return turnStoredPathsImpl(chatId); }
-bool sendPart(const String& chatId, const std::string& part) { return sendPartImpl(chatId, part); }
+bool sendPart(const String& chatId, const std::string& part, bool mayWait) { return sendPartImpl(chatId, part, mayWait); }
 bool sendResultPart(const String& chatId, const std::string& part, bool& left, uint8_t& unsure) {
   return sendResultImpl(chatId, part, left, unsure);
 }

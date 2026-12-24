@@ -286,6 +286,108 @@ void test_e2rpt2_findings_wait_when_the_memory_runs_out() {
   }
 }
 
+// Lane E2-FBK1 (item 98): Telegram cannot be reached at the moment of an answer. Its parts wait and go out once, in order, and what
+// comes after them stays behind them.
+struct AnswerRig {
+  struct Item {
+    std::string text;
+    uint8_t unsure = 0;
+  };
+  std::deque<Item> q;
+  std::vector<std::string> chat;    // what Telegram took, each time it did
+  std::vector<TgSend> script;       // the next posts' answers; then by `up`
+  bool up = true;
+  size_t posts = 0, room = 16;
+  uint32_t ms = 0;
+  TgPartTries front;
+  TgSend post(const std::string& t) {
+    ++posts;
+    TgSend r = up ? TgSend::Ok : TgSend::NotSent;
+    if (!script.empty()) r = script.front(), script.erase(script.begin());
+    if (r == TgSend::Ok || r == TgSend::Unconfirmed) chat.push_back(t);   // no answer came: it may be there
+    return r;
+  }
+  void drain() {   // the device's drainReplyQueue
+    front.stays = true;
+    Item slot;
+    drainTgReplies(
+        slot, front,
+        [this](Item& i) {
+          if (q.empty()) return false;
+          i = q.front();
+          if (!front.tries) front.unconfirmed = i.unsure;
+          return true;
+        },
+        [this](TgDrainStep) { q.pop_front(); }, [this](const Item& i) { return post(i.text); },
+        [](const Item&, TgDrainStep, const TgPartTries&) {});
+    if (q.empty()) front = TgPartTries();
+  }
+  TgAnswerPart answer(const std::string& t, bool mayWait = true) {
+    return sendTgAnswerPart(
+        mayWait, [this] { return !q.empty(); }, [this] { drain(); },
+        [&](uint8_t& unsure) {
+          TgPartTries tries;
+          const TgPartEnd e = sendTgPartTried([&] { return TgTry{post(t), 0, 0}; }, [this] { return ms; }, [this](uint32_t w) { ms += w; }, tries);
+          unsure = tries.unconfirmed;
+          return e;
+        },
+        [&](uint8_t unsure) {
+          if (q.size() >= room) return false;
+          q.push_back(Item{t, unsure});
+          return true;
+        });
+  }
+};
+void test_fbk1_an_answer_waits_until_telegram_can_be_reached() {
+  AnswerRig r;
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Out, (int)r.answer("a1"));
+  r.up = false;
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Waits, (int)r.answer("a2"));
+  const size_t posts = r.posts;
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Waits, (int)r.answer("a3"));
+  TEST_ASSERT_TRUE_MESSAGE(r.posts <= posts + 1, "no close tries of its own while one waits before it");
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Waits, (int)r.answer("b1"));   // the next message's
+  TEST_ASSERT_EQUAL(1, (int)r.chat.size());
+  r.up = true;
+  TEST_ASSERT_EQUAL_MESSAGE((int)TgAnswerPart::Out, (int)r.answer("c1"), "those that wait first, then this one at once");
+  const std::vector<std::string> want{"a1", "a2", "a3", "b1", "c1"};
+  TEST_ASSERT_TRUE(want == r.chat);
+  r.drain();
+  TEST_ASSERT_EQUAL_MESSAGE(5, (int)r.chat.size(), "each of them once");
+}
+void test_fbk1_what_does_not_wait() {
+  AnswerRig r;
+  r.up = false;
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Lost, (int)r.answer("report", false));   // the results follow by themselves
+  TEST_ASSERT_TRUE(r.q.empty());
+  r.script = {TgSend::Refused};
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Lost, (int)r.answer("not for Telegram"));
+  TEST_ASSERT_TRUE(r.q.empty());
+  r.room = 1;
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Waits, (int)r.answer("a1"));
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Lost, (int)r.answer("a2"));   // no place
+  r.room = 16;
+  TEST_ASSERT_EQUAL_MESSAGE((int)TgAnswerPart::Lost, (int)r.answer("report", false), "never past an answer that waits");
+  r.up = true;
+  r.drain();
+  TEST_ASSERT_EQUAL(1, (int)r.chat.size());
+}
+// A post whose answer was lost may be in the chat: at most one more goes out, now or after the wait.
+void test_fbk1_an_unsure_part_goes_out_twice_at_most() {
+  for (const TgSend later : {TgSend::Ok, TgSend::Unconfirmed}) {
+    AnswerRig r;
+    r.up = false;
+    r.script = {TgSend::Unconfirmed};
+    TEST_ASSERT_EQUAL((int)TgAnswerPart::Waits, (int)r.answer("a1"));
+    r.script = {later};
+    r.drain();
+    r.up = true;
+    r.drain();
+    TEST_ASSERT_EQUAL(2, (int)r.chat.size());
+    TEST_ASSERT_TRUE(r.q.empty());
+  }
+}
+
 void test_e2par1_a_429_waits_its_retry_after_only_inside_the_bound() {
   PartRig shortWait;
   shortWait.script = {TgTry{TgSend::NotSent, 429, 3}};
@@ -630,6 +732,9 @@ int main(int, char**) {
   RUN_TEST(test_e2rpt2_a_lost_answer_in_an_earlier_try_counts);
   RUN_TEST(test_e2rpt2_findings_wait_for_room_behind_their_first_part);
   RUN_TEST(test_e2rpt2_findings_wait_when_the_memory_runs_out);
+  RUN_TEST(test_fbk1_an_answer_waits_until_telegram_can_be_reached);
+  RUN_TEST(test_fbk1_what_does_not_wait);
+  RUN_TEST(test_fbk1_an_unsure_part_goes_out_twice_at_most);
   RUN_TEST(test_e2par1_a_429_waits_its_retry_after_only_inside_the_bound);
   RUN_TEST(test_e2par1_the_retry_after_is_read_from_its_field);
   RUN_TEST(test_e2par1_a_429_with_no_body_is_known_and_not_tried_blindly);

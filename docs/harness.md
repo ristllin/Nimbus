@@ -981,6 +981,12 @@ wire (`test/support/tx_battery/stub_wire.h`, replaced by the real wire as each l
   never costs a short reply. Progress is recorded as each part goes out and a retry starts after
   `fromPart`. A part the channel refuses ends the reply there. A binding sends each part with
   `telegramPart` (HTML, plain resend), never through `telegramParts` again.
+- **An answer Telegram cannot be reached for** (lane E2-FBK1, `sendTgAnswerPart`, on the device): a part that did not
+  get out after its close tries waits in the reply queue, the later parts and the status line behind it, then the next
+  message's answer; they go out once, in order, when Telegram can be reached, and a sub-agent's results after them. A
+  post whose answer was lost counts, so a part goes out twice at most. Not for a text Telegram refused, nor for a
+  report turn (there the results follow by themselves). The queue holds 16 parts in RAM: with none free the part is
+  lost, as before, and a restart answers no message twice but loses what still waited (the conversation keeps it).
 - **The status-line class**: after the reply, at most one harness-written message, as its own
   message, and only under a name of `kAllStatusLines` (the closed list of PRD section 8 item 9); a
   line under any other name is never sent (`test_delivery_bytes` sweeps the whole table).

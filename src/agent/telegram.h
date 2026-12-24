@@ -313,8 +313,9 @@ nimbus::net::TgLink& tgLink();
 void dropLinkOfOtherTrust();
 // Lane E2-DEV: one part the engine's deliver function already made (plain/deliver.h), sent now on
 // this task as Telegram HTML with the plain resend; never split or sanitized again. Archived like
-// every outbound send. True when Telegram took it. The poll task only (the one TLS slot).
-bool sendPart(const String& chatId, const std::string& part);
+// every outbound send. True when Telegram took it, or (lane E2-FBK1, `mayWait`) when it waits in the reply queue because
+// Telegram cannot be reached (tg_reply_drain.h sendTgAnswerPart). The poll task only (the one TLS slot).
+bool sendPart(const String& chatId, const std::string& part, bool mayWait);
 // Lane E2-RPT2: the same for a part of a sub-agent's results. `left`: Telegram has it, or refused it; false: the caller tries it again,
 // with `unsure`, how many of its posts got no answer so far: the second one counts as out (tg_reply_drain.h).
 bool sendResultPart(const String& chatId, const std::string& part, bool& left, uint8_t& unsure);

@@ -2000,7 +2000,7 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   const auto drain = src::bodyOf(code, "static void drainReplyQueue(bool haveToken) {");
   const auto page = src::bodyOf(code, "static void fetchOnePage(");
   // Lane E2-DEV: engine 2's one-part send (telegram::sendPart), hooked like sendNow.
-  const auto part = src::bodyOf(code, "bool sendPartImpl(const String& chatId, const std::string& part) {");
+  const auto part = src::bodyOf(code, "bool sendPartImpl(const String& chatId, const std::string& part, bool mayWait) {");
   // Lane E2-RPT2: a part of a sub-agent's results, tried again while Telegram is away: archived once it is out.
   const auto result = src::bodyOf(code, "bool sendResultImpl(const String& chatId, const std::string& part, bool& left, uint8_t& unsure) {");
   const auto tried = src::bodyOf(code, "static nimbus::net::TgPartEnd triedPart(");   // both of them send here

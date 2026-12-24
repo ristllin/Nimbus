@@ -213,6 +213,27 @@ bool queueTgParts(size_t parts, Room&& room, Push&& push, Wait&& wait) {
   return true;
 }
 
+// ---- one part of an answer Telegram cannot be reached for (lane E2-FBK1, item 98) --------------------------------------
+// It waits in the reply queue, once and in order, as a sub-agent's results do: a part that did not get out, and every later one while
+// one waits. Not one Telegram refused, and not a report turn's (`mayWait` false: there the results follow). RAM only: a restart
+// answers no message twice, and loses a part that still waited.
+//   waiting() -> bool                    a part of an answer waits in the reply queue
+//   drain()                              what waits goes out first, as far as it does
+//   once(uint8_t& unsure) -> TgPartEnd   this part now, with its close tries (unsure: its posts with no answer)
+//   hold(uint8_t unsure) -> bool         this part into the reply queue (false: no place there)
+enum class TgAnswerPart : uint8_t { Out, Waits, Lost };
+template <class Waiting, class Drain, class Once, class Hold>
+TgAnswerPart sendTgAnswerPart(bool mayWait, Waiting&& waiting, Drain&& drain, Once&& once, Hold&& hold) {
+  if (waiting()) {
+    drain();
+    if (waiting()) return mayWait && hold(0) ? TgAnswerPart::Waits : TgAnswerPart::Lost;
+  }
+  uint8_t unsure = 0;
+  const TgPartEnd end = once(unsure);
+  if (end == TgPartEnd::Sent || end == TgPartEnd::LeftAsSent) return TgAnswerPart::Out;
+  return end != TgPartEnd::Refused && mayWait && hold(unsure) ? TgAnswerPart::Waits : TgAnswerPart::Lost;
+}
+
 // Lane E2-RPT2: the parts of a sub-agent's results that go out as they are. The first goes out at once, and the next ones behind it;
 // from the first that does not, the rest passes the reply queue. False: nothing of them left, and the caller keeps them all: the first
 // part did not get out, or (X6) the queue had no room for those behind it, which would be lost with it told. `unsure`: the first part's
