@@ -1616,7 +1616,7 @@ no reply for words.
   the list (`Notebook::run`). Another text under that key keeps waiting.
 - **The owner hears of a note kept in another person's chat** (lane E2-SML4): one line when a note was kept there
   since the last line and one of that person's still waits (`othersNotesLine`), within 30 s and outside his quiet hours, with none of their words. In that
-  chat the model reads that the person there cannot approve it (`kNotTheOwner`). A restart in between forgets the
+  chat the model reads that it is approved on the owner's Rules page, not there (`kApprovedElsewhere`). A restart in between forgets the
   line, not the note: the Rules page lists it.
 - **Only what the turn may do waits for approval** (lane E2-CCH2). Before a call goes to the shelf the rails ask
   the registry's access rules with the call's arguments (`RailsDeps::registry`); what they refuse is refused with
@@ -1644,7 +1644,7 @@ no reply for words.
 
   Pending never runs the tool: once the access rules allow the call in this turn, the binding's
   `RailsDeps::pending` keeps it for the
-  owner's approval and the model reads `kRailPending` (in another person's chat with `kNotTheOwner` behind it); with no store, or a store that fails,
+  owner's approval and the model reads `kRailPending` (in another person's chat with `kApprovedElsewhere` behind it); with no store, or a store that fails,
   the call is refused (`kRailNoPending`). A refusal reads the access rules' words where they close the
   call to this person or this turn too, else `kRailRefused` (lane E2-SML4). An untainted turn
   is never touched by the rails.

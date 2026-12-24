@@ -44,7 +44,7 @@ inline constexpr size_t kFsBlock = 4096;       // the device's LittleFS block si
 inline constexpr char kCodeNoRoom[] = "no-room";
 
 // Lane E2-SML4: what the model reads beside a call kept for approval in a chat that is not the owner's.
-extern const char kNotTheOwner[];
+extern const char kApprovedElsewhere[];
 
 enum class Kind : uint8_t { Fact = 0, Rule = 1 };
 enum class Shelf : uint8_t { Pinned = 0, More = 1, Pending = 2 };

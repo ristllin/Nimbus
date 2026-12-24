@@ -24,7 +24,7 @@
 #include "nimbus/harness/plain/rails.h"
 #include "nimbus/orch/action_rules.h"
 #include "nimbus/orch/msg_batch.h"
-#include "nimbus/orch/notes.h"   // kNotTheOwner (E2-SML4)
+#include "nimbus/orch/notes.h"   // kApprovedElsewhere (E2-SML4)
 #include "nimbus/harness/jobs.h"   // the one outside-content fence (RB-Q2a)
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/plain/unattended.h"   // held routine notes (RB-U1a)
@@ -572,13 +572,14 @@ void test_a_tainted_turn_cannot_write_notes_skills_or_routines_without_pending()
     TEST_ASSERT_EQUAL_STRING(texts::tool_results::kRailPending, res[i].x.c_str());
   }
 
-  // Lane E2-SML4: in another person's chat the same result says that the person there cannot approve it.
+  // Lane E2-SML4: in another person's chat the same result says that it is approved on the owner's Rules
+  // page, not there: true for a guest and for the owner writing in a group (review S9; it said that he is not the owner).
   Rig guest;
   guest.b.who = orch::principalForRole("2002", orch::Role::User);
   TXB_OK(guest.b.boot());
   turn(guest, true, {kPersistent[0]});
   TEST_ASSERT_EQUAL(1, (int)guest.kept.size());
-  TEST_ASSERT_EQUAL_STRING((std::string(texts::tool_results::kRailPending) + orch::notes::kNotTheOwner).c_str(),
+  TEST_ASSERT_EQUAL_STRING((std::string(texts::tool_results::kRailPending) + orch::notes::kApprovedElsewhere).c_str(),
                            resultsOf(guest.b, guest.b.turnNo)[1].x.c_str());
 
   Rig none(false);   // no approval store: refused, nothing runs

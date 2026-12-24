@@ -2993,3 +2993,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-SML4 (24 Dec 2026, review S6, ordered by the coordinator)
 - prd: section 8.1 (a tainted turn); AGENTS.md rule 9 (facts, no orders)
 - why: in a guest's chat the refusal said that the same order can run "in the owner's next message", also for what the guest may do there (stop a helper, share a file). It says "the person's next message" now. What the access rules close to that person or that turn anyway reads the rules' own words instead of this line, so an owner-only call in a guest's chat does not promise the guest anything. No call runs that was refused before. Test: test_plain_rails test_a_refusal_stays_a_refusal_and_reads_whose_word_helps, test_schedule_binding.
+
+### PC-0733: a note kept in another chat says where it is approved, not who is there
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 13786 -> 13782
+- sha8: 1ab51ff5 -> 2e7b7027
+- lane: E2-SML4 (24 Dec 2026, review S9, ordered by the coordinator)
+- prd: section 8.1 (a call kept for approval); AGENTS.md rule 9 (facts, no orders)
+- why: the words of PC-0730 ("the person in this chat is not the owner and cannot approve it") are not true in a group where the owner himself writes: a group is a chat of the user role, whoever writes in it. The result ends with "; it is approved on the owner's Rules page, not in this chat" now (60 B in place of 64 B), which holds for a guest, a member and a group; the owner's own /prefs lists only his own notes. Tests: test_plain_rails test_a_tainted_turn_cannot_write_notes_skills_or_routines_without_pending, test_plain_chat_commands, nimbusd test_engine2_z2.

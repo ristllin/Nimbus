@@ -442,7 +442,7 @@ static void test_the_rules_page_lists_members_notes_and_never_says_approved_befo
 
 // Lane E2-SML4 (list item 76): a note kept for approval in another person's chat. The owner gets one line about it, once, after his
 // quiet hours, with none of the guest's words, and none when it no longer waits; his own are not told so (his chat showed it). What
-// the model reads in the guest's chat says that the person there cannot approve it. Red before: he heard nothing, and the model
+// the model reads in the guest's chat says that it is not approved there. Red before: he heard nothing, and the model
 // told the guest that he approves it.
 static void test_the_owner_hears_once_of_a_note_kept_for_another_person() {
   PerPersonNotes io;
@@ -470,7 +470,7 @@ static void test_the_owner_hears_once_of_a_note_kept_for_another_person() {
       a["op"] = "set", a["key"] = "tea", a["value"] = "green";
       const nimbus::orch::ToolResult r = nb.call(a.as<ArduinoJson::JsonObjectConst>(), guest ? ann : owner, why);
       TEST_ASSERT_TRUE(r.success);
-      TEST_ASSERT_EQUAL(guest, r.output.find(nimbus::orch::notes::kNotTheOwner) != std::string::npos);
+      TEST_ASSERT_EQUAL(guest, r.output.find(nimbus::orch::notes::kApprovedElsewhere) != std::string::npos);
     }
 }
 

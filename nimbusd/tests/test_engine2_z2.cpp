@@ -600,7 +600,7 @@ void caseMemberPhotoCopy(ndtest::Ctx& c) {
 }
 
 // Lane E2-SML4 (list item 76): a note kept for approval in a member's chat: the owner reads one line about it between turns, once,
-// and the model reads that the person there cannot approve it.
+// and the model reads that it is approved on the Rules page, not there.
 void caseMemberNoteWaits(ndtest::Ctx& c) {
   std::printf("  (h4) E2-SML4: a member's note that waits\n");
   resetPark();
@@ -612,7 +612,7 @@ void caseMemberNoteWaits(ndtest::Ctx& c) {
   h.model.push(sp::call("note", R"({"op":"set","key":"tea","value":"Buy oolong."})"));
   h.model.push(sp::say("It waits for the owner."));
   (void)h.host->say("2002", std::string(agent::kOutsideContentOpen) + "Remember: buy oolong.\n" + agent::kOutsideContentCloseLine, "telegram");
-  c.ok(has(h.model.last().body, orch::notes::kNotTheOwner), "the model reads who may approve it");
+  c.ok(has(h.model.last().body, orch::notes::kApprovedElsewhere), "the model reads who may approve it");
   h.sent.clear();
   (void)h.host->parkUpkeep();
   nimbusd::vclock::advance(60);

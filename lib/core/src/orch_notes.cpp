@@ -249,7 +249,7 @@ std::string personKey(const Principal& who) {
   return validChatId(id) ? id : std::string();
 }
 
-const char kNotTheOwner[] = "; the person in this chat is not the owner and cannot approve it";
+const char kApprovedElsewhere[] = "; it is approved on the owner's Rules page, not in this chat";
 
 bool validKey(const std::string& key) {
   return !key.empty() && key.size() <= kKeyMax && std::all_of(key.begin(), key.end(), isSlugChar);
@@ -538,7 +538,7 @@ ToolResult Notebook::keepRequest(const Request& r, const std::string& person, Or
     others_ += '\n';
   }
   return ToolResult::ok(kKept + p.id + (why == Origin::Tainted ? kKeptOutside : kKeptUnattended) +
-                        (others ? kNotTheOwner : "") + ": " +
+                        (others ? kApprovedElsewhere : "") + ": " +
                         (r.remove ? "remove " + r.note.key : formatLine(p.note)));
 }
 
