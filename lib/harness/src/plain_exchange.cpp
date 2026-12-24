@@ -520,16 +520,20 @@ class Exchange {
     refusalAnswer_ = true;
   }
 
+  // What the answer cost. One that was read to its end and is refused names it too (E2-BIG1, review B7).
+  void count(bool whole, size_t bytes, nimbus::orch::TokenUsage& u) {
+    if (whole && u.empty() && !u.maxRequestIn) noUsage(u, bytes);   // E2-UNA1
+    billed_ = !u.empty();
+    if (!billed_ && !whole) return;
+    noteAnswered(u);
+    lostWroteNothing(u.cacheWriteTokens);
+    usage_ += u;
+  }
+
   void read(const HttpResponse& resp) {
     ParsedStep step;
     const Status ps = req_.wire->parse(resp, step);
-    if (ps.ok() && step.usage.empty() && !step.usage.maxRequestIn) noUsage(step.usage, resp.body.size());   // E2-UNA1
-    billed_ = !step.usage.empty();   // one that was read to its end and refused names its cost too (E2-BIG1)
-    if (billed_ || ps.ok()) {
-      noteAnswered(step.usage);
-      lostWroteNothing(step.usage.cacheWriteTokens);
-      usage_ += step.usage;
-    }
+    count(ps.ok(), resp.body.size(), step.usage);
     if (!ps.ok()) {
       parseNoMemory_ = ps.where == kParseNoMemory;   // E2-M1 round 3: the parse's own memory, by pointer
       verdict_.err = resp.tooLong && !parseNoMemory_ ? ExchangeErr::TooLong : ExchangeErr::Malformed;

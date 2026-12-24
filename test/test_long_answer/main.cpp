@@ -319,7 +319,10 @@ static void test_the_models_own_long_strings_do_not_lose_the_answer() {
     TEST_ASSERT_EQUAL_UINT32(2041, step.usage.promptTokens);
   }
   TEST_ASSERT_TRUE_MESSAGE(cuts >= 1, "no string of the model's own was cut: the rows show nothing");
-  // Before every connector call Claude's thinking is sent back: whole it is kept, without its end neither it nor what follows.
+}
+
+// Before every connector call Claude's thinking is sent back: whole it is kept, without its end neither it nor what follows.
+static void test_thinking_without_its_end_is_not_sent_back() {
   for (const size_t own : {(size_t)3000, (size_t)30000}) {
     const std::string sent = answer(true, {}, R"(,{"type":"thinking","thinking":"t","signature":")" + std::string(own, 'o') +
                                                   R"("},{"type":"tool_use","id":"t1","name":"note","input":{}},{"type":"thinking","thinking":"u","signature":"s"})" +
@@ -435,6 +438,7 @@ int main(int, char**) {
   RUN_TEST(test_any_answer_in_any_pieces);
   RUN_TEST(test_only_a_connectors_result_may_lose_its_end);
   RUN_TEST(test_the_models_own_long_strings_do_not_lose_the_answer);
+  RUN_TEST(test_thinking_without_its_end_is_not_sent_back);
   RUN_TEST(test_a_picture_in_a_result_costs_no_words);
   RUN_TEST(test_the_line_stands_behind_the_text_that_lost_its_end);
   RUN_TEST(test_an_answer_of_many_short_texts_has_no_room);
