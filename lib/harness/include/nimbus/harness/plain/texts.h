@@ -508,7 +508,7 @@ inline constexpr char kRanElsewhere[] = "a connector at another provider answere
 inline constexpr char kRanNoTool[] =
     "not run: this name marks a connector's past call; the connector's own tool can be called if this request has it";
 // One the provider had not started (RanCall::notRun; PC-0721).
-inline constexpr char kRanNotRun[] = "not run: the answer ended first; call it again if you still need it";
+inline constexpr char kRanNotRun[] = "not run: the answer ended first; it can be called again";
 // A stored call with no stored result and no stored intent, answered at the boot after a cut
 // (lane RB-X1, plain_resume.cpp): no effect runs before its intent is stored, so it changed
 // nothing (a call whose intent is stored gets kOutcomeUnknown instead).
