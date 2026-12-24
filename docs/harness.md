@@ -674,6 +674,9 @@ the same request, and none of them drops anything without a line that names it.
   remembered of a model that refused photos: a refusal is the photo's and the turn's, as below. A main head that takes
   none reads each photo's line; when a backup that does takes its turn (the main one held at the start, or failed in the
   middle), the backup gets the photos in view as images (`Turn::unseen`), the earlier ones within the inline budget.
+  A new photo that the model does not take as an image, past its row's photos a request or in a format the row does not
+  name, comes with its description. The hosted daemon installs no lookup of the stored lists: there the compiled table and
+  the name rule answer alone, so a model that only its provider's list says sees photos gets the descriptions.
 - **Photos and a backup** (lane E2-FBK1): when a message brings photos, the backups that see them are asked before those
   that do not, each group in the owner's order (`FailoverAsk::photos`, at the start past a held head and inside a turn).
   Photos of an earlier message change nothing in it. When the answer came from a backup whose request did not carry
@@ -695,6 +698,11 @@ the same request, and none of them drops anything without a line that names it.
   named. The owner's message to a held service with no backup open gets its line every time, with the same sentences; any other chat gets
   its neutral line at most once per ten minutes (a refusal) or once a pause (a limit), as before. The status card of a
   held provider says "No other provider can answer right now." where none can (`DegradedFacts::otherAnswers`).
+- **The switch for Mistral connector answers** (lane E2-FBK1): what the page posted holds at once, for the page's list and
+  for the assistant's calls, those of a running turn too (`shareAsWished`, `applyFlags`; hosted `connectorSnapshot`), and it
+  is asked once more when a call's answer arrives. The hosted daemon differs in the page's Check of one account: it waits
+  behind a running turn, and until it runs the list does not say "checking", so the page stops reading and shows the result
+  after the next reload. Refresh says it there too.
 - **Photo refusals** (lane E2-PHO1, by status and behavior, never the message's words): a 400 or 422 on a request
   that carried photos sends the round once more with every photo it carried as its line, for this turn only and once
   a turn (the resend is a request like any, inside the turn's spend cap). Answered by the same head: the photos new

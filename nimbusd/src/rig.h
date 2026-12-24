@@ -1149,6 +1149,7 @@ class NimbusdRig {
     const std::string key = cfg_.providerKey("mistral");
     if (key.empty() || connReg_.keyTag != nimbus::orch::mistralKeyTag(key)) return false;
     out = connReg_;
+    out.shareOtherHeads = connectorShare(agent::plain::kConnectorProvider);   // lane E2-FBK1: as the page says it, in a running turn too
     return true;
   }
   void connectorUpdate(const std::function<void(nimbus::orch::ConnectorRegistry&)>& fn) {

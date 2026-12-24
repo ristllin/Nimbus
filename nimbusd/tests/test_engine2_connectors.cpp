@@ -3,7 +3,8 @@
 //   (a) with the owner's switch on, the head lists a connector's tools, calls one read-only tool for an account and
 //       reads the bounded, fenced answer in the same turn; the line names the connector and its account labels;
 //   (b) with the switch off, the same call from that head (another provider than Mistral) is refused with the line
-//       and no call reaches the provider; a member's turn has neither the line nor the tools.
+//       and no call reaches the provider; a member's turn has neither the line nor the tools;
+//   (f) with the instance's own registry (rig.h): a switch used while a turn runs holds for the calls of that turn.
 #include <map>
 #include <mutex>
 #include <string>
@@ -13,6 +14,7 @@
 #include "engine2_host.h"
 #include "hosted_connectors.h"
 #include "nimbus/harness/plain/texts.h"
+#include "rig.h"
 #include "test_util.h"
 
 namespace sp = harness_test::scripted;
@@ -92,6 +94,7 @@ struct Host {
   std::string told;                               // the device's own lines
   bool paused = false;                            // the instance's monthly ceiling is reached
   std::unique_ptr<nimbusd::Engine2Host> host;
+  nimbusd::NimbusdRig* rig = nullptr;             // lane E2-FBK1: its registry and switch, as main.cpp binds them
   explicit Host(const std::string& d) : dir(d), files(d + "/mem/files") {}
   std::string start() {
     nimbusd::Engine2Options o;
@@ -116,6 +119,7 @@ struct Host {
       return agent::plain::connectorFacts(&reg, agent::plain::FoundState::Finished, {});
     };
     o.connectorShare = [this](const std::string& p) {
+      if (rig) return rig->connectorShare(p);
       std::lock_guard<std::mutex> lk(regMu);
       return p == "mistral" && reg.shareOtherHeads;
     };
@@ -124,6 +128,7 @@ struct Host {
       p.http = &mistral;
       p.key = [] { return std::string("fake-mistral-key"); };
       p.snapshot = [this](nimbus::orch::ConnectorRegistry& out) {
+        if (rig) return rig->connectorSnapshot(out);
         std::lock_guard<std::mutex> lk(regMu);
         out = reg;
         return true;
@@ -278,6 +283,45 @@ void caseTheLineWaitsForThePause(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-FBK1: the store of the switch waits behind the turn (the engine thread runs both). The page says at once how it was
+// put, so the calls of the running turn go by that too, both ways.
+void caseTheSwitchHoldsInTheRunningTurn(ndtest::Ctx& c) {
+  std::printf("  (f) the switch used while a turn runs: its next call goes by it\n");
+  for (const bool on : {false, true}) {
+    const std::string dir = ndtest::scratchDir(on ? "e2fbk1on" : "e2fbk1off");
+    setenv("MISTRAL_API_KEY", "mk_TEST_KEY_FBK1", 1);
+    nimbusd::Config cfg;
+    nimbusd::NimbusdRig::Options ro;
+    ro.dataDir = dir + "/rig";
+    ro.embeddings = false;
+    ro.engine = 2;
+    FakeConnectors none;
+    nimbusd::NimbusdRig rig(cfg, ro, &none);
+    rig.connectorUpdate([on](nimbus::orch::ConnectorRegistry& r) {
+      r = registry();
+      r.keyTag = nimbus::orch::mistralKeyTag("mk_TEST_KEY_FBK1");
+      r.shareOtherHeads = !on;
+      nimbus::orch::setToolMarks(r, "calx", {{"list_cals", true, true}}, 1, 1);
+    });
+    Host h(dir);
+    h.rig = &rig;
+    size_t asked = 0;
+    h.model.respondWith([&](const sp::Recorded&, size_t) {
+      if (asked++) return sp::say("Done.");
+      rig.wishConnectorShare(on);   // the page's POST; its store waits for the turn's end
+      return sp::call("connector_call", R"({"connector":"calx","tool":"list_cals","account":"calx_home"})");
+    });
+    c.eq(h.start(), "", "the host starts");
+    (void)h.host->say("owner", "How many calendars do I have?", "web");
+    const std::string& body = h.model.last().body;
+    c.eqi((long)h.mistral.calls(), on, on ? "turned on: the call is made" : "turned off: no call reaches the provider");
+    c.ok(has(body, "CAL-MARKER") == on, "...and the head reads its answer only then");
+    c.ok(has(body, tr::kConnConsent) != on, "...else that the switch was off");
+    unsetenv("MISTRAL_API_KEY");
+    ndtest::rmTree(dir);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -288,6 +332,7 @@ int main() {
   caseLimitHeadersAndBound(c);
   caseADeadConnector(c);
   caseTheLineWaitsForThePause(c);
+  caseTheSwitchHoldsInTheRunningTurn(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

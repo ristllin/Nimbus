@@ -91,6 +91,7 @@ struct Fake {
   plain::ConnectorOpen openAs = plain::ConnectorOpen::Sent;
   bool stallForever = false;   // after the head: nothing more, never closed
   std::vector<std::string> asked;   // method path body
+  bool offMeanwhile = false;        // lane E2-FBK1: the owner turns the switch off while the answer is on its way
   // The fake watchdog: the longest time between two paces (and from the open's start to the first).
   uint32_t lastPace = 0, longestGap = 0, paces = 0;
   std::vector<std::string> logs;
@@ -117,6 +118,7 @@ struct Fake {
       lastPace = now;
       now += openMs;
       asked.push_back(m + " " + p + " " + b);
+      if (offMeanwhile) reg.shareOtherHeads = false;
       at = 0;
       return openAs;
     };
@@ -548,6 +550,22 @@ static void test_call_refusals_in_order() {
       TEST_ASSERT_FALSE_MESSAGE(y.isError, y.text.c_str());
       TEST_ASSERT_EQUAL(1, (int)f.asked.size());
     }
+  }
+  {  // (d) lane E2-FBK1: turned off while the answer is on its way: that answer is not shown to another provider's head
+    for (const char* head : {"anthropic", "mistral"})
+      for (const int status : {200, 400}) {
+        Fake f;
+        giveMarks(f.reg);
+        f.reg.shareOtherHeads = f.offMeanwhile = true;
+        f.answer = http(status, status == 200 ? callBody({"PRIVATE"}) : R"({"detail":"PRIVATE"})");
+        const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})", TurnOf(head));
+        const bool own = head[0] == 'm';   // the connector's own provider needs no switch
+        TEST_ASSERT_EQUAL(1, (int)f.asked.size());
+        TEST_ASSERT_EQUAL_MESSAGE(own, has(o.text, "PRIVATE"), o.text.substr(0, 200).c_str());
+        TEST_ASSERT_EQUAL(own, o.outside);
+        TEST_ASSERT_EQUAL_STRING(own ? "mistral" : "", o.connector.c_str());
+        if (!own) TEST_ASSERT_EQUAL_STRING((notRun(tr::kConnConsent) + tr::kConnNotMade).c_str(), o.text.c_str());
+      }
   }
   {  // (e) the spend ceiling, then the provider's monthly limit
     Fake f;

@@ -88,24 +88,23 @@ test('the switch on, and a Mistral head needs none', async ({ page }, testInfo) 
   await expect(page.locator('#connshare')).toContainText('runs on Mistral now. Mistral connectors need no switch while it does.');
 });
 
-// Lane E2-FBK1: the device only notes the wish and stores it after its checks. A list read meanwhile still says the old
-// value: the switch and its line stay where the person put them, and the line follows at once.
-test('the switch stays where it was put while the device stores it', async ({ page }) => {
+// Lane E2-FBK1: until the device has the click, a list read meanwhile still says the old value: the switch and its line stay
+// where the person put them, and the line follows at once. From its answer on, the device's lists say the new one.
+test('the switch stays where it was put until the device has it', async ({ page }) => {
   let stored = false, reads = 0;
   const body = () => ({ ...payload(stored), wsChecking: true });
   await setup(page, body());
   await page.route('**/api/connectors', (r) => { reads++; r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body()) }); });
   await page.route('**/api/connectors/share', (r) => {
     const on = r.request().postData() === 'on=1';
-    setTimeout(() => { stored = on; }, 6000);
-    r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+    setTimeout(() => { stored = on; r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); }, 6000);
   });
   const box = page.locator('#connShareBox'), says = page.locator('#connshare');
   const ON = 'Answers from Mistral connectors go to it.', OFF = 'It cannot read through Mistral connectors while this is off.';
   for (const on of [true, false]) {
     const before = reads;
     await box.click();
-    for (let i = 0; i < 16; i++) {   // 8 s: the read after 1.5 s, the ones every 4 s, and the store at 6 s
+    for (let i = 0; i < 16; i++) {   // 8 s: the reads every 4 s, the answer at 6 s and the read 1.5 s after it
       expect(await box.isChecked()).toBe(on);
       await expect(says).toContainText(on ? ON : OFF, { timeout: 200 });
       await page.waitForTimeout(500);
@@ -122,6 +121,60 @@ test('a request that failed puts the switch back and says so', async ({ page }) 
   await expect(page.locator('#toast')).toContainText("Couldn't save");
   await expect(page.locator('#connShareBox')).not.toBeChecked();
   await expect(page.locator('#connshare')).toContainText('It cannot read through Mistral connectors while this is off.');
+});
+
+// What the page shows after a click that went wrong is what the device says, read again, never the click before it.
+const share = (page, answer) => page.route('**/api/connectors/share', answer);
+const lists = (page, on) => page.route('**/api/connectors', (r) => on() === null ? r.abort()
+  : r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload(on())) }));
+
+test('a click whose answer was lost shows what the device has', async ({ page }) => {
+  let stored = false;
+  await setup(page, payload(false));
+  await lists(page, () => stored);
+  await share(page, (r) => { stored = true; r.abort(); });
+  await page.locator('#connShareBox').click();
+  await expect(page.locator('#toast')).toContainText("Couldn't save");
+  await expect(page.locator('#connShareBox')).toBeChecked();
+  await expect(page.locator('#connshare')).toContainText('Answers from Mistral connectors go to it.');
+});
+
+test('two clicks with no connection leave the switch as the device last said it', async ({ page }) => {
+  let gone = false;
+  await setup(page, payload(true));
+  await lists(page, () => (gone ? null : true));
+  let failed = 0;
+  await share(page, (r) => { setTimeout(() => { failed++; r.abort(); }, 800); });
+  gone = true;
+  await page.locator('#connShareBox').click();   // off, and on again before the first one failed
+  await page.locator('#connShareBox').click();
+  await expect.poll(() => failed).toBe(2);
+  await page.waitForTimeout(500);
+  await expect(page.locator('#connShareBox')).toBeChecked();
+  await expect(page.locator('#connshare')).toContainText('Answers from Mistral connectors go to it.');
+});
+
+test('a click that is never answered ends after 25 s', async ({ page }) => {
+  await page.clock.install();
+  await setup(page, payload(true));
+  await share(page, () => {});
+  await page.locator('#connShareBox').click();
+  await page.clock.runFor(24_000);
+  await expect(page.locator('#connShareBox')).not.toBeChecked();
+  await page.clock.runFor(2_000);
+  await expect(page.locator('#toast')).not.toBeEmpty();
+  await expect(page.locator('#connShareBox')).toBeChecked();
+});
+
+test('a change made on another page shows with the next read', async ({ page }) => {
+  let stored = true;
+  await setup(page, payload(true));
+  await lists(page, () => stored);
+  await share(page, (r) => { stored = true; r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }); });   // the other page's, right behind it
+  await page.locator('#connShareBox').click();
+  await expect(page.locator('#connShareBox')).not.toBeChecked();
+  await expect(page.locator('#connShareBox')).toBeChecked({ timeout: 4000 });
+  await expect(page.locator('#connshare')).toContainText('Answers from Mistral connectors go to it.');
 });
 
 test('accounts: answers, a tool error with what to do, Check, tools, and a connector with no check', async ({ page }, testInfo) => {

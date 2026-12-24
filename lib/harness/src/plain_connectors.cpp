@@ -980,9 +980,8 @@ void ConnectorTools::callTool(const ToolCall& call, const TurnCtx& turn, ToolOut
   const orch::DiscoveredAccount* acct = pickAccount(*c, account);   // (b) the account: named, or the only one
   if (!acct) return refuse(out, tr::kConnPick + accountsLine(*c).substr(std::strlen(tr::kConnAccounts)));
   std::string argJson;   // (d) the head this turn really uses (a fall-back changes it), not the stored pin
-  const bool share = reg.shareOtherHeads;
-  const bool mayGo = connectorAnswerShown(kConnectorProvider, turn, [share](const std::string&) { return share; });
-  const std::string why = admitted(*c, tool, mayGo, args["arguments"], argJson);
+  const auto mayGo = [&] { return connectorAnswerShown(kConnectorProvider, turn, [&reg](const std::string&) { return reg.shareOtherHeads; }); };
+  const std::string why = admitted(*c, tool, mayGo(), args["arguments"], argJson);
   if (!why.empty()) return refuse(out, why);
   const std::string conn = c->name, cred = acct->cred, toolName = c->mark(tool)->name;   // the path: registry entries
   CallReader rd;
@@ -1001,6 +1000,8 @@ void ConnectorTools::callTool(const ToolCall& call, const TurnCtx& turn, ToolOut
   last_.rateHeaders = s.rate;
   last_.peakHeld = std::max(rd.peak, errBody.size());
   log(s, "connector_call " + safeName(conn) + "/" + safeName(toolName) + ", " + std::to_string(rd.items) + " items");
+  (void)d_.snapshot(reg);   // lane E2-FBK1: he may have turned the switch off while the answer was on its way
+  if (!mayGo()) return refuse(out, std::string(tr::kConnConsent) + tr::kConnNotMade);
   if (!(whole(s.status, s.whole, js) && rd.sawContent)) {
     failed(s, errBody, conn, cred, out);
     last_.text = out.text;

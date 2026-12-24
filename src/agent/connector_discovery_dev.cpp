@@ -289,7 +289,7 @@ std::string json() {
 }
 
 bool snapshot(nimbus::orch::ConnectorRegistry& out) {
-  (void)applyFlags();   // loads the file once; a raised key change empties it first
+  if (applyFlags()) s_wantPass = true;   // loads the file once; a raised key change empties it first. The pump asks the pass (E2-FBK1)
   if (!store::hasMistralKey()) return false;
   const std::string tag = keyTag();
   RegLock rl;
@@ -308,7 +308,7 @@ void update(const std::function<void(nimbus::orch::ConnectorRegistry&)>& fn) {
 }
 
 agent::plain::ConnectorFacts facts(std::vector<agent::plain::HandCard> cards) {
-  (void)applyFlags();
+  if (applyFlags()) s_wantPass = true;   // as in snapshot
   const std::string tag = store::hasMistralKey() ? keyTag() : std::string();
   nimbus::orch::ConnectorRegistry cur;
   {
