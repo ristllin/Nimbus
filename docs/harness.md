@@ -1606,6 +1606,9 @@ no reply for words.
   report's alone (the next point): one line for the turn, "Waiting for approval: change a note." with where the owner sees it, in
   another person's chat "Waiting for the owner's approval: ..." (`railKeptLine`). A kept
   `skill_save` has its own message to the owner and gets no second one.
+- **A note that is saved waits no longer** (lane E2-SML4): when a `note` call runs, by his yes in the chat, in
+  `/prefs` or on the Rules page, every kept call of the same person with the same operation, key and words leaves
+  the list (`Notebook::run`). Another text under that key keeps waiting.
 - **Only what the turn may do waits for approval** (lane E2-CCH2). Before a call goes to the shelf the rails ask
   the registry's access rules with the call's arguments (`RailsDeps::registry`); what they refuse is refused with
   their words. So on the device a note, a skill or a routine's entry is refused in a report turn, a wake-up or a

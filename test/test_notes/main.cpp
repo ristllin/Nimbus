@@ -291,6 +291,50 @@ static void test_keep_is_the_rails_pending_store() {
 // Review fixes (lane RB-N1 four-lens review): an id is never given twice, a kept call that left
 // kind out keeps the old kind when approved, a refused approval waits again, and an approval is
 // dropped before it runs (a cut loses it, never runs it twice).
+// Lane E2-SML4 (list item 88): he said yes in the chat and the note was saved, or he saved or removed it himself: the same call no
+// longer waits for his approval. Another text under its key, another key and the other operation still wait, and so does all of it
+// in another person's list. A call that was refused or kept takes nothing off.
+static void test_a_saved_note_no_longer_waits() {
+  struct Case {
+    const char* what;
+    std::string then;
+    Origin origin;
+    std::vector<std::string> left;
+  };
+  const std::string remove = R"({"op":"remove","key":"tea"})";
+  const std::vector<std::string> all = {"p1", "p2", "p3", "p4", "p5"};
+  const Case cases[] = {{"the same words", setJson("tea", "green, no sugar", 0), Origin::Attended, {"p2", "p3", "p4"}},
+                        {"other words", setJson("tea", "black"), Origin::Attended, all},
+                        {"the remove", remove, Origin::Attended, {"p1", "p2", "p3", "p5"}},
+                        {"kept as well", setJson("tea", "green, no sugar"), Origin::Unattended, {"p1", "p2", "p3", "p4", "p5", "p6"}},
+                        {"no room", setJson("tea", "green, no sugar"), Origin::Attended, all}};
+  for (const Case& c : cases) {
+    MemIo io;
+    Notebook nb(io);
+    TEST_ASSERT_TRUE(callJson(nb, setJson("tea", "old"), owner()).success);
+    for (const std::string& kept : {setJson("tea", "green, no sugar"), setJson("tea", "green"), setJson("milk", "green, no sugar"), remove,
+                                    std::string(R"({"op":"set","key":"tea","value":"green, no sugar","kind":"rule","pin":true})")}) {
+      TEST_ASSERT_TRUE(callJson(nb, kept, owner(), Origin::Tainted).success);
+      TEST_ASSERT_TRUE(callJson(nb, kept, member("444"), Origin::Tainted).success);
+    }
+    const bool full = std::string(c.what) == "no room";
+    Caps none = kOwnerCaps;
+    none.pinned = none.more = 1;
+    if (full) io.capsFor["owner"] = none;
+    TEST_ASSERT_EQUAL_MESSAGE(!full, callJson(nb, c.then, owner(), c.origin).success, c.what);
+    std::vector<PendingNote> now;
+    TEST_ASSERT_TRUE(nb.pending(owner(), now));
+    std::vector<std::string> ids;
+    for (const PendingNote& p : now) ids.push_back(p.id);
+    TEST_ASSERT_TRUE_MESSAGE(ids == c.left, c.what);
+    TEST_ASSERT_TRUE(nb.pending(member("444"), now));
+    TEST_ASSERT_EQUAL_MESSAGE(5, (int)now.size(), c.what);
+    TEST_ASSERT_TRUE(callJson(nb, setJson("next", "n"), owner(), Origin::Tainted).success);   // an id is never given twice
+    TEST_ASSERT_TRUE(nb.pending(owner(), now));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.origin == Origin::Attended ? "p6" : "p7", now.back().id.c_str(), c.what);
+  }
+}
+
 static void test_pending_ids_are_never_reused() {
   MemIo io;
   Notebook nb(io);
@@ -597,6 +641,7 @@ int main(int, char**) {
   RUN_TEST(test_owner_files_take_at_most_80KB_of_flash_with_the_atomic_copy);
   RUN_TEST(test_pinned_block_fits_the_request_ceiling);
   RUN_TEST(test_registered_handler_reads_the_origin);
+  RUN_TEST(test_a_saved_note_no_longer_waits);
   RUN_TEST(test_pending_ids_are_never_reused);
   RUN_TEST(test_approved_call_that_left_kind_out_keeps_the_old_kind);
   RUN_TEST(test_refused_approval_waits_again_and_a_cut_never_runs_twice);

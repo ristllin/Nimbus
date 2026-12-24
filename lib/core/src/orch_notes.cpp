@@ -430,10 +430,16 @@ ToolResult Notebook::runRemove(const Request& r, const std::string& person, Shel
                         used(bytesOf(p ? s.pinned : s.more), p ? s.caps.pinned : s.caps.more) + ")");
 }
 
+namespace {
+void dropWaiting(NotesIo& io, const std::string& person, bool remove, const Note& done);
+}  // namespace
+
 ToolResult Notebook::run(const Request& r, const std::string& person) {
   Shelves s;
   if (!load(person, s)) return ToolResult::fail(kUnreadable);
-  return r.remove ? runRemove(r, person, s) : runSet(r, person, s);
+  const ToolResult ran = r.remove ? runRemove(r, person, s) : runSet(r, person, s);
+  if (ran.success) dropWaiting(io_, person, r.remove, r.note);
+  return ran;
 }
 
 // ---- pending: one line per kept call ---------------------------------------------------------
@@ -614,6 +620,20 @@ bool withoutEntry(const std::string& file, const std::string& id, PendingNote& f
     rest += l.raw + "\n";
   }
   return hit;
+}
+
+// Lane E2-SML4: what just ran no longer waits for the owner's approval: every kept call that would do the same (the operation, the
+// key, the words). A cut or a refused write before this leaves it waiting, as it was.
+void dropWaiting(NotesIo& io, const std::string& person, bool remove, const Note& done) {
+  std::string file, rest;
+  if (!io.read(person, Shelf::Pending, file)) return;
+  for (const Line& l : splitLines(file)) {
+    PendingNote p;
+    if (parsePending(l.raw, p) && p.remove == remove && p.note.key == done.key && p.note.value == done.value) continue;
+    rest += l.raw;
+    rest += '\n';
+  }
+  if (rest.size() < file.size()) (void)io.write(person, Shelf::Pending, rest);
 }
 
 }  // namespace
