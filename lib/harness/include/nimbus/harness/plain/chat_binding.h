@@ -1157,17 +1157,17 @@ class ChatBinding {
     }
   };
   // The first line of an agent note names its job ("[agent report] <name> id=<tag>[ failed][ saved whole as <file>]...",
-  // agentReportNote): the device wrote it. A helper's own words stand behind it, inside the fence, and the names it gave its
-  // files behind the tag.
+  // agentReportNote): the device wrote it, and the first " id=" is its own, for a name holds no '=' and no line's end (review R9). A
+  // helper's words stand behind it, inside the fence, and the names it gave its files behind the tag.
   static bool noteOf(const nimbus::orch::tx::Item& it, const std::string& tag) {
     namespace dn = texts::stubs;
     if (it.kind != nimbus::orch::tx::ItemKind::DeviceNote || it.note != nimbus::orch::tx::NoteClass::Agent) return false;
-    std::string head = it.x.substr(0, it.x.find('\n'));
-    head.resize(std::min(head.size(), head.find(dn::kAgentSaved)));
-    const size_t id = head.rfind(dn::kAgentId);
     const std::string want = dn::kAgentId + tag;
-    return id != std::string::npos && (head.compare(id, std::string::npos, want) == 0 ||
-                                       head.compare(id, std::string::npos, want + dn::kAgentFailed) == 0);
+    size_t at = it.x.find(dn::kAgentId);
+    if (at == std::string::npos || it.x.compare(at, want.size(), want) != 0) return false;
+    at += want.size();
+    return it.x[at] == '\n' || it.x.compare(at, sizeof dn::kAgentFailed - 1, dn::kAgentFailed) == 0 ||
+           it.x.compare(at, sizeof dn::kAgentSaved - 1, dn::kAgentSaved) == 0;
   }
   static bool namedAgain(const nimbus::orch::tx::Item& it, const std::string& tag) {
     if (it.kind != nimbus::orch::tx::ItemKind::DeviceNote || it.x.rfind(texts::device_notes::kReportAgain, 0) != 0) return false;

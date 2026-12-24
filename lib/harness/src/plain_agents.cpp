@@ -217,7 +217,11 @@ Status registerAgentTools(orch::ToolRegistry& reg, const AgentsDeps& d) {
 }
 
 std::string agentReportNote(const JobEngine::FreshResult& f) {
-  std::string head = std::string(dn::kAgentReport) + (f.model.empty() ? f.tag : f.model) + dn::kAgentId + f.tag;
+  // The name is the assistant's: it can neither end the line nor pose as the id behind it (ChatBinding::noteOf reads that; review R9).
+  std::string name = f.model.empty() ? f.tag : f.model;
+  for (char& c : name)
+    if ((unsigned char)c < 0x20 || c == 0x7f || c == '=') c = ' ';
+  std::string head = dn::kAgentReport + name + dn::kAgentId + f.tag;
   if (f.failed) head += dn::kAgentFailed;
   for (const std::string& p : f.saved) head += std::string(dn::kAgentSaved) + p;
   return head + "\n" + fenceOutsideContent(f.text + f.hint + f.provenance);
@@ -229,7 +233,7 @@ size_t noteShown(const orch::tx::Item& note, uint64_t closedThrough) {
   // A close of the fence with a line behind it: a note an older version joined from several reports, each with its own first line.
   if (note.x.find(kOutsideContentCloseLine) != std::string::npos) return whole;
   const size_t head = note.x.find('\n');
-  return head != std::string::npos && note.x.find(dn::kAgentSaved) < head ? head : whole;
+  return head != std::string::npos && note.x.find(dn::kAgentSaved, note.x.find(dn::kAgentId)) < head ? head : whole;   // behind the id
 }
 
 namespace {

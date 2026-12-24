@@ -1688,11 +1688,11 @@ static void test_a_blank_report_turn_cut_before_the_mark_sends_the_findings() {
 }
 
 // "It is 42." went out for the first helper, and the power went before the mark.
-static void toldAndCut(Kept& kept) {
+static void toldAndCut(Kept& kept, const std::string& name = "sum") {
   answersOf(kept, 0, 0);
   Device dev(kept);
   TEST_ASSERT_TRUE(dev.boot().ok());
-  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":")" + name + R"(","task":"add it up"})").success);
   dev.model.push(sp::say("It is 42."));
   dev.cutAfterReport = true;
   bool cut = false;
@@ -1745,6 +1745,34 @@ static void test_a_told_result_is_known_when_the_card_answers_late() {
   TEST_ASSERT_FALSE(after.binding->unloaded());
   TEST_ASSERT_EQUAL(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()));
   TEST_ASSERT_EQUAL(1, after.reportsRun);
+}
+
+// Lane E2-RPT2 (review R9): the assistant names its helpers, and the name stands in the first line of the report's note, where the
+// device reads whose it is. A name cannot end that line, pose as another helper's or hide its own: red before, the first name let
+// the second helper's result count as told, with no restart at all, and the others were told twice.
+static void test_a_helpers_name_does_not_break_its_notes_first_line() {
+  for (const char* name : {"a id=job0001\\nb", "a\\nb", "a saved whole as b", "a id=job0001", "a\\u0001\\u007fb"}) {
+    Kept kept;
+    toldAndCut(kept, name);
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    after.pumps(20, 5000);   // told before the restart: known, whatever the name
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()), name);
+    TEST_ASSERT_EQUAL_MESSAGE(1, after.reportsRun, name);
+    TEST_ASSERT_TRUE(after.call("agent_start", R"({"name":"tax","task":"look it up"})").success);   // job0001
+    after.model.push(sp::say("The second is in."));
+    after.pumps(10, 5000);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("1001|The second is in.", told(after).c_str(), name);
+  }
+  agent::JobEngine::FreshResult f;   // no saved file, whatever the name says: the ladder never cuts it to its first line
+  f.tag = "job0000", f.model = "a saved whole as b", f.text = std::string(5000, 'x');
+  tx::Item note;
+  note.kind = tx::ItemKind::DeviceNote, note.note = tx::NoteClass::Agent, note.q = 5, note.x = plain::agentReportNote(f);
+  TEST_ASSERT_EQUAL(note.x.size(), plain::noteShown(note, 9));
+  f.saved.push_back("agents/job0000-a.md");
+  note.x = plain::agentReportNote(f);
+  TEST_ASSERT_EQUAL(note.x.find('\n'), plain::noteShown(note, 9));
+  TEST_ASSERT_EQUAL(note.x.size(), plain::noteShown(note, 4));   // above the ladder's line
 }
 
 // The answer went out and the restart came before the turn's end was stored: it is told, nothing runs again. One that was tried
@@ -3224,6 +3252,7 @@ int main(int, char**) {
   RUN_TEST(test_a_blank_report_turn_cut_before_the_mark_sends_the_findings);
   RUN_TEST(test_a_told_result_stays_told_while_no_report_turn_can_run);
   RUN_TEST(test_a_told_result_is_known_when_the_card_answers_late);
+  RUN_TEST(test_a_helpers_name_does_not_break_its_notes_first_line);
   RUN_TEST(test_a_report_answer_that_went_out_is_told);
   RUN_TEST(test_a_new_result_joined_behind_a_told_one_is_told);
   RUN_TEST(test_each_result_of_a_joined_note_has_its_own_second_try);
