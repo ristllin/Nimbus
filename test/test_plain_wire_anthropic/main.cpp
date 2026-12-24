@@ -1338,6 +1338,39 @@ void test_e2z47_a_photo_shed_for_real_bytes_is_not_attached_above() {
                            out.body.c_str());
 }
 
+// Lane E2-RPT2 (review W12): the size of the request counts a helper's report that shows as its first line as that line. Red before: six of
+// them counted whole, 96 KB, left an earlier photo no place in a request of a few KB.
+void test_reports_shown_as_a_line_leave_a_viewed_photo_its_place() {
+  Rig rig;
+  txb::Convo c;
+  c.openTurn();
+  rig.addPhoto("pe000001");
+  c.owner("a jar", {"pe000001"});
+  c.say("A jar.");
+  c.close();
+  Opts o;
+  for (int i = 0; i < 6; ++i) {
+    c.openTurn();
+    o.ladder.closedThrough = c.note("[agent report] a id=job000" + std::to_string(i) + " saved whole as agents/a.md\n" + std::string(16000, 'x'),
+                                    tx::NoteClass::Agent);
+    c.say("It is in.");
+    c.close();
+  }
+  c.openTurn();
+  c.owner("look again");
+  const std::string id = c.call("view", "{\"id\":\"pe000001\"}");
+  c.receipt(id, "view", "photo pe000001: shown here");
+  o.viewCap = plain::ViewCapacity{4, 600000, 4, 600000};
+  o.bodyCap = 85000;
+  Out out;
+  RENDER_OK(rig, c, out, o);
+  TEST_ASSERT_EQUAL(1, (int)imageParts(out.body));
+  TEST_ASSERT_TRUE_MESSAGE(out.body.size() < 40000, std::to_string(out.body.size()).c_str());
+  o.ladder.closedThrough = 0;   // shown whole: no place
+  RENDER_OK(rig, c, out, o);
+  TEST_ASSERT_EQUAL(0, (int)imageParts(out.body));
+}
+
 // ---- 8. the rules lane's texts --------------------------------------------------------------------
 void test_stubs_photo_stubs_and_the_omission_line_are_the_rules_texts() {
   Rig rig;
@@ -2689,6 +2722,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z45_the_views_room_counts_the_system_and_the_tools);
   RUN_TEST(test_e2z45_a_floor_head_in_force_carries_four_earlier_photos);
   RUN_TEST(test_e2z47_a_photo_shed_for_real_bytes_is_not_attached_above);
+  RUN_TEST(test_reports_shown_as_a_line_leave_a_viewed_photo_its_place);
   RUN_TEST(test_each_rung_of_the_ladder_changes_the_bytes_and_keeps_every_pair);
   RUN_TEST(test_omitting_whole_turns_frees_at_least_the_loops_lower_bound);
   RUN_TEST(test_photos_follow_the_open_turns_visible_set);
