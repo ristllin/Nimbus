@@ -589,6 +589,31 @@ void test_lost_requests_are_money_and_no_tokens_of_the_routine() {
     TEST_ASSERT_TRUE_MESSAGE(has(list, tries == 3 ? "(last skipped)" : "(last ok)"), list.c_str());
   }
 }
+// Review B8 of lane E2-BIG1: an answer that is too long for the device comes back as long at every fire. That is a failure of the
+// routine, with its reason on the record, and three of them switch it off; not a run that a bad link skipped.
+void test_a_run_whose_answer_is_too_long_has_failed() {
+  for (const bool worked : {false, true}) {
+    Device dev;
+    dev.wakeTools();
+    dev.boot();
+    const std::string id = idIn(call(dev.host, R"({"op":"create","kind":"routine","every":"daily 12:00","text":"Three files"})"));
+    if (worked) dev.model.push(sp::call("read_file", R"({"path":"notes/a.md"})"));
+    sp::Step s = sp::raw(200, "{\"content\":");
+    s.tooLong = true;
+    dev.model.push(s);
+    const orch::FireOutcome o = dev.fire(id);
+    TEST_ASSERT_FALSE(o.ok || o.cut || o.answered);
+    TEST_ASSERT_EQUAL_STRING((plain::texts::device_notes::kAnswerTooLong + plain::texts::device_notes::kTagBytes), o.error.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(dev.sent.empty(), "the routine's chat");
+    orch::LoopRecord& l = dev.host.loops[0];
+    l.approved = true;
+    orch::onFireResult(l, o.ok, o.tokens, orch::fnv64(o.detail), kEpoch0);
+    orch::noteFireError(l, o.ok, o.error);
+    orch::noteFireCut(l, o);
+    TEST_ASSERT_EQUAL(1, l.consecFails);
+    TEST_ASSERT_TRUE(has(call(dev.host, R"({"op":"list"})").output, "the answer was longer than this device can take"));
+  }
+}
 // ... one that worked and then lost its provider is not called skipped: it did something, and its first answer's tokens count.
 void test_a_run_that_worked_and_lost_its_provider_is_not_skipped() {
   Device dev;
@@ -1470,6 +1495,7 @@ int main(int, char**) {
   marked::run();
   RUN_TEST(test_a_limit_crossed_in_a_fire_stops_it_and_the_owner_reads_which_and_why);
   RUN_TEST(test_a_run_that_worked_and_lost_its_provider_is_not_skipped);
+  RUN_TEST(test_a_run_whose_answer_is_too_long_has_failed);
   RUN_TEST(test_a_run_a_limit_cut_is_kept_as_skipped);
   RUN_TEST(test_a_limit_and_a_stop_of_the_routines_own_on_one_request_are_one_message);
   RUN_TEST(test_a_routines_name_stands_as_plain_words_in_the_owners_line);
