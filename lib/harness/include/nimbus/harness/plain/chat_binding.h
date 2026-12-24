@@ -1109,11 +1109,13 @@ class ChatBinding {
 
   // What becomes of the result of job `tag`, by the conversation in RAM. `before`: a turn had it and did not tell it; `inView`:
   // its note stands in the request. Of the turns that had it (its note, or the line that names it again):
-  //   one with a final answer or a delivery (the boot's resume sends a stored answer) told it: a result whose job was not marked
-  //     before a restart is not told a second time;
+  //   one with a delivery told it (the boot that sends a stored answer stores one too): a result whose job was not marked before a
+  //     restart is not told a second time. Nothing else is a proof: an answer that was only stored may have reached nobody (review
+  //     R2, R3);
   //   one a limit of the owner's stopped before any reply told nothing (lane E2-UNA2, review Z1) and does not count: the result is
   //     told when a turn may run again, however often a limit came between;
-  //   one that ended by itself without a word (a failed provider, the rounds used up) sends it out as it is (lane E2-RPT2);
+  //   one that ended by itself and told nobody (a blank answer, one the channel refused, a failed provider, the rounds used up)
+  //     sends it out as it is (lane E2-RPT2);
   //   one a restart cut runs again, once (lane E2-EVP2: the boot only closes it). Cut twice it goes out as it is: a report turn
   //     that brings the device down is not tried for ever.
   agent::JobEngine::FreshResult::Fate fateOf(const std::string& tag, bool& before, bool& inView) const {
@@ -1136,15 +1138,14 @@ class ChatBinding {
     }
     return Fate::InTurn;
   }
-  // Of the turns behind a place, read backward: the newest that told, that ended by itself without a word, that a limit stopped.
+  // Of the turns behind a place, read backward: the newest that told, that ended by itself and told nobody, that a limit stopped.
   // The boot's closing of a cut one is no end.
   struct TurnEnds {
     uint32_t told = 0, silent = 0, limited = 0;
     void see(const nimbus::orch::tx::Item& it, uint32_t turn) {
       using K = nimbus::orch::tx::ItemKind;
-      const std::string& cause = it.end.cause;
-      if (it.fin || it.kind == K::Delivery || (it.kind == K::TurnEnd && cause == kCauseReply)) told = turn;
-      else if (it.kind == K::TurnEnd && cause != kCauseClosed) (cause == kCausePaused ? limited : silent) = turn;
+      if (it.kind == K::Delivery) told = turn;
+      else if (it.kind == K::TurnEnd && it.end.cause != kCauseClosed) (it.end.cause == kCausePaused ? limited : silent) = turn;
     }
   };
   // The first line of an agent note names its job ("[agent report] <name> id=<tag>[ failed][ saved whole as <file>]...",
@@ -1168,7 +1169,7 @@ class ChatBinding {
   }
   static bool readFor(nimbus::orch::tx::ItemKind k) {
     using K = nimbus::orch::tx::ItemKind;
-    return k == K::DeviceNote || k == K::Assistant || k == K::Delivery || k == K::TurnEnd;
+    return k == K::DeviceNote || k == K::Delivery || k == K::TurnEnd;
   }
   // The newest notice of row `row` in RAM. 0: none; 1: stored on the card; -1: held in RAM (the card refused it).
   int noticeInRam(uint64_t row) const {

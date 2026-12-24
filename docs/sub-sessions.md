@@ -504,7 +504,7 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    has it in order, up to 256 KB; of a longer one the earliest messages give way, and
    its first line and the result's last ones say how much. After a restart a waiting result is read from its
    start, with its closing lines (those of a reply over 16 KB are not in its file); a report turn the restart cut before
-   its answer was stored runs once more. It finds the results where the first try stored them, and one line of the
+   its answer went out runs once more. It finds the results where the first try stored them, and one line of the
    device's names them; cut a second time, they go out as they are. Every result is a note of its own in the
    conversation, and all of a chat's come in one turn: one that the conversation cannot keep (a line holds 60,000
    bytes) goes out as it is, and the turn tells the others. A report turn that a limit of yours stopped before any reply has told
@@ -517,7 +517,9 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    assistant knows the files). A restart in the moment between the end of such a turn and the sending loses the
    message, not the files. A report turn that starts the next helper without a word sends its results at once, and the
    later report tells them again. On a hosted instance a file sent with a caption does not count as a word, so the
-   results follow it. Mid-run the chat stays quiet: results accumulate until every
+   results follow it. A restart in the moment between the end of a report turn and the note that its results are told
+   has two effects: a routine's silent results go out once, and on a hosted instance so do those of a report turn that
+   wrote to the person only with its own send tool. Mid-run the chat stays quiet: results accumulate until every
    spawned sub-agent has finished (the batch **drains**).
 2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
    block and a `[SYSTEM]` preamble - no user message. It runs under the same

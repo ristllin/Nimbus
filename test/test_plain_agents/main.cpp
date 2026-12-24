@@ -1586,6 +1586,8 @@ static void personTurnCut(Kept& kept, const std::function<void(Device&)>& prepar
 // S3: a turn whose final reply was blank, cut before its end was stored. Its words stood beside its calls: the boot sends them once,
 // in their order. Without any a person gets the notice that the reply was lost (lane E2-INT630, I5: it was closed in silence, and
 // the device dropped its own notice), and a report turn is closed. Red before S3: the boot took it for a refused send, for ever.
+// Lane E2-RPT2 (review R2, decided by the coordinator): that closed report turn told nobody, so its results get their one more try;
+// this test took them as told before, and no one heard of the finished helpers.
 static const char kLostReply[] =
     "1001|The device had a problem and restarted while answering your message from 13:02, so the reply was lost. Part of what you "
     "asked may already be done, so check before you send it again. (ref R02)";
@@ -1602,10 +1604,12 @@ static void test_a_blank_answer_cut_before_its_end_lets_the_chat_start() {
       for (int boot = 0; boot < 3; ++boot) {
         Device after(kept);
         TEST_ASSERT_TRUE_MESSAGE(after.boot().ok(), what.c_str());
+        const bool again = report && !words && !boot;
+        if (again) after.model.push(sp::say("Both are in."));
         after.pumps(6, 5000);
-        const std::string want = boot || (report && !words) ? "" : words ? "1001|The first words.\n\nThe second words." : kLostReply;
+        const std::string want = boot ? "" : words ? "1001|The first words.\n\nThe second words." : report ? "1001|Both are in." : kLostReply;
         TEST_ASSERT_EQUAL_STRING_MESSAGE(want.c_str(), told(after).substr(0, want.size() + 1).c_str(), what.c_str());
-        TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.delivered.size()), what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(again, (int)(after.model.requests().size() + after.delivered.size()), what.c_str());
         TEST_ASSERT_EQUAL_MESSAGE(report && !boot ? 2 : 0, after.reportsRun, what.c_str());
       }
     }
@@ -1660,7 +1664,28 @@ static void test_a_chat_stuck_by_an_earlier_version_starts_again() {
   TEST_ASSERT_EQUAL_STRING("1001|On Friday.", dev.sent.back().c_str());
 }
 
-// The answer went out, or was tried twice, and the restart came before the turn's end was stored: it is told, nothing runs again.
+// Lane E2-RPT2 (review R2): the model's report turn ended blank, and the power went before the results were marked. They go out as
+// they are after the restart too, once, with no request.
+static void test_a_blank_report_turn_cut_before_the_mark_sends_the_findings() {
+  Kept kept;
+  answersOf(kept, 0, 0);
+  reportTurnCut(kept, true, [](Device& dev) {
+    dev.model.push(sp::say(""));
+    dev.cutAfterReport = true;
+  });
+  for (const int raw : {1, 0}) {
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    after.pumps(20, 5000);
+    TEST_ASSERT_EQUAL(0, (int)(after.model.requests().size() + after.sent.size()));
+    TEST_ASSERT_EQUAL(raw, (int)after.delivered.size());
+    if (raw) TEST_ASSERT_TRUE_MESSAGE(has(after.delivered[0], "The answer of 1.") && has(after.delivered[0], "The answer of 2."), after.delivered[0].c_str());
+  }
+}
+
+// The answer went out and the restart came before the turn's end was stored: it is told, nothing runs again. One that was tried
+// twice and cut each time went to nobody (lane E2-RPT2, review R3, decided by the coordinator: this test took it as told before):
+// the results get their one more try, and the line that comes with it says that he may have been told already.
 static void test_a_report_answer_that_went_out_is_told() {
   for (const bool sent : {true, false}) {
     Kept kept;
@@ -1685,8 +1710,12 @@ static void test_a_report_answer_that_went_out_is_told() {
     }
     Device after(kept);
     TEST_ASSERT_TRUE(after.boot().ok());
+    if (!sent) after.model.push(sp::say("Both are 42."));
     after.pumps(20, 5000);
-    TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()), sent ? "sent" : "tried");
+    TEST_ASSERT_EQUAL_MESSAGE(!sent, (int)after.model.requests().size(), sent ? "sent" : "tried");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(sent ? "" : "1001|Both are 42.", told(after).c_str(), sent ? "sent" : "tried");
+    if (!sent) TEST_ASSERT_TRUE(has(after.model.last().body, "The turn of these reports was cut short: id=job0000 id=job0001."));
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)after.delivered.size(), sent ? "sent" : "tried");
     TEST_ASSERT_EQUAL_MESSAGE(2, after.reportsRun, sent ? "sent" : "tried");
   }
 }
@@ -3128,6 +3157,7 @@ int main(int, char**) {
   RUN_TEST(test_a_restart_after_a_report_turn_does_not_report_it_twice);
   RUN_TEST(test_a_report_turn_cut_in_its_request_runs_once_more);
   RUN_TEST(test_a_report_answer_stored_before_a_restart_goes_out_once);
+  RUN_TEST(test_a_blank_report_turn_cut_before_the_mark_sends_the_findings);
   RUN_TEST(test_a_report_answer_that_went_out_is_told);
   RUN_TEST(test_a_new_result_joined_behind_a_told_one_is_told);
   RUN_TEST(test_each_result_of_a_joined_note_has_its_own_second_try);

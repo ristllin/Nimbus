@@ -2640,7 +2640,7 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    has it in order, up to 256 KB; of a longer one the earliest messages give way, and
    its first line and the result's last ones say how much. After a restart a waiting result is read from its
    start, with its closing lines (those of a reply over 16 KB are not in its file); a report turn the restart cut before
-   its answer was stored runs once more. It finds the results where the first try stored them, and one line of the
+   its answer went out runs once more. It finds the results where the first try stored them, and one line of the
    device's names them; cut a second time, they go out as they are. Every result is a note of its own in the
    conversation, and all of a chat's come in one turn: one that the conversation cannot keep (a line holds 60,000
    bytes) goes out as it is, and the turn tells the others. A report turn that a limit of yours stopped before any reply has told
@@ -2653,7 +2653,9 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    assistant knows the files). A restart in the moment between the end of such a turn and the sending loses the
    message, not the files. A report turn that starts the next helper without a word sends its results at once, and the
    later report tells them again. On a hosted instance a file sent with a caption does not count as a word, so the
-   results follow it. Mid-run the chat stays quiet: results accumulate until every
+   results follow it. A restart in the moment between the end of a report turn and the note that its results are told
+   has two effects: a routine's silent results go out once, and on a hosted instance so do those of a report turn that
+   wrote to the person only with its own send tool. Mid-run the chat stays quiet: results accumulate until every
    spawned sub-agent has finished (the batch **drains**).
 2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
    block and a `[SYSTEM]` preamble - no user message. It runs under the same
@@ -2664,12 +2666,12 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    directly, so results are never lost to a stuck head. The clock starts at the
    drain, not at the first result, so subs that finish minutes apart still get
    their synthesis. The raw delivery is written for the owner: one line
-   ("Here are the raw findings; the summary step did not complete."), then
-   each sub-agent's name and its findings, with none of the model-facing
-   scaffolding (no `[FRESH RESULTS]` header, job tags or `results.get` handles).
-4. A failure while other sub-agents still run joins the fresh results (the)NIMBUSDOC"},
+   ("Here are the raw findings; the summary step did not complete."), then)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-2", "Results - how output reaches you (2/4)",
-   R"NIMBUSDOC(   final report names it); a failure with nothing else running is delivered at
+   R"NIMBUSDOC(   each sub-agent's name and its findings, with none of the model-facing
+   scaffolding (no `[FRESH RESULTS]` header, job tags or `results.get` handles).
+4. A failure while other sub-agents still run joins the fresh results (the
+   final report names it); a failure with nothing else running is delivered at
    once: `Job [<name>] failed: <error>`. On engine 2 every failure is told in a report turn.
 5. **Connector provenance.** A result whose task asked for an attached
    connector that never ran opens with an honest marker, and its turn stores
@@ -2710,12 +2712,12 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    attached connector (`gmail_search` when Google Calendar was asked) do not;
    unclaimed or nameless runs do, so real data is never called a guess on a
    naming hunch. The `ResultEnvelope` carries `connectorCalls` and
-   `connectorAsked`; the log line is
-   `mistral sub: connectors attached=1 calls=0 asked=Google Calendar`. When
-   `connectorAsked` is set and `connectorCalls` is 0, `JobEngine` builds the
-   text with `connectorNotCalledNote` (*"The Google Calendar connector was NOT)NIMBUSDOC"},
+   `connectorAsked`; the log line is)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-3", "Results - how output reaches you (3/4)",
-   R"NIMBUSDOC(   called. The text below is the model's own guess, not your calendar."*) in
+   R"NIMBUSDOC(   `mistral sub: connectors attached=1 calls=0 asked=Google Calendar`. When
+   `connectorAsked` is set and `connectorCalls` is 0, `JobEngine` builds the
+   text with `connectorNotCalledNote` (*"The Google Calendar connector was NOT
+   called. The text below is the model's own guess, not your calendar."*) in
    front BEFORE any copy is made: the result hook's activity row, the project
    auto-persist, `[FRESH RESULTS]` and the owner's raw fallback all carry it,
    and the fresh result is flagged. The turn that takes a flagged result (the
