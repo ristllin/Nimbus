@@ -3276,14 +3276,19 @@ static void noteDrainStep(const PendingReply& r, nimbus::net::TgDrainStep step, 
 
 // Lane E2-FBK1: a waiting part of an answer comes to the front with its unsure posts, and leaves the queue.
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-static void frontSeen(const PendingReply& r) {
+static bool frontSeen(const PendingReply& r) {
   if (!s_frontTries.tries) s_frontTries.unconfirmed = r.unsure;
+  return true;
 }
 static void heldLeaves(const PendingReply& r) { s_heldParts -= r.held && s_heldParts; }
 #else
-static void frontSeen(const PendingReply&) {}
+static bool frontSeen(const PendingReply&) { return true; }
 static void heldLeaves(const PendingReply&) {}
 #endif
+
+static void dropReplies(PendingReply& r) {
+  while (xQueueReceive(g_replyQ, &r, 0) == pdTRUE) heldLeaves(r);
+}
 
 // Send what waits in the reply queue, oldest first. Without a token the queue is
 // drained and discarded: the send sink mirrored every reply to serial already.
@@ -3296,15 +3301,11 @@ __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
   s_frontTries.stays = uxQueueSpacesAvailable(g_replyQ) >= nimbus::net::kTgKeepRoom;   // lane E2-RPT2: while there is room behind it
 #endif
   if (!haveToken) {
-    while (xQueueReceive(g_replyQ, reply, 0) == pdTRUE) heldLeaves(*reply);
+    dropReplies(*reply);
   } else if (!s_frontTries.stays || stage->wait.mayPoll(millis())) {
     nimbus::net::drainTgReplies(
         *reply, s_frontTries,
-        [](PendingReply& r) {
-          if (xQueuePeek(g_replyQ, &r, 0) != pdTRUE) return false;
-          frontSeen(r);
-          return true;
-        },
+        [](PendingReply& r) { return xQueuePeek(g_replyQ, &r, 0) == pdTRUE && frontSeen(r); },
         [reply](nimbus::net::TgDrainStep why) {
           // Inside the turn: the last part of its answer is out (or, its answer lost twice,
           // taken as out), so its message is recorded as answered now (tg_receive.h).

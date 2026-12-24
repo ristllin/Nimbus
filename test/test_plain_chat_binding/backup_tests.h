@@ -177,11 +177,20 @@ bool rowSees(Device& dev, const std::string& provider, const std::string& model)
   if (sees) TEST_ASSERT_TRUE_MESSAGE(r.caps.row.imagesMax >= 2 && r.caps.row.imageMaxKiB >= 1024, model.c_str());
   return sees;
 }
-static void test_fbk1_one_answer_to_whether_a_model_sees() {
-  Listed list(kMistralList);
+struct OneAnswer {
   Device dev;
   std::string blindRow, blindBinding;
   size_t models = 0;
+  void ask(const std::string& p, const std::string& id) {
+    const bool binding = sees(p, id), row = rowSees(dev, p, id);
+    ++models;
+    if (binding && !row) blindRow += " " + p + ":" + id;
+    if (!binding && row) blindBinding += " " + p + ":" + id;
+  }
+};
+static void test_fbk1_one_answer_to_whether_a_model_sees() {
+  Listed list(kMistralList);
+  OneAnswer one;
   const std::pair<const char*, const char*> lists[] = {
       {"mistral", ""},   // GLM 5.4 and Large, as above
       {"mistral", "test/support/fixtures/models_2026-11/mistral.json"},
@@ -193,27 +202,17 @@ static void test_fbk1_one_answer_to_whether_a_model_sees() {
     TEST_ASSERT_FALSE_MESSAGE(rows.empty(), l.second);
     for (const orch::ModelInfo& m : rows) {
       if (!orch::rowOffered(m, orch::RoleOrchestrator, (uint32_t)kEpoch0)) continue;
-      for (const bool routed : {false, true}) {
-        const std::string p = routed ? "cumulo" : l.first, id = routed ? std::string(l.first) + "/" + m.id : m.id;
-        const bool binding = sees(p, id), row = rowSees(dev, p, id);
-        ++models;
-        if (binding && !row) blindRow += " " + p + ":" + id;
-        if (!binding && row) blindBinding += " " + p + ":" + id;
-      }
+      one.ask(l.first, m.id);
+      one.ask("cumulo", std::string(l.first) + "/" + m.id);
     }
   }
   for (const orch::ModelInfo& m : list.add("cumulo", fileText("test/support/fixtures/router_vision_rule_f7d43981.json"))) {
-    const std::string id = m.upstream + "/" + m.id;
-    if (!orch::rowOffered(m, orch::RoleOrchestrator, (uint32_t)kEpoch0)) continue;
-    const bool binding = sees("cumulo", id), row = rowSees(dev, "cumulo", id);
-    ++models;
-    if (binding && !row) blindRow += " cumulo:" + id;
-    if (!binding && row) blindBinding += " cumulo:" + id;
+    if (orch::rowOffered(m, orch::RoleOrchestrator, (uint32_t)kEpoch0)) one.ask("cumulo", m.upstream + "/" + m.id);
   }
   std::printf("fbk1: %u heads; the binding says it sees, the row does not:%s\nfbk1: the row says it sees, the binding does not:%s\n",
-              (unsigned)models, blindRow.c_str(), blindBinding.c_str());
-  TEST_ASSERT_EQUAL_STRING_MESSAGE("", blindRow.c_str(), "said to see, sent as a line");
-  TEST_ASSERT_EQUAL_STRING_MESSAGE("", blindBinding.c_str(), "said not to see, the row sends pixels");
+              (unsigned)one.models, one.blindRow.c_str(), one.blindBinding.c_str());
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("", one.blindRow.c_str(), "said to see, sent as a line");
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("", one.blindBinding.c_str(), "said not to see, the row sends pixels");
 }
 
 // ---- a refusal is the photo's and the turn's, never the model's ---------------------------------------------------------

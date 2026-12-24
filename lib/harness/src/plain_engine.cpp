@@ -1526,6 +1526,12 @@ class TurnRun {
     }
   }
   // One request of the round. `again`: it was refused for a reason the turn just changed, so the round asks once more.
+  // Lane E2-FBK1: the photos of a turn whose own head takes none, for the backup that answers; null: the stored open's. And
+  // the wait for a head that gave nothing.
+  const std::vector<std::string>* unseenNow() const { return t_.ctx.photosBlind || t_.unseen.empty() ? nullptr : &t_.unseen; }
+  void waitedFor(uint32_t askedAt) {
+    if (t_.ex.err != ExchangeErr::None) t_.waitedMs += d_.platform->nowMs() - askedAt;
+  }
   __attribute__((noinline)) Status askNow(bool& again) {
     if (paidStopped()) return Status::success();
     RenderInput& r = t_.render;
@@ -1542,7 +1548,7 @@ class TurnRun {
     t_.refusedNow = c_.head.refusedPhotos;   // E2-P-PHOTO; E2-PHO1: and this turn's demoted ones (a resend inside the
     t_.refusedNow.insert(t_.refusedNow.end(), t_.photosDemoted.begin(), t_.photosDemoted.end());   // exchange too)
     r.refusedPhotos = &t_.refusedNow;
-    r.openPhotos = t_.ctx.photosBlind || t_.unseen.empty() ? nullptr : &t_.unseen;   // E2-FBK1
+    r.openPhotos = unseenNow();   // E2-FBK1
     r.overLimitPhotos = &t_.photosOverLimit;   // E2-PHO1: the photo rung's
     r.viewCap = t_.setup.viewCap;               // E2-Z35: the host's photo caps
     r.inlineOnly = t_.inlineOnly;
@@ -1570,7 +1576,7 @@ class TurnRun {
     t_.ex = ExchangeResult{};
     const uint32_t askedAt = d_.platform->nowMs();
     const Status st = runExchange(ExchangeDeps{d_.transport, d_.platform}, req, t_.ex);
-    if (t_.ex.err != ExchangeErr::None) t_.waitedMs += d_.platform->nowMs() - askedAt;
+    waitedFor(askedAt);
     noteGoneHead();
     askAccount(t_.ex);   // E2-PARK1: a refusal no status, type or code explains asks the account first
     account(t_.ex);
@@ -1733,13 +1739,16 @@ class TurnRun {
   // that was not tried this turn and whose body budget holds the request it replaces (design 6 item 7);
   // at most kMaxFailovers a turn. Nothing stored changes: the round is rendered again for the new head
   // (its own reasoning tag and call ids: the planner), and the person gets one line per switch.
-  bool failOver() {
-    const ExchangeResult& ex = t_.ex;
+  bool mayMove(const ExchangeResult& ex) const {
     if (!d_.failover || ex.err == ExchangeErr::None) return false;
     // E2-FBK1: what a backup alone refuses (the size, the request) the next one may take.
     const bool backupRefused = t_.moves && ex.err == ExchangeErr::ContextRefused;
     if (!ex.failOver && !backupRefused && !switchesHost(ex.err, ex.httpStatus, ex.providerBody)) return false;
-    if (ex.err == ExchangeErr::Cut && (afterCut() || !ex.step.ran.empty())) return false;   // E2-MCT1: goesOn, cut
+    return ex.err != ExchangeErr::Cut || (!afterCut() && ex.step.ran.empty());   // E2-MCT1: goesOn, cut
+  }
+  bool failOver() {
+    const ExchangeResult& ex = t_.ex;
+    if (!mayMove(ex)) return false;
     FailoverAsk ask;
     ask.provider = slotNow();
     ask.model = t_.ctx.model;
