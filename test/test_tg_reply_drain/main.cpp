@@ -221,6 +221,49 @@ void test_e2rpt2_a_lost_answer_in_an_earlier_try_counts() {
   TEST_ASSERT_EQUAL(2, (int)next.posts);
 }
 
+// Lane E2-RPT2 (last reading, X6): Telegram is back after a long outage and the reply queue is still full. Findings of three messages
+// wait whole until the two behind the first have room. Red without the question: the first went out, the others were dropped, and
+// the findings counted as told.
+void test_e2rpt2_findings_wait_for_room_behind_their_first_part() {
+  struct Rig {
+    size_t room = 0, sent = 0, queued = 0, goes = 99;   // `goes`: that many parts get out at once
+    bool refusedNow = false;
+    uint8_t unsure = 0, seen = 0;
+    bool run(size_t parts) {
+      return sendTgResultParts(
+          parts, unsure, [this] { return room; },
+          [this](size_t i, bool& left, uint8_t& n) {
+            if (!i) seen = n;
+            else TEST_ASSERT_EQUAL(0, (int)n);   // the count is the first part's
+            left = i < goes || refusedNow;
+            n = left ? n : n + 1;
+            sent += i < goes;
+            return i < goes;
+          },
+          [this, parts](size_t from) { queued += room >= parts - from ? parts - from : 0; });
+    }
+  };
+  Rig full;
+  full.room = 1;
+  TEST_ASSERT_FALSE(full.run(3));
+  TEST_ASSERT_EQUAL(0, (int)(full.sent + full.queued));
+  full.room = 2, full.goes = 1;
+  TEST_ASSERT_TRUE(full.run(3));
+  TEST_ASSERT_EQUAL(1, (int)full.sent);
+  TEST_ASSERT_EQUAL(2, (int)full.queued);
+  Rig one;   // one message needs no place
+  TEST_ASSERT_TRUE(one.run(1));
+  TEST_ASSERT_EQUAL(1, (int)one.sent);
+  Rig away;
+  away.room = 16, away.goes = 0;
+  for (int i = 0; i < 2; ++i) TEST_ASSERT_FALSE(away.run(3));
+  TEST_ASSERT_EQUAL(1, (int)away.seen);     // the second try starts with the first one's lost answer
+  TEST_ASSERT_EQUAL(0, (int)away.queued);
+  away.refusedNow = true;                   // a text Telegram refused passes the queue, as before
+  TEST_ASSERT_TRUE(away.run(3));
+  TEST_ASSERT_EQUAL(3, (int)away.queued);
+}
+
 void test_e2par1_a_429_waits_its_retry_after_only_inside_the_bound() {
   PartRig shortWait;
   shortWait.script = {TgTry{TgSend::NotSent, 429, 3}};
@@ -563,6 +606,7 @@ int main(int, char**) {
   RUN_TEST(test_e2par1_a_400_is_not_tried_again);
   RUN_TEST(test_e2par1_a_lost_answer_twice_then_stop);
   RUN_TEST(test_e2rpt2_a_lost_answer_in_an_earlier_try_counts);
+  RUN_TEST(test_e2rpt2_findings_wait_for_room_behind_their_first_part);
   RUN_TEST(test_e2par1_a_429_waits_its_retry_after_only_inside_the_bound);
   RUN_TEST(test_e2par1_the_retry_after_is_read_from_its_field);
   RUN_TEST(test_e2par1_a_429_with_no_body_is_known_and_not_tried_blindly);

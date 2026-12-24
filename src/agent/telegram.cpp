@@ -3629,6 +3629,7 @@ bool sendPart(const String& chatId, const std::string& part) { return sendPartIm
 bool sendResultPart(const String& chatId, const std::string& part, bool& left, uint8_t& unsure) {
   return sendResultImpl(chatId, part, left, unsure);
 }
+size_t replyRoom() { return g_replyQ ? uxQueueSpacesAvailable(g_replyQ) : 0; }
 bool messageWaiting() {
   return nimbus::net::messageWaits(localTurnWaiting(), g_receiver.holding(), g_token.length() > 0, s_afterTurn);
 }

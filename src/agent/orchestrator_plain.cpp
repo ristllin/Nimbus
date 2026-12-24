@@ -66,6 +66,7 @@
 #include "../sys/config_nvs.h"      // deviceName - the resume's plain crash notice (E2-FIX12)
 #include "../sys/crash_report.h"    // the crash journal of a person's turn, the kept notice (E2-FIX12)
 #include "../sys/heap_watch.h"     // heapwatch::psramFirst - the turn's PSRAM-first switch
+#include "nimbus/net/tg_reply_drain.h"   // sendTgResultParts (E2-RPT2)
 #include "nimbus/request_memory.h"   // lane E2-M1: a request the device's own memory failed
 #include "../sys/psram_static.h"   // the notice slot in PSRAM, as on engine 1
 #include "files_subsystem.h"    // files::recentFiles - the file tools' recent-files list (E2-TOOLS)
@@ -3222,19 +3223,19 @@ plain::Status reportTurnIn(const std::string& chatId, std::vector<JobEngine::Fre
 }
 
 // Lane E2-RPT2 (review W1): the results of sub-agents that go out as they are go out at once, as an answer does: the job engine marks
-// them once Telegram has them. False: nothing of them left, and it keeps them. What stands behind a part that went, or a
-// text Telegram refused, passes the reply queue as before. `unsure`: the posts of the first part with no answer, over all tries.
+// them once Telegram has them. False: nothing of them left, and it keeps them (tg_reply_drain.h sendTgResultParts).
 bool resultsOut(const String& chat, const String& body, uint8_t& unsure) {
   const std::vector<std::string> parts = nimbus::orch::telegramParts(body.c_str());
-  size_t i = 0;
-  bool left = true;
-  uint8_t later = 0;
-  while (i < parts.size() && telegram::sendResultPart(chat, parts[i], left, i ? later : unsure)) ++i, later = 0;   // notice-route: recorded by the job engine's delivery
-  if (!i && !left) return false;
-  String rest;
-  for (; i < parts.size(); ++i) rest += parts[i].c_str();
-  if (rest.length()) (void)telegram::send(chat, rest);   // notice-route: recorded by the job engine's delivery
-  return true;
+  return nimbus::net::sendTgResultParts(
+      parts.size(), unsure, telegram::replyRoom,
+      [&](size_t i, bool& left, uint8_t& n) {
+        return telegram::sendResultPart(chat, parts[i], left, n);   // notice-route: recorded by the job engine's delivery
+      },
+      [&](size_t i) {
+        String rest;
+        for (; i < parts.size(); ++i) rest += parts[i].c_str();
+        (void)telegram::send(chat, rest);   // notice-route: recorded by the job engine's delivery
+      });
 }
 
 nimbus::orch::Principal chatPrincipal(const std::string& chatId) {
