@@ -139,6 +139,36 @@ static void test_fbk1_a_resumed_turn_names_what_its_cut_run_had_done() {
   }
 }
 
+// The same for a tool that is called through `more`: it is named as the tool that ran.
+static void test_fbk1_a_resumed_turn_names_what_ran_through_more() {
+  Device dev;
+  orch::registerMore(dev.reg);
+  int runs = 0;
+  dev.reg.add("delete_file", "Delete a file.", [&runs](ArduinoJson::JsonObjectConst, const orch::Principal&) {
+    ++runs;
+    return orch::ToolResult::ok("deleted Reports/Week 47.md");
+  }, R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})");
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::call("more", R"({"name":"delete_file","args":{"path":"Reports/Week 47.md"}})"));
+  dev.model.cutAt = 1;
+  bool cut = false;
+  try {
+    (void)dev.say("delete the report of week 47");
+  } catch (const Cut&) {
+    cut = true;
+  }
+  TEST_ASSERT_TRUE(cut);
+  dev.binding.release();   // the restart
+  dev.ms += 30000;
+  dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::httpError(500); });
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_EQUAL_INT((int)nimbus::orch::intents::BootAction::Resume, (int)dev.binding->lastResume().action);
+  TEST_ASSERT_EQUAL(1, runs);
+  const std::string line = lastLine(dev);
+  TEST_ASSERT_TRUE_MESSAGE(has(line, "\nAlready done: Reports/Week 47.md deleted."), line.c_str());
+  orch::providerPark().clear();
+}
+
 // failures-NA-6: the daily cap is not "the monthly limit".
 static void test_fbk1_a_daily_cap_is_named_as_one() {
   const auto words = [](uint8_t paused) {
@@ -200,6 +230,7 @@ static void runMore() {
   RUN_TEST(test_fbk1_a_size_refusal_is_not_the_next_heads);
   RUN_TEST(test_fbk1_a_photo_seen_in_an_earlier_round_was_seen);
   RUN_TEST(test_fbk1_a_resumed_turn_names_what_its_cut_run_had_done);
+  RUN_TEST(test_fbk1_a_resumed_turn_names_what_ran_through_more);
   RUN_TEST(test_fbk1_a_daily_cap_is_named_as_one);
   RUN_TEST(test_fbk1_the_done_line_says_deleted_and_the_name_as_written);
 }

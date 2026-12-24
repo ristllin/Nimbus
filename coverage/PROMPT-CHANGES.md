@@ -3133,3 +3133,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-FBK1 (24 Dec 2026, the reading of the lane, failures-NA-2, NA-6 and NA-7, ordered by the coordinator)
 - prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
 - why: the line of PC-0771 stands in the conversation, so what it says is read by the next model. It called a deleted file "changed", named a file by its folded key and counted several files with no name as one; now "Already done: notes/old.md deleted, Reports/Week 47.md changed, 2 more files changed.", with the name as the call wrote it. A service held by the cap for a day was "at the monthly limit you set"; now it "is paused by today's spending cap", the words the device has for it elsewhere. A turn taken up again after a restart named nothing of what its first part had done and could say to try again; now it names it, from the stored calls. Tests: test_plain_chat_binding test_fbk1_a_resumed_turn_names_what_its_cut_run_had_done, test_fbk1_a_daily_cap_is_named_as_one, test_fbk1_the_done_line_says_deleted_and_the_name_as_written.
+
+### PC-0774: a connector's answer that was dropped because the owner's switch went off meanwhile
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 13843 -> 13953
+- sha8: 7fe59408 -> 08b66b66
+- lane: E2-FBK1 (24 Dec 2026, the reading of the cures, R4, words by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the switch for answers of Mistral connectors is asked once more when a call's answer arrives. Off by then, the answer is dropped, and the model read "not run: ...; the switch was off at this call, so this read was not made", which was untrue three times: the call ran, and the switch was on when it did. It reads now, with no "not run: ": "the call ran, but the owner's switch was turned off while its answer was on its way, so the answer was dropped". A call with no answer at all keeps its own line. The class's ceiling moves by exactly this. Test: test_plain_connectors test_call_refusals_in_order, case (d).

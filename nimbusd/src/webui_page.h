@@ -4034,9 +4034,11 @@ function connCidDefault(prov,k){ return prov==='mistral'?(k.mcid||k.id):(k.cid||
 function loadConnectors(poll){
 
 if(poll===true&&!canPoll())return;
+const g=_wg;
 fetch('/api/connectors').then(r=>r.json()).then(d=>{
 
 if(Array.isArray(d))d={configured:d,known:[],keyed:{},host:''};
+d.old=!_fresh(g);
 const cfg=d.configured||[],keyed=d.keyed||{},host=d.host||'';let known=d.known||[];
 const byId={};cfg.forEach(c=>{byId[c.type||c.name]=c;if(!byId[c.name])byId[c.name]=c;});
 const knownIds={};known.forEach(k=>knownIds[k.id]=1);
@@ -4133,7 +4135,8 @@ const el=$('connshare');if(!el)return;
 if(!keyed.mistral||!x){el.innerHTML='';return;}
 const now=window._connHead=d.headNow||'',lbl=PROVLBL[now]||now||'not set',w=window._connShare;
 
-window._connSaid=!!x.share;if(w)x.share=w.on;
+if(!d.old||window._connSaid==null)window._connSaid=!!x.share;
+x.share=w?w.on:window._connSaid;
 el.innerHTML='<label class=pr style="text-transform:none;letter-spacing:normal;font-weight:400"><input type=checkbox id=connShareBox'+(x.share?' checked':'')+' onchange="connShare(this.checked)"> <span>Let answers from Mistral connectors go to the assistant\'s model when it runs on another provider</span></label>'
 +'<p class=hint>The assistant\'s model runs on '+connEsc(lbl)+' now. <span id=connShareSays>'+connShareSays(x.share)+'</span></p>'
 +'<p class=hint>What the assistant writes about these answers stays in the conversation, and any model it runs on later reads it.</p>';
@@ -4143,7 +4146,7 @@ function connShare(on){
 const w=window._connShare={on:on},mine=()=>window._connShare===w&&!(window._connShare=0),put=v=>{const b=$('connShareBox');if(b){b.checked=v;$('connShareSays').textContent=connShareSays(v);}};
 put(on);
 connPost({on:on?'1':'0'},'/api/connectors/share')
-.then(r=>{if(!r.ok)throw 0;mine();toast('Switch turned '+(on?'on':'off'));setTimeout(loadConnectors,1500);})
+.then(r=>{if(!r.ok)throw 0;mine();window._connSaid=on;toast('Switch turned '+(on?'on':'off'));setTimeout(loadConnectors,1500);})
 .catch(e=>{if(mine()){put(window._connSaid);loadConnectors();}failToast(e);});
 }
 function connCheck(b){

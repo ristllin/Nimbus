@@ -719,6 +719,9 @@ inline constexpr char kConnConsent[] =
 inline constexpr char kConnNotMade[] =
     "; the switch was off at this call, so this read was not made; a number known from earlier in the conversation "
     "is not a fresh read";
+// Lane E2-FBK1 (PC-0774): the whole result, with no kConnNot before it.
+inline constexpr char kConnDropped[] =
+    "the call ran, but the owner's switch was turned off while its answer was on its way, so the answer was dropped";
 inline constexpr char kConnArgs[] = "arguments: one JSON object under 4096 B";
 inline constexpr char kConnLimitMonth[] = "monthly limit reached";
 inline constexpr char kConnBusy[] = "connection busy";

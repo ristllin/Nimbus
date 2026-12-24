@@ -1001,7 +1001,11 @@ void ConnectorTools::callTool(const ToolCall& call, const TurnCtx& turn, ToolOut
   last_.peakHeld = std::max(rd.peak, errBody.size());
   log(s, "connector_call " + safeName(conn) + "/" + safeName(toolName) + ", " + std::to_string(rd.items) + " items");
   (void)d_.snapshot(reg);   // lane E2-FBK1: he may have turned the switch off while the answer was on its way
-  if (!mayGo()) return refuse(out, std::string(tr::kConnConsent) + tr::kConnNotMade);
+  if (s.status && !mayGo()) {
+    out.text = tr::kConnDropped;
+    out.isError = true;
+    return;
+  }
   if (!(whole(s.status, s.whole, js) && rd.sawContent)) {
     failed(s, errBody, conn, cred, out);
     last_.text = out.text;

@@ -782,6 +782,7 @@ class TurnRun {
     recallAtOpen(in.text);   // E2-Z6 G09
     if (!d_.setup) return fail(Status::fail(Err::InvalidArgument, "plain::PlainEngine::runTurn.setup"));
     if (!(st = d_.setup(t_.ctx, t_.setup)).ok() || !(st = sized()).ok()) return fail(st);
+    resolveRouted(t_.writes);   // lane E2-FBK1: resumedTurn's; what `more` reached is known from here on
     t_.cacheLife = cacheLifeS(t_.setup.head, t_.ctx, longCacheMarks(d_, t_.setup.longCache));
     restoreIds();   // E2-PHO1: before the photo hook names any id this turn
     if (!(st = storeOpen(in)).ok() || !(st = openChanges()).ok()) return st;
@@ -889,7 +890,6 @@ class TurnRun {
       if (c->eff && it.ok) t_.writes.push_back(*c), t_.writes.push_back(it);
       open.erase(c);
     }
-    resolveRouted(t_.writes);
   }
 
   // An outside item stored since the last turn that ran (a routine's reply after outside content,
@@ -2037,7 +2037,8 @@ class TurnRun {
   // by behavior: the round goes once more with every photo it carried as its line (this turn only, the turn's only
   // such resend; its cost counts like any request). Answered by the same head: the photos new to the head (this
   // turn's own, never answered before) are kept as refused; the earlier ones show again next turn. Refused again, or
-  // another head answers after a fall-over: nothing kept. A provider's size refusal (a 413, a window marker) and a body
+  // another head answers after a fall-over: nothing kept, nor of what a backup refuses (E2-FBK1): while it serves, each
+  // message with that photo in view pays one refused request. A provider's size refusal (a 413, a window marker) and a body
   // over its cap are the photo rung's (shedPhotos): their line says "over the model limit", nothing is kept, and the
   // history climb keeps its turn.
   bool photoCheckDue(const ExchangeResult& ex) const {

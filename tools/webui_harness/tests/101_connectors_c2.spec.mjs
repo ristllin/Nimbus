@@ -139,6 +139,28 @@ test('a click whose answer was lost shows what the device has', async ({ page })
   await expect(page.locator('#connshare')).toContainText('Answers from Mistral connectors go to it.');
 });
 
+test('a list asked for before the click does not turn the switch back', async ({ page }) => {
+  let held = null;
+  await setup(page, payload(false));
+  await page.route('**/api/connectors', (r) => { held = r; });
+  await share(page, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' }));
+  await page.evaluate(() => { loadConnectors(); });   // as the poll does while a check runs
+  await expect.poll(() => !!held).toBe(true);
+  const old = held;
+  await page.locator('#connShareBox').click();
+  await expect(page.locator('#toast')).toContainText('Switch turned on');
+  const drawn = page.waitForResponse('**/api/connectors');
+  await old.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload(false)) });
+  await drawn;
+  await page.waitForTimeout(300);
+  await expect(page.locator('#connShareBox')).toBeChecked();
+  await expect(page.locator('#connshare')).toContainText('Answers from Mistral connectors go to it.');
+  // The next one was asked for after the click: what it says counts.
+  await expect.poll(() => held !== old).toBe(true);
+  await held.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payload(false)) });
+  await expect(page.locator('#connShareBox')).not.toBeChecked();
+});
+
 test('two clicks with no connection leave the switch as the device last said it', async ({ page }) => {
   let gone = false;
   await setup(page, payload(true));

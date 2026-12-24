@@ -15,9 +15,13 @@ no AI service can answer, you read why, and backups get your photos". The earlie
   - **What was wrong:** the message named only the service that was asked last. It did not say why the others gave nothing, nor what
     was already done. After a refused key or an empty credit it came once, then a short line at most every ten minutes. Your messages
     in between got no reply at all.
-  - **What is better:** one message says it for each of your services. For example: "There's a problem at the AI service (Z.ai) right now.
-    Try again in a minute. (ref A03-500) No other service answered. Anthropic is at the monthly limit you set. Mistral gave no answer in
-    time. Already done: budget/week47.csv changed, a message sent." Each message you send gets such an answer.
+  - **What is better:** one message says it for each of your services, and each message you send gets such an answer. For example:
+
+    > There's a problem at the AI service (Z.ai) right now. Some of it was done before it stopped: ask "what changed?" before you send it
+    > again. (ref A03-500)
+    > No other service answered. Anthropic is at the monthly limit you set. Mistral gave no answer in time.
+    > Already done: budget/week47.csv changed, a message sent.
+
   - What was done before a restart is named too, so you do not send the same thing twice.
   - A backup that cannot take a conversation of this length is named. Before, it was passed over without a word.
   - The device asks at most three services after the first one. Once it has waited three minutes for services that gave nothing, it asks no
@@ -56,6 +60,7 @@ New ones, or ones we found on the way:
 
 - **An answer that waits for Telegram is lost when the device restarts.** The conversation has it, so ask for it again. The same happens in a long
   outage to the oldest ones, once more than twelve parts wait (a long answer has several).
+- **While Telegram slows one chat down,** a helper's results for another chat still wait too. The assistant's answers there do not.
 - **With a model that takes four photos at a time,** the assistant cannot look at an older photo again while four newer ones are in the
   conversation. It is told why. Send the photo again.
 - **Hosted instances (Virtual Nimbus)** stay on v5.2.1 and get none of this release.

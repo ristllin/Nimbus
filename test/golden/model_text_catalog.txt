@@ -4,7 +4,7 @@
 # class core bytes=3204 ceiling=3204 entries=66 sha8=9c56ce92
 # class device_notes bytes=2819 ceiling=2819 entries=101 sha8=6a046da7
 # class stubs bytes=958 ceiling=958 entries=42 sha8=120cf2c4
-# class tool_results bytes=13843 ceiling=13845 entries=823 sha8=7fe59408
+# class tool_results bytes=13953 ceiling=13953 entries=824 sha8=08b66b66
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12910 ceiling=13312 entries=145 sha8=41e033ba
@@ -843,6 +843,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	94678f19	84	"not a
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	0e096289	82	"the device's list of read-only tools is full, so it holds none of this connector's"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	4c13ebb0	88	"another provider's model would get it; needs the owner's switch (Assistant > Connectors)"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	9f102bbc	129	"; the switch was off at this call, so this read was not made; a number known from earlier in the conversation is not a fresh read"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	7b7a0d65	110	"the call ran, but the owner's switch was turned off while its answer was on its way, so the answer was dropped"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	772dc62e	39	"arguments: one JSON object under 4096 B"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	330d509a	21	"monthly limit reached"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	e157ba67	15	"connection busy"

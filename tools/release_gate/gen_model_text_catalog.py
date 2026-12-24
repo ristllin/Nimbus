@@ -355,7 +355,9 @@ E2_CEILINGS = {
     # Lane E2-SML4 (24 Dec 2026, ordered by the coordinator): by exactly who may approve a kept note (64 B, PC-0730) and
     # what helps after a refusal of the guard (46 B, PC-0731; 1 B, PC-0732); 4 B less with PC-0733.
     # Lane E2-RPT2 (24 Dec 2026, ordered by the coordinator): by exactly what a start says of a helper that runs without its files (PC-0750).
-    "tool_results": 13845,
+    # Lane E2-FBK1 (24 Dec 2026, its words ordered by the coordinator): by exactly PC-0774, a connector's answer that was dropped
+    # because the owner's switch went off meanwhile (110 B; shown only then), less the 2 B PC-0772 had left.
+    "tool_results": 13953,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

@@ -711,6 +711,8 @@ the same request, and none of them drops anything without a line that names it.
   were all earlier ones keeps nothing and forgets no file id (a lost id is a 404, below; a 400 says nothing of the
   copies): while such a photo stays in view each message pays one refused request and uploads nothing. Refused again, or answered by another head after a
   fall-over: nothing kept, and that head gets the photos as images again, with one such resend of its own (lane E2-FBK1).
+  What a backup refuses is never kept, a single new photo neither: while it serves and the photo is in view, each
+  message pays one refused request, and the chat's own head gets the photo as an image again (lane E2-FBK1).
   A refusal no status explains asks the account only after this check.
 - **The photo rung** (`ClimbAsk::photoRung`, asked through the caller's ladder only when the request carries a
   photo): a provider's size refusal (a 413, a window marker) on a request with photos sends every photo it carried as

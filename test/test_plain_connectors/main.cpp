@@ -564,8 +564,17 @@ static void test_call_refusals_in_order() {
         TEST_ASSERT_EQUAL_MESSAGE(own, has(o.text, "PRIVATE"), o.text.substr(0, 200).c_str());
         TEST_ASSERT_EQUAL(own, o.outside);
         TEST_ASSERT_EQUAL_STRING(own ? "mistral" : "", o.connector.c_str());
-        if (!own) TEST_ASSERT_EQUAL_STRING((notRun(tr::kConnConsent) + tr::kConnNotMade).c_str(), o.text.c_str());
+        TEST_ASSERT_TRUE(own || o.isError);
+        if (!own)   // the call did run: no "not run: "
+          TEST_ASSERT_EQUAL_STRING("the call ran, but the owner's switch was turned off while its answer was on its way, so the answer "
+                                   "was dropped", o.text.c_str());
       }
+    Fake f;   // no connection: nothing ran and no answer was dropped
+    giveMarks(f.reg);
+    f.reg.shareOtherHeads = f.offMeanwhile = true;
+    f.openAs = plain::ConnectorOpen::NoConnect;
+    const auto o = run(f, plain::kConnectorCallName, R"({"connector":"mailx","tool":"list_things"})", TurnOf("anthropic"));
+    TEST_ASSERT_EQUAL_STRING(notRun(tr::kConnNoConnect).c_str(), o.text.c_str());
   }
   {  // (e) the spend ceiling, then the provider's monthly limit
     Fake f;
