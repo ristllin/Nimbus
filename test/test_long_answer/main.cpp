@@ -287,13 +287,14 @@ static void test_the_models_own_long_strings_do_not_lose_the_answer() {
     int results;
     size_t each, own;
     const char* what;   // "": a reply of that size
+    bool cut;           // whether the string of the model's own loses its end
   };
-  const Case cases[] = {{true, 12, 24, 17 * 1024, "signature"},  {true, 20, 16, 9 * 1024, "signature"},
-                        {true, 6, 60, 57600, "signature"},       {true, 12, 24, 17 * 1024, "thinking"},
-                        {true, 12, 24, 17 * 1024, "data"},       {false, 20, 16, 9 * 1024, "encrypted"},
-                        {false, 12, 24, 17 * 1024, "encrypted"}, {true, 40, 8, 5 * 1024, ""},
-                        {false, 40, 8, 5 * 1024, ""}};
-  int cuts = 0;
+  const Case cases[] = {{true, 12, 24, 17 * 1024, "signature", false},  {true, 20, 16, 9 * 1024, "signature", false},
+                        {true, 6, 60, 57600, "signature", true},        {true, 2, 100, 140 * 1024, "signature", true},
+                        {true, 2, 100, 140 * 1024, "thinking", true},   {true, 2, 100, 140 * 1024, "data", true},
+                        {false, 20, 16, 9 * 1024, "encrypted", false},  {false, 12, 24, 17 * 1024, "encrypted", false},
+                        {false, 2, 100, 140 * 1024, "encrypted", true}, {true, 40, 8, 5 * 1024, "", false},
+                        {false, 40, 8, 5 * 1024, "", false}};
   for (const Case& c : cases) {
     Text t;
     t.fill(c.each * 1024);
@@ -311,14 +312,12 @@ static void test_the_models_own_long_strings_do_not_lose_the_answer() {
     const plain::Status st = parse(c.claude, r, step);
     TEST_ASSERT_TRUE_MESSAGE(st.ok(), (at + ": " + st.where).c_str());
     TEST_ASSERT_EQUAL_MESSAGE(c.results, (int)step.ran.size(), at.c_str());
-    const bool cutIt = r.resp.body.find(own) == std::string::npos;   // twelve results of 24 KB may stay longer than 17 KB each
-    TEST_ASSERT_EQUAL_MESSAGE(what == "encrypted" && !cutIt, (int)step.meta.size(), at.c_str());
-    cuts += cutIt;
+    TEST_ASSERT_EQUAL_MESSAGE(c.cut, r.resp.body.find(own) == std::string::npos, at.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(what == "encrypted" && !c.cut, (int)step.meta.size(), at.c_str());
     TEST_ASSERT_TRUE_MESSAGE(step.text.size() > 5 && step.text.compare(step.text.size() - 5, 5, "Done.") == 0, at.c_str());
     if (what.empty()) TEST_ASSERT_TRUE_MESSAGE(step.text.find(own + "Done.") != std::string::npos, at.c_str());
     TEST_ASSERT_EQUAL_UINT32(2041, step.usage.promptTokens);
   }
-  TEST_ASSERT_TRUE_MESSAGE(cuts >= 1, "no string of the model's own was cut: the rows show nothing");
 }
 
 // Before every connector call Claude's thinking is sent back: whole it is kept, without its end neither it nor what follows.
