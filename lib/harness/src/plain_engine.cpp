@@ -773,8 +773,8 @@ class TurnRun {
     Status st = closeDangling();   // first: a drop never takes a call before its late result is stored
     t_.firstQ = own;
     if (st.ok()) makeRoom();
-    t_.firstQ = own ? own : c_.nextQ;
     if (own) resumedTurn();
+    else t_.firstQ = c_.nextQ;
     if (st.ok()) st = storeInput(in);
     if (!st.ok()) return st;
     channelNote(in);         // E2-Z13: the channel's form, after the cache point, when it changed
