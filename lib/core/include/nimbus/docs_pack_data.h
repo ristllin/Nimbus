@@ -2645,7 +2645,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    its first line and the result's last ones say how much. After a restart a waiting result is read from its
    start, with its closing lines (those of a reply over 16 KB are not in its file); a report turn the restart cut before
    its answer went out runs once more. It finds the results where the first try stored them, and one line of the
-   device's names them; cut a second time, they go out as they are. Every result is a note of its own in the
+   device's names them, and its request holds each of them as the first try had it. Where that does not fit (a head
+   with less room answers now), no request goes out and the results go out as they are; so they do when they are cut a second time. Every result is a note of its own in the
    conversation, and all of a chat's come in one turn: one that the conversation cannot keep (a line holds 60,000
    bytes) goes out as it is, and the turn tells the others. A report turn that a limit of yours stopped before any reply has told
    nobody: its results go out as they are after a minute, or are told once the limit is raised. A result that was told
@@ -2660,11 +2661,11 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    conversation could not keep them. A report turn that starts the next helper without a word sends its results at once, and the
    later report tells them again. On a hosted instance a file sent with a caption does not count as a word, so the
    results follow it. A restart in the moment between the end of a report turn and the note that its results are told
-   has two effects: a routine's silent results go out once, and on a hosted instance so do those of a report turn that
-   wrote to the person only with its own send tool. Mid-run the chat stays quiet: results accumulate until every
-   spawned sub-agent has finished (the batch **drains**).)NIMBUSDOC"},
+   has two effects: a routine's silent results go out once, and on a hosted instance so do those of a report turn that)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-2", "Results - how output reaches you (2/4)",
-   R"NIMBUSDOC(2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
+   R"NIMBUSDOC(   wrote to the person only with its own send tool. Mid-run the chat stays quiet: results accumulate until every
+   spawned sub-agent has finished (the batch **drains**).
+2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
    block and a `[SYSTEM]` preamble - no user message. It runs under the same
    unattended rails as scheduled loops (sub-agent output is untrusted web
    content: no `reboot`, no `ttsOn`, no `loop.create`, etc.).
@@ -2706,11 +2707,11 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    the owner gave a catalog connector never counts on its own (a Notion
    connector named "notes" does not claim "summarize the meeting notes"). The wire
    carries only connector ids, and a custom Studio connector rides by UUID, so
-   the dispatch also runs the attach once on a scratch document that is never
-   sent (`kMistralIdentityProbe`), which adds each connector's device name and
-   type: a task that says "pull my deals from crm" is matched to the connector)NIMBUSDOC"},
+   the dispatch also runs the attach once on a scratch document that is never)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-3", "Results - how output reaches you (3/4)",
-   R"NIMBUSDOC(   named `crm` on the device (a plain-word name such as `crm` or `notes` counts
+   R"NIMBUSDOC(   sent (`kMistralIdentityProbe`), which adds each connector's device name and
+   type: a task that says "pull my deals from crm" is matched to the connector
+   named `crm` on the device (a plain-word name such as `crm` or `notes` counts
    in an owner-data frame like "from crm" or "my notes"; one with a digit, a
    separator or mixed case, such as `crm-eu` or `HubSpot`, counts anywhere), and an
    explicit id such as `notion_mcp` still reads as Notion. After it, `countsAsConnectorRun` decides which runs count for that

@@ -1514,6 +1514,59 @@ static void test_reports_of_a_larger_head_never_stop_a_smaller_one() {
   }
 }
 
+// Review W7: a report turn that a restart cut runs once more on a head whose requests hold 85,000 B. Its report is an earlier turn's note
+// by then, and the ladder showed it as its first line, also when the older reports alone freed enough, or a message in between had
+// moved the line over it: the assistant said "It is in." about a report that was not in the request, and nobody heard of it again. Now
+// such a request holds it as it was cut; where it cannot, or where a summary takes it as the turn starts, none goes out and the result
+// goes out as it is. Every other summary fails here.
+static void test_a_second_try_holds_its_report_or_sends_it() {
+  struct Case { int older; size_t words; int between; bool summed, fits; };
+  for (const char* head : {kRouted, "mistral-large-2512"})
+    for (const Case& c : {Case{2, 5000, 0, false, true}, Case{2, 5000, 1, false, true}, Case{0, 6000, 0, false, false}, Case{0, 3000, 8, true, false}}) {
+      const std::string what = std::string(head) + ", " + std::to_string(c.older) + " older, " + std::to_string(c.between) + " messages between";
+      const std::string words(c.words, 'w'), finding = LongReports::mark(c.older + 1);
+      LongReports r("", 1);
+      for (int i = 0; i < c.older; ++i) r.wave();
+      const auto talk = [&](Device& dev, const std::string& text) {
+        dev.model.respondWith([&words](const sp::Recorded& q, size_t) { return sp::say(has(q.body, "\"tools\"") ? "Fine. " + words : std::string()); });
+        TEST_ASSERT_TRUE_MESSAGE(dev.say(text).ok(), what.c_str());
+      };
+      for (int i = 0; i < 6; ++i) talk(r.dev, "message " + std::to_string(i) + " " + words);
+      TEST_ASSERT_TRUE(r.dev.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+      r.dev.model.respondWith([](const sp::Recorded&, size_t) -> sp::Step { throw ReportCut{}; });
+      bool cut = false;
+      try {
+        r.dev.pumps(6, 5000);
+      } catch (const ReportCut&) {
+        cut = true;
+      }
+      TEST_ASSERT_TRUE(cut);
+      Device after(r.kept);
+      after.smallHead = head;
+      TEST_ASSERT_TRUE(after.boot().ok());
+      for (int i = 0; i < c.between; ++i) talk(after, "And the next? " + words);
+      after.sent.clear();
+      int asked = 0;
+      size_t held = 0, body = 0;
+      after.model.respondWith([&](const sp::Recorded& q, size_t) {
+        if (!has(q.body, "\"tools\"")) return sp::say(c.summed ? "+F Fact 1: they talked about the day and its small jobs, " + std::string(200, 'f') + "." : "");
+        const size_t at = q.body.find(finding);
+        held = at == std::string::npos ? 0 : q.body.find_first_not_of('x', at + finding.size()) - at - finding.size();
+        body = q.body.size(), ++asked;
+        return sp::say("It is in.");
+      });
+      after.pumps(6, 5000);
+      TEST_ASSERT_EQUAL_MESSAGE(c.fits, asked, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(c.fits ? 16000 : 0, (int)held, what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(body <= 85000, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(!c.fits, (int)after.delivered.size(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(1, after.reportsRun, what.c_str());
+      if (!c.fits) TEST_ASSERT_TRUE_MESSAGE(has(after.delivered[0], finding + std::string(3000, 'x')), what.c_str());
+      else TEST_ASSERT_TRUE_MESSAGE(has(after.sent.back(), "It is in."), what.c_str());
+      talk(after, "Thanks.");   // from now on it is an earlier report as the others are
+    }
+}
+
 // The large head fails inside the report turn and a stand-in with a smaller limit answers: it reads the notes as they were cut.
 static void test_a_stand_in_reads_the_reports_as_they_were_cut() {
   LongReports r("", 2);
@@ -3445,6 +3498,7 @@ int main(int, char**) {
   RUN_TEST(test_reports_wait_for_memory);
   RUN_TEST(test_long_reports_never_stop_the_chat);
   RUN_TEST(test_reports_of_a_larger_head_never_stop_a_smaller_one);
+  RUN_TEST(test_a_second_try_holds_its_report_or_sends_it);
   RUN_TEST(test_a_stand_in_reads_the_reports_as_they_were_cut);
   RUN_TEST(test_reports_start_no_summary_at_every_turn);
   RUN_TEST(test_a_result_behind_the_first_of_a_told_note_is_told);

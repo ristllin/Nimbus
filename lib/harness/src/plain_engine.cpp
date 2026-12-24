@@ -205,6 +205,7 @@ struct Turn {
   GuardLimits limits;
   GuardProgress progress;              // progressing or a loop (ruling 84 item 2; lane RB-X3)
   LadderState ladder;
+  uint64_t untold = 0;                 // TurnInput::untold (E2-RPT2, review W7): this note and what is behind it stay in the request
   RenderInput render;
   // E2-Z35 (ruling 138 item 3): the turn's view placements, and what the last render attached (committed when
   // its request is answered). They live with the turn: a new turn, a retried attempt and a report turn start at 0.
@@ -667,7 +668,7 @@ class TurnRun {
   }
   // How many resident items belong to closed turns (a prefix), and the oldest turn's number.
   size_t closedPrefix(uint32_t& oldest) const {
-    const uint64_t keepFrom = t_.firstQ ? t_.firstQ : c_.nextQ;
+    const uint64_t keepFrom = std::min(t_.firstQ ? t_.firstQ : c_.nextQ, t_.untold ? t_.untold : c_.nextQ);
     size_t n = 0;
     tx::ArenaEntry e;
     for (; n < d_.arena->count() && d_.arena->header(n, e).ok() && e.q < keepFrom; ++n)
@@ -751,6 +752,7 @@ class TurnRun {
     t_.ctx.startedAt = epoch();
     t_.ctx.startedMs = t_.startMs = d_.platform->nowMs();
     t_.tz = in.tzMinutes;
+    t_.untold = in.untold;
     t_.neutralSwitch = in.neutralSwitch;
     t_.memberLines = in.memberLines;
     // A resumed run's turn is open from its first item (its owner message, calls and results of the
@@ -904,7 +906,7 @@ class TurnRun {
   Status storeReports(const TurnInput& in) {
     t_.inbound = in.stored;   // lane E2-INT630: the files its results were saved to are the turn's own, as a message's
     Status st = Status::success();
-    bool any = in.reportsAgain;
+    bool any = in.untold != 0;
     for (size_t i = 0; i < in.reports.size(); ++i) {
       if (in.reports[i].empty()) continue;
       const Status put = note(in.reports[i], tx::NoteClass::Agent);
@@ -934,11 +936,15 @@ class TurnRun {
   // system text is composed, so the request carries the new summary.
   Status sized() {
     t_.ctx.dayStartMin = t_.setup.dayStartMin;
-    t_.ladder.closedThrough = c_.ladderLine;   // rung 1's line from the turns before (lane E2-FIX9)
+    t_.ladder.closedThrough = t_.untold ? std::min(c_.ladderLine, t_.untold - 1) : c_.ladderLine;   // rung 1's line from the turns before (lane E2-FIX9)
     const Status st = budget();
     if (st.ok()) (void)compactFirst(Urgency::IfDue);
-    return st;
+    return st.ok() && summedUp() ? Status::fail(Err::TooLarge, "plain::PlainEngine::sized") : st;
   }
+  // Lane E2-RPT2 (review W7): a summary took the report this turn is to tell (six messages came since it was cut): no request goes out
+  // about what it does not hold, and the result goes out as it is.
+  bool keepsWhole(uint64_t q) const { return t_.untold && q >= t_.untold; }
+  bool summedUp() const { return t_.untold && c_.head.thru >= t_.untold; }
 
   // Compaction first: the chat's compaction slot asked by the engine itself (never another idle slot),
   // at most once a turn. IfDue at turn open (a summary prepared ahead is swapped in with no wait), Now
@@ -2347,12 +2353,13 @@ class TurnRun {
     // "too long" it is the one compaction before the one retry (ruling 106 item 4).
     if (compactInTurn()) {
       ++t_.historyClimbs;   // E2-PHO1 review 4: the history changed
-      return true;
+      return !summedUp();
     }
     bool climbed = false;
     const uint64_t closedTo = over ? closedStubThrough(ask) : 0;
     if (closedTo > l.closedThrough) {
-      l.closedThrough = c_.ladderLine = closedTo;   // (1) the closed turns' bulk as stubs, oldest first, as far as needed
+      l.closedThrough = closedTo;   // (1) the closed turns' bulk as stubs, oldest first, as far as needed
+      c_.ladderLine = std::max(c_.ladderLine, closedTo);   // a turn that keeps an untold note whole stands below it
       climbed = true;
     } else if (over && openBulkBelow(rungTwoThrough())) {
       l.stubThrough = rungTwoThrough();   // (2) this turn's bulk older than the newest two rounds
@@ -2401,7 +2408,7 @@ class TurnRun {
   // the next climb goes further when that was not enough. The line then stays (ChatState::ladderLine) while the
   // turns after it grow back to the cap, so they share one cached prefix instead of a line that moves every turn.
   // Every one of them when the size is not known; the line as it stands when none is left. Lane E2-RPT2: a helper's report too
-  // (noteShown), above the line alone: the stub pointer does not shorten one.
+  // (noteShown), above the line alone: the stub pointer does not shorten one. Never from the note on that this turn is to tell.
   static constexpr size_t kLadderLowPercent = 75;
   uint64_t closedStubThrough(const ClimbAsk& ask) const {
     const size_t need = ask.bodyBytes > ask.bodyCap ? ask.bodyBytes - ask.bodyCap * kLadderLowPercent / 100 : kNotBulk;
@@ -2411,6 +2418,7 @@ class TurnRun {
     for (size_t i = 0; i < d_.arena->count() && freed < need; ++i) {
       tx::ArenaEntry e;
       if (!d_.arena->header(i, e).ok() || e.q <= t_.ladder.closedThrough || e.q > c_.lastClosedQ) continue;
+      if (keepsWhole(e.q)) break;
       const size_t frees = stubFrees(i, e, listed);
       if (frees == kNotBulk) continue;
       freed += frees;
@@ -2510,7 +2518,9 @@ class TurnRun {
     for (; done < spans.size() && lastQ[done] <= t_.ladder.omitThrough; ++done)
       if (need != std::numeric_limits<size_t>::max()) need += spans[done].bytes;
     uint32_t n = 0;
-    if (!tx::omissionSpan(spans, need, n).ok() || n <= done) return false;
+    if (!tx::omissionSpan(spans, need, n).ok()) return false;
+    while (n > done && keepsWhole(lastQ[n - 1])) --n;
+    if (n <= done) return false;
     return omit(lastQ[n - 1]);
   }
 

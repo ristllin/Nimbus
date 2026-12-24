@@ -289,9 +289,10 @@ struct TurnInput {
   // list (plain/prefix.h): the conversation holds the message that carries them.
   std::vector<std::string> stored;
   // Lane E2-RPT2: a report turn's notes, one for each result, each stored as its own agent note ("": that one is not stored
-  // here). reportsAgain: a result whose note the conversation holds already is told in this turn too.
+  // here). untold: the oldest note that the conversation holds already and this turn is to tell (0: none): every request of the turn
+  // holds it and what stands behind it whole, or none goes out (review W7).
   std::vector<std::string> reports;
-  bool reportsAgain = false;
+  uint64_t untold = 0;
   // Lane E2-PARK1: the head is held (startPast.held): the turn starts on the first fall-back the binding's
   // order names and sends nothing to the head. startLine: the person's line on the stand-in's reply ("":
   // none, the episode was told), startStored its form with no provider words; startKept: startLine without the

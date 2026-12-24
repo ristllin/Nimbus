@@ -509,7 +509,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    its first line and the result's last ones say how much. After a restart a waiting result is read from its
    start, with its closing lines (those of a reply over 16 KB are not in its file); a report turn the restart cut before
    its answer went out runs once more. It finds the results where the first try stored them, and one line of the
-   device's names them; cut a second time, they go out as they are. Every result is a note of its own in the
+   device's names them, and its request holds each of them as the first try had it. Where that does not fit (a head
+   with less room answers now), no request goes out and the results go out as they are; so they do when they are cut a second time. Every result is a note of its own in the
    conversation, and all of a chat's come in one turn: one that the conversation cannot keep (a line holds 60,000
    bytes) goes out as it is, and the turn tells the others. A report turn that a limit of yours stopped before any reply has told
    nobody: its results go out as they are after a minute, or are told once the limit is raised. A result that was told

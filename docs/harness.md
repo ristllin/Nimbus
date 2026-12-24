@@ -1281,6 +1281,9 @@ after a restart.
   freed and what rung 3 counts all ask that one function. A report without a saved file stays as it
   is, and so does a note an older version joined from several reports. The stored pointer and the tool
   fold do not touch a report: while a request fits, every report shows as it did when it came in.
+  A report turn that runs once more tells a note of an earlier turn (`TurnInput::untold`): every request
+  of that turn holds this note and what stands behind it whole. No rung goes past it, and a full arena
+  does not drop it. Where it does not fit, or where a summary takes it as the turn starts, no request goes out.
   A report is cut once, for the head its turn starts on (`JobEngine::FreshResult::shown`; the room is
   a sixth of that head's compaction mark for all reports of the turn): a stand-in, or a head chosen
   later, reads the stored note as it is. Compaction counts a report whole.

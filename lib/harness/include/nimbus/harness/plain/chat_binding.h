@@ -827,7 +827,8 @@ class ChatBinding {
   // Lane E2-RPT2 (review R1): the host can run no report turn now (a held head, a reached limit). What was told already is found out
   // all the same, so deliverReports lets those go and the raw form after the minute does not repeat them.
   void judgeReports(std::vector<agent::JobEngine::FreshResult>& results) const {
-    bool before = false, inView = false;
+    bool before = false;
+    uint64_t inView = 0;
     try {
       for (agent::JobEngine::FreshResult& f : results) f.fate = fateOf(f.tag, before, inView);
     } catch (const std::bad_alloc&) {   // no memory to read a stored report: those not judged wait as they are
@@ -1111,7 +1112,8 @@ class ChatBinding {
     uint32_t notes = 0;   // the new ones
     bool any = false;
     for (agent::JobEngine::FreshResult& f : results) {
-      bool before = false, inView = false;
+      bool before = false;
+      uint64_t inView = 0;
       f.fate = fateOf(f.tag, before, inView);
       in.reports.emplace_back();   // its place, in a refusal's bit too (TurnOutcome::reportsRefused)
       if (f.fate != Fate::InTurn) {
@@ -1122,7 +1124,7 @@ class ChatBinding {
       any = true;
       in.stored.insert(in.stored.end(), f.saved.begin(), f.saved.end());
       if (before) again += texts::stubs::kAgentId + f.tag;
-      if (inView) in.reportsAgain = true;
+      if (inView) in.untold = in.untold ? std::min(in.untold, inView) : inView;
       else in.reports.back() = " ", ++notes;   // its text below
     }
     // One turn's results take a sixth of what the conversation holds before a summary, in equal parts (each at least the 3,500 B of
@@ -1137,7 +1139,7 @@ class ChatBinding {
   }
 
   // What becomes of the result of job `tag`, by the conversation in RAM. `before`: a turn had it and did not tell it; `inView`:
-  // its note stands in the request. Of the turns that had it (its note, or the line that names it again):
+  // the q of its note where no summary covers it (0: it is stored anew). Of the turns that had it (its note, or the line that names it again):
   //   one with a delivery told it (the boot that sends a stored answer stores one too): a result whose job was not marked before a
   //     restart is not told a second time. Nothing else is a proof: an answer that was only stored may have reached nobody (review
   //     R2, R3);
@@ -1147,7 +1149,7 @@ class ChatBinding {
   //     sends it out as it is (lane E2-RPT2);
   //   one a restart cut runs again, once (lane E2-EVP2: the boot only closes it). Cut twice it goes out as it is: a report turn
   //     that brings the device down is not tried for ever.
-  agent::JobEngine::FreshResult::Fate fateOf(const std::string& tag, bool& before, bool& inView) const {
+  agent::JobEngine::FreshResult::Fate fateOf(const std::string& tag, bool& before, uint64_t& inView) const {
     namespace tx = nimbus::orch::tx;
     using Fate = agent::JobEngine::FreshResult::Fate;
     tx::ArenaEntry e;
@@ -1162,7 +1164,7 @@ class ChatBinding {
       if (e.turn == ends.told) return Fate::Told;
       if (e.turn == ends.silent) return Fate::Raw;
       before = true;
-      inView = inView || (note && engine_->head() && e.q > engine_->head()->thru);
+      if (note && engine_->head() && e.q > engine_->head()->thru) inView = e.q;
       if (e.turn != ends.limited && ++cuts == 2) return Fate::Raw;
     }
     return Fate::InTurn;
