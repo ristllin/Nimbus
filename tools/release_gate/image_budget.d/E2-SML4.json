@@ -1,0 +1,9 @@
+{
+  "lane": "E2-SML4",
+  "allowance_bytes": 4032,
+  "envs": {
+    "esp32s3-cyd-e1": 1760
+  },
+  "static_dram_bytes": 0,
+  "why": "Lane E2-SML4 (24 Dec 2026): eleven small faults and the cures of its review; 4,096 B granted by the coordinator. Code bytes in one worktree at 8e2e56fb1 against b8f7d0cc3: esp32s3-cyd-e2 +3,832 B, esp32s3-e2 +3,816 B, test-cyd-e2 +4,008 B, test-e2 +3,896 B, the four images without -e2 +3,768 to +3,944 B. The parts before the review: a helper's file names over a restart 1,056 B, a kept note that is saved and the owner's line about another person's 1,090 B, a given-up helper's bill 536 B, the rest under 200 B each; the review's cures about 780 B. The earlier engine's esp32s3-cyd-e1 +1,729 B, by function: the finished helper's record with its file names about 800 B, the given-up helper's bill about 380 B, small shared parts of the receipt and the spend store. No static DRAM."
+}
