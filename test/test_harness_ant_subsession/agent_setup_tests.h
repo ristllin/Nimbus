@@ -9,7 +9,8 @@
 namespace con1 {
 
 // Anthropic's agents by its documented rules: an update replaces the fields it names and keeps the others (so a list is emptied
-// only by an empty list), a session runs with what its agent holds when it is made, an archived agent starts no session.
+// only by an empty list), a session runs with what its agent holds when it is made. An archived agent or environment is read-only
+// and starts no session; `archived_at` says so when it is read.
 constexpr char kRefused[] = R"({"type":"error","error":{"type":"invalid_request_error","message":"tools: another fault"}})";
 struct Agents : agent::HttpTransport {
   struct One { JsonDocument config; bool archived = false; };
@@ -19,7 +20,10 @@ struct Agents : agent::HttpTransport {
   std::string lastSession;        // the last session request
   uint32_t updateWaitMs = 0;      // how long the last update may wait
   bool refusesOverrides = false;
+  std::string words;   // what a refused session is told instead of the recorded words; every session is, with `refusesAll`
+  bool refusesAll = false, envArchived = false;
   int agentRequests = 0, updateStatus = 200;   // 0: the update gets no answer
+  int envs = 0, reads = 0;
 
   static std::string address(const JsonDocument& config) { return std::string(config["mcp_servers"][0]["url"] | ""); }
   int live() const {
@@ -35,6 +39,11 @@ struct Agents : agent::HttpTransport {
       return;
     }
     std::string id = path.size() > 11 ? path.substr(11) : "agent_" + std::to_string(all.size() + 1);
+    if (path.size() > 11 && all[id].archived) {
+      out.status = 400;
+      out.body = kRefused;
+      return;
+    }
     const size_t slash = id.find('/');
     if (slash != std::string::npos) {
       all[id.substr(0, slash)].archived = true;
@@ -53,9 +62,11 @@ struct Agents : agent::HttpTransport {
     JsonDocument config = all[id].config;
     const bool own = sent["agent"].is<JsonObject>();
     for (JsonPair p : sent["agent"].as<JsonObject>()) config[p.key()] = p.value();   // a session's own lists, whole
-    if (all[id].archived || (own && (refusesOverrides || !fits(config)))) {
+    if (all[id].archived || envArchived || refusesAll || (own && (refusesOverrides || !fits(config)))) {
       out.status = 400;
-      out.body = all[id].archived ? fixture("session_create_400_archived_agent.json") : std::string(kRefused);
+      out.body = all[id].archived ? fixture("session_create_400_archived_agent.json")
+                 : envArchived    ? fixture("session_create_400_archived_environment.json") : std::string(kRefused);
+      if (!words.empty()) out.body = R"({"type":"error","error":{"type":"invalid_request_error","message":")" + words + R"("}})";
       return;
     }
     ran.push_back(address(config));
@@ -70,7 +81,11 @@ struct Agents : agent::HttpTransport {
   bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string&) override {
     out.status = 200;
     const std::string path = req.path.substr(std::min(req.path.find("/v1/"), req.path.size()));   // over the router: behind its own
-    if (path == "/v1/environments") out.body = r.env;
+    if (req.method == "GET" && path.rfind("/v1/sessions", 0) != 0) {
+      ++reads;
+      const bool gone = path.rfind("/v1/agents/", 0) == 0 ? all[path.substr(11)].archived : envArchived;
+      out.body = std::string("{\"id\":\"x\",\"archived_at\":") + (gone ? "\"2026-12-24T05:00:00Z\"" : "null") + "}";
+    } else if (path == "/v1/environments") envArchived = false, out.body = "{\"id\":\"env_" + std::to_string(++envs) + "\"}";
     else if (path.rfind("/v1/agents", 0) == 0) updateWaitMs = path.size() > 11 ? req.timeoutMs : 0, onAgents(path, req.body, out);
     else if (path == "/v1/sessions") onSession(req.body, out);
     else out.body = r.send;
@@ -162,6 +177,56 @@ inline void test_a_session_whose_own_lists_are_refused_does_not_start() {
   TEST_ASSERT_TRUE(LogCapture::contains("anthropic: create session HTTP 400: invalid_request_error: tools: another fault"));
 }
 
+// Lane E2-SML5 (list item 82): somebody archived the agent, the environment or both. The same start makes them anew and runs, with
+// the connectors of now, whether the set-up had changed too and whatever words the refusal has; the next one makes none.
+inline void test_sml5_an_archived_set_up_is_made_anew_in_the_same_start() {
+  for (int what = 1; what <= 3; ++what)
+    for (const bool changed : {false, true})
+      for (const char* words : {"", "This cannot be used."}) {
+        const std::string at = std::to_string(what) + (changed ? " changed " : " ") + words;
+        providers::antForgetIds();
+        Host h;
+        h.server = "https://a.example.test/mcp", h.helper("first");
+        h.provider.words = words;
+        if (what & 1) h.provider.all["agent_1"].archived = true;
+        if (what & 2) h.provider.envArchived = true;
+        if (changed) h.server = "https://b.example.test/mcp";
+        h.helper(at.c_str(), what & 1 ? 1 : 2);   // an agent has no delete: beside a dead environment the living one stays there
+        TEST_ASSERT_EQUAL_MESSAGE(2, h.provider.envs, at.c_str());
+        const int asked = h.provider.agentRequests, reads = h.provider.reads;
+        TEST_ASSERT_TRUE_MESSAGE(reads >= 1 && reads <= 2, at.c_str());
+        h.helper("the next", what & 1 ? 1 : 2);
+        TEST_ASSERT_EQUAL_MESSAGE(asked, h.provider.agentRequests, at.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(reads, h.provider.reads, at.c_str());
+      }
+}
+// A start refused for another reason keeps the set-up, also when its words speak of something archived: nothing is made anew, and
+// the refusal is the answer.
+inline void test_sml5_another_refusal_makes_no_new_set_up() {
+  Host h;
+  h.server = "https://a.example.test/mcp", h.helper("first");
+  const int asked = h.provider.agentRequests;
+  h.provider.refusesAll = true;
+  for (const char* words : {"Your credit balance is too low.", "file file_1 is archived"}) {
+    h.provider.words = words;
+    auto pd = h.d.contract();
+    pd.http = &h.provider;
+    pd.attachAnthropic = [&h](JsonDocument& doc) {
+      JsonObject s = doc["mcp_servers"].add<JsonObject>();
+      s["type"] = "url", s["url"] = h.server, s["name"] = "docs";
+    };
+    char jobId[72] = {};
+    TEST_ASSERT_EQUAL_MESSAGE((int)FabricErr::BadRequest, (int)providers::antDispatch(pd, "claude-sonnet-5", directive(), jobId), words);
+    TEST_ASSERT_EQUAL_STRING("", jobId);
+  }
+  TEST_ASSERT_EQUAL(asked, h.provider.agentRequests);
+  TEST_ASSERT_EQUAL(1, h.provider.envs);
+  TEST_ASSERT_EQUAL_STRING("env_1", h.d.antEnv.c_str());
+  h.provider.refusesAll = false;
+  h.helper("again");
+  TEST_ASSERT_EQUAL(asked, h.provider.agentRequests);
+}
+
 // Two models are two agents: a change reaches each at its own next helper, and one never stands for the other.
 inline void test_each_models_agent_is_kept_up_to_date() {
   Host h;
@@ -193,6 +258,8 @@ inline void test_over_the_router_an_agent_is_used_as_it_is() {
 inline void run() {
   RUN_TEST(test_an_update_that_fails_never_leaves_a_removed_connector);
   RUN_TEST(test_a_session_whose_own_lists_are_refused_does_not_start);
+  RUN_TEST(test_sml5_an_archived_set_up_is_made_anew_in_the_same_start);
+  RUN_TEST(test_sml5_another_refusal_makes_no_new_set_up);
   RUN_TEST(test_each_models_agent_is_kept_up_to_date);
   RUN_TEST(test_over_the_router_an_agent_is_used_as_it_is);
   RUN_TEST(test_a_changed_connector_reaches_the_next_helper);

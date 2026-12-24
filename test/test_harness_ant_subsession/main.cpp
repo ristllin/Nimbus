@@ -337,8 +337,8 @@ static void test_healthy_nvs_persists_without_warning() {
   TEST_ASSERT_EQUAL(0, countLog("not saved"));
 }
 
-// A stale session 404 forgets both ids even when the NVS clear is dropped too:
-// the next spawn re-creates instead of looping on the stale persisted ids.
+// A stale session 404 forgets both ids even when the NVS clear is dropped too: this very spawn re-creates them (lane
+// E2-SML5) instead of looping on the stale persisted ids.
 static void test_stale_404_forgets_ids_even_when_clear_is_dropped() {
   Recorded r;
   FakeProviderDeps d;
@@ -351,9 +351,8 @@ static void test_stale_404_forgets_ids_even_when_clear_is_dropped() {
   scriptCreates(d, r, true, true);
   scriptSessionAndTurn(d, r);
   char jobId[72] = {};
-  TEST_ASSERT_EQUAL((int)FabricErr::NotFound, (int)dispatch(d, directive(), jobId));
-  TEST_ASSERT_TRUE(LogCapture::contains("create session HTTP 404: not_found_error: agent not found"));
   TEST_ASSERT_EQUAL((int)FabricErr::Ok, (int)dispatch(d, directive(), jobId));
+  TEST_ASSERT_TRUE(LogCapture::contains("create session HTTP 404: not_found_error: agent not found"));
   TEST_ASSERT_EQUAL(1, countPath(d, "/v1/environments"));   // re-created, not the stale id
   const std::string retry =
       "{\"agent\":\"" + r.agentId + "\",\"environment_id\":\"" + r.envId + "\"}";
@@ -361,17 +360,17 @@ static void test_stale_404_forgets_ids_even_when_clear_is_dropped() {
 }
 
 // EVERY recorded answer that means "a cached id is dead" (deleted, unknown, or
-// archived env or agent - live bodies 2026-10-10) forgets both ids, so the next
-// spawn re-creates them; a 400 about anything else (the CUM-481 empty field)
-// keeps them. An archived env used to fail every spawn until NVS was erased.
+// archived env or agent - live bodies 2026-10-10) forgets both ids, and the same
+// spawn re-creates them (lane E2-SML5); a 400 about anything else (the CUM-481 empty
+// field) keeps them. What a 400 is about is read from the two resources themselves.
 static void test_every_dead_id_answer_forgets_the_cache() {
-  struct DeadCase { const char* fixture; int code; bool dead; };
+  struct DeadCase { const char* fixture; int code; bool dead; int reads; };
   const DeadCase cases[] = {
-      {"session_create_404_environment_not_found.json", 404, true},
-      {"session_create_404_agent_not_found.json", 404, true},
-      {"session_create_400_archived_environment.json", 400, true},
-      {"session_create_400_archived_agent.json", 400, true},
-      {"session_create_400_empty_environment_id.json", 400, false},
+      {"session_create_404_environment_not_found.json", 404, true, 0},
+      {"session_create_404_agent_not_found.json", 404, true, 0},
+      {"session_create_400_archived_environment.json", 400, true, 2},
+      {"session_create_400_archived_agent.json", 400, true, 1},
+      {"session_create_400_empty_environment_id.json", 400, false, 2},
   };
   for (const DeadCase& c : cases) {
     Recorded r;
@@ -381,12 +380,16 @@ static void test_every_dead_id_answer_forgets_the_cache() {
     d.antAgents = "claude-sonnet-5=ag_cached;";
     scriptUpdate(d, "ag_cached");
     d.http.script.push_back({"", "/v1/sessions", c.code, fixture(c.fixture)});
-    char jobId[72] = {};
-    TEST_ASSERT_NOT_EQUAL_MESSAGE((int)FabricErr::Ok, (int)dispatch(d, directive(), jobId), c.fixture);
-    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.dead ? "" : "env_cached", d.antEnv.c_str(), c.fixture);
+    for (int i = 1; i <= c.reads; ++i)
+      d.http.script.push_back({"", i == 1 ? "/v1/agents/ag_cached" : "/v1/environments/env_cached", 200,
+                               c.dead && i == c.reads ? "{\"archived_at\":\"2026-12-24T05:00:00Z\"}" : "{\"archived_at\":null}"});
     if (c.dead) scriptCreates(d, r, true, true);
-    scriptSessionAndTurn(d, r);
-    TEST_ASSERT_EQUAL_MESSAGE((int)FabricErr::Ok, (int)dispatch(d, directive(), jobId), c.fixture);
+    char jobId[72] = {};
+    if (c.dead) scriptSessionAndTurn(d, r);
+    TEST_ASSERT_EQUAL_MESSAGE((int)(c.dead ? FabricErr::Ok : FabricErr::BadRequest), (int)dispatch(d, directive(), jobId), c.fixture);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(c.dead ? r.envId.c_str() : "env_cached", d.antEnv.c_str(), c.fixture);
+    if (!c.dead) scriptSessionAndTurn(d, r);
+    if (!c.dead) TEST_ASSERT_EQUAL_MESSAGE((int)FabricErr::Ok, (int)dispatch(d, directive(), jobId), c.fixture);
     TEST_ASSERT_EQUAL_MESSAGE(c.dead ? 1 : 0, countPath(d, "/v1/environments"), c.fixture);
   }
 }

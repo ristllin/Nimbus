@@ -75,7 +75,8 @@ static const uint32_t kAntUnnamedWaitMs = 5000;
 // The wait of lane E2-TLS1 (reviews L4, J1 to J5) and the look of lane E2-EVP1. The earlier
 // engine waits only for a file the last message names, or a list that could not be read: two polls
 // more, or kAntOutputWaitMs, whichever is longer (the two polls alone up to v6.2.0); and it reads the
-// first page of the events at every look. It also leaves an agent as it was first made (lane E2-CON1: agentUpToDate).
+// first page of the events at every look. It also leaves an agent as it was first made (lane E2-CON1: agentUpToDate), and
+// knows an archived one by the refusal's words, at the next dispatch (lane E2-SML5: setUpGone).
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
 static constexpr bool kAntNewWait = true;
 #else
@@ -239,9 +240,10 @@ static std::string agentInMap(const std::string& map, const std::string& model) 
 // archived env/agent can never start a session again). Live-verified bodies
 // 2026-10-10: "Environment env_... is archived." / "agent agent_... is
 // archived and cannot be used to create a session" / "... not found".
+// The new engine reads a 400's reason from the two resources, not from its words (setUpGone).
 static bool cachedIdsDead(int code, const JsonDocument& doc) {
   if (code == 404) return true;
-  if (code != 400) return false;
+  if (kAntNewWait || code != 400) return false;
   const char* msg = doc["error"]["message"] | "";
   return strstr(msg, " is archived") != nullptr;
 }
@@ -460,32 +462,52 @@ static FabricErr turnUnanswered(const ProviderDeps& pd, const std::string& sessi
   return e;
 }
 
-FabricErr antDispatch(const ProviderDeps& pd, const char* defaultModel,
-                      const Directive& d, char outJobId[72]) {
-  if (!pd.key || pd.key("anthropic").empty()) { hlog::log("anthropic: no API key"); return FabricErr::Auth; }
-  AntIds& ids = antIds(pd);
-  FabricErr err = FabricErr::RemoteFail;
-  const std::string envId = envFor(pd, d, ids, err);
-  if (envId.empty()) return err;
-  std::string own;
-  const std::string agentId = agentFor(pd, d, defaultModel, ids, err, own);   // per-model agent (cached)
-  if (agentId.empty()) return err;
+// Is this resource archived? It is read-only for good then and starts no session.
+static bool archived(const ProviderDeps& pd, const std::string& path) {
+  JsonDocument filter, doc;
+  filter["archived_at"] = true;
+  return is2xx(antRequest(pd, "GET", path, std::string(), doc, filter, kAntUpdateMs)) && !doc["archived_at"].isNull();
+}
 
-  const Created session =
-      createCall(pd, d, "create session", "/v1/sessions", sessionBody(agentId, envId, own), err);
-  if (session.deadRef) {
-    // The cached env/agent are gone or archived provider-side - forget them
-    // (RAM and NVS) so the next dispatch recreates them.
+// Lane E2-SML5: is the session refused because its agent or environment is gone? A 404 says so; behind a 400 it is one reason
+// of many (an account without credit is another), so the two are read (free of charge).
+static bool setUpGone(const ProviderDeps& pd, const Created& session, const std::string& agentId, const std::string& envId) {
+  if (session.deadRef || !kAntNewWait || session.code != 400) return session.deadRef;
+  return archived(pd, "/v1/agents/" + agentId) || archived(pd, "/v1/environments/" + envId);
+}
+
+// The environment, the agent and a session of theirs, which runs nothing yet. "" + `err` on failure.
+static std::string sessionFor(const ProviderDeps& pd, const Directive& d, const char* defaultModel, FabricErr& err) {
+  AntIds& ids = antIds(pd);
+  // A cached set-up that is gone is made anew here, once; the earlier engine does so at the next dispatch.
+  for (int tries = kAntNewWait && !(ids.envId + ids.agentMap).empty() ? 2 : 1;; --tries) {
+    const std::string envId = envFor(pd, d, ids, err);
+    if (envId.empty()) return envId;
+    std::string own;
+    const std::string agentId = agentFor(pd, d, defaultModel, ids, err, own);   // per-model agent (cached)
+    if (agentId.empty()) return agentId;
+
+    const Created session = createCall(pd, d, "create session", "/v1/sessions", sessionBody(agentId, envId, own), err);
+    if (!session.id.empty() || !setUpGone(pd, session, agentId, envId)) return session.id;
+    // The cached env/agent are gone or archived provider-side - forget them (RAM and NVS).
     ids.envId.clear();
     ids.agentMap.clear();
     writeThrough(pd.setAntEnvId, pd.antEnvId, "", "env id reset");
     writeThrough(pd.setAntAgentMap, pd.antAgentMap, "", "agent map reset");
+    if (tries == 1) return session.id;
   }
-  if (session.id.empty()) return err;
+}
+
+FabricErr antDispatch(const ProviderDeps& pd, const char* defaultModel,
+                      const Directive& d, char outJobId[72]) {
+  if (!pd.key || pd.key("anthropic").empty()) { hlog::log("anthropic: no API key"); return FabricErr::Auth; }
+  FabricErr err = FabricErr::RemoteFail;
+  const std::string session = sessionFor(pd, d, defaultModel, err);
+  if (session.empty()) return err;
   // The job id must carry the session id WHOLE ("anthropic:<id>" in 72 bytes),
   // or polls and cancel would address a different session than the turn runs.
-  if (session.id.size() > 72 - sizeof("anthropic:")) {
-    hlog::logf("anthropic: create session: id too long (%u chars)", (unsigned)session.id.size());
+  if (session.size() > 72 - sizeof("anthropic:")) {
+    hlog::logf("anthropic: create session: id too long (%u chars)", (unsigned)session.size());
     return FabricErr::RemoteFail;
   }
 
@@ -498,15 +520,15 @@ FabricErr antDispatch(const ProviderDeps& pd, const char* defaultModel,
   // lists the session's /mnt/session/outputs/ files and the device downloads them).
   std::string task = d.instruction ? d.instruction : "";
   if (nimbus::orch::isFileSkill(d.skill ? d.skill : "")) task += kAntOutputsHint;
-  const int code = sendTurn(pd, session.id.c_str(), task.c_str(), turnDoc);
+  const int code = sendTurn(pd, session.c_str(), task.c_str(), turnDoc);
   if (code <= 0) {
     logCallFail("send turn", code, turnDoc);
-    return turnUnanswered(pd, session.id, t0);
+    return turnUnanswered(pd, session, t0);
   }
   if (!is2xx(code)) return chainErr(d, "send turn", code, turnDoc);
 
-  snprintf(outJobId, 72, "anthropic:%s", session.id.c_str());
-  hlog::logf("anthropic: session %s started", session.id.c_str());
+  snprintf(outJobId, 72, "anthropic:%s", session.c_str());
+  hlog::logf("anthropic: session %s started", session.c_str());
   return FabricErr::Ok;
 }
 

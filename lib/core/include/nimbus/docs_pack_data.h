@@ -2607,9 +2607,11 @@ has** (`antDispatch` in `lib/harness/src/providers/anthropic.cpp`):)NIMBUSDOC"},
   key problem, 404 a missing environment or agent, any other 4xx a refused
   request, and 5xx a provider fault.
 - **Dead ids are dropped.** When the session create says the cached environment
-  or agent is gone (404) or archived (a 400 "... is archived"), both cached ids
-  are dropped so the next spawn re-creates them. Before, an archived environment
-  failed every spawn until NVS was erased.
+  or agent is gone (404) or archived, both cached ids are dropped and the same
+  spawn makes them anew, once. A 400 has many reasons, so the device reads the
+  agent and the environment (`archived_at`) and keeps them when neither is
+  archived. Neither read costs anything. The earlier engine goes by the words of the
+  400 and makes them anew at the next spawn.
 - **A stopped session ends the job.** A session that stops for any reason other
   than finishing or waiting for input (for example `retries_exhausted`) ends as
   an error instead of running forever.
