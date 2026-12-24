@@ -661,6 +661,7 @@ bool followedByUnsent(const Answer& a, size_t i) {
   return next != "message" && next != "function_call" && next != "reasoning";
 }
 
+void usageOf(const Answer& a, ParsedStep& step);
 R7_NOINLINE void stepOf(const std::string& body, Answer& a, ParsedStep& step) {
   std::string refusal;
   for (size_t i = 0; i < a.items.size(); ++i) {
@@ -683,6 +684,10 @@ R7_NOINLINE void stepOf(const std::string& body, Answer& a, ParsedStep& step) {
     step.calls.clear();   // a refused answer runs nothing
     step.refusal = refusal.empty() ? a.reason : refusal;
   }
+  usageOf(a, step);
+}
+
+R7_NOINLINE void usageOf(const Answer& a, ParsedStep& step) {
   step.usage = a.usage;
   step.usage.responses = 1;
   step.usage.servedModel = a.model;
@@ -693,25 +698,33 @@ R7_NOINLINE void stepOf(const std::string& body, Answer& a, ParsedStep& step) {
   step.usage.promptTokens = cached < a.usage.promptTokens ? (uint32_t)(a.usage.promptTokens - cached) : 0;
 }
 
+constexpr char kShortened[] = "plain::openai.parse.shortened";
 // Why no answer can hold this item, or null: a call that cannot be answered; a string without its end where only a
 // connector's result may lose it (lane E2-BIG1).
 const char* unusable(const Item& it) {
   if (it.type == "function_call" && (it.callId.empty() || it.name.empty())) return "plain::openai.parse.callWithoutIdOrName";
-  return it.leftOut && it.type != "mcp_call" ? "plain::openai.parse.shortened" : nullptr;
+  return it.leftOut && it.type != "mcp_call" ? kShortened : nullptr;
 }
 
 R7_NOINLINE Status parseBody(const HttpResponse& in, ParsedStep& out) {
   if (in.status < 200 || in.status > 299) return Status::fail(Err::InvalidArgument, "plain::openai.parse.status");
   if (!nimbus::utf8Valid(in.body)) return Status::fail(Err::InvalidArgument, "plain::openai.parse.utf8");
   JsonReader j(in.body);
+  uint32_t lost = 0;   // E2-BIG1: what strings lost that no answer can do without
+  j.leftOut = &lost;
   Answer a;
   Ctx c{j};
   c.a = &a;
   if (!readObject(c, topKey) || !j.end()) return Status::fail(Err::InvalidArgument, "plain::openai.parse.json");
   if (a.object != "response" || !a.output) return Status::fail(Err::InvalidArgument, "plain::openai.parse.notAResponse");
   if (a.status == "failed" || a.error) return Status::fail(Err::InvalidArgument, "plain::openai.parse.failed");
+  const char* why = lost ? kShortened : nullptr;
   for (const Item& it : a.items)
-    if (const char* why = unusable(it)) return Status::fail(Err::InvalidArgument, why);
+    if (!why) why = unusable(it);
+  if (why) {   // read to its end: it says itself what it cost (review B7)
+    if (!a.usage.empty()) usageOf(a, out);
+    return Status::fail(Err::InvalidArgument, why);
+  }
   ParsedStep step;
   stepOf(in.body, a, step);
   out = std::move(step);

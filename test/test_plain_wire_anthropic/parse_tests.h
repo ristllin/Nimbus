@@ -171,6 +171,12 @@ void test_a_cut_malformed_or_error_body_fills_nothing() {
     }
     TXB_OK(parseBody(body + "\n", s));   // trailing white space is still the whole body
   }
+  // One that was read to its end and is no answer (a call nobody can answer) names what it cost, and nothing else (E2-BIG1).
+  TEST_ASSERT_FALSE(parseBody(R"({"type":"message","content":[{"type":"text","text":"a"},{"type":"tool_use","name":"x","input":{}}],"usage":{"input_tokens":7,"cache_read_input_tokens":3,"output_tokens":2}})", s).ok());
+  TEST_ASSERT_EQUAL_UINT32(10, s.usage.maxRequestIn);
+  TEST_ASSERT_EQUAL_UINT32(2, s.usage.completionTokens);
+  s.usage = nimbus::orch::TokenUsage{};
+  TEST_ASSERT_TRUE(empty(s));
   // The API's error body (recorded), as a 404 and as if it came with a 2xx.
   const std::string err = fixture("error_not_found.json");
   TEST_ASSERT_FALSE(parseBody(err, s, 404).ok());

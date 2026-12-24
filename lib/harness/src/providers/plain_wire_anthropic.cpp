@@ -759,24 +759,32 @@ void stepOf(const std::string& body, Answer& a, ParsedStep& step) {
   usageOf(a, step);
 }
 
+constexpr char kShortened[] = "plain::anthropic.parse.shortened";
 // Why no answer can hold this block, or null: a call that cannot be answered; a string without its end where only a
 // connector's result may lose it (lane E2-BIG1).
 const char* unusable(const Block& b) {
   if (b.type == "tool_use" && (b.id.empty() || b.name.empty())) return "plain::anthropic.parse.callWithoutIdOrName";
-  return b.shortened && b.type != "mcp_tool_result" ? "plain::anthropic.parse.shortened" : nullptr;
+  return b.shortened && b.type != "mcp_tool_result" ? kShortened : nullptr;
 }
 
 Status parseBody(const HttpResponse& in, ParsedStep& out) {
   if (in.status < 200 || in.status > 299) return Status::fail(Err::InvalidArgument, "plain::anthropic.parse.status");
   if (!nimbus::utf8Valid(in.body)) return Status::fail(Err::InvalidArgument, "plain::anthropic.parse.utf8");
   JsonReader j(in.body);
+  uint32_t lost = 0;   // E2-BIG1: what strings lost that no answer can do without
+  j.leftOut = &lost;
   Answer a;
   if (!j.object([&j, &a](const std::string& k) { return topField(j, k, a); }) || !j.end())
     return Status::fail(Err::InvalidArgument, "plain::anthropic.parse.json");
   if (!a.isMessage || !a.content || a.notAssistant)
     return Status::fail(Err::InvalidArgument, "plain::anthropic.parse.notAMessage");
+  const char* why = lost ? kShortened : nullptr;
   for (const Block& b : a.blocks)
-    if (const char* why = unusable(b)) return Status::fail(Err::InvalidArgument, why);
+    if (!why) why = unusable(b);
+  if (why) {   // read to its end: it says itself what it cost (review B7)
+    if (!a.usage.empty()) usageOf(a, out);
+    return Status::fail(Err::InvalidArgument, why);
+  }
   ParsedStep step;
   stepOf(in.body, a, step);
   out = std::move(step);

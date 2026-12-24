@@ -254,7 +254,7 @@ class WireCodec {
   virtual Dialect dialect() const = 0;
   // Fill `out` (host, path, headers, body, splices) for one request.
   virtual Status render(const RenderInput& in, HttpRequest& out) const = 0;
-  // Read one 2xx response body.
+  // Read one 2xx response body. Refused, `out` holds nothing, or the usage alone of an answer that was read to its end.
   virtual Status parse(const HttpResponse& in, ParsedStep& out) const = 0;
 };
 

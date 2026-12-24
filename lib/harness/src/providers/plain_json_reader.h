@@ -71,7 +71,7 @@ class JsonReader {
   // One string; its decoded text into `out` when given (escapes and surrogate pairs to UTF-8).
   bool str(std::string* out);
   // Where the transport may have shortened a string (long_answer.h): the bytes left out are added here. Null: such a string
-  // is not JSON, as any with a raw control byte.
+  // is not JSON, as any with a raw control byte. A wire that sets it for a whole answer refuses the answer when it is not 0.
   uint32_t* leftOut = nullptr;
   // `read()` reads such strings: what they lost is added to `lost`.
   template <typename F>

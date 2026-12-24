@@ -26,6 +26,19 @@ sp::Step tooLong(const std::string& provider) {
   return s;
 }
 
+// No string of it is long: nothing can be shortened, and the device stops where its room ends.
+sp::Step noRoom() {
+  std::vector<std::string> parts;
+  for (int i = 0; i < 40; ++i) {
+    std::string many;
+    for (int k = 0; k < 100; ++k) many += (k ? "," : "") + mct1::said(std::string(80, 'w'));
+    parts.push_back(many);
+  }
+  sp::Step s = mct1::claude(parts);
+  s.deviceReads = true;
+  return s;
+}
+
 // The board's case: the reply arrives, the look-up stays in the conversation, and a greeting after it brings no second one.
 void test_big1_a_long_result_loses_its_end_and_the_answer_arrives() {
   for (const std::string p : {"anthropic", "openai"}) {
@@ -110,7 +123,8 @@ void test_big1_a_long_answer_that_broke_off_is_not_too_long() {
 
 // What arrived is counted: the model read the connector's result, and the provider billed it.
 void test_big1_the_bytes_that_arrived_are_counted() {
-  const sp::Step sent = tooLong("anthropic");
+  const sp::Step sent = noRoom();
+  TEST_ASSERT_TRUE(sent.rawBody.size() > 256 * 1024 + 512);
   una1::Chat shortOne, longOne;
   shortOne.model.push(una1::cutBody());
   (void)shortOne.say("Read the whole wiki of bat.");
@@ -120,9 +134,63 @@ void test_big1_the_bytes_that_arrived_are_counted() {
   const auto& b = longOne.usage[0].slot[0];
   TEST_ASSERT_EQUAL_UINT32(740, a.out);   // what came of it was less than that: counted as before
   TEST_ASSERT_EQUAL_UINT32(740, b.out);
-  TEST_ASSERT_EQUAL_UINT32(sent.rawBody.size() / 7 * 2 - 740, b.in - a.in);   // all of it, what was dropped too
+  TEST_ASSERT_EQUAL_UINT32((256 * 1024 + 512) / 7 * 2 - 740, b.in - a.in);   // up to the read that had no room
   TEST_ASSERT_EQUAL_UINT32((uint32_t)longOne.filed(), (uint32_t)longOne.toldMicro());   // the limits inside the turn read it too
   TEST_ASSERT_EQUAL_UINT32((uint32_t)longOne.filed(), longOne.out.end.microUsd);
+}
+
+// Review B7: one that was read to its end and is no answer (a string of the model's own lost its end) says itself what it cost: as
+// much as the same answer in a form that can be read, the price of a long request too; never the estimate beside it.
+void test_big1_a_refused_answer_is_counted_by_its_own_usage() {
+  for (const char* model : {"claude-haiku-5-5", "claude-sonnet-5-5", "gpt-5.6-luna"}) {
+    const bool claude = model[0] == 'c';
+    uint32_t in[2] = {}, out[2] = {}, micro[2] = {};
+    for (const bool readable : {true, false}) {
+      sp::Step s = readable ? claude ? mct1::claude({mct1::said("Short.")}) : mct1::openai({mct1::omsg("Short.")}) : tooLong(claude ? "anthropic" : "openai");
+      const size_t at = s.rawBody.find("\"input_tokens\":20,");
+      s.rawBody.replace(at, 18, "\"input_tokens\":150020,");
+      const size_t named = s.rawBody.find(claude ? "claude-haiku-5-5" : "gpt-5.6-luna");
+      s.rawBody.replace(named, claude ? 16 : 12, model);
+      una1::Chat c(claude ? model : "claude-sonnet-5-5");
+      c.provider = claude ? "anthropic" : "openai";
+      TEST_ASSERT_TRUE(c.boot(model).ok());
+      c.model.push(s);
+      (void)c.say("Read the whole wiki of bat.");
+      TEST_ASSERT_EQUAL_STRING(readable ? "reply" : "provider:too-long", c.out.end.cause.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)c.usage.size(), model);
+      in[readable] = c.usage[0].slot[0].in, out[readable] = c.usage[0].slot[0].out, micro[readable] = (uint32_t)c.filed();
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(micro[readable], c.out.end.microUsd, model);
+    }
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(150020, in[0], model);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(in[1], in[0], model);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(out[1], out[0], model);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(micro[1], micro[0], model);
+  }
+}
+
+// Review B12: what a connector gave the model inside an answer that was lost, the model read once and new. The answer to the one
+// request after it, which writes the cache, says nothing of that: it is never counted as read from the cache.
+void test_big1_what_a_connector_gave_a_lost_answer_stays_new() {
+  uint32_t micro[2] = {}, in[2] = {}, read[2] = {};
+  for (const bool again : {false, true}) {
+    una1::Chat c;
+    c.platform.freeHeap = [] { return 60000u; };
+    TEST_ASSERT_TRUE(c.boot(c.name).ok());
+    sp::Step cut = mct1::claude({mct1::said("Looking. "), mct1::use("mcptoolu_1", "bat"), mct1::res("mcptoolu_1", std::string(200 * 1024, 'w'))});
+    cut.rawBody.resize(200 * 1024);
+    cut.localMemory = true;
+    c.model.push(cut);
+    if (again) c.model.push(una1::say("A cat.", 100, 0, 9000, 200));
+    else c.model.push(cut);
+    (void)c.say("Read the whole wiki of bat.");
+    TEST_ASSERT_EQUAL(2, (int)c.model.requests().size());
+    micro[again] = (uint32_t)c.filed(), in[again] = c.usage[0].slot[0].in, read[again] = c.usage[0].slot[0].cacheR;
+  }
+  const uint32_t given = 200 * 1024 / 7 * 2 - 740;
+  TEST_ASSERT_TRUE_MESSAGE(in[1] >= given, (std::to_string(in[1]) + " new, " + std::to_string(read[1]) + " read").c_str());
+  TEST_ASSERT_TRUE_MESSAGE(read[1] < given, std::to_string(read[1]).c_str());
+  TEST_ASSERT_TRUE(in[0] >= 2 * given);
+  TEST_ASSERT_TRUE_MESSAGE(micro[1] > micro[0] / 2, (std::to_string(micro[1]) + " of " + std::to_string(micro[0])).c_str());
 }
 
 void run() {
@@ -132,6 +200,8 @@ void run() {
   RUN_TEST(test_big1_no_other_head_is_asked);
   RUN_TEST(test_big1_a_long_answer_that_broke_off_is_not_too_long);
   RUN_TEST(test_big1_the_bytes_that_arrived_are_counted);
+  RUN_TEST(test_big1_a_refused_answer_is_counted_by_its_own_usage);
+  RUN_TEST(test_big1_what_a_connector_gave_a_lost_answer_stays_new);
 }
 
 }  // namespace big1

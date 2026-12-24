@@ -2101,7 +2101,8 @@ class TurnRun {
     // answer that reports no usage at all still counts: by its bytes (about 3.5 B a token,
     // kDefaultRequestTokens' rule; the exchange's noUsage, E2-UNA1), named by an event (ruling 79 item 1).
     RequestTokens rt{u.promptTokens, u.completionTokens, u.cacheReadTokens, u.cacheWriteTokens, u.cacheWrite1hTokens};
-    const bool answered = ex.requests && (ex.err == ExchangeErr::None || ex.err == ExchangeErr::Cut);
+    // (E2-BIG1: one that was read and is too long names it too, and the ledger prices a long request by it.)
+    const bool answered = ex.requests && (ex.err == ExchangeErr::None || ex.err == ExchangeErr::Cut || ex.err == ExchangeErr::TooLong);
     // Compaction's hot trigger reads the last answered request's whole prompt, never the turn's sum
     // (ruling 91 T4-ADV-01): maxRequestIn is input plus cache in every provider's meaning, and never an estimate.
     if (answered && u.maxRequestIn) t_.end.lastPromptTokens = u.maxRequestIn;

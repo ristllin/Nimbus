@@ -343,7 +343,7 @@ class Exchange {
     recordRequest(in_, http_, out_.ref);   // the dossier keeps this request by reference (RB-E3)
     out_.ref.dropped = dropped_;
     const uint32_t sentAt = deps_.platform->nowMs();
-    parseNoMemory_ = false;
+    parseNoMemory_ = billed_ = false;
     const bool answered = deps_.transport->exec(http_, resp, err) && resp.status > 0;
     httpStatus_ = answered ? resp.status : 0;
     verdict_ = classify(httpStatus_, resp.body, routed_, capHost_);
@@ -378,7 +378,7 @@ class Exchange {
   // stays bad counts the conversation whole once.
   void countIfLost(bool answered, const std::string& err, size_t arrived) {   // Malformed: a 2xx cut short, or one nobody can read
     const bool unread = verdict_.err == ExchangeErr::Malformed || verdict_.err == ExchangeErr::TooLong;
-    if (answered ? unread : orch::sentWithoutAnswer(0, err)) countLost((uint32_t)(arrived / 7 * 2));
+    if (answered ? unread && !billed_ : orch::sentWithoutAnswer(0, err)) countLost((uint32_t)(arrived / 7 * 2));
     // Review U1: this body is refused, so the lost tries of it were too and wrote nothing (what follows may be a new exchange).
     if (verdict_.err == ExchangeErr::Other && httpStatus_ / 100 == 4) lostWroteNothing(UINT32_MAX);
   }
@@ -427,6 +427,7 @@ class Exchange {
     if (arrived > wrote) {
       usage_.promptTokens += arrived - wrote;
       out_.lost.prompt += arrived - wrote;
+      lostGiven_ += arrived - wrote;
     }
     ++usage_.responses;
     // Only a conversation's own request marks its cache: a summary's or the park's check does not (they keep no `last`).
@@ -441,7 +442,8 @@ class Exchange {
   // warm from another chat (review U3): after a lost try that did write, the same body writes next to nothing.
   void lostWroteNothing(uint32_t answerWrote) {
     const uint32_t wrote = answerWrote >= lostWrite_ / 8 ? lostWrite_ : 0;
-    const uint32_t prompt = answerWrote >= out_.lost.prompt / 8 ? out_.lost.prompt : 0;
+    const uint32_t asked = out_.lost.prompt - lostGiven_;   // what a connector gave stays new: no request held it (E2-BIG1)
+    const uint32_t prompt = answerWrote >= asked / 8 ? asked : 0;
     if (in_.longCache) usage_.cacheWrite1hTokens -= wrote;
     usage_.cacheWriteTokens -= wrote;
     usage_.promptTokens -= prompt;
@@ -521,15 +523,18 @@ class Exchange {
   void read(const HttpResponse& resp) {
     ParsedStep step;
     const Status ps = req_.wire->parse(resp, step);
+    if (ps.ok() && step.usage.empty() && !step.usage.maxRequestIn) noUsage(step.usage, resp.body.size());   // E2-UNA1
+    billed_ = !step.usage.empty();   // one that was read to its end and refused names its cost too (E2-BIG1)
+    if (billed_ || ps.ok()) {
+      noteAnswered(step.usage);
+      lostWroteNothing(step.usage.cacheWriteTokens);
+      usage_ += step.usage;
+    }
     if (!ps.ok()) {
       parseNoMemory_ = ps.where == kParseNoMemory;   // E2-M1 round 3: the parse's own memory, by pointer
       verdict_.err = resp.tooLong && !parseNoMemory_ ? ExchangeErr::TooLong : ExchangeErr::Malformed;
       return;
     }
-    if (step.usage.empty() && !step.usage.maxRequestIn) noUsage(step.usage, resp.body.size());   // E2-UNA1
-    noteAnswered(step.usage);
-    lostWroteNothing(step.usage.cacheWriteTokens);
-    usage_ += step.usage;
     const bool cut = step.stop == StopReason::MaxTokens, full = step.stop == StopReason::Context;
     if (cut || full || step.stop == StopReason::Refusal)
       for (ToolCall& c : step.calls) c.complete = false;   // cut, cut short or refused arguments never run
@@ -742,6 +747,7 @@ class Exchange {
   bool haveCut_ = false;
   nimbus::orch::TokenUsage usage_;
   uint32_t lostWrite_ = 0;   // E2-UNA2: what the lost tries of it were counted to write to the cache (countLost)
+  uint32_t lostGiven_ = 0;   // E2-BIG1: the part of out_.lost.prompt that connectors gave inside lost answers (countLost)
   uint8_t sameHost_ = 0, capClimbs_ = 0;
   bool cutRetried_ = false, refusedClimbed_ = false, routerResent_ = false, refResent_ = false;
   bool photoRungUsed_ = false;   // E2-PHO1: the size refusal's photo rung, once an exchange
@@ -757,6 +763,7 @@ class Exchange {
   uint32_t refused0_ = 0;        // the working-allocation refusal count when this exchange began (E2-M1)
   bool memoryRetried_ = false;   // its one resend was considered (E2-M1)
   bool memoryResend_ = false;    // the next request is that resend: its read is capped (E2-M1 final round)
+  bool billed_ = false;          // the last answer named its cost (E2-BIG1: one that is refused can too)
   bool parseNoMemory_ = false;   // the last answer's parse was refused by the device's memory (E2-M1 round 3)
 };
 
