@@ -2973,3 +2973,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-SML4 (24 Dec 2026, list item 76, ordered by the coordinator)
 - prd: section 8.1 (a call kept for approval); AGENTS.md rule 9 (facts, no orders)
 - why: a note that a member's turn kept for approval read "kept for the owner's approval" and no more, and on the board the assistant told the member that "you" approve it. Where the person in the chat is not the owner the result now ends with "; the person in this chat is not the owner and cannot approve it" (64 B). In the owner's chat it reads as before. Tests: test_plain_rails test_a_tainted_turn_cannot_write_notes_skills_or_routines_without_pending, test_plain_chat_commands test_the_owner_hears_once_of_a_note_kept_for_another_person.
+
+### PC-0731: the guard's refusal says what helps
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 13739 -> 13785
+- sha8: 1f42a223 -> 78309c58
+- lane: E2-SML4 (24 Dec 2026, list item 75, ordered by the coordinator)
+- prd: section 8.1 (a tainted turn); AGENTS.md rule 9 (facts, no orders)
+- why: on the board the owner asked for a reminder to another person, the model looked an old result up in the same turn, and the guard refused with "this action needs the owner's own message", which he had just written. The line says what is so now: this turn read outside content and nothing was changed; the same order in his next message can run if nothing outside is read before it (153 B in place of 107 B). Test: test_plain_rails test_a_fixed_text_reminder_to_the_same_chat_is_allowed, where the repeated order runs in the next message and is refused again when something is looked up first.

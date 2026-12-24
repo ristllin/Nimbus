@@ -342,7 +342,9 @@ E2_CEILINGS = {
     # lines in a sub-agent's brief (182 B more; only in a brief, never in the head's request).
     # Lane E2-MCT1 (23 Dec 2026, ordered by the coordinator): moved by exactly the words added, PC-0721, what stands in
     # place of the result of a connector call the provider ran (335 B on 13,340 B; each shown only when its case occurs).
-    "tool_results": 13739,
+    # Lane E2-SML4 (24 Dec 2026, ordered by the coordinator): by exactly who may approve a kept note (64 B, PC-0730) and
+    # what helps after a refusal of the guard (46 B, PC-0731).
+    "tool_results": 13785,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

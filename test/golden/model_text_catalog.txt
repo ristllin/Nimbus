@@ -4,7 +4,7 @@
 # class core bytes=3204 ceiling=3204 entries=66 sha8=9c56ce92
 # class device_notes bytes=2652 ceiling=2652 entries=99 sha8=f0948ca2
 # class stubs bytes=855 ceiling=855 entries=38 sha8=889ec402
-# class tool_results bytes=13739 ceiling=13739 entries=822 sha8=1f42a223
+# class tool_results bytes=13785 ceiling=13785 entries=822 sha8=78309c58
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12910 ceiling=13312 entries=145 sha8=41e033ba
@@ -722,7 +722,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c8d3aea1	47	"faile
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	36142d16	133	"not run again: an earlier call this turn had the same tool and arguments, nothing was written since, and its result above still holds"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	53c9be46	146	"kept for the owner's approval, not run: this turn read outside content, so a change to notes, skills or routines waits until the owner approves it"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	7694d217	119	"not run: this turn read outside content, and the change could not be kept for the owner's approval; nothing was changed"
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	1d4832a7	107	"not run: this turn read outside content, and this action needs the owner's own message; nothing was changed"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	81f4278a	153	"not run: this turn read outside content, and nothing was changed. The same order in the owner's next message can run if nothing outside is read before it"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	fd1089bf	54	"web search is not set up on this device: no search key"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	38a81e87	6	"person"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	a39a7ffa	9	"assistant"

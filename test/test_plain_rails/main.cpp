@@ -596,6 +596,15 @@ void test_a_fixed_text_reminder_to_the_same_chat_is_allowed() {
   const std::vector<tx::Item> res = resultsOf(other.b, other.b.turnNo);
   TEST_ASSERT_EQUAL_STRING(texts::tool_results::kRailRefused, res[1].x.c_str());
   TEST_ASSERT_EQUAL_STRING(texts::tool_results::kRailPending, res[2].x.c_str());
+  // Lane E2-SML4 (list item 75): the refusal says what helps, and it is so: his order again in the next message runs, unless
+  // something outside is read before it. (It said "needs the owner's own message", which he had just written.)
+  TEST_ASSERT_TRUE(res[1].x.find("The same order in the owner's next message can run if nothing outside is read before it") != std::string::npos);
+  const std::vector<std::pair<std::string, std::string>> again = {
+      {"schedule", R"({"op":"create","kind":"reminder","when":"07:00","text":"x","chat_id":"2002"})"}};
+  turn(other, true, again, "Yes, remind her");
+  TEST_ASSERT_EQUAL(0, other.ran("schedule"));
+  turn(other, false, again, "Remind her at 7");
+  TEST_ASSERT_EQUAL(1, other.ran("schedule"));
 }
 
 // DoD 4: an owner-sent document taints the turn from its start; his typed text does not, a

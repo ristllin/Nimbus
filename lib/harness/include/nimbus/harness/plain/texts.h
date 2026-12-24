@@ -528,7 +528,7 @@ inline constexpr char kRailNoPending[] =
     "not run: this turn read outside content, and the change could not be kept for the owner's approval; nothing "
     "was changed";
 inline constexpr char kRailRefused[] =
-    "not run: this turn read outside content, and this action needs the owner's own message; nothing was changed";
+    "not run: this turn read outside content, and nothing was changed. The same order in the owner's next message can run if nothing outside is read before it";
 // web_search on a device that has no search key (lane E2-TOOLS, src/agent/tools_plain.cpp).
 inline constexpr char kWebSearchNoKey[] = "web search is not set up on this device: no search key";
 // search and view (lane E2-SRCH, plain_history.cpp): who a hit is from, the excerpt's cut mark, the
