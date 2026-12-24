@@ -1014,6 +1014,9 @@ seams. Nothing it does reads the reply for words, rewrites a stored item or adds
   the reply to the web page that waits for it (`WebChatBook::answered`), while the turn goes on.
   The check's line, the turn's summary row and anything else that turn still delivers reach the page
   from the history, once the turn ended.
+- **A failure is told once** (lane E2-SML4). A start of a sub-agent that the job engine refuses has the device's own line
+  in the chat, so no failed-write receipt repeats it (`ToolOutput::told`, `receiptLine`), also when the check cannot ask
+  because that very refusal paused the provider. Under a reply that claims the start, the receipt still comes.
 - **Shadow runs from the idle step**: a shadow turn is delivered as it is and queued;
   `idleStep` (HookSlot::ShadowProbe) probes it once and writes counters only.
 - **A probe request is not conversation**: it goes through `TruthDeps::probe`, never the engine's

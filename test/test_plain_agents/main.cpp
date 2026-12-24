@@ -1944,6 +1944,46 @@ static void test_the_devices_own_job_lines_do_not_stop_the_next_order() {
   }
   orch::providerPark().clear();
 }
+// Lane E2-SML4 (list item 89, board): a helper that could not start was told three times in one reply: the device's line, the
+// assistant's words and "Note: the change in this reply did not go through (...)". The note is what the reply check sends when it
+// cannot ask, and the refused start had parked the very provider it asks. The device's line says it: no note repeats it, except
+// under a reply that says the contrary. A failure the device told nobody of keeps its note.
+static void test_a_refused_start_is_told_once() {
+  using orch::truth::Verdict;
+  const auto note = [](const Device& dev) {
+    return std::count_if(dev.sent.begin(), dev.sent.end(), [](const std::string& s) { return has(s, "did not go through"); });
+  };
+  for (size_t i = 0; i < 4; ++i)
+    for (const Verdict says : {Verdict::No, Verdict::Error, Verdict::Timeout, Verdict::Yes}) {
+      orch::providerPark().clear();
+      Kept kept;
+      Device dev(kept);
+      int asked = 0;
+      dev.moreDeps = [&](plain::ChatBindingDeps& d) {
+        d.truthProbe = [&](const orch::truth::ProbeRequest&) {
+          ++asked;
+          orch::truth::ProbeResult r;
+          r.verdict = says;
+          return r;
+        };
+      };
+      TEST_ASSERT_TRUE(dev.boot().ok());
+      jobLines()[i].happens(dev);
+      const std::string what = std::string(jobLines()[i].what) + ", the check says " + std::to_string((int)says);
+      TEST_ASSERT_EQUAL_MESSAGE(1, asked, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.delivered.size(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(says == Verdict::Yes, (int)note(dev), what.c_str());
+    }
+  orch::providerPark().clear();
+  Kept kept;
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::call("agent_start", R"({"name":"sum"})"));   // no task: the tool refuses it, and the device says nothing
+  dev.model.push(sp::say("It did not start."));
+  TEST_ASSERT_TRUE(dev.say("Add it up.").ok());
+  TEST_ASSERT_EQUAL(0, (int)dev.delivered.size());
+  TEST_ASSERT_EQUAL(1, (int)note(dev));
+}
 // The name in the line of a run at its end is the head's own, written after a report was read: no more of it than a job's record
 // holds, for the line stands unfenced.
 static void test_a_line_holds_no_more_of_the_heads_name_than_a_record() {
@@ -2323,7 +2363,7 @@ static void test_fix610_a_refused_start_is_marked_as_the_accounts_state() {
   const orch::ToolResult r = dev.call("agent_start", R"({"name":"scan","task":"scan the news"})");
   TEST_ASSERT_FALSE(r.success);
   TEST_ASSERT_TRUE_MESSAGE(has(r.error, "no provider with a key can run it"), r.error.c_str());
-  TEST_ASSERT_EQUAL_STRING(orch::kToolCodeAccount, r.code.c_str());
+  TEST_ASSERT_EQUAL_STRING(orch::kToolCodeAccountTold, r.code.c_str());   // and the device told him itself (E2-SML4)
   TEST_ASSERT_EQUAL_STRING("", dev.call("agent_start", R"({"name":"scan"})").code.c_str());
 }
 
@@ -2388,7 +2428,7 @@ static void test_sml2_a_helpers_account_reason_stays_with_the_owner() {
         TEST_ASSERT_EQUAL_MESSAGE(!whole, has(text, kNotAgain), (what + ": " + text).c_str());
       }
       if (!c.starts) {   // the mark keeps the words off a receipt; what another chat gets is what is in it already
-        TEST_ASSERT_EQUAL_STRING_MESSAGE(orch::kToolCodeAccount, r.code.c_str(), what.c_str());
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(orch::kToolCodeAccountTold, r.code.c_str(), what.c_str());
         TEST_ASSERT_EQUAL_STRING_MESSAGE(r.error.c_str(), r.output.c_str(), what.c_str());
       }
       TEST_ASSERT_EQUAL_MESSAGE(whole ? 0 : 1, (int)s_logLines.size(), what.c_str());
@@ -2775,6 +2815,7 @@ int main(int, char**) {
   RUN_TEST(test_a_routines_helper_may_stay_silent);
   RUN_TEST(test_only_the_silent_report_is_sent_as_it_is);
   RUN_TEST(test_the_devices_own_job_lines_do_not_stop_the_next_order);
+  RUN_TEST(test_a_refused_start_is_told_once);
   RUN_TEST(test_a_line_holds_no_more_of_the_heads_name_than_a_record);
   RUN_TEST(test_a_report_the_limit_stopped_is_told_when_the_limit_is_raised);
   RUN_TEST(test_a_job_under_the_engine_1_fall_back_is_synthesized_once);

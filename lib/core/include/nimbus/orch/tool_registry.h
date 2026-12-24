@@ -35,6 +35,8 @@ namespace orch {
 // ToolResult::code of a failure whose words state the owner's account (no key, a refused one, an empty credit, a limit):
 // a chat that is not the owner's is never shown them (the model reads them). Lane E2-FIX610, set where the error is made.
 inline constexpr char kToolCodeAccount[] = "account";
+// The same where the device told the person of this failure itself, in a line of its own (lane E2-SML4).
+inline constexpr char kToolCodeAccountTold[] = "account-told";
 
 // The uniform tool result. `output` is the tool's text result; `error` is set
 // (and success=false) on failure. Never throws - a handler reports failure in-band.

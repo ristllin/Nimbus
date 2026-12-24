@@ -152,6 +152,7 @@ struct ToolOutput {
   bool isError = false;
   bool outside = false;  // outside content (web, fetch, connectors): taints the turn
   bool account = false;  // it states the owner's account (a key, a credit, a limit): orch::kToolCodeAccount
+  bool told = false;     // a failure the device told the person of itself: no note repeats it (kToolCodeAccountTold)
   std::string others;    // what a chat that is not his gets instead (account set; "": tool unavailable)
   // Lane E2-C2: the provider whose connector answered (connector_call): the turn's request may then go only to
   // that provider's head, or to another's with the owner's consent (a fall-back included). "" for every other tool.

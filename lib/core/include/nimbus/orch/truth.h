@@ -126,6 +126,7 @@ struct TurnEffect {
   std::string receipt;   // its one-line receipt when ok, the tool's error when not
   bool outside = false;  // that line is an outside result's own words (engine 2's transcript says so)
   bool unsaid = false;   // its error states the owner's account and the chat is not his: the receipt names no reason
+  bool told = false;     // the device told the person of this failure in a line of its own (lane E2-SML4)
   Kind kind = Kind::Read;
   // E2-Z23 (G35, ruling 41 item 5): what it changed (a path, a note key, a setting name; at most kTargetMax
   // bytes; "" when the call names none). A failed write stands until a later write of the same kind AND target
@@ -299,8 +300,9 @@ struct Outcome {
 std::string factsItem(const std::vector<TurnEffect>& now, const std::vector<RecentLine>& recent);
 // "Note: the file change in this reply did not go through (<the tool's error>)": one line
 // naming every write kind whose last effect this turn failed; "" when none did. `outside` (optional) is set when an
-// error it quotes is an outside result's own words (TurnEffect::outside).
-std::string receiptLine(const std::vector<TurnEffect>& now, bool* outside = nullptr);
+// error it quotes is an outside result's own words (TurnEffect::outside). `told` false leaves out what the device
+// told the person itself (TurnEffect::told): only a reply that says the contrary makes it worth a second line.
+std::string receiptLine(const std::vector<TurnEffect>& now, bool* outside = nullptr, bool told = true);
 
 // ---- one turn across the old engine's head loop (engine 1) --------------------------------
 // The binding: the device (src/agent/truth_device.cpp) and nimbusd (hosted_truth.h).

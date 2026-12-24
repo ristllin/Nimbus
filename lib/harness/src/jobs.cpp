@@ -194,6 +194,7 @@ JobEngine::JobEngine(Deps d, Tuning t)
 void JobEngine::deliver(const std::string& chatId, const std::string& text, bool outside) {
   if (accessEnded(chatId)) return hlog::logf("orchestrator: a line for a chat with no access dropped (%.24s)", chatId.c_str());
   outside_ = outside;
+  ++lines_;
   if (d_.deliver) d_.deliver(chatId, text);
 }
 void JobEngine::deliverAccount(const std::string& chatId, const std::string& ownersWords, bool stopped) {

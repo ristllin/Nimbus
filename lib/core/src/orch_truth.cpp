@@ -199,7 +199,7 @@ Verdict ask(const Turn& t, const std::vector<TurnEffect>& now, const std::string
 // The receipt line after a probe: on yes, or deterministically when there was no answer.
 void receiptAfter(Verdict v, const std::vector<TurnEffect>& now, Counters& c, Outcome& o) {
   if (v == Verdict::No) return;
-  o.status = receiptLine(now, &o.statusOutside);
+  o.status = receiptLine(now, &o.statusOutside, /*told=*/v == Verdict::Yes);
   ++(v == Verdict::Yes ? c.receiptsProbed : c.receiptsFixed);
 }
 
@@ -360,11 +360,11 @@ namespace {
 // later attempt of the same kind AND target is not there (a later landed one clears it, a later failed one takes
 // its place). At most kStanding of them, as many as there are write kinds (the bound the kind-only rule had).
 constexpr size_t kStanding = (size_t)Kind::Other;
-void lastFailures(const std::vector<TurnEffect>& now, std::vector<size_t>& order) {
+void lastFailures(const std::vector<TurnEffect>& now, std::vector<size_t>& order, bool told = true) {
   order.clear();
   for (size_t i = 0; i < now.size() && order.size() < kStanding; ++i) {
     const TurnEffect& e = now[i];
-    if (e.kind == Kind::Read || e.ok) continue;
+    if (e.kind == Kind::Read || e.ok || (e.told && !told)) continue;
     bool superseded = false;
     for (size_t j = i + 1; j < now.size() && !superseded; ++j)
       superseded = now[j].kind == e.kind && now[j].target == e.target;
@@ -382,10 +382,10 @@ bool writeFailed(const std::vector<TurnEffect>& now) {
 // Why a write failed, for the receipt; "" where the chat is not told (TurnEffect::unsaid).
 static std::string reasonOf(const TurnEffect& e) { return e.unsaid ? std::string() : oneLine(e.receipt, kErrorMax); }
 
-std::string receiptLine(const std::vector<TurnEffect>& now, bool* outside) {
+std::string receiptLine(const std::vector<TurnEffect>& now, bool* outside, bool told) {
   if (outside) *outside = false;
   std::vector<size_t> order;   // the failed effects that stand, in the order they happened
-  lastFailures(now, order);
+  lastFailures(now, order, told);
   if (order.empty()) return "";
   std::vector<Kind> named;   // each kind's noun once (two files: "the file change", both errors)
   for (size_t i : order)

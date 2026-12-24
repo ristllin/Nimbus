@@ -1706,7 +1706,8 @@ class ChatBinding {
     o.isError = !r.success;
     o.text = r.success ? r.output : r.error;
     o.outside = d_.outside && d_.outside(name);
-    o.account = r.code == nimbus::orch::kToolCodeAccount;   // E2-FIX610: set where the text is made
+    o.told = r.code == nimbus::orch::kToolCodeAccountTold;
+    o.account = o.told || r.code == nimbus::orch::kToolCodeAccount;   // E2-FIX610: set where the text is made
     if (o.account) o.others = r.success ? r.error : r.output;
     if (r.success) (void)deferredFromCode(r.code, o.deferred, o.deferredArg);   // E2-P-TOOLS: restart, head switch
     return o;

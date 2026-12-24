@@ -232,8 +232,9 @@ class Binding {
   // Which results of this boot state the owner's account (ToolOutput::account), by their items.
   void afterResult(const ResultCtx& c) {
     if (!seenFrom_) seenFrom_ = c.q;
-    if (c.turn && c.turn->turn != accountTurn_) accountTurn_ = c.turn->turn, account_.clear();
+    if (c.turn && c.turn->turn != accountTurn_) accountTurn_ = c.turn->turn, account_.clear(), told_.clear();
     if (c.output && c.output->account) account_.push_back(c.q);
+    if (c.output && c.output->told) told_.push_back(c.q);
   }
   bool statesAccount(uint64_t q) const {
     return !seenFrom_ || q < seenFrom_ || std::find(account_.begin(), account_.end(), q) != account_.end();
@@ -341,6 +342,7 @@ class Binding {
     e.receipt = r.text;
     e.outside = r.outside;
     e.unsaid = !r.ok && d_.ownerChat && !d_.ownerChat(d_.ownerCtx) && statesAccount(r.q);
+    e.told = std::find(told_.begin(), told_.end(), r.q) != told_.end();
     const bool reached = !r.routed || (d_.resolves ? d_.resolves(r.tool) : nimbus::orch::toolClassRow(r.tool) != nullptr);
     e.kind = receiptKind(r.tool, reached);
     // Lane E2-CCH2. A list is a read: no line and nothing saved, but the check sees what the reply may quote. A failed call
@@ -486,6 +488,7 @@ class Binding {
   bool open_ = false, finished_ = false, opened_ = false;
   uint64_t seenFrom_ = 0;            // the first result of this boot (an earlier one's mark is not known)
   std::vector<uint64_t> account_;    // the results of turn accountTurn_ that state the owner's account
+  std::vector<uint64_t> told_;       // ... and those the device told the person of itself (E2-SML4)
   uint32_t accountTurn_ = 0;
   // The reply checked last: its turn is TurnCtx::closed; that, or a report (hosted: not closed); it has words.
   bool closed_ = false, quiet_ = false, replied_ = false;

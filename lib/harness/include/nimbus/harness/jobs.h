@@ -501,6 +501,7 @@ class JobEngine {
   // provider's own reason, so in the conversation it stands in the outside-content fence. False: the device's own words, which
   // taint nothing, so the person's next order runs (plain/notices.h).
   bool deliversOutside() const { return outside_; }
+  uint32_t linesSent() const { return lines_; }   // the lines given to d_.deliver so far (lane E2-SML4: did a start tell him?)
   // `failed` marks the engine's OWN failure lines (provenance out of band: a
   // sub-agent reply that merely starts with "FAILED: " is still a finding).
   // `unverified` marks a result whose task asked for a connector that never ran
@@ -707,6 +708,7 @@ class JobEngine {
   // or a connector's (at most 23 characters: a longer one is cut, JobRecord::name), a provider's (15) and a model's (39).
   void deliver(const std::string& chatId, const std::string& text, bool outside = false);
   bool outside_ = false;
+  uint32_t lines_ = 0;
   mutable bool textOutside_ = false;   // the last ownerText holds words from outside (FreshResult::outside)
   // E2-FIX610: a line that names a key, a credit or a limit, or a step of the owner's: his chat's only (Deps::ownerChat;
   // spend_guard.h has the others'). `stopped`: of a helper that ran, else of one that did not start.

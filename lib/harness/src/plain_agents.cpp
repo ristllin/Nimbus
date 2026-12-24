@@ -130,7 +130,8 @@ struct Tools {
     orch::Spawn s;
     if (!spawnOf(a, s)) return orch::ToolResult::fail(tr::kAgentArgs);
     const std::set<std::string> before = openTags(journal());
-    if (!d.jobs->enqueueSpawn(s, chatId, /*quiet=*/true)) return refused(chatId);
+    const uint32_t lines = d.jobs->linesSent();
+    if (!d.jobs->enqueueSpawn(s, chatId, /*quiet=*/true)) return notStarted(d.jobs->takeSpawnNotes(chatId), lines);
     if (d.dispatchNow) {
       d.jobs->noteSpawned();
       d.dispatchNow();
@@ -141,18 +142,17 @@ struct Tools {
       if (j->get(i, r) && !before.count(r.tag) && chatId == r.chatId)
         return orch::ToolResult::ok(std::string(tr::kAgentStarted) + r.tag + tr::kAgentJob + r.jobId);
     const std::string notes = d.jobs->takeSpawnNotes(chatId);
-    if (!notes.empty()) return notStarted(notes);
+    if (!notes.empty()) return notStarted(notes, lines);
     return orch::ToolResult::ok(tr::kAgentQueued);
   }
 
-  orch::ToolResult refused(const std::string& chatId) {
-    return notStarted(d.jobs->takeSpawnNotes(chatId));
-  }
   // E2-FIX610: the job engine's reason is a key, a credit or a limit of the owner's in most of its refusals. E2-SML2: it
-  // chose the words for this chat already (JobEngine::accountWhy); the mark keeps them off a receipt.
-  static orch::ToolResult notStarted(const std::string& notes) {
+  // chose the words for this chat already (JobEngine::accountWhy); the mark keeps them off a receipt. `lines`: linesSent() before the start: a line since is the device's own about it.
+  orch::ToolResult notStarted(const std::string& notes, uint32_t lines) const {
     const std::string text = tr::kAgentNotStarted + notes;
-    return orch::ToolResult::failAccount(text, text);
+    orch::ToolResult r = orch::ToolResult::failAccount(text, text);
+    if (d.jobs->linesSent() != lines) r.code = orch::kToolCodeAccountTold;
+    return r;
   }
 
   orch::ToolResult list(const orch::Principal& who) {
