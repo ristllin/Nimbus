@@ -91,19 +91,28 @@ down no longer stops replies". Everything below is on the new engine (v6.x). The
 
 ### Measured
 
-All with the device's certificate check on, on Freenove 2.8 inch test boards, on builds of single parts of this release (23 and 24 Dec).
+All with the device's certificate check on, on Freenove 2.8 inch test boards, on builds of single parts of this release (23 and 24 Dec),
+unless a line says that it is this release put together.
 
 - **Following up on a look-up,** Claude Haiku 5.5, three chats with two follow-up questions each: a true answer taken back in 6 of 6 with
   v6.3.0, in 0 of 6 now, and in 0 of 6 in a second round.
 - **Long results,** prepared answers of about 300 KB in the form of Claude and of OpenAI: the reply arrived each time; v6.3.0 lost it each time. One
   real result of 284 KB with Haiku 5.5: the reply after 11.9 seconds, for 0.08 USD.
 - **The provider's own token counts:** 20 report turns, 6 wake-ups and 19 messages after them, with Sonnet 5.5, Haiku 5.5 and gpt-5.6-luna.
-  Every one took the earlier conversation from the service's memory, and none stored 1,500 tokens or more.
-- **Reply times** did not change on purpose. They were not measured again (v6.3.0: 4.4 and 4.0 seconds on Telegram with Sonnet 5.5 and gpt-5.6-luna).
-- **Computer tests:** the count of the final run is still to come.
+  Every one took the earlier conversation from the service's memory, and none stored 1,500 tokens or more. On this release put
+  together, with Sonnet 5.5: a report turn took all 7,900 tokens of the request before from there and stored 155. With OpenAI's real
+  service this was not repeated on it.
+- **Reply times,** this release put together, three texts on Telegram with Sonnet 5.5: 3.8 to 4.2 seconds, middle 4.1 (v6.3.0: 4.2 to
+  4.9, middle 4.4). Nothing was changed on purpose to make replies faster. With gpt-5.6-luna: not measured.
+- **Computer tests:** 8,174 passed on our computer, 2 were skipped, none failed. On GitHub's Linux 8,173 passed and 1 failed: the test
+  itself was at fault there, not the device's code, and is corrected. The release tools' own tests and the hosted service's tests pass.
 - **Free room for an update:** 441,584 B on the Freenove 3.5 and 4.0 inch boards, 441,648 B on the 2.8 inch, 474,864 B on the
   Nimbus Classic; our minimum is 300,000 B.
-- **Lowest free internal memory while three web pages load** was not measured again (v6.3.0: 9.4 to 14.3 KB, middle 12.3).
+- **Lowest free internal memory while three web pages load,** this release put together, on one board with a filled memory card (so
+  not to be compared with the figures of earlier entries): v6.3.0 went down to 5,132 B in ten runs, middle 9,168 B. This version stayed between 8,772 and 9,636 B in the
+  first five runs under the same conditions. In earlier runs under other conditions it went down to 4,252 and 5,208 B, and once to 1,012 B.
+  We have not seen a value that low on v6.3.0, and we do not know its cause. No restart in the first 30 runs of the two versions.
+  At rest this version has about 430 B less free than v6.3.0.
 - **Answer quality** was not measured for this release (last measured for v6.0.0).
 
 ### Known limits
@@ -113,6 +122,15 @@ reach helpers, the report that stores the conversation twice, and the cut after 
 
 - **An answer can be lost while Telegram cannot be reached.** The device tries to send it for 5 to 20 seconds and then gives up, and
   nothing tells you. The conversation has the answer, so ask for it again. This is older than this release; v6.3.0 does the same on a test board.
+- **When the main AI services are unavailable, there may be no answer although a backup is set up.** A backup that cannot hold the whole
+  conversation is passed over, and the message you get does not say so. This is older than this release and was seen on a device in use.
+- **A backup model that takes no images does not see your photos.** The assistant gets only a line for each photo. The device does not
+  tell you when a backup answered because a service was down for a moment; the Usage page shows it.
+- **A model the device has no entry for gets no photos,** although its service says that it takes them, as your main model and as a backup. We
+  saw it with GLM 5.4 at Mistral.
+- **When every AI service fails, the message names only the last one.** It does not say what was already saved before.
+- **Opening several pages of the web app at once can bring the device short of memory for a moment,** as in v6.3.0. A page may then load
+  slowly or need a second try.
 - **After an answer with ten or more connector calls,** Claude's service stores the whole conversation anew at your next message: about
   0.15 to 0.25 USD for 60,000 to 100,000 tokens with Sonnet 5.5 (computed), once for each such answer.
 - **The assistant can still doubt a true answer.** With Haiku 5.5 it wrongly corrected itself in 2 of 18 follow-up questions, once
@@ -123,23 +141,40 @@ reach helpers, the report that stores the conversation twice, and the cut after 
   once. Your next message after it no longer does.
 - **When a connector goes or comes back,** the AI service stores the conversation anew: about 0.25 USD for 100,000 tokens with Sonnet 5.5 (computed).
 - **With several connectors, the good ones can be missing** for one or a few messages after one fails. After a new sign-in it can
-  take up to 30 minutes until a connector is tried again; docs/connectors.md says how to have it tried at once.
+  take up to 30 minutes until a connector is tried again; docs/connectors.md says how to have it tried at once. The line that names the
+  one that is down can come a message later than with a single connector.
 - **A helper on OpenAI whose connector cannot be reached** may still fail.
 - **After several long reports, the next ones are shown shorter,** down to 3.5 KB, until the conversation is summed up. The saved file has all of it.
 - **Claude through a Cumulo key with a helper's report at every message:** the conversation is summed up at nearly every message, as before
   (found in a simulation).
+- **The assistant can say that a helper's report "may have been cut off" although it is whole.** A file without a last line break
+  is taken for a cut one. We saw that once with Haiku 5.5.
 - **A routine that starts a helper may stay silent about its result.** That is meant for "tell me only when something changed". If the model
   says nothing by mistake, you do not hear of it. We saw that once in twelve reports with gpt-5.6-luna.
 - **Findings longer than one message:** if the device restarts while the later parts wait for Telegram, those parts are not sent.
   The saved file and the conversation have them.
 - **One photo alone, when Telegram goes away right after it for more than about 70 seconds,** is still not saved to the memory card.
 - **A reminder or a message to another person, looked up in the same step,** is still refused. The assistant can now say what helps.
-- **Going back to v6.3.0** was not tried on a device.
+- **Going back to v6.3.0** lost nothing we know of on a test board: the chat went on, a helper's report was there whole, and older
+  photos opened. A connector's result stands there as a line that says it was removed.
 - **Hosted instances (Virtual Nimbus)** stay on v5.2.1 and get none of this release.
 
 ### Checked on a device
 
-The round on a board with this release put together is still to come.
+On two Freenove 2.8 inch boards (24 Dec), this release put together:
+
+- a new board, and updates by cable over v6.3.0 and v6.0.1: settings, limits, your own price, a routine and conversations kept;
+  fifteen starts in assistant mode and ten in Notifier mode without a crash. After one restart by cable the web page answered only after 155 seconds; we
+  do not know why;
+- back to v6.3.0 and forward again;
+- a real helper with Haiku 5.5: its report of 11,849 B reached the assistant whole, and the total was right. The assistant stood by a
+  real look-up when asked about it;
+- with prepared answers: a long report beside a connector's result of 300 KB in one chat; a helper that ends while Telegram is away for two
+  minutes; two restarts while the assistant works on the reports of two helpers. Each result was told once;
+- a connector that cannot be reached, alone and beside a working one: every message was answered;
+- three pages of the web app opened one after another, with a filled memory card, beside v6.3.0. Every page came
+  up in the end; what the device cannot answer at that moment, the page asks for again. The lowest free internal memory was
+  1,012 B, once, cause not known; with v6.3.0 it was 5,132 B. More under Measured.
 
 On a build with every part but the last small fixes (24 Dec), beside v6.3.0, with prepared answers and a stand-in for Telegram:
 
@@ -148,6 +183,8 @@ On a build with every part but the last small fixes (24 Dec), beside v6.3.0, wit
 - a long report at each of six messages: the first three whole, the next ones shorter, none lost, no summary;
 - ten minutes without Telegram while a helper ends, also with a restart in the middle: the findings came once;
 - one restart and two restarts while the assistant works on a report: told once;
+- hold to talk while a helper runs, with a recorded clip in the place of the microphone: what was said reached
+  the assistant before the device's next look at the helper;
 - three photos and then five minutes without Telegram: all three were saved to the card. v6.3.0 gave up after 23 seconds;
 - a connector's result of 300 KB, and what your next message says of the missing part.
 
@@ -168,7 +205,9 @@ No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their i
 - the first start over v6.1.0, v5.2.1 and v5.9.0;
 - a connector that is tried again after a real half hour and works at that try;
 - an answer that is cut off after a connector had worked;
-- a Claude helper whose set-up was archived, and hold to talk while a helper runs;
+- a Claude helper whose set-up was archived;
+- hold to talk with the microphone's own recording;
+- helpers and reports with OpenAI's real service on this release put together;
 - anything through a real Telegram chat, a board without a memory card, and a light ring's brightness.
 
 ## v6.3.0 - Faster replies, better reports from helpers, and several safety fixes
