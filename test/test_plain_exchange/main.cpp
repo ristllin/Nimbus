@@ -984,7 +984,7 @@ static void test_an_answer_over_the_transports_limit_is_too_long() {
   expectOk(whole.run());
   TEST_ASSERT_TRUE(whole.out.err == ExchangeErr::None);
   TEST_ASSERT_EQUAL_STRING("All of it.", whole.out.step.text.c_str());
-  TEST_ASSERT_EQUAL_STRING("No reply: the answer was longer than this device can take; nothing of it was kept.",
+  TEST_ASSERT_EQUAL_STRING("No reply: the answer was longer than this device can take; nothing of it was kept, and connector calls in it may have run.",
                            plain::exchangeLineStored(ExchangeErr::TooLong, "anthropic", 200).c_str());
 }
 
@@ -1287,7 +1287,7 @@ static void test_every_error_class_has_one_plain_line() {
       {ExchangeErr::Cut, 200, "That answer was cut short. Reply \"continue\" for the rest."},
       {ExchangeErr::Malformed, 200, "Something went wrong with the answer. Send your message again. (ref A07)"},
       {ExchangeErr::TooLong, 200,
-       "That answer was too long for the device, so none of it was kept. Ask for less at once, such as one page or one "
+       "That answer was too long for the device, so none of it was kept. Anything a connected service was asked to do may already be done. Ask for less at once, such as one page or one "
        "section. (ref A16)"},
       {ExchangeErr::Blocked, 200, "A safety check stopped that answer. Try asking another way."},
       {ExchangeErr::Other, 400,

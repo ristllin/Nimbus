@@ -3023,3 +3023,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-BIG1 (24 Dec 2026, ordered by the coordinator)
 - prd: section 8.1 (the rails: outside content); AGENTS.md rule 9 (facts, no orders)
 - why: where an answer would pass the 256 KB the device can hold, a connector's result in it is shortened while it is read, so that the reply still arrives. Its last line says what is missing, in the words the device has for a long text: "[text continues: 159744B more: not kept]" (lib/core/src/orch_tx_rules.cpp textNotKept). It stands at the end of the stored result, where view reads it, and behind the head an open turn shows. An answer that fits has no such line. Tests: test_long_answer; test_plain_chat_binding test_big1_the_result_says_how_much_was_not_kept.
+
+### PC-0742: the note behind an answer that was too long says that connector calls in it may have run
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2743 -> 2783
+- sha8: a858d854 -> 6949eb94
+- lane: E2-BIG1 (24 Dec 2026, the coordinator's ruling on the lane's review, B6)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: the provider runs a connector's calls inside its own answer. When that answer is too long and is dropped, a call in it may have sent, added or changed something, and nobody can read there whether it did. "nothing of it was kept" let the model, and the person, take it for not done, and ask for it a second time. The note says the possible effect as a fact now: "[device] No reply: the answer was longer than this device can take; nothing of it was kept, and connector calls in it may have run." (+40 B). The person's own line (A16, no model text) says it too: "Anything a connected service was asked to do may already be done." The note is no longer stored when words the model already wrote go out as the reply (review B9). The stored line of a routine whose answer was too long is the same text without its tag (review B8). Tests: test_plain_chat_binding long_answer_tests.h; test_schedule_binding test_a_run_whose_answer_is_too_long_has_failed.

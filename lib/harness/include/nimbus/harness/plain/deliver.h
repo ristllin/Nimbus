@@ -361,8 +361,10 @@ inline std::string unreadable(bool landed = false) {
   return stepped("Something went wrong with the answer.", " Send your message again.", std::string(), landed, "A07");
 }
 // Lane E2-BIG1: longer than the device can take. The same message would bring the same answer: the step is a smaller one.
+// Nobody can read there what a connected service did, so the line says that it may have (review B6).
 inline std::string tooLong(bool landed = false) {
-  return stepped("That answer was too long for the device, so none of it was kept.",
+  return stepped("That answer was too long for the device, so none of it was kept. Anything a connected service was asked to do may "
+                 "already be done.",
                  " Ask for less at once, such as one page or one section.", std::string(), landed, "A16");
 }
 inline std::string blocked(bool landed = false) {

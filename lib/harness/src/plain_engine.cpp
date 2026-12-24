@@ -2168,7 +2168,8 @@ class TurnRun {
   // Nothing came from the model: the exchange's one plain line ends the turn.
   Status failed(ExchangeErr err, const Status& st) {
     // Lane E2-BIG1: said behind the message, or the model reads it as unanswered and fetches the same again at every later one.
-    if (err == ExchangeErr::TooLong) (void)note(texts::device_notes::kAnswerTooLong, tx::NoteClass::Limit);
+    // Not when words the model already wrote go out: then he has a reply (review B9).
+    if (err == ExchangeErr::TooLong && !replyOf()) (void)note(texts::device_notes::kAnswerTooLong, tx::NoteClass::Limit);
     heldRoundFailed();
     if (t_.lastRound && t_.trip != GuardTrip::None) {   // the guard stopped the turn, not the provider
       t_.cause = std::string("limit:") + guardTripSlug(t_.trip);

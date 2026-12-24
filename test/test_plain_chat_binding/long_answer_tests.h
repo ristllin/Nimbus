@@ -5,8 +5,8 @@
 
 namespace big1 {
 
-const char kNote[] = "[device] No reply: the answer was longer than this device can take; nothing of it was kept.";
-const char kLine[] = "That answer was too long for the device, so none of it was kept. Ask for less at once, such as one page or one section. (ref A16)";
+const char kNote[] = "[device] No reply: the answer was longer than this device can take; nothing of it was kept, and connector calls in it may have run.";
+const char kLine[] = "That answer was too long for the device, so none of it was kept. Anything a connected service was asked to do may already be done. Ask for less at once, such as one page or one section. (ref A16)";
 
 // Answers of 284 KB, read as the device reads (long_answer.h). A long result of a connector loses its end; a long reply does
 // not, so that answer is too long.
@@ -121,6 +121,21 @@ void test_big1_a_long_answer_that_broke_off_is_not_too_long() {
   }
 }
 
+// Review B9: the words of an answer that was cut go out when the one after it is too long: he has a reply, and may ask for the
+// rest of it. No line behind it says that there was none.
+void test_big1_no_note_behind_a_reply_that_went_out() {
+  mct1::Rig r;
+  r.boot();
+  r.dev.model.push(mct1::claude({mct1::said("Half of it. "), mct1::use("mcptoolu_1", "bat"), mct1::res("mcptoolu_1", "A cat."), mct1::said("The rest is")}, "max_tokens"));
+  r.dev.model.push(tooLong("anthropic"));
+  r.say("Read the whole wiki of bat.");
+  TEST_ASSERT_EQUAL(2, (int)r.dev.model.requests().size());
+  TEST_ASSERT_TRUE_MESSAGE(r.dev.sent.front().find("Half of it.") != std::string::npos, r.dev.sent.front().c_str());
+  const std::string body = r.next("continue");
+  mct1::inOrder(mct1::talk(body), {"Read the whole wiki of bat.", "Half of it.", "continue"});
+  TEST_ASSERT_TRUE_MESSAGE(body.find("[device] No reply") == std::string::npos, "he read a reply");
+}
+
 // What arrived is counted: the model read the connector's result, and the provider billed it.
 void test_big1_the_bytes_that_arrived_are_counted() {
   const sp::Step sent = noRoom();
@@ -199,6 +214,7 @@ void run() {
   RUN_TEST(test_big1_the_conversation_says_why_there_is_no_reply);
   RUN_TEST(test_big1_no_other_head_is_asked);
   RUN_TEST(test_big1_a_long_answer_that_broke_off_is_not_too_long);
+  RUN_TEST(test_big1_no_note_behind_a_reply_that_went_out);
   RUN_TEST(test_big1_the_bytes_that_arrived_are_counted);
   RUN_TEST(test_big1_a_refused_answer_is_counted_by_its_own_usage);
   RUN_TEST(test_big1_what_a_connector_gave_a_lost_answer_stays_new);

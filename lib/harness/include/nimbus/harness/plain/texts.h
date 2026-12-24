@@ -364,7 +364,9 @@ inline constexpr char kReasonSep[] = ": ";   // before the provider's own reason
 inline constexpr char kCut[] = "The reply above was cut at the length limit.";
 // Lane E2-BIG1: the note behind a message whose answer was longer than the device reads. Without its tag (the first
 // kTagBytes) it is the stored line too.
-inline constexpr char kAnswerTooLong[] = "[device] No reply: the answer was longer than this device can take; nothing of it was kept.";
+inline constexpr char kAnswerTooLong[] =
+    "[device] No reply: the answer was longer than this device can take; nothing of it was kept, and connector calls in it "
+    "may have run.";
 inline constexpr size_t kTagBytes = 9;   // "[device] "
 inline constexpr char kBlocked[] = "The reply was blocked by moderation.";
 // Who answered, by the qualification table's provider slug.
