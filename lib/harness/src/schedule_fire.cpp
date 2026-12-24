@@ -122,10 +122,8 @@ bool storeMarks(Host& host, const std::string& id, const std::vector<plain::Rout
 
 FireOutcome outcomeOf(const plain::Status& st, const plain::FireReport& rep, uint64_t now) {
   const bool held = rep.result == plain::FireResult::Held;   // in the outbox: it goes when it can
-  // E2-BIG1 (review B8): an answer that is too long for the device is as long, and paid, at every fire: the routine has failed.
-  const bool tooLong = rep.outcome.end.cause == "provider:too-long";
   FireOutcome o;
-  o.ok = !tooLong && st.ok() && rep.result != plain::FireResult::Failed && (rep.status.ok() || held);
+  o.ok = st.ok() && rep.result != plain::FireResult::Failed && (rep.status.ok() || held);
   o.answered = rep.result == plain::FireResult::Sent || held;
   // A silent fire is not "the same result again" (the repeat breaker hashes this).
   o.detail = rep.output.text.empty() ? std::to_string(now) : rep.output.text;
@@ -133,7 +131,11 @@ FireOutcome outcomeOf(const plain::Status& st, const plain::FireReport& rep, uin
   // E2-UNA2: nor did one work that its provider never answered. No failure of the routine's: three would switch it off.
   o.cut = o.ok && (!rep.ownerLine.empty() || (!rep.outcome.rounds && rep.outcome.end.cause.rfind("provider:", 0) == 0));
   if (!o.ok) o.error = statusText(st.ok() ? rep.status : st);
-  if (tooLong) o.error = plain::texts::device_notes::kAnswerTooLong + plain::texts::device_notes::kTagBytes;
+  // E2-BIG1 (review B8): an answer that is too long for the device is as long, and paid, at every fire: the routine has failed.
+  if (rep.outcome.end.cause == "provider:too-long") {
+    o.ok = o.cut = false;
+    o.error = plain::texts::device_notes::kAnswerTooLong + plain::texts::device_notes::kTagBytes;
+  }
   return o;
 }
 
