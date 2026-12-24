@@ -1322,6 +1322,30 @@ static void test_the_files_of_a_result_outlive_a_restart() {
   }
 }
 
+// More names than the record has room for: the first ones come back whole, none cut inside its name.
+static void test_a_result_with_many_files_names_the_first_ones_after_a_restart() {
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Done};
+  kept.adapter.doneReply = "The plans are in the PDFs.";
+  for (const char c : {'a', 'b', 'c', 'd'}) kept.adapter.doneFiles.push_back({std::string("file_") + c, std::string(44, c) + ".pdf"});
+  {
+    Device before(kept);
+    TEST_ASSERT_TRUE(before.boot().ok());
+    TEST_ASSERT_TRUE(before.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+    before.busyReports = true;
+    before.pumps(3, 5000);
+  }
+  Device after(kept);
+  TEST_ASSERT_TRUE(after.boot().ok());
+  after.model.push(sp::say("Here are the plans."));
+  after.pumps(6, 5000);
+  TEST_ASSERT_EQUAL(1, after.reportTurns);
+  const std::string& body = after.model.last().body;
+  for (const char c : {'a', 'b'}) TEST_ASSERT_TRUE(has(body, " saved whole as agents/" + std::string(44, c) + ".pdf"));
+  TEST_ASSERT_FALSE(has(body, "agents/d"));
+  for (const std::string& f : after.artifacts) TEST_ASSERT_TRUE_MESSAGE(has(f, ".pdf") || has(f, ".md"), f.c_str());
+}
+
 // S2: a person wrote between the cut and the second try, and got the result as an answer. The second try is told so, and only it.
 static void test_a_second_try_is_told_that_it_is_one() {
   static const char kLine[] = "The first try of this report was cut short. If an answer after it told the person this already, say only what is new.";
@@ -2736,6 +2760,7 @@ int main(int, char**) {
   RUN_TEST(test_a_result_behind_the_first_of_a_told_note_is_told);
   RUN_TEST(test_the_files_of_waiting_results_are_known);
   RUN_TEST(test_the_files_of_a_result_outlive_a_restart);
+  RUN_TEST(test_a_result_with_many_files_names_the_first_ones_after_a_restart);
   RUN_TEST(test_a_second_try_is_told_that_it_is_one);
   RUN_TEST(test_a_blank_answer_cut_before_its_end_lets_the_chat_start);
   RUN_TEST(test_an_answer_a_channel_refuses_stays_for_a_later_boot);

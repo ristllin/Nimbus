@@ -87,7 +87,7 @@ struct FinishedJob {
   bool     unreported = false;
   // Lane E2-SML4: the other files saved for it, one path a line, while it is unreported: its report turn after a restart names
   // them and may send them. The last ones are left out where the stored record would grow past its buffer.
-  std::string files;
+  char     files[200];
 };
 
 // Same contract as serializeRecord: nothing usable is written when it would not fit (without its files).

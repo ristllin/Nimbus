@@ -628,7 +628,7 @@ class JobEngine {
   // (with the file its result was saved to), then mark its record seen.
   void finishJob(const nimbus::orch::JobRecord& rec, const std::string& artifact,
                  nimbus::orch::JobState final,
-                 const std::vector<std::string>& saved = {});
+                 const std::vector<std::string>* saved = nullptr);
   // SPAWN-JOURNAL-DURABILITY: the ack for a job whose record did not store.
   void deliverNotDurableAck(const PendingSpawn& p, const std::string& chatId, const std::string& suffix);
   std::string spawnProvider(const PendingSpawn& p) const;

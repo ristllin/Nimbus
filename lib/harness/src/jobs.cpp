@@ -1818,7 +1818,7 @@ void JobEngine::deliverNotDurableAck(const PendingSpawn& p, const std::string& c
 
 // L19-35: the finished-job record, then the seen mark (Journal::finish orders them).
 void JobEngine::finishJob(const orch::JobRecord& rec, const std::string& artifact, orch::JobState final,
-                          const std::vector<std::string>& saved) {
+                          const std::vector<std::string>* saved) {
   if (!d_.journal) return;
   orch::FinishedJob f{};
   strncpy(f.name, rec.name, sizeof(f.name) - 1);
@@ -1830,9 +1830,11 @@ void JobEngine::finishJob(const orch::JobRecord& rec, const std::string& artifac
   f.failed = final != orch::JobState::Done;
   // Engine 2: a parked result waits for its report turn (a stopped job has none).
   f.unreported = d_.reportTurns && final != orch::JobState::Cancelled;
-  if (f.unreported)
-    for (const std::string& p : saved)
-      if (p != artifact) f.files += (f.files.empty() ? "" : "\n") + p;
+  size_t at = 0;
+  if (f.unreported && saved)
+    for (const std::string& p : *saved)
+      if (p != artifact && at + p.size() + 2 <= sizeof(f.files))
+        at += (size_t)snprintf(f.files + at, sizeof(f.files) - at, "%s%s", at ? "\n" : "", p.c_str());
   if (!d_.journal->finish(rec.tag, f, final))
     hlog::logf("orchestrator: finished record %s not stored", rec.tag);
   if (d_.journal->droppedUnreported()[0])   // E2-REP6: every entry waited; that report is held in RAM only
@@ -2173,7 +2175,7 @@ int JobEngine::pump() {
       }
       // L19-35: finished (with the file it saved to) and seen, both stored before the
       // result is parked: a restart from here on never runs or delivers it again.
-      finishJob(rec, artifact, orch::JobState::Done, saved);
+      finishJob(rec, artifact, orch::JobState::Done, &saved);
       // Owning tenant = the SPAWNING chat's namespace, so a sub-agent result is
       // readable only by that chat (and admins) - same boundary as the memory tools.
       addFreshResult(rec.tag, jobLabel(rec).c_str(), reply,
@@ -2602,6 +2604,15 @@ void JobEngine::markReported(const std::string& tag) {
     hlog::logf("orchestrator: report mark for %s not stored", tag.c_str());
 }
 
+// The names in a finished record's `files`, one a line.
+static void addNames(const char* at, std::vector<std::string>& to) {
+  while (*at) {
+    const size_t n = std::strcspn(at, "\n");
+    to.emplace_back(at, n);
+    at += n + (at[n] ? 1 : 0);
+  }
+}
+
 // The results a restart left unreported: each one's saved file read back whole (the result as
 // it was parked, before the 3500-char view), or a true line when it cannot be.
 void JobEngine::restoreUnreported() {
@@ -2627,10 +2638,7 @@ void JobEngine::restoreUnreported() {
       showReport(text, 0, 0, "");
       freshChatId_ = w.chatId;
     }
-    for (size_t at = 0, end; at < w.files.size(); at = end + 1) {   // lane E2-SML4: what else it made
-      end = std::min(w.files.find('\n', at), w.files.size());
-      fresh_.back().saved.push_back(w.files.substr(at, end - at));
-    }
+    addNames(w.files, fresh_.back().saved);   // lane E2-SML4: what else it made
     hlog::logf("orchestrator: %s's report waited at the restart; it comes now", w.tag);
   }
 }

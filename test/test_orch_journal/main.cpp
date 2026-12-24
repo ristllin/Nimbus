@@ -816,20 +816,20 @@ static void test_finished_ring_keeps_the_last_eight_across_a_restart() {
   // Lane E2-SML4: whatever its files are called, the record is stored, with as many of the first ones as fit; never one that is
   // cut inside its name, and none that would have fitted is left out.
   for (const bool full : {false, true})
-    for (size_t len = 1; len <= 400; len += 7) {
+    for (size_t len = 1; len <= 160; len += 3) {
       FinishedJob f = full ? big : fin("sum", "agents", "agents/job0000-sum.md");
       if (!full) std::strcpy(f.tag, "job0000");
       const std::string a = "agents/" + std::string(len, 'a'), b = "agents/\"b\".pdf", c = "agents/c.png";
-      f.files = a + "\n" + b + "\n" + c;
+      std::snprintf(f.files, sizeof(f.files), "%s\n%s\n%s", a.c_str(), b.c_str(), c.c_str());
       TEST_ASSERT_TRUE_MESSAGE(serializeFinished(f, buf, sizeof(buf)) < sizeof(buf), std::to_string(len).c_str());
       TEST_ASSERT_TRUE_MESSAGE(deserializeFinished(buf, back), std::to_string(len).c_str());
       TEST_ASSERT_EQUAL_STRING(f.artifact, back.artifact);
       const std::vector<std::string> may = {f.files, a + "\n" + b, a, ""};
-      const size_t kept = std::find(may.begin(), may.end(), back.files) - may.begin();
-      TEST_ASSERT_TRUE_MESSAGE(kept < may.size(), back.files.c_str());
+      const size_t kept = std::find(may.begin(), may.end(), std::string(back.files)) - may.begin();
+      TEST_ASSERT_TRUE_MESSAGE(kept < may.size(), back.files);
       if (!kept) continue;
       FinishedJob more = f;
-      more.files = may[kept - 1];
+      std::strcpy(more.files, may[kept - 1].c_str());
       std::vector<char> room(4096);
       TEST_ASSERT_TRUE(serializeFinished(more, room.data(), room.size()) >= sizeof(buf));
     }
