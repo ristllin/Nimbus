@@ -465,7 +465,7 @@ static FabricErr turnUnanswered(const ProviderDeps& pd, const std::string& sessi
 
 enum class SetUp : uint8_t { Good, Gone, Unread };
 // Is this resource archived? It is read-only for good then and starts no session. Unread: nobody can say (no answer, a refusal,
-// a router that does not know the read, an answer without the field).
+// an answer without the field).
 static SetUp archived(const ProviderDeps& pd, const std::string& path) {
   JsonDocument filter, doc;
   filter["archived_at"] = true;

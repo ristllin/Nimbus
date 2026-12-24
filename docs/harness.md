@@ -352,8 +352,9 @@ a quiet background turn; the next owner turn says it).
   many to Telegram in the first two minutes, then about 9, then 4 (3 before) and none when
   none runs. An answer that says nothing new is not written down by the engine but once in
   15 seconds; the transport's trace line of each exchange stays in the RAM ring and on
-  serial. A question lets a person's message that waits go first, for 15 seconds at most, and what is said by hold to talk
-  while it is on its way (the question would wait for the same TLS work slot).
+  serial. A question lets a person's message that waits go first, and whatever holds the TLS work slot the question would
+  wait for, for 15 seconds at most. That is what is said by hold to talk while it is on its way, and also a large page sent
+  through Cumulo: while one loads, a helper's end may be noticed up to about 15 seconds later.
   A provider that fails is asked every 30 seconds, then more slowly. Still one connection at
   a time. A run that somebody stopped on its provider is over, and its report says so.
   A job whose questions all fail for 15 minutes is given up; time in which the device had no

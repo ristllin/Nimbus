@@ -1985,8 +1985,8 @@ uint32_t JobEngine::msToNextLook() const {
 }
 
 // The new cadence (lookGapMs): a look may hold the turn task, for seconds and up to two minutes when its provider goes silent,
-// so a person's message goes first, and his words by voice on their way over the one TLS work slot (E2-SML5: the look would wait
-// for it and then go before them). For a pollIntervalMs at most since the last turn: while Telegram is away one may seem to
+// so a person's message goes first, and whatever holds the one TLS work slot: his words by voice (E2-SML5: the look would wait
+// for the slot and then go before them), a large page sent through Cumulo. For a pollIntervalMs at most since the last turn: while Telegram is away one may seem to
 // wait all the time. The look stays due, so the next pass without a message makes it.
 bool JobEngine::lookGivesWay() {
   const bool waits = (d_.ownerWaiting && d_.ownerWaiting()) || (d_.slotTaken && d_.slotTaken());
