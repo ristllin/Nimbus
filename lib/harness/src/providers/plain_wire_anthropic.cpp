@@ -504,15 +504,21 @@ bool optStr(JsonReader& j, std::string& out) { return j.peek('"') ? j.str(&out) 
 // A connector's answer (lane E2-MCT1): a string, or its text parts; anything else in it holds no words.
 bool resultField(JsonReader& j, Block& b) {
   if (!j.peek('[')) return optStr(j, b.result);
-  return j.array([&j, &b] {
+  uint32_t unsaid = 0;   // what the text before this one lost: said right behind it (review B4), all of it once more at the end
+  return j.array([&j, &b, &unsaid] {
     if (!j.peek('{')) return j.skip();
     std::string type, text;
     const uint32_t before = b.leftOut;
     if (!j.object([&](const std::string& k) { return k == "type" ? optStr(j, type) : k == "text" ? optStr(j, text) : j.skip(); }))
       return false;
     b.shortened = b.shortened || b.leftOut != before;
-    if (type == "text") b.result += (b.result.empty() ? "" : "\n") + text;
-    else b.leftOut = before;   // a picture's bytes: never kept
+    if (type != "text") {
+      b.leftOut = before;   // a picture's bytes: never kept
+      return true;
+    }
+    if (unsaid) b.result += tx::textNotKept(unsaid);
+    unsaid = b.leftOut - before;
+    b.result += (b.result.empty() ? "" : "\n") + text;
     return true;
   });
 }

@@ -349,6 +349,28 @@ static void test_a_picture_in_a_result_costs_no_words() {
   TEST_ASSERT_EQUAL(0, (int)step.ran[0].tail);
 }
 
+// Review B4: of several texts in one result, the line stands right behind the one that lost its end, a whole one behind it is not
+// taken for the cut one, and the last line names all that is missing. A picture between them is no text and says nothing.
+static void test_the_line_stands_behind_the_text_that_lost_its_end() {
+  namespace tx = nimbus::orch::tx;
+  const std::string sent = answer(true, {}, R"(,{"type":"mcp_tool_use","id":"t1","name":"read","server_name":"s","input":{}},{"type":"mcp_tool_result","tool_use_id":"t1","content":[)"
+                                            R"({"type":"text","text":"The start."},{"type":"text","text":")" + std::string(30000, 'a') +
+                                            R"("},{"type":"image","source":{"type":"base64","data":")" + std::string(30000, 'A') +
+                                            R"("}},{"type":"text","text":"The second is whole."},{"type":"text","text":")" + std::string(20000, 'b') + R"("}]})");
+  const Read r = read(sent, 40000);
+  TEST_ASSERT_TRUE(r.room && r.shortened);
+  plain::ParsedStep step;
+  TEST_ASSERT_TRUE(parse(true, r, step).ok());
+  const std::string& got = step.ran[0].result;
+  const size_t from = got.find("aaaa"), to = got.find_first_not_of('a', from), b0 = got.find("bbbb"), b1 = got.find_first_not_of('b', b0);
+  const size_t lostA = 30000 - (to - from), lostB = 20000 - ((b1 == std::string::npos ? got.size() : b1) - b0);
+  TEST_ASSERT_TRUE(lostA > 0);
+  const std::string want = "The start.\n" + std::string(30000 - lostA, 'a') + tx::textNotKept((uint32_t)lostA) + "\nThe second is whole.\n" +
+                           std::string(20000 - lostB, 'b') + tx::textNotKept((uint32_t)(lostA + lostB));
+  TEST_ASSERT_EQUAL_STRING(want.c_str(), got.c_str());
+  TEST_ASSERT_EQUAL(tx::textNotKept((uint32_t)(lostA + lostB)).size(), step.ran[0].tail);
+}
+
 // Short strings without number have no end to lose: nothing more is read, and what stands there is no answer.
 static void test_an_answer_of_many_short_texts_has_no_room() {
   std::string part;
@@ -414,6 +436,7 @@ int main(int, char**) {
   RUN_TEST(test_only_a_connectors_result_may_lose_its_end);
   RUN_TEST(test_the_models_own_long_strings_do_not_lose_the_answer);
   RUN_TEST(test_a_picture_in_a_result_costs_no_words);
+  RUN_TEST(test_the_line_stands_behind_the_text_that_lost_its_end);
   RUN_TEST(test_an_answer_of_many_short_texts_has_no_room);
   RUN_TEST(test_an_answer_that_broke_off_is_not_too_long);
   RUN_TEST(test_the_servers_own_mark_is_never_taken);

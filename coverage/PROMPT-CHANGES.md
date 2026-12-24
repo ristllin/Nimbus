@@ -3022,7 +3022,7 @@ PC-0175, PC-0176: not used.
 - sha8: 889ec402 -> 889ec402
 - lane: E2-BIG1 (24 Dec 2026, ordered by the coordinator)
 - prd: section 8.1 (the rails: outside content); AGENTS.md rule 9 (facts, no orders)
-- why: where an answer would pass the 256 KB the device can hold, a connector's result in it is shortened while it is read, so that the reply still arrives. Its last line says what is missing, in the words the device has for a long text: "[text continues: 159744B more: not kept]" (lib/core/src/orch_tx_rules.cpp textNotKept). It stands at the end of the stored result, where view reads it, and behind the head an open turn shows. An answer that fits has no such line. Tests: test_long_answer; test_plain_chat_binding test_big1_the_result_says_how_much_was_not_kept.
+- why: where an answer would pass the 256 KB the device can hold, a connector's result in it is shortened while it is read, so that the reply still arrives. Its last line says what is missing, in the words the device has for a long text: "[text continues: 159744B more: not kept]" (lib/core/src/orch_tx_rules.cpp textNotKept). It stands at the end of the stored result, where view reads it, and behind the head an open turn shows. Where one result holds several texts, the same words with its own number also stand right behind each text that lost its end and has another one after it (review B4). An answer that fits has no such line. Tests: test_long_answer; test_plain_chat_binding test_big1_the_result_says_how_much_was_not_kept.
 
 ### PC-0742: the note behind an answer that was too long says that connector calls in it may have run
 - catalog: e2
