@@ -1984,6 +1984,64 @@ static void test_a_refused_start_is_told_once() {
   TEST_ASSERT_EQUAL(0, (int)dev.delivered.size());
   TEST_ASSERT_EQUAL(1, (int)note(dev));
 }
+// Lane E2-SML4 (review S1): the answer to agent_start is about the helper it asked for, never about another one. One that found no
+// free place is "queued", whatever became of an older one. Red before: with a full window it read the old reason of 'e', whose key
+// had been refused later ("not started", though 't' ran); with a free place the older queued one took it, and the answer named that
+// one's id (its agent_stop would have stopped the wrong helper), or that one's refusal.
+static void test_the_answer_to_a_start_is_about_that_helper() {
+  using E = agent::FabricErr;
+  const auto start = [](Device& dev, const std::string& name) {
+    return dev.call("agent_start", R"({"name":")" + name + R"(","task":"look up )" + name + R"("})");
+  };
+  const auto ran = [](const Kept& kept, const std::string& name) {
+    return std::count_if(kept.adapter.dispatched.begin(), kept.adapter.dispatched.end(),
+                         [&](const harness_test::FakeAdapter::SeenDirective& d) { return has(d.task, "look up " + name); });
+  };
+  const auto window = [&](Kept& kept, Device& dev) {   // four run, 'e' waits
+    kept.adapter.pollScript = {agent::JobState::Running};
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    for (const char* name : {"a", "b", "c", "d"}) TEST_ASSERT_TRUE(has(start(dev, name).output, "job"));
+    TEST_ASSERT_EQUAL_STRING(plain::texts::tool_results::kAgentQueued, start(dev, "e").output.c_str());
+  };
+  {   // the old reason of another helper
+    Kept kept;
+    Device dev(kept);
+    window(kept, dev);
+    kept.adapter.dispatchErr = E::Auth;
+    TEST_ASSERT_TRUE(dev.call("agent_stop", R"({"id":"job0000"})").success);
+    dev.pumps(2, 5000);   // the pump sends 'e': refused, the person reads the line
+    TEST_ASSERT_EQUAL(0, dev.jobs->pendingCount());
+    kept.adapter.dispatchErr = E::Ok;
+    TEST_ASSERT_TRUE(has(start(dev, "f").output, "job"));   // the window is full again
+    const orch::ToolResult t = start(dev, "t");
+    TEST_ASSERT_TRUE_MESSAGE(t.success, t.output.c_str());
+    TEST_ASSERT_EQUAL_STRING(plain::texts::tool_results::kAgentQueued, t.output.c_str());
+    TEST_ASSERT_TRUE(dev.call("agent_stop", R"({"id":"job0001"})").success);
+    dev.pumps(2, 5000);
+    TEST_ASSERT_EQUAL(1, (int)ran(kept, "t"));
+  }
+  for (const E older : {E::Ok, E::Auth}) {   // a place is free: the older one takes it, or is refused
+    Kept kept;
+    Device dev(kept);
+    window(kept, dev);
+    TEST_ASSERT_TRUE(dev.call("agent_stop", R"({"id":"job0000"})").success);
+    kept.adapter.dispatchErr = older;
+    const orch::ToolResult t = start(dev, "t");
+    TEST_ASSERT_EQUAL(older == E::Ok, (int)ran(kept, "e"));   // the rig lists no refused start
+    TEST_ASSERT_EQUAL(1, dev.jobs->pendingCount());             // 't' alone
+    TEST_ASSERT_TRUE_MESSAGE(t.success, t.output.c_str());
+    TEST_ASSERT_EQUAL_STRING(plain::texts::tool_results::kAgentQueued, t.output.c_str());
+  }
+  {   // the front one is held back (the gap between two starts, a full window): the new one waits behind it all the same
+    Kept kept;
+    Device dev(kept);
+    window(kept, dev);
+    TEST_ASSERT_EQUAL_STRING(plain::texts::tool_results::kAgentQueued, start(dev, "t").output.c_str());
+    TEST_ASSERT_EQUAL(2, dev.jobs->pendingCount());
+    TEST_ASSERT_EQUAL(0, (int)(ran(kept, "e") + ran(kept, "t")));
+  }
+}
+
 // Lane E2-SML4 (list item 63): a restart cut the report turn before the model answered. The person's next message is the first
 // answered request that carries the findings, so his order in it waits for his word; the one after it runs. A report turn the
 // model had answered before the cut is over: his next order runs. Red before: both ran.
@@ -2838,6 +2896,7 @@ int main(int, char**) {
   RUN_TEST(test_only_the_silent_report_is_sent_as_it_is);
   RUN_TEST(test_the_devices_own_job_lines_do_not_stop_the_next_order);
   RUN_TEST(test_a_refused_start_is_told_once);
+  RUN_TEST(test_the_answer_to_a_start_is_about_that_helper);
   RUN_TEST(test_the_first_order_behind_a_cut_report_is_held_to_the_rules);
   RUN_TEST(test_a_line_holds_no_more_of_the_heads_name_than_a_record);
   RUN_TEST(test_a_report_the_limit_stopped_is_told_when_the_limit_is_raised);
