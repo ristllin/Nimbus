@@ -1631,35 +1631,49 @@ static void withStandIn(LongReports& r) {   // Mistral takes a turn the head doe
   };
   r.head("");
 }
-// Lane E2-RPT2 (review W10): one message that a small stand-in answered leaves no report shortened for the large head after it. While the
-// stand-in answers, its line stays where it is, so its prefix does. Red before: 6 of 8 until the next summary.
-static void test_a_large_head_reads_the_reports_again_after_a_stand_in() {
-  LongReports r("", 2);
+// Lane E2-RPT2 (last reading, X9): the head's provider is overloaded, message after message starts on it and moves to the small stand-in. Its
+// ladder moved the line once, and the line stays: the request that the head refuses is no longer than what the stand-in can hold, so each
+// message is answered, and a helper that ends meanwhile is told in its turn. Red with a line that falls for the larger head: from the
+// second message on nobody was asked and he read that there is a problem at the AI service. The price, as on the base: the head reads the
+// older reports and results as their first line and stub too, until a summary is stored.
+static void test_a_small_stand_in_answers_every_message_of_an_outage() {
+  LongReports r("", 1, 3400);
   withStandIn(r);
-  for (int wave = 0; wave < 4; ++wave) r.wave();
-  r.dev.model.push(sp::say("Fine."));
-  TEST_ASSERT_TRUE(r.dev.say(std::string(20000, 'p')).ok());
-  TEST_ASSERT_EQUAL(8, r.asRead());
-  std::string before;
-  for (int i = 0; i < 2; ++i) {
-    r.dev.held = true;
-    r.dev.model.push(sp::say("Fine."));
-    TEST_ASSERT_TRUE(r.dev.say(std::string(8000, (char)('v' + i))).ok());
-    r.dev.held = false;
-    const std::string& body = r.dev.model.last().body;
-    TEST_ASSERT_TRUE(has(body, "mistral-large-2512") && body.size() <= 85000);
-    TEST_ASSERT_TRUE_MESSAGE(r.asRead() < 8, std::to_string(r.asRead()).c_str());
-    const std::string sent = body.substr(body.find("\"prompt_cache_key\""));   // behind max_tokens, which follows the money left
-    size_t same = 0;   // the second request begins as the first one, up to its newest message
-    while (same < std::min(sent.size(), before.size()) && sent[same] == before[same]) ++same;
-    TEST_ASSERT_TRUE_MESSAGE(!i || same + 400 > before.size(), (std::to_string(same) + " of " + std::to_string(before.size())).c_str());
-    before = sent;
-  }
-  for (int i = 0; i < 2; ++i) {
-    r.says("back again " + std::to_string(i));
-    TEST_ASSERT_TRUE(has(r.dev.model.last().body, "claude-haiku-5-5"));
-    TEST_ASSERT_EQUAL_MESSAGE(8, r.asRead(), std::to_string(i).c_str());
-  }
+  bool away = false;
+  int reads = 0, files = 0;
+  r.dev.reg.add("read_file", "Read a file.", [&files](ArduinoJson::JsonObjectConst, const orch::Principal&) {
+    return orch::ToolResult::ok("file " + std::to_string(files++) + " " + std::string(9000, 'f'));
+  }, R"({"type":"object","properties":{"path":{"type":"string"}},"required":["path"]})");
+  TEST_ASSERT_TRUE(r.dev.boot().ok());
+  r.dev.model.respondWith([&](const sp::Recorded& q, size_t) {
+    if (away && q.req.host == "api.anthropic.com")
+      return sp::httpError(529, R"({"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}})");
+    return reads > 0 && reads-- ? sp::call("read_file", R"({"path":"notes/)" + std::to_string(files) + R"(.md"})") : sp::say("Answered.");
+  });
+  const auto answered = [&](const std::string& text, int filesRead) {
+    reads = filesRead;
+    r.dev.sent.clear();
+    TEST_ASSERT_TRUE_MESSAGE(r.dev.say(text).ok(), text.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)r.dev.sent.size(), text.c_str());
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("1001|Answered.", r.dev.sent[0].c_str(), text.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(away, has(r.dev.model.last().body, "mistral-large-2512"), text.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(!away || r.dev.model.last().body.size() <= 85000, text.c_str());
+  };
+  for (int i = 0; i < 5; ++i) answered("before " + std::to_string(i), 1);
+  away = true;
+  answered("the first of the outage", 5);   // the stand-in's request grows over its cap, and the ladder moves the line
+  for (int i = 0; i < 3; ++i) answered("away " + std::to_string(i), 0);
+  away = false;
+  answered("back for one message", 0);
+  away = true;
+  for (int i = 0; i < 2; ++i) answered("away again " + std::to_string(i), 0);
+  r.dev.sent.clear();
+  TEST_ASSERT_TRUE(r.dev.call("agent_start", R"({"name":"a","task":"look"})").success);
+  r.dev.pumps(4, 5000);
+  TEST_ASSERT_EQUAL(1, r.dev.reportTurns);
+  TEST_ASSERT_EQUAL(0, (int)r.dev.delivered.size());
+  TEST_ASSERT_EQUAL(1, (int)r.dev.sent.size());
+  TEST_ASSERT_EQUAL_STRING("1001|Answered.", r.dev.sent[0].c_str());
 }
 // Lane E2-RPT2 (review W9): the large head is held, so the report turn starts on the small stand-in: its reports are cut for that one.
 // Red before: cut for the large head they fitted no request of the stand-in's. No request went out, the person read "too much to send
@@ -3764,7 +3778,7 @@ int main(int, char**) {
   RUN_TEST(test_long_reports_never_stop_the_chat);
   RUN_TEST(test_reports_of_a_larger_head_never_stop_a_smaller_one);
   RUN_TEST(test_a_second_try_holds_its_report_or_sends_it);
-  RUN_TEST(test_a_large_head_reads_the_reports_again_after_a_stand_in);
+  RUN_TEST(test_a_small_stand_in_answers_every_message_of_an_outage);
   RUN_TEST(test_a_report_turn_on_a_stand_in_is_cut_for_it);
   RUN_TEST(test_a_stand_in_reads_the_reports_as_they_were_cut);
   RUN_TEST(test_reports_start_no_summary_at_every_turn);

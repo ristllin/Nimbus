@@ -130,9 +130,9 @@ struct LadderState {
 };
 
 // Lane E2-RPT2: how much of a device note's text a request shows: all of it, but of a helper's report at or below rung 1's line
-// (`closedThrough`, never the stub pointer: where a request fits, a report stays as it was sent) its first line alone, which the
-// device wrote and which names the helper and the saved file. One with no saved file is shown whole. The wires' plan and the
-// engine's ladder both ask here, so what is counted is what is sent.
+// (`closedThrough`, never the stub pointer: a report stays as it was sent until a request does not fit) its first line alone, which
+// the device wrote and which names the helper and the saved file. The line stays for a larger head too, until a summary or a restart.
+// One with no saved file is shown whole. The wires' plan and the engine's ladder both ask here, so what is counted is what is sent.
 size_t noteShown(const nimbus::orch::tx::Item& note, uint64_t closedThrough);
 
 struct RenderInput {

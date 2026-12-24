@@ -56,10 +56,8 @@ struct PlainEngine::ChatState {
   uint64_t lastRunQ = 0;               // the same for the turns with an answered request: what came after it none carried yet
   // Overflow ladder rung 1's line, kept from turn to turn (lane E2-FIX9): the closed bulk at or below it renders as
   // stubs until a compaction stores (or a restart), so the turns after it share one cached prefix; it moves only
-  // when a request is over its cap again, and then down to kLadderLowPercent of the cap. Lane E2-RPT2: `ladderCap`, the body
-  // cap it was moved for (the last time): it falls where a head with a larger one answers (keptLine).
+  // when a request is over its cap again, and then down to kLadderLowPercent of the cap.
   uint64_t ladderLine = 0;
-  uint32_t ladderCap = 0;
   uint32_t lastTurn = 0;
   std::unique_ptr<LastTurn> last;      // the last closed turn, for the turn inspector (lane E2-P-SURF)
   bool booted = false;
@@ -778,7 +776,6 @@ class TurnRun {
     if (!(st = storeOpen(in)).ok() || !(st = openChanges()).ok()) return st;
     if (in.startPast.held && !(st = startPast(in)).ok()) return fail(st);   // E2-PARK1
     connectorStart();   // lane E2-C2 round 3: a resumed turn's connector answers reach only a head that may get them
-    keptLine();         // now the head that answers is known
     if (!(st = compose()).ok() || !(st = wired()).ok()) return fail(st);
     clampLimits();
     return Status::success();
@@ -939,16 +936,10 @@ class TurnRun {
   // system text is composed, so the request carries the new summary.
   Status sized() {
     t_.ctx.dayStartMin = t_.setup.dayStartMin;
-    keptLine();
+    t_.ladder.closedThrough = t_.untold ? std::min(c_.ladderLine, t_.untold - 1) : c_.ladderLine;   // rung 1's line from the turns before (lane E2-FIX9)
     const Status st = budget();
     if (st.ok()) (void)compactFirst(Urgency::IfDue);
     return st.ok() && summedUp() ? Status::fail(Err::TooLarge, "plain::PlainEngine::sized") : st;
-  }
-  // Rung 1's line from the turns before (lane E2-FIX9). Lane E2-RPT2 (review W10): where a larger head answers than the one it was moved
-  // for, what that one could not hold shows whole again. (No cap yet: before the budget.)
-  void keptLine() {
-    if (t_.bodyCap > c_.ladderCap) c_.ladderLine = 0;
-    t_.ladder.closedThrough = t_.untold ? std::min(c_.ladderLine, t_.untold - 1) : c_.ladderLine;
   }
   // Lane E2-RPT2 (review W7): a summary took the report this turn is to tell (six messages came since it was cut): no request goes out
   // about what it does not hold, and the result goes out as it is.
@@ -2369,7 +2360,6 @@ class TurnRun {
     if (closedTo > l.closedThrough) {
       l.closedThrough = closedTo;   // (1) the closed turns' bulk as stubs, oldest first, as far as needed
       c_.ladderLine = std::max(c_.ladderLine, closedTo);   // a turn that keeps an untold note whole stands below it
-      c_.ladderCap = t_.bodyCap;
       climbed = true;
     } else if (over && openBulkBelow(rungTwoThrough())) {
       l.stubThrough = rungTwoThrough();   // (2) this turn's bulk older than the newest two rounds
