@@ -193,7 +193,7 @@ Status checkGuards(const GuardLimits& limits, const GuardState& state, GuardTrip
 
 uint32_t requestMicroUsd(const HeadCost& cost, const RequestTokens& t) {
   // A request over the long-prompt threshold is billed at the long tier, every term (E2-FIX6).
-  const uint64_t whole = (uint64_t)t.prompt + t.cacheRead + t.cacheWrite;
+  const uint64_t whole = t.longest ? t.longest : (uint64_t)t.prompt + t.cacheRead + t.cacheWrite;
   const bool tier = cost.longOver && cost.longInMicroPerM && whole > cost.longOver;
   const uint64_t in = tier ? cost.longInMicroPerM : cost.inMicroPerM;
   const uint64_t out = tier ? cost.longOutMicroPerM : cost.outMicroPerM;

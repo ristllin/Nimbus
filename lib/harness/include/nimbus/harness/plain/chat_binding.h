@@ -551,7 +551,7 @@ inline nimbus::orch::TurnSpend turnSpendOf(const TurnOutcome& out, const std::st
       u.cacheWriteTokens = h.cacheWriteTokens;
       u.cacheWrite1hTokens = h.cacheWrite1hTokens;
       u.responses = h.requests;
-      if (i + 1 == out.shares.size()) u.maxRequestIn = std::max(out.end.lastPromptTokens, out.paidPrompt);
+      u.maxRequestIn = h.longest;
       s.add(h.provider.c_str(), h.model.c_str(), ledgerUsage(h.provider, h.model, u));
     }
     return s;

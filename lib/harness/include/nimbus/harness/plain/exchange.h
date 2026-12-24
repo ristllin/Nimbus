@@ -172,6 +172,7 @@ struct LastRequest {
   uint32_t output = 0;
   uint32_t atMs = 0;
   bool writes = false;      // what is not cached yet is billed as a cache write
+  bool guessed = false;     // no answer told `whole`: it is counted high, by the body alone (lane E2-SML5)
 };
 
 // Lane E2-UNA2: of a usage's prompt and output tokens, those estimated for requests nobody answered (no cached ones: they are
@@ -200,8 +201,8 @@ struct ExchangeRequest {
 
 struct ExchangeResult {
   ParsedStep step;             // the answer; usage is the sum of every answered request. E2-UNA1: with an estimate for
-                               // each that was sent and got no whole answer, or whose answer names no usage (maxRequestIn
-                               // is an answered request's alone)
+                               // each that was sent and got no whole answer, or whose answer names no usage. maxRequestIn is
+                               // the longest of them all, a lost one's too (E2-SML5): for the price, no conversation's size
   bool usageMissing = false;   // E2-UNA1: an answer named no usage
   LostTokens lost;             // E2-UNA2: their part of step.usage
   ExchangeErr err = ExchangeErr::None;

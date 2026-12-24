@@ -1936,6 +1936,7 @@ class TurnRun {
     s.cacheReadTokens = e.cacheReadTokens - t_.base.cacheReadTokens;
     s.cacheWriteTokens = e.cacheWriteTokens - t_.base.cacheWriteTokens;
     s.cacheWrite1hTokens = e.cacheWrite1hTokens - t_.base.cacheWrite1hTokens;
+    s.longest = std::max(e.lastPromptTokens, t_.paidPrompt);
     s.requests = (uint16_t)(e.headRequests - t_.base.requests);
     t_.base.promptTokens = e.promptTokens;
     t_.base.outputTokens = e.outputTokens;
@@ -2125,12 +2126,15 @@ class TurnRun {
     // The guards' inputs: size counts every prompt token (cached ones too); spend prices them. An
     // answer that reports no usage at all still counts: by its bytes (about 3.5 B a token,
     // kDefaultRequestTokens' rule; the exchange's noUsage, E2-UNA1), named by an event (ruling 79 item 1).
-    RequestTokens rt{u.promptTokens, u.completionTokens, u.cacheReadTokens, u.cacheWriteTokens, u.cacheWrite1hTokens};
+    RequestTokens rt{u.promptTokens, u.completionTokens, u.cacheReadTokens, u.cacheWriteTokens, u.cacheWrite1hTokens, u.maxRequestIn};
     const bool answered = ex.requests && (ex.err == ExchangeErr::None || ex.err == ExchangeErr::Cut);
     // Compaction's hot trigger reads the last answered request's whole prompt, never the turn's sum
     // (ruling 91 T4-ADV-01): maxRequestIn is input plus cache in every provider's meaning, and never an estimate.
     // Lane E2-BIG1: nor what connectors gave the model inside the answer: the next request shows a head of it, or nothing.
-    if (u.maxRequestIn) (answered && ex.step.ran.empty() ? t_.end.lastPromptTokens : t_.paidPrompt) = u.maxRequestIn;
+    // Lane E2-SML5: nor a lost try before it: then the answer's own figure is the conversation's last request.
+    const bool own = answered && ex.step.ran.empty() && !ex.usageMissing, lost = ex.lost.output;
+    if (own && u.maxRequestIn) t_.end.lastPromptTokens = lost ? c_.lastRequest[t_.switches != 0].whole : u.maxRequestIn;
+    if (!own || lost) t_.paidPrompt = std::max(t_.paidPrompt, u.maxRequestIn);
     if (ex.usageMissing) event("usage:missing");
     const uint64_t size = (uint64_t)t_.sizeTokens + rt.prompt + rt.cacheRead + rt.cacheWrite;
     t_.sizeTokens = (uint32_t)std::min<uint64_t>(size, UINT32_MAX);

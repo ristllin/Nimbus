@@ -117,6 +117,64 @@ inline void test_a_cut_answer_is_counted_beside_the_whole_one() {
   TEST_ASSERT_EQUAL_UINT32(whole.out.end.lastPromptTokens, headers.out.end.lastPromptTokens);
 }
 
+// Lane E2-SML5 (list item 93): a lost request is filed at the price of its size, as the limits inside the turn count it: over
+// Haiku's 100,000 tokens at its dearer row, also when a backup ends the turn. The conversation's size stays an answer's own figure.
+inline void test_sml5_a_lost_long_request_is_filed_at_a_long_ones_price() {
+  const std::string haiku = "claude-haiku-5-5", dear = haiku + nimbus::orch::kLongTierSuffix;
+  enum { Ends, Backup, Answered };
+  for (const int then : {Ends, Backup, Answered})
+    for (const uint32_t first : {60000u, 99990u}) {   // a round answered just under it; the next one, a little longer, is lost
+      Chat c(haiku.c_str(), then == Backup);
+      sp::Step s = sp::call("calc", "{}");
+      s.model = haiku, s.usage.input = first;
+      c.model.push(s);
+      for (int i = 0; i < (then == Answered ? 1 : 3); ++i) c.model.push(lost());
+      if (then != Ends) {
+        s = say("There.", 50000, 0, 0, 60);
+        s.model = then == Backup ? "gpt-5.6-luna" : haiku;
+        c.model.push(s);
+      }
+      (void)c.say("Add it up.");
+      const std::string at = std::to_string(then) + " " + std::to_string(first);
+      TEST_ASSERT_EQUAL_MESSAGE(then == Ends ? 4 : then == Backup ? 5 : 3, (int)c.model.requests().size(), at.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(then == Backup ? 2 : 1, (int)c.usage[0].n, at.c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(first > 99000 ? dear.c_str() : haiku.c_str(), c.usage[0].slot[0].model, at.c_str());
+      if (then == Backup) TEST_ASSERT_EQUAL_STRING_MESSAGE("gpt-5.6-luna", c.usage[0].slot[1].model, at.c_str());
+      if (then != Backup) TEST_ASSERT_TRUE_MESSAGE(c.filed() >= c.out.end.microUsd, (at + ": the limits read more than is filed").c_str());
+      TEST_ASSERT_EQUAL_UINT32_MESSAGE(then == Ends ? first : 50000, c.out.end.lastPromptTokens, at.c_str());
+    }
+}
+
+// What is not that long pays no such price. After a look-up the provider's figure holds what the connector gave, which the next
+// request does not show; and with no answer before it (a restart) a request is counted at near twice of what it is.
+inline void test_sml5_a_lost_request_is_no_long_one_by_a_guess() {
+  Chat c("claude-haiku-5-5");
+  sp::Step s = mct1::claude({mct1::said("Looking. "), mct1::use("mcptoolu_1", "bat"), mct1::res("mcptoolu_1", std::string(200 * 1024, 'w')), mct1::said("A cat.")});
+  s.rawBody.replace(s.rawBody.find("\"input_tokens\":20,"), 18, "\"input_tokens\":150020,");
+  c.model.push(s);
+  TEST_ASSERT_TRUE(c.say("Read the whole wiki of bat.").ok());
+  TEST_ASSERT_EQUAL_STRING("claude-haiku-5-5:long", c.usage[0].slot[0].model);
+  const auto counted = [&c] {
+    const auto& a = c.usage[0].slot[0];
+    TEST_ASSERT_EQUAL_STRING("claude-haiku-5-5", a.model);
+    return a.in + a.cacheR + a.cacheW;
+  };
+  c.usage.clear();
+  c.model.push(lost("no response", 600000));
+  (void)c.say("And now?");
+  TEST_ASSERT_TRUE_MESSAGE(counted() < c.model.last().body.size() / 2, (std::to_string(counted()) + " tokens").c_str());
+
+  Chat big("claude-haiku-5-5");
+  big.grow();
+  big.binding.reset();
+  TEST_ASSERT_TRUE(big.boot("claude-haiku-5-5").ok());
+  for (int i = 0; i < 3; ++i) big.model.push(lost());
+  (void)big.say(std::string(30000, 'q'));
+  TEST_ASSERT_EQUAL(17, (int)big.model.requests().size());
+  TEST_ASSERT_TRUE_MESSAGE(big.model.last().body.size() > 200000, "a count at twice its size stays under the limit too");
+  TEST_ASSERT_EQUAL_STRING("claude-haiku-5-5", big.usage[0].slot[0].model);
+}
+
 inline void test_an_answer_that_reports_no_usage_is_filed_too() {
   Chat c;
   sp::Step s = say("Nothing.", 0, 0, 0, 0);
@@ -396,6 +454,8 @@ inline void run() {
   RUN_TEST(test_a_dead_link_ends_at_the_daily_cap_and_not_at_once);
   RUN_TEST(test_a_request_that_got_no_answer_is_counted);
   RUN_TEST(test_a_cut_answer_is_counted_beside_the_whole_one);
+  RUN_TEST(test_sml5_a_lost_long_request_is_filed_at_a_long_ones_price);
+  RUN_TEST(test_sml5_a_lost_request_is_no_long_one_by_a_guess);
   RUN_TEST(test_an_answer_that_reports_no_usage_is_filed_too);
   RUN_TEST(test_what_never_went_out_or_was_refused_is_not_counted);
 }

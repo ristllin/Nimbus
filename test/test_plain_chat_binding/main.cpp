@@ -8662,8 +8662,8 @@ static void test_ntc1_r8_an_instruction_in_a_download_name_never_changes_a_note_
 #include "account_tools_tests.h"   // lane E2-SML2
 }  // namespace ntc1
 #include "connector_down_tests.h"   // lane E2-CON1
-#include "unanswered_tests.h"   // lane E2-UNA1
 #include "ran_calls_tests.h"        // lane E2-MCT1
+#include "unanswered_tests.h"   // lane E2-UNA1
 #include "long_answer_tests.h"      // lane E2-BIG1
 
 static void runNoticeTests() {

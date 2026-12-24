@@ -201,6 +201,7 @@ enum class SoftCheck : uint8_t { None = 0, GoOn = 1, Stop = 2 };
 // cache_creation.ephemeral_1h_input_tokens): billed at twice the input rate (lane E2-CACHE).
 struct RequestTokens {
   uint32_t prompt = 0, output = 0, cacheRead = 0, cacheWrite = 0, cacheWrite1h = 0;
+  uint32_t longest = 0;   // of several requests the longest one's whole prompt: it sets the price row (E2-SML5; 0: this is one)
 };
 
 // An unattended turn's limits (today's).

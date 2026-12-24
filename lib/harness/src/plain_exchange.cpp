@@ -402,12 +402,15 @@ class Exchange {
   static uint32_t tokensOf(uint32_t text, uint32_t photos) {   // a photo is 1,600 tokens at the most (tx/rules.h)
     return (text + photos * orch::tx::kPhotoCapBytes + orch::kEstimateCharsPerToken - 1) / orch::kEstimateCharsPerToken;
   }
+  uint32_t sizeOfBody() const {   // the request's tokens at noUsage's rate, a photo at the most it is
+    return (uint32_t)(http_.body.size() + http_.splices.size() * orch::tx::kPhotoCapBytes) / 7 * 2;
+  }
   // `arrived`: the tokens of what came of the answer, at noUsage's rate. Lane E2-BIG1: an answer is long by what a connector
   // gave the model inside it, which the model read: what is over the output counted here is prompt no cache had.
   void countLost(uint32_t arrived) {
     LastRequest& l = last_;
     const uint32_t text = (uint32_t)http_.body.size(), photos = (uint32_t)http_.splices.size();
-    if (!nextOnThisHead() || text < l.textBytes - l.textBytes / 8) lastIs(tokensOf(text, photos), 0, 0, false);
+    if (!nextOnThisHead() || text < l.textBytes - l.textBytes / 8) lastIs(tokensOf(text, photos), 0, 0, false), l.guessed = true;
     const uint32_t read = now() - l.atMs < cacheLifeS(*in_.head, *in_.turn, in_.longCache) * 1000u ? l.cached : 0;
     const uint32_t whole = l.whole + tokensOf(text > l.textBytes ? text - l.textBytes : 0, photos > l.photos ? photos - l.photos : 0);
     const uint32_t rest = whole - read;
@@ -421,14 +424,14 @@ class Exchange {
       out_.lost.prompt += rest;
     }
     // A hang is no long answer: the output cap lets the slowest model end inside the wait.
-    const uint32_t wrote = std::max(kGuardOutputTokens, l.output);
+    const uint32_t wrote = std::max(kGuardOutputTokens, l.output), given = arrived > wrote ? arrived - wrote : 0;
     usage_.completionTokens += wrote;
     out_.lost.output += wrote;
-    if (arrived > wrote) {
-      usage_.promptTokens += arrived - wrote;
-      out_.lost.prompt += arrived - wrote;
-      lostGiven_ += arrived - wrote;
-    }
+    usage_.promptTokens += given;
+    out_.lost.prompt += given;
+    lostGiven_ += given;
+    // A long request has a price of its own (lane E2-SML5): this one's size by the last answer's figure, else as noUsage reads it.
+    usage_.maxRequestIn = std::max(usage_.maxRequestIn, given + (l.guessed ? minU(whole, sizeOfBody()) : whole));
     ++usage_.responses;
     // Only a conversation's own request marks its cache: a summary's or the park's check does not (they keep no `last`).
     const orch::caps::CacheStyle c = route_.caps.row.cacheStyle;
@@ -462,6 +465,7 @@ class Exchange {
     if (!u.maxRequestIn) return;
     const bool wrote = nextOnThisHead() && last_.writes;   // (none in this answer: nothing was new)
     lastIs(u.maxRequestIn, minU(u.cacheReadTokens + u.cacheWriteTokens, u.maxRequestIn), u.completionTokens, wrote || u.cacheWriteTokens);
+    last_.guessed = false;
   }
 
   // E2-PHO1: the request carries a photo (inline or by its file id): only then is the photo rung asked.
@@ -534,6 +538,10 @@ class Exchange {
     ParsedStep step;
     const Status ps = req_.wire->parse(resp, step);
     count(ps.ok(), resp.body.size(), step.usage);
+    if (billed_ && !step.ran.empty()) {   // E2-SML5: what connectors gave inside the answer is in no request after it
+      last_.whole = minU(last_.whole, sizeOfBody());
+      last_.cached = minU(last_.cached, last_.whole);
+    }
     if (!ps.ok()) {
       parseNoMemory_ = ps.where == kParseNoMemory;   // E2-M1 round 3: the parse's own memory, by pointer
       verdict_.err = resp.tooLong && !parseNoMemory_ ? ExchangeErr::TooLong : ExchangeErr::Malformed;

@@ -175,6 +175,7 @@ struct HeadShare {
   std::string provider;
   std::string model;
   uint32_t promptTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0, cacheWrite1hTokens = 0;
+  uint32_t longest = 0;   // its longest request (lane E2-SML5: TokenUsage::maxRequestIn)
   uint16_t requests = 0;
 };
 // One delivery (plain/deliver.h); unset: deliverTurn over the channel. A test or a host may
@@ -375,8 +376,9 @@ struct TurnOutcome {
   DeferredEffects deferred;
   nimbus::orch::tx::TurnEndFacts end;
   FirstRequest first;            // E2-DRM1: the daily check's record (last: no other field's offset moves)
-  // Lane E2-BIG1: the whole prompt of the turn's last answer whose figure is no size of the conversation: the provider ran
-  // connector calls in it and counts what they gave, or it was refused. It only tells the ledger that a long request is paid.
+  // Lane E2-BIG1: the whole prompt of the turn's longest request whose figure is no size of the conversation: the provider ran
+  // connector calls in it and counts what they gave, or it was refused, or lost (E2-SML5). It only tells the ledger that a long
+  // request is paid.
   uint32_t paidPrompt = 0;
   uint32_t reportsRefused = 0;   // lane E2-RPT2: bit i: the conversation could not keep TurnInput::reports[i]
 };

@@ -2034,7 +2034,9 @@ static void test_without_a_last_answered_request_the_size_decides() {
     TEST_ASSERT_EQUAL_UINT32(0, u.cacheWriteTokens);
     TEST_ASSERT_EQUAL_UINT32((r.out.requestBytes + 1) / 2, u.promptTokens);
     TEST_ASSERT_EQUAL_UINT32(740, u.completionTokens);
-    TEST_ASSERT_EQUAL_UINT32_MESSAGE(0, u.maxRequestIn, "an estimate read as a whole prompt starts a compaction");
+    // Lane E2-SML5: its price row goes by the size a body has, not by the count above, which is near twice of it. (That no
+    // conversation's size is read from it: test_plain_chat_binding test_sml5_a_lost_long_request_is_filed_at_a_long_ones_price.)
+    TEST_ASSERT_EQUAL_UINT32(r.out.requestBytes / 7 * 2, u.maxRequestIn);
   }
 }
 
