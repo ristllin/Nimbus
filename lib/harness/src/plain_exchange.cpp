@@ -659,8 +659,7 @@ class Exchange {
     const uint16_t fields = verdict_.refusedFields & (uint16_t)~(rf::kImage | rf::kFileRef | rf::kStructured);
     if (fieldResent_ || !fields || !route_.hasSlot || !fits(0)) return false;
     if (!orch::wire::resendWithout(*refused_, route_.slot, model_.c_str(), routed_, fields)) return false;
-    route_.caps = orch::caps::capsFor(route_.slot, model_.c_str(), routed_, refused_);
-    route_.refused = refused_->fieldsFor(route_.slot, model_.c_str(), routed_);
+    resolveRow(head_, *base_.turn, route_, refused_);
     fieldResent_ = true;
     return true;
   }

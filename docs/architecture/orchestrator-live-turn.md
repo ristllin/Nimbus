@@ -329,7 +329,8 @@ one PSRAM buffer held for the turn and its label reads `(attached: the photo
 itself is in this message)`, whatever head is configured: the host that serves
 each request decides, at that request, whether it reads images (every Claude
 model; OpenAI gpt-4o, gpt-4.1, gpt-5 and newer; Mistral chat models with
-vision, by one rule, `headTakesImages`). The provider's own model list decides
+vision, by one rule: `headTakesImages`, and on engine 2 `plain::seesPhotos`, which asks the
+compiled model table before the name). The provider's own model list decides
 when it says yes or no for the exact model; a model it has no row for (a
 `-latest` alias, a model newer than the last fetch) and a device with no list
 fall back to the name rule, which the model catalog's vision role shares

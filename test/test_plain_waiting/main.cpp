@@ -374,7 +374,7 @@ static void test_a_kept_photo_reaches_its_turn_from_the_card() {
   plain::WaitingInbox in(&dev.files, kChat);
   TEST_ASSERT_TRUE(in.load().ok());
   plain::WaitingMessage m = tgMessage("[image 1/1 ref=0123456789abcdef] what is this?", 901, 0x60);
-  m.parts = plain::photoParts(&card, "anthropic", "claude-haiku-5-5");
+  m.parts = plain::photoParts(&card, "anthropic", "claude-haiku-5-5", 0);
   m.stored = {"inbox/receipt.pdf"};
   TEST_ASSERT_EQUAL(1, (int)m.parts.size());
   (void)in.hold(m);

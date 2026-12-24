@@ -58,6 +58,9 @@ struct Route {
 // has no row for it. `refused` (the boot's refused fields; may be null) narrows the model row.
 Status resolveRoute(const HeadEndpoint& head, const TurnCtx& turn, Route& out,
                     const nimbus::orch::caps::RefusedFields* refused = nullptr);
+// Its row alone, again after the head refused a field (`refused` holds it).
+void resolveRow(const HeadEndpoint& head, const TurnCtx& turn, Route& out,
+                const nimbus::orch::caps::RefusedFields* refused);
 
 // Lane E2-PHO2: how long the head's provider keeps a cached prefix, in seconds: OpenAI's models with explicit cache marks
 // at least 30 minutes (kCacheOpenAiS), else what the marks ask for (`longMarks`: 1 hour, else 5 minutes).

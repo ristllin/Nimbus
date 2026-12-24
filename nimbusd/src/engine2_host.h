@@ -532,9 +532,10 @@ class Engine2Host {
   // message has its rows already, written by the offer in say, tagged e2 so engine 2's own import never takes them).
   void takeMessage(const std::string& chat, const std::string& text, plain::ChatMessage& msg) {
     photoSet_ = nimbus::orch::takeTurnImages(chat, text);
-    msg.photosBlind = photoSet_ && !nimbus::orch::headTakesImages(head_.upstream, head_.bare);
-    msg.text = plain::photoText(photoSet_.get(), head_.upstream, head_.bare, text);
-    msg.parts = plain::photoParts(photoSet_.get(), head_.upstream, head_.bare);
+    const uint32_t now = uint32_t(vclock::steadyMs());
+    msg.photosBlind = photoSet_ && !plain::seesPhotos(head_.upstream, head_.bare, now);
+    msg.text = plain::photoText(photoSet_.get(), head_.upstream, head_.bare, text, now);
+    msg.parts = plain::photoParts(photoSet_.get(), head_.upstream, head_.bare, now);
     if (!photoSet_ && o_.captureRow) msg.m = rowNumber(o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), true)));
   }
 

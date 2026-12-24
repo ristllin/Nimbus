@@ -101,6 +101,11 @@ std::atomic<ImageInputLookup> g_imageInput{nullptr};
 
 void installImageInputLookup(ImageInputLookup f) { g_imageInput.store(f); }
 
+int listedImageInput(const std::string& host, const std::string& model) {
+  const ImageInputLookup f = g_imageInput.load();
+  return f ? f(host.c_str(), model.c_str()) : -1;
+}
+
 bool headTakesImages(const std::string& host, const std::string& model) {
   const std::string h = lower(host), m = lower(model);
   // The provider's own word first, only when it gives one: 1 = it takes images, 0 = it

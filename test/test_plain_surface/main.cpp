@@ -184,9 +184,9 @@ struct Device {
     plain::ChatMessage m;
     m.src = std::move(src);
     // As orchestrator_plain.cpp builds it (E2-P-PHOTO): the photo head is headHost/headModel.
-    m.photosBlind = !nimbus::orch::headTakesImages(headHost, headModel);
-    m.text = plain::photoText(photos, headHost, headModel, text);
-    m.parts = plain::photoParts(photos, headHost, headModel);
+    m.photosBlind = !plain::seesPhotos(headHost, headModel, ms);
+    m.text = plain::photoText(photos, headHost, headModel, text, ms);
+    m.parts = plain::photoParts(photos, headHost, headModel, ms);
     out = plain::TurnOutcome{};
     return binding->turn(m, out);
   }

@@ -40,7 +40,7 @@
 #include "nimbus/orch/model_price_defaults.h"
 #include "nimbus/orch/rbac.h"
 #include "nimbus/orch/seen_index.h"
-#include "nimbus/orch/turn_images.h"   // headTakesImages: a fall-back head sees photos by its row (E2-CFIX1)
+#include "nimbus/harness/plain/photo_sight.h"   // seesPhotos: may a fall-back head see them (E2-CFIX1, E2-FBK1)
 #include "nimbus/orch/spend_guard.h"
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/tx/arena.h"
@@ -1949,7 +1949,7 @@ class ChatBinding {
       t.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38
       // E2-CFIX1: the owner named this provider in his fall-back rules, so a head whose row takes images
       // sees what the head may see (the route's row rules still bound them; a file id never crosses).
-      t.seesPhotos = nimbus::orch::headTakesImages(h.provider, h.model);
+      t.seesPhotos = plain::seesPhotos(h.provider, h.model, d_.platform->nowMs());
       out.push_back(std::move(t));
     }
   }
@@ -1976,7 +1976,7 @@ class ChatBinding {
     t.head.effort = headEffortFor(cfg_.provider, fb, providers::RoundKind::ToolRound, background_);
     t.cost = guardCostFor(b, r, coldWrite(t.dialect));
     t.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38
-    t.seesPhotos = nimbus::orch::headTakesImages(cfg_.provider, fb);
+    t.seesPhotos = plain::seesPhotos(cfg_.provider, fb, d_.platform->nowMs());
     t.notice = step.notice;
     t.movesPick = step.movesPick;
     out.push_back(std::move(t));

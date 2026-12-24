@@ -86,6 +86,9 @@ bool headTakesImages(const std::string& host, const std::string& model);
 // name rule. Unset (host tests, the hosted daemon): the name rule alone.
 using ImageInputLookup = int (*)(const char* host, const char* model);
 void installImageInputLookup(ImageInputLookup f);
+// The installed lookup's own answer (-1 where none is installed): engine 2 puts the compiled table between it and the name
+// rule (nimbus/harness/plain/photo_sight.h, the one question engine 2 asks).
+int listedImageInput(const std::string& host, const std::string& model);
 
 struct TurnImage {
   std::string ref;        // the blob hash (16 lowercase hex)

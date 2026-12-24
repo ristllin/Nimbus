@@ -2,6 +2,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/harness/plain/photo_sight.h"
 #include "nimbus/harness/plain/wire.h"
 #include "nimbus/orch/turn_images.h"
 #include "nimbus/orch/tx/item.h"   // Part, kPhotoNoteMax
@@ -39,13 +40,13 @@ inline std::string photoCaption(nimbus::orch::TurnImages& set, size_t i) {
   return out;
 }
 
-// The Image parts of `set` for a turn on (host, model). A head that takes no images: each part
+// The Image parts of `set` for a turn on (host, model) at `nowMs` (seesPhotos). A head that takes no images: each part
 // carries photoCaption as its note.
 inline std::vector<nimbus::orch::tx::Part> photoParts(nimbus::orch::TurnImages* set, const std::string& host,
-                                                     const std::string& model) {
+                                                     const std::string& model, uint32_t nowMs) {
   std::vector<nimbus::orch::tx::Part> out;
   if (!set) return out;
-  const bool blind = !nimbus::orch::headTakesImages(host, model);
+  const bool blind = !seesPhotos(host, model, nowMs);
   for (size_t i = 0; i < set->items.size(); ++i) {
     const nimbus::orch::TurnImage& img = set->items[i];
     if (!img.bytes || !img.len || img.ref.empty()) continue;
@@ -74,8 +75,8 @@ inline std::string photoTextBlind(const nimbus::orch::TurnImages* set, const std
   return out;
 }
 inline std::string photoText(const nimbus::orch::TurnImages* set, const std::string& host, const std::string& model,
-                             const std::string& text) {
-  return !set || nimbus::orch::headTakesImages(host, model) ? text : photoTextBlind(set, text);
+                             const std::string& text, uint32_t nowMs) {
+  return !set || seesPhotos(host, model, nowMs) ? text : photoTextBlind(set, text);
 }
 
 // The photo hook's answer for `ref` from `set` (the bytes stay the set's). NotFound when the set

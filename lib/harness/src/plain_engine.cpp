@@ -18,6 +18,7 @@
 #include "nimbus/harness/plain/connector_watch.h"   // the connectors left out for now (lane E2-CON1)
 #include "nimbus/harness/plain/exchange.h"
 #include "nimbus/harness/plain/photo_caps.h"   // photoHomeOfHead (E2-PHO4)
+#include "nimbus/harness/plain/photo_sight.h"
 #include "nimbus/harness/plain/route.h"     // dropped::: the cache-relevant parts of a request (E2-DRM1)
 #include "nimbus/harness/plain/prefix.h"   // the frozen system part (lane E2-CACHE)
 #include "nimbus/harness/plain/rails.h"   // the item taint rule (RB-RL)
@@ -234,6 +235,7 @@ struct Turn {
   std::vector<std::string> photosNew;
   std::vector<std::string> suspectIds;   // E2-PHO2: the ids a 404 named on a head whose model was gone (lostIds)
   std::string refusedHead;               // the head ("host/model") whose refusal demoted them
+  bool sightAsked = false;               // E2-FBK1: that refusal was of the photos alone (nothing else left the resend)
   std::vector<std::string> photosOverLimit;   // the photo rung's: their line says over the model limit (this turn)
   bool sizeShed = false;                 // a size refusal shed every photo already this turn
   uint32_t openPhotoBytes = 0;           // the stored bytes of the photos in view at the open
@@ -1917,6 +1919,7 @@ class TurnRun {
       t_.photoRefusalResent = false;
     }
     t_.photosNew.clear();   // E2-PHO1: a refusal of the head before is never settled by this one
+    t_.sightAsked = false;
     t_.photos.thinkingOff = false;   // E2-MDL1: nor does it keep this head's own thinking out
     t_.photos.connectors = TurnPhotos::Connectors::Later;   // E2-CON1: nor is a connector's verdict its own (it carries none)
     t_.pendingBound = 0;   // round 3: nor its size bound (set only for the head that refused)
@@ -1993,6 +1996,7 @@ class TurnRun {
     if (t_.photos.connectors == TurnPhotos::Connectors::Checked)   // E2-CON1: with the photos as lines they may be the cause too
       t_.photos.connectors = t_.rounds ? TurnPhotos::Connectors::Later : TurnPhotos::Connectors::First;
     if (t_.plan.thinking) t_.photosNew.clear();   // E2-MDL1: the thinking goes with them, so no photo is taken as the cause
+    t_.sightAsked = !t_.plan.thinking;   // E2-FBK1: nor the model
     hlog::logf("plain(%s): photos refused %d: %u as lines", d_.chatKey.c_str(), t_.ex.httpStatus,
                (unsigned)t_.plan.attached.size());
     return true;
@@ -2091,6 +2095,13 @@ class TurnRun {
   void settleRefused() {
     settleSizeBound();
     const bool sameHead = t_.refusedHead == headKey();
+    if (sameHead && t_.sightAsked && photosRefusedBy(slotNow(), t_.ctx.model, t_.ctx.startedMs)) {   // E2-FBK1: the model's refusal, not a photo's
+      hlog::logf("plain(%s): %s refused photos: as lines for a day", d_.chatKey.c_str(), t_.ctx.model.c_str());
+      t_.photosNew.clear();
+      dropWanted(c_);
+    }
+    t_.sightAsked = false;
+    if (!t_.plan.attached.empty()) photosAnswered(slotNow(), t_.ctx.model, t_.ctx.startedMs);
     if (!sameHead || t_.photosNew.size() != 1) t_.photosNew.clear();   // review d: several new ones: this turn only
     for (const std::string& ref : t_.photosNew)
       if (std::find(c_.head.refusedPhotos.begin(), c_.head.refusedPhotos.end(), ref) == c_.head.refusedPhotos.end()) {

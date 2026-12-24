@@ -413,9 +413,9 @@ struct Device {
     plain::ChatMessage m;
     m.src = std::move(src);
     // As orchestrator_plain.cpp builds it (E2-P-PHOTO): the photo head is headHost/headModel.
-    m.photosBlind = !nimbus::orch::headTakesImages(headHost, headModel);
-    m.text = plain::photoText(photos, headHost, headModel, text);
-    m.parts = plain::photoParts(photos, headHost, headModel);
+    m.photosBlind = !plain::seesPhotos(headHost, headModel, ms);
+    m.text = plain::photoText(photos, headHost, headModel, text, ms);
+    m.parts = plain::photoParts(photos, headHost, headModel, ms);
     m.probe = probe;
     m.standIn = standIn;
     m.ch = ch;   // lane E2-Z13
@@ -1229,9 +1229,9 @@ static void test_later_messages_still_see_the_photo_from_the_card() {
 static void test_only_a_head_that_takes_images_gets_the_part() {
   nimbus::orch::TurnImages set;
   onePhoto(set);
-  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "anthropic", "claude-haiku-5-5").size());
-  TEST_ASSERT_EQUAL_STRING("p0123456789abcdef", plain::photoParts(&set, "anthropic", "claude-sonnet-5-5")[0].ref.c_str());
-  TEST_ASSERT_EQUAL(0, (int)plain::photoParts(nullptr, "anthropic", "claude-haiku-5-5").size());
+  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "anthropic", "claude-haiku-5-5", 0).size());
+  TEST_ASSERT_EQUAL_STRING("p0123456789abcdef", plain::photoParts(&set, "anthropic", "claude-sonnet-5-5", 0)[0].ref.c_str());
+  TEST_ASSERT_EQUAL(0, (int)plain::photoParts(nullptr, "anthropic", "claude-haiku-5-5", 0).size());
   plain::PhotoBytes px;
   TEST_ASSERT_TRUE(plain::photoBytesFrom(&set, "p0123456789abcdef", px).ok());
   TEST_ASSERT_EQUAL(sizeof(kJpeg), px.len);
@@ -1252,13 +1252,13 @@ static void test_a_blind_head_reads_one_stored_description_and_a_seeing_head_cos
     ++captions;
     return it.tag + " (transcribed by mistral) A red bicycle against a brick wall.";
   };
-  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "anthropic", "claude-haiku-5-5").size());
-  TEST_ASSERT_TRUE(plain::photoParts(&set, "anthropic", "claude-haiku-5-5")[0].note.empty());
+  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "anthropic", "claude-haiku-5-5", 0).size());
+  TEST_ASSERT_TRUE(plain::photoParts(&set, "anthropic", "claude-haiku-5-5", 0)[0].note.empty());
   TEST_ASSERT_EQUAL_MESSAGE(0, captions, "a seeing head caused a caption request");
-  const std::vector<nimbus::orch::tx::Part> blind = plain::photoParts(&set, "zai", "glm-5.3");
+  const std::vector<nimbus::orch::tx::Part> blind = plain::photoParts(&set, "zai", "glm-5.3", 0);
   TEST_ASSERT_EQUAL(1, (int)blind.size());
   TEST_ASSERT_EQUAL_STRING("(transcribed by mistral) A red bicycle against a brick wall.", blind[0].note.c_str());
-  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "mistral", "codestral-latest").size());
+  TEST_ASSERT_EQUAL(1, (int)plain::photoParts(&set, "mistral", "codestral-latest", 0).size());
   TEST_ASSERT_EQUAL_MESSAGE(1, captions, "the description was made more than once");
 
   Device dev;
@@ -8665,11 +8665,13 @@ static void test_ntc1_r8_an_instruction_in_a_download_name_never_changes_a_note_
 #include "ran_calls_tests.h"        // lane E2-MCT1
 #include "unanswered_tests.h"   // lane E2-UNA1
 #include "long_answer_tests.h"      // lane E2-BIG1
+#include "backup_tests.h"   // lane E2-FBK1
 
 static void runNoticeTests() {
   con1::run();   // lane E2-CON1
   una1::run();   // lane E2-UNA1
   big1::run();   // lane E2-BIG1
+  fbk1::run();   // lane E2-FBK1
   RUN_TEST(ntc1::test_pho2_the_bindings_own_input_and_outcome_start_empty_each_turn);
   RUN_TEST(ntc1::test_ntc1_a_the_reply_to_a_notice_carries_the_notice_once_with_its_time);
   RUN_TEST(ntc1::test_ntc1_b_after_a_restart_the_notice_is_there_once_never_twice);

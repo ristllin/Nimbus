@@ -1,0 +1,6 @@
+{
+  "lane": "E2-FBK1",
+  "allowance_bytes": 2048,
+  "static_dram_bytes": 72,
+  "why": "One answer to whether a model takes photos (plain/photo_sight.h): the provider's list, the table and the name rule asked in one place, and the memory of eight judged models. Same-tree code bytes (check_image_size.measure) against da4b8b74d on esp32s3-cyd-e2: +1,904 B, the only environment measured. Static DRAM there +72 B: eight entries of 8 B, the place of the next one, and alignment."
+}

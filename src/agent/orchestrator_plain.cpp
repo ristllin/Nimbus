@@ -2054,8 +2054,9 @@ void loadWaitingLists() {
 // the true text), for its answer after the read-in.
 void keepPhotos(const String& host, plain::WaitingMessage& w) {
   const std::string model(store::orchModel(host).c_str());
-  w.parts = plain::photoParts(s_photos.get(), host.c_str(), model);
-  w.photosBlind = !w.parts.empty() && !nimbus::orch::headTakesImages(host.c_str(), model);
+  const uint32_t now = millis();   // one answer for all of it
+  w.parts = plain::photoParts(s_photos.get(), host.c_str(), model, now);
+  w.photosBlind = !w.parts.empty() && !plain::seesPhotos(host.c_str(), model, now);
   const std::string blindText = plain::photoTextBlind(s_photos.get(), w.text);
   if (blindText != w.text) w.blindText = blindText;
 }
@@ -2167,7 +2168,7 @@ plain::WaitingAnswer answerKept(const plain::WaitingMessage& w, const String& ch
   msg.stored = w.stored;
   msg.parts = w.parts;   // the photos' bytes come from the card's copy (the photo hook)
   // E2-REP4: a head that takes no images reads each photo's kept description and the true text.
-  msg.photosBlind = !msg.parts.empty() && !nimbus::orch::headTakesImages(host.c_str(), store::orchModel(host).c_str());
+  msg.photosBlind = !msg.parts.empty() && !plain::seesPhotos(host.c_str(), store::orchModel(host).c_str(), millis());
   if (msg.photosBlind && !w.blindText.empty()) msg.text = w.blindText;
   msg.tzMinutes = w.tzMinutes;
   msg.m = w.m;
@@ -2372,9 +2373,10 @@ bool runOne(const String& text, const String& fromName, const String& chatId) {
   const String row = captureOwnerRow(text, fromName, chatId, true);
   // E2-P-PHOTO: a head without image input reads each photo's one description (engine 1's caption walk,
   // made only for such a head) as its line; a seeing head gets the pixels and no caption call.
-  msg.photosBlind = !nimbus::orch::headTakesImages(host.c_str(), model);
-  msg.text = plain::photoText(s_photos.get(), host.c_str(), model, std::string(text.c_str(), text.length()));
-  msg.parts = plain::photoParts(s_photos.get(), host.c_str(), model);
+  const uint32_t now = millis();   // one answer for all three
+  msg.photosBlind = !plain::seesPhotos(host.c_str(), model, now);
+  msg.text = plain::photoText(s_photos.get(), host.c_str(), model, std::string(text.c_str(), text.length()), now);
+  msg.parts = plain::photoParts(s_photos.get(), host.c_str(), model, now);
   msg.tzMinutes = (int16_t)(utcOffsetAt((uint32_t)time(nullptr)));
   msg.m = rowNumber(row);
   plain::Status st;

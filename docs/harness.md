@@ -665,6 +665,16 @@ the same request, and none of them drops anything without a line that names it.
   with no card read the line. With an earlier budget the seen line's way back reads only facts that hold on the route
   (view bound, the copy readable, a format and size the row and the host's view bytes take, inside the route's real
   bytes): never the turn's placements or this request's room, so a line already sent keeps its bytes.
+- **Does the model take photos** (`plain/photo_sight.h`, lane E2-FBK1): one answer, `plain::seesPhotos`, for the
+  message's parts, a fall-back's target and the request's own row (`resolveRow`), direct and over the router: a refusal
+  of the last 24 hours, then the provider's stored list where it says yes or no, then the model's own row in the
+  compiled table, then the name rule. A model with no row of its own keeps the careful limits of its provider's last row
+  (4 images, JPEG or PNG). A model whose own row does not say it takes images, that refuses a request with photos (the
+  check below) and answers the same one without them, is taken to see none for 24 hours (or until a restart): photos go to it
+  as their lines meanwhile, with no request refused for them, and none of them is kept as refused, so a head that sees still
+  gets them. The next message with photos then asks once more, as the refusal may have had another cause.
+  Not when it answered a request with photos since the start, nor when the turn's thinking left with them: then the
+  refusal is the photo's, as below. The memory holds eight models, in RAM.
 - **Photo refusals** (lane E2-PHO1, by status and behavior, never the message's words): a 400 or 422 on a request
   that carried photos sends the round once more with every photo it carried as its line, for this turn only and once
   a turn (the resend is a request like any, inside the turn's spend cap). Answered by the same head: the photos new
