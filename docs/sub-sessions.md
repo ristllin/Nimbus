@@ -528,8 +528,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    Known limits: words the model wrote beside a tool call count as the report, so the results do not follow them. Of
    three or more long results sent so, those that no longer fit in 8 KB show 160 characters and name no file (the
    assistant knows the files). Results that go out as they are go out at once, as an answer does. While Telegram cannot
-   be reached they wait in the job journal, which outlasts a restart, and are tried again every minute; where Telegram named a pause
-   (up to an hour), after it. A text of more than 4,000 bytes is several messages: those behind the first pass the device's
+   be reached they wait in the job journal, which outlasts a restart, and are tried again every minute while no helper runs, else
+   once the last one has ended; where Telegram named a pause (up to an hour), after it. A text of more than 4,000 bytes is several messages: those behind the first pass the device's
    reply queue, which holds 16 in RAM, and a restart loses what waits there. The oldest message in it stays until Telegram takes or
    refuses it; with fewer than four places free it is given up after six tries, as before, so a line that comes late in a long outage is
    still taken, and a text of several messages waits until those behind the first have room. The files and the chat's history keep
