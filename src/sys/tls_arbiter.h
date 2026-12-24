@@ -38,6 +38,7 @@ void begin();
 bool acquireWork(uint32_t timeoutMs = 30000);
 void releaseWork();
 int  slots();   // configured slot count (0 = arbiter not started)
+bool taken();   // no slot is free at this moment (a question alone: it takes none and waits for none)
 
 // One work slot held by a scope guard (nimbus/held_slot.h).
 class WorkSlot : public nimbus::HeldSlot {

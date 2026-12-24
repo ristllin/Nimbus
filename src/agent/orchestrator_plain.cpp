@@ -151,6 +151,7 @@
 #include "restart_store.h"      // E2-Z58: restartStoreAsked, restartStoreRun
 #include "page_work.h"          // E2-LAT2: pageWorkWaiting
 #include "../sys/restart_card.h"   // E2-Z58: the one restart handler (this step first, then the card part)
+#include "../sys/tls_arbiter.h"    // E2-SML5: is a TLS work slot free
 #include "nimbus/harness/providers.h"   // uploadTurnPhotos (E2-REP4), TurnPhotoIds
 #include "transport_tls.h"      // deviceTransport, deviceProviderDeps
 #include "tx_store_device.h"    // txdev::cardTxFiles
@@ -3362,6 +3363,7 @@ JobEngine::Deps buildJobDeps() {
   d.turnInFlight = [] { return s_inTurn.load(std::memory_order_relaxed); };
   d.holdReports = reportsQuiet;
   d.ownerWaiting = g_sinks.ownerWaiting;
+  d.slotTaken = arbiter::taken;   // E2-SML5: a look at a helper does not wait for hold to talk's upload
   // The pump only names the chat whose reports are parked; pumpJobs runs them after the pump returns
   // (a direct call: the report turn's frames never sit under the pump's, nor under a std::function a
   // turn also calls, which the tg_poll stack gate would read as a turn inside a turn).

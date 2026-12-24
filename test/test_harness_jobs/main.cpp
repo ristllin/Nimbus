@@ -100,6 +100,7 @@ struct Rig {
   std::vector<std::string> synthChats;
   bool turnInFlight = false;
   std::function<bool()> ownerWaiting;   // a person's message waits (engine 2; unset: engine 1)
+  std::function<bool()> slotTaken;      // no TLS work slot is free (engine 2)
   bool synthConsumes = true;   // synthesize consumes the fresh results (turn ran)
   bool synthPutsBack = false;  // L24: the synthesis turn takes them, ends for memory, puts them back
   std::set<std::string> keyed{"anthropic", "openai"};
@@ -189,6 +190,7 @@ struct Rig {
     };
     d.turnInFlight = [this] { return turnInFlight; };
     if (ownerWaiting) d.ownerWaiting = [this] { return ownerWaiting(); };
+    if (slotTaken) d.slotTaken = [this] { return slotTaken(); };
     d.hooks.onSpawn = [this](const agent::SpawnEv& ev) { hookSpawns.push_back(ev); };
     d.hooks.onResult = [this](const agent::ResultEv& ev) { hookResults.push_back(ev); };
     d.recordSpawnUsage = [this](const std::string& b, const std::string& m,
@@ -1772,6 +1774,34 @@ static void test_a_look_lets_a_persons_message_go_first() {
   old.eng->enqueueSpawn(sp(), "chat1");
   for (int i = 0; i < 20; ++i, old.plat.ms += 1000) old.eng->pump();
   TEST_ASSERT_EQUAL(2, old.adapter.pollCount);
+}
+
+// Lane E2-SML5 (list item 62): hold to talk sends what was said over the one TLS work slot, and a look that came by then kept the
+// turn task waiting for it, up to 10 s, and went before his words. A look that finds no slot free gives way, for 15 s at most.
+static void test_sml5_a_look_does_not_wait_for_the_slot() {
+  bool taken = false, spoken = false;
+  Rig r;
+  r.tuning.lookGapMs = 1500;
+  r.ownerWaiting = [&] { return spoken; };
+  r.slotTaken = [&] { return taken; };
+  r.adapter.pollScript = {agent::JobState::Running};
+  r.build();
+  r.eng->enqueueSpawn(sp(), "chat1");
+  const auto passes = [&](uint32_t ms) {   // one a second, as the loop's; how many looks
+    const int before = r.adapter.pollCount;
+    for (const uint32_t end = r.plat.ms + ms; r.plat.ms < end; r.plat.ms += 1000) r.eng->pump();
+    return r.adapter.pollCount - before;
+  };
+  TEST_ASSERT_EQUAL(4, passes(10000));
+  taken = true;
+  TEST_ASSERT_EQUAL_MESSAGE(0, passes(8000), "his words are on their way");
+  taken = false, spoken = true;
+  TEST_ASSERT_EQUAL_MESSAGE(0, passes(3000), "they wait for their turn: it goes first");
+  spoken = false;
+  TEST_ASSERT_EQUAL(1, passes(1000));
+  taken = true;   // a slot that never comes free stops no look for good
+  const int looks = passes(120000);
+  TEST_ASSERT_TRUE(looks >= 6 && looks <= 8);
 }
 
 // Review J7: the 32-bit clock starts again after 49.7 days. Red before: an agent that ran across that moment was never asked again
@@ -3589,6 +3619,7 @@ int main(int, char**) {
   RUN_TEST(test_after_two_minutes_the_questions_come_more_slowly);
   RUN_TEST(test_after_ten_minutes_the_pace_is_the_old_one);
   RUN_TEST(test_a_look_lets_a_persons_message_go_first);
+  RUN_TEST(test_sml5_a_look_does_not_wait_for_the_slot);
   RUN_TEST(test_the_clock_wraps_while_an_agent_runs);
   RUN_TEST(test_an_agent_starts_after_the_wrap_and_after_a_month);
   RUN_TEST(test_quick_looks_write_nothing_and_stop_with_the_agent);

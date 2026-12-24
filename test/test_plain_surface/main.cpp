@@ -459,6 +459,7 @@ static void test_what_a_page_staged_waits_until_the_next_pass_takes_it() {
   // A report's turn lets a person's waiting message go first, and the page lists its agent as done while it runs.
   TEST_ASSERT_TRUE(has(orch, "d.ownerWaiting = g_sinks.ownerWaiting;"));
   TEST_ASSERT_TRUE(has(readFile("src/main.cpp"), "sinks.ownerWaiting = [] { return agent::telegram::messageWaiting(); };"));
+  TEST_ASSERT_TRUE(has(orch, "d.slotTaken = arbiter::taken;"));   // nor does a look wait for the slot of what he says (E2-SML5)
   const size_t pump = orch.find("int pumpJobs() {"), report = orch.find("plain::deliverReports(*g_jobs", pump);
   TEST_ASSERT_TRUE(report != std::string::npos && orch.find("refreshSessionSnapshot();", pump) < report);
 }

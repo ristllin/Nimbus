@@ -282,6 +282,8 @@ class JobEngine {
     // Lane E2-LAT2 (engine 2; null on engine 1): a person's message waits for the turn task. Its turn goes first: the
     // parked results wait as in quiet hours, their stuck clock too, and the next pump without one takes them up.
     std::function<bool()> ownerWaiting;
+    // Lane E2-SML5 (engine 2 on the device; else null): no TLS work slot is free. A look at a helper gives way then too.
+    std::function<bool()> slotTaken;
     // Lane E2-Z41 (ruling 139 item 2): the hold applies to a routine's spawns only (hosted: v5.2.0 delivered an
     // attended spawn's report at once; only a routine's waits with the routine's own note). The device: false.
     bool holdRoutineOnly = false;
@@ -361,6 +363,7 @@ class JobEngine {
   void dropReportTurns() {
     d_.holdReports = nullptr;
     d_.ownerWaiting = nullptr;
+    d_.slotTaken = nullptr;
     d_.reportTurns = false;
     d_.readDoc = nullptr;
     d_.persistResult = nullptr;

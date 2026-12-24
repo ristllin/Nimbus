@@ -62,5 +62,7 @@ void releaseWork() {
 
 int slots() { return g_sem ? g_slots : 0; }
 
+bool taken() { return g_sem && !uxSemaphoreGetCount(g_sem); }
+
 }  // namespace arbiter
 }  // namespace agent
