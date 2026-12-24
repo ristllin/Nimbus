@@ -2129,7 +2129,7 @@ class TurnRun {
     RequestTokens rt{u.promptTokens, u.completionTokens, u.cacheReadTokens, u.cacheWriteTokens, u.cacheWrite1hTokens, u.maxRequestIn};
     const bool answered = ex.requests && (ex.err == ExchangeErr::None || ex.err == ExchangeErr::Cut);
     // Compaction's hot trigger reads the last answered request's whole prompt, never the turn's sum
-    // (ruling 91 T4-ADV-01): maxRequestIn is input plus cache in every provider's meaning, and never an estimate.
+    // (ruling 91 T4-ADV-01): maxRequestIn is input plus cache in every provider's meaning.
     // Lane E2-BIG1: nor what connectors gave the model inside the answer: the next request shows a head of it, or nothing.
     // Lane E2-SML5: nor a lost try before it: then the answer's own figure is the conversation's last request.
     const bool own = answered && ex.step.ran.empty() && !ex.usageMissing, lost = ex.lost.output;
