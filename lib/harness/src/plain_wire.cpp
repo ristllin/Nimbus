@@ -33,6 +33,13 @@ std::string ranName(const std::string& connector, const std::string& tool) {
   return out;
 }
 
+void addText(ParsedStep& step, const std::string& more) {
+  std::string& text = step.text;
+  const bool afterCall = !step.ran.empty() && step.ran.back().textBefore == text.size();
+  if (afterCall && !text.empty() && !more.empty() && text.back() != '\n' && more.front() != '\n') text += '\n';
+  text += more;
+}
+
 void sayLeftOut(RanCall& c, uint32_t leftOut) {
   if (!leftOut) return;
   const std::string line = nimbus::orch::tx::textNotKept(leftOut);

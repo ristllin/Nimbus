@@ -661,7 +661,7 @@ R7_NOINLINE void stepOf(const std::string& body, Answer& a, ParsedStep& step) {
   for (size_t i = 0; i < a.items.size(); ++i) {
     Item& it = a.items[i];
     if (it.type == "message") {
-      step.text += it.text;
+      addText(step, it.text);
       refusal += it.refusal;
     } else if (it.type == "function_call") {
       callOf(it, step);

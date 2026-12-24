@@ -210,6 +210,7 @@ struct MetaPart {
 
 // Lane E2-MCT1: a connector call the provider ran inside this answer. The engine stores it as a call and its result, never
 // runs it: it stands apart from ParsedStep::calls. `name` is ranName's; `complete` says nothing here.
+struct ParsedStep;
 struct RanCall : ToolCall {
   std::string result;       // the connector's words, or its error
   bool ok = true;           // false: the provider says it failed
@@ -218,6 +219,9 @@ struct RanCall : ToolCall {
   size_t textBefore = 0;    // the bytes of ParsedStep::text said before it
   uint8_t tail = 0;         // the last bytes of `result` that are the device's line: how much of it was not kept (E2-BIG1)
 };
+// More of the answer's words. Lane E2-BIG1: where a connector call stood between them and those before, they start on a line of
+// their own, or the person reads "...try it again.The two numbers". Text that follows text directly is joined as it came.
+void addText(ParsedStep& step, const std::string& more);
 // Ends the result with that line; nothing when `leftOut` is 0.
 void sayLeftOut(RanCall& c, uint32_t leftOut);
 // "<connector>__<tool>" as both providers take a tool name: [A-Za-z0-9_-], at most 64 bytes.

@@ -679,7 +679,7 @@ struct Replay {
 
 void textOf(const Block& b, Replay& r, ParsedStep& step) {
   r.replayed = r.replayed && !r.sawText && step.calls.empty();
-  step.text += b.text;
+  addText(step, b.text);
   r.sawText = true;
   r.replayed = r.replayed && step.text.size() <= tx::kTier1AssistantText;
 }

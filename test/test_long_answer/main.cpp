@@ -133,7 +133,7 @@ size_t expectStep(bool claude, const Read& r, const std::vector<Text>& results, 
   TEST_ASSERT_EQUAL_MESSAGE((int)results.size(), (int)step.ran.size(), at.c_str());
   for (size_t i = 0; i < results.size(); ++i) {
     lost += expectResult(results[i], step.ran[i], at + ", result " + std::to_string(i));
-    said += " c" + std::to_string(i) + " read.";
+    said += "\n c" + std::to_string(i) + " read.";
   }
   TEST_ASSERT_EQUAL_STRING_MESSAGE(said.c_str(), step.text.c_str(), at.c_str());
   TEST_ASSERT_EQUAL_UINT32_MESSAGE(2041, step.usage.promptTokens, at.c_str());

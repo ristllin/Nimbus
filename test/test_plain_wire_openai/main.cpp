@@ -289,7 +289,10 @@ void test_the_connector_calls_of_an_answer_keep_their_results_and_their_place() 
                              call("mcp_3", R"("status":"failed","error":"refused","output":null)") +
                              call("mcp_4", R"("status":"incomplete","error":null,"output":null)") + rs +
                              call("mcp_5", R"("status":"completed","error":null,"output":null)") + msg, s).ok());
-  TEST_ASSERT_EQUAL_STRING("Looking. Done.", s.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("Looking. \nDone.", s.text.c_str());   // item 90: on a line of its own after the calls
+  plain::ParsedStep two;   // two messages with no call between them are joined as they came
+  TEST_ASSERT_TRUE(parse(head + said + msg, two).ok());
+  TEST_ASSERT_EQUAL_STRING("Looking. Done.", two.text.c_str());
   TEST_ASSERT_EQUAL(5, (int)s.ran.size());
   TEST_ASSERT_EQUAL(0, (int)s.calls.size());
   TEST_ASSERT_EQUAL_STRING("github__search", s.ran[0].name.c_str());

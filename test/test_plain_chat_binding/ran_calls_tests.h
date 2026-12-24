@@ -131,7 +131,7 @@ void test_mct1_a_connector_call_stays_in_the_conversation_on_both_wires() {
                                       : openai({omsg("Looking. "), ocall("mcp_1", R"("status":"completed","error":null,"output":"WIKI-SAYS-41 the reconciler")"), omsg("Found it.")}));
     r.say("look it up");
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)r.dev.sent.size(), p.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[0], "Looking. Found it."), r.dev.sent[0].c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[0], "Looking. \nFound it."), r.dev.sent[0].c_str());
     const std::string t = talk(r.next());
     inOrder(t, {"look it up", "Looking. ", tool, "pin", "[stub removed from this history after you read it in full and replied: " + tool,
                 "outside content; view id=r", "Found it.", "And now?"});
@@ -460,7 +460,7 @@ void test_mct1_a_cut_answer_goes_nowhere_without_its_calls() {
       TEST_ASSERT_EQUAL_STRING_MESSAGE(other ? "api.openai.com" : "api.anthropic.com", r.dev.model.last().req.host.c_str(), what.c_str());
       if (other) TEST_ASSERT_FALSE_MESSAGE(has(b.back(), kSecret) || !has(b.back(), "[stub removed from this history"), what.c_str());
       TEST_ASSERT_EQUAL_MESSAGE(other ? 1 : 2, (int)r.dev.sent.size(), what.c_str());
-      TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[0], other ? "From the fall-back." : "Half. And"), r.dev.sent[0].c_str());
+      TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[0], other ? "From the fall-back." : "Half. \nAnd"), r.dev.sent[0].c_str());
       if (!other) TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[1], "Reply \"continue\""), r.dev.sent[1].c_str());
       r.dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Well."); });
       inOrder(talk(r.say("did you make it?")[0]), {"make the issue", "docs__search", "did you make it?"});
@@ -626,7 +626,7 @@ void test_mct1_a_power_cut_after_any_stored_line() {
     std::string out;
     for (const std::string& s : r.dev.sent) out += s + "\n";
     TEST_ASSERT_EQUAL_MESSAGE(0, r.notes, left.c_str());
-    if (has(out, "Looking. Then found it.")) ++sentWhole;
+    if (has(out, "1001|Looking. \nThen \nfound it.\n")) ++sentWhole;   // the parts join to the words that were sent
     else TEST_ASSERT_FALSE_MESSAGE(has(out, "Looking.") && !has(out, "Answered anew."), (out + "\nleft:\n" + left).c_str());
     if (has(out, "Answered anew.")) ++askedAgain;
     if (left.rfind(R"({"k":"r")", 0) == 0 && has(left.substr(0, left.find('\n')), "\"mcptoolu_1\"")) {   // cut between the two

@@ -34,7 +34,7 @@ void test_big1_a_long_result_loses_its_end_and_the_answer_arrives() {
     r.dev.model.push(wikiRead(p));
     r.say("Read the whole wiki of bat.");
     TEST_ASSERT_EQUAL(1, (int)r.dev.model.requests().size());
-    TEST_ASSERT_EQUAL_STRING(p == "anthropic" ? "1001|Looking. A cat." : "1001|A cat.", r.dev.sent.back().c_str());
+    TEST_ASSERT_EQUAL_STRING(p == "anthropic" ? "1001|Looking. \nA cat." : "1001|A cat.", r.dev.sent.back().c_str());
     TEST_ASSERT_EQUAL_UINT32_MESSAGE(9, r.dev.out.end.outputTokens, "the answer's own usage, no estimate");
     const std::string body = r.next("Hello, are you there?");
     TEST_ASSERT_EQUAL(2, (int)r.dev.model.requests().size());

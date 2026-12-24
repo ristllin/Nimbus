@@ -2571,7 +2571,7 @@ const std::string kDevice = R"({"type":"tool_use","id":"toolu_1","name":"view","
 void test_the_connector_calls_of_an_answer_keep_their_results_and_their_place() {
   const std::string t1 = R"({"type":"text","text":"Looking. "},)", t2 = R"(,{"type":"text","text":"Found it."})";
   const plain::ParsedStep s = ranStep(t1 + kUseA + "," + kUseB + "," + kResB + "," + kResA + t2, "end_turn");
-  TEST_ASSERT_EQUAL_STRING("Looking. Found it.", s.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("Looking. \nFound it.", s.text.c_str());
   TEST_ASSERT_EQUAL(0, (int)s.calls.size());
   TEST_ASSERT_EQUAL(2, (int)s.ran.size());
   TEST_ASSERT_TRUE(s.outside);
@@ -2583,6 +2583,27 @@ void test_the_connector_calls_of_an_answer_keep_their_results_and_their_place() 
   TEST_ASSERT_EQUAL(9, (int)s.ran[0].textBefore);
   TEST_ASSERT_EQUAL_STRING("no such page", s.ran[1].result.c_str());
   TEST_ASSERT_TRUE(!s.ran[1].ok && s.ran[1].answered);
+}
+
+// Lane E2-BIG1 (item 90): the words after a connector call start on a line of their own; words that follow words do not, nor
+// where the model wrote the break itself. The break belongs to the later part: the place of a call does not move.
+void test_words_after_a_connector_call_start_on_a_line_of_their_own() {
+  const auto said = [](const std::string& t) { return R"({"type":"text","text":")" + t + "\"}"; };
+  const std::string ran = kUseA + "," + kResA;
+  const struct { std::string blocks, text; size_t before; } rows[] = {
+      {said("Try it again.") + "," + ran + "," + said("The two numbers"), "Try it again.\nThe two numbers", 13},
+      {said("Try it ") + "," + said("again.") + "," + ran + "," + said("The two ") + "," + said("numbers"), "Try it again.\nThe two numbers", 13},
+      {said("One.\\n") + "," + ran + "," + said("Two."), "One.\nTwo.", 5},
+      {said("One.") + "," + ran + "," + said("\\n\\nTwo."), "One.\n\nTwo.", 4},
+      {said("One.") + "," + ran + "," + said("") + "," + said("Two."), "One.\nTwo.", 4},
+      {ran + "," + said("Two."), "Two.", 0},
+      {said("One.") + "," + ran, "One.", 4},
+      {said("One.") + "," + kDevice + "," + said("Two."), "One.Two.", 0}};
+  for (const auto& r : rows) {
+    const plain::ParsedStep s = ranStep(r.blocks, "end_turn");
+    TEST_ASSERT_EQUAL_STRING(r.text.c_str(), s.text.c_str());
+    if (!s.ran.empty()) TEST_ASSERT_EQUAL_MESSAGE((int)r.before, (int)s.ran[0].textBefore, r.text.c_str());
+  }
 }
 
 // Without a result: not run yet when the answer ended whole (beside a device call, or paused); not known when it was cut.
@@ -2685,6 +2706,7 @@ int main(int, char**) {
   RUN_TEST(test_the_photo_lines_are_inside_the_battery_allowances);
   RUN_TEST(test_the_owners_tool_servers_ride_the_owners_request_and_no_one_elses);
   RUN_TEST(test_the_connector_calls_of_an_answer_keep_their_results_and_their_place);
+  RUN_TEST(test_words_after_a_connector_call_start_on_a_line_of_their_own);
   RUN_TEST(test_a_connector_call_without_a_result_says_whether_it_ran);
   RUN_TEST(test_thinking_a_connector_call_would_come_to_stand_in_front_of_is_left_out);
   RUN_TEST(test_the_reserved_body_does_not_grow_with_results_shown_as_stubs);
