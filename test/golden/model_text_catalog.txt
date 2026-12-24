@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class core bytes=3204 ceiling=3204 entries=66 sha8=9c56ce92
-# class device_notes bytes=2783 ceiling=2783 entries=101 sha8=ed29ac4d
+# class device_notes bytes=2819 ceiling=2819 entries=101 sha8=6a046da7
 # class stubs bytes=855 ceiling=855 entries=38 sha8=889ec402
 # class tool_results bytes=13845 ceiling=13845 entries=823 sha8=4aaa68e8
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
@@ -172,7 +172,7 @@ device_notes	lib/harness/include/nimbus/harness/plain/texts.h	5f41976b	6	"; and 
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	226ba18b	5	" more"
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	14d24121	21	" was saved this turn."
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	5cbb09e0	40	"The turn of these reports was cut short:"
-device_notes	lib/harness/include/nimbus/harness/plain/texts.h	26ad2929	77	". If an answer after them told the person this already, say only what is new."
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	f91c21de	113	". If an answer after them told the person this already, say only what is new, or in one sentence that nothing is."
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	0c08ba5c	39	"[device] Recent files, new or changed: "
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	fafae244	124	"[device] No person wrote this: until one writes, files, notes, routines, settings and sending are closed; the reply is sent."
 stubs	lib/core/include/nimbus/net/tg_inbox.h	2b588162	31	" (a PDF: it cannot be read yet)"

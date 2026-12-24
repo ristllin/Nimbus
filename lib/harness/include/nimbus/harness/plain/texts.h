@@ -458,9 +458,9 @@ inline constexpr char kAndMore[] = "; and ";
 inline constexpr char kMore[] = " more";
 inline constexpr char kSavedThisTurn[] = " was saved this turn.";
 // A report turn that runs again after a restart cut its first try (lane E2-EVP2; PC-0709), or a limit of the owner's (lane
-// E2-UNA2; PC-0715), stored in place of the reports, which stand in the conversation: it names each (lane E2-RPT2; PC-0751).
+// E2-UNA2; PC-0715), stored in place of the reports, which stand in the conversation: it names each (lane E2-RPT2; PC-0751, PC-0752).
 inline constexpr char kReportAgain[] = "The turn of these reports was cut short:";
-inline constexpr char kReportAgainEnd[] = ". If an answer after them told the person this already, say only what is new.";
+inline constexpr char kReportAgainEnd[] = ". If an answer after them told the person this already, say only what is new, or in one sentence that nothing is.";
 // Lane E2-CCH2 (PC-0710): files that changed since the "Recent files" list went out, told behind the conversation (the
 // list itself stands ahead of it in the provider's cache); then the list's own lines, ", " between two.
 inline constexpr char kFilesNew[] = "[device] Recent files, new or changed: ";

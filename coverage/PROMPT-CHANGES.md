@@ -3048,8 +3048,18 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: device_notes
 - kind: build
-- bytes: 2652 -> 2652
-- sha8: f0948ca2 -> 451a9f42
+- bytes: 2783 -> 2783
+- sha8: 6949eb94 -> ed29ac4d
 - lane: E2-RPT2 (24 Dec 2026, ordered by the coordinator)
 - prd: section 6 (sub-agents: a report as its own turn)
 - why: the line of PC-0709 and PC-0715 ("The first try of this report was cut short. ...") stood behind a second copy of the report. The report is stored once now, so the line stands alone and names each one: "The turn of these reports was cut short: id=job0000 id=job0001. If an answer after them told the person this already, say only what is new." It is also the device's count of that second try. Test: test_plain_agents test_a_second_try_is_told_that_it_is_one.
+
+### PC-0752: the second try of a report may say in one sentence that nothing is new
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2783 -> 2819
+- sha8: ed29ac4d -> 6a046da7
+- lane: E2-RPT2 (24 Dec 2026, ordered by the coordinator after a review, R5)
+- prd: section 6 (sub-agents: a report as its own turn)
+- why: the line of PC-0751 ended with "say only what is new", which a model with nothing new can follow with silence. A person's helper may not stay silent, so the findings then went out raw beside the answer he already had. The end is now "say only what is new, or in one sentence that nothing is.". Words only: what the device does with a silent turn is unchanged. Test: test_plain_agents test_a_second_try_is_told_that_it_is_one holds the line.

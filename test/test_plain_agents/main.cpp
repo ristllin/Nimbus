@@ -1542,7 +1542,7 @@ static void test_a_result_with_many_files_names_the_first_ones_after_a_restart()
 // S2: a person wrote between the cut and the second try, and got the result as an answer. The second try is told so, and only it.
 static void test_a_second_try_is_told_that_it_is_one() {
   static const char kLine[] = "The turn of these reports was cut short: id=job0000 id=job0001. If an answer after them told the person this "
-                              "already, say only what is new.";
+                              "already, say only what is new, or in one sentence that nothing is.";
   Kept kept;
   answersOf(kept, 0, 0);
   reportTurnCut(kept, true, [](Device& dev) {
