@@ -1,5 +1,6 @@
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 // reply_overflow - the WHOLE text of a sub-agent reply that did not fit the 16 KB
