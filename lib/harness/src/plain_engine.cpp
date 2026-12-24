@@ -1120,7 +1120,7 @@ class TurnRun {
       c_.idsRestored = true;
     }
     const HeadEndpoint& h = t_.setup.head;
-    t_.home = h.routed && !t_.setup.viewCap.routedIds ? -1 : (int8_t)photoHomeOfHead(headSlugOf(t_.ctx, h), h.routed, t_.ctx.dialect);
+    t_.home = h.routed && !t_.setup.viewCap.routedIds ? -1 : (int8_t)photoHomeOfHead(headSlugOf(t_.ctx, h), t_.ctx.model, h.routed, t_.ctx.dialect);
     if (t_.home >= 0) {
       const std::string key = h.key ? h.key() : std::string();
       // E2-PHO4: through the router the account is the router's host (and the home: which provider), not the key: a copy's

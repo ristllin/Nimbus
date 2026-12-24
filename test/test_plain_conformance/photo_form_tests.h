@@ -667,7 +667,63 @@ inline void test_a_day_of_ten_messages_and_six_photos() {
   }
 }
 
+// Lane E2-FBK1: a direct OpenAI model with no row of its own (gpt-5.5) takes photos, but the row it goes by names no file
+// ids: no copy is made for it, and its photos go as bytes within the inline limits, whatever their size, in their own
+// message, in the next one and when the model asks to view one.
+inline Opts noRowOfItsOwn() {
+  Opts o = shipped(Wire::OpenAIId);
+  o.model = "gpt-5.5";
+  return o;
+}
+inline void test_a_model_with_no_row_of_its_own_keeps_its_photos() {
+  struct Case {
+    int photos;
+    size_t size;
+  };
+  for (const Case& k : {Case{3, 150000}, Case{4, 190000}, Case{1, 650000}}) {
+    char what[64];
+    std::snprintf(what, sizeof what, "gpt-5.5, %d of %u B", k.photos, (unsigned)k.size);
+    Chat c(noRowOfItsOwn());
+    bindView(c);   // it views photo 2 (the third)
+    plain::TurnOutcome out;
+    TXB_OK(c.turn("look", out, c.album(k.photos, k.size)));
+    allAre(c, c.last(), 0, k.photos, Form::Pixels, what);
+    TEST_ASSERT_EQUAL_MESSAGE(0, copyAll(c), what);
+    c.b->advance(60);
+    TXB_OK(c.turn("and the first one?", out));
+    allAre(c, c.last(), 0, k.photos, Form::Pixels, what);
+    if (k.photos > 2) {
+      c.b->advance(60);
+      TXB_OK(c.turnWith("the third one again?", out, {}, {viewStep(), sp::say("seen")}));
+      TEST_ASSERT_TRUE_MESSAGE(has(c.last(), "attached above in this request"), what);
+      allAre(c, c.last(), 0, k.photos, Form::Pixels, what);
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(0, copyAll(c) + c.attempts, what);   // nothing went to his account
+  }
+}
+// One photo of 120 KB a message, six messages: the newest four are images (that row's limit), and an older one can be viewed.
+inline void test_a_photo_a_message_stays_in_view_at_such_a_model() {
+  Chat c(noRowOfItsOwn());
+  bindView(c);
+  plain::TurnOutcome out;
+  for (int i = 0; i < 6; ++i) {
+    TXB_OK(c.turn("one more", out, c.album(1, 120000)));
+    char what[32];
+    std::snprintf(what, sizeof what, "message %d", i + 1);
+    allAre(c, c.last(), std::max(0, i - 3), i + 1, Form::Pixels, what);
+    allAre(c, c.last(), 0, std::max(0, i - 3), Form::Line, what);
+    (void)copyAll(c);
+    c.b->advance(60);
+  }
+  TXB_OK(c.turnWith("the third one again?", out, {}, {viewStep(), sp::say("seen")}));
+  expectForm(c, c.last(), 2, Form::Pixels, "viewed");
+  TEST_ASSERT_FALSE_MESSAGE(has(c.last(), "stored copy unreadable"), "the view");
+  TEST_ASSERT_EQUAL(0, c.attempts);
+}
+
 inline void run() {
+  RUN_TEST(test_a_model_with_no_row_of_its_own_keeps_its_photos);
+  RUN_TEST(test_a_photo_a_message_stays_in_view_at_such_a_model);
   RUN_TEST(test_the_limits_are_the_provider_rows);
   RUN_TEST(test_the_reply_never_waits_for_an_upload);
   RUN_TEST(test_photos_past_the_room_for_bytes_go_up_first);

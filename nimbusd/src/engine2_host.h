@@ -1361,7 +1361,8 @@ class Engine2Host {
 
   // Lane E2-Z2 (G104): the head's photos have a home for their copies (else they go inline).
   bool takesCopies() const {
-    return o_.uploadPhotos && !head_.slot.endpoint.routed && agent::providers::photoHomeOf(head_.slot.provider) >= 0;
+    return o_.uploadPhotos && !head_.slot.endpoint.routed &&
+           plain::photoHomeOfHead(head_.slot.provider, head_.slot.model, false, head_.slot.dialect) >= 0;
   }
   // Lane E2-Z2 (G106): the Providers badge learns the refusal, or that the head answered (engine 1's onTurnEnd).
   void noteBadge(const plain::TurnOutcome& out) {

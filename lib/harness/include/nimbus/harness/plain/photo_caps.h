@@ -23,8 +23,9 @@ inline constexpr uint16_t kFileRefPhotos = 20, kFileRefPhotosWarm = 30;
 inline constexpr uint32_t kRoutedEarlierBytes = 980000;
 
 // Where the photo copies of a head live (providers::photoHomeOf; -1: it is sent bytes). E2-PHO4: behind the Cumulo router the
-// head's wire says which provider it reaches (head_slot.h: Messages is Anthropic's, Responses OpenAI's).
-int photoHomeOfHead(const std::string& slug, bool routed, Dialect d);   // plain_route.cpp
+// head's wire says which provider it reaches (head_slot.h: Messages is Anthropic's, Responses OpenAI's). On a direct key a model
+// whose row names no file ids has none (E2-FBK1: gpt-5.5, which no row of its own describes).
+int photoHomeOfHead(const std::string& slug, const std::string& model, bool routed, Dialect d);   // plain_route.cpp
 
 // The device's caps: in view 4 / 600,000 B (the hosted rule, kept for a host without earlierCount), views 10, the
 // arrival album's limits, and the earlier-photo budget by form (the owner's inline budget at its default).

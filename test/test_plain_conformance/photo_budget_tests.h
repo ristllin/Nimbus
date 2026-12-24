@@ -106,6 +106,7 @@ struct Opts {
   // photo with no copy is uploaded before the request that shows it. -1: the product's own (photo_forms_tests.h).
   int stayKB = 0, firstKB = 0;
   bool copiesAfter = false;   // every turn is followed by the idle steps that make its copies
+  std::string model;          // E2-FBK1: another model than the wire's own ("": its own)
 };
 
 inline caps::Slot slotOfWire(Wire w) {
@@ -185,6 +186,7 @@ struct Chat {
     } else {
       b.reset(new txb::Battery());
     }
+    if (!o.model.empty()) b->modelOverride = o.model;
     b->viewCap = plain::withPhotoBudget(plain::deviceViewCapacity(), o.setting);   // the product's caps
     b->stablePrefix = true;   // a person's chat, as the device runs it
     b->longCache = o.cacheMin == tx::kCacheMinLong;
@@ -193,6 +195,12 @@ struct Chat {
     installHook();
   }
   int homeNow() const { return homeOfWire(o.wire); }
+  // The device's PhotoIdsTurn: the photos of this head go by their copies.
+  bool goesById() const {
+    if (!idWire(o.wire)) return false;
+    const char* const slot = homeNow() % 2 ? "openai" : "anthropic";
+    return plain::photoHomeOfHead(slot, b->modelOverride.empty() ? "claude-sonnet-5-5" : b->modelOverride, routedWire(o.wire), b->dialect) >= 0;
+  }
   std::string keyAt(int home) const {
     const bool same = home == homeNow() || (home >= 2 && homeNow() >= 2);
     return idWire(o.wire) && same ? b->headKeyText : keys[home];
@@ -208,7 +216,7 @@ struct Chat {
     b->photoHook = b->photoInline = nullptr;
     b->aroundBoot = [this](bool on) {   // the device's PhotoIdsTurn around chatFor's boot; a restart has no intake's set
       arriving.clear();
-      if (on && idWire(o.wire) && b->epoch) turnIds.begin(b->chatKey);   // (not before the clock is set)
+      if (on && goesById() && b->epoch) turnIds.begin(b->chatKey);   // (not before the clock is set)
       if (!on) turnIds.end();
     };
     if (!idWire(o.wire)) return;
@@ -311,7 +319,7 @@ struct Chat {
   void openTurn(const std::vector<tx::Part>& parts) {
     arriving.clear();
     for (const tx::Part& p : parts) arriving.push_back(p.ref);
-    if (idWire(o.wire)) turnIds.begin(b->chatKey);
+    if (goesById()) turnIds.begin(b->chatKey);
   }
   void closeTurn() {
     turnIds.end();

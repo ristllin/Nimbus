@@ -186,9 +186,11 @@ Status resolveRoute(const HeadEndpoint& head, const TurnCtx& turn, Route& out, c
   return Status::success();
 }
 
-int photoHomeOfHead(const std::string& slug, bool routed, Dialect d) {
+int photoHomeOfHead(const std::string& slug, const std::string& model, bool routed, Dialect d) {
   if (routed) return d == Dialect::AnthropicMessages ? 2 : d == Dialect::OpenAIResponses ? 3 : -1;
-  return providers::photoHomeOf(slug);
+  caps::Slot slot;   // E2-FBK1: a row that names no file ids (photoRule sends its photos as bytes) wants no copies
+  const bool ids = caps::slotFromHost(slug.c_str(), &slot) && (caps::capsFor(slot, model.c_str(), false).row.flags & caps::flag::kFileRef);
+  return ids ? providers::photoHomeOf(slug) : -1;
 }
 
 uint32_t cacheLifeS(const HeadEndpoint& head, const TurnCtx& turn, bool longMarks) {

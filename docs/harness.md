@@ -668,7 +668,8 @@ the same request, and none of them drops anything without a line that names it.
 - **Does the model take photos** (`plain/photo_sight.h`, lane E2-FBK1): one answer, `plain::seesPhotos`, for the
   message's parts, a fall-back's target and the request's own row (`resolveRow`), direct and over the router: the
   provider's stored list where it says yes or no, then the model's own row in the compiled table, then the name rule.
-  A model with no row of its own keeps the careful limits of its provider's last row (4 images, JPEG or PNG). Nothing is
+  A model with no row of its own keeps the careful limits of its provider's last row (4 images, JPEG or PNG; at OpenAI's
+  own key no file ids, so its photos go as bytes and no copy is uploaded: `photoHomeOfHead`). Nothing is
   remembered of a model that refused photos: a refusal is the photo's and the turn's, as below.
 - **Photo refusals** (lane E2-PHO1, by status and behavior, never the message's words): a 400 or 422 on a request
   that carried photos sends the round once more with every photo it carried as its line, for this turn only and once

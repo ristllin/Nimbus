@@ -38,13 +38,14 @@ inline void test_which_head_has_which_home() {
   const Head heads[] = {{"anthropic", "claude-sonnet-5-5", 0},          {"openai", "gpt-5.6-luna", 1},
                         {"cumulo", "anthropic/claude-sonnet-5-5", 2},   {"cumulo", "openai/gpt-5.6-luna", 3},
                         {"cumulo", "mistral/mistral-large-4-0", -1},    {"cumulo", "zai/glm-5.3", -1},
-                        {"mistral", "mistral-large-4-0", -1},           {"zai", "glm-5.3", -1}};
+                        {"mistral", "mistral-large-4-0", -1},           {"zai", "glm-5.3", -1},
+                        {"openai", "gpt-5.5", -1},                      {"cumulo", "openai/gpt-5.5", 3}};
   plain::SlotSettings set;   // the head as the device builds it
   set.routerHost = txb::kRouterHost;
   for (const Head& h : heads) {
     plain::HeadSlot s;
     TXB_OK(plain::headSlotFor(set, h.slot, h.model, s));
-    TEST_ASSERT_EQUAL_MESSAGE(h.home, plain::photoHomeOfHead(s.provider, s.endpoint.routed, s.dialect), h.model);
+    TEST_ASSERT_EQUAL_MESSAGE(h.home, plain::photoHomeOfHead(s.provider, s.model, s.endpoint.routed, s.dialect), h.model);
   }
 }
 

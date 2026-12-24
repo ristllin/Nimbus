@@ -639,7 +639,7 @@ void dropCarriedCopy(const std::string& ref) {
 // card is freed with it, whatever started it: a message, a wake-up, a sub-agent's report, that resume.
 struct PhotoIdsTurn {
   explicit PhotoIdsTurn(const plain::ChatBindingConfig& cfg, bool wanted = true) {
-    if (wanted && plain::photoHomeOfHead(cfg.provider, cfg.routed, cfg.dialect) >= 0) s_ids.begin(cfg.chatKey);
+    if (wanted && plain::photoHomeOfHead(cfg.provider, cfg.model, cfg.routed, cfg.dialect) >= 0) s_ids.begin(cfg.chatKey);
   }
   ~PhotoIdsTurn() {
     s_ids.end();
