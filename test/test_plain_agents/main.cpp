@@ -255,6 +255,7 @@ struct Device {
   }
 
   int refused = 0;   // the texts of results of which nothing left
+  bool held = false;            // the head is held: a person's message goes to the stand-in
   int sendsWithoutMemory = 0;   // that many sends of a part find no memory
   bool bootsLate = false;   // the chat boots in the pump that needs it, and again until it could
   void delivers(const std::string& c, const std::string& t) {
@@ -353,6 +354,7 @@ struct Device {
   plain::Status say(const std::string& text) {
     plain::ChatMessage m;
     m.text = text;
+    m.standIn = held;
     out = plain::TurnOutcome{};
     if (!owed.empty()) binding->owe(std::move(owed));
     owed.clear();
@@ -1583,8 +1585,7 @@ static void test_a_second_try_holds_its_report_or_sends_it() {
 }
 
 // The large head fails inside the report turn and a stand-in with a smaller limit answers: it reads the notes as they were cut.
-static void test_a_stand_in_reads_the_reports_as_they_were_cut() {
-  LongReports r("", 2);
+static void withStandIn(LongReports& r) {   // Mistral takes a turn the head does not answer
   r.dev.moreDeps = [](plain::ChatBindingDeps& d) {
     d.fallbacks = [](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) {
       plain::SlotSettings set;
@@ -1596,6 +1597,33 @@ static void test_a_stand_in_reads_the_reports_as_they_were_cut() {
     };
   };
   r.head("");
+}
+// Lane E2-RPT2 (review W10): one message that a small stand-in answered leaves no report shortened for the large head after it. While the
+// stand-in answers, its line stays where it is, so its prefix does. Red before: 6 of 8 until the next summary.
+static void test_a_large_head_reads_the_reports_again_after_a_stand_in() {
+  LongReports r("", 2);
+  withStandIn(r);
+  for (int wave = 0; wave < 4; ++wave) r.wave();
+  r.dev.model.push(sp::say("Fine."));
+  TEST_ASSERT_TRUE(r.dev.say(std::string(20000, 'p')).ok());
+  TEST_ASSERT_EQUAL(8, r.asRead());
+  for (int i = 0; i < 2; ++i) {
+    r.dev.held = true;
+    r.says("while it is held " + std::to_string(i));
+    r.dev.held = false;
+    const std::string& body = r.dev.model.last().body;
+    TEST_ASSERT_TRUE(has(body, "mistral-large-2512") && body.size() <= 85000);
+    TEST_ASSERT_TRUE_MESSAGE(r.asRead() < 8, std::to_string(r.asRead()).c_str());
+  }
+  for (int i = 0; i < 2; ++i) {
+    r.says("back again " + std::to_string(i));
+    TEST_ASSERT_TRUE(has(r.dev.model.last().body, "claude-haiku-5-5"));
+    TEST_ASSERT_EQUAL_MESSAGE(8, r.asRead(), std::to_string(i).c_str());
+  }
+}
+static void test_a_stand_in_reads_the_reports_as_they_were_cut() {
+  LongReports r("", 2);
+  withStandIn(r);
   for (const char* m : {"one", "two", "three"}) r.says(m);
   for (int i = 0; i < 3; ++i) r.dev.model.push(sp::transportCut(4000, "no response"));
   r.wave();
@@ -3628,6 +3656,7 @@ int main(int, char**) {
   RUN_TEST(test_long_reports_never_stop_the_chat);
   RUN_TEST(test_reports_of_a_larger_head_never_stop_a_smaller_one);
   RUN_TEST(test_a_second_try_holds_its_report_or_sends_it);
+  RUN_TEST(test_a_large_head_reads_the_reports_again_after_a_stand_in);
   RUN_TEST(test_a_stand_in_reads_the_reports_as_they_were_cut);
   RUN_TEST(test_reports_start_no_summary_at_every_turn);
   RUN_TEST(test_a_result_behind_the_first_of_a_told_note_is_told);

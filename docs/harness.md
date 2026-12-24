@@ -1280,7 +1280,9 @@ after a restart.
   which names the agent, its id and the file. The plan, the three wires, what the climb counts as
   freed and what rung 3 counts all ask that one function. A report without a saved file stays as it
   is, and so does a note an older version joined from several reports. The stored pointer and the tool
-  fold do not touch a report: while a request fits, every report shows as it did when it came in.
+  fold do not touch a report: while a request fits, every report shows as it did when it came in. Rung 1's line
+  stays from turn to turn until a summary is stored, and falls when the head that answers holds a larger request than the
+  one it was moved for: after a message that a smaller stand-in answered, the owner's head reads everything whole again.
   A report turn that runs once more tells a note of an earlier turn (`TurnInput::untold`): every request
   of that turn holds this note and what stands behind it whole. No rung goes past it, and a full arena
   does not drop it. Where it does not fit, or where a summary takes it as the turn starts, no request goes out.
