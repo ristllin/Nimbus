@@ -988,6 +988,31 @@ static void test_an_answer_over_the_transports_limit_is_too_long() {
                            plain::exchangeLineStored(ExchangeErr::TooLong, "anthropic", 200).c_str());
 }
 
+// Review B10: reading a shortened answer takes memory too. When the device has none for it that stays what it was: the one
+// resend, then the memory's own class, never an answer that is too long.
+static void test_a_long_answer_the_memory_could_not_read_is_the_memorys() {
+  struct NoMemory final : plain::WireCodec {
+    const plain::WireCodec* as = nullptr;
+    plain::Dialect dialect() const override { return as->dialect(); }
+    plain::Status render(const plain::RenderInput& in, agent::HttpRequest& out) const override { return as->render(in, out); }
+    plain::Status parse(const agent::HttpResponse&, plain::ParsedStep&) const override {
+      return plain::Status::fail(nimbus::orch::tx::Err::TooLarge, plain::kParseNoMemory);
+    }
+  };
+  for (const bool flagged : {false, true}) {
+    Rig rig;
+    NoMemory wire;
+    wire.as = rig.req.wire;
+    rig.req.wire = &wire;
+    sp::Step s = sp::say("Never read.");
+    s.tooLong = flagged;
+    rig.model.push(s);
+    expectOk(rig.run());
+    TEST_ASSERT_TRUE_MESSAGE(rig.out.err == ExchangeErr::Malformed, plain::exchangeErrSlug(rig.out.err));
+    TEST_ASSERT_TRUE(rig.out.localMemory);
+  }
+}
+
 // A cut answer gets one retry at a larger cap (and the lower retry effort); a second cut is
 // delivered with the CutAnswer line and none of its calls may be dispatched.
 static void test_a_cut_answer_retries_once_then_is_delivered_with_its_line() {
@@ -2065,6 +2090,7 @@ int main(int, char**) {
   RUN_TEST(test_a_failed_render_after_a_cut_delivers_the_cut);
   RUN_TEST(test_the_provider_markers_decide_the_class);
   RUN_TEST(test_an_answer_over_the_transports_limit_is_too_long);
+  RUN_TEST(test_a_long_answer_the_memory_could_not_read_is_the_memorys);
   RUN_TEST(test_a_lost_request_is_counted_above_its_bill_and_near_it);
   RUN_TEST(test_without_a_last_answered_request_the_size_decides);
   RUN_TEST(test_a_new_photo_and_the_one_hour_cache);

@@ -82,7 +82,7 @@ std::string answer(bool claude, const std::vector<Text>& results, const std::str
 
 struct Read {
   HttpResponse resp;
-  bool room = true, shortened = false;
+  bool room = true, shortened = false, tooLong = false;
 };
 // As the device's transport reads: until there is no room, or to the end.
 Read read(const std::string& sent, size_t limit, const std::function<size_t()>& piece) {
@@ -96,6 +96,7 @@ Read read(const std::string& sent, size_t limit, const std::function<size_t()>& 
     TEST_ASSERT_EQUAL_size_t(at, in.arrived());
   }
   r.shortened = in.shortened();
+  r.tooLong = in.tooLong();
   r.resp.status = 200;
   return r;
 }
@@ -298,9 +299,27 @@ static void test_an_answer_of_many_short_texts_has_no_room() {
   std::string part;
   for (int i = 0; i < 400; ++i) part += R"(,{"type":"text","text":")" + std::string(80, 'x') + "\"}";
   const Read r = read(answer(true, {}, part), 16384);
-  TEST_ASSERT_FALSE(r.room);
+  TEST_ASSERT_TRUE(!r.room && r.tooLong);
   plain::ParsedStep step;
   TEST_ASSERT_FALSE(parse(true, r, step).ok());
+}
+
+// Too long: no room, or read to its end and shortened. One that broke off was shortened too, and is not (review B5): wherever it
+// breaks, in a string that holds brackets too, but behind its last bracket.
+static void test_an_answer_that_broke_off_is_not_too_long() {
+  for (const bool claude : {true, false}) {
+    Text t;
+    for (int i = 0; i < 3000; ++i) t.add("}", "}"), t.add("]", "]"), t.add("\\\"", "\""), t.add("aaaa", "aaaa");
+    const std::string sent = answer(claude, {t, t});
+    const Read all = read(sent, 16384);
+    TEST_ASSERT_TRUE(all.room && all.shortened && all.tooLong);
+    TEST_ASSERT_TRUE(read(sent + " \n", 16384).tooLong);
+    for (size_t lost = 1; lost < sent.size() - 17000; lost += lost < 700 ? 1 : 97) {
+      const Read r = read(sent.substr(0, sent.size() - lost), 16384);
+      TEST_ASSERT_TRUE_MESSAGE(r.room && r.shortened && !r.tooLong, std::to_string(lost).c_str());
+    }
+  }
+  TEST_ASSERT_FALSE(read(answer(true, {Text()}), 16384).tooLong);
 }
 
 // A raw control byte is in no JSON string. The one that marks a shortened string, sent by a broken or hostile server: nothing of
@@ -340,6 +359,7 @@ int main(int, char**) {
   RUN_TEST(test_only_a_connectors_result_may_lose_its_end);
   RUN_TEST(test_a_picture_in_a_result_costs_no_words);
   RUN_TEST(test_an_answer_of_many_short_texts_has_no_room);
+  RUN_TEST(test_an_answer_that_broke_off_is_not_too_long);
   RUN_TEST(test_the_servers_own_mark_is_never_taken);
   return UNITY_END();
 }

@@ -304,7 +304,7 @@ struct HttpResponse {
   // allocation failed during the request, or internal free under the turn floor at the
   // failure), never from the error text. The same request fails on every provider then.
   bool        localMemory = false;
-  // Lane E2-BIG1: the answer was longer than the transport holds: `body` is its start, or has shortened strings.
+  // Lane E2-BIG1: the answer was longer than the transport holds: `body` is its start, or whole with shortened strings.
   bool        tooLong = false;
   size_t      arrived = 0;   // the bytes that came then (0: the body's)
 };

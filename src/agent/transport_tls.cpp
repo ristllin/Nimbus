@@ -327,7 +327,7 @@ struct TlsIo {
       else if (!client->connected() && !client->available()) break;
       else { nimbus::pollwatch::beat("provider read"); delay(2); }
     }
-    out->tooLong = !room || answer.shortened();
+    out->tooLong = answer.tooLong();
     out->arrived = answer.arrived();
     return true;
   }

@@ -17,8 +17,11 @@ bool LongAnswer::add(const char* p, size_t n) {
     b_.append(p, n);
     return true;
   }
-  while (b_.size() + n + kMarkRoom > limit_)
-    if (!shorten()) return false;
+  while (b_.size() + n + kMarkRoom > limit_) {
+    if (shorten()) continue;
+    full_ = true;
+    return false;
+  }
   w_ = b_.size();
   b_.resize(w_ + n + kMarkRoom);
   for (size_t i = 0; i < n; ++i) put(p[i]);
@@ -36,6 +39,7 @@ bool LongAnswer::shorten() {
   const bool high = high_;
   keep_ = keep;
   w_ = 0;
+  depth_ = 0;
   in_ = false;
   for (size_t r = 0; r < end; ++r) put(b_[r]);
   if (open) {
@@ -51,6 +55,8 @@ bool LongAnswer::shorten() {
 void LongAnswer::put(char c) {
   if (!in_) {
     b_[w_++] = c;
+    if (c == '{' || c == '[') ++depth_;
+    if (c == '}' || c == ']') --depth_;
     if (c != '"') return;
     in_ = true;
     cut_ = marked_ = high_ = false;

@@ -24,6 +24,9 @@ class LongAnswer {
   // The next bytes of the answer. False: they have no room even so, or hold a raw kCutMark; nothing more is to be read.
   bool add(const char* p, size_t n);
   bool shortened() const { return keep_ != 0; }
+  // Why it cannot be read, if it cannot: the device had no room for it, or what it lost was needed. Not of one that was
+  // shortened and then broke off, before its last bracket: it would have had room.
+  bool tooLong() const { return full_ || (keep_ && !depth_ && !in_); }
   size_t arrived() const { return arrived_; }
 
  private:
@@ -42,6 +45,8 @@ class LongAnswer {
   // surrogate pair), its bytes so far, and what an earlier mark says it lost.
   size_t from_ = 0, safe_ = 0, len_ = 0, before_ = 0;
   bool in_ = false, cut_ = false, marked_ = false;
+  bool full_ = false;   // there was no room, with every string at its shortest
+  int depth_ = 0;       // the brackets open outside strings, once a string was shortened
   uint8_t esc_ = 0;     // inside an escape: 1 after the backslash, then 5 to 2 for the four digits to come
   bool high_ = false;   // the escape before was the first half of a pair
 };

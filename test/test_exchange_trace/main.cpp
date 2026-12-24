@@ -307,7 +307,7 @@ static void test_a_question_is_lasting_evidence_only_when_something_failed() {
   // passed the limit says so; any other whole-body answer (a file, a page) is read as before.
   const size_t reader = s.find("bool readAnswer() {"), body = s.find("bool readBody() {", reader);
   for (const char* line : {"LongAnswer answer(out->body, kMaxResponseBody);", "room = answer.add((const char*)buf, (size_t)n);",
-                           "out->tooLong = !room || answer.shortened();", "out->arrived = answer.arrived();"})
+                           "out->tooLong = answer.tooLong();", "out->arrived = answer.arrived();"})
     TEST_ASSERT_TRUE_MESSAGE(s.find(line, reader) < body, line);
   TEST_ASSERT_TRUE(s.find("if (!doc && req.shortenTexts) return readAnswer();", body) < s.find("if (!doc) {", body));
 }

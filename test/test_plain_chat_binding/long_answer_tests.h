@@ -88,6 +88,26 @@ void test_big1_no_other_head_is_asked() {
   }
 }
 
+// Review B5, B10: a long answer that broke off (the link, the request's time) is one nobody can read, as a short one: the
+// device could have taken it, so he is not told to ask for less, no note stands behind his message, and the backup is asked.
+void test_big1_a_long_answer_that_broke_off_is_not_too_long() {
+  for (const bool backup : {false, true}) {
+    mct1::Rig r;
+    if (backup) r.dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+    r.boot();
+    sp::Step cut = wikiRead("anthropic");
+    cut.rawBody.resize(cut.rawBody.size() - 60);
+    r.dev.model.push(cut);
+    r.dev.model.push(sp::say("From the backup."));
+    r.say("Read the whole wiki of bat.");
+    TEST_ASSERT_EQUAL(backup ? 2 : 1, (int)r.dev.model.requests().size());
+    TEST_ASSERT_TRUE_MESSAGE(r.dev.sent.back().find("(ref A16)") == std::string::npos, r.dev.sent.back().c_str());
+    if (backup) continue;
+    TEST_ASSERT_EQUAL_STRING("provider:malformed", r.dev.out.end.cause.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(r.next("Hello, are you there?").find(kNote) == std::string::npos, "the note, and it was not too long");
+  }
+}
+
 // What arrived is counted: the model read the connector's result, and the provider billed it.
 void test_big1_the_bytes_that_arrived_are_counted() {
   const sp::Step sent = tooLong("anthropic");
@@ -110,6 +130,7 @@ void run() {
   RUN_TEST(test_big1_the_result_says_how_much_was_not_kept);
   RUN_TEST(test_big1_the_conversation_says_why_there_is_no_reply);
   RUN_TEST(test_big1_no_other_head_is_asked);
+  RUN_TEST(test_big1_a_long_answer_that_broke_off_is_not_too_long);
   RUN_TEST(test_big1_the_bytes_that_arrived_are_counted);
 }
 

@@ -522,8 +522,8 @@ class Exchange {
     ParsedStep step;
     const Status ps = req_.wire->parse(resp, step);
     if (!ps.ok()) {
-      verdict_.err = resp.tooLong ? ExchangeErr::TooLong : ExchangeErr::Malformed;
       parseNoMemory_ = ps.where == kParseNoMemory;   // E2-M1 round 3: the parse's own memory, by pointer
+      verdict_.err = resp.tooLong && !parseNoMemory_ ? ExchangeErr::TooLong : ExchangeErr::Malformed;
       return;
     }
     if (step.usage.empty() && !step.usage.maxRequestIn) noUsage(step.usage, resp.body.size());   // E2-UNA1

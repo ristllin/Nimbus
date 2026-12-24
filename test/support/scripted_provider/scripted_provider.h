@@ -194,7 +194,7 @@ class ScriptedProvider : public agent::HttpTransport {
     agent::LongAnswer in(out.body, kLimit);
     bool room = true;
     for (size_t at = 0; room && at < sent.size(); at += 512) room = in.add(sent.data() + at, std::min<size_t>(512, sent.size() - at));
-    out.tooLong = !room || in.shortened();
+    out.tooLong = in.tooLong();
     out.arrived = in.arrived();
   }
   static bool answer(const Recorded& rec, const Step& s, ChatShape shape, agent::HttpResponse& out, std::string& err) {
