@@ -471,7 +471,7 @@ class JobEngine {
   // Fresh sub-agent results parked for the next consolidation turn (any chat's).
   bool hasFreshResults() const { return !fresh_.empty(); }
   bool hasFreshResultsFor(const FreshScope& s) const;
-  // The chat whose parked results come next (the oldest one's): the synthesis turn's.
+  // The chat whose parked results come next (the oldest one's that is not held; the oldest one's when all are): the synthesis turn's.
   std::string nextFreshChat() const;
   // L24: a turn takes these before it knows it can run. One that then ends for memory
   // before asking any provider puts back what it took (a copy taken just before the

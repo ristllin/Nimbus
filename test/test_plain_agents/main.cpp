@@ -171,6 +171,7 @@ struct Kept {
   std::map<std::string, std::string> skills;       // approved spawn skills: id -> capsule
   bool unsaved = false;                            // the card takes no report
   bool othersChat = false;                         // E2-SML2: the chat is not the owner's (JobEngine::Deps::ownerChat)
+  std::set<std::string> members;                   // E2-RPT2: chats of other people
   std::set<std::string> ended;                     // E2-SML2: chats that lost their access (JobEngine::Deps::accessEnded)
 };
 
@@ -195,7 +196,9 @@ struct Device {
     j.platform = platform;
     j.fabric = &fabric;
     j.journal = &journal;
-    j.principalFor = [](const std::string& c) { return orch::principalForRole(c, orch::Role::Admin); };
+    j.principalFor = [this](const std::string& c) {
+      return orch::principalForRole(c, kept.members.count(c) ? orch::Role::User : orch::Role::Admin);
+    };
     if (kept.othersChat) j.ownerChat = [](const std::string&) { return false; };
     j.accessEnded = [this](const std::string& c) { return kept.ended.count(c) > 0; };
     j.deliver = [this](const std::string& c, const std::string& t) { delivers(c, t); };
@@ -256,11 +259,12 @@ struct Device {
   }
 
   int refused = 0;   // the texts of results of which nothing left
+  std::string refuses;   // the one chat whose results do not get through
   bool held = false;            // the head is held: a person's message goes to the stand-in
   int sendsWithoutMemory = 0;   // that many sends of a part find no memory
   bool bootsLate = false;   // the chat boots in the pump that needs it, and again until it could
   void delivers(const std::string& c, const std::string& t) {
-    if (channelDown && jobs->deliversResults()) return ++refused, jobs->notTaken();   // the device's resultsOut (lane E2-RPT2)
+    if ((channelDown || c == refuses) && jobs->deliversResults()) return ++refused, jobs->notTaken();   // the device's resultsOut (lane E2-RPT2)
     if (lostAnswers && jobs->deliversResults() && !postsWithoutAnswer(t)) return;
     delivered.push_back(c + "|" + t);
     outside.push_back(jobs->deliversOutside());
@@ -2530,6 +2534,30 @@ static void test_findings_wait_until_telegram_is_back() {
     TEST_ASSERT_EQUAL_MESSAGE(0, (int)(dev->delivered.size() + dev->sent.size()), what);
   }
 }
+// Lane E2-RPT2 (last reading, X4): a member's findings wait for their next try. The owner's helper ends meanwhile, and its report turn
+// runs at once. Red before: the pump asked for the front result's chat only, whose results were all held, up to a minute long.
+static void test_findings_that_wait_hold_no_other_chat() {
+  Kept kept;
+  kept.members.insert("2002");
+  answersOf(kept, 0, 0);
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.refuses = "2002";
+  TEST_ASSERT_TRUE(dev.callAs("2002", orch::Role::User, "agent_start", R"({"name":"sum","task":"add it up"})").success);
+  dev.model.push(sp::say(""));   // its report turn says nothing: the findings go out as they are, and Telegram takes nothing
+  dev.pumps(3, 5000);
+  TEST_ASSERT_EQUAL(1, dev.refused);
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"mine","task":"look at the news"})").success);
+  dev.model.push(sp::say("The news are in."));
+  dev.pumps(3, 5000);
+  TEST_ASSERT_EQUAL(1, dev.refused);   // the member's are still held
+  TEST_ASSERT_EQUAL_STRING("1001|The news are in.", told(dev).c_str());
+  dev.refuses.clear();
+  dev.pumps(20, 5000);
+  TEST_ASSERT_EQUAL(1, (int)dev.delivered.size());
+  TEST_ASSERT_TRUE_MESSAGE(dev.delivered[0].rfind("2002|", 0) == 0 && has(dev.delivered[0], "The answer of 1."), dev.delivered[0].c_str());
+  TEST_ASSERT_EQUAL(2, (int)dev.model.requests().size());
+}
 // Lane E2-RPT2 (last reading, X2): Telegram's answer to a post of findings is lost, once in each try. One such post is not taken as
 // out; the second is, over all tries, as the reply queue has it: two copies at most. Other findings, ready between the two, go in
 // their own message, with their own two. Red before: a copy a minute for as long as the answers got lost.
@@ -3843,6 +3871,7 @@ int main(int, char**) {
   RUN_TEST(test_a_report_cut_behind_a_connector_call_is_told_once);
   RUN_TEST(test_a_report_answer_the_channel_refused_sends_the_findings);
   RUN_TEST(test_findings_wait_until_telegram_is_back);
+  RUN_TEST(test_findings_that_wait_hold_no_other_chat);
   RUN_TEST(test_findings_with_a_lost_answer_go_out_twice_at_most);
   RUN_TEST(test_a_cut_answer_and_its_findings_are_told_once);
   RUN_TEST(test_a_told_report_is_never_followed_by_its_findings);

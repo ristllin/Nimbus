@@ -595,7 +595,11 @@ bool JobEngine::hasFreshResultsFor(const FreshScope& s) const {
   return false;
 }
 
-std::string JobEngine::nextFreshChat() const { return fresh_.empty() ? freshChatId_ : fresh_.front().chatId; }
+std::string JobEngine::nextFreshChat() const {
+  for (const FreshResult& f : fresh_)
+    if (!reportHeld(f)) return f.chatId;   // lane E2-RPT2: one that waits holds up no other chat
+  return fresh_.empty() ? freshChatId_ : fresh_.front().chatId;
+}
 
 std::vector<JobEngine::FreshResult> JobEngine::peekFreshFor(const FreshScope& s) const {
   std::vector<FreshResult> out;
@@ -841,7 +845,7 @@ void JobEngine::deliverOwnerFallback() {
     else ++it;
   // Each chat's results to that chat (CUM-830), consumed so nothing is delivered twice.
   while (!fresh_.empty()) {
-    const std::string chatId = nextFreshChat();
+    const std::string chatId = fresh_.front().chatId;   // the held ones are aside
     FreshScope scope = freshScopeFor(chatId);
     scope.unsure = unsure_ = fresh_.front().unsure;
     std::string text = ownerResultsText(scope);
