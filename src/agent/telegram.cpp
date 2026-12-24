@@ -100,7 +100,7 @@ struct PendingReply {
                         // kTelegramPartBytes by send() BEFORE they reach this buffer.
   bool    answerEnd;    // the last part of the running turn's answer (send(turnAnswer), RB-TS1)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  bool    held;         // lane E2-FBK1: a part of an answer that waits for Telegram (sendPartImpl), counted in s_heldParts
+  bool    held;         // lane E2-FBK1: a part of an answer that waits for Telegram (sendPartImpl), in ReplyStage::held
   uint8_t unsure;       // of it: its posts with no answer so far
 #endif
 };                      // (the front part's failed attempts: s_frontTries, lane RB-TS1)
@@ -372,6 +372,9 @@ static InboundMsg* ensureInboundStage() {
 struct ReplyStage {
   PendingReply part;
   nimbus::net::TgPollBackoff wait{5000, 12};
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  nimbus::net::TgHeldChats<REPLY_QUEUE_DEPTH> held{};   // lane E2-FBK1: of the answers' parts in the reply queue (poll task only)
+#endif
 };
 static ReplyStage* g_replyStage = nullptr;
 static ReplyStage* ensureReplyStage() {
@@ -2909,9 +2912,8 @@ static nimbus::net::TgPartEnd triedPart(const String& chatId, const std::string&
 }
 static bool isOut(nimbus::net::TgPartEnd end) { return end == nimbus::net::TgPartEnd::Sent || end == nimbus::net::TgPartEnd::LeftAsSent; }
 
-// Lane E2-FBK1 (item 98): the parts of answers in the reply queue (poll task only), and one more behind them.
-static uint8_t s_heldParts = 0;
-static bool holdPart(const String& chatId, const std::string& part, uint8_t unsure) {
+// Lane E2-FBK1 (item 98): one more part of an answer into the reply queue, behind those that wait there.
+static bool holdPart(ReplyStage& stage, const String& chatId, const std::string& part, uint8_t unsure) {
   PsramItem<PendingReply> item;
   PendingReply* const r = item.p;
   if (!r || !g_replyQ || part.size() >= sizeof(r->text)) return false;
@@ -2920,7 +2922,7 @@ static bool holdPart(const String& chatId, const std::string& part, uint8_t unsu
   r->held = true;
   r->unsure = unsure;
   const bool ok = xQueueSend(g_replyQ, r, 0) == pdTRUE;
-  s_heldParts += ok;
+  if (ok) stage.held.add(r->chatId);
   alogf("telegram: a part of the answer for %s %s", chatId.c_str(), ok ? "waits for Telegram" : "is lost: the reply queue is full");
   return ok;
 }
@@ -2933,11 +2935,11 @@ bool sendPartImpl(const String& chatId, const std::string& part, bool mayWait) {
   uint32_t retryAfterS = 0;
   nimbus::net::TgPartEnd end = nimbus::net::TgPartEnd::GaveUp;
   const nimbus::net::TgAnswerPart got = nimbus::net::sendTgAnswerPart(
-      mayWait && stage && onTurnTask(), [] { return s_heldParts > 0; }, [] { drainReplyQueue(true); },
+      mayWait && stage && onTurnTask(), [&] { return stage && stage->held.has(chatId.c_str()); }, [] { drainReplyQueue(true); },
       [&](uint8_t& unsure) { return end = triedPart(chatId, part, retryAfterS, unsure); },
       [&](uint8_t unsure) {
-        if (!s_heldParts) stage->wait.onError(millis(), retryAfterS || end == nimbus::net::TgPartEnd::RateLimited ? (int)retryAfterS : -1);
-        return holdPart(chatId, part, unsure);
+        if (!stage->held.n) stage->wait.onError(millis(), retryAfterS || end == nimbus::net::TgPartEnd::RateLimited ? (int)retryAfterS : -1);
+        return holdPart(*stage, chatId, part, unsure);
       });
   const bool ok = got == nimbus::net::TgAnswerPart::Out;
   // RB-TS1: a part of the running turn's answer is out: its message is recorded as answered now,
@@ -2953,7 +2955,7 @@ bool sendPartImpl(const String& chatId, const std::string& part, bool mayWait) {
 bool sendResultImpl(const String& chatId, const std::string& part, bool& left, uint8_t& unsure) {
   left = false;
   ReplyStage* const stage = ensureReplyStage();
-  if (!enabled() || !stage || s_heldParts || !stage->wait.mayPoll(millis())) return false;   // E2-FBK1: an answer that waits goes first
+  if (!enabled() || !stage || stage->held.has(chatId.c_str()) || !stage->wait.mayPoll(millis())) return false;   // E2-FBK1: an answer that waits goes first
   uint32_t retryAfterS = 0;
   const nimbus::net::TgPartEnd end = triedPart(chatId, part, retryAfterS, unsure);
   const bool ok = isOut(end);
@@ -3280,7 +3282,9 @@ static bool frontSeen(const PendingReply& r) {
   if (!s_frontTries.tries) s_frontTries.unconfirmed = r.unsure;
   return true;
 }
-static void heldLeaves(const PendingReply& r) { s_heldParts -= r.held && s_heldParts; }
+static void heldLeaves(const PendingReply& r) {
+  if (r.held && g_replyStage) g_replyStage->held.left();
+}
 #else
 static bool frontSeen(const PendingReply&) { return true; }
 static void heldLeaves(const PendingReply&) {}
@@ -3296,7 +3300,10 @@ __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
   ReplyStage* const stage = ensureReplyStage();
   if (!stage || !g_replyQ || s_draining) return;   // no slot: the replies wait for the next cycle
   PendingReply* const reply = &stage->part;
-  s_draining = true;
+  struct Draining {   // E2-FBK1: ended by a failure of memory in a send too, or no reply would leave until a restart
+    Draining() { s_draining = true; }
+    ~Draining() { s_draining = false; }
+  } draining;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   s_frontTries.stays = uxQueueSpacesAvailable(g_replyQ) >= nimbus::net::kTgKeepRoom;   // lane E2-RPT2: while there is room behind it
 #endif
@@ -3323,7 +3330,6 @@ __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
         noteDrainStep);
   }
   if (!uxQueueMessagesWaiting(g_replyQ)) s_frontTries = nimbus::net::TgPartTries();
-  s_draining = false;
 }
 
 // A turn's reply goes out as soon as the turn queued it (lane RB-TS1), not after the

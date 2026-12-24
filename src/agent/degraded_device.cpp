@@ -65,7 +65,9 @@ bool headHeldOff(const ParkEntry& e, ParkedFact& why) {
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-// Lane E2-FBK1: a provider with a key that nothing holds off answers meanwhile.
+// Lane E2-FBK1: a provider with a key that nothing holds off answers meanwhile. By the pauses in the entries (the limits in
+// money are such pauses). Token and call budgets do not count here: store::providerOverBudget waits for the ledger's lock,
+// which a turn's end holds across its writes, and this runs on the main loop.
 bool anyAnswers(const ParkEntry* entries, size_t n) {
   return anySlotWhere([&](const char* slug) {
     ParkedFact why;
@@ -73,7 +75,7 @@ bool anyAnswers(const ParkEntry* entries, size_t n) {
       if (std::strcmp(entries[i].provider, slug) == 0 &&
           ((entries[i].paused & kPauseSpendCeiling) || headHeldOff(entries[i], why)))
         return false;
-    return store::providerHasKey(String(slug)) && !store::providerOverBudget(String(slug));
+    return store::providerHasKey(String(slug));
   });
 }
 #endif

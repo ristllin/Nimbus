@@ -111,17 +111,31 @@ void ReceiptScan::add(const tx::Item& it, std::vector<Receipt>& out) {
 }
 
 // ---- what a failed turn had done (lane E2-FBK1) ----------------------------------------------
+namespace {
+// One file by the name the call wrote, once, with what was done to it last. Two spellings of it are one (targetOfArgs).
+void doneFile(Done& d, std::vector<std::string>& targets, const tx::Item& call) {
+  ArduinoJson::JsonDocument a;
+  (void)deserializeJson(a, call.args, ArduinoJson::DeserializationOption::NestingLimit(16));
+  const char* path = a["path"] | "";
+  if (!*path) return void(++d.unnamed);
+  const std::string target = truth::targetOfArgs(call.args);
+  const size_t at = std::find(targets.begin(), targets.end(), target) - targets.begin();
+  if (at == targets.size()) targets.push_back(target), d.files.push_back(target);
+  d.files[at] = path;
+  const uint32_t bit = at < 32 ? 1u << at : 0;
+  d.gone = call.n == "delete_file" ? d.gone | bit : d.gone & ~bit;
+}
+}  // namespace
 std::string doneLine(const std::vector<tx::Item>& writes) {
-  std::vector<Receipt> done;
-  ReceiptScan scan;
-  for (const tx::Item& it : writes) scan.add(it, done);
   Done d;
-  for (const Receipt& r : done) {
-    if (!r.ok || r.list) continue;
-    switch (receiptKind(r.tool, true)) {
-      case Kind::File:
-        if (std::find(d.files.begin(), d.files.end(), r.target) == d.files.end()) d.files.push_back(r.target);
-        break;
+  std::vector<std::string> targets;   // of d.files
+  for (size_t i = 0; i + 1 < writes.size(); ++i) {
+    const tx::Item& c = writes[i];   // its result stands behind it once it landed
+    if (c.kind != tx::ItemKind::Call || !c.eff || writes[i + 1].kind != tx::ItemKind::Result || !writes[i + 1].ok ||
+        gives(c.args, "\"op\"", "\"list\""))
+      continue;
+    switch (receiptKind(c.n, true)) {
+      case Kind::File: doneFile(d, targets, c); break;
       case Kind::Send: ++d.sent; break;
       case Kind::Memory: ++d.notes; break;
       case Kind::Routine: ++d.routines; break;

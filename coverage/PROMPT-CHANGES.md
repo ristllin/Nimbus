@@ -3123,3 +3123,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-FBK1 (24 Dec 2026, the reading of the lane, photos-P5, ordered by the coordinator)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: at a model that takes four photos a request the photos of earlier messages fill the places too, and the answer of a view said "the message's photos fill them" in a message that had none. It reads " photos a request and the photos in view fill them" now. The view itself still finds no place there; that is on the lane's list. Tests: test_plain_conformance test_a_photo_a_message_stays_in_view_at_such_a_model, test_plain_history test_e2z35_a_full_row_gives_views_no_place_and_says_so.
+
+### PC-0773: the line of a turn nobody answered: a deleted file, the daily cap, and what was done before a restart (engine 2; lines the catalog does not scan)
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 958 -> 958
+- sha8: 120cf2c4 -> 120cf2c4
+- lane: E2-FBK1 (24 Dec 2026, the reading of the lane, failures-NA-2, NA-6 and NA-7, ordered by the coordinator)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: the line of PC-0771 stands in the conversation, so what it says is read by the next model. It called a deleted file "changed", named a file by its folded key and counted several files with no name as one; now "Already done: notes/old.md deleted, Reports/Week 47.md changed, 2 more files changed.", with the name as the call wrote it. A service held by the cap for a day was "at the monthly limit you set"; now it "is paused by today's spending cap", the words the device has for it elsewhere. A turn taken up again after a restart named nothing of what its first part had done and could say to try again; now it names it, from the stored calls. Tests: test_plain_chat_binding test_fbk1_a_resumed_turn_names_what_its_cut_run_had_done, test_fbk1_a_daily_cap_is_named_as_one, test_fbk1_the_done_line_says_deleted_and_the_name_as_written.

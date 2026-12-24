@@ -687,7 +687,8 @@ the same request, and none of them drops anything without a line that names it.
   too. When none answered, one message says all of it: the line of the service asked last with its one step, then one
   sentence for each of the owner's other services with a key, in his order ("No other service answered. Anthropic is at
   the monthly limit you set. Mistral gave no answer in time. Cumulo Nimbus can't take a conversation this long."), then
-  what the turn had done, from its stored calls ("Already done: budget/week47.csv changed, a message sent."). By the class and
+  what the turn had done, from its stored calls, those before a restart too ("Already done: budget/week47.csv changed,
+  notes/old.md deleted, a message sent."). By the class and
   status of each answer and the device's own state (`serviceStateOf`: limits, pauses, refusals), never by a message's
   words, and no service's own text is in it. A member's chat gets the neutral line and what was done. With
   "Switch providers mid-task if one fails" off, a service that nothing closes was not asked by his choice and is not
@@ -984,10 +985,13 @@ wire (`test/support/tx_battery/stub_wire.h`, replaced by the real wire as each l
   `telegramPart` (HTML, plain resend), never through `telegramParts` again.
 - **An answer Telegram cannot be reached for** (lane E2-FBK1, `sendTgAnswerPart`, on the device): a part that did not
   get out after its close tries waits in the reply queue, the later parts and the status line behind it, then the next
-  message's answer; they go out once, in order, when Telegram can be reached, and a sub-agent's results after them. A
+  message's answer in the same chat; they go out once, in order, when Telegram can be reached, and a sub-agent's results
+  to that chat after them. Another chat's answer does not wait for them. A
   post whose answer was lost counts, so a part goes out twice at most. Not for a text Telegram refused, nor for a
-  report turn (there the results follow by themselves). The queue holds 16 parts in RAM: with none free the part is
-  lost, as before, and a restart answers no message twice but loses what still waited (the conversation keeps it).
+  report turn (there the results follow by themselves). The queue holds 16 parts in RAM, and four of the places are kept
+  for sub-agents' results and notices: while fewer than four are free, the oldest part that waits is given up after six
+  more tries, so past twelve waiting parts a long outage loses the oldest first. A restart answers no message twice but
+  loses what still waited. The conversation keeps every answer.
 - **The status-line class**: after the reply, at most one harness-written message, as its own
   message, and only under a name of `kAllStatusLines` (the closed list of PRD section 8 item 9); a
   line under any other name is never sent (`test_delivery_bytes` sweeps the whole table).

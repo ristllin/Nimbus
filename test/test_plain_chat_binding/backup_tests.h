@@ -70,7 +70,7 @@ void twoPhotos(orch::TurnImages& set) {
 }
 const char kTwo[] = "[image 1/2 ref=0123456789abcdef] [image 2/2 ref=fedcba9876543210] what are these?";
 
-// Lumi, 24 Dec 2026, 13:15Z: Claude held by the device's own monthly limit, OpenAI refused, so the turn starts on `model`
+// Claude is held by the owner's monthly limit on the device and OpenAI refuses, so the turn starts on `model`
 // at Mistral with two new photos.
 Seen standInWithPhotos(const std::string& model) {
   Device dev;

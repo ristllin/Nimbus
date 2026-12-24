@@ -19,6 +19,7 @@ enum class NoAnswer : uint8_t {
   NotAsked = 0,   // nothing the device knows closes it: the turn did not come to it
   Late,           // the turn had waited kServicesWaitMs for the others
   Limit,          // the owner's monthly limit on this device
+  DayCap,         // his spending cap for a day
   Paused,         // the owner paused it
   Refused,        // its key, credit or model: ServiceState::words
   Unreachable, NoTime, Fault, Busy, Broken, Rejected,   // what the exchange with it ended with
@@ -60,6 +61,7 @@ __attribute__((noinline)) inline const char* noAnswerWords(const ServiceState& s
     case NoAnswer::NotAsked: break;
     case NoAnswer::Late: return "wasn't asked, because it had taken too long";
     case NoAnswer::Limit: return "is at the monthly limit you set";
+    case NoAnswer::DayCap: return "is paused by today's spending cap";   // the words of orch_head_switch.cpp kDay
     case NoAnswer::Paused: return "is paused";
     case NoAnswer::Refused: return nimbus::orch::refusalWhy(s.words);
     case NoAnswer::Unreachable: return "couldn't be reached";
@@ -93,7 +95,9 @@ __attribute__((noinline)) inline std::string noOtherAnswered(const std::vector<S
 
 // What the turn had done before it failed (plain/truth.h doneLine counts it from the stored calls).
 struct Done {
-  std::vector<std::string> files;   // the ones changed, each once ("": a file with no name of its own)
+  std::vector<std::string> files;   // each once, by the name the call wrote
+  uint32_t gone = 0;                // bit i: files[i] was deleted last
+  unsigned unnamed = 0;             // changed files with no name of their own
   unsigned sent = 0, notes = 0, routines = 0, settings = 0, others = 0;
 };
 inline constexpr size_t kDoneFiles = 3;   // files named; the rest are counted
@@ -103,20 +107,28 @@ __attribute__((noinline)) inline std::string doneWords(const Done& d) {
     size_t n;
     const char *one, *many;
   };
-  const size_t named = d.files.size() < kDoneFiles ? d.files.size() : kDoneFiles;
-  const Count counts[] = {{d.files.size() - named, "1 more file changed", " more files changed"},
+  std::string s;
+  const char* before = "\nAlready done: ";
+  size_t changed = d.unnamed, deleted = 0;   // past those named
+  for (size_t i = 0; i < d.files.size(); ++i) {
+    const bool gone = i < 32 && (d.gone >> i & 1);
+    if (i >= kDoneFiles) {
+      ++(gone ? deleted : changed);
+      continue;
+    }
+    s += before;
+    s += d.files[i];
+    s += gone ? " deleted" : " changed";
+    before = ", ";
+  }
+  const bool more = !s.empty();
+  const Count counts[] = {{changed, more ? "1 more file changed" : "a file changed", more ? " more files changed" : " files changed"},
+                          {deleted, "1 more file deleted", " more files deleted"},
                           {d.sent, "a message sent", " messages sent"},
                           {d.notes, "a note changed", " notes changed"},
                           {d.routines, "a reminder or routine changed", " reminders or routines changed"},
                           {d.settings, "a setting changed", " settings changed"},
                           {d.others, "something else started or changed", " other things started or changed"}};
-  std::string s;
-  const char* before = "\nAlready done: ";
-  for (size_t i = 0; i < named; ++i, before = ", ") {
-    s += before;
-    s += d.files[i].empty() ? "a file" : d.files[i].c_str();
-    s += " changed";
-  }
   for (const Count& c : counts) {
     if (!c.n) continue;
     s += before;

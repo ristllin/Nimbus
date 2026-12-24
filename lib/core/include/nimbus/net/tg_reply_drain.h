@@ -214,13 +214,30 @@ bool queueTgParts(size_t parts, Room&& room, Push&& push, Wait&& wait) {
 }
 
 // ---- one part of an answer Telegram cannot be reached for (lane E2-FBK1, item 98) --------------------------------------
-// It waits in the reply queue, once and in order, as a sub-agent's results do: a part that did not get out, and every later one while
-// one waits. Not one Telegram refused, and not a report turn's (`mayWait` false: there the results follow). RAM only: a restart
-// answers no message twice, and loses a part that still waited.
-//   waiting() -> bool                    a part of an answer waits in the reply queue
+// It waits in the reply queue, once and in order, as a sub-agent's results do: a part that did not get out, and every later one of
+// its chat while one waits. Not one Telegram refused, and not a report turn's (`mayWait` false: there the results follow). RAM only:
+// a restart answers no message twice, and loses a part that still waited.
+//   waiting() -> bool                    a part of an answer to the same chat waits in the reply queue (TgHeldChats)
 //   drain()                              what waits goes out first, as far as it does
 //   once(uint8_t& unsure) -> TgPartEnd   this part now, with its close tries (unsure: its posts with no answer)
 //   hold(uint8_t unsure) -> bool         this part into the reply queue (false: no place there)
+// The chats of the parts that wait, oldest first (the queue's own order).
+template <size_t N>
+struct TgHeldChats {
+  char chat[N][32];
+  uint8_t n;
+  bool has(const char* to) const {
+    for (uint8_t i = 0; i < n; ++i)
+      if (!std::strcmp(chat[i], to)) return true;
+    return false;
+  }
+  void add(const char* to) {
+    if (n < N) std::strncpy(chat[n], to, sizeof(chat[n]) - 1), chat[n++][sizeof(chat[0]) - 1] = 0;
+  }
+  void left() {
+    if (n) std::memmove(chat[0], chat[1], --n * sizeof(chat[0]));
+  }
+};
 enum class TgAnswerPart : uint8_t { Out, Waits, Lost };
 template <class Waiting, class Drain, class Once, class Hold>
 TgAnswerPart sendTgAnswerPart(bool mayWait, Waiting&& waiting, Drain&& drain, Once&& once, Hold&& hold) {

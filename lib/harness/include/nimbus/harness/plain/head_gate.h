@@ -255,7 +255,8 @@ __attribute__((noinline)) inline ServiceState serviceStateOf(const std::string& 
   const orch::ParkVerdict v =
       orch::providerPark().peek(provider.c_str(), orch::PaidSeam::Chat, orch::parkKeyFingerprint(key), nowMs);
   if (overBudget || (!v.open && (v.paused & uint8_t(~orch::kPauseOwner)))) {
-    s.why = NoAnswer::Limit;
+    const bool cap = !overBudget && !(v.paused & orch::kPauseProviderLimit);   // the cap over all services, by the day or the month
+    s.why = cap && orch::spendStop() == orch::SpendStop::Day ? NoAnswer::DayCap : NoAnswer::Limit;
   } else if (!v.open && v.paused) {
     s.why = NoAnswer::Paused;
   } else if (!v.open) {

@@ -774,7 +774,7 @@ class TurnRun {
     t_.firstQ = own;
     if (st.ok()) makeRoom();
     t_.firstQ = own ? own : c_.nextQ;
-    resumedConnectors(own);   // lane E2-C2 (ruling 158 A3)
+    if (own) resumedTurn();
     if (st.ok()) st = storeInput(in);
     if (!st.ok()) return st;
     channelNote(in);         // E2-Z13: the channel's form, after the cache point, when it changed
@@ -796,14 +796,6 @@ class TurnRun {
     t_.own = ownPhotos(parts);
     t_.brought = bringsPhotos(parts);
   }
-  // Lane E2-FBK1: a resumed turn's photos stand in its stored message.
-  __attribute__((noinline)) void resumedPhotos() {
-    tx::ArenaEntry e;
-    for (size_t i = 0; i < d_.arena->count(); ++i)
-      if (d_.arena->header(i, e).ok() && e.turn == t_.ctx.turn && e.kind == tx::ItemKind::User && d_.arena->get(i, t_.read).ok())
-        itsPhotos(t_.read.parts);
-  }
-
   // Whatever the scale, every round has a bound and the last round has time before the hard wall.
   // An attended turn (a person's message started it) has the soft and hard guards; any other keeps
   // today's limits (ruling 84 items 2 and 9).
@@ -877,17 +869,27 @@ class TurnRun {
     return c_.nextQ;
   }
 
-  // Lane E2-C2 (ruling 158 A3): a resumed turn holds the connector answers its cut run stored: the fail-over
-  // guard knows them again from the stored results' provider marks.
-  void resumedConnectors(uint64_t resumedFrom) {
-    if (!resumedFrom) return;   // not a resumed run
+  // What a resumed turn's cut run stored: the connector answers, which the fail-over guard knows again from the results'
+  // provider marks (lane E2-C2, ruling 158 A3); its message's photos, and the changes its calls made (lane E2-FBK1).
+  __attribute__((noinline)) void resumedTurn() {
+    tx::ArenaEntry e;
     tx::Item& it = t_.read;
+    std::vector<tx::Item> open;   // a result is the oldest open call's of its id (resolveRouted)
     for (size_t i = 0; i < d_.arena->count(); ++i) {
-      tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn || e.kind != tx::ItemKind::Result) continue;
-      t_.answeredBefore = true;
-      if (d_.arena->get(i, it).ok()) noteConnector(it.cp);
+      if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn) continue;
+      const bool result = e.kind == tx::ItemKind::Result;
+      t_.answeredBefore |= result;
+      if (!d_.arena->get(i, it).ok()) continue;
+      if (e.kind == tx::ItemKind::User) itsPhotos(it.parts);
+      if (e.kind == tx::ItemKind::Call) open.push_back(it);
+      if (!result) continue;
+      noteConnector(it.cp);
+      const auto c = std::find_if(open.begin(), open.end(), [&it](const tx::Item& o) { return o.id == it.id; });
+      if (c == open.end()) continue;
+      if (c->eff && it.ok) t_.writes.push_back(*c), t_.writes.push_back(it);
+      open.erase(c);
     }
+    resolveRouted(t_.writes);
   }
 
   // An outside item stored since the last turn that ran (a routine's reply after outside content,
@@ -1220,8 +1222,7 @@ class TurnRun {
     photoForms(t.photos);
     for (const tx::Part& p : in.parts)
       if (p.kind == tx::PartKind::Image) t_.arrivals.push_back(p.ref);
-    itsPhotos(in.parts);
-    if (t_.ctx.trigger == Trigger::Resume) resumedPhotos();
+    if (t_.ctx.trigger != Trigger::Resume) itsPhotos(in.parts);   // a resumed one's: resumedTurn
     t_.openPhotos = !t.photos.empty();
     c_.head.openTurn = t_.ctx.turn;
     c_.head.attempts = t_.ctx.attempt;

@@ -294,6 +294,7 @@ struct AnswerRig {
     uint8_t unsure = 0;
   };
   std::deque<Item> q;
+  nimbus::net::TgHeldChats<16> held{};
   std::vector<std::string> chat;    // what Telegram took, each time it did
   std::vector<TgSend> script;       // the next posts' answers; then by `up`
   bool up = true;
@@ -318,13 +319,13 @@ struct AnswerRig {
           if (!front.tries) front.unconfirmed = i.unsure;
           return true;
         },
-        [this](TgDrainStep) { q.pop_front(); }, [this](const Item& i) { return post(i.text); },
+        [this](TgDrainStep) { held.left(), q.pop_front(); }, [this](const Item& i) { return post(i.text); },
         [](const Item&, TgDrainStep, const TgPartTries&) {});
     if (q.empty()) front = TgPartTries();
   }
-  TgAnswerPart answer(const std::string& t, bool mayWait = true) {
+  TgAnswerPart answer(const std::string& t, bool mayWait = true, const char* to = "1001") {
     return sendTgAnswerPart(
-        mayWait, [this] { return !q.empty(); }, [this] { drain(); },
+        mayWait, [&] { return held.has(to); }, [this] { drain(); },
         [&](uint8_t& unsure) {
           TgPartTries tries;
           const TgPartEnd e = sendTgPartTried([&] { return TgTry{post(t), 0, 0}; }, [this] { return ms; }, [this](uint32_t w) { ms += w; }, tries);
@@ -334,6 +335,7 @@ struct AnswerRig {
         [&](uint8_t unsure) {
           if (q.size() >= room) return false;
           q.push_back(Item{t, unsure});
+          held.add(to);
           return true;
         });
   }
@@ -354,6 +356,30 @@ void test_fbk1_an_answer_waits_until_telegram_can_be_reached() {
   TEST_ASSERT_TRUE(want == r.chat);
   r.drain();
   TEST_ASSERT_EQUAL_MESSAGE(5, (int)r.chat.size(), "each of them once");
+}
+// failures-NA-5: one chat that Telegram limits holds no other chat's answers.
+void test_fbk1_an_answer_waits_only_behind_its_own_chat() {
+  AnswerRig r;
+  r.up = false;
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Waits, (int)r.answer("group 1", true, "-100"));
+  r.up = true;
+  r.script = {TgSend::NotSent};   // the group's part, still limited, if it were asked first
+  const size_t posts = r.posts;
+  const TgAnswerPart mine = r.answer("mine", true, "1001");
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Out, (int)mine);
+  TEST_ASSERT_TRUE(r.chat == std::vector<std::string>{"mine"});
+  TEST_ASSERT_EQUAL_MESSAGE(2, (int)(r.posts - posts), "its own post and one more try");
+  TEST_ASSERT_EQUAL_MESSAGE((int)TgAnswerPart::Out, (int)r.answer("group 2", true, "-100"), "in order behind the waiting one");
+  const std::vector<std::string> want{"mine", "group 1", "group 2"};
+  TEST_ASSERT_TRUE(want == r.chat);
+  r.up = false;   // three chats wait: each leaves with its own part
+  for (const char* to : {"-100", "1001", "-100"}) TEST_ASSERT_EQUAL((int)TgAnswerPart::Waits, (int)r.answer("x", true, to));
+  r.script = {TgSend::Ok};
+  r.drain();   // the group's first one is out, its second still waits
+  r.script = {TgSend::Ok};
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Out, (int)r.answer("other", true, "3003"));
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Waits, (int)r.answer("y", true, "-100"));
+  TEST_ASSERT_EQUAL((int)TgAnswerPart::Waits, (int)r.answer("y", true, "1001"));
 }
 void test_fbk1_what_does_not_wait() {
   AnswerRig r;
@@ -733,6 +759,7 @@ int main(int, char**) {
   RUN_TEST(test_e2rpt2_findings_wait_for_room_behind_their_first_part);
   RUN_TEST(test_e2rpt2_findings_wait_when_the_memory_runs_out);
   RUN_TEST(test_fbk1_an_answer_waits_until_telegram_can_be_reached);
+  RUN_TEST(test_fbk1_an_answer_waits_only_behind_its_own_chat);
   RUN_TEST(test_fbk1_what_does_not_wait);
   RUN_TEST(test_fbk1_an_unsure_part_goes_out_twice_at_most);
   RUN_TEST(test_e2par1_a_429_waits_its_retry_after_only_inside_the_bound);
