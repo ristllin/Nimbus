@@ -1747,7 +1747,9 @@ static void test_reports_start_no_summary_at_every_turn() {
       {"mistral-large-2512", 1, 1, 400, 3400, 4, 1}, {"mistral-large-2512", 1, 1, 400, 16000, 4, 1},
       {"openai/gpt-5.6", 1, 1, 400, 3400, 4, 1},     {"openai/gpt-5.6", 1, 1, 400, 16000, 5, 1},
       {kRouted, 1, 1, 400, 3400, 17, 17},            {kRouted, 1, 1, 400, 16000, 17, 17},
-      {"mistral-large-2512", 1, 1, 1500, 3400, 12, 1}, {"mistral-large-2512", 1, 1, 1500, 16000, 12, 1},
+      // Lane E2-SML5: 12 and 1 before. Reports take no more places of the recall, so more of the person's own older lines come back after
+      // a summary: 12 notes of it in the 30 messages, not 6, about 7.5 KB, not 2.5 KB, and so one summary more, two of them in a row.
+      {"mistral-large-2512", 1, 1, 1500, 3400, 13, 2}, {"mistral-large-2512", 1, 1, 1500, 16000, 13, 2},
       {"", 2, 1, 400, 3400, 1, 1},                   {"", 2, 1, 400, 16000, 1, 1},
   };
   for (const Case& c : cases) {
@@ -1769,6 +1771,25 @@ static void test_reports_start_no_summary_at_every_turn() {
     TEST_ASSERT_EQUAL_INT_MESSAGE(c.summaries, summaries, what.c_str());
     TEST_ASSERT_EQUAL_INT_MESSAGE(c.row, longest, what.c_str());
   }
+}
+
+// Lane E2-SML5 (integration review I1): after a summary the person's own older line comes back when he asks for it, also with eight
+// reports on the same matter behind it. Red before: they took the search's eight places, and none of them is a line to bring back.
+static void test_his_own_line_comes_back_past_reports_on_it() {
+  LongReports r("", 4);
+  r.kept.adapter.pollBy = [&r](const char* job) {
+    r.kept.adapter.doneReply = LongReports::mark(std::atoi(std::strrchr(job, '-') + 1)) + "The violin at Pemberton is fine.";
+    return agent::JobState::Done;
+  };
+  for (int i = 0; i < 6; ++i) r.says("small talk " + std::to_string(i));   // the summary repeats the first message by itself
+  r.says("My violin is kept at the Pemberton depot, unit 14, code word heron.");
+  r.wave(), r.wave();
+  r.dev.model.respondWith([](const sp::Recorded& q, size_t) { return sp::say(has(q.body, "\"tools\"") ? "Well." : "+F The person has helpers look."); });
+  for (int i = 0; i < 40; ++i) TEST_ASSERT_TRUE(r.dev.say("line " + std::to_string(i) + " " + std::string(1500, (char)('a' + i % 26))).ok());
+  TEST_ASSERT_TRUE(r.dev.binding->compactNow().ok());
+  TEST_ASSERT_TRUE(r.dev.say("Where is the violin, at Pemberton?").ok());
+  const std::string body = r.dev.model.last().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(body, "code word heron"), body.substr(body.size() - 1500).c_str());
 }
 
 // Lane E2-RPT2: a told result whose mark a restart lost, beside a new one whose turn says nothing. Red before: both went out raw, so
@@ -3856,6 +3877,7 @@ int main(int, char**) {
   RUN_TEST(test_a_report_turn_on_a_stand_in_is_cut_for_it);
   RUN_TEST(test_a_stand_in_reads_the_reports_as_they_were_cut);
   RUN_TEST(test_reports_start_no_summary_at_every_turn);
+  RUN_TEST(test_his_own_line_comes_back_past_reports_on_it);
   RUN_TEST(test_a_result_behind_the_first_of_a_told_note_is_told);
   RUN_TEST(test_the_files_of_waiting_results_are_known);
   RUN_TEST(test_the_files_of_a_result_outlive_a_restart);

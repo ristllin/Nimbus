@@ -251,6 +251,9 @@ struct SearchDeps {
   // answer the turn's head may not get). It is never matched, ranked or counted; the outcome only says the range
   // read held one (SearchOutcome::withheldRead). Null: none.
   std::function<bool(const Item& it)> withheld;
+  // Lane E2-SML5: what a person or the assistant said, alone: of any other line (a result, a report, a summary) no word and no byte of
+  // the bulk file is read, so it neither uses up the window nor takes a hit's place. The recall's.
+  bool saidOnly = false;
   const char* unsearched = nullptr;   // lane E2-CCH2: a device note of exactly this text is no match (view shows it)
   std::function<uint32_t()> nowMs; // monotonic, the card time; null: none
   // Lane E2-Z72: called at the scan's chunk boundaries (after each card read, after each page of the earlier

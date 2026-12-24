@@ -256,6 +256,32 @@ void test_mct1_a_look_back_at_an_answer_holds_no_order_the_connector_did_not() {
   TEST_ASSERT_TRUE_MESSAGE(has(asked, tr::kRecallOpen) && has(asked, "It is about tulips."), asked.substr(asked.size() - 2000).c_str());
 }
 
+// Lane E2-SML5 (integration review I1): after a summary the person's own older line comes back when he asks for it, also with 30
+// connector results of 20 KB behind it: the recall uses none of them, so none is read against its 512 KB and none takes a place.
+void test_sml5_his_own_line_comes_back_past_connector_results() {
+  Rig r;
+  r.boot();
+  int looks = 0, asked = 0;
+  r.dev.model.respondWith([&](const sp::Recorded& q, size_t) {
+    if (!has(q.body, "\"tools\"")) return sp::say("+F The person looks things up.");
+    if (++asked <= 7 || looks == 30) return sp::say("Well.");
+    std::vector<std::string> blocks;
+    for (int i = 0; i < 3; ++i) {
+      const std::string id = "mcptoolu_" + std::to_string(++looks);
+      blocks.push_back(use(id, "pin")), blocks.push_back(res(id, std::string(20000, 'w')));
+    }
+    blocks.push_back(said("Looked."));
+    return claude(blocks);
+  });
+  for (int i = 0; i < 6; ++i) r.say("small talk " + std::to_string(i));   // the summary repeats the first message by itself
+  r.say("My violin is kept at the Pemberton depot, unit 14, code word heron.");
+  for (int i = 0; i < 50; ++i) r.say("line " + std::to_string(i) + " " + std::string(1500, (char)('a' + i % 26)));
+  TEST_ASSERT_EQUAL(30, looks);
+  TEST_ASSERT_TRUE(r.dev.binding->compactNow().ok());
+  const std::string body = r.say("Where is the violin, at Pemberton?").back();
+  TEST_ASSERT_TRUE_MESSAGE(has(body, tr::kRecallOpen) && has(body, "code word heron"), body.substr(body.size() - 1500).c_str());
+}
+
 // Another provider's model never reads the result, in the conversation, by view or by search, and the owner's switch does not
 // open it; back on its own provider the bytes are the old ones and view shows it.
 void test_mct1_another_providers_model_never_reads_the_result() {
@@ -751,6 +777,7 @@ void run() {
   RUN_TEST(test_mct1_the_open_turn_shows_the_result_whole);
   RUN_TEST(test_mct1_two_calls_keep_their_own_results_and_a_failure_stays_one);
   RUN_TEST(test_mct1_a_look_back_at_an_answer_holds_no_order_the_connector_did_not);
+  RUN_TEST(test_sml5_his_own_line_comes_back_past_connector_results);
   RUN_TEST(test_mct1_another_providers_model_never_reads_the_result);
   RUN_TEST(test_mct1_a_summary_at_another_provider_reads_no_result);
   RUN_TEST(test_mct1_the_turn_still_fails_over_and_the_fallback_reads_the_stub);

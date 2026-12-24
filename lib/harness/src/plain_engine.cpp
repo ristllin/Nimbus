@@ -604,7 +604,7 @@ class TurnRun {
     sd.files = d_.files;
     sd.chatKey = d_.chatKey;
     sd.itemOutside = [](const tx::Item& it) { return itemOutside(it); };
-    sd.unsearched = texts::device_notes::kClosedHere;
+    sd.saidOnly = true;   // E2-SML5: what recallable() takes; look-ups and reports took the window and the places of his own line
     sd.nowMs = d_.platform->nowMs;
     sd.pace = d_.pace;   // E2-Z72: the recall's scan yields at its chunk boundaries too
     sd.limits.maxHits = 8;

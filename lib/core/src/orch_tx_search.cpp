@@ -691,9 +691,10 @@ struct Scan {
     return true;
   }
 
-  // A line this search does not read: a kind it does not search, outside the range, or (lane E2-C2) withheld, which
-  // is decided before any word is looked at.
+  // A line this search does not read: a kind it does not search (lane E2-SML5: SearchDeps::saidOnly), outside the range, or
+  // (lane E2-C2) withheld, which is decided before any word is looked at.
   bool outOfScope(const Line& ln, const LineHeader& h, bool& decoded) {
+    if (d.saidOnly && h.kind != ItemKind::User && h.kind != ItemKind::Assistant) return true;
     return !searchedKind(h.kind) || !inRange(h.t, a) || withheldLine(ln, h, decoded);
   }
 
