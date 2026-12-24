@@ -145,6 +145,10 @@ using TurnSetupFn = std::function<Status(const TurnCtx& turn, TurnSetup& out)>;
 // the owner's fallback order (only keyed ones, none parked, paused or over its budget; none at all with
 // midTurnFailover off); the engine takes the first whose body budget holds the request it replaces.
 inline constexpr uint8_t kMaxFailovers = 2;
+// Lane E2-FBK1: does a message bring photos; and those of them that no description stands in for (Part::note: his own pick
+// takes none, so he loses nothing by a backup that takes none either).
+bool bringsPhotos(const std::vector<nimbus::orch::tx::Part>& parts);
+std::vector<std::string> ownPhotos(const std::vector<nimbus::orch::tx::Part>& parts);
 struct FailoverAsk {
   std::string provider;            // the head that failed: its slot and model
   std::string model;
@@ -157,6 +161,7 @@ struct FailoverAsk {
   // E2-Z6 G30: a routed refusal (EngineDeps::routerFallback): the router's reason and message, and the pick
   // the turn started on (the notice names it).
   std::string routerReason, routerMessage, routerPicked;
+  bool photos = false;             // E2-FBK1: the turn has photos he sent in it (bringsPhotos): a head that sees them goes first
 };
 struct FailoverTarget {
   std::string provider;            // its slot: price, spend, park ("openai")

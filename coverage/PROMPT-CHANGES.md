@@ -3093,3 +3093,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-SML5 (24 Dec 2026, list item 92, ordered by the coordinator)
 - prd: section 3 (the summary's input); AGENTS.md rule 9 (facts, no orders)
 - why: the conversation the summarizer reads left out the device's notes of a limit. A question whose answer was too long for the device (PC-0740) stood there as if nobody had answered it, so after a summary the model could fetch the same again. Such a note is one line of device activity now, in the words the conversation has: "[No reply: the answer was longer than this device can take; nothing of it was kept, and connector calls in it may have run.]"; a guard's stop reads "[limit reached (rounds)]", without the rest of that note, which asks the model to say what is left. No new literal. Test: test_plain_compact test_a_limit_the_device_met_stands_in_the_summarys_input.
+
+### PC-0770: the conversation says that a backup answered without the photos (engine 2; a line the catalog does not scan)
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 958 -> 958
+- sha8: 120cf2c4 -> 120cf2c4
+- lane: E2-FBK1 (24 Dec 2026, step 3, ordered by the coordinator)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: on 24 Dec 2026 a backup answered a message with two photos and its request held none of them; only the model's own words said so. The device tells the person now, and as every device line that went out, it stands in the conversation behind the answer: "Heads-up: a backup answered without seeing your photo. Ask again when the main AI service is back." (more photos: "your photos"; some of them: "with only 4 of your 6 photos."; in a member's chat "this answer was written without seeing your photo. Ask again later."). So the main model knows at the next message that the answer before was written without them. The words are the person's line (plain/deliver.h missedPhotosLine), no text of the catalog. Tests: test_plain_chat_binding test_fbk1_a_backup_that_saw_no_photo_is_said_by_the_device, test_fbk1_a_backup_that_saw_some_of_the_photos_says_how_many.

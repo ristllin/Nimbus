@@ -405,6 +405,15 @@ inline std::string standIn(const std::string& who, nimbus::orch::RefusalWords w,
 }
 }  // namespace person_lines
 
+// Lane E2-FBK1: the answer is a backup's whose request held `got` of the `all` photos of the message. A member is told no
+// more of the backup than in every other line.
+inline std::string missedPhotosLine(size_t got, size_t all, bool member) {
+  std::string s = member ? "Heads-up: this answer was written " : "Heads-up: a backup answered ";
+  if (got) s += "with only " + std::to_string(got) + " of your " + std::to_string(all) + " photos.";
+  else s += all == 1 ? "without seeing your photo." : "without seeing your photos.";
+  return s + (member ? " Ask again later." : " Ask again when the main AI service is back.");
+}
+
 // The device's memory ended the turn; after an effect landed, the heads-up carries the step (landedNoteLine).
 inline std::string noMemoryLine() {
   return "The device was overloaded and stopped. Send your message again. (ref M01)";

@@ -674,6 +674,13 @@ the same request, and none of them drops anything without a line that names it.
   remembered of a model that refused photos: a refusal is the photo's and the turn's, as below. A main head that takes
   none reads each photo's line; when a backup that does takes its turn (the main one held at the start, or failed in the
   middle), the backup gets the photos in view as images (`Turn::unseen`), the earlier ones within the inline budget.
+- **Photos and a backup** (lane E2-FBK1): when a message brings photos, the backups that see them are asked before those
+  that do not, each group in the owner's order (`FailoverAsk::photos`, at the start past a held head and inside a turn).
+  Photos of an earlier message change nothing in it. When the answer came from a backup whose request did not carry
+  every photo of the message, the device says so behind the answer, whatever the model wrote ("Heads-up: a backup
+  answered without seeing your photo. ...", or how many of them it had); a member reads it without the word backup. Not
+  for a photo that came with its description, because the owner's own pick takes none: a backup that takes none either
+  reads the same description.
 - **Photo refusals** (lane E2-PHO1, by status and behavior, never the message's words): a 400 or 422 on a request
   that carried photos sends the round once more with every photo it carried as its line, for this turn only and once
   a turn (the resend is a request like any, inside the turn's spend cap). Answered by the same head: the photos new

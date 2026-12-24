@@ -485,7 +485,215 @@ static void test_fbk1_the_routers_own_list_where_the_upstreams_says_nothing() {
   for (const char* m : {"openai/gpt-4.1", "openai/o3", "zai/glm-5.3-flash"}) TEST_ASSERT_TRUE_MESSAGE(sees("cumulo", m), m);
 }
 
+// ---- a backup that sees the photos first; one that did not get them says so (step 3) -------------------------------------
+const std::string kGlm = "glm-5.3";   // at Z.ai: takes no images (the table, the name)
+struct Shots : orch::TurnImages {
+  explicit Shots(std::initializer_list<const char*> refs) {
+    for (const char* ref : refs) {
+      onePhoto(*this);
+      items.back().ref = ref;
+    }
+  }
+};
+std::string bracketsOf(const orch::TurnImages& set, const std::string& text) {
+  std::string s;
+  for (size_t i = 0; i < set.items.size(); ++i)
+    s += "[image " + std::to_string(i + 1) + "/" + std::to_string(set.items.size()) + " ref=" + set.items[i].ref + "] ";
+  return s + text;
+}
+// Claude is the main head and held; Z.ai's GLM 5.3, which sees nothing, stands before Mistral Large, which sees.
+void blindFirst(Device& dev, bool mainHeld = true) {
+  dev.parkHead = true;
+  dev.fileIds = true;
+  dev.fallbacks = {{"zai", kGlm}, {"mistral", "mistral-large-latest"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  if (mainHeld) orch::providerPark().pause("anthropic", orch::kPauseProviderLimit);
+  answerByHost(dev, {{"api.z.ai", sp::say("From Z.ai.")}, {"api.mistral.ai", sp::say("From Mistral.")}});
+}
+void sendPhotos(Device& dev, orch::TurnImages& set, const std::string& text = "what are these?") {
+  dev.photos = &set;
+  (void)message(dev, bracketsOf(set, text));
+  dev.photos = nullptr;
+}
+std::string lastLine(const Device& dev) { return dev.sent.empty() ? std::string() : dev.sent.back(); }
+
+static void test_fbk1_photos_go_to_a_backup_that_sees_them_first() {
+  Device dev;
+  blindFirst(dev);
+  TEST_ASSERT_EQUAL((int)plain::GateVerdict::StandIn, (int)message(dev, "hello").verdict);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("From Z.ai.", dev.out.text.c_str(), "no photos: his own order");
+  dev.ms += 60000;
+  Shots set({"00000000000000a1", "00000000000000a2"});
+  sendPhotos(dev, set);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("From Mistral.", dev.out.text.c_str(), "the one that sees, over his order");
+  TEST_ASSERT_EQUAL(2, (int)seenByMistral(dev).pixels);
+  TEST_ASSERT_EQUAL_STRING("1001|From Mistral.", lastLine(dev).c_str());   // nothing to say
+  dev.ms += 60000;
+  dev.stored = &set;
+  (void)message(dev, "and what about the weather?");
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("From Z.ai.", dev.out.text.c_str(), "photos of an earlier message change nothing");
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("1001|From Z.ai.", lastLine(dev).c_str(), "nor is anything said about them");
+  orch::providerPark().clear();
+}
+
+// The same inside a turn: Claude answers, calls a tool, and fails; the round moves to the one that sees.
+static void test_fbk1_a_round_with_photos_moves_to_a_backup_that_sees_first() {
+  for (const bool photos : {true, false}) {
+    Device dev;
+    blindFirst(dev, false);
+    Shots set({"00000000000000b1"});
+    if (photos) sendPhotos(dev, set);
+    else (void)message(dev, "hello");
+    TEST_ASSERT_EQUAL_STRING(photos ? "From Mistral." : "From Z.ai.", dev.out.text.c_str());
+    TEST_ASSERT_EQUAL_STRING(photos ? "1001|From Mistral." : "1001|From Z.ai.", lastLine(dev).c_str());
+    orch::providerPark().clear();
+  }
+}
+
+// None that sees is open: the answer comes, and the device says that the photos did not reach it.
+static void test_fbk1_a_backup_that_saw_no_photo_is_said_by_the_device() {
+  Device dev;
+  blindFirst(dev);
+  dev.fallbacks = {{"zai", kGlm}};   // read at each turn
+  Shots one({"00000000000000c1"}), two({"00000000000000c2", "00000000000000c3"});
+  sendPhotos(dev, one);
+  const char kOne[] = "Heads-up: a backup answered without seeing your photo. Ask again when the main AI service is back.";
+  const char kMany[] = "Heads-up: a backup answered without seeing your photos. Ask again when the main AI service is back.";
+  TEST_ASSERT_EQUAL_STRING("From Z.ai.", dev.out.text.c_str());
+  TEST_ASSERT_EQUAL_STRING((std::string("1001|") + kOne).c_str(), lastLine(dev).c_str());
+  TEST_ASSERT_EQUAL_STRING_MESSAGE((std::string("1001|") + kOne).c_str(), dev.recorded.back().c_str(), "the conversation has it");
+  dev.ms += 60000;
+  sendPhotos(dev, two);
+  TEST_ASSERT_EQUAL_STRING((std::string("1001|") + kMany).c_str(), lastLine(dev).c_str());
+  dev.ms += 60000;
+  const size_t before = dev.sent.size();
+  (void)message(dev, "thanks");
+  TEST_ASSERT_EQUAL_MESSAGE(before + 1, dev.sent.size(), "the answer alone: this message has no photos");
+  orch::providerPark().clear();
+}
+
+// Six photos to a head with a limit of four: how many it had.
+static void test_fbk1_a_backup_that_saw_some_of_the_photos_says_how_many() {
+  Listed list(kMistralList);
+  Device dev;
+  dev.parkHead = true;
+  dev.fallbacks = {{"mistral", "zai-glm-5-4"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  orch::providerPark().pause("anthropic", orch::kPauseProviderLimit);
+  answerByHost(dev, {{"api.mistral.ai", sp::say("Pictures.")}});
+  Shots set({"00000000000000d1", "00000000000000d2", "00000000000000d3", "00000000000000d4",
+                                   "00000000000000d5", "00000000000000d6"});
+  sendPhotos(dev, set);
+  TEST_ASSERT_EQUAL(4, (int)seenByMistral(dev).pixels);
+  TEST_ASSERT_EQUAL_STRING(
+      "1001|Heads-up: a backup answered with only 4 of your 6 photos. Ask again when the main AI service is back.",
+      lastLine(dev).c_str());
+  orch::providerPark().clear();
+}
+
+// A refused key is told in the same message, the cause first; the notice of the episode still counts as told once.
+static void test_fbk1_the_cause_and_the_photos_stand_in_one_message() {
+  Device dev;
+  blindFirst(dev, false);
+  dev.fallbacks = {{"zai", kGlm}};   // read at each turn
+  orch::providerPark().park("anthropic", orch::PaidSeam::Chat, 0, orch::ParkKind::Billing, 402, dev.ms);
+  Shots set({"00000000000000e1"});
+  sendPhotos(dev, set);
+  const std::string line = lastLine(dev);
+  TEST_ASSERT_TRUE_MESSAGE(has(line, "A backup answers for now."), line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(line, "\nHeads-up: a backup answered without seeing your photo."), line.c_str());
+  dev.ms += 60000;
+  Shots again({"00000000000000e2"});
+  sendPhotos(dev, again);
+  TEST_ASSERT_EQUAL_STRING(
+      "1001|Heads-up: a backup answered without seeing your photo. Ask again when the main AI service is back.",
+      lastLine(dev).c_str());
+  orch::providerPark().clear();
+}
+
+// Anyone else in the house is told no more of the backup than elsewhere.
+static void test_fbk1_a_member_is_told_that_his_photo_was_not_seen() {
+  Device dev;
+  dev.parkHead = true;
+  dev.fallbacks = {{"zai", kGlm}};
+  TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", "2002").ok());
+  orch::providerPark().pause("anthropic", orch::kPauseProviderLimit);
+  answerByHost(dev, {{"api.z.ai", sp::say("From Z.ai.")}});
+  Shots set({"00000000000000e5"});
+  dev.photos = &set;
+  (void)message(dev, bracketsOf(set, "what is this?"), "2002");
+  dev.photos = nullptr;
+  TEST_ASSERT_EQUAL_STRING("From Z.ai.", dev.out.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("2002|Heads-up: this answer was written without seeing your photo. Ask again later.",
+                           lastLine(dev).c_str());
+  orch::providerPark().clear();
+}
+
+// A restart in the middle: the photos stand in the stored message, and the turn that is taken up again says the same.
+static void test_fbk1_a_resumed_turn_says_that_its_photos_were_not_seen() {
+  Device dev;
+  dev.fallbacks = {{"zai", kGlm}};
+  appendRuns = 0;
+  addAppend(dev.reg);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::call("append_file", R"({"path":"budget/week47.csv","text":"2026-11-24,market,5.55\n"})"));
+  dev.model.cutAt = 1;
+  Shots set({"00000000000000e6", "00000000000000e7"});
+  dev.photos = &set;
+  bool cut = false;
+  try {
+    (void)dev.say(bracketsOf(set, "add the receipt"));
+  } catch (const Cut&) {
+    cut = true;
+  }
+  dev.photos = nullptr;
+  TEST_ASSERT_TRUE(cut);
+  dev.binding.release();   // the restart
+  dev.ms += 30000;
+  dev.stored = &set;
+  answerByHost(dev, {{"api.z.ai", sp::say("Added.")}});
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_EQUAL_INT((int)nimbus::orch::intents::BootAction::Resume, (int)dev.binding->lastResume().action);
+  TEST_ASSERT_EQUAL(1, appendRuns);
+  TEST_ASSERT_EQUAL_STRING(
+      "1001|Heads-up: a backup answered without seeing your photos. Ask again when the main AI service is back.",
+      lastLine(dev).c_str());
+  orch::providerPark().clear();
+}
+
+// His own pick takes no photos: each came with its description, which the backup reads too. Nothing was lost by it.
+static void test_fbk1_a_described_photo_is_not_missed() {
+  Device dev;
+  dev.provider = dev.headHost = "zai";
+  dev.headModel = kGlm;
+  dev.fallbacks = {{"mistral", "codestral-latest"}};
+  TEST_ASSERT_TRUE(dev.boot(kGlm).ok());
+  answerByHost(dev, {{"api.mistral.ai", sp::say("From Mistral.")}});
+  Shots set({"00000000000000f1"});
+  sendPhotos(dev, set);
+  TEST_ASSERT_EQUAL_STRING("From Mistral.", dev.out.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("1001|From Mistral.", lastLine(dev).c_str());
+  // One that sees stands behind it: it goes first, as it gets the photo itself.
+  dev.ms += 60000;
+  dev.fallbacks = {{"mistral", "codestral-latest"}, {"anthropic", "claude-haiku-5-5"}};   // read at each turn
+  answerByHost(dev, {{"api.mistral.ai", sp::say("From Mistral.")}, {"api.anthropic.com", sp::say("From Claude.")}});
+  Shots next({"00000000000000f2"});
+  sendPhotos(dev, next);
+  TEST_ASSERT_EQUAL_STRING("From Claude.", dev.out.text.c_str());
+  TEST_ASSERT_TRUE(count(dev.model.last().body, "\"type\":\"image\"") >= 1);
+  TEST_ASSERT_EQUAL_STRING("1001|From Claude.", lastLine(dev).c_str());
+  orch::providerPark().clear();
+}
+
 static void run() {
+  RUN_TEST(test_fbk1_photos_go_to_a_backup_that_sees_them_first);
+  RUN_TEST(test_fbk1_a_round_with_photos_moves_to_a_backup_that_sees_first);
+  RUN_TEST(test_fbk1_a_backup_that_saw_no_photo_is_said_by_the_device);
+  RUN_TEST(test_fbk1_a_backup_that_saw_some_of_the_photos_says_how_many);
+  RUN_TEST(test_fbk1_the_cause_and_the_photos_stand_in_one_message);
+  RUN_TEST(test_fbk1_a_member_is_told_that_his_photo_was_not_seen);
+  RUN_TEST(test_fbk1_a_resumed_turn_says_that_its_photos_were_not_seen);
+  RUN_TEST(test_fbk1_a_described_photo_is_not_missed);
   RUN_TEST(test_fbk1_the_list_then_the_table_then_the_name);
   RUN_TEST(test_fbk1_a_bad_photo_first_after_a_start_blinds_nobody);
   RUN_TEST(test_fbk1_the_name_rule_against_the_routers_list);

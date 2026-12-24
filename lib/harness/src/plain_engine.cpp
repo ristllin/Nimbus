@@ -243,6 +243,8 @@ struct Turn {
   uint16_t historyClimbs = 0, historyAtShed = 0;   // history rungs and compactions this turn (at the shed)
   std::vector<std::string> refusedNow;   // the chat's refused photos and the demoted ones, while any is demoted
   std::vector<std::string> arrivals;     // the open turn's own photos (its message's image parts)
+  std::vector<std::string> own;          // E2-FBK1: of its message, after a restart too: ownPhotos
+  bool brought = false;                  // E2-FBK1: bringsPhotos of the same message
   bool held = false;                   // beforeDeliver held the reply once
   std::string heldText;                // the held reply: delivered if the extra round fails
   std::string interim;                 // text the model wrote beside its calls this turn (RB-H81)
@@ -782,6 +784,18 @@ class TurnRun {
     return Status::success();
   }
 
+  void itsPhotos(const std::vector<tx::Part>& parts) {
+    t_.own = ownPhotos(parts);
+    t_.brought = bringsPhotos(parts);
+  }
+  // Lane E2-FBK1: a resumed turn's photos stand in its stored message.
+  __attribute__((noinline)) void resumedPhotos() {
+    tx::ArenaEntry e;
+    for (size_t i = 0; i < d_.arena->count(); ++i)
+      if (d_.arena->header(i, e).ok() && e.turn == t_.ctx.turn && e.kind == tx::ItemKind::User && d_.arena->get(i, t_.read).ok())
+        itsPhotos(t_.read.parts);
+  }
+
   // Whatever the scale, every round has a bound and the last round has time before the hard wall.
   // An attended turn (a person's message started it) has the soft and hard guards; any other keeps
   // today's limits (ruling 84 items 2 and 9).
@@ -1198,6 +1212,8 @@ class TurnRun {
     photoForms(t.photos);
     for (const tx::Part& p : in.parts)
       if (p.kind == tx::PartKind::Image) t_.arrivals.push_back(p.ref);
+    itsPhotos(in.parts);
+    if (t_.ctx.trigger == Trigger::Resume) resumedPhotos();
     t_.openPhotos = !t.photos.empty();
     c_.head.openTurn = t_.ctx.turn;
     c_.head.attempts = t_.ctx.attempt;
@@ -1718,6 +1734,7 @@ class TurnRun {
     ask.model = t_.ctx.model;
     ask.err = ex.err;
     ask.httpStatus = ex.httpStatus;
+    ask.photos = t_.brought;
     std::vector<FailoverTarget> order;
     d_.failover(ask, order);
     if (t_.tried.empty()) t_.tried.push_back(ask.provider + "/" + ask.model);
@@ -1755,6 +1772,7 @@ class TurnRun {
       ask.provider = slotNow();
       ask.model = t_.ctx.model;
       ask.err = ExchangeErr::Other;
+      ask.photos = t_.brought;
       std::vector<FailoverTarget> order;
       d_.failover(ask, order);
       for (FailoverTarget& tg : order) {
@@ -2688,16 +2706,30 @@ class TurnRun {
     t_.switchLines.clear();   // E2-COPYA (review B): a member is shown no fail-over line at all
     t_.switchQuotes = false;
   }
+  // Lane E2-FBK1: the backup that answered did not get every photo of his message: the device says so itself, a member too,
+  // whatever the model wrote. By what the answered request carried.
+  void missedPhotos() {
+    const std::vector<std::string>& sent = t_.plan.attached;
+    size_t got = 0;
+    for (const std::string& ref : t_.own) got += std::find(sent.begin(), sent.end(), ref) != sent.end();
+    if (got >= t_.own.size()) return;
+    const std::string line = missedPhotosLine(got, t_.own.size(), t_.neutralSwitch);
+    for (std::string* s : {&t_.switchLines, &t_.switchKept, &t_.switchStored}) *s += (s->empty() ? "" : "\n") + line;
+    event("photos-missed:" + std::to_string(t_.own.size() - got));
+  }
   // E2-P-FO: a reply that came from a fallback head carries one line per switch, before any other line
   // of the turn (a cut's, a guard's): the status line is one message. A failed last head: the plain
   // failure line alone.
   void switchedLine() {
     const bool fromFallback = t_.ex.err == ExchangeErr::None || t_.ex.err == ExchangeErr::Cut;
-    if (t_.switchStored.empty() || !t_.reply || !fromFallback) return;
-    if (t_.neutralSwitch) neutralSwitched();
+    if (!t_.switches || !t_.reply || !fromFallback) return;
+    if (t_.neutralSwitch && !t_.switchStored.empty()) neutralSwitched();
+    const bool told = !t_.switchLines.empty();
+    missedPhotos();
+    if (t_.switchStored.empty()) return;
     const bool none = t_.status == StatusLine::None;
     if (!none && t_.statusRef != &t_.statusText) return;   // a line kept outside the turn goes alone: the switch is not shown
-    t_.switchShown = !t_.switchLines.empty();
+    t_.switchShown = told;
     if (none)
       return setStatus(StatusLine::ProviderError, t_.switchLines, &t_.switchStored,
                        t_.switchQuotes ? t_.switchKept : std::string());
@@ -3714,6 +3746,15 @@ void syncClosed(PlainEngine::ChatState& c, const tx::TxArena& arena) {
 PlainEngine::PlainEngine(const EngineDeps& deps) : deps_(deps), chat_(new (std::nothrow) ChatState()) {}
 
 bool PlainEngine::unloaded() const { return chat_ && chat_->booted && chat_->unloaded; }
+bool bringsPhotos(const std::vector<tx::Part>& parts) {
+  return std::any_of(parts.begin(), parts.end(), [](const tx::Part& p) { return p.kind == tx::PartKind::Image; });
+}
+std::vector<std::string> ownPhotos(const std::vector<tx::Part>& parts) {
+  std::vector<std::string> out;
+  for (const tx::Part& p : parts)
+    if (p.kind == tx::PartKind::Image && p.note.empty()) out.push_back(p.ref);
+  return out;
+}
 bool cleanFirstRequest(const ExchangeResult& ex, uint16_t requestsBefore, uint8_t switches, bool stablePrefix) {
   return !requestsBefore && !switches && ex.requests == 1 && !ex.climbs &&
          !(ex.dropped & (dropped::kPhotos | dropped::kFileRef)) && !ex.failOver && ex.err == ExchangeErr::None &&

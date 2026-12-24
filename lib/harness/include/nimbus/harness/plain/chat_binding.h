@@ -499,7 +499,8 @@ inline nimbus::orch::ErrorClass fallbackClassOf(ExchangeErr e) {
     default: return ErrorClass::None;
   }
 }
-// The rule set's providers for `ctx`, up to three, each `usable`; none by the rules: the priority walk.
+// The rule set's providers for `ctx`, up to four, each `usable`; none by the rules: the priority walk. E2-FBK1: every other
+// service there is, so that one that sees photos is found wherever it stands.
 inline std::vector<nimbus::orch::FallbackTarget> fallbackPicks(const FallbackPlan& plan, const nimbus::orch::TurnContext& ctx) {
   namespace orch = nimbus::orch;
   orch::FallbackRuleSet rs;
@@ -510,7 +511,7 @@ inline std::vector<nimbus::orch::FallbackTarget> fallbackPicks(const FallbackPla
     if (p == ctx.provider || (plan.open && !plan.open(p))) return false;
     return std::none_of(picks.begin(), picks.end(), [&p](const orch::FallbackTarget& t) { return t.provider == p; });
   };
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < 4; ++i) {
     const orch::FallbackChoice ch = orch::selectFallback(rs, ctx, usable);
     if (!ch.found) break;
     picks.push_back(ch.target);
@@ -1489,7 +1490,8 @@ class ChatBinding {
     const uint32_t now = d_.platform->nowMs();
     orch::ParkEntry e;
     const bool parked = parkEntryOf(cfg_.provider, now, e) && e.kind != orch::ParkKind::None;
-    const FailoverAsk ask = heldAsk(cfg_.model);
+    FailoverAsk ask = heldAsk(cfg_.model);
+    ask.photos = bringsPhotos(msg.parts);
     std::vector<FailoverTarget> to;
     if (d_.fallbacks) failoverTargets(ask, to);
     if (to.empty()) {
@@ -1932,7 +1934,12 @@ class ChatBinding {
     namespace tx = nimbus::orch::tx;
     std::vector<HeadSlot> slots;
     d_.fallbacks(ask, slots);
-    for (HeadSlot& h : slots) {
+    // E2-FBK1: his order stands, but for a message with photos the heads that see them come before those that do not.
+    const size_t n = slots.size();
+    for (size_t i = 0; i < (ask.photos ? 2 * n : n); ++i) {
+      HeadSlot& h = slots[i % n];
+      const bool sees = plain::seesPhotos(h.provider, h.model);
+      if (ask.photos && sees != (i < n)) continue;
       tx::HeadBudget b;
       HeadRates r;
       if (!tx::budgetFor(tx::HeadKey{h.provider, h.model, h.endpoint.routed}, cfg_.profile, b).ok() ||
@@ -1949,7 +1956,7 @@ class ChatBinding {
       t.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38
       // E2-CFIX1: the owner named this provider in his fall-back rules, so a head whose row takes images
       // sees what the head may see (the route's row rules still bound them; a file id never crosses).
-      t.seesPhotos = plain::seesPhotos(h.provider, h.model);
+      t.seesPhotos = sees;
       out.push_back(std::move(t));
     }
   }
