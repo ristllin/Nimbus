@@ -1994,11 +1994,9 @@ class TurnRun {
     if (t_.setup.photoInline) t_.setup.photo = t_.setup.photoInline;   // E2-PARK1: no upload for a fall-back
     t_.inlineOnly = true;   // E2-PHO1: no file id on a fall-back head: the earlier photos keep the inline budget
     dropWanted(c_);         // E2-PHO3: and no copy at the head that does not answer; its next own turn notes them again
-    if (!t_.suspectIds.empty()) {   // E2-PHO2: the head before was gone: its photos went as lines for its sake, not theirs
-      t_.suspectIds.clear();
-      t_.photosDemoted.clear();
-      t_.photoRefusalResent = false;
-    }
+    t_.suspectIds.clear();
+    t_.photosDemoted.clear();   // E2-FBK1: the refusal was the head's before, never this one's, which gets its own resend
+    t_.photoRefusalResent = false;
     t_.photosNew.clear();   // E2-PHO1: a refusal of the head before is never settled by this one
     t_.photos.thinkingOff = false;   // E2-MDL1: nor does it keep this head's own thinking out
     t_.photos.connectors = TurnPhotos::Connectors::Later;   // E2-CON1: nor is a connector's verdict its own (it carries none)

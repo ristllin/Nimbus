@@ -435,6 +435,32 @@ static void test_fbk1_a_backup_that_sees_gets_the_photos_of_a_main_head_that_doe
     for (const Moves how : {Moves::Held, Moves::AtOnce, Moves::AfterARound}) onABlindMain(b, how);
 }
 
+// The main head sees, refuses the two photos (400), then fails on the same request without them. That refusal is its own: the
+// backup gets both images. A backup that refuses them too is asked once more without them.
+static void test_fbk1_a_main_heads_refusal_of_the_photos_is_not_the_backups() {
+  for (const bool backupRefuses : {false, true}) {
+    const char* what = backupRefuses ? "the backup refuses them too" : "the backup takes them";
+    Device dev;
+    dev.fallbacks = {{"mistral", "mistral-large-latest"}};
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    orch::TurnImages set;
+    twoPhotos(set);
+    dev.photos = &set;
+    dev.model.respondWith([backupRefuses](const sp::Recorded& r, size_t) {
+      const bool photo = has(r.body, "\"image_url\"") || has(r.body, "\"type\":\"image\"");
+      if (r.req.host == "api.mistral.ai" && !(photo && backupRefuses)) return sp::say("Two pictures.");
+      return photo ? sp::httpError(400, R"({"type":"error","error":{"type":"invalid_request_error","message":"no"}})") : sp::httpError(503);
+    });
+    TEST_ASSERT_TRUE_MESSAGE(dev.say(kTwo).ok(), what);
+    dev.photos = nullptr;
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("Two pictures.", dev.out.text.c_str(), what);
+    const Seen s = seenByMistral(dev);
+    TEST_ASSERT_EQUAL_MESSAGE(backupRefuses ? 2 : 1, (int)s.asked, what);
+    TEST_ASSERT_EQUAL_MESSAGE(backupRefuses ? 0 : 2, (int)s.pixels, what);
+    TEST_ASSERT_EQUAL_MESSAGE(backupRefuses ? 2 : 0, (int)s.lines, what);
+  }
+}
+
 // The order of the answer: the list's yes or no, the model's own table row, the name rule.
 static void test_fbk1_the_list_then_the_table_then_the_name() {
   TEST_ASSERT_TRUE_MESSAGE(sees("zai", "glm-5.3-flash"), "no list: the table's own row");
@@ -881,6 +907,7 @@ static void run() {
   RUN_TEST(test_fbk1_a_bad_photo_first_after_a_start_blinds_nobody);
   RUN_TEST(test_fbk1_the_name_rule_against_the_routers_list);
   RUN_TEST(test_fbk1_a_backup_that_sees_gets_the_photos_of_a_main_head_that_does_not);
+  RUN_TEST(test_fbk1_a_main_heads_refusal_of_the_photos_is_not_the_backups);
   RUN_TEST(test_fbk1_the_routers_own_list_where_the_upstreams_says_nothing);
   RUN_TEST(test_fbk1_one_answer_to_whether_a_model_sees);
   RUN_TEST(test_fbk1_two_large_photos_in_a_long_conversation_reach_the_backup);
