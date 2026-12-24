@@ -8683,12 +8683,14 @@ static void test_ntc1_r8_an_instruction_in_a_download_name_never_changes_a_note_
 #include "unanswered_tests.h"   // lane E2-UNA1
 #include "long_answer_tests.h"      // lane E2-BIG1
 #include "backup_tests.h"   // lane E2-FBK1
+#include "backup_tests_2.h"
 
 static void runNoticeTests() {
   con1::run();   // lane E2-CON1
   una1::run();   // lane E2-UNA1
   big1::run();   // lane E2-BIG1
   fbk1::run();   // lane E2-FBK1
+  fbk1::runMore();
   RUN_TEST(ntc1::test_pho2_the_bindings_own_input_and_outcome_start_empty_each_turn);
   RUN_TEST(ntc1::test_ntc1_a_the_reply_to_a_notice_carries_the_notice_once_with_its_time);
   RUN_TEST(ntc1::test_ntc1_b_after_a_restart_the_notice_is_there_once_never_twice);

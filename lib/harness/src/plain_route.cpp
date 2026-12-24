@@ -137,13 +137,22 @@ int tableImageInput(const nimbus::orch::RouterRoute& r) {
 
 }  // namespace
 
-bool seesPhotos(const std::string& provider, const std::string& model) {
+bool seesPhotos(const std::string& provider, const std::string& model, const std::string* mime, size_t rank) {
   const nimbus::orch::RouterRoute r = reached(provider, model);
   int listed = nimbus::orch::listedImageInput(r.upstream, r.model);
   if (listed < 0 && provider == "cumulo") listed = nimbus::orch::listedImageInput(provider, r.upstream + "/" + r.model);
-  if (listed >= 0) return listed == 1;
-  const int table = tableImageInput(r);
-  return table >= 0 ? table == 1 : nimbus::orch::headTakesImages(r.upstream, r.model);   // no list spoke: the name rule
+  if (listed < 0) listed = tableImageInput(r);
+  if (listed < 0) listed = nimbus::orch::headTakesImages(r.upstream, r.model);   // no list spoke: the name rule
+  caps::Slot slot;
+  if (listed != 1 || !mime || !caps::slotFromHost(r.upstream.c_str(), &slot)) return listed == 1;
+  const caps::ModelRow& row = caps::capsFor(slot, r.model.c_str(), provider == "cumulo").row;
+  return (!row.imagesMax || rank < row.imagesMax) && takesFormat(row.imageFormats, *mime);
+}
+
+bool takesFormat(uint8_t formats, const std::string& mime) {
+  const uint8_t fmt = mime == "image/jpeg" ? caps::imgfmt::kJpeg : mime == "image/png" ? caps::imgfmt::kPng
+                      : mime == "image/gif"  ? caps::imgfmt::kGif  : mime == "image/webp" ? caps::imgfmt::kWebp : 0;
+  return !formats || !fmt || (formats & fmt);
 }
 
 void resolveRow(const HeadEndpoint& head, const TurnCtx& turn, Route& out, const caps::RefusedFields* refused) {

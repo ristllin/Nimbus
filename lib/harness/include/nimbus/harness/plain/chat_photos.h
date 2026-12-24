@@ -40,13 +40,12 @@ inline std::string photoCaption(nimbus::orch::TurnImages& set, size_t i) {
   return out;
 }
 
-// The Image parts of `set` for a turn on (host, model) (seesPhotos). A head that takes no images: each part
-// carries photoCaption as its note.
+// The Image parts of `set` for a turn on (host, model). A photo the head does not take as an image (seesPhotos) carries
+// photoCaption as its note.
 inline std::vector<nimbus::orch::tx::Part> photoParts(nimbus::orch::TurnImages* set, const std::string& host,
                                                      const std::string& model) {
   std::vector<nimbus::orch::tx::Part> out;
   if (!set) return out;
-  const bool blind = !seesPhotos(host, model);
   for (size_t i = 0; i < set->items.size(); ++i) {
     const nimbus::orch::TurnImage& img = set->items[i];
     if (!img.bytes || !img.len || img.ref.empty()) continue;
@@ -55,7 +54,7 @@ inline std::vector<nimbus::orch::tx::Part> photoParts(nimbus::orch::TurnImages* 
     p.ref = photoPartRef(img);
     p.mime = img.mime;
     p.bytes = (uint32_t)img.len;
-    if (blind) p.note = photoCaption(*set, i);
+    if (!seesPhotos(host, model, &img.mime, out.size())) p.note = photoCaption(*set, i);
     out.push_back(p);
   }
   return out;

@@ -630,7 +630,7 @@ inline constexpr char kViewReplace[] = "; a later view attaches it in place of t
 inline constexpr char kViewEarlierStep[] = ": attached at an earlier step of this turn; you saw it then; its place went to a newer view";
 inline constexpr char kViewAbove[] = ": attached above in this request";
 inline constexpr char kViewNoRoom[] = ": no place for a viewed photo here: the model takes ";
-inline constexpr char kViewNoRoomEnd[] = " photos a request and the message's photos fill them";
+inline constexpr char kViewNoRoomEnd[] = " photos a request and the photos in view fill them";
 inline constexpr char kViewNoPlace[] = ": no place for a viewed photo in this request";
 inline constexpr char kViewTooLarge[] = ": larger than a view place on this route";
 // E2-Z35 (ruling 138 item 3, PC-0524): a view past the placements of a turn is refused with the fact.

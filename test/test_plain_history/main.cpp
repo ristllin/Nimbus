@@ -2722,7 +2722,7 @@ static void test_e2z35_a_full_row_gives_views_no_place_and_says_so() {
   const std::string& r = dev.model.requests().back().body;
   TEST_ASSERT_TRUE_MESSAGE(has(r, "photo " + albumRef(9) +
                                       " 10 of 10: no place for a viewed photo here: the model takes 8 photos a request and the "
-                                      "message's photos fill them"),
+                                      "photos in view fill them"),
                            r.substr(r.size() > 3000 ? r.size() - 3000 : 0).c_str());
   TEST_ASSERT_EQUAL(8, (int)imageBlocksAny(r));
 }

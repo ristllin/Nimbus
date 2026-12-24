@@ -3113,3 +3113,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-FBK1 (24 Dec 2026, step 2, ordered by the coordinator)
 - prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
 - why: on 24 Dec 2026 the main service was at the owner's monthly limit, a backup had no credit and another could not hold the conversation; the person read the last one's line and nothing of the others. The line of a turn that nobody answered now goes on with one sentence for each of his other services and with what the turn had done, for example "No other service answered. Anthropic is at the monthly limit you set. Mistral gave no answer in time." and "Already done: food/log.csv changed, a message sent.", and as every device line that went out it stands in the conversation, so the model that answers next knows both. Made from the class and status of each answer, the device's own state and the turn's stored calls (plain/no_answer.h, doneWords and noOtherAnswered there); no service's words are in it. Before, the line could carry a refusal's quoted words to the person; where the new sentences follow it does not. The status card of a provider that is held (orch_degraded.cpp, scanned by the e1 catalog, whose line " Other providers answer meanwhile. " is unchanged) says on engine 2 "No other provider can answer right now." where none can; its words are in degraded.h. Tests: test_plain_chat_binding test_fbk1_nobody_answers_and_he_reads_why_of_each, test_fbk1_what_was_done_before_nobody_answered_is_named, test_fbk1_a_message_nobody_can_answer_is_told_each_time; test_degraded test_the_card_says_when_no_other_provider_can_answer.
+
+### PC-0772: a view that finds no place names what fills them
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 13845 -> 13843
+- sha8: 4aaa68e8 -> 7fe59408
+- lane: E2-FBK1 (24 Dec 2026, the reading of the lane, photos-P5, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: at a model that takes four photos a request the photos of earlier messages fill the places too, and the answer of a view said "the message's photos fill them" in a message that had none. It reads " photos a request and the photos in view fill them" now. The view itself still finds no place there; that is on the lane's list. Tests: test_plain_conformance test_a_photo_a_message_stays_in_view_at_such_a_model, test_plain_history test_e2z35_a_full_row_gives_views_no_place_and_says_so.

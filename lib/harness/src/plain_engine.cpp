@@ -245,6 +245,7 @@ struct Turn {
   std::vector<std::string> refusedNow;   // the chat's refused photos and the demoted ones, while any is demoted
   std::vector<std::string> arrivals;     // the open turn's own photos (its message's image parts)
   std::vector<std::string> own;          // E2-FBK1: of its message, after a restart too: ownPhotos
+  std::vector<std::string> headSaw;      // E2-FBK1: what the requests carried that the head answering now has answered
   bool brought = false;                  // E2-FBK1: bringsPhotos of the same message
   bool held = false;                   // beforeDeliver held the reply once
   std::string heldText;                // the held reply: delivered if the extra round fails
@@ -1614,6 +1615,7 @@ class TurnRun {
       ++tp.total;
       if (std::find(tp.everPlaced.begin(), tp.everPlaced.end(), ref) == tp.everPlaced.end()) tp.everPlaced.push_back(ref);
     }
+    t_.headSaw.insert(t_.headSaw.end(), t_.plan.attached.begin(), t_.plan.attached.end());
     for (const std::string& ref : t_.plan.attached)   // went out in an answered request of this turn: seen
       if (std::find(tp.everSent.begin(), tp.everSent.end(), ref) == tp.everSent.end()) {
         tp.everSent.push_back(ref);
@@ -1996,6 +1998,8 @@ class TurnRun {
     dropWanted(c_);         // E2-PHO3: and no copy at the head that does not answer; its next own turn notes them again
     t_.suspectIds.clear();
     t_.photosDemoted.clear();   // E2-FBK1: the refusal was the head's before, never this one's, which gets its own resend
+    t_.photosOverLimit.clear();   // nor was its size limit
+    t_.headSaw.clear();
     t_.photoRefusalResent = false;
     t_.photosNew.clear();   // E2-PHO1: a refusal of the head before is never settled by this one
     t_.photos.thinkingOff = false;   // E2-MDL1: nor does it keep this head's own thinking out
@@ -2172,7 +2176,8 @@ class TurnRun {
   void settleRefused() {
     settleSizeBound();
     const bool sameHead = t_.refusedHead == headKey();
-    if (!sameHead || t_.photosNew.size() != 1) t_.photosNew.clear();   // review d: several new ones: this turn only
+    // review d: several new ones: this turn only; E2-FBK1: so is a backup's refusal: his own head may take the photo.
+    if (!sameHead || t_.switches || t_.photosNew.size() != 1) t_.photosNew.clear();
     for (const std::string& ref : t_.photosNew)
       if (std::find(c_.head.refusedPhotos.begin(), c_.head.refusedPhotos.end(), ref) == c_.head.refusedPhotos.end()) {
         if (c_.head.refusedPhotos.size() >= tx::kHeadMaxRefusedPhotos) c_.head.refusedPhotos.erase(c_.head.refusedPhotos.begin());
@@ -2769,9 +2774,9 @@ class TurnRun {
     t_.switchQuotes = false;
   }
   // Lane E2-FBK1: the backup that answered did not get every photo of his message: the device says so itself, a member too,
-  // whatever the model wrote. By what the answered request carried.
+  // whatever the model wrote. By what the requests it answered carried, all of them.
   void missedPhotos() {
-    const std::vector<std::string>& sent = t_.plan.attached;
+    const std::vector<std::string>& sent = t_.headSaw;
     size_t got = 0;
     for (const std::string& ref : t_.own) got += std::find(sent.begin(), sent.end(), ref) != sent.end();
     if (got >= t_.own.size()) return;

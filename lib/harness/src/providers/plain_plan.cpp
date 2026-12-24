@@ -19,6 +19,7 @@
 #include "nimbus/harness/plain/connector_watch.h"   // the connectors left out for now (lane E2-CON1)
 #include "nimbus/harness/plain/exchange.h"   // providerSlugOf (lane E2-P-CONN2)
 #include "nimbus/harness/plain/history.h"   // viewedPhoto (lane E2-SRCH)
+#include "nimbus/harness/plain/photo_sight.h"   // takesFormat (E2-FBK1)
 #include "nimbus/harness/plain/route.h"     // the request's row (lane E2-R4b)
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/connector_grant.h"    // whose connectors ride (CUM-828, lane E2-P-CONN2)
@@ -702,11 +703,7 @@ bool photoLine(const Builder& b, const tx::Item& u, uint32_t msg, const tx::Part
 // oldest go past it first), one of its formats, and within its size for inline bytes?
 bool rowTakes(const RowRules& r, size_t rank, const PhotoBytes& px) {
   if (r.imagesMax && rank >= r.imagesMax) return false;
-  if (r.imageFormats) {
-    const uint8_t fmt = px.mime == "image/jpeg" ? caps::imgfmt::kJpeg : px.mime == "image/png" ? caps::imgfmt::kPng
-                        : px.mime == "image/gif"  ? caps::imgfmt::kGif  : px.mime == "image/webp" ? caps::imgfmt::kWebp : 0;
-    if (fmt && !(r.imageFormats & fmt)) return false;
-  }
+  if (!takesFormat(r.imageFormats, px.mime)) return false;
   return !(px.fileId.empty() && r.imageMaxBytes && px.len > r.imageMaxBytes);
 }
 
@@ -1418,7 +1415,7 @@ std::string viewNoPlaceLine(const Builder& b, const std::string& ref, const std:
   if (why == 'm') return head + R::kViewNoMemory;
   if (why == 'r') return never = tx::PhotoAbsent::OverLimit, std::string();   // "over the model limit"
   if (why == 'l') return head + R::kViewTooLarge;
-  if (b.f.rules.imagesMax && b.f.photos.size() >= b.f.rules.imagesMax)   // the message's photos fill the row
+  if (b.f.rules.imagesMax && b.f.photos.size() >= b.f.rules.imagesMax)   // the photos in view fill the row
     return head + R::kViewNoRoom + std::to_string(b.f.rules.imagesMax) + R::kViewNoRoomEnd;
   return head + R::kViewNoPlace;   // the body has no room for one more photo
 }

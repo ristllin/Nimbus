@@ -701,7 +701,8 @@ inline void test_a_model_with_no_row_of_its_own_keeps_its_photos() {
     TEST_ASSERT_EQUAL_MESSAGE(0, copyAll(c) + c.attempts, what);   // nothing went to his account
   }
 }
-// One photo of 120 KB a message, six messages: the newest four are images (that row's limit), and an older one can be viewed.
+// One photo of 120 KB a message, six messages: the newest four are images (that row's limit). One of the four is
+// viewed where it stands; an older one finds no place, and the model reads why.
 inline void test_a_photo_a_message_stays_in_view_at_such_a_model() {
   Chat c(noRowOfItsOwn());
   bindView(c);
@@ -718,6 +719,12 @@ inline void test_a_photo_a_message_stays_in_view_at_such_a_model() {
   TXB_OK(c.turnWith("the third one again?", out, {}, {viewStep(), sp::say("seen")}));
   expectForm(c, c.last(), 2, Form::Pixels, "viewed");
   TEST_ASSERT_FALSE_MESSAGE(has(c.last(), "stored copy unreadable"), "the view");
+  c.b->advance(60);
+  TXB_OK(c.turn("one more", out, c.album(1, 120000)));   // the third one leaves the view
+  c.b->advance(60);
+  TXB_OK(c.turnWith("and the third one now?", out, {}, {viewStep(), sp::say("seen")}));
+  expectForm(c, c.last(), 2, Form::Line, "out of view");
+  TEST_ASSERT_TRUE(has(c.last(), "no place for a viewed photo here: the model takes 4 photos a request and the photos in view fill them"));
   TEST_ASSERT_EQUAL(0, c.attempts);
 }
 
