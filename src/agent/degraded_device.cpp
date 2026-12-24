@@ -4,7 +4,7 @@
 #include <mutex>
 #include <new>
 
-#include "nimbus/orch/provider_slots.h"   // anySlotWhere
+#include "nimbus/harness/plain/head_slot.h"   // kHeadSlots
 
 #include "../sys/agent_log.h"
 #include "files_subsystem.h"
@@ -69,14 +69,14 @@ bool headHeldOff(const ParkEntry& e, ParkedFact& why) {
 // money are such pauses). Token and call budgets do not count here: store::providerOverBudget waits for the ledger's lock,
 // which a turn's end holds across its writes, and this runs on the main loop.
 bool anyAnswers(const ParkEntry* entries, size_t n) {
-  return anySlotWhere([&](const char* slug) {
+  for (const char* slug : plain::kHeadSlots) {   // the custom endpoint too
     ParkedFact why;
-    for (size_t i = 0; i < n; ++i)
-      if (std::strcmp(entries[i].provider, slug) == 0 &&
-          ((entries[i].paused & kPauseSpendCeiling) || headHeldOff(entries[i], why)))
-        return false;
-    return store::providerHasKey(String(slug));
-  });
+    bool open = true;
+    for (size_t i = 0; i < n && open; ++i)
+      open = std::strcmp(entries[i].provider, slug) || !((entries[i].paused & kPauseSpendCeiling) || headHeldOff(entries[i], why));
+    if (open && store::providerHasKey(String(slug))) return true;
+  }
+  return false;
 }
 #endif
 

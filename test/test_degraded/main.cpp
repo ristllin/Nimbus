@@ -479,6 +479,37 @@ static void test_the_card_says_when_no_other_provider_can_answer() {
   TEST_ASSERT_FALSE(contains(why, "meanwhile"));
 }
 
+// Lane E2-FBK1 (the board, 24 Dec 2026): the backup that answered last is held itself since. It does not answer "for now" any
+// more, and the usual service is named among those that are held, whether a third one could answer or not.
+static void test_a_backup_that_is_held_itself_is_not_answering() {
+  for (const char* served : {"custom", "cumulo"})
+    for (const bool third : {false, true}) {
+      ServingTracker t;
+      t.noteTurn("anthropic", served, std::string("anthropic -> openai -> ") + served, true, 1000);
+      DegradedFacts f;
+      f.uptimeMs = 600000;
+      f.fallback = t.fact(2000);
+      f.fallback.headClosed = true;
+      f.fallback.headWhy = "reached its monthly limit";
+      f.otherAnswers = third;
+      f.parks = {parked("anthropic", ParkKind::None, 0, kPauseProviderLimit), parked("openai", ParkKind::Billing, 402)};
+      DegradedCondition c;
+      TEST_ASSERT_TRUE(pick(f, DegradedId::HeadFallback, c));
+      TEST_ASSERT_TRUE_MESSAGE(contains(c.why, "is answering for now"), c.why.c_str());
+      f.parks.push_back(parked(served, ParkKind::Billing, 402));
+      f.parks.back().seamMask = 1u << (uint8_t)PaidSeam::Embeddings;   // held for its embeddings only: it answers
+      TEST_ASSERT_TRUE_MESSAGE(has(computeDegraded(f), DegradedId::HeadFallback), served);
+      f.parks.back() = parked(served, ParkKind::None, 0, kPauseProviderLimit);
+      const DegradedSet s = computeDegraded(f);
+      TEST_ASSERT_FALSE_MESSAGE(has(s, DegradedId::HeadFallback), served);
+      const std::string why = find(s, DegradedId::ProviderParked)->why;
+      TEST_ASSERT_TRUE_MESSAGE(contains(why, "Anthropic reached its monthly limit."), why.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(contains(why, "OpenAI is out of credit."), why.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(contains(why, (degradedProviderLabel(served) + " reached its monthly limit.").c_str()), why.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(contains(why, third ? " Other providers answer meanwhile. " : kNoOtherAnswers), why.c_str());
+    }
+}
+
 static void test_a_parked_provider_the_fallback_already_names_is_one_line_not_two() {
   DegradedFacts f = factsRaising(DegradedId::HeadFallback);   // anthropic down, mistral answers
   f.parks.push_back(parked("anthropic", ParkKind::Billing, 400));
@@ -1152,6 +1183,7 @@ int main() {
   RUN_TEST(test_a_router_park_uses_what_the_router_said);
   RUN_TEST(test_several_parked_providers_are_one_line_that_names_them);
   RUN_TEST(test_the_card_says_when_no_other_provider_can_answer);
+  RUN_TEST(test_a_backup_that_is_held_itself_is_not_answering);
   RUN_TEST(test_a_parked_provider_the_fallback_already_names_is_one_line_not_two);
   RUN_TEST(test_the_park_reason_carries_the_one_next_step);
   RUN_TEST(test_a_provider_the_owner_paused_is_not_said_to_return_by_itself);

@@ -187,6 +187,14 @@ static void test_fbk1_a_daily_cap_is_named_as_one() {
   orch::providerPark().clear();
 }
 
+// A sentence starts with the name he knows a service by, as the status card has it, never with its slug.
+static void test_fbk1_a_custom_endpoint_is_named_as_on_the_card() {
+  TEST_ASSERT_EQUAL_STRING(
+      "\nNo other service answered. Custom endpoint is at the monthly limit you set. Cumulo Nimbus is busy right now.",
+      plain::noOtherAnswered({{"custom", plain::NoAnswer::Limit}, {"openai"}, {"cumulo", plain::NoAnswer::Busy}}, "openai").c_str());
+  TEST_ASSERT_EQUAL_STRING("the AI service (Custom endpoint)", plain::servicePhrase("custom").c_str());   // the line before it
+}
+
 // failures-NA-7: a deleted file is said as deleted, a file is named as he knows it, and files with no name are counted.
 static void test_fbk1_the_done_line_says_deleted_and_the_name_as_written() {
   std::vector<tx::Item> w;
@@ -232,6 +240,7 @@ static void runMore() {
   RUN_TEST(test_fbk1_a_resumed_turn_names_what_its_cut_run_had_done);
   RUN_TEST(test_fbk1_a_resumed_turn_names_what_ran_through_more);
   RUN_TEST(test_fbk1_a_daily_cap_is_named_as_one);
+  RUN_TEST(test_fbk1_a_custom_endpoint_is_named_as_on_the_card);
   RUN_TEST(test_fbk1_the_done_line_says_deleted_and_the_name_as_written);
 }
 }  // namespace fbk1

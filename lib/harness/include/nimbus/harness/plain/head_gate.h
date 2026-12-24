@@ -76,11 +76,8 @@ struct MessageGate {
   std::string kept;
 };
 
-// The provider's display name, as engine 1 names it in a notice ("Anthropic").
-inline std::string providerLabelOf(const std::string& slug) {
-  const nimbus::orch::ProviderSlot* ps = nimbus::orch::findProviderSlot(slug.c_str());
-  return ps ? std::string(ps->label) : slug;
-}
+// The provider's display name, as the status card has it ("Anthropic", "Custom endpoint").
+inline std::string providerLabelOf(const std::string& slug) { return nimbus::orch::degradedProviderLabel(slug); }
 
 // The service in a person's sentence, always mid-sentence: "the AI service (Anthropic)" (the owner's copy pass of
 // 15 Dec 2026, lane E2-COPYA: the role first, the company second).

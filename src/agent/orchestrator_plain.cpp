@@ -814,8 +814,8 @@ void servicesFor(std::vector<plain::ServiceState>& out) {
   for (const std::string& p : priorityList()) {
     const String ps(p.c_str());
     if (!store::providerHasKey(ps)) continue;
-    plain::ServiceState s = plain::serviceStateOf(p, keyOf(p), store::providerOverBudget(ps), (uint32_t)millis());
-    if (s.why != plain::NoAnswer::NotAsked || store::midTurnFailover()) out.push_back(std::move(s));
+    const plain::ServiceState s = plain::serviceStateOf(p, keyOf(p), store::providerOverBudget(ps), (uint32_t)millis());
+    if (s.why != plain::NoAnswer::NotAsked || store::midTurnFailover()) out.push_back(s);
   }
 }
 // Lane E2-P-FO: the heads a failed round may move to (engine 1's fallbackOrder, plain::fallbackSlots):

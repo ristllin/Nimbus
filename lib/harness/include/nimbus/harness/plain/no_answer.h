@@ -10,7 +10,7 @@
 
 #include "nimbus/harness/plain/exchange.h"   // ExchangeErr
 #include "nimbus/orch/billing_refusal.h"     // RefusalWords, refusalWhy
-#include "nimbus/orch/provider_slots.h"      // findProviderSlot: the name a person reads
+#include "nimbus/orch/degraded.h"            // degradedProviderLabel: the name a person reads, as on the status card
 
 namespace agent {
 namespace plain {
@@ -83,9 +83,8 @@ __attribute__((noinline)) inline std::string noOtherAnswered(const std::vector<S
   if (all.size() == 1) return s;
   for (const ServiceState& v : all) {
     if (v.provider == asked) continue;
-    const nimbus::orch::ProviderSlot* slot = nimbus::orch::findProviderSlot(v.provider.c_str());
     s += !s.empty() ? " " : asked.empty() ? "\nNo service answered. " : "\nNo other service answered. ";
-    s += slot ? slot->label : v.provider.c_str();
+    s += nimbus::orch::degradedProviderLabel(v.provider);
     s += " ";
     s += noAnswerWords(v);
     s += ".";

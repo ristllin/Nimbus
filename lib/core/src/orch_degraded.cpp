@@ -294,6 +294,14 @@ ParkReason degradedParkReason(const ParkedFact& p) {
 
 namespace {
 
+// Lane E2-FBK1: does the park hold `slug` off (as holds() above) for the chat? A backup that is held does not answer "for now".
+bool heldForChat(const std::vector<ParkedFact>& parks, const std::string& slug) {
+  for (const ParkedFact& p : parks)
+    if (p.provider == slug)
+      return (p.paused & uint8_t(~kPauseSpendCeiling)) || (p.kind != ParkKind::None && (p.seamMask & (1u << (uint8_t)PaidSeam::Chat)));
+  return false;
+}
+
 // Every provider the park holds off, except the ones the fallback line already names as
 // down: a park on one of those is that line's cause, not a second line.
 std::vector<ParkedFact> heldProviders(const DegradedFacts& f, bool fallback) {
@@ -315,7 +323,7 @@ DegradedSet computeDegraded(const DegradedFacts& f) {
 
   // 1. The head's fallback, 2. every other provider the park holds off.
   const FallbackFact& fb = f.fallback;
-  const bool fallback = fb.active && (fb.headClosed || fb.ageMs < kFallbackQuietMs);
+  const bool fallback = fb.active && (fb.headClosed || fb.ageMs < kFallbackQuietMs) && !heldForChat(f.parks, fb.served);
   if (fallback) out.push_back(headFallback(fb));
   const std::vector<ParkedFact> held = heldProviders(f, fallback);
   if (!held.empty()) out.push_back(providerParked(held, f.otherAnswers));
