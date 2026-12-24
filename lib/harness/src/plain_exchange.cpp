@@ -533,7 +533,7 @@ class Exchange {
     if (whole && u.empty() && !u.maxRequestIn) noUsage(u, bytes);   // E2-UNA1
     billed_ = !u.empty();
     if (!billed_ && !whole) return;
-    noteAnswered(u);
+    if (whole) noteAnswered(u);   // E2-SML5: what connectors gave in a refused one stands in no request after it
     lostWroteNothing(u.cacheWriteTokens);
     usage_ += u;
   }

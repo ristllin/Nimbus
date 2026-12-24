@@ -217,6 +217,23 @@ void test_big1_a_refused_answer_is_counted_by_its_own_usage() {
   }
 }
 
+// The moments between two messages in which a summary is made, when one is due.
+void quietMoments(una1::Chat& c) {
+  for (int i = 0; i < 8; ++i) c.model.push(sp::say("+F The person asks about bats."));
+  for (int i = 0; i < 4; ++i) {
+    c.ms += 600000;
+    plain::IdleCtx ctx;
+    ctx.now = c.platform.nowEpoch(), ctx.nowMs = c.platform.nowMs(), ctx.clockSet = ctx.now != 0, ctx.quietForS = 600;
+    plain::IdleOutcome o;
+    (void)c.binding->engine()->idle(ctx, o);
+  }
+}
+sp::Step paidAt(sp::Step s, const char* model, uint32_t in) {
+  s.rawBody.replace(s.rawBody.find("\"input_tokens\":20,"), 18, "\"input_tokens\":" + std::to_string(in) + ",");
+  s.rawBody.replace(s.rawBody.find("claude-haiku-5-5"), 16, model);
+  return s;
+}
+
 // What a connector gave the model inside an answer is in the provider's figure for it and not in the next request, which shows a
 // short head of it or nothing. So that figure pays the request and is no size of the conversation: no history is summed up for it,
 // after a good answer as after one that was too long. (A plain answer of that figure does ask for a summary, as before.) Engine 2
@@ -234,21 +251,12 @@ void test_big1_a_long_look_up_sums_up_no_history() {
         sp::Step s = which == Good ? mct1::claude({mct1::said("Looking. "), mct1::use("mcptoolu_1", "bat"), mct1::res("mcptoolu_1", std::string(200 * 1024, 'w')), mct1::said("A cat.")})
                      : which == TooLong ? tooLong("anthropic") : mct1::claude({mct1::said("Short.")});
         const uint32_t figure = which == Short ? 60000 : in;
-        s.rawBody.replace(s.rawBody.find("\"input_tokens\":20,"), 18, "\"input_tokens\":" + std::to_string(figure) + ",");
-        s.rawBody.replace(s.rawBody.find("claude-haiku-5-5"), 16, model);
-        c.model.push(s);
+        c.model.push(paidAt(s, model, figure));
         (void)c.say("Read the whole wiki of bat.");
         TEST_ASSERT_EQUAL_STRING(which == TooLong ? "provider:too-long" : "reply", c.out.end.cause.c_str());
         TEST_ASSERT_EQUAL_UINT32_MESSAGE(figure, c.usage[0].slot[0].in, "what is paid is the provider's figure");
         TEST_ASSERT_EQUAL_UINT32(c.out.end.microUsd, (uint32_t)c.filed());
-        for (int i = 0; i < 8; ++i) c.model.push(sp::say("+F The person asks about bats."));
-        for (int i = 0; i < 4; ++i) {
-          c.ms += 600000;
-          plain::IdleCtx ctx;
-          ctx.now = c.platform.nowEpoch(), ctx.nowMs = c.platform.nowMs(), ctx.clockSet = ctx.now != 0, ctx.quietForS = 600;
-          plain::IdleOutcome o;
-          (void)c.binding->engine()->idle(ctx, o);
-        }
+        quietMoments(c);
         (void)c.say("And now?");
         asked[which] = c.model.requests().size() - before, body[which] = c.model.last().body.size();
         TEST_ASSERT_EQUAL_UINT16(0, nimbus::orch::observedRatioX100("api.anthropic.com", model));
@@ -261,6 +269,43 @@ void test_big1_a_long_look_up_sums_up_no_history() {
         TEST_ASSERT_TRUE_MESSAGE(body[which] + 1000 > body[Short], (at + ": less history, " + std::to_string(body[which]) + " B").c_str());
       }
     }
+}
+
+// Lane E2-SML5 (integration review I5): an answer that is refused though it was read to its end pays what it cost and is no measure of
+// the conversation: what its connectors gave stands in no request after it. So the next request, when it is lost, counts by the
+// answer before that one; and where the refused one was the second try of a cut answer, no summary is paid for its figure.
+void test_sml5_a_refused_answer_is_no_measure_of_the_conversation() {
+  for (const char* model : {"claude-haiku-5-5", "claude-sonnet-5-5"}) {
+    una1::Chat c(model);
+    c.grow();
+    c.model.push(paidAt(tooLong("anthropic"), model, 150000));
+    (void)c.say("Read the whole wiki of bat.");
+    TEST_ASSERT_EQUAL_STRING("provider:too-long", c.out.end.cause.c_str());
+    TEST_ASSERT_EQUAL_UINT32(150000, c.usage[0].slot[0].in);
+    c.usage.clear();
+    for (int i = 0; i < 3; ++i) c.model.push(una1::lost());
+    (void)c.say("And now?");
+    const auto& a = c.usage[0].slot[0];
+    const uint32_t each = (a.in + a.cacheR + a.cacheW) / 3;
+    TEST_ASSERT_EQUAL_STRING(model, a.model);
+    // (New since then: the last reply of 7,800 B, two messages and a note, at two bytes a token.)
+    TEST_ASSERT_TRUE_MESSAGE(each >= c.whole && each < c.whole + 5000, (std::to_string(each) + " of " + std::to_string(c.whole)).c_str());
+
+    una1::Chat cut(model);
+    cut.grow();
+    const size_t long0 = cut.model.last().body.size();
+    cut.model.push(paidAt(mct1::claude({mct1::said("Short.")}, "max_tokens"), model, 60000));
+    cut.model.push(paidAt(tooLong("anthropic"), model, 150000));
+    (void)cut.say("Read the whole wiki of bat.");
+    TEST_ASSERT_TRUE(cut.out.delivered);
+    TEST_ASSERT_EQUAL_UINT32_MESSAGE(210000, cut.usage[0].slot[0].in, "both are paid");
+    TEST_ASSERT_EQUAL_UINT32(60000, cut.out.end.lastPromptTokens);
+    const size_t before = cut.model.requests().size();
+    quietMoments(cut);
+    TEST_ASSERT_EQUAL_MESSAGE(before, cut.model.requests().size(), "a summary was paid");
+    (void)cut.say("And now?");
+    TEST_ASSERT_TRUE_MESSAGE(cut.model.last().body.size() > long0, "less history");
+  }
 }
 
 // Only the head that was asked for so long a request pays its price: the backup that ends the turn (Haiku, the one with a dearer
@@ -323,6 +368,7 @@ void run() {
   RUN_TEST(test_big1_what_a_connector_gave_a_lost_answer_stays_new);
   RUN_TEST(test_big1_a_long_look_up_sums_up_no_history);
   RUN_TEST(test_big1_a_backup_does_not_pay_the_other_heads_long_request);
+  RUN_TEST(test_sml5_a_refused_answer_is_no_measure_of_the_conversation);
 }
 
 }  // namespace big1

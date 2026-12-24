@@ -2131,9 +2131,9 @@ class TurnRun {
     // Compaction's hot trigger reads the last answered request's whole prompt, never the turn's sum
     // (ruling 91 T4-ADV-01): maxRequestIn is input plus cache in every provider's meaning.
     // Lane E2-BIG1: nor what connectors gave the model inside the answer: the next request shows a head of it, or nothing.
-    // Lane E2-SML5: nor a lost try before it: then the answer's own figure is the conversation's last request.
-    const bool own = answered && ex.step.ran.empty() && !ex.usageMissing, lost = ex.lost.output;
-    if (own && u.maxRequestIn) t_.end.lastPromptTokens = lost ? c_.lastRequest[t_.switches != 0].whole : u.maxRequestIn;
+    // Lane E2-SML5: nor a lost try or a refused answer beside it: the conversation's last request is the one that was answered.
+    const bool own = answered && ex.step.ran.empty() && !ex.usageMissing;
+    if (own && u.maxRequestIn) t_.end.lastPromptTokens = c_.lastRequest[t_.switches != 0].whole;
     t_.paidPrompt = std::max(t_.paidPrompt, u.maxRequestIn);
     if (ex.usageMissing) event("usage:missing");
     const uint64_t size = (uint64_t)t_.sizeTokens + rt.prompt + rt.cacheRead + rt.cacheWrite;
