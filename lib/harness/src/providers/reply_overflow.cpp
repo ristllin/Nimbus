@@ -7,7 +7,9 @@ namespace {
 struct Overflow {
   std::string text;
   size_t dropped = 0;
-  bool on = false;
+  uint32_t on : 1;
+  uint32_t counted : 31;   // noteCounted: not the reply's, here so that it takes no static memory of its own
+  Overflow() : on(0), counted(0) {}
 };
 Overflow& store() {
   static Overflow o;
@@ -57,11 +59,8 @@ std::string takeUnseenRun() {
   return out;
 }
 
-namespace {
-uint32_t s_counted = 0;
-}  // namespace
-void noteCounted(uint32_t inputTokens) { s_counted = inputTokens; }
-uint32_t countedAlready() { return s_counted; }
+void noteCounted(uint32_t inputTokens) { store().counted = inputTokens & 0x7FFFFFFFu; }
+uint32_t countedAlready() { return store().counted; }
 
 std::string takeReplyOverflow(size_t* dropped) {
   Overflow& o = store();

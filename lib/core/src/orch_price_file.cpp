@@ -265,7 +265,9 @@ size_t heldPart(char* buf, size_t cap, size_t n, const PriceFile& f) {
 }
 
 std::atomic<const PriceFile*> g_active{nullptr};
-std::atomic<bool> g_known{false};
+// What g_active holds once it is known that no file is stored (lane E2-SML4: a mark, never read as a file).
+const char kNoneStored = 0;
+const PriceFile* noneStored() { return reinterpret_cast<const PriceFile*>(&kNoneStored); }
 
 }  // namespace
 
@@ -331,9 +333,15 @@ PriceLoad priceLoadVerdict(bool opened, size_t size, size_t got, const char* acc
 }
 
 void setActivePriceFile(const PriceFile* f) { g_active.store(f, std::memory_order_release); }
-const PriceFile* activePriceFile() { return g_active.load(std::memory_order_acquire); }
-void setPricesKnown() { g_known.store(true, std::memory_order_release); }
-bool pricesKnown() { return activePriceFile() || g_known.load(std::memory_order_acquire); }
+const PriceFile* activePriceFile() {
+  const PriceFile* f = g_active.load(std::memory_order_acquire);
+  return f == noneStored() ? nullptr : f;
+}
+void setPricesKnown() {
+  const PriceFile* unknown = nullptr;   // a file in force stays
+  (void)g_active.compare_exchange_strong(unknown, noneStored(), std::memory_order_acq_rel);
+}
+bool pricesKnown() { return g_active.load(std::memory_order_acquire) != nullptr; }
 
 bool priceFileNewer(const PriceFile& f) { return std::strcmp(f.date, kBuiltinPricesAsOf) > 0; }
 

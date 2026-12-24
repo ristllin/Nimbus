@@ -488,6 +488,11 @@
       "why": "lane E2-FLIP (seen once the plain envs build engine 2): compactDeps' settings lambda (chat_binding.h) calls the device's e2Settings, a lambda over store::e2Settings (orchestrator_plain.cpp), never itself; the two std::function objects only share a signature"
     },
     {
+      "caller": "^std::function<nimbus::orch::tx::EngineSettings \\(\\)>::operator\\(\\)\\(\\) const$",
+      "callee": "^std::_Function_handler<nimbus::orch::tx::EngineSettings \\(\\), agent::plain::ChatBinding::compactDeps\\(\\)::\\{lambda\\(\\)#\\d+\\}>::_M_invoke",
+      "why": "lane E2-SML4: the same pair as the row above, cut the other way round when the walk reaches the call before the lambda; the lambda calls the device's e2Settings, never itself"
+    },
+    {
       "caller": "^nimbus::orch::RowTextOverlay::",
       "callee": "^nimbus::orch::RowTextOverlay::",
       "why": "RowTextOverlay wraps the append-log store, never another overlay: its inner_ calls do not reach itself"
