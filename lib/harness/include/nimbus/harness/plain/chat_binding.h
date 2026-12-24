@@ -1092,7 +1092,7 @@ class ChatBinding {
     in.stored = msg.stored;
     if (personTrigger(msg.trigger) && d_.jobs) d_.jobs->parkedFiles(cfg_.chatId, in.stored);
     try {
-      if (msg.reports && !takeReports(*msg.reports, in)) return Status::fail(nimbus::orch::tx::Err::NotFound, "plain::ChatBinding::turn.told");
+      if (msg.reports && !takeReports(*msg.reports, msg.standIn, in)) return Status::fail(nimbus::orch::tx::Err::NotFound, "plain::ChatBinding::turn.told");
     } catch (const std::bad_alloc&) {
       return Status::fail(nimbus::orch::tx::Err::Busy, "plain::ChatBinding::turn.memory");
     }
@@ -1105,7 +1105,7 @@ class ChatBinding {
   }
   // Lane E2-RPT2: each result is judged by itself, whatever it comes with. Its note is stored once: one whose turn was cut short
   // is named again by the device's line behind it, and that line is the count of its second try.
-  bool takeReports(std::vector<agent::JobEngine::FreshResult>& results, TurnInput& in) const {
+  bool takeReports(std::vector<agent::JobEngine::FreshResult>& results, bool standIn, TurnInput& in) {
     using Fate = agent::JobEngine::FreshResult::Fate;
     namespace dn = texts::device_notes;
     std::string again;
@@ -1127,7 +1127,7 @@ class ChatBinding {
       if (inView) in.untold = in.untold ? std::min(in.untold, inView) : inView;
       else in.reports.back() = " ", ++notes;   // its text below
     }
-    const uint32_t room = notes ? reportRoom() / notes : 0;
+    const uint32_t room = notes ? reportRoom(standIn) / notes : 0;
     for (size_t i = 0; i < results.size(); ++i)
       if (!in.reports[i].empty()) in.reports[i] = agentReportNote(results[i], room);
     if (!again.empty()) in.notes.push_back(dn::kReportAgain + again + dn::kReportAgainEnd);
@@ -1138,11 +1138,18 @@ class ChatBinding {
   // conversation holds before a summary, and no more than a quarter less the reports that it holds already. With two of 7 KB at every
   // third message a small head's conversation was summarized at up to 27 messages in a row; with a sixth for each turn, and a report at
   // every message, the turns that always stay filled the mark (review W8).
-  uint32_t reportRoom() const {
+  // `standIn`: the head is held and the turn starts on its first open fall-back: the smaller mark of the two counts, for its request
+  // may hold less (review W9).
+  uint32_t reportRoom(bool standIn) {
     namespace tx = nimbus::orch::tx;
     tx::EngineSettings set;
     tx::HeadBudget b;
     if (!ownersMarks(set, b).ok()) return 0;
+    uint32_t high = b.marks.high;
+    std::vector<FailoverTarget> to;
+    if (standIn && d_.fallbacks) failoverTargets(heldAsk(cfg_.model), to);
+    if (!to.empty() && tx::budgetFor(tx::HeadKey{to[0].provider, to[0].model, to[0].head.routed}, cfg_.profile, set, b).ok())
+      high = std::min(high, b.marks.high);
     uint32_t held = 0;
     tx::ArenaEntry e;
     tx::Item it;
@@ -1150,8 +1157,8 @@ class ChatBinding {
       if (arena_->header(i, e).ok() && e.kind == tx::ItemKind::DeviceNote && engine_->head() && e.q > engine_->head()->thru &&
           arena_->get(i, it).ok() && it.note == tx::NoteClass::Agent)
         held += it.x.size();
-    const uint32_t shared = b.marks.high / 4;
-    return std::min(b.marks.high / 6, shared > held ? shared - held : 0);
+    const uint32_t shared = high / 4;
+    return std::min(high / 6, shared > held ? shared - held : 0);
   }
 
   // What becomes of the result of job `tag`, by the conversation in RAM. `before`: a turn had it and did not tell it; `inView`:

@@ -289,6 +289,7 @@ struct Device {
         plain::ChatMessage m;   // the same turn function a person's message takes
         m.trigger = plain::Trigger::AgentResult;
         m.reports = &results;
+        m.standIn = held;
         if (bend) bend(results);
         inTurn = reportTurn = true;   // the device's reportTurnIn: s_inTurn, s_reportTurn and its artifacts
         artifacts = jobs->takenSaved();
@@ -1619,6 +1620,30 @@ static void test_a_large_head_reads_the_reports_again_after_a_stand_in() {
     r.says("back again " + std::to_string(i));
     TEST_ASSERT_TRUE(has(r.dev.model.last().body, "claude-haiku-5-5"));
     TEST_ASSERT_EQUAL_MESSAGE(8, r.asRead(), std::to_string(i).c_str());
+  }
+}
+// Lane E2-RPT2 (review W9): the large head is held, so the report turn starts on the small stand-in: its reports are cut for that one.
+// Red before: cut for the large head they fitted no request of the stand-in's. No request went out, the person read "too much to send
+// at once" about a message he never sent, and the results went out as they are. The large
+// head reads there later what the stand-in read, and a report of its own turn whole again.
+static void test_a_report_turn_on_a_stand_in_is_cut_for_it() {
+  for (const int each : {1, 2}) {
+    LongReports r("", each);
+    withStandIn(r);
+    for (int i = 0; i < 2; ++i) {
+      r.dev.model.push(sp::say("Noted."));
+      TEST_ASSERT_TRUE(r.dev.say(std::string(each == 2 ? 27000 : 34000, 'p')).ok());
+    }
+    r.dev.held = true;
+    r.wave();
+    const std::string body = r.dev.model.last().body;
+    TEST_ASSERT_TRUE_MESSAGE(has(body, "mistral-large-2512") && body.size() <= 85000, std::to_string(body.size()).c_str());
+    for (const size_t n : r.first) TEST_ASSERT_TRUE_MESSAGE(n >= 3400 && n <= (each == 2 ? 4096u : 8192u), std::to_string(n).c_str());
+    r.dev.held = false;
+    r.says("back again");
+    TEST_ASSERT_EQUAL(each, r.asRead());
+    r.wave();   // the large head's own turn reads them whole again
+    for (int i = each; i < 2 * each; ++i) TEST_ASSERT_EQUAL(16000, r.first[(size_t)i]);
   }
 }
 static void test_a_stand_in_reads_the_reports_as_they_were_cut() {
@@ -3700,6 +3725,7 @@ int main(int, char**) {
   RUN_TEST(test_reports_of_a_larger_head_never_stop_a_smaller_one);
   RUN_TEST(test_a_second_try_holds_its_report_or_sends_it);
   RUN_TEST(test_a_large_head_reads_the_reports_again_after_a_stand_in);
+  RUN_TEST(test_a_report_turn_on_a_stand_in_is_cut_for_it);
   RUN_TEST(test_a_stand_in_reads_the_reports_as_they_were_cut);
   RUN_TEST(test_reports_start_no_summary_at_every_turn);
   RUN_TEST(test_a_result_behind_the_first_of_a_told_note_is_told);

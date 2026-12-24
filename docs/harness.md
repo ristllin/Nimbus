@@ -1288,8 +1288,8 @@ after a restart.
   does not drop it. Where it does not fit, or where a summary takes it as the turn starts, no request goes out.
   A report is cut once, for the head its turn starts on (`JobEngine::FreshResult::shown`; the room is
   a sixth of that head's compaction mark for all reports of the turn, and at most a quarter of it less the reports that the
-  conversation holds already: `ChatBinding::reportRoom`): a stand-in, or a head chosen
-  later, reads the stored note as it is. Compaction counts a report whole.
+  conversation holds already: `ChatBinding::reportRoom`). Where the owner's head is held and the turn starts on a stand-in, the
+  smaller mark of the two counts. A stand-in that the turn moves to, or a head chosen later, reads the stored note as it is. Compaction counts a report whole.
 - **Thinking on the guard round** (its last request, tool choice none): the model's row in
   `tools/model_caps/models.toml` says what is sent, never a model name in code. `thinking = adaptive`
   sends `{"type":"disabled"}`, `between_tools` sends that type, both at effort high or below; `always_on`
