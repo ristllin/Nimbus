@@ -1,7 +1,10 @@
 #include "degraded_device.h"
 
+#include <cstring>
 #include <mutex>
 #include <new>
+
+#include "nimbus/orch/provider_slots.h"   // anySlotWhere
 
 #include "../sys/agent_log.h"
 #include "files_subsystem.h"
@@ -61,6 +64,20 @@ bool headHeldOff(const ParkEntry& e, ParkedFact& why) {
   return true;
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-FBK1: a provider with a key that nothing holds off answers meanwhile.
+bool anyAnswers(const ParkEntry* entries, size_t n) {
+  return anySlotWhere([&](const char* slug) {
+    ParkedFact why;
+    for (size_t i = 0; i < n; ++i)
+      if (std::strcmp(entries[i].provider, slug) == 0 &&
+          ((entries[i].paused & kPauseSpendCeiling) || headHeldOff(entries[i], why)))
+        return false;
+    return store::providerHasKey(String(slug)) && !store::providerOverBudget(String(slug));
+  });
+}
+#endif
+
 void collectProviders(State& s, DegradedFacts& f, uint32_t nowMs) {
   ParkEntry entries[ProviderPark::kMaxProviders];
   const size_t n = providerPark().snapshot(entries, ProviderPark::kMaxProviders, nowMs);
@@ -69,6 +86,9 @@ void collectProviders(State& s, DegradedFacts& f, uint32_t nowMs) {
     if (!store::providerHasKey(String(entries[i].provider))) continue;
     f.parks.push_back(factOf(entries[i]));
   }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (!f.parks.empty()) f.otherAnswers = anyAnswers(entries, n);
+#endif
   FallbackFact& fb = f.fallback;
   fb = s.tracker.fact(nowMs);
   if (!fb.active) return;

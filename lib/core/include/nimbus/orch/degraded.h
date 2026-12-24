@@ -120,6 +120,7 @@ struct DegradedFacts {
   uint32_t uptimeMs = 0;
   FallbackFact fallback;
   std::vector<ParkedFact> parks;
+  bool otherAnswers = true;    // lane E2-FBK1: another provider with a key answers meanwhile (engine 2 looks; else assumed)
   bool embedParked = false;    // embeddings are parked (EmbedPark)
   EmbedFail embedKind = EmbedFail(0);   // why (EmbedFail::None = not known), with embedDetail
   std::string embedDetail;     // classifyEmbedFail's secret-safe detail ("1024/768", a provider slug)
@@ -131,6 +132,7 @@ struct DegradedFacts {
   bool wifiUp = true;
 };
 
+inline constexpr char kNoOtherAnswers[] = " No other provider can answer right now. ";
 // The conditions that hold right now, no dwell (DegradedDebounce adds that).
 DegradedSet computeDegraded(const DegradedFacts& f);
 

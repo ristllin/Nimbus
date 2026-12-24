@@ -327,6 +327,10 @@ struct Device {
         if (!midFail && !ask.held) return;   // E2-PARK1 R4: the start past a held head ignores the setting
         plain::FallbackPlan plan;
         for (const auto& f : fallbacks) plan.priority.push_back(f.first);
+        plan.open = [this](const std::string& p) {   // the device's: none that the park holds
+          std::string why;
+          return !plain::headHeld(p, std::string(), false, ms, why);
+        };
         plan.model = [this](const std::string& p) {
           for (const auto& f : fallbacks)
             if (f.first == p) return f.second;
@@ -334,9 +338,18 @@ struct Device {
         };
         plain::fallbackSlots(slots(), plan, ask, out);
       };
+    d.services = [this](std::vector<plain::ServiceState>& out) { services(out); };
     more(c, d);   // lane E2-Z6: a test's own config and deps
     binding.reset(new plain::ChatBinding(c, d));
     return binding->boot();
+  }
+  // Lane E2-FBK1: the device's servicesFor over the main head and the fall-backs.
+  void services(std::vector<plain::ServiceState>& out) {
+    const std::string main = provider.empty() ? "anthropic" : provider;
+    out.push_back(plain::serviceStateOf(main, key, overBudget, ms));
+    for (const auto& f : fallbacks) out.push_back(plain::serviceStateOf(f.first, std::string(), false, ms));
+    for (size_t i = out.size(); !midFail && i-- > 0;)
+      if (out[i].why == plain::NoAnswer::NotAsked) out.erase(out.begin() + (long)i);
   }
   agent::HttpTransport& model_() { return model; }
   // The channel (every part sent, refused while channelDown) and, E2-NTC1, the lines the binding records as sent.
@@ -2817,6 +2830,7 @@ plain::MessageGate message(Device& dev, const std::string& text, const std::stri
   g.inbound = dev.inbound;
   g.overBudget = [&dev](const std::string&) { return dev.overBudget; };
   g.limitChat = ownerOnly;
+  g.services = [&dev](std::vector<plain::ServiceState>& out) { dev.services(out); };
   if (!dev.fallbacks.empty())   // E2-PARK1: the device's standInOpen, over the same fall-back order
     g.standIn = [&dev](nimbus::orch::ErrorClass cls) {
       plain::FailoverAsk ask;
@@ -2904,7 +2918,7 @@ static void test_a_refused_key_parks_the_head_and_the_next_message_sends_no_requ
   TEST_ASSERT_EQUAL(1, (int)dev.model.requests().size());   // no request left
   const plain::MessageGate third = message(dev, "third");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)third.verdict);
-  TEST_ASSERT_EQUAL_STRING("", third.line.c_str());          // engine 1: nothing more this episode
+  TEST_ASSERT_EQUAL_STRING(second.line.c_str(), third.line.c_str());   // E2-FBK1: no answer comes to this one either
   TEST_ASSERT_EQUAL(1, (int)dev.model.requests().size());
 
   dev.key = "sk-fake-another";                               // a changed key is a new start
@@ -2947,12 +2961,12 @@ static void test_a_dollar_limit_pause_is_told_once_and_never_as_a_token_budget()
       second.line.c_str());
   const plain::MessageGate third = message(dev, "Still there?");
   TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)third.verdict);
-  TEST_ASSERT_EQUAL_STRING("", third.line.c_str());
+  TEST_ASSERT_EQUAL_STRING(second.line.c_str(), third.line.c_str());   // E2-FBK1: at every message of his
   TEST_ASSERT_EQUAL(1, (int)dev.model.requests().size());
 }
 
 // E2-CFIX3 (review of E2-CFIX1): under a provider's dollar limit every chat whose message goes unanswered is told
-// the true reason once per pause. The freeze notice reaches only the owner's chat (and the web chat), so a
+// the true reason once per pause (E2-FBK1: the owner's at every message). The freeze notice reaches only the owner's chat (and the web chat), so a
 // member's turn cut by the limit gets the members' neutral line itself; each chat's "once" is its own, so a
 // second member and the owner are each told; a lifted pause tells again next time.
 static void test_every_chat_is_told_once_under_a_dollar_limit() {
@@ -2977,7 +2991,7 @@ static void test_every_chat_is_told_once_under_a_dollar_limit() {
       "page under Assistant > Usage.";
   TEST_ASSERT_EQUAL_STRING(owner.c_str(), message(member, "Reply with OK.", "1001").line.c_str());
   TEST_ASSERT_EQUAL_STRING(neutral.c_str(), message(member, "hi", "2003").line.c_str());   // its own once
-  TEST_ASSERT_EQUAL_STRING("", message(member, "OK?", "1001").line.c_str());
+  TEST_ASSERT_EQUAL_STRING(owner.c_str(), message(member, "OK?", "1001").line.c_str());
   TEST_ASSERT_EQUAL_STRING("", message(member, "hello?", "2003").line.c_str());
   // The limit is raised: the next message runs, and a later pause tells each chat again.
   nimbus::orch::providerPark().resume("anthropic", nimbus::orch::kPauseProviderLimit);
@@ -3206,7 +3220,8 @@ static void test_a_routines_refusal_parks_and_leaves_the_notice_to_the_owner() {
                            first.line.c_str());
   TEST_ASSERT_EQUAL_STRING(nimbus::orch::keyShortAnswer(plain::servicePhrase("anthropic")).c_str(),
                            message(dev, "again").line.c_str());
-  TEST_ASSERT_EQUAL_STRING("", message(dev, "and again").line.c_str());
+  TEST_ASSERT_EQUAL_STRING(nimbus::orch::keyShortAnswer(plain::servicePhrase("anthropic")).c_str(),
+                           message(dev, "and again").line.c_str());   // E2-FBK1
   TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
 }
 
@@ -3756,20 +3771,22 @@ static void test_a_cut_answer_moves_the_round_to_the_next_provider() {
   TEST_ASSERT_EQUAL_STRING("openai", u.slot[1].host);
 }
 
-// D4: two switches at most; the third head's failure is the plain failure line, no switch line.
-static void test_two_switches_then_the_plain_failure_line() {
+// D4, E2-FBK1: three switches at most, so four services are asked, each once; then the plain failure line, no switch line, and
+// one sentence for each of the others.
+static void test_three_switches_then_the_plain_failure_line() {
   Device dev;
-  dev.fallbacks = {{"openai", "gpt-5.6-luna"}, {"mistral", "mistral-large-4-0"}, {"zai", "glm-5.3"}};
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}, {"mistral", "mistral-large-4-0"}, {"zai", "glm-5.3"}, {"cumulo", "zai/glm-5.3"}};
   TEST_ASSERT_TRUE(dev.boot().ok());
   answerByHost(dev, {});   // every host answers 500
   (void)dev.say("Anyone there?");
   std::set<std::string> asked;
   for (const std::string& h : hostsAsked(dev)) asked.insert(h);
-  TEST_ASSERT_EQUAL(3, (int)asked.size());
-  TEST_ASSERT_FALSE(asked.count("api.z.ai"));
-  TEST_ASSERT_EQUAL(2, (int)dev.out.switches);
+  TEST_ASSERT_EQUAL(4, (int)asked.size());
+  TEST_ASSERT_EQUAL(3, (int)dev.out.switches);
   TEST_ASSERT_FALSE(dev.out.delivered);
-  TEST_ASSERT_EQUAL_STRING("There's a problem at the AI service (Mistral) right now. Try again in a minute. (ref A03-500)",
+  TEST_ASSERT_EQUAL_STRING("There's a problem at the AI service (Z.ai) right now. Try again in a minute. (ref A03-500)\n"
+                           "No other service answered. Anthropic has a problem right now. OpenAI has a problem right now. "
+                           "Mistral has a problem right now. Cumulo Nimbus wasn't asked.",
                            dev.out.statusText.c_str());
   TEST_ASSERT_FALSE(has(dev.sent.back(), "this answer came from"));
 }
@@ -4803,8 +4820,8 @@ static void test_the_recheck_is_its_own_request_while_a_stand_in_answers() {
 }
 
 // Item 4: with no fall-back open, a held message is never silent: the owner gets the episode's notice once,
-// then the short line with the minutes to the re-check at most once per chat per ten minutes; a member's chat
-// gets the neutral line with no money detail and never takes the owner's notice.
+// then the short line (E2-FBK1: at every message); a member's chat gets the neutral line with no money detail at
+// most once per ten minutes and never takes the owner's notice.
 static void test_a_held_message_gets_a_line_at_most_every_ten_minutes() {
   Device dev;
   dev.parkHead = true;
@@ -4821,7 +4838,7 @@ static void test_a_held_message_gets_a_line_at_most_every_ten_minutes() {
   // R12 in the short answer too: never "out of credit".
   TEST_ASSERT_TRUE_MESSAGE(has(shortLine, "is still refusing requests for this account") && !has(shortLine, "credit"),
                            shortLine.c_str());
-  TEST_ASSERT_EQUAL_STRING("", message(dev, "third").line.c_str());          // within ten minutes
+  TEST_ASSERT_EQUAL_STRING(shortLine.c_str(), message(dev, "third").line.c_str());
   TEST_ASSERT_EQUAL_STRING("", message(dev, "again", "2002").line.c_str());
   dev.ms += plain::kShortEveryMs;
   TEST_ASSERT_TRUE(has(message(dev, "fourth").line, "Not answered: "));
@@ -8811,7 +8828,7 @@ int main(int, char**) {
   RUN_TEST(test_the_custom_verify_reads_the_window_and_the_tool_probe);
   RUN_TEST(test_a_server_error_moves_the_round_to_the_next_provider);
   RUN_TEST(test_a_cut_answer_moves_the_round_to_the_next_provider);
-  RUN_TEST(test_two_switches_then_the_plain_failure_line);
+  RUN_TEST(test_three_switches_then_the_plain_failure_line);
   runE2m1Tests();
   RUN_TEST(test_e2c2_a_connector_answer_never_fails_over_to_another_provider_without_consent);
   RUN_TEST(test_e2c2r2_a_stored_connector_answer_shows_only_where_its_provider_may_get_it);

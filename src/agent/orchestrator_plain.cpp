@@ -792,6 +792,31 @@ std::vector<plain::SummarizerRung> summarizerLadder(const std::string& head, con
   return rungs;
 }
 
+// The owner's order of providers.
+std::vector<std::string> priorityList() {
+  std::vector<std::string> out;
+  const std::string pri(store::providerPriority().c_str());
+  for (size_t at = 0; at <= pri.size();) {
+    size_t end = pri.find(',', at);
+    if (end == std::string::npos) end = pri.size();
+    std::string p = pri.substr(at, end - at);
+    while (!p.empty() && p.front() == ' ') p.erase(0, 1);
+    while (!p.empty() && p.back() == ' ') p.pop_back();
+    if (!p.empty()) out.push_back(p);
+    at = end + 1;
+  }
+  return out;
+}
+// Lane E2-FBK1: his services with a key, in his order, and what closes each now (a message that nobody answered says it).
+// With the mid-turn setting off one that nothing closes is left out: he chose that it is not asked.
+void servicesFor(std::vector<plain::ServiceState>& out) {
+  for (const std::string& p : priorityList()) {
+    const String ps(p.c_str());
+    if (!store::providerHasKey(ps)) continue;
+    plain::ServiceState s = plain::serviceStateOf(p, keyOf(p), store::providerOverBudget(ps), (uint32_t)millis());
+    if (s.why != plain::NoAnswer::NotAsked || store::midTurnFailover()) out.push_back(std::move(s));
+  }
+}
 // Lane E2-P-FO: the heads a failed round may move to (engine 1's fallbackOrder, plain::fallbackSlots):
 // none with midTurnFailover off; else by the owner's rule set over the provider priority, each provider
 // keyed and not parked, paused or over its monthly limit, on its own head model.
@@ -801,16 +826,7 @@ void fallbacksFor(const plain::SlotSettings& set, const plain::FailoverAsk& ask,
   if (!ask.held && !store::midTurnFailover()) return;
   plain::FallbackPlan plan;
   plan.rulesJson = store::fallbackRulesJson().c_str();
-  const std::string pri(store::providerPriority().c_str());
-  for (size_t at = 0; at <= pri.size();) {
-    size_t end = pri.find(',', at);
-    if (end == std::string::npos) end = pri.size();
-    std::string p = pri.substr(at, end - at);
-    while (!p.empty() && p.front() == ' ') p.erase(0, 1);
-    while (!p.empty() && p.back() == ' ') p.pop_back();
-    if (!p.empty()) plan.priority.push_back(p);
-    at = end + 1;
-  }
+  plan.priority = priorityList();
   plan.open = [](const std::string& p) {
     const String ps(p.c_str());
     std::string held;
@@ -1388,6 +1404,7 @@ std::unique_ptr<plain::ChatBinding> newBinding(const String& chatId, nimbus::orc
            nimbus::orch::ModAction::Block;
   };
   d.fallbacks = [set](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) { fallbacksFor(set, ask, out); };   // E2-P-FO
+  d.services = servicesFor;   // E2-FBK1
   limitsInTurn(d);   // E2-REP1 (review F)
   parityDeps(d, provider);   // E2-Z8
   return std::unique_ptr<plain::ChatBinding>(new (std::nothrow) plain::ChatBinding(cfg, d));
@@ -1831,6 +1848,7 @@ plain::MessageGateDeps gateDeps() {
   g.overBudget = [](const std::string& p) { return store::providerOverBudget(String(p.c_str())); };
   g.limitChat = limitChatOf;   // E2-CFIX3
   g.standIn = standInOpen;     // E2-PARK1
+  g.services = servicesFor;    // E2-FBK1
   return g;
 }
 

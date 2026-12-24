@@ -142,6 +142,9 @@ E1_SOURCES = {
 # added under SCAN_DIRS with prose literals outside a log call must be in a catalog or here
 # (check_no_prompt_patch.py, with a git base).
 NON_MODEL_FILES: dict = {
+    "lib/harness/include/nimbus/harness/plain/no_answer.h": "E2-FBK1: the person's sentences behind the line of a turn "
+    "that nobody answered (why each service gave nothing, what the turn had done), kept in the conversation as what the "
+    "device sent, as the lines of deliver.h (ledger PC-0771); no instruction, no tool or system text",
     "lib/harness/include/nimbus/harness/plain/connector_watch.h": "E2-CON1: the device's two lines to the owner (a "
     "connector is left out for now, or works again); what the model is told of it is texts.h kConnOut",
     "lib/core/include/nimbus/orch/people.h": "E2-SML2 H: the web page's sentence when the list of chats cannot be read",

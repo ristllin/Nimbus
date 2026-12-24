@@ -250,6 +250,7 @@ struct ChatBindingDeps {
   // Lane E2-P-FO: the heads a failed round may move to, in the owner's fallback order (fallbackSlots);
   // the device leaves it null with midTurnFailover off. Null: no fail-over.
   std::function<void(const FailoverAsk& ask, std::vector<HeadSlot>& out)> fallbacks;
+  ServicesFn services;   // E2-FBK1: EngineDeps::services
   // Lane E2-REP1 (review F): EngineDeps::pendingSpend (here in the ledger's counts, as the turn's own booking)
   // and EngineDeps::paidHeld. Null: the limits are read between turns only.
   std::function<void(const std::string& provider, const std::string& model, const nimbus::orch::TokenUsage& u)> pendingSpend;
@@ -1918,6 +1919,7 @@ class ChatBinding {
     e.limitChat = d_.limitChat;
     if (d_.fallbacks)
       e.failover = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { failoverTargets(ask, out); };
+    e.services = d_.services;
     e.connectorShare = d_.connectorShare;   // E2-C2
     if (cfg_.provider == "cumulo" && !d_.routerDefault.empty())   // G30
       e.routerFallback = [this](const FailoverAsk& ask, std::vector<FailoverTarget>& out) { routerTargets(ask, out); };

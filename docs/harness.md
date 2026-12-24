@@ -681,6 +681,19 @@ the same request, and none of them drops anything without a line that names it.
   answered without seeing your photo. ...", or how many of them it had); a member reads it without the word backup. Not
   for a photo that came with its description, because the owner's own pick takes none: a backup that takes none either
   reads the same description.
+- **Nobody answers** (lane E2-FBK1, `plain/no_answer.h`): a turn asks the main service and at most three others
+  (`kMaxFailovers`, a start past a held head counted), each once, and starts none once it has waited three minutes
+  (`kServicesWaitMs`) for services that gave nothing. A backup that refuses the conversation for its size is passed over
+  too. When none answered, one message says all of it: the line of the service asked last with its one step, then one
+  sentence for each of the owner's other services with a key, in his order ("No other service answered. Anthropic is at
+  the monthly limit you set. Mistral gave no answer in time. Cumulo Nimbus can't take a conversation this long."), then
+  what the turn had done, from its stored calls ("Already done: budget/week47.csv changed, a message sent."). By the class and
+  status of each answer and the device's own state (`serviceStateOf`: limits, pauses, refusals), never by a message's
+  words, and no service's own text is in it. A member's chat gets the neutral line and what was done. With
+  "Switch providers mid-task if one fails" off, a service that nothing closes was not asked by his choice and is not
+  named. The owner's message to a held service with no backup open gets its line every time, with the same sentences; any other chat gets
+  its neutral line at most once per ten minutes (a refusal) or once a pause (a limit), as before. The status card of a
+  held provider says "No other provider can answer right now." where none can (`DegradedFacts::otherAnswers`).
 - **Photo refusals** (lane E2-PHO1, by status and behavior, never the message's words): a 400 or 422 on a request
   that carried photos sends the round once more with every photo it carried as its line, for this turn only and once
   a turn (the resend is a request like any, inside the turn's spend cap). Answered by the same head: the photos new

@@ -147,6 +147,9 @@ class ReceiptScan {
   };
   std::vector<Open> open_;
 };
+// Lane E2-FBK1: what a turn had done before it failed, for the person, from its landed effect calls and their results (the
+// engine's TurnState::writes): "\nAlready done: budget/week47.csv changed, a message sent."; "" when nothing was.
+std::string doneLine(const std::vector<nimbus::orch::tx::Item>& writes);
 // RecentSource over the chat's stored segments (TxFiles): reads whole segments backwards from the
 // one before `beforeQ`, at most `maxSegments` of them (each one bounded read per slice).
 RecentSource recentFromLog(nimbus::orch::tx::TxFiles& files, const std::string& chatKey, size_t maxSegments = 2);

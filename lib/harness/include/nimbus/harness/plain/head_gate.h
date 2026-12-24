@@ -63,6 +63,7 @@ struct MessageGateDeps {
   // Lane E2-PARK1: is a fall-back open for the held head, under the owner's rules for `cls` (the device: its
   // fallbacksFor, empty with mid-turn fail-over off)? Null: none, the gate holds as before.
   std::function<bool(nimbus::orch::ErrorClass cls)> standIn;
+  ServicesFn services;   // E2-FBK1: his services and what closes each, for the message no one answers. Null: the head alone
 };
 
 struct MessageGate {
@@ -244,6 +245,27 @@ inline std::string heldWords(const std::string& provider, const std::string& lab
   return label + (r.text.empty() ? " refuses requests from this key" + code : " refused requests from this key" + why);
 }
 
+// Lane E2-FBK1: what closes `provider` now, for the message that says why nobody answered: his limit, his pause, or the
+// refusal that holds it. NotAsked: nothing does.
+__attribute__((noinline)) inline ServiceState serviceStateOf(const std::string& provider, const std::string& key,
+                                                             bool overBudget, uint32_t nowMs) {
+  namespace orch = nimbus::orch;
+  ServiceState s;
+  s.provider = provider;
+  const orch::ParkVerdict v =
+      orch::providerPark().peek(provider.c_str(), orch::PaidSeam::Chat, orch::parkKeyFingerprint(key), nowMs);
+  if (overBudget || (!v.open && (v.paused & uint8_t(~orch::kPauseOwner)))) {
+    s.why = NoAnswer::Limit;
+  } else if (!v.open && v.paused) {
+    s.why = NoAnswer::Paused;
+  } else if (!v.open) {
+    s.why = NoAnswer::Refused;
+    s.words = orch::refusalWordsFor(v.kind, orch::providerPark().causeOf(provider.c_str()), v.httpStatus,
+                                    heldReasons().of(provider, v.httpStatus).modelOnly);
+  }
+  return s;
+}
+
 // The episode's full notice for a refusal park: what happened in the person's terms, the one next step and the
 // support reference (the owner's copy pass, E2-COPYA), by the one cause decision (orch::refusalWordsFor) the
 // exchange's line, the stand-in, the voice card and the screen card share. `key` is kept for engine 1's callers.
@@ -348,9 +370,9 @@ inline std::string parkedShortLine(const std::string& provider, nimbus::orch::Re
 // Engine 1's words for a turn the park closed with no request (engine.cpp deliverParkedRefusal over
 // deliverFailure, nothing ran, no helper running); "" = nothing this time. A turn no person wrote (a routine)
 // may carry the episode's notice by the park's latch, never a short line. Lane E2-PARK1: a person's message is
-// never left without a line: the owner gets the episode's notice once, then every chat the short line at most
-// once per kShortEveryMs (its own clock); a member's chat gets the neutral line with no money detail and never
-// takes the owner's notice.
+// never left without a line: the owner gets the episode's notice once, then the short line (E2-FBK1: at every
+// message, no answer comes to any); a member's chat gets the neutral line with no money detail at most once per
+// kShortEveryMs (its own clock) and never takes the owner's notice.
 inline std::string parkedLine(const std::string& provider, const nimbus::orch::ParkVerdict& v, bool personWrote,
                               const HeldChat& at, std::string* kept = nullptr) {
   namespace orch = nimbus::orch;
@@ -365,7 +387,7 @@ inline std::string parkedLine(const std::string& provider, const nimbus::orch::P
                ? parkedNotice(provider, label, key, kept)
                : std::string();
   if (at.owner && orch::providerPark().noticeDue(provider.c_str())) return parkedNotice(provider, label, key, kept);
-  if (!shortTold().due(provider, at.chat, at.nowMs)) return std::string();
+  if (!shortTold().due(provider, at.chat, at.nowMs) && !at.owner) return std::string();
   const bool modelOnly = own && heldReasons().of(provider, v.httpStatus).modelOnly;
   return accountWords(at.owner, parkedShortLine(provider, orch::refusalWordsFor(v.kind, cause, v.httpStatus, modelOnly)),
                       at.chat);
@@ -410,14 +432,14 @@ inline bool pausedByLimit(const std::string& provider) {
   return (nimbus::orch::providerPark().pausedBy(provider.c_str()) & nimbus::orch::kPauseProviderLimit) != 0;
 }
 
-// The line for a message the provider's own dollar limit leaves unanswered, once per chat per pause: the
-// owner's short pause line (E2-CFIX1), or for any other chat the neutral line the overall ceiling gives
-// members (accountWords). A token or call budget keeps engine 1's line, for the owner.
+// The line for a message the provider's own dollar limit leaves unanswered: the owner's short pause line
+// (E2-CFIX1; E2-FBK1: at every message), or for any other chat, once per pause, the neutral line the overall
+// ceiling gives members (accountWords). A token or call budget keeps engine 1's line, for the owner.
 inline std::string limitLine(const std::string& provider, const std::string& chat, const LimitChat& where,
                              bool personWrote) {
   namespace orch = nimbus::orch;
   if (!pausedByLimit(provider)) return accountWords(where.owner, overBudgetLine(provider), chat);
-  if (!personWrote || !limitTold().due(provider, chat)) return std::string();
+  if (!personWrote || (!limitTold().due(provider, chat) && !where.owner)) return std::string();
   return accountWords(where.owner, pausedLine(provider, orch::kPauseProviderLimit), chat);
 }
 
@@ -457,6 +479,17 @@ inline bool standInGate(const MessageGateDeps& d, uint32_t keyFp, uint32_t nowMs
   return true;
 }
 
+// Lane E2-FBK1: the head is held and nobody stands in: the owner's own message is told why of each of his other services
+// too, and then without the held one's own words.
+inline void sayOthersToo(const MessageGateDeps& d, MessageGate& g) {
+  std::vector<ServiceState> all;
+  if (d.services) d.services(all);
+  const std::string rest = noOtherAnswered(all, d.provider);
+  if (rest.empty() || g.line.empty()) return;
+  if (!g.kept.empty()) g.line.swap(g.kept), g.kept.clear();
+  g.line += rest;
+}
+
 // The gates in engine 1's order: the inbound screen, the provider's limit, then the park. `personWrote`:
 // a person sent this message (a routine never takes the short answer). Asks the park as a seam about to
 // send: a due re-check is handed out (probe), and a changed key ends a park at once. E2-PARK1: a held head
@@ -477,10 +510,12 @@ inline MessageGate gateMessage(const MessageGateDeps& d, const std::string& chat
   const uint32_t now = d.nowMs ? d.nowMs() : 0;
   const uint32_t fp = orch::parkKeyFingerprint(d.key ? d.key() : std::string());
   if (standInGate(d, fp, now, g)) return g;
+  const LimitChat where = limitChatOr(d.limitChat, chat);
   if (d.overBudget && d.overBudget(d.provider)) {
     g.verdict = GateVerdict::Held;
     g.why = "limit";
-    g.line = limitLine(d.provider, chat, limitChatOr(d.limitChat, chat), personWrote);
+    g.line = limitLine(d.provider, chat, where, personWrote);
+    if (personWrote && where.owner) sayOthersToo(d, g);
     return g;
   }
   const orch::ParkVerdict v = orch::providerPark().available(d.provider.c_str(), orch::PaidSeam::Chat, fp, now);
@@ -488,8 +523,8 @@ inline MessageGate gateMessage(const MessageGateDeps& d, const std::string& chat
   if (v.open) return g;
   g.verdict = GateVerdict::Held;
   g.why = v.paused ? "paused" : "parked";
-  g.line = parkedLine(d.provider, v, personWrote, HeldChat{chat, limitChatOr(d.limitChat, chat).owner, now},
-                      &g.kept);
+  g.line = parkedLine(d.provider, v, personWrote, HeldChat{chat, where.owner, now}, &g.kept);
+  if (personWrote && where.owner) sayOthersToo(d, g);
   return g;
 }
 

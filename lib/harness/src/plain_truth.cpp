@@ -1,6 +1,7 @@
 // The truth check bound into the plain engine (plain/truth.h; lane RB-G1). The check is lib/core's
 // (nimbus::orch::truth); this file reads its inputs from the transcript and maps it onto the seams.
 #include "nimbus/harness/plain/truth.h"
+#include "nimbus/harness/plain/no_answer.h"   // Done, doneWords (E2-FBK1)
 
 #include <ArduinoJson.h>
 
@@ -107,6 +108,29 @@ void ReceiptScan::add(const tx::Item& it, std::vector<Receipt>& out) {
   r.text = firstLine(it.x.empty() && it.ok ? it.st : it.x);   // a failure's stub is no reason to tell a person (E2-CCH2)
   r.outside = it.cls == tx::ResultClass::Outside && !it.x.empty();   // kept inline: the bulk file was not written
   out.push_back(std::move(r));
+}
+
+// ---- what a failed turn had done (lane E2-FBK1) ----------------------------------------------
+std::string doneLine(const std::vector<tx::Item>& writes) {
+  std::vector<Receipt> done;
+  ReceiptScan scan;
+  for (const tx::Item& it : writes) scan.add(it, done);
+  Done d;
+  for (const Receipt& r : done) {
+    if (!r.ok || r.list) continue;
+    switch (receiptKind(r.tool, true)) {
+      case Kind::File:
+        if (std::find(d.files.begin(), d.files.end(), r.target) == d.files.end()) d.files.push_back(r.target);
+        break;
+      case Kind::Send: ++d.sent; break;
+      case Kind::Memory: ++d.notes; break;
+      case Kind::Routine: ++d.routines; break;
+      case Kind::Setting: ++d.settings; break;
+      case Kind::Other: ++d.others; break;
+      case Kind::Read: break;
+    }
+  }
+  return doneWords(d);
 }
 
 // ---- receipts from the card -------------------------------------------------------------------

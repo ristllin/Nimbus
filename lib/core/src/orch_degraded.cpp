@@ -113,7 +113,7 @@ std::string parkReturn(const std::vector<ParkedFact>& held) {
   return one ? "It is checked again by itself." : "They are checked again by themselves.";
 }
 
-DegradedCondition providerParked(const std::vector<ParkedFact>& held) {
+DegradedCondition providerParked(const std::vector<ParkedFact>& held, bool otherAnswers) {
   DegradedCondition c;
   c.id = DegradedId::ProviderParked;
   std::vector<std::string> names;
@@ -131,7 +131,7 @@ DegradedCondition providerParked(const std::vector<ParkedFact>& held) {
     c.why += degradedProviderLabel(p.provider) + " " + r.phrase + ".";
     if (!r.fix.empty()) c.why += " " + r.fix + ".";
   }
-  c.why += " Other providers answer meanwhile. " + parkReturn(held);
+  c.why += (otherAnswers ? " Other providers answer meanwhile. " : kNoOtherAnswers) + parkReturn(held);
   return c;
 }
 
@@ -318,7 +318,7 @@ DegradedSet computeDegraded(const DegradedFacts& f) {
   const bool fallback = fb.active && (fb.headClosed || fb.ageMs < kFallbackQuietMs);
   if (fallback) out.push_back(headFallback(fb));
   const std::vector<ParkedFact> held = heldProviders(f, fallback);
-  if (!held.empty()) out.push_back(providerParked(held));
+  if (!held.empty()) out.push_back(providerParked(held, f.otherAnswers));
 
   // 3. Memory, 4. storage, 5. Telegram.
   if (f.embedParked || f.pendingEmbeds > 0) out.push_back(memory(f.embedParked, f.pendingEmbeds, f.embedKind, f.embedDetail));

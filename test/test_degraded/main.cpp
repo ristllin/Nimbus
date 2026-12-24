@@ -467,6 +467,18 @@ static void test_several_parked_providers_are_one_line_that_names_them() {
   TEST_ASSERT_EQUAL_STRING("4 providers unavailable", many[0].line.c_str());
 }
 
+// Lane E2-FBK1: "Other providers answer meanwhile" only where one can (24 Dec 2026: every one of his was closed).
+static void test_the_card_says_when_no_other_provider_can_answer() {
+  DegradedFacts f;
+  f.uptimeMs = 600000;
+  f.parks.push_back(parked("openai", ParkKind::Billing, 402));
+  TEST_ASSERT_TRUE(contains(computeDegraded(f)[0].why, " Other providers answer meanwhile. "));   // the earlier engine's card
+  f.otherAnswers = false;
+  const std::string why = computeDegraded(f)[0].why;
+  TEST_ASSERT_TRUE_MESSAGE(contains(why, ". No other provider can answer right now. It is checked again by itself."), why.c_str());
+  TEST_ASSERT_FALSE(contains(why, "meanwhile"));
+}
+
 static void test_a_parked_provider_the_fallback_already_names_is_one_line_not_two() {
   DegradedFacts f = factsRaising(DegradedId::HeadFallback);   // anthropic down, mistral answers
   f.parks.push_back(parked("anthropic", ParkKind::Billing, 400));
@@ -1139,6 +1151,7 @@ int main() {
   RUN_TEST(test_a_record_that_holds_nothing_shows_nothing);
   RUN_TEST(test_a_router_park_uses_what_the_router_said);
   RUN_TEST(test_several_parked_providers_are_one_line_that_names_them);
+  RUN_TEST(test_the_card_says_when_no_other_provider_can_answer);
   RUN_TEST(test_a_parked_provider_the_fallback_already_names_is_one_line_not_two);
   RUN_TEST(test_the_park_reason_carries_the_one_next_step);
   RUN_TEST(test_a_provider_the_owner_paused_is_not_said_to_return_by_itself);

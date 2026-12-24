@@ -11,6 +11,7 @@
 #include "nimbus/harness/plain/exchange.h"   // ExchangeErr: the class a fail-over is asked for (E2-P-FO)
 #include "nimbus/harness/plain/guards.h"
 #include "nimbus/harness/plain/hooks.h"
+#include "nimbus/harness/plain/no_answer.h"
 #include "nimbus/harness/plain/request.h"
 #include "nimbus/harness/plain/turn.h"
 #include "nimbus/harness/plain/wire.h"
@@ -141,10 +142,12 @@ using TurnSetupFn = std::function<Status(const TurnCtx& turn, TurnSetup& out)>;
 // Lane E2-P-FO (router design section 9, "Fail-over"): a round that failed on a class engine 1 switches
 // on (transport, server, rate limit, a refused key or credit, a cut, an unreadable answer, a refusal of
 // this request by this host; never a request unreadable everywhere, a context refusal or a moderation
-// block) runs again on another head, at most kMaxFailovers times a turn. The binding names the heads in
-// the owner's fallback order (only keyed ones, none parked, paused or over its budget; none at all with
+// block) runs again on another head, at most kMaxFailovers times a turn (E2-FBK1: the main one and three others, a start
+// past a held head counted; none once the turn has waited kServicesWaitMs for heads that gave nothing). The binding names
+// the heads in the owner's fallback order (only keyed ones, none parked, paused or over its budget; none at all with
 // midTurnFailover off); the engine takes the first whose body budget holds the request it replaces.
-inline constexpr uint8_t kMaxFailovers = 2;
+inline constexpr uint8_t kMaxFailovers = 3;
+inline constexpr uint8_t kMaxRouterMoves = 2;   // the router ladder's own (routerFallback), beside them
 // Lane E2-FBK1: does a message bring photos; and those of them that no description stands in for (Part::note: his own pick
 // takes none, so he loses nothing by a backup that takes none either).
 bool bringsPhotos(const std::vector<nimbus::orch::tx::Part>& parts);
@@ -248,6 +251,9 @@ struct EngineDeps {
   bool recallAtOpen = false;
   // Lane E2-P-FO: the heads a failed round may move to (FailoverFn). Null: no fail-over.
   FailoverFn failover;
+  // Lane E2-FBK1: his services with a key, in his order, and what closes each now: read when nobody answered, for the
+  // message that says so. Null: only those the turn met are named.
+  ServicesFn services;
   // Lane E2-C2: may a connector answer of `connectorProvider` go to a head of another provider (the owner's switch,
   // read now)? A turn holding such an answer never fails over to another provider without it. Null: never.
   std::function<bool(const std::string& connectorProvider)> connectorShare;

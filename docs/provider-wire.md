@@ -463,7 +463,8 @@ A06-401)"); the owner's next refused message gets one short answer ("Not answere
 the AI service (Anthropic) is still refusing requests for this account. Replies start
 again by themselves once it accepts them.", or "Not answered: the access key for the
 AI service (Anthropic) still needs replacing on the device's web page under Assistant > Models."); every later refused turn of the episode
-gets nothing. A routine or wakeup may carry the notice, never the short answer. Both
+gets nothing on engine 1, and on engine 2 the owner's own message gets the short answer every time, with one sentence for
+each of his other services that could not answer either (lane E2-FBK1). A routine or wakeup may carry the notice, never the short answer. Both
 latches live in the park record (the notice latch is shared with the embedding,
 caption and other seams, and a switch notice for either refusal takes it too) and
 survive a restart; an answered probe or a new key ends the episode. A quiet

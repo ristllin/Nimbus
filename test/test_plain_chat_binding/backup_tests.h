@@ -685,7 +685,191 @@ static void test_fbk1_a_described_photo_is_not_missed() {
   orch::providerPark().clear();
 }
 
+// ---- nobody answers: he is told the whole of it, in one message (step 2) ---------------------------------------------------
+const char kAppendCall[] = R"({"path":"budget/week47.csv","text":"2026-11-24,market,5.55\n"})";
+const char kNoQuota[] = R"({"error":{"message":"QUOTA-WORDS","type":"insufficient_quota","code":"insufficient_quota"}})";
+
+// The evening of 24 December: the main service at his monthly limit, one out of credit, one that does not answer, one with a
+// fault. One message, each service once, no service's words.
+static void test_fbk1_nobody_answers_and_he_reads_why_of_each() {
+  Device dev;
+  dev.parkHead = true;
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}, {"mistral", "mistral-large-latest"}, {"zai", kGlm}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  orch::providerPark().pause("anthropic", orch::kPauseProviderLimit);
+  answerByHost(dev, {{"api.openai.com", sp::httpError(429, kNoQuota)}, {"api.mistral.ai", sp::transportCut(170000)}});
+  TEST_ASSERT_EQUAL((int)plain::GateVerdict::StandIn, (int)message(dev, "what did I eat today?").verdict);
+  TEST_ASSERT_EQUAL(1, (int)dev.sent.size());
+  TEST_ASSERT_EQUAL_STRING(
+      "1001|There's a problem at the AI service (Z.ai) right now. Try again in a minute. (ref A03-500)\n"
+      "No other service answered. Anthropic is at the monthly limit you set. OpenAI is refusing this account, usually for its "
+      "credit or a limit set on it. Mistral gave no answer in time.",
+      lastLine(dev).c_str());
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(lastLine(dev).c_str(), dev.recorded.back().c_str(), "the conversation has it whole");
+  for (const auto& kv : dev.card.files) TEST_ASSERT_FALSE_MESSAGE(has(kv.second, "QUOTA-WORDS"), kv.first.c_str());
+  orch::providerPark().clear();
+}
+
+// What the turn had done is named from its stored calls. A member reads that too, and nothing of the services.
+static void test_fbk1_what_was_done_before_nobody_answered_is_named() {
+  for (const bool owner : {true, false}) {
+    Device dev;
+    appendRuns = 0;
+    addAppend(dev.reg);
+    dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+    TEST_ASSERT_TRUE(dev.boot("claude-haiku-5-5", owner ? "1001" : "2002").ok());
+    dev.model.push(sp::call("append_file", kAppendCall));
+    dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::httpError(500); });
+    (void)message(dev, "add the market", owner ? "1001" : "2002");
+    TEST_ASSERT_EQUAL(1, appendRuns);
+    const std::string line = lastLine(dev), done = "\nAlready done: budget/week47.csv changed.";
+    TEST_ASSERT_TRUE_MESSAGE(line.size() > done.size() && line.compare(line.size() - done.size(), done.size(), done) == 0, line.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(owner, has(line, "\nNo other service answered. Anthropic has a problem right now."), line.c_str());
+    TEST_ASSERT_EQUAL(1, (int)dev.sent.size());
+    orch::providerPark().clear();
+  }
+}
+
+// After three minutes of waiting for services that gave nothing no further one is started, and he reads that.
+static void test_fbk1_after_three_minutes_of_waiting_no_further_service_is_asked() {
+  Device dev;
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}, {"mistral", "mistral-large-latest"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  answerByHost(dev, {{"api.anthropic.com", sp::transportCut(181000)}, {"api.openai.com", sp::say("Too late.")}});
+  (void)message(dev, "hello");
+  const std::vector<std::string> asked = hostsAsked(dev);
+  TEST_ASSERT_EQUAL(1, (int)asked.size());
+  TEST_ASSERT_EQUAL_STRING(
+      "1001|No answer came from the AI service (Anthropic) in time. Send your message again. (ref A02)\n"
+      "No other service answered. OpenAI wasn't asked, because it had taken too long. Mistral wasn't asked, because it had taken "
+      "too long.",
+      lastLine(dev).c_str());
+  orch::providerPark().clear();
+}
+
+// A conversation over what the backup takes at once: it is passed over, and he reads that.
+static void test_fbk1_a_backup_too_small_for_the_conversation_is_named() {
+  Device dev;
+  dev.fallbacks = {{"cumulo", "zai/glm-5.3"}};
+  TEST_ASSERT_TRUE(dev.boot("claude-sonnet-5-5").ok());
+  tx::HeadBudget small;
+  TEST_ASSERT_TRUE(tx::budgetFor(tx::HeadKey{"cumulo", "zai/glm-5.3", true}, tx::kDefaultProfile, small).ok());
+  dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Noted. " + std::string(11000, 'n')); });
+  for (int i = 0; i < 12 && (i == 0 || dev.model.last().body.size() <= small.bodyCap); ++i) {
+    TEST_ASSERT_TRUE(dev.say(std::string(11000, 'w')).ok());
+    dev.ms += 60000;
+  }
+  TEST_ASSERT_TRUE_MESSAGE(dev.model.last().body.size() > small.bodyCap, "the conversation did not grow over the backup's size");
+  answerByHost(dev, {});
+  (void)message(dev, "and now?");
+  TEST_ASSERT_EQUAL_STRING("1001|There's a problem at the AI service (Anthropic) right now. Try again in a minute. (ref A03-500)\n"
+                           "No other service answered. Cumulo Nimbus can't take a conversation this long.",
+                           lastLine(dev).c_str());
+  orch::providerPark().clear();
+}
+
+// What a backup alone refuses, the size by its own count or the request, does not end the turn: the next one is asked.
+static void test_fbk1_a_backup_that_refuses_the_request_is_passed() {
+  struct {
+    int status;
+    const char* code;
+  } const cases[] = {{400, "context_length_exceeded"}, {422, "unprocessable"}, {400, "bad_request"}};
+  for (const auto& c : cases) {
+    Device dev;
+    dev.fallbacks = {{"openai", "gpt-5.6-luna"}, {"mistral", "mistral-large-latest"}};
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    const std::string body = std::string(R"({"error":{"message":"No.","type":"invalid_request_error","code":")") + c.code + "\"}}";
+    answerByHost(dev, {{"api.openai.com", sp::httpError(c.status, body)}, {"api.mistral.ai", sp::say("From Mistral.")}});
+    (void)message(dev, "hello");
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("From Mistral.", dev.out.text.c_str(), c.code);
+    orch::providerPark().clear();
+  }
+}
+
+// With the setting off his other services are not asked, by his choice: the line of the one that failed stands alone.
+static void test_fbk1_with_the_switch_off_the_failed_service_is_named_alone() {
+  Device dev;
+  dev.midFail = false;
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  answerByHost(dev, {});
+  (void)message(dev, "hello");
+  TEST_ASSERT_EQUAL_STRING("1001|There's a problem at the AI service (Anthropic) right now. Try again in a minute. (ref A03-500)",
+                           lastLine(dev).c_str());
+  orch::providerPark().clear();
+}
+
+// No service can be asked at all: his own message is told so each time, with why of each; a member's as before.
+static void test_fbk1_a_message_nobody_can_answer_is_told_each_time() {
+  Device dev;
+  dev.parkHead = true;
+  dev.fallbacks = {{"openai", "gpt-5.6-luna"}, {"mistral", "mistral-large-latest"}};
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  orch::providerPark().pause("anthropic", orch::kPauseProviderLimit);
+  orch::providerPark().pause("openai", orch::kPauseOwner);
+  orch::providerPark().park("mistral", orch::PaidSeam::Chat, 0, orch::ParkKind::Billing, 402, dev.ms);
+  dev.overBudget = true;
+  const std::string whole =
+      "Not answered: the monthly limit you set for the AI service (Anthropic) is reached. Raise it on the device's web page under "
+      "Assistant > Usage.\nNo other service answered. OpenAI is paused. Mistral is out of credit.";
+  for (int i = 0; i < 2; ++i) {
+    const plain::MessageGate g = message(dev, "hello");
+    TEST_ASSERT_EQUAL((int)plain::GateVerdict::Held, (int)g.verdict);
+    TEST_ASSERT_EQUAL_STRING(whole.c_str(), g.line.c_str());
+    TEST_ASSERT_EQUAL_STRING("", g.kept.c_str());
+  }
+  TEST_ASSERT_EQUAL_STRING(orch::frozenReplyTextOther().c_str(), message(dev, "hello", "2002").line.c_str());
+  TEST_ASSERT_EQUAL_STRING("", message(dev, "hello?", "2002").line.c_str());
+  TEST_ASSERT_EQUAL(0, (int)dev.model.requests().size());
+  orch::providerPark().clear();
+}
+
+// The words of the done line, from the calls and their results as the conversation stores them.
+static void test_fbk1_the_done_line_is_made_from_the_stored_calls() {
+  std::vector<tx::Item> w;
+  const auto add = [&w](const char* tool, const char* args, bool ok = true) {
+    tx::Item c, r;
+    c.kind = tx::ItemKind::Call;
+    c.eff = true;
+    r.kind = tx::ItemKind::Result;
+    r.ok = ok;
+    c.turn = r.turn = 7;
+    c.n = r.n = tool;
+    c.args = args;
+    c.id = r.id = "c" + std::to_string(w.size());
+    r.x = "the tool's own words";
+    w.push_back(c), w.push_back(r);
+  };
+  TEST_ASSERT_EQUAL_STRING("", plain::doneLine(w).c_str());
+  add("schedule", R"({"op":"list"})");
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("", plain::doneLine(w).c_str(), "a list changes nothing");
+  add("append_file", R"({"path":"food/log.csv","text":"x"})");
+  add("append_file", R"({"path":"food/log.csv","text":"y"})");
+  add("send", R"({"kind":"text","chat":"2002","text":"private words"})");
+  TEST_ASSERT_EQUAL_STRING("\nAlready done: food/log.csv changed, a message sent.", plain::doneLine(w).c_str());
+  for (const char* p : {"a.txt", "b.txt", "c.txt", "d.txt"})
+    add("write_file", (std::string(R"({"path":")") + p + R"(","text":"z"})").c_str());
+  add("send", R"({"kind":"text","chat":"2002","text":"more"})");
+  add("note", R"({"text":"n"})");
+  add("schedule", R"({"op":"create","text":"r"})");
+  add("device_control", R"({"action":{"type":"cfg","volume":3}})");
+  add("agent_start", R"({"task":"t"})");
+  add("send", R"({"kind":"text","chat":"2002","text":"lost"})", false);
+  TEST_ASSERT_EQUAL_STRING(
+      "\nAlready done: food/log.csv changed, a.txt changed, b.txt changed, 2 more files changed, 2 messages sent, a note changed, a "
+      "reminder or routine changed, a setting changed, something else started or changed.",
+      plain::doneLine(w).c_str());
+}
+
 static void run() {
+  RUN_TEST(test_fbk1_nobody_answers_and_he_reads_why_of_each);
+  RUN_TEST(test_fbk1_what_was_done_before_nobody_answered_is_named);
+  RUN_TEST(test_fbk1_after_three_minutes_of_waiting_no_further_service_is_asked);
+  RUN_TEST(test_fbk1_a_backup_too_small_for_the_conversation_is_named);
+  RUN_TEST(test_fbk1_a_backup_that_refuses_the_request_is_passed);
+  RUN_TEST(test_fbk1_with_the_switch_off_the_failed_service_is_named_alone);
+  RUN_TEST(test_fbk1_a_message_nobody_can_answer_is_told_each_time);
+  RUN_TEST(test_fbk1_the_done_line_is_made_from_the_stored_calls);
   RUN_TEST(test_fbk1_photos_go_to_a_backup_that_sees_them_first);
   RUN_TEST(test_fbk1_a_round_with_photos_moves_to_a_backup_that_sees_first);
   RUN_TEST(test_fbk1_a_backup_that_saw_no_photo_is_said_by_the_device);

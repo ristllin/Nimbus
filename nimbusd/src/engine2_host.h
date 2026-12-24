@@ -909,6 +909,7 @@ class Engine2Host {
     g.key = [this] { return keyOf(head_.slot.provider); };
     g.nowMs = [] { return uint32_t(vclock::steadyMs()); };
     if (o_.priority) g.standIn = [this](nimbus::orch::ErrorClass cls) { return standInOpen(cls); };   // G01
+    g.services = [this](std::vector<plain::ServiceState>& out) { servicesFor(out); };   // E2-FBK1
     return g;   // no inbound screen (the instance has no classifier) and no per-provider limit
   }
 
@@ -934,6 +935,14 @@ class Engine2Host {
     };
     plan.model = [this](const std::string& p) { return o_.modelFor ? o_.modelFor(p) : std::string(); };
     plain::fallbackSlots(slotSettings(), plan, ask, out);
+  }
+  // Lane E2-FBK1: the instance's services with a key, in its order, and what closes each now (the device's servicesFor).
+  void servicesFor(std::vector<plain::ServiceState>& out) const {
+    if (!o_.priority) return;
+    for (const std::string& p : o_.priority()) {
+      const std::string k = keyOf(p);
+      if (!k.empty()) out.push_back(plain::serviceStateOf(p, k, false, uint32_t(vclock::steadyMs())));
+    }
   }
   // A fall-back for a held head (`cls`, engine 1's class for the cause) is open, priced and sized.
   bool standInOpen(nimbus::orch::ErrorClass cls) const {
@@ -1540,6 +1549,7 @@ class Engine2Host {
   void laneZ2Deps(plain::ChatBindingDeps& d) {
     if (o_.priority)
       d.fallbacks = [this](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) { fallbacksFor(ask, out); };
+    d.services = [this](std::vector<plain::ServiceState>& out) { servicesFor(out); };   // E2-FBK1
     d.photoInline = [this](const std::string& ref, plain::PhotoBytes& out) { return photoInlineFor(ref, out); };
     d.railPending = notes_.railPending([this](const plain::TurnCtx& t, const plain::ToolCall& c) { return railSkill(t, c); });
   }

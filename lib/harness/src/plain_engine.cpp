@@ -22,6 +22,7 @@
 #include "nimbus/harness/plain/prefix.h"   // the frozen system part (lane E2-CACHE)
 #include "nimbus/harness/plain/rails.h"   // the item taint rule (RB-RL)
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/harness/plain/truth.h"   // doneLine (E2-FBK1)
 #include "nimbus/harness/platform.h"
 #include "nimbus/net/tg_settle.h"     // withoutCrossedNote: the turn-open recall looks for what was sent
 #include "nimbus/orch/mcp_client.h"   // serverOf (E2-REP2)
@@ -330,6 +331,12 @@ struct Turn {
   size_t routerLineAt = 0, routerStoredAt = 0;   // E2-Z13: where the ladder's notice starts in the switch lines
   bool routerMovesPick = false;
   std::vector<std::string> tried;
+  // Lane E2-FBK1: moves to another service (not the router ladder's), how long the turn waited for heads that gave nothing,
+  // what each of them ended with, and that no other was left to ask (or none was asked for the time: late).
+  uint8_t moves = 0;
+  uint32_t waitedMs = 0;
+  std::vector<ServiceState> misses;
+  bool noneLeft = false, late = false;
   std::string slot;
   std::string switchLines;
   std::string switchStored;   // switchLines without a provider's reason (E2-CFIX1): what may be kept
@@ -1561,7 +1568,9 @@ class TurnRun {
       req.fileIds = &t_.plan.fileIds;
     }
     t_.ex = ExchangeResult{};
+    const uint32_t askedAt = d_.platform->nowMs();
     const Status st = runExchange(ExchangeDeps{d_.transport, d_.platform}, req, t_.ex);
+    if (t_.ex.err != ExchangeErr::None) t_.waitedMs += d_.platform->nowMs() - askedAt;
     noteGoneHead();
     askAccount(t_.ex);   // E2-PARK1: a refusal no status, type or code explains asks the account first
     account(t_.ex);
@@ -1726,8 +1735,10 @@ class TurnRun {
   // (its own reasoning tag and call ids: the planner), and the person gets one line per switch.
   bool failOver() {
     const ExchangeResult& ex = t_.ex;
-    if (!d_.failover || ex.err == ExchangeErr::None || t_.switches >= kMaxFailovers) return false;
-    if (!ex.failOver && !switchesHost(ex.err, ex.httpStatus, ex.providerBody)) return false;
+    if (!d_.failover || ex.err == ExchangeErr::None) return false;
+    // E2-FBK1: what a backup alone refuses (the size, the request) the next one may take.
+    const bool backupRefused = t_.moves && ex.err == ExchangeErr::ContextRefused;
+    if (!ex.failOver && !backupRefused && !switchesHost(ex.err, ex.httpStatus, ex.providerBody)) return false;
     if (ex.err == ExchangeErr::Cut && (afterCut() || !ex.step.ran.empty())) return false;   // E2-MCT1: goesOn, cut
     FailoverAsk ask;
     ask.provider = slotNow();
@@ -1736,23 +1747,57 @@ class TurnRun {
     ask.httpStatus = ex.httpStatus;
     ask.photos = t_.brought;
     std::vector<FailoverTarget> order;
-    d_.failover(ask, order);
+    miss(ask.provider, noAnswerOf(ex.err), ex.words);
+    t_.late = t_.waitedMs >= kServicesWaitMs;
+    if (!t_.late && t_.moves < kMaxFailovers) d_.failover(ask, order);
     if (t_.tried.empty()) t_.tried.push_back(ask.provider + "/" + ask.model);
     for (FailoverTarget& tg : order) {
       const std::string id = tg.provider + "/" + tg.model;
       if (std::find(t_.tried.begin(), t_.tried.end(), id) != t_.tried.end()) continue;
-      if (!connectorResultsMayGo(tg.provider)) continue;   // lane E2-C2 (objection 2): never without consent
+      if (!connectorResultsMayGo(tg.provider)) {   // lane E2-C2 (objection 2): never without consent
+        miss(tg.provider, NoAnswer::NotShared);
+        continue;
+      }
       tx::HeadBudget b;
       if (!tx::budgetFor(tx::HeadKey{tg.provider, tg.model, tg.head.routed}, t_.ctx.profile, b).ok()) continue;
       uint32_t cap = 0;
-      if (!holdsBody(b, id, cap)) continue;   // never to a smaller body
+      if (!holdsBody(b, id, cap)) {   // never to a smaller body
+        miss(tg.provider, NoAnswer::TooLarge);
+        continue;
+      }
       dropRouterMove();   // E2-Z13 item 3: the ladder's selector failed too: it neither answered nor moves the pick
+      ++t_.moves;
       moveTo(tg, cap, ask);
       return true;
     }
+    t_.noneLeft = true;
     hlog::logf("plain(%s): %s failed (%s): no head to fail over to", d_.chatKey.c_str(), ask.provider.c_str(),
                exchangeErrSlug(ex.err));
     return false;
+  }
+  // Lane E2-FBK1: what this turn met at `provider` (the last word on it counts).
+  __attribute__((noinline)) void miss(const std::string& provider, NoAnswer why,
+                                      orch::RefusalWords words = orch::RefusalWords::Key) {
+    ServiceState s;
+    s.provider = provider;
+    s.why = why;
+    s.words = words;
+    putService(t_.misses, s);
+  }
+  // Nobody answered and no reply is in hand: behind the line of the service asked last, why each of his others gave nothing
+  // (the owner's chat alone; that one too where its line does not name it), then what the turn had done (its stored writes).
+  // "" when there is neither.
+  __attribute__((noinline)) std::string wholeFailure() const {
+    if (replyOf()) return std::string();
+    std::vector<ServiceState> all;
+    if (t_.noneLeft && !t_.memberLines) {
+      if (d_.services) d_.services(all);
+      for (ServiceState& s : all)
+        if (t_.late && s.why == NoAnswer::NotAsked) s.why = NoAnswer::Late;
+      for (const ServiceState& m : t_.misses) putService(all, m);
+    }
+    const bool named = t_.ex.err != ExchangeErr::None && t_.ex.err != ExchangeErr::ContextRefused && t_.ex.err != ExchangeErr::Malformed;
+    return noOtherAnswered(all, named ? slotNow() : std::string()) + doneLine(t_.writes);
   }
   // Lane E2-C2: the providers whose connector answers this turn holds (each once).
   // Not those of a connector the provider ran itself: another provider's head reads their stubs (tx::ShowFacts::reaches).
@@ -1781,6 +1826,8 @@ class TurnRun {
             !tx::budgetFor(tx::HeadKey{tg.provider, tg.model, tg.head.routed}, t_.ctx.profile, b).ok())
           continue;
         t_.tried.push_back(ask.provider + "/" + ask.model);
+        miss(ask.provider, NoAnswer::NotShared);
+        ++t_.moves;
         takeHead(tg, t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap);
         return;
       }
@@ -1808,7 +1855,8 @@ class TurnRun {
   // then the default once more), before any other provider. Nothing stored changes, as in failOver.
   bool routerFallback() {
     const ExchangeResult& ex = t_.ex;
-    if (!d_.routerFallback || ex.err == ExchangeErr::None || ex.routerReason.empty() || t_.switches >= kMaxFailovers)
+    if (!d_.routerFallback || ex.err == ExchangeErr::None || ex.routerReason.empty() ||
+        t_.switches - t_.moves >= kMaxRouterMoves)
       return false;
     FailoverAsk ask;
     ask.provider = slotNow();
@@ -1903,7 +1951,10 @@ class TurnRun {
     for (FailoverTarget& tg : order) {
       tx::HeadBudget b;
       if (!tx::budgetFor(tx::HeadKey{tg.provider, tg.model, tg.head.routed}, t_.ctx.profile, b).ok()) continue;
-      if (!connectorResultsMayGo(tg.provider)) continue;   // lane E2-C2 round 3: the same check as a fail-over
+      if (!connectorResultsMayGo(tg.provider)) {   // lane E2-C2 round 3: the same check as a fail-over
+        miss(tg.provider, NoAnswer::NotShared);
+        continue;
+      }
       closeShare(ask.provider, ask.model);   // nothing billed: its share is empty
       t_.switchLines = in.startLine;
       t_.switchStored = in.startStored;
@@ -1912,9 +1963,11 @@ class TurnRun {
       event("startpast:" + ask.provider + ">" + tg.provider);
       hlog::logf("plain(%s): %s is held: the turn starts on %s/%s", d_.chatKey.c_str(), ask.provider.c_str(),
                  tg.provider.c_str(), tg.model.c_str());
+      ++t_.moves;
       takeHead(tg, t_.setup.bodyCapLimit ? std::min(b.bodyCap, t_.setup.bodyCapLimit) : b.bodyCap);
       return Status::success();
     }
+    t_.noneLeft = true;
     hlog::logf("plain(%s): %s is held and no fall-back is open: no request", d_.chatKey.c_str(), ask.provider.c_str());
     return Status::fail(Err::NotFound, "plain::PlainEngine::startPast");
   }
@@ -2233,9 +2286,10 @@ class TurnRun {
     } else if (t_.ex.errorLine.empty()) {
       failLine(err);
     } else {
-      std::string kept;
-      const std::string line = personLine(err, kept);
-      setStatus(StatusLine::ProviderError, line, &t_.ex.errorLineStored, kept);
+      std::string kept, line = personLine(err, kept);
+      const std::string rest = wholeFailure();
+      if (!rest.empty() && !kept.empty()) line.swap(kept), kept.clear();   // no service's own words in the whole account
+      setStatus(StatusLine::ProviderError, line + rest, &t_.ex.errorLineStored, kept);
     }
     if (err != t_.ex.err) t_.ex.err = err;
     return st;
@@ -2277,7 +2331,8 @@ class TurnRun {
     const std::string slug = providerSlugOf(t_.ctx, t_.setup.head);
     const std::string stored = exchangeLineStored(err, slug, 0);
     setStatus(StatusLine::ProviderError,
-              exchangeLine(err, slug, 0, orch::RefusalWords::Key, std::string(), LineFor{effectsLanded(), t_.memberLines}),
+              exchangeLine(err, slug, 0, orch::RefusalWords::Key, std::string(), LineFor{effectsLanded(), t_.memberLines}) +
+                  wholeFailure(),
               &stored);
   }
   // The exchange's own line, or the same class's landed or member form; an unknown model keeps its line for the owner
