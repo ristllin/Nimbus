@@ -1195,7 +1195,7 @@ class ChatBinding {
       else if (it.kind == K::TurnEnd && it.end.cause != kCauseClosed) (it.end.cause == kCausePaused ? limited : silent) = turn;
     }
   };
-  // The first line of an agent note names its job ("[agent report] <name> id=<tag>[ failed][ saved whole as <file>]...",
+  // The first line of an agent note names its job ("[agent report] <name> id=<tag>[ failed][ saved whole as <file>][ file <file>]...",
   // agentReportNote): the device wrote it, and the first " id=" is its own, for a name holds no '=' and no line's end (review R9). A
   // helper's words stand behind it, inside the fence, and the names it gave its files behind the tag.
   static bool noteOf(const nimbus::orch::tx::Item& it, const std::string& tag) {
@@ -1206,7 +1206,8 @@ class ChatBinding {
     if (at == std::string::npos || it.x.compare(at, want.size(), want) != 0) return false;
     at += want.size();
     return it.x[at] == '\n' || it.x.compare(at, sizeof dn::kAgentFailed - 1, dn::kAgentFailed) == 0 ||
-           it.x.compare(at, sizeof dn::kAgentSaved - 1, dn::kAgentSaved) == 0;
+           it.x.compare(at, sizeof dn::kAgentSaved - 1, dn::kAgentSaved) == 0 ||
+           it.x.compare(at, sizeof dn::kAgentFile - 1, dn::kAgentFile) == 0;
   }
   static bool namedAgain(const nimbus::orch::tx::Item& it, const std::string& tag) {
     if (it.kind != nimbus::orch::tx::ItemKind::DeviceNote || it.x.rfind(texts::device_notes::kReportAgain, 0) != 0) return false;

@@ -497,7 +497,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
 
 1. Terminal poll → the result is parked as a **fresh result** (UTF-8-capped at
    3500 chars). On engine 2 a result that goes out as it is shows that much. Its report turn reads
-   up to 17 KB of it when the device saved it as a file: the results of one turn share a sixth of what the
+   up to 17 KB of it when the device saved it as a file (its note says "saved whole as" with that file; a file the
+   helper made is named as "file" only, and does not count): the results of one turn share a sixth of what the
    head's conversation holds before a summary (its compaction mark, with your settings), in equal parts, none less
    than 3500 bytes. The reports that the conversation still holds take part in a quarter of that mark: after several long
    ones the next ones get less, down to the 3500 bytes, until a summary takes the old ones. A large direct head reads two results of 16 KB whole; a head whose requests hold 85,000 bytes

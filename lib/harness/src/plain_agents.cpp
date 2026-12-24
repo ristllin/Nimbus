@@ -223,7 +223,7 @@ std::string agentReportNote(const JobEngine::FreshResult& f, size_t room) {
     if ((unsigned char)c < 0x20 || c == 0x7f || c == '=') c = ' ';
   std::string head = dn::kAgentReport + name + dn::kAgentId + f.tag;
   if (f.failed) head += dn::kAgentFailed;
-  for (const std::string& p : f.saved) head += std::string(dn::kAgentSaved) + p;
+  for (size_t i = 0; i < f.saved.size(); ++i) head.append(i || !f.whole ? dn::kAgentFile : dn::kAgentSaved).append(f.saved[i]);
   return head + "\n" + fenceOutsideContent(f.shown(room) + f.hint + f.provenance);
 }
 
@@ -232,8 +232,9 @@ size_t noteShown(const orch::tx::Item& note, uint64_t closedThrough) {
   if (note.note != orch::tx::NoteClass::Agent || note.q > closedThrough) return whole;
   // A close of the fence with a line behind it: a note an older version joined from several reports, each with its own first line.
   if (note.x.find(kOutsideContentCloseLine) != std::string::npos) return whole;
-  const size_t head = note.x.find('\n');
-  return head != std::string::npos && note.x.find(dn::kAgentSaved, note.x.find(dn::kAgentId)) < head ? head : whole;   // behind the id
+  // The words stand right behind the job's tag: neither its name nor a file's can pose as them (review W11).
+  const size_t head = note.x.find('\n'), at = note.x.find(' ', note.x.find(dn::kAgentId) + sizeof dn::kAgentId - 1);
+  return head != std::string::npos && at < head && note.x.compare(at, sizeof dn::kAgentSaved - 1, dn::kAgentSaved) == 0 ? head : whole;
 }
 
 namespace {

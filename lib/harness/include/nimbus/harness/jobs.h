@@ -439,7 +439,8 @@ class JobEngine {
     uint32_t run = 0;      // the run its job counted against (RB-Q2a; 0 after a restart)
     bool routine = false;  // lane E2-Z41: a routine's own turn started it (RAM; false after a restart)
     std::vector<std::string> saved;   // the files the device saved for it ("p/n")
-    // Lane E2-RPT2: `text` holds up to 17 KB of a reply that a file has. The device's own bytes before it, the place of its report
+    bool whole = false;   // lane E2-RPT2 (review W11): the first of them is the reply itself, not only a file the helper made
+    // Lane E2-RPT2: `text` holds up to 17 KB of a reply that a file has (`whole`). The device's own bytes before it, the place of its report
     // behind them, and, where all of it is here, the place of the line that says it was cut (the byte before it, plus 1; 0: none).
     // shown(): what fits `room` bytes, never less than the 3,500 of the raw form (0: that one).
     uint32_t front = 0, at = 0, cutLine = 0;

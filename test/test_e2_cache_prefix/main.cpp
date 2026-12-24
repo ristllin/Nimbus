@@ -263,6 +263,7 @@ struct Device {
     f.model = "look";
     f.text = "What " + name + " found.";
     f.saved = saved;
+    f.whole = !saved.empty();
     f.chatId = "1001";
     f.byOwner = false;   // this engine knows no owner: a result is its chat's alone
     for (const std::string& p : saved) touch(p);

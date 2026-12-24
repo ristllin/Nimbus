@@ -533,9 +533,8 @@ static std::string cutAround(const std::string& text, size_t front, uint32_t& at
 void JobEngine::showReport(const std::string& text, size_t front, uint32_t at, const std::string& overflow) {
   if (!d_.reportTurns || text.size() <= kShownRaw || (int)fresh_.size() > orch::kAgentMaxJobs) return;
   FreshResult& fr = fresh_.back();
-  const bool saved = !fr.saved.empty();
   fr.front = (uint32_t)front, fr.at = at;
-  fr.text = cutAround(text, front, fr.at, overflow, saved, saved ? kShownMost : kShownRaw);
+  fr.text = cutAround(text, front, fr.at, overflow, fr.whole, fr.whole ? kShownMost : kShownRaw);
   // All of a reply that its envelope did not hold: read whole, it has no line that says it is cut (the first attempt's T9).
   if (!overflow.empty() && fr.text.compare(front, overflow.size(), overflow) == 0)
     fr.cutLine = (uint32_t)(fr.text.find(orch::kEnvelopeCutMarker, front + overflow.size(), std::strlen(orch::kEnvelopeCutMarker) - 1) + 1);
@@ -544,7 +543,7 @@ void JobEngine::showReport(const std::string& text, size_t front, uint32_t at, c
 std::string JobEngine::FreshResult::shown(size_t room) const {
   uint32_t from = at;
   room = std::max(room, kShownRaw);
-  if (text.size() > room + 3) return cutAround(text, front, from, std::string(), !saved.empty(), room);   // 3: a cut one's ellipsis
+  if (text.size() > room + 3) return cutAround(text, front, from, std::string(), whole, room);   // 3: a cut one's ellipsis
   std::string all = text;
   if (cutLine) all.erase(cutLine - 1, all.find('\n', cutLine) - (cutLine - 1));
   return all;
@@ -2217,6 +2216,7 @@ int JobEngine::pump() {
                      nimbus::orch::nsForChat(rec.chatId, /*admin=*/false),
                      /*failed=*/false, unverified);
       fresh_.back().saved = std::move(saved);
+      fresh_.back().whole = !artifact.empty();
       // Lane E2-UNA2 (review U16): no word and no file of the helper's, so all of it is the device's own words.
       if (!env_ref().reply[0] && !env_ref().artifactCount && overflow.empty()) fresh_.back().outside = false;
       showReport(reply, front, env_ref().reportAt, overflow);
@@ -2677,6 +2677,7 @@ void JobEngine::restoreUnreported() {
     } else {
       addFreshResult(w.tag, label.c_str(), text, nimbus::orch::nsForChat(w.chatId, /*admin=*/false));
       fresh_.back().saved.push_back(w.artifact);
+      fresh_.back().whole = true;
       showReport(text, 0, 0, "");
       freshChatId_ = w.chatId;
     }

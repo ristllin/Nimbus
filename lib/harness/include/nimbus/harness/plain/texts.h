@@ -478,11 +478,13 @@ namespace stubs {
 inline constexpr char kResultUnread[] = "[the stored result could not be read]";
 // A sub-agent's report as its report turn's agent item (lane E2-P-SUB, plain_agents.cpp agentReportNote;
 // PC-0230): the line that names the job and the file its whole report is stored in, then the report in the
-// outside-content fence: "[agent report] trip-prices id=job0003 saved whole as agents/job0003-trip-prices.md".
+// outside-content fence: "[agent report] trip-prices id=job0003 saved whole as agents/job0003-trip-prices.md". A file the helper made
+// is named behind it, " file agents/chart.pdf" (PC-0753): the report is not in that one, and where nothing has it, no word says so.
 inline constexpr char kAgentReport[] = "[agent report] ";
 inline constexpr char kAgentId[] = " id=";
 inline constexpr char kAgentFailed[] = " failed";
 inline constexpr char kAgentSaved[] = " saved whole as ";
+inline constexpr char kAgentFile[] = " file ";
 // A head whose row has no tools (lane E2-R4b, router design section 5 item 7; PC-0257): each stored call and
 // its result render in their place as one line, "[device] earlier I ran <tool>: <result or its stub>".
 inline constexpr char kEarlierRan[] = "[device] earlier I ran ";   // then the tool, device_notes::kReasonSep, the text

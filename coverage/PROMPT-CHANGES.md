@@ -3063,3 +3063,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-RPT2 (24 Dec 2026, ordered by the coordinator after a review, R5)
 - prd: section 6 (sub-agents: a report as its own turn)
 - why: the line of PC-0751 ended with "say only what is new", which a model with nothing new can follow with silence. A person's helper may not stay silent, so the findings then went out raw beside the answer he already had. The end is now "say only what is new, or in one sentence that nothing is.". Words only: what the device does with a silent turn is unchanged. Test: test_plain_agents test_a_second_try_is_told_that_it_is_one holds the line.
+
+### PC-0753: only the file that holds a report is named as the report's file
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 855 -> 861
+- sha8: 889ec402 -> 3cfd7abe
+- lane: E2-RPT2 (24 Dec 2026, ordered by the coordinator after a review, W11)
+- prd: section 6 (sub-agents: a report as its own turn); AGENTS.md rule 9 (facts, no orders)
+- why: the first line of a report's note named every file the device had saved for the helper with " saved whole as ". Where the reply itself could not be saved (the card refused it) and a chart the helper made could, the line said that the report was saved whole as the chart: the model would read the chart for the report, and the device, which shows a note with a saved report as its first line when a small head's request is over its cap, showed no word of a report that no file has. Now only the reply's own file has " saved whole as ", every other one " file " ("[agent report] sum id=job0000 file agents/chart.png"). Test: test_plain_agents test_a_report_no_file_has_is_not_named_by_another_file.

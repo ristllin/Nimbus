@@ -1790,7 +1790,7 @@ static void test_the_files_of_a_result_outlive_a_restart() {
     after.pumps(6, 5000);
     TEST_ASSERT_EQUAL(1, after.reportTurns);
     for (const std::string& f : files)
-      TEST_ASSERT_TRUE_MESSAGE(has(after.model.last().body, " saved whole as " + f), f.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(has(after.model.last().body, (has(f, ".md") ? " saved whole as " : " file ") + f), f.c_str());
   }
 }
 
@@ -1813,7 +1813,7 @@ static void test_a_result_with_many_files_names_the_first_ones_after_a_restart()
   after.pumps(6, 5000);
   TEST_ASSERT_EQUAL(1, after.reportTurns);
   const std::string& body = after.model.last().body;
-  for (const char c : {'a', 'b'}) TEST_ASSERT_TRUE(has(body, " saved whole as agents/" + std::string(44, c) + ".pdf"));
+  for (const char c : {'a', 'b'}) TEST_ASSERT_TRUE(has(body, " file agents/" + std::string(44, c) + ".pdf"));
   TEST_ASSERT_FALSE(has(body, "agents/d"));
   for (const std::string& f : after.artifacts) TEST_ASSERT_TRUE_MESSAGE(has(f, ".pdf") || has(f, ".md"), f.c_str());
 }
@@ -2048,7 +2048,11 @@ static void test_a_helpers_name_does_not_break_its_notes_first_line() {
   tx::Item note;
   note.kind = tx::ItemKind::DeviceNote, note.note = tx::NoteClass::Agent, note.q = 5, note.x = plain::agentReportNote(f);
   TEST_ASSERT_EQUAL(note.x.size(), plain::noteShown(note, 9));
-  f.saved.push_back("agents/job0000-a.md");
+  f.saved.push_back("agents/a saved whole as b.png");   // nor what a file of the helper's is called
+  note.x = plain::agentReportNote(f);
+  TEST_ASSERT_EQUAL(note.x.size(), plain::noteShown(note, 9));
+  f.saved.insert(f.saved.begin(), "agents/job0000-a.md");
+  f.whole = true;
   note.x = plain::agentReportNote(f);
   TEST_ASSERT_EQUAL(note.x.find('\n'), plain::noteShown(note, 9));
   TEST_ASSERT_EQUAL(note.x.size(), plain::noteShown(note, 4));   // above the ladder's line
@@ -3046,8 +3050,47 @@ static void test_a_produced_file_is_saved_and_a_file_task_takes_the_pdf_route() 
   dev.pumps(3);
   TEST_ASSERT_EQUAL(1, dev.reportTurns);
   TEST_ASSERT_EQUAL_STRING("bytes of file-77", kept.saved["agents/chart.pdf"].c_str());
-  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "saved whole as agents/chart.pdf"), dev.model.last().body.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, " file agents/chart.pdf"), dev.model.last().body.c_str());
   TEST_ASSERT_TRUE(std::find(dev.artifacts.begin(), dev.artifacts.end(), "agents/chart.pdf") != dev.artifacts.end());
+}
+
+// Lane E2-RPT2 (review W11): the reply could not be saved, a file of the helper's was. The note says of that file only that it is there: no
+// file has the report, so the report turn reads what it read before this lane, and no small head's request shows its first line alone
+// later. Red before: " saved whole as agents/chart.png", and the report was in no request and in no file any more.
+static void test_a_report_no_file_has_is_not_named_by_another_file() {
+  for (const bool restart : {false, true}) {
+    Kept kept;
+    kept.unsaved = !restart;   // the restart finds the reply's file
+    kept.adapter.pollScript = {agent::JobState::Done};
+    kept.adapter.doneReply = "It is 42. " + std::string(15000, 'x');
+    kept.adapter.doneFiles = {{"file-77", "chart.png"}};
+    std::unique_ptr<Device> dev(new Device(kept));
+    TEST_ASSERT_TRUE(dev->boot().ok());
+    TEST_ASSERT_TRUE(dev->call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+    if (restart) {
+      dev->busyReports = true;
+      dev->pumps(3, 5000);
+      dev.reset(new Device(kept));
+      TEST_ASSERT_TRUE(dev->boot().ok());
+    }
+    dev->model.push(sp::say("It is 42, with a chart."));
+    dev->pumps(6, 5000);
+    TEST_ASSERT_EQUAL(1, dev->reportTurns);
+    const std::string body = dev->model.last().body, first = "[agent report] sum id=job0000";
+    TEST_ASSERT_TRUE_MESSAGE(has(body, first + (restart ? " saved whole as agents/job0000-sum.md file agents/chart.png" : " file agents/chart.png")),
+                             body.substr(body.find(first), 200).c_str());
+    TEST_ASSERT_EQUAL(restart, has(body, std::string(15000, 'x')));
+    TEST_ASSERT_TRUE(has(body, std::string(3000, 'x')));
+    tx::Item note;
+    note.kind = tx::ItemKind::DeviceNote, note.note = tx::NoteClass::Agent, note.q = 5;
+    note.x = first + (restart ? " saved whole as agents/job0000-sum.md file agents/chart.png\nIt" : " file agents/chart.png\nIt");
+    TEST_ASSERT_EQUAL(restart ? note.x.size() - 3 : note.x.size(), plain::noteShown(note, 9));
+    TEST_ASSERT_TRUE(std::find(dev->artifacts.begin(), dev->artifacts.end(), "agents/chart.png") != dev->artifacts.end());
+    dev.reset(new Device(kept));   // told: the note is known by its tag, whatever stands behind it
+    TEST_ASSERT_TRUE(dev->boot().ok());
+    dev->pumps(20, 5000);
+    TEST_ASSERT_EQUAL(0, (int)(dev->model.requests().size() + dev->sent.size() + dev->delivered.size()));
+  }
 }
 
 // G45: an attended spawn's brief carries the chat's last person and assistant rows, oldest first.
@@ -3694,6 +3737,7 @@ int main(int, char**) {
   RUN_TEST(test_report_turns_start_two_waves_then_a_message_starts_a_new_run);
   RUN_TEST(test_agent_start_names_the_provider_and_the_kind);
   RUN_TEST(test_agent_start_puts_a_saved_skill_in_front_of_the_brief);
+  RUN_TEST(test_a_report_no_file_has_is_not_named_by_another_file);
   RUN_TEST(test_a_produced_file_is_saved_and_a_file_task_takes_the_pdf_route);
   RUN_TEST(test_a_brief_carries_the_recent_conversation);
   RUN_TEST(test_a_brief_says_which_part_is_the_job);
