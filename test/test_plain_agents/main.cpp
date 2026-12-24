@@ -276,7 +276,7 @@ struct Device {
         const plain::Status st = binding->turn(m, report);
         inTurn = reportTurn = false;
         if (cutAfterReport) throw ReportCut{};   // E2-REP6: a restart before deliverReports marks it reported
-        return plain::reportTurnEnd(st, report);   // as the device's
+        return plain::reportTurnEnd(st, report, binding->replyWithheld());   // as the device's
       }, ran);
       reportsRun += ran;
   }
@@ -1957,20 +1957,52 @@ static void test_a_report_cut_behind_a_connector_call_is_told_once() {
       TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()), what.c_str());
     }
 }
+// Lane E2-RPT2 (review R6): the channel refused the report's answer and the turn ended all the same, so no later start sends it:
+// the findings go out as they are, once, through the reply queue. An answer that the outbound screen withheld is done with.
+static void test_a_report_answer_the_channel_refused_sends_the_findings() {
+  for (const bool withheld : {false, true}) {
+    const char* what = withheld ? "withheld" : "refused";
+    Kept kept;
+    answersOf(kept, 0, 0);
+    {
+      Device dev(kept);
+      if (withheld) dev.moreDeps = [](plain::ChatBindingDeps& d) { d.replyScreen = [](const std::string&, const std::string&) { return false; }; };
+      TEST_ASSERT_TRUE(dev.boot().ok());
+      TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+      dev.model.push(sp::say("It is 42."));
+      dev.channelDown = !withheld;
+      dev.pumps(6, 5000);
+      dev.channelDown = false;
+      dev.pumps(20, 5000);
+      TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.model.requests().size(), what);
+      TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportsRun, what);
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)dev.sent.size(), what);
+      TEST_ASSERT_EQUAL_MESSAGE(!withheld, (int)dev.delivered.size(), what);
+      if (!withheld) TEST_ASSERT_TRUE_MESSAGE(has(dev.delivered[0], "The answer of 1."), dev.delivered[0].c_str());
+    }
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    after.pumps(20, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()), what);
+  }
+}
 // A reply that went out is told, whatever failed behind it: no code of the turn's own brings the findings beside it (review U7).
 static void test_a_told_report_is_never_followed_by_its_findings() {
   using tx::Err;
   plain::TurnOutcome told, kept, before;
   told.delivered = true, told.end.cause = "reply";
-  kept.text = "It is 42.", kept.end.cause = "reply";   // not sent yet: the next start sends it
+  kept.text = "It is 42.", kept.end.cause = "reply";   // nothing of it went out
   for (int e = 0; e <= 12; ++e) {   // every code there is, and room for more
     if ((Err)e == Err::Busy) continue;   // nothing was stored: the result waits
     const plain::Status st = e ? plain::Status::fail((Err)e, "test") : plain::Status::success();
-    TEST_ASSERT_TRUE_MESSAGE(plain::reportTurnEnd(st, told).ok(), std::to_string(e).c_str());
-    TEST_ASSERT_TRUE_MESSAGE(plain::reportTurnEnd(st, kept).ok(), std::to_string(e).c_str());
-    TEST_ASSERT_EQUAL_MESSAGE(e == 0, plain::reportTurnEnd(st, before).ok(), std::to_string(e).c_str());   // no turn ran, or it failed
+    TEST_ASSERT_TRUE_MESSAGE(plain::reportTurnEnd(st, told, false).ok(), std::to_string(e).c_str());
+    // Lane E2-RPT2 (review R6): the turn's end is stored, so no start sends the answer; else the turn is open, and the next start
+    // sends it. One the outbound screen withheld is done with.
+    TEST_ASSERT_EQUAL_MESSAGE((int)(e ? Err::None : Err::Untold), (int)plain::reportTurnEnd(st, kept, false).err, std::to_string(e).c_str());
+    TEST_ASSERT_TRUE_MESSAGE(plain::reportTurnEnd(st, kept, true).ok(), std::to_string(e).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(e == 0, plain::reportTurnEnd(st, before, false).ok(), std::to_string(e).c_str());   // no turn ran, or it failed
   }
-  TEST_ASSERT_EQUAL((int)Err::Busy, (int)plain::reportTurnEnd(plain::Status::fail(Err::Busy, "test"), told).err);
+  TEST_ASSERT_EQUAL((int)Err::Busy, (int)plain::reportTurnEnd(plain::Status::fail(Err::Busy, "test"), told, false).err);
 }
 // Two of the owner's chats in one pump, each with a helper of its own run: what the silent report of the first one sends must not
 // lend its run to the second one's report turn (review U12). Results of two runs start nothing, as before.
@@ -3117,6 +3149,7 @@ int main(int, char**) {
   RUN_TEST(test_a_report_told_before_the_limit_stopped_its_turn_stays_told);
   RUN_TEST(test_a_report_turn_that_says_nothing_sends_the_findings);
   RUN_TEST(test_a_report_cut_behind_a_connector_call_is_told_once);
+  RUN_TEST(test_a_report_answer_the_channel_refused_sends_the_findings);
   RUN_TEST(test_a_told_report_is_never_followed_by_its_findings);
   RUN_TEST(test_a_silent_report_lends_its_run_to_no_other_chat);
   RUN_TEST(test_a_routines_helper_may_stay_silent);

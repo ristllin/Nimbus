@@ -2645,8 +2645,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    conversation, and all of a chat's come in one turn: one that the conversation cannot keep (a line holds 60,000
    bytes) goes out as it is, and the turn tells the others. A report turn that a limit of yours stopped before any reply has told
    nobody: its results go out as they are after a minute, or are told once the limit is raised. One that
-   ended without a word, for whatever cause, sends its results as they are at once (`plain::reportTurnEnd`), after a
-   restart too. Only where
+   ended without a word, for whatever cause, or whose answer the channel refused, sends its results as they are at
+   once (`plain::reportTurnEnd`), after a restart too. Only where
    the model itself said nothing do the results of a helper that a routine started stay untold: a routine may be silent.
    Known limits: words the model wrote beside a tool call count as the report, so the results do not follow them. Of
    three or more long results sent so, those that no longer fit in 8 KB show 160 characters and name no file (the
@@ -2667,10 +2667,10 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    ("Here are the raw findings; the summary step did not complete."), then
    each sub-agent's name and its findings, with none of the model-facing
    scaffolding (no `[FRESH RESULTS]` header, job tags or `results.get` handles).
-4. A failure while other sub-agents still run joins the fresh results (the
-   final report names it); a failure with nothing else running is delivered at)NIMBUSDOC"},
+4. A failure while other sub-agents still run joins the fresh results (the)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-2", "Results - how output reaches you (2/4)",
-   R"NIMBUSDOC(   once: `Job [<name>] failed: <error>`. On engine 2 every failure is told in a report turn.
+   R"NIMBUSDOC(   final report names it); a failure with nothing else running is delivered at
+   once: `Job [<name>] failed: <error>`. On engine 2 every failure is told in a report turn.
 5. **Connector provenance.** A result whose task asked for an attached
    connector that never ran opens with an honest marker, and its turn stores
    nothing. The Mistral sub-agent is synchronous, so the dispatch response
@@ -2713,10 +2713,10 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    `connectorAsked`; the log line is
    `mistral sub: connectors attached=1 calls=0 asked=Google Calendar`. When
    `connectorAsked` is set and `connectorCalls` is 0, `JobEngine` builds the
-   text with `connectorNotCalledNote` (*"The Google Calendar connector was NOT
-   called. The text below is the model's own guess, not your calendar."*) in)NIMBUSDOC"},
+   text with `connectorNotCalledNote` (*"The Google Calendar connector was NOT)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-3", "Results - how output reaches you (3/4)",
-   R"NIMBUSDOC(   front BEFORE any copy is made: the result hook's activity row, the project
+   R"NIMBUSDOC(   called. The text below is the model's own guess, not your calendar."*) in
+   front BEFORE any copy is made: the result hook's activity row, the project
    auto-persist, `[FRESH RESULTS]` and the owner's raw fallback all carry it,
    and the fresh result is flagged. The turn that takes a flagged result (the
    synthesis turn, or an owner turn that folds it in) gets a provenance sentence

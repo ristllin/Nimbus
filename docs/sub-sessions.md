@@ -509,8 +509,8 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    conversation, and all of a chat's come in one turn: one that the conversation cannot keep (a line holds 60,000
    bytes) goes out as it is, and the turn tells the others. A report turn that a limit of yours stopped before any reply has told
    nobody: its results go out as they are after a minute, or are told once the limit is raised. One that
-   ended without a word, for whatever cause, sends its results as they are at once (`plain::reportTurnEnd`), after a
-   restart too. Only where
+   ended without a word, for whatever cause, or whose answer the channel refused, sends its results as they are at
+   once (`plain::reportTurnEnd`), after a restart too. Only where
    the model itself said nothing do the results of a helper that a routine started stay untold: a routine may be silent.
    Known limits: words the model wrote beside a tool call count as the report, so the results do not follow them. Of
    three or more long results sent so, those that no longer fit in 8 KB show 160 characters and name no file (the

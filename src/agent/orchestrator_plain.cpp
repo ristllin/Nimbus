@@ -3215,7 +3215,7 @@ plain::Status reportTurnIn(const std::string& chatId, std::vector<JobEngine::Fre
   plain::surface::askBox().invalidate();   // round 3: no earlier turn's page served as the last one
   s_turnChat = String();
   s_inTurn.store(false, std::memory_order_relaxed);
-  return plain::reportTurnEnd(st, b->lastOutcome());   // Busy too when the owner's limit stopped it before a reply (E2-UNA2)
+  return plain::reportTurnEnd(st, b->lastOutcome(), b->replyWithheld());   // Busy too when the owner's limit stopped it before a reply (E2-UNA2)
 }
 
 nimbus::orch::Principal chatPrincipal(const std::string& chatId) {
