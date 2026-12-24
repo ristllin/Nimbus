@@ -496,7 +496,11 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
 ## Results - how output reaches you
 
 1. Terminal poll → the result is parked as a **fresh result** (UTF-8-capped at
-   3500 chars). On engine 2 a longer result is cut around its report: an Anthropic
+   3500 chars). On engine 2 a result that goes out as it is shows that much. Its report turn reads
+   up to 17 KB of it when the device saved it as a file: the results of one turn share a sixth of what the
+   head's conversation holds before a summary (its compaction mark, with your settings), in equal parts, none less
+   than 3500 bytes. A large direct head reads two results of 16 KB whole; a head whose requests hold 85,000 bytes
+   reads 8,192 bytes of one result and 4,096 of each of two. A result longer than its part is cut around its report: an Anthropic
    agent's report comes first (from the first message at least half as long as the
    longest, or from the longest when that start lies more than 3,000 bytes before it;
    room that would stay empty goes to what stands before), then as much as fits, then the lines in brackets at its end, with one line saying
@@ -630,7 +634,7 @@ battery-lab's host-side tool, not firmware.)
 | active job records (tag, provider jobId, model, chat, state) | flash file `/data/agjournal.json`, 6 records, ~200 B each (NVS `agjournal` until v4.5.16) | yes - the device re-attaches and resumes polling (anthropic/openai only; a mistral/zai/cumulo/custom result lived in RAM, so its owner hears it was lost at the restart) |
 | the last 8 finished jobs (tag, name, project, saved file, finish time; until its report turn also the other files it made, as many as fit the 384-byte record) | the same file | yes - listed in the head's turn context after a restart so finished work is not run again |
 | spawn + result trace rows (`ev:spawn` / `ev:subresult`, the glass-box disclosure) | episodic store, the **spawning chat's** session, kind=log | yes (SD day-streams) |
-| the sub-agent's final reply | 16 KB envelope → 3500 char fresh result → the synthesis turn's reply + anything it `mem_write`s; the full reply in the `ev:subresult` row; a reply longer than the envelope saved whole as a file in the job's project (or `results`) | via episodic / vector memory; the file via `files.read` |
+| the sub-agent's final reply | 16 KB envelope → 3500 char fresh result (an engine-2 report turn: up to 17 KB) → the synthesis turn's reply + anything it `mem_write`s; the full reply in the `ev:subresult` row; a reply longer than the envelope saved whole as a file in the job's project (or `results`) | via episodic / vector memory; the file via `files.read` |
 | the sub-agent's internal transcript | **not stored** - provider-side only | - |
 | pending spawn queue, fresh results awaiting synthesis | RAM | no - lost on restart (results already delivered per-job survive as chat messages); on engine 2 a waiting result is read again from its saved file and reported, the queued starts are lost |
 | the stop list (runs whose stop is not yet confirmed: tag, provider job id, model, chat, the estimate already counted) | flash file `/data/jobs_stopping.txt`, up to 24 | yes - the stop is asked again at once after a restart |

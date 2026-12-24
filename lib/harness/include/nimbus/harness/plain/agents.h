@@ -63,7 +63,7 @@ inline std::string agentChat(bool inTurn, const std::string& turnChat, bool inFi
 
 // The device note a report turn stores for one result: its header line (name, id, the file it was saved to,
 // failed or not), then the report inside the outside-content fence.
-std::string agentReportNote(const JobEngine::FreshResult& f);
+std::string agentReportNote(const JobEngine::FreshResult& f, size_t room = 0);
 
 // Runs one report turn in `chatId` with `results` (ChatMessage::reports: the binding says of each what became of it). Busy: the
 // turn did not start (nothing was stored) and the results are put back. NotFound, Untold: it ran and told nobody, so the report

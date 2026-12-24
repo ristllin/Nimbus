@@ -438,6 +438,11 @@ class JobEngine {
     uint32_t run = 0;      // the run its job counted against (RB-Q2a; 0 after a restart)
     bool routine = false;  // lane E2-Z41: a routine's own turn started it (RAM; false after a restart)
     std::vector<std::string> saved;   // the files the device saved for it ("p/n")
+    // Lane E2-RPT2: `text` holds up to 17 KB of a reply that a file has. The device's own bytes before it, the place of its report
+    // behind them, and, where all of it is here, the place of the line that says it was cut (the byte before it, plus 1; 0: none).
+    // shown(): what fits `room` bytes, never less than the 3,500 of the raw form (0: that one).
+    uint32_t front = 0, at = 0, cutLine = 0;
+    std::string shown(size_t room) const;
     // Lane E2-RPT2: what the chat's binding made of it (ChatBinding::turn): in the report turn; not in it, it goes out as it is;
     // told before.
     enum class Fate : uint8_t { InTurn, Raw, Told } fate = Fate::InTurn;
@@ -513,7 +518,7 @@ class JobEngine {
   void addFreshResult(const char* tag, const char* model, const std::string& text,
                       const std::string& ns = std::string(), bool failed = false,
                       bool unverified = false);
-  void showReport(std::string& text, size_t front, size_t at, const std::string& overflow);
+  void showReport(const std::string& text, size_t front, uint32_t at, const std::string& overflow);
   const std::string& freshChatId() const { return freshChatId_; }
 
   void noteSpawned() { nextDispatch_.start(d_.platform.nowMs(), 0); }  // dispatch-now nudge

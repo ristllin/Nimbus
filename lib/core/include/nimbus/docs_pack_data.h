@@ -2632,7 +2632,11 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
 `tools/harness-lab` (add `--nvs-full` to reproduce a full partition).)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you", "Results - how output reaches you (1/4)",
    R"NIMBUSDOC(1. Terminal poll → the result is parked as a **fresh result** (UTF-8-capped at
-   3500 chars). On engine 2 a longer result is cut around its report: an Anthropic
+   3500 chars). On engine 2 a result that goes out as it is shows that much. Its report turn reads
+   up to 17 KB of it when the device saved it as a file: the results of one turn share a sixth of what the
+   head's conversation holds before a summary (its compaction mark, with your settings), in equal parts, none less
+   than 3500 bytes. A large direct head reads two results of 16 KB whole; a head whose requests hold 85,000 bytes
+   reads 8,192 bytes of one result and 4,096 of each of two. A result longer than its part is cut around its report: an Anthropic
    agent's report comes first (from the first message at least half as long as the
    longest, or from the longest when that start lies more than 3,000 bytes before it;
    room that would stay empty goes to what stands before), then as much as fits, then the lines in brackets at its end, with one line saying
@@ -2658,16 +2662,16 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    results follow it. A restart in the moment between the end of a report turn and the note that its results are told
    has two effects: a routine's silent results go out once, and on a hosted instance so do those of a report turn that
    wrote to the person only with its own send tool. Mid-run the chat stays quiet: results accumulate until every
-   spawned sub-agent has finished (the batch **drains**).
-2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
+   spawned sub-agent has finished (the batch **drains**).)NIMBUSDOC"},
+  {"sub-sessions#results-how-output-reaches-you-2", "Results - how output reaches you (2/4)",
+   R"NIMBUSDOC(2. On the drain, an automatic **synthesis turn** runs with a `[FRESH RESULTS]`
    block and a `[SYSTEM]` preamble - no user message. It runs under the same
    unattended rails as scheduled loops (sub-agent output is untrusted web
    content: no `reboot`, no `ttsOn`, no `loop.create`, etc.).
 3. If the synthesis cannot run (low memory, provider down) for 60 s **after the
    drain**, or the synthesis turn itself fails, the raw results are delivered
-   directly, so results are never lost to a stuck head. The clock starts at the)NIMBUSDOC"},
-  {"sub-sessions#results-how-output-reaches-you-2", "Results - how output reaches you (2/4)",
-   R"NIMBUSDOC(   drain, not at the first result, so subs that finish minutes apart still get
+   directly, so results are never lost to a stuck head. The clock starts at the
+   drain, not at the first result, so subs that finish minutes apart still get
    their synthesis. The raw delivery is written for the owner: one line
    ("Here are the raw findings; the summary step did not complete."), then
    each sub-agent's name and its findings, with none of the model-facing
@@ -2704,15 +2708,15 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    carries only connector ids, and a custom Studio connector rides by UUID, so
    the dispatch also runs the attach once on a scratch document that is never
    sent (`kMistralIdentityProbe`), which adds each connector's device name and
-   type: a task that says "pull my deals from crm" is matched to the connector
-   named `crm` on the device (a plain-word name such as `crm` or `notes` counts
+   type: a task that says "pull my deals from crm" is matched to the connector)NIMBUSDOC"},
+  {"sub-sessions#results-how-output-reaches-you-3", "Results - how output reaches you (3/4)",
+   R"NIMBUSDOC(   named `crm` on the device (a plain-word name such as `crm` or `notes` counts
    in an owner-data frame like "from crm" or "my notes"; one with a digit, a
    separator or mixed case, such as `crm-eu` or `HubSpot`, counts anywhere), and an
    explicit id such as `notion_mcp` still reads as Notion. After it, `countsAsConnectorRun` decides which runs count for that
    connector (named by its id, catalog id, device name or type):
-   provider built-ins (`isProviderBuiltinTool`) and runs named for another)NIMBUSDOC"},
-  {"sub-sessions#results-how-output-reaches-you-3", "Results - how output reaches you (3/4)",
-   R"NIMBUSDOC(   attached connector (`gmail_search` when Google Calendar was asked) do not;
+   provider built-ins (`isProviderBuiltinTool`) and runs named for another
+   attached connector (`gmail_search` when Google Calendar was asked) do not;
    unclaimed or nameless runs do, so real data is never called a guess on a
    naming hunch. The `ResultEnvelope` carries `connectorCalls` and
    `connectorAsked`; the log line is
@@ -2762,7 +2766,7 @@ battery-lab's host-side tool, not firmware.)
 | active job records (tag, provider jobId, model, chat, state) | flash file `/data/agjournal.json`, 6 records, ~200 B each (NVS `agjournal` until v4.5.16) | yes - the device re-attaches and resumes polling (anthropic/openai only; a mistral/zai/cumulo/custom result lived in RAM, so its owner hears it was lost at the restart) |
 | the last 8 finished jobs (tag, name, project, saved file, finish time; until its report turn also the other files it made, as many as fit the 384-byte record) | the same file | yes - listed in the head's turn context after a restart so finished work is not run again |
 | spawn + result trace rows (`ev:spawn` / `ev:subresult`, the glass-box disclosure) | episodic store, the **spawning chat's** session, kind=log | yes (SD day-streams) |
-| the sub-agent's final reply | 16 KB envelope → 3500 char fresh result → the synthesis turn's reply + anything it `mem_write`s; the full reply in the `ev:subresult` row; a reply longer than the envelope saved whole as a file in the job's project (or `results`) | via episodic / vector memory; the file via `files.read` |
+| the sub-agent's final reply | 16 KB envelope → 3500 char fresh result (an engine-2 report turn: up to 17 KB) → the synthesis turn's reply + anything it `mem_write`s; the full reply in the `ev:subresult` row; a reply longer than the envelope saved whole as a file in the job's project (or `results`) | via episodic / vector memory; the file via `files.read` |
 | the sub-agent's internal transcript | **not stored** - provider-side only | - |
 | pending spawn queue, fresh results awaiting synthesis | RAM | no - lost on restart (results already delivered per-job survive as chat messages); on engine 2 a waiting result is read again from its saved file and reported, the queued starts are lost |
 | the stop list (runs whose stop is not yet confirmed: tag, provider job id, model, chat, the estimate already counted) | flash file `/data/jobs_stopping.txt`, up to 24 | yes - the stop is asked again at once after a restart |

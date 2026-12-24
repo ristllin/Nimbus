@@ -917,6 +917,11 @@ class ChatBinding {
   // one is queued or before boot. compactNow() is the device's form, stepped at once.
   bool requestCompaction() { return engine_ && driver_ && driver_->requestManual(); }
 
+  // The head's budget with the owner's settings (G12): the marks its conversation is summarized by.
+  Status ownersMarks(nimbus::orch::tx::EngineSettings& set, nimbus::orch::tx::HeadBudget& b) const {
+    set = d_.e2Settings ? nimbus::orch::tx::clampSettings(d_.e2Settings()) : nimbus::orch::tx::EngineSettings{};
+    return nimbus::orch::tx::budgetFor(headKey(), cfg_.profile, set, b);
+  }
   // What /budget shows (rulings 105 and 106): the fixed part as this chat composes it now, the
   // summary and the transcript after it, the marks and the settings, in tokens.
   Status budgetView(BudgetView& out) {
@@ -924,8 +929,8 @@ class ChatBinding {
     if (!engine_ || !engine_->head() || !engine_->digests())
       return Status::fail(tx::Err::InvalidArgument, "plain::ChatBinding::budgetView");
     tx::HeadBudget b;
-    const tx::EngineSettings set = d_.e2Settings ? tx::clampSettings(d_.e2Settings()) : tx::EngineSettings{};
-    Status st = tx::budgetFor(headKey(), cfg_.profile, set, b);   // G12: the marks with the owner's settings
+    tx::EngineSettings set;
+    Status st = ownersMarks(set, b);
     if (!st.ok()) return st;
     const TurnCtx t = turnCtx();
     TurnSetup ts;
@@ -1095,6 +1100,7 @@ class ChatBinding {
     using Fate = agent::JobEngine::FreshResult::Fate;
     namespace dn = texts::device_notes;
     std::string again;
+    uint32_t notes = 0;   // the new ones
     bool any = false;
     for (agent::JobEngine::FreshResult& f : results) {
       bool before = false, inView = false;
@@ -1109,8 +1115,15 @@ class ChatBinding {
       in.stored.insert(in.stored.end(), f.saved.begin(), f.saved.end());
       if (before) again += texts::stubs::kAgentId + f.tag;
       if (inView) in.reportsAgain = true;
-      else in.reports.back() = agentReportNote(f);
+      else in.reports.back() = " ", ++notes;   // its text below
     }
+    // One turn's results take a sixth of what the conversation holds before a summary, in equal parts (each at least the 3,500 B of
+    // the raw form): with two of 7 KB at every third message a small head's was summarized at up to 23 messages in a row.
+    nimbus::orch::tx::EngineSettings set;
+    nimbus::orch::tx::HeadBudget b;
+    const uint32_t room = notes && ownersMarks(set, b).ok() ? b.marks.high / 6 / notes : 0;
+    for (size_t i = 0; i < results.size(); ++i)
+      if (!in.reports[i].empty()) in.reports[i] = agentReportNote(results[i], room);
     if (!again.empty()) in.notes.push_back(dn::kReportAgain + again + dn::kReportAgainEnd);
     return any;
   }

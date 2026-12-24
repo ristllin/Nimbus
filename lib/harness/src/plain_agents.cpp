@@ -216,7 +216,7 @@ Status registerAgentTools(orch::ToolRegistry& reg, const AgentsDeps& d) {
   return ok ? Status::success() : Status::fail(Err::NotFound, "plain::registerAgentTools.decl");
 }
 
-std::string agentReportNote(const JobEngine::FreshResult& f) {
+std::string agentReportNote(const JobEngine::FreshResult& f, size_t room) {
   // The name is the assistant's: it can neither end the line nor pose as the id behind it (ChatBinding::noteOf reads that; review R9).
   std::string name = f.model.empty() ? f.tag : f.model;
   for (char& c : name)
@@ -224,7 +224,7 @@ std::string agentReportNote(const JobEngine::FreshResult& f) {
   std::string head = dn::kAgentReport + name + dn::kAgentId + f.tag;
   if (f.failed) head += dn::kAgentFailed;
   for (const std::string& p : f.saved) head += std::string(dn::kAgentSaved) + p;
-  return head + "\n" + fenceOutsideContent(f.text + f.hint + f.provenance);
+  return head + "\n" + fenceOutsideContent(f.shown(room) + f.hint + f.provenance);
 }
 
 size_t noteShown(const orch::tx::Item& note, uint64_t closedThrough) {

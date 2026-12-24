@@ -1281,7 +1281,9 @@ after a restart.
   freed and what rung 3 counts all ask that one function. A report without a saved file stays as it
   is, and so does a note an older version joined from several reports. The stored pointer and the tool
   fold do not touch a report: while a request fits, every report shows as it did when it came in.
-  Compaction counts a report whole.
+  A report is cut once, for the head its turn starts on (`JobEngine::FreshResult::shown`; the room is
+  a sixth of that head's compaction mark for all reports of the turn): a stand-in, or a head chosen
+  later, reads the stored note as it is. Compaction counts a report whole.
 - **Thinking on the guard round** (its last request, tool choice none): the model's row in
   `tools/model_caps/models.toml` says what is sent, never a model name in code. `thinking = adaptive`
   sends `{"type":"disabled"}`, `between_tools` sends that type, both at effort high or below; `always_on`

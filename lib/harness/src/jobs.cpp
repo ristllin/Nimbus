@@ -449,6 +449,8 @@ void JobEngine::refuseOwnersConnector(const PendingSpawn& p) {
 
 // ---- fresh-result store -----------------------------------------------------
 
+static constexpr size_t kShownRaw = 3500, kShownMost = 17 * 1024;
+
 void JobEngine::addFreshResult(const char* tag, const char* model, const std::string& text,
                                const std::string& ns, bool failed, bool unverified) {
   // Spill the FULL text to the recent-results ring FIRST (nullable - host rigs
@@ -483,7 +485,7 @@ void JobEngine::addFreshResult(const char* tag, const char* model, const std::st
   }
   // 3500 chars/result (was 220 -> 2000 -> 3500; Glass Box A6 closed most of the
   // asymmetry against the 4096 B ResultEnvelope the sub-agent actually sends).
-  const int CAP = 3500;
+  const int CAP = (int)kShownRaw;
   int keep = nimbus::utf8CapLen(text.c_str(), (int)text.length(), CAP);
   if (keep < (int)text.length()) {
     fr.text = text.substr(0, (size_t)keep) + "\xE2\x80\xA6";
@@ -496,34 +498,56 @@ void JobEngine::addFreshResult(const char* tag, const char* model, const std::st
   fresh_.push_back(std::move(fr));
 }
 
-// The newest result is longer than a turn reads (engine 2, the last reader's G1 and G3). In place of its first 3,500 bytes:
-// `front` bytes the device put before the reply, the report from its first word (`at`, in the whole reply), and the lines in
-// brackets that close it. `overflow`: the whole reply when its envelope was too small. `text` is used up.
-void JobEngine::showReport(std::string& text, size_t front, size_t at, const std::string& overflow) {
-  constexpr size_t kCap = 3500, kClosingMax = 900;
-  if (!d_.reportTurns || text.size() <= kCap || (int)fresh_.size() > orch::kAgentMaxJobs) return;
-  FreshResult& fr = fresh_.back();
+// `cap` bytes of a longer reply (engine 2, the last reader's G1 and G3): `front` bytes the device put before it, the report from its
+// first word (`at`, in the whole reply), and the lines in brackets that close it. `overflow`: the whole reply when its envelope was
+// too small. `at` becomes the report's place in what is answered. A reply that fits whole is answered whole.
+static std::string cutAround(const std::string& text, size_t front, uint32_t& at, const std::string& overflow, bool saved, size_t cap) {
+  constexpr size_t kClosingMax = 900;
+  static constexpr char kLeftOut[] = "\n[the agent's earlier messages are left out here";
   size_t close = text.size();
-  for (size_t line; text[close - 1] == ']' && (line = text.rfind('\n', close - 1)) != std::string::npos; close = line)
+  for (size_t line; close && text[close - 1] == ']' && (line = text.rfind('\n', close - 1)) != std::string::npos; close = line)
     if (text[line + 1] != '[' || text.size() - line > kClosingMax) break;
   std::string notes(text, close);
-  text.resize(close);
   const std::string& from = overflow.empty() ? text : overflow;
-  size_t begin = std::min(from.size(), overflow.empty() ? front + at : at);
-  if (at) {
-    // Room that would stay empty goes to what stands before the report, from the beginning of a paragraph on (74: the line).
-    const size_t room = kCap - front - notes.size() - 74;
-    if (from.size() - begin + 2 <= room) begin = std::min(begin, from.find("\n\n", from.size() - room) + 2);
-    notes.insert(0, fr.saved.empty() ? "]" : "; the saved file has them]");
-    notes.insert(0, "\n[the agent's earlier messages are left out here");
+  const size_t lead = overflow.empty() ? front : 0, end = overflow.empty() ? close : from.size();   // the reply in `from`
+  size_t begin = lead;
+  if (at && front + (end - lead) + notes.size() > cap) {
+    if (notes.find(kLeftOut) == std::string::npos) notes.insert(0, saved ? "; the saved file has them]" : "]").insert(0, kLeftOut);
+    begin = std::min<size_t>(end, lead + at);
+    // Room that would stay empty goes to what stands before the report, from the beginning of a paragraph on.
+    const size_t room = cap - front - notes.size();
+    if (end - begin + 2 <= room) begin = std::min(begin, from.find("\n\n", end - room) + 2);
+    at -= (uint32_t)(begin - lead);
   }
-  fr.text.resize(front);
-  fr.text.append(from, begin, kCap + 1);
-  if (fr.text.size() + notes.size() > kCap) {
-    fr.text.resize((size_t)nimbus::utf8CapLen(fr.text.c_str(), (int)fr.text.size(), (int)(kCap - notes.size())));
-    fr.text += "\xE2\x80\xA6";
+  std::string out(text, 0, front);
+  out.append(from, begin, std::min(end - begin, cap + 1));
+  if (out.size() + notes.size() > cap) {
+    out.resize((size_t)nimbus::utf8CapLen(out.c_str(), (int)out.size(), (int)(cap - notes.size())));
+    out += "\xE2\x80\xA6";
   }
-  fr.text += notes;
+  return out + notes;
+}
+
+// The newest result is longer than the 3,500 bytes that a person reads of it raw. Lane E2-RPT2: up to 17 KB of it (the envelope and
+// the device's lines) stay for its report turn, when a file has it: only then may the ladder show its note as one line later.
+void JobEngine::showReport(const std::string& text, size_t front, uint32_t at, const std::string& overflow) {
+  if (!d_.reportTurns || text.size() <= kShownRaw || (int)fresh_.size() > orch::kAgentMaxJobs) return;
+  FreshResult& fr = fresh_.back();
+  const bool saved = !fr.saved.empty();
+  fr.front = (uint32_t)front, fr.at = at;
+  fr.text = cutAround(text, front, fr.at, overflow, saved, saved ? kShownMost : kShownRaw);
+  // All of a reply that its envelope did not hold: read whole, it has no line that says it is cut (the first attempt's T9).
+  if (!overflow.empty() && fr.text.compare(front, overflow.size(), overflow) == 0)
+    fr.cutLine = (uint32_t)(fr.text.find(orch::kEnvelopeCutMarker, front + overflow.size(), std::strlen(orch::kEnvelopeCutMarker) - 1) + 1);
+}
+
+std::string JobEngine::FreshResult::shown(size_t room) const {
+  uint32_t from = at;
+  room = std::max(room, kShownRaw);
+  if (text.size() > room + 3) return cutAround(text, front, from, std::string(), !saved.empty(), room);   // 3: a cut one's ellipsis
+  std::string all = text;
+  if (cutLine) all.erase(cutLine - 1, all.find('\n', cutLine) - (cutLine - 1));
+  return all;
 }
 
 bool JobEngine::chatIsOwner(const std::string& chatId) const {
@@ -752,8 +776,9 @@ std::string JobEngine::ownerResultsText(const FreshScope& s) const { return owne
 // sentence drops went in v5.2.0, lane RB-Q1c).
 static std::string freshBodyText(const JobEngine::FreshResult& f) {
   static const std::string kFailed = "FAILED: ";
-  const bool prefixed = f.failed && f.text.compare(0, kFailed.size(), kFailed) == 0;
-  return nimbus::orch::cleanReplyMarkup(prefixed ? f.text.substr(kFailed.size()) : f.text);
+  const std::string text = f.shown(0);   // the 3,500 bytes, also of what a report turn may read more of (lane E2-RPT2)
+  const bool prefixed = f.failed && text.compare(0, kFailed.size(), kFailed) == 0;
+  return nimbus::orch::cleanReplyMarkup(prefixed ? text.substr(kFailed.size()) : text);
 }
 
 std::string JobEngine::ownerText(const FreshScope* scope) const {

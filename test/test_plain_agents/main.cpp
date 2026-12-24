@@ -159,6 +159,7 @@ struct Kept {
   std::string pdfRoute;                            // the provider of the PDF route ("" none)
   std::vector<orch::EpisodicMessage> rows;         // the chat's day stream, newest first
   std::map<std::string, std::string> skills;       // approved spawn skills: id -> capsule
+  bool unsaved = false;                            // the card takes no report
   bool othersChat = false;                         // E2-SML2: the chat is not the owner's (JobEngine::Deps::ownerChat)
   std::set<std::string> ended;                     // E2-SML2: chats that lost their access (JobEngine::Deps::accessEnded)
 };
@@ -220,7 +221,7 @@ struct Device {
     j.persistResult = [this](const std::string& prj, const std::string& name, const std::string& tag,
                              const std::string& text, const std::string&) {
       std::string path;
-      if (prj != plain::kAgentsProject || !plain::agentReportPath(tag, name, path).ok()) return std::string();
+      if (kept.unsaved || prj != plain::kAgentsProject || !plain::agentReportPath(tag, name, path).ok()) return std::string();
       kept.saved[path] = text;
       return "[saved: " + path + "]";
     };
@@ -644,9 +645,10 @@ static void test_a_record_stored_as_cancelled_is_finished_after_the_update() {
   TEST_ASSERT_EQUAL(asked, kept.adapter.pollCount);   // nobody needs to be asked
 }
 
-// The last reader's G1 and G3 (lane E2-EVP1): a report turn reads 3,500 B of a result. With some longer working notes before the
-// report that was the notes, and what stands at the end, a tool server that could not be used among it, was cut away. Of a result
-// that is cut it reads the report from its first word, the closing lines, and that the earlier messages are in the saved file.
+// The last reader's G1 and G3 (lane E2-EVP1), and lane E2-RPT2: a person who gets a result raw reads 3,500 B of it, a report turn up
+// to 17 KB. With some longer working notes before the report the 3,500 B were the notes, and what stands at the end, a tool server
+// that could not be used among it, was cut away. Of a result that is cut both read the report from its first word, the closing
+// lines, and that the earlier messages are in the saved file.
 enum class Seen { Turn, Routine, Raw };
 static std::string resultSeen(Kept& kept, Seen way) {
   Device dev(kept);
@@ -668,17 +670,21 @@ static void test_a_cut_result_shows_the_report_and_its_closing_notes() {
   for (int i = 0; i < 10; ++i) notes += "Working note " + std::to_string(i) + " " + std::string(385, 'n') + "\n\n";
   std::string many = notes;
   while (many.size() < 24000) many += notes;
+  const std::string justOver = "THE REPORT " + std::string(16500, 'r') + " its end", tooLong = "THE REPORT " + std::string(20000, 'r');
   struct Case { const char* what; std::string before, report, closing; bool notesOut, whole; };
   const Case cases[] = {{"ten notes before it", notes, kBriefReport, "", true, true},
                         {"a long one with a note after it", "", kFullReport, kServerNote, false, false},
                         {"both", notes, kFullReport, kServerNote, true, false},
                         {"it begins behind the 16 KB of the reply", many, kBriefReport, kServerNote, true, true},
+                        {"and is longer than that", many, tooLong, kServerNote, true, false},
+                        {"a little longer than the 16 KB", "", justOver, kServerNote, false, false},
                         {"it fits", "Working note 0.\n\n", kBriefReport, kServerNote, false, true}};
   for (const Case& c : cases)
     for (const Seen way : {Seen::Turn, Seen::Routine, Seen::Raw}) {
       Kept kept;
       const std::string whole = c.before + c.report;
       const bool spills = whole.size() > 16000;
+      const bool all = way != Seen::Raw && whole.size() < 17000, notesOut = c.notesOut && !all;   // the turn reads all of it
       kept.adapter.pollScript = {agent::JobState::Running, agent::JobState::Done};
       kept.adapter.doneReply = (spills ? whole.substr(0, 16000) + "\n[cut at 16 KB]" : whole) + c.closing;
       kept.adapter.reportAt = (uint32_t)c.before.size();
@@ -692,9 +698,10 @@ static void test_a_cut_result_shows_the_report_and_its_closing_notes() {
       TEST_ASSERT_TRUE_MESSAGE(has(got, "was NOT called"), what.c_str());
       TEST_ASSERT_TRUE_MESSAGE(has(got, c.report.substr(0, 1500)), what.c_str());
       TEST_ASSERT_TRUE_MESSAGE(has(got, c.closing.substr(c.closing.empty() ? 0 : 1)), what.c_str());
-      TEST_ASSERT_EQUAL_MESSAGE(c.notesOut, has(got, "[the agent's earlier messages are left out here; the saved file has them]"), what.c_str());
-      TEST_ASSERT_EQUAL_MESSAGE(!c.notesOut && !c.before.empty(), has(got, "Working note 0"), what.c_str());
-      TEST_ASSERT_EQUAL_MESSAGE(c.whole, has(got, c.report), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(notesOut, (int)count(got, "[the agent's earlier messages are left out here; the saved file has them]"), what.c_str());
+      if (whole.size() < 17000) TEST_ASSERT_EQUAL_MESSAGE(!notesOut && !c.before.empty(), has(got, "Working note 0"), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(c.whole || all, has(got, c.report), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(spills && !all, (int)count(got, "[cut at 16 KB: the whole reply, " + std::to_string(whole.size()) + " bytes, is saved as "), what.c_str());
       TEST_ASSERT_TRUE_MESSAGE(std::any_of(kept.saved.begin(), kept.saved.end(),   // the file has all of it, as it was written
                                            [&](const auto& f) { return f.second.find(whole) != std::string::npos; }), c.what);
     }
@@ -713,10 +720,12 @@ static void pollsSession(Kept& kept, harness_test::PagedSession& s) {
 }
 
 // The reader's V1 and Y2: a report written in several messages begins with its first part, not with its longest one, or, when that
-// one lies too far behind, with as many parts as there is room for.
+// one lies too far behind, with as many parts as there is room for. So the owner's raw form (3,500 B); the report turn reads all parts
+// of these (lane E2-RPT2).
 static void test_a_report_in_several_messages_begins_with_its_first_part() {
-  // The sizes, the first part the turn reads, and how many parts from there on it reads whole.
-  struct Case { const char* what; std::vector<int> parts; int from, whole; bool closing; };
+  // The sizes, the first part that is read, and how many parts from there on are read whole. `turn`: by the report turn, as the reply
+  // is longer than its 17 KB.
+  struct Case { const char* what; std::vector<int> parts; int from, whole; bool closing, turn; };
   const Case cases[] = {{"three parts", {2600, 3000, 900}, 0, 1, false},
                         {"two parts that all but fit", {1600, 1880}, 0, 1, false},
                         {"two halves", {2000, 2000}, 0, 1, false},
@@ -724,7 +733,11 @@ static void test_a_report_in_several_messages_begins_with_its_first_part() {
                         {"a table that fills the view alone", {1500, 5000}, 1, 0, false},
                         {"three equal parts", {1600, 1600, 1600}, 1, 2, false},
                         {"five equal parts", {1000, 1000, 1000, 1000, 1000}, 2, 3, false},
-                        {"six parts and long closing lines", {800, 806, 812, 818, 824, 830}, 3, 3, true}};
+                        {"six parts and long closing lines", {800, 806, 812, 818, 824, 830}, 3, 3, true},
+                        {"three long parts", {9000, 10000, 8000}, 1, 1, false, true},
+                        {"three parts, the last one the longest", {5500, 6000, 7000}, 1, 2, false, true},
+                        {"notes and a long table", {4000, 15000}, 1, 1, false, true},
+                        {"five parts of 5,000", {5000, 5000, 5000, 5000, 5000}, 2, 3, true, true}};
   const auto part = [](int i, int size) { return "Part " + std::to_string(i) + " begins. " + std::string((size_t)size - 15 - (i > 9), 'p'); };
   for (const Case& c : cases) {
     harness_test::PagedSession s;
@@ -737,7 +750,14 @@ static void test_a_report_in_several_messages_begins_with_its_first_part() {
     Kept kept;
     pollsSession(kept, s);
     if (c.closing) kept.adapter.connectorAsked = "crm_x";   // its mark stands before the reply
-    const std::string got = resultSeen(kept, Seen::Turn);
+    if (!c.turn) {
+      Kept other;
+      pollsSession(other, s);
+      const std::string turn = resultSeen(other, Seen::Turn);
+      for (size_t i = 0; i < c.parts.size(); ++i) TEST_ASSERT_TRUE_MESSAGE(has(turn, part((int)i, c.parts[i])), c.what);
+      TEST_ASSERT_FALSE_MESSAGE(has(turn, "left out here"), c.what);
+    }
+    const std::string got = resultSeen(kept, c.turn ? Seen::Turn : Seen::Raw);
     TEST_ASSERT_TRUE_MESSAGE(has(got, part(c.from, std::min(c.parts[(size_t)c.from], 3000)).substr(0, 1800)), c.what);
     for (int i = 0; i < c.whole; ++i) TEST_ASSERT_TRUE_MESSAGE(has(got, part(c.from + i, c.parts[(size_t)(c.from + i)])), c.what);
     TEST_ASSERT_EQUAL_MESSAGE(c.from == 0, has(got, "Part 0 begins"), c.what);
@@ -1305,29 +1325,34 @@ static void test_a_refused_result_goes_out_alone() {
   }
 }
 
-// Lane E2-RPT2 (the review's T7): long reports never stop a chat. Six agents at once, and five waves of two, then five messages.
-// Each result fills its room of a request (a third of the head's limit for all of a turn). On a head whose requests hold 85,000 B a
-// report of an earlier turn shows as its first line when a request is over that, the oldest first; where the requests fit, each stays
-// as it was sent. Red before: the reports filled the request, the later ones were told to nobody and the messages were refused.
+// Lane E2-RPT2: agents that write long replies, a wave of them at a time. `smallHead` "": the direct head.
+static const char kRouted[] = "anthropic/claude-sonnet-5-5";   // its requests hold 85,000 B
 struct LongReports {
   Kept kept;
   Device dev;
   const int each;   // the agents of a wave
   const std::string what;
-  int started = 0;
-  size_t view;   // what the report turn shows of each
-  LongReports(const std::string& model, int eachWave, size_t shown) : dev(kept), each(eachWave), view(shown), what(model + ", " + std::to_string(eachWave) + " a wave") {
-    answersOf(kept, 0, 0);
-    dev.smallHead = model;
-    dev.bend = [this](std::vector<agent::JobEngine::FreshResult>& results) {
-      for (auto& f : results) f.text += "\n" + body(f.tag);
+  std::vector<size_t> first;   // of each agent, how much of its reply its report turn read
+  LongReports(const std::string& smallHead, int eachWave, size_t written = 16000) : dev(kept), each(eachWave), what(smallHead + ", " + std::to_string(eachWave) + " a wave") {
+    kept.adapter.pollBy = [this, written](const char* job) {
+      kept.adapter.doneReply = mark(std::atoi(std::strrchr(job, '-') + 1)) + std::string(written, 'x');
+      return agent::JobState::Done;
     };
+    head(smallHead);
+  }
+  void head(const std::string& smallHead) {   // the owner chose another one: the conversation is read in for it
+    dev.smallHead = smallHead;
     TEST_ASSERT_TRUE(dev.boot().ok());
   }
-  std::string body(const std::string& tag) const { return tag + "!" + std::string(view, 'x'); }
-  int whole(int from, int to) const {   // of the agents from..to, how many the last request shows whole
+  static std::string mark(int agent) { return "#" + std::to_string(agent) + "!"; }
+  size_t shown(int agent) const {   // of its reply, in the last request
+    const std::string& body = dev.model.last().body;
+    const size_t at = body.find(mark(agent));
+    return at == std::string::npos ? 0 : body.find_first_not_of('x', at + mark(agent).size()) - at - mark(agent).size();
+  }
+  int asRead() const {   // how many reports the last request shows as their turn read them
     int n = 0;
-    for (int i = from; i < to; ++i) n += has(dev.model.last().body, body((i < 10 ? "job000" : "job00") + std::to_string(i)));
+    for (size_t i = 0; i < first.size(); ++i) n += first[i] && shown((int)i + 1) == first[i];
     return n;
   }
   void says(const std::string& text) {
@@ -1341,8 +1366,8 @@ struct LongReports {
     const auto in = [this] { return (int)dev.jobs->peekFreshFor(dev.jobs->freshScopeFor(kChat)).size(); };
     dev.busyReports = true;
     plain::beginPersonRun(*dev.jobs, kChat);
-    for (int i = 0; i < each; ++i, ++started)
-      TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"a)" + std::to_string(started) + R"(","task":"look"})").success);
+    for (int i = 0; i < each; ++i)
+      TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"a)" + std::to_string(first.size() + (size_t)i) + R"(","task":"look"})").success);
     for (int i = 0; i < 40 && in() < each; ++i) dev.pumps(1, 5000);
     dev.busyReports = false;
     dev.sent.clear();
@@ -1350,46 +1375,137 @@ struct LongReports {
     dev.pumps(2, 1000);
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.sent.size(), what.c_str());
     TEST_ASSERT_TRUE_MESSAGE(has(dev.sent[0], "They are in."), (what + ": " + dev.sent[0]).c_str());
-    TEST_ASSERT_EQUAL_MESSAGE(each, whole(started - each, started), what.c_str());   // the new ones are whole
-    TEST_ASSERT_EQUAL_MESSAGE(started, dev.reportsRun, what.c_str());
+    for (int i = 0; i < each; ++i) first.push_back(shown((int)first.size() + 1));
+    TEST_ASSERT_EQUAL_MESSAGE((int)first.size(), dev.reportsRun, what.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)dev.delivered.size(), what.c_str());
   }
 };
+
+// Commit 3: how much of a helper's reply its report turn reads. All of one turn's results take a sixth of what the head's
+// conversation holds before a summary, in equal parts, and none is shown shorter than before (3,500 B) or longer than 17 KB. Red
+// before: 3,500 B, whatever the head.
+static void test_a_report_turn_reads_as_much_as_its_head_has_room_for() {
+  struct Case { const char* head; int each; size_t written, least, most; };
+  const Case cases[] = {{"", 1, 16000, 16000, 16000},          {"", 2, 16000, 16000, 16000},   {"", 6, 16000, 6000, 6222},   // 224,000 / 6 / 6
+                        {kRouted, 1, 16000, 8000, 8192},       {kRouted, 1, 8000, 8000, 8000}, {kRouted, 2, 16000, 3900, 4096},
+                        {kRouted, 6, 16000, 3300, 3500},       {kRouted, 2, 300, 300, 300}};
+  for (const Case& c : cases) {
+    LongReports r(c.head, c.each, c.written);
+    r.wave();
+    const std::string& body = r.dev.model.last().body;
+    for (const size_t n : r.first)
+      TEST_ASSERT_TRUE_MESSAGE(n >= c.least && n <= c.most, (r.what + ": " + std::to_string(n) + " of " + std::to_string(c.written)).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(c.each, (int)count(body, "[saved: agents/"), r.what.c_str());   // the line behind it names the file
+    TEST_ASSERT_EQUAL_MESSAGE(r.first[0] == c.written, !has(body, "x\xE2\x80\xA6"), r.what.c_str());
+  }
+}
+
+// A result that waited over a restart is read back from its file, whole; one that no file has keeps the 3,500 B, for its note can
+// never be shown as the line that names a file.
+static void test_a_waiting_or_unsaved_long_report() {
+  for (const bool saved : {true, false}) {
+    LongReports r("", 1);
+    if (!saved) r.kept.unsaved = true;
+    r.dev.busyReports = true;
+    TEST_ASSERT_TRUE(r.dev.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+    r.dev.pumps(3, 5000);
+    Device after(r.kept);
+    Device& dev = saved ? after : r.dev;
+    if (saved) TEST_ASSERT_TRUE(after.boot().ok());
+    dev.busyReports = false;
+    dev.model.push(sp::say("It is in."));
+    dev.pumps(6, 5000);
+    TEST_ASSERT_EQUAL(1, dev.reportTurns);
+    TEST_ASSERT_EQUAL(saved, has(dev.model.last().body, std::string(16000, 'x')));
+    TEST_ASSERT_EQUAL(!saved, has(dev.model.last().body, std::string(3400, 'x') + "xx") && !has(dev.model.last().body, std::string(3501, 'x')));
+  }
+}
+
+// The review's T7: long reports never stop a chat. Six agents at once, and five waves of two, then five messages, on a direct head
+// and on each wire of a head whose requests hold 85,000 B.
 static void test_long_reports_never_stop_the_chat() {
-  for (const char* model : {"", "anthropic/claude-sonnet-5-5", "openai/gpt-5.6", "mistral-large-2512"})   // "": a direct head; then each wire
+  for (const char* head : {"", kRouted, "openai/gpt-5.6", "mistral-large-2512"})
     for (const int each : {6, 2}) {
-      const bool small = *model;
-      LongReports r(model, each, small ? 28000 / each : 16000);
+      LongReports r(head, each);
       for (const char* m : {"one", "two", "three"}) r.says(m);
       for (int wave = 0; wave < (each == 6 ? 1 : 5); ++wave) r.wave();
       for (int i = 0; i < 5; ++i) {
         r.says("message " + std::to_string(i));
         const std::string& body = r.dev.model.last().body;
-        TEST_ASSERT_TRUE_MESSAGE(!small || body.size() <= 85000, r.what.c_str());
-        TEST_ASSERT_EQUAL_MESSAGE(r.started, (int)count(body, " saved whole as agents/"), r.what.c_str());   // none loses its file
-        if (!small || each == 6) TEST_ASSERT_EQUAL_MESSAGE(r.started, r.whole(0, r.started), r.what.c_str());   // they fit
+        TEST_ASSERT_TRUE_MESSAGE(!*head || body.size() <= 85000, r.what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE((int)r.first.size(), (int)count(body, " saved whole as agents/"), r.what.c_str());   // none loses its file
+        TEST_ASSERT_EQUAL_MESSAGE((int)r.first.size(), r.asRead(), r.what.c_str());   // they fit: each stays as it was sent
       }
-      TEST_ASSERT_EQUAL_MESSAGE(0, (int)r.dev.delivered.size(), r.what.c_str());
     }
 }
 
-// Lane E2-RPT2: reports as long as the report turn shows them today, two at every third message, on a head whose requests hold
-// 85,000 B: a summary may follow a wave (it takes a wave that is no longer recent), never one message after another.
+// Reports read on a large head, then the owner chooses one whose requests hold 85,000 B: what is stored stays as it was cut, and an
+// earlier turn's report shows as its first line where a request is over the limit, the oldest first. Red before the ladder took
+// them (commit 2): the messages were refused.
+static void test_reports_of_a_larger_head_never_stop_a_smaller_one() {
+  for (const char* head : {kRouted, "openai/gpt-5.6", "mistral-large-2512"}) {
+    LongReports r("", 2);
+    for (int wave = 0; wave < 3; ++wave) r.wave();
+    TEST_ASSERT_EQUAL(6, r.asRead());
+    r.head(head);
+    r.dev.sent.clear();
+    for (int i = 0; i < 5; ++i) {
+      r.says("message " + std::to_string(i));
+      const std::string& body = r.dev.model.last().body;
+      TEST_ASSERT_TRUE_MESSAGE(body.size() <= 85000, head);
+      TEST_ASSERT_EQUAL_MESSAGE(6, (int)count(body, " saved whole as agents/"), head);
+      TEST_ASSERT_TRUE_MESSAGE(r.asRead() >= 2 && r.asRead() < 6 && r.shown(6) == 16000 && !r.shown(1), (head + (": " + std::to_string(r.asRead()))).c_str());
+    }
+    r.wave();   // the next ones are cut for this head
+    TEST_ASSERT_TRUE_MESSAGE(r.first.back() > 3900 && r.first.back() <= 4096, head);
+  }
+}
+
+// The large head fails inside the report turn and a stand-in with a smaller limit answers: it reads the notes as they were cut.
+static void test_a_stand_in_reads_the_reports_as_they_were_cut() {
+  LongReports r("", 2);
+  r.dev.moreDeps = [](plain::ChatBindingDeps& d) {
+    d.fallbacks = [](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) {
+      plain::SlotSettings set;
+      set.key = [](const std::string&) { return std::string("sk-fake-binding"); };
+      plain::FallbackPlan plan;
+      plan.priority = {"mistral"};
+      plan.model = [](const std::string&) { return std::string("mistral-large-2512"); };
+      plain::fallbackSlots(set, plan, ask, out);
+    };
+  };
+  r.head("");
+  for (const char* m : {"one", "two", "three"}) r.says(m);
+  for (int i = 0; i < 3; ++i) r.dev.model.push(sp::transportCut(4000, "no response"));
+  r.wave();
+  TEST_ASSERT_TRUE(has(r.dev.model.last().body, "mistral-large-2512") && r.dev.model.last().body.size() <= 85000);
+  TEST_ASSERT_EQUAL(16000, (int)r.first[0]);
+  TEST_ASSERT_EQUAL(16000, (int)r.first[1]);
+}
+
+// Two helpers report at every third message, for 30 messages. How often the conversation is summarized, by the length of a message
+// and of an answer: a summary may follow a wave (it takes one that is no longer recent), never one message after another. The
+// counts are kept here so that a later change of the marks shows itself: reports of 16 KB bring none more than reports of 3,400 B on
+// a head whose requests hold 85,000 B, and one or two more on the direct head, which reads 320 KB of them.
 static void test_reports_start_no_summary_at_every_turn() {
-  for (const size_t words : {400, 1500}) {
-    LongReports r("anthropic/claude-sonnet-5-5", 2, 3300);
+  struct Case { const char* head; size_t words, written; int summaries; };
+  for (const Case& c : {Case{kRouted, 400, 3400, 5}, Case{kRouted, 400, 16000, 5}, Case{kRouted, 1500, 3400, 7}, Case{kRouted, 1500, 16000, 7},
+                        Case{"", 400, 3400, 0}, Case{"", 400, 16000, 1}, Case{"", 1500, 3400, 0}, Case{"", 1500, 16000, 2}}) {
+    LongReports r(c.head, 2, c.written);
     int summaries = 0, row = 0, longest = 0;
     r.dev.model.respondWith([&](const sp::Recorded& q, size_t) {
-      if (has(q.body, "\"tools\"")) return sp::say("They are in. " + std::string(words, 'r'));
+      if (has(q.body, "\"tools\"")) return sp::say("They are in. " + std::string(c.words, 'r'));
       return sp::say("+F Fact " + std::to_string(++summaries) + ": the two of them went through the day and its small jobs, " + std::string(200, 'f') + ".");
     });
     for (int i = 0; i < 30; ++i) {
       const int before = summaries;
-      TEST_ASSERT_TRUE_MESSAGE(r.dev.say("message " + std::to_string(i) + " " + std::string(words, 'm')).ok(), r.what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(r.dev.say("message " + std::to_string(i) + " " + std::string(c.words, 'm')).ok(), r.what.c_str());
       if (i % 3 == 2) r.wave();
       longest = std::max(longest, row = summaries > before ? row + 1 : 0);
     }
-    TEST_ASSERT_GREATER_THAN_INT(2, summaries);   // the days are long enough to be summarized
-    TEST_ASSERT_EQUAL_INT_MESSAGE(1, longest, (std::to_string(words) + " B a message, summaries " + std::to_string(summaries)).c_str());
+    const std::string what = r.what + ", " + std::to_string(c.words) + " B a message, " + std::to_string(c.written) + " B a report";
+    TEST_ASSERT_EQUAL_INT_MESSAGE(c.summaries, summaries, what.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(longest <= 1, what.c_str());
   }
 }
 
@@ -3259,7 +3375,11 @@ int main(int, char**) {
   RUN_TEST(test_long_results_share_no_line_of_the_conversation);
   RUN_TEST(test_a_told_result_is_not_sent_again_beside_a_silent_one);
   RUN_TEST(test_a_refused_result_goes_out_alone);
+  RUN_TEST(test_a_report_turn_reads_as_much_as_its_head_has_room_for);
+  RUN_TEST(test_a_waiting_or_unsaved_long_report);
   RUN_TEST(test_long_reports_never_stop_the_chat);
+  RUN_TEST(test_reports_of_a_larger_head_never_stop_a_smaller_one);
+  RUN_TEST(test_a_stand_in_reads_the_reports_as_they_were_cut);
   RUN_TEST(test_reports_start_no_summary_at_every_turn);
   RUN_TEST(test_a_result_behind_the_first_of_a_told_note_is_told);
   RUN_TEST(test_the_files_of_waiting_results_are_known);
