@@ -21,9 +21,7 @@ const char kMistralList[] =
     R"("vision":true,"ocr":false,"classification":false,"moderation":false,"audio":false},"name":"mistral-large-4",)"
     R"("description":"Mistral Large 4","max_context_length":262144,"aliases":[],"deprecation":null,"type":"base"}]})";
 
-bool sees(const std::string& provider, const std::string& model, uint32_t nowMs = 0) {
-  return plain::seesPhotos(provider, model, nowMs);
-}
+bool sees(const std::string& provider, const std::string& model) { return plain::seesPhotos(provider, model); }
 
 std::map<std::string, std::string> s_store;   // the device's stored lists, by provider
 int storeSays(const char* host, const char* model) {
@@ -38,7 +36,6 @@ struct Listed {   // the stores in place for one test
   ~Listed() {
     orch::installImageInputLookup(nullptr);
     s_store.clear();
-    plain::forgetPhotoSightForTest();
   }
   std::vector<orch::ModelInfo> add(const std::string& provider, const std::string& body) {
     orch::ModelHarvest h;
@@ -189,7 +186,7 @@ static void test_fbk1_one_answer_to_whether_a_model_sees() {
   TEST_ASSERT_EQUAL_STRING_MESSAGE("", blindBinding.c_str(), "said not to see, the row sends pixels");
 }
 
-// ---- a refusal is remembered for the model, for a day ------------------------------------------------------------------
+// ---- a refusal is the photo's and the turn's, never the model's ---------------------------------------------------------
 // A head that refuses every request with a photo in it (400, no reason the device reads) and answers the others.
 void refusesPhotos(Device& dev, const std::string& reply = "Noted.") {
   dev.model.respondWith([reply](const sp::Recorded& r, size_t) {
@@ -216,63 +213,53 @@ void mistralHead(Device& dev, const std::string& model) {
   TEST_ASSERT_TRUE(dev.boot(model).ok());
 }
 
-// A list that says yes where the model takes none: one refused request, not one for each photo and not one a message.
-static void test_fbk1_a_wrong_yes_costs_one_refused_request() {
+// The first photos after a start are refused (a damaged file, a moment's fault): the next ones go as images, in every chat.
+static void test_fbk1_a_bad_photo_first_after_a_start_blinds_nobody() {
   Listed list(kMistralList);
+  orch::TurnImages card;   // every photo, as the card holds them
+  for (const char* ref : {"00000000000000a1", "00000000000000a2", "00000000000000b1", "00000000000000b2"}) {
+    onePhoto(card);
+    card.items.back().ref = ref;
+  }
   Device dev;
+  dev.stored = &card;
   mistralHead(dev, "zai-glm-5-4");
   refusesPhotos(dev);
   Seen s = photosTo(dev, "00000000000000a1", "00000000000000a2");
   TEST_ASSERT_EQUAL_MESSAGE(2, (int)s.asked, "refused, then the same one without its photos");
   TEST_ASSERT_EQUAL(0, (int)s.pixels);
-  TEST_ASSERT_FALSE(sees("mistral", "zai-glm-5-4"));
-  TEST_ASSERT_FALSE_MESSAGE(sees("cumulo", "mistral/zai-glm-5-4"), "the same model over the router");
-  for (int i = 0; i < 3; ++i) {   // new photos every time
-    dev.ms += 60000;
-    const std::string n = std::to_string(i);
-    s = photosTo(dev, "00000000000000b" + n, "00000000000000c" + n);
-    TEST_ASSERT_EQUAL_MESSAGE(1, (int)s.asked, "asked with the photos again");
-    TEST_ASSERT_TRUE(s.lines >= 2);
-  }
-  dev.ms += plain::kPhotoRefusalMs - 5 * 60000;   // still inside the day
-  TEST_ASSERT_EQUAL(1, (int)photosTo(dev, "00000000000000d1", "00000000000000d2").asked);
-  dev.ms += 10 * 60000;   // a day after it: the refusal may have had another cause
-  TEST_ASSERT_EQUAL_MESSAGE(2, (int)photosTo(dev, "00000000000000d3", "00000000000000d4").asked, "asked once more");
+  TEST_ASSERT_TRUE_MESSAGE(sees("mistral", "zai-glm-5-4"), "the model was judged by one refusal");
+  dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Two pictures."); });
   dev.ms += 60000;
-  TEST_ASSERT_EQUAL_MESSAGE(1, (int)photosTo(dev, "00000000000000d5", "00000000000000d6").asked, "and remembered for another");
-  plain::forgetPhotoSightForTest();   // a restart asks once more
-  dev.ms += 60000;
-  TEST_ASSERT_EQUAL(2, (int)photosTo(dev, "00000000000000e1", "00000000000000e2").asked);
-  dev.ms += 60000;
-  TEST_ASSERT_EQUAL(1, (int)photosTo(dev, "00000000000000e3", "00000000000000e4").asked);
+  s = photosTo(dev, "00000000000000b1", "00000000000000b2");
+  TEST_ASSERT_EQUAL(1, (int)s.asked);
+  TEST_ASSERT_EQUAL_MESSAGE(4, (int)s.pixels, "the new two, and the two before, which nothing says are bad");
 }
 
-// The day over the millisecond clock's end (49.7 days), for a refusal at any time of it; an answer with photos has no end.
-static void test_fbk1_a_refusal_lapses_after_a_day_of_the_clock() {
-  Listed list(kMistralList);
-  constexpr uint32_t kDay = 24u * 3600u * 1000u, kMin = 60000u;
-  static_assert(plain::kPhotoRefusalMs == kDay, "a day");
-  for (const uint32_t at : {1u, kDay, 0x7FFFFFFFu, 0x80000000u, 0u - kDay - 1u, 0u - kDay, 0u - kDay / 2, 0u - kMin, 0u - 1u}) {
-    plain::forgetPhotoSightForTest();
-    const std::string m = std::to_string(at);
-    TEST_ASSERT_TRUE_MESSAGE(plain::photosRefusedBy("mistral", "zai-glm-5-4", at), m.c_str());
-    for (const uint32_t after : {0u, kMin, kDay / 2, kDay - 1u})
-      if (at + after) TEST_ASSERT_FALSE_MESSAGE(sees("mistral", "zai-glm-5-4", at + after), m.c_str());
-    if (at > kMin) TEST_ASSERT_FALSE_MESSAGE(sees("mistral", "zai-glm-5-4", at - kMin), "a turn that began before it");
-    TEST_ASSERT_FALSE_MESSAGE(sees("mistral", "zai-glm-5-4", 0), "no clock: no lapse");
-    const uint32_t over = at + kDay ? at + kDay : 1;
-    (void)sees("anthropic", "claude-haiku-5-5", over);   // any question lets it go
-    for (const uint32_t after : {kDay, kDay + kMin, 0x80000000u, 0u - kMin, 0u, kMin})   // so it is not back when the clock is
-      TEST_ASSERT_TRUE_MESSAGE(sees("mistral", "zai-glm-5-4", at + after), m.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(plain::photosRefusedBy("mistral", "zai-glm-5-4", over), "judged anew");
-    TEST_ASSERT_FALSE(sees("mistral", "zai-glm-5-4", over + kMin));
-    plain::forgetPhotoSightForTest();
-    plain::photosAnswered("mistral", "zai-glm-5-4", at);
-    for (const uint32_t after : {kMin, kDay + kMin, 0x80000000u}) {
-      TEST_ASSERT_FALSE_MESSAGE(plain::photosRefusedBy("mistral", "zai-glm-5-4", at + after), "it answered with photos");
-      TEST_ASSERT_TRUE(sees("mistral", "zai-glm-5-4", at + after));
-    }
+// How likely a wrong yes is: the name rule against the router's own (visionFromModelName, run over the recorded ids of 13 Oct
+// 2026; the fixture names its commit). The router puts a price feed's answer first, which is not in it. A wrong yes costs a
+// refused request with each message that brings photos; a wrong no costs the photos.
+static void test_fbk1_the_name_rule_against_the_routers_list() {
+  orch::installImageInputLookup(nullptr);
+  orch::ModelHarvest h;
+  h.provider = "cumulo";
+  h.now = (uint32_t)kEpoch0;
+  const std::string body = fileText("test/support/fixtures/router_vision_rule_f7d43981.json");
+  orch::harvestBody(h, body.data(), body.size());
+  orch::finishHarvest(h);
+  std::string wrongYes, wrongNo;
+  std::map<std::string, int> held;
+  for (const orch::ModelInfo& m : h.rows) {
+    if (m.upstream == "anthropic") continue;
+    ++held[m.upstream];
+    const bool byName = orch::headTakesImages(m.upstream, m.id), listed = m.hasCap(orch::CapVision);
+    if (byName && !listed) wrongYes += " " + m.upstream + "/" + m.id;
+    if (!byName && listed) wrongNo += " " + m.upstream + "/" + m.id;
   }
+  std::printf("fbk1: %d OpenAI, %d Mistral, %d Z.ai models; name yes, list no:%s\nfbk1: name no, list yes:%s\n", held["openai"],
+              held["mistral"], held["zai"], wrongYes.c_str(), wrongNo.c_str());
+  TEST_ASSERT_TRUE(held["openai"] > 80 && held["mistral"] > 10 && held["zai"] > 10);
+  TEST_ASSERT_EQUAL_STRING("", wrongYes.c_str());
 }
 
 // ---- at the sizes he met (24 Dec 2026) ---------------------------------------------------------------------------------
@@ -350,47 +337,6 @@ static void test_fbk1_two_large_photos_in_a_long_conversation_reach_the_backup()
   TEST_ASSERT_TRUE(capped <= b.bodyCap);
 }
 
-// The model is judged, never the photos: a head that sees gets them after it.
-static void test_fbk1_a_models_refusal_is_not_kept_against_the_photos() {
-  Listed list(kMistralList);
-  Device dev;
-  mistralHead(dev, "zai-glm-5-4");
-  refusesPhotos(dev);
-  orch::TurnImages set;
-  onePhoto(set);
-  dev.photos = &set;
-  TEST_ASSERT_TRUE(dev.say("[image 1/1 ref=0123456789abcdef] what is this?").ok());
-  TEST_ASSERT_FALSE(sees("mistral", "zai-glm-5-4"));
-  dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("A picture."); });
-  mistralHead(dev, "mistral-large-latest");   // he picks one that sees
-  dev.ms += 60000;
-  TEST_ASSERT_TRUE(dev.say("and now?").ok());
-  dev.photos = nullptr;
-  const Seen s = seenByMistral(dev);
-  TEST_ASSERT_EQUAL_MESSAGE(2, (int)s.pixels, "the message before's and this one's");
-  TEST_ASSERT_EQUAL(0, (int)s.lines);
-}
-
-// One bad photo stays that photo's: at a model whose own row says it sees, and at one that answered photos since the start.
-static void test_fbk1_one_bad_photo_blinds_no_model_that_sees() {
-  for (const char* model : {"mistral-large-latest", "zai-glm-5-4"}) {
-    Listed list(kMistralList);
-    Device dev;
-    mistralHead(dev, model);
-    dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Two pictures."); });
-    TEST_ASSERT_EQUAL_MESSAGE(2, (int)photosTo(dev, "00000000000000a1", "00000000000000a2").pixels, model);
-    refusesPhotos(dev);
-    dev.ms += 60000;
-    TEST_ASSERT_EQUAL_MESSAGE(2, (int)photosTo(dev, "00000000000000b1", "00000000000000b2").asked, model);
-    TEST_ASSERT_TRUE_MESSAGE(sees("mistral", model), model);
-    dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Two pictures."); });
-    dev.ms += 60000;
-    const Seen s = photosTo(dev, "00000000000000c1", "00000000000000c2");
-    TEST_ASSERT_EQUAL_MESSAGE(1, (int)s.asked, model);
-    TEST_ASSERT_TRUE_MESSAGE(s.pixels >= 2, model);
-  }
-}
-
 // The order of the answer: the list's yes or no, the model's own table row, the name rule.
 static void test_fbk1_the_list_then_the_table_then_the_name() {
   TEST_ASSERT_TRUE_MESSAGE(sees("zai", "glm-5.3-flash"), "no list: the table's own row");
@@ -413,10 +359,8 @@ static void test_fbk1_the_list_then_the_table_then_the_name() {
 
 static void run() {
   RUN_TEST(test_fbk1_the_list_then_the_table_then_the_name);
-  RUN_TEST(test_fbk1_a_wrong_yes_costs_one_refused_request);
-  RUN_TEST(test_fbk1_a_refusal_lapses_after_a_day_of_the_clock);
-  RUN_TEST(test_fbk1_a_models_refusal_is_not_kept_against_the_photos);
-  RUN_TEST(test_fbk1_one_bad_photo_blinds_no_model_that_sees);
+  RUN_TEST(test_fbk1_a_bad_photo_first_after_a_start_blinds_nobody);
+  RUN_TEST(test_fbk1_the_name_rule_against_the_routers_list);
   RUN_TEST(test_fbk1_one_answer_to_whether_a_model_sees);
   RUN_TEST(test_fbk1_two_large_photos_in_a_long_conversation_reach_the_backup);
   RUN_TEST(test_fbk1_a_backup_with_a_row_of_its_own_gets_both_photos);

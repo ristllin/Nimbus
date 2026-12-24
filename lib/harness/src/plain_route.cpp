@@ -1,8 +1,6 @@
 // The route of a head and the pre-flight of every request (plain/route.h), lane E2-R4a.
 #include "nimbus/harness/plain/route.h"
 
-#include <atomic>
-#include <cctype>
 #include <cstring>
 
 #include "nimbus/harness/output_caps.h"
@@ -119,18 +117,6 @@ uint16_t photoRule(const caps::ModelRow& row, PreflightState& own, RenderInput& 
 }
 
 // ---- does a model take photos (plain/photo_sight.h, lane E2-FBK1) ------------------------------------------------------
-// The models judged since the start: a hash of the upstream and the model, its low bit "it answered a request with photos"
-// (else: it refused them, at `atMs`); 0 is a free place. The turn's task writes, any task reads.
-constexpr uint32_t kSaw = 1;
-constexpr uint8_t kJudgedMax = 8;
-struct Judged {
-  std::atomic<uint32_t> entry{0}, atMs{0};
-};
-Judged g_judged[kJudgedMax];
-std::atomic<uint8_t> g_judgedNext{0};
-// A turn that began before the one that refused asks with its own, earlier start: no lapse.
-constexpr uint32_t kEarlierMs = 60u * 60u * 1000u;
-
 // The provider a request reaches and the model it is asked for: a router selector's own two.
 nimbus::orch::RouterRoute reached(const std::string& provider, const std::string& model) {
   if (provider == "cumulo") return nimbus::orch::resolveRouterRoute(model);
@@ -138,33 +124,6 @@ nimbus::orch::RouterRoute reached(const std::string& provider, const std::string
   r.upstream = provider;
   r.model = model;
   return r;
-}
-
-uint32_t judgedKey(const nimbus::orch::RouterRoute& r) {
-  uint32_t h = 2166136261u;
-  for (const char c : r.upstream + "/" + r.model) h = (h ^ (uint8_t)std::tolower((unsigned char)c)) * 16777619u;
-  h &= ~kSaw;
-  return h ? h : 2;
-}
-
-// The entry of a judged model; 0: not judged. Every question lets each refusal of more than a day ago go, so none comes
-// back when the clock has gone round (49.7 days), unless nobody asked anything for the 48 days between.
-uint32_t judgmentOf(uint32_t key, uint32_t nowMs) {
-  uint32_t found = 0;
-  for (Judged& j : g_judged) {
-    uint32_t v = j.entry.load(std::memory_order_acquire);
-    if (!v) continue;
-    const uint32_t age = nowMs - j.atMs.load(std::memory_order_relaxed) + kEarlierMs;
-    if (nowMs && !(v & kSaw) && age >= kPhotoRefusalMs + kEarlierMs) j.entry.compare_exchange_strong(v, 0);
-    else if ((v & ~kSaw) == key) found = v;
-  }
-  return found;
-}
-
-void judge(uint32_t entry, uint32_t nowMs) {   // the oldest place goes
-  Judged& j = g_judged[g_judgedNext.fetch_add(1, std::memory_order_relaxed) % kJudgedMax];
-  j.atMs.store(nowMs, std::memory_order_relaxed);
-  j.entry.store(entry, std::memory_order_release);
 }
 
 // A row of the model's own in the compiled table (never the one a slot keeps for models it does not know): 1 it takes
@@ -178,35 +137,13 @@ int tableImageInput(const nimbus::orch::RouterRoute& r) {
 
 }  // namespace
 
-bool seesPhotos(const std::string& provider, const std::string& model, uint32_t nowMs) {
+bool seesPhotos(const std::string& provider, const std::string& model) {
   const nimbus::orch::RouterRoute r = reached(provider, model);
-  const uint32_t judged = judgmentOf(judgedKey(r), nowMs);
-  if (judged && !(judged & kSaw)) return false;
   const int listed = nimbus::orch::listedImageInput(r.upstream, r.model);
   if (listed >= 0) return listed == 1;
   const int table = tableImageInput(r);
   return table >= 0 ? table == 1 : nimbus::orch::headTakesImages(r.upstream, r.model);   // no list spoke: the name rule
 }
-
-void photosAnswered(const std::string& provider, const std::string& model, uint32_t nowMs) {
-  const nimbus::orch::RouterRoute r = reached(provider, model);
-  const uint32_t key = judgedKey(r);
-  if (tableImageInput(r) != 1 && !judgmentOf(key, nowMs)) judge(key | kSaw, nowMs);
-}
-
-bool photosRefusedBy(const std::string& provider, const std::string& model, uint32_t nowMs) {
-  const nimbus::orch::RouterRoute r = reached(provider, model);
-  const uint32_t key = judgedKey(r);
-  if (tableImageInput(r) == 1 || judgmentOf(key, nowMs)) return false;
-  judge(key, nowMs);
-  return true;
-}
-
-#ifndef ARDUINO
-void forgetPhotoSightForTest() {
-  for (Judged& j : g_judged) j.entry.store(0);
-}
-#endif
 
 void resolveRow(const HeadEndpoint& head, const TurnCtx& turn, Route& out, const caps::RefusedFields* refused) {
   if (!out.hasSlot) return;
@@ -214,7 +151,7 @@ void resolveRow(const HeadEndpoint& head, const TurnCtx& turn, Route& out, const
   if (out.slot == caps::Slot::CustomChat && head.toolsVerified) out.caps.row.flags |= caps::flag::kTools;
   if (refused) out.refused = refused->fieldsFor(out.slot, out.model.c_str(), out.routed);
   // Photos by the answer the message was built on (lane E2-FBK1), never by the table alone.
-  if (!seesPhotos(out.provider, out.model, turn.startedMs)) out.caps.row = caps::narrowed(out.caps.row, caps::refused::kImage);
+  if (!seesPhotos(out.provider, out.model)) out.caps.row = caps::narrowed(out.caps.row, caps::refused::kImage);
   else if (!(out.refused & caps::refused::kImage)) out.caps.row.inputKinds |= caps::input::kImage;
 }
 

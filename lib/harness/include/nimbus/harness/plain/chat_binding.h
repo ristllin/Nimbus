@@ -1949,7 +1949,7 @@ class ChatBinding {
       t.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38
       // E2-CFIX1: the owner named this provider in his fall-back rules, so a head whose row takes images
       // sees what the head may see (the route's row rules still bound them; a file id never crosses).
-      t.seesPhotos = plain::seesPhotos(h.provider, h.model, d_.platform->nowMs());
+      t.seesPhotos = plain::seesPhotos(h.provider, h.model);
       out.push_back(std::move(t));
     }
   }
@@ -1976,7 +1976,7 @@ class ChatBinding {
     t.head.effort = headEffortFor(cfg_.provider, fb, providers::RoundKind::ToolRound, background_);
     t.cost = guardCostFor(b, r, coldWrite(t.dialect));
     t.cost.monthCeilingMicroUsd = ceilingNow();   // E2-Z38
-    t.seesPhotos = plain::seesPhotos(cfg_.provider, fb, d_.platform->nowMs());
+    t.seesPhotos = plain::seesPhotos(cfg_.provider, fb);
     t.notice = step.notice;
     t.movesPick = step.movesPick;
     out.push_back(std::move(t));
