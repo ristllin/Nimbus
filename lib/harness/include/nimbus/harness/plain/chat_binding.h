@@ -1127,15 +1127,31 @@ class ChatBinding {
       if (inView) in.untold = in.untold ? std::min(in.untold, inView) : inView;
       else in.reports.back() = " ", ++notes;   // its text below
     }
-    // One turn's results take a sixth of what the conversation holds before a summary, in equal parts (each at least the 3,500 B of
-    // the raw form): with two of 7 KB at every third message a small head's was summarized at up to 27 messages in a row.
-    nimbus::orch::tx::EngineSettings set;
-    nimbus::orch::tx::HeadBudget b;
-    const uint32_t room = notes && ownersMarks(set, b).ok() ? b.marks.high / 6 / notes : 0;
+    const uint32_t room = notes ? reportRoom() / notes : 0;
     for (size_t i = 0; i < results.size(); ++i)
       if (!in.reports[i].empty()) in.reports[i] = agentReportNote(results[i], room);
     if (!again.empty()) in.notes.push_back(dn::kReportAgain + again + dn::kReportAgainEnd);
     return any;
+  }
+
+  // The room of one turn's new results together, in equal parts (each at least the 3,500 B of the raw form): a sixth of what the
+  // conversation holds before a summary, and no more than a quarter less the reports that it holds already. With two of 7 KB at every
+  // third message a small head's conversation was summarized at up to 27 messages in a row; with a sixth for each turn, and a report at
+  // every message, the turns that always stay filled the mark (review W8).
+  uint32_t reportRoom() const {
+    namespace tx = nimbus::orch::tx;
+    tx::EngineSettings set;
+    tx::HeadBudget b;
+    if (!ownersMarks(set, b).ok()) return 0;
+    uint32_t held = 0;
+    tx::ArenaEntry e;
+    tx::Item it;
+    for (size_t i = arena_ ? arena_->count() : 0; i-- > 0;)
+      if (arena_->header(i, e).ok() && e.kind == tx::ItemKind::DeviceNote && engine_->head() && e.q > engine_->head()->thru &&
+          arena_->get(i, it).ok() && it.note == tx::NoteClass::Agent)
+        held += it.x.size();
+    const uint32_t shared = b.marks.high / 4;
+    return std::min(b.marks.high / 6, shared > held ? shared - held : 0);
   }
 
   // What becomes of the result of job `tag`, by the conversation in RAM. `before`: a turn had it and did not tell it; `inView`:

@@ -1285,7 +1285,8 @@ after a restart.
   of that turn holds this note and what stands behind it whole. No rung goes past it, and a full arena
   does not drop it. Where it does not fit, or where a summary takes it as the turn starts, no request goes out.
   A report is cut once, for the head its turn starts on (`JobEngine::FreshResult::shown`; the room is
-  a sixth of that head's compaction mark for all reports of the turn): a stand-in, or a head chosen
+  a sixth of that head's compaction mark for all reports of the turn, and at most a quarter of it less the reports that the
+  conversation holds already: `ChatBinding::reportRoom`): a stand-in, or a head chosen
   later, reads the stored note as it is. Compaction counts a report whole.
 - **Thinking on the guard round** (its last request, tool choice none): the model's row in
   `tools/model_caps/models.toml` says what is sent, never a model name in code. `thinking = adaptive`

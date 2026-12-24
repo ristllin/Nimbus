@@ -1401,12 +1401,19 @@ static void test_a_report_turn_reads_as_much_as_its_head_has_room_for() {
   for (const Case& c : cases) {
     LongReports r(c.head, c.each, c.written);
     r.wave();
-    const std::string& body = r.dev.model.last().body;
+    const std::string body = r.dev.model.last().body;
     for (const size_t n : r.first)
       TEST_ASSERT_TRUE_MESSAGE(n >= c.least && n <= c.most, (r.what + ": " + std::to_string(n) + " of " + std::to_string(c.written)).c_str());
     TEST_ASSERT_EQUAL_MESSAGE(c.each, (int)count(body, "[saved: agents/"), r.what.c_str());   // the line behind it names the file
     TEST_ASSERT_EQUAL_MESSAGE(r.first[0] == c.written, !has(body, "x\xE2\x80\xA6"), r.what.c_str());
   }
+  // Review W8: the reports that the conversation holds already share a quarter of the mark with the next ones, down to the 3,500 B.
+  LongReports r("", 1);
+  for (int i = 0; i < 5; ++i) r.wave();
+  const size_t left = 224000 / 4 - 3 * 16000;
+  for (int i = 0; i < 3; ++i) TEST_ASSERT_EQUAL(16000, (int)r.first[(size_t)i]);
+  TEST_ASSERT_TRUE_MESSAGE(r.first[3] > left - 900 && r.first[3] < left, std::to_string(r.first[3]).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(r.first[4] > 3300 && r.first[4] <= 3500, std::to_string(r.first[4]).c_str());
 }
 
 // A result that waited over a restart is read back from its file, whole; one that no file has keeps the 3,500 B, for its note can
@@ -1498,19 +1505,19 @@ static void test_long_reports_never_stop_the_chat() {
 static void test_reports_of_a_larger_head_never_stop_a_smaller_one() {
   for (const char* head : {kRouted, "openai/gpt-5.6", "mistral-large-2512"}) {
     LongReports r("", 2);
-    for (int wave = 0; wave < 3; ++wave) r.wave();
-    TEST_ASSERT_EQUAL(6, r.asRead());
+    for (int wave = 0; wave < 7; ++wave) r.wave();
+    TEST_ASSERT_EQUAL(14, r.asRead());
     r.head(head);
     r.dev.sent.clear();
     for (int i = 0; i < 5; ++i) {
       r.says("message " + std::to_string(i));
       const std::string& body = r.dev.model.last().body;
       TEST_ASSERT_TRUE_MESSAGE(body.size() <= 85000, head);
-      TEST_ASSERT_EQUAL_MESSAGE(6, (int)count(body, " saved whole as agents/"), head);
-      TEST_ASSERT_TRUE_MESSAGE(r.asRead() >= 2 && r.asRead() < 6 && r.shown(6) == 16000 && !r.shown(1), (head + (": " + std::to_string(r.asRead()))).c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(14, (int)count(body, " saved whole as agents/"), head);
+      TEST_ASSERT_TRUE_MESSAGE(r.asRead() >= 2 && r.asRead() < 14 && r.shown(14) == r.first[13] && !r.shown(1), (head + (": " + std::to_string(r.asRead()))).c_str());
     }
-    r.wave();   // the next ones are cut for this head
-    TEST_ASSERT_TRUE_MESSAGE(r.first.back() > 3900 && r.first.back() <= 4096, head);
+    r.wave();   // the next ones are cut for this head, whose share the ones before have used up
+    TEST_ASSERT_TRUE_MESSAGE(r.first.back() > 3300 && r.first.back() <= 3500, head);
   }
 }
 
@@ -1589,15 +1596,27 @@ static void test_a_stand_in_reads_the_reports_as_they_were_cut() {
   TEST_ASSERT_EQUAL(16000, (int)r.first[1]);
 }
 
-// Two helpers report at every third message, for 30 messages. How often the conversation is summarized, by the length of a message
-// and of an answer: a summary may follow a wave (it takes one that is no longer recent), never one message after another. The
-// counts are kept here so that a later change of the marks shows itself: reports of 16 KB bring none more than reports of 3,400 B on
-// a head whose requests hold 85,000 B, and one or two more on the direct head, which reads 320 KB of them.
+// Helpers report for 30 messages: how often the conversation is summarized, by the length of a message and of an answer, and how often
+// one message after another. The counts are kept so that a later change of the marks shows itself. Beside each row of reports of 16 KB
+// stands the one of reports of 3,400 B, which show whole as before this lane: the long ones bring at most one summary more, and never a
+// row of them where the short ones bring none (a routed Claude head with a report at every message has one with either). Red before
+// review W8 where a report came at every message: each turn took a sixth of the mark for itself, the six turns that always stay filled
+// it, and from the 7th message on every one started a summary (22 to 25 in a row).
 static void test_reports_start_no_summary_at_every_turn() {
-  struct Case { const char* head; size_t words, written; int summaries; };
-  for (const Case& c : {Case{kRouted, 400, 3400, 5}, Case{kRouted, 400, 16000, 5}, Case{kRouted, 1500, 3400, 7}, Case{kRouted, 1500, 16000, 7},
-                        Case{"", 400, 3400, 0}, Case{"", 400, 16000, 1}, Case{"", 1500, 3400, 0}, Case{"", 1500, 16000, 2}}) {
-    LongReports r(c.head, 2, c.written);
+  struct Case { const char* head; int each, every; size_t words, written; int summaries, row; };
+  const Case cases[] = {
+      {kRouted, 2, 3, 400, 3400, 5, 1},              {kRouted, 2, 3, 400, 16000, 5, 1},
+      {kRouted, 2, 3, 1500, 3400, 7, 1},             {kRouted, 2, 3, 1500, 16000, 7, 1},
+      {"", 2, 3, 400, 3400, 0, 0},                   {"", 2, 3, 400, 16000, 0, 0},
+      {"", 2, 3, 1500, 3400, 0, 0},                  {"", 2, 3, 1500, 16000, 0, 0},
+      {"mistral-large-2512", 1, 1, 400, 3400, 4, 1}, {"mistral-large-2512", 1, 1, 400, 16000, 4, 1},
+      {"openai/gpt-5.6", 1, 1, 400, 3400, 4, 1},     {"openai/gpt-5.6", 1, 1, 400, 16000, 5, 1},
+      {kRouted, 1, 1, 400, 3400, 17, 17},            {kRouted, 1, 1, 400, 16000, 17, 17},
+      {"mistral-large-2512", 1, 1, 1500, 3400, 12, 1}, {"mistral-large-2512", 1, 1, 1500, 16000, 12, 1},
+      {"", 2, 1, 400, 3400, 1, 1},                   {"", 2, 1, 400, 16000, 1, 1},
+  };
+  for (const Case& c : cases) {
+    LongReports r(c.head, c.each, c.written);
     int summaries = 0, row = 0, longest = 0;
     r.dev.model.respondWith([&](const sp::Recorded& q, size_t) {
       if (has(q.body, "\"tools\"")) return sp::say("They are in. " + std::string(c.words, 'r'));
@@ -1605,13 +1624,15 @@ static void test_reports_start_no_summary_at_every_turn() {
     });
     for (int i = 0; i < 30; ++i) {
       const int before = summaries;
+      r.dev.ms += 120000;   // two minutes between messages
       TEST_ASSERT_TRUE_MESSAGE(r.dev.say("message " + std::to_string(i) + " " + std::string(c.words, 'm')).ok(), r.what.c_str());
-      if (i % 3 == 2) r.wave();
+      if (i % c.every == c.every - 1) r.wave();
       longest = std::max(longest, row = summaries > before ? row + 1 : 0);
     }
-    const std::string what = r.what + ", " + std::to_string(c.words) + " B a message, " + std::to_string(c.written) + " B a report";
+    const std::string what = r.what + " at every " + std::to_string(c.every) + ". message, " + std::to_string(c.words) + " B a message, " +
+                             std::to_string(c.written) + " B a report";
     TEST_ASSERT_EQUAL_INT_MESSAGE(c.summaries, summaries, what.c_str());
-    TEST_ASSERT_TRUE_MESSAGE(longest <= 1, what.c_str());
+    TEST_ASSERT_EQUAL_INT_MESSAGE(c.row, longest, what.c_str());
   }
 }
 
