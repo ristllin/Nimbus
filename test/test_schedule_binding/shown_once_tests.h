@@ -299,6 +299,9 @@ void test_sml2_the_device_writes_one_row_a_message() {
   // Lane E2-UNA2 (review U11): a sub-agent's words pass the screen of a reply, the device's own lines do not need it.
   TEST_ASSERT_TRUE(has(src, "const bool outside = !g_jobs || g_jobs->deliversOutside();"));
   TEST_ASSERT_TRUE(has(src, "if (!deliver(chat, body, /*system=*/!outside, &queued)) return;"));
+  // Lane E2-SML5 (integration review I7): with no Telegram set up nothing ever takes them, so they do not wait for it: their row in
+  // the history is all there is, as for any other line.
+  TEST_ASSERT_TRUE_MESSAGE(has(src, "if (g_jobs && g_jobs->deliversResults() && telegram::enabled() && !localChat(chat)) {"), "results wait for a Telegram there is none of");
   // Lane E2-RPT2 (review W1): results as they are pass the same screen, and have no row before Telegram has them.
   TEST_ASSERT_TRUE(has(src, "      uint8_t unsure = g_jobs->resultsUnsure();\n"
                             "      try {   // X7: with no memory for the text or its parts they wait\n"

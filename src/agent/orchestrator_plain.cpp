@@ -3325,7 +3325,7 @@ JobEngine::Deps buildJobDeps() {
     bool queued = false;
     // Lane E2-UNA2: a sub-agent's words pass the screen of a reply (review U11); the device's own lines are exempt.
     const bool outside = !g_jobs || g_jobs->deliversOutside();
-    if (g_jobs && g_jobs->deliversResults() && !localChat(chat)) {
+    if (g_jobs && g_jobs->deliversResults() && telegram::enabled() && !localChat(chat)) {   // E2-SML5: no token, no waiting for it
       uint8_t unsure = g_jobs->resultsUnsure();
       try {   // X7: with no memory for the text or its parts they wait
         String out;
