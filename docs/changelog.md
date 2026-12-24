@@ -6,6 +6,76 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
+## v6.4.1 - You read why no AI service could answer, and backups get your photos
+
+A small release with fixes for what we found on 24 December. The update line the device shows is docs/release-notes/v6.4.1.txt: "When
+no AI service can answer, you read why, and backups get your photos". The earlier engine (v5.2.x) gets no new release.
+
+- **When no AI service can answer.**
+  - **What was wrong:** the message named only the service that was asked last. It did not say why the others gave nothing, nor what
+    was already done. After a refused key or an empty credit it came once, then a short line at most every ten minutes. Your messages
+    in between got no reply at all.
+  - **What is better:** one message says it for each of your services. For example: "There's a problem at the AI service (Z.ai) right now.
+    Try again in a minute. (ref A03-500) No other service answered. Anthropic is at the monthly limit you set. Mistral gave no answer in
+    time. Already done: budget/week47.csv changed, a message sent." Each message you send gets such an answer.
+  - What was done before a restart is named too, so you do not send the same thing twice.
+  - A backup that cannot take a conversation of this length is named. Before, it was passed over without a word.
+  - The device asks at most three services after the first one. Once it has waited three minutes for services that gave nothing, it asks no
+    further one and says so.
+  - The status card says when no other provider can answer either.
+- **Photos.**
+  - **What was wrong:** a model that takes images but has no entry of its own in the device got one line for each photo and no image, as
+    your main model and as a backup. We saw it with GLM 5.4 at Mistral. The device goes by the provider's own list of models now.
+  - When your message has photos, the backups that see photos are asked first.
+  - If a backup answered without seeing every photo, the device says so itself: "Heads-up: a backup answered without seeing your photo.
+    Ask again when the main AI service is back."
+  - A photo that one service refused goes to the next one as an image. What a backup refused, your main model gets with your next message.
+- **Answers while Telegram cannot be reached.**
+  - **What was wrong:** the device tried for 5 to 20 seconds, then the answer was lost and nothing told you.
+  - **What is better:** the answer waits and is sent once Telegram can be reached, in order and before the next one of that chat.
+- **Connectors.**
+  - **What was wrong:** the switch "Let answers from Mistral connectors go to the assistant's model when it runs on another provider" could
+    jump back on the page while the device was busy.
+  - **What is better:** it stays where you put it, and it holds at once, also for an answer that is just being written. If the device did not get
+    your click, the page says so and shows the switch as the device has it.
+  - Refresh and Check, pressed while the assistant writes, now show their result without a reload.
+- **What works differently, and you may not like:** when a message has photos, a backup that sees them comes before one that you put higher in
+  the order but that sees none. Messages without photos keep your order.
+- **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 up to v6.4.0 installs it by itself,
+  whatever the model. Coming from v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
+
+### Known limits
+
+The limits listed for v6.4.0 still hold, except these, cured above: the answer lost while Telegram cannot be reached, the model without an
+entry that gets no photos, and the message that names only the last service. Two are cured in part:
+
+- **A backup that cannot hold the whole conversation is still passed over.** The message says so now.
+- **A backup model that takes no images still does not see your photos.** It gets a line for each. The device tells you now.
+
+New ones, or ones we found on the way:
+
+- **An answer that waits for Telegram is lost when the device restarts.** The conversation has it, so ask for it again. The same happens in a long
+  outage to the oldest ones, once more than twelve parts wait (a long answer has several).
+- **With a model that takes four photos at a time,** the assistant cannot look at an older photo again while four newer ones are in the
+  conversation. It is told why. Send the photo again.
+- **Hosted instances (Virtual Nimbus)** stay on v5.2.1 and get none of this release.
+
+### Checked on a device
+
+The round on a board with this release put together is still to come.
+
+### Not yet checked on a device
+
+Everything in this release is checked by computer tests only so far:
+
+- a photo that a backup answers while the main service is at its limit;
+- the message when every service fails, also after a restart in the middle;
+- an answer that waits while Telegram cannot be reached;
+- the switch and the checks on the Connectors page while the assistant writes;
+- the update from v6.4.0, and the way back to it.
+
+No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
+
 ## v6.4.0 - Look-ups that stay in the conversation, and no more silence when a connector is down
 
 The update line the device shows is docs/release-notes/v6.4.0.txt: "Look-ups stay in the conversation, and a connector that is

@@ -375,10 +375,10 @@ def test_version_h_engine_two_line_is_not_read_as_the_release_version():
     assert len(engine2) == 1
     # An engine-2 image is never offered an engine-1 release as newer.
     assert _semver(engine2[0]) > _semver(ts.read_version(text))
-    # Lane E2-FLIP: the engine-2 line is v6.0.0 (v6.0.1 since lane E2-CARD1, v6.1.0 since lane E2-REL610, v6.2.0 since lane E2-REL620, v6.3.0 since lane E2-REL630, v6.4.0 since lane E2-REL640); the engine-1 line of this tree is v5.1.99, below every
+    # Lane E2-FLIP: the engine-2 line is v6.0.0 (v6.0.1 since lane E2-CARD1, v6.1.0 since lane E2-REL610, v6.2.0 since lane E2-REL620, v6.3.0 since lane E2-REL630, v6.4.0 since lane E2-REL640, v6.4.1 since lane E2-FBK1); the engine-1 line of this tree is v5.1.99, below every
     # released v5.2.x and equal to none (an engine-1 image of this tree is no release), and never the
     # engine-2 line (tag_shape would then let a v6.0.0 tag build the engine-1 nimbusd image).
-    assert engine2[0] == "v6.4.0"
+    assert engine2[0] == "v6.4.1"
     assert ts.read_version(text) == "v5.1.99"
     assert _semver(ts.read_version(text)) < (5, 2, 0)
     assert ts.read_engine2_version(text) == engine2[0]
