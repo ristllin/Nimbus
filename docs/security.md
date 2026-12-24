@@ -306,7 +306,8 @@ message, and none from a turn that has seen outside content.
 
 Sub-agents started by a turn nobody is writing run without the owner's connectors (unless his routine switch
 is on), may not name a connector skill, get no attach of his documents and no chat context, and save into
-none of his projects; the head is told in one line when an attach or project was dropped. A person's message
+none of his projects; the head is told when an attach was dropped, in the answer of that very start (engine 1:
+in one line at its next turn, for a project too). A person's message
 starts a run for that chat, with its own id: report turns may start at most 2 further waves of it, and a run
 at most 16 sub-agents in 2 hours; a refused wave is said in one plain line. A routine the owner's switch lets
 spend runs in its own run and never resets another. After a restart no run is open, so unattended spawns

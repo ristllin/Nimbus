@@ -1218,6 +1218,7 @@ bool JobEngine::runAdmits(const std::string& chatId, const orch::Spawn& s) {
 
 // The head hears in one line that an unattended spawn lost its attach and project (ruling 80).
 void JobEngine::noteSpawnStripped(const std::string& chatId, const orch::Spawn& s) {
+  if (d_.reportTurns) return;   // engine 2 says it in the start's own answer (plain_agents.cpp, lane E2-RPT2)
   SpawnNotes* n = spawnNotesFor(chatId, false);
   if (!n || n->folded) return;
   static const char kLine[] =

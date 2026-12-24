@@ -642,6 +642,7 @@ inline constexpr char kViewPhotoUnread[] = ": stored copy unreadable";
 inline constexpr char kAgentStarted[] = "started id=";
 inline constexpr char kAgentJob[] = " job=";
 inline constexpr char kAgentQueued[] = "queued";
+inline constexpr char kAgentNoFiles[] = " without its files: a turn nobody is writing cannot give it any";
 inline constexpr char kAgentNotStarted[] = "not started: ";
 inline constexpr char kAgentArgs[] = "invalid arguments";
 inline constexpr char kAgentNone[] = "no jobs";

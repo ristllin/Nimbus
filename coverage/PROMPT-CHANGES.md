@@ -3033,3 +3033,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-BIG1 (24 Dec 2026, the coordinator's ruling on the lane's review, B6)
 - prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
 - why: the provider runs a connector's calls inside its own answer. When that answer is too long and is dropped, a call in it may have sent, added or changed something, and nobody can read there whether it did. "nothing of it was kept" let the model, and the person, take it for not done, and ask for it a second time. The note says the possible effect as a fact now: "[device] No reply: the answer was longer than this device can take; nothing of it was kept, and connector calls in it may have run." (+40 B). The person's own line (A16, no model text) says it too: "Anything a connected service was asked to do may already be done." The note is no longer stored when words the model already wrote go out as the reply (review B9). The stored line of a routine whose answer was too long is the same text without its tag (review B8). Tests: test_plain_chat_binding long_answer_tests.h; test_schedule_binding test_a_run_whose_answer_is_too_long_has_failed.
+
+### PC-0750: a start says that its helper runs without its files
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 13782 -> 13845
+- sha8: 2e7b7027 -> 4aaa68e8
+- lane: E2-RPT2 (24 Dec 2026, list item 91, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a helper that a routine's or a report's turn starts with files runs without them, and the answer read "started id=... job=..." only. Neither the person nor the model learned of it until the next refused start named it. The answer of that very start ends with " without its files: a turn nobody is writing cannot give it any" now, for a started and for a waiting helper. Test: test_plain_agents test_a_start_says_that_its_helper_runs_without_its_files.

@@ -131,19 +131,21 @@ struct Tools {
     if (!spawnOf(a, s)) return orch::ToolResult::fail(tr::kAgentArgs);
     const std::set<std::string> before = openTags(journal());
     const uint32_t lines = d.jobs->linesSent();
+    (void)d.jobs->takeSpawnNotes(chatId);   // older ones: told when they came, a line to the person or that start's answer
     if (!d.jobs->enqueueSpawn(s, chatId, /*quiet=*/true)) return notStarted(d.jobs->takeSpawnNotes(chatId), lines);
+    const char* without = d.jobs->spawnsUnattended() && !s.attach.empty() ? tr::kAgentNoFiles : "";   // E2-RPT2 (item 91)
     if (d.dispatchNow) {
       d.jobs->noteSpawned();
       d.dispatchNow();
     }
     // Lane E2-SML4 (review S1): a new one goes to the back and only the front one is sent, so it waits exactly while any does. The
     // journal's new record and the notes are then an older one's.
-    if (d.jobs->pendingCount()) return orch::ToolResult::ok(tr::kAgentQueued);
+    if (d.jobs->pendingCount()) return orch::ToolResult::ok(std::string(tr::kAgentQueued) + without);
     orch::JobRecord r;
     const orch::Journal* j = journal();
     for (int i = 0; j && i < j->count(); ++i)
       if (j->get(i, r) && !before.count(r.tag) && chatId == r.chatId)
-        return orch::ToolResult::ok(std::string(tr::kAgentStarted) + r.tag + tr::kAgentJob + r.jobId);
+        return orch::ToolResult::ok(std::string(tr::kAgentStarted) + r.tag + tr::kAgentJob + r.jobId + without);
     return notStarted(d.jobs->takeSpawnNotes(chatId), lines);
   }
 

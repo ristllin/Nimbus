@@ -1987,6 +1987,37 @@ static void test_a_refused_start_is_told_once() {
 // free place is "queued", whatever became of an older one. Red before: with a full window it read the old reason of 'e', whose key
 // had been refused later ("not started", though 't' ran); with a free place the older queued one took it, and the answer named that
 // one's id (its agent_stop would have stopped the wrong helper), or that one's refusal.
+// Lane E2-RPT2 (list item 91). A helper that a routine or a report turn starts with files runs without them, and the answer of that
+// very start says so: started or waiting, and not when it did not start. Red before: "started id=job0000 ..." and no word of it
+// anywhere, until the next refused start's answer named it. And that answer names no older helper any more: an older refusal was
+// told when it came.
+static void test_a_start_says_that_its_helper_runs_without_its_files() {
+  const auto start = [](Device& dev, const std::string& name, bool files) {
+    return dev.call("agent_start", R"({"name":")" + name + R"(","task":"look up )" + name + "\"" + (files ? R"(,"files":["house/plan.md"])" : "") + "}");
+  };
+  const std::string without = plain::texts::tool_results::kAgentNoFiles;
+  for (const bool nobody : {false, true}) {   // a person's turn gives the files
+    Kept kept;
+    Device dev(kept);
+    kept.adapter.pollScript = {agent::JobState::Running};
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    if (nobody) dev.jobs->setSpawnOrigin(agent::JobEngine::SpawnOrigin{true, false, false, dev.jobs->beginRun()});
+    TEST_ASSERT_EQUAL(nobody, has(start(dev, "a", true).output, without));
+    TEST_ASSERT_FALSE(has(start(dev, "b", false).output, "without"));
+    for (const char* name : {"c", "d"}) TEST_ASSERT_TRUE(has(start(dev, name, false).output, "job"));
+    TEST_ASSERT_EQUAL_STRING((plain::texts::tool_results::kAgentQueued + (nobody ? without : std::string())).c_str(), start(dev, "e", true).output.c_str());
+    kept.adapter.dispatchErr = agent::FabricErr::Auth;
+    TEST_ASSERT_TRUE(dev.call("agent_stop", R"({"id":"job0000"})").success);
+    dev.pumps(2, 5000);   // 'e' is refused by the pump: the person reads the line
+    TEST_ASSERT_EQUAL(1, (int)dev.delivered.size());
+    TEST_ASSERT_TRUE(dev.call("agent_stop", R"({"id":"job0001"})").success);
+    dev.pumps(2, 5000);
+    const orch::ToolResult u = start(dev, "u", true);
+    TEST_ASSERT_FALSE(u.success);
+    TEST_ASSERT_TRUE_MESSAGE(has(u.error, "'u' did not start") && !has(u.error, "'e'") && !has(u.error, "'a'") && !has(u.error, "without"), u.error.c_str());
+  }
+}
+
 static void test_the_answer_to_a_start_is_about_that_helper() {
   using E = agent::FabricErr;
   const auto start = [](Device& dev, const std::string& name) {
@@ -2896,6 +2927,7 @@ int main(int, char**) {
   RUN_TEST(test_the_devices_own_job_lines_do_not_stop_the_next_order);
   RUN_TEST(test_a_refused_start_is_told_once);
   RUN_TEST(test_the_answer_to_a_start_is_about_that_helper);
+  RUN_TEST(test_a_start_says_that_its_helper_runs_without_its_files);
   RUN_TEST(test_the_first_order_behind_a_cut_report_is_held_to_the_rules);
   RUN_TEST(test_a_line_holds_no_more_of_the_heads_name_than_a_record);
   RUN_TEST(test_a_report_the_limit_stopped_is_told_when_the_limit_is_raised);
