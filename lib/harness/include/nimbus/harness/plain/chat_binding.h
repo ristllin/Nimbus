@@ -452,14 +452,14 @@ inline SummarizerRung rungOf(const HeadSlot& slot) {
 }
 
 // One message in.
-struct ChatMessage {
+struct ChatMessage {   // it lies on the poll task's stack under a whole turn: the small fields fill the gaps
   std::string text;
   std::string ch = "tg";                         // u.ch
   std::vector<uint64_t> src;                     // Telegram update ids
   int16_t tzMinutes = 0;
+  bool photosBlind = false;                      // TurnCtx::photosBlind: the head takes no images (E2-P-PHOTO)
   uint64_t m = 0;                                // the day-stream row it mirrors
   std::vector<nimbus::orch::tx::Part> parts;     // its photos (Image parts "p<ref>")
-  bool photosBlind = false;                      // TurnCtx::photosBlind: the head takes no images (E2-P-PHOTO)
   std::vector<std::string> stored;               // TurnInput::stored (lane E2-FIX10)
   // Lane E2-P-SUB: Owner for a person's message; AgentResult for a sub-agent's report turn (`reports`: each
   // is an agent device note, outside content, so the rails gate its writes; plain/agents.h).
@@ -470,8 +470,8 @@ struct ChatMessage {
   // Lane E2-SML3: a wake-up's or reminder's text written after outside content was read (schedule::ChatFire::outside): it is
   // the turn's task as ever, and the turn runs under the rails from its start.
   bool outside = false;
-  std::vector<agent::JobEngine::FreshResult>* reports = nullptr;   // lane E2-RPT2: a report turn's results; `fate` is set in each
   bool closed = false;       // lane E2-CCH2: the turn runs under a class of the unattended policy: its note says what is closed
+  std::vector<agent::JobEngine::FreshResult>* reports = nullptr;   // lane E2-RPT2: a report turn's results; `fate` is set in each
 };
 
 // Lane E2-P-FO: the heads a failed round may move to, as engine 1's fallbackOrder picks them
