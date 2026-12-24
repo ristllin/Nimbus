@@ -249,7 +249,7 @@ void pieceBlocks(Render& r, const plan::Piece& pc, const tx::Item& it) {
     case plan::PieceKind::AssistantText:
       return textBlock(r, pc, Role::Assistant, true, it.x, Over::Clip);
     case plan::PieceKind::DeviceNote:
-      return textBlock(r, pc, Role::User, true, it.x, Over::Clip);
+      return textBlock(r, pc, Role::User, true, textOf(r, pc, it), Over::Clip);
     case plan::PieceKind::Meta:
       r.m.open(Role::Assistant, pc.turn, true);
       r.w.raw(it.x);

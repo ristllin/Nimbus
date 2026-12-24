@@ -223,6 +223,15 @@ std::string agentReportNote(const JobEngine::FreshResult& f) {
   return head + "\n" + fenceOutsideContent(f.text + f.hint + f.provenance);
 }
 
+size_t noteShown(const orch::tx::Item& note, uint64_t closedThrough) {
+  const size_t whole = note.x.size();
+  if (note.note != orch::tx::NoteClass::Agent || note.q > closedThrough) return whole;
+  // A close of the fence with a line behind it: a note an older version joined from several reports, each with its own first line.
+  if (note.x.find(kOutsideContentCloseLine) != std::string::npos) return whole;
+  const size_t head = note.x.find('\n');
+  return head != std::string::npos && note.x.find(dn::kAgentSaved) < head ? head : whole;
+}
+
 namespace {
 
 // The chat a result reports to: the one that started it, else the arrival's.

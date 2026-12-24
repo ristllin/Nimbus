@@ -2350,7 +2350,7 @@ class TurnRun {
       return true;
     }
     bool climbed = false;
-    const uint64_t closedTo = over && closedBulkAbovePointer() ? closedStubThrough(ask) : 0;
+    const uint64_t closedTo = over ? closedStubThrough(ask) : 0;
     if (closedTo > l.closedThrough) {
       l.closedThrough = c_.ladderLine = closedTo;   // (1) the closed turns' bulk as stubs, oldest first, as far as needed
       climbed = true;
@@ -2395,37 +2395,22 @@ class TurnRun {
     return false;
   }
 
-  // Tier-2 bulk or a long call argument of a closed turn shown whole above the pointer and rung 1's line: what
-  // rung 1 would stub (lane E2-VERB: long arguments stay whole until the overflow path stubs them).
-  bool closedBulkAbovePointer() const {
-    tx::Item& it = t_.read;
-    const uint64_t from = std::max(c_.head.stub, t_.ladder.closedThrough);
-    for (size_t i = 0; i < d_.arena->count(); ++i) {
-      tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok() || (e.kind != tx::ItemKind::Result && e.kind != tx::ItemKind::Call)) continue;
-      if (e.q <= from || e.q > c_.lastClosedQ || !d_.arena->get(i, it).ok()) continue;
-      if (e.kind == tx::ItemKind::Call ? !it.st.empty() : it.cls == tx::ResultClass::Bulk) return true;
-    }
-    return false;
-  }
-
   // Rung 1's line (lane E2-FIX9, ruling 81: nothing leaves the request that does not have to): the closed turns'
   // bulk results and long arguments become stubs oldest first, only until what they free brings the body down to
   // kLadderLowPercent of its cap (each counted as its text, a lower bound of what the wire frees: escapes only add);
   // the next climb goes further when that was not enough. The line then stays (ChatState::ladderLine) while the
   // turns after it grow back to the cap, so they share one cached prefix instead of a line that moves every turn.
-  // The last closed item when the size is not known.
+  // Every one of them when the size is not known; the line as it stands when none is left. Lane E2-RPT2: a helper's report too
+  // (noteShown), above the line alone: the stub pointer does not shorten one.
   static constexpr size_t kLadderLowPercent = 75;
   uint64_t closedStubThrough(const ClimbAsk& ask) const {
-    if (ask.bodyBytes <= ask.bodyCap) return c_.lastClosedQ;
-    const size_t need = ask.bodyBytes - ask.bodyCap * kLadderLowPercent / 100;
-    const uint64_t from = std::max(c_.head.stub, t_.ladder.closedThrough);
+    const size_t need = ask.bodyBytes > ask.bodyCap ? ask.bodyBytes - ask.bodyCap * kLadderLowPercent / 100 : kNotBulk;
     const std::vector<uint64_t> listed = foldListed();
     size_t freed = 0;
-    uint64_t to = from;
+    uint64_t to = t_.ladder.closedThrough;
     for (size_t i = 0; i < d_.arena->count() && freed < need; ++i) {
       tx::ArenaEntry e;
-      if (!d_.arena->header(i, e).ok() || e.q <= from || e.q > c_.lastClosedQ) continue;
+      if (!d_.arena->header(i, e).ok() || e.q <= t_.ladder.closedThrough || e.q > c_.lastClosedQ) continue;
       const size_t frees = stubFrees(i, e, listed);
       if (frees == kNotBulk) continue;
       freed += frees;
@@ -2447,10 +2432,14 @@ class TurnRun {
     return listed;
   }
   // What rendering one closed item as its stub frees (its whole text less the stub); kNotBulk for an item rung 1 does
-  // not stub (no bulk result, no long argument, or one a fold already lists).
+  // not stub (no bulk result, no long argument, no saved report, or one that a fold lists or the pointer covers already).
   size_t stubFrees(size_t index, const tx::ArenaEntry& e, const std::vector<uint64_t>& listed) const {
-    if (e.kind != tx::ItemKind::Result && e.kind != tx::ItemKind::Call) return kNotBulk;
     tx::Item& it = t_.read;
+    if (e.kind == tx::ItemKind::DeviceNote) {
+      const size_t shown = d_.arena->get(index, it).ok() ? noteShown(it, e.q) : 0;
+      return shown && shown < it.x.size() ? it.x.size() - shown : kNotBulk;
+    }
+    if ((e.kind != tx::ItemKind::Result && e.kind != tx::ItemKind::Call) || e.q <= c_.head.stub) return kNotBulk;
     if (!d_.arena->get(index, it).ok() || std::binary_search(listed.begin(), listed.end(), e.q)) return kNotBulk;
     const bool bulk = e.kind == tx::ItemKind::Call ? !it.st.empty() : it.cls == tx::ResultClass::Bulk;
     if (!bulk) return kNotBulk;
@@ -2472,7 +2461,7 @@ class TurnRun {
     if (e.kind == tx::ItemKind::User) return it.x.size() + stampBytes(it);
     if (e.kind == tx::ItemKind::Call) return it.id.size() + it.n.size() + tx::shownArgs(it, showFacts()).size();
     if (e.kind == tx::ItemKind::Result) return shownBytes(it);
-    return it.x.size();
+    return e.kind == tx::ItemKind::DeviceNote ? noteShown(it, t_.ladder.closedThrough) : it.x.size();
   }
   static bool rendersText(tx::ItemKind k) {
     return k == tx::ItemKind::User || k == tx::ItemKind::Assistant || k == tx::ItemKind::Call ||

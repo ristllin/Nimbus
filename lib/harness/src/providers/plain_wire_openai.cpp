@@ -302,7 +302,7 @@ R7_NOINLINE void piece(Render& r, const plan::Piece& pc, const tx::Item& it) {
       return;
     case plan::PieceKind::DeviceNote:
       openMessage(r, Role::User, pc.turn, true);
-      return inputText(r, it.x, Over::Clip);
+      return inputText(r, textOf(r, pc, it), Over::Clip);
     case plan::PieceKind::Meta: return reasoning(r, it);
     case plan::PieceKind::Call: return callItem(r, pc, it);
     case plan::PieceKind::Result: return resultItem(r, pc, it);

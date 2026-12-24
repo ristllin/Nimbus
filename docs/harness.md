@@ -1275,6 +1275,13 @@ after a restart.
   turn) and sends `omissionLine` (the engine's `tx::omissionLine` text) in their place, only
   when that line is set; the line opens the request whenever the ladder names one, also when the
   turns it names were already dropped from RAM by a full arena. The wire writes no text of its own.
+- **A helper's report under the ladder** (lane E2-RPT2, `noteShown`): at or below
+  `LadderState::closedThrough`, the note of a report that is saved whole shows its first line only,
+  which names the agent, its id and the file. The plan, the three wires, what the climb counts as
+  freed and what rung 3 counts all ask that one function. A report without a saved file stays as it
+  is, and so does a note an older version joined from several reports. The stored pointer and the tool
+  fold do not touch a report: while a request fits, every report shows as it did when it came in.
+  Compaction counts a report whole.
 - **Thinking on the guard round** (its last request, tool choice none): the model's row in
   `tools/model_caps/models.toml` says what is sent, never a model name in code. `thinking = adaptive`
   sends `{"type":"disabled"}`, `between_tools` sends that type, both at effort high or below; `always_on`

@@ -281,6 +281,7 @@ struct Device {
       reportsRun += ran;
   }
   std::function<void(std::vector<agent::JobEngine::FreshResult>&)> bend;   // E2-RPT2: the results as the report turn gets them
+  std::string smallHead;   // the model of a head whose requests hold 85,000 B: through the Cumulo router ("<maker>/<model>"), else Mistral's
   bool quiet = false;   // quiet hours (orchestrator_plain.cpp quietNow): reports wait (E2-Z38)
   std::vector<std::string> reportChats;   // whose report turns ran
   bool messageWaits = false;   // a local turn is queued or a Telegram page held (main.cpp ownerMessageWaiting)
@@ -300,6 +301,13 @@ struct Device {
     c.provider = "anthropic";
     c.model = "claude-haiku-5-5";
     c.summarizerModel = "claude-haiku-5-5";
+    if (!smallHead.empty()) {
+      const bool routed = has(smallHead, "/");
+      c.provider = routed ? "cumulo" : "mistral";
+      c.host = routed ? "cumulo" : "api.mistral.ai";
+      c.model = c.summarizerModel = smallHead;
+      if (!has(smallHead, "claude")) c.dialect = routed ? plain::Dialect::OpenAIResponses : plain::Dialect::ChatCompletions;
+    }
     c.timeZone = "Europe/London";
     plain::ChatBindingDeps d;
     d.platform = &platform;
@@ -1290,6 +1298,94 @@ static void test_a_refused_result_goes_out_alone() {
     dev.model.push(sp::say("Fine."));   // and the chat goes on
     TEST_ASSERT_TRUE(dev.say("Thanks.").ok());
     TEST_ASSERT_TRUE(has(dev.sent.back(), "Fine."));
+  }
+}
+
+// Lane E2-RPT2 (the review's T7): long reports never stop a chat. Six agents at once, and five waves of two, then five messages.
+// Each result fills its room of a request (a third of the head's limit for all of a turn). On a head whose requests hold 85,000 B a
+// report of an earlier turn shows as its first line when a request is over that, the oldest first; where the requests fit, each stays
+// as it was sent. Red before: the reports filled the request, the later ones were told to nobody and the messages were refused.
+struct LongReports {
+  Kept kept;
+  Device dev;
+  const int each;   // the agents of a wave
+  const std::string what;
+  int started = 0;
+  size_t view;   // what the report turn shows of each
+  LongReports(const std::string& model, int eachWave, size_t shown) : dev(kept), each(eachWave), view(shown), what(model + ", " + std::to_string(eachWave) + " a wave") {
+    answersOf(kept, 0, 0);
+    dev.smallHead = model;
+    dev.bend = [this](std::vector<agent::JobEngine::FreshResult>& results) {
+      for (auto& f : results) f.text += "\n" + body(f.tag);
+    };
+    TEST_ASSERT_TRUE(dev.boot().ok());
+  }
+  std::string body(const std::string& tag) const { return tag + "!" + std::string(view, 'x'); }
+  int whole(int from, int to) const {   // of the agents from..to, how many the last request shows whole
+    int n = 0;
+    for (int i = from; i < to; ++i) n += has(dev.model.last().body, body((i < 10 ? "job000" : "job00") + std::to_string(i)));
+    return n;
+  }
+  void says(const std::string& text) {
+    dev.sent.clear();
+    dev.model.push(sp::say("Reply to " + text));
+    TEST_ASSERT_TRUE_MESSAGE(dev.say(text).ok(), what.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.sent.size(), what.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(dev.sent[0], "Reply to " + text), dev.sent[0].c_str());
+  }
+  void wave() {
+    const auto in = [this] { return (int)dev.jobs->peekFreshFor(dev.jobs->freshScopeFor(kChat)).size(); };
+    dev.busyReports = true;
+    plain::beginPersonRun(*dev.jobs, kChat);
+    for (int i = 0; i < each; ++i, ++started)
+      TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"a)" + std::to_string(started) + R"(","task":"look"})").success);
+    for (int i = 0; i < 40 && in() < each; ++i) dev.pumps(1, 5000);
+    dev.busyReports = false;
+    dev.sent.clear();
+    dev.model.push(sp::say("They are in."));
+    dev.pumps(2, 1000);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.sent.size(), what.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(dev.sent[0], "They are in."), (what + ": " + dev.sent[0]).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(each, whole(started - each, started), what.c_str());   // the new ones are whole
+    TEST_ASSERT_EQUAL_MESSAGE(started, dev.reportsRun, what.c_str());
+  }
+};
+static void test_long_reports_never_stop_the_chat() {
+  for (const char* model : {"", "anthropic/claude-sonnet-5-5", "openai/gpt-5.6", "mistral-large-2512"})   // "": a direct head; then each wire
+    for (const int each : {6, 2}) {
+      const bool small = *model;
+      LongReports r(model, each, small ? 28000 / each : 16000);
+      for (const char* m : {"one", "two", "three"}) r.says(m);
+      for (int wave = 0; wave < (each == 6 ? 1 : 5); ++wave) r.wave();
+      for (int i = 0; i < 5; ++i) {
+        r.says("message " + std::to_string(i));
+        const std::string& body = r.dev.model.last().body;
+        TEST_ASSERT_TRUE_MESSAGE(!small || body.size() <= 85000, r.what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(r.started, (int)count(body, " saved whole as agents/"), r.what.c_str());   // none loses its file
+        if (!small || each == 6) TEST_ASSERT_EQUAL_MESSAGE(r.started, r.whole(0, r.started), r.what.c_str());   // they fit
+      }
+      TEST_ASSERT_EQUAL_MESSAGE(0, (int)r.dev.delivered.size(), r.what.c_str());
+    }
+}
+
+// Lane E2-RPT2: reports as long as the report turn shows them today, two at every third message, on a head whose requests hold
+// 85,000 B: a summary may follow a wave (it takes a wave that is no longer recent), never one message after another.
+static void test_reports_start_no_summary_at_every_turn() {
+  for (const size_t words : {400, 1500}) {
+    LongReports r("anthropic/claude-sonnet-5-5", 2, 3300);
+    int summaries = 0, row = 0, longest = 0;
+    r.dev.model.respondWith([&](const sp::Recorded& q, size_t) {
+      if (has(q.body, "\"tools\"")) return sp::say("They are in. " + std::string(words, 'r'));
+      return sp::say("+F Fact " + std::to_string(++summaries) + ": the two of them went through the day and its small jobs, " + std::string(200, 'f') + ".");
+    });
+    for (int i = 0; i < 30; ++i) {
+      const int before = summaries;
+      TEST_ASSERT_TRUE_MESSAGE(r.dev.say("message " + std::to_string(i) + " " + std::string(words, 'm')).ok(), r.what.c_str());
+      if (i % 3 == 2) r.wave();
+      longest = std::max(longest, row = summaries > before ? row + 1 : 0);
+    }
+    TEST_ASSERT_GREATER_THAN_INT(2, summaries);   // the days are long enough to be summarized
+    TEST_ASSERT_EQUAL_INT_MESSAGE(1, longest, (std::to_string(words) + " B a message, summaries " + std::to_string(summaries)).c_str());
   }
 }
 
@@ -3006,6 +3102,8 @@ int main(int, char**) {
   RUN_TEST(test_long_results_share_no_line_of_the_conversation);
   RUN_TEST(test_a_told_result_is_not_sent_again_beside_a_silent_one);
   RUN_TEST(test_a_refused_result_goes_out_alone);
+  RUN_TEST(test_long_reports_never_stop_the_chat);
+  RUN_TEST(test_reports_start_no_summary_at_every_turn);
   RUN_TEST(test_a_result_behind_the_first_of_a_told_note_is_told);
   RUN_TEST(test_the_files_of_waiting_results_are_known);
   RUN_TEST(test_the_files_of_a_result_outlive_a_restart);

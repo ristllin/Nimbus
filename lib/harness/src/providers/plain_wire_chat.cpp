@@ -221,7 +221,7 @@ void textValue(Render& r, const plan::Piece& pc, const tx::Item& it) {
     return;
   }
   const bool line = pc.kind == plan::PieceKind::Line;
-  r.w.str(line ? r.p.lines[pc.line] : it.x, line ? Over::Refuse : Over::Clip);
+  r.w.str(line ? r.p.lines[pc.line] : textOf(r, pc, it), line ? Over::Refuse : Over::Clip);
 }
 
 void imagePart(Render& r, const plan::Photo& ph) {

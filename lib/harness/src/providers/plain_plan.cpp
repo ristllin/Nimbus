@@ -1562,6 +1562,15 @@ void callPiece(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
   if (b.f.sendable(args)) p.src = &args == &it.st ? Src::St : Src::Args;
 }
 
+void notePiece(Builder& b, const tx::Item& it, uint32_t idx) {
+  const size_t shown = noteShown(it, b.in.ladder ? b.in.ladder->closedThrough : 0);
+  Piece& p = b.add(PieceKind::DeviceNote, idx, it.turn);
+  p.src = Src::X;
+  if (shown == it.x.size()) return;
+  p.src = Src::Line;
+  p.line = b.line(it.x.substr(0, shown));
+}
+
 void itemPieces(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
   switch (it.kind) {
     case tx::ItemKind::User:
@@ -1571,7 +1580,7 @@ void itemPieces(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
       b.add(PieceKind::AssistantText, idx, it.turn).src = Src::X;
       return;
     case tx::ItemKind::DeviceNote:
-      b.add(PieceKind::DeviceNote, idx, it.turn).src = Src::X;
+      notePiece(b, it, idx);
       return;
     case tx::ItemKind::RoundMeta:   // the open turn's signed thinking, as stored; never a mark
       if (b.f.sendable(it.x)) b.add(PieceKind::Meta, idx, it.turn).src = Src::X;

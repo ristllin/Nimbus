@@ -119,7 +119,7 @@ using PhotoSizeFn = std::function<Status(const std::string& ref, size_t& len, st
 // owned by the engine and changed by its climb between two renders of the same request, so a
 // wire reads it through RenderInput::ladder. All zero: no rung applied.
 struct LadderState {
-  uint64_t closedThrough = 0;   // rung 1: render as if the stub pointer were max(stubPointer, this)
+  uint64_t closedThrough = 0;   // rung 1: render as if the stub pointer were max(stubPointer, this); reports: noteShown
   uint64_t stubThrough = 0;     // rung 2: tx::ShowFacts::ladderStubThrough (open-turn bulk)
   uint64_t omitThrough = 0;     // rung 3: whole turns whose items are all at or below this q are
                                 // left out, and omissionLine stands in their place as user text
@@ -128,6 +128,12 @@ struct LadderState {
   // whose head may not get them and that no head of theirs could take: tx::ShowFacts::stubConnectors).
   std::vector<std::string> stubConnectors;
 };
+
+// Lane E2-RPT2: how much of a device note's text a request shows: all of it, but of a helper's report at or below rung 1's line
+// (`closedThrough`, never the stub pointer: where a request fits, a report stays as it was sent) its first line alone, which the
+// device wrote and which names the helper and the saved file. One with no saved file is shown whole. The wires' plan and the
+// engine's ladder both ask here, so what is counted is what is sent.
+size_t noteShown(const nimbus::orch::tx::Item& note, uint64_t closedThrough);
 
 struct RenderInput {
   const TurnCtx* turn = nullptr;
