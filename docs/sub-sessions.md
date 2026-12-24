@@ -529,8 +529,10 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    (up to an hour), after it. A text of more than 4,000 bytes is several messages: those behind the first pass the device's
    reply queue, which holds 16 in RAM, and a restart loses what waits there. The oldest message in it stays until Telegram takes or
    refuses it; with fewer than four places free it is given up after six tries, as before, so a line that comes late in a long outage is
-   still taken. The files and the chat's history keep both. A message whose answer was lost, or that Telegram answered with a server
-   error, is sent at most twice in all, and then counts as sent; a restart in between can add one copy. On a hosted instance the results leave through its own
+   still taken, and a text of several messages waits until those behind the first have room. The files and the chat's history keep
+   both. A message whose answer was lost, or that Telegram answered with a server
+   error, is sent at most twice in all, and then counts as sent; a restart in between can add one copy. Where the check of replies to other
+   people is on (it is off by default), it reads a waiting text again at each try. On a hosted instance the results leave through its own
    Telegram sender, and nothing tries them again there. A report turn that starts the next helper without a word sends its results at once, and the
    later report tells them again. On a hosted instance a file sent with a caption does not count as a word, so the
    results follow it. A restart in the moment between the end of a report turn and the note that its results are told
