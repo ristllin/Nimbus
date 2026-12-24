@@ -821,7 +821,10 @@ class ChatBinding {
   // all the same, so deliverReports lets those go and the raw form after the minute does not repeat them.
   void judgeReports(std::vector<agent::JobEngine::FreshResult>& results) const {
     bool before = false, inView = false;
-    for (agent::JobEngine::FreshResult& f : results) f.fate = fateOf(f.tag, before, inView);
+    try {
+      for (agent::JobEngine::FreshResult& f : results) f.fate = fateOf(f.tag, before, inView);
+    } catch (const std::bad_alloc&) {   // no memory to read a stored report: those not judged wait as they are
+    }
   }
   // Lane E2-CCH2: what the provider runs itself in this turn (its own tools, the owner's connectors there). No access rule of
   // the device sees such a call, so it is decided here, for both hosts, by what the request carries: a person's message as

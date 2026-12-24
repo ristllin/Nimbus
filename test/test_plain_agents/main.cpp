@@ -44,6 +44,15 @@
 #include "nimbus/orch/tx/card_files.h"
 #include "nimbus/orch/vector_memory.h"   // kMcpNs - the LAN principal
 
+// Lane E2-RPT2: a device whose memory has no free block of this size (0: enough).
+static std::size_t g_noBlock = 0;
+void* operator new(std::size_t n) {
+  if (void* p = g_noBlock && n >= g_noBlock ? nullptr : std::malloc(n ? n : 1)) return p;
+  throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+
 namespace plain = agent::plain;
 namespace sp = harness_test::scripted;
 namespace tx = nimbus::orch::tx;
@@ -1362,13 +1371,13 @@ struct LongReports {
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.sent.size(), what.c_str());
     TEST_ASSERT_TRUE_MESSAGE(has(dev.sent[0], "Reply to " + text), dev.sent[0].c_str());
   }
+  int waiting() const { return (int)dev.jobs->peekFreshFor(dev.jobs->freshScopeFor(kChat)).size(); }
   void wave() {
-    const auto in = [this] { return (int)dev.jobs->peekFreshFor(dev.jobs->freshScopeFor(kChat)).size(); };
     dev.busyReports = true;
     plain::beginPersonRun(*dev.jobs, kChat);
     for (int i = 0; i < each; ++i)
       TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"a)" + std::to_string(first.size() + (size_t)i) + R"(","task":"look"})").success);
-    for (int i = 0; i < 40 && in() < each; ++i) dev.pumps(1, 5000);
+    for (int i = 0; i < 40 && waiting() < each; ++i) dev.pumps(1, 5000);
     dev.busyReports = false;
     dev.sent.clear();
     dev.model.push(sp::say("They are in."));
@@ -1419,6 +1428,50 @@ static void test_a_waiting_or_unsaved_long_report() {
     TEST_ASSERT_EQUAL(saved, has(dev.model.last().body, std::string(16000, 'x')));
     TEST_ASSERT_EQUAL(!saved, has(dev.model.last().body, std::string(3400, 'x') + "xx") && !has(dev.model.last().body, std::string(3501, 'x')));
   }
+}
+
+// No block of 10,000 B is free when two reports of 16 KB come due, with a report turn possible and without one, and none when a told
+// one is looked for after a restart: nothing leaves the pump, which would restart the device, and they come once memory is back.
+static void test_reports_wait_for_memory() {
+  LongReports r("", 2);
+  for (const bool held : {true, false}) {
+    r.dev.busyReports = true;
+    for (const char* a : {R"({"name":"sum","task":"add it up"})", R"({"name":"tax","task":"look it up"})"}) TEST_ASSERT_TRUE(r.dev.call("agent_start", a).success);
+    for (int i = 0; i < 40 && r.waiting() < 2; ++i) r.dev.pumps(1, 5000);
+    r.dev.busyReports = held;
+    g_noBlock = 10000;
+    bool left = false;
+    try {
+      r.dev.pumps(5, 1000);
+    } catch (const std::bad_alloc&) {
+      left = true;
+    }
+    g_noBlock = 0;
+    TEST_ASSERT_FALSE_MESSAGE(left, held ? "held" : "free");
+    TEST_ASSERT_EQUAL(held ? 0 : 1, (int)r.dev.model.requests().size());
+    r.dev.busyReports = false;
+    r.dev.model.push(sp::say("They are in."));
+    r.dev.pumps(3, 5000);
+    TEST_ASSERT_EQUAL(held ? 2 : 4, r.dev.reportsRun);
+    TEST_ASSERT_EQUAL(0, (int)r.dev.delivered.size());
+  }
+  Device after(r.kept);   // both waves were told; the mark of the last one was lost
+  TEST_ASSERT_TRUE(after.boot().ok());
+  agent::JobEngine::FreshResult f;
+  f.tag = "job0002";
+  std::vector<agent::JobEngine::FreshResult> results{f};
+  g_noBlock = 10000;
+  bool left = false;
+  try {
+    after.binding->judgeReports(results);
+  } catch (const std::bad_alloc&) {
+    left = true;
+  }
+  g_noBlock = 0;
+  TEST_ASSERT_FALSE(left);
+  TEST_ASSERT_TRUE(results[0].fate == agent::JobEngine::FreshResult::Fate::InTurn);
+  after.binding->judgeReports(results);
+  TEST_ASSERT_TRUE(results[0].fate == agent::JobEngine::FreshResult::Fate::Told);
 }
 
 // The review's T7: long reports never stop a chat. Six agents at once, and five waves of two, then five messages, on a direct head
@@ -3377,6 +3430,7 @@ int main(int, char**) {
   RUN_TEST(test_a_refused_result_goes_out_alone);
   RUN_TEST(test_a_report_turn_reads_as_much_as_its_head_has_room_for);
   RUN_TEST(test_a_waiting_or_unsaved_long_report);
+  RUN_TEST(test_reports_wait_for_memory);
   RUN_TEST(test_long_reports_never_stop_the_chat);
   RUN_TEST(test_reports_of_a_larger_head_never_stop_a_smaller_one);
   RUN_TEST(test_a_stand_in_reads_the_reports_as_they_were_cut);

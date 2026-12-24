@@ -475,6 +475,7 @@ class JobEngine {
   std::vector<FreshResult> peekFresh() const { return fresh_; }
 #endif
   std::vector<FreshResult> peekFreshFor(const FreshScope& s) const;
+  std::vector<FreshResult> takeResults(const FreshScope* s);   // those of `s` (null: all), out of here; restoreFresh puts them back
   void restoreFresh(std::vector<FreshResult> taken);
   // Lane E2-UNA2: these to their chats as they are, now; the parked ones wait on.
   void deliverRaw(std::vector<FreshResult> results);

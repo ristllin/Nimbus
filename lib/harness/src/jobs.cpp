@@ -744,27 +744,32 @@ std::string fenceOutsideContent(const std::string& text) {
 // Take the parked results in `scope` (every one when null), rendered as the seed; the
 // rest stay parked for their own chat's turn.
 std::string JobEngine::takeFresh(const FreshScope* scope, bool* unverified) {
-  std::vector<FreshResult> taken, kept;
-  for (auto& f : fresh_) (scope && !inScope(f, *scope) ? kept : taken).push_back(std::move(f));
-  fresh_ = std::move(kept);
+  const std::vector<FreshResult> taken = takeResults(scope);
   if (unverified) {
     *unverified = false;
     for (const auto& f : taken) *unverified = *unverified || f.unverified;
   }
-  if (taken.empty()) return "";
+  return taken.empty() ? std::string() : freshSeedBody(taken);
+}
+
+// The results themselves, moved: no copy of a long one is needed to hand it on (lane E2-RPT2).
+std::vector<JobEngine::FreshResult> JobEngine::takeResults(const FreshScope* scope) {
+  std::vector<FreshResult> taken, kept;
+  for (auto& f : fresh_) (scope && !inScope(f, *scope) ? kept : taken).push_back(std::move(f));
+  fresh_ = std::move(kept);
+  if (taken.empty()) return taken;
   takenRun_ = taken[0].run;   // one run, or none (fail closed)
   takenSaved_.clear();
   for (const auto& f : taken) {
     if (f.run != takenRun_) takenRun_ = 0;
     takenSaved_.insert(takenSaved_.end(), f.saved.begin(), f.saved.end());
   }
-  const std::string b = freshSeedBody(taken);
   drainedBeforeTake_ = drained_;   // restoreFresh puts the clock back with the results
   drained_ = false;   // single reset point: EVERY consumer (batch consolidation, a user
                       // turn folding results in, the raw fallback) clears the stuck
                       // clock - a stale t0 made the next batch false-trip the 60 s raw
                       // fallback (review finding 2026-07-13)
-  return b;
+  return taken;
 }
 
 std::string JobEngine::ownerResultsText() const { return ownerText(nullptr); }
@@ -826,13 +831,13 @@ void JobEngine::deliverOwnerFallback() {
     const FreshScope scope = freshScopeFor(chatId);
     const size_t before = fresh_.size();
     std::string text = ownerResultsText(scope);
-    (void)takeFreshResultsFor(scope, nullptr, nullptr, nullptr);
+    (void)takeResults(&scope);
     if (fresh_.size() == before) {   // its chat changed hands meanwhile: deliver it alone
       FreshScope only;
       only.chatId = chatId;
       only.owner = fresh_.front().byOwner;
       text = ownerResultsText(only);
-      (void)takeFreshResultsFor(only, nullptr, nullptr, nullptr);
+      (void)takeResults(&only);
       if (fresh_.size() == before) fresh_.erase(fresh_.begin());   // never loop
     }
     deliver(chatId, text, textOutside_);

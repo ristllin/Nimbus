@@ -267,11 +267,8 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
   ran = 0;
   if (!turn) return Status::fail(Err::InvalidArgument, "plain::deliverReports");
   const JobEngine::FreshScope scope = jobs.freshScopeFor(chatId);
-  std::vector<JobEngine::FreshResult> taken = jobs.peekFreshFor(scope);
-  std::vector<JobEngine::FreshResult> kept = heldOf(jobs, taken);
-  if (taken.empty()) return Status::success();
-  (void)jobs.takeFreshResultsFor(scope, nullptr, nullptr, nullptr);   // consumed here, put back below if not run
-  jobs.restoreFresh(std::move(kept));
+  std::vector<JobEngine::FreshResult> taken = jobs.takeResults(&scope);   // consumed here, put back below if not run
+  jobs.restoreFresh(heldOf(jobs, taken));
   const uint32_t run = jobs.takenRun();   // read once: what goes out raw below takes results too (review U12)
   while (!taken.empty()) {   // one turn per chat, in the order each chat's first result came (results kept in their order)
     const std::string chat = reportChat(taken.front(), chatId);
