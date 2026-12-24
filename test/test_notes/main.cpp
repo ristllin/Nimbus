@@ -300,10 +300,16 @@ static void test_a_saved_note_no_longer_waits() {
     std::string then;
     Origin origin;
     std::vector<std::string> left;
+    std::string before = setJson("tea", "old");
   };
   const std::string remove = R"({"op":"remove","key":"tea"})";
+  const std::string rule = R"({"op":"set","key":"tea","value":"green, no sugar","kind":"rule","pin":true})";
   const std::vector<std::string> all = {"p1", "p2", "p3", "p4", "p5"};
-  const Case cases[] = {{"the same words", setJson("tea", "green, no sugar", 0), Origin::Attended, {"p2", "p3", "p4"}},
+  const Case cases[] = {{"the same words, a fact kept unpinned: the pinned rule waits on", setJson("tea", "green, no sugar", 0), Origin::Attended, {"p2", "p3", "p4", "p5"}},
+                        {"the pinned rule itself", rule, Origin::Attended, {"p2", "p3", "p4"}},
+                        {"his yes leaves out the kind, the note is a rule already", setJson("tea", "green, no sugar"), Origin::Attended, {"p2", "p3", "p4"},
+                         R"({"op":"set","key":"tea","value":"old","kind":"rule","pin":true})"},
+                        {"his yes leaves out the kind, the note is a fact", setJson("tea", "green, no sugar"), Origin::Attended, {"p2", "p3", "p4", "p5"}},
                         {"other words", setJson("tea", "black"), Origin::Attended, all},
                         {"the remove", remove, Origin::Attended, {"p1", "p2", "p3", "p5"}},
                         {"kept as well", setJson("tea", "green, no sugar"), Origin::Unattended, {"p1", "p2", "p3", "p4", "p5", "p6"}},
@@ -311,9 +317,8 @@ static void test_a_saved_note_no_longer_waits() {
   for (const Case& c : cases) {
     MemIo io;
     Notebook nb(io);
-    TEST_ASSERT_TRUE(callJson(nb, setJson("tea", "old"), owner()).success);
-    for (const std::string& kept : {setJson("tea", "green, no sugar"), setJson("tea", "green"), setJson("milk", "green, no sugar"), remove,
-                                    std::string(R"({"op":"set","key":"tea","value":"green, no sugar","kind":"rule","pin":true})")}) {
+    TEST_ASSERT_TRUE(callJson(nb, c.before, owner()).success);
+    for (const std::string& kept : {setJson("tea", "green, no sugar"), setJson("tea", "green"), setJson("milk", "green, no sugar"), remove, rule}) {
       TEST_ASSERT_TRUE(callJson(nb, kept, owner(), Origin::Tainted).success);
       TEST_ASSERT_TRUE(callJson(nb, kept, member("444"), Origin::Tainted).success);
     }

@@ -488,10 +488,11 @@ inline std::string noteRefusedLine(const nimbus::orch::ToolResult& r) {
   return "Couldn't change that. Try again in a minute. (ref N05)";
 }
 
-// Whether held note `id` waits for `owner` (false when the shelf cannot be read).
-inline bool heldNoteWaits(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner, const std::string& id) {
+// Whether held note `id` waits for `owner`; `unread` when the shelf cannot be read.
+inline bool heldNoteWaits(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner, const std::string& id,
+                          bool unread = false) {
   std::vector<nimbus::orch::notes::PendingNote> held;
-  if (!nb.pending(owner, held)) return false;
+  if (!nb.pending(owner, held)) return unread;
   for (const auto& p : held)
     if (p.id == id) return true;
   return false;
@@ -743,6 +744,10 @@ class HeldNoteWeb {
       run.swap(todo_);
     }
     std::vector<std::string> refused;
+    for (Answer& a : run) {
+      std::string id;
+      a.waited = a.approve && !isNoteRow(a.row) && heldNoteWaits(nb, whose(a.row, owner, id), id);
+    }
     for (const Answer& a : run) {
       std::string reply;
       bool refusedHere = false;
@@ -751,11 +756,7 @@ class HeldNoteWeb {
       } else if (isNoteRow(a.row)) {   // the owner removes one of his notes (G36)
         (void)ownerNoteAnswer(nb, owner, "remove note " + a.row.substr(a.row.find('-') + 1), reply, &refusedHere);
       } else {
-        std::string chat, id;
-        split(a.row, chat, id);
-        const nimbus::orch::Principal who =
-            chat.empty() ? owner : nimbus::orch::principalForRole(chat, nimbus::orch::Role::User);
-        (void)heldNoteAnswer(nb, who, (a.approve ? "approve note " : "deny note ") + id, reply, &refusedHere);
+        answerHeld(nb, owner, run, a, reply, refusedHere);
       }
       std::lock_guard<std::mutex> g(mu_);
       if (refusedHere) {   // the outcome, never the reply's words (lane E2-COPYB)
@@ -773,12 +774,25 @@ class HeldNoteWeb {
     bool approve;
     std::string row;
     std::string edit;
+    bool waited = false;   // an approval whose note waited when the pass began
   };
-  static void split(const std::string& row, std::string& chat, std::string& id) {
+  // The person whose kept note a row is, and the note's id.
+  static nimbus::orch::Principal whose(const std::string& row, const nimbus::orch::Principal& owner, std::string& id) {
     const std::string rest = row.substr(std::string(kPrefix).size());
     const size_t slash = rest.find('/');
-    chat = slash == std::string::npos ? std::string() : rest.substr(0, slash);
     id = slash == std::string::npos ? rest : rest.substr(slash + 1);
+    return slash == std::string::npos || !slash ? owner
+                                                : nimbus::orch::principalForRole(rest.substr(0, slash), nimbus::orch::Role::User);
+  }
+  // Lane E2-SML4 (review S7): an approval whose note an earlier one of this pass saved with it (the same words, kept twice) is
+  // done, not refused; one he turned down before is refused as ever.
+  static void answerHeld(nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& owner, std::vector<Answer>& run,
+                         const Answer& a, std::string& reply, bool& refused) {
+    std::string id;
+    const nimbus::orch::Principal who = whose(a.row, owner, id);
+    if (!a.waited || heldNoteWaits(nb, who, id, /*unread=*/true))
+      (void)heldNoteAnswer(nb, who, (a.approve ? "approve note " : "deny note ") + id, reply, &refused);
+    for (Answer& b : run) b.waited = b.waited && (a.approve || b.row != a.row);
   }
   void add(std::vector<HeldRow>& out, nimbus::orch::notes::Notebook& nb, const nimbus::orch::Principal& who,
            const std::string& chat, const std::string& label) {

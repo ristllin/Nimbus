@@ -1612,8 +1612,10 @@ no reply for words.
   another person's chat "Waiting for the owner's approval: ..." (`railKeptLine`). A kept
   `skill_save` has its own message to the owner and gets no second one.
 - **A note that is saved waits no longer** (lane E2-SML4): when a `note` call runs, by his yes in the chat, in
-  `/prefs` or on the Rules page, every kept call of the same person with the same operation, key and words leaves
-  the list (`Notebook::run`). Another text under that key keeps waiting.
+  `/prefs` or on the Rules page, every kept call of the same person that would change nothing any more leaves the list
+  (`Notebook::run`): the same operation, key and words, and a kind and a shelf left out or as they stand now. A rule
+  waits on beside a fact with its words, and another text under that key keeps waiting. Two approvals of one pass of
+  the page whose notes are alike are both done.
 - **The owner hears of a note kept in another person's chat** (lane E2-SML4): one line when a note was kept there
   since the last line and one of that person's still waits (`tellOthersNotes`), within 30 s and outside his quiet
   hours, with none of their words. A line the reply queue refused, or a list that could not be read, is tried again

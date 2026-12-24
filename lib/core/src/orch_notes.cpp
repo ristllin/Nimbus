@@ -441,11 +441,17 @@ ToolResult Notebook::run(const Request& r, const std::string& person) {
   if (!load(person, s)) return ToolResult::fail(kUnreadable);
   ToolResult ran = r.remove ? runRemove(r, person, s) : runSet(r, person, s);
   if (!ran.success) return ran;
-  // Lane E2-SML4: what just ran no longer waits for the owner's approval. A cut or a refused write before this leaves it waiting.
+  // Lane E2-SML4: a kept call that would change nothing any more no longer waits for the owner's approval. A cut or a refused
+  // write before this leaves it waiting.
   std::string file, rest;
   PendingNote done;
   done.remove = r.remove;
   done.note = r.note;
+  if (!r.remove) {   // as it stands now: a kind or a shelf the call left out is the note's own
+    const int at = findKey(s.pinned, r.note.key);
+    done.pin = at >= 0;
+    done.note.kind = (at >= 0 ? s.pinned[(size_t)at] : s.more[(size_t)findKey(s.more, r.note.key)]).note.kind;
+  }
   if (io_.read(person, Shelf::Pending, file) && withoutEntry(file, {}, done, rest)) (void)io_.write(person, Shelf::Pending, rest);
   return ran;
 }
@@ -620,18 +626,20 @@ bool Notebook::pending(const Principal& who, std::vector<PendingNote>& out) {
 
 namespace {
 
-bool sameCall(const PendingNote& a, const PendingNote& b) {
-  return a.remove == b.remove && a.note.key == b.note.key && a.note.value == b.note.value;
+// Whether the kept call `p` would change nothing beside what stands (review S7: a rule waits on beside a fact with its words).
+bool stands(const PendingNote& p, const PendingNote& now) {
+  return p.remove == now.remove && p.note.key == now.note.key && p.note.value == now.note.value &&
+         (p.remove || ((!p.kindGiven || p.note.kind == now.note.kind) && (p.pin < 0 || p.pin == now.pin)));
 }
 
-// The pending file without entry `id`, which is then `found`; with a blank id without every entry that would do what
-// `found` does (lane E2-SML4: the operation, the key, the words). False when there is none.
+// The pending file without entry `id`, which is then `found`; with a blank id without every entry that would
+// change nothing beside `found`, what stands now (lane E2-SML4). False when there is none.
 bool withoutEntry(const std::string& file, const std::string& id, PendingNote& found, std::string& rest) {
   bool hit = false;
   rest.clear();
   for (const Line& l : splitLines(file)) {
     PendingNote p;
-    if (parsePending(l.raw, p) && (id.empty() ? sameCall(p, found) : !hit && p.id == id)) {
+    if (parsePending(l.raw, p) && (id.empty() ? stands(p, found) : !hit && p.id == id)) {
       if (!id.empty()) found = p;
       hit = true;
       continue;

@@ -386,9 +386,11 @@ class PerPersonNotes : public nimbus::orch::notes::NotesIo {
  public:
   std::map<std::string, std::string> files;
   std::string unread;   // whose files do not open now
+  int readsLeft = -1;   // the card answers this many more reads (-1: all)
   bool available(const std::string& person) override { return !person.empty(); }
   bool read(const std::string& p, nimbus::orch::notes::Shelf s, std::string& out) override {
-    if (p == unread) return false;
+    if (p == unread || readsLeft == 0) return false;
+    if (readsLeft > 0) --readsLeft;
     out = files[p + "/" + std::to_string((int)s)];
     return true;
   }
@@ -496,6 +498,70 @@ static void test_the_owner_hears_once_of_a_note_kept_for_another_person() {
       TEST_ASSERT_TRUE(r.success);
       TEST_ASSERT_EQUAL(guest, r.output.find(nimbus::orch::notes::kApprovedElsewhere) != std::string::npos);
     }
+}
+
+// Lane E2-SML4 (review S7): two waiting notes with the same text stand as two rows on the page, and he approves both. A fact and
+// a pinned rule: both run, and the rule he approved stands. Two alike: the first one saves both, and the second is done, not
+// refused. An answer to a note that never waited, or that he turned down first, is still told. Red before: the fact took the rule
+// off the list, and he read "Not changed: there's nothing waiting with that ID".
+static void test_two_waiting_notes_with_the_same_words_are_both_approved() {
+  using nimbus::orch::notes::Origin;
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  const char* fact = R"({"op":"set","key":"tea","value":"green"})";
+  const char* rule = R"({"op":"set","key":"tea","value":"green","kind":"rule","pin":true})";
+  struct Answer {
+    bool approve;
+    const char* row;
+  };
+  struct Case {
+    const char* second;
+    std::vector<Answer> answers;
+    int refused, left;
+    const char* stands;
+  };
+  const Case cases[] = {{rule, {{true, "note-p1"}, {true, "note-p2"}}, 0, 0, "tea [rule]: green"},
+                        {rule, {{true, "note-p1"}}, 0, 1, "tea: green"},
+                        {fact, {{true, "note-p1"}, {true, "note-p2"}}, 0, 0, "tea: green"},
+                        {fact, {{true, "note-p1"}, {true, "note-p1"}}, 0, 0, "tea: green"},
+                        {fact, {{true, "note-p1"}, {true, "note-p9"}}, 1, 0, "tea: green"},
+                        {rule, {{false, "note-p2"}, {true, "note-p2"}, {true, "note-p1"}}, 1, 0, "tea: green"}};
+  for (const Case& c : cases)
+    for (const std::string& chat : {std::string(), std::string("2002")}) {   // his own notes, and a member's
+      PerPersonNotes io;
+      nimbus::orch::notes::Notebook nb(io);
+      const nimbus::orch::Principal who = chat.empty() ? owner : nimbus::orch::principalForRole(chat, nimbus::orch::Role::User);
+      for (const char* args : {fact, c.second}) {
+        ArduinoJson::JsonDocument a;
+        (void)deserializeJson(a, args);
+        TEST_ASSERT_TRUE(nb.keep(a.as<ArduinoJson::JsonObjectConst>(), who, Origin::Tainted).success);
+      }
+      plain::HeldNoteWeb web;
+      for (const Answer& a : c.answers) TEST_ASSERT_TRUE(web.queue(a.approve, chat.empty() ? a.row : "note-" + chat + "/" + (a.row + 5)));
+      TEST_ASSERT_EQUAL(c.refused, (int)web.pump(nb, owner).size());
+      std::vector<nimbus::orch::notes::PendingNote> left;
+      TEST_ASSERT_TRUE(nb.pending(who, left));
+      TEST_ASSERT_EQUAL(c.left, (int)left.size());
+      TEST_ASSERT_TRUE_MESSAGE(nb.pinnedBlock(who).find(c.stands) != std::string::npos, nb.pinnedBlock(who).c_str());
+    }
+  // The card stops answering at any read of the pass: a note that still waits after it was never called done.
+  bool whole = false;
+  for (int reads = 0; !whole; ++reads) {
+    TEST_ASSERT_TRUE(reads < 60);
+    PerPersonNotes io;
+    nimbus::orch::notes::Notebook nb(io);
+    ArduinoJson::JsonDocument a;
+    (void)deserializeJson(a, fact);
+    for (int i = 0; i < 2; ++i) TEST_ASSERT_TRUE(nb.keep(a.as<ArduinoJson::JsonObjectConst>(), owner, Origin::Tainted).success);
+    plain::HeldNoteWeb web;
+    TEST_ASSERT_TRUE(web.queue(true, "note-p1") && web.queue(true, "note-p2"));
+    io.readsLeft = reads;
+    const size_t refused = web.pump(nb, owner).size();
+    whole = io.readsLeft > 0;
+    io.readsLeft = -1;
+    std::vector<nimbus::orch::notes::PendingNote> left;
+    TEST_ASSERT_TRUE(nb.pending(owner, left));
+    TEST_ASSERT_TRUE_MESSAGE(left.size() <= refused, std::to_string(reads).c_str());
+  }
 }
 
 // Lane E2-Z3 (G36): the owner sees the notes engine 2 keeps (the pinned ones that ride every request and
@@ -713,6 +779,7 @@ int main(int, char**) {
   RUN_TEST(test_the_upkeep_routine_is_hidden_on_engine_2);
   RUN_TEST(test_the_rules_page_lists_members_notes_and_never_says_approved_before_the_device_did);
   RUN_TEST(test_the_owner_hears_once_of_a_note_kept_for_another_person);
+  RUN_TEST(test_two_waiting_notes_with_the_same_words_are_both_approved);
   RUN_TEST(test_the_owner_lists_and_removes_his_notes);
   RUN_TEST(test_the_owner_edits_a_note_from_the_rules_page);
   RUN_TEST(test_a_second_chats_compact_waits_its_turn);
