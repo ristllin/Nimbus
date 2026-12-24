@@ -36,6 +36,7 @@
 #include "nimbus/harness/plain/chat_binding.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/net/tg_poll_sched.h"   // messageWaits (E2-LAT3)
+#include "nimbus/net/tg_reply_drain.h"  // sendTgPartTried (E2-RPT2)
 #include "nimbus/orch/action_rules.h"
 #include "nimbus/orch/journal.h"
 #include "nimbus/orch/model_refresh.h"   // LocalTurnWait
@@ -260,6 +261,7 @@ struct Device {
   bool bootsLate = false;   // the chat boots in the pump that needs it, and again until it could
   void delivers(const std::string& c, const std::string& t) {
     if (channelDown && jobs->deliversResults()) return ++refused, jobs->notTaken();   // the device's resultsOut (lane E2-RPT2)
+    if (lostAnswers && jobs->deliversResults() && !postsWithoutAnswer(t)) return;
     delivered.push_back(c + "|" + t);
     outside.push_back(jobs->deliversOutside());
     if (!inConversation || c != kChat) return;   // the device's recordNotice: into the conversation, or owed to its next turn
@@ -270,6 +272,21 @@ struct Device {
       owed.push_back(n);
     }
     ++owedRows;
+  }
+
+  // The device's sendResultImpl on a slow line (lane E2-RPT2, X2): the post is written, and no answer comes before the try's bound.
+  int lostAnswers = 0;               // that many posts
+  std::vector<std::string> posted;   // what each of them carried
+  bool postsWithoutAnswer(const std::string& t) {
+    using namespace nimbus::net;
+    TgPartTries tries;
+    tries.unconfirmed = jobs->resultsUnsure();
+    uint32_t now = 0;
+    const TgPartEnd end = sendTgPartTried(
+        [&] { return posted.push_back(t), --lostAnswers, now += kTgPartBoundMs, TgTry{TgSend::Unconfirmed, 0, 0}; }, [&] { return now; },
+        [&](uint32_t ms) { now += ms; }, tries);
+    if (end != TgPartEnd::LeftAsSent) return jobs->notTaken(tries.unconfirmed), false;
+    return true;
   }
 
   // The device's pumpJobs and reportTurnIn: a report turn of `chat`; in quiet hours it waits (Busy) and its chat
@@ -2513,6 +2530,35 @@ static void test_findings_wait_until_telegram_is_back() {
     TEST_ASSERT_EQUAL_MESSAGE(0, (int)(dev->delivered.size() + dev->sent.size()), what);
   }
 }
+// Lane E2-RPT2 (last reading, X2): Telegram's answer to a post of findings is lost, once in each try. One such post is not taken as
+// out; the second is, over all tries, as the reply queue has it: two copies at most. Other findings, ready between the two, go in
+// their own message, with their own two. Red before: a copy a minute for as long as the answers got lost.
+static void test_findings_with_a_lost_answer_go_out_twice_at_most() {
+  for (int other = 0; other < 16; ++other) {   // the other helper starts that many pumps after the first post (0: none)
+    const std::string named = "the other after " + std::to_string(other);
+    const char* what = named.c_str();
+    Kept kept;
+    answersOf(kept, 0, 0);
+    Device dev(kept);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+    dev.model.push(sp::say(""));   // the report turn says nothing: its findings go out as they are
+    dev.lostAnswers = 100;
+    dev.pumps(6, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.posted.size(), what);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)dev.delivered.size(), "one post with no answer is not out");
+    if (other) {   // its report turn finds the first ones waiting, or due with its own
+      dev.pumps(other, 5000);
+      TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"other","task":"count it"})").success);
+      dev.model.push(sp::say(""));
+    }
+    dev.pumps(60, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(other ? 4 : 2, (int)dev.posted.size(), what);
+    TEST_ASSERT_EQUAL_MESSAGE(other ? 2 : 1, (int)dev.delivered.size(), what);   // told: in the conversation, and never again
+    for (const std::string& t : dev.posted) TEST_ASSERT_EQUAL_MESSAGE(2, (int)std::count(dev.posted.begin(), dev.posted.end(), t), t.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(other ? 2 : 1, (int)dev.model.requests().size(), what);
+  }
+}
 // Lane E2-RPT2 (review W1 and W3): the power goes before a report's stored answer is sent, and the router is away for minutes after
 // it. The chat cannot boot meanwhile, for the boot sends that answer. Whenever Telegram is back, and after one more restart in
 // between too, the person is told once: by the answer, or by the findings where they left first. Red before W3: by both then.
@@ -3797,6 +3843,7 @@ int main(int, char**) {
   RUN_TEST(test_a_report_cut_behind_a_connector_call_is_told_once);
   RUN_TEST(test_a_report_answer_the_channel_refused_sends_the_findings);
   RUN_TEST(test_findings_wait_until_telegram_is_back);
+  RUN_TEST(test_findings_with_a_lost_answer_go_out_twice_at_most);
   RUN_TEST(test_a_cut_answer_and_its_findings_are_told_once);
   RUN_TEST(test_a_told_report_is_never_followed_by_its_findings);
   RUN_TEST(test_an_answer_with_no_memory_to_send_it_sends_the_findings);

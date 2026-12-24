@@ -301,7 +301,7 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
                              "  doSendMessageImpl(chatId, text, 0, nullptr, &t);\n"
                              "  return t;") != std::string::npos);
   TEST_ASSERT_TRUE(bodyOf(e2, "static nimbus::net::TgPartEnd triedPart(")
-                       .find("  nimbus::net::TgPartTries tries;\n"
+                       .find("  nimbus::net::TgPartTries tries{0, unsure};\n"
                              "  const nimbus::net::TgPartEnd end = nimbus::net::sendTgPartTried(\n"
                              "      [&] {\n"
                              "        nimbus::net::TgTry t;\n"

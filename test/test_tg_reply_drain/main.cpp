@@ -151,8 +151,8 @@ struct PartRig {
   size_t posts = 0;
   std::vector<uint32_t> waits;
   bool throwOnPost = false;
+  TgPartTries t;
   TgPartEnd run() {
-    TgPartTries t;
     return sendTgPartTried(
         [this]() {
           ++posts;
@@ -205,6 +205,20 @@ void test_e2par1_a_lost_answer_twice_then_stop() {
   r.script.assign(10, TgTry{TgSend::Unconfirmed, 0, 0});
   TEST_ASSERT_EQUAL((int)TgPartEnd::LeftAsSent, (int)r.run());
   TEST_ASSERT_EQUAL((int)kTgUnconfirmedCopies, (int)r.posts);   // never a third copy
+}
+
+// Lane E2-RPT2 (last reading, X2): the count of lost answers goes on over the tries of one text (sendResultImpl keeps it).
+void test_e2rpt2_a_lost_answer_in_an_earlier_try_counts() {
+  PartRig first;
+  first.postMs = 20000;   // the bound is used up by the one post
+  first.script.assign(10, TgTry{TgSend::Unconfirmed, 0, 0});
+  TEST_ASSERT_EQUAL((int)TgPartEnd::Bound, (int)first.run());
+  TEST_ASSERT_EQUAL(1, (int)first.t.unconfirmed);
+  PartRig next;
+  next.t.unconfirmed = first.t.unconfirmed;
+  next.script = {notSent(), TgTry{TgSend::Unconfirmed, 0, 0}};
+  TEST_ASSERT_EQUAL((int)TgPartEnd::LeftAsSent, (int)next.run());
+  TEST_ASSERT_EQUAL(2, (int)next.posts);
 }
 
 void test_e2par1_a_429_waits_its_retry_after_only_inside_the_bound() {
@@ -548,6 +562,7 @@ int main(int, char**) {
   RUN_TEST(test_e2par1_the_20_s_bound_stops_before_the_count);
   RUN_TEST(test_e2par1_a_400_is_not_tried_again);
   RUN_TEST(test_e2par1_a_lost_answer_twice_then_stop);
+  RUN_TEST(test_e2rpt2_a_lost_answer_in_an_earlier_try_counts);
   RUN_TEST(test_e2par1_a_429_waits_its_retry_after_only_inside_the_bound);
   RUN_TEST(test_e2par1_the_retry_after_is_read_from_its_field);
   RUN_TEST(test_e2par1_a_429_with_no_body_is_known_and_not_tried_blindly);

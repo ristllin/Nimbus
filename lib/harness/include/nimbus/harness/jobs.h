@@ -449,6 +449,7 @@ class JobEngine {
     // told before.
     enum class Fate : uint8_t { InTurn, Raw, Told } fate = Fate::InTurn;
     uint32_t triedAt = 0;   // lane E2-RPT2: the channel took nothing of it then (notTaken; 0: not tried). It waits kRawAgainMs
+    uint8_t unsure = 0;     // and that many posts of it got no answer
   };
   static constexpr uint32_t kRawAgainMs = 60000;
   // Lane E2-Z41: is this parked result held now? The hold applies (to a routine's only, when so set) and lapses
@@ -464,6 +465,7 @@ class JobEngine {
   struct FreshScope {
     std::string chatId;
     bool owner = true;
+    int unsure = -1;   // lane E2-RPT2: only those with this many unanswered posts, which are one text (-1: all)
   };
   FreshScope freshScopeFor(const std::string& chatId) const;
   // Fresh sub-agent results parked for the next consolidation turn (any chat's).
@@ -518,7 +520,9 @@ class JobEngine {
   // Lane E2-RPT2 (review W1): for the host inside Deps::deliver. True: these are the results of sub-agents that go out as they are.
   // When nothing of the text left the host, it says so: the results stay parked, not marked as told, and are tried again.
   bool deliversResults() const { return results_; }
-  void notTaken() { results_ = false; }
+  // X2: the first message of them may be there already: that many of its posts got no answer, over all tries (tg_reply_drain.h).
+  uint8_t resultsUnsure() const { return unsure_; }
+  void notTaken(uint8_t unsure = 0) { results_ = false, unsure_ = unsure; }
   uint32_t linesSent() const { return lines_; }   // the lines given to d_.deliver so far (lane E2-SML4: did a start tell him?)
   // `failed` marks the engine's OWN failure lines (provenance out of band: a
   // sub-agent reply that merely starts with "FAILED: " is still a finding).
@@ -726,6 +730,7 @@ class JobEngine {
   // or a connector's (at most 23 characters: a longer one is cut, JobRecord::name), a provider's (15) and a model's (39).
   void deliver(const std::string& chatId, const std::string& text, bool outside = false);
   bool outside_ = false, results_ = false;
+  uint8_t unsure_ = 0;
   uint32_t lines_ = 0;
   mutable bool textOutside_ = false;   // the last ownerText holds words from outside (FreshResult::outside)
   // E2-FIX610: a line that names a key, a credit or a limit, or a step of the owner's: his chat's only (Deps::ownerChat;

@@ -3223,12 +3223,13 @@ plain::Status reportTurnIn(const std::string& chatId, std::vector<JobEngine::Fre
 
 // Lane E2-RPT2 (review W1): the results of sub-agents that go out as they are go out at once, as an answer does: the job engine marks
 // them once Telegram has them. False: nothing of them left, and it keeps them. What stands behind a part that went, or a
-// text Telegram refused, passes the reply queue as before.
-bool resultsOut(const String& chat, const String& body) {
+// text Telegram refused, passes the reply queue as before. `unsure`: the posts of the first part with no answer, over all tries.
+bool resultsOut(const String& chat, const String& body, uint8_t& unsure) {
   const std::vector<std::string> parts = nimbus::orch::telegramParts(body.c_str());
   size_t i = 0;
   bool left = true;
-  while (i < parts.size() && telegram::sendResultPart(chat, parts[i], left)) ++i;   // notice-route: recorded by the job engine's delivery
+  uint8_t later = 0;
+  while (i < parts.size() && telegram::sendResultPart(chat, parts[i], left, i ? later : unsure)) ++i, later = 0;   // notice-route: recorded by the job engine's delivery
   if (!i && !left) return false;
   String rest;
   for (; i < parts.size(); ++i) rest += parts[i].c_str();
@@ -3325,7 +3326,8 @@ JobEngine::Deps buildJobDeps() {
     if (g_jobs && g_jobs->deliversResults() && !localChat(chat)) {
       String out;
       if (!screenReply(chat, body, /*system=*/!outside, out)) return;
-      if (!(queued = resultsOut(chat, out))) return g_jobs->notTaken();
+      uint8_t unsure = g_jobs->resultsUnsure();
+      if (!(queued = resultsOut(chat, out, unsure))) return g_jobs->notTaken(unsure);
     // notice-route: device line: recorded below (recordNotice), once the reply queue took it
     } else if (!deliver(chat, body, /*system=*/!outside, &queued)) return;   // screened out: never captured
     // E2-NTC1: in the person's conversation, fenced when a sub-agent's words are in it (lane E2-UNA2: the device's own lines

@@ -301,7 +301,9 @@ void test_sml2_the_device_writes_one_row_a_message() {
   TEST_ASSERT_TRUE(has(src, "if (!deliver(chat, body, /*system=*/!outside, &queued)) return;"));
   // Lane E2-RPT2 (review W1): results as they are pass the same screen, and have no row before Telegram has them.
   TEST_ASSERT_TRUE(has(src, "if (!screenReply(chat, body, /*system=*/!outside, out)) return;\n"
-                            "      if (!(queued = resultsOut(chat, out))) return g_jobs->notTaken();"));
+                            "      uint8_t unsure = g_jobs->resultsUnsure();\n"
+                            "      if (!(queued = resultsOut(chat, out, unsure))) return g_jobs->notTaken(unsure);"));
+  TEST_ASSERT_TRUE(has(src, "telegram::sendResultPart(chat, parts[i], left, i ? later : unsure)"));   // X2: the count is the first part's
   TEST_ASSERT_TRUE(has(src, "if (queued) recordNotice(chat, body, \"\", outside);\n"
                             "    else memory::captureMessage(chatId.c_str(), \"tool\""));
   // A sink with no binding (bareSink) has the one recorder of bareOwnerSink, with the note's mark.

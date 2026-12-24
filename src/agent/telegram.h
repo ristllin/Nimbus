@@ -315,8 +315,9 @@ void dropLinkOfOtherTrust();
 // this task as Telegram HTML with the plain resend; never split or sanitized again. Archived like
 // every outbound send. True when Telegram took it. The poll task only (the one TLS slot).
 bool sendPart(const String& chatId, const std::string& part);
-// Lane E2-RPT2: the same for a part of a sub-agent's results. `left`: Telegram has it, or refused it; false: the caller tries it again.
-bool sendResultPart(const String& chatId, const std::string& part, bool& left);
+// Lane E2-RPT2: the same for a part of a sub-agent's results. `left`: Telegram has it, or refused it; false: the caller tries it again,
+// with `unsure`, how many of its posts got no answer so far: the second one counts as out (tg_reply_drain.h).
+bool sendResultPart(const String& chatId, const std::string& part, bool& left, uint8_t& unsure);
 // E2-PHO3: a message is here and its turn not started yet: a local one (voice, web, serial) in its queue, or a Telegram page
 // held while more of it may come; or one may be at Telegram, which was not asked since the last turn (E2-LAT2: turnEnded,
 // nimbus/net/tg_poll_sched.h AfterTurnLook). The poll task only.

@@ -585,6 +585,7 @@ JobEngine::FreshScope JobEngine::freshScopeFor(const std::string& chatId) const 
 }
 
 bool JobEngine::inScope(const FreshResult& f, const FreshScope& s) {
+  if (s.unsure >= 0 && f.unsure != s.unsure) return false;
   return s.owner ? f.byOwner : (!f.byOwner && f.chatId == s.chatId);
 }
 
@@ -842,6 +843,7 @@ void JobEngine::deliverOwnerFallback() {
   while (!fresh_.empty()) {
     const std::string chatId = nextFreshChat();
     FreshScope scope = freshScopeFor(chatId);
+    scope.unsure = unsure_ = fresh_.front().unsure;
     std::string text = ownerResultsText(scope);
     std::vector<FreshResult> out = takeResults(&scope);
     if (out.empty()) {   // its chat changed hands meanwhile: deliver it alone
@@ -857,7 +859,7 @@ void JobEngine::deliverOwnerFallback() {
     results_ = false;
     for (FreshResult& f : out)
       if (taken) markReported(f.tag);   // it is out: not reported again after a restart
-      else f.triedAt = std::max<uint32_t>(nowMs(), 1), kept.push_back(std::move(f));
+      else f.triedAt = std::max<uint32_t>(nowMs(), 1), f.unsure = unsure_, kept.push_back(std::move(f));
   }
   fresh_ = std::move(kept);
 }
