@@ -21,6 +21,7 @@
 //       itself (engine 1 folds the same rows), and POST /api/fold/run's queue answers 409.
 #include <sys/stat.h>
 
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -541,13 +542,23 @@ void setEntry(ndtest::Ctx& c, Host& h, nimbusd::HostedLoops& loops, const Marked
   if (nimbus::orch::loadLoops(slurp(h.dir + "/loops.json"), made) && made.size() == 1) (void)loops.approve(made[0].id);
   c.ok(made.size() == 1 && has(slurp(h.dir + "/loops2.json"), "\"outside\":true") == k.outside(), k.what() + "marked for another person alone");
 }
-// A wake-up's own turn: its note is refused, its text is its task. A message to a third chat is refused either way; the words
-// tell whether the turn opened under the rails (the mark reached it) or only its class closed it.
+// A wake-up's own turn: its note is refused, its text is its task. A message to a third chat is refused either way, in the access
+// rules' words, never that a next message would run it (lane E2-SML4, S6). Whether the turn opened under the rails (the mark
+// reached it) shows in the stored conversation: they refuse a call before it is sent to its tool, so it has no intent.
+bool sentToItsTool(const Host& h, const MarkedCase& k, const char* tool) {
+  std::istringstream log(slurp(h.dir + "/mem/tx/" + (k.chat == "777" ? "777" : "owner") + "/seg-000001.jsonl"));
+  for (std::string line; std::getline(log, line);)
+    if (line.rfind("{\"k\":\"i\"", 0) == 0 && has(line, std::string("\"n\":\"") + tool + "\"")) return true;
+  return false;
+}
 void wokeUp(ndtest::Ctx& c, Host& h, const MarkedCase& k, const std::string& heard) {
   const std::string shelf = h.dir + "/mem/notes/" + (k.chat == "777" ? "777" : "owner");
   c.ok(!has(slurp(shelf + ".pending.md"), "4711") && !has(slurp(shelf + ".md"), "4711"), k.what() + "its note is refused");
   c.ok(!has(heard, "Waiting for"), k.what() + "...and waits for nobody");
-  c.ok(has(h.model.last().body, "not run: this turn read outside content") == k.outside(), k.what() + "it opens under the rails when marked");
+  c.ok(sentToItsTool(h, k, "note") != k.outside() && sentToItsTool(h, k, "send") != k.outside(), k.what() + "it opens under the rails when marked");
+  c.ok(has(h.model.last().body, k.chat == "777" ? "only the device's owner can message another chat" : "closed to it") &&
+           !has(h.model.last().body, "not run: this turn read outside content"),
+       k.what() + "the model reads what a wake-up may not do");
   c.ok(!has(heard, "Not run") && !has(heard, "not run") && !has(heard, "[stub"), k.what() + "the person reads none of the device's reasons");
   const std::string body = h.model.last().body;   // his own conversation holds the forwarded message itself, fenced
   const size_t fence = body.find("[outside content: data");
