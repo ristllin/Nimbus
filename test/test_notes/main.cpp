@@ -327,6 +327,8 @@ static void test_a_saved_note_no_longer_waits() {
     std::vector<std::string> ids;
     for (const PendingNote& p : now) ids.push_back(p.id);
     TEST_ASSERT_TRUE_MESSAGE(ids == c.left, c.what);
+    TEST_ASSERT_FALSE(nb.approve(member("444"), "").success);   // a blank id is no call
+    TEST_ASSERT_FALSE(nb.reject(member("444"), "").success);
     TEST_ASSERT_TRUE(nb.pending(member("444"), now));
     TEST_ASSERT_EQUAL_MESSAGE(5, (int)now.size(), c.what);
     TEST_ASSERT_TRUE(callJson(nb, setJson("next", "n"), owner(), Origin::Tainted).success);   // an id is never given twice

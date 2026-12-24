@@ -2609,7 +2609,7 @@ void JobEngine::markReported(const std::string& tag) {
 static void addNames(const char* at, std::vector<std::string>& to) {
   while (*at) {
     const size_t n = std::strcspn(at, "\n");
-    to.emplace_back(at, n);
+    to.push_back(std::string(at, n));
     at += n + (at[n] ? 1 : 0);
   }
 }

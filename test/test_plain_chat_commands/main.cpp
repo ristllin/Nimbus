@@ -450,19 +450,20 @@ static void test_the_owner_hears_once_of_a_note_kept_for_another_person() {
   const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
   const nimbus::orch::Principal ann = nimbus::orch::principalForRole("2002", nimbus::orch::Role::User);
   const nimbus::orch::Principal ben = nimbus::orch::principalForRole("3003", nimbus::orch::Role::User);
+  const char* line = "A note from another person's chat waits for your approval. The Rules page shows every note that waits.";
   TEST_ASSERT_TRUE(held(nb, owner, "tea"));
-  TEST_ASSERT_EQUAL_STRING("", plain::othersNotesLine(nb, /*quiet=*/false).c_str());
+  TEST_ASSERT_NULL(plain::othersNotesLine(nb, /*quiet=*/false));
   TEST_ASSERT_TRUE(held(nb, ann, "cake"));
-  TEST_ASSERT_EQUAL_STRING("", plain::othersNotesLine(nb, /*quiet=*/true).c_str());   // it waits for the morning
-  TEST_ASSERT_EQUAL_STRING("A note from another person's chat waits for your approval. It is on the Rules page.",
-                           plain::othersNotesLine(nb, false).c_str());
-  TEST_ASSERT_EQUAL_STRING("", plain::othersNotesLine(nb, false).c_str());   // once
-  TEST_ASSERT_TRUE(held(nb, ann, "pie"));
-  TEST_ASSERT_TRUE(held(nb, ben, "cake"));
-  TEST_ASSERT_TRUE(held(nb, ben, "gone"));
-  TEST_ASSERT_TRUE(nb.reject(ben, "p2").success);
-  TEST_ASSERT_EQUAL_STRING("2 notes from other people's chats wait for your approval. They are on the Rules page.",
-                           plain::othersNotesLine(nb, false).c_str());
+  TEST_ASSERT_NULL(plain::othersNotesLine(nb, /*quiet=*/true));   // it waits for the morning
+  TEST_ASSERT_EQUAL_STRING(line, plain::othersNotesLine(nb, false));
+  TEST_ASSERT_NULL(plain::othersNotesLine(nb, false));   // once
+  TEST_ASSERT_TRUE(held(nb, ann, "gone"));
+  for (const char* id : {"p1", "p2"}) TEST_ASSERT_TRUE(nb.reject(ann, id).success);
+  TEST_ASSERT_NULL(plain::othersNotesLine(nb, false));   // answered on the page before the line went out
+  for (int i = 0; i < 12; ++i) TEST_ASSERT_TRUE(held(nb, i ? ben : ann, ("k" + std::to_string(i)).c_str()));   // more at once: one line
+  TEST_ASSERT_TRUE(nb.reject(ann, "p3").success);
+  TEST_ASSERT_EQUAL_STRING(line, plain::othersNotesLine(nb, false));
+  TEST_ASSERT_NULL(plain::othersNotesLine(nb, false));
   for (const bool guest : {false, true})
     for (const auto why : {nimbus::orch::notes::Origin::Tainted, nimbus::orch::notes::Origin::Unattended}) {
       ArduinoJson::JsonDocument a;

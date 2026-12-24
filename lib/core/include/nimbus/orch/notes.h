@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <functional>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "nimbus/orch/tool_registry.h"   // ToolRegistry, ToolResult, Principal
@@ -159,9 +158,9 @@ class Notebook {
   ToolResult approve(const Principal& who, const std::string& id);
   ToolResult reject(const Principal& who, const std::string& id);
 
-  // Lane E2-SML4: how many calls were kept in other people's chats since this was last asked, and still wait: the
-  // owner is told of them once (othersNotesLine). A restart forgets the count; the Rules page lists them all.
-  size_t takeOthersWaiting();
+  // Lane E2-SML4: was a call kept in another person's chat since this was last asked, and does one of that person's
+  // still wait? The owner is told once (othersNotesLine). A restart forgets it; the Rules page lists them all.
+  bool takeOthersWaiting();
 
   // Register `note` with the manifest's description and schema (plain::toolDecl("note")).
   // The registry must not outlive this object.
@@ -177,7 +176,7 @@ class Notebook {
   ToolResult keepRequest(const Request& r, const std::string& person, Origin why);
   bool load(const std::string& person, Shelves& s);
   NotesIo& io_;
-  std::vector<std::pair<std::string, std::string>> others_;   // person, id: kept, and the owner not told yet
+  std::string others_;   // whose calls were kept since, one person a line (more than fit: the line says where all of them are)
 };
 
 }  // namespace notes

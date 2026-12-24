@@ -51,7 +51,6 @@ constexpr char kNothingRemoved[] = "; nothing was removed";
 constexpr char kKept[] = "kept for the owner's approval as ";
 constexpr char kKeptOutside[] = ", not run: this turn read outside content";
 constexpr char kKeptUnattended[] = ", not run: no person's message started this turn";
-constexpr size_t kOthersMax = 32;   // kept calls of other people the owner is still to be told of
 constexpr char kPendingFull[] = "not kept: the list waiting for the owner's approval is full (";
 constexpr char kNoPending[] = "nothing waiting for approval with id ";
 constexpr char kDropped[] = "dropped ";
@@ -434,14 +433,20 @@ ToolResult Notebook::runRemove(const Request& r, const std::string& person, Shel
 }
 
 namespace {
-void dropWaiting(NotesIo& io, const std::string& person, bool remove, const Note& done);
+bool withoutEntry(const std::string& file, const std::string& id, PendingNote& found, std::string& rest);
 }  // namespace
 
 ToolResult Notebook::run(const Request& r, const std::string& person) {
   Shelves s;
   if (!load(person, s)) return ToolResult::fail(kUnreadable);
-  const ToolResult ran = r.remove ? runRemove(r, person, s) : runSet(r, person, s);
-  if (ran.success) dropWaiting(io_, person, r.remove, r.note);
+  ToolResult ran = r.remove ? runRemove(r, person, s) : runSet(r, person, s);
+  if (!ran.success) return ran;
+  // Lane E2-SML4: what just ran no longer waits for the owner's approval. A cut or a refused write before this leaves it waiting.
+  std::string file, rest;
+  PendingNote done;
+  done.remove = r.remove;
+  done.note = r.note;
+  if (io_.read(person, Shelf::Pending, file) && withoutEntry(file, {}, done, rest)) (void)io_.write(person, Shelf::Pending, rest);
   return ran;
 }
 
@@ -528,7 +533,10 @@ ToolResult Notebook::keepRequest(const Request& r, const std::string& person, Or
   if (next.size() > cap) return ToolResult::fail(kPendingFull + used(file.size(), cap) + "); nothing was changed");
   if (!io_.write(person, Shelf::Pending, next)) return ToolResult::fail(kUnwritten);
   const bool others = person != kOwnerNs;
-  if (others && others_.size() < kOthersMax) others_.emplace_back(person, p.id);
+  if (others && others_.size() < 256) {
+    others_ += person;
+    others_ += '\n';
+  }
   return ToolResult::ok(kKept + p.id + (why == Origin::Tainted ? kKeptOutside : kKeptUnattended) +
                         (others ? kNotTheOwner : "") + ": " +
                         (r.remove ? "remove " + r.note.key : formatLine(p.note)));
@@ -612,34 +620,25 @@ bool Notebook::pending(const Principal& who, std::vector<PendingNote>& out) {
 
 namespace {
 
-// The pending file without entry `id`; false when there is none.
+bool sameCall(const PendingNote& a, const PendingNote& b) {
+  return a.remove == b.remove && a.note.key == b.note.key && a.note.value == b.note.value;
+}
+
+// The pending file without entry `id`, which is then `found`; with a blank id without every entry that would do what
+// `found` does (lane E2-SML4: the operation, the key, the words). False when there is none.
 bool withoutEntry(const std::string& file, const std::string& id, PendingNote& found, std::string& rest) {
   bool hit = false;
   rest.clear();
   for (const Line& l : splitLines(file)) {
     PendingNote p;
-    if (!hit && parsePending(l.raw, p) && p.id == id) {
-      found = p;
+    if (parsePending(l.raw, p) && (id.empty() ? sameCall(p, found) : !hit && p.id == id)) {
+      if (!id.empty()) found = p;
       hit = true;
       continue;
     }
     rest += l.raw + "\n";
   }
   return hit;
-}
-
-// Lane E2-SML4: what just ran no longer waits for the owner's approval: every kept call that would do the same (the operation, the
-// key, the words). A cut or a refused write before this leaves it waiting, as it was.
-void dropWaiting(NotesIo& io, const std::string& person, bool remove, const Note& done) {
-  std::string file, rest;
-  if (!io.read(person, Shelf::Pending, file)) return;
-  for (const Line& l : splitLines(file)) {
-    PendingNote p;
-    if (parsePending(l.raw, p) && p.remove == remove && p.note.key == done.key && p.note.value == done.value) continue;
-    rest += l.raw;
-    rest += '\n';
-  }
-  if (rest.size() < file.size()) (void)io.write(person, Shelf::Pending, rest);
 }
 
 }  // namespace
@@ -659,7 +658,7 @@ ToolResult Notebook::approve(const Principal& who, const std::string& id) {
     r.pin = p.pin;
     // Dropped first, so a cut between the two writes loses the approval, never runs it twice.
     if (!io_.write(person, Shelf::Pending, rest)) return ToolResult::fail(kUnwritten);
-    const ToolResult ran = run(r, person);
+    ToolResult ran = run(r, person);
     if (!ran.success) (void)io_.write(person, Shelf::Pending, file);   // refused: it waits again
     return ran;
   } catch (const std::bad_alloc&) {
@@ -667,12 +666,11 @@ ToolResult Notebook::approve(const Principal& who, const std::string& id) {
   }
 }
 
-size_t Notebook::takeOthersWaiting() {
-  size_t waiting = 0;
-  PendingNote p;
-  for (const auto& kept : others_) {
-    std::string file, rest;
-    if (io_.available(kept.first) && io_.read(kept.first, Shelf::Pending, file)) waiting += withoutEntry(file, kept.second, p, rest);
+bool Notebook::takeOthersWaiting() {
+  bool waiting = false;
+  for (const Line& l : splitLines(others_)) {
+    std::string file;
+    waiting = waiting || (io_.read(l.raw, Shelf::Pending, file) && !parsePendingFile(file).empty());
   }
   others_.clear();
   return waiting;
