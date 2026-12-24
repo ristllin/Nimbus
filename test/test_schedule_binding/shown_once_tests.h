@@ -298,8 +298,11 @@ void test_sml2_the_device_writes_one_row_a_message() {
   TEST_ASSERT_TRUE(has(src, "d.recordFire = recordFireRow;"));
   // Lane E2-UNA2 (review U11): a sub-agent's words pass the screen of a reply, the device's own lines do not need it.
   TEST_ASSERT_TRUE(has(src, "const bool outside = !g_jobs || g_jobs->deliversOutside();"));
-  TEST_ASSERT_TRUE(has(src, "if (!deliver(String(chatId.c_str()), body, /*system=*/!outside, &queued)) return;"));
-  TEST_ASSERT_TRUE(has(src, "if (queued) recordNotice(String(chatId.c_str()), body, \"\", outside);\n"
+  TEST_ASSERT_TRUE(has(src, "if (!deliver(chat, body, /*system=*/!outside, &queued)) return;"));
+  // Lane E2-RPT2 (review W1): results as they are pass the same screen, and have no row before Telegram has them.
+  TEST_ASSERT_TRUE(has(src, "if (!screenReply(chat, body, /*system=*/!outside, out)) return;\n"
+                            "      if (!(queued = resultsOut(chat, out))) return g_jobs->notTaken();"));
+  TEST_ASSERT_TRUE(has(src, "if (queued) recordNotice(chat, body, \"\", outside);\n"
                             "    else memory::captureMessage(chatId.c_str(), \"tool\""));
   // A sink with no binding (bareSink) has the one recorder of bareOwnerSink, with the note's mark.
   const size_t bare = src.find("plain::OwnerSink bareSink("), end = src.find("\n}\n", bare);

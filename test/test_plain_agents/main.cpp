@@ -1640,13 +1640,20 @@ static void test_a_large_head_reads_the_reports_again_after_a_stand_in() {
   r.dev.model.push(sp::say("Fine."));
   TEST_ASSERT_TRUE(r.dev.say(std::string(20000, 'p')).ok());
   TEST_ASSERT_EQUAL(8, r.asRead());
+  std::string before;
   for (int i = 0; i < 2; ++i) {
     r.dev.held = true;
-    r.says("while it is held " + std::to_string(i));
+    r.dev.model.push(sp::say("Fine."));
+    TEST_ASSERT_TRUE(r.dev.say(std::string(8000, (char)('v' + i))).ok());
     r.dev.held = false;
     const std::string& body = r.dev.model.last().body;
     TEST_ASSERT_TRUE(has(body, "mistral-large-2512") && body.size() <= 85000);
     TEST_ASSERT_TRUE_MESSAGE(r.asRead() < 8, std::to_string(r.asRead()).c_str());
+    const std::string sent = body.substr(body.find("\"prompt_cache_key\""));   // behind max_tokens, which follows the money left
+    size_t same = 0;   // the second request begins as the first one, up to its newest message
+    while (same < std::min(sent.size(), before.size()) && sent[same] == before[same]) ++same;
+    TEST_ASSERT_TRUE_MESSAGE(!i || same + 400 > before.size(), (std::to_string(same) + " of " + std::to_string(before.size())).c_str());
+    before = sent;
   }
   for (int i = 0; i < 2; ++i) {
     r.says("back again " + std::to_string(i));
