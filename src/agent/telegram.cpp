@@ -364,7 +364,7 @@ static InboundMsg* ensureInboundStage() {
 // that created a routine). Single consumer (tg_poll), like the inbound slot above;
 // allocated in begin(). A null leaves replies queued for the next cycle.
 // Lane E2-RPT2 (review W1): and with it the pause of the part at the front that did not reach Telegram: 5 s, then 10, up to a minute
-// (each try can hold the poll task through two connects), or Telegram's retry_after.
+// (each try can hold the poll task through two connects), or Telegram's retry_after. A good poll ends one that Telegram did not name.
 struct ReplyStage {
   PendingReply part;
   nimbus::net::TgPollBackoff wait{5000, 12};
@@ -1330,6 +1330,7 @@ static void noteDrainResult(int n, bool yielded, int retryAfterS) {
     publishPollStatus();
   } else if (!yielded) {
     g_backoff.onOk();
+    if (g_replyStage) g_replyStage->wait.onReached(millis());
     if (!g_polledOk) { g_polledOk = true; alog("telegram: poll ok"); }
   }
 }
@@ -2929,7 +2930,8 @@ bool sendResultImpl(const String& chatId, const std::string& part, bool& left, u
   const bool ok = isOut(end);
   left = ok || end == nimbus::net::TgPartEnd::Refused;
   if (ok) agent::tgarchive::onOutboundText(chatId, String(part.c_str()), "send");   // archive hook
-  if (!left) stage->wait.onError(millis(), (int)retryAfterS);
+  if (left) stage->wait.onOk();
+  else stage->wait.onError(millis(), retryAfterS || end == nimbus::net::TgPartEnd::RateLimited ? (int)retryAfterS : -1);
   return ok;
 }
 // Lane E2-DEV: the seen index for the seam's boot (the public seenIndex() below).
@@ -3267,7 +3269,7 @@ __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
         },
         [stage](const PendingReply& r) {
           const nimbus::net::TgTry t = doSendMessage(r.chatId, r.text);
-          if (t.r == nimbus::net::TgSend::NotSent) stage->wait.onError(millis(), (int)t.retryAfterS);
+          if (t.r == nimbus::net::TgSend::NotSent) stage->wait.onError(millis(), t.status == 429 ? (int)t.retryAfterS : -1);
           else stage->wait.onOk();
           return t.r;
         },

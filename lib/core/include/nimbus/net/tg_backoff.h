@@ -80,6 +80,7 @@ class TgPollBackoff {
     }
     notBefore_ = nowMs + waitMs;
     active_ = true;
+    named_ = retryAfterS >= 0;
     return waitMs;
   }
 
@@ -87,6 +88,12 @@ class TgPollBackoff {
   void onOk() {
     fails_ = 0;
     active_ = false;
+  }
+
+  // Something else got through (lane E2-RPT2, X3: a good poll, for the replies' pause): Telegram can be reached, so the wait
+  // ends too, unless Telegram named it (a 429; `retryAfterS` 0 where its number could not be read) and it still runs.
+  void onReached(uint32_t nowMs) {
+    if (!named_ || mayPoll(nowMs)) onOk();
   }
 
   bool mayPoll(uint32_t nowMs) const { return !active_ || (int32_t)(nowMs - notBefore_) >= 0; }
@@ -102,7 +109,7 @@ class TgPollBackoff {
   uint32_t maxSteps_;
   uint32_t fails_ = 0;
   uint32_t notBefore_ = 0;
-  bool     active_ = false;
+  bool     active_ = false, named_ = false;
 };
 
 // The cycle's poll plan with the backoff applied: inside a backoff the cycle skips its

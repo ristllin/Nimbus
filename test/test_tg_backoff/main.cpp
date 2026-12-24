@@ -232,6 +232,27 @@ static void test_without_the_gate_a_local_turn_polls_early() {
   TEST_ASSERT_TRUE(r.retryIgnored);
 }
 
+// Lane E2-RPT2 (last reading, X3): the pause of what is sent (ReplyStage::wait) after an outage. A good poll ends it, and the next short
+// outage starts with the short pause; one that Telegram named, with or without a number that could be read, runs to its end.
+static void test_a_good_poll_ends_a_pause_that_telegram_did_not_name() {
+  nimbus::net::TgPollBackoff wait(5000, 12);
+  uint32_t now = 1000;
+  for (int i = 0; i < 14; ++i) now += wait.onError(now, -1);
+  TEST_ASSERT_EQUAL_UINT32(60000, wait.onError(now, -1));
+  wait.onReached(now + 4000);
+  TEST_ASSERT_TRUE(wait.mayPoll(now + 4000));
+  TEST_ASSERT_EQUAL_UINT32(5000, wait.onError(now + 5000, -1));
+  for (const int named : {300, 0}) {
+    wait.onOk();
+    const uint32_t ms = wait.onError(now, named);
+    TEST_ASSERT_EQUAL_UINT32(named ? 300000 : 5000, ms);
+    wait.onReached(now + ms - 1);
+    TEST_ASSERT_FALSE(wait.mayPoll(now + ms - 1));
+    wait.onReached(now + ms);
+    TEST_ASSERT_EQUAL_UINT32(0, wait.fails());
+  }
+}
+
 // The device wiring the simulation stands for (src/agent/telegram.cpp): any status but
 // 200 goes to failPollStatus (read retry_after, close, fetch error, classify); a 200
 // that does not parse is a fetch error; the cycle plan is gated on the backoff; and the
@@ -250,6 +271,13 @@ static void test_device_wiring_uses_the_rule() {
   TEST_ASSERT_TRUE(nd != std::string::npos);
   const std::string ndBody = tg.substr(nd, tg.find("\n}\n", nd) - nd);
   TEST_ASSERT_TRUE(ndBody.find("idlePause(") == std::string::npos);
+  // X3: a good poll ends the pause of what is sent too; a result's part that Telegram answered ends it as a reply's does.
+  TEST_ASSERT_TRUE(ndBody.find("    g_backoff.onOk();\n    if (g_replyStage) g_replyStage->wait.onReached(millis());\n") != std::string::npos);
+  TEST_ASSERT_TRUE(tg.find("  if (left) stage->wait.onOk();\n"
+                           "  else stage->wait.onError(millis(), retryAfterS || end == nimbus::net::TgPartEnd::RateLimited ? (int)retryAfterS : -1);\n") !=
+                   std::string::npos);
+  TEST_ASSERT_TRUE(tg.find("if (t.r == nimbus::net::TgSend::NotSent) stage->wait.onError(millis(), t.status == 429 ? (int)t.retryAfterS : -1);") !=
+                   std::string::npos);
   TEST_ASSERT_TRUE(tg.find("rp.retryAfterS = retryAfter;") != std::string::npos);
   TEST_ASSERT_TRUE(tg.find("retryAfter = nimbus::net::tgRetryAfterS(body, (size_t)n);") != std::string::npos);
   // The old shape (only 401/403/409 backed off) is gone.
@@ -266,6 +294,7 @@ int main(int, char**) {
   RUN_TEST(test_long_retry_after_never_stalls_the_loop);
   RUN_TEST(test_200_stream_polls_as_before);
   RUN_TEST(test_without_the_gate_a_local_turn_polls_early);
+  RUN_TEST(test_a_good_poll_ends_a_pause_that_telegram_did_not_name);
   RUN_TEST(test_device_wiring_uses_the_rule);
   return UNITY_END();
 }
