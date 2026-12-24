@@ -436,35 +436,37 @@ void test_mct1_a_cut_answer_keeps_the_calls_it_ran() {
 
 // The same with another provider open: nobody is asked without the calls. Cut again, no other model takes it; when the second
 // request fails, the other one reads the call and its stub; with none open he gets the words so far, as before.
-void test_mct1_a_cut_answer_goes_nowhere_without_its_calls() {
+enum class Then { CutAgain, Refused, NoMemory };
+void cutAndThen(Then then, bool open, const std::string& what) {
   const sp::Step cut = claude({said("Half. "), use("mcptoolu_1", "pin"), res("mcptoolu_1", kSecret), said("And")}, "max_tokens");
-  const char* const kinds[] = {"cut again", "then refused", "then no memory"};
-  for (const char* const& kind : kinds) {
-    const bool again = &kind == kinds, memory = &kind == kinds + 2;   // the device's own memory: no other provider either
-    for (const bool open : {true, false}) {
-      const std::string what = std::string(kind) + (open ? ", another open" : "");
-      Rig r;
-      if (open) r.dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
-      r.boot();
-      bool first = true;
-      r.dev.model.respondWith([&](const sp::Recorded& q, size_t) {
-        if (q.req.host == "api.openai.com") return sp::say("From the fall-back.");
-        const bool now = first || again;
-        first = false;
-        return now ? cut : memory ? sp::memoryCut() : sp::httpError(500);
-      });
-      const std::vector<std::string> b = r.say("make the issue");
-      if (again) TEST_ASSERT_EQUAL_MESSAGE(2, (int)b.size(), what.c_str());
-      for (size_t i = 1; i < b.size(); ++i) inOrder(talk(b[i]), {"Half. ", "docs__search"});
-      const bool other = open && !again && !memory;
-      TEST_ASSERT_EQUAL_STRING_MESSAGE(other ? "api.openai.com" : "api.anthropic.com", r.dev.model.last().req.host.c_str(), what.c_str());
-      if (other) TEST_ASSERT_FALSE_MESSAGE(has(b.back(), kSecret) || !has(b.back(), "[stub removed from this history"), what.c_str());
-      TEST_ASSERT_EQUAL_MESSAGE(other ? 1 : 2, (int)r.dev.sent.size(), what.c_str());
-      TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[0], other ? "From the fall-back." : "Half. \nAnd"), r.dev.sent[0].c_str());
-      if (!other) TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[1], "Reply \"continue\""), r.dev.sent[1].c_str());
-      r.dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Well."); });
-      inOrder(talk(r.say("did you make it?")[0]), {"make the issue", "docs__search", "did you make it?"});
-    }
+  Rig r;
+  if (open) r.dev.fallbacks = {{"openai", "gpt-5.6-luna"}};
+  r.boot();
+  bool first = true;
+  r.dev.model.respondWith([&](const sp::Recorded& q, size_t) {
+    if (q.req.host == "api.openai.com") return sp::say("From the fall-back.");
+    const bool now = first || then == Then::CutAgain;
+    first = false;
+    return now ? cut : then == Then::NoMemory ? sp::memoryCut() : sp::httpError(500);
+  });
+  const std::vector<std::string> b = r.say("make the issue");
+  if (then == Then::CutAgain) TEST_ASSERT_EQUAL_MESSAGE(2, (int)b.size(), what.c_str());
+  for (size_t i = 1; i < b.size(); ++i) inOrder(talk(b[i]), {"Half. ", "docs__search"});
+  const bool other = open && then == Then::Refused;   // the device's own memory: no other provider either
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(other ? "api.openai.com" : "api.anthropic.com", r.dev.model.last().req.host.c_str(), what.c_str());
+  if (other) TEST_ASSERT_FALSE_MESSAGE(has(b.back(), kSecret) || !has(b.back(), "[stub removed from this history"), what.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(other ? 1 : 2, (int)r.dev.sent.size(), what.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[0], other ? "From the fall-back." : "Half. \nAnd"), r.dev.sent[0].c_str());
+  if (!other) TEST_ASSERT_TRUE_MESSAGE(has(r.dev.sent[1], "Reply \"continue\""), r.dev.sent[1].c_str());
+  r.dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Well."); });
+  inOrder(talk(r.say("did you make it?")[0]), {"make the issue", "docs__search", "did you make it?"});
+}
+void test_mct1_a_cut_answer_goes_nowhere_without_its_calls() {
+  for (const bool open : {true, false}) {
+    const std::string another = open ? ", another open" : "";
+    cutAndThen(Then::CutAgain, open, "cut again" + another);
+    cutAndThen(Then::Refused, open, "then refused" + another);
+    cutAndThen(Then::NoMemory, open, "then no memory" + another);
   }
   Rig o("openai");   // no larger limit there, and the unfinished reasoning item is never sent back
   o.dev.fallbacks = {{"anthropic", "claude-haiku-5-5"}};

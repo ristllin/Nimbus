@@ -8638,6 +8638,7 @@ static void test_ntc1_r8_an_instruction_in_a_download_name_never_changes_a_note_
 static void runNoticeTests() {
   con1::run();   // lane E2-CON1
   una1::run();   // lane E2-UNA1
+  big1::run();   // lane E2-BIG1
   RUN_TEST(ntc1::test_pho2_the_bindings_own_input_and_outcome_start_empty_each_turn);
   RUN_TEST(ntc1::test_ntc1_a_the_reply_to_a_notice_carries_the_notice_once_with_its_time);
   RUN_TEST(ntc1::test_ntc1_b_after_a_restart_the_notice_is_there_once_never_twice);
@@ -8713,8 +8714,7 @@ static void runCch2() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2z63_the_storage_line_is_true_when_the_held_items_are_stored_later);
-  mct1::run(), big1::run();
-  runDownloadNoteTests();
+  mct1::run(), runDownloadNoteTests();
   RUN_TEST(test_z38_a_turn_past_five_percent_of_the_ceiling_trips_the_spend_guard);
   RUN_TEST(test_a_message_reaches_the_turn_and_the_reply_the_channel_once);
   RUN_TEST(test_the_arena_and_the_cost_follow_the_head);
