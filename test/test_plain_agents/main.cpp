@@ -255,6 +255,7 @@ struct Device {
   }
 
   int refused = 0;   // the texts of results of which nothing left
+  int sendsWithoutMemory = 0;   // that many sends of a part find no memory
   bool bootsLate = false;   // the chat boots in the pump that needs it, and again until it could
   void delivers(const std::string& c, const std::string& t) {
     if (channelDown && jobs->deliversResults()) return ++refused, jobs->notTaken();   // the device's resultsOut (lane E2-RPT2)
@@ -337,6 +338,7 @@ struct Device {
     d.paidHeld = paidHeld;
     d.sendPart = [this](const std::string& chat, const std::string& part) {
       if (cutAtSend) throw ReportCut{};   // E2-EVP2: a restart before the stored answer goes out
+      if (sendsWithoutMemory > 0 && sendsWithoutMemory--) throw std::bad_alloc();
       if (channelDown) return false;
       sent.push_back(chat + "|" + part);
       return true;
@@ -2455,13 +2457,36 @@ static void test_a_told_report_is_never_followed_by_its_findings() {
     if ((Err)e == Err::Busy) continue;   // nothing was stored: the result waits
     const plain::Status st = e ? plain::Status::fail((Err)e, "test") : plain::Status::success();
     TEST_ASSERT_TRUE_MESSAGE(plain::reportTurnEnd(st, told, false).ok(), std::to_string(e).c_str());
-    // Lane E2-RPT2 (review R6): the turn's end is stored, so no start sends the answer; else the turn is open, and the next start
-    // sends it. One the outbound screen withheld is done with.
-    TEST_ASSERT_EQUAL_MESSAGE((int)(e ? Err::None : Err::Untold), (int)plain::reportTurnEnd(st, kept, false).err, std::to_string(e).c_str());
+    // Lane E2-RPT2 (review R6, W2): the findings follow words that did not go out, whatever the turn's code was. Were its end not
+    // stored, the next start finds the job told and sends nothing. One the outbound screen withheld is done with.
+    TEST_ASSERT_EQUAL_MESSAGE((int)Err::Untold, (int)plain::reportTurnEnd(st, kept, false).err, std::to_string(e).c_str());
     TEST_ASSERT_TRUE_MESSAGE(plain::reportTurnEnd(st, kept, true).ok(), std::to_string(e).c_str());
     TEST_ASSERT_EQUAL_MESSAGE(e == 0, plain::reportTurnEnd(st, before, false).ok(), std::to_string(e).c_str());   // no turn ran, or it failed
   }
   TEST_ASSERT_EQUAL((int)Err::Busy, (int)plain::reportTurnEnd(plain::Status::fail(Err::Busy, "test"), told, false).err);
+}
+// Lane E2-RPT2 (review W2): the device has no memory for the send, nor for its second try: the turn is ended with one line about it,
+// and no start sends the answer. Red before: that counted as told.
+static void test_an_answer_with_no_memory_to_send_it_sends_the_findings() {
+  for (const int without : {1, 2, 3}) {
+    const std::string what = std::to_string(without) + " sends without memory";
+    Kept kept;
+    answersOf(kept, 0, 0);
+    Device dev(kept);
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+    dev.model.push(sp::say("It is 42."));
+    dev.sendsWithoutMemory = without;
+    dev.pumps(20, 5000);
+    const bool answered = !dev.sent.empty() && has(dev.sent[0], "It is 42.");
+    TEST_ASSERT_EQUAL_MESSAGE(without == 1, answered, what.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(!answered, (int)dev.delivered.size(), what.c_str());
+    if (!answered) TEST_ASSERT_TRUE_MESSAGE(has(dev.delivered[0], "The answer of 1."), what.c_str());
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    after.pumps(20, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()), what.c_str());
+  }
 }
 // Two of the owner's chats in one pump, each with a helper of its own run: what the silent report of the first one sends must not
 // lend its run to the second one's report turn (review U12). Results of two runs start nothing, as before.
@@ -3622,6 +3647,7 @@ int main(int, char**) {
   RUN_TEST(test_findings_wait_until_telegram_is_back);
   RUN_TEST(test_a_cut_answer_and_its_findings_are_told_once);
   RUN_TEST(test_a_told_report_is_never_followed_by_its_findings);
+  RUN_TEST(test_an_answer_with_no_memory_to_send_it_sends_the_findings);
   RUN_TEST(test_a_silent_report_lends_its_run_to_no_other_chat);
   RUN_TEST(test_a_routines_helper_may_stay_silent);
   RUN_TEST(test_only_the_silent_report_is_sent_as_it_is);
