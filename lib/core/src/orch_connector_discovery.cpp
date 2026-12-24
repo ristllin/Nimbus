@@ -149,6 +149,15 @@ std::string connectorJson(const DiscoveredConnector& c, bool forFile) {
 
 }  // namespace
 
+std::string shareAsWished(std::string served, uint8_t wish) {
+  if (!wish) return served;
+  // A quote inside a name or a title is escaped: the key is found as itself only.
+  const std::string is = wish == 1 ? "\"share\":true" : "\"share\":false", was = wish == 1 ? "\"share\":false" : "\"share\":true";
+  const size_t at = served.find(was);
+  if (at != std::string::npos) served.replace(at, was.size(), is);
+  return served;
+}
+
 std::string registryJson(const ConnectorRegistry& r, bool forFile) {
   std::string j = "{";
   if (forFile) {

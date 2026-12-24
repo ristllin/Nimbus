@@ -152,6 +152,9 @@ std::string regClip(const std::string& s, size_t max);
 // and the credentials phase's position. At most kRegistryMaxBytes (past it the last connectors
 // are left out).
 std::string registryJson(const ConnectorRegistry& r, bool forFile);
+// Lane E2-FBK1: the served list with the consent switch as the person put it (1 on, 2 off), while that waits to be stored;
+// 0: nothing waits, unchanged.
+std::string shareAsWished(std::string served, uint8_t wish);
 // Parse a stored file. False (and `out` reset with `keyTag`) when the text is torn, foreign, too
 // large, or was written under another key: a changed key empties the registry.
 bool loadRegistry(const std::string& text, const std::string& keyTag, ConnectorRegistry& out);

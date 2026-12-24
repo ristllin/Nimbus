@@ -151,11 +151,14 @@ void onKeyChanged() {
 
 // Lane E2-C2: the page's switch, on the key's own registry only, persisted and published.
 void applyShare() {
-  const uint8_t share = s_wantShare.exchange(0);
-  if (!share || !s_st || !store::hasMistralKey() || st().reg.keyTag != keyTag()) return;
-  st().reg.shareOtherHeads = share == 1;
-  persist();
-  publish();
+  uint8_t share = s_wantShare.load();
+  if (!share) return;
+  if (s_st && store::hasMistralKey() && st().reg.keyTag == keyTag()) {
+    st().reg.shareOtherHeads = share == 1;
+    persist();
+    publish();
+  }
+  s_wantShare.compare_exchange_strong(share, 0);   // E2-FBK1: json() says the wish until the view does; a newer one stays
 }
 
 bool applyFlags() {
@@ -282,7 +285,7 @@ bool finishAnswer(int status, bool complete, uint32_t keyGeneration) {
 
 std::string json() {
   ViewLock lk;
-  return s_viewJson.empty() ? std::string("null") : s_viewJson;
+  return s_viewJson.empty() ? std::string("null") : nimbus::orch::shareAsWished(s_viewJson, s_wantShare.load());
 }
 
 bool snapshot(nimbus::orch::ConnectorRegistry& out) {
@@ -336,11 +339,14 @@ bool keyNames(std::string& org, std::string& ws, bool& accepted) {
 }
 
 bool shareOtherHeads() {
+  if (const uint8_t wish = s_wantShare.load()) return wish == 1;   // E2-FBK1: what the page says holds
   RegLock rl;
   return s_st && st().reg.shareOtherHeads;
 }
 
 void setShareOtherHeads(bool on) { s_wantShare = on ? 1 : 2; }
+
+bool waiting() { return s_wantSweep.load() || s_wantPass.load(); }
 
 }  // namespace discovery
 }  // namespace agent

@@ -23,6 +23,7 @@
 #include <chrono>
 #include <cstdio>
 #include <string>
+#include <atomic>
 #include <thread>
 
 #include "../../test/support/fake_http.h"
@@ -614,6 +615,17 @@ static void testEngine1KeepsTheOldRule(ndtest::Ctx& c) {
     c.eqi(sh.status, 200, "engine 2: the owner's switch is accepted");
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
     c.ok(has(get(api2, "/api/connectors"), "\"share\":true"), "...applied on the engine thread and served back");
+    // Lane E2-FBK1: the engine thread is busy (a turn runs): the page reads the switch as the person put it, at once.
+    std::atomic<bool> go{false};
+    eng2.postWork([&go] {
+      while (!go) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    });
+    api2.handle("POST", "/api/connectors/share", "on=0", sh);
+    c.ok(has(get(api2, "/api/connectors"), "\"share\":false"), "a switch that waits to be stored is served as it was put");
+    c.ok(!rig2.connectorShare("mistral"), "...and holds at once");
+    go = true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    c.ok(has(get(api2, "/api/connectors"), "\"share\":false"), "...and stays when it is stored");
   }
   eng2.stop();
   clearEnv();

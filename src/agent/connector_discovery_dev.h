@@ -67,8 +67,11 @@ agent::plain::ConnectorFacts facts(std::vector<agent::plain::HandCard> cards);
 bool keyNames(std::string& org, std::string& ws, bool& accepted);
 // The owner's switch (ruling 152 item 2): Mistral's connector answers may go to a head of another provider.
 // Set from the web task: a flag the pump applies, persists and publishes (no file write on the web task).
+// Lane E2-FBK1: until it is stored, json() and shareOtherHeads() give the value as put.
 bool shareOtherHeads();
 void setShareOtherHeads(bool on);
+// Lane E2-FBK1: a Refresh or a Check waits for the pump (a turn runs): the page is told "checking" and reads on.
+bool waiting();
 
 }  // namespace discovery
 }  // namespace agent

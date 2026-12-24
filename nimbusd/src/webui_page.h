@@ -4070,7 +4070,7 @@ clearTimeout(window._connPoll);
 
 const _ck=d.discovered&&d.discovered.mistral?d.discovered.mistral.checked:-1;
 if(_ck!==window._connLastChk){window._connLastChk=_ck;window._connPolls=0;}
-if(d.wsChecking&&(window._connPolls=(window._connPolls||0)+1)<=100)window._connPoll=setTimeout(()=>loadConnectors(true),4000);
+if((d.wsChecking||window._connShare)&&(window._connPolls=(window._connPolls||0)+1)<=100)window._connPoll=setTimeout(()=>loadConnectors(true),4000);
 else if(!d.wsChecking)window._connPolls=0;
 
 else if(d.discovered&&$('conndiscst')){$('conndiscst').textContent='The check is still going, but this page stopped updating. Press Refresh to see the latest.';$('connRefresh').disabled=false;}
@@ -4131,14 +4131,20 @@ return '<div class=hint style="margin:2px 0 2px 12px">'+(m.length?'Read-only too
 function connShareBox(x,keyed,d){
 const el=$('connshare');if(!el)return;
 if(!keyed.mistral||!x){el.innerHTML='';return;}
-const now=d.headNow||'',lbl=PROVLBL[now]||now||'not set';
+const now=window._connHead=d.headNow||'',lbl=PROVLBL[now]||now||'not set',w=window._connShare;
+
+if(w&&(w.on===!!x.share||Date.now()>w.t))window._connShare=0;else if(w)x.share=w.on;
 el.innerHTML='<label class=pr style="text-transform:none;letter-spacing:normal;font-weight:400"><input type=checkbox id=connShareBox'+(x.share?' checked':'')+' onchange="connShare(this.checked)"> <span>Let answers from Mistral connectors go to the assistant\'s model when it runs on another provider</span></label>'
-+'<p class=hint>The assistant\'s model runs on '+connEsc(lbl)+' now. '+(now==='mistral'?'Mistral connectors need no switch while it does.':(x.share?'Answers from Mistral connectors go to it.':'It cannot read through Mistral connectors while this is off.'))+'</p>'
++'<p class=hint>The assistant\'s model runs on '+connEsc(lbl)+' now. <span id=connShareSays>'+connShareSays(x.share)+'</span></p>'
 +'<p class=hint>What the assistant writes about these answers stays in the conversation, and any model it runs on later reads it.</p>';
 }
+function connShareSays(on){return window._connHead==='mistral'?'Mistral connectors need no switch while it does.':on?'Answers from Mistral connectors go to it.':'It cannot read through Mistral connectors while this is off.';}
 function connShare(on){
+const w=window._connShare={on:on,t:Date.now()+60000},put=v=>{const b=$('connShareBox');if(b){b.checked=v;$('connShareSays').textContent=connShareSays(v);}};
+put(on);
 connPost({on:on?'1':'0'},'/api/connectors/share')
-.then(r=>{if(!r.ok)throw 0;toast('Switch turned '+(on?'on':'off'));setTimeout(loadConnectors,1500);}).catch(failToast);
+.then(r=>{if(!r.ok)throw 0;toast('Switch turned '+(on?'on':'off'));setTimeout(loadConnectors,1500);})
+.catch(e=>{if(window._connShare===w){window._connShare=0;put(!on);}failToast(e);});
 }
 function connCheck(b){
 const c=b.dataset.c,a=b.dataset.a;

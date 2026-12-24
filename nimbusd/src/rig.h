@@ -1136,7 +1136,7 @@ class NimbusdRig {
   // GET /api/connectors discovered.mistral ("null" before anything was found).
   std::string discoveredJson() const {
     std::lock_guard<std::mutex> lk(wsMu_);
-    return regView_.empty() ? std::string("null") : regView_;
+    return regView_.empty() ? std::string("null") : nimbus::orch::shareAsWished(regView_, wantShare_.load());
   }
   WorkspaceProbe workspaceProbe() const {
     std::lock_guard<std::mutex> lk(wsMu_);
@@ -1168,13 +1168,16 @@ class NimbusdRig {
     return agent::plain::connectorFacts(fin, agent::plain::foundState(connReg_, fin, tag), cards);
   }
   bool connectorShare(const std::string& provider) {
-    return provider == agent::plain::kConnectorProvider && connReg_.shareOtherHeads;
+    const uint8_t wish = wantShare_.load();   // lane E2-FBK1: what the page says holds
+    return provider == agent::plain::kConnectorProvider && (wish ? wish == 1 : connReg_.shareOtherHeads);
   }
   void setConnectorShare(bool on) {   // engine thread (the web layer posts it)
     const std::string key = cfg_.providerKey("mistral");
-    if (key.empty()) return;
-    connectorUpdate([on](nimbus::orch::ConnectorRegistry& r) { r.shareOtherHeads = on; });
+    if (!key.empty()) connectorUpdate([on](nimbus::orch::ConnectorRegistry& r) { r.shareOtherHeads = on; });
+    uint8_t done = on ? 1 : 2;
+    wantShare_.compare_exchange_strong(done, 0);   // lane E2-FBK1: a newer wish stays
   }
+  void wishConnectorShare(bool on) { wantShare_ = on ? 1 : 2; }   // lane E2-FBK1: any thread; served until it is stored
   bool requestConnectorCheck(const std::string& connector, const std::string& cred) {   // engine thread
     loadRegistryOnce();
     if (!extras_.askCheck(connReg_, connector, cred)) return false;
@@ -4072,6 +4075,7 @@ class NimbusdRig {
   uint32_t nextDiscoveryMs_ = 0;        // when discoveryTick may send the next pass
   std::atomic<bool> sweeping_{false};   // the job wants more requests
   std::string regView_;
+  std::atomic<uint8_t> wantShare_{0};   // lane E2-FBK1: the consent switch as put (1 on, 2 off) until it is stored
   // Lane E2-C2 (engine thread): the sweep's extra requests, the last finished sweep's registry (the line's only
   // source), and the key's organization and workspace names for the web layer (under wsMu_).
   agent::plain::DiscoveryExtras extras_;

@@ -683,6 +683,26 @@ static void test_the_cut_flag_survives_a_restart() {
   TEST_ASSERT_TRUE(back.cut);
 }
 
+// Lane E2-FBK1: the consent switch waits for the discovery pass. The page is served what the person put, nothing else changed.
+static void test_fbk1_the_served_switch_is_the_wish_until_it_is_stored() {
+  nimbus::orch::ConnectorRegistry r;
+  r.keyTag = "tag1";
+  nimbus::orch::DiscoveredConnector c;
+  c.name = c.id = "mailx";
+  c.title = "\"share\":false, \"share\":true";   // a title that looks like the key
+  r.connectors.push_back(c);
+  const std::string off = registryJson(r, false);
+  r.shareOtherHeads = true;
+  const std::string on = registryJson(r, false);
+  TEST_ASSERT_TRUE(on != off);
+  for (const std::string* stored : {&off, &on}) {
+    TEST_ASSERT_EQUAL_STRING(stored->c_str(), nimbus::orch::shareAsWished(*stored, 0).c_str());
+    TEST_ASSERT_EQUAL_STRING(on.c_str(), nimbus::orch::shareAsWished(*stored, 1).c_str());
+    TEST_ASSERT_EQUAL_STRING(off.c_str(), nimbus::orch::shareAsWished(*stored, 2).c_str());
+  }
+  TEST_ASSERT_EQUAL_STRING("null", nimbus::orch::shareAsWished("null", 1).c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_scan_reports_the_same_values_whatever_the_chunking);
@@ -708,5 +728,6 @@ int main(int, char**) {
   RUN_TEST(test_the_title_is_the_items_own_then_its_locale_name);
   RUN_TEST(test_the_key_accepted_flag_lives_with_its_key);
   RUN_TEST(test_a_tools_ask_refused_mid_sweep_is_that_connectors_alone);
+  RUN_TEST(test_fbk1_the_served_switch_is_the_wish_until_it_is_stored);
   return UNITY_END();
 }

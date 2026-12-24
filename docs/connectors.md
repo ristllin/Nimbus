@@ -407,6 +407,9 @@ reset. A turn that already holds such an answer never moves to another
 provider's model on a failure while the switch is off, and an answer stored on
 an earlier turn is not shown again (by view or search) to another provider's
 model while the switch is off.
+The switch holds from the moment you use it. The device stores it a little later when it is busy with checks or an
+answer, and the page shows it as you left it meanwhile. If the request itself fails, the switch goes back and the page
+says so.
 
 What the assistant writes about these answers stays in the conversation, and
 any model it runs on later reads it, whatever the switch says.

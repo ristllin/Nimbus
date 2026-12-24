@@ -1316,6 +1316,7 @@ class WebApi {
         return true;
       }
       const bool on = formValue(body, "on") == "1";
+      rig->wishConnectorShare(on);
       eng_->postWork([rig, on] { rig->setConnectorShare(on); });
       out = okJson(on ? R"({"ok":true,"share":true})" : R"({"ok":true,"share":false})");
       return true;

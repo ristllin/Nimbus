@@ -3227,7 +3227,10 @@ void beginWeb(const WebConfig& wc) {
     JsonDocument out;
     // CUM-537: a workspace probe queued by a save (or boot) is still running, so an
     // unchecked Studio connector reads "checking", and the page re-polls until done.
-    const bool wsChecking = agent::provider_verify::workspaceProbePending();
+    bool wsChecking = agent::provider_verify::workspaceProbePending();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    wsChecking = wsChecking || agent::discovery::waiting();   // lane E2-FBK1: asked for, not begun yet
+#endif
     out["wsChecking"] = wsChecking;
     // configured[]: the owner's blob, SANITIZED (secrets -> has-flags).
     JsonArray arr = out["configured"].to<JsonArray>();
