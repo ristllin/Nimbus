@@ -1,9 +1,9 @@
 {
   "lane": "E2-RPT2",
-  "allowance_bytes": 2048,
+  "allowance_bytes": 2816,
   "envs": {
-    "esp32s3-cyd-e1": 0
+    "esp32s3-cyd-e1": 256
   },
   "static_dram_bytes": 0,
-  "why": "Lane E2-RPT2 (24 Dec 2026, up to 3,584 B by the coordinator): a report turn reads up to 17 KB of a helper's report, and each result is told once. Code bytes against 9bfb088c9, both built in one worktree: esp32s3-cyd-e2 +1,984 B, test-cyd-e2 +1,696 B, esp32s3-cyd-e1 250 B less. The parts on esp32s3-cyd-e2: up to the second review (4becf3d7d) 1,584 B less, for results are handed on without the earlier engine's text of them (3,648 B); the second try that holds its report, the room the reports share, and findings that are sent at once and wait for Telegram 1,776 B; the ledger's word against a stored answer and the end of a turn whose answer did not leave 1,040 B; the other cures of that review 752 B. The view of a long result is left out of the earlier engine's image, which runs no report turn. No static DRAM."
+  "why": "Lane E2-RPT2 (24 Dec 2026, up to 3,584 B by the coordinator): a report turn reads up to 17 KB of a helper's report, and each result is told once. Code bytes against 9bfb088c9, both built in one worktree: esp32s3-cyd-e2 +2,560 B, test-cyd-e2 +2,352 B, esp32s3-cyd-e1 +145 B. The parts on esp32s3-cyd-e2: up to the second review (4becf3d7d) 1,584 B less, for results are handed on without the earlier engine's text of them (3,648 B); the cures of that review 3,568 B (a second try that holds its report, the room the reports share, findings that are sent at once and wait for Telegram, the ledger's word against a stored answer); the last reading 576 B (posts with no answer counted over all tries, the pause's end, room and memory asked for before a hand-over; two cures taken back). On esp32s3-cyd-e1 it is the code of the job engine and the Telegram queue that both engines share; the view of a long result is left out there. No static DRAM."
 }
