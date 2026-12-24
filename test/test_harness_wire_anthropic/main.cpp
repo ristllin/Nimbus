@@ -790,11 +790,17 @@ static void test_sub_dispatch_stale_404_clears_caches() {
   d.antAgents = "claude-sonnet-4-6=ag_stale;";
   d.http.script.push_back({"", "/v1/agents/ag_stale", 404, "{}"});   // E2-CON1: the update after a restart finds it gone too
   d.http.script.push_back({"", "/v1/sessions", 404, "{}"});
+  // Lane E2-SML5: the same dispatch makes both anew, once. A session refused so again ends it: no third set-up.
+  d.http.script.push_back({"", "/v1/environments", 200, "{\"id\":\"env_new\"}"});
+  d.http.script.push_back({"", "/v1/agents", 200, "{\"id\":\"ag_new\"}"});
+  d.http.script.push_back({"", "/v1/sessions", 404, "{}"});
   auto pd = d.contract();
   agent::Directive dir; dir.instruction = "x";
   char jobId[72];
   TEST_ASSERT_EQUAL((int)agent::FabricErr::NotFound,   // CUM-474: 404 classified
                     (int)providers::antDispatch(pd, "claude-sonnet-4-6", dir, jobId));
+  TEST_ASSERT_EQUAL(5, (int)d.http.seen.size());
+  TEST_ASSERT_TRUE(bodyHas(d, 4, "\"agent\":\"ag_new\""));
   // Both caches cleared so the next dispatch recreates them.
   TEST_ASSERT_EQUAL_STRING("", d.antEnv.c_str());
   TEST_ASSERT_EQUAL_STRING("", d.antAgents.c_str());
