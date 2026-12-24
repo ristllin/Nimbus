@@ -1,0 +1,6 @@
+{
+  "lane": "E2-MCT1",
+  "allowance_bytes": 8320,
+  "static_dram_bytes": 0,
+  "why": "Lane E2-MCT1 (24 Dec 2026): a connector call the provider ran stays in the conversation. Code bytes in one worktree against 630b8894e: esp32s3-cyd-e2 +8,256 B, test-cyd-e2 +8,176 B, esp32s3-e2 +8,192 B, test-e2 +8,304 B, the four images without -e2 the same, esp32s3-cyd-e1 -21 B. The same lines were +6,704 B on esp32s3-cyd-e2 against d1b429a01: there the compiler took accountCheck out of askNow by itself and saved about 780 B, which E2-UNA2 forbids for the stack's sake. The parts: storing the calls in order and the cut answer that is gone on from (plain_engine.cpp), the two wires' readers, view and search, the lines in place of a result. No static DRAM."
+}
