@@ -46,8 +46,8 @@ struct HeadState;
 //    Before a resume or a send the attempt is written to head.json (the write-ahead counter):
 //    a cut inside the resume itself is counted, so the next boot sends the notice. When the
 //    counter cannot be written, the seam sends the notice instead: never an attempt it cannot
-//    count. A send or a notice the channel refused leaves the turn open (the attempt given
-//    back): a later boot tries again. With under 4 KB free in the arena the seam stores no result
+//    count. A send or a notice the channel refused, and a resume the host held (Busy), leave the
+//    turn open (the attempt given back): a later boot tries again. With under 4 KB free in the arena the seam stores no result
 //    (the engine's turn open answers them) and its d and e items go to the card only.
 // The RTC record is not read or written (its layout is unchanged): a power cut, the commonest
 // cut, empties it, so the count lives on the card. Restart, install and head switch run after

@@ -2734,6 +2734,28 @@ static void test_the_device_ends_its_crash_journal_with_the_reply() {
   TEST_ASSERT_TRUE(has(body("void turnEnded() {"), "stage(nimbus::sys::Stage::Idle);"));
 }
 
+// Lane E2-RPT2 (review W4): two starts find the head held (a limit reached): they send no request and use up no attempt, so the first
+// one after it answers. Red before: the second said that the reply was lost.
+static void test_a_held_head_costs_a_cut_turn_no_attempt() {
+  Device dev;
+  dev.parkHead = true;
+  cutAfterTheAppend(dev);
+  const size_t asked = dev.model.requests().size();
+  nimbus::orch::providerPark().pause(nimbus::orch::kPauseAllProviders, nimbus::orch::kPauseSpendCeiling);
+  for (int start = 0; start < 2; ++start) {
+    TEST_ASSERT_EQUAL_MESSAGE((int)nimbus::orch::tx::Err::Busy, (int)dev.boot().err, std::to_string(start).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)dev.sent.size(), std::to_string(start).c_str());
+  }
+  nimbus::orch::providerPark().resume(nimbus::orch::kPauseAllProviders, nimbus::orch::kPauseSpendCeiling);
+  TEST_ASSERT_EQUAL(asked, dev.model.requests().size());
+  dev.model.push(sp::say("Added 2026-11-24, market, 5.55 to budget/week47.csv."));
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_EQUAL(asked + 1, dev.model.requests().size());
+  TEST_ASSERT_EQUAL(1, appendRuns);
+  TEST_ASSERT_EQUAL(1, (int)dev.sent.size());
+  TEST_ASSERT_EQUAL_STRING("1001|Added 2026-11-24, market, 5.55 to budget/week47.csv.", dev.sent[0].c_str());
+}
+
 static void test_a_second_cut_inside_the_resume_gives_the_plain_notice() {
   Device dev;
   cutAfterTheAppend(dev);
@@ -8705,6 +8727,7 @@ static void runCutTurnTests() {
   RUN_TEST(test_a_refused_reply_after_a_resumed_turn_is_told_to_nobody);
   RUN_TEST(test_the_order_around_a_photos_reply);
   RUN_TEST(test_the_device_ends_its_crash_journal_with_the_reply);
+  RUN_TEST(test_a_held_head_costs_a_cut_turn_no_attempt);
   RUN_TEST(test_a_second_cut_inside_the_resume_gives_the_plain_notice);
 }
 
