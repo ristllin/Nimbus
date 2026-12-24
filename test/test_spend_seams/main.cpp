@@ -219,9 +219,12 @@ const MeterRow kMeters[] = {
      "meterUnanswered(pd, host, req,"},
     // Lane E2-UNA1: engine 2's requests (a turn's, a routine's, a summary's, the park's check) all go out in one place.
     {"a request of engine 2 with no whole answer", S::Wire, "lib/harness/src/plain_exchange.cpp", "void send()",
-     "countIfLost(answered, err);"},
+     "countIfLost(answered, err, std::max(resp.body.size(), resp.arrived));"},
+    // E2-BIG1: read() counts every answer it read, one that names no usage by its size.
+    {"an answer of engine 2", S::Wire, "lib/harness/src/plain_exchange.cpp",
+     "void read(const HttpResponse& resp)", "count(ps.ok(), resp.body.size(), step.usage);"},
     {"an answer of engine 2 that names no usage", S::Wire, "lib/harness/src/plain_exchange.cpp",
-     "void read(const HttpResponse& resp)", "noUsage(step.usage, resp.body.size());"},
+     "void count(bool whole, size_t bytes, nimbus::orch::TokenUsage& u)", "noUsage(u, bytes);"},
     {"a caption with no answer", S::VisionFallback, "lib/harness/src/vision_caption.cpp",
      "CaptionResult askOne(", "sentRequestEstimate("},
     {"a scan with no answer", S::UrlFetch, "src/agent/adapters/url_fetch.cpp", "int scanVerdict(",
