@@ -86,6 +86,7 @@
 #include "nimbus/orch/failure_chain.h"     // sanitizeFailText, FailureChain::kTextMax - device.status lastFail (G63)
 #include "nimbus/orch/head_switch.h"       // parkPause - providerPause (G87)
 #include "nimbus/orch/budget.h"            // installedHistoryProfile - the owner's profile (G58)
+#include "nimbus/orch/deliver_text.h"      // telegramParts - results that go out as they are (E2-RPT2)
 #include "nimbus/orch/model_choices.h"     // effectiveModelChoices - a job's model (lane E2-P-SUB)
 #include "nimbus/orch/model_selectable.h"  // PickRole
 #include "adapters/image_vision.h"   // the photo set the Telegram intake keeps (R1)
@@ -3220,6 +3221,21 @@ plain::Status reportTurnIn(const std::string& chatId, std::vector<JobEngine::Fre
   return plain::reportTurnEnd(st, b->lastOutcome(), b->replyWithheld());   // Busy too when the owner's limit stopped it before a reply (E2-UNA2)
 }
 
+// Lane E2-RPT2 (review W1): the results of sub-agents that go out as they are go out at once, as an answer does: the job engine marks
+// them once Telegram has them. False: nothing of them left, and it keeps them. What stands behind a part that went, or a
+// text Telegram refused, passes the reply queue as before.
+bool resultsOut(const String& chat, const String& body) {
+  const std::vector<std::string> parts = nimbus::orch::telegramParts(body.c_str());
+  size_t i = 0;
+  bool left = true;
+  while (i < parts.size() && telegram::sendResultPart(chat, parts[i], left)) ++i;   // notice-route: recorded by the job engine's delivery
+  if (!i && !left) return false;
+  String rest;
+  for (; i < parts.size(); ++i) rest += parts[i].c_str();
+  if (rest.length()) (void)telegram::send(chat, rest);   // notice-route: recorded by the job engine's delivery
+  return true;
+}
+
 nimbus::orch::Principal chatPrincipal(const std::string& chatId) {
   nimbus::orch::Quota q;
   tenantQuotaOf(chatId, q);
@@ -3302,17 +3318,21 @@ JobEngine::Deps buildJobDeps() {
   // capturingDelivery does; one lambda, no std::function of the same signature inside it (the tg_poll
   // stack gate resolves such a call to every handler of that signature, itself included).
   d.deliver = [](const std::string& chatId, const std::string& text) {
-    const String body(text.c_str());
+    const String body(text.c_str()), chat(chatId.c_str());
     bool queued = false;
     // Lane E2-UNA2: a sub-agent's words pass the screen of a reply (review U11); the device's own lines are exempt.
     const bool outside = !g_jobs || g_jobs->deliversOutside();
+    if (g_jobs && g_jobs->deliversResults() && !localChat(chat)) {
+      String out;
+      if (!screenReply(chat, body, /*system=*/!outside, out)) return;
+      if (!(queued = resultsOut(chat, out))) return g_jobs->notTaken();
     // notice-route: device line: recorded below (recordNotice), once the reply queue took it
-    if (!deliver(String(chatId.c_str()), body, /*system=*/!outside, &queued)) return;   // screened out: never captured
+    } else if (!deliver(chat, body, /*system=*/!outside, &queued)) return;   // screened out: never captured
     // E2-NTC1: in the person's conversation, fenced when a sub-agent's words are in it (lane E2-UNA2: the device's own lines
     // are not, so the next order of the person's runs); tg_poll (the job pump runs in orchTick, the poll task's tick).
     // E2-SML2: that notice's row is the history's one copy (the page draws every message row, so a second one showed the
     // line twice); a line the queue refused keeps the job's row.
-    if (queued) recordNotice(String(chatId.c_str()), body, "", outside);
+    if (queued) recordNotice(chat, body, "", outside);
     else memory::captureMessage(chatId.c_str(), "tool", nimbus::orch::MsgKind::Message, body, "", agent::kJobDeliveryTag);
   };
   // G40: engine 1's ring, panel and sound wiring (orchestrator_e1.cpp buildJobDeps): each job's state as an

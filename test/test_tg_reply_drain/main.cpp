@@ -72,8 +72,10 @@ struct Drained {
 };
 
 // The v5.2.0 drain over the fake queue and Telegram.
-size_t drainNew(Queue& q, FakeTelegram& tg, TgPartTries& tries, Drained* d = nullptr) {
+// `keeps`: engine 2's, which keeps a part that did not leave (lane E2-RPT2).
+size_t drainNew(Queue& q, FakeTelegram& tg, TgPartTries& tries, Drained* d = nullptr, bool keeps = false) {
   Item slot;
+  tries.stays = keeps && q.depth - q.q.size() >= kTgKeepRoom;
   return drainTgReplies(
       slot, tries,
       [&](Item& out) {
@@ -360,6 +362,52 @@ static void test_not_sent_is_retried_in_front_then_given_up_after_six() {
   for (int i = 0; i < 6; ++i) TEST_ASSERT_EQUAL_STRING("p0", tg.postsLog[i].first.c_str());
 }
 
+// Lane E2-RPT2 (review W1): what did not reach Telegram waits for as long as Telegram is away, and goes out once, in its place. Its
+// failed tries stay above 0, so no send() inside a turn tries it meanwhile, and they take nothing from the tries of a refusal.
+static void test_a_part_that_did_not_leave_waits_until_telegram_is_back() {
+  Queue q;
+  for (auto& it : parts(2)) q.push(it);
+  FakeTelegram tg;
+  tg.script = std::vector<TgSend>(300, TgSend::NotSent);
+  TgPartTries tries;
+  Drained d;
+  for (int i = 0; i < 300; ++i) {
+    TEST_ASSERT_EQUAL(0, drainNew(q, tg, tries, &d, true));
+    TEST_ASSERT_EQUAL(1, tries.tries);
+  }
+  TEST_ASSERT_EQUAL(2, drainNew(q, tg, tries, &d, true));
+  TEST_ASSERT_EQUAL(0, tries.tries);
+  TEST_ASSERT_TRUE(tg.chat == (std::vector<std::string>{"p0", "p1"}));
+  for (const auto& n : d.notes) TEST_ASSERT_EQUAL(TgDrainStep::Retry, n.second);
+  // Refused after it (each try is the HTML and its plain copy): dropped after its own tries, as before.
+  Queue bad;
+  bad.push(Item{"bad"});
+  FakeTelegram no;
+  no.script = std::vector<TgSend>(3, TgSend::NotSent);
+  no.script.resize(40, TgSend::Refused);
+  int drains = 0;
+  for (; !bad.q.empty() && drains < 30; ++drains) drainNew(bad, no, tries, &d, true);
+  TEST_ASSERT_EQUAL(3 + kTgSendTries - 1, drains);
+  TEST_ASSERT_EQUAL(TgDrainStep::GiveUp, d.notes.back().second);
+}
+
+// With the queue nearly full the oldest part is given up as before, and only until there is room again: a line that comes late in a
+// long outage is still taken.
+static void test_a_nearly_full_queue_gives_up_its_oldest_part() {
+  Queue q;
+  for (auto& it : parts(16)) q.push(it);
+  FakeTelegram tg;
+  tg.script = std::vector<TgSend>(100, TgSend::NotSent);
+  TgPartTries tries;
+  Drained d;
+  while (tg.posts < 100) drainNew(q, tg, tries, &d, true);
+  TEST_ASSERT_EQUAL(q.depth - kTgKeepRoom, q.q.size());
+  TEST_ASSERT_EQUAL_STRING("p4", q.q.front().text.c_str());
+  while (!q.q.empty()) drainNew(q, tg, tries, &d, true);
+  TEST_ASSERT_EQUAL(12, tg.chat.size());
+  TEST_ASSERT_EQUAL_STRING("p15", tg.chat.back().c_str());
+}
+
 // The part being sent stays in the queue: a producer that fills the queue during its
 // POST cannot push it out, and it still goes before the parts queued after it.
 static void test_a_failed_part_keeps_its_place_when_the_queue_fills_meanwhile() {
@@ -488,6 +536,8 @@ int main(int, char**) {
   RUN_TEST(test_a_lost_answer_is_resent_once_at_most);
   RUN_TEST(test_counter_old_drain_sends_a_lost_part_a_dozen_times);
   RUN_TEST(test_not_sent_is_retried_in_front_then_given_up_after_six);
+  RUN_TEST(test_a_part_that_did_not_leave_waits_until_telegram_is_back);
+  RUN_TEST(test_a_nearly_full_queue_gives_up_its_oldest_part);
   RUN_TEST(test_a_failed_part_keeps_its_place_when_the_queue_fills_meanwhile);
   RUN_TEST(test_counter_old_put_back_loses_the_part_on_a_refilled_queue);
   RUN_TEST(test_property_random_answers);

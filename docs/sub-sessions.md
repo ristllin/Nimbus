@@ -521,9 +521,13 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    the model itself said nothing do the results of a helper that a routine started stay untold: a routine may be silent.
    Known limits: words the model wrote beside a tool call count as the report, so the results do not follow them. Of
    three or more long results sent so, those that no longer fit in 8 KB show 160 characters and name no file (the
-   assistant knows the files). A restart in the moment between the end of such a turn and the sending loses the
-   message, not the files; so it does for results that go out as they are because they were cut twice or the
-   conversation could not keep them. A report turn that starts the next helper without a word sends its results at once, and the
+   assistant knows the files). Results that go out as they are go out at once, as an answer does. While Telegram cannot
+   be reached they wait in the job journal, which outlasts a restart, and are tried again every minute; where Telegram named a pause
+   (up to an hour), after it. A text of more than 4,000 bytes is several messages: those behind the first pass the device's
+   reply queue, which holds 16 in RAM, and a restart loses what waits there. The oldest message in it stays until Telegram takes or
+   refuses it; with fewer than four places free it is given up after six tries, as before, so a line that comes late in a long outage is
+   still taken. The files and the chat's history keep both. On a hosted instance the results leave through its own
+   Telegram sender, and nothing tries them again there. A report turn that starts the next helper without a word sends its results at once, and the
    later report tells them again. On a hosted instance a file sent with a caption does not count as a word, so the
    results follow it. A restart in the moment between the end of a report turn and the note that its results are told
    has two effects: a routine's silent results go out once, and on a hosted instance so do those of a report turn that

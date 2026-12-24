@@ -254,7 +254,9 @@ struct Device {
     TEST_ASSERT_TRUE(plain::registerAgentTools(reg, a).ok());
   }
 
+  int refused = 0;   // the texts of results of which nothing left
   void delivers(const std::string& c, const std::string& t) {
+    if (channelDown && jobs->deliversResults()) return ++refused, jobs->notTaken();   // the device's resultsOut (lane E2-RPT2)
     delivered.push_back(c + "|" + t);
     outside.push_back(jobs->deliversOutside());
     if (!inConversation || c != kChat) return;   // the device's recordNotice: into the conversation, or owed to its next turn
@@ -2351,7 +2353,7 @@ static void test_a_report_answer_the_channel_refused_sends_the_findings() {
       dev.channelDown = false;
       dev.pumps(20, 5000);
       TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev.model.requests().size(), what);
-      TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportsRun, what);
+      TEST_ASSERT_EQUAL_MESSAGE(withheld ? 1 : 2, dev.reportsRun, what);   // the findings could not leave either: once more a minute later
       TEST_ASSERT_EQUAL_MESSAGE(0, (int)dev.sent.size(), what);
       TEST_ASSERT_EQUAL_MESSAGE(!withheld, (int)dev.delivered.size(), what);
       if (!withheld) TEST_ASSERT_TRUE_MESSAGE(has(dev.delivered[0], "The answer of 1."), dev.delivered[0].c_str());
@@ -2360,6 +2362,39 @@ static void test_a_report_answer_the_channel_refused_sends_the_findings() {
     TEST_ASSERT_TRUE(after.boot().ok());
     after.pumps(20, 5000);
     TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()), what);
+  }
+}
+// Lane E2-RPT2 (review W1): Telegram is away for five minutes. The findings that go out as they are are not marked as told before they
+// left: they are tried again each minute, with no second paid turn, and come once when it is back, also after a restart meanwhile.
+// Red before: they were marked, and lay in a queue in RAM.
+static void test_findings_wait_until_telegram_is_back() {
+  for (const bool restart : {false, true}) {
+    const char* what = restart ? "after a restart" : "in the same boot";
+    Kept kept;
+    answersOf(kept, 0, 0);
+    std::unique_ptr<Device> dev(new Device(kept));
+    TEST_ASSERT_TRUE(dev->boot().ok());
+    TEST_ASSERT_TRUE(dev->call("agent_start", R"({"name":"sum","task":"add it up"})").success);
+    dev->channelDown = true;
+    dev->model.push(sp::say("It is 42."));
+    dev->pumps(60, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev->model.requests().size(), what);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)dev->delivered.size(), what);
+    TEST_ASSERT_TRUE_MESSAGE(dev->refused >= 3 && dev->refused <= 5, std::to_string(dev->refused).c_str());
+    if (restart) {
+      dev.reset(new Device(kept));
+      TEST_ASSERT_TRUE(dev->boot().ok());
+    }
+    dev->channelDown = false;
+    dev->pumps(30, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)dev->delivered.size(), what);
+    TEST_ASSERT_TRUE_MESSAGE(has(dev->delivered[0], "The answer of 1."), what);
+    TEST_ASSERT_EQUAL_MESSAGE(restart ? 0 : 1, (int)dev->model.requests().size(), what);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)dev->sent.size(), what);
+    dev.reset(new Device(kept));
+    TEST_ASSERT_TRUE(dev->boot().ok());
+    dev->pumps(30, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)(dev->delivered.size() + dev->sent.size()), what);
   }
 }
 // A reply that went out is told, whatever failed behind it: no code of the turn's own brings the findings beside it (review U7).
@@ -3536,6 +3571,7 @@ int main(int, char**) {
   RUN_TEST(test_a_report_turn_that_says_nothing_sends_the_findings);
   RUN_TEST(test_a_report_cut_behind_a_connector_call_is_told_once);
   RUN_TEST(test_a_report_answer_the_channel_refused_sends_the_findings);
+  RUN_TEST(test_findings_wait_until_telegram_is_back);
   RUN_TEST(test_a_told_report_is_never_followed_by_its_findings);
   RUN_TEST(test_a_silent_report_lends_its_run_to_no_other_chat);
   RUN_TEST(test_a_routines_helper_may_stay_silent);

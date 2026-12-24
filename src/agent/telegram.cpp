@@ -363,10 +363,16 @@ static InboundMsg* ensureInboundStage() {
 // under every turn this task runs (Lumi logged 936 B of 24576 left after a voice note
 // that created a routine). Single consumer (tg_poll), like the inbound slot above;
 // allocated in begin(). A null leaves replies queued for the next cycle.
-static PendingReply* g_replyStage = nullptr;
-static PendingReply* ensureReplyStage() {
+// Lane E2-RPT2 (review W1): and with it the pause of the part at the front that did not reach Telegram: 5 s, then 10, up to a minute
+// (each try can hold the poll task through two connects), or Telegram's retry_after.
+struct ReplyStage {
+  PendingReply part;
+  nimbus::net::TgPollBackoff wait{5000, 12};
+};
+static ReplyStage* g_replyStage = nullptr;
+static ReplyStage* ensureReplyStage() {
   if (!g_replyStage)
-    g_replyStage = (PendingReply*)heap_caps_malloc(sizeof(PendingReply), MALLOC_CAP_SPIRAM);
+    if (void* at = heap_caps_calloc(1, sizeof(ReplyStage), MALLOC_CAP_SPIRAM)) g_replyStage = new (at) ReplyStage;
   return g_replyStage;
 }
 
@@ -1564,10 +1570,10 @@ static bool doSendMessageImpl(const char* chatId, const char* part, int64_t repl
 }
 
 // Delivery only: the reply-queue drain calls this for parts send() already made.
-static nimbus::net::TgSend doSendMessage(const char* chatId, const char* text) {
-  nimbus::net::TgSend proved = nimbus::net::TgSend::NotSent;
-  doSendMessageImpl(chatId, text, 0, &proved);
-  return proved;
+static nimbus::net::TgTry doSendMessage(const char* chatId, const char* text) {
+  nimbus::net::TgTry t;
+  doSendMessageImpl(chatId, text, 0, nullptr, &t);
+  return t;
 }
 
 // A notice the poll task sends at once, bypassing the reply queue (the voice note path).
@@ -2881,24 +2887,46 @@ static void sendRetryPause(uint32_t ms) {
 
 // Lane E2-DEV: one already-made part, sent now (doSendMessageImpl: HTML, then the plain resend). E2-PAR1: with close
 // tries (tg_reply_drain.h sendTgPartTried: up to 6, 400 ms apart, none after 20 s, by TgSend and status only).
-bool sendPartImpl(const String& chatId, const std::string& part) {
-  if (!enabled() || chatId.length() == 0 || part.empty()) return false;
-  agent::tgarchive::onOutboundText(chatId, String(part.c_str()), "send");   // archive hook
+static nimbus::net::TgPartEnd triedPart(const String& chatId, const std::string& part, uint32_t& retryAfterS) {
   nimbus::net::TgPartTries tries;
   const nimbus::net::TgPartEnd end = nimbus::net::sendTgPartTried(
       [&] {
         nimbus::net::TgTry t;
         (void)doSendMessageImpl(chatId.c_str(), part.c_str(), 0, nullptr, &t);
+        retryAfterS = t.retryAfterS;
         return t;
       },
       [] { return (uint32_t)millis(); }, sendRetryPause, tries);
   if (tries.tries) alogf("telegram: part for %s after %u failed tries: end=%u", chatId.c_str(), (unsigned)tries.tries, (unsigned)end);
-  const bool ok = end == nimbus::net::TgPartEnd::Sent || end == nimbus::net::TgPartEnd::LeftAsSent;
+  return end;
+}
+static bool isOut(nimbus::net::TgPartEnd end) { return end == nimbus::net::TgPartEnd::Sent || end == nimbus::net::TgPartEnd::LeftAsSent; }
+
+bool sendPartImpl(const String& chatId, const std::string& part) {
+  if (!enabled() || chatId.length() == 0 || part.empty()) return false;
+  agent::tgarchive::onOutboundText(chatId, String(part.c_str()), "send");   // archive hook
+  uint32_t retryAfterS = 0;
+  const bool ok = isOut(triedPart(chatId, part, retryAfterS));
   // RB-TS1: a part of the running turn's answer is out: its message is recorded as answered now,
   // so a crash in the rest of the turn does not run it again on the re-served page.
   const size_t turn = g_receiver.currentTurn();
   if (ok && s_turnWindow && turn < g_batch.turnCount() && chatId == g_batch.chatIdAt(turn))
     g_receiver.noteCurrentAnswered(deviceEpoch());
+  return ok;
+}
+
+// Lane E2-RPT2 (review W1): one part of a sub-agent's results. The caller tries it again while Telegram is away, so it is archived once it
+// is out, and the pause of the reply queue's front part holds for both (drainReplyQueue).
+bool sendResultImpl(const String& chatId, const std::string& part, bool& left) {
+  left = false;
+  ReplyStage* const stage = ensureReplyStage();
+  if (!enabled() || !stage || !stage->wait.mayPoll(millis())) return false;
+  uint32_t retryAfterS = 0;
+  const nimbus::net::TgPartEnd end = triedPart(chatId, part, retryAfterS);
+  const bool ok = isOut(end);
+  left = ok || end == nimbus::net::TgPartEnd::Refused;
+  if (ok) agent::tgarchive::onOutboundText(chatId, String(part.c_str()), "send");   // archive hook
+  if (!left) stage->wait.onError(millis(), (int)retryAfterS);
   return ok;
 }
 // Lane E2-DEV: the seen index for the seam's boot (the public seenIndex() below).
@@ -3215,12 +3243,16 @@ static void noteDrainStep(const PendingReply& r, nimbus::net::TgDrainStep step, 
 // Send what waits in the reply queue, oldest first. Without a token the queue is
 // drained and discarded: the send sink mirrored every reply to serial already.
 __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
-  PendingReply* reply = ensureReplyStage();
-  if (!reply || !g_replyQ || s_draining) return;   // no slot: the replies wait for the next cycle
+  ReplyStage* const stage = ensureReplyStage();
+  if (!stage || !g_replyQ || s_draining) return;   // no slot: the replies wait for the next cycle
+  PendingReply* const reply = &stage->part;
   s_draining = true;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  s_frontTries.stays = uxQueueSpacesAvailable(g_replyQ) >= nimbus::net::kTgKeepRoom;   // lane E2-RPT2: while there is room behind it
+#endif
   if (!haveToken) {
     while (xQueueReceive(g_replyQ, reply, 0) == pdTRUE) {}
-  } else {
+  } else if (!s_frontTries.stays || stage->wait.mayPoll(millis())) {
     nimbus::net::drainTgReplies(
         *reply, s_frontTries, [](PendingReply& r) { return xQueuePeek(g_replyQ, &r, 0) == pdTRUE; },
         [reply](nimbus::net::TgDrainStep why) {
@@ -3230,7 +3262,13 @@ __attribute__((noinline)) static void drainReplyQueue(bool haveToken) {
             g_receiver.noteCurrentAnswered(deviceEpoch());
           xQueueReceive(g_replyQ, reply, 0);   // the part just peeked (one consumer)
         },
-        [](const PendingReply& r) { return doSendMessage(r.chatId, r.text); }, noteDrainStep);
+        [stage](const PendingReply& r) {
+          const nimbus::net::TgTry t = doSendMessage(r.chatId, r.text);
+          if (t.r == nimbus::net::TgSend::NotSent) stage->wait.onError(millis(), (int)t.retryAfterS);
+          else stage->wait.onOk();
+          return t.r;
+        },
+        noteDrainStep);
   }
   if (!uxQueueMessagesWaiting(g_replyQ)) s_frontTries = nimbus::net::TgPartTries();
   s_draining = false;
@@ -3364,6 +3402,7 @@ void pollTask(void*) {
       persistOffset();
       g_polledOk = false;
       g_backoff.onOk();
+      if (g_replyStage) g_replyStage->wait.onOk();
       // The old bot's held page goes with it, and what was fetched for it: the new bot's update ids are other messages'.
       g_receiver.forgetHold();
       g_pubHolding = false;
@@ -3582,6 +3621,7 @@ nimbus::orch::SeenIndex& seenIndex() { return seenIndexRef(); }
 std::vector<uint64_t> turnUpdateIds(const String& chatId) { return turnUpdateIdsImpl(chatId); }
 std::vector<std::string> turnStoredPaths(const String& chatId) { return turnStoredPathsImpl(chatId); }
 bool sendPart(const String& chatId, const std::string& part) { return sendPartImpl(chatId, part); }
+bool sendResultPart(const String& chatId, const std::string& part, bool& left) { return sendResultImpl(chatId, part, left); }
 bool messageWaiting() {
   return nimbus::net::messageWaits(localTurnWaiting(), g_receiver.holding(), g_token.length() > 0, s_afterTurn);
 }

@@ -1934,7 +1934,7 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   // The send seam is doSendMessageImpl (one part of the deliver function, with the
   // reply_to id); doSendMessage stays a thin delivery-only wrapper over it.
   const auto deliver = src::bodyOf(code, "static bool doSendMessageImpl(");
-  const auto wrap = src::bodyOf(code, "static nimbus::net::TgSend doSendMessage(const char* chatId, const char* text) {");
+  const auto wrap = src::bodyOf(code, "static nimbus::net::TgTry doSendMessage(const char* chatId, const char* text) {");
   const auto direct = src::bodyOf(code, "static bool sendNow(const char* chatId, const char* text, int64_t replyTo = 0, nimbus::net::TgSend* proved = nullptr) {");
   const auto media = src::bodyOf(code, "static void drainMedia() {");
   // The media upload is factored out of the drain: the method table, the one upload,
@@ -1949,7 +1949,10 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   const auto page = src::bodyOf(code, "static void fetchOnePage(");
   // Lane E2-DEV: engine 2's one-part send (telegram::sendPart), hooked like sendNow.
   const auto part = src::bodyOf(code, "bool sendPartImpl(const String& chatId, const std::string& part) {");
-  for (auto b : {wire, raw, deliver, wrap, direct, media, send, poll, drain, page, methodTable, upload, now, part})
+  // Lane E2-RPT2: a part of a sub-agent's results, tried again while Telegram is away: archived once it is out.
+  const auto result = src::bodyOf(code, "bool sendResultImpl(const String& chatId, const std::string& part, bool& left) {");
+  const auto tried = src::bodyOf(code, "static nimbus::net::TgPartEnd triedPart(");   // both of them send here
+  for (auto b : {wire, raw, deliver, wrap, direct, media, send, poll, drain, page, methodTable, upload, now, part, result, tried})
     TEST_ASSERT_TRUE(b.second > b.first);
 
   // 1. Every Telegram send method on the wire sits in one of the two wire functions.
@@ -1983,12 +1986,16 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   TEST_ASSERT_EQUAL_INT(4, (int)src::findAll(code, "doSendMessageImpl(").size());
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessageImpl(", wrap));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessageImpl(", direct));
-  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessageImpl(", part));
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "doSendMessageImpl(", tried));
+  TEST_ASSERT_EQUAL_INT(3, (int)src::findAll(code, "triedPart(").size());
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "triedPart(", part));
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "triedPart(", result));
 
   // 3. One archive hook per outbound entry point, and no other.
   const int hooks = (int)src::findAll(code, "tgarchive::onOutbound").size();
-  TEST_ASSERT_EQUAL_INT(5, hooks);
+  TEST_ASSERT_EQUAL_INT(6, hooks);
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", part));
+  TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "if (ok) agent::tgarchive::onOutboundText(", result));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", send));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundText(", direct));
   TEST_ASSERT_EQUAL_INT(1, src::countIn(code, "tgarchive::onOutboundMedia(", media));
@@ -1999,7 +2006,7 @@ static void test_every_outbound_send_site_passes_an_archive_hook() {
   TEST_ASSERT_TRUE(code.find("uploadMedia(", now.first) < code.find("if (r.ok)", now.first));
   TEST_ASSERT_TRUE(code.find("if (r.ok)", now.first) < code.find("tgarchive::onOutboundMedia(", now.first));
   TEST_ASSERT_TRUE(code.find("tgarchive::onOutboundText(", direct.first) < code.find("doSendMessageImpl(", direct.first));
-  TEST_ASSERT_TRUE(code.find("tgarchive::onOutboundText(", part.first) < code.find("doSendMessageImpl(", part.first));
+  TEST_ASSERT_TRUE(code.find("tgarchive::onOutboundText(", part.first) < code.find("triedPart(", part.first));
 
   // 4. Inbound: one hook, where the page is read, before the turn path parses it.
   TEST_ASSERT_EQUAL_INT(2, (int)src::findAll(code, "tgarchive::onInboundPage(").size());

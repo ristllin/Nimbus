@@ -69,7 +69,14 @@ constexpr uint8_t kTgUnconfirmedCopies = 2;
 struct TgPartTries {
   uint8_t tries = 0;         // failed attempts so far
   uint8_t unconfirmed = 0;   // of them, the ones whose answer was lost
+  bool stays = false;        // a part that did not leave stays (kTgKeepRoom); the caller says so before each drain
 };
+
+// Lane E2-RPT2 (review W1), engine 2's drain: a part that did not reach Telegram (no connection, a short write, a 429) stays in front
+// for as long as it takes; nothing but the network, Telegram's rate or a connection the whole device cannot open brings that answer. It
+// uses up none of the tries, but they stand above 0, so no send() inside a turn tries it. With fewer slots than these free it is given
+// up after its tries as on the earlier engine: a line that comes late in an outage is still taken.
+constexpr size_t kTgKeepRoom = 4;
 
 enum class TgDrainStep : uint8_t {
   Sent,        // delivered: take it off the queue
@@ -80,6 +87,7 @@ enum class TgDrainStep : uint8_t {
 
 inline TgDrainStep afterTgSend(TgSend r, TgPartTries& t) {
   if (r == TgSend::Ok) return TgDrainStep::Sent;
+  if (r == TgSend::NotSent && t.stays) return t.tries += !t.tries, TgDrainStep::Retry;
   ++t.tries;
   if (r == TgSend::Unconfirmed && ++t.unconfirmed >= kTgUnconfirmedCopies) return TgDrainStep::LeaveAsSent;
   return t.tries < kTgSendTries ? TgDrainStep::Retry : TgDrainStep::GiveUp;
@@ -104,7 +112,7 @@ size_t drainTgReplies(Item& slot, TgPartTries& tries, Peek&& peek, Pop&& pop, Se
     if (step != TgDrainStep::Sent) note(slot, step, tries);
     if (step == TgDrainStep::Retry) break;
     pop(step);
-    tries = TgPartTries();
+    tries = TgPartTries{0, 0, tries.stays};
     ++taken;
   }
   return taken;

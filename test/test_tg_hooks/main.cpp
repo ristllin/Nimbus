@@ -296,16 +296,17 @@ static void test_a_message_is_first_on_its_connection_whoever_sends_it() {
     for (const char* again : {"while (", "goto ", "do {"}) TEST_ASSERT_TRUE_MESSAGE(body.find(again) == std::string::npos, again);
   TEST_ASSERT_TRUE(impl.find("for (") == std::string::npos);
   // The level above: the queue's send, the new engine's own reply (one try, the rule makes the tries), a direct line.
-  TEST_ASSERT_TRUE(bodyOf(e2, "static nimbus::net::TgSend doSendMessage(")
-                       .find("  nimbus::net::TgSend proved = nimbus::net::TgSend::NotSent;\n"
-                             "  doSendMessageImpl(chatId, text, 0, &proved);\n"
-                             "  return proved;") != std::string::npos);
-  TEST_ASSERT_TRUE(bodyOf(e2, "bool sendPartImpl(")
+  TEST_ASSERT_TRUE(bodyOf(e2, "static nimbus::net::TgTry doSendMessage(")
+                       .find("  nimbus::net::TgTry t;\n"
+                             "  doSendMessageImpl(chatId, text, 0, nullptr, &t);\n"
+                             "  return t;") != std::string::npos);
+  TEST_ASSERT_TRUE(bodyOf(e2, "static nimbus::net::TgPartEnd triedPart(")
                        .find("  nimbus::net::TgPartTries tries;\n"
                              "  const nimbus::net::TgPartEnd end = nimbus::net::sendTgPartTried(\n"
                              "      [&] {\n"
                              "        nimbus::net::TgTry t;\n"
                              "        (void)doSendMessageImpl(chatId.c_str(), part.c_str(), 0, nullptr, &t);\n"
+                             "        retryAfterS = t.retryAfterS;\n"
                              "        return t;\n"
                              "      },\n") != std::string::npos);
   const std::string now = bodyOf(e2, "static bool sendNow(");

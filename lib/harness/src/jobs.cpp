@@ -823,24 +823,26 @@ void JobEngine::deliverOwnerFallback() {
   for (auto it = fresh_.begin(); it != fresh_.end();)
     if (reportHeld(*it)) kept.push_back(std::move(*it)), it = fresh_.erase(it);
     else ++it;
-  if (d_.reportTurns)   // delivered raw below: none is reported again after a restart
-    for (const FreshResult& f : fresh_) markReported(f.tag);
   // Each chat's results to that chat (CUM-830), consumed so nothing is delivered twice.
   while (!fresh_.empty()) {
     const std::string chatId = nextFreshChat();
-    const FreshScope scope = freshScopeFor(chatId);
-    const size_t before = fresh_.size();
+    FreshScope scope = freshScopeFor(chatId);
     std::string text = ownerResultsText(scope);
-    (void)takeResults(&scope);
-    if (fresh_.size() == before) {   // its chat changed hands meanwhile: deliver it alone
-      FreshScope only;
-      only.chatId = chatId;
-      only.owner = fresh_.front().byOwner;
-      text = ownerResultsText(only);
-      (void)takeResults(&only);
-      if (fresh_.size() == before) fresh_.erase(fresh_.begin());   // never loop
+    std::vector<FreshResult> out = takeResults(&scope);
+    if (out.empty()) {   // its chat changed hands meanwhile: deliver it alone
+      scope.chatId = chatId;
+      scope.owner = fresh_.front().byOwner;
+      text = ownerResultsText(scope);
+      out = takeResults(&scope);
+      if (out.empty()) out.push_back(std::move(fresh_.front())), fresh_.erase(fresh_.begin());   // never loop
     }
+    results_ = d_.reportTurns;
     deliver(chatId, text, textOutside_);
+    const bool taken = results_ || !d_.reportTurns;   // else: notTaken
+    results_ = false;
+    for (FreshResult& f : out)
+      if (taken) markReported(f.tag);   // it is out: not reported again after a restart
+      else f.triedAt = std::max<uint32_t>(nowMs(), 1), kept.push_back(std::move(f));
   }
   fresh_ = std::move(kept);
 }
@@ -1195,6 +1197,7 @@ JobEngine::Run* JobEngine::findRun(uint32_t id) {
 }
 
 bool JobEngine::reportHeld(const FreshResult& f) const {
+  if (f.triedAt && nowMs() - f.triedAt < kRawAgainMs) return true;
   if (!d_.holdReports || !d_.holdReports() || (d_.holdRoutineOnly && !f.routine)) return false;
   return !(d_.journal && d_.journal->unreportedNearFull());
 }

@@ -2657,12 +2657,16 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    the model itself said nothing do the results of a helper that a routine started stay untold: a routine may be silent.
    Known limits: words the model wrote beside a tool call count as the report, so the results do not follow them. Of
    three or more long results sent so, those that no longer fit in 8 KB show 160 characters and name no file (the
-   assistant knows the files). A restart in the moment between the end of such a turn and the sending loses the
-   message, not the files; so it does for results that go out as they are because they were cut twice or the
-   conversation could not keep them. A report turn that starts the next helper without a word sends its results at once, and the
-   later report tells them again. On a hosted instance a file sent with a caption does not count as a word, so the)NIMBUSDOC"},
+   assistant knows the files). Results that go out as they are go out at once, as an answer does. While Telegram cannot
+   be reached they wait in the job journal, which outlasts a restart, and are tried again every minute; where Telegram named a pause
+   (up to an hour), after it. A text of more than 4,000 bytes is several messages: those behind the first pass the device's
+   reply queue, which holds 16 in RAM, and a restart loses what waits there. The oldest message in it stays until Telegram takes or)NIMBUSDOC"},
   {"sub-sessions#results-how-output-reaches-you-2", "Results - how output reaches you (2/4)",
-   R"NIMBUSDOC(   results follow it. A restart in the moment between the end of a report turn and the note that its results are told
+   R"NIMBUSDOC(   refuses it; with fewer than four places free it is given up after six tries, as before, so a line that comes late in a long outage is
+   still taken. The files and the chat's history keep both. On a hosted instance the results leave through its own
+   Telegram sender, and nothing tries them again there. A report turn that starts the next helper without a word sends its results at once, and the
+   later report tells them again. On a hosted instance a file sent with a caption does not count as a word, so the
+   results follow it. A restart in the moment between the end of a report turn and the note that its results are told
    has two effects: a routine's silent results go out once, and on a hosted instance so do those of a report turn that
    wrote to the person only with its own send tool. Mid-run the chat stays quiet: results accumulate until every
    spawned sub-agent has finished (the batch **drains**).
@@ -2698,16 +2702,16 @@ The host harness runs this whole chain live: `nimbus-lab sub` in
    at the end of the ask or before the next step, a time or a topic ("summarize
    the messages from slack about the outage", "from slack since Monday" count;
    "from slack to taut" and "from slack demand" do not), never after the words
-   that make it the verb or the idiom ("teams tend
-   to slack.", "we ran low on slack."), while Slack Connect, a Slack canvas,
+   that make it the verb or the idiom ("teams tend)NIMBUSDOC"},
+  {"sub-sessions#results-how-output-reaches-you-3", "Results - how output reaches you (3/4)",
+   R"NIMBUSDOC(   to slack.", "we ran low on slack."), while Slack Connect, a Slack canvas,
    huddle or workflow name it in any case; "my notion" and "my linear" count
    after "in", "into" or "to" at the end of the ask, Linear's prepositional
    phrases need the capital ("In Linear, list my bugs"), and none is part of a
    title ("from Linear Algebra Done Right", "from Slack: Getting Past Burnout";
    "post this to Slack: Deploy finished" is still an ask). The name
-   the owner gave a catalog connector never counts on its own (a Notion)NIMBUSDOC"},
-  {"sub-sessions#results-how-output-reaches-you-3", "Results - how output reaches you (3/4)",
-   R"NIMBUSDOC(   connector named "notes" does not claim "summarize the meeting notes"). The wire
+   the owner gave a catalog connector never counts on its own (a Notion
+   connector named "notes" does not claim "summarize the meeting notes"). The wire
    carries only connector ids, and a custom Studio connector rides by UUID, so
    the dispatch also runs the attach once on a scratch document that is never
    sent (`kMistralIdentityProbe`), which adds each connector's device name and

@@ -281,8 +281,10 @@ Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTu
     const bool waits = st.err == Err::Busy;
     mine.erase(std::remove_if(mine.begin(), mine.end(), [&](const JobEngine::FreshResult& f) {
       const bool done = !waits || f.fate == JobEngine::FreshResult::Fate::Told;   // one told before does not wait with the others (review R1)
-      if (done) jobs.markReported(f.tag), ++ran;
-      return done && (waits || !goesOutRaw(st, f));
+      const bool raw = !waits && goesOutRaw(st, f);   // marked where it goes out (deliverOwnerFallback): held back it waits on (review W1)
+      if (done) ++ran;
+      if (done && !raw) jobs.markReported(f.tag);
+      return done && !raw;
     }), mine.end());
     if (waits) {   // put back: this chat's, then the next ones'
       jobs.restoreFresh(std::move(taken));

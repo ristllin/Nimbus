@@ -119,7 +119,7 @@ class JobEngine {
     Hooks hooks;
 
     // Owner delivery (device: Telegram reply queue + full-queue logging). JobEngine::deliversOutside() says, during the call,
-    // whether the text holds words from outside the device.
+    // whether the text holds words from outside the device; deliversResults(), whether it is results (device: at once).
     std::function<void(const std::string& chatId, const std::string& text)> deliver;
     // Attention-event sink (device: attn::Router via g_sinks.event). Nullable.
     std::function<void(const nimbus::attn::Event&)> event;
@@ -446,7 +446,9 @@ class JobEngine {
     // Lane E2-RPT2: what the chat's binding made of it (ChatBinding::turn): in the report turn; not in it, it goes out as it is;
     // told before.
     enum class Fate : uint8_t { InTurn, Raw, Told } fate = Fate::InTurn;
+    uint32_t triedAt = 0;   // lane E2-RPT2: the channel took nothing of it then (notTaken; 0: not tried). It waits kRawAgainMs
   };
+  static constexpr uint32_t kRawAgainMs = 60000;
   // Lane E2-Z41: is this parked result held now? The hold applies (to a routine's only, when so set) and lapses
   // when the ring of finished jobs could no longer keep another waiting report (review wave 6, finding 9).
   bool reportHeld(const FreshResult& f) const;
@@ -511,6 +513,10 @@ class JobEngine {
   // provider's own reason, so in the conversation it stands in the outside-content fence. False: the device's own words, which
   // taint nothing, so the person's next order runs (plain/notices.h).
   bool deliversOutside() const { return outside_; }
+  // Lane E2-RPT2 (review W1): for the host inside Deps::deliver. True: these are the results of sub-agents that go out as they are.
+  // When nothing of the text left the host, it says so: the results stay parked, not marked as told, and are tried again.
+  bool deliversResults() const { return results_; }
+  void notTaken() { results_ = false; }
   uint32_t linesSent() const { return lines_; }   // the lines given to d_.deliver so far (lane E2-SML4: did a start tell him?)
   // `failed` marks the engine's OWN failure lines (provenance out of band: a
   // sub-agent reply that merely starts with "FAILED: " is still a finding).
@@ -717,7 +723,7 @@ class JobEngine {
   // `outside`: see deliversOutside(). Without it the text is the device's own words alone, with the names the head gave: a job's
   // or a connector's (at most 23 characters: a longer one is cut, JobRecord::name), a provider's (15) and a model's (39).
   void deliver(const std::string& chatId, const std::string& text, bool outside = false);
-  bool outside_ = false;
+  bool outside_ = false, results_ = false;
   uint32_t lines_ = 0;
   mutable bool textOutside_ = false;   // the last ownerText holds words from outside (FreshResult::outside)
   // E2-FIX610: a line that names a key, a credit or a limit, or a step of the owner's: his chat's only (Deps::ownerChat;
