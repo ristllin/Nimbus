@@ -269,7 +269,9 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   ArduinoJson::JsonDocument args;
   if (!verdictFor(*dc.turn, call, dc.effect, args, v, nullptr).ok()) return d;
   if (v == Verdict::Allow) return DispatchDecision{};
-  if (v == Verdict::Refuse || closedHere(deps, *dc.turn, call.name, args, d.text)) {
+  // The access rules are asked for a refused call too (lane E2-SML4): what they close anyway reads their words, for its next message
+  // would not run it either. A refusal stays one whatever they say.
+  if (closedHere(deps, *dc.turn, call.name, args, d.text) || v == Verdict::Refuse) {
     if (deps.noted) deps.noted(*dc.turn, call, false);
     return d;
   }

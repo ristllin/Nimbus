@@ -2983,3 +2983,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-SML4 (24 Dec 2026, list item 75, ordered by the coordinator)
 - prd: section 8.1 (a tainted turn); AGENTS.md rule 9 (facts, no orders)
 - why: on the board the owner asked for a reminder to another person, the model looked an old result up in the same turn, and the guard refused with "this action needs the owner's own message", which he had just written. The line says what is so now: this turn read outside content and nothing was changed; the same order in his next message can run if nothing outside is read before it (153 B in place of 107 B). Test: test_plain_rails test_a_fixed_text_reminder_to_the_same_chat_is_allowed, where the repeated order runs in the next message and is refused again when something is looked up first.
+
+### PC-0732: the guard's refusal names the person who can give the order again
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 13785 -> 13786
+- sha8: 78309c58 -> 1ab51ff5
+- lane: E2-SML4 (24 Dec 2026, review S6, ordered by the coordinator)
+- prd: section 8.1 (a tainted turn); AGENTS.md rule 9 (facts, no orders)
+- why: in a guest's chat the refusal said that the same order can run "in the owner's next message", also for what the guest may do there (stop a helper, share a file). It says "the person's next message" now. What the access rules close to that person or that turn anyway reads the rules' own words instead of this line, so an owner-only call in a guest's chat does not promise the guest anything. No call runs that was refused before. Test: test_plain_rails test_a_refusal_stays_a_refusal_and_reads_whose_word_helps, test_schedule_binding.

@@ -156,13 +156,15 @@ struct RailsDeps {
   RailPendingFn pending;   // null: a Pending verdict is refused (nothing is kept, nothing runs)
   RailNotedFn noted;       // null: nothing is told
   // Lane E2-CCH2: whose access rules a call must pass before it may wait for approval: what they refuse in this turn is
-  // refused with their words, never kept. Null: nothing is asked (a rig with no rules).
+  // refused with their words, never kept. A call refused here anyway reads them too (lane E2-SML4). Null: nothing is asked
+  // (a rig with no rules).
   const nimbus::orch::ToolRegistry* registry = nullptr;
 };
 
 // Registers the gate in HookSlot::Rails on beforeDispatch: Allow is Run, Pending is Answer
 // with texts::tool_results::kRailPending once `pending` kept the call (kRailNoPending as a
-// refusal otherwise), Refuse is Refuse with kRailRefused. Err::Busy when the slot is taken.
+// refusal otherwise), Refuse is Refuse with the access rules' words where they close the call too,
+// else with kRailRefused. Err::Busy when the slot is taken.
 Status installRails(PlainHooks& hooks, const RailsDeps& deps);
 
 }  // namespace plain

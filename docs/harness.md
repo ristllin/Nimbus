@@ -1645,7 +1645,8 @@ no reply for words.
   Pending never runs the tool: once the access rules allow the call in this turn, the binding's
   `RailsDeps::pending` keeps it for the
   owner's approval and the model reads `kRailPending` (in another person's chat with `kNotTheOwner` behind it); with no store, or a store that fails,
-  the call is refused (`kRailNoPending`). A refusal reads `kRailRefused`. An untainted turn
+  the call is refused (`kRailNoPending`). A refusal reads the access rules' words where they close the
+  call to this person or this turn too, else `kRailRefused` (lane E2-SML4). An untainted turn
   is never touched by the rails.
 
 ### The cumulative summary, day digests, the archive and the chatsum mirror

@@ -20,7 +20,9 @@
 #include "../support/tx_battery/fixtures.h"
 #include "../support/tx_battery/pending.h"
 #include "nimbus/harness/plain/forwarded.h"   // E2-SML2 W1
+#include "nimbus/harness/plain/agents.h"   // reportTurnFacts
 #include "nimbus/harness/plain/rails.h"
+#include "nimbus/orch/action_rules.h"
 #include "nimbus/orch/msg_batch.h"
 #include "nimbus/orch/notes.h"   // kNotTheOwner (E2-SML4)
 #include "nimbus/harness/jobs.h"   // the one outside-content fence (RB-Q2a)
@@ -417,6 +419,80 @@ void test_the_rails_are_one_handler_in_their_slot() {
   TEST_ASSERT_EQUAL((int)tx::Err::Busy, (int)plain::installRails(hooks, plain::RailsDeps{}).err);
 }
 
+// Lane E2-SML4 (review S6): a refused call reads whose word would help. What the access rules close to this person or this turn
+// anyway reads their words; anything else reads that the same order can run in the person's next message, a guest's in the guest's
+// own. Red before: a guest was sent to the owner for what the guest may do ("the owner's next message"), and an owner-only call in
+// a guest's chat did not say that it is the owner's. The words alone change: with the rules, with rules that allow everything and
+// with none, every call the table refuses is refused and never kept, and none of the others is refused for it.
+void test_a_refusal_stays_a_refusal_and_reads_whose_word_helps() {
+  orch::ToolRegistry real, open;
+  bool nobody = false;
+  orch::installActionRules(real, [&nobody] { return nobody; }, [] { return std::string("1001"); },
+                           [&nobody](const std::string& name, ArduinoJson::JsonObjectConst args, const orch::ActionCaller&) {
+                             return nobody ? orch::unattendedRefusal(plain::reportTurnFacts(), name, args) : std::string();
+                           });
+  open.setAccessResolver([](const std::string&, ArduinoJson::JsonObjectConst, const orch::Principal&) {
+    return orch::ToolRegistry::Verdict::allow();
+  });
+  const std::string line = texts::tool_results::kRailRefused;
+  TEST_ASSERT_TRUE(line.find("in the person's next message") != std::string::npos);
+  const auto judged = [&](const orch::ToolRegistry* rules, const orch::Principal& who, const Probe& p, int& kept) {
+    plain::PlainHooks hooks;
+    plain::RailsDeps deps;
+    deps.registry = rules;
+    deps.pending = [&kept](const plain::TurnCtx&, const plain::ToolCall&) { return ++kept, plain::Status::success(); };
+    TXB_OK(plain::installRails(hooks, deps));
+    plain::TurnCtx t = turnOf(true, nobody ? plain::Trigger::AgentResult : plain::Trigger::Owner);
+    t.who = &who;
+    plain::ToolCall c;
+    c.id = "c1";
+    c.name = p.name;
+    c.argsJson = p.args;
+    plain::DispatchCtx dc;
+    dc.turn = &t;
+    dc.call = &c;
+    dc.effect = effectOf(p);
+    return hooks.runBeforeDispatch(dc);
+  };
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin), guest = orch::principalForRole("1001", orch::Role::User);
+  for (const bool report : {false, true})
+    for (const orch::Principal* who : {&owner, &guest})
+      for (const orch::ToolRegistry* rules : {(const orch::ToolRegistry*)nullptr, (const orch::ToolRegistry*)&open, (const orch::ToolRegistry*)&real})
+        for (const Probe& p : kProbes) {
+          nobody = report;
+          const plain::RailVerdict v = verdictOf(turnOf(true, report ? plain::Trigger::AgentResult : plain::Trigger::Owner), p);
+          int kept = 0;
+          const plain::DispatchDecision d = judged(rules, *who, p, kept);
+          const std::string what = probeName(p) + (who->owner ? ", owner" : ", guest") + (report ? ", a report" : "") + (rules == &real ? ", the rules" : "");
+          if (v == R) {
+            TEST_ASSERT_EQUAL_MESSAGE((int)plain::DispatchVerdict::Refuse, (int)d.verdict, what.c_str());
+            TEST_ASSERT_EQUAL_MESSAGE(0, kept, what.c_str());
+            TEST_ASSERT_FALSE_MESSAGE(d.text.empty(), what.c_str());
+            if (rules != &real) TEST_ASSERT_EQUAL_STRING_MESSAGE(line.c_str(), d.text.c_str(), what.c_str());
+          } else if (v == A) {
+            TEST_ASSERT_EQUAL_MESSAGE((int)plain::DispatchVerdict::Run, (int)d.verdict, what.c_str());
+          }
+        }
+  struct Case {
+    Probe call;
+    const orch::Principal* who;
+    bool report, next;   // next: the same order can run in the person's next message
+  };
+  const Case cases[] = {{{"agent_stop", R"({"id":"a7"})", R, -1}, &guest, false, true},
+                        {{"share_file", R"({"path":"notes/trains.md"})", R, -1}, &guest, false, true},
+                        {{"send", R"({"kind":"file","path":"notes/trains.md","chat":"2002"})", R, -1}, &guest, false, false},
+                        {{"device_control", R"({"action":{"type":"reboot"}})", R, -1}, &guest, false, false},
+                        {{"send", R"({"kind":"file","path":"notes/trains.md","chat":"2002"})", R, -1}, &owner, false, true},
+                        {{"agent_stop", R"({"id":"a7"})", R, -1}, &owner, false, true},
+                        {{"send", R"({"kind":"file","path":"notes/trains.md","chat":"2002"})", R, -1}, &owner, true, false}};
+  for (const Case& c : cases) {
+    nobody = c.report;
+    int kept = 0;
+    const std::string text = judged(&real, *c.who, c.call, kept).text;
+    TEST_ASSERT_EQUAL_MESSAGE(c.next, text == line, (probeName(c.call) + ": " + text).c_str());
+  }
+}
+
 // ---- through the engine ------------------------------------------------------------------------
 namespace {
 
@@ -598,7 +674,7 @@ void test_a_fixed_text_reminder_to_the_same_chat_is_allowed() {
   TEST_ASSERT_EQUAL_STRING(texts::tool_results::kRailPending, res[2].x.c_str());
   // Lane E2-SML4 (list item 75): the refusal says what helps, and it is so: his order again in the next message runs, unless
   // something outside is read before it. (It said "needs the owner's own message", which he had just written.)
-  TEST_ASSERT_TRUE(res[1].x.find("The same order in the owner's next message can run if nothing outside is read before it") != std::string::npos);
+  TEST_ASSERT_TRUE(res[1].x.find("The same order in the person's next message can run if nothing outside is read before it") != std::string::npos);
   const std::vector<std::pair<std::string, std::string>> again = {
       {"schedule", R"({"op":"create","kind":"reminder","when":"07:00","text":"x","chat_id":"2002"})"}};
   turn(other, true, again, "Yes, remind her");
@@ -1134,6 +1210,7 @@ int main(int, char**) {
   RUN_TEST(test_what_a_turn_was_shown_counts_its_summary);
   RUN_TEST(test_a_read_of_inbox_or_agents_is_outside);
   RUN_TEST(test_the_rails_are_one_handler_in_their_slot);
+  RUN_TEST(test_a_refusal_stays_a_refusal_and_reads_whose_word_helps);
   RUN_TEST(test_a_tainted_turn_cannot_write_notes_skills_or_routines_without_pending);
   RUN_TEST(test_an_untainted_turn_writes_notes_skills_and_routines);
   RUN_TEST(test_a_tainted_turn_cannot_send_to_another_chat);
