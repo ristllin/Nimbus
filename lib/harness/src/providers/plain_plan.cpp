@@ -238,13 +238,15 @@ size_t noteFacts(const RenderInput& in, const tx::Item& it, Facts& f) {
       break;
   }
   // Lane E2-RPT2: a helper's report that shows as its first line counts as that line.
-  const size_t text = it.kind == tx::ItemKind::DeviceNote ? noteShown(it, in.ladder ? in.ladder->closedThrough : 0) : it.x.size();
-  size_t est = text + it.args.size() + it.st.size() + 96;
+  size_t text = it.kind == tx::ItemKind::DeviceNote ? noteShown(it, in.ladder ? in.ladder->closedThrough : 0) : it.x.size();
   // The bulk file's bytes only where this request may show them: not behind a head of the text, and not an outside result of a
-  // closed turn (its stub). Every such result counted whole for as long as it was in RAM: the wires reserve the body by this sum.
-  const bool stub = it.cls == tx::ResultClass::Outside && it.turn != in.turn->turn;
-  if (it.kind == tx::ItemKind::Result && !it.handle.empty() && it.x.empty() && !stub) est += it.bytes;
-  return est;
+  // closed turn (its stub, and none of its head: lane E2-SML5). Every such result counted whole for as long as it was in RAM: the
+  // wires reserve the body by this sum.
+  if (it.kind == tx::ItemKind::Result) {
+    if (it.cls == tx::ResultClass::Outside && it.turn != in.turn->turn) text = 0;
+    else if (!it.handle.empty() && it.x.empty()) text = it.bytes;
+  }
+  return text + it.args.size() + it.st.size() + 96;
 }
 
 Status readFacts(const RenderInput& in, const tx::TxArena& arena, Facts& f) {

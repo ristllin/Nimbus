@@ -2674,8 +2674,10 @@ void test_thinking_a_connector_call_would_come_to_stand_in_front_of_is_left_out(
 }
 
 // The body is reserved by what the request shows, not by the bulk files of results that go out as a stub or as a head: each
-// such answer took its whole size in every later request, until the device refused the block.
-void test_the_reserved_body_does_not_grow_with_results_shown_as_stubs() {
+// such answer took its whole size in every later request, until the device refused the block. Lane E2-SML5 (integration review I3):
+// nor by the head of 9,000 B that a connector's long result keeps beside its file: it is a stub too once its turn is over. The same
+// sum says how many earlier photos a request has room for, and some twenty such results left room for none.
+void reservedBody(size_t kept) {
   Rig rig;
   txb::Convo c;
   for (int i = 0; i < 12; ++i) {
@@ -2683,6 +2685,7 @@ void test_the_reserved_body_does_not_grow_with_results_shown_as_stubs() {
     c.owner("ask " + std::to_string(i));
     const std::string id = c.call("web_search", R"({"q":"x"})");
     c.outside(id, "web_search", R"({"q":"x"})", txb::payload("PAGE", 50000));
+    c.items.back().x = std::string(kept, 'h');
     c.nextRound();
     c.say("found it");
     c.close();
@@ -2699,6 +2702,9 @@ void test_the_reserved_body_does_not_grow_with_results_shown_as_stubs() {
   c.items.back().x = "LAST and its head";
   RENDER_OK(rig, c, head);
   TEST_ASSERT_TRUE_MESSAGE(head.req.body.capacity() < head.body.size() + 40000, std::to_string(head.req.body.capacity()).c_str());
+}
+void test_the_reserved_body_does_not_grow_with_results_shown_as_stubs() {
+  for (const size_t kept : {(size_t)0, (size_t)9000}) reservedBody(kept);
 }
 
 }  // namespace
