@@ -24,6 +24,8 @@ struct Agents : agent::HttpTransport {
   bool refusesAll = false, envArchived = false;
   int agentRequests = 0, updateStatus = 200;   // 0: the update gets no answer
   int envs = 0, reads = 0;
+  int readStatus = 200;    // how a read of an agent or environment is answered (0: not at all) ...
+  bool readTells = true;   // ... and whether it says if it is archived
 
   static std::string address(const JsonDocument& config) { return std::string(config["mcp_servers"][0]["url"] | ""); }
   int live() const {
@@ -84,7 +86,9 @@ struct Agents : agent::HttpTransport {
     if (req.method == "GET" && path.rfind("/v1/sessions", 0) != 0) {
       ++reads;
       const bool gone = path.rfind("/v1/agents/", 0) == 0 ? all[path.substr(11)].archived : envArchived;
-      out.body = std::string("{\"id\":\"x\",\"archived_at\":") + (gone ? "\"2026-12-24T05:00:00Z\"" : "null") + "}";
+      out.status = readStatus;
+      out.body = std::string("{\"id\":\"x\"") + (!readTells ? "" : gone ? ",\"archived_at\":\"2026-12-24T05:00:00Z\"" : ",\"archived_at\":null") + "}";
+      if (readStatus != 200) out.body = kRefused;
     } else if (path == "/v1/environments") envArchived = false, out.body = "{\"id\":\"env_" + std::to_string(++envs) + "\"}";
     else if (path.rfind("/v1/agents", 0) == 0) updateWaitMs = path.size() > 11 ? req.timeoutMs : 0, onAgents(path, req.body, out);
     else if (path == "/v1/sessions") onSession(req.body, out);
@@ -101,6 +105,11 @@ struct Host {
   const char* model = "claude-sonnet-5";
   void helper(const char* what, int agents = 1) { helper(what, server.c_str(), agents); }
   void helper(const char* what, const char* runsWith, int agents = 1) {
+    TEST_ASSERT_EQUAL_MESSAGE((int)FabricErr::Ok, start(), what);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(runsWith, provider.ran.back().c_str(), what);
+    TEST_ASSERT_EQUAL_MESSAGE(agents, provider.live(), what);
+  }
+  int start() {
     auto pd = d.contract();
     if (routed) pd.routerBase = [] { return std::string("https://app.cumulo-nimbus.ai"); };
     pd.http = &provider;
@@ -110,9 +119,9 @@ struct Host {
       s["type"] = "url", s["url"] = server, s["name"] = "docs";
     };
     char jobId[72] = {};
-    TEST_ASSERT_EQUAL_MESSAGE((int)FabricErr::Ok, (int)providers::antDispatch(pd, "claude-sonnet-5", directive(model), jobId), what);
-    TEST_ASSERT_EQUAL_STRING_MESSAGE(runsWith, provider.ran.back().c_str(), what);
-    TEST_ASSERT_EQUAL_MESSAGE(agents, provider.live(), what);
+    const FabricErr err = providers::antDispatch(pd, "claude-sonnet-5", directive(model), jobId);
+    TEST_ASSERT_EQUAL(err == FabricErr::Ok, jobId[0] != 0);
+    return (int)err;
   }
 };
 
@@ -209,15 +218,7 @@ inline void test_sml5_another_refusal_makes_no_new_set_up() {
   h.provider.refusesAll = true;
   for (const char* words : {"Your credit balance is too low.", "file file_1 is archived"}) {
     h.provider.words = words;
-    auto pd = h.d.contract();
-    pd.http = &h.provider;
-    pd.attachAnthropic = [&h](JsonDocument& doc) {
-      JsonObject s = doc["mcp_servers"].add<JsonObject>();
-      s["type"] = "url", s["url"] = h.server, s["name"] = "docs";
-    };
-    char jobId[72] = {};
-    TEST_ASSERT_EQUAL_MESSAGE((int)FabricErr::BadRequest, (int)providers::antDispatch(pd, "claude-sonnet-5", directive(), jobId), words);
-    TEST_ASSERT_EQUAL_STRING("", jobId);
+    TEST_ASSERT_EQUAL_MESSAGE((int)FabricErr::BadRequest, h.start(), words);
   }
   TEST_ASSERT_EQUAL(asked, h.provider.agentRequests);
   TEST_ASSERT_EQUAL(1, h.provider.envs);
@@ -225,6 +226,42 @@ inline void test_sml5_another_refusal_makes_no_new_set_up() {
   h.provider.refusesAll = false;
   h.helper("again");
   TEST_ASSERT_EQUAL(asked, h.provider.agentRequests);
+}
+
+// Nobody can say whether the set-up is archived (the read is refused, the router does not know it, no network, an answer without
+// the field): it is dropped as before the lane, so this start fails and the next one works. With another reason behind the
+// refusal that would make a set-up at every start: once in a boot it is, and the last one stays.
+inline void test_sml5_a_set_up_that_cannot_be_read_is_dropped_once() {
+  struct { int status; bool tells; } const reads[] = {{403, true}, {404, true}, {429, true}, {500, true}, {0, true}, {200, false}};
+  for (const auto& read : reads)
+    for (const bool routed : {false, true})
+      for (int what = 1; what <= 3; ++what) {
+        const std::string at = std::to_string(read.status) + (routed ? " routed " : " direct ") + std::to_string(what);
+        providers::antForgetIds();
+        Host h;
+        h.helper("first");
+        h.routed = routed;
+        h.provider.readStatus = read.status, h.provider.readTells = read.tells;
+        if (what & 1) h.provider.all["agent_1"].archived = true;
+        if (what & 2) h.provider.envArchived = true;
+        TEST_ASSERT_EQUAL_MESSAGE((int)FabricErr::BadRequest, h.start(), at.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(1, h.provider.envs, at.c_str());
+        h.helper(at.c_str(), what & 1 ? 1 : 2);
+        h.helper("the next", what & 1 ? 1 : 2);
+        TEST_ASSERT_EQUAL_MESSAGE(2, h.provider.envs, at.c_str());
+      }
+
+  providers::antForgetIds();
+  Host h;
+  h.helper("first");
+  h.provider.readStatus = 403, h.provider.refusesAll = true;   // no credit, say
+  for (int i = 0; i < 6; ++i) TEST_ASSERT_EQUAL((int)FabricErr::BadRequest, h.start());
+  TEST_ASSERT_EQUAL_MESSAGE(2, h.provider.envs, "one new set-up in a boot");
+  TEST_ASSERT_EQUAL(2, h.provider.live());
+  TEST_ASSERT_EQUAL_STRING("env_2", h.d.antEnv.c_str());
+  h.provider.refusesAll = false;
+  h.helper("again", 2);
+  TEST_ASSERT_EQUAL_MESSAGE(2, h.provider.envs, "the last one stays");
 }
 
 // Two models are two agents: a change reaches each at its own next helper, and one never stands for the other.
@@ -260,6 +297,7 @@ inline void run() {
   RUN_TEST(test_a_session_whose_own_lists_are_refused_does_not_start);
   RUN_TEST(test_sml5_an_archived_set_up_is_made_anew_in_the_same_start);
   RUN_TEST(test_sml5_another_refusal_makes_no_new_set_up);
+  RUN_TEST(test_sml5_a_set_up_that_cannot_be_read_is_dropped_once);
   RUN_TEST(test_each_models_agent_is_kept_up_to_date);
   RUN_TEST(test_over_the_router_an_agent_is_used_as_it_is);
   RUN_TEST(test_a_changed_connector_reaches_the_next_helper);

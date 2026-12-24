@@ -472,7 +472,8 @@ has** (`antDispatch` in `lib/harness/src/providers/anthropic.cpp`):
   or agent is gone (404) or archived, both cached ids are dropped and the same
   spawn makes them anew, once. A 400 has many reasons, so the device reads the
   agent and the environment (`archived_at`) and keeps them when neither is
-  archived. Neither read costs anything. The earlier engine goes by the words of the
+  archived. Neither read costs anything. When one cannot be read, both ids are
+  dropped for the next spawn, once in a boot. The earlier engine goes by the words of the
   400 and makes them anew at the next spawn.
 - **A stopped session ends the job.** A session that stops for any reason other
   than finishing or waiting for input (for example `retries_exhausted`) ends as

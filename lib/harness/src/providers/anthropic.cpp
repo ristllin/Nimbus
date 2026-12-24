@@ -76,7 +76,7 @@ static const uint32_t kAntUnnamedWaitMs = 5000;
 // engine waits only for a file the last message names, or a list that could not be read: two polls
 // more, or kAntOutputWaitMs, whichever is longer (the two polls alone up to v6.2.0); and it reads the
 // first page of the events at every look. It also leaves an agent as it was first made (lane E2-CON1: agentUpToDate), and
-// knows an archived one by the refusal's words, at the next dispatch (lane E2-SML5: setUpGone).
+// knows an archived one by the refusal's words, at the next dispatch (lane E2-SML5: setUpNow).
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
 static constexpr bool kAntNewWait = true;
 #else
@@ -191,6 +191,7 @@ struct AntIds {
   size_t      owner = 0;       // std::hash of the key the ids belong to
   std::string envId;
   std::string agentMap;
+  bool droppedUnread = false;   // lane E2-SML5: a set-up nobody could read was dropped, once in a boot (sessionFor)
   size_t setUps[kAntNewWait ? 8 : 1] = {};   // lane E2-CON1: the set-up an agent is known to hold (agentUpToDate), this boot only
 };
 static AntIds& antIdStore() { static AntIds ids; return ids; }
@@ -240,7 +241,7 @@ static std::string agentInMap(const std::string& map, const std::string& model) 
 // archived env/agent can never start a session again). Live-verified bodies
 // 2026-10-10: "Environment env_... is archived." / "agent agent_... is
 // archived and cannot be used to create a session" / "... not found".
-// The new engine reads a 400's reason from the two resources, not from its words (setUpGone).
+// The new engine reads a 400's reason from the two resources, not from its words (setUpNow).
 static bool cachedIdsDead(int code, const JsonDocument& doc) {
   if (code == 404) return true;
   if (kAntNewWait || code != 400) return false;
@@ -462,21 +463,29 @@ static FabricErr turnUnanswered(const ProviderDeps& pd, const std::string& sessi
   return e;
 }
 
-// Is this resource archived? It is read-only for good then and starts no session.
-static bool archived(const ProviderDeps& pd, const std::string& path) {
+enum class SetUp : uint8_t { Good, Gone, Unread };
+// Is this resource archived? It is read-only for good then and starts no session. Unread: nobody can say (no answer, a refusal,
+// a router that does not know the read, an answer without the field).
+static SetUp archived(const ProviderDeps& pd, const std::string& path) {
   JsonDocument filter, doc;
   filter["archived_at"] = true;
-  return is2xx(antRequest(pd, "GET", path, std::string(), doc, filter, kAntUpdateMs)) && !doc["archived_at"].isNull();
+  const int code = antRequest(pd, "GET", path, std::string(), doc, filter, kAntUpdateMs);
+  const JsonObjectConst read = doc.as<JsonObjectConst>();
+  if (!is2xx(code) || read.begin() == read.end()) return SetUp::Unread;
+  return doc["archived_at"].isNull() ? SetUp::Good : SetUp::Gone;
 }
 
 // Lane E2-SML5: is the session refused because its agent or environment is gone? A 404 says so; behind a 400 it is one reason
 // of many (an account without credit is another), so the two are read (free of charge).
-static bool setUpGone(const ProviderDeps& pd, const Created& session, const std::string& agentId, const std::string& envId) {
-  if (session.deadRef || !kAntNewWait || session.code != 400) return session.deadRef;
-  return archived(pd, "/v1/agents/" + agentId) || archived(pd, "/v1/environments/" + envId);
+static SetUp setUpNow(const ProviderDeps& pd, const Created& session, const std::string& agentId, const std::string& envId) {
+  if (session.deadRef) return SetUp::Gone;
+  if (!kAntNewWait || session.code != 400) return SetUp::Good;
+  const SetUp agent = archived(pd, "/v1/agents/" + agentId);
+  return agent == SetUp::Good ? archived(pd, "/v1/environments/" + envId) : agent;
 }
 
-// The environment, the agent and a session of theirs, which runs nothing yet. "" + `err` on failure.
+// The environment, the agent and a session of theirs, which runs nothing yet. "" + `err` on failure. A set-up that cannot be read
+// is dropped for the next dispatch, once in a boot: a start that fails for good is worse than one set-up too many.
 static std::string sessionFor(const ProviderDeps& pd, const Directive& d, const char* defaultModel, FabricErr& err) {
   AntIds& ids = antIds(pd);
   // A cached set-up that is gone is made anew here, once; the earlier engine does so at the next dispatch.
@@ -488,13 +497,16 @@ static std::string sessionFor(const ProviderDeps& pd, const Directive& d, const 
     if (agentId.empty()) return agentId;
 
     const Created session = createCall(pd, d, "create session", "/v1/sessions", sessionBody(agentId, envId, own), err);
-    if (!session.id.empty() || !setUpGone(pd, session, agentId, envId)) return session.id;
+    if (!session.id.empty()) return session.id;
+    const SetUp now = setUpNow(pd, session, agentId, envId);
+    if (now == SetUp::Good || (now == SetUp::Unread && ids.droppedUnread)) return session.id;
     // The cached env/agent are gone or archived provider-side - forget them (RAM and NVS).
     ids.envId.clear();
     ids.agentMap.clear();
     writeThrough(pd.setAntEnvId, pd.antEnvId, "", "env id reset");
     writeThrough(pd.setAntAgentMap, pd.antAgentMap, "", "agent map reset");
-    if (tries == 1) return session.id;
+    ids.droppedUnread |= now == SetUp::Unread;
+    if (tries == 1 || now == SetUp::Unread) return session.id;
   }
 }
 
