@@ -21,7 +21,7 @@ inline constexpr char kCutMark = '\x1A';
 class LongAnswer {
  public:
   LongAnswer(std::string& body, size_t limit) : b_(body), limit_(limit) {}
-  // The next bytes of the answer. False: they have no room even so, and nothing more is to be read.
+  // The next bytes of the answer. False: they have no room even so, or hold a raw kCutMark; nothing more is to be read.
   bool add(const char* p, size_t n);
   bool shortened() const { return keep_ != 0; }
   size_t arrived() const { return arrived_; }

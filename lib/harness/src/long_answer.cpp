@@ -1,6 +1,8 @@
 // long_answer.cpp - see long_answer.h (lane E2-BIG1).
 #include "nimbus/harness/long_answer.h"
 
+#include <cstring>
+
 namespace agent {
 
 namespace {
@@ -10,6 +12,7 @@ constexpr size_t kMarkRoom = 16;   // over the length of a mark: a string loses 
 
 bool LongAnswer::add(const char* p, size_t n) {
   arrived_ += n;
+  if (std::memchr(p, kCutMark, n)) return false;   // no JSON string holds one: every mark in the body is this reader's own
   if (!keep_ && b_.size() + n <= limit_) {
     b_.append(p, n);
     return true;

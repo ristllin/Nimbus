@@ -303,6 +303,34 @@ static void test_an_answer_of_many_short_texts_has_no_room() {
   TEST_ASSERT_FALSE(parse(true, r, step).ok());
 }
 
+// A raw control byte is in no JSON string. The one that marks a shortened string, sent by a broken or hostile server: nothing of
+// it goes into the body. Each such string used to come back a byte longer, behind the end of the body's memory.
+static void test_the_servers_own_mark_is_never_taken() {
+  constexpr size_t kLimit = 16384;
+  std::string marks;
+  for (int i = 0; i < 4000; ++i) marks += ",\"\x1A\"";
+  for (size_t before = 17000; before < 17600; ++before) {
+    std::string body;
+    LongAnswer in(body, kLimit);
+    const std::string sent = "[\"" + std::string(before, 'x') + "\"" + marks;
+    bool room = true;
+    for (size_t at = 0; room && at < sent.size(); at += 512) {
+      room = in.add(sent.data() + at, std::min<size_t>(512, sent.size() - at));
+      TEST_ASSERT_TRUE_MESSAGE(body.size() <= kLimit, "the body passed its limit");
+    }
+    TEST_ASSERT_FALSE_MESSAGE(room, "the server's mark was read on");
+    TEST_ASSERT_TRUE_MESSAGE(body.find(",\"\x1A") == std::string::npos, "the server's mark stands in the body");
+  }
+  for (const bool claude : {true, false}) {   // in an answer that fits too: no result is said to be shortened by it
+    Text t;
+    t.add("half\x1A" "77", "half");
+    const Read r = read(answer(claude, {t}), kLimit);
+    plain::ParsedStep step;
+    TEST_ASSERT_FALSE(r.room);
+    TEST_ASSERT_FALSE(parse(claude, r, step).ok());
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_an_answer_that_fits_stays_as_it_came);
@@ -312,5 +340,6 @@ int main(int, char**) {
   RUN_TEST(test_only_a_connectors_result_may_lose_its_end);
   RUN_TEST(test_a_picture_in_a_result_costs_no_words);
   RUN_TEST(test_an_answer_of_many_short_texts_has_no_room);
+  RUN_TEST(test_the_servers_own_mark_is_never_taken);
   return UNITY_END();
 }
