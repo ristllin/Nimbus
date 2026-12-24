@@ -498,15 +498,26 @@ void JobEngine::addFreshResult(const char* tag, const char* model, const std::st
   fresh_.push_back(std::move(fr));
 }
 
+static constexpr char kLeftOut[] = "\n[the agent's earlier messages are left out here";
+// Where the lines in brackets begin that close `text`. Behind the device's line of a cut reply stands the reply: lines in brackets
+// there are the helper's (lane E2-RPT2), but for the one above.
+static size_t closingAt(const std::string& text) {
+  constexpr size_t kClosingMax = 900;
+  const size_t mark = std::strlen(orch::kEnvelopeCutMarker) - 1;
+  size_t close = text.size();
+  bool cut = false;
+  for (size_t line; close && text[close - 1] == ']' && (line = text.rfind('\n', close - 1)) != std::string::npos; close = line) {
+    if (text[line + 1] != '[' || text.size() - line > kClosingMax || (cut && text.compare(line, sizeof kLeftOut - 1, kLeftOut))) break;
+    cut = cut || !text.compare(line, mark, orch::kEnvelopeCutMarker, mark);
+  }
+  return close;
+}
+
 // `cap` bytes of a longer reply (engine 2, the last reader's G1 and G3): `front` bytes the device put before it, the report from its
 // first word (`at`, in the whole reply), and the lines in brackets that close it. `overflow`: the whole reply when its envelope was
 // too small. `at` becomes the report's place in what is answered. A reply that fits whole is answered whole.
 static std::string cutAround(const std::string& text, size_t front, uint32_t& at, const std::string& overflow, bool saved, size_t cap) {
-  constexpr size_t kClosingMax = 900;
-  static constexpr char kLeftOut[] = "\n[the agent's earlier messages are left out here";
-  size_t close = text.size();
-  for (size_t line; close && text[close - 1] == ']' && (line = text.rfind('\n', close - 1)) != std::string::npos; close = line)
-    if (text[line + 1] != '[' || text.size() - line > kClosingMax) break;
+  const size_t close = closingAt(text);
   std::string notes(text, close);
   const std::string& from = overflow.empty() ? text : overflow;
   const size_t lead = overflow.empty() ? front : 0, end = overflow.empty() ? close : from.size();   // the reply in `from`

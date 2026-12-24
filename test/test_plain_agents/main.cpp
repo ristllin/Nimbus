@@ -727,6 +727,38 @@ static void test_a_cut_result_shows_the_report_and_its_closing_notes() {
     }
 }
 
+// Lane E2-RPT2: a report that ends in lines in brackets (numbered sources) and that its envelope cut right behind one of them. They are
+// the helper's, not the device's closing lines. Red before: up to 900 B of them stood a second time behind the report, in the raw form
+// behind its cut.
+static void test_the_lines_in_brackets_of_a_report_are_shown_once() {
+  std::string whole = kFullReport;
+  const auto row = [](int i) { return "\n[source " + std::to_string(1000 + i) + ": a page]"; };
+  int rows = 0, inEnvelope = 0;
+  for (; whole.size() < 16500; ++rows) {
+    whole += row(rows);
+    if (whole.size() < 16000) inEnvelope = (int)whole.size();
+  }
+  for (const Seen way : {Seen::Turn, Seen::Raw}) {
+    Kept kept;
+    kept.adapter.pollScript = {agent::JobState::Done};
+    kept.adapter.doneReply = whole.substr(0, (size_t)inEnvelope) + "\n[cut at 16 KB]" + kServerNote;
+    kept.adapter.onPoll = [&] {
+      agent::providers::replyOverflowReset();
+      agent::providers::replyOverflowStart(whole.data(), whole.size());
+    };
+    const std::string got = resultSeen(kept, way);
+    int shown = 0;
+    for (int i = 0; i < rows; ++i) {
+      const int n = (int)count(got, row(i).substr(1));
+      TEST_ASSERT_TRUE_MESSAGE(n <= 1, (std::to_string((int)way) + row(i)).c_str());
+      shown += n;
+    }
+    TEST_ASSERT_EQUAL(way == Seen::Turn ? rows : 0, shown);   // the 3,500 B of the raw form end before the first one
+    TEST_ASSERT_TRUE(has(got, kServerNote.substr(1)));
+    TEST_ASSERT_EQUAL(way == Seen::Raw, has(got, "[cut at 16 KB: the whole reply, "));
+  }
+}
+
 // The adapter answers with what the real antPoll makes of `s`.
 static void pollsSession(Kept& kept, harness_test::PagedSession& s) {
   s.perPage = 1000;
@@ -3684,6 +3716,7 @@ int main(int, char**) {
   RUN_TEST(test_a_run_cancelled_elsewhere_holds_nobody_up);
   RUN_TEST(test_a_record_stored_as_cancelled_is_finished_after_the_update);
   RUN_TEST(test_an_outage_in_which_nobody_asked_gives_no_agent_up);
+  RUN_TEST(test_the_lines_in_brackets_of_a_report_are_shown_once);
   RUN_TEST(test_a_cut_result_shows_the_report_and_its_closing_notes);
   RUN_TEST(test_a_report_in_several_messages_begins_with_its_first_part);
   RUN_TEST(test_a_turn_is_told_of_messages_that_were_not_kept);
