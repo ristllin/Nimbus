@@ -4,7 +4,7 @@
 # class core bytes=3204 ceiling=3204 entries=66 sha8=9c56ce92
 # class device_notes bytes=2652 ceiling=2652 entries=99 sha8=f0948ca2
 # class stubs bytes=855 ceiling=855 entries=38 sha8=889ec402
-# class tool_results bytes=13675 ceiling=13675 entries=820 sha8=c90a2d2a
+# class tool_results bytes=13739 ceiling=13739 entries=822 sha8=1f42a223
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12910 ceiling=13312 entries=145 sha8=41e033ba
@@ -580,6 +580,7 @@ tool_results	lib/core/src/orch_notes.cpp	187897ce	4	"more"
 tool_results	lib/core/src/orch_notes.cpp	62a2fed3	7	"pending"
 tool_results	lib/core/src/orch_notes.cpp	62a2fed3	7	"pending"
 tool_results	lib/core/src/orch_notes.cpp	225dd379	5	"chat:"
+tool_results	lib/core/src/orch_notes.cpp	d2929b2e	64	"; the person in this chat is not the owner and cannot approve it"
 tool_results	lib/core/src/orch_notes.cpp	e3b0c442	0	""
 tool_results	lib/core/src/orch_notes.cpp	45822f54	2	": "
 tool_results	lib/core/src/orch_notes.cpp	45822f54	2	": "
@@ -619,6 +620,7 @@ tool_results	lib/core/src/orch_notes.cpp	148de9c5	1	"p"
 tool_results	lib/core/src/orch_notes.cpp	31207a20	7	"outside"
 tool_results	lib/core/src/orch_notes.cpp	e7aca966	10	"unattended"
 tool_results	lib/core/src/orch_notes.cpp	fc165d2b	22	"); nothing was changed"
+tool_results	lib/core/src/orch_notes.cpp	e3b0c442	0	""
 tool_results	lib/core/src/orch_notes.cpp	45822f54	2	": "
 tool_results	lib/core/src/orch_notes.cpp	eba68587	7	"remove "
 tool_results	lib/core/src/orch_notes.cpp	01ba4719	1	"\n"

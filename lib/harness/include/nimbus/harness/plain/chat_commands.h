@@ -664,6 +664,15 @@ inline std::string prefsCommandPlain(const nimbus::orch::PrefsToolContext& ctx, 
   return held.empty() ? reply : reply + "\n\n" + held;
 }
 
+// Lane E2-SML4: the owner's one line about notes that were kept for his approval in other people's chats since the
+// last one, "" with none; in his quiet hours they wait for their end. None of the note's words stand in it.
+inline std::string othersNotesLine(nimbus::orch::notes::Notebook& nb, bool quiet) {
+  const size_t n = quiet ? 0 : nb.takeOthersWaiting();
+  if (!n) return std::string();
+  if (n == 1) return "A note from another person's chat waits for your approval. It is on the Rules page.";
+  return std::to_string(n) + " notes from other people's chats wait for your approval. They are on the Rules page.";
+}
+
 // ---- the held notes on the Rules page (lane E2-REP2) ------------------------------------------
 // The page's rows for the notes held for the owner, the owner's own and each member's, and the owner's
 // answers to them. An answer is queued (the page runs on another task) and applied by pump() on the

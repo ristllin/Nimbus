@@ -72,7 +72,8 @@ note as information, with the name of who wrote it. In that turn it can change e
 settings like the volume, but no role and nothing that protects you, and it cannot write to
 another chat. A note made in that turn waits for your approval (say yes in the chat, or approve it on the
 Rules page: it stops waiting either way). A routine is not made in it:
-ask for it in a message of your own. When you then ask it to pass something on to another person's
+ask for it in a message of your own. A note that waits in another person's chat is approved by you too: you
+get one line about it, and the Rules page shows whose it is. When you then ask it to pass something on to another person's
 chat, as a message or a reminder, its next answer there is held to the same rules, once. A routine or
 a wakeup you have it set up there is held to them each time it runs. Between your own chats (the web
 page, voice and your Telegram chat) nothing is held back.

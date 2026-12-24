@@ -2963,3 +2963,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-MCT1 (23 Dec 2026, the coordinator's ruling 2b)
 - prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
 - why: the OpenAI wire has no error mark beside a result, so after its turn a failed connector call or web fetch read as one that had answered. The stub reads "r7 failed, outside content" in place of "r7 outside content" (+8 B, lib/core/src/orch_tx_rules.cpp kOutsideFailed), for results stored from now on: a stub is stored with its result and never written again. Test: test_tx_stub_rule test_rules_show_result_table.
+
+### PC-0730: a note kept in another person's chat says who may approve it
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 13675 -> 13739
+- sha8: c90a2d2a -> 1f42a223
+- lane: E2-SML4 (24 Dec 2026, list item 76, ordered by the coordinator)
+- prd: section 8.1 (a call kept for approval); AGENTS.md rule 9 (facts, no orders)
+- why: a note that a member's turn kept for approval read "kept for the owner's approval" and no more, and on the board the assistant told the member that "you" approve it. Where the person in the chat is not the owner the result now ends with "; the person in this chat is not the owner and cannot approve it" (64 B). In the owner's chat it reads as before. Tests: test_plain_rails test_a_tainted_turn_cannot_write_notes_skills_or_routines_without_pending, test_plain_chat_commands test_the_owner_hears_once_of_a_note_kept_for_another_person.

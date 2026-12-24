@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "nimbus/orch/tool_registry.h"   // ToolRegistry, ToolResult, Principal
@@ -42,6 +43,9 @@ inline constexpr size_t kFsBlock = 4096;       // the device's LittleFS block si
 // ToolResult::code of a set refused because the shelves have no room (lane E2-COPYB): the owner's line is chosen by
 // it, never by the error's words.
 inline constexpr char kCodeNoRoom[] = "no-room";
+
+// Lane E2-SML4: what the model reads beside a call kept for approval in a chat that is not the owner's.
+extern const char kNotTheOwner[];
 
 enum class Kind : uint8_t { Fact = 0, Rule = 1 };
 enum class Shelf : uint8_t { Pinned = 0, More = 1, Pending = 2 };
@@ -155,6 +159,10 @@ class Notebook {
   ToolResult approve(const Principal& who, const std::string& id);
   ToolResult reject(const Principal& who, const std::string& id);
 
+  // Lane E2-SML4: how many calls were kept in other people's chats since this was last asked, and still wait: the
+  // owner is told of them once (othersNotesLine). A restart forgets the count; the Rules page lists them all.
+  size_t takeOthersWaiting();
+
   // Register `note` with the manifest's description and schema (plain::toolDecl("note")).
   // The registry must not outlive this object.
   void registerInto(ToolRegistry& reg, const std::string& description, const std::string& schema,
@@ -169,6 +177,7 @@ class Notebook {
   ToolResult keepRequest(const Request& r, const std::string& person, Origin why);
   bool load(const std::string& person, Shelves& s);
   NotesIo& io_;
+  std::vector<std::pair<std::string, std::string>> others_;   // person, id: kept, and the owner not told yet
 };
 
 }  // namespace notes

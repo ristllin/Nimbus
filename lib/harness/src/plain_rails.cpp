@@ -10,6 +10,7 @@
 #include "nimbus/harness/jobs.h"   // kOutsideContentOpen: the one fence (RB-Q2a)
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/action_rules.h"   // actionRuleRow
+#include "nimbus/orch/notes.h"          // kNotTheOwner
 #include "nimbus/orch/mcp_client.h"     // serverOf: a remote tool server's tool
 #include "nimbus/orch/path_rules.h"
 #include "nimbus/orch/schedule_tool.h"   // kOutsideEvent
@@ -279,6 +280,7 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   }
   d.verdict = DispatchVerdict::Answer;
   d.text = texts::tool_results::kRailPending;
+  if (dc.turn->who && !dc.turn->who->owner) d.text += orch::notes::kNotTheOwner;   // lane E2-SML4
   if (deps.noted) deps.noted(*dc.turn, call, true);
   return d;
 }

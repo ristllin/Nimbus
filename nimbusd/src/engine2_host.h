@@ -728,6 +728,10 @@ class Engine2Host {
       asked = !plain::recheckParked(d).empty();
     }
     tellBack(now);
+    const std::string line = notes_.withBook([this](nimbus::orch::notes::Notebook& nb) {   // lane E2-SML4
+      return plain::othersNotesLine(nb, plain::inQuiet(quiet(), vclock::epoch(), tzNow()));
+    });
+    if (!line.empty()) tellOwner(line);
     return asked;
   }
 

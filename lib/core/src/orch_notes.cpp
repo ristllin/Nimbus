@@ -51,6 +51,7 @@ constexpr char kNothingRemoved[] = "; nothing was removed";
 constexpr char kKept[] = "kept for the owner's approval as ";
 constexpr char kKeptOutside[] = ", not run: this turn read outside content";
 constexpr char kKeptUnattended[] = ", not run: no person's message started this turn";
+constexpr size_t kOthersMax = 32;   // kept calls of other people the owner is still to be told of
 constexpr char kPendingFull[] = "not kept: the list waiting for the owner's approval is full (";
 constexpr char kNoPending[] = "nothing waiting for approval with id ";
 constexpr char kDropped[] = "dropped ";
@@ -248,6 +249,8 @@ std::string personKey(const Principal& who) {
   const std::string id = who.ns.substr(prefix.size());
   return validChatId(id) ? id : std::string();
 }
+
+const char kNotTheOwner[] = "; the person in this chat is not the owner and cannot approve it";
 
 bool validKey(const std::string& key) {
   return !key.empty() && key.size() <= kKeyMax && std::all_of(key.begin(), key.end(), isSlugChar);
@@ -524,7 +527,10 @@ ToolResult Notebook::keepRequest(const Request& r, const std::string& person, Or
   const size_t cap = io_.caps(person).pending;
   if (next.size() > cap) return ToolResult::fail(kPendingFull + used(file.size(), cap) + "); nothing was changed");
   if (!io_.write(person, Shelf::Pending, next)) return ToolResult::fail(kUnwritten);
-  return ToolResult::ok(kKept + p.id + (why == Origin::Tainted ? kKeptOutside : kKeptUnattended) + ": " +
+  const bool others = person != kOwnerNs;
+  if (others && others_.size() < kOthersMax) others_.emplace_back(person, p.id);
+  return ToolResult::ok(kKept + p.id + (why == Origin::Tainted ? kKeptOutside : kKeptUnattended) +
+                        (others ? kNotTheOwner : "") + ": " +
                         (r.remove ? "remove " + r.note.key : formatLine(p.note)));
 }
 
@@ -659,6 +665,17 @@ ToolResult Notebook::approve(const Principal& who, const std::string& id) {
   } catch (const std::bad_alloc&) {
     return ToolResult::fail(kNoMemory);
   }
+}
+
+size_t Notebook::takeOthersWaiting() {
+  size_t waiting = 0;
+  PendingNote p;
+  for (const auto& kept : others_) {
+    std::string file, rest;
+    if (io_.available(kept.first) && io_.read(kept.first, Shelf::Pending, file)) waiting += withoutEntry(file, kept.second, p, rest);
+  }
+  others_.clear();
+  return waiting;
 }
 
 ToolResult Notebook::reject(const Principal& who, const std::string& id) {

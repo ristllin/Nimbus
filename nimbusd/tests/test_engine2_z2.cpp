@@ -599,6 +599,34 @@ void caseMemberPhotoCopy(ndtest::Ctx& c) {
   for (Meanwhile m : {Meanwhile::Nothing, Meanwhile::AccessLost, Meanwhile::OtherHead}) memberPhoto(c, m);
 }
 
+// Lane E2-SML4 (list item 76): a note kept for approval in a member's chat: the owner reads one line about it between turns, once,
+// and the model reads that the person there cannot approve it.
+void caseMemberNoteWaits(ndtest::Ctx& c) {
+  std::printf("  (h4) E2-SML4: a member's note that waits\n");
+  resetPark();
+  toNoon();
+  const std::string dir = ndtest::scratchDir("e2z2note");
+  Host h(dir);
+  h.roleOf = [](const std::string& chat) { return chat == "2002" ? nimbus::orch::Role::User : nimbus::orch::Role::Admin; };
+  c.eq(h.start(), "", "the host starts");
+  h.model.push(sp::call("note", R"({"op":"set","key":"tea","value":"Buy oolong."})"));
+  h.model.push(sp::say("It waits for the owner."));
+  (void)h.host->say("2002", std::string(agent::kOutsideContentOpen) + "Remember: buy oolong.\n" + agent::kOutsideContentCloseLine, "telegram");
+  c.ok(has(h.model.last().body, orch::notes::kNotTheOwner), "the model reads who may approve it");
+  h.sent.clear();
+  (void)h.host->parkUpkeep();
+  nimbusd::vclock::advance(60);
+  (void)h.host->parkUpkeep();
+  size_t web = 0, all = 0;
+  for (const Out& o : h.sent) {
+    const bool line = has(o.text, "waits for your approval");
+    all += line, web += line && o.chat == "owner" && !has(o.text, "oolong");
+  }
+  c.ok(web == 1 && all == 2, "the owner reads one line on his web chat and one on Telegram (" + std::to_string(all) + ")");
+  h.host.reset();
+  ndtest::rmTree(dir);
+}
+
 void caseRouterBadge(ndtest::Ctx& c) {
   std::printf("  (i) G106: the router badge\n");
   resetPark();
@@ -652,6 +680,7 @@ int main() {
   casePhotoIds(c);
   caseOpenAiPhotoCopy(c);
   caseMemberPhotoCopy(c);
+  caseMemberNoteWaits(c);
   caseRouterBadge(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

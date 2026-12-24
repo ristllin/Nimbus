@@ -14,6 +14,7 @@
 #include "tx_store_device.h"                 // flashThisBoot - a member's notes with no card this boot (E2-Z15)
 #include "nimbus/harness/plain/flash_carry.h"   // mergeNotes - their carry to the card
 #include "nimbus/fault.h"                    // FAULT sd_io
+#include "../sys/psram_static.h"             // psramObject
 #include "../sfx/sound_fx.h"                 // G41: the memory-saved cue
 #include "nimbus/harness/plain/cues.h"       // G41: memSavedCue
 #include "nimbus/harness/plain/request.h"    // toolDecl, declSchema
@@ -185,7 +186,7 @@ uint32_t carryMemberNotes() {
 }
 
 notes::Notebook& notebook() {
-  static notes::Notebook nb(deviceIo());
+  static notes::Notebook& nb = ::nimbus::psramObject<notes::Notebook>(deviceIo());
   return nb;
 }
 

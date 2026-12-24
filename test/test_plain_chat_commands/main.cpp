@@ -440,6 +440,39 @@ static void test_the_rules_page_lists_members_notes_and_never_says_approved_befo
   TEST_ASSERT_EQUAL(0, (int)web.rows(nb, owner, members).size());
 }
 
+// Lane E2-SML4 (list item 76): a note kept for approval in another person's chat. The owner gets one line about it, once, after his
+// quiet hours, with none of the guest's words, and none when it no longer waits; his own are not told so (his chat showed it). What
+// the model reads in the guest's chat says that the person there cannot approve it. Red before: he heard nothing, and the model
+// told the guest that he approves it.
+static void test_the_owner_hears_once_of_a_note_kept_for_another_person() {
+  PerPersonNotes io;
+  nimbus::orch::notes::Notebook nb(io);
+  const nimbus::orch::Principal owner = nimbus::orch::principalForRole("1001", nimbus::orch::Role::Admin);
+  const nimbus::orch::Principal ann = nimbus::orch::principalForRole("2002", nimbus::orch::Role::User);
+  const nimbus::orch::Principal ben = nimbus::orch::principalForRole("3003", nimbus::orch::Role::User);
+  TEST_ASSERT_TRUE(held(nb, owner, "tea"));
+  TEST_ASSERT_EQUAL_STRING("", plain::othersNotesLine(nb, /*quiet=*/false).c_str());
+  TEST_ASSERT_TRUE(held(nb, ann, "cake"));
+  TEST_ASSERT_EQUAL_STRING("", plain::othersNotesLine(nb, /*quiet=*/true).c_str());   // it waits for the morning
+  TEST_ASSERT_EQUAL_STRING("A note from another person's chat waits for your approval. It is on the Rules page.",
+                           plain::othersNotesLine(nb, false).c_str());
+  TEST_ASSERT_EQUAL_STRING("", plain::othersNotesLine(nb, false).c_str());   // once
+  TEST_ASSERT_TRUE(held(nb, ann, "pie"));
+  TEST_ASSERT_TRUE(held(nb, ben, "cake"));
+  TEST_ASSERT_TRUE(held(nb, ben, "gone"));
+  TEST_ASSERT_TRUE(nb.reject(ben, "p2").success);
+  TEST_ASSERT_EQUAL_STRING("2 notes from other people's chats wait for your approval. They are on the Rules page.",
+                           plain::othersNotesLine(nb, false).c_str());
+  for (const bool guest : {false, true})
+    for (const auto why : {nimbus::orch::notes::Origin::Tainted, nimbus::orch::notes::Origin::Unattended}) {
+      ArduinoJson::JsonDocument a;
+      a["op"] = "set", a["key"] = "tea", a["value"] = "green";
+      const nimbus::orch::ToolResult r = nb.call(a.as<ArduinoJson::JsonObjectConst>(), guest ? ann : owner, why);
+      TEST_ASSERT_TRUE(r.success);
+      TEST_ASSERT_EQUAL(guest, r.output.find(nimbus::orch::notes::kNotTheOwner) != std::string::npos);
+    }
+}
+
 // Lane E2-Z3 (G36): the owner sees the notes engine 2 keeps (the pinned ones that ride every request and
 // the unpinned shelf) in /prefs and on the Rules page, and removes one with "/prefs remove note <key>" or the
 // page's remove (queued, applied on the notes' only writer); the pinned block no longer holds it after.
@@ -654,6 +687,7 @@ int main(int, char**) {
   RUN_TEST(test_e2copyb_a_full_notebook_says_what_frees_room);
   RUN_TEST(test_the_upkeep_routine_is_hidden_on_engine_2);
   RUN_TEST(test_the_rules_page_lists_members_notes_and_never_says_approved_before_the_device_did);
+  RUN_TEST(test_the_owner_hears_once_of_a_note_kept_for_another_person);
   RUN_TEST(test_the_owner_lists_and_removes_his_notes);
   RUN_TEST(test_the_owner_edits_a_note_from_the_rules_page);
   RUN_TEST(test_a_second_chats_compact_waits_its_turn);
