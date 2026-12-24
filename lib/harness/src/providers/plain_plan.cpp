@@ -229,7 +229,7 @@ size_t noteFacts(const RenderInput& in, const tx::Item& it, Facts& f) {
       f.thru = std::max(f.thru, it.thru);
       break;
     case tx::ItemKind::TurnOpen: {
-      if (it.turn == in.turn->turn) f.photos = it.photos;
+      if (it.turn == in.turn->turn) f.photos = in.openPhotos ? *in.openPhotos : it.photos;
       const size_t slash = it.head.find('/');   // "host/model"
       if (slash != std::string::npos) f.turnModel.push_back({it.turn, it.head.substr(slash + 1)});
       break;

@@ -157,6 +157,9 @@ struct RenderInput {
   // E2-PHO1: photos the photo rung sent as their line this turn (a size refusal, a body over its cap): each renders as
   // tx::photoAbsentLine(OverLimit). Null: none.
   const std::vector<std::string>* overLimitPhotos = nullptr;
+  // Lane E2-FBK1: the photos in view of the open turn where its stored open names none: its own head took no photos and the
+  // backup that answers does. Null: the stored open's.
+  const std::vector<std::string>* openPhotos = nullptr;
   const LadderState* ladder = nullptr;                // the overflow ladder (null: no rung)
   // Lane E2-CACHE: the cache points on the stable prefix (the system blocks and the end of the
   // previous turn) carry the provider's 1-hour lifetime; the moving last block keeps 5 minutes.

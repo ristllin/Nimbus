@@ -337,6 +337,75 @@ static void test_fbk1_two_large_photos_in_a_long_conversation_reach_the_backup()
   TEST_ASSERT_TRUE(capped <= b.bodyCap);
 }
 
+// ---- a main head that takes no photos, a backup that does ---------------------------------------------------------------
+// GLM 5.3 by its row, zai-glm-5-4 by a list that says no. Each photo has a description made for the main head. The backup,
+// Claude, gets the images themselves: the two new ones and the earlier one still in view, wherever the turn moves to it.
+struct Blind {
+  const char *provider, *model, *host;
+};
+enum class Moves : uint8_t { Held, AtOnce, AfterARound };
+void onABlindMain(const Blind& b, Moves how) {
+  char what[96];
+  std::snprintf(what, sizeof what, "%s, %s", b.model,
+                how == Moves::Held ? "held: the turn starts on the backup" : how == Moves::AtOnce ? "failed at once" : "failed after a tool round");
+  std::string no = kMistralList;
+  for (size_t at; (at = no.find("\"vision\":true")) != std::string::npos;) no.replace(at, 13, "\"vision\":false");
+  Listed list(no);
+  orch::TurnImages card, one, two;
+  auto add = [&card](orch::TurnImages& set, const std::string& ref) {
+    for (orch::TurnImages* s : {&card, &set}) {
+      onePhoto(*s);
+      s->items.back().ref = ref;
+      s->items.back().tag = "[image ref=" + ref + "]";
+      s->items.back().segment = s->items.back().tag + orch::kAttachedSuffix;
+      s->transcribe = [](orch::TurnImage& it) { return it.tag + " (transcribed by mistral) A red bicycle."; };
+    }
+  };
+  add(one, "00000000000000a1");
+  add(two, "00000000000000b1");
+  add(two, "00000000000000b2");
+  Device dev;
+  dev.provider = dev.headHost = b.provider;
+  dev.headModel = b.model;
+  dev.fallbacks = {{"anthropic", "claude-haiku-5-5"}};
+  dev.stored = &card;
+  addReadFile(dev.reg);
+  TEST_ASSERT_TRUE(dev.boot(b.model).ok());
+  dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Noted."); });
+  dev.photos = &one;
+  TEST_ASSERT_TRUE(dev.say("this one " + one.items[0].segment).ok());
+  const std::string alone = dev.model.last().body;
+  TEST_ASSERT_TRUE_MESSAGE(has(alone, "(transcribed by mistral) A red bicycle.") && !has(alone, "\"image_url\""), what);
+  dev.ms += 60000;
+  int asked = 0;
+  dev.model.respondWith([&asked, b, how](const sp::Recorded& r, size_t) {
+    if (r.req.host != b.host) return sp::say("Three bicycles.");
+    return how == Moves::AfterARound && !asked++ ? sp::call("read_file", R"({"path":"notes/a.md"})") : sp::httpError(503);
+  });
+  dev.standIn = how == Moves::Held;
+  dev.photos = &two;
+  TEST_ASSERT_TRUE_MESSAGE(dev.say("and these? " + two.items[0].segment + " " + two.items[1].segment).ok(), what);
+  dev.standIn = false;
+  dev.photos = nullptr;
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("api.anthropic.com", dev.model.last().req.host.c_str(), what);
+  TEST_ASSERT_EQUAL_STRING("Three bicycles.", dev.out.text.c_str());
+  const std::string body = dev.model.last().body;
+  TEST_ASSERT_EQUAL_MESSAGE(3, (int)count(body, "\"type\":\"image\""), what);
+  TEST_ASSERT_FALSE_MESSAGE(has(body, "this model cannot see photos") || has(body, "(transcribed by mistral)"), what);
+  // Back on his main head: their lines again, and nothing says they were refused.
+  dev.ms += 60000;
+  dev.model.respondWith([](const sp::Recorded&, size_t) { return sp::say("Noted."); });
+  TEST_ASSERT_TRUE(dev.say("thanks").ok());
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(b.host, dev.model.last().req.host.c_str(), what);
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)count(dev.model.last().body, "\"image_url\""), what);
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.last().body, "(transcribed by mistral) A red bicycle."), what);
+  TEST_ASSERT_FALSE_MESSAGE(has(dev.model.last().body, "refused this photo"), what);
+}
+static void test_fbk1_a_backup_that_sees_gets_the_photos_of_a_main_head_that_does_not() {
+  for (const Blind& b : {Blind{"zai", "glm-5.3", "api.z.ai"}, Blind{"mistral", "zai-glm-5-4", "api.mistral.ai"}})
+    for (const Moves how : {Moves::Held, Moves::AtOnce, Moves::AfterARound}) onABlindMain(b, how);
+}
+
 // The order of the answer: the list's yes or no, the model's own table row, the name rule.
 static void test_fbk1_the_list_then_the_table_then_the_name() {
   TEST_ASSERT_TRUE_MESSAGE(sees("zai", "glm-5.3-flash"), "no list: the table's own row");
@@ -361,6 +430,7 @@ static void run() {
   RUN_TEST(test_fbk1_the_list_then_the_table_then_the_name);
   RUN_TEST(test_fbk1_a_bad_photo_first_after_a_start_blinds_nobody);
   RUN_TEST(test_fbk1_the_name_rule_against_the_routers_list);
+  RUN_TEST(test_fbk1_a_backup_that_sees_gets_the_photos_of_a_main_head_that_does_not);
   RUN_TEST(test_fbk1_one_answer_to_whether_a_model_sees);
   RUN_TEST(test_fbk1_two_large_photos_in_a_long_conversation_reach_the_backup);
   RUN_TEST(test_fbk1_a_backup_with_a_row_of_its_own_gets_both_photos);

@@ -212,6 +212,7 @@ struct Turn {
   TurnPhotos photos;
   PlanPhotos plan;
   bool openPhotos = false;   // E2-Z35: the turn opened with photos in view (its e item then carries "sent")
+  std::vector<std::string> unseen;   // E2-FBK1: the photos in view of a turn whose own head takes none, for a backup that does
   bool longCache = false;    // E2-CCH1: the stable marks keep 1 hour (TurnSetup::longCache, read at the open)
   uint32_t cacheLife = kCacheShortS;   // E2-PHO2: how long the provider keeps what this head cached (cacheLifeS), seconds
   FirstRequest first;        // E2-DRM1: the turn's first clean request
@@ -1151,7 +1152,6 @@ class TurnRun {
     tx::PhotoFacts f;
     bytes = newest = 0;
     f.noCard = !d_.log->isOpen();
-    if (t_.ctx.photosBlind) return {};   // E2-P-PHOTO: a head without image input sees none as pixels
     f.inViewMax = t_.setup.viewCap.inView;   // E2-Z35: the host's in-view caps (device 4 / 600,000 B)
     f.inViewBytesMax = t_.setup.viewCap.inViewBytes;
     std::vector<std::string> keep;
@@ -1191,7 +1191,9 @@ class TurnRun {
     t.head = t_.ctx.host + "/" + t_.ctx.model;
     t.profile = tx::headProfileSlug(t_.ctx.profile);   // a smaller profile is the owner's pin (RB-H81)
     t.attempt = t_.ctx.attempt;
-    t.photos = photosAtOpen(in, t_.openPhotoBytes, t_.newestEarlierBytes);
+    t_.unseen.clear();
+    // E2-P-PHOTO: a head without image input sees none as pixels.
+    (t_.ctx.photosBlind ? t_.unseen : t.photos) = photosAtOpen(in, t_.openPhotoBytes, t_.newestEarlierBytes);
     providers::imageparts::pinFor(d_.chatKey, t.photos);   // E2-PHO1 (review 1): before any render names one
     photoForms(t.photos);
     for (const tx::Part& p : in.parts)
@@ -1517,6 +1519,7 @@ class TurnRun {
     t_.refusedNow = c_.head.refusedPhotos;   // E2-P-PHOTO; E2-PHO1: and this turn's demoted ones (a resend inside the
     t_.refusedNow.insert(t_.refusedNow.end(), t_.photosDemoted.begin(), t_.photosDemoted.end());   // exchange too)
     r.refusedPhotos = &t_.refusedNow;
+    r.openPhotos = t_.ctx.photosBlind || t_.unseen.empty() ? nullptr : &t_.unseen;   // E2-FBK1
     r.overLimitPhotos = &t_.photosOverLimit;   // E2-PHO1: the photo rung's
     r.viewCap = t_.setup.viewCap;               // E2-Z35: the host's photo caps
     r.inlineOnly = t_.inlineOnly;
@@ -1904,7 +1907,7 @@ class TurnRun {
     t_.ctx.host = tg.host;
     t_.ctx.model = tg.model;
     t_.ctx.dialect = tg.dialect;
-    if (!tg.seesPhotos) t_.ctx.photosBlind = true;   // each photo as its line, never pixels (design 9)
+    t_.ctx.photosBlind = !tg.seesPhotos;   // blind: each photo as its line, never pixels (design 9); E2-FBK1: else Turn::unseen
     t_.setup.head = std::move(tg.head);
     t_.setup.cost = tg.cost;   // the spend guard prices what follows at the new head's rates
     t_.setup.wire = nullptr;

@@ -670,7 +670,9 @@ the same request, and none of them drops anything without a line that names it.
   provider's stored list where it says yes or no, then the model's own row in the compiled table, then the name rule.
   A model with no row of its own keeps the careful limits of its provider's last row (4 images, JPEG or PNG; at OpenAI's
   own key no file ids, so its photos go as bytes and no copy is uploaded: `photoHomeOfHead`). Nothing is
-  remembered of a model that refused photos: a refusal is the photo's and the turn's, as below.
+  remembered of a model that refused photos: a refusal is the photo's and the turn's, as below. A main head that takes
+  none reads each photo's line; when a backup that does takes its turn (the main one held at the start, or failed in the
+  middle), the backup gets the photos in view as images (`Turn::unseen`), the earlier ones within the inline budget.
 - **Photo refusals** (lane E2-PHO1, by status and behavior, never the message's words): a 400 or 422 on a request
   that carried photos sends the round once more with every photo it carried as its line, for this turn only and once
   a turn (the resend is a request like any, inside the turn's spend cap). Answered by the same head: the photos new
