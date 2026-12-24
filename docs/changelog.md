@@ -32,9 +32,11 @@ down no longer stops replies". Everything below is on the new engine (v6.x). The
   - **The assistant reads much more of a helper's report:** up to 17 KB when one report comes alone and you use your own key for Claude,
     OpenAI, Z.ai or Mistral Large 4. Through a Cumulo key it is about 8 KB, whatever the model. Before, it was 3.5 KB. (With the
     default conversation size.) Reports that come together share the room. Several long reports no longer stop a conversation.
-  - **Each helper's result is told once,** also when the power goes while the assistant is telling you about it.
-  - **While Telegram cannot be reached, a finished helper's findings wait** and are sent once it is back, also after a restart. The answer
-    to your own message does not wait: see Known limits.
+  - **Each helper's result is told once,** also when the device restarts while the assistant is working on the report. After two
+    restarts in a row v6.3.0 never told it. Only a restart at the very moment of sending can bring a result twice.
+  - **While Telegram cannot be reached, a finished helper's findings wait** and are sent once it is back, also after a restart, as the
+    helper wrote them. On a test board with ten minutes without Telegram they came once, about a minute after it was back. With
+    v6.3.0 they had not come 100 seconds after. The answer to your own message does not wait: see Known limits.
   - When the assistant has nothing to say about a report, you now get the findings as they are. Before, you could get nothing.
   - **A helper no longer takes your order to start it for its own task, or far less often.** Before, a helper could report "I can't start
     a helper" beside its result. On a test board with Claude Haiku 5.5: 0 of 8 helpers now, 4 of 4 with v6.3.0. With other orders it
@@ -98,8 +100,9 @@ All with the device's certificate check on, on Freenove 2.8 inch test boards, on
 - **The provider's own token counts:** 20 report turns, 6 wake-ups and 19 messages after them, with Sonnet 5.5, Haiku 5.5 and gpt-5.6-luna.
   Every one took the earlier conversation from the service's memory, and none stored 1,500 tokens or more.
 - **Reply times** did not change on purpose. They were not measured again (v6.3.0: 4.4 and 4.0 seconds on Telegram with Sonnet 5.5 and gpt-5.6-luna).
-- **Computer tests:** @@TESTS@@.
-- **Free room for an update:** @@ROOM@@; our minimum is 300,000 B.
+- **Computer tests:** the count of the final run is still to come.
+- **Free room for an update:** 441,584 B on the Freenove 3.5 and 4.0 inch boards, 441,648 B on the 2.8 inch, 474,864 B on the
+  Nimbus Classic; our minimum is 300,000 B.
 - **Lowest free internal memory while three web pages load** was not measured again (v6.3.0: 9.4 to 14.3 KB, middle 12.3).
 - **Answer quality** was not measured for this release (last measured for v6.0.0).
 
@@ -137,6 +140,16 @@ reach helpers, the report that stores the conversation twice, and the cut after 
 ### Checked on a device
 
 The round on a board with this release put together is still to come.
+
+On a build with every part but the last small fixes (24 Dec), beside v6.3.0, with prepared answers and a stand-in for Telegram:
+
+- a helper's report of 16,000 B: the assistant got all of it, also of two that came together. In the size that goes through a Cumulo key it
+  got about 8,000 B of one and 4,000 B of each of two. v6.3.0 gave it about 3,500 B each time;
+- a long report at each of six messages: the first three whole, the next ones shorter, none lost, no summary;
+- ten minutes without Telegram while a helper ends, also with a restart in the middle: the findings came once;
+- one restart and two restarts while the assistant works on a report: told once;
+- three photos and then five minutes without Telegram: all three were saved to the card. v6.3.0 gave up after 23 seconds;
+- a connector's result of 300 KB, and what your next message says of the missing part.
 
 On builds of single parts (23 and 24 Dec), with the certificate check on:
 
