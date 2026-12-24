@@ -122,6 +122,7 @@ struct StubFacts {
   uint64_t q = 0;
   uint32_t bytes = 0;
   uint32_t lines = 0;
+  uint32_t leftOut = 0;    // outside results (lane E2-SML5): these bytes of it the device never held (tx::textNotKept)
   std::string hhmm;        // local time of the result, "HH:MM" (stubTime); empty = clock not set
   std::string preview;     // the result's first bytes (internal results only; outside: ignored)
   std::string path;        // file tools: path=
@@ -142,7 +143,9 @@ struct StubFacts {
 //   else none.
 //  outside (lane E2-BFIX3): '[stub removed from this history after you read it in full and replied: <tool>(<args,
 //   120 B>) r<q> outside content; view id=r<q> shows it again]' built from the tool, the call's arguments and q:
-//   never a byte of the result, and no size ('r<q> failed, outside content' when the call failed: lane E2-MCT1); view not
+//   never a byte of the result, and no size ('r<q> failed, outside content' when the call failed: lane E2-MCT1), but what
+//   of it was never kept ('... after you read it and replied: ... outside content, <n>B of it not kept; view id=r<q> shows
+//   the kept part again]': lane E2-SML5); view not
 //   bound: '... outside content]' (or names `again`); no card:
 //   '[stub shown earlier in this conversation; not attached to this request: ... outside content; full result not
 //   kept: no storage card]'.

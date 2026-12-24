@@ -3290,6 +3290,7 @@ class TurnRun {
     if (r.cls != tx::ResultClass::Outside && r.n == "read_file") f.again = tx::wayBack(r.n, f.args);
     f.cls = r.cls;
     f.failed = !r.ok;
+    f.leftOut = ran ? ran->leftOut : 0;
     f.noCard = r.cls != tx::ResultClass::Receipt && r.handle.empty();
     f.bound = bound();
     if (!tx::stubText(f, r.st).ok()) r.st.clear();

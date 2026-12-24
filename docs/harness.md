@@ -603,7 +603,9 @@ the same request, and none of them drops anything without a line that names it.
   <tool>(<args, 120 B>) r<q> outside content; view id=r<q> shows it again]`, built from the call
   only, so outside content cannot ride into later turns through a stub. The facts come first and
   there is no byte count (lane E2-BFIX3: Haiku read "<n>B outside content, not shown" as a call that
-  had returned nothing, and the count, the tool's whole output, as proof its quoted answer was made up). Every stub is one line of valid UTF-8 of at most 400 B.
+  had returned nothing, and the count, the tool's whole output, as proof its quoted answer was made up). A connector's
+  result whose end the device never held (an answer over 256 KB) says so instead of "in full": `... after you read it and
+  replied: <tool>(<args>) r<q> outside content, <n>B of it not kept; view id=r<q> shows the kept part again]`. Every stub is one line of valid UTF-8 of at most 400 B.
   `longArgStub`, `photoStub` and `omissionLine` write the other three shapes; `stubTime`,
   `photoWhen` and `omissionDates` write their times, with the year in every date.
 - **No default stubbing** (lane E2-VERB, owner rulings 81, 82 and 106): under the head's due

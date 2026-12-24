@@ -73,6 +73,36 @@ void test_big1_the_result_says_how_much_was_not_kept() {
   mct1::inOrder(r.say("The rest, please.")[1], {"wwww", line});
 }
 
+// Lane E2-SML5 (list item 95, the board of 24 Dec 2026): once its turn is over the result's place in the conversation names what
+// was never kept, and does not say that it was read in full or that view shows all of it; after a restart the same line. A
+// result that came whole reads as before.
+void test_sml5_after_its_turn_the_result_still_says_how_much_is_gone() {
+  for (const std::string p : {"anthropic", "openai"}) {
+    mct1::Rig r(p);
+    r.boot();
+    r.dev.model.push(wikiRead(p));
+    r.say("Read the whole wiki of bat.");
+    r.dev.model.push(p == "anthropic"
+                         ? mct1::claude({mct1::use("mcptoolu_2", "short"), mct1::res("mcptoolu_2", "all of it"), mct1::said("Read.")})
+                         : mct1::openai({mct1::ocall("mcp_2", R"("error":null,"output":"all of it")"), mct1::omsg("Read.")}));
+    r.next("And the short one?");
+    const std::string gone = std::to_string((284 - 128) * 1024);
+    for (const bool restart : {false, true}) {
+      if (restart) r.again(p);
+      const std::string body = r.next("Hello, are you there?");
+      const size_t cut = body.find("[stub removed"), whole = body.find("[stub removed", cut + 1);
+      TEST_ASSERT_TRUE_MESSAGE(cut != std::string::npos && whole != std::string::npos, "two results, two lines");
+      const std::string first = body.substr(cut, body.find(']', cut) + 1 - cut), second = body.substr(whole, body.find(']', whole) + 1 - whole);
+      TEST_ASSERT_TRUE_MESSAGE(first.find("[stub removed from this history after you read it and replied: ") == 0, first.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(first.find(" outside content, " + gone + "B of it not kept; view id=r") != std::string::npos, first.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(first.find(" shows the kept part again]") != std::string::npos, first.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(second.find("after you read it in full and replied: ") != std::string::npos, second.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(second.find(" outside content; view id=r") != std::string::npos, second.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(second.find(" shows it again]") != std::string::npos, second.c_str());
+    }
+  }
+}
+
 void test_big1_the_conversation_says_why_there_is_no_reply() {
   for (const std::string p : {"anthropic", "openai"}) {
     mct1::Rig r(p);
@@ -283,6 +313,7 @@ void test_big1_what_a_connector_gave_a_lost_answer_stays_new() {
 void run() {
   RUN_TEST(test_big1_a_long_result_loses_its_end_and_the_answer_arrives);
   RUN_TEST(test_big1_the_result_says_how_much_was_not_kept);
+  RUN_TEST(test_sml5_after_its_turn_the_result_still_says_how_much_is_gone);
   RUN_TEST(test_big1_the_conversation_says_why_there_is_no_reply);
   RUN_TEST(test_big1_no_other_head_is_asked);
   RUN_TEST(test_big1_a_long_answer_that_broke_off_is_not_too_long);

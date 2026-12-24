@@ -169,8 +169,9 @@ def test_e2_ceilings_are_the_prd_figures():
         # and the 40 B of PC-0742; E2-RPT2: by exactly the 36 B of PC-0752
         "device_notes": 2819,
         # 512 B; rulings 500 and 501 (E2-ALB1): by exactly the label before each picture (7 B) and the line of a refused
-        # picture, why and what the person can do (340 B, PC-0700); E2-RPT2: by exactly the 6 B of PC-0753
-        "stubs": 861,
+        # picture, why and what the person can do (340 B, PC-0700); E2-RPT2: by exactly the 6 B of PC-0753, and E2-SML5: by
+        # exactly the 97 B of PC-0760
+        "stubs": 958,
         # rulings 111 item 2, 117, 124, 131 (10,240 B), 138 (photo lines), 142 (E2-Z59), 153 and 158 (E2-C2), 195
         # (E2-P1); the ruling of 21 Dec 2026 (E2-SET1): moved by exactly device_control's settings words (PC-0690)
         # E2-BRF1: to exactly the size with a sub-agent's brief words (PC-0714)

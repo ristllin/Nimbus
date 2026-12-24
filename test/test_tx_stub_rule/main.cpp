@@ -158,6 +158,30 @@ void test_outside_stub_says_it_was_read_in_full_and_gives_no_size() {
   TEST_ASSERT_EQUAL_STRING(R"([stub shown earlier in this conversation; not attached to this request: read_file({"path":)"
                            R"("inbox/memo.md"}) r7 outside content; full result not kept: no storage card])",
                            s.c_str());
+  // Lane E2-SML5: a part of it was never kept: how much, not "in full", and view shows the rest.
+  for (const bool failed : {false, true})
+    for (const int way : {0, 1, 2}) {   // view, none, no card
+      tx::StubFacts p = outsideFacts(R"({"q":"bat"})", "x");
+      p.tool = "wiki__read";
+      p.leftOut = 176128;
+      p.failed = failed;
+      p.bound.view = way != 1;
+      p.noCard = way == 2;
+      TXB_OK(tx::stubText(p, s));
+      const std::string call = std::string(R"(: wiki__read({"q":"bat"}) r7)") + (failed ? " failed," : "") + " outside content, 176128B of it not kept";
+      TEST_ASSERT_EQUAL_STRING((way == 2 ? "[stub shown earlier in this conversation; not attached to this request" + call +
+                                               "; full result not kept: no storage card]"
+                                         : "[stub removed from this history after you read it and replied" + call +
+                                               (way ? "]" : "; view id=r7 shows the kept part again]")).c_str(),
+                               s.c_str());
+      TEST_ASSERT_TRUE(tx::looksLikeStub(s));
+      p.args = std::string(400, 'a');
+      p.tool = std::string(tx::kStubToolMaxBytes, 't');
+      p.q = 18446744073709551615ULL;
+      p.leftOut = 4294967295u;
+      TXB_OK(tx::stubText(p, s));
+      TEST_ASSERT_TRUE_MESSAGE(s.size() <= tx::kStubMaxBytes && tx::looksLikeStub(s), s.c_str());
+    }
   // The longest tool, arguments, q and way back still make one stub line within 400 B.
   tx::StubFacts w = outsideFacts(std::string(400, 'a'), "x");
   w.tool = std::string(tx::kStubToolMaxBytes, 't');
@@ -710,8 +734,12 @@ void test_rules_show_result_table() {
           }
   tx::ShowAs got;
   TEST_ASSERT_TRUE(tx::showResult(tx::Item{}, tx::ShowFacts{}, got).err == tx::Err::InvalidArgument);
-  // Lane E2-MCT1: in the open turn, a connector's result that another provider than the request's ran is its stub; "" is the
-  // router or a provider not known. connector_call's own ("mistral") and every other result: as before.
+}
+
+// Lane E2-MCT1: in the open turn, a connector's result that another provider than the request's ran is its stub; "" is the
+// router or a provider not known. connector_call's own ("mistral") and every other result: as before.
+void test_rules_show_another_providers_result_as_its_stub() {
+  tx::ShowAs got;
   for (const char* cp : {"", "mistral", "anthropic", "openai", "?"})
     for (const char* to : {"", "mistral", "anthropic", "openai"}) {
       tx::Item r;
@@ -1021,6 +1049,7 @@ int main(int, char**) {
   RUN_TEST(test_rules_supersede_counts_each_read_once);
   RUN_TEST(test_rules_no_tool_is_special_for_what_it_stores);
   RUN_TEST(test_rules_show_result_table);
+  RUN_TEST(test_rules_show_another_providers_result_as_its_stub);
   RUN_TEST(test_rules_photo_table_edges);
   RUN_TEST(test_rules_omission_span_keeps_the_newest_six_owner_turns);
   RUN_TEST(test_rules_stamps_carry_the_year);

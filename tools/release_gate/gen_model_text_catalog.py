@@ -327,7 +327,9 @@ E2_CEILINGS = {
     # Lane E2-RPT2 (24 Dec 2026, ordered by the coordinator): the line of a report's second try allows one sentence that nothing is new (PC-0752).
     "device_notes": 2819,
     # Lane E2-RPT2: moved by exactly the 6 B of PC-0753, " file " in the first line of a report's note.
-    "stubs": 861,
+    # Lane E2-SML5 (24 Dec 2026, list item 95, ordered by the coordinator): moved by exactly the words added, PC-0760, the
+    # stub of a connector's result whose end the device never held (97 B; shown only then).
+    "stubs": 958,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).
     # Ruling 117: 7,168 B from lane E2-SRCH on, for search's and view's own result and error lines only

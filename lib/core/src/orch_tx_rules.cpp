@@ -31,7 +31,12 @@ constexpr const char kArgFile[] = " shows the file";
 constexpr const char kOutsideFrame[] = ": ";
 constexpr const char kOutsideMid[] = " outside content";
 constexpr const char kOutsideFailed[] = " failed, outside content";   // lane E2-MCT1
-const char* outsideMid(const StubFacts& f) { return f.failed ? kOutsideFailed : kOutsideMid; }
+// ... and what of the result was never kept (lane E2-SML5).
+std::string outsideMid(const StubFacts& f) {
+  const std::string s = f.failed ? kOutsideFailed : kOutsideMid;
+  return f.leftOut ? s + ", " + std::to_string(f.leftOut) + kResultPartGone : s;
+}
+const char* outsideShown(const StubFacts& f) { return f.noCard ? kPhotoNotAttached : f.leftOut ? kResultShownPart : kResultShownInFull; }
 constexpr const char kNoClock[] = "--:--";
 constexpr const char kOmissionMid[] = " earlier turns, ";
 constexpr const char kOmissionTail[] = ", not shown: search finds them]";
@@ -306,11 +311,11 @@ Status stubText(const StubFacts& f, std::string& out) {
     call += '(';
     appendLine(call, f.args, kStubArgsPreviewBytes, true);
     call += ") r" + q + outsideMid(f);
-    s = std::string(kStubOpen) + (f.noCard ? kPhotoNotAttached : kResultShownInFull) + kOutsideFrame + call;
+    s = std::string(kStubOpen) + outsideShown(f) + kOutsideFrame + call;
     if (f.noCard) {
       s += kResultNoCard;
     } else if (f.bound.view) {
-      s += kResultViewOpen + q + kPhotoViewClose;
+      s += kResultViewOpen + q + (f.leftOut ? kResultPartAgain : kPhotoViewClose);
     } else if (!f.again.empty()) {
       const size_t fixed = s.size() + std::strlen(kResultAgainOpen) + std::strlen(kPhotoViewClose) + 1;
       const size_t room = kStubMaxBytes > fixed ? std::min(kStubWayBackMaxBytes, kStubMaxBytes - fixed) : 0;

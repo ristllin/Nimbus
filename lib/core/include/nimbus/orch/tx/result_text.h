@@ -5,6 +5,8 @@
 //   '[stub <tool> r<q> ...] (removed from this history after you read it in full and replied; view id=r<q> shows it
 //   again)'; an outside result's stub puts the same words first: '[stub removed from this history after you read it
 //   in full and replied: <tool>(<args>) r<q> outside content; view id=r<q> shows it again]' (no byte count).
+// Lane E2-SML5: of a result whose end the device never held (E2-BIG1) it says that instead of "in full": '... after you
+//   read it and replied: <tool>(<args>) r<q> outside content, <n>B of it not kept; view id=r<q> shows the kept part again]'.
 // A result kept on the card was shown whole in its own turn (the bulk file holds every byte), and its stub carries
 // no preview (a head read the first bytes as all the tool had returned). The way back is view when the engine bound
 // it (the exact bytes the head was shown), else a file read's read_file call (tx::wayBack), else none. With no
@@ -18,6 +20,9 @@ namespace tx {
 inline constexpr char kResultFactsOpen[] = "(";
 inline constexpr char kResultTailOpen[] = " ... (";
 inline constexpr char kResultShownInFull[] = "removed from this history after you read it in full and replied";
+inline constexpr char kResultShownPart[] = "removed from this history after you read it and replied";
+inline constexpr char kResultPartGone[] = "B of it not kept";
+inline constexpr char kResultPartAgain[] = " shows the kept part again";
 inline constexpr char kResultViewOpen[] = "; view id=r";
 inline constexpr char kResultAgainOpen[] = "; ";
 inline constexpr char kResultNoCard[] = "; full result not kept: no storage card";

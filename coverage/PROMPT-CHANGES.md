@@ -3073,3 +3073,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-RPT2 (24 Dec 2026, ordered by the coordinator after a review, W11)
 - prd: section 6 (sub-agents: a report as its own turn); AGENTS.md rule 9 (facts, no orders)
 - why: the first line of a report's note named every file the device had saved for the helper with " saved whole as ". Where the reply itself could not be saved (the card refused it) and a chart the helper made could, the line said that the report was saved whole as the chart: the model would read the chart for the report, and the device, which shows a note with a saved report as its first line when a small head's request is over its cap, showed no word of a report that no file has. Now only the reply's own file has " saved whole as ", every other one " file " ("[agent report] sum id=job0000 file agents/chart.png"). Test: test_plain_agents test_a_report_no_file_has_is_not_named_by_another_file.
+
+### PC-0760: the stub of a shortened connector result says how much of it was never kept
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 861 -> 958
+- sha8: 3cfd7abe -> 120cf2c4
+- lane: E2-SML5 (24 Dec 2026, list item 95, ordered by the coordinator)
+- prd: section 8.1 (the rails: outside content); AGENTS.md rule 9 (facts, no orders)
+- why: where an answer would pass the 256 KB the device can hold, a connector's result in it loses its end (PC-0741). While its turn is open the request says how much. Once the turn was over the stub said "after you read it in full and replied" and "view id=r6 shows it again", which is not true of the 176,128 B that never came to the device (the board, 24 Dec 2026). The stub of such a result reads now: "[stub removed from this history after you read it and replied: <tool>(<args>) r6 outside content, 176128B of it not kept; view id=r6 shows the kept part again]". Every other stub reads as before. Written once, when the result is stored: no stored line and no earlier request changes. Tests: test_tx_stub_rule test_outside_stub_says_it_was_read_in_full_and_gives_no_size; test_plain_chat_binding test_sml5_after_its_turn_the_result_still_says_how_much_is_gone.

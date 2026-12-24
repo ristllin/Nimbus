@@ -224,6 +224,7 @@ struct RanCall : ToolCall {
   bool notRun = false;      // no result in an answer that ended whole: the provider had not run it yet
   size_t textBefore = 0;    // the bytes of ParsedStep::text said before it
   uint8_t tail = 0;         // the last bytes of `result` that are the device's line: how much of it was not kept (E2-BIG1)
+  uint32_t leftOut = 0;     // ... that many bytes: the stub says it too (E2-SML5)
 };
 // More of the answer's words. Lane E2-BIG1: where a connector call stood between them and those before, they start on a line of
 // their own, or the person reads "...try it again.The two numbers". Text that follows text directly is joined as it came.

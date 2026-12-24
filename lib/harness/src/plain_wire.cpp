@@ -45,6 +45,7 @@ void sayLeftOut(RanCall& c, uint32_t leftOut) {
   const std::string line = nimbus::orch::tx::textNotKept(leftOut);
   c.result += line;
   c.tail = (uint8_t)line.size();
+  c.leftOut = leftOut;
 }
 
 Status wireFor(Dialect dialect, const WireCodec*& out) {
