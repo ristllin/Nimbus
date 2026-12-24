@@ -558,7 +558,7 @@ latest version as its update.
 **The way back after v6.0.0 is a cable.** Over the air a device installs only a newer release,
 and no earlier-engine release is newer than v6.0.0. `/update back` first checks (send it again a
 minute later), then answers "There's no earlier version to go back to over Wi-Fi (you're on
-v6.3.0). (ref U08)", with the version it runs. The way back is a cable: turn automatic updates off (or
+v6.4.0). (ref U08)", with the version it runs. The way back is a cable: turn automatic updates off (or
 the device installs the latest version again by itself after the restart), then install the v5.2.1 image of the device's type over
 USB ("The cable way back, step by step" below). The web flasher installs the latest version,
 not v5.2.1, and starts the settings over.

@@ -1,0 +1,1 @@
+Look-ups stay in the conversation, and a connector that is down no longer stops replies

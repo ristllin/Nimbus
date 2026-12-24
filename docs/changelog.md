@@ -6,6 +6,158 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
+## v6.4.0 - Look-ups that stay in the conversation, and no more silence when a connector is down
+
+The update line the device shows is docs/release-notes/v6.4.0.txt: "Look-ups stay in the conversation, and a connector that is
+down no longer stops replies". Everything below is on the new engine (v6.x). The earlier engine (v5.2.x) gets no new release.
+
+- **The assistant remembers what a connected service gave it.** When Claude or OpenAI looks something up through one of your
+  connectors, the call and its result now stay in the conversation. Before, only the assistant's own words stayed, and when you asked
+  "did you really look that up?" it took a true answer back. On a test board with Claude Haiku 5.5, v6.3.0 did that in 6 of 6
+  follow-up questions, this version in 0 of 6. It is not gone altogether: see Known limits.
+  - **A very long result no longer ends in "Something went wrong with the answer".** When an answer is longer than the device can
+    hold (256 KB), the device shortens the connector's result and keeps the reply. The assistant is told how much is missing.
+  - If the answer is too long even so, you read that, and that a connected service may already have done what you asked.
+  - Your next message no longer makes the AI service fetch the same long text again. On a test board a greeting after a result of 284 KB
+    cost 0.08 USD with a build from the day before, and less than a hundredth of a cent now.
+  - **A long look-up no longer shortens the conversation.** Its size was counted as the size of your conversation, so the device summed up
+    older messages too early. On a test board the next request held 9 of 16 earlier messages whole with v6.3.0, and all 16 now.
+  - An answer that was cut off after a connector had worked goes on from what the connector found.
+- **A connector that cannot be reached no longer takes the assistant away.** Up to v6.3.0, Claude refused every message while such a
+  connector was switched on. Now the device asks again without it, and you get your answer.
+  - It tries the connector again at your next message. If it still fails, you read once which one it is and where to check it. After
+    that it is tried about every 30 minutes, and you read when it works again.
+  - You hear of the same connector at most every two hours, and three times a day. After you change its address or token you hear at once.
+- **Helpers.**
+  - **The assistant reads much more of a helper's report:** up to 17 KB when one report comes alone and you use your own key for Claude,
+    OpenAI, Z.ai or Mistral Large 4. Through a Cumulo key it is about 8 KB, whatever the model. Before, it was 3.5 KB. (With the
+    default conversation size.) Reports that come together share the room. Several long reports no longer stop a conversation.
+  - **Each helper's result is told once,** also when the power goes while the assistant is telling you about it.
+  - **While Telegram cannot be reached, a finished helper's findings wait** and are sent once it is back, also after a restart. The answer
+    to your own message does not wait: see Known limits.
+  - When the assistant has nothing to say about a report, you now get the findings as they are. Before, you could get nothing.
+  - **A helper no longer takes your order to start it for its own task, or far less often.** Before, a helper could report "I can't start
+    a helper" beside its result. On a test board with Claude Haiku 5.5: 0 of 8 helpers now, 4 of 4 with v6.3.0. With other orders it
+    still came once in 14.
+  - A connector you add, change or remove now reaches your next helper on Claude. A helper never runs with one you removed.
+  - After a helper could not start, your next order runs at once. Before, it could be refused. You read about the failed start once.
+  - After a restart, a report still names the files its helper made. The names have room for 199 characters; the last ones can be missing.
+  - A helper on Claude whose set-up was archived in the Anthropic console starts at once. Before, the first one failed.
+- **Cost.**
+  - **A helper's report no longer makes the AI service store your whole conversation again,** when it comes within the few minutes that the
+    service remembers it. On a test board with Claude Sonnet 5.5 the report took 7,607 tokens from the service's memory and stored 207.
+    In an earlier round v6.3.0 took none and stored 9,648. The next message was as cheap. For a conversation of 74,000 tokens that
+    is about 0.01 USD each time, not 0.20 (computed).
+  - The same now holds for a wake-up or a reminder that the assistant answers in the chat, and for a file you upload in between.
+  - **Requests that got no answer are now counted** in your usage and toward your limits, with an estimate on the high side. **You can
+    therefore reach a limit a little earlier than before.** A bad connection no longer uses up a routine's daily tokens or switches it off.
+  - A helper the device had to give up is counted once, not twice. When its real bill is lower than the estimate, the estimate stays.
+  - A long request that got no answer is counted at the price of a long one.
+- **Notes and approvals.**
+  - When a note in another person's chat waits for your approval, you get one line about it, outside your quiet hours. The assistant there
+    says that it is approved on your Rules page.
+  - A note you save yourself no longer stays on the list of waiting notes.
+  - When something is refused because text from outside is in the conversation, the assistant can say what helps: ask again in a new message.
+- **Smaller fixes.**
+  - A long chat with many long web or connector results could end in "The device was overloaded and stopped (ref M01)" at every message.
+    We found this in tests, not on a device.
+  - After a restart in the middle of an answer that had used a Mistral connector, the assistant could miss the results of its other tools.
+  - A routine whose answer is too long for the device counts as failed, with its reason.
+  - Words before and after a connector's look-up no longer run together.
+  - After a long conversation is summed up, the assistant still knows that one of its answers stopped at a limit.
+  - After a long conversation is summed up, the assistant finds what you told it earlier also when very many helper reports about the
+    same thing came after it. Before, they could keep your own words from coming back.
+  - While Telegram cannot be reached, the memory card's archive waits longer between tries and keeps more of the waiting photos.
+  - Hold to talk no longer waits while the device asks after a running helper.
+- **What works differently, and you may not like:**
+  - **What a connector answered is now kept on the memory card** with the rest of the conversation. Only the AI service that ran the
+    connector is sent the result again. If you switch to another company's model, it sees that there was a call and what was asked, not the result.
+  - In a turn that nobody wrote (a helper's report, a wake-up, a reminder) a change to a note is refused at once. It no longer waits
+    for your approval. Ask for it in a message.
+  - A wake-up or a reminder in the chat now thinks as thoroughly as for your own message, which can cost about a third of a cent more with
+    Sonnet 5.5 (an estimate). It can also set its next wake-up by itself, at most three in a row until you write.
+  - A wake-up or a routine that was set for another person's chat after text from outside no longer uses your connectors.
+- **Who gets it by itself.** Only with automatic updates on; they are off unless you turned them on. `/update` or the web
+  page's Install Update installs it on any model.
+  - **On v6.0.0 up to v6.3.0:** installs by itself, whatever the model.
+  - **On v5.2.x:** installs by itself only when the model that answers, and the main model of every other provider with a key,
+    is Claude Sonnet 5.5 on an Anthropic key. This step moves the device to the new engine, and the way back is a USB cable:
+    read the v6.0.0 entry first.
+  - **On the v5.9.0 test version:** held by the same rule. It already runs the new engine and stays on it. Install v6.4.0 by hand
+    if it does not come.
+  - **On v5.1.2 or older:** the device does not know that rule and installs it by itself.
+
+### Measured
+
+All with the device's certificate check on, on Freenove 2.8 inch test boards, on builds of single parts of this release (23 and 24 Dec).
+
+- **Following up on a look-up,** Claude Haiku 5.5, three chats with two follow-up questions each: a true answer taken back in 6 of 6 with
+  v6.3.0, in 0 of 6 now, and in 0 of 6 in a second round.
+- **Long results,** prepared answers of about 300 KB in the form of Claude and of OpenAI: the reply arrived each time; v6.3.0 lost it each time. One
+  real result of 284 KB with Haiku 5.5: the reply after 11.9 seconds, for 0.08 USD.
+- **The provider's own token counts:** 20 report turns, 6 wake-ups and 19 messages after them, with Sonnet 5.5, Haiku 5.5 and gpt-5.6-luna.
+  Every one took the earlier conversation from the service's memory, and none stored 1,500 tokens or more.
+- **Reply times** did not change on purpose. They were not measured again (v6.3.0: 4.4 and 4.0 seconds on Telegram with Sonnet 5.5 and gpt-5.6-luna).
+- **Computer tests:** @@TESTS@@.
+- **Free room for an update:** @@ROOM@@; our minimum is 300,000 B.
+- **Lowest free internal memory while three web pages load** was not measured again (v6.3.0: 9.4 to 14.3 KB, middle 12.3).
+- **Answer quality** was not measured for this release (last measured for v6.0.0).
+
+### Known limits
+
+The limits listed for v6.3.0 still hold, except four that are cured above: the connector that stops every reply, the connector that does not
+reach helpers, the report that stores the conversation twice, and the cut after 3,500 characters.
+
+- **An answer can be lost while Telegram cannot be reached.** The device tries to send it for 5 to 20 seconds and then gives up, and
+  nothing tells you. The conversation has the answer, so ask for it again. This is older than this release; v6.3.0 does the same on a test board.
+- **After an answer with ten or more connector calls,** Claude's service stores the whole conversation anew at your next message: about
+  0.15 to 0.25 USD for 60,000 to 100,000 tokens with Sonnet 5.5 (computed), once for each such answer.
+- **The assistant can still doubt a true answer.** With Haiku 5.5 it wrongly corrected itself in 2 of 18 follow-up questions, once
+  after a restart and once after a long result.
+- **What is cut from a very long result is gone.** Ask for a smaller part, such as one page. Reading a very long result also costs
+  money: about 0.08 USD for 284 KB with Haiku 5.5, which is five times dearer above 100,000 tokens.
+- **A connector that the AI service runs itself** (mail or a calendar on Claude or OpenAI) still makes a helper's report store the whole conversation
+  once. Your next message after it no longer does.
+- **When a connector goes or comes back,** the AI service stores the conversation anew: about 0.25 USD for 100,000 tokens with Sonnet 5.5 (computed).
+- **With several connectors, the good ones can be missing** for one or a few messages after one fails. After a new sign-in it can
+  take up to 30 minutes until a connector is tried again; docs/connectors.md says how to have it tried at once.
+- **A helper on OpenAI whose connector cannot be reached** may still fail.
+- **After several long reports, the next ones are shown shorter,** down to 3.5 KB, until the conversation is summed up. The saved file has all of it.
+- **Claude through a Cumulo key with a helper's report at every message:** the conversation is summed up at nearly every message, as before
+  (found in a simulation).
+- **A routine that starts a helper may stay silent about its result.** That is meant for "tell me only when something changed". If the model
+  says nothing by mistake, you do not hear of it. We saw that once in twelve reports with gpt-5.6-luna.
+- **Findings longer than one message:** if the device restarts while the later parts wait for Telegram, those parts are not sent.
+  The saved file and the conversation have them.
+- **One photo alone, when Telegram goes away right after it for more than about 70 seconds,** is still not saved to the memory card.
+- **A reminder or a message to another person, looked up in the same step,** is still refused. The assistant can now say what helps.
+- **Going back to v6.3.0** was not tried on a device.
+- **Hosted instances (Virtual Nimbus)** stay on v5.2.1 and get none of this release.
+
+### Checked on a device
+
+The round on a board with this release put together is still to come.
+
+On builds of single parts (23 and 24 Dec), with the certificate check on:
+
+- a connector that cannot be reached, on Claude and on OpenAI, alone and beside a working one, after a restart and when it
+  came back. The half hour was real; the two hours came from a test clock;
+- a connector added, changed, switched off and removed, with nine helpers on Claude in turn;
+- an answer of 300 KB, 40 results of 8 KB, 70 results of 4 KB, and an answer that broke off at 290 KB: no restart;
+- Claude, OpenAI and Claude again in one chat after a look-up: OpenAI's model was sent none of the result;
+- a helper that could not start and the same order again, three times;
+- a note from another person's chat, a note saved while it waited, and a helper's two files after a restart (with prepared answers).
+
+### Not yet checked on a device
+
+No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
+
+- the first start over v6.1.0, v5.2.1 and v5.9.0;
+- a connector that is tried again after a real half hour and works at that try;
+- an answer that is cut off after a connector had worked;
+- a Claude helper whose set-up was archived, and hold to talk while a helper runs;
+- anything through a real Telegram chat, a board without a memory card, and a light ring's brightness.
+
 ## v6.3.0 - Faster replies, better reports from helpers, and several safety fixes
 
 The update line the device shows is docs/release-notes/v6.3.0.txt: "Faster replies, better reports from helpers, and
