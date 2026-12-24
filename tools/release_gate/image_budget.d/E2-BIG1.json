@@ -1,6 +1,9 @@
 {
   "lane": "E2-BIG1",
-  "allowance_bytes": 3392,
+  "allowance_bytes": 3520,
+  "envs": {
+    "esp32s3-cyd-e1": 160
+  },
   "static_dram_bytes": 0,
-  "why": "Lane E2-BIG1 (24 Dec 2026, up to 3,584 B on esp32s3-cyd-e2 by the coordinator): an answer over the 256 KB the device can hold. Code bytes in one worktree against b8f7d0cc3: esp32s3-cyd-e2 +2,976 B, test-cyd-e2 +3,328 B, esp32s3-e2 +2,960 B, test-e2 +3,312 B, esp32s3-cyd-e1 +128 B (three fields more in the shared request and answer structs, no new code). The parts: the class, its note and its line (464 B on esp32s3-cyd-e2), the reader that shortens the longest strings of an answer (long_answer.cpp), the two wires' acceptance of such a string, the line break after a connector call, a frame of its own for the account check, and 592 B for the cures of the lane's review (the model's own long strings, the usage of a refused answer, what broke off, a routine's failure). No static DRAM."
+  "why": "Lane E2-BIG1 (24 Dec 2026, up to 3,840 B by the coordinator): an answer over the 256 KB the device can hold. Code bytes at ad0fc3b27 against a1798c0d4: esp32s3-cyd-e2 and esp32s3-cyd +3,104 B, esp32s3-e2 and esp32s3 +3,120 B, test-cyd-e2, test-cyd, test-e2 and test +3,456 B, esp32s3-cyd-e1 +128 B (three fields more in the shared request and answer structs, no new code). The parts: the class, its note and its line (464 B on esp32s3-cyd-e2), the reader that shortens the longest strings of an answer (long_answer.cpp), the two wires' acceptance of such a string, the line break after a connector call, a frame of its own for the account check, about 590 B for the cures of the lane's review (the model's own long strings, the usage of a refused answer, what broke off, a routine's failure), and 160 B so that a look-up's figure sums up no history. No static DRAM."
 }
