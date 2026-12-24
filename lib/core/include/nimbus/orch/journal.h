@@ -86,7 +86,7 @@ struct FinishedJob {
   // the report turn ran; one still set at a boot is read back and reported then.
   bool     unreported = false;
   // Lane E2-SML4: the other files saved for it, one path a line, while it is unreported: its report turn after a restart names
-  // them and may send them. The last ones are left out where the stored record would grow past its buffer.
+  // them (a hosted one may also send them). The last ones are left out where the stored record would grow past its buffer.
   char     files[200];
 };
 

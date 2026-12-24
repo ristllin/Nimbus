@@ -1292,8 +1292,9 @@ static void test_the_files_of_waiting_results_are_known() {
   TEST_ASSERT_TRUE(here.empty());
 }
 
-// Lane E2-SML4 (list item 61): the files a helper made are named after a restart, and the report turn may send them, whether the
-// result still waited when the device stopped or its report turn was cut. Red before: only the saved report was named.
+// Lane E2-SML4 (list item 61): the files a helper made are named after a restart, whether the result still waited when the
+// device stopped or its report turn was cut. A device's report turn sends no file (the person asks for it, review S2); a hosted
+// one may. Red before: only the saved report was named.
 static void test_the_files_of_a_result_outlive_a_restart() {
   const std::vector<std::string> files = {"agents/job0000-sum.md", "agents/trip plan.pdf", "agents/map.png"};
   for (const bool inTurn : {false, true}) {
@@ -1315,10 +1316,8 @@ static void test_the_files_of_a_result_outlive_a_restart() {
     after.model.push(sp::say("Here is the plan."));
     after.pumps(6, 5000);
     TEST_ASSERT_EQUAL(1, after.reportTurns);
-    for (const std::string& f : files) {
+    for (const std::string& f : files)
       TEST_ASSERT_TRUE_MESSAGE(has(after.model.last().body, " saved whole as " + f), f.c_str());
-      TEST_ASSERT_TRUE_MESSAGE(std::find(after.artifacts.begin(), after.artifacts.end(), f) != after.artifacts.end(), f.c_str());
-    }
   }
 }
 

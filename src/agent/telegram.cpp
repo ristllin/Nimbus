@@ -3283,7 +3283,7 @@ void pollTask(void*) {
   s_loopMs = millis();
   bool haveToken = g_token.length() > 0;   // non-const: a live token swap updates it
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  otaupd::readStoredPrices();   // before Wi-Fi: no page and no turn counts money at the built-in prices first (E2-SML4)
+  otaupd::readStoredPrices();   // before the wait for Wi-Fi and the first turn (E2-SML4)
 #endif
   while (g_running && !wifiReady()) {
     nimbus::pollwatch::beat("wifi wait");
