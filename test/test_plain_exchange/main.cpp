@@ -2018,25 +2018,28 @@ static void test_a_new_photo_and_the_one_hour_cache() {
 
 // What the last answered request shows holds for its own conversation on its own model only.
 static void test_without_a_last_answered_request_the_size_decides() {
-  enum { Nothing, AnotherModel, ACompactedBody, kWays };
+  enum { Nothing, AnotherModel, ACompactedBody, NothingAndPhotosById, kWays };
+  const std::vector<std::string> ids = {"file_1", "file_2"};
   for (int way = 0; way < kWays; ++way) {
     Rig r;
     r.wire.text = std::string(20000, 'a');
     plain::LastRequest last;
     last.head = headMarkOf("anthropic", way == AnotherModel ? "claude-haiku-5-5" : "claude-sonnet-5-5");
     last.whole = last.cached = 5700, last.textBytes = way == ACompactedBody ? 60000 : 20000, last.atMs = gClock, last.writes = true;
-    if (way != Nothing) r.req.last = &last;
+    if (way == AnotherModel || way == ACompactedBody) r.req.last = &last;
+    if (way == NothingAndPhotosById) r.req.fileIds = &ids;   // the body names them alone: 3,000 tokens each, as sent as bytes
+    const uint32_t photos = way == NothingAndPhotosById ? 12000 : 0;
     r.req.once = true;
     r.model.push(sp::transportCut(4000, "no response"));
     expectOk(r.run());
     const auto& u = r.out.step.usage;
     TEST_ASSERT_EQUAL_UINT32(0, u.cacheReadTokens);
     TEST_ASSERT_EQUAL_UINT32(0, u.cacheWriteTokens);
-    TEST_ASSERT_EQUAL_UINT32((r.out.requestBytes + 1) / 2, u.promptTokens);
+    TEST_ASSERT_EQUAL_UINT32((r.out.requestBytes + photos + 1) / 2, u.promptTokens);
     TEST_ASSERT_EQUAL_UINT32(740, u.completionTokens);
     // Lane E2-SML5: its price row goes by the size a body has, not by the count above, which is near twice of it. (That no
     // conversation's size is read from it: test_plain_chat_binding test_sml5_a_lost_long_request_is_filed_at_a_long_ones_price.)
-    TEST_ASSERT_EQUAL_UINT32(r.out.requestBytes / 7 * 2, u.maxRequestIn);
+    TEST_ASSERT_EQUAL_UINT32((r.out.requestBytes + photos) / 7 * 2, u.maxRequestIn);
   }
 }
 

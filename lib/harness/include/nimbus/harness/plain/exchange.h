@@ -166,13 +166,14 @@ struct ExchangeDeps {
 struct LastRequest {
   uint32_t head = 0;        // a hash of provider and model (0: none yet)
   uint32_t textBytes = 0;   // its body, the photos left out
-  uint32_t photos = 0;      // photos sent as bytes
+  uint32_t photos = 0;      // its photos, as bytes or by a file id
   uint32_t whole = 0;       // its prompt in tokens, the cached ones too
   uint32_t cached = 0;      // of them read from the cache or written to it: what the next one reads
   uint32_t output = 0;
   uint32_t atMs = 0;
+  uint32_t size = 0;        // the tokens that choose its price row: an answer's own, else as near as can be said, where `whole` is
+                            // on the high side (lane E2-SML5)
   bool writes = false;      // what is not cached yet is billed as a cache write
-  bool guessed = false;     // no answer told `whole`: it is counted high, by the body alone (lane E2-SML5)
 };
 
 // Lane E2-UNA2: of a usage's prompt and output tokens, those estimated for requests nobody answered (no cached ones: they are

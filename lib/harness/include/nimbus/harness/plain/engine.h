@@ -376,9 +376,8 @@ struct TurnOutcome {
   DeferredEffects deferred;
   nimbus::orch::tx::TurnEndFacts end;
   FirstRequest first;            // E2-DRM1: the daily check's record (last: no other field's offset moves)
-  // Lane E2-BIG1: the whole prompt of the turn's longest request whose figure is no size of the conversation: the provider ran
-  // connector calls in it and counts what they gave, or it was refused, or lost (E2-SML5). It only tells the ledger that a long
-  // request is paid.
+  // Lane E2-BIG1: the whole prompt of the longest request the turn's last head was paid for, a refused and a lost one (E2-SML5)
+  // and what connectors gave inside it counted too: no size of the conversation. It only tells the ledger that one was long.
   uint32_t paidPrompt = 0;
   uint32_t reportsRefused = 0;   // lane E2-RPT2: bit i: the conversation could not keep TurnInput::reports[i]
 };

@@ -1936,7 +1936,7 @@ class TurnRun {
     s.cacheReadTokens = e.cacheReadTokens - t_.base.cacheReadTokens;
     s.cacheWriteTokens = e.cacheWriteTokens - t_.base.cacheWriteTokens;
     s.cacheWrite1hTokens = e.cacheWrite1hTokens - t_.base.cacheWrite1hTokens;
-    s.longest = std::max(e.lastPromptTokens, t_.paidPrompt);
+    s.longest = t_.paidPrompt;   // lastPromptTokens may be the head's before it
     s.requests = (uint16_t)(e.headRequests - t_.base.requests);
     t_.base.promptTokens = e.promptTokens;
     t_.base.outputTokens = e.outputTokens;
@@ -2134,7 +2134,7 @@ class TurnRun {
     // Lane E2-SML5: nor a lost try before it: then the answer's own figure is the conversation's last request.
     const bool own = answered && ex.step.ran.empty() && !ex.usageMissing, lost = ex.lost.output;
     if (own && u.maxRequestIn) t_.end.lastPromptTokens = lost ? c_.lastRequest[t_.switches != 0].whole : u.maxRequestIn;
-    if (!own || lost) t_.paidPrompt = std::max(t_.paidPrompt, u.maxRequestIn);
+    t_.paidPrompt = std::max(t_.paidPrompt, u.maxRequestIn);
     if (ex.usageMissing) event("usage:missing");
     const uint64_t size = (uint64_t)t_.sizeTokens + rt.prompt + rt.cacheRead + rt.cacheWrite;
     t_.sizeTokens = (uint32_t)std::min<uint64_t>(size, UINT32_MAX);

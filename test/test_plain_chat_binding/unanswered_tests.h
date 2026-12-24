@@ -37,8 +37,8 @@ struct Chat : Device {
   // A conversation of about 200,000 B (56,000 tokens at 3.5 B; not yet one that is summarized), every answer's prompt in the
   // cache but what is new.
   uint32_t whole = 0;
-  void grow() {
-    for (int i = 0; i < 14; ++i) {
+  void grow(int turns = 14) {
+    for (int i = 0; i < turns; ++i) {
       ms += 20000;
       const uint32_t fresh = 4000;
       sp::Step a = una1::say(std::string(7800, 'r'), 100, whole, fresh - 100, 300);
@@ -47,8 +47,8 @@ struct Chat : Device {
       TEST_ASSERT_TRUE(Device::say(std::to_string(i) + " " + std::string(5800, 'q')).ok());
       whole += fresh;
     }
-    TEST_ASSERT_EQUAL_MESSAGE(14, (int)model.requests().size(), "a summary came between");
-    TEST_ASSERT_TRUE_MESSAGE(model.last().body.size() > 170000, std::to_string(model.last().body.size()).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(turns, (int)model.requests().size(), "a summary came between");
+    TEST_ASSERT_TRUE_MESSAGE(model.last().body.size() > (size_t)turns * 12000, std::to_string(model.last().body.size()).c_str());
     usage.clear(), told.clear();
   }
   // What the turns since filed at one provider, in micro-USD.
@@ -162,7 +162,8 @@ inline void test_sml5_a_lost_request_is_no_long_one_by_a_guess() {
   c.usage.clear();
   c.model.push(lost("no response", 600000));
   (void)c.say("And now?");
-  TEST_ASSERT_TRUE_MESSAGE(counted() < c.model.last().body.size() / 2, (std::to_string(counted()) + " tokens").c_str());
+  // At one token per two characters, rounded up twice: what stood at the look-up, and what is new since.
+  TEST_ASSERT_TRUE_MESSAGE(counted() <= c.model.last().body.size() / 2 + 1, (std::to_string(counted()) + " tokens").c_str());
 
   Chat big("claude-haiku-5-5");
   big.grow();
@@ -173,6 +174,94 @@ inline void test_sml5_a_lost_request_is_no_long_one_by_a_guess() {
   TEST_ASSERT_EQUAL(17, (int)big.model.requests().size());
   TEST_ASSERT_TRUE_MESSAGE(big.model.last().body.size() > 200000, "a count at twice its size stays under the limit too");
   TEST_ASSERT_EQUAL_STRING("claude-haiku-5-5", big.usage[0].slot[0].model);
+}
+
+// The size of ordinary text, as measured on Claude's requests (tx/budget.h: 2.993 bytes a token).
+inline uint32_t tokensIn(const std::string& body) { return (uint32_t)(body.size() * 1000 / 2993); }
+
+// Review V1: nor does what is new since an answer: four long files read at once, and the request that brings them lost. What it
+// is counted at (a token per two characters) is over the limit, what it can be is not.
+inline void test_sml5_new_text_is_no_long_request_by_a_guess() {
+  const auto file = [](const std::string& path) { return sp::Call{"read_file", "{\"path\":\"" + path + "\"}", ""}; };
+  for (const int tries : {0, 1, 2}) {
+    Chat c("claude-haiku-5-5");
+    c.reg.add("read_file", "Read a file.", [](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+      return nimbus::orch::ToolResult::ok(std::string(32700, *(a["path"] | "p")));
+    });
+    TEST_ASSERT_TRUE(c.boot("claude-haiku-5-5").ok());
+    c.grow(8);
+    int asked = 0;
+    c.model.respondWith([&](const sp::Recorded& r, size_t) {
+      ++asked;
+      if (asked > 1 && asked < 2 + tries) return lost();
+      sp::Step s = asked == 1 ? sp::calls({file("a.md"), file("b.md"), file("c.md"), file("d.md")}) : sp::say("Compared.");
+      s.model = "claude-haiku-5-5", s.usage.input = tokensIn(r.body), s.usage.output = 60;
+      return s;
+    });
+    TEST_ASSERT_TRUE(c.say("Compare the four files.").ok());
+    TEST_ASSERT_EQUAL(2 + tries, asked);
+    const size_t body = c.model.last().body.size();
+    TEST_ASSERT_TRUE_MESSAGE(body > 235000 && tokensIn(c.model.last().body) < 90000, std::to_string(body).c_str());
+    TEST_ASSERT_EQUAL_STRING("claude-haiku-5-5", c.usage[0].slot[0].model);
+  }
+}
+
+// Review V2: what a lost request is counted at after a look-up is never under what it is, though what the connector gave is taken
+// out of it, all but so much of it as the body could be; and in a long conversation that count makes it no long request.
+inline void test_sml5_a_lost_request_after_a_look_up_is_not_counted_low() {
+  for (const char* model : {"claude-sonnet-5-5", "claude-haiku-5-5"})
+    for (const uint32_t gave : {60u, 40000u}) {
+      Chat c(model);
+      c.grow();
+      sp::Step s = mct1::claude({mct1::said("Looking. "), mct1::use("mcptoolu_1", "bat"), mct1::res("mcptoolu_1", "A bat."), mct1::said("A cat.")});
+      const std::string named = "claude-haiku-5-5";
+      s.rawBody.replace(s.rawBody.find(named), named.size(), model);
+      const std::string q(20000, 'q');
+      c.model.respondWith([&](const sp::Recorded& r, size_t) {
+        sp::Step a = s;
+        a.rawBody.replace(a.rawBody.find("\"input_tokens\":20,"), 18, "\"input_tokens\":" + std::to_string(tokensIn(r.body) + gave) + ",");
+        return a;
+      });
+      TEST_ASSERT_TRUE(c.say(q).ok());
+      c.usage.clear(), c.ms += 600000;
+      c.model.respondWith([](const sp::Recorded&, size_t) { return lost(); });
+      (void)c.say("And now?");
+      const auto& a = c.usage[0].slot[0];
+      const std::string& body = c.model.last().body;
+      const uint32_t counted = a.in + a.cacheR + a.cacheW;
+      const std::string what = std::string(a.model) + " " + std::to_string(counted / 3) + " tokens after " + std::to_string(gave) + ", the body " + std::to_string(body.size());
+      TEST_ASSERT_TRUE_MESSAGE(body.size() > 200000, what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(counted >= 3 * tokensIn(body), what.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(counted <= 3 * (body.size() / 2 + 1), what.c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(model, a.model, what.c_str());
+    }
+}
+
+// Review V4: a turn's longest request decides its row wherever it stands in it, as the limits inside the turn count it: a shorter
+// one can follow it (photos taken out). A head's own only: not the one another head answered before it.
+inline void test_sml5_a_long_request_before_a_shorter_one_is_filed_as_long() {
+  const std::string haiku = "claude-haiku-5-5";
+  Chat c(haiku.c_str());
+  for (const uint32_t in : {120000u, 50000u}) {
+    sp::Step s = in > 100000 ? sp::call("calc", "{}") : sp::say("There.");
+    s.model = haiku, s.usage.input = in;
+    c.model.push(s);
+  }
+  TEST_ASSERT_TRUE(c.say("Add it up.").ok());
+  TEST_ASSERT_EQUAL_STRING((haiku + nimbus::orch::kLongTierSuffix).c_str(), c.usage[0].slot[0].model);
+  TEST_ASSERT_TRUE(c.filed() >= c.out.end.microUsd);
+  TEST_ASSERT_EQUAL_UINT32(50000, c.out.end.lastPromptTokens);
+
+  Chat two;
+  two.provider = "openai", two.fallbacks = {{"anthropic", haiku}};
+  TEST_ASSERT_TRUE(two.boot("gpt-5.6-luna").ok());
+  sp::Step s = sp::call("calc", "{}");
+  s.model = "gpt-5.6-luna", s.usage.input = 150000;
+  two.model.push(s);
+  for (int i = 0; i < 6; ++i) two.model.push(lost());
+  (void)two.say("Add it up.");
+  TEST_ASSERT_EQUAL(2, (int)two.usage[0].n);
+  TEST_ASSERT_EQUAL_STRING(haiku.c_str(), two.usage[0].slot[1].model);
 }
 
 inline void test_an_answer_that_reports_no_usage_is_filed_too() {
@@ -456,6 +545,9 @@ inline void run() {
   RUN_TEST(test_a_cut_answer_is_counted_beside_the_whole_one);
   RUN_TEST(test_sml5_a_lost_long_request_is_filed_at_a_long_ones_price);
   RUN_TEST(test_sml5_a_lost_request_is_no_long_one_by_a_guess);
+  RUN_TEST(test_sml5_new_text_is_no_long_request_by_a_guess);
+  RUN_TEST(test_sml5_a_lost_request_after_a_look_up_is_not_counted_low);
+  RUN_TEST(test_sml5_a_long_request_before_a_shorter_one_is_filed_as_long);
   RUN_TEST(test_an_answer_that_reports_no_usage_is_filed_too);
   RUN_TEST(test_what_never_went_out_or_was_refused_is_not_counted);
 }
