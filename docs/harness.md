@@ -1812,8 +1812,9 @@ The summarizer's request carries the summary so far (with its ids) in the system
 prompt (lane E2-FIX9: the prompt ends with its "nothing to change" answer, `=`, and a summary right
 after it was answered as `=Facts and standing preferences:`), and one message: the day digests a chat may still hold, then the turns, owner and
 assistant text verbatim with the local time and one bracketed line per tool result that names the
-tool and nothing else (`[file change]`, `[file work]`, `[outside content read]`, `[<tool> done]`);
-never a call's arguments, a result's bytes or a device note. A turn that read outside content has
+tool and nothing else (`[file change]`, `[file work]`, `[outside content read]`, `[<tool> done]`), and one for a limit the device met
+(`[limit reached (rounds)]`, `[No reply: the answer was longer than this device can take; ...]`);
+never a call's arguments, a result's bytes or any other device note. A turn that read outside content has
 its assistant text inside the `<data>` frame. The rungs come from the binding: the head host's
 small model twice, then each other keyed provider in the owner's order, waiting 10 min, 30 min,
 2 h, then 6 h after each failure for the idle steps (a turn that opens over the due mark, or a

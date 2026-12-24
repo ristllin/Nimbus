@@ -458,6 +458,13 @@ std::string noteLine(const std::string& note) {
   return out;
 }
 
+// Lane E2-SML5: the device's own word on a limit as one line of device activity, without its tag; of a guard's note the fact
+// alone, not what it asks of the model ("...): say what is done"). Else his question reads as one nobody answered.
+std::string limitLine(const std::string& x) {
+  const size_t from = std::min(x.size(), texts::device_notes::kTagBytes), end = x.find("):");
+  return "[" + x.substr(from, end == std::string::npos ? end : end + 1 - from) + "]\n";
+}
+
 void renderItem(const tx::Item& it, bool tainted, int16_t tz, std::string& out) {
   std::string hhmm;
   (void)tx::stubTime(it.t, tz, hhmm);
@@ -483,6 +490,7 @@ void renderItem(const tx::Item& it, bool tainted, int16_t tz, std::string& out) 
       break;
     case tx::ItemKind::DeviceNote:
       if (it.note == tx::NoteClass::Agent) out += std::string(st::kOutsideRead) + "\n";
+      if (it.note == tx::NoteClass::Limit) out += limitLine(it.x);
       break;
     default: break;
   }

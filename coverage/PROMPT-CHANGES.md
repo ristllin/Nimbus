@@ -3083,3 +3083,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-SML5 (24 Dec 2026, list item 95, ordered by the coordinator)
 - prd: section 8.1 (the rails: outside content); AGENTS.md rule 9 (facts, no orders)
 - why: where an answer would pass the 256 KB the device can hold, a connector's result in it loses its end (PC-0741). While its turn is open the request says how much. Once the turn was over the stub said "after you read it in full and replied" and "view id=r6 shows it again", which is not true of the 176,128 B that never came to the device (the board, 24 Dec 2026). The stub of such a result reads now: "[stub removed from this history after you read it and replied: <tool>(<args>) r6 outside content, 176128B of it not kept; view id=r6 shows the kept part again]". Every other stub reads as before. Written once, when the result is stored: no stored line and no earlier request changes. Tests: test_tx_stub_rule test_outside_stub_says_it_was_read_in_full_and_gives_no_size; test_plain_chat_binding test_sml5_after_its_turn_the_result_still_says_how_much_is_gone.
+
+### PC-0761: the summary's input names a limit the device met (engine 2; words the catalog has already)
+- catalog: e2
+- class: summarizer
+- kind: build
+- bytes: 1021 -> 1021
+- sha8: a9622cfe -> a9622cfe
+- lane: E2-SML5 (24 Dec 2026, list item 92, ordered by the coordinator)
+- prd: section 3 (the summary's input); AGENTS.md rule 9 (facts, no orders)
+- why: the conversation the summarizer reads left out the device's notes of a limit. A question whose answer was too long for the device (PC-0740) stood there as if nobody had answered it, so after a summary the model could fetch the same again. Such a note is one line of device activity now, in the words the conversation has: "[No reply: the answer was longer than this device can take; nothing of it was kept, and connector calls in it may have run.]"; a guard's stop reads "[limit reached (rounds)]", without the rest of that note, which asks the model to say what is left. No new literal. Test: test_plain_compact test_a_limit_the_device_met_stands_in_the_summarys_input.

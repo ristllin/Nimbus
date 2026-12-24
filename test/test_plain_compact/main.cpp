@@ -735,6 +735,51 @@ void test_the_input_holds_no_argument_result_or_outside_byte() {
   }
 }
 
+// Lane E2-SML5 (list item 92): the device's own word on a limit stands behind the person's question, as one line of device
+// activity: without it a question whose answer was too long reads as one nobody has answered. Facts only: a guard's note asks
+// the model to say what is left, and that is not asked of the summarizer.
+void test_a_limit_the_device_met_stands_in_the_summarys_input() {
+  Chat c;
+  c.now = kNoon - kDay;
+  const auto turn = [&c](const std::string& ask, const std::string& limit, const std::string& reply) {
+    c.now += 60;
+    ++c.turn;
+    tx::Item u;
+    u.kind = tx::ItemKind::User;
+    u.x = ask;
+    c.store(u);
+    tx::Item h;
+    h.kind = tx::ItemKind::DeviceNote;
+    h.note = tx::NoteClass::Limit;
+    h.x = limit;
+    c.store(h);
+    tx::Item a;
+    a.kind = tx::ItemKind::Assistant;
+    a.x = reply;
+    if (!reply.empty()) c.store(a);
+    tx::Item e;
+    e.kind = tx::ItemKind::TurnEnd;
+    c.store(e);
+  };
+  namespace dn = agent::plain::texts::device_notes;
+  turn("Read the whole wiki of bat.", dn::kAnswerTooLong, "");
+  turn("Sum up all my files.", std::string(dn::kLimitReached) + plain::guardTripSlug(plain::GuardTrip::Rounds) + dn::kLimitReachedEnd,
+       "Twelve are done, three are left.");
+  c.day(0, 8, 3000, "now");
+  plain::SliceRules r;
+  r.now = c.now;
+  r.high = 1000000;
+  r.low = 0;
+  r.manual = true;
+  plain::SlicePlan p;
+  TEST_ASSERT_TRUE(plain::planSlice(*c.arena, 0, r, p).ok());
+  const std::string in = p.input.substr(0, 700);
+  TEST_ASSERT_TRUE_MESSAGE(in.find(" person: Read the whole wiki of bat.\n[No reply: the answer was longer than this device can take; nothing of it was kept, "
+                                   "and connector calls in it may have run.]\n") != std::string::npos, in.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(in.find(" person: Sum up all my files.\n[limit reached (rounds)]\n") != std::string::npos, in.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(in.find("say what is done") == std::string::npos && in.find("[device]") == std::string::npos, in.c_str());
+}
+
 void test_a_turn_that_read_outside_content_is_framed_and_so_is_its_digest() {
   Chat c;
   c.now = kNoon - kDay;
@@ -3544,6 +3589,7 @@ int main(int, char**) {
   RUN_TEST(test_newest_six_owner_turns_and_every_turn_after_a_held_one_stay);
   RUN_TEST(test_a_slice_is_one_day_within_24k_and_leaves_at_least_L);
   RUN_TEST(test_the_input_holds_no_argument_result_or_outside_byte);
+  RUN_TEST(test_a_limit_the_device_met_stands_in_the_summarys_input);
   RUN_TEST(test_a_turn_that_read_outside_content_is_framed_and_so_is_its_digest);
   RUN_TEST(test_the_request_is_the_summarizer_text_capped_at_its_block_under_the_psram_scope);
   RUN_TEST(test_e2z59_the_summary_states_its_span_and_how_it_began);
