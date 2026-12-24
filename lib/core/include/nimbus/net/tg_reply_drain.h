@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <new>
 
 namespace nimbus {
 namespace net {
@@ -215,7 +216,8 @@ bool queueTgParts(size_t parts, Room&& room, Push&& push, Wait&& wait) {
 // Lane E2-RPT2: the parts of a sub-agent's results that go out as they are. The first goes out at once, and the next ones behind it;
 // from the first that does not, the rest passes the reply queue. False: nothing of them left, and the caller keeps them all: the first
 // part did not get out, or (X6) the queue had no room for those behind it, which would be lost with it told. `unsure`: the first part's
-// posts with no answer, over all tries.
+// posts with no answer, over all tries. X7: where the memory runs out behind the first part, that counts there too: it goes out once
+// more, for the rest, and not again.
 //   room() -> size_t                                    free places of the reply queue
 //   send(size_t i, bool& left, uint8_t& unsure) -> bool part i now (left: Telegram has it, or refused it)
 //   queue(size_t from)                                  the parts from there on into the reply queue
@@ -224,10 +226,14 @@ bool sendTgResultParts(size_t parts, uint8_t& unsure, Room&& room, Send&& send, 
   if (parts > 1 && !tgPartsFit(room(), parts - 1)) return false;
   size_t i = 0;
   bool left = true;
-  uint8_t later = 0;
-  while (i < parts && send(i, left, i ? later : unsure)) ++i, later = 0;
-  if (!i && !left) return false;
-  if (i < parts) queue(i);
+  try {
+    uint8_t later = 0;
+    while (i < parts && send(i, left, i ? later : unsure)) ++i, later = 0;
+    if (!i && !left) return false;
+    if (i < parts) queue(i);
+  } catch (const std::bad_alloc&) {
+    return i && ++unsure >= kTgUnconfirmedCopies;
+  }
   return true;
 }
 

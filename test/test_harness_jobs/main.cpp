@@ -1,9 +1,11 @@
 #define NIMBUS_JOBS_TEST_SEAM   // the unscoped results API (jobs.h)
 #include <unity.h>
 
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <memory>
+#include <new>
 #include <optional>
 #include <set>
 #include <string>
@@ -39,6 +41,16 @@
 // synthesis clock (coalesce + the CUM-480 drain-timed stuck fallback and its
 // owner-facing body), reboot re-attach
 // over a shared JournalStore, awaitTag aiming, and cancel.
+
+// Lane E2-RPT2 (X7): while set, no block of that many bytes or more is to be had.
+static size_t g_refuseFrom = 0;
+void* operator new(size_t n) {
+  void* p = g_refuseFrom && n >= g_refuseFrom ? nullptr : std::malloc(n ? n : 1);
+  if (!p) throw std::bad_alloc();
+  return p;
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, size_t) noexcept { std::free(p); }
 
 using agent::JobEngine;
 using harness_test::FakeAdapter;
@@ -3255,6 +3267,36 @@ static void test_cum830_the_raw_fallback_delivers_each_chats_results_to_it() {
   TEST_ASSERT_EQUAL_STRING("1001", r.synthChats.front().c_str());
 }
 
+// Lane E2-RPT2 (last reading, X7): there is no memory for the raw text of findings. They stay parked, not marked as told, and go out once
+// at the next try, a minute later. Red before: the refused allocation left the pump, which on the device ends in a restart.
+static void test_findings_wait_when_their_text_finds_no_memory() {
+  Rig r;
+  r.synthConsumes = false;
+  r.build();
+  const std::string findings(3000, 'f');
+  r.eng->addFreshResult("job0001", "sub", findings, "chat:1001");
+  r.eng->pump();
+  r.plat.ms += JobEngine::kSynthFallbackMs + 1;
+  bool left = false;
+  g_refuseFrom = 2000;
+  try {
+    r.eng->pump();
+  } catch (const std::bad_alloc&) {
+    left = true;
+  }
+  g_refuseFrom = 0;
+  TEST_ASSERT_FALSE(left);
+  TEST_ASSERT_TRUE(r.eng->hasFreshResults());
+  for (const uint32_t ms : {(uint32_t)1000, JobEngine::kRawAgainMs, JobEngine::kSynthFallbackMs + 1}) {
+    TEST_ASSERT_EQUAL(0, (int)r.delivered.size());
+    r.plat.ms += ms;
+    r.eng->pump();
+  }
+  TEST_ASSERT_EQUAL(1, (int)r.delivered.size());
+  TEST_ASSERT_TRUE(r.delivered[0].second.find(findings) != std::string::npos);
+  TEST_ASSERT_FALSE(r.eng->hasFreshResults());
+}
+
 // The session rows say who started each sub-agent (what the digest and the session
 // tools filter on).
 static void test_cum830_session_rows_name_who_started_them() {
@@ -3589,6 +3631,7 @@ int main(int, char**) {
   RUN_TEST(test_cum828_a_members_spawn_cannot_name_the_owners_connector);
   RUN_TEST(test_cum830_fresh_results_stay_with_the_chat_that_started_them);
   RUN_TEST(test_cum830_the_raw_fallback_delivers_each_chats_results_to_it);
+  RUN_TEST(test_findings_wait_when_their_text_finds_no_memory);
   RUN_TEST(test_cum830_session_rows_name_who_started_them);
   RUN_TEST(test_unwired_host_fails_closed);
   RUN_TEST(test_a_moved_spawn_that_may_have_run_starts_no_third_copy);

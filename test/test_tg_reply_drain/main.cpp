@@ -264,6 +264,28 @@ void test_e2rpt2_findings_wait_for_room_behind_their_first_part() {
   TEST_ASSERT_EQUAL(3, (int)away.queued);
 }
 
+// X7: the memory runs out while findings are handed over. Before the first part is out nothing is counted and they wait. Behind it they
+// wait too, so the rest is not lost, and the first part goes out once more at most, as after a lost answer.
+void test_e2rpt2_findings_wait_when_the_memory_runs_out() {
+  for (const size_t at : {(size_t)0, (size_t)1, (size_t)2}) {   // the first part's send, the second one's, the queue
+    uint8_t unsure = 0;
+    int firsts = 0, tries = 0;
+    bool taken = false;
+    while (!taken && ++tries < 5)
+      taken = sendTgResultParts(
+          3, unsure, [] { return (size_t)16; },
+          [&](size_t i, bool& left, uint8_t&) {
+            if (i == at) throw std::bad_alloc();
+            firsts += !i;
+            return left = !i;   // the second one does not get out, so the queue is asked
+          },
+          [&](size_t) { throw std::bad_alloc(); });
+    TEST_ASSERT_EQUAL(at ? 2 : 0, firsts);
+    TEST_ASSERT_EQUAL(at > 0, taken);
+    TEST_ASSERT_EQUAL(at ? 2 : 0, (int)unsure);
+  }
+}
+
 void test_e2par1_a_429_waits_its_retry_after_only_inside_the_bound() {
   PartRig shortWait;
   shortWait.script = {TgTry{TgSend::NotSent, 429, 3}};
@@ -607,6 +629,7 @@ int main(int, char**) {
   RUN_TEST(test_e2par1_a_lost_answer_twice_then_stop);
   RUN_TEST(test_e2rpt2_a_lost_answer_in_an_earlier_try_counts);
   RUN_TEST(test_e2rpt2_findings_wait_for_room_behind_their_first_part);
+  RUN_TEST(test_e2rpt2_findings_wait_when_the_memory_runs_out);
   RUN_TEST(test_e2par1_a_429_waits_its_retry_after_only_inside_the_bound);
   RUN_TEST(test_e2par1_the_retry_after_is_read_from_its_field);
   RUN_TEST(test_e2par1_a_429_with_no_body_is_known_and_not_tried_blindly);

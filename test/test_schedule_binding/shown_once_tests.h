@@ -300,9 +300,13 @@ void test_sml2_the_device_writes_one_row_a_message() {
   TEST_ASSERT_TRUE(has(src, "const bool outside = !g_jobs || g_jobs->deliversOutside();"));
   TEST_ASSERT_TRUE(has(src, "if (!deliver(chat, body, /*system=*/!outside, &queued)) return;"));
   // Lane E2-RPT2 (review W1): results as they are pass the same screen, and have no row before Telegram has them.
-  TEST_ASSERT_TRUE(has(src, "if (!screenReply(chat, body, /*system=*/!outside, out)) return;\n"
-                            "      uint8_t unsure = g_jobs->resultsUnsure();\n"
-                            "      if (!(queued = resultsOut(chat, out, unsure))) return g_jobs->notTaken(unsure);"));
+  TEST_ASSERT_TRUE(has(src, "      uint8_t unsure = g_jobs->resultsUnsure();\n"
+                            "      try {   // X7: with no memory for the text or its parts they wait\n"
+                            "        String out;\n"
+                            "        if (!screenReply(chat, body, /*system=*/!outside, out)) return;\n"
+                            "        queued = out.length() && resultsOut(chat, out, unsure);   // a String that found no memory is empty\n"
+                            "      } catch (const std::bad_alloc&) {\n"));
+  TEST_ASSERT_TRUE(has(src, "      if (!queued) return g_jobs->notTaken(unsure);\n"));
   TEST_ASSERT_TRUE(has(src, "return nimbus::net::sendTgResultParts(\n      parts.size(), unsure, telegram::replyRoom,"));
   TEST_ASSERT_TRUE(has(src, "return telegram::sendResultPart(chat, parts[i], left, n);"));
   TEST_ASSERT_TRUE(has(src, "if (queued) recordNotice(chat, body, \"\", outside);\n"

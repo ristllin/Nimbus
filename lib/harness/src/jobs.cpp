@@ -836,6 +836,17 @@ std::string JobEngine::ownerText(const FreshScope* scope) const {
   return b;
 }
 
+// Lane E2-RPT2 (X7): it can be asked for right after the memory ran out. False: there is none for the text.
+bool JobEngine::rawText(const FreshScope& s, std::string& text) const {
+  try {
+    text = ownerResultsText(s);
+  } catch (const std::bad_alloc&) {
+    hlog::log("orchestrator: no memory for the raw results: they wait");
+    return false;
+  }
+  return true;
+}
+
 void JobEngine::deliverOwnerFallback() {
   hlog::log("orchestrator: synthesis stuck - delivering raw results (fallback)");
   // Lane E2-Z53: a result the quiet-hours hold keeps (hosted: a routine's) is set aside and waits on.
@@ -848,18 +859,19 @@ void JobEngine::deliverOwnerFallback() {
     const std::string chatId = fresh_.front().chatId;   // the held ones are aside
     FreshScope scope = freshScopeFor(chatId);
     scope.unsure = unsure_ = fresh_.front().unsure;
-    std::string text = ownerResultsText(scope);
+    std::string text;
+    bool built = rawText(scope, text);
     std::vector<FreshResult> out = takeResults(&scope);
     if (out.empty()) {   // its chat changed hands meanwhile: deliver it alone
       scope.chatId = chatId;
       scope.owner = fresh_.front().byOwner;
-      text = ownerResultsText(scope);
+      built = rawText(scope, text);
       out = takeResults(&scope);
       if (out.empty()) out.push_back(std::move(fresh_.front())), fresh_.erase(fresh_.begin());   // never loop
     }
     results_ = d_.reportTurns;
-    deliver(chatId, text, textOutside_);
-    const bool taken = results_ || !d_.reportTurns;   // else: notTaken
+    if (built) deliver(chatId, text, textOutside_);
+    const bool taken = built && (results_ || !d_.reportTurns);   // else: notTaken
     results_ = false;
     for (FreshResult& f : out)
       if (taken) markReported(f.tag);   // it is out: not reported again after a restart

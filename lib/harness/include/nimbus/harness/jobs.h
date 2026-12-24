@@ -883,6 +883,7 @@ class JobEngine {
   // take re-arms the clock; without this the fallback never came).
   bool     drainedBeforeTake_ = false;
   void deliverOwnerFallback();           // the stuck-synthesis raw delivery
+  bool rawText(const FreshScope& s, std::string& text) const;   // ownerResultsText; false: no memory for it
   // Who a chat is, for the sub-agents it starts (principalFor; no one's owner when unwired).
   bool chatIsOwner(const std::string& chatId) const;
   nimbus::orch::ConnectorGrant grantFor(const std::string& chatId) const;

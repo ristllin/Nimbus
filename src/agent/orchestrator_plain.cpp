@@ -3325,10 +3325,15 @@ JobEngine::Deps buildJobDeps() {
     // Lane E2-UNA2: a sub-agent's words pass the screen of a reply (review U11); the device's own lines are exempt.
     const bool outside = !g_jobs || g_jobs->deliversOutside();
     if (g_jobs && g_jobs->deliversResults() && !localChat(chat)) {
-      String out;
-      if (!screenReply(chat, body, /*system=*/!outside, out)) return;
       uint8_t unsure = g_jobs->resultsUnsure();
-      if (!(queued = resultsOut(chat, out, unsure))) return g_jobs->notTaken(unsure);
+      try {   // X7: with no memory for the text or its parts they wait
+        String out;
+        if (!screenReply(chat, body, /*system=*/!outside, out)) return;
+        queued = out.length() && resultsOut(chat, out, unsure);   // a String that found no memory is empty
+      } catch (const std::bad_alloc&) {
+        alogf("e2: no memory to send a sub-agent's results to %s: they wait", chat.c_str());
+      }
+      if (!queued) return g_jobs->notTaken(unsure);
     // notice-route: device line: recorded below (recordNotice), once the reply queue took it
     } else if (!deliver(chat, body, /*system=*/!outside, &queued)) return;   // screened out: never captured
     // E2-NTC1: in the person's conversation, fenced when a sub-agent's words are in it (lane E2-UNA2: the device's own lines
