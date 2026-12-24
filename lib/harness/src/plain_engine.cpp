@@ -218,6 +218,7 @@ struct Turn {
   int16_t tz = 0;
   uint32_t startMs = 0;
   uint16_t rounds = 0;                 // answered requests
+  bool answeredBefore = false;         // the run before a restart had one (lane E2-SML4: a stored result says so)
   uint16_t toolRounds = 0;             // rounds whose calls ran (the round guard counts these)
   uint16_t cutRound = 0;               // E2-MCT1: `rounds` when a cut answer was gone on from (goOn), once a turn; 0: none
   size_t ranShown = 0;                 // E2-MCT1: the bytes of provider-run connector results this turn's requests show
@@ -857,6 +858,7 @@ class TurnRun {
     for (size_t i = 0; i < d_.arena->count(); ++i) {
       tx::ArenaEntry e;
       if (!d_.arena->header(i, e).ok() || e.turn != t_.ctx.turn || e.kind != tx::ItemKind::Result) continue;
+      t_.answeredBefore = true;
       if (d_.arena->get(i, it).ok()) noteConnector(it.cp);
     }
   }
@@ -3519,7 +3521,7 @@ class TurnRun {
     if (t_.endAttempted) return t_.endStored ? Status::success() : Status::fail(Err::NotStored, "plain::storeEnd");
     t_.endAttempted = true;   // tried once: a refusal inside the store never leaves two e items
     t_.end.cause = t_.cause;
-    t_.end.rounds = t_.rounds;
+    t_.end.rounds = std::max<uint16_t>(t_.rounds, t_.answeredBefore);   // the turn's, both runs (outcome.rounds: this one's)
     t_.end.ms = elapsedMs();
     // E2-Z35 (ruling 138 item 1): the turn records that its "sent:p<ref>" events are the whole truth of what went out
     // ("sent" alone: none did); a later request reads its photos' lines from them.
@@ -3534,7 +3536,7 @@ class TurnRun {
     }
     Status st = put(e);
     if (st.ok()) c_.lastClosedQ = e.q;
-    if (st.ok() && t_.rounds) c_.lastRunQ = e.q;
+    if (st.ok() && t_.end.rounds) c_.lastRunQ = e.q;
     t_.endStored = st.ok();
     if (st.ok()) keepForInspector(e);
     return st;

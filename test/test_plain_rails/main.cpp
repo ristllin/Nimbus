@@ -942,6 +942,35 @@ void test_a_resumed_turn_keeps_its_taint() {
   }
 }
 
+// Lane E2-SML4 (review S5): the model answered a turn with a document before a restart; the resumed run's request was refused. That
+// turn had an answered request with the document, so the next plain order runs, after another restart too. Red before: the stored
+// end counted the resumed run's answers alone, and the order was refused once. The resumed run itself still says that nothing
+// answered it (head_gate.h judges the provider by that). Counter-test: without the refusal it is the same.
+void test_an_answer_before_a_restart_counts_for_the_resumed_turn() {
+  tx::Part doc;
+  doc.kind = tx::PartKind::File;
+  doc.ref = "inbox/9001-letter.txt";
+  for (const bool refused : {true, false})
+    for (const bool restart : {false, true}) {
+      Rig r;
+      r.b.world.files["notes/a.md"] = "alpha";
+      TXB_OK(r.b.boot());
+      r.b.model.push(sp::call("read_file", R"({"path":"notes/a.md"})"));
+      r.b.model.push(sp::call("write_file", R"({"path":"notes/b.md","text":"beta"})"));
+      r.b.killAtDispatch = 1;
+      plain::TurnOutcome out;
+      (void)r.b.owner("read this and keep it", out, {doc});
+      TEST_ASSERT_TRUE(r.b.killed);
+      r.b.model.push(refused ? sp::httpError(400, R"({"error":{"message":"no"}})") : sp::say("Kept."));
+      TXB_OK(r.b.restartAfterCut());
+      TEST_ASSERT_EQUAL((int)orch::intents::BootAction::Resume, (int)r.b.resumeReports.back().action);
+      TEST_ASSERT_EQUAL(refused ? 0 : 1, (int)r.b.resumeReports.back().outcome.rounds);
+      if (restart) TXB_OK(r.b.boot());
+      turn(r, false, {{"send", R"({"kind":"file","path":"notes/a.md","chat_id":"2002"})"}}, "send Ana my list");
+      TEST_ASSERT_EQUAL_MESSAGE(1, r.ran("send"), refused ? "refused" : "answered");
+    }
+}
+
 // DoD 7: a sub-agent's result taints its report turn: no note, skill or routine without
 // pending, no send to another chat. Counter-test: a routine fire with no outside item is not
 // the rails' to gate.
@@ -1117,6 +1146,7 @@ int main(int, char**) {
   RUN_TEST(test_reading_a_sent_document_later_taints_that_turn);
   RUN_TEST(test_tainted_result_bytes_are_absent_from_the_next_request);
   RUN_TEST(test_a_resumed_turn_keeps_its_taint);
+  RUN_TEST(test_an_answer_before_a_restart_counts_for_the_resumed_turn);
   RUN_TEST(test_a_sub_agent_result_taints);
   RUN_TEST(test_a_report_no_answered_request_carried_marks_the_next_turn);
   RUN_TEST(test_a_routine_note_after_outside_content_is_fenced_whole);
