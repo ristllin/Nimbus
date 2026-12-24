@@ -154,11 +154,14 @@ FENCED_SITES = (
     (("src", "agent", "tools_plain_skills.cpp"), r"notice::toOwner\([^;]*/\*outside=\*/true\)"),
     (("src", "main.cpp"), r"routine alert quotes[^;]*?agent::notice::toOwner\([^;]*/\*outside=\*/true\)"),
     # Lane E2-UNA2: the job engine says whose words its line holds; no answer counts as outside. A result is outside words
-    # unless the device wrote it, one of them marks the whole text, and the raw findings go out with that mark.
+    # unless the device wrote it, one of them marks the whole text, and the raw findings go out with that mark. Lane E2-RPT2:
+    # both ways out of that one function (d.deliver, up to its closing line) pass the screen by the mark, and the row has it.
     (
         ("src", "agent", "orchestrator_plain.cpp"),
-        r"const bool outside = !g_jobs \|\| g_jobs->deliversOutside\(\);[^}]*/\*system=\*/!outside, &queued\)[^}]*"
-        r"recordNotice\(String\(chatId\.c_str\(\)\), body, \"\", outside\)",
+        r"const bool outside = !g_jobs \|\| g_jobs->deliversOutside\(\);(?:(?!\n  \};).)*"
+        r"screenReply\(chat, body, /\*system=\*/!outside, out\)(?:(?!\n  \};).)*"
+        r"deliver\(chat, body, /\*system=\*/!outside, &queued\)(?:(?!\n  \};).)*"
+        r"recordNotice\(chat, body, \"\", outside\)",
     ),
     (("lib", "harness", "include", "nimbus", "harness", "jobs.h"), r"bool outside = true;"),
     (("lib", "harness", "src", "jobs.cpp"), r"textOutside_ \|= f\.outside;"),
