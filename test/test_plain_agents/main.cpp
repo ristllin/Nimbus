@@ -2139,6 +2139,13 @@ static sp::Step cutBehindAConnector(const std::string& words = "") {
                           R"({"type":"mcp_tool_result","tool_use_id":"mcptoolu_1","is_error":false,"content":[{"type":"text","text":"WIKI-41"}]}],)"
                           R"("stop_reason":"max_tokens","stop_sequence":null,"usage":{"input_tokens":20,"output_tokens":9}})");
 }
+// Lane E2-BIG1: an answer of 284 KB, more than the device takes: nothing of it is kept.
+static sp::Step tooLongForTheDevice() {
+  sp::Step s = sp::raw(200, R"({"id":"msg_m1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[{"type":"text","text":")" +
+                                std::string(284 * 1024, 'w') + R"("}],"stop_reason":"end_turn","usage":{"input_tokens":20,"output_tokens":9}})");
+  s.deviceReads = true;
+  return s;
+}
 // The ways a report turn ends without a word. `models`: the model ended it itself. `lines`: what the device says of the fault.
 struct SilentEnd {
   const char* what;
@@ -2160,6 +2167,7 @@ static const std::vector<SilentEnd>& silentEnds() {
        always([] { return sp::httpError(400, R"({"type":"error","error":{"type":"invalid_request_error","message":"no"}})"); })},
       {"no memory for the turn", false, 1, [](Device& d) { d.limitHolds = [] { return !(g_failNextNothrow = true); }; }},
       {"no memory in the turn", false, 1, always([]() -> sp::Step { throw std::bad_alloc(); })},
+      {"an answer too long for the device", false, 1, [](Device& d) { d.model.push(tooLongForTheDevice()); }},   // asked once
       // E2-MCT1: the turn goes on from a cut answer whose connector call ran; only what ends it says how it ended.
       {"cut behind a connector call, then a blank answer", true, 0,
        [](Device& d) { d.model.push(cutBehindAConnector()), d.model.push(sp::say("")); }},
@@ -2192,6 +2200,9 @@ static void test_a_report_turn_that_says_nothing_sends_the_findings() {
         TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportTurns, what.c_str());
         TEST_ASSERT_EQUAL_MESSAGE(1, dev.reportsRun, what.c_str());
         TEST_ASSERT_EQUAL_MESSAGE(e.lines, (int)dev.sent.size(), what.c_str());
+        const bool tooLong = dev.report.end.cause == "provider:too-long";   // its line, and one paid request, not a second
+        TEST_ASSERT_EQUAL_MESSAGE(tooLong, has(e.what, "too long"), (what + ": " + dev.report.end.cause).c_str());
+        if (tooLong) TEST_ASSERT_TRUE_MESSAGE(has(dev.sent[0], "That answer was too long for the device") && dev.model.requests().size() == 1, dev.sent[0].c_str());
         TEST_ASSERT_EQUAL_MESSAGE(raw, (int)dev.delivered.size(), what.c_str());
         if (raw) TEST_ASSERT_TRUE_MESSAGE(has(dev.delivered[0], "The answer of 1."), dev.delivered[0].c_str());
         dev.pumps(30, 5000);
@@ -2219,6 +2230,7 @@ static void test_a_report_cut_behind_a_connector_call_is_told_once() {
       {"cut again", [] { return cutBehindAConnector("So the sum is"); }, "1001|So the sum is", true},
       {"the provider's fault", [] { return sp::httpError(500, "{}"); }, "1001|It is about", true},
       {"no memory", [] { return sp::memoryCut(); }, "1001|It is about", true},
+      {"an answer too long for the device", tooLongForTheDevice, "1001|It is about", true},
   };
   for (const bool routine : {false, true})
     for (const Next& n : nexts) {

@@ -388,9 +388,10 @@ struct TurnOutcome {
 //             may run again, or goes out as it is after the minute (JobEngine::deliverOwnerFallback);
 //   NotFound  the model ended it without a word (list item 81): the result goes out as it is, now, but not a routine's helper's,
 //             where silence can be the answer;
-//   Untold    it ended without a word for any other cause: the rounds used up, a failed provider, a limit of its own, the device's
-//             memory (review U2, U7, U8); or it ended with an answer that the channel refused, which no later start sends (lane
-//             E2-RPT2, review R6). The result goes out as it is, a routine's helper's too.
+//   Untold    it ended without a word for any other cause: the rounds used up, a failed provider, an answer too long for the device
+//             (lane E2-BIG1), a limit of its own, the device's memory (review U2, U7, U8); or it ended with an answer that the
+//             channel refused, which no later start sends (lane E2-RPT2, review R6). The result goes out as it is, a routine's
+//             helper's too.
 inline Status reportTurnEnd(const Status& st, const TurnOutcome& out, bool withheld) {
   using nimbus::orch::tx::Err;
   if (st.err == Err::Busy) return st;
