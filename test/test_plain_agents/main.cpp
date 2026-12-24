@@ -73,7 +73,8 @@ class Card : public tx::CardOps {
   uint32_t nowMs() override { return 0; }
   void lock() override {}
   void unlock() override {}
-  bool exists(const std::string& p) override { return files.count(p) || dirs.count(p); }
+  int failExists = 0;   // the next N exists() calls answer false: the stored conversation is not loaded (E2-RPT2)
+  bool exists(const std::string& p) override { return failExists > 0 ? --failExists, false : files.count(p) || dirs.count(p); }
   bool isDir(const std::string& p) override { return dirs.count(p) > 0; }
   bool mkdir(const std::string& p) override { return dirs.insert(p).second; }
   std::function<void(const std::string&)> beforeAppend;   // E2-EVP2: a restart before a line is stored (it throws)
@@ -1730,6 +1731,22 @@ static void test_a_told_result_stays_told_while_no_report_turn_can_run() {
   TEST_ASSERT_TRUE_MESSAGE(has(next.delivered[0], "The answer of 2."), next.delivered[0].c_str());
   TEST_ASSERT_FALSE_MESSAGE(has(next.delivered[0], "The answer of 1."), next.delivered[0].c_str());
 }
+// Lane E2-RPT2 (review R7): the card did not answer at the start and does at the report turn: the conversation is read before the
+// results are judged, so a told one is not told again.
+static void test_a_told_result_is_known_when_the_card_answers_late() {
+  Kept kept;
+  toldAndCut(kept);
+  Device after(kept);
+  kept.card.failExists = 1;
+  TEST_ASSERT_TRUE(after.boot().ok());
+  TEST_ASSERT_TRUE(after.binding->unloaded());
+  after.model.push(sp::say("It is 42, again."));
+  after.pumps(20, 5000);
+  TEST_ASSERT_FALSE(after.binding->unloaded());
+  TEST_ASSERT_EQUAL(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()));
+  TEST_ASSERT_EQUAL(1, after.reportsRun);
+}
+
 // The answer went out and the restart came before the turn's end was stored: it is told, nothing runs again. One that was tried
 // twice and cut each time went to nobody (lane E2-RPT2, review R3, decided by the coordinator: this test took it as told before):
 // the results get their one more try, and the line that comes with it says that he may have been told already.
@@ -3206,6 +3223,7 @@ int main(int, char**) {
   RUN_TEST(test_a_report_answer_stored_before_a_restart_goes_out_once);
   RUN_TEST(test_a_blank_report_turn_cut_before_the_mark_sends_the_findings);
   RUN_TEST(test_a_told_result_stays_told_while_no_report_turn_can_run);
+  RUN_TEST(test_a_told_result_is_known_when_the_card_answers_late);
   RUN_TEST(test_a_report_answer_that_went_out_is_told);
   RUN_TEST(test_a_new_result_joined_behind_a_told_one_is_told);
   RUN_TEST(test_each_result_of_a_joined_note_has_its_own_second_try);

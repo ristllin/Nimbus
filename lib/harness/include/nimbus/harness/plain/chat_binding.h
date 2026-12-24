@@ -1070,7 +1070,9 @@ class ChatBinding {
   // why: FreshResult::fate). Busy: no memory to read the results' notes: they wait.
   // Lane E2-INT630: `in.stored`, the files this conversation holds or is about to: the message's own, those of a report turn's
   // results, and for a person's message those of the results that wait for their report turn here. They render no file list anew.
-  Status takeText(const ChatMessage& msg, TurnInput& in) const {
+  Status takeText(const ChatMessage& msg, TurnInput& in) {
+    // Lane E2-RPT2 (review R7): what was told stands in the stored conversation: it is read before the results are judged.
+    if (msg.reports && movedTo_.empty()) reload();
     in.notes = msg.notes;
     in.text = msg.text;
     in.stored = msg.stored;
