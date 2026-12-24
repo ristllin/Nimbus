@@ -360,6 +360,11 @@ inline std::string cut() { return "That answer was cut short. Reply \"continue\"
 inline std::string unreadable(bool landed = false) {
   return stepped("Something went wrong with the answer.", " Send your message again.", std::string(), landed, "A07");
 }
+// Lane E2-BIG1: longer than the device can take. The same message would bring the same answer: the step is a smaller one.
+inline std::string tooLong(bool landed = false) {
+  return stepped("That answer was too long for the device, so none of it was kept.",
+                 " Ask for less at once, such as one page or one section.", std::string(), landed, "A16");
+}
 inline std::string blocked(bool landed = false) {
   return std::string("A safety check stopped that answer.") + (landed ? kLandedStep : " Try asking another way.");
 }

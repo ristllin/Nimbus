@@ -321,7 +321,9 @@ E2_CEILINGS = {
     # Lane E2-CCH2 (23 Dec 2026, ordered by the coordinator): moved by exactly the words added, PC-0710, the start of
     # the note that tells of files changed outside the conversation (39 B; shown only then), and PC-0711, what is closed in
     # a turn nobody wrote (117 B; in such turns only).
-    "device_notes": 2652,
+    # Lane E2-BIG1 (24 Dec 2026, ordered by the coordinator): moved by exactly the words added, PC-0740, the note behind a
+    # message whose answer was longer than the device can take (91 B; shown only then).
+    "device_notes": 2743,
     "stubs": 855,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).

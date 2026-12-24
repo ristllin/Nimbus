@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class core bytes=3204 ceiling=3204 entries=66 sha8=9c56ce92
-# class device_notes bytes=2652 ceiling=2652 entries=99 sha8=f0948ca2
+# class device_notes bytes=2743 ceiling=2743 entries=100 sha8=a858d854
 # class stubs bytes=855 ceiling=855 entries=38 sha8=889ec402
 # class tool_results bytes=13782 ceiling=13782 entries=822 sha8=2e7b7027
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
@@ -122,6 +122,7 @@ device_notes	lib/harness/include/nimbus/harness/plain/texts.h	c633c8a7	20	" refu
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	a53978b8	7	" (HTTP "
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	45822f54	2	": "
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	39a6d6a7	44	"The reply above was cut at the length limit."
+device_notes	lib/harness/include/nimbus/harness/plain/texts.h	9e7df7dd	91	"[device] No reply: the answer was longer than this device can take; nothing of it was kept."
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	9a603645	36	"The reply was blocked by moderation."
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	744205e4	9	"Anthropic"
 device_notes	lib/harness/include/nimbus/harness/plain/texts.h	8b7d1a31	6	"OpenAI"

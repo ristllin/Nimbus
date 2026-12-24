@@ -301,6 +301,8 @@ struct HttpResponse {
   // allocation failed during the request, or internal free under the turn floor at the
   // failure), never from the error text. The same request fails on every provider then.
   bool        localMemory = false;
+  // Lane E2-BIG1: the transport stopped reading at its own size limit, so `body` may be the start of a longer answer.
+  bool        tooLong = false;
 };
 
 // The error-header capture rule, shared by every transport: an error status, a

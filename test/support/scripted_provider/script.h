@@ -103,6 +103,7 @@ struct Step {
   std::string transportErr = "scripted transport cut";
   bool localMemory = false;        // the device's own memory failed it (HttpResponse::localMemory, lane E2-M1): a cut, or a
                                    // 2xx whose body the memory cut (rawBody short)
+  bool tooLong = false;            // the transport stopped at its size limit (HttpResponse::tooLong, lane E2-BIG1)
   uint32_t takesMs = 0;            // advanced on ScriptedProvider::clock
   agent::HeaderList headers;
 };

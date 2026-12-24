@@ -3003,3 +3003,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-SML4 (24 Dec 2026, review S9, ordered by the coordinator)
 - prd: section 8.1 (a call kept for approval); AGENTS.md rule 9 (facts, no orders)
 - why: the words of PC-0730 ("the person in this chat is not the owner and cannot approve it") are not true in a group where the owner himself writes: a group is a chat of the user role, whoever writes in it. The result ends with "; it is approved on the owner's Rules page, not in this chat" now (60 B in place of 64 B), which holds for a guest, a member and a group; the owner's own /prefs lists only his own notes. Tests: test_plain_rails test_a_tainted_turn_cannot_write_notes_skills_or_routines_without_pending, test_plain_chat_commands, nimbusd test_engine2_z2.
+
+### PC-0740: the note behind a message whose answer was longer than the device can take
+- catalog: e2
+- class: device_notes
+- kind: build
+- bytes: 2652 -> 2743
+- sha8: f0948ca2 -> a858d854
+- lane: E2-BIG1 (24 Dec 2026, ordered by the coordinator)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: an answer over 256 KB (a connector's result that Claude or OpenAI fetched inside it) could not be read. The person's message stood in the conversation with no answer behind it, so at each later message, a greeting too, the model fetched the same 284 KB again and failed again, about 0.08 USD each time (the board, 23 Dec 2026). Now a note stands behind that message: "[device] No reply: the answer was longer than this device can take; nothing of it was kept." (91 B, shown only then; the same words without "[device] " are the stored line). No order in it: the model may answer the next message, or ask for less. Tests: test_plain_chat_binding test_big1_the_conversation_says_why_there_is_no_reply; test_plain_exchange test_an_answer_over_the_transports_limit_is_too_long.

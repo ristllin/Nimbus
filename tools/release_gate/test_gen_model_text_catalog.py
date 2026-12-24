@@ -165,8 +165,8 @@ def test_e2_ceilings_are_the_prd_figures():
         # words, every kind of setting named for the owner and a hosted instance's own line (PC-0702)
         "core": 3204,
         # rulings 132 item 1 and 139 item 4; E2-Z63 closing round (PC-0568); E2-ALB1: by exactly the 37 B that name a
-        # message sent here from another conversation (PC-0701)
-        "device_notes": 2652,
+        # message sent here from another conversation (PC-0701); E2-BIG1: by exactly the 91 B of PC-0740
+        "device_notes": 2743,
         # 512 B; rulings 500 and 501 (E2-ALB1): by exactly the label before each picture (7 B) and the line of a refused
         # picture, why and what the person can do (340 B, PC-0700)
         "stubs": 855,

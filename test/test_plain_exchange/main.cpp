@@ -962,6 +962,32 @@ static void test_other_answers_are_one_plain_line() {
   }
 }
 
+// Lane E2-BIG1: the transport stopped at its size limit. What it holds may still be a whole answer (its last byte the
+// limit's): then it is read. By the flag, never by the parse alone: the same body without it is Malformed.
+static void test_an_answer_over_the_transports_limit_is_too_long() {
+  for (const bool flagged : {true, false}) {
+    Rig rig;
+    sp::Step s = sp::raw(200, "{\"content\":");
+    s.tooLong = flagged;
+    rig.model.push(s);
+    rig.model.push(sp::say("never asked"));
+    expectOk(rig.run());
+    TEST_ASSERT_TRUE_MESSAGE(rig.out.err == (flagged ? ExchangeErr::TooLong : ExchangeErr::Malformed), plain::exchangeErrSlug(rig.out.err));
+    TEST_ASSERT_EQUAL(1, (int)rig.model.requests().size());
+    TEST_ASSERT_EQUAL(flagged, !plain::switchesHost(rig.out.err, 200, ""));
+    expectOnePlainLine(rig.out);
+  }
+  Rig whole;
+  sp::Step s = sp::say("All of it.");
+  s.tooLong = true;
+  whole.model.push(s);
+  expectOk(whole.run());
+  TEST_ASSERT_TRUE(whole.out.err == ExchangeErr::None);
+  TEST_ASSERT_EQUAL_STRING("All of it.", whole.out.step.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("No reply: the answer was longer than this device can take; nothing of it was kept.",
+                           plain::exchangeLineStored(ExchangeErr::TooLong, "anthropic", 200).c_str());
+}
+
 // A cut answer gets one retry at a larger cap (and the lower retry effort); a second cut is
 // delivered with the CutAnswer line and none of its calls may be dispatched.
 static void test_a_cut_answer_retries_once_then_is_delivered_with_its_line() {
@@ -1196,7 +1222,7 @@ static void test_a_routed_head_follows_the_refusal_contract() {
 static void test_every_error_class_has_one_plain_line() {
   const ExchangeErr all[] = {ExchangeErr::Transport, ExchangeErr::Server,    ExchangeErr::RateLimited,
                              ExchangeErr::ContextRefused, ExchangeErr::KeyRefused, ExchangeErr::Cut,
-                             ExchangeErr::Malformed, ExchangeErr::Other,     ExchangeErr::Blocked};
+                             ExchangeErr::Malformed, ExchangeErr::Other,     ExchangeErr::Blocked, ExchangeErr::TooLong};
   const char* hosts[] = {"anthropic", "openai", "zai", "cumulo", "mistral", "custom", "unknown"};
   for (ExchangeErr e : all)
     for (const char* h : hosts) {
@@ -1235,6 +1261,9 @@ static void test_every_error_class_has_one_plain_line() {
        "device's web page under Assistant > Models. (ref A06-401)"},
       {ExchangeErr::Cut, 200, "That answer was cut short. Reply \"continue\" for the rest."},
       {ExchangeErr::Malformed, 200, "Something went wrong with the answer. Send your message again. (ref A07)"},
+      {ExchangeErr::TooLong, 200,
+       "That answer was too long for the device, so none of it was kept. Ask for less at once, such as one page or one "
+       "section. (ref A16)"},
       {ExchangeErr::Blocked, 200, "A safety check stopped that answer. Try asking another way."},
       {ExchangeErr::Other, 400,
        "Couldn't get an answer from the AI service (Anthropic). Send your message again. If it keeps happening, check "
@@ -2035,6 +2064,7 @@ int main(int, char**) {
   RUN_TEST(test_a_late_cut_with_no_room_is_not_asked_again);
   RUN_TEST(test_a_failed_render_after_a_cut_delivers_the_cut);
   RUN_TEST(test_the_provider_markers_decide_the_class);
+  RUN_TEST(test_an_answer_over_the_transports_limit_is_too_long);
   RUN_TEST(test_a_lost_request_is_counted_above_its_bill_and_near_it);
   RUN_TEST(test_without_a_last_answered_request_the_size_decides);
   RUN_TEST(test_a_new_photo_and_the_one_hour_cache);

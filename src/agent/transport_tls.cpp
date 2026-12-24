@@ -323,6 +323,7 @@ struct TlsIo {
         else if (!client->connected() && !client->available()) break;
         else { nimbus::pollwatch::beat("provider read"); delay(2); }
       }
+      out->tooLong = out->body.size() >= kMaxResponseBody;
       return true;
     }
     // STREAMING filter-parse off the socket. The parser pulls bytes as it goes
@@ -397,7 +398,7 @@ class TlsTransport : public HttpTransport {
   int execCore(const HttpRequest& req, HttpResponse* out, JsonDocument* doc,
                const JsonDocument* filter, std::string& err) {
     err.clear();
-    if (out) { out->status = 0; out->body.clear(); }
+    if (out) { out->status = 0; out->tooLong = false; out->body.clear(); }
     if (doc) doc->clear();
 
     // FAULT provider (TEST-only; active() is constant-false in production):

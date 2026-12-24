@@ -111,6 +111,7 @@ class DaemonHttpTransport : public agent::HttpTransport {
 
     // The read bound stopped this on purpose: what it holds is the answer.
     if (rc == CURLE_WRITE_ERROR && bodySink.overLimit) {
+      out.tooLong = true;
       out.status = (int)code;
       return true;
     }

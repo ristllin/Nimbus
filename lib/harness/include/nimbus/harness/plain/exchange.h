@@ -44,7 +44,9 @@ struct Platform;
 //          (climb(Climb::Refused): the caller goes to rung 3) and the request is rendered
 //          and sent once more; a second refusal is one plain line;
 //        billing or key refused (401, 402, 403, a billing marker): parkHost, one plain line;
-//        a 2xx that does not parse: Malformed, one plain line;
+//        a 2xx that does not parse: Malformed, one plain line; where the transport stopped at its size limit
+//          (HttpResponse::tooLong): TooLong, one plain line, never sent again nor to another head: it would be as long
+//          (lane E2-BIG1);
 //        a window-full answer (StopReason::Context, lane E2-R4a): kept like a cut, the ladder
 //          climbs one rung (climb(Climb::Refused)) and the request goes once more; cut or full
 //          again, the kept answer is delivered as Cut;
@@ -85,6 +87,7 @@ enum class ExchangeErr : uint8_t {
   Other = 8,           // anything else: one plain line
   Blocked = 9,         // a moderation block (the router's): the moderation status line
   Timeout = 10,        // sent, and no answer for (nearly) the whole read window: no same-host retry (E2-Z6 G34)
+  TooLong = 11,        // the answer was longer than the transport reads (lane E2-BIG1)
 };
 inline const char* exchangeErrSlug(ExchangeErr e) {
   switch (e) {
@@ -99,6 +102,7 @@ inline const char* exchangeErrSlug(ExchangeErr e) {
     case ExchangeErr::Other: return "other";
     case ExchangeErr::Blocked: return "blocked";
     case ExchangeErr::Timeout: return "timeout";
+    case ExchangeErr::TooLong: return "too-long";
   }
   return "other";
 }

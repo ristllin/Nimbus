@@ -185,6 +185,7 @@ class ScriptedProvider : public agent::HttpTransport {
 
   static bool answer(const Recorded& rec, const Step& s, ChatShape shape, agent::HttpResponse& out, std::string& err) {
     out.localMemory = s.localMemory;   // lane E2-M1: the transport's reading of the device's memory, any step
+    out.tooLong = s.tooLong;
     if (s.transportCut) {
       out.status = 0;
       err = s.transportErr;

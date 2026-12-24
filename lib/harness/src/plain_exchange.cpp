@@ -364,7 +364,7 @@ class Exchange {
     // Lane E2-M1: the device's own memory failed the request (the transport's heap reading, never its text): sent
     // again or to another provider it fails the same way. After read(): an unreadable answer is Malformed only there.
     localMemory_ = memoryFailed(answered, resp);
-    countIfLost(answered, err);
+    countIfLost(answered, err, resp.body.size());
   }
 
   // ---- lane E2-UNA1: what a request that went out and got no whole answer cost ------------------------------------
@@ -375,8 +375,9 @@ class Exchange {
   // rate, nothing cached, as the earlier engine counts it. A lost request that was run wrote its cache as well, where it marks
   // one or the last answer showed one: it is the last request from then on, so what it brought is new once, and a link that
   // stays bad counts the conversation whole once.
-  void countIfLost(bool answered, const std::string& err) {   // Malformed: a 2xx cut short, or one nobody can read
-    if (answered ? verdict_.err == ExchangeErr::Malformed : orch::sentWithoutAnswer(0, err)) countLost();
+  void countIfLost(bool answered, const std::string& err, size_t arrived) {   // Malformed: a 2xx cut short, or one nobody can read
+    const bool unread = verdict_.err == ExchangeErr::Malformed || verdict_.err == ExchangeErr::TooLong;
+    if (answered ? unread : orch::sentWithoutAnswer(0, err)) countLost((uint32_t)(arrived / 7 * 2));
     // Review U1: this body is refused, so the lost tries of it were too and wrote nothing (what follows may be a new exchange).
     if (verdict_.err == ExchangeErr::Other && httpStatus_ / 100 == 4) lostWroteNothing(UINT32_MAX);
   }
@@ -400,7 +401,9 @@ class Exchange {
   static uint32_t tokensOf(uint32_t text, uint32_t photos) {   // a photo is 1,600 tokens at the most (tx/rules.h)
     return (text + photos * orch::tx::kPhotoCapBytes + orch::kEstimateCharsPerToken - 1) / orch::kEstimateCharsPerToken;
   }
-  void countLost() {
+  // `arrived`: the tokens of what came of the answer, at noUsage's rate. Lane E2-BIG1: an answer is long by what a connector
+  // gave the model inside it, which the model read: what is over the output counted here is prompt no cache had.
+  void countLost(uint32_t arrived) {
     LastRequest& l = last_;
     const uint32_t text = (uint32_t)http_.body.size(), photos = (uint32_t)http_.splices.size();
     if (!nextOnThisHead() || text < l.textBytes - l.textBytes / 8) lastIs(tokensOf(text, photos), 0, 0, false);
@@ -420,6 +423,10 @@ class Exchange {
     const uint32_t wrote = std::max(kGuardOutputTokens, l.output);
     usage_.completionTokens += wrote;
     out_.lost.output += wrote;
+    if (arrived > wrote) {
+      usage_.promptTokens += arrived - wrote;
+      out_.lost.prompt += arrived - wrote;
+    }
     ++usage_.responses;
     // Only a conversation's own request marks its cache: a summary's or the park's check does not (they keep no `last`).
     const orch::caps::CacheStyle c = route_.caps.row.cacheStyle;
@@ -514,7 +521,7 @@ class Exchange {
     ParsedStep step;
     const Status ps = req_.wire->parse(resp, step);
     if (!ps.ok()) {
-      verdict_.err = ExchangeErr::Malformed;
+      verdict_.err = resp.tooLong ? ExchangeErr::TooLong : ExchangeErr::Malformed;
       parseNoMemory_ = ps.where == kParseNoMemory;   // E2-M1 round 3: the parse's own memory, by pointer
       return;
     }
@@ -921,6 +928,17 @@ std::string refusedLine(const std::string& who, const std::string& code, const s
   const char last = reason.back();
   return who + n::kRefused + code + n::kReasonSep + reason + (last == '.' || last == '!' || last == '?' ? "" : ".");
 }
+// The classes whose stored line names no provider; null for the others.
+const char* storedPlain(ExchangeErr err) {
+  namespace n = texts::device_notes;
+  switch (err) {
+    case ExchangeErr::None: return "";
+    case ExchangeErr::Cut: return n::kCut;
+    case ExchangeErr::Blocked: return n::kBlocked;
+    case ExchangeErr::TooLong: return n::kAnswerTooLong + n::kTagBytes;
+    default: return nullptr;
+  }
+}
 }  // namespace
 
 // The stored line for a failed exchange (texts.h device_notes, as before the owner's copy pass): what happened, then
@@ -928,10 +946,10 @@ std::string refusedLine(const std::string& who, const std::string& code, const s
 // copy pass's review: the model can still say what the provider answered).
 std::string exchangeLineStored(ExchangeErr err, const std::string& slug, int httpStatus, const std::string& reason) {
   namespace n = texts::device_notes;
+  if (const char* line = storedPlain(err)) return line;
   const std::string who = std::string(n::kNoReply) + providerName(slug);
   const std::string code = httpStatus > 0 ? n::kHttp + std::to_string(httpStatus) + ")" : "";
   switch (err) {
-    case ExchangeErr::None: return "";
     case ExchangeErr::Transport: return who + n::kUnreachable + n::kSendAgain;
     case ExchangeErr::Timeout: return who + n::kTimedOut + n::kSendAgain;   // ruling 132 item 1
     case ExchangeErr::Server: return who + n::kServerError + code + n::kTryLater;
@@ -940,10 +958,8 @@ std::string exchangeLineStored(ExchangeErr err, const std::string& slug, int htt
     case ExchangeErr::KeyRefused:   // E2-CFIX1: a billing refusal at 400 with its reason reads as a refusal
       if (!reason.empty() && httpStatus == 400) break;
       return who + n::kKeyRefused + code + n::kCheckKey;
-    case ExchangeErr::Cut: return n::kCut;
     case ExchangeErr::Malformed: return who + n::kUnreadable + n::kTryAgain;
-    case ExchangeErr::Blocked: return n::kBlocked;
-    case ExchangeErr::Other: break;
+    default: break;   // Other
   }
   return refusedLine(who, code, reason);
 }
@@ -1004,6 +1020,7 @@ std::string exchangeLine(ExchangeErr err, const std::string& slug, int httpStatu
     case ExchangeErr::KeyRefused: return refusedLine(who, words, httpStatus, said, f);
     case ExchangeErr::Cut: return l::cut();
     case ExchangeErr::Malformed: return l::unreadable(f.landed);
+    case ExchangeErr::TooLong: return l::tooLong(f.landed);
     case ExchangeErr::Blocked: return l::blocked(f.landed);
     case ExchangeErr::Other: break;
   }
