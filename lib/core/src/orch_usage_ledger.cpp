@@ -338,8 +338,8 @@ struct MicroSum {
 
 }  // namespace
 
-TokenUsage billBeyond(const std::string& prov, const std::string& model, const TokenUsage& bill, uint32_t counted) {
-  if (!counted) return bill;
+void billBeyond(const std::string& prov, const std::string& model, uint32_t counted, TokenUsage& bill) {
+  if (!counted) return;
   SpendSlot s;
   std::strncpy(s.host, prov.c_str(), sizeof(s.host) - 1);
   s.in = bill.promptTokens, s.out = bill.completionTokens;
@@ -348,11 +348,10 @@ TokenUsage billBeyond(const std::string& prov, const std::string& model, const T
   MicroSum whole;
   whole.addTokens(ledgerDelta(s), rate);
   const uint64_t had = costMicro(counted, rate.in);
-  if (whole.micro <= had) return TokenUsage();
-  TokenUsage rest = bill;
-  for (uint32_t* t : {&rest.promptTokens, &rest.completionTokens, &rest.cacheReadTokens, &rest.cacheWriteTokens, &rest.cacheWrite1hTokens})
-    *t = (uint32_t)((uint64_t)*t * (whole.micro - had) / whole.micro);
-  return rest;
+  const uint64_t rest = whole.micro > had ? whole.micro - had : 0;
+  for (uint32_t* t : {&bill.promptTokens, &bill.completionTokens, &bill.cacheReadTokens, &bill.cacheWriteTokens, &bill.cacheWrite1hTokens})
+    *t = rest ? (uint32_t)(*t * rest / whole.micro) : 0;
+  bill.responses = 0;   // the count before was this run's
 }
 
 namespace {

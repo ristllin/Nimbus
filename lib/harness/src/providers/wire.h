@@ -622,13 +622,13 @@ inline bool meterCancelledJob(const ProviderDeps& pd, const char* host, uint16_t
     return false;
   }
   bool estimate = false;
-  const std::unique_ptr<const CancelledBill> bill(new CancelledBill(cancelledBillOf(c, code, doc, estimate)));
-  const CancelledBill& b = *bill;
+  const std::unique_ptr<CancelledBill> bill(new CancelledBill(cancelledBillOf(c, code, doc, estimate)));
+  CancelledBill& b = *bill;
   const std::unique_ptr<const nimbus::orch::SeamRoute> route(
       new nimbus::orch::SeamRoute(nimbus::orch::seamRouteFor(host, c.jobPath.c_str(), b.model.c_str())));
   const nimbus::orch::SeamRoute& r = *route;
-  nimbus::orch::meterSeamUsage(nimbus::orch::SpendSeam::Sub, r.provider.c_str(), r.model.c_str(),
-                               nimbus::orch::billBeyond(r.provider, r.model, b.u, countedAlready()));
+  nimbus::orch::billBeyond(r.provider, r.model, countedAlready(), b.u);
+  nimbus::orch::meterSeamUsage(nimbus::orch::SpendSeam::Sub, r.provider.c_str(), r.model.c_str(), b.u);
   nimbus::orch::meterSubSearchRuns(r.provider.c_str(), b.webRuns);
   if (b.container)
     nimbus::orch::meterSeamMicro(nimbus::orch::SpendSeam::Sub, r.provider.c_str(),

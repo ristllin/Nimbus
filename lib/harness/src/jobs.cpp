@@ -2534,7 +2534,7 @@ void JobEngine::countFinal(const Stopping& e) {
   u.cacheReadTokens = env_ref().cacheReadTokens;
   u.cacheWriteTokens = env_ref().cacheWriteTokens;
   u.responses = 1;
-  if (d_.reportTurns) u = orch::billBeyond(e.backend, e.model, u, e.prepaid);
+  if (d_.reportTurns) orch::billBeyond(e.backend, e.model, e.prepaid, u);
   hlog::logf("orchestrator: %s counted at its end (%s in=%u out=%u, %u already counted)", e.jobId.c_str(),
              e.backend.c_str(), (unsigned)env_ref().promptTokens, (unsigned)u.completionTokens,
              (unsigned)e.prepaid);

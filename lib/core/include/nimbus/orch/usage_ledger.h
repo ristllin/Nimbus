@@ -200,7 +200,7 @@ TokenDelta ledgerDelta(const SpendSlot& s);
 TokenDelta ledgerDelta(const SpendSlot& s, bool routedLift);
 // Lane E2-SML4: what a run's bill adds where `counted` input tokens of its model were counted for it before: the bill scaled down to
 // the difference in money, nothing where the count was as much. (A run's bill is mostly cache reads: tokens less tokens is no price.)
-TokenUsage billBeyond(const std::string& prov, const std::string& model, const TokenUsage& bill, uint32_t counted);
+void billBeyond(const std::string& prov, const std::string& model, uint32_t counted, TokenUsage& bill);
 // Providers whose input count includes their cache tokens and whose cache split the
 // usgLedger NVS blob does not carry (critique D2: the blob must not grow while it
 // lives in NVS). Their period split lives in RAM and in the LittleFS model rows and
