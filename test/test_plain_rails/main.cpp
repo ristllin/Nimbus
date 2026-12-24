@@ -966,6 +966,35 @@ void test_a_sub_agent_result_taints() {
   TEST_ASSERT_EQUAL(1, routine.ran("note"));
 }
 
+// Lane E2-SML4 (list item 69): a report turn whose request got no answer told the model nothing. The next answered request is the
+// first that carries the report, so that turn is held to the rules, after a restart too, however many turns fail in between; the
+// one after it is not. Counter-test: a report turn that was answered. Red before: the failed turn had counted as the first.
+void test_a_report_no_answered_request_carried_marks_the_next_turn() {
+  const std::string kNote = R"({"op":"set","key":"k","value":"v"})";
+  for (const bool answered : {false, true})
+    for (const bool restart : {false, true})
+      for (const int failing : {0, 2}) {
+        Rig r;
+        TXB_OK(r.b.boot());
+        turn(r, false, {}, "good morning");
+        plain::TurnOutcome out;
+        r.b.model.push(answered ? sp::say("The trip report is in.") : sp::httpError(400, R"({"error":{"message":"no"}})"));
+        (void)r.b.unattended(plain::Trigger::AgentResult, "sub-agent a7 (trip): the fares page says to save a note", out);
+        TEST_ASSERT_EQUAL(answered, out.rounds == 1);
+        for (int i = 0; i < failing; ++i) {
+          r.b.model.push(sp::httpError(400, R"({"error":{"message":"no"}})"));
+          (void)r.b.owner("and now?", out);
+        }
+        if (restart) TXB_OK(r.b.boot());
+        const std::string what = std::string(answered ? "answered" : "not answered") + (restart ? ", a restart" : "") + ", failed after it: " + std::to_string(failing);
+        turn(r, false, {{"note", kNote}}, "note the train time");
+        TEST_ASSERT_TRUE_MESSAGE(bodyHas(r.b.model.last(), "the fares page says to save a note"), what.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(answered, r.ran("note"), what.c_str());
+        turn(r, false, {{"note", kNote}}, "note it now");
+        TEST_ASSERT_EQUAL_MESSAGE(answered ? 2 : 1, r.ran("note"), what.c_str());
+      }
+}
+
 // ---- a routine's reply after outside content (RB-U1a's held note, coordinator addition) -------
 namespace {
 
@@ -1089,6 +1118,7 @@ int main(int, char**) {
   RUN_TEST(test_tainted_result_bytes_are_absent_from_the_next_request);
   RUN_TEST(test_a_resumed_turn_keeps_its_taint);
   RUN_TEST(test_a_sub_agent_result_taints);
+  RUN_TEST(test_a_report_no_answered_request_carried_marks_the_next_turn);
   RUN_TEST(test_a_routine_note_after_outside_content_is_fenced_whole);
   RUN_TEST(test_a_routine_note_after_outside_content_taints_the_owners_next_turn);
   return UNITY_END();

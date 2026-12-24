@@ -53,7 +53,7 @@ struct PlainEngine::ChatState {
   tx::RecentFilesBlock recent;
   uint64_t nextQ = 1;                  // the next item's q (also given to items not stored)
   uint64_t lastClosedQ = 0;            // the last item of the last closed turn (its e item)
-  uint64_t lastRunQ = 0;               // the same for the turns that ran: what an import stored after it no request carried yet
+  uint64_t lastRunQ = 0;               // the same for the turns with an answered request: what came after it none carried yet
   // Overflow ladder rung 1's line, kept from turn to turn (lane E2-FIX9): the closed bulk at or below it renders as
   // stubs until a compaction stores (or a restart), so the turns after it share one cached prefix; it moves only
   // when a request is over its cap again, and then down to kLadderLowPercent of the cap.
@@ -3533,7 +3533,8 @@ class TurnRun {
       e.end = t_.end;
     }
     Status st = put(e);
-    if (st.ok()) c_.lastClosedQ = c_.lastRunQ = e.q;
+    if (st.ok()) c_.lastClosedQ = e.q;
+    if (st.ok() && t_.rounds) c_.lastRunQ = e.q;
     t_.endStored = st.ok();
     if (st.ok()) keepForInspector(e);
     return st;
@@ -3642,6 +3643,18 @@ bool depsReady(const EngineDeps& d) {
 
 namespace {
 
+// The end of the last turn a request of which was answered (lane E2-SML4: what a failed or cut turn brought in, a report too, no
+// answered request carried yet). The rows an import brings in close as turns with none.
+uint64_t lastRun(const tx::TxArena& arena) {
+  tx::Item it;
+  for (size_t i = arena.count(); i-- > 0;) {
+    tx::ArenaEntry e;
+    if (!arena.header(i, e).ok() || e.kind != tx::ItemKind::TurnEnd) continue;
+    if (arena.get(i, it).ok() && it.end.rounds) return e.q;
+  }
+  return 0;
+}
+
 // A turn end stored between turns (the resume seam closes a turn at boot, lane RB-X1): the last
 // closed turn is the newest e item the engine has not seen, wherever it came from.
 void syncClosed(PlainEngine::ChatState& c, const tx::TxArena& arena) {
@@ -3650,7 +3663,7 @@ void syncClosed(PlainEngine::ChatState& c, const tx::TxArena& arena) {
     if (!arena.header(i, e).ok() || e.q < c.nextQ) return;
     if (e.kind == tx::ItemKind::TurnEnd) {
       c.lastClosedQ = std::max(c.lastClosedQ, e.q);
-      c.lastRunQ = std::max(c.lastRunQ, e.q);
+      c.lastRunQ = std::max(c.lastRunQ, lastRun(arena));
       return;
     }
   }
@@ -3836,17 +3849,6 @@ bool PlainEngine::photoCopyStep(const providers::PhotoIo& io) {
 }
 
 namespace {
-
-// The end of the last turn that ran. The rows an import brings in close as turns too, by their own cause.
-uint64_t lastRun(const tx::TxArena& arena) {
-  tx::Item it;
-  for (size_t i = arena.count(); i-- > 0;) {
-    tx::ArenaEntry e;
-    if (!arena.header(i, e).ok() || e.kind != tx::ItemKind::TurnEnd) continue;
-    if (arena.get(i, it).ok() && it.end.cause != "import") return e.q;
-  }
-  return 0;
-}
 
 // What the filled arena says about the chat: the next q, the last turn, the last closed turn
 // and the digests in force.

@@ -1580,7 +1580,9 @@ no reply for words.
   `jobs.h`: the opening line, the text with any close of the fence neutralised, the closing line).
   Such a note is outside content by the item rule, and the owner's next turn, the first whose
   request carries it, opens tainted, as the turn a sub-agent's report arrives in does. A routine
-  that read nothing outside appends plain text and taints nothing.
+  that read nothing outside appends plain text and taints nothing. A turn that ended before any of its requests was
+  answered (a refusal, a limit, a restart) carried nothing to the model: what it brought in, a report too, taints
+  the next turn that is answered (`lastRun`, lane E2-SML4).
 - **A text sent to another person takes the mark along** (lane E2-SML3). A turn that reads outside
   content may not send to another chat at all (the table below); the person's next message ("send it to
   Ana") may, and the text can carry what was read. So the row in the other chat is tagged `ev:out` when

@@ -208,6 +208,7 @@ class BootResume {
       if (e.kind == tx::ItemKind::Call || e.kind == tx::ItemKind::Assistant || e.kind == tx::ItemKind::Delivery) answered = true;
       if (e.kind == tx::ItemKind::TurnOpen && d_.arena->get(i, item_).ok()) photos = item_.photos;
     }
+    f.rounds = answered;   // at least one (lane E2-SML4: lastRun reads it)
     if (photos.empty()) return;
     if (answered)
       for (const std::string& ref : photos) f.events.push_back("sent:" + ref);

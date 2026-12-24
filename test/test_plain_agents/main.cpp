@@ -1984,6 +1984,28 @@ static void test_a_refused_start_is_told_once() {
   TEST_ASSERT_EQUAL(0, (int)dev.delivered.size());
   TEST_ASSERT_EQUAL(1, (int)note(dev));
 }
+// Lane E2-SML4 (list item 63): a restart cut the report turn before the model answered. The person's next message is the first
+// answered request that carries the findings, so his order in it waits for his word; the one after it runs. A report turn the
+// model had answered before the cut is over: his next order runs. Red before: both ran.
+static void test_the_first_order_behind_a_cut_report_is_held_to_the_rules() {
+  for (const bool answered : {false, true}) {
+    Kept kept;
+    answersOf(kept, 0, 0);
+    reportTurnCut(kept, true, [answered](Device& dev) {
+      if (answered) dev.cutAtSend = true;
+      dev.model.push(sp::say("Both are in."));
+      if (!answered) dev.model.expectEach([](const sp::Recorded&, std::string&) -> bool { throw ReportCut{}; });
+    });
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    kept.adapter.pollScript = {agent::JobState::Running};
+    const size_t started = kept.adapter.dispatched.size();
+    refusedStart(after);
+    TEST_ASSERT_EQUAL(answered, (int)(kept.adapter.dispatched.size() - started));
+    refusedStart(after);
+    TEST_ASSERT_EQUAL(answered ? 2 : 1, (int)(kept.adapter.dispatched.size() - started));
+  }
+}
 // The name in the line of a run at its end is the head's own, written after a report was read: no more of it than a job's record
 // holds, for the line stands unfenced.
 static void test_a_line_holds_no_more_of_the_heads_name_than_a_record() {
@@ -2816,6 +2838,7 @@ int main(int, char**) {
   RUN_TEST(test_only_the_silent_report_is_sent_as_it_is);
   RUN_TEST(test_the_devices_own_job_lines_do_not_stop_the_next_order);
   RUN_TEST(test_a_refused_start_is_told_once);
+  RUN_TEST(test_the_first_order_behind_a_cut_report_is_held_to_the_rules);
   RUN_TEST(test_a_line_holds_no_more_of_the_heads_name_than_a_record);
   RUN_TEST(test_a_report_the_limit_stopped_is_told_when_the_limit_is_raised);
   RUN_TEST(test_a_job_under_the_engine_1_fall_back_is_synthesized_once);
