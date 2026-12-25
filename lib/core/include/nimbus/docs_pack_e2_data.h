@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 13 files, 112 sections, ~139 KB (from 164 KB of markdown).
+// 13 files, 112 sections, ~139 KB (from 165 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -1269,7 +1269,7 @@ page, to see what happened and the one next step. The same list is in
 `/api/state` under `degraded` (`count`, `gen`, and one `id`, `line` and `why` for each).
 
 | Line | What it means | What to do |
-| Using backup AI | The AI service you chose as your main one did not answer the last message, so a backup answered. The details card names both. It clears when your main service answers again, or after half an hour with no failed message once it is no longer held off. | The details card says why (out of credit, key refused, a monthly limit) and the one fix. Nothing if it was a passing outage: it switches back by itself. |
+| Using backup AI | The AI service you chose as your main one did not answer the last message, so a backup answered. The details card names both. It clears when your main service answers again, or after half an hour with no failed message once it is no longer held off. If the backup is held off too, this line goes and the next one names both. | The details card says why (out of credit, key refused, a monthly limit) and the one fix. Nothing if it was a passing outage: it switches back by itself. |
 | OpenAI is out of credit, OpenAI refuses the account, Mistral refuses a key or model | A provider is out of credit (HTTP 402), refuses the account or its key or model, hit its monthly limit or is paused. Providers already named in the first line are not repeated. | Do what the details card says; it is checked again by itself. A provider you paused stays paused until you resume it under Assistant > Usage. |
 | Memory recall limited, New memories waiting to save | Embeddings are unavailable, so the assistant may not recall things unless you use the same words as before, and new memories wait. Nothing is lost. | The details card names the cause and its fix: credit or a key (Assistant > Models), a wrong size or no model (Memory > Embedding model), or a passing timeout, which is tried again by itself. Queued memories are stored once embeddings answer. |
 | File storage is full, Device storage is full | The file store or the internal storage has no room, so new photos, files or memories are not saved. | Delete files you do not need in the Memory tab's Files section. |

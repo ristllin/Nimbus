@@ -26,7 +26,8 @@ no AI service can answer, you read why, and backups get your photos". The earlie
   - A backup that cannot take a conversation of this length is named. Before, it was passed over without a word.
   - The device asks at most three services after the first one. Once it has waited three minutes for services that gave nothing, it asks no
     further one and says so.
-  - The status card says when no other provider can answer either.
+  - The status card says when no other provider can answer either. It no longer says that a backup is answering while that backup is held
+    off itself.
 - **Photos.**
   - **What was wrong:** a model that takes images but has no entry of its own in the device got one line for each photo and no image, as
     your main model and as a backup. We saw it with GLM 5.4 at Mistral. The device goes by the provider's own list of models now.
@@ -48,6 +49,16 @@ no AI service can answer, you read why, and backups get your photos". The earlie
 - **Who gets it by itself.** The same rule as v6.4.0: with automatic updates on, a device on v6.0.0 up to v6.4.0 installs it by itself,
   whatever the model. Coming from v5.2.x or older, read the v6.4.0 and v6.0.0 entries first.
 
+### Measured
+
+- **Computer tests:** 8,221 passed on our computer, 2 were skipped, none failed. The release tools' own tests and the hosted service's tests
+  pass. The 1,055 tests of the web pages passed on the build before the last small fix, which changes no page.
+- **Free room for an update:** about 430,000 B on the Freenove boards and 463,000 B on the Nimbus Classic; our minimum is 300,000 B.
+- **Free internal memory at rest,** on one board: 32,160 to 32,380 B in three starts (v6.4.0: 32,076 to 32,508 B).
+- **Lowest free internal memory while three web pages load,** on the same board: 8,204, 8,340 and 8,708 B in three runs (v6.4.0: 8,580 to
+  9,792 B in ten runs, middle 9,200). So two of the three were a little under v6.4.0's lowest. Every page came up and nothing restarted. The board had
+  more settings by then and stood about 1,100 B lower before the first page. Whether that explains all of it was not measured.
+
 ### Known limits
 
 The limits listed for v6.4.0 still hold, except these, cured above: the answer lost while Telegram cannot be reached, the model without an
@@ -63,21 +74,47 @@ New ones, or ones we found on the way:
 - **While Telegram slows one chat down,** a helper's results for another chat still wait too. The assistant's answers there do not.
 - **With a model that takes four photos at a time,** the assistant cannot look at an older photo again while four newer ones are in the
   conversation. It is told why. Send the photo again.
+- **The message that no service answered can take minutes.** A service that stays silent is waited for up to two minutes. With a restart in
+  the middle we saw the message about four minutes after it, almost one of them from our test set-up.
+- **Refresh and Check on the Connectors page can take about three minutes.** The check needs more free memory than the device has while a page
+  loads or an answer ends, and then it waits two minutes before it tries again. The result comes without a reload. Once the check did not start
+  in the three minutes we watched, and a restart cured it. This release does not change that part, so v6.4.0 should do the same; we did not run it there.
+- **The notice that a limit is reached** still says "The other AI services keep working." when none of them can answer. The status card has it right.
+- **Opening the Connectors page keeps about 3,400 B of internal memory** until the next restart. More visits take no more. We do not know the cause yet.
 - **Hosted instances (Virtual Nimbus)** stay on v5.2.1 and get none of this release.
 
 ### Checked on a device
 
-The round on a board with this release put together is still to come.
+On a Freenove 2.8 inch board (24 Dec), with the certificate check on, prepared answers in place of the AI services and a stand-in for Telegram. This
+is the release without its last small fix, the one of the status card:
+
+- an update by cable over v6.4.0: settings, limits, your own price, a routine and a switched-off connector kept; five starts in assistant
+  mode and five in Notifier mode without a crash;
+- the main service at its limit: a text went to the first backup in your order, a message with a photo to the backup that sees photos, as an
+  image. The main service got the image too once it was free again;
+- a backup that refused the image and answered without it: the line that says so came, and the main service got the image later;
+- four services that failed in four ways: one message that named each. The same after a file was changed, and with a restart between the
+  change and the failure: the message named the file;
+- Telegram away for two minutes, once refusing and once silent, while parts of an answer waited: every part came once and in order, then the next
+  answer. The device and its page answered all the time;
+- the switch on the Connectors page, on and off three times, during a check and while an answer was written: it stayed where it was put. Refresh and
+  Check during an answer showed their result without a reload, but late (see the known limits);
+- three pages of the web app one after another, three times: every page came up, no restart.
+
+With that last fix (25 Dec), on the same board:
+
+- the update by cable from the build above: the routine and the conversation kept; three starts without a crash;
+- the backup that had just answered held off, and every other service too: after 26 seconds the status card named all four and said that no
+  other provider can answer. Until then the old line stood beside it;
+- the same with one service still free, once OpenAI and once a custom endpoint: the card said that other providers answer, and the next
+  message was answered by the free one;
+- the message when all are held off named each of them, the custom endpoint as "Custom endpoint".
 
 ### Not yet checked on a device
 
-Everything in this release is checked by computer tests only so far:
-
-- a photo that a backup answers while the main service is at its limit;
-- the message when every service fails, also after a restart in the middle;
-- an answer that waits while Telegram cannot be reached;
-- the switch and the checks on the Connectors page while the assistant writes;
-- the update from v6.4.0, and the way back to it.
+- the update over Wi-Fi from v6.4.0 with the published files, and the way back to v6.4.0;
+- anything with the real AI services, a real Mistral connector or a real Telegram chat;
+- hold to talk with the microphone's own recording.
 
 No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
 
