@@ -100,14 +100,14 @@ struct Tools {
     return true;
   }
 
-  // The brief's files (project/name, at most kAgentMaxFiles); false when one is not valid.
+  // The brief's files; false when it is no list of names.
   static bool filesOf(ArduinoJson::JsonVariantConst v, orch::Spawn& s) {
     if (v.isNull()) return true;
     ArduinoJson::JsonArrayConst files = v.as<ArduinoJson::JsonArrayConst>();
-    if (files.isNull() || files.size() > kAgentMaxFiles) return false;
+    if (files.isNull()) return false;
     for (ArduinoJson::JsonVariantConst f : files) {
       const char* p = f.is<const char*>() ? f.as<const char*>() : nullptr;
-      if (!p || !std::strchr(p, '/')) return false;
+      if (!p || !*p) return false;
       s.attach.push_back(p);
     }
     return true;
@@ -129,6 +129,10 @@ struct Tools {
     if (chatId.empty()) return orch::ToolResult::fail(tr::kAgentNotStarted);
     orch::Spawn s;
     if (!spawnOf(a, s)) return orch::ToolResult::fail(tr::kAgentArgs);
+    if (s.attach.size() > kAgentMaxFiles)
+      return orch::ToolResult::fail(tr::kAgentNotStarted + std::to_string(s.attach.size()) + tr::kHelperFiles + std::to_string(kAgentMaxFiles));
+    const plain::HelperStart plan = d.jobs->planStart(s, chatId);   // lane E2-SUB1: nothing is queued that cannot go whole
+    if (!plan.cannot.empty()) return orch::ToolResult::fail(tr::kAgentNotStarted + plan.cannot);
     const std::set<std::string> before = openTags(journal());
     const uint32_t lines = d.jobs->linesSent();
     (void)d.jobs->takeSpawnNotes(chatId);   // older ones: told when they came, a line to the person or that start's answer
@@ -140,13 +144,21 @@ struct Tools {
     }
     // Lane E2-SML4 (review S1): a new one goes to the back and only the front one is sent, so it waits exactly while any does. The
     // journal's new record and the notes are then an older one's.
-    if (d.jobs->pendingCount()) return orch::ToolResult::ok(std::string(tr::kAgentQueued) + without);
+    if (d.jobs->pendingCount()) return orch::ToolResult::ok(std::string(tr::kAgentQueued) + without + given(plan, tr::kAgentGets, s.skill));
     orch::JobRecord r;
     const orch::Journal* j = journal();
     for (int i = 0; j && i < j->count(); ++i)
       if (j->get(i, r) && !before.count(r.tag) && chatId == r.chatId)
-        return orch::ToolResult::ok(std::string(tr::kAgentStarted) + r.tag + tr::kAgentJob + r.jobId + without);
+        return orch::ToolResult::ok(std::string(tr::kAgentStarted) + r.tag + tr::kAgentJob + r.jobId + without + given(plan, tr::kAgentGot, s.skill));
     return notStarted(d.jobs->takeSpawnNotes(chatId), lines);
+  }
+
+  // Lane E2-SUB1: what the helper of a start got (`lead`: got, or gets once a place is free), and a saved skill that was
+  // named and is not there (a provider's own tool or a connector in that slot is none).
+  std::string given(const HelperStart& plan, const char* lead, const std::string& skill) const {
+    if (!d.jobs->checksStarts()) return std::string();
+    const bool lost = !skill.empty() && plan.skill.empty() && d.jobs->isPlainSkill(skill);
+    return lead + gotText(plan) + (lost ? tr::kHelperNoSkill + skill : std::string());
   }
 
   // E2-FIX610: the job engine's reason is a key, a credit or a limit of the owner's in most of its refusals. E2-SML2: it

@@ -3263,3 +3263,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-HST1 (27 Dec 2026, the readers of the hosted pictures, point 3, ordered by the coordinator)
 - prd: section 8.1 (what a call did)
 - why: a Virtual Nimbus answers POST /mcp after at most 30 seconds, and a picture may take 90. The client read "engine busy" while its call ran on and was paid for, and asked again. A call that has started now answers with its own id and "still running: this call takes longer than the wait for its answer. Look for its result before you ask again; a picture is stored under images/". One that had not begun is withdrawn, and "engine busy" stays the answer there. The assistant's own turns never read this line; a client outside does. It stands in nimbusd/src/http_control.h (awaitMcp). Test: nimbusd/tests/test_control.cpp caseMcpWait.
+
+### PC-0793: the answer to a start says what the helper got, and which file could not go
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 15304 -> 15676
+- sha8: 8b5cdba4 -> 09716d1e
+- lane: E2-SUB1 (27 Dec 2026, the owner's order that helpers get files, step 1)
+- prd: section 6 (sub-agents); section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: agent_start answered "started" while the helper read "[ATTACHED ...: not found or unreadable]" and was paid. Every file is looked up before anything is queued: what cannot go starts nothing, and the answer names the file and the reason ("no such file", "cannot go to a helper" with its kind and size, "this start has room for N bytes of text together"). A start says what went: "; it got the task, house/plan.md (text, 3200 bytes), skill surveyor, the chat's last messages". The marks of a brief ("[SKILL: ", "[ATTACHED: ") are engine 1's words, now read from texts.h for engine 2. Test: test_plain_helper_files.

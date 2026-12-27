@@ -198,6 +198,21 @@ this order:
 - **Reply size**: the last line states the reply cap, so a sub-agent knows a long
   report is kept whole rather than cut (see Results below).
 
+### On the new engine: whole or not at all
+
+The brief above is the earlier engine's. The new engine keeps its order and its marks, and cuts nothing
+(`plain/helper_files.h`, `JobEngine::planStart`):
+
+- Before anything is queued or paid, `agent_start` looks up every file it names, as the person who asked may read it. One
+  that cannot go starts nothing, and the answer names the file and the reason: `no such file`, `the file is empty`,
+  `(<kind>, <size>) cannot go to a helper`, or that the start has room for fewer bytes of text than the files hold.
+- A file is a text by its content (UTF-8, no zero byte), whatever its name ends in.
+- The task goes whole up to 32,768 bytes and a saved skill up to its own 8 KB. A longer task starts nothing.
+- The answer to a start says what the helper got: `started id=job0004 job=...; it got the task, house/plan.md (text, 3200
+  bytes), skill surveyor, the chat's last messages`. A start that waits for a free place says `queued; it gets ...`.
+- The files are looked up again when a waiting start gets its place. One that left meanwhile ends that start before anything
+  is paid, and the person is told.
+
 Each backend adds its own system prompt around the brief - e.g. OpenAI:
 *"You are an autonomous research agent. Complete the task fully and reply with
 the final result only."*; Anthropic managed agents get a sandbox system prompt

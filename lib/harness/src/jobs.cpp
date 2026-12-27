@@ -10,6 +10,7 @@
 
 #include "nimbus/harness/log.h"
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include "nimbus/harness/builtin_skills.h"   // isBuiltinSkill (E2-SUB1)
 #include "nimbus/harness/plain/texts.h"   // kAgentNoRun - engine 2's no-run lines (E2-Z7)
 #endif
 #include "nimbus/harness/rate_limit.h" // rateLimitReply - a refused spawn names its window
@@ -1297,15 +1298,23 @@ void JobEngine::noteSpawnStripped(const std::string& chatId, const orch::Spawn& 
   n->text += kLine;
 }
 
+size_t JobEngine::taskRoom() const {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (checksStarts()) return plain::kHelperTaskMax;   // lane E2-SUB1: agent_start refused a longer one, with its size
+#endif
+  return (size_t)orch::kSpawnTaskMax - 1;
+}
+
 bool JobEngine::enqueueSpawn(const orch::Spawn& s, const std::string& chatId, bool quiet) {
   if (s.task.length() == 0) {   // never silent (lane L): the head hears why
     noteSpawnRefused(chatId, s.name.c_str(), s.task, "it was sent without a task", Refusal::Anyone);
     return false;
   }
   if (origin_.unattended && !runAdmits(chatId, s)) return false;
-  if ((int)s.task.length() > orch::kSpawnTaskMax - 1)   // was a SILENT strncpy clip
+  const size_t taskMax = taskRoom();
+  if (s.task.length() > taskMax)   // was a SILENT strncpy clip
     hlog::logf("orchestrator: spawn task truncated %d -> %d chars",
-               (int)s.task.length(), orch::kSpawnTaskMax - 1);
+               (int)s.task.length(), (int)taskMax);
   // The QUEUE depth (how many a turn may enqueue) is decoupled from concurrency:
   // the pump drains one/cycle into the ≤kMaxActiveInflight window, so a deep wave
   // is accepted and runs SEQUENTIALLY (NOT concurrently). Refuse only when the
@@ -1333,7 +1342,7 @@ bool JobEngine::enqueueSpawn(const orch::Spawn& s, const std::string& chatId, bo
   strncpy(pp->name,     s.name.c_str(),     sizeof(pp->name)     - 1);
   strncpy(pp->note,     s.note.c_str(),     sizeof(pp->note)     - 1);
   strncpy(pp->project,  s.project.c_str(),  sizeof(pp->project)  - 1);
-  pp->task   = s.task.substr(0, (size_t)orch::kSpawnTaskMax - 1);   // PSRAM string
+  pp->task   = s.task.substr(0, taskMax);   // PSRAM string
   pp->attach = s.attach;
   strncpy(pp->chatId,   chatId.c_str(),     sizeof(pp->chatId)   - 1);
   pp->quiet = quiet;
@@ -1662,6 +1671,62 @@ bool JobEngine::spawnMoved(const PendingSpawn& p, FabricErr& err, SpawnAttempt& 
   return false;
 }
 
+// Temporal grounding for the sub-agent (see JobDeps.nowString): providers give
+// spawned agents no clock, so anchor "now" explicitly at the top of the brief.
+std::string JobEngine::nowLine() const {
+  const std::string now = d_.nowString ? d_.nowString() : std::string();
+  if (now.empty()) return now;
+  return "[Current date-time: " + now + " - trust this over any internal sense of the date.]\n";
+}
+
+// v4.0.0 attachments: splice each referenced doc's CONTENT into the brief
+// (the model references by name - cheap output tokens; the firmware supplies
+// the bytes). Total budget 24 KB, UTF-8-safe clip, honest not-found notes.
+std::string JobEngine::attachedDocs(const PendingSpawn& p) const {
+  std::string docs;
+  size_t budget = 24 * 1024;
+  for (const auto& ref : p.attach) {
+    const size_t slash = ref.find('/');
+    if (slash == std::string::npos || slash == 0 || slash + 1 >= ref.size()) continue;
+    std::string doc = d_.readDoc
+                          ? d_.readDoc(p.chatId, ref.substr(0, slash), ref.substr(slash + 1))
+                          : std::string();
+    if (doc.empty()) {
+      docs += "\n\n[ATTACHED " + ref + ": not found or unreadable]";
+      continue;
+    }
+    if (doc.size() > budget) {
+      int keep = nimbus::utf8CapLen(doc.c_str(), (int)doc.size(), (int)budget);
+      doc = doc.substr(0, (size_t)keep) + "\n[attachment truncated at budget]";
+    }
+    budget -= doc.size() < budget ? doc.size() : budget;
+    docs += "\n\n[ATTACHED: " + ref + "]\n" + doc;
+    if (!budget) break;
+  }
+  return docs;
+}
+
+std::string JobEngine::briefText(const PendingSpawn& p) const {
+  // Dynamic-skill injection (roadmap P2): when the spawn names a skill and the
+  // resolver returns a capsule, PREPEND it to the instruction -
+  // "[SKILL: id]\n<capsule>\n\n---\n<task>" (capsule capped at 4 KB with a
+  // visible truncation note). Empty resolve keeps today's provider-hint
+  // passthrough EXACTLY; the skill string rides Directive.skill either way.
+  std::string instruction = p.task;
+  if (p.skill[0] && d_.resolveSkill)
+    instruction = composeSkillInjection(p.skill, d_.resolveSkill(p.skill), p.task);
+  instruction = nowLine() + instruction;
+  // Conversation context (Release B4): what the owner and head were just
+  // discussing, so a spawn like "book the place we talked about" is actionable.
+  // Appended AFTER the task so the task stays the lead instruction.
+  if (d_.chatContext && !p.unattended) {   // no chat context for a turn nobody wrote (RB-Q2a)
+    std::string cctx = d_.chatContext(p.chatId);
+    if (!cctx.empty()) instruction += "\n\n" + cctx;
+  }
+  instruction += kSubReplyCapNote;   // L19-36: the sub knows the reply cap
+  return instruction + attachedDocs(p);
+}
+
 namespace {
 extern const char kMayHaveRun[];   // after dispatchSpawn: its end is a text of its own (notAgain)
 }
@@ -1699,54 +1764,14 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
   ManagedAgentAdapter* a = nullptr;
   if (!routeSpawn(p, provider, model, a)) return;
 
-  // Dynamic-skill injection (roadmap P2): when the spawn names a skill and the
-  // resolver returns a capsule, PREPEND it to the instruction -
-  // "[SKILL: id]\n<capsule>\n\n---\n<task>" (capsule capped at 4 KB with a
-  // visible truncation note). Empty resolve keeps today's provider-hint
-  // passthrough EXACTLY; the skill string rides Directive.skill either way.
-  std::string instruction = p.task;
-  if (p.skill[0] && d_.resolveSkill)
-    instruction = composeSkillInjection(p.skill, d_.resolveSkill(p.skill), p.task);
-  // Temporal grounding for the sub-agent (see JobDeps.nowString): providers give
-  // spawned agents no clock, so anchor "now" explicitly at the top of the brief.
-  if (d_.nowString) {
-    std::string now = d_.nowString();
-    if (!now.empty())
-      instruction = "[Current date-time: " + now +
-                    " - trust this over any internal sense of the date.]\n" + instruction;
-  }
-  // Conversation context (Release B4): what the owner and head were just
-  // discussing, so a spawn like "book the place we talked about" is actionable.
-  // Appended AFTER the task so the task stays the lead instruction.
-  if (d_.chatContext && !p.unattended) {   // no chat context for a turn nobody wrote (RB-Q2a)
-    std::string cctx = d_.chatContext(p.chatId);
-    if (!cctx.empty()) instruction += "\n\n" + cctx;
-  }
-  instruction += kSubReplyCapNote;   // L19-36: the sub knows the reply cap
-  // v4.0.0 attachments: splice each referenced doc's CONTENT into the brief
-  // (the model references by name - cheap output tokens; the firmware supplies
-  // the bytes). Total budget 24 KB, UTF-8-safe clip, honest not-found notes.
-  if (!p.attach.empty()) {
-    size_t budget = 24 * 1024;
-    for (const auto& ref : p.attach) {
-      const size_t slash = ref.find('/');
-      if (slash == std::string::npos || slash == 0 || slash + 1 >= ref.size()) continue;
-      std::string doc = d_.readDoc
-                            ? d_.readDoc(p.chatId, ref.substr(0, slash), ref.substr(slash + 1))
-                            : std::string();
-      if (doc.empty()) {
-        instruction += "\n\n[ATTACHED " + ref + ": not found or unreadable]";
-        continue;
-      }
-      if (doc.size() > budget) {
-        int keep = nimbus::utf8CapLen(doc.c_str(), (int)doc.size(), (int)budget);
-        doc = doc.substr(0, (size_t)keep) + "\n[attachment truncated at budget]";
-      }
-      budget -= doc.size() < budget ? doc.size() : budget;
-      instruction += "\n\n[ATTACHED: " + ref + "]\n" + doc;
-      if (!budget) break;
-    }
-  }
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  plain::HelperStart got;   // lane E2-SUB1: the files stay in memory until the request is out
+  std::string instruction;
+  if (!checksStarts()) instruction = briefText(p);
+  else if (!helperBrief(p, got, instruction)) return;
+#else
+  const std::string instruction = briefText(p);
+#endif
 
   RateLimit window = RateLimit::Unknown;   // a refusing 429's window, adapter-filled
   Directive d;
@@ -1854,6 +1879,46 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
   emitJobState(tag, rec.backend, orch::JobState::Queued);
 }
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// Lane E2-SUB1: the saved skill and the chat's block of a start, as they are now.
+void JobEngine::giveSkillAndChat(const std::string& skill, const std::string& chatId, bool unattended,
+                                 plain::HelperStart& s) const {
+  s.skillId = skill;
+  if (!skill.empty() && d_.resolveSkill) s.skill = d_.resolveSkill(skill);
+  if (d_.chatContext && !unattended) s.chat = d_.chatContext(chatId);   // none for a turn nobody wrote (RB-Q2a)
+}
+
+bool JobEngine::isPlainSkill(const std::string& skill) const {
+  if (orch::isFileSkill(skill) || orch::isProviderBuiltinTool(skill) || isBuiltinSkill(skill)) return false;
+  return !d_.connectorProvider || d_.connectorProvider(skill).empty();
+}
+
+plain::HelperStart JobEngine::planStart(const orch::Spawn& s, const std::string& chatId) const {
+  plain::HelperStart plan;
+  if (!checksStarts()) return plan;
+  giveSkillAndChat(s.skill, chatId, origin_.unattended, plan);
+  const std::vector<std::string> none;   // ruling 76: a turn nobody is writing gives no files, and its start says so
+  plain::checkStart(d_.helperFiles, {chatId, s.task, origin_.unattended ? none : s.attach}, /*load=*/false, plan);
+  return plan;
+}
+
+// Its files are looked up again: the start may have waited for a free place. One that left, grew or can no longer be read
+// ends it here, before anything is sent or paid.
+bool JobEngine::helperBrief(const PendingSpawn& p, plain::HelperStart& got, std::string& instruction) {
+  giveSkillAndChat(p.skill, p.chatId, p.unattended, got);
+  plain::checkStart(d_.helperFiles, {p.chatId, p.task, p.attach}, /*load=*/true, got);
+  if (!got.cannot.empty()) {
+    hlog::logf("orchestrator: spawn '%s' not started (%s)", p.name, got.cannot.c_str());
+    deliver(p.chatId, plain::texts::tool_results::kHelperNotStartedLine + got.cannot + ".");
+    noteSpawnRefused(p.chatId, p.name, p.task, got.cannot, Refusal::Anyone);
+    return false;
+  }
+  instruction = plain::briefOf(got, p.task, nowLine()) + kSubReplyCapNote;
+  plain::appendTexts(got, instruction);
+  return true;
+}
+#endif
+
 namespace {
 const char kMayHaveRun[] = ", so it may have run, and its "
                            "result will not arrive. Do not spawn it again unless the owner asks";
@@ -1934,7 +1999,7 @@ bool JobEngine::dispatchQueued() {
   if (!d_.fabric || !d_.journal || pending_.empty() || nextDispatch_.left(nowMs()) ||
       d_.journal->count() >= t_.maxActiveInflight || freeHeap() < t_.dispatchMinHeap)
     return false;
-  PendingSpawn p = pending_.front();
+  PendingSpawn p = std::move(pending_.front());   // its task is not copied (32 KB on engine 2)
   pending_.erase(pending_.begin());
   // A deep wave grew the queue's internal-SRAM backing past the baseline;
   // release it once the inbox drains so the larger allocation is transient, not

@@ -1,6 +1,11 @@
 #pragma once
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -193,6 +198,36 @@ inline std::string hostedReadDoc(PosixFiles& files, const nimbus::orch::Principa
     return std::string();
   std::string body;
   return files.fetch(project, name, body) ? body : std::string();
+}
+
+// Lane E2-SUB1: a file named for a helper, as `who` may read it (read_file's boundary): its size and its path on the disk.
+inline bool hostedFindFile(PosixFiles& files, const nimbus::orch::Principal& who, agent::plain::HelperFile& f) {
+  const size_t slash = f.name.find('/');
+  if (slash == std::string::npos) return false;
+  const std::string project = f.name.substr(0, slash), name = f.name.substr(slash + 1);
+  std::lock_guard<std::recursive_mutex> g(files.mutex());
+  nimbus::orch::FileStore& s = files.toolsIndex();
+  const nimbus::orch::FileEntry* e = s.find(project, name);
+  if (!e || !s.readableBy(*e, who.ns, who.owner, who.owner || who.perms().readShared)) return false;
+  f.path = files.toolsPath(project, name);
+  struct stat st {};
+  if (::stat(f.path.c_str(), &st) != 0) return false;
+  f.size = size_t(st.st_size);
+  return true;
+}
+// `want` bytes of it from `at`, all or none.
+inline bool hostedReadFile(const agent::plain::HelperFile& f, size_t at, uint8_t* to, size_t want) {
+  const int fd = ::open(f.path.c_str(), O_RDONLY);
+  if (fd < 0) return false;
+  size_t got = 0;
+  while (got < want) {
+    const ssize_t r = ::pread(fd, to + got, want - got, off_t(at + got));
+    if (r < 0 && errno == EINTR) continue;
+    if (r <= 0) break;
+    got += size_t(r);
+  }
+  ::close(fd);
+  return got == want;
 }
 
 // The JobEngine's persistResult on engine 2 (the device's jobFileDeps): a report of the agents project saved

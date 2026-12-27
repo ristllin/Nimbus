@@ -7,6 +7,9 @@
 #include "nimbus/attention.h"        // nimbus::attn::Event (portable, lib/core)
 #include "nimbus/harness/fabric.h"   // HeavyFabric / ManagedAgentAdapter
 #include "nimbus/harness/hooks.h"    // Hooks - onSpawn/onResult observers
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include "nimbus/harness/plain/helper_files.h"   // what a start gives its helper (E2-SUB1)
+#endif
 #include "nimbus/harness/platform.h" // Platform (nowMs / freeHeap)
 #include "nimbus/orch/journal.h"     // Journal / JobRecord
 #include "nimbus/orch/connector_grant.h" // ConnectorGrant - whose connectors a sub-agent carries
@@ -270,6 +273,9 @@ class JobEngine {
     // Lane E2-SML2 (review W2): has this chat lost its access (removed or revoked) since its sub-agent started? What it is
     // owed is dropped: no report turn is paid for it, no line sent to it, nothing it queued started. Null: never.
     std::function<bool(const std::string& chatId)> accessEnded;
+    // Lane E2-SUB1: the files a start names, read as the person of its chat. Set: a start goes whole or not at all
+    // (plain/helper_files.h) and readDoc serves the reports alone. Null (engine 1): the attachments of v4.0.0.
+    plain::HelperFileIo helperFiles;
 #endif
 
     // Synthesis stays device-side (it runs a full consolidation turn); the
@@ -338,6 +344,14 @@ class JobEngine {
   // (the claim check) and spawnedOut count accepted spawns, never intents.
   bool enqueueSpawn(const nimbus::orch::Spawn& s, const std::string& chatId, bool quiet = false);
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  // Lane E2-SUB1: what a start of `s` would give its helper now, and why it cannot start (HelperStart::cannot). Nothing is
+  // queued, sent or paid. checksStarts: false on a host that did not wire helperFiles.
+  bool checksStarts() const { return d_.helperFiles.find != nullptr; }
+  plain::HelperStart planStart(const nimbus::orch::Spawn& s, const std::string& chatId) const;
+  bool isPlainSkill(const std::string& skill) const;   // neither a connector, a provider's own tool nor a built-in skill
+#endif
+
   // Who starts the spawns enqueued from now on (RB-Q2a, ruling 76): the turn engine sets it
   // at every turn start. A spawn from a turn nobody is writing runs without the owner's
   // connectors (unless `connectors`: the owner's routine switch), with no attach, no chat
@@ -367,6 +381,9 @@ class JobEngine {
     d_.reportTurns = false;
     d_.readDoc = nullptr;
     d_.persistResult = nullptr;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    d_.helperFiles = plain::HelperFileIo{};
+#endif
   }
   // A new run (ruling 80 item 1): a person's message starts one for its chat (a routine the
   // owner lets start sub-agents, with no chat, its own). Its id; runs are counted apart, and
@@ -630,6 +647,15 @@ class JobEngine {
   struct ReapEntry { uint32_t key; uint32_t dueAt; };
 
   void dispatchSpawn(const PendingSpawn& p);
+  std::string briefText(const PendingSpawn& p) const;   // the skill, the task, the chat and the attached documents
+  std::string attachedDocs(const PendingSpawn& p) const;
+  size_t taskRoom() const;                              // the bytes of a task that are queued
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  // Lane E2-SUB1: the same for a host with helperFiles. False: a file of it can no longer go; told, nothing sent.
+  bool helperBrief(const PendingSpawn& p, plain::HelperStart& got, std::string& instruction);
+  void giveSkillAndChat(const std::string& skill, const std::string& chatId, bool unattended, plain::HelperStart& s) const;
+#endif
+  std::string nowLine() const;
   // Lane E2-P-SUB2 (reportTurns): park again, once per boot, the results the finished ring marks
   // unreported from before this boot.
   void restoreUnreported();

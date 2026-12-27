@@ -3837,7 +3837,7 @@ class NimbusdRig {
   }
 
   // The JobEngine's config reads + execution closures (device buildJobDeps). Left
-  // unwired on purpose: skill capsules, doc attachments, result persistence and
+  // unwired on purpose (engine 1): skill capsules, doc attachments, result persistence and
   // provider-file capture (no hosted equivalents yet - the engine then passes the
   // task through and notes attachments instead of splicing them).
   void wireJobDeps(agent::JobEngine::Deps& jd) {
@@ -3883,6 +3883,10 @@ class NimbusdRig {
       jd.readDoc = [this](const std::string& chat, const std::string& project, const std::string& name) {
         return hostedReadDoc(*files_, access_->principalFor(chat), project, name);
       };
+      jd.helperFiles.find = [this](const std::string& chat, agent::plain::HelperFile& f) {   // E2-SUB1
+        return hostedFindFile(*files_, access_->principalFor(chat), f);
+      };
+      jd.helperFiles.read = hostedReadFile;
       // A member's report is filed under that member (E2-P-SUB2), so their report turn and files read it.
       jd.persistResult = [this](const std::string& project, const std::string& name, const std::string& tag,
                                 const std::string& text, const std::string& chat) {

@@ -485,18 +485,30 @@ void holdCarried(const std::vector<std::string>& held) {
 // hold it about 260 ms). Null with `why` when it is missing, too large or cannot be read whole.
 constexpr size_t kPhotoSliceBytes = 32 * 1024;
 const char kLowMemory[] = "device low on memory";   // readPhotoSliced's `why` when PSRAM had no room (E2-Z45)
+// The size of the card file at `path`; false when there is none.
+bool cardFileSize(const std::string& path, size_t& size) {
+  memory::Lock lk;
+  File f = memory::dataFs().open(path.c_str(), FILE_READ);
+  if (!f) return false;
+  size = f.size();
+  f.close();
+  return true;
+}
+// `want` bytes of the card file at `path` from `at`, in one lock hold; false when they are not all there or the file no
+// longer has `size` bytes (changed or cut under us: never shown as less than it is).
+bool readCardSlice(const std::string& path, size_t size, size_t at, uint8_t* to, size_t want) {
+  memory::Lock lk;
+  File f = memory::dataFs().open(path.c_str(), FILE_READ);
+  const bool whole = f && f.size() == size && f.seek(at) && f.read(to, want) == want;
+  if (f) f.close();
+  return whole;
+}
 uint8_t* readPhotoSliced(const std::string& path, size_t& len, uint32_t& longestMs, const char*& why) {
   len = 0;
   longestMs = 0;
   why = "could not be fetched";
   size_t size = 0;
-  {
-    memory::Lock lk;
-    File f = memory::dataFs().open(path.c_str(), FILE_READ);
-    if (!f) return nullptr;
-    size = f.size();
-    f.close();
-  }
+  if (!cardFileSize(path, size)) return nullptr;
   if (!size || size > nimbus::orch::kImagePartBytes) {
     if (size) why = "too large";
     return nullptr;
@@ -508,21 +520,15 @@ uint8_t* readPhotoSliced(const std::string& path, size_t& len, uint32_t& longest
   }
   for (size_t at = 0; at < size;) {
     const size_t want = size - at < kPhotoSliceBytes ? size - at : kPhotoSliceBytes;
-    size_t got = 0;
     const uint32_t t0 = millis();
-    {
-      memory::Lock lk;
-      File f = memory::dataFs().open(path.c_str(), FILE_READ);
-      if (f && f.size() == size && f.seek(at)) got = f.read(buf + at, want);
-      if (f) f.close();
-    }
+    const bool got = readCardSlice(path, size, at, buf + at, want);
     const uint32_t ms = millis() - t0;
     if (ms > longestMs) longestMs = ms;
-    if (got != want) {   // changed or cut under us: never shown as less than it is
+    if (!got) {
       free(buf);
       return nullptr;
     }
-    at += got;
+    at += want;
   }
   len = size;
   why = "";
@@ -3287,6 +3293,17 @@ void jobModelDeps(JobEngine::Deps& d) {
 void jobFileDeps(JobEngine::Deps& d) {
   d.readDoc = [](const std::string& chatId, const std::string& project, const std::string& name) {
     return files::readDocText(project, name, nimbus::orch::principalForRole(chatId, roleOfChat(String(chatId.c_str()))));
+  };
+  // Lane E2-SUB1: a file named for a helper, as the person of its chat may read it (read_file's boundary); its bytes slice
+  // by slice.
+  d.helperFiles.find = [](const std::string& chatId, plain::HelperFile& f) {
+    const size_t slash = f.name.find('/');
+    if (slash == std::string::npos) return false;
+    f.path = files::readablePath(f.name.substr(0, slash), f.name.substr(slash + 1), chatPrincipal(chatId));
+    return !f.path.empty() && cardFileSize(f.path, f.size);
+  };
+  d.helperFiles.read = [](const plain::HelperFile& f, size_t at, uint8_t* to, size_t want) {
+    return readCardSlice(f.path, f.size, at, to, want);
   };
   d.persistResult = [](const std::string& project, const std::string& name, const std::string& tag,
                        const std::string& text, const std::string& chatId) -> std::string {

@@ -665,6 +665,33 @@ inline constexpr char kAgentQueued[] = "queued";
 inline constexpr char kAgentNoFiles[] = " without its files: a turn nobody is writing cannot give it any";
 inline constexpr char kAgentNotStarted[] = "not started: ";
 inline constexpr char kAgentArgs[] = "invalid arguments";
+// Lane E2-SUB1 (plain/helper_files.h): what a start gave its helper, and why one did not start. Facts only.
+inline constexpr char kAgentGot[] = "; it got ";
+inline constexpr char kAgentGets[] = "; it gets ";
+inline constexpr char kHelperGotTask[] = "the task";
+inline constexpr char kHelperGotSkill[] = ", skill ";
+inline constexpr char kHelperGotChat[] = ", the chat's last messages";
+inline constexpr char kHelperNoSkill[] = "; no saved skill ";
+inline constexpr char kHelperBytes[] = " bytes";
+inline constexpr char kHelperText[] = "text";
+inline constexpr char kHelperOther[] = "not UTF-8 text";
+inline constexpr char kHelperNoFile[] = ": no such file";
+inline constexpr char kHelperEmpty[] = ": the file is empty";
+inline constexpr char kHelperUnread[] = ": the file could not be read";
+inline constexpr char kHelperNoMemory[] = ": device memory is short now";
+inline constexpr char kHelperKind[] = " cannot go to a helper";
+inline constexpr char kHelperRoom[] = ": this start has room for ";
+inline constexpr char kHelperTogether[] = " of text together";
+inline constexpr char kHelperTask[] = "the task is ";
+inline constexpr char kHelperTaskRoom[] = "; a helper's task holds ";
+inline constexpr char kHelperFiles[] = " files; one start takes ";
+// The person's line for a start that waited and can no longer go (jobs.cpp helperBrief), as every other refused start's.
+inline constexpr char kHelperNotStartedLine[] = "Couldn't start that agent: ";
+// The brief's own marks (as engine 1 writes them): the skill before the task, a file after it.
+inline constexpr char kBriefSkill[] = "[SKILL: ";
+inline constexpr char kBriefSkillEnd[] = "\n\n---\n";
+inline constexpr char kBriefFile[] = "\n\n[ATTACHED: ";
+inline constexpr char kBriefNameEnd[] = "]\n";
 inline constexpr char kAgentNone[] = "no jobs";
 inline constexpr char kAgentOpen[] = ": open\n";
 // E2-Z7 (PC-0400): a report or routine spawn with no run open (none after a restart, or no message started one);

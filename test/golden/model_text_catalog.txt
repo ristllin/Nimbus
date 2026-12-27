@@ -4,7 +4,7 @@
 # class core bytes=3280 ceiling=3280 entries=68 sha8=0b4b075d
 # class device_notes bytes=2819 ceiling=2819 entries=101 sha8=6a046da7
 # class stubs bytes=958 ceiling=958 entries=42 sha8=120cf2c4
-# class tool_results bytes=15304 ceiling=15304 entries=888 sha8=8b5cdba4
+# class tool_results bytes=15676 ceiling=15304 entries=912 sha8=09716d1e
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12877 ceiling=13312 entries=144 sha8=7114807e
@@ -857,6 +857,30 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d36be649	6	"queued
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	bd75937f	63	" without its files: a turn nobody is writing cannot give it any"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	410ff11f	13	"not started: "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	e807cee3	17	"invalid arguments"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	bbb06972	9	"; it got "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	5178f29b	10	"; it gets "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	fd27a43c	8	"the task"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f2fe869b	8	", skill "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b52f649c	26	", the chat's last messages"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	778ae6d7	17	"; no saved skill "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	ec46749a	6	" bytes"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	982d9e3e	4	"text"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	59eb07fd	14	"not UTF-8 text"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	62d687b4	14	": no such file"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f5970ae7	19	": the file is empty"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	683de10d	28	": the file could not be read"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	a18955cf	28	": device memory is short now"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	fdf55243	22	" cannot go to a helper"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	637f1ef8	26	": this start has room for "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	424d5100	17	" of text together"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f4e2bc5a	12	"the task is "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	15a950c3	24	"; a helper's task holds "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	8f2658d2	24	" files; one start takes "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	fbcfd9db	27	"Couldn't start that agent: "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	ba5dda2f	8	"[SKILL: "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	02f6e6eb	6	"\n\n---\n"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	01d954bb	13	"\n\n[ATTACHED: "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f9416e09	2	"]\n"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	0dacc566	7	"no jobs"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	a71932c1	7	": open\n"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	97379e16	39	"no run is open for automatic follow-ups"
