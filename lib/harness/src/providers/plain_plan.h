@@ -54,8 +54,10 @@ inline constexpr uint8_t kOpens = 1;        // starts a message of its own (an o
 inline constexpr uint8_t kStamp = 2;        // OwnerText: lines[line] is its stamp
 inline constexpr uint8_t kError = 4;        // Result: not ok (and has content)
 inline constexpr uint8_t kViewed = 8;       // Result: carries photos[photo] after its text
-inline constexpr uint8_t kMarkStable = 16;  // cache mark: the last block of the previous turn
+inline constexpr uint8_t kMarkStable = 16;  // cache mark: the last block of the previous turn, or storedEnd's
 inline constexpr uint8_t kMarkMoving = 32;  // cache mark: the moving last block
+inline constexpr uint8_t kReshaped = 64;    // its own turn sent it in another form (a result now its stub, a photo now a line)
+inline constexpr uint8_t kRan = 128;        // Call: the provider ran it itself (tx::ranThere)
 
 struct Piece {
   uint32_t item = 0;    // the arena index of its item (not for Omission)
@@ -66,6 +68,7 @@ struct Piece {
   PieceKind kind = PieceKind::Line;
   Src src = Src::None;
   uint8_t flags = 0;
+  uint16_t answer = 0;  // the provider's answer it came in: its round + 1 (0: the device's own block)
 };
 
 // A photo attached: by provider file id (no bytes; lines[text] is the id), else its bytes, spliced

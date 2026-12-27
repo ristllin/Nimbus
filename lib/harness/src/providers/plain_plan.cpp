@@ -1524,6 +1524,13 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
   return true;
 }
 
+// The answer a result came in, with the call the provider ran just before it; 0: a tool of the device's gave it.
+uint16_t ranIn(const Builder& b, uint32_t wid) {
+  if (b.out.pieces.empty()) return 0;
+  const Piece& call = b.out.pieces.back();
+  return (call.flags & kRan) && call.id == wid ? call.answer : 0;
+}
+
 // A result: whole or its stored stub (tx::showResult decides; the stub text is the one computed at
 // capture, never rewritten here); not ok is an error only with content (an empty one is refused).
 void resultPiece(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
@@ -1545,10 +1552,13 @@ void resultPiece(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
   p.item = idx;
   p.turn = it.turn;
   p.id = wid;
+  p.answer = ranIn(b, wid);
   if (!text.empty()) {
     p.src = src;
     if (!it.ok) p.flags |= kError;
-    if (!viewedPhotoContent(b, it, idx, text, p) && src == Src::Line) p.line = b.line(std::move(own));
+    if (viewedPhotoContent(b, it, idx, text, p)) p.flags |= kReshaped;
+    else if (src == Src::Line) p.line = b.line(std::move(own));
+    if (src == Src::St) p.flags |= kReshaped;
   }
   b.out.pieces.push_back(p);
 }
@@ -1560,7 +1570,10 @@ void callPiece(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
   const uint32_t wid = b.id(row.wid);
   Piece& p = b.add(PieceKind::Call, idx, it.turn);
   p.id = wid;
+  p.answer = (uint16_t)(it.rd + 1);
+  if (tx::ranThere(it.cp)) p.flags |= kRan;
   if (b.f.sendable(args)) p.src = &args == &it.st ? Src::St : Src::Args;
+  if (p.src == Src::St) p.flags |= kReshaped;
 }
 
 void notePiece(Builder& b, const tx::Item& it, uint32_t idx) {
@@ -1577,9 +1590,12 @@ void itemPieces(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
     case tx::ItemKind::User:
       ownerPieces(b, it, idx);
       return;
-    case tx::ItemKind::Assistant:   // blank text is not kept (emitsBlock)
-      b.add(PieceKind::AssistantText, idx, it.turn).src = Src::X;
+    case tx::ItemKind::Assistant: {   // blank text is not kept (emitsBlock)
+      Piece& p = b.add(PieceKind::AssistantText, idx, it.turn);
+      p.src = Src::X;
+      p.answer = (uint16_t)(it.rd + 1);
       return;
+    }
     case tx::ItemKind::DeviceNote:
       notePiece(b, it, idx);
       return;
@@ -1653,9 +1669,55 @@ void systemPlan(const SystemBlocks& s, SystemPlan& sp) {
   sp.digestsMark = sp.shown[2];
 }
 
-// The two message marks: the last block of the previous turn (when it is not the last block) and the
+// ---- lane E2-FIX650, item 97: where the stable mark finds the conversation ----
+// Claude's store keeps an entry only where a request had a mark, and a read from a mark goes back over a limited number of
+// blocks: about 20 by the documentation (platform.claude.com, "Prompt caching", read 27 Dec 2026). Measured the same day on
+// claude-haiku-5-5: an entry 21 blocks behind the mark was found, one 22 blocks behind it was not. By the documentation calls
+// directly after each other count as one, results too.
+constexpr size_t kLookback = 21;
+bool onePosition(const Piece& a, const Piece& b) {
+  return a.kind == b.kind && (a.kind == PieceKind::Call || a.kind == PieceKind::Result);
+}
+// The closed turn whose answers end at `end`, as [first, end]: notes of the device's behind them may be a turn of their own.
+size_t answeredFrom(const std::vector<Piece>& ps, size_t end) {
+  size_t i = end;
+  while (i && !ps[i].answer) --i;
+  const uint32_t turn = ps[i].turn;
+  while (i && ps[i - 1].turn == turn) --i;
+  return i;
+}
+// The newest block a request of that turn ended on that this request holds with the same bytes ahead of it: each request of a
+// turn ended where an answer begins, and what the turn sent in another form (its thinking, a result that is its stub now)
+// changes every byte after it. SIZE_MAX: none.
+size_t lastSameEnd(const Builder& b, size_t first, size_t end) {
+  const std::vector<Piece>& ps = b.out.pieces;
+  size_t best = SIZE_MAX, row = ps[first].item;
+  for (size_t i = first + 1; i <= end; ++i) {
+    if (ps[i].answer && ps[i].answer != ps[i - 1].answer) best = i - 1;
+    bool other = ps[i].flags & kReshaped;
+    for (; row < ps[i].item; ++row) other = other || (b.f.rows[row].kind == tx::ItemKind::RoundMeta && !b.f.rows[row].keep);
+    if (other) break;
+  }
+  return best;
+}
+// Where the stable mark goes: on the previous turn's last block, `end`, as ever, unless its search would not reach that entry:
+// then on the entry itself. Only a turn with connector calls the provider ran asks (each call and each result is a position:
+// from ten calls in one answer).
+size_t storedEnd(const Builder& b, size_t end) {
+  const std::vector<Piece>& ps = b.out.pieces;
+  const size_t first = answeredFrom(ps, end);
+  if (std::none_of(ps.begin() + (long)first, ps.begin() + (long)end, [](const Piece& p) { return p.flags & kRan; })) return end;
+  const size_t at = lastSameEnd(b, first, end);
+  if (at == SIZE_MAX) return end;
+  size_t behind = 0;
+  for (size_t i = end; i > at; --i) behind += !onePosition(ps[i - 1], ps[i]);
+  return behind > kLookback ? at : end;
+}
+
+// The two message marks: the last block of the previous turn (when it is not the last block; storedEnd) and the
 // moving last block. Reasoning is never a mark.
-void messageMarks(Plan& out, uint32_t openTurn) {
+void messageMarks(Builder& b, uint32_t openTurn) {
+  Plan& out = b.out;
   size_t last = out.pieces.size();
   for (size_t i = out.pieces.size(); i-- > 0;)
     if (out.pieces[i].kind != PieceKind::Meta) {
@@ -1667,7 +1729,8 @@ void messageMarks(Plan& out, uint32_t openTurn) {
   for (size_t i = last + 1; i-- > 0;) {
     const Piece& p = out.pieces[i];
     if (p.kind == PieceKind::Meta || p.turn >= openTurn) continue;
-    if (i != last) out.pieces[i].flags |= kMarkStable;
+    const Dialect wire = b.in.route ? b.in.route->dialect : b.in.turn->dialect;
+    if (i != last) out.pieces[wire == Dialect::AnthropicMessages ? storedEnd(b, i) : i].flags |= kMarkStable;
     break;
   }
   out.pieces[last].flags |= kMarkMoving;
@@ -1795,7 +1858,7 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
     planPhotosOf(b, *in.planPhotos);
     boundForms(b, out);
   }
-  messageMarks(out, in.turn->turn);
+  messageMarks(b, in.turn->turn);
   return Status::success();
 }
 

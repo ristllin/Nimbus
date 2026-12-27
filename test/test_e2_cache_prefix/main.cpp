@@ -2133,6 +2133,8 @@ static void test_cch1_a_change_between_turns_moves_the_marks_and_keeps_the_prefi
   }
 }
 
+#include "lookback_tests.h"   // lane E2-FIX650
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_checker_catches_a_silent_rewrite_and_the_oracle_excuses_a_listed_one);
@@ -2205,5 +2207,8 @@ int main(int, char**) {
   RUN_TEST(test_cch1_one_hour_bodies_equal_the_base_golden);
   RUN_TEST(test_cch1_a_change_between_turns_moves_the_marks_and_keeps_the_prefix);
   RUN_TEST(test_cch1_a_change_inside_a_turn_waits_for_the_next_turn);
+  RUN_TEST(lookback::test_fix650_97_the_next_message_finds_all_the_provider_holds);
+  RUN_TEST(lookback::test_fix650_97_only_a_request_that_would_miss_moves_its_mark);
+  RUN_TEST(lookback::test_fix650_97_the_mark_moves_from_the_length_the_provider_missed);
   return UNITY_END();
 }
