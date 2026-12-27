@@ -278,7 +278,7 @@ inline constexpr char kClearNotStoredLine[] =
     "again later.";
 inline constexpr char kNoStartLine[] = "The assistant could not start. Check the instance log and restart it.";
 inline constexpr char kNoHeadLine[] =
-    "This assistant cannot run on the chosen provider. Pick a provider with a key on Assistant > Providers and try "
+    "This assistant cannot run on the chosen provider. Pick a provider with a key on Assistant > Models and try "
     "again.";
 
 // Lane E2-REP3: the owner changed the model while the conversation is held in RAM (the volume did not store it):
