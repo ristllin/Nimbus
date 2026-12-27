@@ -272,7 +272,12 @@ def check_workflow(text):
         got = admitted_channels(job["if"])
         if got != JOB_CHANNELS.get(name):
             errs.append(f"{name} runs on {got}, declared {JOB_CHANNELS.get(name)}")
-    # Lane E2-MOV1: no hosted image is published when the data of a running instance does not move to it.
+    return errs + check_move(jobs)
+
+
+def check_move(jobs):
+    """No hosted image is published when the data of a running instance does not move to it (lane E2-MOV1)."""
+    errs = []
     move = jobs.get("vn-move", {"body": []})
     if "uses: ./.github/workflows/vn-move.yml" not in [line.strip() for line in move["body"]]:
         errs.append("vn-move does not run vn-move.yml")

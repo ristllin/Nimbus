@@ -472,6 +472,56 @@ void queueStartupChecks(nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng) {
 // Does engine 2 serve this start: its host is there and it was not refused.
 bool served(const std::unique_ptr<nimbusd::Engine2Host>& host, const std::string& refused) { return host && refused.empty(); }
 
+// What an update from Telegram becomes. The refusal rides the POLL transport, which the poll thread owns.
+nimbusd::TgInboundIo telegramIo(nimbusd::EngineThread& eng, nimbusd::TelegramChannel& poll, bool engine2Serves) {
+  nimbusd::TgInboundIo io;
+  io.forwardsAsData = engine2Serves;   // E2-SML2 W1: the earlier engine's turns are as they were
+  io.turn = [&eng, &poll](const std::string& chat, const std::string& text) {
+    // Lane PROG: a message that arrives while a turn runs is queued behind
+    // it; the sender is told so at once instead of waiting in silence.
+    const bool waits = eng.busy();
+    const bool kept = eng.postMessage(chat, text);
+    if (!waits) return;
+    std::string e;
+    poll.sendMessage(chat, kept ? "Got it. The assistant answers this after what it's working on now."
+                                : nimbusd::kNotKeptLine, e);
+    agent::hlog::logf("turnprog: queued ack to %s%s", chat.c_str(), kept ? "" : " (not kept on the volume)");
+  };
+  io.photoTurn = [&eng, &poll](const std::string& chat, const std::string& text, const std::vector<nimbusd::PhotoIn>& photos) {
+    const bool waits = eng.busy();
+    if (eng.postMessage(chat, text, 0, nullptr, photos) || !waits) return;
+    std::string e;
+    poll.sendMessage(chat, nimbusd::kNotKeptLine, e);
+  };
+  io.fetchFile = [&poll](const std::string& id, std::string& bytes, std::string& e) {
+    return poll.fetchFile(id, nimbus::orch::kImagePartBytes, bytes, e);
+  };
+  io.send = [&poll](const std::string& chat, const std::string& text) {
+    std::string e;
+    if (!poll.sendMessage(chat, text, e)) logLine("telegram: refusal to " + chat + " not sent: " + e);
+  };
+  return io;
+}
+
+// The poll thread. Every update goes through the device trust model (CUM-459): an approved chat
+// becomes a turn; anyone else is queued for the owner's approval and told so.
+void pollTelegram(nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng, nimbusd::TelegramChannel& poll, bool engine2Serves) {
+  logLine("telegram long-poll started");
+  const nimbusd::TgInboundIo io = telegramIo(eng, poll, engine2Serves);
+  while (!g_stop.load()) {
+    std::vector<nimbus::tg::Update> ups;
+    std::string err;
+    if (!poll.poll(25, ups, err)) {
+      if (!g_stop.load()) { logLine("telegram poll error: " + err); std::this_thread::sleep_for(std::chrono::seconds(3)); }
+      continue;
+    }
+    const auto st = nimbusd::routeTelegramUpdates(ups, rig.telegramAccess(), io, nimbusd::vclock::now());
+    if (st.refused)
+      logLine("telegram: refused " + std::to_string(st.refused) +
+              " update(s) from unapproved chats (waiting for the owner's approval)");
+  }
+}
+
 int runDaemon(nimbusd::Config& cfg) {
   useTestProvider(cfg);
   auto opt = buildOptions(cfg);
@@ -538,50 +588,7 @@ int runDaemon(nimbusd::Config& cfg) {
     sender.store(tgSend.get(), std::memory_order_release);
     eng.resumeWaiting();   // before the first new message
 
-    pollThread = std::thread([&] {
-      logLine("telegram long-poll started");
-      // Every update goes through the device trust model (CUM-459): an approved chat
-      // becomes a turn; anyone else is queued for the owner's approval and told so.
-      // The refusal rides the POLL transport, which this thread owns.
-      nimbusd::TgInboundIo io;
-      io.forwardsAsData = served(engine2, e2Refused);   // E2-SML2 W1: the earlier engine's turns are as they were
-      io.turn = [&eng, &tgPoll](const std::string& chat, const std::string& text) {
-        // Lane PROG: a message that arrives while a turn runs is queued behind
-        // it; the sender is told so at once instead of waiting in silence.
-        const bool waits = eng.busy();
-        const bool kept = eng.postMessage(chat, text);
-        if (!waits) return;
-        std::string e;
-        tgPoll->sendMessage(chat, kept ? "Got it. The assistant answers this after what it's working on now."
-                                       : nimbusd::kNotKeptLine, e);
-        agent::hlog::logf("turnprog: queued ack to %s%s", chat.c_str(), kept ? "" : " (not kept on the volume)");
-      };
-      io.photoTurn = [&eng, &tgPoll](const std::string& chat, const std::string& text, const std::vector<nimbusd::PhotoIn>& photos) {
-        const bool waits = eng.busy();
-        if (eng.postMessage(chat, text, 0, nullptr, photos) || !waits) return;
-        std::string e;
-        tgPoll->sendMessage(chat, nimbusd::kNotKeptLine, e);
-      };
-      io.fetchFile = [&tgPoll](const std::string& id, std::string& bytes, std::string& e) {
-        return tgPoll->fetchFile(id, nimbus::orch::kImagePartBytes, bytes, e);
-      };
-      io.send = [&tgPoll](const std::string& chat, const std::string& text) {
-        std::string e;
-        if (!tgPoll->sendMessage(chat, text, e)) logLine("telegram: refusal to " + chat + " not sent: " + e);
-      };
-      while (!g_stop.load()) {
-        std::vector<nimbus::tg::Update> ups;
-        std::string err;
-        if (!tgPoll->poll(25, ups, err)) {
-          if (!g_stop.load()) { logLine("telegram poll error: " + err); std::this_thread::sleep_for(std::chrono::seconds(3)); }
-          continue;
-        }
-        const auto st = nimbusd::routeTelegramUpdates(ups, rig.telegramAccess(), io, nimbusd::vclock::now());
-        if (st.refused)
-          logLine("telegram: refused " + std::to_string(st.refused) +
-                  " update(s) from unapproved chats (waiting for the owner's approval)");
-      }
-    });
+    pollThread = std::thread([&] { pollTelegram(rig, eng, *tgPoll, served(engine2, e2Refused)); });
   } else {
     logLine("telegram: no TELEGRAM_BOT_TOKEN - running control-surface only");
     eng.resumeWaiting();

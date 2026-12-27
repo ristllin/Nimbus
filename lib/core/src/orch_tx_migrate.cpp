@@ -1325,34 +1325,38 @@ struct Run {
     return save();
   }
 
+  // The next batch, planned and its place saved. `any` false: nothing is left to import, and the marker says so.
+  Status openBatch(bool& any) {
+    uint64_t newest = 0;
+    Status s = d.rows->newest(newest);
+    if (!s.ok()) return s;
+    const uint64_t lo = m.reentry ? m.hi : rowsFrom(m.hi);
+    any = false;
+    if (newest > lo && !(s = planBatch(lo, newest, m.plan, any)).ok()) return s;
+    if (!any) {   // account for what was looked at
+      const uint64_t hi = std::max(m.hi, std::max(lo, newest));
+      if (m.reentry && hi == m.hi && m.step == MigrationStep::Done) return Status::success();
+      m.hi = hi;
+      return done();
+    }
+    m.batch = true;
+    m.seg = log.segment();
+    m.off = log.segmentBytes();
+    m.step = MigrationStep::Rows;
+    return save();
+  }
+
   // A loop, not a recursion (the tg_poll stack gate): an overtaken batch is planned again after
   // what is stored.
   Status rowsStep() {
     bool resumed = m.batch;   // its end was fixed on an earlier start: rows may have been written since (E2-MOV1)
     for (;;) {
-      if (!m.batch) {
-        uint64_t newest = 0;
-        Status s = d.rows->newest(newest);
-        if (!s.ok()) return s;
-        const uint64_t lo = m.reentry ? m.hi : rowsFrom(m.hi);
-        bool any = false;
-        if (newest > lo && !(s = planBatch(lo, newest, m.plan, any)).ok()) return s;
-        if (!any) {   // nothing to import: account for what was looked at
-          const uint64_t hi = std::max(m.hi, std::max(lo, newest));
-          if (m.reentry && hi == m.hi && m.step == MigrationStep::Done) return Status::success();
-          m.hi = hi;
-          return done();
-        }
-        m.batch = true;
-        m.seg = log.segment();
-        m.off = log.segmentBytes();
-        m.step = MigrationStep::Rows;
-        if (!(s = save()).ok()) return s;
-      }
+      bool any = true;
+      Status s = m.batch ? Status::success() : openBatch(any);
+      if (!s.ok() || !any) return s;
       bool overtaken = false;
       Matched got;
-      Status s = applyBatch(overtaken, got);
-      if (!s.ok()) return s;
+      if (!(s = applyBatch(overtaken, got)).ok()) return s;
       if (overtaken) {
         if (!(s = settleOvertaken(got)).ok()) return s;
         continue;   // plan the rest after what is stored
