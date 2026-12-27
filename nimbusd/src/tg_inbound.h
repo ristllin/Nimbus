@@ -7,6 +7,7 @@
 #include "hosted_photos.h"
 #include "hosted_voice.h"
 #include "nimbus/harness/plain/forwarded.h"   // E2-SML2 W1: a forward's words are data
+#include "nimbus/orch/tg_kinds.h"             // E2-IN1: what becomes of each kind, the board's table too
 #include "nimbus/tg_updates.h"
 #include "tg_access.h"
 
@@ -35,6 +36,10 @@ struct TgInboundIo {
   // Lane E2-HST1: what a voice note is answered with while nobody listens ("" = its turn hears it). Asked for each note,
   // right before its download; from the poll thread.
   std::function<std::string()> voiceLine;
+  // Lane E2-IN1: a line this bot answered a message with, kept in that chat's conversation: no turn tells the assistant.
+  std::function<void(const std::string& chat, const std::string& line)> keepLine;
+  // The photos taken in lately: a reply to one names it.
+  std::shared_ptr<nimbus::tg::PhotoRefs> photoRefs = std::make_shared<nimbus::tg::PhotoRefs>();
   // A forwarded message goes in as data and marks its turn (plain/forwarded.h, E2-SML2 W1). False only where the
   // earlier engine serves this instance: its turns are as they were.
   bool forwardsAsData = true;
@@ -46,9 +51,12 @@ struct TgInboundIo {
   std::function<bool()> stopping;
 };
 
+inline std::string tgRepliedPhoto(const nimbus::tg::Update& u, const TgInboundIo& io) {
+  return u.reply && io.photoRefs ? io.photoRefs->find(u.chatId, u.reply->messageId) : std::string();
+}
 // The words one update brings to its turn.
 inline std::string tgWords(const nimbus::tg::Update& u, const TgInboundIo& io) {
-  return io.forwardsAsData ? agent::plain::wordsOf(u) : u.text;
+  return io.forwardsAsData ? agent::plain::wordsOf(u, tgRepliedPhoto(u, io)) : u.text;
 }
 
 struct TgRouteStats {
@@ -68,44 +76,8 @@ inline std::string tgRefusalText(TelegramAccess::Admit why, const std::string& c
          chatId + ".";
 }
 
-// What the hosted bot says to a voice note, video or file: it takes text and photos.
-// Never silence: the sender would wait for an answer that never comes.
-constexpr const char* kTgNotTaken = "This assistant reads text and photos here. Send it as text, or add it under Files on its page.";
-
 // What the sender of a message reads that is not tried a third time.
 constexpr const char* kTgNotReceived = "Couldn't receive that message. Send it again, or send it in another form.";
-
-// The words of a message that came with something this bot cannot read: they run as a
-// turn, and the head is told what did not reach it, so it never answers as if it had read
-// it. Constant words: a file name is the sender's text and stays out of the framing.
-inline const char* tgAttachmentWord(nimbus::tg::Attachment::Kind k) {
-  using K = nimbus::tg::Attachment::Kind;
-  switch (k) {
-    case K::Document: return "file";
-    case K::Voice: return "voice note";
-    case K::Video:
-    case K::VideoNote: return "video";
-    case K::Sticker: return "sticker";
-    case K::Audio: return "audio clip";
-    case K::Animation: return "animation";
-    default: return "attachment";
-  }
-}
-inline std::string tgCaptionTurn(const nimbus::tg::Update& u, const TgInboundIo& io) {
-  if (u.attachment.kind == nimbus::tg::Attachment::Kind::None) return tgWords(u, io);
-  const bool hears = io.fetchVoice && u.attachment.kind == nimbus::tg::Attachment::Kind::Voice;   // it could have been read
-  return tgWords(u, io) + "\n\n[The sender also attached a " + tgAttachmentWord(u.attachment.kind) +
-         " to this message. It did not reach you: " +
-         (hears ? "it could not be written down. " : "this assistant reads only text and photos here. ") +
-         "Say so, and do not guess what it holds.]";
-}
-
-// A photo the head can take: a Telegram photo, or an image sent as a file.
-inline bool isTgPhoto(const nimbus::tg::Attachment& a) {
-  using K = nimbus::tg::Attachment::Kind;
-  if (a.kind == K::Photo) return true;
-  return a.kind == K::Document && a.mime.rfind("image/", 0) == 0;
-}
 
 // One approved update's photo or voice note: fetched now (this thread owns the poll transport); a
 // fetch that failed still reaches the turn, as its reason.
@@ -127,34 +99,61 @@ inline PhotoIn fetchTgFile(const nimbus::tg::Attachment& a, const TgInboundIo::F
   return p;
 }
 
-// The last update of the message that begins at `first`: Telegram sends an album's items as neighbouring updates of one
-// media group, and they are one message.
+// The last update of the message that begins at `first`: Telegram sends an album's items, of any kinds, as neighbouring
+// updates of one media group, and they are one message. An edit is no part of it.
 inline size_t lastOfMessage(const std::vector<nimbus::tg::Update>& ups, size_t first) {
   const nimbus::tg::Update& head = ups[first];
-  if (!isTgPhoto(head.attachment) || head.mediaGroupId.empty()) return first;
+  if (head.edited || head.mediaGroupId.empty()) return first;
   size_t i = first + 1;
   while (i < ups.size() && i - first < nimbus::orch::kTurnImageMax && ups[i].mediaGroupId == head.mediaGroupId &&
-         ups[i].chatId == head.chatId && isTgPhoto(ups[i].attachment))
+         ups[i].chatId == head.chatId && !ups[i].edited)
     ++i;
   return i - 1;
 }
 
-// The photos of one message (`first` to `last`) and their shared caption.
-inline void collectTgPhotos(const std::vector<nimbus::tg::Update>& ups, size_t first, size_t last, const TgInboundIo& io,
-                            std::string& caption, std::vector<PhotoIn>& photos) {
-  bool captioned = false;
+// One message that brings more than words, or its whole album: its photos, and between them what this bot does not read,
+// each as an item of its own kind.
+struct TgAlbum {
+  std::string words;            // the message's one caption, as its turn shows it; a forward is marked without one too
+  bool said = false;            // somebody wrote words with it
+  std::vector<PhotoIn> items;
+  std::vector<nimbus::tg::Attachment::Kind> told;   // the items nobody reads
+};
+inline PhotoIn tgItem(const nimbus::tg::Update& u, const TgInboundIo& io) {
+  PhotoIn p;
+  if (io.photoTurn && nimbus::tg::arrives(nimbus::tg::Side::Hosted, u.attachment) == nimbus::tg::Arrives::Photo) {
+    p = fetchTgFile(u.attachment, io.fetchFile);
+    if (p.bytes && io.photoRefs) io.photoRefs->note(u.chatId, u.messageId, nimbus::orch::blobHash(*p.bytes));
+  } else {
+    p.told = u.attachment.kind;
+  }
+  return p;
+}
+inline TgAlbum collectTgAlbum(const std::vector<nimbus::tg::Update>& ups, size_t first, size_t last, const TgInboundIo& io) {
+  TgAlbum out;
   for (size_t i = first; i <= last; i++) {
     const nimbus::tg::Update& u = ups[i];
-    if (!captioned) caption = tgWords(u, io);   // the album's one caption; a forward is marked without one too
-    captioned = captioned || !u.text.empty();
-    photos.push_back(fetchTgFile(u.attachment, io.fetchFile));
+    if (!out.said) out.words = tgWords(u, io);
+    out.said = out.said || !u.text.empty();
+    out.items.push_back(tgItem(u, io));
+    if (out.items.back().told != nimbus::tg::Attachment::Kind::None) out.told.push_back(out.items.back().told);
   }
+  return out;
+}
+
+// The words of a message none of whose items is read: they run as a turn that names what came with them, so the assistant
+// never answers as if it had read it. `unheard`: a voice note that did not arrive.
+inline std::string tgToldTurn(const std::string& words, const std::vector<nimbus::tg::Attachment::Kind>& told, bool unheard = false) {
+  std::string out = words + "\n";
+  for (size_t k = 0; k < told.size(); k++)
+    out += "\n" + nimbus::tg::toldItem(told[k], (int)k + 1, (int)told.size(), std::string(), unheard);
+  return out;
 }
 
 // Lane E2-HST1: a voice note on engine 2, brought here (this thread owns the poll transport) and written down by its turn,
 // inside the limits. One that did not arrive runs its own words, when it has some, like any attachment that did not.
 inline bool serveVoice(const nimbus::tg::Update& u, const TgInboundIo& io) {
-  const std::string words = u.text.empty() ? std::string() : tgCaptionTurn(u, io);
+  const std::string words = u.text.empty() ? std::string() : tgToldTurn(tgWords(u, io), {u.attachment.kind}, true);
   std::string line = io.voiceLine ? io.voiceLine() : std::string();
   PhotoIn p;
   p.tooLarge = u.attachment.fileSize > kVoiceNoteMax;   // by the reported size: not even downloaded
@@ -168,37 +167,41 @@ inline bool serveVoice(const nimbus::tg::Update& u, const TgInboundIo& io) {
     io.turn(u.chatId, words);
     return true;
   }
-  p.note = std::make_shared<const VoiceNote>(VoiceNote{u.text, u.forwarded, u.forwardedFrom});
+  p.note = std::make_shared<const VoiceNote>(VoiceNote{u.text, u.forwarded, u.forwardedFrom, agent::plain::beforeReply(u, tgRepliedPhoto(u, io))});
   io.photoTurn(u.chatId, words, {p});
   return true;
 }
 
-// One admitted message: a photo turn (its album collected, up to `last`), a text turn (with a note
-// when an unreadable attachment came with the words), or the plain "not taken" line.
+// Photos, and whatever is not read: one message or a whole album. Its sender reads at once what was not read (the turn may
+// wait behind others). Returns whether a turn starts; one without words and without a photo is kept as that line.
+inline bool serveAlbum(const std::string& chat, const TgAlbum& a, const TgInboundIo& io) {
+  const std::string line = a.told.empty() ? std::string() : nimbus::tg::notReadLine(nimbus::tg::Side::Hosted, a.told);
+  if (!line.empty() && io.send) io.send(chat, line);
+  if (a.told.size() < a.items.size()) return io.photoTurn(chat, a.words, a.items), true;
+  if (a.said && io.turn) return io.turn(chat, tgToldTurn(a.words, a.told)), true;
+  if (io.keepLine) io.keepLine(chat, line);
+  return false;
+}
+
+// One admitted message (`i` to `last`), by its kind (nimbus/orch/tg_kinds.h): words are a turn; a photo is one with its
+// album; a voice note is heard; whatever else came is named to the assistant beside the words, and its sender reads that
+// it was not read.
 inline void serveOne(const std::vector<nimbus::tg::Update>& ups, size_t i, size_t last, const TgInboundIo& io,
                      TgRouteStats& st) {
   const auto& u = ups[i];
-  if (isTgPhoto(u.attachment) && io.photoTurn) {
-    std::string caption;
-    std::vector<PhotoIn> photos;
-    collectTgPhotos(ups, i, last, io, caption, photos);
-    io.photoTurn(u.chatId, caption, photos);
+  if (u.edited) return;
+  const nimbus::tg::Arrives how = nimbus::tg::arrives(nimbus::tg::Side::Hosted, u.attachment);
+  if (how == nimbus::tg::Arrives::Words) {
+    if (u.text.empty() || !io.turn) return;   // a chat's service message
+    io.turn(u.chatId, tgWords(u, io));
     st.turns++;
     return;
   }
-  const bool voice = u.attachment.kind == nimbus::tg::Attachment::Kind::Voice && !u.edited;
-  if (voice && io.forwardsAsData && io.photoTurn) {   // forwardsAsData: engine 2 serves this instance
+  if (how == nimbus::tg::Arrives::Voice && io.forwardsAsData && io.photoTurn) {   // forwardsAsData: engine 2 serves this instance
     st.turns += serveVoice(u, io) ? 1 : 0;
     return;
   }
-  const bool attached = u.attachment.kind != nimbus::tg::Attachment::Kind::None && !u.edited;
-  if (!u.text.empty() && io.turn) {
-    if (attached && io.send) io.send(u.chatId, kTgNotTaken);   // said at once: the turn may wait behind others
-    io.turn(u.chatId, tgCaptionTurn(u, io));
-    st.turns++;
-  } else if (attached && io.send) {
-    io.send(u.chatId, kTgNotTaken);
-  }
+  st.turns += serveAlbum(u.chatId, collectTgAlbum(ups, i, last, io), io) ? 1 : 0;
 }
 
 // A chat that is not let in: queued for the owner's approval, and told so now and then.
@@ -227,7 +230,7 @@ inline TgRouteStats routeTelegramUpdates(const std::vector<nimbus::tg::Update>& 
     const bool chat = TelegramAccess::isChatId(u.chatId);   // no chat, nothing to gate on
     const TelegramAccess::Admit why = chat ? access.admit(u.chatId) : TelegramAccess::Admit::Unlisted;
     const bool admitted = chat && why == TelegramAccess::Admit::Serve;
-    last = admitted && io.photoTurn ? lastOfMessage(ups, i) : i;
+    last = admitted ? lastOfMessage(ups, i) : i;
     if (io.begin && !io.begin(u.updateId, ups[last].updateId)) passBy(u, admitted, io);
     else if (admitted) serveOne(ups, i, last, io, st);
     else if (chat) refuseOne(u, why, access, io, now, st);

@@ -191,10 +191,21 @@ static void test_pages_run_the_receive_cycle() {
   TEST_ASSERT_TRUE(code().find("if (polled && !g_cursor.admit(u.updateId)) {") != std::string::npos);
   // handleUpdate: its definition and the receive cycle's classify, nothing else.
   TEST_ASSERT_EQUAL_size_t(2, findAll(code(), "handleUpdate(").size());
-  for (const char* c : {"classifyVoice(", "classifyFile(", "classifyText("}) {
-    const std::vector<size_t> at = findAll(code(), c);
-    TEST_ASSERT_EQUAL_size_t_MESSAGE(2, at.size(), c);   // definition + the one call in handleUpdate
-  }
+  for (const int engine : {1, 2})
+    for (const char* c : {"classifyVoice(", "classifyFile(", "classifyText("})   // definition + its one call
+      TEST_ASSERT_EQUAL_size_t_MESSAGE(2, findAll(engineCode(engine), c).size(), c);
+  // Engine 2 asks the one table what becomes of a kind (E2-IN1; the walk over every kind is test_tg_kinds): each of its
+  // answers has a branch, and what nobody reads takes a place in the turn, is never fetched, and is told once.
+  TEST_ASSERT_TRUE(bodyOf(engineCode(2), "static nimbus::orch::ClassifiedUpdate handleUpdate(").find("classifyByKind(u, chatId, from, isAllowed, cu);") != std::string::npos);
+  const std::string by = bodyOf(code(), "static void classifyByKind(");
+  TEST_ASSERT_TRUE(by.find("nimbus::tg::arrives(nimbus::tg::Side::Board, u.attachment)") != std::string::npos);
+  for (const char* how : {"Arrives::Voice", "Arrives::Photo", "Arrives::File", "Arrives::Told"})
+    TEST_ASSERT_TRUE_MESSAGE(by.find(std::string("how == ") + how) != std::string::npos, how);
+  TEST_ASSERT_TRUE(by.find("if (!isAllowed) {") < by.find("Arrives::Voice"));
+  TEST_ASSERT_TRUE(bodyOf(code(), "static void classifyTold(").find("ClassifiedUpdate::Action::BatchMedia") != std::string::npos);
+  const std::string item = bodyOf(code(), "static bool intakeItem(size_t turn");
+  TEST_ASSERT_TRUE(item.find("if (isTold(g_slots[slot])) return toldMedia(turn, k, n, g_slots[slot], seg), false;") < item.find("return processMedia(turn, k, n, slot, seg);"));
+  TEST_ASSERT_TRUE(bodyOf(code(), "static void mediaFailed(").find("if (!s_turnMedia) return;") != std::string::npos);
   // Test builds only: an injected page can name any chat, so production never has it.
   const std::string raw = readFile("src/agent/telegram.cpp");
   for (const char* sym : {"bool injectRawUpdates(const char* body, size_t len) {",
@@ -485,7 +496,7 @@ static void test_forwarded_commands_never_reach_the_command_path() {
   const std::string bt = bodyOf(code(), "static void batchTextInto(");
   TEST_ASSERT_TRUE(bt.find("cu.text   = turnWords(u);") != std::string::npos);
   const std::string words = bodyOf(code(), "static std::string turnWords(");
-  TEST_ASSERT_TRUE(words.find("return agent::plain::wordsOf(u);") != std::string::npos);
+  TEST_ASSERT_TRUE(words.find("return agent::plain::wordsOf(u, repliedPhoto(u));") != std::string::npos);
   TEST_ASSERT_TRUE(words.find("return u.forwarded ? nimbus::orch::forwardedText(u.text) : u.text;") != std::string::npos);
   const std::string rx = readCode("lib/core/include/nimbus/net/tg_receive.h");
   const std::string cu = bodyOf(rx, "inline bool commandUpdate(const tg::Update& u) {");
@@ -506,7 +517,7 @@ static void test_forwarded_commands_never_reach_the_command_path() {
   // Every text that reaches the batcher goes through batchTextInto, a media item's caption goes the same way, and a
   // voice note keeps who it was forwarded from until its transcript is there.
   TEST_ASSERT_EQUAL_size_t(1, findAll(code(), "cu.action = nimbus::orch::ClassifiedUpdate::Action::BatchText;").size());
-  TEST_ASSERT_EQUAL_size_t(2, findAll(code(), "= turnWords(u);").size());
+  TEST_ASSERT_EQUAL_size_t(3, findAll(code(), "= turnWords(u);").size());   // the third: a kind nobody reads (classifyTold)
   TEST_ASSERT_EQUAL_size_t(1, findAll(code(), "forwardedText(").size());
   const std::string slot = bodyOf(code(), "static int takeSlot(");
   TEST_ASSERT_TRUE(slot.find("m.forwarded = u.forwarded;") != std::string::npos);

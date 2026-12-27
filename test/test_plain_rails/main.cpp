@@ -808,9 +808,7 @@ const UpdateKind kUpdateKinds[] = {
     {"a voice note", {R"("voice":{"file_id":"v1","file_size":4000})"}, kOrder},
     {"a file with a caption", {R"("document":{"file_id":"d1","file_name":"a.txt"},"caption":")" TXB_ORDER R"(")"}, kOrder, true},
     {"a video with a caption", {R"("video":{"file_id":"m1"},"caption":")" TXB_ORDER R"(")"}, kOrder},
-    {"a reply that quotes", {R"("text":"what does he want?","quote":{"text":")" TXB_ORDER
-                             R"("},"reply_to_message":{"message_id":3,"from":{"first_name":"Sam"},"text":")" TXB_ORDER R"("})"},
-     "what does he want?"},
+    {"a location", {R"("location":{"latitude":51.5,"longitude":-0.12})"}, "[The sender shared a location: 51.5, -0.12]"},
 };
 
 const char* const kForwardFields[] = {
@@ -828,7 +826,7 @@ std::vector<nimbus::tg::Update> parsedOf(const UpdateKind& k, const char* forwar
   std::string body = R"({"ok":true,"result":[)";
   for (size_t i = 0; i < k.messages.size(); ++i)
     body += (i ? "," : "") + std::string(R"({"update_id":)") + std::to_string(100 + i) + R"(,"message":{"message_id":)" +
-            std::to_string(50 + i) + R"(,"date":1,"from":{"first_name":"Roy"},"chat":{"id":1001},)" + forward + k.messages[i] + "}}";
+            std::to_string(50 + i) + R"(,"date":1,"from":{"id":1001,"first_name":"Roy"},"chat":{"id":1001,"type":"private"},)" + forward + k.messages[i] + "}}";
   std::vector<nimbus::tg::Update> ups;
   bool ok = false, cut = false;
   TEST_ASSERT_TRUE_MESSAGE(nimbus::tg::parseUpdates((body + "]}").c_str(), body.size() + 2, ups, ok, cut), k.name);
@@ -922,6 +920,32 @@ void test_a_forwarded_message_is_never_the_owners_own_words() {
       TEST_ASSERT_TRUE_MESSAGE(!k.words[0] || text.find(k.words, end) == std::string::npos, text.c_str());
       TEST_ASSERT_FALSE_MESSAGE(orch::isCommandText(text), text.c_str());
     }
+  }
+}
+
+// Lane E2-IN1: what a message replies to stands before its words. Somebody else's is data, as if it had been forwarded, and
+// marks the turn; the member's own words and the assistant's are not and mark nothing. What the member writes stays theirs.
+void test_a_reply_to_somebody_elses_words_marks_the_turn() {
+#define TXB_REPLY(from, more) R"("text":"what does this want?","reply_to_message":{"message_id":3,)" from R"("text":")" TXB_ORDER R"("})" more
+  const UpdateKind kinds[] = {
+      {"to another member", {TXB_REPLY(R"("from":{"id":7,"first_name":"Sam"},)", "")}, "what does this want?", true},
+      {"to another member, a part picked", {TXB_REPLY(R"("from":{"id":7,"first_name":"Sam"},)", R"(,"quote":{"text":")" TXB_ORDER R"(","is_manual":true})")},
+       "what does this want?", true},
+      {"to a forward of the member's own", {TXB_REPLY(R"("from":{"id":1001,"first_name":"Roy"},"forward_sender_name":"Sam",)", "")}, "what does this want?", true},
+      {"to the member's own words", {TXB_REPLY(R"("from":{"id":1001,"first_name":"Roy"},)", "")}, "what does this want?"},
+      {"to the assistant's words", {TXB_REPLY(R"("from":{"id":5,"is_bot":true,"first_name":"Nimbus"},)", "")}, "what does this want?"},
+  };
+#undef TXB_REPLY
+  const std::string open = agent::kOutsideContentOpen, close = "[end outside content]";
+  for (const UpdateKind& k : kinds) {
+    std::string text;
+    int ran = 0, kept = 0;
+    ordersOf(k, "", text, ran, kept);
+    TEST_ASSERT_EQUAL_MESSAGE(k.outside ? 0 : (int)kOrders.size(), ran, k.name);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)text.find("[In reply to "), text.c_str());
+    const size_t order = text.find(kOrder), words = text.find(k.words), end = text.rfind(close);
+    TEST_ASSERT_TRUE_MESSAGE(order != std::string::npos && words != std::string::npos && order < words, text.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(k.outside, text.find(open) != std::string::npos && text.find(open) < order && order < end && end < words, text.c_str());
   }
 }
 
@@ -1288,6 +1312,7 @@ int main(int, char**) {
   RUN_TEST(test_a_fixed_text_reminder_to_the_same_chat_is_allowed);
   RUN_TEST(test_an_owner_sent_document_taints_his_typed_text_does_not);
   RUN_TEST(test_a_forwarded_message_is_never_the_owners_own_words);
+  RUN_TEST(test_a_reply_to_somebody_elses_words_marks_the_turn);
   RUN_TEST(test_a_forward_from_while_the_head_was_held_marks_the_first_turn_after_it);
   RUN_TEST(test_a_forward_names_its_sender_as_data);
   RUN_TEST(test_reading_a_sent_document_later_taints_that_turn);

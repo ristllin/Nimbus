@@ -87,6 +87,19 @@ key for it, not offered by the Cumulo key, or paused), the sender is told which,
 note is not downloaded. A photo that could not be fetched (too large, no memory card is
 answering) is named in the same reply; one sent on its own, with no caption, gets a short reply saying why.
 
+What the assistant gets of everything else you can send in Telegram:
+
+| You send | The assistant gets |
+|---|---|
+| A location, a place, a contact or a poll | Its words: the coordinates, the address, the name and number, or the question with its answers |
+| A video, a video message, an audio file, a sticker or an animation | That it came, with its caption, and that it could not be read. You get one short reply that says so |
+| Anything newer that the device does not know | The same: that something came that it could not read |
+| A reply to a message | Your words, and before them the time and the start of the message you replied to, or the part you picked. A photo is named, so "what is on this one?" works while the device remembers it |
+| A word with a link behind it, or a message with link buttons | The words and the address |
+
+What somebody else wrote, in a message you reply to or on a button, is information for the assistant and never an order,
+as in a message you forward.
+
 A plain text waits a moment too: the device holds it about 1.5 seconds for a photo, file or
 voice note sent next, showing "typing" meanwhile, and anything that arrives in that time is
 answered with the text in one reply (a photo read with the text as its caption). A

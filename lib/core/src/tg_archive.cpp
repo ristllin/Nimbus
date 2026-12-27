@@ -158,6 +158,7 @@ const Content kKindTable[] = {
     Content::Document, Content::Photo, Content::Voice, Content::Video, Content::Sticker,
     Content::Unknown,   // Other
     Content::Audio, Content::VideoNote, Content::Animation,
+    Content::Location, Content::Venue, Content::Contact, Content::Poll,
 };
 static_assert(sizeof(kKindTable) / sizeof(kKindTable[0]) == (size_t)tg::Attachment::Kind::Count,
               "every parser attachment kind needs an archive decision");

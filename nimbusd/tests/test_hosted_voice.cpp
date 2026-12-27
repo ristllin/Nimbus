@@ -299,8 +299,8 @@ void caseWrong(ndtest::Ctx& c) {
     c.ok(i.signs.size() == 1 && i.signs[0] == std::make_pair(std::string("555"), std::string("typing")), "its chat showed typing before the note was sent on");
     i.http.script.push_back(heard(""));
     (void)i.send(Inst::update("555", "And this?"));
-    c.ok(i.asked() == 1 && i.personRow("555").compare(0, 9, "And this?") == 0 && has(i.model.last().body, "It did not reach you: it could not be written down") &&
-             !has(i.model.last().body, "reads only text"),
+    c.ok(i.asked() == 1 && i.personRow("555").compare(0, 9, "And this?") == 0 && has(i.model.last().body, "could not be written down: nothing of it reached the assistant") &&
+             !has(i.model.last().body, "cannot be read here"),
          "its own words run all the same, and the assistant is told: " + i.personRow("555"));
     i.http.script.push_back(answer(nimbusd::kCumuloHost, kHear, 200, "<html>"));
     (void)i.send(Inst::update("555"));
@@ -440,7 +440,7 @@ void caseNotHere(ndtest::Ctx& c) {
   auto st = i.send(Inst::update("555"));
   c.ok(st.turns == 0 && i.polled.size() == 1 && i.polled[0] == std::string("555 ") + nimbusd::kVoiceNotReceived, "said at once");
   st = i.send(Inst::update("555", "Listen to this"));
-  c.ok(st.turns == 1 && i.asked() == 1 && has(i.model.last().body, "Listen to this") && has(i.model.last().body, "It did not reach you"),
+  c.ok(st.turns == 1 && i.asked() == 1 && has(i.model.last().body, "Listen to this") && has(i.model.last().body, "could not be written down: nothing of it reached the assistant"),
        "its own words still run, and the assistant is told");
   i.fetchErr.clear();
   i.polled.clear();
@@ -456,7 +456,7 @@ void caseNotHere(ndtest::Ctx& c) {
   nimbus::tg::Update film = Inst::update("555");
   film.attachment.kind = nimbus::tg::Attachment::Kind::Video;
   (void)i.send(film);
-  c.ok(i.polled.back() == std::string("555 ") + nimbusd::kTgNotTaken, "a film is still not taken");
+  c.ok(i.polled.back() == std::string("555 ") + nimbus::tg::notReadLine(nimbus::tg::Side::Hosted, {nimbus::tg::Attachment::Kind::Video}), "a film is still not taken");
 }
 
 // The volume with one note that nobody heard yet, received `ago` seconds ago; the next start.

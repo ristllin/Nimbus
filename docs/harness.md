@@ -1644,8 +1644,18 @@ no reply for words.
   or a view of its row in the day stream is outside content too. The intake's own rows beside a
   turn hold no bare words: a voice note's has no text, a forwarded file's is fenced, and the
   import takes neither (`EpisodicRowSource::untaggedMedia`). The
-  hosted daemon does the same (`tg_inbound.h`). What a person replies to or quotes is not read at
-  all, so it never stands beside his words.
+  hosted daemon does the same (`tg_inbound.h`).
+- **What a message replies to stands before its words** (lane E2-IN1, `tg::replyLine` and
+  `plain::beforeReply`): one line with the time, whose message it was, a photo's ref when it is
+  known, and at most 300 bytes of it, or the part the sender picked. The assistant's and the
+  sender's own words stand in the line; another person's, a forward's included, go into the same
+  fence and mark the turn as a forward does. So do the words and addresses of a message's buttons.
+- **Every kind of Telegram message has one row** in `kRows` (`lib/core/src/orch_tg_kinds.cpp`), for
+  the device and for a hosted Nimbus: it reaches the assistant as words (a text, a location, a
+  place, a contact, a poll), as a picture, as a file or as a voice note, or it is told: the turn
+  names it as not read and its sender reads one sentence that says so. A kind the parser does not
+  know is `Other`, which is told. The compiler refuses a kind without a row, and `test_tg_kinds`
+  walks every kind on both sides.
 - **A routine's reply after outside content** (RB-U1a's `HeldNote::outside`) enters the owner's
   transcript whole inside the same fence the sub-agent results use (`fenceOutsideContent` in
   `jobs.h`: the opening line, the text with any close of the fence neutralised, the closing line).

@@ -3,6 +3,7 @@
 
 #include "nimbus/harness/jobs.h"   // fenceOutsideContent: the one fence (RB-Q2a)
 #include "nimbus/orch/command.h"   // kForwardedCommandLabel: the one label
+#include "nimbus/orch/tg_kinds.h"  // replyLine
 #include "nimbus/tg_updates.h"
 
 // plain/forwarded.h - what a Telegram update brings to a turn in words, on the plain engine and the hosted daemon's
@@ -26,10 +27,29 @@ inline std::string forwardedAsData(const std::string& sender, const std::string&
   return nimbus::orch::kForwardedCommandLabel + agent::fenceOutsideContent(body);
 }
 
-// The words an update brings: the sender's own as they are, a forward's as data. A message he replied to and the part
-// he quoted are not parsed at all (tg_updates.h), so his own reply is his own words only.
-inline std::string wordsOf(const nimbus::tg::Update& u) {
-  return u.forwarded ? forwardedAsData(u.forwardedFrom, u.text) : u.text;
+// What stands before the words of a reply (lane E2-IN1): the device's line, and under it another person's words as data,
+// inside the same fence. "" when the update replies to nothing. `photoRef`: the ref of the photo replied to, when known.
+inline std::string beforeReply(const nimbus::tg::Update& u, const std::string& photoRef = std::string()) {
+  if (!u.reply) return std::string();
+  const nimbus::tg::Reply& r = *u.reply;
+  std::string out = nimbus::tg::replyLine(r, u.date, photoRef) + "\n";
+  if (r.whose == nimbus::tg::Reply::Whose::Other && !r.text.empty())
+    out += agent::fenceOutsideContent((r.name.empty() ? "" : r.name + ": ") + r.text + (r.cut ? "..." : "")) + "\n";
+  return out;
+}
+
+// The words an update brings: the sender's own as they are, a forward's as data. A reply's stand after what it replies to,
+// and the addresses under a message's buttons after its words, as data too: a bot or a channel wrote them. A command stays
+// byte for byte: the device reads it, not the assistant.
+inline std::string wordsOf(const nimbus::tg::Update& u, const std::string& photoRef = std::string()) {
+  if (!u.forwarded && u.attachment.kind == nimbus::tg::Attachment::Kind::None && nimbus::orch::isCommandText(u.text)) return u.text;
+  const std::string gap = u.text.empty() || u.buttons.empty() ? "" : "\n";
+  const std::string own = u.forwarded         ? forwardedAsData(u.forwardedFrom, u.text + gap + u.buttons)
+                          : u.buttons.empty() ? u.text
+                                              : u.text + gap + agent::fenceOutsideContent(u.buttons);
+  std::string out = beforeReply(u, photoRef);
+  if (own.empty() && !out.empty()) out.pop_back();   // a photo sent as a reply without a word
+  return out + own;
 }
 
 }  // namespace plain

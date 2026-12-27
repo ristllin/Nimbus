@@ -45,9 +45,11 @@ make them one. Each person's role is shown on their chip; click it to cycle
 | **Guest** | Like a user, with tighter storage limits and memories that expire sooner. |
 
 Text and photos are read. A photo, or a whole album, is one message: the assistant
-looks at it if its model can, and otherwise says it could not. A video or a file gets
-one line saying what the bot reads. If it came with words, the assistant answers those
-too, and says what it could not open.
+looks at it if its model can, and otherwise says it could not. A location, a place, a
+contact or a poll reaches the assistant as words, and a message you reply to is named
+before your own words. A video, a sticker or a file gets one line saying that it can't be
+read here. If it came with words, the assistant answers those too, and knows what it could
+not open.
 
 A voice note is written down first. The chat gets back what was heard, and the assistant
 answers it like a typed message. A command such as `/clear` has to be typed: said aloud it is

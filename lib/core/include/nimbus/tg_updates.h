@@ -15,8 +15,15 @@
 // ArduinoJson, which is already a lib/core dependency.
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
+
+// Lane E2-IN1: every kind of message, what it replies to, and the addresses behind its words: the new engine's image and
+// everything built for a host. The earlier engine's image parses what it always did.
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#define NIMBUS_TG_EVERY_KIND 1
+#endif
 
 namespace nimbus {
 namespace tg {
@@ -54,11 +61,15 @@ inline bool photoLegible(uint32_t width, uint32_t height) {
 
 struct Attachment {
   // Append new kinds before Count, never reorder: the Telegram archive maps every
-  // kind to a decision (nimbus/tg_archive.h contentForKind), and its class test
-  // walks every value below Count, so a kind with no decision fails the build's tests.
+  // kind to a decision (nimbus/tg_archive.h contentForKind), and so does what a person sends
+  // in (nimbus/orch/tg_kinds.h kindRow: the assistant gets it, or is told what came). Both
+  // tables have one row a kind or the build stops, and their tests walk every value below Count.
+  // Location to Poll have no file: they are words (Update::text). Other: whatever the parser
+  // does not know.
   enum class Kind : uint8_t {
     None, Document, Photo, Voice, Video, Sticker, Other,
     Audio, VideoNote, Animation,
+    Location, Venue, Contact, Poll,
     Count
   };
   Kind        kind = Kind::None;
@@ -78,11 +89,31 @@ struct Attachment {
 
 constexpr size_t kForwardedNameMax = 60;   // bytes, cut at a character
 
+#ifdef NIMBUS_TG_EVERY_KIND
+constexpr size_t kReplyTextMax = 300;   // bytes of the message replied to, cut at a character
+
+// The message an update replies to (Telegram's reply_to_message, external_reply and quote).
+struct Reply {
+  // Whose words they are: this bot's own, the sender's own, or somebody else's (another member's, another bot's, a
+  // forwarded message's, one from another chat).
+  enum class Whose : uint8_t { Assistant, Sender, Other };
+  Whose            whose = Whose::Other;
+  Attachment::Kind kind = Attachment::Kind::None;   // what the message was, besides its words
+  std::string      name;           // who wrote it (Other only), one line of at most kForwardedNameMax bytes
+  std::string      text;           // the part the sender quoted, else the message's beginning: one line, at most kReplyTextMax
+  bool             quoted = false; // `text` is the part the sender picked
+  bool             cut = false;    // the words go on after `text`
+  int64_t          date = 0;       // when it was sent (0: not said)
+  int64_t          messageId = 0;  // in this chat (0: it is from another one)
+};
+#endif
+
 struct Update {
   int32_t     updateId = 0;
   std::string chatId;     // message.chat.id - the auth gate is on THIS, never from.id
   std::string from;       // first_name, else username
-  std::string text;       // text OR caption, fully unescaped UTF-8 ("" if neither)
+  std::string text;       // text OR caption, fully unescaped UTF-8 ("" if neither); a place, a contact and a poll in
+                          // words, and the addresses behind linked words (tg_message.h)
   bool        textIsCaption = false;
   bool        forwarded = false;   // forwarded from someone else (forward_origin, or the
                                    // older forward_from / forward_from_chat / forward_date):
@@ -92,6 +123,9 @@ struct Update {
   std::string forwardedFrom;       // who wrote it first, a person's first name or a chat's title, one line of at most
                                    // kForwardedNameMax bytes ("" when Telegram does not say): shown as data
                                    // (E2-SML2 W1, plain/forwarded.h)
+  std::shared_ptr<const Reply> reply;   // what the message replies to; null: nothing
+  std::string buttons;             // the addresses under the message's buttons, one line ("" for none): a bot or a channel
+                                   // wrote them, never the sender (plain/forwarded.h shows them as data)
 #endif
   Attachment  attachment;
   int64_t     messageId = 0;    // message.message_id (0 when absent)
@@ -106,9 +140,10 @@ struct Update {
 // okFlag is Telegram's top-level "ok". truncatedTail is set when the body ended
 // mid-JSON (incomplete input) - the caller must NOT ack past the last WHOLE
 // update it received (re-poll with limit=1 at the same offset). Updates come out
-// in wire order.
+// in wire order. `botId`: this bot's own id (tgBotIdOf its token), which tells its own messages from another bot's in a
+// group (0: not known, only a private chat's bot is then taken for it).
 bool parseUpdates(const char* body, size_t len, std::vector<Update>& out,
-                  bool& okFlag, bool& truncatedTail);
+                  bool& okFlag, bool& truncatedTail, int64_t botId = 0);
 
 }  // namespace tg
 }  // namespace nimbus

@@ -158,7 +158,7 @@ struct HostedEar {
 // had some). A forwarded note is another person's, so it goes in as data (E2-SML2 W1).
 inline std::string voiceWords(const VoiceNote& n, const std::string& heard) {
   const std::string words = n.caption.empty() ? heard : n.caption + "\n\n(voice note) " + heard;
-  return n.forwarded ? agent::plain::forwardedAsData(n.from, words) : words;
+  return n.before + (n.forwarded ? agent::plain::forwardedAsData(n.from, words) : words);
 }
 
 }  // namespace nimbusd

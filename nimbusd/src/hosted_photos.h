@@ -19,6 +19,7 @@
 #include "nimbus/orch/media_label.h"
 #include "nimbus/orch/msg_batch.h"
 #include "nimbus/orch/row_overlay.h"
+#include "nimbus/orch/tg_kinds.h"   // E2-IN1: an album's item nobody reads
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/turn_images.h"
 #include "nimbus/orch/tx/rules.h"   // photoNotShown (lane E2-ALB1)
@@ -73,6 +74,7 @@ struct VoiceNote {
   std::string caption;
   bool forwarded = false;
   std::string from;
+  std::string before;   // what the note replies to, as its turn shows it ("" for nothing; E2-IN1)
 };
 
 // One photo for a turn: its bytes, or the Files entry they are read from at turn time. Or, with `note` set, a voice note
@@ -83,6 +85,8 @@ struct PhotoIn {
   std::string why;   // set when the channel could not fetch it: what the head is told
   bool tooLarge = false;   // ... because it is over the size limit (kImagePartBytes)
   std::shared_ptr<const VoiceNote> note;
+  // E2-IN1: not a photo but an item of the same album this bot does not read (a video): it is counted and named, no more.
+  nimbus::tg::Attachment::Kind told = nimbus::tg::Attachment::Kind::None;
 };
 
 class HostedPhotos {
@@ -122,7 +126,7 @@ class HostedPhotos {
     nimbus::orch::MessageBatcher b;
     // E2-P2 (ruling 198 A1): one media message a photo, as the device's batch writes an album (one update an item,
     // the caption with the first), so every photo carries its own tag "[image k/N ref=...]". The callers bring at
-    // most kTurnImageMax (tg_inbound collectTgPhotos, web_api), inside the batch's kBatchMaxMediaPerChat.
+    // most kTurnImageMax (tg_inbound lastOfMessage, web_api), inside the batch's kBatchMaxMediaPerChat.
     for (size_t i = 0; i < photos.size(); i++) b.addMedia(chat, from, i == 0 ? caption : std::string(), (int)i, (int32_t)(i + 1));
     std::vector<std::string> refs;
     for (size_t i = 0; i < photos.size(); i++) {
@@ -210,6 +214,7 @@ class HostedPhotos {
   // Keep one photo and write its row; returns its segment in the turn's text.
   std::string takePhoto(nimbus::orch::TurnImages& set, const std::string& caption, const PhotoIn& p,
                         nimbus::orch::MediaLabel label, std::string& ref, const std::string& rowTags) {
+    if (p.told != nimbus::tg::Attachment::Kind::None) return nimbus::tg::toldItem(p.told, label.k, label.n);
     std::string bytes = p.bytes ? *p.bytes : std::string();
     if (bytes.empty() && (!p.why.empty() || !h_.fetchFile || !h_.fetchFile(p.project, p.name, bytes))) {
       label.cls = nimbus::orch::MediaClass::FetchFailed;

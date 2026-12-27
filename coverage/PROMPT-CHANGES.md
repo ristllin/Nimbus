@@ -3342,3 +3342,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-SUB1 (27 Dec 2026, the review of v6.5.0, commit B; ruling 704)
 - prd: section 6 (sub-agents); section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: "no such file" stood for a file nobody had looked for: with the card away the reason is ": no SD card", and a search of the chat for an older photo that ran out of time says ": the search for it was cut short". A HEIC or BMP photo read "no photo"; the reason names the kinds that go ("no JPEG, PNG, WebP or still GIF"). A provider's own tool named for a helper on Z.ai, Cumulo or an own endpoint was dropped without a word, for a helper gets no tools there; the start runs as before and its answer says "; on zai a helper has no web_search tool". A skill without a text starts nothing ("skill blank: the file is empty"). Tests: test_plain_helper_files, nimbusd/tests/test_engine2_sub1.cpp.
+
+### PC-0795: every kind of chat message is named, a reply says what it replies to, links keep their address
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 958 -> 1668
+- sha8: 120cf2c4 -> 21adb719
+- lane: E2-IN1 (27 Dec 2026, step 1, findings incoming 2, 3, 5 and M2 and files-photos 2 of the audit, ordered by the coordinator)
+- prd: section 8.1 (what reaches the assistant); AGENTS.md rule 9 (facts, no orders)
+- why: a location, a contact, a poll, a sticker, a video, a video message and an audio file sent over Telegram vanished on the device without a word to anyone, a caption lost what it stood under, a reply arrived without the message it replied to, and a linked word without its address. One table (lib/core/src/orch_tg_kinds.cpp) says for the device and a Virtual Nimbus what becomes of each kind. New words, each only when its case occurs: "[The sender shared a location: 51.5, -0.12]" (a place, a contact and a poll alike); "[video 3/5] (it came with this message and cannot be read here: nothing of it reached the assistant)", which replaces the hosted "[The sender also attached a video ... Say so, and do not guess what it holds.]", an order; "[In reply to the assistant's message of 09:58: "..."]", with at most 300 bytes of it (another person's words go into the existing fence as data); "[Buttons under this message: ...]" inside that fence; how many links were left out as too long. The sentence a person reads about what was not read stands apart (orch_tg_not_read.cpp) and is no model text. The class's ceiling moves by exactly this. Tests: test_tg_kinds, nimbusd/tests/test_tg_kinds.cpp, test_plain_rails test_a_reply_to_somebody_elses_words_marks_the_turn.

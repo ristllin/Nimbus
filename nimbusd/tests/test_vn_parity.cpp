@@ -1173,7 +1173,7 @@ static void testTelegramRest(ndtest::Ctx& c) {
   using K = nimbus::tg::Attachment::Kind;
   const struct { K kind; const char* word; } cases[] = {
       {K::Document, "file"},   {K::Voice, "voice note"},  {K::Video, "video"},      {K::Sticker, "sticker"},
-      {K::Audio, "audio"},     {K::VideoNote, "video"},   {K::Animation, "animation"}, {K::Other, "attachment"}};
+      {K::Audio, "audio"},     {K::VideoNote, "video"},   {K::Animation, "animation"}, {K::Other, "attachment"}};   // every kind, from Telegram's JSON: test_tg_kinds
   for (const auto& kase : cases) {
     sent.clear();
     turnTexts.clear();
@@ -1187,8 +1187,9 @@ static void testTelegramRest(ndtest::Ctx& c) {
     c.eqi((long)turnTexts.size(), 1, std::string(kase.word) + ": the words reach a turn");
     c.ok(!turnTexts.empty() && has(turnTexts[0], "what is the total") && has(turnTexts[0], kase.word),
          std::string(kase.word) + ": and the head is told what came with them");
-    c.ok(!turnTexts.empty() && has(turnTexts[0], "did not reach you"), std::string(kase.word) + ": that it did not reach it");
-    c.ok(sent.size() == 1 && has(sent[0], "text and photos"), std::string(kase.word) + ": and the sender hears what this bot reads");
+    c.ok(!turnTexts.empty() && has(turnTexts[0], "nothing of it reached the assistant"), std::string(kase.word) + ": that it did not reach it");
+    c.ok(sent.size() == 1 && has(sent[0], nimbus::tg::kindRow(kase.kind).a) && has(sent[0], "Send what matters in it as text"),
+         std::string(kase.word) + ": and the sender reads that it was not read, and what helps");
   }
   // Plain words are plain words: nothing is added.
   sent.clear();
