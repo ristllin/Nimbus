@@ -1,6 +1,7 @@
 #include <unity.h>
 
 #include <cstdint>
+#include <cstdio>
 
 // The pure policy behind CUM-447's low-memory verify deferral: the reason token +
 // number decision, and the bounded self-retry backoff. Host-testable because the
@@ -187,6 +188,61 @@ static void test_probe_rearm_before_the_starter_returns_is_kept() {
   TEST_ASSERT_FALSE(q.due(1002));
   TEST_ASSERT_EQUAL_UINT32(1001 + WorkspaceProbeQueue::kRetryMs, q.nextAt());
   TEST_ASSERT_EQUAL_UINT8(1, q.tries());
+}
+
+// Lane E2-FIX650, item 114: Refresh and Check on the Connectors page took 71 to 199 s when a page was loading at the moment
+// of the start. The worker needs 24,576 B, the start was refused, and each refusal cost 2 minutes and one of three tries.
+// The pump looks for the room now, once a second, and spends nothing while it waits.
+static void test_fix650_a_start_waits_for_its_room_and_spends_no_try() {
+  using Room = WorkspaceProbeQueue::Room;
+  WorkspaceProbeQueue q;
+  q.request(1000, 0);
+  const uint32_t gen = q.generation();
+  TEST_ASSERT_EQUAL((int)Room::Began, (int)q.look(gen, false));   // the one log line of this wait
+  for (int s = 1; s < 5; ++s) TEST_ASSERT_EQUAL((int)Room::Wait, (int)q.look(gen, false));
+  TEST_ASSERT_TRUE_MESSAGE(q.due(6000), "still due: the next look is a second away, not two minutes");
+  TEST_ASSERT_EQUAL((int)Room::Start, (int)q.look(gen, true));
+  TEST_ASSERT_EQUAL_UINT8(0, q.tries());
+  // The room is there at once: no wait at all. A later step of the same sweep that finds none waits afresh.
+  TEST_ASSERT_EQUAL((int)Room::Start, (int)q.look(gen, true));
+  TEST_ASSERT_EQUAL((int)Room::Began, (int)q.look(gen, false));
+}
+
+// Two minutes without room: the start is tried as before, and its own refusal counts as before (three tries, then the slow
+// clock). A new press begins its own wait.
+static void test_fix650_a_wait_for_room_ends() {
+  using Room = WorkspaceProbeQueue::Room;
+  WorkspaceProbeQueue q;
+  q.request(0, 0);
+  uint32_t gen = q.generation();
+  int waited = 0;
+  while (q.look(gen, false) != Room::Start) TEST_ASSERT_TRUE(++waited <= WorkspaceProbeQueue::kRoomLooks);
+  TEST_ASSERT_EQUAL(120, waited);
+  TEST_ASSERT_EQUAL((int)WorkspaceProbeQueue::Rearm::Retry, (int)q.rearm(gen, 120000, true));
+  TEST_ASSERT_EQUAL((int)Room::Began, (int)q.look(gen, false));
+  for (int s = 0; s < 100; ++s) q.look(gen, false);
+  q.request(300000, 0);
+  gen = q.generation();
+  waited = 0;
+  while (q.look(gen, false) != Room::Start) ++waited;
+  TEST_ASSERT_EQUAL_MESSAGE(120, waited, "a new press has its own two minutes");
+}
+
+// The pump asks before it starts, by the two figures the start itself is refused for. A pin: the seam is Arduino-only.
+static void test_fix650_the_pump_looks_before_it_starts() {
+  FILE* f = std::fopen("src/agent/provider_verify.cpp", "rb");
+  TEST_ASSERT_NOT_NULL(f);
+  std::string src(400000, 0);
+  src.resize(std::fread(&src[0], 1, src.size(), f));
+  std::fclose(f);
+  const size_t two = src.find("  pumpDiscoverySlowClock(now);");
+  const size_t look = src.find("if (!roomForDiscovery(gen)) return false;", two);
+  const size_t start = src.find("if (!startTask(\"mistral\", /*wsOnly=*/true))", two);
+  TEST_ASSERT_TRUE(two != std::string::npos && look != std::string::npos && start != std::string::npos && look < start);
+  const size_t room = src.find("static bool roomForDiscovery(uint32_t gen) {");
+  const std::string body = src.substr(room, src.find("\n}\n", room) - room);
+  TEST_ASSERT_TRUE(body.find("spawnVerdict(kVerifyStackBytes, freeB, false)") != std::string::npos);
+  TEST_ASSERT_TRUE(body.find("VERIFY_MIN_MAX8") != std::string::npos);
 }
 
 // (b) A save made while a fetch runs (the listing predates it) stays queued after
@@ -623,6 +679,9 @@ static void test_the_inline_refresh_has_one_hard_budget() {
 
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_fix650_a_start_waits_for_its_room_and_spends_no_try);
+  RUN_TEST(test_fix650_a_wait_for_room_ends);
+  RUN_TEST(test_fix650_the_pump_looks_before_it_starts);
   RUN_TEST(test_defer_reason_is_the_class_not_a_point);
   RUN_TEST(test_backoff_sequence_is_bounded_and_capped);
   RUN_TEST(test_clear_resets_the_streak);

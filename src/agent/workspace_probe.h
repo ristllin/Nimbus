@@ -65,6 +65,20 @@ class WorkspaceProbeQueue {
     nextAt_ = now + kRetryMs;
     return Rearm::Retry;
   }
+  // Lane E2-FIX650 (item 114): is there room for the worker? The pump's look before a start for `gen`, once a second.
+  // Without room it waits (Began: the wait's first look) and spends no try; after kRoomLooks looks it starts anyway, and the
+  // start's own refusal counts as always. A newer request waits afresh. The main loop alone looks.
+  enum class Room : uint8_t { Start, Began, Wait };
+  static const uint8_t kRoomLooks = 120;
+  Room look(uint32_t gen, bool room) {
+    if (looksGen_ != (uint8_t)gen) looks_ = 0;
+    looksGen_ = (uint8_t)gen;
+    if (room || looks_ >= kRoomLooks) {
+      looks_ = 0;
+      return Room::Start;
+    }
+    return looks_++ ? Room::Wait : Room::Began;
+  }
   // Tries spent on the current request.
   uint8_t tries() const { return triesGen_.load() == req_.load() ? tries_.load() : (uint8_t)0; }
   uint32_t nextAt() const { return nextAt_.load(); }
@@ -81,6 +95,7 @@ class WorkspaceProbeQueue {
   std::atomic<uint32_t> nextAt_{0};
   std::atomic<uint32_t> triesGen_{0};   // the generation `tries_` counts for
   std::atomic<uint8_t>  tries_{0};
+  uint8_t looks_ = 0, looksGen_ = 0;   // looks without room, for the generation with this low byte (in tries_' padding)
 };
 
 // ---- one attempt, yielding to the owner ------------------------------------------
