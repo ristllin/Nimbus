@@ -206,7 +206,8 @@ void unchanged(ndtest::Ctx& c, const Data& d, const char* needle) {
 void caseReferred(ndtest::Ctx& c) {
   std::printf("  (d) something names a row by its number\n");
   struct Mark { const char* file; const char* bytes; };
-  for (const Mark& m : {Mark{"/mem/chatsum.txt", "owner\t1;m00000006\n"}, Mark{"/mem/tx/owner/seg-000001.jsonl", "{}\n"}}) {
+  for (const Mark& m : {Mark{"/mem/chatsum.txt", "owner\t1;m00000006\n"},
+                        Mark{"/mem/rowtext.txt", "{\"id\":\"m00000007\",\"text\":\"a jar\"}\n"}, Mark{"/mem/tx/owner/seg-000001.jsonl", "{}\n"}}) {
     Data d("referred");
     mixed(d);
     nimbusd::fsutil::writeFileAtomic(d.dir + m.file, m.bytes);

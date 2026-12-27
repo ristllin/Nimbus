@@ -23,9 +23,9 @@
 // takes rows by number, so it took none of them. Before the day streams are read, every row from the first one without a
 // number on gets the next number, in file order: the order in which every release reads them. Rows before it keep
 // theirs. A release that ran in between numbered its own rows from 2 on; those numbers change too, which is safe only
-// while nothing on the volume names a row by its number (a fold record, engine 2's store, a "turn:" tag). Where
-// something does, nothing is changed and engine 2 does not start: the earlier engine keeps the conversation and
-// /api/state says why (engine2Refused).
+// while nothing on the volume names a row by its number: a summary's record, a photo's settled text, engine 2's store, a
+// "turn:" tag (v4.5.13 writes none of them). Where something does, nothing is changed and engine 2 does not start: the
+// earlier engine keeps the conversation and /api/state says why (engine2Refused).
 //
 // Safe to kill at any point. The old files are first copied whole to <data>/before-v6/episodic (outside mem/, which a
 // backup holds in memory). Then the day files are written new, each at once, the newest first and the one with the
@@ -119,10 +119,11 @@ class MoveIn {
   }
 
   bool namedByNumber() const {
-    std::string fold;
-    (void)fsutil::readFile(data_ + "/mem/chatsum.txt", fold);
+    std::string fold, photos;
+    (void)fsutil::readFile(data_ + "/mem/chatsum.txt", fold);     // the summaries: covered through a row
+    (void)fsutil::readFile(data_ + "/mem/rowtext.txt", photos);   // a photo row's settled text, by its row
     struct stat st;
-    return tagged_ || !fold.empty() || ::stat((data_ + "/mem/tx").c_str(), &st) == 0;
+    return tagged_ || !fold.empty() || !photos.empty() || ::stat((data_ + "/mem/tx").c_str(), &st) == 0;
   }
 
   // The old files, once: a copy is there already when an earlier start was killed after it.

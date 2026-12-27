@@ -23,10 +23,12 @@
 //   NIMBUSD_WEB_TOKEN, NIMBUSD_DEVICE_NAME, NIMBUSD_PRIORITY,
 //   NIMBUSD_SUB_PRIORITY, NIMBUSD_ORCH_HOST, NIMBUSD_TOOL_LOOP (1),
 //   TELEGRAM_BOT_TOKEN, OPENAI_API_KEY / ANTHROPIC_API_KEY / MISTRAL_API_KEY,
-//   TAVILY_API_KEY, TZ, NIMBUSD_ENGINE (1; 2 runs every approved chat on engine 2, Claude heads
-//   only; <data>/mem/engine.json, written by POST /api/engine, wins when it holds 1 or 2), NIMBUSD_E2_PROFILE (the owner's pinned engine-2 profile, "" = full), NIMBUSD_E2_BODY_CAP
+//   TAVILY_API_KEY, TZ, NIMBUSD_ENGINE (the image sets 2: every approved chat runs on engine 2; 1, and
+//   no value at all, is the earlier engine; <data>/mem/engine.json, written by POST /api/engine, wins when it holds 1
+//   or 2), NIMBUSD_E2_PROFILE (the owner's pinned engine-2 profile, "" = full), NIMBUSD_E2_BODY_CAP
 //   (with NIMBUSD_TEST_CLOCK=1 only: a smaller request body cap in bytes, so a test reaches the overflow
-//   ladder at a small cost).
+//   ladder at a small cost), NIMBUSD_TEST_PROVIDER (the environment only, with NIMBUSD_TEST_CLOCK=1 only: every
+//   request goes to this stand-in on 127.0.0.1).
 //   NIMBUSD_TG_CHAT_ID is LEGACY: an optional one-time seed of
 //   the Telegram allowlist, which the owner manages in the web app (CUM-459).
 #include <algorithm>
@@ -186,6 +188,23 @@ bool testDeviceCaps(const nimbusd::Config& cfg) {
   return on;
 }
 
+// Lane E2-MOV1: the stand-in for every service of a test instance (daemon_http.h testProviderGate), said either way.
+void useTestProvider(const nimbusd::Config& cfg) {
+  const char* base = std::getenv("NIMBUSD_TEST_PROVIDER");
+  std::string line;
+  if (nimbusd::testProviderGate(base ? base : "", nimbusd::vclock::testClockEnabled(), cfg.get("NIMBUSD_WEB_TOKEN"),
+                                cfg.get("NIMBUSD_CONTROL_ADDR", "127.0.0.1"), line))
+    nimbusd::testProviderBase() = base;
+  if (!line.empty()) logLine(line);
+}
+
+// Lane E2-MOV1: engine 2 runs, so the earlier engine's working notes go once into project export-pre-v2.
+void exportEarlierNotes(nimbusd::NimbusdRig& rig, const std::string& dataDir) {
+  std::vector<nimbus::orch::OpenQEntry> open;
+  (void)rig.openQContext().withOpenQ([&open](nimbus::orch::OpenQuestions& q) { open = q.entries(); });
+  nimbusd::exportEarlierNotes(dataDir, rig.files(), rig.scratchpad(), open);
+}
+
 // Lane E2-Z9: the hosted halves of lane E2-Z6's binding deps: the owner's directive, open questions and engine-2
 // settings from the instance's stores, the truth check's probe key (the probe wire is the Anthropic Messages host
 // only), the Members page's principal, the router ladder's default and pick, and the members' held notes.
@@ -313,6 +332,7 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
                          std::function<void(const std::string&, const std::string&)> deliver,
                          std::atomic<nimbusd::TelegramChannel*>* sender, std::unique_ptr<nimbusd::Engine2Host>& out) {
   if (rig.engineNumber() != 2) return std::string();   // lane E2-P-HOST2: mem/engine.json, else NIMBUSD_ENGINE
+  if (!nimbusd::moveInRefusal().empty()) return nimbusd::moveInRefusal();   // lane E2-MOV1: its import would miss rows
   nimbusd::Engine2Options o;
   o.dataDir = cfg.get("NIMBUSD_DATA_DIR", "/data");
   o.reportsWaitForQuiet = true;   // lane E2-Z38, E2-Z41: a routine's sub-agent report waits through quiet hours
@@ -395,6 +415,7 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
   out.reset(new nimbusd::Engine2Host(o));
   const std::string why = out->start();
   if (!why.empty()) return why;
+  exportEarlierNotes(rig, o.dataDir);
   nimbusd::useEngine2Docs();   // lane E2-Z9 (E2-Z3 leftover): engine 2 serves its own docs pack
   nimbusd::Engine2Host* host = out.get();
   rig.setEngine2Fire([host](const nimbus::orch::LoopFireRequest& r) { return host->fire(r); });
@@ -459,6 +480,7 @@ void queueStartupChecks(nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng) {
 bool served(const std::unique_ptr<nimbusd::Engine2Host>& host, const std::string& refused) { return host && refused.empty(); }
 
 int runDaemon(nimbusd::Config& cfg) {
+  useTestProvider(cfg);
   auto opt = buildOptions(cfg);
   logStartupConfig(cfg, opt);
 
