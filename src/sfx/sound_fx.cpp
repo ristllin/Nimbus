@@ -120,15 +120,61 @@ const nimbus::sfx::PackedClip* embeddedClip(Ev e) {
   return nullptr;
 }
 
-// The built-in clip, unpacked into PSRAM for as long as it plays (at most 59,409 B), never into internal memory.
-// `clipRoom` turns false when PSRAM had no room for it: then the speaker was not asked at all.
+// What one built-in clip takes, for the bench (test builds, console SFX <slug>): the time to unpack it, and PSRAM free
+// and in its largest block before, while and after it plays. The first line comes right before the speaker is asked.
+#ifdef NIMBUS_TEST
+class ClipProbe {
+ public:
+  explicit ClipProbe(const nimbus::sfx::PackedClip& c) : c_(c), before_(now()), at_(micros()) {}
+  void unpacked() {
+    const uint32_t us = micros() - at_;
+    const Psram during = now();
+    Serial.printf("SFXCLIP %s ready unpack=%uus psram before=%u/%u during=%u/%u\n", c_.slug, (unsigned)us,
+                  before_.free, before_.largest, during.free, during.largest);
+    at_ = micros();
+  }
+  void done() {
+    const uint32_t ms = (micros() - at_) / 1000;
+    const Psram after = now();
+    Serial.printf("SFXCLIP %s done play=%ums of %ums psram after=%u/%u\n", c_.slug, (unsigned)ms,
+                  (unsigned)(c_.samples * 1000 / c_.rate), after.free, after.largest);
+  }
+
+ private:
+  struct Psram {
+    unsigned free, largest;
+  };
+  static Psram now() {
+    return {(unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)};
+  }
+  const nimbus::sfx::PackedClip& c_;
+  Psram before_;
+  uint32_t at_;
+};
+#else
+struct ClipProbe {
+  explicit ClipProbe(const nimbus::sfx::PackedClip&) {}
+  void unpacked() {}
+  void done() {}
+};
+#endif
+
+// The built-in clip, unpacked into PSRAM for as long as it plays: one piece of at most 59,409 B, never internal
+// memory. When PSRAM has no such piece nothing plays, the log says so once (until a clip finds room again), and
+// `clipRoom` turns false, so that it does not count as a memory failure of the speaker, which was not asked at all.
 bool playEmbedded(Ev e, bool& clipRoom) {
   using nimbus::sfx::ClipPlay;
   const nimbus::sfx::PackedClip* c = embeddedClip(e);
   if (!c) return false;
+  ClipProbe probe(*c);
   const ClipPlay r = nimbus::sfx::playClip(
       *c, [](size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }, heap_caps_free,
-      solide::audio::playPcm);
+      [&probe](const int16_t* pcm, size_t n, uint32_t rate) {
+        probe.unpacked();
+        return solide::audio::playPcm(pcm, n, rate);
+      });
+  probe.done();
   clipRoom = r != ClipPlay::NoMemory;
   if (g_cueGate.clipLineDue(clipRoom)) agent::alogf("sfx: %s did not play: no PSRAM to unpack it", c->slug);
   return r == ClipPlay::Played;

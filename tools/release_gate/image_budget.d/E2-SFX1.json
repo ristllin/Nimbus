@@ -1,0 +1,5 @@
+{
+  "lane": "E2-SFX1",
+  "allowance_bytes": -125000,
+  "why": "A promised deletion (ruling 703): the 12 built-in sounds ride packed without loss, 181,532 B of samples in 53,482 B, and the unpacking costs about 350 B of code. Measured in the lane's own worktree, base 628284030: -127,520 B on esp32s3-cyd-e2, static internal RAM +0 B. No image grows."
+}

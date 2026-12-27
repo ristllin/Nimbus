@@ -36,7 +36,7 @@ enum class ClipPlay : uint8_t {
   Played,
   NotOpened,   // the speaker refused it
   Damaged,
-  NoMemory,    // no working memory: nothing was unpacked, the speaker was not asked
+  NoMemory,    // no working memory in one piece: nothing plays, and the speaker was not asked (not its failure)
 };
 
 // One clip from flash to the speaker. `alloc(bytes)` gives the working memory or nullptr, `release(p)` takes it back

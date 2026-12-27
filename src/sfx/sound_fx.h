@@ -18,7 +18,8 @@
 //   -> SD /sfx/<theme>/<slug>-<n>.wav  (random variant; counts from the synced
 //                                       manifest)         [theme = sfxTheme()]
 //   -> SD /sfx/general/<slug>-<n>.wav
-//   -> embedded basic clip (src/sfx/sfx_basic_data.h, flash rodata, playPcm)
+//   -> embedded basic clip (src/sfx/sfx_basic_data.h, packed in flash, unpacked
+//      into PSRAM while it plays; no room there: silence and one log line)
 //   -> silence
 //
 // Playback runs on a dedicated LOW-priority task (solide::audio is synchronous;
