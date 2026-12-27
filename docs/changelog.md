@@ -6,6 +6,45 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
+## v6.4.2 - Controls on the device's web page that did nothing work again
+
+A small release for one fault of the web page. The update line the device shows is docs/release-notes/v6.4.2.txt: "Saving the device name,
+timezone and day start on the web page works again". The earlier engine (v5.2.x) does not have this fault and gets no new release.
+
+- **Controls that did nothing.**
+  - **What was wrong:** since v6.0.0 an error in the page stopped it half way through setting itself up, and nothing told you. Everything
+    after that point was dead, on every device:
+    - Save for the device name (Home);
+    - Save for the timezone, "Use this computer's timezone", Save for "Day starts at", and Sync now beside the device clock (Device >
+      Mode & identity);
+    - "Customize battery mode" opened an empty list (Device > Battery);
+    - the Touch orientation switches (Device > Display) did not show on the screens they are for.
+  - **What is better:** all of them work. If one part of the page fails, the others go on, and the error shows in the browser's console.
+- **Copy buttons.** When you open the page by the device's address at home, "Copy code" for the Cloud link code and a tap on the device sign-in
+  code copied nothing, and Copy beside the device's address was missing. They copy now. If the browser refuses, the page says so.
+- **Right after the page opens.** About 20 switches, lists and buttons did nothing when you used them before the device's first answer, for
+  example Display flip, Automatic updates and Voice replies. They are greyed out now until that answer is there. The two settings for wake-ups
+  can be used at once.
+- **After Restart, Power Off or a reset,** answers that still arrive no longer cause errors in the page.
+- **Who gets it by itself.** The same rule as v6.4.1: with automatic updates on (they are off unless you turned them on), a device on v6.0.0
+  up to v6.4.1 installs it by itself, whatever the model. `/update` or Install Update on the web page installs it too. Coming from v5.2.x or
+  older, read the v6.4.0 and v6.0.0 entries first.
+
+### Measured
+
+- The free room and the memory of the images follow with the next commit.
+
+### Known limits
+
+The limits listed for v6.4.1 still hold. Hosted instances (Virtual Nimbus) stay on v5.2.1, whose page does not have the fault with the dead
+controls.
+
+### Checked on a device
+
+The board step is still to come.
+
+No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
+
 ## v6.4.1 - You read why no AI service could answer, and backups get your photos
 
 A small release with fixes for what we found on 24 December. The update line the device shows is docs/release-notes/v6.4.1.txt: "When

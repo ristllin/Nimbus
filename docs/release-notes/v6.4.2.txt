@@ -1,0 +1,1 @@
+Saving the device name, timezone and day start on the web page works again
