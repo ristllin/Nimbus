@@ -18,7 +18,7 @@ commands are in [Tools and commands](e2-tools-and-commands.md).
 | `search` | `query`; `scope` history (default), notes, files (`project` narrows) or memories; `from`, `to`, `before`. |
 | `view` | `id`: `r...` a message or result, `m...` an earlier-engine message, `p...` a photo. |
 | `web_search` | `query`. Hidden while no search key is set. |
-| `send` | `kind` text, file, photo or voice; `chat` for another allowed chat; `ask` when it asks. |
+| `send` | `kind` text, file (the file itself, a picture too), photo (compressed by Telegram, with a preview) or voice; `chat` for another allowed chat; `ask` when it asks. |
 | `schedule` | `op`, `kind` reminder, routine or wakeup, `id`, `when`, `every`, `text`; `chat` for another allowed chat (the owner's word only). |
 | `calc` | `expression`. |
 | `agent_start` | `name`, `task`, up to 8 `files` (texts, photos, PDFs), optionally `provider`, `model`, `skill`, `connector` or `fresh`. |

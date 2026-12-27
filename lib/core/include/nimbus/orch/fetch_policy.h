@@ -79,6 +79,7 @@ struct FetchReq {
   uint64_t    bytes = 0;       // downloaded size (Done)
   bool        told = false;    // its outcome was handed to the asking chat (takeOutcomes, E2-OWN1)
   std::string chat;            // the routing chat whose turn asked ("" outside a turn): it gets the outcome (E2-OWN1)
+  bool        approved = false;   // the owner allowed it by hand, and was promised a message (E2-SAY1)
   FetchFail   fail;            // why it ended unsaved (Denied, Failed), set where it ends (E2-OWN1)
 };
 

@@ -21,7 +21,7 @@ Every request carries these tools:
 | `search` | Searches by words: this chat's history (the default), the unpinned notes (`notes`), text files (`files`) or the earlier engine's memories (`memories`, by meaning). |
 | `web_search` | Searches the web. Results are outside content. |
 | `view` | Opens one stored item in full by id: `r...` (a message or a result), `m...` (the earlier engine's message), `p...` (a photo, shown again). |
-| `send` | Sends to this chat, or an allowed chat by id: `text`, `file` or `photo` (by path), or `voice`. |
+| `send` | Sends to this chat, or an allowed chat by id: `text`, `file` (the file itself, a picture too) or `photo` (by path), or `voice`. Several files go out in order; a caption over 1,024 characters goes on as a text message. |
 | `schedule` | Reminders, routines and wake-ups: create, update, delete and list. |
 | `calc` | Exact decimal arithmetic on one expression. |
 | `agent_start` | Starts a sub-agent job; its report arrives later as its own message. |

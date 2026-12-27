@@ -405,6 +405,7 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
   };
   o.paused = [] { return nimbus::orch::spendFrozen(); };   // lane E2-FIX7: engine 2 fails closed at the ceiling
   bindEngine2Parts(rig, o);
+  o.send.hasBot = [sender] { return sender->load(std::memory_order_acquire) != nullptr; };
   o.send.media = [sender](const std::string& chat, const std::string& kind, const std::string& name,
                           const std::string& bytes, const std::string& caption) {
     nimbusd::TelegramChannel* s = sender->load(std::memory_order_acquire);

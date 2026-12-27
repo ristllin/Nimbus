@@ -10,6 +10,7 @@
 #include "nimbus/harness/skill_store.h"   // the /skill table and words (lane E2-P-SKILL)
 #include "nimbus/orch/caps.h"                // kLoopPromptMax
 #include "nimbus/orch/command.h"
+#include "nimbus/orch/fetch_policy.h"        // FetchFail: why a download ended unsaved
 #include "nimbus/orch/loops.h"               // kWakeupMinSec, kWakeupMaxSec
 #include "nimbus/orch/notes.h"              // the held notes /prefs answers
 #include "nimbus/orch/prefs_tools.h"        // prefsCommand: engine 1's /prefs
@@ -525,6 +526,28 @@ inline std::string rulesImportLine(const nimbus::orch::tx::RulesImportOutcome& o
          (o.unseen == 1 ? std::string("one of your rules") : std::to_string(o.unseen) + " of your rules") +
          " yet because its notes are full. To make room, send /prefs remove note and the name of a note you no longer need "
          "(see /prefs).";
+}
+
+// Lane E2-SAY1: the person's line for a download that ended unsaved, by its reason's class alone (as fetchWhy tells the
+// assistant): the request's own reason text never reaches it. `site`: the address's host.
+inline std::string fetchFailedLine(const std::string& name, const std::string& site, const nimbus::orch::FetchFail& f) {
+  using W = nimbus::orch::FetchWhy;
+  const std::string head = "Couldn't download \"" + name + "\" from " + site;
+  switch (f.why) {
+    case W::Denied: return "Declined. \"" + name + "\" won't be downloaded.";
+    case W::Off: return head + " because downloads are off. You can turn them on under Assistant, then Safety.";
+    case W::ScanBlocked: return "The assistant didn't save \"" + name + "\" from " + site + " because it didn't look safe.";
+    case W::ScanUnavailable:
+      return head + " because it can't be checked for safety right now. If you trust it, you can download it yourself and add "
+                    "it on the Files page.";
+    case W::Network: return head + ". The site didn't answer. Check the address, or try again later.";
+    case W::Http:
+      return head + ". The site answered with an error (HTTP " + std::to_string(f.http) + "). Check the address, or try again later.";
+    case W::TooLarge: return head + " because the file is too large to store here.";
+    case W::Storage: return head + " because it couldn't be saved. Check the memory card and its free space.";
+    case W::Other: break;
+  }
+  return head + ". Try again later.";
 }
 
 // Whether held note `id` waits for `owner`; `unread` when the shelf cannot be read.

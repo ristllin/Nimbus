@@ -205,7 +205,9 @@ std::vector<std::string> audioFiles(const nimbus::orch::Principal& who, size_t m
 // files.send's delivery, shared by engine 1's files.send and engine 2's send (lane E2-P-OUT1):
 // the file as `who` may read it, to an allowlisted Telegram chat, queued on the media lane (an
 // image as a photo, else a document). photoOnly: a file that is not an image is NotImage.
-enum class StoredSend : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy };
+// Full, NotSetUp (E2-SAY1): the queue holds as many as it can, no bot token. A picture goes as the file itself unless
+// photoOnly asks for a photo (engine 1: always as a photo).
+enum class StoredSend : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy, Full, NotSetUp };
 StoredSend sendStored(const std::string& project, const std::string& name, const String& chatId,
                       const nimbus::orch::Principal& who, bool photoOnly, const String& caption);
 

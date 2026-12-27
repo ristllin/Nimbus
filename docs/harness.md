@@ -1299,6 +1299,12 @@ device binds it in `src/agent/schedule_device.cpp`, nimbusd in `hosted_loops.h`
   default tools (web_search, read_file; `send` is not registered on engine 2), nothing else: none of
   engine 1's connectors (calendar, mail), sub-agents, memory or file writes. Firing it rewrites
   nothing; loops.json changes only by the tick's own counters, which engine 1 reads.
+- **Files on their way out (lane E2-SAY1).** `telegram::sendMediaSd` puts a file into a queue of 8 in PSRAM
+  (`nimbus/net/media_out.h`: an item is filled whole or refused); the turn task sends what waits, oldest first, before a
+  reply goes out and once a poll cycle, and when a ninth file comes inside a turn. `send` with kind file uses
+  `sendDocument`, kind photo `sendPhoto`. A caption over Telegram's 1,024 characters is cut at a word (`cutCaption`), its
+  rest follows as text, and the result says so. Each refusal has its own words (queue full, no bot, not taken).
+- **A download that ends unsaved is told** (`fetchFailedLine`, by the class of its reason alone), as a saved one is.
 - **Commands.** `/loops` and `/loop approve|deny|off|on|delete|grants` act on the same table as on
   engine 1 (`/loop approve <id>` is how a routine the assistant made gets approved on engine 2;
   `/loop delete` also removes its state file). `/remind <when> <what>` makes the reminder through

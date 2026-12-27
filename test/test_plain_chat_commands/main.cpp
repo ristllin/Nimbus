@@ -5,6 +5,7 @@
 #include <unity.h>
 
 #include <map>
+#include <set>
 #include <string>
 
 #include "../support/tx_battery/mem_files.h"
@@ -791,6 +792,23 @@ static void test_e2say1_the_pages_refusal() {
   }
 }
 
+// Lane E2-SAY1: every way a download can end unsaved is a sentence for the person, by its class alone (the status for a
+// site's error), with the file and the site in it.
+static void test_e2say1_a_failed_download_is_told() {
+  using W = nimbus::orch::FetchWhy;
+  std::set<std::string> lines;
+  for (int i = 0; i <= int(W::Storage); ++i) {
+    nimbus::orch::FetchFail f;
+    f.why = W(i);
+    f.http = 404;
+    const std::string line = agent::plain::fetchFailedLine("tone.mp3", "example.com", f);
+    TEST_ASSERT_TRUE_MESSAGE(line.find("\"tone.mp3\"") != std::string::npos && line.back() == '.', line.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(W(i) == W::Denied || line.find("example.com") != std::string::npos, line.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(W(i) == W::Http, line.find("404") != std::string::npos, line.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(lines.insert(line).second, line.c_str());
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_verb_of_the_table_has_its_route);
@@ -816,5 +834,6 @@ int main(int, char**) {
   RUN_TEST(test_a_second_chats_compact_waits_its_turn);
   RUN_TEST(test_e2par1_help_on_engine_2_says_what_clear_and_compact_do);
   RUN_TEST(test_e2say1_the_pages_refusal);
+  RUN_TEST(test_e2say1_a_failed_download_is_told);
   return UNITY_END();
 }

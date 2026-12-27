@@ -58,6 +58,7 @@
 #include "nimbus/net/tg_link.h"       // the kept session's questions: a file, typing (host-tested)
 #include "nimbus/net/tg_owner.h"      // which chat the device's notices go to (host-tested)
 #include "nimbus/net/owner_notice.h"  // a notice with no Telegram owner goes to the web chat (host-tested)
+#include "nimbus/net/media_out.h"     // a file on its way out: the queue's item (E2-SAY1)
 #include "nimbus/net/tg_media_memo.h" // blob-hash dedupe of the description step (host-tested)
 #include <new>                        // placement new: the memo lives in PSRAM
 #include "nimbus/sys/breadcrumb.h"    // crc32: the firmware build id of the guard record
@@ -186,6 +187,13 @@ static uint32_t deviceEpoch() {
 }
 
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SAY1: the files and photos on their way out, oldest first: a short queue in PSRAM, as the replies have. The turn
+// task sends them (drainMedia), one TLS session at a time, before the replies that follow them.
+static constexpr int MEDIA_QUEUE_DEPTH = 8;
+static QueueHandle_t g_mediaQ = nullptr;
+static nimbus::net::MediaItem& s_mediaOut = ::nimbus::psramStatic<nimbus::net::MediaItem>();   // the one being sent
+#else
 // A media file to SEND (device -> owner), drained on the poll task after the poll
 // socket closes so only one TLS session is ever resident. One slot: the next
 // send overwrites a still-pending one (media sends are rare + owner-facing).
@@ -202,6 +210,7 @@ static PendingMedia& g_media = ::nimbus::psramStatic<PendingMedia>();   // PSRAM
 // main loop) while the poll task drains g_media - publish/consume the slot under a
 // spinlock so the drain never sees a half-written struct (torn 'set').
 static portMUX_TYPE g_mediaMux = portMUX_INITIALIZER_UNLOCKED;
+#endif
 
 // A single orchestrator turn runs to completion on THIS poll task before the reply
 // queue is drained (drain is at the bottom of the loop, after g_cb/g_tick return), so
@@ -3458,14 +3467,9 @@ static nimbus::net::TgReceipt uploadMedia(const MediaUpload& u, size_t* bytesOut
   return r;
 }
 
-// noinline (lane STACK): its 398 B PendingMedia copy stays out of pollTask's frame.
-__attribute__((noinline)) static void drainMedia() {
-  PendingMedia m;
-  portENTER_CRITICAL(&g_mediaMux);
-  if (!g_media.set) { portEXIT_CRITICAL(&g_mediaMux); return; }
-  m = g_media;
-  g_media.set = false;
-  portEXIT_CRITICAL(&g_mediaMux);
+// noinline (lane STACK): out of pollTask's frame.
+template <typename Item>
+__attribute__((noinline)) static void sendMediaItem(const Item& m) {
   closePollSocket();   // single-TLS arena
   if (g_token.length() == 0) return;
 
@@ -3480,6 +3484,26 @@ __attribute__((noinline)) static void drainMedia() {
     sendNowRecorded(m.chatId, String("Couldn't send ") + base + " here. It's saved under Files on the device's web page. (ref D01)",
                     /*outside=*/true);
 }
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Everything that waits, in the order it was asked for.
+__attribute__((noinline)) static void drainMedia() {
+  while (g_mediaQ && xQueueReceive(g_mediaQ, &s_mediaOut, 0) == pdTRUE) {
+    nimbus::pollwatch::beat("media out");
+    sendMediaItem(s_mediaOut);
+  }
+}
+#else
+__attribute__((noinline)) static void drainMedia() {   // its 398 B copy stays out of pollTask's frame
+  PendingMedia m;
+  portENTER_CRITICAL(&g_mediaMux);
+  if (!g_media.set) { portEXIT_CRITICAL(&g_mediaMux); return; }
+  m = g_media;
+  g_media.set = false;
+  portEXIT_CRITICAL(&g_mediaMux);
+  sendMediaItem(m);
+}
+#endif
 
 #if defined(NIMBUS_TEST)
 // TGSTALL: the bench's poll-task stall (armTestStall). Volatile so the spin is not
@@ -4068,6 +4092,9 @@ void begin(const String& token, const String& allowlist, MessageCallback cb) {
   // See docs/memory-model.md. Deleted with vQueueDeleteWithCaps in stop().
   g_replyQ    = xQueueCreateWithCaps(REPLY_QUEUE_DEPTH, sizeof(PendingReply), MALLOC_CAP_SPIRAM);
   if (!g_sendMx) g_sendMx = xSemaphoreCreateMutex();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (!g_mediaQ) g_mediaQ = xQueueCreateWithCaps(MEDIA_QUEUE_DEPTH, sizeof(nimbus::net::MediaItem), MALLOC_CAP_SPIRAM);
+#endif
   g_inboundQ  = xQueueCreateWithCaps(INBOUND_QUEUE_DEPTH, sizeof(InboundMsg), MALLOC_CAP_SPIRAM);
   // The inbound drain slot (PSRAM) up front, before the task starts: the idle waits
   // end early only for a message the drain can take (localTurnWaiting, CUM-462), so
@@ -4106,6 +4133,21 @@ void setSttSink(SttSink cb)     { g_stt = cb; }
 void setAttachmentSink(AttachmentSink cb) { g_attachSink = cb; }
 void setResetReason(int reason) { g_resetReason = reason; }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SAY1: queued whole, or refused with the reason. With the queue full, the turn's own task sends what waits first.
+static nimbus::net::MediaTake queueMedia(const String& chatId, const char* kind, const char* filePath, const String& caption,
+                                         bool sd) {
+  using nimbus::net::MediaTake;
+  if (g_token.length() == 0) return MediaTake::NotSetUp;
+  PsramItem<nimbus::net::MediaItem> item;
+  if (!item.p || !g_mediaQ) return MediaTake::Full;
+  if (!nimbus::net::fillMediaItem(*item.p, chatId.c_str(), kind, filePath, caption.c_str(), sd)) return MediaTake::Invalid;
+  if (xQueueSend(g_mediaQ, item.p, 0) == pdTRUE) return MediaTake::Queued;
+  if (!sendsInline()) return MediaTake::Full;
+  drainMedia();
+  return xQueueSend(g_mediaQ, item.p, 0) == pdTRUE ? MediaTake::Queued : MediaTake::Full;
+}
+#else
 static bool publishMedia(const String& chatId, const char* kind, const char* filePath,
                          const String& caption, bool sd, bool refuseIfBusy) {
   if (g_token.length() == 0 || !filePath || !filePath[0]) return false;
@@ -4125,6 +4167,7 @@ static bool publishMedia(const String& chatId, const char* kind, const char* fil
   portEXIT_CRITICAL(&g_mediaMux);
   return true;
 }
+#endif
 
 bool onTurnTask() { return g_task != nullptr && xTaskGetCurrentTaskHandle() == g_task; }
 
@@ -4161,12 +4204,21 @@ MediaReceipt sendMediaNow(const String& chatId, const char* kind, const char* fi
 
 bool sendMedia(const String& chatId, const char* kind, const char* filePath,
                const String& caption) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return queueMedia(chatId, kind, filePath, caption, /*sd=*/false) == nimbus::net::MediaTake::Queued;
+#else
   return publishMedia(chatId, kind, filePath, caption, /*sd=*/false, /*refuseIfBusy=*/false);
+#endif
 }
 
-bool sendMediaSd(const String& chatId, const char* kind, const char* filePath,
+nimbus::net::MediaTake sendMediaSd(const String& chatId, const char* kind, const char* filePath,
                  const String& caption) {
-  return publishMedia(chatId, kind, filePath, caption, /*sd=*/true, /*refuseIfBusy=*/true);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return queueMedia(chatId, kind, filePath, caption, /*sd=*/true);
+#else
+  return publishMedia(chatId, kind, filePath, caption, /*sd=*/true, /*refuseIfBusy=*/true) ? nimbus::net::MediaTake::Queued
+                                                                                           : nimbus::net::MediaTake::Full;
+#endif
 }
 
 #if defined(NIMBUS_TEST)

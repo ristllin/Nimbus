@@ -19,13 +19,15 @@
 
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"     // tool_results::kSend*, kSpeak*
+#include "nimbus/net/media_out.h"           // cutCaption: what fits beside a file (E2-SAY1)
 #include "nimbus/orch/tool_registry.h"
 
 namespace agent {
 namespace plainsend {
 
-// files::sendStored's answer (engine 1's files.send), mirrored so this header stays portable.
-enum class FileSent : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy };
+// files::sendStored's answer (engine 1's files.send), mirrored so this header stays portable. Refused (an instance, whose
+// upload runs at once): Telegram did not take it.
+enum class FileSent : uint8_t { Queued, NotFound, NotImage, NoTarget, Busy, Full, NotSetUp, Refused };
 
 // What a voice note delivery did (voicereply::Outcome, the fields the result names).
 struct VoiceSent {
@@ -82,8 +84,23 @@ inline ToolResult fileResult(FileSent r, const std::string& chat) {
     case FileSent::NotImage: return ToolResult::fail(tr::kSendNotImage);
     case FileSent::NoTarget: return ToolResult::fail(tr::kSendNoChat);
     case FileSent::Busy: return ToolResult::fail(tr::kSendBusy);
+    case FileSent::Full: return ToolResult::fail(tr::kSendFull);
+    case FileSent::NotSetUp: return ToolResult::fail(tr::kSendNotSetUp);
+    case FileSent::Refused: return ToolResult::fail(tr::kSendRefused);
     default: return ToolResult::fail(tr::kSendNotFound);
   }
+}
+
+// Lane E2-SAY1: a caption goes whole up to Telegram's limit; what is over it follows the file as a text message, and the
+// result says so, or how much of it did not go out.
+inline ToolResult withCaption(const SendDeps& d, const std::string& chat, const std::string& caption,
+                              const std::function<FileSent(const std::string&)>& file) {
+  const nimbus::net::CaptionCut cut = nimbus::net::cutCaption(caption);
+  ToolResult r = fileResult(file(cut.head), chat);
+  if (!r.success || cut.rest.empty()) return r;
+  r.output += d.sendText(chat, cut.rest) ? std::string(tr::kSendCaptionRest)
+                                         : tr::kSendCaptionLost + std::to_string((unsigned long long)cut.rest.size()) + " B";
+  return r;
 }
 
 inline ToolResult sendMedia(const SendDeps& d, ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who,
@@ -98,9 +115,10 @@ inline ToolResult sendMedia(const SendDeps& d, ArduinoJson::JsonObjectConst a, c
   if (!caption.empty() && !d.screen(chat, caption)) return ToolResult::fail(tr::kSendBlocked);
   if (!ref.empty()) {   // a photo of this conversation, to this chat only
     if (chat != d.turnChat()) return ToolResult::fail(tr::kSendNoChat);
-    return fileResult(d.sendPhotoRef(ref, chat, caption), chat);
+    return withCaption(d, chat, caption, [&](const std::string& c) { return d.sendPhotoRef(ref, chat, c); });
   }
-  return fileResult(d.sendFile(project, name, chat, who, photo, caption), chat);
+  return withCaption(d, chat, caption,
+                     [&](const std::string& c) { return d.sendFile(project, name, chat, who, photo, c); });
 }
 
 inline ToolResult voiceResult(const VoiceSent& v) {

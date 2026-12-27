@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/net/media_out.h"   // MediaTake: how the send queue took a file
 #include "nimbus/stt_result.h"
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 namespace nimbus::orch { class SeenIndex; }   // RB-TG1 (nimbus/orch/seen_index.h)
@@ -198,14 +199,14 @@ bool sendTurnAnswer(const String& chatId, const String& text);
 
 // Send a media file (device -> owner) from LittleFS. kind = "document" | "photo" |
 // "voice"; the send is queued and delivered on the poll task (single-TLS safe).
-// Returns false if no token is set or kind is unknown. One outstanding send at a
-// time (a new call overwrites a still-pending one).
+// Returns false if no token is set or kind is unknown. Several wait in a short queue and
+// go out in order (engine 1: one at a time, a new call overwrites a still-pending one).
 bool sendMedia(const String& chatId, const char* kind, const char* filePath,
                const String& caption = "");
 // E1 artifact variant: streams from the SD data store (memory::dataFs()) instead
-// of LittleFS, and REFUSES (returns false) when a send is already pending rather
-// than overwriting it - an artifact delivery must never be silently dropped.
-bool sendMediaSd(const String& chatId, const char* kind, const char* filePath,
+// of LittleFS, and REFUSES with the reason what the queue can't take (engine 1: when a
+// send is already pending) - an artifact delivery must never be silently dropped.
+nimbus::net::MediaTake sendMediaSd(const String& chatId, const char* kind, const char* filePath,
                  const String& caption = "");
 
 // A media upload that runs NOW and waits for Telegram's answer: the voice reply path,

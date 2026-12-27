@@ -50,6 +50,7 @@ struct HostedSendParts {
     size_t chars = 0;      // how much of a reply that was cut short arrived as voice notes
   };
   std::shared_ptr<Reach> reach = std::make_shared<Reach>();
+  std::function<bool()> hasBot;                                // whether a Telegram bot is set up (unbound: yes)
   PosixFiles* files = nullptr;
   std::string photoDir;                                        // <hash>.bin of each photo kept
 };
@@ -83,10 +84,13 @@ inline ps::FileSent upload(const HostedSendParts& p, const std::string& chat, co
                            const std::string& bytes, bool photoOnly, const std::string& caption) {
   const bool image = *nimbus::orch::sniffImageMime((const uint8_t*)bytes.data(), bytes.size()) != '\0';
   if (photoOnly && !image) return ps::FileSent::NotImage;
+  if (!p.media || (p.hasBot && !p.hasBot())) return ps::FileSent::NotSetUp;
   using nimbus::net::TgSend;
-  const TgSend sent = p.media ? p.media(chat, image ? "photo" : "document", name, bytes, caption) : TgSend::NotSent;
-  p.reach->unsure = sent == TgSend::Unconfirmed;
-  return sent == TgSend::Ok ? ps::FileSent::Queued : ps::FileSent::Busy;
+  // E2-SAY1: kind file sends the file itself, never a compressed photo.
+  const TgSend sent = p.media(chat, photoOnly ? "photo" : "document", name, bytes, caption);
+  p.reach->unsure = sent == TgSend::Unconfirmed;   // addReach says so in place of the line below
+  if (sent == TgSend::Ok) return ps::FileSent::Queued;
+  return sent == TgSend::Refused ? ps::FileSent::Refused : ps::FileSent::Busy;
 }
 
 // A stored file the person may read (the store's read rule), uploaded whole.
