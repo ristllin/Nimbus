@@ -9,6 +9,7 @@ clock's flag, a web token and the loopback bind.
 from __future__ import annotations
 
 import atexit
+import hashlib
 import json
 import os
 import re
@@ -24,16 +25,21 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+import faults
+
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 TOKEN = "move-web-token"
 # The releases the running instances were started on, oldest first, each with the driver headers its Dockerfile pins.
 OLD = ("b6f9802", "v4.5.13", "v5.2.1")
 NEW = "new"  # the release under test
+BROKEN = "broken"  # the same with the faults of faults.py in it, all of them asleep
 CONTEXT = ("lib", "include", "nimbusd", "test", "src/agent")
 FAKE_KEYS = {
     "ANTHROPIC_API_KEY": "sk-ant-move-made-up-0000000000000000",
     "MISTRAL_API_KEY": "move-made-up-1111111111111111",
+    "OPENAI_API_KEY": "sk-move-made-up-4444444444444444",
+    "CUMULO_API_KEY": "ck-move-made-up-5555555555555555",
 }
 
 
@@ -71,9 +77,31 @@ def commit_tree(commit: str, root: Path) -> Path:
     return root
 
 
+def broken_tree(root: Path) -> Path:
+    """A copy of these sources as they are, with every fault in it; the last copy while they are the same."""
+    listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "-co", "--exclude-standard", "-z", *CONTEXT],
+                            stdout=subprocess.PIPE, check=True).stdout.decode()  # fmt: skip
+    names = [n for n in listed.split("\0") if n and (REPO / n).is_file()]
+    seen = hashlib.sha256((repr(faults.FAULTS) + faults.TEST).encode())
+    for name in names:
+        seen.update(name.encode() + (REPO / name).read_bytes())
+    ready = root / ".ready"
+    if ready.exists() and ready.read_text() == seen.hexdigest():
+        return root
+    shutil.rmtree(root.parent, ignore_errors=True)
+    for name in names:
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO / name, root / name)
+    faults.place_all(root)
+    ready.write_text(seen.hexdigest())
+    return root
+
+
 def old_tree(version: str, work: Path) -> Path:
     """A copy of an old release's sources with the one changed place."""
     root = work / "src" / version / "nimbus"
+    if version == BROKEN:
+        return broken_tree(root)
     if (root / ".ready").exists():
         return root
     commit_tree(version, root)
@@ -119,7 +147,7 @@ def without_tests(dockerfile: str) -> str:
 
 def build_image(version: str, work: Path) -> str:
     """The daemon's own Dockerfile, over the changed copy of an old release or over this commit as it is."""
-    root = old_tree(version, work) if version in OLD else commit_tree("HEAD", work / "src" / version / "nimbus")
+    root = commit_tree("HEAD", work / "src" / version / "nimbus") if version == NEW else old_tree(version, work)
     dockerfile = root / "nimbusd" / "Dockerfile.vnmove"
     text = (root / "nimbusd" / "Dockerfile").read_text(encoding="utf-8")
     dockerfile.write_text(without_tests(text), encoding="utf-8")

@@ -5,7 +5,8 @@ name: vn-move
 #
 # The old releases and this one are built once, each on a machine of its own, and handed on as image files. Then every
 # data set runs on a machine of its own, twice: in containers with a hosted instance's memory limit, and with the
-# programs taken out of the images as plain processes. Both make the same comparisons.
+# programs taken out of the images as plain processes. Both make the same comparisons. The job "broken" proves the proof:
+# this release with one thing broken at a time, and each has to be found.
 #
 # Runs on a pull request that touches the hosted daemon, the shared library or the tool, by hand, and for a release tag:
 # release.yml calls it, and its nimbusd-image job does not publish when this is red.
@@ -33,6 +34,7 @@ jobs:
           - v4.5.13
           - v5.2.1
           - new
+          - broken
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0 (pinned SHA)
         with:
@@ -67,12 +69,20 @@ jobs:
           - "new instance"
           - "b6f9802"
           - "b6f9802 with the chat line added before the move"
+          - "b6f9802 with the chat line added after its stop"
           - "b6f9802 without the chat line"
           - "v4.5.13"
           - "v5.2.1"
+          - "v4.5.13 with a Cumulo key"
+          - "v5.2.1 with an OpenAI key"
           - "b6f9802+v4.5.13"
           - "v4.5.13+v5.2.1"
           - "b6f9802+v4.5.13+v5.2.1"
+          - "cleared conversations"
+          - "a refused start"
+          - "a cut import"
+          - "messages that wait"
+          - "photos and the way back"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0 (pinned SHA)
         with:
@@ -101,3 +111,22 @@ jobs:
             ${{ runner.temp }}/vn-move/runs/*/*.log
           retention-days: 7
           overwrite: true
+
+  broken:
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0 (pinned SHA)
+        with:
+          persist-credentials: false
+      # Not pinned to a commit: as in the job above.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: vn-move-image-*
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+      - name: Every broken version is found
+        run: >-
+          python3 tools/vn_move/broken.py --work "$RUNNER_TEMP/vn-move" --images "$RUNNER_TEMP/images"
+          --runner taken-out

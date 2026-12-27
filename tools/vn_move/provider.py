@@ -1,4 +1,5 @@
-"""The stand-in for every service a hosted Nimbus calls: Anthropic, Mistral embeddings and Telegram, on loopback.
+"""The stand-in for every service a hosted Nimbus calls: the heads (Anthropic, Mistral, OpenAI and the Cumulo router, each on
+its own wire: wires.py), Mistral embeddings and Telegram, on loopback.
 
 A daemon under test sends https://<host><path> to http://127.0.0.1:<port>/<host><path>. Nothing here ever connects
 anywhere, and every key it sees is made up. The words "do it @@{"name": ..., "input": {...}}@@" in a message make the
@@ -7,11 +8,16 @@ model call that tool, so a test can drive any tool of any release without knowin
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import wires
+from wires import text_of
 
 DIMS = 1024
 ANSWER = "Understood."
@@ -29,32 +35,57 @@ PNG = bytes.fromhex(  # one pixel
     "0000000c4944415478da63504858000001c401215ca259510000000049454e44ae426082"
 )
 
+PICTURE = base64.b64encode(PNG).decode()  # its length is a multiple of three, so it begins every file of picture()
 
-def words_vector(text: str) -> list[float]:
+
+def picture(file_id: str) -> bytes:
+    """No two photos are the same file."""
+    return PNG + file_id.encode()
+
+
+def words_vector(text: str, dims: int = DIMS) -> list[float]:
     """The same text gives the same vector, and texts that share words lie close together."""
-    v = [0.0] * DIMS
+    v = [0.0] * dims
     for w in "".join(c.lower() if c.isalnum() else " " for c in text).split():
         h = hashlib.sha256(w.encode()).digest()
         for i in range(0, 16, 2):
-            v[int.from_bytes(h[i : i + 2], "big") % DIMS] += 1.0
+            v[int.from_bytes(h[i : i + 2], "big") % dims] += 1.0
     norm = sum(x * x for x in v) ** 0.5 or 1.0
     return [round(x / norm, 6) for x in v]
 
 
-def text_of(content) -> str:
-    if isinstance(content, str):
-        return content
-    return " ".join(str(c.get("text", "")) for c in content or [] if isinstance(c, dict))
+def strings(j) -> list[str]:
+    """Every string of a request, wherever its wire puts it."""
+    if isinstance(j, str):
+        return [j]
+    inside = j.values() if isinstance(j, dict) else j if isinstance(j, list) else []
+    return [s for x in inside for s in strings(x)]
+
+
+def new_results(messages: list) -> list[str]:
+    """What the tools answered since the last answer: OpenAI's wire puts a picture's message after its result."""
+    since = [i for i, m in enumerate(messages) if m.get("role") == "assistant"]
+    parts = [
+        c for m in messages[since[-1] + 1 if since else 0 :] for c in m.get("content") or [] if isinstance(c, dict)
+    ]
+    return [text_of(c.get("content")) for c in parts if c.get("type") == "tool_result"]
+
+
+SUMMARIZES = "compacting a long-running conversation"
+
+
+def words_for(request: str) -> str:
+    """The words that answer a request, by what it asks for."""
+    if SUMMARIZES in request:
+        return SUMMARY
+    if "You keep a conversation's running summary" in request:  # engine 2's own summary: a fact it was shown
+        return f"+F The summary marker is {MARKER}." if MARKER in request else "="
+    return '{"claims_unbacked_action": false}' if "claims_unbacked_action" in request else ANSWER
 
 
 def tool_order(messages: list) -> dict | None:
-    """The tool call the newest message orders, None when it is a tool's result or orders none."""
-    last = messages[-1] if messages else {}
-    if isinstance(last.get("content"), list) and any(
-        isinstance(c, dict) and c.get("type") == "tool_result" for c in last["content"]
-    ):
-        return None
-    text = text_of(last.get("content"))
+    """The tool call the newest message orders, None when it orders none."""
+    text = text_of(messages[-1].get("content")) if messages else ""
     end = text.rfind("@@")
     start = text.rfind("@@", 0, max(end, 0))
     if start < 0:
@@ -73,6 +104,7 @@ class Provider:
         self.clear()
         self.count = 0
         self.tokens = 100  # what each answer says it read
+        self.slow = 0.0  # seconds a turn's answer takes
         provider = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -104,10 +136,11 @@ class Provider:
             self.requests: list[dict] = []
             self.sent: list[dict] = []
             self.results: list[str] = []
-            self.unknown: list[str] = []
+            self.unknown: set[str] = set()
 
     # ---- Telegram's side of the person ----
-    def telegram(self, chat: int, text: str, photo: bool = False) -> int:
+    def telegram(self, chat: int, text: str, photo: bool = False, album: str = "") -> int:
+        """One message; `album`: the photos that share this name are one."""
         self.count += 1  # never twice, over every data set
         n = 1000 + self.count
         who = {"id": chat, "first_name": f"P{chat}"}
@@ -118,9 +151,15 @@ class Provider:
             "from": dict(who, is_bot=False),
         }
         if photo:
-            msg["caption"] = text
+            msg |= ({"caption": text} if text else {}) | ({"media_group_id": album} if album else {})
             msg["photo"] = [
-                {"file_id": f"photo{n}", "file_unique_id": f"u{n}", "width": 1, "height": 1, "file_size": len(PNG)}
+                {
+                    "file_id": f"photo{n}",
+                    "file_unique_id": f"u{n}",
+                    "width": 1,
+                    "height": 1,
+                    "file_size": len(picture(f"photo{n}")),
+                }
             ]
         else:
             msg["text"] = text
@@ -136,17 +175,17 @@ class Provider:
         except ValueError:
             j = {}
         if "/file/bot" in path:
-            return self._send(h, PNG, kind="image/png")
+            return self._send(h, picture(path.rsplit("/", 1)[-1]), kind="image/png")
         if path.startswith("/api.telegram.org"):
             return self._json(h, self._telegram(path, j))
         if path.endswith("/embeddings"):
             return self._json(h, self._embeddings(j))
-        if path.endswith("/v1/messages"):
-            return self._json(h, self._messages(j))
+        if wires.kind_of(path):
+            return self._json(h, self._model(path, j))
         if "/models" in path:
             return self._json(h, {"data": [], "has_more": False})
         with self.lock:
-            self.unknown.append(path.split("?")[0])
+            self.unknown.add(path.split("?")[0])
         return self._json(h, {"error": {"type": "not_found_error", "message": "stand-in"}}, 404)
 
     def _json(self, h: BaseHTTPRequestHandler, obj: dict, code: int = 200) -> None:
@@ -168,7 +207,12 @@ class Provider:
         if method == "getMe":
             return {"ok": True, "result": {"id": 7001, "is_bot": True, "first_name": "Move", "username": "move_bot"}}
         if method == "getFile":
-            return {"ok": True, "result": {"file_id": "x", "file_path": "photos/a.png", "file_size": len(PNG)}}
+            asked = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+            name = str(j.get("file_id") or asked["file_id"][0])
+            return {
+                "ok": True,
+                "result": {"file_id": name, "file_path": f"photos/{name}", "file_size": len(picture(name))},
+            }
         if method == "getUpdates":
             offset = int(j.get("offset", 0) or 0)
             for kv in (path.split("?")[1] if "?" in path else "").split("&"):
@@ -186,7 +230,10 @@ class Provider:
     def _embeddings(self, j: dict) -> dict:
         inp = j.get("input")
         texts = inp if isinstance(inp, list) else [inp]
-        data = [{"object": "embedding", "index": i, "embedding": words_vector(str(t))} for i, t in enumerate(texts)]
+        dims = int(j.get("dimensions") or DIMS)
+        data = [
+            {"object": "embedding", "index": i, "embedding": words_vector(str(t), dims)} for i, t in enumerate(texts)
+        ]
         return {
             "object": "list",
             "model": j.get("model"),
@@ -194,40 +241,30 @@ class Provider:
             "usage": {"prompt_tokens": 1, "total_tokens": 1},
         }
 
-    def _messages(self, j: dict) -> dict:
+    def _model(self, path: str, raw: dict) -> dict:
+        kind = wires.kind_of(path) or ""
+        j = wires.read(kind, raw)
+        j["wire"] = path.split("?")[0]
+        j["pictures"] = [s for s in strings(raw) if PICTURE in s]
         messages = j.get("messages") or []
-        whole = json.dumps(j)
+        whole = json.dumps(raw)
+        results = new_results(messages)
         with self.lock:
             self.requests.append(j)
-            for c in (messages[-1].get("content") if messages else None) or []:
-                if isinstance(c, dict) and c.get("type") == "tool_result":
-                    self.results.append(text_of(c.get("content")))
-        summarizes = "compacting a long-running conversation" in whole
-        obeys = bool(j.get("tools")) and not summarizes  # a summary and a check only quote the order
-        words = SUMMARY if summarizes else ANSWER
-        if "You keep a conversation's running summary" in whole:  # engine 2's own summary: a fact it was shown
-            words = f"+F The summary marker is {MARKER}." if MARKER in whole else "="
-        elif "claims_unbacked_action" in whole:
-            words = '{"claims_unbacked_action": false}'
-        content, stop = self._reply(j, tool_order(messages) if obeys else None, words)
-        usage = {
-            "input_tokens": self.tokens,
-            "output_tokens": 10,
-            "cache_read_input_tokens": 0,
-            "cache_creation_input_tokens": 0,
-        }
-        return {"id": "msg_1", "type": "message", "role": "assistant", "model": j.get("model"), "content": content,
-                "stop_reason": stop, "stop_sequence": None, "usage": usage}  # fmt: skip
+            self.results += results
+        obeys = bool(j.get("tools")) and SUMMARIZES not in whole  # a summary and a check only quote the order
+        if obeys and self.slow:
+            time.sleep(self.slow)
+        content = self._reply(j, tool_order(messages) if obeys and not results else None, words_for(whole))
+        return wires.answer(kind, j.get("model"), content, self.tokens)
 
     @staticmethod
-    def _reply(j: dict, order: dict | None, words: str) -> tuple[list, str]:
+    def _reply(j: dict, order: dict | None, words: str) -> list[dict]:
+        call = {"type": "tool_use", "id": f"toolu_{time.time_ns() % 10**9:09d}"}
         if order:
-            call = {"type": "tool_use", "id": f"toolu_{time.time_ns() % 10**9}"}
-            return [dict(call, name=order["name"], input=order["input"])], "tool_use"
+            return [dict(call, name=order["name"], input=order["input"])]
         turn = {"reply": words, "memory": "", "ask": ""}
         for t in j.get("tools") or []:  # the earlier engine ends a turn with a tool that carries the reply
             if "reply" in ((t.get("input_schema") or {}).get("properties") or {}):
-                return [{"type": "tool_use", "id": "toolu_1", "name": t["name"], "input": turn}], "tool_use"
-        if j.get("output_format") or (j.get("output_config") or {}).get("format"):
-            words = json.dumps(turn)
-        return [{"type": "text", "text": words}], "end_turn"
+                return [dict(call, name=t["name"], input=turn)]
+        return [{"type": "text", "text": json.dumps(turn) if j["json"] and words in (ANSWER, SUMMARY) else words}]

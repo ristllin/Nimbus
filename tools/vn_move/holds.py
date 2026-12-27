@@ -1,0 +1,206 @@
+"""What an instance holds: its conversation on the volume, on the page and in a request, and its files."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import time
+import urllib.parse
+from pathlib import Path
+
+from daemons import Daemon
+
+WEB = "owner"
+STAMP = re.compile(r"^\[\d{4}-\d\d-\d\d \w{3} \d\d:\d\d\] ")
+SEEN = re.compile(r"\((?:seen in its turn;|attached:|kept;)[^)]*\)")
+Turn = tuple[str, str]  # role, words
+
+
+class Failed(Exception):
+    pass
+
+
+def need(ok: bool, what: str) -> None:
+    if not ok:
+        raise Failed(what)
+
+
+def mark(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
+def list_mark(turns: list[Turn]) -> str:
+    """One hash over every (role, text), in order."""
+    return mark("\n".join(f"{r}:{mark(t)}" for r, t in turns))
+
+
+def first_difference(was: list, now: list) -> str:
+    for i, (a, b) in enumerate(zip(was, now, strict=False)):
+        if a != b:
+            return f"at {i}: {a[0]} {a[1][:60]!r} / {b[0]} {b[1][:60]!r}"
+    return f"{len(was)} and {len(now)} rows"
+
+
+# ---- the old release's rows -----------------------------------------------------------------------------------
+def history(data: Path, chats: tuple[str, ...], kinds: tuple[str, ...] = ("message", "image")) -> list[dict]:
+    """The conversation's rows on the volume, in file order: the order every release reads them in."""
+    out = []
+    for p in sorted((data / "mem" / "episodic").glob("[0-9]*.jsonl")):
+        for line in p.read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            if row["sid"] in chats and row["kind"] in kinds:
+                out.append(row)
+    return out
+
+
+def words(text: str) -> str:
+    """A photo's row says how it is seen again, and each engine has its own way."""
+    return SEEN.sub("(a photo)", text)
+
+
+def turns(rows: list[dict]) -> list[Turn]:
+    return [(r["role"], words(r["text"])) for r in rows]
+
+
+def is_clear(row: dict) -> bool:
+    return "ev:clear" in row.get("tags", "").split(",")
+
+
+def open_rows(data: Path, chats: tuple[str, ...]) -> tuple[list[dict], int]:
+    """The rows the import has to take or to name, and how many the old release's summary holds. A chat's own /clear
+    ends what was said in it before. The summary is the page's: only the page's rows up to its last one are in it."""
+    rows, out, covered = history(data, chats), [], 0
+    cleared = {r["sid"]: i for i, r in enumerate(rows) if is_clear(r)}
+    last = summary_end(data)
+    for i, r in enumerate(rows):
+        if r["role"] not in ("user", "assistant") or i < cleared.get(r["sid"], -1):
+            continue
+        if last and r["sid"] == WEB and r["id"] <= last:
+            covered += 1
+        else:
+            out.append(r)
+    return out, covered
+
+
+def summary_end(data: Path) -> str:
+    """The last row of the page's summary. v5.2.1's record names it beside the time of the summary, the fourth field. The
+    number in the fifth is only where its own requests began."""
+    fold = data / "mem" / "chatsum.txt"
+    records = fold.read_text(encoding="utf-8").split("\x1e") if fold.exists() else []
+    fields = next((r.split("\x1f") for r in records if r.startswith(WEB + "\x1f")), [])
+    return fields[3].partition(";")[2] if len(fields) > 3 else ""
+
+
+# The most this release takes along word for word, in bytes of its own store, by the model that answers next: the size at
+# which that model's conversation is summarized (nimbus::orch::tx::importBudgetFor). It changes with a model's limits,
+# and then these figures have to.
+IMPORT_BUDGET = {
+    "claude-haiku-5-5": 224000,
+    "claude-sonnet-4-5": 254000,
+    "claude-sonnet-5-5": 254000,
+    "mistral-large-latest": 320000,
+    "gpt-5.6-luna": 320000,
+    "router gpt-5.6": 49152,
+}
+
+
+def line_bytes(row: dict) -> int:
+    """The size of a row as a line of this release's store, as the import measures it (its numbers count as one digit)."""
+    text = json.dumps(row["text"], ensure_ascii=False)
+    if row["role"] == "assistant":
+        return len(f'{{"k":"a","q":1,"turn":1,"t":1797606000,"x":{text},"fin":true,"z":"00000000"}}\n'.encode())
+    number = int(row["id"][1:], 16) if row["id"] else 0
+    named = f',"m":{number}' if number else ""
+    return len(f'{{"k":"u","q":1,"turn":1,"t":1797606000,"x":{text}{named},"z":"00000000"}}\n'.encode())
+
+
+def expected_import(rows: list[dict], budget: int) -> int:
+    """How many of the newest rows have to come along word for word: all that fit, from a person's message on."""
+    size = fit = 0
+    for i, row in enumerate(reversed(rows), 1):
+        size += line_bytes(row)
+        if size > budget:
+            break
+        if row["role"] == "user" or i == len(rows):
+            fit = i
+    return fit
+
+
+# ---- the page and the requests --------------------------------------------------------------------------------
+def shown(d: Daemon, chats: tuple[str, ...]) -> list[Turn]:
+    """The conversation as the release's own page shows it, oldest first: all of it where the page can go back (v5.2.1
+    and later), else its newest part."""
+    out: list[dict] = []
+    before, asked = "", None
+    while before != asked:
+        asked = before
+        answer = d.get(f"/api/mem/episodic?limit=1000&before={urllib.parse.quote(asked)}") or {}
+        page = [dict(m, sid=m["session"]) for m in answer.get("messages", [])]
+        out += page
+        if answer.get("olderExists"):  # a page can be empty and still name the place to go on from
+            before = answer.get("nextBefore") or (page[-1]["id"] if page else asked)
+    return turns([m for m in out if m["sid"] in chats and m["kind"] in ("message", "image")][::-1])
+
+
+def settled(d: Daemon, chats: tuple[str, ...], seconds: float = 60) -> list[Turn]:
+    """The same once the page has stopped growing: a release reads the older rows in the background after a start."""
+    end, page, still = time.monotonic() + seconds, shown(d, chats), 0
+    while still < 6:
+        need(time.monotonic() < end, "the page never stopped growing")
+        time.sleep(0.5)
+        now = shown(d, chats)
+        page, still = now, still + 1 if now == page else 0
+    return page
+
+
+def told(request: dict) -> list[Turn]:
+    """The turns one request of this release holds, without its own lines and time marks."""
+    out = []
+    for m in request["messages"]:
+        for c in m["content"] if isinstance(m["content"], list) else [{"type": "text", "text": m["content"]}]:
+            text = c.get("text", "")
+            if c.get("type") == "text" and not text.startswith("[device]"):
+                out.append((m["role"], words(STAMP.sub("", text))))
+    return out
+
+
+def stored(data: Path, chat: str = WEB) -> list[Turn]:
+    """The turns in this release's own store."""
+    out = []
+    for seg in sorted((data / "mem" / "tx" / chat).glob("seg-*.jsonl")):
+        for line in seg.read_text(encoding="utf-8").splitlines():
+            item = json.loads(line)
+            if item.get("k") in ("u", "a") and item.get("x"):
+                out.append(("user" if item["k"] == "u" else "assistant", words(item["x"])))
+    return out
+
+
+# ---- its files ------------------------------------------------------------------------------------------------
+def files(data: Path) -> dict[str, str]:
+    """Every file the person or the assistant made, and the volume's settings and keys, by content."""
+    names = [data / "config.env", *(data / "mem" / "files").rglob("*"), *(data / "mem" / "photos").glob("*"),
+             *(p for p in data.rglob("*secret*"))]  # fmt: skip
+    return {str(p.relative_to(data)): mark(p.read_bytes().hex()) for p in names if p.is_file() and p.name != ".index"}
+
+
+def named_rows(data: Path) -> list[str]:
+    """Every place outside the day streams that holds the number of a row (ruling 8: v4.5.13 must have none)."""
+    ids = set()
+    for p in (data / "mem" / "episodic").glob("*.jsonl"):
+        ids |= set(re.findall(r'^\{"id":"(m[0-9a-f]{8})"', p.read_text(encoding="utf-8"), re.M))
+    found = [f"{p.name}: tag" for p in (data / "mem" / "episodic").glob("*.jsonl") if '"turn:m' in p.read_text(encoding="utf-8")
+             or ",turn:m" in p.read_text(encoding="utf-8")]  # fmt: skip
+    for p in data.rglob("*"):
+        if p.is_file() and p.parent.name != "episodic":
+            hits = {h.decode() for h in re.findall(rb"m[0-9a-f]{8}", p.read_bytes())} & ids
+            found += [f"{p.relative_to(data)}: {h}" for h in sorted(hits)]
+    return found
+
+
+def day_rows(data: Path, first: int) -> list[str]:
+    """The first lines of the day streams, as bytes: what the numbering wrote."""
+    out: list[str] = []
+    for p in sorted((data / "mem" / "episodic").glob("[0-9]*.jsonl")):
+        out += p.read_text(encoding="utf-8").splitlines()
+    return out[:first]

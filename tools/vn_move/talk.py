@@ -29,6 +29,25 @@ class Stage:
     extras: bool = False
 
 
+@dataclass(frozen=True)
+class Head:
+    """Who answers: the providers' keys the platform gives the instance, and what the person chose on the page (b6f9802 has
+    no page for it): the order of providers, the first one's name, a model for the answers and one for the rest."""
+
+    keys: tuple[str, ...]
+    order: str
+    slug: str
+    model: str
+    sub: str
+
+
+CLAUDE = Head(
+    ("ANTHROPIC_API_KEY", "MISTRAL_API_KEY"), "anthropic,mistral", "anthropic", "claude-sonnet-4-5", "claude-haiku-4-5"
+)
+OPENAI = Head(("OPENAI_API_KEY",), "openai", "openai", "gpt-5.6-luna", "gpt-5.6-luna")
+CUMULO = Head(("CUMULO_API_KEY",), "cumulo", "cumulo", "gpt-5.6", "gpt-5.6-luna")
+
+
 @dataclass
 class Life:
     """What one person did, and whether this instance can move."""
@@ -36,8 +55,10 @@ class Life:
     stages: list[Stage]
     moves: bool = True
     # The stage from which on config.env has the line NIMBUSD_TG_CHAT_ID=<the owner's chat>; None: never. b6f9802 has no
-    # list of chats: without the line everybody can talk to it, and the move takes no Telegram chat along.
+    # list of chats: without the line everybody can talk to it, and the move takes no Telegram chat along. The number after
+    # the last stage: the operator adds the line while the instance is stopped, before this release starts.
     line_from: int | None = 0
+    head: Head = CLAUDE
 
 
 def lives(turns: int) -> dict[str, Life]:
@@ -56,9 +77,12 @@ def lives(turns: int) -> dict[str, Life]:
     return {
         "b6f9802": Life(alone("b6f9802")),
         "b6f9802 with the chat line added before the move": Life(alone("b6f9802"), line_from=2),
+        "b6f9802 with the chat line added after its stop": Life(alone("b6f9802")[:2], line_from=2),
         "b6f9802 without the chat line": Life(alone("b6f9802")[:2], line_from=None),
         "v4.5.13": Life(alone("v4.5.13")),
         "v5.2.1": Life(alone("v5.2.1")),
+        "v4.5.13 with a Cumulo key": Life(alone("v4.5.13")[:2], head=CUMULO),
+        "v5.2.1 with an OpenAI key": Life(alone("v5.2.1")[:2], head=OPENAI),
         "b6f9802+v4.5.13": Life(both),
         # The portal tells the owner of a v4.5.13 instance to pause and start it, and that starts the pinned v5.2.1.
         "v4.5.13+v5.2.1": Life([*alone("v4.5.13")[:2], Stage("v5.2.1", 2, 2)]),
@@ -90,59 +114,114 @@ def telegram(p: Provider, d: Daemon, chat: int, text: str, photo: bool = False) 
     wait_for(lambda: any("Understood" in s["body"].get("text", "") for s in p.sent[sent:]), f"the answer to {text!r}")
 
 
-def set_up(p: Provider, d: Daemon, version: str) -> None:
-    """The settings, notes and files of this life, as far as the release has them."""
-    d.say(order("memory_write", content="The owner is allergic to walnuts", permanent=True))
-    d.say(order("memory_write", content="The boiler was serviced in May", ttl="months"))
-    d.say(order("memory_scratchpad", action="set_active", text="pack the kitchen"))
-    d.say(order("memory_scratchpad", action="add", tier="mid", text="ask for moving boxes"))
-    d.say(
-        order("artifact_save", project="house", name="plan.md", text="# Plan\n\n1. Paint the hall.\n2. Fix the gate.\n")
-    )
-    d.call("/api/orch", {"openaiKey": SECRET_WORDS["key"]})  # b6f9802's name for the field
-    d.call("/api/orch", {"oaiKey": SECRET_WORDS["key"]})  # its name from v4.5.13 on
+# ---- the calls of a life: each one's answer is looked at -------------------------------------------------------
+def post(d: Daemon, path: str, **form) -> dict:
+    """One change on the page, which the release has to take."""
+    status, body = d.call(path, form)
+    try:
+        answer = json.loads(body)
+    except ValueError:
+        answer = {}
+    if status != 200 or not isinstance(answer, dict) or not answer.get("ok"):
+        raise RuntimeError(f"the release did not take {path} {sorted(form)}: {status} {body[:200]}")
+    return answer
+
+
+def do(p: Provider, d: Daemon, tool: str, **args) -> str:
+    """One tool of the assistant, which has to run; what it answered."""
+    p.results.clear()
+    said = d.say(order(tool, **args))
+    if not p.results:
+        raise RuntimeError(
+            f"the tool {tool} did not run: {said!r}, asked: {json.dumps(p.requests[-1]['messages'][-2:])[:600]}"
+        )
+    return p.results[-1]
+
+
+NOTES, PLAN = "pack the kitchen", "# Plan\n\n1. Paint the hall.\n2. Fix the gate.\n"
+DIRECTIVE, RULE, QUESTION = "Speak like a gardener.", "Always give prices in euros", "which van to rent"
+WAITING_TG, GONE_TG = 99, 888  # somebody who waits for the owner's yes, and somebody the owner put out again
+Shown = tuple[str, str]  # an answer of the page (answers.ROUTES), and words that have to stand in it
+
+
+def set_up(p: Provider, d: Daemon, version: str, head: Head) -> list[Shown]:
+    """The settings, notes and files of this life, as far as the release has them; and where its page shows them."""
+    if version != "b6f9802":
+        settings(d, version, head)
+    do(p, d, "memory_write", content="The owner is allergic to walnuts", permanent=True)
+    do(p, d, "memory_write", content="The boiler was serviced in May", ttl="months")
+    do(p, d, "memory_scratchpad", action="set_active", text=NOTES)
+    do(p, d, "memory_scratchpad", action="add", tier="mid", text="ask for moving boxes")
+    do(p, d, "artifact_save", project="house", name="plan.md", text=PLAN)
+    memories = "/api/mem/vector?limit=200"
+    out = [(memories, "allergic to walnuts"), (memories, "boiler was serviced"),
+           ("/api/mem/scratchpad", NOTES), ("/api/mem/scratchpad", "moving boxes")]  # fmt: skip
     if version == "b6f9802":
-        return
-    d.call("/api/telegram/add", {"id": OWNER_TG, "name": "Pat"})
-    d.call("/api/telegram/role", {"id": OWNER_TG, "owner": 1})
-    d.call("/api/telegram/add", {"id": MEMBER_TG, "name": "Sam"})
-    d.call(
-        "/api/connectors",
-        {
-            "patch": json.dumps(
-                {"name": "notes", "url": "https://mcp.example.test/sse", "tok": SECRET_WORDS["bearer"], "on": True}
-            )
-        },
-    )
-    if version == "v4.5.13":
-        return
-    d.say(
-        order(
-            "skill_save",
-            id="tidy",
-            md="---\ntitle: Tidy\ndesc: read this before you tidy a shelf\n---\n\nTop to bottom.\n",
-        )
-    )
-    d.say(
-        order(
-            "loop_create",
-            name="plants",
-            prompt="Remind me to water the plants",
-            schedule={"kind": "daily", "at": "09:00"},
-        )
-    )
-    d.say(order("prefs_edit", action="add", text="Always give prices in euros"))
-    d.say(order("openq_edit", action="add", text="which van to rent"))
-    d.call("/api/orch", {"spendCeil": 1234})
+        post(d, "/api/orch", openaiKey=SECRET_WORDS["key"])
+        return out
+    post(d, "/api/orch", oaiKey=SECRET_WORDS["key"])
+    chats(d)
+    card = {"name": "notes", "url": "https://mcp.example.test/sse", "tok": SECRET_WORDS["bearer"], "on": True}
+    post(d, "/api/connectors", patch=json.dumps(card))
+    out += [("/api/files/list", "plan.md"), ("/api/telegram", "Pat"), ("/api/telegram", "Sam"), ("/api/tenant", "777"),
+            ("/api/tenant", "888"), ("/api/connectors", "mcp.example.test"), ("/api/config", "Attic Nimbus"),
+            ("/api/config", "Europe/Paris"), ("/api/orch", DIRECTIVE), ("/api/orch", head.model)]  # fmt: skip
+    return out + (set_up_521(p, d) if version == "v5.2.1" else [])
 
 
-def live(p: Provider, d: Daemon, stage: Stage, first: int, open_to_all: bool = False) -> None:
+def settings(d: Daemon, version: str, head: Head) -> None:
+    post(d, "/api/config", devName="Attic Nimbus")
+    post(d, "/api/config", devTz="Europe/Paris")
+    if version == "v5.2.1":
+        post(d, "/api/config", day_starts="05:30")
+    post(d, "/api/orch", sysPrompt=DIRECTIVE)
+    post(d, "/api/orch", provPrio=head.order)
+    post(d, "/api/orch", **{f"orchM_{head.slug}": head.model})
+    post(d, "/api/orch", **{f"subM_{head.slug}": head.sub})
+
+
+def chats(d: Daemon) -> None:
+    """The owner's own chat, a member with limits, and one who was put out again."""
+    post(d, "/api/telegram/add", id=OWNER_TG, name="Pat")
+    post(d, "/api/telegram/role", id=OWNER_TG, owner=1)
+    post(d, "/api/telegram/add", id=MEMBER_TG, name="Sam")
+    post(d, "/api/tenant", id=MEMBER_TG, role="user", vectors=3, ttl=5)
+    post(d, "/api/telegram/add", id=GONE_TG, name="Rex")
+    post(d, "/api/tenant", id=GONE_TG, role="unknown")
+
+
+def set_up_521(p: Provider, d: Daemon) -> list[Shown]:
+    """What only v5.2.1 has: skills, routines, wake-ups, rules, open questions and a spending limit. Of the skills and the
+    routines one is approved, one waits for the owner, and one routine is paused."""
+    skill = "---\ntitle: {0}\ndesc: read this before you {0}\n---\n\nTop to bottom.\n"
+    do(p, d, "skill_save", id="tidy", md=skill.format("tidy"))
+    post(d, "/api/skills/approve", id="tidy")
+    do(p, d, "skill_save", id="sweep", md=skill.format("sweep"))
+    daily = {"kind": "daily", "at": "09:00"}
+    do(p, d, "loop_create", name="plants", prompt="Remind me to water the plants", schedule=daily)
+    post(d, "/api/loops", action="create", name="bins", prompt="Put the bins out", schedule=json.dumps(daily))
+    weekly = json.dumps({"kind": "weekly", "days": ["mon"], "at": "08:15"})
+    tea = post(d, "/api/loops", action="create", name="tea", prompt="Make tea", schedule=weekly)
+    post(d, "/api/loops", action="pause", id=tea["id"])
+    do(p, d, "prefs_edit", action="add", text=RULE)
+    do(p, d, "openq_edit", action="add", text=QUESTION)
+    post(d, "/api/orch", spendCeil=1234)
+    p.tokens = 40000  # so that the month's amount is not nothing
+    d.say("A question with a price.")
+    p.tokens = 100
+    return [("/api/skills/list", "tidy"), ("/api/skills/list", "sweep"), ("/api/loops", "water the plants"),
+            ("/api/loops", "bins out"), ("/api/loops", "Make tea"), ("/api/state", "1234"), ("/api/config", "05:30")]  # fmt: skip
+
+
+def live(p: Provider, d: Daemon, stage: Stage, first: int, head: Head, open_to_all: bool = False) -> list[Shown]:
     """One start of a release: messages on the page and on Telegram, `first` the number of the first long one.
     `open_to_all`: b6f9802 without a chat's line answers every chat; with it, only that one."""
+    made: list[Shown] = []
     if first == 0:
         d.say(OLDEST)
     if stage.extras:
-        set_up(p, d, stage.version)
+        made = set_up(p, d, stage.version, head)
+        telegram(p, d, OWNER_TG, f"The cellar key of day {stage.days_ago} is the blue one.")  # older than the summary
     for n in range(first, first + stage.turns):
         d.say(long_message(n))
     telegram(p, d, OWNER_TG, f"The spare key of day {stage.days_ago} is under the pot.")
@@ -160,8 +239,10 @@ def live(p: Provider, d: Daemon, stage: Stage, first: int, open_to_all: bool = F
             d.call("/api/fold/run", {"chat": "owner"})
             wait_for(lambda: MARKER in read(d, "mem/chatsum.txt"), "the summary")
         if stage.days_ago < 5:
-            d.say(order("wakeup_set", minutes=60 * 24 * 6, note="Ask about the lease"))  # still to come today
+            do(p, d, "wakeup_set", minutes=60 * 24 * 6, note="Ask about the lease")  # still to come today
+            made.append(("/api/wakeups", "Ask about the lease"))
     d.say(f"Last words of day {stage.days_ago} on {stage.version}.")
+    return made
 
 
 def read(d: Daemon, name: str) -> str:

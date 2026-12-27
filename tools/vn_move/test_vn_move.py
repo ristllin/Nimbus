@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Offline tests of the move tool's own parts. The proof itself is vn_move.py: it needs the daemons.
+"""Offline tests of the move tool's own parts. The proof itself is vn_move.py, and the proof of that is broken.py: both
+need the daemons.
 
 Run: python3 tools/vn_move/test_vn_move.py
 """
 
+import base64
 import json
 import re
 import subprocess
@@ -14,10 +16,14 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import answers  # noqa: E402
+import cases  # noqa: E402
 import daemons  # noqa: E402
+import faults  # noqa: E402
+import holds  # noqa: E402
 import provider  # noqa: E402
 import talk  # noqa: E402
-import vn_move  # noqa: E402
+import wires  # noqa: E402
 
 
 def at(version: str, path: str) -> str:
@@ -64,6 +70,46 @@ class OldReleases(unittest.TestCase):
         with self.assertRaises(ValueError):
             daemons.without_tests("FROM x\nRUN make all\n")
 
+    def test_every_address_of_an_old_page_is_compared_or_named_with_a_reason(self):
+        known = {r.split("?")[0] for r in answers.ROUTES} | set(answers.NOT_ASKED)
+        for v in daemons.OLD:
+            out = subprocess.run(["git", "-C", str(daemons.REPO), "grep", "-hoE", '"/api/[a-z0-9/]+"', v, "--",
+                                  "nimbusd/src/*.h", "nimbusd/src/*.cpp"], stdout=subprocess.PIPE, check=True)  # fmt: skip
+            asked = {line.strip('"') for line in out.stdout.decode().splitlines()}
+            with self.subTest(v):
+                self.assertGreater(len(asked), 20)
+                self.assertEqual(asked - known, set())
+
+
+class Faults(unittest.TestCase):
+    """faults.py breaks this release in one place each: the place has to be there, once."""
+
+    def test_every_place_is_there(self):
+        for f in faults.FAULTS:
+            with self.subTest(f.name):
+                source = (daemons.REPO / f.file).read_text(encoding="utf-8")
+                self.assertIn(f'faulty("{f.name}")', faults.place(f, source))
+
+    def test_a_place_that_is_gone_or_there_twice_is_refused(self):
+        f = faults.FAULTS[0]
+        for source in ("", f.place * 2):
+            with self.assertRaises(ValueError):
+                faults.place(f, source)
+
+    def test_the_copy_holds_them_all_and_every_data_set_of_them_exists(self):
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            for file in {f.file for f in faults.FAULTS}:
+                (root / file).parent.mkdir(parents=True, exist_ok=True)
+                (root / file).write_bytes((daemons.REPO / file).read_bytes())
+            faults.place_all(root)
+            whole = "".join((root / file).read_text(encoding="utf-8") for file in {f.file for f in faults.FAULTS})
+        names = [f.name for f in faults.FAULTS]
+        self.assertEqual(len(set(names)), len(names))
+        for name in names:
+            self.assertEqual(whole.count(f'faulty("{name}")'), 1, name)
+        self.assertEqual({f.data for f in faults.FAULTS} - {*talk.lives(300), *cases.CASES}, set())
+
 
 class Workflow(unittest.TestCase):
     """.github/workflows/vn-move.yml runs every image, every data set and both runners: a new one cannot be left out."""
@@ -73,8 +119,9 @@ class Workflow(unittest.TestCase):
         lists = {}
         for key, body in re.findall(r"^        (\w+):\n((?:          - .*\n)+)", text, re.M):
             lists[key] = [line.strip()[2:].strip('"') for line in body.splitlines()]
-        self.assertEqual(lists["version"], [*daemons.OLD, daemons.NEW])
-        self.assertEqual(lists["data"], ["new instance", *talk.lives(300)])
+        self.assertEqual(lists["version"], [*daemons.OLD, daemons.NEW, daemons.BROKEN])
+        self.assertEqual(lists["data"], ["new instance", *talk.lives(300), *cases.CASES])
+        self.assertIn("tools/vn_move/broken.py", text)
         self.assertEqual(lists["runner"], ["docker", "taken-out"])
         for option in ("--turns", "--kills"):  # the same amount as here, not a smaller one
             self.assertNotIn(option, text)
@@ -85,7 +132,7 @@ class StandIn(unittest.TestCase):
         p = provider.Provider()
         self.addCleanup(p.close)
         body = {"messages": [{"role": "user", "content": text}]} | ({"tools": [{"name": "search"}]} if tools else {})
-        return p._messages(body)["content"]
+        return p._model("/api.anthropic.com/v1/messages", body)["content"]
 
     def test_a_message_can_order_a_tool(self):
         got = self.ask(talk.order("search", query="walnut"))
@@ -98,6 +145,97 @@ class StandIn(unittest.TestCase):
 
     def test_the_same_words_give_the_same_vector(self):
         self.assertEqual(provider.words_vector("the blue folder"), provider.words_vector("The  blue folder!"))
+        self.assertEqual(len(provider.words_vector("the blue folder", 256)), 256)
+
+    def test_no_two_photos_are_one_file_and_each_is_known_in_a_request(self):
+        one, two = provider.picture("photo1"), provider.picture("photo2")
+        self.assertNotEqual(one, two)
+        for photo in (one, two):
+            self.assertIn(provider.PICTURE, base64.b64encode(photo).decode())
+
+
+class Wires(unittest.TestCase):
+    """A head's request, whatever its wire, is read as one shape, and is answered on its own wire."""
+
+    TOOL = {"name": "search", "parameters": {"properties": {"query": {}}}}
+    CHAT = {"model": "m", "tools": [{"type": "function", "function": TOOL}],
+            "messages": [{"role": "system", "content": "Rules"}, {"role": "user", "content": "One"},
+                         {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "search"}}]},
+                         {"role": "tool", "content": "found"}]}  # fmt: skip
+    RESPONSES = {"model": "m", "instructions": "Rules", "tools": [dict(TOOL, type="function")],
+                 "input": [{"role": "user", "content": [{"type": "input_text", "text": "One"}]},
+                           {"type": "function_call", "name": "search"},
+                           {"type": "function_call_output", "output": "found"},
+                           {"role": "user", "content": [{"type": "input_image", "image_url": "data:"}]}]}  # fmt: skip
+
+    def test_each_wire_is_read_the_same(self):
+        for kind, body in (("chat", self.CHAT), ("responses", self.RESPONSES)):
+            got = wires.read(kind, body)
+            with self.subTest(kind):
+                self.assertEqual((got["model"], got["system"], got["json"]), ("m", "Rules", False))
+                self.assertEqual([t["name"] for t in got["tools"]], ["search"])
+                self.assertEqual([m["role"] for m in got["messages"][:3]], ["user", "assistant", "user"])
+                self.assertEqual(provider.new_results(got["messages"]), ["found"])
+
+    def test_a_tool_call_is_said_on_each_wire(self):
+        call = [{"type": "tool_use", "id": "toolu_123456789", "name": "search", "input": {"query": "x"}}]
+        said = {kind: json.dumps(wires.answer(kind, "m", call, 100)) for kind in ("messages", "chat", "responses")}
+        for kind, text in said.items():
+            self.assertIn("search", text, kind)
+        self.assertEqual(
+            [
+                wires.kind_of(p)
+                for p in ("/x/v1/messages", "/r/v1/chat/completions?a=1", "/x/v1/responses", "/x/v1/models")
+            ],
+            ["messages", "chat", "responses", None],
+        )
+
+
+class Comparing(unittest.TestCase):
+    """The page's answers before and after (answers.py)."""
+
+    WAS = {"/api/loops": {"loops": [{"id": "L1", "name": "tea", "approved": True, "nextRun": 1000}]},
+           "/api/state": {"fw": "v5.2.1", "spend": {"spentCents": 12, "limitCents": 1234}}, "/api/tenant": None}  # fmt: skip
+
+    def after(self, route: str, **changed) -> dict:
+        now = json.loads(json.dumps(self.WAS))
+        row = now[route]["loops"][0] if route == "/api/loops" else now[route]["spend"]
+        for key, value in changed.items():
+            row.pop(key) if value is None else row.update({key: value})
+        return now
+
+    def test_what_is_not_allowed_is_a_loss(self):
+        self.assertEqual(answers.differences(self.WAS, self.WAS), [])
+        for route, change in (("/api/loops", {"approved": False}), ("/api/loops", {"approved": None}),
+                              ("/api/loops", {"nextRun": 1001}), ("/api/state", {"limitCents": 0}),
+                              ("/api/state", {"spentCents": 0}), ("/api/state", {"spentCents": 13})):  # fmt: skip
+            with self.subTest(change):
+                self.assertEqual(len(answers.differences(self.WAS, self.after(route, **change))), 1)
+        self.assertTrue(answers.differences(self.WAS, dict(self.WAS, **{"/api/loops": None})))
+
+    def test_what_is_allowed_is_none_and_a_new_field_neither(self):
+        now = self.after("/api/loops", nextRun=1000 + 3 * answers.DAY, new_field=1)
+        now["/api/state"]["fw"] = "v6.5.0"
+        self.assertEqual(answers.differences(self.WAS, now), [])
+        more, less = self.after("/api/state", spentCents=13), self.after("/api/state", spentCents=11)
+        self.assertEqual(answers.differences(self.WAS, more, answers.USED), [])
+        self.assertEqual(len(answers.differences(self.WAS, less, answers.USED)), 1)
+
+    def test_a_model_nobody_chose_may_only_get_better_and_a_chosen_one_stays(self):
+        def head(model: str) -> dict:
+            return {"/api/orch": {"providers": {"anthropic": {"orchModel": model}}}}
+
+        for was, now, lost in (("claude-sonnet-4-6", "claude-sonnet-5-5", 0), ("claude-haiku-5-5", "claude-sonnet-5-5", 0),
+                               ("claude-sonnet-4-6", "claude-haiku-5-5", 1), ("claude-sonnet-4-6", "claude-opus-4-5", 1),
+                               (talk.CLAUDE.model, "claude-sonnet-5-5", 1)):  # fmt: skip
+            with self.subTest(f"{was} to {now}"):
+                self.assertEqual(len(answers.differences(head(was), head(now))), lost)
+        self.assertFalse({talk.CLAUDE.model, talk.CLAUDE.sub} & set(answers.DEFAULTS))
+
+    def test_every_allowed_difference_has_a_reason_and_a_route(self):
+        for a in (*answers.ALLOWED, *answers.USED):
+            self.assertTrue(a.why)
+            self.assertIn(a.route, answers.ROUTES)
 
 
 class Reading(unittest.TestCase):
@@ -117,10 +255,10 @@ class Reading(unittest.TestCase):
             ]
             (day / "2026-12-01.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
             (day / "sessions.jsonl").write_text("{}\n")
-            got = vn_move.turns(vn_move.history(Path(t), ("owner", "555")))
+            got = holds.turns(holds.history(Path(t), ("owner", "555")))
         self.assertEqual(got, [("user", "first day"), ("user", "second day")])
 
-    def test_only_the_owners_summary_mark_counts_as_summarized(self):
+    def test_only_the_pages_rows_up_to_its_summary_mark_count_as_summarized(self):
         """v5.2.1's record: a number beside the time is the last row of the summary, one beside the turns is not."""
         with tempfile.TemporaryDirectory() as tmp:
             data = Path(tmp)
@@ -138,15 +276,36 @@ class Reading(unittest.TestCase):
                 ("", 0),
             ):
                 fold.write_text(other + owner)
-                self.assertEqual(vn_move.summarized(data, ("owner",)), covered, repr(owner))
+                left, inside = holds.open_rows(data, ("owner",))
+                self.assertEqual((inside, len(left)), (covered, 6 - covered), repr(owner))
             fold.unlink()
-            self.assertEqual(vn_move.summarized(data, ("owner",)), 0)
+            self.assertEqual(holds.open_rows(data, ("owner",))[1], 0)
+
+    def test_a_clear_ends_its_own_chat_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            day = Path(tmp) / "mem" / "episodic"
+            day.mkdir(parents=True)
+            row = {"kind": "message", "role": "user"}
+            rows = [dict(row, id="m00000001", sid="owner", text="page"), dict(row, id="m00000002", sid="555", text="phone"),
+                    dict(row, id="m00000003", sid="555", text="", tags="ev:clear"),
+                    dict(row, id="m00000004", sid="555", text="after")]  # fmt: skip
+            (day / "2026-12-25.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+            left, _ = holds.open_rows(Path(tmp), ("owner", "555"))
+        self.assertEqual([r["text"] for r in left if r["text"]], ["page", "after"])
+
+    def test_what_has_to_come_along_begins_with_a_persons_message(self):
+        ask, answer = ({"role": r, "text": "x" * 100, "id": "m00000001"} for r in ("user", "assistant"))
+        rows = [ask, answer] * 5
+        size = holds.line_bytes(ask) + holds.line_bytes(answer)
+        self.assertEqual(holds.expected_import(rows, 5 * size), 10)
+        self.assertEqual(holds.expected_import(rows, 5 * size - 1), 8)  # the next one alone would be an answer
+        self.assertEqual(holds.expected_import(rows, 3 * size + holds.line_bytes(answer)), 6)
 
     def test_two_lists_with_one_turn_moved_are_not_the_same(self):
         a = [("user", "one"), ("assistant", "two"), ("user", "three")]
         b = [a[0], a[2], a[1]]
-        self.assertNotEqual(vn_move.list_mark(a), vn_move.list_mark(b))
-        self.assertIn("at 1", vn_move.first_difference(a, b))
+        self.assertNotEqual(holds.list_mark(a), holds.list_mark(b))
+        self.assertIn("at 1", holds.first_difference(a, b))
 
     def test_a_photo_is_the_same_turn_however_an_engine_says_to_see_it_again(self):
         label = "[image 1/1 ref=8219f7a61177f370] "
@@ -155,7 +314,7 @@ class Reading(unittest.TestCase):
             '(seen in its turn; view id="p8219" shows it)',
             "(attached: the photo itself is here)",
         )
-        self.assertEqual({vn_move.words(label + f) for f in forms}, {label + "(a photo)"})
+        self.assertEqual({holds.words(label + f) for f in forms}, {label + "(a photo)"})
 
 
 if __name__ == "__main__":
