@@ -53,7 +53,7 @@ from box to running: buy one board, plug in USB-C, flash.
    that covers every provider, voice and long-term memory. To try Nimbus for free,
    use [Mistral](https://console.mistral.ai/): its free tier is enough to set up,
    and it covers voice and memory too. OpenAI and Anthropic also work and can be
-   added later; image generation needs an OpenAI key. Step-by-step instructions for
+   added later; pictures need a Cumulo or an OpenAI key. Step-by-step instructions for
    each provider are in **[Get your provider key](provider-keys.md)**.
 6. **Optional, recommended:** a microSD card (formatted FAT32) for long-term
    memory and media, and a Telegram account to chat with the assistant.

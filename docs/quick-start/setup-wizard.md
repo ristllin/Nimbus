@@ -109,12 +109,16 @@ specific provider or key:
 | Dictation (speech-to-text) | ✓ *(default)* | ✓ | - | - |
 | Spoken replies as Telegram audio (when the device cannot play them) | ✓ *(default)* | ✓ | - | - |
 | Spoken replies on the device speaker | ✓ *(default)* | ✓ | - | - |
-| Image generation (`image.generate`) | - | ✓ | - | - |
+| Making pictures | - | ✓ | - | - |
 | Long-term memory embeddings | ✓ | ✓ | - | - |
-| Web search | needs a separate **Tavily** key (Assistant → Tools → Web search) | same | same | same |
+| Web search | ✓ | ✓ | ✓ | ✓ |
 
 A Cumulo Nimbus key routes to these providers, so each feature works when the
-matching provider is enabled for your account.
+matching provider is enabled for your account. Web search can also run on a
+separate **Tavily** key. The first time a search or a picture would cost
+something it did not cost before, the assistant tells you the price before it
+uses it. Which key does what is listed in the
+[provider capability matrix](../reference/capabilities-matrix.md).
 
 ## 4. The dashboard
 

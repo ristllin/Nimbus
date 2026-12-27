@@ -40,3 +40,21 @@ width is refused, never truncated.
 | anthropic | no | - | - | - |
 | mistral | yes | `/v1/embeddings` | `model`, `input` | model |
 | zai | no | - | - | - |
+
+## Web search, pictures and voice
+
+What each key does on the Abilities page. Generated from the ability table
+(`lib/core/src/orch_ability_route.cpp`). A second model is tried only when the
+provider says that the first one is not there. With several keys a search goes to
+Tavily, Mistral, Z.ai, OpenAI, Anthropic, then Cumulo Nimbus, and a picture to
+OpenAI, then Cumulo Nimbus, unless you choose one on the page. Cumulo Nimbus
+does what its own list names (`GET /router/abilities`).
+
+| Provider | Web search | Make pictures | Listen | Speak |
+|---|---|---|---|---|
+| cumulo | by its list | by its list | by its list | by its list |
+| openai | `gpt-6-luna` | `gpt-image-2.5-flare`, then `gpt-image-2.6-flare` | `gpt-4o-mini-transcribe`, then `gpt-transcribe` | `gpt-4o-mini-tts` |
+| anthropic | `claude-haiku-5-5` | no | no | no |
+| mistral | `mistral-medium-latest` | no | `voxtral-mini-latest` | `voxtral-mini-tts-latest` |
+| zai | `glm-5.3-flash` | no | no | no |
+| tavily | yes | no | no | no |

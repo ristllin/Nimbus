@@ -43,6 +43,7 @@ provider's usual share); the proposal states every figure it stores. The four sp
 | Your message | `saverMin`, `lbSaver` | 0 stops the screen resting; off keeps the battery mode on low battery (battery) |
 | Your message | `sleepOvr`, `brightOvr` | lift a battery or heat protection until the next restart; the reply says the risk |
 | Your message | `ttsOn`, `ttsVoice`, `ttsProv`, `sttProv` | speaking aloud, the voice, where voice goes (a provider with a key) |
+| Your message | `searchOn`, `searchBy`, `imageOn`, `imageBy`, `voiceInOn` | the Abilities page: web search, making pictures and listening on or off, and who does the first two (a provider with a key) |
 | Your message | `orchM_<provider>`, `subM_<provider>`, `subPrio`/`priority`, `custModel` | models and the sub-agent order (spend) |
 | Your message | `midFail`, `orchTrace`, `loopRounds`, `capProbe`, `capProbeH` | turn behavior (spend) |
 | Your message | `e2_recent_tokens`, `e2_summary_tokens` | how much conversation a request carries: a smaller figure is your choice only, and you are told |
