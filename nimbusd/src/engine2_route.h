@@ -109,6 +109,7 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
     nimbus::orch::dropTurnImages();   // a set the turn never took
   };
   r.idle = [&host](bool waiting) { return host.idle(waiting); };
+  r.bootAnswer = [&host] { return host.takeBootAnswer(); };
   r.recheck = [&host] { return host.parkUpkeep(); };
   r.mcp = [&host](const std::string& rpc, const nimbus::orch::Principal& who) { return host.mcpCall(rpc, who); };   // G26   // lane E2-Z2 (G01): engine 2's re-check and back line
   NimbusdRig::Engine2Web web;   // lane E2-Z7 (G24): the web panels read engine 2
@@ -118,6 +119,10 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
   web.tools = [&host] { return &host.registry(); };
   web.heldRows = [&host] { return host.heldNoteRows(); };
   web.answerHeld = [&host](bool approve, const std::string& row) { return host.answerHeldNote(approve, row); };
+  web.clear = [&host, deliver] {   // as the device's: a clear that did not start is told in the chat, with its cause
+    const std::string line = host.clearCommand("yes");
+    if (deliver && !host.cleared()) deliver(kWebChatId, line);
+  };
   rig.setEngine2Web(std::move(web));
   rig.setEngine2Reports([&rig, &host](const std::string& chat) {
     int ran = 0;

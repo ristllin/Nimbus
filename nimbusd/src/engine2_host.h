@@ -150,6 +150,7 @@ struct Engine2Options {
   std::function<std::vector<nimbus::orch::EpisodicMessage>(const nimbus::orch::MsgQuery&, nimbus::orch::EpiQueryInfo&)>
       oldRows;
   std::function<nimbus::orch::ChatFold()> oldFold;
+  bool oldFoldByRow = false;   // lane E2-MOV1 (old_chats.h): oldRows marks the rows that record's summary holds
   // Lane E2-Z2 (G02): engine 1's rules file (<data>/mem/prefs.txt), copied into the owner's notes at start and after
   // each change (tx::importRules, the device's importRulesOnce); "": none.
   std::string prefsPath;
@@ -600,6 +601,7 @@ class Engine2Host {
   // The owner's /clear (the device's two steps): "yes" or "confirm" starts a new conversation under the
   // next free number; the stored one stays as it is. Returns the owner's one line.
   std::string clearCommand(const std::string& args) {
+    cleared_ = false;
     std::string a = args;
     a.erase(0, a.find_first_not_of(" \t"));
     a.erase(a.find_last_not_of(" \t") + 1);
@@ -632,8 +634,23 @@ class Engine2Host {
     // 2's own import never takes it as conversation.
     if (!why.empty()) return kNoStartLine;
     clearBoundaryRow();
+    cleared_ = true;
     return kClearDoneLine;
   }
+  bool cleared() const { return cleared_; }   // the last clearCommand started a new conversation
+
+  // Lane E2-MOV1: what a start answered to a turn that a restart had cut. It went to the page (or to the member's own
+  // chat); its row goes into the history here, as the device's onResumed. The owner's is handed on once for the
+  // Telegram chat that asked (EngineThread::resume).
+  void onResumed(const std::string& chat, bool owner, const plain::ResumeReport& r) {
+    using nimbus::orch::intents::BootAction;
+    const bool answered = r.action == BootAction::Resume ? r.outcome.delivered : r.action == BootAction::SendStored;
+    const std::string& text = r.action == BootAction::Resume ? r.outcome.text : r.text;
+    if (text.empty()) return;
+    if (answered && o_.captureRow) (void)o_.captureRow(chat, "assistant", text, "e2");
+    if (owner) bootAnswer_ = text;
+  }
+  std::string takeBootAnswer() { return std::exchange(bootAnswer_, std::string()); }
 
   // Lane E2-FIX610: the conversation of generation `n` (`known`: its number was read) that a /clear ends keeps no photo
   // copy at the provider.
@@ -1494,6 +1511,7 @@ class Engine2Host {
     // the owner's to the chat of the running turn.
     const std::string to = owner ? std::string() : chat;
     d.sendPart = [this, to](const std::string&, const std::string& part) { return deliverPart(part, to); };
+    d.resumed = [this, chat, owner](const plain::ResumeReport& r) { onResumed(chat, owner, r); };   // E2-MOV1
     d.ownerLineWords = [](plain::OwnerLine k) { return hostedOwnerLine(k); };   // lane E2-P-HOST2, by kind (E2-COPYA)
     d.key = [this] { return keyOf(head_.slot.provider); };   // lane E2-REP3: the key of the head the chat runs on
     d.parkHead = true;   // lane E2-REP3: the shared park learns what the head answered (the device's E2-FIX14)
@@ -1772,6 +1790,7 @@ class Engine2Host {
     oldRows_.reset(new nimbus::orch::tx::EpisodicRowSource(m.chatKey, o_.oldRows));
     m.rows = oldRows_.get();
     if (o_.oldFold) m.fold = nimbus::orch::tx::oldFoldOf(o_.oldFold());
+    m.fold.byRow = o_.oldFoldByRow;
     m.tzMinutes = tzNow();
     m.exportText = [this](const std::string& path, const std::string& text) {
       const size_t slash = path.find('/');
@@ -1931,6 +1950,8 @@ class Engine2Host {
   bool attended_ = false;     // a person's own message runs (lane E2-REP3: the action rules' attended turn)       // a person's turn runs (lane E2-REP3: its answers count as pending spend)
   uint32_t gateSeen_ = 0;     // the gate's refusals the person was told of
   bool pausedTold_ = false;   // the pause line went out in this turn
+  bool cleared_ = false;      // the last clearCommand started a new conversation
+  std::string bootAnswer_;    // what a start answered to the owner's cut turn (E2-MOV1)
   uint64_t lastTurnEnd_ = 0;
   uint32_t upkeepAtMs_ = 0;   // lane E2-Z2 (G01): the park's last upkeep
   plain::SkillToolDeps skillDeps_;   // lane E2-Z2 (G03)

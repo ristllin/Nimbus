@@ -80,6 +80,8 @@ a generated file.
 | `test_usb_reset.py` | Unit tests for `usb_reset.py`'s setup error paths (no USB bus touched). |
 | `test_device_http_auth.py` | Every tool that calls the device API signs in with the `X-Nimbus-Token` header, never a URL token (fake device, no network). |
 | `test_tcal_wizard.py` | Unit tests for `tcal_wizard.py`. |
+| **⚠ `vn_move/vn_move.py`** | Moves made-up data of the old hosted releases to this one and back, natively or in containers (vn-move.yml, which release.yml calls before it publishes the hosted image). |
+| **⚠ `vn_move/broken.py`** | The proof of that proof: this release with one thing broken at a time (`vn_move/faults.py`), and vn_move has to find each (vn-move.yml, job broken). |
 | **⚠ `release_gate/tag_shape.py`** | Release channel gate (release.yml): OTA tag vs virtual vn- tag, version.h coherence. |
 | `release_gate/image_projection.py` | Flash bytes per object, folder and feature group from two `firmware.map` files: the engine-1 feature code not yet in the engine-2 image and the projected parity image (groups in `release_gate/parity_groups.json`); a parity lane runs it before and after. Tests: `release_gate/test_image_projection.py`. |
 | **⚠ `release_gate/check_price_file.py`** | Price file gate (run_gate.py): `release/prices.txt` is byte for byte what `gen_price_file.py` builds from the price table. |

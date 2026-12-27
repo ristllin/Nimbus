@@ -92,8 +92,9 @@ make check       # compile-only anti-rot gate
 Engine 2 (the plain loop) runs on the host through `src/plain_rig.h`: one
 `PlainRig` per chat over the host's platform, transport and transcript storage.
 `tests/test_plain_rig.cpp` runs one scripted text turn on it and the failure faces.
-Engine 1 answers every turn by default. The engine is chosen at start: `mem/engine.json`
-(written by `POST /api/engine`, which `tools/engine_flip.py` calls) wins, else `NIMBUSD_ENGINE`, else 1.
+The image runs engine 2 (`NIMBUSD_ENGINE=2` in the Dockerfile). The engine is chosen at start: `mem/engine.json`
+(written by `POST /api/engine`, which `tools/engine_flip.py` calls) wins, else `NIMBUSD_ENGINE`, else 1 (a daemon
+started without the image).
 On engine 2 (`src/engine2_host.h`) the owner's chats and each approved member's chat run the device's
 engine-2 binding: its own transcript per conversation, notes, calc, the file tools over the daemon's one
 file store, the schedule, sub-agents, skills, `/clear`, `/compact` and `/budget`, the compaction driver
@@ -102,7 +103,7 @@ provider or the Cumulo router can be the head. When engine 2 cannot start (no he
 fails), the daemon runs engine 1 for that start and `/api/state` carries `engine2Refused` with the reason;
 it does not exit. A head model the owner changes boots the chat again over its stored transcript.
 `/api/state` reports `engine` and, on engine 2, `fw` = `NIMBUS_FW_VERSION_ENGINE2`. The release workflow
-smokes the image on both engines.
+starts the image with no engine setting and checks both.
 `tests/test_engine2_host.cpp` covers it offline. Headers in `src/` compile only when a `.cpp` includes
 them, so a change that adds a `src/` header also adds a `tests/test_<name>.cpp`
 that includes it.
@@ -170,7 +171,7 @@ may also live in `<data>/config.env`. Env always wins. Nothing secret is logged
 | `NIMBUSD_TOOL_LOOP` | `1` (default) head tool loop, `0` single-shot head turns (device `orchLoop`) |
 | `NIMBUSD_EMBEDDINGS` | `1` (default) long-term memory embeddings on, `0` off |
 | `NIMBUSD_EMBED_HOST` / `NIMBUSD_EMBED_MODEL` / `NIMBUSD_EMBED_DIMS` | the default embedding provider (`mistral`, `openai` or `cumulo`), model and width; the web app's embedding settings, once saved, win |
-| `NIMBUSD_ENGINE` | `1` (default) the current engine; `2` engine 2 (any keyed head or the Cumulo router, see Build and test); `mem/engine.json` wins when present |
+| `NIMBUSD_ENGINE` | `2` (the image sets it) engine 2 (any keyed head or the Cumulo router, see Build and test); `1`, and no value at all, the earlier engine; `mem/engine.json` wins when present |
 | `NIMBUSD_E2_PROFILE` | engine 2 only: the owner's pinned history profile (`tight`, `lean`, `standard`, `wide`); unset is `full`, the default |
 | `NIMBUSD_TEST_CLOCK` | `1` exactly: the regression rig's test clock (`/test/clock` below), armed only with a web token and the `127.0.0.1` bind. Never set on a client instance: an advance past a month boundary rolls the monthly spend ceiling. Unset, the route does not exist |
 

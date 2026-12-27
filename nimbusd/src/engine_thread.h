@@ -10,9 +10,11 @@
 #include <string>
 #include <thread>
 
+#include "nimbus/orch/command.h"
 #include "nimbus/orch/owner_first.h"
 #include "posix_platform.h"
 #include "rig.h"
+#include "waiting_messages.h"
 
 // engine_thread - the daemon's concurrency layer (the one genuinely new design
 // in Phase 0, §3.1).
@@ -64,6 +66,8 @@ struct Engine2Route {
   std::function<bool()> recheck;
   // Lane E2-Z2 (G26): POST /mcp on engine 2's own tool registry (its notes, routines and files); null: engine 1's.
   std::function<std::string(const std::string& rpc, const nimbus::orch::Principal& who)> mcp;
+  // Lane E2-MOV1: what this start answered to a turn of the owner's that a kill had cut; once.
+  std::function<std::string()> bootAnswer;
 };
 
 class EngineThread {
@@ -71,6 +75,22 @@ class EngineThread {
   explicit EngineThread(NimbusdRig* rig) : rig_(rig) {}
   // Set once, before start().
   void setEngine2(Engine2Route r) { e2_ = std::move(r); }
+  // Lane E2-MOV1: where messages are kept until their turn is over (waiting_messages.h). Unset: in memory only.
+  // `notKept`: told on the sender's thread when a message that has to wait could not be kept. Set once, before start().
+  void keepWaitingIn(std::string dir, std::function<void(const std::string& chat)> notKept = nullptr) {
+    std::lock_guard<std::mutex> lk(waitMu_);
+    waiting_.setDir(std::move(dir));
+    notKept_ = std::move(notKept);
+  }
+  // Runs what the process before this one was stopped or killed over. Called once the replies have a way out.
+  void resumeWaiting() {
+    std::vector<WaitingMessage> left;
+    {
+      std::lock_guard<std::mutex> lk(waitMu_);
+      left = waiting_.takeLeft();
+    }
+    for (WaitingMessage& m : left) post([this, msg = std::move(m)] { resume(msg); });
+  }
   ~EngineThread() { stop(); }
 
   void start() {
@@ -96,9 +116,24 @@ class EngineThread {
   // A member's message that arrives while another person's sub-agent work is in
   // flight waits in held_ and runs once that work is reported (runOrHold).
   // `ended` runs on the engine thread once the turn has finished, whatever it delivered.
-  void postMessage(const std::string& chatId, const std::string& text, uint64_t webTurn = 0,
+  // False: the message runs, but could not be kept on the volume (waiting_messages.h); a sender it waits for is told.
+  bool postMessage(const std::string& chatId, const std::string& text, uint64_t webTurn = 0,
                    std::function<void()> ended = nullptr, std::vector<PhotoIn> photos = {}) {
-    post([this, msg = Held{chatId, text, webTurn, std::move(ended), std::move(photos)}] { runOrHold(msg); });
+    Held m{chatId, text, webTurn, std::move(ended), std::move(photos), std::string(), 0};
+    {
+      WaitingMessage w;
+      w.chat = m.chat;
+      w.text = m.text;
+      w.at = vclock::epoch();
+      w.row = rig_->newestRow();
+      w.photos = m.photos;
+      std::lock_guard<std::mutex> lk(waitMu_);
+      m.kept = waiting_.add(w, vclock::now() * 1000);
+    }
+    const bool kept = !m.kept.empty();
+    if (!kept && notKept_ && busy()) notKept_(chatId);
+    post([this, msg = std::move(m)] { runOrHold(msg); });
+    return kept;
   }
 
   // The web turn id currently being run, or 0 when the running task is not a web
@@ -239,9 +274,9 @@ class EngineThread {
       // Refresh the snapshot (cheap) so uptime/state stay current.
       refreshSnapshot();
     }
-    // Drain any remaining fire-and-forget tasks so a queued turn is not lost on
-    // a clean shutdown (MCP promises left unset simply resolve as the future
-    // dies - the HTTP handler treats that as a 503).
+    // Tasks may be left. A person's message among them is on the volume and runs at
+    // the next start (resumeWaiting); an MCP promise left unset simply resolves as the
+    // future dies - the HTTP handler treats that as a 503.
   }
 
   // Periodic work between tasks: jobs, fold, routines, memory, spend, parked
@@ -314,13 +349,16 @@ class EngineThread {
 
   // A turn runs now, or waits in held_ while another person's sub-agent work is in
   // flight (the rig's turnMustWait). Bounded: past kHeldMax the oldest waiting
-  // message is dropped with a log line rather than growing without limit.
+  // message is dropped, with a log line and a line to its sender, rather than
+  // growing without limit.
  public:
   struct Held {
     std::string chat, text;
     uint64_t webTurn = 0;
     std::function<void()> ended;   // the turn finished (the web chat stops waiting)
     std::vector<PhotoIn> photos;   // shown to the head as images
+    std::string kept;              // its name on the volume until its turn is over (waiting_messages.h)
+    int starts = 0;                // how many times an earlier process started its turn
   };
   static constexpr size_t kHeldMax = 64;
   struct HeldQueue {
@@ -337,18 +375,55 @@ class EngineThread {
   };
 
  private:
+  // Its turn starts. A command has no row of its own in the conversation, so it is never run a second time.
+  void starting(const Held& m) {
+    std::lock_guard<std::mutex> lk(waitMu_);
+    if (nimbus::orch::parseCommand(m.text).isCommand || !waiting_.mark(m.kept, m.starts + 1, rig_->newestRow()))
+      waiting_.remove(m.kept);
+  }
+  void over(const std::string& kept) {
+    std::lock_guard<std::mutex> lk(waitMu_);
+    waiting_.remove(kept);
+  }
+  // A message an earlier process left.
+  void resume(const WaitingMessage& m) {
+    constexpr uint64_t kDay = 86400;
+    constexpr int kMaxStarts = 2;
+    if (m.chat != kWebChatId && rig_->telegramAccess().roleOf(m.chat) == nimbus::orch::Role::Unknown) return over(m.id);
+    if (rig_->clearedAfter(m.chat, m.row)) return over(m.id);   // on the older release that ran in between
+    if (m.starts && rig_->personRowAfter(m.chat, m.startRow)) return tellBootAnswer(m);
+    if (vclock::epoch() <= m.at + kDay && m.starts < kMaxStarts)
+      return runOrHold(Held{m.chat, m.text, 0, nullptr, m.photos, m.id, m.starts});
+    // Older than a day, or its turn ended the process twice: it stands in the conversation without an answer.
+    (void)rig_->captureEngine2Row(m.chat, "user", m.text, std::string());
+    over(m.id);
+  }
+  // The conversation has the message. When engine 2 finished its cut turn at this start, the answer went to the page
+  // alone (no chat was running yet): it goes to the chat that asked.
+  void tellBootAnswer(const WaitingMessage& m) {
+    const std::string answer = e2_.bootAnswer ? e2_.bootAnswer() : std::string();
+    if (!answer.empty() && m.chat != kWebChatId && rig_->telegramAccess().principalFor(m.chat).owner)
+      rig_->tellChat(m.chat, answer);
+    over(m.id);
+  }
   void runOrHold(const Held& m) {
     // A chat with an earlier message still waiting queues behind it (order kept).
     const bool behind = std::any_of(held_.items.begin(), held_.items.end(),
                                     [&m](const Held& h) { return h.chat == m.chat; });
     if (behind || rig_->turnMustWait(m.chat)) {
+      if (held_.items.size() >= kHeldMax) {   // the oldest leaves, and its sender knows
+        over(held_.items.front().kept);
+        rig_->tellChat(held_.items.front().chat, kTooManyWaitLine);
+      }
       held_.push(m);
       return;
     }
+    starting(m);
     curWebTurn_.store(m.webTurn, std::memory_order_release);
     if (e2_.say && e2_.takes && e2_.takes(m.chat, m.text, !m.photos.empty())) e2_.say(m.chat, m.text, m.photos);
     else rig_->sayWithPhotos(m.chat, m.text, m.photos);
     curWebTurn_.store(0, std::memory_order_release);
+    over(m.kept);
     if (m.ended) m.ended();
   }
   // Re-queue, in arrival order, every held message that may run now (each becomes
@@ -411,6 +486,9 @@ class EngineThread {
   std::atomic<uint64_t> curWebTurn_{0};   // web turn id of the running task (0 = none)
   std::atomic<bool> busy_{false};          // any task / pump step executing now
   std::atomic<uint64_t> idleSteps_{0};     // pumpPeriodic passes (the test clock route)
+  std::mutex waitMu_;
+  std::function<void(const std::string& chat)> notKept_;
+  WaitingMessages waiting_;         // every message whose turn is not over, on the volume (E2-MOV1)
   HeldQueue held_;                  // turns waiting on another namespace (engine thread)
   Engine2Route e2_;                 // engine 2's owner chat (unset: engine 1 only)
   nimbus::orch::OwnerFirstGate ownerFirst_;   // engine thread only: the idle re-check waits for a quiet moment)

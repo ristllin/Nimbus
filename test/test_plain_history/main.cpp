@@ -1047,6 +1047,126 @@ static void test_a_photo_of_this_conversation_is_shown_again_in_the_view_result(
   TEST_ASSERT_EQUAL_STRING("p01", plain::viewedPhoto("view", "photo p01: shown here").c_str());   // no clock
 }
 
+// Lane E2-MOV1: a photo from before the update to the new engine. The earlier engine kept each photo as a row of its own
+// with the photo's file; the history shows its label, and the request says "view id=p<ref> shows it".
+namespace {
+const char* const kSeenLabel = " (seen in its turn; image.look shows it again)";
+const char* const kKeptLabel = " (kept; image.look shows it)";
+tx::DayRow storedRow(uint64_t id, orch::MsgKind kind, const std::string& text, const std::string& hash = std::string(),
+                     const std::string& tags = std::string()) {
+  orch::EpisodicMessage m;
+  m.id = tx::rowIdString(id);
+  m.role = tags.find("ev:clear") == std::string::npos ? "user" : "system";
+  m.kind = kind;
+  m.tsHours = uint32_t((kNow - 9 * kDay) / 3600);
+  m.text = text;
+  m.tags = tags;
+  if (!hash.empty()) m.blobPath = "/mem/blobs/" + hash + ".jpg";
+  return tx::dayRowOf(m);
+}
+struct OldPhotos {
+  static constexpr const char* kA = "00000000000000a1";
+  static constexpr const char* kB = "00000000000000b2";         // the second of an album, sent late
+  static constexpr const char* kCleared = "00000000000000c3";   // from before the earlier engine's /clear
+  static constexpr const char* kOther = "00000000000000d4";     // another person's photo, its file is on the card
+  static constexpr const char* kGone = "00000000000000e5";      // its file is not there any more
+  static constexpr const char* kLeft = "00000000000000f6";      // the import left its row behind: search finds it
+  txb::MemFiles files;
+  FakeOld mine, theirs;
+  Past past{files, "1001"};
+  static std::string label(int k, int n, const std::string& ref, const std::string& more = std::string()) {
+    return "[image " + std::to_string(k) + "/" + std::to_string(n) + " ref=" + ref + more + "]";
+  }
+  OldPhotos() {
+    const auto image = orch::MsgKind::Image, text = orch::MsgKind::Message;
+    mine.rows = {storedRow(1, image, label(1, 1, kCleared) + kSeenLabel, kCleared),
+                 storedRow(2, text, "Conversation cleared.", "", "ev:clear"),
+                 storedRow(3, image, label(1, 1, kLeft) + kSeenLabel + " walnut", kLeft),
+                 storedRow(5, image, label(1, 2, kA) + kSeenLabel, kA),
+                 storedRow(6, image, label(2, 2, kB, ", sent 09:58") + kKeptLabel, kB),
+                 storedRow(7, text, label(1, 2, kA) + "\n" + label(2, 2, kB) + "\n\nThey wrote: two of them", "", "att:x"),
+                 storedRow(8, text, label(1, 1, kOther) + kSeenLabel),   // typed by a person
+                 storedRow(9, text, plain::forwardedAsData("Sam", label(1, 1, kOther) + kSeenLabel)),
+                 storedRow(10, image, label(1, 1, kGone) + kSeenLabel, kGone)};
+    theirs.rows = {storedRow(4, image, label(1, 1, kOther) + kSeenLabel, kOther)};
+    for (const tx::DayRow& r : mine.rows) {   // what the import of v6.0.0 made of them: text, and the row's id
+      if (r.id < 5) continue;
+      ++past.turn;
+      tx::Item u;
+      u.kind = tx::ItemKind::User;
+      u.x = r.text;
+      u.m = r.id;
+      u.t = r.t;
+      past.put(u);
+    }
+  }
+  plain::HistoryDeps deps() {
+    plain::HistoryDeps d;
+    d.files = &files;
+    d.oldRows = [this](const std::string& chat) -> tx::OldRows* { return chat == "1001" ? &mine : chat == "2002" ? &theirs : nullptr; };
+    d.photoReadable = [](const std::string& ref) { return ref != std::string("p") + kGone; };
+    return d;
+  }
+  static std::string id(const char* ref) { return std::string("{\"id\":\"p") + ref + "\"}"; }
+};
+}  // namespace
+
+static void test_mov1_a_photo_from_before_the_update_is_shown() {
+  OldPhotos o;
+  plain::HistoryTools h(o.deps());
+  const orch::Principal admin = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001", "1001", admin);
+  for (const char* ref : {OldPhotos::kA, OldPhotos::kB, OldPhotos::kLeft}) {
+    const plain::ToolOutput v = call(h, t, "view", OldPhotos::id(ref));
+    TEST_ASSERT_FALSE_MESSAGE(v.isError, (ref + (": " + v.text)).c_str());
+    TEST_ASSERT_EQUAL_STRING((std::string("p") + ref).c_str(), plain::viewedPhoto("view", v.text).c_str());
+  }
+  const plain::ToolOutput gone = call(h, t, "view", OldPhotos::id(OldPhotos::kGone));
+  TEST_ASSERT_TRUE(gone.isError);
+  TEST_ASSERT_TRUE_MESSAGE(has(gone.text, plain::texts::tool_results::kViewPhotoUnread), gone.text.c_str());
+}
+
+// A label in a text opens nothing, whoever wrote it: only a photo this chat was sent does, and none from before a /clear.
+static void test_mov1_a_label_opens_no_photo_of_its_own() {
+  OldPhotos o;
+  plain::HistoryTools h(o.deps());
+  const orch::Principal admin = orch::principalForRole("1001", orch::Role::Admin), sam = orch::principalForRole("2002", orch::Role::User);
+  const auto refused = [&](const plain::TurnCtx& t, const char* ref, const char* what) {
+    const plain::ToolOutput v = call(h, t, "view", OldPhotos::id(ref));
+    TEST_ASSERT_TRUE_MESSAGE(v.isError, what);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(plain::texts::tool_results::kViewNoItem, v.text.c_str(), what);
+  };
+  refused(turnOf("1001", "1001", admin), OldPhotos::kOther, "a typed and a forwarded label with another person's photo");
+  refused(turnOf("1001", "1001", admin), OldPhotos::kCleared, "a photo from before the earlier engine's /clear");
+  refused(turnOf("1001_c1", "1001", admin), OldPhotos::kA, "a photo of the conversation that was cleared on this engine");
+  refused(turnOf("2002", "2002", sam), OldPhotos::kA, "the other way round");
+  TEST_ASSERT_FALSE(call(h, turnOf("2002", "2002", sam), "view", OldPhotos::id(OldPhotos::kOther)).isError);   // Sam's own
+  // Cleared on an earlier release after the last look at these rows (a way back): the record does not know it yet.
+  TEST_ASSERT_TRUE(tx::writeOldRecord(o.files, "1001", tx::OldRecord{10, 2, 0, 10}).ok());
+  TEST_ASSERT_FALSE(call(h, turnOf("1001", "1001", admin), "view", OldPhotos::id(OldPhotos::kA)).isError);
+  refused(turnOf("1001", "1001", admin), OldPhotos::kCleared, "with the record");
+  o.mine.rows.push_back(storedRow(11, orch::MsgKind::Message, "Conversation cleared.", "", "ev:clear"));
+  refused(turnOf("1001", "1001", admin), OldPhotos::kA, "a /clear after the record");
+  o.mine.refuse = true;
+  const plain::ToolOutput v = call(h, turnOf("1001", "1001", admin), "view", OldPhotos::id(OldPhotos::kA));
+  TEST_ASSERT_TRUE_MESSAGE(v.isError && has(v.text, plain::texts::tool_results::kCardStopped), v.text.c_str());
+}
+
+// What a request, a search and a view say of an old photo names the tool that shows it, and that tool shows it.
+static void test_mov1_an_old_photos_pointer_is_view_wherever_it_is_read() {
+  OldPhotos o;
+  plain::HistoryTools h(o.deps());
+  const orch::Principal admin = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::TurnCtx t = turnOf("1001", "1001", admin);
+  const std::string pointer = std::string("view id=p") + OldPhotos::kLeft + " shows it again";
+  const plain::ToolOutput found = call(h, t, "search", R"({"query":"walnut"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(found.text, pointer.substr(8)) && !has(found.text, "image.look"), found.text.c_str());
+  const plain::ToolOutput row = call(h, t, "view", R"({"id":"m00000003"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(row.text, pointer) && !has(row.text, "image.look"), row.text.c_str());
+  const plain::ToolOutput item = call(h, t, "view", R"({"id":"r1"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(item.text, std::string("view id=p") + OldPhotos::kA) && !has(item.text, "image.look"), item.text.c_str());
+}
+
 static void test_notes_scope_finds_unpinned_notes_by_words() {
   txb::MemFiles files;
   plain::HistoryDeps d;
@@ -5020,6 +5140,9 @@ int main(int, char**) {
   RUN_TEST(test_e2z73_an_unread_span_keeps_the_hits_and_names_the_part);
   RUN_TEST(test_e2z73_r3_every_unread_span_is_named);
   RUN_TEST(test_a_photo_beyond_the_scan_says_how_far_it_read);
+  RUN_TEST(test_mov1_a_photo_from_before_the_update_is_shown);
+  RUN_TEST(test_mov1_a_label_opens_no_photo_of_its_own);
+  RUN_TEST(test_mov1_an_old_photos_pointer_is_view_wherever_it_is_read);
   RUN_TEST(test_files_scope_finds_words_inside_stored_text_files);
   RUN_TEST(test_files_scope_takes_a_project);
   RUN_TEST(test_memories_scope_recalls_the_earlier_engines_memories_read_only);

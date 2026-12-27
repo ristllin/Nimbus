@@ -148,6 +148,9 @@ class HistoryTools {
   ToolOutput viewItem(const TurnCtx& turn, uint64_t q, size_t offset, size_t limit, const std::string& cleared = "");
   ToolOutput viewOld(const TurnCtx& turn, uint64_t row, size_t offset, size_t limit);
   ToolOutput viewPhoto(const TurnCtx& turn, const std::string& ref);
+  nimbus::orch::tx::Status photoSent(const TurnCtx& turn, const std::string& ref, std::string& when, bool& found,
+                                     nimbus::orch::tx::PhotoScan& scan);
+  nimbus::orch::tx::Status oldPhoto(const TurnCtx& turn, const std::string& hash, std::string& when, bool& found);
   nimbus::orch::tx::OldRows* oldFor(const TurnCtx& turn) const;
   int16_t tz(uint64_t t) const { return d_.tzAt ? d_.tzAt(t) : 0; }
   uint32_t nowMs() const { return d_.nowMs ? d_.nowMs() : 0; }
@@ -163,6 +166,9 @@ class HistoryTools {
 // The ref a view result names when it is a photo line (kViewPhoto + "p<ref>" + ...), else "".
 // The wire reads it to show that photo's pixels inside the result while its turn is open.
 std::string viewedPhoto(const std::string& toolName, const std::string& resultText);
+
+// Lane E2-MOV1: an earlier-engine row's text with its photo labels naming view (plain_plan.cpp engine1Labels).
+std::string oldRowText(const std::string& text);
 
 }  // namespace plain
 }  // namespace agent

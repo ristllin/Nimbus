@@ -741,7 +741,7 @@ struct Scan {
     hit.source = r.role == RowRole::Owner ? HitSource::OldPerson : HitSource::OldAssistant;
     hit.held = r.held;
     hit.outside = r.role == RowRole::Assistant || r.photo || ownerOutside(r);   // its class is not known: fail closed
-    match(oldRanked, oldOrder--, r.text, std::move(hit));
+    match(oldRanked, oldOrder--, d.oldText ? d.oldText(r.text) : r.text, std::move(hit));
   }
   // The rails' rule on a message the device answered itself: a forward is outside there too (E2-SML2 Y2).
   bool ownerOutside(DayRow& r) {

@@ -33,6 +33,31 @@
 // rather than assuming a single caller.
 namespace nimbusd {
 
+// Lane E2-MOV1: every service of a test instance on one stand-in (tools/vn_move), http://127.0.0.1:<port>, which gets each
+// request under /<host><path>. Only the process environment sets it (NIMBUSD_TEST_PROVIDER, never config.env on the
+// volume), and only behind the test clock's gate: that flag, a web token and the 127.0.0.1 bind. `line` is what startup
+// prints ("" when it is not set).
+inline bool testProviderGate(const std::string& base, bool testClock, const std::string& token, const std::string& addr,
+                             std::string& line) {
+  static const std::string kLoopback = "http://127.0.0.1:";
+  line.clear();
+  if (base.empty()) return false;
+  const std::string port = base.compare(0, kLoopback.size(), kLoopback) == 0 ? base.substr(kLoopback.size()) : std::string();
+  const bool loopback = !port.empty() && port.size() <= 5 && port.find_first_not_of("0123456789") == std::string::npos;
+  if (!loopback || !testClock || token.empty() || addr != "127.0.0.1") {
+    line = "NIMBUSD_TEST_PROVIDER ignored: it needs an address http://127.0.0.1:<port>, the test clock, a web token and the "
+           "127.0.0.1 bind";
+    return false;
+  }
+  line = "TEST PROVIDER ON (NIMBUSD_TEST_PROVIDER): every request goes to " + base + ", none leaves this machine";
+  return true;
+}
+// Set once at startup, before the first transport is made ("" in every real instance).
+inline std::string& testProviderBase() {
+  static std::string base;
+  return base;
+}
+
 class DaemonHttpTransport : public agent::HttpTransport {
  public:
   DaemonHttpTransport() {
@@ -71,6 +96,7 @@ class DaemonHttpTransport : public agent::HttpTransport {
     hdrs = curl_slist_append(hdrs, "Expect:");  // no 100-continue stall
 
     curl_easy_setopt(handle_, CURLOPT_URL, url.c_str());
+    if (!testProviderBase().empty()) curl_easy_setopt(handle_, CURLOPT_NOPROXY, "*");   // the stand-in is on this machine
     curl_easy_setopt(handle_, CURLOPT_HTTPHEADER, hdrs);
     curl_easy_setopt(handle_, CURLOPT_TIMEOUT_MS, (long)req.timeoutMs);
     curl_easy_setopt(handle_, CURLOPT_CONNECTTIMEOUT_MS, 15000L);
@@ -125,6 +151,7 @@ class DaemonHttpTransport : public agent::HttpTransport {
   }
 
   static std::string buildUrl(const agent::HttpRequest& req) {
+    if (!testProviderBase().empty()) return testProviderBase() + "/" + req.host + req.path;
     return std::string(req.tls ? "https://" : "http://") + req.host +
            (req.port && req.port != (req.tls ? 443 : 80) ? ":" + std::to_string(req.port) : "") +
            req.path;

@@ -139,6 +139,7 @@ struct DayRow {
   // becomes an owner message with the photo as its part and the description as the part's note,
   // so the later-turn stub carries it with a view pointer (ruling 84 item 5).
   std::string photoRef;
+  std::string photoFile;    // lane E2-MOV1: the content hash of the photo's stored file, as the row names it ("" = none)
   bool media = false;     // a person's photo, file or voice row: the intake wrote it before its message's own row
   bool spoken = false;    // the microphone's row, with his words (E2-ALB1): in his message's own row too, once a turn ran
   bool ours = false;      // engine 2 wrote it (tag "e2"): never imported
@@ -148,6 +149,7 @@ struct DayRow {
   bool held = false;
   bool outside = false;   // lane E2-SML3: sent here by a turn that was shown outside content (tag "ev:out"): the item says so
   bool clearBoundary = false;   // the earlier engine's /clear row (tag "ev:clear"): older rows were cleared
+  bool summed = false;      // lane E2-MOV1: the earlier engine's summary holds this row (OldFold::byRow)
   bool gapBefore = false;   // lane E2-Z73: a span the store could not read lies between the row before and this one
   std::string text;
 };
@@ -171,6 +173,9 @@ struct OldFold {
   uint64_t thru = 0;        // ChatFold::thru as a number: the newest row it covers (0 = none)
   uint64_t shift = 0;       // ChatFold::softStart as a number: the overflow shift (0 = none)
   uint64_t foldEpoch = 0;   // ChatFold::lastFoldEpoch
+  // Lane E2-MOV1: the source reads several chats as one (the hosted owner's) and the record is one chat's: `thru` says
+  // nothing about the others' rows, each row the summary holds says so itself (DayRow::summed).
+  bool byRow = false;
 };
 
 // ---- digest 0 ---------------------------------------------------------------------------
