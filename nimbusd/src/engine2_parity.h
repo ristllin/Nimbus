@@ -204,8 +204,8 @@ inline std::string persistAgentReport(PosixFiles& files, const std::string& proj
   if (project != agent::plain::kAgentsProject || !agent::plain::agentReportPath(tag, name, path).ok())
     return std::string();
   // Lane E2-HST1 (item 104): whole, so its last line ends (a file without a line end reads as a write cut short).
-  const bool open = !text.empty() && text.back() != '\n';
-  if (!files.put(project, path.substr(project.size() + 1), open ? text + "\n" : text, err, ns)) return "[persist FAILED: " + err + "]";
+  if (!files.put(project, path.substr(project.size() + 1), agent::plain::agentReportFile(text), err, ns))
+    return "[persist FAILED: " + err + "]";
   return "[saved: " + path + "]";
 }
 
