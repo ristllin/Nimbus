@@ -1398,11 +1398,12 @@ class NimbusdRig {
       // model and the flagships first, and drops dated twins and ids no upstream
       // runs. Then the parser's (upstream, bare id) becomes the routable
       // "<upstream>/<model>" the picker posts back as the head selector.
+      const orch::NamedDefaults named = orch::namedDefaults(slug.c_str(), orch::serializeModelStore({}, cat));
       if (slug == kCumuloSlug) {
         agent::router_catalog::protectHeads(cat, kCumuloModel);
         for (auto& m : cat) m.id = agent::router_catalog::selectorOf(m);
       }
-      if (!cat.empty()) verify_.setCatalog(slug, std::move(cat));
+      if (!cat.empty()) verify_.setCatalog(slug, std::move(cat), named);
       if (slug == kCumuloSlug) readRouterAbilities(t);
     }
     std::fprintf(stderr, "[nimbusd] verify %s: HTTP %d%s%s\n", slug.c_str(), status,
@@ -1479,12 +1480,21 @@ class NimbusdRig {
   // a spawn accepts (jd.modelIsValid): the harvested router catalog, else nothing
   // (the prompt then names the configured sub model).
   std::string modelChoicesFor(const std::string& h) const {
-    const std::vector<nimbus::orch::ModelInfo> rows = verify_.get(h).models;
-    // The device's short list for a direct provider (one rule: the picker, the prompt).
-    const std::string harvested = h == kCumuloSlug ? catalogCsv(rows, nimbus::orch::RoleOrchestrator, 8)
-                                                   : nimbus::orch::directChoices(h, rows, 0);
+    const std::string harvested = listedChoices(h, verify_.get(h).models);
     if (!harvested.empty() || h == kCumuloSlug) return harvested;
     return nimbus::orch::staticModelChoices(h.c_str());
+  }
+  // The device's short list for a direct provider (one rule: the picker, the prompt); "" when its list was never read.
+  static std::string listedChoices(const std::string& h, const std::vector<nimbus::orch::ModelInfo>& rows) {
+    return h == kCumuloSlug ? catalogCsv(rows, nimbus::orch::RoleOrchestrator, 8) : nimbus::orch::directChoices(h, rows, 0);
+  }
+  // Lane E2-HST1 (ruling 691): the model of `role` on engine 2 while nobody picked one: the one table of defaults by the
+  // device's rule (store.cpp defaultModelFor). It stays while the provider offers it, whatever else its list names.
+  std::string defaultModelFor(const std::string& h, orch::DefaultRole role) const {
+    const ProviderVerify v = verify_.get(h);
+    const std::string listed = listedChoices(h, v.models);
+    return orch::keptRoleDefault(h.c_str(), role, orch::effectiveModelChoices(h.c_str(), listed), !listed.empty(), v.named,
+                                 orch::calendarNowOrZero((int64_t)vclock::epoch()));
   }
   // The Z.ai host: NIMBUSD_ZAI_BASE reduced to a bare host (a scheme, port or path
   // in the operator's value never becomes part of a hostname), else api.z.ai.
@@ -1763,13 +1773,15 @@ class NimbusdRig {
     storePick(subModels_, subModelsPath(), host, model);
     return true;
   }
-  // The model a spawn on `h` runs: the sub pick, else the head's model there.
+  // The model a spawn on `h` runs, and engine 2's summaries and routines: the sub pick, else the table's (engine 1: the
+  // head's model there).
   std::string subModelFor(const std::string& h) const {
     {
       std::lock_guard<std::mutex> lk(modelsMu_);
       auto it = subModels_.find(h);
       if (it != subModels_.end()) return it->second;
     }
+    if (opt_.engine == 2) return defaultModelFor(h, orch::DefaultRole::Sub);
     return h == kCumuloSlug ? cumuloModel() : modelFor(h);
   }
   // A provider key as it is stored (CUM-545), by the shared credential rule the
@@ -1821,16 +1833,17 @@ class NimbusdRig {
   }
 
   // The model a head requests: an operator override (opt.models[h]) else the
-  // provider default. Wired into the provider deps as orchModel (subModelFor falls
-  // back to it), so the
-  // engine's budget derivation reads through here for the resolved head. Public so
-  // the one-key path test can assert the router head resolves a model (CUM-288).
+  // provider default (engine 2: the table's, but the Cumulo key keeps the router's
+  // own). Wired into the provider deps as orchModel, so the engine's budget
+  // derivation reads through here for the resolved head. Public so the one-key path test
+  // can assert the router head resolves a model (CUM-288).
   std::string modelFor(const std::string& h) const {
     {
       std::lock_guard<std::mutex> lk(modelsMu_);
       auto it = opt_.models.find(h);
       if (it != opt_.models.end()) return it->second;
     }
+    if (opt_.engine == 2 && h != kCumuloSlug) return defaultModelFor(h, orch::DefaultRole::Head);
     if (h == "openai")    return "gpt-5.6";
     if (h == "anthropic") return "claude-haiku-5-5";
     if (h == "mistral")   return "mistral-large-latest";

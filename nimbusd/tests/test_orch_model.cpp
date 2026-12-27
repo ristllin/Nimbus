@@ -13,13 +13,23 @@
 //       head's model to "zai/glm-4.5-flash" routes the next turn to the zai
 //       upstream (/router/zai/v1) with the bare model id in the request body -
 //       the same resolveRouterRoute rule the device head follows.
+//   (e) while nobody picked a model, engine 2 runs on the one table of default models (lib/core
+//       model_defaults.h), head and sub-agents, as a device does; engine 1 keeps its own line (E2-HST1, ruling 691).
+//   (f) a pick stays, and moves nothing but its own role;
+//   (g) a provider's own list changes nothing while it still offers the default, and the pick follows when it does not;
+//   (h) the page shows the names the requests carry.
 //
 // Offline: injected FakeHttpTransport; no network, no real keys.
 #include <cstdio>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #include "../../test/support/fake_http.h"
+#include "../../test/support/scripted_provider/scripted_provider.h"
+#include "engine2_host.h"
 #include "engine_thread.h"
+#include "nimbus/orch/model_defaults.h"
 #include "reply_buffer.h"
 #include "rig.h"
 #include "test_util.h"
@@ -159,6 +169,150 @@ static void testPickChangesTheWire(ndtest::Ctx& c) {
   clearProviderEnv();
 }
 
+// (e) to (h): the default models of engine 2.
+using nimbus::orch::DefaultRole;
+struct Slot {
+  const char *slug, *env, *head, *sub, *oldHead;   // the table's two rows; the earlier engine's head
+};
+static const Slot kSlots[] = {
+    {"anthropic", "ANTHROPIC_API_KEY", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-haiku-5-5"},
+    {"openai", "OPENAI_API_KEY", "gpt-5.6-luna", "gpt-6-luna", "gpt-5.6"},
+    {"mistral", "MISTRAL_API_KEY", "mistral-large-4-0", "mistral-small-latest", "mistral-large-latest"},
+    {"zai", "Z_AI_TOKEN", "glm-5.3", "glm-5.3-flash", "glm-5.3"},
+    {"cumulo", "CUMULO_API_KEY", "gpt-5.6", "gpt-5.6-luna", "gpt-5.6"},
+};
+static NimbusdRig::Options engineOpt(const std::string& tag, int engine) {
+  clearProviderEnv();
+  unsetenv("Z_AI_TOKEN");
+  NimbusdRig::Options o = baseOpt(tag);
+  o.engine = engine;
+  return o;
+}
+static std::string rowOf(NimbusdRig& rig, const std::string& slug, const char* field) {
+  EngineThread eng(&rig);
+  ReplyBuffer replies;
+  WebApi api(&rig, &eng, &replies);
+  ApiResp r;
+  api.handle("GET", "/api/orch", "", r);
+  JsonDocument d;
+  (void)deserializeJson(d, r.body);
+  return d["providers"][slug][field] | "";
+}
+
+static void testDefaultsOfTheTable(ndtest::Ctx& c) {
+  std::printf("  -- (e) nobody picked: engine 2 runs on the table --\n");
+  Config cfg;
+  NimbusdRig two(cfg, engineOpt("orchm-e2", 2));
+  for (const Slot& k : kSlots) {
+    c.eq(two.modelFor(k.slug), k.head, std::string(k.slug) + ", the assistant");
+    c.eq(two.subModelFor(k.slug), k.sub, std::string(k.slug) + ", sub-agents and summaries");
+    c.eq(k.head, nimbus::orch::roleDefaultRow(k.slug, DefaultRole::Head)->fallback, "the table's row");
+    c.eq(k.sub, nimbus::orch::roleDefaultRow(k.slug, DefaultRole::Sub)->fallback, "the table's row");
+    c.ok(rowOf(two, k.slug, "orchModel") == k.head && rowOf(two, k.slug, "subModel") == k.sub, "and the page shows both");
+  }
+  c.eq(two.modelFor("custom") + two.subModelFor("custom"), "", "no row, no name");
+  NimbusdRig one(cfg, engineOpt("orchm-e1", 1));
+  for (const Slot& k : kSlots)
+    c.ok(one.modelFor(k.slug) == k.oldHead && one.subModelFor(k.slug) == k.oldHead, std::string("the earlier engine is as it was: ") + k.slug);
+}
+
+static void testPicksStay(ndtest::Ctx& c) {
+  std::printf("  -- (f) a person's pick stays --\n");
+  const NimbusdRig::Options o = engineOpt("orchm-f", 2);
+  {
+    Config cfg;
+    NimbusdRig rig(cfg, o);
+    c.ok(rig.applyOrchModel("anthropic", "claude-opus-5") && rig.applySubModel("openai", "gpt-5.6"), "one head, one sub-agent");
+  }
+  Config cfg;
+  NimbusdRig rig(cfg, o);   // the next start
+  c.eq(rig.modelFor("anthropic"), "claude-opus-5", "the head's pick");
+  c.eq(rig.subModelFor("anthropic"), "claude-haiku-5-5", "moves no sub-agent");
+  c.eq(rig.subModelFor("openai"), "gpt-5.6", "the sub-agents' pick");
+  c.eq(rig.modelFor("openai"), "gpt-5.6-luna", "moves no head");
+  c.ok(rig.applyOrchModel("cumulo", "zai/glm-5.3") && rig.modelFor("cumulo") == "zai/glm-5.3", "a pick on the Cumulo key");
+  c.ok(rig.applyOrchModel("anthropic", "") && rig.modelFor("anthropic") == "claude-sonnet-5-5", "cleared: the table again");
+}
+
+// A provider's model list as the instance reads it at a start.
+static bool readsList(NimbusdRig& rig, FakeHttpTransport& tx, const Slot& k, const std::string& body) {
+  Exchange e;
+  e.status = 200;
+  e.body = body;
+  tx.script.push_back(e);
+  return rig.verifyProvider(k.slug);
+}
+static std::string recorded(const std::string& slug) {
+  std::ifstream f("../test/support/fixtures/models_2026-10/" + slug + ".json");
+  return std::string((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+}
+
+static void testDefaultsOverALiveList(ndtest::Ctx& c) {
+  std::printf("  -- (g) the provider's own list --\n");
+  for (const Slot& k : kSlots) {
+    if (std::string(k.slug) == "cumulo") continue;
+    const NimbusdRig::Options o = engineOpt(std::string("orchm-g-") + k.slug, 2);
+    setenv(k.env, "test_ORCHM_LIST", 1);
+    FakeHttpTransport tx;
+    Config cfg;
+    NimbusdRig rig(cfg, o, &tx);
+    c.ok(readsList(rig, tx, k, recorded(k.slug)), std::string("the recorded list of ") + k.slug);
+    c.eq(rig.modelFor(k.slug), k.head, "the head is as before it");
+    c.eq(rig.subModelFor(k.slug), k.sub, "and so is a sub-agent");
+  }
+  const std::string router = R"({"object":"list","data":[{"id":"openai/gpt-5.6","object":"model","owned_by":"openai","size_class":"large"},)"
+                             R"({"id":"openai/gpt-6-luna","object":"model","owned_by":"openai","size_class":"small"},)"
+                             R"({"id":"openai/gpt-5.6-luna","object":"model","owned_by":"openai","size_class":"small"}]})";
+  const std::string routerNoHead = R"({"object":"list","data":[{"id":"openai/gpt-5.6-luna","object":"model","owned_by":"openai","size_class":"small"}]})";
+  const std::string without = R"({"data":[{"id":"claude-sonnet-5","type":"model"},{"id":"claude-opus-5","type":"model"}]})";
+  const struct { const Slot& k; std::string list; const char *head, *sub; } more[] = {
+      {kSlots[4], router, "gpt-5.6", "gpt-5.6-luna"},
+      {kSlots[4], routerNoHead, "gpt-5.6", "gpt-5.6-luna"},
+      {kSlots[0], without, "claude-sonnet-5", "claude-haiku-5-5"}};
+  for (const auto& m : more) {
+    const NimbusdRig::Options o = engineOpt(std::string("orchm-g2-") + m.k.slug, 2);
+    setenv(m.k.env, "cumulo_sk_test_ORCHM", 1);
+    FakeHttpTransport tx;
+    Config cfg;
+    NimbusdRig rig(cfg, o, &tx);
+    c.ok(readsList(rig, tx, m.k, m.list), std::string("a list of ") + m.k.slug);
+    c.eq(rig.modelFor(m.k.slug), m.head, "the head: the router's own default, or the class's next model when the default is not offered");
+    c.eq(rig.subModelFor(m.k.slug), m.sub, "the sub-agents");
+  }
+}
+
+static void testThePageSaysWhatIsAsked(ndtest::Ctx& c) {
+  std::printf("  -- (h) the requests carry the names the page shows --\n");
+  namespace sp = harness_test::scripted;
+  for (const char* pick : {"", "claude-opus-5"}) {
+    const NimbusdRig::Options o = engineOpt("orchm-h", 2);
+    setenv("ANTHROPIC_API_KEY", "sk-fake-orchm", 1);
+    Config cfg;
+    NimbusdRig rig(cfg, o);
+    c.ok(!*pick || rig.applyOrchModel("anthropic", pick), "the pick is stored");
+    sp::ScriptedProvider model{sp::Dialect::Anthropic};
+    Engine2Options e;
+    e.dataDir = o.dataDir;
+    e.files = &rig.files();
+    e.head = [&rig] { return rig.hostBadge(); };   // as main.cpp binds them
+    e.model = [&rig] { return rig.modelFor(rig.hostBadge()); };
+    e.summarizerModel = [&rig] { return rig.subModelFor(rig.hostBadge()); };
+    e.key = [&rig] { return rig.engineKey(rig.hostBadge()); };
+    e.utcOffsetMin = [](uint32_t) { return 0; };
+    e.dayStartMin = [] { return uint16_t(240); };
+    e.deliver = [](const std::string&, const std::string&) {};
+    e.transport = &model;
+    Engine2Host host(e);
+    c.eq(host.start(), "", "engine 2 starts");
+    model.push(sp::say("Yes."));
+    (void)host.say("owner", "hello", "web");
+    JsonDocument d;
+    (void)deserializeJson(d, model.last().body);
+    c.eq(d["model"] | "", rowOf(rig, "anthropic", "orchModel"), "the head's request");
+    c.eq(host.binding()->config().summarizerModel, rowOf(rig, "anthropic", "subModel"), "summaries and routines");
+  }
+}
+
 int main() {
   ndtest::Ctx c;
   std::printf("=== in-app model picks (T1, offline, CUM-425) ===\n");
@@ -166,6 +320,10 @@ int main() {
   testDurableAndClear(c);
   testWebSeam(c);
   testPickChangesTheWire(c);
+  testDefaultsOfTheTable(c);
+  testPicksStay(c);
+  testDefaultsOverALiveList(c);
+  testThePageSaysWhatIsAsked(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

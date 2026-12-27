@@ -11,6 +11,7 @@
 #include "posix_platform.h"
 #include "nimbus/harness/http.h"
 #include "nimbus/orch/model_catalog.h"
+#include "nimbus/orch/model_defaults.h"   // NamedDefaults
 #include "nimbus/orch/router_refusals.h"
 
 // provider_verify - an honest "verified" badge and model catalog per provider on a
@@ -79,6 +80,7 @@ struct ProviderVerify {
   std::string reason;          // badge reason for a -1 ("nocredits", "router_outdated")
   std::vector<nimbus::orch::ModelInfo> models;   // the harvested catalog (empty before a 200)
   uint64_t catalogAt = 0;      // epoch the catalog was harvested
+  nimbus::orch::NamedDefaults named;   // until when that list offers each default model (E2-HST1, ruling 691)
 };
 
 // Thread-safe per-provider state: the engine thread records verdicts, the HTTP
@@ -100,11 +102,13 @@ class ProviderVerifyStore {
     p.reason = verdict == -1 ? reason : std::string();
     p.vts = vclock::epoch();
   }
-  void setCatalog(const std::string& slug, std::vector<nimbus::orch::ModelInfo> models) {
+  void setCatalog(const std::string& slug, std::vector<nimbus::orch::ModelInfo> models,
+                  const nimbus::orch::NamedDefaults& named) {
     std::lock_guard<std::mutex> lk(mu_);
     ProviderVerify& p = m_[slug];
     p.models = std::move(models);
     p.catalogAt = vclock::epoch();
+    p.named = named;
   }
   // A turn that answered on this head proves the key works (the cheapest truthful signal).
   void markWorking(const std::string& slug) {
