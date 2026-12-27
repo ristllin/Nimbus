@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from daemons import Daemon
 from provider import MARKER, Provider
@@ -49,7 +49,8 @@ CLAUDE = Head(
     ("ANTHROPIC_API_KEY", "MISTRAL_API_KEY"), "anthropic,mistral", "anthropic", "claude-sonnet-4-5", "claude-haiku-4-5"
 )
 OPENAI = Head(("OPENAI_API_KEY",), "openai", "openai", "gpt-5.6-luna", "gpt-5.6-luna")
-UNCHOSEN = Head(("OPENAI_API_KEY", "MISTRAL_API_KEY"), "openai,mistral", "openai", "", "")
+NO_CHOICE = replace(CLAUDE, model="", sub="")
+NO_CHOICE_OPENAI = Head(("OPENAI_API_KEY", "MISTRAL_API_KEY"), "openai,mistral", "openai", "", "")
 CUMULO = Head(("CUMULO_API_KEY",), "cumulo", "cumulo", "gpt-5.6", "gpt-5.6-luna")
 
 
@@ -89,8 +90,8 @@ def lives(turns: int) -> dict[str, Life]:
         "v4.5.13 with a Cumulo key": Life(alone("v4.5.13")[:2], head=CUMULO),
         "v5.2.1 with an OpenAI key": Life(alone("v5.2.1")[:2], head=OPENAI),
         "b6f9802 with an OpenAI key": Life(alone("b6f9802")[:2], head=OPENAI),  # nobody could choose a model there
-        "v4.5.13 with an OpenAI key and no choice": Life(alone("v4.5.13")[:2], head=UNCHOSEN),
-        "b6f9802+v4.5.13": Life(both),
+        "v4.5.13 with an OpenAI key and no choice": Life(alone("v4.5.13")[:2], head=NO_CHOICE_OPENAI),
+        "b6f9802+v4.5.13": Life(both, head=NO_CHOICE),
         # The portal tells the owner of a v4.5.13 instance to pause and start it, and that starts the pinned v5.2.1.
         "v4.5.13+v5.2.1": Life([*alone("v4.5.13")[:2], Stage("v5.2.1", 2, 2)]),
         "b6f9802+v4.5.13+v5.2.1": Life([*both[:3], Stage("v5.2.1", 1, few, True)], moves=False),
