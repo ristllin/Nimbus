@@ -129,13 +129,31 @@ enum class Shape {
   Cut,          // the answer was cut and gone on from: two answers directly after each other
   CutTwice,     // the second was cut too: the device's line stands behind it
   Rounds,       // no connector: a tool of the device's in each of n rounds
+  ThoughtFirst, // the same, and the head thought in the first round: the next message sends its thinking no more
+  ThoughtAll,   // in every round
+  OutsideFirst, // the first round read a file from outside: its short form in the next message
   kCount
 };
+constexpr int kCounts[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 24};
 static const char* name(Shape s) {
-  static const char* const kNames[] = {"plain", "between", "after a tool", "beside a tool", "cut", "cut twice", "rounds"};
+  static const char* const kNames[] = {"plain", "between", "after a tool", "beside a tool", "cut", "cut twice", "rounds",
+                                       "thought first", "thought in all", "outside first"};
   return kNames[(int)s];
 }
 static sp::Step readFile(int i) { return sp::call("read_file", R"({"path":"notes/)" + std::to_string(i) + R"(.md"})"); }
+// The head's answer of one round: what it thought, then a read of `path`.
+static sp::Step thoughtThenRead(int i, const std::string& path) {
+  const std::string n = std::to_string(i);
+  return sp::raw(200, R"({"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[)"
+                      R"({"type":"thinking","thinking":"So.","signature":"sig)" + n + R"("},{"type":"tool_use","id":"toolu_t)" + n +
+                      R"(","name":"read_file","input":{"path":")" + path +
+                      R"("}}],"stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":20,"output_tokens":9}})");
+}
+static sp::Step roundOf(Shape s, int i) {
+  if (s == Shape::ThoughtAll || (s == Shape::ThoughtFirst && !i)) return thoughtThenRead(i, "notes/" + std::to_string(i) + ".md");
+  if (s == Shape::OutsideFirst && !i) return sp::call("read_file", R"({"path":"inbox/letter.md"})");
+  return readFile(i);
+}
 static std::string besideTool(int n) {
   std::string a = claudeRan(n, false, "tool_use");
   const std::string end = R"({"type":"text","text":"Found it."}])";
@@ -148,7 +166,7 @@ static void ask(Device& dev, Shape s, int n) {
   if (s == Shape::Cut || s == Shape::CutTwice) steps.push_back(sp::raw(200, claudeRan(n, false, "max_tokens")));
   if (s <= Shape::AfterTool) dev.rawAnswer = claudeRan(n, s == Shape::Between, "end_turn");
   if (s == Shape::CutTwice) dev.rawAnswer = claudeRan(n / 2, false, "max_tokens");
-  for (int i = 0; s == Shape::Rounds && i < n; ++i) steps.push_back(readFile(i));
+  for (int i = 0; s >= Shape::Rounds && i < n; ++i) steps.push_back(roundOf(s, i));
   dev.say("1001", "ask", steps);
   dev.rawAnswer.clear();
 }
@@ -177,7 +195,7 @@ static void test_fix650_97_the_next_message_finds_all_the_provider_holds() {
   std::string red;
   for (int s = 0; s < (int)Shape::kCount; ++s) {
     std::string missed;
-    for (int n = 1; n <= 24; ++n) {
+    for (const int n : kCounts) {
       Device dev;
       size_t next = 0;
       const auto sent = conversation(dev, (Shape)s, n, next);
@@ -194,33 +212,140 @@ static void test_fix650_97_the_next_message_finds_all_the_provider_holds() {
   TEST_ASSERT_EQUAL_STRING("", red.c_str());
 }
 
-// A request whose marks of before find it keeps every byte: only the others move the one mark, and none adds one.
+// What is wrong with a request's marks, given what the provider holds ("" nothing): one that its marks of before serve keeps them;
+// the others move the one mark; never more than four, and the system part's two stay.
+static std::string marksFault(const Store& store, const std::vector<Block>& now, bool& same) {
+  const std::vector<Block> before = markedAsBefore(now);
+  const bool found = store.read(before) == store.most(before);
+  same = marksOf(before) == marksOf(now);
+  const auto marks = [](const std::vector<Block>& b, bool system) {
+    size_t n = 0;
+    for (const Block& x : b) {
+      if (system && x.opensMessage) break;
+      n += x.marked;
+    }
+    return n;
+  };
+  if (found == same && marks(now, false) <= 4 && marks(now, true) == marks(before, true) && marks(now, true) == 2) return std::string();
+  return std::string(found ? "found" : "missed") + " before, marks " + marksOf(before) + "now " + marksOf(now);
+}
 static void test_fix650_97_only_a_request_that_would_miss_moves_its_mark() {
   int moved = 0, kept = 0;
   std::string red;
   for (int s = 0; s < (int)Shape::kCount; ++s)
-    for (int n = 1; n <= 24; ++n) {
+    for (const int n : kCounts) {
       Device dev;
       size_t next = 0;
       const auto sent = conversation(dev, (Shape)s, n, next);
       Store store;
       for (size_t i = 0; i < next; ++i) store.keep(sent[i]);
-      const std::vector<Block>& now = sent[next];
-      const std::vector<Block> before = markedAsBefore(now);
-      const bool found = store.read(before) == store.most(before), same = marksOf(before) == marksOf(now);
+      bool same = false;
+      const std::string fault = marksFault(store, sent[next], same);
       ++(same ? kept : moved);
-      if (found != same || std::count_if(now.begin(), now.end(), [](const Block& b) { return b.marked; }) > 4)
-        red += "\n  " + std::string(name((Shape)s)) + ", " + std::to_string(n) + " calls: " + (found ? "found" : "missed") + " before, marks " +
-               marksOf(before) + "now " + marksOf(now);
+      if (!fault.empty()) red += "\n  " + std::string(name((Shape)s)) + ", " + std::to_string(n) + ": " + fault;
     }
   TEST_ASSERT_EQUAL_STRING("", red.c_str());
   TEST_ASSERT_TRUE(moved > 0 && kept > 0);
 }
 
-// The lengths the provider was seen to find and to miss (the paid replays): nine connector calls are found with
-// the marks of before, ten are not.
+// The same two rules over generated turns: rounds of any mix of thinking, a text, connector calls the provider ran (with thinking
+// between them) and one or more tools of the device's at once, some of them reading from outside.
+static std::string generatedAnswer(std::mt19937& rng, int round, bool last) {
+  const std::string r = std::to_string(round);
+  std::string c;
+  const auto add = [&c](const std::string& block) { c += (c.empty() ? "" : ",") + block; };
+  const auto think = [&](const std::string& n) { add(R"({"type":"thinking","thinking":"So.","signature":"s)" + r + n + R"("})"); };
+  if (rng() % 4 == 0) think("a");
+  if (rng() % 2) add(R"({"type":"text","text":"Looking )" + r + R"(."})");
+  for (int i = 0, ran = rng() % 5 ? 0 : 1 + (int)(rng() % 14); i < ran; ++i) {
+    const std::string id = "mcptoolu_" + r + "x" + std::to_string(i);
+    if (rng() % 8 == 0) think("b" + std::to_string(i));
+    add(R"({"type":"mcp_tool_use","id":")" + id + R"(","name":"search","server_name":"docs","input":{"q":1}})");
+    add(R"({"type":"mcp_tool_result","tool_use_id":")" + id + R"(","is_error":false,"content":[{"type":"text","text":"row"}]})");
+  }
+  for (int i = 0, tools = last ? 0 : 1 + (int)(rng() % 3 == 0 ? rng() % 3 : 0); i < tools; ++i)
+    add(R"({"type":"tool_use","id":"toolu_)" + r + "x" + std::to_string(i) + R"(","name":"read_file","input":{"path":")" +
+        (rng() % 6 ? "notes/" : "inbox/") + r + "-" + std::to_string(i) + R"(.md"}})");
+  if (last) add(R"({"type":"text","text":"Done."})");
+  return R"({"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[)" + c + R"(],"stop_reason":")" +
+         (last ? "end_turn" : "tool_use") + R"(","stop_sequence":null,"usage":{"input_tokens":20,"output_tokens":9}})";
+}
+static void test_fix650_97_generated_turns_are_found_and_only_a_miss_moves_a_mark() {
+  int moved = 0, kept = 0;
+  std::string red;
+  for (uint32_t seed = 0; seed < 100; ++seed) {
+    std::mt19937 rng(6500 + seed);
+    Device dev;
+    dev.cacheMin = seed % 3 ? 5 : 60;
+    dev.connectors = {toolServer("docs", false)};
+    dev.rules();
+    dev.say("1001", "hello");
+    Store store;
+    size_t kept_ = 0;   // the requests the provider has seen
+    for (int turn = 0; turn < 4; ++turn) {
+      dev.pause(20 + rng() % 200);
+      const int rounds = (int)(rng() % 3 ? rng() % 5 : rng() % 20);
+      std::vector<sp::Step> steps;
+      for (int i = 0; i < rounds; ++i) steps.push_back(sp::raw(200, generatedAnswer(rng, turn * 100 + i, false)));
+      dev.rawAnswer = generatedAnswer(rng, turn * 100 + 99, true);
+      const size_t opens = dev.sent.size();
+      dev.say("1001", "message " + std::to_string(turn), steps);
+      for (; kept_ < opens; ++kept_) store.keep(blocksOf(dev.sent[kept_].body));
+      bool same = false;
+      const std::vector<Block> now = blocksOf(dev.sent[opens].body);
+      const std::string fault = marksFault(store, now, same);
+      ++(same ? kept : moved);
+      if (!fault.empty() || store.read(now) != store.most(now))
+        red += "\n  seed " + std::to_string(seed) + ", turn " + std::to_string(turn) + ": reads " + std::to_string(store.read(now)) + " of " +
+               std::to_string(store.most(now)) + " " + fault;
+    }
+  }
+  TEST_ASSERT_EQUAL_STRING("", red.substr(0, 2000).c_str());
+  TEST_ASSERT_TRUE_MESSAGE(moved >= 40 && kept >= 100, (std::to_string(moved) + " moved, " + std::to_string(kept) + " kept").c_str());
+}
+
+// Every request that found the conversation before the lane, byte for byte: the messages part of the next message's two requests,
+// as the tree before the lane wrote it (87ce9ab83), one line each. GOLDEN_UPDATE=1 writes the file again.
+static uint64_t fnv64(const std::string& s) {
+  uint64_t h = 1469598103934665603ULL;
+  for (const char c : s) h = (h ^ (uint8_t)c) * 1099511628211ULL;
+  return h;
+}
+static void test_fix650_97_requests_that_found_it_keep_every_byte() {
+  const char* const path = "test/golden/e2_lookback_messages.txt";
+  std::string got;
+  for (int s = 0; s < (int)Shape::kCount; ++s)
+    for (const int n : kCounts) {
+      Device dev;
+      size_t next = 0;
+      const auto sent = conversation(dev, (Shape)s, n, next);
+      Store store;
+      for (size_t i = 0; i < next; ++i) store.keep(sent[i]);
+      const std::vector<Block> before = markedAsBefore(sent[next]);
+      if (store.read(before) != store.most(before)) continue;
+      for (size_t i = next; i < next + 2; ++i) {
+        const std::string part = dev.sent[i].body.substr(dev.sent[i].body.find("\"messages\":["));
+        char line[96];
+        std::snprintf(line, sizeof line, "%s %d.%d %zu %016llx\n", name((Shape)s), n, (int)(i - next) + 1, part.size(), (unsigned long long)fnv64(part));
+        got += line;
+      }
+    }
+  const char* e = std::getenv("GOLDEN_UPDATE");
+  if (e && std::strcmp(e, "1") == 0) {
+    FILE* f = std::fopen(path, "wb");
+    TEST_ASSERT_NOT_NULL_MESSAGE(f, path);
+    std::fwrite(got.data(), 1, got.size(), f);
+    std::fclose(f);
+  }
+  std::string want;
+  TEST_ASSERT_TRUE_MESSAGE(readAll(path, want), path);
+  TEST_ASSERT_EQUAL_STRING(want.c_str(), got.c_str());
+}
+
+// The lengths the provider was seen to find and to miss (the paid replays): nine connector calls and ten rounds of a device tool are found
+// with the marks of before, ten calls and eleven rounds are not.
 static void test_fix650_97_the_mark_moves_from_the_length_the_provider_missed() {
-  const struct { Shape s; int n; bool moves; } k[] = {{Shape::Plain, 9, false}, {Shape::Plain, 10, true}};
+  const struct { Shape s; int n; bool moves; } k[] = {{Shape::Plain, 9, false}, {Shape::Plain, 10, true}, {Shape::ThoughtAll, 10, false}, {Shape::ThoughtAll, 11, true}};
   for (const auto& c : k) {
     Device dev;
     size_t next = 0;

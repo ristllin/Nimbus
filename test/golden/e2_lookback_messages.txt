@@ -1,0 +1,178 @@
+plain 1.1 1007 40b16be156f72deb
+plain 1.2 1250 40451d876703dab3
+plain 2.1 1366 9fc5ec25c7939ab5
+plain 2.2 1609 2c85cfcaaf4050c5
+plain 3.1 1725 710f0d6a4f29c04d
+plain 3.2 1968 e0bfa0143d2c0e8d
+plain 4.1 2084 66260a76c24d9a5d
+plain 4.2 2327 130e79883e09821d
+plain 5.1 2443 fe5e96d8458a80d3
+plain 5.2 2686 e4797a8e5c75d52b
+plain 6.1 2802 a2bd627309f2d7f3
+plain 6.2 3045 4faa011c71ad8c8b
+plain 7.1 3161 0d1f7d87692d16cd
+plain 7.2 3404 d1b0bfea32a9f60d
+plain 8.1 3520 0fde79181c358c8d
+plain 8.2 3763 9688e17515e191cd
+plain 9.1 3879 0c3e9982a6ac8781
+plain 9.2 4122 07bb4f84710af271
+between 1.1 1007 40b16be156f72deb
+between 1.2 1250 40451d876703dab3
+between 2.1 1406 3d9f9f5efd7b0953
+between 2.2 1649 7f2d20fab24ea2ab
+between 3.1 1805 99e14eb3657dc840
+between 3.2 2048 63da28c9c4500496
+between 4.1 2204 addc5f20e3c15656
+between 4.2 2447 f0e192ad448412d4
+between 5.1 2603 babe789770a38571
+between 5.2 2846 70e6b61b4a768ae1
+between 6.1 3002 341e0a5de2939c39
+between 6.2 3245 941199416fb3d279
+after a tool 1.1 1249 7f1237fff0ecc44d
+after a tool 1.2 1492 017dc27f4708db57
+after a tool 2.1 1608 289c6707e0b0461f
+after a tool 2.2 1851 dd7644c5fef08b51
+after a tool 3.1 1967 93414505076ceeed
+after a tool 3.2 2210 7f68380cd9374237
+after a tool 4.1 2326 7ce4dbdf64634de1
+after a tool 4.2 2569 e927c9007dc5626b
+after a tool 5.1 2685 50c88b349dab2323
+after a tool 5.2 2928 4ee0c123acf27665
+after a tool 6.1 3044 6645dcd1b5746d97
+after a tool 6.2 3287 1fbcd5fc9b829539
+after a tool 7.1 3403 c4fd132a05c1cad5
+after a tool 7.2 3646 920a2e251300cccf
+after a tool 8.1 3762 a3fecf5a141c382f
+after a tool 8.2 4005 4682bbe8338942e1
+after a tool 9.1 4121 b5e731302a94c383
+after a tool 9.2 4364 e42655ab44c1c485
+beside a tool 1.1 1237 770c5ffbe29ed32a
+beside a tool 1.2 1480 097f85b3d556ac62
+beside a tool 2.1 1596 4a9c8aedfd4d1150
+beside a tool 2.2 1839 f1a32eaec543ed20
+beside a tool 3.1 1955 b904c190ef0764d8
+beside a tool 3.2 2198 5a979039a774e118
+beside a tool 4.1 2314 a161f43b3de8d650
+beside a tool 4.2 2557 6bd2e43d0fc4c420
+beside a tool 5.1 2673 b70da31edbf4811a
+beside a tool 5.2 2916 c5aa24c7a2e2bd92
+beside a tool 6.1 3032 f593862557551e7a
+beside a tool 6.2 3275 ed53ad567fb75432
+beside a tool 7.1 3391 89acf64cb3dd8590
+beside a tool 7.2 3634 43f4fa236d9a4160
+beside a tool 8.1 3750 9318f8cf27c07de0
+beside a tool 8.2 3993 f49671f745b49c30
+cut 1.1 1046 e3b0b0c7a2362c1e
+cut 1.2 1289 982c20fc0dbd3416
+cut 2.1 1409 cd2c0576db9c8394
+cut 2.2 1652 a975e6bd8a007044
+cut 3.1 1772 0d112537f7abb97c
+cut 3.2 2015 17f410500b95c73c
+cut 4.1 2135 3a5f1a81be750de4
+cut 4.2 2378 010cea93894ca654
+cut 5.1 2498 f8cd92c9afd8dda6
+cut 5.2 2741 2c9d56bf42f5e58e
+cut 6.1 2861 844a944f34f2bb0e
+cut 6.2 3104 69f69773faa1e5c6
+cut 7.1 3224 bd767eecae0d21dc
+cut 7.2 3467 5075e3c0aee6b4dc
+cut 8.1 3587 27374a084fd5abd4
+cut 8.2 3830 50080521b38c3684
+cut 9.1 3950 29ddbdce0f2dc188
+cut 9.2 4193 fc173c48dba08488
+cut twice 1.1 1054 d370e9a985640e71
+cut twice 1.2 1297 710bb2c28a42b27b
+cut twice 2.1 1814 5bc7dd203c60abed
+cut twice 2.2 2057 e1c70979a340c137
+cut twice 3.1 2177 31d81ff2fe0410ed
+cut twice 3.2 2420 3b891c2719217837
+cut twice 4.1 2909 8d796b4c5ce72e4f
+cut twice 4.2 3152 7f2af18435d7a941
+cut twice 5.1 3272 17e5c0eeb8e49761
+cut twice 5.2 3515 ef79802040665aeb
+rounds 1.1 854 fe3d5724105fd884
+rounds 1.2 1097 496186a0dc191cb4
+rounds 2.1 1096 a91ef46b0ceba33d
+rounds 2.2 1339 765b690e2f07c471
+rounds 3.1 1338 76a2777780ab2125
+rounds 3.2 1581 0f65cf54ec919f87
+rounds 4.1 1580 142fdd3a732446ee
+rounds 4.2 1823 768a72d8bc4d5534
+rounds 5.1 1822 25f38b286537f020
+rounds 5.2 2065 1de3b490d84544b0
+rounds 6.1 2064 79da72428335da7d
+rounds 6.2 2307 256abb75c5cbe249
+rounds 7.1 2306 6202721e5626e169
+rounds 7.2 2549 9f0352c620720559
+rounds 8.1 2548 d617ace473fd8076
+rounds 8.2 2791 759a49eba8b61726
+rounds 9.1 2790 c49ff74ef59107b0
+rounds 9.2 3033 892561518e9739ce
+rounds 10.1 3032 aa77b724db3caf65
+rounds 10.2 3275 bba44c8e140be16b
+rounds 11.1 3275 a99f83215ce24588
+rounds 11.2 3518 aab4dd8b90044582
+rounds 14.1 4004 47d55c9df0eed791
+rounds 14.2 4247 f800988d47bc6f1f
+rounds 24.1 6434 b7e62fb7d785dce6
+rounds 24.2 6677 ea363640bb9589b8
+thought first 1.1 844 09c67fbcf9c03d04
+thought first 1.2 1087 255d2934b424de34
+thought first 2.1 1086 94de854523311bbd
+thought first 2.2 1329 195aacfd2568e1f1
+thought first 3.1 1328 59185bab407fcda5
+thought first 3.2 1571 66f9b7812c537907
+thought first 4.1 1570 4855de0e69df476e
+thought first 4.2 1813 ebf10d1c9a4a4ab4
+thought first 5.1 1812 3eafd55eb1a564a0
+thought first 5.2 2055 0ac8419682beb630
+thought first 6.1 2054 1876e7fdab9ee2fd
+thought first 6.2 2297 54614d96f5c22fc9
+thought first 7.1 2296 3f21c523b5999de9
+thought first 7.2 2539 3ccc640062bc8ed9
+thought first 8.1 2538 71533e9650d510f6
+thought first 8.2 2781 853c8855c4db3ca6
+thought first 9.1 2780 5e73e580a33d8c30
+thought first 9.2 3023 7e7a989001645b4e
+thought first 10.1 3022 a93b887c194b47e5
+thought first 10.2 3265 08c0486383ed5eeb
+thought in all 1.1 844 09c67fbcf9c03d04
+thought in all 1.2 1087 255d2934b424de34
+thought in all 2.1 1076 c56a8fd937636e15
+thought in all 2.2 1319 512e66a36c8eb3f9
+thought in all 3.1 1308 f2b8dbce3b642b55
+thought in all 3.2 1551 f33a4ad461d1e4f7
+thought in all 4.1 1540 39df84228d158a36
+thought in all 4.2 1783 8f5b39021f99e64c
+thought in all 5.1 1772 26eb8e6ad026fb78
+thought in all 5.2 2015 c957385aa67b5798
+thought in all 6.1 2004 1c9dfc77c1b1fadd
+thought in all 6.2 2247 df6afbba4f5b5ce9
+thought in all 7.1 2236 c71987f20df47a41
+thought in all 7.2 2479 0fd6c66af8823e61
+thought in all 8.1 2468 bcdbcde0ad5f6516
+thought in all 8.2 2711 3702bf2ced197006
+thought in all 9.1 2700 ca02c48d2da2d544
+thought in all 9.2 2943 238e76376b158692
+thought in all 10.1 2932 a8701c4d9a222e0d
+thought in all 10.2 3175 ceaa064e54d9fea3
+outside first 1.1 995 6d18f43621c3c5c4
+outside first 1.2 1238 aaf73917138b36f4
+outside first 2.1 1237 15176fcd149915fd
+outside first 2.2 1480 1b3169f2e540d931
+outside first 3.1 1479 df93d8ec584dd565
+outside first 3.2 1722 582b7eabd419aac7
+outside first 4.1 1721 66c12a4ee71eaaae
+outside first 4.2 1964 dc30a4ec22ef49f4
+outside first 5.1 1963 72cf1edced45bc60
+outside first 5.2 2206 98f06240323e9bf0
+outside first 6.1 2205 2ad536dbf2e1153d
+outside first 6.2 2448 9898795708865709
+outside first 7.1 2447 77a0f6403f0bb1a9
+outside first 7.2 2690 9ba809b53b547899
+outside first 8.1 2689 699efe24b3692a36
+outside first 8.2 2932 c67471fcc38d49e6
+outside first 9.1 2931 979343e28bf28ff0
+outside first 9.2 3174 08a356509b4a980e
+outside first 10.1 3173 d84bf21619ba0a25
+outside first 10.2 3416 bc01662bac50e72b

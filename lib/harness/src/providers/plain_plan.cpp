@@ -1701,13 +1701,11 @@ size_t lastSameEnd(const Builder& b, size_t first, size_t end) {
   return best;
 }
 // Where the stable mark goes: on the previous turn's last block, `end`, as ever, unless its search would not reach that entry:
-// then on the entry itself. Only a turn with connector calls the provider ran asks (each call and each result is a position:
-// from ten calls in one answer).
+// then on the entry itself: after ten or more connector calls in one answer (each call and each result is a position), and
+// after eleven or more tool rounds behind something the turn sent in another form. Those rounds are stored anew in any case.
 size_t storedEnd(const Builder& b, size_t end) {
   const std::vector<Piece>& ps = b.out.pieces;
-  const size_t first = answeredFrom(ps, end);
-  if (std::none_of(ps.begin() + (long)first, ps.begin() + (long)end, [](const Piece& p) { return p.flags & kRan; })) return end;
-  const size_t at = lastSameEnd(b, first, end);
+  const size_t at = lastSameEnd(b, answeredFrom(ps, end), end);
   if (at == SIZE_MAX) return end;
   size_t behind = 0;
   for (size_t i = end; i > at; --i) behind += !onePosition(ps[i - 1], ps[i]);

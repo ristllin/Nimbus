@@ -2210,5 +2210,7 @@ int main(int, char**) {
   RUN_TEST(lookback::test_fix650_97_the_next_message_finds_all_the_provider_holds);
   RUN_TEST(lookback::test_fix650_97_only_a_request_that_would_miss_moves_its_mark);
   RUN_TEST(lookback::test_fix650_97_the_mark_moves_from_the_length_the_provider_missed);
+  RUN_TEST(lookback::test_fix650_97_generated_turns_are_found_and_only_a_miss_moves_a_mark);
+  RUN_TEST(lookback::test_fix650_97_requests_that_found_it_keep_every_byte);
   return UNITY_END();
 }
