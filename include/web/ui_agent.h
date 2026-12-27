@@ -125,9 +125,9 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 
 <div class="sec abx" data-ab=memory>
 <h2>Memory</h2>
-<p class=hint>Finds older conversations and notes by meaning. Change it under Memory.</p>
+<p class=hint>Finds older conversations and notes by meaning.</p>
 <p class="hint abst"></p>
-<div class=row><button type=button onclick="goDest('memory')">Open Memory</button></div>
+<div class=row style="margin-top:12px"><button type=button onclick="goDest('memory')">Open Memory</button></div>
 </div>
 
 <div class=sec>

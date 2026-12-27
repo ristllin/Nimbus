@@ -1,0 +1,5 @@
+{
+  "lane": "E2-PAGE1",
+  "allowance_bytes": 7400,
+  "why": "Lane E2-PAGE1 (v6.5.0, on rb-main b6a889868): 7,400 B granted, 7,000 B for the page and its docs (ruling 687) and 400 B for the script's load (ruling 690). esp32s3-cyd-e2 6,171,248 B to 6,178,640 B at e662269e9, +7,392 B, both built in one worktree: the packed page +6,883 B (HTML 25,235 B to 27,061 B, script 101,660 B to 106,717 B), the docs pack +267 B, code +242 B (the page and its script as a card stream, the script's version and its cache rule). The page fits a phone, Assistant > Abilities takes the place of Tools, every control waits for the device's answer, a failed read is asked for again, no error of the script vanishes. Measured against b6a889868, because image_baseline.json (05d47598b) is older than the ability lanes: against that row the same image reads +55,029 B of code, 47,904 B of it theirs. After that build the packed HTML changed by +1 B (the Memory card). No static DRAM."
+}
