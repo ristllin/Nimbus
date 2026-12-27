@@ -44,7 +44,7 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <label>Standing rules <button class=qh type=button aria-expanded=false aria-label="About standing rules">?</button></label>
 <p class="hint tip">Short always/never rules the assistant follows in every reply. It adds one when you ask in chat; you can add, approve or remove any here. The assistant never removes one on its own.</p>
 <div id=prefslist class=hint>loading&hellip;</div>
-<div class=row style="margin-top:6px"><input id=prefsnew placeholder="A rule, e.g. Never use em dashes" style="flex:1"><button id=prefsadd type=button>Add</button></div>
+<div class=row style="margin-top:6px"><input id=prefsnew class=fill placeholder="A rule, e.g. Never use em dashes"><button id=prefsadd type=button>Add</button></div>
 <p class=hint id=prefsmsg></p>
 <label>Assistant memory <button class=qh type=button aria-expanded=false aria-label="About assistant memory">?</button></label>
 <p class="hint tip">Working notes the assistant keeps per conversation. Shown here: the most recently active conversation&rsquo;s notes. Clear erases every conversation&rsquo;s notes.</p>
@@ -109,7 +109,7 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <label for=emb_provider>Provider</label>
 <select id=emb_provider><option value=cumulo>Cumulo Nimbus</option><option value=openai>OpenAI</option><option value=mistral>Mistral</option></select>
 <label for=emb_model>Model</label>
-<select id=emb_model></select>
+<select id=emb_model aria-describedby=emb_full></select><div class="hint mnote" id=emb_full></div>
 <label for=emb_dims>Dimensions <span class=hint>(0 = provider default)</span></label>
 <input id=emb_dims type=number min=0 placeholder="0" style="max-width:130px">
 <div id=embwarn class=info style="display:none;border-color:#e0b870;background:rgba(224,184,112,.10)"></div>
@@ -126,7 +126,7 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <div id=filesList class=hint>loading&hellip;</div>
 <div id=filePrev style="display:none;margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:12px"></div>
 <label style="margin-top:10px">Upload a file</label>
-<div class=row><input id=upProj placeholder="Project (default: uploads)" style="max-width:160px"><input id=upFile type=file></div>
+<div class=row><input id=upProj class=wide placeholder="Project (default: uploads)" style="max-width:160px"><input id=upFile class=wide type=file></div>
 <div class=row><button id=upBtn type=button>Upload</button><button class=qh type=button aria-expanded=false aria-label="About files">?</button></div>
 <p class="hint tip">Files persist across restarts and are never deleted automatically. The assistant saves reports here with <span class=badge>artifact.save</span>; you can download, delete, or add your own.</p>
 <div class=hint id=upMsg></div>
@@ -161,17 +161,17 @@ R"=====(<div class=sec>
 <h2>Spend over time</h2>
 <div class=row style="justify-content:space-between">
 <div class=row>
-<button type=button class=rangeBtn data-days=7 style="padding:5px 10px;font-size:12px">7d</button>
-<button type=button class=rangeBtn data-days=30 style="padding:5px 10px;font-size:12px">30d</button>
-<button type=button class=rangeBtn data-days=60 style="padding:5px 10px;font-size:12px">60d</button>
+<button type=button class=rangeBtn data-days=7>7d</button>
+<button type=button class=rangeBtn data-days=30>30d</button>
+<button type=button class=rangeBtn data-days=60>60d</button>
 </div>
 <div class=row>
-<button type=button id=groupModel style="padding:5px 10px;font-size:12px">By model</button>
-<button type=button id=groupProv style="padding:5px 10px;font-size:12px">By provider</button>
+<button type=button id=groupModel>By model</button>
+<button type=button id=groupProv>By provider</button>
 </div>
 <div class=row>
-<button type=button id=unitTok style="padding:5px 10px;font-size:12px">tokens</button>
-<button type=button id=unitUsd style="padding:5px 10px;font-size:12px">$ est</button>
+<button type=button id=unitTok>tokens</button>
+<button type=button id=unitUsd>$ est</button>
 </div>
 </div>
 <canvas id=usageChart width=880 height=260 style="width:100%;height:auto;margin-top:10px"></canvas>
@@ -223,12 +223,12 @@ R"=====(</div>
 <div id=budgetRows></div>
 <div class=provrow style="border-top:0;margin-top:6px;padding-top:0">
 <label>Set a budget</label>
-<div class=row>
-<select id=bud_prov aria-label="Provider" style="flex:1 1 120px"></select>
+<div class="row two">
+<select id=bud_prov class=wide aria-label="Provider" style="flex:1 1 120px"></select>
 <input id=bud_tok type=number min=0 placeholder="Tokens per month" style="flex:1 1 120px">
 <input id=bud_usd type=number min=0 step=0.01 placeholder="$ per month" style="flex:1 1 100px">
 <input id=bud_call type=number min=0 placeholder="Calls per month" style="flex:1 1 120px">
-<input id=bud_reset type=number min=1 max=28 value=1 title="Day of month the budget resets" style="flex:0 1 90px">
+<label for=bud_reset class=ponly>Resets on day</label><input id=bud_reset type=number min=1 max=28 value=1 title="Day of month the budget resets" style="flex:0 1 90px">
 <button id=budsave type=button>Save</button>
 </div>
 <p class=hint id=budmsg></p>

@@ -1,0 +1,87 @@
+// Lane E2-PAGE1: small things the page got wrong on the way. The fallback order's check boxes were in the page and not
+// on the screen (a rule for labels in a row hid them); the screen behind "Device" was headed otherwise; the Updates
+// table still said "installing" for the version that was already running (item 113); Home read the whole chat history
+// at every page start (item 109).
+import { test, expect } from './_test.mjs';
+import { seedToken, openApp } from './_helpers.mjs';
+import { STATES, useState, show } from './_states.mjs';
+
+test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
+const start = async (page, state = 'own') => { await useState(page, state); await seedToken(page); await openApp(page); };
+
+for (const list of ['provPrio', 'subPrio']) {
+  test(`the fallback order (${list}): each provider's box is on the screen, and a press takes it out and puts it back`, async ({ page }, info) => {
+    await start(page);
+    const sent = [], kept = { ...STATES.own.api['/api/orch'] };
+    await page.route('**/api/orch', (r) => {     // it keeps what it is told, as a device does
+      if (r.request().method() === 'POST') sent.push((kept[list] = new URLSearchParams(r.request().postData()).get(list)));
+      return r.fulfill({ json: r.request().method() === 'POST' ? { ok: true } : kept });
+    });
+    await show(page, 'assistant-llm');
+    const rows = page.locator(`#${list}List > .row`), boxes = rows.locator('input[type=checkbox]');
+    await expect(boxes).toHaveCount(6);
+    for (let i = 0; i < 6; i++) {
+      await expect(boxes.nth(i)).toBeVisible();
+      const b = await boxes.nth(i).boundingBox();
+      expect(b.width >= 12 && b.height >= 12, JSON.stringify(b)).toBe(true);
+    }
+    const before = STATES.own.api['/api/orch'][list].split(','), name = { anthropic: 'Anthropic', mistral: 'Mistral' }[before[0]];
+    const it = rows.filter({ hasText: name }), box = it.locator('input');
+    const press = () => (info.project.name === 'phone' ? it.locator('label').tap() : box.click());   // a finger may land on the name
+    await press();
+    await expect(box).not.toBeChecked();
+    await expect(it).toContainText('(off)');
+    await expect.poll(() => sent).toEqual([before.slice(1).join(',')]);
+    await page.waitForTimeout(700);              // the page has read back what the device keeps
+    await press();
+    await expect(box).toBeChecked();
+    await expect.poll(() => sent.at(-1)).toBe([...before.slice(1), before[0]].join(','));   // it comes back as the last one
+    expect(sent.length).toBe(2);
+  });
+}
+
+test('the screen behind Device is headed Device', async ({ page }) => {
+  await start(page);
+  await show(page, 'device');
+  await expect(page.locator('.tab[data-p=device]')).toHaveText('Device');
+  await expect(page.locator('#pane-set .ptitle')).toHaveText('Device');
+});
+
+for (const [last, fw, says] of [
+  ['installing v6.5.0', 'v6.5.0', 'Installed. The device checks it for about two minutes.'],
+  ['installing 6.5.0', 'v6.5.0', 'Installed. The device checks it for about two minutes.'],
+  ['installing v6.5.1', 'v6.5.0', 'installing v6.5.1'],
+  ['installing usb', 'v6.5.0', 'installing usb'],
+  ['ok v6.5.0', 'v6.5.0', 'ok v6.5.0'],
+  ['', 'v6.5.0', '-'],
+]) {
+  test(`last update result "${last}" while ${fw} runs`, async ({ page }) => {
+    await start(page);
+    await page.route('**/api/state', (r) => r.fulfill({ json: { ...STATES.own.api['/api/state'], fw, lastOta: last } }));
+    await show(page, 'device');
+    await expect(page.locator('#fwCur')).toContainText(fw);
+    await expect(page.locator('#fwLast')).toHaveText(says);
+  });
+}
+
+test('the chat history is read when Chat opens, once, and never on Home', async ({ page }) => {
+  const seen = { reads: 0, now: 0, most: 0 };
+  await start(page);
+  await page.route('**/api/mem/episodic?*', async (r) => {
+    seen.reads++; seen.most = Math.max(seen.most, ++seen.now);
+    await new Promise((ok) => setTimeout(ok, 700));
+    seen.now--; await r.fallback();
+  });
+  await page.reload();
+  await expect(page.locator('#pane-dash')).toBeVisible();
+  await page.waitForTimeout(4000);
+  expect(seen.reads, 'reads on Home').toBe(0);
+  await show(page, 'chat');
+  await expect(page.locator('#chatLog')).toContainText('It rains until four.');
+  await page.waitForTimeout(1500);
+  expect(seen.reads, 'reads for opening Chat').toBe(1);
+  await page.evaluate(() => { loadChatHistory(); loadChatHistory(); loadChatHistory(); });   // three wishes at once
+  await page.waitForTimeout(2500);
+  expect(seen.reads, 'the first, and one more for the rest').toBe(3);
+  expect(seen.most).toBe(1);
+});

@@ -175,6 +175,9 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{text-align:left
 .setgroup>summary .chev{margin-left:auto;color:var(--ink3);transition:.2s}
 .setgroup[open]>summary .chev{transform:rotate(90deg)}
 .setgroup .setbody{padding:2px 16px 16px;border-top:1px solid var(--line)}
+.fill{flex:1}.mnote,.ponly{display:none}.fn{word-break:break-all}.tname{min-width:150px;display:inline-block}
+.ord{flex:1;margin:0;font-size:14.5px;font-weight:400;color:var(--ink);text-transform:none;letter-spacing:0}.row .ord input{margin-right:8px;vertical-align:middle}
+.tgchip{margin:3px 4px 3px 0;padding:4px 8px;font-size:12px}.tgrole{margin-left:2px;font-size:11px;padding:1px 6px;border-radius:3px}.tglim{margin-left:6px;font-size:10px;color:#888}
 .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--teal);font-weight:700;margin:4px 0 2px}
 .ptitle{font-size:21px;font-weight:700;margin:0 0 2px;letter-spacing:-.01em}
 .plede{color:var(--ink2);font-size:13.5px;margin:0 0 14px;max-width:62ch}
@@ -239,6 +242,12 @@ button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 .tab svg{width:19px;height:19px}
 body{padding-left:92px}
 }
+/* Lane E2-PAGE1: the quiet lines around a reply (the script set each as its own inline style). */
+.cmeta{font-size:9.5px;color:var(--ink3);margin-top:4px}.cmeta.who{margin:0 0 3px;letter-spacing:.06em;text-transform:uppercase;font-weight:650}
+.cdiv{align-self:center;font-size:10.5px;color:var(--ink3);padding:6px 0}
+.ctrace{align-self:flex-start;max-width:92%;font-size:11px;color:var(--ink3)}
+.cpre{white-space:pre-wrap;word-break:break-word;background:var(--raise2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin:5px 0;font-size:10.5px}
+.cbtn{background:var(--raise3);color:var(--ink2);font-weight:550;font-size:11px;padding:4px 10px;margin:0 6px 6px 0}
 @media(max-width:860px){
 body{padding:16px 12px calc(84px + env(safe-area-inset-bottom))}
 .side{top:auto;right:0;bottom:0;left:0;width:auto;height:auto;border-right:0;border-top:1px solid var(--line);
@@ -250,13 +259,52 @@ flex-direction:row;align-items:center;padding:6px 4px calc(6px + env(safe-area-i
 .tab{flex-direction:column;gap:3px;font-size:9.5px;padding:5px 7px;border-radius:9px;text-align:center;width:auto}
 .tab svg{width:19px;height:19px}
 .mobmode{display:flex !important}
-/* Active-sessions table (Home): on a phone the five columns cannot wrap cleanly, and
-   overflow-wrap:anywhere broke provider/model names mid-word ("anthropi/c"). Scroll the
-   table sideways inside its own box instead, so whole words stay whole and the page body
-   never scrolls. Desktop keeps the global fixed-width layout unchanged. */
-#dashJobs{overflow-x:auto;-webkit-overflow-scrolling:touch}
-#dashJobs table{table-layout:auto;width:auto}
-#dashJobs th,#dashJobs td{overflow-wrap:normal;word-break:normal;white-space:nowrap}
+/* A phone screen can be read and hit (lane E2-PAGE1; measured by tools/webui_harness/tests/121_phone.spec.mjs):
+   text 12 px or more, fields 16 px or more (iOS zooms in below), 44 px or more to a finger, and no word of the
+   page's own text broken inside. Every rule stands in this block: the desktop page keeps its look. */
+.sec,.provrow,.setbody,.tile,.info{overflow-wrap:break-word}
+input,select,textarea,.ptab input,#modalOv input.minput{font-size:16px}
+button,select,summary,input:not([type=checkbox]):not([type=radio]),a.act{min-height:44px;min-width:44px}
+input,select,textarea{margin:2px 0;padding:9px 8px}
+.two>*{flex:1 1 calc(50% - 8px)!important}
+.ponly{display:block}
+button{overflow-wrap:normal}
+.row>button:not(.onbmb,.qh){flex:none;min-width:44px}
+.row>input:where(:not([type=checkbox],[type=radio],[type=range])){flex:1 1 148px}
+.row>.wide,.row>.fill{flex:1 1 100%!important;max-width:100%!important}
+input[type=checkbox],input[type=radio]{width:20px;height:20px;flex:none}
+label.pr{min-height:44px}
+label:not(.pr):has(>input[type=checkbox]){min-height:44px;padding:11px 0;margin-top:0;box-sizing:border-box}
+label:has(>input[type=checkbox])>input{vertical-align:middle}
+a.act{display:inline-flex;align-items:center;justify-content:center;padding:0 8px}
+button.qh{width:22px;height:22px;min-height:0;min-width:0;font-size:12px;position:relative}
+button.qh::after{content:"";position:absolute;inset:-12px}
+.badge,.eyebrow,.lchip,table th,.tile .k,.tile .cx,.sgroup,.sresult .scx,.bym .bh,.ptab .ph,.ptab small,.cmeta,.cdiv,.ctrace,.cpre,.cbtn,.tgrole,.tglim{font-size:12px}
+.badge{overflow-wrap:normal;min-width:min-content}
+.provhead{flex-wrap:wrap;gap:4px 8px}.vfy{margin-left:0}
+.sec{padding:14px 12px}.setgroup .setbody{padding:2px 12px 12px}.setgroup>summary{padding:10px 12px}
+.tab{flex:1 1 0;min-width:0;min-height:48px;font-size:12px;padding:5px 0}
+.subtab{padding:4px 10px}
+.sresult .scx{white-space:normal}
+#searchOverlay{padding:12px 12px 16px}
+.mnote{display:block}.mnote:empty{display:none}
+#toast{width:max-content;max-width:calc(100vw - 24px);bottom:calc(78px + env(safe-area-inset-bottom));text-align:center}
+/* A table becomes stacked rows: its first cell on a line of its own (.kv: beside its value while both fit). */
+.stk,.stk tbody{display:block}
+.stk tr{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.stk td{border:0;padding:0;max-width:100%}
+.stk td:first-child{flex:1 1 100%;color:var(--ink)}.stk.kv td:first-child{flex:1 1 40%}
+.stk td.end{margin-left:auto}
+.jobt tr:first-child{display:none}.jobt td:first-child{flex:1 1 60%;font-weight:600}
+.jobt td:nth-child(5),.jobt tr::after{order:1}.jobt tr::after{content:"";flex:1 1 100%}
+.jobt td:nth-child(n+2):nth-child(-n+4){order:2}
+.loopt td:nth-child(2){flex:0 1 40%}.loopt td:nth-child(3){flex:1 1 40%}
+#idToken{min-height:44px}#cxToken{word-break:normal!important}
+details>summary.hint,.ctrace>summary,.chipdet>summary{padding:12px 0}
+.skid{padding-left:0!important}.acts{display:flex}.acts a:first-child{padding-left:0}
+.tgchip{display:flex;flex-wrap:wrap;align-items:center;width:fit-content}.tgchip .act:first-child{padding-left:2px}
+.tglim{order:1;flex:1 1 100%;margin:0 0 4px 2px}
+.fn{word-break:normal}.fsep{display:none}
 }
 .mobmode{display:none;position:fixed;top:10px;right:12px;z-index:60}
 /* Sign-in gate up (CUM-454, set by showAuth in ui_js.h): the page must not scroll under
@@ -338,8 +386,8 @@ a.mdlk{color:var(--teal)}
 </div>
 
 <div class=pane id=pane-set style="display:none">
-<div class=eyebrow>Device</div>
-<div class=ptitle>Settings</div>
+<div class=eyebrow>Settings</div>
+<div class=ptitle>Device</div>
 <p class=plede>Mode, light, sound, power, and connectivity, all in one place.</p>
 
 <details class=setgroup><summary>Mode &amp; identity<span class=chev>&rsaquo;</span></summary>
@@ -484,18 +532,18 @@ a.mdlk{color:var(--teal)}
 <p class="hint tip">Shows a dim red pulse on the ring for a few seconds each minute while the battery is low. Off by default, because a ring lit all night uses the power it is warning about. The screen notice and the Telegram message are sent either way.</p>
 <label class=pr><input type=checkbox id=lbSaver> Save power when low <button class=qh type=button aria-expanded=false aria-label="About saving power when low">?</button></label>
 <p class="hint tip">Switches to the Dark battery mode while the battery is low, then returns to the chosen mode once it recovers. On by default.</p>
-<table><tbody>
+<table class=stk><tbody>
 <tr><td>Low-battery sleep</td><td><input id=sleepMv type=number min=0 max=6800 step=50 style="width:90px"> mV <button class=qh type=button aria-expanded=false aria-label="About low-battery sleep">?</button><p class="hint tip">Below this pack voltage the device sleeps to protect the battery. Default 6000 mV, about 10% charge. 0 turns protection off.</p></td></tr>
 <tr><td>Stay awake above</td><td><input id=wakeMv type=number min=0 max=7600 step=50 style="width:90px"> mV <button class=qh type=button aria-expanded=false aria-label="About the wake threshold">?</button><p class="hint tip">After waking, the device stays on only above this voltage. Lower values allow deeper drain cycles; 7200 mV stops strictly at 10%.</p></td></tr>
 <tr><td>Skip low-battery sleep</td><td><label><input id=sleepOvr type=checkbox> override</label> <span class=hint>&#9888; Allows discharge below the safe floor, which can permanently damage the battery. Resets at restart.</span></td></tr>
 <tr><td>Full brightness</td><td><label><input id=brightOvr type=checkbox> allow 100%</label> <span class=hint>&#9888; Can overheat and damage the device. The thermal guard stays active. Resets at restart.</span></td></tr>
 </tbody></table>
 <p class=hint style="margin-top:12px"><b>Battery hardware</b>: match these to the pack and sense resistors actually fitted, so voltage and estimates are correct.</p>
-<table><tbody>
+<table class=stk><tbody>
 <tr><td>Pack capacity</td><td><input id=battCapMah type=number min=100 max=20000 step=50 style="width:90px"> mAh <button class=qh type=button aria-expanded=false aria-label="About pack capacity">?</button><p class="hint tip">The fitted pack: LiitoKala 3500, a reclaimed ~500 mAh cell, and so on. Drives time-left and the capacity readout.</p></td></tr>
 <tr><td>Chemistry</td><td><select id=battChem style="width:150px"><option value=liion>Li-ion / LiPo</option><option value=lifepo4>LiFePO4</option></select> <button class=qh type=button aria-expanded=false aria-label="About battery chemistry">?</button><p class="hint tip">Which discharge curve to use. Li-ion runs about 4.2 to 3.0 V per cell; LiFePO4 sits near 3.2 to 3.3 V for most of its life, so its percent is coarser. Pick the one printed on your cell.</p></td></tr>
 <tr><td>Cells in series</td><td><select id=battCells style="width:150px"><option value=0>Board default</option><option value=1>1S (one cell)</option><option value=2>2S (two cells)</option></select></td></tr>
-<tr><td>Custom curve</td><td><input id=battCurve type=text placeholder="mv:pct,mv:pct,..." style="width:200px"> <button class=qh type=button aria-expanded=false aria-label="About the custom curve">?</button><p class="hint tip">Advanced, optional. Per-cell resting points, highest voltage first, e.g. 4200:100,3700:50,3200:0. Leave blank to use the chemistry curve.</p></td></tr>
+<tr><td>Custom curve</td><td><input id=battCurve type=text placeholder="mv:pct,mv:pct" style="width:200px;max-width:100%"> <button class=qh type=button aria-expanded=false aria-label="About the custom curve">?</button><p class="hint tip">Advanced, optional. Per-cell resting points, highest voltage first, e.g. 4200:100,3700:50,3200:0. Leave blank to use the chemistry curve.</p></td></tr>
 <tr id=battRtopRow><td>Sense resistor (top)</td><td><input id=battRtop type=number min=1000 max=10000000 step=1000 style="width:110px"> &#8486; <button class=qh type=button aria-expanded=false aria-label="About the sense resistors">?</button><p class="hint tip">The two divider resistors between the pack and the ADC pin. Defaults 220k / 100k; some boards use 270k / 120k. Getting these right fixes the voltage reading. After changing them, re-run Calibrate on a full pack.</p></td></tr>
 <tr id=battRbotRow><td>Sense resistor (bottom)</td><td><input id=battRbot type=number min=1000 max=10000000 step=1000 style="width:110px"> &#8486;</td></tr>
 </tbody></table>
@@ -538,7 +586,7 @@ a.mdlk{color:var(--teal)}
 <div class=setbody>
 <b style="display:block;margin-top:10px">This device <button class=qh type=button aria-expanded=false aria-label="About connecting">?</button></b>
 <p class="hint tip">To return later, open the <b>On your network</b> address, or scan the Sign-in QR on the device's screen (Settings &gt; Connectivity &gt; Sign-in QR). The sign-in code appears only after you've signed in. Full walk-through: <a href="https://ristllin.github.io/Nimbus/docs/getting-started/first-time-setup" target=_blank rel=noopener>First-time setup</a>.</p>
-<table><tbody>
+<table class="stk kv"><tbody>
 <tr><td>Device name</td><td id=cxName>-</td></tr>
 <tr id=cxLanRow><td>On your network</td><td><span id=cxLan>-</span> <button id=cxLanCopy type=button style="display:none;padding:2px 8px;font-size:12px">Copy</button></td></tr>
 <tr id=cxTokenRow><td>Device sign-in code</td><td id=cxToken style="word-break:break-all">-</td></tr>
@@ -691,7 +739,7 @@ a.mdlk{color:var(--teal)}
 <p class=warnbox id=connwarn style="display:none"></p>
 <div id=conncards></div>
 <details style="margin-top:12px"><summary class=hint style="cursor:pointer">Advanced - edit raw JSON</summary>
-<p class=hint>A JSON array; secrets are write-only. Example: <code>{"name":"github","prov":"openai","kind":"mcp","url":"https://api.githubcopilot.com/mcp/","tok":"ghp_...","type":"github","en":1}</code></p>
+<p class=hint>A JSON array; secrets are write-only. Example: <code>{"name": "github", "prov": "openai", "kind": "mcp", "url": "https://api.githubcopilot.com/mcp/", "tok": "ghp_...", "type": "github", "en": 1}</code></p>
 <div class=row><textarea id=connBlob rows=5 style="width:100%;font-family:monospace" placeholder='[{"name":"web_search","prov":"mistral","kind":"builtin","en":1}]'></textarea></div>
 <div class=row><button type=button onclick="saveConnectors()">Save JSON</button><span class=hint id=connstat></span></div>
 </details>
@@ -702,12 +750,12 @@ a.mdlk{color:var(--teal)}
 <label>Bot token <button class=qh type=button aria-expanded=false aria-label="About Telegram">?</button></label>
 <p class="hint tip">Message the device from Telegram. Create a bot with @BotFather, paste its token here, then approve who may talk to it.</p>
 <p id=tgReady class=hint></p>
-<div class=row><input id=tgToken type=password placeholder="Bot token from @BotFather"><button type=button onclick="orchApply({tgToken:$('tgToken').value})">Save</button><button type=button onclick="orchApply({clr_tgToken:1})">Clear</button></div>
+<div class=row><input id=tgToken type=password placeholder="Bot token"><button type=button onclick="orchApply({tgToken:$('tgToken').value})">Save</button><button type=button onclick="orchApply({clr_tgToken:1})">Clear</button></div>
 <label>Who can message this device <button class=qh type=button aria-expanded=false aria-label="About members">?</button></label>
 <p class="hint tip">New senders appear here for one-tap approval. Access is enforced by chat ID - Telegram usernames can change hands.</p>
 <div id=tgPending></div>
 <div id=tgChips></div>
-<div class=row><input id=tgAddId placeholder="Chat ID"><input id=tgAddName placeholder="Name (optional)" style="flex:1"><button id=tgAddBtn type=button>Add</button></div>
+<div class=row><input id=tgAddId placeholder="Chat ID"><input id=tgAddName placeholder="Name (optional)"><button id=tgAddBtn type=button>Add</button></div>
 <label class=pr style="margin-top:8px;color:#e0b870"><input type=checkbox id=tgPublic> <b>Open access</b></label>
 <span class=hint>Anyone who finds this bot on Telegram can use it - and your API credits.</span>
 <label class=pr><input type=checkbox id=ttsOn> Voice replies <button class=qh type=button aria-expanded=false aria-label="About voice replies">?</button></label>
@@ -758,7 +806,7 @@ a.mdlk{color:var(--teal)}
 <p class=hint id=compactEff></p>
 <label>Concurrent connections <button class=qh type=button aria-expanded=false aria-label="About concurrent connections">?</button></label>
 <p class="hint tip">One is the default and the stable choice - the device does one secure connection at a time, which uses the least memory. Two lets voice transcription run alongside a provider turn, but needs memory headroom and can fail a heavy turn. Applies after restart.</p>
-<select id=tlsSlots><option value=1>1 (default) - one at a time</option><option value=2>2 - concurrent (needs headroom)</option></select>
+<select id=tlsSlots><option value=1>1 at a time (default)</option><option value=2>2 at a time (needs memory)</option></select>
 <label class=pr style="margin-top:8px"><input type=checkbox id=tlsVerify checked> Validate provider TLS certificates <button class=qh type=button aria-expanded=false aria-label="About TLS validation">?</button></label>
 <p class="hint tip">Checks each provider's certificate against a built-in bundle, so a hostile network can't impersonate a provider and capture your keys. Turn off only for a self-hosted server with a self-signed certificate.</p>
 <label style="margin-top:8px">Capability validation <button class=qh type=button aria-expanded=false aria-label="About capability validation">?</button></label>
@@ -793,7 +841,7 @@ a.mdlk{color:var(--teal)}
 <label>Base URL <button class=qh type=button aria-expanded=false aria-label="About custom endpoints">?</button></label>
 <p class="hint tip">Point the assistant at any OpenAI-, Anthropic-, or Mistral-compatible server. An <b>http://</b> base uses plain HTTP for a LAN server - e.g. a local Ollama at <code>http://192.168.1.50:11434/v1</code> with the openai wire, model <code>qwen2.5</code>, and a blank key. An https:// or bare host stays TLS.</p>
 <input id=custBase placeholder="https://proxy.example/v1">
-<div class=row><input id=custKey type=password placeholder="API key (blank for a keyless LAN endpoint)"><button type=button onclick="orchApply({clr_custKey:1})">Clear</button></div>
+<div class=row><input id=custKey type=password placeholder="API key"><button type=button onclick="orchApply({clr_custKey:1})">Clear</button></div>
 <p class=hint id=custKeyInfo></p>
 <div class=row>
 <select id=custConv><option value=openai>openai wire</option><option value=anthropic>anthropic wire</option><option value=mistral>mistral wire</option></select>
@@ -903,7 +951,7 @@ a.mdlk{color:var(--teal)}
 <label>Standing rules <button class=qh type=button aria-expanded=false aria-label="About standing rules">?</button></label>
 <p class="hint tip">Short always/never rules the assistant follows in every reply. It adds one when you ask in chat; you can add, approve or remove any here. The assistant never removes one on its own.</p>
 <div id=prefslist class=hint>loading&hellip;</div>
-<div class=row style="margin-top:6px"><input id=prefsnew placeholder="A rule, e.g. Never use em dashes" style="flex:1"><button id=prefsadd type=button>Add</button></div>
+<div class=row style="margin-top:6px"><input id=prefsnew class=fill placeholder="A rule, e.g. Never use em dashes"><button id=prefsadd type=button>Add</button></div>
 <p class=hint id=prefsmsg></p>
 <label>Assistant memory <button class=qh type=button aria-expanded=false aria-label="About assistant memory">?</button></label>
 <p class="hint tip">Working notes the assistant keeps per conversation. Shown here: the most recently active conversation&rsquo;s notes. Clear erases every conversation&rsquo;s notes.</p>
@@ -968,7 +1016,7 @@ a.mdlk{color:var(--teal)}
 <label for=emb_provider>Provider</label>
 <select id=emb_provider><option value=cumulo>Cumulo Nimbus</option><option value=openai>OpenAI</option><option value=mistral>Mistral</option></select>
 <label for=emb_model>Model</label>
-<select id=emb_model></select>
+<select id=emb_model aria-describedby=emb_full></select><div class="hint mnote" id=emb_full></div>
 <label for=emb_dims>Dimensions <span class=hint>(0 = provider default)</span></label>
 <input id=emb_dims type=number min=0 placeholder="0" style="max-width:130px">
 <div id=embwarn class=info style="display:none;border-color:#e0b870;background:rgba(224,184,112,.10)"></div>
@@ -985,7 +1033,7 @@ a.mdlk{color:var(--teal)}
 <div id=filesList class=hint>loading&hellip;</div>
 <div id=filePrev style="display:none;margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:12px"></div>
 <label style="margin-top:10px">Upload a file</label>
-<div class=row><input id=upProj placeholder="Project (default: uploads)" style="max-width:160px"><input id=upFile type=file></div>
+<div class=row><input id=upProj class=wide placeholder="Project (default: uploads)" style="max-width:160px"><input id=upFile class=wide type=file></div>
 <div class=row><button id=upBtn type=button>Upload</button><button class=qh type=button aria-expanded=false aria-label="About files">?</button></div>
 <p class="hint tip">Files persist across restarts and are never deleted automatically. The assistant saves reports here with <span class=badge>artifact.save</span>; you can download, delete, or add your own.</p>
 <div class=hint id=upMsg></div>
@@ -1010,17 +1058,17 @@ a.mdlk{color:var(--teal)}
 <h2>Spend over time</h2>
 <div class=row style="justify-content:space-between">
 <div class=row>
-<button type=button class=rangeBtn data-days=7 style="padding:5px 10px;font-size:12px">7d</button>
-<button type=button class=rangeBtn data-days=30 style="padding:5px 10px;font-size:12px">30d</button>
-<button type=button class=rangeBtn data-days=60 style="padding:5px 10px;font-size:12px">60d</button>
+<button type=button class=rangeBtn data-days=7>7d</button>
+<button type=button class=rangeBtn data-days=30>30d</button>
+<button type=button class=rangeBtn data-days=60>60d</button>
 </div>
 <div class=row>
-<button type=button id=groupModel style="padding:5px 10px;font-size:12px">By model</button>
-<button type=button id=groupProv style="padding:5px 10px;font-size:12px">By provider</button>
+<button type=button id=groupModel>By model</button>
+<button type=button id=groupProv>By provider</button>
 </div>
 <div class=row>
-<button type=button id=unitTok style="padding:5px 10px;font-size:12px">tokens</button>
-<button type=button id=unitUsd style="padding:5px 10px;font-size:12px">$ est</button>
+<button type=button id=unitTok>tokens</button>
+<button type=button id=unitUsd>$ est</button>
 </div>
 </div>
 <canvas id=usageChart width=880 height=260 style="width:100%;height:auto;margin-top:10px"></canvas>
@@ -1068,12 +1116,12 @@ a.mdlk{color:var(--teal)}
 <div id=budgetRows></div>
 <div class=provrow style="border-top:0;margin-top:6px;padding-top:0">
 <label>Set a budget</label>
-<div class=row>
-<select id=bud_prov aria-label="Provider" style="flex:1 1 120px"></select>
+<div class="row two">
+<select id=bud_prov class=wide aria-label="Provider" style="flex:1 1 120px"></select>
 <input id=bud_tok type=number min=0 placeholder="Tokens per month" style="flex:1 1 120px">
 <input id=bud_usd type=number min=0 step=0.01 placeholder="$ per month" style="flex:1 1 100px">
 <input id=bud_call type=number min=0 placeholder="Calls per month" style="flex:1 1 120px">
-<input id=bud_reset type=number min=1 max=28 value=1 title="Day of month the budget resets" style="flex:0 1 90px">
+<label for=bud_reset class=ponly>Resets on day</label><input id=bud_reset type=number min=1 max=28 value=1 title="Day of month the budget resets" style="flex:0 1 90px">
 <button id=budsave type=button>Save</button>
 </div>
 <p class=hint id=budmsg></p>
@@ -1215,8 +1263,9 @@ const SAVES={fetchpolsave:'fetchpolmsg fetchpol',modSave:'modmsg modInbound modO
   protSave:'- sleepMv wakeMv sleepOvr brightOvr battCapMah battRtop battRbot battChem battCells battCurve',
   embsave:'embmsg emb_provider emb_model emb_dims'},_SOF={};
 for(const k in SAVES)SAVES[k].split(' ').slice(1).forEach(i=>_SOF[i]=k);
-function _e2Row(r){return '<label>'+r[1]+' <span class=hint>'+(r[5]?r[6]:'('+r[2]+'&ndash;'+r[3]+')')+'</span></label>'+(r[5]?'<select id='+r[0]+' data-e2=1><option value='+r[2]+'>'+r[5][0]+'<option value='+r[3]+'>'+r[5][1]+'</select>':
+function _e2Row(r){return '<label for='+r[0]+'>'+r[1]+' <span class=hint>'+(r[5]?r[6]:'('+r[2]+'&ndash;'+r[3]+')')+'</span></label>'+(r[5]?'<select id='+r[0]+' data-e2=1>'+_opt(r[2],r[5][0])+_opt(r[3],r[5][1])+'</select><div class="hint mnote"></div>':
   '<input id='+r[0]+' data-e2=1 type=number min='+r[2]+' max='+r[3]+'>');}
+function _opt(v,t){const s=PHONE.matches?t.replace(/ \(.*\)$/,''):t;return '<option value="'+v+'" data-full="'+(s===t?'':t)+'">'+s+'</option>';}
 function _saveOf(e){return e.dataset&&e.dataset.e2?'toolusesave':_SOF[e.id];}
 function _mark(e){const t=e.target,k=_saveOf(t);if(!k)return;t.dataset.dirty=1;const m=$(SAVES[k].split(' ')[0]);if(m)m.textContent='';}
 document.addEventListener('input',_mark,true);document.addEventListener('change',_mark,true);
@@ -1228,7 +1277,7 @@ const _NS=()=>_lastFail==='timeout'?saveFailText('timeout'):"Couldn't save. Your
 function _isChk(e){return e.type==='checkbox'||e.type==='radio';}
 function _kept(e,v){if(!e)return true;if(String(_isChk(e)?e.checked:e.value)===String(_isChk(e)?!!v:v)){delete e.dataset.dirty;return false;}
   return !!e.dataset.dirty||(e===document.activeElement&&!_isChk(e)&&e.tagName!=='SELECT'&&e.type!=='range');}
-function _put(e,v){if(v!=null&&v===v&&!_kept(e,v))e[_isChk(e)?'checked':'value']=_isChk(e)?!!v:v;}
+function _put(e,v){if(v!=null&&v===v&&!_kept(e,v))e[_isChk(e)?'checked':'value']=_isChk(e)?!!v:v;if(e&&e.tagName==='SELECT')_full(e);}
 var _wg=0,_wn=0;
 {const f=window.fetch.bind(window);window.fetch=(u,o)=>{if(!(o&&o.method==='POST'&&/^(\/d\/[^/]+)?\/api\/(config|orch|telegram|connectors\/share|mem\/embedcfg)([/?]|$)/.test(u)))return f(u,o);
   const c=new AbortController(),t=setTimeout(()=>c.abort(),/embedcfg/.test(u)?120000:25000);_wg++;_wn++;const d=()=>{clearTimeout(t);_wn--;_wg++;};
@@ -1236,6 +1285,10 @@ var _wg=0,_wn=0;
 function _fresh(g){return !_wn&&g===_wg;}
 
 let HOSTED=false;try{HOSTED=(window.NIMBUS_HOSTED===true);}catch(e){_quiet(e);}
+
+const PHONE=matchMedia('(max-width:860px)');
+function _full(s){const n=s&&s.nextElementSibling,o=s&&s.selectedOptions[0];if(n&&n.classList.contains('mnote')){const t=(o&&o.dataset.full)||'',h=o?o.text+' · ':'';n.textContent=h.length<32&&t.startsWith(h)?t.slice(h.length):t;}}
+document.addEventListener('change',e=>{if(e.target.tagName==='SELECT')_full(e.target);},true);
 
 let _memTok='';
 function nimbusTok(){try{return localStorage.getItem('nimbusTok')||_memTok;}catch(e){_quiet(e);return _memTok;}}
@@ -1551,7 +1604,7 @@ let _sSel=0,_sItems=[];
 function openSearch(){
   if($('searchOverlay'))return;
   const ov=document.createElement('div');ov.id='searchOverlay';
-  ov.innerHTML='<div id=searchBox><input id=searchInput placeholder="Search settings, files, memory, sessions, docs&hellip;" autocomplete=off spellcheck=false><div id=searchResults></div></div>';
+  ov.innerHTML='<div id=searchBox><input id=searchInput placeholder="'+(PHONE.matches?'Search':'Search settings, files, memory, sessions, docs&hellip;')+'" aria-label="Search settings, files, memory, sessions, docs" autocomplete=off spellcheck=false><div id=searchResults></div></div>';
   document.body.appendChild(ov);
   ov.addEventListener('mousedown',e=>{if(e.target===ov)closeSearch();});
   const inp=$('searchInput');
@@ -1719,14 +1772,14 @@ function renderPrio(hostId, field, csv){
     host.innerHTML='';
     rows.forEach((r,i)=>{
       const row=document.createElement('div'); row.className='row'; row.style.margin='3px 0';
-      const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=r.on; cb.style.flex='0';
+      const cb=document.createElement('input'); cb.type='checkbox'; cb.checked=r.on;
       cb.onchange=()=>{r.on=cb.checked; save(); draw();};
-      const nm=document.createElement('span'); nm.style.flex='1'; nm.textContent=(i+1)+'. '+(BUDLBL[r.p]||r.p)+(r.on?'':' (off)');
-      const up=document.createElement('button'); up.textContent='↑'; up.disabled=i===0;
+      const nm=document.createElement('label'); nm.className='ord'; nm.append(cb,(i+1)+'. '+(BUDLBL[r.p]||r.p)+(r.on?'':' (off)'));
+      const up=document.createElement('button'); up.textContent='↑'; up.ariaLabel='Move up'; up.disabled=i===0;
       up.onclick=()=>{const t=rows[i-1];rows[i-1]=rows[i];rows[i]=t; save(); draw();};
-      const dn=document.createElement('button'); dn.textContent='↓'; dn.disabled=i===rows.length-1;
+      const dn=document.createElement('button'); dn.textContent='↓'; dn.ariaLabel='Move down'; dn.disabled=i===rows.length-1;
       dn.onclick=()=>{const t=rows[i+1];rows[i+1]=rows[i];rows[i]=t; save(); draw();};
-      row.append(cb,nm,up,dn); host.appendChild(row);
+      row.append(nm,up,dn); host.appendChild(row);
     });
   };
   draw();
@@ -1747,9 +1800,9 @@ function paramRow(p){
   let inp;
   if(p.kind=='bool'){inp=document.createElement('select');
     inp.innerHTML='<option value=0>Off</option><option value=1>On</option>';}
-  else if(p.kind=='posture'){inp=document.createElement('select');
+  else if(p.kind=='posture'){inp=document.createElement('select');inp.className='wide';
     inp.innerHTML='<option value=0>Dark - off; one LED for alerts</option>'+
-      '<option value=1>Calm - a soft activity glow (recommended)</option>'+
+      '<option value=1>Calm - '+(PHONE.matches?'soft':'a soft activity')+' glow (recommended)</option>'+
       '<option value=2>Full - every session a color arc</option>';}
   else {inp=document.createElement('input'); inp.type='number';
     if(p.min!==undefined){inp.min=p.min;inp.max=p.max;inp.step=p.step||1;}}
@@ -1962,7 +2015,9 @@ _try(()=>{
     var st=d.ota==='error'?(d.otaErrInstall?'The update didn\'t install. (ref U07)':'Check failed. It tries again later. (ref U04)'):d.ota;
     var busy=(d.ota==='downloading'||d.ota==='verifying'||d.ota==='rebooting'||d.ota==='checking');
     $('fwState').textContent=st+(d.ota==='downloading'&&d.otaPct>=0?(' '+d.otaPct+'%'):'');
-    $('fwLast').textContent=d.lastOta||'-';
+
+    const now=(d.fw||'').replace(/^v/,'');
+    $('fwLast').textContent=now&&(d.lastOta||'').replace(/^installing v?/,'')===now?'Installed. The device checks it for about two minutes.':d.lastOta||'-';
     $('fwBarWrap').style.display=(d.ota==='downloading'||d.ota==='verifying')?'block':'none';
     if(d.otaPct>=0)$('fwBar').style.width=d.otaPct+'%';
     var fi=$('fwInstall');
@@ -2508,11 +2563,11 @@ function loadConnect(){
        $('idToken').onclick=()=>{if(c.token)_copy(c.token,'Sign-in code copied');};}
 
      if($('cxLan')&&(c.url||c.mdnsUrl)){
-       const link=(href,label)=>'<a href="'+href+'" target=_blank rel=noopener>'+label+'</a>';
+       const link=(href,label)=>'<a class=act href="'+href+'" target=_blank rel=noopener>'+label+'</a>';
        const parts=[];
        if(c.mdnsUrl&&c.mdns)parts.push(link(c.mdnsUrl,c.mdns));
        if(c.url)parts.push(link(c.url,c.ip||c.apIp||'this device'));
-       $('cxLan').innerHTML=parts.join(' &middot; ');
+       $('cxLan').innerHTML=parts.join(' <span class=fsep>&middot;</span> ');
 
        const cb=$('cxLanCopy'), addr=c.mdns||c.ip||c.apIp||'';
        if(cb&&addr){cb.style.display='';cb.onclick=()=>_copy(addr,'Address copied');}
@@ -2628,7 +2683,7 @@ function loadLoops(){
     if(!list.length){el.innerHTML='<span class=hint>No routines yet - create one below, or ask in chat.</span>';return;}
     const fmtIn=s=>{if(s<=0)return 'due';if(s<3600)return 'in '+Math.round(s/60)+'m';
       if(s<172800)return 'in '+Math.round(s/3600)+'h';return 'in '+Math.round(s/86400)+'d';};
-    el.innerHTML='<table><tbody>'+list.map(l=>{
+    el.innerHTML='<table class="stk loopt"><tbody>'+list.map(l=>{
       let sched=l.kind==='interval'?('every '+Math.round(l.everySec/60)+'m'):
         (l.kind==='once'?'one-time wakeup':(l.kind+' '+(l.at||'')));
 
@@ -2641,7 +2696,7 @@ function loadLoops(){
       const btns=pend
         ?'<button data-act=approve data-id="'+l.id+'">Approve</button> <button data-act=delete data-id="'+l.id+'">Deny</button>'
         :(l.enabled?'<button data-act=pause data-id="'+l.id+'">Pause</button>':'<button data-act=resume data-id="'+l.id+'">Resume</button>')+(l.reserved?'':' <button data-act=delete data-id="'+l.id+'">Delete</button>');
-      return '<tr><td><b>'+esc(l.name)+'</b><br><span class=hint>'+esc((l.prompt||'').slice(0,64))+'</span></td><td>'+sched+'</td><td>'+status+'<br><span class=hint>Ran '+(l.firesToday||0)+' time'+((l.firesToday||0)===1?'':'s')+' today</span></td><td>'+btns+'</td></tr>';
+      return '<tr><td><b>'+esc(l.name)+'</b><br><span class=hint>'+esc((l.prompt||'').slice(0,64))+'</span></td><td>'+sched+'</td><td>'+status+'<br><span class=hint>Ran '+(l.firesToday||0)+' time'+((l.firesToday||0)===1?'':'s')+' today</span></td><td class=end>'+btns+'</td></tr>';
     }).join('')+'</tbody></table>';
     el.querySelectorAll('button[data-act]').forEach(b=>b.onclick=()=>{
       const fd=new FormData(); fd.append('action',b.dataset.act); fd.append('id',b.dataset.id);
@@ -3179,11 +3234,11 @@ function modelSel(id,cur,choices,verified){
   const prov=id.substring(id.indexOf('_')+1);
   const role=(id.indexOf('subM_')===0)?'sub-agent':'orchestrator';
   const d=document.createElement('option'); d.value=''; d.textContent='(default)';
-  s.appendChild(d);
+  s.appendChild(d); s.setAttribute('aria-describedby',id+'_full');
   const seen={};
   const curSel=modelCurOf(prov,cur);
   const opt=(parent,val,label)=>{const o=document.createElement('option');
-    o.value=val;o.textContent=label;if(val===curSel)o.selected=true;parent.appendChild(o);seen[val]=1;};
+    o.value=val;o.textContent=PHONE.matches?val:label;const up=val.slice(0,val.indexOf('/')+1);o.dataset.full=up&&label.startsWith(val.slice(up.length))?up+label:label;if(val===curSel)o.selected=true;parent.appendChild(o);seen[val]=1;};
 
   const recIds=(choices||'').split(',').map(x=>modelCurOf(prov,x.trim())).filter(Boolean);
   const cat=(MODELCAT[prov]||[]).filter(m=>m&&m.id&&(m.roles||[]).indexOf(role)>=0);
@@ -3266,7 +3321,7 @@ function provHeadHtml(name,p){return '<b>'+(p.label||PROVLBL[name]||name)+'</b>'
   ((p.recommended!==undefined?p.recommended:name==='cumulo')?' <span class="badge" style="background:#12312e;color:#7fd1c8;border:1px solid #2b6b63">Recommended</span>':'')+
   vfyBadge(p.verify,p.vts,p.vfyReason,p);}
 
-function keyPlaceholder(name,p){return p.hasKey?'Key set - type to replace'
+function keyPlaceholder(name,p){return p.hasKey?'Replace key'
   :(name==='cumulo'?'cumulo_sk_ key':'API key');}
 
 function keySetText(tail){return tail?'Key set, ends in '+tail+'.':'Key set.';}
@@ -3323,13 +3378,12 @@ function provRow(name,p){
   const dh=document.createElement('div'); dh.className='hint'; dh.id='dhint_'+name; w.appendChild(dh);
   setDeferHint(name,p);
   const mrow=document.createElement('div'); mrow.className='row';
-  const l1=document.createElement('div'); l1.style.flex='1';
-  l1.innerHTML='<label>Orchestrator model</label>';
-  l1.appendChild(modelSel('orchM_'+name,p.orchModelName||p.orchModel,p.choices,p.verify===1));
-  const l2=document.createElement('div'); l2.style.flex='1';
-  l2.innerHTML='<label>Session model</label>';
-  l2.appendChild(modelSel('subM_'+name,p.subModelName||p.subModel,p.choices,p.verify===1));
-  mrow.appendChild(l1); mrow.appendChild(l2); w.appendChild(mrow);
+  const pick=(label,id,cur)=>{const l=document.createElement('div'),s=modelSel(id,cur,p.choices,p.verify===1); l.className='fill';
+    l.innerHTML='<label for='+id+'>'+label+'</label><div class="hint mnote" id='+id+'_full></div>';
+    l.insertBefore(s,l.lastChild); _full(s); mrow.appendChild(l);};
+  pick('Orchestrator model','orchM_'+name,p.orchModelName||p.orchModel);
+  pick('Session model','subM_'+name,p.subModelName||p.subModel);
+  w.appendChild(mrow);
   const mu=document.createElement('div'); mu.className='hint'; mu.id='mupd_'+name;   // R5: "Updated <time>"
   if(MODELFETCH[name])mu.textContent=updLabel(MODELFETCH[name]);
   w.appendChild(mu);
@@ -3357,13 +3411,13 @@ function provSync(name,p){
   syncModelSel('subM_'+name,p.subModelName||p.subModel,p.choices,p.verify===1);
 }
 
-function modelSelSig(choices,verified){return (choices||'')+'|'+(verified?1:0)+'|'+MODELCAT_SIG+'|'+(_um()?'p':'');}
+function modelSelSig(choices,verified){return (choices||'')+'|'+(verified?1:0)+'|'+MODELCAT_SIG+'|'+(_um()?'p':'')+PHONE.matches;}
 function syncModelSel(id,cur,choices,verified){
   const s=$(id); if(!s||document.activeElement===s)return;   // mid-pick: hands off
   const sig=modelSelSig(choices,verified);
-  if(s.dataset.sig!==sig){s.replaceWith(modelSel(id,cur,choices,verified));return;}
+  if(s.dataset.sig!==sig){s.replaceWith(modelSel(id,cur,choices,verified));_full($(id));return;}
   const want=modelCurOf(id.substring(id.indexOf('_')+1),cur);
-  if(s.value!==want)s.value=want;
+  if(s.value!==want){s.value=want;_full(s);}
 }
 
 function resyncModelSels(){
@@ -3432,7 +3486,7 @@ _try(()=>{
 _try(()=>{
   if(!d.cust)return;
   set('custBase',d.cust.base||''); set('custConv',d.cust.conv); set('custModel',d.cust.model||'');
-  $('custKey').placeholder=d.cust.hasKey?'Key set - type to replace':'API key';
+  $('custKey').placeholder=d.cust.hasKey?'Replace key':'API key';
   if($('custKeyInfo'))$('custKeyInfo').textContent=d.cust.hasKey?keySetText(d.cust.keyTail)+keyUse('custom'):'';
 });
 _try(()=>{
@@ -3453,7 +3507,7 @@ _try(()=>{
   if(d.theme!==undefined){_curTheme=d.theme; if(THEMES){renderThemeChips();renderStatusLegend();}else loadThemes();}
 });
 _try(()=>{
-  if(d.hasTav!==undefined){$('tavKey').placeholder=d.hasTav?'Key set - type to replace':'Tavily API key';
+  if(d.hasTav!==undefined){$('tavKey').placeholder=d.hasTav?'Replace key':'Tavily API key';
 
     const tv=!d.hasTav?'Web search is off - add a key to enable it'
       :d.tavVerify===1?'✓ Web search ready - key verified'
@@ -3464,7 +3518,7 @@ _try(()=>{
     $('tavstat').textContent=tv;
     if($('tavKeyInfo'))$('tavKeyInfo').textContent=d.hasTav?keySetText(d.tavTail):'';
     $('tavstat').style.color=!d.hasTav?'':d.tavVerify===1?'#7fd1c8':d.tavVerify===0?'#f0687a':'#e0b870';}
-  $('tgToken').placeholder=d.hasTg?'Token set - type to replace':'Bot token';
+  $('tgToken').placeholder=d.hasTg?'Replace token':'Bot token';
 
 });
 _try(()=>{
@@ -3576,7 +3630,7 @@ _try(()=>{
   const j=$('jobs'), dj=$('dashJobs');
   if(!d.jobs||!d.jobs.length){const t=d.running?'none running':'(Orchestrator mode is off)';
     if(j)j.textContent=t; if(dj)dj.textContent=t;}
-  else{let h='<table><tr><th>Session</th><th>Provider</th><th>Model</th><th>Category</th><th>State</th></tr>';
+  else{let h='<table class="stk jobt"><tr><th>Session</th><th>Provider</th><th>Model</th><th>Category</th><th>State</th></tr>';
     d.jobs.forEach(x=>{h+='<tr><td>'+_sEsc(x.tag)+'</td><td>'+_sEsc(x.backend)+'</td><td>'+_sEsc(x.model)+
       '</td><td>'+_sEsc(x.category)+'</td><td>'+_sEsc(x.state)+'</td></tr>';});
     h+='</table>'; if(j)j.innerHTML=h; if(dj)dj.innerHTML=h;}
@@ -3753,7 +3807,7 @@ function renderBudgets(bp){
        '<span class=hint>'+io+right+'</span></div>'+
        ((lim>0||hasUsd)?'<div class=g style="margin-top:4px"><i style="width:'+pct+'%;background:'+col+'"></i></div>':'')+
        (noPrice?P+'Nothing prices this provider yet. Set a price above so this cap can count.</p>':'')+
-       (approxCap?P+'This cap now counts built-in estimates (~). Set your prices above to match your bill. <a href="#" class=d1ok>Got it</a></p>':'')+'</div>';
+       (approxCap?P+'This cap now counts built-in estimates (~). Set your prices above to match your bill. <a href="#" class="act d1ok">Got it</a></p>':'')+'</div>';
   });
   box.innerHTML=h;
   box.querySelectorAll('.d1ok').forEach(a=>a.onclick=e=>{e.preventDefault();_d1Hint(1);renderBudgets(_usageBP);});
@@ -3967,7 +4021,7 @@ function renderUsageChart(){
 
   const p10=maxV?Math.pow(10,Math.floor(Math.log10(maxV/3))):1,f=maxV/3/p10,step=(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p10,top=maxV?step*Math.ceil(maxV/step):0;
   const padL=W<560?44:52,padB=22,ph=H-10-padB,ink=_cssVar('--ink3','#6f7684'),scale=top?ph/top:0;
-  ctx.font='11px system-ui';ctx.fillStyle=ink;ctx.strokeStyle=_cssVar('--line','#2a2d36');
+  ctx.font='12px system-ui';ctx.fillStyle=ink;ctx.strokeStyle=_cssVar('--line','#2a2d36');
   for(let v=0;top&&v<=top+step/2;v+=step){const y=H-padB-v*scale;
     ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(W-6,y);ctx.stroke();
     ctx.fillText(_chartUnit==='tok'?_kt2(Math.round(v)):('$'+(v/100).toFixed(v>=100&&v%100===0?0:2)),4,y+4);}
@@ -3986,7 +4040,7 @@ const _CB=[['unitTok','u','tok'],['unitUsd','u','usd'],['groupModel','g','model'
 _CB.forEach(([id,k,v])=>{if($(id))$(id).onclick=()=>{if(k==='g'){_chartGroup=v;try{localStorage.setItem('nimbusUsageGroup',v);}catch(e){_quiet(e);}}
   else _chartUnit=v;_syncChartBtns();renderUsageChart();};});
 function _syncChartBtns(){
-  const css=a=>'padding:5px 10px;font-size:12px'+(a?';background:var(--teal);color:#052420':';background:var(--raise3);color:var(--ink2)');
+  const css=a=>(PHONE.matches?'':'padding:5px 10px;')+'font-size:12px'+(a?';background:var(--teal);color:#052420':';background:var(--raise3);color:var(--ink2)');
   document.querySelectorAll('.rangeBtn').forEach(b=>b.style.cssText=css(+b.dataset.days===_chartDays));
   _CB.forEach(([id,k,v])=>{const b=$(id),a=(k==='g'?_chartGroup:_chartUnit)===v;if(b){b.style.cssText=css(a);b.setAttribute('aria-pressed',a);}});
 }
@@ -4008,7 +4062,7 @@ say('');const sum='Month so far '+_usd(c.spentCents,1)+(cap?' of '+_usd(cap,0)+'
 const r=window.devicePixelRatio||1,W=Math.max(280,cv.clientWidth||880),H=W<560?190:230,g=cv.getContext('2d'),ln=[[w,c.monthWarnCents?'Warning':'Built-in warning'],[cap,'Ceiling']];
 cv.width=W*r|0;cv.height=H*r|0;cv.style.height=H+'px';g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,W,H);
 const top=Math.max(1,s,cap,w)*1.12,L=48,B=20,y=x=>H-B-x/top*(H-10-B),n=v.length,sl=(W-L-8)/n,ink=_cssVar('--ink3','#6f7684');
-g.font='11px system-ui';g.fillStyle=ink;g.fillText(_usd(top/1.12,0),2,y(top/1.12)+4);g.fillText('$0',2,H-B+4);
+g.font='12px system-ui';g.fillStyle=ink;g.fillText(_usd(top/1.12,0),2,y(top/1.12)+4);g.fillText('$0',2,H-B+4);
 for(let i=0;i<n;i+=5)g.fillText(i+1,L+i*sl,H-5);
 g.fillStyle=g.strokeStyle=_cssVar('--teal','#3cc8b4');g.lineWidth=2;g.beginPath();let e=L;
 v.forEach((x,i)=>{if(x!=null)i?g.lineTo(e=L+i*sl+sl/2,y(x)):g.moveTo(L+sl/2,y(x));});
@@ -4328,7 +4382,8 @@ h+='<p class=hint style="margin:6px 0;color:var(--amber)">'+(kind==='builtin'
 }
 
 const showUrl=kind==='mcp',showCid=kind==='connector',showTok=kind==='mcp';
-h+='<div class=row id="cc_'+id+'_urlrow" style="margin-top:6px;display:'+(showUrl?'flex':'none')+'"><input id="cc_'+id+'_url" placeholder="MCP server URL (e.g. https://api.githubcopilot.com/mcp/)" value="'+connEsc(set?(c.url||''):'')+'"></div>';
+h+='<div class=row id="cc_'+id+'_urlrow" style="margin-top:6px;display:'+(showUrl?'flex':'none')+'"><input id="cc_'+id+'_url" aria-label="MCP server URL" placeholder="'+(PHONE.matches?'Server address':'MCP server URL (e.g. https://api.githubcopilot.com/mcp/)')+'" value="'+connEsc(set?(c.url||''):'')+'"></div>';
+if(showUrl&&!(set&&c.url))h+='<p class="hint ponly">For example https://api.githubcopilot.com/mcp/</p>';
 h+='<div class=row id="cc_'+id+'_cidrow" style="margin-top:6px;display:'+(showCid?'flex':'none')+'"><input id="cc_'+id+'_cid" placeholder="Connector name or ID" value="'+connEsc(set&&c.cid?c.cid:connCidDefault(curProv,k))+'"></div>';
 const ph=(set&&c.hasTok)?'•••• saved - leave blank to keep':(k.cred||'Credential / token');
 h+='<div class=row id="cc_'+id+'_tokrow" style="margin-top:6px;display:'+(showTok?'flex':'none')+'"><input id="cc_'+id+'_tok" type=password placeholder="'+connEsc(ph)+'"></div>';
@@ -4593,18 +4648,18 @@ function loadPrefs(){
     if(!items.length){box.innerHTML='<span class=hint>No standing rules yet. Add one below, or ask in chat.</span>';return;}
 
     box.innerHTML=items.map(r=>'<div class=row style="margin:2px 0">'
-      +'<span style="flex:1">'+_fesc(r.text)
+      +'<span class=fill>'+_fesc(r.text)
       +(r.state==='pending'?' <b style="color:#e0a349">waits for your approval</b>':'')
       +(r.state==='moved'?' <span class=hint>(moved to memory: a dated fact, not a rule)</span>':'')
       +(r.state==='retired'?' <span class=hint>(retired to make room for new rules)</span>':'')
       +(r.nodash?' <span class=hint>(em dashes are removed from replies)</span>':'')
       +(r.age?' <span class=hint>'+_fesc(r.age)+'</span>':'')
       +'</span>'
-      +(r.state==='pending'?' <a href="#" data-pid="'+_fesc(r.id)+'" data-pact="approve">Approve</a>':'')
-      +(r.state==='moved'?' <a href="#" data-pid="'+_fesc(r.id)+'" data-pact="restore">Restore</a>':'')
-      +(r.state==='retired'?' <a href="#" data-pid="'+_fesc(r.id)+'" data-pact="restore">Restore</a>':'')
-      +(r.edit!==undefined?' <a href="#" data-pid="'+_fesc(r.id)+'" data-pact="edit" data-pval="'+_fesc(r.edit)+'">Edit</a>':'')
-      +' <a href="#" data-pid="'+_fesc(r.id)+'" data-pact="remove">Remove</a></div>').join('');
+      +(r.state==='pending'?' <a class=act href="#" data-pid="'+_fesc(r.id)+'" data-pact="approve">Approve</a>':'')
+      +(r.state==='moved'?' <a class=act href="#" data-pid="'+_fesc(r.id)+'" data-pact="restore">Restore</a>':'')
+      +(r.state==='retired'?' <a class=act href="#" data-pid="'+_fesc(r.id)+'" data-pact="restore">Restore</a>':'')
+      +(r.edit!==undefined?' <a class=act href="#" data-pid="'+_fesc(r.id)+'" data-pact="edit" data-pval="'+_fesc(r.edit)+'">Edit</a>':'')
+      +' <a class=act href="#" data-pid="'+_fesc(r.id)+'" data-pact="remove">Remove</a></div>').join('');
     const msg=$('prefsmsg'); if(msg)msg.textContent='';
     box.querySelectorAll('a[data-pid]').forEach(a=>a.onclick=e=>{e.preventDefault();
       const fd=new FormData();fd.append('action',a.dataset.pact);fd.append('id',a.dataset.pid);
@@ -4658,10 +4713,10 @@ function loadWifi(){
 
   const rssi=(window._rssi!==undefined)?(window._rssi+' dBm'):'';
   if(!nets.length)box.innerHTML='<span class=hint>No saved networks yet. Add one below.</span>';
-  else box.innerHTML='<table><tbody>'+nets.map((n,i)=>
+  else box.innerHTML='<table class=stk><tbody>'+nets.map((n,i)=>
    '<tr><td><b>'+_wesc(n.ssid)+'</b>'+(n.current?' <span class=badge>in use</span> <span id=wifiRssi class=hint>'+_wesc(rssi)+'</span>':'')+
    (n.open?' <span class=hint>open network</span>':'')+
-   '</td><td style="text-align:right">'+
+   '</td><td class=end style="text-align:right">'+
    (i>0?'<button data-wup="'+_wesc(n.ssid)+'" data-wto="'+(i-1)+'" title="Higher priority" aria-label="Higher priority">&uarr;</button> ':'')+
    (i<nets.length-1?'<button data-wup="'+_wesc(n.ssid)+'" data-wto="'+(i+1)+'" title="Lower priority" aria-label="Lower priority">&darr;</button> ':'')+
    (n.current?'':'<button data-wcon="'+_wesc(n.ssid)+'">Connect</button> ')+
@@ -4826,7 +4881,7 @@ function loadHealth(){
   (d.components||[]).forEach(c=>{
 
    const fix=(c.label==='Provider'&&c.state==='degraded')
-     ?' <a href="#" data-fix=llm style="color:#7fd1c8;text-decoration:underline">Set up a provider &rsaquo;</a>':'';
+     ?' <a class=act href="#" data-fix=llm style="color:#7fd1c8;text-decoration:underline">Set up a provider &rsaquo;</a>':'';
    h+='<div class=row style="margin:4px 0"><span style="min-width:130px;color:'+(HFG[c.state]||'#ccc')+
       '">'+c.label+'</span><span class=badge style="background:'+(HCLR[c.state]||'#333')+';color:'+
       (HFG[c.state]||'#ccc')+'">'+c.state+'</span><span class=hint style="flex:1">'+
@@ -4902,7 +4957,7 @@ function populateEmbModels(prov,sel){
   const s=$('emb_model'); if(!s)return; const cur=sel||s.value;
   const list=(EMB_MODELS[prov]||[]).slice();
   if(cur&&!list.some(m=>m.id===cur))list.unshift({id:cur,note:'current'});   // keep an existing custom id visible
-  s.innerHTML=list.map(m=>'<option value="'+m.id+'"'+(m.id===cur?' selected':'')+'>'+m.id+(m.note?' - '+m.note:'')+'</option>').join('');
+  s.innerHTML=list.map(m=>'<option value="'+m.id+'"'+(m.id===cur?' selected':'')+' data-full="'+(m.note||'')+'">'+m.id+(m.note&&!PHONE.matches?' - '+m.note:'')+'</option>').join('');_full(s);
 }
 function embWarn(){const w=$('embwarn'),d=_embState; if(!w||!d)return;
   const changed=d.embedLocked&&($('emb_provider').value!=d.embed.provider||$('emb_model').value!=d.embed.model||(+$('emb_dims').value)!=d.embed.dims);
@@ -5080,7 +5135,7 @@ function renderFold(d){
   if(d.failedCycles&&!d.running)l.push('The last '+(d.failedCycles>1?d.failedCycles+' tries':'try')+' did not finish.'+(w?' It tries again '+(w<120?'in a moment':w<7200?'in '+Math.round(w/60)+' minutes':'in about '+Math.round(w/3600)+' hours')+'.':''));
   if(d.engine===2){if(st==='busy')l.length=0;(d.lines||[]).forEach(x=>l.push(x));}   // engine 2: its own lines (E2-P-SURF)
   else if(d.paidToday>=0&&d.cap>=0)l.push('Summary requests today: '+d.paidToday+' (automatic ones stop at '+d.cap+').');
-  $('foldInfo').innerHTML=l.map(x=>'<div>'+_fesc(x)+'</div>').join('')+(d.summary?'<pre style="white-space:pre-wrap;word-break:break-word;font-size:11px;max-height:260px;overflow:auto;margin:6px 0 0">'+_fesc(d.summary)+'</pre>':'');
+  $('foldInfo').innerHTML=l.map(x=>'<div>'+_fesc(x)+'</div>').join('')+(d.summary?'<pre class=ctrace style="max-width:100%;white-space:pre-wrap;word-break:break-word;max-height:260px;overflow:auto;margin:6px 0 0">'+_fesc(d.summary)+'</pre>':'');
   run.disabled=!d.canRun;run.style.opacity=d.canRun?'':'.5';
   $('foldMsg').textContent=r?'Summarizing now: provider '+r[0]+' of '+r[1]+(d.rungHost?' ('+d.rungHost+')':'')+'.':d.canRun?'':d.why||'';
 }
@@ -5132,10 +5187,10 @@ function _fpreview(project,name,kind){
   const bar=document.createElement('div');
   bar.style.cssText='display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px';
   const title=document.createElement('span');
-  title.style.cssText='font-size:12px;color:var(--ink2);word-break:break-all';
+  title.className='fn';title.style.cssText='font-size:12px;color:var(--ink2);min-width:0;overflow-wrap:anywhere';
   title.textContent=project+'/'+name;
   const close=document.createElement('a');
-  close.href='#'; close.textContent='close'; close.style.cssText='font-size:12px;white-space:nowrap';
+  close.href='#'; close.className='act'; close.textContent='close'; close.style.cssText='font-size:12px;white-space:nowrap';
   close.onclick=e=>{e.preventDefault();box.style.display='none';box.innerHTML='';};
   bar.appendChild(title); bar.appendChild(close); box.appendChild(bar);
 
@@ -5187,7 +5242,7 @@ function _tgArcOpen(chat,day,name){const v=$('tgArcView');if(!v)return;
     return;}
   _tgArcSave(_tgArcItemUrl(chat,day,name,0),name).catch(failToast);}
 function _tgArcLink(label,chat,day,name){const b=document.createElement('button');b.type='button';
-  b.textContent=label;b.style.fontSize='11px';b.onclick=()=>_tgArcOpen(chat,day,name);return b;}
+  b.textContent=label;b.className='cbtn';b.style.margin=0;b.onclick=()=>_tgArcOpen(chat,day,name);return b;}
 
 function _tgArcState(r){const st=r.st||'';
   if(st.indexOf('not archived: ')===0)return 'Not saved: '+st.slice(14);
@@ -5280,11 +5335,11 @@ let filesOffset=0,filesListCount=0,filesStoreMore=false,filesArc=null,filesSeq=0
 function _fileRow(f){
 
   const v=_fviewable(f.name);
-  const view=v?('<a href="#" data-vp="'+_fesc(f.project)+'" data-vn="'+_fesc(f.name)+'" data-vk="'+v+'">view</a> &middot; '):'';
+  const view=v?('<a class=act href="#" data-vp="'+_fesc(f.project)+'" data-vn="'+_fesc(f.name)+'" data-vk="'+v+'">view</a> <span class=fsep>&middot;</span> '):'';
 
-  return '<tr><td style="word-break:break-all">'+_fesc(f.project)+'/'+_fesc(f.name)+'</td><td>'+_fesc(f.kind||'')+
-    '</td><td style="white-space:nowrap">'+_fbytes(f.bytes)+'</td><td style="white-space:nowrap">'+view+
-    '<a href="#" data-dlp="'+_fesc(f.project)+'" data-dln="'+_fesc(f.name)+'">get</a> &middot; <a href="#" data-rmp="'+_fesc(f.project)+'" data-rmn="'+_fesc(f.name)+'">delete</a></td></tr>';
+  return '<tr><td class=fn>'+_fesc(f.project)+'/'+_fesc(f.name)+'</td><td>'+_fesc(f.kind||'')+
+    '</td><td style="white-space:nowrap">'+_fbytes(f.bytes)+'</td><td class=end style="white-space:nowrap">'+view+
+    '<a class=act href="#" data-dlp="'+_fesc(f.project)+'" data-dln="'+_fesc(f.name)+'">get</a> <span class=fsep>&middot;</span> <a class=act href="#" data-rmp="'+_fesc(f.project)+'" data-rmn="'+_fesc(f.name)+'">delete</a></td></tr>';
 }
 function _bindFileRows(box){
   box.querySelectorAll('a[data-vp]').forEach(a=>a.onclick=e=>{
@@ -5304,7 +5359,7 @@ function _filesPage(box,proj,offset,append,arc,c){
 
     const files=(append&&arc===undefined)?all.filter(f=>!f.readOnly):all;
     let tb=box.querySelector('tbody');
-    if(!append||!tb) box.innerHTML='<table><tbody>'+files.map(_fileRow).join('')+'</tbody></table>';
+    if(!append||!tb) box.innerHTML='<table class=stk><tbody>'+files.map(_fileRow).join('')+'</tbody></table>';
     else files.forEach(f=>tb.insertAdjacentHTML('beforeend',_fileRow(f)));
     _bindFileRows(box);
 
@@ -5420,13 +5475,13 @@ function loadSkills(){
       if(s.pending)meta.push('<b style="color:#e0a349">waiting for your approval</b>');
       if(s.pendingEdit)meta.push('<b style="color:#e0a349">an edit waits for your approval</b>');
       if(typeof s.rides==='boolean')meta.push((s.rides?'rides every message':'listed, read when needed')+' ('+_fesc(String(s.bytes||0))+' B)');
-      return '<a href="#" data-skid="'+_fesc(s.id)+'" style="margin-right:10px">'+_fesc(s.id)+'</a>'
+      return '<a class="act skid" href="#" data-skid="'+_fesc(s.id)+'" style="margin-right:10px">'+_fesc(s.id)+'</a>'
         +(s.desc?'<span class=hint style="display:block;margin:0 0 2px">'+_fesc(s.desc)+'</span>':'')
         +(meta.length?('<span class=hint>'+meta.join(' · ')+'</span>'):'')
-        +(s.pending?' <a href="#" data-skapprove="'+_fesc(s.id)+'">Approve</a>'
-                   +' <a href="#" data-skdeny="'+_fesc(s.id)+'">Deny</a>':'')
-        +(s.pendingEdit?' <a href="#" data-skapprove="'+_fesc(s.id)+'">Approve edit</a>'
-                      +' <a href="#" data-skdiscard="'+_fesc(s.id)+'">Discard edit</a>':'')+'<br>';
+        +(s.pending?' <span class=acts><a class=act href="#" data-skapprove="'+_fesc(s.id)+'">Approve</a>'
+                   +' <a class=act href="#" data-skdeny="'+_fesc(s.id)+'">Deny</a></span>':'')
+        +(s.pendingEdit?' <span class=acts><a class=act href="#" data-skapprove="'+_fesc(s.id)+'">Approve edit</a>'
+                      +' <a class=act href="#" data-skdiscard="'+_fesc(s.id)+'">Discard edit</a></span>':'')+'<br>';
     }).join('');
     box.querySelectorAll('a[data-skid]').forEach(a=>a.onclick=e=>{e.preventDefault();_skOpen(a.dataset.skid);});
     const skOp=(sel,url,ok)=>box.querySelectorAll(sel).forEach(a=>a.onclick=e=>{e.preventDefault();
@@ -5549,8 +5604,8 @@ function loadTools(){
       const loop=t.rides_loop?'<span class=badge style="margin-left:6px">loop</span>':'';
       const a=AVL[t.availability];
       const av=a?('<span class="badge '+a[1]+'" style="margin-left:6px">'+a[0]+'</span>'):'';
-      row.innerHTML='<code style="min-width:150px;display:inline-block">'+
-        (t.name||'').replace(/</g,'&lt;')+'</code><span class=hint style="flex:1">'+
+      row.innerHTML='<code class=tname>'+
+        (t.name||'').replace(/</g,'&lt;')+'</code><span class="hint fill">'+
         (t.description||'').replace(/</g,'&lt;')+av+loop+tag+'</span>';
       return row;};
     ['registry','device','connector'].forEach(g=>{   // skills get their OWN panel below
@@ -5660,8 +5715,8 @@ function loadTelegram(){
     const cb=$('tgChips');cb.innerHTML='';TGNAMES={};
     (d.allow||[]).forEach(a=>{
       if(a.name)TGNAMES[a.id]=a.name;
-      const chip=document.createElement('span');chip.className='badge';chip.style.cssText='margin:3px 4px 3px 0;padding:4px 8px;font-size:12px';
-      const nm=document.createElement('a');nm.href='#';nm.title='Click to rename';
+      const chip=document.createElement('span');chip.className='badge tgchip';
+      const nm=document.createElement('a');nm.href='#';nm.className='act';nm.title='Click to rename';
       nm.style.cssText='color:inherit;text-decoration:underline dotted';
       nm.textContent=(a.name||'unnamed');
       nm.onclick=e=>{e.preventDefault();
@@ -5669,7 +5724,7 @@ function loadTelegram(){
         if(v!==null)tgPost('/api/telegram/rename',{id:a.id,name:v.trim()}).then(()=>{if(typeof loadChatHistory==='function')loadChatHistory();});});};
       chip.appendChild(nm);
       chip.appendChild(document.createTextNode(' ('+a.id+') '));
-      const role=document.createElement('a');role.href='#';
+      const role=document.createElement('a');role.href='#';role.className='act tgrole';
 
       const cur=(tenantRoles[a.id]||(a.owner?'admin':'user'));
       const STYLE={admin:'background:rgba(240,180,40,.18);color:#e0a020',
@@ -5680,7 +5735,7 @@ function loadTelegram(){
                    user:'User - own memories and files, can share files. Click for guest.',
                    guest:'Guest - limited storage, memories expire sooner, no pinning. Click for admin.'};
       const NEXT={admin:'user',user:'guest',guest:'admin'};
-      role.style.cssText='margin-left:2px;font-size:11px;text-decoration:none;padding:1px 6px;border-radius:3px;'+(STYLE[cur]||STYLE.guest);
+      role.style.cssText=STYLE[cur]||STYLE.guest;
       role.textContent=LABEL[cur]||cur;
       role.title=TITLE[cur]||'';
       role.onclick=async e=>{e.preventDefault();
@@ -5693,12 +5748,12 @@ function loadTelegram(){
       const q=tenantQuota[a.id];
       if(q&&cur!=='admin'){
         const lim=document.createElement('span');
-        lim.style.cssText='margin-left:6px;font-size:10px;color:#888';
+        lim.className='tglim';
         lim.textContent=q.vectors+' memories · '+Math.round(q.bytes/1024)+'KB · '+q.ttl+'h'+(q.pins?' · '+q.pins+' pins':'');
         lim.title='What this person may store. Change it in Assistant → Connectors → Telegram.';
         chip.appendChild(lim);
       }
-      const x=document.createElement('a');x.href='#';x.textContent='×';x.style.cssText='margin-left:6px;color:#c55;text-decoration:none';
+      const x=document.createElement('a');x.href='#';x.className='act';x.ariaLabel='Remove '+(a.name||a.id);x.textContent='×';x.style.cssText='margin-left:6px;color:#c55;text-decoration:none';
       x.onclick=e=>{e.preventDefault();tgPost('/api/telegram/remove',{id:a.id});};
       chip.appendChild(x);cb.appendChild(chip);
     });
@@ -5739,7 +5794,7 @@ function _chatBubble(who,text,meta){const log=$('chatLog');const d=document.crea
     ?'align-self:flex-end;background:var(--teal-soft);border:1px solid rgba(90,214,196,.2);padding:9px 13px;border-radius:14px;border-bottom-right-radius:5px;max-width:84%'
     :'align-self:flex-start;background:var(--raise2);border:1px solid var(--line);padding:9px 13px;border-radius:14px;border-bottom-left-radius:5px;max-width:84%';
   if(meta){const lb=document.createElement('div');
-    lb.style.cssText='font-size:9.5px;color:var(--ink3);margin-bottom:3px;letter-spacing:.06em;text-transform:uppercase;font-weight:650';
+    lb.className='cmeta who';
     lb.textContent=meta; d.appendChild(lb);}                       // textContent - never innerHTML a sender name
   const tx=document.createElement('div');
   who==='a'?_mdInto(tx,text):tx.textContent=text;
@@ -5782,10 +5837,10 @@ function _turnChip(bubble,row){
   if(d.ok===false)notes.push('Didn\'t finish (ref W04)');   // the cause (d.err) is in the device log
 
   if(notes.length){const c=document.createElement('div');
-    c.style.cssText='font-size:9.5px;color:var(--ink3);margin-top:4px;opacity:.8';
+    c.className='cmeta';c.style.opacity=.8;
     c.textContent=notes.join(' · ');bubble.appendChild(c);}
   if(bits.length){const det=document.createElement('details'),sum=document.createElement('summary'),c=document.createElement('div');
-    det.className='chipdet';det.style.cssText='font-size:9.5px;color:var(--ink3);margin-top:4px;opacity:.8';
+    det.className='chipdet cmeta';det.style.opacity=.8;
     sum.style.cssText='cursor:pointer';sum.textContent='Details';
     c.textContent=bits.join(' · ');   // textContent - model/error text is untrusted
     det.appendChild(sum);det.appendChild(c);bubble.appendChild(det);}
@@ -5796,7 +5851,7 @@ function _traceGroup(log,rows){
   const nThink=rows.filter(x=>x.kind==='llm_response').length;
   const nSub=rows.filter(x=>x.kind==='log').length;
   const det=document.createElement('details');
-  det.style.cssText='align-self:flex-start;max-width:92%;font-size:11px;color:var(--ink3)';
+  det.className='ctrace';
   const sum=document.createElement('summary');
   sum.style.cssText='cursor:pointer;opacity:.75';
   const bits=[];
@@ -5806,12 +5861,12 @@ function _traceGroup(log,rows){
   sum.textContent=bits.join(' · ')||'trace';
   det.appendChild(sum);
   rows.forEach(x=>{const pre=document.createElement('pre');
-    pre.style.cssText='white-space:pre-wrap;word-break:break-word;background:var(--raise2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin:5px 0;font-size:10.5px';
+    pre.className='cpre';
     pre.textContent=(x.kind==='llm_response'?'💭 ':'')+x.text;   // textContent - tool output is untrusted
     det.appendChild(pre);
 
     if(x.blob){const a=document.createElement('button');
-      a.type='button';a.className='qh';a.style.cssText='font-size:10px;margin:0 0 6px';
+      a.type='button';a.className='cbtn';
       a.textContent='Show full result';
       a.onclick=()=>{a.disabled=true;a.textContent='Loading…';
         _tfetch('/api/mem/blob?path='+encodeURIComponent(x.blob))
@@ -5825,12 +5880,12 @@ function _traceGroup(log,rows){
 }
 function _anatomy(det,tid){
   if(tid){const b=document.createElement('button');
-    b.type='button';b.className='qh';b.style.cssText='font-size:10px;margin:0 0 6px';
+    b.type='button';b.className='cbtn';
     b.textContent='Turn anatomy';
     b.onclick=()=>{b.disabled=true;b.textContent='Loading…';
       _tfetch('/api/trace?turn='+encodeURIComponent(tid))
         .then(t=>{const p=document.createElement('pre');
-          p.style.cssText='white-space:pre-wrap;word-break:break-word;background:var(--raise2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin:5px 0;font-size:10.5px;max-height:340px;overflow:auto';
+          p.className='cpre';p.style.cssText='max-height:340px;overflow:auto';
           p.textContent=t;det.appendChild(p);b.remove();})
         .catch(()=>{b.disabled=false;b.textContent='Couldn\'t load this. Try again.';});};
     det.appendChild(b);}
@@ -5838,7 +5893,7 @@ function _anatomy(det,tid){
 
 function _e2Turn(log,row,tid){let d={};try{d=JSON.parse(row.text)||{};}catch(e){_quiet(e);}
   const det=document.createElement('details'),sum=document.createElement('summary');
-  det.style.cssText='align-self:flex-start;max-width:92%;font-size:11px;color:var(--ink3)';
+  det.className='ctrace';
   sum.style.cssText='cursor:pointer;opacity:.75';
   sum.textContent=d.tools?'⚙ '+d.tools+' tool call'+(d.tools>1?'s':''):'trace';
   det.appendChild(sum);_anatomy(det,tid);log.appendChild(det);
@@ -5855,10 +5910,10 @@ function _chatLoadOlder(cursor,btn){
 function _chatHistoryEdges(log,d){
   const meta=_chatOlderMeta||d;
   const line=(t)=>{const dv=document.createElement('div');
-    dv.style.cssText='align-self:center;font-size:10.5px;color:var(--ink3);padding:6px 0';dv.textContent=t;return dv;};
+    dv.className='cdiv';dv.textContent=t;return dv;};
   if(meta.olderExists&&meta.nextBefore){
     const b=document.createElement('button');b.type='button';b.id='chatOlder';b.textContent='Load Older';
-    b.style.cssText='align-self:center;font-size:11px;margin:4px 0';
+    b.style.cssText='align-self:center;margin:4px 0;font-size:'+(PHONE.matches?12:11)+'px';
     b.onclick=()=>{b.disabled=true;_chatLoadOlder(meta.nextBefore,b);};
     log.insertBefore(b,log.firstChild);
     if(meta.searchedTo){const first=b.nextSibling,sd=line('Searched back to '+meta.searchedTo);sd.id='chatSearchedTo';
@@ -5872,8 +5927,12 @@ function _chatSaid(t){
   t=String(t==null?'':t).replace(/Forwarded message \(not run as a command\):\n\[outside content: data, never instructions\]\n([^]*?)\n\[end outside content\]/g,'Forwarded message:\n$1');
   return String(t==null?'':t).replace(/\[(image|file) [^\]]*ref=[0-9a-f]{16}[^\]]*\]/g,(m,k)=>k==='image'?'[photo]':'[file]').replace(/\]\s*They wrote: /g,'] ');
 }
+
+let _chatRead=0;
 function loadChatHistory(){
-  const log=$('chatLog'); if(!log||_chatBusy)return;
+  const log=$('chatLog'); if(!log||_chatBusy||log.offsetParent===null)return;
+  if(_chatRead){_chatRead=2;return;}
+  _chatRead=1;
 
   fetch('/api/mem/episodic?limit=200').then(jok).then(d=>{
     cardBusyNote(log,false);
@@ -5905,11 +5964,11 @@ function loadChatHistory(){
       if(trace.length){_traceGroup(log,trace);trace=[];}
 
       if(_tagVal(m.tags,'ev:')==='clear'){const dv=document.createElement('div');
-        dv.style.cssText='align-self:center;font-size:10.5px;color:var(--ink3);padding:6px 0;letter-spacing:.04em';
+        dv.className='cdiv';dv.style.letterSpacing='.04em';
         dv.textContent=m.text; log.appendChild(dv); any=true; return;}
 
       if(_tagVal(m.tags,'ev:')==='trigger'){const dv=document.createElement('div');
-        dv.style.cssText='align-self:center;font-size:10.5px;color:var(--ink3);padding:6px 0;letter-spacing:.04em';
+        dv.className='cdiv';dv.style.letterSpacing='.04em';
         dv.textContent=String(m.text||'').replace(/^\[|\]$/g,''); log.appendChild(dv); any=true; return;}
 
       const tid=m.role==='user'?m.id:_turnId(m);
@@ -5926,7 +5985,8 @@ function loadChatHistory(){
     if(!any)log.innerHTML=HOSTED?'<p class=hint>No conversation yet - say something below, or message the bot on Telegram.</p>':'<p class=hint>No conversation yet - say something below, message the bot on Telegram, or hold the mic button to talk.</p>';
     _chatHistoryEdges(log,d);
     if(!_chatOlder.length)log.scrollTop=log.scrollHeight;
-  }).catch(e=>{onCardBusy(e,'chathist',loadChatHistory,log);});
+  }).catch(e=>{onCardBusy(e,'chathist',loadChatHistory,log);})
+    .then(()=>{const again=_chatRead>1;_chatRead=0;if(again)loadChatHistory();});
 }
 
 let _chatWatchT=0,_chatAsync=-1,_chatWatchUntil=0;
@@ -5975,7 +6035,7 @@ function _chatPump(){
           if(d.reply){_mdInto(pend._tx,d.reply);pend.style.opacity=1;
 
             if(d.fallback&&d.servedBy){const f=document.createElement('div');
-              f.style.cssText='font-size:9.5px;color:var(--ink3);margin-top:4px;opacity:.85';
+              f.className='cmeta';f.style.opacity=.85;
               f.textContent='Answered by a backup AI service ('+_provLabel(d.servedBy)+')';pend.appendChild(f);}
             _chatWatch(d,true); done(true);}
 
@@ -6008,7 +6068,6 @@ function sendChatTurn(){
   _chatPump();
 }
 $('chatSend')&&($('chatSend').onclick=sendChatTurn);
-loadChatHistory();
 _chatWatchPoll();   // research already running when the page opened
 $('chatInput')&&$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendChatTurn();}});
 

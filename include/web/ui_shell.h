@@ -175,6 +175,9 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{text-align:left
 .setgroup>summary .chev{margin-left:auto;color:var(--ink3);transition:.2s}
 .setgroup[open]>summary .chev{transform:rotate(90deg)}
 .setgroup .setbody{padding:2px 16px 16px;border-top:1px solid var(--line)}
+.fill{flex:1}.mnote,.ponly{display:none}.fn{word-break:break-all}.tname{min-width:150px;display:inline-block}
+.ord{flex:1;margin:0;font-size:14.5px;font-weight:400;color:var(--ink);text-transform:none;letter-spacing:0}.row .ord input{margin-right:8px;vertical-align:middle}
+.tgchip{margin:3px 4px 3px 0;padding:4px 8px;font-size:12px}.tgrole{margin-left:2px;font-size:11px;padding:1px 6px;border-radius:3px}.tglim{margin-left:6px;font-size:10px;color:#888}
 .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--teal);font-weight:700;margin:4px 0 2px}
 .ptitle{font-size:21px;font-weight:700;margin:0 0 2px;letter-spacing:-.01em}
 .plede{color:var(--ink2);font-size:13.5px;margin:0 0 14px;max-width:62ch}
@@ -239,6 +242,12 @@ button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 .tab svg{width:19px;height:19px}
 body{padding-left:92px}
 }
+/* Lane E2-PAGE1: the quiet lines around a reply (the script set each as its own inline style). */
+.cmeta{font-size:9.5px;color:var(--ink3);margin-top:4px}.cmeta.who{margin:0 0 3px;letter-spacing:.06em;text-transform:uppercase;font-weight:650}
+.cdiv{align-self:center;font-size:10.5px;color:var(--ink3);padding:6px 0}
+.ctrace{align-self:flex-start;max-width:92%;font-size:11px;color:var(--ink3)}
+.cpre{white-space:pre-wrap;word-break:break-word;background:var(--raise2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin:5px 0;font-size:10.5px}
+.cbtn{background:var(--raise3);color:var(--ink2);font-weight:550;font-size:11px;padding:4px 10px;margin:0 6px 6px 0}
 @media(max-width:860px){
 body{padding:16px 12px calc(84px + env(safe-area-inset-bottom))}
 .side{top:auto;right:0;bottom:0;left:0;width:auto;height:auto;border-right:0;border-top:1px solid var(--line);
@@ -250,13 +259,52 @@ flex-direction:row;align-items:center;padding:6px 4px calc(6px + env(safe-area-i
 .tab{flex-direction:column;gap:3px;font-size:9.5px;padding:5px 7px;border-radius:9px;text-align:center;width:auto}
 .tab svg{width:19px;height:19px}
 .mobmode{display:flex !important}
-/* Active-sessions table (Home): on a phone the five columns cannot wrap cleanly, and
-   overflow-wrap:anywhere broke provider/model names mid-word ("anthropi/c"). Scroll the
-   table sideways inside its own box instead, so whole words stay whole and the page body
-   never scrolls. Desktop keeps the global fixed-width layout unchanged. */
-#dashJobs{overflow-x:auto;-webkit-overflow-scrolling:touch}
-#dashJobs table{table-layout:auto;width:auto}
-#dashJobs th,#dashJobs td{overflow-wrap:normal;word-break:normal;white-space:nowrap}
+/* A phone screen can be read and hit (lane E2-PAGE1; measured by tools/webui_harness/tests/121_phone.spec.mjs):
+   text 12 px or more, fields 16 px or more (iOS zooms in below), 44 px or more to a finger, and no word of the
+   page's own text broken inside. Every rule stands in this block: the desktop page keeps its look. */
+.sec,.provrow,.setbody,.tile,.info{overflow-wrap:break-word}
+input,select,textarea,.ptab input,#modalOv input.minput{font-size:16px}
+button,select,summary,input:not([type=checkbox]):not([type=radio]),a.act{min-height:44px;min-width:44px}
+input,select,textarea{margin:2px 0;padding:9px 8px}
+.two>*{flex:1 1 calc(50% - 8px)!important}
+.ponly{display:block}
+button{overflow-wrap:normal}
+.row>button:not(.onbmb,.qh){flex:none;min-width:44px}
+.row>input:where(:not([type=checkbox],[type=radio],[type=range])){flex:1 1 148px}
+.row>.wide,.row>.fill{flex:1 1 100%!important;max-width:100%!important}
+input[type=checkbox],input[type=radio]{width:20px;height:20px;flex:none}
+label.pr{min-height:44px}
+label:not(.pr):has(>input[type=checkbox]){min-height:44px;padding:11px 0;margin-top:0;box-sizing:border-box}
+label:has(>input[type=checkbox])>input{vertical-align:middle}
+a.act{display:inline-flex;align-items:center;justify-content:center;padding:0 8px}
+button.qh{width:22px;height:22px;min-height:0;min-width:0;font-size:12px;position:relative}
+button.qh::after{content:"";position:absolute;inset:-12px}
+.badge,.eyebrow,.lchip,table th,.tile .k,.tile .cx,.sgroup,.sresult .scx,.bym .bh,.ptab .ph,.ptab small,.cmeta,.cdiv,.ctrace,.cpre,.cbtn,.tgrole,.tglim{font-size:12px}
+.badge{overflow-wrap:normal;min-width:min-content}
+.provhead{flex-wrap:wrap;gap:4px 8px}.vfy{margin-left:0}
+.sec{padding:14px 12px}.setgroup .setbody{padding:2px 12px 12px}.setgroup>summary{padding:10px 12px}
+.tab{flex:1 1 0;min-width:0;min-height:48px;font-size:12px;padding:5px 0}
+.subtab{padding:4px 10px}
+.sresult .scx{white-space:normal}
+#searchOverlay{padding:12px 12px 16px}
+.mnote{display:block}.mnote:empty{display:none}
+#toast{width:max-content;max-width:calc(100vw - 24px);bottom:calc(78px + env(safe-area-inset-bottom));text-align:center}
+/* A table becomes stacked rows: its first cell on a line of its own (.kv: beside its value while both fit). */
+.stk,.stk tbody{display:block}
+.stk tr{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.stk td{border:0;padding:0;max-width:100%}
+.stk td:first-child{flex:1 1 100%;color:var(--ink)}.stk.kv td:first-child{flex:1 1 40%}
+.stk td.end{margin-left:auto}
+.jobt tr:first-child{display:none}.jobt td:first-child{flex:1 1 60%;font-weight:600}
+.jobt td:nth-child(5),.jobt tr::after{order:1}.jobt tr::after{content:"";flex:1 1 100%}
+.jobt td:nth-child(n+2):nth-child(-n+4){order:2}
+.loopt td:nth-child(2){flex:0 1 40%}.loopt td:nth-child(3){flex:1 1 40%}
+#idToken{min-height:44px}#cxToken{word-break:normal!important}
+details>summary.hint,.ctrace>summary,.chipdet>summary{padding:12px 0}
+.skid{padding-left:0!important}.acts{display:flex}.acts a:first-child{padding-left:0}
+.tgchip{display:flex;flex-wrap:wrap;align-items:center;width:fit-content}.tgchip .act:first-child{padding-left:2px}
+.tglim{order:1;flex:1 1 100%;margin:0 0 4px 2px}
+.fn{word-break:normal}.fsep{display:none}
 }
 .mobmode{display:none;position:fixed;top:10px;right:12px;z-index:60}
 /* Sign-in gate up (CUM-454, set by showAuth in ui_js.h): the page must not scroll under
