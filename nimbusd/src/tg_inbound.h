@@ -100,13 +100,13 @@ inline PhotoIn fetchTgFile(const nimbus::tg::Attachment& a, const TgInboundIo::F
 }
 
 // The last update of the message that begins at `first`: Telegram sends an album's items, of any kinds, as neighbouring
-// updates of one media group, and they are one message. An edit is no part of it.
+// updates of one media group, and they are one message.
 inline size_t lastOfMessage(const std::vector<nimbus::tg::Update>& ups, size_t first) {
   const nimbus::tg::Update& head = ups[first];
-  if (head.edited || head.mediaGroupId.empty()) return first;
+  if (head.mediaGroupId.empty()) return first;
   size_t i = first + 1;
   while (i < ups.size() && i - first < nimbus::orch::kTurnImageMax && ups[i].mediaGroupId == head.mediaGroupId &&
-         ups[i].chatId == head.chatId && !ups[i].edited)
+         ups[i].chatId == head.chatId)
     ++i;
   return i - 1;
 }
@@ -142,8 +142,11 @@ inline TgAlbum collectTgAlbum(const std::vector<nimbus::tg::Update>& ups, size_t
 }
 
 // The words of a message none of whose items is read: they run as a turn that names what came with them, so the assistant
-// never answers as if it had read it. `unheard`: a voice note that did not arrive.
+// never answers as if it had read it. `unheard`: a voice note that did not arrive; what stands beside one is no command
+// (E2-HST1), so words that look like one stand after it.
 inline std::string tgToldTurn(const std::string& words, const std::vector<nimbus::tg::Attachment::Kind>& told, bool unheard = false) {
+  if (unheard && nimbus::orch::isCommandText(words))
+    return nimbus::tg::toldItem(told.at(0), 1, 1, std::string(), unheard) + "\n\n" + words;
   std::string out = words + "\n";
   for (size_t k = 0; k < told.size(); k++)
     out += "\n" + nimbus::tg::toldItem(told[k], (int)k + 1, (int)told.size(), std::string(), unheard);

@@ -142,6 +142,20 @@ void replies(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// E2-HST1's rule, also when the note never arrived and its caption is all there is.
+void noCommandBesideANote(ndtest::Ctx& c) {
+  std::printf("  -- a caption that begins with a slash, beside a voice note that did not arrive --\n");
+  const std::string note = kSamples[(int)Kind::Voice].fields;
+  for (const char* words : {"/compact", "/clear yes", "/budget all 500"}) {
+    Bot b;
+    b.io.fetchVoice = [](const std::string&, std::string&, std::string& why) { return why = "the download failed", false; };
+    b.run(parsed(update(7, note, std::string(",\"caption\":\"") + words + "\"")));
+    c.ok(b.turns.size() == 1 && !nimbus::orch::isCommandText(b.turns[0]), std::string(words) + ": is no command: " + (b.turns.empty() ? "no turn" : b.turns[0]));
+    c.ok(b.turns.size() == 1 && has(b.turns[0], std::string("\n\n") + words) && has(b.turns[0], "[voice note] ("), std::string(words) + ": the assistant reads it, and that the note is missing");
+    c.ok(b.lines == std::vector<std::string>{kVoiceNotReceived}, std::string(words) + ": its sender is asked for the note again");
+  }
+}
+
 void silent(ndtest::Ctx& c) {
   Bot b;
   b.run(parsed(update(7, R"("new_chat_title":"Us")") + "," + update(8, R"("pinned_message":{"message_id":3,"text":"pin"})")));
@@ -158,6 +172,7 @@ int main() {
   anImageFileIsAPhoto(c);
   albums(c);
   replies(c);
+  noCommandBesideANote(c);
   silent(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
