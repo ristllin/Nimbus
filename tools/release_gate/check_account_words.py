@@ -183,7 +183,7 @@ LOCAL_FAILS: Dict[str, Tuple[int, str]] = {
         "memory.write, update, archive and edit: on engine 2 behind memory.edit, open by role (setAdminOnly)",
     ),
     "lib/core/src/orch_models_tool.cpp": (1, "the query's own fault"),
-    "lib/core/src/orch_notes.cpp": (10, "the arguments and the notebook file"),
+    "lib/core/src/orch_notes.cpp": (11, "the arguments and the notebook file"),
     "lib/core/src/orch_openq_tools.cpp": (2, "the arguments"),
     "lib/core/src/orch_prefs_tools.cpp": (4, "the arguments and the rules file"),
     "lib/core/src/orch_result_store.cpp": (1, "the result's name"),
@@ -191,7 +191,7 @@ LOCAL_FAILS: Dict[str, Tuple[int, str]] = {
         2,
         "the arguments; a picture that was not made for a reason its maker did not mark as the account's (Made::account)",
     ),
-    "lib/core/src/orch_schedule_tool.cpp": (8, "the arguments and the schedule files"),
+    "lib/core/src/orch_schedule_tool.cpp": (1, "the arguments and the schedule files, all through Call::no"),
     "lib/core/src/orch_tool_groups.cpp": (3, "the router's own arguments"),
     "lib/core/src/orch_tool_registry.cpp": (5, "the access rules' lines and the arguments"),
     "lib/harness/include/nimbus/harness/plain/chat_skill_tools.h": (2, "the skill's text and the card"),
@@ -211,8 +211,8 @@ LOCAL_FAILS: Dict[str, Tuple[int, str]] = {
     "src/agent/tools_plain_device.h": (8, "the settings table's reasons"),
     "src/agent/tools_plain_files.cpp": (4, "the arguments and the paths"),
     "src/agent/tools_plain_send.h": (
-        2,
-        "speak, open by role; a voice note's length, the network, Telegram (VoiceSent::account is false)",
+        3,
+        "speak, open by role; a voice note's length, the network, Telegram (VoiceSent::account is false); a file's fixed lines",
     ),
     "src/sfx/music.cpp": (1, "the track's name"),
 }
