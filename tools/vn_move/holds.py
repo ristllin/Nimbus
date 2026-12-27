@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import time
 import urllib.parse
@@ -167,15 +168,30 @@ def told(request: dict) -> list[Turn]:
     return out
 
 
-def stored(data: Path, chat: str = WEB) -> list[Turn]:
-    """The turns in this release's own store."""
-    out = []
-    for seg in sorted((data / "mem" / "tx" / chat).glob("seg-*.jsonl")):
-        for line in seg.read_text(encoding="utf-8").splitlines():
-            item = json.loads(line)
-            if item.get("k") in ("u", "a") and item.get("x"):
-                out.append(("user" if item["k"] == "u" else "assistant", words(item["x"])))
-    return out
+def items(data: Path, chat: str = WEB) -> list[dict]:
+    """The lines of this release's own store."""
+    segments = sorted((data / "mem" / "tx" / chat).glob("seg-*.jsonl"))
+    return [json.loads(line) for seg in segments for line in seg.read_text(encoding="utf-8").splitlines()]
+
+
+def stored(data: Path, chat: str = WEB, thru: float = math.inf) -> list[Turn]:
+    """The turns in this release's own store, up to line `thru` of it."""
+    return [
+        ("user" if i["k"] == "u" else "assistant", words(i["x"]))
+        for i in items(data, chat)
+        if i.get("k") in ("u", "a") and i.get("x") and i["q"] <= thru
+    ]
+
+
+def summed_thru(request: dict) -> int:
+    """The last line of this release's store that the summary in the request covers (0: there is none)."""
+    return max((int(n) for n in re.findall(r"Covers r1 to r(\d+)", json.dumps(request))), default=0)
+
+
+def not_shown(text: str) -> int:
+    """How many older messages `text` says are not shown and are found by search."""
+    said = re.search(r"The (\d+) earlier messages? before .{1,60}? (?:is|are) not shown: search finds", text)
+    return int(said[1]) if said else 0
 
 
 # ---- its files ------------------------------------------------------------------------------------------------

@@ -221,6 +221,17 @@ class Comparing(unittest.TestCase):
         self.assertEqual(answers.differences(self.WAS, more, answers.USED), [])
         self.assertEqual(len(answers.differences(self.WAS, less, answers.USED)), 1)
 
+    def test_back_on_the_old_release_fewer_messages_in_memory_are_allowed_and_fewer_memories_are_not(self):
+        def health(detail: str) -> dict:
+            return {"/api/health": {"components": [{"id": "Memory", "detail": detail}]}}
+
+        was = health("2 memories, 392 messages")
+        for now, allowed, lost in (("2 memories, 195 messages", answers.BACK, 0), ("3 memories, 1 messages", answers.BACK, 0),
+                                   ("1 memories, 392 messages", answers.BACK, 1), ("no card", answers.BACK, 1),
+                                   ("2 memories, 195 messages", answers.USED, 1), ("2 memories, 195 messages", (), 1)):  # fmt: skip
+            with self.subTest(now):
+                self.assertEqual(len(answers.differences(was, health(now), allowed)), lost)
+
     def test_a_model_nobody_chose_may_only_get_better_and_a_chosen_one_stays(self):
         def orch(slug: str, field: str, model: str, key: bool = True) -> dict:
             return {"/api/orch": {"providers": {slug: {"hasKey": key, field: model}}}}
@@ -287,6 +298,23 @@ class Reading(unittest.TestCase):
             (day / "sessions.jsonl").write_text("{}\n")
             got = holds.turns(holds.history(Path(t), ("owner", "555")))
         self.assertEqual(got, [("user", "first day"), ("user", "second day")])
+
+    def test_this_releases_own_summary_covers_what_it_says_and_no_more(self):
+        note = "[device] The 400 earlier messages before Mon 21 Dec 2026 19:00 are not shown: search finds them."
+        lines = [{"k": "h", "q": 1, "x": note}, {"k": "u", "q": 2, "x": "one"}, {"k": "a", "q": 3, "x": "two"},
+                 {"k": "e", "q": 4}, {"k": "u", "q": 5, "x": "three"}]  # fmt: skip
+        with tempfile.TemporaryDirectory() as t:
+            store = Path(t) / "mem" / "tx" / holds.WEB
+            store.mkdir(parents=True)
+            (store / "seg-000001.jsonl").write_text("".join(json.dumps(i) + "\n" for i in lines))
+            request = {"system": "Covers r1 to r2 (Mon)", "messages": ["Covers r1 to r4 (Tue)"]}
+            covered = holds.stored(Path(t), thru=holds.summed_thru(request))
+            self.assertEqual(covered, [("user", "one"), ("assistant", "two")])
+            self.assertEqual(holds.stored(Path(t), thru=holds.summed_thru({"messages": []})), [])
+            self.assertEqual(len(holds.stored(Path(t))), 3)
+        self.assertEqual(holds.not_shown(note), 400)
+        self.assertEqual(holds.not_shown("The 1 earlier message before Mon is not shown: search finds it."), 1)
+        self.assertEqual(holds.not_shown("nothing older"), 0)
 
     def test_only_the_pages_rows_up_to_its_summary_mark_count_as_summarized(self):
         """v5.2.1's record: a number beside the time is the last row of the summary, one beside the turns is not."""

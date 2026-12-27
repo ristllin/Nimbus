@@ -41,8 +41,9 @@ import cases
 import daemons
 import talk
 from daemons import FAKE_KEYS, NEW, TOKEN, ContainerDaemon, Daemon, NativeDaemon, Start, free_port
-from holds import (IMPORT_BUDGET, WEB, Failed, day_rows, expected_import, files, first_difference, history, list_mark,
-                   named_rows, need, open_rows, settled, shown, stored, told, turns)  # fmt: skip
+from holds import (IMPORT_BUDGET, WEB, Failed, day_rows, expected_import, files, first_difference, history, items,
+                   list_mark, named_rows, need, not_shown, open_rows, settled, shown, stored, summed_thru, told,
+                   turns)  # fmt: skip
 from provider import MARKER, Provider, strings
 
 LIMIT_KB = 256 * 1024  # the memory limit of a hosted instance
@@ -247,8 +248,8 @@ class Proof:
     def check_turns(self, data: Path, request: dict, asked: str, what: str) -> tuple[int, int]:
         """This release's store holds exactly the turns that have to come along (holds.expected_import), in the old order,
         and so does the request. What lies before them is in the summary the old release had made, or it is only
-        searched: the request says so, itself or in the summary this release makes in a quiet minute when the conversation
-        is as long as the model allows (self.condensed: how many of the turns are in that one)."""
+        searched: the request says so. When the conversation is as long as the model allows, this release makes its own
+        summary in a quiet minute (self.condensed: of how many turns); then the line stands in the store, under it."""
         model = ("router " if "/router/" in request["wire"] else "") + request["model"]
         need(model in IMPORT_BUDGET, f"no import budget is written down for {model} (holds.IMPORT_BUDGET)")
         want = expected_import(self.open, IMPORT_BUDGET[model])
@@ -259,15 +260,17 @@ class Proof:
             f"{what}: {len(have)} turns came along; of {len(was)} rows {want} fit in {IMPORT_BUDGET[model]} bytes for {model}",
         )
         self.condensed = len(have) - self.compare(request, asked, was, have, what)
+        self.check_summary(data, request, self.condensed, what)
         left = len(was) - len(have)
-        said = re.search(
-            r"The (\d+) earlier messages? before .{1,60}? (?:is|are) not shown: search finds", json.dumps(request)
-        )
-        need(
-            self.condensed or left == (int(said[1]) if said else 0),
-            f"{what}: {left} older rows, and the request says {said and said[0]}",
-        )
+        notes = "\n".join(i["x"] for i in items(data) if i["k"] == "h")
+        said = not_shown(notes if self.condensed else json.dumps(request))
+        need(left == said, f"{what}: {left} older rows, and the {'store' if self.condensed else 'request'} says {said}")
         return len(have), left
+
+    def check_summary(self, data: Path, request: dict, gone: int, what: str) -> None:
+        """The `gone` stored turns that are not in the request are exactly those its own summary covers."""
+        summed = len(stored(data, thru=summed_thru(request)))
+        need(gone == summed, f"{what}: {gone} stored turns are not in the request, and its summary covers {summed}")
 
     def compare(self, request: dict, asked: str, was: list, have: list, what: str) -> int:
         """The store holds the end of the list `was`, and the request the end of that."""
@@ -277,10 +280,6 @@ class Proof:
         said = said[:-1]
         need(said == tail(was, said), f"{what}: the request's turns differ: {first_difference(tail(was, said), said)}")
         need(not self.covered or MARKER in json.dumps(request), f"{what}: the summary is not in the request")
-        need(
-            len(said) == len(have) or "Covers r1 to r" in json.dumps(request),  # this release has summarized since
-            f"{what}: {len(have) - len(said)} stored rows are in no summary",
-        )
         return len(said)
 
     def forward(self) -> None:
@@ -440,6 +439,7 @@ class Proof:
             f"again: {len(have)} turns stored, {len(self.now)} and 4 expected",
         )
         said = self.compare(request, asked, was, have, "again")
+        self.check_summary(self.new, request, len(have) - said, "again")
         self.spending(d)
         d.stop()
         self.peak = max(self.peak, d.peak_kb)
@@ -485,8 +485,8 @@ class Proof:
         return page
 
     def spending(self, d: Daemon) -> None:
-        """The limit stops paid requests: at 1 USD, with answers that say they read 400,000 tokens."""
-        talk.post(d, "/api/orch", spendCeil=100)
+        """The limit stops paid requests: at 1 USD more than was spent, with answers that say they read 400,000 tokens."""
+        talk.post(d, "/api/orch", spendCeil=int(d.get("/api/state")["spend"]["spentCents"]) + 100)
         self.p.tokens = 400000
         try:
             for i in range(12):
