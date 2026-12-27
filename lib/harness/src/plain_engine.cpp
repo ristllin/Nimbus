@@ -1550,6 +1550,7 @@ class TurnRun {
     t_.refusedNow = c_.head.refusedPhotos;   // E2-P-PHOTO; E2-PHO1: and this turn's demoted ones (a resend inside the
     t_.refusedNow.insert(t_.refusedNow.end(), t_.photosDemoted.begin(), t_.photosDemoted.end());   // exchange too)
     r.refusedPhotos = &t_.refusedNow;
+    r.photosOff = t_.photoRefusalResent;   // E2-FIX650 (107): the head's own refusal; takeHead ends it
     r.openPhotos = unseenNow();   // E2-FBK1
     r.overLimitPhotos = &t_.photosOverLimit;   // E2-PHO1: the photo rung's
     r.viewCap = t_.setup.viewCap;               // E2-Z35: the host's photo caps
@@ -2122,9 +2123,10 @@ class TurnRun {
     if (t_.ex.modelUnusable && namesIds()) gone = headMark();
     else if (t_.ex.err == ExchangeErr::None && gone == headMark()) gone = 0;
   }
-  // The photos of the request that was refused go as their lines for the rest of the turn.
+  // The photos of the request that was refused go as their lines for the rest of the turn, and no other rides in it at this head:
+  // one refused next would end the turn, as the round goes once more only once (lane E2-FIX650, item 107).
   void demotePhotos() {
-    t_.photoRefusalResent = true;
+    t_.photoRefusalResent = t_.render.photosOff = true;   // the resend inside this ask reads the render input
     t_.refusedHead = headKey();
     t_.photosNew.clear();
     for (const std::string& ref : t_.plan.attached) {

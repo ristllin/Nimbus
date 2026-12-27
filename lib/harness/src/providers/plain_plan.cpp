@@ -735,7 +735,7 @@ bool overInlineBudget(const Builder& b, const std::string& ref, bool inlineNow =
 // force (85,000 B, after a fall-over too) the earlier turns' photos past the newest four are not carried (a view can
 // place them).
 bool floorDrops(const Builder& b, const std::string& ref) {
-  if (ref == b.gaveUp || overInlineBudget(b, ref)) return true;
+  if (b.in.photosOff || ref == b.gaveUp || overInlineBudget(b, ref)) return true;
   if (!b.in.bodyCap || b.in.bodyCap > nimbus::orch::tx::kFloorHeadBodyCap) return false;
   size_t earlier = 0, ownCount = 0;
   for (const std::string& r : b.f.photos) {
@@ -1327,8 +1327,8 @@ void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, 
       std::any_of(b.viewNever.begin(), b.viewNever.end(), [&](const auto& v) { return v.first == ref; }))
     return;
   tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
-  if (photoAbsent(b.in, ref, why)) {
-    b.viewNever.emplace_back(ref, why);
+  if (photoAbsent(b.in, ref, why) || b.in.photosOff) {
+    b.viewNever.emplace_back(ref, b.in.photosOff ? tx::PhotoAbsent::Refused : why);
     return;
   }
   // In view (E2-Z45 item 1): state c only where the row attaches it at its rank; refused by the row, state d with its true

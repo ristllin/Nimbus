@@ -154,6 +154,7 @@ struct RenderInput {
   // Lane E2-P-PHOTO: photo refs a provider refused in this chat (an image refusal); each renders as
   // tx::photoAbsentLine(Refused), never as pixels. Null: none.
   const std::vector<std::string>* refusedPhotos = nullptr;
+  bool photosOff = false;   // E2-FIX650 (107): this head refused a request with photos in this turn: none rides in the rest of it
   // E2-PHO1: photos the photo rung sent as their line this turn (a size refusal, a body over its cap): each renders as
   // tx::photoAbsentLine(OverLimit). Null: none.
   const std::vector<std::string>* overLimitPhotos = nullptr;
