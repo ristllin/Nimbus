@@ -495,6 +495,7 @@ int runDaemon(nimbusd::Config& cfg) {
     logLine(e2Refused + " (engine 1 runs this start; the instance keeps its engine choice)");
     rig.refuseEngine2(e2Refused);
   }
+  eng.keepWaitingIn(opt.dataDir + "/waiting");   // E2-MOV1: a Stop or a kill loses no message that waits
   eng.start();
   queueStartupChecks(rig, eng);
 
@@ -531,6 +532,7 @@ int runDaemon(nimbusd::Config& cfg) {
 
     // Route replies to this bot too (the delivery hook above forwards to it).
     sender.store(tgSend.get(), std::memory_order_release);
+    eng.resumeWaiting();   // before the first new message
 
     pollThread = std::thread([&] {
       logLine("telegram long-poll started");
@@ -574,6 +576,7 @@ int runDaemon(nimbusd::Config& cfg) {
     });
   } else {
     logLine("telegram: no TELEGRAM_BOT_TOKEN - running control-surface only");
+    eng.resumeWaiting();
   }
 
   std::signal(SIGINT, onSignal);
