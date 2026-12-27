@@ -571,6 +571,7 @@ std::string encodeMarker(const Marker& m) {
     num(s, "bnamed", p.named);
     num(s, "bnlt", p.namedLastT);
     if (p.oursUpTo) num(s, "bou", p.oursUpTo);
+    if (p.searchBound) num(s, "bsb", 1);   // in the note's words: a resumed batch repeats it byte for byte
     num(s, "btz", (uint64_t)(int64_t)p.tzMinutes);
     num(s, "bseg", m.seg);
     num(s, "boff", m.off);
@@ -638,6 +639,7 @@ bool decodeMarker(const std::string& text, Marker& m) {
     p.named = (uint32_t)u("bnamed");
     p.namedLastT = u("bnlt");
     p.oursUpTo = u("bou");
+    p.searchBound = u("bsb") != 0;
     p.tzMinutes = (int16_t)(int64_t)u("btz");
     m.seg = (uint32_t)u("bseg");
     m.off = u("boff");
