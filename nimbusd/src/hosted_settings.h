@@ -45,6 +45,11 @@ struct HostedSettings {
   // Lane E2-Z9 (G12): engine 2's settings (recent part, summary budget, max rounds, hard time limit), stored
   // under their field names (tx::kSetting*), read through tx::clampSettings; unset reads as the defaults.
   nimbus::orch::tx::EngineSettings e2;
+  // Lane E2-HST1 (design v6.5.0 B5): who does an ability and which are off, one number (nimbus/orch/ability_route.h;
+  // 0 = everything automatic and on), and the voice choices under the device's names. Spoken replies start switched off.
+  uint32_t abil = 0;
+  std::string sttProv, ttsProv, ttsVoice;
+  bool ttsOn = false;
 };
 
 // Thread-safe, durable store: the HTTP thread reads for GET /api/state and
@@ -75,6 +80,11 @@ class SettingsStore {
     if (d[tx::kSettingHardTimeS].is<uint32_t>()) s_.e2.hardTimeS = d[tx::kSettingHardTimeS].as<uint32_t>();
     if (d[tx::kSettingCacheMin].is<uint16_t>()) s_.e2.cacheMin = d[tx::kSettingCacheMin].as<uint16_t>();   // E2-CCH1
     s_.e2 = tx::clampSettings(s_.e2);
+    if (d["abil"].is<uint32_t>()) s_.abil = d["abil"].as<uint32_t>();   // E2-HST1
+    readStr(d, "sttProv", s_.sttProv);
+    readStr(d, "ttsProv", s_.ttsProv);
+    readStr(d, "ttsVoice", s_.ttsVoice);
+    if (d["ttsOn"].is<bool>()) s_.ttsOn = d["ttsOn"].as<bool>();
   }
   HostedSettings get() const {
     std::lock_guard<std::mutex> lk(mu_);
@@ -98,6 +108,7 @@ class SettingsStore {
     d["toolLoop"] = next.toolLoop;
     d["trace"] = next.trace;
     writeE2(d, next.e2);
+    writeAbilities(d, next);
     std::string out;
     serializeJson(d, out);
     if (!fsutil::writeFileAtomic(path_, out)) return false;
@@ -116,6 +127,14 @@ class SettingsStore {
     if (e.maxRounds != def.maxRounds) d[tx::kSettingMaxRounds] = e.maxRounds;
     if (e.hardTimeS != def.hardTimeS) d[tx::kSettingHardTimeS] = e.hardTimeS;
     if (e.cacheMin != def.cacheMin) d[tx::kSettingCacheMin] = e.cacheMin;   // E2-CCH1: only 1 hour is written
+  }
+  // Lane E2-HST1: only what the owner chose or was told, for the same reason.
+  static void writeAbilities(JsonDocument& d, const HostedSettings& s) {
+    if (s.abil) d["abil"] = s.abil;
+    if (!s.sttProv.empty()) d["sttProv"] = s.sttProv;
+    if (!s.ttsProv.empty()) d["ttsProv"] = s.ttsProv;
+    if (!s.ttsVoice.empty()) d["ttsVoice"] = s.ttsVoice;
+    if (s.ttsOn) d["ttsOn"] = true;
   }
   static void readStr(const JsonDocument& d, const char* k, std::string& out) {
     if (d[k].is<const char*>()) out = d[k].as<const char*>();

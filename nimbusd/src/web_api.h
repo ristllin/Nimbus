@@ -269,7 +269,8 @@ class WebApi {
     return false;
   }
   // Lane E2-Z18 (G83): engine 2 has no scratchpad; the earlier engine's stays readable (GET) and a change answers
-  // 410. Lane E2-Z26 (review item 12): the hosted daemon writes no export-pre-v2 copy, so the line names none.
+  // 410. Lane E2-MOV1: the notes are also kept once as files in project export-pre-v2 (move_in.h exportEarlierNotes);
+  // the answer does not name them.
   bool scratchGone(const std::string& m, const std::string& base, ApiResp& out) const {
     if (base != "/api/mem/scratchpad" || m == "GET" || rig_->engineNumber() != 2) return false;
     out = {410, "application/json",
@@ -348,6 +349,13 @@ class WebApi {
     return true;
   }
 
+  // Lane E2-HST1 (design v6.5.0 B6): the Abilities page; engine 2 only (without it the page shows its older cards).
+  bool tryAbilities(const std::string& m, const std::string& base, ApiResp& out) {
+    if (base != "/api/abilities" || m != "GET" || rig_->engineNumber() != 2) return false;
+    out = okJson(nimbus::orch::abilitiesJson(rig_->abilityView(), /*hosted=*/true));
+    return true;
+  }
+
   // Pure/static surfaces (no engine, no hardware).
   bool tryStatic(const std::string& m, const std::string& base, const std::string& path, ApiResp& out) {
     if (base == "/api/themes" && m == "GET")      { out = themesResp();     return true; }
@@ -358,7 +366,7 @@ class WebApi {
     if (base == "/api/usage/history" && m == "GET") { out = usageHistory(); return true; }
     if (base == "/api/usage/models" && m == "GET")  { out = usageModels();  return true; }
 
-    return false;
+    return tryAbilities(m, base, out);
   }
 
   // Surfaces a hosted instance does not have yet (CUM-543): a GET returns the
@@ -1409,10 +1417,11 @@ class WebApi {
   struct OrchWrites {
     Writes keys, models, subs, tavily;   // tavily: at most one, the web search key
     std::vector<std::function<void(HostedSettings&)>> settings;
+    NimbusdRig::AbilityWrites abilities;   // lane E2-HST1: who does an ability, on or off
     bool clearConv = false, clearMem = false, convReset = false;
     bool empty() const {
-      return keys.empty() && models.empty() && subs.empty() && tavily.empty() && settings.empty() && !clearConv &&
-             !clearMem && !convReset;
+      return keys.empty() && models.empty() && subs.empty() && tavily.empty() && settings.empty() &&
+             abilities.empty() && !clearConv && !clearMem && !convReset;
     }
   };
 
@@ -1481,13 +1490,22 @@ class WebApi {
     return std::string();
   }
 
+  // The first posted field this instance does not take, in words ("" none). The ability fields are engine 2's.
+  static std::string refusedField(const std::string& body, const std::vector<std::string>& names, bool engine2) {
+    for (const std::string& f : names) {
+      if (engine2 && hosted::abilityField(f)) continue;   // collectAbilities
+      const std::string v = formValue(body, f);
+      if (hosted::orchFieldVerdict(f, v) == hosted::Verdict::Refuse) return hosted::orchRefusal(f, v);
+    }
+    return std::string();
+  }
+
   // Every posted field applies or is refused before anything changes, so a 400 always
   // means nothing was stored. "" or the refusal.
-  static std::string collectOrchWrites(const std::string& body, OrchWrites& w) {
+  static std::string collectOrchWrites(const std::string& body, OrchWrites& w, bool engine2) {
     const std::vector<std::string> names = formFieldNames(body);
-    for (const std::string& f : names)
-      if (hosted::orchFieldVerdict(f, formValue(body, f)) == hosted::Verdict::Refuse)
-        return hosted::orchRefusal(f, formValue(body, f));
+    const std::string refused = refusedField(body, names, engine2);
+    if (!refused.empty()) return refused;
     collectWrites(body, w.keys, w.models);
     formWrite(body, "tavKey", "tavily", w.tavily);
     for (const auto& t : w.tavily)
@@ -1517,6 +1535,27 @@ class WebApi {
     return collectSettings(body, names, w);
   }
 
+  // Lane E2-HST1: the ability choices of the same post, against the keys this instance holds once it is applied.
+  std::string collectAbilities(const std::string& body, OrchWrites& w) {
+    namespace o = nimbus::orch;
+    if (rig_->engineNumber() != 2) return std::string();
+    uint8_t keyed = rig_->abilityView().keyed;
+    for (const Writes* list : {&w.keys, &w.tavily})
+      for (const auto& k : *list) {
+        const uint8_t bit = o::whoBit(o::whoFromSlug(k.first));
+        keyed = k.second.empty() ? uint8_t(keyed & ~bit) : uint8_t(keyed | bit);
+      }
+    HostedSettings next = rig_->settings();
+    for (const std::string& f : formFieldNames(body)) {
+      const hosted::AbilityField* field = hosted::abilityField(f);
+      if (!field) continue;
+      const std::string why = hosted::applyAbilityField(*field, formValue(body, f), keyed, next);
+      if (!why.empty()) return why;
+      w.abilities.push_back({field, formValue(body, f)});
+    }
+    return std::string();
+  }
+
   // Apply a validated write set on the engine thread (keys and model picks rebuild
   // the engine; the clears touch the conversation and memory stores).
   // Returns "" when the settings could not be stored (the caller answers 500;
@@ -1530,10 +1569,11 @@ class WebApi {
   }
   std::string applyOrchWrites(const OrchWrites& w) {
     int applied = applyKeysAndModels(w);
-    if (!w.settings.empty()) {
-      if (!rig_->updateSettings([&w](HostedSettings& s) { for (const auto& fn : w.settings) fn(s); }))
-        return std::string();
-      applied += (int)w.settings.size();
+    std::vector<std::function<void(HostedSettings&)>> fns = w.settings;
+    if (!w.abilities.empty()) fns.push_back(rig_->abilityWrite(w.abilities));   // after the keys of the same post
+    if (!fns.empty()) {
+      if (!rig_->updateSettings([&fns](HostedSettings& s) { for (const auto& fn : fns) fn(s); })) return std::string();
+      applied += (int)(w.settings.size() + w.abilities.size());
     }
     if (w.clearConv) { rig_->clearConversation(kWebChat); applied++; }
     if (w.clearMem) { rig_->clearRunningMemory(); applied++; }
@@ -1582,7 +1622,8 @@ class WebApi {
     const ApiResp unknown = unknownKeyFieldError(body);
     if (unknown.status != 0) return unknown;
     OrchWrites w;
-    const std::string why = collectOrchWrites(body, w);
+    std::string why = collectOrchWrites(body, w, rig_->engineNumber() == 2);
+    if (why.empty()) why = collectAbilities(body, w);
     if (!why.empty()) return refuse(why);
     // Refuse a mid-turn write BEFORE anything else in the body applies, so a 503
     // always means "nothing changed".

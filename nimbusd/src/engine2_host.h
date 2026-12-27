@@ -159,6 +159,8 @@ struct Engine2Options {
   // now (null: always).
   agent::websearch::WebSearchToolDeps webSearch;
   std::function<bool()> webSearchOpen;
+  // Lane E2-HST1: whether an ability can be used now (NimbusdRig::abilityState). Null: webSearchOpen alone.
+  std::function<nimbus::orch::AbilityState(nimbus::orch::Ability)> abilityState;
   // A running turn's round signals on its chat: a typing keep-alive (keepAlive) or the one progress line (line).
   // Called for a Telegram chat only (the web chat shows its own spinner). Null: none.
   std::function<void(const std::string& chat, bool keepAlive, const std::string& line)> turnProgress;
@@ -379,7 +381,7 @@ class Engine2Host {
     fileTools_.attach(reg_);
     history_.registerInto(reg_);
     registerConnectorTools();   // lane E2-C2: answered through the turn (turnTool); their registry handlers refuse
-    registerHostedWebSearch(reg_, webInner_, o_.webSearch, o_.webSearchOpen);
+    registerHostedWebSearch(reg_, webInner_, o_.webSearch, o_.webSearchOpen, stateOf(nimbus::orch::Ability::Search));
     if (o_.loops) {
       o_.loops->attachSchedule(reg_);
       o_.loops->setStateFiles(&routineFiles_);
@@ -1642,6 +1644,11 @@ class Engine2Host {
     return true;
   }
   uint8_t fireHops() const { return inChatFire_ ? fireFacts_.hops : (uint8_t)0; }   // E2-Z16: the wake-up turn's hop
+  // Lane E2-HST1: an ability's state as a tool's gate asks for it (null without a table: the tool's own rule).
+  std::function<nimbus::orch::AbilityState()> stateOf(nimbus::orch::Ability a) const {
+    if (!o_.abilityState) return nullptr;
+    return [this, a] { return o_.abilityState(a); };
+  }
   bool telegramTurn() const { return o_.turnProgress && !curChat_.empty() && curChat_ != o_.chatId; }
   // The typing keep-alive, on a turn a person started only (E2-PAR1: never a wake-up's, reminder's or report's).
   void typing(const plain::ProgressEvent& e) {
