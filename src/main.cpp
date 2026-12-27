@@ -74,6 +74,7 @@
 #include "nimbus/harness/voice_panel.h"   // E2-LAT2: a voice turn's messages on the panel
 #include <esp_random.h>   // esp_random() - the web chat turn-id seed (unique across restarts)
 #include <memory>         // g_voiceReply
+#include <utility>        // std::exchange, std::move
 #include <mutex>          // g_webChatMx
 #include "agent/loops_subsystem.h"   // Local Loops scheduler (hooks wired below)
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: the dream turn (tools/engine/guard_files.txt)
@@ -1925,7 +1926,7 @@ static size_t clipRead(void* ctx, uint64_t off, uint8_t* dst, size_t n) {
 
 // Copy the clip's sample data (16 kHz mono 16-bit, the mic's format) from the card
 // into LittleFS /voice.pcm. Returns the bytes copied, or 0 with `why` set.
-static size_t copyClipPcm(const String& path, String& why) {
+__attribute__((noinline)) static size_t copyClipPcm(const String& path, String& why) {
   File in = solide::storage::activeFs().open(path.c_str(), FILE_READ);
   if (!in) { why = "cannot open " + path + " on the card (FSPUT it first)"; return 0; }
   uint8_t head[512];
@@ -1985,6 +1986,29 @@ static String audioInjectTurn(const String& path) {
          (unsigned long)g_voiceSttMs + " outcome=" + nimbus::voice::outcomeName(o) + " tts=off";
 }
 #endif  // NIMBUS_TEST
+
+// Hold to talk needs what the loop task's 8 KB stack has: its request checks a certificate there. loopPass() has a frame of
+// 1,200 B, so on engine 2 the pass only notes the press and loop() runs the voice turn after it (E2-FIX650, item 99).
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+static bool g_voicePressed = false;
+static void voicePressed() { g_voicePressed = true; }
+#ifdef NIMBUS_TEST
+static std::unique_ptr<String> g_voiceClip;   // AUDIOINJECT: the clip to run after this pass
+static String armVoiceClip(const String& path) { g_voiceClip.reset(new String(path)); return String(); }
+#endif
+static void afterPass() {
+  if (std::exchange(g_voicePressed, false)) captureVoiceTurn();
+#ifdef NIMBUS_TEST
+  if (const auto clip = std::move(g_voiceClip)) { Serial.println(audioInjectTurn(*clip)); Serial.flush(); }
+#endif
+}
+#else
+static void voicePressed() { captureVoiceTurn(); }
+#ifdef NIMBUS_TEST
+static String armVoiceClip(const String& path) { return audioInjectTurn(path); }
+#endif
+static void afterPass() {}
+#endif
 
 // Hold-to-talk after the release path returned (CUM-456), once per loop pass: show
 // a voice reply, end processing on the voice turn's OWN end (a mid-turn fallback
@@ -4933,7 +4957,7 @@ void setup() {
     h.drainState = [](bool& active, bool& deep, uint16_t& restMv) {     // STATUS surfacing
       active = g_highLoadActive; deep = g_drainDeep; restMv = g_hlRestingMv; };
     h.voiceState = [] () -> String { return voiceStateLine(); };       // VOICE? (CUM-456)
-    h.audioInject = [](const String& p) { return audioInjectTurn(p); };  // AUDIOINJECT (OA-030)
+    h.audioInject = [](const String& p) { return armVoiceClip(p); };  // AUDIOINJECT (OA-030)
     h.tgInjectRaw = [](const String& p) { return agent::telegram::injectRawPage(p); };  // TGINJECT (full receive path)
     h.panicArmTurn = [](const String& k) { return nimbus::crash::armTurnPanic(k); };  // PANIC <kind> arm=turn [round=N]
     h.embedFail = [](bool on) { return agent::memory::setEmbedFault(on); };  // FAULT embed_fail
@@ -6009,7 +6033,7 @@ static void drainTouch(uint32_t now) {
   // encoder expresses this as long-press, and both land on captureVoiceTurn().
   if (g.kind == hw::touch::Gesture::Kind::HoldStart) {
     if (t && t->action == nimbus::tft::TapRegion::Action::Mic && g_orchMode)
-      captureVoiceTurn();
+      voicePressed();
     return;
   }
   if (g.kind == hw::touch::Gesture::Kind::HoldEnd) return;   // recording self-terminates
@@ -6395,7 +6419,7 @@ static bool runFactoryResetStep(nimbus::orch::ResetStep step) {
   return true;
 }
 
-void loop() {
+__attribute__((noinline)) static void loopPass() {
   esp_task_wdt_reset();
   LOOP_AT();
   if (g_orchMode) orchBootDegradedTick();   // a degraded boot tells the owner once (cheap otherwise)
@@ -8004,4 +8028,10 @@ void loop() {
 
   LOOP_AT();
   delay(3);
+}
+
+void loop() {
+  loopPass();
+  LOOP_AT();
+  afterPass();
 }

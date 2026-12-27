@@ -4,7 +4,7 @@
 # Format: <file>:<function> (lizard -W). Remove a line after
 # refactoring its function; never add one for NEW code.
 src/net/webui.cpp:nimbus::net::beginWeb
-src/main.cpp:loop
+src/main.cpp:loopPass
 src/test_console.cpp:nimbus::tc::dispatch
 lib/harness/src/engine.cpp:agent::TurnEngine::runTurn
 src/main.cpp:setup

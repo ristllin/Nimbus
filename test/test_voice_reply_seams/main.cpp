@@ -191,8 +191,31 @@ static void test_the_voice_result_is_the_receipt() {
   TEST_ASSERT_TRUE(tool.find("sendToChat(") != std::string::npos);
 }
 
+// Lane E2-FIX650, item 99: the voice request runs on the main loop's 8 KB stack, and 1,236 B were left at a real press.
+// The pass over everything has a frame of 1,200 B. So on engine 2 the pass only notes the press, and loop() runs the
+// recording and its request after it, from a frame of its own. The test console's clip takes the same way.
+static void test_fix650_hold_to_talk_runs_after_the_pass() {
+  const std::string src = code("src/main.cpp");
+  const std::string touch = bodyOf(src, "static void drainTouch(uint32_t now) {");
+  TEST_ASSERT_EQUAL_size_t(0, count(touch, "captureVoiceTurn("));
+  TEST_ASSERT_EQUAL_size_t(1, count(touch, "voicePressed();"));
+  const std::string two = between(src, "static bool g_voicePressed = false;", "#else");
+  TEST_ASSERT_EQUAL_size_t(1, count(two, "static void voicePressed() { g_voicePressed = true; }"));
+  TEST_ASSERT_TRUE(before(two, "static void afterPass() {", "captureVoiceTurn();"));
+  TEST_ASSERT_TRUE(before(two, "static void afterPass() {", "audioInjectTurn("));
+  // The pass keeps its own frame: never inlined into loop(), and loop() has nothing of its own to hold.
+  TEST_ASSERT_EQUAL_size_t(1, count(src, "__attribute__((noinline)) static void loopPass() {"));
+  const std::string loop = bodyOf(src, "\nvoid loop() {");
+  TEST_ASSERT_TRUE(before(loop, "loopPass();", "afterPass();"));
+  TEST_ASSERT_EQUAL_size_t_MESSAGE(3, count(loop, ";"), "loop() is the pass, the voice turn and nothing else");
+  // The clip's copy buffer is gone too before its request runs, and an armed clip answers once, after the turn.
+  TEST_ASSERT_EQUAL_size_t(1, count(src, "__attribute__((noinline)) static size_t copyClipPcm("));
+  TEST_ASSERT_TRUE(code("src/test_console.cpp").find("if (said.length()) reply(said);") != std::string::npos);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_fix650_hold_to_talk_runs_after_the_pass);
   RUN_TEST(test_a_telegram_voice_request_never_reaches_the_speaker);
   RUN_TEST(test_every_voice_upload_is_receipted_and_cleaned_up);
   RUN_TEST(test_the_reply_tools_run_outside_the_card_lock);

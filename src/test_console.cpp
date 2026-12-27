@@ -3347,8 +3347,9 @@ void dispatch(String line) {
       reply("AUDIOINJECT off: speech mute and speaker fault cleared");
       return;
     }
-    reply(s_h.audioInject ? s_h.audioInject(path)
-                          : String("AUDIOINJECT: not wired in this build (voice owner)"));
+    const String said = s_h.audioInject ? s_h.audioInject(path)
+                                        : String("AUDIOINJECT: not wired in this build (voice owner)");
+    if (said.length()) reply(said);   // engine 2 says it after the turn, from loop() itself (main.cpp afterPass)
     return;
   }
 

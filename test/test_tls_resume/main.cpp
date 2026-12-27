@@ -478,7 +478,7 @@ static void test_the_seam() {
   const size_t yielded = poll.find("if (ans == PollAnswer::Yielded) {");
   TEST_ASSERT_TRUE(poll.find("nimbus::tlsresume::letGo(g_pollSc);", yielded) < poll.find("closePollSocket();", yielded));
   const std::string main = slurp("src/main.cpp");
-  TEST_ASSERT_TRUE(main.find("  nimbus::tlsresume::tick(millis());", main.find("\nvoid loop() {")) != std::string::npos);
+  TEST_ASSERT_TRUE(main.find("  nimbus::tlsresume::tick(millis());", main.find(" static void loopPass() {")) != std::string::npos);
 }
 
 int main(int, char**) {
