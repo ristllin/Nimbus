@@ -10,7 +10,7 @@
 //  - the summary's memory and ceiling lines say what is actually true.
 // T4 (host) with a small stateful device stand-in; screenshots of every changed step
 // land in screenshots/qw5-*.png for review.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { readFileSync } from 'node:fs';
 import { seedToken } from './_helpers.mjs';
 import { STATE, ORCH, MEM_STATS } from '../fixtures.mjs';

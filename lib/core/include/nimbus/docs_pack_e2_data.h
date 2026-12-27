@@ -2,7 +2,7 @@
 // The ENGINE-2 pack (CURATED_E2), for an image built with -DNIMBUS_ENGINE=2.
 // The device's own documentation as readable text: for reviewers, the word lints and
 // test_docs_pack. No image links this file: docs_pack_e2_gz.h is the pack that rides firmware.bin.
-// 13 files, 112 sections, ~139 KB (from 165 KB of markdown).
+// 13 files, 112 sections, ~140 KB (from 165 KB of markdown).
 #pragma once
 #include "nimbus/docs_pack.h"
 
@@ -132,7 +132,7 @@ engine](engine2.md#owner-commands).)NIMBUSDOC"},
    R"NIMBUSDOC(- The tools that ride every request are always there; a group behind `more` is listed first, then
   called by name.
 - A turn runs up to the owner's max rounds (64 by default) and hard time limit (1,200 s by default),
-  both set under Assistant > Tools > Tool use.
+  both set under Assistant > Abilities > Tool use.
 - After outside content (a web search, a file someone sent, a forwarded message) a change to notes
   or skills waits for the owner's approval. A routine is not made in such a turn: the owner asks for
   it in a message of his own.
@@ -207,7 +207,7 @@ the ring and the spend ceiling.)NIMBUSDOC"},
 request carries the newest part whole and a summary of the older part; `search` finds anything said
 before and `view` opens it in full. The summary is written by the device when the conversation
 grows, or at once with `/compact`. The owner's history profile (`/budget profile`) and the recent
-part and summary budget (Assistant > Tools > Tool use) set the sizes.
+part and summary budget (Assistant > Abilities > Tool use) set the sizes.
 
 With no card fitted, the conversation is kept in the device's internal memory, up to 384 KB. When
 that is full the oldest part a summary already covers is removed first, and the person is told.
@@ -1191,7 +1191,8 @@ rules.)NIMBUSDOC"},
 | **Directive** | Web app: setup wizard (Directive step) and the Directive box under Memory | Device menu: not editable there (free text; web-only) |
 | **Music tracks** | Web app: an `.mp3` uploaded under Memory → Files (or dropped into Chat) goes to the card's music folder; there is no list, play, or remove control | Device menu: not managed there; play from Telegram `/play` or the assistant. |
 | **Safety activity and allowlist** | Web app: Assistant, Safety, Activity (review what the scanner blocked or suspected; approve scoped, dismiss, or report) and Allowed items (revoke) | Device menu: not shown there; the `SAFETY?` serial command prints a one-line summary. |
-| **Voice provider** (dictation and spoken replies) | Web app: Assistant, Models, Voice (Dictation and Spoken replies pickers). Each offers Mistral, OpenAI, and Cumulo Nimbus; Cumulo Nimbus routes voice through the metered router and needs a Cumulo key. | Device menu: Settings, Sound, Dictation and Spoken replies rows cycle the same three providers. |
+| **Voice provider** (dictation and spoken replies) | Web app: Assistant, Abilities ("Who does it" on the cards Voice notes and hold to talk, and Spoken replies; the voice itself under Choose the voice). Each offers Mistral, OpenAI, and Cumulo Nimbus; Cumulo Nimbus routes voice through the metered router and needs a Cumulo key. | Device menu: Settings, Sound, Dictation and Spoken replies rows cycle the same three providers. |
+| **Abilities** (Web search, Pictures, Voice notes and hold to talk, Spoken replies: on or off, and who does the first two) | Web app: Assistant, Abilities. Each card shows who does it now, what it costs and what is missing; a service without a key is listed and cannot be chosen. "Automatic" keeps to the key you saved for it and never moves the cost to another one. | Device menu: not shown there. A Virtual Nimbus page has the same cards. |
 | **Model prices** (dollars per million input, output, cached-read, 5-minute-write and 1-hour-write tokens, per model) | Web app: Assistant, Usage, Prices - one row per model of the chosen provider; a price marked ~ is a built-in estimate, "Cumulo price" is what Cumulo bills. A cache price left empty is the model's own cache price where the estimate has one, else its provider's share of the input price (0.1x read, 1.25x 5-minute write, 2x 1-hour write); a model with no estimate of its own is estimated at its provider's highest built-in price, its cache prices at the highest share that provider's models bill. A price on Claude Haiku 5.5 also sets its price over 100K tokens, in the same proportion as the list prices. On the new engine the assistant changes one only after your typed `/budget confirm`. | Device menu: not shown there. A hosted Virtual Nimbus shows no Prices editor (it keeps no usage ledger yet). |
 | **Provider default price** (replaces the ~ estimates of a provider's models and prices unpriced ones; Tavily: per 1,000 searches) | Web app: Assistant, Usage, Prices, the "Default for <provider> models" row (Tavily: Searches) | Device menu: not shown there. Hosted: no editor. |
 | **Budgets** (tokens, dollars, or calls per provider per month, reset day) | Web app: Assistant, Usage, Budgets - the dollar cap counts every model at its price, built-in estimates included | Device menu: not shown there; the assistant reads them in `device.status` (`usage.budget[]`). Hosted: no editor. |

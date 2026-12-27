@@ -3,7 +3,7 @@
 // state without a reload. That poll used to rebuild every card, wiping a token
 // being typed or a provider being picked. A poll now refreshes only the status
 // badges, and it stops once polling is paused.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 const KNOWN = [

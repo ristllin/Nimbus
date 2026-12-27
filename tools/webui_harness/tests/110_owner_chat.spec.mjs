@@ -1,7 +1,7 @@
 // Lane E2-SML2 H: who gets the owner's messages and who may change the device are two stores, and they came apart when an
 // owner moved to a new Telegram account. The page says so and offers the choice; it never repairs it unasked. A change
 // the device refuses is answered with its own sentence, and what is left to do after one is shown.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 const SHOT_DIR = process.env.SHOT_DIR || 'screenshots';

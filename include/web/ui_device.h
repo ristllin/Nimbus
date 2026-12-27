@@ -54,8 +54,8 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 </div>
 
 <div class=pane id=pane-set style="display:none">
-<div class=eyebrow>Device</div>
-<div class=ptitle>Settings</div>
+<div class=eyebrow>Settings</div>
+<div class=ptitle>Device</div>
 <p class=plede>Mode, light, sound, power, and connectivity, all in one place.</p>
 
 <details class=setgroup><summary>Mode &amp; identity<span class=chev>&rsaquo;</span></summary>
@@ -120,13 +120,13 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <label>Theme <button class=qh type=button aria-expanded=false aria-label="About themes">?</button></label>
 <p class="hint tip">Each theme is a family of colors. A session's status picks its color role and motion, the ring's status language. The legend below shows the mapping.</p>
 <div id=themeChips></div>
-<button id=prevBtn type=button style="margin-top:6px">Demo on Device</button>
+<button id=prevBtn type=button style="margin-top:8px">Demo on Device</button>
 <label>Preview <button class=qh type=button aria-expanded=false aria-label="About the preview">?</button></label>
 <p class="hint tip">Pick a status and mode to see the pattern in the selected theme. <b>Demo on Device</b> (above) plays it on the physical ring for a few seconds; nothing is saved.</p>
 <div id=ringsimwrap style="display:flex;flex-direction:column;align-items:center;gap:10px;margin:6px 0 2px">
 <canvas id=ringsim width=440 height=440 style="width:220px;height:220px"></canvas>
-<div id=ringsimStatus style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center"></div>
-<div id=ringsimPosture style="display:flex;gap:4px;justify-content:center"></div>
+<div id=ringsimStatus style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"></div>
+<div id=ringsimPosture style="display:flex;gap:8px;justify-content:center"></div>
 </div>
 <div id=statusLegend></div>
 <p class=hint>Ring brightness and effects are part of each battery mode, set under Battery.</p>
@@ -200,18 +200,18 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <p class="hint tip">Shows a dim red pulse on the ring for a few seconds each minute while the battery is low. Off by default, because a ring lit all night uses the power it is warning about. The screen notice and the Telegram message are sent either way.</p>
 <label class=pr><input type=checkbox id=lbSaver> Save power when low <button class=qh type=button aria-expanded=false aria-label="About saving power when low">?</button></label>
 <p class="hint tip">Switches to the Dark battery mode while the battery is low, then returns to the chosen mode once it recovers. On by default.</p>
-<table><tbody>
+<table class=stk><tbody>
 <tr><td>Low-battery sleep</td><td><input id=sleepMv type=number min=0 max=6800 step=50 style="width:90px"> mV <button class=qh type=button aria-expanded=false aria-label="About low-battery sleep">?</button><p class="hint tip">Below this pack voltage the device sleeps to protect the battery. Default 6000 mV, about 10% charge. 0 turns protection off.</p></td></tr>
 <tr><td>Stay awake above</td><td><input id=wakeMv type=number min=0 max=7600 step=50 style="width:90px"> mV <button class=qh type=button aria-expanded=false aria-label="About the wake threshold">?</button><p class="hint tip">After waking, the device stays on only above this voltage. Lower values allow deeper drain cycles; 7200 mV stops strictly at 10%.</p></td></tr>
 <tr><td>Skip low-battery sleep</td><td><label><input id=sleepOvr type=checkbox> override</label> <span class=hint>&#9888; Allows discharge below the safe floor, which can permanently damage the battery. Resets at restart.</span></td></tr>
 <tr><td>Full brightness</td><td><label><input id=brightOvr type=checkbox> allow 100%</label> <span class=hint>&#9888; Can overheat and damage the device. The thermal guard stays active. Resets at restart.</span></td></tr>
 </tbody></table>
 <p class=hint style="margin-top:12px"><b>Battery hardware</b>: match these to the pack and sense resistors actually fitted, so voltage and estimates are correct.</p>
-<table><tbody>
+<table class=stk><tbody>
 <tr><td>Pack capacity</td><td><input id=battCapMah type=number min=100 max=20000 step=50 style="width:90px"> mAh <button class=qh type=button aria-expanded=false aria-label="About pack capacity">?</button><p class="hint tip">The fitted pack: LiitoKala 3500, a reclaimed ~500 mAh cell, and so on. Drives time-left and the capacity readout.</p></td></tr>
 <tr><td>Chemistry</td><td><select id=battChem style="width:150px"><option value=liion>Li-ion / LiPo</option><option value=lifepo4>LiFePO4</option></select> <button class=qh type=button aria-expanded=false aria-label="About battery chemistry">?</button><p class="hint tip">Which discharge curve to use. Li-ion runs about 4.2 to 3.0 V per cell; LiFePO4 sits near 3.2 to 3.3 V for most of its life, so its percent is coarser. Pick the one printed on your cell.</p></td></tr>
 <tr><td>Cells in series</td><td><select id=battCells style="width:150px"><option value=0>Board default</option><option value=1>1S (one cell)</option><option value=2>2S (two cells)</option></select></td></tr>
-<tr><td>Custom curve</td><td><input id=battCurve type=text placeholder="mv:pct,mv:pct,..." style="width:200px"> <button class=qh type=button aria-expanded=false aria-label="About the custom curve">?</button><p class="hint tip">Advanced, optional. Per-cell resting points, highest voltage first, e.g. 4200:100,3700:50,3200:0. Leave blank to use the chemistry curve.</p></td></tr>
+<tr><td>Custom curve</td><td><input id=battCurve type=text placeholder="mv:pct,mv:pct" style="width:200px;max-width:100%"> <button class=qh type=button aria-expanded=false aria-label="About the custom curve">?</button><p class="hint tip">Advanced, optional. Per-cell resting points, highest voltage first, e.g. 4200:100,3700:50,3200:0. Leave blank to use the chemistry curve.</p></td></tr>
 <tr id=battRtopRow><td>Sense resistor (top)</td><td><input id=battRtop type=number min=1000 max=10000000 step=1000 style="width:110px"> &#8486; <button class=qh type=button aria-expanded=false aria-label="About the sense resistors">?</button><p class="hint tip">The two divider resistors between the pack and the ADC pin. Defaults 220k / 100k; some boards use 270k / 120k. Getting these right fixes the voltage reading. After changing them, re-run Calibrate on a full pack.</p></td></tr>
 <tr id=battRbotRow><td>Sense resistor (bottom)</td><td><input id=battRbot type=number min=1000 max=10000000 step=1000 style="width:110px"> &#8486;</td></tr>
 </tbody></table>
@@ -254,7 +254,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <div class=setbody>
 <b style="display:block;margin-top:10px">This device <button class=qh type=button aria-expanded=false aria-label="About connecting">?</button></b>
 <p class="hint tip">To return later, open the <b>On your network</b> address, or scan the Sign-in QR on the device's screen (Settings &gt; Connectivity &gt; Sign-in QR). The sign-in code appears only after you've signed in. Full walk-through: <a href="https://ristllin.github.io/Nimbus/docs/getting-started/first-time-setup" target=_blank rel=noopener>First-time setup</a>.</p>
-<table><tbody>
+<table class="stk kv"><tbody>
 <tr><td>Device name</td><td id=cxName>-</td></tr>
 <tr id=cxLanRow><td>On your network</td><td><span id=cxLan>-</span> <button id=cxLanCopy type=button style="display:none;padding:2px 8px;font-size:12px">Copy</button></td></tr>
 <tr id=cxTokenRow><td>Device sign-in code</td><td id=cxToken style="word-break:break-all">-</td></tr>
@@ -266,7 +266,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <tr><td>Setup Wi-Fi password</td><td id=cxApPass>-</td></tr>
 </tbody></table>
 </div>
-<div class=row style="margin-top:6px"><button id=regenTok type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Generate New Code</button></div>
+<div class=row><button id=regenTok type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Generate New Code</button></div>
 
 <div id=wifiGroup>
 <b style="display:block;margin-top:14px">Wi-Fi <button class=qh type=button aria-expanded=false aria-label="About Wi-Fi">?</button></b>
@@ -275,7 +275,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <label>Saved Wi-Fi networks <span id=wifiCount class=hint style="font-weight:normal"></span></label>
 <p class=hint>The device remembers several networks and joins whichever one it can see, so carrying it between places keeps it online.</p>
 <div id=wifiKnown></div>
-<div class=row style="margin-top:6px"><button id=scan type=button>Scan Networks</button></div>
+<div class=row><button id=scan type=button>Scan Networks</button></div>
 <div id=nets></div>
 <p id=msg></p>
 <details class=setgroup><summary>Add a hidden network<span class=chev>&rsaquo;</span></summary>
@@ -304,7 +304,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <tr><td>Status</td><td id=btState>-</td></tr>
 <tr><td>Paired devices</td><td id=btBonds>-</td></tr>
 </tbody></table>
-<div class=row style="margin-top:6px"><button id=btForget type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Forget Paired Devices</button></div>
+<div class=row><button id=btForget type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Forget Paired Devices</button></div>
 <details class=setgroup><summary>Advanced<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <table><tbody>
@@ -336,7 +336,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 </div>
 </div>
 </div>
-<div class=row style="margin-top:6px">
+<div class=row>
 <button id=cloudPair type=button>Pair with the cloud</button>
 <button id=cloudUnpair type=button style="display:none">Unpair</button>
 <button id=cloudOff type=button style="display:none">Turn off</button>
@@ -354,9 +354,9 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <details class=setgroup><summary>Power<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class=hint>Restart the device, or turn it off to save power. Either way it keeps its settings.</p>
-<div class=row style="margin-top:6px"><button id=deviceRestart type=button>Restart&hellip;</button><button class=qh type=button aria-expanded=false aria-label="About restart">?</button></div>
+<div class=row><button id=deviceRestart type=button>Restart&hellip;</button><button class=qh type=button aria-expanded=false aria-label="About restart">?</button></div>
 <p class="hint tip">Restarts the device and brings it back on its own in about a minute. Use it to apply a setting that says it takes effect after a restart. Nothing is erased.</p>
-<div class=row style="margin-top:6px"><button id=powerOff type=button>Power Off&hellip;</button><button class=qh type=button aria-expanded=false aria-label="About power off">?</button></div>
+<div class=row><button id=powerOff type=button>Power Off&hellip;</button><button class=qh type=button aria-expanded=false aria-label="About power off">?</button></div>
 <p class="hint tip">Saves everything, turns the screen off, and puts the device into deep sleep. How it comes back on depends on the model: touch models wake when you tap the screen; others wake when you reconnect power.</p>
 </div>
 </details>
@@ -364,13 +364,13 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <details class=setgroup><summary style="color:var(--crit)">Danger zone<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <b style="display:block;margin-top:6px;color:var(--crit)">Erase storage</b>
-<div class=row style="margin-top:6px"><button id=sdReset type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Erase Storage&hellip;</button></div>
+<div class=row><button id=sdReset type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Erase Storage&hellip;</button></div>
 <p class=hint style="color:var(--crit)">Deletes everything on the SD card (all memories, conversation history, saved files, and media), then restarts. Wi-Fi, keys, and settings are kept. This can take up to a minute.</p>
-<div id=sdFormatRow style="display:none"><div class=row style="margin-top:6px"><button id=sdFormat type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Format Card&hellip;</button></div>
+<div id=sdFormatRow style="display:none;margin-top:8px"><div class=row><button id=sdFormat type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Format Card&hellip;</button></div>
 <p class=hint style="color:var(--crit)">Reformats the whole card, not only the assistant's data. Use this only if the card looks corrupted. It asks for its own typed confirmation.</p></div>
 <p id=sdFormatNote class=hint style="display:none"></p>
 <b style="display:block;margin-top:14px;color:var(--crit)">Factory reset</b>
-<div class=row style="margin-top:6px"><button id=factoryReset type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Factory Reset&hellip;</button></div>
+<div class=row><button id=factoryReset type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Factory Reset&hellip;</button></div>
 <div class=row style="margin-top:6px"><label><input type=checkbox id=factoryEraseSd> Also erase storage (memories, routines, logs, and the SD card)</label></div>
 <p class=hint style="color:var(--crit)">Erases <b>everything</b> (Wi-Fi, API keys, the Telegram list, Bluetooth pairings, themes, sound settings, the device name, and the device sign-in code), then restarts into first-time setup as a fresh device. With the box checked it also erases every memory, routine, and log, including the SD card. This takes a few seconds, or up to a minute when erasing storage.</p>
 </div>

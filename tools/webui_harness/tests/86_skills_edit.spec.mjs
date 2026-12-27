@@ -3,7 +3,7 @@
 // the editor shows the proposed revision beside the live text with Approve edit
 // and Discard edit, Save surfaces the server's warnings, and the "assistant may
 // approve its own skill changes" toggle posts on|off.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 const LIVE_MD = '---\ntitle: Meal\n---\nLog every meal with a range.';

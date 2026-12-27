@@ -2,7 +2,7 @@
 // action through pending -> result (ok | none | error); nothing disappears, and an
 // error names the next step. This spec pins the helper's state machine and proves
 // a converted real action (file upload) renders pending then a result state.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 test('fbState/run render pending then ok, none, and error', async ({ page }) => {

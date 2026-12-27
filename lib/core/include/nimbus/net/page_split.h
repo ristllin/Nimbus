@@ -1,6 +1,7 @@
 #pragma once
 #include <cstddef>
 #include <cstring>
+#include <string>
 
 // page_split - the config page is served as TWO responses (CUM-565): GET / sends the
 // HTML fragments followed by a one-line script tag, and GET app.js sends the page
@@ -17,6 +18,11 @@
 // fails to load (the busy answer while memory is short) reloads the page after a
 // pause, like the HTML busy page does.
 //
+// The script is asked for once per version (lane E2-PAGE1; on the bench it took 4 to 13 s on every open): the tag that
+// is sent names its script, "app.js?v=<hash>" (pageScriptTag), and an answer to that very v may be kept for good
+// (kPageScriptKeep). The HTML, and app.js without the v or with another one, stay no-store: a fresh page never meets
+// an old script. The relay and the cloud pass the query and Cache-Control on as they are.
+//
 // Pure and host-tested: test_loopback_capacity measures both bodies from the blessed
 // snapshot with these helpers. The hosted daemon splits the page with them at start; a
 // device's two bodies are split and packed at build time (tools/gen_web_page.py) and
@@ -28,6 +34,12 @@ inline constexpr char kPageScriptOpen[] = "<script>";
 inline constexpr char kPageScriptClose[] = "</script>\n";
 inline constexpr char kPageScriptTag[] =
     "<script src=\"app.js\" onerror=\"setTimeout(function(){location.reload()},4000)\"></script>\n";
+
+inline constexpr char kPageScriptKeep[] = "private, max-age=31536000, immutable";
+inline std::string pageScriptTag(const char* v) {
+  std::string tag = kPageScriptTag;
+  return tag.insert(tag.find("app.js") + 6, std::string("?v=") + v);
+}
 
 inline constexpr size_t kPageScriptOpenLen = sizeof(kPageScriptOpen) - 1;
 inline constexpr size_t kPageScriptCloseLen = sizeof(kPageScriptClose) - 1;

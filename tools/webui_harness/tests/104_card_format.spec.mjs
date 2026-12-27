@@ -2,7 +2,7 @@
 // /api/state files.format, served on the first boot after it only, with the device's own words (formatNote, chosen
 // by whether the card is mounted now) and formatCrit. The note shows even when the card no longer opens (Format Card
 // hidden), in the danger color when it asks for a format; no line without a format; the event goes on the next boot.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 

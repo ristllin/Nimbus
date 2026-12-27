@@ -2,7 +2,7 @@
 // page lists the newest three under the spending ceiling, with when and from where; the
 // device's text is escaped; nothing shows while there are none; a change whose time the
 // device did not know says so.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { ORCH, CEILING } from '../fixtures.mjs';
 

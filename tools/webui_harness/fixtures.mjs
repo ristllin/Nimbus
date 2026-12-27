@@ -18,6 +18,13 @@ export const CEILING = {
   providers: [],
 };
 
+// The values a battery mode sets, as /api/state always lists them (webui.cpp params; empty on a hosted instance).
+const PARAMS = [
+  { key: 'ringMax', name: 'Ring brightness limit', label: 'Ring brightness limit', desc: 'The brightest the ring goes.', kind: 'num', min: 0, max: 255, step: 5, value: 120, def: 90, overridden: true },
+  { key: 'telemS', name: 'Telemetry', label: 'Seconds between telemetry reads', kind: 'num', min: 5, max: 600, step: 5, value: 60, def: 60, overridden: false },
+  { key: 'posture', name: 'Ring level', label: 'Ring level', kind: 'posture', value: 1, def: 1, overridden: false },
+  { key: 'chime', name: 'Chime', label: 'Chime when a session ends', kind: 'bool', value: 1, def: 1, overridden: false },
+];
 export const STATE = {
   spend: CEILING,
   setupDefaults:
@@ -57,6 +64,7 @@ export const STATE = {
   // the definitive, poll-safe check outcome the panel + Check button read
   // (pending/up-to-date/new-version/unreachable/failed) - CUM-249.
   ota: 'idle', otaResult: 'pending', otaLatest: '', otaNotes: '', otaPct: -1, otaErr: '',
+  params: PARAMS, usbCfm: false,
   lastOta: '-', autoUpd: false, otaBattOk: true, otaBattMsg: '',
   // Cloud pairing (Pairing + cloud card) - in the pairing state so the card,
   // code, and QR render for the harness + screenshots.
@@ -406,7 +414,12 @@ export const FOLD_STATUS = {
   queued: false, cooldownS: 0, state: 'none', canRun: true, why: '', chats: [{ chat: 'web', state: 'none' }],
 };
 
+// GET /api/abilities in each state of a device and of a Virtual Nimbus: written by test/test_ability_page from what the
+// device's own function answers (GOLDEN_UPDATE=1), never by hand.
+export const ABILITIES = JSON.parse(readFileSync(new URL('./abilities.json', import.meta.url), 'utf8'));
+
 export const DEFAULTS = {
+  '/api/abilities': ABILITIES.own,
   '/api/state': STATE,
   '/api/fold/status': FOLD_STATUS,
   '/api/wifi': WIFI,

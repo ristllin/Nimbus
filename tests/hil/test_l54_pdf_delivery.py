@@ -83,12 +83,13 @@ def test_page_and_script_are_two_ungated_responses():
     ip, _ = _lan()
     page = requests.get(_url(ip, "/"), timeout=20)
     assert page.status_code == 200
-    assert '<script src="app.js"' in page.text, "GET / no longer loads its script from app.js"
+    asked = re.search(r'<script src="(app\.js\?v=\w+)"', page.text)
+    assert asked, "GET / no longer loads its script from app.js by its version"
     assert "const $=id=>" not in page.text, "the script body is still inline in GET /"
     js = requests.get(_url(ip, "/app.js"), timeout=30)  # no token: a script tag sends none
     assert js.status_code == 200
     assert js.headers.get("Content-Type", "").startswith("text/javascript")
-    assert js.text.startswith("\nconst $=id=>") or js.text.startswith("const $=id=>")
+    assert "const $=id=>" in js.text
     assert "<script" not in js.text[:200] and not js.text.rstrip().endswith("</script>")
     # Lane E2-SIZE1: both ride the image, and the wire, as gzip (requests unpacked .text above).
     for path, r in (("/", page), ("/app.js", js)):
@@ -96,6 +97,10 @@ def test_page_and_script_are_two_ungated_responses():
         wire = requests.get(_url(ip, path), timeout=30, stream=True).raw.read(decode_content=False)
         assert gzip.decompress(wire) == r.content, f"{path}: what is sent does not unpack to the page"
         assert len(wire) + 16 * 1024 <= 383 * 1024, f"{path} is {len(wire)} B: over the relay buffer"
+    # Lane E2-PAGE1: the script asked for by this version may be kept, another version is not.
+    kept = requests.get(_url(ip, "/" + asked.group(1)), timeout=30)
+    assert kept.headers.get("Cache-Control") == "private, max-age=31536000, immutable" and kept.content == js.content
+    assert requests.get(_url(ip, "/app.js?v=0"), timeout=30).headers.get("Cache-Control") == "no-store"
 
 
 # ---- CUM-718: every route reaches its own handler -------------------------------------

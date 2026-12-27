@@ -5,7 +5,7 @@
 // differ (Home info line, Device connectivity + cloud + updates, the assistant subtabs)
 // for the same eyeball pass. Output: screenshots/audit/hosted-<project>-<name>.png.
 //   npx playwright test 96_audit_hosted
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, assertPane } from './_helpers.mjs';
 import { ORCH } from '../fixtures.mjs';
 

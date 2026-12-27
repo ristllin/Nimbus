@@ -2,13 +2,20 @@
 // result state. Each enumerated action (upload, chat, calibrate, pair, OTA
 // check, Wi-Fi scan, wake-ups, safety) is driven and asserted to finish in a
 // visible, non-pending result - nothing just disappears.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, confirmModal } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 
 // A feedback element must settle into ok | none | error (never stuck pending).
 async function settled(locator) {
   await expect(locator).toHaveAttribute('data-fb', /ok|none|error/);
+}
+
+// A device applies some changes a moment after it takes them, and the page says "done" only once the state shows it.
+async function appliedAfter(page, post, then, before = {}) {
+  let done = false;
+  await page.route('**/api/state', (r) => r.fulfill({ json: { ...STATE, ...before, ...(done ? then : {}) } }));
+  await page.route(post, (r) => { if (r.request().method() === 'POST') done = true; return r.fallback(); });
 }
 
 test('upload ends with a visible result', async ({ page }) => {
@@ -34,7 +41,7 @@ test('chat send ends with a visible reply, not a stuck spinner', async ({ page }
 });
 
 test('calibrate ends with a visible result', async ({ page }) => {
-  await seedToken(page); await openApp(page);
+  await seedToken(page); await appliedAfter(page, '**/api/battcal', { batt: { ...STATE.batt, calibrated: true } }); await openApp(page);
   await page.locator('.tab[data-p=device]').click();
   await expect(page.locator('#battsec')).toBeVisible();
   await page.locator('#battsec > summary').click();
@@ -45,8 +52,8 @@ test('calibrate ends with a visible result', async ({ page }) => {
 
 test('cloud pair ends with a visible result', async ({ page }) => {
   await seedToken(page);
-  await page.route('**/api/state', (route) => route.fulfill({ status: 200, contentType: 'application/json',
-    body: JSON.stringify({ ...STATE, cloud: { line: 'Cloud access is off.', state: 'off', paired: false, optIn: false, code: '' } }) }));
+  const off = { line: 'Cloud access is off.', state: 'off', paired: false, optIn: false, code: '' };
+  await appliedAfter(page, '**/api/cloud', { cloud: { ...off, state: 'code', optIn: true, code: 'ABCD2345' } }, { cloud: off });
   await openApp(page);
   await page.locator('.tab[data-p=device]').click();
   await page.locator('#pane-set details summary', { hasText: 'Cloud access' }).click();

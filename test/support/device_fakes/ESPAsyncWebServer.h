@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -47,8 +48,17 @@ class AsyncWebServerResponse {
   }
 };
 
+class AsyncWebParameter {
+ public:
+  std::string text;
+  const std::string& value() const { return text; }
+};
+
 class AsyncWebServerRequest {
  public:
+  std::map<std::string, AsyncWebParameter> query;   // what stands after the ? of the address
+  bool hasParam(const char* name) const { return query.count(name) != 0; }
+  const AsyncWebParameter* getParam(const char* name) const { return hasParam(name) ? &query.at(name) : nullptr; }
   std::unique_ptr<AsyncWebServerResponse> sent;   // what the route answered; null: it sent nothing
   AsyncWebServerResponse* beginChunkedResponse(const char* type, AwsResponseFiller fill) {
     auto* r = new AsyncWebServerResponse;

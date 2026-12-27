@@ -1,7 +1,7 @@
 // L7 (CUM-384/385/386): the sign-in code path on the auto-opened connect screen,
 // action-button feedback for controls that used to fire silently, and the battery
 // config section staying reachable on a board with no valid reading.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 

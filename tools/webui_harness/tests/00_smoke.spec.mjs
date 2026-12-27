@@ -1,6 +1,6 @@
 // Smoke: the page loads clean, the shell renders, and switching every nav
 // destination throws no JS errors. This is the floor every other spec builds on.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, collectErrors, openApp } from './_helpers.mjs';
 
 test('page loads with no console/page errors and shows the nav', async ({ page }) => {
@@ -15,7 +15,7 @@ test('page loads with no console/page errors and shows the nav', async ({ page }
 });
 
 // The page rides the image as gzip and is sent as it is stored (lane E2-SIZE1): the browser
-// must get it marked so, and never from a cache after an update.
+// must get it marked so, and never the page from a cache after an update.
 test('the page, its script and the logo arrive as gzip under the same cache rules', async ({ page }) => {
   const heads = {};
   page.on('response', (r) => { heads[new URL(r.url()).pathname] = r.headers(); });
@@ -25,7 +25,7 @@ test('the page, its script and the logo arrive as gzip under the same cache rule
     expect(heads[path]?.['content-encoding'], path).toBe('gzip');
   }
   expect(heads['/']['cache-control']).toBe('no-store');
-  expect(heads['/app.js']['cache-control']).toBe('no-store');
+  expect(heads['/app.js']['cache-control']).toBe('private, max-age=31536000, immutable');   // asked for by its version (spec 130)
   expect(heads['/']['content-type']).toBe('text/html');
   expect(await page.evaluate(() => document.characterSet)).toBe('UTF-8');
 });

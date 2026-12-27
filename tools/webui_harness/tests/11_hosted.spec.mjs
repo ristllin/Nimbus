@@ -11,7 +11,7 @@
 //
 // Every check reads console + pageerror or the visible DOM, so it also runs against
 // a real nimbusd-served page over LAN (TARGET=device) unchanged.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, collectErrors } from './_helpers.mjs';
 
 // Mark the page hosted before any app script runs (nimbusd injects this in its page
@@ -90,7 +90,10 @@ test('hosted: a throwing pane loader does not break navigation', async ({ page }
   await page.waitForTimeout(200);
   await expect(page.locator('#pane-dash')).toBeVisible();     // still switched
   await expect(page.locator('.tab[data-p=home]')).toHaveClass(/on/);
-  expect(errors, `a throwing loader escaped navigation:\n${errors.join('\n')}`).toEqual([]);
+  // It is told in the console (lane E2-PAGE1: an error never vanishes), and it goes nowhere else.
+  const other = errors.filter((e) => !e.includes('Page error: Error: boom'));
+  expect(errors.length).toBeGreaterThan(other.length);
+  expect(other, `a throwing loader escaped navigation:\n${other.join('\n')}`).toEqual([]);
 });
 
 // (3) Honest RAM tile: the container memory in MB, never the device "floor 34K" line.
@@ -477,12 +480,11 @@ test('hosted: Assistant shows no control the instance refuses or ignores', async
   await open();
   const models = await groups();
   expect(models.some((t) => t.startsWith('Providers'))).toBe(true);
-  for (const gone of ['Voice', 'Custom endpoint']) expect(models.some((t) => t.startsWith(gone))).toBe(false);
+  expect(models.some((t) => t.startsWith('Custom endpoint'))).toBe(false);
   await expect(page.locator('#provPrioList')).not.toContainText('Custom');
   await expect(page.locator('#orchHost option[value=custom]')).toHaveCount(0);
   await page.locator('.subtab[data-sp=connectors]').click();
   await open();
-  await expect(page.locator('#ttsOn')).toBeHidden();
   await expect(page.locator('#tgToken')).toBeHidden();
   await expect(page.locator('#tgAddId')).toBeVisible();
   await page.locator('.subtab[data-sp=skills]').click();
@@ -558,12 +560,12 @@ test('device mode keeps the controls a hosted instance hides', async ({ page }) 
   await page.locator('.tab[data-p=assistant]').click();
   await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
   await page.locator('.subtab[data-sp=llm]').click();
-  await expect(page.locator('#sttProv')).toBeVisible();
   await expect(page.locator('#custBase')).toBeVisible();
   await page.locator('.subtab[data-sp=skills]').click();
   await expect(page.locator('#skAuto')).toBeVisible();
   await page.locator('.subtab[data-sp=tools]').click();
   await expect(page.locator('#loopRounds')).toBeVisible();
+  await expect(page.locator('#sttProv')).toBeVisible();
   await expect(page.locator('.subtab[data-sp=safety]')).toBeVisible();
   await expect(page.locator('#orchTrace').locator('xpath=..')).toContainText('thinking');
 });
@@ -594,13 +596,14 @@ test('hosted: a connected bot never reads as verifying', async ({ page }) => {
   const orch = await page.evaluate(() => fetch('/api/orch').then((r) => r.json()));
   await page.route('**/api/orch', (r) => r.fulfill({ contentType: 'application/json',
     body: JSON.stringify({ ...orch, hasTg: true, tgLive: true, tgVerify: undefined, tgVts: undefined }) }));
+  await page.route('**/api/abilities', (r) => r.fulfill({ status: 404, body: 'Not found' }));
   await page.locator('.tab[data-p=assistant]').click();
   await page.locator('.subtab[data-sp=connectors]').click();
   await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
   await expect(page.locator('#tgReady')).toContainText('Bot active', { timeout: 8000 });
   await expect(page.locator('#tgReady')).not.toContainText('erifying');
+  await expect(page.locator('#tgReady')).toContainText('Reads text and photos');      // no voice: this instance has no /api/abilities
   await expect(page.locator('#tgReady')).not.toContainText('voice notes');
-  await expect(page.locator('#tgReady')).toContainText('Reads text and photos');
 });
 
 // (13) The recording line tells the truth in both states, and off is reachable.

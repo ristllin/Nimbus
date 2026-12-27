@@ -5,7 +5,7 @@
 // it: the copy pass of 15 Dec 2026). The Health rows show the
 // device's own lines (the microSD row, and the audio rows named from the board) as the device sends them.
 // Made-up states; both widths (the desktop and phone projects).
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, assertPane } from './_helpers.mjs';
 import { MEM_STATS, FILES_LIST } from '../fixtures.mjs';
 

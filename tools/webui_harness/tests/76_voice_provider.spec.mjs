@@ -9,7 +9,8 @@
 //
 // T4 (host) tier: overrides /api/orch (mirrors buildOrchState) and /api/voices.
 // Runs unchanged on a real device over LAN (T5/HIL) - only the mock differs.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
+import { ABILITIES } from '../fixtures.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 // A complete /api/orch payload. `cumuloKey` toggles whether the device holds a
@@ -58,13 +59,15 @@ async function routeOrch(page, payload, onPost) {
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify([]) }));
 }
 
-// Assistant tab -> Models subtab -> open the Voice group.
-async function openVoice(page) {
+// Assistant tab -> Abilities: the cards of voice in and out, with the voice itself behind its line. What GET /api/abilities
+// says comes from the state asked for; null is an earlier version, which has no such answer (404).
+async function openVoice(page, abilities = ABILITIES.cumulo) {
+  await page.route('**/api/abilities', (r) => (abilities ? r.fulfill({ json: abilities }) : r.fulfill({ status: 404, body: 'Not found' })));
   await seedToken(page);
   await openApp(page);
   await page.locator('.tab[data-p=assistant]').click();
-  await page.locator('.subtab[data-sp=llm]').click();
-  await page.locator('#subpane-llm details.setgroup summary', { hasText: 'Voice' }).click();
+  await page.locator('.subtab[data-sp=tools]').click();
+  await page.locator('[data-ab=voice_out] summary').click();
   await expect(page.locator('#sttProv')).toBeVisible();
 }
 
@@ -91,7 +94,7 @@ test('picking Cumulo Nimbus persists to both voice surfaces', async ({ page }) =
 
 test('honest no-key hint when Cumulo Nimbus voice is chosen without a Cumulo key', async ({ page }) => {
   await routeOrch(page, orchPayload({ cumuloKey: false, voiceProv: 'cumulo' }));
-  await openVoice(page);
+  await openVoice(page, null);
   await expect(page.locator('#voiceHint')).toHaveText('Needs a Cumulo key to use this.');
 });
 

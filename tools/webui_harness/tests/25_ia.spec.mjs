@@ -3,7 +3,7 @@
 //  - each shows its expected content; Assistant is one page with seven exclusive subtabs
 //  - default is Home; quick actions navigate; reduced-motion respected
 //  - responsive: phone shows the bottom tab bar; content column caps at 1280px
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, collectErrors, openApp } from './_helpers.mjs';
 import { ORCH } from '../fixtures.mjs';
 
@@ -56,16 +56,17 @@ test('each destination reveals its content and hides the others', async ({ page 
   await expect(page.locator('#pane-mem')).toBeVisible();
   await expect(page.locator('#pane-dash')).toBeHidden();
 
-  // Assistant is one page with seven exclusive subtabs; the default is Models
+  // Assistant is one page with seven exclusive subtabs; the default is Abilities
   // (only its subpane shows) and choosing another shows only that subpane.
   await page.locator('.tab[data-p=assistant]').click();
-  await expect(page.locator('.subtab[data-sp=llm]')).toHaveClass(/on/);
-  await expect(page.locator('#subpane-llm')).toBeVisible();
+  await expect(page.locator('.subtab[data-sp=tools]')).toHaveClass(/on/);
+  await expect(page.locator('#subpane-tools')).toBeVisible();
+  await expect(page.locator('#subpane-llm')).toBeHidden();
   await expect(page.locator('#subpane-usage')).toBeHidden();
   await expect(page.locator('#subpane-safety')).toBeHidden();
   await page.locator('.subtab[data-sp=safety]').click();
   await expect(page.locator('#subpane-safety')).toBeVisible();
-  await expect(page.locator('#subpane-llm')).toBeHidden();
+  await expect(page.locator('#subpane-tools')).toBeHidden();
   await expect(page.locator('#subpane-usage')).toBeHidden();
 
   await page.locator('.tab[data-p=device]').click();
@@ -98,10 +99,9 @@ test('content column never scrolls the page body sideways', async ({ page }) => 
   expect(overflow).toBe(true);
 });
 
-// The active-sessions table (Home) on a phone: a wide row scrolls sideways inside its own
-// box with whole words, never breaking "anthropic" -> "anthropi/c" and never pushing the
-// page body sideways. This is the phone layout the mid-word break was reported against.
-test('phone: active-sessions table scrolls sideways and keeps words whole', async ({ page }, testInfo) => {
+// The active-sessions table (Home) on a phone: each session is a small block of its own, one fact per line, with whole
+// words: never "anthropic" -> "anthropi/c", never a sideways scroll, in the box or of the page.
+test('phone: active sessions stand one under the other and keep words whole', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'phone', 'phone-only layout rule');
   await routeLongSession(page);
   await seedToken(page);
@@ -109,18 +109,17 @@ test('phone: active-sessions table scrolls sideways and keeps words whole', asyn
   const box = page.locator('#pane-dash #dashJobs');
   await expect(box).toContainText('session-with-a-long-name');
   const m = await box.evaluate((el) => {
-    const cell = el.querySelector('td');
-    return {
-      overflowX: getComputedStyle(el).overflowX,
-      whiteSpace: getComputedStyle(cell).whiteSpace,
-      overflowWrap: getComputedStyle(cell).overflowWrap,
-      scrolls: el.scrollWidth > el.clientWidth,
-    };
+    const broken = [];
+    for (const td of el.querySelectorAll('td')) for (const n of td.childNodes) if (n.nodeType === 3) {
+      for (const w of n.nodeValue.matchAll(/[a-z]+/gi)) {
+        const r = document.createRange(); r.setStart(n, w.index); r.setEnd(n, w.index + w[0].length);
+        if (new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size > 1) broken.push(w[0]);
+      }
+    }
+    return { broken, over: el.scrollWidth - el.clientWidth };
   });
-  expect(m.overflowX).toBe('auto');            // a horizontal scroll box, not a wrap-and-grow block
-  expect(m.whiteSpace).toBe('nowrap');         // words stay whole (no mid-word break)
-  expect(m.overflowWrap).not.toBe('anywhere'); // the anywhere-break rule no longer governs
-  expect(m.scrolls, 'a wide session row must overflow its own box, not the page').toBe(true);
+  expect(m.broken).toEqual([]);
+  expect(m.over, 'nothing of a session is outside its box').toBeLessThanOrEqual(0);
   // The page body itself still never scrolls sideways (the hard rule).
   const bodyOk = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
   expect(bodyOk).toBe(true);

@@ -16,9 +16,9 @@
 
 static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness style="display:none">
 <div class=subtabs>
+<button type=button class=subtab data-sp=tools>Abilities</button>
 <button type=button class=subtab data-sp=llm>Models</button>
 <button type=button class=subtab data-sp=connectors>Connectors</button>
-<button type=button class=subtab data-sp=tools>Tools</button>
 <button type=button class=subtab data-sp=skills>Skills</button>
 <button type=button class=subtab data-sp=routines>Routines</button>
 <button type=button class=subtab data-sp=usage>Usage</button>
@@ -42,7 +42,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <p class=warnbox id=connwarn style="display:none"></p>
 <div id=conncards></div>
 <details style="margin-top:12px"><summary class=hint style="cursor:pointer">Advanced - edit raw JSON</summary>
-<p class=hint>A JSON array; secrets are write-only. Example: <code>{"name":"github","prov":"openai","kind":"mcp","url":"https://api.githubcopilot.com/mcp/","tok":"ghp_...","type":"github","en":1}</code></p>
+<p class=hint>A JSON array; secrets are write-only. Example: <code>{"name": "github", "prov": "openai", "kind": "mcp", "url": "https://api.githubcopilot.com/mcp/", "tok": "ghp_...", "type": "github", "en": 1}</code></p>
 <div class=row><textarea id=connBlob rows=5 style="width:100%;font-family:monospace" placeholder='[{"name":"web_search","prov":"mistral","kind":"builtin","en":1}]'></textarea></div>
 <div class=row><button type=button onclick="saveConnectors()">Save JSON</button><span class=hint id=connstat></span></div>
 </details>
@@ -53,42 +53,92 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <label>Bot token <button class=qh type=button aria-expanded=false aria-label="About Telegram">?</button></label>
 <p class="hint tip">Message the device from Telegram. Create a bot with @BotFather, paste its token here, then approve who may talk to it.</p>
 <p id=tgReady class=hint></p>
-<div class=row><input id=tgToken type=password placeholder="Bot token from @BotFather"><button type=button onclick="orchApply({tgToken:$('tgToken').value})">Save</button><button type=button onclick="orchApply({clr_tgToken:1})">Clear</button></div>
+<div class=row><input id=tgToken type=password placeholder="Bot token"><button type=button onclick="orchApply({tgToken:$('tgToken').value})">Save</button><button type=button onclick="orchApply({clr_tgToken:1})">Clear</button></div>
 <label>Who can message this device <button class=qh type=button aria-expanded=false aria-label="About members">?</button></label>
 <p class="hint tip">New senders appear here for one-tap approval. Access is enforced by chat ID - Telegram usernames can change hands.</p>
 <div id=tgPending></div>
 <div id=tgChips></div>
-<div class=row><input id=tgAddId placeholder="Chat ID"><input id=tgAddName placeholder="Name (optional)" style="flex:1"><button id=tgAddBtn type=button>Add</button></div>
+<p id=tgOwnerNote class=hint hidden></p>
+<div class=row><input id=tgAddId placeholder="Chat ID"><input id=tgAddName placeholder="Name (optional)"><button id=tgAddBtn type=button>Add</button></div>
 <label class=pr style="margin-top:8px;color:#e0b870"><input type=checkbox id=tgPublic> <b>Open access</b></label>
 <span class=hint>Anyone who finds this bot on Telegram can use it - and your API credits.</span>
-<label class=pr><input type=checkbox id=ttsOn> Voice replies <button class=qh type=button aria-expanded=false aria-label="About voice replies">?</button></label>
-<p class="hint tip">When on, the assistant may speak its reply aloud on the device speaker (or as a Telegram voice note) when that fits, never duplicating the same text as audio. When off, it always replies in text.</p>
 </div>
 </details>
 </div>
 
-<div class=subpane id=subpane-tools style="display:none">
-<div class=sec>
-<h2>Tools <span class="badge" id=toolstat></span> <button class=qh type=button aria-expanded=false aria-label="About tools">?</button></h2>
-<p class="hint tip">What the assistant can do right now - the live on-device tool surface. External MCP clients can call it too, over <code>POST /mcp</code>.</p>
-<p class=hint style="margin:2px 0 8px">Each capability is tagged by where it runs: <span class="badge">Orchestrator</span> the assistant runs it directly, <span class="badge ext">Sub-agents</span> only a spawned helper can, <span class="badge un">Unavailable</span> not usable now.</p>
-<div id=toollist></div>
-</div>
-<div class=sec>
-<h2>Web search <button class=qh type=button aria-expanded=false aria-label="About web search">?</button></h2>
-<p class="hint tip">A <a href="https://tavily.com" target=_blank>Tavily</a> API key lets the assistant search the web live.</p>
+<div class="subpane ab" id=subpane-tools>
+<p class=hint id=abmsg role=status></p>
+<div class=sec data-ab=search>
+<h2 class=abh>Web search <label class=abx><input type=checkbox id=searchOn aria-label="Web search" disabled> On</label></h2>
+<p class="hint abx">Looks things up on the web when a question needs it.</p>
+<label for=searchBy class=abx>Who does it</label><select id=searchBy class=abx disabled></select>
+<p class="hint abx" data-ab-price></p><p class="hint abx abst"></p>
+<details class=abmore id=tavMore><summary>Tavily key</summary>
+<p class=hint>A <a href="https://tavily.com" target=_blank>Tavily</a> API key lets the assistant search the web live.</p>
 <div class=row>
 <input id=tavKey type=password placeholder="Tavily API key">
-<button type=button onclick="orchApply({tavKey:$('tavKey').value})">Save</button>
-<button type=button onclick="uiConfirm('Remove the Tavily key?',{ok:'Remove Key',danger:true}).then(ok=>{if(ok)orchApply({clr_tavKey:1})})">Clear</button>
+<button type=button onclick="orchApply({tavKey:$('tavKey').value}).then(loadAbilities)">Save</button>
+<button type=button onclick="uiConfirm('Remove the Tavily key?',{ok:'Remove Key',danger:true}).then(ok=>{if(ok)orchApply({clr_tavKey:1}).then(loadAbilities)})">Clear</button>
 </div>
 <p class=hint id=tavKeyInfo></p>
 <p class=hint id=tavstat></p>
+</details>
+</div>
+
+<div class="sec abx" data-ab=image>
+<h2 class=abh>Pictures <label><input type=checkbox id=imageOn aria-label="Pictures" disabled> On</label></h2>
+<p class=hint>Makes a picture when you ask for one.</p>
+<label for=imageBy>Who does it</label><select id=imageBy disabled></select>
+<p class=hint data-ab-price></p><p class="hint abst"></p>
+</div>
+
+<div class=sec data-ab=voice_in>
+<h2 class=abh>Voice notes and hold to talk <label class=abx><input type=checkbox id=voiceInOn aria-label="Voice notes and hold to talk" disabled> On</label></h2>
+<p class=hint>Turns voice notes and hold to talk into text.</p>
+<label for=sttProv>Who does it</label>
+<select id=sttProv><option value=mistral>Mistral</option><option value=openai>OpenAI</option><option value=cumulo>Cumulo Nimbus</option></select>
+<p class="hint abx" data-ab-price></p><p class="hint abx abst"></p>
+</div>
+
+<div class=sec data-ab=voice_out>
+<h2 class=abh>Spoken replies <label><input type=checkbox id=ttsOn aria-label="Spoken replies"> On</label></h2>
+<p class=hint>Sends a voice note or speaks aloud when that helps.</p>
+<label for=ttsProv>Who does it</label>
+<select id=ttsProv><option value=mistral>Mistral</option><option value=openai>OpenAI</option><option value=cumulo>Cumulo Nimbus</option></select>
+<p class="hint abx" data-ab-price></p><p class="hint abx abst"></p>
+<details class=abmore><summary>Choose the voice</summary>
+<select id=ttsVoice aria-label="Voice"></select>
+<div class=row id=vcascade>
+<select id=vGender aria-label="Voice" style="display:none"></select>
+<select id=vPersona aria-label="Name" style="display:none"></select>
+<select id=vEmotion aria-label="Tone" style="display:none"></select>
+</div>
+<p class=hint id=voiceHint></p>
+</details>
+</div>
+
+<div class="sec abx" data-ab=photos>
+<h2>Photos you send</h2>
+<p class=hint>Who looks at them: your main AI service.</p>
+<p class="hint abst"></p>
+</div>
+
+<div class="sec abx" data-ab=memory>
+<h2>Memory</h2>
+<p class=hint>Finds older conversations and notes by meaning.</p>
+<p class="hint abst"></p>
+<div class=row style="margin-top:12px"><button type=button onclick="goDest('memory')">Open Memory</button></div>
 </div>
 
 <div class=sec>
-<h2>Tool use <button class=qh type=button aria-expanded=false aria-label="About tool use">?</button></h2>
-<p class="hint tip">How the assistant uses its tools mid-turn - the rounds, time limits, and sandbox that govern the tool surface above.</p>
+<h2>Advanced</h2>
+<details class=setgroup><summary>All tools <span class="badge" id=toolstat></span><span class=chev>&rsaquo;</span></summary>
+<div class=setbody>
+<p class=hint>What the assistant can do right now - the live on-device tool surface. External MCP clients can call it too, over <code>POST /mcp</code>.</p>
+<p class=hint style="margin:2px 0 8px">Each capability is tagged by where it runs: <span class="badge">Orchestrator</span> the assistant runs it directly, <span class="badge ext">Sub-agents</span> only a spawned helper can, <span class="badge un">Unavailable</span> not usable now.</p>
+<div id=toollist></div>
+</div>
+</details>
 <details class=setgroup><summary>Tool use<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label class=pr><input type=checkbox id=orchLoop checked> Enabled <button class=qh type=button aria-expanded=false aria-label="About tool use">?</button></label>
@@ -109,7 +159,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <p class=hint id=compactEff></p>
 <label>Concurrent connections <button class=qh type=button aria-expanded=false aria-label="About concurrent connections">?</button></label>
 <p class="hint tip">One is the default and the stable choice - the device does one secure connection at a time, which uses the least memory. Two lets voice transcription run alongside a provider turn, but needs memory headroom and can fail a heavy turn. Applies after restart.</p>
-<select id=tlsSlots><option value=1>1 (default) - one at a time</option><option value=2>2 - concurrent (needs headroom)</option></select>
+<select id=tlsSlots><option value=1>1 at a time (default)</option><option value=2>2 at a time (needs memory)</option></select>
 <label class=pr style="margin-top:8px"><input type=checkbox id=tlsVerify checked> Validate provider TLS certificates <button class=qh type=button aria-expanded=false aria-label="About TLS validation">?</button></label>
 <p class="hint tip">Checks each provider's certificate against a built-in bundle, so a hostile network can't impersonate a provider and capture your keys. Turn off only for a self-hosted server with a self-signed certificate.</p>
 <label style="margin-top:8px">Capability validation <button class=qh type=button aria-expanded=false aria-label="About capability validation">?</button></label>
@@ -120,14 +170,14 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <input id=capProbeH type=number min=1 max=168 onchange=capProbeUpd()>
 <p class="hint" id=capProbeCost></p>
 </div>
-</div>
-</details>
 <div class=row style="margin-top:10px"><button id=toolusesave type=button>Save Changes</button></div>
 <p id=toolusemsg class=hint></p>
 </div>
+</details>
+</div>
 </div>
 
-<div class=subpane id=subpane-llm>
+<div class=subpane id=subpane-llm style="display:none">
 <div class=sec>
 <h2>Models <span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
 <p class=hint id=mdlFail role=status style="display:none"></p>
@@ -144,7 +194,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <label>Base URL <button class=qh type=button aria-expanded=false aria-label="About custom endpoints">?</button></label>
 <p class="hint tip">Point the assistant at any OpenAI-, Anthropic-, or Mistral-compatible server. An <b>http://</b> base uses plain HTTP for a LAN server - e.g. a local Ollama at <code>http://192.168.1.50:11434/v1</code> with the openai wire, model <code>qwen2.5</code>, and a blank key. An https:// or bare host stays TLS.</p>
 <input id=custBase placeholder="https://proxy.example/v1">
-<div class=row><input id=custKey type=password placeholder="API key (blank for a keyless LAN endpoint)"><button type=button onclick="orchApply({clr_custKey:1})">Clear</button></div>
+<div class=row><input id=custKey type=password placeholder="API key"><button type=button onclick="orchApply({clr_custKey:1})">Clear</button></div>
 <p class=hint id=custKeyInfo></p>
 <div class=row>
 <select id=custConv><option value=openai>openai wire</option><option value=anthropic>anthropic wire</option><option value=mistral>mistral wire</option></select>
@@ -168,24 +218,6 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <label>Session fallback order <button class=qh type=button aria-expanded=false aria-label="About the session order">?</button></label>
 <p class="hint tip">The provider order for the sessions the assistant spawns.</p>
 <div id=subPrioList></div>
-</div>
-</details>
-
-<details class=setgroup><summary>Voice<span class=chev>&rsaquo;</span></summary>
-<div class=setbody>
-<label>Dictation <button class=qh type=button aria-expanded=false aria-label="About dictation">?</button></label>
-<p class="hint tip">Turns your voice, from the microphone or Telegram voice notes, into text. Works as soon as the provider's key is set, independent of chat verification. A Cumulo Nimbus key also covers voice, so a one-key device needs no separate OpenAI or Mistral key.</p>
-<select id=sttProv><option value=mistral>Mistral (Voxtral)</option><option value=openai>OpenAI</option><option value=cumulo>Cumulo Nimbus</option></select>
-<label>Spoken replies</label>
-<select id=ttsProv><option value=mistral>Mistral (Voxtral)</option><option value=openai>OpenAI</option><option value=cumulo>Cumulo Nimbus</option></select>
-<label>Voice</label>
-<select id=ttsVoice></select>
-<div class=row id=vcascade>
-<select id=vGender style="display:none"></select>
-<select id=vPersona style="display:none"></select>
-<select id=vEmotion style="display:none"></select>
-</div>
-<p class=hint id=voiceHint></p>
 </div>
 </details>
 

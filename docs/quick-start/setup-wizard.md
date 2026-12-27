@@ -111,7 +111,7 @@ specific provider or key:
 | Spoken replies on the device speaker | ✓ *(default)* | ✓ | - | - |
 | Making pictures | - | ✓ | - | - |
 | Long-term memory embeddings | ✓ | ✓ | - | - |
-| Web search | ✓ | ✓ | ✓ | ✓ |
+| Web search | ✓ (or a **Tavily** key, under Assistant → Abilities → Web search) | ✓ | ✓ | ✓ |
 
 A Cumulo Nimbus key routes to these providers, so each feature works when the
 matching provider is enabled for your account. Web search can also run on a
@@ -124,7 +124,7 @@ uses it. Which key does what is listed in the
 
 The wizard ends on the device's **dashboard** at its LAN address: health,
 battery, memory, and sessions at a glance. The tabs are **Home**, **Chat**,
-**Memory**, **Assistant** (Models, Connectors, Tools, Skills, Routines, Usage,
+**Memory**, **Assistant** (Abilities, Models, Connectors, Skills, Routines, Usage,
 Safety), and **Device**. You sign in once per browser; the Sign-in QR on the
 device screen gets any new browser in.
 

@@ -8,7 +8,7 @@
 //     string) into #memlist innerHTML; now escaped with _wesc at the sink.
 // If a regression drops the escaping, the injected <img onerror> becomes a real element and
 // fires, flipping window.__xssFired; these specs assert it never fires and no element is made.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, assertPane } from './_helpers.mjs';
 import { ORCH } from '../fixtures.mjs';
 

@@ -7,6 +7,7 @@ edited header and an image. Each case changes one thing in a copy of the tree an
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -143,6 +144,24 @@ def test_a_fragment_edited_without_the_generator_fails(tree, fragment):
     assert check(tree, PAGE).returncode == 1
     assert run(tree, "tools/gen_web_page.py").returncode == 0
     assert check(tree, PAGE).returncode == 0
+
+
+def test_the_page_asks_for_its_script_by_the_hash_of_the_packed_bytes(tree):
+    """A browser keeps a script asked for by its version (page_split.h), so another script needs another version."""
+
+    def versions() -> "list[str]":
+        text = (tree / PAGE).read_text(encoding="utf-8")
+        blobs = [b for _n, b in gz_embed.arrays(text)]
+        named = re.findall(r'kScriptV\[\] = "(\w+)";', text)
+        assert named == [hashlib.sha256(b).hexdigest()[:12] for b in (blobs[1], blobs[3])]
+        for html, v in zip((blobs[0], blobs[2]), named):
+            assert f'<script src="app.js?v={v}"'.encode() in gz_embed.unpack(html)
+        return named
+
+    was = versions()
+    edit(tree / "include/web/ui_js.h", lambda t: t.replace("const $=", "const  $=", 1))
+    assert run(tree, "tools/gen_web_page.py").returncode == 0
+    assert not set(was) & set(versions())
 
 
 def test_a_docs_page_edited_without_the_generator_fails(tree):

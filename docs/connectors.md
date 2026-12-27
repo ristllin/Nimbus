@@ -80,7 +80,7 @@ Two consequences:
 ## How Nimbus knows a connector is available
 
 Nimbus does not blindly trust that a pasted key works. **Capability validation**
-(Assistant → Tools → Tool use) controls how it confirms provider access
+(Assistant → Abilities → Tool use) controls how it confirms provider access
 before it tells the assistant a connector is available:
 
 - **Off** - trust the key as-is, and make no "verified" claim.
@@ -303,7 +303,7 @@ Orchestrator's own single-shot Mistral turns.
 - **document_library** - RAG over the Libraries you make in Mistral Studio.
 
 Hosted Python (**code_interpreter**) is not a card here: the **Code sandbox**
-switch under Assistant > Tools > Tool use is its one control, for OpenAI and
+switch under Assistant > Abilities > Tool use is its one control, for OpenAI and
 Mistral together. A Code Interpreter card saved by an older version is moved into
 that switch once, on the first start after the update (an enabled card turns the
 switch on). See [Make a PDF and get it on Telegram](#pdf).
@@ -314,7 +314,7 @@ The assistant can hand you a PDF (or another generated file) as a Telegram
 document. It picks the first route your device has:
 
 1. **OpenAI's sandbox** - with your own OpenAI API key and **Code sandbox** on
-   (Assistant > Tools > Tool use). An OpenAI sub-agent writes the file in Python;
+   (Assistant > Abilities > Tool use). An OpenAI sub-agent writes the file in Python;
    it can hold charts and images.
 2. **Anthropic's sandbox** - with your own Anthropic API key. An Anthropic
    sub-agent saves the file in its sandbox and the device collects it.

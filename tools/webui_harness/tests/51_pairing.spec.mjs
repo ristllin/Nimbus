@@ -1,6 +1,6 @@
 // CUM-51: pairing + cloud card - QR + large high-contrast code side by side,
 // copy button, clear steps; the grayed-out code bug is gone.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 async function openCloud(page) {

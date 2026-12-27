@@ -82,11 +82,12 @@ inline std::string buildWebUiPage(const std::string& webToken) {
   const bool split = nimbus::net::pageScriptBody(
       kWebUiParts[last], std::char_traits<char>::length(kWebUiParts[last]), off, n);
   std::string page;
-  size_t total = bootstrap.size() + nimbus::net::kPageScriptTagLen;
+  const std::string tag = nimbus::net::pageScriptTag(kWebUiScriptV);
+  size_t total = bootstrap.size() + tag.size();
   for (size_t i = 0; i < kWebUiPartCount; i++) total += std::char_traits<char>::length(kWebUiParts[i]);
   page.reserve(total);
   for (size_t i = 0; i < kWebUiPartCount; i++) {
-    if (i == last && split) page += nimbus::net::kPageScriptTag;
+    if (i == last && split) page += tag;
     else page += kWebUiParts[i];
   }
 

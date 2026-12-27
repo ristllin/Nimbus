@@ -1,7 +1,7 @@
 // CUM-68: updates + storage surfaces. Update card consumes N5's result payload
 // (result states + battery-gate messaging); files card shows card size/free +
 // quota with a caption; danger zone has typed confirms.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, confirmModal, dismissModal } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 

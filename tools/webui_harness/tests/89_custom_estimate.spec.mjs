@@ -2,7 +2,7 @@
 // until the owner prices it (never at 0, so its spend reaches the monthly ceiling), and
 // the Usage card says the figure is an estimate. One on the local network is free and
 // gets no such line.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 async function openUsage(page) {

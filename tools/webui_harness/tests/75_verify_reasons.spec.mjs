@@ -7,7 +7,7 @@
 //
 // T4 (host) tier: overrides /api/orch with a row per reason. Runs unchanged on a
 // real device over LAN (T5/HIL). This spec is the DOM-dump evidence for DoD (e).
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 // One row per reason state so a single render shows every badge at once.

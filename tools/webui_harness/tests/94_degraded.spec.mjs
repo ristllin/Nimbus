@@ -1,7 +1,7 @@
 // Lane DEGRADE: the web page says when the device runs degraded, the same set its screen
 // shows (/api/state "degraded"). One short line per condition on Home, the reason one
 // click away, cleared when the device recovers, and calm: no toast, no motion.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, assertPane } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 

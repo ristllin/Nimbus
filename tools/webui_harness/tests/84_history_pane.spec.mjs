@@ -4,7 +4,7 @@
 // older history is still being indexed, offers Load Older with the device's own
 // cursor (passed back unchanged, never computed here), and says how far back the
 // page searched.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 const msg = (id, role, text) => ({ id, session: 'web', kind: 'message', role, text, tags: '' });

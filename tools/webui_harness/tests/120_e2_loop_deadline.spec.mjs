@@ -3,7 +3,7 @@
 // bounds; a setting engine 2 does not read at all (Record tool calls) stays hidden, with no line.
 //
 // T4 (host) tier: /api/orch is overridden with an engine-2 payload carrying the device's inert rows.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 // The copy pass of 15 Dec 2026: the kept control's line in the person's words; a hidden one has no line.

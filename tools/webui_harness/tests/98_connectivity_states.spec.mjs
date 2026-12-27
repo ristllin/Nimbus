@@ -3,7 +3,7 @@
 // reference real renders (connected, disconnected/setup-AP, the saved-networks list,
 // the setup-hotspot password panel, and the cloud/tunnel card). Regenerable QA
 // artifacts, not committed. Run: npx playwright test 98_connectivity_states
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, assertPane } from './_helpers.mjs';
 
 async function toDevice(page) {

@@ -7,7 +7,7 @@
 //   * each reply is matched to ITS OWN turn by the id POST hands back - never the
 //     "latest reply", so a prior turn's answer can never surface under a newer one;
 //   * the Send button stays honest (usable, never a dead no-op) during a turn.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 async function openChat(page) {

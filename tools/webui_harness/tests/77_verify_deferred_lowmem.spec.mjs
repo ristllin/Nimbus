@@ -9,7 +9,7 @@
 //
 // T4 (host) tier: overrides /api/orch with a deferred row. Runs unchanged on a real
 // device over LAN (T5/HIL). DOM-dump + screenshot evidence for the DoD.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 // The copy pass of 15 Dec 2026: the person's words, no byte figures.
