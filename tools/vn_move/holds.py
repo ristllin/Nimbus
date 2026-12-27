@@ -179,10 +179,28 @@ def told(request: dict) -> list[Turn]:
     return out
 
 
+def segments(data: Path, chat: str = WEB) -> tuple[list[dict], int]:
+    """The lines of this release's own store, and how many it drops itself because a kill cut them short. It ends such a
+    line with "~" when it goes on (kTornBreak in orch_tx_log.cpp); the last one of a file has no line end yet, and is
+    dropped even when only that is missing. No other line may be unreadable."""
+    lines, cut = [], 0
+    for segment in sorted((data / "mem" / "tx" / chat).glob("seg-*.jsonl")):
+        *ended, last = segment.read_bytes().split(b"\n")
+        whole = [line for line in ended if not line.endswith(b"~")]
+        cut += len(ended) - len(whole) + bool(last)
+        for line in whole:
+            try:
+                lines.append(json.loads(line))
+            except ValueError:
+                raise Failed(
+                    f"{segment.name}: a line that cannot be read, and the store has not marked it: {line[:60]!r}"
+                ) from None
+    return lines, cut
+
+
 def items(data: Path, chat: str = WEB) -> list[dict]:
-    """The lines of this release's own store."""
-    segments = sorted((data / "mem" / "tx" / chat).glob("seg-*.jsonl"))
-    return [json.loads(line) for seg in segments for line in seg.read_text(encoding="utf-8").splitlines()]
+    """The lines of this release's own store that count."""
+    return segments(data, chat)[0]
 
 
 def stored(data: Path, chat: str = WEB, thru: float = math.inf) -> list[Turn]:
