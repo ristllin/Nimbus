@@ -126,13 +126,17 @@ class PosixEpiFs : public nimbus::orch::EpiFs {
     // implementation-defined - correct on libc++ (macOS), but 0 on some libstdc++
     // (the daemon's Linux runtime), which would corrupt every index offset and
     // break the cold/large-history read path. The device impl uses file size too.
-    const long off = size(path);
+    // E2-MOV1: a last line a kill or a full volume cut short gets its end first. A record written on that line is
+    // unreadable with it.
+    const long was = size(path);
+    const std::string open = was > 0 && readRange(path, was - 1, 1) != "\n" ? "\n" : "";
     std::ofstream f(path, std::ios::binary | std::ios::app);
     if (!f) return -1;
-    f.write(bytes.data(), (std::streamsize)bytes.size());
+    const std::string line = open + bytes;
+    f.write(line.data(), (std::streamsize)line.size());
     f.flush();
     if (!f) return -1;
-    return off;
+    return was + (long)open.size();
   }
 
   std::string readAll(const std::string& path) const override {

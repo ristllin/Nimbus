@@ -2253,7 +2253,7 @@ class NimbusdRig {
     epi_.reset(new orch::AppendLogEpisodicStore(epiFs_, episodicDir(), /*recentCap=*/256));
     moveInBeforeHydrate(opt_.dataDir);   // rows of an earlier daemon (move_in.h)
     epi_->hydrate();  // rebuild index/cache from the day-streams
-    epiSeq_ = epi_->nextIdHint();   // row ids continue past the stored history
+    epiSeq_ = moveInSeq(epi_->nextIdHint());   // row ids continue past the stored history (E2-MOV1: and past the move's)
     overlay_.bind(epi_.get());      // a photo row's settled text, on every read
     foldIO_.setPath(memDir() + "/chatsum.txt");
     folds_.begin(&foldIO_);

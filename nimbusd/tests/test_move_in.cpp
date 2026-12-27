@@ -21,6 +21,7 @@
 #include "../../test/support/scripted_provider/scripted_provider.h"
 #include "engine2_route.h"
 #include "move_in.h"
+#include "old_chats.h"
 #include "test_util.h"
 
 namespace sp = harness_test::scripted;
@@ -105,13 +106,7 @@ struct Instance {
     o.transport = &model;
     o.chatId = nimbusd::kWebChatId;
     nimbusd::NimbusdRig* r = rig.get();
-    o.oldRows = [r](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
-      nimbus::orch::MsgQuery owner = q;
-      owner.sessionId.clear();
-      owner.sessionAllow = {nimbusd::kWebChatId, kTg};
-      return r->episodic().query(owner, &info);
-    };
-    o.oldFold = [r] { return r->foldState(nimbusd::kWebChatId); };
+    nimbusd::bindOldOwnerChats(*r, o);
     o.roleOf = [r](const std::string& chat) { return r->telegramAccess().roleOf(chat); };
     o.captureRow = [r](const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
       return r->captureEngine2Row(chat, role, text, tags);
@@ -302,6 +297,8 @@ void caseExport(ndtest::Ctx& c) {
 
 }  // namespace
 
+#include "move_in_review.h"
+
 int main() {
   ndtest::Ctx c;
   std::printf("test_move_in\n");
@@ -316,6 +313,7 @@ int main() {
   caseWayBack(c);
   caseLeftAlone(c);
   caseExport(c);
+  reviewCases(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

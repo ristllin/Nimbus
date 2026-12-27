@@ -50,6 +50,7 @@
 #include "engine_thread.h"
 #include "http_control.h"
 #include "nimbus/orch/place_words.h"
+#include "old_chats.h"   // lane E2-MOV1: the owner's chats of an earlier release
 #include "reply_buffer.h"
 #include "rig.h"
 #include "telegram.h"
@@ -235,15 +236,7 @@ void bindEngine2Z9(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
 // Lane E2-P-HOST1: the earlier engine's owner conversation (the web chat and every owner Telegram chat,
 // never a member's) for the import, its fold record, web search and the device name.
 void bindEngine2Parts(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
-  o.oldRows = [&rig](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
-    nimbus::orch::MsgQuery owner = q;
-    owner.sessionId.clear();
-    owner.sessionAllow = {nimbusd::kWebChatId};
-    for (const auto& m : rig.telegramAccess().members())
-      if (m.owner) owner.sessionAllow.push_back(m.id);
-    return rig.episodic().query(owner, &info);
-  };
-  o.oldFold = [&rig] { return rig.foldState(nimbusd::kWebChatId); };
+  nimbusd::bindOldOwnerChats(rig, o);   // E2-MOV1: each chat's own /clear, and the summary for its own chat only
   o.webSearch = rig.webSearchDeps();
   o.webSearchOpen = [&rig] { return rig.webSearchOpen(); };
   o.deviceName = rig.settings().devName;

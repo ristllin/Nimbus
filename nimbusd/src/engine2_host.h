@@ -149,6 +149,7 @@ struct Engine2Options {
   std::function<std::vector<nimbus::orch::EpisodicMessage>(const nimbus::orch::MsgQuery&, nimbus::orch::EpiQueryInfo&)>
       oldRows;
   std::function<nimbus::orch::ChatFold()> oldFold;
+  bool oldFoldByRow = false;   // lane E2-MOV1 (old_chats.h): oldRows marks the rows that record's summary holds
   // Lane E2-Z2 (G02): engine 1's rules file (<data>/mem/prefs.txt), copied into the owner's notes at start and after
   // each change (tx::importRules, the device's importRulesOnce); "": none.
   std::string prefsPath;
@@ -1752,6 +1753,7 @@ class Engine2Host {
     oldRows_.reset(new nimbus::orch::tx::EpisodicRowSource(m.chatKey, o_.oldRows));
     m.rows = oldRows_.get();
     if (o_.oldFold) m.fold = nimbus::orch::tx::oldFoldOf(o_.oldFold());
+    m.fold.byRow = o_.oldFoldByRow;
     m.tzMinutes = tzNow();
     m.exportText = [this](const std::string& path, const std::string& text) {
       const size_t slash = path.find('/');
