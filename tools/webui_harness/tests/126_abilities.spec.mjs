@@ -4,7 +4,7 @@
 import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { ABILITIES } from '../fixtures.mjs';
-import { STATES, useState, show } from './_states.mjs';
+import { STATES, useState, show, withKeys } from './_states.mjs';
 
 const NAME = { cumulo: 'Cumulo Nimbus', openai: 'OpenAI', anthropic: 'Anthropic', mistral: 'Mistral', zai: 'Z.ai', tavily: 'Tavily' };
 const TITLE = { search: 'Web search', image: 'Pictures', voice_in: 'Voice notes and hold to talk', voice_out: 'Spoken replies', photos: 'Photos you send', memory: 'Memory' };
@@ -48,7 +48,8 @@ test('Abilities is the first sub-tab, opens with Assistant, and is asked for the
 });
 
 for (const [name, answer] of Object.entries(ABILITIES)) {
-  const hosted = name.startsWith('hosted'), state = STATES[name] ? name : hosted ? 'hosted' : { included: 'cumulo', new: 'cumulo', anthropic: 'off' }[name];
+  const hosted = name.startsWith('hosted'), state = STATES[name] ? name : hosted ? 'hosted' : { included: 'cumulo', new: 'cumulo', pictures_off: 'cumulo', anthropic: 'off',
+    mistral: withKeys('mistral', ['mistral']), chosen: withKeys('chosen', ['cumulo', 'openai']) }[name];
   test(`${name}: every card says what the device says`, async ({ page }) => {
     await open(page, state, answer);
     const order = await page.locator('#subpane-tools [data-ab]:visible').evaluateAll((e) => e.map((c) => c.dataset.ab));
@@ -241,6 +242,19 @@ test('a reply that is a picture alone shows at once', async ({ page }) => {
   await page.locator('#chatInput').fill('Draw a cloud');
   await page.locator('#chatSend').click();
   await expect(page.locator('#chatLog img.cpic[data-name="new.png"]')).toBeVisible();
+});
+
+test('before the first answer every card stands whole, and what waits for the answer is grey', async ({ page }) => {
+  await useState(page, 'own');
+  await page.route('**/api/abilities', () => {});          // still on its way
+  await seedToken(page);
+  await openApp(page);
+  await show(page, 'assistant-tools', false);
+  for (const id of ['searchOn', 'searchBy', 'imageOn', 'imageBy', 'voiceInOn']) {
+    await expect(page.locator('#' + id), id).toBeVisible();
+    await expect(page.locator('#' + id), id).toBeDisabled();
+  }
+  for (const h of await page.locator('#subpane-tools .hint:visible').all()) expect((await h.innerText()).trim()).not.toBe('');
 });
 
 test('an answer that comes late undoes nothing: not a Save elsewhere, not a switch pressed meanwhile', async ({ page }) => {

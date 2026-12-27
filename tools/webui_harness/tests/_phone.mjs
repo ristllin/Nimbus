@@ -60,5 +60,39 @@ export function probe() {
   const bar = document.querySelector('.side'); if (bar && !over && bar.scrollWidth > bar.clientWidth + 1) add('page scrolls sideways', bar, 'tab bar', { need: bar.scrollWidth });
   return out;
 }
+// What the eye needs, on a phone and on a desktop screen (128_looks.spec.mjs): text of 4.5 to 1 or more against its
+// ground, 8 px between a button and what stands above or beside it, a button that destroys not in the main color.
+export function look() {
+  const out = [], loud = getComputedStyle(document.documentElement).getPropertyValue('--teal').trim();
+  const name = (e) => { const p = e.closest('[id]'); return (p ? '#' + p.id + ' ' : '') + e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className ? '.' + e.className.trim().split(/\s+/).join('.') : ''); };
+  const add = (kind, e, text, more) => out.push({ kind, what: name(e), text: String(text).trim().slice(0, 40), ...more });
+  const seen = (e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.width > 1 && r.height > 1 && c.visibility !== 'hidden' && c.display !== 'none' && (!e.checkVisibility || e.checkVisibility()); };
+  const rgb = (s) => { if (s[0] === '#') return [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16)).concat(1); const m = s.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m[3] === undefined ? 1 : m[3]]; };
+  const mix = (a, b) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3])).concat(1);
+  const ground = (e) => { const st = []; for (let a = e; a; a = a.parentElement) { const c = rgb(getComputedStyle(a).backgroundColor); if (c[3]) st.push(c); if (c[3] === 1) break; } return st.reverse().reduce((g, c) => mix(c, g), [20, 21, 24, 1]); };
+  const lum = (c) => { const [r, g, b] = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const ratio = (c, g) => { const a = lum(mix(c, g)), b = lum(g); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+  const boxes = [];
+  for (const e of document.querySelectorAll('.pane *')) {
+    if (!seen(e) || e.closest('[aria-hidden=true],option')) continue;
+    const own = [...e.childNodes].filter((n) => n.nodeType === 3 && n.nodeValue.trim()).map((n) => n.nodeValue.trim()).join(' ');
+    const ctl = /^(BUTTON|INPUT|SELECT|TEXTAREA)$/.test(e.tagName), g = ground(e);
+    if (!e.disabled && (own || e.placeholder)) {
+      let op = 1; for (let x = e; x; x = x.parentElement) op *= +getComputedStyle(x).opacity;
+      const c = rgb(getComputedStyle(e, own ? null : '::placeholder').color), k = ratio([c[0], c[1], c[2], c[3] * op], g);
+      if (k < 4.5) add('contrast under 4.5', e, own || e.placeholder, { ratio: +k.toFixed(2) });
+    }
+    if (e.tagName === 'BUTTON' && !e.disabled && /^(Delete|Deny|Forget|Erase|Remove|Clear|Revoke|Discard|Reset|x$)/.test(e.textContent.trim()) && String(g) === String(rgb(loud))) add('destroys in the main color', e, e.textContent);
+    if (ctl && !/^(checkbox|radio)$/.test(e.type) && !e.classList.contains('qh')) boxes.push([e, e.getBoundingClientRect(), true]);
+    else if (own && !e.closest('button,select,label,summary')) { const r = document.createRange(); r.selectNodeContents(e); boxes.push([e, r.getBoundingClientRect(), false]); }
+  }
+  for (const [e, r] of boxes) if (e.tagName === 'BUTTON' && !e.closest('.subtabs,.modeswitch')) for (const [o, q, control] of boxes) {
+    if (o === e || e.contains(o) || o.contains(e) || o.closest('#chatLog') !== e.closest('#chatLog')) continue;
+    const dx = Math.max(q.left - r.right, r.left - q.right), dy = Math.max(q.top - r.bottom, r.top - q.bottom), next = (o.textContent || o.id).trim().slice(0, 40);
+    if (dx < 0 && dy >= -4 && dy < 7.5 && q.top < r.top) add('under 8 px to what is above', e, e.textContent, { above: next, px: +dy.toFixed(1) });
+    if (control && dy < 0 && dx >= -4 && dx < 7.5 && q.left < r.left) add('under 8 px to what is beside', e, e.textContent, { beside: next, px: +dx.toFixed(1) });
+  }
+  return out;
+}
 // One line per finding, the same finding once.
 export const lines = (view, rows) => [...new Set(rows.map(({ kind, what, text, ...m }) => `${view}: ${kind}: ${what} "${text}" ${JSON.stringify(m)}`))];

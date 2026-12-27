@@ -16,10 +16,10 @@ static const char UI_SHELL[] PROGMEM = R"=====(<!doctype html>
 <title>Nimbus</title>
 <link rel=icon type="image/svg+xml" href=/logo.svg>
 <style>
-:root{
+:root{color-scheme:dark;
 --bg:#141518;--raise:#1c1e23;--raise2:#232630;--raise3:#2a2e37;
 --line:#2a2d36;--line2:#363b46;
---ink:#eceef2;--ink2:#a7adba;--ink3:#6f7684;
+--ink:#eceef2;--ink2:#a7adba;--ink3:#8790a0;
 --teal:#5ad6c4;--teal-d:#2ea394;--teal-soft:rgba(90,214,196,.12);
 --amber:#f0b45a;--amber-soft:rgba(240,180,90,.13);
 --warm:#f0947a;--warm-soft:rgba(240,148,122,.12);
@@ -74,9 +74,12 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{text-align:left
 .sec{border:1px solid var(--line);background:var(--raise);border-radius:16px;padding:16px;margin:14px 0;box-shadow:var(--shadow)}
 .badge{display:inline-block;padding:1px 8px;border-radius:11px;font-size:11px;background:rgba(99,209,154,.14);color:var(--ok)}
 .badge.ext{background:rgba(108,184,255,.13);color:var(--info)}
-.badge.un{background:rgba(150,160,170,.14);color:var(--ink3)}
+.badge.un{background:rgba(150,160,170,.14);color:var(--ink2)}
 .hint{font-size:12px;color:var(--ink3);margin:2px 0 0}
-.row{display:flex;align-items:center;gap:8px}
+.row,.btns{display:flex;align-items:center;gap:8px}.btns{flex-wrap:wrap}
+:not(label,.tip)+.row:has(>button),:not(.row)>:is(input,select,textarea,p,.hint,.row)+button,#memlist{margin-top:8px}
+::placeholder{color:var(--ink3);opacity:1}
+button.quiet,button.del{background:var(--raise3);color:var(--ink2)}button.del{color:var(--crit)}
 .row input{flex:1}
 .row button{background:var(--raise3);color:var(--ink2);font-weight:550;padding:8px 11px}
 .eff{font-size:12px;color:var(--ok)}
@@ -153,7 +156,7 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{text-align:left
 .ptab .pm{color:var(--ink);font-size:13px;overflow-wrap:anywhere}
 .ptab small{display:block;color:var(--ink3);font-size:11px}
 .ptab input{padding:6px 8px;font-size:13px}.ptab .pi{margin:0;min-width:0}.ptab .pi span{display:none}
-.ptab .pa{display:flex;gap:6px}.ptab .pa button{padding:6px 10px;font-size:12.5px}.ptab .clr{background:var(--raise3);color:var(--ink2)}
+.ptab .pa{display:flex;gap:8px}.ptab .pa button{padding:6px 10px;font-size:12.5px}.ptab .clr{background:var(--raise3);color:var(--ink2)}
 .ptab .sep{grid-column:1/-1;border-top:1px solid var(--line)}
 .provrow .g{height:5px;border-radius:4px;background:var(--line);overflow:hidden}.provrow .g i{display:block;height:100%}
 .bym .bp,.bym .br{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
@@ -177,7 +180,7 @@ table{width:100%;border-collapse:collapse;font-size:12.5px}td,th{text-align:left
 .setgroup .setbody{padding:2px 16px 16px;border-top:1px solid var(--line)}
 .fill{flex:1}.mnote,.ponly{display:none}.fn{word-break:break-all}.tname{min-width:150px;display:inline-block}
 .ord{flex:1;margin:0;font-size:14.5px;font-weight:400;color:var(--ink);text-transform:none;letter-spacing:0}.row .ord input{margin-right:8px;vertical-align:middle}
-.tgchip{margin:3px 4px 3px 0;padding:4px 8px;font-size:12px}.tgrole{margin-left:2px;font-size:11px;padding:1px 6px;border-radius:3px}.tglim{margin-left:6px;font-size:10px;color:#888}
+.tgchip{margin:3px 4px 3px 0;padding:4px 8px;font-size:12px}.tgrole{margin-left:2px;font-size:11px;padding:1px 6px;border-radius:3px}.tglim{margin-left:6px;font-size:10px;color:var(--ink2)}
 .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--teal);font-weight:700;margin:4px 0 2px}
 .ptitle{font-size:21px;font-weight:700;margin:0 0 2px;letter-spacing:-.01em}
 .plede{color:var(--ink2);font-size:13.5px;margin:0 0 14px;max-width:62ch}
@@ -190,7 +193,7 @@ button.qh{display:inline-flex;align-items:center;justify-content:center;width:18
 button.qh:hover{color:var(--ink);border-color:var(--ink3);filter:none}
 button.qh[aria-expanded=true]{background:var(--teal-soft);color:var(--teal);border-color:var(--teal)}
 .hint.tip{display:none}
-.hint.tip.open{display:block;margin:6px 0 2px}
+.hint.tip.open{display:block;margin:6px 0 8px}
 /* ---- sidebar / bottom-nav shell ---- */
 .side{position:fixed;top:0;left:0;bottom:0;width:224px;background:var(--raise);border-right:1px solid var(--line);
 padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
@@ -230,7 +233,7 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
    device answers GET /api/abilities (never on an earlier version: 404) only what it always had is shown. */
 .abh{display:flex;align-items:center;gap:10px}
 .abh label{margin:0 0 0 auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:400;color:var(--ink);text-transform:none;letter-spacing:0;white-space:nowrap}
-#subpane-tools:not(.ab) .abx,#abmsg:empty,.abx:empty,.abst:empty,[data-ab-price]:empty{display:none!important}
+#subpane-tools:not(.ab) .abx,#subpane-tools .hint:empty{display:none!important}
 .abst.warn{color:#e0b870}
 .abmore{margin-top:8px}.abmore>summary{cursor:pointer;color:var(--ink2);font-size:13px;display:list-item}
 .cpic{display:block;max-width:min(100%,420px);min-height:80px;margin-top:8px;border-radius:10px}
@@ -251,11 +254,11 @@ button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 body{padding-left:92px}
 }
 /* Lane E2-PAGE1: the quiet lines around a reply (the script set each as its own inline style). */
-.cmeta{font-size:9.5px;color:var(--ink3);margin-top:4px}.cmeta.who{margin:0 0 3px;letter-spacing:.06em;text-transform:uppercase;font-weight:650}
+.cmeta{font-size:9.5px;color:var(--ink3);margin-top:4px}.cmeta.who{color:var(--ink2);margin:0 0 3px;letter-spacing:.06em;text-transform:uppercase;font-weight:650}
 .cdiv{align-self:center;font-size:10.5px;color:var(--ink3);padding:6px 0}
 .ctrace{align-self:flex-start;max-width:92%;font-size:11px;color:var(--ink3)}
 .cpre{white-space:pre-wrap;word-break:break-word;background:var(--raise2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;margin:5px 0;font-size:10.5px}
-.cbtn{background:var(--raise3);color:var(--ink2);font-weight:550;font-size:11px;padding:4px 10px;margin:0 6px 6px 0}
+.cbtn{background:var(--raise3);color:var(--ink2);font-weight:550;font-size:11px;padding:4px 10px;margin:0 8px 8px 0}
 @media(max-width:860px){
 body{padding:16px 12px calc(84px + env(safe-area-inset-bottom))}
 .side{top:auto;right:0;bottom:0;left:0;width:auto;height:auto;border-right:0;border-top:1px solid var(--line);
@@ -284,7 +287,7 @@ input[type=checkbox],input[type=radio]{width:20px;height:20px;flex:none}
 label.pr{min-height:44px}
 label:not(.pr):has(>input[type=checkbox]){min-height:44px;padding:11px 0;margin-top:0;box-sizing:border-box}
 label:has(>input[type=checkbox])>input{vertical-align:middle}
-.abh label{min-width:44px}
+.abh label{min-width:44px}.abmore{margin-top:0}.abmore>summary{padding:12px 0;min-height:0}
 a.act{display:inline-flex;align-items:center;justify-content:center;padding:0 8px}
 button.qh{width:22px;height:22px;min-height:0;min-width:0;font-size:12px;position:relative}
 button.qh::after{content:"";position:absolute;inset:-12px}
@@ -303,7 +306,7 @@ button.qh::after{content:"";position:absolute;inset:-12px}
 .stk tr{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .stk td{border:0;padding:0;max-width:100%}
 .stk td:first-child{flex:1 1 100%;color:var(--ink)}.stk.kv td:first-child{flex:1 1 40%}
-.stk td.end{margin-left:auto}
+.stk td.end{margin:8px 0 0 auto}
 .jobt tr:first-child{display:none}.jobt td:first-child{flex:1 1 60%;font-weight:600}
 .jobt td:nth-child(5),.jobt tr::after{order:1}.jobt tr::after{content:"";flex:1 1 100%}
 .jobt td:nth-child(n+2):nth-child(-n+4){order:2}

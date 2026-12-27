@@ -79,12 +79,12 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 </div>
 <p class=hint id=memvmsg></p>
 <div id=memlist></div>
-<div class=row style="margin-top:6px;align-items:center">
+<div class=row style="margin-top:8px">
 <button id=memprev type=button>&lsaquo; Prev</button>
 <span class=hint id=mempage></span>
 <button id=memnext type=button>Next &rsaquo;</button>
 </div>
-<div class=row style="margin-top:6px">
+<div class=row>
 <button id=memdedupe type=button>Deduplicate</button>
 <button id=memflushnp type=button>Delete Temporary</button>
 <button id=memflushall type=button style="color:#f0687a">Delete All</button>
@@ -175,7 +175,7 @@ R"=====(<div class=sec>
 </div>
 </div>
 <canvas id=usageChart width=880 height=260 style="width:100%;height:auto;margin-top:10px"></canvas>
-<div id=usageLegend class=row style="flex-wrap:wrap;gap:6px;margin-top:6px"></div>
+<div id=usageLegend class=row style="flex-wrap:wrap;margin-top:8px"></div>
 <p class=hint id=usageChartMsg></p>
 </div>
 

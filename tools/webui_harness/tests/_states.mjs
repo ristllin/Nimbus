@@ -180,9 +180,14 @@ export const STATES = {
     '/api/orch': orch({ ...own, providers: provs({ cumulo: keyed('cumulo'), mistral: keyed('mistral') }), orchHost: 'cumulo', hasTg: true }) } },
 };
 
-// Route a state onto a page (before it opens).
+// A device with these keys and no other, the first one answering, in what GET /api/abilities says as `abilities`.
+export const withKeys = (abilities, names, over = {}) => ({ abilities, api: { ...RICH, '/api/connectors': CONN(names[0], Object.fromEntries(names.map((n) => [n, true]))),
+  '/api/models': CATALOG, '/api/usage/models': PRICES, '/api/state': state(), '/api/orch': orch({ providers: provs(Object.fromEntries(names.map((n) => [n, keyed(n)]))),
+    orchHost: names[0], provPrio: names.join(','), subPrio: names.join(','), sttProv: names[0], ttsProv: names[0], hasTav: false, tavVerify: -1, jobs: own.jobs, ...over }) } });
+
+// Route a state (its name, or one of withKeys) onto a page, before it opens.
 export async function useState(page, name) {
-  const st = STATES[name];
+  const st = STATES[name] || name;
   if (st.hosted) await page.addInitScript(() => { window.NIMBUS_HOSTED = true; });
   await page.addInitScript(() => {
     window.__drawn = [];   // text drawn on a canvas, with the size it is drawn at
@@ -193,7 +198,7 @@ export async function useState(page, name) {
     };
   });
   await page.route('**/api/**', async (r) => {
-    const path = new URL(r.request().url()).pathname, body = path === '/api/abilities' ? ABILITIES[name] : st.api[path];
+    const path = new URL(r.request().url()).pathname, body = path === '/api/abilities' ? ABILITIES[st.abilities || name] : st.api[path];
     if (r.request().method() !== 'GET' || body === undefined) return r.fallback();
     return r.fulfill({ json: body });
   });

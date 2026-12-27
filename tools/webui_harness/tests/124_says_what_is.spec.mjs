@@ -4,7 +4,7 @@
 // at every page start (item 109).
 import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
-import { STATES, useState, show } from './_states.mjs';
+import { STATES, VIEWS, useState, show } from './_states.mjs';
 
 test.afterEach(async ({ page }) => { await page.unrouteAll({ behavior: 'ignoreErrors' }); });
 const start = async (page, state = 'own') => { await useState(page, state); await seedToken(page); await openApp(page); };
@@ -78,7 +78,10 @@ test('the hint under the Telegram chats shows when there is one, and goes', asyn
   await expect(page.locator('#tgOwnerNote')).toBeHidden();
 });
 
-test('the chat history is read when Chat opens, once, and never on Home', async ({ page }) => {
+// The board, 27 Dec 2026: lowest free internal memory 10,084 B with two reads of the history, 12,120 B with one and
+// 16,188 B with none, so it is read for the screen that shows it and for nothing else.
+test('the chat history is read once each time Chat is opened, and by no other screen', async ({ page }) => {
+  test.setTimeout(90_000);
   const seen = { reads: 0, now: 0, most: 0 };
   await start(page);
   await page.route('**/api/mem/episodic?*', async (r) => {
@@ -86,16 +89,29 @@ test('the chat history is read when Chat opens, once, and never on Home', async 
     await new Promise((ok) => setTimeout(ok, 700));
     seen.now--; await r.fallback();
   });
+  const reads = async (step, n) => { await page.waitForTimeout(1500); expect(seen.reads, 'reads after: ' + step).toBe(n); };
   await page.reload();
   await expect(page.locator('#pane-dash')).toBeVisible();
-  await page.waitForTimeout(4000);
-  expect(seen.reads, 'reads on Home').toBe(0);
+  await page.waitForTimeout(3000);
+  await reads('the page loads on Home', 0);
+  for (const [view] of VIEWS) if (view !== 'chat' && (await show(page, view))) await reads(view, 0);
+  await page.keyboard.press('Escape');               // the search is the last of them
   await show(page, 'chat');
   await expect(page.locator('#chatLog')).toContainText('It rains until four.');
-  await page.waitForTimeout(1500);
-  expect(seen.reads, 'reads for opening Chat').toBe(1);
+  await expect(page.locator('#chatLog')).toContainText('Results arrived from a session');
+  await reads('Chat opened', 1);
+  await show(page, 'home');
+  await reads('Chat left', 1);
+  await show(page, 'chat');
+  await reads('Chat opened again', 2);
+  await page.reload();
+  await expect(page.locator('#pane-dash')).toBeVisible();
+  await reads('a reload while Chat was open lands on Home', 2);
+  await show(page, 'chat');
+  await expect(page.locator('#chatLog')).toContainText('It rains until four.');
+  await reads('Chat opened after the reload', 3);
   await page.evaluate(() => { loadChatHistory(); loadChatHistory(); loadChatHistory(); });   // three wishes at once
-  await page.waitForTimeout(2500);
-  expect(seen.reads, 'the first, and one more for the rest').toBe(3);
+  await page.waitForTimeout(1500);
+  await reads('three wishes: the first, and one more for the rest', 5);
   expect(seen.most).toBe(1);
 });

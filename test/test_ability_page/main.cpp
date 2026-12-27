@@ -79,6 +79,26 @@ AbilityView anthropicOnly() {
   v.chatProv = "anthropic";
   return told(v);
 }
+// One own Mistral key: it searches and does voice, and makes no picture.
+AbilityView mistralOnly() {
+  AbilityView v = with({Who::Mistral});
+  v.voiceInProv = v.voiceOutProv = "mistral";
+  v.chatProv = v.memoryProv = "mistral";
+  return told(v);
+}
+// Cumulo's key and an own OpenAI key, with OpenAI chosen for search and pictures: the choice stands, not the default.
+AbilityView chosen() {
+  AbilityView v = cumulo(true);
+  v.keyed |= whoBit(Who::OpenAI);
+  v.open = v.keyed;
+  v.setting = withBy(withBy(v.setting, Ability::Search, Who::OpenAI), Ability::ImageMake, Who::OpenAI);
+  return told(v);
+}
+AbilityView picturesOff() {
+  AbilityView v = told(cumulo(true));
+  v.setting = withOn(v.setting, Ability::ImageMake, false);
+  return v;
+}
 AbilityView hostedNoVoice(AbilityView v) {
   v.voiceOutOn = false;   // the shipped default of a Virtual Nimbus
   return v;
@@ -89,7 +109,8 @@ std::string states() {
   const State all[] = {
       {"nokey", with({}), false},           {"cumulo", told(cumulo(true)), false}, {"included", told(cumulo(false)), false},
       {"own", own(), false},                {"paused", parked(), false},           {"off", switchedOff(), false},
-      {"anthropic", anthropicOnly(), false}, {"new", cumulo(true), false},         {"hosted", told(cumulo(true)), true},
+      {"anthropic", anthropicOnly(), false}, {"new", cumulo(true), false},         {"mistral", mistralOnly(), false},
+      {"chosen", chosen(), false},          {"pictures_off", picturesOff(), false}, {"hosted", told(cumulo(true)), true},
       {"hosted_new", hostedNoVoice(cumulo(true)), true}, {"hosted_nokey", hostedNoVoice(with({})), true},
   };
   std::string out = "{\n";

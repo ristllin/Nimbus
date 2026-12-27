@@ -120,13 +120,13 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <label>Theme <button class=qh type=button aria-expanded=false aria-label="About themes">?</button></label>
 <p class="hint tip">Each theme is a family of colors. A session's status picks its color role and motion, the ring's status language. The legend below shows the mapping.</p>
 <div id=themeChips></div>
-<button id=prevBtn type=button style="margin-top:6px">Demo on Device</button>
+<button id=prevBtn type=button style="margin-top:8px">Demo on Device</button>
 <label>Preview <button class=qh type=button aria-expanded=false aria-label="About the preview">?</button></label>
 <p class="hint tip">Pick a status and mode to see the pattern in the selected theme. <b>Demo on Device</b> (above) plays it on the physical ring for a few seconds; nothing is saved.</p>
 <div id=ringsimwrap style="display:flex;flex-direction:column;align-items:center;gap:10px;margin:6px 0 2px">
 <canvas id=ringsim width=440 height=440 style="width:220px;height:220px"></canvas>
-<div id=ringsimStatus style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center"></div>
-<div id=ringsimPosture style="display:flex;gap:4px;justify-content:center"></div>
+<div id=ringsimStatus style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"></div>
+<div id=ringsimPosture style="display:flex;gap:8px;justify-content:center"></div>
 </div>
 <div id=statusLegend></div>
 <p class=hint>Ring brightness and effects are part of each battery mode, set under Battery.</p>
@@ -266,7 +266,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <tr><td>Setup Wi-Fi password</td><td id=cxApPass>-</td></tr>
 </tbody></table>
 </div>
-<div class=row style="margin-top:6px"><button id=regenTok type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Generate New Code</button></div>
+<div class=row><button id=regenTok type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Generate New Code</button></div>
 
 <div id=wifiGroup>
 <b style="display:block;margin-top:14px">Wi-Fi <button class=qh type=button aria-expanded=false aria-label="About Wi-Fi">?</button></b>
@@ -275,7 +275,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <label>Saved Wi-Fi networks <span id=wifiCount class=hint style="font-weight:normal"></span></label>
 <p class=hint>The device remembers several networks and joins whichever one it can see, so carrying it between places keeps it online.</p>
 <div id=wifiKnown></div>
-<div class=row style="margin-top:6px"><button id=scan type=button>Scan Networks</button></div>
+<div class=row><button id=scan type=button>Scan Networks</button></div>
 <div id=nets></div>
 <p id=msg></p>
 <details class=setgroup><summary>Add a hidden network<span class=chev>&rsaquo;</span></summary>
@@ -304,7 +304,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <tr><td>Status</td><td id=btState>-</td></tr>
 <tr><td>Paired devices</td><td id=btBonds>-</td></tr>
 </tbody></table>
-<div class=row style="margin-top:6px"><button id=btForget type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Forget Paired Devices</button></div>
+<div class=row><button id=btForget type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Forget Paired Devices</button></div>
 <details class=setgroup><summary>Advanced<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <table><tbody>
@@ -336,7 +336,7 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 </div>
 </div>
 </div>
-<div class=row style="margin-top:6px">
+<div class=row>
 <button id=cloudPair type=button>Pair with the cloud</button>
 <button id=cloudUnpair type=button style="display:none">Unpair</button>
 <button id=cloudOff type=button style="display:none">Turn off</button>
@@ -354,9 +354,9 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <details class=setgroup><summary>Power<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <p class=hint>Restart the device, or turn it off to save power. Either way it keeps its settings.</p>
-<div class=row style="margin-top:6px"><button id=deviceRestart type=button>Restart&hellip;</button><button class=qh type=button aria-expanded=false aria-label="About restart">?</button></div>
+<div class=row><button id=deviceRestart type=button>Restart&hellip;</button><button class=qh type=button aria-expanded=false aria-label="About restart">?</button></div>
 <p class="hint tip">Restarts the device and brings it back on its own in about a minute. Use it to apply a setting that says it takes effect after a restart. Nothing is erased.</p>
-<div class=row style="margin-top:6px"><button id=powerOff type=button>Power Off&hellip;</button><button class=qh type=button aria-expanded=false aria-label="About power off">?</button></div>
+<div class=row><button id=powerOff type=button>Power Off&hellip;</button><button class=qh type=button aria-expanded=false aria-label="About power off">?</button></div>
 <p class="hint tip">Saves everything, turns the screen off, and puts the device into deep sleep. How it comes back on depends on the model: touch models wake when you tap the screen; others wake when you reconnect power.</p>
 </div>
 </details>
@@ -364,13 +364,13 @@ static const char UI_DEVICE[] PROGMEM = R"=====(<div class=pane id=pane-dash>
 <details class=setgroup><summary style="color:var(--crit)">Danger zone<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <b style="display:block;margin-top:6px;color:var(--crit)">Erase storage</b>
-<div class=row style="margin-top:6px"><button id=sdReset type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Erase Storage&hellip;</button></div>
+<div class=row><button id=sdReset type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Erase Storage&hellip;</button></div>
 <p class=hint style="color:var(--crit)">Deletes everything on the SD card (all memories, conversation history, saved files, and media), then restarts. Wi-Fi, keys, and settings are kept. This can take up to a minute.</p>
-<div id=sdFormatRow style="display:none"><div class=row style="margin-top:6px"><button id=sdFormat type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Format Card&hellip;</button></div>
+<div id=sdFormatRow style="display:none;margin-top:8px"><div class=row><button id=sdFormat type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Format Card&hellip;</button></div>
 <p class=hint style="color:var(--crit)">Reformats the whole card, not only the assistant's data. Use this only if the card looks corrupted. It asks for its own typed confirmation.</p></div>
 <p id=sdFormatNote class=hint style="display:none"></p>
 <b style="display:block;margin-top:14px;color:var(--crit)">Factory reset</b>
-<div class=row style="margin-top:6px"><button id=factoryReset type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Factory Reset&hellip;</button></div>
+<div class=row><button id=factoryReset type=button style="background:rgba(240,104,122,.12);color:var(--crit)">Factory Reset&hellip;</button></div>
 <div class=row style="margin-top:6px"><label><input type=checkbox id=factoryEraseSd> Also erase storage (memories, routines, logs, and the SD card)</label></div>
 <p class=hint style="color:var(--crit)">Erases <b>everything</b> (Wi-Fi, API keys, the Telegram list, Bluetooth pairings, themes, sound settings, the device name, and the device sign-in code), then restarts into first-time setup as a fresh device. With the box checked it also erases every memory, routine, and log, including the SD card. This takes a few seconds, or up to a minute when erasing storage.</p>
 </div>
