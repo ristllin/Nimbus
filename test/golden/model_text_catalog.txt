@@ -4,7 +4,7 @@
 # class core bytes=3280 ceiling=3280 entries=68 sha8=0b4b075d
 # class device_notes bytes=2819 ceiling=2819 entries=101 sha8=6a046da7
 # class stubs bytes=958 ceiling=958 entries=42 sha8=120cf2c4
-# class tool_results bytes=14950 ceiling=14950 entries=870 sha8=c7f111bc
+# class tool_results bytes=15304 ceiling=15304 entries=888 sha8=8b5cdba4
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12877 ceiling=13312 entries=144 sha8=7114807e
@@ -975,6 +975,24 @@ tool_results	nimbusd/src/hosted_e2_device.h	a7e557a3	11	"docs.search"
 tool_results	nimbusd/src/hosted_e2_device.h	c0211539	9	"docs.read"
 tool_results	nimbusd/src/hosted_e2_device.h	bbb1c2a2	9	"docs.list"
 tool_results	nimbusd/src/hosted_e2_device.h	e96848ef	13	"device.status"
+tool_results	nimbusd/src/hosted_speech.h	7543b37f	64	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+tool_results	nimbusd/src/hosted_speech.h	7e599b76	21	"paid calls are paused"
+tool_results	nimbusd/src/hosted_speech.h	7d4a42dd	26	"Telegram did not accept it"
+tool_results	nimbusd/src/hosted_speech.h	9372c470	5	"model"
+tool_results	nimbusd/src/hosted_speech.h	c96c6d5b	5	"input"
+tool_results	nimbusd/src/hosted_speech.h	c57d7e92	5	"voice"
+tool_results	nimbusd/src/hosted_speech.h	7a619bb2	15	"response_format"
+tool_results	nimbusd/src/hosted_speech.h	27656ffd	3	"mp3"
+tool_results	nimbusd/src/hosted_speech.h	bacb769b	16	"application/json"
+tool_results	nimbusd/src/hosted_speech.h	f6e7df34	28	"no voice provider key is set"
+tool_results	nimbusd/src/hosted_speech.h	e3b0c442	0	""
+tool_results	nimbusd/src/hosted_speech.h	c03b4307	60	"[nimbusd] spoken reply: %s %s, %zu characters: %zu bytes %s\n"
+tool_results	nimbusd/src/hosted_speech.h	aff61609	34	"could not reach the voice provider"
+tool_results	nimbusd/src/hosted_speech.h	49de36f8	41	"the voice provider did not answer in time"
+tool_results	nimbusd/src/hosted_speech.h	c6b033c4	10	"audio_data"
+tool_results	nimbusd/src/hosted_speech.h	e3b0c442	0	""
+tool_results	nimbusd/src/hosted_speech.h	04114918	3	"ID3"
+tool_results	nimbusd/src/hosted_speech.h	78320945	18	"no audio came back"
 tool_results	nimbusd/src/hosted_web_search.h	2a719626	10	"web_search"
 tool_results	nimbusd/src/hosted_web_search.h	2a719626	10	"web_search"
 tool_results	nimbusd/src/hosted_web_search.h	a8b77192	5	"query"

@@ -3203,3 +3203,23 @@ PC-0175, PC-0176: not used.
 - lane: E2-ABL1 (27 Dec 2026, the review of design v6.5.0's lanes, step 4, and ruling 683, ordered by the coordinator)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: four lines, each shown only in its case. A person whose only key is Cumulo's read "no search key" while that key was saved: a call by name now says that Cumulo doesn't offer web search, or pictures, for this key yet (plain/ability_gate.h). A search answer that ended at its output limit was handed on as a whole one: it carries "(cut short)". A voice note that no provider has a voice for failed with "no voice provider key is set" and the words were lost: they go out as text at once, and the result says "Nothing can speak right now. Replies come as text." The class's ceiling moves by exactly this. Not text, but what fills it: OpenAI's words before its last search no longer count as the answer, and of a refused key (401, 403) the status alone is told. Tests: test_ability_tools, test_ability_wire, test_plain_send, test_ability_speech.
+
+### PC-0781: a voice note that could not be heard is not called a kind nobody reads (hosted; a line the catalog does not scan)
+- catalog: e2
+- class: stubs
+- kind: build
+- bytes: 958 -> 958
+- sha8: 120cf2c4 -> 120cf2c4
+- lane: E2-HST1 (27 Dec 2026, the audit of what comes in, points 1 and 12, ordered by the coordinator)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md rule 9 (facts, no orders)
+- why: a Virtual Nimbus hears voice notes since v6.5.0. When one that came with words could not be written down, the words ran as a turn with "It did not reach you: this assistant reads only text and photos here.", which is no longer true for a voice note. It reads "It did not reach you: it could not be written down." there. A file, a video and every other kind keep their line, and so does the earlier engine. The line stands in nimbusd/src/tg_inbound.h (tgCaptionTurn). Test: nimbusd/tests/test_hosted_voice.cpp caseWrong.
+
+### PC-0782: why a hosted reply could not be spoken
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 14950 -> 15304
+- sha8: c7f111bc -> 8b5cdba4
+- lane: E2-HST1 (27 Dec 2026, design v6.5.0 B4, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a Virtual Nimbus can send a reply as a voice note. When one is not delivered, the reason stands behind "voice note not delivered: ", as on the device: paid calls are paused, Telegram did not accept it, no key, not reached, no answer in time, no sound came back. They are the device's words (src/agent/adapters/audio_tts.cpp, voice_reply.cpp), in nimbusd/src/hosted_speech.h, which the catalog now lists. Each is shown only in its case; 168 B are these reasons, the rest are the file's other literals (field names of the request, the base64 signs, a log line), which the class counts too. The class's ceiling moves by exactly this. Test: nimbusd/tests/test_hosted_speech.cpp.

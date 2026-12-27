@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,12 @@
 // from another bot is reset to 0 instead of silently skipping the new bot's
 // messages forever.
 namespace nimbusd {
+
+// Telegram's id of the last file this process sent (sendMedia), for the one result that names it: a voice note's.
+inline std::atomic<int64_t>& lastMediaId() {
+  static std::atomic<int64_t> id{0};
+  return id;
+}
 
 class TelegramChannel {
  public:
@@ -161,25 +168,29 @@ class TelegramChannel {
     return true;
   }
 
-  // One file upload (lane E2-REP3, engine 2's send): `kind` "photo" (sendPhoto) or "document"
-  // (sendDocument), a multipart body with the chat, the caption when there is one, and the bytes.
+  // One file upload (lane E2-REP3, engine 2's send): `kind` "photo" (sendPhoto), "document" (sendDocument) or
+  // "voice" (sendVoice, an MP3), a multipart body with the chat, the caption when there is one, and the bytes.
   bool sendMedia(const std::string& chatId, const std::string& kind, const std::string& name,
                  const std::string& bytes, const std::string& caption, std::string& err) {
     if (!http_) { err = "no transport"; return false; }
-    if (kind != "photo" && kind != "document") { err = "unknown kind"; return false; }
+    const char* method = kind == "photo" ? "/sendPhoto" : kind == "document" ? "/sendDocument" : kind == "voice" ? "/sendVoice" : "";
+    if (!*method) { err = "unknown kind"; return false; }
     std::string boundary = "nimbusd-media-0";
     while (bytes.find(boundary) != std::string::npos || caption.find(boundary) != std::string::npos)
       boundary += "x";
     agent::HttpRequest req;
     req.method = "POST";
     req.host = "api.telegram.org";
-    req.path = "/bot" + token_ + (kind == "photo" ? "/sendPhoto" : "/sendDocument");
+    req.path = "/bot" + token_ + method;
     req.timeoutMs = 60000;
     req.headers.push_back({"Content-Type", "multipart/form-data; boundary=" + boundary});
     req.body = mediaBody(boundary, chatId, kind, name, caption) + bytes + "\r\n--" + boundary + "--\r\n";
     agent::HttpResponse resp;
     if (!http_->exec(req, resp, err)) return false;
     if (resp.status != 200) { err = kind + " upload HTTP " + std::to_string(resp.status); return false; }
+    JsonDocument d;
+    (void)deserializeJson(d, resp.body);
+    lastMediaId() = d["result"]["message_id"] | (int64_t)0;
     return true;
   }
 
@@ -197,7 +208,8 @@ class TelegramChannel {
     std::string out = field("chat_id", chatId);
     if (!caption.empty()) out += field("caption", caption);
     return out + "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + kind + "\"; filename=\"" +
-           (safeName.empty() ? std::string("file") : safeName) + "\"\r\nContent-Type: application/octet-stream\r\n\r\n";
+           (safeName.empty() ? std::string("file") : safeName) + "\"\r\nContent-Type: " +
+           (kind == "voice" ? "audio/mpeg" : "application/octet-stream") + "\r\n\r\n";
   }
   // One part: as HTML, and when Telegram refuses that, the same part plain.
   bool sendPart(const std::string& chatId, const nimbus::orch::TelegramPart& p, std::string& err) {

@@ -20,7 +20,7 @@ namespace nimbusd {
 // notice, no price told, and its settings are refused.
 inline constexpr uint8_t kHostedAbilities =
     nimbus::orch::abilityBit(nimbus::orch::Ability::Search) | nimbus::orch::abilityBit(nimbus::orch::Ability::ImageMake) |
-    nimbus::orch::abilityBit(nimbus::orch::Ability::VoiceIn);
+    nimbus::orch::abilityBit(nimbus::orch::Ability::VoiceIn) | nimbus::orch::abilityBit(nimbus::orch::Ability::VoiceOut);
 inline constexpr bool hostedCan(nimbus::orch::Ability a) { return (kHostedAbilities & nimbus::orch::abilityBit(a)) != 0; }
 
 // Cumulo's answer to GET /router/abilities, kept on the volume, so a restart knows what is open and at what price before

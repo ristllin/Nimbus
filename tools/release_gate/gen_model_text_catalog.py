@@ -380,7 +380,9 @@ E2_CEILINGS = {
     # Lane E2-ABL1 (27 Dec 2026, design v6.5.0 step 0b, ordered by the coordinator): by exactly PC-0776, the results and
     # refusals of a search and a picture over the ability table and of a hosted voice note (each shown only in its case),
     # and PC-0780, the four lines the order of the review names (147 B; each shown only in its case).
-    "tool_results": 14950,
+    # Lane E2-HST1 (27 Dec 2026, ordered by the coordinator): by exactly PC-0782, nimbusd/src/hosted_speech.h, why a hosted
+    # reply could not be spoken (each reason shown only in its case; the request's field names count too).
+    "tool_results": 15304,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,
@@ -421,6 +423,9 @@ E2_EXTRA_SOURCES: tuple = (
     ("nimbusd/src/hosted_e2_device.h", "tool_results"),
     # E2-P-OUT1: send and speak (their argument and kind words; the result lines are texts.h).
     ("src/agent/tools_plain_send.h", "tool_results"),
+    # E2-HST1: why a reply could not be spoken, read behind "voice note not delivered: " (the device's twin is
+    # src/agent/adapters/audio_tts.cpp), and the request's field names.
+    ("nimbusd/src/hosted_speech.h", "tool_results"),
     # E2-ABL1: image_generate's description, schema, results and refusals, one copy for the device and a hosted Nimbus.
     ("lib/harness/include/nimbus/harness/plain/image_tool.h", "tool_results"),
     # E2-P-OUT2: the files_admin and media tools over engine 1's handlers: their descriptions (namespace

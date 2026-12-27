@@ -236,7 +236,7 @@ applies. Only `/api/files/upload` takes a file part; anywhere else one is refuse
 | `orchHost`, `provPrio`, `subPrio` | primary provider and the fallback orders (unknown names are dropped; an empty order is refused) |
 | `sysPrompt` | the directive (up to 1500 characters; blank = the shipped default) |
 | `orchLoop` | the head tool loop |
-| `searchOn`, `searchBy`, `imageOn`, `imageBy`, `voiceInOn`, `sttProv` | what the assistant may do for money (web search, pictures, listening to voice notes) and whose key pays; `GET /api/abilities` lists each with its price. The new engine only |
+| `searchOn`, `searchBy`, `imageOn`, `imageBy`, `voiceInOn`, `sttProv`, `ttsOn`, `ttsProv`, `ttsVoice` | what the assistant may do for money (web search, pictures, listening to voice notes, spoken replies) and whose key pays; `GET /api/abilities` lists each with its price. The new engine only |
 | `orchTrace` | activity recording, on by default: off stops new tool and turn rows (the chat's tool disclosure) |
 | `devName`, `devTz` (`/api/config`) | the name and the time zone (a POSIX string with zone names of 3 to 16 characters, or a zone name such as `Europe/London`; `/api/state` clock and the prompt's clock follow it at once) |
 | `day_starts` (`/api/config`) | the day start, `HH:MM` (blank = `04:00`), as on the device: from midnight until then the prompt's clock line names the day still running; anything else is a 400 with the device's sentence; `GET /api/config` and `/api/state` `clock.day_starts` show it; stored in the instance's `mem/settings.json` (an invalid stored value reads as `04:00`) |
@@ -249,7 +249,7 @@ applies. Only `/api/files/upload` takes a file part; anywhere else one is refuse
 The device knobs a hosted instance does not offer (tool-loop limits, TLS slots,
 mid-turn failover, the custom endpoint) are hidden on its page and reported by
 `GET /api/orch` at their hosted values, so the page's whole-form **Save Changes**
-round-trips them as a no-op (a blank number field is "unchanged"); posting any other value, or any field not listed above (sound, spoken replies, ring,
+round-trips them as a no-op (a blank number field is "unchanged"); posting any other value, or any field not listed above (sound, ring,
 display, battery, mode, budgets, a typed bot key), answers
 `400 {"ok":false,"error":"Not available on a hosted Nimbus: <field>"}` and nothing
 in that post applies, and a value the instance volume cannot store changes nothing
@@ -315,6 +315,8 @@ gets one plain answer saying what the bot reads. When it came with words, those 
 run as a turn, and the head is told what did not reach it. A voice note of up to 4 MB is
 written down inside its turn (`src/hosted_voice.h`): the chat reads back what was heard,
 which is then the turn's words. On the earlier engine it gets the same answer as a video.
+Off unless the owner switches it on, a reply the assistant sends with kind `voice` goes out
+as one to four MP3 voice notes (`src/hosted_speech.h`); where nobody can speak it goes as text.
 
 **What the page leaves out.** The device's sound and microphone settings, a custom endpoint, the Safety sub-page (no scanner,
 downloads or guest moderation), standing rules, the fixed tool settings and skill

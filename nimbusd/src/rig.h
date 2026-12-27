@@ -33,6 +33,7 @@
 #include "hosted_photos.h"
 #include "hosted_settings.h"
 #include "hosted_skills.h"
+#include "hosted_speech.h"       // E2-HST1: a reply spoken
 #include "hosted_voice.h"        // E2-HST1: a voice note written down
 #include "move_in.h"   // rows of an earlier daemon (design v6.5.0 B11)
 #include "nimbus/cloud/relay_slot.h"   // kBusyBody
@@ -885,6 +886,17 @@ class NimbusdRig {
   // What a voice note is answered with before it is downloaded: "" while this instance listens, or while only a pause
   // stands in the way (its turn says that one in its own words). Any thread: the poll thread asks for each note.
   std::string voiceLine() const { return voiceOpen_.load() ? std::string() : std::string(kVoiceNobody); }
+  // Who speaks a reply, and in which voice; the chat's side (upload, receipt, paused) is the engine's.
+  HostedMouth mouth(const std::string& signTo) {
+    const HostedSettings st = settings_.get();
+    HostedMouth m;
+    m.door = paidDoor(signTo);
+    m.view = [this] { return abilityView(); };
+    m.gone = [this] { noteAbilityGone(nimbus::orch::Ability::VoiceOut); };
+    m.voice = st.ttsVoice;
+    m.voiceFor = st.ttsProv;
+    return m;
+  }
   using AbilityWrites = std::vector<std::pair<const hosted::AbilityField*, std::string>>;
   // The page's ability choices (validated, hosted::applyAbilityField) as one change of the settings. Engine thread.
   // The page names the price beside the choice, so an ability changed there counts as told, for the one who pays now and

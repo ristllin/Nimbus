@@ -1212,6 +1212,9 @@ class WebApi {
     const HostedSettings st = rig_->settings();
     const char* shipped = nimbus::orch::whoSlug(nimbus::orch::Who::Mistral);
     d["sttProv"] = st.sttProv.empty() ? std::string(shipped) : st.sttProv;
+    d["ttsProv"] = st.ttsProv.empty() ? std::string(shipped) : st.ttsProv;
+    d["ttsVoice"] = st.ttsVoice;
+    d["ttsOn"] = st.ttsOn;
   }
 
   // The device knobs a hosted instance does not offer, reported at their hosted

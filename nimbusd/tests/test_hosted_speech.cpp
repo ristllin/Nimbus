@@ -1,0 +1,362 @@
+// test_hosted_speech - lane E2-HST1 part 5 (design v6.5.0 B4, B8): a reply of a Virtual Nimbus sent as a voice note in
+// Telegram, over the daemon's own parts and offline (a scripted head, an injected transport; no key is real, nothing is
+// paid, nobody's voice is asked for):
+//   (a) as shipped it is off: nothing is asked, the words come as text, and no request of the assistant changes;
+//   (b) switched on: the request, the note in Telegram, its id in the result, the words in the history, the limits;
+//   (c) where it cannot be spoken (the web page, no key, a pause, the limit) the words come as text;
+//   (d) long words are several notes; one that fails says how many arrived;
+//   (e) only a whole MP3 is sent; a refusal by its code; Mistral's answer and voices, by a scripted server alone;
+//   (f) Telegram's own request: sendVoice with an MP3;
+//   (g) over Cumulo, when OpenAI's voices end (6 January 2027): Mistral's voice as the list's only one, by a scripted
+//       server, and a list that changes under a running instance.
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "ability_instance.h"
+#include "telegram.h"
+
+namespace sp = harness_test::scripted;
+namespace o = nimbus::orch;
+namespace tr = agent::plain::texts::tool_results;
+using harness_test::Exchange;
+using ndtest::answer;
+using ndtest::count;
+using ndtest::has;
+using o::Ability;
+using o::AbilityState;
+
+namespace {
+
+const char kSay[] = "/v1/audio/speech";
+const char kOn[] = "Voice replies are on";
+const std::string kWords = "The figs want water today, about two liters each, and the lemon can wait until Sunday.";
+
+// `frames` whole MP3 frames (MPEG 1 layer III, 128 kbit/s, 44.1 kHz: 417 bytes, 26 ms each).
+std::string mp3(int frames) {
+  std::string out;
+  for (int i = 0; i < frames; ++i) out += std::string("\xFF\xFB\x90\x00", 4) + std::string(413, '\x11');
+  return out;
+}
+std::string base64(const std::string& raw) {
+  std::string out;
+  for (size_t i = 0; i < agent::base64Len(raw.size()); ++i)
+    out += agent::detail::b64At(reinterpret_cast<const uint8_t*>(raw.data()), raw.size(), i);
+  return out;
+}
+Exchange sound(const std::string& bytes, const char* host = "api.openai.com") { return answer(host, kSay, 200, bytes); }
+
+struct Inst : ndtest::AbilityInst {
+  explicit Inst(const std::string& tag, const char* env = "OPENAI_API_KEY") : AbilityInst(tag, env) {
+    std::string err;
+    (void)rig->telegramAccess().approve("555", "Ann", err);
+    (void)rig->telegramAccess().setRole("555", o::Role::Admin, err);
+    nimbusd::lastMediaId() = 812;
+  }
+  // What the page saves is applied by the engine thread.
+  nimbusd::ApiResp post(const std::string& form) {
+    eng->start();
+    const nimbusd::ApiResp r = call("POST", "/api/orch", form);
+    eng->stop();
+    return r;
+  }
+  nimbusd::ApiResp on(const std::string& more = "") { return post("ttsOn=1" + more); }
+  // One turn in which the head sends `words` as a voice note and then says "Done.". The tool's result, as the head read it.
+  // `to`: another chat it is sent to ("" = the one that asked).
+  std::string turn(const std::string& words = kWords, const std::string& chat = "555", const std::string& to = "") {
+    JsonDocument a;
+    a["kind"] = "voice";
+    a["text"] = words;
+    if (!to.empty()) a["chat"] = to;
+    std::string args;
+    serializeJson(a, args);
+    model.push(sp::call("send", args));
+    model.push(sp::say("Done."));
+    (void)host->say(chat, "Tell me.", chat == "owner" ? "web" : "tg");
+    const std::string body = model.last().body;
+    return body.substr(body.rfind("tool_result"));
+  }
+  size_t paid() const { return sentTo(kSay); }
+};
+
+void caseOff(ndtest::Ctx& c) {
+  std::printf("  (a) as shipped it is off\n");
+  Inst i("hsp-a");
+  i.told();
+  c.ok(i.rig->abilityState(Ability::VoiceOut) == AbilityState::Off, "spoken replies are off");
+  c.ok(!has(i.ring(), "answer with voice notes"), "so no message names their price");
+  const std::string r = i.turn();
+  c.ok(has(r, tr::kSendVoiceOffHosted) && !has(r, "device_control"), "the assistant reads why it went as text: " + r);
+  c.ok(i.paid() == 0 && i.uploads.empty() && i.counted() == 0 && has(i.ring(), "The figs want water today"), "the words arrive, nothing is asked");
+  c.ok(!has(i.model.last().body, "Voice replies"), "no request of the assistant says a word about it");
+}
+
+void caseOn(ndtest::Ctx& c) {
+  std::printf("  (b) switched on\n");
+  Inst i("hsp-b");
+  i.told();
+  c.eqi(i.on("&ttsVoice=nova&ttsProv=openai").status, 200, "the owner switches it on, with a voice");
+  c.ok(i.rig->abilityState(Ability::VoiceOut) == AbilityState::Ok, "chosen on the page, beside its price: it counts as told");
+  const std::string clip = mp3(60);
+  i.http.script.push_back(sound(clip));
+  const std::string r = i.turn();
+  const agent::HttpRequest& q = i.lastTo(kSay);
+  c.ok(i.paid() == 1 && q.host == "api.openai.com" && q.path == kSay, "one request: " + q.host + q.path);
+  c.ok(has(q.body, "\"input\":\"" + kWords + "\"") && has(q.body, "\"voice\":\"nova\"") && has(q.body, "\"response_format\":\"mp3\""),
+       "the words, the chosen voice, as MP3: " + q.body);
+  c.ok(i.uploads == std::vector<std::string>{"555 voice voice-reply.mp3"} && i.uploaded[0] == clip, "one note in his chat, the sound as it came");
+  const std::pair<std::string, std::string> typing("555", "typing");
+  c.eqi((long)std::count(i.signs.begin(), i.signs.end(), typing), 3, "his chat shows typing before each of the two requests and before the note is spoken");
+  c.ok(has(r, std::string(tr::kSendVoiceDone) + "812"), "the assistant reads Telegram's id: " + r);
+  c.ok(!has(i.ring(), "The figs want water today"), "the words are not sent twice");
+  c.ok(has(i.model.last().body, kOn), "and it knows that it may");
+  c.ok(i.counted() == 1 && i.meter().second == "openai", "it counts toward the limits");
+  const std::string stt = i.call("GET", "/api/orch").body;
+  c.ok(has(stt, "\"ttsOn\":true") && has(stt, "\"ttsVoice\":\"nova\"") && has(stt, "\"ttsProv\":\"openai\""), "the page reads the choice back");
+  i.on();
+  c.eqi(i.post("ttsOn=0").status, 200, "off again");
+  (void)i.turn();
+  c.ok(i.paid() == 1 && !has(i.model.last().body, "Voice replies are on"), "nothing more is asked, and the assistant is not told that it may");
+}
+
+void caseOther(ndtest::Ctx& c) {
+  std::printf("  (b) into another person's chat\n");
+  Inst i("hsp-b2");
+  std::string err;
+  (void)i.rig->telegramAccess().approve("777", "Bob", err);
+  i.told();
+  (void)i.on();
+  i.http.script.push_back(sound(mp3(60)));
+  (void)i.turn(kWords, "555", "777");
+  c.ok(i.uploads == std::vector<std::string>{"777 voice voice-reply.mp3"}, "it goes there");
+  o::MsgQuery q;
+  q.sessionId = "777";
+  q.limit = 5;
+  const auto rows = i.rig->episodic().query(q);
+  c.ok(rows.size() == 1 && rows[0].role == "assistant" && rows[0].text == kWords, "whose conversation holds what was said, as with a text");
+}
+
+void caseText(ndtest::Ctx& c) {
+  std::printf("  (c) where it cannot be spoken\n");
+  Inst i("hsp-c", "");
+  c.eqi(i.post("oaiKey=sk-test-aaaaaaaaaaaaaaaa").status, 200, "a key saved on the page");
+  i.told();
+  (void)i.on();
+  std::string r = i.turn(kWords, "owner");
+  c.ok(has(r, tr::kSendVoiceNone) && i.paid() == 0 && has(i.ring(), "The figs want water today"), "on the web page: as text: " + r);
+  c.eqi(i.post("clr_oaiKey=1").status, 200, "the key is taken out");
+  r = i.turn();
+  c.ok(has(r, tr::kSendVoiceNobody) && i.paid() == 0, "no key: as text: " + r);
+  Inst p("hsp-c2");
+  p.told();
+  (void)p.on();
+  p.http.script.push_back(answer("api.openai.com", kSay, 401, "{\"error\":{\"code\":\"invalid_api_key\"}}"));
+  r = p.turn();
+  c.ok(has(r, tr::kSendVoiceFailed) && has(r, "HTTP 401, invalid_api_key") && p.paid() == 1 && p.counted() == 0, "a refused key costs nothing: " + r);
+  c.ok(p.rig->abilityState(Ability::VoiceOut) == AbilityState::Paused, "and pauses that provider");
+  r = p.turn();
+  c.ok(has(r, tr::kSendVoiceNobody) && p.paid() == 1 && p.uploads.empty(), "then the words come as text");
+  Inst m("hsp-c3");
+  std::string err;
+  (void)m.rig->telegramAccess().approve("777", "Bob", err);
+  m.told();
+  (void)m.on();
+  m.http.script.push_back(answer("api.openai.com", kSay, 401, "{\"error\":{\"code\":\"invalid_api_key\"}}"));
+  r = m.turn(kWords, "777");
+  c.ok(m.paid() == 1 && has(r, "voice note not delivered") && !has(r, "401") && !has(r, "key"), "a member's assistant reads that, not the state of the owner's key: " + r);
+}
+
+void caseLong(ndtest::Ctx& c) {
+  std::printf("  (d) long words\n");
+  std::string words;
+  for (int k = 0; k < 12; ++k) words += kWords + " ";   // about 1,040 characters: two notes
+  Inst i("hsp-d");
+  i.told();
+  (void)i.on();
+  i.http.script.push_back(sound(mp3(400)));
+  i.http.script.push_back(sound(mp3(400)));
+  std::string r = i.turn(words);
+  c.ok(i.paid() == 2 && i.uploads.size() == 2 && has(r, tr::kSendVoiceDone), "two notes: " + r);
+  i.http.script.push_back(sound(mp3(400)));
+  i.http.script.push_back(answer("api.openai.com", kSay, 500, "{}"));
+  r = i.turn(words);
+  c.ok(i.uploads.size() == 3 && has(r, tr::kSendVoiceFailed) && has(r, std::string(tr::kSendVoiceParts) + "1"), "the second fails: one arrived: " + r);
+  i.takesUploads = false;
+  i.http.script.push_back(sound(mp3(400)));
+  r = i.turn(words);
+  c.ok(i.uploads.size() == 4 && i.paid() == 5 && has(r, tr::kSendVoiceFailed) && has(r, "Telegram did not accept it") && !has(r, tr::kSendVoiceParts),
+       "Telegram refuses the first: said, and the second is not paid for: " + r);
+  i.takesUploads = true;
+  i.uploadSec = 120;
+  i.http.script.push_back(sound(mp3(400)));
+  r = i.turn(words);
+  c.ok(i.uploads.size() == 5 && i.paid() == 6 && has(r, nimbus::orch::voiceBudgetText()) && has(r, std::string(tr::kSendVoiceParts) + "1"),
+       "one that takes minutes: no second note is started, and one arrived: " + r);
+  i.uploadSec = 0;
+  i.limitAt() = i.counted() + 1;
+  i.http.script.push_back(sound(mp3(400)));
+  r = i.turn(words);
+  c.ok(i.uploads.size() == 6 && i.paid() == 7, "the limit is reached by the first: the second is not asked for");
+}
+
+void caseWhole(ndtest::Ctx& c) {
+  std::printf("  (e) only a whole MP3\n");
+  Inst i("hsp-e");
+  i.told();
+  (void)i.on();
+  const std::string whole = mp3(60);
+  const std::pair<std::string, const char*> bad[] = {
+      {whole.substr(0, whole.size() - 100), "cut in the middle of a frame"},
+      {mp3(5), "far too short for its words"},
+      {"<html>busy</html>", "no audio came back"},
+      {"", "no audio came back"}};
+  int n = 0;
+  for (const auto& b : bad) {
+    i.http.script.push_back(sound(b.first));
+    const std::string r = i.turn();
+    c.ok(i.uploads.empty() && has(r, tr::kSendVoiceFailed) && i.counted() == ++n, std::string(b.second) + ": paid, never sent: " + r);
+  }
+  Exchange none = answer("api.openai.com", kSay, 0, "");
+  none.err = "no response";
+  i.http.script.push_back(none);
+  std::string r = i.turn();
+  c.ok(has(r, "did not answer in time") && i.counted() == 5 && i.uploads.empty(), "no answer: it may have been billed, so it counts");
+
+  Inst m("hsp-e2", "MISTRAL_API_KEY");
+  m.told();
+  (void)m.on("&ttsVoice=en_paul_neutral&ttsProv=mistral");
+  m.http.script.push_back(answer("api.mistral.ai", kSay, 200, "{\"audio_data\":\"" + base64(whole) + "\"}"));
+  r = m.turn();
+  c.ok(m.uploaded.size() == 1 && m.uploaded[0] == whole && has(m.lastTo(kSay).body, "\"voice\":\"en_paul_neutral\"") &&
+           !has(m.lastTo(kSay).body, "response_format"),
+       "Mistral's sound comes as text and is the same bytes: " + r);
+  c.eq(nimbusd::fromBase64("QUI=", 4) + nimbusd::fromBase64("QUJD", 4) + nimbusd::fromBase64("QQ", 2), "ABABCA", "base64 with and without its end");
+  c.ok(nimbusd::fromBase64("QU*D", 4).empty() && nimbusd::fromBase64("Q", 1).empty(), "anything else is nothing");
+}
+
+void caseTelegram(ndtest::Ctx& c) {
+  std::printf("  (f) Telegram's request\n");
+  harness_test::FakeHttpTransport http;
+  nimbusd::TelegramChannel ch("1:TEST", &http, ndtest::scratchDir("hsp-f") + ".off");
+  http.script.push_back(answer("api.telegram.org", "/sendVoice", 200, "{\"ok\":true,\"result\":{\"message_id\":4711}}"));
+  std::string err;
+  c.ok(ch.sendMedia("555", "voice", "voice-reply.mp3", mp3(2), "", err) && err.empty(), "sendVoice takes it");
+  const std::string& body = http.seen.back().body;
+  c.ok(has(body, "name=\"voice\"; filename=\"voice-reply.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\n" + mp3(2)) && !has(body, "caption"), "an MP3, as the field Telegram names");
+  c.eqi((long)nimbusd::lastMediaId().load(), 4711, "and its message's id is known");
+  c.ok(!ch.sendMedia("555", "film", "a", "b", "", err) && http.seen.size() == 1, "an unknown kind is not sent");
+}
+
+// Cumulo's list with these voices, as rows of voice_out.
+std::string voices(const std::string& rows) {
+  return "{\"v\":1,\"charged\":true,\"abilities\":[{\"id\":\"voice_out\",\"open\":true,\"via\":[" + rows + "]}]}";
+}
+const char kOpenAiRow[] =
+    R"({"upstream":"openai","path":"/v1/audio/speech","model":"gpt-4o-mini-tts","voice":"alloy","credits":1,"credits_max":4,"micro_usd":15000})";
+const char kMistralRow[] =
+    R"({"upstream":"mistral","path":"/v1/audio/speech","model":"voxtral-mini-tts-2603","voice":"en_paul_happy","credits":1,"credits_max":4,"micro_usd":13000})";
+const char kMistralBare[] =
+    R"({"upstream":"mistral","path":"/v1/audio/speech","model":"voxtral-mini-tts-2603","credits":1,"credits_max":4,"micro_usd":13000})";
+const char kOverMistral[] = "/router/mistral/v1/audio/speech";
+const char kOverOpenAi[] = "/router/openai/v1/audio/speech";
+
+Exchange routed(const char* path, const std::string& body, int status = 200) { return answer(nimbusd::kCumuloHost, path, status, body); }
+std::string audioData(const std::string& clip) { return "{\"audio_data\":\"" + base64(clip) + "\"}"; }
+
+void caseCumulo(ndtest::Ctx& c) {
+  std::printf("  (g) over Cumulo, with Mistral's voice alone\n");
+  const std::string clip = mp3(60);
+  Inst i("hsp-g", "CUMULO_API_KEY");
+  i.list(200, voices(kMistralRow));
+  i.told();
+  c.eqi(i.on("&ttsVoice=alloy&ttsProv=cumulo").status, 200, "a voice of OpenAI's is stored, as chosen while Cumulo had those");
+  i.http.script.push_back(routed(kOverMistral, audioData(clip)));
+  std::string r = i.turn();
+  const agent::HttpRequest& q = i.lastTo(kSay);
+  std::string bearer;
+  for (const auto& h : q.headers) if (h.first == "Authorization") bearer = h.second;
+  c.ok(i.paid() == 1 && q.host == nimbusd::kCumuloHost && q.path == kOverMistral && bearer == "Bearer cumulo_sk_test_ability",
+       "the request goes to Cumulo's Mistral, with the Cumulo key: " + q.host + q.path);
+  c.ok(has(q.body, "\"model\":\"voxtral-mini-tts-2603\"") && has(q.body, "\"voice\":\"en_paul_happy\"") && !has(q.body, "alloy") &&
+           !has(q.body, "response_format"),
+       "the row's model and voice, never OpenAI's voice, no format: " + q.body);
+  c.ok(i.uploaded.size() == 1 && i.uploaded[0] == clip && has(r, tr::kSendVoiceDone), "the note is the sound the answer held: " + r);
+  c.ok(i.counted() == 1 && i.meter().second == "cumulo", "counted once, as Cumulo's");
+  (void)i.on("&ttsVoice=fr_marie_neutral&ttsProv=cumulo");
+  i.http.script.push_back(routed(kOverMistral, audioData(clip)));
+  (void)i.turn();
+  c.ok(has(i.lastTo(kSay).body, "\"voice\":\"fr_marie_neutral\""), "a Mistral voice he chose is asked for: " + i.lastTo(kSay).body);
+
+  Inst b("hsp-g2", "CUMULO_API_KEY");
+  b.list(200, voices(kMistralBare));
+  b.told();
+  (void)b.on();
+  b.http.script.push_back(routed(kOverMistral, audioData(clip)));
+  (void)b.turn();
+  c.ok(b.uploads.size() == 1 && has(b.lastTo(kSay).body, "\"voice\":\"en_paul_neutral\""), "a row without a voice: the plain one: " + b.lastTo(kSay).body);
+}
+
+void caseListChanges(ndtest::Ctx& c) {
+  std::printf("  (g) the list changes under a running instance\n");
+  const std::string clip = mp3(60);
+  Inst i("hsp-h", "CUMULO_API_KEY");
+  i.list(200, voices(kOpenAiRow));
+  i.told();
+  (void)i.on("&ttsVoice=nova&ttsProv=cumulo");
+  i.http.script.push_back(routed(kOverOpenAi, clip));
+  (void)i.turn();
+  c.ok(i.uploads.size() == 1 && has(i.lastTo(kSay).body, "\"voice\":\"nova\""), "OpenAI's voice, while there is one");
+  // OpenAI took the model away before the instance read a new list.
+  i.http.script.push_back(routed(kOverOpenAi, "{\"error\":{\"code\":\"model_not_found\",\"message\":\"gone\"}}", 404));
+  std::string r = i.turn();
+  c.ok(i.uploads.size() == 1 && i.counted() == 1 && has(r, tr::kSendVoiceNobody) && has(i.ring(), "The figs want water today"),
+       "the refusal costs nothing, and the words of that reply come as text: " + r);
+  r = i.turn();
+  c.ok(i.paid() == 2 && has(r, tr::kSendVoiceNobody), "the next one's too, without a request: " + r);
+  const auto listed = [&i](int after, const std::string& body) {   // `after` minutes later, one look; how many reads it sent
+    const size_t was = i.http.seen.size();
+    i.http.script.push_back(routed("/router/abilities", body));
+    nimbusd::vclock::advance(after * 60);
+    i.rig->spendTick();
+    if (i.http.seen.size() != was) return 1;
+    i.http.script.pop_back();
+    return 0;
+  };
+  c.eqi(listed(40, voices(kMistralRow)), 0, "not at once");
+  c.eqi(listed(25, voices(kMistralRow)), 1, "within the hour the list is asked for again, without a restart");
+  i.told();
+  i.http.script.push_back(routed(kOverMistral, audioData(clip)));
+  r = i.turn();
+  c.ok(i.uploads.size() == 2 && i.lastTo(kSay).path == kOverMistral && has(i.lastTo(kSay).body, "\"voice\":\"en_paul_happy\"") &&
+           !has(i.lastTo(kSay).body, "nova"),
+       "and the next reply is spoken by Mistral: " + r);
+  // A list that changed before anybody was refused.
+  Inst p("hsp-h2", "CUMULO_API_KEY");
+  p.list(200, voices(std::string(kOpenAiRow) + "," + kMistralRow));
+  p.told();
+  (void)p.on("&ttsVoice=nova&ttsProv=cumulo");
+  p.http.script.push_back(routed(kOverOpenAi, "{\"reason\":\"model_not_priced\"}", 403));
+  p.http.script.push_back(routed(kOverMistral, audioData(clip)));
+  r = p.turn();
+  c.ok(p.paid() == 2 && p.uploads.size() == 1 && p.counted() == 1 && !has(p.lastTo(kSay).body, "nova"), "both on the list: Mistral takes over in the same reply: " + r);
+}
+
+}  // namespace
+
+int main() {
+  ndtest::Ctx c;
+  c.suite = "spoken replies on a hosted instance";
+  std::printf("=== %s ===\n", c.suite);
+  setenv("NIMBUSD_TEST_CLOCK", "1", 1);
+  caseOff(c);
+  caseOn(c);
+  caseOther(c);
+  caseText(c);
+  caseLong(c);
+  caseWhole(c);
+  caseTelegram(c);
+  caseCumulo(c);
+  caseListChanges(c);
+  std::printf("%d checks, %d failures\n", c.checks, c.failures);
+  return c.failures ? 1 : 0;
+}

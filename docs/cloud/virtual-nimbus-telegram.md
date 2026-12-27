@@ -58,6 +58,10 @@ a note cannot be written down, the bot says why. If the reason is a refused key 
 credit, only an Admin reads that; anyone else reads that it cannot listen right now.
 **Assistant**, **Abilities** shows what listening costs and whose key pays, and turns it off.
 
+The assistant can answer with a voice note of its own. This is off until you turn on spoken
+replies under **Assistant**, **Abilities**, where you also choose the voice and see what it
+costs. Everything else it writes stays text. When nothing can speak, the words come as text.
+
 The assistant can also make a picture and send it to the chat. A picture takes up to 90 seconds;
 the chat shows that the assistant is typing, and messages from other chats wait until it is
 done. Each picture is kept under **Files**. Once your stored files come near 48 MB, no new one

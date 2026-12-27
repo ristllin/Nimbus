@@ -312,6 +312,32 @@ void caseWhoseChat(ndtest::Ctx& c) {
   c.eqi((long)ndtest::count(log, "the typing sign was not sent"), 1, "logged once");
 }
 
+// A spoken reply holds the turn as a picture does, so its chat shows the same sign while the sound is made.
+void caseSpoken(ndtest::Ctx& c) {
+  std::printf("  (d) and while a reply is spoken\n");
+  StandIn* all = nullptr;
+  StandIn srv([&](const std::string& path, const std::string&) -> std::string {
+    if (ndtest::has(path, kSign)) return ndtest::response("HTTP/1.1 200 OK", {}, "{\"ok\":true}");
+    if (!ndtest::has(path, "/api.openai.com/v1/audio/speech")) return ndtest::response("HTTP/1.1 404 Not Found", {}, "{}");
+    nimbusd::vclock::advance(5);   // the time of a next sign
+    (void)all->waitFor(kSign, all->sent(kSign).size() + 1, 2500);
+    std::string mp3;
+    for (int i = 0; i < 60; ++i) mp3 += std::string("\xFF\xFB\x90\x00", 4) + std::string(413, '\x11');
+    return ndtest::response("HTTP/1.1 200 OK", {"Content-Type: audio/mpeg"}, mp3);
+  });
+  all = &srv;
+  Inst i("wait-d2");
+  i.eng->start();
+  c.eqi(i.call("POST", "/api/orch", "ttsOn=1").status, 200, "spoken replies are switched on");
+  i.eng->stop();
+  i.model.push(harness_test::scripted::call("send", "{\"kind\":\"voice\",\"text\":\"The figs want water today, about two liters each.\"}"));
+  i.model.push(harness_test::scripted::say("Done."));
+  (void)i.host->say("555", "tell me", "tg");
+  const std::vector<std::string> signs = srv.sent(kSign);
+  c.ok(i.uploads == std::vector<std::string>{"555 voice voice-reply.mp3"}, "the note is sent: " + i.model.last().body);
+  c.ok(signs.size() == 1 && ndtest::has(signs[0], "\"chat_id\":555"), "one sign while it was made, in that chat");
+}
+
 std::vector<std::string> filesIn(const std::string& dir) {
   std::vector<std::string> out;
   DIR* d = opendir(dir.c_str());
@@ -368,6 +394,7 @@ int main() {
   caseWaiting(c);
   caseSign(c);
   caseWhoseChat(c);
+  caseSpoken(c);
   caseStop(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

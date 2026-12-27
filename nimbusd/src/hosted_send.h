@@ -4,6 +4,7 @@
 #include <string>
 
 #include "../../src/agent/tools_plain_send.h"   // the device's send rules (header-only, Arduino-free)
+#include "nimbus/orch/ability_route.h"          // AbilityState
 #include "nimbus/orch/action_rules.h"           // filesSendTarget: engine 1's default file target
 #include "nimbus/orch/blob_store.h"             // blobPath
 #include "nimbus/orch/media_label.h"            // validRef
@@ -21,8 +22,9 @@
 //     for an image, else sendDocument); a photo of this conversation by its ref from the instance's photo
 //     store. With no Telegram chat to take it (a web turn of a member, no bot) the device's "no allowed
 //     Telegram chat" line;
-//   - kind voice and speak: the instance has no speech path: a voice send arrives as text with the instance's
-//     own line (kSendVoiceNone, lane E2-Z18), and speak is not offered.
+//   - kind voice: a spoken note to a Telegram chat when the owner's "Spoken replies" are on and somebody can speak
+//     (lane E2-HST1, hosted_speech.h); else, and on the web page, the words arrive as text with the instance's own line.
+//     speak is not offered: an instance has no speaker.
 // The instance keeps no output rules of its own, so every text leaves as the model wrote it.
 namespace nimbusd {
 
@@ -37,6 +39,9 @@ struct HostedSendParts {
   std::function<bool(const std::string& chat, const std::string& kind, const std::string& name,
                      const std::string& bytes, const std::string& caption)>
       media;
+  // Lane E2-HST1: whether a reply can be spoken now, and one that is. Null: this instance cannot.
+  std::function<nimbus::orch::AbilityState()> voice;
+  std::function<agent::plainsend::VoiceSent(const std::string& chat, const std::string& text)> sendVoice;
   PosixFiles* files = nullptr;
   std::string photoDir;                                        // <hash>.bin of each photo kept
 };
@@ -109,7 +114,7 @@ inline ps::SendDeps deps(const HostedSendParts& p) {
     return target(p, asked, who, file);
   };
   d.turnChat = [p] { return p.turnChat ? p.turnChat() : std::string(); };
-  d.voiceOn = [] { return false; };       // no speech path on an instance
+  d.voiceOn = [] { return true; };        // hostedSend asks first
   d.speakerMuted = [] { return true; };   // and no speaker
   d.screen = [](const std::string&, std::string&) { return true; };
   d.sendFile = [p](const std::string& project, const std::string& name, const std::string& chat,
@@ -125,26 +130,34 @@ inline ps::SendDeps deps(const HostedSendParts& p) {
     if (p.sent) p.sent(chat, text);
     return true;
   };
-  d.sendVoice = [](const std::string&, const std::string&) { return ps::VoiceSent{}; };   // never reached: voice is off
-  d.speak = [](const std::string&, std::string&) { return false; };                     // never reached: voice is off
+  d.sendVoice = [p](const std::string& chat, const std::string& text) {
+    const ps::VoiceSent v = p.sendVoice(chat, text);
+    if (v.delivered && p.sent) p.sent(chat, text);
+    return v;
+  };
+  d.speak = [](const std::string&, std::string&) { return false; };   // never reached: speak is not offered
   return d;
 }
 
 }  // namespace hostedsend
 
 // send (and speak, behind more) on `reg` over the daemon's delivery.
-// Lane E2-Z18 (G52): the instance has no speech path and no device_control, so the device's voice-off lines (which
-// name device_control) never reach its model: speak is not registered (engine 1's hosted registry has no speech
-// tool either), and a voice send goes as text with the instance's own line (kSendVoiceNone).
-inline nimbus::orch::ToolResult hostedSend(const agent::plainsend::SendDeps& d, ArduinoJson::JsonObjectConst a,
-                                           const nimbus::orch::Principal& who) {
+// Lane E2-Z18 (G52): the instance has no speaker and no device_control, so the device's voice-off lines (which name
+// device_control) never reach its model: speak is not registered (engine 1's hosted registry has no speech tool
+// either), and a voice send that cannot be spoken goes as text with the instance's own line.
+inline nimbus::orch::ToolResult hostedSend(const HostedSendParts& p, const agent::plainsend::SendDeps& d,
+                                           ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who) {
   namespace tr = agent::plain::texts::tool_results;
+  using nimbus::orch::AbilityState;
   if (std::string(a["kind"] | "") != "voice") return agent::plainsend::send(d, a, who);
+  const AbilityState can = p.voice && p.sendVoice ? p.voice() : AbilityState::NoKey;
+  const bool page = hostedsend::target(p, a["chat"] | "", who, false) == p.webChat;   // it plays no sound
+  if (can == AbilityState::Ok && !page) return agent::plainsend::send(d, a, who);
   ArduinoJson::JsonDocument text;
   text.set(a);
   text["kind"] = "text";
   nimbus::orch::ToolResult r = agent::plainsend::send(d, text.as<ArduinoJson::JsonObjectConst>(), who);
-  if (r.success) r.output = tr::kSendVoiceNone + r.output;
+  if (r.success) r.output = (can == AbilityState::Off ? tr::kSendVoiceOffHosted : page ? tr::kSendVoiceNone : tr::kSendVoiceNobody) + r.output;
   return r;
 }
 inline bool registerHostedSend(nimbus::orch::ToolRegistry& reg, const HostedSendParts& p) {
@@ -155,8 +168,8 @@ inline bool registerHostedSend(nimbus::orch::ToolRegistry& reg, const HostedSend
   (void)reg.remove("send");
   reg.add(
       s->name, s->description,
-      [d](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who) {
-        nimbus::orch::ToolResult r = hostedSend(d, a, who);
+      [p, d](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who) {
+        nimbus::orch::ToolResult r = hostedSend(p, d, a, who);
         if (r.success && (a["ask"] | false)) r.code = agent::plain::deferredCode(agent::plain::Deferred::Ask);   // G42
         return r;
       },

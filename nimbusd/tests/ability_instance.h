@@ -53,6 +53,8 @@ struct AbilityInst {
   std::vector<std::pair<std::string, std::string>> signs;   // what the chats saw of a running turn
   std::vector<std::string> uploads;                         // "chat kind name" of each file sent to Telegram
   std::vector<std::string> uploaded;                        // and its bytes
+  bool takesUploads = true;                                 // Telegram accepts them
+  int uploadSec = 0;                                        // and how long each takes, by the test clock
 
   // `env`: the one key it has ("" none). `wire`: the instance's own transport instead of `http` (to a stand-in on this
   // machine: testProviderBase()).
@@ -177,7 +179,8 @@ struct AbilityInst {
                            const std::string&) {
       uploads.push_back(chat + " " + kind + " " + name);
       uploaded.push_back(bytes);
-      return true;
+      nimbusd::vclock::advance(uploadSec);
+      return takesUploads;
     };
     nimbusd::bindEngine2Memory(*rig, eo);
     return eo;

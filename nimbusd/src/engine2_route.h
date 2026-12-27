@@ -93,6 +93,7 @@ inline void engine2Voice(NimbusdRig& rig, Engine2Host& host, const Engine2Delive
 // Lane E2-HST1: search, pictures and voice over the one ability table (NimbusdRig::abilityView).
 inline void bindEngine2Abilities(NimbusdRig& rig, Engine2Options& o) {
   o.abilityState = [&rig](nimbus::orch::Ability a) { return rig.abilityState(a); };
+  o.mouth = [&rig](const std::string& signTo) { return rig.mouth(signTo); };
   o.makePicture = [&rig](const HostedImage::Ask& ask, const nimbus::orch::Principal& who, const std::string& signTo) {
     return rig.makePicture(ask, who, signTo);
   };
