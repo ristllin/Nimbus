@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
+#include <memory>
 
 #include "nimbus/orch/place_words.h"
 #include "nimbus/orch/provider_slots.h"   // findProviderSlot: a provider's label
@@ -556,14 +557,27 @@ std::string voiceName(const AbilityRoute& r, const std::string& asked, const std
   return fits ? stored : r.extra;
 }
 
+namespace {
+// The walk's own state, on the heap: `one` opens a connection above this frame, and for hold to talk on a stack of 8 KB.
+struct Walk {
+  AbilityRoute row;
+  Tried tried;
+};
+__attribute__((noinline)) bool rowAt(Ability a, const AbilityView& v, unsigned attempt, AbilityRoute& row) {
+  row = abilityRoute(a, v, uint8_t(attempt));
+  return row.known;
+}
+}  // namespace
+
 bool eachRoute(Ability a, const AbilityView& v, const std::function<Tried(const AbilityRoute&)>& one) {
-  for (uint8_t attempt = 0;; ++attempt) {
-    const AbilityRoute r = abilityRoute(a, v, attempt);
-    if (!r.known) return false;
-    const Tried t = one(r);
-    if (t.ok || !nextAttempt(t.status, t.code)) return false;
-    if (r.who == Who::Cumulo && !abilityRoute(a, v, uint8_t(attempt + 1)).known) return true;
+  const std::unique_ptr<Walk> w(new Walk);
+  bool cumulos = false;   // the row before was Cumulo's
+  for (unsigned attempt = 0; rowAt(a, v, attempt, w->row); ++attempt) {
+    w->tried = one(w->row);
+    if (w->tried.ok || !nextAttempt(w->tried.status, w->tried.code)) return false;
+    cumulos = w->row.who == Who::Cumulo;
   }
+  return cumulos;
 }
 
 bool parseRouterAbilities(const std::string& json, RouterAbilities& out) {
