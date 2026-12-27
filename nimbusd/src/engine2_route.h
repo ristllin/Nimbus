@@ -72,10 +72,16 @@ inline void engine2Command(NimbusdRig& rig, Engine2Host& host, const Engine2Deli
   (void)rig.handleCommand(chat, text);
 }
 
+// Lane E2-HST1: search, pictures and voice over the one ability table (NimbusdRig::abilityView).
+inline void bindEngine2Abilities(NimbusdRig& rig, Engine2Options& o) {
+  o.abilityState = [&rig](nimbus::orch::Ability a) { return rig.abilityState(a); };
+}
+
 // G38 (E2-Z18, tested since E2-Z21): memory.edit and scope memories over this instance's long-term memories,
 // through engine 1's handlers on the rig (editMemoryFor: its archive op lists or searches the cold archive, which
 // a hosted instance does not keep, so it says so in engine 1's words).
 inline void bindEngine2Memory(NimbusdRig& rig, Engine2Options& o) {
+  bindEngine2Abilities(rig, o);
   o.memoryEdit = [&rig](const nimbus::orch::Principal& who, const std::string& op, const std::string& id,
                         const std::string& text, std::string& out) { return rig.editMemoryFor(who, op, id, text, out); };
   o.memories = [&rig](const nimbus::orch::Principal& who, const std::string& q, std::string& out) {
