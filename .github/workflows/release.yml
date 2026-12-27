@@ -28,8 +28,8 @@ jobs:
   # the engine it ships (include/version.h: NIMBUS_FW_VERSION, or NIMBUS_FW_VERSION_ENGINE2 when
   # the release rows build engine 2, lane E2-Z4)? A refused tag fails here and every job below is
   # skipped (they all need this job), so nothing builds or publishes. fw is the version the tag
-  # names (the nimbusd smoke compares against it); nimbusd is false on an engine-2 firmware tag
-  # (nimbusd builds engine 1, so its image would report another version: it is skipped).
+  # names (the nimbusd smoke compares against it); nimbusd is false on an engine-1 firmware tag
+  # (the hosted image runs engine 2, so it would report another version: it is skipped).
   tag-shape:
     runs-on: ubuntu-latest
     permissions:
@@ -38,7 +38,6 @@ jobs:
       channel: ${{ steps.shape.outputs.channel }}
       fw: ${{ steps.shape.outputs.fw }}
       nimbusd: ${{ steps.shape.outputs.nimbusd }}
-      fw_e2: ${{ steps.shape.outputs.fw_e2 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0 (pinned SHA)
         with:
@@ -395,7 +394,7 @@ jobs:
   # cloud deploy pins which image VNs run (its RECONCILER_NIMBUSD_TAG variable), so a
   # pushed image changes nothing until that pin moves. Independent of the firmware
   # release job (a VN image failure must not block the OTA release, and vice versa).
-  # The image's `fw` is always include/version.h, which tag-shape proved the tag names.
+  # The image's `fw` is include/version.h's engine-2 line, which tag-shape proved the tag names.
   nimbusd-image:
     needs: tag-shape
     if: needs.tag-shape.outputs.channel == 'ota' || needs.tag-shape.outputs.channel == 'virtual'
@@ -426,10 +425,9 @@ jobs:
           GCP_DEPLOY_SA: ${{ secrets.GCP_DEPLOY_SA }}
         run: |
           if [ "$NIMBUSD" != "true" ]; then
-            # An engine-2 firmware tag (lane E2-Z4): nimbusd builds engine 1 and would report the
-            # engine-1 version under this tag. Whether the hosted engine moves is the owner's call.
+            # An engine-1 firmware tag: the image runs engine 2 and would report another version under it.
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::nimbusd image skipped: ${GITHUB_REF_NAME} is an engine-2 firmware release and nimbusd builds engine 1."
+            echo "::notice::nimbusd image skipped: ${GITHUB_REF_NAME} is an engine-1 firmware release and the hosted image runs engine 2."
           elif [ -n "$GCP_WIF_PROVIDER" ] && [ -n "$GCP_DEPLOY_SA" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           elif [ "$CHANNEL" = "virtual" ]; then
@@ -487,65 +485,38 @@ jobs:
             NIMBUSD_IMAGE_TAG=nimbusd:${{ github.ref_name }}
           tags: ${{ env.IMAGE }}:${{ github.ref_name }}
 
-      # Smoke: run the just-built image and prove it answers /api/state with the ENGINE
-      # version (fw == the version tag-shape proved the tag names, read by the same
-      # function, tools/release_gate/tag_shape.py), the exact drift CUM-444 is about, and with the
-      # image tag this run pushes (image == nimbusd:<tag>; on a virtual tag that is the
-      # only thing telling vn-vX.Y.Z-1 from -2). Bind the control surface to 0.0.0.0 for
-      # this run only so the published port is reachable from the runner (production
-      # keeps the loopback default). /api/state is gated, so supply the web token.
-      - name: Smoke - image answers /api/state with fw == NIMBUS_FW_VERSION
+      # Smoke: run the just-built image as a hosted instance starts it, with no engine setting, and prove that
+      # /api/state says engine 2 (the image's own setting, lane E2-MOV1), not refused, with the version tag-shape
+      # proved the tag names (the drift CUM-444 is about) and with the image tag this run pushes (image ==
+      # nimbusd:<tag>; on a virtual tag that is the only thing telling vn-vX.Y.Z-1 from -2). The key is a
+      # stand-in: no turn runs, so nothing is asked of it. Bind the control surface to 0.0.0.0 for this run only
+      # so the published port is reachable from the runner (production keeps the loopback default). /api/state is
+      # gated, so supply the web token.
+      - name: Smoke - the image answers /api/state as engine 2 with the tag's version
         if: steps.preflight.outputs.enabled == 'true'
         env:
           FW: ${{ needs.tag-shape.outputs.fw }}
         run: |
           set -e
-          VER="$FW"
-          test -n "$VER" || { echo "::error::tag-shape gave no fw version"; exit 1; }
+          test -n "$FW" || { echo "::error::tag-shape gave no fw version"; exit 1; }
           docker run -d --name nimbusd-smoke -p 8787:8787 \
             -e NIMBUSD_WEB_TOKEN=smoke-token \
             -e NIMBUSD_CONTROL_ADDR=0.0.0.0 \
+            -e ANTHROPIC_API_KEY=smoke-stand-in-not-a-key \
             "${IMAGE}:${GITHUB_REF_NAME}"
           for _ in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8787/healthz >/dev/null 2>&1; then break; fi
             sleep 1
           done
-          STATE=$(curl -fsS -H "X-Nimbus-Token: smoke-token" http://127.0.0.1:8787/api/state)
-          echo "state: $STATE"
           fail() { echo "::error::$1"; docker logs nimbusd-smoke; docker rm -f nimbusd-smoke; exit 1; }
-          echo "$STATE" | grep -qF "\"fw\":\"${VER}\"" || fail "/api/state fw != ${VER}"
-          echo "$STATE" | grep -qF "\"image\":\"nimbusd:${GITHUB_REF_NAME}\"" || fail "/api/state image != nimbusd:${GITHUB_REF_NAME}"
-          docker rm -f nimbusd-smoke
-
-      # Lane E2-Z7 (audit G29): the same image with NIMBUSD_ENGINE=2. A stand-in Anthropic key gives engine 2 a
-      # head (no turn runs, so nothing is asked of it). /api/state must say engine 2 with the engine-2 version
-      # line tag-shape read (fw_e2), engine 2 must have started (a start it turns down runs engine 1), and
-      # the daemon must still be running.
-      - name: Smoke - engine 2 answers /api/state with engine 2 and its own version line
-        if: steps.preflight.outputs.enabled == 'true'
-        env:
-          FW_E2: ${{ needs.tag-shape.outputs.fw_e2 }}
-        run: |
-          set -e
-          test -n "$FW_E2" || { echo "::error::tag-shape gave no engine-2 version"; exit 1; }
-          docker run -d --name nimbusd-smoke-e2 -p 8788:8787 \
-            -e NIMBUSD_WEB_TOKEN=smoke-token \
-            -e NIMBUSD_CONTROL_ADDR=0.0.0.0 \
-            -e NIMBUSD_ENGINE=2 \
-            -e ANTHROPIC_API_KEY=smoke-stand-in-not-a-key \
-            "${IMAGE}:${GITHUB_REF_NAME}"
-          for _ in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8788/healthz >/dev/null 2>&1; then break; fi
-            sleep 1
-          done
-          fail() { echo "::error::$1"; docker logs nimbusd-smoke-e2; docker rm -f nimbusd-smoke-e2; exit 1; }
-          STATE=$(curl -fsS -H "X-Nimbus-Token: smoke-token" http://127.0.0.1:8788/api/state) || fail "no /api/state"
+          STATE=$(curl -fsS -H "X-Nimbus-Token: smoke-token" http://127.0.0.1:8787/api/state) || fail "no /api/state"
           echo "state: $STATE"
+          echo "$STATE" | grep -qF "\"fw\":\"${FW}\"" || fail "/api/state fw != ${FW}"
+          echo "$STATE" | grep -qF "\"image\":\"nimbusd:${GITHUB_REF_NAME}\"" || fail "/api/state image != nimbusd:${GITHUB_REF_NAME}"
           echo "$STATE" | grep -qF '"engine":2' || fail "/api/state engine != 2"
-          echo "$STATE" | grep -qF "\"fw\":\"${FW_E2}\"" || fail "/api/state fw != ${FW_E2}"
           if echo "$STATE" | grep -qF engine2Refused; then fail "engine 2 was refused"; fi
-          docker inspect -f '{{.State.Running}}' nimbusd-smoke-e2 | grep -qx true || fail "the engine-2 daemon exited"
-          docker rm -f nimbusd-smoke-e2
+          docker inspect -f '{{.State.Running}}' nimbusd-smoke | grep -qx true || fail "the daemon exited"
+          docker rm -f nimbusd-smoke
 
       # Push ONLY the git tag (vX.Y.Z or vn-vX.Y.Z[-N]). The registry has tag immutability
       # ON, so an existing tag can never be moved: a :latest (or :stable) push is refused

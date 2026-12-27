@@ -172,25 +172,25 @@ release, and no release moves running Virtual Nimbus instances by itself.
 
 | Tag | Example | What it builds and publishes |
 |---|---|---|
-| OTA tag `vX.Y.Z` (a release candidate adds `-rc`, as in `v4.5.7-rc1`) | `v6.0.0` | the signed firmware OTA release and web-flash images, plus the Virtual Nimbus image `nimbusd:<tag>` when the release builds the earlier engine (an engine-2 release such as v6.0.0 skips it) |
+| OTA tag `vX.Y.Z` (a release candidate adds `-rc`, as in `v4.5.7-rc1`) | `v6.0.0` | the signed firmware OTA release and web-flash images, plus the Virtual Nimbus image `nimbusd:<tag>` (a release of the earlier engine ships none) |
 | Virtual tag `vn-vX.Y.Z` or `vn-vX.Y.Z-N` | `vn-v4.5.7-1` | only the Virtual Nimbus image `nimbusd:vn-v4.5.7-1`. No firmware build, no OTA manifest, no web-flash, and no device is offered an update. |
 
 - **Both tags name the current firmware version.** A firmware tag `vX.Y.Z` must equal the
   version of the engine its release builds, from `include/version.h`: `NIMBUS_FW_VERSION_ENGINE2`
   when the release's builds are engine 2 (since v6.0.0 the plain builds are, so a v6.0.0 tag
-  names v6.0.0), else `NIMBUS_FW_VERSION`. That is the version the image reports as `fw` in
-  `/api/state`. A virtual tag names `NIMBUS_FW_VERSION`, the engine the Virtual Nimbus image
-  builds. A tag that names another version, or has neither shape, is refused before anything
-  builds. On a tree whose stable release builds engine 2 (main since v6.0.0, whose engine-1
-  line v5.1.99 is no release) every virtual tag is refused: a hosted image is cut from the
-  earlier engine's release branch (release/v5.2.x).
+  names v6.0.0), else `NIMBUS_FW_VERSION`. A virtual tag names `NIMBUS_FW_VERSION_ENGINE2`:
+  the Virtual Nimbus image sets `NIMBUSD_ENGINE=2`, so an instance runs engine 2 with no
+  setting of its own and reports that version as `fw` in `/api/state`. An instance put back
+  to an older image runs that image's own engine again. A tag that names another version, or
+  has neither shape, is refused before anything builds.
 - **`-N` numbers repeat virtual releases** of one firmware version (`vn-v4.5.7`,
   `vn-v4.5.7-1`, `vn-v4.5.7-2`, ...). The image registry never overwrites an existing
   tag, so every image release needs a new one. `N` is a positive whole number with no
   leading zero.
 - **The image tag is the git tag.** The image reports it as `image` in `/api/state`
-  (for example `nimbusd:vn-v4.5.7-1`), and the release smoke test checks both `fw` and
-  `image` before the image is pushed.
+  (for example `nimbusd:vn-v4.5.7-1`). Before the image is pushed, the release smoke test
+  starts it with no engine setting and checks that it runs engine 2 and reports that `fw`
+  and `image`.
 - **Publishing an image does not roll it out.** Which image Virtual Nimbus instances run
   is pinned by the cloud deploy (its `RECONCILER_NIMBUSD_TAG` setting) on either channel.
   Moving instances onto a new image is a separate, deliberate step: point that pin at the

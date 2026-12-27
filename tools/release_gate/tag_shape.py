@@ -23,15 +23,15 @@ tools/release/variants.json it ships (candidate.variants when candidate.tag equa
 else the stable variants), each resolved through platformio.ini (check_engine_filter.PioIni,
 so the stable rows follow [engine_default]). Rows of two engines are refused. So before
 RB-FLIP a v5.9.0 tag passes only with a candidate entry of engine-2 envs, and after it the
-stable tag names the engine-2 line. A virtual tag always names the quoted line: nimbusd
-builds engine 1 (nimbusd/Makefile sets no NIMBUS_ENGINE).
+stable tag names the engine-2 line. A virtual tag always names the engine-2 line: the hosted
+image sets NIMBUSD_ENGINE=2 (nimbusd/Dockerfile, lane E2-MOV1) and reports it.
 
 Usage:
     python3 tools/release_gate/tag_shape.py --tag "$GITHUB_REF_NAME"
 Prints and appends to $GITHUB_OUTPUT (when set) `channel=<ota|virtual>`, `fw=<the version the
 tag names>` and `nimbusd=<true|false>`: true when the nimbusd image would report that fw
-(the smoke compares against fw); false on an engine-2 firmware tag, where release.yml skips
-the nimbusd image (an engine-1 image tagged with an engine-2 version would be misleading).
+(the smoke compares against fw); false on an engine-1 firmware tag, where release.yml skips
+the nimbusd image (an engine-2 image tagged with an engine-1 version would be misleading).
 Exit 0 = accepted, 1 = refused (a ::error:: line says why).
 """
 
@@ -103,18 +103,18 @@ def classify(
 ) -> tuple[str | None, str]:
     """(channel, reason) for `tag` against NIMBUS_FW_VERSION `version`; channel None = refused.
 
-    A firmware tag of an engine-2 release (`engine` 2) names `engine2_version` instead."""
+    A tag that ships engine 2 (`engine` 2: such firmware rows, and every virtual tag) names `engine2_version`."""
     if not version:
         return None, "include/version.h has no NIMBUS_FW_VERSION"
     if not _IMAGE_TAG_RE.fullmatch(tag):
         return None, f"tag {tag!r} is not a valid image tag (letters, digits, '_', '.', '-'; at most 128)"
-    if tag.startswith(VIRTUAL_PREFIX):
-        return _classify_virtual(tag, version)
     name = "NIMBUS_FW_VERSION"
     if engine == 2:
         if not engine2_version:
             return None, "an engine-2 release, but include/version.h has no NIMBUS_FW_VERSION_ENGINE2"
-        version, name = engine2_version, "NIMBUS_FW_VERSION_ENGINE2 (the rows build engine 2)"
+        version, name = engine2_version, "NIMBUS_FW_VERSION_ENGINE2"
+    if tag.startswith(VIRTUAL_PREFIX):
+        return _classify_virtual(tag, version, name)
     # Firmware tags: exactly the pre-existing gate, "$VER" or "$VER"-rc* (anything after -rc).
     if tag == version or tag.startswith(version + "-rc"):
         return OTA, f"firmware release {tag} of {version}"
@@ -124,7 +124,7 @@ def classify(
     )
 
 
-def _classify_virtual(tag: str, version: str) -> tuple[str | None, str]:
+def _classify_virtual(tag: str, version: str, name: str) -> tuple[str | None, str]:
     rest = tag.removeprefix(VIRTUAL_PREFIX)
     if rest == version:
         return VIRTUAL, f"virtual release {tag} of {version}"
@@ -134,7 +134,7 @@ def _classify_virtual(tag: str, version: str) -> tuple[str | None, str]:
             return VIRTUAL, f"virtual release {tag} of {version}"
         return None, f"virtual tag {tag}: -{seq} is not a release number (use -1, -2, ...)"
     return None, (
-        f"virtual tag {tag} does not name NIMBUS_FW_VERSION {version} "
+        f"virtual tag {tag} does not name {name} {version} "
         f"(expected {VIRTUAL_PREFIX}{version} or {VIRTUAL_PREFIX}{version}-N)"
     )
 
@@ -153,28 +153,16 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     version, engine2_version = read_version(text), read_engine2_version(text)
     print(f"tag={args.tag} version.h={version} engine2={engine2_version}")
-    engine = 1
-    if version and not args.tag.startswith(VIRTUAL_PREFIX):
-        engine, why = release_engine(args.tag, args.root)
-        if engine is None:
-            print(f"::error::{why}")
-            return 1
-    elif version and engine2_version and release_engine(engine2_version, args.root)[0] == 2:
-        # Lane E2-FLIP: nimbusd builds engine 1; on a tree whose stable release builds engine 2 its quoted
-        # line (v5.1.99 on main) is no release, so a hosted image is cut from the released engine's branch.
-        print(
-            f"::error::tag {args.tag}: this tree's stable release builds engine 2, so its engine-1 line {version} "
-            "is no release; cut a hosted (nimbusd) image from the released engine's branch (release/v5.2.x)"
-        )
+    engine, why = (2, "") if args.tag.startswith(VIRTUAL_PREFIX) else release_engine(args.tag, args.root)
+    if version and engine is None:
+        print(f"::error::{why}")
         return 1
-    channel, reason = classify(args.tag, version, engine2_version, engine)
+    channel, reason = classify(args.tag, version, engine2_version, engine or 1)
     if channel is None:
         print(f"::error::{reason}")
         return 1
-    fw = engine2_version if channel == OTA and engine == 2 else version
-    nimbusd = "true" if fw == version else "false"  # nimbusd builds engine 1 and reports the quoted line
-    # fw_e2: the engine-2 line, which the image's engine-2 smoke compares against (lane E2-Z7, G29).
-    lines = f"channel={channel}\nfw={fw}\nnimbusd={nimbusd}\nfw_e2={engine2_version or ''}\n"
+    fw = engine2_version if engine == 2 else version
+    lines = f"channel={channel}\nfw={fw}\nnimbusd={'true' if engine == 2 else 'false'}\n"
 
     out = os.environ.get("GITHUB_OUTPUT")
     if out:

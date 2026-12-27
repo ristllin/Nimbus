@@ -72,7 +72,10 @@ COPY --from=build /src/nimbusd/build/nimbusd /usr/local/bin/nimbusd
 ARG NIMBUSD_IMAGE_TAG=""
 USER nimbus
 VOLUME ["/data"]
+# NIMBUSD_ENGINE=2: a hosted instance runs engine 2. The image sets it, so an instance put back to an older
+# image runs that image's own engine again.
 ENV NIMBUSD_DATA_DIR=/data \
+    NIMBUSD_ENGINE=2 \
     NIMBUSD_CONTROL_ADDR=127.0.0.1 \
     NIMBUSD_CONTROL_PORT=8787 \
     NIMBUSD_IMAGE_TAG=${NIMBUSD_IMAGE_TAG}

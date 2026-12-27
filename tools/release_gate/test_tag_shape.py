@@ -131,11 +131,11 @@ def test_read_version_matches_the_smoke_steps_sed_on_the_real_header():
 # --- the CLI the workflow calls ---------------------------------------------
 @pytest.fixture
 def version_h(tmp_path, monkeypatch):
-    # The release rows resolve on a copy in the engine-1 position, so these hold in either
+    # The release rows resolve on a copy in the engine-2 position, so these hold in either
     # position of the real [engine_default] (lane E2-Z4).
-    monkeypatch.setattr(ts, "REPO", release_root(tmp_path / "e1"))
+    monkeypatch.setattr(ts, "REPO", release_root(tmp_path / "e2", engine="engine2"))
     p = tmp_path / "version.h"
-    p.write_text(f'#define NIMBUS_FW_VERSION "{VER}"\n', encoding="utf-8")
+    p.write_text(f'#define NIMBUS_FW_VERSION_ENGINE2 "{VER}"\n#define NIMBUS_FW_VERSION "{E1V}"\n', encoding="utf-8")
     return p
 
 
@@ -151,7 +151,7 @@ def gh_output(tmp_path, monkeypatch):
 @pytest.mark.parametrize("tag,want", [("v4.5.7", "ota"), ("v4.5.7-rc1", "ota"), ("vn-v4.5.7-1", "virtual")])
 def test_cli_writes_the_channel_output(version_h, gh_output, capsys, tag, want):
     assert ts.main(["--tag", tag, "--version-h", str(version_h)]) == 0
-    assert gh_output.read_text(encoding="utf-8").startswith(f"channel={want}\nfw={VER}\nnimbusd=true\nfw_e2=")
+    assert gh_output.read_text(encoding="utf-8").startswith(f"channel={want}\nfw={VER}\nnimbusd=true\n")
     assert f"channel={want}" in capsys.readouterr().out
 
 
@@ -164,7 +164,7 @@ def test_cli_refusal_exits_1_and_writes_no_channel(version_h, gh_output, capsys)
 def test_cli_tag_defaults_to_github_ref_name(version_h, gh_output, monkeypatch):
     monkeypatch.setenv("GITHUB_REF_NAME", "vn-v4.5.7")
     assert ts.main(["--version-h", str(version_h)]) == 0
-    assert gh_output.read_text(encoding="utf-8").startswith(f"channel=virtual\nfw={VER}\nnimbusd=true\nfw_e2=")
+    assert gh_output.read_text(encoding="utf-8").startswith(f"channel=virtual\nfw={VER}\nnimbusd=true\n")
 
 
 def test_cli_fails_closed_in_a_workflow_without_github_output(version_h, monkeypatch, capsys):
@@ -418,10 +418,10 @@ def run_cli(root, tag):
 
 
 @pytest.mark.parametrize("tag", [E2V, E2V + "-rc1"])
-def test_an_engine2_candidate_tag_with_its_entry_is_ota_and_skips_nimbusd(tmp_path, gh_output, tag):
+def test_an_engine2_candidate_tag_with_its_entry_is_ota_and_ships_nimbusd(tmp_path, gh_output, tag):
     root = release_root(tmp_path, dict(CAND_E2, tag=tag))
     assert run_cli(root, tag) == 0
-    assert gh_output.read_text(encoding="utf-8") == f"channel=ota\nfw={E2V}\nnimbusd=false\nfw_e2={E2V}\n"
+    assert gh_output.read_text(encoding="utf-8") == f"channel=ota\nfw={E2V}\nnimbusd=true\n"
 
 
 def test_an_engine2_tag_without_a_candidate_entry_is_refused(tmp_path, gh_output, capsys):
@@ -448,16 +448,32 @@ def test_after_the_flip_the_stable_tag_names_the_engine2_line(tmp_path, gh_outpu
     root = release_root(tmp_path, engine="engine2")
     assert run_cli(root, E1V) == 1
     assert run_cli(root, E2V) == 0
-    assert gh_output.read_text(encoding="utf-8") == f"channel=ota\nfw={E2V}\nnimbusd=false\nfw_e2={E2V}\n"
+    assert gh_output.read_text(encoding="utf-8") == f"channel=ota\nfw={E2V}\nnimbusd=true\n"
 
 
-def test_a_virtual_tag_always_names_the_engine1_line_nimbusd_builds(tmp_path, gh_output):
-    # On a tree whose stable rows build engine 1 (a release branch): a vn- tag names the quoted line. With
-    # the stable rows on engine 2 every vn- tag is refused (lane E2-FLIP, the test below).
+def test_an_engine1_firmware_tag_ships_no_hosted_image(tmp_path, gh_output):
+    # The image runs engine 2 and reports that line, so under an engine-1 tag it would name another version.
     root = release_root(tmp_path, engine="engine1")
-    assert run_cli(root, "vn-" + E2V) == 1
-    assert run_cli(root, "vn-" + E1V) == 0
-    assert gh_output.read_text(encoding="utf-8") == f"channel=virtual\nfw={E1V}\nnimbusd=true\nfw_e2={E2V}\n"
+    assert run_cli(root, E1V) == 0
+    assert gh_output.read_text(encoding="utf-8") == f"channel=ota\nfw={E1V}\nnimbusd=false\n"
+
+
+@pytest.mark.parametrize("engine", ["engine1", "engine2"])
+@pytest.mark.parametrize("seq", ["", "-1", "-12"])
+def test_a_virtual_tag_names_the_engine2_line_the_image_reports(tmp_path, gh_output, engine, seq):
+    # Lane E2-MOV1: whatever the firmware rows build, nimbusd/Dockerfile sets engine 2.
+    root = release_root(tmp_path, engine=engine)
+    assert run_cli(root, f"vn-{E1V}{seq}") == 1
+    assert gh_output.read_text(encoding="utf-8") == ""
+    assert run_cli(root, f"vn-{E2V}{seq}") == 0
+    assert gh_output.read_text(encoding="utf-8") == f"channel=virtual\nfw={E2V}\nnimbusd=true\n"
+
+
+def test_the_image_sets_engine_2_in_its_runtime_stage():
+    # Lane E2-MOV1: the image's own setting, so it leaves with the image on a way back. engineChoice reads it
+    # (nimbusd/src/engine2_parity.h); an instance's own mem/engine.json still wins.
+    runtime = (REPO / "nimbusd" / "Dockerfile").read_text(encoding="utf-8").split("\nFROM ")[-1]
+    assert re.search(r"^(?:ENV |     *)NIMBUSD_ENGINE=2\b", runtime, re.MULTILINE)
 
 
 def test_an_unreadable_table_refuses(tmp_path, gh_output):
@@ -468,7 +484,7 @@ def test_an_unreadable_table_refuses(tmp_path, gh_output):
 
 def test_release_yml_takes_fw_and_nimbusd_from_tag_shape():
     # Lane E2-Z4 (audit G20): the smoke compares against the version tag-shape proved (no second
-    # reading of version.h by sed), and the nimbusd image is skipped on an engine-2 firmware tag.
+    # reading of version.h by sed), and the nimbusd image is skipped where it would report another.
     text = release_yml()
     shape = workflow_jobs(text)[CLASSIFIER]
     lines = [line.strip() for line in shape["body"]]
@@ -481,37 +497,14 @@ def test_release_yml_takes_fw_and_nimbusd_from_tag_shape():
     assert "sed " not in nimbusd and "include/version.h" not in nimbusd.split("Smoke")[-1]
 
 
-def test_release_yml_smokes_engine_2_on_the_same_image():
-    # Lane E2-Z7 (audit G29): a second smoke runs the just-built image with NIMBUSD_ENGINE=2 and a stand-in key
-    # (no request is made: nothing is asked), and proves /api/state says engine 2 with the engine-2 version line
-    # tag-shape read (fw_e2), that engine 2 was not refused and that the daemon still runs.
-    text = release_yml()
-    shape = workflow_jobs(text)[CLASSIFIER]
-    assert "fw_e2: ${{ steps.shape.outputs.fw_e2 }}" in [line.strip() for line in shape["body"]]
-    nimbusd = "\n".join(workflow_jobs(text)["nimbusd-image"]["body"])
-    e2 = nimbusd.split("Smoke - engine 2")[1].split("- name:")[0]
-    assert "FW_E2: ${{ needs.tag-shape.outputs.fw_e2 }}" in e2
-    assert "-e NIMBUSD_ENGINE=2" in e2
-    assert '"engine":2' in e2 and r'\"fw\":\"${FW_E2}\"' in e2 and "engine2Refused" in e2
-    assert "{{.State.Running}}" in e2
-    assert "sed " not in e2 and "include/version.h" not in e2
-
-
-def test_tag_shape_names_the_engine_2_line(tmp_path, gh_output):
-    root = release_root(tmp_path)
-    assert run_cli(root, E1V) == 0
-    assert f"fw_e2={E2V}\n" in gh_output.read_text(encoding="utf-8")
-
-
-# --- a Virtual Nimbus tag on a tree whose stable release builds engine 2 (lane E2-FLIP, review E) -----
-def test_a_virtual_tag_is_refused_while_the_stable_release_builds_engine_2(tmp_path, capsys):
-    """nimbusd builds engine 1 and reports the quoted line. On a tree whose stable rows build engine 2
-    (main since v6.0.0, engine-1 line v5.1.99), that line is no release: a vn- tag would label a hosted
-    image older than the v5.2.1 it replaces, so it is refused; hosted images are cut from the released
-    engine's branch. With the stable rows on engine 1 (a release branch, the rollback branch) it passes."""
-    flipped = release_root(tmp_path / "e2", engine="engine2")
-    assert run_cli(flipped, f"vn-{E1V}") == 1
-    assert "hosted" in capsys.readouterr().out
-    assert run_cli(flipped, f"vn-{E1V}-1") == 1
-    kept = release_root(tmp_path / "e1", engine="engine1")
-    assert run_cli(kept, f"vn-{E1V}") == 0
+def test_release_yml_smokes_the_image_as_an_instance_runs_it():
+    # Lane E2-MOV1: the just-built image with a stand-in key (nothing is asked of it) and no engine setting, as the
+    # hosted instances start it: /api/state says engine 2, not refused, with the tag's version, and it still runs.
+    nimbusd = "\n".join(workflow_jobs(release_yml())["nimbusd-image"]["body"])
+    assert nimbusd.count("- name: Smoke") == 1
+    smoke = nimbusd.split("- name: Smoke")[1].split("- name:")[0]
+    assert "NIMBUSD_ENGINE" not in smoke
+    assert "-e ANTHROPIC_API_KEY=smoke-stand-in-not-a-key" in smoke
+    assert '"engine":2' in smoke and r'\"fw\":\"${FW}\"' in smoke and "engine2Refused" in smoke
+    assert r'\"image\":\"nimbusd:${GITHUB_REF_NAME}\"' in smoke
+    assert "{{.State.Running}}" in smoke
