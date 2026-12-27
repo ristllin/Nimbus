@@ -10,7 +10,7 @@
 // - CUM-454: while the gate is up nothing of the app shows through: the sidebar/bottom
 //   bar and the panes are hidden and the page does not scroll; a sign-in that resumes
 //   without a reload restores all of it.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, assertPane } from './_helpers.mjs';
 
 async function toRecovery(page) {

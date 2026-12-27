@@ -5,7 +5,7 @@
 // person changed and has not saved; a successful save lets the control follow the device
 // again; a failed save keeps the edit and says so; an untouched control still follows the
 // device. Driven on the harness's own clock (page.clock), so no test waits in real time.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { ORCH } from '../fixtures.mjs';
 

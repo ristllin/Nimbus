@@ -10,7 +10,7 @@
 //     control is changed again;
 //  4. a Save posts only its own subtab's fields (Models never posts an unsaved Tool use edit);
 //  5. a refresh that left before a save and answers after it does not undo the save.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { ORCH, STATE } from '../fixtures.mjs';
 

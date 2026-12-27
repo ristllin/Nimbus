@@ -16,7 +16,7 @@
 //   - a Budgets row with a $ cap says when nothing prices the provider's spend;
 //   - nothing scrolls sideways at 375 px.
 // Set SHOTS_DIR to archive the review screenshots (light and dark, desktop and 375 px).
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { seedToken, openApp } from './_helpers.mjs';

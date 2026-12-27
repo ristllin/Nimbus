@@ -6,7 +6,7 @@
 // "No skill named" (and offers New). Each card in the panel at the bottom is a button that loads its
 // skill and brings the editor into view. Screenshots land in screenshots/ (or
 // SHOT_DIR) for a person to look at.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { TOOLS } from '../fixtures.mjs';
 

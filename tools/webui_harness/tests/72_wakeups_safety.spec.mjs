@@ -4,7 +4,7 @@
 // and shows only the REAL controls - the Downloads trust policy and the guest
 // moderation gates (wired to /api/orch). The old safeIn/safeOut/safeMedia gates
 // were retired (they posted to /api/safety, which no firmware ever served).
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { ORCH } from '../fixtures.mjs';
 

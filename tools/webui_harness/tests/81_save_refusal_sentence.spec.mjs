@@ -7,7 +7,7 @@
 // that carries a code ("bad_action") is not a sentence and keeps the fallback.
 // The refusals are mocked with page.route, so this is a host-harness spec (T4); on
 // a real device the same sentence comes from POST /api/orch itself.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 const KEY_SENTENCE = 'That Mistral key has a space or a hidden character in it';

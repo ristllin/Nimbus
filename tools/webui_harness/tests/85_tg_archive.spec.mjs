@@ -1,7 +1,7 @@
 // The Telegram archive view (Memory): browse by chat and day, open an item, and
 // export a day as a ZIP. Every read goes through the token-carrying fetch shim; row
 // fields from the archive are shown as text, never markup.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 const CHAT = '123456789', DAY = '2026-10-21';

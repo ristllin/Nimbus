@@ -11,7 +11,7 @@
 // webui_page.h), so the field the UI posts here is the field the VN posts. Reads only
 // the captured POST body + visible DOM, so it also runs against a real nimbusd-served
 // page over LAN (TARGET=device) unchanged.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 // A keyless /api/orch payload with every first-class provider present, so each row

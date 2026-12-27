@@ -3,7 +3,7 @@
 //  - a legacy ?t= sign-in link is accepted once, stripped, and warns
 //  - a one-time ?c= code is exchanged for the token over POST
 //  - naming: "Device sign-in code" (code 1), "Cloud link code" (code 2), "Sign-in QR"
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, collectErrors, openApp } from './_helpers.mjs';
 
 test('file downloads carry the token in a header, never in a URL', async ({ page }) => {

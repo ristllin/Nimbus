@@ -211,6 +211,7 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 #modalOv .mact button.ghost{background:var(--raise3);color:var(--ink2);font-weight:550}
 #modalOv .mact button.danger{background:var(--crit);color:#2a0710}
 #modalOv .mact button[disabled]{opacity:.45;cursor:not-allowed;filter:none}
+button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 /* Icon rail (CUM-25): on narrower desktops/tablets the sidebar collapses to
    icons only, reclaiming width for the content. Labels return above 1080 px.
    The full nav is still keyboard-reachable; each button keeps its title tooltip. */
@@ -1179,6 +1180,14 @@ a.mdlk{color:var(--teal)}
 </div>
 
 <script>
+
+const _told=new WeakSet();
+function _tell(e){if(!(e instanceof Error))e=new Error(e);if(!_told.has(e)){_told.add(e);console.error('Page error:',e);}}
+function _quiet(e){if((e instanceof ReferenceError||e instanceof TypeError||e instanceof RangeError)&&!e.net)_tell(e);}
+function _try(f){try{return f();}catch(e){_tell(e);}}
+const _net=e=>{if(e instanceof Error)e.net=1;throw e;};
+const _catch=Promise.prototype.catch;
+Promise.prototype.catch=function(f){return _catch.call(this,e=>{_quiet(e);if(f)return f(e);throw e;});};
 const $=id=>document.getElementById(id);
 
 const SAVES={fetchpolsave:'fetchpolmsg fetchpol',modSave:'modmsg modInbound modOutbound modInjection',
@@ -1207,17 +1216,17 @@ var _wg=0,_wn=0;
   return f(u,Object.assign({signal:c.signal},o)).then(r=>{d();return r;},e=>{d();throw c.signal.aborted?'timeout':e;});};}
 function _fresh(g){return !_wn&&g===_wg;}
 
-let HOSTED=false;try{HOSTED=(window.NIMBUS_HOSTED===true);}catch(e){}
+let HOSTED=false;try{HOSTED=(window.NIMBUS_HOSTED===true);}catch(e){_quiet(e);}
 
 let _memTok='';
-function nimbusTok(){try{return localStorage.getItem('nimbusTok')||_memTok;}catch(e){return _memTok;}}
+function nimbusTok(){try{return localStorage.getItem('nimbusTok')||_memTok;}catch(e){_quiet(e);return _memTok;}}
 
-function setTok(t){_memTok=t;try{localStorage.setItem('nimbusTok',t);return localStorage.getItem('nimbusTok')===t;}catch(e){return false;}}
+function setTok(t){_memTok=t;try{localStorage.setItem('nimbusTok',t);return localStorage.getItem('nimbusTok')===t;}catch(e){_quiet(e);return false;}}
 
 let _signinMigrated=false;
 (function(){
   try{const legacy=sessionStorage.getItem('nimbusTok');   // migrate pre-R2 tabs
-      if(legacy&&!nimbusTok())setTok(legacy);}catch(e){}
+      if(legacy&&!nimbusTok())setTok(legacy);}catch(e){_quiet(e);}
   const u=new URLSearchParams(location.search).get('t');
 
   if(u&&setTok(u)){
@@ -1240,7 +1249,7 @@ let _signinMigrated=false;
     const ac=typeof AbortController==='function'?new AbortController():null;
     const t=setTimeout(()=>{if(ac)ac.abort();},18000);
     const end=()=>{clearTimeout(t);if(_gwait.get(j.key)===j.p)_gwait.delete(j.key);_gbusy=false;_gnext();};
-    j.run(ac?ac.signal:undefined).then(r=>r.blob().then(b=>new Response(b,{status:r.status,statusText:r.statusText,headers:r.headers})))
+    j.run(ac?ac.signal:undefined).then(r=>r.blob().then(b=>new Response(b,{status:r.status,statusText:r.statusText,headers:r.headers}),_net))
       .then(r=>{end();j.ok(r);},e=>{end();j.no(e);});
   }
   window.fetch=function(url,opt){
@@ -1252,7 +1261,7 @@ let _signinMigrated=false;
     // Taken from the address as the page wrote it, before the base rewrite below (through the tunnel it gains /d/<id>).
     const measure=typeof url==='string'&&url.indexOf('/api/audio/')===0;
     if(_base&&typeof url==='string'&&url.charAt(0)==='/'&&url.charAt(1)!=='/')url=_base+url;
-    const go=sig=>_f(url,sig?Object.assign({},opt,{signal:sig}):opt).then(r=>{if(r.status===401)showAuth();return r;});
+    const go=sig=>_f(url,sig?Object.assign({},opt,{signal:sig}):opt).then(r=>{if(r.status===401)showAuth();return r;},_net);
     // A write makes every read after it a new request (second read 2): an answer issued before the write is never
     // handed to a loader called after it (lane E2-UI1's refresh ordering stays whole). The map is cleared when the
     // write starts and again when it settles, so a read sent while the write ran is not joined by a loader after it.
@@ -1348,31 +1357,18 @@ if(!nimbusTok())document.addEventListener('DOMContentLoaded',showAuth);
 const DEST={home:['dash'],chat:['chat'],memory:['mem'],assistant:['harness','usage','gov'],device:['set']};
 
 function loadPane(p){
- try{
-  if(p==='dash'){   // Home: active sessions + health load immediately, not on the next poll
-    if(typeof loadOrch==='function')loadOrch();
-    if(typeof loadHealth==='function')loadHealth();
-  }
-  if(p==='gov'){if(typeof loadLoops==='function')loadLoops();
-    if(typeof loadWakeups==='function')loadWakeups();
-    if(typeof loadSafety==='function')loadSafety();}
-
-  if(p==='mem'){if(typeof loadMemDash==='function')loadMemDash();if(typeof loadFiles==='function')loadFiles();}
-  if(p==='harness'){if(typeof loadOrch==='function')loadOrch();if(typeof loadModels==='function'&&$('subpane-llm')&&$('subpane-llm').offsetParent!==null)loadModels();if(typeof loadConnectors==='function')loadConnectors();if(typeof loadTools==='function')loadTools();if(typeof loadSkills==='function')loadSkills();}
-  if(p==='usage'){if(typeof loadOrch==='function')loadOrch();if(typeof loadFetchQ==='function')loadFetchQ();if(typeof loadUsageHistory==='function')loadUsageHistory();}
-  if(p==='chat'&&typeof loadChatHistory==='function')loadChatHistory();
-  if(p==='set'){if(typeof loadThemes==='function')loadThemes();if(typeof loadConnect==='function')loadConnect();if(typeof loadWifi==='function')loadWifi();}
- }catch(e){/* one pane's lazy load must never kill navigation */}
+  const L={dash:[loadOrch,loadHealth],gov:[loadLoops,loadWakeups,loadSafety],mem:[loadMemDash,loadFiles],
+    harness:[loadOrch,()=>{if($('subpane-llm').offsetParent!==null)loadModels();},loadConnectors,loadTools,loadSkills],
+    usage:[loadOrch,loadFetchQ,loadUsageHistory],chat:[loadChatHistory],set:[loadThemes,loadConnect,loadWifi]}[p]||[];
+  L.forEach(f=>_try(()=>f()));
 }
 
 function goDest(dest){
   const panes=DEST[dest]; if(!panes)return;
-  try{
-    document.querySelectorAll('.pane').forEach(p=>p.style.display='none');
-    document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===dest));
-    panes.forEach(id=>{const el=$('pane-'+id); if(el)el.style.display='';loadPane(id);});
-  }catch(e){/* navigation must never throw out of a tab click */}
-  try{window.scrollTo(0,0);}catch(e){}
+  document.querySelectorAll('.pane').forEach(p=>p.style.display='none');
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.p===dest));
+  panes.forEach(id=>{const el=$('pane-'+id); if(el)el.style.display='';loadPane(id);});
+  _try(()=>window.scrollTo(0,0));
 }
 document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>goDest(b.dataset.p));
 
@@ -1440,7 +1436,7 @@ function applyHostedChrome(){
     ];
     const tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
     for(let n=tw.nextNode();n;n=tw.nextNode())HOSTED_WORDS.forEach(w=>{if(n.nodeValue.indexOf(w[0])>=0)n.nodeValue=n.nodeValue.replace(w[0],w[1]);});
-  }catch(e){}
+  }catch(e){_quiet(e);}
 }
 applyHostedChrome();
 
@@ -1459,7 +1455,7 @@ function applyHostedCloudChrome(){
 
     ['idTokenRow','cxTokenRow'].forEach(id=>{const el=$(id); if(el)el.style.display='none';});
     const rg=$('regenTok'); if(rg&&rg.parentNode)rg.parentNode.style.display='none';
-  }catch(e){}
+  }catch(e){_quiet(e);}
 }
 applyHostedCloudChrome();
 
@@ -1476,7 +1472,7 @@ function applyHostedConnectivity(){
       n.textContent='Networking is managed by the platform; this instance is reachable through its cloud link.';
       wg.parentNode.insertBefore(n,wg);
     }
-  }catch(e){}
+  }catch(e){_tell(e);}
 }
 applyHostedConnectivity();
 
@@ -1492,14 +1488,14 @@ function applyHostedBattery(){
       n.textContent='Battery and power are managed by the platform; this instance runs on external power.';
       anchor.parentNode.insertBefore(n,anchor);
     }
-  }catch(e){}
+  }catch(e){_tell(e);}
 }
 applyHostedBattery();
 
 (function(){try{if(localStorage.getItem('nimbusJustOnboarded')==='1'){
   localStorage.removeItem('nimbusJustOnboarded');
   const w=$('whatNext'); if(w)w.style.display='';
-}}catch(e){}
+}}catch(e){_quiet(e);}
 const dz=$('whatNextDismiss'); if(dz)dz.onclick=()=>{const w=$('whatNext'); if(w)w.style.display='none';};})();
 
 
@@ -1869,7 +1865,14 @@ function _degradedBanner(g){
   const show=items.length?'block':'none';
   if(b.style.display!==show)b.style.display=show;
 }
+
+const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin fwCheck autoUpd usbCfm cloudPair',
+  orch:'orchHost sttProv ttsProv ttsOn orchLoop midFail codeSbx orchTrace'};
+function _waiting(k,off){[..._WAIT[k].split(' ').map($),...(k==='state'?$('modehdr').children:[])].forEach(e=>{if(e||!HOSTED)e.disabled=off;});if(!off)_WAIT[k]='';}
+_waiting('state',true);_waiting('orch',true);
 function applyState(d){
+_try(()=>{
+  if(_WAIT.state)_waiting('state',false);
   if(d.storeSD!==undefined){GB.sd=!!d.storeSD&&!d.sdLost;_chatTraceHint();}
   if(d.nvs)_nvsBanner(d.nvs,d.nvsReserve);
   _degradedBanner(d.degraded);
@@ -1877,10 +1880,14 @@ function applyState(d){
   if($('sdFormatRow'))$('sdFormatRow').style.display=(d.files&&d.files.canFormat)?'block':'none';
   _sdFormatNote(d.files);
 
+});
+_try(()=>{
   if(d.hasRing!==undefined&&$('ringsimwrap'))$('ringsimwrap').style.display=d.hasRing?'':'none';
   if(d.hasRing===false&&$('ringGroup'))$('ringGroup').style.display='none';
   else if(d.hasRing===true&&$('ringGroup'))$('ringGroup').style.display='';
 
+});
+_try(()=>{
   if(d.cloud&&$('cloudLine')){
     var c=d.cloud;
 
@@ -1899,7 +1906,7 @@ function applyState(d){
         fetch('/api/qr?data='+encodeURIComponent(link)).then(r=>r.ok?r.text():Promise.reject(r.status))
           .then(svg=>{qbox.innerHTML=svg;}).catch(()=>{qbox.textContent='';});}
       var cp=$('cloudCopy');
-      if(cp)cp.onclick=()=>{if(navigator.clipboard&&c.code)navigator.clipboard.writeText(c.code).then(()=>toast('Cloud link code copied'));};
+      if(cp)cp.onclick=()=>_copy(c.code,'Cloud link code copied');
     }
     $('cloudPair').style.display=(c.paired||pairing)?'none':'inline-block';
     $('cloudUnpair').style.display=c.paired?'inline-block':'none';
@@ -1923,6 +1930,8 @@ function applyState(d){
     }
   }
 
+});
+_try(()=>{
   if(d.ota!==undefined&&$('fwState')){
     $('fwCur').textContent=(d.fw||'')+' ('+(d.build||'')+')';
     $('fwLatest').textContent=d.otaLatest||'not checked yet';
@@ -1998,9 +2007,13 @@ function applyState(d){
         error:e=>(e&&e.msg)||'Couldn\'t start the update. Try again in a few minutes. (ref U03)'});   // the device's line, by its code
       });};
   }
+});
+_try(()=>{
   renderDevTiles(d);
   if(d.fw){const fv=$('fwver'); if(fv)fv.textContent=d.fw+(d.build&&d.build!==d.fw?(' ('+d.build+')'):''); fv&&(fv.title='firmware version (build id)'); const hv=$('hostedFwVer'); if(hv)hv.textContent=d.fw+(d.build&&d.build!==d.fw?(' ('+d.build+')'):'');}
 
+});
+_try(()=>{
   if(d.batt){
 
     const bLive=!!d.batt.settingsLive;
@@ -2025,6 +2038,8 @@ function applyState(d){
             var br=$('battRestartRow'); if(br)br.style.display='';}).catch(failToast);};}
   }
 
+});
+_try(()=>{
   var bt=d.batt;
 
   if(bt&&!HOSTED){
@@ -2111,9 +2126,13 @@ function applyState(d){
     }
   } else { $('battsec').style.display='none'; }
 
+});
+_try(()=>{
   if(d.apSsid!==undefined){const e=$('idApSsid');if(e)e.textContent=d.apSsid;
     const c=$('cxApSsid');if(c)c.textContent=d.apSsid;}
 
+});
+_try(()=>{
   if(d.mdns!==undefined){const e=$('idMdns');if(e)e.textContent=d.mdns;}
   if(d.staIp!==undefined&&d.staIp!==_lastStaIp){
     if(_lastStaIp!==null&&typeof loadConnect==='function')loadConnect();
@@ -2125,6 +2144,8 @@ function applyState(d){
 
     const bn=$('brandName');if(bn)bn.textContent=d.devName||'Nimbus';
     if(d.devName)document.title=d.devName;}
+});
+_try(()=>{
   if(d.clock){
     const wasSynced=window.CLOCK&&window.CLOCK.synced; window.CLOCK=d.clock;
     const tzi=$('devTz');
@@ -2155,6 +2176,8 @@ function applyState(d){
 
     if(!wasSynced&&d.clock.synced&&typeof loadLoops==='function')loadLoops();
   }
+});
+_try(()=>{
   const kb=x=>Math.round((x||0)/1024)+' KB', mb=x=>((x||0)/1048576).toFixed(1)+' MB';
 
   const sz=x=>{x=x||0; return x<1048576?kb(x):(x<1073741824?mb(x):(x/1073741824).toFixed(1)+' GB');};
@@ -2168,6 +2191,8 @@ function applyState(d){
       '<span class=hint> - memories and history'+(d.storeSD?'':' (insert an SD card for more space)')+'</span><br>'):'')+
     netLine;
 
+});
+_try(()=>{
   var _profNm=['Dark','Balanced','Full'];
   var _pn=p=>_profNm[p]||'Balanced';
   var _setCustProf=p=>{var e=$('custProfName'); if(e)e.textContent=_pn(p);};
@@ -2181,20 +2206,28 @@ function applyState(d){
     ?('Effective battery mode: '+_pn(d.effectiveProfile)+' (adjusted automatically for power)')
     :'';
 
+});
+_try(()=>{
   _put($('mode'),d.mode);
   $('mode').onchange=()=>{ const want=+$('mode').value; switchMode(want).then(ok=>{ if(!ok)$('mode').value=d.mode; }); };
 
+});
+_try(()=>{
   const mh=$('modehdr'); if(mh){[...mh.children].forEach(b=>{
     const mv=+b.dataset.m; b.classList.toggle('on',mv===d.mode); b.classList.toggle('nf',mv===0);
     b.onclick=()=>{ if(mv!==d.mode) switchMode(mv); };
   });}
 
+});
+_try(()=>{
   if(d.mode!==undefined){
     const notifier=(d.mode===0);
     const bl=$('btOrchLine'); if(bl)bl.style.display=notifier?'none':'';
     const bt=$('btTable'); if(bt)bt.style.display=notifier?'':'none';
   }
 
+});
+_try(()=>{
   if(d.rssi!==undefined)window._rssi=d.rssi;
   if(d.sta&&d.rssi!==undefined&&$('wifiRssi'))$('wifiRssi').textContent=d.rssi+' dBm';
   if(d.sta!==undefined){
@@ -2202,12 +2235,16 @@ function applyState(d){
     _lastSta=d.sta;
   }
 
+});
+_try(()=>{
   const sf=$('scrFlip');
   if(sf){_put(sf,d.scrFlip);
     sf.onchange=()=>{const f=new FormData();f.append('scrFlip',sf.checked?'1':'0');
       fetch('/api/config',{method:'POST',body:f}).then(jok)
         .then(()=>toast(sf.checked?'Display flipped':'Display normal')).catch(failToast);};}
 
+});
+_try(()=>{
   const sm=$('saverMin');
   if(sm&&d.saverMin!==undefined){_put(sm,d.saverMin);
     sm.onchange=()=>{let v=parseInt(sm.value,10);if(isNaN(v))v=5;if(v<0)v=0;if(v>1440)v=1440;sm.value=v;
@@ -2216,7 +2253,9 @@ function applyState(d){
         .then(()=>toast(v===0?'Screen stays on':'Screen rest saved')).catch(failToast);};}
   if(d.tchCal!==undefined)_put($('tchCal'),d.tchCal||'');
 
-  if(tc&&d.touchCap){const w=$('tchCalWrap'); if(w)w.style.display='none';
+});
+_try(()=>{
+  if(d.touchCap){const w=$('tchCalWrap'); if(w)w.style.display='none';
     const or=$('tOrient');
     if(or){or.style.display='';
 
@@ -2226,9 +2265,13 @@ function applyState(d){
         orchApply({tchCal:'0,320,0,240,'+nf}).then(ok=>{if(ok)toast('Touch updated');});};
       $('tSwap').onchange=applyOrient;$('tFlipX').onchange=applyOrient;$('tFlipY').onchange=applyOrient;}}
 
+});
+_try(()=>{
   $('devName').oninput=()=>{$('devName').dataset.dirty=1;};
   $('devNameSave').onclick=()=>apply({devName:$('devName').value})
     .then(ok=>{if(ok)delete $('devName').dataset.dirty;});
+});
+_try(()=>{
   const tz=$('devTz');
   if(tz){tz.oninput=()=>{tz.dataset.dirty=1;};
     $('devTzSave').onclick=()=>apply({devTz:tz.value})
@@ -2238,11 +2281,16 @@ function applyState(d){
     if(tzd&&bt){tzd.textContent='Use this computer\'s timezone ('+(bt.iana||bt.posix)+')';
       tzd.onclick=()=>{tz.value=bt.posix;apply({devTz:bt.posix}).then(ok=>{if(ok){delete tz.dataset.dirty;toast('Timezone set');}});};}
     else if(tzd)tzd.style.display='none';}
+});
+_try(()=>{
   const ds=$('day_starts');ds.oninput=()=>ds.dataset.dirty=1;
   $('day_startsSave').onclick=()=>apply({day_starts:ds.value}).then(ok=>ok&&delete ds.dataset.dirty);
   const csb=$('clockSyncBtn');
   if(csb)csb.onclick=()=>apply({clockSync:1});
 
+});
+_try(()=>{
+  if(!d.params)return;
   META={}; d.params.forEach(p=>META[p.key]=p);
   const host=$('params');
   const psig=d.params.map(p=>p.key).join();
@@ -2254,8 +2302,16 @@ function applyState(d){
     if(i&&document.activeElement!==i&&!i.dataset.dirty&&String(i.value)!==String(p.value))i.value=p.value;
     const e=$('eff_'+p.key); if(e)e.innerHTML=effHtml(p);
   });
+});
 }
 
+
+function _copy(t,said){
+  const old=()=>{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;top:0;opacity:0';
+    document.body.appendChild(a);a.select();const ok=document.execCommand('copy');a.remove();if(!ok)throw 'refused';};
+  return (navigator.clipboard?navigator.clipboard.writeText(t).catch(old):Promise.resolve().then(old))
+    .then(()=>toast(said)).catch(()=>toast("Couldn't copy. Select it instead.",6000));
+}
 let _toastT;
 function toast(msg,ms){const t=$('toast'); if(!t)return; t.textContent=msg||'Saved';
   t.classList.add('show'); clearTimeout(_toastT); _toastT=setTimeout(()=>t.classList.remove('show'),ms||1400);}
@@ -2338,7 +2394,7 @@ function _tzName(iana,t,offEast){
   for(const loc of ['en-US','en-GB']){
     try{const part=new Intl.DateTimeFormat(loc,{timeZone:iana||undefined,timeZoneName:'short'}).formatToParts(new Date(t))
         .find(x=>x.type==='timeZoneName');const n=part?part.value:'';
-      if(/^[A-Za-z]{3,6}$/.test(n)&&(offEast===0||!/^(GMT|UTC)$/i.test(n)))return n;}catch(e){}
+      if(/^[A-Za-z]{3,6}$/.test(n)&&(offEast===0||!/^(GMT|UTC)$/i.test(n)))return n;}catch(e){_quiet(e);}
   }
   const a=Math.abs(offEast);
   return '<'+(offEast<0?'-':'+')+_tzPad(Math.floor(a/60))+(a%60?_tzPad(a%60):'')+'>';
@@ -2388,7 +2444,7 @@ function _tzRuleFor(y,to){
 
 function tzFromBrowser(now){
   let iana='';
-  try{iana=Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(e){return null;}
+  try{iana=Intl.DateTimeFormat().resolvedOptions().timeZone||'';}catch(e){_quiet(e);return null;}
   const y=(now||new Date()).getFullYear(), t0=Date.UTC(y,0,1), t6=Date.UTC(y,6,1);
   const jan=_tzOffAt(t0), jul=_tzOffAt(t6), std=Math.min(jan,jul), dst=Math.max(jan,jul);
   const tStd=std===jan?t0:t6, tDst=std===jan?t6:t0;
@@ -2430,7 +2486,7 @@ function loadConnect(){
      if($('cxToken'))$('cxToken').textContent=c.token||'';
 
      if($('idToken')){$('idToken').textContent=c.token||'-';
-       $('idToken').onclick=()=>{if(navigator.clipboard&&c.token){navigator.clipboard.writeText(c.token);toast('Sign-in code copied');}};}
+       $('idToken').onclick=()=>{if(c.token)_copy(c.token,'Sign-in code copied');};}
 
      if($('cxLan')&&(c.url||c.mdnsUrl)){
        const link=(href,label)=>'<a href="'+href+'" target=_blank rel=noopener>'+label+'</a>';
@@ -2440,8 +2496,7 @@ function loadConnect(){
        $('cxLan').innerHTML=parts.join(' &middot; ');
 
        const cb=$('cxLanCopy'), addr=c.mdns||c.ip||c.apIp||'';
-       if(cb&&addr&&navigator.clipboard){cb.style.display='';
-         cb.onclick=()=>navigator.clipboard.writeText(addr).then(()=>toast('Address copied'));}
+       if(cb&&addr){cb.style.display='';cb.onclick=()=>_copy(addr,'Address copied');}
      }
 
      if($('btState'))$('btState').textContent=c.bleOn?(c.bleConn?'on · a device is connected':'on · advertising'):'off (Notifier mode only)';
@@ -2489,22 +2544,25 @@ function loadConnect(){
   const fd=new FormData();fd.append('confirm','FACTORY RESET');fd.append('eraseSd',alsoSd?'1':'0');
   fetch('/api/factory-reset',{method:'POST',body:fd}).then(r=>r.ok?r.json():Promise.reject(r.status)).then(()=>{
 
-    _memTok='';try{localStorage.removeItem('nimbusTok');}catch(e){}
-    document.body.innerHTML='<div style="max-width:460px;margin:18vh auto;padding:0 20px;text-align:center;font-family:inherit;color:var(--ink)">'+
-      '<img src=/logo.svg style="width:52px;height:52px"><h2 style="margin:14px 0 8px">Device is resetting…</h2>'+
-      '<p style="color:var(--ink2);line-height:1.5">Everything has been erased and the device is restarting into first-time setup. '+
-      'Reconnect to its <b>&ldquo;…-setup&rdquo;</b> Wi-Fi network to run the setup wizard.</p></div>';
+    _memTok='';try{localStorage.removeItem('nimbusTok');}catch(e){_quiet(e);}
+    _over('resetScreen','Device is resetting…','Everything has been erased and the device is restarting into first-time setup. '+
+      'Reconnect to its <b>&ldquo;…-setup&rdquo;</b> Wi-Fi network to run the setup wizard.');
   }).catch(st=>toast(st===409?'Couldn\'t erase - reseat the SD card':'Reset failed - try again'));});};
 })();
+
+function _over(id,title,text){
+  _authPaused=true;
+  [...document.body.children].forEach(e=>{e.inert=true;});
+  document.documentElement.style.overflow='hidden';
+  document.body.insertAdjacentHTML('beforeend','<div id='+id+' style="position:fixed;inset:0;z-index:10000;overflow-y:auto;background:var(--bg);color:var(--ink);text-align:center;padding:18vh 20px 20px"><div style="max-width:460px;margin:0 auto">'+
+    '<img src=/logo.svg style="width:52px;height:52px"><h2 style="margin:14px 0 8px">'+title+'</h2><p style="color:var(--ink2);line-height:1.5">'+text+'</p></div></div>');
+}
 
 function doRestart(){
   uiConfirm('Restart the device?\n\nIt restarts and reconnects on its own in about a minute. Nothing is erased.',{ok:'Restart'}).then(go=>{
     if(!go)return;
     fetch('/api/restart',{method:'POST'}).then(r=>r.ok?r.json():Promise.reject(r.status)).then(()=>{
-      _authPaused=true;   // the device is going down; stop the background pollers
-      document.body.innerHTML='<div id=restartScreen style="max-width:460px;margin:18vh auto;padding:0 20px;text-align:center;font-family:inherit;color:var(--ink)">'+
-        '<img src=/logo.svg style="width:52px;height:52px"><h2 style="margin:14px 0 8px">Restarting</h2>'+
-        '<p style="color:var(--ink2);line-height:1.5">It reconnects on its own in about a minute. This page returns when it is back.</p></div>';
+      _over('restartScreen','Restarting','It reconnects on its own in about a minute. This page returns when it is back.');
       let tries=0; const ping=()=>{ tries++;
         fetch('/api/state',{cache:'no-store'})
           .then(r=>{ if(r.ok) location.reload(); else throw 0; })
@@ -2521,10 +2579,7 @@ function doPowerOff(){
     if(!go)return;
     fetch('/api/poweroff',{method:'POST'}).then(r=>r.ok?r.json():Promise.reject(r.status)).then((j)=>{
       const wake=(j&&j.tapWakes)?'Tap its screen to wake it.':'Reconnect its power to turn it back on.';
-      _authPaused=true;   // the device is sleeping; stop the background pollers hitting a dead host
-      document.body.innerHTML='<div id=sleepScreen style="max-width:460px;margin:18vh auto;padding:0 20px;text-align:center;font-family:inherit;color:var(--ink)">'+
-        '<img src=/logo.svg style="width:52px;height:52px"><h2 style="margin:14px 0 8px">The device is off</h2>'+
-        '<p style="color:var(--ink2);line-height:1.5">The screen is off and the device is asleep. '+wake+'</p></div>';
+      _over('sleepScreen','The device is off','The screen is off and the device is asleep. '+wake);
     }).catch((e)=>toast(e===401?'Sign in required':'Couldn\'t power off - try again'));
   });
 }
@@ -2586,14 +2641,15 @@ function wkIn(s){if(s==null)return '';const m=Math.round(s/60);
 
 const WK_GONE='gone';
 function wkPost(body){return fetch('/api/wakeups',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body).toString()}).then(jok).then(j=>((j&&j.ok===false)?Promise.reject(WK_GONE):j));}
+
+function wkSave(action,value,said){run({status:'wkMsg',pending:'Saving…',work:()=>wkPost({action:action,value:value}),ok:()=>said,
+  error:e=>e===WK_GONE?'That save did not apply - try again.':'Couldn\'t save'+(e?(' ('+e+')'):'')+' - try again.'});}
+$('wkPolicy').onchange=()=>{const v=$('wkPolicy').value;wkSave('mode',v,v==='ask'?'Ask me first - new wake-ups wait for approval.':'Wake-ups run silently.');};
+$('wkQuietEnd').onchange=()=>{const v=$('wkQuietEnd').value;wkSave('quiet_end',v,'Quiet hours now end at '+v+'.');};
 function loadWakeups(){
   const sel=$('wkPolicy'); if(!sel)return;
   fetch('/api/wakeups').then(r=>r.ok?r.json():Promise.reject(r.status)).then(d=>{
     if(document.activeElement!==sel)sel.value=d.approvalMode==='ask'?'ask':'auto';
-    sel.onchange=()=>run({status:'wkMsg',pending:'Saving…',
-      work:()=>wkPost({action:'mode',value:sel.value}),
-      ok:()=>sel.value==='ask'?'Ask me first - new wake-ups wait for approval.':'Wake-ups run silently.',
-      error:e=>e===WK_GONE?'That save did not apply - try again.':'Couldn\'t save'+(e?(' ('+e+')'):'')+' - try again.'});
 
     const qe=$('wkQuietEnd');
     if(qe){
@@ -2601,10 +2657,6 @@ function loadWakeups(){
         const mm=Math.max(0,Math.min(1439,d.quietEnd|0));
         qe.value=String(Math.floor(mm/60)).padStart(2,'0')+':'+String(mm%60).padStart(2,'0');
       }
-      qe.onchange=()=>run({status:'wkMsg',pending:'Saving…',
-        work:()=>wkPost({action:'quiet_end',value:qe.value}),
-        ok:()=>'Quiet hours now end at '+qe.value+'.',
-        error:e=>e===WK_GONE?'That save did not apply - try again.':'Couldn\'t save'+(e?(' ('+e+')'):'')+' - try again.'});
     }
     const items=(d.wakeups||[]).filter(w=>w);
 
@@ -2772,7 +2824,6 @@ function run(opts){
   }).catch(e=>{
     const m=opts.error?opts.error(e):((e===401||e&&e.status===401)?'Sign in required, then try again.':'Something went wrong - try again.');
     fbState(el,'error',m);
-    throw e;
   }).finally(()=>{ if(btn)btn.disabled=false; });
 }
 
@@ -3328,14 +3379,20 @@ function _sbxStatus(d){const row=$('codeSbxRow'),st=$('codeSbxStat');if(!st)retu
   if(HOSTED){if(row)row.style.display='none';st.style.display='none';return;}
   st.textContent=SBX_STAT[d.pdfRoute]||'';}
 function applyOrch(d){
+  ORCH=d;
+  const set=(id,v)=>_put($(id),v);
+_try(()=>{
+  if(_WAIT.orch)_waiting('orch',false);
   if(HOSTED&&d.engine===2&&window.__prefsHid){window.__eng=2;window.__prefsHid.forEach(e=>{e.style.display='';});window.__prefsHid=null;loadPrefs();}   // the hosted Rules page runs on engine 2 only
   if(d.fetchPol!=null)_put($('fetchpol'),d.fetchPol);
   ['modInbound','modOutbound','modInjection'].forEach(k=>{if(d[k]!=null)_put($(k),d[k]);});
-  ORCH=d;
-
-  Object.keys(d.providers||{}).forEach(function(n){var pp=d.providers[n];if(!pp)return;
-    if(pp.label)PROVLBL[n]=pp.label; if(pp.keyField)KEYFIELD[n]=pp.keyField;});
   $('orchoff').style.display=d.running?'none':'inline-block';
+
+});
+_try(()=>{
+  if(!d.providers)return;
+  Object.keys(d.providers).forEach(function(n){var pp=d.providers[n];if(!pp)return;
+    if(pp.label)PROVLBL[n]=pp.label; if(pp.keyField)KEYFIELD[n]=pp.keyField;});
   const host=$('provs');
   const sig=Object.keys(d.providers).join();
   if(host.dataset.sig!==sig){       // first load / provider set changed -> build
@@ -3343,20 +3400,28 @@ function applyOrch(d){
     Object.keys(d.providers).forEach(n=>host.appendChild(provRow(n,d.providers[n])));
   } else Object.keys(d.providers).forEach(n=>provSync(n,d.providers[n]));
 
+});
+_try(()=>{
   if(!_provOpenDone){
     _provOpenDone=true;
     const anyVerified=Object.keys(d.providers||{}).some(n=>d.providers[n]&&d.providers[n].verify===1);
-    const grp=host.closest&&host.closest('details.setgroup');
+    const grp=$('provs').closest('details.setgroup');
     if(grp&&!anyVerified)grp.open=true;
   }
 
-  const set=(id,v)=>_put($(id),v);
+});
+_try(()=>{
+  if(!d.cust)return;
   set('custBase',d.cust.base||''); set('custConv',d.cust.conv); set('custModel',d.cust.model||'');
   $('custKey').placeholder=d.cust.hasKey?'Key set - type to replace':'API key';
   if($('custKeyInfo'))$('custKeyInfo').textContent=d.cust.hasKey?keySetText(d.cust.keyTail)+keyUse('custom'):'';
+});
+_try(()=>{
   _orchHostSync(d.orchHost||'');
   renderPrio('provPrioList','provPrio',d.provPrio||'');
   renderPrio('subPrioList','subPrio',d.subPrio||'');
+});
+_try(()=>{
   if(d.sttProv){set('sttProv',d.sttProv); $('sttProv').onchange=()=>orchApply({sttProv:$('sttProv').value});}
   if(d.ttsProv){set('ttsProv',d.ttsProv);
     $('ttsProv').onchange=()=>orchApply({ttsProv:$('ttsProv').value,ttsVoice:''});
@@ -3364,7 +3429,11 @@ function applyOrch(d){
     const _ck=!!(d.providers&&d.providers.cumulo&&d.providers.cumulo.hasKey);
     if(window._vp!==d.ttsProv||window._vck!==_ck){window._vp=d.ttsProv;window._vck=_ck;fillVoices(d.ttsProv, d.ttsVoice||'', _ck);}}
 
+});
+_try(()=>{
   if(d.theme!==undefined){_curTheme=d.theme; if(THEMES){renderThemeChips();renderStatusLegend();}else loadThemes();}
+});
+_try(()=>{
   if(d.hasTav!==undefined){$('tavKey').placeholder=d.hasTav?'Key set - type to replace':'Tavily API key';
 
     const tv=!d.hasTav?'Web search is off - add a key to enable it'
@@ -3378,6 +3447,8 @@ function applyOrch(d){
     $('tavstat').style.color=!d.hasTav?'':d.tavVerify===1?'#7fd1c8':d.tavVerify===0?'#f0687a':'#e0b870';}
   $('tgToken').placeholder=d.hasTg?'Token set - type to replace':'Bot token';
 
+});
+_try(()=>{
   {const r=$('tgReady');
    if(r){const parts=[];
     if(!d.hasTg)parts.push(HOSTED?'• No bot connected. A bot is connected when the instance is created at app.cumulo-nimbus.ai.':'• No bot token yet - Telegram is off (create one with @BotFather)');
@@ -3417,20 +3488,30 @@ function applyOrch(d){
     const bad=parts.some(p=>p[0]==='✗'),warn=parts.some(p=>p[0]==='⚠'||p[0]==='⏳'),setup=parts.some(p=>p[0]==='•');
     r.style.color=bad?'#e77':warn?'#e0b870':setup?'#a7adba':'#7fd1c8';}}
 
+});
+_try(()=>{
   _orchSwitch('orchLoop',d.orchLoop);_orchSwitch('midFail',d.midFail);_orchSwitch('codeSbx',d.codeSbx);
 
+});
+_try(()=>{
   if(d.engine===2&&d.inert)d.inert.forEach(function(x){var e=$(x[0]);if(!e||e.dataset.inert)return;e.dataset.inert=1;
     var c=e.tagName==='INPUT'?(e.closest('label')||e):e,t=c,i,n=c.nextElementSibling,p=document.createElement('p');
     if(x[2]<0){p.className='hint';p.textContent=x[1];c.parentNode.insertBefore(p,n);return;}   // kept, with its line
     for(i=0;i<x[2];i++){t=t.previousElementSibling;if(t)t.style.display='none';}
     if(n&&n.classList.contains('tip'))n.style.display='none';
     c.style.display='none';p.className='hint';p.textContent=x[1];c.parentNode.insertBefore(p,c);});
+});
+_try(()=>{
   if(d.orchTrace!==undefined){_orchSwitch('orchTrace',d.orchTrace);
     GB.trace=!!d.orchTrace||d.engine===2;_chatTraceHint();}   // glass-box honesty; engine 2 always keeps its turn log
   _sbxStatus(d);
 
+});
+_try(()=>{
   if(d.ttsOn!==undefined){const tv=$('ttsOn');
     if(tv){_put(tv,d.ttsOn); tv.onchange=()=>orchApply({ttsOn:tv.checked?1:0});}}
+});
+_try(()=>{
   if(d.loopRounds!==undefined)set('loopRounds',d.loopRounds);
   if(d.e2&&!$('e2Set')){const w=document.createElement('div');w.id='e2Set';d.e2.forEach(r=>w.insertAdjacentHTML('beforeend',
     _e2Row(r)));
@@ -3445,6 +3526,8 @@ function applyOrch(d){
   if($('capProbe'))capProbeUpd();
   if(d.loopDeadline!==undefined)set('loopDeadline',d.loopDeadline);
 
+});
+_try(()=>{
   if(d.usage&&$('usageTiles')){const u=d.usage,kt=n=>(n||0)>=1000?((n/1000).toFixed(1)+'K'):(''+(n||0));
     $('usageTiles').innerHTML=
       _tile('This session',kt(u.sessIn+u.sessOut),'in '+kt(u.sessIn)+' · out '+kt(u.sessOut)+' · '+(u.turns||0)+' turns',0,'')+
@@ -3456,13 +3539,21 @@ function applyOrch(d){
     const _sig=JSON.stringify(_usageBP),_uv=$('subpane-usage');
     if(_sig!==_bpSig){_bpSig=_sig;if(_uv&&_uv.offsetParent)loadUsageModels();}
     renderUsageAll();}
+});
+_try(()=>{
   if(d.sfxLvlN!==undefined){set('sfxLvlN',d.sfxLvlN);set('sfxLvlO',d.sfxLvlO);set('sfxTheme',d.sfxTheme);
     if(d.sfxVol!==undefined){set('sfxVol',d.sfxVol);$('sfxVolPct').textContent=$('sfxVol').value+'%';}
     $('sfxtier').textContent='tier: '+d.sfxTier+(d.sfxSync&&d.sfxSync!=='idle'?' · '+d.sfxSync:'');}
 
+});
+_try(()=>{
   window.__dirDefault=d.directiveDefault||''; window.__dirMax=d.directiveMax||1500;
   set('directive',(d.directive&&d.directive.length)?d.directive:window.__dirDefault);   // a missing field must never surface as literal "undefined" (CUM-214)
+});
+_try(()=>{
   $('memview').textContent=d.mem||'(empty)';
+});
+_try(()=>{
   const j=$('jobs'), dj=$('dashJobs');
   if(!d.jobs||!d.jobs.length){const t=d.running?'none running':'(Orchestrator mode is off)';
     if(j)j.textContent=t; if(dj)dj.textContent=t;}
@@ -3470,6 +3561,7 @@ function applyOrch(d){
     d.jobs.forEach(x=>{h+='<tr><td>'+_sEsc(x.tag)+'</td><td>'+_sEsc(x.backend)+'</td><td>'+_sEsc(x.model)+
       '</td><td>'+_sEsc(x.category)+'</td><td>'+_sEsc(x.state)+'</td></tr>';});
     h+='</table>'; if(j)j.innerHTML=h; if(dj)dj.innerHTML=h;}
+});
 }
 
 const BUDLBL={cumulo:'Cumulo Nimbus',openai:'OpenAI',anthropic:'Anthropic',mistral:'Mistral',zai:'Z.ai',tavily:'Tavily',custom:'Custom'};
@@ -3649,14 +3741,14 @@ function renderBudgets(bp){
 }
 
 let _d1Mem=false;
-function _d1Hint(done){try{if(done){_d1Mem=true;localStorage.setItem('nimbusD1Hint','1');}return _d1Mem||localStorage.getItem('nimbusD1Hint')==='1';}catch(e){return _d1Mem;}}
+function _d1Hint(done){try{if(done){_d1Mem=true;localStorage.setItem('nimbusD1Hint','1');}return _d1Mem||localStorage.getItem('nimbusD1Hint')==='1';}catch(e){_quiet(e);return _d1Mem;}}
 
 const PROVCOL={cumulo:'#e98fcf',openai:'#7fd1c8',anthropic:'#f0b45a',mistral:'#f0947a',zai:'#a3d977',tavily:'#6cb8ff',custom:'#c9a7f5'};
 const OTHERCOL='#7b8290';
 const SRCLBL={owner:'yours',router:'Cumulo price',provider:'your default',est:'~estimate',none:'not priced'};
 function _bcls(s){return s==='owner'?'badge':(s==='router'||s==='provider')?'badge ext':'badge un';}
 let _usageBP=[],_usageHist=null,_usageModels=null,_chartDays=30,_chartUnit='tok',_chartGroup='model',_chartHidden=new Set(),_provSlugs=null,_bpSig='';
-try{const g=localStorage.getItem('nimbusUsageGroup');if(g==='model'||g==='prov')_chartGroup=g;}catch(e){}
+try{const g=localStorage.getItem('nimbusUsageGroup');if(g==='model'||g==='prov')_chartGroup=g;}catch(e){_quiet(e);}
 function _um(){const m=_usageModels;return (m&&Array.isArray(m.models))?m:null;}
 function _aEsc(s){return _sEsc(String(s==null?'':s)).replace(/"/g,'&quot;');}
 function _mLabel(prov,m){const pl=BUDLBL[prov]||prov;return !m?pl+' (before model tracking)':m==='~other'?pl+' other models':m;}
@@ -3813,7 +3905,7 @@ if($('dailysave'))$('dailysave').onclick=()=>{
 
 function _shade(hex,r){const n=parseInt(hex.slice(1),16),f=[0,-.35,.4,-.55,.65,-.2,.22,-.68][r%8];
   return 'rgb('+[16,8,0].map(s=>{const c=n>>s&255;return Math.round(f<0?c*(1+f):c+(255-c)*f);}).join()+')';}
-function _cssVar(n,d){try{return getComputedStyle(document.documentElement).getPropertyValue(n).trim()||d;}catch(e){return d;}}
+function _cssVar(n,d){try{return getComputedStyle(document.documentElement).getPropertyValue(n).trim()||d;}catch(e){_quiet(e);return d;}}
 function _chartSeries(today,days){
   const perDay={},tot={},meta={};let def=false;
   (_usageHist.days||[]).forEach(b=>{const off=today-b.d;if(off<0||off>=days)return;
@@ -3872,7 +3964,7 @@ function renderUsageChart(){
 }
 document.querySelectorAll('.rangeBtn').forEach(b=>b.onclick=()=>{_chartDays=+b.dataset.days;_syncChartBtns();renderUsageChart();});
 const _CB=[['unitTok','u','tok'],['unitUsd','u','usd'],['groupModel','g','model'],['groupProv','g','prov']];
-_CB.forEach(([id,k,v])=>{if($(id))$(id).onclick=()=>{if(k==='g'){_chartGroup=v;try{localStorage.setItem('nimbusUsageGroup',v);}catch(e){}}
+_CB.forEach(([id,k,v])=>{if($(id))$(id).onclick=()=>{if(k==='g'){_chartGroup=v;try{localStorage.setItem('nimbusUsageGroup',v);}catch(e){_quiet(e);}}
   else _chartUnit=v;_syncChartBtns();renderUsageChart();};});
 function _syncChartBtns(){
   const css=a=>'padding:5px 10px;font-size:12px'+(a?';background:var(--teal);color:#052420':';background:var(--raise3);color:var(--ink2)');
@@ -3972,7 +4064,7 @@ function applyHostedUsage(){
       const n=document.createElement('div');n.id='hostedUsageLine';n.className='hint';n.style.margin='14px 0';
       n.textContent='A hosted instance does not track prices or budgets yet.';
       ps.parentNode.insertBefore(n,ps);}
-  }catch(e){}
+  }catch(e){_tell(e);}
 }
 applyHostedUsage();
 _syncChartBtns();
@@ -4322,7 +4414,7 @@ connPost({del:name})
 }
 function saveConnectors(){
 const v=$('connBlob').value.trim(); if(!v){toast('Paste a JSON array first');return;}
-try{const p=JSON.parse(v); if(!Array.isArray(p))throw 0;}catch(e){toast('Not a JSON array');return;}
+try{const p=JSON.parse(v); if(!Array.isArray(p))throw 0;}catch(e){_quiet(e);toast('Not a JSON array');return;}
 connPost({blob:v})
 .then(jok).then(d=>{toast(d.ok?'Connectors saved':'Rejected');$('connBlob').value='';connRe();})
 .catch(failToast);
@@ -4723,7 +4815,7 @@ function loadHealth(){
   });
   $('healthlist').innerHTML=h;
   $('healthlist').querySelectorAll('[data-fix]').forEach(a=>{a.onclick=e=>{
-    e.preventDefault();try{_goSub(a.dataset.fix);}catch(_){}};});
+    e.preventDefault();try{_goSub(a.dataset.fix);}catch(e){_quiet(e);}};});
  }).catch(e=>{if(onCardBusy(e,'health',loadHealth,box))return;
   if(!$('healthlist'))box.innerHTML='<p class=hint>Health unavailable</p>';});
 }
@@ -5124,7 +5216,7 @@ function tgArcLoad(){
     sel.innerHTML=chats.map(c=>'<option value="'+connEsc(c.chat)+'">'+connEsc(c.chat)+' ('+c.days+(c.days==1?' day':' days')+')</option>').join('');
     if(chats.length)tgArcDays(chats[0].chat);else{$('tgArcDay').innerHTML='';$('tgArcRows').innerHTML='';}
   }).catch(e=>{if(!onCardBusy(e,'tgarc',tgArcLoad,'tgArcStat'))$('tgArcStat').textContent='Couldn\'t load the archive. Try again.';});}
-function tgArcExport(){const chat=$('tgArcChat').value,day=$('tgArcDay').value;if(!chat||!day)return;
+function tgArcExport(){const chat=$('tgArcChat').value,day=$('tgArcDay').value;if(!chat||!day)return toast('Nothing archived yet');
   toast('Preparing the export');
   _tgArcSave('/api/tg/archive/zip?chat='+encodeURIComponent(chat)+'&day='+encodeURIComponent(day),chat+'-'+day+'.zip')
     .catch(failToast);}
@@ -5266,15 +5358,15 @@ function uploadFile(file, proj, onPct){
   return new Promise((resolve,reject)=>{
     const x=new XMLHttpRequest();
     x.open('POST',url);
-    try{x.setRequestHeader('X-Nimbus-Token',nimbusTok());}catch(e){}
+    try{x.setRequestHeader('X-Nimbus-Token',nimbusTok());}catch(e){_quiet(e);}
     x.upload.onprogress=e=>{if(onPct&&e.lengthComputable)onPct(Math.round(e.loaded/e.total*100));};
 
     let poll=null;
     if(base){poll=setInterval(()=>{fetch('/__upload_status?u='+uploadId).then(r=>r.ok?r.json():null)
       .then(p=>{if(p&&p.known&&p.total>0&&onPct)onPct(Math.min(100,Math.round(p.acked/p.total*100)));}).catch(()=>{});},400);}
     const done=()=>{if(poll){clearInterval(poll);poll=null;}if(window._readsStale)window._readsStale();};
-    x.onload=()=>{done();if(x.status>=200&&x.status<300){try{resolve(JSON.parse(x.responseText||'{}'));}catch(e){resolve({});}}
-      else{try{uploadFile.why=JSON.parse(x.responseText||'{}').error||'';}catch(e){uploadFile.why='';} reject(x.status);}};
+    x.onload=()=>{done();if(x.status>=200&&x.status<300){try{resolve(JSON.parse(x.responseText||'{}'));}catch(e){_quiet(e);resolve({});}}
+      else{try{uploadFile.why=JSON.parse(x.responseText||'{}').error||'';}catch(e){_quiet(e);uploadFile.why='';} reject(x.status);}};
     x.onerror=()=>{done();reject(0);};
     const fd=new FormData();fd.append('file',file,file.name);
     x.send(fd);
@@ -5657,7 +5749,7 @@ function _chatMeta(m){
 function _tok(n){n=+n||0;return n>=1000?(n/1000).toFixed(1)+'k':String(n);}
 
 function _turnChip(bubble,row){
-  let d={};try{d=JSON.parse(row.text)||{};}catch(e){return;}
+  let d={};try{d=JSON.parse(row.text)||{};}catch(e){_quiet(e);return;}
   const bits=[],notes=[];   // bits: the technical facts, behind Details; notes: what a person needs, shown
 
   if(d.fallback&&d.host)notes.push('Answered by a backup AI service ('+_provLabel(d.host)+')');
@@ -5725,7 +5817,7 @@ function _anatomy(det,tid){
     det.appendChild(b);}
 }
 
-function _e2Turn(log,row,tid){let d={};try{d=JSON.parse(row.text)||{};}catch(e){}
+function _e2Turn(log,row,tid){let d={};try{d=JSON.parse(row.text)||{};}catch(e){_quiet(e);}
   const det=document.createElement('details'),sum=document.createElement('summary');
   det.style.cssText='align-self:flex-start;max-width:92%;font-size:11px;color:var(--ink3)';
   sum.style.cssText='cursor:pointer;opacity:.75';
@@ -5934,7 +6026,7 @@ function chatUpload(files){
         return 'Attached '+f.name+'.';},
       error:s=>HOSTED&&uploadFile.why?('Couldn\'t attach '+f.name+': '+uploadFile.why)
         :('Couldn\'t attach '+f.name+'. Try again, or try a smaller file. (ref W05'+(s?'-'+s:'')+')')})
-      .then(next).catch(next);   // keep going even if one file fails
+      .then(next);   // run() has shown a failure by then: keep going with the next file
   };
   next();
 }
@@ -5983,8 +6075,8 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   function stepKey(){const t=nimbusTok()||'';let h=2166136261;
     for(let i=0;i<t.length;i++){h^=t.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}
     return 'nimbusOnboardStep:'+h.toString(16);}
-  function rememberStep(){try{localStorage.setItem(stepKey(),STEPS[idx].id);localStorage.removeItem('nimbusOnboardStep');}catch(e){}}
-  function savedStep(){try{return stepIdx(localStorage.getItem(stepKey())||'');}catch(e){return -1;}}
+  function rememberStep(){try{localStorage.setItem(stepKey(),STEPS[idx].id);localStorage.removeItem('nimbusOnboardStep');}catch(e){_quiet(e);}}
+  function savedStep(){try{return stepIdx(localStorage.getItem(stepKey())||'');}catch(e){_quiet(e);return -1;}}
   function bodyHtml(s){
     if(s.id==='welcome')return '<p class=hint>Two required steps, Wi-Fi and one AI provider key, then a few optional extras you can skip. It takes about five minutes.</p>'+
       '<p class=hint><b>Have your AI provider key ready.</b> This setup network has no internet, so get the key first (the guide is at docs.cumulo-nimbus.ai, under Get your provider key) and keep it in a note on this phone or computer.</p>'+
@@ -6349,7 +6441,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
     const b=el('onbNext');b.disabled=true;msg('Finishing…');
     fetch('/api/onboard/complete',{method:'POST'}).then(r=>(r.ok||r.status===507)?jok(r):r.json().then(e=>Promise.reject(e.error||r.status)))
     .then(res=>{
-      try{localStorage.removeItem(stepKey());localStorage.setItem('nimbusJustOnboarded','1');}catch(e){}
+      try{localStorage.removeItem(stepKey());localStorage.setItem('nimbusJustOnboarded','1');}catch(e){_quiet(e);}
       const mn=pendingMode!==null?pendingMode:curMode;
 
       const needDisplayRestart=res&&res.restart===true;
@@ -6379,7 +6471,7 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
   function startIdx(st){
     const q=new URLSearchParams(location.search);
     let i=stepIdx(q.get('onboard')||'');
-    if(q.has('onboard')){q.delete('onboard');try{history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:''));}catch(e){}}
+    if(q.has('onboard')){q.delete('onboard');try{history.replaceState(null,'',location.pathname+(q.toString()?'?'+q:''));}catch(e){_quiet(e);}}
     if(i<0)i=savedStep();
     if(i<0)return 0;
     if(!(st.sta&&st.staIp))i=Math.min(i,stepIdx('wifi'));

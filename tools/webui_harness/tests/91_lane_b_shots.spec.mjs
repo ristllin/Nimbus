@@ -4,7 +4,7 @@
 // Against the host server it fills each surface from fixtures; with TARGET=device
 // (BASE_URL=http://<device>, NIMBUS_TOKEN set) it shoots the real device page as it
 // is. Screenshots land in screenshots/ (not committed).
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { STATE, ORCH } from '../fixtures.mjs';
 

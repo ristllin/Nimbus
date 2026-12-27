@@ -3,7 +3,7 @@
 //   npx playwright test 95_audit_shots
 // Output lands in screenshots/audit/<project>-<name>.png. A focused Safety
 // subpane shot (safety-focus) is the before/after evidence for the checkbox fix.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, assertPane } from './_helpers.mjs';
 
 const DIR = 'screenshots/audit';

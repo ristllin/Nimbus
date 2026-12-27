@@ -2,7 +2,7 @@
 // one that does not fit is listed and read when needed, and nothing is said in the chat. The Skills page shows
 // which of the two each skill is, with its size (GET /api/skills/list "rides" and "bytes"). A skill the route says
 // nothing about (a built-in, or the earlier engine) shows neither. Screenshots land in SHOT_DIR for a person to look at.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 const SKILLS = [

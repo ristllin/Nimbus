@@ -3,7 +3,7 @@
 // tool error with the provider's words and what to do), each connector's tools with the ones that change data
 // marked, a connector that cannot be checked; and the Mistral key's organization and workspace on the Models tab.
 // Every name, title, label and text below is made up. Screenshots land in screenshots/ (or EVIDENCE_DIR).
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { STATE, ORCH, CONNECTORS } from '../fixtures.mjs';
 

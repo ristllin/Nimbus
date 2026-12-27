@@ -1,6 +1,6 @@
 // Smoke: the page loads clean, the shell renders, and switching every nav
 // destination throws no JS errors. This is the floor every other spec builds on.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, collectErrors, openApp } from './_helpers.mjs';
 
 test('page loads with no console/page errors and shows the nav', async ({ page }) => {

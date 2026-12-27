@@ -5,7 +5,7 @@
 // data: no "No SD card", no "Embedding error: busy", no "unavailable", no empty list.
 // Downloads wait out a busy answer and then complete. A 503 with no Retry-After (the
 // archive needs the SD card) is an answer, not busy (the counter-test).
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, assertPane } from './_helpers.mjs';
 
 const BUSY_TEXT = 'The SD card is busy right now. Retrying in a few seconds.';

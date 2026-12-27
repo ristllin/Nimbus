@@ -11,7 +11,7 @@
 //
 // Every check reads console + pageerror or the visible DOM, so it also runs against
 // a real nimbusd-served page over LAN (TARGET=device) unchanged.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, collectErrors } from './_helpers.mjs';
 
 // Mark the page hosted before any app script runs (nimbusd injects this in its page
@@ -90,7 +90,10 @@ test('hosted: a throwing pane loader does not break navigation', async ({ page }
   await page.waitForTimeout(200);
   await expect(page.locator('#pane-dash')).toBeVisible();     // still switched
   await expect(page.locator('.tab[data-p=home]')).toHaveClass(/on/);
-  expect(errors, `a throwing loader escaped navigation:\n${errors.join('\n')}`).toEqual([]);
+  // It is told in the console (lane E2-PAGE1: an error never vanishes), and it goes nowhere else.
+  const other = errors.filter((e) => !e.includes('Page error: Error: boom'));
+  expect(errors.length).toBeGreaterThan(other.length);
+  expect(other, `a throwing loader escaped navigation:\n${other.join('\n')}`).toEqual([]);
 });
 
 // (3) Honest RAM tile: the container memory in MB, never the device "floor 34K" line.

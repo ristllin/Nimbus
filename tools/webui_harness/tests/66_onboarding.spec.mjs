@@ -1,6 +1,6 @@
 // CUM-66: onboarding v2 - display flip step, provider step gains Cumulo Nimbus +
 // Z.ai, e-ink branches removed, finishes into Home with a "what next" card.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 

@@ -382,7 +382,10 @@ Stale docs are a bug. Land the doc change in the **same** commit as the code.
   with its check in pre-commit: `python3 tools/webui_concat_check.py --bless` (the
   snapshot), `python3 nimbusd/tools/gen_webui.py` (the hosted daemon's page) and
   `python3 tools/gen_web_page.py` (the packed page the images carry; a device build
-  stops while it is stale).
+  stops while it is stale). In its script no catch drops an error: a clause hands it to
+  `_quiet(e)` first, a loader ends in `.catch()`, a step of a longer drawing runs in
+  `_try()`. `python3 tools/release_gate/check_page_script.py` (in `run_gate.py`) fails a
+  clause that ignores its error, a name declared nowhere and an element that does not exist.
 - Edit only the canonical Markdown under `docs/`. The `website/docs/**` guides and
   reference pages are generated; the hand-written site pages are
   `website/docs/intro.md` and `website/docs/getting-started/`.

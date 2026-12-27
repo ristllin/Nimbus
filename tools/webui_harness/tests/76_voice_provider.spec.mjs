@@ -9,7 +9,7 @@
 //
 // T4 (host) tier: overrides /api/orch (mirrors buildOrchState) and /api/voices.
 // Runs unchanged on a real device over LAN (T5/HIL) - only the mock differs.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 // A complete /api/orch payload. `cumuloKey` toggles whether the device holds a

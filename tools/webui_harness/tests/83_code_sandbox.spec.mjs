@@ -6,7 +6,7 @@
 // 5 s poll, a "?" that opens its own hint, a provider switch that redraws a card, a
 // late voice list that cannot overwrite a newer pick, and the Mistral card's honest
 // workspace line with Check Now.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { ORCH, CONNECTORS } from '../fixtures.mjs';
 
