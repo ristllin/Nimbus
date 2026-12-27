@@ -6,6 +6,7 @@
 
 #include "nimbus/harness/jobs.h"
 #include "nimbus/harness/plain/turn.h"
+#include "nimbus/harness/plain/unattended.h"   // QuietHours
 #include "nimbus/orch/episodic.h"
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/unattended_policy.h"
@@ -44,6 +45,20 @@ Status agentReportPath(const std::string& id, const std::string& name, std::stri
 // (orch/file_aids.h endsTorn), and a model's text has none.
 std::string agentReportFile(const std::string& text);
 
+// Lane E2-SAY1 (ruling 695 a): who is there. A person counts as there for an hour after a message of theirs in that chat;
+// a report they asked for then reaches them in quiet hours too. One task (tg_poll; the instance's engine thread).
+class WhoIsThere {
+ public:
+  static constexpr uint64_t kForS = 3600;
+  void wrote(const std::string& chat, uint64_t now);
+  bool there(const std::string& chat, uint64_t now) const;
+
+ private:
+  std::vector<std::pair<std::string, uint64_t>> at_;   // those of the last hour
+};
+// What agent_start adds in quiet hours, or within the hour before them: when a report comes ("" at any other time).
+std::string reportWaitText(const QuietHours& q, uint64_t now, int16_t tzMinutes, bool unattended);
+
 struct AgentsDeps {
   JobEngine* jobs = nullptr;
   std::string backend;   // a provider every job is held to; "" (the products): the JobEngine's routing
@@ -51,6 +66,7 @@ struct AgentsDeps {
   // JobEngine::dispatchQueued, so a queued job is dispatched inside the turn (one request on the
   // same task, never concurrent; no poll and no report turn inside it). Null: the next pump.
   std::function<void()> dispatchNow;
+  std::function<std::string(bool unattended)> reportWait;   // reportWaitText with the host's quiet hours; null: none
 };
 
 // agent_start (always on), agent_list and agent_stop (the agents group behind more) on `reg`,

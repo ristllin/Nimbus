@@ -148,6 +148,10 @@ class Notebook {
   // The pinned block for RequestFacts::pinnedNotes: the pinned file's note lines, in file order
   // ("" with none, or when the storage is not there). Never more than the pinned cap.
   std::string pinnedBlock(const Principal& who);
+  // Lane E2-SAY1: room among the pinned notes for `rule` (a standing rule reaches every request): where they are full, facts
+  // move to the unpinned notes, the smallest one that is enough, else the largest first; a rule never moves. `moved`: their
+  // keys. False: there is no such room (nothing moved) or no storage.
+  bool roomForRule(const Note& rule, const Principal& who, std::vector<std::string>& moved);
   // The person's unpinned notes (search scope=notes). false: storage not there or unreadable.
   bool unpinned(const Principal& who, std::vector<Note>& out);
   // The person's kept calls, oldest first.

@@ -80,15 +80,18 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
 - `schedule` makes a reminder (its text is sent as written at the time), a routine (a task
   that runs on a cadence) or a wake-up (a turn that runs once in its chat, with that chat's
   conversation, and answers there). A routine the assistant creates waits for the owner's approval.
+- A reminder always arrives at its time: no standing rule stops it and it uses up no run of the day.
 - A routine reads, sets its follow-up and replies. It sees none of the chat. With `/loop grants on`
-  (off by default) it may also search the web, start sub-agents and use the owner's connectors at the
-  AI provider. A wake-up or a reminder in his own chat has the connectors his own message has there.
+  (off by default) it may also search the web, make pictures, start sub-agents and use the owner's connectors at the
+  AI provider. Its answer waits for the end of quiet hours (22:00 until the time you set, 09:00 by default).
+  When a standing rule stops a routine, you are told once. A wake-up or a reminder in his own chat has the connectors his own message has there.
   An entry set for another person's chat after outside content has none.
 - `agent_start` takes a `name`, a `task`, up to 8 `files` (texts, photos and PDFs, whole), and
   optionally a `provider`, a `model`, a `skill` or a `connector`. The brief carries the task and
   the files, and after a person's message up to 12 of the chat's last messages as background;
   `fresh` leaves those out. What cannot go along starts nothing, and the answer says why. Each report
-  arrives as its own turn. A run started from report turns may start at most 2 further waves,
+  arrives as its own turn. In quiet hours it arrives at once when you asked for it and wrote in that chat within
+  the last hour; otherwise it waits for their end. A run started from report turns may start at most 2 further waves,
   16 sub-agents in all, and lasts at most 2 hours.
 
 ## Setting suggestions
@@ -110,7 +113,7 @@ Every command except `/help` is owner-only and runs before any model call.
 | `/ota candidate\|stable` | Chooses the update channel (`/ota test` is `candidate`); `/ota` shows it. |
 | `/remind <when> <what>` | A one-time reminder, 2 minutes to 7 days ahead (`30m`, `2h`, `1d`). Cancel with `/loop delete <id>`. |
 | `/loops`, `/loop approve\|delete\|off\|on <id>` | Lists and manages routines (`/routine` is the same as `/loop`). |
-| `/loop grants on\|off` | Lets routines start sub-agents and use your connectors, or not. |
+| `/loop grants on\|off` | Lets routines search the web, make pictures, start sub-agents and use your connectors, or not. |
 | `/compact` | Summarizes this conversation now. |
 | `/clear`, `/clear yes` | Starts a new conversation; the earlier one stays stored and `search` still finds it. |
 | `/skill list\|show <id>`, `/skill approve\|deny\|delete <id>`, `/skill auto on\|off` | Skills and the assistant's skill changes. |

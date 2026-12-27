@@ -84,6 +84,7 @@ static std::string fittingText(const Row& r, bool high) {
       {Check::DevName, {"Desk one", "Desk two"}},
       {Check::Tz, {"GMT0BST,M3.5.0/1,M10.5.0/2", "UTC0"}},
       {Check::DayStart, {"05:00", "06:00"}},
+      {Check::Clock, {"07:30", "08:30"}},
       {Check::Priority, {"openai,mistral", "mistral"}},
       {Check::Rates, {"openai:1:2:3", "openai:1:2:4"}},
       {Check::ProviderCents, {"openai:500", "openai:900"}},
@@ -505,6 +506,14 @@ static void test_the_page_text_reads_by_the_same_rows() {
   TEST_ASSERT_EQUAL(int(Fault::None), int(fromText(*tz, "devTz", "", v)));   // blank: UTC
   const Row* day = find("dayStart");
   TEST_ASSERT_EQUAL(int(Fault::Check), int(fromText(*day, "day_starts", "25:00", v)));
+  // E2-SAY1: when quiet hours end, under both names; always a time (22:00 is none), only in a message the owner writes.
+  const Row* quiet = find("quiet_end");
+  TEST_ASSERT_NOT_NULL(quiet);
+  TEST_ASSERT_TRUE(quiet == find("quietEnd") && quiet->cls == Class::Attended && quiet->id == Id::QuietEnd);
+  for (const char* t : {"00:00", "07:30", "22:00", "23:59"})
+    TEST_ASSERT_EQUAL_MESSAGE(int(Fault::None), int(fromText(*quiet, "quiet_end", t, v)), t);
+  for (const char* t : {"", "7:30", "24:00", "07:60", "0730", "07:30 "})
+    TEST_ASSERT_NOT_EQUAL_MESSAGE(int(Fault::None), int(fromText(*quiet, "quiet_end", t, v)), t);
   const Row* theme = find("theme");
   TEST_ASSERT_EQUAL(int(Fault::Check), int(fromText(*theme, "theme", "nosuchtheme", v)));
   const Row* name = find("devName");

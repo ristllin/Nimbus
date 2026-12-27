@@ -39,6 +39,7 @@ provider's usual share); the proposal states every figure it stores. The four sp
 | Open | `p_0`/`posture`, `p_1`/`ledBrightness`, `p_7`, `p_8`, `p_11`/`attnHoldMs`, `clr_<n>` (of those) | ring and attention tuning on the page (the heat cap holds) |
 | Open | `sfxVol`, `sfxLvlN`, `sfxLvlO`, `sfxTheme`, `theme` | sound and colors |
 | Your message | `devName`, `devTz`, `day_starts`/`dayStart` | the device's name (after a restart), routine times, where a day starts |
+| Your message | `quiet_end`/`quietEnd` | when quiet hours end (they start at 22:00; 22:00 means none). The page sets it under Assistant > Routines, "Quiet hours end at" |
 | Your message | `p_9` (status refresh, 0 = off), `p_10` (the low-battery Telegram alert), `clr_9`, `clr_10`, `revert_overrides` (lifts every pin) | protection the device keeps for you: never changed after outside content or by a routine |
 | Your message | `saverMin`, `lbSaver` | 0 stops the screen resting; off keeps the battery mode on low battery (battery) |
 | Your message | `sleepOvr`, `brightOvr` | lift a battery or heat protection until the next restart; the reply says the risk |

@@ -38,6 +38,7 @@ struct HostedSettings {
   std::string subPrio;     // device subPrio ("" = same as provPrio)
   std::string devTz;       // POSIX TZ or zoneinfo name ("" = UTC)
   std::string dayStarts;   // device day_starts, "HH:MM" ("" or invalid = 04:00, orch/day_start.h)
+  std::string quietEnd;    // E2-SAY1: when quiet hours end, "HH:MM" ("" = 09:00; the device keeps /data/quiet_end)
   std::string directive;   // device sysPrompt ("" = the shipped default)
   std::string devName;     // the instance's display name
   bool toolLoop = true;    // device orchLoop
@@ -69,6 +70,7 @@ class SettingsStore {
     readStr(d, "subPrio", s_.subPrio);
     readStr(d, "devTz", s_.devTz);
     readStr(d, nimbus::orch::day::kSettingKey, s_.dayStarts);
+    readStr(d, "quiet_end", s_.quietEnd);
     readStr(d, "directive", s_.directive);
     readStr(d, "devName", s_.devName);
     if (d["toolLoop"].is<bool>()) s_.toolLoop = d["toolLoop"].as<bool>();
@@ -103,6 +105,7 @@ class SettingsStore {
     d["subPrio"] = next.subPrio;
     d["devTz"] = next.devTz;
     d[nimbus::orch::day::kSettingKey] = next.dayStarts;
+    d["quiet_end"] = next.quietEnd;
     d["directive"] = next.directive;
     d["devName"] = next.devName;
     d["toolLoop"] = next.toolLoop;

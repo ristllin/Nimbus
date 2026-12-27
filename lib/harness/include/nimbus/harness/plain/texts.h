@@ -663,6 +663,12 @@ inline constexpr char kAgentStarted[] = "started id=";
 inline constexpr char kAgentJob[] = " job=";
 inline constexpr char kAgentQueued[] = "queued";
 inline constexpr char kAgentNoFiles[] = " without its files: a turn nobody is writing cannot give it any";
+// Lane E2-SAY1 (ruling 695 a): when a report that ends in quiet hours arrives, "HH:MM" behind each: one a person asked
+// for, one of a turn nobody is writing; then agent_list's words for one that waits.
+inline constexpr char kAgentQuietPerson[] =
+    "; in quiet hours (from 22:00) a report later than an hour after their last message comes at ";
+inline constexpr char kAgentQuietAlone[] = "; in quiet hours (from 22:00) its report comes at ";
+inline constexpr char kAgentReportWaits[] = "; its report waits for the end of quiet hours";
 inline constexpr char kAgentNotStarted[] = "not started: ";
 inline constexpr char kAgentArgs[] = "invalid arguments";
 // Lane E2-SUB1 (plain/helper_files.h): what a start gave its helper, and why one did not start. Facts only.
@@ -882,6 +888,7 @@ inline constexpr char kSetRiskBright[] = " (the ring's 60% heat cap lifted until
 inline constexpr char kSetList[] = "settings (* the owner writing, $ the owner confirms): ";
 inline constexpr char kSetListKey[] = "list", kSetProvider[] = "<provider>", kSetParamNo[] = "<n>";
 // The value a text row takes, by its form.
+inline constexpr char kSetFmtQuiet[] = "HH:MM (quiet hours start 22:00; 22:00: none)";
 inline constexpr char kSetFmtCents[] = "provider:cents (USD cents a month)",
                       kSetFmtRates[] = "provider:in:out:calls (USD cents per million tokens, per 1,000 calls)",
                       kSetFmtRate[] = "provider:in:out:model (micro-USD per million tokens)",

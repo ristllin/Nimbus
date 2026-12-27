@@ -249,6 +249,7 @@ std::atomic<bool>     s_fireTurn{false};
 nimbus::orch::UnattendedFacts s_fireFacts;   // turn task only
 std::string s_fireChat;   // E2-Z28: the chat of an isolated routine or wake-up fire (turn task only)
 bool s_fireChatTurnRan = false;   // E2-Z28: this fire ran a turn in its chat (turn task only)
+plain::WhoIsThere s_there;        // E2-SAY1 (ruling 695 a): the chats a person wrote in within the hour (tg_poll)
 uint64_t s_ownerWroteAt = 0;      // E2-Z28: the owner's last message (epoch s): a wake-up chain restarts after it
 std::atomic<uint32_t> s_turnArcSinceMs{0};   // G107: when this turn lit the head arc (0: no turn's arc)
 
@@ -3190,16 +3191,17 @@ void loadOutboxes() {
 constexpr const char* kStopListPath = "/data/jobs_stopping.txt";   // the stop list, as on engine 1
 std::string s_reportsFor;   // the chat whose parked reports the last pump named (tg_poll only)
 
-// Lane E2-Z38 (review wave 5, finding 7): a sub-agent's report waits through quiet hours, a routine's spawn's
-// and the owner's own alike, as engine 1's synthesis did (captured at night, sent when they end): the job engine
-// holds it (no synthesis, no raw fallback) and its next pump after them takes it up.
+// Lane E2-Z38 (review wave 5, finding 7): a sub-agent's report waits through quiet hours: the job engine holds it (no
+// synthesis, no raw fallback) and its next pump after them takes it up. Lane E2-SAY1 (ruling 695 a): not one that a
+// person asked for who is there now.
+bool personThere(const std::string& chat) { return s_there.there(chat, (uint64_t)time(nullptr)); }
 bool reportsQuiet() { return plain::inQuiet(quietNow(), (uint64_t)time(nullptr), tzNow()); }
 
 // One report turn in `chat` (plain::deliverReports, from the job pump between turns). Busy, with
 // nothing stored, when no turn can run for that chat now: the report waits in the JobEngine.
 plain::Status reportTurnIn(const std::string& chatId, std::vector<JobEngine::FreshResult>& results) {
   const plain::Status busy = plain::Status::fail(nimbus::orch::tx::Err::Busy, "e2.reportTurn");
-  if (reportsQuiet() && !g_journal.unreportedNearFull()) return busy;   // E2-Z53: the job engine's own lapse
+  if (reportsQuiet() && !personThere(chatId) && !g_journal.unreportedNearFull()) return busy;   // E2-Z53: the job engine's own lapse
   const String chat(chatId.c_str());
   const String host = store::resolvedOrchHost();
   if (s_inTurn.load(std::memory_order_relaxed) || chat.length() == 0 || hasKept(chat) ||
@@ -3424,6 +3426,7 @@ JobEngine::Deps buildJobDeps() {
   };
   d.turnInFlight = [] { return s_inTurn.load(std::memory_order_relaxed); };
   d.holdReports = reportsQuiet;
+  d.personThere = personThere;
   d.ownerWaiting = g_sinks.ownerWaiting;
   d.slotTaken = arbiter::taken;   // E2-SML5: a look at a helper does not wait for hold to talk's upload
   // The pump only names the chat whose reports are parked; pumpJobs runs them after the pump returns
@@ -3450,6 +3453,7 @@ void beginAgents() {
   // E2-Z28: a routine fire is no turn; its spawns belong to its own chat (the board's grants-on routine).
   a.chat = [] { return plain::agentChat(turnInFlight(), std::string(s_turnChat.c_str()), s_fireTurn.load(std::memory_order_relaxed), s_fireChat); };
   a.dispatchNow = [] { (void)g_jobs->dispatchQueued(); };   // one request on this task, between the turn's rounds
+  a.reportWait = [](bool alone) { return plain::reportWaitText(quietNow(), (uint64_t)time(nullptr), tzNow(), alone); };
   const plain::Status st = plain::registerAgentTools(memory::registry(), a);
   alogf("e2: agents %s (%d open job%s)", nimbus::orch::tx::errSlug(st.err), g_journal.count(), g_journal.count() == 1 ? "" : "s");
 }
@@ -3532,6 +3536,7 @@ void handleMessage(const String& text, const String& fromName, const String& cha
   askCue().onMessage();   // G42: a message answers any pending needs-you ask (engine 1's handleMessage)
   // E2-Z28: engine 1's noteWrote: the owner's message restarts any wake-up chain's hop count.
   if (nimbus::orch::actionCaller(chatPrincipal(chatId.c_str()), false).owner()) s_ownerWroteAt = (uint64_t)time(nullptr);
+  s_there.wrote(std::string(chatId.c_str()), (uint64_t)time(nullptr));   // E2-SAY1
   // Hold-to-talk (CUM-456): a voice message counts as finished once its reply went out.
   const bool voice = chatId == "voice";
   if (voice) {

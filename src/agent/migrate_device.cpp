@@ -12,6 +12,7 @@
 #include "files_subsystem.h"     // files::saveText - the export of the old summary
 #include "fs_atomic.h"           // writeFileAtomic, flashMounted
 #include "memory_subsystem.h"    // memory::Lock, memory::episodic
+#include "nimbus/harness/plain/chat_commands.h"   // rulesImportLine (E2-SAY1)
 #include "nimbus/harness/turn_memory.h"   // PsramFirstScope
 #include "nimbus/orch/compact.h"          // FoldStore
 #include "nimbus/orch/rbac.h"
@@ -236,7 +237,7 @@ bool importDue(const std::string& chatKey) {
 
 uint32_t lastQueries() { return s_rows ? s_rows->queries() : 0; }
 
-void importRulesOnce() {
+void importRulesOnce(std::string* line) {
   // Lane E2-P-SKILL: at start, then again after each save of the rules file (the web Rules page,
   // /prefs), so a rule changed there applies to the next turn; the import is a sync (added, updated,
   // removed by its record), so running it again changes only what changed.
@@ -271,6 +272,7 @@ void importRulesOnce() {
     const nimbus::orch::Principal owner = nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin);
     tx::importRules(read, marker, notesdev::notebook(), owner, next, out);
   }
+  if (line) *line = plain::rulesImportLine(out);
   bool saved = true;
   if (next != marker) {
     memory::Lock lk;   // serialized with Erase Storage's wipe of /data/notes (lane E2-Z11)

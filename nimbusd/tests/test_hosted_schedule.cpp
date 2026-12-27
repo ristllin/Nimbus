@@ -781,6 +781,127 @@ void testPausedRoutineNamesThePage(ndtest::Ctx& c) {
   }
 }
 
+// Lane E2-SAY1 (ruling 695): the table's own due entries, with the hooks a real instance gives it.
+struct Due {
+  explicit Due(const std::string& name) : root(freshRoot(name)) {
+    hooks.world = [] { return orch::deliveryWorld("tok", "2001", ""); };
+    hooks.fire = [this](const orch::LoopFireRequest& req) {
+      fired.push_back(req.name);
+      orch::FireOutcome o;
+      o.ok = o.answered = true;
+      o.detail = "run " + std::to_string(fired.size());   // the same answer five times would pause the routine
+      return o;
+    };
+    hooks.alert = [this](const std::string& t) { alerts.push_back(t); };
+    hooks.standingRules = [this] { return rules; };
+    hooks.quietEnd = [this] { return quietEnd; };
+    loops.begin(root, hooks);
+    loops.attachSchedule(reg);
+  }
+  ~Due() { ndtest::rmTree(root); }
+  std::string call(const std::string& args) {   // the owner's own turn
+    const orch::Principal owner = orch::principalForRole("2001", orch::Role::Admin);
+    plain::TurnCtx turn;
+    turn.trigger = plain::Trigger::Owner;
+    turn.who = &owner;
+    turn.chatId = "2001";
+    plain::ToolCall c;
+    c.id = "c1";
+    c.name = "schedule";
+    c.argsJson = args;
+    const std::string said = loops.scheduleDispatch()(c, turn).text;
+    std::vector<orch::LoopRecord> v;   // the owner approves each routine the assistant set
+    orch::loadLoops(fileAt(root + "/loops.json"), v);
+    for (const orch::LoopRecord& l : v) loops.approve(l.id);
+    alerts.clear();
+    return said;
+  }
+  orch::LoopRecord entry(const std::string& name) {
+    std::vector<orch::LoopRecord> v;
+    orch::loadLoops(fileAt(root + "/loops.json"), v);
+    for (const orch::LoopRecord& l : v)
+      if (l.name == name) return l;
+    return {};
+  }
+  void ticks(int n, uint64_t each) {
+    for (int i = 0; i < n; ++i) nimbusd::vclock::advance(each), loops.tick(false, nullptr);
+  }
+  std::string root;
+  nimbusd::HostedLoopHooks hooks;
+  orch::ToolRegistry reg;
+  std::vector<std::string> fired, alerts, rules;
+  uint16_t quietEnd = 450;
+  nimbusd::HostedLoops loops;
+};
+
+void testDueEntriesAndRules(ndtest::Ctx& c) {
+  std::printf("\n-- (k) E2-SAY1: a reminder is stopped by nothing, a held routine is said once\n");
+  alignClockTo(8, 0);
+  {
+    Due d("k1");
+    d.rules = {"never talk about swimming"};
+    d.call("{\"op\":\"create\",\"kind\":\"reminder\",\"when\":\"" + whenIn(600) + "\",\"text\":\"swimming at ten\"}");
+    const std::string said = d.call(R"({"op":"create","kind":"routine","every":"daily 09:00","text":"ask about swimming"})");
+    c.ok(has(said, "a standing rule stops it"), "the answer to its creation says that a rule stops it: " + said);
+    d.ticks(6, 300);
+    c.ok(d.fired == std::vector<std::string>{"swimming at ten"}, "the reminder arrives, rule or not");
+    c.ok(d.alerts.empty(), "and nothing is said about it");
+    d.ticks(60, 1200);   // 20 hours: the whole day and the night
+    c.eqi((int)d.fired.size(), 1, "the routine stays held");
+    c.eqi((int)d.alerts.size(), 1, "the person hears it once in all those checks");
+    c.ok(!d.alerts.empty() && has(d.alerts[0], "Your routine \"ask about swimming\" didn't run: your rule \"never talk about swimming\" stops it."),
+         d.alerts.empty() ? "no line" : d.alerts[0]);
+    c.eqi(d.entry("ask about swimming").firesToday, 0, "a held one counts as no run");
+    c.ok(has(d.call(R"({"op":"list"})"), "held: a standing rule stops it"), "the list says so");
+    d.rules.clear();
+    d.ticks(100, 900);   // past the next 09:00
+    c.ok(d.fired.size() >= 2 && d.fired[1] == "ask about swimming", "without the rule it runs again");
+  }
+  {
+    Due d("k2");   // the day's number of runs is used up by a routine: the reminder still arrives
+    d.call(R"({"op":"create","kind":"routine","every":"every 5 min","text":"say hello"})");
+    alignClockTo(8, 0);
+    d.ticks(40, 300);
+    const size_t runs = d.fired.size();
+    c.eqi((int)runs, orch::kLoopMaxFiresPerDay, "the routine stops at the day's number");
+    d.call("{\"op\":\"create\",\"kind\":\"reminder\",\"when\":\"" + whenIn(600) + "\",\"text\":\"take them\"}");
+    d.ticks(4, 300);
+    c.ok(d.fired.size() == runs + 1 && d.fired.back() == "take them", "a reminder arrives after it");
+  }
+}
+
+void testQuietEndAndZone(ndtest::Ctx& c) {
+  std::printf("\n-- (l) E2-SAY1: quiet hours in the answer and in /api/wakeups; a moment stays when the zone moves\n");
+  Due d("l1");
+  alignClockTo(12, 0);
+  const std::string night = d.call(R"({"op":"create","kind":"routine","every":"daily 06:00","text":"brief me early"})");
+  c.ok(has(night, "quiet hours 22:00-07:30") && has(night, "07:30"), "a routine in quiet hours: when its answer comes: " + night);
+  const std::string day = d.call(R"({"op":"create","kind":"routine","every":"daily 12:30","text":"brief me"})");
+  c.ok(!has(day, "quiet hours"), "a routine by day: nothing about them: " + day);
+  c.ok(has(d.loops.wakeupsJson(), "\"quietEnd\":450"), "the page reads their end");
+  d.call("{\"op\":\"create\",\"kind\":\"reminder\",\"when\":\"" + whenIn(7200) + "\",\"text\":\"call home\"}");
+  const uint64_t call = d.entry("call home").nextRun, early = d.entry("brief me early").nextRun;
+  setenv("TZ", "UTC-3", 1);   // three hours east
+  tzset();
+  d.loops.onTzChanged();
+  c.ok(d.entry("call home").nextRun == call, "the reminder keeps its moment");
+  c.ok(d.entry("brief me early").nextRun == early - 3 * 3600, "the daily one goes with the clock on the wall");
+  setenv("TZ", "UTC", 1);
+  tzset();
+}
+
+void testThePagesCreate(ndtest::Ctx& c) {
+  std::printf("\n-- (m) E2-SAY1: the page's create refuses a text that does not fit, and never cuts one\n");
+  Due d("m1");
+  JsonDocument s;
+  deserializeJson(s, R"({"kind":"daily","at":"08:00"})");
+  const std::string fits((size_t)orch::kLoopPromptMax, 'a'), over = fits + "b";
+  c.ok(has(d.loops.pageRefusal(over, s.as<JsonObjectConst>()), "too long"), "one byte over: refused in a person's words");
+  c.ok(!d.loops.create("x", over, "2001", s.as<JsonObjectConst>(), false, false).ok, "...and not made");
+  c.eq(d.loops.pageRefusal(fits, s.as<JsonObjectConst>()), "", "at the limit it may be made");
+  c.ok(d.loops.create("y", fits, "2001", s.as<JsonObjectConst>(), false, false).ok && d.entry("y").prompt == fits, "whole");
+}
+
 int main() {
   setenv("TZ", "UTC", 1);
   tzset();
@@ -798,6 +919,9 @@ int main() {
   testRemindersAtTheCeiling(c);
   testHeldNotesGoToTheirOwnChat(c);
   testCutReminderStaysOnThePhone(c);
+  testDueEntriesAndRules(c);
+  testQuietEndAndZone(c);
+  testThePagesCreate(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

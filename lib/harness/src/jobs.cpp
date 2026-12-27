@@ -1009,8 +1009,17 @@ static std::string ledgerFacts(const std::string& tools, const std::string& task
   return out;
 }
 
+// A finished one's result: here, and told or about to be; or it waits for the end of quiet hours (lane E2-SAY1).
+const char* JobEngine::resultWords(const std::string& tag) const {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  for (const FreshResult& f : fresh_)
+    if (d_.reportTurns && f.tag == tag && reportHeld(f)) return agent::plain::texts::tool_results::kAgentReportWaits;
+#endif
+  return "; its result came back as a fresh result";
+}
+
 // One ledger line: who, then what became of it.
-std::string JobEngine::ledgerLine(const LedgerEntry& e, uint32_t now) {
+std::string JobEngine::ledgerLine(const LedgerEntry& e, uint32_t now) const {
   const unsigned mins = (unsigned)((now - e.atMs) / 60000u);
   const std::string ago = mins == 0 ? "just now" : std::to_string(mins) + " min ago";
   std::string who = !e.name.empty() ? e.name : nimbus::orch::foldLine("", e.task, 40);
@@ -1020,7 +1029,7 @@ std::string JobEngine::ledgerLine(const LedgerEntry& e, uint32_t now) {
   switch (e.state) {
     case LedgerState::Queued:    line += "queued, not started yet; it starts when a slot frees"; break;
     case LedgerState::Running:   line += "running, started " + ago + notDurableNote(e.notDurable); break;
-    case LedgerState::Done:      line += "finished " + ago + ran + "; its result came back as a fresh result"; break;
+    case LedgerState::Done:      line += "finished " + ago + ran + resultWords(e.tag); break;
     case LedgerState::Failed:    line += "failed " + ago + (e.reason.empty() ? "" : " - " + e.reason) + ran; break;
     case LedgerState::Refused:   line += "did not start (" + ago + ") - " + e.reason; break;
     case LedgerState::Cancelled: line += "stopped " + ago; break;
@@ -1238,7 +1247,8 @@ JobEngine::Run* JobEngine::findRun(uint32_t id) {
 
 bool JobEngine::reportHeld(const FreshResult& f) const {
   if (f.triedAt && nowMs() - f.triedAt < kRawAgainMs) return true;
-  if (!d_.holdReports || !d_.holdReports() || (d_.holdRoutineOnly && !f.routine)) return false;
+  if (!d_.holdReports || !d_.holdReports()) return false;
+  if (!f.routine && d_.personThere && d_.personThere(f.chatId)) return false;   // E2-SAY1 (ruling 695 a)
   return !(d_.journal && d_.journal->unreportedNearFull());
 }
 
@@ -2751,9 +2761,8 @@ void JobEngine::dropEnded() {
     pending_.erase(pending_.begin() + (long)i);
     ++queued;
   }
-  const bool due = activeCount() == 0 && !(d_.holdReports && d_.holdReports());
-  for (size_t i = due ? fresh_.size() : 0; i-- > 0;) {
-    if (!accessEnded(fresh_[i].chatId)) continue;
+  for (size_t i = activeCount() == 0 ? fresh_.size() : 0; i-- > 0;) {
+    if (!accessEnded(fresh_[i].chatId) || reportHeld(fresh_[i])) continue;
     markReported(fresh_[i].tag);   // never parked again by a restart
     fresh_.erase(fresh_.begin() + (long)i);
     ++results;

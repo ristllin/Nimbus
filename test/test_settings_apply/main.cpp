@@ -187,6 +187,16 @@ bool setLimitMicro(uint64_t m) { return fake::put("spendCeil", std::to_string(m 
 }  // namespace spend
 namespace loops {
 void stageWebMutation(const String& json) { fake::staged.push_back(json.c_str()); }
+uint16_t quietHoursEndMinute() {   // the module keeps the minute (E2-SAY1)
+  uint16_t m = 540;
+  nimbus::orch::day::parseStart(fake::get("quietEnd", "09:00").c_str(), m);
+  return m;
+}
+bool setQuietHoursEndMinute(uint16_t minute) {
+  char t[6];
+  nimbus::orch::day::formatStart(minute, t);
+  return fake::put("quietEnd", t);
+}
 }  // namespace loops
 namespace settings {
 // The main task's config as src/net/webui.cpp stages it (stageMainSetting: staged for loopWeb, drained by fake::drain).
@@ -278,6 +288,7 @@ std::string fittingWords(const st::Row& r, bool high) {
       {st::Check::DevName, {"Desk one", "Desk two"}},
       {st::Check::Tz, {"GMT0BST,M3.5.0/1,M10.5.0/2", "UTC0"}},
       {st::Check::DayStart, {"05:00", "06:00"}},
+      {st::Check::Clock, {"07:30", "08:30"}},
       {st::Check::Theme, {"teal", "teal"}},
       {st::Check::Priority, {"openai,mistral", "mistral"}},
       {st::Check::Rates, {"openai:1:2:3", "openai:1:2:4"}},

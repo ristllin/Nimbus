@@ -28,7 +28,7 @@ bool fill(nimbus::orch::tx::MigrateDeps& m);
 // Store calls the last fill's row source made (the bench reads it beside the outcome).
 uint32_t lastQueries();
 
-void importRulesOnce();
+void importRulesOnce(std::string* line = nullptr);   // `line`: what the owner hears about it (plain::rulesImportLine)
 
 // May this chat boot now? False only before its first engine-2 start (no transcript yet) while the
 // episodic index is still being built after the boot: the store's forward query is only

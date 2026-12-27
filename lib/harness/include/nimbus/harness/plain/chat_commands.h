@@ -14,6 +14,7 @@
 #include "nimbus/orch/notes.h"              // the held notes /prefs answers
 #include "nimbus/orch/prefs_tools.h"        // prefsCommand: engine 1's /prefs
 #include "nimbus/orch/schedule_tool.h"      // /remind's plan against the schedule tool's host
+#include "nimbus/orch/tx/old_engine.h"   // RulesImportOutcome: what /prefs says after a rule went into the notes
 #include "nimbus/orch/tx/log.h"   // TxFiles, kTxRoot - /clear's generation file
 
 // plain/chat_commands.h - where an owner's slash command goes on an engine-2 device (lane E2-CHAT).
@@ -87,8 +88,8 @@ inline constexpr HelpLine kHelpLines[] = {
              "/play stop"},
     {"loop", "/loop off lp1a2b3c - pause a routine by its ID from /loops (also /loop on, /loop approve, /loop delete; "
              "/routine works the same)"},
-    {"loop", "/loop grants on - let routines use your connected services (like your calendar) without asking; "
-             "/loop grants off stops it"},
+    {"loop", "/loop grants on - let routines search the web, make pictures, start sub-agents and use your connected "
+             "services (like your calendar) without asking; /loop grants off stops it"},
     {"skill", "/skill list - see the assistant's skills (how-tos it saved); /skill show and a name reads one"},
     {"skill", "/skill approve and a name - turn on a skill the assistant wrote or changed (also /skill deny, "
               "/skill delete)"},
@@ -139,9 +140,10 @@ inline void applyCommandAlias(nimbus::orch::Command& c) {
 // Device copy for the owner, never model text. "/loop grants on|off" (lane E2-Z3, G51): a routine turn takes the
 // owner's connectors and may start sub-agents when the switch is on (plain_unattended.cpp, lane E2-P-CONN2).
 inline const char* routineGrantsLine(bool on) {
-  return on ? "Done. Routines can now use your connected services (for example your calendar or email) without asking "
-              "each time."
-            : "Done. Routines now just send you messages and won't use your connected services.";
+  return on ? "Done. Routines can now search the web, make pictures, start sub-agents and use your connected services (for "
+              "example your calendar or email) without asking each time."
+            : "Done. Routines now just send you messages. They won't search the web, make pictures, start sub-agents or use "
+              "your connected services.";
 }
 // Engine 1's nightly upkeep record (lane E2-Z3, G103). Engine 2 runs no upkeep: the record stays in
 // /data/loops.json for the way back (engine 1 re-ensures it at boot), but /loops, the web Loops tab and
@@ -180,6 +182,27 @@ inline std::string remindRefusalLine(RemindCheck c, int maxCount) {
   return "Couldn't save that reminder. Try again in a minute; if it keeps happening, unplug the power and any battery for "
          "ten seconds, then plug it back in; if it still fails, send /loops or check the memory card on the Health page. "
          "(ref L03)";
+}
+
+// The Routines page's answer for a new routine that can't be made (lane E2-SAY1), the device's and an instance's: ""
+// when it may be. The checks are the create's own; the instruction is refused whole when it is too long, never cut.
+inline std::string routineRefusalLine(ArduinoJson::JsonObjectConst schedule, size_t textBytes,
+                                      const nimbus::orch::LoopCaps& caps, size_t stored) {
+  using namespace nimbus::orch;
+  if (!textBytes) return "Say what the routine should do.";
+  if (textBytes > (size_t)kLoopPromptMax)
+    return "The instruction is too long: " + std::to_string(textBytes) + " bytes, and " + std::to_string(kLoopPromptMax) +
+           " fit. Shorten it and try again.";
+  if (stored >= (size_t)caps.maxCount)
+    return "There are already " + std::to_string(stored) + " routines and reminders, as many as fit. Delete one you no longer "
+           "need first.";
+  SchedSpec spec;
+  std::string why;   // the parser's own words are for a tool call; the page gets the field to look at
+  if (parseSpec(schedule, caps, spec, why)) return std::string();
+  const std::string kind = schedule["kind"] | "interval";
+  if (kind == "interval") return "Pick an interval of at least " + std::to_string((caps.minIntervalSec + 59) / 60) + " minutes.";
+  if (kind == "weekly" && !schedule["days"].as<ArduinoJson::JsonArrayConst>().size()) return "Pick at least one day.";
+  return "That schedule can't be used. Check the time and the days, then try again.";
 }
 
 // /remind's moment and its check, from the schedule tool's own host (lane E2-COPYB, review copyb-03 and copyb-11):
@@ -486,6 +509,22 @@ inline std::string noteRefusedLine(const nimbus::orch::ToolResult& r) {
     return "Couldn't change that: the assistant's notes are full. To make room, send /prefs remove note and the name of "
            "a note you no longer need (see /prefs), then try again.";
   return "Couldn't change that. Try again in a minute. (ref N05)";
+}
+
+// Lane E2-SAY1: what the owner hears after a rule went into the notes ("" when there is nothing to say): notes that made room
+// for it, or rules the assistant cannot see because nothing could.
+inline std::string rulesImportLine(const nimbus::orch::tx::RulesImportOutcome& o) {
+  std::string out;
+  if (!o.moved.empty()) {
+    out = "To make room for your rules, the assistant now looks these notes up only when it needs them: ";
+    for (size_t i = 0; i < o.moved.size(); ++i) out += (i ? ", " : "") + o.moved[i];
+    out += ".";
+  }
+  if (!o.unseen) return out;
+  return out + (out.empty() ? "" : " ") + "The assistant doesn't see " +
+         (o.unseen == 1 ? std::string("one of your rules") : std::to_string(o.unseen) + " of your rules") +
+         " yet because its notes are full. To make room, send /prefs remove note and the name of a note you no longer need "
+         "(see /prefs).";
 }
 
 // Whether held note `id` waits for `owner`; `unread` when the shelf cannot be read.

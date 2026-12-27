@@ -16,9 +16,10 @@
 #include "../sfx/sound_fx.h"   // sfx::refreshConfig: the sound settings apply live
 #include "../sys/config_nvs.h"   // deviceName, saveDeviceName
 #include "ability_device.h"    // view: whose key does an ability after a change, and at what price
-#include "loops_subsystem.h"   // stageWebMutation (the time zone's rebase)
+#include "loops_subsystem.h"   // stageWebMutation (the time zone's rebase), the end of quiet hours
 #include "model_pick.h"        // the model save rule (CUM-530)
 #include "nimbus/orch/ability_route.h"   // who searches, makes pictures, listens (E2-ABL1)
+#include "nimbus/orch/day_start.h"        // the "HH:MM" of quiet hours' end
 #include "nimbus/orch/budget_command.h"   // the spending figures by key (E2-SPD1)
 #include "nimbus/orch/model_ledger.h"     // parseModelRateField, editableHas, usageModelKey
 #include "nimbus/orch/model_choices.h"   // effectiveModelChoices
@@ -78,6 +79,16 @@ const NumAcc kNums[] = {
     {Id::LbRing, [] { return (int32_t)store::lowBattRing(); }, [](int32_t v) { return store::setLowBattRing(v != 0); }, kMain},
 };
 
+String quietEnd() {   // E2-SAY1: the loops module's minute, as the page's time field
+  char t[6];
+  nimbus::orch::day::formatStart(loops::quietHoursEndMinute(), t);
+  return String(t);
+}
+bool setQuietEnd(const String& v) {
+  uint16_t minute = 0;
+  return !nimbus::orch::day::parseStart(v.c_str(), minute) && loops::setQuietHoursEndMinute(minute);
+}
+
 struct TextAcc {   // a text (or a choice by its name)
   Id id;
   String (*get)();
@@ -92,6 +103,7 @@ const TextAcc kTexts[] = {
     {Id::SubPrio, store::subPriority, store::setSubPriority, kNone},
     {Id::CustModel, store::customModel, store::setCustomModel, kNone},
     {Id::DayStart, store::dayStarts, store::setDayStarts, kNone},
+    {Id::QuietEnd, quietEnd, setQuietEnd, kNone},
     {Id::Theme, store::theme, store::setTheme, kMain},
 };
 

@@ -434,6 +434,8 @@ class WebApi {
     auto err = std::make_shared<std::string>();
     NimbusdRig* rig = rig_;
     ApiResp r = engineWrite([rig, name, prompt, chat, sched, err]() -> std::string {
+      *err = rig->routines().pageRefusal(prompt, sched.as<ArduinoJson::JsonObjectConst>());   // E2-SAY1: a person's words
+      if (!err->empty()) return R"({"ok":false})";
       const HostedLoops::Created c =
           rig->routines().create(name, prompt, chat, sched.as<ArduinoJson::JsonObjectConst>(), false, false);
       *err = c.err;
@@ -442,12 +444,21 @@ class WebApi {
     if (r.status == 200 && !err->empty()) return refuse(*err);
     return r;
   }
+  // E2-SAY1: when quiet hours end, the device's own setting (self-contained: no engine state changes).
+  ApiResp quietEndPost(const std::string& value) {
+    uint16_t minute = 0;
+    if (nimbus::orch::day::parseStart(value.c_str(), minute)) return refuse("value must be HH:MM (00:00-23:59)");
+    return rig_->updateSettings([&value](HostedSettings& s) { s.quietEnd = value; })
+               ? okJson(R"({"ok":true})")
+               : ApiResp{500, "application/json", R"({"ok":false,"error":"Couldn't save. Try again."})"};
+  }
   ApiResp wakeupPost(const std::string& body) {
     const std::string action = formValue(body, "action"), value = formValue(body, "value"), id = formValue(body, "id");
     if (action == "mode" && value != "ask" && value != "auto") return refuse("value must be ask or auto");
     if ((action == "approve" || action == "cancel") && id.empty()) return refuse("id required");
-    if (action != "mode" && action != "approve" && action != "cancel")
-      return refuse("action must be mode, approve, or cancel");
+    if (action != "mode" && action != "approve" && action != "cancel" && action != "quiet_end")
+      return refuse("action must be mode, quiet_end, approve, or cancel");
+    if (action == "quiet_end") return quietEndPost(value);
     NimbusdRig* rig = rig_;
     return engineWrite([rig, action, value, id]() -> std::string {
       if (action == "mode") {

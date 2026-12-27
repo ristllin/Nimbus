@@ -2696,6 +2696,11 @@ class NimbusdRig {
     // each sweep; a stop rule whose subject is a due routine's topic defers it.
     lh.standingRules = [this] { return activeRuleTexts(); };
     lh.log = [](const std::string& l) { memLog(l); };
+    lh.quietEnd = [this] {   // E2-SAY1
+      uint16_t end = orch::kQuietHoursEndDefault;
+      orch::day::parseStart(settings_.get().quietEnd.c_str(), end);
+      return end;
+    };
     loops_.begin(memDir(), std::move(lh));
     loops_.registerTools(reg_);
     skills_.reset(new HostedSkills(memDir() + "/skills"));

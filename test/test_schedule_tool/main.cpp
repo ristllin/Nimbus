@@ -32,7 +32,10 @@
 #include "nimbus/harness/plain/chat_commands.h"   // /remind's plan (lane E2-COPYB)
 #include "nimbus/harness/plain/request.h"   // toolDecl("schedule")
 #include "nimbus/harness/schedule_fire.h"
+#include "nimbus/orch/owner_prefs.h"        // standingBlocksFire (E2-SAY1)
 #include "nimbus/orch/schedule_tool.h"
+#include "nimbus/orch/self_wakeup.h"        // kQuietHoursStart (E2-SAY1)
+#include "nimbus/orch/unattended_policy.h"  // the policy table (E2-SAY1)
 #include "nimbus/utf8.h"
 
 using namespace nimbus::orch;
@@ -64,9 +67,12 @@ struct MemHost : sch::Host {
   bool inTable = false;
 
   void withTable(const std::function<void(std::vector<LoopRecord>&)>& fn) override {
-    inTable = true;
+    struct In {
+      bool& on;
+      explicit In(bool& b) : on(b) { on = true; }
+      ~In() { on = false; }
+    } in(inTable);
     fn(loops);
-    inTable = false;
   }
   void waitsForOwner(const LoopRecord& l) override {
     TEST_ASSERT_FALSE_MESSAGE(inTable, "told inside the table's lock");
@@ -118,6 +124,11 @@ struct MemHost : sch::Host {
   bool reserved(const std::string& id) override { return reservedIds.count(id) > 0; }
   int maxCount() override { return maxN; }
   void forgetState(const std::string& id) override { forgotten.push_back(id); }
+  sch::HostRules known;   // E2-SAY1: what the host does with a due entry
+  sch::HostRules rules() override {
+    TEST_ASSERT_FALSE_MESSAGE(inTable, "the rules are read inside the table's lock");
+    return known;
+  }
 
   std::vector<sch::Extra> extras() const {
     std::vector<sch::Extra> e;
@@ -1303,9 +1314,339 @@ static void test_e2copyb_remind_plan_agrees_with_the_tool_at_every_bound() {
   TEST_ASSERT_TRUE(agent::plain::planReminder(h, (long)kWakeupMinSec, 5, 0).aheadSecs >= (long)kWakeupMinSec + 2);
 }
 
+// ---- E2-SAY1: the answer says when an entry really comes, what is closed to it and how often it runs ----------------
+namespace {
+
+// The quiet hours by their definition, from 22:00 to `end`, minute by minute (the oracle of the table below).
+bool quietAt(int minute, int end) {
+  for (int m = kQuietHoursStart; m % 1440 != end; ++m)
+    if (m % 1440 == minute) return true;
+  return false;
+}
+
+std::string clockOf(int minute) {
+  char b[8];
+  snprintf(b, sizeof b, "%02d:%02d", minute / 60 % 24, minute % 60);
+  return b;
+}
+
+// A create with `args` on a table of its own; the record and the answer.
+ToolResult made(MemHost& h, const std::string& args, bool ownerTurn = false) {
+  h.loops.clear();
+  h.sidecarFile.clear();
+  JsonDocument d;
+  deserializeJson(d, args);
+  sch::CallCtx ctx;
+  ctx.origin = notes::Origin::Attended;
+  ctx.chatId = "1001";
+  ctx.ownerTurn = ownerTurn;
+  const ToolResult r = sch::call(h, d.as<JsonObjectConst>(), ctx);
+  TEST_ASSERT_TRUE_MESSAGE(r.success, (args + " -> " + r.error).c_str());
+  return r;
+}
+
+// What an answer says of the quiet hours: the time it names after "at ", "" when it says nothing of them.
+std::string saidQuiet(const std::string& out, int end) {
+  const size_t at = out.find("\nquiet hours 22:00-" + clockOf(end) + ": ");
+  if (at == std::string::npos) return std::string();
+  const std::string l = out.substr(at + 1, out.find('\n', at + 1) - at - 1);
+  return l.substr(l.size() - 5);
+}
+
+}  // namespace
+
+// Every kind at every half hour of the day, for five ends of the quiet hours, on a host where a wake-up waits and on one
+// where it does not: the answer names their end exactly when the delivery waits for it (plain::quietEndAfter, what the
+// outbox and the wake-up's deferral go by), and says nothing otherwise.
+void test_e2say1_the_answer_says_when_an_entry_in_quiet_hours_really_comes() {
+  const int ends[] = {540, 0, 375, 1380, (int)kQuietHoursStart};
+  for (int end : ends)
+    for (int minute = 0; minute < 1440; minute += 30)
+      for (bool waits : {true, false}) {
+        MemHost h;
+        h.known.quietEnd = end;
+        h.known.wakeupsWait = waits;
+        const bool quiet = quietAt(minute, end);
+        const std::string at = clockOf(minute);
+        const std::string where = at + " end " + clockOf(end);
+        // The epoch of the next such minute, and when the outbox lets a note of that moment go.
+        const uint64_t day = kNow / 86400 * 86400 + 86400;
+        const uint64_t due = day + (uint64_t)minute * 60;
+        const agent::plain::QuietHours q{true, (uint16_t)end};
+        const uint64_t goes = agent::plain::quietEndAfter(q, due, 0);
+        TEST_ASSERT_EQUAL_MESSAGE(quiet, goes != due, where.c_str());
+        const std::string truth = quiet ? clockOf((int)(goes % 86400 / 60)) : std::string();
+        ToolResult r = made(h, R"({"kind":"routine","every":"daily )" + at + R"(","text":"brief"})");
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(truth.c_str(), saidQuiet(r.output, end).c_str(), where.c_str());
+        r = made(h, R"({"kind":"routine","every":"weekly mon,thu )" + at + R"(","text":"brief"})");
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(truth.c_str(), saidQuiet(r.output, end).c_str(), where.c_str());
+        const CivilTime c = h.epochToLocal(due);
+        char when[20];
+        snprintf(when, sizeof when, "%04d-%02d-%02d %s", c.year, c.month, c.day, at.c_str());
+        r = made(h, std::string(R"({"kind":"wakeup","when":")") + when + R"(","text":"look again"})");
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(waits ? truth.c_str() : "", saidQuiet(r.output, end).c_str(), where.c_str());
+        // Ruling 695 c: a reminder comes at its time, so nothing is said of it.
+        r = made(h, std::string(R"({"kind":"reminder","when":")") + when + R"(","text":"tea"})");
+        TEST_ASSERT_TRUE_MESSAGE(contains(r.output, when), r.output.c_str());
+        TEST_ASSERT_FALSE_MESSAGE(contains(r.output, "\n"), r.output.c_str());
+        // An interval runs in them too, whenever there are any.
+        r = made(h, R"({"kind":"routine","every":"every 3 h","text":"brief"})");
+        TEST_ASSERT_EQUAL_MESSAGE(end != kQuietHoursStart, !saidQuiet(r.output, end).empty(), where.c_str());
+      }
+  // An update answers as a create does; a host that knows no quiet hours names none.
+  MemHost h;
+  h.known.quietEnd = 540;
+  const std::string id = idIn(made(h, R"({"kind":"routine","every":"daily 10:00","text":"brief"})"));
+  const ToolResult moved = run(h, R"({"op":"update","id":")" + id + R"(","every":"daily 07:00"})");
+  TEST_ASSERT_EQUAL_STRING("09:00", saidQuiet(moved.output, 540).c_str());
+  h.known.quietEnd = -1;
+  TEST_ASSERT_FALSE(contains(run(h, R"({"op":"update","id":")" + id + R"(","every":"daily 06:00"})").output, "quiet"));
+}
+
+// What the policy table closes to a routine or a wake-up is named, what it opens is not: over every tool class, the
+// switch on and off. A new class with no word here does not compile.
+void test_e2say1_the_answer_names_exactly_what_the_policy_row_closes() {
+  static_assert(kToolUseCount == 9, "a new tool class needs its word in the schedule tool's answer and here");
+  const char* const word[kToolUseCount] = {nullptr,  "file changes", "notes",           "sending files", "web search",
+                                           "schedule changes", "light and sound", "settings", "notes"};
+  for (bool grants : {false, true})
+    for (TurnClass cls : {TurnClass::Routine, TurnClass::Wakeup}) {
+      MemHost h;
+      h.known.grants = grants;
+      const ToolResult r = cls == TurnClass::Wakeup
+                               ? made(h, std::string(R"({"kind":"wakeup","text":"look","when":")") + whenIn(h, 3600) + "\"}")
+                               : made(h, R"({"kind":"routine","every":"daily 12:00","text":"look"})");
+      const size_t at = r.output.find("\nclosed to it: ");
+      TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, r.output.c_str());
+      const std::string l = r.output.substr(at);
+      UnattendedFacts f;
+      f.cls = cls;
+      f.routineGrants = grants;
+      for (int u = 0; u < kToolUseCount; ++u) {
+        if (!word[u]) continue;
+        const bool twin = u == (int)ToolUse::Scratch;   // the scratchpad and the notes share a word
+        const bool closed = !unattendedGranted(f, (ToolUse)u) || (twin && !unattendedGranted(f, ToolUse::Memory));
+        TEST_ASSERT_EQUAL_MESSAGE(closed, contains(l, word[u]), (l + " / " + word[u]).c_str());
+        if (closed) TEST_ASSERT_EQUAL_MESSAGE(l.find(word[u]), l.rfind(word[u]), l.c_str());
+      }
+      // What the owner's switch opens is said to open with it, for a routine alone.
+      TEST_ASSERT_EQUAL_MESSAGE(cls == TurnClass::Routine && !grants, contains(l, "/loop grants on"), l.c_str());
+      for (const char* paid : {"sub-agents", "images", "connected services"})
+        TEST_ASSERT_EQUAL_MESSAGE(!unattendedGranted(f, ToolUse::Spend), contains(l, paid), l.c_str());
+    }
+}
+
+// An interval that asks for more runs than the daily number gives says so, with the number that really happens: a day
+// of ticks through the shared rules, for several intervals and daily numbers.
+void test_e2say1_the_answer_says_how_many_runs_a_day_an_interval_gets() {
+  for (int cap : {24, 10, 1})
+    for (int minutes : {5, 10, 45, 59, 60, 61, 144, 145, 720}) {
+      MemHost h;
+      h.known.runsPerDay = cap;
+      const ToolResult r = made(h, R"({"kind":"routine","every":"every )" + std::to_string(minutes) + R"( min","text":"look"})");
+      LoopCaps caps;
+      caps.maxFiresPerDay = cap;
+      caps.devTokensPerDay = caps.maxTokensPerDay = UINT32_MAX;
+      LoopRecord l = h.loops[0];
+      l.approved = true;
+      DeviceCounters dev;
+      const uint64_t midnight = kNow / 86400 * 86400;
+      l.nextRun = midnight;
+      int runs = 0;
+      uint64_t blockedAt = 0;
+      for (uint64_t t = midnight; t < midnight + 86400; t += 60) {
+        dev.firesInWindow = 0;
+        const FireDecision d = evaluate(l, dev, caps, t, true, true);
+        if (d == FireDecision::BlockedLoopFires && !blockedAt) blockedAt = t;
+        if (d != FireDecision::Fire) continue;
+        ++runs;
+        claimFire(l, dev, t, nextIntervalEpoch(l.sched, t));
+      }
+      const std::string said = "\nmax " + std::to_string(cap) + " runs a day: ";
+      TEST_ASSERT_EQUAL_MESSAGE(blockedAt != 0, contains(r.output, said), r.output.c_str());
+      if (!blockedAt) continue;
+      TEST_ASSERT_EQUAL(cap, runs);
+      const uint32_t after = (uint32_t)(blockedAt - midnight);
+      const std::string span = after % 3600 ? std::to_string(after / 60) + " min" : std::to_string(after / 3600) + " h";
+      TEST_ASSERT_TRUE_MESSAGE(contains(r.output, "used up after " + span + ", then none until midnight"), r.output.c_str());
+    }
+}
+
+// A standing rule of the owner's that stops an entry is told when it is made: on which of its days, and in the owner's own
+// words only in the owner's own turn. The days are the ones the gate itself blocks (standingBlocksFire).
+void test_e2say1_the_answer_names_the_standing_rule_that_stops_an_entry() {
+  const std::string everyDay = "never ask about duolingo", workdays = "stop the train brief on workdays";
+  const char* const names[] = {"sun", "mon", "tue", "wed", "thu", "fri", "sat"};
+  struct Case {
+    const char* args;
+    const char* text;
+    uint8_t mask;
+  };
+  const Case cases[] = {
+      {R"({"kind":"routine","every":"daily 08:00","text":"check the Duolingo streak"})", "check the Duolingo streak", 0x7F},
+      {R"({"kind":"routine","every":"daily 08:00","text":"send the train brief"})", "send the train brief", 0x7F},
+      {R"({"kind":"routine","every":"weekly fri,sat 08:00","text":"send the train brief"})", "send the train brief", 0x60},
+      {R"({"kind":"routine","every":"weekly sat,sun 08:00","text":"send the train brief"})", "send the train brief", 0x41},
+      {R"({"kind":"routine","every":"every 3 h","text":"send the train brief"})", "send the train brief", 0x7F},
+      {R"({"kind":"routine","every":"daily 08:00","text":"water the plants"})", "water the plants", 0x7F},
+  };
+  const std::vector<std::string> rules = {everyDay, workdays};
+  for (const Case& c : cases)
+    for (bool owner : {true, false}) {
+      MemHost h;
+      h.known.standing = rules;
+      const ToolResult r = made(h, c.args, owner);
+      std::string days, rule;
+      int blocked = 0, all = 0;
+      for (int i = 1; i <= 7; ++i) {   // Monday first, as the schedule's own words
+        const int d = i % 7;
+        if (!(c.mask & (1u << d))) continue;
+        ++all;
+        const StandingBlock b = standingBlocksFire(rules, c.text, sch::nameFor(c.text), d);
+        if (!b.blocked) continue;
+        ++blocked;
+        rule = b.rule;
+        days += (days.empty() ? "" : ",") + std::string(names[d]);
+      }
+      const bool said = contains(r.output, "\na standing rule stops it");
+      TEST_ASSERT_EQUAL_MESSAGE(blocked > 0, said, r.output.c_str());
+      if (!blocked) continue;
+      TEST_ASSERT_EQUAL_MESSAGE(blocked < all, contains(r.output, "stops it on " + days), r.output.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(owner, contains(r.output, rule), r.output.c_str());
+    }
+  // A wake-up is one day; a reminder is the person's own words, so no rule stops it and none is named.
+  MemHost h;
+  h.known.standing = rules;
+  const std::string when = whenIn(h, 3600);   // a Tuesday
+  TEST_ASSERT_TRUE(contains(made(h, R"({"kind":"wakeup","when":")" + when + R"(","text":"send the train brief"})").output,
+                            "\na standing rule stops it"));
+  TEST_ASSERT_FALSE(contains(made(h, R"({"kind":"reminder","when":")" + when + R"(","text":"send the train brief"})").output,
+                             "standing"));
+}
+
+// ---- E2-SAY1: a due entry on the loops tick ------------------------------------------------------------------------
+// Ruling 695 c: what bounds the assistant's own runs never holds a reminder back; what would make it wrong still does.
+void test_e2say1_only_the_bounds_on_the_assistants_own_runs_let_a_reminder_pass() {
+  for (int i = 0; i <= (int)FireDecision::BlockedNoClock; ++i) {
+    const FireDecision d = (FireDecision)i;
+    const bool bound = d == FireDecision::BlockedLoopFires || d == FireDecision::BlockedLoopTokens ||
+                       d == FireDecision::BlockedRateWindow || d == FireDecision::BlockedDeviceTokens;
+    TEST_ASSERT_EQUAL_MESSAGE((int)(bound ? FireDecision::Fire : d), (int)sch::reminderDecision(d), fireReasonSlug(d));
+  }
+  // The claim of a reminder counts nowhere; a routine's counts in both, and both advance.
+  LoopRecord l;
+  DeviceCounters dev;
+  l.firesToday = 3;
+  dev.firesInWindow = 5;
+  sch::claimDue(l, dev, kNow, kNow + 60, true);
+  TEST_ASSERT_EQUAL(3, l.firesToday);
+  TEST_ASSERT_EQUAL(5, dev.firesInWindow);
+  TEST_ASSERT_EQUAL_UINT64(kNow, l.lastRun);
+  TEST_ASSERT_EQUAL_UINT64(kNow + 60, l.nextRun);
+  sch::claimDue(l, dev, kNow, kNow + 60, false);
+  TEST_ASSERT_EQUAL(4, l.firesToday);
+  TEST_ASSERT_EQUAL(6, dev.firesInWindow);
+}
+
+void test_e2say1_a_due_reminder_is_read_from_its_side_entry_and_only_then() {
+  std::vector<sch::Extra> ex(2);
+  ex[0].id = "lp000001";
+  ex[0].kind = sch::Kind::Reminder;
+  ex[1].id = "lp000002";
+  ex[1].kind = sch::Kind::Wakeup;
+  int reads = 0;
+  bool readable = true;
+  sch::DueReminders reminder([&](std::string& out) {
+    ++reads;
+    out = readable ? sch::dumpSidecar(ex) : std::string("{");
+    return true;
+  });
+  LoopRecord l;
+  l.id = "lp000001";
+  l.createdBy = CreatedBy::Agent;
+  for (SchedKind k : {SchedKind::Interval, SchedKind::Daily, SchedKind::Weekly}) {
+    l.sched.kind = k;
+    l.nextRun = kNow - 1;
+    TEST_ASSERT_FALSE(reminder(l, kNow));
+  }
+  l.sched.kind = SchedKind::Once;
+  l.nextRun = kNow + 1;
+  TEST_ASSERT_FALSE(reminder(l, kNow));
+  TEST_ASSERT_EQUAL_MESSAGE(0, reads, "no one-time entry was due: loops2.json is not read");
+  l.nextRun = kNow;
+  TEST_ASSERT_TRUE(reminder(l, kNow));
+  l.id = "lp000002";
+  TEST_ASSERT_FALSE(reminder(l, kNow));
+  TEST_ASSERT_EQUAL_MESSAGE(1, reads, "read once a tick");
+  // Unreadable: an old record's reading. The owner's own one-time entry is a reminder, the assistant's is not.
+  readable = false;
+  sch::DueReminders old([&](std::string& out) { return out = "{", true; });
+  TEST_ASSERT_FALSE(old(l, kNow));
+  l.createdBy = CreatedBy::Owner;
+  TEST_ASSERT_TRUE(old(l, kNow));
+}
+
+// An entry a standing rule holds back is told to the owner once: not again on the next try, nor after a restart; again
+// after it ran, or with a new text. The list says it too.
+void test_e2say1_an_entry_held_by_a_rule_is_told_once() {
+  MemHost h;
+  const std::string id = idIn(made(h, R"({"kind":"routine","every":"daily 08:00","text":"check the Duolingo streak"})"));
+  LoopRecord& l = h.loops[0];
+  l.approved = true;
+  l.firesToday = 2;
+  TEST_ASSERT_TRUE(sch::holdByRule(l, kNow + 3600));
+  TEST_ASSERT_EQUAL_UINT64(kNow + 3600, l.nextRun);
+  TEST_ASSERT_EQUAL(2, l.firesToday);
+  TEST_ASSERT_FALSE(sch::holdByRule(l, kNow + 7200));
+  std::vector<LoopRecord> back;
+  TEST_ASSERT_TRUE(loadLoops(dumpLoops(h.loops), back));   // a restart
+  TEST_ASSERT_FALSE(sch::holdByRule(back[0], kNow + 7200));
+  TEST_ASSERT_TRUE(contains(run(h, R"({"op":"list"})").output, "(held: a standing rule stops it)"));
+  // It ran: a later hold is a new one.
+  onFireResult(back[0], true, TokenUsage{}, 7, kNow);
+  noteFireError(back[0], true, "");
+  TEST_ASSERT_TRUE(sch::holdByRule(back[0], kNow + 9000));
+  // A new text is a new entry to the rule; a new time alone is not.
+  TEST_ASSERT_TRUE(run(h, R"({"op":"update","id":")" + id + R"(","every":"daily 09:00"})").success);
+  TEST_ASSERT_FALSE(sch::holdByRule(h.loops[0], kNow + 9000));
+  TEST_ASSERT_TRUE(run(h, R"({"op":"update","id":")" + id + R"(","text":"check the chess streak"})").success);
+  TEST_ASSERT_FALSE(contains(run(h, R"({"op":"list"})").output, "held"));
+  TEST_ASSERT_TRUE(sch::holdByRule(h.loops[0], kNow + 9000));
+  // The owner's line names the entry and the rule, whole up to a length and cut on a character boundary after it.
+  const std::string line = sch::heldByRuleLine(h.loops[0], "never ask about chess");
+  TEST_ASSERT_TRUE_MESSAGE(contains(line, "check the chess streak") && contains(line, "\"never ask about chess\""), line.c_str());
+  std::string rule;
+  while (rule.size() < 1000) rule += "\xe2\x82\xac";
+  const std::string cut = sch::heldByRuleLine(h.loops[0], rule);
+  TEST_ASSERT_TRUE(nimbus::utf8Valid(cut));
+  TEST_ASSERT_TRUE_MESSAGE(cut.size() < 500 && contains(cut, "...\""), cut.c_str());
+}
+
+// Finding time-memory-settings 5's class: a change of the time zone moves wall-clock schedules alone, and never a due one.
+void test_e2say1_a_time_zone_change_moves_wall_clock_schedules_alone() {
+  for (SchedKind k : {SchedKind::Interval, SchedKind::Daily, SchedKind::Weekly, SchedKind::Once})
+    for (int64_t off : {-60, 0, 60}) {
+      LoopRecord l;
+      l.sched.kind = k;
+      l.nextRun = (uint64_t)((int64_t)kNow + off);
+      const bool wall = k == SchedKind::Daily || k == SchedKind::Weekly;
+      TEST_ASSERT_EQUAL(wall && off > 0, sch::movesWithTimeZone(l, kNow));
+      l.nextRun = 0;   // not computed yet (the clock was not set)
+      TEST_ASSERT_EQUAL(wall, sch::movesWithTimeZone(l, kNow));
+    }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_e2copyb_remind_plan_agrees_with_the_tool_at_every_bound);
+  RUN_TEST(test_e2say1_the_answer_says_when_an_entry_in_quiet_hours_really_comes);
+  RUN_TEST(test_e2say1_the_answer_names_exactly_what_the_policy_row_closes);
+  RUN_TEST(test_e2say1_the_answer_says_how_many_runs_a_day_an_interval_gets);
+  RUN_TEST(test_e2say1_the_answer_names_the_standing_rule_that_stops_an_entry);
+  RUN_TEST(test_e2say1_only_the_bounds_on_the_assistants_own_runs_let_a_reminder_pass);
+  RUN_TEST(test_e2say1_a_due_reminder_is_read_from_its_side_entry_and_only_then);
+  RUN_TEST(test_e2say1_an_entry_held_by_a_rule_is_told_once);
+  RUN_TEST(test_e2say1_a_time_zone_change_moves_wall_clock_schedules_alone);
   RUN_TEST(test_loops_json_written_by_the_tool_is_v511_bytes);
   RUN_TEST(test_e2par1_the_owner_is_told_when_a_record_waits_for_him);
   RUN_TEST(test_sidecar_round_trip_and_orphans_are_dropped_on_the_next_write);

@@ -42,6 +42,7 @@ enum class Check : uint8_t {
   DevName,     // identity::sanitizeName keeps it as it is (blank: the next boot names the device)
   Tz,          // posixTzError (blank = UTC)
   DayStart,    // day::parseStart (blank = 04:00)
+  Clock,       // a local time "HH:MM", never blank (the end of quiet hours)
   Theme,       // a slug of themeList()
   Priority,    // provider slugs, comma separated: cleaned by priorityList
   ModelRate,   // "prov:microIn:microOut:model" (mrate) or the cache form (mrate2): parseModelRateField
@@ -64,6 +65,7 @@ enum class Id : uint8_t {
   DevName, DevTz, DayStart, SleepOvr, BrightOvr, TtsOn, TtsVoice, TtsProv, SttProv, HeadModel, SubModel, SubPrio,
   MidFail, OrchTrace, LoopRounds, E2Setting, CustModel, CapProbe, CapProbeH,
   SpendFigure, ProviderLimit, Rates, ModelRate, LoopDeadline,
+  QuietEnd,   // E2-SAY1: when quiet hours end (they start at orch::kQuietHoursStart)
   SearchOn, SearchBy, ImageOn, ImageBy, VoiceInOn,   // E2-ABL1: parts of one stored number (nimbus/orch/ability_route.h)
   Count
 };

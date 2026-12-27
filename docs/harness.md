@@ -1270,6 +1270,18 @@ device binds it in `src/agent/schedule_device.cpp`, nimbusd in `hosted_loops.h`
   id). In a chat whose replies the outbound screen judges, a note finished in a later pass gets no row: whether the
   screen let it through is no longer known, and a row never says that a withheld text was delivered. The assistant never reads it: his transcript has the routine note, and the row is no notice, is not
   imported and is left out of a sub-agent's brief.
+- **The answer to create and update says when it really comes (lane E2-SAY1, ruling 695).** `schedule::Host::rules`
+  gives the host's facts: the end of quiet hours, whether a wake-up waits for it (the device; on hosted it runs at its own
+  time), the owner's switch, the runs a day and the standing rules. The answer then adds, only where it holds: the moment a
+  routine's note arrives when its time lies in quiet hours, how long the runs of a day last at that interval, the standing
+  rule that stops it and on which days, and what the entry cannot use today (read from the row of the unattended policy,
+  never a list of its own).
+- **A reminder is the person's own words (ruling 695 c).** No standing rule stops it, it runs when the runs or tokens of
+  the day are used up, and it counts toward neither (`schedule::DueReminders`, `reminderDecision`, `claimDue`). A routine
+  or wake-up that a standing rule holds is tried again within the hour while its day lasts, else at its next slot; the
+  person is told once per hold (`heldByRuleLine`), and `list` marks it as held.
+- **A new time zone** moves the daily and weekly entries only (`movesWithTimeZone`, the device and hosted): an entry set
+  for one moment keeps it.
 - **A routine's fire** runs through `runRoutine` with its definition from both files and its state
   at `/mem/routines/<id>.state` (temp and rename; a cut leaves the old file or a whole temp). A fire
   that read outside content marks its output in `outsideAt`, and the next fire opens tainted while

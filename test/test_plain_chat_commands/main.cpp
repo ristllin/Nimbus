@@ -371,10 +371,11 @@ static void test_e2copyb_routine_and_ota_test_are_aliases() {
 // keeps engine 1's line. The web page's "Erase memory" says nothing was erased (engine 2 keeps no assistant
 // memory), never "Saved".
 static void test_the_grants_and_erase_memory_lines_are_true_on_engine_2() {
-  TEST_ASSERT_EQUAL_STRING("Done. Routines can now use your connected services (for example your calendar or email) "
-                           "without asking each time.",
+  TEST_ASSERT_EQUAL_STRING("Done. Routines can now search the web, make pictures, start sub-agents and use your connected "
+                           "services (for example your calendar or email) without asking each time.",
                            agent::plain::routineGrantsLine(true));
-  TEST_ASSERT_EQUAL_STRING("Done. Routines now just send you messages and won't use your connected services.",
+  TEST_ASSERT_EQUAL_STRING("Done. Routines now just send you messages. They won't search the web, make pictures, start "
+                           "sub-agents or use your connected services.",
                            agent::plain::routineGrantsLine(false));
   const std::string mem = agent::plain::kNoAssistantMemoryLine;
   TEST_ASSERT_TRUE(mem.find("Nothing to erase here.") == 0 && mem.find("/prefs") != std::string::npos);
@@ -760,6 +761,36 @@ static void test_e2copyb_a_full_notebook_says_what_frees_room() {
   TEST_ASSERT_TRUE_MESSAGE(reply.find("keep it to one line") != std::string::npos, reply.c_str());
 }
 
+// Lane E2-SAY1: the Routines page's create. Every refusal is a sentence for the person that names what to change, and an
+// instruction is never cut: at the limit it goes, one byte over it is refused with both numbers.
+static void test_e2say1_the_pages_refusal() {
+  using nimbus::orch::kLoopPromptMax;
+  nimbus::orch::LoopCaps caps;
+  struct Row { const char* schedule; size_t text; size_t stored; const char* says; };
+  const Row rows[] = {
+      {R"({"kind":"daily","at":"08:00"})", 10, 0, ""},
+      {R"({"kind":"daily","at":"08:00"})", (size_t)kLoopPromptMax, 0, ""},
+      {R"({"kind":"daily","at":"08:00"})", (size_t)kLoopPromptMax + 1, 0, "The instruction is too long: 2049 bytes, and 2048 fit."},
+      {R"({"kind":"daily","at":"08:00"})", 0, 0, "Say what the routine should do."},
+      {R"({"kind":"daily","at":"08:00"})", 10, (size_t)caps.maxCount, "as many as fit"},
+      {R"({"kind":"daily","at":"29:00"})", 10, 0, "Check the time and the days"},
+      {R"({"kind":"interval","everySec":1})", 10, 0, "Pick an interval of at least "},
+      {R"({"kind":"weekly","at":"08:00","days":[]})", 10, 0, "Pick at least one day."}};
+  TEST_ASSERT_EQUAL(2048, kLoopPromptMax);
+  for (const Row& r : rows) {
+    ArduinoJson::JsonDocument d;
+    TEST_ASSERT_FALSE((bool)ArduinoJson::deserializeJson(d, r.schedule));
+    const std::string said = agent::plain::routineRefusalLine(d.as<ArduinoJson::JsonObjectConst>(), r.text, caps, r.stored);
+    if (!*r.says) TEST_ASSERT_EQUAL_STRING_MESSAGE("", said.c_str(), r.schedule);
+    else TEST_ASSERT_TRUE_MESSAGE(said.find(r.says) != std::string::npos, said.c_str());
+    nimbus::orch::SchedSpec spec;
+    std::string why;
+    const bool fits = nimbus::orch::parseSpec(d.as<ArduinoJson::JsonObjectConst>(), caps, spec, why) && r.text &&
+                      r.text <= (size_t)kLoopPromptMax && r.stored < (size_t)caps.maxCount;
+    TEST_ASSERT_EQUAL_MESSAGE(fits, said.empty(), r.schedule);   // the create's own checks, no more and no fewer
+  }
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_verb_of_the_table_has_its_route);
@@ -784,5 +815,6 @@ int main(int, char**) {
   RUN_TEST(test_the_owner_edits_a_note_from_the_rules_page);
   RUN_TEST(test_a_second_chats_compact_waits_its_turn);
   RUN_TEST(test_e2par1_help_on_engine_2_says_what_clear_and_compact_do);
+  RUN_TEST(test_e2say1_the_pages_refusal);
   return UNITY_END();
 }

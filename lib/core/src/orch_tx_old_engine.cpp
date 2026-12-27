@@ -434,6 +434,10 @@ std::map<std::string, std::string> notesByKey(notes::Notebook& nb, const Princip
 
 bool setRule(notes::Notebook& nb, const Principal& owner, const std::string& key, const std::string& text,
              RulesImportOutcome& out) {
+  std::vector<std::string> moved;   // E2-SAY1: a rule finds its place among the pinned notes
+  const bool room = nb.roomForRule(notes::Note{key, text, notes::Kind::Rule}, owner, moved);
+  out.moved.insert(out.moved.end(), moved.begin(), moved.end());
+  if (!room) ++out.unseen;
   JsonDocument args;
   args["op"] = "set";
   args["key"] = key;
@@ -442,6 +446,7 @@ bool setRule(notes::Notebook& nb, const Principal& owner, const std::string& key
   args["pin"] = true;
   const ToolResult r = nb.call(args.as<JsonObjectConst>(), owner, notes::Origin::Attended);
   if (r.success) return true;
+  if (room) ++out.unseen;
   ++out.refused;
   if (out.firstError.empty()) out.firstError = key + ": " + r.error;
   return false;
@@ -481,17 +486,27 @@ void reconcileRemoved(const std::vector<OldRule>& rules, std::map<uint32_t, uint
 
 std::string ruleNoteKey(uint32_t id) { return "rule-p" + std::to_string(id); }
 
+namespace {
+// E2-SAY1: whether an earlier copy left this rule, word for word, among the unpinned notes.
+bool leftUnpinned(const std::vector<notes::Note>& loose, const std::string& key, const std::string& text) {
+  return std::any_of(loose.begin(), loose.end(), [&](const notes::Note& n) { return n.key == key && n.value == text; });
+}
+}  // namespace
+
 void importRules(const std::vector<OldRule>& rules, const std::string& marker, notes::Notebook& nb,
                  const Principal& owner, std::string& markerOut, RulesImportOutcome& out) {
   out = RulesImportOutcome{};
   std::map<uint32_t, uint32_t> copied = parseMarker(marker);
   const std::map<std::string, std::string> have = notesByKey(nb, owner);
+  std::vector<notes::Note> loose;
+  (void)nb.unpinned(owner, loose);
   for (const OldRule& rule : rules) {
     if (!rule.id) continue;
     const uint32_t h = fnv1a(rule.text);
     const std::string key = ruleNoteKey(rule.id);
     const auto note = have.find(key);
     const auto was = copied.find(rule.id);
+    if (leftUnpinned(loose, key, rule.text) && !setRule(nb, owner, key, rule.text, out)) continue;
     if (was != copied.end() && was->second == h) {
       ++out.kept;
       continue;

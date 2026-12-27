@@ -3413,7 +3413,8 @@ struct Owner {
     nimbus::orch::tx::importRules(nimbus::orch::tx::oldRulesFrom(rulesIo.blob, rulesIo.blob.size()), marker, nb, who,
                                   next, out);
     marker = next;
-    return reply;
+    const std::string line = plain::rulesImportLine(out);
+    return line.empty() ? reply : reply + "\n" + line;
   }
 };
 
@@ -7372,8 +7373,63 @@ static void test_e2own1_a_download_note_says_its_class_and_never_the_reason_text
   TEST_ASSERT_EQUAL_STRING("[device] download 5 not saved: HTTP 404", plain::fetchNote(h).c_str());
 }
 
+// Lane E2-SAY1: a rule the owner sets with /prefs reaches the next request, however full the pinned notes are: facts make
+// room (they stay, found by search), a rule never does, and the answer names what moved. Over several fillings, each to the
+// last byte; then a rule that an earlier copy left among the unpinned notes, and notes with no room at all.
+static void test_e2say1_a_rule_reaches_the_assistant_with_full_notes() {
+  const std::string rule = "Never message me on Sundays.";
+  for (size_t each : {size_t(40), size_t(120), nimbus::orch::notes::kValueMax}) {
+    Device dev;
+    Owner o;
+    o.bind(dev);
+    const auto set = [&](const std::string& key, const std::string& value, const char* kind, bool pin) {
+      ArduinoJson::JsonDocument a;
+      a["op"] = "set", a["key"] = key, a["value"] = value, a["kind"] = kind, a["pin"] = pin;
+      return o.nb.call(a.as<ArduinoJson::JsonObjectConst>(), o.who, nimbus::orch::notes::Origin::Attended);
+    };
+    TEST_ASSERT_TRUE(set("own-rule", "Answer in short sentences.", "rule", true).success);
+    size_t facts = 0;
+    for (size_t size : {each, size_t(30), size_t(1)}) {   // ever smaller facts, each size until the first that no longer fits
+      for (bool pinned = true; pinned && facts < 400;) {
+        const std::string key = "fact-" + std::to_string(facts++);
+        TEST_ASSERT_TRUE(set(key, std::string(size, 'x'), "fact", true).success);
+        pinned = o.nb.pinnedBlock(o.who).find(key + ": ") != std::string::npos;
+      }
+    }
+    TEST_ASSERT_TRUE(dev.boot().ok());
+    const std::string answer = o.prefsCmd("add " + rule);
+    TEST_ASSERT_TRUE_MESSAGE(answer.find("the assistant now looks these notes up only when it needs them: fact-") != std::string::npos,
+                             answer.c_str());
+    dev.model.push(sp::say("Fine."));
+    TEST_ASSERT_TRUE(dev.say("hello").ok());
+    const std::string body = dev.model.requests().back().body;
+    TEST_ASSERT_TRUE_MESSAGE(body.find(rule) != std::string::npos, "the rule is not in the request");
+    TEST_ASSERT_TRUE_MESSAGE(body.find("own-rule") != std::string::npos, "an earlier rule moved");
+    std::vector<nimbus::orch::notes::Note> more;
+    TEST_ASSERT_TRUE(o.nb.unpinned(o.who, more));
+    const std::string block = o.nb.pinnedBlock(o.who);
+    for (size_t i = 0; i < facts; ++i) {   // no fact is lost
+      const std::string key = "fact-" + std::to_string(i);
+      const bool there = block.find(key + ": ") != std::string::npos ||
+                         std::any_of(more.begin(), more.end(), [&](const nimbus::orch::notes::Note& n) { return n.key == key; });
+      TEST_ASSERT_TRUE_MESSAGE(there, key.c_str());
+    }
+    TEST_ASSERT_TRUE_MESSAGE(o.prefsCmd("list").find("make room") == std::string::npos, "said again with nothing moved");
+    // A copy that an earlier version left unpinned is pinned at the next import.
+    TEST_ASSERT_TRUE(set("rule-p1", rule, "rule", false).success);
+    TEST_ASSERT_TRUE(o.nb.pinnedBlock(o.who).find(rule) == std::string::npos);
+    o.prefsCmd("list");
+    TEST_ASSERT_TRUE(o.nb.pinnedBlock(o.who).find("rule-p1 [rule]: " + rule) != std::string::npos);
+  }
+  nimbus::orch::tx::RulesImportOutcome none;
+  TEST_ASSERT_EQUAL_STRING("", plain::rulesImportLine(none).c_str());
+  none.unseen = 1;
+  TEST_ASSERT_TRUE(plain::rulesImportLine(none).find("The assistant doesn't see one of your rules yet because its notes are full.") == 0);
+}
+
 // E2-OWN1 context skills in their own room (main stays under the length gate).
 static void runSkillRoomTests() {
+  RUN_TEST(test_e2say1_a_rule_reaches_the_assistant_with_full_notes);
   RUN_TEST(test_a_router_only_device_sends_an_album_as_images);
   RUN_TEST(test_a_context_skill_rides_its_own_room_and_a_too_large_one_is_listed_without_a_word);
   RUN_TEST(test_e2own1_a_skill_beside_full_pinned_notes_rides_whole_in_its_own_room);

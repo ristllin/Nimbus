@@ -595,6 +595,54 @@ std::string Notebook::pinnedBlock(const Principal& who) {
   }
 }
 
+namespace {
+
+// The pinned fact to move for `over` bytes: the smallest that is enough alone, else the largest; -1 with none.
+int factToMove(const Lines& pinned, const std::string& keep, size_t over) {
+  int pick = -1;
+  size_t best = 0;
+  for (size_t i = 0; i < pinned.size(); ++i) {
+    const Line& l = pinned[i];
+    if (!l.isNote || l.note.kind == Kind::Rule || l.note.key == keep) continue;
+    const size_t size = l.raw.size() + 1;
+    const bool enough = size >= over, had = best >= over;
+    if (pick >= 0 && (enough != had ? had : enough ? size >= best : size <= best)) continue;
+    pick = static_cast<int>(i);
+    best = size;
+  }
+  return pick;
+}
+
+}  // namespace
+
+bool Notebook::roomForRule(const Note& rule, const Principal& who, std::vector<std::string>& moved) {
+  moved.clear();
+  try {
+    std::string err;
+    Shelves s;
+    const std::string person = personFor(io_, who, err);
+    if (person.empty() || !load(person, s)) return false;
+    std::vector<std::string> keys;
+    size_t want = bytesWithout(s.pinned, rule.key) + formatLine(rule).size() + 1;
+    while (want > s.caps.pinned) {
+      const int at = factToMove(s.pinned, rule.key, want - s.caps.pinned);
+      if (at < 0) return false;
+      const Line fact = s.pinned[static_cast<size_t>(at)];
+      want -= fact.raw.size() + 1;
+      s.pinned.erase(s.pinned.begin() + at);
+      putNote(s.more, fact.note);
+      keys.push_back(fact.note.key);
+    }
+    if (keys.empty()) return true;
+    if (bytesOf(s.more) > s.caps.more || *commitMove(io_, person, false, s.pinned, s.more, true)) return false;
+    moved = std::move(keys);
+    return true;
+  } catch (const std::bad_alloc&) {
+    moved.clear();
+    return false;
+  }
+}
+
 bool Notebook::unpinned(const Principal& who, std::vector<Note>& out) {
   out.clear();
   try {

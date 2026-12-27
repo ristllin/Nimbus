@@ -14,6 +14,7 @@
 #include "nimbus/harness/plain/notices.h"   // kFireRowTag
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/orch/day_start.h"   // formatStart
 #include "nimbus/mem_cap.h"   // utf8CapLen - a brief row cut on a character boundary
 #include "nimbus/orch/file_aids.h"   // join
 #include "nimbus/orch/tx/old_engine.h"   // kOutsideTag
@@ -155,7 +156,9 @@ struct Tools {
       d.jobs->noteSpawned();
       d.dispatchNow();
     }
-    return answered(chatId, *n, noFiles ? tr::kAgentNoFiles : "");
+    no = answered(chatId, *n, noFiles ? tr::kAgentNoFiles : "");
+    if (no.success && d.reportWait) no.output += d.reportWait(d.jobs->spawnsUnattended());   // E2-SAY1: quiet hours
+    return no;
   }
 
   // The call as a start in the job engine's queue; false with the answer when it is none.
@@ -259,6 +262,26 @@ Status agentReportPath(const std::string& id, const std::string& name, std::stri
 
 std::string agentReportFile(const std::string& text) {
   return text.empty() || text.back() == '\n' ? text : text + '\n';
+}
+
+void WhoIsThere::wrote(const std::string& chat, uint64_t now) {
+  at_.erase(std::remove_if(at_.begin(), at_.end(),
+                           [&](const std::pair<std::string, uint64_t>& e) { return e.first == chat || e.second + kForS <= now; }),
+            at_.end());
+  at_.emplace_back(chat, now);
+}
+
+bool WhoIsThere::there(const std::string& chat, uint64_t now) const {
+  return std::any_of(at_.begin(), at_.end(),
+                     [&](const std::pair<std::string, uint64_t>& e) { return e.first == chat && now < e.second + kForS; });
+}
+
+std::string reportWaitText(const QuietHours& q, uint64_t now, int16_t tzMinutes, bool unattended) {
+  if (!now) return std::string();   // no clock: no time to name
+  if (!inQuiet(q, now, tzMinutes) && !inQuiet(q, now + WhoIsThere::kForS, tzMinutes)) return std::string();
+  char at[6];
+  orch::day::formatStart(q.endMinute, at);
+  return std::string(unattended ? tr::kAgentQuietAlone : tr::kAgentQuietPerson) + at;
 }
 
 Status registerAgentTools(orch::ToolRegistry& reg, const AgentsDeps& d) {

@@ -8,7 +8,9 @@
 #include <cstring>
 #include <new>
 
-#include "nimbus/orch/unattended_policy.h"   // kMaxWakeHops (G07)
+#include "nimbus/orch/owner_prefs.h"         // standingBlocksFire (E2-SAY1)
+#include "nimbus/orch/self_wakeup.h"         // inQuietHours (E2-SAY1)
+#include "nimbus/orch/unattended_policy.h"   // kMaxWakeHops (G07), unattendedGranted (E2-SAY1)
 #include "nimbus/utf8.h"
 
 namespace nimbus {
@@ -37,6 +39,18 @@ constexpr char kStored[] = "stored ", kUpdated[] = "updated ", kDeleted[] = "del
 constexpr char kWaiting[] = " (needs approval)", kPaused[] = " (paused)";
 // G96 (E2-Z8): the last result loop.list showed, and a target chat named by the owner.
 constexpr char kLastOk[] = " (last ok)", kLastFail[] = " (last fail: ", kLastSkipped[] = " (last skipped)";
+constexpr char kLastHeld[] = " (held: a standing rule stops it)";   // holdByRule
+// E2-SAY1: what happens to the entry when it comes up, a line each, only where it holds.
+constexpr char kQuiet[] = "\nquiet hours ", kQuietRun[] = ": it runs at ", kQuietAnswer[] = ": its answer comes at ",
+               kQuietAnswers[] = ": an answer in them comes at ";
+constexpr char kRunsA[] = "\nmax ", kRunsB[] = " runs a day: used up after ", kRunsC[] = ", then none until midnight";
+constexpr char kRuleStops[] = "\na standing rule stops it", kRuleOn[] = " on ";
+constexpr char kClosed[] = "\nclosed to it: ", kOpensWith[] = " (open after /loop grants on)";
+// What each tool class is called there, in ToolUse's order (null: said by the word before it, or never closed).
+constexpr const char* kUseWords[] = {nullptr, "file changes", "notes", "sending files",
+                                     "web search, sub-agents, images, connected services", "schedule changes",
+                                     "light and sound", "settings", nullptr};
+static_assert(sizeof(kUseWords) / sizeof(kUseWords[0]) == kToolUseCount, "");   // a new tool class needs its word here
 constexpr char kChatOwner[] = "chat: only the owner's own message sets another chat";
 constexpr char kChatNotAllowed[] = "chat: not an allowed chat";
 constexpr char kChat[] = "chat";
@@ -130,6 +144,18 @@ uint8_t dayMask(const std::string& list) {
   return mask;
 }
 
+// The days of a mask as the schedule's own words, Monday first: "mon,thu".
+std::string dayWords(uint8_t mask) {
+  std::string days;
+  for (int d = 0; d < 7; ++d) {
+    const int bit = (d + 1) % 7;
+    if (!(mask & (1u << bit))) continue;
+    if (!days.empty()) days += ',';
+    days.append(kDays + bit * 3, 3);
+  }
+  return days;
+}
+
 bool parseInterval(const std::string& rest, uint32_t minIntervalSec, SchedSpec& out) {
   size_t p = 0;
   uint32_t n = 0;
@@ -219,6 +245,7 @@ struct Call {
   std::vector<Extra> extras;
   ToolResult out;
   std::vector<LoopRecord> waiting;   // E2-PAR1: stored this call, waiting for the owner (told after the lock)
+  HostRules rules;   // E2-SAY1: read before the lock, for a create and an update
 
   std::string whenText(const LoopRecord& l) {
     const CivilTime c = host.epochToLocal(l.nextRun);
@@ -244,9 +271,87 @@ struct Call {
 
   static std::string lastText(const LoopRecord& l) {
     if (l.lastResult == LastResult::Ok) return kLastOk;
-    if (l.lastResult == LastResult::Skipped) return kLastSkipped;
+    if (l.lastResult == LastResult::Skipped) return l.lastErr == kRuleHeld ? kLastHeld : kLastSkipped;
     if (l.lastResult != LastResult::Fail) return std::string();
     return kLastFail + l.lastErr.substr(0, 60) + ')';
+  }
+
+  // ---- E2-SAY1 (rulings 693, 695): what the stored entry meets when it comes up -----------------------------------
+  // Quiet hours: when what comes up in them really comes. A reminder is never held (it has no line here at all).
+  std::string quietText(const LoopRecord& l, Kind k) {
+    if (rules.quietEnd < 0 || rules.quietEnd == kQuietHoursStart || (k == Kind::Wakeup && !rules.wakeupsWait)) return {};
+    const uint16_t end = (uint16_t)rules.quietEnd;
+    const char* what = l.sched.kind == SchedKind::Interval ? kQuietAnswers : k == Kind::Wakeup ? kQuietRun : kQuietAnswer;
+    if (l.sched.kind != SchedKind::Interval) {
+      const CivilTime c = host.epochToLocal(l.nextRun);
+      const int at = k == Kind::Wakeup ? c.hour * 60 + c.min : l.sched.minuteOfDay;
+      if (!inQuietHours((uint16_t)at, end)) return {};
+    }
+    return kQuiet + hhmm(kQuietHoursStart) + '-' + hhmm(end) + what + hhmm(end);
+  }
+
+  // An interval that asks for more runs than a day gives.
+  std::string runsText(const LoopRecord& l) {
+    if (l.sched.kind != SchedKind::Interval || !l.sched.intervalSec) return {};
+    const uint32_t after = (uint32_t)rules.runsPerDay * l.sched.intervalSec;
+    if (after >= 86400) return {};
+    const bool hours = after % 3600 == 0;
+    return kRunsA + std::to_string(rules.runsPerDay) + kRunsB + std::to_string(after / (hours ? 3600 : 60)) + ' ' +
+           (hours ? kHour : kMin) + kRunsC;
+  }
+
+  // The days (bit 0 = Sunday) an entry comes up on: a wake-up's one, a weekly one's own, else all.
+  uint8_t daysOf(const LoopRecord& l) {
+    if (l.sched.kind == SchedKind::Weekly) return l.sched.weekMask;
+    if (l.sched.kind != SchedKind::Once) return 0x7F;
+    const CivilTime c = host.epochToLocal(l.nextRun);
+    return (uint8_t)(1u << civilFromDays(daysFromCivil(c.year, (unsigned)c.month, (unsigned)c.day)).wday);
+  }
+
+  // A standing rule of the owner's that will hold it back (the loops tick asks the same function). The rule's own words
+  // go to the owner's turn alone.
+  std::string ruleText(const LoopRecord& l) {
+    if (rules.standing.empty()) return {};
+    const uint8_t days = daysOf(l);
+    uint8_t stopped = 0;
+    std::string rule;
+    for (int d = 0; d < 7; ++d) {
+      if (!(days & (1u << d))) continue;
+      const StandingBlock b = standingBlocksFire(rules.standing, l.prompt, l.name, d);
+      if (!b.blocked) continue;
+      stopped |= (uint8_t)(1u << d);
+      rule = b.rule;
+    }
+    if (!stopped) return {};
+    std::string s = kRuleStops;
+    if (stopped != days) s += kRuleOn + dayWords(stopped);
+    return ctx.owner || ctx.ownerTurn ? s + ':' + ' ' + rule : s;
+  }
+
+  // What its row of the policy table closes to it.
+  std::string closedText(const LoopRecord& l, Kind k) {
+    UnattendedFacts f;
+    f.cls = k == Kind::Wakeup ? TurnClass::Wakeup : TurnClass::Routine;
+    const Extra* e = findExtra(extras, l.id);
+    const bool marked = e && e->outside;   // its fire reads the switch as off (routineFire)
+    UnattendedFacts switched = f;
+    switched.routineGrants = true;
+    f.routineGrants = rules.grants && !marked;
+    std::string s;
+    for (int u = 0; u < kToolUseCount; ++u) {
+      if (!kUseWords[u] || unattendedGranted(f, (ToolUse)u)) continue;
+      s += s.empty() ? std::string(kClosed) : std::string(1, ',') + ' ';
+      s += kUseWords[u];
+      if (!marked && unattendedGranted(switched, (ToolUse)u)) s += kOpensWith;
+    }
+    return s;
+  }
+
+  // The entry's line, then what happens to it. A reminder is the person's own words and comes at its time (ruling 695 c).
+  std::string answer(const LoopRecord& l) {
+    const Kind k = kindOf(l, findExtra(extras, l.id));
+    if (k == Kind::Reminder) return line(l);
+    return line(l) + quietText(l, k) + runsText(l) + ruleText(l) + closedText(l, k);
   }
 
   // G96: the chat an entry delivers to: this turn's, or an allowed chat the owner named.
@@ -303,6 +408,9 @@ struct Call {
   void setText(LoopRecord& l, const std::string& t) {
     l.prompt = t;
     l.name = nameFor(t);
+    if (l.lastErr != kRuleHeld) return;   // a new text is a new entry to the rule that held the old one
+    l.lastErr.clear();
+    l.lastResult = LastResult::None;
   }
 
   // Sidecar first (a create or an update), then loops.json; the live table only when both landed.
@@ -359,7 +467,7 @@ struct Call {
 
   // A created record landed: its line, and the owner is told when it waits for him (E2-PAR1).
   void stored(const LoopRecord& l) {
-    out = ToolResult::ok(kStored + line(l));
+    out = ToolResult::ok(kStored + answer(l));
     if (!l.approved) waiting.push_back(l);
   }
 
@@ -409,7 +517,7 @@ struct Call {
     const LoopRecord done = *l;
     if (!a[kText].isNull()) markText(done, k);
     if (!commit(next)) return;
-    out = ToolResult::ok(kUpdated + line(done));
+    out = ToolResult::ok(kUpdated + answer(done));
     if (wasApproved && !done.approved) waiting.push_back(done);   // put back to waiting: told once
   }
 
@@ -575,14 +683,7 @@ std::string everyText(const SchedSpec& s) {
     return std::string(kEvery) + ' ' + std::to_string(s.intervalSec / unit) + ' ' + word;
   }
   if (s.kind == SchedKind::Daily) return std::string(kDaily) + ' ' + hhmm(s.minuteOfDay);
-  std::string days;
-  for (int d = 0; d < 7; ++d) {
-    const int bit = (d + 1) % 7;   // Monday first, Sunday last
-    if (!(s.weekMask & (1u << bit))) continue;
-    if (!days.empty()) days += ',';
-    days.append(kDays + bit * 3, 3);
-  }
-  return std::string(kWeekly) + ' ' + days + ' ' + hhmm(s.minuteOfDay);
+  return std::string(kWeekly) + ' ' + dayWords(s.weekMask) + ' ' + hhmm(s.minuteOfDay);
 }
 
 std::string nameFor(const std::string& text) {
@@ -604,12 +705,56 @@ ToolResult call(Host& host, JsonObjectConst args, const CallCtx& ctx) {
   if (!mayRun(args, ctx)) return ToolResult::fail(kNotHere);
   try {
     Call c{host, args, ctx};
+    const Op op = opOf(args);
+    if (op == Op::Create || op == Op::Update) c.rules = host.rules();
     host.withTable([&c](std::vector<LoopRecord>& t) { c.run(t); });
     for (const LoopRecord& l : c.waiting) host.waitsForOwner(l);   // E2-PAR1: the lock is released
     return c.out;
   } catch (const std::bad_alloc&) {   // ruling 30: a refused allocation is a result (the table is
     return ToolResult::fail(kNoMemory);   // assigned only after both writes landed)
   }
+}
+
+// ---- a due entry (E2-SAY1) ----------------------------------------------------------------------
+bool DueReminders::operator()(const LoopRecord& l, uint64_t now) {
+  if (l.sched.kind != SchedKind::Once || !isDue(l.nextRun, now)) return false;
+  if (!loaded_) {
+    std::string side;
+    if (!read_ || !read_(side) || !loadSidecar(side, extras_)) extras_.clear();
+    loaded_ = true;
+  }
+  return kindOf(l, findExtra(extras_, l.id)) == Kind::Reminder;
+}
+
+FireDecision reminderDecision(FireDecision d) {
+  switch (d) {
+    case FireDecision::BlockedLoopFires:
+    case FireDecision::BlockedLoopTokens:
+    case FireDecision::BlockedRateWindow:
+    case FireDecision::BlockedDeviceTokens: return FireDecision::Fire;
+    default: return d;
+  }
+}
+
+void claimDue(LoopRecord& l, DeviceCounters& dev, uint64_t now, uint64_t nextRun, bool reminder) {
+  const FireClaim before = claimSnapshot(l, dev);
+  claimFire(l, dev, now, nextRun);
+  if (!reminder) return;
+  l.firesToday = before.firesToday;
+  dev.firesInWindow = before.firesInWindow;
+}
+
+bool holdByRule(LoopRecord& l, uint64_t retryAt) {
+  const bool first = l.lastResult != LastResult::Skipped || l.lastErr != kRuleHeld;
+  l.lastResult = LastResult::Skipped;
+  l.lastErr = kRuleHeld;
+  l.nextRun = retryAt;
+  return first;
+}
+
+bool movesWithTimeZone(const LoopRecord& l, uint64_t now) {
+  const bool wallClock = l.sched.kind == SchedKind::Daily || l.sched.kind == SchedKind::Weekly;
+  return wallClock && !isDue(l.nextRun, now);
 }
 
 std::string statePath(const std::string& id) { return std::string(kStateDir) + '/' + id + kStateExt; }

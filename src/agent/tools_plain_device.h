@@ -251,12 +251,13 @@ inline unsigned spendFigures(const ControlDeps* facts, ArduinoJson::JsonObjectCo
 namespace settingsctl {
 namespace st = nimbus::orch::settings;
 
-// The form a money text row takes (null for any other row).
+// The form a money text row or the end of quiet hours takes (null for any other row).
 inline const char* format(const st::Row& r) {   // mrate and mrate2 are rows of their own
   namespace tr = plain::texts::tool_results;
   switch (r.check) {
     case st::Check::ProviderCents: return tr::kSetFmtCents;
     case st::Check::Rates:         return tr::kSetFmtRates;
+    case st::Check::Clock:         return tr::kSetFmtQuiet;
     case st::Check::ModelRate:     return std::strcmp(r.key, "mrate2") ? tr::kSetFmtRate : tr::kSetFmtRate2;
     default:                       return nullptr;
   }

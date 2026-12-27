@@ -38,7 +38,9 @@
 #include "nimbus/net/tg_poll_sched.h"   // messageWaits (E2-LAT3)
 #include "nimbus/net/tg_reply_drain.h"  // sendTgPartTried (E2-RPT2)
 #include "nimbus/orch/action_rules.h"
+#include "nimbus/orch/day_start.h"      // formatStart (E2-SAY1)
 #include "nimbus/orch/file_aids.h"      // endsTorn (E2-FIX650)
+#include "nimbus/orch/self_wakeup.h"    // inQuietHours (E2-SAY1)
 #include "nimbus/orch/journal.h"
 #include "nimbus/orch/model_refresh.h"   // LocalTurnWait
 #include "nimbus/orch/provider_park.h"   // the closed provider of a refused start
@@ -159,7 +161,7 @@ struct FakeStore : orch::JournalStore {
 
 // What lasts across a restart: the card, the journal's store, the provider's side.
 struct Kept {
-  bool hostedHold = false;   // E2-Z41: the hosted daemon's hold (a routine's spawns only)
+  bool there = false;   // E2-SAY1 (ruling 695 a): the person wrote in their chat within the hour
   Card card;
   FakeStore store;
   harness_test::FakeAdapter adapter;
@@ -248,7 +250,7 @@ struct Device {
     j.turnInFlight = [this] { return inTurn; };
     j.holdReports = [this] { return quiet; };   // orchestrator_plain.cpp buildJobDeps (E2-Z38)
     j.ownerWaiting = [this] { return messageWaits || (waitsBy && waitsBy()); };   // ... and a person's message that waits (E2-LAT2)
-    j.holdRoutineOnly = kept.hostedHold;          // E2-Z41: hosted holds a routine's spawns' reports only
+    j.personThere = [this](const std::string& chat) { return kept.there && chat == kChat; };   // E2-SAY1
     j.synthesize = [this](const std::string& chat) {
       if (engine1) {   // E2-Z7: engine 1 runs (a refused engine-2 start): its synthesis, which marks nothing
         ++synths;
@@ -262,8 +264,10 @@ struct Device {
     a.jobs = jobs.get();
     a.chat = [this] { return plain::agentChat(inTurn, turnChat, inFire, fireChat); };   // orchestrator_plain.cpp
     a.dispatchNow = [this] { (void)jobs->dispatchQueued(); };
+    a.reportWait = [this](bool) { return waitText; };
     TEST_ASSERT_TRUE(plain::registerAgentTools(reg, a).ok());
   }
+  std::string waitText;   // agent_start's words on quiet hours (E2-SAY1)
 
   int refused = 0;   // the texts of results of which nothing left
   std::string refuses;   // the one chat whose results do not get through
@@ -311,7 +315,7 @@ struct Device {
           binding->judgeReports(results);
           return plain::Status::fail(tx::Err::Busy, "test.reportTurn.busy");
         }
-        if (quiet && !kept.hostedHold && !journal.unreportedNearFull())   // the device's reportTurnIn gate (E2-Z53)
+        if (quiet && !kept.there && !journal.unreportedNearFull())   // the device's reportTurnIn gate (E2-Z53)
           return plain::Status::fail(tx::Err::Busy, "test.reportTurn.quiet");
         report = plain::TurnOutcome{};
         plain::ChatMessage m;   // the same turn function a person's message takes
@@ -3770,16 +3774,16 @@ static void test_a_report_in_quiet_hours_waits_and_goes_once_when_they_end() {
   TEST_ASSERT_TRUE(dev.delivered.empty());
   // The device gates the report turn and holds the job engine's reports (source pins: device-only code).
   const std::string src = seamSource();
-  TEST_ASSERT_TRUE(has(src, "if (reportsQuiet() && !g_journal.unreportedNearFull()) return busy;"));
+  TEST_ASSERT_TRUE(has(src, "if (reportsQuiet() && !personThere(chatId) && !g_journal.unreportedNearFull()) return busy;"));
   TEST_ASSERT_TRUE(has(src, "d.holdReports = reportsQuiet;"));
+  TEST_ASSERT_TRUE(has(src, "d.personThere = personThere;"));
 }
 
-// Lane E2-Z41 (ruling 139 item 2): on hosted, v5.2.0 delivered every report at once; only a report of a spawn a
-// routine made waits through quiet hours, with the routine's own note. An attended spawn's report goes at once; a
-// routine spawn's waits and goes once when they end.
-static void test_hosted_holds_only_a_routine_spawns_report_in_quiet_hours() {
+// Lane E2-SAY1 (ruling 695 a, the device and hosted alike): while the person is there (they wrote in the chat within the
+// hour) the report they asked for goes at once in quiet hours too; a routine's spawn's waits and goes once when they end.
+static void test_a_report_for_someone_who_is_there_comes_in_quiet_hours() {
   Kept kept;
-  kept.hostedHold = true;
+  kept.there = true;
   kept.adapter.pollScript = {agent::JobState::Running, agent::JobState::Done};
   kept.adapter.doneReply = "done.";
   Device dev(kept);
@@ -3880,14 +3884,14 @@ static void test_near_a_full_ring_in_quiet_hours_one_report_turn_runs() {
   TEST_ASSERT_EQUAL(1, dev.reportsRun);   // one real report turn
   TEST_ASSERT_TRUE(dev.delivered.empty());   // no raw fallback dump
   TEST_ASSERT_EQUAL_STRING("1001|Overnight: the count is 12.", dev.sent.back().c_str());
-  TEST_ASSERT_TRUE(has(seamSource(), "if (reportsQuiet() && !g_journal.unreportedNearFull()) return busy;"));
+  TEST_ASSERT_TRUE(has(seamSource(), "if (reportsQuiet() && !personThere(chatId) && !g_journal.unreportedNearFull()) return busy;"));
 }
 
 // Lane E2-Z53 (claim 5, hosted): the raw fallback never takes a result the quiet-hours hold keeps: an attended
 // report whose turn keeps answering Busy goes out raw after 60 s, and the routine's held one waits on, unreported.
 static void test_the_raw_fallback_leaves_a_held_routine_report_waiting() {
   Kept kept;
-  kept.hostedHold = true;
+  kept.there = true;
   Device dev(kept);
   TEST_ASSERT_TRUE(dev.boot().ok());
   dev.quiet = true;
@@ -3907,6 +3911,80 @@ static void test_the_raw_fallback_leaves_a_held_routine_report_waiting() {
   const std::vector<agent::JobEngine::FreshResult> left = dev.jobs->peekFreshFor(scope);
   TEST_ASSERT_EQUAL(1, (int)left.size());
   TEST_ASSERT_TRUE(left[0].routine);
+}
+
+// Lane E2-SAY1 (ruling 695 a): there for an hour after a message in that chat, and in no other chat; the list keeps no
+// chat past its hour.
+static void test_e2say1_who_is_there() {
+  plain::WhoIsThere w;
+  const uint64_t t0 = 1798000000ULL;
+  TEST_ASSERT_FALSE(w.there("a", t0));
+  w.wrote("a", t0);
+  w.wrote("b", t0 + 1800);
+  struct Row { const char* chat; uint64_t at; bool there; };
+  const Row rows[] = {{"a", t0, true},         {"a", t0 + 3599, true}, {"a", t0 + 3600, false}, {"b", t0 + 3600, true},
+                      {"b", t0 + 5399, true}, {"b", t0 + 5400, false}, {"c", t0, false}};
+  for (const Row& r : rows) TEST_ASSERT_EQUAL_MESSAGE(r.there, w.there(r.chat, r.at), r.chat);
+  w.wrote("a", t0 + 3000);   // each message starts the hour again
+  TEST_ASSERT_TRUE(w.there("a", t0 + 6599));
+  TEST_ASSERT_FALSE(w.there("a", t0 + 6600));
+}
+
+// Lane E2-SAY1: over every half hour of a day, several ends of quiet hours, and both kinds of turn: the start's answer
+// names the end exactly when quiet hours run now or begin within the hour, never otherwise, and never without a clock.
+static void test_e2say1_the_start_says_when_its_report_comes() {
+  const uint64_t midnight = 1798070400ULL;   // 2026-12-24 00:00 UTC
+  for (uint16_t end : {uint16_t(0), uint16_t(420), uint16_t(540), uint16_t(1320), uint16_t(1380)}) {
+    plain::QuietHours q;
+    q.endMinute = end;
+    char at[6];
+    orch::day::formatStart(end, at);
+    for (int half = 0; half < 48; ++half) {
+      const uint64_t now = midnight + (uint64_t)half * 1800;
+      const bool near = orch::inQuietHours(uint16_t(half * 30), end) || orch::inQuietHours(uint16_t((half * 30 + 60) % 1440), end);
+      for (bool alone : {false, true}) {
+        const std::string said = plain::reportWaitText(q, now, 0, alone);
+        TEST_ASSERT_EQUAL_MESSAGE(near, !said.empty(), said.c_str());
+        if (!near) continue;
+        TEST_ASSERT_TRUE_MESSAGE(has(said, std::string("comes at ") + at), said.c_str());
+        TEST_ASSERT_EQUAL_MESSAGE(!alone, has(said, "their last message"), said.c_str());
+      }
+    }
+    TEST_ASSERT_EQUAL_STRING("", plain::reportWaitText(q, 0, 0, false).c_str());
+  }
+  // agent_start's answer carries it.
+  Kept kept;
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.model.push(sp::call("agent_start", R"({"name":"times","task":"work out 21 times 3"})"));
+  dev.model.push(sp::say("Started."));
+  dev.waitText = "; WAIT";
+  TEST_ASSERT_TRUE(dev.say("start a job").ok());
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.model.requests().back().body, "; WAIT"), dev.model.requests().back().body.c_str());
+  TEST_ASSERT_TRUE(has(seamSource(), "a.reportWait = [](bool alone) { return plain::reportWaitText(quietNow(), (uint64_t)time(nullptr), tzNow(), alone); };"));
+}
+
+// Lane E2-SAY1: agent_list says of a finished helper whose report waits for the end of quiet hours that it waits; after
+// it went out, that it came back.
+static void test_e2say1_a_waiting_report_did_not_come_back() {
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Running, agent::JobState::Done};
+  kept.adapter.doneReply = "63";
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  dev.quiet = true;
+  dev.model.push(sp::call("agent_start", R"({"name":"times","task":"work out 21 times 3"})"));
+  dev.model.push(sp::say("Started."));
+  TEST_ASSERT_TRUE(dev.say("start a job").ok());
+  dev.pumps(4);
+  const std::string waiting = dev.jobs->spawnLedgerText(kChat);
+  TEST_ASSERT_TRUE_MESSAGE(has(waiting, "its report waits for the end of quiet hours"), waiting.c_str());
+  TEST_ASSERT_FALSE_MESSAGE(has(waiting, "came back"), waiting.c_str());
+  dev.quiet = false;
+  dev.model.push(sp::say("63."));
+  dev.pumps(1);
+  const std::string told = dev.jobs->spawnLedgerText(kChat);
+  TEST_ASSERT_TRUE_MESSAGE(has(told, "its result came back"), told.c_str());
 }
 
 int main(int, char**) {
@@ -4009,7 +4087,10 @@ int main(int, char**) {
   RUN_TEST(test_a_brief_says_which_part_is_the_job);
   RUN_TEST(test_a_routine_with_grants_starts_its_sub_agent_and_the_report_arrives_once);
   RUN_TEST(test_a_report_in_quiet_hours_waits_and_goes_once_when_they_end);
-  RUN_TEST(test_hosted_holds_only_a_routine_spawns_report_in_quiet_hours);
+  RUN_TEST(test_a_report_for_someone_who_is_there_comes_in_quiet_hours);
+  RUN_TEST(test_e2say1_who_is_there);
+  RUN_TEST(test_e2say1_the_start_says_when_its_report_comes);
+  RUN_TEST(test_e2say1_a_waiting_report_did_not_come_back);
   RUN_TEST(test_the_hold_lapses_near_a_full_ring_and_engine_one_keeps_none);
   RUN_TEST(test_near_a_full_ring_in_quiet_hours_one_report_turn_runs);
   RUN_TEST(test_the_raw_fallback_leaves_a_held_routine_report_waiting);
