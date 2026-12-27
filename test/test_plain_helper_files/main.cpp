@@ -4,6 +4,7 @@
 #include <unity.h>
 
 #include <cstdio>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <memory>
@@ -13,8 +14,10 @@
 
 #include "../support/fake_provider_deps.h"
 #include "../support/helper_files_table.h"
+#include "../support/helper_service.h"
 #include "nimbus/harness/jobs.h"
 #include "nimbus/harness/plain/agents.h"
+#include "nimbus/harness/plain/connectors.h"   // helperNamed
 #include "nimbus/harness/plain/photo_sight.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/providers.h"
@@ -34,37 +37,7 @@ bool has(const std::string& hay, const std::string& needle) { return hay.find(ne
 using helper_table::filled;
 std::string binaryOf(size_t n) { return filled(std::string("\x7F" "ELF\2\1\1\0", 8), n); }
 
-// Every provider's service, answering what starts a run (and what runs inside its one POST); the requests are kept as sent.
-struct Service : agent::HttpTransport {
-  struct Sent { std::string host, path, body; };
-  std::vector<Sent> all;
-  std::map<std::string, int> refuse;   // host -> status of its answers
-  std::string mistralSays;             // the text of its next answer with status 400, once
-  bool exec(const agent::HttpRequest& q, agent::HttpResponse& out, std::string&) override {
-    all.push_back({q.host, q.path, agent::materializeBody(q)});
-    out.status = 200;
-    if (refuse.count(q.host)) return out.status = refuse[q.host], out.body = "{\"error\":{\"message\":\"no\"}}", true;
-    if (q.host == "api.mistral.ai" && !mistralSays.empty()) {
-      out.status = 400, out.body = "{\"message\":\"" + mistralSays + "\"}";
-      return mistralSays.clear(), true;
-    }
-    if (q.path.find("/events") != std::string::npos) out.body = "{\"data\":[]}";
-    else if (q.path == "/v1/environments") out.body = "{\"id\":\"env_1\"}";
-    else if (q.path.find("/v1/agents") == 0) out.body = "{\"id\":\"agent_1\",\"version\":1}";
-    else if (q.path == "/v1/sessions") out.body = "{\"id\":\"sess_1\"}";
-    else if (q.path == "/v1/responses") out.body = "{\"id\":\"resp_1\"}";
-    else if (q.path == "/v1/conversations") out.body = R"({"conversation_id":"c","outputs":[{"type":"message.output","content":"done"}],"usage":{}})";
-    else if (q.path.find("/messages") != std::string::npos) out.body = R"({"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"})";
-    else out.body = R"({"choices":[{"message":{"content":"done"},"finish_reason":"stop"}]})";
-    return true;
-  }
-  // The request that starts a run: the last with a body that names a task.
-  std::string start() const {
-    for (size_t i = all.size(); i-- > 0;)
-      if (all[i].body.find("BEGIN-TASK") != std::string::npos) return all[i].body;
-    return std::string();
-  }
-};
+using helper_table::Service;
 
 // The provider files of the harness behind the job engine, as src/agent/adapters binds them on the device.
 struct Adapter : agent::ManagedAgentAdapter {
@@ -102,8 +75,11 @@ struct Adapter : agent::ManagedAgentAdapter {
     }
     return agent::providers::openaiCompatDispatch(*pd, ep, d, out);
   }
+  std::function<void(agent::ResultEnvelope&)> ends;   // how its runs end; null: they go on
   agent::FabricErr poll(const char*, agent::ResultEnvelope& env) override {
-    return ++polls, env.state = agent::JobState::Running, agent::FabricErr::Ok;
+    ++polls, env.state = agent::JobState::Running;
+    if (ends) ends(env);
+    return agent::FabricErr::Ok;
   }
   agent::FabricErr cancel(const char*) override { return agent::FabricErr::Ok; }
 };
@@ -126,6 +102,9 @@ struct Rig {
   std::map<std::string, std::string> card, photos;   // photos: "p<ref>", of this chat's messages
   std::set<std::string> others;         // names on the card that belong to another person
   std::map<std::string, std::string> skills;
+  std::map<std::string, agent::SkillMeta> notUsable;   // skills that wait, or are for the assistant's own turns
+  std::vector<orch::ConnectorInfo> cards;              // the owner's connectors page
+  std::vector<plain::FoundConnector> found;            // the connectors his Mistral key gives
   std::string context;                  // what Deps::chatContext renders
   std::string order = "anthropic";      // the owner's order of helper providers, each with a key
   std::vector<std::string> delivered;   // the device's own lines to the person
@@ -167,8 +146,28 @@ struct Rig {
     j.providerHasKey = [this](const std::string& p) { return keyed(p); };
     j.subModel = [this](const std::string& p) { return of(p).own; };
     j.modelIsValid = [this](const std::string& p, const std::string& m) { return !m.empty() && (m == of(p).own || m == also); };
+    j.principalFor = [this](const std::string& chat) {
+      return orch::principalForRole(chat, member ? orch::Role::User : orch::Role::Admin);
+    };
     j.chatContext = [this](const std::string&) { return context; };
     j.resolveSkill = [this](const std::string& id) { return skills.count(id) ? skills[id] : std::string(); };
+    j.connectorProvider = [this](const std::string& name) { return orch::connectorProviderForName(cards, name); };
+    j.helperNamed = [this](const std::string& name) {   // as both hosts wire it
+      agent::SkillMeta live;
+      const agent::SkillMeta* skill = skills.count(name) ? &live : notUsable.count(name) ? &notUsable[name] : nullptr;
+      return plain::helperNamed(name, cards, skill, found);
+    };
+    wireFiles(j);
+    j.reportTurns = true;
+    j.reportProject = plain::kAgentsProject;
+    jobs.reset(new agent::JobEngine(std::move(j)));
+    plain::AgentsDeps a;
+    a.jobs = jobs.get();
+    a.chat = [] { return std::string(kChat); };
+    a.dispatchNow = [this] { (void)jobs->dispatchQueued(); };
+    TEST_ASSERT_TRUE(plain::registerAgentTools(reg, a).ok());
+  }
+  void wireFiles(agent::JobEngine::Deps& j) {
     j.helperFiles.find = [this](const std::string& chat, plain::HelperFile& f) {
       const auto it = card.find(f.name);
       if (it == card.end() || (others.count(f.name) && chat == kChat)) return false;
@@ -184,16 +183,9 @@ struct Rig {
       const auto it = in.find(photo ? f.path.substr(6) : f.path);
       return it != in.end() && it->second.size() == f.size && at + want <= f.size && it->second.copy((char*)to, want, at) == want;
     };
-    j.reportTurns = true;
-    j.reportProject = plain::kAgentsProject;
-    jobs.reset(new agent::JobEngine(std::move(j)));
-    plain::AgentsDeps a;
-    a.jobs = jobs.get();
-    a.chat = [] { return std::string(kChat); };
-    a.dispatchNow = [this] { (void)jobs->dispatchQueued(); };
-    TEST_ASSERT_TRUE(plain::registerAgentTools(reg, a).ok());
   }
   std::string also;   // one more model every provider lists
+  bool member = false;   // the chat is another person's, not the owner's
 
   void put(const helper_table::Kind& k) {
     if (k.photo) photos[k.name] = k.bytes;
@@ -268,8 +260,6 @@ static void test_the_answer_to_a_start_says_what_the_helper_got() {
   const orch::ToolResult b = r.start("bare", "count to three", {});
   TEST_ASSERT_TRUE(b.success);
   for (const char* s : {"plan.md", "skill", "messages"}) TEST_ASSERT_FALSE_MESSAGE(has(b.output, s), b.output.c_str());
-  const orch::ToolResult c = r.start("lost", "read it", {}, "sailor");   // no skill is saved under that name
-  TEST_ASSERT_TRUE_MESSAGE(c.success && has(c.output, "no saved skill sailor"), c.output.c_str());
   TEST_ASSERT_FALSE(has(r.start("web", "look it up", {}, "web_search").output, "skill"));   // a provider's own tool
   // A start nobody is writing gives no files (ruling 76): it runs, and says so.
   r.jobs->cancel("job0000");
@@ -348,7 +338,7 @@ static void test_every_kind_of_file_at_every_provider() {
       Rig r;
       r.order = "anthropic,openai,mistral,zai,cumulo,custom";
       r.put(k);
-      const orch::ToolResult a = r.start("look", "read it", {k.name}, "", p.first);
+      const orch::ToolResult a = r.start("look", "read it", {helper_table::asked(k)}, "", p.first);
       if (why.empty()) {
         TEST_ASSERT_TRUE_MESSAGE(a.success, (at + ": " + a.error).c_str());
         TEST_ASSERT_TRUE_MESSAGE(has(a.output, k.name) && has(a.output, std::to_string(k.bytes.size()) + " bytes"), a.output.c_str());
@@ -391,6 +381,81 @@ static void test_the_parts_of_each_provider() {
     if (c.files.back() == "a/z.md") TEST_ASSERT_TRUE_MESSAGE(has(sent, R"([ATTACHED: a/z.md]\nText \"z\"\n")"), sent.c_str());
     TEST_ASSERT_FALSE_MESSAGE(has(sent, "nfile:"), sent.c_str());   // no mark is left
   }
+}
+
+// Over Cumulo the model's own provider decides, in that provider's form: the router passes the file on as it lies in the request.
+static void test_a_pdf_over_cumulo_goes_as_the_models_provider_takes_it() {
+  struct Case { const char *model, *path, *part, *why; };
+  static const char kFile[] = R"({"type":"file","file":{"filename":"y.pdf","file_data":"data:application/pdf;base64,<400>"}})";
+  const std::vector<Case> cases = {
+      {"openai/gpt-5.6-luna", "/router/openai/v1/chat/completions", kFile, nullptr},
+      {"anthropic/claude-haiku-5-5", "/router/anthropic/v1/messages",
+       R"({"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"<400>"}})", nullptr},
+      {"zai/glm-5.3-flash", "/router/zai/", kFile, nullptr},
+      {"zai/glm-5.3", "", "", "no PDF can be sent there"},   // its pages would be pictures, and it sees none
+      {"mistral/mistral-medium-latest", "", "", "no PDF can be sent there"},
+  };
+  for (const Case& c : cases) {
+    Rig r;
+    r.order = "cumulo";
+    r.of("cumulo").own = c.model;
+    r.card["a/y.pdf"] = filled("%PDF-1.7\n", 300);
+    const orch::ToolResult a = r.start("look", "look", {"a/y.pdf"}, "", "cumulo");
+    if (c.why) {
+      nothingStarted(r, a, c.model);
+      TEST_ASSERT_TRUE_MESSAGE(has(a.error, c.model) && has(a.error, c.why), a.error.c_str());
+      continue;
+    }
+    TEST_ASSERT_TRUE_MESSAGE(a.success, a.error.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(has(r.net.all.back().path, c.path), r.net.all.back().path.c_str());
+    const std::string sent = helper_table::shapeOf(r.net.start());
+    TEST_ASSERT_TRUE_MESSAGE(has(sent, c.part), sent.c_str());
+  }
+}
+
+// Anthropic's helper is told where a file has to lie to come back, on every task; nobody else's is, and Claude over Cumulo has no
+// sandbox to save in. Red before: only a task with a file skill said it.
+static void test_only_anthropics_own_helper_is_told_where_to_save() {
+  for (const auto& p : kProviders) {
+    Rig r;
+    r.order = p.first;
+    if (p.first == "cumulo") r.of("cumulo").own = "anthropic/claude-haiku-5-5";
+    r.card["a/z.md"] = "Text";
+    for (const std::vector<std::string>& files : {std::vector<std::string>{}, std::vector<std::string>{"a/z.md"}}) {
+      const orch::ToolResult a = r.start("look", "look", files, "", p.first);
+      TEST_ASSERT_TRUE_MESSAGE(a.success, a.error.c_str());
+      const std::string sent = r.net.start();
+      const size_t hint = sent.find("/mnt/session/outputs/");
+      TEST_ASSERT_EQUAL_MESSAGE(p.first == "anthropic", hint != std::string::npos, p.first.c_str());
+      if (hint != std::string::npos && !files.empty()) TEST_ASSERT_TRUE(hint < sent.find("[ATTACHED: a/z.md]"));   // no part of the file
+    }
+  }
+}
+
+// A provider that refuses the account (its credit, its limit) is named with that reason. Red before: "cumulo had an error. Try
+// again", and at OpenAI to wait a minute.
+static void test_a_start_refused_for_credit_says_so() {
+  struct Case { const char* provider; int status; const char *body, *says; };
+  const std::vector<Case> cases = {
+      {"cumulo", 402, R"({"error":"insufficient_credits_for_call","reason":"insufficient_credits_for_call","retryable":false,"estimatedCredits":525,"maxAffordableOutputTokens":0})",
+       "Cumulo Nimbus has too little credit for this request"},
+      {"cumulo", 402, R"({"error":"insufficient_credits","reason":"insufficient_credits","retryable":false})", "Cumulo Nimbus is out of credit"},
+      {"cumulo", 402, R"({"error":"budget_exceeded","reason":"budget_exceeded","retryable":false})", "Cumulo Nimbus reached this device's monthly budget"},
+      {"openai", 429, R"({"error":{"code":"insufficient_quota","message":"You exceeded your current quota."}})", "OpenAI is refusing this account, usually for its credit"},
+      {"anthropic", 400, R"({"error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}})",
+       "Anthropic is refusing this account, usually for its credit"},
+      {"mistral", 402, R"({"message":"Payment required"})", "Mistral is out of credit"},
+  };
+  for (const Case& c : cases) {
+    orch::providerPark().clear();
+    Rig r;
+    r.order = c.provider;
+    r.net.first = [&c](const Service::Sent&, agent::HttpResponse& out) { return out.status = c.status, out.body = c.body, true; };
+    const orch::ToolResult a = r.start("look", "look", {}, "", c.provider);
+    TEST_ASSERT_FALSE(a.success);
+    TEST_ASSERT_TRUE_MESSAGE(has(a.error, c.says), a.error.c_str());
+  }
+  orch::providerPark().clear();
 }
 
 // No photo and no PDF: the brief is the one string it always was, long texts in it.
@@ -488,7 +553,7 @@ static void test_eight_files_go_whole_and_more_than_the_room_does_not() {
   std::vector<helper_table::Kind> files;
   for (int i = 0; i < 4; ++i) files.push_back({"jpg", "a/p" + std::to_string(i) + ".jpg", filled("\xFF\xD8\xFF\xE0" + std::to_string(i), 150 * 1024), true, false, false, true});
   for (int i = 0; i < 4; ++i) files.push_back({"md", "a/t" + std::to_string(i) + ".md", helper_table::prose(25 * 1024 + i)});
-  for (const helper_table::Kind& k : files) r.put(k), names.push_back(k.name);
+  for (const helper_table::Kind& k : files) r.put(k), names.push_back(helper_table::asked(k));
   const orch::ToolResult a = r.start("look", "look", names);
   TEST_ASSERT_TRUE_MESSAGE(a.success, a.error.c_str());
   const std::string sent = r.net.start();
@@ -517,15 +582,162 @@ static void test_a_text_that_looks_like_a_mark_stays_a_text() {
 void setUp() {}
 void tearDown() {}
 
+orch::ConnectorInfo cardOf(const char* name, const char* prov, const char* kind, const char* url, bool token = false) {
+  orch::ConnectorInfo c;
+  c.name = name, c.prov = prov, c.kind = kind, c.url = url;
+  c.enabled = true, c.hasToken = token, c.auth = token ? 1 : 2;
+  return c;
+}
+
+// Lane E2-SUB1, step 3b. Red before: every one of these answered "started", and the helper worked without the skill or the
+// connector; nobody was told. Now nothing starts, nothing is paid, and the answer holds the true reason.
+static void test_a_skill_or_connector_that_cannot_go_starts_nothing_and_says_why() {
+  struct Case { const char *name, *says; };
+  const std::vector<Case> cases = {
+      {"sailor", "there is no saved skill and no connector named sailor"},
+      {"skills/sailor.md", "there is no saved skill and no connector named sailor"},
+      {"draft", "skill draft waits for the owner's approval"},
+      {"manners", "skill manners is for the assistant's own turns, not for a helper"},
+      {"tracker", "connector tracker is switched off"},
+      {"house", "connector house is reached from here alone, not by a provider's helper"},
+      {"newhouse", "connector newhouse waits for the owner's approval"},
+      {"lanbox", "connector lanbox is reached from here alone, not by a provider's helper"},
+      {"letters", "connector letters has no working sign-in now"},
+      {"mailx", "connector mailx is reached with connector_call, not by a helper"},
+      {"repo", "connector repo cannot go to anthropic: helpers there take no server with a token or a sign-in"},
+  };
+  for (const Case& c : cases) {
+    Rig r;
+    r.order = "anthropic,openai,mistral,zai";
+    r.notUsable["draft"].approved = false;
+    r.notUsable["manners"].inject = "context";
+    r.cards = {cardOf("tracker", "openai", "mcp", "https://tracker.test/mcp", true), cardOf("house", "any", "mcp", "http://192.0.2.7/mcp"),
+               cardOf("newhouse", "any", "mcp", "http://192.0.2.8/mcp"), cardOf("lanbox", "openai", "mcp", "http://10.0.0.9/mcp"),
+               cardOf("letters", "openai", "connector", ""), cardOf("repo", "anthropic", "mcp", "https://repo.test/mcp", true)};
+    r.cards[0].enabled = false;
+    r.cards[1].deviceDialed = r.cards[1].approved = r.cards[2].deviceDialed = true;
+    r.found.push_back({"MailX", {"Personal box"}, {"box"}});
+    const orch::ToolResult a = r.start("look", "do it", {}, c.name);
+    nothingStarted(r, a, c.name);
+    TEST_ASSERT_TRUE_MESSAGE(has(a.error, c.says), (std::string(c.says) + " | " + a.error).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)r.delivered.size(), c.name);
+  }
+}
+
+// A name that can go goes, and the answer names it; the provider's own tools stay as they were.
+static void test_a_skill_or_connector_that_can_go_goes_and_is_named() {
+  Rig r;
+  r.order = "anthropic,openai,mistral,zai";
+  r.skills["trip-style"] = "Write short.";
+  r.cards = {cardOf("tracker", "openai", "mcp", "https://tracker.test/mcp", true), cardOf("open_data", "any", "mcp", "https://data.test/mcp"),
+             cardOf("ledger", "any", "mcp", "https://ledger.test/mcp", true)};
+  const orch::ToolResult s = r.start("write", "write it", {}, "skills/trip-style.md");
+  TEST_ASSERT_TRUE_MESSAGE(s.success && has(s.output, "skill trip-style"), (s.output + s.error).c_str());
+  TEST_ASSERT_TRUE(has(r.net.all.back().body, "Write short."));
+  const orch::ToolResult t = r.start("ask", "ask it", {}, "tracker");   // it is set up for OpenAI: the job goes there
+  TEST_ASSERT_TRUE_MESSAGE(t.success && has(t.output, " on openai/") && has(t.output, "connector tracker"), (t.output + t.error).c_str());
+  const orch::ToolResult d = r.start("data", "read it", {}, "open_data");   // no token: the first helper provider takes it
+  TEST_ASSERT_TRUE_MESSAGE(d.success && has(d.output, " on anthropic/"), (d.output + d.error).c_str());
+  const orch::ToolResult l = r.start("sums", "add it", {}, "ledger");   // its token cannot go to Anthropic: the next one that takes it
+  TEST_ASSERT_TRUE_MESSAGE(l.success && has(l.output, " on openai/") && has(l.output, "connector ledger"), (l.output + l.error).c_str());
+  for (const char* own : {"web_search", "code_interpreter", "deliver-pdf", "deep_research"}) {
+    const orch::ToolResult o = r.start("own", "do it", {}, own);
+    TEST_ASSERT_TRUE_MESSAGE(o.success && !has(o.output, own), (std::string(own) + ": " + o.output + o.error).c_str());
+  }
+}
+
+// The first line of a report says what ran it, and what was named when that is something else; a file that the helper made and
+// nobody could fetch is named. Red before: neither, and "I saved it as budget.xlsx" stood alone.
+static void test_a_report_says_what_ran_it_and_which_file_did_not_come() {
+  for (const bool failed : {false, true}) {
+    Rig r;
+    r.order = "anthropic,openai";
+    r.of("openai").ends = [failed](agent::ResultEnvelope& env) {
+      env.state = failed ? agent::JobState::Error : agent::JobState::Done;
+      std::snprintf(failed ? env.error : env.reply, 60, "%s", failed ? "it broke" : "I saved it as budget.xlsx.");
+      if (failed) return;
+      env.artifactCount = 1;
+      std::snprintf(env.artifacts[0].type, sizeof env.artifacts[0].type, "file");
+      std::snprintf(env.artifacts[0].label, sizeof env.artifacts[0].label, "budget]\n[saved: x");
+    };
+    const orch::ToolResult a = r.start("sums", "add it", {}, "", "openai", "gpt-4o");   // no such model there
+    TEST_ASSERT_TRUE_MESSAGE(a.success && has(a.output, " on openai/gpt-5.6-luna (asked for openai/gpt-4o)"), (a.output + a.error).c_str());
+    r.pumps(3);
+    const std::vector<agent::JobEngine::FreshResult> got = r.jobs->takeResults(nullptr);
+    TEST_ASSERT_EQUAL(1, (int)got.size());
+    const std::string note = plain::agentReportNote(got[0]), head = note.substr(0, note.find('\n'));
+    TEST_ASSERT_EQUAL_STRING((std::string("[agent report] sums id=job0000") + (failed ? " failed" : "") +
+                              " on openai/gpt-5.6-luna (asked for openai/gpt-4o)").c_str(), head.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(!failed, has(note, "[a file the helper made could not be fetched here: budget   saved: x]"), note.c_str());
+    TEST_ASSERT_TRUE(got[0].saved.empty());
+  }
+}
+
+// Another person's chat: its helpers never get the owner's connectors, and it does not learn how they stand.
+static void test_another_persons_start_learns_nothing_of_the_owners_connectors() {
+  for (const char* name : {"tracker", "off", "mailx", "sailor"}) {
+    Rig r;
+    r.member = true;
+    r.order = "anthropic,openai";
+    r.cards = {cardOf("tracker", "openai", "mcp", "https://tracker.test/mcp", true), cardOf("off", "openai", "mcp", "https://off.test/mcp", true)};
+    r.cards[1].enabled = false;
+    r.found.push_back({"MailX", {"Personal box"}, {"box"}});
+    const orch::ToolResult a = r.start("look", "do it", {}, name);
+    nothingStarted(r, a, name);
+    const std::string says = std::strcmp(name, "tracker") ? std::string("there is no saved skill and no connector named ") + name
+                                                         : std::string("tracker is the device owner's connector");
+    TEST_ASSERT_TRUE_MESSAGE(has(a.error, says), a.error.c_str());
+  }
+}
+
+// A named provider that cannot have the connector is refused with those that can; a photo beside it counts too.
+// A long name goes whole. Red before: a start kept its first 23 bytes, and found no connector of that name.
+static void test_a_long_connector_name_goes_whole() {
+  static const char kLong[] = "the_calendar_of_the_house_and_the_garden";
+  Rig r;
+  r.order = "openai";
+  r.cards = {cardOf(kLong, "openai", "mcp", "https://cal.test/mcp")};
+  const orch::ToolResult a = r.start("look", "look", {}, kLong, "openai");
+  TEST_ASSERT_TRUE_MESSAGE(a.success && has(a.output, kLong), (a.output + a.error).c_str());
+}
+
+static void test_a_connector_and_a_photo_go_only_where_both_can() {
+  Rig r;
+  r.order = "anthropic,zai,openai,mistral";
+  r.card["chat-1/photo-1.jpg"] = helper_table::filled("\xFF\xD8\xFF\xE0", 5000);
+  r.cards = {cardOf("ledger", "any", "mcp", "https://ledger.test/mcp", true)};
+  const orch::ToolResult no = r.start("sums", "add it", {}, "ledger", "zai");
+  nothingStarted(r, no, "zai");
+  TEST_ASSERT_TRUE_MESSAGE(has(no.error, "connector ledger cannot go to zai: it is not set up for helpers there; it can go to openai"),
+                           no.error.c_str());
+  const orch::ToolResult both = r.start("sums", "add it", {"chat-1/photo-1.jpg"}, "ledger");
+  TEST_ASSERT_TRUE_MESSAGE(both.success && has(both.output, " on openai/"), (both.output + both.error).c_str());
+  Rig none;
+  none.order = "anthropic,zai";
+  none.cards = r.cards;
+  const orch::ToolResult nobody = none.start("sums", "add it", {}, "ledger");
+  nothingStarted(none, nobody, "nobody");
+  TEST_ASSERT_TRUE_MESSAGE(has(nobody.error, "connector ledger: no provider with a key here can give it to a helper"), nobody.error.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_file_that_cannot_go_starts_nothing_and_the_answer_says_which_and_why);
   RUN_TEST(test_the_answer_to_a_start_says_what_the_helper_got);
   RUN_TEST(test_more_files_than_a_start_takes_and_names_that_are_no_path);
   RUN_TEST(test_the_task_and_the_skill_go_whole_or_not_at_all);
+  RUN_TEST(test_a_skill_or_connector_that_cannot_go_starts_nothing_and_says_why);
+  RUN_TEST(test_a_skill_or_connector_that_can_go_goes_and_is_named);
+  RUN_TEST(test_a_long_connector_name_goes_whole);
+  RUN_TEST(test_a_connector_and_a_photo_go_only_where_both_can);
+  RUN_TEST(test_another_persons_start_learns_nothing_of_the_owners_connectors);
+  RUN_TEST(test_a_report_says_what_ran_it_and_which_file_did_not_come);
   RUN_TEST(test_a_file_that_left_while_the_start_waited_ends_it_unpaid);
   RUN_TEST(test_every_kind_of_file_at_every_provider);
   RUN_TEST(test_the_parts_of_each_provider);
+  RUN_TEST(test_a_pdf_over_cumulo_goes_as_the_models_provider_takes_it);
+  RUN_TEST(test_only_anthropics_own_helper_is_told_where_to_save);
+  RUN_TEST(test_a_start_refused_for_credit_says_so);
   RUN_TEST(test_a_start_with_texts_only_stays_one_string);
   RUN_TEST(test_a_photo_goes_to_a_provider_whose_model_sees_it);
   RUN_TEST(test_a_pdf_beside_a_photo);

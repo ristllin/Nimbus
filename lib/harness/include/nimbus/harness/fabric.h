@@ -72,6 +72,8 @@ struct Directive {
   const plain::HelperStart* files = nullptr;
   // OUT, optional: the model the run was really started on, when dispatch() took another one than modelRun() said.
   std::string* ran = nullptr;
+  // OUT, optional: set when the router refused because the credit left does not cover what this call could cost.
+  bool* shortOfCredit = nullptr;
 };
 
 class ManagedAgentAdapter {

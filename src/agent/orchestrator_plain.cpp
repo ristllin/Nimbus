@@ -3276,6 +3276,11 @@ void jobModelDeps(JobEngine::Deps& d) {
   d.fileSpawnProvider = [] { return std::string(nimbus::orch::pdfRouteProvider(connectors::pdfRoute())); };
   // G46: an approved spawn skill goes in front of the brief (engine 1's resolver).
   d.resolveSkill = [](const std::string& id) { return skills::spawnCapsule(id); };
+  d.helperNamed = [](const std::string& name) {   // lane E2-SUB1: a name that cannot go along starts nothing
+    SkillMeta skill;
+    const bool saved = skills::find(name, skill);
+    return plain::helperNamed(name, connectors::attachList(), saved ? &skill : nullptr, connectortools::facts().found);
+  };
   d.modelIsValid = [](const std::string& p, const std::string& m) {
     return store::modelSelectable(String(p.c_str()), String(m.c_str()), nimbus::orch::PickRole::Any);
   };

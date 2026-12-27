@@ -913,6 +913,7 @@ void JobEngine::ledgerQueued(const PendingSpawn& p) {
   e.task = capText(p.task, kLedgerTaskMax);
   e.provider = p.provider;
   e.asked = p.model;
+  e.askedProvider = p.provider;
   e.state = LedgerState::Queued;
   e.atMs = nowMs();
   ledger_.push_back(std::move(e));
@@ -1809,11 +1810,13 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
   d.task        = p.task.c_str();   // the bare task: connector provenance (CUM-536)
   d.rateLimit   = &window;
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  std::string ran;
+  std::string ran, account;   // `account`: why the first provider refused, when that is about its account
+  bool shortOfCredit = false;
   if (checksStarts()) {
     d.files = &got;
     ran = a->modelRun(d);
     d.ran = &ran;
+    d.shortOfCredit = &shortOfCredit;
   }
 #endif
 
@@ -1828,6 +1831,9 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
     // CUM-887: a refusal that surely started nothing moves the work on. If nothing takes
     // it, the first refusal below is the one the owner hears, with the wait it asked for.
     const RateLimit firstWindow = window;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    if (checksStarts()) account = accountRefused(provider, shortOfCredit);
+#endif
     SpawnAttempt attempt{provider, model, d, jobId, grant};
     if (spawnMoved(p, err, attempt)) {
       err = FabricErr::Ok;
@@ -1839,8 +1845,12 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
     hlog::logf("orchestrator: spawn failed %d (prov=%s model=%s cat=%s)",
                (int)err, provider.c_str(), model.c_str(), p.category);
     keepUnseenRun(tag, p, model);   // lane QW4 round 3: a run it started and could not stop
-    const std::string refusal = spawnRefusal(err, provider, window);
     const bool mayHaveRun = err == FabricErr::Timeout || err == FabricErr::ParseFail;   // says no account's state
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    const std::string refusal = !mayHaveRun && !account.empty() ? account : spawnRefusal(err, provider, window);
+#else
+    const std::string refusal = spawnRefusal(err, provider, window);
+#endif
     if (mayHaveRun) deliver(chatId, refusal);
     else deliverAccount(chatId, refusal);
     if (mayHaveRun) {
@@ -1860,7 +1870,7 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
 
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
   if (!ran.empty() && ran != model) {   // the adapter's own choice (a model that takes no built-in tools)
-    if (!model.empty()) ledgerSwapped(p, model + " cannot run it; runs on " + ran);
+    if (!model.empty()) ledgerSwapped(p, model + plain::texts::tool_results::kAgentSwapped + ran);
     model = ran;
   }
 #endif
@@ -2297,13 +2307,14 @@ int JobEngine::pump() {
       // can files.send it; the outcome line rides the fresh result so the planner
       // KNOWS a file landed. Runs HERE on tg_poll - the poll above is cache-local,
       // so no TLS is held; the fetch takes the work slot for one download.
-      if (d_.fetchArtifact) {
+      if (d_.fetchArtifact || checksStarts()) {
         const int na = env_ref().artifactCount;
         for (int ai = 0; ai < na && ai < nimbus::orch::kMaxArtifacts; ai++) {
           const nimbus::orch::Artifact& art = env_ref().artifacts[ai];
           if (strcmp(art.type, "file") != 0) continue;
-          std::string note = d_.fetchArtifact(rec.backend, art.url, art.label,
-                                              rec.prj, rec.name, rec.tag, rec.chatId);
+          std::string note = d_.fetchArtifact ? d_.fetchArtifact(rec.backend, art.url, art.label,
+                                                                 rec.prj, rec.name, rec.tag, rec.chatId) : std::string();
+          if (note.empty() && checksStarts()) note = notFetched(art.label);
           if (!savedPathOf(note).empty()) saved.push_back(savedPathOf(note));
           if (!note.empty()) reply += "\n" + note;
         }
@@ -2318,6 +2329,7 @@ int JobEngine::pump() {
                      /*failed=*/false, unverified);
       fresh_.back().saved = std::move(saved);
       fresh_.back().whole = !artifact.empty();
+      fresh_.back().ran = ranText(rec);
       // Lane E2-UNA2 (review U16): no word and no file of the helper's, so all of it is the device's own words.
       if (!env_ref().reply[0] && !env_ref().artifactCount && overflow.empty()) fresh_.back().outside = false;
       showReport(reply, front, env_ref().reportAt, overflow);
@@ -2339,6 +2351,7 @@ int JobEngine::pump() {
       // Engine 2 (E2-P-SUB2): always parked, so it reaches the person as a report turn.
       if (d_.reportTurns || activeCount() > 1 || !pending_.empty()) {   // >1: this job still counts
         parkFailure(rec.tag, jobLabel(rec), rec.chatId, failText);
+        fresh_.back().ran = ranText(rec);
         if (!ownersChat(rec.chatId)) fresh_.back().hint += notAgain();   // the assistant reads it, never a person
         else fresh_.back().outside = why != kUnknownError;   // the provider's own reason (lane E2-UNA2)
       } else {

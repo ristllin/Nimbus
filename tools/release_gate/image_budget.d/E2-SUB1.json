@@ -1,0 +1,11 @@
+{
+  "lane": "E2-SUB1",
+  "allowance_bytes": 32768,
+  "envs": {
+    "esp32s3-cyd-e1": 1024,
+    "esp32s3-cyd-35-e1": 1024,
+    "esp32s3-cyd-40-e1": 1024,
+    "esp32s3-e1": 1024
+  },
+  "why": "Lane E2-SUB1 (v6.5.0, the owner's order of 27 Dec 2026 that helpers get files; rulings 693, 695, 697): the check before a start and its reasons (plain_helper_files.cpp), texts, photos and PDFs in the request of each provider adapter (providers/helper_parts.cpp), the provider that can take them (jobs_helper.cpp), the chat block of 12 rows, the skill and connector check, a helper's files under free names, the reasons for an account refusal. Ruling 697 gives 32,768 B for the whole lane as a hard ceiling. Same-tree code bytes against 96b7c0fec (check_image_size.docs_pack_bytes): esp32s3-cyd-e2 +31,724 B, static memory +0 B. The engine-1 images share captureSource and captureName (orch_capture.cpp) with the new engine."
+}

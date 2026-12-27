@@ -207,6 +207,9 @@ class JobEngine {
     // nullable => never inject.
     std::function<std::string(const std::string& skillId)> resolveSkill;
 
+    // Engine 2, lane E2-SUB1: what a start's skill or connector name stands for (plain::helperNamed). Null: names are not checked.
+    std::function<plain::HelperNamed(const std::string& name)> helperNamed;
+
     // Current local date-time string for sub-agent task briefs ("" / null =>
     // no injection). Sub-agents run on provider hosts with NO clock context -
     // without this a research brief's "today" fell back to the model's training
@@ -249,7 +252,7 @@ class JobEngine {
     // ("[file saved: p/f]" / "[file FAILED: why]"). ⛔ Runs on tg_poll, ONE TLS
     // at a time (the mistral poll is cache-local, so no TLS is held here) - the
     // OTA streaming-download pattern, never a second concurrent connection.
-    // Nullable => file refs are noted, not fetched.
+    // Nullable, or "" (a provider without such a way): the report names the file that did not come (engine 2).
     std::function<std::string(const std::string& backend, const std::string& fileId,
                               const std::string& fileName, const std::string& project,
                               const std::string& name, const std::string& tag,
@@ -347,9 +350,15 @@ class JobEngine {
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
   // Lane E2-SUB1: what a start of `s` would give its helper now, and why it cannot start (HelperStart::cannot). Nothing is
   // queued, sent or paid. checksStarts: false on a host that did not wire helperFiles.
-  bool checksStarts() const { return d_.helperFiles.find != nullptr; }
+  bool checksStarts() const {
+#if defined(ARDUINO) && defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    return true;   // a board always does: its image leaves the earlier brief out
+#else
+    return d_.helperFiles.find != nullptr;
+#endif
+  }
   plain::HelperStart planStart(const nimbus::orch::Spawn& s, const std::string& chatId);
-  bool isPlainSkill(const std::string& skill) const;   // neither a connector, a provider's own tool nor a built-in skill
+  static bool isProvidersOwn(const std::string& skill);   // a provider's own tool or research model, no name of ours
 #endif
 
   // Who starts the spawns enqueued from now on (RB-Q2a, ruling 76): the turn engine sets it
@@ -459,6 +468,7 @@ class JobEngine {
     uint32_t run = 0;      // the run its job counted against (RB-Q2a; 0 after a restart)
     bool routine = false;  // lane E2-Z41: a routine's own turn started it (RAM; false after a restart)
     std::vector<std::string> saved;   // the files the device saved for it ("p/n")
+    std::string ran;      // lane E2-SUB1: plain::runnerText of it ("": engine 1, or one that a restart left)
     bool whole = false;   // lane E2-RPT2 (review W11): the first of them is the reply itself, not only a file the helper made
     // Lane E2-RPT2: `text` holds up to 17 KB of a reply that a file has (`whole`). The device's own bytes before it, the place of its report
     // behind them, and, where all of it is here, the place of the line that says it was cut (the byte before it, plus 1; 0: none).
@@ -624,7 +634,11 @@ class JobEngine {
     char provider[16] = {};
     char model[40] = {};
     char category[16] = {};
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    char skill[64] = {};   // lane E2-SUB1: a connector's name is the owner's, and longer than 23 bytes at times
+#else
     char skill[24] = {};
+#endif
     char name[24] = {};   // model-chosen display name (owner-facing everywhere)
     char note[80] = {};
     char chatId[32] = {};
@@ -657,6 +671,7 @@ class JobEngine {
   // Lane E2-SUB1 (jobs_helper.cpp), a host with helperFiles. loadStart: the skill, the chat and the files as they are now,
   // read into memory. False: a file of it can no longer go, or no provider can take it; told, nothing sent.
   bool loadStart(const PendingSpawn& p, plain::HelperStart& got);
+  std::string giveNamed(const std::string& skill, const std::string& chatId, plain::HelperStart& s) const;
   void giveSkillAndChat(const std::string& skill, const std::string& chatId, bool noChat, plain::HelperStart& s) const;
   // Sets got.runsOn, the provider and model a dispatch of `p` would take now (nothing is started, told or noted). Returns why
   // its photos and PDFs cannot go there, and who takes them; "" when they can.
@@ -677,7 +692,12 @@ class JobEngine {
   std::string givingModel_;   // the model it named, until another provider takes the job
   bool takesStart(const std::string& provider) const;
   void leaveNamedModel() { givingModel_.clear(); }
+  std::string ranText(const nimbus::orch::JobRecord& rec) const;   // FreshResult::ran
+  std::string accountRefused(const std::string& provider, bool shortOfCredit) const;
+  static std::string notFetched(const char* file);                 // the report's line for a file of the helper's that did not come
 #else
+  std::string ranText(const nimbus::orch::JobRecord&) const { return std::string(); }
+  static std::string notFetched(const char*) { return std::string(); }
   bool takesStart(const std::string&) const { return true; }
   void leaveNamedModel() {}
 #endif
@@ -763,6 +783,7 @@ class JobEngine {
   enum class LedgerState : uint8_t { Queued, Running, Done, Failed, Refused, Cancelled };
   struct LedgerEntry {
     std::string chatId, name, task, tag, provider, model, asked, reason;
+    std::string askedProvider;   // lane E2-SUB1
     std::string swapped;   // why the model that runs is not the one asked for ("" = none)
     std::string tools;     // what it ran, by name ("web_search x2, notion x0"; "" = unknown)
     LedgerState state = LedgerState::Queued;

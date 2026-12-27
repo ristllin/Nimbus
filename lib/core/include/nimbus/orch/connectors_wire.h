@@ -363,6 +363,8 @@ bool isMistralStudioConnector(const ConnectorInfo& c);
 // connector matches. A device-dialed MCP server is skipped: its tools are
 // registered on the device itself, so the callable-tool list is the right answer.
 std::string connectorProviderForName(const std::vector<ConnectorInfo>& cs, const std::string& name);
+// The entry a name stands for by the same rule, also a switched off or device-dialed one; an enabled one first. Null: none.
+const ConnectorInfo* connectorNamed(const std::vector<ConnectorInfo>& cs, const std::string& name);
 
 // --- connector provenance (CUM-536) -------------------------------------------
 // A Mistral sub-agent with the Google Calendar connector attached answered "fetch

@@ -92,13 +92,14 @@ struct Engine2Stats {
 };
 
 // ---- the outside-content mark ----------------------------------------------------------------
-// A file of another person: its entry is not in `who`'s namespace (the device's files::readsOthersFile).
+// A file of another person (its entry is not in `who`'s namespace), or one marked as outside content: the device's
+// files::readsOthersFile.
 inline bool readsOthersFile(PosixFiles& files, const nimbus::orch::Principal& who, const std::string& path) {
   const nimbus::orch::StorePath sp = nimbus::orch::storePathFor(path);
   if (!sp.ok()) return false;
   std::lock_guard<std::recursive_mutex> g(files.mutex());
   const nimbus::orch::FileEntry* e = files.toolsIndex().find(sp.project, sp.name);
-  return e && !files.toolsIndex().ownedBy(*e, who.ns, false);
+  return e && (e->outside || !files.toolsIndex().ownedBy(*e, who.ns, false));   // or one that came from outside (E2-REP4)
 }
 
 // Did this call read content the person did not write? web_search always (the device marks it even on
@@ -157,7 +158,7 @@ inline agent::plain::FileHit fileHitOf(const nimbus::orch::FileStore& s, const n
   args["path"] = h.path;
   std::string json;
   serializeJson(args, json);
-  h.outside = agent::plain::readsOutsidePath("read_file", json) || !s.ownedBy(e, who.ns, false);
+  h.outside = agent::plain::readsOutsidePath("read_file", json) || e.outside || !s.ownedBy(e, who.ns, false);
   return h;
 }
 

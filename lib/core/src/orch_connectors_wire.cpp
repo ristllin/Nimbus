@@ -781,17 +781,31 @@ static std::string canonicalConnectorId(const std::string& raw) {
   return t;
 }
 
+// `want`: a folded name.
+static bool goesBy(const ConnectorInfo& c, const std::string& want) {
+  const std::string ids[] = {c.name, c.type, c.connectorId, c.prov == "mistral" ? mistralConnectorId(c) : std::string()};
+  for (const std::string& id : ids)
+    if (!id.empty() && foldId(id) == want) return true;
+  return false;
+}
+
 std::string connectorProviderForName(const std::vector<ConnectorInfo>& cs, const std::string& name) {
   const std::string want = foldId(name);
   if (want.empty()) return "";
-  for (const ConnectorInfo& c : cs) {
-    if (!c.enabled || c.deviceDialed) continue;
-    const std::string ids[] = {c.name, c.type, c.connectorId,
-                               c.prov == "mistral" ? mistralConnectorId(c) : std::string()};
-    for (const std::string& id : ids)
-      if (!id.empty() && foldId(id) == want) return c.prov.empty() ? std::string("any") : c.prov;
-  }
+  for (const ConnectorInfo& c : cs)
+    if (c.enabled && !c.deviceDialed && goesBy(c, want)) return c.prov.empty() ? std::string("any") : c.prov;
   return "";
+}
+
+const ConnectorInfo* connectorNamed(const std::vector<ConnectorInfo>& cs, const std::string& name) {
+  const std::string want = foldId(name);
+  const ConnectorInfo* off = nullptr;
+  for (const ConnectorInfo& c : cs) {
+    if (want.empty() || !goesBy(c, want)) continue;
+    if (c.enabled) return &c;
+    if (!off) off = &c;
+  }
+  return off;
 }
 
 // ---- connector provenance (CUM-536) -------------------------------------------

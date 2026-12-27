@@ -42,5 +42,24 @@ struct CaptureVerdict {
 CaptureVerdict captureVerdict(int httpCode, size_t bytes, size_t expected,
                               bool cleanEof, bool writeErr);
 
+// Where a file that a sub-agent made is fetched (lane E2-SUB1: one table for the board and the hosted daemon). The provider
+// that ran it is the only thing that picks the address.
+struct CaptureSource {
+  const char* host = nullptr;   // null: nothing to fetch, `why` says so ("" = this provider has no such way)
+  std::string path;
+  bool anthropic = false;       // its key goes in x-api-key, with kCaptureBeta
+  const char* why = "";
+};
+inline constexpr char kCaptureVersion[] = "2023-06-01";
+inline constexpr char kCaptureBeta[] = "files-api-2025-04-14,managed-agents-2026-04-01";
+// `fileId` is out of a provider's answer and goes into the request line that carries the key: letters, digits, "-", "_" and "."
+// alone. OpenAI's is "<container>/<file>".
+CaptureSource captureSource(const std::string& backend, const std::string& fileId);
+
+// The name it is kept under, always a valid segment: the job's own name (`nameHint`) with the sandbox file's extension; `tag`
+// stands in for a missing one. Its n-th choice when the ones before are taken: with the sandbox file's name behind it, then a
+// number.
+std::string captureName(const std::string& nameHint, const std::string& fileName, const std::string& tag, unsigned n = 0);
+
 }  // namespace orch
 }  // namespace nimbus

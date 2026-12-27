@@ -20,7 +20,11 @@ struct Kind {
   bool others = false;     // another person's
   bool photo = false;      // stored under its ref with a message of the chat, not a file by name
   bool media = false;      // a part of its own, not in the brief's text
+  bool marked = false;     // a stored photo asked for as the chat shows it, not by "p<ref>"
 };
+
+// What the assistant writes in `files` for it; the request, the answer and the reasons always say `name`.
+inline std::string asked(const Kind& k) { return k.marked ? "[image 1/1 ref=" + k.name.substr(1) + "]" : k.name; }
 
 inline std::string filled(const std::string& head, size_t n) {
   std::string s = head;
@@ -39,11 +43,14 @@ inline constexpr char kRef[] = "0123456789abcdef";
 
 inline const std::vector<Kind>& kinds() {
   static const std::string png("\x89PNG\r\n\x1A\n", 8), webp("RIFF\x10\x27\0\0WEBPVP8 ", 16), jpg("\xFF\xD8\xFF\xE0\0\x10JFIF\0", 11),
-      elf("\x7F" "ELF\2\1\1\0", 8);
+      elf("\x7F" "ELF\2\1\1\0", 8), gif("GIF89a\x40\0\x40\0\0\0\0", 13),
+      moving = gif + std::string("\x21\xFF\x0BNETSCAPE2.0\3\1\0\0\0", 19);
   static const std::vector<Kind> k = {
       {"jpg", "house/front.jpg", filled(jpg, 150001), true, false, false, true},
       {"png", "house/plan.png", filled(png, 40000), true, false, false, true},
       {"webp", "house/roof.webp", filled(webp, 30002), true, false, false, true},
+      {"gif", "house/door.gif", filled(gif, 9000), true, false, false, true},
+      {"movinggif", "house/gate.gif", filled(moving, 9000)},
       {"pdf", "house/deed.pdf", filled("%PDF-1.7\n", 90000), true, false, false, true},
       {"md", "house/notes.md", prose(3000)},
       {"csv", "house/costs.csv", "item,eur\nroof,\"12,000\"\ndoor,800\n"},
@@ -54,6 +61,7 @@ inline const std::vector<Kind>& kinds() {
       {"missing", "house/none.md", "", false},
       {"others", "diary/secret.md", "not yours", true, true},
       {"ref", std::string("p") + kRef, filled(jpg, 20000), true, false, true, true},
+      {"refmark", std::string("p") + kRef, filled(jpg, 21000), true, false, true, true, true},
   };
   return k;
 }
@@ -73,11 +81,11 @@ inline const std::map<std::string, Row>& cells() {
   static const char kBlind[] = "sees no photos", kNoPdf[] = "no PDF can be sent there", kForm[] = "takes no photo of this type";
   static const Row photo = {{"anthropic", ""}, {"openai", ""}, {"mistral", ""}, {"zai", ""}, {"cumulo", ""}, {"custom", kBlind}};
   static const Row webp = {{"anthropic", ""}, {"openai", ""}, {"mistral", ""}, {"zai", kForm}, {"cumulo", ""}, {"custom", kBlind}};
-  static const Row pdf = {{"anthropic", ""}, {"openai", ""}, {"mistral", kNoPdf}, {"zai", ""}, {"cumulo", kNoPdf}, {"custom", kNoPdf}};
+  static const Row pdf = {{"anthropic", ""}, {"openai", ""}, {"mistral", kNoPdf}, {"zai", ""}, {"cumulo", ""}, {"custom", kNoPdf}};
   static const std::map<std::string, Row> t = {
-      {"jpg", photo}, {"png", photo}, {"webp", webp}, {"pdf", pdf}, {"ref", photo},
+      {"jpg", photo}, {"png", photo}, {"webp", webp}, {"gif", webp}, {"pdf", pdf}, {"ref", photo}, {"refmark", photo},
       {"md", all}, {"csv", all}, {"source", all}, {"text100k", all},
-      {"binary", none("cannot go to a helper")}, {"empty", none("the file is empty")},
+      {"binary", none("cannot go to a helper")}, {"movinggif", none("cannot go to a helper")}, {"empty", none("the file is empty")},
       {"missing", none("no such file")}, {"others", none("no such file")},
   };
   return t;

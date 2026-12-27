@@ -3273,3 +3273,32 @@ PC-0175, PC-0176: not used.
 - lane: E2-SUB1 (27 Dec 2026, the owner's order that helpers get files, step 1)
 - prd: section 6 (sub-agents); section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: agent_start answered "started" while the helper read "[ATTACHED ...: not found or unreadable]" and was paid. Every file is looked up before anything is queued: what cannot go starts nothing, and the answer names the file and the reason ("no such file", "cannot go to a helper" with its kind and size, "this start has room for N bytes of text together"). A start says what went: "; it got the task, house/plan.md (text, 3200 bytes), skill surveyor, the chat's last messages". The marks of a brief ("[SKILL: ", "[ATTACHED: ") are engine 1's words, now read from texts.h for engine 2. Test: test_plain_helper_files.
+
+### PC-0794: a start carries photos, PDFs and long texts, and says who runs it and what cannot go
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 15676 -> 16777
+- sha8: 09716d1e -> f73f5f70
+- lane: E2-SUB1 (27 Dec 2026, the owner's order that helpers get files, steps 2 and 3b; rulings 693 and 695)
+- prd: section 6 (sub-agents); section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: a photo, a PDF or 128 KB of text goes into the request that starts a helper. What cannot go starts nothing, and the answer says why ("zai/glm-5.3: that model sees no photos", "no PDF can be sent there", "a PDF and a photo cannot go there in one start") and which providers with a key can take it. The answer names the provider and the model that run, and what was asked for when they differ. A skill or a connector that cannot go is named with its state ("there is no saved skill and no connector named X", " waits for the owner's approval", " is switched off"): it was dropped without a word, and the helper ran without it. The brief's marks stand in texts.h now, with the mark of a chat row that was cut. A file that a helper made and nobody could fetch has its line, and a run that could write files and brought none says so. Tests: test_plain_helper_files, test_plain_connectors, nimbusd's test_engine2_sub1.
+
+### PC-0795: the declaration of agent_start says what a helper knows
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 12877 -> 13147
+- sha8: 7114807e -> 4cb849ae
+- lane: E2-SUB1 (27 Dec 2026, the owner's order that helpers get files, step 3)
+- prd: section 4 (tool descriptions); section 6 (sub-agents)
+- why: the assistant was never told that the chat's last messages go along, how a photo is named, or that a file may be more than a text. The declaration says it in one sentence and one line at `files`, and the new argument `fresh` leaves the messages out. Tests: test_plain_agents, test_plain_helper_files.
+
+### PC-0796: one text for the parts of a helper's request
+- catalog: e1
+- class: device_notes
+- kind: remove
+- bytes: 53871 -> 53817
+- sha8: fdc1c48a -> ff403dc0
+- lane: E2-SUB1 (27 Dec 2026, step 2)
+- why: nothing a model reads changes. The log's name of a helper's task ("the sub-agent task") stood three times in the provider files and stands once in providers/helper_parts.cpp, which engine 1's catalog does not list.

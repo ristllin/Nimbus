@@ -75,10 +75,12 @@ std::set<std::string> openTags(const orch::Journal* j) {
   return tags;
 }
 
-// One model by two names: the router's "openai/gpt-5.6-luna" is asked for as "gpt-5.6-luna" too.
-bool sameModel(const std::string& provider, const std::string& asked, const std::string& runs) {
-  return asked == runs || (provider == "cumulo" && runs.size() > asked.size() && runs[runs.size() - asked.size() - 1] == '/' &&
-                           !runs.compare(runs.size() - asked.size(), asked.size(), asked));
+// A skill by the name the request lists it under ("skills/trip-style.md", chat_skills.h skillPath) or by its id.
+std::string skillId(const std::string& named) {
+  const std::string lead = "skills/", end = ".md";
+  if (named.rfind(lead, 0) != 0 || named.size() <= lead.size() + end.size()) return named;
+  const size_t at = named.size() - end.size();
+  return named.compare(at, end.size(), end) ? named : named.substr(lead.size(), at - lead.size());
 }
 
 struct Tools {
@@ -94,7 +96,7 @@ struct Tools {
     // G46: or a saved skill the JobEngine puts in front of the brief (resolveSkill); one slot, so not both.
     const std::string skill = str(a, "skill"), connector = str(a, "connector");
     if (!skill.empty() && !connector.empty()) return false;
-    s.skill = skill.empty() ? connector : skill;
+    s.skill = skill.empty() ? connector : skillId(skill);
     // G43: the head may name the provider (engine 1's spawn op: the explicit hint wins, lowercased); a
     // binding held to one backend refuses another.
     std::string provider = str(a, "provider");
@@ -153,33 +155,24 @@ struct Tools {
     // Lane E2-SML4 (review S1): a new one goes to the back and only the front one is sent, so it waits exactly while any does. The
     // journal's new record and the notes are then an older one's.
     if (d.jobs->pendingCount())
-      return orch::ToolResult::ok(std::string(tr::kAgentQueued) + runner(tr::kAgentFor, plan.runsOn, s) + without + given(plan, tr::kAgentGets, s.skill));
+      return orch::ToolResult::ok(std::string(tr::kAgentQueued) + runner(tr::kAgentFor, plan.runsOn, s) + without + given(plan, tr::kAgentGets));
     orch::JobRecord r;
     const orch::Journal* j = journal();
     for (int i = 0; j && i < j->count(); ++i)
       if (j->get(i, r) && !before.count(r.tag) && chatId == r.chatId)
         return orch::ToolResult::ok(std::string(tr::kAgentStarted) + r.tag + tr::kAgentJob + r.jobId +
-                                    runner(tr::kAgentOn, std::string(r.backend) + "/" + r.model, s) + without + given(plan, tr::kAgentGot, s.skill));
+                                    runner(tr::kAgentOn, std::string(r.backend) + "/" + r.model, s) + without + given(plan, tr::kAgentGot));
     return notStarted(d.jobs->takeSpawnNotes(chatId), lines);
   }
 
   // Lane E2-SUB1: the provider and model that run it, and the named ones when they are not those.
   std::string runner(const char* lead, const std::string& runsOn, const orch::Spawn& s) const {
-    if (!d.jobs->checksStarts() || runsOn.empty()) return std::string();
-    const size_t slash = runsOn.find('/');
-    const std::string provider = runsOn.substr(0, slash), model = runsOn.substr(slash + 1);
-    const bool asAsked = (s.provider.empty() || s.provider == provider) && (s.model.empty() || sameModel(provider, s.model, model));
-    if (asAsked) return lead + runsOn;
-    const std::string asked = s.provider + (s.provider.empty() || s.model.empty() ? "" : "/") + s.model;
-    return lead + runsOn + tr::kAgentAsked + asked + ")";
+    return d.jobs->checksStarts() ? runnerText(lead, runsOn, s.provider, s.model) : std::string();
   }
 
-  // Lane E2-SUB1: what the helper of a start got (`lead`: got, or gets once a place is free), and a saved skill that was
-  // named and is not there (a provider's own tool or a connector in that slot is none).
-  std::string given(const HelperStart& plan, const char* lead, const std::string& skill) const {
-    if (!d.jobs->checksStarts()) return std::string();
-    const bool lost = !skill.empty() && plan.skill.empty() && d.jobs->isPlainSkill(skill);
-    return lead + gotText(plan) + (lost ? tr::kHelperNoSkill + skill : std::string());
+  // Lane E2-SUB1: what the helper of a start got (`lead`: got, or gets once a place is free).
+  std::string given(const HelperStart& plan, const char* lead) const {
+    return d.jobs->checksStarts() ? lead + gotText(plan) : std::string();
   }
 
   // E2-FIX610: the job engine's reason is a key, a credit or a limit of the owner's in most of its refusals. E2-SML2: it
@@ -256,12 +249,14 @@ Status registerAgentTools(orch::ToolRegistry& reg, const AgentsDeps& d) {
 std::string agentReportNote(const JobEngine::FreshResult& f, size_t room) {
   // The name is the assistant's: it can neither end the line nor pose as the id behind it (ChatBinding::noteOf reads that; review R9).
   std::string name = f.model.empty() ? f.tag : f.model;
-  for (char& c : name)
-    if ((unsigned char)c < 0x20 || c == 0x7f || c == '=') c = ' ';
+  std::string ran = f.ran;
+  for (std::string* named : {&name, &ran})
+    for (char& c : *named)
+      if ((unsigned char)c < 0x20 || c == 0x7f || c == '=') c = ' ';
   std::string head = dn::kAgentReport + name + dn::kAgentId + f.tag;
   if (f.failed) head += dn::kAgentFailed;
   for (size_t i = 0; i < f.saved.size(); ++i) head.append(i || !f.whole ? dn::kAgentFile : dn::kAgentSaved).append(f.saved[i]);
-  return head + "\n" + fenceOutsideContent(f.shown(room) + f.hint + f.provenance);
+  return head + ran + "\n" + fenceOutsideContent(f.shown(room) + f.hint + f.provenance);
 }
 
 size_t noteShown(const orch::tx::Item& note, uint64_t closedThrough) {

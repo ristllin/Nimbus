@@ -2,12 +2,13 @@
 
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
 #include <algorithm>
-#include <vector>
 
 #include "image_parts.h"   // kOpenAIDetail - the head's
 #include "nimbus/harness/log.h"
+#include "nimbus/harness/output_caps.h"
 #include "nimbus/harness/plain/helper_files.h"
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/orch/file_aids.h"   // join
 #include "wire.h"
 
 namespace agent {
@@ -17,6 +18,7 @@ namespace helperparts {
 namespace {
 
 namespace tr = plain::texts::tool_results;
+using nimbus::orch::aids::detail::join;
 using plain::HelperFile;
 
 constexpr char kPdfMime[] = "application/pdf";
@@ -27,14 +29,15 @@ void putText(ArduinoJson::JsonArray parts, const std::string& text, Wire w) {
   wire::putFieldStr(t["text"], text, "the sub-agent task");
 }
 
-std::string dataUrl(const char* mime, const std::string& mark) { return std::string("data:") + mime + ";base64," + mark; }
+std::string dataUrl(const char* mime, const std::string& mark) { return join({"data:", mime, ";base64,", mark}); }
 
 void putAnthropic(ArduinoJson::JsonObject p, const HelperFile& f, const std::string& mark) {
   const bool image = f.kind == HelperFile::Kind::Image;
   p["type"] = image ? "image" : "document";
-  p["source"]["type"] = "base64";
-  p["source"]["media_type"] = image ? f.mime : kPdfMime;
-  p["source"]["data"] = mark;
+  ArduinoJson::JsonObject source = p["source"].to<ArduinoJson::JsonObject>();
+  source["type"] = "base64";
+  source["media_type"] = image ? f.mime : kPdfMime;
+  source["data"] = mark;
 }
 
 void putPhoto(ArduinoJson::JsonObject p, const HelperFile& f, const std::string& mark, Wire w) {
@@ -60,17 +63,12 @@ void putPdf(ArduinoJson::JsonObject p, const HelperFile& f, const std::string& m
 }
 
 void putFile(ArduinoJson::JsonArray parts, const HelperFile& f, const std::string& mark, Wire w) {
-  putText(parts, tr::kBriefFile + f.name + tr::kBriefPartEnd, w);
+  putText(parts, join({tr::kBriefFile, f.name, tr::kBriefPartEnd}), w);
   ArduinoJson::JsonObject p = parts.add<ArduinoJson::JsonObject>();
   if (w == Wire::Anthropic) putAnthropic(p, f, mark);
   else if (f.kind == HelperFile::Kind::Image) putPhoto(p, f, mark, w);
   else putPdf(p, f, mark, w);
 }
-
-struct Hit {
-  size_t at, len;
-  const HelperFile* f;
-};
 
 }  // namespace
 
@@ -90,26 +88,23 @@ void putContent(ArduinoJson::JsonObject message, const Directive& d, const std::
 bool splice(std::string& body, const Directive& d, BodySplices& out) {
   out.clear();
   if (!d.files || d.files->files.empty()) return true;
-  std::vector<Hit> hits;
-  for (size_t i = 0; i < d.files->files.size(); ++i) {
-    const std::string mark = d.files->mark(i);
-    const HelperFile& f = d.files->files[i];
-    const size_t at = body.find(mark);
-    if (at == std::string::npos || !f.bytes) {
-      hlog::logf("wire: file %u of a sub-agent is missing from its request", (unsigned)i);
-      return false;
-    }
-    hits.push_back({at, mark.size(), &f});
-  }
-  std::sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) { return a.at < b.at; });
   std::string cut;
   cut.reserve(body.size());
   size_t from = 0;
-  for (const Hit& h : hits) {
-    cut.append(body, from, h.at - from);
-    out.push_back(BodySplice{cut.size(), h.f->bytes.get(), h.f->len, h.f->media()});
-    from = h.at + h.len;
-  }
+  for (const bool media : {true, false})   // as putParts writes them: the photos and PDFs, then the brief with its texts
+    for (size_t i = 0; i < d.files->files.size(); ++i) {
+      const HelperFile& f = d.files->files[i];
+      if (f.media() != media) continue;
+      const std::string mark = d.files->mark(i);
+      const size_t at = body.find(mark, from);
+      if (at == std::string::npos || !f.bytes) {
+        hlog::logf("wire: file %u of a sub-agent is missing from its request", (unsigned)i);
+        return false;
+      }
+      cut.append(body, from, at - from);
+      out.push_back(BodySplice{cut.size(), f.bytes.get(), f.len, media});
+      from = at + mark.size();
+    }
   cut.append(body, from, std::string::npos);
   body.swap(cut);
   return true;
@@ -119,6 +114,30 @@ size_t requestChars(const std::string& body, const BodySplices& splices) {
   size_t n = body.size();
   for (const BodySplice& s : splices) n += s.base64 ? 0 : s.len;
   return n;
+}
+
+void hintBeforeTexts(std::string& brief, const Directive& d, const char* hint) {
+  if (d.files) brief.insert(std::min(d.files->textsAt, brief.size()), hint);
+}
+
+uint32_t answerRoom(const Directive& d, const std::string& model, uint32_t ms) {
+  return d.files ? outputCapFor("anthropic", model, RoundKind::SingleShot, ms).maxTokens : 1024;
+}
+
+std::string cutBy(const Directive& d, const char* reason) {
+  for (const char* whole : {"", "stop", "end_turn", "stop_sequence", "tool_calls", "tool_use"})
+    if (!strcmp(reason, whole)) return std::string();
+  return d.files ? wire::oneLine(reason).substr(0, 60) : std::string();
+}
+
+void putAnswer(ResultEnvelope& env, const std::string& kept, uint8_t cut) {
+  const size_t text = kept.size() - cut;
+  const std::string stopped = join({"the agent stopped before it finished (", kept.substr(text), ")"});   // as openai.cpp says it
+  env.state = text || !cut ? JobState::Done : JobState::Error;
+  if (env.state == JobState::Error) snprintf(env.error, sizeof(env.error), "%s", stopped.c_str());
+  wire::ReplyWriter w(env.reply, sizeof(env.reply));
+  w.append(kept.data(), text);   // cut UTF-8-safe with the visible 16 KB marker
+  if (text && cut) w.appendTail(join({"\n[", stopped, ": this is its partial answer]"}));
 }
 
 }  // namespace helperparts

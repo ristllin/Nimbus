@@ -61,7 +61,7 @@ using wire::serializeBody;
 using wire::s;
 
 namespace {
-struct CustCache { char id[24]; std::string reply; bool used; };
+struct CustCache { char id[24]; std::string reply; bool used; uint8_t cut; };
 static CustCache s_cache;
 }  // namespace
 
@@ -135,6 +135,7 @@ FabricErr customDispatch(const ProviderDeps& pd, const Directive& d, char outJob
   std::string conv = s(pd.customConv);
   bool anthropic = (conv == "anthropic");
   std::string model = customModelRun(pd, d);
+  const char* const brief = d.instruction ? d.instruction : "";
 
   // Build request + response filter per convention.
   std::string body, path;
@@ -143,12 +144,13 @@ FabricErr customDispatch(const ProviderDeps& pd, const Directive& d, char outJob
     path = "/v1/messages";
     JsonDocument doc;
     doc["model"] = model;
-    doc["max_tokens"] = 1024;
+    doc["max_tokens"] = helperparts::answerRoom(d, model, CUST_TIMEOUT_MS);
     JsonArray msgs = doc["messages"].to<JsonArray>();
     JsonObject u = msgs.add<JsonObject>(); u["role"] = "user";
-    helperparts::putContent(u, d, d.instruction ? d.instruction : "", helperparts::Wire::Anthropic);
+    helperparts::putContent(u, d, brief, helperparts::Wire::Anthropic);
     body = serializeBody(doc);
     JsonObject ci = filter["content"].add<JsonObject>(); ci["type"] = true; ci["text"] = true;
+    filter["stop_reason"] = true;
     filter["error"]["message"] = true;
     filter["usage"] = true;   // lane DEF: the run's billed usage (the spend ceiling)
   } else {  // openai / mistral chat-completions
@@ -160,9 +162,9 @@ FabricErr customDispatch(const ProviderDeps& pd, const Directive& d, char outJob
     sys["content"] = std::string("You are an autonomous ") + (d.category ? d.category : "ops") +
                      " agent. Complete the task and reply with the final result only.";
     JsonObject u = msgs.add<JsonObject>(); u["role"] = "user";
-    helperparts::putContent(u, d, d.instruction ? d.instruction : "", helperparts::Wire::Chat);
+    helperparts::putContent(u, d, brief, helperparts::Wire::Chat);
     body = serializeBody(doc);
-    JsonObject ch = filter["choices"].add<JsonObject>(); ch["message"]["content"] = true;
+    JsonObject ch = filter["choices"].add<JsonObject>(); ch["message"]["content"] = true; ch["finish_reason"] = true;
     filter["error"]["message"] = true;
     filter["usage"] = true;   // lane DEF: the run's billed usage (the spend ceiling)
   }
@@ -179,18 +181,18 @@ FabricErr customDispatch(const ProviderDeps& pd, const Directive& d, char outJob
   if (code == 429) return wire::rateLimitedByText(d, "custom", doc["error"]["message"] | "");
   if (code != 200)               { hlog::logf("custom: HTTP %d", code); return wire::subHttpErr(code); }
 
-  std::string reply = anthropic ? nimbus::orch::messagesContentText(doc["content"])
-                                : nimbus::orch::chatContentText(doc["choices"][0]["message"]["content"]);
+  std::string cut;
+  std::string reply = helperparts::answerOf(d, doc, anthropic, cut);
   // Lane DEF: the run billed whatever it returned, so it is metered before any check
   // (a keyless LAN model prices at zero unless the owner set its rates).
   nimbus::orch::meterSubAnswer("custom", model.c_str(),
                                doc["usage"].as<ArduinoJson::JsonVariantConst>(), requestChars,
                                reply.size(), 0);
-  if (reply.empty()) return FabricErr::ParseFail;
+  if (reply.empty() && cut.empty()) return FabricErr::ParseFail;
 
   char id[24]; snprintf(id, sizeof(id), "c%08lx", (unsigned long)(pd.nowMs ? pd.nowMs() : 0));
   strncpy(s_cache.id, id, sizeof(s_cache.id) - 1); s_cache.id[sizeof(s_cache.id) - 1] = 0;
-  s_cache.reply = reply; s_cache.used = false;
+  s_cache.reply = reply + cut; s_cache.cut = (uint8_t)cut.size(); s_cache.used = false;
   snprintf(outJobId, 72, "custom:%s", id);
   hlog::logf("custom: completed %s (%u chars, conv=%s)", id, (unsigned)reply.length(), conv.c_str());
   return FabricErr::Ok;
@@ -203,9 +205,7 @@ FabricErr customPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& 
   strncpy(env.jobId,   jobId,    sizeof(env.jobId)   - 1); env.jobId[sizeof(env.jobId)   - 1] = 0;
   strncpy(env.backend, "custom", sizeof(env.backend) - 1); env.backend[sizeof(env.backend) - 1] = 0;
   if (strcmp(s_cache.id, colon + 1) == 0) {
-    env.state = JobState::Done;
-    // Cut UTF-8-safe with the visible 16 KB marker (a raw strncpy split characters).
-    wire::ReplyWriter(env.reply, sizeof(env.reply)).append(s_cache.reply);
+    helperparts::putAnswer(env, s_cache.reply, s_cache.cut);
     s_cache.used = true; s_cache.reply.clear(); s_cache.id[0] = 0;
     return FabricErr::Ok;
   }

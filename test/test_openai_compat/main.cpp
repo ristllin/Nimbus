@@ -5,6 +5,7 @@
 
 #include "nimbus/orch/provider_park.h"
 #include "../support/fake_provider_deps.h"
+#include "nimbus/harness/plain/helper_files.h"   // HelperStart: engine 2's start
 #include "nimbus/harness/providers.h"
 #include "nimbus/harness/rate_limit.h"
 
@@ -73,6 +74,68 @@ static void test_anthropic_wire_hits_messages_not_chat() {
   agent::ResultEnvelope envp;
   TEST_ASSERT_TRUE(openaiCompatPoll(pd, "cumulo", jobId, envp) == agent::FabricErr::Ok);
   TEST_ASSERT_EQUAL_STRING("hi-ant", envp.reply);   // parsed from content[0].text
+}
+
+// Lane E2-SUB1, step 3b. Red before: 1,024 tokens on Claude's wire, and an answer that stopped there passed for a whole report.
+static void test_a_helpers_answer_has_room_and_a_cut_one_says_so() {
+  struct Case { CompatWire wire; const char *model, *reason, *text; bool noted; };
+  const Case cases[] = {
+      {CompatWire::AnthropicMessages, "claude-haiku-5-5", "max_tokens", "Half a rep", true},
+      {CompatWire::AnthropicMessages, "claude-opus-5-6", "refusal", "Half a rep", true},
+      {CompatWire::AnthropicMessages, "claude-haiku-5-5", "end_turn", "Whole.", false},
+      {CompatWire::AnthropicMessages, "claude-haiku-5-5", "max_tokens", "", true},
+      {CompatWire::OpenAIChat, "gpt-5.6-luna", "length", "Half a rep", true},
+      {CompatWire::OpenAIChat, "gpt-5.6-luna", "stop", "Whole.", false},
+  };
+  for (const Case& c : cases) {
+    const bool ant = c.wire == CompatWire::AnthropicMessages;
+    FakeProviderDeps rig;
+    rig.http.script.push_back({"", "", 200,
+        ant ? std::string("{\"stop_reason\":\"") + c.reason + "\",\"content\":[{\"type\":\"text\",\"text\":\"" + c.text + "\"}]}"
+            : std::string("{\"choices\":[{\"finish_reason\":\"") + c.reason + "\",\"message\":{\"content\":\"" + c.text + "\"}}]}"});
+    agent::providers::ProviderDeps pd = rig.contract();
+    CompatEndpoint ep;
+    ep.host = "app.cumulo-nimbus.ai", ep.basePath = "/router/x/v1", ep.key = "routerkey", ep.model = c.model;
+    ep.backendTag = "cumulo", ep.wire = c.wire;
+    agent::Directive d = makeDirective();
+    const agent::plain::HelperStart start;
+    d.files = &start;   // engine 2
+    char jobId[72] = {};
+    TEST_ASSERT_TRUE(openaiCompatDispatch(pd, ep, d, jobId) == agent::FabricErr::Ok);
+    ArduinoJson::JsonDocument sent;
+    deserializeJson(sent, rig.http.seen.back().body);
+    if (ant) TEST_ASSERT_TRUE_MESSAGE(sent["max_tokens"].as<int>() >= 4000, rig.http.seen.back().body.c_str());
+    else TEST_ASSERT_TRUE(sent["max_tokens"].isNull());
+    agent::ResultEnvelope env;
+    TEST_ASSERT_TRUE(openaiCompatPoll(pd, "cumulo", jobId, env) == agent::FabricErr::Ok);
+    const std::string stopped = std::string("the agent stopped before it finished (") + c.reason + ")";
+    if (!c.text[0]) {   // nothing was written: a failure with its reason, never an empty report
+      TEST_ASSERT_TRUE(env.state == agent::JobState::Error);
+      TEST_ASSERT_EQUAL_STRING(stopped.c_str(), env.error);
+      continue;
+    }
+    TEST_ASSERT_TRUE(env.state == agent::JobState::Done);
+    TEST_ASSERT_EQUAL_STRING((c.text + (c.noted ? "\n[" + stopped + ": this is its partial answer]" : std::string())).c_str(), env.reply);
+  }
+}
+
+// A cut answer over the 16 KB of a report keeps its note: the text gives way.
+static void test_a_long_cut_answer_keeps_its_note() {
+  FakeProviderDeps rig;
+  rig.http.script.push_back({"", "", 200, "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":\"" +
+                                              std::string(40000, 'w') + "\"}}]}"});
+  agent::providers::ProviderDeps pd = rig.contract();
+  CompatEndpoint ep;
+  ep.host = "api.z.ai", ep.basePath = "/api/paas/v4", ep.key = "k", ep.model = "glm-5.3", ep.backendTag = "zai";
+  agent::Directive d = makeDirective();
+  const agent::plain::HelperStart start;
+  d.files = &start;
+  char jobId[72] = {};
+  TEST_ASSERT_TRUE(openaiCompatDispatch(pd, ep, d, jobId) == agent::FabricErr::Ok);
+  static agent::ResultEnvelope env;
+  TEST_ASSERT_TRUE(openaiCompatPoll(pd, "zai", jobId, env) == agent::FabricErr::Ok);
+  const std::string got = env.reply, note = "\n[the agent stopped before it finished (length): this is its partial answer]";
+  TEST_ASSERT_TRUE(got.size() > 15000 && got.compare(got.size() - note.size(), note.size(), note) == 0);
 }
 
 // A sub-agent over the router reads the reason like every other seam: the clamp resends
@@ -338,6 +401,8 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_openai_wire_hits_chat_completions);
   RUN_TEST(test_anthropic_wire_hits_messages_not_chat);
+  RUN_TEST(test_a_helpers_answer_has_room_and_a_cut_one_says_so);
+  RUN_TEST(test_a_long_cut_answer_keeps_its_note);
   RUN_TEST(test_chunk_list_content_reads_as_the_answer);
   RUN_TEST(test_a_router_sub_reads_the_reason);
   RUN_TEST(test_error_mapping);

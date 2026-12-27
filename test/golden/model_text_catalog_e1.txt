@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class system bytes=43781 ceiling=47989 entries=411 sha8=035ecd2c
-# class device_notes bytes=53871 ceiling=54203 entries=1438 sha8=fdc1c48a
+# class device_notes bytes=53817 ceiling=54203 entries=1435 sha8=ff403dc0
 # class tool_descriptions bytes=21789 ceiling=23131 entries=99 sha8=62a30ab5
 # class tool_results bytes=36734 ceiling=41962 entries=1078 sha8=16a7d68b
 # class side_prompts bytes=7373 ceiling=9795 entries=113 sha8=84c79b60
@@ -1246,7 +1246,6 @@ device_notes	lib/harness/src/providers/anthropic.cpp	9f6e551d	14	"Nimbus Agent (
 device_notes	lib/harness/src/providers/anthropic.cpp	05475c9e	180	"You are an autonomous assistant agent running on a managed sandbox. Use your tools (bash, web search/fetch, files) to complete the task fully, then give the final result concisely."
 device_notes	lib/harness/src/providers/anthropic.cpp	57e0599f	12	"create agent"
 device_notes	lib/harness/src/providers/anthropic.cpp	da39a7f7	9	"agent map"
-device_notes	lib/harness/src/providers/anthropic.cpp	970d7169	18	"the sub-agent task"
 device_notes	lib/harness/src/providers/anthropic.cpp	d15343d8	14	"create session"
 device_notes	lib/harness/src/providers/anthropic.cpp	6586d02d	12	"env id reset"
 device_notes	lib/harness/src/providers/anthropic.cpp	66fa85e3	15	"agent map reset"
@@ -1292,10 +1291,8 @@ device_notes	lib/harness/src/providers/anthropic.cpp	51682511	25	"cut at the out
 device_notes	lib/harness/src/providers/anthropic.cpp	7df17d06	8	" tokens)"
 device_notes	lib/harness/src/providers/anthropic.cpp	ca460ec7	35	"no orch_turn tool_use (stop_reason="
 device_notes	lib/harness/src/providers/custom.cpp	35e5a963	7	"Bearer "
-device_notes	lib/harness/src/providers/custom.cpp	970d7169	18	"the sub-agent task"
 device_notes	lib/harness/src/providers/custom.cpp	bd99d275	22	"You are an autonomous "
 device_notes	lib/harness/src/providers/custom.cpp	01098c8e	63	" agent. Complete the task and reply with the final result only."
-device_notes	lib/harness/src/providers/custom.cpp	970d7169	18	"the sub-agent task"
 device_notes	lib/harness/src/providers/custom.cpp	13b18603	16	"the user message"
 device_notes	lib/harness/src/providers/custom.cpp	b8f80765	12	"schema parse"
 device_notes	lib/harness/src/providers/custom.cpp	d044316d	13	"unknown model"

@@ -47,6 +47,21 @@ struct HelperFileIo {
   std::function<bool(const HelperFile& f, size_t at, uint8_t* to, size_t want)> read;
 };
 
+// What the skill or connector name of a start stands for (the assistant has one slot for both).
+struct HelperNamed {
+  enum class Is : uint8_t { Nothing, Skill, Connector, SkillWaits, SkillOwnTurns, Off, Waits, Here, NoSignIn, CallOnly };
+  Is is = Is::Nothing;
+  std::string at;       // Connector: the providers whose helper gets its tools, "openai,anthropic" ("" none)
+  bool token = false;   // Connector: it has a token or a sign-in, which a Claude helper cannot use (CUM-519)
+  bool goes() const { return is == Is::Skill || is == Is::Connector; }
+};
+// Why it cannot go along with any helper, "" when it can: "connector linear is switched off".
+std::string namedCannot(const HelperNamed& n, const std::string& name);
+
+// " on anthropic/claude-haiku-5-5 (asked for zai/glm-5.3)": what runs a helper ("provider/model"; "" gives ""), and the named
+// ones when they are not those.
+std::string runnerText(const char* lead, const std::string& runsOn, const std::string& askedProvider, const std::string& askedModel);
+
 // What the assistant asks for.
 struct HelperAsk {
   const std::string& chatId;
@@ -59,16 +74,19 @@ struct HelperStart {
   std::string cannot;   // why it cannot start ("" when it can): every reason, facts only
   std::vector<HelperFile> files;
   std::string skillId, skill;   // a saved skill and its whole text ("" when none is saved under that id)
+  HelperNamed named;            // what skillId stands for (Nothing when it names a provider's own tool, or is empty)
   std::string chat;             // the block of the chat's last messages ("" when none goes)
   std::string runsOn;           // "anthropic/claude-haiku-5-5": where it would run now ("" when not known)
+  size_t textsAt = 0;           // where the files' texts begin in the brief: what an adapter adds of its own stands before them
   unsigned nonce = 0;           // of the marks: one that no text of the brief holds (briefOf)
   // What stands in the request where the bytes of file `i` go. Closed by a colon: no mark begins another.
   std::string mark(size_t i) const { return "nfile:" + std::to_string(nonce) + ":" + std::to_string(i) + ":"; }
   bool media() const;           // a photo or a PDF goes along
+  bool picky() const { return media() || named.is == HelperNamed::Is::Connector; }   // not every provider can run it
 };
 
 // Looks up every file of `ask` (and reads its bytes into `s.files` when `load`), and says in `s.cannot` what cannot go to any
-// helper. s.skill and s.chat are the caller's, set before: they share the brief's room.
+// helper, behind what stands there. s.skill and s.chat are the caller's, set before: they share the brief's room.
 void checkStart(const HelperFileIo& io, const HelperAsk& ask, bool load, HelperStart& s);
 
 // Does a message of the conversation `key` carry the stored photo `name` ("p<ref>")? HelperFileIo::photo of both hosts.
@@ -78,21 +96,21 @@ bool photoInChat(nimbus::orch::tx::TxFiles& files, const std::string& key, const
 std::string gotText(const HelperStart& s);
 
 // The typed part of a brief: `now` (one line, may be ""), the skill, the task, the chat, `end`, then a line and a mark for each
-// text. Picks s.nonce.
+// text. Picks s.nonce, sets s.textsAt.
 std::string briefOf(HelperStart& s, const std::string& task, const std::string& now, const std::string& end);
 
-// ---- which provider's helper takes a photo or a PDF ------------------------------------------------------------------------
+// ---- which provider's helper takes a photo, a PDF or a connector ------------------------------------------------------------------------
 
 // Why a helper on `provider` running `model` cannot get a file of a start. The model's sight is photo_sight.h's answer.
-enum class NotTaken : uint8_t { None = 0, Blind = 1, Form = 2, NoPdf = 4, Beside = 8 };
+enum class NotTaken : uint8_t { None = 0, Blind = 1, Form = 2, NoPdf = 4, Beside = 8, Token = 16, NotThere = 32 };
 struct Refused {
   std::string text;    // "chat-1/photo-1.jpg (image/jpeg, 148220 bytes) cannot go to zai/glm-5.3: that model sees no photos"
   uint8_t why = 0;     // every NotTaken of it
 };
-Refused notTakenBy(const std::string& provider, const std::string& model, const std::vector<HelperFile>& files);
+Refused notTakenBy(const std::string& provider, const std::string& model, const HelperStart& s);
 
-// The files that no keyed provider's helper takes, `why` being every NotTaken met: the reason of a start that named no provider.
-std::string takenByNone(const std::vector<HelperFile>& files, uint8_t why);
+// What of a start no keyed provider's helper takes, `why` being every NotTaken met: the reason of one that named no provider.
+std::string takenByNone(const HelperStart& s, uint8_t why);
 
 }  // namespace plain
 }  // namespace agent

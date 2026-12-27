@@ -5,12 +5,32 @@
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
 #include "nimbus/harness/log.h"
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/orch/billing_refusal.h"   // refusalWhy - the one cause decision
 #include "nimbus/orch/connectors_wire.h"   // isFileSkill, isProviderBuiltinTool
+#include "nimbus/orch/file_aids.h"         // join
 
 namespace agent {
 
 namespace orch = nimbus::orch;
 namespace tr = plain::texts::tool_results;
+using nimbus::orch::aids::detail::join;
+
+bool JobEngine::isProvidersOwn(const std::string& skill) {
+  // "deep-research" names a model of a provider's (openai_adapter.cpp). Engine 2 has no built-in capsules: its image leaves
+  // builtin_skills.cpp out (tools/engine/engine1_only.txt), so nothing here may call into it.
+  return orch::isFileSkill(skill) || orch::isProviderBuiltinTool(skill) || skill == "deep-research" || skill == "deep_research";
+}
+
+// What the start's skill or connector name stands for. Returns why it cannot go along, "" when it can.
+std::string JobEngine::giveNamed(const std::string& skill, const std::string& chatId, plain::HelperStart& s) const {
+  if (skill.empty() || isProvidersOwn(skill) || !d_.helperNamed) return std::string();
+  using Is = plain::HelperNamed::Is;
+  s.named = d_.helperNamed(skill);
+  const bool skills = s.named.is == Is::Skill || s.named.is == Is::SkillWaits || s.named.is == Is::SkillOwnTurns;
+  if (skills || chatIsOwner(chatId)) return plain::namedCannot(s.named, skill);
+  if (s.named.is == Is::Connector) return s.named = plain::HelperNamed{}, std::string();   // refuseOwnersConnector says it
+  return plain::namedCannot(plain::HelperNamed{}, skill);   // the state of the owner's connectors is not for others
+}
 
 // The saved skill and the chat's block of a start, as they are now.
 void JobEngine::giveSkillAndChat(const std::string& skill, const std::string& chatId, bool noChat,
@@ -18,13 +38,7 @@ void JobEngine::giveSkillAndChat(const std::string& skill, const std::string& ch
   s.skillId = skill;
   if (!skill.empty() && d_.resolveSkill) s.skill = d_.resolveSkill(skill);
   if (d_.chatContext && !noChat) s.chat = d_.chatContext(chatId);
-}
-
-bool JobEngine::isPlainSkill(const std::string& skill) const {
-  // "deep-research" names a model of a provider's (openai_adapter.cpp). Engine 2 has no built-in capsules: its image leaves
-  // builtin_skills.cpp out (tools/engine/engine1_only.txt), so nothing here may call into it.
-  if (orch::isFileSkill(skill) || orch::isProviderBuiltinTool(skill) || skill == "deep-research" || skill == "deep_research") return false;
-  return !d_.connectorProvider || d_.connectorProvider(skill).empty();
+  s.cannot = giveNamed(skill, chatId, s);
 }
 
 plain::HelperStart JobEngine::planStart(const orch::Spawn& s, const std::string& chatId) {
@@ -49,9 +63,26 @@ bool JobEngine::loadStart(const PendingSpawn& p, plain::HelperStart& got) {
   if (got.cannot.empty()) got.cannot = whereItRuns(p, got);
   if (got.cannot.empty()) return true;
   hlog::logf("orchestrator: spawn '%s' not started (%s)", p.name, got.cannot.c_str());
-  deliver(p.chatId, tr::kHelperNotStartedLine + got.cannot + ".");
+  deliver(p.chatId, join({tr::kHelperNotStartedLine, got.cannot, "."}));
   noteSpawnRefused(p.chatId, p.name, p.task, got.cannot, Refusal::Anyone);
   return false;
+}
+
+// ---- what its report says ------------------------------------------------------------------------------------------------
+
+std::string JobEngine::ranText(const orch::JobRecord& rec) const {
+  if (!checksStarts()) return std::string();
+  std::string provider, model;
+  for (const LedgerEntry& e : ledger_)
+    if (e.tag == rec.tag) provider = e.askedProvider, model = e.asked;
+  return plain::runnerText(tr::kAgentOn, join({rec.backend, "/", rec.model}), provider, model);
+}
+
+std::string JobEngine::notFetched(const char* file) {
+  std::string name = file;   // the provider's word for it: it ends neither the line nor the mark
+  for (char& c : name)
+    if ((unsigned char)c < 0x20 || c == '[' || c == ']') c = ' ';
+  return join({tr::kFileNotFetched, name, "]"});
 }
 
 // ---- who can take it -------------------------------------------------------------------------------------------------------
@@ -62,8 +93,8 @@ std::string JobEngine::modelRunOn(const std::string& provider, const std::string
   Directive d;
   d.model = model.empty() ? nullptr : model.c_str();
   d.skill = skill.empty() ? nullptr : skill.c_str();
-  static const plain::HelperStart kNone;
-  d.files = giving_ ? giving_ : &kNone;
+  const plain::HelperStart none;
+  d.files = giving_ ? giving_ : &none;
   return a->modelRun(d);
 }
 
@@ -73,9 +104,20 @@ std::string JobEngine::subModelRunOn(const std::string& provider, const std::str
 
 // nextSubProvider's question while a start is in hand (Giving): does this provider's helper take its photos and PDFs?
 bool JobEngine::takesStart(const std::string& provider) const {
-  if (!giving_ || !giving_->media()) return true;
+  if (!giving_ || !giving_->picky()) return true;
   const std::string model = modelRunOn(provider, modelChoiceOn(provider, givingModel_).model, giving_->skillId);
-  return !plain::notTakenBy(provider, model, giving_->files).why;
+  return !plain::notTakenBy(provider, model, *giving_).why;
+}
+
+// Why `provider` refused a start, when that is about its account (credit, a limit, a plan): the reason by the one cause decision,
+// where the FabricErr alone says "had an error". "" for every other reason.
+std::string JobEngine::accountRefused(const std::string& provider, bool shortOfCredit) const {
+  static const char kStart[] = "Couldn't start that agent: ";
+  if (shortOfCredit)   // Cumulo's alone: credit is left, and too little for the most this call could cost
+    return join({kStart, orch::findProviderSlot("cumulo")->label, " ", orch::refusalWhy(orch::RefusalWords::RouterClamp), ". ",
+                 orch::refusalFix(orch::RefusalWords::RouterClamp), "."});
+  const orch::ParkVerdict v = orch::providerPark().peek(provider.c_str(), orch::PaidSeam::Spawn, 0, d_.platform.nowMs());
+  return v.open || v.kind != orch::ParkKind::Billing ? std::string() : join({kStart, orch::parkWords(provider.c_str(), v), "."});
 }
 
 // The keyed and open providers whose helper takes these files with the model it would run, in the owner's order; `why`: what
@@ -85,9 +127,9 @@ std::string JobEngine::takersOf(const plain::HelperStart& s, uint8_t& why) const
   std::vector<std::string> tried;
   for (std::string p = nextSubProvider(tried); !p.empty(); p = nextSubProvider(tried)) {
     tried.push_back(p);
-    const uint8_t no = plain::notTakenBy(p, subModelRunOn(p, s.skillId), s.files).why;
+    const uint8_t no = plain::notTakenBy(p, subModelRunOn(p, s.skillId), s).why;
     why |= no;
-    if (!no) takers += (takers.empty() ? "" : ", ") + p;
+    if (!no) takers += join({takers.empty() ? "" : ", ", p});
   }
   return takers;
 }
@@ -102,20 +144,20 @@ std::string JobEngine::whereItRuns(const PendingSpawn& p, plain::HelperStart& go
     const Giving giving(*this, got, p.model);
     routed = routeSpawn(p, provider, model, a);
   }
-  const bool forTheFiles = !routed && got.media() && routeSpawn(p, provider, model, a);   // it would run without them
+  const bool forTheFiles = !routed && got.picky() && routeSpawn(p, provider, model, a);   // it would run without them
   looking_ = false;
   if (!routed && !forTheFiles) return std::string();   // another reason (a key, a park): the start itself finds and tells it
   uint8_t why = 0;
   if (!forTheFiles) {
     model = modelRunOn(provider, model, p.skill);
-    got.runsOn = provider + "/" + model;
-    const plain::Refused no = plain::notTakenBy(provider, model, got.files);
+    got.runsOn = join({provider, "/", model});
+    const plain::Refused no = plain::notTakenBy(provider, model, got);
     if (!no.why) return std::string();
     const std::string takers = takersOf(got, why);
-    return no.text + (takers.empty() ? std::string() : tr::kHelperTakers + takers);
+    return takers.empty() ? no.text : join({no.text, tr::kHelperTakers, takers});
   }
   (void)takersOf(got, why);
-  return plain::takenByNone(got.files, why);
+  return plain::takenByNone(got, why);
 }
 
 }  // namespace agent

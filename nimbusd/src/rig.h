@@ -66,6 +66,7 @@
 #include "nimbus/orch/key_shape.h"
 #include "nimbus/orch/mem_config.h"
 #include "nimbus/orch/memory_tools.h"
+#include "hosted_helper_files.h"
 #include "nimbus/orch/model_choices.h"
 #include "nimbus/orch/open_questions.h"   // lane POL2: the owner's open items
 #include "nimbus/orch/openq_tools.h"      // lane POL2: openq.edit
@@ -3849,6 +3850,50 @@ class NimbusdRig {
     return o;
   }
 
+  // Lane E2-P-HOST2: the device's brief files and whole report (engine 1 keeps none); E2-SUB1: what a helper is given and brings back.
+  void wireEngine2Jobs(agent::JobEngine::Deps& jd) {
+    jd.modelChoices = [this](const std::string& p) {   // lane E2-SUB1, as the device: an unlisted name is told with what runs
+      return nimbus::orch::effectiveModelChoices(p.c_str(), catalogCsv(verify_.get(p).models, nimbus::orch::RoleSubAgent, 40));
+    };
+    jd.helperNamed = [this](const std::string& name) {
+      agent::SkillMeta skill;
+      const bool saved = skills_->store().find(name, skill);
+      return agent::plain::helperNamed(name, connectorsView(), saved ? &skill : nullptr, connectorFacts().found);
+    };
+    jd.readDoc = [this](const std::string& chat, const std::string& project, const std::string& name) {
+      return hostedReadDoc(*files_, access_->principalFor(chat), project, name);
+    };
+    jd.helperFiles.find = [this](const std::string& chat, agent::plain::HelperFile& f) {   // E2-SUB1
+      return hostedFindFile(*files_, access_->principalFor(chat), f);
+    };
+    jd.helperFiles.photo = [this](const std::string& chat, agent::plain::HelperFile& f) {
+      return e2Photo_ && e2Photo_(chat, f);
+    };
+    jd.helperFiles.read = hostedReadFile;
+    // A member's report is filed under that member (E2-P-SUB2), so their report turn and files read it.
+    jd.persistResult = [this](const std::string& project, const std::string& name, const std::string& tag,
+                              const std::string& text, const std::string& chat) {
+      const orch::Principal who = access_->principalFor(chat);
+      return persistAgentReport(*files_, project, name, tag, text, who.owner ? std::string() : who.ns);
+    };
+    jd.fetchArtifact = [this](const std::string& backend, const std::string& fileId, const std::string& fileName,
+                              const std::string& project, const std::string& name, const std::string& tag,
+                              const std::string& chat) {
+      if (!helperFetch_)
+        helperFetch_.reset(new HelperFileFetch(http_, files_.get(), [this](const std::string& p) { return cfg_.providerKey(p); }));
+      return (*helperFetch_)({backend, fileId, fileName, project, name, tag}, access_->principalFor(chat));
+    };
+    jd.reportTurns = true;   // E2-P-SUB2: a failure is a report turn; a report a restart left waiting comes after it
+  }
+  // Whether a helper of `p` may run the model `m` named for it.
+  bool runsHelperModel(const std::string& p, const std::string& m) const {
+    if (m.empty() || (opt_.engine != 2 && p != kCumuloSlug)) return false;
+    const auto listed = verify_.get(p).models;
+    if (m == subModelFor(p) || catalogHas(listed, m, nimbus::orch::RoleSubAgent)) return true;
+    const auto cold = nimbus::orch::choiceItems(nimbus::orch::staticModelChoices(p.c_str()));   // before the first harvest
+    return opt_.engine == 2 && listed.empty() && std::find(cold.begin(), cold.end(), m) != cold.end();
+  }
+
   // The JobEngine's config reads + execution closures (device buildJobDeps). Left
   // unwired on purpose (engine 1): skill capsules, doc attachments, result persistence and
   // provider-file capture (no hosted equivalents yet - the engine then passes the
@@ -3863,19 +3908,18 @@ class NimbusdRig {
     jd.subPriority = [this] { return subLadder(); };
     jd.providerHasKey = [this](const std::string& p) { return keyedForEngine(p); };
     jd.subModel = [this](const std::string& p) { return subModelFor(p); };
-    // A spawn may name a router model the harvested Cumulo catalog lists (the
-    // router prices it, so the key is entitled to it); everything else runs the
-    // configured sub model (the engine coerces) - never a model the key may not be
-    // entitled to. BYOK providers have no per-spawn routing here, so they coerce.
-    jd.modelIsValid = [this](const std::string& p, const std::string& m) {
-      if (p != kCumuloSlug || m.empty()) return false;
-      return m == subModelFor(p) || catalogHas(verify_.get(p).models, m, nimbus::orch::RoleSubAgent);
+    // A spawn may name a model that the provider's harvested catalog lists for this key (engine 1: the router's alone);
+    // everything else runs the configured sub model (the engine coerces) - never one the key may not be entitled to.
+    jd.modelIsValid = [this](const std::string& p, const std::string& m) { return runsHelperModel(p, m); };
+    jd.connectorProvider = [this](const std::string& skill) {
+      return opt_.engine == 2 ? nimbus::orch::connectorProviderForName(connectorsView(), skill) : connectorProviderFor(skill);
     };
-    jd.connectorProvider = [this](const std::string& skill) { return connectorProviderFor(skill); };
-    // A file task follows the same PDF rule as the device: no capture here, so no
-    // sandbox route, and it never lands on OpenAI only because a key is set.
+    // A file task follows the same PDF rule as the device. Engine 2 brings a helper's file back (lane E2-SUB1,
+    // HelperFileFetch), so Anthropic's sandbox is a route there; it never lands on OpenAI only because a key is set.
     jd.fileSpawnProvider = [this] {
-      return std::string(nimbus::orch::pdfRouteProvider(nimbus::orch::pdfRoute(connectorsView(), providerState())));
+      nimbus::orch::ProviderState ps = providerState();
+      ps.fileCapture = opt_.engine == 2;
+      return std::string(nimbus::orch::pdfRouteProvider(nimbus::orch::pdfRoute(connectorsView(), ps)));
     };
     jd.nowString = [] { return localNowString(); };
     jd.chatContext = [this](const std::string& chat) { return spawnContext(chat); };
@@ -3892,25 +3936,7 @@ class NimbusdRig {
       }
       if (eng_) eng_->maybeConsolidate(chat);
     };
-    if (opt_.engine == 2) {   // lane E2-P-HOST2: the device's brief files and whole report (engine 1 keeps none)
-      jd.readDoc = [this](const std::string& chat, const std::string& project, const std::string& name) {
-        return hostedReadDoc(*files_, access_->principalFor(chat), project, name);
-      };
-      jd.helperFiles.find = [this](const std::string& chat, agent::plain::HelperFile& f) {   // E2-SUB1
-        return hostedFindFile(*files_, access_->principalFor(chat), f);
-      };
-      jd.helperFiles.photo = [this](const std::string& chat, agent::plain::HelperFile& f) {
-        return e2Photo_ && e2Photo_(chat, f);
-      };
-      jd.helperFiles.read = hostedReadFile;
-      // A member's report is filed under that member (E2-P-SUB2), so their report turn and files read it.
-      jd.persistResult = [this](const std::string& project, const std::string& name, const std::string& tag,
-                                const std::string& text, const std::string& chat) {
-        const orch::Principal who = access_->principalFor(chat);
-        return persistAgentReport(*files_, project, name, tag, text, who.owner ? std::string() : who.ns);
-      };
-      jd.reportTurns = true;   // E2-P-SUB2: a failure is a report turn; a report a restart left waiting comes after it
-    }
+    if (opt_.engine == 2) wireEngine2Jobs(jd);
     jd.turnInFlight = [this] { return eng_ && eng_->turnInFlight(); };
     // Lane DEF: a finished sub-agent's reported usage counts toward the monthly spend
     // ceiling (device parity: orchestrator.cpp recordSpawnUsage).
@@ -4299,6 +4325,7 @@ class NimbusdRig {
   // job engine whose closures consult it.
   std::unique_ptr<TelegramAccess> access_;
   CgroupMemory mem_;
+  std::unique_ptr<HelperFileFetch> helperFetch_;    // lane E2-SUB1: what a sub-agent made, brought into the store
   std::unique_ptr<DaemonHttpTransport> ownedHttp_;  // owned unless a test injects one
   // Lane E2-HST1: one typing sign on a way of its own (the other is waiting for a paid answer); "" or why not.
   std::string typingSign(const std::string& chat) {
