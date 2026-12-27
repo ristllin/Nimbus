@@ -38,8 +38,9 @@ bool g_loaded = false;
 uint8_t g_gone = 0;
 
 std::atomic<bool> g_answered{false};   // in this start Cumulo answered for its list: with one, or that it has none
+std::atomic<uint32_t> g_listAt{0};     // and when, in ms of this start
 std::atomic<bool> g_newToTell{false};
-std::atomic<uint32_t> g_toldNow{0};    // what was told and could not be stored: said once in this start all the same
+std::atomic<uint32_t> g_toldNow{0};    // what was told and could not be stored: it counts in this start all the same
 
 orch::RouterAbilities list(uint8_t* gone = nullptr) {
   std::lock_guard<std::mutex> lk(g_mx);
@@ -58,13 +59,15 @@ void setList(const orch::RouterAbilities& now) {
   g_gone = 0;
 }
 
-// A list that Cumulo may have and this device has not, or one of whose routes Cumulo refused since. A key that Cumulo
-// rejected is the owner's to fix: nothing is asked with it.
-bool wantsList() {
+// A list that Cumulo may have and this device has not, one of whose routes Cumulo refused since, or one that got too old
+// (after a start nobody knows how old it is). A key that Cumulo rejected is the owner's to fix: nothing is asked with it.
+bool wantsList(uint32_t nowMs) {
   if (!store::hasCumuloKey() || store::verifyResult(kCumulo) == 0) return false;
   uint8_t gone = 0;
-  const bool none = list(&gone).empty();
-  return gone || (none && !g_answered.load());
+  const orch::RouterAbilities have = list(&gone);
+  const uint32_t age = orch::routerListAgeMs(have);
+  if (!g_answered.load()) return gone || have.empty() || age;
+  return gone || (age && nowMs - g_listAt.load() >= age);
 }
 
 bool keyed(orch::Who w) {
@@ -94,9 +97,24 @@ orch::PaidSeam seamOf(orch::Ability a) {
   }
 }
 
+// Whose monthly limit on tokens or calls is reached, without a wait: while a write holds the ledger, the last answer.
+uint8_t overNow(uint8_t keyed) {
+  static std::atomic<uint8_t> s_over{0};
+  uint8_t over = s_over.load();
+  for (uint8_t i = uint8_t(orch::Who::Cumulo); i <= uint8_t(orch::Who::Tavily); ++i) {
+    const uint8_t bit = orch::whoBit(orch::Who(i));
+    bool now = false;
+    if (!(keyed & bit)) over &= ~bit;
+    else if (store::overBudgetNow(orch::whoSlug(orch::Who(i)), now)) over = now ? over | bit : over & ~bit;
+    else break;   // the same lock holds them all
+  }
+  s_over.store(over);
+  return over;
+}
+
 std::string newNotice(uint32_t& told) {
   orch::AbilityView v = view();
-  v.setting = orch::mergeTold(v.setting, g_toldNow.load());
+  v.over = overNow(v.keyed);   // Tavily's calls used up: whoever searches next is told of
   return orch::abilityNotice(v, /*hosted=*/false, told);
 }
 
@@ -137,7 +155,7 @@ int getList(const Door& door, uint32_t budgetMs, std::string& body);   // test_a
 orch::AbilityView view(orch::PaidSeam seam) {
   orch::AbilityView v;
   const uint32_t now = millis();
-  v.setting = store::abilitySetting();
+  v.setting = orch::mergeTold(store::abilitySetting(), g_toldNow.load());
   for (uint8_t i = uint8_t(orch::Who::Cumulo); i <= uint8_t(orch::Who::Tavily); ++i) {
     const orch::Who w = orch::Who(i);
     if (!keyed(w)) continue;
@@ -206,6 +224,7 @@ void afterCumuloList(uint32_t budgetMs) {
   alogif("abilities: cumulo's list: HTTP %d, %u bytes%s", status, (unsigned)body.size(), read ? "" : ", not used");
   if (!read && status != 404) return;   // no answer, or none this version can read: what is stored stands
   setList(now);
+  g_listAt.store(millis());
   g_answered.store(true);
   if (!store::setRouterAbilities(read ? body : std::string()))
     alog("abilities: cumulo's list is used, but could not be stored");
@@ -227,7 +246,7 @@ void tick(uint32_t nowMs) {
   if ((int32_t)(nowMs - s_next) < 0) return;
   s_next = nowMs + kLookEveryMs;
   // At most once an hour: the model lists' queue refuses a request sooner after the last run.
-  if (wantsList()) model_refresh::request(kCumulo, "abilities");
+  if (wantsList(nowMs)) model_refresh::request(kCumulo, "abilities");
   uint32_t told = 0;
   g_newToTell.store(!newNotice(told).empty());
 }
@@ -246,18 +265,8 @@ void sendNotice() {
 }
 
 std::string pageJson() {
-  static std::atomic<uint8_t> s_over{0};   // while a write holds the ledger, the page shows the last answer
   orch::AbilityView v = view();
-  uint8_t over = s_over.load();
-  for (uint8_t i = uint8_t(orch::Who::Cumulo); i <= uint8_t(orch::Who::Tavily); ++i) {
-    const uint8_t bit = orch::whoBit(orch::Who(i));
-    bool now = false;
-    if (!(v.keyed & bit)) over &= ~bit;
-    else if (store::overBudgetNow(orch::whoSlug(orch::Who(i)), now)) over = now ? over | bit : over & ~bit;
-    else break;   // the same lock holds them all
-  }
-  s_over.store(over);
-  v.over = over;
+  v.over = overNow(v.keyed);
   v.chatProv = store::resolvedOrchHost().c_str();
   v.memoryProv = store::embedProvider().c_str();
   return orch::abilitiesJson(v, /*hosted=*/false);

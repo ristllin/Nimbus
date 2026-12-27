@@ -101,12 +101,17 @@ void meterSubSearchRuns(const char* provider, uint32_t webRuns);
 // Lane E2-ABL1: one search a provider ran, 10 USD per 1,000 on the price pages of OpenAI, Anthropic and Z.ai (Dec 2026).
 // Mistral's own figure was not found, so it and any other provider keep the high one above.
 uint32_t searchRunMicro(const char* provider);
+// One paid call of `provider` for a limit on calls: each billed search and each billed picture (Tavily's are counted by
+// their tool). The device installs the ledger's counter; unset = none is counted.
+using CallSink = void (*)(const char* provider);
+void installCallMeter(CallSink sink);
+void meterCall(const char* provider);
 // `searches` of one call at the price of its route (0 = not known: the provider's).
 void meterSearches(const char* provider, uint32_t searches, uint32_t unitMicro);
 
 // One call over a row of the ability table (ability_route.h), under the name of whose key pays. Over a Cumulo row that
 // charges, a limit counts at least what the person pays: the row's typical credits at 0.01 USD, a voice row's for each
-// minute, and never under one credit a call.
+// minute, the most it names for a picture in high, a second search or a lost one, and never under one credit a call.
 inline constexpr uint32_t kCreditMicro = 10000;
 // The model as the ledger prices it: "openai/<model>" over Cumulo.
 std::string meteredModel(const AbilityRoute& r);
@@ -115,7 +120,7 @@ void meterSearch(const AbilityRoute& r, ArduinoJson::JsonVariantConst usage, siz
                  uint32_t searches);
 // One that was sent and gave nothing usable: every search it was allowed. The wire counted its tokens.
 void meterLostSearch(const AbilityRoute& r);
-// One picture; `usageJson` as for meterImage: null, or nothing that can be read, counts by the model and the quality.
+// One picture, which is also one call; `usageJson` as for meterImage: null, or nothing that can be read, counts by the model and the quality.
 void meterPicture(const AbilityRoute& r, const std::string& quality, const char* usageJson);
 void meterTranscription(const AbilityRoute& r, const char* body, uint32_t audioMs);   // as the one below
 void meterSpeech(const AbilityRoute& r, size_t chars);

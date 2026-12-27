@@ -254,7 +254,8 @@ using SeamSpendSink = void (*)(SpendSeam seam, const char* provider, const TurnS
 void installSeamMeter(SeamSpendSink sink);
 // `u` in the provider's native meaning (tokenUsageFromJson); nothing billed: nothing
 // happens. `model` is the model the request named (a Cumulo key reads its upstream).
-void meterSeamUsage(SpendSeam seam, const char* provider, const char* model, const TokenUsage& u);
+// `more`: micro-dollars this request takes beside its tokens.
+void meterSeamUsage(SpendSeam seam, const char* provider, const char* model, const TokenUsage& u, uint64_t more = 0);
 // The spend record of one answered request: `u` under (provider, model). Empty when nothing was billed.
 TurnSpend requestSpend(const char* provider, const char* model, const TokenUsage& u);
 void meterSeamMicro(SpendSeam seam, const char* provider, uint64_t micro);

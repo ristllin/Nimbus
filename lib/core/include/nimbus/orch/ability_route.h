@@ -8,7 +8,8 @@
 //     now, so a parked key gives Paused and no other key pays for it;
 //   - who had a web search before v6.5.0 (a Tavily, Mistral or Z.ai key) keeps exactly that order and its fallbacks;
 //   - Cumulo's search and pictures exist only after one good answer of GET /router/abilities (no list: closed), and a
-//     route that is new for a person stays NotTold until the notice that names its price was handed over.
+//     route that is new for a person stays NotTold until the notice that names its price was handed over. Once a payer
+//     was named, each other one is named first too: a key that is added moves no cost unsaid.
 // Engine-2 images and the host only (tools/engine/engine2_only.txt). The texts here are for a person (the notice, the
 // page's price line, a refused choice), never for a model.
 #include <cstddef>
@@ -92,6 +93,10 @@ bool eachRoute(Ability a, const AbilityView& v, const std::function<Tried(const 
 bool parseRouterAbilities(const std::string& json, RouterAbilities& out);
 // Whether Cumulo charges this key (the list's "charged"; true without a list): false for the owner's own keys.
 bool routerCharges(const RouterAbilities& r);
+// How old the list may get before it is asked for again, in ms (ruling 696): one hour while it says that an ability is
+// closed for now, six while it leaves one out or charges nothing, for each of these can end any day. 0: no list, or one
+// that comes with the model lists.
+uint32_t routerListAgeMs(const RouterAbilities& r);
 
 // The body of GET /api/abilities (design v6.5.0 B6), the same bytes on a device and on an instance.
 std::string abilitiesJson(const AbilityView& v, bool hosted);
@@ -102,7 +107,8 @@ std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told);
 // The setting's parts. withBy and withOn change nothing for an ability that has no such choice there.
 uint32_t withBy(uint32_t setting, Ability a, Who w);
 uint32_t withOn(uint32_t setting, Ability a, bool on);
-// Told that `payer`'s key pays for `a`, and whether that key is charged. Another payer, or a first charge, is told again.
+// Told that `payer`'s key pays for `a`, and whether that key is charged. Each payer named is remembered: another one, or
+// a first charge, is told once, and none of them twice.
 uint32_t withTold(uint32_t setting, Ability a, Who payer, bool charges);
 // What was told, into the setting as it is stored now: a choice or a switch changed since stays.
 uint32_t mergeTold(uint32_t stored, uint32_t told);

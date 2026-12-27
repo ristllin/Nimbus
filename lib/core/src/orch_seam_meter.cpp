@@ -1,6 +1,7 @@
 #include "nimbus/orch/seam_meter.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 
 #include "nimbus/orch/token_usage_json.h"
@@ -128,6 +129,12 @@ void meterSubAnswer(const char* provider, const char* model, ArduinoJson::JsonVa
 }
 
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+static std::atomic<CallSink> g_callSink{nullptr};
+void installCallMeter(CallSink sink) { g_callSink.store(sink); }
+void meterCall(const char* provider) {
+  if (const CallSink sink = g_callSink.load()) sink(provider);
+}
+
 uint32_t searchRunMicro(const char* provider) {
   for (const char* p : {"openai", "anthropic", "zai"})
     if (provider && !std::strcmp(provider, p)) return 10000;
@@ -227,10 +234,12 @@ TokenUsage anthropicSessionUsage(ArduinoJson::JsonVariantConst usage) {
 // ---- over a row of the ability table (lane E2-ABL1) ----------------------------------------------------------------
 namespace {
 
-// What `units` (calls, or minutes) over this row take from the wallet at least; 0 where nothing is taken.
-uint64_t creditsMicro(const AbilityRoute& r, double units) {
+// What `units` (calls, or minutes) over this row take from the wallet at least; 0 where nothing is taken. `dearest`: the
+// use its list's highest figure is for (a picture in high, a second search, one whose answer was lost).
+uint64_t creditsMicro(const AbilityRoute& r, double units, bool dearest = false) {
   if (!r.charged) return 0;
-  const double credits = units * (r.credits ? r.credits : 1);
+  const uint16_t each = dearest && r.creditsMax > r.credits ? r.creditsMax : r.credits;
+  const double credits = units * (each ? each : 1);
   return (uint64_t)((credits > 1 ? credits : 1) * kCreditMicro);
 }
 
@@ -261,12 +270,12 @@ void meterSearch(const AbilityRoute& r, ArduinoJson::JsonVariantConst usage, siz
   if (usage.is<ArduinoJson::JsonObjectConst>()) u = tokenUsageFromJson(usage.as<ArduinoJson::JsonObjectConst>());
   if (!billed(u)) u = estimateTextUsage(requestChars, sat32((replyChars + 1) / 2));
   meterSeamUsage(SpendSeam::Sub, whoSlug(r.who), meteredModel(r).c_str(), u);
-  const uint64_t fee = searchesMicro(r, searches), tokens = usageMicro(r, u), paid = creditsMicro(r, 1);
+  const uint64_t fee = searchesMicro(r, searches), tokens = usageMicro(r, u), paid = creditsMicro(r, 1, searches > 1);
   meterSeamMicro(SpendSeam::Sub, whoSlug(r.who), paid > tokens + fee ? paid - tokens : fee);
 }
 
 void meterLostSearch(const AbilityRoute& r) {
-  const uint64_t fee = searchesMicro(r, r.cap), paid = creditsMicro(r, 1);
+  const uint64_t fee = searchesMicro(r, r.cap), paid = creditsMicro(r, 1, /*dearest=*/true);
   meterSeamMicro(SpendSeam::Sub, whoSlug(r.who), paid > fee ? paid : fee);
 }
 
@@ -275,9 +284,11 @@ void meterPicture(const AbilityRoute& r, const std::string& quality, const char*
   ArduinoJson::JsonDocument doc;
   if (usageJson && !deserializeJson(doc, usageJson) && doc.is<ArduinoJson::JsonObjectConst>())
     u = tokenUsageFromJson(doc.as<ArduinoJson::JsonObjectConst>());
-  uint64_t least = creditsMicro(r, 1);
+  uint64_t least = creditsMicro(r, 1, quality == "high");
   if (!billed(u)) least = std::max(least, routedImageMicro(r.model, quality));
-  meterRow(SpendSeam::ImageGen, r, u, least);
+  const uint64_t tokens = usageMicro(r, u);
+  meterSeamUsage(SpendSeam::ImageGen, whoSlug(r.who), meteredModel(r).c_str(), u, least > tokens ? least - tokens : 0);
+  meterCall(whoSlug(r.who));
 }
 
 void meterTranscription(const AbilityRoute& r, const char* body, uint32_t audioMs) {

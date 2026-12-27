@@ -2,10 +2,11 @@
 // recording store, a scripted answer of GET /router/abilities and a recording notice.
 //   - Cumulo's list: stored only when it can be read, taken away by a 404, kept over any other answer;
 //   - a Cumulo key without a list asks for one from a minute after the start on until Cumulo answered, and again when a
-//     route was refused, at most once an hour (the model lists' own queue);
+//     route was refused, at most once an hour (the model lists' own queue); a list that can change any day comes again;
 //   - the notice goes out once, its bits are stored only when it was accepted, and it is not repeated when they cannot be.
 #include <unity.h>
 
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -132,7 +133,7 @@ static void answer(int status, const char* body) {
   fake::body = body;
   ab::afterCumuloList(15000);
 }
-static void look(uint32_t nowMs) { ab::tick(fake::now = nowMs); }
+static void look(uint32_t nowMs) { ab::tick(devfake::nowMs() = fake::now = nowMs); }
 static void isState(AbilityState want, Ability a) { TEST_ASSERT_EQUAL_INT((int)want, (int)ab::state(a)); }
 
 void setUp() {
@@ -216,6 +217,7 @@ static void test_a_call_asks_for_the_limit_of_who_would_pay() {
   TEST_ASSERT_EQUAL_INT((int)AbilityState::Paused, (int)abilityState(Ability::Search, ab::deps()->abilityView()));
 
   // The three old searches, in their order: the one over its limit is passed by.
+  fake::setting = 0;
   fake::keys = {{"tavily", "tok-t"}, {"mistral", "tok-m"}, {"zai", "tok-z"}, {"openai", "tok-o"}};
   const struct { const char* over; Who who; AbilityState state; } rows[] = {
       {"", Who::Tavily, AbilityState::Ok},
@@ -286,14 +288,32 @@ static void test_the_notice_goes_out_once_and_is_stored_when_it_was_taken() {
   TEST_ASSERT_EQUAL(1, (int)fake::notices.size());
 }
 
-// The settings storage is full: the message is not repeated in this start, and the tools stay hidden.
+// Tavily's calls are used up and Mistral would search from now on: with nobody told, as before v6.5.0; else named first.
+static void test_the_next_payer_under_a_limit_is_told_too() {
+  using namespace nimbus::orch;
+  fake::keys = {{"tavily", "tok-t"}, {"mistral", "tok-m"}};
+  fake::over = " tavily ";
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(0, (int)fake::notices.size());
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Ok, (int)toCall(Ability::Search));
+  fake::setting = withTold(withTold(0, Ability::Search, Who::OpenAI, true), Ability::Search, Who::Tavily, true);
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::NotTold, (int)toCall(Ability::Search));
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(1, (int)fake::notices.size());
+  TEST_ASSERT_TRUE_MESSAGE(fake::notices[0].find("your Mistral key") != std::string::npos, fake::notices[0].c_str());
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Ok, (int)toCall(Ability::Search));
+  TEST_ASSERT_EQUAL_INT((int)Who::Mistral, (int)abilityRoute(Ability::Search, ab::viewToCall(Ability::Search)).who);
+}
+
+// The settings storage is full: the message is not repeated in this start, and what it named works in this start.
 static void test_a_notice_that_could_not_be_stored_is_not_sent_again_in_this_start() {
   answer(200, kList);
   fake::settingFull = true;
   look(180000);
   ab::sendNotice();
   TEST_ASSERT_EQUAL(1, (int)fake::notices.size());
-  isState(AbilityState::NotTold, Ability::Search);
+  isState(AbilityState::Ok, Ability::Search);
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Ok, (int)toCall(Ability::ImageMake));
   look(220000);
   TEST_ASSERT_FALSE(ab::noticePending());
 }
@@ -373,7 +393,7 @@ static void test_a_list_that_is_missing_is_asked_for_until_cumulo_answered() {
   answer(200, "<html>");
   TEST_ASSERT_EQUAL(1, asks(hour));
   answer(200, kList);
-  TEST_ASSERT_EQUAL_MESSAGE(0, asks(2 * hour), "a list is there: the weekly refresh renews it");
+  TEST_ASSERT_EQUAL_MESSAGE(0, asks(2 * hour), "a list is there");
   ab::routeRefused(Ability::ImageMake);
   TEST_ASSERT_EQUAL(1, asks(hour));
   answer(503, "");
@@ -389,6 +409,51 @@ static void test_a_list_that_is_missing_is_asked_for_until_cumulo_answered() {
   TEST_ASSERT_EQUAL(1, asks(hour));
   fake::keys = {{"openai", "tok-o"}};
   TEST_ASSERT_EQUAL(0, asks(2 * hour));
+}
+
+// What can end any day is asked for again soon: an ability that Cumulo closed for now every hour, one it leaves out or a
+// key it does not charge every six hours (review 2, ruling 696). A list that says all is asked for with the model lists.
+static void test_a_list_that_can_change_any_day_is_asked_for_again() {
+  const uint32_t hour = 3600000;
+  static uint32_t t = 200000000;
+  auto asks = [](const char* list, uint32_t later) {   // the list is answered, and every one asked for gets the same
+    answer(200, list);
+    const size_t before = fake::refreshes.size();
+    for (const uint32_t end = t + later; t < end; t += 30000) {
+      const size_t was = fake::refreshes.size();
+      look(t);
+      if (fake::refreshes.size() != was) answer(200, list);
+    }
+    return int(fake::refreshes.size() - before);
+  };
+  const std::string all = std::string(kList, std::strlen(kList) - 2) +
+                          R"(,{"id":"voice_in","open":true,"via":[]},{"id":"voice_out","open":true,"via":[]}]})";
+  auto with = [&all](const char* from, const char* to) {
+    std::string s = all;
+    const size_t at = s.find(from);
+    TEST_ASSERT_TRUE(at != std::string::npos);
+    return s.replace(at, std::strlen(from), to);
+  };
+  look(t);
+  TEST_ASSERT_EQUAL(0, asks(all.c_str(), 13 * hour));
+  TEST_ASSERT_EQUAL_MESSAGE(2, asks(kList, 13 * hour), "no voice in it");
+  TEST_ASSERT_EQUAL_MESSAGE(2, asks(with(R"("charged":true)", R"("charged":false)").c_str(), 13 * hour), "nothing is charged");
+  TEST_ASSERT_INT_WITHIN_MESSAGE(1, 12, asks(with(R"("web_search","open":true)", R"("web_search","open":false)").c_str(), 13 * hour), "closed");
+  answer(200, all.c_str());   // open again
+  look(t += 30000);
+  isState(AbilityState::NotTold, Ability::Search);
+
+  // After a start nobody knows how old the stored one is: asked for once, soon.
+  const auto started = [](const std::string& list) {
+    ab::cumuloKeyChanged();
+    ab::g_loaded = false;
+    fake::stored = list;
+    fake::refreshes.clear();
+    look(t += 2 * 3600000);
+    return int(fake::refreshes.size());
+  };
+  TEST_ASSERT_EQUAL(0, started(all));
+  TEST_ASSERT_EQUAL(1, started(kList));
 }
 
 // The flash is full: what Cumulo offers is still known until the next start.
@@ -465,6 +530,8 @@ int main(int, char**) {
   RUN_TEST(test_the_page_gets_the_table);
   RUN_TEST(test_nothing_but_a_call_waits_for_the_ledger);
   RUN_TEST(test_a_list_that_is_missing_is_asked_for_until_cumulo_answered);
+  RUN_TEST(test_a_list_that_can_change_any_day_is_asked_for_again);
+  RUN_TEST(test_the_next_payer_under_a_limit_is_told_too);
   RUN_TEST(test_a_list_that_could_not_be_stored_is_used);
   RUN_TEST(test_no_connection_is_opened_for_the_rest_of_a_budget);
   RUN_TEST(test_the_start_uses_every_lock_once);

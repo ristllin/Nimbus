@@ -249,17 +249,17 @@ AbilityState whyNoRoute(Ability a, const AbilityView& v) {
 }
 
 // ---- on, off, told -----------------------------------------------------------------------------------------------
-// Bits of the setting: 0-2 who searches, 3 search off, 4-6 who makes pictures, 7 pictures off, 11 listening off; for
-// Search, ImageMake, VoiceIn, VoiceOut in this order: 12-27, four bits each, who was told to pay (three) and whether that
-// key is charged (one); 28-31 told at all. The number is full: a later ability gets one of its own.
+// Bits of the setting: 0-2 who searches, 3 search off, 4-6 who makes pictures, 7 pictures off, 11 listening off. From 12
+// on who was told to pay, one part for each of Search, ImageMake, VoiceIn, VoiceOut: a bit for each payer at its number
+// (whoBit), and at 0 that Cumulo was named with a price. The number is full: a later ability gets one of its own.
 int byShift(Ability a) { return a == Ability::Search ? 0 : a == Ability::ImageMake ? 4 : -1; }
 uint32_t offBit(Ability a) {
   return a == Ability::Search ? 1u << 3 : a == Ability::ImageMake ? 1u << 7 : a == Ability::VoiceIn ? 1u << 11 : 0;
 }
-uint32_t toldBit(Ability a) { return size_t(a) < kListed ? 1u << (28 + unsigned(a)) : 0; }
-constexpr uint32_t kCharged = 8;
-int payerShift(Ability a) { return 12 + 4 * int(a); }   // where toldBit is not 0
-uint32_t toldPart(Ability a) { return toldBit(a) ? toldBit(a) | 15u << payerShift(a) : 0; }
+constexpr uint32_t kAllTold = 0xFFFFF000u, kCharged = 1;
+constexpr uint8_t kToldAt[kListed + 1] = {12, 19, 22, 27, 32};
+uint32_t toldMask(Ability a) { return size_t(a) < kListed ? (1u << (kToldAt[size_t(a) + 1] - kToldAt[size_t(a)])) - 1 : 0; }
+uint32_t toldOf(uint32_t setting, Ability a) { return toldMask(a) ? (setting >> kToldAt[size_t(a)]) & toldMask(a) : 0; }
 
 bool switchedOn(Ability a, const AbilityView& v) {
   return a == Ability::VoiceOut ? v.voiceOutOn : abilityOn(v.setting, a);
@@ -274,10 +274,12 @@ bool isNew(Ability a, Who who, bool hosted) {
 
 bool isFree(const AbilityRoute& r, const AbilityView& v) { return r.who == Who::Cumulo && !routerCharges(v.router); }
 
-// This payer was named, and where it is charged now it was named with a price.
-bool toldOf(Ability a, const AbilityRoute& r, const AbilityView& v) {
-  const uint32_t was = v.setting >> payerShift(a);
-  return abilityTold(v.setting, a) && Who(was & 7u) == r.who && ((was & kCharged) || isFree(r, v));
+// To be told first: a route this person did not have before v6.5.0 and, once a payer was named, each other payer. Never
+// a voice of the device's own.
+bool untold(Ability a, const AbilityRoute& r, const AbilityView& v, bool hosted) {
+  const uint32_t was = toldOf(v.setting, a);
+  if (!isNew(a, r.who, hosted) && (isVoice(a) || !was)) return false;
+  return !(was & whoBit(r.who)) || (r.who == Who::Cumulo && !(was & kCharged) && !isFree(r, v));
 }
 
 AbilityState shownState(Ability a, const AbilityView& v) {   // Photos, Memory, Chat: as before, only told to the page
@@ -310,6 +312,8 @@ std::string creditsWord(uint16_t n) { return std::to_string((unsigned)n) + (n ==
 
 const char* unitOf(Ability a) { return a == Ability::Search ? " a search" : a == Ability::ImageMake ? " a picture" : " a minute"; }
 
+// Mistral's own figure was not found: what the limits count, said as that.
+bool countedOnly(const AbilityRoute& r) { return r.wire == AbilityWire::MistralConversations; }
 
 // The page's price line: "About 2 credits a search, 5 at most".
 std::string priceLine(Ability a, const AbilityRoute& r, const AbilityView& v) {
@@ -323,9 +327,7 @@ std::string priceLine(Ability a, const AbilityRoute& r, const AbilityView& v) {
     return s;
   }
   if (!r.unitMicroUsd || r.who == Who::Cumulo) return std::string();
-  // Mistral's own figure was not found: what the limits count, said as that.
-  const bool counted = r.wire == AbilityWire::MistralConversations;
-  return (counted ? "Counted as " : "About ") + usd(r.unitMicroUsd) + unitOf(a);
+  return (countedOnly(r) ? "Counted as " : "About ") + usd(r.unitMicroUsd) + unitOf(a);
 }
 
 // ---- the notice --------------------------------------------------------------------------------------------------
@@ -358,7 +360,8 @@ std::string itemPrice(const Item& it, const AbilityView& v, bool& shortForm) {
   const std::string what = it.ability == Ability::Search ? " A search" : " A picture";
   const AbilityRoute& r = it.route;
   if (isFree(r, v)) return what + " is included with your Cumulo key.";
-  if (!r.credits) return r.unitMicroUsd ? what + " costs about " + usd(r.unitMicroUsd) + "." : std::string();
+  if (r.who == Who::Tavily) return what + " takes 1 credit of your Tavily plan.";
+  if (!r.credits) return r.unitMicroUsd ? what + (countedOnly(r) ? " is counted as " : " costs about ") + usd(r.unitMicroUsd) + "." : std::string();
   std::string s = what + " costs about " + (shortForm ? std::to_string((unsigned)r.credits) : creditsWord(r.credits));
   if (r.creditsMax > r.credits) s += ", " + std::to_string((unsigned)r.creditsMax) + " at most";
   shortForm = true;
@@ -521,7 +524,10 @@ void putCard(JsonObject o, const Card& c, const AbilityView& v, bool hosted) {
 // ---- the table ----------------------------------------------------------------------------------------------------
 
 AbilityRoute abilityRoute(Ability a, const AbilityView& v, uint8_t attempt) {
-  if (searchedBefore(a, v)) return oldSearch(v, attempt);
+  if (searchedBefore(a, v)) {
+    const AbilityRoute r = oldSearch(v, attempt);
+    return attempt && untold(a, r, v, false) ? AbilityRoute() : r;   // a fallback asks nobody: it stays with those named
+  }
   const Who w = payerOf(a, v);
   return w == Who::Auto ? AbilityRoute() : rowOf(a, v, w, attempt);
 }
@@ -532,7 +538,7 @@ AbilityState abilityState(Ability a, const AbilityView& v, bool hosted) {
   const AbilityRoute r = abilityRoute(a, v);
   if (!r.known) return whyNoRoute(a, v);
   if (!has(openFor(a, v), r.who)) return AbilityState::Paused;
-  return isNew(a, r.who, hosted) && !toldOf(a, r, v) ? AbilityState::NotTold : AbilityState::Ok;
+  return untold(a, r, v, hosted) ? AbilityState::NotTold : AbilityState::Ok;
 }
 
 bool nextAttempt(int httpStatus, const std::string& code) {
@@ -594,6 +600,17 @@ bool parseRouterAbilities(const std::string& json, RouterAbilities& out) {
 
 bool routerCharges(const RouterAbilities& r) { return !r.list || r.list->charged; }
 
+uint32_t routerListAgeMs(const RouterAbilities& r) {
+  constexpr uint32_t kHourMs = 3600u * 1000u;
+  if (!r.list) return 0;
+  bool all = r.list->charged;
+  for (const RouterAbilityList::Of& of : r.list->of) {
+    if (of.listed && !of.open) return kHourMs;
+    all = all && of.listed;
+  }
+  return all ? 0 : 6 * kHourMs;
+}
+
 std::string abilitiesJson(const AbilityView& v, bool hosted) {
   JsonDocument d;
   d["v"] = 1;
@@ -640,15 +657,11 @@ uint32_t withBy(uint32_t setting, Ability a, Who w) {
 uint32_t withOn(uint32_t setting, Ability a, bool on) { return on ? setting & ~offBit(a) : setting | offBit(a); }
 
 uint32_t withTold(uint32_t setting, Ability a, Who payer, bool charges) {
-  if (!toldBit(a)) return setting;
-  return (setting & ~toldPart(a)) | toldBit(a) | (uint32_t(payer) | (charges ? kCharged : 0)) << payerShift(a);
+  const uint32_t bits = (whoBit(payer) | (payer == Who::Cumulo && charges ? kCharged : 0)) & toldMask(a);
+  return bits && payer != Who::Auto ? setting | bits << kToldAt[size_t(a)] : setting;
 }
 
-uint32_t mergeTold(uint32_t stored, uint32_t told) {
-  for (size_t i = 0; i < kListed; ++i)
-    if (told & toldBit(Ability(i))) stored = (stored & ~toldPart(Ability(i))) | (told & toldPart(Ability(i)));
-  return stored;
-}
+uint32_t mergeTold(uint32_t stored, uint32_t told) { return stored | (told & kAllTold); }
 
 uint32_t withPageTold(uint32_t setting, Ability a, AbilityView v) {
   v.setting = setting;
@@ -664,7 +677,7 @@ Who abilityBy(uint32_t setting, Ability a) {
 
 bool abilityOn(uint32_t setting, Ability a) { return !(setting & offBit(a)); }
 
-bool abilityTold(uint32_t setting, Ability a) { return (setting & toldBit(a)) != 0; }
+bool abilityTold(uint32_t setting, Ability a) { return toldOf(setting, a) != 0; }
 
 // ---- names --------------------------------------------------------------------------------------------------------
 

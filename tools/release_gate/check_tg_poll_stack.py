@@ -1975,29 +1975,36 @@ def for_engine(cfg: dict, engine: int) -> dict:
     return out
 
 
+def _calls(callers: list, callees: list) -> bool:
+    """Whether one of `callers` calls one of `callees` itself, or something through a pointer."""
+    addrs = {f.addr for f in callees}
+    return any(f.indirect or addrs & {t for _site, t in f.calls} for f in callers)
+
+
+def _chain_faults(patterns: list, links: list) -> list:
+    """What is no longer as the row names it: a link without a function, or two that do not call each other."""
+    gone = [f"no {p}" for p, fs in zip(patterns, links) if not fs]
+    pairs = zip(patterns, links, patterns[1:], links[1:])
+    return gone + [f"{pb} is not called by {pa}" for pa, a, pb, b in pairs if a and b and not _calls(a, b)]
+
+
+def _chain_line(funcs: dict, row: dict) -> "tuple[str, bool]":
+    links = [[f for f in funcs.values() if re.search(p, f.dname)] for p in row["links"]]
+    faults = _chain_faults(row["links"], links)
+    if faults:
+        return f"FAIL {row['name']}: the chain has changed: " + "; ".join(faults), False
+    frames = [max(f.frame for f in fs) for fs in links]
+    fits = sum(frames) <= row["max_bytes"]
+    sizes = " + ".join(str(b) for b in frames)
+    return f"{'PASS' if fits else 'FAIL'} {row['name']}: {sum(frames)} B (limit {row['max_bytes']} B): {sizes}", fits
+
+
 def chain_lines(funcs: dict, rows: list) -> "tuple[list, bool]":
     """The frames of a named chain on another task (config `chains`), added up and held to `max_bytes`. Each link must
     still call the next one itself, or through a pointer (a virtual or std::function call): a function put between two
     links, or one that is gone, fails until the row names the chain as it is."""
-    out, ok = [], True
-    for row in rows:
-        links = [[f for f in funcs.values() if re.search(p, f.dname)] for p in row["links"]]
-        gone = [p for p, fs in zip(row["links"], links) if not fs]
-        apart = [
-            f"{pb} is not called by {pa}"
-            for pa, a, pb, b in zip(row["links"], links, row["links"][1:], links[1:])
-            if a and b and not any(f.indirect or {t for _s, t in f.calls} & {g.addr for g in b} for f in a)
-        ]
-        if gone or apart:
-            out.append(f"FAIL {row['name']}: the chain has changed: " + "; ".join([f"no {p}" for p in gone] + apart))
-            ok = False
-            continue
-        frames = [max(f.frame for f in fs) for fs in links]
-        fits = sum(frames) <= row["max_bytes"]
-        ok = ok and fits
-        sizes = " + ".join(str(b) for b in frames)
-        out.append(f"{'PASS' if fits else 'FAIL'} {row['name']}: {sum(frames)} B (limit {row['max_bytes']} B): {sizes}")
-    return out, ok
+    told = [_chain_line(funcs, row) for row in rows]
+    return [line for line, _fits in told], all(fits for _line, fits in told)
 
 
 def verdict_lines(v: dict, frames: int = 40) -> "list[str]":

@@ -18,6 +18,7 @@
 #include "nimbus/orch/model_price_defaults.h"   // setCustomEndpointPaid - the custom endpoint's estimate
 #include "nimbus/orch/provider_park.h"   // the one per-provider park: its pause switch
 #include "nimbus/orch/price_file.h"      // pricesKnown: a floor waits for the stored price file
+#include "nimbus/orch/seam_meter.h"      // installCallMeter
 #include "nimbus/orch/spend_guard.h"     // customEndpointIsLocal, the provisional month, the ledger floor
 #include "nimbus/orch/usage_ledger.h"    // civilDayKey - the daily warning's local day
 #include "store.h"
@@ -538,13 +539,22 @@ std::string migrationTextLocked() {
 
 // The meter's sink: a paid call outside a turn (nimbus::orch::meterSeamUsage /
 // meterSeamMicro). A sub-agent's spend is filed in the usage ledger like a turn's (the
-// Usage page and the budgets show it under "spawn:<provider>"); every other seam (an
-// embedding runs several times a turn) counts toward the limits alone, so it never adds
-// a settings-store write per call.
+// Usage page and the budgets show it under "spawn:<provider>"), and so is a picture's by
+// the new engine, for a limit on tokens; every other seam (an embedding runs several
+// times a turn) counts toward the limits alone, so it never adds a settings-store write
+// per call.
+std::string ledgerTag(nimbus::orch::SpendSeam seam, const char* provider) {
+  if (seam == nimbus::orch::SpendSeam::Sub) return std::string("spawn:") + provider;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (seam == nimbus::orch::SpendSeam::ImageGen) return "image";
+#endif
+  return std::string();
+}
 void meterSink(nimbus::orch::SpendSeam seam, const char* provider,
                const nimbus::orch::TurnSpend& spend, uint64_t estimateMicro) {
-  if (seam == nimbus::orch::SpendSeam::Sub && !spend.empty()) {
-    store::recordSideSpend(spend, (std::string("spawn:") + provider).c_str());
+  const std::string tag = ledgerTag(seam, provider);
+  if (!tag.empty() && !spend.empty()) {
+    store::recordSideSpend(spend, tag.c_str());
   } else if (!spend.empty()) {
     Part parts[nimbus::orch::TurnSpend::kSlots];
     const size_t n = store::priceSpendParts(spend, parts, nimbus::orch::TurnSpend::kSlots);
@@ -614,6 +624,9 @@ void install() {
   nimbus::orch::installSpendFreeze(&frozen);
   nimbus::orch::installPendingSpend(&store::priceSpendMicro, &addPending);
   nimbus::orch::installSeamMeter(&meterSink);
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  nimbus::orch::installCallMeter(+[](const char* provider) { store::recordProviderCall(provider); });
+#endif
   nimbus::orch::installFreezeListener(&freezeToPark);
 }
 

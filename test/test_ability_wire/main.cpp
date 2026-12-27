@@ -14,6 +14,7 @@
 #include "../support/fake_provider_deps.h"
 #include "nimbus/harness/providers.h"
 #include "nimbus/orch/ability_route.h"
+#include "nimbus/orch/seam_meter.h"
 #include "nimbus/orch/provider_park.h"
 #include "nimbus/orch/spend_ceiling.h"
 
@@ -61,6 +62,7 @@ const char* const kList = R"({"v":1,"charged":true,"abilities":[
 
 struct Metered { std::string what, provider, model; uint64_t micro; uint32_t in; };
 std::vector<Metered> g_meter;
+std::string g_calls;   // whose calls a limit on calls counts, each with a blank before it
 void onSpend(orch::SpendSeam, const char* provider, const orch::TurnSpend& spend, uint64_t micro) {
   if (micro) g_meter.push_back({"micro", provider, "", micro, 0});
   for (size_t i = 0; i < spend.n; ++i) g_meter.push_back({"usage", provider, spend.slot[i].model, 0, spend.slot[i].in});
@@ -119,11 +121,14 @@ void setUp() {
   LogCapture::install();
   providers::clearHostParks();
   g_meter.clear();
+  g_calls.clear();
   orch::installSeamMeter(onSpend);
+  orch::installCallMeter(+[](const char* p) { g_calls += std::string(" ") + p; });
 }
 void tearDown() {
   agent::hlog::setSink(nullptr);
   orch::installSeamMeter(nullptr);
+  orch::installCallMeter(nullptr);
 }
 
 // ---- an own key ----
@@ -309,7 +314,13 @@ static void test_a_tavily_key_over_its_budget_moves_to_no_new_bill() {
 }
 
 static void test_the_walk_from_mistral_to_zai_stands() {
-  Rig r({Who::Mistral, Who::Zai});
+  Rig named({Who::Mistral, Who::Zai});   // the notice named Mistral alone: Z.ai pays for nothing yet
+  named.answer("/v1/conversations", 500, R"({"message":"boom"})");
+  TEST_ASSERT_FALSE(named.search().ok);
+  TEST_ASSERT_EQUAL(1, (int)named.sent());
+
+  Rig r({Who::Mistral, Who::Zai});   // nobody was ever told anything: as before v6.5.0
+  r.view.setting = 0;
   r.answer("/v1/conversations", 500, R"({"message":"boom"})");
   r.answer("/api/paas/v4/chat/completions", 200,
            R"({"choices":[{"message":{"content":"3 May"}}],"web_search":[{"title":"T","link":"https://x.example"}],"usage":{"prompt_tokens":9}})");
@@ -366,6 +377,36 @@ static void test_a_search_that_was_not_told_or_is_switched_off_sends_nothing() {
 }
 
 // ---- what counts ----
+
+// A limit on calls counts each search that was billed or may have been, once, for who pays (review 2, money 2).
+static void test_each_billed_search_is_one_call_of_its_payer() {
+  const auto calls = [](Rig& r) {
+    g_calls.clear();
+    (void)r.search();
+    TEST_ASSERT_TRUE(r.sent() > 0);
+    return g_calls;
+  };
+  const struct { int status; const char* body; const char* want; } answers[] = {
+      {200, kOpenAiAnswer, " openai"},
+      {200, R"({"output":[]})", " openai"},   // billed, with nothing in it
+      {500, R"({"error":{"message":"boom"}})", ""}};   // a refusal costs nothing
+  for (const auto& a : answers) {
+    Rig own({Who::OpenAI});
+    own.answer("", a.status, a.body);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(a.want, calls(own).c_str(), a.body);
+  }
+
+  Rig cumulo({Who::Cumulo});
+  cumulo.answer("", 200, kOpenAiAnswer);
+  TEST_ASSERT_EQUAL_STRING(" cumulo", calls(cumulo).c_str());
+
+  Rig old({Who::Mistral, Who::Zai});
+  old.view.setting = 0;
+  old.answer("/v1/conversations", 500, R"({"message":"boom"})");
+  old.answer("/api/paas/v4/chat/completions", 200,
+             R"({"choices":[{"message":{"content":"3 May"}}],"web_search":[{"title":"T","link":"https://x.example"}],"usage":{"prompt_tokens":9}})");
+  TEST_ASSERT_EQUAL_STRING(" zai", calls(old).c_str());
+}
 
 static void test_the_meter_counts_each_search_at_its_own_price() {
   Rig own({Who::OpenAI});
@@ -484,6 +525,7 @@ int main(int, char**) {
   RUN_TEST(test_a_chosen_provider_searches_alone);
   RUN_TEST(test_a_parked_key_is_not_asked);
   RUN_TEST(test_a_search_that_was_not_told_or_is_switched_off_sends_nothing);
+  RUN_TEST(test_each_billed_search_is_one_call_of_its_payer);
   RUN_TEST(test_the_meter_counts_each_search_at_its_own_price);
   RUN_TEST(test_without_a_number_the_searches_in_the_answer_count);
   RUN_TEST(test_an_answer_without_words_is_one_plain_line_and_no_second_try);

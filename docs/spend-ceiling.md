@@ -90,7 +90,8 @@ does not normally read lower than the bill:
 
 Over Cumulo Nimbus, a web search, a picture, a voice note and a spoken reply each count at least what they take from your
 credits: the usual number of credits its list names, at 0.01 USD a credit (for speech, that number for each minute), and
-never less than one credit. Where your Cumulo key is not charged, they count at the provider's price. Replies and helpers
+never less than one credit. A picture in high quality, a request that ran more than one search and a search that gave no
+usable answer count the highest number the list names. Where your Cumulo key is not charged, they count at the provider's price. Replies and helpers
 over Cumulo Nimbus are still counted at the provider's price, without what Cumulo adds to it, so your credits can go down
 faster than the count goes up.
 
@@ -380,5 +381,7 @@ ceiling.
 **Do the per-provider budgets still work?** Yes. A **$ per month** budget is a hard
 monthly limit for that provider (see [Monthly limits per provider](#monthly-limits-per-provider));
 token and call limits keep working as before. They hold replies, web searches and pictures; voice notes and spoken replies
-go on. When you set an overall ceiling as well,
+go on. Toward **Calls per month** counts each web search and each picture that was billed, for the provider whose key paid;
+a reply is no call. Toward **Tokens per month** counts what replies, helpers and web searches read and write, and a picture
+where the provider names its tokens. When you set an overall ceiling as well,
 whichever is reached first applies.

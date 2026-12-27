@@ -313,6 +313,7 @@ websearch::Result searchByTable(const ProviderDeps& pd, const std::string& query
   bool billed = false;
   while (!toldElsewhere(w->route, pd)) {
     w->res = searchOver(pd, w->route, query, maxResults);
+    if (w->res.ok || w->res.billed) orch::meterCall(orch::whoSlug(w->route.who));
     w->res.billed = billed = w->res.billed || billed;
     if (w->res.ok || !nextRow(*w)) break;
   }

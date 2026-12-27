@@ -31,6 +31,7 @@ struct Report {
   std::string model;
 };
 std::vector<Report> g_reports;
+std::vector<std::string> g_calls;   // whose calls a limit on calls counts
 
 void sink(SpendSeam seam, const char* provider, const TurnSpend& spend, uint64_t est) {
   static UsageLedger ledger;   // built-in prices only
@@ -56,10 +57,15 @@ uint64_t total(SpendSeam seam) {
 
 void setUp() {
   g_reports.clear();
+  g_calls.clear();
   resetSeamMeterCounts();
   installSeamMeter(&sink);
+  installCallMeter(+[](const char* p) { g_calls.push_back(p); });
 }
-void tearDown() { installSeamMeter(nullptr); }
+void tearDown() {
+  installSeamMeter(nullptr);
+  installCallMeter(nullptr);
+}
 
 // ---- text seams: reported usage wins, else the high estimate ------------------------
 
@@ -351,8 +357,9 @@ static void test_a_picture_over_cumulo_is_priced_as_its_model() {
 }
 
 // E2-ABL1: over a Cumulo row that charges, one call counts at least what the wallet pays: its typical credits at 0.01
-// USD, never under one. Where Cumulo charges nothing, and with an own key, the provider's price alone.
-static AbilityRoute row(Who who, AbilityWire wire, const char* model, uint16_t credits, bool charged) {
+// USD, never under one, and the most the row names for its dearest use. Where Cumulo charges nothing, and with an own
+// key, the provider's price alone.
+static AbilityRoute row(Who who, AbilityWire wire, const char* model, uint16_t credits, bool charged, uint16_t most = 0) {
   AbilityRoute r;
   r.known = true;
   r.who = who;
@@ -360,6 +367,7 @@ static AbilityRoute row(Who who, AbilityWire wire, const char* model, uint16_t c
   if (who == Who::Cumulo) r.upstream = wire == AbilityWire::MistralTranscribe ? "mistral" : "openai";
   r.model = model;
   r.credits = credits;
+  r.creditsMax = most;
   r.unitMicroUsd = wire == AbilityWire::OpenAiResponses ? 10000 : 0;
   r.cap = 2;
   r.charged = charged;
@@ -385,6 +393,41 @@ static void test_a_picture_over_cumulo_counts_at_least_its_credits() {
       meterPicture(row(r.who, AbilityWire::OpenAiImages, "gpt-image-2.5-flare", r.credits, r.charged), r.quality, r.usage);
     }), r.usage ? r.usage : "none");
   TEST_ASSERT_EQUAL(1, (int)g_reports.size());
+}
+
+// Review 2, money 3: what a picture in high, a second search or a lost one takes is the most the row names.
+static void test_the_dearest_use_counts_the_most_its_row_names() {
+  const auto picture = [](const char* quality, bool charged) {
+    return (int)counted(SpendSeam::ImageGen, [&] {
+      meterPicture(row(Who::Cumulo, AbilityWire::OpenAiImages, "gpt-image-2.5-flare", 2, charged, 8), quality, nullptr);
+    });
+  };
+  TEST_ASSERT_EQUAL(80000, picture("high", true));
+  TEST_ASSERT_EQUAL(20000, picture("medium", true));
+  TEST_ASSERT_EQUAL(20000, picture("low", true));
+  TEST_ASSERT_EQUAL(52680, picture("high", false));
+  const AbilityRoute search = row(Who::Cumulo, AbilityWire::OpenAiResponses, "gpt-6-luna", 2, true, 5);
+  for (uint32_t searches : {0u, 1u, 2u, 3u})
+    TEST_ASSERT_EQUAL(searches > 1 ? 50000 : 20000, (int)counted(SpendSeam::Sub, [&] {
+      meterSearch(search, ArduinoJson::JsonVariantConst(), 100, 100, searches);
+    }));
+  TEST_ASSERT_EQUAL(50000, (int)counted(SpendSeam::Sub, [&] { meterLostSearch(search); }));
+}
+
+// Review 2, money 2: a picture is one call of who pays, and its tokens are told whenever the answer named them, also
+// where its credits are more than they cost.
+static void test_a_picture_is_a_call_and_its_tokens_are_told() {
+  meterPicture(row(Who::Cumulo, AbilityWire::OpenAiImages, "gpt-image-2.5-flare", 2, true), "medium",
+               "{\"input_tokens\":1000,\"output_tokens\":440}");
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)g_reports.size(), "one report, its tokens and what is left up to its credits");
+  TEST_ASSERT_EQUAL(20000, (int)total(SpendSeam::ImageGen));
+  TEST_ASSERT_EQUAL(1000, (int)g_reports[0].use.promptTokens);
+  TEST_ASSERT_EQUAL(440, (int)g_reports[0].use.completionTokens);
+  TEST_ASSERT_EQUAL_STRING("openai/gpt-image-2.5-flare", g_reports[0].model.c_str());
+  meterPicture(row(Who::OpenAI, AbilityWire::OpenAiImages, "gpt-image-2.5-flare", 0, false), "medium", nullptr);
+  TEST_ASSERT_EQUAL(2, (int)g_calls.size());
+  TEST_ASSERT_EQUAL_STRING("cumulo", g_calls[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("openai", g_calls[1].c_str());
 }
 
 static void test_a_search_over_cumulo_counts_at_least_its_credits() {
@@ -502,6 +545,8 @@ int main(int, char**) {
   RUN_TEST(test_a_search_counts_at_its_providers_price);
   RUN_TEST(test_a_picture_over_cumulo_is_priced_as_its_model);
   RUN_TEST(test_a_picture_over_cumulo_counts_at_least_its_credits);
+  RUN_TEST(test_the_dearest_use_counts_the_most_its_row_names);
+  RUN_TEST(test_a_picture_is_a_call_and_its_tokens_are_told);
   RUN_TEST(test_a_search_over_cumulo_counts_at_least_its_credits);
   RUN_TEST(test_voice_over_cumulo_counts_at_least_its_credits);
   RUN_TEST(test_compat_and_custom_subs_meter_their_usage_or_an_estimate);
