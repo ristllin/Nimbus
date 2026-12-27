@@ -51,6 +51,36 @@ void test_a_clear_in_the_summarys_record_is_no_kept_conversation() {
   TEST_ASSERT_EQUAL(0, w.answers.asks);
 }
 
+// Cleared on v4.5.9 to v5.1.1 (no pointer), then v5.1.2 or later ran for a while. While it never summarized, the record
+// has still no pointer: the first case. Once it summarized (from the newest /clear row on, engine_history.cpp foldStart),
+// the pointer is a row after the /clear, with a summary of what was said since.
+void test_a_clear_before_v512_and_a_later_release_after_it() {
+  for (const bool record : {false, true}) {
+    World w;
+    w.search = true;
+    (void)clearedChat(w);
+    if (record) w.old.fold("", 0, 0, 0);
+    TEST_ASSERT_EQUAL(2, w.done("never summarized").imported);
+    TEST_ASSERT_TRUE(holds(w, "a fresh start") && holds(w, "Hello again."));
+    TEST_ASSERT_FALSE_MESSAGE(holds(w, "surprise"), "what the person cleared came back");
+    TEST_ASSERT_FALSE(holds(w, "was kept by"));
+  }
+  World w;
+  w.search = true;
+  const uint64_t t0 = kMonthStart + 2 * kDay;
+  (void)clearedChat(w);
+  const uint64_t thru = w.old.add(kChat, t0, "user", "message", "the lease ends in May");
+  w.old.add(kChat, t0 + kHour, "user", "message", "said after the summary");
+  w.old.fold("1. A fresh start; the lease ends in May.", thru, 0, t0 + kHour);
+  tx::MigrationReport r;
+  TEST_ASSERT_TRUE(tx::dryRun(w.deps(), r).ok());
+  TEST_ASSERT_EQUAL_MESSAGE(3, r.covered, "the summary covers what was said since the /clear, and not a cleared row");
+  TEST_ASSERT_EQUAL(1, w.done("summarized since").imported);
+  TEST_ASSERT_TRUE(holds(w, "said after the summary"));
+  TEST_ASSERT_FALSE(holds(w, "surprise"));
+  TEST_ASSERT_TRUE_MESSAGE(holds(w, "was kept by"), "true here: there is a summary of a kept conversation");
+}
+
 // Over the budget: only rows after the /clear are named as not shown. And everything cleared: nothing to import.
 void test_rows_before_a_clear_are_never_counted() {
   World w;

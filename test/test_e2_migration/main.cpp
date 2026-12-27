@@ -1855,6 +1855,25 @@ static void secondCase(bool cleared) {
 static void test_card1_a_conversation_on_the_card_stays_current_and_search_finds_the_card_less_one() { secondCase(false); }
 static void test_card1_after_a_clear_the_conversation_on_the_card_stays_current_too() { secondCase(true); }
 
+// Lane E2-MOV1: a device that updated before the import knew the older releases' /clear has the cleared words in its
+// first conversation (its import is done, a later start does not take them out). Search finds them there. /clear on this
+// engine takes them out of the conversation; search still finds them, as it finds every closed conversation.
+static void test_mov1_an_updated_device_keeps_cleared_words_until_its_next_clear() {
+  Device dev;
+  seed(dev);
+  TEST_ASSERT_TRUE(startWithCard(dev, ""));   // what the earlier import brought in, the /clear row not known to it
+  dev.old.row("system", orch::MsgKind::Message, "Conversation cleared.", kHour0 + 28, "ev:clear");
+  TEST_ASSERT_FALSE(startWithCard(dev, "hello again"));
+  TEST_ASSERT_TRUE_MESSAGE(has(dev.lastBody(), "my locker code is 4417"), "this release does not repair it by itself");
+  TEST_ASSERT_TRUE(searchFinds(dev, "locker code", "4417"));
+  uint32_t g = 0;
+  TEST_ASSERT_TRUE(plain::freeGeneration(dev.files, kChat, 0, g));
+  TEST_ASSERT_TRUE(plain::storeGeneration(dev.files, kChat, g));
+  TEST_ASSERT_FALSE(startWithCard(dev, "hello after the clear"));
+  TEST_ASSERT_FALSE_MESSAGE(has(dev.lastBody(), "my locker code is 4417"), "after /clear the conversation holds none of it");
+  TEST_ASSERT_TRUE_MESSAGE(searchFinds(dev, "locker code", "4417"), "search reads closed conversations too");
+}
+
 // Two starts without the card in a row, each with a message, then the card: both kept and found, one import.
 static void test_card1_two_starts_without_the_card_keep_both_exchanges_and_import_once() {
   Device dev;
@@ -1959,6 +1978,7 @@ int main(int, char**) {
   RUN_TEST(test_card1_a_first_start_without_the_card_imports_at_the_next_start_with_it);
   RUN_TEST(test_card1_a_conversation_on_the_card_stays_current_and_search_finds_the_card_less_one);
   RUN_TEST(test_card1_after_a_clear_the_conversation_on_the_card_stays_current_too);
+  RUN_TEST(test_mov1_an_updated_device_keeps_cleared_words_until_its_next_clear);
   RUN_TEST(test_card1_two_starts_without_the_card_keep_both_exchanges_and_import_once);
   RUN_TEST(test_card1_every_sequence_of_starts_imports_once_and_keeps_every_exchange);
   RUN_TEST(test_card1_a_device_with_no_card_imports_its_flash_store_as_before);

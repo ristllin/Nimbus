@@ -1517,6 +1517,7 @@ int main(int, char**) {
   RUN_TEST(test_a_q_stored_twice_does_not_stop_a_resumed_plan);
   RUN_TEST(test_a_conversation_cleared_on_the_earlier_engine_stays_cleared);
   RUN_TEST(test_a_clear_in_the_summarys_record_is_no_kept_conversation);
+  RUN_TEST(test_a_clear_before_v512_and_a_later_release_after_it);
   RUN_TEST(test_rows_before_a_clear_are_never_counted);
   RUN_TEST(test_a_reentry_takes_nothing_from_before_a_clear);
   RUN_TEST(test_a_resumed_batch_takes_the_rows_written_since);

@@ -1652,6 +1652,7 @@ struct RowCounter {
   void operator()(const DayRow& row) {
     ++r.rows;
     r.ours += row.ours;
+    if (row.clearBoundary) r.covered = 0;   // E2-MOV1: no summary holds what the person cleared
     const bool conv = row.role == RowRole::Owner || row.role == RowRole::Assistant;
     if (!conv) ++r.toolRows;
     if (conv && !row.ours) conversation(row);
