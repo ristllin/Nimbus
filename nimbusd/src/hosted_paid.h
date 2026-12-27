@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <string>
 #include <utility>
@@ -16,16 +17,52 @@
 // before anything is sent and is told what came back. What it cost and what it means for the person is the caller's.
 namespace nimbusd {
 
+inline uint32_t paidNow() { return uint32_t(vclock::steadyMs()); }
+
 // Where those requests go, and with which key.
 struct PaidDoor {
   agent::HttpTransport* http = nullptr;
+  DaemonHttpTransport* own = nullptr;   // the same one when it can call back while it waits (never a test's)
+  std::function<bool()> waiting;        // WaitSign; null: nobody watches
   std::string routerHost;
   std::function<std::string(nimbus::orch::Who)> key;
 
+  bool exec(const agent::HttpRequest& r, agent::HttpResponse& resp, std::string& err) const {
+    return own && waiting ? own->execWaiting(r, resp, err, waiting) : http->exec(r, resp, err);
+  }
   std::string hostOf(nimbus::orch::Who w) const {
     if (w == nimbus::orch::Who::Cumulo) return routerHost;
     return w == nimbus::orch::Who::Mistral ? "api.mistral.ai" : "api.openai.com";
   }
+};
+
+// The typing sign of one Telegram chat while a paid request is out. Telegram shows one for five seconds, so another goes
+// out before that ends, on a way of its own and with a short limit: a slow or failed one costs the request two seconds at
+// most, never ends it, and is logged once.
+class WaitSign {
+ public:
+  static constexpr uint32_t kEveryMs = 4000, kLimitMs = 2000;
+
+  // `sign` sends one ("" or why not). `stop`: the daemon is told to stop, the only thing that ends the request.
+  WaitSign(std::function<std::string()> sign, std::function<bool()> stop) : sign_(std::move(sign)), stop_(std::move(stop)) {}
+
+  // Whether the request goes on.
+  bool operator()() {
+    if (stop_ && stop_()) return false;
+    const uint32_t now = paidNow();
+    if (!sign_ || now - last_ < kEveryMs) return true;
+    const std::string why = sign_();
+    last_ = paidNow();   // after it: a slow one is not followed by the next at once
+    if (!why.empty() && !told_) std::fprintf(stderr, "[nimbusd] the typing sign was not sent: %s\n", why.c_str());
+    told_ = told_ || !why.empty();
+    return true;
+  }
+
+ private:
+  std::function<std::string()> sign_;
+  std::function<bool()> stop_;
+  uint32_t last_ = paidNow();   // the turn itself showed one just before
+  bool told_ = false;
 };
 
 struct PaidPost {
@@ -42,8 +79,6 @@ struct PaidAnswer {
   nimbus::orch::Tried tried;     // a refusal's status and code
   bool account = false;          // the account stands in the way: the reason is the owner's to read, no other person's
 };
-
-inline uint32_t paidNow() { return uint32_t(vclock::steadyMs()); }
 
 // A refusal costs nothing. A model or a path that is not there says nothing about the account, so the park hears of the
 // other ones only.
@@ -79,7 +114,7 @@ inline PaidAnswer postPaid(const PaidDoor& door, const nimbus::orch::AbilityRout
   r.timeoutMs = post.timeoutMs;
   r.maxResponseBytes = post.maxBytes;
   std::string err;
-  if (!door.http->exec(r, a.resp, err) || a.resp.status == 0) {
+  if (!door.exec(r, a.resp, err) || a.resp.status == 0) {
     o::providerPark().noteFailure(payer, paidNow());
     a.end = o::sentWithoutAnswer(a.resp.status, err) ? PaidAnswer::End::NoAnswer : PaidAnswer::End::NotSent;
     return a;

@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <functional>
 #include <mutex>
 #include <string>
 
@@ -58,6 +59,11 @@ inline std::string& testProviderBase() {
   return base;
 }
 
+// The daemon is told to stop (SIGTERM, or a person's Stop of the instance). main.cpp's signal handler stores it and does
+// nothing else, so it has to be lock-free.
+inline std::atomic<bool> gDaemonStop{false};
+static_assert(std::atomic<bool>::is_always_lock_free, "a signal handler stores it");
+
 class DaemonHttpTransport : public agent::HttpTransport {
  public:
   DaemonHttpTransport() {
@@ -80,6 +86,14 @@ class DaemonHttpTransport : public agent::HttpTransport {
 
   bool exec(const agent::HttpRequest& req, agent::HttpResponse& out,
             std::string& err) override {
+    return execWaiting(req, out, err, nullptr);
+  }
+
+  // As exec; `waiting` runs on this thread about once a second while the exchange is under way (lane E2-HST1: a person's
+  // chat shows that the assistant still works on a picture). False ends the exchange: the daemon is told to stop. It must
+  // not use this transport. Null: exec, option for option (tests/test_wait_sign.cpp).
+  bool execWaiting(const agent::HttpRequest& req, agent::HttpResponse& out, std::string& err,
+                   const std::function<bool()>& waiting) {
     std::lock_guard<std::mutex> lk(mu_);
     out.status = 0;
     out.body.clear();
@@ -129,6 +143,11 @@ class DaemonHttpTransport : public agent::HttpTransport {
     // outlive curl_easy_perform below.
     const std::string body = agent::materializeBody(req);
     setMethodAndBody(req, body);
+    if (waiting) {
+      curl_easy_setopt(handle_, CURLOPT_XFERINFOFUNCTION, &DaemonHttpTransport::onWaiting);
+      curl_easy_setopt(handle_, CURLOPT_XFERINFODATA, static_cast<const void*>(&waiting));
+      curl_easy_setopt(handle_, CURLOPT_NOPROGRESS, 0L);
+    }
 
     const CURLcode rc = curl_easy_perform(handle_);
     long code = 0;
@@ -212,6 +231,10 @@ class DaemonHttpTransport : public agent::HttpTransport {
       return Sent::Whole;
     if (pretransfer <= 0) return Sent::No;
     return uploaded >= (curl_off_t)agent::bodyLength(req) ? Sent::Whole : Sent::Partly;
+  }
+
+  static int onWaiting(void* waiting, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    return (*static_cast<const std::function<bool()>*>(waiting))() ? 0 : 1;
   }
 
   struct BodySink {

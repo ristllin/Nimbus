@@ -54,8 +54,9 @@ struct AbilityInst {
   std::vector<std::string> uploads;                         // "chat kind name" of each file sent to Telegram
   std::vector<std::string> uploaded;                        // and its bytes
 
-  // `env`: the one key it has ("" none).
-  explicit AbilityInst(const std::string& tag, const char* env = "CUMULO_API_KEY") : dir(scratchDir(tag)) {
+  // `env`: the one key it has ("" none). `wire`: the instance's own transport instead of `http` (to a stand-in on this
+  // machine: testProviderBase()).
+  explicit AbilityInst(const std::string& tag, const char* env = "CUMULO_API_KEY", bool wire = false) : dir(scratchDir(tag)) {
     rmTree(dir);
     clearEnv();
     nimbus::orch::providerPark().clear();
@@ -66,7 +67,7 @@ struct AbilityInst {
     opt.embeddings = false;
     opt.embedDims = 64;
     opt.engine = 2;
-    rig.reset(new nimbusd::NimbusdRig(cfg, opt, &http));
+    rig.reset(new nimbusd::NimbusdRig(cfg, opt, wire ? nullptr : &http));
     meter() = {0, ""};
     counts() = 0;
     limitAt() = 0;

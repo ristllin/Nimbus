@@ -75,7 +75,9 @@ inline void engine2Command(NimbusdRig& rig, Engine2Host& host, const Engine2Deli
 // Lane E2-HST1: search, pictures and voice over the one ability table (NimbusdRig::abilityView).
 inline void bindEngine2Abilities(NimbusdRig& rig, Engine2Options& o) {
   o.abilityState = [&rig](nimbus::orch::Ability a) { return rig.abilityState(a); };
-  o.makePicture = [&rig](const HostedImage::Ask& ask, const nimbus::orch::Principal& who) { return rig.makePicture(ask, who); };
+  o.makePicture = [&rig](const HostedImage::Ask& ask, const nimbus::orch::Principal& who, const std::string& signTo) {
+    return rig.makePicture(ask, who, signTo);
+  };
 }
 
 // G38 (E2-Z18, tested since E2-Z21): memory.edit and scope memories over this instance's long-term memories,

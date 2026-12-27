@@ -90,6 +90,7 @@
 #include "hosted_effects.h"   // lane RB-FX: each chat's recent effects on the volume
 #include "nimbus/harness/router_catalog.h"   // CUM-530: the device's bound + order for the router list
 #include "sub_fabric.h"
+#include "telegram.h"   // the typing sign (E2-HST1)
 #include "tg_access.h"
 #include "version.h"
 
@@ -850,13 +851,22 @@ class NimbusdRig {
   // Cumulo refused an ability's last way: closed until its next list.
   void noteAbilityGone(nimbus::orch::Ability a) { routerAbilities_.markGone(a); }
   // The way of a paid request beside the chat: the same transport as the chat's, the keys as the engine reads them.
-  PaidDoor paidDoor() {
-    return PaidDoor{http_, kCumuloHost, [this](nimbus::orch::Who w) { return engineKey(nimbus::orch::whoSlug(w)); }};
+  // `signTo`: the Telegram chat that shows typing while the answer is awaited ("" none). A stop of the daemon ends the wait.
+  PaidDoor paidDoor(const std::string& signTo = std::string()) {
+    PaidDoor d;
+    d.http = http_;
+    d.routerHost = kCumuloHost;
+    d.key = [this](nimbus::orch::Who w) { return engineKey(nimbus::orch::whoSlug(w)); };
+    d.own = ownedHttp_.get();
+    std::function<std::string()> sign;
+    if (!signTo.empty() && cfg_.has("TELEGRAM_BOT_TOKEN")) sign = [this, signTo] { return typingSign(signTo); };
+    d.waiting = WaitSign(std::move(sign), [] { return gDaemonStop.load(); });
+    return d;
   }
-  // One picture for engine 2's image_generate, made and stored. Engine thread; up to 90 seconds.
-  HostedImage::Made makePicture(const HostedImage::Ask& ask, const orch::Principal& who) {
+  // One picture for engine 2's image_generate, made and stored. Engine thread; up to 90 seconds. `signTo`: as paidDoor's.
+  HostedImage::Made makePicture(const HostedImage::Ask& ask, const orch::Principal& who, const std::string& signTo) {
     HostedImage h;
-    h.door = paidDoor();
+    h.door = paidDoor(signTo);
     h.files = files_.get();
     h.view = [this] { return abilityView(); };
     h.gone = [this] { noteAbilityGone(nimbus::orch::Ability::ImageMake); };
@@ -4209,6 +4219,18 @@ class NimbusdRig {
   std::unique_ptr<TelegramAccess> access_;
   CgroupMemory mem_;
   std::unique_ptr<DaemonHttpTransport> ownedHttp_;  // owned unless a test injects one
+  // Lane E2-HST1: one typing sign on a way of its own (the other is waiting for a paid answer); "" or why not.
+  std::string typingSign(const std::string& chat) {
+    if (!signTg_) {
+      signHttp_.reset(new DaemonHttpTransport());
+      signTg_.reset(new TelegramChannel(cfg_.get("TELEGRAM_BOT_TOKEN"), signHttp_.get(), std::string()));
+    }
+    std::string err;
+    (void)signTg_->sendChatAction(chat, "typing", err, WaitSign::kLimitMs);
+    return err;
+  }
+  std::unique_ptr<DaemonHttpTransport> signHttp_;
+  std::unique_ptr<TelegramChannel> signTg_;
   agent::HttpTransport* http_ = nullptr;            // the live transport (owned or injected)
   RouterTap tap_{nullptr, kCumuloHost};             // the cumulo head's transport (refusal reasons)
   std::string lastGoodCumulo_;   // the last router selector a turn succeeded on (engine thread)

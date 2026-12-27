@@ -165,8 +165,9 @@ struct Engine2Options {
   std::function<bool()> webSearchOpen;
   // Lane E2-HST1: whether an ability can be used now (NimbusdRig::abilityState). Null: webSearchOpen alone.
   std::function<nimbus::orch::AbilityState(nimbus::orch::Ability)> abilityState;
-  // One picture, made and stored (NimbusdRig::makePicture). Null: no image_generate.
-  std::function<HostedImage::Made(const HostedImage::Ask&, const nimbus::orch::Principal&)> makePicture;
+  // One picture, made and stored (NimbusdRig::makePicture). `signTo`: the Telegram chat that shows typing meanwhile, ""
+  // for none. Null: no image_generate.
+  std::function<HostedImage::Made(const HostedImage::Ask&, const nimbus::orch::Principal&, const std::string& signTo)> makePicture;
   // A running turn's round signals on its chat: a typing keep-alive (keepAlive) or the one progress line (line).
   // Called for a Telegram chat only (the web chat shows its own spinner). Null: none.
   std::function<void(const std::string& chat, bool keepAlive, const std::string& line)> turnProgress;
@@ -1500,8 +1501,9 @@ class Engine2Host {
     plain::image_tool::registerImageTool(reg_, d);
   }
   HostedImage::Made makePicture(const HostedImage::Ask& ask, const nimbus::orch::Principal& who) {
-    if (attended_ && telegramTurn()) o_.turnProgress(curChat_, true, std::string());   // the turn stands still until it is made
-    HostedImage::Made m = o_.makePicture(ask, who);
+    const std::string signTo = attended_ && telegramTurn() ? curChat_ : std::string();   // the turn stands still until it is made
+    if (!signTo.empty()) o_.turnProgress(signTo, true, std::string());
+    HostedImage::Made m = o_.makePicture(ask, who, signTo);
     if (!m.ok || !inTurn_) return m;
     if (curChat_ != o_.chatId) {
       if (o_.send.media) m.reach = plain::image_tool::Reach::Send;

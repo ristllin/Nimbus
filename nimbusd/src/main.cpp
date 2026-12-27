@@ -58,7 +58,7 @@
 
 namespace {
 
-std::atomic<bool> g_stop{false};
+std::atomic<bool>& g_stop = nimbusd::gDaemonStop;   // E2-HST1: a picture's wait reads it too
 void onSignal(int) { g_stop.store(true); }
 
 void logLine(const std::string& s) { std::fprintf(stderr, "[nimbusd] %s\n", s.c_str()); }
