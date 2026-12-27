@@ -401,18 +401,7 @@ class Engine2Host {
       o_.loops->setStateFiles(&routineFiles_);
       o_.loops->setSamePerson(samePersonFn());   // E2-SML3
     }
-    if (o_.jobs) {   // lane E2-P-HOST2: the device's agent tools over the instance's one JobEngine
-      plain::AgentsDeps a;
-      a.jobs = o_.jobs;
-      a.chat = [this] { return curChat_; };
-      a.dispatchNow = [this] { (void)o_.jobs->dispatchQueued(); };
-      if (o_.reportsWaitForQuiet)
-        a.reportWait = [this](bool alone) { return plain::reportWaitText(quiet(), vclock::epoch(), tzNow(), alone); };
-      (void)plain::registerAgentTools(reg_, a);
-      if (o_.reportsWaitForQuiet)
-        o_.jobs->setHoldReports([this] { return reportsQuiet(); },
-                                [this](const std::string& chat) { return there_.there(chat, vclock::epoch()); });
-    }
+    if (o_.jobs) registerAgents();
     // Lane E2-REP3: send over the daemon's delivery; the docs group and device_status.
     HostedSendParts sp = o_.send;
     sp.turnChat = [this] { return curChat_; };
@@ -1542,6 +1531,19 @@ class Engine2Host {
     }
     if (answered) (void)o_.captureRow(chat, "assistant", t.out.text, turnTags(row) + shown);
     if (!t.out.statusStored.empty()) (void)o_.captureRow(chat, "system", t.out.statusStored, "e2");
+  }
+
+  void registerAgents() {   // lane E2-P-HOST2: the device's agent tools over the instance's one JobEngine
+    plain::AgentsDeps a;
+    a.jobs = o_.jobs;
+    a.chat = [this] { return curChat_; };
+    a.dispatchNow = [this] { (void)o_.jobs->dispatchQueued(); };
+    if (o_.reportsWaitForQuiet) {
+      a.reportWait = [this](bool alone) { return plain::reportWaitText(quiet(), vclock::epoch(), tzNow(), alone); };
+      o_.jobs->setHoldReports([this] { return reportsQuiet(); },
+                              [this](const std::string& chat) { return there_.there(chat, vclock::epoch()); });
+    }
+    (void)plain::registerAgentTools(reg_, a);
   }
 
   // ---- pictures (lane E2-HST1, design v6.5.0 B9) ----

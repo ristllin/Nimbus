@@ -57,6 +57,7 @@ struct Fakes {
     m.ok = true;
     m.path = path;
     m.bytes = bytes;
+    m.as = "1024x1024, gpt-image-2";
     return m;
   }
   orch::ToolHandler h(const char* old) {
