@@ -22,6 +22,7 @@
 #include "nimbus/orch/gradient.h"   // foldLine - the overflow-stub one-liner
 #include "nimbus/orch/model_choices.h"  // modelInChoices, cheapestChoice - validated spawn-model coercion
 #include "nimbus/orch/models_tool.h"   // L19-39: router ids on a direct provider
+#include "nimbus/orch/place_text.h"     // placed - a Virtual Nimbus is no device (lane E2-FIX650)
 #include "nimbus/orch/provider_caps.h"  // providerName - the helpers-stopped message (lane QW4)
 #include "nimbus/orch/provider_park.h"  // the one per-provider park: a closed provider gets no spawn
 #include "nimbus/orch/spend_ceiling.h"  // spendFrozen - the freeze reaches the park (lane QW4)
@@ -121,7 +122,7 @@ static std::string stoppedRespondingLine(const std::string& label) {
 
 // A result the device's RAM held when it restarted, for the job labelled `label` (the owner's copy pass, E2-COPYA).
 static std::string lostAtRestartLine(const std::string& label) {
-  return "The device restarted, so the result of \"" + label + "\" was lost. Ask again if you still need it.";
+  return nimbus::orch::placed("The device restarted, so the result of \"") + label + "\" was lost. Ask again if you still need it.";
 }
 
 // A job that ended in an error, and why (kUnknownError when its reason is not known: the provider
@@ -1881,7 +1882,7 @@ void JobEngine::deliverNotDurableAck(const PendingSpawn& p, const std::string& c
   if (notDurableNoted_ && (uint32_t)(now - notDurableNoteMs_) < kNoteEveryMs) return;
   notDurableNoted_ = true;
   notDurableNoteMs_ = now;
-  deliver(chatId, std::string(kNotDurableAck) + suffix);
+  deliver(chatId, orch::placed(kNotDurableAck) + suffix);
 }
 
 // L19-35: the finished-job record, then the seen mark (Journal::finish orders them).
@@ -2137,7 +2138,7 @@ int JobEngine::pump() {
         toStopList(rec, nowMs(), 0, orch::kSessionInputEstimateTokens);
         const std::string failText = std::string("Job [") + jobLabel(rec) +
             "] lost: no response from " + rec.backend +
-            " for 15 minutes - giving up on its result. The device is asking " + rec.backend +
+            nimbus::orch::placed(" for 15 minutes - giving up on its result. The device is asking ") + rec.backend +
             " to stop it and has counted it at an estimate, so it cannot keep billing unseen.";
         // Same owner-delivery discipline as a normal sub failure (W19): while
         // other work runs, the failure joins the fresh results so the final

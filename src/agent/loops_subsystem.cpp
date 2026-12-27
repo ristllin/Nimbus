@@ -8,6 +8,7 @@
 #include <freertos/semphr.h>
 
 #include <atomic>
+#include <list>
 #include <vector>
 
 #include "../sys/agent_log.h"
@@ -18,6 +19,7 @@
 #include "nimbus/orch/loop_delivery.h"   // resolveDelivery - where a fire delivers (CUM-505)
 #include "nimbus/orch/self_wakeup.h"      // armSelfWakeup / wakeupRecheck - the owner design (9/11 Nov)
 #include "nimbus/orch/spend_ceiling.h"   // isSpendFrozenError - a ceiling defer (lane DEF)
+#include "nimbus/orch/staged_batch.h"   // StagedBatch, withQueued (E2-FIX650)
 #include "nimbus/wifi/net_up.h"   // SntpKick - the pure SNTP kick schedule (CUM-504)
 #include "store.h"
 #include "../sys/config_nvs.h"    // (device name - unused directly, kept for parity)
@@ -1016,9 +1018,14 @@ String loopsJson() {
 }
 
 String wakeupsJson() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  const bool queued = webMutationsWaiting();   // asked first: what is no longer waiting now stands in the table below
+#else
+  constexpr bool queued = false;
+#endif
   Lock lk;
-  return String(orch::dumpWakeupsApi(g_loops, g_wakeupsAskFirst,
-                                     (uint64_t)time(nullptr), g_quietEnd).c_str());
+  return String(orch::withQueued(orch::dumpWakeupsApi(g_loops, g_wakeupsAskFirst, (uint64_t)time(nullptr), g_quietEnd),
+                                 queued).c_str());
 }
 
 bool wakeupsAskFirst() { Lock lk; return g_wakeupsAskFirst; }
@@ -1109,11 +1116,12 @@ String loopsText() {
 
 // ---- web staging (AsyncTCP task -> drained on tg_poll) --------------------
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-static std::vector<std::string> s_pending;   // guarded by s_mux
+static std::list<std::string> s_pending;   // guarded by s_mux; a list, so staging only links a node in
 
 void stageWebMutation(const String& json) {
+  std::list<std::string> one(1, std::string(json.c_str()));   // its memory is made before the lock
   portENTER_CRITICAL(&s_mux);
-  s_pending.push_back(std::string(json.c_str()));
+  s_pending.splice(s_pending.end(), one);
   portEXIT_CRITICAL(&s_mux);
 }
 
@@ -1144,17 +1152,19 @@ static void forgetStates() {}
 #endif
 
 void drainWebMutations() {
-  std::vector<std::string> work;
+  std::list<std::string> done;
+  orch::StagedBatch batch;   // a change stays in s_pending until it is applied (webMutationsWaiting)
   portENTER_CRITICAL(&s_mux);
-  work.swap(s_pending);
+  batch.open(s_pending);
   portEXIT_CRITICAL(&s_mux);
-  if (work.empty()) return;
+  const std::string* j = batch.next();
+  if (!j) return;
   {
   Lock lk;   // apply the batch atomically vs AsyncTCP readers (recursive: the
              // create/approve/… sub-calls re-take it harmlessly)
-  for (const std::string& j : work) {
+  for (; j; j = batch.next()) {
     ArduinoJson::JsonDocument d;
-    if (ArduinoJson::deserializeJson(d, j)) continue;
+    if (ArduinoJson::deserializeJson(d, *j)) continue;
     const char* action = d["action"] | "";
     const char* id = d["id"] | "";
     if (!strcmp(action, "create")) {
@@ -1185,6 +1195,9 @@ void drainWebMutations() {
     }
   }
   }   // the loops lock is released here
+  portENTER_CRITICAL(&s_mux);
+  batch.close(s_pending, done);
+  portEXIT_CRITICAL(&s_mux);
   forgetStates();
 }
 

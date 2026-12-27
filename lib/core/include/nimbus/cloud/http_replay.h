@@ -53,8 +53,8 @@ std::string buildRequestHead(const std::string& method, const std::string& path,
 // call endOfStream() when the socket closes. Handles Content-Length, Transfer-Encoding:
 // chunked, and read-until-close bodies. Emits only an allowlisted set of headers for
 // the `res` frame (Content-Type, Cache-Control, ETag, Content-Encoding,
-// Content-Disposition, Location); Transfer-Encoding/Connection/Content-Length are dropped
-// because the cloud re-frames the response.
+// Content-Disposition, Location, Retry-After, X-Nimbus-Queued); Transfer-Encoding/Connection/
+// Content-Length are dropped because the cloud re-frames the response.
 class ResponseParser {
  public:
   explicit ResponseParser(size_t maxBodyBytes) : maxBodyBytes_(maxBodyBytes) {}

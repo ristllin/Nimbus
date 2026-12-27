@@ -1708,22 +1708,24 @@ bool online() {
   return o;
 }
 bool pairingActive() { return state() == State::Pairing; }
-String claimCode() {
+// The three texts of one moment. The characters are copied under the lock and the Strings, which take
+// memory, are made after it; noinline, so the 304 B of copies are off the caller's stack again.
+struct Texts {
+  String code, url, err;
+};
+static __attribute__((noinline)) Texts texts() {
+  char code[sizeof g_code], url[sizeof g_url], err[sizeof g_err];
   portENTER_CRITICAL(&g_mux);
-  String c = g_code;
+  memcpy(code, g_code, sizeof code);
+  memcpy(url, g_url, sizeof url);
+  memcpy(err, g_err, sizeof err);
   portEXIT_CRITICAL(&g_mux);
-  return c;
+  return Texts{code, url, err};
 }
-String claimUrl() {
-  portENTER_CRITICAL(&g_mux);
-  String u = g_url;
-  portEXIT_CRITICAL(&g_mux);
-  return u;
-}
+String claimCode() { return texts().code; }
+String claimUrl() { return texts().url; }
 String statusLine() {
-  portENTER_CRITICAL(&g_mux);
-  String err = g_err;
-  portEXIT_CRITICAL(&g_mux);
+  const String err = texts().err;
   if (online()) return "Connected to the cloud.";
   if (err.length()) return err;
   switch (state()) {
@@ -1736,9 +1738,7 @@ String statusLine() {
   }
 }
 void statusInto(JsonObject d) {
-  portENTER_CRITICAL(&g_mux);
-  String code = g_code, url = g_url, err = g_err;
-  portEXIT_CRITICAL(&g_mux);
+  const Texts now = texts();
   d["optIn"] = agent::store::cloudOptIn();
   d["paired"] = agent::store::cloudPaired();
   d["state"] = stateName();
@@ -1746,9 +1746,9 @@ void statusInto(JsonObject d) {
   d["host"] = agent::store::cloudHost();
   String name = agent::store::cloudName();
   if (name.length()) d["name"] = name;
-  if (code.length()) d["code"] = code;
-  if (url.length()) d["claimUrl"] = url;
-  if (err.length()) d["err"] = err;
+  if (now.code.length()) d["code"] = now.code;
+  if (now.url.length()) d["claimUrl"] = now.url;
+  if (now.err.length()) d["err"] = now.err;
   d["line"] = statusLine();
   d["stackMin"] = stackMinFree();
 }

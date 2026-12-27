@@ -25,8 +25,8 @@
 # test_delivery_bytes
 
 # ruling 56 (lane RB-E1a's review checks): red cases for the lanes that close them
-test_plain_conformance::test_view_fetches_a_long_argument_and_a_long_reply_back RB-N3 ruling:56
-test_plain_conformance::test_the_log_reopens_when_storage_returns RB-I3 ruling:56
+# Item 142 of the program's list (27 Dec 2026): view shows a stubbed argument's stub again, not the text.
+test_plain_conformance::test_a_long_argument_that_was_kept_as_a_stub_cannot_be_read_back RB-N3 ruling:56
 
 # ruling 59 (lane RB-E1b, the narrow check of round three): red cases for the lanes that close them
 

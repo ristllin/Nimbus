@@ -18,6 +18,7 @@
 #include "nimbus/orch/episodic.h"                // textMatchScore
 #include "nimbus/orch/lexical.h"
 #include "nimbus/orch/path_rules.h"              // storePathFor
+#include "nimbus/orch/place_text.h"              // placed
 #include "nimbus/utf8.h"
 #include "posix_files.h"
 #include "posix_fs.h"
@@ -204,8 +205,8 @@ inline std::string persistAgentReport(PosixFiles& files, const std::string& proj
   if (project != agent::plain::kAgentsProject || !agent::plain::agentReportPath(tag, name, path).ok())
     return std::string();
   // Lane E2-HST1 (item 104): whole, so its last line ends (a file without a line end reads as a write cut short).
-  const bool open = !text.empty() && text.back() != '\n';
-  if (!files.put(project, path.substr(project.size() + 1), open ? text + "\n" : text, err, ns)) return "[persist FAILED: " + err + "]";
+  if (!files.put(project, path.substr(project.size() + 1), agent::plain::agentReportFile(text), err, ns))
+    return "[persist FAILED: " + err + "]";
   return "[saved: " + path + "]";
 }
 
@@ -224,7 +225,7 @@ inline std::string hostedOwnerLine(agent::plain::OwnerLine k) {
     return "This chat cannot start yet: another conversation is kept in memory because the instance's disk is not "
            "storing it now. It is stored by itself when the disk answers again. Send the message again later.";
   const char* own = agent::plain::ownerLineText(k);
-  return own ? own : std::string();
+  return own ? nimbus::orch::placed(own) : std::string();   // lane E2-FIX650 (52)
 }
 
 }  // namespace nimbusd

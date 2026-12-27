@@ -127,8 +127,11 @@ def test_failed_alloc_hook_installed_next_to_the_psram_routing():
     install = main.find("nimbus::heapwatch::install()")
     assert 0 <= route < install, "install() must follow the PSRAM routing"
     assert install - route < 600, "install() belongs right next to the PSRAM routing"
-    loop = main.find("void loop() {")
-    assert 0 <= loop < main.find("nimbus::heapwatch::pump(", loop), "loop() must drain the ring"
+    # The body of loop() is loopPass() since E2-FIX650 (item 99): loop() calls it first.
+    assert re.search(r"\nvoid loop\(\) \{\s*loopPass\(\);", main), "loop() must run loopPass() first"
+    loop = main.find(" static void loopPass() {")
+    pump = main.find("nimbus::heapwatch::pump(", loop)
+    assert 0 <= loop < pump < main.find("\nvoid loop() {"), "loop() must drain the ring"
 
 
 def test_cum404_floors_unchanged():

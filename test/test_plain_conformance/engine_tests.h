@@ -20,6 +20,7 @@
 #include "../support/tx_battery/pending.h"
 #include "../support/tx_battery/props.h"
 #include "nimbus/orch/deliver_text.h"
+#include "nimbus/harness/plain/history.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/tool_groups.h"
 
@@ -2846,32 +2847,80 @@ inline void test_a_full_arena_frees_its_oldest_closed_turn() {
   TEST_ASSERT_TRUE_MESSAGE(bodyHas(b.model.last(), "earlier turns"), "the dropped turns are not named in the request");
 }
 
-inline void test_view_fetches_a_long_argument_and_a_long_reply_back() {
+// `view` as the device's chat binding has it (plain/history.h), over the battery's own log.
+struct BoundView {
+  plain::HistoryTools history;
+  static plain::HistoryDeps over(txb::Battery& b) {
+    plain::HistoryDeps d;
+    d.files = &b.files;
+    return d;
+  }
+  explicit BoundView(txb::Battery& b) : history(over(b)) {
+    using nimbus::orch::ToolResult;
+    b.registryDispatch = true;
+    b.reg.add("view", "", [this, &b](ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal&) {
+      plain::ToolCall c;
+      c.id = "v";
+      c.name = "view";
+      ArduinoJson::serializeJson(a, c.argsJson);
+      plain::ToolOutput o;
+      if (!history.answer(c, b.lastInput.ctx, o)) return ToolResult::fail("not a call of view");
+      return o.isError ? ToolResult::fail(o.text) : ToolResult::ok(o.text);
+    });
+    b.reg.add("take_text", "", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) { return ToolResult::ok("taken"); });
+  }
+};
+// The id a stored text names for view ("" none).
+inline std::string viewIdIn(const std::string& x) {
+  const size_t at = x.find("view id=");
+  return at == std::string::npos ? std::string() : x.substr(at + 8, x.find_first_not_of("r0123456789", at + 8) - at - 8);
+}
+inline bool viewShows(txb::Battery& b, const std::string& id, const std::string& text) {
+  b.model.push(sp::call("view", "{\"id\":\"" + id + "\"}"));
+  b.model.push(sp::say("ok"));
+  plain::TurnOutcome out;
+  TXB_OK(b.owner("show it", out));
+  return bodyHas(b.model.last(), text);
+}
+
+// A reply over the bytes a request carries of one message names, at its end, what view fetches: the whole of it.
+inline void test_view_brings_a_long_reply_back_whole() {
+  for (size_t n : {(size_t)13000, (size_t)30000}) {
+    txb::Battery b;
+    BoundView v(b);
+    const std::string reply = std::string(n, 'r') + "-REPLY-END";
+    b.model.push(sp::say(reply));
+    plain::TurnOutcome out;
+    TXB_OK(b.owner("write", out));
+    std::string kept;
+    for (const tx::Item& it : storedOf(b))
+      if (it.kind == tx::ItemKind::Assistant) kept = it.x;
+    TEST_ASSERT_TRUE_MESSAGE(kept.size() < reply.size(), "the reply is kept whole: it asks nothing of view");
+    const std::string id = viewIdIn(kept);
+    TEST_ASSERT_FALSE_MESSAGE(id.empty(), "a cut reply names nothing view can fetch");
+    TEST_ASSERT_TRUE_MESSAGE(viewShows(b, id, reply), "view does not bring the whole reply back");
+  }
+}
+
+// A known gap (27 Dec 2026, item 142 of the program's list, for the next version): a call's argument over the head's bound (Claude
+// 36,500 B, the custom endpoint 10,625 B) is kept as a stub that names a view id, and view shows the stub again, though the whole
+// text lies on the card. A file write names read_file instead, which works. The body is what must hold when the gap is closed.
+inline void test_a_long_argument_that_was_kept_as_a_stub_cannot_be_read_back() {
   TXB_WAITS_FOR("PENDING RB-N3", "RB-E1a");
   txb::Battery b;
-  const std::string arg = std::string(5000, 'l') + "-ARG-END", reply = std::string(13000, 'r') + "-REPLY-END";
-  b.model.push(sp::call("write_file", "{\"path\":\"notes/l.md\",\"text\":\"" + arg + "\"}"));
-  b.model.push(sp::say(reply));
+  BoundView v(b);
+  const std::string arg = std::string(40000, 'l') + "-ARG-END";
+  b.model.push(sp::call("take_text", "{\"text\":\"" + arg + "\"}"));
+  b.model.push(sp::say("done"));
   plain::TurnOutcome out;
-  TXB_OK(b.owner("save", out));
-  // The stubs name what view fetches (ruling 59 item 7: the round trip, not only the handle).
-  std::vector<std::string> ids;
-  for (const tx::Item& it : storedOf(b)) {
-    if (it.kind != tx::ItemKind::Call && it.kind != tx::ItemKind::Assistant) continue;
-    const std::string& x = it.kind == tx::ItemKind::Call ? it.args : it.x;
-    const size_t at = x.find("view id=");
-    if (at == std::string::npos) continue;
-    size_t end = at + 8;
-    while (end < x.size() && x[end] != ']' && x[end] != ' ' && x[end] != '"') ++end;
-    ids.push_back(x.substr(at + 8, end - at - 8));
-  }
-  TEST_ASSERT_EQUAL_MESSAGE(2, (int)ids.size(), "a stubbed argument or reply names nothing view can fetch");
-  b.model.push(sp::call("view", "{\"id\":\"" + ids[0] + "\"}"));
-  b.model.push(sp::call("view", "{\"id\":\"" + ids[1] + "\"}"));
-  b.model.push(sp::say("ok"));
-  TXB_OK(b.owner("show both back", out));
-  TEST_ASSERT_TRUE_MESSAGE(bodyHas(b.model.last(), arg), "view did not fetch the long argument back whole");
-  TEST_ASSERT_TRUE_MESSAGE(bodyHas(b.model.last(), reply), "view did not fetch the long reply back whole");
+  TXB_OK(b.owner("take it", out));
+  std::string kept;
+  for (const tx::Item& it : storedOf(b))
+    if (it.kind == tx::ItemKind::Call) kept = it.args;
+  TEST_ASSERT_TRUE_MESSAGE(kept.size() < arg.size(), "the argument is kept whole: it asks nothing of view");
+  const std::string id = viewIdIn(kept);
+  TEST_ASSERT_FALSE_MESSAGE(id.empty(), "a stubbed argument names nothing view can fetch");
+  TEST_ASSERT_TRUE_MESSAGE(viewShows(b, id, arg), "view does not bring the whole argument back");
 }
 
 inline void test_a_long_owner_message_goes_to_the_inbox_as_a_file() {
@@ -2983,7 +3032,6 @@ inline void test_a_routed_head_sends_the_router_model_selector() {
 }
 
 inline void test_the_log_reopens_when_storage_returns() {
-  TXB_WAITS_FOR("PENDING RB-I3", "RB-E1a");
   txb::Battery b;
   b.files.refuseAll = true;
   TXB_OK(b.boot());
@@ -3146,7 +3194,8 @@ inline void run() {
   RUN_TEST(test_a_receipt_survives_when_the_reply_cannot_be_sent);
   RUN_TEST(test_a_refused_allocation_in_the_resume_seam_is_a_status);
   RUN_TEST(test_a_turn_opens_with_room_when_the_arena_is_nearly_full);
-  RUN_TEST(test_view_fetches_a_long_argument_and_a_long_reply_back);
+  RUN_TEST(test_view_brings_a_long_reply_back_whole);
+  RUN_TEST(test_a_long_argument_that_was_kept_as_a_stub_cannot_be_read_back);
   RUN_TEST(test_a_long_owner_message_goes_to_the_inbox_as_a_file);
   RUN_TEST(test_signed_thinking_over_the_line_limit_keeps_the_turn);
   RUN_TEST(test_guard_inputs_measure_size_and_spend);

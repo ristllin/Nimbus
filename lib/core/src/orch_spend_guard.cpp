@@ -10,6 +10,7 @@
 #include "nimbus/orch/provider_caps.h"   // kSpendFigures (lane E2-SPD1)
 #include "nimbus/orch/connectors_wire.h"   // urlRoutableToProviderHead - the one private-host rule
 #include "nimbus/orch/seam_meter.h"        // kEstimateCharsPerToken, kImageEstimateChars
+#include "nimbus/orch/place_text.h"   // placed (E2-FIX650, 52)
 
 namespace nimbus {
 namespace orch {
@@ -59,18 +60,19 @@ std::string frozenReplyText(const CeilingFacts& f) {
   const std::string d = resetDateText(f.monthKey);
   // Lane E2-COPYB (the owner's copy pass of 15 Dec 2026).
   return "Not answered: your " + formatUsd(f.limitMicro) +
-         " limit for everything is reached for this month. Raise it on the device's web page under Assistant > Usage, or replies start "
-         "again " + (d.empty() ? std::string("once the device has set its clock and the month changes.") : "on " + d + ".");
+         placed(" limit for everything is reached for this month. Raise it on the device's web page under Assistant > Usage, "
+                "or replies start again ") +
+         (d.empty() ? std::string(placed("once the device has set its clock and the month changes.")) : "on " + d + ".");
 }
 
 std::string frozenReplyTextOther() {
-  return "The assistant is paused for now. Ask the device's owner, or try again later.";
+  return placed("The assistant is paused for now. Ask the device's owner, or try again later.");
 }
 std::string helperNotStartedTextOther() {
-  return "Couldn't start that helper right now. Ask the device's owner, or try again later.";
+  return placed("Couldn't start that helper right now. Ask the device's owner, or try again later.");
 }
 std::string helperStoppedTextOther() {
-  return "A helper was stopped before it finished, so its result won't arrive. Ask the device's owner, or try again later.";
+  return placed("A helper was stopped before it finished, so its result won't arrive. Ask the device's owner, or try again later.");
 }
 
 bool FrozenReplyThrottle::allow(const std::string& chat, bool owner, uint32_t episode, uint32_t nowMs) {

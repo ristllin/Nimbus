@@ -204,16 +204,20 @@ padded to 16 B). `tools/release_gate/check_tls_block.py --sources` fails any oth
 of one of the four, in src/, lib/ or include/ (CI's gate-logic job, run_gate), and the same tool fails a built image
 whose block is over 16 B (the build job, release.yml's per-variant loop, tools/build_all.sh, run_gate).
 
-### ⛔ Nothing logs, touches a file or blocks inside a spinlock
+### ⛔ Nothing logs, touches a file, blocks or allocates inside a spinlock
 
 A `portMUX` critical section, `net::ConfigLockGuard` included, masks interrupts, and newlib's
 recursive FILE lock aborts at a raised level. A durable log write aborted that way on a live
 device on 29 Oct 2026 (fingerprint 2419bf4a): `orchDeviceSink` logged `devsink: lights` while it
 held the config lock (`src/main.cpp:826` at v4.6.1). That is confirmed, decoded frame by frame
 against the matching v4.6.1 build (program 2026-10-18, `evidence/crash-2419bf4a/DECODE.md`).
-Copy under the lock, log after it. `tools/release_gate/check_critical_sections.py` fails on one
-written inside a section, `hlog::log` and `hlog::logf` included. It does not follow calls, so
-check what a helper does.
+Copy under the lock, log after it. Making or growing a memory block there is forbidden too (the allocator
+has its own lock and can search long while interrupts are off): build the text or the list node first and
+`swap` or `splice` it in, or copy into a fixed buffer and build the text after the section.
+`tools/release_gate/check_critical_sections.py` fails on one written inside a section, `hlog::log`,
+`hlog::logf`, `push_back` and a `String` built or added to included. It does not follow calls, so
+check what a helper does. It also misses a text set from an expression or a getter (`g_text = a + b;`,
+`g_text = b.c_str();`), an `auto` copy, a copied `std::vector`, and a text that is a member: look for those by eye.
 
 ### ⛔ A worker task never deletes itself
 

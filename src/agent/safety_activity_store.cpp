@@ -17,6 +17,10 @@
 #include "../sys/errlog.h"               // errlog::kDir
 #include "nimbus/logring.h"              // core::LogRing::redact (portable redaction)
 #include "nimbus/store/persist.h"        // editDurably - the allowlist never outlives its write
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#define NIMBUS_SAFETY_LARGE_MEMORY 1
+#include "nimbus/harness/turn_memory.h"  // PsramFirstScope
+#endif
 #include "../sys/task_reaper.h"   // endThisTask: a worker ends without deleting itself (E2-M1)
 
 using nimbus::orch::SafetyEntry;
@@ -150,6 +154,17 @@ void ensureLoaded() {
   g_loaded = true;
 }
 
+// What every entry point below works under: the card lock, and the log loaded. On engine 2 the log and the allowed list are
+// kept in the large memory, whoever fills or changes them (lane E2-FIX650, item 115: 15 entries kept 3,600 B of the small
+// internal one for good after the first look at the page). With no large memory left a block comes from the internal one, as ever.
+struct Held {
+  memory::Lock lock;
+#ifdef NIMBUS_SAFETY_LARGE_MEMORY
+  PsramFirstScope largeFirst;
+#endif
+  Held() { ensureLoaded(); }
+};
+
 std::string isoNow() {
   time_t t = time(nullptr);
   struct tm tmv;
@@ -161,12 +176,11 @@ std::string isoNow() {
 
 }  // namespace
 
-void begin() { memory::Lock g; ensureLoaded(); }
+void begin() { Held g; }
 
 bool allowed(const std::string& rule, const std::string& sender, const std::string& source,
              const std::string& rawExcerpt) {
-  memory::Lock g;
-  ensureLoaded();
+  Held g;
   SafetyEntry probe;
   probe.rule = rule;
   probe.sender = sender;
@@ -177,8 +191,7 @@ bool allowed(const std::string& rule, const std::string& sender, const std::stri
 
 bool record(SafetyVerdict verdict, const std::string& rule, const std::string& channel,
             const std::string& sender, const std::string& source, const std::string& rawExcerpt) {
-  memory::Lock g;
-  ensureLoaded();
+  Held g;
   SafetyEntry e;
   e.rule = rule;
   e.channel = channel;
@@ -204,8 +217,7 @@ bool record(SafetyVerdict verdict, const std::string& rule, const std::string& c
 }
 
 std::string listJson(bool hasCumuloKey) {
-  memory::Lock g;
-  ensureLoaded();
+  Held g;
   JsonDocument d;
   JsonArray entries = d["entries"].to<JsonArray>();
   for (const auto& e : g_log.entries()) {
@@ -245,19 +257,17 @@ std::string listJson(bool hasCumuloKey) {
 }
 
 bool dismiss(const std::string& id) {
-  memory::Lock g;
-  ensureLoaded();
+  Held g;
   if (!g_log.dismiss(id)) return false;
   writeWhole(kActivityPath, g_log.serialize());
   return true;
 }
 
 ApproveResult approve(const std::string& id, AllowScope scope, std::string& msgOut) {
-  memory::Lock g;
-  ensureLoaded();
+  Held g;
   const SafetyEntry* e = g_log.find(id);
   if (!e) { msgOut = "Entry not found."; return ApproveResult::NotFound; }
-  if (!nimbus::orch::allowRulesApply(e->source)) { msgOut = nimbus::orch::kRailApprovalLine; return ApproveResult::Rejected; }
+  if (!nimbus::orch::allowRulesApply(*e)) { msgOut = nimbus::orch::kRailApprovalLine; return ApproveResult::Rejected; }
   // ContentClass is a real scope ONLY for a genuine narrow category. A coarse rule
   // (the moderation-classifier block, which carries no sub-category) would make the
   // allow match every future block on that gate: a global off switch, which the whole
@@ -307,8 +317,7 @@ ApproveResult approve(const std::string& id, AllowScope scope, std::string& msgO
 }
 
 RevokeResult revokeAllow(const std::string& id) {
-  memory::Lock g;
-  ensureLoaded();
+  Held g;
   switch (nimbus::store::editDurably(
       g_allow, [&](SafetyAllowlist& a) { return a.revoke(id); }, persistAllow)) {
     case nimbus::store::DurableEdit::Unchanged: return RevokeResult::NotFound;
@@ -330,8 +339,7 @@ void reportRunOne(const std::string& id) {
   SafetyEntry e;
   bool found = false;
   {
-    memory::Lock g;
-    ensureLoaded();
+    Held g;
     const SafetyEntry* p = g_log.find(id);
     if (p) { e = *p; found = true; }
   }
@@ -362,7 +370,7 @@ void reportRunOne(const std::string& id) {
   // Publish the snapshot under the shared serializer (the same lock listJson holds to
   // read it), so the web task never sees a torn std::string mid-update. The TLS POST
   // above ran WITHOUT the lock - only this brief assignment is guarded.
-  memory::Lock g;
+  Held g;
   g_reportLastMsg     = msg;
   g_reportLastOutcome = oc;
   g_reportLastId      = id;
@@ -381,8 +389,7 @@ void reportTask(void*) {
 
 ReportRequest requestReport(const std::string& id, std::string& msgOut) {
   {
-    memory::Lock g;
-    ensureLoaded();
+    Held g;
     if (!g_log.find(id)) { msgOut = "Entry not found."; return ReportRequest::NotFound; }
   }
   if (!nimbus::orch::reportAvailable(store::hasCumuloKey())) {
@@ -406,8 +413,7 @@ ReportRequest requestReport(const std::string& id, std::string& msgOut) {
 }
 
 std::string consoleSummary() {
-  memory::Lock g;
-  ensureLoaded();
+  Held g;
   int blocked = 0, suspected = 0, active = 0;
   for (const auto& e : g_log.entries()) {
     if (e.verdict == SafetyVerdict::Blocked) blocked++; else suspected++;

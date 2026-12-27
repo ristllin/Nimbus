@@ -27,10 +27,11 @@ bool isDroppedRequestHeader(const std::string& nameLower) {
   return false;
 }
 
-// Allowlist of response headers forwarded in the `res` frame.
+// Allowlist of response headers forwarded in the `res` frame. The page opened through the cloud reads x-nimbus-queued (a
+// change waits for the running answer) as it does at home; retry-after is a busy device's own waiting time.
 bool isKeptResponseHeader(const std::string& nameLower) {
-  static const char* kKeep[] = {"content-type",     "cache-control",   "etag",
-                                "content-encoding", "content-disposition", "location"};
+  static const char* kKeep[] = {"content-type",     "cache-control",       "etag",     "content-encoding",
+                                "content-disposition", "location", "retry-after", "x-nimbus-queued"};
   for (const char* k : kKeep)
     if (nameLower == k) return true;
   return false;

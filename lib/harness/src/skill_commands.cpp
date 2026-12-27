@@ -6,6 +6,7 @@
 
 #include "nimbus/harness/builtin_skills.h"
 #include "nimbus/harness/skill_store.h"
+#include "nimbus/orch/place_words.h"
 
 namespace agent {
 
@@ -123,11 +124,16 @@ std::string skillResultText(const std::string& id, const SkillResult& r) {
   return "Done.";
 }
 
+// Lane E2-FIX650: a Virtual Nimbus has no /skill command; there the step is its page's.
+static bool onInstance() { return nimbus::orch::place() == nimbus::orch::Place::Instance; }
+#define NIMBUS_SKILLS_PAGE " on your Nimbus page under Assistant > Skills."
+
 std::string skillSelfApproveNotice(const std::string& id, int rev, bool created) {
   (void)rev;
-  return std::string("The assistant ") + (created ? "added" : "changed") + " the skill \"" + id +
-         "\" and is using it (you let it change skills without asking). "
-         "Reply /skill show " + id + " to read it, or /skill auto off to review changes first.";
+  const std::string said = std::string("The assistant ") + (created ? "added" : "changed") + " the skill \"" + id +
+                           "\" and is using it (you let it change skills without asking). ";
+  if (onInstance()) return said + "Read it" NIMBUS_SKILLS_PAGE;
+  return said + "Reply /skill show " + id + " to read it, or /skill auto off to review changes first.";
 }
 
 std::string skillSaveNotes(const SkillResult& r) {
@@ -137,12 +143,15 @@ std::string skillSaveNotes(const SkillResult& r) {
 }
 
 std::string skillProposalNotice(const std::string& id, const SkillResult& r) {
-  const std::string tail = " Reply /skill show " + id + " to read it, /skill approve " + id +
-                           " to turn it on, or /skill deny " + id + " to drop it.";
+  const std::string tail = onInstance() ? std::string(" Read it and turn it on, or drop it," NIMBUS_SKILLS_PAGE)
+                                        : " Reply /skill show " + id + " to read it, /skill approve " + id +
+                                              " to turn it on, or /skill deny " + id + " to drop it.";
   if (r.outcome == SkillOutcome::EditProposed)
     return "The assistant wants to change the skill \"" + id + "\". It keeps using the current version until you "
-           "decide. Reply /skill show " + id + " to see the change, /skill approve " + id + " to accept it, or /skill "
-           "deny " + id + " to keep the current one.";
+           "decide." +
+           (onInstance() ? std::string(" See the change and accept or refuse it" NIMBUS_SKILLS_PAGE)
+                         : " Reply /skill show " + id + " to see the change, /skill approve " + id +
+                               " to accept it, or /skill deny " + id + " to keep the current one.");
   if (r.outcome == SkillOutcome::Replaced)
     return "The assistant updated its new skill \"" + id + "\". It stays off until you approve it." + tail;
   return "The assistant saved a new skill (a how-to it learned), \"" + id + "\". It stays off until you approve it." +

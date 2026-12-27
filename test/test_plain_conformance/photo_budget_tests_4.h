@@ -256,6 +256,8 @@ inline void run5();
 inline void run6();
 inline void run7();
 inline void run8();
+inline void run9();
+inline void run10();
 inline void run4() {
   RUN_TEST(test_a_warm_turn_uploads_one_photo_and_moves_no_other_id);
   RUN_TEST(test_a_restart_with_44_ids_and_an_album_names_the_album_by_id);
@@ -275,6 +277,8 @@ inline void run4() {
   run6();
   run7();
   run8();
+  run9();
+  run10();
 }
 
 }  // namespace photo_budget_tests
@@ -283,3 +287,5 @@ inline void run4() {
 #include "photo_budget_tests_6.h"
 #include "photo_budget_tests_7.h"
 #include "photo_budget_tests_8.h"
+#include "photo_view_place_tests.h"
+#include "photo_blind_head_tests.h"

@@ -2543,8 +2543,14 @@ void beginWeb(const WebConfig& wc) {
   // single-writer there, so the AsyncTCP task only ever stages.
   s_server.on("/api/loops", HTTP_GET, [](AsyncWebServerRequest* r) {
     if (authBlocked(r)) return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    const bool queued = agent::loops::webMutationsWaiting();   // asked before the list is read (E2-FIX650)
+#endif
     AsyncWebServerResponse* res = nimbus::net::admission::bodyResponse(r, 200, "application/json", agent::loops::loopsJson());
     res->addHeader("Cache-Control", "no-store");
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    if (queued) res->addHeader("X-Nimbus-Queued", "1");   // a list has no room for it: a change waits for the running turn
+#endif
     r->send(res);
   });
   s_server.on("/api/loops", HTTP_POST, [](AsyncWebServerRequest* r) {

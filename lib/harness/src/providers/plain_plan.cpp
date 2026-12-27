@@ -498,6 +498,7 @@ struct Builder {
   std::vector<std::pair<std::string, tx::PhotoAbsent>> viewNever;   // E2-Z35: views no place could take (state d)
   // E2-Z35: a state-d view's reason: u unreadable, r the row's limits, l larger than a place, n no place.
   std::vector<std::pair<std::string, char>> viewWhy;
+  std::string gaveUp;   // E2-FIX650 (111): the photo of an earlier message whose place a view has in this request ("": none)
   // E2-Z35 (ruling 138 item 1): the facts a photo's line reads: its place in its message ("k of n"), the photos each
   // turn showed at its open (TurnOpen::photos: an arrival photo the turn sent), and the views each closed turn
   // sent (its e item's "sent:p<ref>" events: every photo an answered request of the turn carried).
@@ -707,6 +708,12 @@ bool rowTakes(const RowRules& r, size_t rank, const PhotoBytes& px) {
   return !(px.fileId.empty() && r.imageMaxBytes && px.len > r.imageMaxBytes);
 }
 
+// How many of the photos in view the row's count lets ride: the first ones.
+size_t photosRowTakes(const Builder& b) {
+  const size_t n = b.f.photos.size();
+  return b.f.rules.imagesMax ? std::min<size_t>(b.f.rules.imagesMax, n) : n;
+}
+
 // A photo of an owner message: pixels when the open turn shows it (by file id, else inline bytes
 // spliced at send time), else its stub line. False when nothing is sent (a part whose ref is not a
 // photo ref has nothing to name).
@@ -734,7 +741,7 @@ bool overInlineBudget(const Builder& b, const std::string& ref, bool inlineNow =
 // force (85,000 B, after a fall-over too) the earlier turns' photos past the newest four are not carried (a view can
 // place them).
 bool floorDrops(const Builder& b, const std::string& ref) {
-  if (overInlineBudget(b, ref)) return true;
+  if (b.in.photosOff || ref == b.gaveUp || overInlineBudget(b, ref)) return true;
   if (!b.in.bodyCap || b.in.bodyCap > nimbus::orch::tx::kFloorHeadBodyCap) return false;
   size_t earlier = 0, ownCount = 0;
   for (const std::string& r : b.f.photos) {
@@ -781,6 +788,11 @@ bool cameBackInline(const Builder& b, const tx::Item& u, const std::string& ref,
   return px.fileId.empty() && !px.inlineOk && !b.in.inlineOnly && u.turn != b.in.turn->turn && overInlineBudget(b, ref, true);
 }
 
+// Past the row's count only, and of an earlier message: a view may show the photo, and its line says so (E2-FIX650, 111).
+bool viewMayShow(const Builder& b, const tx::Item& u, const PhotoBytes& px) {
+  return u.turn != b.in.turn->turn && rowTakes(b.f.rules, 0, px);
+}
+
 bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, bool opens) {
   tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
   bool absent = photoAbsent(b.in, p.ref, why);
@@ -790,7 +802,7 @@ bool photoPiece(Builder& b, const tx::Item& u, uint32_t idx, const tx::Part& p, 
   const bool got = shown && readInView(b, p.ref, px);
   if (got && cameBackInline(b, u, p.ref, px)) return photoLinePiece(b, u, idx, p, opens, nullptr);
   if (got && !rowTakes(b.f.rules, (size_t)(pos - b.f.photos.begin()), px)) {
-    absent = true;
+    absent = !viewMayShow(b, u, px);
     why = tx::PhotoAbsent::OverLimit;
   } else if (got && (!px.fileId.empty() || (px.bytes && px.len && imageMime(px.mime)))) {
     const uint16_t at = b.photo(px, p.ref, b.factAt(idx, partOrdinal(u, p)));   // E2-P2: this message's own part
@@ -1183,9 +1195,9 @@ size_t viewBytesCap(const Builder& b) {
 size_t viewPlaces(const Builder& b) {
   size_t places = viewCountCap(b);
   const size_t cap = b.f.rules.imagesMax;
-  size_t carried = 0;   // the photos in view this request carries (a floor head's earlier ones past four are not)
-  for (const std::string& r : b.f.photos) carried += !floorDrops(b, r);
-  const size_t inView = cap ? std::min(carried, cap) : carried;
+  // The photos in view this request carries: not those past the row's count, nor a floor head's earlier ones past four.
+  size_t inView = 0;
+  for (size_t i = 0; i < b.f.photos.size() && (!cap || i < cap); ++i) inView += !floorDrops(b, b.f.photos[i]);
   if (cap) places = std::min(places, cap - inView);
   if (b.in.bodyCap) {
     if (b.in.bodyCap <= nimbus::orch::tx::kFloorHeadBodyCap) places = std::min<size_t>(places, kFloorEarlierInView);
@@ -1298,7 +1310,7 @@ Status viewedSizeOf(const Builder& b, const std::string& ref, PhotoBytes& px) {
 bool viewedSize(const Builder& b, const std::string& ref, PhotoBytes& px) { return viewedSizeOf(b, ref, px).ok(); }
 
 // State d's reason for a view no place on this route can take (0: a place could): u unreadable, r the row's limits,
-// l larger than a place, n no place at all.
+// l larger than a place, n no place at all. (viewCandidate's own: o, no photo rides in the rest of this turn.)
 char viewNoPlace(const Builder& b, const std::string& ref, size_t places, size_t realRoom, size_t& n) {
   PhotoBytes px;
   const Status st = viewedSizeOf(b, ref, px);
@@ -1326,20 +1338,20 @@ void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, 
       std::any_of(b.viewNever.begin(), b.viewNever.end(), [&](const auto& v) { return v.first == ref; }))
     return;
   tx::PhotoAbsent why = tx::PhotoAbsent::Blind;
-  if (photoAbsent(b.in, ref, why)) {
-    b.viewNever.emplace_back(ref, why);
+  const bool absent = photoAbsent(b.in, ref, why);
+  if (absent || b.in.photosOff) {   // photosOff: this head refused others in this turn, so none rides now (E2-FIX650, 107)
+    if (!absent) b.viewWhy.emplace_back(ref, 'o');
+    b.viewNever.emplace_back(ref, absent ? why : tx::PhotoAbsent::OverLimit);
     return;
   }
-  // In view (E2-Z45 item 1): state c only where the row attaches it at its rank; past the row's count or refused by
-  // it, state d with its true reason (a photo whose read fails is placed by its message's piece: viewStateLine).
-  const auto pos = std::find(b.f.photos.begin(), b.f.photos.end(), ref);
-  if (pos != b.f.photos.end() && !floorDrops(b, ref) && !leftAtItsMessage(b, ref)) {
-    const size_t rank = (size_t)(pos - b.f.photos.begin());
+  // In view (E2-Z45 item 1): state c only where the row attaches it at its rank; refused by the row, state d with its true
+  // reason (a photo whose read fails is placed by its message's piece: viewStateLine). Past the row's count its message has
+  // its line, so a view of it asks for a place as one of a photo out of view does (E2-FIX650, 111).
+  const size_t rank = (size_t)(std::find(b.f.photos.begin(), b.f.photos.end(), ref) - b.f.photos.begin());
+  if (rank < photosRowTakes(b) && !floorDrops(b, ref) && !leftAtItsMessage(b, ref)) {
     PhotoBytes px;
-    const bool known = viewedSize(b, ref, px);
-    const char d = b.f.rules.imagesMax && rank >= b.f.rules.imagesMax ? 'n' : known && !rowTakes(b.f.rules, rank, px) ? 'r' : 0;
-    if (!d) return;
-    b.viewWhy.emplace_back(ref, d);
+    if (!viewedSize(b, ref, px) || rowTakes(b.f.rules, rank, px)) return;
+    b.viewWhy.emplace_back(ref, 'r');
     b.viewNever.emplace_back(ref, tx::PhotoAbsent::OverLimit);
     return;
   }
@@ -1375,14 +1387,38 @@ void placeViews(Builder& b, const std::vector<ViewCand>& cands, size_t places, s
   }
 }
 
-// Before the pieces: the open turn's views that carry their photo, not placed in this turn first, then newest, within
-// the places, the host's view bytes and the route's real bytes; once the turn froze, only last request's places.
-void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
-  const size_t places = viewPlaces(b), realRoom = viewRealBytes(b);
+// The open turn's views that could carry their photo, newest first; the others' reasons in viewWhy and viewNever.
+std::vector<ViewCand> viewCandidates(Builder& b, const std::vector<size_t>& order, tx::Item& it, size_t places, size_t realRoom) {
   std::vector<ViewCand> cands;
+  b.viewWhy.clear(), b.viewNever.clear();
   for (auto at = order.rbegin(); at != order.rend(); ++at)
     if (b.in.items->get(*at, it).ok() && it.kind == tx::ItemKind::Result && it.ok && it.turn == b.in.turn->turn)
       viewCandidate(b, it, (uint32_t)*at, places, realRoom, cands);
+  return cands;
+}
+
+// Lane E2-FIX650, item 111: a view this route could show but for the model's count of photos: the oldest earlier message's
+// last photo in view gives its place up and goes as its line, never one of the turn's own. False: none has a place to give, or
+// another limit leaves the view none either.
+bool placeGivenUp(Builder& b) {
+  if (std::none_of(b.viewWhy.begin(), b.viewWhy.end(), [](const auto& w) { return w.second == 'n'; })) return false;
+  for (size_t i = b.f.rules.imagesMax ? photosRowTakes(b) : 0; i-- > 0 && b.gaveUp.empty();) {
+    const std::string& ref = b.f.photos[i];   // sent before too: in any message of the open turn it is the turn's own
+    const bool own = std::any_of(b.facts.begin(), b.facts.end(),
+                                 [&](const Builder::PhotoFact& f) { return f.ref == ref && f.turn == b.in.turn->turn; });
+    if (!own && !floorDrops(b, ref)) b.gaveUp = ref;
+  }
+  if (!viewPlaces(b)) b.gaveUp.clear();
+  return !b.gaveUp.empty();
+}
+
+// Before the pieces: the open turn's views that carry their photo, not placed in this turn first, then newest, within
+// the places, the host's view bytes and the route's real bytes; once the turn froze, only last request's places.
+void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
+  size_t places = viewPlaces(b);
+  const size_t realRoom = viewRealBytes(b);
+  std::vector<ViewCand> cands = viewCandidates(b, order, it, places, realRoom);
+  if (!places && placeGivenUp(b)) cands = viewCandidates(b, order, it, places = viewPlaces(b), realRoom);
   const TurnPhotos* tp = b.in.turnPhotos;
   if (tp && tp->frozen) {   // E2-Z45 item 3: the places that froze, through the head in force's limits
     std::vector<ViewCand> kept;
@@ -1391,6 +1427,7 @@ void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
     cands.swap(kept);
   }
   placeViews(b, cands, places, realRoom);
+  if (b.viewPick.empty()) b.gaveUp.clear();   // no view may take it now (the turn's placements are used up): the photo stays
 }
 
 // The photos the views hold in this request, each with its place in its message.
@@ -1415,9 +1452,9 @@ std::string viewNoPlaceLine(const Builder& b, const std::string& ref, const std:
   if (why == 'm') return head + R::kViewNoMemory;
   if (why == 'r') return never = tx::PhotoAbsent::OverLimit, std::string();   // "over the model limit"
   if (why == 'l') return head + R::kViewTooLarge;
-  if (b.f.rules.imagesMax && b.f.photos.size() >= b.f.rules.imagesMax)   // the photos in view fill the row
+  if (why != 'o' && b.f.rules.imagesMax && b.f.photos.size() >= b.f.rules.imagesMax)   // the photos in view fill the row
     return head + R::kViewNoRoom + std::to_string(b.f.rules.imagesMax) + R::kViewNoRoomEnd;
-  return head + R::kViewNoPlace;   // the body has no room for one more photo
+  return head + R::kViewNoPlace;   // the body has no room for one more photo, or none rides now
 }
 
 // Review K4 (E2-PHO2): a photo its own message cannot carry, at a result that holds no place: what the message's piece met
@@ -1430,6 +1467,12 @@ const char* readTrouble(const Builder& b, const std::string& ref) {
   namespace R = texts::tool_results;
   if (std::find(b.viewNoMemory.begin(), b.viewNoMemory.end(), ref) != b.viewNoMemory.end()) return R::kViewNoMemory;
   return std::find(b.viewUnread.begin(), b.viewUnread.end(), ref) != b.viewUnread.end() ? R::kViewPhotoUnread : nullptr;
+}
+
+// The photo rides at its message: in view and below the row's count. Past it a view waits for a place, or gave way (a, b).
+bool ridesAtItsMessage(const Builder& b, const std::string& ref) {
+  const auto pos = std::find(b.f.photos.begin(), b.f.photos.end(), ref);
+  return (size_t)(pos - b.f.photos.begin()) < photosRowTakes(b) && carriedInView(b, pos, ref);
 }
 
 // E2-Z35 (PC-0523): the line of an open-turn view whose photo this request does not carry, in exactly one of four
@@ -1446,7 +1489,7 @@ std::string viewStateLine(const Builder& b, const std::string& ref, uint32_t idx
   const bool elsewhere = std::any_of(b.viewPick.begin(), b.viewPick.end(),
                                      [&](const auto& v) { return v.first == ref && v.second != idx; });
   if (elsewhere) return head + R::kViewAbove;   // c: at a newer view
-  if (!left && carriedInView(b, std::find(b.f.photos.begin(), b.f.photos.end(), ref), ref))   // c: attached?
+  if (!left && ridesAtItsMessage(b, ref))   // c: attached?
     return head + (std::find(b.refs.begin(), b.refs.end(), ref) != b.refs.end() ? R::kViewAbove : R::kViewPhotoUnread);
   if (everPlaced(b, ref)) return head + R::kViewEarlierStep;   // b
   if ((b.in.turnPhotos && b.in.turnPhotos->frozen) || b.turnPlacementsUsed)   // E2-Z68: no later view either
@@ -1524,6 +1567,13 @@ bool viewedPhotoContent(Builder& b, const tx::Item& it, uint32_t idx, const std:
   return true;
 }
 
+// The answer a result came in, with the call the provider ran just before it; 0: a tool of the device's gave it.
+uint16_t ranIn(const Builder& b, uint32_t wid) {
+  if (b.out.pieces.empty()) return 0;
+  const Piece& call = b.out.pieces.back();
+  return (call.flags & kRan) && call.id == wid ? call.answer : 0;
+}
+
 // A result: whole or its stored stub (tx::showResult decides; the stub text is the one computed at
 // capture, never rewritten here); not ok is an error only with content (an empty one is refused).
 void resultPiece(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
@@ -1545,10 +1595,13 @@ void resultPiece(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
   p.item = idx;
   p.turn = it.turn;
   p.id = wid;
+  p.answer = ranIn(b, wid);
   if (!text.empty()) {
     p.src = src;
     if (!it.ok) p.flags |= kError;
-    if (!viewedPhotoContent(b, it, idx, text, p) && src == Src::Line) p.line = b.line(std::move(own));
+    if (viewedPhotoContent(b, it, idx, text, p)) p.flags |= kReshaped;
+    else if (src == Src::Line) p.line = b.line(std::move(own));
+    if (src == Src::St) p.flags |= kReshaped;
   }
   b.out.pieces.push_back(p);
 }
@@ -1560,7 +1613,10 @@ void callPiece(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
   const uint32_t wid = b.id(row.wid);
   Piece& p = b.add(PieceKind::Call, idx, it.turn);
   p.id = wid;
+  p.answer = (uint16_t)(it.rd + 1);
+  if (tx::ranThere(it.cp)) p.flags |= kRan;
   if (b.f.sendable(args)) p.src = &args == &it.st ? Src::St : Src::Args;
+  if (p.src == Src::St) p.flags |= kReshaped;
 }
 
 void notePiece(Builder& b, const tx::Item& it, uint32_t idx) {
@@ -1577,9 +1633,12 @@ void itemPieces(Builder& b, const tx::Item& it, uint32_t idx, const Row& row) {
     case tx::ItemKind::User:
       ownerPieces(b, it, idx);
       return;
-    case tx::ItemKind::Assistant:   // blank text is not kept (emitsBlock)
-      b.add(PieceKind::AssistantText, idx, it.turn).src = Src::X;
+    case tx::ItemKind::Assistant: {   // blank text is not kept (emitsBlock)
+      Piece& p = b.add(PieceKind::AssistantText, idx, it.turn);
+      p.src = Src::X;
+      p.answer = (uint16_t)(it.rd + 1);
       return;
+    }
     case tx::ItemKind::DeviceNote:
       notePiece(b, it, idx);
       return;
@@ -1653,9 +1712,55 @@ void systemPlan(const SystemBlocks& s, SystemPlan& sp) {
   sp.digestsMark = sp.shown[2];
 }
 
-// The two message marks: the last block of the previous turn (when it is not the last block) and the
-// moving last block. Reasoning is never a mark.
-void messageMarks(Plan& out, uint32_t openTurn) {
+// ---- lane E2-FIX650, item 97: where the stable mark finds the conversation ----
+// Claude's store keeps an entry only where a request had a mark, and a read from a mark goes back over a limited number of
+// blocks: about 20 by the documentation (platform.claude.com, "Prompt caching", read 27 Dec 2026). Measured the same day on
+// claude-haiku-5-5: an entry 21 blocks behind the mark was found, one 22 blocks behind it was not. By the documentation calls
+// directly after each other count as one, results too.
+constexpr size_t kLookback = 21;
+bool onePosition(const Piece& a, const Piece& b) {
+  return a.kind == b.kind && (a.kind == PieceKind::Call || a.kind == PieceKind::Result);
+}
+// The closed turn whose answers end at `end`, as [first, end]: notes of the device's behind them may be a turn of their own.
+size_t answeredFrom(const std::vector<Piece>& ps, size_t end) {
+  size_t i = end;
+  while (i && !ps[i].answer) --i;
+  const uint32_t turn = ps[i].turn;
+  while (i && ps[i - 1].turn == turn) --i;
+  return i;
+}
+// The newest block a request of that turn ended on that this request holds with the same bytes ahead of it: each request of a
+// turn ended where an answer begins, and what the turn sent in another form (its thinking, a result that is its stub now)
+// changes every byte after it. SIZE_MAX: none.
+size_t lastSameEnd(const Builder& b, size_t first, size_t end) {
+  const std::vector<Piece>& ps = b.out.pieces;
+  size_t best = SIZE_MAX, row = ps[first].item;
+  for (size_t i = first + 1; i <= end; ++i) {
+    if (ps[i].answer && ps[i].answer != ps[i - 1].answer) best = i - 1;
+    bool other = ps[i].flags & kReshaped;
+    for (; row < ps[i].item; ++row) other = other || (b.f.rows[row].kind == tx::ItemKind::RoundMeta && !b.f.rows[row].keep);
+    if (other) break;
+  }
+  return best;
+}
+// Where a stable mark finds the conversation: on the previous turn's last block, `end`, as ever, unless its search would not reach
+// that entry: then on the entry itself: after ten or more connector calls in one answer (each call and each result is a position),
+// and after eleven or more tool rounds behind something the turn sent in another form. Those rounds are stored anew in any case.
+size_t storedEnd(const Builder& b, size_t end) {
+  const std::vector<Piece>& ps = b.out.pieces;
+  const size_t at = lastSameEnd(b, answeredFrom(ps, end), end);
+  if (at == SIZE_MAX) return end;
+  size_t behind = 0;
+  for (size_t i = end; i > at; --i) behind += !onePosition(ps[i - 1], ps[i]);
+  return behind > kLookback ? at : end;
+}
+
+// The two message marks: the last block of the previous turn (when it is not the last block) and the moving last block.
+// Reasoning is never a mark. Where the first would not find the conversation (storedEnd), a third one does; the first stays, so
+// that what comes after it finds this request's own entry for the owner's lifetime. Four marks are the most a request may have:
+// that request gives up the digests' one, whose bytes stand inside both.
+void messageMarks(Builder& b, uint32_t openTurn) {
+  Plan& out = b.out;
   size_t last = out.pieces.size();
   for (size_t i = out.pieces.size(); i-- > 0;)
     if (out.pieces[i].kind != PieceKind::Meta) {
@@ -1667,7 +1772,11 @@ void messageMarks(Plan& out, uint32_t openTurn) {
   for (size_t i = last + 1; i-- > 0;) {
     const Piece& p = out.pieces[i];
     if (p.kind == PieceKind::Meta || p.turn >= openTurn) continue;
-    if (i != last) out.pieces[i].flags |= kMarkStable;
+    const Dialect wire = b.in.route ? b.in.route->dialect : b.in.turn->dialect;
+    if (i == last) break;
+    out.pieces[i].flags |= kMarkStable;
+    const size_t at = wire == Dialect::AnthropicMessages ? storedEnd(b, i) : i;
+    if (at != i) out.pieces[at].flags |= kMarkStable, out.system.digestsMark = false;
     break;
   }
   out.pieces[last].flags |= kMarkMoving;
@@ -1708,10 +1817,12 @@ void planPhotosOf(const Builder& b, PlanPhotos& pp) {
   pp.viewPlaces = (uint16_t)viewPlaces(b);
   for (const auto& v : b.viewNever) pp.never.push_back(v.first);
   // E2-Z45 item 1: a photo in view that this request does not carry (its read failed, or the real bytes shed it) is
-  // no place a view can give: a view of it is no progress.
-  for (const std::string& ref : b.f.photos)
+  // no place a view can give: a view of it is no progress. Past the row's count a view of it may (E2-FIX650, 111).
+  for (size_t i = 0; i < photosRowTakes(b); ++i) {
+    const std::string& ref = b.f.photos[i];
     if (!floorDrops(b, ref) && std::find(pp.attached.begin(), pp.attached.end(), ref) == pp.attached.end())
       pp.never.push_back(ref);
+  }
 }
 
 // Lane E2-MDL1: signed thinking is bound to everything before it (models.toml thinking_bound; the coordinator's ruling
@@ -1795,7 +1906,7 @@ Status plan(const RenderInput& in, FragmentOk sendable, Plan& out) {
     planPhotosOf(b, *in.planPhotos);
     boundForms(b, out);
   }
-  messageMarks(out, in.turn->turn);
+  messageMarks(b, in.turn->turn);
   return Status::success();
 }
 

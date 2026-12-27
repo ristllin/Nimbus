@@ -1,6 +1,7 @@
 #include "nimbus/orch/provider_caps.h"
 
 #include "nimbus/orch/budget_command.h"   // liftSentence: the freeze notice names the command
+#include "nimbus/orch/degraded.h"         // kNoOtherAnswers
 
 #include <atomic>
 #include <cstdio>
@@ -9,6 +10,7 @@
 
 #include "nimbus/orch/provider_slots.h"
 #include "nimbus/orch/usage_ledger.h"   // usagePeriodKey - the budget's own period
+#include "nimbus/orch/place_text.h"   // placed (E2-FIX650, 52)
 
 namespace nimbus {
 namespace orch {
@@ -493,8 +495,12 @@ std::string capResetText(uint32_t periodKey, uint8_t resetDay) {
   return std::to_string(resetDay ? resetDay : 1) + " " + kMonths[next % 12];
 }
 
-// The provider as a noun before "spend" ("custom endpoint", never "your custom endpoint").
+// The provider's name in brackets or in a list: "Custom endpoint", as every other line of engine 2 writes it (lane E2-FIX650,
+// 116); never "your custom endpoint".
 std::string spendNoun(const std::string& slug) {
+#if NIMBUS_SPEND_FIGURES
+  if (slug == "custom") return "Custom endpoint";
+#endif
   const std::string n = providerName(slug);
   return n.rfind("your ", 0) == 0 ? n.substr(5) : n;
 }
@@ -504,30 +510,49 @@ std::string spendNoun(const std::string& slug) {
 // device away from its web page is never stuck).
 namespace {
 std::string servicePhrase(const std::string& slug) { return "your AI service (" + spendNoun(slug) + ")"; }
+#if NIMBUS_SPEND_FIGURES
+// Lane E2-FIX650 (116): Tavily serves the web search alone; its limit stops that and no answer.
+bool searchOnly(const std::string& slug) { return slug == "tavily"; }
+#endif
 }  // namespace
 
 std::string providerFreezeText(const CapFacts& f) {
   std::string s = "Replies, voice, photos and memory through " + servicePhrase(f.provider) +
                   " are paused: this month's spending reached the " + formatUsd(f.capMicro) +
+#if NIMBUS_SPEND_FIGURES
+                  " limit you set." + (f.othersAnswer ? " The other AI services keep working." : kNoOtherAnswers);
+  if (s.back() == ' ') s.pop_back();   // the card's words end with one
+  if (searchOnly(f.provider))
+    s = "Web search through " + spendNoun(f.provider) + " is paused: this month's spending reached the " +
+        formatUsd(f.capMicro) + " limit you set.";
+#else
                   " limit you set. The other AI services keep working.";
+#endif
   const std::string d = capResetText(f.periodKey, f.resetDay);
   s += d.empty() ? " It starts again next month." : " It starts again on " + d + ".";
   // The command filled with this service's own name and the next step up (E2-COPYB's shared liftSentence), else the
   // web page.
   const std::string lift = liftSentence(f.provider, "its monthly limit", f.capMicro, f.spentMicro);
-  return s + (lift.empty() ? " To raise it now, use the device's web page under Assistant > Usage." : lift);
+  return s + (lift.empty() ? placed(" To raise it now, use the device's web page under Assistant > Usage.") : lift);
 }
 
 std::string providerWarnText(const CapFacts& f) {
+#if NIMBUS_SPEND_FIGURES
+  if (searchOnly(f.provider))
+    return "Heads-up: about " + formatUsd(f.spentMicro) + " spent on web search through " + spendNoun(f.provider) +
+           " this month, " + std::to_string(ProviderCaps::kWarnPercent) + "% of the " + formatUsd(f.capMicro) +
+           placed(" limit you set. At the limit, it pauses until next month. Change it on the device's web page under "
+                  "Assistant > Usage.");
+#endif
   return "Heads-up: about " + formatUsd(f.spentMicro) + " spent on " + servicePhrase(f.provider) + " this month, " +
          std::to_string(ProviderCaps::kWarnPercent) + "% of the " + formatUsd(f.capMicro) +
-         " limit you set. At the limit, replies through it pause until next month. Change it on the device's web page "
-         "under Assistant > Usage.";
+         placed(" limit you set. At the limit, replies through it pause until next month. Change it on the device's web page "
+                "under Assistant > Usage.");
 }
 
 std::string dailyWarnText(uint64_t spentMicro, uint64_t thresholdMicro) {
   return "Heads-up: about " + formatUsd(spentMicro) + " spent on AI today, more than your " + formatUsd(thresholdMicro) +
-         " daily alert. Nothing has been stopped. To change the alert, go to Assistant > Usage on the device's web page.";
+         placed(" daily alert. Nothing has been stopped. To change the alert, go to Assistant > Usage on the device's web page.");
 }
 
 std::string capsMigrationText(const std::vector<CapRule>& rules, bool overallActive,
@@ -542,7 +567,7 @@ std::string capsMigrationText(const std::vector<CapRule>& rules, bool overallAct
                   "). When one is reached, the assistant stops using that service and the others keep working.";
   s += overallActive ? " An overall monthly limit of " + formatUsd(overallLimitMicro) + " also applies."
                      : std::string(" No overall monthly limit applies.");
-  return s + " Change them on the device's web page under Assistant > Usage.";
+  return s + placed(" Change them on the device's web page under Assistant > Usage.");
 }
 
 }  // namespace orch

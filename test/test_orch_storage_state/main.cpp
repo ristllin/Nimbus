@@ -231,8 +231,8 @@ static std::string slurp(const char* path) {
 static void test_the_builders_quote_only_fixed_words_by_hand() {
   const std::set<std::string> fixed = {
       "NIMBUS_FW_BUILD", "otaupd::statusStr()", "now.length() ? now : \"unsynced\"",
-      "nimbus::power::trendStr(in.batteryEst.chargeState)", "::sfx::tierStr()", "kPostures[p >= 0 && p <= 2 ? p : 1]",
-      "nimbus::profileName(g_selector.user())", "nimbus::profileName(g_selector.resolve())", "sfxsync::statusStr()",
+      "nimbus::power::trendStr(in.batteryEst.chargeState)", "::sfx::tierStr()", "kPostures[posture >= 0 && posture <= 2 ? posture : 1]",
+      "nimbus::profileName(user)", "nimbus::profileName(inForce)", "sfxsync::statusStr()",
       "otaupd::runningSlot()",
       "nimbus::orch::fetchPolicyName(\n      nimbus::orch::fetchPolicyFromInt(agent::store::fetchPolicy()))"};
   struct Builder {

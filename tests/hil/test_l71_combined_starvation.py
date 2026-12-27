@@ -350,7 +350,7 @@ def _e2_no_memory() -> str:
     import pathlib
 
     h = pathlib.Path(__file__).resolve().parents[2] / "lib/harness/include/nimbus/harness/plain/deliver.h"
-    m = re.search(r'noMemoryLine\(\) \{\s*return "([^"]*)";\s*\}', h.read_text(encoding="utf-8"))
+    m = re.search(r'noMemoryLine\(\) \{\s*return (?:placed\()?"([^"]*)"\)?;\s*\}', h.read_text(encoding="utf-8"))
     assert m, "noMemoryLine is not one literal in plain/deliver.h"
     return m.group(1)
 

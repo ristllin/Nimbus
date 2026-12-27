@@ -166,9 +166,10 @@ std::string beat(const char* step) { return squeeze(std::string("nimbus::pollwat
 }  // namespace
 
 // The loop task checks at every pass: tick() is a plain statement at the top level of
-// loop(), before anything that can return early, never under a condition.
+// loopPass(), which loop() calls first, before anything that can return early, never under a condition.
 void test_loop_checks_every_pass() {
-  const std::string body = bodyOf("src/main.cpp", "void loop() {");
+  TEST_ASSERT_EQUAL_size_t(0, bodyOf("src/main.cpp", "\nvoid loop() {").find("loopPass();"));
+  const std::string body = bodyOf("src/main.cpp", "static void loopPass() {");
   const std::string call = squeeze("nimbus::pollwatch::tick();");
   const size_t at = body.find(call);
   TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, "loop() no longer calls pollwatch::tick()");

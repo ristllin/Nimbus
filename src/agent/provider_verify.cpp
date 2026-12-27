@@ -1507,6 +1507,33 @@ static void pumpDiscoverySlowClock(uint32_t now) {
   s_slowAt = now + nimbus::orch::kWorkspaceRecheckMs;
   if (discovery::active() && !g_wsq.queued()) g_wsq.request(now, 0);
 }
+
+// The sweep asked for after a delay (armSweep), the one after boot too.
+static void pumpArmedSweep(uint32_t now) {
+  static bool s_bootArmed = false;
+  if (!s_bootArmed && store::hasMistralKey()) {
+    s_bootArmed = true;
+    armSweep(90000);
+  }
+  if (g_sweepArmed && (int32_t)(now - g_sweepAt.load()) >= 0) {
+    g_sweepArmed = false;
+    (void)discovery::requestSweep();
+  }
+}
+
+// Lane E2-FIX650 (item 114): startTask refuses this worker for two figures, and a refusal costs the sweep two minutes and one
+// of its three tries. A page load is over in seconds, so the pump looks for the room first, once a second (WorkspaceProbeQueue
+// look). One log line for a wait.
+static bool roomForDiscovery(uint32_t gen) {
+  const uint32_t freeB = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  const uint32_t resting = nimbus::heapwatch::restingLargest();
+  const bool room = nimbus::heapwatch::spawnVerdict(kVerifyStackBytes, freeB, false) == nimbus::heapwatch::SpawnVerdict::Ok &&
+                    !deferReason(resting, (uint32_t)VERIFY_MIN_MAX8)[0];
+  const WorkspaceProbeQueue::Room seen = g_wsq.look(gen, room);
+  if (seen == WorkspaceProbeQueue::Room::Began)
+    alogf("discovery: waits for memory (internal free %u, resting largest %u)", (unsigned)freeB, (unsigned)resting);
+  return seen == WorkspaceProbeQueue::Room::Start;
+}
 #endif
 
 static bool pumpDiscovery(uint32_t now, bool inTurn, bool online) {
@@ -1519,19 +1546,12 @@ static bool pumpDiscovery(uint32_t now, bool inTurn, bool online) {
     rearmWorkspaceProbe(gen, "could not start the worker", /*countsTry=*/true);
   return true;
 #else
-  static bool s_bootArmed = false;
-  if (!s_bootArmed && store::hasMistralKey()) {
-    s_bootArmed = true;
-    armSweep(90000);
-  }
-  if (g_sweepArmed && (int32_t)(now - g_sweepAt.load()) >= 0) {
-    g_sweepArmed = false;
-    (void)discovery::requestSweep();
-  }
+  pumpArmedSweep(now);
   if (discovery::applyFlags()) g_wsq.request(now, 0);
   pumpDiscoverySlowClock(now);
   if (!g_wsq.due(now) || inTurn || !online) return false;
   const uint32_t gen = g_wsq.generation();
+  if (!roomForDiscovery(gen)) return false;
   if (!startTask("mistral", /*wsOnly=*/true))
     rearmWorkspaceProbe(gen, "could not start the worker", /*countsTry=*/true);
   return true;

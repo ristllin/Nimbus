@@ -30,8 +30,9 @@
 // kWarmS and kHourWarmS keep the engine's own 30-second margin (tx::kColdGapS 270 for 300). A counted turn whose gap
 // was warm under the lifetime it ran, with no setting change since the previous request, that read almost nothing
 // (under a tenth of P) had its prefix rewritten for another reason (a compaction, a refreeze): it is left out.
-// A request carries at most 20 blocks back to a mark (Anthropic's lookback); a turn with more tool blocks than that
-// after the stable mark reads less than this model says, under both lifetimes alike.
+// A read goes about 20 blocks back from a mark (Anthropic's lookback). After a turn with more than that behind its last entry
+// the next request can use, the stable mark stands on that entry instead (plain_plan.cpp storedEnd); a turn with more tool
+// blocks than that after the stable mark still reads less than this model says, under both lifetimes alike.
 // Every turn is priced at the head's CURRENT price (what the setting would cost from now on); only records of the
 // current head model count.
 namespace nimbus {

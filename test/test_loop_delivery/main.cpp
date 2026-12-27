@@ -13,9 +13,11 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <list>
 #include <string>
 
 #include "nimbus/orch/loop_delivery.h"
+#include "nimbus/orch/staged_batch.h"
 
 using nimbus::orch::buildFireRequest;
 using nimbus::orch::CreatedBy;
@@ -426,14 +428,18 @@ static void test_hasstanding_uses_the_delivery_rule() {
 // Lane E2-Z3 (G81): a web delete (the Routines page, the Wake-ups cancel) forgets the routine's state
 // file on engine 2 as /loop delete does (cancelLoop, then scheduledev::forget), and only after the
 // loops lock is released (forget takes the card lock). A pin: the seam is Arduino-only.
-static void test_a_web_delete_forgets_the_routine_state_after_the_lock() {
-  FILE* f = std::fopen("src/agent/loops_subsystem.cpp", "rb");
-  if (!f) { TEST_FAIL_MESSAGE("src/agent/loops_subsystem.cpp not readable"); return; }
+static std::string sourceOf(const char* path) {
+  FILE* f = std::fopen(path, "rb");
+  TEST_ASSERT_NOT_NULL_MESSAGE(f, path);
   std::string src;
   char buf[4096];
   size_t n;
   while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) src.append(buf, n);
   std::fclose(f);
+  return src;
+}
+static void test_a_web_delete_forgets_the_routine_state_after_the_lock() {
+  const std::string src = sourceOf("src/agent/loops_subsystem.cpp");
   const size_t fn = src.find("void drainWebMutations() {");
   TEST_ASSERT_TRUE_MESSAGE(fn != std::string::npos, "drainWebMutations not found");
   const size_t end = src.find("\n}\n", fn);
@@ -449,8 +455,67 @@ static void test_a_web_delete_forgets_the_routine_state_after_the_lock() {
   TEST_ASSERT_TRUE_MESSAGE(forget != std::string::npos && forget > unlock, "forget must run after the lock is released");
 }
 
+// Lane E2-FIX650: the page reads the routines and wake-ups back after a change. A change counts as waiting until it is
+// applied, not until it is taken; one staged meanwhile waits for the next batch; the order stays.
+static void test_fix650_a_staged_change_waits_until_it_is_applied() {
+  using nimbus::orch::StagedBatch;
+  std::list<std::string> staged, done;
+  StagedBatch none;
+  none.open(staged);
+  TEST_ASSERT_NULL(none.next());
+  none.close(staged, done);
+  TEST_ASSERT_EQUAL(0, done.size());
+  staged = {"a", "b", "c"};
+  StagedBatch batch;
+  batch.open(staged);
+  std::string applied;
+  while (const std::string* change = batch.next()) {
+    TEST_ASSERT_FALSE_MESSAGE(staged.empty(), "taken, not applied, and nobody can see it");
+    applied += *change;
+    staged.push_back(*change + "2");   // the page again, while this one is applied
+  }
+  TEST_ASSERT_EQUAL_STRING("abc", applied.c_str());
+  batch.close(staged, done);
+  TEST_ASSERT_EQUAL(3, done.size());
+  TEST_ASSERT_TRUE((staged == std::list<std::string>{"a2", "b2", "c2"}));
+  StagedBatch last;
+  last.open(staged);
+  while (last.next()) {}
+  last.close(staged, done);
+  TEST_ASSERT_TRUE(staged.empty());
+  TEST_ASSERT_EQUAL(6, done.size());
+}
+
+// GET /api/wakeups says so in its object, GET /api/loops (a list) in a header (design v6.5.0 B6).
+static void test_fix650_the_wake_ups_answer_says_that_a_change_waits() {
+  using nimbus::orch::withQueued;
+  TEST_ASSERT_EQUAL_STRING(R"({"approvalMode":"ask"})", withQueued(R"({"approvalMode":"ask"})", false).c_str());
+  TEST_ASSERT_EQUAL_STRING(R"({"queued":true,"approvalMode":"ask"})", withQueued(R"({"approvalMode":"ask"})", true).c_str());
+  TEST_ASSERT_EQUAL_STRING("{}", withQueued("{}", true).c_str());
+}
+
+// Both answers ask whether a change waits BEFORE they read the table: asked after it, a change applied in between would
+// make the old list look like the result. A pin: the seams are Arduino-only.
+static void test_fix650_the_answers_ask_for_a_waiting_change_before_they_read_the_table() {
+  const std::string loops = sourceOf("src/agent/loops_subsystem.cpp"), web = sourceOf("src/net/webui.cpp");
+  const auto before = [](const std::string& src, const char* from, const char* first, const char* second) {
+    const size_t at = src.find(from), end = src.find("\n}", at), f = src.find(first, at), s = src.find(second, at);
+    TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, from);
+    TEST_ASSERT_TRUE_MESSAGE(f != std::string::npos && s != std::string::npos && f < s && s < end, from);
+  };
+  before(loops, "\nString wakeupsJson() {", "webMutationsWaiting()", "Lock lk;");
+  before(loops, "\nString wakeupsJson() {", "Lock lk;", "orch::withQueued(");
+  before(web, "s_server.on(\"/api/loops\", HTTP_GET,", "agent::loops::webMutationsWaiting()", "agent::loops::loopsJson()");
+  before(web, "s_server.on(\"/api/loops\", HTTP_GET,", "agent::loops::loopsJson()", "addHeader(\"X-Nimbus-Queued\", \"1\")");
+  before(loops, "\nvoid drainWebMutations() {", "batch.open(s_pending);", "batch.close(s_pending, done);");
+  before(loops, "\nvoid drainWebMutations() {", "}   // the loops lock is released here", "batch.close(s_pending, done);");
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_fix650_a_staged_change_waits_until_it_is_applied);
+  RUN_TEST(test_fix650_the_wake_ups_answer_says_that_a_change_waits);
+  RUN_TEST(test_fix650_the_answers_ask_for_a_waiting_change_before_they_read_the_table);
   RUN_TEST(test_channel_of_every_slug);
   RUN_TEST(test_a_web_delete_forgets_the_routine_state_after_the_lock);
   RUN_TEST(test_every_channel_has_a_label);

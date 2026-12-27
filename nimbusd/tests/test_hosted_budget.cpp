@@ -95,7 +95,10 @@ int main() {
     t.ok(orch::installedHistoryProfile() == orch::HistoryProfile::Full, "every head keeps the default");
     const orch::ContextBudget c = orch::headContextBudget("anthropic", "claude-sonnet-5-5", true, {});
     t.eqi((long)c.historySoftBytes, 94464, "the direct head keeps v5.1.2's fold mark");
-    t.ok(told.fits && told.line.find("/budget profile") != std::string::npos, "the line names the profile that fits");
+    // Lane E2-FIX650: an instance has no /budget command, so the line names none; what would fit is still known.
+    t.ok(told.fits && told.line.find("/budget") == std::string::npos &&
+             told.line.find("Nothing changes unless you raise the limit.") != std::string::npos,
+         "the line names no command an instance does not have");
     std::string web, tg, again2;
     t.ok(b.take(orch::NoticeChannel::Web, web) && web == told.line, "the web chat is owed the line");
     t.ok(b.take(orch::NoticeChannel::Telegram, tg) && tg == told.line, "and Telegram's owner chat");

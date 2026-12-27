@@ -15,6 +15,7 @@
 #include "../support/fake_platform.h"
 #include "../support/fake_provider_deps.h"
 #include "nimbus/harness/jobs.h"
+#include "nimbus/orch/place_words.h"
 #include "nimbus/net/tg_poll_sched.h"   // tgPollBesideAgentsS (item 28)
 #include "nimbus/orch/spend_ceiling.h"
 #include "nimbus/orch/provider_park.h"   // lane DEF2: the provider-limit pause
@@ -2972,6 +2973,17 @@ static void test_a_helper_that_cannot_be_stored_says_it_will_not_survive_a_resta
   TEST_ASSERT_TRUE(ack.find("On it.", 1) == std::string::npos);   // replaced, not appended
   TEST_ASSERT_TRUE(ack.find("[job0000 \xC2\xB7 anthropic/good-m]") != std::string::npos);
   TEST_ASSERT_TRUE(LogCapture::contains("journal record job0000 not stored"));
+  {   // on a Virtual Nimbus the same line names no device (lane E2-FIX650, 52)
+    orch::setPlace(orch::Place::Instance);
+    Rig hosted;
+    hosted.store.refusePuts = true;
+    hosted.eng->enqueueSpawn(sp("a"), "chat1");
+    hosted.eng->pump();
+    orch::setPlace(orch::Place::Device);
+    const std::string& there = hosted.delivered.at(0).second;
+    TEST_ASSERT_TRUE_MESSAGE(there.rfind("On it. Your Nimbus's storage is full", 0) == 0, there.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(there.find("device") == std::string::npos, there.c_str());
+  }
   const std::string ledger = r.eng->spawnLedgerText("chat1");
   TEST_ASSERT_TRUE(ledger.find("a restart would lose it") != std::string::npos);
   // A second helper within ten minutes: no second line.

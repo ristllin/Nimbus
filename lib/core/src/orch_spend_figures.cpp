@@ -5,6 +5,7 @@
 
 #include "nimbus/orch/budget_command.h"   // liftSentence, kBudgetDay
 #include "nimbus/orch/provider_caps.h"
+#include "nimbus/orch/place_text.h"   // placed (E2-FIX650, 52)
 
 #if NIMBUS_SPEND_FIGURES   // an engine-1 image has none of it
 namespace nimbus {
@@ -24,13 +25,13 @@ std::string dayCapText(uint64_t spentMicro, uint64_t capMicro) {
   return usd2("The assistant is paused for today: today's spending (%s) reached your %s daily cap. It starts again at "
               "midnight.",
               spentMicro, capMicro) +
-         (lift.empty() ? " To keep going now, raise the cap on the device's web page under Assistant > Usage."
-                       : lift + " Or raise it on the device's web page under Assistant > Usage.");
+         (lift.empty() ? placed(" To keep going now, raise the cap on the device's web page under Assistant > Usage.")
+                       : lift + placed(" Or raise it on the device's web page under Assistant > Usage."));
 }
 
 std::string monthWarnText(uint64_t spentMicro, uint64_t warnMicro) {
-  return usd2("Heads-up: about %s spent on AI this month, more than your %s monthly alert. Nothing has been stopped. To "
-              "change the alert, go to Assistant > Usage on the device's web page.",
+  return usd2(placed("Heads-up: about %s spent on AI this month, more than your %s monthly alert. Nothing has been stopped. To "
+                     "change the alert, go to Assistant > Usage on the device's web page."),
               spentMicro, warnMicro);
 }
 
@@ -69,7 +70,7 @@ std::string dayCapClause(uint64_t capMicro, bool stopped) {
               capMicro);
 }
 
-const char* dayStopLine() { return NIMBUS_DAY_STOP_LINE; }
+const char* dayStopLine() { return placed(NIMBUS_DAY_STOP_LINE); }
 
 std::string dayStopParkWords(const std::string& provider) {
   return "paid requests to " + provider + " are paused: today's spending cap is reached";
@@ -124,8 +125,8 @@ void adoptReopenedFile(SpendCeiling& c, DaySpend& d, MonthSpend& m, ProviderCaps
 }
 
 const char* figuresUnreadText() {
-  return "The device couldn't read its saved spending settings: your daily cap and monthly warning wait until it can. "
-         "A figure you set now applies at once.";
+  return placed("The device couldn't read its saved spending settings: your daily cap and monthly warning wait until it can. A "
+                "figure you set now applies at once.");
 }
 
 FigureNotice figureNoticeOwed(FigureNotice which, const SpendCeiling& c, const DaySpend& d, const MonthSpend& m,

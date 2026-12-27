@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "nimbus/orch/budget_command.h"  // budgetCommandsInstalled
 #include "nimbus/orch/day_start.h"       // runningDay, calendarDay, clockSet
 #include "nimbus/orch/loops.h"           // civilFromDays
 #include "nimbus/orch/spend_ceiling.h"   // addSatMicro
@@ -122,11 +123,12 @@ bool largestFit(const BudgetFile& f, const GovernorFacts& g, HistoryProfile& out
 std::string tokensNote(uint32_t tokens) { return tokens ? " (" + tokensText(tokens) + ")" : std::string(); }
 
 std::string fitClause(const BudgetAdvice& a, const GovernorFacts& g) {
-  if (a.fits)
+  // Lane E2-FIX650: a Virtual Nimbus has no /budget command, so there no step of it is named.
+  if (a.fits && budgetCommandsInstalled())
     return fmt(" To make it last, reply /budget profile %s: replies remember a little less of the conversation%s and "
                "cost less. Nothing changes unless you do.",
                slug(a.fit), tokensNote(g.dueTokens[(uint8_t)a.fit]).c_str());
-  if (a.profile == HistoryProfile::Tiny) return " Nothing changes unless you raise the limit.";
+  if (a.fits || a.profile == HistoryProfile::Tiny) return " Nothing changes unless you raise the limit.";
   return " Remembering less of the conversation wouldn't be enough to stay under it. Nothing changes unless you raise "
          "the limit.";
 }

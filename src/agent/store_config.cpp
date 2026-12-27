@@ -31,6 +31,8 @@ static String keyFor(const std::string& host) {
   return String();
 }
 
+String storedKeyOf(const std::string& slug) { return keyFor(slug); }
+
 HarnessConfig harnessConfigFromStore() {
   HarnessConfig c;
   auto& p = c.provider;

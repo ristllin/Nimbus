@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/orch/degraded.h"   // kNoOtherAnswers
 #include "nimbus/orch/provider_caps.h"
 #include "nimbus/orch/provider_park.h"
 #include "nimbus/orch/usage_ledger.h"
@@ -386,6 +387,28 @@ static void test_copy_goldens() {
   w.spentMicro = 40100000;
   std::string out;
   out += "[provider freeze]\n" + providerFreezeText(f) + "\n";
+  // Lane E2-FIX650 (116): with no other service that can answer the notice says so, in the status card's words.
+  CapFacts alone = f;
+  alone.othersAnswer = false;
+  TEST_ASSERT_TRUE(providerFreezeText(alone).find(kNoOtherAnswers) != std::string::npos);
+  TEST_ASSERT_TRUE(providerFreezeText(alone).find("keep working") == std::string::npos);
+  out += "[provider freeze, no other service can answer]\n" + providerFreezeText(alone) + "\n";
+  CapFacts custom = f;
+  custom.provider = "custom";
+  TEST_ASSERT_TRUE(providerFreezeText(custom).find("your AI service (Custom endpoint)") != std::string::npos);
+  out += "[provider freeze, the custom endpoint]\n" + providerFreezeText(custom) + "\n";
+  // Tavily serves the web search alone: its limit stops that, and no reply (the review of 27 Dec 2026).
+  CapFacts search = f, searchWarn = w;
+  search.provider = searchWarn.provider = "tavily";
+  for (const bool others : {true, false}) {
+    search.othersAnswer = others;
+    TEST_ASSERT_TRUE(providerFreezeText(search).rfind("Web search through Tavily is paused: ", 0) == 0);
+    for (const char* no : {"Replies", "photos", "AI service", "keep working", "No other provider"})
+      TEST_ASSERT_TRUE_MESSAGE(providerFreezeText(search).find(no) == std::string::npos, no);
+  }
+  TEST_ASSERT_TRUE(providerWarnText(searchWarn).find("replies") == std::string::npos);
+  out += "[provider freeze, Tavily]\n" + providerFreezeText(search) + "\n";
+  out += "[provider warning, Tavily]\n" + providerWarnText(searchWarn) + "\n";
   out += "[provider warning]\n" + providerWarnText(w) + "\n";
   out += "[daily warning]\n" + dailyWarnText(5200000, 5 * kUsd) + "\n";
   out += "[migration, provider limits, overall off]\n" + capsMigrationText(lumiRules(), false, 20 * kUsd) + "\n";

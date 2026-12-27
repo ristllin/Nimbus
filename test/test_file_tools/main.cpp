@@ -930,7 +930,7 @@ static void test_the_recent_files_are_the_persons_own() {
   }
   // Both files of a helper on the device, its report and what it made, are filed as its chat's person's (as rig.h does).
   const std::string seam = sourceOf("src/agent/orchestrator_plain.cpp");
-  TEST_ASSERT_TRUE(seam.find("files::saveText(project, file, text, err, chatPrincipal(chatId).ns)") != std::string::npos);
+  TEST_ASSERT_TRUE(seam.find("files::saveText(project, file, plain::agentReportFile(text), err, chatPrincipal(chatId).ns)") != std::string::npos);
   TEST_ASSERT_TRUE(seam.find("captureProviderFile(backend, fileId, fileName, project, name, tag, chatPrincipal(chatId).ns)") !=
                    std::string::npos);
 }

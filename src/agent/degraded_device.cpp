@@ -4,12 +4,15 @@
 #include <mutex>
 #include <new>
 
-#include "nimbus/harness/plain/head_slot.h"   // kHeadSlots
+#include "nimbus/harness/plain/chat_binding.h"   // answeredWithout
+#include "nimbus/harness/plain/head_slot.h"      // kHeadSlots
+#include "nimbus/orch/model_choices.h"           // choiceItems: his order of providers
 
 #include "../sys/agent_log.h"
 #include "files_subsystem.h"
 #include "memory_subsystem.h"
 #include "store.h"
+#include "store_config.h"   // storedKeyOf
 #include "telegram.h"
 
 namespace agent {
@@ -204,6 +207,32 @@ uint32_t generation() {
   std::lock_guard<std::mutex> lk(s->mx);
   return s->debounce.generation();
 }
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// What the owner's next message meets: the same head, rules, order, keys, budgets and pauses its turn reads. On the poll task,
+// which may wait for the ledger.
+bool othersAnswer(const std::string& except) {
+  if (spendStop() != SpendStop::None) return false;   // his limit for everything, or today's: nobody is asked
+  const uint32_t now = (uint32_t)millis();
+  plain::FailoverAsk head;
+  head.provider = store::resolvedOrchHost().c_str();
+  head.model = store::orchModel(String(head.provider.c_str())).c_str();
+  head.held = true;
+  ParkEntry e;
+  const bool parked = plain::parkEntryOf(head.provider, now, e) && e.kind != ParkKind::None;
+  head.heldClass = plain::heldClassOf(parked ? e.kind : ParkKind::None, !parked || e.paused);
+  plain::FallbackPlan plan;
+  plan.rulesJson = store::fallbackRulesJson().c_str();
+  plan.priority = choiceItems(std::string(store::providerPriority().c_str()));
+  plan.open = [now](const std::string& p) {
+    const String slug(p.c_str());
+    std::string why;
+    return store::providerHasKey(slug) &&
+           !plain::headHeld(p, std::string(storedKeyOf(p).c_str()), store::providerOverBudget(slug), now, why);
+  };
+  return plain::answeredWithout(except, head, std::move(plan));
+}
+#endif
 
 void into(JsonObject out) {
   State* s = state();

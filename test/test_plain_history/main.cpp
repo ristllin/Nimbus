@@ -2523,7 +2523,14 @@ std::string figures(const LoopRun& r, const char* name) {
 // The bytes bound: each request carries at most the host's in-view and view bytes (600,000 B each on the device).
 // E2-Z68: on a direct device head the views may carry 1,500,000 B beside the 600,000 B in view (old figure 1,200,000).
 size_t kRequestPhotoBytesMax = 1200000;
-void expectEnds(const LoopRun& r, const char* name, size_t maxRequests, bool seenCheck = true) {
+// `viewed` >= 0: the model views that one photo again every round while it is attached. It keeps its place then and only moves
+// to the newest view's result: one placement, as the engine counts them (turn.h), whatever the number of view calls.
+size_t placementsOf(const LoopRun& r, int photo) {
+  size_t n = 0;
+  for (size_t i = 0; i < r.viewSets.size(); ++i) n += r.viewSets[i].count(photo) && (!i || !r.viewSets[i - 1].count(photo));
+  return n;
+}
+void expectEnds(const LoopRun& r, const char* name, size_t maxRequests, bool seenCheck = true, int viewed = -1) {
   const std::string tag = figures(r, name);
   TEST_MESSAGE(tag.c_str());
   TEST_ASSERT_FALSE_MESSAGE(r.hardGuard, (tag + ": the hard round guard").c_str());
@@ -2532,7 +2539,8 @@ void expectEnds(const LoopRun& r, const char* name, size_t maxRequests, bool see
   TEST_ASSERT_TRUE_MESSAGE(r.attachedBytes <= maxRequests * kRequestPhotoBytesMax, (tag + ": the photo bytes").c_str());
   TEST_ASSERT_FALSE_MESSAGE(r.stateAInLast, (tag + ": the last request promises a later view").c_str());
   for (const auto& kv : r.shownFor)
-    TEST_ASSERT_TRUE_MESSAGE(kv.second.size() <= 2, (tag + ": photo " + std::to_string(kv.first) + " sent for a third view").c_str());
+    TEST_ASSERT_TRUE_MESSAGE((kv.first == viewed ? placementsOf(r, viewed) : kv.second.size()) <= (kv.first == viewed ? 1u : 2u),
+                             (tag + ": photo " + std::to_string(kv.first) + " sent for a third view").c_str());
   TEST_ASSERT_TRUE_MESSAGE(r.lastHasLimit && r.lastToolFree, (tag + ": no tool-free last round with the limit item").c_str());
   TEST_ASSERT_TRUE_MESSAGE(!seenCheck || r.unseenLast.empty(),
                            (tag + ": photo " + (r.unseenLast.empty() ? "" : std::to_string(r.unseenLast[0])) + " not named as seen").c_str());
@@ -2603,14 +2611,23 @@ static void test_e2z35_an_in_view_photo_viewed_every_round_ends_by_the_loop_guar
   expectEnds(r, "(v) in view", 5);
   TEST_ASSERT_TRUE(r.shownFor.empty());
 }
-// (vi) greedy on a row whose images_max the photos in view fill (8 of 8 here; the rows of 4 take no images): no
-// view place at all (state d, said truly), no progress, the loop trip within 4 rounds.
-static void test_e2z35_greedy_on_a_four_image_row_with_four_in_view_ends_by_the_loop_guard() {
+// (v b) a photo out of view, viewed every round: attached from the first view on, no progress after it, the loop trip.
+static void test_fix650_111_an_ordinary_photo_viewed_every_round_ends_by_the_loop_guard() {
+  g_albumBytes = 6000;
+  const LoopRun r = runNoNotes(Model::Fixed);
+  expectEnds(r, "(v b) out of view, every round", 6, true, 6);
+  TEST_ASSERT_EQUAL(1, (int)placementsOf(r, 6));
+  TEST_ASSERT_TRUE_MESSAGE(r.shownFor.at(6).size() > 2, "the control: each view's result had it in turn");
+}
+// (vi) greedy on a row whose images_max the photos in view fill (8 of 8 here): one view a request has the place of the oldest
+// photo of the earlier message (lane E2-FIX650, item 111), so the run ends as (i) does and both others are seen.
+static void test_e2z35_greedy_on_a_row_the_photos_in_view_fill_ends_inside_twelve_requests() {
   g_albumBytes = 6000, g_rowEight = true;
   const LoopRun r = runNoNotes(Model::Greedy, false);
-  expectEnds(r, "(vi) images_max full", 5);
-  // E2-Z45 item 12, whatever the wire: no photo past the eight in view was ever carried.
-  TEST_ASSERT_TRUE_MESSAGE(!r.sentEver.count(8) && !r.sentEver.count(9), figures(r, "(vi)").c_str());
+  expectEnds(r, "(vi) images_max full", 12);
+  expectAllSent(r, "(vi) images_max full");
+  for (const std::set<int>& at : r.viewSets) TEST_ASSERT_TRUE_MESSAGE(at.size() <= 1, figures(r, "(vi): more than one place given up").c_str());
+  TEST_ASSERT_TRUE_MESSAGE(r.maxRequestPhotoBytes <= 8 * 6000u, figures(r, "(vi): more photos than the row takes").c_str());
 }
 
 // B (ruling 138 item 2): a routed floor head (85,000 B) with four 60 KB photos in view and ten views: four views ride
@@ -2689,18 +2706,23 @@ static void test_e2z35_hosted_keeps_an_album_of_ten_in_view_and_a_view_points_at
 }
 
 // (viii) E2-Z45 item 1: ten in view (the hosted caps) on a seeing row that takes 8, the model views photo 9 every
-// round: photo 9 is in view but the row does not attach it, so its view is state d (the row is full), never
-// "attached above", and no progress: the loop trip inside 4 rounds.
-static void test_e2z45_an_in_view_photo_the_row_does_not_take_is_not_attached_above() {
+// round: photo 9 is in view but the row does not attach it at its message, which has its line. Its view has the place of
+// the last of the eight (lane E2-FIX650, item 111), once, and there is no progress after that: the loop trip. The views
+// before the newest say "attached above in this request", and that is true: its pixels are in the request, one time.
+static void test_e2z45_an_in_view_photo_the_row_does_not_take_is_shown_by_its_view() {
   const plain::ViewCapacity keep = g_viewCap;
   g_viewCap = plain::ViewCapacity{10, 2500000, 10, 2500000};
   g_albumBytes = 6000, g_rowEightHosted = true, g_fixedView = 8;
   const LoopRun r = runNoNotes(Model::Fixed, false);
   g_viewCap = keep;
-  expectEnds(r, "(viii) in view, over the row", 5, false);
-  TEST_ASSERT_FALSE_MESSAGE(has(r.last, "photo " + albumRef(8) + " 9 of 10: attached above"), r.last.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(has(r.last, "photo " + albumRef(8) + " 9 of 10: no place for a viewed photo here: the model takes 8"),
-                           r.last.c_str());
+  expectEnds(r, "(viii) in view, over the row", 5, false, 8);
+  const size_t line = r.last.find("[photo " + albumRef(8) + " 9 of 10 "), px = r.last.find(albumPixels(8));
+  TEST_ASSERT_TRUE_MESSAGE(line != std::string::npos && px != std::string::npos && line < px, r.last.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(r.last.find(albumPixels(8), r.last.find('"', px)) == std::string::npos, "photo 9 twice in one request");
+  TEST_ASSERT_EQUAL(8, (int)imageBlocksAny(r.last));
+  TEST_ASSERT_TRUE_MESSAGE(has(r.last, "photo " + albumRef(8) + " 9 of 10: attached above in this request"), r.last.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(r.last.find(albumPixels(7)) == std::string::npos, "the place of the eighth photo");
+  TEST_ASSERT_TRUE_MESSAGE(r.maxRequestPhotoBytes <= 8 * 6000u, figures(r, "(viii): more photos than the row takes").c_str());
 }
 // (ix) E2-Z45 item 2: a view of a ref nothing holds, every round: it fails each time, so no progress.
 static void test_e2z45_a_failing_view_every_round_ends_by_the_loop_guard() {
@@ -2709,21 +2731,23 @@ static void test_e2z45_a_failing_view_every_round_ends_by_the_loop_guard() {
   expectEnds(r, "(ix) no such photo", 5);
 }
 
-// B (ruling 138 item 2): a row whose images_max the photos in view fill gives views no place and says so truly.
-static void test_e2z35_a_full_row_gives_views_no_place_and_says_so() {
+// B (ruling 138 item 2; lane E2-FIX650, item 111): on a row whose images_max the photos in view fill, a view has the place of the
+// oldest earlier message's last photo there: one album here, so the eighth. (With the turn's own photos in all places it has none and says so:
+// test_plain_conformance, test_fix650_111_the_turns_own_photos_never_give_a_place.)
+static void test_e2z35_a_view_on_a_full_row_takes_the_oldest_place() {
   g_rowEight = true;
   Device dev(true);
   seedAlbum(dev);
   bindAlbum(dev, true);
   dev.model.push(sp::calls({viewCall(9, "v9")}));
-  dev.model.push(sp::say("Photo 10 is not here."));
+  dev.model.push(sp::say("Photo 10 shows j."));
   TEST_ASSERT_TRUE(dev.say("what is on photo 10?").ok());
   g_rowEight = false;
   const std::string& r = dev.model.requests().back().body;
-  TEST_ASSERT_TRUE_MESSAGE(has(r, "photo " + albumRef(9) +
-                                      " 10 of 10: no place for a viewed photo here: the model takes 8 photos a request and the "
-                                      "photos in view fill them"),
-                           r.substr(r.size() > 3000 ? r.size() - 3000 : 0).c_str());
+  TEST_ASSERT_FALSE(has(r, "no place for a viewed photo here"));
+  std::string carried;
+  for (int i = 0; i < 10; ++i) carried += r.find(albumPixels(i)) != std::string::npos ? std::to_string(i) + " " : "";
+  TEST_ASSERT_EQUAL_STRING("0 1 2 3 4 5 6 9 ", carried.c_str());
   TEST_ASSERT_EQUAL(8, (int)imageBlocksAny(r));
 }
 // (vii) twelve distinct 450 KB photos on the device: the carried copies stay under the caps (in view 600,000 B and
@@ -4924,6 +4948,18 @@ static void srch3EngineLoop(bool readOn) {
 static void test_srch3_red_one_window_a_call_leaves_the_row_unread() { srch3EngineLoop(false); }
 static void test_srch3_the_turn_that_asks_reads_the_row_in_one_call() { srch3EngineLoop(true); }
 
+// The turns that ask for views round after round.
+static void runViewsWithoutEnd() {
+  RUN_TEST(test_e2z35_a_greedy_model_that_never_takes_notes_ends_inside_twelve_requests);
+  RUN_TEST(test_e2z35_the_cycle_of_the_failed_run_ends_inside_twelve_requests);
+  RUN_TEST(test_e2z35_greedy_over_twenty_photos_stays_bounded);
+  RUN_TEST(test_e2z35_a_photo_too_large_viewed_every_round_ends_by_the_loop_guard);
+  RUN_TEST(test_e2z35_an_in_view_photo_viewed_every_round_ends_by_the_loop_guard);
+  RUN_TEST(test_fix650_111_an_ordinary_photo_viewed_every_round_ends_by_the_loop_guard);
+  RUN_TEST(test_e2z35_greedy_on_a_row_the_photos_in_view_fill_ends_inside_twelve_requests);
+  RUN_TEST(test_e2z35_twelve_large_photos_keep_the_carried_bytes_under_the_cap);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
@@ -4933,13 +4969,7 @@ int main(int, char**) {
   RUN_TEST(test_e2z35_each_state_of_a_view_left_out_has_its_line);
   RUN_TEST(test_e2z35_photos_sent_in_their_turn_read_as_seen_later);
   RUN_TEST(test_e2z35_a_migrated_engine1_row_names_view);
-  RUN_TEST(test_e2z35_a_greedy_model_that_never_takes_notes_ends_inside_twelve_requests);
-  RUN_TEST(test_e2z35_the_cycle_of_the_failed_run_ends_inside_twelve_requests);
-  RUN_TEST(test_e2z35_greedy_over_twenty_photos_stays_bounded);
-  RUN_TEST(test_e2z35_a_photo_too_large_viewed_every_round_ends_by_the_loop_guard);
-  RUN_TEST(test_e2z35_an_in_view_photo_viewed_every_round_ends_by_the_loop_guard);
-  RUN_TEST(test_e2z35_greedy_on_a_four_image_row_with_four_in_view_ends_by_the_loop_guard);
-  RUN_TEST(test_e2z35_twelve_large_photos_keep_the_carried_bytes_under_the_cap);
+  runViewsWithoutEnd();
   RUN_TEST(test_e2z68_a_head_that_needs_all_ten_gets_them_in_one_request);
   RUN_TEST(test_e2p1_the_arrival_request_names_the_photos_in_front_of_the_head);
   RUN_TEST(test_e2p1_a_head_that_needs_views_reads_which_photos_are_in_front_of_it);
@@ -4962,8 +4992,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z68_greedy_and_cycle_end_on_a_direct_device_head);
   RUN_TEST(test_e2z68_twenty_and_twelve_large_on_a_direct_device_head);
   RUN_TEST(test_e2z68_the_routed_floor_head_keeps_four_and_four);
-  RUN_TEST(test_e2z35_a_full_row_gives_views_no_place_and_says_so);
-  RUN_TEST(test_e2z45_an_in_view_photo_the_row_does_not_take_is_not_attached_above);
+  RUN_TEST(test_e2z35_a_view_on_a_full_row_takes_the_oldest_place);
+  RUN_TEST(test_e2z45_an_in_view_photo_the_row_does_not_take_is_shown_by_its_view);
   RUN_TEST(test_e2z45_a_failing_view_every_round_ends_by_the_loop_guard);
   RUN_TEST(test_e2z45_greedy_over_thirty_photos_freezes_with_true_lines);
   RUN_TEST(test_e2z45_a_cut_answer_still_records_what_it_carried);

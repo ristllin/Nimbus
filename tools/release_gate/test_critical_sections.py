@@ -93,6 +93,86 @@ def test_every_forbidden_call_fails_in_every_section_shape():
             assert lines(shape.format(call)) == [1], shape.format(call)
 
 
+SHAPES = [
+    "void f() {{ {1} portENTER_CRITICAL(&m); {0} portEXIT_CRITICAL(&m); }}",
+    "void f() {{ {1} lockConfig(); {0} unlockConfig(); }}",
+    "void f() {{ {1} net::ConfigLockGuard lk; {0} }}",
+]
+
+
+def test_a_block_made_or_grown_inside_a_section_fails():
+    """The allocator takes its own lock and can walk a long free list; interrupts are off meanwhile."""
+    texts = "String s; std::string t; String& u = s;"
+    calls = [
+        "g_q.push_back(id);",
+        "g_q->push_back(id);",
+        "g_q.emplace_back(id);",
+        "g_q.emplace(id);",
+        "g_q.insert(g_q.end(), id);",
+        "g_q.reserve(8);",
+        "out.append(b, n);",
+        "String c = g_code;",
+        "String c(g_code);",
+        "std::string c = g_code;",
+        "g_x = std::string(p).size();",
+        "g_n = String(n).length();",
+        "auto n = std::to_string(4);",
+        "auto* p = new Page;",
+        "p = malloc(4);",
+        "p = heap_caps_malloc(4, caps);",
+        "auto p = std::make_unique<Page>();",
+        's += "x";',
+        "t += g_code;",
+        "u += g_code;",
+        "if (on) s += g_code;",
+        "s = g_code;",
+        "t = g_state.code;",
+        "if (on) t = g_code;",
+        "if (on) x = 1; else t = g_code;",
+    ]
+    for call in calls:
+        for shape in SHAPES:
+            assert lines(shape.format(call, texts)) == [1], shape.format(call, texts)
+
+
+def test_what_makes_no_block_passes():
+    texts = (
+        "String s; uint32_t n; char c[4]; std::list<std::string> one; std::vector<String> v; std::unique_ptr<String> r;"
+    )
+    calls = [
+        "g_q.splice(g_q.end(), one);",
+        "r.swap(g_reply);",
+        "work.swap(g_q);",
+        "n += 4;",
+        "n = g_n;",
+        "const String& ref = s;",
+        "const bool some = !g_q.empty();",
+        "strlcpy(c, g_code, sizeof c);",
+        "s = std::move(g_s);",
+        "g_text.swap(s);",
+        "Status s = g_status;",
+        "newest = 1; renewed(2); restring(3); Strings(4);",
+    ]
+    for call in calls:
+        for shape in SHAPES:
+            assert lines(shape.format(call, texts)) == [], shape.format(call, texts)
+
+
+def test_the_nearest_declaration_says_what_a_name_is():
+    src = "void f() { String s; g = s; }\nvoid h() { size_t s = 0; net::ConfigLockGuard lk; s += 4; s = g_n; }\n"
+    assert lines(src) == []
+    src = "void h() { size_t s = 0; g = s; }\nvoid f(String& s) { net::ConfigLockGuard lk; s += g_code; }\n"
+    assert lines(src) == [2]
+
+
+def test_the_known_list_only_shrinks():
+    """A named place that is gone from the source must leave the list too, and the list never grows."""
+    assert len(cs.KNOWN_ALLOCATIONS) <= 1
+    for path, text in cs.KNOWN_ALLOCATIONS:
+        with open(os.path.join(cs.REPO, path), encoding="utf-8") as f:
+            assert text in [fd.text for fd in cs.scan_source(path, f.read())], path
+
+
 def test_every_log_entry_point_in_agent_log_is_forbidden():
     """A new entry point in agent_log.h must fail the scan the day it lands, not when it first crashes."""
     with open(os.path.join(cs.REPO, "src/sys/agent_log.h"), encoding="utf-8") as f:

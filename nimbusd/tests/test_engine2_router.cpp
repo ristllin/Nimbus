@@ -310,6 +310,62 @@ void caseMember(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// Lane E2-FIX650: another person's chat gets no line about the owner's accounts, as on a board (plain::accountWords): not of his
+// limit, before a turn or in the middle of one, and not of his key. His own chat gets them whole.
+void caseMemberAccountWords(ndtest::Ctx& c) {
+  std::printf("  (f2) the owner's limit and key are not a member's news\n");
+  const auto roles = [](const std::string& chat) { return chat == "555" ? nimbus::orch::Role::User : nimbus::orch::Role::Admin; };
+  const auto lastTo = [](const Rig& r, const std::string& chat) {
+    std::string out;
+    for (const auto& s : r.sent)
+      if (s.first == chat) out = s.second;
+    return out;
+  };
+  for (const char* chat : {"555", "1001"}) {
+    const bool owner = std::string(chat) == "1001";
+    const auto fits = [&](const std::string& said, const char* what) {
+      const auto names = [&said](const char* w) { return said.find(w) != std::string::npos; };
+      const bool his = names("spending limit") || names("access key");
+      c.ok(!said.empty() && his == owner && names("Assistant >") == owner, std::string(what) + (owner ? ", the owner: " : ", a member: ") + said);
+    };
+    {
+      const std::string dir = ndtest::scratchDir("e2f650-limit");
+      Rig r(dir, "cumulo", "anthropic/claude-sonnet-5-5");
+      r.roleOf = roles;
+      c.eq(r.start(), "", "the host starts");
+      r.paused = true;
+      (void)r.host->say(chat, "hello", "tg");
+      fits(lastTo(r, chat), "the limit is reached");
+      c.ok(r.model.requests().empty(), "nothing is asked");
+      ndtest::rmTree(dir);
+    }
+    {
+      const std::string dir = ndtest::scratchDir("e2f650-mid");
+      Rig r(dir, "cumulo", "anthropic/claude-sonnet-5-5");
+      r.roleOf = roles;
+      r.model.push(sp::call("read_file", R"({"path":"notes/a.md"})"));
+      r.model.push(sp::say("never sent"));
+      r.model.after = [&r](size_t) { r.paused = true; };   // the limit is reached while the first answer's tool runs
+      c.eq(r.start(), "", "the host starts");
+      (void)r.host->say(chat, "read it", "tg");
+      fits(lastTo(r, chat), "the limit is reached in the middle of a turn");
+      c.ok(r.model.requests().size() == 1, "the second request is not sent");
+      ndtest::rmTree(dir);
+    }
+    {
+      const std::string dir = ndtest::scratchDir("e2f650-key");
+      Rig r(dir, "anthropic", "claude-haiku-5-5");
+      r.roleOf = roles;
+      c.eq(r.start(), "", "the host starts");
+      r.model.push(sp::httpError(401, R"({"type":"error","error":{"type":"authentication_error","message":"x"}})"));
+      (void)r.host->say(chat, "hello", "tg");
+      fits(lastTo(r, chat), "his key is refused");
+      nimbus::orch::providerPark().noteSuccess("anthropic", nimbus::orch::PaidSeam::Chat);
+      ndtest::rmTree(dir);
+    }
+  }
+}
+
 void caseNoLiteral(ndtest::Ctx& c) {
   std::printf("  (g) the engine-2 host names no provider by a literal\n");
   std::string f = __FILE__;
@@ -364,6 +420,7 @@ int main() {
   caseHeadChange(c);
   caseCeiling(c);
   caseMember(c);
+  caseMemberAccountWords(c);
   caseNoLiteral(c);
   caseHeadTable(c);
   caseZaiBase(c);

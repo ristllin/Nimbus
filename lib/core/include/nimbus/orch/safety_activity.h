@@ -205,12 +205,17 @@ bool isConcreteAllowValue(const std::string& value);
 inline constexpr char kCoarseModerationRule[] = "moderation";
 
 // The source of an entry the new engine's outside-content rails record (a call refused, or kept for approval).
-// Those rails never read the allowlist, so an allow rule minted from such an entry would change nothing.
+// Those rails never read the allowlist, so an allow rule minted from such an entry would change nothing. An entry stored up
+// to v6.4.1 holds it as its rule, and its sentence as the source: it is known by either (lane E2-FIX650).
 inline constexpr char kRailSource[] = "outside-content-rail";
 inline constexpr char kRailApprovalLine[] =
     "The outside-content rule does not use allow rules, so approving here would change nothing. A note it held is "
     "answered under Standing rules on the Memory page; Dismiss clears this entry.";
-inline bool allowRulesApply(const std::string& source) { return source != kRailSource; }
+inline bool allowRulesApply(const SafetyEntry& e) { return e.source != kRailSource && e.rule != kRailSource; }
+// Such an entry: what the assistant wanted (`action`, "change a note") as a sentence, and the call itself as the excerpt, whole:
+// the store redacts before it clamps, so a secret is never cut in two and a character never split.
+SafetyEntry railEntry(bool kept, const std::string& action, const std::string& channel, const std::string& sender,
+                      const std::string& argsJson);
 
 // May an entry with this rule be approved by ContentClass scope? Only when the rule
 // is a genuine, narrow category: non-empty AND not the coarse moderation class. This

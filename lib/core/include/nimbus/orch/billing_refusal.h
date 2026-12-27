@@ -7,6 +7,7 @@
 #include "nimbus/orch/provider_park.h"   // ParkKind, ParkCause: the one cause decision
 #include "nimbus/orch/provider_slots.h"   // findProviderSlot: a slug said as its display name
 #include "nimbus/orch/router_refusals.h"   // a router refusal is decided by its reason
+#include "nimbus/orch/place_text.h"   // placed (E2-FIX650, 52)
 
 // billing_refusal - ONE table for "the provider refused because the account is out
 // of credit or quota", shared by every paid seam (the chat head's Billing step
@@ -138,10 +139,10 @@ __attribute__((noinline)) inline const char* refusalWhy(RefusalWords w) {
     case RefusalWords::Credit:
     case RefusalWords::RouterCredit: return "is out of credit";
     case RefusalWords::Limit: return "is refusing this account, usually for its credit or a limit set on it";
-    case RefusalWords::Model: return "refuses the AI model picked on this device, or this account";
+    case RefusalWords::Model: return placed("refuses the AI model picked on this device, or this account");
     case RefusalWords::KeyOrModel: return "is refusing this access key or the AI model picked for it";
     case RefusalWords::RouterPlan: return "needs credits or a plan for this account";
-    case RefusalWords::RouterLimit: return "reached this device's monthly budget";
+    case RefusalWords::RouterLimit: return placed("reached this device's monthly budget");
     case RefusalWords::RouterHold: return "says this account is on hold";
     case RefusalWords::RouterClamp: return "has too little credit for this request";
     case RefusalWords::Key: break;
@@ -152,8 +153,8 @@ __attribute__((noinline)) inline const char* refusalFix(RefusalWords w) {
   switch (w) {
     case RefusalWords::Credit: return "Add credit on their website";
     case RefusalWords::Limit: return "Check the account on their website";
-    case RefusalWords::Model: return "Pick another model on the device's web page under Assistant > Models";
-    case RefusalWords::KeyOrModel: return "Check both on the device's web page under Assistant > Models";
+    case RefusalWords::Model: return placed("Pick another model on the device's web page under Assistant > Models");
+    case RefusalWords::KeyOrModel: return placed("Check both on the device's web page under Assistant > Models");
     case RefusalWords::RouterCredit:
     case RefusalWords::RouterPlan:
     case RefusalWords::RouterClamp: return parkCauseFix(ParkCause::WalletEmpty);

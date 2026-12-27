@@ -38,6 +38,7 @@
 #include "nimbus/net/tg_poll_sched.h"   // messageWaits (E2-LAT3)
 #include "nimbus/net/tg_reply_drain.h"  // sendTgPartTried (E2-RPT2)
 #include "nimbus/orch/action_rules.h"
+#include "nimbus/orch/file_aids.h"      // endsTorn (E2-FIX650)
 #include "nimbus/orch/journal.h"
 #include "nimbus/orch/model_refresh.h"   // LocalTurnWait
 #include "nimbus/orch/provider_park.h"   // the closed provider of a refused start
@@ -235,7 +236,7 @@ struct Device {
                              const std::string& text, const std::string&) {
       std::string path;
       if (kept.unsaved || prj != plain::kAgentsProject || !plain::agentReportPath(tag, name, path).ok()) return std::string();
-      kept.saved[path] = text;
+      kept.saved[path] = plain::agentReportFile(text);   // orchestrator_plain.cpp jobFileDeps
       return "[saved: " + path + "]";
     };
     j.turnInFlight = [this] { return inTurn; };
@@ -510,7 +511,12 @@ static void test_a_started_job_reports_back_as_its_own_turn() {
   dev.pumps(4);
   TEST_ASSERT_EQUAL(1, dev.reportsRun);
   TEST_ASSERT_EQUAL(1, (int)kept.saved.count("agents/job0000-trip-prices.md"));
-  TEST_ASSERT_EQUAL_STRING("Fares: London to York 42 GBP.", kept.saved["agents/job0000-trip-prices.md"].c_str());
+  // E2-FIX650 (104): whole, and with a line end: a read of it must not say that its writing may have been cut short.
+  const std::string& file = kept.saved["agents/job0000-trip-prices.md"];
+  TEST_ASSERT_EQUAL_STRING("Fares: London to York 42 GBP.\n", file.c_str());
+  TEST_ASSERT_FALSE(orch::aids::endsTorn(file.size(), file.back()));
+  TEST_ASSERT_EQUAL_STRING("two\nlines\n", plain::agentReportFile("two\nlines\n").c_str());
+  TEST_ASSERT_EQUAL_STRING("", plain::agentReportFile("").c_str());
   const std::string body = dev.model.last().body;
   TEST_ASSERT_TRUE_MESSAGE(has(body, "[agent report] trip prices id=job0000 saved whole as agents/job0000-trip-prices.md"),
                            body.c_str());

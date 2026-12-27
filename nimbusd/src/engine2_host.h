@@ -516,7 +516,7 @@ class Engine2Host {
       return nullptr;
     }
     if (paused()) {   // fail closed: no head or summarizer request past the ceiling, on any channel
-      if (o_.deliver) o_.deliver(chat, kPausedLine);
+      if (o_.deliver) o_.deliver(chat, pausedLineFor(chat));
       stated = "plain-rig:paused";
       return nullptr;
     }
@@ -972,7 +972,16 @@ class Engine2Host {
     g.nowMs = [] { return uint32_t(vclock::steadyMs()); };
     if (o_.priority) g.standIn = [this](nimbus::orch::ErrorClass cls) { return standInOpen(cls); };   // G01
     g.services = [this](std::vector<plain::ServiceState>& out) { servicesFor(out); };   // E2-FBK1
+    g.limitChat = [this](const std::string& chat) { return limitChatOf(chat); };
     return g;   // no inbound screen (the instance has no classifier) and no per-provider limit
+  }
+  // Lane E2-FIX650: the owner's accounts are no member's news, as on a board: his limit's and key's lines go to a chat of his role,
+  // every other chat gets the one neutral line (plain::accountWords).
+  plain::LimitChat limitChatOf(const std::string& chat) const {
+    return plain::LimitChat{false, chat == o_.chatId || roleOf(chat) == nimbus::orch::Role::Admin};
+  }
+  std::string pausedLineFor(const std::string& chat) const {
+    return plain::accountWords(limitChatOf(chat).owner, kPausedLine, chat);
   }
 
   // ---- lane E2-Z2 (G01): fail-over, the stand-in and the park's re-check ---------------------------
@@ -1455,7 +1464,7 @@ class Engine2Host {
                         plain::surface::turnEndTags(row));
     if (!o_.captureRow) return;
     if (stopped) {
-      (void)o_.captureRow(chat, "system", kPausedLine, "e2");
+      (void)o_.captureRow(chat, "system", pausedLineFor(chat), "e2");
       return;
     }
     if (t.out.delivered && !t.out.text.empty()) (void)o_.captureRow(chat, "assistant", t.out.text, turnTags(row));
@@ -1617,6 +1626,7 @@ class Engine2Host {
     d.services = [this](std::vector<plain::ServiceState>& out) { servicesFor(out); };   // E2-FBK1
     d.photoInline = [this](const std::string& ref, plain::PhotoBytes& out) { return photoInlineFor(ref, out); };
     d.samePerson = samePersonFn();   // E2-HST1
+    d.limitChat = [this](const std::string& chat) { return limitChatOf(chat); };   // lane E2-FIX650
     d.railPending = notes_.railPending([this](const plain::TurnCtx& t, const plain::ToolCall& c) { return railSkill(t, c); });
   }
   plain::Status railSkill(const plain::TurnCtx& t, const plain::ToolCall& c) {
@@ -1642,17 +1652,18 @@ class Engine2Host {
     // Lane E2-R8b: the ceiling stopped the turn: the pause line in place of the failure line, and nothing after it.
     if (pausedTold_) return true;
     std::string text = raw;
+    const std::string dest = !to.empty() ? to : curChat_.empty() ? o_.chatId : curChat_;
     if (gate_.refused() != gateSeen_) {
       gateSeen_ = gate_.refused();
       pausedTold_ = true;
-      text = kPausedLine;
+      text = pausedLineFor(dest);
     }
     const std::string& part = text;   // the binding's owner lines come in the instance's words (ownerLineWords)
     if (!o_.deliver) {
       unsent_.push_back(part);
       return false;
     }
-    o_.deliver(!to.empty() ? to : curChat_.empty() ? o_.chatId : curChat_, part);
+    o_.deliver(dest, part);
     sent_.push_back(part);
     return true;
   }

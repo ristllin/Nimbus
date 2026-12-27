@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "../support/scripted_provider/scripted_provider.h"
+#include "../support/tx_battery/driver.h"   // txb::Battery: a conversation that reaches its body cap (lane E2-FIX650)
 #include "nimbus/harness/plain/agents.h"   // agentReportNote: a report turn's note (lane E2-INT630)
 #include "nimbus/harness/plain/arg_types.h"   // registerMore: engine 2's `more` (lane E2-CCH2)
 #include "nimbus/harness/plain/chat_binding.h"
@@ -2133,6 +2134,8 @@ static void test_cch1_a_change_between_turns_moves_the_marks_and_keeps_the_prefi
   }
 }
 
+#include "lookback_tests.h"   // lane E2-FIX650
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_checker_catches_a_silent_rewrite_and_the_oracle_excuses_a_listed_one);
@@ -2205,5 +2208,13 @@ int main(int, char**) {
   RUN_TEST(test_cch1_one_hour_bodies_equal_the_base_golden);
   RUN_TEST(test_cch1_a_change_between_turns_moves_the_marks_and_keeps_the_prefix);
   RUN_TEST(test_cch1_a_change_inside_a_turn_waits_for_the_next_turn);
+  RUN_TEST(lookback::test_fix650_97_the_next_message_finds_all_the_provider_holds);
+  RUN_TEST(lookback::test_fix650_97_only_a_request_that_would_miss_moves_its_mark);
+  RUN_TEST(lookback::test_fix650_97_the_mark_moves_from_the_length_the_provider_missed);
+  RUN_TEST(lookback::test_fix650_97_generated_turns_are_found_and_only_a_miss_moves_a_mark);
+  RUN_TEST(lookback::test_fix650_97_requests_that_found_it_keep_every_byte);
+  RUN_TEST(lookback::test_fix650_97_no_request_reads_less_than_before);
+  RUN_TEST(lookback::test_fix650_97_the_ladders_line_costs_no_request_a_read);
+  RUN_TEST(lookback::test_fix650_97_generated_days_read_no_less_than_before);
   return UNITY_END();
 }
