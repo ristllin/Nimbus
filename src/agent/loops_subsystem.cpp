@@ -8,6 +8,7 @@
 #include <freertos/semphr.h>
 
 #include <atomic>
+#include <list>
 #include <vector>
 
 #include "../sys/agent_log.h"
@@ -1109,11 +1110,12 @@ String loopsText() {
 
 // ---- web staging (AsyncTCP task -> drained on tg_poll) --------------------
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-static std::vector<std::string> s_pending;   // guarded by s_mux
+static std::list<std::string> s_pending;   // guarded by s_mux; a list, so staging only links a node in
 
 void stageWebMutation(const String& json) {
+  std::list<std::string> one(1, std::string(json.c_str()));   // its memory is made before the lock
   portENTER_CRITICAL(&s_mux);
-  s_pending.push_back(std::string(json.c_str()));
+  s_pending.splice(s_pending.end(), one);
   portEXIT_CRITICAL(&s_mux);
 }
 
@@ -1144,7 +1146,7 @@ static void forgetStates() {}
 #endif
 
 void drainWebMutations() {
-  std::vector<std::string> work;
+  std::list<std::string> work;
   portENTER_CRITICAL(&s_mux);
   work.swap(s_pending);
   portEXIT_CRITICAL(&s_mux);

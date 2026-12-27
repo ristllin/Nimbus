@@ -1,6 +1,7 @@
 #include "orchestrator_common.h"
 
 #include <atomic>
+#include <list>
 
 #include "store.h"
 #include "telegram.h"                   // telegram::enabled - telegramDeliverable
@@ -616,7 +617,7 @@ struct MuxHold {
 };
 static std::vector<nimbus::orch::SessionInfo> g_sessSnapshot;
 static portMUX_TYPE             g_termSpin = portMUX_INITIALIZER_UNLOCKED;
-static std::vector<std::string> g_termQueue;           // guarded by g_termSpin
+static std::list<std::string>   g_termQueue;           // guarded by g_termSpin; a list: staging links a node in
 
 // Rebuild the AsyncTCP-readable snapshot from the journal. Called ONLY on tg_poll
 // (same task as pump), so the sessionInfos() journal read is race-free; the vector
@@ -632,7 +633,7 @@ void refreshSessionSnapshot() {
 // queue out under the spinlock (O(1)), then cancel() each outside it. A bad/stale
 // id is a harmless no-op (the job already finished between staging and draining).
 void drainTerminates() {
-  std::vector<std::string> work;
+  std::list<std::string> work;
   portENTER_CRITICAL(&g_termSpin);
   work.swap(g_termQueue);
   portEXIT_CRITICAL(&g_termSpin);
@@ -736,8 +737,9 @@ std::string resultsList(const nimbus::orch::Principal& who) {
 }
 
 void stageTerminate(const std::string& id) {
+  std::list<std::string> one(1, id);   // its memory is made before the lock
   portENTER_CRITICAL(&g_termSpin);
-  g_termQueue.push_back(id);   // bounded (kAgentMaxJobs); drained on tg_poll
+  g_termQueue.splice(g_termQueue.end(), one);   // bounded (kAgentMaxJobs); drained on tg_poll
   portEXIT_CRITICAL(&g_termSpin);
 }
 

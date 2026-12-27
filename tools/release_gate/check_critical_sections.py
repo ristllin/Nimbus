@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release gate: nothing that logs, touches a file or blocks runs inside a spinlock.
+"""Release gate: nothing that logs, touches a file, blocks or makes a memory block runs inside a spinlock.
 
 A portMUX critical section runs with the CPU's interrupt level raised. Newlib's recursive
 FILE lock aborts at a raised level, so one durable log line under a spinlock restarts the
@@ -12,8 +12,12 @@ The scan reads src/ and lib/ for the three critical-section shapes:
     portENTER_CRITICAL(&m) ... portEXIT_CRITICAL(&m)    (any _ISR or _SAFE spelling, same mux)
     lockConfig() ... unlockConfig()
     net::ConfigLockGuard lk;   to the end of its scope
-and fails on a forbidden call written inside one. It reads the region's own text: it does not
-follow calls, so a helper that logs is a reviewer's catch, not this gate's.
+and fails on a forbidden call written inside one, and on one that makes or grows a memory block (a
+container's push_back, a String or std::string built or added to): the allocator takes its own lock and
+can walk a long free list while interrupts are off. Build the block before the section and swap or splice
+it in, or copy into a fixed buffer and build the text after it. The scan reads the region's own text: it
+does not follow calls, and it knows a text only by a declaration in the same file, so a helper that logs
+or a header's String member is a reviewer's catch, not this gate's.
 
 Usage:
     python3 tools/release_gate/check_critical_sections.py [paths...]
@@ -45,6 +49,22 @@ FORBIDDEN = re.compile(
     r"|\bhlog\s*::\s*\w+\s*\("
     r"|\bnvs_\w+\s*\("
 )
+
+# What makes or grows a memory block, by its own words.
+TEXT_TYPES = ("String", "std::string", "string")
+ALLOCATES = re.compile(
+    r"(?:\.|->)\s*(?:push_back|push_front|emplace\w*|insert|resize|reserve|append|assign|concat|substring)\s*\("
+    r"|\b(?:new|malloc|calloc|realloc|strdup|ps_\w*alloc|heap_caps_\w*alloc\w*)\b"
+    r"|\bto_string\s*\(|\bmake_(?:unique|shared)\b"
+    r"|\b(?:String|std\s*::\s*string)(?:\s*[({]|\s+\w+\s*[=({])"
+)
+# A text added to, or given a plain value (`s += x`, `reply = g_reply;`): only when `name` is a text. A value
+# a call returns, or a std::move, is moved in and copies nothing.
+ADDS_TO = re.compile(r"(?<![\w.>])(\w+)\s*\+=")
+COPIES_TO = re.compile(r"(?:(?<=[;{})])|(?<=\belse))\s*(\w+)\s*=(?!=)\s*(?:\w|::|\.|->)*\s*;")
+# The earlier engine is not changed any more (owner, 17 Dec 2026), so what it still does is named here, one
+# line a place: drainUpdateNotice copies one notice of at most 512 B. The list only shrinks.
+KNOWN_ALLOCATIONS = {("src/agent/orchestrator_e1.cpp", "text = s_noticeText;")}
 
 ENTER = re.compile(r"\b(?:portENTER_CRITICAL|taskENTER_CRITICAL)(?:_ISR|_SAFE)?\s*\(\s*&?\s*([\w:.>-]+)\s*\)")
 EXIT = re.compile(r"\b(?:portEXIT_CRITICAL|taskEXIT_CRITICAL)(?:_ISR|_SAFE)?\s*\(\s*&?\s*([\w:.>-]+)\s*\)")
@@ -137,19 +157,36 @@ def regions(text: str) -> Iterator["tuple[int, int]"]:
         yield m.end(), _scope_end(text, m.end())
 
 
+def _is_text(text: str, name: str, pos: int) -> bool:
+    """Whether the nearest declaration of `name` above `pos` is a String or a std::string."""
+    declared = re.compile(r"([\w:>]+)(?:\s+|\s*[&*]\s*)" + re.escape(name) + r"\s*[;=,()\[{]")
+    kind = ""
+    for m in declared.finditer(text, 0, pos):
+        if m.group(1) not in ("return", "else", "case"):
+            kind = m.group(1)
+    return kind in TEXT_TYPES
+
+
+def _bad_spots(text: str, start: int, end: int) -> Iterator[int]:
+    """Where a section logs, blocks, or makes or grows a memory block."""
+    for words in (FORBIDDEN, ALLOCATES):
+        for m in words.finditer(text, start, end):
+            yield m.start()
+    for words in (ADDS_TO, COPIES_TO):
+        for m in words.finditer(text, start, end):
+            if _is_text(text, m.group(1), m.start(1)):
+                yield m.start(1)
+
+
 def scan_source(path: str, src: str) -> List[Finding]:
     text = blank_comments_and_strings(src)
     lines = src.split("\n")
-    seen = set()
-    found: List[Finding] = []
-    for start, end in regions(text):
-        for bad in FORBIDDEN.finditer(text, start, end):
-            line = text.count("\n", 0, bad.start()) + 1
-            if line in seen:
-                continue
-            seen.add(line)
-            found.append(Finding(path, line, lines[line - 1].strip()))
-    return sorted(found)
+    bad = {text.count("\n", 0, at) + 1 for start, end in regions(text) for at in _bad_spots(text, start, end)}
+    return [Finding(path, line, lines[line - 1].strip()) for line in sorted(bad)]
+
+
+def is_known(found: Finding) -> bool:
+    return (found.path, found.text) in KNOWN_ALLOCATIONS
 
 
 def source_files(roots: "tuple[str, ...]") -> Iterator[str]:
@@ -174,16 +211,18 @@ def main(argv: "list[str] | None" = None) -> int:
         with open(path, encoding="utf-8", errors="replace") as f:
             src = f.read()
         sections += sum(1 for _ in regions(blank_comments_and_strings(src)))
-        found.extend(scan_source(os.path.relpath(path, REPO), src))
+        found.extend(fd for fd in scan_source(os.path.relpath(path, REPO), src) if not is_known(fd))
     for fd in found:
         print(f"FAIL {fd.path}:{fd.line}: inside a critical section: {fd.text}")
     if files == 0:
         print("FAIL critical sections: no source read")
         return 1
     if found:
-        print(f"FAIL critical sections: {len(found)} call(s) that can abort or block with interrupts masked")
+        print(f"FAIL critical sections: {len(found)} call(s) that can abort, block or allocate with interrupts masked")
         return 1
-    print(f"PASS critical sections: {files} files, {sections} sections, nothing logs or blocks inside a spinlock")
+    print(
+        f"PASS critical sections: {files} files, {sections} sections, nothing logs, blocks or allocates inside a spinlock"
+    )
     return 0
 
 

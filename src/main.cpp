@@ -73,6 +73,7 @@
 #include "nimbus/harness/web_chat.h"   // CUM-482: per-turn web chat reply pairing
 #include "nimbus/harness/voice_panel.h"   // E2-LAT2: a voice turn's messages on the panel
 #include <esp_random.h>   // esp_random() - the web chat turn-id seed (unique across restarts)
+#include <memory>         // g_voiceReply
 #include <mutex>          // g_webChatMx
 #include "agent/loops_subsystem.h"   // Local Loops scheduler (hooks wired below)
 #if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1   // engine 1: the dream turn (tools/engine/guard_files.txt)
@@ -204,7 +205,7 @@ static volatile bool g_voiceActive = false;
 static volatile bool g_voiceStop = false;
 static volatile bool g_voiceDone = false;
 static volatile bool g_voiceReplyPending = false;
-static String        g_voiceReply;
+static std::unique_ptr<String> g_voiceReply;   // swapped under the config lock: no text is copied there
 // Hold-to-talk flow (CUM-456): the portable state machine that orders the release
 // path (processing is shown BEFORE any network I/O) and holds the processing /
 // outcome state until the reply lands. Main-task owned - the touch dispatch,
@@ -981,9 +982,9 @@ static bool orchSendSink(const String& chatId, const String& text) {
   // Telegram. Runs on the poll task, so hand it to the main loop via a flag (the
   // panel is main-loop-owned) under the config lock.
   if (chatId == "voice") {
-    const String shown = voicePanelText(text);   // the turn's messages so far (voice_panel.h)
-    net::ConfigLockGuard lk;
-    g_voiceReply = shown;
+    auto shown = std::make_unique<String>(voicePanelText(text));   // the turn's messages so far (voice_panel.h)
+    net::ConfigLockGuard lk;   // given back before `shown` frees the reply it replaced
+    g_voiceReply.swap(shown);
     g_voiceReplyPending = true;
     return true;
   }
@@ -2000,9 +2001,10 @@ static void voiceLoopStep(uint32_t now) {
   agent::orchestrator::voiceMessages(&handled, &ok);
   bool replyNow = false;
   if (g_voiceReplyPending) {
-    String reply;
-    { net::ConfigLockGuard lk; reply = g_voiceReply; g_voiceReplyPending = false; }
-    g_askOverride = String("Nimbus: ") + reply;
+    std::unique_ptr<String> reply;
+    { net::ConfigLockGuard lk; reply.swap(g_voiceReply); g_voiceReplyPending = false; }
+    g_askOverride = "Nimbus: ";
+    if (reply) g_askOverride += *reply;
     g_askSticky = true; g_askPage = 0;   // hold until click; rotate pages (P2.3)
     renderScreen(attn::ScreenId::Ask, -1);   // first, so the home line is never flashed
     replyNow = true;
@@ -3308,26 +3310,36 @@ static void appendStorageState(String& s, const nimbus::orch::StorageState& st) 
 #endif
 }
 
+// Ring/display config the model can set but couldn't read: read under the lock, written after it.
+static void appendPanelState(String& s) {
+  int posture;
+  nimbus::ProfileId user, inForce;
+  uint32_t holdMs;
+  {
+    net::ConfigLockGuard lk;
+    posture = (int)g_cfg.effective(nimbus::Param::Posture);
+    user = g_selector.user();
+    inForce = g_selector.resolve();
+    holdMs = (uint32_t)g_cfg.effective(nimbus::Param::AttnHoldMs);
+  }
+  static const char* kPostures[] = {"dark", "calm", "full"};
+  s += ",\"posture\":\"";
+  s += kPostures[posture >= 0 && posture <= 2 ? posture : 1];
+  s += "\",\"profile\":\"";
+  s += nimbus::profileName(user);
+  s += "\",\"effectiveProfile\":\"";
+  s += nimbus::profileName(inForce);
+  s += "\",\"attnHoldMs\":";
+  s += holdMs;
+}
+
 nimbus::orch::ToolResult deviceStatus(ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
   // W11: the hw snapshot PLUS the agent-layer live state (composed here,
   // the top layer - src/hw must not include src/agent subsystems). One
   // comprehensive self-state answer instead of scattered partial ones.
   String s = nimbus::hw::deviceStatusJson();
   if (s.endsWith("}")) s.remove(s.length() - 1);
-  // Ring/display config the model can set but couldn't read.
-  {
-    net::ConfigLockGuard lk;
-    static const char* kPostures[] = {"dark", "calm", "full"};
-    int p = (int)g_cfg.effective(nimbus::Param::Posture);
-    s += ",\"posture\":\"";
-    s += kPostures[p >= 0 && p <= 2 ? p : 1];
-    s += "\",\"profile\":\"";
-    s += nimbus::profileName(g_selector.user());
-    s += "\",\"effectiveProfile\":\"";
-    s += nimbus::profileName(g_selector.resolve());
-    s += "\",\"attnHoldMs\":";
-    s += (uint32_t)g_cfg.effective(nimbus::Param::AttnHoldMs);
-  }
+  appendPanelState(s);
   nimbus::orch::addText(s, "devName", nimbus::sys::deviceName().c_str());
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   appendBoardFacts(s);   // G54 (E2-Z8)
