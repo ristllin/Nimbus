@@ -1532,7 +1532,7 @@ class Engine2Host {
     return s == nimbus::orch::AbilityState::Ok || s == nimbus::orch::AbilityState::Paused;
   }
   // One reply spoken into a Telegram chat, by the `send` tool in a turn.
-  agent::plainsend::VoiceSent sendVoice(const std::string& chat, const std::string& text) {
+  HostedVoiceSent sendVoice(const std::string& chat, const std::string& text) {
     const std::string signTo = attended_ && telegramTurn() ? curChat_ : std::string();
     if (!signTo.empty()) o_.turnProgress(signTo, true, std::string());
     HostedMouth m = o_.mouth(signTo);

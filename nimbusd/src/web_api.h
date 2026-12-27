@@ -1206,13 +1206,13 @@ class WebApi {
     return okJson(out);
   }
 
-  // Lane E2-HST1: the owner's voice choices, by the device's names (a blank provider is the shipped one, as in
-  // GET /api/abilities).
+  // Lane E2-HST1: the owner's voice choices, by the device's names (a blank listener is the shipped one, as in
+  // GET /api/abilities; a blank speaker is the one that speaks, because the voices beside it are its own).
   void voiceChoices(JsonDocument& d) const {
     const HostedSettings st = rig_->settings();
     const char* shipped = nimbus::orch::whoSlug(nimbus::orch::Who::Mistral);
     d["sttProv"] = st.sttProv.empty() ? std::string(shipped) : st.sttProv;
-    d["ttsProv"] = st.ttsProv.empty() ? std::string(shipped) : st.ttsProv;
+    d["ttsProv"] = rig_->speaker(st);
     d["ttsVoice"] = st.ttsVoice;
     d["ttsOn"] = st.ttsOn;
   }

@@ -700,10 +700,15 @@ inline constexpr char kSendVoiceNone[] = "this instance has no speech: sent as t
 inline constexpr char kSendVoiceOffHosted[] =
     "voice replies are off (the owner can turn them on under Assistant > Abilities): sent as text, ";
 // Lane E2-ABL1 (PC-0792): no key and no row of Cumulo's list has a voice left, so the words went out as text.
+// Lane E2-HST1 (PC-0784): replies are spoken in Telegram, and the instance's own page plays no sound.
+inline constexpr char kSendVoicePage[] = "the web chat plays no sound: sent as text, ";
 inline constexpr char kSendVoiceNobody[] = "Nothing can speak right now. Replies come as text. ";
 inline constexpr char kSendVoiceDone[] = "voice note delivered, message_id ";
 inline constexpr char kSendVoiceFailed[] = "voice note not delivered: ";
 inline constexpr char kSendVoiceParts[] = "; parts delivered first: ";
+// Lane E2-HST1 (PC-0784), hosted: how much of the text those parts hold, and an upload whose answer was lost.
+inline constexpr char kSendVoiceChars[] = ", characters: ";
+inline constexpr char kSendUnsure[] = "may not have arrived: Telegram did not confirm it";
 inline constexpr char kSpeakOff[] =
     "not spoken: voice replies are off; device_control config ttsOn true turns them on, at the owner's request";
 inline constexpr char kSpeakMuted[] = "not spoken: the speaker volume is 0; device_control config sfxVol raises it";

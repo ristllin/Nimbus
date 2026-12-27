@@ -143,7 +143,8 @@ void caseText(ndtest::Ctx& c) {
   i.told();
   (void)i.on();
   std::string r = i.turn(kWords, "owner");
-  c.ok(has(r, tr::kSendVoiceNone) && i.paid() == 0 && has(i.ring(), "The figs want water today"), "on the web page: as text: " + r);
+  c.ok(has(r, tr::kSendVoicePage) && !has(r, "no speech") && i.paid() == 0 && has(i.ring(), "The figs want water today"),
+       "on the web page: as text, because the page plays no sound: " + r);
   c.eqi(i.post("clr_oaiKey=1").status, 200, "the key is taken out");
   r = i.turn();
   c.ok(has(r, tr::kSendVoiceNobody) && i.paid() == 0, "no key: as text: " + r);
@@ -164,6 +165,62 @@ void caseText(ndtest::Ctx& c) {
   m.http.script.push_back(answer("api.openai.com", kSay, 401, "{\"error\":{\"code\":\"invalid_api_key\"}}"));
   r = m.turn(kWords, "777");
   c.ok(m.paid() == 1 && has(r, "voice note not delivered") && !has(r, "401") && !has(r, "key"), "a member's assistant reads that, not the state of the owner's key: " + r);
+}
+
+// What stands in `chat`'s conversation as the assistant's.
+std::vector<std::string> saidTo(const Inst& i, const std::string& chat) {
+  o::MsgQuery q;
+  q.sessionId = chat;
+  q.limit = 10;
+  std::vector<std::string> out;
+  for (const auto& m : i.rig->episodic().query(q))
+    if (m.role == "assistant") out.push_back(m.text);
+  return out;
+}
+
+void caseCutShort(ndtest::Ctx& c) {
+  std::printf("  (d) a reply that stops part way\n");
+  std::string words;
+  for (int k = 0; k < 12; ++k) words += kWords.substr(0, 20) + std::to_string(k) + kWords.substr(20) + " ";
+  const nimbus::orch::VoicePlan plan = nimbus::orch::planVoiceNotes(words);
+  const std::string far = std::string(tr::kSendVoiceParts) + "1" + tr::kSendVoiceChars + std::to_string(nimbus::orch::textChars(plan.notes[0]));
+  std::string err;
+  Inst i("hsp-d3");
+  (void)i.rig->telegramAccess().approve("777", "Bob", err);
+  i.told();
+  (void)i.on();
+  i.http.script.push_back(sound(mp3(400)));
+  i.http.script.push_back(answer("api.openai.com", kSay, 500, "{}"));
+  std::string r = i.turn(words, "555", "777");
+  c.ok(plan.notes.size() == 2 && i.uploads.size() == 1 && has(r, far), "how far the text went: " + r);
+  c.ok(saidTo(i, "777") == std::vector<std::string>{plan.notes[0]}, "the words of the note that arrived stand in that person's conversation, no others");
+  i.http.script.push_back(answer("api.openai.com", kSay, 500, "{}"));
+  r = i.turn(words, "555", "777");
+  c.ok(saidTo(i, "777").size() == 1 && !has(r, "characters"), "with none arrived: nothing");
+  i.http.script.push_back(sound(mp3(400)));
+  i.silentUploads = true;
+  r = i.turn(words, "555", "777");
+  c.ok(has(r, tr::kSendUnsure) && !has(r, "not delivered") && !has(r, "did not accept"), "an upload whose answer is lost: it may have arrived: " + r);
+  c.ok(saidTo(i, "777").size() == 1 && i.uploads.size() == 2, "it stands in no conversation, and no second note follows");
+}
+
+void caseVoiceAlone(ndtest::Ctx& c) {
+  std::printf("  (b) a voice chosen alone, as the page sends it\n");
+  Inst i("hsp-b3");
+  i.told();
+  c.ok(has(i.call("GET", "/api/orch").body, "\"ttsProv\":\"openai\""), "the page shows the one that speaks");
+  c.eqi(i.on("&ttsVoice=nova").status, 200, "the owner picks one of its voices");
+  i.http.script.push_back(sound(mp3(60)));
+  (void)i.turn();
+  c.ok(has(i.lastTo(kSay).body, "\"voice\":\"nova\""), "and hears it: " + i.lastTo(kSay).body);
+  Inst m("hsp-b4", "MISTRAL_API_KEY");
+  m.told();
+  (void)m.on();
+  c.eqi(m.post("ttsVoice=gb_jane_neutral").status, 200, "the same with a Mistral key");
+  m.http.script.push_back(answer("api.mistral.ai", kSay, 200, "{\"audio_data\":\"" + base64(mp3(60)) + "\"}"));
+  (void)m.turn();
+  c.ok(has(m.lastTo(kSay).body, "\"voice\":\"gb_jane_neutral\"") && has(m.call("GET", "/api/orch").body, "\"ttsProv\":\"mistral\""),
+       "Mistral speaks with it: " + m.lastTo(kSay).body);
 }
 
 void caseLong(ndtest::Ctx& c) {
@@ -282,11 +339,22 @@ void caseTelegram(ndtest::Ctx& c) {
   nimbusd::TelegramChannel ch("1:TEST", &http, ndtest::scratchDir("hsp-f") + ".off");
   http.script.push_back(answer("api.telegram.org", "/sendVoice", 200, "{\"ok\":true,\"result\":{\"message_id\":4711}}"));
   std::string err;
-  c.ok(ch.sendMedia("555", "voice", "voice-reply.mp3", mp3(2), "", err) && err.empty(), "sendVoice takes it");
+  using nimbus::net::TgSend;
+  c.ok(ch.sendMedia("555", "voice", "voice-reply.mp3", mp3(2), "", err) == TgSend::Ok && err.empty(), "sendVoice takes it");
   const std::string& body = http.seen.back().body;
   c.ok(has(body, "name=\"voice\"; filename=\"voice-reply.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\n" + mp3(2)) && !has(body, "caption"), "an MP3, as the field Telegram names");
   c.eqi((long)nimbusd::lastMediaId().load(), 4711, "and its message's id is known");
-  c.ok(!ch.sendMedia("555", "film", "a", "b", "", err) && http.seen.size() == 1, "an unknown kind is not sent");
+  c.ok(ch.sendMedia("555", "film", "a", "b", "", err) == TgSend::NotSent && http.seen.size() == 1, "an unknown kind is not sent");
+  const struct { int status; const char* why; TgSend end; } ends[] = {
+      {0, "Timeout was reached: no response", TgSend::Unconfirmed}, {0, "Couldn't connect to server", TgSend::NotSent},
+      {400, "", TgSend::Refused}, {413, "", TgSend::Refused}, {429, "", TgSend::NotSent}, {502, "", TgSend::Unconfirmed}};
+  for (const auto& e : ends) {
+    Exchange x = answer("api.telegram.org", "/sendVoice", e.status, "{}");
+    x.err = e.why;
+    http.script.push_back(x);
+    err.clear();
+    c.ok(ch.sendMedia("555", "voice", "v.mp3", "x", "", err) == e.end && !err.empty(), "HTTP " + std::to_string(e.status) + " " + e.why + ": " + err);
+  }
 }
 
 // Cumulo's list with these voices, as rows of voice_out.
@@ -402,7 +470,9 @@ int main() {
   caseOn(c);
   caseOther(c);
   caseText(c);
+  caseVoiceAlone(c);
   caseLong(c);
+  caseCutShort(c);
   caseMemberLimit(c);
   caseWhole(c);
   caseMistralLength(c);

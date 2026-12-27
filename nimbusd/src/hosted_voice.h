@@ -131,7 +131,12 @@ struct HostedEar {
     namespace o = nimbus::orch;
     const std::string reason = o::readRouterAnswer(a.resp.body).reason;
     if (reason == "audio_duration_unknown" || reason == "unsupported_media_type") return no(kVoiceNotHeard);
-    if (a.resp.status >= 500 && !a.account) return no(kVoiceFault);
+    const int st = a.resp.status;
+    if ((st >= 500 && !a.account) || (st == 413 && !reason.empty())) return no(kVoiceFault);   // 413: Cumulo is busy with large ones
+    if (!a.account && !o::nextAttempt(st, a.tried.code)) {   // neither the account nor the model: the recording itself
+      if (st == 413) return no(kVoiceTooLong);
+      if (st == 400 || st == 415) return no(kVoiceNotHeard);
+    }
     Heard h = no(kVoiceNotNow);
     h.ownerLine = o::voiceRefusalKnown(reason) ? o::voiceRefusalStatus(reason)
                                                : voiceNotNow(!a.parked.empty() ? a.parked : o::voiceRefusalWhy(a.resp.status, a.resp.body, a.tried.code));

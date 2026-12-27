@@ -84,6 +84,7 @@ inline bool engine2Voice(NimbusdRig& rig, Engine2Host& host, const Engine2Delive
   host.showTyping(chat);
   const HostedEar::Heard h = rig.hearVoice(p.bytes ? *p.bytes : std::string(), chat);
   if (h.text.empty() && gDaemonStop.load()) return false;
+  if (!rig.telegramAccess().mayConverse(chat)) return true;   // it lost its access while the note was heard: not a word more
   if (h.text.empty()) {
     deliver(chat, host.limitChatOf(chat).owner && !h.ownerLine.empty() ? h.ownerLine : h.line);
     if (!words.empty()) (void)host.say(chat, words, "tg");

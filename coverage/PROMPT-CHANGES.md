@@ -3262,4 +3262,24 @@ PC-0175, PC-0176: not used.
 - sha8: 8b5cdba4 -> 8b5cdba4
 - lane: E2-HST1 (27 Dec 2026, the readers of the hosted pictures, point 3, ordered by the coordinator)
 - prd: section 8.1 (what a call did)
-- why: a Virtual Nimbus answers POST /mcp after at most 24 seconds (the sidecar in front of it gives up after 25), and a picture may take 90. The client read "engine busy" while its call ran on and was paid for, and asked again. A call that has started now answers with its own id and "still running: the call goes on and may already be paid for."; for image_generate alone " A finished picture is listed under Files." follows. Facts, no order. One that had not begun is withdrawn, and "engine busy" stays the answer there. The assistant's own turns never read this line; a client outside does. It stands in nimbusd/src/http_control.h (awaitMcp). Test: nimbusd/tests/test_control.cpp caseMcpWait.
+- why: a Virtual Nimbus answers POST /mcp after at most 30 seconds, and a picture may take 90. The client read "engine busy" while its call ran on and was paid for, and asked again. A call that has started now answers with its own id and "still running: this call takes longer than the wait for its answer. Look for its result before you ask again; a picture is stored under images/". One that had not begun is withdrawn, and "engine busy" stays the answer there. The assistant's own turns never read this line; a client outside does. It stands in nimbusd/src/http_control.h (awaitMcp). Test: nimbusd/tests/test_control.cpp caseMcpWait.
+
+### PC-0785: corrects PC-0783, a call over POST /mcp that takes longer than the wait (hosted; a line the catalog does not scan)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 15304 -> 15304
+- sha8: 8b5cdba4 -> 8b5cdba4
+- lane: E2-HST1 (27 Dec 2026, the readers of the cures, points 1 and 4, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: the wait of 30 seconds in PC-0783 was longer than the 25 the sidecar in front of a hosted instance gives a request, so the line never reached its client. It is 24 seconds. The line gave an order ("Look for its result before you ask again") and spoke of a picture for every call. It now reads "still running: the call goes on and may already be paid for."; for image_generate alone " A finished picture is listed under Files." follows. It stands in nimbusd/src/http_control.h (awaitMcp). Test: nimbusd/tests/test_control.cpp caseMcpWait.
+
+### PC-0784: a hosted reply sent as text on the page, one that stopped part way, and an upload nobody confirmed
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 15304 -> 15411
+- sha8: 8b5cdba4 -> 21580604
+- lane: E2-HST1 (27 Dec 2026, the readers of the voice parts, points 4, 5 and 9, ordered by the coordinator, ruling 701)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: three results of the `send` tool on a Virtual Nimbus were not true. In the web chat a voice reply came back as "this instance has no speech", also while it speaks in Telegram: it now reads "the web chat plays no sound: sent as text, ". A reply of several voice notes that stopped part way named the notes that arrived, not how much of the text they hold: ", characters: " and the number follow. An upload whose answer was lost was told as refused, and the assistant sent it again: it now reads "may not have arrived: Telegram did not confirm it", the case the device already has. Facts, no order; each shown only in its case. The lines stand in texts.h, which the device's image shares and does not use. Tests: nimbusd/tests/test_hosted_speech.cpp, nimbusd/tests/test_engine2_rep3.cpp.

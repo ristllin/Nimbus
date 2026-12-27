@@ -159,8 +159,9 @@ inline bool serveVoice(const nimbus::tg::Update& u, const TgInboundIo& io) {
   PhotoIn p;
   p.tooLarge = u.attachment.fileSize > kVoiceNoteMax;   // by the reported size: not even downloaded
   if (line.empty() && !p.tooLarge) p = fetchTgFile(u.attachment, io.fetchVoice);
-  const bool here = p.bytes && p.bytes->size() <= kVoiceNoteMax;
-  if (line.empty() && !here) line = p.tooLarge || p.bytes ? kVoiceTooLong : kVoiceNotReceived;
+  const size_t size = p.bytes ? p.bytes->size() : 0;   // an empty file is one that did not arrive
+  if (line.empty() && (p.tooLarge || size > kVoiceNoteMax)) line = kVoiceTooLong;
+  if (line.empty() && !size) line = kVoiceNotReceived;
   if (!line.empty()) {
     if (io.send) io.send(u.chatId, line);
     if (words.empty() || !io.turn) return false;

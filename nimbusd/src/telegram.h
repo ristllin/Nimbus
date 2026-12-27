@@ -9,7 +9,9 @@
 #include "nimbus/harness/http.h"
 #include "nimbus/telegram_offset.h"
 #include "nimbus/orch/media_label.h"   // kMediaTooLarge (lane E2-ALB1)
+#include "nimbus/net/tg_reply_drain.h"   // TgSend: what one upload proved
 #include "nimbus/orch/deliver_text.h"   // lane RB-Q1c: the device's deliver function (sanitise, split, HTML)
+#include "nimbus/orch/spend_guard.h"   // sentWithoutAnswer
 #include "nimbus/tg_updates.h"
 #include "posix_fs.h"
 
@@ -196,11 +198,13 @@ class TelegramChannel {
 
   // One file upload (lane E2-REP3, engine 2's send): `kind` "photo" (sendPhoto), "document" (sendDocument) or
   // "voice" (sendVoice, an MP3), a multipart body with the chat, the caption when there is one, and the bytes.
-  bool sendMedia(const std::string& chatId, const std::string& kind, const std::string& name,
+  // Unconfirmed: it went out whole and no answer came, so the chat may have it (`err` says what was seen).
+  nimbus::net::TgSend sendMedia(const std::string& chatId, const std::string& kind, const std::string& name,
                  const std::string& bytes, const std::string& caption, std::string& err) {
-    if (!http_) { err = "no transport"; return false; }
+    using nimbus::net::TgSend;
+    if (!http_) { err = "no transport"; return TgSend::NotSent; }
     const char* method = kind == "photo" ? "/sendPhoto" : kind == "document" ? "/sendDocument" : kind == "voice" ? "/sendVoice" : "";
-    if (!*method) { err = "unknown kind"; return false; }
+    if (!*method) { err = "unknown kind"; return TgSend::NotSent; }
     std::string boundary = "nimbusd-media-0";
     while (bytes.find(boundary) != std::string::npos || caption.find(boundary) != std::string::npos)
       boundary += "x";
@@ -212,12 +216,18 @@ class TelegramChannel {
     req.headers.push_back({"Content-Type", "multipart/form-data; boundary=" + boundary});
     req.body = mediaBody(boundary, chatId, kind, name, caption) + bytes + "\r\n--" + boundary + "--\r\n";
     agent::HttpResponse resp;
-    if (!http_->exec(req, resp, err)) return false;
-    if (resp.status != 200) { err = kind + " upload HTTP " + std::to_string(resp.status); return false; }
+    nimbus::net::TgSendSeen seen;
+    seen.connected = seen.wroteAll = http_->exec(req, resp, err) || nimbus::orch::sentWithoutAnswer(resp.status, err);
+    seen.status = resp.status;
+    const TgSend sent = nimbus::net::classifyTgSend(seen);
+    if (sent != TgSend::Ok) {
+      if (err.empty()) err = kind + " upload HTTP " + std::to_string(resp.status);
+      return sent;
+    }
     JsonDocument d;
     (void)deserializeJson(d, resp.body);
     lastMediaId() = d["result"]["message_id"] | (int64_t)0;
-    return true;
+    return sent;
   }
 
   int32_t offset() const { return offset_; }

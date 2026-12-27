@@ -398,9 +398,10 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
                           const std::string& bytes, const std::string& caption) {
     nimbusd::TelegramChannel* s = sender->load(std::memory_order_acquire);
     std::string e;
-    if (s && s->sendMedia(chat, kind, name, bytes, caption, e)) return true;
-    agent::hlog::logf("engine2: send %s to %s failed: %s", kind.c_str(), chat.c_str(), s ? e.c_str() : "no bot");
-    return false;
+    const nimbus::net::TgSend sent = s ? s->sendMedia(chat, kind, name, bytes, caption, e) : nimbus::net::TgSend::NotSent;
+    if (sent != nimbus::net::TgSend::Ok)
+      agent::hlog::logf("engine2: send %s to %s failed: %s", kind.c_str(), chat.c_str(), s ? e.c_str() : "no bot");
+    return sent;
   };
   o.turnProgress = turnProgressTo(sender);
   static nimbusd::Engine2Stats stats;   // lane E2-P-HOST2: /api/state's engine-2 counters
@@ -631,6 +632,7 @@ int runDaemon(nimbusd::Config& cfg) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  std::signal(SIGPIPE, SIG_IGN);   // a page that gave up on its answer ends that answer, not the daemon
   nimbus::orch::setPlace(nimbus::orch::Place::Instance);   // before any line is built (place_words.h)
   nimbusd::Config cfg;
   // Load the config file (env still wins per-key). Default path lives under the

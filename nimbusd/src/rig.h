@@ -911,6 +911,13 @@ class NimbusdRig {
     m.voiceFor = st.ttsProv;
     return m;
   }
+  // Who speaks as the settings stand, for the page and for a voice chosen alone: the owner's choice, else whose key pays,
+  // else the shipped one.
+  std::string speaker(const HostedSettings& st) const {
+    if (!st.ttsProv.empty()) return st.ttsProv;
+    const nimbus::orch::AbilityRoute r = nimbus::orch::abilityRoute(nimbus::orch::Ability::VoiceOut, abilityViewOf(st));
+    return nimbus::orch::whoSlug(r.known ? r.who : nimbus::orch::Who::Mistral);
+  }
   using AbilityWrites = std::vector<std::pair<const hosted::AbilityField*, std::string>>;
   // The page's ability choices (validated, hosted::applyAbilityField) as one change of the settings. Engine thread.
   // The page names the price beside the choice, so an ability changed there counts as told, for the one who pays now and
@@ -919,6 +926,8 @@ class NimbusdRig {
     const HostedSettings before = settings_.get();
     HostedSettings next = before;
     for (const auto& f : fields) (void)hosted::applyAbilityField(*f.first, f.second, nullptr, next);
+    // A voice chosen alone is one of the service the page shows: the one that speaks now.
+    if (next.ttsProv.empty() && !next.ttsVoice.empty()) next.ttsProv = speaker(next);
     for (const auto& f : fields)
       if (!hosted::sameAbilityChoice(before, next, f.first->ability))
         next.abil = nimbus::orch::withPageTold(next.abil, f.first->ability, abilityViewOf(next));

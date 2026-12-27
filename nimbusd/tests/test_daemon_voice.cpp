@@ -103,7 +103,9 @@ struct Server : agent::HttpTransport {
     updates.push_back({id, "{\"update_id\":" + std::to_string(id) + ",\"message\":{\"message_id\":" + std::to_string(id) +
                                ",\"date\":1,\"from\":{\"id\":555,\"first_name\":\"Ann\"},\"chat\":{\"id\":555,\"type\":\"private\"}," + what + "}}"});
   }
-  void note(int id) { add(id, "\"voice\":{\"file_id\":\"F1\",\"mime_type\":\"audio/ogg\",\"duration\":3}"); }
+  void note(int id, const std::string& caption = std::string()) {
+    add(id, "\"voice\":{\"file_id\":\"F1\",\"mime_type\":\"audio/ogg\",\"duration\":3}" + (caption.empty() ? "" : ",\"caption\":\"" + caption + "\""));
+  }
   void text(int id, const std::string& words) { add(id, "\"text\":\"" + words + "\""); }
   void photo(int id) { add(id, "\"media_group_id\":\"g1\",\"photo\":[{\"file_id\":\"P" + std::to_string(id) + "\",\"width\":9,\"height\":9}]"); }
 
@@ -325,6 +327,46 @@ void caseLength(ndtest::Ctx& c) {
   c.ok(i.asked() == 0 && has(i.ring(), "That message is too long"), "its sender reads what one that had not waited reads");
 }
 
+void caseSlash(ndtest::Ctx& c) {
+  std::printf("  (i) a note whose caption begins with a slash\n");
+  Inst i("dvo-h");
+  Server tg;
+  tg.note(7, "/clear yes");
+  i.http.stopPath = kHear;
+  i.runs(tg);
+  i.http.stopPath.clear();
+  i.again();
+  i.hears("water the figs");
+  i.runs(tg);
+  c.ok(i.asked() == 1 && i.reads(0, "water the figs"), "it is no command, and is heard at the next start: " + i.ring());
+}
+
+void caseNoEngine2(ndtest::Ctx& c) {
+  std::printf("  (j) a start without the new engine\n");
+  for (const char* caption : {"", "Which one is ripe?"}) {
+    Inst i("dvo-i");
+    Server tg;
+    tg.note(7, caption);
+    i.http.stopPath = kHear;
+    i.runs(tg);
+    i.http.stopPath.clear();
+    i.again();
+    i.eng->setEngine2(nimbusd::Engine2Route());
+    i.runs(tg);
+    const std::vector<std::string> kept = nimbusd::PosixEpiFs().list(i.rig->photoDir());
+    c.ok(count(i.ring(), nimbusd::kVoiceNotReceived) == 1 && i.sentTo(kHear) == 1, "its sender is told, and nothing is paid");
+    c.ok(kept.empty() && i.rig->files().toolsIndex().list("inbox").empty(), "the recording is not stored as a picture (" + std::to_string(kept.size()) + ")");
+  }
+}
+
+void casePipe(ndtest::Ctx& c) {
+  char name[] = "nimbusd", help[] = "--help";
+  char* args[] = {name, help};
+  std::signal(SIGPIPE, SIG_DFL);
+  (void)nimbusd_main(2, args);
+  c.ok(std::signal(SIGPIPE, SIG_DFL) == SIG_IGN, "(k) a page that gave up on its answer does not end the daemon");
+}
+
 }  // namespace
 
 int main() {
@@ -339,6 +381,9 @@ int main() {
   caseKilled(c);
   caseKills(c);
   caseBetween(c);
+  caseSlash(c);
+  caseNoEngine2(c);
+  casePipe(c);
   caseLength(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

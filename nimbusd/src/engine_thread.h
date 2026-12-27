@@ -387,13 +387,28 @@ class EngineThread {
   };
 
  private:
-  // Its turn starts. A command has no row of its own in the conversation, so it is never run a second time.
-  // False: it is not on the volume any more.
+  static bool isNote(const Held& m) { return !m.photos.empty() && m.photos[0].note; }
+  // Its turn starts. A command has no row of its own in the conversation, so it is never run a second time (what stands
+  // beside a voice note is none). False: it is not on the volume any more.
   bool starting(const Held& m) {
     std::lock_guard<std::mutex> lk(waitMu_);
-    if (!nimbus::orch::parseCommand(m.text).isCommand && waiting_.mark(m.kept, m.starts + 1, rig_->newestRow())) return true;
+    if ((isNote(m) || !nimbus::orch::parseCommand(m.text).isCommand) && waiting_.mark(m.kept, m.starts + 1, rig_->newestRow())) return true;
     waiting_.remove(m.kept);
     return false;
+  }
+  // A voice note where engine 2 does not run: nobody can hear it, and its own words run. A chat that lost its access hears
+  // nothing.
+  void unheard(const Held& m) {
+    if (!rig_->telegramAccess().mayConverse(m.chat)) return;
+    rig_->tellChat(m.chat, kVoiceNotReceived);
+    if (!m.text.empty() && !nimbus::orch::parseCommand(m.text).isCommand) rig_->sayWithPhotos(m.chat, m.text, {});
+  }
+  void answer(const Held& m) {
+    curWebTurn_.store(m.webTurn, std::memory_order_release);
+    if (e2_.say && e2_.takes && e2_.takes(m.chat, m.text, !m.photos.empty())) e2_.say(m.chat, m.text, m.photos);
+    else if (isNote(m)) unheard(m);
+    else rig_->sayWithPhotos(m.chat, m.text, m.photos);
+    curWebTurn_.store(0, std::memory_order_release);
   }
   void over(const std::string& kept) {
     std::lock_guard<std::mutex> lk(waitMu_);
@@ -442,10 +457,7 @@ class EngineThread {
       return;
     }
     const bool kept = starting(m);
-    curWebTurn_.store(m.webTurn, std::memory_order_release);
-    if (e2_.say && e2_.takes && e2_.takes(m.chat, m.text, !m.photos.empty())) e2_.say(m.chat, m.text, m.photos);
-    else rig_->sayWithPhotos(m.chat, m.text, m.photos);
-    curWebTurn_.store(0, std::memory_order_release);
+    answer(m);
     const bool cut = e2_.cut && e2_.cut();   // a voice note: with its mark it is heard at the next start
     if (cut && !kept) rig_->tellChat(m.chat, kVoiceNotReceived);
     if (!cut) over(m.kept);

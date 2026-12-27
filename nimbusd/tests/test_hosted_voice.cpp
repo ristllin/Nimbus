@@ -199,6 +199,20 @@ void caseNoPay(ndtest::Ctx& c) {
   c.ok(none.polled == std::vector<std::string>{std::string("555 ") + nimbusd::kVoiceNobody} && none.http.seen.empty() && !none.fetched, "no key that can listen");
 }
 
+void caseRemoved(ndtest::Ctx& c) {
+  std::printf("  (b) access taken while the note is heard\n");
+  Inst i("hvo-r");
+  i.ready();
+  const size_t was = i.ring().size();
+  i.http.during = [&i](const std::string&) {
+    std::string err;
+    (void)i.rig->telegramAccess().remove("777", err);
+  };
+  i.http.script.push_back(heard("what is the gate code"));
+  (void)i.send(Inst::update("777"));
+  c.ok(i.paid() == 1 && i.asked() == 0 && i.ring().size() == was, "no transcript and no answer: " + i.ring().substr(was - 1));
+}
+
 // The owner's limit, key and credit are no member's news, in no chat but the owner's.
 void caseMember(ndtest::Ctx& c) {
   std::printf("  (b) what a member reads\n");
@@ -347,6 +361,26 @@ void caseRefused(ndtest::Ctx& c) {
     i.http.script.push_back(answer(nimbusd::kCumuloHost, kHear, 422, std::string("{\"error\":\"") + reason + "\"}"));
     (void)i.send(Inst::update("777"));
     c.ok(i.said("777") == nimbusd::kVoiceNotHeard && i.paid() == 1, std::string(reason) + ": this time it is the recording");
+  }
+  const struct { int status; const char* body; const char* line; } bad[] = {
+      {400, "{\"error\":{\"code\":\"audio_too_short\"}}", nimbusd::kVoiceNotHeard},
+      {415, "{}", nimbusd::kVoiceNotHeard},
+      {413, "{}", nimbusd::kVoiceTooLong},
+      {413, "{\"error\":\"large_body_busy\",\"reason\":\"large_body_busy\",\"retryable\":true}", nimbusd::kVoiceFault},
+      {429, "{}", nimbusd::kVoiceNotNow}};
+  for (const auto& b : bad) {
+    Inst i("hvo-e9");
+    i.ready();
+    i.http.script.push_back(answer(nimbusd::kCumuloHost, kHear, b.status, b.body));
+    (void)i.send(Inst::update("777"));
+    c.ok(i.said("777") == b.line && i.paid() == 1 && i.counted() == 0, "HTTP " + std::to_string(b.status) + " " + b.body + ": " + i.said("777"));
+  }
+  {
+    Inst i("hvo-e10");
+    i.ready();
+    i.note.clear();
+    (void)i.send(Inst::update("777"));
+    c.ok(i.paid() == 0 && i.polled == std::vector<std::string>{std::string("777 ") + nimbusd::kVoiceNotReceived}, "an empty file did not arrive, and is not sent on");
   }
   {
     Inst i("hvo-e6");
@@ -500,6 +534,7 @@ int main() {
   caseHeard(c);
   caseNoPay(c);
   caseMember(c);
+  caseRemoved(c);
   caseWords(c);
   caseNoCommand(c);
   caseWrong(c);

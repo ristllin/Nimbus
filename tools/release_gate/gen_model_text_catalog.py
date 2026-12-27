@@ -384,8 +384,9 @@ E2_CEILINGS = {
     # refusals of a search and a picture over the ability table and of a hosted voice note (each shown only in its case),
     # and PC-0792, the four lines the order of the review names (147 B; each shown only in its case).
     # Lane E2-HST1 (27 Dec 2026, ordered by the coordinator): by exactly PC-0782, nimbusd/src/hosted_speech.h, why a hosted
-    # reply could not be spoken (each reason shown only in its case; the request's field names count too).
-    "tool_results": 15304,
+    # reply could not be spoken (each reason shown only in its case; the request's field names count too), and PC-0784, a
+    # reply sent as text on the page, how far a spoken reply went, and an upload Telegram did not confirm (107 B).
+    "tool_results": 15411,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

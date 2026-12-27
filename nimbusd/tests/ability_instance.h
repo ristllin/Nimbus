@@ -52,8 +52,10 @@ struct AbilityInst {
   struct Http : harness_test::FakeHttpTransport {
     std::string slowPath;   // how long each request to it takes on the test clock
     int takesS = 0;
+    std::function<void(const std::string& path)> during;   // while each request is out
     std::string stopPath;   // the daemon is told to stop during a request to it, which ends the wait for the answer
     bool exec(const agent::HttpRequest& q, agent::HttpResponse& out, std::string& err) override {
+      if (during) during(q.path);
       if (!stopPath.empty() && has(q.path, stopPath)) {
         seen.push_back(q);
         nimbusd::gDaemonStop.store(true);
@@ -75,6 +77,7 @@ struct AbilityInst {
   std::vector<std::string> uploads;                         // "chat kind name" of each file sent to Telegram
   std::vector<std::string> uploaded;                        // and its bytes
   bool takesUploads = true;                                 // Telegram accepts them
+  bool silentUploads = false;                               // it takes them, and its answer is lost
   int uploadSec = 0;                                        // and how long each takes, by the test clock
 
   // `env`: the one key it has ("" none). `wire`: the instance's own transport instead of `http` (to a stand-in on this
@@ -223,7 +226,8 @@ struct AbilityInst {
       uploads.push_back(chat + " " + kind + " " + name);
       uploaded.push_back(bytes);
       nimbusd::vclock::advance(uploadSec);
-      return takesUploads;
+      using nimbus::net::TgSend;
+      return silentUploads ? TgSend::Unconfirmed : takesUploads ? TgSend::Ok : TgSend::Refused;
     };
     nimbusd::bindEngine2Memory(*rig, eo);
     return eo;
