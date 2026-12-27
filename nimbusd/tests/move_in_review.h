@@ -6,7 +6,8 @@
 //   (l) a file that is not read to its end is never written back;
 //   (m) a row after a line a kill cut short starts on a line of its own;
 //   (n) the page's Clear Conversation starts a new conversation on engine 2, as the device's does;
-//   (o) a Telegram turn a kill cut: the answer the next start makes goes to that chat and into the history.
+//   (o) a Telegram turn a kill cut: the answer the next start makes goes to that chat and into the history;
+//   (p) a /clear here ends each of the owner's chats for the older release too: its words, its summary, its task.
 
 namespace {
 
@@ -196,7 +197,7 @@ void casePageClear(ndtest::Ctx& c) {
   in.rig->flush();
   const std::string day = d.days();
   while ((at = day.find("ev:clear", at)) != std::string::npos) ++marks, ++at;
-  c.eqi((long)marks, 1, "one mark in the history");
+  c.eqi((long)marks, 2, "one mark for each of the owner's chats, the page and Telegram");
 }
 
 struct Cut {};
@@ -224,6 +225,26 @@ void caseCutTurn(ndtest::Ctx& c, const char* chat) {
   c.ok(has(d.days(), "It is 9921."), "it stands in the history");
 }
 
+void caseClearForOld(ndtest::Ctx& c) {
+  std::printf("  (p) a /clear, and then the way back\n");
+  Data d("clear");
+  d.put(kD3, kDay3Mixed);
+  (void)nimbusd::fsutil::writeFileAtomic(d.dir + "/mem/chatsum.txt", "owner\x1f" "0\x1f" "0\x1f" "1798300000;m00000006\x1f" "0\x1f" "0\x1f" "0\x1f" "The owner eats at noon.\x1e");
+  Instance in(d.dir);
+  in.rig->scratchpad().setActiveTask("pack the kitchen");
+  c.eq(in.rig->foldState(nimbusd::kWebChatId).summary, "The owner eats at noon.", "the older release's summary is there");
+  c.eq(in.host->clearCommand("yes"), nimbusd::kClearDoneLine, "the conversation is cleared");
+  for (const std::string chat : {std::string(nimbusd::kWebChatId), std::string(kTg)}) {
+    nimbus::orch::MsgQuery q;
+    q.sessionId = chat;
+    q.limit = 50;
+    q.coldScan = true;
+    c.eqi((long)agent::liveConversation(in.rig->episodic().query(q), "", 0).size(), 0, ("the older release sees no turn of " + chat).c_str());
+    c.eq(in.rig->foldState(chat).summary, "", ("and no summary of " + chat).c_str());
+  }
+  c.eq(in.rig->scratchpad().activeTask(), "", "and no task");
+}
+
 void reviewCases(ndtest::Ctx& c) {
   casePageClear(c);
   caseCutTurn(c, kTg);
@@ -237,6 +258,7 @@ void reviewCases(ndtest::Ctx& c) {
   caseRefusedThenAnswered(c);
   caseShortRead(c);
   caseTornLine(c);
+  caseClearForOld(c);
 }
 
 }  // namespace

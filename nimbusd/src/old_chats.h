@@ -103,6 +103,7 @@ inline void bindOldOwnerChats(NimbusdRig& rig, Engine2Options& o) {
   o.oldFold = [&rig] { return rig.foldState(kWebChatId); };
   o.oldFoldByRow = true;
   const auto old = std::make_shared<OldOwnerChats>(rig.episodic(), kWebChatId, owners, o.oldFold);
+  o.clearOld = [&rig, owners](const std::string& row) { rig.clearOldConversations(owners(), row); };
   o.oldRows = [old](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) { return old->query(q, info); };
 }
 

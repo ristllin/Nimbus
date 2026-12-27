@@ -149,6 +149,7 @@ struct Engine2Options {
   std::function<std::vector<nimbus::orch::EpisodicMessage>(const nimbus::orch::MsgQuery&, nimbus::orch::EpiQueryInfo&)>
       oldRows;
   std::function<nimbus::orch::ChatFold()> oldFold;
+  std::function<void(const std::string& row)> clearOld;   // lane E2-MOV1: /clear, for the earlier engine; `row`: the page's boundary row
   bool oldFoldByRow = false;   // lane E2-MOV1 (old_chats.h): oldRows marks the rows that record's summary holds
   // Lane E2-Z2 (G02): engine 1's rules file (<data>/mem/prefs.txt), copied into the owner's notes at start and after
   // each change (tx::importRules, the device's importRulesOnce); "": none.
@@ -646,8 +647,9 @@ class Engine2Host {
   }
 
   void clearBoundaryRow() {
-    if (o_.captureRow)
-      (void)o_.captureRow(o_.chatId, "system", agent::kClearBoundaryText, std::string(agent::kClearBoundaryTag) + ",e2");
+    if (!o_.captureRow) return;
+    const std::string row = o_.captureRow(o_.chatId, "system", agent::kClearBoundaryText, std::string(agent::kClearBoundaryTag) + ",e2");
+    if (o_.clearOld) o_.clearOld(row);
   }
 
   // Lane E2-Z2 (G02): engine 1's rules file into the owner's notes, when it changed since the last whole import

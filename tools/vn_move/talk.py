@@ -236,13 +236,18 @@ def live(p: Provider, d: Daemon, stage: Stage, first: int, head: Head, open_to_a
     if stage.version == "v5.2.1":
         telegram(p, d, OWNER_TG, "This is the meter.", photo=True)
         if stage.extras:
-            d.call("/api/fold/run", {"chat": "owner"})
-            wait_for(lambda: MARKER in read(d, "mem/chatsum.txt"), "the summary")
+            summarize(d)
         if stage.days_ago < 5:
             do(p, d, "wakeup_set", minutes=60 * 24 * 6, note="Ask about the lease")  # still to come today
             made.append(("/api/wakeups", "Ask about the lease"))
     d.say(f"Last words of day {stage.days_ago} on {stage.version}.")
     return made
+
+
+def summarize(d: Daemon) -> None:
+    """The page's button of v5.2.1 for a summary of the conversation so far."""
+    d.call("/api/fold/run", {"chat": "owner"})
+    wait_for(lambda: MARKER in read(d, "mem/chatsum.txt"), "the summary")
 
 
 def read(d: Daemon, name: str) -> str:

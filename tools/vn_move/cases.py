@@ -13,6 +13,7 @@ import holds
 import talk
 from daemons import NEW, Daemon
 from holds import WEB, need
+from provider import MARKER
 from talk import MEMBER_TG, OWNER_TG
 
 PAGE, PHONE, MEMBER = WEB, str(OWNER_TG), str(MEMBER_TG)
@@ -101,7 +102,38 @@ def cleared(runner) -> str:
                     _look(one, d, chat, gone, " then ".join(path))
                 if where == PAGE:
                     _clear_here(one, d)
-    return "what was cleared stays away and nothing else does: 3 chats on v4.5.13, on v5.2.1 and on both one after the other"
+    for version in ("v4.5.13", "v5.2.1"):
+        for where in (PAGE, PHONE):
+            _clear_here_then_back(runner, version, where)
+    return (
+        "what was cleared stays away and nothing else does: 3 chats on v4.5.13, on v5.2.1 and on both one after the other; "
+        "and cleared on this release, after the way back"
+    )
+
+
+def _clear_here_then_back(runner, version: str, where: str) -> None:
+    """A /clear on this release ends the owner's page and Telegram chat, which are one conversation here. The old release
+    has to leave out the words of both, its summary and its active task, as after a /clear of its own."""
+    one = Instance(runner, f"cleared-here-{version}-{where}")
+    with one.on(version, 1) as d:
+        talk.chats(d)
+        talk.do(one.p, d, "memory_scratchpad", action="set_active", text=talk.NOTES)
+        for chat, (text, _) in SAID.items():
+            one.tell(d, chat, text)
+        if version == "v5.2.1":
+            for n in range(20):
+                one.tell(d, PAGE, talk.long_message(n))
+            talk.summarize(d)
+    with one.on(NEW) as d:
+        need(one.clear(d, where), f"this release did not clear {where}")
+    with one.on(version) as d:
+        for chat, (text, _) in SAID.items():
+            request = one.tell(d, chat, "What do you know now?")
+            what = f"cleared here in {where}, back on {version}, asked in {chat}"
+            need((text in request) == (chat == MEMBER), f"{what}: the words are in the request: {text in request}")
+            if chat != MEMBER:
+                left = [x for x in (MARKER, talk.NOTES) if x in request]
+                need(not left, f"{what}: still in the request: {left}")
 
 
 def _look(one: Instance, d: Daemon, chat: str, where: str, path: str) -> None:
