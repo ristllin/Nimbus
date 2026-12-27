@@ -153,6 +153,8 @@ NON_MODEL_FILES: dict = {
     # Named before they exist (design v6.5.0, step 0b): lane E2-HST1 writes them and does not own this file.
     "nimbusd/src/hosted_image.h": "E2-HST1: pictures on a hosted Nimbus: the request, the answer and the store; the "
     "tool's words are plain/image_tool.h",
+    "nimbusd/src/hosted_paid.h": "E2-HST1: the one door every paid request beside the chat leaves by: the HTTP method, "
+    "header names and auth scheme, never sent to a model",
     "nimbusd/src/hosted_voice.h": "E2-HST1: voice notes on a hosted Nimbus: the request pieces and the lines to the person "
     "who sent one (not heard, too long, switched off), sent to the chat; never system text or a tool result (those are "
     "plain/texts.h)",

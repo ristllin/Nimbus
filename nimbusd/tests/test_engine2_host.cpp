@@ -886,18 +886,23 @@ void caseProgress(ndtest::Ctx& c) {
 
 }  // namespace
 
+// The names of the sub-tabs under Assistant, from the page's source.
+std::set<std::string> subTabsOf(const std::string& page) {
+  std::set<std::string> tabs;
+  for (size_t at = page.find("data-sp="); at != std::string::npos; at = page.find("data-sp=", at + 1)) {
+    const size_t from = page.find('>', at) + 1;
+    tabs.insert(page.substr(from, page.find('<', from) - from));
+  }
+  return tabs;
+}
+
 // Lane E2-HST1: a sentence that sends a person to a sub-tab names one the page has. Read from the sources, so the next
 // sentence is held to it too; what the comments say is not a person's.
 void caseSubTabs(ndtest::Ctx& c) {
   std::printf("  (q) every sentence names a sub-tab the page has\n");
   std::string here = __FILE__;
   here = here.find('/') == std::string::npos ? "." : here.substr(0, here.rfind('/'));
-  const std::string page = slurp(here + "/../../include/web/ui_agent.h");
-  std::set<std::string> tabs;
-  for (size_t at = page.find("data-sp="); at != std::string::npos; at = page.find("data-sp=", at + 1)) {
-    const size_t from = page.find('>', at) + 1;
-    tabs.insert(page.substr(from, page.find('<', from) - from));
-  }
+  const std::set<std::string> tabs = subTabsOf(slurp(here + "/../../include/web/ui_agent.h"));
   c.ok(tabs.count("Models") && tabs.count("Usage") && tabs.count("Routines"), "the page's sub-tabs are read");
   size_t named = 0;
   std::string wrong;
