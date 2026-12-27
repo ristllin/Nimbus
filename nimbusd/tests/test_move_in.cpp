@@ -307,6 +307,7 @@ void caseExport(ndtest::Ctx& c) {
 }  // namespace
 
 #include "move_in_review.h"
+#include "move_in_again.h"
 
 int main() {
   ndtest::Ctx c;
@@ -323,6 +324,7 @@ int main() {
   caseLeftAlone(c);
   caseExport(c);
   reviewCases(c);
+  againCases(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

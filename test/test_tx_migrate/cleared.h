@@ -168,3 +168,92 @@ void test_a_summary_of_one_chat_leaves_the_rows_of_the_others() {
   TEST_ASSERT_FALSE_MESSAGE(holds(w, "Noted."), "a row the summary holds came in beside it");
   TEST_ASSERT_TRUE_MESSAGE(holds(w, "The conversation through Sun 18 Oct 2026 04:00 was kept"), allText(w).c_str());
 }
+
+namespace {
+
+// How often the conversation holds `text`: as a message, or in the digest that covers the ones before it.
+int times(World& w, const std::string& text) {
+  int said = 0, summed = 0;
+  for (const tx::Item& it : w.items()) {
+    const bool here = it.x.find(text) != std::string::npos;
+    if (it.kind == tx::ItemKind::Digest) summed = here;
+    else if (it.kind == tx::ItemKind::User || it.kind == tx::ItemKind::Assistant) said += here;
+  }
+  return said + summed;
+}
+
+// Two chats read as one, the second one's first two rows under its summary.
+void withSummary(World& w) {
+  w.byRow = w.search = true;
+  const uint64_t t0 = kMonthStart + kDay;
+  w.old.add(kChat, t0, "user", "message", "said in the other chat");
+  w.old.add(kChat, t0 + kHour, "user", "message", "The lease ends in May.", tx::kSummedTag);
+  const uint64_t thru = w.old.add(kChat, t0 + 2 * kHour, "assistant", "message", "Noted.", tx::kSummedTag);
+  w.old.add(kChat, t0 + 3 * kHour, "user", "message", "The boiler is old.", tx::kSummedTag);
+  w.old.fold("1. The lease ends in May.", thru, 0, t0 + 3 * kHour);
+}
+// Back on the earlier engine: two turns more, and a further summary of the first (or, by the button, of both).
+void furtherSummary(World& w, bool byButton) {
+  const uint64_t t0 = kMonthStart + 2 * kDay;
+  w.old.add(kChat, t0, "user", "message", "The gate code is 9921.", tx::kSummedTag);
+  uint64_t thru = w.old.add(kChat, t0, "assistant", "message", "Understood.", tx::kSummedTag);
+  w.old.add(kChat, t0 + kHour, "user", "message", "The bins go out on Friday.", tx::kSummedTag);
+  const uint64_t last = w.old.add(kChat, t0 + kHour, "assistant", "message", "All right.", tx::kSummedTag);
+  if (byButton) thru = last;
+  w.old.fold(std::string("1. The lease ends in May. 2. The boiler is old. 3. The gate code is 9921.") +
+                 (byButton ? " 4. The bins go out on Friday." : ""), thru, 0, t0 + 2 * kHour);
+}
+
+}  // namespace
+
+// The first import took the summary over as it was then. One that the earlier engine makes on a way back is in no part of
+// this conversation: every row written there comes in.
+void test_a_summary_made_on_a_way_back_covers_no_row() {
+  for (const bool byButton : {false, true}) {
+    World w;
+    withSummary(w);
+    TEST_ASSERT_EQUAL(2, w.done("the first import").imported);
+    furtherSummary(w, byButton);
+    tx::MigrationReport r;
+    TEST_ASSERT_TRUE(tx::dryRun(w.deps(), r).ok());
+    TEST_ASSERT_EQUAL_MESSAGE(4, r.toImport, "the dry run");
+    TEST_ASSERT_EQUAL_MESSAGE(4, w.done("forward again").imported, byButton ? "by the button" : "by itself");
+    std::vector<std::string> said;
+    for (const tx::Item& it : w.items())
+      if (it.kind == tx::ItemKind::User || it.kind == tx::ItemKind::Assistant) said.push_back(it.x);
+    const std::vector<std::string> want = {"said in the other chat", "The boiler is old.", "The gate code is 9921.", "Understood.",
+                                           "The bins go out on Friday.", "All right."};
+    TEST_ASSERT_TRUE_MESSAGE(said == want, allText(w).c_str());
+    const auto files = w.files.files;
+    w.done("once more");
+    TEST_ASSERT_TRUE_MESSAGE(files == w.files.files, "a start with nothing new writes nothing");
+  }
+}
+
+// A first import cut at any write, a way back with a further summary, and the import finished: every message is there
+// once, as itself or in the summary the conversation took.
+void test_a_cut_first_import_then_a_further_summary_loses_and_doubles_nothing() {
+  World clean;
+  withSummary(clean);
+  clean.done("clean");
+  for (int how = 0; how < 3; ++how)   // before the append, in the middle of it, before a rename
+    for (size_t k = 0; k < (how == 2 ? clean.files.renames : clean.files.appends); ++k)
+      for (const bool byButton : {false, true}) {
+        World w;
+        withSummary(w);
+        (how == 2 ? w.files.killAtRename : w.files.killAtAppend) = (long)k;
+        w.files.tornKill = how == 1;
+        tx::MigrationOutcome cut;
+        try {
+          (void)w.run(cut);
+        } catch (const txb::Killed&) {
+        }
+        w.files.clearFaults();
+        furtherSummary(w, byButton);
+        w.done("finished");
+        const std::string at = "cut " + std::to_string(how) + "/" + std::to_string(k) + (byButton ? " button: " : " itself: ");
+        for (const char* text : {"said in the other chat", "The lease ends in May.", "The boiler is old.", "The gate code is 9921.",
+                                 "The bins go out on Friday."})
+          TEST_ASSERT_EQUAL_MESSAGE(1, times(w, text), (at + text + "\n" + allText(w)).c_str());
+      }
+}

@@ -415,6 +415,7 @@ class NimbusdRig {
     spendNotice(nimbus::orch::NoticeChannel::Web, kWebChatId);
     const std::string owner = ownerTelegramChat();
     if (!owner.empty()) spendNotice(nimbus::orch::NoticeChannel::Telegram, owner);
+    tellOwed();
     abilityTick();
   }
   // Lane E2-HST1: the instance's Admin chats, in the order they were approved ("a,b"): a person's, never a group. An approved
@@ -432,14 +433,38 @@ class NimbusdRig {
     const std::string admins = adminChats();
     return admins.substr(0, admins.find(','));
   }
+  // Lane E2-MOV1: on Telegram a notice is delivered when it went out. Until then the ceiling's file keeps it owed, over a
+  // restart too.
   void spendNotice(nimbus::orch::NoticeChannel ch, const std::string& chat) {
+    const bool telegram = ch == nimbus::orch::NoticeChannel::Telegram;
     std::string text;
-    if (budget_->take(ch, text)) record(chat, text);   // lane RB-BG: the spending advice (as the ceiling's notices)
+    if (budget_->take(ch, text)) telegram ? tellTelegram(text) : record(chat, text);   // lane RB-BG: the spending advice
+    if (telegram && !telegramDue()) return;
     const auto k = ceiling_->nextNotice(ch, text);
     if (k == SpendCeilingVn::Kind::None) return;
-    record(chat, text);
+    if (!telegram) record(chat, text);
+    else if (wentOut(chat, text)) recordRow(chat, text);
+    else return;
     ceiling_->delivered(ch, k);
   }
+  // Lane E2-MOV1: a line of the instance's own for the owner's Telegram chat. Nobody asked for it, so nobody asks again
+  // when it is lost: it waits here until it went out (the bot may not be reached yet), and stands on the page meanwhile.
+  // `row`: it is a row of that chat's history too. No bot or no owner's chat: nothing to tell. Engine thread.
+  void tellTelegram(const std::string& text, bool row = true) {
+    if (ownerTelegramChat().empty()) return;
+    if (owed_.size() >= kOwedMax) owed_.pop_front();
+    owed_.push_back({text, row});
+    tellOwed();
+  }
+  // An owner notice from the prefs/openq rails (a rule added or evicted, an open
+  // item changed): the hosted page always, the Telegram owner chat too when a
+  // bot runs here - the same pair the spend-ceiling notices use.
+  void notifyOwnerWords(const std::string& text) {
+    record(kWebChatId, text);
+    tellTelegram(text);
+  }
+  // How such a line goes out; false when it did not. Unset: as a reply does, and it counts as gone out.
+  void setTelegramOut(std::function<bool(const std::string& chat, const std::string& text)> fn) { telegramOut_ = std::move(fn); }
   // The engine thread's idle tick: a parked provider nothing else is calling is asked
   // here, so it recovers by itself. recheckParkedHost is a no-op until one is due.
   void recheckTick() {
@@ -1023,19 +1048,21 @@ class NimbusdRig {
     return capture(chat, role, text, tags);
   }
   // Lane E2-MOV1, for a message an earlier process left (engine_thread.h). The number of the history's newest row (any
-  // thread); whether that person wrote in the chat after row `row`; whether the chat's conversation was cleared after it:
-  // by a /clear of that chat, or of engine 2's, which is one for all of the owner's chats and stands in the page's.
+  // thread); whether that person's words stand in the chat after row `row` (the row of a photo comes before them, and a
+  // kill can come between the two); whether an older release cleared the chat's conversation after it, up to row `upTo`.
+  // Engine 2 runs messages in their order, so one that still waits was sent after every /clear engine 2 has run.
   uint32_t newestRow() const { return epiSeq_.load(); }
   bool personRowAfter(const std::string& chat, uint32_t row) const {
-    return rowAfter(chat, row, [](const orch::EpisodicMessage& m) { return m.role == "user"; });
+    return rowAfter(chat, row, [](const orch::EpisodicMessage& m) { return m.role == "user" && m.kind == orch::MsgKind::Message; });
   }
-  bool clearedAfter(const std::string& chat, uint32_t row) const {
-    const auto isClear = [](const orch::EpisodicMessage& m) { return agent::isClearBoundary(m); };
-    const auto isClear2 = [](const orch::EpisodicMessage& m) {
-      return agent::isClearBoundary(m) && orch::tx::hasTag(m.tags, orch::tx::kStoredTag);
-    };
-    return rowAfter(chat, row, isClear) || (access_->principalFor(chat).owner && rowAfter("owner", row, isClear2));
+  bool clearedAfter(const std::string& chat, uint32_t row, uint32_t upTo) const {
+    return rowAfter(chat, row, [upTo](const orch::EpisodicMessage& m) {
+      return agent::isClearBoundary(m) && !orch::tx::hasTag(m.tags, orch::tx::kStoredTag) && orch::tx::rowIdNumber(m.id) <= upTo;
+    });
   }
+  // The message whose turn starts now had started before, the history's newest row being `row` then: a photo's row that
+  // stands after it is this message's, and is not written again. Below 0: it had not.
+  void photoRowsSince(int64_t row) { photoRowsSince_ = row; }
   void tellChat(const std::string& chat, const std::string& line) { send(chat, line); }
   // Lane E2-Z18 (G57): an engine-2 turn's summary row, a Log row as the device writes it (the chat's chip).
   void captureEngine2Log(const std::string& chat, const std::string& json, const std::string& tags) {
@@ -2622,13 +2649,23 @@ class NimbusdRig {
       if (!e.pending && !e.moved && !e.evicted) out.push_back(e.text);
     return out;
   }
-  // An owner notice from the prefs/openq rails (a rule added or evicted, an open
-  // item changed): the hosted page always, the Telegram owner chat too when a
-  // bot runs here - the same pair the spend-ceiling notices use.
-  void notifyOwnerWords(const std::string& text) {
-    record(kWebChatId, text);
-    const std::string owner = ownerTelegramChat();
-    if (!owner.empty()) record(owner, text);
+  void tellOwed() {
+    const std::string chat = ownerTelegramChat();
+    if (chat.empty()) owed_.clear();
+    while (!owed_.empty() && telegramDue() && wentOut(chat, owed_.front().first)) {
+      if (owed_.front().second) recordRow(chat, owed_.front().first);
+      owed_.pop_front();
+    }
+  }
+  // After a line that did not go out the next try waits 5 s, then twice as long each time, at most 5 minutes.
+  bool telegramDue() const { return !telegramWaitMs_ || steadyMs() - telegramTriedMs_ >= telegramWaitMs_; }
+  bool wentOut(const std::string& chat, const std::string& text) {
+    bool out = true;
+    if (telegramOut_) out = telegramOut_(chat, text);
+    else send(chat, text);
+    telegramTriedMs_ = steadyMs();
+    telegramWaitMs_ = out ? 0 : std::min<uint32_t>(std::max<uint32_t>(2 * telegramWaitMs_, 5000), 300000);
+    return out;
   }
 
   // Routines, wake-ups and skills, over the shared cores (hosted_loops.h, hosted_skills.h).
@@ -2661,6 +2698,8 @@ class NimbusdRig {
   HostedPhotos::Hooks photoHooks() {
     HostedPhotos::Hooks h;
     h.captureRow = [this](const std::string& c, const std::string& t, const std::string& blob, const std::string& tags) {
+      const auto same = [&t](const orch::EpisodicMessage& m) { return m.kind == orch::MsgKind::Image && m.text == t; };   // its label names the photo
+      if (photoRowsSince_ >= 0 && rowAfter(c, (uint32_t)photoRowsSince_, same)) return;
       char id[16];
       snprintf(id, sizeof id, "m%08x", (unsigned)(++epiSeq_));
       orch::EpisodicMessage m;
@@ -4063,6 +4102,9 @@ class NimbusdRig {
   // spawn refusals): sent, and its history row.
   void record(const std::string& chat, const std::string& text) {
     send(chat, text);
+    recordRow(chat, text);
+  }
+  void recordRow(const std::string& chat, const std::string& text) {
     capture(chat, "assistant", text, "");
     noteFoldBytes(chat, text.size());
   }
@@ -4339,6 +4381,11 @@ class NimbusdRig {
   std::function<orch::FireOutcome(const orch::LoopFireRequest&)> e2Fire_;   // lane E2-SCHED
   std::function<void(const std::string&)> e2Reports_;   // lane E2-P-HOST2: a chat's sub-agent reports on engine 2
   std::string e2ReportsFor_;                           // the chat the last pump named (engine thread)
+  int64_t photoRowsSince_ = -1;                        // lane E2-MOV1 (engine thread)
+  static constexpr size_t kOwedMax = 32;
+  std::deque<std::pair<std::string, bool>> owed_;      // lane E2-MOV1: tellTelegram's lines, and whether each has a row
+  std::function<bool(const std::string&, const std::string&)> telegramOut_;
+  uint32_t telegramTriedMs_ = 0, telegramWaitMs_ = 0;
   std::string e2Refused_;   // lane E2-Z2 (G33): why engine 2 did not start this boot ("" = it did, or engine 1)
   std::string bootId_ = [] {
     std::random_device rd;

@@ -146,21 +146,31 @@ std::function<void(const std::string&, bool, const std::string&)> turnProgressTo
   };
 }
 
+// A line of the instance's own to a Telegram chat (rig.h tellTelegram): false when it did not go out. One that was sent and
+// got no answer may be there, so it counts: nobody reads it twice. The page has its own copy.
+std::function<bool(const std::string&, const std::string&)> noticeDelivery(std::atomic<nimbusd::TelegramChannel*>* sender) {
+  return [sender](const std::string& chat, const std::string& text) {
+    nimbusd::TelegramChannel* s = sender->load(std::memory_order_acquire);
+    std::string e;
+    return s && (s->sendMessage(chat, text, e) || nimbus::orch::sentWithoutAnswer(0, e));
+  };
+}
+
 // Wire the engine's reply delivery: record every reply in the ring that backs
 // the web chat page, and forward it to Telegram when a bot sender is configured.
-// `sender` is a pointer-to-pointer so the daemon can fill it in after the bot is
-// validated, without re-installing the hook.
+// `sender` is a pointer-to-pointer so the daemon can fill it in afterwards,
+// without re-installing the hook.
 void installReplyDelivery(nimbusd::NimbusdRig& rig, nimbusd::ReplyBuffer& replies,
                           nimbusd::EngineThread& eng,
                           std::atomic<nimbusd::TelegramChannel*>* sender) {
-  // Runs on the engine thread. `sender` is atomic because the main thread fills
-  // it in (below) after the bot is validated, concurrently with the first turns.
+  // Runs on the engine thread. `sender` is filled in before that thread starts.
   // Lane PROG: the running turn's round-boundary signals (engine thread, the
   // same transport the delivery hook uses): a typing keep-alive between every
   // provider request and the turn's ONE plain progress line, so a long turn
   // never looks frozen on the chat it is answering.
   rig.setTurnProgress(turnProgressTo(sender));
   rig.setDeliver(replyDelivery(replies, eng, sender));
+  rig.setTelegramOut(noticeDelivery(sender));
 }
 
 // The startup switch NIMBUSD_ENGINE=2 (lane E2-HOST): the owner's chats (the web chat and every
@@ -269,6 +279,7 @@ void bindEngine2Parts(nimbusd::NimbusdRig& rig, nimbusd::Engine2Options& o) {
       if (m.owner) return m.id;
     return std::string();
   };
+  o.tellTelegram = [&rig](const std::string& line) { rig.tellTelegram(line, /*row=*/false); };
   o.e1Tools = &rig.registry();
   o.status = [&rig](const std::string& provider, const std::string& model) {
     return nimbusd::engine2StatusJson(rig, provider, model);
@@ -553,7 +564,7 @@ int runDaemon(nimbusd::Config& cfg) {
   // The reply ring that backs the web chat page (GET /api/replies). Every reply
   // the engine produces is recorded here and, when a bot is configured, also
   // forwarded to Telegram. The delivery hook is set once, before any turn runs,
-  // so no reply is lost; `sender` is filled in below if a bot token is present.
+  // so no reply is lost; `sender` is filled in below, before the engine starts, if a bot token is present.
   nimbusd::ReplyBuffer replies(/*cap=*/50);
   std::atomic<nimbusd::TelegramChannel*> sender{nullptr};
   installReplyDelivery(rig, replies, eng, &sender);
@@ -570,6 +581,21 @@ int runDaemon(nimbusd::Config& cfg) {
   eng.keepWaitingIn(opt.dataDir + "/waiting", [&replies](const std::string& chat) {
     if (chat == nimbusd::kWebChatId) replies.push("assistant", nimbusd::kNotKeptLine, chat, 0);
   });
+  // Telegram: separate transports for the long-poll and for sends so a held
+  // long-poll never blocks a reply.
+  const std::string tgToken = cfg.get("TELEGRAM_BOT_TOKEN");
+  std::unique_ptr<nimbusd::DaemonHttpTransport> pollHttp, sendHttp;
+  std::unique_ptr<nimbusd::TelegramChannel> tgPoll, tgSend;
+  std::thread pollThread;
+  if (!tgToken.empty()) {
+    pollHttp.reset(new nimbusd::DaemonHttpTransport());
+    sendHttp.reset(new nimbusd::DaemonHttpTransport());
+    tgPoll.reset(new nimbusd::TelegramChannel(tgToken, pollHttp.get(), opt.dataDir + "/tg_offset"));
+    tgSend.reset(new nimbusd::TelegramChannel(tgToken, sendHttp.get(), opt.dataDir + "/tg_send_unused"));
+    // Lane E2-MOV1: what the engine says in its first moments (a reminder that is due) goes out too; it does not wait for
+    // getMe below.
+    sender.store(tgSend.get(), std::memory_order_release);
+  }
   eng.start();
   queueStartupChecks(rig, eng);
 
@@ -583,18 +609,7 @@ int runDaemon(nimbusd::Config& cfg) {
   logLine("control surface on " + cfg.get("NIMBUSD_CONTROL_ADDR", "127.0.0.1") + ":" +
           std::to_string(port) + (webToken.empty() ? " (UNGATED - set NIMBUSD_WEB_TOKEN)" : " (token-gated)"));
 
-  // Telegram: separate transports for the long-poll and for sends so a held
-  // long-poll never blocks a reply.
-  const std::string tgToken = cfg.get("TELEGRAM_BOT_TOKEN");
-  std::unique_ptr<nimbusd::DaemonHttpTransport> pollHttp, sendHttp;
-  std::unique_ptr<nimbusd::TelegramChannel> tgPoll, tgSend;
-  std::thread pollThread;
-
   if (!tgToken.empty()) {
-    pollHttp.reset(new nimbusd::DaemonHttpTransport());
-    sendHttp.reset(new nimbusd::DaemonHttpTransport());
-    tgPoll.reset(new nimbusd::TelegramChannel(tgToken, pollHttp.get(), opt.dataDir + "/tg_offset"));
-    tgSend.reset(new nimbusd::TelegramChannel(tgToken, sendHttp.get(), opt.dataDir + "/tg_send_unused"));
     // Device parity (telegram.cpp poll start): the allowlist fails CLOSED, so say
     // loudly when nobody is approved yet.
     if (rig.telegramAccess().allowEmpty())
@@ -604,8 +619,6 @@ int runDaemon(nimbusd::Config& cfg) {
     if (tgPoll->getMe(user, err)) logLine("telegram: bot @" + user + " validated");
     else logLine("telegram: getMe failed (" + err + ") - poll loop will still retry");
 
-    // Route replies to this bot too (the delivery hook above forwards to it).
-    sender.store(tgSend.get(), std::memory_order_release);
     takeUpWaiting(eng, *tgPoll);
 
     pollThread = std::thread([&] { pollTelegram(rig, eng, *tgPoll, served(engine2, e2Refused)); });

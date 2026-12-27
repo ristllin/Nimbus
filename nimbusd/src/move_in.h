@@ -33,6 +33,10 @@
 // same bytes. A start that could not finish does not run engine 2, whose import would pass over the rest for good. The
 // rows that start's own conversation writes are numbered past every number the move will give (moveInSeq), so they
 // keep theirs and a later start still moves. A file that is not read to its end is never copied or written.
+//
+// An instance that has moved stays on engine 2 when a file cannot be read at a later start: the earlier engine knows
+// nothing of what was said since, or cleared. Engine 2 goes on with the conversation it has; only the import, which would
+// pass over that file's rows for good, waits for a start that reads them all.
 namespace nimbusd {
 
 class MoveIn {
@@ -47,15 +51,15 @@ class MoveIn {
   // "" when every row has a number now, else the one plain line why the conversation stays as it is.
   std::string run() {
     days_.clear();
+    waits_ = false;
     top_ = next_ = 0;
     without_ = changed_ = 0;
     bytes_ = unread_ = 0;
     tagged_ = false;
+    std::string unread;
     for (const std::string& name : dayNames())
-      if (!scan(name)) {
-        for (const std::string& any : dayNames()) unread_ += sizeOf(dir() + "/" + any);
-        return "engine 2 did not start: the conversation's file " + name + " could not be read to its end. Nothing was changed";
-      }
+      if (!scan(name) && !scan(name)) unread = name;   // one failed read may be the moment's
+    if (!unread.empty()) return notRead(unread);
     if (!next_) return std::string();
     if (changed_ && namedByNumber())
       return "engine 2 did not start: " + std::to_string(without_) + " rows of this conversation have no number, and other "
@@ -67,11 +71,13 @@ class MoveIn {
                    nimbus::orch::tx::rowIdString(next_ - 1).c_str(), changed_);
     return why;
   }
-  // The number after which new rows may be numbered when this start leaves the conversation as it is, `newest` being the
-  // highest one read: past what the numbering will give. A file that could not be read is counted by its bytes.
+  // The number after which this start's new rows are numbered, `newest` being the highest one read: past what a later
+  // start's numbering will give. A file that could not be read is counted by its bytes.
   uint64_t seq(uint64_t newest) const {
     return std::max(newest + unread_ / kShortestRow, next_ ? next_ - 1 : 0);
   }
+  // Engine 2 runs, and this start's import would miss rows.
+  bool waits() const { return waits_; }
 
  private:
   static constexpr uint64_t kShortestRow = 40;   // no release writes a row in fewer bytes
@@ -114,6 +120,19 @@ class MoveIn {
     struct stat st;
     return ::stat(path.c_str(), &st) == 0 ? (uint64_t)st.st_size : 0;
   }
+  bool moved() const {   // engine 2 has a store here
+    struct stat st;
+    return ::stat((data_ + "/mem/tx").c_str(), &st) == 0;
+  }
+  std::string notRead(const std::string& name) {
+    for (const std::string& any : dayNames()) unread_ += sizeOf(dir() + "/" + any);
+    waits_ = moved() && !next_;
+    if (!waits_)
+      return "engine 2 did not start: the conversation's file " + name + " could not be read to its end. Nothing was changed";
+    std::fprintf(stderr, "[nimbusd] move-in: %s could not be read to its end: engine 2 goes on, and messages from another "
+                 "version come in at a start that reads it\n", name.c_str());
+    return std::string();
+  }
   // The whole file, or false: a stream that meets an error in the middle ends there and says nothing.
   bool readWhole(const std::string& path, std::string& out) const {
     out.clear();
@@ -144,10 +163,8 @@ class MoveIn {
     return true;
   }
 
-  bool namedByNumber() const {
-    struct stat st;   // the summaries: covered through a row; a photo row's settled text, by its row; engine 2's store
-    return tagged_ || sizeOf(data_ + "/mem/chatsum.txt") || sizeOf(data_ + "/mem/rowtext.txt") ||
-           ::stat((data_ + "/mem/tx").c_str(), &st) == 0;
+  bool namedByNumber() const {   // the summaries: covered through a row; a photo row's settled text, by its row; engine 2's store
+    return tagged_ || sizeOf(data_ + "/mem/chatsum.txt") || sizeOf(data_ + "/mem/rowtext.txt") || moved();
   }
 
   // The old files, once: a copy is there already when an earlier start was killed after it.
@@ -204,13 +221,14 @@ class MoveIn {
   uint64_t next_ = 0;       // the next number to give; 0: every row has one
   uint64_t bytes_ = 0, unread_ = 0;   // unread_: the conversation's bytes, when a file of it could not be read
   size_t without_ = 0, changed_ = 0;
-  bool tagged_ = false;
+  bool tagged_ = false, waits_ = false;
 };
 
 // This start's move: why it must not run engine 2 ("" when it may), read by main.cpp, and the number its own rows
 // follow, read by rig.h.
 struct MoveInResult {
   std::string refusal;
+  bool waits = false;   // engine 2 runs without its import (old_chats.h)
   std::function<uint64_t(uint64_t newest)> seq;
 };
 inline MoveInResult& moveInSlot() {
@@ -218,14 +236,13 @@ inline MoveInResult& moveInSlot() {
   return r;
 }
 inline const std::string& moveInRefusal() { return moveInSlot().refusal; }
-inline uint32_t moveInSeq(uint32_t newest) {
-  return moveInRefusal().empty() ? newest : (uint32_t)moveInSlot().seq(newest);
-}
+inline uint32_t moveInSeq(uint32_t newest) { return (uint32_t)moveInSlot().seq(newest); }
 
 // Once at each start, before the day streams are read (rig.h buildMemory).
 inline void moveInBeforeHydrate(const std::string& dataDir) {
   MoveIn move(dataDir);
   moveInSlot().refusal = move.run();
+  moveInSlot().waits = move.waits();
   moveInSlot().seq = [move](uint64_t newest) { return move.seq(newest); };
 }
 

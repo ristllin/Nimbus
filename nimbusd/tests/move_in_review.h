@@ -155,13 +155,13 @@ void caseRefusedThenAnswered(ndtest::Ctx& c) {
 
 void caseShortRead(ndtest::Ctx& c) {
   std::printf("  (l) a read that stops in the middle\n");
-  for (int bad = 1; bad <= 6; ++bad) {   // two days: read, copied and read back, rewritten
+  for (int bad = 1; bad <= 8; ++bad) {   // two days: read (each once more when it fails), copied and read back, rewritten
     Data d("short");
     oldest(d);
     int reads = 0;
     const auto torn = [&](const std::string& path, std::string& out) {
       const bool ok = nimbusd::fsutil::readFile(path, out);
-      if (++reads == bad) out.resize(out.size() / 2);   // what a stream gives after an error: a part, and "true"
+      if (++reads == bad || reads == bad + 1) out.resize(out.size() / 2);   // what a stream gives after an error: a part, and "true"
       return ok;
     };
     const std::string why = nimbusd::MoveIn(d.dir, nullptr, torn).run();
@@ -235,7 +235,7 @@ void caseClearForOld(ndtest::Ctx& c) {
   in.rig->scratchpad().setActiveTask("pack the kitchen");
   c.eq(in.rig->foldState(nimbusd::kWebChatId).summary, "The owner eats at noon.", "the older release's summary is there");
   c.eq(in.host->clearCommand("yes"), nimbusd::kClearDoneLine, "the conversation is cleared");
-  for (const std::string chat : {std::string(nimbusd::kWebChatId), std::string(kTg)}) {
+  for (const std::string& chat : {std::string(nimbusd::kWebChatId), std::string(kTg)}) {
     nimbus::orch::MsgQuery q;
     q.sessionId = chat;
     q.limit = 50;

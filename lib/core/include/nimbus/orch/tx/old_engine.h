@@ -56,7 +56,8 @@ inline constexpr char kStoredTag[] = "e2";
 inline constexpr char kHeldTag[] = "e2h";
 // Beside them on a row whose words may come from outside content (a notice's; lane E2-SML3: a held message's).
 inline constexpr char kOutsideTag[] = "ev:out";
-// Lane E2-MOV1: DayRow::summed, put on a row by the query of a source that reads several chats; never stored.
+// Lane E2-MOV1: DayRow::summed, put on the rows of the summary's chat by the query of a source that reads several; never
+// stored.
 inline constexpr char kSummedTag[] = "in:sum";
 std::string engine2RowTags(const std::string& role, const std::string& tags);
 

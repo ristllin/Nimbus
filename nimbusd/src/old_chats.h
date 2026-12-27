@@ -6,8 +6,9 @@
 // the earlier rows through here, so that a rule of one chat never decides about another chat's rows:
 //   * a chat's /clear holds for that chat: its rows up to its own newest /clear come back empty (their ids stay, so the
 //     reader pages on), and no chat's /clear row is handed on, or the search would stop there for every chat;
-//   * the summary the import takes over is the web chat's: its rows up to the summary's last one are marked
-//     (tx::kSummedTag), so that the import leaves them to the summary and still takes the Telegram rows beside them.
+//   * the summary the import takes over is the web chat's: the rows of that chat are marked (tx::kSummedTag), so that the
+//     import leaves those up to the summary's last one to it and still takes the Telegram rows beside them. Which summary
+//     that is only the import knows: after a way back the record holds a later one, which the conversation never took.
 // A Telegram chat's own summary is not taken over: its rows are imported as they are, the newest first within the
 // budget, and the older ones are named and found by search.
 #include <sys/stat.h>
@@ -25,6 +26,7 @@
 #include "nimbus/orch/tx/old_engine.h"   // EpisodicRowSource, hasTag, rowIdNumber
 
 #include "engine2_host.h"
+#include "move_in.h"
 #include "rig.h"
 
 namespace nimbusd {
@@ -32,16 +34,14 @@ namespace nimbusd {
 class OldOwnerChats {
  public:
   using Chats = std::function<std::vector<std::string>()>;    // the web chat and every admin's Telegram chat, now
-  using Fold = std::function<nimbus::orch::ChatFold()>;       // the web chat's summary record
-  OldOwnerChats(const nimbus::orch::EpisodicStore& store, std::string web, Chats chats, Fold webFold)
-      : store_(store), web_(std::move(web)), chats_(std::move(chats)), webFold_(std::move(webFold)) {}
+  OldOwnerChats(const nimbus::orch::EpisodicStore& store, std::string web, Chats chats)
+      : store_(store), web_(std::move(web)), chats_(std::move(chats)) {}
 
   std::vector<nimbus::orch::EpisodicMessage> query(const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
     nimbus::orch::MsgQuery owner = q;
     owner.sessionId.clear();
     owner.sessionAllow = chats_();
     std::vector<nimbus::orch::EpisodicMessage> rows = store_.query(owner, &info);
-    const uint64_t summed = nimbus::orch::tx::rowIdNumber(webFold_().thru);
     for (nimbus::orch::EpisodicMessage& m : rows) {
       if (nimbus::orch::tx::hasTag(m.tags, nimbus::orch::tx::kStoredTag)) continue;   // engine 2's own
       uint64_t cleared = 0;
@@ -49,9 +49,8 @@ class OldOwnerChats {
         info.newerExists = info.cursorStale = true;
         return {};
       }
-      const uint64_t id = nimbus::orch::tx::rowIdNumber(m.id);
-      if (id <= cleared) blank(m);
-      else if (m.sessionId == web_ && id <= summed) m.tags += std::string(m.tags.empty() ? "" : ",") + nimbus::orch::tx::kSummedTag;
+      if (nimbus::orch::tx::rowIdNumber(m.id) <= cleared) blank(m);
+      else if (m.sessionId == web_) m.tags += std::string(m.tags.empty() ? "" : ",") + nimbus::orch::tx::kSummedTag;
     }
     return rows;
   }
@@ -91,7 +90,6 @@ class OldOwnerChats {
   const nimbus::orch::EpisodicStore& store_;
   std::string web_;
   Chats chats_;
-  Fold webFold_;
   std::map<std::string, uint64_t> cleared_;
 };
 
@@ -105,7 +103,8 @@ inline void bindOldOwnerChats(NimbusdRig& rig, Engine2Options& o) {
   };
   o.oldFold = [&rig] { return rig.foldState(kWebChatId); };
   o.oldFoldByRow = true;
-  const auto old = std::make_shared<OldOwnerChats>(rig.episodic(), kWebChatId, owners, o.oldFold);
+  o.oldRowsWait = moveInSlot().waits;
+  const auto old = std::make_shared<OldOwnerChats>(rig.episodic(), kWebChatId, owners);
   o.clearOld = [&rig, owners](const std::string& row) { rig.clearOldConversations(owners(), row); };
   o.oldRows = [old](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) { return old->query(q, info); };
 }
