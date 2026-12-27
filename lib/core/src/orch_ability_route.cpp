@@ -238,10 +238,13 @@ bool searchedBefore(Ability a, const AbilityView& v) {
   return a == Ability::Search && chosen(a, v) == Who::Auto && (v.keyed & kOldSearch);
 }
 
-// Cumulo would do it, and says it is closed for now.
-bool closedByCumulo(Ability a, const AbilityView& v) {
+// Why nobody can do it. Where Cumulo would: it says closed for now, or refused the last row it named; else it does not
+// offer it to this key.
+AbilityState whyNoRoute(Ability a, const AbilityView& v) {
+  if (payerOf(a, v) != Who::Cumulo) return AbilityState::NoKey;
   const RouterAbilityList::Of* of = listedOf(a, v);
-  return of && of->listed && !of->open && !searchedBefore(a, v) && payerOf(a, v) == Who::Cumulo;
+  const bool shut = of && of->listed && (!of->open || (v.gone & abilityBit(a)));
+  return shut ? AbilityState::Paused : AbilityState::NotOffered;
 }
 
 // ---- on, off, told -----------------------------------------------------------------------------------------------
@@ -403,6 +406,13 @@ uint8_t capOf(JsonObjectConst o, Ability a) {
   return c == 0 ? kSearchCap : c > kSearchCapMax ? kSearchCapMax : (uint8_t)c;
 }
 
+// The voice of a row that names none: the one an own key's row of the same wire has.
+const char* defaultVoice(AbilityWire wire) {
+  for (const OwnRow& o : kOwn)
+    if (o.ability == Ability::VoiceOut && o.wire == wire) return o.extra;
+  return "";
+}
+
 void takeRow(JsonObjectConst o, Ability a, RouterAbilityList::Of& of) {
   const KnownVia* via = viaOf(a, o["upstream"] | "", o["path"] | "");
   const char* model = o["model"] | "";
@@ -411,7 +421,7 @@ void takeRow(JsonObjectConst o, Ability a, RouterAbilityList::Of& of) {
   RouterAbilityRow& r = of.via[of.n++];
   r.via = via;
   r.model = model;
-  r.extra = extra;
+  r.extra = a == Ability::VoiceOut && !*extra ? defaultVoice(via->wire) : extra;
   r.microUsd = o["micro_usd"] | 0u;
   r.credits = o["credits"] | (uint16_t)0;
   r.creditsMax = o["credits_max"] | (uint16_t)0;
@@ -452,6 +462,7 @@ const char* stateWord(AbilityState s) {
     case AbilityState::Off:    return "off";
     case AbilityState::NoKey:  return "no_key";
     case AbilityState::Paused: return "paused";
+    case AbilityState::NotOffered: return "not_offered";
     default:                   return "not_told";
   }
 }
@@ -518,7 +529,7 @@ AbilityState abilityState(Ability a, const AbilityView& v, bool hosted) {
   if (!switchedOn(a, v)) return AbilityState::Off;
   if (size_t(a) >= kListed) return shownState(a, v);
   const AbilityRoute r = abilityRoute(a, v);
-  if (!r.known) return closedByCumulo(a, v) ? AbilityState::Paused : AbilityState::NoKey;
+  if (!r.known) return whyNoRoute(a, v);
   if (!has(openFor(a, v), r.who)) return AbilityState::Paused;
   return isNew(a, r.who, hosted) && !toldOf(a, r, v) ? AbilityState::NotTold : AbilityState::Ok;
 }
@@ -659,6 +670,16 @@ Who whoFromSlug(const std::string& slug) {
 std::string abilityKeyRefusal(Who w) {
   return std::string("There's no ") + keyName(w) + " key yet. Add one under Assistant > " +
          (w == Who::Tavily ? "Abilities." : "Models.");
+}
+
+std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w) {
+  if (w == Who::Auto || canPick(a, v, w)) return std::string();
+  if (!has(v.keyed, w)) return abilityKeyRefusal(w);
+  const char* what = a == Ability::Search      ? "web search"
+                     : a == Ability::ImageMake ? "pictures"
+                     : a == Ability::VoiceIn   ? "listening"
+                                               : "voice replies";
+  return std::string("Cumulo doesn't offer ") + what + " for this key yet.";
 }
 
 }  // namespace orch

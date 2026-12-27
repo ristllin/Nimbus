@@ -182,6 +182,46 @@ static void test_openai_goes_before_anthropic() {
   TEST_ASSERT_EQUAL_STRING("api.openai.com", r.req(0).host.c_str());
 }
 
+// OpenAI's words before its last search are no answer, as Anthropic's are not.
+static void test_what_openai_says_before_it_searched_is_not_the_answer() {
+  const std::string said = R"({"type":"message","content":[{"type":"output_text","text":"I'll look that up now."}]},)";
+  const std::string searched = R"({"type":"web_search_call","status":"completed","action":{"type":"search"}})";
+  Rig r({Who::OpenAI});
+  r.answer("", 200, "{\"output\":[" + said + searched + R"(,{"type":"message","content":[{"type":"output_text","text":"On 3 May."}]}]})");
+  TEST_ASSERT_EQUAL_STRING("Answer: On 3 May.", r.search().digest.c_str());
+  Rig cut({Who::OpenAI});   // it ended there: no answer at all
+  cut.answer("", 200, "{\"incomplete_details\":{\"reason\":\"max_output_tokens\"},\"output\":[" + said + searched + "]}");
+  const auto res = cut.search();
+  TEST_ASSERT_FALSE(res.ok);
+  TEST_ASSERT_EQUAL_STRING("the search gave no answer this time", res.err.c_str());
+}
+
+// Half a sentence is marked as one, before its sources.
+static void test_an_answer_cut_at_its_limit_says_so() {
+  Rig o({Who::OpenAI});
+  o.answer("", 200, R"({"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"message","content":[
+    {"type":"output_text","text":"It opened on","annotations":[{"type":"url_citation","url":"https://a.example","title":"A"}]}]}]})");
+  TEST_ASSERT_EQUAL_STRING("Answer: It opened on (cut short)\nSources:\n- A | https://a.example", o.search().digest.c_str());
+  Rig a({Who::Anthropic});
+  a.answer("", 200, R"({"stop_reason":"max_tokens","content":[{"type":"text","text":"It opened on"}]})");
+  TEST_ASSERT_EQUAL_STRING("Answer: It opened on (cut short)", a.search().digest.c_str());
+}
+
+// OpenAI's sentence about a refused key repeats its first and last characters: the status alone is told.
+static void test_a_refused_keys_own_words_stay_out() {
+  for (int status : {401, 403}) {
+    providers::clearHostParks();
+    Rig r({Who::OpenAI});
+    r.answer("", status, R"({"error":{"message":"Incorrect API key provided: demo-key-part","code":"invalid_api_key"}})");
+    const std::string err = r.search().err;
+    TEST_ASSERT_TRUE_MESSAGE(err.find("demo-key-part") == std::string::npos, err.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(err.find(std::to_string(status)) != std::string::npos, err.c_str());
+  }
+  Rig other({Who::OpenAI});
+  other.answer("", 400, R"({"error":{"message":"the query is too long"}})");
+  TEST_ASSERT_TRUE(other.search().err.find("the query is too long") != std::string::npos);
+}
+
 // ---- Cumulo ----
 
 static void test_a_cumulo_key_alone_searches_over_the_router_with_its_cap() {
@@ -243,7 +283,7 @@ static void test_no_list_or_no_way_to_cumulo_sends_nothing() {
   Rig r({Who::Cumulo});
   r.view.router = orch::RouterAbilities();
   TEST_ASSERT_FALSE(providers::hostedWebSearchAvailable(r.pd));
-  TEST_ASSERT_FALSE(r.search().ok);
+  TEST_ASSERT_EQUAL_STRING("Cumulo doesn't offer web search for this key yet", r.search().err.c_str());
   Rig unset({Who::Cumulo});
   unset.pd.cumuloHead = nullptr;
   TEST_ASSERT_FALSE(unset.search().ok);
@@ -430,6 +470,9 @@ int main(int, char**) {
   RUN_TEST(test_the_digest_is_the_answer_and_its_sources_each_once);
   RUN_TEST(test_an_own_anthropic_key_alone_searches_over_messages);
   RUN_TEST(test_openai_goes_before_anthropic);
+  RUN_TEST(test_what_openai_says_before_it_searched_is_not_the_answer);
+  RUN_TEST(test_an_answer_cut_at_its_limit_says_so);
+  RUN_TEST(test_a_refused_keys_own_words_stay_out);
   RUN_TEST(test_a_cumulo_key_alone_searches_over_the_router_with_its_cap);
   RUN_TEST(test_a_path_that_is_not_there_goes_to_the_second_row);
   RUN_TEST(test_a_refused_model_goes_on_and_a_limit_or_a_fault_does_not);

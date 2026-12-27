@@ -24,7 +24,7 @@ std::vector<Upload> sent;
 struct Answer { int status; std::string body; };   // 0: no status line came
 std::vector<Answer> answers;
 std::vector<int> noted;                             // what the park was told
-int refusedRoutes = 0;
+int refusedRoutes = 0, handedBack = 0;
 bool parked = false;
 std::vector<std::string> metered;
 }  // namespace fake
@@ -57,11 +57,13 @@ orch::ParkVerdict check(const char*, orch::PaidSeam, const String&) {
   v.open = !fake::parked;
   return v;
 }
-orch::ParkKind noteAnswer(const char*, orch::PaidSeam, const String&, int status, const char*) {
+orch::ParkKind noteAnswer(const char* provider, orch::PaidSeam, const String&, int status, const char* body) {
   fake::noted.push_back(status);
-  return orch::ParkKind();
+  const orch::ParkKind k = orch::parkKindForProvider(provider, status, body);   // the park's own rule: a 403 closes the key
+  if (k != orch::ParkKind::None) fake::parked = true;
+  return k;
 }
-void handBack(const char*) {}
+void handBack(const char*) { ++fake::handedBack; }
 }  // namespace gate
 namespace httpmp {
 bool post(const char* host, int, const char* path, const String& bearer, const std::vector<Field>& fields, const char*,
@@ -97,6 +99,7 @@ static nimbus::voice::SttResult hear(std::vector<fake::Answer> answers) {
   fake::answers = std::move(answers);
   fake::sent.clear();
   fake::noted.clear();
+  fake::handedBack = 0;
   return agent::stt::transcribeCommon(agent::ItemBytes(note, sizeof note), "audio.ogg", "audio/ogg", nullptr, 0, 0);
 }
 static void isUpload(size_t i, const char* host, const char* path, const char* model) {
@@ -138,9 +141,13 @@ static void test_the_second_model_is_asked_only_where_the_first_is_not_there() {
   TEST_ASSERT_EQUAL_STRING("hello there", hear({{404, kNotThere}, {200, kHeard}}).text.c_str());
   TEST_ASSERT_EQUAL(2, (int)fake::sent.size());
   isUpload(1, "openai.example", "/v1/audio/transcriptions", "gpt-transcribe");
-  TEST_ASSERT_EQUAL(2, (int)fake::noted.size());
+  TEST_ASSERT_EQUAL(1, (int)fake::noted.size());   // the one that heard; the refusal says nothing about the key
+  TEST_ASSERT_EQUAL(1, fake::handedBack);
+  TEST_ASSERT_TRUE(hear({{403, kNotThere}, {200, kHeard}}).kind == Kind::Ok);   // nor does a 403 for the model
+  isUpload(1, "openai.example", "/v1/audio/transcriptions", "gpt-transcribe");
   TEST_ASSERT_TRUE(hear({{400, kNotThere}, {200, kHeard}}).kind == Kind::Ok);   // some answer 400 with that code
   for (int status : {401, 429, 500, 0}) {
+    fake::parked = false;
     TEST_ASSERT_TRUE(hear({{status, "{}"}, {200, kHeard}}).kind == Kind::Http);
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)fake::sent.size(), std::to_string(status).c_str());
   }
@@ -160,9 +167,12 @@ static void test_nothing_is_sent_when_it_is_off_or_no_key_can() {
   TEST_ASSERT_TRUE(agent::stt::available());
   fake::view.setting = orch::withOn(0, Ability::VoiceIn, false);
   TEST_ASSERT_FALSE(agent::stt::available());
-  const std::string line = nimbus::voice::blockedLine(nimbus::voice::Block::NoKey);
-  TEST_ASSERT_EQUAL_STRING(line.c_str(), hear({}).refusal.c_str());
+  TEST_ASSERT_EQUAL_STRING("Listening is off. Turn it on under Assistant > Abilities.", hear({}).refusal.c_str());
   TEST_ASSERT_EQUAL(0, (int)fake::sent.size());
+  const std::string line = nimbus::voice::blockedLine(nimbus::voice::Block::NoKey);
+  keys({Who::Cumulo}, "cumulo", R"({"v":1,"abilities":[]})");   // Cumulo does not offer it to this key
+  TEST_ASSERT_FALSE(agent::stt::available());
+  TEST_ASSERT_EQUAL_STRING(line.c_str(), hear({}).refusal.c_str());
   keys({Who::Anthropic, Who::Tavily}, "openai");
   TEST_ASSERT_FALSE(agent::stt::available());
   TEST_ASSERT_EQUAL_STRING(line.c_str(), hear({}).refusal.c_str());
@@ -173,6 +183,19 @@ static void test_nothing_is_sent_when_it_is_off_or_no_key_can() {
   fake::parked = true;
   TEST_ASSERT_TRUE(agent::stt::available());
   TEST_ASSERT_TRUE(hear({}).kind == Kind::Refused);
+  TEST_ASSERT_EQUAL(0, (int)fake::sent.size());
+}
+
+// Closed by Cumulo for now, or its last row refused: the line for that, never "set it up".
+static void test_a_pause_of_cumulos_is_told_as_one() {
+  const char* paused = "Voice is unavailable for now. Try again later. (ref V09)";
+  keys({Who::Cumulo}, "cumulo", R"({"v":1,"abilities":[{"id":"voice_in","open":false,"reason":"funding_cap_reached","via":[]}]})");
+  TEST_ASSERT_TRUE(agent::stt::available());
+  TEST_ASSERT_EQUAL_STRING(paused, hear({}).refusal.c_str());
+  keys({Who::Cumulo}, "cumulo", kList);
+  fake::view.gone = orch::abilityBit(Ability::VoiceIn);
+  TEST_ASSERT_TRUE(agent::stt::available());
+  TEST_ASSERT_EQUAL_STRING(paused, hear({}).refusal.c_str());
   TEST_ASSERT_EQUAL(0, (int)fake::sent.size());
 }
 
@@ -198,6 +221,7 @@ int main(int, char**) {
   RUN_TEST(test_the_second_model_is_asked_only_where_the_first_is_not_there);
   RUN_TEST(test_a_route_cumulo_took_back_is_closed);
   RUN_TEST(test_nothing_is_sent_when_it_is_off_or_no_key_can);
+  RUN_TEST(test_a_pause_of_cumulos_is_told_as_one);
   RUN_TEST(test_an_upload_counts_for_who_pays);
   return UNITY_END();
 }

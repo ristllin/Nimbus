@@ -25,6 +25,7 @@ String activeProvider();
 struct SpeechFail {
   String why;
   bool   account = false;
+  bool   nothingSpeaks = false;   // no key and no row of the table has a voice left; false for engine 1
 };
 
 // Synthesize `text` to `outPath` on LittleFS. `format` ("mp3" | "wav") is honored
@@ -40,6 +41,12 @@ struct SpeechFail {
 size_t synthesizeToFile(const String& text, const char* outPath,
                         const char* format = "mp3", const char* voice = nullptr,
                         SpeechFail* fail = nullptr);
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// The same for the device's speaker: each row of the table is asked in the format its wire makes, WAV from OpenAI's and
+// MP3 from Mistral's. `mp3`: the clip is /reply.mp3, else /reply.wav (what sfx::speakReply plays).
+size_t synthesizeForSpeaker(const String& text, bool& mp3, SpeechFail* fail);
+#endif
 
 }  // namespace tts
 }  // namespace agent

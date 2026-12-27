@@ -126,13 +126,15 @@ struct Row {
     return orch::Tried();
   }
 
-  // A refusal: its status and code decide whether the next row is tried.
+  // A refusal: its status and code decide whether the next row is tried. A model that is not there says nothing about
+  // the key, so the park is not told of it: a 403 would close the key before the next row is asked.
   orch::Tried refused(Picture& p, int status, const std::string& body, const String& key) const {
-    gate::noteAnswer(payer(), orch::PaidSeam::ImageGen, key, status, body.c_str());
-    orch::Tried t = failed(p, refusedLine(status, body),
-                           status == 401 || status == 402 || status == 403);
+    const bool account = !orch::readRouterAnswer(body).reason.empty() || status == 401 || status == 402 || status == 403;
+    orch::Tried t = failed(p, refusedLine(status, body), account);
     t.status = status;
     t.code = orch::refusalCode(body);
+    if (orch::nextAttempt(status, t.code)) gate::handBack(payer());
+    else gate::noteAnswer(payer(), orch::PaidSeam::ImageGen, key, status, body.c_str());
     return t;
   }
 
@@ -200,8 +202,8 @@ Picture make(const plain::image_tool::Ask& ask) {
     p.account = true;
     return p;
   }
-  const bool gone = orch::eachRoute(orch::Ability::ImageMake, v, [&](const orch::AbilityRoute& r) {
-    return Row{orch::imageRouteFor(r, ask.model), ask, deadline}.run(p);
+  const bool gone = orch::eachImageRoute(v, ask.model, [&](const orch::AbilityRoute& r) {
+    return Row{r, ask, deadline}.run(p);
   });
   if (gone) ability::routeRefused(orch::Ability::ImageMake);
   return p;

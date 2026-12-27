@@ -138,7 +138,7 @@ void setUp() {
 void tearDown() {}
 
 static void test_the_list_is_stored_when_it_reads_and_kept_over_a_fault() {
-  isState(AbilityState::NoKey, Ability::Search);
+  isState(AbilityState::NotOffered, Ability::Search);
   answer(200, kList);
   TEST_ASSERT_EQUAL_STRING(kList, fake::stored.c_str());
   isState(AbilityState::NotTold, Ability::Search);
@@ -152,8 +152,8 @@ static void test_the_list_is_stored_when_it_reads_and_kept_over_a_fault() {
   }
   answer(404, "not found");   // a Cumulo that has no such list any more
   TEST_ASSERT_EQUAL_STRING("", fake::stored.c_str());
-  isState(AbilityState::NoKey, Ability::Search);
-  isState(AbilityState::NoKey, Ability::ImageMake);
+  isState(AbilityState::NotOffered, Ability::Search);
+  isState(AbilityState::NotOffered, Ability::ImageMake);
 }
 
 static void test_a_refused_route_is_closed_until_the_next_list() {
@@ -161,10 +161,10 @@ static void test_a_refused_route_is_closed_until_the_next_list() {
   fake::setting = nimbus::orch::withTold(nimbus::orch::withTold(0, Ability::Search, Who::Cumulo, true), Ability::ImageMake, Who::Cumulo, true);
   isState(AbilityState::Ok, Ability::ImageMake);
   ab::routeRefused(Ability::ImageMake);
-  isState(AbilityState::NoKey, Ability::ImageMake);
+  isState(AbilityState::Paused, Ability::ImageMake);
   isState(AbilityState::Ok, Ability::Search);
   answer(500, "");
-  isState(AbilityState::NoKey, Ability::ImageMake);
+  isState(AbilityState::Paused, Ability::ImageMake);
   answer(200, kList);
   isState(AbilityState::Ok, Ability::ImageMake);
 }
@@ -329,12 +329,12 @@ static void test_another_cumulo_key_starts_without_a_list() {
   ab::routeRefused(Ability::ImageMake);
   ab::cumuloKeyChanged();
   TEST_ASSERT_EQUAL_STRING("", fake::stored.c_str());
-  isState(AbilityState::NoKey, Ability::Search);
+  isState(AbilityState::NotOffered, Ability::Search);
   fake::whileReading = [] { fake::keys["cumulo"] = "tok-other"; };   // the key is replaced while the old one's list is read
   answer(200, kList);
   fake::whileReading = nullptr;
   TEST_ASSERT_EQUAL_STRING_MESSAGE("", fake::stored.c_str(), "a list of the key that is gone");
-  isState(AbilityState::NoKey, Ability::Search);
+  isState(AbilityState::NotOffered, Ability::Search);
 }
 
 static void test_a_cumulo_key_without_a_list_asks_for_one_once() {

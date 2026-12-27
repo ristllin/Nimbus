@@ -11,8 +11,10 @@ namespace orch {
 
 namespace {
 
-// OpenAI's page of ended models (Dec 2026): both generations before gpt-image-2.
-constexpr const char* kEnded[] = {"gpt-image-1", "gpt-image-1-mini", "dall-e-2", "dall-e-3"};
+// OpenAI's page of ended models (Dec 2026): everything before gpt-image-2.
+constexpr const char* kEnded[] = {"gpt-image-1",   "gpt-image-1-mini",          "dall-e-2",
+                                  "dall-e-3",      "gpt-image-1.5",             "gpt-image-1.5-2025-12-16",
+                                  "chatgpt-image-latest"};
 
 int b64Value(char c) {
   if (c >= 'A' && c <= 'Z') return c - 'A';
@@ -56,6 +58,15 @@ AbilityRoute imageRouteFor(AbilityRoute route, const std::string& model) {
   const bool ended = std::any_of(std::begin(kEnded), std::end(kEnded), [&](const char* m) { return model == m; });
   if (!model.empty() && !ended && route.who != Who::Cumulo) route.model = model;
   return route;
+}
+
+bool eachImageRoute(const AbilityView& v, const std::string& asked, const std::function<Tried(const AbilityRoute&)>& one) {
+  const AbilityRoute row = abilityRoute(Ability::ImageMake, v);
+  const AbilityRoute named = imageRouteFor(row, asked);
+  if (!named.known || named.model == row.model) return eachRoute(Ability::ImageMake, v, one);
+  const Tried first = one(named);
+  if (first.ok || !nextAttempt(first.status, first.code)) return false;
+  return eachRoute(Ability::ImageMake, v, [&](const AbilityRoute& r) { return r.model == asked ? first : one(r); });
 }
 
 std::string imageQuality(const AbilityRoute& route, const std::string& asked) {

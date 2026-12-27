@@ -7,6 +7,7 @@
 #include <cstring>
 #include <string>
 
+#include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/ability_route.h"
 #include "nimbus/orch/place_words.h"
 
@@ -215,8 +216,9 @@ void test_a_cumulo_only_search_goes_over_the_router_with_its_cap() {
 
 void test_without_cumulos_list_its_search_and_pictures_are_closed() {
   const AbilityView v = toldAll(with({Who::Cumulo}));
-  isState(AbilityState::NoKey, abilityState(Ability::Search, v));
-  isState(AbilityState::NoKey, abilityState(Ability::ImageMake, v));
+  isState(AbilityState::NotOffered, abilityState(Ability::Search, v));   // the key is there: never "no key"
+  isState(AbilityState::NotOffered, abilityState(Ability::ImageMake, v));
+  isState(AbilityState::NoKey, abilityState(Ability::Search, AbilityView()));
   uint32_t told = 0;
   isText("", abilityNotice(with({Who::Cumulo}), false, told));
   TEST_ASSERT_EQUAL_HEX32(0, told);
@@ -225,7 +227,7 @@ void test_without_cumulos_list_its_search_and_pictures_are_closed() {
 void test_a_refused_route_stays_closed_until_the_next_list() {
   AbilityView v = toldAll(cumulo());
   v.gone = abilityBit(Ability::Search);
-  isState(AbilityState::NoKey, abilityState(Ability::Search, v));
+  isState(AbilityState::Paused, abilityState(Ability::Search, v));
   isState(AbilityState::Ok, abilityState(Ability::ImageMake, v));
 }
 
@@ -288,7 +290,15 @@ void test_a_list_without_the_voice_has_none_and_a_mistral_row_speaks_mistrals_fo
   const AbilityRoute out = abilityRoute(Ability::VoiceOut, v);
   isRoute(out, Who::Cumulo, AbilityWire::MistralSpeech, "voxtral-mini-tts-latest");
   TEST_ASSERT_EQUAL_STRING("en_paul_neutral", out.extra.c_str());
-  isState(AbilityState::NoKey, abilityState(Ability::VoiceIn, v));   // the list does not name it
+  isState(AbilityState::NotOffered, abilityState(Ability::VoiceIn, v));   // the list does not name it
+}
+
+// A row that names no voice speaks with the one its provider's own row has, never with none.
+void test_a_row_without_a_voice_has_its_providers_own() {
+  const char* row = R"({"v":1,"abilities":[{"id":"voice_out","open":true,"via":[{"upstream":"%s","path":"/v1/audio/speech","model":"m"}]}]})";
+  const struct { const char *upstream, *voice; } rows[] = {{"mistral", "en_paul_neutral"}, {"openai", "alloy"}};
+  for (const auto& w : rows)
+    TEST_ASSERT_EQUAL_STRING(w.voice, abilityRoute(Ability::VoiceOut, cumulo(replaced(row, "%s", w.upstream))).extra.c_str());
 }
 
 void test_switched_off_comes_before_everything() {
@@ -432,7 +442,7 @@ void test_an_ability_cumulo_closed_for_now_is_paused() {
     {"id":"web_search","open":false,"reason":"funding_cap_reached","via":[]}]})"));
   isState(AbilityState::Paused, abilityState(Ability::Search, v));
   TEST_ASSERT_FALSE(abilityRoute(Ability::Search, v).known);
-  isState(AbilityState::NoKey, abilityState(Ability::ImageMake, v));
+  isState(AbilityState::NotOffered, abilityState(Ability::ImageMake, v));
   AbilityView own = v;   // the owner's own key is not closed by it
   own.keyed = own.open = bits({Who::Cumulo, Who::Mistral});
   isState(AbilityState::Ok, abilityState(Ability::Search, own));
@@ -658,6 +668,8 @@ void test_the_page_names_every_state() {
   TEST_ASSERT_EQUAL_STRING("off", Page(v).card("search")["state"] | "");
   TEST_ASSERT_FALSE(Page(v).card("search")["on"].as<bool>());
   TEST_ASSERT_EQUAL_STRING("no_key", Page(AbilityView()).card("image")["state"] | "");
+  TEST_ASSERT_EQUAL_STRING("not_offered", Page(with({Who::Cumulo})).card("image")["state"] | "");
+  TEST_ASSERT_EQUAL_STRING("", Page(with({Who::Cumulo})).card("image")["now"] | "(none)");
   v = with({Who::Tavily, Who::Cumulo});
   v.open = whoBit(Who::Cumulo);
   TEST_ASSERT_EQUAL_STRING("paused", Page(v).card("search")["state"] | "");
@@ -682,6 +694,24 @@ void test_a_choice_can_be_picked_only_when_it_would_work() {
   TEST_ASSERT_FALSE(none.card("search")["choices"][0]["ok"].as<bool>());
   TEST_ASSERT_TRUE(none.card("voice_in")["choices"][0]["ok"].as<bool>());
   TEST_ASSERT_EQUAL_size_t(2, none.card("image")["choices"].size());
+}
+
+// What the page greys out the assistant cannot choose either, and reads why.
+void test_a_refused_choice_says_what_is_missing() {
+  const AbilityView bare = with({Who::Cumulo});
+  isText("Cumulo doesn't offer web search for this key yet.", abilityPickRefusal(Ability::Search, bare, Who::Cumulo));
+  isText("Cumulo doesn't offer pictures for this key yet.", abilityPickRefusal(Ability::ImageMake, bare, Who::Cumulo));
+  isText("", abilityPickRefusal(Ability::VoiceIn, bare, Who::Cumulo));   // without a list, as before
+  const AbilityView silent = cumulo(R"({"v":1,"abilities":[]})");
+  isText("Cumulo doesn't offer listening for this key yet.", abilityPickRefusal(Ability::VoiceIn, silent, Who::Cumulo));
+  isText("Cumulo doesn't offer voice replies for this key yet.", abilityPickRefusal(Ability::VoiceOut, silent, Who::Cumulo));
+  isText(abilityKeyRefusal(Who::OpenAI), abilityPickRefusal(Ability::Search, bare, Who::OpenAI));
+  isText("", abilityPickRefusal(Ability::Search, cumulo(), Who::Cumulo));
+  isText("", abilityPickRefusal(Ability::Search, AbilityView(), Who::Auto));
+  // The tools say the same, as one line of a result.
+  namespace tr = agent::plain::texts::tool_results;
+  isText(std::string(tr::kSearchNotOffered) + ".", abilityPickRefusal(Ability::Search, bare, Who::Cumulo));
+  isText(std::string(tr::kImageNotOffered) + ".", abilityPickRefusal(Ability::ImageMake, bare, Who::Cumulo));
 }
 
 // ---- the words for a place -----------------------------------------------------------------------------------------
@@ -750,6 +780,7 @@ int main(int, char**) {
   RUN_TEST(test_pictures_an_openai_key_first_then_cumulo);
   RUN_TEST(test_voice_is_who_it_was_and_cumulos_row_comes_from_the_list);
   RUN_TEST(test_a_list_without_the_voice_has_none_and_a_mistral_row_speaks_mistrals_form);
+  RUN_TEST(test_a_row_without_a_voice_has_its_providers_own);
   RUN_TEST(test_switched_off_comes_before_everything);
   RUN_TEST(test_photos_memory_and_chat_only_say_who_it_is);
   RUN_TEST(test_only_a_model_or_path_that_is_not_there_goes_to_the_next_row);
@@ -774,6 +805,7 @@ int main(int, char**) {
   RUN_TEST(test_the_page_names_every_state);
   RUN_TEST(test_the_page_names_the_price_of_who_would_do_it);
   RUN_TEST(test_a_choice_can_be_picked_only_when_it_would_work);
+  RUN_TEST(test_a_refused_choice_says_what_is_missing);
   RUN_TEST(test_the_place_words);
   return UNITY_END();
 }

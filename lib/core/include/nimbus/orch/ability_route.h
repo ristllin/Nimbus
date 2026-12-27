@@ -24,7 +24,8 @@ enum class Ability : uint8_t { Search, ImageMake, VoiceIn, VoiceOut, Memory, Pho
 enum class Who : uint8_t { Auto, Cumulo, OpenAI, Anthropic, Mistral, Zai, Tavily };   // frozen, append only, at most 7
 enum class AbilityWire : uint8_t { None, Tavily, MistralConversations, ZaiChat, OpenAiResponses, AnthropicMessages,
                                    OpenAiImages, OpenAiTranscribe, MistralTranscribe, OpenAiSpeech, MistralSpeech };
-enum class AbilityState : uint8_t { Ok, Off, NoKey, Paused, NotTold };
+// NotOffered: Cumulo's key would pay, and Cumulo's list does not offer it to this key (or there is no list yet).
+enum class AbilityState : uint8_t { Ok, Off, NoKey, Paused, NotTold, NotOffered };
 
 // The most searches one request may ask for: with an own key, and the highest a row of Cumulo's list may name (the
 // router holds a paying key to the same figure).
@@ -117,6 +118,9 @@ const char* whoSlug(Who w);
 Who whoFromSlug(const std::string& slug);
 // The page's answer to a choice of a provider that has no key: what is missing and where it is added.
 std::string abilityKeyRefusal(Who w);
+// Why `w` cannot be chosen for `a` now, for the page and the assistant alike: no key, or Cumulo does not offer it to
+// this key. "" = it can be chosen (the same rule as the page's choices[].ok).
+std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w);
 
 // The path to request: the provider's own, or /router/<upstream><path> over Cumulo.
 // The voice of one request. A voice name belongs to its provider: `asked` counts as it is, `stored` (ttsVoice) only

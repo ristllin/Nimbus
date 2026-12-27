@@ -86,10 +86,22 @@ static nimbus::orch::AbilityView sttView() {
   return v;
 }
 
+// Nobody listens now, and it is no pause: the owner turned it off, no key can, or Cumulo does not offer it to this one.
+static bool notThere(nimbus::orch::AbilityState s) {
+  using nimbus::orch::AbilityState;
+  return s == AbilityState::Off || s == AbilityState::NoKey || s == AbilityState::NotOffered;
+}
+
 bool available() {
   // The mic gate keys off this. A provider that is only paused stays available: the refusal then says why.
-  const nimbus::orch::AbilityState s = nimbus::orch::abilityState(nimbus::orch::Ability::VoiceIn, sttView());
-  return s != nimbus::orch::AbilityState::Off && s != nimbus::orch::AbilityState::NoKey;
+  return !notThere(nimbus::orch::abilityState(nimbus::orch::Ability::VoiceIn, sttView()));
+}
+
+// The microphone's line while nothing is sent: turned off, closed by Cumulo for now (V09), or not set up.
+static std::string closedLine(nimbus::orch::AbilityState s) {
+  using nimbus::orch::AbilityState;
+  if (s == AbilityState::Paused) return nimbus::orch::voiceRefusalStatus("funding_cap_reached");
+  return nimbus::voice::blockedLine(s == AbilityState::Off ? nimbus::voice::Block::Off : nimbus::voice::Block::NoKey);
 }
 #else
 static SttProvider resolve() {
@@ -156,6 +168,13 @@ static void noteToPark(const SttProvider& prov, bool ok, const String& err, cons
   }
   int st = 0;
   if (!ok) nimbus::voice::sttKindForError(std::string(err.c_str()), &st);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // A model or a path that is not there says nothing about the key: the next row of the table is still to be asked.
+  if (!ok && nimbus::orch::nextAttempt(st, nimbus::orch::refusalCode(resp.c_str()))) {
+    gate::handBack(prov.slug.c_str());
+    return;
+  }
+#endif
   gate::noteAnswer(prov.slug.c_str(), nimbus::orch::PaidSeam::Stt, prov.key, ok ? 200 : st, resp.c_str());
 }
 
@@ -281,13 +300,13 @@ static nimbus::voice::SttResult transcribeCommon(const ItemBytes& audio, const c
                                                  const uint8_t* prefix, size_t prefixLen, uint32_t connectBudgetMs) {
   using namespace nimbus::orch;
   const AbilityView v = sttView();
-  const bool off = !abilityOn(v.setting, Ability::VoiceIn);
-  if (off || !abilityRoute(Ability::VoiceIn, v).known) {
-    alog(off ? "stt: listening is switched off" : "stt: no key can listen");
+  const AbilityState s = abilityState(Ability::VoiceIn, v);
+  if (notThere(s) || !abilityRoute(Ability::VoiceIn, v).known) {   // a known row whose key is parked says so itself
+    alogf("stt: not sent, nobody listens now (state %u)", (unsigned)s);
     nimbus::voice::SttResult none;
     none.kind = nimbus::voice::SttResult::Kind::Refused;
     none.provider = store::sttProvider().c_str();
-    none.refusal = nimbus::voice::blockedLine(nimbus::voice::Block::NoKey);
+    none.refusal = closedLine(s);
     return none;
   }
   nimbus::voice::SttResult out;

@@ -51,19 +51,22 @@ inline bool answered(const Run& run, int status, const JsonDocument& doc, websea
   res.status = status;
   res.code = refusalCode(doc);
   if (doc["reason"].is<const char*>()) res.err = std::string(tr::kCumuloRefused) + " (" + wire::oneLine(res.code) + ")";
-  else res.err = wire::httpErrLine("search", status, doc["error"]["message"] | "");
+  else   // the provider's words, but not on the key itself: a refused key's sentence repeats part of it
+    res.err = wire::httpErrLine("search", status, status == 401 || status == 403 ? "" : doc["error"]["message"] | "");
   return false;
 }
 
-// The answer's words, its sources and its count, as the tool gives them on. No words: one plain line, no second try.
-inline void finish(const Run& run, const JsonDocument& doc, const std::string& reply,
+// The answer's words (`cut`: they ended at the output limit), its sources and its count, as the tool gives them on. No
+// words: one plain line, no second try.
+inline void finish(const Run& run, const JsonDocument& doc, const std::string& reply, bool cut,
                    const std::vector<websearch::Source>& sources, websearch::Result& res) {
+  namespace tr = plain::texts::tool_results;
   nimbus::orch::meterSearch(run.route, doc["usage"].as<ArduinoJson::JsonVariantConst>(), run.requestChars, reply.size(),
                             res.searches);
   res.ok = !reply.empty();
   res.noAnswer = reply.empty();
-  if (res.ok) res.digest = websearch::answerDigest(reply, sources);
-  else res.err = plain::texts::tool_results::kSearchNoAnswer;
+  if (res.ok) res.digest = websearch::answerDigest(cut ? reply + tr::kSearchCut : reply, sources);
+  else res.err = tr::kSearchNoAnswer;
 }
 
 }  // namespace searchrun

@@ -39,6 +39,7 @@
 #include "orchestrator.h"           // roleOfChat / tenantQuotaOf - who is sending
 #include "device_notice.h"          // E2-NTC1: the one route
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "ability_device.h"         // whether listening is on (E2-ABL1)
 #include "loops_subsystem.h"        // webMutationsWaiting - a staged routine change ends the idle wait (E2-FIX5)
 #include "page_work.h"              // pageWorkWaiting - so does whatever else a page staged (E2-LAT2)
 #endif
@@ -2412,6 +2413,15 @@ static bool mayStillWrite(const char* chatId) {
 #endif
 }
 
+// The owner turned listening off: a voice note is answered before it is downloaded. New engine only (lane E2-ABL1).
+static bool listeningOff() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return ability::state(nimbus::orch::Ability::VoiceIn) == nimbus::orch::AbilityState::Off;
+#else
+  return false;
+#endif
+}
+
 // A voice note's turn text: downloaded (one download, shared with the archive),
 // transcribed, kept, and echoed. False when it already told the sender why there is
 // no transcript (no speech provider, a failed download, an empty note) or its chat was
@@ -2421,7 +2431,7 @@ static bool processVoice(int slot, std::string& transcript) {
   if (!tgPathSafe(v.fileId)) { alog("telegram: voice file_id unsafe - rejected"); return false; }
   // With no STT sink wired, voice is unusable here: answer with a nudge to send text
   // and skip the download entirely.
-  if (!g_stt) {
+  if (!g_stt || listeningOff()) {
     sendNowRecorded(v.chatId, "Voice messages aren't set up on this device. Send a text message instead.");
     return false;
   }

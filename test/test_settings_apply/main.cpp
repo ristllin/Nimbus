@@ -25,6 +25,7 @@ std::map<std::string, std::string> slots;   // the store: one slot per setter (a
 std::vector<std::string> written;           // the slots the last call wrote
 std::vector<std::string> staged;            // the main task's staged settings
 bool keyed = true;                          // a voice provider has a key
+bool offered = false;   // Cumulo's list names every ability
 bool full = false;                          // every store write is refused (a full NVS)
 nimbus::Config cfg;                         // the main task's config: the battery mode's presets and the overrides
 // What the web surface stages for loopWeb (s_pendOv, s_pendOvVal, s_haveProf, s_pendProf) and drains on the main task.
@@ -75,9 +76,12 @@ int geti(const std::string& slot, int def = 0) {
 // ---- the device's modules, as the writer calls them ---------------------------------------------------------------
 namespace agent {
 namespace ability {
-nimbus::orch::AbilityView view(nimbus::orch::PaidSeam) {   // every key is saved, and Cumulo gave no list
+nimbus::orch::AbilityView view(nimbus::orch::PaidSeam) {   // every key is saved; Cumulo gave no list, or one with both
   nimbus::orch::AbilityView v;
   if (fake::keyed) v.keyed = v.open = 0x7E;
+  if (fake::offered)
+    nimbus::orch::parseRouterAbilities(R"({"v":1,"abilities":[{"id":"web_search","open":true},{"id":"image","open":true},
+      {"id":"voice_in","open":true},{"id":"voice_out","open":true}]})", v.router);
   return v;
 }
 }  // namespace ability
@@ -237,7 +241,10 @@ bool SaveScope::failed() const { return fake::full; }
 
 namespace st = nimbus::orch::settings;
 
-void setUp() { fake::reset(); }
+void setUp() {
+  fake::reset();
+  fake::offered = false;
+}
 void tearDown() {}
 
 namespace {
@@ -300,6 +307,7 @@ static void test_every_row_has_one_setter_and_reads_back_what_it_stored() {
   size_t n = 0;
   const st::Row* rows = st::rows(n);
   const st::Writer w = agent::settings::deviceWriter();
+  fake::offered = true;
   std::map<std::string, std::string> owner;   // slot -> the row (writer key) that wrote it
   for (size_t i = 0; i < n; ++i) {
     const st::Row& r = rows[i];
@@ -387,11 +395,14 @@ static void test_an_ability_is_told_by_the_page_and_never_by_the_assistant() {
   TEST_ASSERT_EQUAL(int(st::Outcome::Applied), int(st::write(*st::find("imageBy"), "imageBy", v, page, err)));
   TEST_ASSERT_EQUAL(int(Who::OpenAI), int(nimbus::orch::abilityBy(fake::abil, Ability::ImageMake)));
   TEST_ASSERT_EQUAL_HEX32(nimbus::orch::withTold(nimbus::orch::withBy(0, Ability::ImageMake, Who::OpenAI), Ability::ImageMake, Who::OpenAI, true), fake::abil);
-  st::fromText(*st::find("imageBy"), "imageBy", "cumulo", v);   // no list of Cumulo's: the page showed no price
+  st::fromText(*st::find("imageBy"), "imageBy", "cumulo", v);   // no list of Cumulo's: it cannot be picked
   const uint32_t openai = fake::abil;
-  TEST_ASSERT_TRUE(page.set(st::Id::ImageBy, "imageBy", v, err));
-  TEST_ASSERT_EQUAL_HEX32(nimbus::orch::withBy(openai, Ability::ImageMake, Who::Cumulo), fake::abil);
-  fake::abil = openai;
+  for (const st::Writer& w : {page, assistant}) {
+    err.clear();
+    TEST_ASSERT_FALSE(w.set(st::Id::ImageBy, "imageBy", v, err));
+    TEST_ASSERT_EQUAL_STRING("Cumulo doesn't offer pictures for this key yet.", err.c_str());
+    TEST_ASSERT_EQUAL_HEX32(openai, fake::abil);
+  }
   TEST_ASSERT_EQUAL_STRING("openai", agent::settings::currentText("imageBy").c_str());
   fake::keyed = false;
   const uint32_t before = fake::abil;

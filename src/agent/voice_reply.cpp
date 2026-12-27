@@ -127,6 +127,7 @@ Outcome deliver(const String& chatId, const String& asked) {
       o.toolText = nimbus::orch::voiceFailedText(sent, plan.notes.size(), std::string(fail.why.c_str()));
       o.why = fail.why.c_str();
       o.account = fail.account;
+      o.nothingSpeaks = fail.nothingSpeaks;
       alogf("voice: %u of %u note(s) reached Telegram; stopped: %s", (unsigned)sent.size(),
             (unsigned)plan.notes.size(), fail.why.c_str());
       return o;

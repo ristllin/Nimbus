@@ -13,13 +13,15 @@
 namespace agent {
 namespace plain {
 
-// What a call reads while the ability is not there; `noKey`: the tool's own line for it.
-inline const char* abilityLine(nimbus::orch::AbilityState s, const char* noKey) {
+// What a call reads while the ability is not there; `noKey`, `notOffered`: the tool's own lines.
+inline const char* abilityLine(nimbus::orch::AbilityState s, const char* noKey,
+                               const char* notOffered = texts::tool_results::kSearchNotOffered) {
   namespace tr = texts::tool_results;
   switch (s) {
     case nimbus::orch::AbilityState::Off:     return tr::kAbilityOff;
     case nimbus::orch::AbilityState::Paused:  return tr::kAbilityPaused;
     case nimbus::orch::AbilityState::NotTold: return tr::kAbilityNotTold;
+    case nimbus::orch::AbilityState::NotOffered: return notOffered;
     default:                                  return noKey;
   }
 }
@@ -30,7 +32,9 @@ inline void gateByAbility(nimbus::orch::ToolRegistry& reg, const std::string& to
                           std::function<nimbus::orch::AbilityState()> state, const char* noKey) {
   if (!state) return;
   reg.setGate(tool, [state] { return state() == nimbus::orch::AbilityState::Ok; }, noKey, nimbus::orch::kToolCodeAccount);
-  reg.setGateLine(tool, [state, noKey] { return std::string(abilityLine(state(), noKey)); });
+  const char* notOffered =
+      tool == "image_generate" ? texts::tool_results::kImageNotOffered : texts::tool_results::kSearchNotOffered;
+  reg.setGateLine(tool, [state, noKey, notOffered] { return std::string(abilityLine(state(), noKey, notOffered)); });
 }
 
 }  // namespace plain

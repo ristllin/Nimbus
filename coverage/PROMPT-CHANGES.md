@@ -3193,3 +3193,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-ABL1 (27 Dec 2026, the review of design v6.5.0's lanes, step 1)
 - prd: section 8.1 (what a call did)
 - why: nothing a model reads changes. The device called the search handler through a second tool registry under the name "web.search"; it now calls the handler itself, so the name is no longer in src/agent/tools_plain.cpp. The registry's stack was one of the frames that brought a web search under the floor of its task. Test: tools/release_gate/check_tg_poll_stack.py.
+
+### PC-0780: not offered, cut short, and nobody to speak
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 14793 -> 14950
+- sha8: 290c2178 -> c7f111bc
+- lane: E2-ABL1 (27 Dec 2026, the review of design v6.5.0's lanes, step 4, and ruling 683, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: four lines, each shown only in its case. A person whose only key is Cumulo's read "no search key" while that key was saved: a call by name now says that Cumulo doesn't offer web search, or pictures, for this key yet (plain/ability_gate.h). A search answer that ended at its output limit was handed on as a whole one: it carries "(cut short)". A voice note that no provider has a voice for failed with "no voice provider key is set" and the words were lost: they go out as text at once, and the result says "Nothing can speak right now. Replies come as text." The class's ceiling moves by exactly this. Not text, but what fills it: OpenAI's words before its last search no longer count as the answer, and of a refused key (401, 403) the status alone is told. Tests: test_ability_tools, test_ability_wire, test_plain_send, test_ability_speech.

@@ -83,7 +83,7 @@ constexpr size_t kTitleMaxChars = 17;   // ring-center width on the 2.8" panel
 constexpr size_t kDetailMaxLines = 4;
 
 // Why a hold could not start at all (shown before recording, on the reply screen).
-enum class Block : uint8_t { Updating, NoKey };
+enum class Block : uint8_t { Updating, NoKey, Off };   // Off: the owner turned listening off (engine 2)
 // NoKey is also the refusal line the speech-to-text adapter reports for a keyless
 // device, so the two paths cannot disagree.
 std::string blockedLine(Block b);

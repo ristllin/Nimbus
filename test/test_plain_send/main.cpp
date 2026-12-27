@@ -148,6 +148,12 @@ struct Device {
     d.sendVoice = [this](const std::string& chat, const std::string& text) {
       effects.push_back("sendVoice|" + chat + "|" + text);
       ps::VoiceSent v;
+      if (noVoice) {
+        v.nothingSpeaks = v.account = true;
+        v.notesSent = notesBefore;
+        v.why = "nothing can speak right now";
+        return v;
+      }
       v.delivered = true;
       v.notesSent = 1;
       v.receipt = "777";
@@ -208,6 +214,8 @@ struct Device {
   std::unique_ptr<plain::ChatBinding> binding;
   bool inTurn = false;
   bool voiceOn = true;
+  bool noVoice = false;       // no provider has a voice left ...
+  size_t notesBefore = 0;     // ... after so many notes arrived
   std::set<std::string> allowed{kChat, kOther};
   std::vector<std::string> sent, effects, screened;
   plain::TurnOutcome out;
@@ -298,6 +306,21 @@ static void test_voice_off_is_never_silent() {
   TEST_ASSERT_EQUAL_STRING("1001|Your tea is ready.", dev.sent.back().c_str());
 }
 
+// E2-ABL1: voice replies on, and no provider has a voice left: the words go out as text at once, and the result says so.
+static void test_with_nobody_to_speak_the_words_go_as_text() {
+  Device dev;
+  dev.noVoice = true;
+  dev.boot();
+  dev.turn("send", R"({"kind":"voice","text":"Good darn morning"})", "");
+  TEST_ASSERT_EQUAL(2, (int)dev.effects.size());
+  TEST_ASSERT_EQUAL_STRING("sendText|1001|Good d*rn morning", dev.effects[1].c_str());
+  TEST_ASSERT_TRUE(dev.resultSays("Nothing can speak right now. Replies come as text."));
+  dev.notesBefore = 1;   // the voice ended between two notes: what was heard is not written once more
+  dev.turn("send", R"({"kind":"voice","text":"And a long one"})", "");
+  TEST_ASSERT_EQUAL(3, (int)dev.effects.size());
+  TEST_ASSERT_TRUE(dev.resultSays(tr::kSendVoiceFailed));
+}
+
 // Outside a turn (the LAN /mcp path) nothing is sent.
 static void test_nothing_is_sent_outside_a_turn() {
   Device dev;
@@ -318,6 +341,7 @@ int main(int, char**) {
   RUN_TEST(test_a_second_message_goes_to_an_allowed_chat);
   RUN_TEST(test_voice_on_sends_a_voice_note_and_speaks);
   RUN_TEST(test_voice_off_is_never_silent);
+  RUN_TEST(test_with_nobody_to_speak_the_words_go_as_text);
   RUN_TEST(test_nothing_is_sent_outside_a_turn);
   return UNITY_END();
 }
