@@ -82,13 +82,19 @@ void test_a_long_name_keeps_the_id_and_the_extension() {
   TEST_ASSERT_TRUE(inboxDocName(id, longName) != inboxDocName(id, std::string(201, 'x') + ".csv"));
 }
 
-void test_a_pdf_says_it_cannot_be_read_and_other_types_show_the_path_only() {
+void test_a_pdf_says_that_it_is_one_and_other_types_show_the_path_only() {
   TEST_ASSERT_TRUE(isPdf("application/pdf", "inbox/1-x"));
   TEST_ASSERT_TRUE(isPdf("", "inbox/1-x.PDF"));
   TEST_ASSERT_FALSE(isPdf("text/plain", "inbox/1-x.txt"));
   TEST_ASSERT_EQUAL_STRING((std::string("inbox/1-a.pdf") + kInboxPdfNotRead).c_str(),
                            documentDetail("inbox/1-a.pdf", "application/pdf").c_str());
   TEST_ASSERT_EQUAL_STRING("inbox/1-a.txt", documentDetail("inbox/1-a.txt", "text/plain").c_str());
+}
+
+// A sub-agent takes a PDF (E2-SUB1): the line says so, and does not say that nobody can read it.
+void test_a_pdf_is_a_sub_agents_to_read() {
+  TEST_ASSERT_EQUAL_STRING("inbox/7-report.pdf (a PDF: only a sub-agent can read it)", receivedDocument(7, "report.pdf", "application/pdf").c_str());   // over Telegram
+  TEST_ASSERT_EQUAL_STRING("chat/report.pdf (a PDF: only a sub-agent can read it)", documentDetail("chat/report.pdf", "").c_str());   // attached on the page
 }
 
 // Lane E2-IN1: the ending of a name says what the file is; the cut before the store's own took it.
@@ -186,7 +192,8 @@ int main(int, char**) {
   RUN_TEST(test_a_name_with_nothing_usable_is_id_dash_file);
   RUN_TEST(test_two_files_with_one_name_are_two_paths);
   RUN_TEST(test_a_long_name_keeps_the_id_and_the_extension);
-  RUN_TEST(test_a_pdf_says_it_cannot_be_read_and_other_types_show_the_path_only);
+  RUN_TEST(test_a_pdf_says_that_it_is_one_and_other_types_show_the_path_only);
+  RUN_TEST(test_a_pdf_is_a_sub_agents_to_read);
   RUN_TEST(test_a_cut_name_keeps_its_ending_and_whole_characters);
   RUN_TEST(test_the_assistant_reads_the_name_the_person_gave);
   RUN_TEST(test_a_paste_over_the_cap_round_trips_through_the_saved_file);

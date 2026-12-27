@@ -106,7 +106,7 @@ service, nothing understood). The details about a key or a credit go only to the
 carries the time you sent it, as a text does.
 
 A file keeps its ending and is stored under a clean name in Files. The assistant also reads the name you gave it, so you
-can ask for "Müller offer.txt" as you sent it. A PDF is kept, but the assistant can't read it itself.
+can ask for "Müller offer.txt" as you sent it. A PDF is kept: the assistant can't read it itself, a sub-agent can.
 
 The chat on the web page takes the same. You can attach up to 10 pictures and files to a message: a picture is shown to
 the assistant, any other file is named with its place in Files > chat. A file whose name is taken there gets a number,

@@ -368,11 +368,13 @@ E2_CEILINGS = {
     # Lane E2-RPT2: moved by exactly the 6 B of PC-0753, " file " in the first line of a report's note.
     # Lane E2-SML5 (24 Dec 2026, list item 95, ordered by the coordinator): moved by exactly the words added, PC-0760, the
     # stub of a connector's result whose end the device never held (97 B; shown only then).
-    # Lane E2-IN1 (27 Dec 2026, step 1, ordered by the coordinator): moved by exactly the words added, PC-0795, what a chat
+    # Lane E2-IN1 (27 Dec 2026, step 1, ordered by the coordinator): moved by exactly the words added, PC-0806, what a chat
     # message that is no plain text brings (710 B; each shown only in its case).
-    # Lane E2-IN1 (27 Dec 2026, step 3, ordered by the coordinator): moved by exactly the words added, PC-0796, the name a
-    # document's sender gave it (11 B; shown only when the stored name is another), less 2 B for PC-0795's, now in pieces.
-    "stubs": 1677,
+    # Lane E2-IN1 (27 Dec 2026, step 3, ordered by the coordinator): moved by exactly the words added, PC-0807, the name a
+    # document's sender gave it (11 B; shown only when the stored name is another), less 2 B for PC-0806's, now in pieces.
+    # Lane E2-IN1 (27 Dec 2026, ordered by the coordinator): by exactly the 7 B of PC-0808, that a sub-agent reads a PDF.
+    # The same in read_file's answer (PC-0809, tool_results) has the length of the words before it.
+    "stubs": 1684,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).
     # Ruling 117: 7,168 B from lane E2-SRCH on, for search's and view's own result and error lines only

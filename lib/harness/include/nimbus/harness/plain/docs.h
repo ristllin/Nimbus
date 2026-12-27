@@ -6,7 +6,8 @@
 
 // plain/docs.h - readable documents (PRD section 5, "Documents"): a native document part
 // by file id where the head has one, else one extraction call at intake by a provider
-// the owner chose. Until then a PDF is stored and the message says it cannot be read yet.
+// the owner chose. Until then a PDF is stored, and the message says that
+// only a sub-agent reads it (plain/helper_files.h).
 //
 // Seam declared by lane RB-B0a; the body (plain_docs.cpp) is lane RB-P2's.
 namespace agent {

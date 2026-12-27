@@ -761,7 +761,7 @@ static void testChatFiles(ndtest::Ctx& c) {
     c.ok(has(sent, "[image 1/3 ref=") && has(sent, "what is all this?"), "the picture and the words are in the turn");
     c.ok(!tx.spliced.empty() && !tx.spliced[0].empty(), "the picture as an image");
     c.ok(has(sent, "[file 2/3] chat/Ubersicht-Marz.csv"), "the table with its path");
-    c.ok(has(sent, "[file 3/3] chat/report-2.pdf (a PDF"), "the PDF with its path and that it is one");
+    c.ok(has(sent, "[file 3/3] chat/report-2.pdf (a PDF: only a sub-agent can read it)"), "the PDF with its path and who can read it");
     c.ok(!rig.files().has("chat/att-1-plate.png") && rig.files().has("chat/report-2.pdf"), "the page's copy of the photo is gone, the files stay");
   }
   {

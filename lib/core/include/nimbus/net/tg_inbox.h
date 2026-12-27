@@ -12,7 +12,7 @@
 //   so two files with the same name never overwrite each other and a file sent again is a new
 //   file; the name is made valid by the file tools' own path rule (path_rules.h, 48 B with the
 //   extension kept). The message shows that path (documentDetail): a text type is read with
-//   read_file; a PDF is stored and the message says it cannot be read yet (RB-P2 reads PDFs).
+//   read_file; a PDF is stored, and the message says that only a sub-agent reads it.
 // - An owner text over the inline cap is saved whole as inbox/<update id>.txt before the u item;
 //   the u item keeps the first `cap` bytes (at least the head's v5.1.2 message cap) and the
 //   pointer line of tx::longTextHead, naming how much more there is and where (ruling 81: the
@@ -23,7 +23,7 @@
 namespace nimbus::net {
 
 // Model-facing (catalog class stubs, E2_EXTRA_SOURCES): what a PDF's line says after its path.
-inline constexpr char kInboxPdfNotRead[] = " (a PDF: it cannot be read yet)";
+inline constexpr char kInboxPdfNotRead[] = " (a PDF: only a sub-agent can read it)";
 // Model-facing too: the name the sender gave a stored document, between these two, when the stored one is another.
 inline constexpr char kInboxNamed[] = " (named \"";
 inline constexpr char kInboxNamedEnd[] = "\")";
