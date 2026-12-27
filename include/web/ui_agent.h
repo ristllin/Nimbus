@@ -170,10 +170,10 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <input id=capProbeH type=number min=1 max=168 onchange=capProbeUpd()>
 <p class="hint" id=capProbeCost></p>
 </div>
-</div>
-</details>
 <div class=row style="margin-top:10px"><button id=toolusesave type=button>Save Changes</button></div>
 <p id=toolusemsg class=hint></p>
+</div>
+</details>
 </div>
 </div>
 

@@ -15,7 +15,7 @@ const SHOWS = [       // no write: it opens, reads or shows something
   /^#pane-dash \[(Open Chat|Add a file|Providers & models|Check for updates)\]$/, /^#searchResults /, /^#globalSearchBtn$/,
   /^#chat(Older|Attach)$/, /^#chatLog \[(Show full result|Turn anatomy)\]/,
   /^#(hpSd|foldChat|memsearch|memprev|memnext|filesRefresh)$/, /^#filesList \[(view|get)\]/, /^#tgArc(Chat|Day|Export|More)$/, /^#tgArcRows \[Open\]/,
-  /^#skList \[(summarize|household-energy-notes|travel)\]$/, /^#sk(Load|New)$/, /^#skillspanel /,
+  /^#subpane-tools \[Open Memory\]$/, /^#skList \[(summarize|household-energy-notes|travel)\]$/, /^#sk(Load|New)$/, /^#skillspanel /,
   /^#subpane-usage \[\d+d\]$/, /^#(group|unit)(Model|Prov|Tok|Usd)$/, /^#usageLegend /, /^#budgetRows \[Got it\]$/,
   /^#ringsim(Status|Posture) /, /^#(idToken|cxLanCopy|cloudCopy)$/,
 ];

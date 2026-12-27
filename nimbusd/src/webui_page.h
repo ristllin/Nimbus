@@ -876,10 +876,10 @@ a.mdlk{color:var(--teal)}
 <input id=capProbeH type=number min=1 max=168 onchange=capProbeUpd()>
 <p class="hint" id=capProbeCost></p>
 </div>
-</div>
-</details>
 <div class=row style="margin-top:10px"><button id=toolusesave type=button>Save Changes</button></div>
 <p id=toolusemsg class=hint></p>
+</div>
+</details>
 </div>
 </div>
 
@@ -1754,15 +1754,16 @@ document.addEventListener('click',e=>{
 let ABL=null,_abRead=0;
 function loadAbilities(again){      // again: something was changed, so an answer already on its way is too old
   if(_abRead){if(again)_abRead=2;return;}
-  _abRead=1;
+  _abRead=1;const g=_wg;
   fetch('/api/abilities').then(r=>r.status===404?null:cardJson(r)).then(d=>{
+    if(!_fresh(g)){_abRead=2;return;}      // something was saved since: read again
     $('subpane-tools').classList.toggle('ab',!!d);$('tavMore').open=$('tavMore').open||!d;
     ABL=d&&Object.fromEntries((d.abilities||[]).map(a=>[a.id,a]));
     cardBusyNote('abmsg',false);$('abmsg').textContent='';
     Object.values(ABL||{}).forEach(a=>_try(()=>_abDraw(a)));
-    if(ORCH)applyOrch(ORCH);      // the lines that name an ability: Telegram, the Tavily key, the voices
+    loadOrch();      // the lines that name an ability: Telegram, the Tavily key, the voices
   }).catch(e=>{if(!onCardBusy(e,'abilities',()=>loadAbilities(),'abmsg'))$('abmsg').textContent='Couldn\'t load what the assistant can do. Open this page again.';})
-    .then(()=>{const again=_abRead>1;_abRead=0;if(again)loadAbilities();});
+    .then(()=>{const again=_abRead>1;_abRead=0;if(again)setTimeout(loadAbilities,_wn?600:0);});
 }
 const _abWho=w=>BUDLBL[w]||w;
 function _abDraw(a){
@@ -1779,8 +1780,9 @@ function _abDraw(a){
     by.onchange=()=>set(Object.assign({[a.byField]:by.value},a.id==='voice_out'?{ttsVoice:''}:{}));   // a voice belongs to its service
   }
   if(price)price.textContent=a.price||'';
-  line.textContent=_abLine(a);line.classList.toggle('warn',a.state==='paused');
+  line.classList.toggle('warn',a.state==='paused');_abLines();
 }
+function _abLines(){Object.values(ABL||{}).forEach(a=>{const l=document.querySelector('[data-ab='+a.id+'] .abst');if(l)l.textContent=_abLine(a);});}
 function _abKey(w){const p=ORCH&&ORCH.providers&&ORCH.providers[w];return w==='tavily'?!!(ORCH&&ORCH.hasTav):!!(p&&p.hasKey);}
 function _abLine(a){
   if(a.state==='no_key')return a.id==='voice_out'?'Nothing can speak right now. Replies come as text.':'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.';
@@ -3625,6 +3627,7 @@ _try(()=>{
     if(window._vp!==vp||window._vck!==_ck){window._vp=vp;window._vck=_ck;fillVoices(vp, d.ttsVoice||'', _ck);}}
 
 });
+_try(_abLines);      // why a service is paused comes from here
 _try(()=>{
   if(d.theme!==undefined){_curTheme=d.theme; if(THEMES){renderThemeChips();renderStatusLegend();}else loadThemes();}
 });

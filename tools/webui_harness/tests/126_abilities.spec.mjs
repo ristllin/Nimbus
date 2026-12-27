@@ -242,3 +242,43 @@ test('a reply that is a picture alone shows at once', async ({ page }) => {
   await page.locator('#chatSend').click();
   await expect(page.locator('#chatLog img.cpic[data-name="new.png"]')).toBeVisible();
 });
+
+test('an answer that comes late undoes nothing: not a Save elsewhere, not a switch pressed meanwhile', async ({ page }) => {
+  const held = [];
+  let hold = true, noOrch = false, on = true;
+  await useState(page, 'own');
+  await page.route('**/api/abilities', (r) => {
+    const a = structuredClone(ABILITIES.own); a.abilities.find((x) => x.id === 'image').on = on;
+    return hold ? held.push(() => r.fulfill({ json: a })) : r.fulfill({ json: a });
+  });
+  await page.route('**/api/orch', (r) => {
+    if (r.request().method() === 'POST') { if (/imageOn=0/.test(r.request().postData())) on = false; return r.fulfill({ json: { ok: true } }); }
+    return noOrch ? r.fulfill({ status: 503, body: '' }) : r.fallback();      // no new answer: the page has its last one alone
+  });
+  await seedToken(page);
+  await openApp(page);
+  await page.locator('.tab[data-p=assistant]').click();
+  await expect.poll(() => held.length).toBe(1);
+  await page.locator('.subtab[data-sp=safety]').click();
+  const box = page.locator('#modInbound'), was = await box.isChecked();
+  noOrch = true;
+  await box.click();
+  await page.locator('#modSave').click();
+  await expect(page.locator('#modmsg')).toHaveText('Saved.');
+  held.shift()();                                          // it left before the Save: the page asks again
+  await expect.poll(() => held.length).toBe(1);
+  held.shift()();
+  await expect(page.locator('#searchBy')).toHaveJSProperty('disabled', false);
+  await expect(box).toBeChecked({ checked: !was });
+  await page.locator('.subtab[data-sp=tools]').click();      // a read leaves with the picture switch still on
+  await expect.poll(() => held.length).toBe(1);
+  await page.locator('#imageOn').click();
+  await expect.poll(() => on).toBe(false);
+  held.shift()();
+  await page.waitForTimeout(300);
+  await expect(page.locator('#imageOn')).not.toBeChecked();
+  hold = false;
+  held.splice(0).forEach((f) => f());
+  await page.waitForTimeout(500);
+  await expect(page.locator('#imageOn')).not.toBeChecked();
+});

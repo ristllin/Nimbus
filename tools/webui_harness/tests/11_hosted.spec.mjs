@@ -596,13 +596,14 @@ test('hosted: a connected bot never reads as verifying', async ({ page }) => {
   const orch = await page.evaluate(() => fetch('/api/orch').then((r) => r.json()));
   await page.route('**/api/orch', (r) => r.fulfill({ contentType: 'application/json',
     body: JSON.stringify({ ...orch, hasTg: true, tgLive: true, tgVerify: undefined, tgVts: undefined }) }));
+  await page.route('**/api/abilities', (r) => r.fulfill({ status: 404, body: 'Not found' }));
   await page.locator('.tab[data-p=assistant]').click();
   await page.locator('.subtab[data-sp=connectors]').click();
   await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
   await expect(page.locator('#tgReady')).toContainText('Bot active', { timeout: 8000 });
   await expect(page.locator('#tgReady')).not.toContainText('erifying');
+  await expect(page.locator('#tgReady')).toContainText('Reads text and photos');      // no voice: this instance has no /api/abilities
   await expect(page.locator('#tgReady')).not.toContainText('voice notes');
-  await expect(page.locator('#tgReady')).toContainText('Reads text and photos');
 });
 
 // (13) The recording line tells the truth in both states, and off is reachable.
