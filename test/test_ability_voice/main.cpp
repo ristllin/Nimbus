@@ -26,6 +26,7 @@ std::vector<Answer> answers;
 std::vector<int> noted;                             // what the park was told
 int refusedRoutes = 0;
 bool parked = false;
+std::string key;             // of the provider whose park was asked last
 std::vector<std::string> metered;
 }  // namespace fake
 
@@ -52,7 +53,8 @@ void routeRefused(Ability a) {
 }
 }  // namespace ability
 namespace gate {
-orch::ParkVerdict check(const char*, orch::PaidSeam, const String&) {
+orch::ParkVerdict check(const char*, orch::PaidSeam, const String& key) {
+  fake::key = key.c_str();   // the one the upload right after it goes out with
   orch::ParkVerdict v;
   v.open = !fake::parked;
   return v;
@@ -64,9 +66,9 @@ orch::ParkKind noteAnswer(const char*, orch::PaidSeam, const String&, int status
 void handBack(const char*) {}
 }  // namespace gate
 namespace httpmp {
-bool post(const char* host, int, const char* path, const String& bearer, const std::vector<Field>& fields, const char*,
+bool post(const char* host, int, const char* path, const String&, const std::vector<Field>& fields, const char*,
           const char*, const char*, const char*, String& body, String& err, const Options&) {
-  fake::sent.push_back({host, path, fields[0].value.c_str(), bearer.c_str()});
+  fake::sent.push_back({host, path, fields[0].value.c_str(), fake::key});
   const fake::Answer a = fake::answers.empty() ? fake::Answer{500, "{}"} : fake::answers.front();
   if (!fake::answers.empty()) fake::answers.erase(fake::answers.begin());
   body = a.body.c_str();

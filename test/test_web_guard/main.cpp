@@ -622,22 +622,31 @@ static std::string networkSeamIn(const std::string& text) {
   return std::string();
 }
 
+static bool inName(char c) { return isalnum((unsigned char)c) || c == '_'; }
+
+// The name at `at` of a function defined there, "" where none is.
+static std::string definedAt(const std::string& text, size_t at) {
+  size_t e = at;
+  while (e < text.size() && inName(text[e])) ++e;
+  return e < text.size() && text[e] == '(' ? text.substr(at, e - at) : std::string();
+}
+
+// Is `name` handed on or called in `reg` (its first mention there)?
+static bool usesFunction(const std::string& reg, const std::string& name) {
+  const size_t use = reg.find(name);
+  if (use == std::string::npos || use == 0 || inName(reg[use - 1])) return false;
+  const char after = reg[use + name.size()];
+  return after == ',' || after == ')' || after == '\n' || after == '(';
+}
+
 // A handler that is a named function of the same file (image.generate's imageTool since
 // E2-P-OUT2, so both engines run one copy), or that only calls one (web.search's runSearch,
 // E2-ABL1): its body, appended to the registration's text.
 static std::string withNamedHandlers(const std::string& text, std::string reg) {
   static const std::string kDef = "nimbus::orch::ToolResult ";
   for (size_t d = text.find(kDef); d != std::string::npos; d = text.find(kDef, d + 1)) {
-    const size_t n = d + kDef.size();
-    size_t e = n;
-    while (e < text.size() && (isalnum((unsigned char)text[e]) || text[e] == '_')) ++e;
-    if (e == n || e >= text.size() || text[e] != '(') continue;
-    const std::string name = text.substr(n, e - n);
-    const size_t use = reg.find(name);
-    if (use == std::string::npos || use == 0 || isalnum((unsigned char)reg[use - 1]) || reg[use - 1] == '_') continue;
-    const char after = reg[use + name.size()];
-    if (after != ',' && after != ')' && after != '\n' && after != '(') continue;
-    reg += text.substr(d, text.find("\n}\n", d) - d);
+    const std::string name = definedAt(text, d + kDef.size());
+    if (!name.empty() && usesFunction(reg, name)) reg += text.substr(d, text.find("\n}\n", d) - d);
   }
   return reg;
 }
