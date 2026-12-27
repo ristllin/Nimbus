@@ -286,6 +286,25 @@ void caseOutside(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// The store knows a name in any letter case, and this disk tells case apart: the stored name is the one that is checked, read and
+// answered. Red before: "no such file" on such a disk, for a file read_file reads.
+void caseSpelling(ndtest::Ctx& c) {
+  std::printf("  (c6) a file named in another letter case\n");
+  const std::string dir = ndtest::scratchDir("e2sub1case");
+  Instance in(dir, "anthropic");
+  std::string err;
+  in.rig->files().put("House", "Plan.md", "the plan", err);
+  agent::plain::HelperFile f;
+  f.name = "house/plan.md";
+  c.ok(nimbusd::hostedFindFile(in.rig->files(), in.rig->telegramAccess().principalFor(nimbusd::kWebChatId), f), "it is found");
+  c.eq(f.name, "House/Plan.md", "...by its stored name");
+  c.ok(has(f.path, "/House/Plan.md"), "...and read from there: " + f.path);
+  const std::string got = in.start(argsOf("house/plan.md", ""));
+  c.ok(has(got, "House/Plan.md (text, 8 bytes)") && has(in.net.start(), "[ATTACHED: House/Plan.md]\\nthe plan"), "the answer and the brief say it so: " + got.substr(0, 300));
+  in.host.reset();
+  ndtest::rmTree(dir);
+}
+
 void caseNames(ndtest::Ctx& c) {
   std::printf("  (d) a skill or connector that cannot go\n");
   const std::string dir = ndtest::scratchDir("e2sub1names");
@@ -495,6 +514,7 @@ int main() {
   caseMembers(c);
   caseRemoved(c);
   caseOutside(c);
+  caseSpelling(c);
   caseNames(c);
   caseFileTask(c);
   caseFetch(c);

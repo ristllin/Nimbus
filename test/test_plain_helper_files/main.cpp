@@ -15,7 +15,9 @@
 #include "../support/fake_provider_deps.h"
 #include "../support/helper_files_table.h"
 #include "../support/helper_service.h"
+#include "../support/tx_battery/mem_files.h"
 #include "nimbus/harness/jobs.h"
+#include "nimbus/harness/log.h"
 #include "nimbus/harness/plain/agents.h"
 #include "nimbus/harness/plain/connectors.h"   // helperNamed
 #include "nimbus/harness/plain/photo_sight.h"
@@ -26,6 +28,7 @@
 #include "nimbus/orch/router_route.h"
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/turn_images.h"   // installImageInputLookup
+#include "nimbus/orch/tx/log.h"
 
 namespace plain = agent::plain;
 namespace orch = nimbus::orch;
@@ -59,6 +62,7 @@ struct Adapter : agent::ManagedAgentAdapter {
     return d.model && d.model[0] ? std::string(d.model) : own;
   }
   agent::FabricErr dispatch(const agent::Directive& d, char out[72]) override {
+    if (noMemory) throw std::bad_alloc();
     if (id == "anthropic") return agent::providers::antDispatch(*pd, own.c_str(), d, out);
     if (id == "openai") return agent::providers::oaiDispatch(*pd, "api.openai.com", "sk-fake", modelRun(d).c_str(), "openai", d, out);
     if (id == "mistral") {   // its answers wait in a few static places: the rig gives them back
@@ -78,6 +82,7 @@ struct Adapter : agent::ManagedAgentAdapter {
     return agent::providers::openaiCompatDispatch(*pd, ep, d, out);
   }
   std::function<void(agent::ResultEnvelope&)> ends;   // how its runs end; null: they go on
+  bool noMemory = false;   // its next dispatch finds none
   agent::FabricErr poll(const char*, agent::ResultEnvelope& env) override {
     ++polls, env.state = agent::JobState::Running;
     if (ends) ends(env);
@@ -145,7 +150,10 @@ struct Rig {
     j.fabric = &fabric;
     j.journal = &journal;
     j.deliver = [this](const std::string&, const std::string& t) { delivered.push_back(t); };
-    j.subPriority = [this] { return order; };
+    j.subPriority = [this] {
+      if (noMemoryAt && !--noMemoryAt) throw std::bad_alloc();
+      return order;
+    };
     j.providerHasKey = [this](const std::string& p) { return keyed(p); };
     j.subModel = [this](const std::string& p) { return of(p).own; };
     j.modelIsValid = [this](const std::string& p, const std::string& m) { return !m.empty() && (m == of(p).own || m == also); };
@@ -174,6 +182,7 @@ struct Rig {
   }
   void wireFiles(agent::JobEngine::Deps& j) {
     j.helperFiles.find = [this](const std::string& chat, plain::HelperFile& f) {
+      if (unlooked) return f.unlooked = unlooked, false;
       const auto it = card.find(f.name);
       if (it == card.end() || (others.count(f.name) && chat == kChat)) return false;
       return f.path = f.name, f.size = it->second.size(), f.outside = fetched.count(f.name) > 0, true;
@@ -191,6 +200,8 @@ struct Rig {
   }
   std::string also;   // one more model every provider lists
   std::string spent;     // the provider whose monthly budget is used up
+  int noMemoryAt = 0;    // that question for the owner's order of providers finds no memory
+  const char* unlooked = nullptr;   // the card cannot be asked now, and why; this turn's photos are in memory
   bool member = false;   // the chat is another person's, not the owner's
 
   void put(const helper_table::Kind& k) {
@@ -892,6 +903,161 @@ static void test_a_waiting_start_whose_provider_closed_says_so_to_the_owner_alon
   orch::providerPark().clear();
 }
 
+// A card that is away, and a search of the chat that did not end, are no "no such file". A photo of the present turn needs no card.
+static void test_what_was_not_looked_for_is_not_said_to_be_missing() {
+  for (const char* why : {plain::texts::tool_results::kHelperNoCard, plain::texts::tool_results::kHelperSearchCut}) {
+    Rig r;
+    r.card["house/plan.md"] = "the plan";
+    r.photos["p0123456789abcdef"] = filled("\xFF\xD8\xFF\xE0", 5000);
+    r.unlooked = why;
+    const orch::ToolResult a = r.start("look", "look", {"house/plan.md"});
+    nothingStarted(r, a, why);
+    TEST_ASSERT_EQUAL_STRING((std::string("not started: house/plan.md") + why).c_str(), a.error.c_str());
+    TEST_ASSERT_TRUE(r.start("look", "look", {"p0123456789abcdef"}).success);
+    r.unlooked = nullptr;
+    TEST_ASSERT_TRUE(has(r.start("look", "look", {"house/none.md"}).error, "house/none.md: no such file"));
+  }
+  // The search itself, over a stored chat: a photo that is there, one that is not, and a card so slow that the time runs out.
+  namespace tx = nimbus::orch::tx;
+  txb::MemFiles files;
+  tx::TxLog log{files, kChat};
+  tx::HeadState h;
+  TEST_ASSERT_TRUE(log.open(h).ok());
+  for (uint64_t q = 1; q <= 400; ++q) {
+    tx::Item u;
+    u.kind = tx::ItemKind::User, u.q = q, u.turn = (uint32_t)q, u.t = 1794920520ULL + q, u.x = "later " + std::string(500, 'x');
+    if (q == 1) {
+      tx::Part p;
+      p.ref = "p0123456789abcdef", p.mime = "image/jpeg";
+      u.parts.push_back(p);
+    }
+    tx::StoreState st;
+    TEST_ASSERT_TRUE(log.append(u, st).ok());
+  }
+  struct Case { const char* ref; uint32_t readMs; bool found; const char* unlooked; };
+  for (const Case& c : {Case{"p0123456789abcdef", 0, true, nullptr}, Case{"pfedcba9876543210", 0, false, nullptr},
+                        Case{"p0123456789abcdef", 1000, false, plain::texts::tool_results::kHelperSearchCut}}) {
+    uint32_t now = 0;
+    plain::HelperFile f;
+    f.name = c.ref;
+    TEST_ASSERT_EQUAL_MESSAGE(c.found, plain::photoInChat(files, kChat, f, [&] { return now += c.readMs; }), c.ref);
+    TEST_ASSERT_TRUE_MESSAGE(f.unlooked == c.unlooked, c.ref);
+  }
+}
+
+// The marks a photo has in the chat, as they stand there; the ones of a message that arrived late say when it was sent.
+static void test_a_photo_is_known_by_every_mark_the_chat_shows() {
+  for (const char* mark : {"p0123456789abcdef", "0123456789abcdef", "ref=0123456789abcdef", "[image 1/1 ref=0123456789abcdef]",
+                           "[image 1/1 ref=0123456789abcdef, sent 09:58]", "[image 2/3 ref=0123456789abcdef, sent 21 Oct 09:58]"}) {
+    Rig r;
+    r.photos["p0123456789abcdef"] = filled("\xFF\xD8\xFF\xE0", 5000);
+    const orch::ToolResult a = r.start("look", "look", {mark});
+    TEST_ASSERT_TRUE_MESSAGE(a.success && has(a.output, "p0123456789abcdef (image/jpeg, 5000 bytes)"), (std::string(mark) + ": " + a.output + a.error).c_str());
+  }
+}
+
+// A photo of a kind no service takes is refused, and the reason names the kinds that go.
+static void test_the_reason_for_a_kind_that_cannot_go_is_true() {
+  Rig r;
+  r.card["a/x.heic"] = filled(std::string("\0\0\0\x18" "ftypheic\0\0\0\0", 16), 424);
+  r.card["a/x.bmp"] = filled(std::string("BM\xA8\1\0\0\0\0\0\0", 10), 424);
+  for (const char* n : {"a/x.heic", "a/x.bmp"}) {
+    const orch::ToolResult a = r.start("look", "look", {n});
+    nothingStarted(r, a, n);
+    TEST_ASSERT_EQUAL_STRING((std::string("not started: ") + n + " (no text in UTF-8, no JPEG, PNG, WebP or still GIF, no PDF, 424 bytes) cannot go to a helper").c_str(),
+                             a.error.c_str());
+  }
+}
+
+// A skill that is there and holds no text gives a helper nothing: nothing starts. A provider's own tool never has one, and starts;
+// where a helper gets no tools, the answer says so. Red before: "started", and not a word of either.
+static void test_a_skill_without_a_text_and_a_tool_that_is_not_there() {
+  Rig r;
+  r.skills["blank"] = "";
+  const orch::ToolResult a = r.start("look", "look", {}, "blank");
+  nothingStarted(r, a, "blank");
+  TEST_ASSERT_EQUAL_STRING("not started: skill blank: the file is empty", a.error.c_str());
+  for (const auto& p : kProviders)
+    for (const char* tool : {"web_search", "code_interpreter", "image_generation", "deep-research", "deliver-pdf", ""}) {
+      Rig one;
+      one.order = p.first;
+      const orch::ToolResult b = one.start("look", "look", {}, tool, p.first);
+      const std::string at = p.first + " " + tool + ": " + b.output + b.error;
+      TEST_ASSERT_TRUE_MESSAGE(b.success, at.c_str());
+      const bool bare = p.first == "zai" || p.first == "cumulo" || p.first == "custom";
+      TEST_ASSERT_EQUAL_MESSAGE(bare && *tool, has(b.output, "; on " + p.first + " a helper has no " + tool + " tool"), at.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(bare && *tool, has(b.output, "has no"), at.c_str());
+      if (bare) TEST_ASSERT_FALSE_MESSAGE(has(one.net.start(), "\"tools\""), at.c_str());
+    }
+}
+
+// A start that went out and got no answer is counted at an estimate: a text by its length, a photo or a PDF as a picture.
+// Red before: a text of 120,000 bytes counted as one picture, and eight small ones as eight.
+static std::string g_log;
+static void test_an_unanswered_start_counts_texts_by_length_and_photos_as_pictures() {
+  struct Case { const char* what; std::vector<std::string> files; uint32_t least, most; };   // tokens: two characters each, 16,000 a picture
+  std::vector<std::string> small;
+  for (int i = 0; i < 8; ++i) small.push_back("a/s" + std::to_string(i) + ".md");
+  const std::vector<Case> cases = {{"no file", {}, 50, 1000}, {"a long text", {"a/long.md"}, 60000, 61000}, {"eight small texts", small, 850, 2000},
+                                   {"a photo", {"a/x.jpg"}, 16050, 17000}, {"a photo and the text", {"a/x.jpg", "a/long.md"}, 76000, 77000}};
+  for (const char* provider : {"zai", "cumulo"})
+    for (const Case& c : cases) {
+      Rig r;
+      r.order = provider;
+      r.card["a/long.md"] = std::string(120000, 't');
+      r.card["a/x.jpg"] = filled("\xFF\xD8\xFF\xE0", 900000);
+      for (const std::string& n : small) r.card[n] = std::string(200, 's');
+      r.net.first = [](const Service::Sent& q, agent::HttpResponse& out) { return has(q.body, "BEGIN-TASK") && (out.status = 0, true); };
+      g_log.clear();
+      agent::hlog::setSink([](const char* line) { g_log += std::string(line) + "\n"; });
+      (void)r.start("look", "look", c.files, "", provider);
+      agent::hlog::setSink(nullptr);
+      const size_t at = g_log.find("counted at an estimate"), in = g_log.find("in=", at);
+      TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos && in != std::string::npos, g_log.c_str());
+      const uint32_t tokens = (uint32_t)std::atoi(g_log.c_str() + in + 3);
+      const std::string said = std::string(provider) + ", " + c.what + ": " + std::to_string(tokens);
+      TEST_ASSERT_TRUE_MESSAGE(tokens >= c.least && tokens <= c.most, said.c_str());
+    }
+  orch::providerPark().clear();
+}
+
+// A start that found no memory while it looked for its provider leaves no mark behind: the next refusal still reaches the person,
+// and nothing counts as running. Red before: the line was swallowed.
+static void test_a_start_without_memory_leaves_nothing_behind() {
+  int threw = 0;
+  for (int at = 1; at <= 8; ++at) {
+    Rig r;
+    r.card["house/plan.md"] = "the plan";
+    r.photos["p0123456789abcdef"] = filled("\xFF\xD8\xFF\xE0", 5000);
+    for (const char* n : {"a", "b", "c", "d"}) TEST_ASSERT_TRUE(r.start(n, "look", {}).success);
+    TEST_ASSERT_TRUE(r.start("e", "read the plan", {"house/plan.md"}).success);   // waits
+    r.noMemoryAt = at;
+    try {
+      (void)r.start("f", "look", {"p0123456789abcdef"});
+    } catch (const std::bad_alloc&) {
+      ++threw;
+    }
+    r.noMemoryAt = 0;
+    r.card.erase("house/plan.md");
+    TEST_ASSERT_TRUE(r.jobs->cancel("job0000"));
+    r.pumps(4);
+    bool told = false;
+    for (const std::string& t : r.delivered) told = told || has(t, "house/plan.md: no such file");
+    TEST_ASSERT_TRUE_MESSAGE(told, std::to_string(at).c_str());
+  }
+  TEST_ASSERT_GREATER_THAN(0, threw);
+  Rig r;
+  r.of("anthropic").noMemory = true;
+  bool left = false;
+  try {
+    (void)r.start("look", "look", {});
+  } catch (const std::bad_alloc&) {
+    left = true;
+  }
+  TEST_ASSERT_TRUE(left);
+  TEST_ASSERT_EQUAL(0, r.jobs->activeCount());
+}
+
 // Only a model was named, and it is the one that sees no photos. Red before: "no provider with a key here has a helper model that
 // takes this", while the provider's own helper model does.
 static void test_a_named_model_that_sees_no_photos_is_the_reason() {
@@ -949,6 +1115,12 @@ int main(int, char**) {
   RUN_TEST(test_another_persons_start_learns_nothing_of_the_owners_keys);
   RUN_TEST(test_a_provider_closed_for_now_is_the_reason_the_owner_reads);
   RUN_TEST(test_a_waiting_start_whose_provider_closed_says_so_to_the_owner_alone);
+  RUN_TEST(test_what_was_not_looked_for_is_not_said_to_be_missing);
+  RUN_TEST(test_a_photo_is_known_by_every_mark_the_chat_shows);
+  RUN_TEST(test_the_reason_for_a_kind_that_cannot_go_is_true);
+  RUN_TEST(test_a_skill_without_a_text_and_a_tool_that_is_not_there);
+  RUN_TEST(test_an_unanswered_start_counts_texts_by_length_and_photos_as_pictures);
+  RUN_TEST(test_a_start_without_memory_leaves_nothing_behind);
   RUN_TEST(test_a_named_model_that_sees_no_photos_is_the_reason);
   RUN_TEST(test_a_report_says_what_ran_it_and_which_file_did_not_come);
   RUN_TEST(test_a_file_that_left_while_the_start_waited_ends_it_unpaid);

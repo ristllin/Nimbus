@@ -216,7 +216,9 @@ inline bool hostedFindFile(PosixFiles& files, const nimbus::orch::Principal& who
   nimbus::orch::FileStore& s = files.toolsIndex();
   const nimbus::orch::FileEntry* e = s.find(project, name);
   if (!e || !s.readableBy(*e, who.ns, who.owner, who.owner || who.perms().readShared)) return false;
-  f.path = files.toolsPath(project, name);
+  const std::string p = nimbus::orch::plainCopy(e->project), n = nimbus::orch::plainCopy(e->name);   // as stored: this disk tells letter case apart
+  f.name = p + "/" + n;
+  f.path = files.toolsPath(p, n);
   f.outside = e->outside || !s.ownedBy(*e, who.ns, false);   // readsOthersFile's rule
   return hostedFileSize(f);
 }

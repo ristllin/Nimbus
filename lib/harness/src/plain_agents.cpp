@@ -181,13 +181,13 @@ struct Tools {
     // Lane E2-SML4 (review S1): a new one goes to the back and only the front one is sent, so it waits exactly while any does. The
     // journal's new record and the notes are then an older one's.
     if (d.jobs->pendingCount())
-      return orch::ToolResult::ok(join({tr::kAgentQueued, runner(tr::kAgentFor, n.plan.runsOn, n.s), without, given(n.plan, tr::kAgentGets)}));
+      return orch::ToolResult::ok(join({tr::kAgentQueued, runner(tr::kAgentFor, n.plan.runsOn, n.s), without, given(n.plan, tr::kAgentGets, n.plan.runsOn)}));
     orch::JobRecord r;
     const orch::Journal* j = journal();
     for (int i = 0; j && i < j->count(); ++i)
       if (j->get(i, r) && !n.before.count(r.tag) && chatId == r.chatId)
         return orch::ToolResult::ok(join({tr::kAgentStarted, r.tag, tr::kAgentJob, r.jobId, runner(tr::kAgentOn, join({r.backend, "/", r.model}), n.s),
-                                         without, given(n.plan, tr::kAgentGot)}));
+                                         without, given(n.plan, tr::kAgentGot, r.backend)}));
     return notStarted(d.jobs->takeSpawnNotes(chatId), n.lines);
   }
 
@@ -196,9 +196,15 @@ struct Tools {
     return d.jobs->checksStarts() ? runnerText(lead, runsOn, s.provider, s.model) : std::string();
   }
 
-  // Lane E2-SUB1: what the helper of a start got (`lead`: got, or gets once a place is free).
-  std::string given(const HelperStart& plan, const char* lead) const {
-    return d.jobs->checksStarts() ? lead + gotText(plan) : std::string();
+  // Lane E2-SUB1: what the helper of a start got (`lead`: got, or gets once a place is free), and the provider's own tool that
+  // it was named for and does not have there: those three get plain chat requests (openai_compat.cpp, custom.cpp).
+  std::string given(const HelperStart& plan, const char* lead, const std::string& runsOn) const {
+    if (!d.jobs->checksStarts()) return std::string();
+    const std::string at = runsOn.substr(0, runsOn.find('/'));
+    const bool bare = at == "zai" || at == "cumulo" || at == "custom";
+    std::string out = lead + gotText(plan);
+    if (bare && JobEngine::isProvidersOwn(plan.skillId)) out += join({tr::kHelperOn, at, tr::kHelperHasNo, plan.skillId, tr::kHelperTool});
+    return out;
   }
 
   // E2-FIX610: the job engine's reason is a key, a credit or a limit of the owner's in most of its refusals. E2-SML2: it

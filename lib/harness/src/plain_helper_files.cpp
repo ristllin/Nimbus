@@ -118,7 +118,7 @@ const char* asJson(HelperFile& f) {
 // A photo as the chat shows it: "p<ref>", "<ref>" or "[image 1/1 ref=<ref>]". Its name "p<ref>", or "" when it is no ref.
 std::string photoNamed(const std::string& name) {
   const size_t eq = name.find("ref=");
-  std::string ref = eq == std::string::npos ? name : name.substr(eq + 4, name.find_first_of("] ", eq) - eq - 4);
+  std::string ref = eq == std::string::npos ? name : name.substr(eq + 4, name.find_first_of("], ", eq) - eq - 4);
   if (!nimbus::orch::validRef(ref) && !ref.empty() && ref[0] == 'p') ref.erase(0, 1);
   return nimbus::orch::validRef(ref) ? "p" + ref : std::string();
 }
@@ -137,6 +137,7 @@ bool findFile(const HelperFileIo& io, const std::string& chatId, HelperFile& f) 
     found.outside = found.outside || outsideFolder(found.name);
   }
   if (there) f = std::move(found);
+  else f.unlooked = found.unlooked;
   return there;
 }
 
@@ -144,7 +145,7 @@ size_t roomOf(Kind k) { return k == Kind::Text ? kHelperTextsMax : kHelperMediaM
 
 // One file, found and read as far as its kind needs; the reason when it cannot go, null when it can so far.
 const char* lookUp(const HelperFileIo& io, const std::string& chatId, bool load, HelperFile& f) {
-  if (!findFile(io, chatId, f)) return tr::kHelperNoFile;
+  if (!findFile(io, chatId, f)) return f.unlooked ? f.unlooked : tr::kHelperNoFile;
   if (!f.size) return tr::kHelperEmpty;
   uint8_t head[kHeadBytes];
   const size_t n = std::min(f.size, sizeof head);
@@ -201,14 +202,15 @@ void checkStart(const HelperFileIo& io, const HelperAsk& ask, bool load, HelperS
   for (const bool media : {false, true}) also(s.cannot, tooMuch(s, media));
 }
 
-bool photoInChat(nimbus::orch::tx::TxFiles& files, const std::string& key, const std::string& name, std::function<uint32_t()> nowMs) {
+bool photoInChat(nimbus::orch::tx::TxFiles& files, const std::string& key, HelperFile& f, std::function<uint32_t()> nowMs) {
   namespace tx = nimbus::orch::tx;
   const std::unique_ptr<tx::Item> owner(new tx::Item());   // not on the turn's stack
   tx::PhotoScan scan;
   scan.nowMs = std::move(nowMs);
   scan.cardMs = 5000;   // newest first: a photo the assistant names is a late one
   bool found = false;
-  return tx::findPhoto(files, key, name, *owner, found, scan).ok() && found;
+  if (!tx::findPhoto(files, key, f.name, *owner, found, scan).ok()) f.unlooked = tr::kHelperSearchCut;
+  return found && !f.unlooked;
 }
 
 std::string namedCannot(const HelperNamed& n, const std::string& name) {

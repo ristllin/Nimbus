@@ -31,6 +31,7 @@ struct HelperFile {
   std::string path;          // the host's own (find)
   Kind kind = Kind::None;
   const char* mime = "";     // a picture's, by its first bytes
+  const char* unlooked = nullptr;   // set by find and photo when they could not look for it: why (tool_results), in place of "no such file"
   bool outside = false;      // its words came from outside (the rule of read_file): a text goes inside the fence of such words
   size_t size = 0;           // of the file
   std::shared_ptr<uint8_t> bytes;   // once loaded, in the large memory: a photo or PDF as it is, a text as JSON writes it
@@ -95,7 +96,7 @@ struct HelperStart {
 void checkStart(const HelperFileIo& io, const HelperAsk& ask, bool load, HelperStart& s);
 
 // Does a message of the conversation `key` carry the stored photo `name` ("p<ref>")? HelperFileIo::photo of both hosts.
-bool photoInChat(nimbus::orch::tx::TxFiles& files, const std::string& key, const std::string& name, std::function<uint32_t()> nowMs);
+bool photoInChat(nimbus::orch::tx::TxFiles& files, const std::string& key, HelperFile& f, std::function<uint32_t()> nowMs);
 
 // "the task, house/plan.md (text, 3200 bytes), skill surveyor, the chat's last messages": what the helper gets.
 std::string gotText(const HelperStart& s);

@@ -690,7 +690,7 @@ class JobEngine {
   std::string subModelRunOn(const std::string& provider, const std::string& skill) const;   // when no model is named
   // The start in hand, for as long as this lives: its photos and PDFs decide which provider nextSubProvider may take.
   struct Giving {
-    Giving(JobEngine& e, const plain::HelperStart& s, const char* model) : e_(e) { e.giving_ = &s, e.givingModel_ = model; }
+    Giving(JobEngine& e, const plain::HelperStart& s, const char* model) : e_(e) { e.givingModel_ = model, e.giving_ = &s; }   // the name first: it may find no memory
     ~Giving() { e_.giving_ = nullptr; }
     Giving(const Giving&) = delete;
     Giving& operator=(const Giving&) = delete;
@@ -958,6 +958,16 @@ class JobEngine {
   std::vector<PendingSpawn> pending_;
   Pause    nextDispatch_;
   bool     dispatching_ = false;   // set around dispatchSpawn in pump (W6 arc gap)
+  // A mark that stands while this lives, also when an exception (no memory) leaves the block: one left behind kept a
+  // result's line from the person.
+  struct While {
+    explicit While(bool& mark) : mark_(mark) { mark_ = true; }
+    ~While() { mark_ = false; }
+    While(const While&) = delete;
+    While& operator=(const While&) = delete;
+   private:
+    bool& mark_;
+  };
 
   std::vector<FreshResult> fresh_;
   std::vector<LiveTag> liveTags_;   // capped (kLiveTagsMax), oldest dropped

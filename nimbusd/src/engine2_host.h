@@ -1236,7 +1236,7 @@ class Engine2Host {
     std::string key;
     if (o_.photoDir.empty() || !conversationKey(roleOf(chat) == nimbus::orch::Role::Admin ? o_.chatKey : chat, key)) return false;
     f.path = nimbus::orch::blobPath(o_.photoDir, f.name.substr(1), "bin");
-    return plain::photoInChat(txFiles_, key, f.name, [] { return uint32_t(vclock::steadyMs()); }) && hostedFileSize(f);
+    return plain::photoInChat(txFiles_, key, f, [] { return uint32_t(vclock::steadyMs()); }) && hostedFileSize(f);
   }
 
  private:

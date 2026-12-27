@@ -205,7 +205,9 @@ The brief above is the earlier engine's. The new engine keeps its order and its 
 
 - Before anything is queued or paid, `agent_start` looks up every file it names, as the person who asked may read it. One
   that cannot go starts nothing, and the answer names the file and the reason: `no such file`, `the file is empty`,
-  `(<kind>, <size>) cannot go to a helper`, or that the start has room for fewer bytes than the files hold.
+  `(<kind>, <size>) cannot go to a helper`, or that the start has room for fewer bytes than the files hold. `no such file`
+  means that it was looked for: with the card away the reason is `no SD card`, and a search of a long chat for an older photo
+  that ran out of time says `the search for it was cut short`.
 - What a file is goes by its content, whatever its name ends in: a text (UTF-8, no zero byte), a photo (JPEG, PNG, WebP,
   or a GIF that does not move) or a PDF. Up to 8 files go along: 128 KB of texts together, 2 MB of photos and PDFs together.
 - A photo is named by `project/name` like any file, or by its ref as the chat shows it.
@@ -235,7 +237,11 @@ The brief above is the earlier engine's. The new engine keeps its order and its 
   Anthropic until the session is deleted in its console, and Mistral keeps it too. See
   [People and privacy](people-and-privacy.md#photos-and-files-sent-to-the-device).
 - A skill or a connector named for a start goes too, or nothing starts: the answer says that there is none of that name, that
-  it waits for your approval, that it is switched off, or that it cannot go to a sub-agent there.
+  it waits for your approval, that it is switched off, or that it cannot go to a sub-agent there. A skill without a text
+  starts nothing either.
+- A provider's own tool (`web_search`, `code_interpreter`, `image_generation`) is there at Anthropic, OpenAI and Mistral as
+  far as they have it. Sub-agents on Z.ai, Cumulo and your own endpoint get no tools: such a start runs, and its answer says
+  `on zai a helper has no web_search tool`.
 - The task goes whole up to 32,768 bytes and a saved skill up to its own 8 KB. A longer task starts nothing.
 - The answer to a start says what the helper got: `started id=job0004 job=...; it got the task, house/plan.md (text, 3200
   bytes), skill surveyor, the chat's last messages`. It also names the provider and the model that run it, and what was asked

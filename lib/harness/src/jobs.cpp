@@ -2036,9 +2036,10 @@ bool JobEngine::dispatchQueued() {
   // the journal record lands only after dispatch returns (a synchronous
   // Mistral sub blocks HERE for its whole run) - without this flag the head
   // arc read zero children mid-run and the reconciler cleared it.
-  dispatching_ = true;
-  dispatchSpawn(*p);
-  dispatching_ = false;
+  {
+    const While sending(dispatching_);
+    dispatchSpawn(*p);
+  }
   nextDispatch_.start(nowMs(), 2500);
   nextPoll_.start(nowMs(), 1500);
   return true;

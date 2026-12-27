@@ -341,7 +341,10 @@ inline void meterUnanswered(const ProviderDeps& pd, const char* host, const Http
   if (setsUpOnly(host, req.path)) return;
   nimbus::orch::UnansweredRequest ur;   // round 3: output for the time it was held, a run's start
   ur.bodyChars = req.body.size();
-  ur.images = req.splices.size();
+  for (const BodySplice& s : req.splices) {   // a photo or a PDF as a picture, never by its length; a text by its length (E2-SUB1)
+    if (s.base64) ++ur.images;
+    else ur.bodyChars += spliceLen(s);
+  }
   ur.heldMs = heldMs;
   ur.outputCap = nimbus::orch::bodyOutputCap(req.body);
   ur.startsRun = nimbus::orch::bodyStartsRun(req.path, req.body);

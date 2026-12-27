@@ -4,7 +4,7 @@
 # class core bytes=3280 ceiling=3280 entries=68 sha8=0b4b075d
 # class device_notes bytes=2819 ceiling=2819 entries=101 sha8=6a046da7
 # class stubs bytes=958 ceiling=958 entries=42 sha8=120cf2c4
-# class tool_results bytes=16781 ceiling=16781 entries=948 sha8=90d9c6dd
+# class tool_results bytes=16876 ceiling=16876 entries=953 sha8=1eb85798
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=13147 ceiling=13312 entries=144 sha8=4cb849ae
@@ -866,6 +866,9 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	fd27a43c	8	"the ta
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f2fe869b	8	", skill "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b52f649c	26	", the chat's last messages"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	0a5c5ab5	12	", connector "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f8ca50d9	5	"; on "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d5ffdc47	17	" a helper has no "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c3c2dcf2	5	" tool"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	bd403b6a	34	"\n[no file came back from this run]"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c1779548	24	" cannot run it; runs on "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b1be35f2	51	"[a file the helper made could not be fetched here: "
@@ -882,8 +885,10 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	ec46749a	6	" bytes
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	982d9e3e	4	"text"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	1d393b00	3	"PDF"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	dee59df4	12	"a moving GIF"
-tool_results	lib/harness/include/nimbus/harness/plain/texts.h	fce2936b	34	"no text in UTF-8, no photo, no PDF"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	13b563c6	57	"no text in UTF-8, no JPEG, PNG, WebP or still GIF, no PDF"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	62d687b4	14	": no such file"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	19c2c19b	12	": no SD card"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	6a8514a7	33	": the search for it was cut short"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f5970ae7	19	": the file is empty"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	683de10d	28	": the file could not be read"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	a18955cf	28	": device memory is short now"

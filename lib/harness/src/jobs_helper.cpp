@@ -26,6 +26,7 @@ std::string JobEngine::giveNamed(const std::string& skill, const std::string& ch
   if (skill.empty() || isProvidersOwn(skill) || !d_.helperNamed) return std::string();
   using Is = plain::HelperNamed::Is;
   s.named = d_.helperNamed(skill);
+  if (s.named.is == Is::Skill && s.skill.empty()) return join({tr::kNamedSkill, skill, tr::kHelperEmpty});
   const bool skills = s.named.is == Is::Skill || s.named.is == Is::SkillWaits || s.named.is == Is::SkillOwnTurns;
   if (skills || chatIsOwner(chatId)) return plain::namedCannot(s.named, skill);
   if (s.named.is == Is::Connector) return s.named = plain::HelperNamed{}, std::string();   // refuseOwnersConnector says it
@@ -138,14 +139,15 @@ std::string JobEngine::whereItRuns(const PendingSpawn& p, plain::HelperStart& go
   if (!d_.fabric) return std::string();
   std::string provider, model;
   ManagedAgentAdapter* a = nullptr;
-  looking_ = true;
-  bool routed = false;
+  bool routed = false, forTheFiles = false;
   {
-    const Giving giving(*this, got, p.model);
-    routed = routeSpawn(p, provider, model, a);
+    const While looking(looking_);
+    {
+      const Giving giving(*this, got, p.model);
+      routed = routeSpawn(p, provider, model, a);
+    }
+    forTheFiles = !routed && got.picky() && routeSpawn(p, provider, model, a);   // it would run without them
   }
-  const bool forTheFiles = !routed && got.picky() && routeSpawn(p, provider, model, a);   // it would run without them
-  looking_ = false;
   if (!routed && !forTheFiles) return std::string();   // another reason (a key, a park): the start itself finds and tells it
   model = modelRunOn(provider, model, p.skill);
   got.runsOn = join({provider, "/", model});

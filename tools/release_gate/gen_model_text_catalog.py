@@ -393,8 +393,9 @@ E2_CEILINGS = {
     # reply could not be spoken (each reason shown only in its case; the request's field names count too).
     # Lane E2-SUB1 (27 Dec 2026, the owner's order that helpers get files, steps ordered by the coordinator): by exactly PC-0793
     # and PC-0794, what a start gave its helper, who runs it, and why a file, a skill or a connector cannot go (1,473 B; each
-    # reason shown only in its case), and PC-0797 (4 B, ruling 704): a provider that is closed for now.
-    "tool_results": 16781,
+    # reason shown only in its case), and PC-0797 and PC-0798 (4 B and 95 B, ruling 704): a provider that is closed for
+    # now, and the true reasons of the review.
+    "tool_results": 16876,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

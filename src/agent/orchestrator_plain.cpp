@@ -3305,7 +3305,8 @@ bool chatPhoto(const std::string& chatId, plain::HelperFile& f) {
     return true;
   }
   const std::string key = txKeyFor(String(chatId.c_str()));
-  if (key.empty() || !memory::haveSd() || !plain::photoInChat(txFiles(), key, f.name, [] { return (uint32_t)millis(); })) return false;
+  if (!memory::haveSd()) return f.unlooked = plain::texts::tool_results::kHelperNoCard, false;
+  if (key.empty() || !plain::photoInChat(txFiles(), key, f, [] { return (uint32_t)millis(); })) return false;
   for (const char* ext : {"jpg", "bin"}) {
     f.path = nimbus::orch::blobPath("/mem/blobs", f.name.substr(1), ext);
     if (cardFileSize(f.path, f.size)) return true;
@@ -3330,6 +3331,7 @@ void jobFileDeps(JobEngine::Deps& d) {
   d.helperFiles.find = [](const std::string& chatId, plain::HelperFile& f) {
     const size_t slash = f.name.find('/');
     if (slash == std::string::npos) return false;
+    if (!memory::haveSd()) return f.unlooked = plain::texts::tool_results::kHelperNoCard, false;
     const nimbus::orch::Principal who = chatPrincipal(chatId);
     f.path = files::readablePath(f.name.substr(0, slash), f.name.substr(slash + 1), who);
     f.outside = files::readsOthersFile(who, f.name);
