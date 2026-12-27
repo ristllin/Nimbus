@@ -265,6 +265,8 @@ _NOT_DEVICE_CLIENTS = {
     # Its device paths are the ones a scripted stand-in for nimbusd_ctl.Nimbusd answers (no request leaves
     # it); its only request goes to the local capture proxy, to prove the run cap refuses it.
     "release_gate/test_e2_gate.py",
+    # Its device paths are the names of made-up answers it compares; the one command it runs is git.
+    "vn_move/test_vn_move.py",
 }
 
 
