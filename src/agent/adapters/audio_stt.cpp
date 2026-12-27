@@ -6,6 +6,7 @@
 #include <string>
 
 #include "nimbus/audio_req.h"   // core::parseTranscription (shared, host-tested parse)
+#include "nimbus/orch/billing_refusal.h" // isBillingRefusal: a credit or a limit, by status and code
 #include "nimbus/orch/voice_route.h"   // voiceActiveProvider / voiceRouteFor / voiceRefusalStatus
 #include "nimbus/orch/seam_meter.h"    // meterTranscription - its spend (lane DEF)
 #include "nimbus/voice_flow.h"         // SttResult + the hold-to-talk error taxonomy (CUM-456)
@@ -373,6 +374,7 @@ __attribute__((noinline)) static void settle(const SttProvider& prov, const Take
   }
   nimbus::voice::sttKindForError(std::string(err.c_str()), &tried.status);
   tried.code = nimbus::orch::refusalCode(resp.c_str());
+  out.noCredit = nimbus::orch::isBillingRefusal(tried.status, tried.code);   // by its code, never by its words
   meterIfUnanswered(prov, err, audioMs);
   readRefusal(resp, err, tried, out);
 }
@@ -422,13 +424,13 @@ static nimbus::voice::SttResult transcribeCommon(const ItemBytes& audio, const c
 }
 #endif
 
-String transcribe(const ItemBytes& audio, const char* mime) {
+nimbus::voice::SttResult transcribe(const ItemBytes& audio, const char* mime) {
   // Filename extension from the mime so the provider picks the right decoder.
   const char* fname = "audio.ogg";
   if (mime && strstr(mime, "wav"))  fname = "audio.wav";
   else if (mime && strstr(mime, "mp3")) fname = "audio.mp3";
   else if (mime && strstr(mime, "mpeg")) fname = "audio.mp3";
-  return String(transcribeCommon(audio, fname, mime, nullptr, 0, 0).text.c_str());
+  return transcribeCommon(audio, fname, mime, nullptr, 0, 0);
 }
 
 nimbus::voice::SttResult transcribePcmResult(const char* pcmPath, uint32_t sampleRate,

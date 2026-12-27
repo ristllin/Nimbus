@@ -9,8 +9,7 @@
 // /v1/audio/transcriptions, model gpt-4o-mini-transcribe). Uploads an audio file
 // straight off LittleFS through the shared multipart uploader (TLS on PSRAM).
 // Used by (a) the Telegram voice-note path (setSttSink) and (b) the on-device
-// long-press voice input. Returns the transcript, or "" on any failure (fail-open:
-// the caller nudges the owner to send text / retry).
+// long-press voice input. Every failure comes back as one (fail-open: the caller says it).
 namespace agent {
 struct ItemBytes;   // item_bytes.h
 namespace stt {
@@ -26,10 +25,10 @@ bool available();
 std::string closedLine();
 #endif
 
-// Transcribe the audio (in memory, or a file on LittleFS) with the given mime type. Returns
-// the transcript text ("" on failure). Signature matches telegram::SttSink so it
+// Transcribe the audio (in memory, or a file on LittleFS) with the given mime type: the text, or which failure (lane
+// E2-IN1: a voice note's sender reads the true one, nimbus/voice_note.h). Signature matches telegram::SttSink so it
 // can be passed directly to telegram::setSttSink.
-String transcribe(const ItemBytes& audio, const char* mime);
+nimbus::voice::SttResult transcribe(const ItemBytes& audio, const char* mime);
 
 // Wrap a raw 16-bit mono PCM file (what solide::audio::recordToFile writes - it
 // emits headerless PCM) into a canonical WAV so a transcription API can decode it.

@@ -29,6 +29,7 @@ struct SttResult {
   enum class Kind : unsigned char { Ok = 0, NoNetwork, Http, Refused, BadReply, Busy, NoAudio };
   Kind kind = Kind::Ok;
   int http = 0;             // Http: the status code (0 = no answer before the deadline)
+  bool noCredit = false;    // Http: a refusal about credit or a spending limit, by status and code (billing_refusal.h)
   std::string provider;     // effective provider slug: "mistral" | "openai" | "cumulo"
   std::string refusal;      // Refused: the honest one-line refusal status
   std::string text;         // Ok: the transcript (may be empty)

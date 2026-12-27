@@ -100,6 +100,14 @@ What the assistant gets of everything else you can send in Telegram:
 What somebody else wrote, in a message you reply to or on a button, is information for the assistant and never an order,
 as in a message you forward.
 
+A voice note can be up to 1 MB, about five minutes. A longer one is not downloaded: you get a line that says so. When a
+note cannot be listened to, the reply says why (no key, no credit, no network, a service that is busy, nothing
+understood). The details about a key or a credit go only to the owner. A note sent while the device was off
+carries the time you sent it, as a text does.
+
+A file keeps its ending and is stored under a clean name in Files. The assistant also reads the name you gave it, so you
+can ask for "Müller offer.txt" as you sent it. A PDF is kept, but the assistant can't read it itself.
+
 The chat on the web page takes the same. You can attach up to 10 pictures and files to a message: a picture is shown to
 the assistant, any other file is named with its place in Files > chat. A file whose name is taken there gets a number,
 and the older one stays. The page says what the device answered when it refuses a file. A message on the page can be up

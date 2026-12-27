@@ -1655,6 +1655,9 @@ no reply for words.
   the turn as one from Telegram does, any other file as `[file 1/1] chat/<name>`. Such a message is a turn of its own on
   the device (`ranAlone`), and its web booking is claimed by the words after "They wrote:". One text is at most
   `kWebChatTextMax` (32 KB); a longer one is answered 413 and never cut. The earlier engine takes the words alone.
+- **A voice note nobody could hear is answered with the reason** (`nimbus/voice_note.h`), and the service is asked a
+  second time only when the first ask was not a refusal. A stored document's line has the name its sender gave when the
+  path holds another (`net::receivedDocument`).
 - **Every kind of Telegram message has one row** in `kRows` (`lib/core/src/orch_tg_kinds.cpp`), for
   the device and for a hosted Nimbus: it reaches the assistant as words (a text, a location, a
   place, a contact, a poll), as a picture, as a file or as a voice note, or it is told: the turn

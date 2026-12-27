@@ -287,6 +287,15 @@ static void test_every_tls_session_closes_the_poll_socket_first() {
     lines.insert(heard.substr(p + at.size(), heard.find(';', p + at.size()) - p - at.size()));
   }
   TEST_ASSERT_EQUAL_size_t(4, lines.size());
+  // Lane E2-IN1: a note over the limit is told before anything of it is downloaded; one more try is asked of the outcome
+  // (voice_note.h: never after a refusal), and the sender reads that outcome.
+  const size_t big = voice.find("if (v.size > nimbus::voice::kNoteBytesMax) {");
+  TEST_ASSERT_TRUE(big != std::string::npos && big < voice.find("beforeFetch("));
+  const size_t again = voice.find("if (nimbus::voice::noteTryAgain(heard)) {");
+  TEST_ASSERT_TRUE(again > voice.find("g_stt(note.bytes()") && again < voice.rfind("g_stt(note.bytes()"));
+  TEST_ASSERT_EQUAL_size_t(2, findAll(voice, "g_stt(note.bytes()").size());
+  TEST_ASSERT_TRUE(voice.find("nimbus::voice::noteNotHeard(heard, ownerChat() == v.chatId)") != std::string::npos);
+  TEST_ASSERT_TRUE(bodyOf(c, "static void classifyVoice(").find("cu.sentAt = sentAtOf(u.date);") != std::string::npos);
   TEST_ASSERT_TRUE(readCode("src/agent/tg_archive.cpp").find("net_(telegram::tgLink(), token.c_str())") != std::string::npos);
   const std::string fetch = bodyOf(c, "static void fetchOnePage(");
   TEST_ASSERT_TRUE(fetch.find("if (serverClose) closePollSocket();") != std::string::npos);

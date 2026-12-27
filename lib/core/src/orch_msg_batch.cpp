@@ -146,9 +146,9 @@ BatchAdd MessageBatcher::addMedia(const std::string& chatId, const std::string& 
 }
 
 BatchAdd MessageBatcher::addVoice(const std::string& chatId, const std::string& from, int slot,
-                                  int32_t updateId) {
+                                  int32_t updateId, const std::string& sentAt) {
   static const std::string kNone;
-  return addAny(chatId, NewMsg{SegKind::Voice, from, kNone, kNone, slot, updateId}, false);
+  return addAny(chatId, NewMsg{SegKind::Voice, from, kNone, sentAt, slot, updateId}, false);
 }
 
 // One message's body inside a turn: a media item's segment text and its caption, or

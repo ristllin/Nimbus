@@ -64,6 +64,7 @@
 #include "nimbus/net/telegram_auth.h" // nimbus::net::TelegramAuthFailDetector (host-tested)
 #include "nimbus/net/tg_poll_sched.h" // CUM-462 idle waits yield to local turns (host-tested)
 #include "nimbus/net/tg_backoff.h"    // getUpdates backoff + retry_after (host-tested)
+#include "nimbus/voice_note.h"         // lane E2-IN1: what a voice note's sender reads when nobody could hear it (host-tested)
 #include "nimbus/net/tg_reply_drain.h" // lane RB-TS1: the reply queue's send rules (host-tested)
 #include "nimbus/orch/recall_warm.h"    // lane RB-TS1: the recall embedding made during the hold (host-tested)
 #include "nimbus/orch/spend_ceiling.h"  // paidCallAllowed: no embedding ahead while paid calls are paused
@@ -135,7 +136,11 @@ struct MediaSlot {
   char     fileUniqueId[48];   // Telegram's stable id: the duplicate key and the files-store hand-off
   char     chatId[32];
   char     from[64];
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  char     fileName[256];      // whole: Telegram's own names end there (lane E2-IN1)
+#else
   char     fileName[64];
+#endif
   char     mime[48];
   uint32_t size;               // Telegram's size hint (0 = unknown)
   uint32_t width, height;      // the chosen photo rendition (0 when absent)
@@ -775,7 +780,7 @@ static int takeSlot(const nimbus::tg::Update& u) {
     copyField(m.fileUniqueId, sizeof m.fileUniqueId, u.attachment.fileUniqueId);
     copyField(m.chatId, sizeof m.chatId, u.chatId);
     copyField(m.from, sizeof m.from, u.from);
-    copyField(m.fileName, sizeof m.fileName, u.attachment.fileName);
+    copyField(m.fileName, sizeof m.fileName, nimbus::net::nameWithin(u.attachment.fileName, sizeof m.fileName - 1));
     copyField(m.mime, sizeof m.mime, u.attachment.mime);
     m.size = u.attachment.fileSize;
     m.width = u.attachment.width;
@@ -860,6 +865,7 @@ static void classifyVoice(const nimbus::tg::Update& u, bool isAllowed, nimbus::o
   cu.chatId = u.chatId;
   cu.from = u.from;
   cu.slot = slot;
+  cu.sentAt = sentAtOf(u.date);   // lane E2-IN1: "in 20 minutes" counts from when it was said
   alogf("telegram: voice note from %s queued (update %ld)", u.chatId.c_str(), (long)u.updateId);
 }
 
@@ -2320,7 +2326,7 @@ __attribute__((noinline)) static void describeStaged(const InboundFile& in, size
     }
     label.cls = nimbus::orch::MediaClass::Stored;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    label.detail = nimbus::net::documentDetail(nimbus::net::inboxDocPath((uint64_t)m.updateId, m.fileName), m.mime);
+    label.detail = nimbus::net::receivedDocument((uint64_t)m.updateId, m.fileName, m.mime);
 #else
     label.detail = m.fileName;
 #endif
@@ -2638,7 +2644,7 @@ static const char* notHeard() {
     case AbilityState::Off: return "Listening is off. Turn it on under Assistant > Abilities, or send a text message instead.";
     case AbilityState::NoKey: return kNotSetUp;
     case AbilityState::NotOffered: return "This device can't listen to voice messages yet. Send a text message instead.";
-    case AbilityState::Paused: return "Voice is unavailable for now. Try again later, or type it instead.";
+    case AbilityState::Paused: return nimbus::voice::kNoteNotNow;
     default: break;
   }
 #endif
@@ -2658,15 +2664,19 @@ static bool processVoice(int slot, std::string& transcript) {
     sendNowRecorded(v.chatId, why);
     return false;
   }
+  if (v.size > nimbus::voice::kNoteBytesMax) {   // Telegram's own figure: told before anything is downloaded (lane E2-IN1)
+    sendNowRecorded(v.chatId, nimbus::voice::noteNotReceived(nimbus::orch::kMediaTooLarge).c_str());
+    return false;
+  }
   beforeFetch(v, false);
   nimbus::heapwatch::Scope downloading(nimbus::heapwatch::kTgDownload);
   StagedItem note("/audio/tgvoice.ogg");   // privacy: gone with this function, wherever it was
   // 1 MB: the old 64 KB cap silently kept only the first 8-30 s of opus audio.
-  const char* why = note.fetch(v, 1048576);   // as budgetOf(Voice)
+  const char* why = note.fetch(v, nimbus::voice::kNoteBytesMax);   // as budgetOf(Voice)
   if (why[0]) {
     alogf("telegram: voice note not fetched: %s", why);
     if (!mayStillWrite(v.chatId)) return false;
-    sendNowRecorded(v.chatId, "Couldn't receive that voice message. Send it again, or type it instead.");
+    sendNowRecorded(v.chatId, nimbus::voice::noteNotReceived(why).c_str());
     return false;
   }
   alogf("telegram: voice downloaded %u bytes", (unsigned)note.size());
@@ -2674,11 +2684,12 @@ static bool processVoice(int slot, std::string& transcript) {
   if (!mayStillWrite(v.chatId)) return false;   // review L9: not transcribed (paid) and not kept either
   archiveNow(v, note.bytes());
   closePollSocket();   // the speech provider is dialed next
-  String text = g_stt(note.bytes(), "audio/ogg");
-  if (text.length() == 0) {           // one retry: STT flakes are usually a transient
-    vTaskDelay(pdMS_TO_TICKS(1200));  // TLS/provider hiccup (owner R5c: never silently
-    text = g_stt(note.bytes(), "audio/ogg");   // ignore voice)
+  nimbus::voice::SttResult heard = g_stt(note.bytes(), "audio/ogg");
+  if (nimbus::voice::noteTryAgain(heard)) {   // one retry: STT flakes are usually a transient TLS/provider hiccup (owner
+    vTaskDelay(pdMS_TO_TICKS(1200));          // R5c: never silently ignore voice); never after a refusal (lane E2-IN1)
+    heard = g_stt(note.bytes(), "audio/ogg");
   }
+  const String text = heard.kind == nimbus::voice::SttResult::Kind::Ok ? String(heard.text.c_str()) : String();
   // Durable audit copy of the inbound voice note -> /mem/blobs on the SD card, BEFORE
   // the privacy-delete of the working copy (docs/orchestrator-storage.md
   // section 4). SD-gated no-op: with no card, nothing is retained. histV2 and engine 2: the
@@ -2696,7 +2707,7 @@ static bool processVoice(int slot, std::string& transcript) {
   archiveLater(v, ref, "ogg", note.size());
   if (!mayStillWrite(v.chatId)) return false;
   if (text.length() == 0) {
-    sendNowRecorded(v.chatId, "Couldn't make out that voice message. Send it again, or type it instead.");
+    sendNowRecorded(v.chatId, nimbus::voice::noteNotHeard(heard, ownerChat() == v.chatId).c_str());
     return false;
   }
   alogf("telegram: voice -> \"%.40s\"", text.c_str());

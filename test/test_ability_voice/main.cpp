@@ -158,6 +158,21 @@ static void test_the_second_model_is_asked_only_where_the_first_is_not_there() {
   TEST_ASSERT_EQUAL(0, fake::refusedRoutes);
 }
 
+// Lane E2-IN1: a refusal about credit or a limit is told apart from a busy service by status and code, never by its words.
+static void test_a_refusal_about_credit_is_known_by_its_code() {
+  keys({Who::OpenAI}, "openai");
+  struct { int status; const char* body; bool noCredit; } rows[] = {
+      {429, "{\"error\":{\"message\":\"Slow down.\",\"code\":\"insufficient_quota\"}}", true},
+      {429, "{\"error\":{\"message\":\"You exceeded your current quota\",\"code\":\"rate_limit_exceeded\"}}", false},
+      {402, "{}", true}, {429, "{}", false}, {401, "{}", false}, {500, "{}", false}, {0, "", false}};
+  for (const auto& r : rows) {
+    fake::parked = false;
+    const nimbus::voice::SttResult got = hear({{r.status, r.body}});
+    TEST_ASSERT_TRUE_MESSAGE(got.kind == Kind::Http, r.body);
+    TEST_ASSERT_EQUAL_MESSAGE(r.noCredit, got.noCredit, (std::to_string(r.status) + " " + r.body).c_str());
+  }
+}
+
 static void test_a_route_cumulo_took_back_is_closed() {
   keys({Who::Cumulo}, "cumulo", kList);
   TEST_ASSERT_TRUE(hear({{403, R"({"error":"router_refused","reason":"model_not_priced"})"}}).kind != Kind::Ok);
@@ -258,6 +273,7 @@ int main(int, char**) {
   RUN_TEST(test_an_own_key_is_asked_as_before);
   RUN_TEST(test_cumulo_goes_by_its_list_and_without_one_as_before);
   RUN_TEST(test_the_second_model_is_asked_only_where_the_first_is_not_there);
+  RUN_TEST(test_a_refusal_about_credit_is_known_by_its_code);
   RUN_TEST(test_a_route_cumulo_took_back_is_closed);
   RUN_TEST(test_nothing_is_sent_when_it_is_off_or_no_key_can);
   RUN_TEST(test_a_pause_of_cumulos_is_told_as_one);

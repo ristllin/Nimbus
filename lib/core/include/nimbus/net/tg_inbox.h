@@ -24,6 +24,10 @@ namespace nimbus::net {
 
 // Model-facing (catalog class stubs, E2_EXTRA_SOURCES): what a PDF's line says after its path.
 inline constexpr char kInboxPdfNotRead[] = " (a PDF: it cannot be read yet)";
+// Model-facing too: the name the sender gave a stored document, between these two, when the stored one is another.
+inline constexpr char kInboxNamed[] = " (named \"";
+inline constexpr char kInboxNamedEnd[] = "\")";
+inline constexpr size_t kInboxNamedMax = 120;   // bytes of that name
 
 // "<update id>-<valid name>"; a name with nothing usable left is "<update id>-file".
 std::string inboxDocName(uint64_t updateId, std::string_view fileName);
@@ -34,6 +38,11 @@ std::string inboxPastePath(uint64_t updateId);
 // What the message shows for a stored document: its path, and for a PDF kInboxPdfNotRead.
 std::string documentDetail(const std::string& path, std::string_view mime);
 bool isPdf(std::string_view mime, std::string_view path);
+// A file name in at most `max` bytes: cut in its stem, on a character, so its ending survives (lane E2-IN1).
+std::string nameWithin(std::string_view name, size_t max);
+// documentDetail for a document from a chat: its inbox path, and the sender's own name when the path holds another (a
+// name in Cyrillic, with spaces, or over 48 bytes), so "the file called ..." is found.
+std::string receivedDocument(uint64_t updateId, std::string_view fileName, std::string_view mime);
 
 // The store write the intake uses: (project "inbox", name, whole text) -> stored.
 using InboxSave = std::function<bool(const std::string& name, const std::string& text)>;

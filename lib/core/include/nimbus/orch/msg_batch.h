@@ -109,8 +109,9 @@ class MessageBatcher {
 
   // Add a voice note to chatId's open bucket (or a new one: the chat has none open, or
   // its open bucket already holds a voice note, VoiceBoundary); it takes a media slot.
+  // `sentAt`: as add()'s, so a late note's words stand after their send time too (lane E2-IN1).
   BatchAdd addVoice(const std::string& chatId, const std::string& from, int slot,
-                    int32_t updateId = 0);
+                    int32_t updateId = 0, const std::string& sentAt = std::string());
 
   // Contiguous mode (see the header comment). Reset to off by clear().
   void setContiguous(bool on) { contiguous_ = on; }
@@ -311,7 +312,7 @@ inline BatchAdd addClassified(MessageBatcher& batch, const ClassifiedUpdate& u) 
     case ClassifiedUpdate::Action::BatchMedia:
       return batch.addMedia(u.chatId, u.from, u.text, u.slot, u.updateId);
     case ClassifiedUpdate::Action::BatchVoice:
-      return batch.addVoice(u.chatId, u.from, u.slot, u.updateId);
+      return batch.addVoice(u.chatId, u.from, u.slot, u.updateId, u.sentAt);
     default:
       return batch.add(u.chatId, u.from, u.text, u.updateId, u.sentAt);
   }
