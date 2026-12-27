@@ -45,6 +45,10 @@ void MessageBatcher::setMediaText(size_t i, size_t k, const std::string& text) {
   if (Msg* m = mediaSegMut(i, k)) m->segText.assign(text.data(), text.size());
 }
 
+void MessageBatcher::setMediaCaption(size_t i, size_t k, const std::string& text) {
+  if (Msg* m = mediaSegMut(i, k)) m->text.assign(text.data(), text.size());
+}
+
 int MessageBatcher::voiceSlotAt(size_t i) const {
   for (const Msg& m : buckets_[i].msgs)
     if (m.kind == SegKind::Voice) return m.slot;

@@ -136,7 +136,9 @@ GuardStatus guardStatus();
 // Queue a message as if it arrived on `chatId` (the web/serial/voice pseudo-
 // channels and the test seams). Returns FALSE when the inbound queue is full -
 // the caller must tell the sender rather than let the message vanish.
-bool injectMessage(const String& chatId, const String& text);
+// Lane E2-IN1, new engine: a text over one Telegram message arrives whole, and `files` ("project/name" lines,
+// nimbus/orch/chat_attach.h) go with it; either makes it a turn of its own.
+bool injectMessage(const String& chatId, const String& text, const String& files = String());
 bool enabled();
 
 // ---- lane PROG: the running turn's round-boundary signals -------------------

@@ -63,7 +63,9 @@ class WebChatBook {
   // of unanswered turns (the route answers busy instead of pretending success).
   // The caller books and injects under one lock, so bookings are in queue order:
   // turns run FIFO and each claims the oldest matching booking - its own.
-  std::string open(const std::string& text, uint32_t nowMs);
+  // `files`: the message brings files (lane E2-IN1): it runs as a turn of its own whose text opens with their labels
+  // (media_label.h), its words after "They wrote: "; without words the labels are all there is.
+  std::string open(const std::string& text, uint32_t nowMs, bool files = false);
   // POST failed to inject the booked message: forget it.
   void cancel(const std::string& id);
 
@@ -96,6 +98,7 @@ class WebChatBook {
     std::string id;      // "w%08x" - inside the small-string buffer, no allocation
     PsText probe;        // first kProbeBytes of the message
     bool whole = true;   // the probe IS the whole message (it fit)
+    bool files = false;  // it brings files: see open()
     State state = State::Queued;
     uint32_t openedMs = 0;
     PsText reply;

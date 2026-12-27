@@ -156,6 +156,8 @@ NON_MODEL_FILES: dict = {
     "lib/core/src/orch_tg_not_read.cpp": "E2-IN1: the sentence a person reads in the chat when what they sent can't be read "
     "(kept in the conversation as what the device sent, as every device notice); no instruction, no tool or system text. "
     "What the assistant reads of it is orch_tg_kinds.cpp, catalogued",
+    "lib/core/src/orch_chat_attach.cpp": "E2-IN1: the page's own refusal of a message over the web chat's limit, shown "
+    "under the box; no model reads it (what the assistant reads of an attached file is the media label's, catalogued)",
     # Named before they exist (design v6.5.0, step 0b): lane E2-HST1 writes them and does not own this file.
     "nimbusd/src/hosted_image.h": "E2-HST1: pictures on a hosted Nimbus: the request, the answer and the store; the "
     "tool's words are plain/image_tool.h",

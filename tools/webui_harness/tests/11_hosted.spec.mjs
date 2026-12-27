@@ -411,22 +411,22 @@ test('hosted: any photo name uploads under a safe, unique Files name', async ({ 
   expect(att).toEqual(names.map((n) => `chat/${n}`));
 });
 
-// (9c) A file that is no photo keeps its name where it can, in the form Files takes.
-test('hosted: a plain file with spaces in its name uploads under a safe name', async ({ page }) => {
+// (9c) A file that is no photo is stored under a valid name, and the page says which (chat_attach.h uploadName).
+test('hosted: a plain file with spaces in its name shows the name it is stored under', async ({ page }) => {
   await markHosted(page);
   await routeHosted(page);
   await seedToken(page);
   const names = [];
   await page.route('**/api/files/upload**', (r) => {
     names.push(new URL(r.request().url()).searchParams.get('name'));
-    return r.fulfill({ contentType: 'application/json', body: '{"ok":true}' });
+    return r.fulfill({ contentType: 'application/json', body: '{"ok":true,"name":"my-tax-notes-2026.txt"}' });
   });
   await openApp(page);
   await page.locator('.tab[data-p=chat]').click();
   await page.setInputFiles('#chatFile', { name: 'my tax notes 2026.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
   await expect.poll(() => names.length, { timeout: 8000 }).toBe(1);
-  expect(names[0]).toBe('my-tax-notes-2026.txt');
-  await expect(page.locator('#chatLog')).toContainText('in Files > chat');
+  expect(names[0]).toBe('my tax notes 2026.txt');
+  await expect(page.locator('#chatLog')).toContainText('Attached my tax notes 2026.txt. It goes with your next message and stays in Files > chat as my-tax-notes-2026.txt.');
 });
 
 // (9d) A full store says so: the server's own sentence, not "check the file".

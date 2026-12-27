@@ -22,7 +22,7 @@ static const char UI_MEMORY[] PROGMEM = R"=====(<div class=pane id=pane-chat sty
 <button id=chatAttach type=button title="Attach a file" aria-label="Attach a file" style="background:var(--raise3);color:var(--ink2)">Attach</button>
 <button id=chatSend type=button>Send</button>
 </div>
-<p class=hint>Drop a file here or use Attach. Supported: images (png, jpg, gif, webp), text, md, csv, log, json, pdf.</p>
+<p class=hint>Drop a file here or use Attach. Supported: photos and images (png, jpg, gif, webp), which the assistant sees, and text files (txt, md, csv, log, json), which it reads. Any other file is kept in Files; a sub-agent can read a PDF.</p>
 <div class=hint id=chatUpMsg></div>
 <p class=hint id=chatMsg>Replies also go to your Telegram, if connected.</p>
 <p class="hint tip" id=chatTrace style="display:none"></p>

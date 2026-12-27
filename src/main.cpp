@@ -252,8 +252,8 @@ static constexpr uint32_t kWebTurnMaxMs = 12UL * 60UL * 1000UL;
 // a Telegram page held for the rest of an album (provider_verify::setOwnerWaiting). The
 // test-only injects (/api/test/inject, the test console) are not counted.
 static nimbus::orch::LocalTurnWait g_localTurns;
-static bool injectLocalTurn(const char* chat, const String& text) {
-  if (!agent::telegram::injectMessage(chat, text)) return false;
+static bool injectLocalTurn(const char* chat, const String& text, const String& files = String()) {
+  if (!agent::telegram::injectMessage(chat, text, files)) return false;
   g_localTurns.queued((uint32_t)millis());
   return true;
 }
@@ -4382,7 +4382,7 @@ void setup() {
   // the AsyncTCP task. The on-card destructive acceptance stays deferred pending a
   // scratch card (CUM-131); the driver's host tests cover the guards/state machine.
   wc.sdFormat = [] { g_sdFormatPending = true; };          // main loop reformats the whole card + reboots
-  wc.chatSend = [](const String& t) -> String {   // -> tg_poll turn; returns its turn id
+  wc.chatSend = [](const String& t, const String& files) -> String {   // -> tg_poll turn; returns its turn id
     // Book BEFORE injecting (the drain may start the turn the instant the message
     // is queued, and an unbooked turn's reply would read as async), and book +
     // inject under ONE lock so two concurrent POSTs (two tabs) can never queue in
@@ -4397,9 +4397,9 @@ void setup() {
     // polling an id from before a restart.
     static bool s_seeded = false;
     if (!s_seeded) { g_webChat.reseed(esp_random()); s_seeded = true; }
-    const std::string id = g_webChat.open(std::string(t.c_str(), t.length()), millis());
+    const std::string id = g_webChat.open(std::string(t.c_str(), t.length()), millis(), files.length() != 0);
     if (id.empty()) return String();   // every booked turn still unanswered: busy
-    if (!injectLocalTurn("web", t)) {
+    if (!injectLocalTurn("web", t, files)) {
       g_webChat.cancel(id);
       return String();
     }

@@ -27,6 +27,7 @@
 
 #include "nimbus/cloud/relay_slot.h"   // kBusyBody
 #include "nimbus/docs_pack.h"
+#include "nimbus/orch/chat_attach.h"   // what the page's Attach brings (E2-IN1)
 #include "nimbus/orch/connectors_wire.h"
 #include "nimbus/orch/directive.h"
 #include "nimbus/orch/e2_settings_rows.h"   // lane E2-Z16: engine 2's settings rows
@@ -676,12 +677,20 @@ class WebApi {
   ApiResp filesUpload(std::string proj, std::string name, const std::string& body) {
     std::string bytes, filename;
     if (!multipartFile(body, bytes, filename)) return refuse("No file in the upload. Choose a file and try again.");
-    if (proj.empty()) proj = "uploads";
+    proj = nimbus::orch::uploadProject(proj);
     if (name.empty()) name = filename;
     auto err = std::make_shared<std::string>();
     ApiResp r = engineWrite([this, proj, name, bytes, err] {
-      if (isChatPhoto(proj, name)) rig_->files().sweepChatPhotos(vclock::epoch32());
-      return rig_->files().put(proj, name, bytes, *err) ? std::string(R"({"ok":true})") : std::string();
+      // The name it is stored under, which the page shows and the next message carries (chat_attach.h).
+      const std::string stored = nimbus::orch::uploadName(proj, name, [&](const std::string& n) { return rig_->files().has(proj + "/" + n); });
+      if (isChatPhoto(proj, stored)) rig_->files().sweepChatPhotos(vclock::epoch32());
+      if (!rig_->files().put(proj, stored, bytes, *err)) return std::string();
+      JsonDocument d;
+      d["ok"] = true;
+      d["name"] = stored;
+      std::string out;
+      serializeJson(d, out);
+      return out;
     }, 5);
     if (r.status == 200 && !err->empty()) return refuse("Couldn't store the file: " + *err + ".");
     return r;
@@ -1786,7 +1795,7 @@ class WebApi {
   // ------------------------------------------------------------------ chat
   ApiResp chatPost(const std::string& body) {
     std::string text = formValue(body, "text");
-    const std::vector<PhotoIn> photos = attachedPhotos(formValue(body, "att"));
+    const std::vector<PhotoIn> photos = attachedItems(formValue(body, "att"));
     if (text.empty() && photos.empty()) return ApiResp{400, "application/json", R"({"error":"missing text"})"};
     // Lane DEF: paid calls are paused at the monthly spend ceiling: answer at once.
     if (nimbus::orch::spendFrozen())
@@ -1815,24 +1824,16 @@ class WebApi {
     return okJson(out);
   }
 
-  // The photos a message brings: "project/name" entries of Files, one per line (the
-  // page uploads each first). Read on the engine thread when the turn starts.
-  static std::vector<PhotoIn> attachedPhotos(const std::string& att) {
+  // What a message brings: entries of Files the page uploaded first (chat_attach.h). A picture is read on the engine thread
+  // when the turn starts; any other file is named by its path.
+  static std::vector<PhotoIn> attachedItems(const std::string& att) {
     std::vector<PhotoIn> out;
-    size_t from = 0;
-    while (from < att.size() && out.size() < nimbus::orch::kTurnImageMax) {
-      size_t nl = att.find('\n', from);
-      if (nl == std::string::npos) nl = att.size();
-      const std::string item = att.substr(from, nl - from);
-      from = nl + 1;
-      const size_t slash = item.find('/');
-      if (slash == std::string::npos) continue;
+    for (const nimbus::orch::ChatAttachment& a : nimbus::orch::chatAttachments(att)) {
       PhotoIn in;
-      in.project = item.substr(0, slash);
-      in.name = item.substr(slash + 1);
-      // The one traversal gate Files uses: anything else is not a Files entry.
-      if (nimbus::orch::FileStore::validSegment(in.project, 24) && nimbus::orch::FileStore::validSegment(in.name, 48))
-        out.push_back(in);
+      in.project = a.project;
+      in.name = a.name;
+      if (!a.picture) in.told = nimbus::tg::Attachment::Kind::Document;
+      out.push_back(std::move(in));
     }
     return out;
   }

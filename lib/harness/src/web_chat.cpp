@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <string_view>
 
+#include "nimbus/orch/media_label.h"
+
 namespace agent {
 
 namespace {
@@ -14,6 +16,8 @@ namespace {
 // The CUM-398 batch render (lib/core msg_batch.cpp) opens with this header when
 // it folds two or more messages of one chat into a single turn.
 const char kBatchHead[] = "Message 1 of ";
+// ... and puts a media item's caption after this (renderBody).
+const char kFileWords[] = "They wrote: ";
 
 // N from a "Message 1 of N ..." batch render, or 0 when the text is one message
 // rendered verbatim. ("Message 1 of 1" is real: one message with more waiting.)
@@ -37,7 +41,7 @@ bool eraseFirst(Entries& v, Pred pred) {
 
 }  // namespace
 
-std::string WebChatBook::open(const std::string& text, uint32_t nowMs) {
+std::string WebChatBook::open(const std::string& text, uint32_t nowMs, bool files) {
   if (turns_.size() >= kMaxTurns) evictForOpen(nowMs);
   if (turns_.size() >= kMaxTurns) return std::string();   // all unanswered: refuse
   char id[12];
@@ -49,6 +53,7 @@ std::string WebChatBook::open(const std::string& text, uint32_t nowMs) {
   e.id = id;
   e.whole = len <= kProbeBytes;
   e.probe.assign(text.data(), e.whole ? len : kProbeBytes);
+  e.files = files;
   e.openedMs = nowMs;
   turns_.push_back(std::move(e));
   return turns_.back().id;
@@ -68,8 +73,14 @@ void WebChatBook::cancel(const std::string& id) {
 }
 
 bool WebChatBook::claimable(const Entry& e, const std::string& turnText, bool batch) const {
-  if (e.state != State::Queued || e.probe.empty()) return false;
+  if (e.state != State::Queued) return false;
   const std::string_view probe(e.probe.data(), e.probe.size());
+  if (e.files) {   // E2-IN1: the labels of its files first, then its words
+    if (!nimbus::orch::hasMediaTags(turnText)) return false;
+    const size_t at = probe.empty() ? 0 : turnText.find(kFileWords + std::string(probe));
+    return at != std::string::npos;
+  }
+  if (probe.empty()) return false;
   // One message renders verbatim: the whole text (or, for a long one, its
   // prefix) IS the turn text - so "hi" never claims a booking of "hi there".
   if (!batch)
@@ -105,7 +116,7 @@ int WebChatBook::begin(const std::string& turnText) {
     first = firstClaimable(turnText, false);
   }
   if (first == turns_.size()) return 0;   // an unbooked turn: its deliveries are async
-  const size_t want = n ? n : 1;
+  const size_t want = n && !turns_[first].files ? n : 1;   // a message with files is a turn alone, whatever it brought
   // Booked turns queued ahead of this one never ran (their message was lost):
   // answer them empty so their clients stop waiting instead of polling 13 min.
   for (size_t i = 0; i < first; i++)

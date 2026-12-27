@@ -1650,6 +1650,11 @@ no reply for words.
   known, and at most 300 bytes of it, or the part the sender picked. The assistant's and the
   sender's own words stand in the line; another person's, a forward's included, go into the same
   fence and mark the turn as a forward does. So do the words and addresses of a message's buttons.
+- **What comes with a web message goes with it** (lane E2-IN1, `nimbus/orch/chat_attach.h`): the page uploads to the
+  project `chat` and sends `att` (the stored names, one per line, at most 10) with `POST /api/chat`. A picture stands in
+  the turn as one from Telegram does, any other file as `[file 1/1] chat/<name>`. Such a message is a turn of its own on
+  the device (`ranAlone`), and its web booking is claimed by the words after "They wrote:". One text is at most
+  `kWebChatTextMax` (32 KB); a longer one is answered 413 and never cut. The earlier engine takes the words alone.
 - **Every kind of Telegram message has one row** in `kRows` (`lib/core/src/orch_tg_kinds.cpp`), for
   the device and for a hosted Nimbus: it reaches the assistant as words (a text, a location, a
   place, a contact, a poll), as a picture, as a file or as a voice note, or it is told: the turn

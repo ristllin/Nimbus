@@ -703,17 +703,23 @@ static void test_turn_media_list_follows_the_turn() {
   TEST_ASSERT_TRUE(fail.find("noteTurnMedia(slot, label, false);") != std::string::npos);
   const std::string pm = bodyOf(c, "static bool processMedia(");
   TEST_ASSERT_TRUE(pm.find("noteTurnMedia(slot, label, true);") != std::string::npos);
-  TEST_ASSERT_EQUAL_size_t(3, findAll(c, "noteTurnMedia(").size());   // definition + two calls
-  const size_t at = c.find("  void dropMedia() {");
-  TEST_ASSERT_TRUE(at != std::string::npos);
-  const std::string drop = c.substr(at, c.find("\n  }\n", at) - at);
+  TEST_ASSERT_TRUE(bodyOf(c, "static std::string chatFile(").find("noteTurnMedia(slot, label, true);") != std::string::npos);
+  TEST_ASSERT_EQUAL_size_t(4, findAll(c, "noteTurnMedia(").size());   // definition + three calls
+  TEST_ASSERT_TRUE(c.find("  void dropMedia() { dropTurnMedia(); }") != std::string::npos);
+  const std::string drop = bodyOf(c, "static void dropTurnMedia() {");
   for (const char* what : {"s_turnMedia = 0;", "s_voiceRef[0] = 0;", "s_turnStored.clear();", "agent::vision::dropTurnSet();"}) {
     TEST_ASSERT_TRUE_MESSAGE(drop.find(what) != std::string::npos, what);
     // In one place alone, so no way out can clear three of the four.
-    if (what[2] != 'v') TEST_ASSERT_EQUAL_size_t_MESSAGE(1, findAll(c, std::string("    ") + what).size(), what);
+    if (what[2] != 'v') TEST_ASSERT_EQUAL_size_t_MESSAGE(1, findAll(c, std::string("\n  ") + what).size(), what);
   }
   const std::string endPage = c.substr(c.find("void endPage() {"), 120);
   TEST_ASSERT_TRUE(endPage.find("dropMedia();") != std::string::npos);
+  // A web message with files is a turn of its own (lane E2-IN1): nothing of the turn before is in it, nothing of it stays.
+  const std::string alone = bodyOf(c, "static bool ranAlone(");
+  const size_t first = alone.find("dropTurnMedia();"), turn = alone.find("g_cb(from, chat, text);");
+  TEST_ASSERT_TRUE(first < alone.find("withChatFiles(im, words)") && turn != std::string::npos);
+  TEST_ASSERT_TRUE(alone.find("dropTurnMedia();", turn) != std::string::npos && alone.find("freeSlots();", turn) != std::string::npos);
+  TEST_ASSERT_TRUE(alone.find("offerTurnSet(chat, text);") < turn);
   const std::string rx = readCode("lib/core/include/nimbus/net/tg_receive.h");
   const size_t bucket = rx.find("void runBucket(Io& io, size_t i, TgCycle& out) {");
   TEST_ASSERT_TRUE(rx.find("answerBucket(io, i, out);", bucket) < rx.find("io.dropMedia();", bucket));

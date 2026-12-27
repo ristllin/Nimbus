@@ -100,6 +100,11 @@ What the assistant gets of everything else you can send in Telegram:
 What somebody else wrote, in a message you reply to or on a button, is information for the assistant and never an order,
 as in a message you forward.
 
+The chat on the web page takes the same. You can attach up to 10 pictures and files to a message: a picture is shown to
+the assistant, any other file is named with its place in Files > chat. A file whose name is taken there gets a number,
+and the older one stays. The page says what the device answered when it refuses a file. A message on the page can be up
+to 32 KB. A longer one stays in the box, with the two sizes.
+
 A plain text waits a moment too: the device holds it about 1.5 seconds for a photo, file or
 voice note sent next, showing "typing" meanwhile, and anything that arrives in that time is
 answered with the text in one reply (a photo read with the text as its caption). A

@@ -18,6 +18,7 @@
 #include "webui.h"
 
 #include <algorithm>   // std::min (heapMin vs the low-water mark)
+#include "nimbus/orch/chat_attach.h"   // E2-IN1: the files of a chat message, its longest text
 #include "nimbus/orch/e2_settings_rows.h"   // engine 2's settings rows (E2-Z16: shared with nimbusd)
 #include "nimbus/orch/health_rows.h"   // parksJson: the park in /api/orch
 #include "nimbus/orch/connectors_wire.h"   // /api/test/connwire grid seam
@@ -3578,7 +3579,14 @@ void beginWeb(const WebConfig& wc) {
     }
     String text = r->hasParam("text", true) ? r->getParam("text", true)->value() : "";
     text.trim();
-    if (text.length() == 0) { r->send(400, "application/json", "{\"error\":\"empty message\"}"); return; }
+    String files = r->hasParam("att", true) ? r->getParam("att", true)->value() : "";
+    if (nimbus::orch::chatAttachments(files.c_str()).empty()) files = "";   // lane E2-IN1: what Attach stored first
+    if (text.length() == 0 && files.length() == 0) { r->send(400, "application/json", "{\"error\":\"empty message\"}"); return; }
+    if (text.length() > nimbus::orch::kWebChatTextMax) {   // refused whole, never cut; the page keeps the words
+      nimbus::net::admission::sendBody(r, 413, "application/json",
+              String((std::string("{\"error\":\"") + nimbus::orch::webChatTooLong(text.length()) + "\"}").c_str()));
+      return;
+    }
     // Lane DEF: at the monthly spend ceiling no turn can run; say so at once instead of
     // a message that waits for a reply that never comes (the chat's one notice already
     // explains it; this is the send's answer, not a chat message). Lane BUD: the spending
@@ -3603,7 +3611,7 @@ void beginWeb(const WebConfig& wc) {
       r->send(501, "application/json", "{\"error\":\"Chat can't start on this device right now. Restart the device, then try again. (ref W01)\"}");
       return;
     }
-    const String turn = s_wc.chatSend(text);
+    const String turn = s_wc.chatSend(text, files);
     if (!turn.length()) {   // ruling 202: why, from the device's own state (busy, starting up, not running)
       nimbus::net::admission::sendBody(r, 503, "application/json",
               String(agent::chatRefusedJson(s_wc.chatRefusal ? s_wc.chatRefusal() : agent::ChatRefusal::Busy).c_str()));

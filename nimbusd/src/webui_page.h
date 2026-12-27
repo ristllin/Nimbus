@@ -978,7 +978,7 @@ a.mdlk{color:var(--teal)}
 <button id=chatAttach type=button title="Attach a file" aria-label="Attach a file" style="background:var(--raise3);color:var(--ink2)">Attach</button>
 <button id=chatSend type=button>Send</button>
 </div>
-<p class=hint>Drop a file here or use Attach. Supported: images (png, jpg, gif, webp), text, md, csv, log, json, pdf.</p>
+<p class=hint>Drop a file here or use Attach. Supported: photos and images (png, jpg, gif, webp), which the assistant sees, and text files (txt, md, csv, log, json), which it reads. Any other file is kept in Files; a sub-agent can read a PDF.</p>
 <div class=hint id=chatUpMsg></div>
 <p class=hint id=chatMsg>Replies also go to your Telegram, if connected.</p>
 <p class="hint tip" id=chatTrace style="display:none"></p>
@@ -5573,11 +5573,10 @@ function _chatPhotoFile(f){
   const tag=Date.now().toString(36).slice(-6)+Math.random().toString(36).slice(2,6);
   return new File([f],_safeFileName('att-'+tag+'-'+f.name),{type:f.type});
 }
-function uploadFile(file, proj, onPct){
-  if(HOSTED&&_safeFileName(file.name)!==file.name)file=new File([file],_safeFileName(file.name),{type:file.type});
+function uploadFile(file, proj, onPct, asFile){
 
   const base=location.pathname.replace(/\/[^/]*$/,'');
-  const isMp3=/\.mp3$/i.test(file.name);
+  const isMp3=!asFile&&/\.mp3$/i.test(file.name);uploadFile.why='';
   const uploadId='u'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
   const url=(isMp3
     ? base+'/api/music/upload?name='+encodeURIComponent(file.name)
@@ -5600,14 +5599,17 @@ function uploadFile(file, proj, onPct){
     x.send(fd);
   });
 }
+
+function _upWhy(head){return head+': '+uploadFile.why.replace(/[.\s]*$/,'')+'.';}
 $('upBtn')&&($('upBtn').onclick=()=>{
   const inp=$('upFile'),f=inp&&inp.files[0];
   if(!f){fbState('upMsg','error','Choose a file first, then Upload.');return;}
   const proj=($('upProj').value.trim())||'uploads';
   run({status:'upMsg',btn:$('upBtn'),pending:'Uploading '+f.name+'…',
     work:()=>uploadFile(f,proj,pct=>fbState('upMsg','pending','Uploading '+f.name+'… '+pct+'%',pct)),
-    ok:()=>{inp.value='';loadFiles();return 'Uploaded '+f.name+'.';},
-    error:s=>'Upload failed'+(s?(' ('+s+')'):'')+' - check the file and try again.'});
+    ok:o=>{inp.value='';loadFiles();return 'Uploaded '+f.name+(o&&o.name&&o.name!==f.name?' as '+o.name:'')+'.';},
+    error:s=>uploadFile.why?_upWhy('Couldn\'t upload '+f.name)
+      :'Upload failed'+(s?(' ('+s+')'):'')+' - check the file and try again.'});
 });
 
 function loadSkills(){
@@ -6102,9 +6104,10 @@ function _chatSaid(t){
     t.replace(head,(m,a,k,w)=>{who.add(w);});
     if(who.size<2)t=t.replace(head,(m,a,k)=>+k===n+1?(n++,a):m);
   }
-  return t.replace(/\[(image|file) [^\]]*ref=[0-9a-f]{16}[^\]]*\](?: \((?:attached: the photo itself is in this message|kept; image\.look shows it|seen in its turn; image\.look shows it again)\))?(?: \(not shown to you: ([^)]*?)\. The person can send ([^)]*)\))?/g,
+  return t.replace(/\[([a-z ]+?)(?: \d+\/\d+)?(?:, sent [^\]]*)?\] \(it came with this message and [a-z ]+: nothing of it reached the assistant\)/g,'[$1] (not read)')
+    .replace(/\[(image|file) (?=[^\]]*ref=[0-9a-f]{16}|\d+\/\d+[,\]])[^\]]*\](?: \((?:attached: the photo itself is in this message|kept; image\.look shows it|seen in its turn; image\.look shows it again)\))?(?: \(not shown to you: ([^)]*?)\. The person can send ([^)]*)\))?/g,
       (m,k,why,how)=>(k==='image'?'[photo]':'[file]')+(why?' (not shown to the assistant: '+why+'. You can send '+how+')':''))
-    .replace(/(\[(?:photo|file)\])\s*They wrote: /g,'$1 ').replace(/(\[(?:photo|file)\][^]*?)\n\nThey wrote: /g,'$1\n');
+    .replace(/(\[(?:photo|file)\])\s*They wrote: /g,'$1 ').replace(/((?:\[(?:photo|file)\]|\(not read\))[^]*?)\n\nThey wrote: /g,'$1\n');
 }
 
 let _chatRead=0;
@@ -6191,7 +6194,7 @@ function _chatWatchPoll(){
 
 let _chatQ=[];        // FIFO of {text,pend} awaiting their POST + poll cycle
 let _chatBusy=false;  // a turn is mid POST+poll (one outstanding at a time)
-let _chatAtt=[];      // hosted: "project/name" of photos the next message brings
+let _chatAtt=[];      // "project/name" of what the next message brings (nimbus/orch/chat_attach.h)
 function _chatIdle(){$('chatMsg').textContent='';}
 
 function _chatGap(ms){return location.protocol==='http:'&&ms<30000?500:1500;}
@@ -6205,8 +6208,9 @@ function _chatPump(){
   const done=resync=>{_chatBusy=false; if(resync&&!_chatQ.length)setTimeout(loadChatHistory,900); _chatPump();};
   const form={text:job.text}; if(job.att)form.att=job.att;
   fetch('/api/chat',{method:'POST',body:new URLSearchParams(form)})
-    .then(r=>r.ok?r.json():r.status===401?Promise.reject(401)
-      :r.json().catch(()=>({})).then(e=>Promise.reject(e.error||r.status)))
+    .then(r=>{if(r.ok)return r.json();_chatBack(job,r.status===413);
+      return r.status===401?Promise.reject(401)
+      :r.json().catch(()=>({})).then(e=>Promise.reject(e.error||(r.status===413?_CHAT_LONG:r.status)));})
     .then(p=>{
       const turn=p&&p.turn;   // match this turn's own reply by id (never "latest")
       const url=turn!==undefined&&turn!==null?('/api/chat?turn='+encodeURIComponent(turn)):'/api/chat';
@@ -6232,8 +6236,14 @@ function _chatPump(){
     })
     .catch(err=>{pend.textContent=_chatSendFail(err);pend.style.opacity=1;done(false);});
 }
-// A message that did not go: a sentence from the device as it is, a sign-in to redo, or a
-// status number inside the reference (the copy pass of 15 Dec 2026).
+const _CHAT_LONG='That message is too long for the chat. Shorten it, or attach it as a text file.';
+
+function _chatBack(job,words){
+  if(job.att)_chatAtt=job.att.split('\n').concat(_chatAtt);
+  const t=$('chatInput');
+  if(words&&job.text)t.value=job.text+(t.value?'\n\n'+t.value:'');
+}
+
 function _chatSendFail(e){
   if(e===401)return 'Sign in again: scan the Sign-in QR on the device.';
   if(typeof e==='string'&&e)return e;
@@ -6243,8 +6253,7 @@ function sendChatTurn(){
   const t=$('chatInput'),v=(t.value||'').trim(); if(!v&&!_chatAtt.length)return;
   if(v)_chatBubble('u',v,'web'); t.value='';
   const pend=_chatBubble('a','…'); pend.style.opacity=.6;   // honest pending, even mid-turn
-  _chatQ.push({text:v,pend:pend,att:_chatAtt.join('\n')});
-  _chatAtt=[];
+  _chatQ.push({text:v,pend:pend,att:_chatAtt.splice(0,10).join('\n')});   // ten go with one message, the rest with the next
   _chatPump();
 }
 $('chatSend')&&($('chatSend').onclick=sendChatTurn);
@@ -6273,16 +6282,18 @@ function chatUpload(files){
   let i=0;
   const next=()=>{
     if(i>=list.length)return;   // leave the last file's result state on screen
-    const f=list[i++], photo=HOSTED&&/^image\//.test(f.type||'');
+    const f=list[i++], photo=/^image\/(?!svg)/.test(f.type||'');
     let name=f.name;
     run({status:'chatUpMsg',pending:'Uploading '+f.name+'…',
-      work:()=>(photo?_chatShrink(f).then(_chatPhotoFile):Promise.resolve(f)).then(up=>{name=up.name;uploadFile.why='';
-        return uploadFile(up,proj,pct=>fbState('chatUpMsg','pending','Uploading '+f.name+'… '+pct+'%',pct));}),
+      work:()=>(photo?_chatShrink(f).then(_chatPhotoFile):Promise.resolve(f)).then(up=>{name=up.name;
+        return uploadFile(up,proj,pct=>fbState('chatUpMsg','pending','Uploading '+f.name+'… '+pct+'%',pct),true);}),
 
-      ok:()=>{if(photo)_chatAtt.push(proj+'/'+name);
-        if(typeof _chatBubble==='function')_chatBubble('u',photo?'Attached '+f.name+'. It goes with your next message.':'Attached '+f.name+' (in Files > '+proj+'). Ask me about it.','web');
+      ok:o=>{if(o&&o.name)name=o.name;_chatAtt.push(proj+'/'+name);
+        if(typeof _chatBubble==='function')_chatBubble('u','Attached '+f.name+'. It goes with your next message'
+          +(photo?'.':' and stays in Files > '+proj+(name!==f.name?' as '+name:'')+'.')
+          +(/\.pdf$/i.test(name)?' The assistant can\'t read a PDF itself. A sub-agent can: ask for one.':''),'web');
         return 'Attached '+f.name+'.';},
-      error:s=>HOSTED&&uploadFile.why?('Couldn\'t attach '+f.name+': '+uploadFile.why)
+      error:s=>uploadFile.why?_upWhy('Couldn\'t attach '+f.name)
         :('Couldn\'t attach '+f.name+'. Try again, or try a smaller file. (ref W05'+(s?'-'+s:'')+')')})
       .then(next);   // run() has shown a failure by then: keep going with the next file
   };
@@ -6758,7 +6769,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "04f95a5da4f9";
+inline constexpr char kWebUiScriptV[] = "6871d88bbd5b";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

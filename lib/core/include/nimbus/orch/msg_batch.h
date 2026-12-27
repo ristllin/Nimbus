@@ -143,6 +143,9 @@ class MessageBatcher {
   const char* mediaCaptionAt(size_t i, size_t k) const { return mediaSeg(i, k).text.c_str(); }
   // The segment text of media k (the label plus the description, or why it has none).
   void setMediaText(size_t i, size_t k, const std::string& text);
+  // The words that came with media k, set after the items were added (lane E2-IN1): a web chat's message is a turn of its
+  // own, so its words count toward no cap and never push an item of theirs out of the turn.
+  void setMediaCaption(size_t i, size_t k, const std::string& text);
   const char* mediaTextAt(size_t i, size_t k) const { return mediaSeg(i, k).segText.c_str(); }
   // Media items held by this drain (every bucket), for the device's slot budget.
   size_t  mediaInDrain() const { return mediaTotal_; }

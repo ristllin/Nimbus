@@ -13,6 +13,8 @@ const lit = (s, re) => JSON.parse('"' + s.match(re)[1] + '"');
 const ATTACHED = lit(LABEL, /kAttachedSuffix\[\] = "([^\n]*)";/), SEEN = lit(LABEL, /kSeenSuffix\[\] = "([^\n]*)";/),
   KEPT = lit(LABEL, /case MediaClass::Pending:\s*return "([^\n]*)";/), WROTE = lit(BATCH, /out \+= "(\\n\\nThey wrote: )";/),
   MORE = lit(BATCH, /out \+= "(\\n\\n\(More messages[^"]*)";/);
+const KINDS = src('src/orch_tg_kinds.cpp');
+const TOLD = lit(KINDS, /"\] (\(it came with this message and )"/).replace(/^/, ' ') + lit(KINDS, /: "(cannot be read here)"/) + lit(KINDS, /"(: nothing of it reached the assistant\))"/);
 const word = (n) => lit(TEXT, new RegExp(n + '\\[\\] = "([^\\n]*?)";'));
 const NOT_SHOWN = ` (${word('kNotShown').replace('%s', 'picture')}${word('kNotShownBytes').replace('%u', '6')}${word('kNotShownCan')}${word('kNotShownAlone')})`;
 const tag = (k, n, sent = '') => `[image ${k}/${n} ref=00000000000000a${k}${sent}]`;
@@ -31,6 +33,10 @@ const ROWS = [
   ['a photo of an earlier version, seen', tag(1, 1) + SEEN, '[photo]'],
   ['a photo of an earlier version, described', tag(1, 1) + ' a plate of pasta' + WROTE + 'Dinner', '[photo] a plate of pasta\nDinner'],
   ['a file with words', '[file 1/1 ref=00000000000000b1] menu.pdf' + WROTE + 'Pick one', '[file] menu.pdf\nPick one'],
+  ['a file attached in the chat', '[file 1/1] chat/report.csv' + WROTE + 'Sum it up', '[file] chat/report.csv\nSum it up'],
+  ['a photo and a file attached in the chat', `Message 1 of 2 from web:\n${tag(1, 2)}${ATTACHED}${WROTE}Both\n\nMessage 2 of 2 from web:\n[file 2/2] chat/report.csv`, '[photo] Both\n\n[file] chat/report.csv'],
+  ['a video with words', '[video]' + TOLD + WROTE + 'Look', '[video] (not read)\nLook'],
+  ['a video message sent late, in an album', '[video message 2/3, sent 09:58]' + TOLD, '[video message] (not read)'],
   ['a Virtual Nimbus row', tag(1, 1) + ' They wrote: What color?', '[photo] What color?'],
   ['words that only look like it', 'She said (attached: the photo itself is in this message)\n\nThey wrote: no', 'She said (attached: the photo itself is in this message)\n\nThey wrote: no'],
   ['two typed messages', 'Message 1 of 2 from Sam:\nHi\n\nMessage 2 of 2 from Sam:\nAre you there?', 'Hi\n\nAre you there?'],

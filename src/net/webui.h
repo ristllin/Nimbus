@@ -164,7 +164,8 @@ struct WebConfig {
   // synthesis reports, fallbacks) and the live background-work count, which the
   // chat's light history watcher polls. chatPoll() is the LEGACY single slot for
   // clients that send no turn id: returns + clears the last web reply.
-  std::function<String(const String&)>                          chatSend;
+  // A message and the files it brings ("project/name" lines, or none: nimbus/orch/chat_attach.h).
+  std::function<String(const String& text, const String& files)> chatSend;
   // Why chatSend could not queue a message (ruling 202): busy, starting up, or not running. Null: busy.
   std::function<agent::ChatRefusal()>                           chatRefusal;
   std::function<agent::WebChatBook::View(const std::string& turn)> chatTurn;

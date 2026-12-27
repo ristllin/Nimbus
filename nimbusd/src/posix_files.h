@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "posix_platform.h"
+#include "nimbus/orch/chat_attach.h"    // the chat folder's names (E2-IN1)
 #include "nimbus/orch/file_aids_e1.h"   // files.read and files.edit on the shared aids (RB-REC4)
 #include "nimbus/orch/file_append.h"
 #include "nimbus/orch/file_store.h"
@@ -37,8 +38,8 @@ namespace nimbusd {
 
 // The page's name for a photo attached in the chat: on its way to one turn, not a file the
 // owner keeps. The turn removes it once it has the bytes; one never sent is swept.
-constexpr const char* kChatPhotoProject = "chat";
-constexpr const char* kChatPhotoPrefix = "att-";
+constexpr const char* kChatPhotoProject = nimbus::orch::kChatAttachProject;
+constexpr const char* kChatPhotoPrefix = nimbus::orch::kChatPhotoPrefix;
 inline bool isChatPhoto(std::string_view project, std::string_view name) {
   return project == kChatPhotoProject && name.rfind(kChatPhotoPrefix, 0) == 0;
 }

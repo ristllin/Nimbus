@@ -15,6 +15,7 @@
 
 #include "nimbus/harness/turn_inbox.h"
 #include "nimbus/harness/vision_caption.h"
+#include "nimbus/net/tg_inbox.h"   // documentDetail: a stored file's line
 #include "nimbus/orch/blob_store.h"
 #include "nimbus/orch/media_label.h"
 #include "nimbus/orch/msg_batch.h"
@@ -86,6 +87,7 @@ struct PhotoIn {
   bool tooLarge = false;   // ... because it is over the size limit (kImagePartBytes)
   std::shared_ptr<const VoiceNote> note;
   // E2-IN1: not a photo but an item of the same album this bot does not read (a video): it is counted and named, no more.
+  // A Document with a `name` is a file the web chat attached: its line names the stored path (chat_attach.h).
   nimbus::tg::Attachment::Kind told = nimbus::tg::Attachment::Kind::None;
 };
 
@@ -127,7 +129,9 @@ class HostedPhotos {
     // E2-P2 (ruling 198 A1): one media message a photo, as the device's batch writes an album (one update an item,
     // the caption with the first), so every photo carries its own tag "[image k/N ref=...]". The callers bring at
     // most kTurnImageMax (tg_inbound lastOfMessage, web_api), inside the batch's kBatchMaxMediaPerChat.
-    for (size_t i = 0; i < photos.size(); i++) b.addMedia(chat, from, i == 0 ? caption : std::string(), (int)i, (int32_t)(i + 1));
+    // The caption is set after them: a long one left the second photo out of the turn (the batch's byte cap, E2-IN1).
+    for (size_t i = 0; i < photos.size(); i++) b.addMedia(chat, from, std::string(), (int)i, (int32_t)(i + 1));
+    b.setMediaCaption(0, 0, caption);
     std::vector<std::string> refs;
     for (size_t i = 0; i < photos.size(); i++) {
       std::string ref;
@@ -211,9 +215,17 @@ class HostedPhotos {
     label.cls = nimbus::orch::MediaClass::NotShown;
     label.detail = nimbus::orch::tx::photoNotShown(why);
   }
+  // A file the web chat attached: its path in Files, as a document from Telegram stands in a device's turn.
+  static std::string storedFile(const PhotoIn& p, nimbus::orch::MediaLabel label) {
+    label.kind = nimbus::orch::MediaKind::File;
+    label.cls = nimbus::orch::MediaClass::Stored;
+    label.detail = nimbus::net::documentDetail(p.project + "/" + p.name, std::string_view());
+    return nimbus::orch::mediaSegment(label);
+  }
   // Keep one photo and write its row; returns its segment in the turn's text.
   std::string takePhoto(nimbus::orch::TurnImages& set, const std::string& caption, const PhotoIn& p,
                         nimbus::orch::MediaLabel label, std::string& ref, const std::string& rowTags) {
+    if (p.told == nimbus::tg::Attachment::Kind::Document && !p.name.empty()) return storedFile(p, label);
     if (p.told != nimbus::tg::Attachment::Kind::None) return nimbus::tg::toldItem(p.told, label.k, label.n);
     std::string bytes = p.bytes ? *p.bytes : std::string();
     if (bytes.empty() && (!p.why.empty() || !h_.fetchFile || !h_.fetchFile(p.project, p.name, bytes))) {
