@@ -854,6 +854,7 @@ class NimbusdRig {
     std::function<const nimbus::orch::ToolRegistry*()> tools;
     std::function<std::vector<std::pair<std::string, std::string>>()> heldRows;   // the Rules page's held notes
     std::function<std::string(bool approve, const std::string& rowId)> answerHeld;   // "" applied, else why not
+    std::function<void()> clear;   // E2-MOV1: the page's Clear Conversation: a new conversation, as /clear yes
   };
   void setEngine2Web(Engine2Web w) { e2Web_ = std::move(w); }
   const Engine2Web* engine2Web() const { return opt_.engine == 2 && e2Web_.ask ? &e2Web_ : nullptr; }
@@ -861,6 +862,21 @@ class NimbusdRig {
   std::string captureEngine2Row(const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
     return capture(chat, role, text, tags);
   }
+  // Lane E2-MOV1, for a message an earlier process left (engine_thread.h). The number of the history's newest row (any
+  // thread); whether that person wrote in the chat after row `row`; whether the chat's conversation was cleared after it:
+  // by a /clear of that chat, or of engine 2's, which is one for all of the owner's chats and stands in the page's.
+  uint32_t newestRow() const { return epiSeq_.load(); }
+  bool personRowAfter(const std::string& chat, uint32_t row) const {
+    return rowAfter(chat, row, [](const orch::EpisodicMessage& m) { return m.role == "user"; });
+  }
+  bool clearedAfter(const std::string& chat, uint32_t row) const {
+    const auto isClear = [](const orch::EpisodicMessage& m) { return agent::isClearBoundary(m); };
+    const auto isClear2 = [](const orch::EpisodicMessage& m) {
+      return agent::isClearBoundary(m) && orch::tx::hasTag(m.tags, orch::tx::kStoredTag);
+    };
+    return rowAfter(chat, row, isClear) || (access_->principalFor(chat).owner && rowAfter("owner", row, isClear2));
+  }
+  void tellChat(const std::string& chat, const std::string& line) { send(chat, line); }
   // Lane E2-Z18 (G57): an engine-2 turn's summary row, a Log row as the device writes it (the chat's chip).
   void captureEngine2Log(const std::string& chat, const std::string& json, const std::string& tags) {
     (void)capture(chat, "system", json, tags, orch::MsgKind::Log);
@@ -1577,6 +1593,7 @@ class NimbusdRig {
   // and running notes dropped, and the scratchpad's active task cleared. Long-term
   // memory, files and the history itself are kept. Engine thread.
   void clearConversation(const std::string& chat) {
+    if (const Engine2Web* e2 = engine2Web(); e2 && e2->clear) return e2->clear();
     const std::string boundary = capture(chat, "system", agent::kClearBoundaryText, agent::kClearBoundaryTag);
     if (eng_) eng_->clearChatConv(chat);
     memory_.erase(chat);
@@ -3733,6 +3750,16 @@ class NimbusdRig {
     epi_->addMessage(m);
     return m.id;
   }
+  bool rowAfter(const std::string& chat, uint32_t row, const std::function<bool(const orch::EpisodicMessage&)>& is) const {
+    orch::MsgQuery q;
+    q.sessionId = chat;
+    q.haveKind = true;
+    q.alsoKinds = {orch::MsgKind::Image, orch::MsgKind::Audio};
+    q.limit = 200;
+    for (const auto& m : epi_->query(q))
+      if (orch::tx::rowIdNumber(m.id) > row && is(m)) return true;
+    return false;
+  }
   std::string rowTags(const char* role, const std::string& tags) const {
     return opt_.engine == 2 ? orch::tx::engine2RowTags(role, tags) : tags;
   }
@@ -4060,7 +4087,7 @@ class NimbusdRig {
   orch::OwnerFirstGate ownerFirst_;   // a due automatic fold waits for a quiet moment
   std::unique_ptr<agent::FoldDriver> foldDriver_;   // the one fold driver (engine thread)
   const std::function<void(bool)>* foldBusy_ = nullptr;   // foldTick's busy marker, while it runs
-  uint32_t epiSeq_ = 0;          // episodic row id sequence (engine thread)
+  std::atomic<uint32_t> epiSeq_{0};   // episodic row id sequence (written on the engine thread)
   orch::TokenUsage carriedUsage_;   // session usage of engines a rebuild replaced (CUM-546)
   uint32_t carriedTurns_ = 0;
   orch::TokenUsage lastUsage_;      // the most recent completed turn's usage

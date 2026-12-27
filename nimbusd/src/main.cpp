@@ -495,7 +495,11 @@ int runDaemon(nimbusd::Config& cfg) {
     logLine(e2Refused + " (engine 1 runs this start; the instance keeps its engine choice)");
     rig.refuseEngine2(e2Refused);
   }
-  eng.keepWaitingIn(opt.dataDir + "/waiting");   // E2-MOV1: a Stop or a kill loses no message that waits
+  // E2-MOV1: a Stop or a kill loses no message that waits. A page message that could not be kept says so on the page (a
+  // Telegram one in its chat, below).
+  eng.keepWaitingIn(opt.dataDir + "/waiting", [&replies](const std::string& chat) {
+    if (chat == nimbusd::kWebChatId) replies.push("assistant", nimbusd::kNotKeptLine, chat, 0);
+  });
   eng.start();
   queueStartupChecks(rig, eng);
 
@@ -544,15 +548,19 @@ int runDaemon(nimbusd::Config& cfg) {
       io.turn = [&eng, &tgPoll](const std::string& chat, const std::string& text) {
         // Lane PROG: a message that arrives while a turn runs is queued behind
         // it; the sender is told so at once instead of waiting in silence.
-        if (eng.busy()) {
-          std::string e;
-          tgPoll->sendMessage(chat, "Got it. The assistant answers this after what it's working on now.", e);
-          agent::hlog::logf("turnprog: queued ack to %s", chat.c_str());
-        }
-        eng.postMessage(chat, text);
+        const bool waits = eng.busy();
+        const bool kept = eng.postMessage(chat, text);
+        if (!waits) return;
+        std::string e;
+        tgPoll->sendMessage(chat, kept ? "Got it. The assistant answers this after what it's working on now."
+                                       : nimbusd::kNotKeptLine, e);
+        agent::hlog::logf("turnprog: queued ack to %s%s", chat.c_str(), kept ? "" : " (not kept on the volume)");
       };
-      io.photoTurn = [&eng](const std::string& chat, const std::string& text, const std::vector<nimbusd::PhotoIn>& photos) {
-        eng.postMessage(chat, text, 0, nullptr, photos);
+      io.photoTurn = [&eng, &tgPoll](const std::string& chat, const std::string& text, const std::vector<nimbusd::PhotoIn>& photos) {
+        const bool waits = eng.busy();
+        if (eng.postMessage(chat, text, 0, nullptr, photos) || !waits) return;
+        std::string e;
+        tgPoll->sendMessage(chat, nimbusd::kNotKeptLine, e);
       };
       io.fetchFile = [&tgPoll](const std::string& id, std::string& bytes, std::string& e) {
         return tgPoll->fetchFile(id, nimbus::orch::kImagePartBytes, bytes, e);

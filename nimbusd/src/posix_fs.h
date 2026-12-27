@@ -95,11 +95,11 @@ inline void syncDir(const std::string& dir) {
 // use (tmp->rename), so a crash leaves either the previous good file or the new
 // one, never a half-written or empty one (a rename that lands before its bytes do
 // is exactly the empty-file-after-power-loss case, so the fsync is not optional).
-inline bool writeFileAtomic(const std::string& path, const std::string& bytes) {
+inline bool writeFileAtomic(const std::string& path, const std::string& bytes, mode_t mode = 0644) {
   const std::string dir = dirOf(path);
   if (!dir.empty() && !mkdirs(dir)) return false;
   const std::string tmp = path + ".tmp";
-  const int fd = ::open(tmp.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
+  const int fd = ::open(tmp.c_str(), O_CREAT | O_WRONLY | O_TRUNC, mode);
   if (fd < 0) return false;
   const bool wrote = writeAll(fd, bytes) && ::fsync(fd) == 0;
   ::close(fd);

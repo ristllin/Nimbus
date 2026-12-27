@@ -4,7 +4,9 @@
 //   (j) the page's summary covers the page's rows: older Telegram turns of the owner come in beside it;
 //   (k) a start that was refused and then answered a message moves at the next start;
 //   (l) a file that is not read to its end is never written back;
-//   (m) a row after a line a kill cut short starts on a line of its own.
+//   (m) a row after a line a kill cut short starts on a line of its own;
+//   (n) the page's Clear Conversation starts a new conversation on engine 2, as the device's does;
+//   (o) a Telegram turn a kill cut: the answer the next start makes goes to that chat and into the history.
 
 namespace {
 
@@ -182,7 +184,50 @@ void caseTornLine(ndtest::Ctx& c) {
   c.eqi(fs.append(path, row), (long)(torn.size() + 1 + row.size()), "the next one follows it directly");
 }
 
+void casePageClear(ndtest::Ctx& c) {
+  std::printf("  (n) the page's Clear Conversation\n");
+  Data d("pageclear");
+  Instance in(d.dir);
+  in.route.say(kTg, "The surprise party is on the 9th.", {});
+  c.ok(has(in.request("When is it?"), "surprise party"), "the page and the owner's Telegram are one conversation");
+  in.rig->clearConversation(nimbusd::kWebChatId);   // POST /api/orch clearConv=1
+  c.ok(!has(in.request("What do you know?"), "surprise party"), "after the button the next request holds none of it");
+  size_t marks = 0, at = 0;
+  in.rig->flush();
+  const std::string day = d.days();
+  while ((at = day.find("ev:clear", at)) != std::string::npos) ++marks, ++at;
+  c.eqi((long)marks, 1, "one mark in the history");
+}
+
+struct Cut {};
+void caseCutTurn(ndtest::Ctx& c, const char* chat) {
+  std::printf("  (o) a turn of %s that a kill cut\n", chat);
+  Data d("cutturn");
+  {
+    Instance in(d.dir);
+    in.model.respondWith([](const sp::Recorded&, size_t) -> sp::Step { throw Cut(); });
+    bool cut = false;
+    try {
+      in.route.say(chat, "What is the gate code?", {});
+    } catch (const Cut&) {
+      cut = true;
+    }
+    c.ok(cut, "the process ends while the model answers");
+    (void)in.host.release();   // no destructor runs at a kill
+    (void)in.rig.release();
+  }
+  Instance next(d.dir, "It is 9921.");
+  c.eqi((long)next.model.requests().size(), 1, "the next start makes the answer");
+  c.eq(next.route.bootAnswer ? next.route.bootAnswer() : "", "It is 9921.", "and hands it on for the chat that asked");
+  c.eq(next.route.bootAnswer ? next.route.bootAnswer() : "", "", "once");
+  next.rig->flush();
+  c.ok(has(d.days(), "It is 9921."), "it stands in the history");
+}
+
 void reviewCases(ndtest::Ctx& c) {
+  casePageClear(c);
+  caseCutTurn(c, kTg);
+  caseCutTurn(c, nimbusd::kWebChatId);
   for (const bool withRecord : {false, true}) {
     caseClearedOne(c, {"owner", withRecord, "PAGEOLD", "TGOLD"});
     caseClearedOne(c, {kTg, withRecord, "TGOLD", "PAGEOLD"});

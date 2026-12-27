@@ -65,6 +65,11 @@ struct Data {
   void put(const std::string& day, const std::string& bytes) const { nimbusd::fsutil::writeFileAtomic(path(day), bytes); }
   std::string get(const std::string& day) const { return slurp(path(day)); }
   std::string aside(const std::string& day) const { return slurp(dir + "/before-v6/episodic/" + day + ".jsonl"); }
+  std::string days() const {   // the whole history
+    std::string all;
+    for (const std::string& n : nimbusd::PosixEpiFs().list(dir + "/mem/episodic")) all += slurp(dir + "/mem/episodic/" + n);
+    return all;
+  }
 };
 const char kD1[] = "2026-12-18", kD2[] = "2026-12-19", kD3[] = "2026-12-20";
 
@@ -86,7 +91,9 @@ struct Instance {
   std::unique_ptr<nimbusd::Engine2Host> host;
   nimbusd::Engine2Route route;
 
-  explicit Instance(const std::string& dir) {
+  // `atStart`: what the model answers when the start resumes a turn.
+  explicit Instance(const std::string& dir, const std::string& atStart = std::string()) {
+    if (!atStart.empty()) model.push(sp::say(atStart));
     setenv("NIMBUSD_TG_CHAT_ID", kTg, 1);   // the owner's Telegram chat, as b6f9802's config names it
     nimbusd::NimbusdRig::Options opt;
     opt.dataDir = dir;
@@ -111,6 +118,7 @@ struct Instance {
     o.captureRow = [r](const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
       return r->captureEngine2Row(chat, role, text, tags);
     };
+    o.deliver = [](const std::string&, const std::string&) {};
     host.reset(new nimbusd::Engine2Host(o));
     refused = host->start();
     route = nimbusd::engine2Route(*rig, *host, [](const std::string&, const std::string&) {});
