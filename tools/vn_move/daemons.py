@@ -21,6 +21,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -84,7 +85,9 @@ def build_native(version: str, work: Path, drivers: Path, json_lib: Path) -> Pat
     ref = pinned((root / "nimbusd" / "Dockerfile").read_text(encoding="utf-8"), "SOLIDE_DRIVERS_REF")
     side = root.parent / "solide-drivers"
     side.mkdir(exist_ok=True)
-    tar = subprocess.run(["git", "-C", str(drivers), "archive", ref, "include", "src"], stdout=subprocess.PIPE, check=True)
+    tar = subprocess.run(
+        ["git", "-C", str(drivers), "archive", ref, "include", "src"], stdout=subprocess.PIPE, check=True
+    )
     subprocess.run(["tar", "-x", "-C", str(side)], input=tar.stdout, check=True)
     libs = root / ".pio" / "libdeps" / "native"
     libs.mkdir(parents=True, exist_ok=True)
@@ -93,16 +96,40 @@ def build_native(version: str, work: Path, drivers: Path, json_lib: Path) -> Pat
     return exe
 
 
+def without_tests(dockerfile: str) -> str:
+    """The build step of an old release without its tests, which ran when it was released, and on every core."""
+    text, n = re.subn(
+        r"^RUN make clean && make( -j\S+)? daemon && make( -j\S+)? test$",
+        'RUN make clean && make -j"$(nproc)" daemon',
+        dockerfile,
+        flags=re.M,
+    )
+    if n != 1:
+        raise ValueError(f"the build step of the old Dockerfile was found {n} times")
+    return text
+
+
 def build_image(version: str, work: Path) -> str:
-    """The old daemon's own Dockerfile over the same copy. Its tests ran when it was released, so they are left out."""
+    """The old daemon's own Dockerfile over the same copy."""
     root = old_tree(version, work)
-    dockerfile = root / "nimbusd" / "Dockerfile"
-    text = re.sub(r" && make( -j\S+)? test$", "", dockerfile.read_text(encoding="utf-8"), flags=re.M)
-    dockerfile.write_text(text, encoding="utf-8")
+    dockerfile = root / "nimbusd" / "Dockerfile.vnmove"
+    dockerfile.write_text(
+        without_tests((root / "nimbusd" / "Dockerfile").read_text(encoding="utf-8")), encoding="utf-8"
+    )
     tag = f"vnmove:{version}"
     run(["docker", "build", "--platform", "linux/amd64", "-t", tag, "-f", str(dockerfile), str(root)],
         work / f"build-{version}.log")  # fmt: skip
     return tag
+
+
+def take_out(image: str, name: str, work: Path) -> Path:
+    """The daemon of an image as a program of this machine (Linux only)."""
+    out = work / "taken-out" / name / "nimbusd"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    box = docker("create", "--platform", "linux/amd64", image)
+    docker("cp", f"{box}:/usr/local/bin/nimbusd", str(out))
+    docker("rm", box)
+    return out
 
 
 def build_shim(work: Path) -> Path:
@@ -113,6 +140,13 @@ def build_shim(work: Path) -> Path:
         kind = ["-dynamiclib"] if mac else ["-shared", "-fPIC"]
         run(["cc", *kind, "-O1", "-o", str(out), str(HERE / "clock_shift.c")], work / "build-shim.log")
     return out
+
+
+def docker(*args: str) -> str:
+    r = subprocess.run(["docker", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    if r.returncode:
+        raise RuntimeError(f"docker {args[0]}: {r.stderr.decode(errors='replace')[:300]}")
+    return r.stdout.decode(errors="replace").strip()
 
 
 # ---- running --------------------------------------------------------------------------------------------------
@@ -126,20 +160,41 @@ class Refused(RuntimeError):
     """The page's chat did not take a message."""
 
 
+@dataclass
+class Start:
+    """What one start of a daemon gets. `held`: it will be killed on the way, so the caller sees it from its first moment."""
+
+    data: Path
+    port: int
+    log: Path
+    env: dict[str, str]
+    shim: Path
+    held: bool = False
+
+
 class Daemon:
     """One running daemon over one data folder, spoken to as the web page speaks to it."""
 
     running: set[Daemon] = set()
 
-    def __init__(self, data: Path, port: int, log: Path) -> None:
-        self.data, self.port, self.log = data, port, log
+    def __init__(self, s: Start) -> None:
+        self.data, self.port, self.log = s.data, s.port, s.log
         self.peak_kb = 0
-        self.log_from = log.stat().st_size if log.exists() else 0
+        self.log_from = self.log.stat().st_size if self.log.exists() else 0
         Daemon.running.add(self)
 
-    def call(self, path: str, form: dict | None = None, method: str = "", timeout: float = 30.0) -> tuple[int, str]:
+    def call(self, path: str, form: dict | None = None, seconds: float = 60.0) -> tuple[int, str]:
+        """One call as the page makes it: while a turn runs the instance answers 503, and the page asks again."""
+        end = time.monotonic() + seconds
+        while True:
+            answer = self._call(path, form)
+            if answer[0] != 503 or time.monotonic() > end:
+                return answer
+            time.sleep(0.05)
+
+    def _call(self, path: str, form: dict | None, timeout: float = 30.0) -> tuple[int, str]:
         body = urllib.parse.urlencode(form).encode() if form is not None else None
-        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=body, method=method or None)
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=body)
         req.add_header("X-Nimbus-Token", TOKEN)
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 - loopback only
@@ -160,7 +215,7 @@ class Daemon:
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             try:
-                if self.call("/api/state", timeout=2)[0] == 200:
+                if self._call("/api/state", None, timeout=2)[0] == 200:
                     return
             except OSError:
                 pass
@@ -199,13 +254,13 @@ def end_all() -> None:
 
 
 class NativeDaemon(Daemon):
-    def __init__(self, exe: Path, data: Path, port: int, log: Path, env: dict[str, str], shim: Path) -> None:
-        super().__init__(data, port, log)
+    def __init__(self, exe: Path, s: Start) -> None:
+        super().__init__(s)
         self.code: int | None = None
-        env = dict(env, PATH="/usr/bin:/bin", NIMBUSD_DATA_DIR=str(data))
+        env = dict(s.env, PATH="/usr/bin:/bin", NIMBUSD_DATA_DIR=str(s.data))
         if env.get("VNMOVE_SHIFT"):
-            env["DYLD_INSERT_LIBRARIES" if sys.platform == "darwin" else "LD_PRELOAD"] = str(shim)
-        with open(log, "ab") as f:
+            env["DYLD_INSERT_LIBRARIES" if sys.platform == "darwin" else "LD_PRELOAD"] = str(s.shim)
+        with open(s.log, "ab") as f:
             self.p = subprocess.Popen([str(exe)], env=env, stdout=f, stderr=subprocess.STDOUT)
 
     def alive(self) -> bool:
@@ -246,36 +301,48 @@ class ContainerDaemon(Daemon):
     """The same in a container: the volume, the memory limit of a hosted instance, and the host's loopback."""
 
     count = 0
+    HOLD = "while [ ! -e /hold/go ]; do sleep 0.01; done; exec /usr/local/bin/nimbusd"
 
-    def __init__(self, image: str, data: Path, port: int, log: Path, env: dict[str, str], shim: Path) -> None:
-        super().__init__(data, port, log)
+    def __init__(self, image: str, s: Start) -> None:
+        super().__init__(s)
         ContainerDaemon.count += 1
         self.name = f"vnmove-{os.getpid()}-{ContainerDaemon.count}"
-        cmd = ["docker", "run", "-d", "--name", self.name, "--platform", "linux/amd64", "--network", "host",
+        self.pid = 0
+        cmd = ["run", "-d", "--name", self.name, "--platform", "linux/amd64", "--network", "host",
                "--user", f"{os.getuid()}:{os.getgid()}", "--memory", "256m", "--memory-swap", "256m",
-               "-v", f"{data}:/data"]  # fmt: skip
+               "-v", f"{s.data}:/data"]  # fmt: skip
+        env = dict(s.env)
         if env.get("VNMOVE_SHIFT"):
-            cmd += ["-v", f"{shim}:/clock_shift.so:ro"]
-            env = dict(env, LD_PRELOAD="/clock_shift.so")
+            cmd += ["-v", f"{s.shim}:/clock_shift.so:ro"]
+            env["LD_PRELOAD"] = "/clock_shift.so"
         for k, v in env.items():
             cmd += ["-e", f"{k}={v}"]
-        self._docker(*cmd[1:], image)
-
-    @staticmethod
-    def _docker(*args: str) -> str:
-        r = subprocess.run(["docker", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
-        if r.returncode:
-            raise RuntimeError(f"docker {args[0]}: {r.stderr.decode(errors='replace')[:300]}")
-        return r.stdout.decode(errors="replace").strip()
+        if not s.held:
+            docker(*cmd, image)
+            return
+        # docker needs longer to come back than the daemon to move in: it waits at the door until its number is known.
+        hold = s.data.parent / f"{s.data.name}-hold"
+        shutil.rmtree(hold, ignore_errors=True)
+        hold.mkdir()
+        docker(*cmd, "-v", f"{hold}:/hold:ro", "--entrypoint", "/bin/sh", image, "-c", self.HOLD)
+        self.pid = int(docker("inspect", "-f", "{{.State.Pid}}", self.name))
+        (hold / "go").write_text("")
 
     def alive(self) -> bool:
-        return self._docker("inspect", "-f", "{{.State.Running}}", self.name) == "true"
+        return self in Daemon.running and docker("inspect", "-f", "{{.State.Running}}", self.name) == "true"
+
+    def _output(self) -> bytes:
+        r = subprocess.run(["docker", "logs", self.name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+        return r.stdout
+
+    def log_text(self) -> str:
+        return self._output().decode("utf-8", "replace") if self in Daemon.running else super().log_text()
 
     def _finish(self) -> int:
-        code = int(self._docker("inspect", "-f", "{{.State.ExitCode}}", self.name))
+        code = int(docker("wait", self.name))  # the exit code, once docker has seen the end
         with open(self.log, "ab") as f:
-            subprocess.run(["docker", "logs", self.name], stdout=f, stderr=subprocess.STDOUT, check=False)
-        self._docker("rm", "-f", self.name)
+            f.write(self._output())
+        docker("rm", "-f", self.name)
         Daemon.running.discard(self)
         return code
 
@@ -286,21 +353,18 @@ class ContainerDaemon(Daemon):
             if r.returncode == 0 and r.stdout.strip().isdigit():
                 self.peak_kb = int(r.stdout) // 1024
                 return
-
-    def wait_end(self, seconds: float = 40.0) -> int | None:
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            if not self.alive():
-                return self._finish()
-            time.sleep(0.1)
-        return None
+        raise RuntimeError("the container's memory peak cannot be read")
 
     def stop(self) -> int:
         self.read_peak()
-        self._docker("stop", "-t", "40", self.name)
+        docker("stop", "-t", "40", self.name)
         return self._finish()
 
     def kill(self) -> None:
-        if self.alive():
-            self._docker("kill", self.name)
-        self._finish()
+        if self.pid:
+            os.kill(self.pid, signal.SIGKILL)
+            self.pid = 0
+        elif self.alive():
+            docker("kill", self.name)
+        if self in Daemon.running:
+            self._finish()

@@ -111,10 +111,17 @@ class Provider:
         self.count += 1  # never twice, over every data set
         n = 1000 + self.count
         who = {"id": chat, "first_name": f"P{chat}"}
-        msg = {"message_id": n, "date": int(time.time()), "chat": dict(who, type="private"), "from": dict(who, is_bot=False)}
+        msg = {
+            "message_id": n,
+            "date": int(time.time()),
+            "chat": dict(who, type="private"),
+            "from": dict(who, is_bot=False),
+        }
         if photo:
             msg["caption"] = text
-            msg["photo"] = [{"file_id": f"photo{n}", "file_unique_id": f"u{n}", "width": 1, "height": 1, "file_size": len(PNG)}]
+            msg["photo"] = [
+                {"file_id": f"photo{n}", "file_unique_id": f"u{n}", "width": 1, "height": 1, "file_size": len(PNG)}
+            ]
         else:
             msg["text"] = text
         with self.lock:
@@ -180,7 +187,12 @@ class Provider:
         inp = j.get("input")
         texts = inp if isinstance(inp, list) else [inp]
         data = [{"object": "embedding", "index": i, "embedding": words_vector(str(t))} for i, t in enumerate(texts)]
-        return {"object": "list", "model": j.get("model"), "data": data, "usage": {"prompt_tokens": 1, "total_tokens": 1}}
+        return {
+            "object": "list",
+            "model": j.get("model"),
+            "data": data,
+            "usage": {"prompt_tokens": 1, "total_tokens": 1},
+        }
 
     def _messages(self, j: dict) -> dict:
         messages = j.get("messages") or []
@@ -198,7 +210,12 @@ class Provider:
         elif "claims_unbacked_action" in whole:
             words = '{"claims_unbacked_action": false}'
         content, stop = self._reply(j, tool_order(messages) if obeys else None, words)
-        usage = {"input_tokens": self.tokens, "output_tokens": 10, "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0}
+        usage = {
+            "input_tokens": self.tokens,
+            "output_tokens": 10,
+            "cache_read_input_tokens": 0,
+            "cache_creation_input_tokens": 0,
+        }
         return {"id": "msg_1", "type": "message", "role": "assistant", "model": j.get("model"), "content": content,
                 "stop_reason": stop, "stop_sequence": None, "usage": usage}  # fmt: skip
 

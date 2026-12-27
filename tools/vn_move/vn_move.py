@@ -12,6 +12,7 @@ instance still answers, keeps its spending limit and says why.
 
   python3 tools/vn_move/vn_move.py --work DIR --drivers ../solide-drivers            native daemons
   python3 tools/vn_move/vn_move.py --work DIR --runner docker --image nimbusd:tag    containers of the real Dockerfiles
+  python3 tools/vn_move/vn_move.py --work DIR --runner taken-out --image nimbusd:tag the programs of those images
 
 No network, no key, no real data: every service is provider.py on loopback. Exit code 0: every data set passed.
 """
@@ -23,6 +24,7 @@ import hashlib
 import json
 import re
 import shutil
+import signal
 import sys
 import time
 import urllib.parse
@@ -31,7 +33,7 @@ from pathlib import Path
 
 import daemons
 import talk
-from daemons import FAKE_KEYS, TOKEN, ContainerDaemon, Daemon, NativeDaemon, free_port
+from daemons import FAKE_KEYS, TOKEN, ContainerDaemon, Daemon, NativeDaemon, Start, free_port
 from provider import MARKER, Provider
 
 NEW = "new"
@@ -65,15 +67,20 @@ class Runner:
 
     def __init__(self, a: argparse.Namespace, provider: Provider) -> None:
         self.docker, self.provider, self.work = a.runner == "docker", provider, a.work
+        self.native = a.runner == "native"
         self.shim = daemons.build_shim(a.work)
-        self.programs: dict[str, str] = {NEW: a.image if self.docker else str(a.new)}
+        self.programs = {NEW: str(a.new)} if self.native else {NEW: a.image}
         for v in daemons.OLD:
-            if self.docker:
-                self.programs[v] = daemons.build_image(v, a.work)
-            else:
+            if self.native:
                 self.programs[v] = str(daemons.build_native(v, a.work, a.drivers, a.json_lib))
+            else:
+                self.programs[v] = daemons.build_image(v, a.work)
+        if a.runner == "taken-out":
+            self.programs = {v: str(daemons.take_out(image, v, a.work)) for v, image in self.programs.items()}
 
-    def start(self, version: str, data: Path, days_ago: int = 0, ready: bool = True, without: tuple[str, ...] = ()) -> Daemon:
+    def start(
+        self, version: str, data: Path, days_ago: int = 0, ready: bool = True, without: tuple[str, ...] = ()
+    ) -> Daemon:
         port = free_port()
         env = {
             **FAKE_KEYS, "TELEGRAM_BOT_TOKEN": "7001:MOVE-MADE-UP", "NIMBUSD_WEB_TOKEN": TOKEN, "TZ": "Europe/London",
@@ -89,10 +96,12 @@ class Runner:
             env["VNMOVE_SHIFT"] = str(-86400 * days_ago)
         env = {k: v for k, v in env.items() if k not in without}
         log = data.parent / f"{data.name}.log"
-        if self.docker:
-            d: Daemon = ContainerDaemon(self.programs[version], data, port, log, env, self.shim)
-        else:
-            d = NativeDaemon(Path(self.programs[version]), data, port, log, env, self.shim)
+        how = Start(data, port, log, env, self.shim, held=not ready)
+        d: Daemon = (
+            ContainerDaemon(self.programs[version], how)
+            if self.docker
+            else NativeDaemon(Path(self.programs[version]), how)
+        )
         if ready:
             d.wait_ready()
         return d
@@ -124,9 +133,20 @@ def shown(d: Daemon, chats: tuple[str, ...]) -> list[tuple[str, str]]:
         answer = d.get(f"/api/mem/episodic?limit=1000&before={urllib.parse.quote(asked)}") or {}
         page = [dict(m, sid=m["session"]) for m in answer.get("messages", [])]
         out += page
-        if answer.get("olderExists"):   # a page can be empty and still name the place to go on from
+        if answer.get("olderExists"):  # a page can be empty and still name the place to go on from
             before = answer.get("nextBefore") or (page[-1]["id"] if page else asked)
     return turns([m for m in out if m["sid"] in chats and m["kind"] in ("message", "image")][::-1])
+
+
+def settled(d: Daemon, chats: tuple[str, ...], seconds: float = 60) -> list[tuple[str, str]]:
+    """The same once the page has stopped growing: a release reads the older rows in the background after a start."""
+    end, page, still = time.monotonic() + seconds, shown(d, chats), 0
+    while still < 6:
+        need(time.monotonic() < end, "the page never stopped growing")
+        time.sleep(0.5)
+        now = shown(d, chats)
+        page, still = now, still + 1 if now == page else 0
+    return page
 
 
 def summarized(data: Path, chats: tuple[str, ...]) -> int:
@@ -168,25 +188,37 @@ def stored(data: Path, chat: str = WEB) -> list[tuple[str, str]]:
     return out
 
 
+def part(d: Daemon, path: str, key: str) -> list | dict:
+    """One list of an answer; [] where the release has no such page."""
+    answer = d.get(path)
+    return (answer.get(key) if isinstance(answer, dict) else None) or []
+
+
+def rows_of(d: Daemon, path: str, key: str, *fields: str) -> list[tuple]:
+    return sorted(tuple(row[f] for f in fields) for row in part(d, path, key))
+
+
 def kept(d: Daemon) -> dict[str, object]:
     """Everything beside the conversation that the page of this release shows, in one form for every release."""
-    tg, conn, loops = d.get("/api/telegram") or {}, d.get("/api/connectors") or {}, d.get("/api/loops") or []
-    orch, stats = d.get("/api/orch") or {}, d.get("/api/mem/stats") or {}
-    vectors = (d.get("/api/mem/vector?limit=200") or {}).get("entries") or []
-    pad, spend = d.get("/api/mem/scratchpad") or {}, (d.get("/api/state") or {}).get("spend") or {}
-    out: dict[str, object] = {
-        "memories": sorted((v["content"], bool(v["permanent"])) for v in vectors) or stats.get("vectors"),
-        "scratchpad": [pad.get("active"), pad.get("short"), pad.get("mid"), pad.get("long")],
-        "keys": sorted(k for k, v in (orch.get("providers") or {}).items() if v.get("hasKey")),
-        "chats": sorted((c["id"], c["name"], c["owner"]) for c in tg.get("allow") or []),
-        "connectors": sorted((c["name"], c["url"], c["hasTok"]) for c in conn.get("configured") or []),
-        "routines": sorted((r["name"], r["kind"], r["at"]) for r in loops if r["kind"] != "once"),
-        "skills": sorted(s["id"] for s in (d.get("/api/skills/list") or {}).get("skills") or [] if s.get("source") != "builtin"),
+    out = {
+        "memories": rows_of(d, "/api/mem/vector?limit=200", "entries", "content", "permanent"),
+        "scratchpad": [part(d, "/api/mem/scratchpad", tier) for tier in ("active", "short", "mid", "long")],
+        "keys": sorted(k for k, v in dict(part(d, "/api/orch", "providers")).items() if v.get("hasKey")),
+        "chats": rows_of(d, "/api/telegram", "allow", "id", "name", "owner"),
+        "connectors": rows_of(d, "/api/connectors", "configured", "name", "url", "hasTok"),
+        "routines": sorted((r["name"], r["kind"], r["at"]) for r in d.get("/api/loops") or [] if r["kind"] != "once"),
+        "skills": [row for row in rows_of(d, "/api/skills/list", "skills", "id", "source") if row[1] != "builtin"],
         "rules and questions": [lines_of(d.data / "mem" / n) for n in ("prefs.txt", "openq.txt")],
-        "wake-ups": sorted(w.get("note") or w.get("prompt") or "" for w in (d.get("/api/wakeups") or {}).get("wakeups") or []),
-        "limit": spend.get("limitCents") if spend.get("ownerSet") else None,
+        "wake-ups": rows_of(d, "/api/wakeups", "wakeups", "note"),
+        "limit": limit_of(d),
     }
     return {k: v for k, v in out.items() if v}
+
+
+def limit_of(d: Daemon) -> int | None:
+    """The monthly limit the owner set, in cents; a default one is not theirs."""
+    spend = dict(part(d, "/api/state", "spend"))
+    return spend.get("limitCents") if spend.get("ownerSet") else None
 
 
 def lines_of(path: Path) -> list[str]:
@@ -271,17 +303,26 @@ class Proof:
             n += stage.turns
             if i == len(self.life.stages) - 1:
                 page, self.was_kept = shown(d, self.chats), kept(d)
-                self.page = page
             d.stop()
+        days = len(list((self.data / "mem" / "episodic").glob("[0-9]*.jsonl")))
+        need(
+            days == len({s.days_ago for s in self.life.stages}),
+            f"the old releases wrote {days} days: their clock did not move",
+        )
         self.was = turns(history(self.data, self.chats))
         self.member_was = turns(history(self.data, (str(talk.MEMBER_TG),)))
-        need(len(page) > 10 and page == self.was[-len(page) :], f"{self.old} shows its rows in another order than the files")
+        need(
+            len(page) > 10 and page == self.was[-len(page) :],
+            f"{self.old} shows its rows in another order than the files",
+        )
         self.was_files = files(self.data)
         self.covered = summarized(self.data, self.chats)
         size = sum(p.stat().st_size for p in (self.data / "mem" / "episodic").glob("*.jsonl"))
         self.names = named_rows(self.data)
         self.lines = len(day_rows(self.data, 10**9))
-        empty = sum(p.read_text(encoding="utf-8").count('{"id":""') for p in (self.data / "mem" / "episodic").glob("*.jsonl"))
+        empty = sum(
+            p.read_text(encoding="utf-8").count('{"id":""') for p in (self.data / "mem" / "episodic").glob("*.jsonl")
+        )
         self.note("made", f"{len(self.was)} rows ({len(page)} shown by {self.old} itself, same order), {size // 1024} kB, "
                           f"{empty} rows without a number, {len(self.names)} places name a row, list {list_mark(self.was)}")  # fmt: skip
         if self.old == "v4.5.13":
@@ -297,45 +338,76 @@ class Proof:
 
     def on_engine2(self, d: Daemon) -> dict:
         state = d.get("/api/state")
-        need(state.get("engine") == 2 and not state.get("engine2Refused"), f"engine 2 does not run: {state.get('engine2Refused')}")
+        need(
+            state.get("engine") == 2 and not state.get("engine2Refused"),
+            f"engine 2 does not run: {state.get('engine2Refused')}",
+        )
         return state
 
-    def check_turns(self, data: Path, request: dict, asked: str, was: list[tuple[str, str]], what: str) -> tuple[int, int]:
+    def check_turns(
+        self, data: Path, request: dict, asked: str, was: list[tuple[str, str]], what: str
+    ) -> tuple[int, int]:
         """This release's store holds the newest part of the old list, in its order, and so does the request. What lies
         before it is in the summary the old release had made, or it is only searched: the request says so."""
         have = stored(data)
         have = have[: next((i for i, t in enumerate(have) if t == ("user", asked)), len(have))]
-        need(bool(have) and have == was[-len(have) :], f"{what}: the stored turns differ: {first_difference(was[-len(have) :], have)}")
+        need(
+            bool(have) and have == was[-len(have) :],
+            f"{what}: the stored turns differ: {first_difference(was[-len(have) :], have)}",
+        )
         said = told(request)
         need(said and said[-1] == ("user", asked), f"{what}: the request does not end with the message")
         said = said[:-1]
-        need(bool(said) and said == was[-len(said) :], f"{what}: the request's turns differ: {first_difference(was[-len(said) :], said)}")
+        need(
+            bool(said) and said == was[-len(said) :],
+            f"{what}: the request's turns differ: {first_difference(was[-len(said) :], said)}",
+        )
         need(not self.covered or MARKER in json.dumps(request), f"{what}: the summary is not in the request")
         if len(said) < len(have):  # this release has summarized since: its summary says from where to where
-            need("Covers r1 to r" in json.dumps(request), f"{what}: {len(have) - len(said)} stored rows are in no summary")
+            need(
+                "Covers r1 to r" in json.dumps(request),
+                f"{what}: {len(have) - len(said)} stored rows are in no summary",
+            )
             return len(have), len(said)
         left = len(was) - len(have) - self.covered
-        said_left = re.search(r"The (\d+) earlier messages? before .{1,60}? (?:is|are) not shown: search finds", json.dumps(request))
-        need(left == (int(said_left[1]) if said_left else 0), f"{what}: {left} older rows, and the request says {said_left and said_left[0]}")
+        said_left = re.search(
+            r"The (\d+) earlier messages? before .{1,60}? (?:is|are) not shown: search finds", json.dumps(request)
+        )
+        need(
+            left == (int(said_left[1]) if said_left else 0),
+            f"{what}: {left} older rows, and the request says {said_left and said_left[0]}",
+        )
         return len(have), len(said)
 
     def forward(self) -> None:
         self.new = self.copy(self.data, "moved")
+        before = len(self.p.requests)
         d = self.runner.start(NEW, self.new)
         self.on_engine2(d)
         found = re.search(r"import ok\S* .*imported=(\d+)", d.log_text())
         need(bool(found) and int(found[1]) > 0, "the import took nothing")
+        paid = [len(json.dumps(r)) for r in self.p.requests[before:]]
+        need(len(paid) == (1 if self.covered else 0), f"the start itself made {len(paid)} model requests")
+        if paid:
+            self.note("the start's own request", f"one, for the old summary, {paid[0]} bytes")
         asked = "What do you know about me?"
         request = self.say(d, asked)
         have, said = self.check_turns(self.new, request, asked, self.was, "forward")
         self.older = len(self.was) - have
         page = shown(d, self.chats)
-        need(page[: len(self.was)] == self.was, f"forward: the page's history is not the old list: {first_difference(self.was, page)}")
+        need(
+            page[: len(self.was)] == self.was,
+            f"forward: the page's history is not the old list: {first_difference(self.was, page)}",
+        )
         self.check_kept(d, "forward")
         self.find_older(d, self.older)
         self.member(d)
         d.stop()
         self.peak = max(self.peak, d.peak_kb)
+        self.table |= {"rows before": str(len(self.was)), "rows after": str(len(page[: len(self.was)])), "order equal": "yes",
+                       "in the first request": f"yes, the newest {said}" + (f" and the summary of {self.covered}" if self.covered
+                       else "") + (f"; it says that search finds the other {self.older - self.covered}"
+                                   if self.older > self.covered else "")}  # fmt: skip
         self.note("forward", f"engine 2, {found[1]} rows imported, {have} stored and {said} in the first request"
                              f"{f', {self.covered} in the summary' if self.covered else ''}, "
                              f"all {len(self.was)} on the page, list {list_mark(page[: len(self.was)])}")  # fmt: skip
@@ -397,15 +469,21 @@ class Proof:
         self.say(d, "The new lamp is brass.")
         talk.telegram(self.p, d, talk.OWNER_TG, "The cellar light is broken.")
         d.stop()
-        self.now = stored(self.new)   # it begins where the import began
+        self.now = stored(self.new)  # it begins where the import began
         d = self.runner.start(self.old, self.new)
         page = self.say(d, "What did we say last?")
         before = len(self.p.requests)
         talk.telegram(self.p, d, talk.OWNER_TG, "The gate code is 9921.")
         phone = model_requests_from(self.p, before)[0]
         # An old release shows each chat its own turns.
-        need("The new lamp is brass." in json.dumps(page), "back: the page's request does not hold what was said there on v6")
-        need("The cellar light is broken." in json.dumps(phone), "back: the Telegram request does not hold what was said there on v6")
+        need(
+            "The new lamp is brass." in json.dumps(page),
+            "back: the page's request does not hold what was said there on v6",
+        )
+        need(
+            "The cellar light is broken." in json.dumps(phone),
+            "back: the Telegram request does not hold what was said there on v6",
+        )
         self.check_kept(d, "back")
         d.stop()
         self.note("back", f"{self.old} starts, its requests hold the v6 turns, the rest is unchanged")
@@ -422,7 +500,9 @@ class Proof:
         self.check_kept(d, "again")
         d.stop()
         self.peak = max(self.peak, d.peak_kb)
-        self.note("again", f"engine 2, {found[1] if found else 0} rows imported, {have} stored and {said} in the request")
+        self.note(
+            "again", f"engine 2, {found[1] if found else 0} rows imported, {have} stored and {said} in the request"
+        )
 
     # A data set that does not move: nothing changes, and the person keeps a working Nimbus.
     def stays(self) -> None:
@@ -431,18 +511,36 @@ class Proof:
         state = d.get("/api/state")
         why = state.get("engine2Refused") or ""
         need(state.get("engine") == 1 and bool(why), "it should have been refused")
-        page = shown(d, self.chats)
-        need(page[-len(self.page) :] == self.page, f"the conversation is not shown as before: {first_difference(self.page, page)}")
+        page, page_was = settled(d, self.chats), self.page_after_restart()
+        need(page == page_was, f"the conversation is not shown as before: {first_difference(page_was, page)}")
         for p in (self.data / "mem" / "episodic").glob("*.jsonl"):
-            need((data / "mem" / "episodic" / p.name).read_bytes().startswith(p.read_bytes()), f"a refused start changed {p.name}")
+            need(
+                (data / "mem" / "episodic" / p.name).read_bytes().startswith(p.read_bytes()),
+                f"a refused start changed {p.name}",
+            )
         need(not list(data.glob("before-v6*")), "a refused start made a copy")
         request = self.say(d, "Are you still there?")
-        need(f"Last words of day {self.life.stages[-1].days_ago}" in json.dumps(request), "the request lost the conversation")
+        need(
+            f"Last words of day {self.life.stages[-1].days_ago}" in json.dumps(request),
+            "the request lost the conversation",
+        )
         self.check_kept(d, "stays")
         self.spending(d)
         d.stop()
         self.peak = max(self.peak, d.peak_kb)
-        self.note("does not move", f"answers on engine 1, conversation unchanged, limit kept, says: {why}")
+        self.note(
+            "does not move",
+            f"answers on engine 1, its page shows the same {len(page)} turns as {self.life.stages[-1].version}, "
+            f"no file changed, limit kept, says: {why}",
+        )
+
+    def page_after_restart(self) -> list[tuple[str, str]]:
+        """What the old release shows on the same volume. Beside numbered rows it cannot page through rows without a
+        number, so this need not be the list of the files: the person must see what they saw before."""
+        d = self.runner.start(self.life.stages[-1].version, self.copy(self.data, "restarted"))
+        page = settled(d, self.chats)
+        d.stop()
+        return page
 
     def spending(self, d: Daemon) -> None:
         """The limit still stops paid requests: at 1 USD, with answers that say they read 400,000 tokens."""
@@ -523,7 +621,10 @@ def new_instance(runner: Runner) -> str:
     d = runner.start(NEW, base / "locked", without=quiet)
     d.stop()
     said = [line for line in d.log_text().splitlines() if "NIMBUSD_TEST_PROVIDER" in line or "TEST PROVIDER ON" in line]
-    need(len(said) == 1 and "NIMBUSD_TEST_PROVIDER ignored" in said[0], f"the stand-in's switch without the test clock: {said}")
+    need(
+        len(said) == 1 and "NIMBUSD_TEST_PROVIDER ignored" in said[0],
+        f"the stand-in's switch without the test clock: {said}",
+    )
     return "engine 2 without a key, an answer once the page has saved one; the stand-in's switch is refused without the test clock"
 
 
@@ -531,17 +632,21 @@ def new_instance(runner: Runner) -> str:
 def options(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Proves that hosted instances of old releases move to this one, and back.")
     ap.add_argument("--work", type=Path, required=True, help="an empty folder outside the repository")
-    ap.add_argument("--runner", choices=("native", "docker"), default="native")
-    ap.add_argument("--new", type=Path, default=daemons.REPO / "nimbusd" / "build" / "nimbusd", help="this release, native")
+    ap.add_argument("--runner", choices=("native", "docker", "taken-out"), default="native")
+    ap.add_argument(
+        "--new", type=Path, default=daemons.REPO / "nimbusd" / "build" / "nimbusd", help="this release, native"
+    )
     ap.add_argument("--image", default="", help="this release, as an image")
-    ap.add_argument("--drivers", type=Path, default=daemons.REPO.parent / "solide-drivers", help="a clone with its tags")
+    ap.add_argument(
+        "--drivers", type=Path, default=daemons.REPO.parent / "solide-drivers", help="a clone with its tags"
+    )
     ap.add_argument("--json-lib", type=Path, default=daemons.REPO / ".pio" / "libdeps" / "native" / "ArduinoJson")
     ap.add_argument("--only", action="append", help="one data set by name (again for more)")
     ap.add_argument("--turns", type=int, default=300, help="long messages per data set")
     ap.add_argument("--kills", type=int, default=20)
     a = ap.parse_args(argv)
-    if a.runner == "docker" and not a.image:
-        ap.error("--runner docker needs --image")
+    if a.runner != "native" and not a.image:
+        ap.error(f"--runner {a.runner} needs --image")
     a.work = a.work.resolve()
     a.work.mkdir(parents=True, exist_ok=True)
     return a
@@ -551,8 +656,11 @@ def main(argv: list[str]) -> int:
     a = options(argv)
     provider = Provider()
     runner = Runner(a, provider)
-    chosen: Callable[[str], bool] = lambda n: not a.only or n in a.only
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # so that no daemon is left
     results: dict[str, dict[str, str]] = {}
+
+    def chosen(name: str) -> bool:
+        return not a.only or name in a.only
 
     def prove(name: str, table: dict[str, str], proof: Callable[[], str]) -> None:
         print(f"== {name}", flush=True)
@@ -572,8 +680,13 @@ def main(argv: list[str]) -> int:
             data_set = Proof(name, life, runner, a.kills)
             prove(name, data_set.table, data_set.run)
     failed = sum(t["result"].startswith("FAILED") for t in results.values())
-    (a.work / "result.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
-    print(f"{len(results) - failed} of {len(results)} data sets passed; every answer is in {a.work / 'result.json'}")
+    out = a.work / f"result-{a.runner}.json"
+    out.write_text(json.dumps(results, indent=1), encoding="utf-8")
+    columns = ("rows before", "rows after", "order equal", "in the first request", "killed", "back", "again", "result")
+    print("\n| data set | " + " | ".join(columns) + " |\n" + "|---" * (len(columns) + 1) + "|")
+    for name, row in results.items():
+        print(f"| {name} | " + " | ".join(row.get(c, "-") for c in columns) + " |")
+    print(f"\n{len(results) - failed} of {len(results)} data sets passed ({a.runner}); every answer is in {out}")
     return 1 if failed or not results else 0
 
 

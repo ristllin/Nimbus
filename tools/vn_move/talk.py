@@ -35,7 +35,8 @@ class Life:
 
     stages: list[Stage]
     moves: bool = True
-    owner_tg_row: bool = True  # the line NIMBUSD_TG_CHAT_ID=<the owner's chat> in config.env: b6f9802 had no list of chats
+    # The line NIMBUSD_TG_CHAT_ID=<the owner's chat> is in config.env: b6f9802 had no list of chats.
+    owner_tg_row: bool = True
 
 
 def lives(turns: int) -> dict[str, Life]:
@@ -45,7 +46,12 @@ def lives(turns: int) -> dict[str, Life]:
     def alone(v: str) -> list[Stage]:
         return [Stage(v, 9, third, True), Stage(v, 6, third), Stage(v, 2, third)]
 
-    both = [Stage("b6f9802", 9, third, True), Stage("b6f9802", 6, third), Stage("v4.5.13", 6, few, True), Stage("v4.5.13", 2, third)]
+    both = [
+        Stage("b6f9802", 9, third, True),
+        Stage("b6f9802", 6, third),
+        Stage("v4.5.13", 6, few, True),
+        Stage("v4.5.13", 2, third),
+    ]
     return {
         "b6f9802": Life(alone("b6f9802")),
         "b6f9802 without the chat's line": Life(alone("b6f9802")[:2], owner_tg_row=False),
@@ -63,7 +69,9 @@ def order(tool: str, **args) -> str:
 def long_message(n: int) -> str:
     """About 2.4 kB, no two alike."""
     words = ("kettle", "ladder", "harbour", "violin", "lantern", "meadow", "copper", "biscuit", "anchor", "thimble")
-    body = " ".join(f"{words[(n * 7 + i * 3) % 10]} {words[(n + i) % 10]} {(n * 131 + i * 17) % 9973}" for i in range(140))
+    body = " ".join(
+        f"{words[(n * 7 + i * 3) % 10]} {words[(n + i) % 10]} {(n * 131 + i * 17) % 9973}" for i in range(140)
+    )
     return f"Entry {n:04d}: {body}."
 
 
@@ -71,7 +79,10 @@ def telegram(p: Provider, d: Daemon, chat: int, text: str, photo: bool = False) 
     """One Telegram message and its answer."""
     asked, sent = len(p.requests), len(p.sent)
     p.telegram(chat, text, photo)
-    wait_for(lambda: any(text in json.dumps(r["messages"][-1:], ensure_ascii=False) for r in p.requests[asked:]), f"a turn for {text!r}")
+    wait_for(
+        lambda: any(text in json.dumps(r["messages"][-1:], ensure_ascii=False) for r in p.requests[asked:]),
+        f"a turn for {text!r}",
+    )
     wait_for(lambda: any("Understood" in s["body"].get("text", "") for s in p.sent[sent:]), f"the answer to {text!r}")
 
 
@@ -81,7 +92,9 @@ def set_up(p: Provider, d: Daemon, version: str) -> None:
     d.say(order("memory_write", content="The boiler was serviced in May", ttl="months"))
     d.say(order("memory_scratchpad", action="set_active", text="pack the kitchen"))
     d.say(order("memory_scratchpad", action="add", tier="mid", text="ask for moving boxes"))
-    d.say(order("artifact_save", project="house", name="plan.md", text="# Plan\n\n1. Paint the hall.\n2. Fix the gate.\n"))
+    d.say(
+        order("artifact_save", project="house", name="plan.md", text="# Plan\n\n1. Paint the hall.\n2. Fix the gate.\n")
+    )
     d.call("/api/orch", {"openaiKey": SECRET_WORDS["key"]})  # b6f9802's name for the field
     d.call("/api/orch", {"oaiKey": SECRET_WORDS["key"]})  # its name from v4.5.13 on
     if version == "b6f9802":
@@ -89,12 +102,31 @@ def set_up(p: Provider, d: Daemon, version: str) -> None:
     d.call("/api/telegram/add", {"id": OWNER_TG, "name": "Pat"})
     d.call("/api/telegram/role", {"id": OWNER_TG, "owner": 1})
     d.call("/api/telegram/add", {"id": MEMBER_TG, "name": "Sam"})
-    d.call("/api/connectors", {"patch": json.dumps({"name": "notes", "url": "https://mcp.example.test/sse", "tok": SECRET_WORDS["bearer"], "on": True})})
+    d.call(
+        "/api/connectors",
+        {
+            "patch": json.dumps(
+                {"name": "notes", "url": "https://mcp.example.test/sse", "tok": SECRET_WORDS["bearer"], "on": True}
+            )
+        },
+    )
     if version == "v4.5.13":
         return
-    d.say(order("skill_save", id="tidy", md="---\ntitle: Tidy\ndesc: read this before you tidy a shelf\n---\n\nTop to bottom.\n"))
-    d.say(order("loop_create", name="plants", prompt="Remind me to water the plants", schedule={"kind": "daily", "at": "09:00"}))
-    d.say(order("wakeup_set", minutes=60 * 24 * 20, note="Ask about the lease"))
+    d.say(
+        order(
+            "skill_save",
+            id="tidy",
+            md="---\ntitle: Tidy\ndesc: read this before you tidy a shelf\n---\n\nTop to bottom.\n",
+        )
+    )
+    d.say(
+        order(
+            "loop_create",
+            name="plants",
+            prompt="Remind me to water the plants",
+            schedule={"kind": "daily", "at": "09:00"},
+        )
+    )
     d.say(order("prefs_edit", action="add", text="Always give prices in euros"))
     d.say(order("openq_edit", action="add", text="which van to rent"))
     d.call("/api/orch", {"spendCeil": 1234})
@@ -116,6 +148,8 @@ def live(p: Provider, d: Daemon, stage: Stage, first: int) -> None:
         if stage.extras:
             d.call("/api/fold/run", {"chat": "owner"})
             wait_for(lambda: MARKER in read(d, "mem/chatsum.txt"), "the summary")
+        if stage.days_ago < 5:
+            d.say(order("wakeup_set", minutes=60 * 24 * 6, note="Ask about the lease"))  # still to come today
     d.say(f"Last words of day {stage.days_ago} on {stage.version}.")
 
 

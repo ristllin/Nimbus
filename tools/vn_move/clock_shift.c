@@ -5,9 +5,13 @@
 #include <sys/time.h>
 #include <time.h>
 
+/* No atol: a newer C library gives it a name the older one in the containers does not have. */
 static long shift(void) {
   const char *v = getenv("VNMOVE_SHIFT");
-  return v ? atol(v) : 0;
+  long n = 0;
+  const int back = v && *v == '-';
+  for (v = back ? v + 1 : v; v && *v >= '0' && *v <= '9'; ++v) n = n * 10 + (*v - '0');
+  return back ? -n : n;
 }
 
 #ifdef __APPLE__
