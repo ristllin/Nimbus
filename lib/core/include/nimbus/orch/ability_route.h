@@ -110,6 +110,11 @@ Who whoFromSlug(const std::string& slug);
 std::string abilityKeyRefusal(Who w);
 
 // The path to request: the provider's own, or /router/<upstream><path> over Cumulo.
+// The voice of one request. A voice name belongs to its provider: `asked` counts as it is, `stored` (ttsVoice) only
+// where the row speaks the wire of the provider it was chosen for (`storedFor`, ttsProv): "alloy" is nothing to
+// Mistral, a Mistral name nothing to OpenAI. Else the row's own voice.
+std::string voiceName(const AbilityRoute& r, const std::string& asked, const std::string& stored, const std::string& storedFor);
+
 inline std::string routedPath(const AbilityRoute& r) {
   return r.upstream.empty() ? r.path : "/router/" + r.upstream + r.path;
 }

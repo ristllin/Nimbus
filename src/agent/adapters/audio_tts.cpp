@@ -19,6 +19,9 @@
 #include "nimbus/orch/provider_error.h"  // providerErrLine - the one error-line shape (CUM-620)
 #include "nimbus/orch/clip_probe.h"      // the raw body's own framing: a cut stream ends mid-frame
 #include "nimbus/orch/voice_notes.h"     // ttsDeadlineMs - the read window sized to the text
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "../ability_device.h"           // whose key, over which wire, for which model (lane E2-ABL1)
+#endif
 
 #include <strings.h>                     // strncasecmp (Content-Length)
 
@@ -26,6 +29,7 @@ namespace agent {
 namespace tts {
 
 namespace {
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
 // Strip scheme + any path from a stored base, leaving a bare host for connect().
 // (A stored cumuloBase may be a full URL; same shape as embeddings::bareEmbedHost.)
 String bareHost(String h) {
@@ -35,6 +39,7 @@ String bareHost(String h) {
   if (slash >= 0) h = h.substring(0, slash);
   return h;
 }
+#endif
 
 // Resolve the EFFECTIVE TTS provider to host / path / model / key / voice. openai +
 // mistral (Voxtral) hit the provider's own /v1/audio/speech; a Cumulo-only device
@@ -43,6 +48,30 @@ String bareHost(String h) {
 // viaCumuloRouter pattern, CUM-302). `mistral` is the WIRE shape: a direct Mistral
 // call emits base64 MP3 and ignores response_format; openai AND cumulo (openai
 // upstream) are raw-binary + response_format-honoring, so cumulo has mistral=false.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+struct TtsProvider { bool mistral; String host; std::string path, model; String key; String voice; std::string slug; };
+const char* cs(const std::string& s) { return s.c_str(); }
+
+nimbus::orch::AbilityRoute ttsRoute() {
+  return nimbus::orch::abilityRoute(nimbus::orch::Ability::VoiceOut, ability::view(nimbus::orch::PaidSeam::Tts));
+}
+bool mistralWire(const nimbus::orch::AbilityRoute& r) { return r.wire == nimbus::orch::AbilityWire::MistralSpeech; }
+
+TtsProvider resolve(const char* voice) {
+  const nimbus::orch::AbilityRoute r = ttsRoute();
+  TtsProvider p{};
+  if (!r.known) return p;   // no key can speak
+  const ability::Door door = ability::doorOf(r.who);
+  p.mistral = mistralWire(r);
+  p.host = door.host;
+  p.key = door.key;
+  p.path = nimbus::orch::routedPath(r);
+  p.model = r.model;
+  p.voice = nimbus::orch::voiceName(r, voice ? voice : "", store::ttsVoice().c_str(), store::ttsProvider().c_str()).c_str();
+  p.slug = nimbus::orch::whoSlug(r.who);
+  return p;
+}
+#else
 struct TtsProvider { bool mistral; String host; const char* path; const char* model; String key; String voice;
                      std::string slug; };   // the provider the park knows it by
 TtsProvider resolve(const char* voice) {
@@ -79,9 +108,20 @@ TtsProvider resolve(const char* voice) {
   }
   return p;
 }
+const char* cs(const char* s) { return s; }
+#endif
 
 }  // namespace
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Whose sound it will be, for the speaker's format (core::speakerTtsFormat): the wire decides, not the payer. Over
+// Cumulo that is OpenAI's WAV, or Mistral's MP3 where its list names that row.
+String activeProvider() {
+  const nimbus::orch::AbilityRoute r = ttsRoute();
+  if (!r.known) return store::ttsProvider();
+  return String(mistralWire(r) ? "mistral" : nimbus::orch::whoSlug(r.who));
+}
+#else
 String activeProvider() {
   // The provider that will actually voice this request: the configured one, or a
   // fallback when it has no key but another provider does, so the device still speaks
@@ -95,6 +135,7 @@ String activeProvider() {
       store::mistralKey().length() > 0, store::cumuloKey().length() > 0);
   return String(eff.c_str());
 }
+#endif
 
 bool available() {
   // True when the effective provider has a usable key - a direct openai/mistral key
@@ -166,6 +207,11 @@ void noteRefusal(WiFiClientSecure& c, const TtsProvider& prov, int status, uint3
                                                          nimbus::orch::providerErrorText(errb));
   alogf("tts: %s", line.c_str());
   setWhy(fail, nimbus::orch::voiceRefusalWhy(status, errb, code).c_str(), /*account=*/true);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Cumulo's list names one row for speech: refused as not there, it is closed until the next list.
+  if (prov.slug == "cumulo" && nimbus::orch::nextAttempt(status, nimbus::orch::refusalCode(errb)))
+    ability::routeRefused(nimbus::orch::Ability::VoiceOut);
+#endif
 }
 
 // Mistral: {"audio_data":"<base64 mp3>"} - skip to the value, stream-decode it.
@@ -240,7 +286,7 @@ TtsResult requestAndStream(WiFiClientSecure& c, const TtsProvider& prov, const T
   const String& body = rq.body;
   const char* outPath = rq.outPath;
   const uint32_t deadline = rq.deadline;
-  c.printf("POST %s HTTP/1.0\r\n", prov.path);
+  c.printf("POST %s HTTP/1.0\r\n", cs(prov.path));
   c.printf("Host: %s\r\n", prov.host.c_str());
   c.printf("Authorization: Bearer %s\r\n", prov.key.c_str());
   c.print("Content-Type: application/json\r\n");
@@ -324,7 +370,7 @@ size_t synthesizeToFile(const String& text, const char* outPath,
   }
 
   JsonDocument doc;
-  doc["model"] = prov.model;
+  doc["model"] = cs(prov.model);
   doc["input"] = text;
   doc["voice"] = prov.voice;
   // OpenAI honors response_format (wav for the speaker, mp3 for Telegram). Mistral
@@ -366,7 +412,7 @@ size_t synthesizeToFile(const String& text, const char* outPath,
   // audio, with no usage), counted toward the monthly spend ceiling, even when the
   // clip arrived cut and is not used. Lane QW4 (CUM-776): so is a request sent with no
   // answer (the provider may have synthesized and billed it).
-  if (res.answered || res.unanswered) nimbus::orch::meterSpeech(prov.slug.c_str(), prov.model, text.length());
+  if (res.answered || res.unanswered) nimbus::orch::meterSpeech(prov.slug.c_str(), cs(prov.model), text.length());
   return res.bytes;
 }
 

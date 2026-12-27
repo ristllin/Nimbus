@@ -311,9 +311,33 @@ void test_only_a_model_or_path_that_is_not_there_goes_to_the_next_row() {
   for (int code : {0, -1, 200, 400, 401, 402, 403, 429, 500, 503}) TEST_ASSERT_FALSE(nextAttempt(code, ""));
 }
 
+void test_a_voice_name_stays_with_its_provider() {
+  const auto speak = [](const AbilityView& v) { return abilityRoute(Ability::VoiceOut, v); };
+  AbilityView v = with({Who::OpenAI, Who::Mistral});
+  v.voiceOutProv = "openai";
+  isText("alloy", voiceName(speak(v), "", "", "openai"));             // the row's own
+  isText("nova", voiceName(speak(v), "", "nova", "openai"));          // the one chosen for it
+  isText("ash", voiceName(speak(v), "ash", "nova", "openai"));        // the one asked for
+  v = with({Who::Mistral});                                          // OpenAI's key is gone: Mistral speaks
+  v.voiceOutProv = "openai";
+  const AbilityRoute m = speak(v);
+  TEST_ASSERT_EQUAL_INT((int)AbilityWire::MistralSpeech, (int)m.wire);
+  isText(m.extra, voiceName(m, "", "nova", "openai"));
+  isText("en_paul_neutral", voiceName(m, "", "en_paul_neutral", "mistral"));
+  // Cumulo speaks OpenAI's wire, or Mistral's when its list says so: the stored name was chosen for one of them.
+  v = cumulo();
+  v.voiceOutProv = "cumulo";
+  isText("nova", voiceName(speak(v), "", "nova", "cumulo"));
+  isText("alloy", voiceName(speak(v), "", "en_paul_neutral", "cumulo"));
+  v = cumulo(R"({"v":1,"abilities":[{"id":"voice_out","open":true,"via":[{"upstream":"mistral","path":"/v1/audio/speech","model":"voxtral-mini-tts-latest","voice":"en_paul_neutral"}]}]})");
+  v.voiceOutProv = "cumulo";
+  isText("en_paul_neutral", voiceName(speak(v), "", "alloy", "cumulo"));
+}
+
 void test_a_refusal_is_read_for_its_word() {
   isText("model_not_priced", refusalCode(R"({"error":"router_refused","reason":"model_not_priced"})"));
   isText("model_not_found", refusalCode(R"({"error":{"message":"no such model","type":"invalid_request_error","code":"model_not_found"}})"));
+  isText("", refusalCode(R"({"error":{"message":"model_not_found"}})"));   // a message is no code
   isText("", refusalCode("<html>404</html>"));
   isText("", refusalCode(""));
 }
@@ -614,6 +638,7 @@ int main(int, char**) {
   RUN_TEST(test_switched_off_comes_before_everything);
   RUN_TEST(test_photos_memory_and_chat_only_say_who_it_is);
   RUN_TEST(test_only_a_model_or_path_that_is_not_there_goes_to_the_next_row);
+  RUN_TEST(test_a_voice_name_stays_with_its_provider);
   RUN_TEST(test_a_refusal_is_read_for_its_word);
   RUN_TEST(test_the_walk_goes_on_only_where_a_row_is_not_there);
   RUN_TEST(test_a_list_that_cannot_be_read_is_no_list);

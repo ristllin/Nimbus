@@ -7,7 +7,6 @@
 #include <cstring>
 #include <initializer_list>
 
-#include "nimbus/audio_req.h"              // core::parseErrorCode
 #include "nimbus/orch/place_words.h"
 #include "nimbus/orch/provider_slots.h"   // findProviderSlot: a provider's label
 #include "nimbus/orch/router_refusals.h"  // readRouterAnswer
@@ -512,7 +511,19 @@ bool nextAttempt(int httpStatus, const std::string& code) {
 
 std::string refusalCode(const std::string& body) {
   const RouterAnswer a = readRouterAnswer(body);
-  return a.reason.empty() ? core::parseErrorCode(body.c_str()) : a.reason;
+  if (!a.reason.empty()) return a.reason;
+  JsonDocument d;
+  if (deserializeJson(d, body)) return std::string();
+  const char* code = d["error"]["code"] | "";
+  return code[0] ? code : d["error"]["type"] | "";   // never its message
+}
+
+std::string voiceName(const AbilityRoute& r, const std::string& asked, const std::string& stored, const std::string& storedFor) {
+  if (!asked.empty()) return asked;
+  bool fits = r.known && !stored.empty() && storedFor == whoSlug(r.who);
+  // Cumulo speaks two wires; a Mistral voice's name is built with '_' (en_paul_neutral), an OpenAI one's never is.
+  if (fits && r.who == Who::Cumulo) fits = (r.wire == AbilityWire::MistralSpeech) == (stored.find('_') != std::string::npos);
+  return fits ? stored : r.extra;
 }
 
 bool eachRoute(Ability a, const AbilityView& v, const std::function<Tried(const AbilityRoute&)>& one) {
