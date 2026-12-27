@@ -54,7 +54,14 @@ class File {
 };
 
 namespace fs {
-struct FS {};   // what a header names when it hands a file system on
+struct FS {   // what a header names when it hands a file system on (a file that takes one by reference calls these)
+  virtual ~FS() = default;
+  virtual bool exists(const char*) const { return false; }
+  virtual bool mkdir(const char*) { return false; }
+  virtual bool remove(const char*) { return false; }
+  virtual bool rename(const char*, const char*) { return false; }
+  virtual File open(const char*, const char* = "r") { return File(); }
+};
 }  // namespace fs
 
 struct FakeLittleFS : fs::FS {
