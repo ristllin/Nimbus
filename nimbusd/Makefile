@@ -49,7 +49,10 @@ endif
 # -MMD -MP is load-bearing (header-dep tracking): several composition headers are
 # header-only, so without it an edit to one rebuilds only the .cpp that changed
 # and the other TU keeps a stale inline definition (harness-lab paid for this).
-CXXFLAGS  := -std=gnu++17 -O1 -g -Wall -Wextra -Wno-unused-parameter \
+# ARDUINOJSON_STRING_LENGTH_SIZE=4 (lane E2-HST1): by default a JSON string of 65,536 characters or more is dropped
+# without a word: a spoken reply, a page's upload, a tool's long answer. The Dockerfile builds with this Makefile, and
+# src/json_size.h stops a file that is built without it.
+CXXFLAGS  := -std=gnu++17 -O1 -g -Wall -Wextra -Wno-unused-parameter -DARDUINOJSON_STRING_LENGTH_SIZE=4 \
              -DNIMBUS_NATIVE -DNIMBUS_DOCS_SWITCHABLE $(CURL_CFLAGS) -MMD -MP $(INCLUDES)
 LDFLAGS   := $(CURL_LIBS) -lpthread
 

@@ -10,6 +10,7 @@
 
 #include "../../src/agent/tools_plain_send.h"   // VoiceSent
 #include "hosted_paid.h"
+#include "nimbus/net/tg_reply_drain.h"   // TgSend
 #include "nimbus/orch/ability_route.h"
 #include "nimbus/orch/clip_probe.h"
 #include "nimbus/orch/seam_meter.h"
@@ -42,6 +43,12 @@ inline std::string fromBase64(const char* s, size_t n) {
   return out;
 }
 
+// What became of a spoken reply: the device's outcome, and what only the daemon's side needs.
+struct HostedVoiceSent : agent::plainsend::VoiceSent {
+  std::string words;     // those of the notes that arrived: all of it, or as far as it went
+  bool unsure = false;   // the note it stopped at went out whole and Telegram did not confirm it: the chat may have it
+};
+
 struct HostedMouth {
   static constexpr size_t kClipMax = 2u * 1024 * 1024;   // one note is about 220 KB
 
@@ -49,25 +56,28 @@ struct HostedMouth {
   std::function<nimbus::orch::AbilityView()> view;
   std::function<void()> gone;                    // Cumulo refused its last way: closed until its next list
   std::string voice, voiceFor;                   // ttsVoice, and the provider it was chosen for (ttsProv)
-  // One upload to the chat; false when it did not go.
-  std::function<bool(const std::string& chat, const std::string& mp3)> upload;
+  // One upload to the chat.
+  std::function<nimbus::net::TgSend(const std::string& chat, const std::string& mp3)> upload;
   std::function<std::string()> receipt;          // Telegram's id of that message
   std::function<bool()> paused;                  // the limit is reached: no further paid call
 
   // The words as one to four notes, in order. It stops at the first that does not arrive.
-  agent::plainsend::VoiceSent say(const std::string& chat, const std::string& text) const {
+  HostedVoiceSent say(const std::string& chat, const std::string& text) const {
     namespace o = nimbus::orch;
-    agent::plainsend::VoiceSent s;
+    HostedVoiceSent s;
     const o::VoicePlan plan = o::planVoiceNotes(text);
     s.why = plan.refusal;
     const uint32_t start = paidNow();
     for (size_t i = 0; i < plan.notes.size(); ++i) {
-      if (paused && paused()) return s.why = "paid calls are paused", s;
+      if (paused && paused()) return s.why = "paid calls are paused", s.account = true, s;   // the owner's limit: no member's news
       if (!o::voiceNoteFits(paidNow() - start, i, o::textChars(plan.notes[i]))) return s.why = o::voiceBudgetText(), s;
       const std::string mp3 = clip(plan.notes[i], s);
       if (mp3.empty()) return s;
-      if (!upload(chat, mp3)) return s.why = "Telegram did not accept it", s;
+      const nimbus::net::TgSend sent = upload(chat, mp3);
+      s.unsure = sent == nimbus::net::TgSend::Unconfirmed;
+      if (sent != nimbus::net::TgSend::Ok) return s.why = "Telegram did not accept it", s;
       if (!s.notesSent++) s.receipt = receipt();
+      s.words += (s.words.empty() ? "" : " ") + plan.notes[i];
     }
     s.delivered = s.notesSent > 0;
     return s;

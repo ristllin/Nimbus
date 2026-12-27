@@ -4,7 +4,7 @@
 # class core bytes=3280 ceiling=3280 entries=68 sha8=0b4b075d
 # class device_notes bytes=2819 ceiling=2819 entries=101 sha8=6a046da7
 # class stubs bytes=958 ceiling=958 entries=42 sha8=120cf2c4
-# class tool_results bytes=15304 ceiling=15304 entries=888 sha8=8b5cdba4
+# class tool_results bytes=15411 ceiling=15411 entries=893 sha8=21580604
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12877 ceiling=13312 entries=144 sha8=7114807e
@@ -875,10 +875,13 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	5e352219	16	"queue
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b9936a87	86	"voice replies are off (device_control config ttsOn true turns them on): sent as text, "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	de6c509c	43	"this instance has no speech: sent as text, "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	869671f4	94	"voice replies are off (the owner can turn them on under Assistant > Abilities): sent as text, "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d9cdad0f	43	"the web chat plays no sound: sent as text, "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	2d7ea152	51	"Nothing can speak right now. Replies come as text. "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d33fff0d	33	"voice note delivered, message_id "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	5bfacf03	26	"voice note not delivered: "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c27db5e2	25	"; parts delivered first: "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	ba59269e	14	", characters: "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	3e2c4c19	49	"may not have arrived: Telegram did not confirm it"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b95f8113	105	"not spoken: voice replies are off; device_control config ttsOn true turns them on, at the owner's request"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	05335c9c	75	"not spoken: the speaker volume is 0; device_control config sfxVol raises it"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c6802215	21	"spoken on the speaker"
@@ -978,6 +981,8 @@ tool_results	nimbusd/src/hosted_e2_device.h	e96848ef	13	"device.status"
 tool_results	nimbusd/src/hosted_speech.h	7543b37f	64	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 tool_results	nimbusd/src/hosted_speech.h	7e599b76	21	"paid calls are paused"
 tool_results	nimbusd/src/hosted_speech.h	7d4a42dd	26	"Telegram did not accept it"
+tool_results	nimbusd/src/hosted_speech.h	e3b0c442	0	""
+tool_results	nimbusd/src/hosted_speech.h	36a9e7f1	1	" "
 tool_results	nimbusd/src/hosted_speech.h	9372c470	5	"model"
 tool_results	nimbusd/src/hosted_speech.h	c96c6d5b	5	"input"
 tool_results	nimbusd/src/hosted_speech.h	c57d7e92	5	"voice"

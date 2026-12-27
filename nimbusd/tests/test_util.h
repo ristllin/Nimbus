@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <string>
 
+#include "../src/json_size.h"   // every test is built as the daemon is
+
 // test_util - a dependency-free assertion harness for the nimbusd host tests.
 //
 // nimbusd is a plain Makefile target (like harness-lab), not a PlatformIO

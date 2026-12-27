@@ -728,6 +728,14 @@ class Engine2Host {
   }
   // Lane E2-FIX7: the instance's ceiling is reached (no paid engine-2 request runs).
   bool paused() const { return o_.paused && o_.paused(); }
+  // Lane E2-FIX650: the owner's accounts are no member's news, as on a board: his limit's and key's lines go to a chat of his role,
+  // every other chat gets the one neutral line (plain::accountWords).
+  plain::LimitChat limitChatOf(const std::string& chat) const {
+    return plain::LimitChat{false, chat == o_.chatId || roleOf(chat) == nimbus::orch::Role::Admin};
+  }
+  std::string pausedLineFor(const std::string& chat) const {
+    return plain::accountWords(limitChatOf(chat).owner, kPausedLine, chat);
+  }
   // The answer to the owner's /compact: queued (or already queued), or the pause line while paused (no summary
   // runs past the ceiling, so none is promised).
   std::string compactCommand() {
@@ -1012,14 +1020,6 @@ class Engine2Host {
     g.services = [this](std::vector<plain::ServiceState>& out) { servicesFor(out); };   // E2-FBK1
     g.limitChat = [this](const std::string& chat) { return limitChatOf(chat); };
     return g;   // no inbound screen (the instance has no classifier) and no per-provider limit
-  }
-  // Lane E2-FIX650: the owner's accounts are no member's news, as on a board: his limit's and key's lines go to a chat of his role,
-  // every other chat gets the one neutral line (plain::accountWords).
-  plain::LimitChat limitChatOf(const std::string& chat) const {
-    return plain::LimitChat{false, chat == o_.chatId || roleOf(chat) == nimbus::orch::Role::Admin};
-  }
-  std::string pausedLineFor(const std::string& chat) const {
-    return plain::accountWords(limitChatOf(chat).owner, kPausedLine, chat);
   }
 
   // ---- lane E2-Z2 (G01): fail-over, the stand-in and the park's re-check ---------------------------
@@ -1532,7 +1532,7 @@ class Engine2Host {
     return s == nimbus::orch::AbilityState::Ok || s == nimbus::orch::AbilityState::Paused;
   }
   // One reply spoken into a Telegram chat, by the `send` tool in a turn.
-  agent::plainsend::VoiceSent sendVoice(const std::string& chat, const std::string& text) {
+  HostedVoiceSent sendVoice(const std::string& chat, const std::string& text) {
     const std::string signTo = attended_ && telegramTurn() ? curChat_ : std::string();
     if (!signTo.empty()) o_.turnProgress(signTo, true, std::string());
     HostedMouth m = o_.mouth(signTo);

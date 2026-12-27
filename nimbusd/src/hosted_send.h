@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -10,6 +11,7 @@
 #include "nimbus/orch/media_label.h"            // validRef
 #include "nimbus/orch/path_rules.h"             // storePathFor
 #include "nimbus/orch/turn_images.h"            // sniffImageMime
+#include "hosted_speech.h"                      // HostedVoiceSent
 #include "posix_files.h"
 #include "posix_fs.h"
 
@@ -35,13 +37,19 @@ struct HostedSendParts {
   std::function<std::string()> ownerChat;                      // the owner's Telegram chat ("" none)
   std::function<void(const std::string& chat, const std::string& text)> deliver;
   std::function<void(const std::string& chat, const std::string& text)> sent;   // lane E2-SML3: a text went (its row)
-  // One upload to Telegram: kind "photo" or "document"; false when it did not go (no bot, refused).
-  std::function<bool(const std::string& chat, const std::string& kind, const std::string& name,
+  // One upload to Telegram: kind "photo", "document" or "voice"; NotSent with no bot.
+  std::function<nimbus::net::TgSend(const std::string& chat, const std::string& kind, const std::string& name,
                      const std::string& bytes, const std::string& caption)>
       media;
   // Lane E2-HST1: whether a reply can be spoken now, and one that is. Null: this instance cannot.
   std::function<nimbus::orch::AbilityState()> voice;
-  std::function<agent::plainsend::VoiceSent(const std::string& chat, const std::string& text)> sendVoice;
+  std::function<HostedVoiceSent(const std::string& chat, const std::string& text)> sendVoice;
+  // What the last send came to beyond the device's result (engine thread; hostedSend reads it).
+  struct Reach {
+    bool unsure = false;   // an upload Telegram did not confirm
+    size_t chars = 0;      // how much of a reply that was cut short arrived as voice notes
+  };
+  std::shared_ptr<Reach> reach = std::make_shared<Reach>();
   PosixFiles* files = nullptr;
   std::string photoDir;                                        // <hash>.bin of each photo kept
 };
@@ -75,8 +83,10 @@ inline ps::FileSent upload(const HostedSendParts& p, const std::string& chat, co
                            const std::string& bytes, bool photoOnly, const std::string& caption) {
   const bool image = *nimbus::orch::sniffImageMime((const uint8_t*)bytes.data(), bytes.size()) != '\0';
   if (photoOnly && !image) return ps::FileSent::NotImage;
-  if (!p.media || !p.media(chat, image ? "photo" : "document", name, bytes, caption)) return ps::FileSent::Busy;
-  return ps::FileSent::Queued;
+  using nimbus::net::TgSend;
+  const TgSend sent = p.media ? p.media(chat, image ? "photo" : "document", name, bytes, caption) : TgSend::NotSent;
+  p.reach->unsure = sent == TgSend::Unconfirmed;
+  return sent == TgSend::Ok ? ps::FileSent::Queued : ps::FileSent::Busy;
 }
 
 // A stored file the person may read (the store's read rule), uploaded whole.
@@ -131,12 +141,28 @@ inline ps::SendDeps deps(const HostedSendParts& p) {
     return true;
   };
   d.sendVoice = [p](const std::string& chat, const std::string& text) {
-    const ps::VoiceSent v = p.sendVoice(chat, text);
-    if (v.delivered && p.sent) p.sent(chat, text);
+    const HostedVoiceSent v = p.sendVoice(chat, text);
+    p.reach->unsure = v.unsure;
+    p.reach->chars = v.delivered ? 0 : nimbus::orch::textChars(v.words);
+    if (!v.words.empty() && p.sent) p.sent(chat, v.delivered ? text : v.words);   // what the chat has, no more
     return v;
   };
   d.speak = [](const std::string&, std::string&) { return false; };   // never reached: speak is not offered
   return d;
+}
+
+// A failed send, as far as it is known: one that Telegram did not confirm may be in the chat, and part of a spoken reply is.
+inline void addReach(const HostedSendParts::Reach& reach, nimbus::orch::ToolResult& r) {
+  namespace tr = agent::plain::texts::tool_results;
+  if (r.success) return;
+  if (reach.unsure) {
+    const size_t parts = r.error.find(tr::kSendVoiceParts);
+    r.error = tr::kSendUnsure + (parts == std::string::npos ? std::string() : r.error.substr(parts));
+  }
+  if (!reach.chars) return;
+  const std::string far = tr::kSendVoiceChars + std::to_string((unsigned long long)reach.chars);
+  r.error += far;
+  if (!r.output.empty()) r.output += far;   // another person's chat reads this one (ToolResult::failAccount)
 }
 
 }  // namespace hostedsend
@@ -149,15 +175,26 @@ inline nimbus::orch::ToolResult hostedSend(const HostedSendParts& p, const agent
                                            ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who) {
   namespace tr = agent::plain::texts::tool_results;
   using nimbus::orch::AbilityState;
-  if (std::string(a["kind"] | "") != "voice") return agent::plainsend::send(d, a, who);
+  *p.reach = HostedSendParts::Reach();
+  const auto sent = [&](ArduinoJson::JsonObjectConst args) {
+    nimbus::orch::ToolResult r = agent::plainsend::send(d, args, who);
+    hostedsend::addReach(*p.reach, r);
+    return r;
+  };
+  if (std::string(a["kind"] | "") != "voice") return sent(a);
   const AbilityState can = p.voice && p.sendVoice ? p.voice() : AbilityState::NoKey;
   const bool page = hostedsend::target(p, a["chat"] | "", who, false) == p.webChat;   // it plays no sound
-  if (can == AbilityState::Ok && !page) return agent::plainsend::send(d, a, who);
+  if (can == AbilityState::Ok && !page) return sent(a);
   ArduinoJson::JsonDocument text;
   text.set(a);
   text["kind"] = "text";
-  nimbus::orch::ToolResult r = agent::plainsend::send(d, text.as<ArduinoJson::JsonObjectConst>(), who);
-  if (r.success) r.output = (can == AbilityState::Off ? tr::kSendVoiceOffHosted : page ? tr::kSendVoiceNone : tr::kSendVoiceNobody) + r.output;
+  nimbus::orch::ToolResult r = sent(text.as<ArduinoJson::JsonObjectConst>());
+  if (!r.success) return r;
+  const char* why = tr::kSendVoiceNobody;
+  if (!p.voice) why = tr::kSendVoiceNone;
+  else if (can == AbilityState::Off) why = tr::kSendVoiceOffHosted;
+  else if (can == AbilityState::Ok) why = tr::kSendVoicePage;
+  r.output = why + r.output;
   return r;
 }
 inline bool registerHostedSend(nimbus::orch::ToolRegistry& reg, const HostedSendParts& p) {

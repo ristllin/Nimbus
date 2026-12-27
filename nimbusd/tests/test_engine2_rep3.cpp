@@ -57,12 +57,12 @@ struct Host {
     o.dayStartMin = [] { return uint16_t(240); };
     o.deliver = [this](const std::string& chat, const std::string& text) { sent.push_back({chat, text}); };
     o.transport = &model;
-    o.send.allowed = [](const std::string& chat) { return chat == "555"; };
+    o.send.allowed = [](const std::string& chat) { return chat == "555" || chat == "556"; };
     o.send.ownerChat = [] { return std::string("555"); };
     o.send.media = [this](const std::string& chat, const std::string& kind, const std::string& name,
                           const std::string& bytes, const std::string& caption) {
       uploads.push_back({chat, kind, name, bytes, caption});
-      return true;
+      return chat == "556" ? nimbus::net::TgSend::Unconfirmed : nimbus::net::TgSend::Ok;   // 556: its answer is lost
     };
   }
   std::string start() {
@@ -132,6 +132,12 @@ void caseSend(ndtest::Ctx& c) {
   (void)h.host->say("owner", "send it to a stranger", "web");
   c.ok(has(h.body(6), "not sent: no allowed Telegram chat") && h.uploads.size() == 2,
        "a chat that is not approved gets nothing");
+  h.model.push(sp::call("send", R"({"kind":"file","path":"notes/list.txt","chat":"556"})"));
+  h.model.push(sp::say("Maybe."));
+  (void)h.host->say("owner", "send it to the other one", "web");
+  c.ok(has(h.body(8), "may not have arrived: Telegram did not confirm it") && !has(h.body(8).substr(h.body(8).rfind("tool_result")), "not sent"),
+       "an upload whose answer is lost is not told as refused");
+  h.uploads.pop_back();
   std::string why;
   c.ok(h.model.verify(why), "the script was used exactly (" + why + ")");
   ndtest::rmTree(dir);

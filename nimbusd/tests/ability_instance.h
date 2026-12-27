@@ -2,6 +2,7 @@
 // A whole Virtual Nimbus on engine 2 for the tests of what it does beside the chat (lane E2-HST1: pictures, voice), over
 // the daemon's own parts and offline: a scripted head, an injected transport for everything else. No key is real.
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -51,7 +52,15 @@ struct AbilityInst {
   struct Http : harness_test::FakeHttpTransport {
     std::string slowPath;   // how long each request to it takes on the test clock
     int takesS = 0;
+    std::function<void(const std::string& path)> during;   // while each request is out
+    std::string stopPath;   // the daemon is told to stop during a request to it, which ends the wait for the answer
     bool exec(const agent::HttpRequest& q, agent::HttpResponse& out, std::string& err) override {
+      if (during) during(q.path);
+      if (!stopPath.empty() && has(q.path, stopPath)) {
+        seen.push_back(q);
+        nimbusd::gDaemonStop.store(true);
+        return err = "no response", false;
+      }
       const bool ok = FakeHttpTransport::exec(q, out, err);
       if (takesS && has(q.path, slowPath)) nimbusd::vclock::advance(takesS);
       return ok;
@@ -68,6 +77,7 @@ struct AbilityInst {
   std::vector<std::string> uploads;                         // "chat kind name" of each file sent to Telegram
   std::vector<std::string> uploaded;                        // and its bytes
   bool takesUploads = true;                                 // Telegram accepts them
+  bool silentUploads = false;                               // it takes them, and its answer is lost
   int uploadSec = 0;                                        // and how long each takes, by the test clock
 
   // `env`: the one key it has ("" none). `wire`: the instance's own transport instead of `http` (to a stand-in on this
@@ -78,13 +88,17 @@ struct AbilityInst {
     if (*env) setenv(env, "cumulo_sk_test_ability", 1);
     begin(wire);
   }
-  // The daemon ends and starts again over the same volume.
-  void again(bool wire = false) {
+  // The daemon ends and starts again over the same volume, or over a `copy` of it: what a kill at that moment left.
+  void again(bool wire = false, const std::string& copy = std::string()) {
     eng->stop();
     host.reset();
     api.reset();
     eng.reset();
     rig.reset();
+    if (!copy.empty()) {
+      rmTree(dir);
+      (void)std::rename(copy.c_str(), dir.c_str());
+    }
     begin(wire);
   }
   void begin(bool wire) {
@@ -212,7 +226,8 @@ struct AbilityInst {
       uploads.push_back(chat + " " + kind + " " + name);
       uploaded.push_back(bytes);
       nimbusd::vclock::advance(uploadSec);
-      return takesUploads;
+      using nimbus::net::TgSend;
+      return silentUploads ? TgSend::Unconfirmed : takesUploads ? TgSend::Ok : TgSend::Refused;
     };
     nimbusd::bindEngine2Memory(*rig, eo);
     return eo;

@@ -5,6 +5,8 @@
 #include <mutex>
 #include <string>
 
+#include "json_size.h"
+
 // daemon_config - HarnessConfig inputs over environment + an optional config
 // file (§3.1). Secrets (provider keys, Telegram bot token, Tavily key) arrive
 // from the process environment - in the container they come from a mounted

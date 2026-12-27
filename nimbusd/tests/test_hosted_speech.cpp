@@ -143,7 +143,8 @@ void caseText(ndtest::Ctx& c) {
   i.told();
   (void)i.on();
   std::string r = i.turn(kWords, "owner");
-  c.ok(has(r, tr::kSendVoiceNone) && i.paid() == 0 && has(i.ring(), "The figs want water today"), "on the web page: as text: " + r);
+  c.ok(has(r, tr::kSendVoicePage) && !has(r, "no speech") && i.paid() == 0 && has(i.ring(), "The figs want water today"),
+       "on the web page: as text, because the page plays no sound: " + r);
   c.eqi(i.post("clr_oaiKey=1").status, 200, "the key is taken out");
   r = i.turn();
   c.ok(has(r, tr::kSendVoiceNobody) && i.paid() == 0, "no key: as text: " + r);
@@ -164,6 +165,62 @@ void caseText(ndtest::Ctx& c) {
   m.http.script.push_back(answer("api.openai.com", kSay, 401, "{\"error\":{\"code\":\"invalid_api_key\"}}"));
   r = m.turn(kWords, "777");
   c.ok(m.paid() == 1 && has(r, "voice note not delivered") && !has(r, "401") && !has(r, "key"), "a member's assistant reads that, not the state of the owner's key: " + r);
+}
+
+// What stands in `chat`'s conversation as the assistant's.
+std::vector<std::string> saidTo(const Inst& i, const std::string& chat) {
+  o::MsgQuery q;
+  q.sessionId = chat;
+  q.limit = 10;
+  std::vector<std::string> out;
+  for (const auto& m : i.rig->episodic().query(q))
+    if (m.role == "assistant") out.push_back(m.text);
+  return out;
+}
+
+void caseCutShort(ndtest::Ctx& c) {
+  std::printf("  (d) a reply that stops part way\n");
+  std::string words;
+  for (int k = 0; k < 12; ++k) words += kWords.substr(0, 20) + std::to_string(k) + kWords.substr(20) + " ";
+  const nimbus::orch::VoicePlan plan = nimbus::orch::planVoiceNotes(words);
+  const std::string far = std::string(tr::kSendVoiceParts) + "1" + tr::kSendVoiceChars + std::to_string(nimbus::orch::textChars(plan.notes[0]));
+  std::string err;
+  Inst i("hsp-d3");
+  (void)i.rig->telegramAccess().approve("777", "Bob", err);
+  i.told();
+  (void)i.on();
+  i.http.script.push_back(sound(mp3(400)));
+  i.http.script.push_back(answer("api.openai.com", kSay, 500, "{}"));
+  std::string r = i.turn(words, "555", "777");
+  c.ok(plan.notes.size() == 2 && i.uploads.size() == 1 && has(r, far), "how far the text went: " + r);
+  c.ok(saidTo(i, "777") == std::vector<std::string>{plan.notes[0]}, "the words of the note that arrived stand in that person's conversation, no others");
+  i.http.script.push_back(answer("api.openai.com", kSay, 500, "{}"));
+  r = i.turn(words, "555", "777");
+  c.ok(saidTo(i, "777").size() == 1 && !has(r, "characters"), "with none arrived: nothing");
+  i.http.script.push_back(sound(mp3(400)));
+  i.silentUploads = true;
+  r = i.turn(words, "555", "777");
+  c.ok(has(r, tr::kSendUnsure) && !has(r, "not delivered") && !has(r, "did not accept"), "an upload whose answer is lost: it may have arrived: " + r);
+  c.ok(saidTo(i, "777").size() == 1 && i.uploads.size() == 2, "it stands in no conversation, and no second note follows");
+}
+
+void caseVoiceAlone(ndtest::Ctx& c) {
+  std::printf("  (b) a voice chosen alone, as the page sends it\n");
+  Inst i("hsp-b3");
+  i.told();
+  c.ok(has(i.call("GET", "/api/orch").body, "\"ttsProv\":\"openai\""), "the page shows the one that speaks");
+  c.eqi(i.on("&ttsVoice=nova").status, 200, "the owner picks one of its voices");
+  i.http.script.push_back(sound(mp3(60)));
+  (void)i.turn();
+  c.ok(has(i.lastTo(kSay).body, "\"voice\":\"nova\""), "and hears it: " + i.lastTo(kSay).body);
+  Inst m("hsp-b4", "MISTRAL_API_KEY");
+  m.told();
+  (void)m.on();
+  c.eqi(m.post("ttsVoice=gb_jane_neutral").status, 200, "the same with a Mistral key");
+  m.http.script.push_back(answer("api.mistral.ai", kSay, 200, "{\"audio_data\":\"" + base64(mp3(60)) + "\"}"));
+  (void)m.turn();
+  c.ok(has(m.lastTo(kSay).body, "\"voice\":\"gb_jane_neutral\"") && has(m.call("GET", "/api/orch").body, "\"ttsProv\":\"mistral\""),
+       "Mistral speaks with it: " + m.lastTo(kSay).body);
 }
 
 void caseLong(ndtest::Ctx& c) {
@@ -197,6 +254,31 @@ void caseLong(ndtest::Ctx& c) {
   i.http.script.push_back(sound(mp3(400)));
   r = i.turn(words);
   c.ok(i.uploads.size() == 6 && i.paid() == 7, "the limit is reached by the first: the second is not asked for");
+}
+
+void caseMemberLimit(ndtest::Ctx& c) {
+  std::printf("  (d) the owner's limit in a member's reply\n");
+  std::string words, err;
+  for (int k = 0; k < 12; ++k) words += kWords + " ";
+  Inst m("hsp-d2");
+  (void)m.rig->telegramAccess().approve("777", "Bob", err);
+  m.told();
+  (void)m.on();
+  m.limitAt() = m.counted() + 1;
+  m.http.script.push_back(sound(mp3(400)));
+  JsonDocument a;
+  a["kind"] = "voice";
+  a["text"] = words;
+  std::string args;
+  serializeJson(a, args);
+  m.model.push(sp::call("send", args));
+  m.model.push(sp::say("Done."));
+  (void)m.host->say("777", "Tell me.", "tg");   // the limit ends this turn before the head reads the result
+  m.limitAt() = 0;
+  (void)m.host->say("777", "And now?", "tg");
+  const std::string r = m.model.last().body;
+  c.ok(m.uploads.size() == 1 && m.paid() == 1 && has(r, "voice note not delivered") && !has(r, "paid calls are paused"),
+       "a member's assistant reads later that it stopped, not that the owner's limit was reached: " + r.substr(r.rfind("tool_result")));
 }
 
 void caseWhole(ndtest::Ctx& c) {
@@ -234,17 +316,45 @@ void caseWhole(ndtest::Ctx& c) {
   c.ok(nimbusd::fromBase64("QU*D", 4).empty() && nimbusd::fromBase64("Q", 1).empty(), "anything else is nothing");
 }
 
+// Mistral's sound is base64 inside JSON: every length a note can have must arrive, not only the short ones.
+void caseMistralLength(ndtest::Ctx& c) {
+  std::printf("  (e) Mistral's sound, at every length of a note\n");
+  std::string words;
+  while (words.size() < 380) words += kWords + " ";
+  for (int frames : {60, 118, 348, 520}) {
+    const std::string clip = mp3(frames);
+    const std::string what = std::to_string(clip.size()) + " bytes";
+    Inst i("hsp-e3", "MISTRAL_API_KEY");
+    i.told();
+    (void)i.on("&ttsProv=mistral");
+    i.http.script.push_back(answer("api.mistral.ai", kSay, 200, "{\"audio_data\":\"" + base64(clip) + "\"}"));
+    const std::string r = i.turn(frames < 200 ? kWords : words);
+    c.ok(i.paid() == 1 && i.uploaded.size() == 1 && i.uploaded[0] == clip, what + ", his own key: it arrives as it came: " + r);
+  }
+}
+
 void caseTelegram(ndtest::Ctx& c) {
   std::printf("  (f) Telegram's request\n");
   harness_test::FakeHttpTransport http;
   nimbusd::TelegramChannel ch("1:TEST", &http, ndtest::scratchDir("hsp-f") + ".off");
   http.script.push_back(answer("api.telegram.org", "/sendVoice", 200, "{\"ok\":true,\"result\":{\"message_id\":4711}}"));
   std::string err;
-  c.ok(ch.sendMedia("555", "voice", "voice-reply.mp3", mp3(2), "", err) && err.empty(), "sendVoice takes it");
+  using nimbus::net::TgSend;
+  c.ok(ch.sendMedia("555", "voice", "voice-reply.mp3", mp3(2), "", err) == TgSend::Ok && err.empty(), "sendVoice takes it");
   const std::string& body = http.seen.back().body;
   c.ok(has(body, "name=\"voice\"; filename=\"voice-reply.mp3\"\r\nContent-Type: audio/mpeg\r\n\r\n" + mp3(2)) && !has(body, "caption"), "an MP3, as the field Telegram names");
   c.eqi((long)nimbusd::lastMediaId().load(), 4711, "and its message's id is known");
-  c.ok(!ch.sendMedia("555", "film", "a", "b", "", err) && http.seen.size() == 1, "an unknown kind is not sent");
+  c.ok(ch.sendMedia("555", "film", "a", "b", "", err) == TgSend::NotSent && http.seen.size() == 1, "an unknown kind is not sent");
+  const struct { int status; const char* why; TgSend end; } ends[] = {
+      {0, "Timeout was reached: no response", TgSend::Unconfirmed}, {0, "Couldn't connect to server", TgSend::NotSent},
+      {400, "", TgSend::Refused}, {413, "", TgSend::Refused}, {429, "", TgSend::NotSent}, {502, "", TgSend::Unconfirmed}};
+  for (const auto& e : ends) {
+    Exchange x = answer("api.telegram.org", "/sendVoice", e.status, "{}");
+    x.err = e.why;
+    http.script.push_back(x);
+    err.clear();
+    c.ok(ch.sendMedia("555", "voice", "v.mp3", "x", "", err) == e.end && !err.empty(), "HTTP " + std::to_string(e.status) + " " + e.why + ": " + err);
+  }
 }
 
 // Cumulo's list with these voices, as rows of voice_out.
@@ -286,6 +396,14 @@ void caseCumulo(ndtest::Ctx& c) {
   i.http.script.push_back(routed(kOverMistral, audioData(clip)));
   (void)i.turn();
   c.ok(has(i.lastTo(kSay).body, "\"voice\":\"fr_marie_neutral\""), "a Mistral voice he chose is asked for: " + i.lastTo(kSay).body);
+
+  std::string words;
+  while (words.size() < 380) words += kWords + " ";
+  for (int frames : {348, 520}) {
+    i.http.script.push_back(routed(kOverMistral, audioData(mp3(frames))));
+    (void)i.turn(words);
+    c.ok(i.uploaded.back() == mp3(frames), "a longer note arrives whole, too: " + std::to_string(mp3(frames).size()) + " bytes");
+  }
 
   Inst b("hsp-g2", "CUMULO_API_KEY");
   b.list(200, voices(kMistralBare));
@@ -352,8 +470,12 @@ int main() {
   caseOn(c);
   caseOther(c);
   caseText(c);
+  caseVoiceAlone(c);
   caseLong(c);
+  caseCutShort(c);
+  caseMemberLimit(c);
   caseWhole(c);
+  caseMistralLength(c);
   caseTelegram(c);
   caseCumulo(c);
   caseListChanges(c);

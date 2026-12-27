@@ -42,12 +42,19 @@ inline constexpr char kNotKeptLine[] =
 inline constexpr char kTooManyWaitLine[] =
     "Too many messages are waiting, so your oldest one will not be answered. Send it again later.";
 
+// The Telegram update a message came with, and the bot that had it: every bot counts its own (lane E2-HST1). id 0: none.
+struct TgUpdateId {
+  int64_t bot = 0;
+  int32_t id = 0;
+};
+
 struct WaitingMessage {
   std::string id;   // "" when it could not be kept
   std::string chat, text;
   uint64_t at = 0;    // when it was received
   uint32_t row = 0;   // the history's newest row then: a /clear after it takes the message along
   std::vector<PhotoIn> photos;
+  TgUpdateId update;
   // Its turn's mark: how many times it started (0: never), and the newest row at the last start.
   int starts = 0;
   uint32_t startRow = 0;
@@ -68,6 +75,13 @@ class WaitingMessages {
   }
   // That, oldest first; once.
   std::vector<WaitingMessage> takeLeft() { return std::exchange(left_, {}); }
+  // The newest update of `bot` among them, before they are taken; 0: none (lane E2-HST1).
+  int32_t newestLeft(int64_t bot) const {
+    int32_t newest = 0;
+    for (const WaitingMessage& m : left_)
+      if (m.update.bot == bot) newest = std::max(newest, m.update.id);
+    return newest;
+  }
 
   // Keeps `m` and answers its id; "" when nothing is kept (no folder set, past the bounds, or the volume refused).
   std::string add(const WaitingMessage& m, uint64_t nowMs) {
@@ -83,6 +97,10 @@ class WaitingMessages {
     doc["text"] = m.text;
     doc["at"] = m.at;
     doc["row"] = m.row;
+    if (m.update.id) {
+      doc["update"]["bot"] = m.update.bot;
+      doc["update"]["id"] = m.update.id;
+    }
     for (size_t i = 0; i < m.photos.size(); ++i) {
       const PhotoIn& p = m.photos[i];
       JsonObject o = doc["photos"].add<JsonObject>();
@@ -164,6 +182,7 @@ class WaitingMessages {
     m.text = doc["text"] | "";
     m.at = doc["at"] | uint64_t(0);
     m.row = doc["row"] | uint32_t(0);
+    m.update = TgUpdateId{doc["update"]["bot"] | int64_t(0), doc["update"]["id"] | int32_t(0)};
     if (fsutil::readFile(markPath(m.id), mark)) {
       unsigned row = m.row;
       if (std::sscanf(mark.c_str(), "%d %u", &m.starts, &row) != 2) m.starts = 1;

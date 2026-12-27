@@ -1,0 +1,6 @@
+{
+  "lane": "E2-HST1",
+  "allowance_bytes": 1024,
+  "static_dram_bytes": 0,
+  "why": "Lane E2-HST1 (v6.5.0) is the hosted daemon, which is in no device image. Two parts of it are in code devices share. Part 1: in a turn that has read outside content the owner can still set a reminder for, or write to, his own other chat (the rails and the schedule tool); measured on esp32s3-cyd-e2 in one tree, 6,123,186 to 6,123,718 B, +532 B. Part B: a made picture has a name of its own (own_name.h, one call in files_subsystem.cpp); not measured as an image, about 450 B by the board's compiler on that call alone. The three result lines of PC-0784 in texts.h add 0 B: no device file uses them, and three objects that include the header are the same size with and without them. Together about 980 B, rounded up to 1,024 B."
+}

@@ -196,10 +196,18 @@ static void caseMcpWait(ndtest::Ctx& c, NimbusdRig& rig) {
   go = true;
   (void)eng.dispatchRead([] { return std::string("done"); }).get();
   c.ok(first.status == 200 && first.body.find("\"id\":7") != std::string::npos && first.body.find("still running") != std::string::npos &&
-           first.body.find("images/") != std::string::npos,
-       "a call that has started says so, with its id: " + first.body);
+           first.body.find("already be paid for") != std::string::npos && first.body.find("listed under Files") != std::string::npos,
+       "a call that has started says so, with its id, and where a picture stands: " + first.body);
+  c.ok(first.body.find("Look for") == std::string::npos && first.body.find("before you") == std::string::npos, "facts, no order");
+  c.ok(HttpControl::kMcpWaitMs == 24000, "it is said before the sidecar in front of the instance gives up, after 25 seconds");
   c.ok(second.status == 503 && second.body.find("engine busy") != std::string::npos, "one that has not: busy");
   c.eqi(ran.load(), 1, "and it never runs after its client gave up");
+  go = false;
+  const HttpControl::McpReply other = HttpControl::mcpReply(eng, R"({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"agent_spawn"}})", 300);
+  go = true;
+  (void)eng.dispatchRead([] { return std::string("done"); }).get();
+  c.ok(other.body.find("still running") != std::string::npos && other.body.find("icture") == std::string::npos, "another call names no picture: " + other.body);
+  ran = 1;
   const HttpControl::McpReply third = HttpControl::mcpReply(eng, call, 5000);
   c.ok(third.status == 200 && third.body.find("\"result\"") != std::string::npos && ran == 2, "asked again, it runs once");
   eng.stop();

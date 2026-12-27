@@ -49,8 +49,10 @@ static void checkTokenRotationResetsOffset(ndtest::Ctx& c, const std::string& di
     TelegramChannel ch("111:OLD-SECRET", &tg, offsetPath);
     std::vector<nimbus::tg::Update> ups;
     std::string err;
-    c.ok(ch.poll(0, ups, err), "poll succeeds");
+    c.ok(ch.poll(0, ups, err) && ch.begin(5001, 5001), "poll succeeds");
+    ch.taken();
     c.eqi(ch.offset(), 5002, "offset advanced and persisted for bot 111");
+    (void)ch.begin(5002, 5002);   // and the process ends over the next one
   }
   // A restart with a DIFFERENT bot must not reuse bot 111's offset: getUpdates
   // with offset 5002 on the new bot answers ok with an empty result forever and
@@ -67,6 +69,9 @@ static void checkTokenRotationResetsOffset(ndtest::Ctx& c, const std::string& di
     c.ok(ch.poll(0, ups, err), "poll succeeds");
     c.ok(tg.paths[0].find("offset=0") != std::string::npos,
          "the new bot's first poll asks from 0, so its messages are served");
+    c.ok(ch.begin(5002, 5002) && ch.begin(5002, 5002), "what bot 111 ended over says nothing about this bot's update");
+    c.ok(ch.begin(1, 1), "its own first one");
+    ch.taken();
     c.eqi(ch.offset(), 2, "the new bot's own update advances its own offset");
   }
   // The same bot with a regenerated secret keeps its offset: update ids continue
@@ -154,6 +159,29 @@ static void checkCum995HtmlSendMode(ndtest::Ctx& c, const std::string& offsetPat
   }
 }
 
+// ---- 7. an update that ends the process: begun twice, then passed by. An album counts as one.
+static void checkTries(ndtest::Ctx& c, const std::string& path) {
+  FakeTg tg;
+  for (int start = 1; start <= 2; ++start) {
+    TelegramChannel ch("7:t", &tg, path);
+    c.eqi(ch.offset(), 0, "Telegram is asked for it again");
+    c.ok(ch.begin(31, 34), "begun, start " + std::to_string(start));
+  }
+  TelegramChannel ch("7:t", &tg, path);
+  c.ok(!ch.begin(31, 34), "not a third time");
+  ch.taken();
+  c.eqi(ch.offset(), 35, "all of the album is passed by");
+  c.ok(ch.begin(35, 35), "the next one starts at its first try");
+  // The process ends after the message was put on the volume and before the offset moved.
+  TelegramChannel after("7:t", &tg, path);
+  after.waitsAlready(34);
+  c.eqi(after.offset(), 35, "an older one that waits says nothing about it");
+  after.waitsAlready(35);
+  c.eqi(after.offset(), 36, "the message waits on the volume: Telegram is not asked for it again");
+  after.waitsAlready(90);
+  c.eqi(after.offset(), 36, "with nothing begun the offset stays");
+}
+
 int main() {
   ndtest::Ctx c;
   std::printf("=== telegram channel (T2, offline, fake server) ===\n");
@@ -203,8 +231,17 @@ int main() {
       c.eq(ups[0].chatId, "555", "the chat id is message.chat.id (what the gate keys on)");
       c.eq(ups[1].chatId, "999", "the stranger's update is returned too, in wire order");
     }
-    c.eqi(ch.offset(), 1003, "offset advanced past the last whole update (1002 + 1)");
+    c.eqi(ch.offset(), 0, "a poll alone moves nothing: a kill now loses neither");
+    c.ok(ch.begin(1001, 1001), "the first one is begun");
+    ch.taken();
+    c.eqi(TelegramChannel("t", &tg, offsetPath).offset(), 1002, "done with it: a restart asks from the second");
+    c.ok(ch.begin(1002, 1002), "the second one");
+    ch.taken();
+    ch.taken();
+    c.eqi(ch.offset(), 1003, "offset advanced past it, once");
   }
+
+  checkTries(c, dir + "/tg_tries");
 
   // ---- 4. offset DURABILITY: a restart does not re-deliver handled updates --
   {
