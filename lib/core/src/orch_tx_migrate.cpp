@@ -820,7 +820,9 @@ struct Run {
     uint64_t firstT = 0, lastT = 0;
   };
   // The rows the old summary holds: every row up to its pointer, or of several chats read as one only the marked ones.
-  Status eachCovered(const std::function<void(const DayRow&)>& fn) {
+  // `fn` by its own type: eachRow's function calling a second one of the same kind reads as a cycle in the stack gate.
+  template <class Fn>
+  Status eachCovered(const Fn& fn) {
     if (!d.fold.thru) return Status::success();
     return eachRow(0, d.fold.thru, [&](const DayRow& r) {
       if (!d.fold.byRow || r.summed) fn(r);
