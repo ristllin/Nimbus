@@ -1,6 +1,6 @@
 // CUM-62: global search - one palette over settings/actions, files, memory,
 // sessions, and the embedded docs pack; keyboard reachable; results grouped.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, openSearch } from './_helpers.mjs';
 
 test('the search index (static) is pure and keyword-matches', async ({ page }) => {

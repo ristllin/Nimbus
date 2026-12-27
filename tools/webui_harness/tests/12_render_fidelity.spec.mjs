@@ -17,7 +17,7 @@
 //
 // It reads only the rendered DOM, so it also runs unchanged against a real device
 // over LAN (TARGET=device) - there it asserts the device's own contract stays honest.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, assertPane } from './_helpers.mjs';
 
 const TOP = ['home', 'chat', 'memory', 'assistant', 'device'];

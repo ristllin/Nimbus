@@ -3,7 +3,7 @@
 // key lists says "Already reached" only when every account answered its last check, and says otherwise when one
 // failed or none was checked; the Models page says "key accepted, models not checked" for a key the provider
 // accepted before any Verify result. Every name, title, label and text below is made up.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { STATE, ORCH, CONNECTORS } from '../fixtures.mjs';
 

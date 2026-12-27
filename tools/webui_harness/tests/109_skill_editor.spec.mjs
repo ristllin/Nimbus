@@ -6,7 +6,7 @@
 // nothing; "No skill named" is said only when the device's list lacks the id. Opening
 // another skill over unsaved changes asks first. The page's modal settles a dialog still
 // open before it shows another. One case per row of the review's table.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { TOOLS } from '../fixtures.mjs';
 

@@ -7,7 +7,7 @@
 //
 // T4 (host) tier: overrides /api/orch (rows + choices) and /api/models (catalog).
 // Runs unchanged on a real device over LAN (T5/HIL) - only the mock overrides differ.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 function orchPayload() {

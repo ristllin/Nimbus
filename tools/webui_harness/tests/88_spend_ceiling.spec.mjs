@@ -9,7 +9,7 @@
 //   - a model the device prices carries "per 1M" in the picker;
 //   - a web chat send while paused shows the device's reason at once;
 //   - nothing scrolls sideways at 375 px.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { STATE, ORCH, CEILING } from '../fixtures.mjs';
 

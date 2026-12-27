@@ -16,7 +16,7 @@
 //
 // Every check here also runs unchanged against a real device (it only reads console +
 // pageerror), so it is a T4/T5 floor, not a mock-only trick.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, collectErrors } from './_helpers.mjs';
 
 const TOP = ['home', 'chat', 'memory', 'assistant', 'device'];

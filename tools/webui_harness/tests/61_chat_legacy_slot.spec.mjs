@@ -14,7 +14,7 @@
 // contract. It is NOT the default and not CI: it exists to capture the red
 // side of the fix (the bench loop's final poll reads an empty reply) - run it
 // once, save the failure log as evidence, then run the default (fixed) green.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 const REPLY = 'At most 155 g of protein is left today.';

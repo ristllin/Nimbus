@@ -46,6 +46,7 @@ import check_no_harness_lines
 import check_no_prompt_patch
 import check_ota_preserves_nvs
 import check_owner_regressions
+import check_page_script
 import check_plain_ceilings
 import check_price_file
 import check_prompt_ceiling
@@ -234,6 +235,7 @@ def run_host_checks() -> bool:
         ("tg_poll stack budget (lane STACK)", lambda argv: check_tg_poll_stack.main(["--quiet"])),
         ("nothing logs under a spinlock", check_critical_sections.main),
         ("no worker task deletes itself (E2-M1)", check_task_ends.main),
+        ("the web page's script names only what exists and drops no error unseen (E2-PAGE1)", check_page_script.main),
         ("lwip core lock (CRASH2 A03)", check_lwip_core_lock.main),
         ("every device message to a person goes through the notice route (E2-NTC1)", check_notice_route.main),
         ("the owner's account state is marked where its words are made (E2-SML2)", check_account_words.main),

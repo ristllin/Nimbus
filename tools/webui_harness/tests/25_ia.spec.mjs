@@ -3,7 +3,7 @@
 //  - each shows its expected content; Assistant is one page with seven exclusive subtabs
 //  - default is Home; quick actions navigate; reduced-motion respected
 //  - responsive: phone shows the bottom tab bar; content column caps at 1280px
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, collectErrors, openApp } from './_helpers.mjs';
 import { ORCH } from '../fixtures.mjs';
 

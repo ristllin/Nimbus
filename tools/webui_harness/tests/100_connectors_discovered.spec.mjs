@@ -2,7 +2,7 @@
 // discovered.mistral), on the Connectors pane and as one line beside each provider's key on the
 // Models tab, with the hand-entered cards marked "set up by hand". Every name, title and account
 // below is made up. Screenshots land in screenshots/ (or EVIDENCE_DIR) at desktop and phone width.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { STATE, ORCH, CONNECTORS } from '../fixtures.mjs';
 

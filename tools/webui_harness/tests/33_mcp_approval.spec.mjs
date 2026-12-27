@@ -2,7 +2,7 @@
 // device-dialed MCP server pending owner approval shows a pending state with
 // Approve/Deny that flip the connectors-blob "appr" bit via the owner-gated
 // /api/connectors write. Enforcement/persistence live in N4; N1 renders + writes.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 async function openConnectors(page) {

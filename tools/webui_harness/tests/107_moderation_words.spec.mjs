@@ -4,7 +4,7 @@
 // people get no answer, that the owner, the web page and voice are never screened, that
 // with no one else approved the two checks cost nothing, and that the third switch is
 // about downloaded files in anyone's chat, not about guests. Screenshot for a person.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 const SHOT_DIR = process.env.SHOT_DIR || 'screenshots';

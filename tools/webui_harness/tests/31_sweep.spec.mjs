@@ -2,7 +2,7 @@
 // result state. Each enumerated action (upload, chat, calibrate, pair, OTA
 // check, Wi-Fi scan, wake-ups, safety) is driven and asserted to finish in a
 // visible, non-pending result - nothing just disappears.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, confirmModal } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 

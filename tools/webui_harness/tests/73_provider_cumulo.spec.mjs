@@ -7,7 +7,7 @@
 // T4 (host) tier: overrides /api/orch with a complete payload that mirrors
 // buildOrchState (providers keyed by name in render order, cumulo first). Runs
 // unchanged on a real device over LAN (T5/HIL) - only the mock overrides differ.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 // A complete /api/orch payload: each provider carries the full shape applyOrch

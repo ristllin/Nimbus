@@ -1,6 +1,6 @@
 // CUM-57: chat upgrades - file picker + drag-and-drop upload into chat, with a
 // progress/result feedback state, reusing /api/files/upload.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 async function openChat(page) {

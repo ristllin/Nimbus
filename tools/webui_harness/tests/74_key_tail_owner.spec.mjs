@@ -5,7 +5,7 @@
 //
 // T4 (host) tier: /api/orch is overridden with a payload in buildOrchState's shape. Each
 // state is captured at desktop and phone width; set E2Z74_SHOTS to a folder to keep them.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 const prov = (hasKey, extra) => ({

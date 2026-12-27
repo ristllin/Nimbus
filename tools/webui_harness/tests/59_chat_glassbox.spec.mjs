@@ -5,7 +5,7 @@
 // the newest owner turn still in flight (user row present, no reply yet) floats.
 // Regression guard for the "wall of ~40 tool calls after saying hi" report, where
 // the orphan dump stacked every past reply-less turn's trace with no context.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 // Newest-first, exactly as the episodic store returns it (loadChatHistory reverses).

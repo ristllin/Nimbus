@@ -10,7 +10,7 @@
 //
 // Reads the visible DOM, so it also runs against a real device over LAN
 // (TARGET=device) unchanged.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 import { STATE } from '../fixtures.mjs';
 

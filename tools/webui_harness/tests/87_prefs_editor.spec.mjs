@@ -2,7 +2,7 @@
 // every rule (pending ones with an Approve link, nodash ones with the filter
 // note), Add posts action=add and refreshes, Remove posts action=remove, and
 // an add that is too long or empty surfaces the device's plain-words error.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 const RULES = {

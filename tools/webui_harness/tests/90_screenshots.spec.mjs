@@ -1,7 +1,7 @@
 // Screenshot archive (CUM-25 visual confirmation, CUM-74 evidence): capture each
 // destination on desktop and phone into screenshots/. Regenerable QA artifacts,
 // not committed. Run: npx playwright test 90_screenshots
-import { test } from '@playwright/test';
+import { test } from './_test.mjs';
 import { seedToken, openApp, assertPane } from './_helpers.mjs';
 
 const DESTS = ['home', 'chat', 'memory', 'assistant', 'device'];

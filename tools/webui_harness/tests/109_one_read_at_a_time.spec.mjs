@@ -2,7 +2,7 @@
 // refused small network buffers and one large answer (/api/models) arrived with part of it twice. The page now
 // reads the device one answer at a time (a GET of /api/ holds its turn until its body has arrived), fetches the model
 // lists only when Models shows, and says so in the Models section when they fail to load.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
 
 const SHOT_DIR = process.env.SHOT_DIR || 'screenshots';
@@ -120,7 +120,7 @@ test('a hung read is aborted and the next read runs alone', async ({ page }) => 
       hungAt = Date.now();
       return;   // never answered
     }
-    if (hungAt && !abortedAt) startedDuringHang.push(path);
+    if (hungAt && !abortedAt) startedDuringHang.push([path, Date.now()]);
     try { await route.continue(); } catch (e) {}
   });
   page.on('requestfailed', (r) => { if (r.url().includes('/api/models')) abortedAt = Date.now(); });
@@ -130,7 +130,8 @@ test('a hung read is aborted and the next read runs alone', async ({ page }) => 
   await page.locator('.subtab[data-sp=llm]').click();
   await expect.poll(() => abortedAt, { timeout: 25000 }).toBeGreaterThan(0);
   expect(abortedAt - hungAt).toBeGreaterThanOrEqual(17000);
-  expect(startedDuringHang).toEqual([]);   // nothing ran beside the hung read
+  // Nothing ran beside the hung read. The next read starts at the abort, and the two reports reach this process in either order.
+  expect(startedDuringHang.filter(([, t]) => t < abortedAt - 500)).toEqual([]);
   await expect.poll(async () => page.evaluate(() => window._readQueueLength()), { timeout: 10000 }).toBeLessThan(20);
 });
 

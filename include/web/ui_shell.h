@@ -223,6 +223,7 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 #modalOv .mact button.ghost{background:var(--raise3);color:var(--ink2);font-weight:550}
 #modalOv .mact button.danger{background:var(--crit);color:#2a0710}
 #modalOv .mact button[disabled]{opacity:.45;cursor:not-allowed;filter:none}
+button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 /* Icon rail (CUM-25): on narrower desktops/tablets the sidebar collapses to
    icons only, reclaiming width for the content. Labels return above 1080 px.
    The full nav is still keyboard-reachable; each button keeps its title tooltip. */

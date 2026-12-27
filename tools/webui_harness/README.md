@@ -46,7 +46,11 @@ run in headless CI.
 - `fixtures.mjs` - default `/api/*` JSON (contracts from N2/N3/N5 are stubs here).
 - `server.mjs`   - the mock server (`PORT`, default 8790; serves `/`, `/logo.svg`,
                    `/api/qr`, and default JSON for the `/api/*` surface).
-- `tests/`       - the Playwright specs; `_helpers.mjs` has the shared setup.
+- `tests/`       - the Playwright specs; `_helpers.mjs` has the shared setup. Take `test` and `expect` from
+                   `_test.mjs`, never from Playwright: a mistake in the page's own script then fails the
+                   spec that ran into it, also when a catch of the page hides it. `_states.mjs` is the
+                   device in six real states and the walk over every screen; `_press.mjs` presses a
+                   screen's controls one by one.
 - `run_qa.sh`    - the lane QA entry point (concat check + full suite).
 
 ## Spec coverage (every pane, every feedback state, desktop + phone)
@@ -57,6 +61,10 @@ run in headless CI.
                           renders under sparse and empty `/api` payloads (a page must never
                           die on one absent optional field, and never REQUIRE a field the
                           fixtures do not serve - the fixture-drift guard).
+- `122_state_applied_whole` - every screen in every state draws without a mistake in the script; one step of a
+                          drawing that fails stops no other and is told in the console.
+- `123_controls_act`    - every control of every screen, in every state, is pressed and sends exactly one
+                          write, or does what the spec lists for it; a new silent control fails.
 - `25_ia`              - five destinations, content per destination, Home sessions, no sideways scroll.
 - `31_feedback`        - the feedback helper state machine + button gating + upload success/error.
 - `31_sweep`           - acceptance: no async action ends without a visible result state.

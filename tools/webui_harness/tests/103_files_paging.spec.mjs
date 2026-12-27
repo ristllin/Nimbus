@@ -1,7 +1,7 @@
 // Lane E2-Z78: the whole files listing comes in bounded pages. The server sends one page of the Telegram archive's
 // read-only rows with the first store page and hands a cursor; the page shows what it has, says truly when more
 // exists, fetches more on demand (?arc=<cursor>), and never shows a listing it could not finish as empty.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import { seedToken, openApp, openSearch } from './_helpers.mjs';
 
 const BASE = { present: true, count: 1, bytes: 1240, freeBytes: 1 << 30, shown: 1, listCount: 1, nextOffset: 1, more: false };

@@ -8,7 +8,7 @@
 // Golden render: the list-heavy reply below renders to golden/chat_markdown_list.html
 // (bless with GOLDEN_UPDATE=1, then LOOK at the screenshot before trusting it).
 // Evidence screenshots (desktop + phone, light + dark) go to SHOTS_DIR.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './_test.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
