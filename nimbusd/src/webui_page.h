@@ -5617,7 +5617,7 @@ function loadSkills(){
     $('skStat').textContent=(d.sd?'SD ready - your skills load into new sessions automatically':'No memory card is answering, so only the built-in skills are available.')
       +(d.auto?' - the assistant may approve its own skill changes':'');
     _waiting('sk',false);const auto=$('skAuto'); if(auto)auto.checked=!!d.auto;
-    const sk=SKALL=d.skills||[];if(document.activeElement===$('skId'))skDrop(true);
+    const sk=SKALL=d.skills||[];if(_skWant)skDrop(true);
     if(!sk.length){box.innerHTML='<span class=hint>No skills yet</span>';return sk;}
 
     box.innerHTML=sk.map(s=>{
@@ -5697,9 +5697,9 @@ function skNew(pre){_openModal({kind:'prompt',title:'New skill',body:'Letters, d
     _skLose('Start "'+id+'" empty?').then(ok=>ok?go():_skSay(''));},()=>_skSay('Could not check "'+id+'" - try again.'));});}
 $('skNew')&&($('skNew').onclick=()=>skNew($('skId').value.trim()));
 
-var SKALL=[],_skAct=-1;
+var SKALL=[],_skAct=-1,_skWant;
 function _tx(t,c,x){const e=document.createElement(t);if(c)e.className=c;e.textContent=x;return e;}
-function skDrop(open){const dd=$('skDrop'),inp=$('skId'),q=inp.value.trim().toLowerCase(),
+function skDrop(open){_skWant=open;const dd=$('skDrop'),inp=$('skId'),q=inp.value.trim().toLowerCase(),
   m=open?SKALL.filter(s=>[s.id,s.title,s.desc].some(x=>String(x||'').toLowerCase().includes(q))):[];
   dd.textContent='';_skAct=-1;inp.removeAttribute('aria-activedescendant');
   m.forEach((s,i)=>{const o=_tx('div','',''),t=s.desc||s.title;o.id='skOpt'+i;o.setAttribute('role','option');
@@ -6758,7 +6758,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "ae542705e43f";
+inline constexpr char kWebUiScriptV[] = "04f95a5da4f9";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

@@ -110,6 +110,21 @@ test('arrow keys and Enter load a skill; Escape closes the list', async ({ page 
   await expect(page.locator('#skDrop')).toBeHidden();
 });
 
+test('a list read again does not open the drop-down that was closed, and opens the one that waits for it', async ({ page }) => {
+  await openSkills(page);
+  await page.locator('#skId').focus();
+  await expect(page.locator('#skDrop')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => loadSkills());   // the read that focus started comes in after Escape
+  await expect(page.locator('#skDrop')).toBeHidden();
+  // Pressed before the first list is there: it opens as soon as the list is in.
+  await page.evaluate(() => { document.activeElement.blur(); SKALL = []; });
+  await page.locator('#skId').focus();
+  await expect(page.locator('#skDrop')).toBeHidden();
+  await page.evaluate(() => loadSkills());
+  await expect(opts(page)).toHaveCount(SKILLS.length);
+});
+
 test('pressing elsewhere closes the list', async ({ page }) => {
   await openSkills(page);
   await page.locator('#skId').click();

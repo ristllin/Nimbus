@@ -5786,7 +5786,7 @@ function loadSkills(){
     $('skStat').textContent=(d.sd?'SD ready - your skills load into new sessions automatically':'No memory card is answering, so only the built-in skills are available.')
       +(d.auto?' - the assistant may approve its own skill changes':'');
     _waiting('sk',false);const auto=$('skAuto'); if(auto)auto.checked=!!d.auto;
-    const sk=SKALL=d.skills||[];if(document.activeElement===$('skId'))skDrop(true);
+    const sk=SKALL=d.skills||[];if(_skWant)skDrop(true);
     if(!sk.length){box.innerHTML='<span class=hint>No skills yet</span>';return sk;}
 )====="
     // Join only the metadata a skill actually carries, so a skill with no title/
@@ -5888,9 +5888,9 @@ $('skNew')&&($('skNew').onclick=()=>skNew($('skId').value.trim()));
 // the skills, typing filters them (id, title, desc), a click or arrows and Enter open
 // one as Load does. Every text goes in by textContent: a model or a person wrote it.
 R"=====(
-var SKALL=[],_skAct=-1;
+var SKALL=[],_skAct=-1,_skWant;
 function _tx(t,c,x){const e=document.createElement(t);if(c)e.className=c;e.textContent=x;return e;}
-function skDrop(open){const dd=$('skDrop'),inp=$('skId'),q=inp.value.trim().toLowerCase(),
+function skDrop(open){_skWant=open;const dd=$('skDrop'),inp=$('skId'),q=inp.value.trim().toLowerCase(),
   m=open?SKALL.filter(s=>[s.id,s.title,s.desc].some(x=>String(x||'').toLowerCase().includes(q))):[];
   dd.textContent='';_skAct=-1;inp.removeAttribute('aria-activedescendant');
   m.forEach((s,i)=>{const o=_tx('div','',''),t=s.desc||s.title;o.id='skOpt'+i;o.setAttribute('role','option');
@@ -5906,7 +5906,7 @@ function skPick(id){skDrop(false);_skOpen(id);}
 )====="
 // The field keeps focus while the list is pressed; arrows move, Enter opens the
 // highlighted option (the first when none is), or does what Load does when nothing
-// matches; Escape closes. Focus re-reads the list when it is over 5 s old.
+// matches; Escape closes. Focus re-reads the list when it is over 5 s old; what comes in shows only in a list that is wanted.
 R"=====(
 if($('skDrop')){const inp=$('skId'),dd=$('skDrop');
   inp.onfocus=inp.onclick=()=>{if(Date.now()-_skAt>5000)loadSkills();if(dd.hidden)skDrop(true);};
