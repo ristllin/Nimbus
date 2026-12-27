@@ -70,11 +70,9 @@ bool keyed(orch::Who w) {
 }
 
 // A read of the park, not an ask: this runs on every tool listing, and asking would spend a parked provider's one
-// re-check on nothing. Tavily has a budget and no park.
+// re-check on nothing.
 bool open(orch::Who w, orch::PaidSeam seam, uint32_t now) {
-  const char* slug = orch::whoSlug(w);
-  if (w == orch::Who::Tavily) return !store::providerOverBudget(slug);
-  return !orch::pauseHolds(orch::parkPause(slug, seam, now, /*dueIsOpen=*/true));
+  return !orch::pauseHolds(orch::parkPause(orch::whoSlug(w), seam, now, /*dueIsOpen=*/true));
 }
 
 orch::PaidSeam seamOf(orch::Ability a) {
@@ -144,9 +142,25 @@ orch::AbilityView view(orch::PaidSeam seam) {
 
 orch::AbilityState state(orch::Ability a) { return orch::abilityState(a, view(seamOf(a))); }
 
+orch::AbilityView viewToCall(orch::Ability a) {
+  orch::AbilityView v = view(seamOf(a));
+  uint8_t under = 0;
+  for (uint8_t row = 0;;) {
+    const orch::Who w = orch::abilityRoute(a, v, row).who;   // Auto: there is no such row
+    const uint8_t bit = orch::whoBit(w);
+    if (w == orch::Who::Auto || (v.over & bit)) return v;    // a row over its limit: it is the one that stays, paused
+    if (!(under & bit) && store::providerOverBudget(orch::whoSlug(w))) {
+      v.over |= bit;   // who comes next is asked with that known: Tavily's calls used up, Mistral or Z.ai search
+      continue;
+    }
+    under |= bit;
+    ++row;
+  }
+}
+
 std::unique_ptr<const providers::ProviderDeps> deps() {
   std::unique_ptr<providers::ProviderDeps> pd(new providers::ProviderDeps(deviceProviderDeps()));
-  pd->abilityView = [] { return view(); };
+  pd->abilityView = [] { return viewToCall(orch::Ability::Search); };
   pd->cumuloHead = [](providers::ProviderDeps& d) {
     d.routerBase = [] { return std::string(doorOf(orch::Who::Cumulo).host.c_str()); };
     d.routerKey = [] { return std::string(store::cumuloKey().c_str()); };
@@ -216,7 +230,18 @@ void sendNotice() {
 }
 
 std::string pageJson() {
+  static std::atomic<uint8_t> s_over{0};   // while a write holds the ledger, the page shows the last answer
   orch::AbilityView v = view();
+  uint8_t over = s_over.load();
+  for (uint8_t i = uint8_t(orch::Who::Cumulo); i <= uint8_t(orch::Who::Tavily); ++i) {
+    const uint8_t bit = orch::whoBit(orch::Who(i));
+    bool now = false;
+    if (!(v.keyed & bit)) over &= ~bit;
+    else if (store::overBudgetNow(orch::whoSlug(orch::Who(i)), now)) over = now ? over | bit : over & ~bit;
+    else break;   // the same lock holds them all
+  }
+  s_over.store(over);
+  v.over = over;
   v.chatProv = store::resolvedOrchHost().c_str();
   v.memoryProv = store::embedProvider().c_str();
   return orch::abilitiesJson(v, /*hosted=*/false);

@@ -27,7 +27,6 @@ struct Run {
   size_t requestChars = 0;
   uint32_t sentAtMs = 0;
   const char* payer() const { return nimbus::orch::whoSlug(route.who); }
-  std::string model() const { return route.upstream.empty() ? route.model : route.upstream + "/" + route.model; }
 };
 
 // What the refusal says of itself in a machine's words: the router's reason, else the provider's code or type.
@@ -37,16 +36,16 @@ inline std::string refusalCode(const JsonDocument& doc) {
   return doc["error"]["type"] | "";
 }
 
-// A 200 is read on by the caller (true). Anything else is told in `res`: no answer (counted with its cap when the
-// request went out: the searches may have run), or a refusal with its status and code.
+// A 200 is read on by the caller (true). Anything else is told in `res`: no answer, or none that can be used (counted
+// with its cap when the request went out: the searches may have run), or a refusal with its status and code.
 inline bool answered(const Run& run, int status, const JsonDocument& doc, websearch::Result& res) {
   namespace tr = plain::texts::tool_results;
   if (status == 200) return res.billed = true;
   if (status <= 0) {
     res.err = wire::headTransportError(run.pd, run.sentAtMs, kTimeoutMs);
-    res.billed = wire::lastExchange().noResponse;
+    res.billed = wire::lastExchange().sentForNothing;
     res.noAnswer = !wire::lastExchange().spendFrozen;   // the spend stop answers here too
-    if (res.billed) nimbus::orch::meterSearches(run.payer(), run.route.cap, run.route.unitMicroUsd);
+    if (res.billed) nimbus::orch::meterLostSearch(run.route);
     return false;
   }
   res.status = status;
@@ -59,9 +58,8 @@ inline bool answered(const Run& run, int status, const JsonDocument& doc, websea
 // The answer's words, its sources and its count, as the tool gives them on. No words: one plain line, no second try.
 inline void finish(const Run& run, const JsonDocument& doc, const std::string& reply,
                    const std::vector<websearch::Source>& sources, websearch::Result& res) {
-  nimbus::orch::meterSubAnswer(run.payer(), run.model().c_str(), doc["usage"].as<ArduinoJson::JsonVariantConst>(),
-                               run.requestChars, reply.size(), 0);
-  nimbus::orch::meterSearches(run.payer(), res.searches, run.route.unitMicroUsd);
+  nimbus::orch::meterSearch(run.route, doc["usage"].as<ArduinoJson::JsonVariantConst>(), run.requestChars, reply.size(),
+                            res.searches);
   res.ok = !reply.empty();
   res.noAnswer = reply.empty();
   if (res.ok) res.digest = websearch::answerDigest(reply, sources);

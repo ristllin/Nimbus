@@ -51,7 +51,8 @@ String bareHost(String h) {
 // call emits base64 MP3 and ignores response_format; openai AND cumulo (openai
 // upstream) are raw-binary + response_format-honoring, so cumulo has mistral=false.
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-struct TtsProvider { bool mistral; String host; std::string path, model; String key; String voice; std::string slug; };
+struct TtsProvider { bool mistral; String host; std::string path, model; String key; String voice; std::string slug;
+                     nimbus::orch::AbilityRoute row; };   // of the ability table: what the call counts
 const char* cs(const std::string& s) { return s.c_str(); }
 
 nimbus::orch::AbilityRoute ttsRoute() {
@@ -71,6 +72,7 @@ TtsProvider resolve(const char* voice) {
   p.model = r.model;
   p.voice = nimbus::orch::voiceName(r, voice ? voice : "", store::ttsVoice().c_str(), store::ttsProvider().c_str()).c_str();
   p.slug = nimbus::orch::whoSlug(r.who);
+  p.row = r;
   return p;
 }
 #else
@@ -414,7 +416,12 @@ size_t synthesizeToFile(const String& text, const char* outPath,
   // audio, with no usage), counted toward the monthly spend ceiling, even when the
   // clip arrived cut and is not used. Lane QW4 (CUM-776): so is a request sent with no
   // answer (the provider may have synthesized and billed it).
-  if (res.answered || res.unanswered) nimbus::orch::meterSpeech(prov.slug.c_str(), cs(prov.model), text.length());
+  if (res.answered || res.unanswered)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    nimbus::orch::meterSpeech(prov.row, text.length());
+#else
+    nimbus::orch::meterSpeech(prov.slug.c_str(), cs(prov.model), text.length());
+#endif
   return res.bytes;
 }
 

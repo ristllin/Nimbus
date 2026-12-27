@@ -176,15 +176,19 @@ static void test_nothing_is_sent_when_it_is_off_or_no_key_can() {
   TEST_ASSERT_EQUAL(0, (int)fake::sent.size());
 }
 
-// Two seconds of a compressed note (a second a kilobyte): counted when an answer came, and when none did.
+// Two seconds of a compressed note (a second a kilobyte): counted when an answer came, and when none did. The wallet
+// pays a whole credit for it; an own key 0.003 USD a minute.
 static void test_an_upload_counts_for_who_pays() {
   keys({Who::Cumulo}, "cumulo", kList);
   hear({{200, kHeard}});
   hear({{0, ""}});
   hear({{429, "{}"}});
   TEST_ASSERT_EQUAL(2, (int)fake::metered.size());
-  TEST_ASSERT_EQUAL_STRING("cumulo 150", fake::metered[0].c_str());
-  TEST_ASSERT_EQUAL_STRING("cumulo 150", fake::metered[1].c_str());
+  TEST_ASSERT_EQUAL_STRING("cumulo 10000", fake::metered[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("cumulo 10000", fake::metered[1].c_str());
+  keys({Who::OpenAI}, "openai");
+  hear({{200, kHeard}});
+  TEST_ASSERT_EQUAL_STRING("openai 100", fake::metered[2].c_str());
 }
 
 int main(int, char**) {

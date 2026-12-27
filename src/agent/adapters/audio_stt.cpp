@@ -46,7 +46,8 @@ static String bareHost(String h) {
 // embeddings viaCumuloRouter pattern (CUM-302). All three POST multipart and return
 // {"text":...}, so only host/path/model/key differ.
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-struct SttProvider { String host; std::string path, model; String key; std::string slug; };   // a row of the ability table
+struct SttProvider { String host; std::string path, model; String key; std::string slug;
+                     nimbus::orch::AbilityRoute row; };   // of the ability table: what the call counts
 static const char* cs(const std::string& s) { return s.c_str(); }
 #else
 struct SttProvider { String host; const char* path; const char* model; String key; std::string slug; };
@@ -65,7 +66,7 @@ void setPlaceholderKey(bool on) { s_placeholderKey = on; }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 static SttProvider rowOf(const nimbus::orch::AbilityRoute& r) {
   const ability::Door door = ability::doorOf(r.who);
-  return SttProvider{door.host, nimbus::orch::routedPath(r), r.model, door.key, nimbus::orch::whoSlug(r.who)};
+  return SttProvider{door.host, nimbus::orch::routedPath(r), r.model, door.key, nimbus::orch::whoSlug(r.who), r};
 }
 
 static bool placeholderSet() {
@@ -162,7 +163,11 @@ static void noteToPark(const SttProvider& prov, bool ok, const String& err, cons
 // provider may have transcribed and billed it, so the audio's length counts.
 static void meterIfUnanswered(const SttProvider& prov, const String& err, uint32_t audioMs) {
   if (err != String(nimbus::voice::kErrHttpPrefix) + "0") return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  nimbus::orch::meterTranscription(prov.row, "", audioMs);
+#else
   nimbus::orch::meterTranscription(prov.slug.c_str(), cs(prov.model), "", audioMs);
+#endif
 }
 
 // Shared transcription core: multipart POST (optionally with inline prefix bytes
@@ -243,8 +248,12 @@ static nimbus::voice::SttResult transcribeCommon(const ItemBytes& audio, const c
   // Lane DEF: an answered transcription is billed: the provider's reported usage, else
   // the audio's length (exact for the mic's PCM, conservative for a compressed note) at
   // the model's per-minute price, counts toward the monthly spend ceiling.
-  nimbus::orch::meterTranscription(prov.slug.c_str(), cs(prov.model), resp.c_str(),
-                                   nimbus::orch::audioMsEstimate(fsz, prefix != nullptr));
+  const uint32_t audioMs = nimbus::orch::audioMsEstimate(fsz, prefix != nullptr);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  nimbus::orch::meterTranscription(prov.row, resp.c_str(), audioMs);
+#else
+  nimbus::orch::meterTranscription(prov.slug.c_str(), cs(prov.model), resp.c_str(), audioMs);
+#endif
 
   // Response: {"text":"..."}. Parse via the shared, host-tested core parser (same
   // code path the regression test exercises). It uses a real JSON decoder so ALL

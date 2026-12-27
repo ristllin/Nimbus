@@ -59,8 +59,8 @@ bool acquireWork(uint32_t) { return fake::slotFree; }
 void releaseWork() {}
 }  // namespace arbiter
 namespace ability {
-orch::AbilityView view(orch::PaidSeam seam) {
-  TEST_ASSERT_EQUAL_INT((int)orch::PaidSeam::ImageGen, (int)seam);
+orch::AbilityView viewToCall(Ability a) {   // the limits are asked for: nothing else would hold a call back
+  TEST_ASSERT_EQUAL_INT((int)Ability::ImageMake, (int)a);
   return fake::view;
 }
 Door doorOf(Who w) { return {String(orch::whoSlug(w)) + ".example", String("key-") + orch::whoSlug(w)}; }
@@ -150,7 +150,7 @@ static void test_a_cumulo_key_alone_draws_over_its_list() {
   TEST_ASSERT_EQUAL(0, (int)fake::requests[0].find("POST /router/openai/v1/images/generations HTTP/1.0\r\n"));
   TEST_ASSERT_TRUE(has(fake::requests[0], "\"model\":\"gpt-image-2.6-flare\""));
   TEST_ASSERT_TRUE(has(fake::requests[0], "\"quality\":\"low\""));
-  TEST_ASSERT_EQUAL_STRING("cumulo openai/gpt-image-2.6-flare 440", fake::metered[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("cumulo openai/gpt-image-2.6-flare 440", fake::metered[0].c_str());   // more than its credit
 }
 
 static void test_the_second_model_only_where_the_first_is_not_there() {
@@ -203,6 +203,26 @@ static void test_half_a_picture_is_none_and_counts() {
   }
 }
 
+// "usage" is named and says nothing, or is cut: the picture still counts as its model at its quality.
+static void test_a_usage_that_cannot_be_read_counts_what_the_quality_costs() {
+  keys({Who::OpenAI});
+  for (const char* usage : {"\"usage\":null", "\"usage\":{}", "\"usage\":{\"input_tokens\":0,\"output_tokens\":0}",
+                            "\"usage\":{\"input_tokens\":100,\"outp"}) {
+    TEST_ASSERT_TRUE(draw({http(200, std::string("{") + kPicture + "," + usage + "}")}).bytes != nullptr);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)fake::metered.size(), usage);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("openai 13200", fake::metered[0].c_str(), usage);
+  }
+}
+
+static void test_over_a_monthly_limit_no_picture_is_asked_for() {
+  keys({Who::OpenAI, Who::Cumulo}, kList);
+  fake::view.over = orch::whoBit(Who::OpenAI);
+  const auto p = draw({});
+  TEST_ASSERT_EQUAL_STRING("paused for now: the service behind it is at a limit or does not answer", p.why.c_str());
+  TEST_ASSERT_TRUE(p.account);
+  TEST_ASSERT_EQUAL(0, (int)fake::hosts.size() + (int)fake::metered.size());
+}
+
 static void test_what_never_left_costs_nothing() {
   keys({Who::OpenAI});
   fake::reachable = false;
@@ -227,6 +247,8 @@ int main(int, char**) {
   RUN_TEST(test_the_second_model_only_where_the_first_is_not_there);
   RUN_TEST(test_cumulos_refusal_says_its_reason);
   RUN_TEST(test_half_a_picture_is_none_and_counts);
+  RUN_TEST(test_a_usage_that_cannot_be_read_counts_what_the_quality_costs);
+  RUN_TEST(test_over_a_monthly_limit_no_picture_is_asked_for);
   RUN_TEST(test_what_never_left_costs_nothing);
   return UNITY_END();
 }

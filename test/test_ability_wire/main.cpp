@@ -302,8 +302,12 @@ static void test_a_parked_key_is_not_asked() {
   Rig r({Who::OpenAI, Who::Cumulo});
   r.view.open = orch::whoBit(Who::Cumulo);   // the OpenAI key is parked: paused, and Cumulo does not pay for it
   TEST_ASSERT_FALSE(providers::hostedWebSearchAvailable(r.pd));
-  TEST_ASSERT_FALSE(r.search().ok);
+  TEST_ASSERT_EQUAL_STRING("paused for now: the service behind it is at a limit or does not answer", r.search().err.c_str());
   TEST_ASSERT_EQUAL(0, (int)r.sent());
+  Rig over({Who::OpenAI, Who::Cumulo});   // the owner's monthly limit on its tokens or calls
+  over.view.over = orch::whoBit(Who::OpenAI);
+  TEST_ASSERT_EQUAL_STRING("paused for now: the service behind it is at a limit or does not answer", over.search().err.c_str());
+  TEST_ASSERT_EQUAL(0, (int)over.sent());
 }
 
 static void test_a_search_that_was_not_told_or_is_switched_off_sends_nothing() {
@@ -336,7 +340,8 @@ static void test_the_meter_counts_each_search_at_its_own_price() {
   Rig c({Who::Cumulo});
   c.answer("", 200, kOpenAiAnswer);
   c.search();
-  TEST_ASSERT_EQUAL_UINT64(10000, meteredSearches("cumulo"));
+  // Over Cumulo the wallet pays 2 credits: with its tokens (600) the call counts 20,000.
+  TEST_ASSERT_EQUAL_UINT64(20000 - 600, meteredSearches("cumulo"));
   TEST_ASSERT_EQUAL_UINT32(5400, meteredTokens("cumulo", "openai/gpt-6-luna"));
 }
 
@@ -367,7 +372,7 @@ static void test_an_answer_without_words_is_one_plain_line_and_no_second_try() {
   TEST_ASSERT_TRUE(res.billed);
   TEST_ASSERT_TRUE(res.noAnswer);
   TEST_ASSERT_EQUAL(1, (int)r.sent());
-  TEST_ASSERT_EQUAL_UINT64(10000, meteredSearches("cumulo"));
+  TEST_ASSERT_UINT64_WITHIN(5, 20000, meteredSearches("cumulo"));   // but for its few tokens
 }
 
 static void test_a_search_sent_with_no_answer_counts_its_cap() {
@@ -379,6 +384,28 @@ static void test_a_search_sent_with_no_answer_counts_its_cap() {
   TEST_ASSERT_TRUE(res.billed);
   TEST_ASSERT_EQUAL(1, (int)r.sent());
   TEST_ASSERT_EQUAL_UINT64(20000, meteredSearches("openai"));
+  // An answer came and could not be used: the searches in it were paid for all the same.
+  Exchange broken, half;
+  broken.body = R"({"output":[}])";
+  half.body = R"({"output":[{"type":"web_se)";
+  const struct { const char* what; Exchange answer; } rows[] = {
+      {"broken JSON", broken}, {"half of one", half},
+      {"its headers cut", harness_test::transportCut(0, "response headers cut short")},
+      {"more than the device holds", harness_test::transportCut(0, "response parse failed: NoMemory")}};
+  for (const auto& row : rows) {
+    g_meter.clear();
+    Rig u({Who::OpenAI});
+    u.d.http.script.push_back(row.answer);
+    const auto got = u.search();
+    TEST_ASSERT_FALSE_MESSAGE(got.ok, row.what);
+    TEST_ASSERT_TRUE_MESSAGE(got.billed, row.what);
+    TEST_ASSERT_EQUAL_UINT64_MESSAGE(20000, meteredSearches("openai"), row.what);
+  }
+  g_meter.clear();
+  Rig refused({Who::OpenAI});   // refused: nothing ran
+  refused.answer("", 429, R"({"error":{"message":"m","code":"rate_limit_exceeded"}})");
+  TEST_ASSERT_FALSE(refused.search().billed);
+  TEST_ASSERT_EQUAL_UINT64(0, meteredSearches("openai"));
   // Nothing left the device: nothing counts.
   g_meter.clear();
   Rig n({Who::OpenAI});

@@ -116,13 +116,7 @@ struct Row {
   const plain::image_tool::Ask& ask;
   const uint32_t deadline;
   const char* payer() const { return orch::whoSlug(route.who); }
-  std::string model() const { return route.upstream.empty() ? route.model : route.upstream + "/" + route.model; }
-  std::string quality() const { return orch::imageQuality(route, ask.quality); }
-
-  void meter(const char* usage) const {
-    if (usage) orch::meterImage(payer(), model().c_str(), quality().c_str(), usage);
-    else orch::meterSeamMicro(orch::SpendSeam::ImageGen, payer(), orch::routedImageMicro(model(), quality()));
-  }
+  void meter(const char* usage) const { orch::meterPicture(route, orch::imageQuality(route, ask.quality), usage); }
 
   orch::Tried failed(Picture& p, const std::string& why, bool account = false) const {
     p.why = why;
@@ -200,7 +194,13 @@ Picture make(const plain::image_tool::Ask& ask) {
   Picture p;
   p.why = tr::kNoPicture;
   const uint32_t deadline = millis() + kDeadlineMs;
-  const bool gone = orch::eachRoute(orch::Ability::ImageMake, ability::view(orch::PaidSeam::ImageGen), [&](const orch::AbilityRoute& r) {
+  const orch::AbilityView v = ability::viewToCall(orch::Ability::ImageMake);
+  if (orch::abilityState(orch::Ability::ImageMake, v) == orch::AbilityState::Paused) {
+    p.why = plain::texts::tool_results::kAbilityPaused;
+    p.account = true;
+    return p;
+  }
+  const bool gone = orch::eachRoute(orch::Ability::ImageMake, v, [&](const orch::AbilityRoute& r) {
     return Row{orch::imageRouteFor(r, ask.model), ask, deadline}.run(p);
   });
   if (gone) ability::routeRefused(orch::Ability::ImageMake);

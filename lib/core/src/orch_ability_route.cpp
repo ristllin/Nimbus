@@ -105,6 +105,9 @@ namespace {
 
 bool isVoice(Ability a) { return a == Ability::VoiceIn || a == Ability::VoiceOut; }
 bool has(uint8_t mask, Who w) { return w != Who::Auto && (mask & whoBit(w)); }
+uint8_t openFor(Ability a, const AbilityView& v) {
+  return a == Ability::Search || a == Ability::ImageMake ? v.open & ~v.over : v.open;
+}
 
 const RouterAbilityList::Of* listedOf(Ability a, const AbilityView& v) {
   return v.router.list && size_t(a) < kListed ? &v.router.list->of[size_t(a)] : nullptr;
@@ -136,6 +139,7 @@ AbilityRoute unlistedVoice(Ability a, uint8_t attempt) {
   if (!r.known) return r;
   r.who = Who::Cumulo;
   r.upstream = "openai";
+  r.charged = true;   // nobody said that it is not
   return r;
 }
 
@@ -156,6 +160,7 @@ AbilityRoute cumuloRow(Ability a, const AbilityView& v, uint8_t attempt) {
   r.credits = row.credits;
   r.creditsMax = row.creditsMax;
   r.cap = row.cap;
+  r.charged = routerCharges(v.router);
   return r;
 }
 
@@ -221,10 +226,11 @@ Who payerOf(Ability a, const AbilityView& v) {
 // The search of every release before v6.5.0, order and fallbacks: Tavily alone while its budget lasts, else Mistral
 // while it is open, then Z.ai. None open: the first keyed one, which the state then calls paused.
 AbilityRoute oldSearch(const AbilityView& v, uint8_t attempt) {
-  if (has(v.open, Who::Tavily)) return ownRow(Ability::Search, Who::Tavily, attempt);
+  const uint8_t open = openFor(Ability::Search, v);
+  if (has(open, Who::Tavily)) return ownRow(Ability::Search, Who::Tavily, attempt);
   for (Who w : {Who::Mistral, Who::Zai})
-    if (has(v.open, w) && attempt-- == 0) return ownRow(Ability::Search, w, 0);
-  if (attempt || (v.open & kOldSearch)) return AbilityRoute();
+    if (has(open, w) && attempt-- == 0) return ownRow(Ability::Search, w, 0);
+  if (attempt || (open & kOldSearch)) return AbilityRoute();
   return ownRow(Ability::Search, firstKeyed(v, {Who::Tavily, Who::Mistral, Who::Zai}), 0);
 }
 
@@ -513,7 +519,7 @@ AbilityState abilityState(Ability a, const AbilityView& v, bool hosted) {
   if (size_t(a) >= kListed) return shownState(a, v);
   const AbilityRoute r = abilityRoute(a, v);
   if (!r.known) return closedByCumulo(a, v) ? AbilityState::Paused : AbilityState::NoKey;
-  if (!has(v.open, r.who)) return AbilityState::Paused;
+  if (!has(openFor(a, v), r.who)) return AbilityState::Paused;
   return isNew(a, r.who, hosted) && !toldOf(a, r, v) ? AbilityState::NotTold : AbilityState::Ok;
 }
 

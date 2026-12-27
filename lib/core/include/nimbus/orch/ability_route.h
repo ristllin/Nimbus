@@ -44,7 +44,9 @@ struct RouterAbilities {
 struct AbilityView {
   uint32_t setting = 0;       // the owner's choices as stored ("abil"): 0 = everything automatic and on
   uint8_t keyed = 0;          // bit (1 << Who): a key is saved
-  uint8_t open = 0;           // bit (1 << Who): and it is not parked, paused or over its limit
+  uint8_t open = 0;           // bit (1 << Who): and it is not parked or paused
+  uint8_t over = 0;           // bit (1 << Who): the owner's monthly limit on its tokens or calls is reached. Holds
+                              // searches and pictures; voice goes on, as it always did
   uint8_t gone = 0;           // bit (1 << Ability): Cumulo's route was refused since its last list
   std::string voiceInProv, voiceOutProv;   // sttProv, ttsProv as stored
   bool voiceOutOn = true;     // ttsOn
@@ -62,6 +64,7 @@ struct AbilityRoute {
   uint32_t unitMicroUsd = 0;  // 0 = not known
   uint16_t credits = 0, creditsMax = 0;   // Cumulo only (0 = not known)
   uint8_t cap = 0;            // searches in one request
+  bool charged = false;       // Cumulo only: each call takes credits from the wallet
 };
 
 inline constexpr uint8_t whoBit(Who w) { return uint8_t(1u << uint8_t(w)); }

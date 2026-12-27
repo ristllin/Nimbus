@@ -695,6 +695,40 @@ void test_the_place_words() {
   TEST_ASSERT_EQUAL_STRING("the device's web page", thePage(Place::Device));
 }
 
+// The owner's monthly limit on a provider's tokens or calls (the caller asks the ledger): searches and pictures wait,
+// voice goes on as it always did, and only the three old searches move to the next one that is open.
+static void test_a_reached_limit_holds_searches_and_pictures_and_not_voice() {
+  AbilityView v;
+  v.keyed = v.open = whoBit(Who::OpenAI) | whoBit(Who::Anthropic);
+  v.voiceInProv = v.voiceOutProv = "openai";
+  v.setting = withTold(0, Ability::Search, Who::OpenAI, true);
+  v.over = whoBit(Who::OpenAI);
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Paused, (int)abilityState(Ability::Search, v));
+  TEST_ASSERT_EQUAL_INT_MESSAGE((int)Who::OpenAI, (int)abilityRoute(Ability::Search, v).who, "no other key pays");
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Paused, (int)abilityState(Ability::ImageMake, v));
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Ok, (int)abilityState(Ability::VoiceIn, v));
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Ok, (int)abilityState(Ability::VoiceOut, v));
+  v.over = 0;
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Ok, (int)abilityState(Ability::Search, v));
+  v.keyed = v.open = whoBit(Who::Tavily) | whoBit(Who::Mistral) | whoBit(Who::Zai);
+  v.over = whoBit(Who::Tavily) | whoBit(Who::Mistral);
+  TEST_ASSERT_EQUAL_INT((int)Who::Zai, (int)abilityRoute(Ability::Search, v).who);
+}
+
+static void test_a_row_says_whether_the_wallet_pays() {
+  AbilityView v;
+  v.keyed = v.open = whoBit(Who::Cumulo);
+  TEST_ASSERT_TRUE_MESSAGE(abilityRoute(Ability::VoiceIn, v).charged, "no list: nobody said that it is free");
+  for (const bool charged : {true, false}) {
+    const std::string list = std::string(R"({"v":1,"charged":)") + (charged ? "true" : "false") +
+        R"(,"abilities":[{"id":"image","open":true,"via":[{"upstream":"openai","path":"/v1/images/generations","model":"m","credits":2}]}]})";
+    TEST_ASSERT_TRUE(parseRouterAbilities(list, v.router));
+    TEST_ASSERT_EQUAL(charged, abilityRoute(Ability::ImageMake, v).charged);
+  }
+  v.keyed = v.open = whoBit(Who::OpenAI);
+  TEST_ASSERT_FALSE(abilityRoute(Ability::ImageMake, v).charged);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_stored_numbers_are_frozen);
@@ -707,6 +741,8 @@ int main(int, char**) {
   RUN_TEST(test_a_mistral_key_beside_an_openai_key_searches_as_before);
   RUN_TEST(test_a_new_search_is_chosen_by_key_in_one_order);
   RUN_TEST(test_a_parked_key_pauses_the_search_and_moves_nothing);
+  RUN_TEST(test_a_reached_limit_holds_searches_and_pictures_and_not_voice);
+  RUN_TEST(test_a_row_says_whether_the_wallet_pays);
   RUN_TEST(test_a_cumulo_only_search_goes_over_the_router_with_its_cap);
   RUN_TEST(test_without_cumulos_list_its_search_and_pictures_are_closed);
   RUN_TEST(test_a_refused_route_stays_closed_until_the_next_list);

@@ -85,8 +85,8 @@ std::string imageRequestBody(const AbilityRoute& route, const std::string& promp
 inline const char* imageExt(const AbilityRoute&) { return "jpg"; }
 // The whole answer: the picture out of its base64, else why there is none.
 ImageAnswer parseImageAnswer(const std::string& body);
-// What the limits count for a picture whose answer names no usage: the model's own figure at that quality, else (another
-// model, or "high") what the dearest of them costs. `model` may carry its upstream ("openai/...").
+// What the limits count for a picture whose answer names no usage: the 2.5 and 2.6 families' own figures (an unknown
+// quality as the highest), any other model 0.25 USD. `model` may carry its upstream ("openai/...").
 uint64_t routedImageMicro(const std::string& model, const std::string& quality);
 #endif
 

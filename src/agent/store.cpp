@@ -2330,13 +2330,8 @@ static bool overLocked(const std::string& name) {
   return agent::spend::providerAtLimit(name.c_str(), known) || overLedgerBudgetLocked(name, known);
 }
 
-bool providerOverBudget(const String& provider) {
-  if (provider.length() == 0) return false;
-  checkDailySpend(provider);
-  bool known = false;
-  if (agent::spend::providerAtLimit(provider.c_str(), known)) return true;
-  std::lock_guard<std::mutex> lk(g_ledgerMx);
-  const std::string name(provider.c_str());
+// Caller holds g_ledgerMx.
+static bool overThisPeriodLocked(const std::string& name, bool known) {
   // Dated form (prism: the forever-gated wedge) - a stale periodKey reads as a
   // FRESH period, so "wait for the reset day" actually comes true even though
   // a gated provider never records. Unsynced clock (pre-SNTP) falls back to
@@ -2352,6 +2347,27 @@ bool providerOverBudget(const String& provider) {
   }
   return overLedgerBudgetLocked(name, known);
 }
+
+bool providerOverBudget(const String& provider) {
+  if (provider.length() == 0) return false;
+  checkDailySpend(provider);
+  bool known = false;
+  if (agent::spend::providerAtLimit(provider.c_str(), known)) return true;
+  std::lock_guard<std::mutex> lk(g_ledgerMx);
+  return overThisPeriodLocked(std::string(provider.c_str()), known);
+}
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+bool overBudgetNow(const String& provider, bool& over) {
+  bool known = false;
+  over = agent::spend::providerAtLimit(provider.c_str(), known);
+  if (over) return true;
+  std::unique_lock<std::mutex> lk(g_ledgerMx, std::defer_lock);
+  if (!nimbus::sys::webTake(lk)) return false;
+  over = overThisPeriodLocked(std::string(provider.c_str()), known);
+  return true;
+}
+#endif
 
 bool setProviderBudget(const String& provider, uint64_t tokenLimit,
                        uint32_t callLimit, uint8_t resetDay, uint64_t centsLimit) {

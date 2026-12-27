@@ -95,11 +95,11 @@ ImageAnswer parseImageAnswer(const std::string& body) {
 uint64_t routedImageMicro(const std::string& model, const std::string& quality) {
   const size_t slash = model.rfind('/');
   const std::string bare = slash == std::string::npos ? model : model.substr(slash + 1);
-  constexpr uint64_t kHigh = 52680;   // 1,756 output tokens at 30 USD a million
-  if (quality != "low" && quality != "medium") return kHigh;
-  if (!bare.compare(0, 14, "gpt-image-2.5-")) return 13200;
-  if (!bare.compare(0, 14, "gpt-image-2.6-")) return quality == "low" ? 24720 : 43500;
-  return kHigh;
+  const bool v25 = !bare.compare(0, 14, "gpt-image-2.5-"), v26 = !bare.compare(0, 14, "gpt-image-2.6-");
+  if (!v25 && !v26) return 250000;   // gpt-image-2 at high is 210,720
+  if (quality != "low" && quality != "medium") return 52680;   // 1,756 output tokens at 30 USD a million
+  if (v25) return 13200;
+  return quality == "low" ? 24720 : 43500;
 }
 
 }  // namespace orch
