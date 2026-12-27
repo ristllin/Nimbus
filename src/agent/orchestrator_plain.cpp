@@ -984,19 +984,12 @@ const char* railAction(const std::string& tool) {
 }
 
 void noteRail(const plain::TurnCtx& t, const plain::ToolCall& c, bool kept) {
-  const std::string action = railAction(c.name);
-  const std::string why = std::string(kept ? "Waiting for your OK: " : "Blocked by the safety check: ") +
-                          "the assistant wanted to " + action + " after reading a web page or forwarded message";
   // Review C14: the Safety entry keeps a short safe excerpt of the call (a refused call shows nowhere else; a kept one
-  // is also on the pending shelf). Whole here: record() redacts before it clamps (second read C8), so a secret is
-  // never cut in two and a character never split.
-  std::string excerpt = action;
-  excerpt[0] = (char)toupper((unsigned char)excerpt[0]);
-  excerpt += ": " + c.argsJson;
+  // is also on the pending shelf).
+  const nimbus::orch::SafetyEntry e =
+      nimbus::orch::railEntry(kept, railAction(c.name), localChat(String(t.chatId.c_str())) ? "web" : "telegram", t.chatId, c.argsJson);
   alogf("e2: rails %s %s %s", kept ? "kept" : "refused", c.name.c_str(), c.argsJson.c_str());
-  agent::safety::record(kept ? nimbus::orch::SafetyVerdict::Suspected : nimbus::orch::SafetyVerdict::Blocked,
-                        nimbus::orch::kRailSource, localChat(String(t.chatId.c_str())) ? "web" : "telegram", t.chatId,
-                        why, excerpt);
+  agent::safety::record(e.verdict, e.rule, e.channel, e.sender, e.source, e.excerpt);
 }
 
 // RailsDeps::pending: a note change goes to the notes' pending shelf; skill_save is kept waiting in the

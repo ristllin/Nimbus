@@ -262,6 +262,32 @@ static void test_fix650_115_the_list_is_byte_for_byte_as_before() {
       got.c_str());
 }
 
+// A call the rails refused (orchestrator_plain.cpp noteRail): Approve says that it would change nothing, stores no rule, and an
+// entry of before this lane, its two texts the wrong way round, is answered the same. A rule such an Approve once stored
+// stands for nothing: the next refused call is an entry.
+static void test_fix650_approving_a_rails_entry_changes_nothing_and_says_so() {
+  restart(2, 0);   // entry(): as v6.4.1 stored them
+  std::string msg;
+  const auto refused = [] {
+    const SafetyEntry e = nimbus::orch::railEntry(false, "change a note", "telegram", "1000000001", R"({"op":"set"})");
+    return safety::record(e.verdict, e.rule, e.channel, e.sender, e.source, e.excerpt);
+  };
+  TEST_ASSERT_TRUE(refused());
+  TEST_ASSERT_EQUAL(3, safety::g_log.size());
+  for (const std::string id : {safety::g_log.entries()[0].id, safety::g_log.entries()[1].id})
+    for (const AllowScope scope : {AllowScope::Sender, AllowScope::ContentClass, AllowScope::Pattern}) {
+      msg.clear();
+      TEST_ASSERT_EQUAL((int)safety::ApproveResult::Rejected, (int)safety::approve(id, scope, msg));
+      TEST_ASSERT_EQUAL_STRING(nimbus::orch::kRailApprovalLine, msg.c_str());
+    }
+  TEST_ASSERT_EQUAL(0, safety::g_allow.size());
+  std::string outId;
+  TEST_ASSERT_TRUE(safety::g_allow.add(AllowScope::Sender, "1000000001", entry(0, false).source, 1, outId));   // of such an Approve
+  TEST_ASSERT_TRUE(safety::dismiss(safety::g_log.entries()[0].id));   // else the same call again is the same entry
+  TEST_ASSERT_TRUE(refused());
+  TEST_ASSERT_EQUAL(4, safety::g_log.size());
+}
+
 int main() {
   LittleFS.root = std::filesystem::temp_directory_path().string() + "/nimbus-safety-" + std::to_string(::getpid());
   UNITY_BEGIN();
@@ -269,6 +295,7 @@ int main() {
   RUN_TEST(test_fix650_115_the_largest_log_keeps_none_either);
   RUN_TEST(test_fix650_115_a_change_keeps_no_internal_memory);
   RUN_TEST(test_fix650_115_the_list_is_byte_for_byte_as_before);
+  RUN_TEST(test_fix650_approving_a_rails_entry_changes_nothing_and_says_so);
   std::error_code ec;
   std::filesystem::remove_all(LittleFS.root, ec);
   return UNITY_END();

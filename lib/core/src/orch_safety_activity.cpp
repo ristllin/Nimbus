@@ -250,6 +250,20 @@ bool isConcreteAllowValue(const std::string& value) {
   return !trimmed(value).empty();
 }
 
+SafetyEntry railEntry(bool kept, const std::string& action, const std::string& channel, const std::string& sender,
+                      const std::string& argsJson) {
+  SafetyEntry e;
+  e.verdict = kept ? SafetyVerdict::Suspected : SafetyVerdict::Blocked;
+  e.source = kRailSource;
+  e.channel = channel;
+  e.sender = sender;
+  e.rule = std::string(kept ? "Waiting for your OK: " : "Blocked by the safety check: ") + "the assistant wanted to " + action +
+           " after reading a web page or forwarded message";
+  e.excerpt = action + ": " + argsJson;
+  if (e.excerpt[0] >= 'a' && e.excerpt[0] <= 'z') e.excerpt[0] = (char)(e.excerpt[0] - 'a' + 'A');
+  return e;
+}
+
 bool contentClassApprovable(const std::string& rule) {
   return isConcreteAllowValue(rule) && trimmed(rule) != kCoarseModerationRule;
 }

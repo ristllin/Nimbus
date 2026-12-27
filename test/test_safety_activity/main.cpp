@@ -330,10 +330,35 @@ static void test_content_class_not_approvable_for_coarse_rule() {
 // E2-REP2: an entry the new engine's outside-content rails wrote has no effect when approved (the rails never
 // read the allowlist), so approving it is refused with one true line; every other gate's entry is approvable.
 static void test_a_rails_entry_is_not_approvable_because_the_rails_do_not_read_the_allowlist() {
-  TEST_ASSERT_FALSE(allowRulesApply(kRailSource));
-  TEST_ASSERT_TRUE(allowRulesApply("inbound"));
-  TEST_ASSERT_TRUE(allowRulesApply(""));
+  SafetyEntry e;
+  e.rule = kCoarseModerationRule;
+  e.source = "inbound";
+  TEST_ASSERT_TRUE(allowRulesApply(e));
+  e.source = "";
+  TEST_ASSERT_TRUE(allowRulesApply(e));
+  e.source = kRailSource;
+  TEST_ASSERT_FALSE(allowRulesApply(e));
+  e.rule = kRailSource;   // as v6.4.1 and before stored it: the two texts the wrong way round
+  e.source = "Blocked by the safety check: the assistant wanted to change a note after reading a web page or forwarded message";
+  TEST_ASSERT_FALSE(allowRulesApply(e));
   TEST_ASSERT_TRUE(std::string(kRailApprovalLine).find("Standing rules on the Memory page") != std::string::npos);
+}
+
+// Lane E2-FIX650: what the rails write is found by its source, and the sentence is its rule, which the page shows.
+static void test_fix650_a_rails_entry_has_its_sentence_as_the_rule_and_the_rails_as_the_source() {
+  const SafetyEntry kept = railEntry(true, "change a note", "web", "1001", R"({"op":"set"})");
+  TEST_ASSERT_EQUAL((int)SafetyVerdict::Suspected, (int)kept.verdict);
+  TEST_ASSERT_EQUAL_STRING("Waiting for your OK: the assistant wanted to change a note after reading a web page or forwarded message",
+                           kept.rule.c_str());
+  TEST_ASSERT_EQUAL_STRING(kRailSource, kept.source.c_str());
+  TEST_ASSERT_EQUAL_STRING("web", kept.channel.c_str());
+  TEST_ASSERT_EQUAL_STRING("1001", kept.sender.c_str());
+  TEST_ASSERT_EQUAL_STRING(R"(Change a note: {"op":"set"})", kept.excerpt.c_str());
+  const SafetyEntry refused = railEntry(false, "send a message", "telegram", "1001", "{}");
+  TEST_ASSERT_EQUAL((int)SafetyVerdict::Blocked, (int)refused.verdict);
+  TEST_ASSERT_EQUAL_STRING("Blocked by the safety check: the assistant wanted to send a message after reading a web page or forwarded message",
+                           refused.rule.c_str());
+  TEST_ASSERT_TRUE(refused.rule.size() <= 128 && refused.source.size() <= 128);   // what a report to Cumulo takes of each
 }
 
 // The injection rule the device stores is the SPECIFIC matched pattern, so a
@@ -692,6 +717,7 @@ int main(int, char**) {
   RUN_TEST(test_allow_gate_binding_by_source);
   RUN_TEST(test_content_class_not_approvable_for_coarse_rule);
   RUN_TEST(test_a_rails_entry_is_not_approvable_because_the_rails_do_not_read_the_allowlist);
+  RUN_TEST(test_fix650_a_rails_entry_has_its_sentence_as_the_rule_and_the_rails_as_the_source);
   RUN_TEST(test_injection_pattern_is_specific);
   RUN_TEST(test_allow_add_find_revoke_dedup);
   RUN_TEST(test_allow_bounded);
