@@ -293,7 +293,7 @@ String antOrchAgent();       [[nodiscard]] bool setAntOrchAgent(const String& v)
 [[nodiscard]] bool setCustomConv(const String& v);       // "openai"|"mistral"|"anthropic"
 [[nodiscard]] bool setCustomModel(const String& v);
 [[nodiscard]] bool setZaiKey(const String& v);           // Z.ai (GLM) token ("" clears)
-[[nodiscard]] bool setCumuloKey(const String& v);        // Cumulo router key ("" clears)
+[[nodiscard]] bool setCumuloKey(const String& v);        // Cumulo router key ("" clears); another key drops the stored list of abilities
 [[nodiscard]] bool setCumuloBase(const String& v);       // router base URL/host ("" -> default)
 [[nodiscard]] bool setOrchHost(const String& v);         // ""=auto (top of priority)
 [[nodiscard]] bool setProviderPriority(const String& v); // orchestrator-HOST list (human only)

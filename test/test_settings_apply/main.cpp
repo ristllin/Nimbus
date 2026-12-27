@@ -74,6 +74,13 @@ int geti(const std::string& slot, int def = 0) {
 
 // ---- the device's modules, as the writer calls them ---------------------------------------------------------------
 namespace agent {
+namespace ability {
+nimbus::orch::AbilityView view(nimbus::orch::PaidSeam) {   // every key is saved, and Cumulo gave no list
+  nimbus::orch::AbilityView v;
+  if (fake::keyed) v.keyed = v.open = 0x7E;
+  return v;
+}
+}  // namespace ability
 namespace store {
 #define FAKE_STR(G, S, slot)                                        \
   String G() { return String(fake::get(slot).c_str()); }            \
@@ -379,8 +386,12 @@ static void test_an_ability_is_told_by_the_page_and_never_by_the_assistant() {
   st::fromText(*st::find("imageBy"), "imageBy", "openai", v);
   TEST_ASSERT_EQUAL(int(st::Outcome::Applied), int(st::write(*st::find("imageBy"), "imageBy", v, page, err)));
   TEST_ASSERT_EQUAL(int(Who::OpenAI), int(nimbus::orch::abilityBy(fake::abil, Ability::ImageMake)));
-  TEST_ASSERT_TRUE(nimbus::orch::abilityTold(fake::abil, Ability::ImageMake));
-  TEST_ASSERT_FALSE(nimbus::orch::abilityTold(fake::abil, Ability::Search));
+  TEST_ASSERT_EQUAL_HEX32(nimbus::orch::withTold(nimbus::orch::withBy(0, Ability::ImageMake, Who::OpenAI), Ability::ImageMake, Who::OpenAI, true), fake::abil);
+  st::fromText(*st::find("imageBy"), "imageBy", "cumulo", v);   // no list of Cumulo's: the page showed no price
+  const uint32_t openai = fake::abil;
+  TEST_ASSERT_TRUE(page.set(st::Id::ImageBy, "imageBy", v, err));
+  TEST_ASSERT_EQUAL_HEX32(nimbus::orch::withBy(openai, Ability::ImageMake, Who::Cumulo), fake::abil);
+  fake::abil = openai;
   TEST_ASSERT_EQUAL_STRING("openai", agent::settings::currentText("imageBy").c_str());
   fake::keyed = false;
   const uint32_t before = fake::abil;

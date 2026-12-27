@@ -57,7 +57,8 @@ AbilityView cumulo(const std::string& list = kList) {
   return v;
 }
 AbilityView toldAll(AbilityView v) {
-  for (Ability a : {Ability::Search, Ability::ImageMake, Ability::VoiceIn, Ability::VoiceOut}) v.setting = withTold(v.setting, a);
+  for (Ability a : {Ability::Search, Ability::ImageMake, Ability::VoiceIn, Ability::VoiceOut})
+    v.setting = withTold(v.setting, a, abilityRoute(a, v).who, routerCharges(v.router));
   return v;
 }
 void isRoute(const AbilityRoute& r, Who who, AbilityWire wire, const char* model) {
@@ -86,10 +87,11 @@ void test_the_stored_numbers_are_frozen() {
   TEST_ASSERT_EQUAL_HEX32(0x20u, withBy(0, Ability::ImageMake, Who::OpenAI));
   TEST_ASSERT_EQUAL_HEX32(0x80u, withOn(0, Ability::ImageMake, false));
   TEST_ASSERT_EQUAL_HEX32(0x800u, withOn(0, Ability::VoiceIn, false));
-  TEST_ASSERT_EQUAL_HEX32(1u << 28, withTold(0, Ability::Search));
-  TEST_ASSERT_EQUAL_HEX32(1u << 29, withTold(0, Ability::ImageMake));
-  TEST_ASSERT_EQUAL_HEX32(1u << 30, withTold(0, Ability::VoiceIn));
-  TEST_ASSERT_EQUAL_HEX32(1u << 31, withTold(0, Ability::VoiceOut));
+  // Told: a bit of its own, whose key pays (three bits) and whether that key is charged (one).
+  TEST_ASSERT_EQUAL_HEX32(0x1000A000u, withTold(0, Ability::Search, Who::OpenAI, true));
+  TEST_ASSERT_EQUAL_HEX32(0x20010000u, withTold(0, Ability::ImageMake, Who::Cumulo, false));
+  TEST_ASSERT_EQUAL_HEX32(0x40900000u, withTold(0, Ability::VoiceIn, Who::Cumulo, true));
+  TEST_ASSERT_EQUAL_HEX32(0x8C000000u, withTold(0, Ability::VoiceOut, Who::Mistral, true));
 }
 
 void test_a_write_changes_its_own_bits_only() {
@@ -102,7 +104,18 @@ void test_a_write_changes_its_own_bits_only() {
     TEST_ASSERT_EQUAL_HEX32(0, withBy(0, a, Who::OpenAI));
   }
   TEST_ASSERT_EQUAL_HEX32(0, withBy(0, Ability::VoiceIn, Who::OpenAI));
-  TEST_ASSERT_EQUAL_HEX32(0, withTold(0, Ability::Memory));
+  TEST_ASSERT_EQUAL_HEX32(0, withTold(0, Ability::Memory, Who::OpenAI, true));
+  TEST_ASSERT_EQUAL_HEX32((all & ~0xF000u) | 0x1000u, withTold(all, Ability::Search, Who::Cumulo, false));   // the last word stands
+}
+
+// What a notice writes back: the told parts of what it named. A choice or a switch changed meanwhile stays.
+void test_a_merge_takes_the_told_parts_of_the_named_abilities_only() {
+  const uint32_t now = withOn(withBy(0, Ability::Search, Who::Cumulo), Ability::ImageMake, false);
+  const uint32_t before = withTold(now, Ability::Search, Who::OpenAI, true);
+  const uint32_t told = withTold(withBy(0, Ability::Search, Who::Anthropic), Ability::Search, Who::Cumulo, true);
+  TEST_ASSERT_EQUAL_HEX32(withTold(now, Ability::Search, Who::Cumulo, true), mergeTold(before, told));
+  TEST_ASSERT_EQUAL_HEX32(before, mergeTold(before, 0));
+  TEST_ASSERT_EQUAL_HEX32(before, mergeTold(before, 0x0FFFF0FFu));   // no told bit in it: nothing to take
 }
 
 void test_a_number_this_version_does_not_know_reads_as_automatic() {
@@ -434,12 +447,59 @@ void test_the_notice_names_what_opens_who_pays_and_the_most_it_costs() {
          "5 at most. A picture costs about 2, 8 at most. They're used only when needed. To turn them off, open "
          "Assistant > Abilities on the device's web page.",
          abilityNotice(v, false, told));
-  TEST_ASSERT_EQUAL_HEX32((1u << 28) | (1u << 29), told);
+  TEST_ASSERT_EQUAL_HEX32(withTold(withTold(0, Ability::Search, Who::Cumulo, true), Ability::ImageMake, Who::Cumulo, true), told);
   v.setting = told;
   isState(AbilityState::Ok, abilityState(Ability::Search, v));
   isState(AbilityState::Ok, abilityState(Ability::ImageMake, v));
   isText("", abilityNotice(v, false, told));   // told once
-  TEST_ASSERT_EQUAL_HEX32(v.setting, told);
+  TEST_ASSERT_EQUAL_HEX32(0, told);
+}
+
+// A new cost is told before the first time it can happen (ruling 681): who pays and "is charged" are kept with the bit.
+void test_another_payer_or_a_first_charge_is_told_again() {
+  AbilityView v = with({Who::OpenAI, Who::Cumulo});
+  v.router = listOf(kList);
+  v.setting = withTold(0, Ability::Search, Who::OpenAI, true);
+  isState(AbilityState::Ok, abilityState(Ability::Search, v));
+  AbilityView gone = v;   // the OpenAI key is removed: searches would go over Cumulo
+  gone.keyed = gone.open = whoBit(Who::Cumulo);
+  isState(AbilityState::NotTold, abilityState(Ability::Search, gone));
+  uint32_t told = 0;
+  TEST_ASSERT_TRUE(abilityNotice(gone, false, told).find("search the web") != std::string::npos);
+  TEST_ASSERT_EQUAL_HEX32(withTold(withTold(0, Ability::Search, Who::Cumulo, true), Ability::ImageMake, Who::Cumulo, true), told);
+  AbilityView picked = v;   // the assistant picks Cumulo: nobody saw its price
+  picked.setting = withBy(v.setting, Ability::Search, Who::Cumulo);
+  isState(AbilityState::NotTold, abilityState(Ability::Search, picked));
+  AbilityView back = with({Who::OpenAI, Who::Mistral});   // to a search this person had before v6.5.0: nothing new
+  back.setting = v.setting;
+  isState(AbilityState::Ok, abilityState(Ability::Search, back));
+
+  AbilityView included = cumulo(replaced(kList, R"("charged":true)", R"("charged":false)"));
+  TEST_ASSERT_TRUE(abilityNotice(included, false, told).find("included") != std::string::npos);
+  included.setting = told;
+  isState(AbilityState::Ok, abilityState(Ability::Search, included));
+  included.router = listOf(kList);   // the same key is charged now
+  isState(AbilityState::NotTold, abilityState(Ability::Search, included));
+  TEST_ASSERT_TRUE(abilityNotice(included, false, told).find("2 credits") != std::string::npos);
+  included.setting = told;
+  included.router = listOf(replaced(kList, R"("charged":true)", R"("charged":false)"));   // and no longer: nothing to say
+  isState(AbilityState::Ok, abilityState(Ability::Search, included));
+}
+
+// A switch or a choice on the page stands beside the price: told, where there was one to see.
+void test_a_change_on_the_page_is_told_only_beside_a_price() {
+  AbilityView none = with({Who::Cumulo});   // no list yet: the card names no price
+  TEST_ASSERT_EQUAL_HEX32(0, withPageTold(0, Ability::ImageMake, none));
+  none.router = listOf(kList);
+  isState(AbilityState::NotTold, abilityState(Ability::ImageMake, none));
+  TEST_ASSERT_EQUAL_HEX32(withTold(0, Ability::ImageMake, Who::Cumulo, true), withPageTold(0, Ability::ImageMake, none));
+  const AbilityView unpriced = cumulo(R"({"v":1,"abilities":[{"id":"web_search","open":true,"via":[
+    {"upstream":"openai","path":"/v1/responses","model":"gpt-6-luna","cap":2}]}]})");
+  TEST_ASSERT_EQUAL_HEX32(0, withPageTold(0, Ability::Search, unpriced));
+  AbilityView two = with({Who::OpenAI, Who::Cumulo});   // the payer after the change, not the one before it
+  two.router = listOf(kList);
+  const uint32_t by = withBy(withTold(0, Ability::Search, Who::OpenAI, true), Ability::Search, Who::Cumulo);
+  TEST_ASSERT_EQUAL_HEX32(withTold(by, Ability::Search, Who::Cumulo, true), withPageTold(by, Ability::Search, two));
 }
 
 void test_the_notice_for_an_own_key() {
@@ -447,7 +507,7 @@ void test_the_notice_for_an_own_key() {
   isText("Your assistant can now search the web with your OpenAI key. A search costs about $0.01. It's used only when "
          "needed. To turn it off, open Assistant > Abilities on the device's web page.",
          abilityNotice(with({Who::OpenAI}), false, told));
-  TEST_ASSERT_EQUAL_HEX32(1u << 28, told);
+  TEST_ASSERT_EQUAL_HEX32(withTold(0, Ability::Search, Who::OpenAI, true), told);
 }
 
 void test_the_notice_names_each_payer_where_they_differ() {
@@ -468,7 +528,7 @@ void test_the_notice_of_a_hosted_instance_names_voice_too() {
          "your Cumulo key. A search costs about 2 credits, 5 at most. A picture costs about 2, 8 at most. They're used only "
          "when needed. To turn them off, open Assistant > Abilities on your Nimbus page.",
          abilityNotice(v, true, told));
-  TEST_ASSERT_EQUAL_HEX32(7u << 28, told);
+  TEST_ASSERT_EQUAL_HEX32(7u << 28, told & 0xF0000000u);
   v.setting = told;
   isState(AbilityState::Ok, abilityState(Ability::VoiceIn, v, true));
   v.voiceOutOn = true;   // turned on later: a new cost, a word of its own
@@ -476,7 +536,7 @@ void test_the_notice_of_a_hosted_instance_names_voice_too() {
   isText("Your assistant can now answer with voice notes (about 3 credits a minute) with your Cumulo key. It's used only "
          "when needed. To turn it off, open Assistant > Abilities on your Nimbus page.",
          abilityNotice(v, true, told));
-  TEST_ASSERT_EQUAL_HEX32(15u << 28, told);
+  TEST_ASSERT_EQUAL_HEX32(withTold(0, Ability::VoiceOut, Who::Cumulo, true), told);
 }
 
 void test_what_is_included_names_no_price() {
@@ -499,7 +559,7 @@ void test_what_is_included_names_no_price() {
 void test_a_picture_with_the_own_openai_key_is_new_on_a_hosted_instance_only() {
   const AbilityView v = with({Who::OpenAI});
   AbilityView told = v;
-  told.setting = 1u << 28 | 1u << 30;   // search and voice notes were told
+  told.setting = withTold(withTold(0, Ability::Search, Who::OpenAI, true), Ability::VoiceIn, Who::OpenAI, true);
   isState(AbilityState::Ok, abilityState(Ability::ImageMake, told));
   isState(AbilityState::NotTold, abilityState(Ability::ImageMake, told, true));
   uint32_t now = 0;
@@ -507,7 +567,7 @@ void test_a_picture_with_the_own_openai_key_is_new_on_a_hosted_instance_only() {
   told.voiceOutOn = false;
   const std::string said = abilityNotice(told, true, now);
   TEST_ASSERT_TRUE_MESSAGE(said.find("make pictures with your OpenAI key. A picture costs about $") != std::string::npos, said.c_str());
-  TEST_ASSERT_EQUAL_HEX32(7u << 28, now);
+  TEST_ASSERT_EQUAL_HEX32(withTold(0, Ability::ImageMake, Who::OpenAI, true), now);
 }
 
 // A route without a price is not opened by a message that names none.
@@ -528,12 +588,12 @@ void test_pictures_told_then_the_tavily_key_goes_search_is_still_told_first() {
   const std::string first = abilityNotice(v, false, told);
   TEST_ASSERT_TRUE(first.find("make pictures") != std::string::npos);
   TEST_ASSERT_TRUE(first.find("search") == std::string::npos);
-  TEST_ASSERT_EQUAL_HEX32(1u << 29, told);
+  TEST_ASSERT_EQUAL_HEX32(withTold(0, Ability::ImageMake, Who::Cumulo, true), told);
   v.setting = told;
   v.keyed = v.open = whoBit(Who::Cumulo);
   isState(AbilityState::NotTold, abilityState(Ability::Search, v));
   TEST_ASSERT_TRUE(abilityNotice(v, false, told).find("search the web") != std::string::npos);
-  TEST_ASSERT_EQUAL_HEX32(3u << 28, told);
+  TEST_ASSERT_EQUAL_HEX32(withTold(0, Ability::Search, Who::Cumulo, true), told);
 }
 
 // ---- the page's body -----------------------------------------------------------------------------------------------
@@ -639,6 +699,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_stored_numbers_are_frozen);
   RUN_TEST(test_a_write_changes_its_own_bits_only);
+  RUN_TEST(test_a_merge_takes_the_told_parts_of_the_named_abilities_only);
   RUN_TEST(test_a_number_this_version_does_not_know_reads_as_automatic);
   RUN_TEST(test_the_wire_words);
   RUN_TEST(test_the_three_old_searches_keep_their_order_and_their_fallback);
@@ -664,6 +725,8 @@ int main(int, char**) {
   RUN_TEST(test_the_cap_of_a_row_is_held_to_five);
   RUN_TEST(test_an_ability_cumulo_closed_for_now_is_paused);
   RUN_TEST(test_the_notice_names_what_opens_who_pays_and_the_most_it_costs);
+  RUN_TEST(test_another_payer_or_a_first_charge_is_told_again);
+  RUN_TEST(test_a_change_on_the_page_is_told_only_beside_a_price);
   RUN_TEST(test_the_notice_for_an_own_key);
   RUN_TEST(test_the_notice_names_each_payer_where_they_differ);
   RUN_TEST(test_the_notice_of_a_hosted_instance_names_voice_too);

@@ -37,6 +37,10 @@ void routeRefused(nimbus::orch::Ability a);
 // TLS session at once.
 void afterCumuloList(uint32_t budgetMs);
 
+// The Cumulo key was replaced or removed: what Cumulo offered and charged was the other key's, so its list goes. Search
+// and pictures over Cumulo stay closed until the new key's list came.
+void cumuloKeyChanged();
+
 // At boot, while memory is plentiful: the lock's own memory (its first use would else ask for it on a full device, and
 // a refusal there ends the program).
 void begin();

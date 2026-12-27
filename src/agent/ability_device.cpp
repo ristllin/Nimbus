@@ -38,7 +38,7 @@ uint8_t g_gone = 0;
 
 std::atomic<bool> g_asked{false};      // this start's one request for a list that is not there
 std::atomic<bool> g_newToTell{false};
-std::atomic<uint32_t> g_toldNow{0};    // bits handed over since the start: said once even when they could not be stored
+std::atomic<uint32_t> g_toldNow{0};    // what was told and could not be stored: said once in this start all the same
 
 orch::RouterAbilities list(uint8_t* gone = nullptr) {
   std::lock_guard<std::mutex> lk(g_mx);
@@ -88,7 +88,7 @@ orch::PaidSeam seamOf(orch::Ability a) {
 
 std::string newNotice(uint32_t& told) {
   orch::AbilityView v = view();
-  v.setting |= g_toldNow.load();
+  v.setting = orch::mergeTold(v.setting, g_toldNow.load());
   return orch::abilityNotice(v, /*hosted=*/false, told);
 }
 
@@ -172,13 +172,20 @@ void routeRefused(orch::Ability a) {
 
 void afterCumuloList(uint32_t budgetMs) {
   std::string body;
-  const int status = getList(doorOf(orch::Who::Cumulo), budgetMs, body);
+  const Door door = doorOf(orch::Who::Cumulo);
+  const int status = getList(door, budgetMs, body);
+  if (door.key != store::cumuloKey()) return;   // replaced meanwhile: this is not the new key's list
   orch::RouterAbilities now;
   const bool read = status == 200 && body.size() <= orch::kRouterAbilitiesMax && orch::parseRouterAbilities(body, now);
   alogif("abilities: cumulo's list: HTTP %d, %u bytes%s", status, (unsigned)body.size(), read ? "" : ", not used");
   if (!read && status != 404) return;   // no answer, or none this version can read: what is stored stands
   if (!store::setRouterAbilities(read ? body : std::string())) return;
   setList(now);
+}
+
+void cumuloKeyChanged() {
+  setList(orch::RouterAbilities());
+  if (!store::setRouterAbilities(std::string())) alog("abilities: the list of the Cumulo key before could not be removed");
 }
 
 void begin() { std::lock_guard<std::mutex> lk(g_mx); }
@@ -202,9 +209,10 @@ void sendNotice() {
   uint32_t told = 0;
   const std::string text = newNotice(told);
   if (text.empty() || !notice::toOwner(String(text.c_str()), nullptr)) return;   // not accepted: the next look asks again
-  g_toldNow.fetch_or(told);
-  if (!store::changeAbilitySetting([told](uint32_t now) { return now | told; }))
-    alog("abilities: the notice was sent, but that could not be stored");
+  const uint32_t all = orch::mergeTold(g_toldNow.load(), told);
+  const bool stored = store::changeAbilitySetting([all](uint32_t now) { return orch::mergeTold(now, all); });
+  g_toldNow.store(stored ? 0 : all);
+  if (!stored) alog("abilities: the notice was sent, but that could not be stored");
 }
 
 std::string pageJson() {

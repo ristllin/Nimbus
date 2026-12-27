@@ -28,6 +28,8 @@ std::string body;
 int asked = 0;               // GETs of the list
 std::vector<std::string> refreshes, notices;
 bool accept = true;          // the owner's chat takes a message
+void (*meanwhile)() = nullptr;      // what another task does while a notice is sent
+void (*whileReading)() = nullptr;   // ... and while the list is read
 }  // namespace fake
 
 namespace nimbus::errlog {
@@ -76,6 +78,7 @@ nimbus::orch::RefreshAsk request(const char* provider, const char*) {
 namespace notice {
 bool toOwner(const String& text, Resolver, bool, bool) {
   if (fake::accept) fake::notices.push_back(text.c_str());
+  if (fake::meanwhile) fake::meanwhile();
   return fake::accept;
 }
 }  // namespace notice
@@ -85,6 +88,7 @@ int getList(const Door& door, uint32_t, std::string& body) {
   TEST_ASSERT_EQUAL_STRING("my.cumulo.example", door.host.c_str());
   TEST_ASSERT_EQUAL_STRING("tok-cumulo", door.key.c_str());
   body = fake::body;
+  if (fake::whileReading) fake::whileReading();
   return fake::status;
 }
 }  // namespace ability
@@ -142,7 +146,7 @@ static void test_the_list_is_stored_when_it_reads_and_kept_over_a_fault() {
 
 static void test_a_refused_route_is_closed_until_the_next_list() {
   answer(200, kList);
-  fake::setting = nimbus::orch::withTold(nimbus::orch::withTold(0, Ability::Search), Ability::ImageMake);
+  fake::setting = nimbus::orch::withTold(nimbus::orch::withTold(0, Ability::Search, Who::Cumulo, true), Ability::ImageMake, Who::Cumulo, true);
   isState(AbilityState::Ok, Ability::ImageMake);
   ab::routeRefused(Ability::ImageMake);
   isState(AbilityState::NoKey, Ability::ImageMake);
@@ -202,6 +206,62 @@ static void test_a_notice_that_could_not_be_stored_is_not_sent_again_in_this_sta
   TEST_ASSERT_FALSE(ab::noticePending());
 }
 
+// What the owner chose stands: a notice stores only that something was told, whatever the setting was when it was made.
+static void test_a_notice_leaves_every_choice_and_switch_as_it_is() {
+  using namespace nimbus::orch;
+  fake::keys = {{"openai", "tok-o"}, {"anthropic", "tok-a"}};
+  fake::setting = withBy(0, Ability::Search, Who::OpenAI);
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(1, (int)fake::notices.size());
+  fake::keys = {{"anthropic", "tok-a"}, {"cumulo", "tok-cumulo"}};
+  answer(200, kList);
+  fake::setting = withTold(withBy(fake::setting, Ability::Search, Who::Cumulo), Ability::Search, Who::Cumulo, true);   // on the page
+  ab::sendNotice();   // pictures
+  TEST_ASSERT_EQUAL(2, (int)fake::notices.size());
+  TEST_ASSERT_EQUAL_INT((int)Who::Cumulo, (int)abilityBy(fake::setting, Ability::Search));
+  isState(AbilityState::Ok, Ability::Search);
+
+  // Told of one payer, then of another: the second takes the first one's place, and both notices went out once.
+  fake::keys = {{"cumulo", "tok-cumulo"}};
+  fake::setting = withTold(0, Ability::Search, Who::OpenAI, true);
+  ab::sendNotice();   // the OpenAI key is gone: search and pictures over Cumulo
+  TEST_ASSERT_EQUAL(3, (int)fake::notices.size());
+  isState(AbilityState::Ok, Ability::Search);
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(3, (int)fake::notices.size());
+
+  // Pictures were off at the first notice, and are switched on later: they get a notice of their own.
+  fake::setting = withOn(0, Ability::ImageMake, false);
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(4, (int)fake::notices.size());
+  fake::setting = withOn(fake::setting, Ability::ImageMake, true);
+  isState(AbilityState::NotTold, Ability::ImageMake);
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(5, (int)fake::notices.size());
+  isState(AbilityState::Ok, Ability::ImageMake);
+
+  fake::setting = withOn(0, Ability::ImageMake, false);
+  fake::meanwhile = [] { fake::setting = withOn(fake::setting, Ability::ImageMake, true); };   // the page, while it is sent
+  ab::sendNotice();
+  fake::meanwhile = nullptr;
+  TEST_ASSERT_TRUE_MESSAGE(abilityOn(fake::setting, Ability::ImageMake), "the owner's change is lost");
+}
+
+// "charged" and the rows belong to a key: with another one they are nothing.
+static void test_another_cumulo_key_starts_without_a_list() {
+  answer(200, kList);
+  isState(AbilityState::NotTold, Ability::Search);
+  ab::routeRefused(Ability::ImageMake);
+  ab::cumuloKeyChanged();
+  TEST_ASSERT_EQUAL_STRING("", fake::stored.c_str());
+  isState(AbilityState::NoKey, Ability::Search);
+  fake::whileReading = [] { fake::keys["cumulo"] = "tok-other"; };   // the key is replaced while the old one's list is read
+  answer(200, kList);
+  fake::whileReading = nullptr;
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("", fake::stored.c_str(), "a list of the key that is gone");
+  isState(AbilityState::NoKey, Ability::Search);
+}
+
 static void test_a_cumulo_key_without_a_list_asks_for_one_once() {
   ab::g_asked = false;
   ab::tick(260000);
@@ -251,6 +311,8 @@ int main(int, char**) {
   RUN_TEST(test_the_view_reads_the_keys_and_what_holds_them_off);
   RUN_TEST(test_the_notice_goes_out_once_and_is_stored_when_it_was_taken);
   RUN_TEST(test_a_notice_that_could_not_be_stored_is_not_sent_again_in_this_start);
+  RUN_TEST(test_a_notice_leaves_every_choice_and_switch_as_it_is);
+  RUN_TEST(test_another_cumulo_key_starts_without_a_list);
   RUN_TEST(test_a_cumulo_key_without_a_list_asks_for_one_once);
   RUN_TEST(test_the_page_gets_the_table);
   return UNITY_END();

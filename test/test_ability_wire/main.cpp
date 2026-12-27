@@ -80,7 +80,8 @@ struct Rig {
       if (w == Who::Cumulo) TEST_ASSERT_TRUE(orch::parseRouterAbilities(kList, view.router));
     }
     view.open = view.keyed;
-    view.setting = orch::withTold(setting, Ability::Search);   // the notice with its price was handed over
+    view.setting = setting;
+    view.setting = orch::withTold(setting, Ability::Search, orch::abilityRoute(Ability::Search, view).who, true);   // told with its price
     pd = d.contract();
     pd.abilityView = [this] { return view; };
     pd.cumuloHead = [](providers::ProviderDeps& c) {
