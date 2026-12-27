@@ -35,6 +35,22 @@ static void test_request_head_injects_token() {
   TEST_ASSERT_TRUE(head.rfind("\r\n\r\n") == head.size() - 4);
 }
 
+// What the page opened through the cloud needs beside the body (lane E2-FIX650): that a change waits for the running answer
+// (X-Nimbus-Queued, GET /api/loops), and how long a busy device asks it to wait (Retry-After, relay_client.cpp's errorHeaders).
+static std::string keptHeader(const std::string& answer, const std::string& name) {
+  ResponseParser p(4096);
+  p.feed(reinterpret_cast<const uint8_t*>(answer.data()), answer.size());
+  TEST_ASSERT_TRUE(p.complete());
+  for (const auto& h : p.headers())
+    if (h.first == name) return h.second;
+  return "(not kept)";
+}
+static void test_response_keeps_what_the_page_reads() {
+  const std::string end = "Content-Length: 2\r\nConnection: close\r\n\r\n[]";
+  TEST_ASSERT_EQUAL_STRING("1", keptHeader("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nX-Nimbus-Queued: 1\r\n" + end, "X-Nimbus-Queued").c_str());
+  TEST_ASSERT_EQUAL_STRING("7", keptHeader("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 7\r\n" + end, "Retry-After").c_str());
+}
+
 static void test_response_content_length() {
   ResponseParser p(4096);
   std::string r =
@@ -145,6 +161,7 @@ int main() {
   RUN_TEST(test_request_head_injects_token);
   RUN_TEST(test_request_head_rejects_crlf);
   RUN_TEST(test_response_content_length);
+  RUN_TEST(test_response_keeps_what_the_page_reads);
   RUN_TEST(test_response_chunked);
   RUN_TEST(test_response_chunked_dribbled);
   RUN_TEST(test_response_until_close);

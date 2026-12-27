@@ -1,6 +1,8 @@
 #include <unity.h>
 
 #include <cstdio>
+#include <cstdlib>
+#include <new>
 #include <string>
 
 #include "nimbus/settings_menu.h"
@@ -26,6 +28,17 @@ using nimbus::tft::Fb565;
 using nimbus::tft::Rendered;
 using nimbus::tft::renderScreen;
 using nimbus::tft::TapRegion;
+
+// Every memory block made while `counting` (lane E2-FIX650).
+static bool counting = false;
+static int blocks = 0;
+void* operator new(std::size_t n) {
+  blocks += counting;
+  if (void* p = std::malloc(n ? n : 1)) return p;
+  throw std::bad_alloc();
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 void setUp() {}
 void tearDown() {}
@@ -64,6 +77,36 @@ static bool sameState(const SettingsMenu& a, const SettingsMenu& b) {
   const auto va = a.view(), vb = b.view();
   return a.isOpen() == b.isOpen() && va.title == vb.title &&
          va.items == vb.items && va.selected == vb.selected;
+}
+
+// Lane E2-FIX650: the device makes this one call with its interrupts off (src/main.cpp, net::ConfigLockGuard), so a tap makes no
+// memory block there: not for a network of the longest name (32 bytes) either, in both lists.
+static void test_a_tap_on_a_network_makes_no_memory_block() {
+  const std::string longest = "Our Home Network 5 GHz guest 123";
+  TEST_ASSERT_EQUAL(32, longest.size());
+  for (const bool forget : {false, true}) {
+    Config c;
+    SettingsMenu m(c);
+    if (forget) m.setWifiKnown({"cafe-guest", longest});
+    else m.setWifiScan({"cafe-guest", longest});
+    m.open();
+    while (m.view().selected != 3) m.onRotate(+1);   // Connectivity
+    m.onClick();
+    m.onClick();                                      // Wi-Fi
+    for (int i = 0; i < (forget ? 2 : 1); ++i) m.onRotate(+1);
+    m.onClick();
+    TapRegion row{};
+    row.action = TapRegion::Action::MenuRow;
+    row.index = 1;
+    blocks = 0;
+    counting = true;
+    const bool acted = applyMenuTap(m, row);
+    counting = false;
+    TEST_ASSERT_TRUE(acted);
+    TEST_ASSERT_TRUE(forget ? m.wifiForgetRequested() : m.wifiJoinRequested());
+    TEST_ASSERT_EQUAL_STRING(longest.c_str(), m.wifiPickedSsid().c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(0, blocks, forget ? "forget" : "join");
+  }
 }
 
 // 2026-09-29 review (HIGH): the picker's "Factory reset" row and the confirm's
@@ -421,5 +464,6 @@ int main() {
   RUN_TEST(test_mapping_is_not_inert);
   RUN_TEST(test_row_tap_while_adjusting_does_not_move_the_value);
   RUN_TEST(test_setup_code_card_opens_the_enlarged_code_and_returns);
+  RUN_TEST(test_a_tap_on_a_network_makes_no_memory_block);
   return UNITY_END();
 }

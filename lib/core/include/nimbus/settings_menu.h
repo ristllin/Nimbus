@@ -265,8 +265,10 @@ class SettingsMenu {
   // font is 32-126 only) while wifiPickedSsid() hands back the ORIGINAL bytes,
   // because that is what has to go to the radio. Re-seeding while the picker is
   // open is safe: a shrinking list clamps the cursor.
-  void setWifiScan(const std::vector<std::string>& rows) { scan_ = rows; clampSel(); }
-  void setWifiKnown(const std::vector<std::string>& rows) { known_ = rows; clampSel(); }
+  // They also make the room for the pick's own copy (an SSID is at most 32 bytes): the tap that
+  // copies it runs with the interrupts off, where no memory block may be made.
+  void setWifiScan(const std::vector<std::string>& rows) { scan_ = rows; pickedSsid_.reserve(32); clampSel(); }
+  void setWifiKnown(const std::vector<std::string>& rows) { known_ = rows; pickedSsid_.reserve(32); clampSel(); }
 
   // The SSID the pending join/forget request refers to (empty until one is
   // raised). One field serves both because a click raises exactly one request.

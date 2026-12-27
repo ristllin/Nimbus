@@ -216,7 +216,8 @@ has its own lock and can search long while interrupts are off): build the text o
 `swap` or `splice` it in, or copy into a fixed buffer and build the text after the section.
 `tools/release_gate/check_critical_sections.py` fails on one written inside a section, `hlog::log`,
 `hlog::logf`, `push_back` and a `String` built or added to included. It does not follow calls, so
-check what a helper does.
+check what a helper does. It also misses a text set from an expression or a getter (`g_text = a + b;`,
+`g_text = b.c_str();`), an `auto` copy, a copied `std::vector`, and a text that is a member: look for those by eye.
 
 ### ⛔ A worker task never deletes itself
 
