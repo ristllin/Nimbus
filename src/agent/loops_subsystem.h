@@ -148,7 +148,8 @@ void drainWebMutations();
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // Lane E2-FIX5: a staged web mutation waits for drainWebMutations (any task; it ends tg_poll's idle
-// wait, so the change is applied within about a second unless a turn is running).
+// wait, so the change is applied within about a second unless a turn is running). It waits until it is applied, not
+// until it is taken (lane E2-FIX650): GET /api/loops and /api/wakeups tell the page.
 bool webMutationsWaiting();
 // --- engine 2: the schedule tool's view (lane RB-U1b, schedule_device.cpp) -------------------
 // Run `fn` over the live table with the loops lock held (recursive; tg_poll or the turn task).
