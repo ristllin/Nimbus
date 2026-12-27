@@ -362,7 +362,9 @@ void caseAsBefore(ndtest::Ctx& c) {
       c.ok(i.told(nimbusd::kWebChatId) == 0, what + ": no message about the search");
       c.ok(i.said.size() == (engine == 2) && (engine == 1 || (has(i.said[0].second, kPictures) && has(i.said[0].second, "with your OpenAI key"))),
            what + ": pictures on the OpenAI key are told, on engine 2 alone");
-      c.eqi(i.rig->settings().abil, long(engine == 2 ? o::withTold(0, Ability::ImageMake, o::Who::OpenAI, true) : 0), what + ": and only that is stored");
+      const o::Who hears = std::string(k.env) == "MISTRAL_API_KEY" ? o::Who::Mistral : o::Who::OpenAI;
+      const uint32_t both = o::withTold(o::withTold(0, Ability::ImageMake, o::Who::OpenAI, true), Ability::VoiceIn, hears, true);
+      c.eqi(i.rig->settings().abil, long(engine == 2 ? both : 0), what + ": and only that, with listening to voice notes, is stored");
     }
   clearEnv();
   setenv("OPENAI_API_KEY", "sk-test", 1);

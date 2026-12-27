@@ -78,6 +78,7 @@ struct PaidAnswer {
   std::string parked;            // the pause in words
   nimbus::orch::Tried tried;     // a refusal's status and code
   bool account = false;          // the account stands in the way: the reason is the owner's to read, no other person's
+  bool paused = false;           // and this refusal paused the provider: no second try goes through
 };
 
 // A refusal costs nothing. A model or a path that is not there says nothing about the account, so the park hears of the
@@ -89,7 +90,8 @@ inline void paidRefused(PaidAnswer& a, const char* payer, nimbus::orch::PaidSeam
   a.tried.code = o::refusalCode(a.resp.body);
   a.account = !o::readRouterAnswer(a.resp.body).reason.empty();   // what Cumulo says of a refusal is about its account
   if (o::nextAttempt(a.tried.status, a.tried.code)) return o::providerPark().releaseProbe(payer);
-  if (o::providerPark().noteAnswer(payer, seam, keyFp, a.resp.status, a.resp.body, paidNow()) != o::ParkKind::None) a.account = true;
+  a.paused = o::providerPark().noteAnswer(payer, seam, keyFp, a.resp.status, a.resp.body, paidNow()) != o::ParkKind::None;
+  a.account = a.account || a.paused;
 }
 
 inline PaidAnswer postPaid(const PaidDoor& door, const nimbus::orch::AbilityRoute& route, nimbus::orch::PaidSeam seam, PaidPost post) {

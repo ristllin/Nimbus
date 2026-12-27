@@ -72,6 +72,24 @@ inline void engine2Command(NimbusdRig& rig, Engine2Host& host, const Engine2Deli
   (void)rig.handleCommand(chat, text);
 }
 
+// Lane E2-HST1: a voice note's turn, as the device's (telegram.cpp processVoice): what was heard goes back to its sender,
+// then it is the turn's words. It is what a person said, so it is never a command: "/clear yes" said aloud clears nothing.
+// `words`: what the note's own words run as when nothing could be heard ("" when it had none).
+inline void engine2Voice(NimbusdRig& rig, Engine2Host& host, const Engine2Deliver& deliver, const std::string& chat,
+                         const std::string& words, const PhotoIn& p) {
+  if (host.paused()) return deliver(chat, kPausedLine);   // past the ceiling nothing is paid, this neither
+  host.showTyping(chat);
+  const HostedEar::Heard h = rig.hearVoice(p.bytes ? *p.bytes : std::string(), chat);
+  if (h.text.empty()) {
+    const bool owner = rig.telegramAccess().principalFor(chat).owner;
+    deliver(chat, owner && !h.ownerLine.empty() ? h.ownerLine : h.line);
+    if (!words.empty()) (void)host.say(chat, words, "tg");
+    return;
+  }
+  deliver(chat, "\xF0\x9F\x8E\xA4 " + h.text);
+  (void)host.say(chat, voiceWords(*p.note, h.text), "tg");
+}
+
 // Lane E2-HST1: search, pictures and voice over the one ability table (NimbusdRig::abilityView).
 inline void bindEngine2Abilities(NimbusdRig& rig, Engine2Options& o) {
   o.abilityState = [&rig](nimbus::orch::Ability a) { return rig.abilityState(a); };
@@ -98,6 +116,7 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
     return chat == kWebChatId || rig.telegramAccess().mayConverse(chat);
   };
   r.say = [&rig, &host, deliver](const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos) {
+    if (!photos.empty() && photos[0].note) return engine2Voice(rig, host, deliver, chat, text, photos[0]);
     if (nimbus::orch::parseCommand(text).isCommand) return engine2Command(rig, host, deliver, chat, text);
     const char* ch = chat == kWebChatId ? "web" : "tg";
     if (photos.empty()) {

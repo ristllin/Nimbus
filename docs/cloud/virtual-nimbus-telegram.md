@@ -45,9 +45,16 @@ make them one. Each person's role is shown on their chip; click it to cycle
 | **Guest** | Like a user, with tighter storage limits and memories that expire sooner. |
 
 Text and photos are read. A photo, or a whole album, is one message: the assistant
-looks at it if its model can, and otherwise says it could not. A voice note, a video
-or a file gets one line saying what the bot reads. If it came with words, the assistant
-answers those too, and says what it could not open.
+looks at it if its model can, and otherwise says it could not. A video or a file gets
+one line saying what the bot reads. If it came with words, the assistant answers those
+too, and says what it could not open.
+
+A voice note is written down first. The chat gets back what was heard, and the assistant
+answers it like a typed message. A command such as `/clear` has to be typed: said aloud it is
+just words. Writing it down needs a Cumulo, OpenAI or Mistral key; without one the bot
+answers "I can't listen to voice notes yet. Please type it." A note can be several minutes
+long (1 MB), and the recording is not kept. **Assistant**, **Abilities** shows what listening
+costs and whose key pays, and turns it off.
 
 The assistant can also make a picture and send it to the chat. A picture takes up to 90 seconds;
 the chat shows that the assistant is typing, and messages from other chats wait until it is

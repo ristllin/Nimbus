@@ -19,7 +19,8 @@ namespace nimbusd {
 // What this version of the hosted Nimbus can do. An ability outside it reads as switched off everywhere: no tool, no
 // notice, no price told, and its settings are refused.
 inline constexpr uint8_t kHostedAbilities =
-    nimbus::orch::abilityBit(nimbus::orch::Ability::Search) | nimbus::orch::abilityBit(nimbus::orch::Ability::ImageMake);
+    nimbus::orch::abilityBit(nimbus::orch::Ability::Search) | nimbus::orch::abilityBit(nimbus::orch::Ability::ImageMake) |
+    nimbus::orch::abilityBit(nimbus::orch::Ability::VoiceIn);
 inline constexpr bool hostedCan(nimbus::orch::Ability a) { return (kHostedAbilities & nimbus::orch::abilityBit(a)) != 0; }
 
 // Cumulo's answer to GET /router/abilities, kept on the volume, so a restart knows what is open and at what price before

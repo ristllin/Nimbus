@@ -507,7 +507,8 @@ nimbusd::TgInboundIo telegramIo(nimbusd::EngineThread& eng, nimbusd::TelegramCha
 // becomes a turn; anyone else is queued for the owner's approval and told so.
 void pollTelegram(nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng, nimbusd::TelegramChannel& poll, bool engine2Serves) {
   logLine("telegram long-poll started");
-  const nimbusd::TgInboundIo io = telegramIo(eng, poll, engine2Serves);
+  nimbusd::TgInboundIo io = telegramIo(eng, poll, engine2Serves);
+  io.voiceLine = [&rig] { return rig.voiceLine(); };   // E2-HST1
   while (!g_stop.load()) {
     std::vector<nimbus::tg::Update> ups;
     std::string err;

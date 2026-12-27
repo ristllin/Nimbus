@@ -68,12 +68,21 @@ inline PhotoBudget& photoBudget() {
   return b;
 }
 
-// One photo for a turn: its bytes, or the Files entry they are read from at turn time.
+// What came with a voice note: its own words (a caption is rare), and whose note it is when it was forwarded.
+struct VoiceNote {
+  std::string caption;
+  bool forwarded = false;
+  std::string from;
+};
+
+// One photo for a turn: its bytes, or the Files entry they are read from at turn time. Or, with `note` set, a voice note
+// (lane E2-HST1): then `bytes` is the recording and the turn's words are what is heard in it (hosted_voice.h).
 struct PhotoIn {
   std::string project, name;
   std::shared_ptr<const std::string> bytes;
   std::string why;   // set when the channel could not fetch it: what the head is told
   bool tooLarge = false;   // ... because it is over the size limit (kImagePartBytes)
+  std::shared_ptr<const VoiceNote> note;
 };
 
 class HostedPhotos {

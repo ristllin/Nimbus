@@ -1170,6 +1170,7 @@ class WebApi {
       const std::string tail = nimbus::orch::keyowner::keyTail(rig_->cfg().get("TAVILY_API_KEY"));
       if (!tail.empty()) d["tavTail"] = tail;   // E2-Z74: the web-search key's last four characters
     }
+    if (rig_->engineNumber() == 2) voiceChoices(d);
     d["hasTg"] = rig_->cfg().has("TELEGRAM_BOT_TOKEN");
     d["tgLive"] = rig_->cfg().has("TELEGRAM_BOT_TOKEN");
     // The Telegram allowlist (device /api/orch tgAllow): the readiness line reads it
@@ -1203,6 +1204,14 @@ class WebApi {
     std::string out;
     serializeJson(d, out);
     return okJson(out);
+  }
+
+  // Lane E2-HST1: the owner's voice choices, by the device's names (a blank provider is the shipped one, as in
+  // GET /api/abilities).
+  void voiceChoices(JsonDocument& d) const {
+    const HostedSettings st = rig_->settings();
+    const char* shipped = nimbus::orch::whoSlug(nimbus::orch::Who::Mistral);
+    d["sttProv"] = st.sttProv.empty() ? std::string(shipped) : st.sttProv;
   }
 
   // The device knobs a hosted instance does not offer, reported at their hosted

@@ -394,8 +394,11 @@ class EngineThread {
     if (m.starts && rig_->personRowAfter(m.chat, m.startRow)) return tellBootAnswer(m);
     if (vclock::epoch() <= m.at + kDay && m.starts < kMaxStarts)
       return runOrHold(Held{m.chat, m.text, 0, nullptr, m.photos, m.id, m.starts});
-    // Older than a day, or its turn ended the process twice: it stands in the conversation without an answer.
-    (void)rig_->captureEngine2Row(m.chat, "user", m.text, std::string());
+    // Older than a day, or its turn ended the process twice: it stands in the conversation without an answer. A voice
+    // note that nobody wrote down has nothing to stand there (E2-HST1): its sender is told.
+    const bool unheard = !m.photos.empty() && m.photos[0].note;
+    if (unheard) rig_->tellChat(m.chat, kVoiceNotReceived);
+    if (!unheard || !m.text.empty()) (void)rig_->captureEngine2Row(m.chat, "user", m.text, std::string());
     over(m.id);
   }
   // The conversation has the message. When engine 2 finished its cut turn at this start, the answer went to the page

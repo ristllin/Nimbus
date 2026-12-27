@@ -264,10 +264,13 @@ static void testDefaultsOverALiveList(ndtest::Ctx& c) {
                              R"({"id":"openai/gpt-6-luna","object":"model","owned_by":"openai","size_class":"small"},)"
                              R"({"id":"openai/gpt-5.6-luna","object":"model","owned_by":"openai","size_class":"small"}]})";
   const std::string routerNoHead = R"({"object":"list","data":[{"id":"openai/gpt-5.6-luna","object":"model","owned_by":"openai","size_class":"small"}]})";
+  const std::string routerDated = R"({"object":"list","data":[{"id":"openai/gpt-5.6-2026-12-01","object":"model","owned_by":"openai","size_class":"large"},)"
+                                  R"({"id":"openai/gpt-5.6-luna","object":"model","owned_by":"openai","size_class":"small"}]})";
   const std::string without = R"({"data":[{"id":"claude-sonnet-5","type":"model"},{"id":"claude-opus-5","type":"model"}]})";
   const struct { const Slot& k; std::string list; const char *head, *sub; } more[] = {
       {kSlots[4], router, "gpt-5.6", "gpt-5.6-luna"},
       {kSlots[4], routerNoHead, "gpt-5.6", "gpt-5.6-luna"},
+      {kSlots[4], routerDated, "gpt-5.6", "gpt-5.6-luna"},   // the router reads its own default, a dated name or not
       {kSlots[0], without, "claude-sonnet-5", "claude-haiku-5-5"}};
   for (const auto& m : more) {
     const NimbusdRig::Options o = engineOpt(std::string("orchm-g2-") + m.k.slug, 2);

@@ -266,6 +266,30 @@ void caseBounds(ndtest::Ctx& c) {
   ndtest::rmTree(big);
 }
 
+void caseVoiceNote(ndtest::Ctx& c) {
+  std::printf("  (g) a voice note (lane E2-HST1)\n");
+  const std::string dir = freshDir("voice");
+  WaitingMessages w;
+  w.setDir(dir + "/waiting");
+  WaitingMessage m;
+  m.chat = kTg;
+  PhotoIn p;
+  p.bytes = std::make_shared<const std::string>("OggS");
+  p.note = std::make_shared<const VoiceNote>(VoiceNote{"Look", true, "Bob"});
+  PhotoIn plain;
+  plain.name = "a.jpg";
+  m.photos = {p, plain};
+  c.ok(!w.add(m, 1000).empty(), "kept");
+  WaitingMessages again;
+  again.setDir(dir + "/waiting");
+  const std::vector<WaitingMessage> left = again.takeLeft();
+  c.ok(left.size() == 1 && left[0].photos.size() == 2 && left[0].photos[0].note && *left[0].photos[0].bytes == "OggS", "and read back as a voice note");
+  const VoiceNote n = left.empty() || !left[0].photos[0].note ? VoiceNote() : *left[0].photos[0].note;
+  c.ok(n.caption == "Look" && n.forwarded && n.from == "Bob", "with its own words and whose it is");
+  c.ok(left.size() == 1 && !left[0].photos[1].note, "a photo stays a photo");
+  ndtest::rmTree(dir);
+}
+
 // The volume as a kill leaves it while "The gate code is 9921." has its turn; `stored`: the conversation has it already.
 std::string killedInTheTurn(const std::string& tag, bool stored, const std::string& from = std::string()) {
   const std::string dir = from.empty() ? freshDir(tag) : from, then = freshDir(tag + "-then");
@@ -363,6 +387,7 @@ int main() {
   caseNoVolume(c);
   caseWhoReads(c);
   caseBounds(c);
+  caseVoiceNote(c);
   caseKillInTheTurn(c);
   caseCleared(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);

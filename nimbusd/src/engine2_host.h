@@ -712,6 +712,10 @@ class Engine2Host {
   // The owner's /compact: queued on the binding's driver, answered by it on this chat.
   bool requestCompaction() { return binding_ && binding_->requestCompaction(); }
   // Lane E2-FIX7: the instance's ceiling is reached (no paid engine-2 request runs).
+  // Lane E2-HST1: a Telegram chat sees that something is under way before its turn starts (a voice note is written down).
+  void showTyping(const std::string& chat) const {
+    if (o_.turnProgress && chat != o_.chatId) o_.turnProgress(chat, true, std::string());
+  }
   bool paused() const { return o_.paused && o_.paused(); }
   // The answer to the owner's /compact: queued (or already queued), or the pause line while paused (no summary
   // runs past the ceiling, so none is promised).

@@ -33,6 +33,7 @@
 #include "hosted_photos.h"
 #include "hosted_settings.h"
 #include "hosted_skills.h"
+#include "hosted_voice.h"        // E2-HST1: a voice note written down
 #include "move_in.h"   // rows of an earlier daemon (design v6.5.0 B11)
 #include "nimbus/cloud/relay_slot.h"   // kBusyBody
 #include "nimbus/docs_pack.h"
@@ -873,6 +874,17 @@ class NimbusdRig {
     h.shows = [this](const std::string& bytes, const char* mime, const std::string& about) { return photos_->shows(bytes, mime, about); };
     return h.make(ask, who);
   }
+  // What was said in one voice note. Engine thread; up to a minute. `signTo`: as paidDoor's.
+  HostedEar::Heard hearVoice(const std::string& note, const std::string& signTo) {
+    HostedEar e;
+    e.door = paidDoor(signTo);
+    e.view = [this] { return abilityView(); };
+    e.gone = [this] { noteAbilityGone(nimbus::orch::Ability::VoiceIn); };
+    return e.hear(note);
+  }
+  // What a voice note is answered with before it is downloaded: "" while this instance listens, or while only a pause
+  // stands in the way (its turn says that one in its own words). Any thread: the poll thread asks for each note.
+  std::string voiceLine() const { return voiceOpen_.load() ? std::string() : std::string(kVoiceNobody); }
   using AbilityWrites = std::vector<std::pair<const hosted::AbilityField*, std::string>>;
   // The page's ability choices (validated, hosted::applyAbilityField) as one change of the settings. Engine thread.
   // The page names the price beside the choice, so an ability changed there counts as told, for the one who pays now and
@@ -897,6 +909,7 @@ class NimbusdRig {
   // reached after a start (kNoticeWaitMs), and a choice that cannot be stored stays closed until the next start.
   void abilityTick() {
     if (opt_.engine != 2) return;
+    readVoiceOpen();
     const uint32_t now = steadyMs();
     if (hasCumulo() && routerAbilities_.due(now - abilityListMs_)) relistAbilities();
     if (!onDeliver_ || abilityToldFailed_) return;
@@ -911,6 +924,11 @@ class NimbusdRig {
     if (settings_.update([told](HostedSettings& s) { s.abil = nimbus::orch::mergeTold(s.abil, told); })) return;
     abilityToldFailed_ = true;
     std::fprintf(stderr, "[nimbusd] abilities: the settings could not be saved; what is new stays closed until the next start\n");
+  }
+  // The copy voiceLine answers from. Engine thread: every idle step, and when the owner's choice changed.
+  void readVoiceOpen() {
+    const nimbus::orch::AbilityState s = abilityState(nimbus::orch::Ability::VoiceIn);
+    voiceOpen_.store(s == nimbus::orch::AbilityState::Ok || s == nimbus::orch::AbilityState::Paused);
   }
   static constexpr uint32_t kAbilityTickMs = 5000, kNoticeWaitMs = 60000;
   const TelegramAccess& telegramAccess() const { return *access_; }
@@ -4253,6 +4271,7 @@ class NimbusdRig {
   RouterAbilitiesStore routerAbilities_;   // lane E2-HST1: what Cumulo can do beside chat, durable, thread-safe
   uint32_t startedMs_ = steadyMs();        // lane E2-HST1: the notice of new abilities waits for the bot
   uint32_t abilityTickMs_ = 0, abilityListMs_ = startedMs_;
+  std::atomic<bool> voiceOpen_{false};
   bool abilityToldFailed_ = false;
   ProviderVerifyStore verify_;   // per-provider verify verdict + harvested catalog (CUM-545)
   std::mutex verifyMu_;

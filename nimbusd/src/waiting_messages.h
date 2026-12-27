@@ -90,6 +90,12 @@ class WaitingMessages {
       o["name"] = p.name;
       o["why"] = p.why;
       o["tooLarge"] = p.tooLarge;
+      if (p.note) {   // lane E2-HST1: a voice note
+        JsonObject v = o["voice"].to<JsonObject>();
+        v["caption"] = p.note->caption;
+        v["forwarded"] = p.note->forwarded;
+        v["from"] = p.note->from;
+      }
       o["size"] = p.bytes ? p.bytes->size() : 0;
       if (p.bytes && !fsutil::writeFileAtomic(photoPath(id, i), *p.bytes, 0600)) return remove(id), std::string();
     }
@@ -171,6 +177,8 @@ class WaitingMessages {
       p.name = o["name"] | "";
       p.why = o["why"] | "";
       p.tooLarge = o["tooLarge"] | false;
+      const JsonObjectConst v = o["voice"];
+      if (!v.isNull()) p.note = std::make_shared<const VoiceNote>(VoiceNote{v["caption"] | "", v["forwarded"] | false, v["from"] | ""});
       const size_t want = o["size"] | size_t(0);
       std::string bytes;
       if (want && (!fsutil::readFile(photoPath(m.id, i), bytes) || bytes.size() != want)) return false;
