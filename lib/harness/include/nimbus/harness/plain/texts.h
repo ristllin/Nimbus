@@ -554,7 +554,7 @@ inline constexpr char kImageNotOffered[] = "Cumulo doesn't offer pictures for th
 // brackets): one result line, the provider stays in use.
 inline constexpr char kSearchNoAnswer[] = "the search gave no answer this time";
 inline constexpr char kSearchAnswer[] = "Answer: ";
-inline constexpr char kSearchCut[] = " (cut short)";   // behind an answer that ended at its output limit (PC-0780)
+inline constexpr char kSearchCut[] = " (cut short)";   // behind an answer that ended at its output limit (PC-0792)
 inline constexpr char kSearchSources[] = "\nSources:";
 inline constexpr char kCumuloRefused[] = "Cumulo refused it and charged nothing";
 // search and view (lane E2-SRCH, plain_history.cpp): who a hit is from, the excerpt's cut mark, the
@@ -699,7 +699,7 @@ inline constexpr char kSendVoiceNone[] = "this instance has no speech: sent as t
 // Lane E2-ABL1 (PC-0776): it can speak, and the owner's switch is off (hosted: no device_control to name).
 inline constexpr char kSendVoiceOffHosted[] =
     "voice replies are off (the owner can turn them on under Assistant > Abilities): sent as text, ";
-// Lane E2-ABL1 (PC-0780): no key and no row of Cumulo's list has a voice left, so the words went out as text.
+// Lane E2-ABL1 (PC-0792): no key and no row of Cumulo's list has a voice left, so the words went out as text.
 inline constexpr char kSendVoiceNobody[] = "Nothing can speak right now. Replies come as text. ";
 inline constexpr char kSendVoiceDone[] = "voice note delivered, message_id ";
 inline constexpr char kSendVoiceFailed[] = "voice note not delivered: ";

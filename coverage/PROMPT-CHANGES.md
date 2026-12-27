@@ -3194,7 +3194,7 @@ PC-0175, PC-0176: not used.
 - prd: section 8.1 (what a call did)
 - why: nothing a model reads changes. The device called the search handler through a second tool registry under the name "web.search"; it now calls the handler itself, so the name is no longer in src/agent/tools_plain.cpp. The registry's stack was one of the frames that brought a web search under the floor of its task. Test: tools/release_gate/check_tg_poll_stack.py.
 
-### PC-0780: not offered, cut short, and nobody to speak
+### PC-0792: not offered, cut short, and nobody to speak
 - catalog: e2
 - class: tool_results
 - kind: build
