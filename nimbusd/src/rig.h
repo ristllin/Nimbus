@@ -849,20 +849,15 @@ class NimbusdRig {
   void noteAbilityGone(nimbus::orch::Ability a) { routerAbilities_.markGone(a); }
   using AbilityWrites = std::vector<std::pair<const hosted::AbilityField*, std::string>>;
   // The page's ability choices (validated, hosted::applyAbilityField) as one change of the settings. Engine thread.
-  // The page names the price beside the choice, so an ability changed there counts as told, if the notice could have
-  // named its price; without one there was nothing to see and the notice still comes.
+  // The page names the price beside the choice, so an ability changed there counts as told, for the one who pays now and
+  // where there is a price; without one there was nothing to see and the notice still comes (withPageTold).
   std::function<void(HostedSettings&)> abilityWrite(const AbilityWrites& fields) const {
     const HostedSettings before = settings_.get();
     HostedSettings next = before;
-    const uint8_t keyed = abilityView().keyed;
-    for (const auto& f : fields) (void)hosted::applyAbilityField(*f.first, f.second, keyed, next);
-    uint32_t told = 0;
-    (void)nimbus::orch::abilityNotice(abilityViewOf(next), /*hosted=*/true, told);
-    for (const auto& f : fields) {
-      const nimbus::orch::Ability a = f.first->ability;
-      if (nimbus::orch::abilityTold(told, a) && !hosted::sameAbilityChoice(before, next, a))
-        next.abil = nimbus::orch::withTold(next.abil, a);
-    }
+    for (const auto& f : fields) (void)hosted::applyAbilityField(*f.first, f.second, nullptr, next);
+    for (const auto& f : fields)
+      if (!hosted::sameAbilityChoice(before, next, f.first->ability))
+        next.abil = nimbus::orch::withPageTold(next.abil, f.first->ability, abilityViewOf(next));
     return [next](HostedSettings& s) {
       s.abil = next.abil;
       s.sttProv = next.sttProv;
@@ -887,8 +882,7 @@ class NimbusdRig {
     const std::string text = nimbus::orch::abilityNotice(v, /*hosted=*/true, told);
     if (text.empty()) return;
     notifyOwnerWords(text);
-    const uint32_t fresh = told & ~v.setting;
-    if (settings_.update([fresh](HostedSettings& s) { s.abil |= fresh; })) return;
+    if (settings_.update([told](HostedSettings& s) { s.abil = nimbus::orch::mergeTold(s.abil, told); })) return;
     abilityToldFailed_ = true;
     std::fprintf(stderr, "[nimbusd] abilities: the settings could not be saved; what is new stays closed until the next start\n");
   }

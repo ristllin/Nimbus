@@ -124,7 +124,7 @@ void caseToldOnce(ndtest::Ctx& c) {
   c.ok(i.rig->telegramAccess().approve("111", "", err) && i.rig->telegramAccess().approve("222", "", err) &&
            i.rig->telegramAccess().setRole("222", o::Role::Admin, err), "a member, then an admin " + err);
   ticks(i);
-  c.ok(i.search() == AbilityState::NoKey && i.said.empty(), "without Cumulo's list nothing is open and nothing is said");
+  c.ok(i.search() == AbilityState::NotOffered && i.said.empty(), "without Cumulo's list nothing is open and nothing is said");
   i.list(200, kList);
   c.ok(i.search() == AbilityState::NotTold && !i.rig->webSearchOpen(), "with the list, still closed: its price was not told");
   const size_t asked = i.http.seen.size();
@@ -148,6 +148,34 @@ void caseToldOnce(ndtest::Ctx& c) {
   c.ok(young.said.empty() && young.search() == AbilityState::NotTold, "right after a start the message waits for the bot");
   ticks(young);
   c.ok(young.told("222") == 1 && young.search() == AbilityState::Ok, "then it goes to both");
+}
+
+// Told means: this payer's key, at a price (ruling 681).
+void casePayer(ndtest::Ctx& c) {
+  std::printf("  (a) another payer, or a first charge, is told again\n");
+  clearEnv();
+  setenv("CUMULO_API_KEY", "cumulo_sk_test_abilities", 1);
+  Inst i("hab-p");
+  std::string free = kList;
+  free.insert(free.find("\"abilities\""), "\"charged\":false,");
+  i.list(200, free);
+  ticks(i);
+  c.ok(i.search() == AbilityState::Ok && i.told(nimbusd::kWebChatId) == 1, "a key Cumulo does not charge: told");
+  i.list(200, kList);
+  c.ok(i.search() == AbilityState::NotTold, "Cumulo charges it from now on: closed");
+  c.ok(i.rig->updateSettings([](nimbusd::HostedSettings& s) { s.abil = o::withBy(s.abil, Ability::Search, o::Who::Cumulo); }), "a choice is stored");
+  ticks(i);
+  c.ok(i.search() == AbilityState::Ok && i.told(nimbusd::kWebChatId) == 2 && has(i.said.back().second, "2 credits, 5 at most"), "until its price was told");
+  c.ok(o::abilityBy(i.rig->settings().abil, Ability::Search) == o::Who::Cumulo, "which leaves the choice as it is");
+  c.ok(i.rig->updateSettings([](nimbusd::HostedSettings& s) { s.abil = o::withBy(s.abil, Ability::Search, o::Who::Auto); }) &&
+           i.rig->applyProviderKey("cumulo", "") && i.rig->applyProviderKey("anthropic", "sk-ant-test"), "his Anthropic key instead");
+  c.ok(i.search() == AbilityState::NotTold, "another payer: closed");
+  ticks(i);
+  c.ok(i.search() == AbilityState::Ok && i.told(nimbusd::kWebChatId) == 3 && has(i.said.back().second, "with your Anthropic key"), "until told: " + i.said.back().second);
+  c.ok(i.rig->applyProviderKey("anthropic", "") && i.rig->applyProviderKey("cumulo", "cumulo_sk_test_abilities"), "and back");
+  i.list(200, kList);
+  ticks(i, 5);
+  c.ok(i.search() == AbilityState::Ok && i.told(nimbusd::kWebChatId) == 4, "Cumulo's price is told once more, and once");
 }
 
 void caseList(ndtest::Ctx& c) {
@@ -177,12 +205,12 @@ void caseList(ndtest::Ctx& c) {
   ticks(i, 4);
   c.ok(i.search() == AbilityState::Ok && i.http.seen.size() == asked + 1, "the list is read again by itself, once, and opens it");
   i.list(404, "{\"error\":\"not_found\"}");
-  c.ok(i.search() == AbilityState::NoKey, "404: an older router, closed");
+  c.ok(i.search() == AbilityState::NotOffered, "404: an older router, closed");
   i.start();
-  c.ok(i.search() == AbilityState::NoKey, "also after a restart");
+  c.ok(i.search() == AbilityState::NotOffered, "also after a restart");
   i.list(200, kList);
   c.ok(i.search() == AbilityState::Ok, "a new list opens it again");
-  c.ok(i.rig->applyProviderKey("cumulo", "cumulo_sk_test_another") && i.search() == AbilityState::NoKey,
+  c.ok(i.rig->applyProviderKey("cumulo", "cumulo_sk_test_another") && i.search() == AbilityState::NotOffered,
        "another Cumulo key waits for its own list");
 }
 
@@ -243,9 +271,14 @@ void casePage(ndtest::Ctx& c) {
   i.start();
   c.ok(o::abilityRoute(Ability::Search, i.rig->abilityView()).who == o::Who::Cumulo && i.search() == AbilityState::Ok,
        "the choice lives over a restart");
+  c.eqi(i.call("POST", "/api/orch", "cumuloKey=cumulo_sk_test_other&searchBy=cumulo").status, 200, "the stored choice again is never refused");
   // No price to show: the change is stored, and the message still comes first.
   Inst bare("hab-d2");
-  c.eqi(bare.call("POST", "/api/orch", "searchBy=cumulo").status, 200, "a choice before the list came");
+  r = bare.call("POST", "/api/orch", "searchBy=cumulo");
+  c.ok(r.status == 400 && has(r.body, "Cumulo doesn't offer web search for this key yet."), "Cumulo cannot be chosen before its list names it: " + r.body);
+  c.ok(has(bare.call("GET", "/api/abilities").body, "\"state\":\"not_offered\""), "as its card says");
+  c.eqi(bare.call("POST", "/api/orch", "searchOn=0").status, 200, "a choice before the list came");
+  c.eqi(bare.call("POST", "/api/orch", "searchOn=1").status, 200, "and back");
   bare.list(200, kList);
   c.ok(bare.search() == AbilityState::NotTold, "is not a yes to a price nobody saw");
 }
@@ -321,7 +354,7 @@ void caseTool(ndtest::Ctx& c) {
     const o::ToolResult r = host.registry().dispatch("web_search", a.as<JsonObjectConst>(), owner);
     return r.success ? std::string("(ran)") : r.error;
   };
-  c.ok(!offered("one") && has(refusal(), tr::kWebSearchNoKey), "no list: not offered; a call reads that no key can: " + refusal());
+  c.ok(!offered("one") && has(refusal(), tr::kSearchNotOffered), "no list: not offered; a call reads that Cumulo does not offer it: " + refusal());
   i.list(200, kList);
   c.ok(!offered("two") && has(refusal(), tr::kAbilityNotTold), "not told: not offered; a call reads that: " + refusal());
   ticks(i);
@@ -338,6 +371,7 @@ int main() {
   std::printf("=== %s ===\n", c.suite);
   setenv("NIMBUSD_TEST_CLOCK", "1", 1);
   caseToldOnce(c);
+  casePayer(c);
   caseList(c);
   caseNotStored(c);
   casePage(c);

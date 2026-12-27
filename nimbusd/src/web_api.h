@@ -1539,17 +1539,18 @@ class WebApi {
   std::string collectAbilities(const std::string& body, OrchWrites& w) {
     namespace o = nimbus::orch;
     if (rig_->engineNumber() != 2) return std::string();
-    uint8_t keyed = rig_->abilityView().keyed;
+    o::AbilityView v = rig_->abilityView();
     for (const Writes* list : {&w.keys, &w.tavily})
       for (const auto& k : *list) {
         const uint8_t bit = o::whoBit(o::whoFromSlug(k.first));
-        keyed = k.second.empty() ? uint8_t(keyed & ~bit) : uint8_t(keyed | bit);
+        v.keyed = k.second.empty() ? uint8_t(v.keyed & ~bit) : uint8_t(v.keyed | bit);
+        if (k.first == kCumuloSlug) v.router = {};   // the list was the old key's
       }
     HostedSettings next = rig_->settings();
     for (const std::string& f : formFieldNames(body)) {
       const hosted::AbilityField* field = hosted::abilityField(f);
       if (!field) continue;
-      const std::string why = hosted::applyAbilityField(*field, formValue(body, f), keyed, next);
+      const std::string why = hosted::applyAbilityField(*field, formValue(body, f), &v, next);
       if (!why.empty()) return why;
       w.abilities.push_back({field, formValue(body, f)});
     }

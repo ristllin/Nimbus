@@ -117,9 +117,10 @@ inline bool offeredBy(nimbus::orch::Ability a, const std::string& value, nimbus:
   return nimbus::orch::abilityBy(nimbus::orch::withBy(0, a, who), a) == who;
 }
 
-// Puts one posted field into the settings; "" or the sentence the page shows. `keyed`: the providers that hold a key
-// once the same post was applied (bit 1 << Who).
-inline std::string applyAbilityField(const AbilityField& f, const std::string& value, uint8_t keyed, HostedSettings& s) {
+// Puts one posted field into the settings; "" or the sentence the page shows. `v`: who can be chosen, with the keys as
+// they are once the same post was applied; null: that was checked.
+inline std::string applyAbilityField(const AbilityField& f, const std::string& value, const nimbus::orch::AbilityView* v,
+                                     HostedSettings& s) {
   namespace o = nimbus::orch;
   if (f.part == AbilityPart::On) {
     const bool on = normBool(value) == "1";
@@ -135,8 +136,9 @@ inline std::string applyAbilityField(const AbilityField& f, const std::string& v
   o::Who who = o::Who::Auto;
   if (!offeredBy(f.ability, value, who)) return "Choose one of the services in the list.";
   std::string& voice = f.ability == o::Ability::VoiceIn ? s.sttProv : s.ttsProv;
-  if (isVoiceAbility(f.ability) && value == voice) return std::string();   // the stored choice again
-  if (who != o::Who::Auto && !(keyed & o::whoBit(who))) return o::abilityKeyRefusal(who);
+  if (isVoiceAbility(f.ability) ? value == voice : who == o::abilityBy(s.abil, f.ability)) return std::string();   // the stored choice again
+  const std::string why = v ? o::abilityPickRefusal(f.ability, *v, who) : std::string();
+  if (!why.empty()) return why;
   if (isVoiceAbility(f.ability)) voice = value;
   else s.abil = o::withBy(s.abil, f.ability, who);
   return std::string();
