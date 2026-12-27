@@ -623,7 +623,8 @@ static std::string networkSeamIn(const std::string& text) {
 }
 
 // A handler that is a named function of the same file (image.generate's imageTool since
-// E2-P-OUT2, so both engines run one copy): its body, appended to the registration's text.
+// E2-P-OUT2, so both engines run one copy), or that only calls one (web.search's runSearch,
+// E2-ABL1): its body, appended to the registration's text.
 static std::string withNamedHandlers(const std::string& text, std::string reg) {
   static const std::string kDef = "nimbus::orch::ToolResult ";
   for (size_t d = text.find(kDef); d != std::string::npos; d = text.find(kDef, d + 1)) {
@@ -635,7 +636,7 @@ static std::string withNamedHandlers(const std::string& text, std::string reg) {
     const size_t use = reg.find(name);
     if (use == std::string::npos || use == 0 || isalnum((unsigned char)reg[use - 1]) || reg[use - 1] == '_') continue;
     const char after = reg[use + name.size()];
-    if (after != ',' && after != ')' && after != '\n') continue;
+    if (after != ',' && after != ')' && after != '\n' && after != '(') continue;
     reg += text.substr(d, text.find("\n}\n", d) - d);
   }
   return reg;
