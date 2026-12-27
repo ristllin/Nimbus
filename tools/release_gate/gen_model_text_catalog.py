@@ -290,6 +290,8 @@ NON_MODEL_FILES: dict = {
     "a tool result; engine-1 images never call them",
     "src/agent/migrate_device.cpp": "E2-MIG: the earlier engine's import; its literals are log lines and the test "
     "console's TXASIDE answers (test builds), never sent to a model",
+    "nimbusd/src/waiting_messages.h": "E2-MOV1: the messages that wait behind a turn, kept on the volume; its two lines "
+    "go to the person who sent one, in the chat; never system text or a tool result",
     "nimbusd/src/engine2_parity.h": "E2-P-HOST2: the hosted daemon's engine-2 parts: the owner-facing binding lines "
     "in the instance's words (sent to the owner's chat, never stored or shown to a model) and the JobEngine's "
     "persist outcome markers '[saved: ...]' and '[persist FAILED: ...]', byte for byte the device's "
