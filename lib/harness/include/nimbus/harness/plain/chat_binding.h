@@ -533,13 +533,6 @@ inline nimbus::orch::TurnContext fallbackContext(const FailoverAsk& ask) {
   ctx.errorClass = ask.held ? ask.heldClass : fallbackClassOf(ask.err);   // E2-PARK1: engine 1's class for a held head
   return ctx;
 }
-// Lane E2-FIX650 (116): with `closed` at its limit, does another provider answer the next message: his head, when that is another
-// one and open, else a stand-in of his rules and order, as a turn that starts past a held head takes it.
-inline bool answeredWithout(const std::string& closed, const FailoverAsk& head, FallbackPlan plan) {
-  const std::function<bool(const std::string&)> open = plan.open;
-  plan.open = [&closed, &open](const std::string& p) { return p != closed && open(p); };
-  return plan.open(head.provider) || !fallbackPicks(plan, fallbackContext(head)).empty();
-}
 inline void fallbackSlots(const SlotSettings& set, const FallbackPlan& plan, const FailoverAsk& ask, std::vector<HeadSlot>& out) {
   namespace orch = nimbus::orch;
   for (const orch::FallbackTarget& t : fallbackPicks(plan, fallbackContext(ask))) {
