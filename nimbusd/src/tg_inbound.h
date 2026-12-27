@@ -38,6 +38,12 @@ struct TgInboundIo {
   // A forwarded message goes in as data and marks its turn (plain/forwarded.h, E2-SML2 W1). False only where the
   // earlier engine serves this instance: its turns are as they were.
   bool forwardsAsData = true;
+  // Lane E2-HST1: each update is a step of its own (an album: its first to its last), so a kill loses none and repeats
+  // none (telegram.h begin, taken). `begin` false: it ended the process twice, and is passed by. `stopping`: the rest of
+  // the batch stays with Telegram.
+  std::function<bool(int32_t first, int32_t last)> begin;
+  std::function<void()> taken;
+  std::function<bool()> stopping;
 };
 
 // The words one update brings to its turn.
@@ -65,6 +71,9 @@ inline std::string tgRefusalText(TelegramAccess::Admit why, const std::string& c
 // What the hosted bot says to a voice note, video or file: it takes text and photos.
 // Never silence: the sender would wait for an answer that never comes.
 constexpr const char* kTgNotTaken = "This assistant reads text and photos here. Send it as text, or add it under Files on its page.";
+
+// What the sender of a message reads that is not tried a third time.
+constexpr const char* kTgNotReceived = "Couldn't receive that message. Send it again, or send it in another form.";
 
 // The words of a message that came with something this bot cannot read: they run as a
 // turn, and the head is told what did not reach it, so it never answers as if it had read
@@ -118,23 +127,28 @@ inline PhotoIn fetchTgFile(const nimbus::tg::Attachment& a, const TgInboundIo::F
   return p;
 }
 
-// The photos of one message, or of its whole album (Telegram sends an album's items
-// as neighbouring updates of one media group), and their shared caption. Returns the
-// index of the last update it took.
-inline size_t collectTgPhotos(const std::vector<nimbus::tg::Update>& ups, size_t first, const TgInboundIo& io,
-                              std::string& caption, std::vector<PhotoIn>& photos) {
-  size_t i = first;
-  bool captioned = false;
+// The last update of the message that begins at `first`: Telegram sends an album's items as neighbouring updates of one
+// media group, and they are one message.
+inline size_t lastOfMessage(const std::vector<nimbus::tg::Update>& ups, size_t first) {
   const nimbus::tg::Update& head = ups[first];
-  for (; i < ups.size(); i++) {
+  if (!isTgPhoto(head.attachment) || head.mediaGroupId.empty()) return first;
+  size_t i = first + 1;
+  while (i < ups.size() && i - first < nimbus::orch::kTurnImageMax && ups[i].mediaGroupId == head.mediaGroupId &&
+         ups[i].chatId == head.chatId && isTgPhoto(ups[i].attachment))
+    ++i;
+  return i - 1;
+}
+
+// The photos of one message (`first` to `last`) and their shared caption.
+inline void collectTgPhotos(const std::vector<nimbus::tg::Update>& ups, size_t first, size_t last, const TgInboundIo& io,
+                            std::string& caption, std::vector<PhotoIn>& photos) {
+  bool captioned = false;
+  for (size_t i = first; i <= last; i++) {
     const nimbus::tg::Update& u = ups[i];
-    const bool same = i == first || (!head.mediaGroupId.empty() && u.mediaGroupId == head.mediaGroupId && u.chatId == head.chatId);
-    if (!same || !isTgPhoto(u.attachment) || photos.size() >= nimbus::orch::kTurnImageMax) break;
     if (!captioned) caption = tgWords(u, io);   // the album's one caption; a forward is marked without one too
     captioned = captioned || !u.text.empty();
     photos.push_back(fetchTgFile(u.attachment, io.fetchFile));
   }
-  return i - 1;
 }
 
 // Lane E2-HST1: a voice note on engine 2, brought here (this thread owns the poll transport) and written down by its turn,
@@ -158,24 +172,23 @@ inline bool serveVoice(const nimbus::tg::Update& u, const TgInboundIo& io) {
   return true;
 }
 
-// One admitted update: a photo turn (its album collected), a text turn (with a note
+// One admitted message: a photo turn (its album collected, up to `last`), a text turn (with a note
 // when an unreadable attachment came with the words), or the plain "not taken" line.
-// Returns the index of the last update consumed.
-inline size_t serveOne(const std::vector<nimbus::tg::Update>& ups, size_t i, const TgInboundIo& io,
-                       TgRouteStats& st) {
+inline void serveOne(const std::vector<nimbus::tg::Update>& ups, size_t i, size_t last, const TgInboundIo& io,
+                     TgRouteStats& st) {
   const auto& u = ups[i];
   if (isTgPhoto(u.attachment) && io.photoTurn) {
     std::string caption;
     std::vector<PhotoIn> photos;
-    const size_t last = collectTgPhotos(ups, i, io, caption, photos);
+    collectTgPhotos(ups, i, last, io, caption, photos);
     io.photoTurn(u.chatId, caption, photos);
     st.turns++;
-    return last;
+    return;
   }
   const bool voice = u.attachment.kind == nimbus::tg::Attachment::Kind::Voice && !u.edited;
   if (voice && io.forwardsAsData && io.photoTurn) {   // forwardsAsData: engine 2 serves this instance
     st.turns += serveVoice(u, io) ? 1 : 0;
-    return i;
+    return;
   }
   const bool attached = u.attachment.kind != nimbus::tg::Attachment::Kind::None && !u.edited;
   if (!u.text.empty() && io.turn) {
@@ -185,27 +198,39 @@ inline size_t serveOne(const std::vector<nimbus::tg::Update>& ups, size_t i, con
   } else if (attached && io.send) {
     io.send(u.chatId, kTgNotTaken);
   }
-  return i;
+}
+
+// A chat that is not let in: queued for the owner's approval, and told so now and then.
+inline void refuseOne(const nimbus::tg::Update& u, TelegramAccess::Admit why, TelegramAccess& access, const TgInboundIo& io,
+                      time_t now, TgRouteStats& st) {
+  st.refused++;
+  if (why == TelegramAccess::Admit::Unlisted) access.notePending(u.chatId, u.from, u.text);
+  if (!io.send || !access.takeRefusal(u.chatId, now)) return;
+  io.send(u.chatId, tgRefusalText(why, u.chatId));
+  st.refusalsSent++;
+}
+
+// A message that ended the process twice.
+inline void passBy(const nimbus::tg::Update& u, bool admitted, const TgInboundIo& io) {
+  std::fprintf(stderr, "[nimbusd] telegram: update %d ended the process twice and is passed by\n", (int)u.updateId);
+  if (!admitted || u.edited || !io.send) return;
+  io.send(u.chatId, u.attachment.kind == nimbus::tg::Attachment::Kind::Voice ? kVoiceNotReceived : kTgNotReceived);
 }
 
 inline TgRouteStats routeTelegramUpdates(const std::vector<nimbus::tg::Update>& ups,
                                          TelegramAccess& access, const TgInboundIo& io,
                                          time_t now) {
   TgRouteStats st;
-  for (size_t i = 0; i < ups.size(); i++) {
+  for (size_t i = 0, last = 0; i < ups.size() && !(io.stopping && io.stopping()); i = last + 1) {
     const auto& u = ups[i];
-    if (!TelegramAccess::isChatId(u.chatId)) continue;   // no chat, nothing to gate on
-    const TelegramAccess::Admit why = access.admit(u.chatId);
-    if (why == TelegramAccess::Admit::Serve) {
-      i = serveOne(ups, i, io, st);
-      continue;
-    }
-    st.refused++;
-    if (why == TelegramAccess::Admit::Unlisted) access.notePending(u.chatId, u.from, u.text);
-    if (io.send && access.takeRefusal(u.chatId, now)) {
-      io.send(u.chatId, tgRefusalText(why, u.chatId));
-      st.refusalsSent++;
-    }
+    const bool chat = TelegramAccess::isChatId(u.chatId);   // no chat, nothing to gate on
+    const TelegramAccess::Admit why = chat ? access.admit(u.chatId) : TelegramAccess::Admit::Unlisted;
+    const bool admitted = chat && why == TelegramAccess::Admit::Serve;
+    last = admitted && io.photoTurn ? lastOfMessage(ups, i) : i;
+    if (io.begin && !io.begin(u.updateId, ups[last].updateId)) passBy(u, admitted, io);
+    else if (admitted) serveOne(ups, i, last, io, st);
+    else if (chat) refuseOne(u, why, access, io, now, st);
+    if (io.taken) io.taken();
   }
   return st;
 }

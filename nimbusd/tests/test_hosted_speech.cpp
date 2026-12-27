@@ -199,6 +199,31 @@ void caseLong(ndtest::Ctx& c) {
   c.ok(i.uploads.size() == 6 && i.paid() == 7, "the limit is reached by the first: the second is not asked for");
 }
 
+void caseMemberLimit(ndtest::Ctx& c) {
+  std::printf("  (d) the owner's limit in a member's reply\n");
+  std::string words, err;
+  for (int k = 0; k < 12; ++k) words += kWords + " ";
+  Inst m("hsp-d2");
+  (void)m.rig->telegramAccess().approve("777", "Bob", err);
+  m.told();
+  (void)m.on();
+  m.limitAt() = m.counted() + 1;
+  m.http.script.push_back(sound(mp3(400)));
+  JsonDocument a;
+  a["kind"] = "voice";
+  a["text"] = words;
+  std::string args;
+  serializeJson(a, args);
+  m.model.push(sp::call("send", args));
+  m.model.push(sp::say("Done."));
+  (void)m.host->say("777", "Tell me.", "tg");   // the limit ends this turn before the head reads the result
+  m.limitAt() = 0;
+  (void)m.host->say("777", "And now?", "tg");
+  const std::string r = m.model.last().body;
+  c.ok(m.uploads.size() == 1 && m.paid() == 1 && has(r, "voice note not delivered") && !has(r, "paid calls are paused"),
+       "a member's assistant reads later that it stopped, not that the owner's limit was reached: " + r.substr(r.rfind("tool_result")));
+}
+
 void caseWhole(ndtest::Ctx& c) {
   std::printf("  (e) only a whole MP3\n");
   Inst i("hsp-e");
@@ -232,6 +257,23 @@ void caseWhole(ndtest::Ctx& c) {
        "Mistral's sound comes as text and is the same bytes: " + r);
   c.eq(nimbusd::fromBase64("QUI=", 4) + nimbusd::fromBase64("QUJD", 4) + nimbusd::fromBase64("QQ", 2), "ABABCA", "base64 with and without its end");
   c.ok(nimbusd::fromBase64("QU*D", 4).empty() && nimbusd::fromBase64("Q", 1).empty(), "anything else is nothing");
+}
+
+// Mistral's sound is base64 inside JSON: every length a note can have must arrive, not only the short ones.
+void caseMistralLength(ndtest::Ctx& c) {
+  std::printf("  (e) Mistral's sound, at every length of a note\n");
+  std::string words;
+  while (words.size() < 380) words += kWords + " ";
+  for (int frames : {60, 118, 348, 520}) {
+    const std::string clip = mp3(frames);
+    const std::string what = std::to_string(clip.size()) + " bytes";
+    Inst i("hsp-e3", "MISTRAL_API_KEY");
+    i.told();
+    (void)i.on("&ttsProv=mistral");
+    i.http.script.push_back(answer("api.mistral.ai", kSay, 200, "{\"audio_data\":\"" + base64(clip) + "\"}"));
+    const std::string r = i.turn(frames < 200 ? kWords : words);
+    c.ok(i.paid() == 1 && i.uploaded.size() == 1 && i.uploaded[0] == clip, what + ", his own key: it arrives as it came: " + r);
+  }
 }
 
 void caseTelegram(ndtest::Ctx& c) {
@@ -286,6 +328,14 @@ void caseCumulo(ndtest::Ctx& c) {
   i.http.script.push_back(routed(kOverMistral, audioData(clip)));
   (void)i.turn();
   c.ok(has(i.lastTo(kSay).body, "\"voice\":\"fr_marie_neutral\""), "a Mistral voice he chose is asked for: " + i.lastTo(kSay).body);
+
+  std::string words;
+  while (words.size() < 380) words += kWords + " ";
+  for (int frames : {348, 520}) {
+    i.http.script.push_back(routed(kOverMistral, audioData(mp3(frames))));
+    (void)i.turn(words);
+    c.ok(i.uploaded.back() == mp3(frames), "a longer note arrives whole, too: " + std::to_string(mp3(frames).size()) + " bytes");
+  }
 
   Inst b("hsp-g2", "CUMULO_API_KEY");
   b.list(200, voices(kMistralBare));
@@ -353,7 +403,9 @@ int main() {
   caseOther(c);
   caseText(c);
   caseLong(c);
+  caseMemberLimit(c);
   caseWhole(c);
+  caseMistralLength(c);
   caseTelegram(c);
   caseCumulo(c);
   caseListChanges(c);

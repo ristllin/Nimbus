@@ -26,8 +26,8 @@
 // task and, for a mutating call, either fire-and-forget or wait on a future.
 //
 // The critical property: control-surface READS must not queue behind a turn (a
-// turn can hold the engine ~120 s across rounds; the relay times a tunneled
-// request out at 30 s, so naive serialization 504s the web UI whenever the
+// turn can hold the engine ~120 s across rounds; the relay gives up on a tunneled
+// request after 25 s, so naive serialization 504s the web UI whenever the
 // assistant is thinking). So state/health reads are served from a SNAPSHOT the
 // engine thread refreshes after each turn and each pump tick - they take a short
 // mutex over a plain struct and never enter the engine. Mutating calls that
@@ -68,6 +68,9 @@ struct Engine2Route {
   std::function<std::string(const std::string& rpc, const nimbus::orch::Principal& who)> mcp;
   // Lane E2-MOV1: what this start answered to a turn of the owner's that a kill had cut; once.
   std::function<std::string()> bootAnswer;
+  // Lane E2-HST1: the stop of the daemon cut the voice note `say` just took, before a word of it was known: nobody was
+  // told anything. Asked right after say; once.
+  std::function<bool()> cut;
 };
 
 class EngineThread {
@@ -81,6 +84,11 @@ class EngineThread {
     std::lock_guard<std::mutex> lk(waitMu_);
     waiting_.setDir(std::move(dir));
     notKept_ = std::move(notKept);
+  }
+  // Lane E2-HST1: the newest Telegram update of `bot` among what that process left (0: none). Asked before resumeWaiting().
+  int32_t newestLeft(int64_t bot) {
+    std::lock_guard<std::mutex> lk(waitMu_);
+    return waiting_.newestLeft(bot);
   }
   // Runs what the process before this one was stopped or killed over. Called once the replies have a way out.
   void resumeWaiting() {
@@ -118,7 +126,7 @@ class EngineThread {
   // `ended` runs on the engine thread once the turn has finished, whatever it delivered.
   // False: the message runs, but could not be kept on the volume (waiting_messages.h); a sender it waits for is told.
   bool postMessage(const std::string& chatId, const std::string& text, uint64_t webTurn = 0,
-                   std::function<void()> ended = nullptr, std::vector<PhotoIn> photos = {}) {
+                   std::function<void()> ended = nullptr, std::vector<PhotoIn> photos = {}, TgUpdateId update = {}) {
     Held m{chatId, text, webTurn, std::move(ended), std::move(photos), std::string(), 0};
     {
       WaitingMessage w;
@@ -127,6 +135,7 @@ class EngineThread {
       w.at = vclock::epoch();
       w.row = rig_->newestRow();
       w.photos = m.photos;
+      w.update = update;
       std::lock_guard<std::mutex> lk(waitMu_);
       m.kept = waiting_.add(w, vclock::now() * 1000);
     }
@@ -171,7 +180,7 @@ class EngineThread {
   // web panel that reads them must not touch them from the HTTP thread while a
   // turn mutates them. The caller awaits with a short timeout and reports an
   // honest "busy" (503) if a turn is holding the engine - the web UI's pollers
-  // skip that cycle and retry, never blocking the relay's 30 s tunnel budget.
+  // skip that cycle and retry, never blocking the relay's 25 s tunnel budget.
   std::future<std::string> dispatchRead(std::function<std::string()> fn) {
     auto prom = std::make_shared<std::promise<std::string>>();
     auto fut = prom->get_future();
@@ -379,10 +388,12 @@ class EngineThread {
 
  private:
   // Its turn starts. A command has no row of its own in the conversation, so it is never run a second time.
-  void starting(const Held& m) {
+  // False: it is not on the volume any more.
+  bool starting(const Held& m) {
     std::lock_guard<std::mutex> lk(waitMu_);
-    if (nimbus::orch::parseCommand(m.text).isCommand || !waiting_.mark(m.kept, m.starts + 1, rig_->newestRow()))
-      waiting_.remove(m.kept);
+    if (!nimbus::orch::parseCommand(m.text).isCommand && waiting_.mark(m.kept, m.starts + 1, rig_->newestRow())) return true;
+    waiting_.remove(m.kept);
+    return false;
   }
   void over(const std::string& kept) {
     std::lock_guard<std::mutex> lk(waitMu_);
@@ -413,6 +424,12 @@ class EngineThread {
     over(m.id);
   }
   void runOrHold(const Held& m) {
+    // Lane E2-HST1: the daemon is told to stop, and every wait for a service ends at once: what is on the volume is not
+    // begun any more, so that the next start answers all of it, in order.
+    if (!m.kept.empty() && gDaemonStop.load()) {
+      if (m.ended) m.ended();
+      return;
+    }
     // A chat with an earlier message still waiting queues behind it (order kept).
     const bool behind = std::any_of(held_.items.begin(), held_.items.end(),
                                     [&m](const Held& h) { return h.chat == m.chat; });
@@ -424,12 +441,14 @@ class EngineThread {
       held_.push(m);
       return;
     }
-    starting(m);
+    const bool kept = starting(m);
     curWebTurn_.store(m.webTurn, std::memory_order_release);
     if (e2_.say && e2_.takes && e2_.takes(m.chat, m.text, !m.photos.empty())) e2_.say(m.chat, m.text, m.photos);
     else rig_->sayWithPhotos(m.chat, m.text, m.photos);
     curWebTurn_.store(0, std::memory_order_release);
-    over(m.kept);
+    const bool cut = e2_.cut && e2_.cut();   // a voice note: with its mark it is heard at the next start
+    if (cut && !kept) rig_->tellChat(m.chat, kVoiceNotReceived);
+    if (!cut) over(m.kept);
     if (m.ended) m.ended();
   }
   // Re-queue, in arrival order, every held message that may run now (each becomes

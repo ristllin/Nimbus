@@ -296,8 +296,9 @@ class HttpControl {
  public:
   // Lane E2-HST1: a call may outlast the wait (a picture takes up to 90 seconds) and is paid for all the same, so the
   // client is never invited to send it again: one that has started says so; one that has not is withdrawn, and "engine
-  // busy" is then true.
-  static constexpr uint32_t kMcpWaitMs = 30000;
+  // busy" is then true. Shorter than the 25 s after which the sidecar in front of a hosted instance gives up on a request
+  // (cumulo-nimbus apps/relay-sidecar/src/forward.ts), so that the answer still has a way.
+  static constexpr uint32_t kMcpWaitMs = 24000;
   struct McpReply { int status; std::string body; };
   static McpReply mcpReply(EngineThread& eng, const std::string& body, uint32_t waitMs) {
     const EngineThread::McpTicket ticket = std::make_shared<std::atomic<bool>>(false);
@@ -314,8 +315,9 @@ class HttpControl {
     d["jsonrpc"] = "2.0";
     d["id"] = asked["id"];
     d["error"]["code"] = -32000;
-    d["error"]["message"] = "still running: this call takes longer than the wait for its answer. Look for its result "
-                            "before you ask again; a picture is stored under images/";
+    std::string line = "still running: the call goes on and may already be paid for.";
+    if (std::string(asked["params"]["name"] | "") == "image_generate") line += " A finished picture is listed under Files.";
+    d["error"]["message"] = line;
     std::string out;
     serializeJson(d, out);
     return {200, out};

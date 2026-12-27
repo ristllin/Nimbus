@@ -62,7 +62,7 @@ struct HostedMouth {
     s.why = plan.refusal;
     const uint32_t start = paidNow();
     for (size_t i = 0; i < plan.notes.size(); ++i) {
-      if (paused && paused()) return s.why = "paid calls are paused", s;
+      if (paused && paused()) return s.why = "paid calls are paused", s.account = true, s;   // the owner's limit: no member's news
       if (!o::voiceNoteFits(paidNow() - start, i, o::textChars(plan.notes[i]))) return s.why = o::voiceBudgetText(), s;
       const std::string mp3 = clip(plan.notes[i], s);
       if (mp3.empty()) return s;

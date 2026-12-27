@@ -2,6 +2,7 @@
 // A whole Virtual Nimbus on engine 2 for the tests of what it does beside the chat (lane E2-HST1: pictures, voice), over
 // the daemon's own parts and offline: a scripted head, an injected transport for everything else. No key is real.
 #include <chrono>
+#include <cstdio>
 #include <cstring>
 #include <functional>
 #include <memory>
@@ -51,7 +52,13 @@ struct AbilityInst {
   struct Http : harness_test::FakeHttpTransport {
     std::string slowPath;   // how long each request to it takes on the test clock
     int takesS = 0;
+    std::string stopPath;   // the daemon is told to stop during a request to it, which ends the wait for the answer
     bool exec(const agent::HttpRequest& q, agent::HttpResponse& out, std::string& err) override {
+      if (!stopPath.empty() && has(q.path, stopPath)) {
+        seen.push_back(q);
+        nimbusd::gDaemonStop.store(true);
+        return err = "no response", false;
+      }
       const bool ok = FakeHttpTransport::exec(q, out, err);
       if (takesS && has(q.path, slowPath)) nimbusd::vclock::advance(takesS);
       return ok;
@@ -78,13 +85,17 @@ struct AbilityInst {
     if (*env) setenv(env, "cumulo_sk_test_ability", 1);
     begin(wire);
   }
-  // The daemon ends and starts again over the same volume.
-  void again(bool wire = false) {
+  // The daemon ends and starts again over the same volume, or over a `copy` of it: what a kill at that moment left.
+  void again(bool wire = false, const std::string& copy = std::string()) {
     eng->stop();
     host.reset();
     api.reset();
     eng.reset();
     rig.reset();
+    if (!copy.empty()) {
+      rmTree(dir);
+      (void)std::rename(copy.c_str(), dir.c_str());
+    }
     begin(wire);
   }
   void begin(bool wire) {

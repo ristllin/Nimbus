@@ -47,21 +47,26 @@ class TelegramChannel {
       : token_(std::move(token)), http_(http), offsetPath_(std::move(offsetPath)) {
     std::string s;
     if (fsutil::readFile(offsetPath_, s)) {
-      // "<offset> <bot id>": the offset is that bot's. A file from before the bot
+      // "<offset> <bot id>[ <update> <tries>]": the offset is that bot's; then the
+      // update a process ended over, and how often. A file from before the bot
       // fingerprint carried no bot id, and neither belongs to this token's bot
       // until proven same.
-      const size_t sp = s.find(' ');
-      offset_ = (int32_t)std::atoi(s.c_str());
-      const int64_t storedBot = sp == std::string::npos ? 0 : std::atoll(s.c_str() + sp + 1);
-      if (storedBot != nimbus::core::tgBotIdOf(token_.c_str())) {
+      long long storedBot = 0;
+      int offset = 0, serving = 0, tries = 0;
+      (void)std::sscanf(s.c_str(), "%d %lld %d %d", &offset, &storedBot, &serving, &tries);
+      offset_ = offset;
+      serving_ = serving;
+      tries_ = tries;
+      if (storedBot != bot()) {
         // A stale high offset on a different bot makes getUpdates answer ok with
         // an empty result forever, silently skipping every message (the device
         // resets its cursor on a live token swap for the same reason). Start at
         // 0: Telegram re-serves at most the one unconfirmed page.
-        offset_ = 0;
+        offset_ = serving_ = tries_ = 0;
       }
     }
   }
+  int64_t bot() const { return nimbus::core::tgBotIdOf(token_.c_str()); }
 
   // Validate the bot token via getMe. On success fills `botUsername` and returns
   // true; on failure fills `err`. The provisioning-time check the plan requires.
@@ -82,8 +87,8 @@ class TelegramChannel {
   }
 
   // One long-poll cycle: getUpdates from the current offset, parse, and return
-  // every whole update in wire order (the caller gates them). Advances + persists the
-  // offset past the last WHOLE update received. `err` is set on a transport or
+  // every whole update in wire order (the caller gates them). The offset moves as the caller
+  // is done with each (begin, taken), not here. `err` is set on a transport or
   // parse failure (returns false); an empty poll is a successful empty vector.
   bool poll(int timeoutS, std::vector<nimbus::tg::Update>& out, std::string& err) {
     out.clear();
@@ -101,13 +106,34 @@ class TelegramChannel {
       return false;
     }
     out = ups;
-    // Ack past the last whole update only when the page parsed to its end (a
-    // truncated tail is re-served whole on the next poll).
-    if (!ups.empty() && !truncated) {
-      offset_ = nimbus::core::nextTelegramOffset(offset_, ups.back().updateId);
-      persistOffset();
-    }
     return true;
+  }
+
+  // Lane E2-HST1: a batch is served one update at a time (an album: `first` to `last`, as one), and Telegram may forget
+  // each when it is done: a kill in between loses none of them and repeats none.
+  // `begin` before anything of it is fetched or said. False: it ended the process twice already, and is passed by.
+  bool begin(int32_t first, int32_t last) {
+    tries_ = first == serving_ ? tries_ + 1 : 1;
+    serving_ = first;
+    last_ = last;
+    persistOffset();
+    return tries_ <= kMaxTries;
+  }
+  // The update a message that is served now came with.
+  int32_t serving() const { return last_; }
+  // It is over, or a message that waits on the volume.
+  void taken() {
+    if (!serving_) return;
+    offset_ = nimbus::core::nextTelegramOffset(offset_, last_);
+    serving_ = tries_ = 0;
+    persistOffset();
+  }
+  // At a start: `newest` waits on the volume. When the process before this one ended between the two steps, its offset
+  // still stands before it.
+  void waitsAlready(int32_t newest) {
+    if (!serving_ || newest < serving_) return;
+    last_ = newest;
+    taken();
   }
 
   // Send a message to a chat, as the device sends it (lane RB-Q1c): the one deliver
@@ -247,8 +273,9 @@ class TelegramChannel {
   // The offset and the bot it belongs to, one atomic write: a reader (a restart)
   // never sees the new offset pinned to the old bot.
   void persistOffset() {
-    fsutil::writeFileAtomic(offsetPath_, std::to_string(offset_) + " " +
-                                          std::to_string(nimbus::core::tgBotIdOf(token_.c_str())));
+    std::string s = std::to_string(offset_) + " " + std::to_string(bot());
+    if (serving_) s += " " + std::to_string(serving_) + " " + std::to_string(tries_);
+    fsutil::writeFileAtomic(offsetPath_, s);
   }
 
   // Telegram chat ids are numeric; pass through if it looks numeric, else quote.
@@ -289,6 +316,11 @@ class TelegramChannel {
   agent::HttpTransport* http_;
   std::string offsetPath_;
   int32_t offset_ = 0;
+  // The update (an album: its first and last) that is served now, or that an earlier process ended over (0: none), and how
+  // many times it was begun.
+  static constexpr int kMaxTries = 2;
+  int32_t serving_ = 0, last_ = 0;
+  int tries_ = 0;
 };
 
 }  // namespace nimbusd

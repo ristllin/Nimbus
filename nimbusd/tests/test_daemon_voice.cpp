@@ -10,6 +10,7 @@
 
 namespace {
 
+using ndtest::count;
 using ndtest::has;
 
 constexpr size_t kPhotoMax = nimbus::orch::kImagePartBytes;
@@ -64,12 +65,72 @@ struct Inst : ndtest::AbilityInst {
     http.script.push_back(ndtest::answer(nimbusd::kCumuloHost, kHear, 200, "{\"text\":\"water the figs\"}"));
     nimbusd::TelegramChannel poll("1:TEST", &tg, dir + "/tg_offset");
     g_stop.store(false);
-    eng->start();
     pollTelegram(*rig, *eng, poll, true);
+    turns();
+  }
+  // The end of the poll loop is the daemon's own stop, so the turns run after it.
+  void turns() {
+    g_stop.store(false);
+    eng->start();
     (void)eng->dispatchRead([] { return std::string("done"); }).get();
     eng->stop();
-    g_stop.store(false);
   }
+  // As runDaemon: what waits on the volume, then what Telegram has, until it has nothing new.
+  void runs(agent::HttpTransport& from) {
+    eng->keepWaitingIn(dir + "/waiting");
+    nimbusd::TelegramChannel poll("1:TEST", &from, dir + "/tg_offset");
+    g_stop.store(false);
+    takeUpWaiting(*eng, poll);
+    pollTelegram(*rig, *eng, poll, true);
+    turns();
+  }
+  void hears(const std::string& words) {
+    http.script.push_back(ndtest::answer(nimbusd::kCumuloHost, kHear, 200, "{\"text\":\"" + words + "\"}"));
+  }
+  size_t asked() const { return model.requests().size(); }
+  bool reads(size_t k, const std::string& words) const { return k < asked() && has(model.requests()[k].body, words); }
+};
+
+// Telegram as it is: it holds the updates and sends those from the offset it is asked with. The loop ends when it has none.
+struct Server : agent::HttpTransport {
+  std::vector<std::pair<int, std::string>> updates;
+  std::vector<int> offsets;                 // what it was asked for
+  std::function<void(int)> atDownload;      // the n-th file is asked for
+  int downloads = 0;
+  std::vector<std::string> sent;
+
+  void add(int id, const std::string& what) {
+    updates.push_back({id, "{\"update_id\":" + std::to_string(id) + ",\"message\":{\"message_id\":" + std::to_string(id) +
+                               ",\"date\":1,\"from\":{\"id\":555,\"first_name\":\"Ann\"},\"chat\":{\"id\":555,\"type\":\"private\"}," + what + "}}"});
+  }
+  void note(int id) { add(id, "\"voice\":{\"file_id\":\"F1\",\"mime_type\":\"audio/ogg\",\"duration\":3}"); }
+  void text(int id, const std::string& words) { add(id, "\"text\":\"" + words + "\""); }
+  void photo(int id) { add(id, "\"media_group_id\":\"g1\",\"photo\":[{\"file_id\":\"P" + std::to_string(id) + "\",\"width\":9,\"height\":9}]"); }
+
+  bool exec(const agent::HttpRequest& q, agent::HttpResponse& out, std::string&) override {
+    out.status = 200;
+    out.body = "{\"ok\":true,\"result\":[]}";
+    if (has(q.path, "/getUpdates")) {
+      const int from = std::atoi(q.path.c_str() + q.path.find("offset=") + 7);
+      offsets.push_back(from);
+      std::string all;
+      for (const auto& u : updates)
+        if (u.first >= from) all += (all.empty() ? "" : ",") + u.second;
+      if (all.empty()) g_stop.store(true);
+      out.body = "{\"ok\":true,\"result\":[" + all + "]}";
+    } else if (has(q.path, "/getFile")) {
+      ++downloads;
+      if (atDownload) atDownload(downloads);
+      const std::string id = q.path.substr(q.path.find("file_id=") + 8);
+      out.body = "{\"ok\":true,\"result\":{\"file_id\":\"" + id + "\",\"file_path\":\"" + id + "\"}}";
+    } else if (has(q.path, "/file/")) {
+      out.body = q.path.back() == '1' && has(q.path, "/F1") ? "OggS" + std::string(3000, 'v') : std::string("\xFF\xD8\xFF\xE0", 4) + q.path + std::string(3000, 'p');
+    } else if (has(q.path, "/sendMessage")) {
+      sent.push_back(q.body);
+    }
+    return true;
+  }
+  int last() const { return offsets.empty() ? -1 : offsets.back(); }
 };
 
 void caseTaken(ndtest::Ctx& c) {
@@ -116,6 +177,154 @@ void caseWaited(ndtest::Ctx& c) {
   c.ok(i.sentTo(kHear) == 1 && has(i.ring(), "Yes."), "it is heard and answered: " + i.ring());
 }
 
+// The volume as a kill at this moment leaves it.
+std::string copyOf(const std::string& dir) {
+  const std::string to = dir + "-then";
+  ndtest::rmTree(to);
+  (void)std::system(("cp -R '" + dir + "' '" + to + "'").c_str());
+  return to;
+}
+
+void caseStopHeard(ndtest::Ctx& c) {
+  std::printf("  (d) a stop while a note is heard, with a note and a text behind it\n");
+  Inst i("dvo-d");
+  Server tg;
+  tg.note(7);
+  tg.note(8);
+  tg.text(9, "And the post.");
+  const size_t was = i.ring().size(), paid = i.sentTo(kHear);
+  i.http.stopPath = kHear;
+  i.runs(tg);
+  c.ok(i.sentTo(kHear) == paid + 1 && i.asked() == 0, "the one behind it is not sent on, and no turn runs");
+  c.ok(i.ring().size() == was && tg.sent.empty(), "nobody is told anything: " + i.ring().substr(was - 1));
+  i.http.stopPath.clear();
+  i.again();
+  i.hears("water the figs");
+  i.hears("feed the cat");
+  i.runs(tg);
+  c.ok(i.asked() == 3 && i.reads(0, "water the figs") && !i.reads(0, "feed the cat") && i.reads(1, "feed the cat") && i.reads(2, "And the post."),
+       "the next start answers all three, in their order");
+  c.ok(tg.downloads == 2 && tg.last() == 10, "and Telegram is not asked for them again");
+
+  Inst b("dvo-d2");
+  Server one;
+  one.note(7);
+  b.http.stopPath = kHear;
+  b.runs(one);
+  b.again();
+  b.runs(one);
+  b.again();
+  b.http.stopPath.clear();
+  const size_t before = b.ring().size();
+  b.runs(one);
+  c.ok(b.sentTo(kHear) == 2 && count(b.ring(), nimbusd::kVoiceNotReceived) == 1 && b.ring().size() > before, "cut at two starts: its sender is asked for it again, and nothing more is paid");
+
+  Inst n("dvo-d3");
+  nimbusd::PhotoIn p;
+  p.bytes = nimbusd::photoBudget().hold("OggS" + std::string(3000, 'v'));
+  p.note = std::make_shared<const nimbusd::VoiceNote>();
+  n.http.stopPath = kHear;
+  (void)n.eng->postMessage("555", "", 0, nullptr, {p});
+  n.turns();
+  c.ok(count(n.ring(), nimbusd::kVoiceNotReceived) == 1, "one that could not be kept: its sender is told, as nobody will hear it");
+  g_stop.store(false);
+}
+
+void caseKilled(ndtest::Ctx& c) {
+  std::printf("  (e) a kill while a file is downloaded\n");
+  Inst i("dvo-e");
+  std::string then;
+  Server tg;
+  tg.note(7);
+  tg.text(8, "And the post.");
+  tg.atDownload = [&](int) { then = copyOf(i.dir); };
+  i.hears("lost with the process");
+  i.runs(tg);
+  size_t was = i.asked();
+  tg.atDownload = nullptr;
+  i.again(false, then);
+  i.hears("water the figs");
+  i.runs(tg);
+  c.ok(i.asked() == was + 2 && i.reads(was, "water the figs") && i.reads(was + 1, "And the post."), "the note and the message behind it are answered at the next start, once");
+  c.eqi(tg.last(), 9, "then Telegram may forget both");
+
+  Inst a("dvo-e2");
+  Server album;
+  for (int id : {7, 8, 9}) album.photo(id);
+  album.text(10, "Which one is ripe?");
+  album.atDownload = [&](int n) { if (n == 2) then = copyOf(a.dir); };
+  a.runs(album);
+  was = a.asked();
+  album.atDownload = nullptr;
+  a.again(false, then);
+  a.runs(album);
+  c.ok(a.asked() == was + 2 && count(a.model.requests()[was].body, "\"type\":\"image\"") == 3 && a.reads(was + 1, "Which one is ripe?"),
+       "an album is still one message, with all its photos");
+}
+
+void caseKills(ndtest::Ctx& c) {
+  std::printf("  (f) an update that ends the process each time\n");
+  Inst i("dvo-f");
+  std::string then;
+  Server tg;
+  tg.note(7);
+  tg.text(8, "And the post.");
+  tg.atDownload = [&](int) { then = copyOf(i.dir); };
+  for (int start = 0; start < 2; ++start) {
+    i.hears("lost with the process");
+    i.runs(tg);
+    i.again(false, then);
+  }
+  const size_t was = i.asked();
+  i.runs(tg);
+  c.eqi(tg.downloads, 2, "it is not tried a third time");
+  c.ok(tg.sent.size() == 1 && has(tg.sent[0], nimbusd::kVoiceNotReceived), "its sender is told");
+  c.ok(i.asked() == was + 1 && i.reads(was, "And the post.") && tg.last() == 9, "and the message behind it is answered");
+}
+
+void caseBetween(ndtest::Ctx& c) {
+  std::printf("  (g) between two steps\n");
+  Inst i("dvo-g");
+  Server tg;
+  tg.text(7, "Good morning.");
+  {
+    i.eng->keepWaitingIn(i.dir + "/waiting");
+    nimbusd::TelegramChannel ch("1:TEST", &tg, i.dir + "/tg_offset");
+    (void)ch.begin(7, 7);
+    (void)i.eng->postMessage("555", "Good morning.", 0, nullptr, {}, nimbusd::TgUpdateId{1, 7});
+  }
+  i.again();   // killed when the message was on the volume and the offset had not moved
+  i.runs(tg);
+  c.ok(i.asked() == 1 && tg.offsets[0] == 8, "it is answered once");
+
+  Inst s("dvo-g2");
+  Server two;
+  two.note(7);
+  two.text(8, "And the post.");
+  two.atDownload = [](int) { g_stop.store(true); };
+  s.hears("water the figs");
+  s.runs(two);
+  c.ok(s.asked() == 1 && s.reads(0, "water the figs"), "a stop during a download: that one is kept, the rest stays with Telegram");
+  s.again();
+  s.runs(two);
+  c.ok(s.asked() == 2 && s.reads(1, "And the post.") && two.downloads == 1, "and comes at the next start");
+}
+
+// What else travels as one JSON string, beside a spoken reply (test_hosted_speech): a pasted text of 65,536 characters and
+// more. Dropped, it came back empty and was a turn about nothing.
+void caseLength(ndtest::Ctx& c) {
+  std::printf("  (h) a pasted text of 100,000 characters that waited over a restart\n");
+  Inst i("dvo-h");
+  std::string words = "BEGIN";
+  while (words.size() < 100000) words += " the figs want water;";
+  i.eng->keepWaitingIn(i.dir + "/waiting");
+  (void)i.eng->postMessage(nimbusd::kWebChatId, words);
+  i.again();
+  Server none;
+  i.runs(none);
+  c.ok(i.asked() == 0 && has(i.ring(), "That message is too long"), "its sender reads what one that had not waited reads");
+}
+
 }  // namespace
 
 int main() {
@@ -126,6 +335,11 @@ int main() {
   caseTaken(c);
   caseTooLong(c);
   caseWaited(c);
+  caseStopHeard(c);
+  caseKilled(c);
+  caseKills(c);
+  caseBetween(c);
+  caseLength(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

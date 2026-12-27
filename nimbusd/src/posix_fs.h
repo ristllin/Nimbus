@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "json_size.h"
 #include "nimbus/orch/episodic_log.h"
 
 // posix_fs - the HOST/daemon backing for the portable stores.

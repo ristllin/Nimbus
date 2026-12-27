@@ -477,20 +477,26 @@ bool served(const std::unique_ptr<nimbusd::Engine2Host>& host, const std::string
 nimbusd::TgInboundIo telegramIo(nimbusd::EngineThread& eng, nimbusd::TelegramChannel& poll, bool engine2Serves) {
   nimbusd::TgInboundIo io;
   io.forwardsAsData = engine2Serves;   // E2-SML2 W1: the earlier engine's turns are as they were
-  io.turn = [&eng, &poll](const std::string& chat, const std::string& text) {
+  // E2-HST1: from here on it waits on the volume, so Telegram need not send it again; before anything else is said.
+  const auto keep = [&eng, &poll](const std::string& chat, const std::string& text, const std::vector<nimbusd::PhotoIn>& photos) {
+    const bool kept = eng.postMessage(chat, text, 0, nullptr, photos, nimbusd::TgUpdateId{poll.bot(), poll.serving()});
+    poll.taken();
+    return kept;
+  };
+  io.turn = [&eng, &poll, keep](const std::string& chat, const std::string& text) {
     // Lane PROG: a message that arrives while a turn runs is queued behind
     // it; the sender is told so at once instead of waiting in silence.
     const bool waits = eng.busy();
-    const bool kept = eng.postMessage(chat, text);
+    const bool kept = keep(chat, text, {});
     if (!waits) return;
     std::string e;
     poll.sendMessage(chat, kept ? "Got it. The assistant answers this after what it's working on now."
                                 : nimbusd::kNotKeptLine, e);
     agent::hlog::logf("turnprog: queued ack to %s%s", chat.c_str(), kept ? "" : " (not kept on the volume)");
   };
-  io.photoTurn = [&eng, &poll](const std::string& chat, const std::string& text, const std::vector<nimbusd::PhotoIn>& photos) {
+  io.photoTurn = [&eng, &poll, keep](const std::string& chat, const std::string& text, const std::vector<nimbusd::PhotoIn>& photos) {
     const bool waits = eng.busy();
-    if (eng.postMessage(chat, text, 0, nullptr, photos) || !waits) return;
+    if (keep(chat, text, photos) || !waits) return;
     std::string e;
     poll.sendMessage(chat, nimbusd::kNotKeptLine, e);
   };
@@ -501,7 +507,17 @@ nimbusd::TgInboundIo telegramIo(nimbusd::EngineThread& eng, nimbusd::TelegramCha
     std::string e;
     if (!poll.sendMessage(chat, text, e)) logLine("telegram: refusal to " + chat + " not sent: " + e);
   };
+  io.begin = [&poll](int32_t first, int32_t last) { return poll.begin(first, last); };
+  io.taken = [&poll] { poll.taken(); };
+  io.stopping = [] { return g_stop.load(); };
   return io;
+}
+
+// What the process before this one left on the volume runs before the first new message, and Telegram is not asked for
+// it again (E2-HST1).
+void takeUpWaiting(nimbusd::EngineThread& eng, nimbusd::TelegramChannel& poll) {
+  poll.waitsAlready(eng.newestLeft(poll.bot()));
+  eng.resumeWaiting();
 }
 
 // The poll thread. Every update goes through the device trust model (CUM-459): an approved chat
@@ -589,7 +605,7 @@ int runDaemon(nimbusd::Config& cfg) {
 
     // Route replies to this bot too (the delivery hook above forwards to it).
     sender.store(tgSend.get(), std::memory_order_release);
-    eng.resumeWaiting();   // before the first new message
+    takeUpWaiting(eng, *tgPoll);
 
     pollThread = std::thread([&] { pollTelegram(rig, eng, *tgPoll, served(engine2, e2Refused)); });
   } else {
