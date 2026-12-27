@@ -1,5 +1,10 @@
 #include "nimbus/harness/websearch.h"
 #include "nimbus/json_strict.h"
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include <algorithm>
+
+#include "nimbus/harness/plain/texts.h"   // the digest's words (lane E2-ABL1)
+#endif
 
 #include "nimbus/orch/spend_ceiling.h"   // lane DEF: the paid-call gate
 #include "nimbus/orch/spend_guard.h"     // lane QW4: sentWithoutAnswer - a sent search counts
@@ -136,6 +141,22 @@ Result search(HttpTransport& http, const std::string& apiKey,
   res.ok = true;
   return res;
 }
+
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+std::string answerDigest(const std::string& answer, const std::vector<Source>& sources) {
+  namespace tr = plain::texts::tool_results;
+  constexpr size_t kMost = 5;
+  std::string lines;
+  size_t n = 0;
+  for (size_t i = 0; i < sources.size() && n < kMost; ++i) {
+    const auto same = [&](const Source& s) { return s.url == sources[i].url; };
+    if (sources[i].url.empty() || std::find_if(sources.begin(), sources.begin() + i, same) != sources.begin() + i) continue;
+    lines += "\n- " + sources[i].title + " | " + sources[i].url;
+    ++n;
+  }
+  return tr::kSearchAnswer + answer + (n ? tr::kSearchSources + lines : lines);
+}
+#endif
 
 void registerWebSearchTool(nimbus::orch::ToolRegistry& reg, const WebSearchToolDeps& deps) {
   using nimbus::orch::ToolResult;

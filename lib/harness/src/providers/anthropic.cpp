@@ -23,6 +23,7 @@
 #include "nimbus/orch/token_usage_json.h"  // tokenUsageFromJson - per-round usage
 #include "nimbus/orch/transcript.h"   // Transcript - the canonical turn record (Stage 2)
 #include "image_parts.h"   // R1: the turn's photos as image parts of the seeded user message
+#include "search_run.h"   // lane E2-ABL1: Anthropic's own web search (engine 2 and the host)
 #include "wire.h"
 
 // Anthropic - the PORTABLE wire half of the pre-split
@@ -1891,11 +1892,70 @@ bool orchTurnAnthropic(const ProviderDeps& pd, std::string& convId,
 }
 
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-// Lane E2-ABL1, step 0b: declared so that the hosted Nimbus compiles against it; the search itself is the lane's next step.
-websearch::Result anthropicWebSearch(const ProviderDeps&, const nimbus::orch::AbilityRoute&, const std::string&) {
+// ---- web search over the Messages API (lane E2-ABL1) ------------------------------------------------------------
+// A small request of its own, as OpenAI's (openai.cpp). A pause_turn counts as the end: what it wrote so far is the
+// answer. The results' encrypted_content is filtered out: it is only good for sending the turn back.
+namespace {
+void antSearchFilter(JsonDocument& filter) {
+  JsonObject block = filter["content"].add<JsonObject>();
+  for (const char* k : {"type", "name", "text"}) block[k] = true;
+  block["content"]["error_code"] = true;   // a failed search holds an object here, a good one a list
+  JsonObject cite = block["citations"].add<JsonObject>();
+  for (const char* k : {"title", "url"}) cite[k] = true;
+  filter["usage"] = true;
+  keepErrorEnvelope(filter);
+}
+
+std::string antSearchBody(const nimbus::orch::AbilityRoute& route, const std::string& query) {
+  JsonDocument req;
+  req["model"] = route.model;
+  req["max_tokens"] = 1024;
+  req["system"] = searchInstructions();
+  JsonObject msg = req["messages"].to<JsonArray>().add<JsonObject>();
+  msg["role"] = "user";
+  wire::putFieldStr(msg["content"], query, searchrun::kField);
+  JsonObject tool = req["tools"].to<JsonArray>().add<JsonObject>();
+  tool["type"] = "web_search_20250305";
+  tool["name"] = "web_search";
+  tool["max_uses"] = route.cap;
+  return wire::serializeBody(req);
+}
+
+// What it says it is about to look up is no answer: the text after the last search is.
+struct AntFound {
+  std::string text;
+  std::vector<websearch::Source> sources;
+  uint16_t searches = 0;
+};
+AntFound antFound(const JsonDocument& doc) {
+  AntFound f;
+  for (JsonObjectConst b : doc["content"].as<JsonArrayConst>()) {
+    const char* type = b["type"] | "";
+    if (!strcmp(type, "server_tool_use")) f.text.clear();
+    if (!strcmp(type, "web_search_tool_result")) f.searches += b["content"]["error_code"].isNull();
+    if (strcmp(type, "text") != 0) continue;
+    f.text += b["text"] | "";
+    for (JsonObjectConst c : b["citations"].as<JsonArrayConst>()) f.sources.push_back({c["title"] | "", c["url"] | ""});
+  }
+  const JsonVariantConst told = doc["usage"]["server_tool_use"]["web_search_requests"];
+  if (told.is<uint16_t>()) f.searches = told;
+  return f;
+}
+}  // namespace
+
+websearch::Result anthropicWebSearch(const ProviderDeps& pd, const nimbus::orch::AbilityRoute& route, const std::string& query) {
   websearch::Result res;
   res.hosted = true;
-  res.err = "not-built";
+  std::string body = antSearchBody(route, query);
+  const searchrun::Run run{pd, route, body.size(), pd.nowMs ? pd.nowMs() : 0};
+  JsonDocument filter;
+  antSearchFilter(filter);
+  JsonDocument doc = wire::makeDoc(pd);
+  const int status = antRequest(pd, "POST", "/v1/messages", std::move(body), doc, filter, searchrun::kTimeoutMs);
+  if (!searchrun::answered(run, status, doc, res)) return res;
+  const AntFound found = antFound(doc);
+  res.searches = found.searches;
+  searchrun::finish(run, doc, found.text, found.sources, res);
   return res;
 }
 #endif

@@ -15,6 +15,7 @@
 #include "nimbus/orch/token_usage_json.h"  // tokenUsageFromJson - per-round usage
 #include "nimbus/orch/transcript.h"   // Transcript - the canonical turn record (Stage 2)
 #include "image_parts.h"   // R1: the turn's photos as image parts of the seeded user message
+#include "search_run.h"   // lane E2-ABL1: OpenAI's own web search (engine 2 and the host)
 #include "wire.h"
 
 // OpenAI Responses API - the PORTABLE wire half of the pre-split
@@ -988,11 +989,70 @@ bool orchTurnOpenAI(const ProviderDeps& pd, std::string& convId,
 }
 
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-// Lane E2-ABL1, step 0b: declared so that the hosted Nimbus compiles against it; the search itself is the lane's next step.
-websearch::Result openaiWebSearch(const ProviderDeps&, const nimbus::orch::AbilityRoute&, const std::string&) {
+// ---- web search over the Responses API (lane E2-ABL1) -----------------------------------------------------------
+// A small request of its own, never in the head's turn: the chat's prompt cache is not touched, and a head of any
+// provider can search. The filter keeps no more than the answer, its sources and its count.
+namespace {
+void oaiSearchFilter(JsonDocument& filter) {
+  JsonObject item = filter["output"].add<JsonObject>();
+  for (const char* k : {"type", "status"}) item[k] = true;
+  item["action"]["type"] = true;
+  JsonObject part = item["content"].add<JsonObject>();
+  for (const char* k : {"type", "text"}) part[k] = true;
+  JsonObject note = part["annotations"].add<JsonObject>();
+  for (const char* k : {"type", "title", "url"}) note[k] = true;
+  filter["tool_usage"]["web_search"]["num_requests"] = true;
+  filter["usage"] = true;
+  for (const char* k : {"code", "type", "message"}) filter["error"][k] = true;
+}
+
+std::string oaiSearchBody(const nimbus::orch::AbilityRoute& route, const std::string& query) {
+  JsonDocument req;
+  req["model"] = route.model;
+  req["instructions"] = searchInstructions();
+  wire::putFieldStr(req["input"], query, searchrun::kField);
+  JsonObject tool = req["tools"].to<JsonArray>().add<JsonObject>();
+  tool["type"] = "web_search";
+  tool["search_context_size"] = "medium";
+  req["max_tool_calls"] = route.cap;
+  req["max_output_tokens"] = 1500;
+  if (oaiIsReasoningModel(route.model)) req["reasoning"]["effort"] = "low";
+  req["store"] = false;
+  return serializeBody(req);
+}
+
+// Its own number, else the search items that did not fail (opening or reading a page is no search).
+uint16_t oaiSearches(const JsonDocument& doc) {
+  if (doc["tool_usage"]["web_search"]["num_requests"].is<uint16_t>()) return doc["tool_usage"]["web_search"]["num_requests"];
+  uint16_t n = 0;
+  for (JsonObjectConst item : doc["output"].as<JsonArrayConst>())
+    n += !strcmp(item["type"] | "", "web_search_call") && !strcmp(item["action"]["type"] | "", "search") &&
+         strcmp(item["status"] | "", "failed") != 0;
+  return n;
+}
+
+std::vector<websearch::Source> oaiSources(const JsonDocument& doc) {
+  std::vector<websearch::Source> out;
+  for (JsonObjectConst item : doc["output"].as<JsonArrayConst>())
+    for (JsonObjectConst part : item["content"].as<JsonArrayConst>())
+      for (JsonObjectConst note : part["annotations"].as<JsonArrayConst>())
+        if (!strcmp(note["type"] | "", "url_citation")) out.push_back({note["title"] | "", note["url"] | ""});
+  return out;
+}
+}  // namespace
+
+websearch::Result openaiWebSearch(const ProviderDeps& pd, const nimbus::orch::AbilityRoute& route, const std::string& query) {
   websearch::Result res;
   res.hosted = true;
-  res.err = "not-built";
+  std::string body = oaiSearchBody(route, query);
+  const searchrun::Run run{pd, route, body.size(), pd.nowMs ? pd.nowMs() : 0};
+  JsonDocument filter;
+  oaiSearchFilter(filter);
+  JsonDocument doc = makeDoc(pd);
+  const int status = oaiResponses(pd, std::move(body), searchrun::kTimeoutMs, doc, filter);
+  if (!searchrun::answered(run, status, doc, res)) return res;
+  res.searches = oaiSearches(doc);
+  searchrun::finish(run, doc, oaiOutputText(doc), oaiSources(doc), res);
   return res;
 }
 #endif

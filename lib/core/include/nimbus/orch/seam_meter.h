@@ -89,6 +89,13 @@ inline constexpr uint32_t kProviderContainerMicro = 30000;   // $0.03 a containe
 void meterSubAnswer(const char* provider, const char* model, ArduinoJson::JsonVariantConst usage,
                     size_t requestChars, size_t replyChars, uint32_t webRuns);
 void meterSubSearchRuns(const char* provider, uint32_t webRuns);
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// Lane E2-ABL1: one search a provider ran, 10 USD per 1,000 on the price pages of OpenAI, Anthropic and Z.ai (Dec 2026).
+// Mistral's own figure was not found, so it and any other provider keep the high one above.
+uint32_t searchRunMicro(const char* provider);
+// `searches` of one call at the price of its route (0 = not known: the provider's).
+void meterSearches(const char* provider, uint32_t searches, uint32_t unitMicro);
+#endif
 // A finished managed-agent session whose usage could not be read (a refused read; a
 // busy one is retried) counts this many input tokens and its reply at two characters a
 // token, at the session model's price: a session's input is its whole tool loop.

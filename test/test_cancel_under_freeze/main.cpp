@@ -185,7 +185,7 @@ static void test_work_without_reported_tokens_and_per_call_runs_are_counted() {
   TEST_ASSERT_EQUAL(3, (int)g_meter.size());   // tokens (estimated), searches, container
   TEST_ASSERT_EQUAL_UINT32(orch::kSessionInputEstimateTokens, g_meter[0].in);
   TEST_ASSERT_EQUAL_STRING("gpt-6-luna", g_meter[0].model.c_str());
-  TEST_ASSERT_EQUAL_UINT64(2ULL * orch::kProviderSearchRunMicro, g_meter[1].estimate);
+  TEST_ASSERT_EQUAL_UINT64(2ULL * orch::searchRunMicro("openai"), g_meter[1].estimate);
   TEST_ASSERT_EQUAL_UINT64(orch::kProviderContainerMicro, g_meter[2].estimate);
 }
 
@@ -249,7 +249,7 @@ static void test_anthropic_interrupt_goes_out_while_frozen_and_counts_the_sessio
   TEST_ASSERT_EQUAL_UINT32(5000, g_meter[0].in);
   TEST_ASSERT_EQUAL_UINT32(700, g_meter[0].out);
   TEST_ASSERT_EQUAL_UINT32(2000, g_meter[0].cacheR);
-  TEST_ASSERT_EQUAL_UINT64(3ULL * orch::kProviderSearchRunMicro, g_meter[1].estimate);
+  TEST_ASSERT_EQUAL_UINT64(3ULL * orch::searchRunMicro("anthropic"), g_meter[1].estimate);
 }
 
 // Round 3 (merge review blocker 2): the interrupt is processed asynchronously, and a

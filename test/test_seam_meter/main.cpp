@@ -288,7 +288,7 @@ static void test_a_sessions_own_search_count_counts_when_it_is_larger() {
     agent::ResultEnvelope env{};
     TEST_ASSERT_EQUAL((int)agent::FabricErr::Ok, (int)providers::antPoll(pd, "anthropic:sess_1", env));
     TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
-    TEST_ASSERT_EQUAL((int)(std::max(2, own + 1) * kProviderSearchRunMicro), (int)total(SpendSeam::Sub));
+    TEST_ASSERT_EQUAL((int)(std::max(2, own + 1) * searchRunMicro("anthropic")), (int)total(SpendSeam::Sub));
     TEST_ASSERT_EQUAL(2, env.webRuns);   // what its record shows
   }
 }
@@ -315,7 +315,7 @@ static void test_openai_sub_meters_searches_and_its_container() {
   TEST_ASSERT_EQUAL((int)agent::FabricErr::Ok,
                     (int)providers::oaiPoll(pd, "api.openai.com", "k", "openai", "openai:r1", done));
   TEST_ASSERT_EQUAL(40, (int)done.cacheReadTokens);
-  TEST_ASSERT_EQUAL((int)(2 * kProviderSearchRunMicro + kProviderContainerMicro), (int)total(SpendSeam::Sub));
+  TEST_ASSERT_EQUAL((int)(2 * searchRunMicro("openai") + kProviderContainerMicro), (int)total(SpendSeam::Sub));
 }
 
 static void test_mistral_sub_meters_its_usage_and_search_runs() {
@@ -335,7 +335,14 @@ static void test_mistral_sub_meters_its_usage_and_search_runs() {
   TEST_ASSERT_EQUAL_STRING("mistral", g_reports[0].provider.c_str());
   TEST_ASSERT_EQUAL(1500, (int)g_reports[0].use.promptTokens);   // connector traffic included
   TEST_ASSERT_EQUAL(100, (int)g_reports[0].use.completionTokens);
-  TEST_ASSERT_EQUAL((int)kProviderSearchRunMicro, (int)g_reports[1].micro);   // one web search
+  TEST_ASSERT_EQUAL((int)searchRunMicro("mistral"), (int)g_reports[1].micro);   // one web search
+}
+
+// E2-ABL1: 0.01 USD a search where the provider's price page says so; the high figure where none was found.
+static void test_a_search_counts_at_its_providers_price() {
+  for (const char* p : {"openai", "anthropic", "zai"}) TEST_ASSERT_EQUAL_MESSAGE(10000, searchRunMicro(p), p);
+  for (const char* p : {"mistral", "cumulo", "custom", ""}) TEST_ASSERT_EQUAL_MESSAGE(30000, searchRunMicro(p), p);
+  TEST_ASSERT_EQUAL(30000, searchRunMicro(nullptr));
 }
 
 static void test_compat_and_custom_subs_meter_their_usage_or_an_estimate() {
@@ -397,6 +404,7 @@ int main(int, char**) {
   RUN_TEST(test_a_sessions_own_search_count_counts_when_it_is_larger);
   RUN_TEST(test_openai_sub_meters_searches_and_its_container);
   RUN_TEST(test_mistral_sub_meters_its_usage_and_search_runs);
+  RUN_TEST(test_a_search_counts_at_its_providers_price);
   RUN_TEST(test_compat_and_custom_subs_meter_their_usage_or_an_estimate);
   RUN_TEST(test_no_sink_counts_and_drops);
   return UNITY_END();
