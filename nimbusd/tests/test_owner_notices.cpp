@@ -164,6 +164,12 @@ void caseOrder(ndtest::Ctx& c) {
   c.ok(in.out.size() == 3 && in.out[1] == std::make_pair(std::string(kTg), std::string("First.")) && in.out[2].second == "Second.",
        "Telegram has both, in order, once");
   c.ok(in.rows(kTg, "First.") == 1 && in.rows(kTg, "Second.") == 0, "a row for the one that has one");
+  in.tries = 0;
+  in.rig->sendOnly(kTg, "Third.");
+  c.eqi(in.tries, 1, "a line that is said once goes out once");
+  in.up = false;
+  in.rig->sendOnly(kTg, "Fourth.");
+  c.eqi(in.tries, 3, "and is tried twice when it does not go out");
   ndtest::rmTree(dir);
 }
 

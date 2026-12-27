@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "nimbus/orch/episodic_log.h"
@@ -28,8 +29,10 @@
 // something does, nothing is changed and engine 2 does not start: the earlier engine keeps the conversation and
 // /api/state says why (engine2Refused). Names a refused start wrote are of its own rows, which keep their numbers.
 //
-// A record of the summaries that names a row when others have no number was made by a refused start, without them: the
-// earlier engine cannot page such rows. It would cover them once they have a number, so the file goes to before-v6/ first.
+// A record of the summaries that names a row after the first one without a number was made by a refused start, without
+// those rows: the earlier engine cannot page them. It would cover them once they have a number, so the file goes to
+// before-v6/ first. One that names rows before that one only (a release that numbers them, then one that does not) is
+// right as it stands and stays.
 //
 // Safe to kill at any point. The old files are first copied whole to <data>/before-v6/episodic (outside mem/, which a
 // backup holds in memory). Then the day files are written new, each at once, the newest first and the one with the
@@ -157,7 +160,7 @@ class MoveIn {
       if (!row) return;
       const uint64_t id = nimbus::orch::tx::rowIdNumber(m.id);
       highest_ = std::max(highest_, id);
-      lowestTag_ = std::min(lowestTag_, lowestNumberIn(m.tags));
+      lowestTag_ = std::min(lowestTag_, numbersIn(m.tags).first);
       if (!next_ && !m.id.empty()) {
         top_ = std::max(top_, id);
         ++day.skip;
@@ -176,17 +179,17 @@ class MoveIn {
     return true;
   }
 
-  // The lowest row number that stands in `text` ("m0000001a"), UINT64_MAX for none (0 is no row's).
-  static uint64_t lowestNumberIn(const std::string& text) {
+  // The lowest and the highest row number that stand in `text` ("m0000001a"); UINT64_MAX and 0 for none (0 is no row's).
+  static std::pair<uint64_t, uint64_t> numbersIn(const std::string& text) {
     constexpr size_t kLen = 9;
-    uint64_t low = UINT64_MAX;
+    std::pair<uint64_t, uint64_t> out{UINT64_MAX, 0};
     for (size_t at = 0; (at = text.find('m', at)) != std::string::npos; ++at) {
       const std::string id = text.substr(at, kLen);
       const bool whole = id.size() == kLen && id.find_first_not_of("0123456789abcdef", 1) == std::string::npos;
       const uint64_t n = whole ? nimbus::orch::tx::rowIdNumber(id) : 0;
-      if (n) low = std::min(low, n);
+      if (n) out = {std::min(out.first, n), std::max(out.second, n)};
     }
-    return low;
+    return out;
   }
   // Something names a row whose number would change. A file that cannot be read may.
   bool namedByNumber() const {
@@ -194,23 +197,26 @@ class MoveIn {
     std::string sums, texts;
     const std::string sumFile = data_ + "/mem/chatsum.txt", textFile = data_ + "/mem/rowtext.txt";
     if ((!readWhole(sumFile, sums) && sizeOf(sumFile)) || (!readWhole(textFile, texts) && sizeOf(textFile))) return true;
-    return std::min(lowestNumberIn(coveredRows(sums)), lowestNumberIn(texts)) <= changedTop_;
+    return std::min(numbersIn(recordFields(sums, 1)).first, numbersIn(texts).first) <= changedTop_;
   }
-  // The rows the summaries of chatsum.txt cover through: a record's fourth field, "<epoch>;<row>" (orch_compact.cpp). Where
-  // a chat's window started, the fifth, is no summary: it goes aside with the file.
-  static std::string coveredRows(const std::string& bytes) {
+  // What the records of chatsum.txt say about rows (orch_compact.cpp), never a summary's own words: the fourth field,
+  // "<epoch>;<row>", the row a summary covers through, and with `count` 2 the fifth, the row a chat's window starts at.
+  static std::string recordFields(const std::string& bytes, int count) {
     std::string out;
     for (size_t at = 0, end; (end = bytes.find('\x1e', at)) != std::string::npos; at = end + 1) {
       size_t f = at;
-      for (int i = 0; i < 3 && f < end; ++i) f = std::min(bytes.find('\x1f', f), end) + 1;
-      if (f < end) out += bytes.substr(f, std::min(bytes.find('\x1f', f), end) - f) + "\n";
+      for (int i = 0; i < 3 + count && f < end; ++i) {
+        const size_t stop = std::min(bytes.find('\x1f', f), end);
+        if (i >= 3) out += bytes.substr(f, stop - f) + "\n";
+        f = stop + 1;
+      }
     }
     return out;
   }
   std::string summaryAside() const {
     const std::string from = data_ + "/mem/chatsum.txt";
     std::string bytes;
-    if (!sizeOf(from) || (readWhole(from, bytes) && lowestNumberIn(bytes) == UINT64_MAX)) return std::string();
+    if (!sizeOf(from) || (readWhole(from, bytes) && numbersIn(recordFields(bytes, 2)).second <= top_)) return std::string();
     if (std::rename(from.c_str(), (aside() + "/chatsum.txt").c_str()) == 0) return std::string();
     return "engine 2 did not start: a summary made without the older messages could not be set aside. Nothing was changed";
   }

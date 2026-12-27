@@ -433,12 +433,12 @@ class EngineThread {
       return runOrHold(Held{m.chat, m.text, 0, nullptr, m.photos, m.id, m.starts, m.startRow});
     // Older than a day, or its turn ended the process twice: it stands in the conversation without an answer. A voice
     // note that nobody wrote down has nothing to stand there (E2-HST1), nor has a photo, and a command is nothing a
-    // person said to the assistant. Who waited more than a day is told.
+    // person said to the assistant. Its sender is told why nothing comes.
     const bool unheard = !m.photos.empty() && m.photos[0].note;
     if (!m.text.empty() && !nimbus::orch::parseCommand(m.text).isCommand)
       (void)rig_->captureEngine2Row(m.chat, "user", m.text, std::string());
     if (unheard) tellSender(m.chat, kVoiceNotReceived);
-    else if (vclock::epoch() > m.at + kDay) tellSender(m.chat, kWaitedTooLongLine);
+    else tellSender(m.chat, vclock::epoch() > m.at + kDay ? kWaitedTooLongLine : kStoppedTwiceLine);
     over(m.id);
   }
   // A line of the instance's own about a message of that chat. The page draws its history, so there it is a row too.

@@ -1064,9 +1064,10 @@ class NimbusdRig {
   // stands after it is this message's, and is not written again. Below 0: it had not.
   void photoRowsSince(int64_t row) { photoRowsSince_ = row; }
   void tellChat(const std::string& chat, const std::string& line) { send(chat, line); }
-  // The same to a Telegram chat alone: the page had it.
+  // The same to a Telegram chat alone: the page had it. Nothing says it again later, so one that did not go out is tried
+  // once more here.
   void sendOnly(const std::string& chat, const std::string& line) {
-    if (telegramOut_) (void)telegramOut_(chat, line);
+    if (telegramOut_) (void)(telegramOut_(chat, line) || telegramOut_(chat, line));
     else send(chat, line);
   }
   // Lane E2-Z18 (G57): an engine-2 turn's summary row, a Log row as the device writes it (the chat's chip).

@@ -144,17 +144,26 @@ class TelegramChannel {
   // renders each part as parse_mode=HTML (CUM-995, lane MD51: tgHtml converts the markdown
   // subset and entity-escapes everything else, so a model reply can never inject markup).
   // If Telegram rejects a part's entities (a 400), that part is resent plain: formatting
-  // may degrade, the text never does. Returns false + err when a part failed both ways
-  // (the parts after it are still tried, so one bad part never loses the rest).
-  bool sendMessage(const std::string& chatId, const std::string& text, std::string& err) {
+  // may degrade, the text never does. A part that failed in any other way (no answer, no
+  // connection, a 429, a 5xx) is sent once more, up to `copies`: read twice at most, and
+  // never dropped by one break of the network. Returns false + the first reason when a part
+  // did not go out (the parts after it are still tried, so one bad part never loses the rest).
+  bool sendMessage(const std::string& chatId, const std::string& text, std::string& err,
+                   int copies = nimbus::net::kTgUnconfirmedCopies) {
     bool all = true;
     for (const nimbus::orch::TelegramPart& p : nimbus::orch::deliverText(text)) {
       std::string e;
-      if (sendPart(chatId, p, e)) continue;
+      if (sendPart(chatId, p, copies, e)) continue;
       all = false;
       if (err.empty()) err = e;
     }
     return all;
+  }
+
+  // A line of the instance's own that its caller sends again by itself when this says false: one try. Sent without an
+  // answer it may be there, so it counts as out (lane E2-MOV1).
+  bool sendNotice(const std::string& chatId, const std::string& text, std::string& err) {
+    return sendMessage(chatId, text, err, 1) || nimbus::orch::sentWithoutAnswer(0, err);
   }
 
   // The typing indicator (lane PROG): Telegram shows it ~5 s, so a long turn's
@@ -247,9 +256,20 @@ class TelegramChannel {
            (safeName.empty() ? std::string("file") : safeName) + "\"\r\nContent-Type: " +
            (kind == "voice" ? "audio/mpeg" : "application/octet-stream") + "\r\n\r\n";
   }
-  // One part: as HTML, and when Telegram refuses that, the same part plain. Without an answer it may be in the chat, or
-  // Telegram cannot be reached: it is not sent a second time, and `err` is what the first try met (lane E2-MOV1).
-  bool sendPart(const std::string& chatId, const nimbus::orch::TelegramPart& p, std::string& err) {
+  // One part, at most `copies` times until Telegram takes or refuses it; `err` is what the first try met.
+  bool sendPart(const std::string& chatId, const nimbus::orch::TelegramPart& p, int copies, std::string& err) {
+    using nimbus::net::TgSend;
+    for (int i = 0; i < copies; ++i) {
+      std::string e;
+      const TgSend sent = tryPart(chatId, p, e);
+      if (sent == TgSend::Ok) return true;
+      if (err.empty()) err = e;
+      if (sent == TgSend::Refused) return false;
+    }
+    return false;
+  }
+  // As HTML, and plain only when Telegram refuses that (tg_reply_drain.h, the device's rule).
+  nimbus::net::TgSend tryPart(const std::string& chatId, const nimbus::orch::TelegramPart& p, std::string& err) {
     return nimbus::net::sendTgPart([&](bool html) {
              const std::string body = "{\"chat_id\":" + jsonNum(chatId) + ",\"text\":" + jsonQuote(html ? p.html : p.plain) +
                                       (html ? ",\"parse_mode\":\"HTML\"}" : "}");
@@ -261,7 +281,7 @@ class TelegramChannel {
              const nimbus::net::TgSend sent = nimbus::net::classifyTgSend(seen);
              if (sent != nimbus::net::TgSend::Ok && err.empty()) err = "sendMessage HTTP " + std::to_string(resp.status);
              return sent;
-           }) == nimbus::net::TgSend::Ok;
+           });
   }
 
   bool call(const std::string& method, const std::string& jsonBody,

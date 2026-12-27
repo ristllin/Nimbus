@@ -146,13 +146,13 @@ std::function<void(const std::string&, bool, const std::string&)> turnProgressTo
   };
 }
 
-// A line of the instance's own to a Telegram chat (rig.h tellTelegram): false when it did not go out. One that was sent and
-// got no answer may be there, so it counts: nobody reads it twice. The page has its own copy.
+// A line of the instance's own to a Telegram chat (rig.h tellTelegram): false when it did not go out, and it comes again
+// later. The page has its own copy.
 std::function<bool(const std::string&, const std::string&)> noticeDelivery(std::atomic<nimbusd::TelegramChannel*>* sender) {
   return [sender](const std::string& chat, const std::string& text) {
     nimbusd::TelegramChannel* s = sender->load(std::memory_order_acquire);
     std::string e;
-    return s && (s->sendMessage(chat, text, e) || nimbus::orch::sentWithoutAnswer(0, e));
+    return s && s->sendNotice(chat, text, e);
   };
 }
 

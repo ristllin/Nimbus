@@ -4,6 +4,7 @@
 //       test_tx_migrate, at every write);
 //   (s) an instance that has moved stays on engine 2 when a day's file cannot be read, and its import waits;
 //   (t) names a refused start wrote are of its own rows, and a summary made then covers none of the older ones;
+//   (v) a summary made on numbered rows, before a release that numbers none, stays and covers what it did;
 //   (u) a day's file that is read short when the history is read: no import at this start, and no number twice.
 
 namespace {
@@ -160,6 +161,29 @@ void caseNamesOfARefusedStart(ndtest::Ctx& c) {
     }
 }
 
+// v5.2.1 numbers its rows and makes a summary, b6f9802 writes rows without a number, then this release.
+void caseSummaryBeforeThem(ndtest::Ctx& c) {
+  std::printf("  (v) a summary of numbered rows, then rows without a number\n");
+  Data d("right-summary");
+  Rows r;
+  r.turn("owner", "The lease ends in May.");
+  r.turn("owner", "The boiler is old.");
+  d.put(kD1, r.bytes);
+  d.put(kD2, kDay2);
+  // Its words hold what looks like a later row's number, and the window starts at a numbered row too.
+  const std::string sums = "owner\x1f" "0\x1f" "0\x1f" "1797616800;m00000002\x1f" "1;m00000003\x1f" "0\x1f" "0\x1f"
+                           "1. The lease ends in May; the part is m0000ffff.\x1e";
+  nimbusd::fsutil::writeFileAtomic(d.dir + "/mem/chatsum.txt", sums);
+  Instance in(d.dir);
+  c.eq(nimbusd::moveInRefusal(), "", "it moves");
+  c.eq(slurp(d.dir + "/mem/chatsum.txt"), sums, "the summary stays");
+  c.ok(!there(d.dir + "/before-v6/chatsum.txt"), "and is not set aside");
+  c.eqi(in.imported(), 6, "every row after the one it covers through comes in");
+  const std::string body = in.request("and now?");
+  inOrder(c, body, {"The lease ends in May; the part is", "The boiler is old.", "My car is", "and now?"}, "after the summary");
+  once(c, body, {"The lease ends in May", "The boiler is old.", "My car is"}, "each once");
+}
+
 void caseIndexReadShort(ndtest::Ctx& c) {
   std::printf("  (u) a day's file is read short when the history is read\n");
   Data d("short-index");
@@ -190,6 +214,7 @@ void caseIndexReadShort(ndtest::Ctx& c) {
 
 void againCases(ndtest::Ctx& c) {
   caseNamesOfARefusedStart(c);
+  caseSummaryBeforeThem(c);
   caseIndexReadShort(c);
   for (const bool byButton : {false, true}) caseSummaryOnTheWayBack(c, byButton);
   caseUnreadableLater(c);

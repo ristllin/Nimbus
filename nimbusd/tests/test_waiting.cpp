@@ -334,11 +334,11 @@ void caseVoiceNote(ndtest::Ctx& c) {
 }
 
 // The volume as a kill leaves it while "The gate code is 9921." has its turn; `stored`: the conversation has it already.
-std::string killedInTheTurn(const std::string& tag, bool stored, const std::string& from = std::string()) {
+std::string killedInTheTurn(const std::string& tag, bool stored, const std::string& from = std::string(), const std::string& chat = kTg) {
   const std::string dir = from.empty() ? freshDir(tag) : from, then = freshDir(tag + "-then");
   Instance in(dir, true);
   in.store = stored;
-  if (from.empty()) in.eng->postMessage(kTg, "The gate code is 9921.");
+  if (from.empty()) in.eng->postMessage(chat, "The gate code is 9921.");
   else in.eng->resumeWaiting();
   (void)in.begun(1);
   (void)std::system(("cp -R '" + dir + "' '" + then + "'").c_str());
@@ -371,12 +371,23 @@ void caseKillInTheTurn(ndtest::Ctx& c) {
   c.eq(nextStart(after), "", "the conversation has it: it is not answered a second time");
   c.eqi((long)kept(after).size(), 0, "and nothing is left of it");
   ndtest::rmTree(after);
-  std::string dir = killedInTheTurn("loop", false);
-  dir = killedInTheTurn("loop2", false, dir);
-  std::string rows;
-  c.eq(nextStart(dir, &rows), "", "a message whose turn ended the process twice is not tried a third time");
-  c.eq(rows, "user: The gate code is 9921.\n", "it stands in the conversation without an answer");
-  ndtest::rmTree(dir);
+  for (const std::string& chat : {std::string(kTg), std::string(kWebChatId)}) {
+    const std::string dir = killedInTheTurn("loop2", false, killedInTheTurn("loop", false, std::string(), chat));
+    for (int start = 0; start < 2; ++start) {
+      Instance in(dir, false);
+      in.eng->resumeWaiting();
+      in.settle();
+      c.eq(in.all(), "", chat + ": a message whose turn ended the process twice is not tried a third time");
+      c.eq(in.told, start ? "" : chat + ": " + kStoppedTwiceLine + "\n", "its sender reads one line, once");
+      std::string rows;
+      nimbus::orch::MsgQuery q;
+      q.sessionId = chat;
+      for (const auto& m : in.rig->episodic().query(q)) rows += m.role + ": " + m.text + "\n";   // the newest first
+      c.eq(rows, (chat == kTg ? "" : std::string("system: ") + kStoppedTwiceLine + "\n") + "user: The gate code is 9921.\n",
+           "it stands in the conversation without an answer, on the page with that line");
+    }
+    ndtest::rmTree(dir);
+  }
 }
 
 // The volume ran an older release in between and the person cleared a conversation there (`where`, `tags` as that
