@@ -1823,7 +1823,7 @@ function capProbeUpd(){
   if(cost){
     var h=parseInt(($('capProbeH')||{}).value||24)||24;
     cost.textContent=active
-      ?('Re-checks each provider key about every '+h+' h. Each check is a free provider metadata call, so the added cost is negligible - no tokens are spent. (Functional per-connector testing, which would use tokens, is not run.)')
+      ?'Checks each key about every '+h+' h. The checks are free.'
       :'';
   }
 }
@@ -6110,7 +6110,7 @@ let _chatRead=0;
 function loadChatHistory(){
   const log=$('chatLog'); if(!log||_chatBusy||log.offsetParent===null)return;
   if(_chatRead){_chatRead=2;return;}
-  _chatRead=1;
+  _chatRead=1;for(const c of log.children)c._old=1;
 
   fetch('/api/mem/episodic?limit=200').then(jok).then(d=>{
     cardBusyNote(log,false);
@@ -6118,7 +6118,7 @@ function loadChatHistory(){
     const seen={},ms=[];
     _chatOlder.concat([d.messages||[]]).forEach(pg=>pg.slice().reverse().forEach(m=>{
       if(m.id&&seen[m.id])return;if(m.id)seen[m.id]=1;ms.push(m);}));
-    log.innerHTML='';
+    const late=[...log.children].filter(c=>!c._old);log.innerHTML='';
 
     const byTurn={},endByTurn={};
     ms.forEach(m=>{
@@ -6161,8 +6161,8 @@ function loadChatHistory(){
     if(trace.length)_traceGroup(log,trace);
 
     if(liveTid&&byTurn[liveTid])_traceGroup(log,byTurn[liveTid]);
-    if(!any)log.innerHTML=HOSTED?'<p class=hint>No conversation yet - say something below, or message the bot on Telegram.</p>':'<p class=hint>No conversation yet - say something below, message the bot on Telegram, or hold the mic button to talk.</p>';
-    _chatHistoryEdges(log,d);
+    if(!any&&!late.length)log.innerHTML=HOSTED?'<p class=hint>No conversation yet - say something below, or message the bot on Telegram.</p>':'<p class=hint>No conversation yet - say something below, message the bot on Telegram, or hold the mic button to talk.</p>';
+    _chatHistoryEdges(log,d);log.append(...late);
     if(!_chatOlder.length)log.scrollTop=log.scrollHeight;
   }).catch(e=>{onCardBusy(e,'chathist',loadChatHistory,log);})
     .then(()=>{const again=_chatRead>1;_chatRead=0;if(again)loadChatHistory();});
@@ -6757,7 +6757,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "62cd01772d20";
+inline constexpr char kWebUiScriptV[] = "00d366f95479";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

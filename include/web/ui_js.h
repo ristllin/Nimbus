@@ -790,7 +790,7 @@ function capProbeUpd(){
   if(cost){
     var h=parseInt(($('capProbeH')||{}).value||24)||24;
     cost.textContent=active
-      ?('Re-checks each provider key about every '+h+' h. Each check is a free provider metadata call, so the added cost is negligible - no tokens are spent. (Functional per-connector testing, which would use tokens, is not run.)')
+      ?'Checks each key about every '+h+' h. The checks are free.'
       :'';
   }
 }
@@ -6423,13 +6423,14 @@ R"=====(  if(/^Message 1 of \d+(?: from [^\n]*)?:\n/.test(t)){
 }
 )====="
 // Read when Chat is on the screen and at no other time, one read at a time: what asks during a read gets one more
-// after it (item 109).
+// after it (item 109). What the page itself added meanwhile (a message just sent and its reply to come, "Attached
+// ...") stays under the history.
 R"=====(
 let _chatRead=0;
 function loadChatHistory(){
   const log=$('chatLog'); if(!log||_chatBusy||log.offsetParent===null)return;
   if(_chatRead){_chatRead=2;return;}
-  _chatRead=1;
+  _chatRead=1;for(const c of log.children)c._old=1;
 )====="
   // No kind filter: message rows render as bubbles, tool_output/llm_response rows
   // fold into per-turn disclosures. The 'system' session (device timeline) and
@@ -6443,7 +6444,7 @@ R"=====(
     const seen={},ms=[];
     _chatOlder.concat([d.messages||[]]).forEach(pg=>pg.slice().reverse().forEach(m=>{
       if(m.id&&seen[m.id])return;if(m.id)seen[m.id]=1;ms.push(m);}));
-    log.innerHTML='';
+    const late=[...log.children].filter(c=>!c._old);log.innerHTML='';
 )====="
     // Group by TURN ID, not adjacency: every trace row carries "turn:<user row
     // id>" and the turn's reply row carries the same tag, so an interleaved
@@ -6510,8 +6511,8 @@ R"=====(
     // stacked as a wall of collapsed "N tool calls" rows the owner cannot place.
 R"=====(
     if(liveTid&&byTurn[liveTid])_traceGroup(log,byTurn[liveTid]);
-    if(!any)log.innerHTML=HOSTED?'<p class=hint>No conversation yet - say something below, or message the bot on Telegram.</p>':'<p class=hint>No conversation yet - say something below, message the bot on Telegram, or hold the mic button to talk.</p>';
-    _chatHistoryEdges(log,d);
+    if(!any&&!late.length)log.innerHTML=HOSTED?'<p class=hint>No conversation yet - say something below, or message the bot on Telegram.</p>':'<p class=hint>No conversation yet - say something below, message the bot on Telegram, or hold the mic button to talk.</p>';
+    _chatHistoryEdges(log,d);log.append(...late);
     if(!_chatOlder.length)log.scrollTop=log.scrollHeight;
   }).catch(e=>{onCardBusy(e,'chathist',loadChatHistory,log);})
     .then(()=>{const again=_chatRead>1;_chatRead=0;if(again)loadChatHistory();});
