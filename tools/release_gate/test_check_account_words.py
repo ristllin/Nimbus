@@ -152,15 +152,11 @@ def test_every_single_mark_of_today_is_needed():
 # The review of 22 Dec: eleven marks came off unseen. Each as somebody would write it.
 def test_a_mark_changed_to_a_plain_answer_is_seen():
     for path, marked, plain in (
+        # web_search and image_generate share one gate (lane E2-ABL1).
         (
-            "src/agent/tools_plain.cpp",
-            "ToolResult::failAccount(agent::plain::texts::tool_results::kWebSearchNoKey)",
-            "ToolResult::fail(agent::plain::texts::tool_results::kWebSearchNoKey)",
-        ),
-        (
-            "src/agent/tools_plain.cpp",
-            "tool_results::kWebSearchNoKey, orch::kToolCodeAccount);",
-            "tool_results::kWebSearchNoKey);",
+            "lib/harness/include/nimbus/harness/plain/ability_gate.h",
+            "}, noKey, nimbus::orch::kToolCodeAccount);",
+            "}, noKey);",
         ),
         (
             "src/agent/files_subsystem.cpp",
@@ -228,8 +224,8 @@ def test_a_mark_changed_to_a_plain_answer_is_seen():
 
 
 def test_a_new_mark_is_entered_and_a_new_file_with_one_too():
-    path = "src/agent/tools_plain.cpp"
-    more = source(path) + "\nauto f() { return ToolResult::failAccount(why); }\n"
+    path = "src/agent/memory_subsystem.cpp"
+    more = source(path) + "\nauto f() { return ToolResult::okAccount(why, ""); }\n"
     assert [f.rule.split(":")[1] for f in aw.scan_marks(path, more)] == [" 2 where MARKS has 1"]
     new = aw.scan_marks("src/agent/new_tool.cpp", "return ToolResult::failAccount(why);")
     assert [f.rule.split(":")[1] for f in new] == [" 1 where MARKS has 0"]

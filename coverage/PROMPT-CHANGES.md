@@ -3184,3 +3184,12 @@ PC-0175, PC-0176: not used.
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: engine 2 makes its pictures itself now (src/agent/adapters/image_make.cpp, files_subsystem.cpp makeImage), so the reasons it can give stand beside the others in plain/image_tool.h: "the device is busy", "no connection", "HTTP " and the status, "only during a turn", "no memory card is answering", each behind "no picture made: ". Out of the class go the argument names and the two tool names that mapped engine 2's call onto engine 1's handler in src/agent/tools_plain_files.cpp. The class's ceiling moves by exactly this. Tests: test_plain_files_tools, test_ability_tools.
 
+### PC-0779: the inner name of the search handler goes
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 14803 -> 14793
+- sha8: ebaeaec5 -> 290c2178
+- lane: E2-ABL1 (27 Dec 2026, the review of design v6.5.0's lanes, step 1)
+- prd: section 8.1 (what a call did)
+- why: nothing a model reads changes. The device called the search handler through a second tool registry under the name "web.search"; it now calls the handler itself, so the name is no longer in src/agent/tools_plain.cpp. The registry's stack was one of the frames that brought a web search under the floor of its task. Test: tools/release_gate/check_tg_poll_stack.py.
