@@ -1800,6 +1800,7 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
 #endif
 
   RateLimit window = RateLimit::Unknown;   // a refusing 429's window, adapter-filled
+  std::string account;   // engine 2: why the first provider refused, when that is about its account
   Directive d;
   d.category    = p.category;
   d.instruction = instruction.c_str();
@@ -1810,7 +1811,7 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
   d.task        = p.task.c_str();   // the bare task: connector provenance (CUM-536)
   d.rateLimit   = &window;
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  std::string ran, account;   // `account`: why the first provider refused, when that is about its account
+  std::string ran;
   bool shortOfCredit = false;
   if (checksStarts()) {
     d.files = &got;
@@ -1842,29 +1843,7 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
     window = firstWindow;
   }
   if (err != FabricErr::Ok) {
-    hlog::logf("orchestrator: spawn failed %d (prov=%s model=%s cat=%s)",
-               (int)err, provider.c_str(), model.c_str(), p.category);
-    keepUnseenRun(tag, p, model);   // lane QW4 round 3: a run it started and could not stop
-    const bool mayHaveRun = err == FabricErr::Timeout || err == FabricErr::ParseFail;   // says no account's state
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-    const std::string refusal = !mayHaveRun && !account.empty() ? account : spawnRefusal(err, provider, window);
-#else
-    const std::string refusal = spawnRefusal(err, provider, window);
-#endif
-    if (mayHaveRun) deliver(chatId, refusal);
-    else deliverAccount(chatId, refusal);
-    if (mayHaveRun) {
-      // It most likely ran (a synchronous sub - Mistral, Z.ai, Cumulo, custom - runs
-      // inside the POST that timed out or answered unreadably; an async one was
-      // created) and no job record exists to wait on, so the head must not spawn it
-      // again.
-      const char* what = err == FabricErr::Timeout ? " did not answer in time"
-                                                   : " answered but its result could not be read";
-      noteSpawnRefused(chatId, p.name, p.task, "the agent on " + provider + what + kMayHaveRun, Refusal::MayHaveRun);
-      noteDispatchTimeout();
-    } else {
-      noteSpawnRefused(chatId, p.name, p.task, refusal);
-    }
+    spawnFailed(p, tag, RanOn{provider, model}, err, window, account);
     return;
   }
 
@@ -1874,6 +1853,38 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
     model = ran;
   }
 #endif
+  spawnStarted(p, tag, jobId, model);
+}
+
+// A start that nobody took (or that may have run without an answer): the log, the person's line, the turn's note. `account`: why,
+// when that is about the first provider's account ("" for another reason). On its own: its texts and spawnStarted's record would
+// lie on the turn task's stack under the whole request (check_tg_poll_stack, "a sub-agent started in a turn").
+void JobEngine::spawnFailed(const PendingSpawn& p, const char* tag, const RanOn& on, FabricErr err, const RateLimit& window,
+                            const std::string& account) {
+  const std::string &provider = on.provider, &model = on.model;
+  hlog::logf("orchestrator: spawn failed %d (prov=%s model=%s cat=%s)",
+             (int)err, provider.c_str(), model.c_str(), p.category);
+  keepUnseenRun(tag, p, model);   // lane QW4 round 3: a run it started and could not stop
+  const bool mayHaveRun = err == FabricErr::Timeout || err == FabricErr::ParseFail;   // says no account's state
+  const std::string refusal = !mayHaveRun && !account.empty() ? account : spawnRefusal(err, provider, window);
+  if (mayHaveRun) deliver(p.chatId, refusal);
+  else deliverAccount(p.chatId, refusal);
+  if (mayHaveRun) {
+    // It most likely ran (a synchronous sub - Mistral, Z.ai, Cumulo, custom - runs
+    // inside the POST that timed out or answered unreadably; an async one was
+    // created) and no job record exists to wait on, so the head must not spawn it
+    // again.
+    const char* what = err == FabricErr::Timeout ? " did not answer in time"
+                                                 : " answered but its result could not be read";
+    noteSpawnRefused(p.chatId, p.name, p.task, "the agent on " + provider + what + kMayHaveRun, Refusal::MayHaveRun);
+    noteDispatchTimeout();
+  } else {
+    noteSpawnRefused(p.chatId, p.name, p.task, refusal);
+  }
+}
+
+// The provider took it: its journal record, its line of the ledger, the observers, the person's line.
+void JobEngine::spawnStarted(const PendingSpawn& p, const char* tag, const char* jobId, const std::string& model) {
   noteLiveTag(tag, nimbus::orch::liveTask(p.task));   // read when the result lands
   orch::JobRecord rec;
   memset(&rec, 0, sizeof(rec));
@@ -1922,9 +1933,9 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
   const std::string suffix = "  [" + (p.name[0] ? std::string(p.name) : std::string(tag)) +
                              " \xC2\xB7 " + rec.backend + "/" + rec.model + "]";
   if (!durable)
-    deliverNotDurableAck(p, chatId, suffix);
+    deliverNotDurableAck(p, p.chatId, suffix);
   else if (!p.quiet && (p.note[0] || moved) && activeCount() <= 2)
-    deliver(chatId, std::string(p.note) + suffix);
+    deliver(p.chatId, std::string(p.note) + suffix);
   emitJobState(tag, rec.backend, orch::JobState::Queued);
 }
 
@@ -2008,7 +2019,8 @@ bool JobEngine::dispatchQueued() {
   if (!d_.fabric || !d_.journal || pending_.empty() || nextDispatch_.left(nowMs()) ||
       d_.journal->count() >= t_.maxActiveInflight || freeHeap() < t_.dispatchMinHeap)
     return false;
-  PendingSpawn p = std::move(pending_.front());   // its task is not copied (32 KB on engine 2)
+  // Its task is not copied (32 KB on engine 2), and it is not on the stack: the whole request goes out below this frame.
+  const std::unique_ptr<PendingSpawn> p(new PendingSpawn(std::move(pending_.front())));
   pending_.erase(pending_.begin());
   // A deep wave grew the queue's internal-SRAM backing past the baseline;
   // release it once the inbox drains so the larger allocation is transient, not
@@ -2022,7 +2034,7 @@ bool JobEngine::dispatchQueued() {
   // Mistral sub blocks HERE for its whole run) - without this flag the head
   // arc read zero children mid-run and the reconciler cleared it.
   dispatching_ = true;
-  dispatchSpawn(p);
+  dispatchSpawn(*p);
   dispatching_ = false;
   nextDispatch_.start(nowMs(), 2500);
   nextPoll_.start(nowMs(), 1500);

@@ -1,0 +1,23 @@
+{
+  "about": "Lane E2-SUB1 (v6.5.0): agent_start sends the request that starts a sub-agent inside the turn that called it. Its files are looked up twice, read whole and spliced into that request, so its depth is measured on its own.",
+  "indirect": [
+    {
+      "in": "^agent::plain::\\(anonymous namespace\\)::Tools::start\\(",
+      "engine": 2,
+      "targets": [
+        "^std::_Function_handler<void \\(\\), agent::orchestrator::\\(anonymous namespace\\)::beginAgents\\(\\)::.*>::_M_invoke\\("
+      ],
+      "why": "orchestrator_plain.cpp beginAgents sets AgentsDeps::dispatchNow (JobEngine::dispatchQueued) and AgentsDeps::chat; the second only copies the chat's id"
+    }
+  ],
+  "paths": [
+    {
+      "name": "engine 2: a sub-agent started in a turn",
+      "engine": 2,
+      "through": [
+        "^agent::plain::\\(anonymous namespace\\)::Tools::start\\("
+      ],
+      "_why": "agent_start: the check of its files, its skill and its provider, then the provider's own requests (Anthropic: up to four, one after the other) on this task's stack"
+    }
+  ]
+}
