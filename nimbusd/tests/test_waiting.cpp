@@ -314,7 +314,7 @@ void caseKillInTheTurn(ndtest::Ctx& c) {
 
 // The volume ran an older release in between and the person cleared a conversation there (`where`, `tags` as that
 // release or this one writes the row): is what waited in `chat` still answered?
-std::string afterClear(const std::string& chat, const char* where, const char* tags) {
+std::string afterClear(const std::string& chat, const char* where, const char* tags, int rowsAfter = 0) {
   const std::string dir = freshDir("cleared");
   {
     Instance in(dir, true);
@@ -329,6 +329,7 @@ std::string afterClear(const std::string& chat, const char* where, const char* t
   {
     Instance old(dir, false);
     (void)old.rig->captureEngine2Row(where, "system", agent::kClearBoundaryText, tags);
+    for (int i = 0; i < rowsAfter; ++i) (void)old.rig->captureEngine2Row(where, i % 2 ? "assistant" : "user", "Later words.", "");
     old.rig->flush();
   }
   const std::string said = nextStart(dir);
@@ -342,6 +343,8 @@ void caseCleared(ndtest::Ctx& c) {
   c.eq(afterClear(kTg, kTg, "ev:clear"), "0", "a message of the cleared chat is dropped, on the volume too");
   c.eq(afterClear(kWebChatId, kWebChatId, "ev:clear"), "0", "so is the page's");
   c.eq(afterClear(kTg, kWebChatId, "ev:clear,e2"), "0", "this release's /clear is one for all of the owner's chats");
+  c.eq(afterClear(kTg, kTg, "ev:clear", 450), "0", "however much was said since");
+  c.eq(afterClear(kTg, kWebChatId, "ev:clear,e2", 450), "0", "in the page's chat too");
   c.eq(afterClear(kTg, kWebChatId, "ev:clear"), "555: The surprise party.\n0", "an older release's is only for its own chat");
 }
 

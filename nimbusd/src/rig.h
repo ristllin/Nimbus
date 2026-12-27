@@ -3750,15 +3750,27 @@ class NimbusdRig {
     epi_->addMessage(m);
     return m.id;
   }
+  // True also when the rows back to `row` cannot all be read: a message that may be cleared or answered is not answered.
   bool rowAfter(const std::string& chat, uint32_t row, const std::function<bool(const orch::EpisodicMessage&)>& is) const {
     orch::MsgQuery q;
     q.sessionId = chat;
     q.haveKind = true;
     q.alsoKinds = {orch::MsgKind::Image, orch::MsgKind::Audio};
     q.limit = 200;
-    for (const auto& m : epi_->query(q))
-      if (orch::tx::rowIdNumber(m.id) > row && is(m)) return true;
-    return false;
+    q.coldScan = true;
+    for (;;) {
+      orch::EpiQueryInfo info;
+      const std::vector<orch::EpisodicMessage> rows = epi_->query(q, &info);
+      for (const auto& m : rows) {
+        if (orch::tx::rowIdNumber(m.id) <= row) return false;
+        if (is(m)) return true;
+      }
+      const bool full = rows.size() >= size_t(q.limit);   // the store in memory hands no cursor with a full page
+      if (!full && !info.olderExists) return false;
+      const std::string next = info.nextBefore.empty() && full ? rows.back().id : info.nextBefore;
+      if (next.empty() || next == q.before) return true;
+      q.before = next;
+    }
   }
   std::string rowTags(const char* role, const std::string& tags) const {
     return opt_.engine == 2 ? orch::tx::engine2RowTags(role, tags) : tags;
