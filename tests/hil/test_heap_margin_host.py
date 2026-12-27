@@ -105,6 +105,20 @@ def test_one_cue_walks_the_tiers_through_the_stop_on_failure():
         assert player not in body
 
 
+def test_a_built_in_clip_is_unpacked_into_psram_and_nowhere_else():
+    """Up to 59 KB for one sound: from internal memory that would end a turn. No room in PSRAM is not the speaker's
+    memory failure, so it must not hold the cues back (CueGate), and the log says it."""
+    fx = (ROOT / "src/sfx/sound_fx.cpp").read_text()
+    play = body_of(fx, "bool playEmbedded(Ev e, bool& clipRoom) {")
+    assert "playClip(" in play and "clipLineDue(clipRoom)" in play
+    assert re.findall(r"\w*alloc\w*\([^;]*?\)", play) == ["heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)"]
+    assert play.count("playPcm") == 1  # the speaker is reached through playClip only
+    walk = body_of(fx, "nimbus::sfx::ClipResult resolveAndPlay(Ev e) {")
+    assert walk.index("playFirstTier(") < walk.index("if (!clipRoom) r.allocFailed = false;")
+    # sfx_basic_data.h's bytes are packed: nothing but playEmbedded may hand them on.
+    assert fx.count("sfx_basic::") == 1 and "sfx_basic::kClips" in body_of(fx, "embeddedClip(Ev e) {")
+
+
 def test_a_refused_asked_sound_leaves_a_sign():
     """The owner's test sound, a menu tone: refused or failed, the log says so, and the web answer is not ok."""
     fx = (ROOT / "src/sfx/sound_fx.cpp").read_text()

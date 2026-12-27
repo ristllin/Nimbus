@@ -90,7 +90,7 @@ def build(out: pathlib.Path) -> dict:
     if basic_pcm > MAX_BASIC_PCM_BYTES:
         raise SystemExit(
             f"basic tier PCM {basic_pcm} B exceeds the {MAX_BASIC_PCM_BYTES} B "
-            "flash budget - trim recipes or drop events from BASIC_EVENTS"
+            "budget (samples before packing) - trim recipes or drop events from BASIC_EVENTS"
         )
 
     files = []

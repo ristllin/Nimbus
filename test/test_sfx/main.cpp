@@ -255,6 +255,18 @@ static void test_a_refused_asked_sound_says_so() {
   TEST_ASSERT_GREATER_OR_EQUAL_UINT32(359, lines);
 }
 
+// PSRAM had no room to unpack a built-in clip: one line for as long as that lasts, and a new one when it comes back.
+static void test_no_room_for_a_clip_is_said_once() {
+  CueGate g(kCodecSpeaker);
+  TEST_ASSERT_FALSE(g.clipLineDue(true));
+  uint32_t lines = 0;
+  for (int i = 0; i < 1000; i++) lines += g.clipLineDue(false) ? 1 : 0;
+  TEST_ASSERT_EQUAL_UINT32(1, lines);
+  TEST_ASSERT_FALSE(g.clipLineDue(true));
+  TEST_ASSERT_TRUE(g.clipLineDue(false));
+  TEST_ASSERT_EQUAL_UINT32(0, g.holdMs());
+}
+
 static void test_a_played_cue_ends_the_hold() {
   CueGate g(kCodecSpeaker);
   TEST_ASSERT_TRUE(g.allow(SoundKind::Cue, kAmple, 4096, 1000));
@@ -361,6 +373,7 @@ int main(int, char**) {
   RUN_TEST(test_a_failed_open_is_not_retried_on_the_next_tier);
   RUN_TEST(test_a_missing_clip_falls_through_to_the_next_tier);
   RUN_TEST(test_a_refused_asked_sound_says_so);
+  RUN_TEST(test_no_room_for_a_clip_is_said_once);
   RUN_TEST(test_a_played_cue_ends_the_hold);
   RUN_TEST(test_a_missing_clip_starts_no_hold);
   RUN_TEST(test_the_hold_survives_the_millis_wrap);
