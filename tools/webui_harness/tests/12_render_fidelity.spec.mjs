@@ -29,8 +29,10 @@ const SUBTABS = ['llm', 'connectors', 'tools', 'skills', 'routines', 'usage', 's
 const MUST_FILL_SELECTS = {
   fetchpol: { sub: 'safety' },
   custConv: { sub: 'llm' },
-  sttProv: { sub: 'llm' },
-  ttsProv: { sub: 'llm' },
+  sttProv: { sub: 'tools' },
+  ttsProv: { sub: 'tools' },
+  searchBy: { sub: 'tools' },
+  imageBy: { sub: 'tools' },
   capProbe: { sub: 'tools' },
   tlsSlots: { sub: 'tools' },
   emb_provider: { pane: 'memory' },

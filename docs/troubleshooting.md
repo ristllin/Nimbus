@@ -143,7 +143,7 @@ Areas: **A** AI service; **M** device overloaded by its own work; **S** storage 
 | Reference | What the person saw | What it means | What to do | Log to look for |
 |---|---|---|---|---|
 | V01 | The voice service didn't answer. Try again. (ref V01) | No answer from voice service. | Check the voice service and its key under Assistant > Voice. Repeated: the service may be down. | `voice:`, `stt:`, `tts:` |
-| V02 | Key refused. See Assistant > Models > Voice. (ref V02-[status]) | Voice sign-in refused. | Check the voice key under Assistant > Models > Voice. | `voice:`, `stt:`, `tts:` |
+| V02 | Key refused. See Assistant > Models. (ref V02-[status]) | Voice sign-in refused. | Check the key of the service that does your voice under Assistant > Models (which one it is stands under Assistant > Abilities). | `voice:`, `stt:`, `tts:` |
 | V03 | Voice is busy right now. Wait a minute and try again. (ref V03) | Voice busy. | Check the voice service and its key under Assistant > Voice. Repeated: the service may be down. | `voice:`, `stt:`, `tts:` |
 | V04 | The voice service had a problem. Try again. (ref V04-[code]) | Voice service problem. | Check the voice service and its key under Assistant > Voice. Repeated: the service may be down. | `voice:`, `stt:`, `tts:` |
 | V05 | Something went wrong with voice. Try again. (ref V05) | Voice reply unreadable. | Check the voice service and its key under Assistant > Voice. Repeated: the service may be down. | `voice:`, `stt:`, `tts:` |

@@ -480,12 +480,11 @@ test('hosted: Assistant shows no control the instance refuses or ignores', async
   await open();
   const models = await groups();
   expect(models.some((t) => t.startsWith('Providers'))).toBe(true);
-  for (const gone of ['Voice', 'Custom endpoint']) expect(models.some((t) => t.startsWith(gone))).toBe(false);
+  expect(models.some((t) => t.startsWith('Custom endpoint'))).toBe(false);
   await expect(page.locator('#provPrioList')).not.toContainText('Custom');
   await expect(page.locator('#orchHost option[value=custom]')).toHaveCount(0);
   await page.locator('.subtab[data-sp=connectors]').click();
   await open();
-  await expect(page.locator('#ttsOn')).toBeHidden();
   await expect(page.locator('#tgToken')).toBeHidden();
   await expect(page.locator('#tgAddId')).toBeVisible();
   await page.locator('.subtab[data-sp=skills]').click();
@@ -561,12 +560,12 @@ test('device mode keeps the controls a hosted instance hides', async ({ page }) 
   await page.locator('.tab[data-p=assistant]').click();
   await page.evaluate(() => document.querySelectorAll('details').forEach((d) => { d.open = true; }));
   await page.locator('.subtab[data-sp=llm]').click();
-  await expect(page.locator('#sttProv')).toBeVisible();
   await expect(page.locator('#custBase')).toBeVisible();
   await page.locator('.subtab[data-sp=skills]').click();
   await expect(page.locator('#skAuto')).toBeVisible();
   await page.locator('.subtab[data-sp=tools]').click();
   await expect(page.locator('#loopRounds')).toBeVisible();
+  await expect(page.locator('#sttProv')).toBeVisible();
   await expect(page.locator('.subtab[data-sp=safety]')).toBeVisible();
   await expect(page.locator('#orchTrace').locator('xpath=..')).toContainText('thinking');
 });

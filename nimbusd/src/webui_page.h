@@ -226,6 +226,14 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 #modalOv .mact button.ghost{background:var(--raise3);color:var(--ink2);font-weight:550}
 #modalOv .mact button.danger{background:var(--crit);color:#2a0710}
 #modalOv .mact button[disabled]{opacity:.45;cursor:not-allowed;filter:none}
+/* Abilities: a card's name with its switch at the right, and what it needs only now and then behind a line. Until the
+   device answers GET /api/abilities (never on an earlier version: 404) only what it always had is shown. */
+.abh{display:flex;align-items:center;gap:10px}
+.abh label{margin:0 0 0 auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:400;color:var(--ink);text-transform:none;letter-spacing:0;white-space:nowrap}
+#subpane-tools:not(.ab) .abx,#abmsg:empty,.abx:empty,.abst:empty,[data-ab-price]:empty{display:none!important}
+.abst.warn{color:#e0b870}
+.abmore{margin-top:8px}.abmore>summary{cursor:pointer;color:var(--ink2);font-size:13px;display:list-item}
+.cpic{display:block;max-width:min(100%,420px);min-height:80px;margin-top:8px;border-radius:10px}
 button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 /* Icon rail (CUM-25): on narrower desktops/tablets the sidebar collapses to
    icons only, reclaiming width for the content. Labels return above 1080 px.
@@ -276,6 +284,7 @@ input[type=checkbox],input[type=radio]{width:20px;height:20px;flex:none}
 label.pr{min-height:44px}
 label:not(.pr):has(>input[type=checkbox]){min-height:44px;padding:11px 0;margin-top:0;box-sizing:border-box}
 label:has(>input[type=checkbox])>input{vertical-align:middle}
+.abh label{min-width:44px}
 a.act{display:inline-flex;align-items:center;justify-content:center;padding:0 8px}
 button.qh{width:22px;height:22px;min-height:0;min-width:0;font-size:12px;position:relative}
 button.qh::after{content:"";position:absolute;inset:-12px}
@@ -713,9 +722,9 @@ a.mdlk{color:var(--teal)}
 )NIMBUSWEBUI",
   R"NIMBUSWEBUI(<div class=pane id=pane-harness style="display:none">
 <div class=subtabs>
+<button type=button class=subtab data-sp=tools>Abilities</button>
 <button type=button class=subtab data-sp=llm>Models</button>
 <button type=button class=subtab data-sp=connectors>Connectors</button>
-<button type=button class=subtab data-sp=tools>Tools</button>
 <button type=button class=subtab data-sp=skills>Skills</button>
 <button type=button class=subtab data-sp=routines>Routines</button>
 <button type=button class=subtab data-sp=usage>Usage</button>
@@ -759,34 +768,83 @@ a.mdlk{color:var(--teal)}
 <div class=row><input id=tgAddId placeholder="Chat ID"><input id=tgAddName placeholder="Name (optional)"><button id=tgAddBtn type=button>Add</button></div>
 <label class=pr style="margin-top:8px;color:#e0b870"><input type=checkbox id=tgPublic> <b>Open access</b></label>
 <span class=hint>Anyone who finds this bot on Telegram can use it - and your API credits.</span>
-<label class=pr><input type=checkbox id=ttsOn> Voice replies <button class=qh type=button aria-expanded=false aria-label="About voice replies">?</button></label>
-<p class="hint tip">When on, the assistant may speak its reply aloud on the device speaker (or as a Telegram voice note) when that fits, never duplicating the same text as audio. When off, it always replies in text.</p>
 </div>
 </details>
 </div>
 
-<div class=subpane id=subpane-tools style="display:none">
-<div class=sec>
-<h2>Tools <span class="badge" id=toolstat></span> <button class=qh type=button aria-expanded=false aria-label="About tools">?</button></h2>
-<p class="hint tip">What the assistant can do right now - the live on-device tool surface. External MCP clients can call it too, over <code>POST /mcp</code>.</p>
-<p class=hint style="margin:2px 0 8px">Each capability is tagged by where it runs: <span class="badge">Orchestrator</span> the assistant runs it directly, <span class="badge ext">Sub-agents</span> only a spawned helper can, <span class="badge un">Unavailable</span> not usable now.</p>
-<div id=toollist></div>
-</div>
-<div class=sec>
-<h2>Web search <button class=qh type=button aria-expanded=false aria-label="About web search">?</button></h2>
-<p class="hint tip">A <a href="https://tavily.com" target=_blank>Tavily</a> API key lets the assistant search the web live.</p>
+<div class="subpane ab" id=subpane-tools>
+<p class=hint id=abmsg role=status></p>
+<div class=sec data-ab=search>
+<h2 class=abh>Web search <label class=abx><input type=checkbox id=searchOn aria-label="Web search" disabled> On</label></h2>
+<p class="hint abx">Looks things up on the web when a question needs it.</p>
+<label for=searchBy class=abx>Who does it</label><select id=searchBy class=abx disabled></select>
+<p class="hint abx" data-ab-price></p><p class="hint abx abst"></p>
+<details class=abmore id=tavMore><summary>Tavily key</summary>
+<p class=hint>A <a href="https://tavily.com" target=_blank>Tavily</a> API key lets the assistant search the web live.</p>
 <div class=row>
 <input id=tavKey type=password placeholder="Tavily API key">
-<button type=button onclick="orchApply({tavKey:$('tavKey').value})">Save</button>
-<button type=button onclick="uiConfirm('Remove the Tavily key?',{ok:'Remove Key',danger:true}).then(ok=>{if(ok)orchApply({clr_tavKey:1})})">Clear</button>
+<button type=button onclick="orchApply({tavKey:$('tavKey').value}).then(loadAbilities)">Save</button>
+<button type=button onclick="uiConfirm('Remove the Tavily key?',{ok:'Remove Key',danger:true}).then(ok=>{if(ok)orchApply({clr_tavKey:1}).then(loadAbilities)})">Clear</button>
 </div>
 <p class=hint id=tavKeyInfo></p>
 <p class=hint id=tavstat></p>
+</details>
+</div>
+
+<div class="sec abx" data-ab=image>
+<h2 class=abh>Pictures <label><input type=checkbox id=imageOn aria-label="Pictures" disabled> On</label></h2>
+<p class=hint>Makes a picture when you ask for one.</p>
+<label for=imageBy>Who does it</label><select id=imageBy disabled></select>
+<p class=hint data-ab-price></p><p class="hint abst"></p>
+</div>
+
+<div class=sec data-ab=voice_in>
+<h2 class=abh>Voice notes and hold to talk <label class=abx><input type=checkbox id=voiceInOn aria-label="Voice notes and hold to talk" disabled> On</label></h2>
+<p class=hint>Turns voice notes and hold to talk into text.</p>
+<label for=sttProv>Who does it</label>
+<select id=sttProv><option value=mistral>Mistral</option><option value=openai>OpenAI</option><option value=cumulo>Cumulo Nimbus</option></select>
+<p class="hint abx" data-ab-price></p><p class="hint abx abst"></p>
+</div>
+
+<div class=sec data-ab=voice_out>
+<h2 class=abh>Spoken replies <label><input type=checkbox id=ttsOn aria-label="Spoken replies"> On</label></h2>
+<p class=hint>Sends a voice note or speaks aloud when that helps.</p>
+<label for=ttsProv>Who does it</label>
+<select id=ttsProv><option value=mistral>Mistral</option><option value=openai>OpenAI</option><option value=cumulo>Cumulo Nimbus</option></select>
+<p class="hint abx" data-ab-price></p><p class="hint abx abst"></p>
+<details class=abmore><summary>Choose the voice</summary>
+<select id=ttsVoice aria-label="Voice"></select>
+<div class=row id=vcascade>
+<select id=vGender aria-label="Voice" style="display:none"></select>
+<select id=vPersona aria-label="Name" style="display:none"></select>
+<select id=vEmotion aria-label="Tone" style="display:none"></select>
+</div>
+<p class=hint id=voiceHint></p>
+</details>
+</div>
+
+<div class="sec abx" data-ab=photos>
+<h2>Photos you send</h2>
+<p class=hint>Who looks at them: your main AI service.</p>
+<p class="hint abst"></p>
+</div>
+
+<div class="sec abx" data-ab=memory>
+<h2>Memory</h2>
+<p class=hint>Finds older conversations and notes by meaning. Change it under Memory.</p>
+<p class="hint abst"></p>
+<div class=row><button type=button onclick="goDest('memory')">Open Memory</button></div>
 </div>
 
 <div class=sec>
-<h2>Tool use <button class=qh type=button aria-expanded=false aria-label="About tool use">?</button></h2>
-<p class="hint tip">How the assistant uses its tools mid-turn - the rounds, time limits, and sandbox that govern the tool surface above.</p>
+<h2>Advanced</h2>
+<details class=setgroup><summary>All tools <span class="badge" id=toolstat></span><span class=chev>&rsaquo;</span></summary>
+<div class=setbody>
+<p class=hint>What the assistant can do right now - the live on-device tool surface. External MCP clients can call it too, over <code>POST /mcp</code>.</p>
+<p class=hint style="margin:2px 0 8px">Each capability is tagged by where it runs: <span class="badge">Orchestrator</span> the assistant runs it directly, <span class="badge ext">Sub-agents</span> only a spawned helper can, <span class="badge un">Unavailable</span> not usable now.</p>
+<div id=toollist></div>
+</div>
+</details>
 <details class=setgroup><summary>Tool use<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label class=pr><input type=checkbox id=orchLoop checked> Enabled <button class=qh type=button aria-expanded=false aria-label="About tool use">?</button></label>
@@ -825,7 +883,7 @@ a.mdlk{color:var(--teal)}
 </div>
 </div>
 
-<div class=subpane id=subpane-llm>
+<div class=subpane id=subpane-llm style="display:none">
 <div class=sec>
 <h2>Models <span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
 <p class=hint id=mdlFail role=status style="display:none"></p>
@@ -866,24 +924,6 @@ a.mdlk{color:var(--teal)}
 <label>Session fallback order <button class=qh type=button aria-expanded=false aria-label="About the session order">?</button></label>
 <p class="hint tip">The provider order for the sessions the assistant spawns.</p>
 <div id=subPrioList></div>
-</div>
-</details>
-
-<details class=setgroup><summary>Voice<span class=chev>&rsaquo;</span></summary>
-<div class=setbody>
-<label>Dictation <button class=qh type=button aria-expanded=false aria-label="About dictation">?</button></label>
-<p class="hint tip">Turns your voice, from the microphone or Telegram voice notes, into text. Works as soon as the provider's key is set, independent of chat verification. A Cumulo Nimbus key also covers voice, so a one-key device needs no separate OpenAI or Mistral key.</p>
-<select id=sttProv><option value=mistral>Mistral (Voxtral)</option><option value=openai>OpenAI</option><option value=cumulo>Cumulo Nimbus</option></select>
-<label>Spoken replies</label>
-<select id=ttsProv><option value=mistral>Mistral (Voxtral)</option><option value=openai>OpenAI</option><option value=cumulo>Cumulo Nimbus</option></select>
-<label>Voice</label>
-<select id=ttsVoice></select>
-<div class=row id=vcascade>
-<select id=vGender style="display:none"></select>
-<select id=vPersona style="display:none"></select>
-<select id=vEmotion style="display:none"></select>
-</div>
-<p class=hint id=voiceHint></p>
 </div>
 </details>
 
@@ -1266,7 +1306,7 @@ const SAVES={fetchpolsave:'fetchpolmsg fetchpol',modSave:'modmsg modInbound modO
 for(const k in SAVES)SAVES[k].split(' ').slice(1).forEach(i=>_SOF[i]=k);
 function _e2Row(r){return '<label for='+r[0]+'>'+r[1]+' <span class=hint>'+(r[5]?r[6]:'('+r[2]+'&ndash;'+r[3]+')')+'</span></label>'+(r[5]?'<select id='+r[0]+' data-e2=1>'+_opt(r[2],r[5][0])+_opt(r[3],r[5][1])+'</select><div class="hint mnote"></div>':
   '<input id='+r[0]+' data-e2=1 type=number min='+r[2]+' max='+r[3]+'>');}
-function _opt(v,t){const s=PHONE.matches?t.replace(/ \(.*\)$/,''):t;return '<option value="'+v+'" data-full="'+(s===t?'':t)+'">'+s+'</option>';}
+function _opt(v,t){const s=t.replace(/ \(.*\)$/,'');return '<option value="'+v+'"'+(s===t?'':' data-s="'+s+'" data-full="'+t+'"')+'>'+t+'</option>';}
 function _saveOf(e){return e.dataset&&e.dataset.e2?'toolusesave':_SOF[e.id];}
 function _mark(e){const t=e.target,k=_saveOf(t);if(!k)return;t.dataset.dirty=1;const m=$(SAVES[k].split(' ')[0]);if(m)m.textContent='';}
 document.addEventListener('input',_mark,true);document.addEventListener('change',_mark,true);
@@ -1288,7 +1328,10 @@ function _fresh(g){return !_wn&&g===_wg;}
 let HOSTED=false;try{HOSTED=(window.NIMBUS_HOSTED===true);}catch(e){_quiet(e);}
 
 const PHONE=matchMedia('(max-width:860px)');
-function _full(s){const n=s&&s.nextElementSibling,o=s&&s.selectedOptions[0];if(n&&n.classList.contains('mnote')){const t=(o&&o.dataset.full)||'',h=o?o.text+' · ':'';n.textContent=h.length<32&&t.startsWith(h)?t.slice(h.length):t;}}
+function _full(s){
+  [...s?s.options:[]].forEach(o=>{if(!o.dataset.s)return;if(!o._l)o._l=o.text;const t=PHONE.matches&&o.selected?o.dataset.s:o._l;if(o.text!==t)o.text=t;});
+  const n=s&&s.nextElementSibling,o=s&&s.selectedOptions[0];if(n&&n.classList.contains('mnote')){const t=(o&&o.dataset.full)||'',h=o?o.text+' · ':'';n.textContent=h.length<32&&t.startsWith(h)?t.slice(h.length):t;}
+}
 document.addEventListener('change',e=>{if(e.target.tagName==='SELECT')_full(e.target);},true);
 
 let _memTok='';
@@ -1431,7 +1474,7 @@ const DEST={home:['dash'],chat:['chat'],memory:['mem'],assistant:['harness','usa
 
 function loadPane(p){
   const L={dash:[loadOrch,loadHealth],gov:[loadLoops,loadWakeups,loadSafety],mem:[loadMemDash,loadFiles],
-    harness:[loadOrch,()=>{if($('subpane-llm').offsetParent!==null)loadModels();},loadConnectors,loadTools,loadSkills],
+    harness:[loadOrch,()=>{if($('subpane-llm').offsetParent!==null)loadModels();if($('subpane-tools').offsetParent!==null)loadAbilities();},loadConnectors,loadTools,loadSkills],
     usage:[loadOrch,loadFetchQ,loadUsageHistory],chat:[loadChatHistory],set:[loadThemes,loadConnect,loadWifi]}[p]||[];
   L.forEach(f=>_try(()=>f()));
 }
@@ -1474,13 +1517,15 @@ function applyHostedChrome(){
     if(lede)lede.textContent='Identity, software version and connectivity, all in one place.';
 
     document.querySelectorAll('details.setgroup').forEach(g=>{const s=g.querySelector('summary'),t=s?s.textContent:'';
-      if(['Voice','Custom endpoint'].some(x=>t.indexOf(x)===0))g.style.display='none';});
+      if(t.indexOf('Custom endpoint')===0)g.style.display='none';});
+    document.querySelectorAll('[data-ab^=voice]').forEach(c=>c.classList.add('abx'));   // an instance without /api/abilities has no voice
+    $('voiceInOn').setAttribute('aria-label','Voice notes');
     const off=el=>{if(el)el.style.display='none';};
     const row=id=>{const e=$(id); if(!e)return;      // a field, its help line and its label
       const lb=e.closest('label'); if(lb){off(lb); const n=lb.nextElementSibling; if(n&&n.classList.contains('tip'))off(n); return;}
       off(e); let p=e.previousElementSibling;
       while(p&&(p.tagName==='P'||p.tagName==='LABEL')){off(p); if(p.tagName==='LABEL')break; p=p.previousElementSibling;}};
-    ['midFail','loopRounds','loopDeadline','compactKB','tlsSlots','tlsVerify','capProbe','ttsOn','skAuto'].forEach(row);
+    ['midFail','loopRounds','loopDeadline','compactKB','tlsSlots','tlsVerify','capProbe','skAuto'].forEach(row);
     off($('capProbeActive'));
     off($('clockSyncBtn'));      // the platform keeps this clock
     const tt=$('tgToken');      // hosted: the bot token lives in the portal
@@ -1504,6 +1549,9 @@ function applyHostedChrome(){
       ['Message the device from Telegram.','Message this instance from Telegram.'],
       ['Who can message this device ','Who can message this instance '],
       ['the live on-device tool surface','the live tool surface'],
+      ['Voice notes and hold to talk','Voice notes'],
+      ['Turns voice notes and hold to talk into text.','Turns voice notes into text.'],
+      ['Sends a voice note or speaks aloud when that helps.','Sends a voice note when that helps.'],
       ['Device clock','Clock'],
       ['Set automatically from the internet once Wi-Fi connects: there is no manual clock. Until it syncs, daily and weekly routines wait.','Set by the platform: there is no manual clock.'],
     ];
@@ -1576,10 +1624,10 @@ const SEARCH_INDEX=[
   {group:'Go to',label:'Home',kw:'dashboard status tiles sessions alerts health device name rename identity',act:()=>goDest('home')},
   {group:'Go to',label:'Chat',kw:'message assistant talk conversation',act:()=>goDest('chat')},
   {group:'Go to',label:'Memory',kw:'files long-term scratchpad directive storage',act:()=>goDest('memory')},
-  {group:'Go to',label:'Assistant',kw:'assistant providers models tools connectors mcp skills usage budget routines wake-ups safety moderation downloads',act:()=>goDest('assistant')},
-  {group:'Go to',label:'Models',kw:'assistant providers api keys anthropic openai mistral custom endpoint routing fallback voice dictation',act:()=>_goSub('llm')},
+  {group:'Go to',label:'Assistant',kw:'assistant abilities providers models tools connectors mcp skills usage budget routines wake-ups safety moderation downloads',act:()=>goDest('assistant')},
+  {group:'Go to',label:'Abilities',kw:'assistant abilities tools web search tavily pictures images voice notes dictation spoken replies voice photos memory tool use rounds sandbox tls capability',act:()=>_goSub('tools')},
+  {group:'Go to',label:'Models',kw:'assistant providers api keys anthropic openai mistral custom endpoint routing fallback',act:()=>_goSub('llm')},
   {group:'Go to',label:'Connectors',kw:'assistant connectors mcp telegram bot integrations',act:()=>_goSub('connectors')},
-  {group:'Go to',label:'Tools',kw:'assistant tools web search tavily tool use rounds sandbox tls capability',act:()=>_goSub('tools')},
   {group:'Go to',label:'Skills',kw:'assistant skills instructions session',act:()=>_goSub('skills')},
   {group:'Go to',label:'Routines',kw:'assistant routines loops schedule wake-ups automation digest',act:()=>_goSub('routines')},
   {group:'Go to',label:'Usage',kw:'assistant usage tokens spend cost rates budget limits',act:()=>_goSub('usage')},
@@ -1679,7 +1727,7 @@ document.querySelectorAll('.subtab').forEach(b=>b.onclick=()=>{
 
   const sp=b.dataset.sp;
   if(sp==='connectors'){if(typeof loadConnectors==='function')loadConnectors();if(typeof loadOrch==='function')loadOrch();}
-  else if(sp==='tools'&&typeof loadTools==='function')loadTools();
+  else if(sp==='tools'){loadTools();loadAbilities();}
   else if(sp==='llm'){if(typeof loadOrch==='function')loadOrch();if(typeof loadModels==='function')loadModels();}   // E2-OWN1: the model lists only where they show
   else if(sp==='skills'&&typeof loadSkills==='function')loadSkills();
   else if(sp==='routines'){if(typeof loadLoops==='function')loadLoops();if(typeof loadWakeups==='function')loadWakeups();}
@@ -1702,6 +1750,52 @@ document.addEventListener('click',e=>{
   b.setAttribute('aria-expanded',open?'true':'false');
 });
 
+
+let ABL=null,_abRead=0;
+function loadAbilities(again){      // again: something was changed, so an answer already on its way is too old
+  if(_abRead){if(again)_abRead=2;return;}
+  _abRead=1;
+  fetch('/api/abilities').then(r=>r.status===404?null:cardJson(r)).then(d=>{
+    $('subpane-tools').classList.toggle('ab',!!d);$('tavMore').open=$('tavMore').open||!d;
+    ABL=d&&Object.fromEntries((d.abilities||[]).map(a=>[a.id,a]));
+    cardBusyNote('abmsg',false);$('abmsg').textContent='';
+    Object.values(ABL||{}).forEach(a=>_try(()=>_abDraw(a)));
+    if(ORCH)applyOrch(ORCH);      // the lines that name an ability: Telegram, the Tavily key, the voices
+  }).catch(e=>{if(!onCardBusy(e,'abilities',()=>loadAbilities(),'abmsg'))$('abmsg').textContent='Couldn\'t load what the assistant can do. Open this page again.';})
+    .then(()=>{const again=_abRead>1;_abRead=0;if(again)loadAbilities();});
+}
+const _abWho=w=>BUDLBL[w]||w;
+function _abDraw(a){
+  const card=document.querySelector('[data-ab='+a.id+']');if(!card)return;
+  const sw=$(a.onField),by=$(a.byField),price=card.querySelector('[data-ab-price]'),line=card.querySelector('.abst');
+  const set=b=>orchApply(b).then(()=>loadAbilities(true));      // refused or not: the page shows what stands
+  if(sw){sw.disabled=false;sw.checked=a.on;sw.onchange=()=>set({[a.onField]:sw.checked?1:0});}
+  if(by){
+    const own=(a.choices||[]).find(c=>c.id===a.by&&c.ok),auto=/By$/.test(a.byField),val=own||auto?a.by:a.now||a.by;
+    by.innerHTML='';by.disabled=false;
+    const add=(v,t,off)=>{const o=new Option(t,v,false,v===val);o.disabled=!!off;by.add(o);};
+    if(auto)add('auto','Automatic'+(a.by==='auto'&&a.now?' (now: '+_abWho(a.now)+')':''));
+    (a.choices||[]).forEach(c=>add(c.id,_abWho(c.id)+(c.ok?'':_abKey(c.id)?' - not available':' - needs a key'),!c.ok));
+    by.onchange=()=>set(Object.assign({[a.byField]:by.value},a.id==='voice_out'?{ttsVoice:''}:{}));   // a voice belongs to its service
+  }
+  if(price)price.textContent=a.price||'';
+  line.textContent=_abLine(a);line.classList.toggle('warn',a.state==='paused');
+}
+function _abKey(w){const p=ORCH&&ORCH.providers&&ORCH.providers[w];return w==='tavily'?!!(ORCH&&ORCH.hasTav):!!(p&&p.hasKey);}
+function _abLine(a){
+  if(a.state==='no_key')return a.id==='voice_out'?'Nothing can speak right now. Replies come as text.':'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.';
+  if(a.state==='not_told')return 'Your assistant tells you the price first, then starts to use it.';
+  if(a.state==='paused')return 'Paused: '+_abWhy(a.now);
+  return !a.byField&&a.now?'Now: '+_abWho(a.now)+'.':'';
+}
+
+function _abWhy(w){
+  const c=(ORCH&&ORCH.usage&&ORCH.usage.ceiling)||{},own=(c.providers||[]).find(p=>p.p===w&&p.frozen),pv=ORCH&&ORCH.providers&&ORCH.providers[w];
+  if(c.frozen)return 'the '+(c.stop==='day'?'daily':'monthly')+' limit you set is reached. Change it under Usage.';
+  if(own)return _abWho(w)+' is at the limit you set. Change it under Usage.';
+  if(pv&&(pv.verify===0||pv.vfyReason))return vfyOutcome(w,pv).txt;
+  return _abWho(w)+' can\'t answer right now. Home says why.';
+}
 function capProbeUpd(){
   var m=$('capProbe'),box=$('capProbeActive'),cost=$('capProbeCost');
   if(!m)return;
@@ -1874,7 +1968,7 @@ let GB={trace:true,sd:true};
 function _chatTraceHint(){
   const el=$('chatTrace'); if(!el)return;
   let m='';
-  if(!GB.trace)m='Activity recording is off, so turn details aren’t captured. Turn it on in Assistant → Tools → Tool use.';
+  if(!GB.trace)m='Activity recording is off, so turn details aren’t captured. Turn it on in Assistant → Abilities → Tool use.';
   else if(!GB.sd)m='No memory card is answering, so turn details can’t be stored.';
   el.textContent=m; el.style.display=m?'':'none';
 }
@@ -3135,7 +3229,7 @@ const PROVNOUN={cumulo:'a Cumulo Nimbus key',anthropic:'an Anthropic key',openai
 
 const KEYSLOT={cumulo:['cumuloKey','a Cumulo Nimbus key','under Cumulo Nimbus'],anthropic:['antKey','an Anthropic key','under Anthropic'],
   openai:['oaiKey','an OpenAI key','under OpenAI'],mistral:['mistKey','a Mistral key','under Mistral'],zai:['zaiKey','a Z.ai key','under Z.ai'],
-  tavily:['tavKey','a Tavily web search key','under Assistant > Tools > Web search'],
+  tavily:['tavKey','a Tavily web search key','under Assistant > Abilities > Web search'],
   telegram:['tgToken','a Telegram bot token','under Assistant > Connectors > Telegram']};
 
 function slotError(field,v){
@@ -3154,7 +3248,7 @@ const PROVCONSOLE={cumulo:'app.cumulo-nimbus.ai',anthropic:'platform.claude.com'
 
 function notProviderKeyText(home){
   if(home==='telegram')return 'That is a Telegram bot token. It goes under Assistant > Connectors > Telegram (or the Telegram step of setup), not here.';
-  if(home==='tavily')return 'That is a Tavily web search key. It goes under Assistant > Tools > Web search, not here.';
+  if(home==='tavily')return 'That is a Tavily web search key. It goes under Assistant > Abilities > Web search, not here.';
   return '';
 }
 
@@ -3262,7 +3356,7 @@ function modelSel(id,cur,choices,verified){
   const seen={};
   const curSel=modelCurOf(prov,cur);
   const opt=(parent,val,label)=>{const o=document.createElement('option');
-    o.value=val;o.textContent=PHONE.matches?val:label;const up=val.slice(0,val.indexOf('/')+1);o.dataset.full=up&&label.startsWith(val.slice(up.length))?up+label:label;if(val===curSel)o.selected=true;parent.appendChild(o);seen[val]=1;};
+    o.value=val;o.textContent=label;o.dataset.s=val;const up=val.slice(0,val.indexOf('/')+1);o.dataset.full=up&&label.startsWith(val.slice(up.length))?up+label:label;if(val===curSel)o.selected=true;parent.appendChild(o);seen[val]=1;};
 
   const recIds=(choices||'').split(',').map(x=>modelCurOf(prov,x.trim())).filter(Boolean);
   const cat=(MODELCAT[prov]||[]).filter(m=>m&&m.id&&(m.roles||[]).indexOf(role)>=0);
@@ -3519,12 +3613,16 @@ _try(()=>{
   renderPrio('subPrioList','subPrio',d.subPrio||'');
 });
 _try(()=>{
-  if(d.sttProv){set('sttProv',d.sttProv); $('sttProv').onchange=()=>orchApply({sttProv:$('sttProv').value});}
-  if(d.ttsProv){set('ttsProv',d.ttsProv);
-    $('ttsProv').onchange=()=>orchApply({ttsProv:$('ttsProv').value,ttsVoice:''});
+  if(!ABL){   // GET /api/abilities says it with who does it now (drawAbilities)
+    if(d.sttProv){set('sttProv',d.sttProv);$('sttProv').onchange=()=>orchApply({sttProv:$('sttProv').value});}
+    if(d.ttsProv){set('ttsProv',d.ttsProv);$('ttsProv').onchange=()=>orchApply({ttsProv:$('ttsProv').value,ttsVoice:''});}
+    if(d.ttsOn!==undefined){_put($('ttsOn'),d.ttsOn);$('ttsOn').onchange=()=>orchApply({ttsOn:$('ttsOn').checked?1:0});}
+  }
+  if(d.ttsProv){
 
     const _ck=!!(d.providers&&d.providers.cumulo&&d.providers.cumulo.hasKey);
-    if(window._vp!==d.ttsProv||window._vck!==_ck){window._vp=d.ttsProv;window._vck=_ck;fillVoices(d.ttsProv, d.ttsVoice||'', _ck);}}
+    const vp=(ABL&&ABL.voice_out&&ABL.voice_out.now)||d.ttsProv;   // the voices of who speaks now
+    if(window._vp!==vp||window._vck!==_ck){window._vp=vp;window._vck=_ck;fillVoices(vp, d.ttsVoice||'', _ck);}}
 
 });
 _try(()=>{
@@ -3533,7 +3631,7 @@ _try(()=>{
 _try(()=>{
   if(d.hasTav!==undefined){$('tavKey').placeholder=d.hasTav?'Replace key':'Tavily API key';
 
-    const tv=!d.hasTav?'Web search is off - add a key to enable it'
+    const tv=!d.hasTav?(ABL?'':'Web search is off - add a key to enable it')
       :d.tavVerify===1?'✓ Web search ready - key verified'
       :d.tavVerify===0?'✗ Key rejected by Tavily - check it'
       :HOSTED?'Key saved. The assistant says so if a search is refused.'
@@ -3576,7 +3674,9 @@ _try(()=>{
       '• No one approved yet - message the bot once, then approve it below');
     const sp=d.sttProv&&d.providers&&d.providers[d.sttProv];
     const ck=d.providers&&d.providers.cumulo&&d.providers.cumulo.hasKey;
-    if(HOSTED)parts.push('Reads text and photos');   // no voice notes on a hosted bot
+    const hears=ABL&&ABL.voice_in&&ABL.voice_in.state;
+    if(HOSTED)parts.push(hears==='ok'?'Reads text, photos and voice notes':'Reads text and photos');
+    else if(hears==='off')parts.push('• Voice notes are off. Turn them on under Abilities.');
     else parts.push(sp&&sp.hasKey?('✓ voice notes ('+d.sttProv+' STT)') :
       ck?'✓ voice notes (Cumulo Nimbus STT)' :
       '⚠ No '+(d.sttProv||'dictation')+' key - voice notes can’t be transcribed');
@@ -3603,10 +3703,6 @@ _try(()=>{
     GB.trace=!!d.orchTrace||d.engine===2;_chatTraceHint();}   // glass-box honesty; engine 2 always keeps its turn log
   _sbxStatus(d);
 
-});
-_try(()=>{
-  if(d.ttsOn!==undefined){const tv=$('ttsOn');
-    if(tv){_put(tv,d.ttsOn); tv.onchange=()=>orchApply({ttsOn:tv.checked?1:0});}}
 });
 _try(()=>{
   if(d.loopRounds!==undefined)set('loopRounds',d.loopRounds);
@@ -4981,7 +5077,7 @@ function populateEmbModels(prov,sel){
   const s=$('emb_model'); if(!s)return; const cur=sel||s.value;
   const list=(EMB_MODELS[prov]||[]).slice();
   if(cur&&!list.some(m=>m.id===cur))list.unshift({id:cur,note:'current'});   // keep an existing custom id visible
-  s.innerHTML=list.map(m=>'<option value="'+m.id+'"'+(m.id===cur?' selected':'')+' data-full="'+(m.note||'')+'">'+m.id+(m.note&&!PHONE.matches?' - '+m.note:'')+'</option>').join('');_full(s);
+  s.innerHTML=list.map(m=>'<option value="'+m.id+'"'+(m.id===cur?' selected':'')+' data-s="'+m.id+'" data-full="'+(m.note||'')+'">'+m.id+(m.note?' - '+m.note:'')+'</option>').join('');_full(s);
 }
 function embWarn(){const w=$('embwarn'),d=_embState; if(!w||!d)return;
   const changed=d.embedLocked&&($('emb_provider').value!=d.embed.provider||$('emb_model').value!=d.embed.model||(+$('emb_dims').value)!=d.embed.dims);
@@ -5814,6 +5910,21 @@ function _mdInto(el,text){el.textContent='';const L=(text??'').split('\n');let i
     if(/^\s*$/.test(ln)){fl();i++;continue;}
     pa.push(ln);i++;}
   fl();}
+
+const _pics=new Map();
+const _picSeen=window.IntersectionObserver&&new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){_picSeen.unobserve(e.target);_picLoad(e.target);}}));
+function _chatPic(b,file){
+  const m=/^images\/([^\/]+\.(?:jpe?g|png|webp|gif))$/i.exec(file||'');if(!m)return;
+  const i=document.createElement('img');i.className='cpic';i.alt='Picture '+m[1];i.dataset.name=m[1];b.appendChild(i);
+  if(_picSeen&&!_pics.has(m[1]))_picSeen.observe(i);else _picLoad(i);
+}
+function _picLoad(i){
+  const n=i.dataset.name;
+  if(!_pics.has(n))_pics.set(n,cardFetch('/api/files/dl?inline=1&project=images&name='+encodeURIComponent(n),busyToast,2,true)
+    .then(r=>r.ok?r.blob():Promise.reject(r.status)).then(b=>URL.createObjectURL(b)));
+  _pics.get(n).then(u=>{i.src=u;if(_pics.size>12){const old=_pics.keys().next().value;_pics.get(old).then(URL.revokeObjectURL);_pics.delete(old);}})
+    .catch(()=>{_pics.delete(n);i.replaceWith('Couldn\'t load the picture. It is under Memory > Files if it is still there.');});
+}
 function _chatBubble(who,text,meta){const log=$('chatLog');const d=document.createElement('div');
   d.style.cssText=who==='u'
     ?'align-self:flex-end;background:var(--teal-soft);border:1px solid rgba(90,214,196,.2);padding:9px 13px;border-radius:14px;border-bottom-right-radius:5px;max-width:84%'
@@ -6001,6 +6112,7 @@ function loadChatHistory(){
       if(m.role!=='user'&&tid&&byTurn[tid]){_traceGroup(log,byTurn[tid]);delete byTurn[tid];}
       else if(m.role!=='user'&&tid&&endByTurn[tid]&&/(^|,)e2(,|$)/.test(endByTurn[tid].tags||''))_e2Turn(log,endByTurn[tid],tid);
       const bub=_chatBubble(m.role==='user'?'u':'a',m.role==='user'?_chatSaid(m.text):m.text,m.role==='user'?_chatMeta(m):undefined);
+      _chatPic(bub,m.file);
       if(m.role!=='user'&&tid&&endByTurn[tid]){_turnChip(bub,endByTurn[tid]);delete endByTurn[tid];}
       any=true;
     });
@@ -6057,7 +6169,7 @@ function _chatPump(){
       const url=turn!==undefined&&turn!==null?('/api/chat?turn='+encodeURIComponent(turn)):'/api/chat';
       let lost=0; const t0=Date.now(); const poll=()=>{const ms=Date.now()-t0;
         fetch(url).then(r=>r.json()).then(d=>{lost=0;
-          if(d.reply){_mdInto(pend._tx,d.reply);pend.style.opacity=1;
+          if(d.reply||d.file){_mdInto(pend._tx,d.reply||'');pend.style.opacity=1;_chatPic(pend,d.file);
 
             if(d.fallback&&d.servedBy){const f=document.createElement('div');
               f.className='cmeta';f.style.opacity=.85;

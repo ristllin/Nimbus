@@ -1,7 +1,7 @@
 // Lane E2-PAGE1: the device in real states (no key, only a Cumulo key, every key with long names, paused, switched
 // off, hosted) and a walk over every screen the page has, for the specs that must hold in all of them (121 to 124)
 // and for the contact sheet. Every name below is made up.
-import { SAFETY, STATE, ORCH, MODELS, CONNECTORS, SKILLS, FILES_LIST, CEILING, USAGE_MODELS } from '../fixtures.mjs';
+import { ABILITIES, SAFETY, STATE, ORCH, MODELS, CONNECTORS, SKILLS, FILES_LIST, CEILING, USAGE_MODELS } from '../fixtures.mjs';
 
 const NOW = Math.floor(Date.now() / 1000);
 const LABEL = { cumulo: 'Cumulo Nimbus', openai: 'OpenAI', anthropic: 'Anthropic', mistral: 'Mistral', zai: 'Z.ai' };
@@ -193,7 +193,7 @@ export async function useState(page, name) {
     };
   });
   await page.route('**/api/**', async (r) => {
-    const path = new URL(r.request().url()).pathname, body = st.api[path];
+    const path = new URL(r.request().url()).pathname, body = path === '/api/abilities' ? ABILITIES[name] : st.api[path];
     if (r.request().method() !== 'GET' || body === undefined) return r.fallback();
     return r.fulfill({ json: body });
   });

@@ -414,7 +414,12 @@ export const FOLD_STATUS = {
   queued: false, cooldownS: 0, state: 'none', canRun: true, why: '', chats: [{ chat: 'web', state: 'none' }],
 };
 
+// GET /api/abilities in each state of a device and of a Virtual Nimbus: written by test/test_ability_page from what the
+// device's own function answers (GOLDEN_UPDATE=1), never by hand.
+export const ABILITIES = JSON.parse(readFileSync(new URL('./abilities.json', import.meta.url), 'utf8'));
+
 export const DEFAULTS = {
+  '/api/abilities': ABILITIES.own,
   '/api/state': STATE,
   '/api/fold/status': FOLD_STATUS,
   '/api/wifi': WIFI,

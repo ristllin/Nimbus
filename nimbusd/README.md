@@ -312,14 +312,14 @@ can, or a label saying nobody could read it. The row keeps the head's note
 on Telegram gets one plain answer saying what the bot reads. When it came with words,
 those words also run as a turn, and the head is told what did not reach it.
 
-**What the page leaves out.** Voice, a custom endpoint, the Safety sub-page (no scanner,
+**What the page leaves out.** A custom endpoint, the Safety sub-page (no scanner,
 downloads or guest moderation), standing rules, the fixed tool settings and skill
 self-approval are hidden rather than left to answer a refusal, and the search box drops
 their entries. `tools/persona-rig/vn_browser_check.py --walk-only` changes every control
 a real instance shows and fails on a refusal: run it after adding a control.
 
 **Web search.** The instance's page takes a Tavily key on the same field as the device
-(Assistant > Tools > Web search), durable with the provider keys; `web.search` is
+(Assistant > Abilities > Web search), durable with the provider keys; `web.search` is
 offered from the next turn. The key is not checked when it is saved, and the page says
 only that it is saved: a refused search is what tells the owner. With no such key, an OpenAI or Anthropic key reaches the web
 through the provider's own search on a sub-agent, and a Mistral key does when its

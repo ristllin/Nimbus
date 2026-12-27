@@ -23,10 +23,10 @@ export function probe() {
       if (fs < 16) add('field under 16 px', e, e.placeholder || e.id, { px: fs });
       cv.font = `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`;
       const room = e.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight);
-      if (tag === 'SELECT') [...e.options].forEach((o) => { const w = cv.measureText(o.text).width;   // the arrow: 24 px, Safari's is the widest
+      if (tag === 'SELECT') [...e.options].forEach((o) => { const t = o.selected ? o.text : o.dataset.s || o.text, w = cv.measureText(t).width;   // as it shows once chosen; the arrow: 24 px, Safari's is the widest
         if (w <= room - 24) return;
-        const under = e.nextElementSibling, own = under && under.classList.contains('mnote') && (o.dataset.full || '').includes(o.text);
-        if (!own || (o.selected && !under.innerText.includes(o.text))) add('select text cut', e, o.text, { need: Math.round(w), room: Math.round(room - 24) }); });
+        const under = e.nextElementSibling, own = under && under.classList.contains('mnote') && (o.dataset.full || '').includes(t);
+        if (!own || (o.selected && !under.innerText.includes(t))) add('select text cut', e, t, { need: Math.round(w), room: Math.round(room - 24) }); });
       else if (tag === 'INPUT' && e.placeholder) { const w = cv.measureText(e.placeholder).width;
         if (w > room + 0.5) add('placeholder cut', e, e.placeholder, { need: Math.round(w), room: Math.round(room) }); }
     }

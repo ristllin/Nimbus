@@ -51,7 +51,9 @@ def test_declared_names_and_member_names_pass():
 
 
 def test_a_handler_attribute_is_read_too():
-    assert scan("", '<button id=a onclick="gone()">x</button>')[0].startswith("0: undeclared name in a handler of the page: gone")
+    assert scan("", '<button id=a onclick="gone()">x</button>')[0].startswith(
+        "0: undeclared name in a handler of the page: gone"
+    )
 
 
 def test_an_element_that_exists_nowhere_is_found_and_one_the_script_makes_passes():

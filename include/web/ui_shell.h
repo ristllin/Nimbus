@@ -226,6 +226,14 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 #modalOv .mact button.ghost{background:var(--raise3);color:var(--ink2);font-weight:550}
 #modalOv .mact button.danger{background:var(--crit);color:#2a0710}
 #modalOv .mact button[disabled]{opacity:.45;cursor:not-allowed;filter:none}
+/* Abilities: a card's name with its switch at the right, and what it needs only now and then behind a line. Until the
+   device answers GET /api/abilities (never on an earlier version: 404) only what it always had is shown. */
+.abh{display:flex;align-items:center;gap:10px}
+.abh label{margin:0 0 0 auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:400;color:var(--ink);text-transform:none;letter-spacing:0;white-space:nowrap}
+#subpane-tools:not(.ab) .abx,#abmsg:empty,.abx:empty,.abst:empty,[data-ab-price]:empty{display:none!important}
+.abst.warn{color:#e0b870}
+.abmore{margin-top:8px}.abmore>summary{cursor:pointer;color:var(--ink2);font-size:13px;display:list-item}
+.cpic{display:block;max-width:min(100%,420px);min-height:80px;margin-top:8px;border-radius:10px}
 button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}
 /* Icon rail (CUM-25): on narrower desktops/tablets the sidebar collapses to
    icons only, reclaiming width for the content. Labels return above 1080 px.
@@ -276,6 +284,7 @@ input[type=checkbox],input[type=radio]{width:20px;height:20px;flex:none}
 label.pr{min-height:44px}
 label:not(.pr):has(>input[type=checkbox]){min-height:44px;padding:11px 0;margin-top:0;box-sizing:border-box}
 label:has(>input[type=checkbox])>input{vertical-align:middle}
+.abh label{min-width:44px}
 a.act{display:inline-flex;align-items:center;justify-content:center;padding:0 8px}
 button.qh{width:22px;height:22px;min-height:0;min-width:0;font-size:12px;position:relative}
 button.qh::after{content:"";position:absolute;inset:-12px}

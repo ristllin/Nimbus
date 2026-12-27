@@ -16,9 +16,9 @@
 
 static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness style="display:none">
 <div class=subtabs>
+<button type=button class=subtab data-sp=tools>Abilities</button>
 <button type=button class=subtab data-sp=llm>Models</button>
 <button type=button class=subtab data-sp=connectors>Connectors</button>
-<button type=button class=subtab data-sp=tools>Tools</button>
 <button type=button class=subtab data-sp=skills>Skills</button>
 <button type=button class=subtab data-sp=routines>Routines</button>
 <button type=button class=subtab data-sp=usage>Usage</button>
@@ -62,34 +62,83 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <div class=row><input id=tgAddId placeholder="Chat ID"><input id=tgAddName placeholder="Name (optional)"><button id=tgAddBtn type=button>Add</button></div>
 <label class=pr style="margin-top:8px;color:#e0b870"><input type=checkbox id=tgPublic> <b>Open access</b></label>
 <span class=hint>Anyone who finds this bot on Telegram can use it - and your API credits.</span>
-<label class=pr><input type=checkbox id=ttsOn> Voice replies <button class=qh type=button aria-expanded=false aria-label="About voice replies">?</button></label>
-<p class="hint tip">When on, the assistant may speak its reply aloud on the device speaker (or as a Telegram voice note) when that fits, never duplicating the same text as audio. When off, it always replies in text.</p>
 </div>
 </details>
 </div>
 
-<div class=subpane id=subpane-tools style="display:none">
-<div class=sec>
-<h2>Tools <span class="badge" id=toolstat></span> <button class=qh type=button aria-expanded=false aria-label="About tools">?</button></h2>
-<p class="hint tip">What the assistant can do right now - the live on-device tool surface. External MCP clients can call it too, over <code>POST /mcp</code>.</p>
-<p class=hint style="margin:2px 0 8px">Each capability is tagged by where it runs: <span class="badge">Orchestrator</span> the assistant runs it directly, <span class="badge ext">Sub-agents</span> only a spawned helper can, <span class="badge un">Unavailable</span> not usable now.</p>
-<div id=toollist></div>
-</div>
-<div class=sec>
-<h2>Web search <button class=qh type=button aria-expanded=false aria-label="About web search">?</button></h2>
-<p class="hint tip">A <a href="https://tavily.com" target=_blank>Tavily</a> API key lets the assistant search the web live.</p>
+<div class="subpane ab" id=subpane-tools>
+<p class=hint id=abmsg role=status></p>
+<div class=sec data-ab=search>
+<h2 class=abh>Web search <label class=abx><input type=checkbox id=searchOn aria-label="Web search" disabled> On</label></h2>
+<p class="hint abx">Looks things up on the web when a question needs it.</p>
+<label for=searchBy class=abx>Who does it</label><select id=searchBy class=abx disabled></select>
+<p class="hint abx" data-ab-price></p><p class="hint abx abst"></p>
+<details class=abmore id=tavMore><summary>Tavily key</summary>
+<p class=hint>A <a href="https://tavily.com" target=_blank>Tavily</a> API key lets the assistant search the web live.</p>
 <div class=row>
 <input id=tavKey type=password placeholder="Tavily API key">
-<button type=button onclick="orchApply({tavKey:$('tavKey').value})">Save</button>
-<button type=button onclick="uiConfirm('Remove the Tavily key?',{ok:'Remove Key',danger:true}).then(ok=>{if(ok)orchApply({clr_tavKey:1})})">Clear</button>
+<button type=button onclick="orchApply({tavKey:$('tavKey').value}).then(loadAbilities)">Save</button>
+<button type=button onclick="uiConfirm('Remove the Tavily key?',{ok:'Remove Key',danger:true}).then(ok=>{if(ok)orchApply({clr_tavKey:1}).then(loadAbilities)})">Clear</button>
 </div>
 <p class=hint id=tavKeyInfo></p>
 <p class=hint id=tavstat></p>
+</details>
+</div>
+
+<div class="sec abx" data-ab=image>
+<h2 class=abh>Pictures <label><input type=checkbox id=imageOn aria-label="Pictures" disabled> On</label></h2>
+<p class=hint>Makes a picture when you ask for one.</p>
+<label for=imageBy>Who does it</label><select id=imageBy disabled></select>
+<p class=hint data-ab-price></p><p class="hint abst"></p>
+</div>
+
+<div class=sec data-ab=voice_in>
+<h2 class=abh>Voice notes and hold to talk <label class=abx><input type=checkbox id=voiceInOn aria-label="Voice notes and hold to talk" disabled> On</label></h2>
+<p class=hint>Turns voice notes and hold to talk into text.</p>
+<label for=sttProv>Who does it</label>
+<select id=sttProv><option value=mistral>Mistral</option><option value=openai>OpenAI</option><option value=cumulo>Cumulo Nimbus</option></select>
+<p class="hint abx" data-ab-price></p><p class="hint abx abst"></p>
+</div>
+
+<div class=sec data-ab=voice_out>
+<h2 class=abh>Spoken replies <label><input type=checkbox id=ttsOn aria-label="Spoken replies"> On</label></h2>
+<p class=hint>Sends a voice note or speaks aloud when that helps.</p>
+<label for=ttsProv>Who does it</label>
+<select id=ttsProv><option value=mistral>Mistral</option><option value=openai>OpenAI</option><option value=cumulo>Cumulo Nimbus</option></select>
+<p class="hint abx" data-ab-price></p><p class="hint abx abst"></p>
+<details class=abmore><summary>Choose the voice</summary>
+<select id=ttsVoice aria-label="Voice"></select>
+<div class=row id=vcascade>
+<select id=vGender aria-label="Voice" style="display:none"></select>
+<select id=vPersona aria-label="Name" style="display:none"></select>
+<select id=vEmotion aria-label="Tone" style="display:none"></select>
+</div>
+<p class=hint id=voiceHint></p>
+</details>
+</div>
+
+<div class="sec abx" data-ab=photos>
+<h2>Photos you send</h2>
+<p class=hint>Who looks at them: your main AI service.</p>
+<p class="hint abst"></p>
+</div>
+
+<div class="sec abx" data-ab=memory>
+<h2>Memory</h2>
+<p class=hint>Finds older conversations and notes by meaning. Change it under Memory.</p>
+<p class="hint abst"></p>
+<div class=row><button type=button onclick="goDest('memory')">Open Memory</button></div>
 </div>
 
 <div class=sec>
-<h2>Tool use <button class=qh type=button aria-expanded=false aria-label="About tool use">?</button></h2>
-<p class="hint tip">How the assistant uses its tools mid-turn - the rounds, time limits, and sandbox that govern the tool surface above.</p>
+<h2>Advanced</h2>
+<details class=setgroup><summary>All tools <span class="badge" id=toolstat></span><span class=chev>&rsaquo;</span></summary>
+<div class=setbody>
+<p class=hint>What the assistant can do right now - the live on-device tool surface. External MCP clients can call it too, over <code>POST /mcp</code>.</p>
+<p class=hint style="margin:2px 0 8px">Each capability is tagged by where it runs: <span class="badge">Orchestrator</span> the assistant runs it directly, <span class="badge ext">Sub-agents</span> only a spawned helper can, <span class="badge un">Unavailable</span> not usable now.</p>
+<div id=toollist></div>
+</div>
+</details>
 <details class=setgroup><summary>Tool use<span class=chev>&rsaquo;</span></summary>
 <div class=setbody>
 <label class=pr><input type=checkbox id=orchLoop checked> Enabled <button class=qh type=button aria-expanded=false aria-label="About tool use">?</button></label>
@@ -128,7 +177,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 </div>
 </div>
 
-<div class=subpane id=subpane-llm>
+<div class=subpane id=subpane-llm style="display:none">
 <div class=sec>
 <h2>Models <span class="badge ext" id=orchoff style="display:none">Notifier mode - these settings apply when you switch to Orchestrator</span></h2>
 <p class=hint id=mdlFail role=status style="display:none"></p>
@@ -169,24 +218,6 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <label>Session fallback order <button class=qh type=button aria-expanded=false aria-label="About the session order">?</button></label>
 <p class="hint tip">The provider order for the sessions the assistant spawns.</p>
 <div id=subPrioList></div>
-</div>
-</details>
-
-<details class=setgroup><summary>Voice<span class=chev>&rsaquo;</span></summary>
-<div class=setbody>
-<label>Dictation <button class=qh type=button aria-expanded=false aria-label="About dictation">?</button></label>
-<p class="hint tip">Turns your voice, from the microphone or Telegram voice notes, into text. Works as soon as the provider's key is set, independent of chat verification. A Cumulo Nimbus key also covers voice, so a one-key device needs no separate OpenAI or Mistral key.</p>
-<select id=sttProv><option value=mistral>Mistral (Voxtral)</option><option value=openai>OpenAI</option><option value=cumulo>Cumulo Nimbus</option></select>
-<label>Spoken replies</label>
-<select id=ttsProv><option value=mistral>Mistral (Voxtral)</option><option value=openai>OpenAI</option><option value=cumulo>Cumulo Nimbus</option></select>
-<label>Voice</label>
-<select id=ttsVoice></select>
-<div class=row id=vcascade>
-<select id=vGender style="display:none"></select>
-<select id=vPersona style="display:none"></select>
-<select id=vEmotion style="display:none"></select>
-</div>
-<p class=hint id=voiceHint></p>
 </div>
 </details>
 

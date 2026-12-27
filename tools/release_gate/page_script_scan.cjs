@@ -22,7 +22,7 @@ window document location history navigator localStorage sessionStorage console p
 innerWidth innerHeight devicePixelRatio scrollTo alert confirm prompt
 fetch Headers Request Response FormData URL URLSearchParams XMLHttpRequest AbortController Blob File FileReader
 setTimeout clearTimeout setInterval clearInterval requestAnimationFrame cancelAnimationFrame queueMicrotask
-CustomEvent Event KeyboardEvent MutationObserver ResizeObserver IntersectionObserver CSS DOMException Image Audio NodeFilter scrollBy`.split(/\s+/));
+CustomEvent Event KeyboardEvent MutationObserver ResizeObserver IntersectionObserver CSS DOMException Image Option Audio NodeFilter scrollBy`.split(/\s+/));
 
 const FN = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 const BLOCK = new Set(['Program', 'BlockStatement', 'ForStatement', 'ForInStatement', 'ForOfStatement', 'SwitchStatement', 'CatchClause', 'ClassExpression', 'ClassDeclaration']);

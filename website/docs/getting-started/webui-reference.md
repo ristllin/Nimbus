@@ -136,10 +136,46 @@ Internals: **[Orchestrator World](../guides/orchestrator-world.md)** and
 
 ## Assistant
 
-One page, seven exclusive subtabs - **Models**, **Connectors**, **Tools**,
+One page, seven exclusive subtabs - **Abilities**, **Models**, **Connectors**,
 **Skills**, **Routines**, **Usage**, and **Safety**. Everything the assistant can
 reach and run, plus what it costs and how it is governed. Keys are set by you,
 never by the model.
+
+### Abilities
+
+What the assistant can do, one card each. A card shows a switch, **Who does it**,
+what it costs, and what is missing:
+
+- **Web search** - looks things up on the web when a question needs it. Your
+  Cumulo Nimbus, OpenAI, Anthropic, Mistral or Z.ai key does it, or a Tavily key,
+  which goes behind **Tavily key** on the same card.
+- **Pictures** - makes a picture when you ask for one (Cumulo Nimbus or OpenAI).
+- **Voice notes and hold to talk** - turns your voice into text (Cumulo Nimbus,
+  OpenAI or Mistral).
+- **Spoken replies** - sends a voice note or speaks aloud when that helps.
+  **Choose the voice** opens the list of voices.
+- **Photos you send** and **Memory** - who looks at your photos and who searches
+  the memory. The memory's own settings are on the Memory page.
+
+**Automatic** picks the service from the keys you saved and names it. The cost
+never moves to another key by itself: when that service is held off, the card says
+"Paused" and why. A service without a key is listed and cannot be chosen. With a
+Cumulo Nimbus key the price is in credits, or "Included with your Cumulo key".
+
+Under **Advanced**, **All tools** lists the live on-device tool surface - each tool
+with a status badge. External MCP clients can call the same surface over
+`POST /mcp`.
+
+**Tool use** governs that tool surface: when **Enabled**, the assistant uses its
+tools mid-turn and iterates before answering; when off, it answers in a single
+step. Controls: **Switch providers mid-task if one fails**, **Code sandbox**
+(run code in a provider sandbox to build files, which land under Files),
+**Record tool calls & thinking** (a per-turn record viewable in the chat),
+**Tool rounds** (1-32), **Time limit, seconds** (30-3600), **Compact
+conversations after, KB** (8-512; 0 turns automatic compaction off),
+**Concurrent connections**, **Validate provider TLS certificates**, and
+**Capability validation**. See the
+**[Turn contract](../reference/turn-contract.md)**.
 
 ### Models
 
@@ -150,8 +186,6 @@ never by the model.
   Mistral-compatible server: base URL, wire convention, and model ID.
 - **Routing** - the **Primary provider** (or Automatic), the **Fallback order**,
   and a separate **Session fallback order** for spawned sessions.
-- **Voice** - the **Dictation** provider, the **Spoken replies** provider, and
-  the voice itself.
 
 ### Connectors
 
@@ -166,25 +200,7 @@ until you approve it. Setup details per service:
 
 The **Telegram** group also lives here: the bot token (from @BotFather), who can
 message this device (new senders appear for one-tap approval; access is enforced
-by chat ID), the **Open access** switch, and **Voice replies**.
-
-### Tools
-
-The live on-device tool surface - what the assistant can do right now, each tool
-with a status badge. External MCP clients can call the same surface over
-`POST /mcp`. A **Web search** section takes a Tavily API key so the assistant can
-search the web live.
-
-**Tool use** governs that tool surface: when **Enabled**, the assistant uses its
-tools mid-turn and iterates before answering; when off, it answers in a single
-step. Controls: **Switch providers mid-task if one fails**, **Code sandbox**
-(run code in a provider sandbox to build files, which land under Files),
-**Record tool calls & thinking** (a per-turn record viewable in the chat),
-**Tool rounds** (1-32), **Time limit, seconds** (30-3600), **Compact
-conversations after, KB** (8-512; 0 turns automatic compaction off),
-**Concurrent connections**, **Validate provider TLS certificates**, and
-**Capability validation**. See the
-**[Turn contract](../reference/turn-contract.md)**.
+by chat ID), and the **Open access** switch.
 
 ### Skills
 
