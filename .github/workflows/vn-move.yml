@@ -58,7 +58,7 @@ jobs:
   move:
     needs: images
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45   # natively about 20 on a busy Mac; a container's start takes longer
     strategy:
       fail-fast: false   # one data set that fails says nothing about the others
       matrix:
