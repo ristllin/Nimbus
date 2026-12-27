@@ -265,23 +265,29 @@ std::string agentReportFile(const std::string& text) {
 }
 
 void WhoIsThere::wrote(const std::string& chat, uint64_t now) {
-  at_.erase(std::remove_if(at_.begin(), at_.end(),
-                           [&](const std::pair<std::string, uint64_t>& e) { return e.first == chat || e.second + kForS <= now; }),
-            at_.end());
+  for (auto& e : at_)   // its own place, or that of one who is no longer there
+    if (e.first == chat || e.second + kForS <= now) {
+      e.first = chat;
+      e.second = now;
+      return;
+    }
   at_.emplace_back(chat, now);
 }
 
 bool WhoIsThere::there(const std::string& chat, uint64_t now) const {
-  return std::any_of(at_.begin(), at_.end(),
-                     [&](const std::pair<std::string, uint64_t>& e) { return e.first == chat && now < e.second + kForS; });
+  for (const auto& e : at_)
+    if (e.first == chat && now < e.second + kForS) return true;
+  return false;
 }
 
 std::string reportWaitText(const QuietHours& q, uint64_t now, int16_t tzMinutes, bool unattended) {
-  if (!now) return std::string();   // no clock: no time to name
-  if (!inQuiet(q, now, tzMinutes) && !inQuiet(q, now + WhoIsThere::kForS, tzMinutes)) return std::string();
+  std::string s;
+  if (!now || !(inQuiet(q, now, tzMinutes) || inQuiet(q, now + WhoIsThere::kForS, tzMinutes))) return s;   // no clock: no time to name
   char at[6];
   orch::day::formatStart(q.endMinute, at);
-  return std::string(unattended ? tr::kAgentQuietAlone : tr::kAgentQuietPerson) + at;
+  s = unattended ? tr::kAgentQuietAlone : tr::kAgentQuietPerson;
+  s += at;
+  return s;
 }
 
 Status registerAgentTools(orch::ToolRegistry& reg, const AgentsDeps& d) {

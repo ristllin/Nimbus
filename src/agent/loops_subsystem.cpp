@@ -478,8 +478,6 @@ bool firing() { return s_firing; }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 // ---- engine 2: a due entry (lane E2-SAY1, ruling 695; the rules are schedule_tool.h's) ------
-static bool readSidecar(std::string& out) { return scheduledev::host().readSidecar(out); }
-
 // A standing rule holds `l` back: tried again within the hour while its day lasts (the rule may go), else at its next
 // slot, never shortly after midnight because a rule names another day. The owner hears of it once.
 __attribute__((noinline)) static void holdForRule(LoopRecord& l, uint64_t nowEpoch, bool clk, const std::string& rule) {
@@ -567,13 +565,13 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
     LoopRecord* due = nullptr;
     bool devCeiling = false;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    orch::schedule::DueReminders reminder(readSidecar);
+    const auto reminder = [nowEpoch](const LoopRecord& l) { return orch::schedule::dueReminder(scheduledev::host(), l, nowEpoch); };
 #endif
     for (auto& l : g_loops) {
       const bool deliverable = deliveryFor(l, world).verdict != orch::DeliveryVerdict::Revoked;
       orch::FireDecision d = orch::evaluate(l, g_dev, g_caps, nowEpoch, clk, deliverable);
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-      if (orch::schedule::reminderDecision(d) != d && reminder(l, nowEpoch)) d = orch::FireDecision::Fire;
+      if (orch::schedule::reminderDecision(d) != d && reminder(l)) d = orch::FireDecision::Fire;
 #endif
       switch (d) {
         case orch::FireDecision::Fire:
@@ -616,7 +614,7 @@ void checkDue(uint64_t nowEpoch, bool turnInFlight, uint32_t heap) {
     }
     if (!due) return;   // under that ceiling nothing but a reminder (engine 2) is due
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    isReminder = reminder(*due, nowEpoch);
+    isReminder = reminder(*due);
 #endif
 
     // --- self-wakeup re-check (owner design, 9/11 Nov): a self-wakeup record

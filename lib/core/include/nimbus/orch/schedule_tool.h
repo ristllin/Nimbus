@@ -168,26 +168,16 @@ struct CallCtx {
 ToolResult call(Host& host, ArduinoJson::JsonObjectConst args, const CallCtx& ctx);
 
 // ---- a due entry (lane E2-SAY1; the loops tick of the device and of nimbusd) --------------------------
-// Which due entries are reminders. Their side entries are read once, and only when a one-time entry is due: a
-// repeating one is never a reminder. Unreadable, an entry reads as an old record (kindOf).
-class DueReminders {
- public:
-  explicit DueReminders(std::function<bool(std::string&)> readSidecar) : read_(std::move(readSidecar)) {}
-  bool operator()(const LoopRecord& l, uint64_t now);
-
- private:
-  std::function<bool(std::string&)> read_;
-  std::vector<Extra> extras_;
-  bool loaded_ = false;
-};
+// Is `l` due now and a reminder? A repeating entry never is. The side entries are read for it: unreadable, an entry reads
+// as an old record (kindOf).
+bool dueReminder(Host& host, const LoopRecord& l, uint64_t now);
 // Ruling 695 c: a reminder is the person's own words. The number of runs a day, the rate window and the daily tokens
 // bound what the assistant does by itself, so none of them holds a reminder back.
 FireDecision reminderDecision(FireDecision d);
 // The claim of a due entry (claimFire); a reminder's counts as no run, of its own or of the device.
 void claimDue(LoopRecord& l, DeviceCounters& dev, uint64_t now, uint64_t nextRun, bool reminder);
 // A standing rule holds `l` back until `retryAt`: no counter moves. True the first time since it last ran or got a new
-// text: the owner is told then, once.
-// (heldByRuleLine, nimbus/harness/schedule_fire.h).
+// text: the owner is told then, once (heldByRuleLine, nimbus/harness/schedule_fire.h).
 bool holdByRule(LoopRecord& l, uint64_t retryAt);
 // A change of the time zone moves the next run of a wall-clock schedule alone: an interval and an entry set for one
 // moment stay where they are, and one already due keeps its slot.

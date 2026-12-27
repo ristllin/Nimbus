@@ -2574,10 +2574,7 @@ void beginWeb(const WebConfig& wc) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2   // E2-SAY1: the page hears why, before the create is staged
       const std::string no = agent::loops::createRefusal(p("prompt"), sd.as<JsonObjectConst>());
       if (!no.empty()) {
-        JsonDocument e;
-        e["error"] = no;
-        String body; serializeJson(e, body);
-        nimbus::net::admission::sendBody(r, 400, "application/json", body);
+        nimbus::net::admission::sendBody(r, 400, "application/json", (R"({"error":")" + no + "\"}").c_str());   // it holds no quote
         return;
       }
 #endif

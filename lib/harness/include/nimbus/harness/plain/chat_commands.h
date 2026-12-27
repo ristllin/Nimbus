@@ -10,6 +10,7 @@
 #include "nimbus/harness/skill_store.h"   // the /skill table and words (lane E2-P-SKILL)
 #include "nimbus/orch/caps.h"                // kLoopPromptMax
 #include "nimbus/orch/command.h"
+#include "nimbus/orch/file_aids.h"           // detail::join, Txt: text put together piece by piece
 #include "nimbus/orch/fetch_policy.h"        // FetchFail: why a download ended unsaved
 #include "nimbus/orch/loops.h"               // kWakeupMinSec, kWakeupMaxSec
 #include "nimbus/orch/notes.h"              // the held notes /prefs answers
@@ -190,20 +191,19 @@ inline std::string remindRefusalLine(RemindCheck c, int maxCount) {
 inline std::string routineRefusalLine(ArduinoJson::JsonObjectConst schedule, size_t textBytes,
                                       const nimbus::orch::LoopCaps& caps, size_t stored) {
   using namespace nimbus::orch;
+  using aids::detail::join;
+  using aids::detail::Num;
   if (!textBytes) return "Say what the routine should do.";
   if (textBytes > (size_t)kLoopPromptMax)
-    return "The instruction is too long: " + std::to_string(textBytes) + " bytes, and " + std::to_string(kLoopPromptMax) +
-           " fit. Shorten it and try again.";
+    return join({"The instruction is too long: ", Num(textBytes), " bytes, and ", Num(kLoopPromptMax),
+                 " fit. Shorten it and try again."});
   if (stored >= (size_t)caps.maxCount)
-    return "There are already " + std::to_string(stored) + " routines and reminders, as many as fit. Delete one you no longer "
-           "need first.";
+    return join({"There are already ", Num(stored), " routines and reminders, as many as fit. Delete one you no longer need first."});
   SchedSpec spec;
-  std::string why;   // the parser's own words are for a tool call; the page gets the field to look at
-  if (parseSpec(schedule, caps, spec, why)) return std::string();
-  const std::string kind = schedule["kind"] | "interval";
-  if (kind == "interval") return "Pick an interval of at least " + std::to_string((caps.minIntervalSec + 59) / 60) + " minutes.";
-  if (kind == "weekly" && !schedule["days"].as<ArduinoJson::JsonArrayConst>().size()) return "Pick at least one day.";
-  return "That schedule can't be used. Check the time and the days, then try again.";
+  std::string why;   // the parser's own words are for a tool call
+  if (parseSpec(schedule, caps, spec, why)) return why.clear(), why;
+  return join({"That schedule can't be used. Check the time and the days. The shortest interval is ",
+               Num((caps.minIntervalSec + 59) / 60), " minutes."});
 }
 
 // /remind's moment and its check, from the schedule tool's own host (lane E2-COPYB, review copyb-03 and copyb-11):
@@ -515,39 +515,45 @@ inline std::string noteRefusedLine(const nimbus::orch::ToolResult& r) {
 // Lane E2-SAY1: what the owner hears after a rule went into the notes ("" when there is nothing to say): notes that made room
 // for it, or rules the assistant cannot see because nothing could.
 inline std::string rulesImportLine(const nimbus::orch::tx::RulesImportOutcome& o) {
-  std::string out;
-  if (!o.moved.empty()) {
-    out = "To make room for your rules, the assistant now looks these notes up only when it needs them: ";
-    for (size_t i = 0; i < o.moved.size(); ++i) out += (i ? ", " : "") + o.moved[i];
-    out += ".";
+  nimbus::orch::aids::detail::Txt t;
+  const char* before = "To make room for your rules, the assistant now looks these notes up only when it needs them: ";
+  for (const std::string& key : o.moved) {
+    t << before << key;
+    before = ", ";
   }
-  if (!o.unseen) return out;
-  return out + (out.empty() ? "" : " ") + "The assistant doesn't see " +
-         (o.unseen == 1 ? std::string("one of your rules") : std::to_string(o.unseen) + " of your rules") +
-         " yet because its notes are full. To make room, send /prefs remove note and the name of a note you no longer need "
-         "(see /prefs).";
+  if (!o.moved.empty()) t << (o.unseen ? ". " : ".");
+  if (!o.unseen) return std::move(t.s);
+  t << "The assistant doesn't see ";
+  if (o.unseen == 1) t << "one";
+  else t << uint64_t(o.unseen);
+  t << " of your rules yet because its notes are full. To make room, send /prefs remove note and the name of a note you no "
+       "longer need (see /prefs).";
+  return std::move(t.s);
 }
 
 // Lane E2-SAY1: the person's line for a download that ended unsaved, by its reason's class alone (as fetchWhy tells the
 // assistant): the request's own reason text never reaches it. `site`: the address's host.
 inline std::string fetchFailedLine(const std::string& name, const std::string& site, const nimbus::orch::FetchFail& f) {
   using W = nimbus::orch::FetchWhy;
-  const std::string head = "Couldn't download \"" + name + "\" from " + site;
+  using nimbus::orch::aids::detail::join;
+  const char* why = ". Try again later.";
   switch (f.why) {
-    case W::Denied: return "Declined. \"" + name + "\" won't be downloaded.";
-    case W::Off: return head + " because downloads are off. You can turn them on under Assistant, then Safety.";
-    case W::ScanBlocked: return "The assistant didn't save \"" + name + "\" from " + site + " because it didn't look safe.";
+    case W::Denied: return join({"Declined. \"", name, "\" won't be downloaded."});
+    case W::ScanBlocked: return join({"The assistant didn't save \"", name, "\" from ", site, " because it didn't look safe."});
+    case W::Off: why = " because downloads are off. You can turn them on under Assistant, then Safety."; break;
     case W::ScanUnavailable:
-      return head + " because it can't be checked for safety right now. If you trust it, you can download it yourself and add "
-                    "it on the Files page.";
-    case W::Network: return head + ". The site didn't answer. Check the address, or try again later.";
-    case W::Http:
-      return head + ". The site answered with an error (HTTP " + std::to_string(f.http) + "). Check the address, or try again later.";
-    case W::TooLarge: return head + " because the file is too large to store here.";
-    case W::Storage: return head + " because it couldn't be saved. Check the memory card and its free space.";
+      why = " because it can't be checked for safety right now. If you trust it, you can download it yourself and add it on "
+            "the Files page.";
+      break;
+    case W::Network: why = ". The site didn't answer. Check the address, or try again later."; break;
+    case W::Http: why = ". The site answered with an error (HTTP "; break;
+    case W::TooLarge: why = " because the file is too large to store here."; break;
+    case W::Storage: why = " because it couldn't be saved. Check the memory card and its free space."; break;
     case W::Other: break;
   }
-  return head + ". Try again later.";
+  std::string line = join({"Couldn't download \"", name, "\" from ", site, why});
+  if (f.why == W::Http) line += join({nimbus::orch::aids::detail::Num(f.http), "). Check the address, or try again later."});
+  return line;
 }
 
 // Whether held note `id` waits for `owner`; `unread` when the shelf cannot be read.

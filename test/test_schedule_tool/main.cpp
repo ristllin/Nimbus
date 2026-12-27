@@ -1554,13 +1554,10 @@ void test_e2say1_a_due_reminder_is_read_from_its_side_entry_and_only_then() {
   ex[0].kind = sch::Kind::Reminder;
   ex[1].id = "lp000002";
   ex[1].kind = sch::Kind::Wakeup;
-  int reads = 0;
-  bool readable = true;
-  sch::DueReminders reminder([&](std::string& out) {
-    ++reads;
-    out = readable ? sch::dumpSidecar(ex) : std::string("{");
-    return true;
-  });
+  MemHost h;
+  h.sidecarFile = sch::dumpSidecar(ex);
+  h.throwOnRead = true;   // a read before a one-time entry is due fails the test
+  const auto reminder = [&](const LoopRecord& e, uint64_t now) { return sch::dueReminder(h, e, now); };
   LoopRecord l;
   l.id = "lp000001";
   l.createdBy = CreatedBy::Agent;
@@ -1572,18 +1569,16 @@ void test_e2say1_a_due_reminder_is_read_from_its_side_entry_and_only_then() {
   l.sched.kind = SchedKind::Once;
   l.nextRun = kNow + 1;
   TEST_ASSERT_FALSE(reminder(l, kNow));
-  TEST_ASSERT_EQUAL_MESSAGE(0, reads, "no one-time entry was due: loops2.json is not read");
+  h.throwOnRead = false;
   l.nextRun = kNow;
   TEST_ASSERT_TRUE(reminder(l, kNow));
   l.id = "lp000002";
   TEST_ASSERT_FALSE(reminder(l, kNow));
-  TEST_ASSERT_EQUAL_MESSAGE(1, reads, "read once a tick");
   // Unreadable: an old record's reading. The owner's own one-time entry is a reminder, the assistant's is not.
-  readable = false;
-  sch::DueReminders old([&](std::string& out) { return out = "{", true; });
-  TEST_ASSERT_FALSE(old(l, kNow));
+  h.sidecarFile = "{";
+  TEST_ASSERT_FALSE(reminder(l, kNow));
   l.createdBy = CreatedBy::Owner;
-  TEST_ASSERT_TRUE(old(l, kNow));
+  TEST_ASSERT_TRUE(reminder(l, kNow));
 }
 
 // An entry a standing rule holds back is told to the owner once: not again on the next try, nor after a restart; again

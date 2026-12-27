@@ -7,7 +7,6 @@
 
 #include "nimbus/net/media_out.h"
 
-using nimbus::net::CaptionCut;
 using nimbus::net::cutCaption;
 using nimbus::net::kTgCaptionBytes;
 using nimbus::net::kTgCaptionUnits;
@@ -51,7 +50,8 @@ static void test_nothing_of_a_caption_is_lost_at_any_length() {
           text += gap ? std::string(n % 3 ? " " : "\n") : ch;
           u += gap ? 1 : unitsOf(ch);
         }
-        const CaptionCut c = cutCaption(text);
+        struct { std::string head, rest; } c{text, "left over"};
+        cutCaption(c.head, c.rest);
         const std::string at = "units " + std::to_string(units) + ", word " + std::to_string(word);
         if (unitsOf(text) <= kTgCaptionUnits) {
           TEST_ASSERT_TRUE_MESSAGE(c.head == text && c.rest.empty(), at.c_str());

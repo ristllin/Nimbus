@@ -467,13 +467,16 @@ class HostedLoops {
     if (h_.alert) h_.alert(alertText);
     persist();
   }
+  bool dueReminder(const nimbus::orch::LoopRecord& l, uint64_t now) {
+    ScheduleHost h(*this);
+    return nimbus::orch::schedule::dueReminder(h, l, now);
+  }
   // The decision for one loop this sweep: true when it may fire now.
-  bool considerDue(nimbus::orch::LoopRecord& l, const nimbus::orch::DeliveryWorld& w, uint64_t now, bool& ceiling,
-                   nimbus::orch::schedule::DueReminders& reminder) {
+  bool considerDue(nimbus::orch::LoopRecord& l, const nimbus::orch::DeliveryWorld& w, uint64_t now, bool& ceiling) {
     using nimbus::orch::FireDecision;
     const bool deliverable = deliveryFor(l, w).verdict != nimbus::orch::DeliveryVerdict::Revoked;
     FireDecision d = nimbus::orch::evaluate(l, dev_, caps_, now, true, deliverable);
-    if (nimbus::orch::schedule::reminderDecision(d) != d && reminder(l, now)) d = FireDecision::Fire;
+    if (nimbus::orch::schedule::reminderDecision(d) != d && dueReminder(l, now)) d = FireDecision::Fire;
     switch (d) {
       case FireDecision::Fire:
         return true;
@@ -529,9 +532,8 @@ class HostedLoops {
     nimbus::orch::rollDeviceDayIfNeeded(dev_, caps_, day, now, true);
     nimbus::orch::LoopRecord* due = nullptr;
     bool ceiling = false;
-    nimbus::orch::schedule::DueReminders reminder([this](std::string& out) { return ScheduleHost(*this).readSidecar(out); });
     for (auto& l : loops_)
-      if (considerDue(l, world, now, ceiling, reminder) && (!due || l.nextRun < due->nextRun)) due = &l;
+      if (considerDue(l, world, now, ceiling) && (!due || l.nextRun < due->nextRun)) due = &l;
     if (ceiling) {
       if (day != ceilingAlertDay_ && h_.alert) {
         ceilingAlertDay_ = day;
@@ -540,7 +542,7 @@ class HostedLoops {
       }
     }
     if (!due) return false;   // under that limit nothing but a reminder is due
-    dueIsReminder_ = reminder(*due, now);
+    dueIsReminder_ = dueReminder(*due, now);
     if (!dueIsReminder_ && stoppedByStandingRule(*due, now)) return false;
     const nimbus::orch::Delivery dl = deliveryFor(*due, world);
     req = nimbus::orch::buildFireRequest(*due, dl, now);

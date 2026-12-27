@@ -20,6 +20,7 @@
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"     // tool_results::kSend*, kSpeak*
 #include "nimbus/net/media_out.h"           // cutCaption: what fits beside a file (E2-SAY1)
+#include "nimbus/orch/file_aids.h"          // detail::join, Num
 #include "nimbus/orch/tool_registry.h"
 
 namespace agent {
@@ -79,28 +80,18 @@ inline bool splitPath(const std::string& path, std::string& project, std::string
 }
 
 inline ToolResult fileResult(FileSent r, const std::string& chat) {
+  if (r == FileSent::Queued) return ToolResult::ok(tr::kSendQueued + chat);
+  const char* why = tr::kSendNotFound;
   switch (r) {
-    case FileSent::Queued: return ToolResult::ok(tr::kSendQueued + chat);
-    case FileSent::NotImage: return ToolResult::fail(tr::kSendNotImage);
-    case FileSent::NoTarget: return ToolResult::fail(tr::kSendNoChat);
-    case FileSent::Busy: return ToolResult::fail(tr::kSendBusy);
-    case FileSent::Full: return ToolResult::fail(tr::kSendFull);
-    case FileSent::NotSetUp: return ToolResult::fail(tr::kSendNotSetUp);
-    case FileSent::Refused: return ToolResult::fail(tr::kSendRefused);
-    default: return ToolResult::fail(tr::kSendNotFound);
+    case FileSent::NotImage: why = tr::kSendNotImage; break;
+    case FileSent::NoTarget: why = tr::kSendNoChat; break;
+    case FileSent::Busy: why = tr::kSendBusy; break;
+    case FileSent::Full: why = tr::kSendFull; break;
+    case FileSent::NotSetUp: why = tr::kSendNotSetUp; break;
+    case FileSent::Refused: why = tr::kSendRefused; break;
+    default: break;
   }
-}
-
-// Lane E2-SAY1: a caption goes whole up to Telegram's limit; what is over it follows the file as a text message, and the
-// result says so, or how much of it did not go out.
-inline ToolResult withCaption(const SendDeps& d, const std::string& chat, const std::string& caption,
-                              const std::function<FileSent(const std::string&)>& file) {
-  const nimbus::net::CaptionCut cut = nimbus::net::cutCaption(caption);
-  ToolResult r = fileResult(file(cut.head), chat);
-  if (!r.success || cut.rest.empty()) return r;
-  r.output += d.sendText(chat, cut.rest) ? std::string(tr::kSendCaptionRest)
-                                         : tr::kSendCaptionLost + std::to_string((unsigned long long)cut.rest.size()) + " B";
-  return r;
+  return ToolResult::fail(why);
 }
 
 inline ToolResult sendMedia(const SendDeps& d, ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who,
@@ -113,12 +104,16 @@ inline ToolResult sendMedia(const SendDeps& d, ArduinoJson::JsonObjectConst a, c
   std::string caption = arg(a, "caption");
   if (caption.empty() && ref.empty()) caption = path;
   if (!caption.empty() && !d.screen(chat, caption)) return ToolResult::fail(tr::kSendBlocked);
-  if (!ref.empty()) {   // a photo of this conversation, to this chat only
-    if (chat != d.turnChat()) return ToolResult::fail(tr::kSendNoChat);
-    return withCaption(d, chat, caption, [&](const std::string& c) { return d.sendPhotoRef(ref, chat, c); });
-  }
-  return withCaption(d, chat, caption,
-                     [&](const std::string& c) { return d.sendFile(project, name, chat, who, photo, c); });
+  if (!ref.empty() && chat != d.turnChat()) return ToolResult::fail(tr::kSendNoChat);   // a photo of this conversation: this chat only
+  // Lane E2-SAY1: a caption goes whole up to Telegram's limit; what is over it follows the file as a text message, and the
+  // result says so, or how much of it did not go out.
+  std::string rest;
+  nimbus::net::cutCaption(caption, rest);
+  ToolResult r = fileResult(!ref.empty() ? d.sendPhotoRef(ref, chat, caption) : d.sendFile(project, name, chat, who, photo, caption), chat);
+  if (!r.success || rest.empty()) return r;
+  if (d.sendText(chat, rest)) r.output += tr::kSendCaptionRest;
+  else r.output += nimbus::orch::aids::detail::join({tr::kSendCaptionLost, nimbus::orch::aids::detail::Num(rest.size()), " B"});
+  return r;
 }
 
 inline ToolResult voiceResult(const VoiceSent& v) {

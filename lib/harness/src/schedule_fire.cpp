@@ -9,7 +9,7 @@
 #include <new>
 
 #include "nimbus/harness/plain/texts.h"
-#include "nimbus/utf8.h"
+#include "nimbus/orch/file_aids.h"   // detail::join, quoteCut
 
 namespace nimbus {
 namespace orch {
@@ -275,16 +275,10 @@ FireOutcome fireReminder(const FireBinding& b, const LoopRecord& l, const std::s
 }
 
 std::string heldByRuleLine(const LoopRecord& l, const std::string& rule) {
-  constexpr size_t kRuleShown = 200;
-  std::string shown = rule;
-  if (shown.size() > kRuleShown) {
-    shown.resize(kRuleShown);
-    while (!shown.empty() && !utf8Valid(shown)) shown.pop_back();
-    shown += "...";
-  }
   const bool once = l.sched.kind == SchedKind::Once;
-  return (once ? "The assistant planned to get back to you about \"" : "Your routine \"") + l.name +
-         (once ? "\", but" : "\" didn't run:") + " your rule \"" + shown + "\" stops it. It goes ahead once you remove that rule.";
+  return aids::detail::join({once ? "The assistant planned to get back to you about \"" : "Your routine \"", l.name,
+                             once ? "\", but your rule \"" : "\" didn't run: your rule \"", aids::detail::quoteCut(rule, 200),
+                             "\" stops it. It goes ahead once you remove that rule."});
 }
 
 bool entryKind(Host& host, const std::string& id, Kind& out) {

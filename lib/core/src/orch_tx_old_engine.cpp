@@ -415,7 +415,8 @@ std::map<uint32_t, uint32_t> parseMarker(const std::string& marker) {
 }
 
 // The owner's notes by key (pinned and unpinned): the value each holds.
-std::map<std::string, std::string> notesByKey(notes::Notebook& nb, const Principal& owner) {
+// Key to value over both shelves; `more`: the unpinned ones.
+std::map<std::string, std::string> notesByKey(notes::Notebook& nb, const Principal& owner, std::vector<notes::Note>& more) {
   std::map<std::string, std::string> out;
   const std::string block = nb.pinnedBlock(owner);
   size_t start = 0;
@@ -426,27 +427,17 @@ std::map<std::string, std::string> notesByKey(notes::Notebook& nb, const Princip
     if (notes::parseLine(block.substr(start, nl - start), n)) out[n.key] = n.value;
     start = nl + 1;
   }
-  std::vector<notes::Note> more;
-  if (nb.unpinned(owner, more))
-    for (const notes::Note& n : more) out[n.key] = n.value;
+  (void)nb.unpinned(owner, more);   // refused: none
+  for (const notes::Note& n : more) out[n.key] = n.value;
   return out;
 }
 
 bool setRule(notes::Notebook& nb, const Principal& owner, const std::string& key, const std::string& text,
              RulesImportOutcome& out) {
-  std::vector<std::string> moved;   // E2-SAY1: a rule finds its place among the pinned notes
-  const bool room = nb.roomForRule(notes::Note{key, text, notes::Kind::Rule}, owner, moved);
-  out.moved.insert(out.moved.end(), moved.begin(), moved.end());
-  if (!room) ++out.unseen;
-  JsonDocument args;
-  args["op"] = "set";
-  args["key"] = key;
-  args["value"] = text;
-  args["kind"] = "rule";
-  args["pin"] = true;
-  const ToolResult r = nb.call(args.as<JsonObjectConst>(), owner, notes::Origin::Attended);
+  bool pinned = false;
+  const ToolResult r = nb.addRule(notes::Note{key, text, notes::Kind::Rule}, owner, out.moved, pinned);
+  if (!pinned) ++out.unseen;   // E2-SAY1
   if (r.success) return true;
-  if (room) ++out.unseen;
   ++out.refused;
   if (out.firstError.empty()) out.firstError = key + ": " + r.error;
   return false;
@@ -489,7 +480,9 @@ std::string ruleNoteKey(uint32_t id) { return "rule-p" + std::to_string(id); }
 namespace {
 // E2-SAY1: whether an earlier copy left this rule, word for word, among the unpinned notes.
 bool leftUnpinned(const std::vector<notes::Note>& loose, const std::string& key, const std::string& text) {
-  return std::any_of(loose.begin(), loose.end(), [&](const notes::Note& n) { return n.key == key && n.value == text; });
+  for (const notes::Note& n : loose)
+    if (n.key == key && n.value == text) return true;
+  return false;
 }
 }  // namespace
 
@@ -497,9 +490,8 @@ void importRules(const std::vector<OldRule>& rules, const std::string& marker, n
                  const Principal& owner, std::string& markerOut, RulesImportOutcome& out) {
   out = RulesImportOutcome{};
   std::map<uint32_t, uint32_t> copied = parseMarker(marker);
-  const std::map<std::string, std::string> have = notesByKey(nb, owner);
   std::vector<notes::Note> loose;
-  (void)nb.unpinned(owner, loose);
+  const std::map<std::string, std::string> have = notesByKey(nb, owner, loose);
   for (const OldRule& rule : rules) {
     if (!rule.id) continue;
     const uint32_t h = fnv1a(rule.text);
@@ -563,7 +555,7 @@ RulesRead oldRulesFrom(const std::string& blob, size_t fileSize) {
     if (line.empty() || line[0] == '#') continue;
     OwnerPrefs one;   // the store's own parser over this line alone: one entry when it is well formed
     if (one.parse(line) != 1) shaped = false;
-    else if (isActiveEntry(one.entries()[0])) active += line + "\n";
+    else if (isActiveEntry(one.entries()[0])) active.append(line).push_back('\n');
   }
   OwnerPrefs p;
   p.parse(active);

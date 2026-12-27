@@ -148,10 +148,10 @@ class Notebook {
   // The pinned block for RequestFacts::pinnedNotes: the pinned file's note lines, in file order
   // ("" with none, or when the storage is not there). Never more than the pinned cap.
   std::string pinnedBlock(const Principal& who);
-  // Lane E2-SAY1: room among the pinned notes for `rule` (a standing rule reaches every request): where they are full, facts
-  // move to the unpinned notes, the smallest one that is enough, else the largest first; a rule never moves. `moved`: their
-  // keys. False: there is no such room (nothing moved) or no storage.
-  bool roomForRule(const Note& rule, const Principal& who, std::vector<std::string>& moved);
+  // Lane E2-SAY1: set `rule` as a pinned rule note (a standing rule reaches every request). Where the pinned notes are full,
+  // facts move to the unpinned ones, the smallest one that is enough, else the largest first; a rule never moves. Their keys
+  // are added to `moved`. `pinned` false: refused, or there is no such room (nothing moved) and the note is unpinned.
+  ToolResult addRule(const Note& rule, const Principal& who, std::vector<std::string>& moved, bool& pinned);
   // The person's unpinned notes (search scope=notes). false: storage not there or unreadable.
   bool unpinned(const Principal& who, std::vector<Note>& out);
   // The person's kept calls, oldest first.
@@ -181,6 +181,7 @@ class Notebook {
   ToolResult runRemove(const Request& r, const std::string& person, Shelves& s);
   ToolResult keepRequest(const Request& r, const std::string& person, Origin why);
   bool load(const std::string& person, Shelves& s);
+  bool roomForRule(const Note& rule, const std::string& person, std::vector<std::string>& moved);
   NotesIo& io_;
   std::string others_;   // whose calls were kept since, one person a line (more than fit: the line says where all of them are)
   size_t told_ = 0;      // how much of it the last othersWaiting found waiting

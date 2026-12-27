@@ -775,8 +775,8 @@ static void test_e2say1_the_pages_refusal() {
       {R"({"kind":"daily","at":"08:00"})", 0, 0, "Say what the routine should do."},
       {R"({"kind":"daily","at":"08:00"})", 10, (size_t)caps.maxCount, "as many as fit"},
       {R"({"kind":"daily","at":"29:00"})", 10, 0, "Check the time and the days"},
-      {R"({"kind":"interval","everySec":1})", 10, 0, "Pick an interval of at least "},
-      {R"({"kind":"weekly","at":"08:00","days":[]})", 10, 0, "Pick at least one day."}};
+      {R"({"kind":"interval","everySec":1})", 10, 0, "The shortest interval is 5 minutes."},
+      {R"({"kind":"weekly","at":"08:00","days":[]})", 10, 0, "Check the time and the days."}};
   TEST_ASSERT_EQUAL(2048, kLoopPromptMax);
   for (const Row& r : rows) {
     ArduinoJson::JsonDocument d;

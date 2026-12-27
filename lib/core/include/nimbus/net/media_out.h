@@ -15,11 +15,6 @@ namespace net {
 inline constexpr size_t kTgCaptionUnits = 1024;
 inline constexpr size_t kTgCaptionBytes = kTgCaptionUnits * 3;
 
-struct CaptionCut {
-  std::string head;   // goes with the file
-  std::string rest;   // goes after it, as text ("" when the caption fits)
-};
-
 namespace detail {
 inline bool wordEnd(char c) { return c == ' ' || c == '\n'; }
 // The bytes of `text` that fit into the limit, and in `space` the last word's end in the second half of them (0: none).
@@ -38,15 +33,17 @@ inline size_t captionFits(const std::string& text, size_t& space) {
 }
 }  // namespace detail
 
-// Cut at a line's or a word's end in the second half of what fits, else between two characters. Only the white space at
-// the cut is left out.
-inline CaptionCut cutCaption(const std::string& text) {
+// `text` keeps what goes with the file; `rest` goes after it, as text ("" when the caption fits). Cut at a line's or a word's
+// end in the second half of what fits, else between two characters. Only the white space at the cut is left out.
+inline void cutCaption(std::string& text, std::string& rest) {
   size_t space = 0;
   const size_t fits = detail::captionFits(text, space);
-  if (fits >= text.size()) return {text, std::string()};
+  rest.clear();
+  if (fits >= text.size()) return;
   const size_t cut = detail::wordEnd(text[fits]) || !space ? fits : space;   // the limit may lie at a word's end
   const size_t from = text.find_first_not_of(" \n", cut), to = text.find_last_not_of(" \n", cut ? cut - 1 : 0);
-  return {text.substr(0, to == std::string::npos ? cut : to + 1), from == std::string::npos ? std::string() : text.substr(from)};
+  if (from != std::string::npos) rest.assign(text, from, std::string::npos);
+  text.resize(to == std::string::npos ? cut : to + 1);
 }
 
 // How the send queue took an item.
