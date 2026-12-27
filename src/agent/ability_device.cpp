@@ -144,10 +144,10 @@ orch::AbilityView view(orch::PaidSeam seam) {
 
 orch::AbilityState state(orch::Ability a) { return orch::abilityState(a, view(seamOf(a))); }
 
-providers::ProviderDeps deps() {
-  providers::ProviderDeps pd = deviceProviderDeps();
-  pd.abilityView = [] { return view(); };
-  pd.cumuloHead = [](providers::ProviderDeps& d) {
+std::unique_ptr<const providers::ProviderDeps> deps() {
+  std::unique_ptr<providers::ProviderDeps> pd(new providers::ProviderDeps(deviceProviderDeps()));
+  pd->abilityView = [] { return view(); };
+  pd->cumuloHead = [](providers::ProviderDeps& d) {
     d.routerBase = [] { return std::string(doorOf(orch::Who::Cumulo).host.c_str()); };
     d.routerKey = [] { return std::string(store::cumuloKey().c_str()); };
   };

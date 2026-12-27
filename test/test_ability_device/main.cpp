@@ -164,8 +164,8 @@ static void test_the_view_reads_the_keys_and_what_holds_them_off() {
   TEST_ASSERT_EQUAL_STRING("api.openai.com", ab::doorOf(Who::OpenAI).host.c_str());
   TEST_ASSERT_EQUAL(0, (int)ab::doorOf(Who::Auto).key.length());
   const auto pd = ab::deps();
-  TEST_ASSERT_TRUE(pd.abilityView && pd.cumuloHead);
-  TEST_ASSERT_FALSE_MESSAGE(bool(pd.routerBase), "a turn of the provider itself is never sent through Cumulo");
+  TEST_ASSERT_TRUE(pd->abilityView && pd->cumuloHead);
+  TEST_ASSERT_FALSE_MESSAGE(bool(pd->routerBase), "a turn of the provider itself is never sent through Cumulo");
 }
 
 static void test_the_notice_goes_out_once_and_is_stored_when_it_was_taken() {

@@ -208,6 +208,13 @@ bool available() {
   return false;
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// A frame of its own: the record is large, and the request above it runs deep in a turn (lane E2-ABL1).
+__attribute__((noinline)) static void filePhotoSpend(const CaptionResult::Spend& s, const std::string& model) {
+  store::recordSideSpend(nimbus::orch::requestSpend(s.provider.c_str(), model.c_str(), s.usage), "photo");
+}
+#endif
+
 CaptionResult read(const uint8_t* bytes, size_t len, const char* mime, const String& context, CaptionKind kind,
                    const String& question) {
   nimbus::heapwatch::Scope describing(nimbus::heapwatch::kVision);
@@ -231,7 +238,7 @@ CaptionResult read(const uint8_t* bytes, size_t len, const char* mime, const Str
                                   ? nimbus::orch::routerNameAt(store::orchModel("cumulo").c_str(), s.model)
                                   : s.model;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    store::recordSideSpend(nimbus::orch::requestSpend(s.provider.c_str(), model.c_str(), s.usage), "photo");
+    filePhotoSpend(s, model);
 #else
     nimbus::orch::addVisionSpend(s.provider.c_str(), model.c_str(), s.usage);
 #endif

@@ -6,11 +6,7 @@
 
 #include "../../sys/agent_log.h"
 #ifdef ARDUINO
-#include "../../sys/net_util.h"      // tlsSetup, tlsClose, connectHost
-#else   // test_ability_picture's scripted server
-void tlsSetup(WiFiClientSecure&);
-void tlsClose(WiFiClientSecure&);
-bool connectHost(WiFiClientSecure&, const char* host, int port);
+#include "../../sys/net_util.h"      // tlsSetup, tlsClose, connectHost (on the host: device_fakes/WiFiClientSecure.h)
 #endif
 #include "../../sys/tls_arbiter.h"   // the one work slot
 #include "../ability_device.h"       // view, doorOf, routeRefused
@@ -146,29 +142,7 @@ struct Row {
     return t;
   }
 
-  orch::Tried run(Picture& p) const {
-    const ability::Door door = ability::doorOf(route.who);
-    const orch::ParkVerdict gv = gate::check(payer(), orch::PaidSeam::ImageGen, door.key);
-    if (!gv.open) return failed(p, gate::words(payer(), gv).c_str(), true);
-    // Before the connection: a failure here costs no call.
-    std::unique_ptr<uint8_t, FreeBytes> room((uint8_t*)ps_malloc(kPictureMax));
-    arbiter::WorkSlot slot(10000);
-    if (!room || !slot) {
-      gate::handBack(payer());
-      return failed(p, tr::kBusy);
-    }
-    WiFiClientSecure c;
-    tlsSetup(c);
-    c.setHandshakeTimeout(12);
-    c.setConnectionTimeout(kDeadlineMs);
-    if (!connectTo(c, door.host.c_str(), deadline)) {
-      gate::handBack(payer());
-      return failed(p, tr::kNoConnection);
-    }
-    const orch::Tried t = exchange(c, door, p, std::move(room));
-    tlsClose(c);
-    return t;
-  }
+  orch::Tried run(Picture& p) const;   // holds the one work slot from before its connection to after it
 
   orch::Tried exchange(WiFiClientSecure& c, const ability::Door& door, Picture& p, std::unique_ptr<uint8_t, FreeBytes> room) const {
     post(c, door, orch::routedPath(route), orch::imageRequestBody(route, ask.prompt, ask.size, ask.quality));
@@ -193,6 +167,30 @@ struct Row {
     return t;
   }
 };
+
+orch::Tried Row::run(Picture& p) const {
+  const ability::Door door = ability::doorOf(route.who);
+  const orch::ParkVerdict gv = gate::check(payer(), orch::PaidSeam::ImageGen, door.key);
+  if (!gv.open) return failed(p, gate::words(payer(), gv).c_str(), true);
+  // Before the connection: a failure here costs no call.
+  std::unique_ptr<uint8_t, FreeBytes> room((uint8_t*)ps_malloc(kPictureMax));
+  arbiter::WorkSlot slot(10000);
+  if (!room || !slot) {
+    gate::handBack(payer());
+    return failed(p, tr::kBusy);
+  }
+  WiFiClientSecure c;
+  tlsSetup(c);
+  c.setHandshakeTimeout(12);
+  c.setConnectionTimeout(kDeadlineMs);
+  if (!connectTo(c, door.host.c_str(), deadline)) {
+    gate::handBack(payer());
+    return failed(p, tr::kNoConnection);
+  }
+  const orch::Tried t = exchange(c, door, p, std::move(room));
+  tlsClose(c);
+  return t;
+}
 
 }  // namespace
 

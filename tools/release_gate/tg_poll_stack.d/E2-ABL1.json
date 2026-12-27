@@ -1,0 +1,93 @@
+{
+  "about": "Lane E2-ABL1 (v6.5.0): the calls of the ability table that open a connection inside a turn: a picture (image_make.cpp), its description after it, and a web search (Tavily's, a provider's own or over Cumulo). Each is measured on its own, so that a deeper request shows here first. Before these rows no tool behind the registry was followed on an engine-2 image: a search and a described picture were below the floor before this lane, unseen.",
+  "indirect": [
+    {
+      "in": "^nimbus::orch::ToolRegistry::dispatch\\(",
+      "engine": 2,
+      "targets": [
+        "^std::_Function_handler<nimbus::orch::ToolResult \\(.*\\), agent::plain::image_tool::registerImageTool\\(.*>::_M_invoke\\(",
+        "^std::_Function_handler<nimbus::orch::ToolResult \\(.*\\), agent::tools::\\(anonymous namespace\\)::registerWebSearch\\(.*>::_M_invoke\\("
+      ],
+      "why": "orch_tool_registry.cpp dispatch runs the handler of the named tool. Of engine 2's tools behind the registry these two open a connection of their own"
+    },
+    {
+      "in": "^std::_Function_handler<nimbus::orch::ToolResult \\(.*\\), agent::tools::\\(anonymous namespace\\)::registerWebSearch\\(.*>::_M_invoke\\(",
+      "engine": 2,
+      "targets": [
+        "^std::_Function_handler<nimbus::orch::ToolResult \\(.*\\), agent::websearch::webSearchHandler\\(.*>::_M_invoke\\("
+      ],
+      "why": "tools_plain.cpp registerWebSearch: web_search's handler calls the shared search handler it holds (websearch.cpp webSearchHandler), and nothing else through a std::function"
+    },
+    {
+      "in": "^agent::websearch::runSearch\\(|^std::_Function_handler<agent::websearch::Result \\(.*>::_M_invoke\\(",
+      "engine": 2,
+      "targets": [
+        "^agent::tools::\\(anonymous namespace\\)::searchWeb\\("
+      ],
+      "why": "websearch.h WebSearchToolDeps::search; tools_plain.cpp registerWebSearch sets searchWeb and nothing else does (overBudget and recordCall, called before and after it, are far shallower)"
+    },
+    {
+      "in": "^agent::plain::image_tool::call\\(|agent::plain::image_tool::registerImageTool\\(.*>::_M_invoke\\(",
+      "engine": 2,
+      "targets": [
+        "^agent::files::makeImage\\("
+      ],
+      "why": "image_tool.h: Deps::make; tools_plain_files.cpp registerDevice sets files::makeImage and nothing else does"
+    },
+    {
+      "in": "^agent::vision::\\(anonymous namespace\\)::send\\(",
+      "engine": 2,
+      "targets": [
+        "^agent::\\(anonymous namespace\\)::TlsTransport::execJson\\("
+      ],
+      "why": "vision_caption.cpp send calls CaptionDeps::http->execJson, the device's one transport. By name, because addr2line gives this call no line in a product image and the request then counted as nothing"
+    }
+  ],
+  "calls_without": [
+    {
+      "caller": "^NetworkClient::stop\\(",
+      "callee": "^std::__shared_count<",
+      "without": "^std::_Sp_counted_\\w+<(?!NetworkClientSocketHandle|NetworkClientRxBuffer)",
+      "why": "NetworkClient.h: a client owns two shared_ptr, its socket handle and its receive buffer, and stop releases these two. Every other control block (the archive's open day, the tool registry, a chat's binding) was matched by signature alone"
+    },
+    {
+      "caller": "^(fs::FS|VFSImpl)::open\\(",
+      "callee": "^std::__shared_count<",
+      "without": "^std::_Sp_counted_\\w+<(?!VFSFileImpl)",
+      "why": "FS.cpp and vfs_api.cpp: open holds a FileImplPtr, and VFSFileImpl is the one FileImpl there is. Followed further, the release led to the archive's reader, its lock, alogf, the error log and back into open: a loop no code has"
+    }
+  ],
+  "paths": [
+    {
+      "name": "engine 2: a picture made in a turn",
+      "engine": 2,
+      "through": [
+        "^agent::imagegen::make\\("
+      ],
+      "_why": "image_generate: the table's rows one after the other, each with its own connection on this task's stack"
+    },
+    {
+      "name": "engine 2: a made picture described",
+      "engine": 2,
+      "through": [
+        "^agent::files::shownIn\\("
+      ],
+      "_why": "image_generate with describe: a second request, started when the frame that made and stored the picture has ended"
+    },
+    {
+      "name": "engine 2: a web search in a turn",
+      "engine": 2,
+      "through": [
+        "^agent::tools::\\(anonymous namespace\\)::searchWeb\\("
+      ],
+      "_why": "web_search: Tavily, or a provider's own search over the turn's transport; the answer is parsed as it comes"
+    }
+  ],
+  "impossible_cycles": [
+    {
+      "caller": "^agent::orchestrator::\\(anonymous namespace\\)::limitsInTurn\\(",
+      "callee": "^agent::store::providerOverBudget\\(",
+      "why": "providerOverBudget reaches this lambda only through streamLines' line callback, matched by its signature alone (E2-STACK2's row: lib/core never holds a device callback)"
+    }
+  ]
+}

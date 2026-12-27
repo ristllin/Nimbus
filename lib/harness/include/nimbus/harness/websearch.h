@@ -90,6 +90,10 @@ struct WebSearchToolDeps {
   std::function<void()> recordCall;   // count one billable search (nullable)
 };
 void registerWebSearchTool(nimbus::orch::ToolRegistry& reg, const WebSearchToolDeps& deps);
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// Its handler alone, for a tool of another name (engine 2's web_search).
+nimbus::orch::ToolHandler webSearchHandler(const WebSearchToolDeps& deps);
+#endif
 
 }  // namespace websearch
 }  // namespace agent

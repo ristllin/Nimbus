@@ -92,8 +92,9 @@ def _slot_before_connect(body: str) -> bool:
 
 
 # Functions that open a TLS connection while a CALLER holds the slot:
-# (file, helper) -> the call chain up to the function that takes the slot. The test
-# below checks each link calls the next and the last one takes the slot.
+# (file, helper) -> the call chain up to the function that takes the slot ("file:function"
+# where the chain goes on in another file). The test below checks each link calls the next
+# and the last one takes the slot.
 _HELD_BY_CALLER = {
     ("agent/provider_verify.cpp", "probeModel"): ["probeSelectedModels", "runOne"],
     ("agent/provider_verify.cpp", "zaiHostAnswers"): ["zaiPickHost", "runOne"],
@@ -102,6 +103,10 @@ _HELD_BY_CALLER = {
     ("agent/provider_verify.cpp", "fetchAnthropicPage"): ["fetchModelList", "runOne"],
     ("agent/adapters/provider_file_fetch.cpp", "httpsGetToSink"): ["captureProviderFile"],
     ("agent/adapters/audio_tts.cpp", "connectTts"): ["synthesizeToFile"],
+    # Lane E2-ABL1: Cumulo's ability list right after its model list, inside the same slot (afterCumuloList).
+    # connectTo's dial is one row of the table: Row::run holds the slot.
+    ("agent/ability_device.cpp", "getList"): ["afterCumuloList", "agent/provider_verify.cpp:runOne"],
+    ("agent/adapters/image_make.cpp", "connectTo"): ["run"],
     # RB-OTA1: fetchOne fetches each manifest (stable, and candidate through fetchCandidate).
     ("sys/ota_update.cpp", "httpsGetOnce"): ["httpsGetUrl", "fetchOne", "fetchManifest", "checkRun"],
     # Lane SNI: the MCP dial takes the TLS client by its type (so it names the host); both
@@ -297,10 +302,13 @@ def test_allowlisted_helpers_are_called_by_a_slot_holder():
         assert helper in fns, f"allowlisted {helper}() is gone from src/{rel}: drop it from the list"
         callee = helper
         for caller in chain:
+            if ":" in caller:
+                rel, caller = caller.split(":")
+                fns = _fn_map(rel)
             assert caller in fns, f"{caller}() is gone from src/{rel}: update the chain for {helper}()"
             assert re.search(rf"\b{callee}\s*\(", fns[caller][1]), f"{caller}() no longer calls {callee}()"
             callee = caller
-        assert _takes_slot(fns[chain[-1]][1]), f"{chain[-1]}() (holding the slot for {helper}) no longer takes it"
+        assert _takes_slot(fns[callee][1]), f"{callee}() (holding the slot for {helper}) no longer takes it"
 
 
 def test_relay_dial_and_big_frames_take_the_slot():

@@ -158,7 +158,7 @@ void test_image_generate_reaches_image_generate_and_returns_the_stored_path() {
   TEST_ASSERT_EQUAL_STRING("", n.fakes.asked.project.c_str());
 }
 
-// The device's half of it (files_subsystem.cpp makeImage, pinned in its source): nothing is paid for that could not be
+// The device's half of it (files_subsystem.cpp storeNewImage, pinned in its source): nothing is paid for that could not be
 // kept, the paid call runs outside the store's lock, and the file's ending follows the bytes.
 void test_a_picture_is_paid_for_only_when_it_can_be_kept() {
   std::FILE* f = std::fopen("src/agent/files_subsystem.cpp", "rb");
@@ -167,7 +167,7 @@ void test_a_picture_is_paid_for_only_when_it_can_be_kept() {
   char buf[4096];
   for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) src.append(buf, n);
   std::fclose(f);
-  size_t at = src.find("image_tool::Made makeImage(");
+  size_t at = src.find("image_tool::Made storeNewImage(");
   TEST_ASSERT_TRUE(at != std::string::npos);
   const std::string body = src.substr(at, src.find("\n}\n", at) - at);
   at = 0;

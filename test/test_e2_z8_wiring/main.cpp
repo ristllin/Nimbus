@@ -661,8 +661,8 @@ void test_z17_g97_web_search_is_gated_on_a_key() {
 void test_abl1_the_search_goes_by_the_ability_table() {
   const std::string src = readFile("src/agent/tools_plain.cpp");
   pins("src/agent/tools_plain.cpp",
-       {"orch::abilityRoute(orch::Ability::Search, ability::view()).wire == orch::AbilityWire::Tavily) return agent::tavily::search(q, k);",
-        "agent::providers::hostedWebSearch(*pd, q, k);", "if (r.routeGone) ability::routeRefused(orch::Ability::Search);",
+       {"return orch::abilityRoute(orch::Ability::Search, ability::view()).wire == orch::AbilityWire::Tavily;",
+        "if (tavilySearches()) return agent::tavily::search(q, k);", "agent::providers::searchByTable(*ability::deps(), q, k);", "if (r.routeGone) ability::routeRefused(orch::Ability::Search);",
         "wd.search = searchWeb;", "wd.overBudget = [] { return tavilyUsedUp(ability::view()); };",
         "return tavilyUsedUp(v) ? orch::AbilityState::Ok : orch::abilityState(orch::Ability::Search, v);"});
   TEST_ASSERT_FALSE_MESSAGE(has(src, "hostedWebSearchAvailable"), "the keys alone decide nothing any more");

@@ -2426,7 +2426,10 @@ nimbus::orch::ToolResult imageTool(ArduinoJson::JsonObjectConst a, const nimbus:
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-plain::image_tool::Made makeImage(const plain::image_tool::Ask& ask, const nimbus::orch::Principal& who) {
+// Made, stored and named. A frame of its own: its locals and the picture's bytes are gone before anything follows.
+__attribute__((noinline)) static plain::image_tool::Made storeNewImage(const plain::image_tool::Ask& ask,
+                                                                       const nimbus::orch::Principal& who,
+                                                                       const char*& mime) {
   namespace it = plain::image_tool;
   it::Made m;
   const auto no = [&m](std::string why) { return m.why = std::move(why), m; };
@@ -2435,7 +2438,7 @@ plain::image_tool::Made makeImage(const plain::image_tool::Ask& ask, const nimbu
   const agent::imagegen::Picture p = agent::imagegen::make(ask);   // no lock: the card is not held for two minutes
   m.account = p.account;
   if (!p.bytes) return no(p.why);
-  const char* mime = nimbus::orch::sniffImageMime(p.bytes.get(), p.len);
+  mime = nimbus::orch::sniffImageMime(p.bytes.get(), p.len);
   if (!*it::fileExt(mime)) return no(it::tool_results::kNoPicture);
   const std::string project = ask.project.empty() ? it::tool_results::kProject : ask.project;
   const std::string stem = it::fileStem(ask.name, ask.prompt);
@@ -2451,9 +2454,21 @@ plain::image_tool::Made makeImage(const plain::image_tool::Ask& ask, const nimbu
   m.ok = true;
   m.path = project + "/" + name;
   m.bytes = p.len;
-  if (ask.describe && agent::vision::available())
-    m.shows = agent::vision::describeImage(absPath(project, name).c_str(), mime, &memory::dataFs(), String(ask.prompt.c_str())).c_str();
   if (agent::orchestrator::fileSendForTurn()) m.reach = it::Reach::Send;
+  return m;
+}
+
+// One more request, so it starts when the picture's own frame has ended: the deepest call of a turn.
+__attribute__((noinline)) static std::string shownIn(const std::string& path, const char* mime, const std::string& prompt) {
+  const size_t slash = path.find('/');
+  return agent::vision::describeImage(absPath(path.substr(0, slash), path.substr(slash + 1)).c_str(), mime, &memory::dataFs(),
+                                      String(prompt.c_str())).c_str();
+}
+
+plain::image_tool::Made makeImage(const plain::image_tool::Ask& ask, const nimbus::orch::Principal& who) {
+  const char* mime = "";
+  plain::image_tool::Made m = storeNewImage(ask, who, mime);
+  if (m.ok && ask.describe && agent::vision::available()) m.shows = shownIn(m.path, mime, ask.prompt);
   return m;
 }
 #endif

@@ -273,28 +273,48 @@ websearch::Result searchOver(const ProviderDeps& pd, const orch::AbilityRoute& r
 
 // Row after row while the table allows it: the searches of before v6.5.0 after any failure, as they always did, the
 // new ones only when a model or a path is not there. One paid answer ends it.
-websearch::Result searchByTable(const ProviderDeps& pd, const std::string& query, int maxResults) {
+struct Walk {   // on the heap, and filled in frames of their own: the request below runs deep in a turn
+  const orch::AbilityView view;
+  orch::AbilityRoute route;
   websearch::Result res;
-  res.hosted = true;
-  res.err = plain::texts::tool_results::kWebSearchNoKey;
-  const orch::AbilityView v = pd.abilityView();
-  if (orch::abilityState(orch::Ability::Search, v) != orch::AbilityState::Ok) return res;
-  bool billed = false;
-  for (uint8_t attempt = 0;; ++attempt) {
-    const orch::AbilityRoute r = orch::abilityRoute(orch::Ability::Search, v, attempt);
-    if (toldElsewhere(r, pd)) return res;
-    res = searchOver(pd, r, query, maxResults);
-    res.billed = billed = res.billed || billed;
-    if (res.ok) return res;
-    hlog::logf("web.search: %s failed (%s)", orch::whoSlug(r.who), res.err.c_str());
-    const bool old = r.wire == orch::AbilityWire::MistralConversations || r.wire == orch::AbilityWire::ZaiChat;
-    const bool notThere = !old && orch::nextAttempt(res.status, res.code);
-    if (!old && !notThere) return res;
-    res.routeGone = notThere && r.who == orch::Who::Cumulo &&
-                    !orch::abilityRoute(orch::Ability::Search, v, uint8_t(attempt + 1)).known;
+  uint8_t attempt = 0;
+  explicit Walk(orch::AbilityView v) : view(std::move(v)) {
+    res.hosted = true;
+    res.err = plain::texts::tool_results::kWebSearchNoKey;
   }
+  orch::AbilityRoute row(uint8_t n) const { return orch::abilityRoute(orch::Ability::Search, view, n); }
+};
+
+__attribute__((noinline)) std::unique_ptr<Walk> firstRow(const ProviderDeps& pd) {
+  std::unique_ptr<Walk> w(new Walk(pd.abilityView()));
+  if (orch::abilityState(orch::Ability::Search, w->view) == orch::AbilityState::Ok) w->route = w->row(0);
+  return w;
 }
+
+// After a failed search: the next row, when it may be tried.
+__attribute__((noinline)) bool nextRow(Walk& w) {
+  const orch::AbilityRoute& r = w.route;
+  hlog::logf("web.search: %s failed (%s)", orch::whoSlug(r.who), w.res.err.c_str());
+  const bool old = r.wire == orch::AbilityWire::MistralConversations || r.wire == orch::AbilityWire::ZaiChat;
+  if (!old && !orch::nextAttempt(w.res.status, w.res.code)) return false;
+  orch::AbilityRoute next = w.row(++w.attempt);
+  w.res.routeGone = !old && r.who == orch::Who::Cumulo && !next.known;
+  w.route = std::move(next);
+  return true;
+}
+
 }  // namespace
+
+websearch::Result searchByTable(const ProviderDeps& pd, const std::string& query, int maxResults) {
+  const std::unique_ptr<Walk> w = firstRow(pd);
+  bool billed = false;
+  while (!toldElsewhere(w->route, pd)) {
+    w->res = searchOver(pd, w->route, query, maxResults);
+    w->res.billed = billed = w->res.billed || billed;
+    if (w->res.ok || !nextRow(*w)) break;
+  }
+  return std::move(w->res);
+}
 #endif
 
 bool hostedWebSearchAvailable(const ProviderDeps& pd) {

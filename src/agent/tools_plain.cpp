@@ -14,7 +14,7 @@
 #include "nimbus/harness/plain/arg_types.h"   // registerMore with the argument type check (E2-OWN1)
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"     // tool_results::kWebSearchNoKey
-#include "nimbus/harness/providers.h"       // hostedWebSearch(Available) - the provider's own search
+#include "nimbus/harness/providers.h"       // searchByTable - the provider's own search
 #include "nimbus/harness/turn_memory.h"     // PsramFirstScope
 #include "nimbus/harness/websearch.h"       // registerWebSearchTool - the old engine's web.search handler
 #include "nimbus/orch/calc_tool.h"          // registerCalcTool (RB-REC8)
@@ -38,7 +38,6 @@ namespace {
 
 namespace orch = nimbus::orch;
 
-constexpr char kOldSearch[] = "web.search";   // the old engine's handler, reached on a private registry
 constexpr char kQuery[] = "query";
 constexpr char kTavily[] = "tavily";          // the Tavily budget's provider slug
 
@@ -63,34 +62,35 @@ orch::AbilityState searchState() {
   return tavilyUsedUp(v) ? orch::AbilityState::Ok : orch::abilityState(orch::Ability::Search, v);
 }
 
+__attribute__((noinline)) bool tavilySearches() {   // its locals are gone before the search starts
+  return orch::abilityRoute(orch::Ability::Search, ability::view()).wire == orch::AbilityWire::Tavily;
+}
+
 // One search by the ability table (lane E2-ABL1): Tavily, else a provider's own search over an own key or over Cumulo.
 agent::websearch::Result searchWeb(const std::string& q, int k) {
-  if (orch::abilityRoute(orch::Ability::Search, ability::view()).wire == orch::AbilityWire::Tavily) return agent::tavily::search(q, k);
-  const auto pd = std::make_unique<agent::providers::ProviderDeps>(ability::deps());   // not on the turn task's stack
-  agent::websearch::Result r = agent::providers::hostedWebSearch(*pd, q, k);
+  if (tavilySearches()) return agent::tavily::search(q, k);
+  agent::websearch::Result r = agent::providers::searchByTable(*ability::deps(), q, k);
   if (r.routeGone) ability::routeRefused(orch::Ability::Search);
   return r;
 }
 
-// web_search (lane E2-TOOLS): the old engine's web.search handler, unchanged (its budget, spend and result lines), on a
-// private registry, reached with the engine-2 name and arguments ({query}).
+// web_search (lane E2-TOOLS): the old engine's web.search handler, unchanged (its budget, spend and result lines),
+// reached with the engine-2 name and arguments ({query}).
 void registerWebSearch(orch::ToolRegistry& reg) {
   const auto* decl = agent::plain::toolDecl("web_search");
   if (!decl) return;
-  static orch::ToolRegistry inner;
   agent::websearch::WebSearchToolDeps wd;
   wd.search = searchWeb;
   wd.overBudget = [] { return tavilyUsedUp(ability::view()); };
   wd.recordCall = [] { agent::store::recordProviderCall(kTavily); };
-  agent::websearch::registerWebSearchTool(inner, wd);
   reg.add(
       "web_search", decl->description,
-      [](ArduinoJson::JsonObjectConst a, const orch::Principal& who) {
+      [search = agent::websearch::webSearchHandler(wd)](ArduinoJson::JsonObjectConst a, const orch::Principal& who) {
         markOutsideCall();   // marked even on its own refusal (conservative, as E2-TOOLS chose)
         const PsramFirstScope psram;
         ArduinoJson::JsonDocument args;
         args[kQuery] = a[kQuery];
-        return inner.dispatch(kOldSearch, args.as<ArduinoJson::JsonObjectConst>(), who);
+        return search(args.as<ArduinoJson::JsonObjectConst>(), who);
       },
       agent::plain::declSchema(*decl, false));
   // G97: hidden while it cannot search; a call by name reads why.

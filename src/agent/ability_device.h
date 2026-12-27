@@ -2,6 +2,7 @@
 #include <Arduino.h>
 
 #include <cstdint>
+#include <memory>
 #include <string>
 
 #include "nimbus/harness/providers.h"
@@ -18,7 +19,8 @@ namespace ability {
 nimbus::orch::AbilityView view(nimbus::orch::PaidSeam seam = nimbus::orch::PaidSeam::Chat);
 nimbus::orch::AbilityState state(nimbus::orch::Ability a);
 // deviceProviderDeps() with the table and the way to Cumulo in them: what a search runs on.
-providers::ProviderDeps deps();
+// On the heap: they are large, and a search runs deep in a turn.
+std::unique_ptr<const providers::ProviderDeps> deps();
 
 // Where a payer's requests go and with which key, for the calls that hold their own socket (pictures, voice).
 struct Door {
