@@ -34,6 +34,7 @@ import signal
 import sys
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import answers
@@ -47,6 +48,14 @@ from holds import (IMPORT_BUDGET, WEB, Failed, day_rows, expected_import, files,
 from provider import MARKER, Provider, strings
 
 LIMIT_KB = 256 * 1024  # the memory limit of a hosted instance
+
+
+@dataclass(frozen=True)
+class Given:
+    """What an instance's environment holds: the providers' keys, and names of the platform that are left out."""
+
+    keys: tuple[str, ...] = tuple(FAKE_KEYS)[:2]
+    without: tuple[str, ...] = ()
 
 
 # ---- starting a release ---------------------------------------------------------------------------------------
@@ -76,13 +85,11 @@ class Runner:
         data: Path,
         days_ago: int = 0,
         ready: bool = True,
-        keys: tuple[str, ...] = tuple(FAKE_KEYS)[:2],
-        without: tuple[str, ...] = (),
+        given: Given = Given(),
     ) -> Daemon:
-        """`keys`: the providers' keys it is given. The names are the platform's (platform_env), and beside them only the
-        switches of the test itself."""
+        """The names it is given are the platform's (platform_env), and beside them only the switches of the test itself."""
         port = free_port()
-        env = platform_env(port, keys)
+        env = platform_env(port, given.keys)
         if version == NEW:
             env |= {"NIMBUSD_TEST_CLOCK": "1", "NIMBUSD_TEST_PROVIDER": self.provider.base}
             if not self.docker:
@@ -91,7 +98,7 @@ class Runner:
             env["VNMOVE_PROVIDER"] = self.provider.base
         if days_ago:
             env["VNMOVE_SHIFT"] = str(-86400 * days_ago)
-        env = {k: v for k, v in (env | self.extra).items() if k not in without}
+        env = {k: v for k, v in (env | self.extra).items() if k not in given.without}
         log = data.parent / f"{data.name}.log"
         how = Start(data, port, log, env, self.shim, held=not ready)
         d: Daemon = (
@@ -136,7 +143,7 @@ class Proof:
         return self.dir / name
 
     def start(self, version: str, data: Path, days_ago: int = 0, ready: bool = True) -> Daemon:
-        return self.runner.start(version, data, days_ago, ready, self.life.head.keys)
+        return self.runner.start(version, data, days_ago, ready, Given(self.life.head.keys))
 
     def say(self, d: Daemon, text: str) -> dict:
         """One message on the page; the first request it made."""
@@ -576,7 +583,7 @@ def new_instance(runner: Runner) -> str:
     base = runner.work / "runs" / "new"
     shutil.rmtree(base, ignore_errors=True)
     (base / "data").mkdir(parents=True)
-    d = runner.start(NEW, base / "data", keys=())
+    d = runner.start(NEW, base / "data", given=Given(keys=()))
     state = d.get("/api/state")
     need(state.get("engine") == 2 and not state.get("engine2Refused"), f"without a key: {state.get('engine2Refused')}")
     status, body = d.call("/api/orch", {"antKey": FAKE_KEYS["ANTHROPIC_API_KEY"]})
@@ -586,7 +593,7 @@ def new_instance(runner: Runner) -> str:
     d.stop()
     (base / "locked").mkdir()
     quiet = ("TELEGRAM_BOT_TOKEN", "NIMBUSD_TEST_CLOCK")  # nothing to send anywhere
-    d = runner.start(NEW, base / "locked", keys=(), without=quiet)
+    d = runner.start(NEW, base / "locked", given=Given(keys=(), without=quiet))
     d.stop()
     said = [line for line in d.log_text().splitlines() if "NIMBUSD_TEST_PROVIDER" in line or "TEST PROVIDER ON" in line]
     need(
