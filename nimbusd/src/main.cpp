@@ -328,6 +328,7 @@ std::string startEngine2(const nimbusd::Config& cfg, nimbusd::NimbusdRig& rig, n
   if (!nimbusd::moveInRefusal().empty()) return nimbusd::moveInRefusal();   // lane E2-MOV1: its import would miss rows
   nimbusd::Engine2Options o;
   o.dataDir = cfg.get("NIMBUSD_DATA_DIR", "/data");
+  nimbusd::keepAssistantModel(rig, o.dataDir);
   o.reportsWaitForQuiet = true;   // lane E2-Z38, E2-Z41: a routine's sub-agent report waits through quiet hours
   o.monthCeilingMicro = [&rig] { return rig.spendCeiling().limitMicro(); };   // lane E2-Z38: the turn's spend cap
   o.files = &rig.files();

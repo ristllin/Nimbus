@@ -6,7 +6,9 @@
 //   (l) a file that is not read to its end is never written back;
 //   (m) a row after a line a kill cut short starts on a line of its own;
 //   (n) the page's Clear Conversation starts a new conversation on engine 2, as the device's does;
-//   (o) a Telegram turn a kill cut: the answer the next start makes goes to that chat and into the history.
+//   (o) a Telegram turn a kill cut: the answer the next start makes goes to that chat and into the history;
+//   (p) a /clear here ends each of the owner's chats for the older release too: its words, its summary, its task;
+//   (q) an update gives nobody a smaller assistant: OpenAI's model of the older releases is stored where nobody chose one.
 
 namespace {
 
@@ -196,7 +198,7 @@ void casePageClear(ndtest::Ctx& c) {
   in.rig->flush();
   const std::string day = d.days();
   while ((at = day.find("ev:clear", at)) != std::string::npos) ++marks, ++at;
-  c.eqi((long)marks, 1, "one mark in the history");
+  c.eqi((long)marks, 2, "one mark for each of the owner's chats, the page and Telegram");
 }
 
 struct Cut {};
@@ -224,6 +226,62 @@ void caseCutTurn(ndtest::Ctx& c, const char* chat) {
   c.ok(has(d.days(), "It is 9921."), "it stands in the history");
 }
 
+void caseClearForOld(ndtest::Ctx& c) {
+  std::printf("  (p) a /clear, and then the way back\n");
+  Data d("clear");
+  d.put(kD3, kDay3Mixed);
+  (void)nimbusd::fsutil::writeFileAtomic(d.dir + "/mem/chatsum.txt", "owner\x1f" "0\x1f" "0\x1f" "1798300000;m00000006\x1f" "0\x1f" "0\x1f" "0\x1f" "The owner eats at noon.\x1e");
+  Instance in(d.dir);
+  in.rig->scratchpad().setActiveTask("pack the kitchen");
+  c.eq(in.rig->foldState(nimbusd::kWebChatId).summary, "The owner eats at noon.", "the older release's summary is there");
+  c.eq(in.host->clearCommand("yes"), nimbusd::kClearDoneLine, "the conversation is cleared");
+  for (const std::string chat : {std::string(nimbusd::kWebChatId), std::string(kTg)}) {
+    nimbus::orch::MsgQuery q;
+    q.sessionId = chat;
+    q.limit = 50;
+    q.coldScan = true;
+    c.eqi((long)agent::liveConversation(in.rig->episodic().query(q), "", 0).size(), 0, ("the older release sees no turn of " + chat).c_str());
+    c.eq(in.rig->foldState(chat).summary, "", ("and no summary of " + chat).c_str());
+  }
+  c.eq(in.rig->scratchpad().activeTask(), "", "and no task");
+}
+
+// models.txt after the first start; `setUp`: what the volume and the environment hold before it.
+std::string picksAfterStart(const char* tag, const std::function<void(const Data&)>& setUp) {
+  Data d(tag);
+  setUp(d);
+  { Instance in(d.dir); }
+  const std::string first = slurp(d.dir + "/mem/models.txt");
+  {
+    Instance in(d.dir);
+    if (!first.empty()) (void)in.rig->applyOrchModel("openai", "");   // back to the default, on the page
+  }
+  { Instance in(d.dir); }
+  const std::string later = slurp(d.dir + "/mem/models.txt");
+  for (const char* k : {"OPENAI_API_KEY", "ANTHROPIC_API_KEY"}) unsetenv(k);
+  return first + (later == first && !first.empty() ? "again\n" : "");
+}
+
+void caseSameSize(ndtest::Ctx& c) {
+  std::printf("  (q) the assistant's model where nobody chose one\n");
+  const auto openAi = [] { setenv("OPENAI_API_KEY", "sk-fake-e2mov1", 1); };
+  c.eq(picksAfterStart("openai", [&](const Data& d) { d.put(kD3, kDay3Mixed); openAi(); }), "openai=gpt-5.6\n",
+       "OpenAI, no choice: the older releases' model is stored as a choice, once");
+  c.eq(picksAfterStart("openai-b6", [&](const Data& d) { oldest(d); openAi(); }), "openai=gpt-5.6\n", "b6f9802's data too");
+  c.eq(picksAfterStart("openai-chosen", [&](const Data& d) {
+         d.put(kD3, kDay3Mixed);
+         (void)nimbusd::fsutil::writeFileAtomic(d.dir + "/mem/models.txt", "openai=gpt-5.6-luna\n");
+         openAi();
+       }), "openai=gpt-5.6-luna\n", "a choice stays");
+  c.eq(picksAfterStart("other", [&](const Data& d) {
+         d.put(kD3, kDay3Mixed);
+         openAi();
+         setenv("ANTHROPIC_API_KEY", "sk-fake-e2mov1", 1);
+         (void)nimbusd::fsutil::writeFileAtomic(d.dir + "/mem/settings.json", R"({"orchHost":"anthropic"})");
+       }), "", "another provider answers: nothing is written");
+  c.eq(picksAfterStart("new", [&](const Data&) { openAi(); }), "", "nor for a new instance");
+}
+
 void reviewCases(ndtest::Ctx& c) {
   casePageClear(c);
   caseCutTurn(c, kTg);
@@ -237,6 +295,8 @@ void reviewCases(ndtest::Ctx& c) {
   caseRefusedThenAnswered(c);
   caseShortRead(c);
   caseTornLine(c);
+  caseClearForOld(c);
+  caseSameSize(c);
 }
 
 }  // namespace

@@ -41,8 +41,9 @@ import cases
 import daemons
 import talk
 from daemons import FAKE_KEYS, NEW, TOKEN, ContainerDaemon, Daemon, NativeDaemon, Start, free_port
-from holds import (IMPORT_BUDGET, WEB, Failed, day_rows, expected_import, files, first_difference, history, list_mark,
-                   named_rows, need, open_rows, settled, shown, stored, told, turns)  # fmt: skip
+from holds import (IMPORT_BUDGET, WEB, Failed, day_rows, expected_import, files, first_difference, history, items,
+                   list_mark, named_rows, need, not_shown, open_rows, settled, shown, stored, summed_thru, told,
+                   turns, zone_minutes)  # fmt: skip
 from provider import MARKER, Provider, strings
 
 LIMIT_KB = 256 * 1024  # the memory limit of a hosted instance
@@ -193,6 +194,7 @@ class Proof:
             days == len({s.days_ago for s in self.life.stages}),
             f"the old releases wrote {days} days: their clock did not move",
         )
+        self.ran = self.p.last_model()
         rows = history(self.data, self.chats)
         self.was = turns(rows)
         self.open, self.covered = open_rows(self.data, self.chats)
@@ -225,8 +227,12 @@ class Proof:
         self.set_up = {text for _, text in made}
 
     def check_kept(self, d: Daemon, what: str) -> None:
+        # The first start answers while it still takes the conversation over and reads the older rows.
+        talk.wait_for(lambda: not d.get("/api/state")["turnInFlight"], "the end of the start's work")
+        settled(d, self.chats)
         now = answers.snapshot(d)
-        lost = answers.differences(self.answers_were, now, answers.USED if what in ("back", "again") else ())
+        used = {"back": answers.BACK, "again": answers.USED, "stays": answers.RESTARTED}.get(what, ())
+        lost = answers.differences(self.answers_were, now, used)
         need(not lost, f"{what}: {len(lost)} answers of the page differ: {'; '.join(lost[:40])}")
         now_files = files(d.data)
         gone = [k for k, v in self.was_files.items() if now_files.get(k) != v]
@@ -243,25 +249,29 @@ class Proof:
     def check_turns(self, data: Path, request: dict, asked: str, what: str) -> tuple[int, int]:
         """This release's store holds exactly the turns that have to come along (holds.expected_import), in the old order,
         and so does the request. What lies before them is in the summary the old release had made, or it is only
-        searched: the request says so."""
+        searched: the request says so. When the conversation is as long as the model allows, this release makes its own
+        summary in a quiet minute (self.condensed: of how many turns); then the line stands in the store, under it."""
         model = ("router " if "/router/" in request["wire"] else "") + request["model"]
         need(model in IMPORT_BUDGET, f"no import budget is written down for {model} (holds.IMPORT_BUDGET)")
-        want = expected_import(self.open, IMPORT_BUDGET[model])
+        want = expected_import(self.open, IMPORT_BUDGET[model], zone_minutes(self.data))
         was = turns(self.open)
         have = before(stored(data), asked)
         need(
             len(have) == want,
             f"{what}: {len(have)} turns came along; of {len(was)} rows {want} fit in {IMPORT_BUDGET[model]} bytes for {model}",
         )
-        self.compare(request, asked, was, have, what)
+        self.condensed = len(have) - self.compare(request, asked, was, have, what)
+        self.check_summary(data, request, self.condensed, what)
         left = len(was) - len(have)
-        said = re.search(
-            r"The (\d+) earlier messages? before .{1,60}? (?:is|are) not shown: search finds", json.dumps(request)
-        )
-        need(
-            left == (int(said[1]) if said else 0), f"{what}: {left} older rows, and the request says {said and said[0]}"
-        )
+        notes = "\n".join(i["x"] for i in items(data) if i["k"] == "h")
+        said = not_shown(notes if self.condensed else json.dumps(request))
+        need(left == said, f"{what}: {left} older rows, and the {'store' if self.condensed else 'request'} says {said}")
         return len(have), left
+
+    def check_summary(self, data: Path, request: dict, gone: int, what: str) -> None:
+        """The `gone` stored turns that are not in the request are exactly those its own summary covers."""
+        summed = len(stored(data, thru=summed_thru(request)))
+        need(gone == summed, f"{what}: {gone} stored turns are not in the request, and its summary covers {summed}")
 
     def compare(self, request: dict, asked: str, was: list, have: list, what: str) -> int:
         """The store holds the end of the list `was`, and the request the end of that."""
@@ -271,10 +281,6 @@ class Proof:
         said = said[:-1]
         need(said == tail(was, said), f"{what}: the request's turns differ: {first_difference(tail(was, said), said)}")
         need(not self.covered or MARKER in json.dumps(request), f"{what}: the summary is not in the request")
-        need(
-            len(said) == len(have) or "Covers r1 to r" in json.dumps(request),  # this release has summarized since
-            f"{what}: {len(have) - len(said)} stored rows are in no summary",
-        )
         return len(said)
 
     def forward(self) -> None:
@@ -302,11 +308,12 @@ class Proof:
         self.member(d)
         d.stop()
         self.peak = max(self.peak, d.peak_kb)
+        here = f"yes, the newest {have}" + (f", {self.condensed} of them in v6's own summary" if self.condensed else "")
+        here += f" and the summary of {self.covered}" if self.covered else ""
+        here += f"; search finds the other {self.older}" if self.older else ""
         self.table |= {"rows before": str(len(self.was)), "rows after": str(len(page[: len(self.was)])), "order equal": "yes",
-                       "in the first request": f"yes, the newest {have}" + (f" and the summary of {self.covered}" if self.covered
-                       else "") + (f"; it says that search finds the other {self.older}" if self.older else "")}  # fmt: skip
-        self.note("forward", f"engine 2, {found[1]} rows imported, {have} of {len(self.open)} rows in the first request to {request['model']}, "
-                             f"as they have to be{f', {self.covered} in the summary' if self.covered else ''}, "
+                       "in the first request": here}  # fmt: skip
+        self.note("forward", f"engine 2, {found[1]} rows imported; in the first request, to {request['model']}: {here}; "
                              f"all {len(self.was)} on the page, no answer of the page is another, list {list_mark(page[: len(self.was)])}")  # fmt: skip
 
     def check_uses(self, d: Daemon, request: dict) -> None:
@@ -318,8 +325,11 @@ class Proof:
         model = self.life.head.model
         if model in self.set_up:
             need(request["model"] == model, f"the chosen model was {model}, {request['model']} answered")
-        found = talk.do(self.p, d, "search", query="walnuts", scope="memories")
-        need("allergic to walnuts" in found, f"search does not find a memory: {found!r}")
+        else:
+            need(answers.no_worse(self.ran, request["model"]), f"nobody chose, {self.ran} became {request['model']}")
+        if self.life.head.can_remember(self.old):
+            found = talk.do(self.p, d, "search", query="walnuts", scope="memories")
+            need("allergic to walnuts" in found, f"search does not find a memory: {found!r}")
         notes = talk.do(self.p, d, "read_file", path="export-pre-v2/scratchpad.md")
         need(talk.NOTES in notes, f"the assistant cannot read its old notes: {notes!r}")
         for photo in sorted((self.data / "mem" / "photos").glob("*.bin")):
@@ -430,6 +440,7 @@ class Proof:
             f"again: {len(have)} turns stored, {len(self.now)} and 4 expected",
         )
         said = self.compare(request, asked, was, have, "again")
+        self.check_summary(self.new, request, len(have) - said, "again")
         self.spending(d)
         d.stop()
         self.peak = max(self.peak, d.peak_kb)
@@ -475,21 +486,33 @@ class Proof:
         return page
 
     def spending(self, d: Daemon) -> None:
-        """The limit stops paid requests: at 1 USD, with answers that say they read 400,000 tokens."""
-        talk.post(d, "/api/orch", spendCeil=100)
+        """The limit stops paid requests: at 1 USD more than was spent, with answers that say they read 400,000 tokens."""
+        spent = int(d.get("/api/state")["spend"]["spentCents"])
+        limit, sent = spent + 100, len(self.p.sent)
+        talk.post(d, "/api/orch", spendCeil=limit)
         self.p.tokens = 400000
+        step = early = 0
         try:
-            for i in range(12):
-                if d.get("/api/state")["spend"]["frozen"]:
-                    need(i > 0, "it stood at a limit nobody had reached")
-                    return self.at_the_limit(d)
-                d.say(f"Counting {i}.")
-            raise Failed("the spending limit never stopped a request")
+            for i in range(24):
+                talk.wait_for(lambda: not d.get("/api/state")["turnInFlight"], "the end of a turn")
+                now = d.get("/api/state")["spend"]
+                step, spent = max(step, now["spentCents"] - spent), now["spentCents"]
+                if spent >= limit:
+                    need(now["frozen"], f"{spent} cents are spent of {limit}, and nothing is stopped")
+                    if early:
+                        self.note("the limit", f"{early} message(s) paused less than one turn before it was reached")
+                    return self.at_the_limit(d, sent)
+                early += paused_early(d, f"Counting {i}.", spent + step >= limit)
+            raise Failed("the spending limit was never reached")
         finally:
             self.p.tokens = 100
 
-    def at_the_limit(self, d: Daemon) -> None:
-        paid, sent = len(self.p.requests), len(self.p.sent)
+    def at_the_limit(self, d: Daemon, sent: int) -> None:
+        """No paid request, and the person is told: engine 2 answers each message on Telegram. The earlier engine sends one
+        notice by itself (`sent`: before the limit) and answers nothing after it, as v5.2.1 does."""
+        paid = len(self.p.requests)
+        if d.get("/api/state").get("engine") == 2:
+            sent = len(self.p.sent)
         try:
             answer = d.say("Is this one paid?")
         except daemons.Refused as e:
@@ -499,6 +522,17 @@ class Proof:
         talk.wait_for(lambda: len(self.p.sent) > sent, "a word on Telegram about the limit")
         time.sleep(1)
         need(len(self.p.requests) == paid, f"{len(self.p.requests) - paid} paid requests past the limit")
+
+
+def paused_early(d: Daemon, text: str, near: bool) -> bool:
+    """Says `text` below the limit. Engine 2 counts a summary it makes inside a turn twice until that turn ends, so close to
+    the limit (`near`) one message may be told that paid calls are paused; anywhere else that is a fault."""
+    try:
+        answered = "Understood" in d.say(text)
+    except daemons.Refused:
+        answered = False
+    need(answered or near, "it stopped at a limit nobody had reached")
+    return not answered
 
 
 def before(list_: list, asked: str) -> list:

@@ -129,6 +129,10 @@ class Provider:
         self.server.shutdown()
         self.server.server_close()
 
+    def last_model(self) -> str:
+        """What the assistant's newest request asked for."""
+        return [r for r in self.requests if r.get("tools")][-1]["model"]
+
     def clear(self) -> None:
         """For the next data set: nothing said, nothing asked."""
         with self.lock:

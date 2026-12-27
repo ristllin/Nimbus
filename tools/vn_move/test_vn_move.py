@@ -11,8 +11,10 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -154,6 +156,27 @@ class StandIn(unittest.TestCase):
             self.assertIn(provider.PICTURE, base64.b64encode(photo).decode())
 
 
+class OneTool(unittest.TestCase):
+    """talk.do: a stand-in and a page that shows a word before the tool's result is there."""
+
+    def run_tool(self, after: float | None) -> str:
+        p = SimpleNamespace(results=[], requests=[{"messages": []}])
+
+        def say(_text: str) -> str:
+            if after is not None:
+                threading.Timer(after, p.results.append, ["saved"]).start()
+            return "The assistant wrote a new skill. It is not in use until you approve it."
+
+        return talk.do(p, SimpleNamespace(say=say), "skill_save", seconds=0.5, id="tidy")
+
+    def test_a_result_that_comes_after_the_first_word_counts(self):
+        self.assertEqual(self.run_tool(0.1), "saved")
+
+    def test_a_tool_that_never_ran_is_an_error(self):
+        with self.assertRaisesRegex(RuntimeError, "skill_save did not run"):
+            self.run_tool(None)
+
+
 class Wires(unittest.TestCase):
     """A head's request, whatever its wire, is read as one shape, and is answered on its own wire."""
 
@@ -221,19 +244,61 @@ class Comparing(unittest.TestCase):
         self.assertEqual(answers.differences(self.WAS, more, answers.USED), [])
         self.assertEqual(len(answers.differences(self.WAS, less, answers.USED)), 1)
 
-    def test_a_model_nobody_chose_may_only_get_better_and_a_chosen_one_stays(self):
-        def head(model: str) -> dict:
-            return {"/api/orch": {"providers": {"anthropic": {"orchModel": model}}}}
+    def test_back_on_the_old_release_fewer_messages_in_memory_are_allowed_and_fewer_memories_are_not(self):
+        def health(detail: str) -> dict:
+            return {"/api/health": {"components": [{"id": "Memory", "detail": detail}]}}
 
-        for was, now, lost in (("claude-sonnet-4-6", "claude-sonnet-5-5", 0), ("claude-haiku-5-5", "claude-sonnet-5-5", 0),
-                               ("claude-sonnet-4-6", "claude-haiku-5-5", 1), ("claude-sonnet-4-6", "claude-opus-4-5", 1),
-                               (talk.CLAUDE.model, "claude-sonnet-5-5", 1)):  # fmt: skip
-            with self.subTest(f"{was} to {now}"):
-                self.assertEqual(len(answers.differences(head(was), head(now))), lost)
-        self.assertFalse({talk.CLAUDE.model, talk.CLAUDE.sub} & set(answers.DEFAULTS))
+        was = health("2 memories, 392 messages")
+        for now, allowed, lost in (("2 memories, 195 messages", answers.BACK, 0), ("3 memories, 1 messages", answers.BACK, 0),
+                                   ("1 memories, 392 messages", answers.BACK, 1), ("no card", answers.BACK, 1),
+                                   ("2 memories, 195 messages", answers.USED, 1), ("2 memories, 195 messages", (), 1),
+                                   ("2 memories, 195 messages", answers.RESTARTED, 0), ("1 memories, 392 messages", answers.RESTARTED, 1)):  # fmt: skip
+            with self.subTest(now):
+                self.assertEqual(len(answers.differences(was, health(now), allowed)), lost)
+
+    def test_a_model_nobody_chose_may_only_get_better_and_a_chosen_one_stays(self):
+        def orch(slug: str, field: str, model: str, key: bool = True) -> dict:
+            return {"/api/orch": {"providers": {slug: {"hasKey": key, field: model}}}}
+
+        for slug, field, was, now, lost in (
+            ("anthropic", "orchModel", "claude-sonnet-4-6", "claude-sonnet-5-5", 0),
+            ("anthropic", "orchModel", "claude-haiku-5-5", "claude-sonnet-5-5", 0),
+            ("anthropic", "orchModel", "claude-sonnet-4-6", "claude-haiku-5-5", 1),
+            ("anthropic", "orchModel", "claude-sonnet-4-6", "claude-opus-4-5", 1),
+            ("anthropic", "orchModel", talk.CLAUDE.model, "claude-sonnet-5-5", 1),
+            ("mistral", "orchModel", "mistral-large-latest", "mistral-large-4-0", 0),
+            ("mistral", "orchModel", "mistral-large-latest", "mistral-small-latest", 1),
+            ("openai", "orchModel", "gpt-5.6", "gpt-5.6-luna", 1),
+            ("anthropic", "subModel", "claude-sonnet-4-6", "claude-haiku-5-5", 0),
+            ("anthropic", "subModel", talk.CLAUDE.sub, "claude-haiku-5-5", 1),
+            ("cumulo", "subModel", "gpt-5.6", "gpt-5.6-luna", 0),
+            ("cumulo", "subModel", "gpt-5.6", "gpt-6-luna", 1),
+        ):
+            with self.subTest(f"{field}: {was} to {now}"):
+                pair = orch(slug, field, was), orch(slug, field, now)
+                self.assertEqual(len(answers.differences(*pair)), lost)
+        beside = [{"/api/orch": {"provPrio": "mistral,openai", "providers": {
+            "openai": {"hasKey": True, "orchModel": m}, "mistral": {"hasKey": True}}}}
+            for m in ("gpt-5.6", "gpt-5.6-luna", "gpt-5.4-mini")]  # fmt: skip
+        self.assertEqual(answers.differences(*beside[:2]), [], "the assistant does not run on this provider")
+        self.assertEqual(len(answers.differences(*beside[1:])), 1, "but a choice stays there too")
+
+    def test_the_memories_change_their_provider_only_where_none_was_possible(self):
+        def stats(on: bool, slug: str) -> dict:
+            return {"/api/mem/stats": {"embedAvailable": on, "embed": {"provider": slug}}}
+
+        self.assertEqual(answers.differences(stats(False, "mistral"), stats(True, "openai")), [])
+        self.assertEqual(len(answers.differences(stats(True, "mistral"), stats(True, "openai"))), 1)
+        chosen = {talk.CLAUDE.model, talk.CLAUDE.sub, talk.OPENAI.model, talk.OPENAI.sub}
+        self.assertFalse(chosen & {m for names in answers.UNCHOSEN.values() for m in names})
+
+    def test_the_small_models_are_the_table_of_the_code(self):
+        table = (daemons.REPO / "lib/core/include/nimbus/orch/model_defaults.h").read_text()
+        rows = re.findall(r'\{"(\w+)", DefaultRole::Sub, "\w+", "[^"]*", "([^"]*)"\}', table)
+        self.assertEqual(dict(rows), answers.SMALL)
 
     def test_every_allowed_difference_has_a_reason_and_a_route(self):
-        for a in (*answers.ALLOWED, *answers.USED):
+        for a in (*answers.ALLOWED, *answers.BACK):
             self.assertTrue(a.why)
             self.assertIn(a.route, answers.ROUTES)
 
@@ -257,6 +322,23 @@ class Reading(unittest.TestCase):
             (day / "sessions.jsonl").write_text("{}\n")
             got = holds.turns(holds.history(Path(t), ("owner", "555")))
         self.assertEqual(got, [("user", "first day"), ("user", "second day")])
+
+    def test_this_releases_own_summary_covers_what_it_says_and_no_more(self):
+        note = "[device] The 400 earlier messages before Mon 21 Dec 2026 19:00 are not shown: search finds them."
+        lines = [{"k": "h", "q": 1, "x": note}, {"k": "u", "q": 2, "x": "one"}, {"k": "a", "q": 3, "x": "two"},
+                 {"k": "e", "q": 4}, {"k": "u", "q": 5, "x": "three"}]  # fmt: skip
+        with tempfile.TemporaryDirectory() as t:
+            store = Path(t) / "mem" / "tx" / holds.WEB
+            store.mkdir(parents=True)
+            (store / "seg-000001.jsonl").write_text("".join(json.dumps(i) + "\n" for i in lines))
+            request = {"system": "Covers r1 to r2 (Mon)", "messages": ["Covers r1 to r4 (Tue)"]}
+            covered = holds.stored(Path(t), thru=holds.summed_thru(request))
+            self.assertEqual(covered, [("user", "one"), ("assistant", "two")])
+            self.assertEqual(holds.stored(Path(t), thru=holds.summed_thru({"messages": []})), [])
+            self.assertEqual(len(holds.stored(Path(t))), 3)
+        self.assertEqual(holds.not_shown(note), 400)
+        self.assertEqual(holds.not_shown("The 1 earlier message before Mon is not shown: search finds it."), 1)
+        self.assertEqual(holds.not_shown("nothing older"), 0)
 
     def test_only_the_pages_rows_up_to_its_summary_mark_count_as_summarized(self):
         """v5.2.1's record: a number beside the time is the last row of the summary, one beside the turns is not."""
@@ -298,6 +380,8 @@ class Reading(unittest.TestCase):
         rows = [ask, answer] * 5
         size = holds.line_bytes(ask) + holds.line_bytes(answer)
         self.assertEqual(holds.expected_import(rows, 5 * size), 10)
+        self.assertEqual(holds.expected_import(rows, 5 * size, zone=60), 8, "a person's line names the time zone")
+        self.assertEqual(holds.expected_import(rows, 5 * (size + len(',"tz":-300')), zone=-300), 10)
         self.assertEqual(holds.expected_import(rows, 5 * size - 1), 8)  # the next one alone would be an answer
         self.assertEqual(holds.expected_import(rows, 3 * size + holds.line_bytes(answer)), 6)
 

@@ -10,6 +10,9 @@
 //     (tx::kSummedTag), so that the import leaves them to the summary and still takes the Telegram rows beside them.
 // A Telegram chat's own summary is not taken over: its rows are imported as they are, the newest first within the
 // budget, and the older ones are named and found by search.
+#include <sys/stat.h>
+
+#include <cstdio>
 #include <functional>
 #include <map>
 #include <memory>
@@ -103,7 +106,19 @@ inline void bindOldOwnerChats(NimbusdRig& rig, Engine2Options& o) {
   o.oldFold = [&rig] { return rig.foldState(kWebChatId); };
   o.oldFoldByRow = true;
   const auto old = std::make_shared<OldOwnerChats>(rig.episodic(), kWebChatId, owners, o.oldFold);
+  o.clearOld = [&rig, owners](const std::string& row) { rig.clearOldConversations(owners(), row); };
   o.oldRows = [old](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) { return old->query(q, info); };
+}
+
+// Ruling 692: an update gives nobody a smaller assistant without their choice. The older releases ran OpenAI's assistant on
+// gpt-5.6 (b6f9802: gpt-5.5) while nobody chose a model; the table's default is a much smaller one. So the first start on
+// an older volume stores it as the page does: the person sees it under Models and can change it. Once: afterwards engine 2
+// has its own files there. The other providers' defaults are as large as before.
+inline void keepAssistantModel(NimbusdRig& rig, const std::string& dataDir) {
+  struct stat st;
+  if (::stat((dataDir + "/mem/tx").c_str(), &st) == 0 || !rig.episodic().messageCount()) return;
+  if (rig.hostBadge() != "openai" || rig.options().models.count("openai")) return;
+  if (rig.applyOrchModel("openai", "gpt-5.6")) std::fprintf(stderr, "[nimbusd] move-in: the assistant stays on gpt-5.6\n");
 }
 
 }  // namespace nimbusd

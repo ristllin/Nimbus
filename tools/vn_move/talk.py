@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from daemons import Daemon
 from provider import MARKER, Provider
@@ -32,7 +32,7 @@ class Stage:
 @dataclass(frozen=True)
 class Head:
     """Who answers: the providers' keys the platform gives the instance, and what the person chose on the page (b6f9802 has
-    no page for it): the order of providers, the first one's name, a model for the answers and one for the rest."""
+    no page for it): the order of providers, the first one's name, a model for the answers and one for the rest, or none."""
 
     keys: tuple[str, ...]
     order: str
@@ -40,11 +40,17 @@ class Head:
     model: str
     sub: str
 
+    def can_remember(self, version: str) -> bool:
+        """Before v5.x a memory needed Mistral's embeddings, with its own key or over Cumulo."""
+        return version == "v5.2.1" or bool({"MISTRAL_API_KEY", "CUMULO_API_KEY"} & {*self.keys})
+
 
 CLAUDE = Head(
     ("ANTHROPIC_API_KEY", "MISTRAL_API_KEY"), "anthropic,mistral", "anthropic", "claude-sonnet-4-5", "claude-haiku-4-5"
 )
 OPENAI = Head(("OPENAI_API_KEY",), "openai", "openai", "gpt-5.6-luna", "gpt-5.6-luna")
+NO_CHOICE = replace(CLAUDE, model="", sub="")
+NO_CHOICE_OPENAI = Head(("OPENAI_API_KEY", "MISTRAL_API_KEY"), "openai,mistral", "openai", "", "")
 CUMULO = Head(("CUMULO_API_KEY",), "cumulo", "cumulo", "gpt-5.6", "gpt-5.6-luna")
 
 
@@ -83,7 +89,9 @@ def lives(turns: int) -> dict[str, Life]:
         "v5.2.1": Life(alone("v5.2.1")),
         "v4.5.13 with a Cumulo key": Life(alone("v4.5.13")[:2], head=CUMULO),
         "v5.2.1 with an OpenAI key": Life(alone("v5.2.1")[:2], head=OPENAI),
-        "b6f9802+v4.5.13": Life(both),
+        "b6f9802 with an OpenAI key": Life(alone("b6f9802")[:2], head=OPENAI),  # nobody could choose a model there
+        "v4.5.13 with an OpenAI key and no choice": Life(alone("v4.5.13")[:2], head=NO_CHOICE_OPENAI),
+        "b6f9802+v4.5.13": Life(both, head=NO_CHOICE),
         # The portal tells the owner of a v4.5.13 instance to pause and start it, and that starts the pinned v5.2.1.
         "v4.5.13+v5.2.1": Life([*alone("v4.5.13")[:2], Stage("v5.2.1", 2, 2)]),
         "b6f9802+v4.5.13+v5.2.1": Life([*both[:3], Stage("v5.2.1", 1, few, True)], moves=False),
@@ -127,10 +135,14 @@ def post(d: Daemon, path: str, **form) -> dict:
     return answer
 
 
-def do(p: Provider, d: Daemon, tool: str, **args) -> str:
-    """One tool of the assistant, which has to run; what it answered."""
+def do(p: Provider, d: Daemon, tool: str, seconds: float = 20.0, **args) -> str:
+    """One tool of the assistant, which has to run; what it answered. An old release can show a word about the tool's work
+    before the turn goes on (a new skill waits for a yes): the result comes a moment after it."""
     p.results.clear()
     said = d.say(order(tool, **args))
+    end = time.monotonic() + seconds
+    while not p.results and time.monotonic() < end:
+        time.sleep(0.05)
     if not p.results:
         raise RuntimeError(
             f"the tool {tool} did not run: {said!r}, asked: {json.dumps(p.requests[-1]['messages'][-2:])[:600]}"
@@ -148,14 +160,11 @@ def set_up(p: Provider, d: Daemon, version: str, head: Head) -> list[Shown]:
     """The settings, notes and files of this life, as far as the release has them; and where its page shows them."""
     if version != "b6f9802":
         settings(d, version, head)
-    do(p, d, "memory_write", content="The owner is allergic to walnuts", permanent=True)
-    do(p, d, "memory_write", content="The boiler was serviced in May", ttl="months")
+    out = memories(p, d) if head.can_remember(version) else []
     do(p, d, "memory_scratchpad", action="set_active", text=NOTES)
     do(p, d, "memory_scratchpad", action="add", tier="mid", text="ask for moving boxes")
     do(p, d, "artifact_save", project="house", name="plan.md", text=PLAN)
-    memories = "/api/mem/vector?limit=200"
-    out = [(memories, "allergic to walnuts"), (memories, "boiler was serviced"),
-           ("/api/mem/scratchpad", NOTES), ("/api/mem/scratchpad", "moving boxes")]  # fmt: skip
+    out += [("/api/mem/scratchpad", NOTES), ("/api/mem/scratchpad", "moving boxes")]
     if version == "b6f9802":
         post(d, "/api/orch", openaiKey=SECRET_WORDS["key"])
         return out
@@ -165,8 +174,15 @@ def set_up(p: Provider, d: Daemon, version: str, head: Head) -> list[Shown]:
     post(d, "/api/connectors", patch=json.dumps(card))
     out += [("/api/files/list", "plan.md"), ("/api/telegram", "Pat"), ("/api/telegram", "Sam"), ("/api/tenant", "777"),
             ("/api/tenant", "888"), ("/api/connectors", "mcp.example.test"), ("/api/config", "Attic Nimbus"),
-            ("/api/config", "Europe/Paris"), ("/api/orch", DIRECTIVE), ("/api/orch", head.model)]  # fmt: skip
+            ("/api/config", "Europe/Paris"), ("/api/orch", DIRECTIVE), ("/api/orch", head.model or head.slug)]  # fmt: skip
     return out + (set_up_521(p, d) if version == "v5.2.1" else [])
+
+
+def memories(p: Provider, d: Daemon) -> list[Shown]:
+    do(p, d, "memory_write", content="The owner is allergic to walnuts", permanent=True)
+    do(p, d, "memory_write", content="The boiler was serviced in May", ttl="months")
+    route = "/api/mem/vector?limit=200"
+    return [(route, "allergic to walnuts"), (route, "boiler was serviced")]
 
 
 def settings(d: Daemon, version: str, head: Head) -> None:
@@ -176,8 +192,9 @@ def settings(d: Daemon, version: str, head: Head) -> None:
         post(d, "/api/config", day_starts="05:30")
     post(d, "/api/orch", sysPrompt=DIRECTIVE)
     post(d, "/api/orch", provPrio=head.order)
-    post(d, "/api/orch", **{f"orchM_{head.slug}": head.model})
-    post(d, "/api/orch", **{f"subM_{head.slug}": head.sub})
+    if head.model:
+        post(d, "/api/orch", **{f"orchM_{head.slug}": head.model})
+        post(d, "/api/orch", **{f"subM_{head.slug}": head.sub})
 
 
 def chats(d: Daemon) -> None:
@@ -236,13 +253,18 @@ def live(p: Provider, d: Daemon, stage: Stage, first: int, head: Head, open_to_a
     if stage.version == "v5.2.1":
         telegram(p, d, OWNER_TG, "This is the meter.", photo=True)
         if stage.extras:
-            d.call("/api/fold/run", {"chat": "owner"})
-            wait_for(lambda: MARKER in read(d, "mem/chatsum.txt"), "the summary")
+            summarize(d)
         if stage.days_ago < 5:
             do(p, d, "wakeup_set", minutes=60 * 24 * 6, note="Ask about the lease")  # still to come today
             made.append(("/api/wakeups", "Ask about the lease"))
     d.say(f"Last words of day {stage.days_ago} on {stage.version}.")
     return made
+
+
+def summarize(d: Daemon) -> None:
+    """The page's button of v5.2.1 for a summary of the conversation so far."""
+    d.call("/api/fold/run", {"chat": "owner"})
+    wait_for(lambda: MARKER in read(d, "mem/chatsum.txt"), "the summary")
 
 
 def read(d: Daemon, name: str) -> str:

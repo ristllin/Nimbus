@@ -1813,6 +1813,16 @@ class NimbusdRig {
     if (skills_) skills_->dropChat(chat);
     flush();
   }
+  // Lane E2-MOV1: engine 2's /clear ends the one conversation of all of the owner's chats. The earlier engine keeps one for
+  // each, and what it carries beside the words: after the way back it has to start as after a /clear of its own. `row`: the
+  // page's boundary row, stored. The others need its words: v5.2.1 looks for the newest boundary of a chat by them.
+  void clearOldConversations(const std::vector<std::string>& chats, const std::string& row) {
+    for (const std::string& chat : chats)
+      folds_.applyFold(chat, std::string(), 0,
+                       chat == kWebChatId ? row : captureEngine2Row(chat, "system", agent::kClearBoundaryText, std::string(agent::kClearBoundaryTag) + ",e2"));
+    scratch_.setActiveTask("");
+    flush();
+  }
   // "Erase the assistant's memory" (device requestMemoryClear): every chat's
   // running notes; the directive and long-term memory are kept. Engine thread.
   void clearRunningMemory() { memory_.clear(); }

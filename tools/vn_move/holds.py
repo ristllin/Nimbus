@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import time
 import urllib.parse
+from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from daemons import Daemon
 
@@ -100,26 +103,37 @@ IMPORT_BUDGET = {
     "claude-sonnet-4-5": 254000,
     "claude-sonnet-5-5": 254000,
     "mistral-large-latest": 320000,
+    "mistral-large-4-0": 320000,
+    "gpt-5.6": 320000,
     "gpt-5.6-luna": 320000,
     "router gpt-5.6": 49152,
 }
 
 
-def line_bytes(row: dict) -> int:
-    """The size of a row as a line of this release's store, as the import measures it (its numbers count as one digit)."""
+def line_bytes(row: dict, zone: int = 0) -> int:
+    """The size of a row as a line of this release's store, as the import measures it (its numbers count as one digit).
+    `zone`: the instance's minutes from UTC, which stand in a person's line."""
     text = json.dumps(row["text"], ensure_ascii=False)
     if row["role"] == "assistant":
         return len(f'{{"k":"a","q":1,"turn":1,"t":1797606000,"x":{text},"fin":true,"z":"00000000"}}\n'.encode())
     number = int(row["id"][1:], 16) if row["id"] else 0
-    named = f',"m":{number}' if number else ""
+    named = (f',"tz":{zone}' if zone else "") + (f',"m":{number}' if number else "")
     return len(f'{{"k":"u","q":1,"turn":1,"t":1797606000,"x":{text}{named},"z":"00000000"}}\n'.encode())
 
 
-def expected_import(rows: list[dict], budget: int) -> int:
+def zone_minutes(data: Path) -> int:
+    """The minutes from UTC of the time zone in an instance's settings, now."""
+    settings = data / "mem" / "settings.json"
+    name = json.loads(settings.read_text(encoding="utf-8")).get("devTz") if settings.exists() else ""
+    away = datetime.now(ZoneInfo(name or "UTC")).utcoffset()
+    return int(away.total_seconds() // 60) if away else 0
+
+
+def expected_import(rows: list[dict], budget: int, zone: int = 0) -> int:
     """How many of the newest rows have to come along word for word: all that fit, from a person's message on."""
     size = fit = 0
     for i, row in enumerate(reversed(rows), 1):
-        size += line_bytes(row)
+        size += line_bytes(row, zone)
         if size > budget:
             break
         if row["role"] == "user" or i == len(rows):
@@ -165,15 +179,30 @@ def told(request: dict) -> list[Turn]:
     return out
 
 
-def stored(data: Path, chat: str = WEB) -> list[Turn]:
-    """The turns in this release's own store."""
-    out = []
-    for seg in sorted((data / "mem" / "tx" / chat).glob("seg-*.jsonl")):
-        for line in seg.read_text(encoding="utf-8").splitlines():
-            item = json.loads(line)
-            if item.get("k") in ("u", "a") and item.get("x"):
-                out.append(("user" if item["k"] == "u" else "assistant", words(item["x"])))
-    return out
+def items(data: Path, chat: str = WEB) -> list[dict]:
+    """The lines of this release's own store."""
+    segments = sorted((data / "mem" / "tx" / chat).glob("seg-*.jsonl"))
+    return [json.loads(line) for seg in segments for line in seg.read_text(encoding="utf-8").splitlines()]
+
+
+def stored(data: Path, chat: str = WEB, thru: float = math.inf) -> list[Turn]:
+    """The turns in this release's own store, up to line `thru` of it."""
+    return [
+        ("user" if i["k"] == "u" else "assistant", words(i["x"]))
+        for i in items(data, chat)
+        if i.get("k") in ("u", "a") and i.get("x") and i["q"] <= thru
+    ]
+
+
+def summed_thru(request: dict) -> int:
+    """The last line of this release's store that the summary in the request covers (0: there is none)."""
+    return max((int(n) for n in re.findall(r"Covers r1 to r(\d+)", json.dumps(request))), default=0)
+
+
+def not_shown(text: str) -> int:
+    """How many older messages `text` says are not shown and are found by search."""
+    said = re.search(r"The (\d+) earlier messages? before .{1,60}? (?:is|are) not shown: search finds", text)
+    return int(said[1]) if said else 0
 
 
 # ---- its files ------------------------------------------------------------------------------------------------
