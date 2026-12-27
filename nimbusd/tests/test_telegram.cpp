@@ -23,12 +23,13 @@ class FakeTg : public agent::HttpTransport {
   std::vector<std::string> paths;
   std::vector<std::string> bodies;
   size_t i = 0;
+  std::string lost = "no scripted reply";   // the reason when the queue is empty
 
   bool exec(const agent::HttpRequest& req, agent::HttpResponse& out,
             std::string& err) override {
     paths.push_back(req.path);
     bodies.push_back(req.body);
-    if (i >= queue.size()) { err = "no scripted reply"; return false; }
+    if (i >= queue.size()) { err = lost; return false; }
     out.status = queue[i].status;
     out.body = queue[i].body;
     i++;
@@ -96,6 +97,38 @@ static void checkTokenRotationResetsOffset(ndtest::Ctx& c, const std::string& di
     ch.poll(0, ups, err);
     c.ok(tg.paths[0].find("offset=0") != std::string::npos,
          "the first poll after the upgrade asks from 0");
+  }
+}
+
+// ---- 5e. Only a refusal of the HTML brings the plain text (lane E2-MOV1). After anything else the same part goes out
+// once more, still as HTML; a notice, which comes again by itself, gets one try.
+static void checkASecondTry(ndtest::Ctx& c, const std::string& offsetPath) {
+  const std::string html = R"("parse_mode":"HTML")";
+  for (const int status : {0, 429, 502})   // 0: no answer
+    for (const bool notice : {false, true}) {
+      FakeTg tg;
+      if (status) tg.queue.push_back({status, R"({"ok":false})"});
+      TelegramChannel ch("t", &tg, offsetPath);
+      std::string err;
+      const std::string what = std::to_string(status) + (notice ? ", a notice" : ", a reply");
+      c.ok(!(notice ? ch.sendNotice("555", "hi", err) : ch.sendMessage("555", "hi", err)), what + ": it did not go out");
+      c.eqi((long)tg.bodies.size(), notice ? 1 : 2, "...after the tries it has");
+      for (const std::string& body : tg.bodies) c.ok(body.find(html) != std::string::npos, "...each as HTML");
+      c.eq(err, status ? "sendMessage HTTP " + std::to_string(status) : std::string("no scripted reply"), "...and the reason is the first try's");
+    }
+  {
+    FakeTg tg;
+    tg.queue = {{502, "{}"}, {200, R"({"ok":true})"}};
+    TelegramChannel ch("t", &tg, offsetPath);
+    std::string err;
+    c.ok(ch.sendMessage("555", "hi", err) && tg.bodies.size() == 2 && err.empty(), "the second try can bring it there");
+  }
+  {
+    FakeTg tg;
+    tg.lost = "no response";
+    TelegramChannel ch("t", &tg, offsetPath);
+    std::string err;
+    c.ok(ch.sendNotice("555", "hi", err) && tg.bodies.size() == 1, "a notice sent without an answer counts as out");
   }
 }
 
@@ -274,6 +307,7 @@ int main() {
   }
 
   checkCum995HtmlSendMode(c, offsetPath);
+  checkASecondTry(c, offsetPath);
 
   checkTokenRotationResetsOffset(c, dir, offsetPath);
 

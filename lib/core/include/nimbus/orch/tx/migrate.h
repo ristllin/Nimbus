@@ -149,7 +149,7 @@ struct DayRow {
   bool held = false;
   bool outside = false;   // lane E2-SML3: sent here by a turn that was shown outside content (tag "ev:out"): the item says so
   bool clearBoundary = false;   // the earlier engine's /clear row (tag "ev:clear"): older rows were cleared
-  bool summed = false;      // lane E2-MOV1: the earlier engine's summary holds this row (OldFold::byRow)
+  bool summed = false;      // lane E2-MOV1: a row of the chat the earlier engine's summary is of (OldFold::byRow)
   bool gapBefore = false;   // lane E2-Z73: a span the store could not read lies between the row before and this one
   std::string text;
 };
@@ -174,7 +174,7 @@ struct OldFold {
   uint64_t shift = 0;       // ChatFold::softStart as a number: the overflow shift (0 = none)
   uint64_t foldEpoch = 0;   // ChatFold::lastFoldEpoch
   // Lane E2-MOV1: the source reads several chats as one (the hosted owner's) and the record is one chat's: `thru` says
-  // nothing about the others' rows, each row the summary holds says so itself (DayRow::summed).
+  // nothing about the others' rows, the summary holds those of its own chat up to it (DayRow::summed).
   bool byRow = false;
 };
 
@@ -309,6 +309,7 @@ struct ImportPlan {
   uint32_t named = 0;         // named rows (lo < id <= cut)
   uint64_t namedLastT = 0;    // the newest named row (0: none or no clock)
   uint64_t oursUpTo = 0;      // engine 2's own rows up to this id are imported too (0: none; P3 repair)
+  uint64_t summedUpTo = 0;    // digest 0 holds the rows of its chat (DayRow::summed) up to this id (0: none)
   int16_t tzMinutes = 0;
   bool searchBound = false;   // E2-FIX5: the named rows' line names search only when it is bound
 };

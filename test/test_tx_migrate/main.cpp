@@ -91,7 +91,7 @@ struct World {
   tx::HeadKey head{"anthropic", "claude-sonnet-5-5", false};   // the import is sized per head (RB-H81)
   size_t budget = 0;                                            // 0: importBudgetFor(head)
   const tx::TxArena* arena = nullptr;
-  bool byRow = false;    // several chats read as one: the rows the summary holds are marked (E2-MOV1)
+  bool byRow = false;    // several chats read as one: the rows of the summary's chat are marked (E2-MOV1)
   bool search = false;   // the device and the hosted daemon bind search: the note names it
 
   World() { src.reset(new StoreSource(old, kChat)); }
@@ -1522,5 +1522,7 @@ int main(int, char**) {
   RUN_TEST(test_a_reentry_takes_nothing_from_before_a_clear);
   RUN_TEST(test_a_resumed_batch_takes_the_rows_written_since);
   RUN_TEST(test_a_summary_of_one_chat_leaves_the_rows_of_the_others);
+  RUN_TEST(test_a_summary_made_on_a_way_back_covers_no_row);
+  RUN_TEST(test_a_cut_first_import_then_a_further_summary_loses_and_doubles_nothing);
   return UNITY_END();
 }

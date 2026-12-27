@@ -334,10 +334,11 @@ const char* migrationStepSlug(MigrationStep s) {
 namespace {
 
 // A row a batch imports: an owner or assistant row with text the earlier engine wrote, or one of
-// engine 2's own at or below `oursUpTo` (the P3 repair: those items are hidden under digest 0).
-bool importable(const DayRow& r, uint64_t oursUpTo) {
-  return (!r.ours || r.id <= oursUpTo) && (r.role == RowRole::Owner || r.role == RowRole::Assistant) && !r.text.empty() &&
-         !r.summed;
+// engine 2's own at or below the plan's oursUpTo (the P3 repair: those items are hidden under digest 0); never one
+// that digest 0 holds already.
+bool importable(const DayRow& r, const ImportPlan& p) {
+  return (!r.ours || r.id <= p.oursUpTo) && (r.role == RowRole::Owner || r.role == RowRole::Assistant) && !r.text.empty() &&
+         !(r.summed && r.id <= p.summedUpTo);
 }
 
 // The u or a item a row becomes (q and turn are the caller's).
@@ -440,7 +441,7 @@ bool BatchBuilder::note(const Emit& emit) {
 
 // One row: an owner row (or the first row) opens a turn, closing the one before.
 bool BatchBuilder::row(const DayRow& r, const Emit& emit) {
-  if (r.id <= plan_.cut || r.id > plan_.hi || !importable(r, plan_.oursUpTo)) return true;
+  if (r.id <= plan_.cut || r.id > plan_.hi || !importable(r, plan_)) return true;
   if (r.role == RowRole::Owner || !open_) {
     if (open_ && !closeTurn(emit)) return false;
     ++turn_;
@@ -491,6 +492,9 @@ struct Marker {
   uint32_t tries = 0;     // digest-0 asks so far
   uint64_t hi = 0;        // the newest row accounted for
   bool d0Done = false;    // digest 0 stored (outcome)
+  // Lane E2-MOV1: the pointer of the summary digest 0 was made of, until the first migration is complete: the earlier
+  // engine may run again and summarize further, and no step of this chat takes that summary over.
+  uint64_t summed = 0;
   D0Plan d0;
   bool batch = false;
   ImportPlan plan;
@@ -537,6 +541,7 @@ std::string encodeMarker(const Marker& m) {
   num(s, "tries", m.tries);
   num(s, "hi", m.hi);
   num(s, "d0done", m.d0Done);
+  if (m.summed) num(s, "sum", m.summed);
   if (m.d0.have) {
     num(s, "d0", 1);
     num(s, "d0anc", m.d0.anchor);
@@ -604,6 +609,7 @@ bool decodeMarker(const std::string& text, Marker& m) {
   m.tries = (uint32_t)u("tries");
   m.hi = u("hi");
   m.d0Done = u("d0done") != 0;
+  m.summed = u("sum");
   if (u("d0")) {
     D0Plan& d = m.d0;
     d.have = true;
@@ -640,6 +646,7 @@ bool decodeMarker(const std::string& text, Marker& m) {
     p.named = (uint32_t)u("bnamed");
     p.namedLastT = u("bnlt");
     p.oursUpTo = u("bou");
+    p.summedUpTo = m.summed;   // the same until the last batch is in
     p.searchBound = u("bsb") != 0;
     p.tzMinutes = (int16_t)(int64_t)u("btz");
     m.seg = (uint32_t)u("bseg");
@@ -830,6 +837,7 @@ struct Run {
   }
   // Where the rows no summary holds begin, `hi` being accounted for.
   uint64_t rowsFrom(uint64_t hi) const { return d.fold.byRow ? hi : std::max(hi, d.fold.thru); }
+  uint64_t summedNow() const { return d.fold.byRow ? d.fold.thru : 0; }
   Status coveredRows(Covered& c) {
     return eachCovered([&](const DayRow& r) {
       if (r.clearBoundary) {   // E2-MOV1: what the person cleared is no kept conversation
@@ -989,6 +997,7 @@ struct Run {
     p.seg = log.segment();
     p.off = log.segmentBytes();
     p.have = true;
+    m.summed = summedNow();
     return save();
   }
 
@@ -1154,7 +1163,7 @@ struct Run {
     uint64_t bytes = 0, rows = 0, lastOwner = 0, lastRow = 0;
     uint64_t cleared = 0;   // E2-MOV1: the newest /clear of the range; the rest counts the rows after it only
   };
-  Status totals(uint64_t lo, uint64_t hi, uint64_t oursUpTo, Totals& t) {
+  Status totals(uint64_t lo, uint64_t hi, const ImportPlan& p, Totals& t) {
     recLo = std::min(recLo, lo);
     recHi = std::max(recHi, hi);
     return eachRow(lo, hi, [&](const DayRow& r) {
@@ -1164,7 +1173,7 @@ struct Run {
         t = Totals{};
         t.cleared = r.id;
       }
-      if (!importable(r, oursUpTo)) return;
+      if (!importable(r, p)) return;
       t.bytes += rowCost(r);
       ++t.rows;
       t.lastRow = r.id;
@@ -1215,16 +1224,17 @@ struct Run {
     p.hi = hi;
     p.tzMinutes = d.tzMinutes;
     p.searchBound = d.bound.search;
+    p.summedUpTo = m.summed;
     Status s;
     if (m.repair && !m.reentry && m.d0Done && !(s = oursBound(hi, p.oursUpTo)).ok()) return s;
     Totals t;
-    s = totals(lo, hi, p.oursUpTo, t);
+    s = totals(lo, hi, p, t);
     any = s.ok() && t.rows > 0;
     if (!any) return s;
     if (t.cleared) p.lo = p.cut = t.cleared;   // what the person cleared is neither imported nor named
     Cutter cut{t, budget()};
     s = eachRow(p.lo, hi, [&](const DayRow& r) {
-      if (importable(r, p.oursUpTo)) count(p, r, cut.imports(r, rowCost(r)));
+      if (importable(r, p)) count(p, r, cut.imports(r, rowCost(r)));
     });
     if (!s.ok()) return s;
     p.q0 = nextQ();
@@ -1375,6 +1385,7 @@ struct Run {
   Status done() {
     m.step = MigrationStep::Done;
     m.reentry = true;
+    m.summed = 0;
     const Status sv = save();
     if (sv.ok()) keepRecord();
     return sv;
@@ -1394,6 +1405,7 @@ struct Run {
         continue;
       }
       m.d0Done = m.d0.accepted || m.d0.carried;
+      if (!m.d0.accepted) m.summed = summedNow();   // the summary itself, as it is now
       m.step = MigrationStep::Rows;
       return save();
     }
@@ -1460,6 +1472,9 @@ struct Run {
     Status s = logTail(lastM, tail);
     if (!s.ok()) return s;
     hi = rowsFrom(lastM);
+    if (!lastM) m.summed = summedNow();   // no row of the earlier engine is in the log: digest 0 alone, or nothing
+    ImportPlan plan;
+    plan.summedUpTo = m.summed;
     std::vector<DayRow> page;
     size_t j = 0;
     for (uint64_t from = hi;;) {
@@ -1468,7 +1483,7 @@ struct Run {
       if (!(s = d.rows->read(from, 0, kRowPage, page, end)).ok()) return s;
       for (const DayRow& r : page) {
         from = r.id;
-        if (!importable(r, 0)) continue;
+        if (!importable(r, plan)) continue;
         Item it;
         rowItem(r, 1, 1, d.tzMinutes, it);
         if (r.role == RowRole::Owner || j >= tail.size() || tail[j] != it.x) return Status::success();
@@ -1642,7 +1657,7 @@ struct RowCounter {
     ++r.conversation;
     if (row.text.empty()) anomaly(r, "empty-text");
     if (row.text.size() > kTier1OwnerText) anomaly(r, "text-over-tier1");
-    if (!re && (f.byRow ? row.summed : row.id <= f.thru)) ++r.covered;
+    if (!re && row.id <= f.thru && (row.summed || !f.byRow)) ++r.covered;
     if (!re && row.id > f.thru && f.shift && row.id <= f.shift) ++r.betweenPointers;
   }
   void time(const DayRow& row) {
@@ -1689,6 +1704,7 @@ Status dryRun(const MigrateDeps& d, MigrationReport& r) {
     ImportPlan p;
     bool any = false;
     run.head = HeadState{};   // planning only: no log is opened (it may write)
+    if (!re && !run.m.d0.have) run.m.summed = run.summedNow();
     if (newest > lo && !(s = run.planBatch(lo, newest, p, any)).ok()) return s;
     r.toImport = p.imported;
     r.toName = p.named;

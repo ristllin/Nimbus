@@ -10,7 +10,8 @@
 //
 // Never answered twice: when its turn starts, a mark says so and names the newest row of the history. The next start
 // finds the mark, and a row of that person after it means that the conversation has the message (an engine 2 turn that
-// was cut is finished there); with no such row the turn had not begun, and it runs, but not a third time.
+// was cut is finished there); with no such row the turn had not begun, and it runs, but not a third time: its sender is
+// told.
 //
 // <data>/waiting, outside mem/, so that a backup does not hold it and a restored one never answers an old message
 // again. It holds a person's words: the folder and its files are the daemon's user's alone. A message is one .json, one
@@ -41,6 +42,15 @@ inline constexpr char kNotKeptLine[] =
 // ... and the sender of one that left the queue because too many wait.
 inline constexpr char kTooManyWaitLine[] =
     "Too many messages are waiting, so your oldest one will not be answered. Send it again later.";
+
+// ... and the sender of one whose turn ended the process twice, which is not tried a third time.
+inline constexpr char kStoppedTwiceLine[] =
+    "The assistant stopped twice while it worked on your message, so it was not answered. Send it again, perhaps in "
+    "other words.";
+// ... and the sender of one that waited while the assistant was stopped for more than a day.
+inline constexpr char kWaitedTooLongLine[] =
+    "Your message waited more than a day while the assistant was stopped, so it was not answered. Send it again if it "
+    "still matters.";
 
 // The Telegram update a message came with, and the bot that had it: every bot counts its own (lane E2-HST1). id 0: none.
 struct TgUpdateId {

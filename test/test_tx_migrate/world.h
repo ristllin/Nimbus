@@ -31,6 +31,7 @@
 #include "nimbus/orch/tx/digest.h"
 #include "nimbus/orch/tx/log.h"
 #include "nimbus/orch/tx/migrate.h"
+#include "nimbus/orch/tx/old_engine.h"
 
 namespace mg {
 

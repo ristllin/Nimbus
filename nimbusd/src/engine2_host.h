@@ -145,6 +145,8 @@ struct Engine2Options {
   // Lane E2-CMP: every paid request for the instance's monthly ceiling: each turn's spend ("turn") and
   // each summarizer request of the compaction ("compact"). Null: not counted.
   std::function<void(const nimbus::orch::TurnSpend& spend, const std::string& tag)> spend;
+  // Lane E2-MOV1: a line of the instance's own to the owner's Telegram chat (rig.h tellTelegram); null: `deliver`.
+  std::function<void(const std::string& line)> tellTelegram;
   // Lane E2-FIX7: the instance's monthly ceiling is reached. Then no engine-2 path makes a paid request: a
   // person's turn on any channel gets kPausedLine, routines wait (reminders still go), and the idle step runs
   // no compaction. Null: never paused.
@@ -155,7 +157,8 @@ struct Engine2Options {
       oldRows;
   std::function<nimbus::orch::ChatFold()> oldFold;
   std::function<void(const std::string& row)> clearOld;   // lane E2-MOV1: /clear, for the earlier engine; `row`: the page's boundary row
-  bool oldFoldByRow = false;   // lane E2-MOV1 (old_chats.h): oldRows marks the rows that record's summary holds
+  bool oldFoldByRow = false;   // lane E2-MOV1 (old_chats.h): oldRows marks the rows of that record's chat
+  bool oldRowsWait = false;    // lane E2-MOV1 (move_in.h): a file of theirs could not be read: no import at this start
   // Lane E2-Z2 (G02): engine 1's rules file (<data>/mem/prefs.txt), copied into the owner's notes at start and after
   // each change (tx::importRules, the device's importRulesOnce); "": none.
   std::string prefsPath;
@@ -662,11 +665,22 @@ class Engine2Host {
     using nimbus::orch::intents::BootAction;
     const bool answered = r.action == BootAction::Resume ? r.outcome.delivered : r.action == BootAction::SendStored;
     const std::string& text = r.action == BootAction::Resume ? r.outcome.text : r.text;
-    if (text.empty()) return;
+    if (text.empty()) {   // the service refused it: why, as captureEnding keeps it after a turn
+      if (owner) bootRefused_ = r.outcome.statusText;
+      if (o_.captureRow && !r.outcome.statusStored.empty()) (void)o_.captureRow(chat, "system", r.outcome.statusStored, "e2");
+      return;
+    }
     if (answered && o_.captureRow) (void)o_.captureRow(chat, "assistant", text, "e2");
     if (owner) bootAnswer_ = text;
   }
   std::string takeBootAnswer() { return std::exchange(bootAnswer_, std::string()); }
+  std::string takeBootRefused() { return std::exchange(bootRefused_, std::string()); }
+  // Lane E2-MOV1: a member's conversation, started at this start for the turn a restart cut (memberFor finishes it and
+  // tells the chat). Past the ceiling nothing is paid: it is finished with the member's next message then.
+  void bootMember(const std::string& chat) {
+    std::string line;
+    if (!paused()) (void)memberFor(chat, roleOf(chat), line);
+  }
 
   // Lane E2-FIX610: the conversation of generation `n` (`known`: its number was read) that a /clear ends keeps no photo
   // copy at the provider.
@@ -1117,6 +1131,7 @@ class Engine2Host {
   void tellOwner(const std::string& line) {
     if (!o_.deliver) return;
     o_.deliver(o_.chatId, line);
+    if (o_.tellTelegram) return o_.tellTelegram(line);   // lane E2-MOV1: waits for a bot that is not reached yet
     const std::string tg = o_.send.ownerChat ? o_.send.ownerChat() : std::string();
     if (!tg.empty() && tg != o_.chatId) o_.deliver(tg, line);
   }
@@ -1658,6 +1673,7 @@ class Engine2Host {
     if (owner && o_.oldRows) d.oldEngine = [this](nimbus::orch::tx::MigrateDeps& m) { return fillOld(m); };
     if (!owner && o_.memberRows)   // lane E2-P-HOST2: the member's own earlier rows, never another chat's
       d.oldEngine = [this, chat](nimbus::orch::tx::MigrateDeps& m) {
+        if (o_.oldRowsWait) return false;
         memberOld_.reset(new nimbus::orch::tx::EpisodicRowSource(
             m.chatKey, [this, chat](const nimbus::orch::MsgQuery& q, nimbus::orch::EpiQueryInfo& info) {
               return o_.memberRows(chat, q, info);
@@ -1901,6 +1917,7 @@ class Engine2Host {
   // The history import's deps from the earlier engine (ChatBindingDeps::oldEngine): its owner rows, its
   // fold record, and the old summary's export to the file store.
   bool fillOld(nimbus::orch::tx::MigrateDeps& m) {
+    if (o_.oldRowsWait) return false;
     oldRows_.reset(new nimbus::orch::tx::EpisodicRowSource(m.chatKey, o_.oldRows));
     m.rows = oldRows_.get();
     if (o_.oldFold) m.fold = nimbus::orch::tx::oldFoldOf(o_.oldFold());
@@ -2068,6 +2085,7 @@ class Engine2Host {
   bool pausedTold_ = false;   // the pause line went out in this turn
   bool cleared_ = false;      // the last clearCommand started a new conversation
   std::string bootAnswer_;    // what a start answered to the owner's cut turn (E2-MOV1)
+  std::string bootRefused_;   // ... or why it could not
   uint64_t lastTurnEnd_ = 0;
   uint32_t upkeepAtMs_ = 0;   // lane E2-Z2 (G01): the park's last upkeep
   plain::SkillToolDeps skillDeps_;   // lane E2-Z2 (G03)

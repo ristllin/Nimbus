@@ -10,7 +10,9 @@
 //   (g) they are bounded in number and size, and a flood past that still runs;
 //   (h) a kill in the turn: before the message is in the conversation it runs again, after it never, and one that
 //       ends the process each time is not tried for ever;
-//   (i) a /clear on the older release, after the message and before its answer, takes the message along.
+//   (i) a /clear on the older release, after the message and before its answer, takes the message along;
+//   (j) a question sent after "/clear yes" is answered, whether the two waited over a Stop or a kill, or the /clear had
+//       run already: messages run in their order, so this release's own /clear ends none that waits.
 #include <sys/stat.h>
 
 #include <chrono>
@@ -42,6 +44,10 @@ struct Instance {
   std::vector<std::string> said;
   bool hold = false;
   bool store = false;   // the turn stores the person's message first, as a real one does
+  std::string holdOn;   // hold only this text
+  std::string clearTags = "ev:clear,e2";   // the row "/clear yes" writes: engine 2's stands in the page's chat
+  std::string boot;     // what the start answered to a turn that was cut
+  std::string told;     // lines to the chats
 
   Instance(const std::string& dir, bool holdFirst) : hold(holdFirst) {
     setenv("NIMBUSD_TG_CHAT_ID", kTg, 1);
@@ -57,14 +63,22 @@ struct Instance {
       std::unique_lock<std::mutex> lk(mu);
       std::string line = chat + ": " + text;
       for (const PhotoIn& p : photos) line += " [" + p.name + " " + std::to_string(p.bytes ? p.bytes->size() : 0) + "]";
-      if (store) (void)rig->captureEngine2Row(chat, "user", text, "e2");
+      const bool clear = text == "/clear yes";
+      if (clear) (void)rig->captureEngine2Row(clearTags == "ev:clear" ? chat : kWebChatId, "system", agent::kClearBoundaryText, clearTags);
+      else if (store) (void)rig->captureEngine2Row(chat, "user", text, "e2");
       said.push_back(line);
       cv.notify_all();
-      cv.wait(lk, [this] { return !hold; });
+      cv.wait(lk, [this, &text] { return !hold || (!holdOn.empty() && text != holdOn); });
     };
+    r.bootAnswer = [this] { return std::exchange(boot, std::string()); };
+    rig->setDeliver([this](const std::string& chat, const std::string& line) { told += chat + ": " + line + "\n"; });
     eng->setEngine2(r);
     eng->keepWaitingIn(dir + "/waiting");
     eng->start();
+  }
+  ~Instance() {   // the thread ends before what its turns write to
+    release();
+    if (eng) eng->stop();
   }
   bool begun(size_t n) {
     std::unique_lock<std::mutex> lk(mu);
@@ -192,7 +206,36 @@ void caseOld(ndtest::Ctx& c) {
   bool there = false;
   for (const auto& m : in.rig->episodic().query(q)) there = there || (m.role == "user" && m.text == "WAITING message.");
   c.ok(there, "it stands in the conversation");
+  c.eq(in.told, std::string("555: ") + kWaitedTooLongLine + "\n", "and its sender reads one line");
   ndtest::rmTree(dir);
+  // Words, a photo without any, and a command, from Telegram and from the page.
+  for (const std::string& chat : {std::string(kTg), std::string(kWebChatId)}) {
+    const std::string more = freshDir("old-more");
+    {
+      Instance old(more, true);
+      old.eng->postMessage(kTg, "RUNNING message.");
+      (void)old.begun(1);
+      old.eng->postMessage(chat, "", 0, nullptr, {photo()});
+      old.eng->postMessage(chat, "/clear yes");
+      std::thread stop([&old] { old.eng->stop(); });
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      old.release();
+      stop.join();
+    }
+    (void)vclock::advance(90000);
+    Instance next(more, false);
+    next.eng->resumeWaiting();
+    next.settle();
+    const std::string line = chat + ": " + kWaitedTooLongLine + "\n";
+    c.eq(next.told, line + line, chat + ": a photo and a command are told too");
+    std::string rows;
+    nimbus::orch::MsgQuery all;
+    all.sessionId = chat;
+    for (const auto& m : next.rig->episodic().query(all)) rows += m.role + ":" + m.text + "\n";
+    const std::string row = std::string("system:") + kWaitedTooLongLine + "\n";
+    c.eq(rows, chat == kTg ? "" : row + row, "no empty row, and no command as if it were said; the page has the line in its history");
+    ndtest::rmTree(more);
+  }
 }
 
 void caseNoVolume(ndtest::Ctx& c) {
@@ -291,11 +334,11 @@ void caseVoiceNote(ndtest::Ctx& c) {
 }
 
 // The volume as a kill leaves it while "The gate code is 9921." has its turn; `stored`: the conversation has it already.
-std::string killedInTheTurn(const std::string& tag, bool stored, const std::string& from = std::string()) {
+std::string killedInTheTurn(const std::string& tag, bool stored, const std::string& from = std::string(), const std::string& chat = kTg) {
   const std::string dir = from.empty() ? freshDir(tag) : from, then = freshDir(tag + "-then");
   Instance in(dir, true);
   in.store = stored;
-  if (from.empty()) in.eng->postMessage(kTg, "The gate code is 9921.");
+  if (from.empty()) in.eng->postMessage(chat, "The gate code is 9921.");
   else in.eng->resumeWaiting();
   (void)in.begun(1);
   (void)std::system(("cp -R '" + dir + "' '" + then + "'").c_str());
@@ -328,12 +371,23 @@ void caseKillInTheTurn(ndtest::Ctx& c) {
   c.eq(nextStart(after), "", "the conversation has it: it is not answered a second time");
   c.eqi((long)kept(after).size(), 0, "and nothing is left of it");
   ndtest::rmTree(after);
-  std::string dir = killedInTheTurn("loop", false);
-  dir = killedInTheTurn("loop2", false, dir);
-  std::string rows;
-  c.eq(nextStart(dir, &rows), "", "a message whose turn ended the process twice is not tried a third time");
-  c.eq(rows, "user: The gate code is 9921.\n", "it stands in the conversation without an answer");
-  ndtest::rmTree(dir);
+  for (const std::string& chat : {std::string(kTg), std::string(kWebChatId)}) {
+    const std::string dir = killedInTheTurn("loop2", false, killedInTheTurn("loop", false, std::string(), chat));
+    for (int start = 0; start < 2; ++start) {
+      Instance in(dir, false);
+      in.eng->resumeWaiting();
+      in.settle();
+      c.eq(in.all(), "", chat + ": a message whose turn ended the process twice is not tried a third time");
+      c.eq(in.told, start ? "" : chat + ": " + kStoppedTwiceLine + "\n", "its sender reads one line, once");
+      std::string rows;
+      nimbus::orch::MsgQuery q;
+      q.sessionId = chat;
+      for (const auto& m : in.rig->episodic().query(q)) rows += m.role + ": " + m.text + "\n";   // the newest first
+      c.eq(rows, (chat == kTg ? "" : std::string("system: ") + kStoppedTwiceLine + "\n") + "user: The gate code is 9921.\n",
+           "it stands in the conversation without an answer, on the page with that line");
+    }
+    ndtest::rmTree(dir);
+  }
 }
 
 // The volume ran an older release in between and the person cleared a conversation there (`where`, `tags` as that
@@ -366,10 +420,66 @@ void caseCleared(ndtest::Ctx& c) {
   std::printf("  (i) a /clear after the message, before its answer\n");
   c.eq(afterClear(kTg, kTg, "ev:clear"), "0", "a message of the cleared chat is dropped, on the volume too");
   c.eq(afterClear(kWebChatId, kWebChatId, "ev:clear"), "0", "so is the page's");
-  c.eq(afterClear(kTg, kWebChatId, "ev:clear,e2"), "0", "this release's /clear is one for all of the owner's chats");
+  c.eq(afterClear(kTg, kWebChatId, "ev:clear,e2"), "555: The surprise party.\n0", "this release's own /clear ran before it, in its order: it is answered");
   c.eq(afterClear(kTg, kTg, "ev:clear", 450), "0", "however much was said since");
-  c.eq(afterClear(kTg, kWebChatId, "ev:clear,e2", 450), "0", "in the page's chat too");
+  c.eq(afterClear(kTg, kWebChatId, "ev:clear,e2", 450), "555: The surprise party.\n0", "however much was said since");
   c.eq(afterClear(kTg, kWebChatId, "ev:clear"), "555: The surprise party.\n0", "an older release's is only for its own chat");
+}
+
+// "/clear yes" and then a question wait in `chat` behind a running turn, and the process ends: by a Stop, by a kill, or by
+// a kill once the /clear has run and the question's turn has begun (`stored`: the conversation has the question).
+enum class Ends { Stop, Kill, KillAfterClear };
+void clearThenAsk(ndtest::Ctx& c, const std::string& chat, Ends how, const char* tags, bool stored) {
+  const std::string dir = freshDir("clearask"), then = freshDir("clearask-then");
+  const char kAsk[] = "What is the capital of France?";
+  {
+    Instance in(dir, true);
+    in.clearTags = tags;
+    in.store = stored;
+    in.eng->postMessage(kTg, "RUNNING message.");
+    (void)in.begun(1);
+    in.eng->postMessage(chat, "/clear yes");
+    in.eng->postMessage(chat, kAsk);
+    if (how == Ends::KillAfterClear) {
+      {
+        std::lock_guard<std::mutex> lk(in.mu);
+        in.holdOn = kAsk;
+        in.cv.notify_all();
+      }
+      (void)in.begun(3);
+    }
+    if (how != Ends::Stop) (void)std::system(("cp -R '" + dir + "' '" + then + "'").c_str());
+    std::thread stop([&in] { in.eng->stop(); });
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    in.release();
+    stop.join();
+  }
+  const std::string at = how == Ends::Stop ? dir : then;
+  Instance next(at, false);
+  next.clearTags = tags;
+  next.boot = "Paris.";
+  next.eng->resumeWaiting();
+  next.settle();
+  const bool asked = how == Ends::KillAfterClear && stored;   // the start itself finished that turn
+  std::string want = how == Ends::Kill && !stored ? "555: RUNNING message.\n" : "";   // cut before the conversation had it
+  if (how != Ends::KillAfterClear) want += chat + ": /clear yes\n";
+  if (!asked) want += chat + ": " + kAsk + "\n";
+  c.eq(next.all(), want, std::string(tags) + (stored ? ", stored" : "") + ": the question is answered, after the /clear");
+  if (asked) c.eq(next.told, chat == kTg ? "555: Paris.\n" : "", "and Telegram hears the answer the start made");
+  c.eqi((long)kept(at).size(), 0, "nothing is left of them");
+  ndtest::rmTree(dir);
+  ndtest::rmTree(then);
+}
+
+void caseClearThenAsk(ndtest::Ctx& c) {
+  std::printf("  (j) \"/clear yes\", then a question\n");
+  for (const std::string& chat : {std::string(kTg), std::string(kWebChatId)})
+    for (const Ends how : {Ends::Stop, Ends::Kill, Ends::KillAfterClear}) {
+      clearThenAsk(c, chat, how, "ev:clear,e2", false);
+      if (how != Ends::KillAfterClear) clearThenAsk(c, chat, how, "ev:clear", false);   // engine 1 serves the next start
+    }
+  clearThenAsk(c, kTg, Ends::KillAfterClear, "ev:clear,e2", true);
+  clearThenAsk(c, kWebChatId, Ends::KillAfterClear, "ev:clear,e2", true);
 }
 
 }  // namespace
@@ -390,6 +500,7 @@ int main() {
   caseVoiceNote(c);
   caseKillInTheTurn(c);
   caseCleared(c);
+  caseClearThenAsk(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }
