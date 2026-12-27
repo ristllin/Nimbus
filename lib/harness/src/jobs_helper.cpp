@@ -13,11 +13,11 @@ namespace orch = nimbus::orch;
 namespace tr = plain::texts::tool_results;
 
 // The saved skill and the chat's block of a start, as they are now.
-void JobEngine::giveSkillAndChat(const std::string& skill, const std::string& chatId, bool unattended,
+void JobEngine::giveSkillAndChat(const std::string& skill, const std::string& chatId, bool noChat,
                                  plain::HelperStart& s) const {
   s.skillId = skill;
   if (!skill.empty() && d_.resolveSkill) s.skill = d_.resolveSkill(skill);
-  if (d_.chatContext && !unattended) s.chat = d_.chatContext(chatId);   // none for a turn nobody wrote (RB-Q2a)
+  if (d_.chatContext && !noChat) s.chat = d_.chatContext(chatId);
 }
 
 bool JobEngine::isPlainSkill(const std::string& skill) const {
@@ -30,7 +30,7 @@ bool JobEngine::isPlainSkill(const std::string& skill) const {
 plain::HelperStart JobEngine::planStart(const orch::Spawn& s, const std::string& chatId) {
   plain::HelperStart plan;
   if (!checksStarts()) return plan;
-  giveSkillAndChat(s.skill, chatId, origin_.unattended, plan);
+  giveSkillAndChat(s.skill, chatId, origin_.unattended || s.fresh, plan);   // unattended: a turn nobody wrote (RB-Q2a)
   const std::vector<std::string> none;   // ruling 76: a turn nobody is writing gives no files, and its start says so
   plain::checkStart(d_.helperFiles, {chatId, s.task, origin_.unattended ? none : s.attach}, /*load=*/false, plan);
   if (!plan.cannot.empty()) return plan;
@@ -44,7 +44,7 @@ plain::HelperStart JobEngine::planStart(const orch::Spawn& s, const std::string&
 // Its files are looked up again: the start may have waited for a free place. One that left, grew or can no longer be read,
 // or that nobody takes any more, ends it here, before anything is sent or paid.
 bool JobEngine::loadStart(const PendingSpawn& p, plain::HelperStart& got) {
-  giveSkillAndChat(p.skill, p.chatId, p.unattended, got);
+  giveSkillAndChat(p.skill, p.chatId, p.unattended || p.fresh, got);
   plain::checkStart(d_.helperFiles, {p.chatId, p.task, p.attach}, /*load=*/true, got);
   if (got.cannot.empty()) got.cannot = whereItRuns(p, got);
   if (got.cannot.empty()) return true;

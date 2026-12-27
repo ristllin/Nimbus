@@ -121,7 +121,9 @@ struct Tools {
 
   // agent_start's arguments as a spawn; false when one is not valid.
   bool spawnOf(ArduinoJson::JsonObjectConst a, orch::Spawn& s) const {
-    if (!onlyKeys(a, {"name", "task", "files", "provider", "model", "category", "skill", "connector"})) return false;
+    if (!onlyKeys(a, {"name", "task", "files", "provider", "model", "category", "skill", "connector", "fresh"})) return false;
+    if (!a["fresh"].isNull() && !a["fresh"].is<bool>()) return false;
+    s.fresh = a["fresh"] | false;
     s.name = str(a, "name");
     s.task = str(a, "task");
     s.model = str(a, "model");
@@ -346,39 +348,47 @@ static bool briefRow(const orch::EpisodicMessage& m) {
   return ("," + m.tags + ",").find(",ev:ntc,") == std::string::npos && m.tags.rfind(kFireRowTag, 0) != 0;
 }
 
-constexpr size_t kRowMax = 300;   // engine 1's preview row
-
-static std::string cutAt(const std::string& text, size_t max) {
-  return text.substr(0, (size_t)nimbus::utf8CapLen(text.data(), (int)text.size(), (int)max));
-}
-
 static bool markedRow(const orch::EpisodicMessage& m) {
   return ("," + m.tags + ",").find("," + std::string(orch::tx::kOutsideTag) + ",") != std::string::npos;
 }
 
-static std::string fencedWords(const std::string& text) {
-  return fenceOutsideContent(cutAt(text, kRowMax - fenceOutsideContent(std::string()).size()));
+// The bytes of a line break at t[i], 0 for none: a message must not open a line of its own, so NEL, LS and PS count too.
+static size_t breakAt(const std::string& t, size_t i) {
+  const auto at = [&t](size_t k) { return k < t.size() ? (unsigned char)t[k] : 0; };
+  const unsigned char c = at(i);
+  if (c == '\n' || c == '\r' || c == '\v' || c == '\f' || (c >= 0x1C && c <= 0x1E)) return 1;
+  if (c == 0xC2 && at(i + 1) == 0x85) return 2;
+  return c == 0xE2 && at(i + 1) == 0x80 && (at(i + 2) == 0xA8 || at(i + 2) == 0xA9) ? 3 : 0;
 }
 
-void fenceBriefRow(orch::EpisodicMessage& m) {
-  if (markedRow(m)) m.text = fencedWords(m.text);
+static std::string onOneLine(const std::string& text) {
+  std::string out;
+  out.reserve(text.size());
+  for (size_t i = 0; i < text.size();) {
+    const size_t br = breakAt(text, i);
+    if (br) out += ' ';
+    else out += text[i];
+    i += br ? br : 1;
+  }
+  return out;
 }
 
-std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, size_t maxRows, size_t capBytes,
-                         const std::string& clearedThru) {
+// A message's words for a brief: whole, or cut between words with what is missing.
+static std::string briefWords(const std::string& text) {
+  if (text.size() <= kBriefRowMax) return text;
+  size_t end = (size_t)nimbus::utf8CapLen(text.data(), (int)text.size(), (int)kBriefRowMax);
+  const size_t gap = text.find_last_of(" \t\n\r", end);
+  if (gap != std::string::npos && gap >= kBriefRowMin) end = gap;   // a word longer than the room between is cut
+  return text.substr(0, end) + tr::kBriefCut + std::to_string(text.size() - end) + tr::kBriefCutMore;
+}
+
+std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, const std::string& clearedThru) {
   std::vector<std::string> lines;   // newest first
-  size_t total = 0;
   for (const orch::EpisodicMessage& m : newestFirst) {
-    if (lines.size() >= maxRows) break;
-    if (clearBoundary(m, clearedThru)) break;
+    if (lines.size() >= kBriefRows || clearBoundary(m, clearedThru)) break;
     if (!briefRow(m)) continue;
-    std::string text = markedRow(m) ? fencedWords(m.text) : cutAt(m.text, kRowMax);
-    for (char& c : text)
-      if (c == '\n' || c == '\r') c = ' ';
-    std::string line = m.role + ": " + text + "\n";
-    if (total + line.size() > capBytes) break;
-    total += line.size();
-    lines.push_back(std::move(line));
+    const std::string words = briefWords(m.text);
+    lines.push_back(m.role + ": " + onOneLine(markedRow(m) ? fenceOutsideContent(words) : words) + "\n");
   }
   if (lines.empty()) return std::string();
   std::string out = tr::kBriefContext;

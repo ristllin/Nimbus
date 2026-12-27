@@ -1354,6 +1354,7 @@ bool JobEngine::enqueueSpawn(const orch::Spawn& s, const std::string& chatId, bo
   pp->task   = s.task.substr(0, taskMax);   // PSRAM string
   pp->attach = s.attach;
   pp->quiet = quiet;
+  pp->fresh = s.fresh;
   if (Run* r = findRun(origin_.run))
     if (r->spawns < 0xFF) ++r->spawns;
   pp->run = origin_.run;
@@ -1740,7 +1741,7 @@ std::string JobEngine::briefText(const PendingSpawn& p) const {
   // Conversation context (Release B4): what the owner and head were just
   // discussing, so a spawn like "book the place we talked about" is actionable.
   // Appended AFTER the task so the task stays the lead instruction.
-  if (d_.chatContext && !p.unattended) {   // no chat context for a turn nobody wrote (RB-Q2a)
+  if (d_.chatContext && !p.unattended && !p.fresh) {   // no chat context for a turn nobody wrote (RB-Q2a)
     std::string cctx = d_.chatContext(p.chatId);
     if (!cctx.empty()) instruction += "\n\n" + cctx;
   }

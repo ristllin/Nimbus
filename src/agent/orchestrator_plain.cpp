@@ -3348,12 +3348,11 @@ void jobFileDeps(JobEngine::Deps& d) {
     static const char kFileSaved[] = "[file saved: ";   // the JobEngine records "[saved: p/f]" among the saved files
     return note.rfind(kFileSaved, 0) == 0 ? "[saved: " + note.substr(sizeof(kFileSaved) - 1) : note;
   };
-  // G45: the brief carries the chat's recent conversation (engine 1's chatContext: 6 rows of 12 read, its
-  // 1,200 B), in an attended spawn only (jobs.cpp).
+  // G45: the brief carries the chat's last messages, in an attended spawn only (jobs.cpp).
   d.chatContext = [](const std::string& chatId) -> std::string {
     if (chatId.empty() || chatId == "system") return std::string();
-    const std::vector<nimbus::orch::EpisodicMessage> rows = briefRows(chatId, 12);
-    return plain::briefContext(rows, 6, 1200, clearedThru(chatId));
+    const std::vector<nimbus::orch::EpisodicMessage> rows = briefRows(chatId, plain::kBriefRowsRead);
+    return plain::briefContext(rows, clearedThru(chatId));
   };
   d.loadStopping = [] { return smallFile(kStopListPath); };
   d.saveStopping = [](const std::string& text) {

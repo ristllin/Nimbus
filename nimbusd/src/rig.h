@@ -39,7 +39,7 @@
 #include "nimbus/cloud/relay_slot.h"   // kBusyBody
 #include "nimbus/docs_pack.h"
 #include "nimbus/harness/conversation.h"
-#include "nimbus/harness/plain/agents.h"          // fenceBriefRow (E2-SML3)
+#include "nimbus/harness/plain/agents.h"          // briefContext
 #include "nimbus/harness/plain/chat_commands.h"   // hostedHelpText: engine 2's /help (E2-PAR1)
 #include "engine2_parity.h"   // lane E2-P-HOST2: engine 2's sub-agent files and its rows
 #include "nimbus/harness/dream.h"
@@ -3946,11 +3946,9 @@ class NimbusdRig {
     return hosted::localTime(vclock::now(), "%Y-%m-%d %H:%M %Z (%A)");
   }
 
-  // The spawning chat's recent window for the sub-agent brief (device chatContext):
-  // the same digest builder, so each row is flattened to one line (a newline in a
-  // relayed calendar/Slack text cannot forge an "owner:" line) and clipped
-  // UTF-8-safe (a torn character is invalid JSON the provider rejects), within the
-  // device's brief budget.
+  // The spawning chat's last messages for the sub-agent brief, as the device's chatContext: on engine 2 the same block
+  // (plain::briefContext), on engine 1 the digest: one flattened line a row, clipped UTF-8-safe. Neither goes past a /clear or
+  // carries job rows: a raw fallback holds sub-agent web text and must not ride the next brief as conversation.
   std::string spawnContext(const std::string& chat) {
     if (chat.empty() || chat == "system") return std::string();
     orch::MsgQuery q;
@@ -3958,18 +3956,14 @@ class NimbusdRig {
     q.haveKind = true;
     q.kind = orch::MsgKind::Message;
     q.alsoKinds = {orch::MsgKind::Image, orch::MsgKind::File, orch::MsgKind::Audio};
-    q.limit = 12;   // 6 shown; headroom for the skipped job-delivery rows
-    // Not past a /clear, no job rows (device chatContext): a raw fallback carries
-    // sub-agent web text, and it must not ride the next brief as conversation.
-    auto rows = agent::liveConversation(overlay_.query(q), std::string(), 6);
+    q.limit = opt_.engine == 2 ? agent::plain::kBriefRowsRead : 12;   // engine 1: 6 shown, headroom for the skipped rows
+    if (opt_.engine == 2) return agent::plain::briefContext(overlay_.query(q));
+    const auto rows = agent::liveConversation(overlay_.query(q), std::string(), 6);
     if (rows.empty()) return std::string();
-    if (opt_.engine == 2)   // E2-SML3 N6, as the device's briefContext: a marked text stands there as data
-      for (orch::EpisodicMessage& m : rows) agent::plain::fenceBriefRow(m);
-    return (opt_.engine == 2 ? agent::plain::texts::tool_results::kBriefContext
-                             : "[CONTEXT] (the conversation this task came from, oldest first)\n") +
+    return "[CONTEXT] (the conversation this task came from, oldest first)\n" +
            agent::dream::buildEpisodicDigest(rows, kSpawnBriefBytes);
   }
-  static constexpr size_t kSpawnBriefBytes = 1200;   // device brief budget at the 200K anchor
+  static constexpr size_t kSpawnBriefBytes = 1200;   // engine 1's device brief budget at the 200K anchor
 
   // ---- episodic helpers -----------------------------------------------------
   // Append one chat row and return its id. Every row gets the device's id shape

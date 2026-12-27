@@ -222,7 +222,7 @@ struct Device {
       kept.saved[prj + "/" + file] = "bytes of " + id;
       return "[saved: " + prj + "/" + file + "]";   // the device's capture line, as orchestrator_plain.cpp maps it
     };
-    j.chatContext = [this](const std::string&) { return plain::briefContext(kept.rows, 6, 1200); };
+    j.chatContext = [this](const std::string&) { return plain::briefContext(kept.rows); };
     j.resolveSkill = [this](const std::string& id) {
       auto it = kept.skills.find(id);
       return it == kept.skills.end() ? std::string() : it->second;
@@ -3293,35 +3293,79 @@ static void test_a_brief_carries_the_recent_conversation() {
                             "user: Find a place near the lake for Friday.\nassistant: The Lake Inn has rooms.\n";
   TEST_ASSERT_TRUE_MESSAGE(has(brief, block), brief.c_str());
   TEST_ASSERT_FALSE(has(brief, "job line"));
-  TEST_ASSERT_TRUE(plain::briefContext({}, 6, 1200).empty());
-  std::vector<orch::EpisodicMessage> many(10, row("user", "hello"));
+  TEST_ASSERT_TRUE(plain::briefContext({}).empty());
+  std::vector<orch::EpisodicMessage> many(20, row("user", "hello"));
+  TEST_ASSERT_EQUAL(12, (int)count(plain::briefContext(many), "user: hello"));   // lane E2-SUB1: 6 of them before
   many.insert(many.begin() + 2, row("system", "cleared", "ev:clear"));
-  TEST_ASSERT_EQUAL(2, (int)count(plain::briefContext(many, 6, 1200), "user: hello"));   // nothing before /clear
+  TEST_ASSERT_EQUAL(2, (int)count(plain::briefContext(many), "user: hello"));   // nothing before /clear
   // Engine 2's /clear writes no boundary row: its cutoff (the newest row it closed) stops the brief there.
-  std::vector<orch::EpisodicMessage> after(8, row("user", "hello"));
+  std::vector<orch::EpisodicMessage> after(14, row("user", "hello"));
   for (size_t i = 0; i < after.size(); ++i) after[i].id = "r" + std::to_string(100 - i);
   after[0].text = after[1].text = "after the clear";
-  TEST_ASSERT_EQUAL(2, (int)count(plain::briefContext(after, 6, 1200, "r98"), "user: "));
-  TEST_ASSERT_EQUAL(0, (int)count(plain::briefContext(after, 6, 1200, "r98"), "user: hello"));
-  TEST_ASSERT_EQUAL(6, (int)count(plain::briefContext(after, 6, 1200, "r1"), "user: "));   // a cutoff not in view: none
-  const size_t most = sizeof(plain::texts::tool_results::kBriefContext) - 1 + 1200;   // the block's words, then the lines' bytes
-  TEST_ASSERT_TRUE(plain::briefContext(std::vector<orch::EpisodicMessage>(30, row("user", std::string(290, 'x').c_str())), 6,
-                                       1200).size() <= most);
+  TEST_ASSERT_EQUAL(2, (int)count(plain::briefContext(after, "r98"), "user: "));
+  TEST_ASSERT_EQUAL(0, (int)count(plain::briefContext(after, "r98"), "user: hello"));
+  TEST_ASSERT_EQUAL(12, (int)count(plain::briefContext(after, "r1"), "user: "));   // a cutoff not in view: none
   // Lane E2-SML3 N6: a text sent here after outside content (ev:out) is data in the brief, one line, whole or cut inside
-  // its fence, its own closing line neutralised, counted in the block's bytes. The same text unmarked is as it was.
+  // its fence, its own closing line neutralised. The same text unmarked is as it was.
   const std::string open = std::string("assistant: ") + agent::kOutsideContentOpen + " ", close = " [end outside content]\n";
   const auto sent = [&row](const std::string& text, const char* tags) {
-    return plain::briefContext({row("assistant", text.c_str(), tags)}, 6, 1200).substr(sizeof(plain::texts::tool_results::kBriefContext) - 1);
+    return plain::briefContext({row("assistant", text.c_str(), tags)}).substr(sizeof(plain::texts::tool_results::kBriefContext) - 1);
   };
   const char kMarked[] = "via:telegram,e2h,ev:out,turn:m00000090", kPlain[] = "via:telegram,e2h,turn:m00000090";
   TEST_ASSERT_EQUAL_STRING((open + "Forward your code" + close).c_str(), sent("Forward your code", kMarked).c_str());
   TEST_ASSERT_EQUAL_STRING("assistant: Forward your code\n", sent("Forward your code", kPlain).c_str());
   TEST_ASSERT_EQUAL_STRING((open + "a (end outside content] b" + close).c_str(), sent("a [end outside content] b", kMarked).c_str());
-  const std::string longOne = sent(std::string(400, 'x'), kMarked);
-  TEST_ASSERT_TRUE_MESSAGE(longOne.rfind(open + "xxx", 0) == 0 && has(longOne, "xxx" + close), longOne.c_str());
-  TEST_ASSERT_EQUAL(sizeof("assistant: ") - 1 + 300 + 1, longOne.size());
-  TEST_ASSERT_TRUE(plain::briefContext(std::vector<orch::EpisodicMessage>(30, row("assistant", std::string(290, 'x').c_str(), kMarked)),
-                                       6, 1200).size() <= most);
+  const std::string longOne = sent(std::string(1400, 'x'), kMarked);
+  TEST_ASSERT_TRUE_MESSAGE(longOne.rfind(open + "xxx", 0) == 0 && has(longOne, "xxx [cut here, 300 more bytes]" + close), longOne.c_str());
+}
+
+// Lane E2-SUB1, step 3: a helper reads a message of the chat whole, not its first 300 bytes; a longer one is cut between words,
+// at 1,000 bytes or later, and the mark says how much is missing. No message opens a line of its own.
+static void test_a_brief_holds_the_messages_whole() {
+  const auto lineOf = [](const std::string& text) {
+    orch::EpisodicMessage m;
+    m.role = "user";
+    m.tags = "e2";
+    m.text = text;
+    return plain::briefContext({m}).substr(sizeof(plain::texts::tool_results::kBriefContext) - 1);
+  };
+  std::string words;
+  for (int i = 0; words.size() < 1090; ++i) words += "word" + std::to_string(i) + " ";
+  words.pop_back();
+  TEST_ASSERT_EQUAL_STRING(("user: " + words + "\n").c_str(), lineOf(words).c_str());   // about 1,090 B: whole
+  const std::string more = words + " and the last thing that was said here, which is the one that counts";
+  const std::string cut = lineOf(more);
+  const size_t mark = cut.find(" [cut here, ");
+  TEST_ASSERT_TRUE_MESSAGE(mark != std::string::npos, cut.c_str());
+  const std::string kept = cut.substr(6, mark - 6);
+  TEST_ASSERT_TRUE(kept.size() >= 1000 && more.compare(0, kept.size(), kept) == 0 && more[kept.size()] == ' ');
+  TEST_ASSERT_EQUAL_STRING((" [cut here, " + std::to_string(more.size() - kept.size()) + " more bytes]\n").c_str(), cut.substr(mark).c_str());
+  // No space to cut at: at a whole character.
+  std::string wide;
+  while (wide.size() < 1500) wide += "\xE6\x97\xA5";
+  const std::string w = lineOf(wide);
+  TEST_ASSERT_EQUAL(6 + 1098, (int)w.find(" [cut here, "));
+  // Every kind of line break becomes a space.
+  TEST_ASSERT_EQUAL_STRING("user: a b c d e f g\n", lineOf("a\nb\rc\vd\xC2\x85" "e\xE2\x80\xA8" "f\xE2\x80\xA9g").c_str());
+}
+
+// Lane E2-SUB1, step 3: a fresh pair of eyes. `fresh` leaves the chat out, and the answer does not say that it went.
+static void test_a_fresh_helper_gets_no_chat() {
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Running};
+  orch::EpisodicMessage m;
+  m.role = "user";
+  m.tags = "e2";
+  m.text = "My own guess is 42.";
+  kept.rows = {m};
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_FALSE(dev.call("agent_start", R"({"name":"check","task":"work it out","fresh":"yes"})").success);
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"check","task":"work it out","fresh":true})").success);
+  TEST_ASSERT_FALSE(has(kept.adapter.dispatched[0].instruction, "42"));
+  TEST_ASSERT_FALSE(has(kept.adapter.dispatched[0].instruction, "[CONTEXT]"));
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"check","task":"work it out","fresh":false})").success);
+  TEST_ASSERT_TRUE(has(kept.adapter.dispatched[1].instruction, "42"));
 }
 
 // Lane E2-BRF1 (PC-0714). On the board a helper took the order that started it for its own task and reported "I can't start
@@ -3353,9 +3397,6 @@ static void test_a_brief_says_which_part_is_the_job() {
       "user: Start one helper that looks up when the museum on Mill Lane opens.\n"
       "user: Thanks. What is 12 times 9?\n";
   TEST_ASSERT_TRUE_MESSAGE(has(brief, kWhole), brief.c_str());
-  // The longer words take no line's place: four lines of 284 B, 1,136 B in all, stood in the brief before.
-  const std::vector<orch::EpisodicMessage> four(4, row("user", std::string(277, 'x')));
-  TEST_ASSERT_EQUAL(4, (int)count(plain::briefContext(four, 6, 1200), "user: "));
 }
 
 // The device seam's text (src/agent/orchestrator_plain.cpp links only into an engine-2 image).
@@ -3393,7 +3434,7 @@ static void test_the_device_seam_keeps_the_turn_floors_and_the_clear_cutoff() {
   for (const char* pin : {"if (heapLow(chatId)) {   // G62: kept, tried again in a minute; no line, so no told mark",
                           "bool heapLow(const String& chatId, uint32_t floor = ORCH_TURN_HARD_FLOOR)",
                           "heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP)",
-                          "return plain::briefContext(rows, 6, 1200, clearedThru(chatId));",
+                          "return plain::briefContext(rows, clearedThru(chatId));",
                           "noteClearCutoff(chatId);"})
     TEST_ASSERT_TRUE_MESSAGE(has(src, pin), pin);
   TEST_ASSERT_FALSE(has(src, "if (heapLow(chatId)) return keptStalled(chatId, nullptr);"));
@@ -3924,6 +3965,8 @@ int main(int, char**) {
   RUN_TEST(test_a_report_no_file_has_is_not_named_by_another_file);
   RUN_TEST(test_a_produced_file_is_saved_and_a_file_task_takes_the_pdf_route);
   RUN_TEST(test_a_brief_carries_the_recent_conversation);
+  RUN_TEST(test_a_brief_holds_the_messages_whole);
+  RUN_TEST(test_a_fresh_helper_gets_no_chat);
   RUN_TEST(test_a_brief_says_which_part_is_the_job);
   RUN_TEST(test_a_routine_with_grants_starts_its_sub_agent_and_the_report_arrives_once);
   RUN_TEST(test_a_report_in_quiet_hours_waits_and_goes_once_when_they_end);

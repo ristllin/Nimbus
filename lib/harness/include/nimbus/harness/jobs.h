@@ -639,6 +639,7 @@ class JobEngine {
     bool connectors = false;   // ...with the owner's routine switch on
     uint32_t run = 0;          // its run (SpawnOrigin::run)
     bool routine = false;      // lane E2-Z41: a routine's own turn started it (unattended, not a report wave)
+    bool fresh = false;        // lane E2-SUB1: Spawn::fresh
   };
   bool runAdmits(const std::string& chatId, const nimbus::orch::Spawn& s);
   // Which dispatched jobs asked for live data (a status, today's figures):
@@ -656,7 +657,7 @@ class JobEngine {
   // Lane E2-SUB1 (jobs_helper.cpp), a host with helperFiles. loadStart: the skill, the chat and the files as they are now,
   // read into memory. False: a file of it can no longer go, or no provider can take it; told, nothing sent.
   bool loadStart(const PendingSpawn& p, plain::HelperStart& got);
-  void giveSkillAndChat(const std::string& skill, const std::string& chatId, bool unattended, plain::HelperStart& s) const;
+  void giveSkillAndChat(const std::string& skill, const std::string& chatId, bool noChat, plain::HelperStart& s) const;
   // Sets got.runsOn, the provider and model a dispatch of `p` would take now (nothing is started, told or noted). Returns why
   // its photos and PDFs cannot go there, and who takes them; "" when they can.
   std::string whereItRuns(const PendingSpawn& p, plain::HelperStart& got);

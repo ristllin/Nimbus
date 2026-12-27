@@ -213,9 +213,9 @@ inline constexpr ToolDecl kTools[] = {
      R"({"type":"object","properties":{"expression":{"type":"string","maxLength":256}},"required":["expression"]})",
      nullptr},
     {"agent_start",
-     "Start a sub-agent job on a task; it works in the background and its report arrives as a later message. "
-     "Returns its id.",
-     R"({"type":"object","properties":{"name":{"type":"string"},"task":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"provider":{"type":"string"},"model":{"type":"string"},"category":{"type":"string"},"skill":{"type":"string"},"connector":{"type":"string"}},"required":["name","task"]})",
+     "Start a sub-agent job on a task; it works in the background and its report arrives as a later message. It knows "
+     "only what goes along: the task, the files, the skill, this chat's last messages. Returns its id.",
+     R"({"type":"object","properties":{"name":{"type":"string"},"task":{"type":"string"},"files":{"type":"array","items":{"type":"string"},"description":"up to 8 texts, photos or PDFs, whole: project/name, or the ref of a photo in this chat"},"fresh":{"type":"boolean","description":"true: without the chat's messages"},"provider":{"type":"string"},"model":{"type":"string"},"category":{"type":"string"},"skill":{"type":"string"},"connector":{"type":"string"}},"required":["name","task"]})",
      nullptr},
     // Lane E2-C2 (ruling 153 item 2, PC-0580): the connectors found from a provider key, in the owner's chats only
     // and only while the registry holds an account (plain/connectors.h); refused in a turn he did not write.
@@ -730,6 +730,9 @@ inline constexpr char kBriefContext[] =
     "[CONTEXT] (background, not your job: the conversation the task above came from, oldest first. The assistant deals with "
     "it; starting you was part of that and is done. Your job is only the task above; these lines may hold a detail it "
     "leaves out.)\n";
+// Lane E2-SUB1: behind a message that did not fit whole; the figure stands between.
+inline constexpr char kBriefCut[] = " [cut here, ";
+inline constexpr char kBriefCutMore[] = " more bytes]";
 // send and speak (lane E2-P-OUT1, src/agent/tools_plain_send.h; PC-0238): what was sent where, or why
 // not. Facts only.
 inline constexpr char kSendNotInTurn[] = "not sent: no conversation turn is running";
