@@ -216,7 +216,15 @@ void caseAgents(ndtest::Ctx& c) {
   c.ok(has(h.model.last().body, "agent_start"), "the request offers agent_start");
   c.eq(nimbusd::persistAgentReport(h.files, "agents", "tea-shops", "j7", "Three shops sell oolong."),
        "[saved: agents/j7-tea-shops.md]", "a report is saved whole under agents/");
-  c.eq(slurp(dir + "/mem/files/agents/j7-tea-shops.md"), "Three shops sell oolong.", "...with every byte");
+  c.eq(slurp(dir + "/mem/files/agents/j7-tea-shops.md"), "Three shops sell oolong.\n", "...with every byte, its last line ended");
+  // Lane E2-HST1 (item 104): a report is a whole file: no reader is told that a write may have been cut short.
+  for (const char* text : {"One line.", "One line.\n", "Two\n\nlines.\r\n", "It ends in a list:\n- tea"}) {
+    c.eq(nimbusd::persistAgentReport(h.files, "agents", "ends", "j9", text), "[saved: agents/j9-ends.md]", "a report is saved");
+    const std::string kept = slurp(dir + "/mem/files/agents/j9-ends.md"), said = text;
+    c.eq(kept, said.back() == '\n' ? said : said + "\n", "...as it was written, its last line ended once");
+  }
+  c.eq(nimbusd::persistAgentReport(h.files, "agents", "none", "j9", ""), "[saved: agents/j9-none.md]", "an empty report");
+  c.eq(slurp(dir + "/mem/files/agents/j9-none.md"), "", "...stays empty");
   // Lane E2-P-SUB2: a member's report is filed under that member: they read it, another member does not.
   const nimbus::orch::Principal m777 = nimbus::orch::principalForRole("777", nimbus::orch::Role::User);
   const nimbus::orch::Principal m888 = nimbus::orch::principalForRole("888", nimbus::orch::Role::User);
@@ -224,13 +232,17 @@ void caseAgents(ndtest::Ctx& c) {
        "[saved: agents/j8-scan.md]", "a member's report is saved under agents/");
   const nimbus::orch::FileEntry* row = h.files.toolsIndex().find("agents", "j8-scan.md");
   c.ok(row && std::string(row->owner.c_str()) == m777.ns, "...filed under that member");
-  c.eq(nimbusd::hostedReadDoc(h.files, m777, "agents", "j8-scan.md"), "Member findings.", "...who reads it");
+  c.eq(nimbusd::hostedReadDoc(h.files, m777, "agents", "j8-scan.md"), "Member findings.\n", "...who reads it");
   c.eq(nimbusd::hostedReadDoc(h.files, m888, "agents", "j8-scan.md"), "", "...and another member does not");
   const agent::plain::Status st = ndtest::reportTurn(*h.host, "owner", "job0007", "three shops sell oolong.");
   c.ok(st.ok(), "the report runs as its own turn");
   c.ok(has(h.model.last().body, "three shops sell oolong"), "...carrying the report");
   c.ok(!has(slurp(dir + "/mem/notes/owner.md"), "oolong") && has(slurp(dir + "/mem/notes/owner.pending.md"), "oolong"),
        "the report is outside content: its note change waits on the pending shelf");
+  h.model.push(sp::call("read_file", R"({"path":"agents/j7-tea-shops.md"})"));
+  h.model.push(sp::say("Three."));
+  (void)h.host->say("owner", "read the report again", "web");
+  c.ok(has(h.model.last().body, "Three shops sell oolong.") && !has(h.model.last().body, "cut short"), "a read of it has no note that a write was cut short");
   ndtest::rmTree(dir);
 }
 
@@ -454,6 +466,7 @@ void caseState(ndtest::Ctx& c) {
       c.ok(s.status == 200 && has(s.body, "\"engine\":2") && has(s.body, "\"fw\":\"" NIMBUS_FW_VERSION_ENGINE2 "\"") &&
                has(s.body, "\"turnCount\":3"),
            "engine 2: /api/state names engine 2, its version line and its turns");
+      c.ok(has(s.body, "\"build\":\"" NIMBUS_FW_VERSION_ENGINE2 "\""), "...and its build is that version, not engine 1's");
       const Resp p = req(cl, port, "POST", "/api/engine", "engine=1");
       c.ok(p.status == 200 && has(p.body, "\"engine\":2") && has(p.body, "\"engineNext\":1") &&
                has(p.body, "\"engineFrom\":\"instance\""),
@@ -463,6 +476,7 @@ void caseState(ndtest::Ctx& c) {
     } else {
       c.ok(s.status == 200 && has(s.body, "\"engine\":1") && has(s.body, "\"fw\":\"" NIMBUS_FW_VERSION "\""),
            "engine 1: /api/state names engine 1 and its own version line");
+      c.ok(has(s.body, "\"build\":\"" NIMBUS_FW_BUILD "\""), "...and its own build");
     }
     http.stop();
     eng.stop();

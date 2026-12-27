@@ -32,6 +32,7 @@
 #include "engine_thread.h"
 #include "reply_buffer.h"
 #include "rig.h"
+#include "nimbus/harness/plain/photo_sight.h"   // seesPhotos
 #include "nimbus/harness/router_catalog.h"   // kCatalogMaxRows - the bound
 #include "test_util.h"
 #include "web_api.h"
@@ -444,6 +445,53 @@ static void testHostedPickerUsesTheDeviceShortList(ndtest::Ctx& c) {
   clearEnv();
 }
 
+// Lane E2-HST1 (item 112): whether a head sees photos is the provider's own word where its list says so, as on a device
+// (store.cpp modelImageInput), over the name rule: a model the names do not know, and one they take for a seeing one. Without a
+// list, without the row, or where the router's row does not say, the name rule stands; engine 1 keeps its own.
+static void testTheListSaysWhoSeesPhotos(ndtest::Ctx& c) {
+  std::printf("  -- (q) the harvested list says which model takes photos --\n");
+  const std::string row = R"(","object":"model","created":1792347947,"owned_by":"mistralai","capabilities":{"completion_chat":true,)"
+                          R"("function_calling":true,"vision":)";
+  const std::string mistral = R"({"object":"list","data":[{"id":"zai-glm-5-4)" + row + R"(true},"max_context_length":262144,"aliases":[]},)"
+                              R"({"id":"mistral-large-latest)" + row + R"(false},"max_context_length":262144,"aliases":[]}]})";
+  const std::string router = R"({"object":"list","data":[{"id":"mistral/zai-glm-5-4","object":"model","owned_by":"mistral","size_class":"large","vision":true},)"
+                             R"({"id":"anthropic/claude-sonnet-5","object":"model","owned_by":"anthropic","size_class":"medium","vision":false},)"
+                             R"({"id":"openai/gpt-5.6","object":"model","owned_by":"openai","size_class":"large"}]})";
+  struct Ask {
+    const char *provider, *model;
+    bool byName, byList;
+  };
+  const struct { const char* slug; const char* env; std::string list; std::vector<Ask> asks; } cases[] = {
+      {"mistral", "MISTRAL_API_KEY", mistral, {{"mistral", "zai-glm-5-4", false, true}, {"mistral", "mistral-large-latest", true, false},
+                                               {"mistral", "mistral-medium-latest", true, true}, {"anthropic", "claude-sonnet-5", true, true}}},
+      {"cumulo", "CUMULO_API_KEY", router, {{"cumulo", "mistral/zai-glm-5-4", false, true}, {"cumulo", "anthropic/claude-sonnet-5", true, false},
+                                            {"cumulo", "openai/gpt-5.6", true, true}}}};
+  for (const auto& k : cases)
+    for (const int engine : {2, 1}) {
+      clearEnv();
+      setenv(k.env, kKey, 1);
+      FakeHttpTransport tx;
+      Exchange e;
+      e.status = 200;
+      e.body = k.list;
+      tx.script.push_back(e);
+      Config cfg;
+      NimbusdRig::Options o = opts(std::string("pv-q-") + k.slug);
+      o.priority = k.slug;
+      o.engine = engine;
+      const std::string what = std::string(k.slug) + ", engine " + std::to_string(engine) + ": ";
+      {
+        NimbusdRig rig(cfg, o, &tx);
+        for (const Ask& a : k.asks) c.eqi(agent::plain::seesPhotos(a.provider, a.model), a.byName, what + "no list yet, " + a.model);
+        c.ok(rig.verifyProvider(k.slug), what + "the list is read");
+        for (const Ask& a : k.asks)
+          c.eqi(agent::plain::seesPhotos(a.provider, a.model), engine == 2 ? a.byList : a.byName, what + "with the list, " + a.model);
+      }
+      c.eqi(agent::plain::seesPhotos(k.asks[0].provider, k.asks[0].model), k.asks[0].byName, what + "the instance is gone, its list with it");
+    }
+  clearEnv();
+}
+
 int main() {
   ndtest::Ctx c;
   std::printf("=== provider verify + router model catalog (CUM-545, offline) ===\n");
@@ -457,6 +505,7 @@ int main() {
   testHostedCatalogIsBounded(c);
   testMemberSpawnRunsTheSubModel(c);
   testKeySavedWhileVerifyQueued(c);
+  testTheListSaysWhoSeesPhotos(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

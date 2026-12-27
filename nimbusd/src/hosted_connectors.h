@@ -5,6 +5,9 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
+
+#include <ArduinoJson.h>
 
 #include "nimbus/harness/http.h"
 #include "nimbus/harness/plain/connectors.h"
@@ -16,6 +19,33 @@
 // call's 20 s deadline; the answer is then handed to the reader in 1 KB pieces (the daemon holds it, the device
 // never does: the device streams it off its socket).
 namespace nimbusd {
+
+// Lane E2-HST1 (item 112): one Check of a found account the page asked for, until the engine thread takes it up (an answer may
+// run there meanwhile).
+struct CheckWish {
+  std::string connector, cred;
+  bool operator==(const CheckWish& o) const { return connector == o.connector && cred == o.cred; }
+};
+// The wished account in the list as the page reads it (the registry's served JSON): of a connector in use, as the check itself
+// asks (DiscoveryExtras::askCheck). Null: not there.
+inline ArduinoJson::JsonObject wishedAccount(ArduinoJson::JsonDocument& served, const CheckWish& w) {
+  for (ArduinoJson::JsonObject c : served["connectors"].as<ArduinoJson::JsonArray>()) {
+    if (w.connector != (c["name"] | "") || !(c["active"] | false)) continue;
+    for (ArduinoJson::JsonObject a : c["accounts"].as<ArduinoJson::JsonArray>())
+      if (w.cred == (a["cred"] | "")) return a;
+  }
+  return ArduinoJson::JsonObject();
+}
+// The served list with each wished account being checked already.
+inline std::string checksAsWished(const std::string& served, const std::vector<CheckWish>& wishes) {
+  ArduinoJson::JsonDocument d;
+  if (wishes.empty() || deserializeJson(d, served)) return served;
+  for (const CheckWish& w : wishes)
+    if (ArduinoJson::JsonObject a = wishedAccount(d, w)) a["checking"] = true;
+  std::string out;
+  serializeJson(d, out);
+  return out;
+}
 
 struct HostedConnectorParts {
   agent::HttpTransport* http = nullptr;

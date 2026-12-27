@@ -4,18 +4,25 @@
 //       reads the bounded, fenced answer in the same turn; the line names the connector and its account labels;
 //   (b) with the switch off, the same call from that head (another provider than Mistral) is refused with the line
 //       and no call reaches the provider; a member's turn has neither the line nor the tools;
-//   (f) with the instance's own registry (rig.h): a switch used while a turn runs holds for the calls of that turn.
+//   (f) with the instance's own registry (rig.h): a switch used while a turn runs holds for the calls of that turn;
+//   (g) the page's Check of one account, pressed while a turn runs, is seen at once.
+#include <chrono>
+#include <condition_variable>
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../../test/support/scripted_provider/scripted_provider.h"
 #include "engine2_host.h"
+#include "engine_thread.h"
 #include "hosted_connectors.h"
 #include "nimbus/harness/plain/texts.h"
+#include "reply_buffer.h"
 #include "rig.h"
 #include "test_util.h"
+#include "web_api.h"
 
 namespace sp = harness_test::scripted;
 namespace tr = agent::plain::texts::tool_results;
@@ -322,6 +329,108 @@ void caseTheSwitchHoldsInTheRunningTurn(ndtest::Ctx& c) {
   }
 }
 
+// Lane E2-HST1 (item 112): the page's Check while an answer runs (the engine thread is busy). The page reads at once that the
+// account is being checked, and that it should read again (wsChecking), without a gap until the check has ended; one press is one
+// check; an account that is not in the list is refused at once, as on a device.
+struct Page {
+  nimbusd::EngineThread eng;
+  nimbusd::ReplyBuffer replies;
+  nimbusd::WebApi api;
+  explicit Page(nimbusd::NimbusdRig& rig) : eng(&rig), api(&rig, &eng, &replies) { eng.start(); }
+  ~Page() { eng.stop(); }
+  nimbusd::ApiResp call(const std::string& method, const std::string& path, const std::string& body = "") {
+    nimbusd::ApiResp out;
+    if (!api.handle(method, path, body, out)) out.status = -1;
+    return out;
+  }
+  // What the page draws: "<wsChecking>|<the creds whose account is being checked>".
+  std::string shows() {
+    JsonDocument d;
+    if (deserializeJson(d, call("GET", "/api/connectors").body)) return "unread";
+    std::string s = d["wsChecking"].as<bool>() ? "again|" : "still|";
+    for (JsonObjectConst con : d["discovered"]["mistral"]["connectors"].as<JsonArrayConst>())
+      for (JsonObjectConst a : con["accounts"].as<JsonArrayConst>())
+        if (a["checking"].as<bool>()) s += std::string(a["cred"] | "") + " ";
+    return s;
+  }
+};
+struct Gate {   // what the engine thread waits on
+  std::mutex mu;
+  std::condition_variable cv;
+  bool open = false, waiting = false;
+  void wait() {
+    std::unique_lock<std::mutex> lk(mu);
+    waiting = true;
+    cv.notify_all();
+    cv.wait(lk, [this] { return open; });
+  }
+  void entered() {
+    std::unique_lock<std::mutex> lk(mu);
+    cv.wait(lk, [this] { return waiting; });
+  }
+  void release() {
+    std::lock_guard<std::mutex> lk(mu);
+    open = true;
+    cv.notify_all();
+  }
+};
+struct SlowConnectors : FakeConnectors {   // the check's first request waits too: the check runs
+  Gate gate;
+  bool slow = false;
+  bool exec(const agent::HttpRequest& req, agent::HttpResponse& out, std::string& err) override {
+    if (slow) gate.wait();
+    return FakeConnectors::exec(req, out, err);
+  }
+};
+void caseACheckIsSeenAtOnce(ndtest::Ctx& c) {
+  std::printf("  (g) Check pressed while an answer runs\n");
+  const std::string dir = ndtest::scratchDir("e2hst1check");
+  setenv("MISTRAL_API_KEY", "mk_TEST_KEY_HST1", 1);
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig::Options ro;
+  ro.dataDir = dir + "/rig";
+  ro.embeddings = false;
+  ro.engine = 2;
+  ro.discoveryGapMs = 0;
+  SlowConnectors net;
+  nimbusd::NimbusdRig rig(cfg, ro, &net);
+  rig.connectorUpdate([](nimbus::orch::ConnectorRegistry& r) {
+    r = registry();
+    r.keyTag = nimbus::orch::mistralKeyTag("mk_TEST_KEY_HST1");
+    nimbus::orch::setToolMarks(r, "calx", {{"list_cals", true, true}}, 1, 1);
+    nimbus::orch::DiscoveredConnector off = r.connectors[0];
+    off.name = "gone";
+    off.active = false;
+    r.connectors.push_back(off);
+  });
+  net.slow = true;
+  {
+    Page page(rig);
+    c.eq(page.shows(), "still|", "before: nothing is being checked");
+    Gate turn;
+    page.eng.postWork([&turn] { turn.wait(); });   // an answer that takes its time
+    turn.entered();
+    for (const char* wrong : {"connector=calx&cred=nobody", "connector=other&cred=calx_home", "connector=gone&cred=calx_home", "connector=calx"}) {
+      const nimbusd::ApiResp r = page.call("POST", "/api/connectors/account", wrong);
+      c.ok(r.status == 404 && has(r.body, "no_account"), std::string("not in the list: ") + wrong);
+    }
+    c.eq(page.shows(), "still|", "a refused press shows nothing");
+    for (int press = 0; press < 3; ++press)
+      c.eqi(page.call("POST", "/api/connectors/account", "connector=calx&cred=calx_home").status, 200, "the press is taken");
+    c.eq(page.shows(), "again|calx_home ", "pressed while the answer runs: seen at once");
+    turn.release();
+    net.gate.entered();   // the check's own request is out
+    c.eq(page.shows(), "again|calx_home ", "while the check runs: still seen");
+    net.gate.release();
+    for (int i = 0; i < 200 && page.shows() != "still|"; ++i) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    c.eq(page.shows(), "still|", "the check has ended");
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    c.eqi((long)net.calls(), 1, "three presses, one check");
+  }
+  unsetenv("MISTRAL_API_KEY");
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -333,6 +442,7 @@ int main() {
   caseADeadConnector(c);
   caseTheLineWaitsForThePause(c);
   caseTheSwitchHoldsInTheRunningTurn(c);
+  caseACheckIsSeenAtOnce(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

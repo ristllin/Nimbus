@@ -25,6 +25,7 @@
 #include "connectors_store.h"
 #include "daemon_config.h"
 #include "daemon_http.h"
+#include "hosted_connectors.h"   // E2-HST1: the Checks asked for
 #include "hosted_fold.h"
 #include "hosted_loops.h"
 #include "hosted_photos.h"
@@ -50,6 +51,7 @@
 #include "nimbus/orch/action_rules.h"  // who may call what, on every route
 #include "nimbus/orch/budget.h"       // the fold slice bytes (headContextBudget)
 #include "nimbus/orch/model_window.h"   // installListedCtxLookup - the listed window
+#include "nimbus/orch/turn_images.h"    // installImageInputLookup - photos only to a head that takes them
 #include "nimbus/orch/tool_gates.h"
 #include "nimbus/orch/caps.h"
 #include "nimbus/orch/command.h"
@@ -285,6 +287,7 @@ class NimbusdRig {
   ~NimbusdRig() {
     if (listedSelf().load() == this) {
       nimbus::orch::installListedCtxLookup(nullptr);
+      nimbus::orch::installImageInputLookup(nullptr);
       listedSelf().store(nullptr);
     }
     flush();
@@ -1055,8 +1058,12 @@ class NimbusdRig {
   // that should post one; the sweep releases the claim as it starts, so a request that lands
   // mid-sweep queues exactly one follow-up (which goes on with the same sweep).
   bool claimProbe() { return !probeQueued_.exchange(true); }
-  // A sweep is queued or running (the page's "N of M checked").
-  bool discoveryChecking() const { return probeQueued_.load() || sweeping_.load(); }
+  // A sweep is queued or running (the page's "N of M checked"), or a Check the page asked for waits: the page reads again.
+  bool discoveryChecking() const {
+    if (probeQueued_.load() || sweeping_.load()) return true;
+    std::lock_guard<std::mutex> lk(wsMu_);
+    return !checkWishes_.empty();
+  }
   // Whether the answer is worth refreshing on a connectors write: none yet, or an
   // enabled Studio connector the last answer did not list (the owner may have just
   // added it in Mistral). A hosted page has no verify button to force this.
@@ -1149,7 +1156,8 @@ class NimbusdRig {
   // GET /api/connectors discovered.mistral ("null" before anything was found).
   std::string discoveredJson() const {
     std::lock_guard<std::mutex> lk(wsMu_);
-    return regView_.empty() ? std::string("null") : nimbus::orch::shareAsWished(regView_, wantShare_.load());
+    if (regView_.empty()) return "null";
+    return checksAsWished(nimbus::orch::shareAsWished(regView_, wantShare_.load()), checkWishes_);
   }
   WorkspaceProbe workspaceProbe() const {
     std::lock_guard<std::mutex> lk(wsMu_);
@@ -1192,10 +1200,30 @@ class NimbusdRig {
     wantShare_.compare_exchange_strong(done, 0);   // lane E2-FBK1: a newer wish stays
   }
   void wishConnectorShare(bool on) { wantShare_ = on ? 1 : 2; }   // lane E2-FBK1: any thread; served until it is stored
+  // Lane E2-HST1 (item 112): the page's Check of one found account, any thread: served as being checked from now on, however long
+  // the engine thread is busy. New: the caller posts requestConnectorCheck; Waiting: one is posted already.
+  enum class CheckAsk : uint8_t { NotListed, New, Waiting };
+  CheckAsk wishConnectorCheck(const std::string& connector, const std::string& cred) {
+    const CheckWish w{connector, cred};
+    std::lock_guard<std::mutex> lk(wsMu_);
+    JsonDocument d;
+    if (regView_.empty() || deserializeJson(d, regView_) || !wishedAccount(d, w)) return CheckAsk::NotListed;
+    if (std::find(checkWishes_.begin(), checkWishes_.end(), w) != checkWishes_.end()) return CheckAsk::Waiting;
+    checkWishes_.push_back(w);
+    return CheckAsk::New;
+  }
   bool requestConnectorCheck(const std::string& connector, const std::string& cred) {   // engine thread
     loadRegistryOnce();
-    if (!extras_.askCheck(connReg_, connector, cred)) return false;
-    publishRegistry();   // the page reads the account's checking flag
+    const bool asked = extras_.askCheck(connReg_, connector, cred);
+    if (asked) {
+      publishRegistry();   // the page reads the account's checking flag
+      sweeping_.store(true);
+    }
+    {   // the wish goes only now: the page sees no moment without the one or the other
+      std::lock_guard<std::mutex> lk(wsMu_);
+      checkWishes_.erase(std::remove(checkWishes_.begin(), checkWishes_.end(), CheckWish{connector, cred}), checkWishes_.end());
+    }
+    if (!asked) return false;
     if (!chainLive_) {
       chainLive_ = true;
       (void)discoveryStep();
@@ -1273,6 +1301,17 @@ class NimbusdRig {
       NimbusdRig* rig = listedSelf().load();
       return rig ? rig->listedWindow(host, model) : 0;
     });
+    // Lane E2-HST1 (item 112): and whether a model takes photos, as on the device (model_refresh.cpp), for the new engine.
+    if (engineNumber() == 2) nimbus::orch::installImageInputLookup(+[](const char* host, const char* model) -> int {
+      NimbusdRig* rig = listedSelf().load();
+      return rig ? rig->listedImageInput(host, model) : -2;
+    });
+  }
+  int listedImageInput(const std::string& host, const char* model) const {
+    std::vector<nimbus::orch::ModelInfo> rows = verify_.get(host).models;
+    if (rows.empty()) return -2;   // no list of that provider
+    for (nimbus::orch::ModelInfo& m : rows) m.upstream.clear();   // verifyProvider made a router row's id the whole selector
+    return nimbus::orch::storeImageInput(host, nimbus::orch::serializeModelStore({}, rows), model ? model : "");
   }
   uint32_t listedWindow(const std::string& host, const std::string& model) const {
     const std::vector<nimbus::orch::ModelInfo> rows = verify_.get(host).models;
@@ -4095,6 +4134,7 @@ class NimbusdRig {
   nimbus::orch::ConnectorRegistry connFinished_;
   std::string regOrg_, regWs_;
   bool regOk_ = false;   // lane E2-Z79: connReg_.accepted, for the web thread
+  std::vector<CheckWish> checkWishes_;   // lane E2-HST1: the Checks asked for, not taken up yet (under wsMu_)
   // One request of the discovery job or its extras (lane E2-C2: a check's call is a POST with a small body).
   static agent::HttpRequest discoveryRequest(const std::string& method, const std::string& path, const std::string& body,
                                              const std::string& key, uint32_t readMs = agent::plain::kDiscoveryReadMs) {

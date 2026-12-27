@@ -994,7 +994,7 @@ class WebApi {
     if (!rig_->engine2Refusal().empty()) d["engine2Refused"] = rig_->engine2Refusal();   // lane E2-Z2 (G33)
     const Engine2Stats* e2 = rig_->engine2Stats();
     if (!e2) return;
-    d["fw"] = NIMBUS_FW_VERSION_ENGINE2;
+    d["fw"] = d["build"] = NIMBUS_FW_VERSION_ENGINE2;   // E2-HST1: one version, not engine 1's beside it
     d["turnCount"] = e2->turns.load();
   }
   // Lane E2-REP3: the daemon has no moderation classifier, so on its own provider key (any head but the Cumulo
@@ -1322,11 +1322,12 @@ class WebApi {
       return true;
     }
     const std::string conn = formValue(body, "connector"), cred = formValue(body, "cred");
-    if (conn.empty() || cred.empty()) {
+    const NimbusdRig::CheckAsk ask = rig->wishConnectorCheck(conn, cred);
+    if (ask == NimbusdRig::CheckAsk::NotListed) {
       out = ApiResp{404, "application/json", R"({"error":"no_account","message":"That account is not in the list. Refresh and try again."})"};
       return true;
     }
-    eng_->postWork([rig, conn, cred] { (void)rig->requestConnectorCheck(conn, cred); });
+    if (ask == NimbusdRig::CheckAsk::New) eng_->postWork([rig, conn, cred] { (void)rig->requestConnectorCheck(conn, cred); });
     out = okJson(R"({"ok":true,"queued":true})");
     return true;
   }
