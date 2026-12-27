@@ -62,7 +62,9 @@ hand-edit the output. The generator→output contracts:
   sends it, from `include/web/ui_*.h`).
 - `gen_nsn_vectors.py` → `tools/nsn_vectors.json` + embedded header.
 - `gen_qr_vectors.py` → the QR known-answer vectors.
-- `sounds/` → `dist/`, the manifest, `src/sfx/sfx_basic_data.h`, `docs/sfx-map.md`.
+- `sounds/` → `dist/` (not committed), the manifest, `src/sfx/sfx_basic_data.h` (the built-in
+  clips packed without loss, `embed_basic.py`; `test/test_sfx_clip` pins their samples),
+  `docs/sfx-map.md`.
 - `logo/gen_logo.py` → `assets/logo*.svg`, the website logo/favicon/social card,
   `include/web/ui_logo.h` (then `gen_web_page.py`, which packs it).
 

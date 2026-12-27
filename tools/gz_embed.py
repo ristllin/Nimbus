@@ -1,5 +1,5 @@
 """gz_embed - gzip bytes inside a generated C++ header, shared by the generators that write them
-(tools/gen_web_page.py, tools/gen_docs_pack.py) and the gates that read them back.
+(tools/gen_web_page.py, tools/gen_docs_pack.py, tools/sounds/embed_basic.py) and the gates that read them back.
 
 The same text always gives the same header: the gzip head is written here with a zero time stamp, and a stream
 that already unpacks to the wanted text is kept as it is. The second half matters because two zlib builds may pack
@@ -18,8 +18,8 @@ HEAD = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x02\xff"
 _ARRAY = re.compile(r"const uint8_t (\w+)\[\] = \{\n([0-9,\n]*)\};")
 
 
-def pack(data: bytes) -> bytes:
-    c = zlib.compressobj(9, zlib.DEFLATED, -15, 9)
+def pack(data: bytes, strategy: int = zlib.Z_DEFAULT_STRATEGY) -> bytes:
+    c = zlib.compressobj(9, zlib.DEFLATED, -15, 9, strategy)
     return HEAD + c.compress(data) + c.flush() + struct.pack("<II", zlib.crc32(data), len(data))
 
 

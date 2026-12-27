@@ -39,7 +39,7 @@ a generated file.
 | `gen_nsn_vectors.py` | `tools/nsn_vectors.json` + embedded header - nsn codec test vectors, byte-locked to `nsnotify`. |
 | `gen_qr_vectors.py` | QR known-answer vectors from Project Nayuki's `qrcodegen` (needs `pip install qrcodegen`). |
 | `gen_turn_shape_fixtures.py` | Shared turn-shape fixtures from episodic exports: the conversation shape only, synthetic text (`--verify` checks it). |
-| `sounds/` | The sound-pack pipeline → `dist/` + manifest + `src/sfx/sfx_basic_data.h` + `docs/sfx-map.md` (see its README). |
+| `sounds/` | The sound-pack pipeline → `dist/` + manifest + `src/sfx/sfx_basic_data.h` (the built-in clips, packed without loss) + `docs/sfx-map.md` (each script's header says what it does). |
 | `logo/gen_logo.py` | The Nimbus logo and every derived artifact (`assets/logo*.svg`, website logo/favicon/social card, `include/web/ui_logo.h`). |
 
 ## CI gates (run in `.github/workflows/checks.yml`)

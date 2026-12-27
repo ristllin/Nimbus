@@ -8,10 +8,11 @@ Slug invariants (build_assets.py enforces them):
   * <= 8 variants per (event, pool) - kMaxVariants in src/sfx/sound_fx.cpp.
 
 Pools:
-  basic    embedded in firmware flash (src/sfx/sfx_basic_data.h), 16 kHz.
-           The full 24-event tone set exceeds the 200 KB flash budget, so the
-           basic tier carries the 12 attention-critical events only; the rest
-           resolve from SD or stay silent (fall-through is silent by design).
+  basic    embedded in firmware flash (src/sfx/sfx_basic_data.h), 16 kHz, packed
+           without loss to about 30 percent (embed_basic.py).
+           The full 24-event tone set exceeds the budget (200 KB of samples before
+           packing), so the basic tier carries the 12 attention-critical events
+           only; the rest resolve from SD or stay silent (silent by design).
   general  SD tier fallback pool, 22.05 kHz, 2-3 tone variants per event.
   pulse    the default THEME: alternate-seed renders of the same recipes
            (micro-detune/timing variation), so theme != general audibly.
@@ -72,4 +73,4 @@ EVENTS = {
 SD_POOLS = ["general", "pulse"]
 
 MAX_VARIANTS = 8  # kMaxVariants in src/sfx/sound_fx.cpp
-MAX_BASIC_PCM_BYTES = 200 * 1024  # flash rodata budget for the embedded tier
+MAX_BASIC_PCM_BYTES = 200 * 1024  # budget for the embedded tier, samples before packing

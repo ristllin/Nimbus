@@ -142,9 +142,7 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         # 600 KB clears the legitimate big assets (Gerber/CAM boards, social
-        # card). The one tracked giant - src/sfx/sfx_basic_data.h (~1.7 MB
-        # embedded SFX rodata) - is already tracked; the cap gates NEW large
-        # files.
+        # card); the cap gates NEW large files.
         args: [--maxkb=600]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit

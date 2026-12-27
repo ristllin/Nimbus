@@ -1,76 +1,136 @@
 #!/usr/bin/env python3
-"""sounds embed - basic-tier WAVs -> src/sfx/sfx_basic_data.h (flash rodata).
+"""sounds embed - basic-tier WAVs -> src/sfx/sfx_basic_data.h (flash rodata), packed without loss.
 
-Parses each dist/basic/<slug>.wav (16-bit mono PCM) and emits one generated
-header with the raw PCM samples + rate per clip. `const` arrays land in .rodata
-(DROM flash) on the ESP32-S3 - no PROGMEM juggling; the device plays them with
-solide::audio::playPcm() straight from flash, so the basic set needs NO
-filesystem at all (works with zero SD + zero WiFi, forever).
+Parses each dist/basic/<slug>.wav (16-bit mono PCM) and emits one generated header with one gzip member and the
+rate per clip. The device unpacks a clip into PSRAM right before it plays it (nimbus/sfx_clip.h, unpackClip), so
+the basic set needs NO filesystem at all (works with zero SD + zero WiFi, forever).
 
-Include the header from exactly ONE translation unit (src/sfx/sound_fx.cpp).
-Re-runnable: regenerates the header wholesale. Run after build_assets.py.
-Schema is byte-compatible with the earlier embed-basic generator output
-(namespace sfx_basic, Clip{slug,pcm,samples,rate}, kClips/kClipCount).
+The packed form. The clips are smooth tones: the difference between neighbors is small, and so is the difference of
+the differences, up to a point where the rounding of the samples takes over. Each clip takes the order (how often the
+difference is taken, 1 to MAX_ORDER) that packs smallest. A difference is written with its sign in the lowest bit
+(0, -1, 1, -2 are 0, 1, 2, 3), then all low bytes stand before all high bytes, which are nearly all 0. One byte with
+the order goes first, and gzip packs the whole (tools/gz_embed.py). Everything is modulo 65,536, so it holds for any
+samples. The 12 clips: 181,532 B of samples in about 53,500 B; order 1 for all of them would take about 100,000 B.
+
+dist/ is not in the repository (.gitignore): run build_assets.py first. Without it this tool takes the samples from
+the header it is about to write, which holds every one of them, so a run then changes nothing. A clip whose samples
+did not change keeps its bytes, whatever zlib this machine has. test/test_sfx_clip pins the samples of every clip.
+
+Include the header from exactly ONE translation unit of the firmware (src/sfx/sound_fx.cpp).
 """
 
 import pathlib
+import re
 import struct
 import sys
 import wave
+import zlib
 
 HERE = pathlib.Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import gz_embed  # noqa: E402
+
 BASIC = HERE / "dist" / "basic"
 OUT = HERE / "../../src/sfx/sfx_basic_data.h"
+MAX_ORDER = 8  # kClipMaxOrder in lib/core/include/nimbus/sfx_clip.h
+
+_ROW = re.compile(r'\{"(\w+)", k_(\w+), sizeof\(k_\w+\), (\d+), (\d+)\}')
 
 
-def main() -> int:
-    wavs = sorted(BASIC.glob("*.wav"))
-    if not wavs:
-        print(f"no WAVs in {BASIC} - run build_assets.py first")
-        return 1
+def differences(samples: "list[int]", order: int) -> "list[int]":
+    """The order-th differences modulo 65,536 (the sample before the first one is 0)."""
+    for _ in range(order):
+        samples = [(a - b) & 0xFFFF for a, b in zip(samples, [0, *samples])]
+    return samples
 
-    clips = []
-    total = 0
+
+def body_of(samples: "list[int]", order: int) -> bytes:
+    """What gzip packs: the order, the low bytes, the high bytes."""
+    folded = [((d << 1) ^ (0xFFFF if d & 0x8000 else 0)) & 0xFFFF for d in differences(samples, order)]
+    return bytes([order]) + bytes(f & 0xFF for f in folded) + bytes(f >> 8 for f in folded)
+
+
+def pack_clip(samples: "list[int]") -> bytes:
+    """The smallest member over every order and zlib's ways to pack (text, filtered values, no repeats)."""
+    bodies = [body_of(samples, order) for order in range(1, MAX_ORDER + 1)]
+    ways = (zlib.Z_DEFAULT_STRATEGY, zlib.Z_FILTERED, zlib.Z_HUFFMAN_ONLY)
+    return min((gz_embed.pack(body, way) for body in bodies for way in ways), key=len)
+
+
+def unpack_clip(blob: bytes) -> "list[int]":
+    """The samples of one packed clip (the same steps as unpackClip in lib/core/src/sfx_clip.cpp)."""
+    body = gz_embed.unpack(blob)
+    n = len(body) // 2
+    folded = [lo | hi << 8 for lo, hi in zip(body[1 : 1 + n], body[1 + n :])]
+    values = [(f >> 1) ^ (0xFFFF if f & 1 else 0) for f in folded]
+    for _ in range(body[0]):
+        total = 0
+        values = [total := (total + v) & 0xFFFF for v in values]
+    return [v - 0x10000 if v & 0x8000 else v for v in values]
+
+
+def clips_in_header(header: str) -> "dict[str, tuple[int, list[int], bytes]]":
+    """{slug: (rate, samples, packed bytes)} of a header this tool wrote; empty for any other text."""
+    blobs = dict(gz_embed.arrays(header))
+    out = {}
+    for slug, ident, _n, rate in _ROW.findall(header):
+        blob = blobs[f"k_{ident}"]
+        out[slug] = (int(rate), unpack_clip(blob), blob)
+    return out
+
+
+def clips_in_wavs(wavs: "list[pathlib.Path]") -> "dict[str, tuple[int, list[int]]]":
+    out = {}
     for p in wavs:
         with wave.open(str(p), "rb") as w:
             assert w.getnchannels() == 1 and w.getsampwidth() == 2, p
-            rate = w.getframerate()
             frames = w.readframes(w.getnframes())
-        samples = struct.unpack(f"<{len(frames) // 2}h", frames)
-        clips.append((p.stem, rate, samples))
-        total += len(frames)
+            out[p.stem] = (w.getframerate(), list(struct.unpack(f"<{len(frames) // 2}h", frames)))
+    return out
 
+
+def render(clips: "dict[str, tuple[int, list[int]]]", had: "dict[str, tuple[int, list[int], bytes]]") -> str:
+    """The header. A clip whose samples stand in `had` already keeps its packed bytes."""
+    blobs = {s: had[s][2] if s in had and had[s][1] == pcm else pack_clip(pcm) for s, (_rate, pcm) in clips.items()}
+    total = sum(2 * len(pcm) for _rate, pcm in clips.values())
+    w = [
+        "// GENERATED by tools/sounds/embed_basic.py - DO NOT EDIT.",
+        "// The embedded basic SFX set: 16-bit mono PCM in flash rodata, packed without loss",
+        "// (nimbus/sfx_clip.h unpacks one clip right before it plays - no filesystem needed).",
+        f"// {len(clips)} clips, {total} B of PCM in {sum(map(len, blobs.values()))} B.",
+        "// Include from exactly ONE translation unit of the firmware (sound_fx.cpp).",
+        "#pragma once",
+        "#include <cstddef>",
+        "#include <cstdint>",
+        "",
+        '#include "nimbus/sfx_clip.h"',
+        "",
+        "namespace sfx_basic {",
+        "",
+    ]
+    for slug, blob in blobs.items():
+        w += [gz_embed.c_array(f"k_{slug.replace('-', '_')}", blob), ""]
+    w.append("static const nimbus::sfx::PackedClip kClips[] = {")
+    for slug, (rate, pcm) in clips.items():
+        ident = slug.replace("-", "_")
+        w.append(f'  {{"{slug}", k_{ident}, sizeof(k_{ident}), {len(pcm)}, {rate}}},')
+    w += ["};", "static const size_t kClipCount = sizeof(kClips) / sizeof(kClips[0]);", "", "}  // namespace sfx_basic"]
+    return "\n".join(w) + "\n"
+
+
+def main() -> int:
     out = OUT.resolve()
+    had = clips_in_header(out.read_text(encoding="utf-8")) if out.exists() else {}
+    wavs = sorted(BASIC.glob("*.wav"))
+    clips = clips_in_wavs(wavs) if wavs else {slug: (rate, pcm) for slug, (rate, pcm, _blob) in had.items()}
+    if not clips:
+        print(f"no WAVs in {BASIC} - run build_assets.py first")
+        return 1
+    text = render(clips, had)
     out.parent.mkdir(parents=True, exist_ok=True)
-    with open(out, "w") as f:
-        f.write(
-            "// GENERATED by tools/sounds/embed_basic.py - DO NOT EDIT.\n"
-            "// The embedded basic SFX set: raw 16-bit mono PCM in flash rodata\n"
-            "// (played via solide::audio::playPcm - no filesystem needed).\n"
-            f"// {len(clips)} clips, {total / 1024:.0f} KB of PCM.\n"
-            "// Include from exactly ONE translation unit (sound_fx.cpp).\n"
-            "#pragma once\n#include <cstddef>\n#include <cstdint>\n\n"
-            "namespace sfx_basic {\n\n"
-        )
-        for slug, rate, samples in clips:
-            ident = slug.replace("-", "_")
-            f.write(f"static const int16_t k_{ident}[] = {{\n")
-            for i in range(0, len(samples), 16):
-                f.write("  " + ",".join(str(s) for s in samples[i : i + 16]) + ",\n")
-            f.write("};\n\n")
-        f.write(
-            "struct Clip {\n  const char*    slug;\n  const int16_t* pcm;\n"
-            "  size_t         samples;\n  uint32_t       rate;\n};\n\n"
-            "static const Clip kClips[] = {\n"
-        )
-        for slug, rate, samples in clips:
-            ident = slug.replace("-", "_")
-            f.write(f'  {{"{slug}", k_{ident}, {len(samples)}, {rate}}},\n')
-        f.write(
-            "};\nstatic const size_t kClipCount = sizeof(kClips) / sizeof(kClips[0]);\n\n}  // namespace sfx_basic\n"
-        )
-
-    print(f"wrote {out} ({len(clips)} clips, {total / 1024:.0f} KB PCM)")
+    out.write_text(text, encoding="utf-8")
+    source = "from dist/basic" if wavs else "from the header itself, dist/basic is not there"
+    print(f"wrote {out} ({text.splitlines()[3][3:-1]}, {source})")
     return 0
 
 

@@ -23,11 +23,16 @@
 #include "../agent/store.h"
 #include "../agent/memory_subsystem.h"  // memory::haveSd()
 #include "nimbus/fault.h"
+#include "nimbus/sfx_clip.h"        // playClip - a built-in clip from flash to the speaker (host-tested)
 #include "nimbus/sfx_paths.h"
 #include "nimbus/speaker_memory.h"  // CueGate - when the speaker may open (host-tested)
 #include "nimbus/speaker_reply.h"   // ReplyTicket - the spoken reply's outcome (host-tested)
 
-#include "sfx_basic_data.h"  // generated: the embedded basic PCM (THE one include site)
+#include "sfx_basic_data.h"  // generated: the embedded basic clips, packed (THE one include site)
+
+#ifndef BOARD_HAS_PSRAM
+#error "the built-in sounds are unpacked into PSRAM: a board without it needs a way of its own (playEmbedded)"
+#endif
 
 namespace sfx {
 
@@ -104,27 +109,87 @@ bool playFromPool(Ev e, const char* pool, uint8_t count) {
   return use && solide::audio::playWavFile(SD, path);
 }
 
-bool playEmbedded(Ev e) {
+// One event's sound, when memory allows (nimbus/speaker_memory.h: a failed open is not worth
+// trying, it takes the radio's buffers while it fails). sfx task only.
+nimbus::sfx::CueGate g_cueGate(speakerProfileHere());
+
+const nimbus::sfx::PackedClip* embeddedClip(Ev e) {
   const char* s = nimbus::sfx::slug(e);
-  for (size_t i = 0; i < sfx_basic::kClipCount; i++) {
-    if (strcmp(sfx_basic::kClips[i].slug, s) == 0) {
-      const auto& c = sfx_basic::kClips[i];
-      return solide::audio::playPcm(c.pcm, c.samples, c.rate);
-    }
+  for (const auto& c : sfx_basic::kClips)
+    if (strcmp(c.slug, s) == 0) return &c;
+  return nullptr;
+}
+
+// What one built-in clip takes, for the bench (test builds, console SFX <slug>): the time to unpack it, and PSRAM free
+// and in its largest block before, while and after it plays. The first line comes right before the speaker is asked.
+#ifdef NIMBUS_TEST
+class ClipProbe {
+ public:
+  explicit ClipProbe(const nimbus::sfx::PackedClip& c) : c_(c), before_(now()), at_(micros()) {}
+  void unpacked() {
+    const uint32_t us = micros() - at_;
+    const Psram during = now();
+    Serial.printf("SFXCLIP %s ready unpack=%uus psram before=%u/%u during=%u/%u\n", c_.slug, (unsigned)us,
+                  before_.free, before_.largest, during.free, during.largest);
+    at_ = micros();
   }
-  return false;
+  void done() {
+    const uint32_t ms = (micros() - at_) / 1000;
+    const Psram after = now();
+    Serial.printf("SFXCLIP %s done play=%ums of %ums psram after=%u/%u\n", c_.slug, (unsigned)ms,
+                  (unsigned)(c_.samples * 1000 / c_.rate), after.free, after.largest);
+  }
+
+ private:
+  struct Psram {
+    unsigned free, largest;
+  };
+  static Psram now() {
+    return {(unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+            (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM)};
+  }
+  const nimbus::sfx::PackedClip& c_;
+  Psram before_;
+  uint32_t at_;
+};
+#else
+struct ClipProbe {
+  explicit ClipProbe(const nimbus::sfx::PackedClip&) {}
+  void unpacked() {}
+  void done() {}
+};
+#endif
+
+// The built-in clip, unpacked into PSRAM for as long as it plays: one piece of at most 59,409 B, never internal
+// memory. When PSRAM has no such piece nothing plays, the log says so once (until a clip finds room again), and
+// `clipRoom` turns false, so that it does not count as a memory failure of the speaker, which was not asked at all.
+bool playEmbedded(Ev e, bool& clipRoom) {
+  using nimbus::sfx::ClipPlay;
+  const nimbus::sfx::PackedClip* c = embeddedClip(e);
+  if (!c) return false;
+  ClipProbe probe(*c);
+  const ClipPlay r = nimbus::sfx::playClip(
+      *c, [](size_t n) { return heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT); }, heap_caps_free,
+      [&probe](const int16_t* pcm, size_t n, uint32_t rate) {
+        probe.unpacked();
+        return solide::audio::playPcm(pcm, n, rate);
+      });
+  probe.done();
+  clipRoom = r != ClipPlay::NoMemory;
+  if (g_cueGate.clipLineDue(clipRoom)) agent::alogf("sfx: %s did not play: no PSRAM to unpack it", c->slug);
+  return r == ClipPlay::Played;
 }
 
 // One tier of the resolver: SD custom pool -> SD theme pool -> SD general pool -> embedded
 // basic. /sfx/custom/ is the owner's local override folder: drop <slug>-<n>.wav files there
 // (numbered from 0) and they win over everything.
 constexpr int kClipTiers = 4;
-bool playTier(Ev e, int tier, bool sd) {
+bool playTier(Ev e, int tier, bool sd, bool& clipRoom) {
   switch (tier) {
     case 0: return sd && playFromPool(e, "custom", g_counts[(int)e][kPoolCustom]);
     case 1: return sd && playFromPool(e, g_theme, g_counts[(int)e][kPoolTheme]);
     case 2: return sd && playFromPool(e, "general", g_counts[(int)e][kPoolGeneral]);
-    default: return playEmbedded(e);
+    default: return playEmbedded(e, clipRoom);
   }
 }
 
@@ -133,13 +198,13 @@ bool playTier(Ev e, int tier, bool sd) {
 nimbus::sfx::ClipResult resolveAndPlay(Ev e) {
   if (!speakerUsable() || g_muted) return {false, false};   // re-check at play time (queue delay)
   const bool sd = sdUsable();
-  return nimbus::sfx::playFirstTier(
-      kClipTiers, [e, sd](int tier) { return playTier(e, tier, sd); }, [] { return (uint32_t)nimbus::heapwatch::allocFails(); });
+  bool clipRoom = true;
+  nimbus::sfx::ClipResult r = nimbus::sfx::playFirstTier(
+      kClipTiers, [e, sd, &clipRoom](int tier) { return playTier(e, tier, sd, clipRoom); },
+      [] { return (uint32_t)nimbus::heapwatch::allocFails(); });
+  if (!clipRoom) r.allocFailed = false;   // PSRAM was short, not the speaker's memory: the cues are not held for it
+  return r;
 }
-
-// One event's sound, when memory allows (nimbus/speaker_memory.h: a failed open is not worth
-// trying, it takes the radio's buffers while it fails). sfx task only.
-nimbus::sfx::CueGate g_cueGate(speakerProfileHere());
 
 uint32_t dmaFreeNow() { return (uint32_t)heap_caps_get_free_size(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL); }
 uint32_t dmaLargestNow() { return (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL); }
@@ -175,7 +240,7 @@ void playEvent(const Item& it) {
   const nimbus::sfx::ClipResult r = resolveAndPlay((Ev)it.ev);
   g_cueGate.finished(r.played, r.allocFailed, millis());
   if (it.forced && !r.played)
-    askedNotPlayed(it, r.allocFailed ? "the speaker could not open, out of memory" : "no clip, or the speaker would not open");
+    askedNotPlayed(it, r.allocFailed ? "the speaker could not open, out of memory" : "no clip, no room to unpack it, or the speaker would not open");
 }
 
 // Read NVS config into the live engine state and recount SD variants. Runs

@@ -101,6 +101,9 @@ class CueGate {
   // A sound the owner asked for did not play. True when that deserves a log line now: the first
   // at once, then at most once per kAskedLogEveryMs. The owner has no other sign of it.
   bool askedLineDue(uint32_t nowMs);
+  // A built-in clip was due: `room` = PSRAM had room to unpack it. True for the first one that had none, and again
+  // only after one that had: the log says it once.
+  bool clipLineDue(bool room);
   // The hold in force (0 = none), for tests and the log line.
   uint32_t holdMs() const { return holdMs_; }
 
@@ -113,6 +116,7 @@ class CueGate {
   bool     logged_ = false;
   uint32_t lastAskedLine_ = 0;
   bool     askedLogged_ = false;
+  bool     clipRoom_ = true;
 };
 
 }  // namespace sfx

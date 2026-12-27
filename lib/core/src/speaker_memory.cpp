@@ -36,5 +36,11 @@ bool CueGate::askedLineDue(uint32_t nowMs) {
   return true;
 }
 
+bool CueGate::clipLineDue(bool room) {
+  const bool due = clipRoom_ && !room;
+  clipRoom_ = room;
+  return due;
+}
+
 }  // namespace sfx
 }  // namespace nimbus
