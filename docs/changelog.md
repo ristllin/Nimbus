@@ -6,6 +6,70 @@ ships as a signed image on the public
 repository; a device in Orchestrator mode sees it on its daily check and
 installs it when you approve ([how updates work](ota.md)).
 
+## v6.4.2 - Controls on the device's web page that did nothing work again
+
+A small release for one fault of the web page. The update line the device shows is docs/release-notes/v6.4.2.txt: "Saving the device name,
+timezone and day start on the web page works again". The earlier engine (v5.2.x) does not have this fault and gets no new release.
+
+- **Controls that did nothing.**
+  - **What was wrong:** since v6.0.0 an error in the page stopped it half way through setting itself up, and nothing told you. Everything
+    after that point was dead, on every device:
+    - Save for the device name (Home);
+    - Save for the timezone, "Use this computer's timezone", Save for "Day starts at", and Sync now beside the device clock (Device >
+      Mode & identity);
+    - "Customize battery mode" opened an empty list (Device > Battery);
+    - the Touch orientation switches (Device > Display) did not show on the screens they are for.
+  - **What is better:** all of them work. If one part of the page fails, the others go on, and the error shows in the browser's console.
+- **Copy buttons.** When you open the page by the device's address at home, "Copy code" for the Cloud link code and a tap on the device sign-in
+  code copied nothing, and Copy beside the device's address was missing. They copy now. If the browser refuses, the page says so.
+- **Right after the page opens.** About 20 switches, lists and buttons did nothing when you used them before the device's first answer, for
+  example Display flip, Automatic updates and Voice replies. They are greyed out now until that answer is there. The two settings for wake-ups
+  can be used at once.
+- **After Restart, Power Off or a reset,** answers that still arrive no longer cause errors in the page.
+- **Who gets it by itself.** The same rule as v6.4.1: with automatic updates on (they are off unless you turned them on), a device on v6.0.0
+  up to v6.4.1 installs it by itself, whatever the model. `/update` or Install Update on the web page installs it too. Coming from v5.2.x or
+  older, read the v6.4.0 and v6.0.0 entries first.
+
+### Measured
+
+- **Tests of the web page, on a computer:** two new tests open every screen in six states and press every control. All 109 cases passed. An
+  earlier form of them, run on the page of v6.4.1, failed in 25 of 96 cases.
+- **All tests of the web page:** 1,154 passed and 10 failed in one run on a very busy computer. Each of the 10 passed when it was run again.
+- **Free room for an update:** 463,056 B on the Nimbus Classic, 429,808 B on the Freenove 2.8 inch board, 429,744 B on the 3.5 and 4.0 inch
+  boards; our minimum is 300,000 B. The images are 112 to 128 B larger than those of v6.4.1.
+- **Internal memory the firmware takes for itself at the start:** unchanged in all four images.
+
+### Known limits
+
+The limits listed for v6.4.1 still hold, except the one on hosted instances, which reads as below.
+
+- **While the page loads,** about 7 seconds at home, the name field is empty and Save does nothing yet, because the page's script is still on its
+  way. Wait until the name shows.
+- **Hosted instances (Virtual Nimbus)** keep the version they run. New ones start with v5.2.1. The fault came with v6.0.0, so none of them has it.
+
+### Checked on a device
+
+On a Freenove 2.8 inch board (27 Dec), with the image of this release, written by cable over a test version of v6.4.1 without erasing:
+
+- the settings, the routine and the safety entries were as before;
+- the device name, the timezone and "Day starts at" were saved, and were still there after a reload and after a restart. Before the update,
+  Save sent nothing for any of the three;
+- Sync now was taken by the device, and the clock's badge says "synced". "Customize battery mode" showed its values: one was changed, was still
+  there after a reload, and went back with Reset;
+- the three Touch orientation switches show. We did not change them on the board;
+- Copy beside the address and a tap on the device sign-in code copied;
+- the page reported no error of its own. After Restart it filled in by itself, 7.9 seconds after the device answered again;
+- three starts without a crash. The lowest free internal memory was 26,676 B.
+
+### Not yet checked on a device
+
+- a device with a key for an AI service;
+- Notifier mode;
+- the update over Wi-Fi to v6.4.2;
+- pressing the Touch orientation switches, and "Copy code" for the Cloud link code.
+
+No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
+
 ## v6.4.1 - You read why no AI service could answer, and backups get your photos
 
 A small release with fixes for what we found on 24 December. The update line the device shows is docs/release-notes/v6.4.1.txt: "When
