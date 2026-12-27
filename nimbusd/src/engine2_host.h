@@ -38,6 +38,7 @@
 #include "nimbus/harness/plain/openq.h"   // bindOpenQ (lane E2-Z9, G04)
 #include "nimbus/harness/plain/schedule_binding.h"   // heldFileOn, heldPathFor, drainHeld (lane E2-SCHED)
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/harness/turn_inbox.h"   // what the person sent with photos (lane E2-HST1)
 #include "nimbus/harness/providers.h"   // photoHomeOf, TurnPhotoIds, the kept uploads (lane E2-Z2, G104)
 #include "nimbus/harness/websearch.h"
 #include "nimbus/orch/blob_store.h"
@@ -530,14 +531,26 @@ class Engine2Host {
 
   // The message's photos and its row (lane E2-Z2: out of say for its size). The device's photo path
   // (orchestrator_plain.cpp): parts for every photo, and for a head that cannot see, each one's description and the
-  // text without the "attached" words. The way back: the person's message in engine 1's day stream (a photo
-  // message has its rows already, written by the offer in say, tagged e2 so engine 2's own import never takes them).
+  // text without the "attached" words. The way back: the person's message in engine 1's day stream.
   void takeMessage(const std::string& chat, const std::string& text, plain::ChatMessage& msg) {
     photoSet_ = nimbus::orch::takeTurnImages(chat, text);
     msg.photosBlind = photoSet_ && !plain::seesPhotos(head_.upstream, head_.bare);
     msg.text = plain::photoText(photoSet_.get(), head_.upstream, head_.bare, text);
     msg.parts = plain::photoParts(photoSet_.get(), head_.upstream, head_.bare);
-    if (!photoSet_ && o_.captureRow) msg.m = rowNumber(o_.captureRow(chat, "user", text, plain::ownerRowTags(std::string(), true)));
+    if (o_.captureRow) msg.m = rowNumber(messageRow(chat, text));
+  }
+
+  // The row of a person's message, tagged e2 so engine 2's own import never takes it. With photos (their rows are
+  // written by the offer in say) it is the release before's row (TurnEngine::captureOwnerRow): what the person sent,
+  // each stored photo as its label alone ("[image 1/1 ref=...]"), the photos named in att:. The page draws its bubble
+  // from it, and the release before reads the words after a way back (lane E2-HST1).
+  std::string messageRow(const std::string& chat, const std::string& text) {
+    agent::history::Inbound sent;
+    const bool noted = agent::history::takeInbound(chat, text, sent);
+    std::string refs;
+    for (const std::string& ref : sent.refs) refs += (refs.empty() ? agent::kAttTag : ".") + ref;
+    const std::string tags = plain::ownerRowTags(std::string(), true);
+    return o_.captureRow(chat, "user", noted && !sent.said.empty() ? sent.said : text, refs.empty() ? tags : refs + "," + tags);
   }
 
   // A head (slot or model) the owner changed since boot boots the owner's chat again; false (the owner told in
