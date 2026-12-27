@@ -273,6 +273,7 @@ class NimbusdRig {
     seedTelegramAllowlist();
     buildMemory();
     loadSecrets();   // in-app provider keys persisted from a prior session (CUM-279)
+    if (opt_.engine == 2) routerAbilities_.init(opt_.dataDir + "/abilities_cumulo.json", cumuloKey());   // E2-HST1
     registerWebSearchTool();   // a web search key saved on the page earlier
     applyEmbedPick();   // memory follows the keys this instance holds
     loadModels();    // in-app model picks persisted from a prior session (CUM-425)
@@ -872,7 +873,7 @@ class NimbusdRig {
   void abilityTick() {
     if (opt_.engine != 2) return;
     const uint32_t now = steadyMs();
-    if (hasCumulo() && now - abilityListMs_ >= kAbilityListMs) relistAbilities();
+    if (hasCumulo() && routerAbilities_.due(now - abilityListMs_)) relistAbilities();
     if (!onDeliver_ || abilityToldFailed_) return;
     if (abilityTickMs_ && now - abilityTickMs_ < kAbilityTickMs) return;
     if (!ownerTelegramChat().empty() && now - startedMs_ < kNoticeWaitMs) return;
@@ -886,7 +887,7 @@ class NimbusdRig {
     abilityToldFailed_ = true;
     std::fprintf(stderr, "[nimbusd] abilities: the settings could not be saved; what is new stays closed until the next start\n");
   }
-  static constexpr uint32_t kAbilityTickMs = 5000, kNoticeWaitMs = 60000, kAbilityListMs = 6u * 3600u * 1000u;
+  static constexpr uint32_t kAbilityTickMs = 5000, kNoticeWaitMs = 60000;
   const TelegramAccess& telegramAccess() const { return *access_; }
 
   // ---- one person's background work at a time -----------------------------------
@@ -1385,7 +1386,7 @@ class NimbusdRig {
   }
   // Lane E2-HST1 (design v6.5.0 B9): what Cumulo can do beside chat, and at what price, read with its model list; also
   // unmetered. RouterAbilitiesStore::take says what each answer means.
-  // Read again now and then (kAbilityListMs), so a new price, or a way Cumulo refused, needs no restart.
+  // Read again now and then (RouterAbilitiesStore::due), so a new price, or a way Cumulo refused, needs no restart.
   void relistAbilities() {
     ProbeTarget t;
     if (probeTarget(kCumuloSlug, cumuloKey(), ProbeHosts{zaiHost(), kCumuloHost}, t)) readRouterAbilities(t);
@@ -1616,7 +1617,7 @@ class NimbusdRig {
     cfg_.setOverride(env, key);   // authoritative; an empty key erases the override
     saveSecrets();
     verify_.forget(host);         // a new key starts unverified; the web layer re-verifies it
-    if (host == kCumuloSlug) routerAbilities_.forget();   // E2-HST1: and closed until its own list is read
+    if (host == kCumuloSlug) routerAbilities_.useKey(cumuloKey());   // E2-HST1: another one is closed until its own list is read
     // Device parity (resetMistralConnectorsProbe on a mistKey write): a connector
     // listed under the OLD key's workspace must not read usable under the new key
     // until a fresh probe lands (the web layer kicks one right after).
@@ -2354,7 +2355,6 @@ class NimbusdRig {
     envTz_ = env ? env : "";
     const std::string tz = settings_.get().devTz;
     if (!tz.empty() || envTz_.empty()) hosted::applyTz(tz);
-    if (opt_.engine == 2) routerAbilities_.init(memDir() + "/abilities_cumulo.json");
   }
 
   // Store (or clear, when `model` is empty) one head's pick and persist the set.

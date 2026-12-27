@@ -204,14 +204,58 @@ void caseList(ndtest::Ctx& c) {
   nimbusd::vclock::advance(7 * 3600);
   ticks(i, 4);
   c.ok(i.search() == AbilityState::Ok && i.http.seen.size() == asked + 1, "the list is read again by itself, once, and opens it");
+  // How long until it asks by itself: `after` minutes, then a look. The reads it sent.
+  const auto reads = [&i](int after, int status, const char* body) {
+    const size_t before = i.http.seen.size();
+    i.http.script.push_back(answer("/router/abilities", status, body));
+    nimbusd::vclock::advance(after * 60);
+    ticks(i, 2);
+    const size_t n = i.http.seen.size() - before;
+    if (!n) i.http.script.pop_back();
+    return (long)n;
+  };
+  i.rig->noteAbilityGone(Ability::Search);
+  c.eqi(reads(50, 200, kList), 0, "a refused way: not within the hour");
+  c.eqi(reads(12, 503, "{}"), 1, "after an hour it asks");
+  c.eqi(reads(12, 200, kList), 0, "a failed read is not repeated at once");
+  c.eqi(reads(50, 200, kList), 1, "but an hour later");
+  c.ok(i.search() == AbilityState::Ok, "and that opens it");
+  c.eqi(reads(62, 200, kList), 0, "with a good list it waits its six hours");
   i.list(404, "{\"error\":\"not_found\"}");
   c.ok(i.search() == AbilityState::NotOffered, "404: an older router, closed");
   i.start();
   c.ok(i.search() == AbilityState::NotOffered, "also after a restart");
   i.list(200, kList);
   c.ok(i.search() == AbilityState::Ok, "a new list opens it again");
+  const std::string file = i.dir + "/abilities_cumulo.json";
+  std::string blob;
+  struct stat st {};
+  c.ok(nimbusd::fsutil::readFile(file, blob) && ::stat(file.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600, "the list's file is the daemon's alone");
+  bool piece = false;
+  const std::string key = "cumulo_sk_test_abilities", mark = blob.substr(0, blob.find('\n'));
+  for (size_t k = 0; k + 4 <= key.size(); ++k) piece = piece || has(mark, key.substr(k, 4));
+  c.ok(mark.size() == 16 && mark.find_first_not_of("0123456789abcdef") == std::string::npos && !piece, "its first line is a short hash, no piece of the key");
+  i.start();
+  c.ok(i.search() == AbilityState::Ok, "the same key after a restart: its list stands");
+  setenv("CUMULO_API_KEY", "cumulo_sk_test_by_portal", 1);
+  i.start();
+  c.ok(i.search() == AbilityState::NotOffered, "another key at a start: the old key's list and prices are gone");
+  i.http.script.push_back(answer("/router/abilities", 0, ""));
+  nimbusd::vclock::advance(3700);
+  ticks(i, 1);
+  i.http.script.push_back(answer("/router/abilities", 200, kList));
+  nimbusd::vclock::advance(3700);
+  ticks(i, 1);
+  c.ok(i.search() == AbilityState::Ok, "a first read that failed is made up for an hour later");
   c.ok(i.rig->applyProviderKey("cumulo", "cumulo_sk_test_another") && i.search() == AbilityState::NotOffered,
        "another Cumulo key waits for its own list");
+  i.http.script.push_back(answer("/router/abilities", 404, "{}"));
+  nimbusd::vclock::advance(3700);
+  ticks(i, 1);
+  const size_t none = i.http.seen.size();
+  nimbusd::vclock::advance(2 * 3600);
+  ticks(i, 2);
+  c.eqi((long)(i.http.seen.size() - none), 0, "404 is an answer: an older router is not asked every hour");
 }
 
 void caseNotStored(ndtest::Ctx& c) {
