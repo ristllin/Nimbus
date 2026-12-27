@@ -93,6 +93,8 @@ async function openModels(page) {
   await page.locator('.subtab[data-sp=llm]').click();
   await page.locator('#subpane-llm details.setgroup').first().locator('summary').click();
   await expect(page.locator('#provs .provrow').first()).toBeVisible();
+  // The catalog comes after the rows: a select is enabled with its short list before it has its groups.
+  await expect(page.locator('#orchM_openai optgroup').first()).toBeAttached();
 }
 
 // Group labels visible inside a <select>, in DOM order.
@@ -360,6 +362,7 @@ test('model dropdown: a recent refresh shows the cached time without polling', a
   if (!(await grp.evaluate((d) => d.open))) await grp.locator('summary').click();
   const sel = page.locator('#orchM_anthropic');
   await expect(sel).toBeEnabled();
+  await expect(sel.locator('optgroup').first()).toBeAttached();   // the page's own first read is in
   const before = gets;
   await sel.focus();
   await expect(page.locator('#mupd_anthropic')).toHaveText(/^Updated \d/);
