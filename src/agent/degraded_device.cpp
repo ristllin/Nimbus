@@ -68,10 +68,10 @@ bool headHeldOff(const ParkEntry& e, ParkedFact& why) {
 // Lane E2-FBK1: a provider with a key that nothing holds off answers meanwhile. By the pauses in the entries (the limits in
 // money are such pauses). Token and call budgets do not count here: store::providerOverBudget waits for the ledger's lock,
 // which a turn's end holds across its writes, and this runs on the main loop.
-bool anyAnswers(const ParkEntry* entries, size_t n) {
+bool anyAnswers(const ParkEntry* entries, size_t n, const std::string& except = std::string()) {
   for (const char* slug : plain::kHeadSlots) {   // the custom endpoint too
     ParkedFact why;
-    bool open = true;
+    bool open = except != slug;
     for (size_t i = 0; i < n && open; ++i)
       open = std::strcmp(entries[i].provider, slug) || !((entries[i].paused & kPauseSpendCeiling) || headHeldOff(entries[i], why));
     if (open && store::providerHasKey(String(slug))) return true;
@@ -204,6 +204,14 @@ uint32_t generation() {
   std::lock_guard<std::mutex> lk(s->mx);
   return s->debounce.generation();
 }
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+bool othersAnswer(const std::string& except) {
+  ParkEntry entries[ProviderPark::kMaxProviders];
+  const size_t n = providerPark().snapshot(entries, ProviderPark::kMaxProviders, (uint32_t)millis());
+  return anyAnswers(entries, n, except);
+}
+#endif
 
 void into(JsonObject out) {
   State* s = state();

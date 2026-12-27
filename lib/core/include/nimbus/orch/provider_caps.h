@@ -178,6 +178,9 @@ struct CapFacts {
   uint64_t spentMicro = 0;
   uint32_t periodKey = 0;
   uint8_t  resetDay = 1;
+#if NIMBUS_SPEND_FIGURES
+  bool othersAnswer = true;   // lane E2-FIX650 (116): another provider with a key answers meanwhile
+#endif
 };
 std::string providerFreezeText(const CapFacts& f);
 std::string providerWarnText(const CapFacts& f);

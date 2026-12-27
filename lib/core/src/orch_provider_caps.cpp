@@ -1,6 +1,7 @@
 #include "nimbus/orch/provider_caps.h"
 
 #include "nimbus/orch/budget_command.h"   // liftSentence: the freeze notice names the command
+#include "nimbus/orch/degraded.h"         // kNoOtherAnswers
 
 #include <atomic>
 #include <cstdio>
@@ -493,8 +494,12 @@ std::string capResetText(uint32_t periodKey, uint8_t resetDay) {
   return std::to_string(resetDay ? resetDay : 1) + " " + kMonths[next % 12];
 }
 
-// The provider as a noun before "spend" ("custom endpoint", never "your custom endpoint").
+// The provider's name in brackets or in a list: "Custom endpoint", as every other line of engine 2 writes it (lane E2-FIX650,
+// 116); never "your custom endpoint".
 std::string spendNoun(const std::string& slug) {
+#if NIMBUS_SPEND_FIGURES
+  if (slug == "custom") return "Custom endpoint";
+#endif
   const std::string n = providerName(slug);
   return n.rfind("your ", 0) == 0 ? n.substr(5) : n;
 }
@@ -509,7 +514,12 @@ std::string servicePhrase(const std::string& slug) { return "your AI service (" 
 std::string providerFreezeText(const CapFacts& f) {
   std::string s = "Replies, voice, photos and memory through " + servicePhrase(f.provider) +
                   " are paused: this month's spending reached the " + formatUsd(f.capMicro) +
+#if NIMBUS_SPEND_FIGURES
+                  " limit you set." + (f.othersAnswer ? " The other AI services keep working." : kNoOtherAnswers);
+  if (s.back() == ' ') s.pop_back();   // the card's words end with one
+#else
                   " limit you set. The other AI services keep working.";
+#endif
   const std::string d = capResetText(f.periodKey, f.resetDay);
   s += d.empty() ? " It starts again next month." : " It starts again on " + d + ".";
   // The command filled with this service's own name and the next step up (E2-COPYB's shared liftSentence), else the

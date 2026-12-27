@@ -11,6 +11,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,9 @@ namespace fakes {
 uint64_t todayMicro = 0;   // the usage ledger's estimate of today
 uint64_t monthMicro = 0;   // ... of this month
 bool history = false;
+std::vector<nimbus::orch::CapRule> caps;   // the owner's monthly limits per provider
+bool othersAnswer = true;
+int asked = 0;
 bool writeFails = false;
 // The reply check's request, and what the ledger was given: (tag, spend) in order.
 bool answers = true;
@@ -68,12 +72,27 @@ String anthropicKey() { return String("sk-ant-test"); }
 bool hasAnthropicKey() { return true; }
 bool providerOverBudget(const String&) { return false; }
 size_t priceSpendParts(const nimbus::orch::TurnSpend&, agent::spend::Part*, size_t) { return 0; }
-void providerCapRules(std::vector<nimbus::orch::CapRule>&) {}
+void providerCapRules(std::vector<nimbus::orch::CapRule>& out) { out = fakes::caps; }
 void providerPeriodSeeds(std::vector<std::pair<std::string, uint64_t>>&) {}
 uint64_t todayMicro() { return fakes::todayMicro; }
 bool usageHasHistory() { return fakes::history; }
 uint64_t monthToDateMicro() { return fakes::monthMicro; }
 }  // namespace store
+
+namespace degraded {
+// degraded_device.cpp's: it reads the park and the keys, so the store must have let go of its own lock.
+bool othersAnswer(const std::string& except) {
+  ++fakes::asked;
+  TEST_ASSERT_EQUAL_STRING("anthropic", except.c_str());
+  bool free = false;
+  std::thread([&free] {
+    free = agent::spend::g_mx.try_lock();
+    if (free) agent::spend::g_mx.unlock();
+  }).join();
+  TEST_ASSERT_TRUE_MESSAGE(free, "asked with the store's lock held");
+  return fakes::othersAnswer;
+}
+}  // namespace degraded
 
 HttpTransport& deviceTransport() { return fakes::wire; }
 bool flashMounted() { return true; }
@@ -155,6 +174,9 @@ void setUp() {
   LittleFS.opens = 0;
   fakes::todayMicro = fakes::monthMicro = 0;
   fakes::history = false;
+  fakes::caps.clear();
+  fakes::othersAnswer = true;
+  fakes::asked = 0;
   fakes::writeFails = false;
   fakes::answers = true;
   fakes::status = 200;
@@ -167,6 +189,30 @@ void setUp() {
 void tearDown() {
   std::error_code ec;
   std::filesystem::remove_all(LittleFS.root, ec);
+}
+
+// Lane E2-FIX650 (116): the notice that a provider's monthly limit is reached says what still answers; it is asked when that
+// notice is owed, and never with the store's lock held.
+static void test_fix650_116_the_limit_notice_says_whether_another_service_answers() {
+  for (const bool others : {true, false}) {
+    nimbus::orch::CapRule c;
+    c.provider = "anthropic";
+    c.capMicro = 5 * kUsd;
+    fakes::caps = {c};
+    capsChanged();
+    std::string text;
+    while (telegram(text).any()) {}   // what else is owed (the limits' own news, once)
+    TEST_ASSERT_EQUAL(0, fakes::asked);
+    spend(6 * kUsd);
+    fakes::othersAnswer = others;
+    const Owed o = telegram(text);
+    TEST_ASSERT_TRUE(o.provider.kind == ProviderCaps::Owed::Freeze);
+    TEST_ASSERT_EQUAL_MESSAGE(others, has(text, "The other AI services keep working."), text.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(!others, has(text, "No other provider can answer right now."), text.c_str());
+    TEST_ASSERT_EQUAL(1, fakes::asked);
+    tearDown();
+    setUp();
+  }
 }
 
 // The figures ride the spend file: set, restart, read back (and the file holds the ;f group).
@@ -504,6 +550,7 @@ static void test_a_routed_caption_costs_what_its_upstream_charges() {
 
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_fix650_116_the_limit_notice_says_whether_another_service_answers);
   RUN_TEST(test_figures_survive_a_restart);
   RUN_TEST(test_the_daily_cap_stops_tells_once_and_lifts_at_midnight);
   RUN_TEST(test_a_torn_main_line_recounts_today_and_keeps_the_cap);

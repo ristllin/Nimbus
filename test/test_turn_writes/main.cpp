@@ -110,6 +110,9 @@ namespace gate {
 bool ownerReachable() { return false; }
 void sendOwnerNotice(const char*, const String&) {}
 }  // namespace gate
+namespace degraded {
+bool othersAnswer(const std::string&) { return true; }
+}  // namespace degraded
 namespace loops {
 int count() { return 0; }
 String loopsJson() { return String("[]"); }

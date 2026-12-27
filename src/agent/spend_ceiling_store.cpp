@@ -14,6 +14,9 @@
 #include <vector>
 
 #include "fs_atomic.h"
+#if NIMBUS_SPEND_FIGURES
+#include "degraded_device.h"   // othersAnswer
+#endif
 #include "nimbus/orch/loop_delivery.h"   // deliveryChannelOf - which chats get the paused reply
 #include "nimbus/orch/model_price_defaults.h"   // setCustomEndpointPaid - the custom endpoint's estimate
 #include "nimbus/orch/provider_park.h"   // the one per-provider park: its pause switch
@@ -936,7 +939,7 @@ SpendCeiling::Notice globalNoticeLocked(NoticeChannel ch) {
 #endif
 
 Owed nextNotice(NoticeChannel ch, std::string& text) {
-  std::lock_guard<std::mutex> lk(g_mx);
+  std::unique_lock<std::mutex> lk(g_mx);
   Owed o;
   if (!loadedLocked()) return o;
 #if NIMBUS_SPEND_FIGURES
@@ -960,7 +963,12 @@ Owed nextNotice(NoticeChannel ch, std::string& text) {
 #endif
   o.provider = g_st.caps.nextOwed(ch);
   if (o.provider.kind == ProviderCaps::Owed::Freeze) {
-    text = nimbus::orch::providerFreezeText(capFactsLocked(o.provider.row));
+    nimbus::orch::CapFacts f = capFactsLocked(o.provider.row);
+#if NIMBUS_SPEND_FIGURES
+    lk.unlock();   // who else can answer is the park's to say, under its own lock: never one inside the other
+    f.othersAnswer = degraded::othersAnswer(f.provider);
+#endif
+    text = nimbus::orch::providerFreezeText(f);
     return o;
   }
   if (o.provider.kind == ProviderCaps::Owed::Warn) {

@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/orch/degraded.h"   // kNoOtherAnswers
 #include "nimbus/orch/provider_caps.h"
 #include "nimbus/orch/provider_park.h"
 #include "nimbus/orch/usage_ledger.h"
@@ -386,6 +387,16 @@ static void test_copy_goldens() {
   w.spentMicro = 40100000;
   std::string out;
   out += "[provider freeze]\n" + providerFreezeText(f) + "\n";
+  // Lane E2-FIX650 (116): with no other service that can answer the notice says so, in the status card's words.
+  CapFacts alone = f;
+  alone.othersAnswer = false;
+  TEST_ASSERT_TRUE(providerFreezeText(alone).find(kNoOtherAnswers) != std::string::npos);
+  TEST_ASSERT_TRUE(providerFreezeText(alone).find("keep working") == std::string::npos);
+  out += "[provider freeze, no other service can answer]\n" + providerFreezeText(alone) + "\n";
+  CapFacts custom = f;
+  custom.provider = "custom";
+  TEST_ASSERT_TRUE(providerFreezeText(custom).find("your AI service (Custom endpoint)") != std::string::npos);
+  out += "[provider freeze, the custom endpoint]\n" + providerFreezeText(custom) + "\n";
   out += "[provider warning]\n" + providerWarnText(w) + "\n";
   out += "[daily warning]\n" + dailyWarnText(5200000, 5 * kUsd) + "\n";
   out += "[migration, provider limits, overall off]\n" + capsMigrationText(lumiRules(), false, 20 * kUsd) + "\n";
