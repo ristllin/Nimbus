@@ -1629,11 +1629,11 @@ class NimbusdRig {
     ps.capProbe = 0;   // no verify cache: report key presence, never claim "verified"
     ps.currentHost = hostBadge();
     ps.mistralHeadCarriesStudio = false;   // Studio connectors ride subs only (headDeps)
-    // The durable volume keeps files (the SD role, web_api.h mem/stats), but no
-    // capture path brings a sub-agent's file back and files.pdf is not registered:
-    // the PDF line says so instead of promising a file (pdfRoute).
+    // The durable volume keeps files (the SD role, web_api.h mem/stats). Engine 2 brings a sub-agent's file back
+    // (HelperFileFetch, lane E2-SUB1); engine 1 has no way to, and files.pdf is not registered: its PDF line says so
+    // instead of promising a file (pdfRoute).
     ps.fileStoreReady = true;
-    ps.fileCapture = false;
+    ps.fileCapture = opt_.engine == 2;
     ps.pdfWriter = false;
     return ps;
   }
@@ -3914,12 +3914,10 @@ class NimbusdRig {
     jd.connectorProvider = [this](const std::string& skill) {
       return opt_.engine == 2 ? nimbus::orch::connectorProviderForName(connectorsView(), skill) : connectorProviderFor(skill);
     };
-    // A file task follows the same PDF rule as the device. Engine 2 brings a helper's file back (lane E2-SUB1,
-    // HelperFileFetch), so Anthropic's sandbox is a route there; it never lands on OpenAI only because a key is set.
+    // A file task follows the same PDF rule as the device: engine 1 has no sandbox route (providerState), and it never
+    // lands on OpenAI only because a key is set.
     jd.fileSpawnProvider = [this] {
-      nimbus::orch::ProviderState ps = providerState();
-      ps.fileCapture = opt_.engine == 2;
-      return std::string(nimbus::orch::pdfRouteProvider(nimbus::orch::pdfRoute(connectorsView(), ps)));
+      return std::string(nimbus::orch::pdfRouteProvider(nimbus::orch::pdfRoute(connectorsView(), providerState())));
     };
     jd.nowString = [] { return localNowString(); };
     jd.chatContext = [this](const std::string& chat) { return spawnContext(chat); };

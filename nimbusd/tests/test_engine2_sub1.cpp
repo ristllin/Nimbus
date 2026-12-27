@@ -4,7 +4,7 @@
 //       or nothing sent and the reason (test/support/helper_files_table.h, the job engine's table);
 //   (b) another person's chat gives a helper no file of the owner's;
 //   (c) a model named for a helper on the person's own key runs, one that is not there is told;
-//   (d) a skill or connector that cannot go starts nothing;
+//   (d) a skill or connector that cannot go starts nothing; a helper that makes a file runs where it can be fetched;
 //   (e) a file that a helper made is fetched into the store of the person who asked, once, also when a restart comes between.
 #include <cstdlib>
 #include <string>
@@ -213,6 +213,23 @@ void caseNames(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// A helper that is to make a file runs where that file can be fetched, and the page's catalog of connectors says the same.
+void caseFileTask(ndtest::Ctx& c) {
+  std::printf("  (d2) a helper that makes a file\n");
+  const std::string dir = ndtest::scratchDir("e2sub1make");
+  Instance in(dir, "openai,anthropic");   // OpenAI's Code sandbox is off
+  c.eq(in.rig->connectors().replaceBlob(
+           R"([{"name":"tracker","prov":"openai","kind":"mcp","url":"https://tracker.test/mcp","enabled":true}])"), "", "a connector is set up");
+  const std::string plain = in.start(argsOf("", ""));
+  c.ok(has(plain, " on openai/"), "any other helper runs at the first: " + plain.substr(0, 300));
+  const std::string got = in.start(argsOf("", "", R"("skill":"code_interpreter")"));
+  c.ok(has(got, " on anthropic/"), got.substr(0, 300));
+  const std::string cat = in.rig->connectorsCatalogForHead();
+  c.ok(has(cat, "PDF") && !has(cat, "cannot collect"), cat.substr(0, 1200));
+  in.host.reset();
+  ndtest::rmTree(dir);
+}
+
 // ---- (e) what a helper made ------------------------------------------------------------------------------------------------
 
 struct Made { const char *id, *name; std::string bytes; int status = 200; };
@@ -390,6 +407,7 @@ int main() {
   caseModel(c);
   caseCredits(c);
   caseNames(c);
+  caseFileTask(c);
   caseFetch(c);
   caseFetchFails(c);
   caseFetchMember(c);
