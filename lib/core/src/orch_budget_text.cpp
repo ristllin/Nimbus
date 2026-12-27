@@ -7,6 +7,7 @@
 #include "nimbus/orch/provider_park.h"   // PauseCause, ParkKind
 #if NIMBUS_SPEND_FIGURES
 #include "nimbus/orch/settings_table.h"   // confirmWords: a setting's words (lane E2-SET1)
+#include "nimbus/orch/place_text.h"   // placed (E2-FIX650, 52)
 #endif
 
 // The words of the owner's spending commands and /model (budget_command.h): plain,
@@ -59,7 +60,7 @@ std::string parkedReason(const std::string& provider, ParkKind kind) {
     case RefusalWords::Limit: return "account refusing requests";
     case RefusalWords::KeyOrModel: return "access key or model refused";
     case RefusalWords::RouterPlan: return "needs credits or a plan";
-    case RefusalWords::RouterLimit: return "this device's limit in your Cumulo account reached";   // E2-COPYB's words
+    case RefusalWords::RouterLimit: return placed("this device's limit in your Cumulo account reached");   // E2-COPYB's words
     case RefusalWords::RouterHold: return "account on hold";
     default: return "access key not working";
   }
@@ -315,8 +316,8 @@ std::string agoText(uint32_t s) {
 
 std::string choiceLine(const ModelFacts& f) {
   if (f.runsOnHost.empty())
-    return "No AI service is set up yet, so the assistant can't answer. Get an access key from an AI service's website "
-           "(for example Anthropic or OpenAI) and paste it on the device's web page under Assistant > Models.";
+    return placed("No AI service is set up yet, so the assistant can't answer. Get an access key from an AI service's website "
+                  "(for example Anthropic or OpenAI) and paste it on the device's web page under Assistant > Models.");
   // The service by its name; the model id only after it (review: the customer reader, "(model: <id>)").
   const std::string model = f.runsOnModel.empty() ? std::string() : " (model: " + f.runsOnModel + ")";
   const std::string runs = nameOf(f.runsOnHost);
@@ -328,7 +329,7 @@ std::string choiceLine(const ModelFacts& f) {
 
 std::string lastLine(const ModelFacts& f) {
   const LastTurnFacts& t = f.last;
-  if (!t.known) return "No replies yet since the device started.";
+  if (!t.known) return placed("No replies yet since the device started.");
   const std::string model = !t.concreteModel.empty() ? t.concreteModel : t.model;
   std::string s = "Last reply (" + agoText(t.agoS) + ")";
   s += t.ok ? ": " + nameOf(t.host) + (model.empty() ? std::string() : " (model: " + model + ")") + "."
@@ -351,7 +352,7 @@ std::string modelPausedLine(const ModelFacts& f) {
 
 std::string usageText(const LimitsView& v) {
   if (!v.loaded)
-    return "Spending isn't ready yet because the device is still starting up. Try again in a minute.";
+    return placed("Spending isn't ready yet because the device is still starting up. Try again in a minute.");
   std::string s = "You've spent about " + formatUsd(v.spentMicro) + " on AI this month.";
   s += "\n" + overallLine(v);
   for (const LimitRow& r : v.rows)
@@ -468,7 +469,7 @@ std::string budgetHelpText() {
          "/budget confirm - apply the change you just asked for (within " + minutesText() + "); /budget cancel drops it\n"
          "/budget profile small - replies remember less of the chat and cost less (choices: tiny, small, medium, large, "
          "full; full is the default)\n"
-         "AI services: " + providers + ". For a big raise the device asks you to add the word yes.";
+         "AI services: " + providers + placed(". For a big raise the device asks you to add the word yes.");
 }
 
 std::string modelText(const ModelFacts& f) {

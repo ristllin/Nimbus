@@ -8,6 +8,7 @@
 #include <new>
 
 #include "nimbus/orch/billing_refusal.h"   // isBillingRefusal - the one billing table
+#include "nimbus/orch/place_text.h"   // placed (E2-FIX650, 52)
 
 namespace nimbus {
 namespace orch {
@@ -98,7 +99,7 @@ const char* parkCauseWhy(ParkCause c) {
   switch (c) {
     case ParkCause::WalletEmpty: return " says the credit balance is empty";
     case ParkCause::NeedsPlan:   return " needs credits or a plan for this account";
-    case ParkCause::KeyBudget:   return " says this device reached its monthly limit";
+    case ParkCause::KeyBudget:   return placed(" says this device reached its monthly limit");
     case ParkCause::Suspended:   return " says this account is suspended";
     case ParkCause::Unspecified: break;
   }
@@ -166,7 +167,7 @@ std::string keyOrModelShortAnswer(const std::string& provider) {
 // `provider`: the service as a person reads it ("the AI service (Anthropic)" or a display name).
 std::string keyShortAnswer(const std::string& provider) {
   return "Not answered: the access key for " + provider +
-         " still needs replacing on the device's web page under Assistant > Models.";
+         placed(" still needs replacing on the device's web page under Assistant > Models.");
 }
 
 uint32_t parkKeyFingerprint(const std::string& key) {

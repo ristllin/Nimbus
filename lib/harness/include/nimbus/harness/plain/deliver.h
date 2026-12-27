@@ -12,6 +12,7 @@
 #include "nimbus/harness/plain/wire.h"
 #include "nimbus/orch/tx/arena.h"
 #include "nimbus/orch/tx/item.h"
+#include "nimbus/orch/place_text.h"   // placed (E2-FIX650, 52)
 
 namespace agent {
 struct Channel;
@@ -200,6 +201,8 @@ inline std::string supportRef(const char* code, int httpStatus = 0) {
   return r + ")";
 }
 
+using nimbus::orch::placed;   // a text's own words where this Nimbus runs (E2-FIX650, 52)
+
 // One person line from its words: every '@' is `who` (the service phrase) and every '#' the models page's place
 // (" on the device's web page under Assistant > Models"), then the support reference `ref` (none: nullptr). The lines
 // are whole literals with placeholders rather than chains of pieces: one copy of the composing code and of the common
@@ -208,11 +211,11 @@ inline constexpr char kModelsPlace[] = " on the device's web page under Assistan
 __attribute__((noinline)) inline std::string fillLine(const char* words, const std::string& who,
                                                       const char* ref = nullptr, int httpStatus = 0) {
   std::string s;
-  for (const char* c = words; *c; ++c) {
+  for (const char* c = placed(words); *c; ++c) {
     if (*c == '@')
       s += who;
     else if (*c == '#')
-      s += kModelsPlace;
+      s += placed(kModelsPlace);
     else
       s += *c;
   }
@@ -230,12 +233,12 @@ __attribute__((noinline)) inline const char* refusalClauseWords(nimbus::orch::Re
       return "@ is refusing this access key, usually for the account's credit or a limit set on it. Check the account "
              "on their website.";
     case W::Model:
-      return "@ refused the AI model picked on this device, or this account. Pick another model#. If that doesn't help, "
-             "check the account on their website.";
+      return placed("@ refused the AI model picked on this device, or this account. Pick another model#. If that doesn't help, "
+                    "check the account on their website.");
     case W::RouterCredit: return "your Cumulo credit has run out. Add credits on the Cumulo website.";
     case W::RouterPlan: return "your Cumulo account needs credits or a plan. Choose one on the Cumulo website.";
     case W::RouterLimit:
-      return "this device reached the monthly limit set in your Cumulo account. Raise it on the Cumulo website.";
+      return placed("this device reached the monthly limit set in your Cumulo account. Raise it on the Cumulo website.");
     case W::RouterHold: return "your Cumulo account is on hold. Contact Cumulo support through the Cumulo website.";
     case W::RouterClamp:
       return "your Cumulo credit is too low for this request. Add credits on the Cumulo website, or try a shorter "
@@ -318,7 +321,7 @@ namespace person_lines {
 // What happened, then its step or (`landed`) the landed step, then the reference.
 __attribute__((noinline)) inline std::string stepped(const char* what, const char* step, const std::string& who,
                                                      bool landed, const char* ref, int status = 0) {
-  return fillLine(what, who) + (landed ? kLandedStep : step) + supportRef(ref, status);
+  return fillLine(what, who) + (landed ? kLandedStep : placed(step)) + supportRef(ref, status);
 }
 inline std::string unreachable(const std::string& who, bool landed = false) {
   return landed ? stepped("Couldn't reach @. Check the device's Wi-Fi.", "", who, true, "A01")
@@ -416,16 +419,16 @@ inline std::string missedPhotosLine(size_t got, size_t all, bool member) {
 
 // The device's memory ended the turn; after an effect landed, the heads-up carries the step (landedNoteLine).
 inline std::string noMemoryLine() {
-  return "The device was overloaded and stopped. Send your message again. (ref M01)";
+  return placed("The device was overloaded and stopped. Send your message again. (ref M01)");
 }
-inline std::string noMemoryLandedLine() { return "The device was overloaded and stopped. (ref M01)"; }
+inline std::string noMemoryLandedLine() { return placed("The device was overloaded and stopped. (ref M01)"); }
 // A part of the turn over the stored line's limit: the reply text (the rest can follow), or a step's arguments or
 // thinking (the device's own limit: asking again the same way stops the same way).
 inline std::string tooLongLine(bool replyText) {
-  return replyText ? "That answer got too long for the device to keep, so it stopped partway. Reply \"continue\" for "
-                     "the rest. (ref M02)"
-                   : "That step was too big for the device to keep, so it stopped. Ask for it in smaller parts. (ref "
-                     "M02)";
+  return replyText ? placed("That answer got too long for the device to keep, so it stopped partway. Reply \"continue\" for "
+                            "the rest. (ref M02)")
+                   : placed("That step was too big for the device to keep, so it stopped. Ask for it in smaller parts. (ref "
+                            "M02)");
 }
 inline std::string messageTooLongLine() { return "That message is too long. Send it in parts."; }
 inline std::string tooManyPartsLine() { return "Too many parts at once. Send them in smaller groups."; }

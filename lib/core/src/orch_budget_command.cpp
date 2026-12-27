@@ -10,6 +10,7 @@
 #include "nimbus/orch/budget.h"          // HistoryProfile (lane RB-BG: /budget profile)
 #include "nimbus/orch/provider_caps.h"   // providerName
 #include "nimbus/orch/provider_slots.h"
+#include "nimbus/orch/place_text.h"   // placed (E2-FIX650, 52)
 
 // The parse, the bounds, the plan and the confirm window of the owner's spending
 // commands (budget_command.h). The words live in orch_budget_text.cpp.
@@ -137,14 +138,18 @@ BudgetRequest profileOf(const std::vector<std::string>& w) {
   return r;
 }
 
-constexpr const char* kAllOff = "The limit for everything can only be turned off on the device's web page under "
-                                "Assistant > Usage. To raise it, send for example /budget all 30.";
-constexpr const char* kNotReady =
-    "Spending limits can't be changed yet because the device is still starting up. Try again in a minute.";
+const char* allOff() {
+  return placed("The limit for everything can only be turned off on the device's web page under Assistant > Usage. To raise "
+                "it, send for example /budget all 30.");
+}
+const char* notReady() {
+  return placed("Spending limits can't be changed yet because the device is still starting up. Try again in a minute.");
+}
 // Review copyb-10: no clock can last past start-up (no time server answering).
-constexpr const char* kNoClock =
-    "Spending limits can't be changed until the device has set its clock. Try again in a minute; if this keeps "
-    "happening, check the device's Wi-Fi.";
+const char* noClock() {
+  return placed("Spending limits can't be changed until the device has set its clock. Try again in a minute; if this keeps "
+                "happening, check the device's Wi-Fi.");
+}
 
 // The word that confirms a big change (lane E2-COPYB, the coordinator's ruling): "yes", with the earlier "force"
 // kept as a silent alias.
@@ -157,7 +162,7 @@ bool confirmWord(const std::string& w) {
 BudgetRequest offOf(const std::vector<std::string>& w, BudgetRequest r) {
   r.force = w.size() == 3 && confirmWord(w[2]);
   if (w.size() != 2 && !r.force) return errorOf("To remove a limit, send /budget " + r.target + " off.");
-  if (r.target == kBudgetAll) return errorOf(kAllOff);
+  if (r.target == kBudgetAll) return errorOf(allOff());
   r.verb = BudgetVerb::Off;
   return r;
 }
@@ -295,7 +300,7 @@ std::string forceNeeded(const BudgetPlan& p, const LimitsView& v) {
 // Why a change is refused outright ("" when it is not): the overall ceiling turned off,
 // or an amount outside the bounds (even with force).
 std::string refusedWhy(const BudgetPlan& p) {
-  if (p.overall && p.req.verb == BudgetVerb::Off) return kAllOff;
+  if (p.overall && p.req.verb == BudgetVerb::Off) return allOff();
   if (p.req.verb != BudgetVerb::Set) return std::string();
   const bool low = p.req.micro < BudgetBounds::kMinMicro;
   if (!low && p.req.micro <= BudgetBounds::kMaxMicro) return std::string();
@@ -379,7 +384,7 @@ BudgetAccess budgetAccessFor(const std::string& chatId, bool owner, bool voiceNo
 
 std::string budgetTimingRefusal(int64_t nowEpoch, int64_t msgDate) {
   if (nowEpoch < (int64_t)kCeilingClockValid)
-    return kNoClock;
+    return noClock();
   if (msgDate > 0 && nowEpoch - msgDate > (int64_t)(BudgetBounds::kConfirmWindowMs / 1000))
     return "That message was sent more than " + std::to_string(BudgetBounds::kConfirmWindowMs / 60000) +
            " minutes before it arrived, so it changed nothing. Send it again if you still want the change.";
@@ -389,9 +394,9 @@ std::string budgetTimingRefusal(int64_t nowEpoch, int64_t msgDate) {
 std::string budgetAccessText(BudgetAccess a) {
   switch (a) {
     case BudgetAccess::Group:
-      return "Spending commands work only in the owner's own chat with the device, never in a group.";
+      return placed("Spending commands work only in the owner's own chat with the device, never in a group.");
     case BudgetAccess::NotOwner:
-      return "Only the device's owner can see or change spending limits.";
+      return placed("Only the device's owner can see or change spending limits.");
     case BudgetAccess::ReadOnly:
       return "Spending limits change only from a typed message: send /budget from Telegram or the web chat.";
     case BudgetAccess::Full:
@@ -539,7 +544,7 @@ BudgetPlan planBudgetChange(const BudgetRequest& req, const LimitsView& v) {
   p.req = req;
   p.overall = req.target == kBudgetAll;
   if (!v.loaded) {
-    p.why = kNotReady;
+    p.why = notReady();
     p.notReady = true;
     return p;
   }

@@ -10,6 +10,7 @@
 
 #include "nimbus/orch/provider_slots.h"
 #include "nimbus/orch/usage_ledger.h"   // usagePeriodKey - the budget's own period
+#include "nimbus/orch/place_text.h"   // placed (E2-FIX650, 52)
 
 namespace nimbus {
 namespace orch {
@@ -525,19 +526,19 @@ std::string providerFreezeText(const CapFacts& f) {
   // The command filled with this service's own name and the next step up (E2-COPYB's shared liftSentence), else the
   // web page.
   const std::string lift = liftSentence(f.provider, "its monthly limit", f.capMicro, f.spentMicro);
-  return s + (lift.empty() ? " To raise it now, use the device's web page under Assistant > Usage." : lift);
+  return s + (lift.empty() ? placed(" To raise it now, use the device's web page under Assistant > Usage.") : lift);
 }
 
 std::string providerWarnText(const CapFacts& f) {
   return "Heads-up: about " + formatUsd(f.spentMicro) + " spent on " + servicePhrase(f.provider) + " this month, " +
          std::to_string(ProviderCaps::kWarnPercent) + "% of the " + formatUsd(f.capMicro) +
-         " limit you set. At the limit, replies through it pause until next month. Change it on the device's web page "
-         "under Assistant > Usage.";
+         placed(" limit you set. At the limit, replies through it pause until next month. Change it on the device's web page "
+                "under Assistant > Usage.");
 }
 
 std::string dailyWarnText(uint64_t spentMicro, uint64_t thresholdMicro) {
   return "Heads-up: about " + formatUsd(spentMicro) + " spent on AI today, more than your " + formatUsd(thresholdMicro) +
-         " daily alert. Nothing has been stopped. To change the alert, go to Assistant > Usage on the device's web page.";
+         placed(" daily alert. Nothing has been stopped. To change the alert, go to Assistant > Usage on the device's web page.");
 }
 
 std::string capsMigrationText(const std::vector<CapRule>& rules, bool overallActive,
@@ -552,7 +553,7 @@ std::string capsMigrationText(const std::vector<CapRule>& rules, bool overallAct
                   "). When one is reached, the assistant stops using that service and the others keep working.";
   s += overallActive ? " An overall monthly limit of " + formatUsd(overallLimitMicro) + " also applies."
                      : std::string(" No overall monthly limit applies.");
-  return s + " Change them on the device's web page under Assistant > Usage.";
+  return s + placed(" Change them on the device's web page under Assistant > Usage.");
 }
 
 }  // namespace orch
