@@ -41,12 +41,32 @@ timezone and day start on the web page works again". The earlier engine (v5.2.x)
 
 ### Known limits
 
-The limits listed for v6.4.1 still hold. Hosted instances (Virtual Nimbus) stay on v5.2.1, whose page does not have the fault with the dead
-controls.
+The limits listed for v6.4.1 still hold, except the one on hosted instances, which reads as below.
+
+- **While the page loads,** about 7 seconds at home, the name field is empty and Save does nothing yet, because the page's script is still on its
+  way. Wait until the name shows.
+- **Hosted instances (Virtual Nimbus)** keep the version they run. New ones start with v5.2.1. The fault came with v6.0.0, so none of them has it.
 
 ### Checked on a device
 
-The board step is still to come.
+On a Freenove 2.8 inch board (27 Dec), with the image of this release, written by cable over a test version of v6.4.1 without erasing:
+
+- the settings, the routine and the safety entries were as before;
+- the device name, the timezone and "Day starts at" were saved, and were still there after a reload and after a restart. Before the update,
+  Save sent nothing for any of the three;
+- Sync now was taken by the device, and the clock's badge says "synced". "Customize battery mode" showed its values: one was changed, was still
+  there after a reload, and went back with Reset;
+- the three Touch orientation switches show. We did not change them on the board;
+- Copy beside the address and a tap on the device sign-in code copied;
+- the page reported no error of its own. After Restart it filled in by itself, 7.9 seconds after the device answered again;
+- three starts without a crash. The lowest free internal memory was 26,676 B.
+
+### Not yet checked on a device
+
+- a device with a key for an AI service;
+- Notifier mode;
+- the update over Wi-Fi to v6.4.2;
+- pressing the Touch orientation switches, and "Copy code" for the Cloud link code.
 
 No Nimbus Classic and no Freenove 3.5 or 4.0 inch board is available, so their images are checked by computer tests only.
 
