@@ -51,7 +51,9 @@ struct UpState {
   bool ok;
   uint32_t gen;      // the write session this upload opened (0: none)
   char reason[96];
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   char name[nimbus::orch::kStoreNameMax + 1];   // the name it is stored under (chat_attach.h uploadName)
+#endif
 };
 
 // An upload refused because a turn's tool held the card (web_guard.h): 503 + Retry-After.
@@ -105,15 +107,20 @@ bool inlineViewable(const char* mime) {
 bool openUpload(AsyncWebServerRequest* r, const String& filename, UpState* st) {
   agent::memory::WebLock card;
   if (!card) { refuse(st, kCardBusyReason); return false; }
-  const std::string project = nimbus::orch::uploadProject(qparam(r, "project").c_str());
   String nm = qparam(r, "name");
   if (nm.length() == 0) nm = filename;          // multipart filename fallback
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  const std::string project = nimbus::orch::uploadProject(qparam(r, "project").c_str());
   // Lane E2-IN1: any name a person's file has is taken, stored under a valid one; the page is told which.
   const std::string name = nimbus::orch::uploadName(project, nm.c_str(), [&project](const std::string& n) {
     agent::memory::WebLock held;   // re-enters: this function holds the card
     return !files::absPath(project, n).empty();
   });
   strncpy(st->name, name.c_str(), sizeof(st->name) - 1);   // st is zeroed at its start
+#else
+  const std::string project(qparam(r, "project", "uploads").c_str());
+  const std::string name(nm.c_str());
+#endif
   // contentLength includes multipart overhead - an UPPER bound, which is
   // exactly what the quota pre-check wants; the exact size re-checks at
   // finish. (A lying client is stopped by the per-chunk hard cap too.)
@@ -225,7 +232,11 @@ void registerFileRoutes(AsyncWebServer& server) {
           return;
         }
         if (!st->finished || !st->ok) { sendJson(r, 500, "{\"error\":\"upload incomplete\"}"); return; }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
         sendJson(r, 200, String("{\"ok\":true,\"name\":\"") + st->name + "\"}");   // no quote or backslash in a valid name
+#else
+        sendJson(r, 200, "{\"ok\":true}");
+#endif
         // st is free()d by the framework with the request.
       },
       // onUpload: per-chunk streaming. First chunk authorizes + opens the session;

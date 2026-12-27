@@ -780,7 +780,6 @@ static int takeSlot(const nimbus::tg::Update& u) {
     copyField(m.fileUniqueId, sizeof m.fileUniqueId, u.attachment.fileUniqueId);
     copyField(m.chatId, sizeof m.chatId, u.chatId);
     copyField(m.from, sizeof m.from, u.from);
-    copyField(m.fileName, sizeof m.fileName, nimbus::net::nameWithin(u.attachment.fileName, sizeof m.fileName - 1));
     copyField(m.mime, sizeof m.mime, u.attachment.mime);
     m.size = u.attachment.fileSize;
     m.width = u.attachment.width;
@@ -790,9 +789,12 @@ static int takeSlot(const nimbus::tg::Update& u) {
     m.kind = (uint8_t)u.attachment.kind;
     m.used = true;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    copyField(m.fileName, sizeof m.fileName, nimbus::net::nameWithin(u.attachment.fileName, sizeof m.fileName - 1));
     m.forwarded = u.forwarded;
     copyField(m.forwardedFrom, sizeof m.forwardedFrom, u.forwardedFrom);
     m.messageId = u.messageId;
+#else
+    copyField(m.fileName, sizeof m.fileName, u.attachment.fileName);
 #endif
     return (int)i;
   }

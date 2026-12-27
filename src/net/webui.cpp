@@ -3579,8 +3579,11 @@ void beginWeb(const WebConfig& wc) {
     }
     String text = r->hasParam("text", true) ? r->getParam("text", true)->value() : "";
     text.trim();
-    String files = r->hasParam("att", true) ? r->getParam("att", true)->value() : "";
+    String files;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    if (r->hasParam("att", true)) files = r->getParam("att", true)->value();
     if (nimbus::orch::chatAttachments(files.c_str()).empty()) files = "";   // lane E2-IN1: what Attach stored first
+#endif
     if (text.length() == 0 && files.length() == 0) { r->send(400, "application/json", "{\"error\":\"empty message\"}"); return; }
     if (text.length() > nimbus::orch::kWebChatTextMax) {   // refused whole, never cut; the page keeps the words
       nimbus::net::admission::sendBody(r, 413, "application/json",

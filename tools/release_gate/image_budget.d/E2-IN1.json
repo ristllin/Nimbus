@@ -1,0 +1,6 @@
+{
+  "lane": "E2-IN1",
+  "allowance_bytes": 32768,
+  "static_dram_bytes": 16,
+  "why": "Lane E2-IN1 (v6.5.0): every kind of thing a person sends in reaches the assistant, or the assistant is told what came and the person reads a true sentence. Asked for with 8,192 B, raised to 32,768 B (ruling 703) after the first build of all three steps stood at +38,576 B. esp32s3-cyd-e2 6,200,768 B at b8cb9b81a to 6,230,880 B at 7664a7551, both built in one worktree: +30,112 B, the page's script and the docs in it. Step 1 is the most of it: one reader for every kind of Telegram message (places, contacts, polls, linked addresses, buttons, what a reply replies to), the table of kinds and its sentences. Step 2: the files of a web chat message, a long message whole, any file name. Step 3: why a voice note was not heard, a document's ending and its sender's name for it. 322,720 B stay free in the slot. Static RAM is 16 B more."
+}
