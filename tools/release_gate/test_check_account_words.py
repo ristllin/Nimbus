@@ -225,7 +225,7 @@ def test_a_mark_changed_to_a_plain_answer_is_seen():
 
 def test_a_new_mark_is_entered_and_a_new_file_with_one_too():
     path = "src/agent/memory_subsystem.cpp"
-    more = source(path) + "\nauto f() { return ToolResult::okAccount(why, ""); }\n"
+    more = source(path) + '\nauto f() { return ToolResult::okAccount(why, ""); }\n'
     assert [f.rule.split(":")[1] for f in aw.scan_marks(path, more)] == [" 2 where MARKS has 1"]
     new = aw.scan_marks("src/agent/new_tool.cpp", "return ToolResult::failAccount(why);")
     assert [f.rule.split(":")[1] for f in new] == [" 1 where MARKS has 0"]
