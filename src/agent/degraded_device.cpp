@@ -4,12 +4,15 @@
 #include <mutex>
 #include <new>
 
-#include "nimbus/harness/plain/head_slot.h"   // kHeadSlots
+#include "nimbus/harness/plain/chat_binding.h"   // answeredWithout
+#include "nimbus/harness/plain/head_slot.h"      // kHeadSlots
+#include "nimbus/orch/model_choices.h"           // choiceItems: his order of providers
 
 #include "../sys/agent_log.h"
 #include "files_subsystem.h"
 #include "memory_subsystem.h"
 #include "store.h"
+#include "store_config.h"   // storedKeyOf
 #include "telegram.h"
 
 namespace agent {
@@ -68,10 +71,10 @@ bool headHeldOff(const ParkEntry& e, ParkedFact& why) {
 // Lane E2-FBK1: a provider with a key that nothing holds off answers meanwhile. By the pauses in the entries (the limits in
 // money are such pauses). Token and call budgets do not count here: store::providerOverBudget waits for the ledger's lock,
 // which a turn's end holds across its writes, and this runs on the main loop.
-bool anyAnswers(const ParkEntry* entries, size_t n, const std::string& except = std::string()) {
+bool anyAnswers(const ParkEntry* entries, size_t n) {
   for (const char* slug : plain::kHeadSlots) {   // the custom endpoint too
     ParkedFact why;
-    bool open = except != slug;
+    bool open = true;
     for (size_t i = 0; i < n && open; ++i)
       open = std::strcmp(entries[i].provider, slug) || !((entries[i].paused & kPauseSpendCeiling) || headHeldOff(entries[i], why));
     if (open && store::providerHasKey(String(slug))) return true;
@@ -206,10 +209,28 @@ uint32_t generation() {
 }
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// What the owner's next message meets: the same head, rules, order, keys, budgets and pauses its turn reads. On the poll task,
+// which may wait for the ledger.
 bool othersAnswer(const std::string& except) {
-  ParkEntry entries[ProviderPark::kMaxProviders];
-  const size_t n = providerPark().snapshot(entries, ProviderPark::kMaxProviders, (uint32_t)millis());
-  return anyAnswers(entries, n, except);
+  if (spendStop() != SpendStop::None) return false;   // his limit for everything, or today's: nobody is asked
+  const uint32_t now = (uint32_t)millis();
+  plain::FailoverAsk head;
+  head.provider = store::resolvedOrchHost().c_str();
+  head.model = store::orchModel(String(head.provider.c_str())).c_str();
+  head.held = true;
+  ParkEntry e;
+  const bool parked = plain::parkEntryOf(head.provider, now, e) && e.kind != ParkKind::None;
+  head.heldClass = plain::heldClassOf(parked ? e.kind : ParkKind::None, !parked || e.paused);
+  plain::FallbackPlan plan;
+  plan.rulesJson = store::fallbackRulesJson().c_str();
+  plan.priority = choiceItems(std::string(store::providerPriority().c_str()));
+  plan.open = [now](const std::string& p) {
+    const String slug(p.c_str());
+    std::string why;
+    return store::providerHasKey(slug) &&
+           !plain::headHeld(p, std::string(storedKeyOf(p).c_str()), store::providerOverBudget(slug), now, why);
+  };
+  return plain::answeredWithout(except, head, std::move(plan));
 }
 #endif
 

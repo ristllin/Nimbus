@@ -18,6 +18,7 @@
 #include "nimbus/harness/skill_store.h"
 #include "nimbus/orch/command.h"
 #include "nimbus/orch/msg_batch.h"
+#include "nimbus/orch/place_words.h"
 
 using agent::SkillCaller;
 using agent::SkillMd;
@@ -830,6 +831,28 @@ static void test_skill_commands_burst_and_parse() {
   TEST_ASSERT_EQUAL_STRING("meal-log", arg.c_str());
 }
 
+// Lane E2-FIX650: a Virtual Nimbus refuses /skill, so there the two notices name its page instead of a command; a board's stay.
+static void test_the_skill_notices_name_a_step_that_exists() {
+  std::vector<std::string> device, hosted;
+  for (const auto place : {nimbus::orch::Place::Device, nimbus::orch::Place::Instance}) {
+    nimbus::orch::setPlace(place);
+    std::vector<std::string>& out = place == nimbus::orch::Place::Device ? device : hosted;
+    for (const bool created : {true, false}) out.push_back(agent::skillSelfApproveNotice("tea", 3, created));
+    for (const SkillOutcome o : {SkillOutcome::Created, SkillOutcome::Replaced, SkillOutcome::EditProposed}) {
+      SkillResult r;
+      r.ok = true;
+      r.outcome = o;
+      out.push_back(agent::skillProposalNotice("tea", r));
+    }
+  }
+  nimbus::orch::setPlace(nimbus::orch::Place::Device);
+  for (const std::string& t : device) TEST_ASSERT_TRUE_MESSAGE(t.find("Reply /skill show tea to ") != std::string::npos, t.c_str());
+  for (const std::string& t : hosted) {
+    TEST_ASSERT_TRUE_MESSAGE(t.find("/skill") == std::string::npos, t.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(t.find("on your Nimbus page under Assistant > Skills.") != std::string::npos, t.c_str());
+  }
+}
+
 // Every owner-facing text a skill change produces is plain: no em dash, no ticket
 // numbers, valid UTF-8 - over every outcome and every state of the matrix.
 static void test_skill_owner_texts_are_plain() {
@@ -935,6 +958,7 @@ void runStoreTests() {
   RUN_TEST(test_attach_lifecycle_and_no_thrash);
   RUN_TEST(test_attach_cap_is_utf8_safe_property);
   RUN_TEST(test_skill_commands_burst_and_parse);
+  RUN_TEST(test_the_skill_notices_name_a_step_that_exists);
   RUN_TEST(test_skill_owner_texts_are_plain);
   RUN_TEST(test_skill_tool_texts_are_playbook_framed);
 }

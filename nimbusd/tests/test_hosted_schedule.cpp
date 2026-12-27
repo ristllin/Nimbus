@@ -738,6 +738,49 @@ void testOneShotRetirements(ndtest::Ctx& c) {
   }
 }
 
+// Lane E2-FIX650: a paused routine names a step that exists here. An instance refuses /loop (rig.h commandRoutines); its routines are
+// switched on again on its page. Each way a routine is paused.
+void testPausedRoutineNamesThePage(ndtest::Ctx& c) {
+  std::printf("  a paused routine names the page, never /loop\n");
+  const struct { const char* what; bool answered; uint32_t tokens; } cases[] = {
+      {"it failed several times", false, 0}, {"its daily limit", true, 50000000}, {"the same answer each time", true, 0}};
+  int n = 0;
+  for (const auto& k : cases) {
+    const std::string root = freshRoot("p" + std::to_string(n++));
+    orch::LoopRecord l;
+    l.id = "lp0000f2";
+    l.name = "tea";
+    l.prompt = "tea";
+    l.chatId = "2001";
+    l.sched.kind = orch::SchedKind::Interval;
+    l.sched.intervalSec = 3600;
+    l.nextRun = nimbusd::vclock::epoch() - 1;
+    l.enabled = l.approved = true;
+    nimbusd::fsutil::writeFileAtomic(root + "/loops.json", orch::dumpLoops({l}));
+    std::vector<std::string> alerts;
+    nimbusd::HostedLoops loops;
+    nimbusd::HostedLoopHooks hooks;
+    hooks.world = [] { return orch::deliveryWorld("tok", "2001", ""); };
+    hooks.fire = [&k](const orch::LoopFireRequest&) {
+      orch::FireOutcome o;
+      o.ok = o.answered = k.answered;
+      o.detail = "the same words";
+      o.tokens.promptTokens = k.tokens;
+      if (!k.answered) o.error = "turn failed";
+      return o;
+    };
+    hooks.alert = [&alerts](const std::string& t) { alerts.push_back(t); };
+    loops.begin(root, hooks);
+    for (int i = 0; i < 14 && alerts.empty(); ++i) {
+      nimbusd::vclock::advance(3700);
+      loops.tick(false, nullptr);
+    }
+    c.ok(alerts.size() == 1 && !has(alerts[0], "/loop") && has(alerts[0], "on your Nimbus page under Assistant > Routines."),
+         std::string(k.what) + ": " + (alerts.empty() ? std::string("no alert") : alerts[0]));
+    ndtest::rmTree(root);
+  }
+}
+
 int main() {
   setenv("TZ", "UTC", 1);
   tzset();
@@ -750,6 +793,7 @@ int main() {
   testEngineOneToolsUnchanged(c);
   testEngine2HostFires(c);
   testOneShotRetirements(c);
+  testPausedRoutineNamesThePage(c);
   testRoutineAtTheCeiling(c);
   testRemindersAtTheCeiling(c);
   testHeldNotesGoToTheirOwnChat(c);

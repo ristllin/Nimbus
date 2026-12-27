@@ -138,6 +138,20 @@ void test_no_profile_ever_moves_without_the_owner() {
 // owner is told once, with the figure, the date the ceiling is reached and the profile that
 // would fit; the profile stays full; nothing is said again that month; the next month over the
 // line he is told once more. Under the line, or with the ceiling off, nothing is said.
+void test_an_overspend_month_tells_the_owner_once();
+// A Virtual Nimbus has no /budget command: the advice names none (the review of 27 Dec 2026).
+void test_a_place_without_the_command_names_none() {
+  installBudgetCommands(false);
+  Sim s(2026, 11, 1);
+  s.baseUsdPerDay = 0.5;
+  s.night();
+  s.run(29);
+  installBudgetCommands(true);
+  TEST_ASSERT_EQUAL(1, (int)s.told.size());
+  const std::string& line = s.told[0].line;
+  TEST_ASSERT_TRUE_MESSAGE(line.find("/budget") == std::string::npos, line.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(line.find("Nothing changes unless you raise the limit.") != std::string::npos, line.c_str());
+}
 void test_an_overspend_month_tells_the_owner_once() {
   Sim s(2026, 11, 1);
   s.baseUsdPerDay = 0.5;   // full spends 0.72 USD a day: 21.7 USD in November
@@ -482,7 +496,9 @@ void test_each_engine_shows_its_own_profile_size() {
 
 int main(int, char**) {
   UNITY_BEGIN();
+  installBudgetCommands(true);   // the device build (src/agent/budget_command.cpp)
   RUN_TEST(test_no_profile_ever_moves_without_the_owner);
+  RUN_TEST(test_a_place_without_the_command_names_none);
   RUN_TEST(test_an_overspend_month_tells_the_owner_once);
   RUN_TEST(test_when_nothing_fits_it_says_so_and_names_the_date);
   RUN_TEST(test_an_owner_chosen_smaller_profile_is_kept);

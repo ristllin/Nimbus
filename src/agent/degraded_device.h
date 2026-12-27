@@ -38,7 +38,8 @@ bool tick(uint32_t nowMs, bool orchestrator, bool wifiUp);
 nimbus::orch::DegradedSet shown();   // a copy, in display order
 uint32_t generation();               // changes whenever the shown set does
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-// Can a provider with a key, other than `except`, answer now? For the notice that `except` reached its limit (any task).
+// Does another provider answer the owner's next message now that `except` reached its limit? For that notice, on a task that
+// may wait for the usage ledger (never the main loop).
 bool othersAnswer(const std::string& except);
 #endif
 // /api/state "degraded": count, generation and one {id, line, why} per condition.

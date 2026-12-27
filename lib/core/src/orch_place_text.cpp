@@ -15,6 +15,7 @@ struct Words {
   const char* instance;
 };
 const Words kWords[] = {
+    {" If this keeps happening, unplug the power and battery for ten seconds, then plug it back in.", ""},
     {"Check the device's Wi-Fi, then send your message again.", "Send your message again in a minute."},
     {"Check the device's Wi-Fi.", nullptr},   // checkNet()
     {"; if this keeps happening, check the device's Wi-Fi.", "."},

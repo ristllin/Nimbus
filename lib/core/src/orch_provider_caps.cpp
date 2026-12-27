@@ -510,6 +510,10 @@ std::string spendNoun(const std::string& slug) {
 // device away from its web page is never stuck).
 namespace {
 std::string servicePhrase(const std::string& slug) { return "your AI service (" + spendNoun(slug) + ")"; }
+#if NIMBUS_SPEND_FIGURES
+// Lane E2-FIX650 (116): Tavily serves the web search alone; its limit stops that and no answer.
+bool searchOnly(const std::string& slug) { return slug == "tavily"; }
+#endif
 }  // namespace
 
 std::string providerFreezeText(const CapFacts& f) {
@@ -518,6 +522,9 @@ std::string providerFreezeText(const CapFacts& f) {
 #if NIMBUS_SPEND_FIGURES
                   " limit you set." + (f.othersAnswer ? " The other AI services keep working." : kNoOtherAnswers);
   if (s.back() == ' ') s.pop_back();   // the card's words end with one
+  if (searchOnly(f.provider))
+    s = "Web search through " + spendNoun(f.provider) + " is paused: this month's spending reached the " +
+        formatUsd(f.capMicro) + " limit you set.";
 #else
                   " limit you set. The other AI services keep working.";
 #endif
@@ -530,6 +537,13 @@ std::string providerFreezeText(const CapFacts& f) {
 }
 
 std::string providerWarnText(const CapFacts& f) {
+#if NIMBUS_SPEND_FIGURES
+  if (searchOnly(f.provider))
+    return "Heads-up: about " + formatUsd(f.spentMicro) + " spent on web search through " + spendNoun(f.provider) +
+           " this month, " + std::to_string(ProviderCaps::kWarnPercent) + "% of the " + formatUsd(f.capMicro) +
+           placed(" limit you set. At the limit, it pauses until next month. Change it on the device's web page under "
+                  "Assistant > Usage.");
+#endif
   return "Heads-up: about " + formatUsd(f.spentMicro) + " spent on " + servicePhrase(f.provider) + " this month, " +
          std::to_string(ProviderCaps::kWarnPercent) + "% of the " + formatUsd(f.capMicro) +
          placed(" limit you set. At the limit, replies through it pause until next month. Change it on the device's web page "

@@ -398,6 +398,15 @@ void caseOwnerLinesByKind(ndtest::Ctx& c) {
   c.ok(!has(nimbusd::hostedOwnerLine(K::NotLoaded), "card") && !has(nimbusd::hostedOwnerLine(K::HeldWaiting), "card") &&
            !has(nimbusd::hostedOwnerLine(K::ImportStuck), "device"),
        "the binding's owner lines name the instance, not a card or device");
+  // Lane E2-FIX650 (52): every kind, in the words of an instance.
+  nimbus::orch::setPlace(nimbus::orch::Place::Instance);
+  std::string named;
+  for (int k = 0; k <= (int)K::HeldWaiting + 16; ++k) {
+    const std::string line = nimbusd::hostedOwnerLine((K)k);
+    if (has(line, "device")) named += line + " | ";
+  }
+  nimbus::orch::setPlace(nimbus::orch::Place::Device);
+  c.eq(named, "", "no owner line of an instance names a device");
   // E2-COPYA: chosen by kind, never by text: two kinds with the same words are told apart.
   c.ok(std::string(agent::plain::kHeldWaitingLine) == agent::plain::kHeldImportingLine &&
            nimbusd::hostedOwnerLine(K::HeldImporting) == agent::plain::kHeldImportingLine &&

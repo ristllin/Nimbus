@@ -4,6 +4,10 @@ Replies, voice, photos and memory through your AI service (Anthropic) are paused
 Replies, voice, photos and memory through your AI service (Anthropic) are paused: this month's spending reached the $50.00 limit you set. No other provider can answer right now. It starts again on 1 November. To raise it now, use the device's web page under Assistant > Usage.
 [provider freeze, the custom endpoint]
 Replies, voice, photos and memory through your AI service (Custom endpoint) are paused: this month's spending reached the $50.00 limit you set. The other AI services keep working. It starts again on 1 November. To raise it now, use the device's web page under Assistant > Usage.
+[provider freeze, Tavily]
+Web search through Tavily is paused: this month's spending reached the $50.00 limit you set. It starts again on 1 November. To raise it now, use the device's web page under Assistant > Usage.
+[provider warning, Tavily]
+Heads-up: about $40.10 spent on web search through Tavily this month, 80% of the $50.00 limit you set. At the limit, it pauses until next month. Change it on the device's web page under Assistant > Usage.
 [provider warning]
 Heads-up: about $40.10 spent on your AI service (Anthropic) this month, 80% of the $50.00 limit you set. At the limit, replies through it pause until next month. Change it on the device's web page under Assistant > Usage.
 [daily warning]

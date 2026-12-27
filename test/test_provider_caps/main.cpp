@@ -397,6 +397,18 @@ static void test_copy_goldens() {
   custom.provider = "custom";
   TEST_ASSERT_TRUE(providerFreezeText(custom).find("your AI service (Custom endpoint)") != std::string::npos);
   out += "[provider freeze, the custom endpoint]\n" + providerFreezeText(custom) + "\n";
+  // Tavily serves the web search alone: its limit stops that, and no reply (the review of 27 Dec 2026).
+  CapFacts search = f, searchWarn = w;
+  search.provider = searchWarn.provider = "tavily";
+  for (const bool others : {true, false}) {
+    search.othersAnswer = others;
+    TEST_ASSERT_TRUE(providerFreezeText(search).rfind("Web search through Tavily is paused: ", 0) == 0);
+    for (const char* no : {"Replies", "photos", "AI service", "keep working", "No other provider"})
+      TEST_ASSERT_TRUE_MESSAGE(providerFreezeText(search).find(no) == std::string::npos, no);
+  }
+  TEST_ASSERT_TRUE(providerWarnText(searchWarn).find("replies") == std::string::npos);
+  out += "[provider freeze, Tavily]\n" + providerFreezeText(search) + "\n";
+  out += "[provider warning, Tavily]\n" + providerWarnText(searchWarn) + "\n";
   out += "[provider warning]\n" + providerWarnText(w) + "\n";
   out += "[daily warning]\n" + dailyWarnText(5200000, 5 * kUsd) + "\n";
   out += "[migration, provider limits, overall off]\n" + capsMigrationText(lumiRules(), false, 20 * kUsd) + "\n";

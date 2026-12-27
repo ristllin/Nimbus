@@ -73,6 +73,7 @@ Heads-up: nothing was saved this turn. To keep it, ask the assistant to save it.
 Heads-up: the reply above may say more than was done. Ask "what changed?" to check.
 Heads-up: some of it was done before it stopped. Ask "what changed?" before you send it again.
 Not answered: the usage limit you set for the AI service (OpenAI) is reached. Raise it on your Nimbus page under Assistant > Usage, or wait until it resets.
+Couldn't save your last few messages, so the assistant may forget them. (ref S01)
 New: a $20.00 monthly limit for everything (all AI services together). So far this month: $21.00. At the limit the assistant pauses until the month ends. Change it on your Nimbus page under Assistant > Usage. It's already reached, so the assistant is paused now. To keep going now, raise the limit on your Nimbus page under Assistant > Usage.
 The assistant is paused: this month's spending ($21.00) reached your $20.00 limit for everything. It starts again once your Nimbus has set its clock and the month changes. To keep going now, raise the limit on your Nimbus page under Assistant > Usage.
 Heads-up: about $21.00 spent on AI this month, 80% of your $20.00 limit for everything. At the limit the assistant pauses until next month. Change it on your Nimbus page under Assistant > Usage.

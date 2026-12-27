@@ -434,8 +434,8 @@ inline std::string messageTooLongLine() { return "That message is too long. Send
 inline std::string tooManyPartsLine() { return "Too many parts at once. Send them in smaller groups."; }
 // Items storage gave up this turn: the memory card's one step (the card notices' words, lane E2-COPYC).
 inline std::string storageLostLine() {
-  return "Couldn't save your last few messages, so the assistant may forget them. If this keeps happening, unplug "
-         "the power and battery for ten seconds, then plug it back in. (ref S01)";
+  return nimbus::orch::placed("Couldn't save your last few messages, so the assistant may forget them. If this keeps "
+                              "happening, unplug the power and battery for ten seconds, then plug it back in. (ref S01)");
 }
 // A guard stopped the turn: "Stopped partway (this is a big job). Reply "continue" for the rest." (`why`:
 // guardTripWords, the one mapping).

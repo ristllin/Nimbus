@@ -48,7 +48,7 @@ void exchangeLines(std::vector<std::string>& out) {
   out.insert(out.end(), {lines::cut(), lines::clampLanded(402), lines::memberRefused(who), lines::modelGone(who),
                          plain::noMemoryLine(), plain::noMemoryLandedLine(), plain::messageTooLongLine(),
                          plain::tooManyPartsLine(), plain::nothingSavedLine(), plain::mayOverstateLine(),
-                         plain::landedNoteLine(), plain::overBudgetLine("openai")});
+                         plain::landedNoteLine(), plain::overBudgetLine("openai"), plain::storageLostLine()});
 }
 
 void spendLines(std::vector<std::string>& out) {
@@ -105,7 +105,7 @@ bool namesADevice(const std::string& s) {
       if (!std::isalnum((unsigned char)after) && after != '_' && !std::isalnum((unsigned char)ahead) && ahead != '_') return true;
     }
   }
-  return s.find("Wi-Fi") != std::string::npos;
+  return s.find("Wi-Fi") != std::string::npos || s.find("plug") != std::string::npos;
 }
 
 std::string readFile(const std::string& path) {
