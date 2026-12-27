@@ -5,10 +5,11 @@
 #include <string>
 #include <vector>
 
+#include "nimbus/harness/plain/image_tool.h"   // image_generate, shared with the hosted Nimbus
 #include "nimbus/orch/tool_registry.h"
 
 // tools_plain_files - engine 2's files_admin and media tools over engine 1's own handlers (lane E2-P-OUT2;
-// PRD section 4): image_generate, pdf_write, share_file, file_stat and fetch_url (files_admin, media) and
+// PRD section 4): pdf_write, share_file, file_stat and fetch_url (files_admin, media) and
 // media_play, media_pause, media_stop (media), all behind `more`. Each maps engine 2's arguments (a store
 // path, project/name) onto the engine-1 handler's ({project, name, ...}) and calls it: one copy of each
 // tool for both engines. A generated image or PDF is stored and its path returned; it reaches the person
@@ -32,15 +33,13 @@ struct OldHandlers {
   nimbus::orch::ToolHandler share;   // files.share {project, name, share}
   nimbus::orch::ToolHandler fetch;   // files.fetch {url, project, name}
   nimbus::orch::ToolHandler pdf;     // files.pdf {project, name, title, text}
-  nimbus::orch::ToolHandler image;   // image.generate {prompt, project, name, size, quality}
   nimbus::orch::ToolHandler play;    // media.play {path, queue}
   nimbus::orch::ToolHandler pause;   // media.pause {}
   nimbus::orch::ToolHandler stop;    // media.stop {}
   nimbus::orch::ToolHandler list;    // media.list {}
-  // G97: engine 1's live gates (tool_gates.h, pdf_tool.cpp): image_generate only with an image key,
-  // pdf_write only with a card; null: ungated.
-  std::function<bool()> imageOpen;
-  std::function<bool()> pdfOpen;
+  std::function<bool()> pdfOpen;     // G97: pdf_write only with a card; null: ungated
+  // image_generate (lane E2-ABL1): engine 2's own, over the ability table; its paid call and its store. Null: no tool.
+  agent::plain::image_tool::Deps picture;
   // E2-OWN1 (B2a): media_play by a stored file's path and media_list's store files. Null: /music names only.
   std::function<StoredAudio(const std::string& project, const std::string& name, const nimbus::orch::Principal& who)>
       storedAudio;

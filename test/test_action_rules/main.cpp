@@ -327,6 +327,7 @@ std::set<std::string> registeredNames() {
   std::vector<std::string> files;
   walk("lib", files);
   walk("src", files);
+  files.push_back("lib/harness/include/nimbus/harness/plain/image_tool.h");   // image_generate, shared with nimbusd (E2-ABL1)
   const std::set<std::string> notTools = {"reasoning.encrypted_content"};   // a JSON array value
   std::set<std::string> names;
   for (const std::string& f : files) {

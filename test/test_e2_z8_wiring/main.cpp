@@ -637,7 +637,7 @@ void test_z17_b2_b5_erase_refusal_and_the_no_card_photo() {
 // every listing and a call is refused with kWebSearchNoKey; with a key it is listed and runs. The gate as the device
 // sets it on its registry (tools_plain.cpp), and the registry's behaviour under it.
 void test_z17_g97_web_search_is_gated_on_a_key() {
-  pins("src/agent/tools_plain.cpp", {"reg.setGate(\"web_search\", searchKey, agent::plain::texts::tool_results::kWebSearchNoKey, orch::kToolCodeAccount);"});
+  pins("src/agent/tools_plain.cpp", {"agent::plain::gateByAbility(reg, \"web_search\", searchState, agent::plain::texts::tool_results::kWebSearchNoKey);"});
   nimbus::orch::ToolRegistry reg;
   bool key = false;
   reg.add("web_search", "Search the web.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
@@ -654,6 +654,19 @@ void test_z17_g97_web_search_is_gated_on_a_key() {
   key = true;
   TEST_ASSERT_TRUE(reg.gateOpen("web_search"));
   TEST_ASSERT_TRUE(reg.dispatch("web_search", args.as<ArduinoJson::JsonObjectConst>(), owner).success);
+}
+
+// Lane E2-ABL1: the device's search goes by the ability table (the table itself: test_ability_route, the requests:
+// test_ability_wire). Tavily's calls of the month used up is said, as before, and nobody else pays for the search.
+void test_abl1_the_search_goes_by_the_ability_table() {
+  const std::string src = readFile("src/agent/tools_plain.cpp");
+  pins("src/agent/tools_plain.cpp",
+       {"orch::abilityRoute(orch::Ability::Search, ability::view()).wire == orch::AbilityWire::Tavily) return agent::tavily::search(q, k);",
+        "agent::providers::hostedWebSearch(*pd, q, k);", "if (r.routeGone) ability::routeRefused(orch::Ability::Search);",
+        "wd.search = searchWeb;", "wd.overBudget = [] { return tavilyUsedUp(ability::view()); };",
+        "return tavilyUsedUp(v) ? orch::AbilityState::Ok : orch::abilityState(orch::Ability::Search, v);"});
+  TEST_ASSERT_FALSE_MESSAGE(has(src, "hostedWebSearchAvailable"), "the keys alone decide nothing any more");
+  TEST_ASSERT_FALSE_MESSAGE(has(src, "deviceProviderDeps()"), "a search without the table");
 }
 
 // Lane E2-Z22: the memory stores' rows are built PSRAM-first. On the classic with a held card the 500-row no-card
@@ -783,6 +796,7 @@ int main(int, char**) {
   RUN_TEST(test_z17_g102_the_held_note_recheck_is_bound_and_gated);
   RUN_TEST(test_z17_g64_every_test_route_works_or_says_engine1_only);
   RUN_TEST(test_z17_g97_web_search_is_gated_on_a_key);
+  RUN_TEST(test_abl1_the_search_goes_by_the_ability_table);
   RUN_TEST(test_z17_b2_b5_erase_refusal_and_the_no_card_photo);
   RUN_TEST(test_z22_the_stores_rows_are_built_psram_first);
   RUN_TEST(test_z24_the_flash_lines_are_true);

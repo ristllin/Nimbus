@@ -123,6 +123,11 @@ const SeamRow kSeams[] = {
      "paidCallAllowed(nimbus::orch::SpendSeam::ImageGen)", false, nimbus::orch::SpendSeam::ImageGen},
     {"image generation (park)", "src/agent/adapters/image_gen.cpp", "uint8_t* generateToBuffer(",
      "gate::check(\"openai\", nimbus::orch::PaidSeam::ImageGen", true, nimbus::orch::SpendSeam::ImageGen},
+    // Lane E2-ABL1: engine 2's pictures, over the ability table.
+    {"a picture", "lib/harness/include/nimbus/harness/plain/image_tool.h", "inline orch::ToolResult call(",
+     "paidCallAllowed(orch::SpendSeam::ImageGen)", false, nimbus::orch::SpendSeam::ImageGen},
+    {"a picture (park)", "src/agent/adapters/image_make.cpp", "orch::Tried run(Picture& p) const",
+     "gate::check(payer(), orch::PaidSeam::ImageGen", true, nimbus::orch::SpendSeam::ImageGen},
     {"embeddings", "src/agent/adapters/embeddings.cpp", "std::vector<int8_t> embedWith(const String& text,",
      "gate::check(provider.c_str(), nimbus::orch::PaidSeam::Embeddings", true, nimbus::orch::SpendSeam::Embed},
     // Lane E: the fallback captioner (and image.look) is the portable caption walk, one
@@ -211,6 +216,7 @@ const MeterRow kMeters[] = {
     {"speech to text", S::Stt, "src/agent/adapters/audio_stt.cpp", "static nimbus::voice::SttResult transcribeCommon(", "meterTranscription("},
     {"text to speech", S::Tts, "src/agent/adapters/audio_tts.cpp", "size_t synthesizeToFile(", "meterSpeech("},
     {"image generation", S::ImageGen, "src/agent/adapters/image_gen.cpp", "uint8_t* generateToBuffer(", "meterImageAt("},
+    {"a picture", S::ImageGen, "src/agent/adapters/image_make.cpp", "orch::Tried exchange(", "meter(whole ? usageIn(seen) : nullptr)"},
     {"url_fetch scan", S::UrlFetch, "src/agent/adapters/url_fetch.cpp", "int scanVerdict(", "SpendSeam::UrlFetch"},
     {"moderation", S::Moderation, "src/agent/adapters/moderation.cpp", "static ClassifierVerdict classifyMistral(", "SpendSeam::Moderation"},
     // Lane QW4 (CUM-776): a request that left and got no usable answer is counted at an
@@ -232,6 +238,8 @@ const MeterRow kMeters[] = {
     // ...and every paid seam on its own transport (the review of round 2).
     {"an image with no answer", S::ImageGen, "src/agent/adapters/image_gen.cpp", "uint8_t* generateToBuffer(",
      "if (status == 0) meterImageAt(model, quality, nullptr)"},
+    {"a picture with no answer", S::ImageGen, "src/agent/adapters/image_make.cpp", "orch::Tried exchange(",
+     "gate::noteAnswer(payer(), orch::PaidSeam::ImageGen, door.key, 0, \"\");\n      meter(nullptr);"},
     {"speech with no answer", S::Tts, "src/agent/adapters/audio_tts.cpp", "size_t synthesizeToFile(",
      "res.answered || res.unanswered"},
     {"a transcription with no answer", S::Stt, "src/agent/adapters/audio_stt.cpp",

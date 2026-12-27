@@ -6,6 +6,9 @@
 #include "nimbus/orch/fetch_policy.h"     // FetchReq - fetchTakeOutcomes (E2-OWN1)
 #include "nimbus/orch/tool_registry.h"   // Principal - the per-caller data boundary
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "nimbus/harness/plain/image_tool.h"   // makeImage (lane E2-ABL1)
+#endif
 #include "nimbus/orch/file_tools.h"      // FileToolsIo - engine 2's file tools seam (E2-TOOLS)
 #include "nimbus/orch/tx/digest.h"       // tx::RecentFile - the recent-files source
 #endif
@@ -177,6 +180,11 @@ nimbus::orch::ToolResult statTool(ArduinoJson::JsonObjectConst a, const nimbus::
 nimbus::orch::ToolResult shareTool(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who);
 nimbus::orch::ToolResult fetchTool(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who);
 nimbus::orch::ToolResult imageTool(ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Engine 2's picture (lane E2-ABL1): the paid call over the ability table, then the store, under a name that follows the
+// bytes. A turn only: it takes up to two minutes. The words are plain/image_tool.h's.
+plain::image_tool::Made makeImage(const plain::image_tool::Ask& ask, const nimbus::orch::Principal& who);
+#endif
 std::string fetchQueueJson();     // [{id,url,project,name,state,by,err,bytes}]
 bool fetchApprove(uint32_t id);
 bool fetchDeny(uint32_t id);

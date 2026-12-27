@@ -88,7 +88,7 @@ ImageAnswer parseImageAnswer(const std::string& body) {
   if (!deserializeJson(d, body, ArduinoJson::DeserializationOption::Filter(filter)) &&
       d["usage"].is<ArduinoJson::JsonObjectConst>())
     serializeJson(d["usage"], a.usageJson);
-  if (!a.ok()) a.errorCode = refusalCode(body);
+  if (!a.ok() && body.size() < 4096) a.errorCode = refusalCode(body);   // longer: a picture that was cut
   return a;
 }
 

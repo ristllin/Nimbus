@@ -417,7 +417,8 @@ static void test_who_may_go_on() {
       "src/sys/ota_update.cpp",        "src/net/relay_client.cpp",        "src/net/cloud_mint.cpp",
       "src/agent/provider_verify.cpp", "src/agent/connectors.cpp",        "src/agent/connector_tools_dev.cpp",
       "src/sfx/sfx_sync.cpp",          "src/agent/adapters/url_fetch.cpp", "src/agent/adapters/moderation.cpp",
-      "src/agent/adapters/image_gen.cpp", "src/agent/adapters/provider_file_fetch.cpp", "src/agent/adapters/tts_voices.cpp"};
+      "src/agent/adapters/image_gen.cpp", "src/agent/adapters/provider_file_fetch.cpp", "src/agent/adapters/tts_voices.cpp",
+      "src/agent/adapters/image_make.cpp"};
   for (const std::string& f : may) TEST_ASSERT_TRUE_MESSAGE(slurp(f).find("tlsresume::GoOn") != std::string::npos, f.c_str());
   for (const std::string& f : mayNot) {
     const std::string src = slurp(f);

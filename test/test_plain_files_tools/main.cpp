@@ -26,6 +26,7 @@ namespace plain = agent::plain;
 namespace sp = harness_test::scripted;
 namespace orch = nimbus::orch;
 namespace pf = agent::plainfiles;
+namespace it = agent::plain::image_tool;
 
 void setUp() {}
 void tearDown() {}
@@ -47,6 +48,17 @@ struct Fakes {
   int calls = 0;
   std::map<std::string, bool> store = {{"web/tone.mp3", true}, {"notes/list.txt", false}};   // path -> playable
   std::map<std::string, int> music = {{"song.wav", 1}};
+  // Pictures (lane E2-ABL1): the ability's state, the last call, and what the paid call gives.
+  orch::AbilityState pictures = orch::AbilityState::Ok;
+  it::Ask asked;
+  it::Made made = madeAt("images/a-cat.jpg", 1234);
+  static it::Made madeAt(const char* path, size_t bytes) {
+    it::Made m;
+    m.ok = true;
+    m.path = path;
+    m.bytes = bytes;
+    return m;
+  }
   orch::ToolHandler h(const char* old) {
     return [this, old](ArduinoJson::JsonObjectConst a, const orch::Principal&) {
       std::string json;
@@ -63,7 +75,12 @@ struct Fakes {
     o.share = h("files.share");
     o.fetch = h("files.fetch");
     o.pdf = h("files.pdf");
-    o.image = h("image.generate");
+    o.picture.state = [this] { return pictures; };
+    o.picture.make = [this](const it::Ask& a, const orch::Principal&) {
+      asked = a;
+      calls++;
+      return made;
+    };
     o.play = h("media.play");
     o.pause = h("media.pause");
     o.stop = h("media.stop");
@@ -127,16 +144,39 @@ void behindMore(const char* name, const char* group) {
 void test_image_generate_reaches_image_generate_and_returns_the_stored_path() {
   behindMore("image_generate", "media");
   Rig r;
-  r.fakes.answer["image.generate"] =
-      "saved art/cat.png (1234 bytes)\nThe owner opens it from the Files list on the device web page.";
+  r.fakes.made = Fakes::madeAt("art/cat.jpg", 1234);
   r.callThroughMore("image_generate", R"({"prompt":"a cat","path":"art/cat.png","quality":"low"})");
-  TEST_ASSERT_EQUAL_STRING(R"({"prompt":"a cat","quality":"low","project":"art","name":"cat.png"})",
-                           r.fakes.got["image.generate"].c_str());
-  TEST_ASSERT_TRUE_MESSAGE(has(r.resultBody(), "saved art/cat.png (1234 bytes)"), r.resultBody().c_str());
-  // No path: engine 1 names the file from the prompt.
+  TEST_ASSERT_EQUAL_STRING("a cat", r.fakes.asked.prompt.c_str());
+  TEST_ASSERT_EQUAL_STRING("low", r.fakes.asked.quality.c_str());
+  TEST_ASSERT_EQUAL_STRING("art", r.fakes.asked.project.c_str());
+  TEST_ASSERT_EQUAL_STRING("cat.png", r.fakes.asked.name.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(r.resultBody(), "saved art/cat.jpg (1234 bytes)"), r.resultBody().c_str());
+  // No path: the store names the file from the prompt.
   Rig n;
   n.callThroughMore("image_generate", R"({"prompt":"a dog"})");
-  TEST_ASSERT_EQUAL_STRING(R"({"prompt":"a dog"})", n.fakes.got["image.generate"].c_str());
+  TEST_ASSERT_EQUAL_STRING("a dog", n.fakes.asked.prompt.c_str());
+  TEST_ASSERT_EQUAL_STRING("", n.fakes.asked.project.c_str());
+}
+
+// The device's half of it (files_subsystem.cpp makeImage, pinned in its source): nothing is paid for that could not be
+// kept, the paid call runs outside the store's lock, and the file's ending follows the bytes.
+void test_a_picture_is_paid_for_only_when_it_can_be_kept() {
+  std::FILE* f = std::fopen("src/agent/files_subsystem.cpp", "rb");
+  TEST_ASSERT_NOT_NULL(f);
+  std::string src;
+  char buf[4096];
+  for (size_t n; (n = std::fread(buf, 1, sizeof buf, f)) > 0;) src.append(buf, n);
+  std::fclose(f);
+  size_t at = src.find("image_tool::Made makeImage(");
+  TEST_ASSERT_TRUE(at != std::string::npos);
+  const std::string body = src.substr(at, src.find("\n}\n", at) - at);
+  at = 0;
+  for (const char* step : {"turnInFlight()", "available()", "imagegen::make(ask)", "sniffImageMime(", "memory::Lock", "it::fileName(",
+                           "g_store.find(", "saveBytes("}) {
+    const size_t next = body.find(step, at);
+    TEST_ASSERT_TRUE_MESSAGE(next != std::string::npos, step);
+    at = next;
+  }
 }
 
 // Item 41 (board, 22 Dec: 3 of 3). The image tool's words said "(needs an OpenAI key)" to every reader, and a guest whose
@@ -278,10 +318,10 @@ void test_media_list_reaches_media_list() {
 // Lane E2-Z5 G97: engine 1 hid image generation with no image key and the PDF writer with no card (live
 // gates: listed the moment they can work); image_generate keeps engine 1's model and describe.
 void test_image_and_pdf_are_hidden_until_they_can_work_and_image_keeps_describe_and_model() {
-  bool key = false, card = false;
+  bool card = false;
   Fakes f;
+  f.pictures = orch::AbilityState::NoKey;
   pf::OldHandlers h = f.all();
-  h.imageOpen = [&key] { return key; };
   h.pdfOpen = [&card] { return card; };
   orch::ToolRegistry reg;
   pf::registerTools(reg, h);
@@ -298,19 +338,33 @@ void test_image_and_pdf_are_hidden_until_they_can_work_and_image_keeps_describe_
   deserializeJson(a, R"({"prompt":"a cat","model":"gpt-image-1","describe":true})");
   orch::ToolResult r = reg.dispatch("image_generate", a.as<JsonObjectConst>(), who);
   TEST_ASSERT_FALSE(r.success);
-  TEST_ASSERT_TRUE_MESSAGE(has(r.error, "no OpenAI key"), r.error.c_str());
+  TEST_ASSERT_EQUAL_STRING(plain::texts::tool_results::kImageNoKey, r.error.c_str());
   TEST_ASSERT_EQUAL_STRING(orch::kToolCodeAccount, r.code.c_str());   // E2-FIX610: a key of the owner's; a card is not
   TEST_ASSERT_EQUAL_STRING("", reg.dispatch("pdf_write", a.as<JsonObjectConst>(), who).code.c_str());
-  f.fails["image.generate"] = orch::ToolResult::failAccount("couldn't generate image: no OpenAI key");
-  key = card = true;
+  // Off, paused, not told yet: hidden, and a call by name reads which of them it is.
+  const struct { orch::AbilityState s; const char* line; } closed[] = {
+      {orch::AbilityState::Off, plain::texts::tool_results::kAbilityOff},
+      {orch::AbilityState::Paused, plain::texts::tool_results::kAbilityPaused},
+      {orch::AbilityState::NotTold, plain::texts::tool_results::kAbilityNotTold}};
+  for (const auto& c : closed) {
+    f.pictures = c.s;
+    TEST_ASSERT_FALSE(listed("image_generate"));
+    TEST_ASSERT_EQUAL_STRING(c.line, reg.dispatch("image_generate", a.as<JsonObjectConst>(), who).error.c_str());
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(0, f.calls, "nothing was paid for");
+  f.pictures = orch::AbilityState::Ok;
+  card = true;
+  f.made = it::Made();
+  f.made.why = "HTTP 401";
+  f.made.account = true;
   TEST_ASSERT_EQUAL_STRING(orch::kToolCodeAccount, reg.dispatch("image_generate", a.as<JsonObjectConst>(), who).code.c_str());
-  f.fails.clear();
+  f.made = Fakes::madeAt("images/a-cat.jpg", 1234);
   TEST_ASSERT_TRUE(listed("image_generate"));
   TEST_ASSERT_TRUE(listed("pdf_write"));
   r = reg.dispatch("image_generate", a.as<JsonObjectConst>(), who);
   TEST_ASSERT_TRUE_MESSAGE(r.success, r.error.c_str());
-  TEST_ASSERT_TRUE_MESSAGE(has(f.got["image.generate"], "\"model\":\"gpt-image-1\""), f.got["image.generate"].c_str());
-  TEST_ASSERT_TRUE(has(f.got["image.generate"], "\"describe\":true"));
+  TEST_ASSERT_EQUAL_STRING("gpt-image-1", f.asked.model.c_str());   // the adapter turns an ended model into the route's
+  TEST_ASSERT_TRUE(f.asked.describe);
 }
 
 // Lane E2-Z5 G42: a send with ask true asks for the needs-you state after the turn (Deferred::Ask, which the
@@ -346,7 +400,7 @@ void test_a_send_that_asks_defers_the_needs_you_state() {
 // image reaches the person only through send's own delivery (sendFile), never through this lane.
 void test_a_generated_image_path_is_accepted_by_send() {
   Rig r;
-  r.fakes.answer["image.generate"] = "saved images/a-cat.png (1234 bytes)";
+  r.fakes.made.reach = it::Reach::Send;
   std::vector<std::string> sent;   // project/name -> chat, as send's delivery saw it
   agent::plainsend::SendDeps d;
   d.inTurn = [] { return true; };
@@ -362,14 +416,14 @@ void test_a_generated_image_path_is_accepted_by_send() {
   };
   TEST_ASSERT_TRUE(agent::plainsend::registerSendTools(r.b.reg, d));
   r.b.model.push(sp::call("more", R"({"name":"image_generate","args":{"prompt":"a cat"}})"));
-  r.b.model.push(sp::call("send", R"({"kind":"file","path":"images/a-cat.png"})"));
+  r.b.model.push(sp::call("send", R"({"kind":"file","path":"images/a-cat.jpg"})"));
   r.b.model.push(sp::say("Here it is."));
   plain::TurnOutcome out;
   TEST_ASSERT_TRUE(r.b.owner("draw a cat and send it", out).ok());
   TEST_ASSERT_EQUAL(3, (int)r.b.model.requests().size());
-  TEST_ASSERT_TRUE(has(r.b.model.requests()[1].body, "saved images/a-cat.png (1234 bytes)"));
+  TEST_ASSERT_TRUE(has(r.b.model.requests()[1].body, "saved images/a-cat.jpg (1234 bytes)"));
   TEST_ASSERT_EQUAL(1, (int)sent.size());
-  TEST_ASSERT_EQUAL_STRING("images/a-cat.png -> 1001 file", sent[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("images/a-cat.jpg -> 1001 file", sent[0].c_str());
   TEST_ASSERT_FALSE(has(r.b.model.requests()[2].body, "is not a path"));
 }
 
@@ -398,6 +452,7 @@ void test_every_fetched_file_is_marked_outside() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_image_generate_reaches_image_generate_and_returns_the_stored_path);
+  RUN_TEST(test_a_picture_is_paid_for_only_when_it_can_be_kept);
   RUN_TEST(test_no_listing_says_that_a_tool_needs_a_key);
   RUN_TEST(test_pdf_write_reaches_files_pdf_and_never_writes_a_read_only_path);
   RUN_TEST(test_share_file_reaches_files_share);

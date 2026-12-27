@@ -46,6 +46,11 @@ inline constexpr char kNoPicture[] = "the answer held no picture";
 inline constexpr char kNoAnswer[] = "no answer in time";
 inline constexpr char kTooLarge[] = "it is larger than 3 MB";
 inline constexpr char kNotStored[] = "it was made, but could not be stored";
+inline constexpr char kBusy[] = "the device is busy";
+inline constexpr char kNoConnection[] = "no connection";
+inline constexpr char kRefused[] = "HTTP ";   // and the status
+inline constexpr char kTurnOnly[] = "only during a turn";
+inline constexpr char kNoCard[] = "no memory card is answering";
 inline constexpr char kNoRoom[] = "there is no room for more pictures (the owner can delete some under Memory > Files)";
 }  // namespace tool_results
 

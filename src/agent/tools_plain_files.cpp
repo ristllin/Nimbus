@@ -5,12 +5,11 @@
 
 #include "nimbus/harness/plain/image_tool.h"   // image_generate's words, shared with the hosted Nimbus
 #include "nimbus/orch/path_rules.h"   // storePathFor, pathRuleFor - engine 2's path rule
-#include "nimbus/orch/tool_gates.h"   // kGatedTools - engine 1's image gate line (G97)
 
 #ifdef ARDUINO
 #include "../sfx/music.h"        // playTool, pauseTool, stopTool - media.*
-#include "adapters/image_gen.h"   // imagegen::available - the image gate (G97)
-#include "files_subsystem.h"     // statTool, shareTool, fetchTool, imageTool
+#include "ability_device.h"      // ability::state - whether pictures can be made (lane E2-ABL1)
+#include "files_subsystem.h"     // statTool, shareTool, fetchTool, makeImage
 #include "nimbus/harness/turn_memory.h"   // PsramFirstScope
 #include "pdf_tool.h"            // writeTool - files.pdf
 #endif
@@ -65,7 +64,6 @@ const char* const kNames[][2] = {
     {"files.list", "list_files"},
     {"files.pdf", "pdf_write"},
     {"files.send", "send"},
-    {"image.generate", "image_generate"},
 };
 }  // namespace tool_results
 
@@ -143,16 +141,6 @@ bool mapPdf(JsonObjectConst a, JsonDocument& o, std::string& err) {
   return splitPath(str(a, kPath), true, o, err);
 }
 
-// The path is optional: without one engine 1 names the file from the prompt under images/.
-bool mapImage(JsonObjectConst a, JsonDocument& o, std::string& err) {
-  for (const char* k : {"prompt", "size", "quality", "model"})
-    if (!str(a, k).empty()) o[k] = str(a, k);
-  static const char kDescribe[] = "describe";   // G97: engine 1's read-back
-  if (a[kDescribe].is<bool>()) o[kDescribe] = a[kDescribe].as<bool>();
-  const std::string path = str(a, kPath);
-  return path.empty() || splitPath(path, true, o, err);
-}
-
 bool mapNone(JsonObjectConst, JsonDocument&, std::string&) { return true; }
 
 // E2-OWN1 (B2a): media_play over engine 1's player. A track with '/' is a stored file's path, played from the store
@@ -201,9 +189,7 @@ orch::ToolHandler listHandler(const OldHandlers& old) {
 
 // The names are literals here: the class, access-rule and taint tests read registrations from the source.
 void registerTools(orch::ToolRegistry& reg, const OldHandlers& old) {
-  if (old.image)
-    reg.add("image_generate", it::tool_descriptions::kDescription, bound(old.image, mapImage),
-            it::tool_descriptions::kSchema);
+  it::registerImageTool(reg, old.picture);
   if (old.pdf) reg.add("pdf_write", td::kPdf.description, bound(old.pdf, mapPdf), td::kPdf.schema);
   if (old.share) reg.add("share_file", td::kShare.description, bound(old.share, mapShare), td::kShare.schema);
   if (old.stat) reg.add("file_stat", td::kStat.description, bound(old.stat, mapStat), td::kStat.schema);
@@ -212,9 +198,7 @@ void registerTools(orch::ToolRegistry& reg, const OldHandlers& old) {
   if (old.pause) reg.add("media_pause", td::kPause.description, bound(old.pause, mapNone), td::kPause.schema);
   if (old.stop) reg.add("media_stop", td::kStop.description, bound(old.stop, mapNone), td::kStop.schema);
   if (old.list) reg.add("media_list", td::kList.description, listHandler(old), td::kList.schema);
-  // G97: hidden while it cannot work, refused with engine 1's line (tool_gates.h, pdf_tool.cpp).
-  if (old.image && old.imageOpen)   // a key of the owner's (E2-FIX610)
-    reg.setGate("image_generate", old.imageOpen, nimbus::orch::kGatedTools[1].refusal, nimbus::orch::kToolCodeAccount);
+  // G97: hidden while it cannot work, refused with engine 1's line (pdf_tool.cpp).
   if (old.pdf && old.pdfOpen) reg.setGate("pdf_write", old.pdfOpen, tool_results::kPdfNoCard);
 }
 
@@ -225,7 +209,8 @@ void registerDevice(orch::ToolRegistry& reg) {
   h.share = files::shareTool;
   h.fetch = files::fetchTool;
   h.pdf = pdf_tool::writeTool;
-  h.image = files::imageTool;
+  h.picture.state = [] { return ability::state(orch::Ability::ImageMake); };
+  h.picture.make = files::makeImage;
   // E2-OWN1 (B2a): a stored file resolved by storedAudio below plays by its store path; a /music track by name.
   h.play = [](JsonObjectConst a, const orch::Principal& who) {
     const std::string p = str(a, kPath);
@@ -249,7 +234,6 @@ void registerDevice(orch::ToolRegistry& reg) {
   h.pause = music::pauseTool;
   h.stop = music::stopTool;
   h.list = music::listTool;
-  h.imageOpen = [] { return agent::imagegen::available(); };
   h.pdfOpen = [] { return files::available(); };
   registerTools(reg, h);
 }

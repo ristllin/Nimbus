@@ -375,7 +375,7 @@ E2_CEILINGS = {
     # because the owner's switch went off meanwhile (110 B; shown only then), less the 2 B PC-0772 had left.
     # Lane E2-ABL1 (27 Dec 2026, design v6.5.0 step 0b, ordered by the coordinator): by exactly PC-0776, the results and
     # refusals of a search and a picture over the ability table and of a hosted voice note (each shown only in its case).
-    "tool_results": 14808,
+    "tool_results": 14803,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,
