@@ -1,0 +1,6 @@
+{
+  "lane": "E2-SAY1",
+  "allowance_bytes": 6144,
+  "static_dram_bytes": 16,
+  "why": "Lane E2-SAY1 (v6.5.0): a tool says what it really did, and a schedule says when something will really come. esp32s3-cyd-e2 6,200,768 B at 628284030 to 6,206,688 B at 6efd3965d, both built in one worktree: +5,920 B, 527 B of them docs. The schedule names the next real time with quiet hours and the daily limit in it, several files go out in order with whole captions, a failed send or download says why, and a file search, a PDF, a picture, a photo's reading and a refused setting say what was left out. The schedule tool, the notes and the file search became smaller to pay for it. 346,912 B stay free in the slot. The earlier engine's image does nothing new and has no new text."
+}
