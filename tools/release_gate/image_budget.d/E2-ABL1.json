@@ -1,0 +1,6 @@
+{
+  "lane": "E2-ABL1",
+  "allowance_bytes": 53248,
+  "static_dram_bytes": 0,
+  "why": "Lane E2-ABL1 (v6.5.0): who searches the web, makes a picture, listens and speaks goes by one table, over an own key or a Cumulo key. Asked for with 14,336 B, raised to 49,152 B (ruling 674) and to 53,248 B (ruling 694). esp32s3-cyd-e2 6,127,024 B at 796b9c80e to 6,179,488 B at a6f3e339a, both built in one worktree: +52,464 B, 52,032 B of code and 432 B docs. Step 1 (the table, the search over OpenAI, Anthropic and Cumulo, the picture's request and answer, voice over the table, the Abilities settings, the notice, GET /api/abilities) stood at +43,648 B on esp32s3-cyd; the review's steps 2 to 5 took the rest: the payer's own price in each meter, a limit that holds searches and pictures, a sentence of its own for each refusal, the pick refused in the settings, Cumulo's list asked for again. 374,112 B stay free in the slot. Static RAM is 32 B less. The earlier engine's image does nothing new and has no new text."
+}
