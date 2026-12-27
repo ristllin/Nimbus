@@ -1387,7 +1387,9 @@ list, arm state, approval mode, and `quietEnd`, the quiet-hours-end minute) and
 `POST /api/wakeups` with `action=mode&value=ask|auto`,
 `action=quiet_end&value=HH:MM` (when quiet hours end, local; self-wakeups fire
 then), `action=approve&id=<id>`, or `action=cancel&id=<id>`. The quiet-hours-end
-setting is also on the Wake-ups card as "Quiet hours end at".)NIMBUSDOC"},
+setting is also on the Wake-ups card as "Quiet hours end at". While a change
+still waits to be applied, the answer has `"queued":true`; `GET /api/loops` has the
+header `X-Nimbus-Queued: 1`.)NIMBUSDOC"},
   // ---- hardware ----
   {"hardware#intro", "Nimbus Hardware Reference",
    R"NIMBUSDOC(Pinout, wiring, flashing ports and power for the hand-built **Solide S3** board
