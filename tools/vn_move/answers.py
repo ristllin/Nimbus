@@ -181,11 +181,11 @@ USED: tuple[Allowed, ...] = (
     Allowed("/api/orch", r"\.usage\.ceiling\.spentCents", "the same amount", grows),
     Allowed("/api/mem/vector?limit=200", r".*\.lastRecallHours", "a search found this memory", grows),
 )
-BACK: tuple[Allowed, ...] = (
-    *USED,
-    Allowed("/api/health", r"\.components\[Memory\]\.detail", "b6f9802 and v4.5.13 count the messages they have in memory, and after a "
-            "start of their own on their own data that is the newest part", as_many_memories),
+RESTARTED: tuple[Allowed, ...] = (
+    Allowed("/api/health", r"\.components\[Memory\]\.detail", "the older engine counts the messages it has in memory: after a start "
+            "the newest part, also for an old release on its own data, and more once somebody pages back", as_many_memories),
 )  # fmt: skip
+BACK: tuple[Allowed, ...] = (*USED, *RESTARTED)
 
 
 def snapshot(d: Daemon) -> dict[str, object]:

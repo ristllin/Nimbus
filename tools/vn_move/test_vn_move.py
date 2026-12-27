@@ -228,7 +228,8 @@ class Comparing(unittest.TestCase):
         was = health("2 memories, 392 messages")
         for now, allowed, lost in (("2 memories, 195 messages", answers.BACK, 0), ("3 memories, 1 messages", answers.BACK, 0),
                                    ("1 memories, 392 messages", answers.BACK, 1), ("no card", answers.BACK, 1),
-                                   ("2 memories, 195 messages", answers.USED, 1), ("2 memories, 195 messages", (), 1)):  # fmt: skip
+                                   ("2 memories, 195 messages", answers.USED, 1), ("2 memories, 195 messages", (), 1),
+                                   ("2 memories, 195 messages", answers.RESTARTED, 0), ("1 memories, 392 messages", answers.RESTARTED, 1)):  # fmt: skip
             with self.subTest(now):
                 self.assertEqual(len(answers.differences(was, health(now), allowed)), lost)
 
@@ -356,6 +357,8 @@ class Reading(unittest.TestCase):
         rows = [ask, answer] * 5
         size = holds.line_bytes(ask) + holds.line_bytes(answer)
         self.assertEqual(holds.expected_import(rows, 5 * size), 10)
+        self.assertEqual(holds.expected_import(rows, 5 * size, zone=60), 8, "a person's line names the time zone")
+        self.assertEqual(holds.expected_import(rows, 5 * (size + len(',"tz":-300')), zone=-300), 10)
         self.assertEqual(holds.expected_import(rows, 5 * size - 1), 8)  # the next one alone would be an answer
         self.assertEqual(holds.expected_import(rows, 3 * size + holds.line_bytes(answer)), 6)
 
