@@ -2,7 +2,7 @@
 # Regenerate with --write. Gate: tools/release_gate/check_no_prompt_patch.py (coverage/PROMPT-CHANGES.md).
 # One entry per line: class, source, sha8, bytes, the text as a JSON string.
 # class system bytes=43781 ceiling=47989 entries=411 sha8=035ecd2c
-# class device_notes bytes=53541 ceiling=54203 entries=1427 sha8=2cf8b4dc
+# class device_notes bytes=53607 ceiling=54203 entries=1430 sha8=bf0dd562
 # class tool_descriptions bytes=21789 ceiling=23131 entries=99 sha8=62a30ab5
 # class tool_results bytes=36642 ceiling=41962 entries=1081 sha8=b99fffa4
 # class side_prompts bytes=7373 ceiling=9795 entries=113 sha8=84c79b60
@@ -567,10 +567,13 @@ device_notes	lib/core/src/orch_head_loop.cpp	5d99d191	5	" cap="
 device_notes	lib/core/src/orch_head_loop.cpp	fdf9c4d6	20	"provider step failed"
 device_notes	lib/core/src/orch_head_loop.cpp	5f1a9546	42	"tool budget reached without a final answer"
 device_notes	lib/core/src/orch_provider_caps.cpp	6cfc8d71	20	"your custom endpoint"
+device_notes	lib/core/src/orch_provider_caps.cpp	5fb0795e	15	"Custom endpoint"
 device_notes	lib/core/src/orch_provider_caps.cpp	7807ebc3	5	"your "
 device_notes	lib/core/src/orch_provider_caps.cpp	d3bd6c78	17	"your AI service ("
 device_notes	lib/core/src/orch_provider_caps.cpp	666325e0	42	"Replies, voice, photos and memory through "
 device_notes	lib/core/src/orch_provider_caps.cpp	a1e0364e	47	" are paused: this month's spending reached the "
+device_notes	lib/core/src/orch_provider_caps.cpp	67b64f01	15	" limit you set."
+device_notes	lib/core/src/orch_provider_caps.cpp	65be7e21	36	" The other AI services keep working."
 device_notes	lib/core/src/orch_provider_caps.cpp	a6b4a9b1	51	" limit you set. The other AI services keep working."
 device_notes	lib/core/src/orch_provider_caps.cpp	fd8fb344	28	" It starts again next month."
 device_notes	lib/core/src/orch_provider_caps.cpp	3f80bb06	20	" It starts again on "

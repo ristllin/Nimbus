@@ -150,6 +150,9 @@ NON_MODEL_FILES: dict = {
     "lib/core/include/nimbus/orch/place_words.h": "E2-ABL1: the words for a place in lines to the owner (\"the device's web "
     "page\", \"your Nimbus page\"); one result line of image_tool.h ends in them, no text of its own",
     "src/net/abilities_routes.cpp": "E2-ABL1: GET /api/abilities: the page's sign-in refusal, as every route's",
+    "lib/core/src/orch_place_text.cpp": "E2-FIX650: the owner's lines as a Virtual Nimbus says them (no device, no Wi-Fi, "
+    "its own page), kept in the conversation as what the device sent, as every device notice; no instruction, no tool or "
+    "system text",
     # Named before they exist (design v6.5.0, step 0b): lane E2-HST1 writes them and does not own this file.
     "nimbusd/src/hosted_image.h": "E2-HST1: pictures on a hosted Nimbus: the request, the answer and the store; the "
     "tool's words are plain/image_tool.h",

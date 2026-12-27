@@ -3193,3 +3193,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-ABL1 (27 Dec 2026, the review of design v6.5.0's lanes, step 1)
 - prd: section 8.1 (what a call did)
 - why: nothing a model reads changes. The device called the search handler through a second tool registry under the name "web.search"; it now calls the handler itself, so the name is no longer in src/agent/tools_plain.cpp. The registry's stack was one of the frames that brought a web search under the floor of its task. Test: tools/release_gate/check_tg_poll_stack.py.
+
+### PC-0780: the notice of a reached monthly limit says whether another provider can answer (in the shared file; engine 2 alone makes the new words)
+- catalog: e1
+- class: device_notes
+- kind: spec
+- bytes: 53541 -> 53607
+- sha8: 2cf8b4dc -> bf0dd562
+- lane: RB-R4 (lane E2-FIX650, 27 Dec 2026, item 116, ordered by the coordinator; the provider lines file under RB-R4 as PC-0713 did)
+- prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy) and rule 9 (facts, no orders)
+- why: lib/core/src/orch_provider_caps.cpp, the line the owner gets when one service reached the monthly limit they set. It said " The other AI services keep working." also when no other service had a key, or every other one was held off. It asks now, and says " No other provider can answer right now." then (degraded.h kNoOtherAnswers, the sentence the provider lines to the person use; that file is not in this catalog). The sentence stands apart for that, and the owner's own endpoint is "Custom endpoint" as in every other line. The lines go to the owner and are kept in the conversation as what the device sent, as every device notice; no instruction, no tool or system text. The earlier engine's image compiles none of the new words (NIMBUS_SPEND_FIGURES). Tests: test_provider_caps, test_spend_store.
