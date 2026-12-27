@@ -9,6 +9,7 @@
 #include "nimbus/harness/output_caps.h"
 #include "nimbus/harness/prompt_layout.h"
 #include "../../lib/harness/src/providers/wire.h"   // wire::lastRound - the load a round carried
+#include "nimbus/harness/plain/helper_files.h"   // HelperStart: engine 2's start
 #include "nimbus/harness/providers.h"
 #include "nimbus/harness/rate_limit.h"
 #include "nimbus/orch/compact.h"          // ORCH_COMPACT_PROMPT: the fold's prose path
@@ -100,6 +101,28 @@ static void test_anthropic_convention_wire() {
   TEST_ASSERT_EQUAL((int)agent::JobState::Done, (int)env.state);
   TEST_ASSERT_EQUAL_STRING("the answer", env.reply);
   TEST_ASSERT_EQUAL((int)agent::FabricErr::NotFound, (int)providers::customPoll(pd, jobId, env));
+}
+
+// Lane E2-SUB1, step 3b: the same on an own endpoint that speaks Claude's format, and one that speaks the chat format.
+static void test_a_helpers_answer_has_room_and_a_cut_one_says_so() {
+  for (const bool ant : {true, false}) {
+    FakeProviderDeps d;
+    d.custBase = "https://claude-proxy.local", d.custKey = "sk-ant-proxy", d.custConv = ant ? "anthropic" : "openai";
+    d.http.script.push_back({"", "", 200,
+        ant ? "{\"stop_reason\":\"max_tokens\",\"content\":[{\"type\":\"text\",\"text\":\"half\"}]}"
+            : "{\"choices\":[{\"finish_reason\":\"length\",\"message\":{\"content\":\"half\"}}]}"});
+    auto pd = d.contract();
+    const agent::plain::HelperStart start;
+    agent::Directive dir; dir.instruction = "solve it"; dir.files = &start; dir.model = "claude-haiku-5-5";
+    char jobId[72];
+    TEST_ASSERT_EQUAL((int)agent::FabricErr::Ok, (int)providers::customDispatch(pd, dir, jobId));
+    TEST_ASSERT_FALSE(bodyHas(d, 0, "\"max_tokens\":1024"));
+    TEST_ASSERT_EQUAL(ant, bodyHas(d, 0, "\"max_tokens\":"));
+    agent::ResultEnvelope env{};
+    TEST_ASSERT_EQUAL((int)agent::FabricErr::Ok, (int)providers::customPoll(pd, jobId, env));
+    TEST_ASSERT_EQUAL_STRING((std::string("half\n[the agent stopped before it finished (") + (ant ? "max_tokens" : "length") +
+                              "): this is its partial answer]").c_str(), env.reply);
+  }
 }
 
 // CUM-557: a custom-endpoint helper on a reasoning model: an openai-convention
@@ -1093,6 +1116,7 @@ int main(int, char**) {
   RUN_TEST(test_keyless_on_http);
   RUN_TEST(test_https_sends_bearer);
   RUN_TEST(test_anthropic_convention_wire);
+  RUN_TEST(test_a_helpers_answer_has_room_and_a_cut_one_says_so);
   RUN_TEST(test_sub_chunk_list_content_reads);
   RUN_TEST(test_sub_error_mapping);
   RUN_TEST(test_head_single_shot_shape_and_parse);

@@ -86,9 +86,10 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
   (off by default) it may also search the web, start sub-agents and use the owner's connectors at the
   AI provider. A wake-up or a reminder in his own chat has the connectors his own message has there.
   An entry set for another person's chat after outside content has none.
-- `agent_start` takes a `name`, a `task`, up to 4 `files`, and optionally a `model` or a
-  `connector`. The brief carries the task and the files, and after a person's message up to 6 of
-  the chat's last messages as background. Each report
+- `agent_start` takes a `name`, a `task`, up to 8 `files` (texts, photos and PDFs, whole), and
+  optionally a `provider`, a `model`, a `skill` or a `connector`. The brief carries the task and
+  the files, and after a person's message up to 12 of the chat's last messages as background;
+  `fresh` leaves those out. What cannot go along starts nothing, and the answer says why. Each report
   arrives as its own turn. A run started from report turns may start at most 2 further waves,
   16 sub-agents in all, and lasts at most 2 hours.)NIMBUSDOC"},
   {"engine2#setting-suggestions", "Setting suggestions",
@@ -179,7 +180,7 @@ commands are in [Tools and commands](e2-tools-and-commands.md).)NIMBUSDOC"},
 | `send` | `kind` text, file, photo or voice; `chat` for another allowed chat; `ask` when it asks. |
 | `schedule` | `op`, `kind` reminder, routine or wakeup, `id`, `when`, `every`, `text`; `chat` for another allowed chat (the owner's word only). |
 | `calc` | `expression`. |
-| `agent_start` | `name`, `task`, up to 4 `files`, optionally `model` or `connector`. |
+| `agent_start` | `name`, `task`, up to 8 `files` (texts, photos, PDFs), optionally `provider`, `model`, `skill`, `connector` or `fresh`. |
 | `connector_tools` | `connector`, optionally `tool`. A found connector's accounts and tools (read-only or not, parameters); works on the owner's own messages while a key's connectors are known. |
 | `connector_call` | `connector`, `tool`, `account` (needed when there are several), `arguments`. Runs one read-only tool; the answer comes back in the same turn, at most about 12,000 bytes. |
 | `more` | `group`, or `name` with `args`. |)NIMBUSDOC"},
@@ -267,8 +268,8 @@ parts in [Hardware](../hardware.md), and the live state comes from `device.statu
    question: 4 to 8 for a normal ask, more only for a broad brief.
 2. Start one `agent_start` per sub-question, with a short `name` and a `task` that says what to
    find and what to ignore, asks for sources with their URLs and dates, prefers primary
-   sources, and ends with a one-line summary. A sub-agent sees only its task and up to 4
-   `files`, never the conversation.
+   sources, and ends with a one-line summary. A sub-agent sees its task, up to 8 `files` and
+   the chat's last messages, and nothing else; `fresh` leaves the messages out.
 3. Each report arrives as its own turn and is saved as `agents/<id>-<name>.md`. A report turn
    reads, replies and may start the next wave, aimed at the gaps: unanswered questions,
    claims that need a second source, new angles. It writes no file and no note. A run may

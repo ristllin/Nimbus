@@ -1665,7 +1665,7 @@ no reply for words.
   (`dispatchShowsOutside`, `sentRowTags`). The import (a chat's first conversation takes such a row, a cleared one
   does not) makes it an `a` item of class outside, which the item rule reads: that
   chat's next turn opens tainted, a search or a view of it is outside content, and a text sent on from
-  there is marked too. In a sub-agent's brief its words stand inside the fence (`fenceBriefRow`). Sent
+  there is marked too. In a sub-agent's brief its words stand inside the fence (`briefContext`). Sent
   from a chat that held none, or between the owner's own chats, it marks nothing: in the chat it came from
   the assistant's own answer is unmarked one message later too. One gap is known: an old answer from a
   connector at the provider that comes back by `search`, `view` or the recall (after a /clear) reads as the

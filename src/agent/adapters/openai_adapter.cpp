@@ -60,13 +60,15 @@ Capabilities OpenAIAdapter::capabilities() const {
   return c;
 }
 
-FabricErr OpenAIAdapter::dispatch(const Directive& d, char outJobId[72]) {
-  const char* model = (d.model && d.model[0]) ? d.model : OPENAI_MODEL;
+std::string OpenAIAdapter::modelRun(const Directive& d) const {
+  if (d.model && d.model[0]) return d.model;
   // deep_research skill picks a research model when the caller didn't pin one.
-  if ((!d.model || !d.model[0]) && d.skill && (strcmp(d.skill, "deep_research") == 0 ||
-                                            strcmp(d.skill, "deep-research") == 0))
-    model = "o4-mini-deep-research";
-  return openai_responses::dispatch(OPENAI_HOST, store::openaiKey(), model, "openai", d, outJobId);
+  const bool research = d.skill && (strcmp(d.skill, "deep_research") == 0 || strcmp(d.skill, "deep-research") == 0);
+  return research ? "o4-mini-deep-research" : OPENAI_MODEL;
+}
+
+FabricErr OpenAIAdapter::dispatch(const Directive& d, char outJobId[72]) {
+  return openai_responses::dispatch(OPENAI_HOST, store::openaiKey(), modelRun(d).c_str(), "openai", d, outJobId);
 }
 
 FabricErr OpenAIAdapter::poll(const char* jobId, ResultEnvelope& env) {

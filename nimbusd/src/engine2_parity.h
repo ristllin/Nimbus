@@ -1,6 +1,11 @@
 #pragma once
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
@@ -87,13 +92,14 @@ struct Engine2Stats {
 };
 
 // ---- the outside-content mark ----------------------------------------------------------------
-// A file of another person: its entry is not in `who`'s namespace (the device's files::readsOthersFile).
+// A file of another person (its entry is not in `who`'s namespace), or one marked as outside content: the device's
+// files::readsOthersFile.
 inline bool readsOthersFile(PosixFiles& files, const nimbus::orch::Principal& who, const std::string& path) {
   const nimbus::orch::StorePath sp = nimbus::orch::storePathFor(path);
   if (!sp.ok()) return false;
   std::lock_guard<std::recursive_mutex> g(files.mutex());
   const nimbus::orch::FileEntry* e = files.toolsIndex().find(sp.project, sp.name);
-  return e && !files.toolsIndex().ownedBy(*e, who.ns, false);
+  return e && (e->outside || !files.toolsIndex().ownedBy(*e, who.ns, false));   // or one that came from outside (E2-REP4)
 }
 
 // Did this call read content the person did not write? web_search always (the device marks it even on
@@ -152,7 +158,7 @@ inline agent::plain::FileHit fileHitOf(const nimbus::orch::FileStore& s, const n
   args["path"] = h.path;
   std::string json;
   serializeJson(args, json);
-  h.outside = agent::plain::readsOutsidePath("read_file", json) || !s.ownedBy(e, who.ns, false);
+  h.outside = agent::plain::readsOutsidePath("read_file", json) || e.outside || !s.ownedBy(e, who.ns, false);
   return h;
 }
 
@@ -193,6 +199,42 @@ inline std::string hostedReadDoc(PosixFiles& files, const nimbus::orch::Principa
     return std::string();
   std::string body;
   return files.fetch(project, name, body) ? body : std::string();
+}
+
+inline bool hostedFileSize(agent::plain::HelperFile& f) {
+  struct stat st {};
+  if (::stat(f.path.c_str(), &st) != 0) return false;
+  f.size = size_t(st.st_size);
+  return true;
+}
+// Lane E2-SUB1: a file named for a helper, as `who` may read it (read_file's boundary): its size and its path on the disk.
+inline bool hostedFindFile(PosixFiles& files, const nimbus::orch::Principal& who, agent::plain::HelperFile& f) {
+  const size_t slash = f.name.find('/');
+  if (slash == std::string::npos) return false;
+  const std::string project = f.name.substr(0, slash), name = f.name.substr(slash + 1);
+  std::lock_guard<std::recursive_mutex> g(files.mutex());
+  nimbus::orch::FileStore& s = files.toolsIndex();
+  const nimbus::orch::FileEntry* e = s.find(project, name);
+  if (!e || !s.readableBy(*e, who.ns, who.owner, who.owner || who.perms().readShared)) return false;
+  const std::string p = nimbus::orch::plainCopy(e->project), n = nimbus::orch::plainCopy(e->name);   // as stored: this disk tells letter case apart
+  f.name = p + "/" + n;
+  f.path = files.toolsPath(p, n);
+  f.outside = e->outside || !s.ownedBy(*e, who.ns, false);   // readsOthersFile's rule
+  return hostedFileSize(f);
+}
+// `want` bytes of it from `at`, all or none.
+inline bool hostedReadFile(const agent::plain::HelperFile& f, size_t at, uint8_t* to, size_t want) {
+  const int fd = ::open(f.path.c_str(), O_RDONLY);
+  if (fd < 0) return false;
+  size_t got = 0;
+  while (got < want) {
+    const ssize_t r = ::pread(fd, to + got, want - got, off_t(at + got));
+    if (r < 0 && errno == EINTR) continue;
+    if (r <= 0) break;
+    got += size_t(r);
+  }
+  ::close(fd);
+  return got == want;
 }
 
 // The JobEngine's persistResult on engine 2 (the device's jobFileDeps): a report of the agents project saved

@@ -39,7 +39,7 @@
 #include "nimbus/cloud/relay_slot.h"   // kBusyBody
 #include "nimbus/docs_pack.h"
 #include "nimbus/harness/conversation.h"
-#include "nimbus/harness/plain/agents.h"          // fenceBriefRow (E2-SML3)
+#include "nimbus/harness/plain/agents.h"          // briefContext
 #include "nimbus/harness/plain/chat_commands.h"   // hostedHelpText: engine 2's /help (E2-PAR1)
 #include "engine2_parity.h"   // lane E2-P-HOST2: engine 2's sub-agent files and its rows
 #include "nimbus/harness/dream.h"
@@ -66,6 +66,7 @@
 #include "nimbus/orch/key_shape.h"
 #include "nimbus/orch/mem_config.h"
 #include "nimbus/orch/memory_tools.h"
+#include "hosted_helper_files.h"
 #include "nimbus/orch/model_choices.h"
 #include "nimbus/orch/open_questions.h"   // lane POL2: the owner's open items
 #include "nimbus/orch/openq_tools.h"      // lane POL2: openq.edit
@@ -1006,6 +1007,7 @@ class NimbusdRig {
     return n;
   }
   // Lane E2-P-HOST2, set before the engine thread starts while engine 2 runs: the reports of a chat, as turns.
+  void setEngine2Photo(std::function<bool(const std::string& chat, agent::plain::HelperFile& f)> fn) { e2Photo_ = std::move(fn); }
   void setEngine2Reports(std::function<void(const std::string& chat)> fn) { e2Reports_ = std::move(fn); }
   // Lane E2-Z7 (G24): engine 2's web panels (the summary card, the last turn, the turn log as the device's
   // plain::surface answers them, and its tool table), read on the engine thread. Unset: engine 1's panels.
@@ -1636,11 +1638,11 @@ class NimbusdRig {
     ps.capProbe = 0;   // no verify cache: report key presence, never claim "verified"
     ps.currentHost = hostBadge();
     ps.mistralHeadCarriesStudio = false;   // Studio connectors ride subs only (headDeps)
-    // The durable volume keeps files (the SD role, web_api.h mem/stats), but no
-    // capture path brings a sub-agent's file back and files.pdf is not registered:
-    // the PDF line says so instead of promising a file (pdfRoute).
+    // The durable volume keeps files (the SD role, web_api.h mem/stats). Engine 2 brings a sub-agent's file back
+    // (HelperFileFetch, lane E2-SUB1); engine 1 has no way to, and files.pdf is not registered: its PDF line says so
+    // instead of promising a file (pdfRoute).
     ps.fileStoreReady = true;
-    ps.fileCapture = false;
+    ps.fileCapture = opt_.engine == 2;
     ps.pdfWriter = false;
     return ps;
   }
@@ -3776,6 +3778,9 @@ class NimbusdRig {
   }
   SubAdapter::Ops mistralOps() {
     SubAdapter::Ops o;
+    o.model = [this](const agent::Directive& d) {
+      return agent::providers::mistralModelRun(providerDeps(), modelFor("mistral"), d);
+    };
     o.dispatch = [this](const agent::Directive& d, char out[72]) {
       return agent::providers::mistralDispatch(providerDeps(), modelFor("mistral"), d, out);
     };
@@ -3788,11 +3793,13 @@ class NimbusdRig {
   SubAdapter::Ops openaiOps() {
     static const char* kHost = "api.openai.com";   // device OPENAI_HOST
     SubAdapter::Ops o;
-    o.dispatch = [this](const agent::Directive& d, char out[72]) {
+    o.model = [this](const agent::Directive& d) {
+      return d.model && d.model[0] ? std::string(d.model) : modelFor("openai");
+    };
+    o.dispatch = [this, model = o.model](const agent::Directive& d, char out[72]) {
       const std::string key = cfg_.providerKey("openai");
       if (key.empty()) return agent::FabricErr::Auth;
-      const std::string model = (d.model && d.model[0]) ? std::string(d.model) : modelFor("openai");
-      return agent::providers::oaiDispatch(providerDeps(), kHost, key, model.c_str(), "openai", d, out);
+      return agent::providers::oaiDispatch(providerDeps(), kHost, key, model(d).c_str(), "openai", d, out);
     };
     o.poll = [this](const char* id, agent::ResultEnvelope& env) {
       return agent::providers::oaiPoll(providerDeps(), kHost, cfg_.providerKey("openai"), "openai", id, env);
@@ -3804,6 +3811,9 @@ class NimbusdRig {
   }
   SubAdapter::Ops anthropicOps() {
     SubAdapter::Ops o;
+    o.model = [this](const agent::Directive& d) {
+      return agent::providers::antModelRun(modelFor("anthropic").c_str(), d);
+    };
     o.dispatch = [this](const agent::Directive& d, char out[72]) {
       if (cfg_.providerKey("anthropic").empty()) return agent::FabricErr::Auth;
       return agent::providers::antDispatch(providerDeps(), modelFor("anthropic").c_str(), d, out);
@@ -3820,20 +3830,24 @@ class NimbusdRig {
   SubAdapter::Ops compatOps(const char* tag) {
     const std::string backend = tag;
     SubAdapter::Ops o;
-    o.dispatch = [this, backend](const agent::Directive& d, char out[72]) {
+    // The router: the model the JobEngine resolved for this spawn (the configured sub model when the pick was not one it
+    // accepts), routed by the same split as the head.
+    o.model = [this, backend](const agent::Directive& d) {
+      const bool named = d.model && d.model[0];
+      if (backend == kZaiSlug) return named && d.files ? std::string(d.model) : modelFor(kZaiSlug);   // engine 1: its own
+      return named ? std::string(d.model) : cumuloModel();
+    };
+    o.dispatch = [this, backend, model = o.model](const agent::Directive& d, char out[72]) {
       agent::providers::CompatEndpoint ep;
       std::string host;
       if (backend == kZaiSlug) {
         host = zaiHost();
         ep.basePath = kZaiPathPrefix;
         ep.key = cfg_.providerKey(kZaiSlug);
-        ep.model = modelFor(kZaiSlug);
+        ep.model = model(d);
         ep.reasoningEffort = agent::providers::reasoningEffortFor("zai");   // CUM-544
       } else {
-        // The model the JobEngine resolved for this spawn (the configured sub model
-        // when the pick was not one it accepts), routed by the same split as the head.
-        const std::string sel = (d.model && d.model[0]) ? std::string(d.model) : cumuloModel();
-        const nimbus::orch::RouterRoute route = nimbus::orch::resolveRouterRoute(sel);
+        const nimbus::orch::RouterRoute route = nimbus::orch::resolveRouterRoute(model(d));
         if (route.model.empty()) return agent::FabricErr::BadRequest;
         host = kCumuloHost;
         ep.basePath = route.basePath;
@@ -3855,8 +3869,55 @@ class NimbusdRig {
     return o;
   }
 
+  // Lane E2-P-HOST2: the device's brief files and whole report (engine 1 keeps none); E2-SUB1: what a helper is given and brings back.
+  void wireEngine2Jobs(agent::JobEngine::Deps& jd) {
+    // As the device's buildJobDeps: whose account a reason is about, and whose queued starts and results end with the access.
+    jd.ownerChat = [this](const std::string& chat) { return access_->principalFor(chat).owner; };
+    jd.accessEnded = [this](const std::string& chat) { return !access_->mayConverse(chat); };
+    jd.modelChoices = [this](const std::string& p) {   // lane E2-SUB1, as the device: an unlisted name is told with what runs
+      return nimbus::orch::effectiveModelChoices(p.c_str(), catalogCsv(verify_.get(p).models, nimbus::orch::RoleSubAgent, 40));
+    };
+    jd.helperNamed = [this](const std::string& name) {
+      agent::SkillMeta skill;
+      const bool saved = skills_->store().find(name, skill);
+      return agent::plain::helperNamed(name, connectorsView(), saved ? &skill : nullptr, connectorFacts().found);
+    };
+    jd.readDoc = [this](const std::string& chat, const std::string& project, const std::string& name) {
+      return hostedReadDoc(*files_, access_->principalFor(chat), project, name);
+    };
+    jd.helperFiles.find = [this](const std::string& chat, agent::plain::HelperFile& f) {   // E2-SUB1
+      return hostedFindFile(*files_, access_->principalFor(chat), f);
+    };
+    jd.helperFiles.photo = [this](const std::string& chat, agent::plain::HelperFile& f) {
+      return e2Photo_ && e2Photo_(chat, f);
+    };
+    jd.helperFiles.read = hostedReadFile;
+    // A member's report is filed under that member (E2-P-SUB2), so their report turn and files read it.
+    jd.persistResult = [this](const std::string& project, const std::string& name, const std::string& tag,
+                              const std::string& text, const std::string& chat) {
+      const orch::Principal who = access_->principalFor(chat);
+      return persistAgentReport(*files_, project, name, tag, text, who.owner ? std::string() : who.ns);
+    };
+    jd.fetchArtifact = [this](const std::string& backend, const std::string& fileId, const std::string& fileName,
+                              const std::string& project, const std::string& name, const std::string& tag,
+                              const std::string& chat) {
+      if (!helperFetch_)
+        helperFetch_.reset(new HelperFileFetch(http_, files_.get(), [this](const std::string& p) { return cfg_.providerKey(p); }));
+      return (*helperFetch_)({backend, fileId, fileName, project, name, tag}, access_->principalFor(chat));
+    };
+    jd.reportTurns = true;   // E2-P-SUB2: a failure is a report turn; a report a restart left waiting comes after it
+  }
+  // Whether a helper of `p` may run the model `m` named for it.
+  bool runsHelperModel(const std::string& p, const std::string& m) const {
+    if (m.empty() || (opt_.engine != 2 && p != kCumuloSlug)) return false;
+    const auto listed = verify_.get(p).models;
+    if (m == subModelFor(p) || catalogHas(listed, m, nimbus::orch::RoleSubAgent)) return true;
+    const auto cold = nimbus::orch::choiceItems(nimbus::orch::staticModelChoices(p.c_str()));   // before the first harvest
+    return opt_.engine == 2 && listed.empty() && std::find(cold.begin(), cold.end(), m) != cold.end();
+  }
+
   // The JobEngine's config reads + execution closures (device buildJobDeps). Left
-  // unwired on purpose: skill capsules, doc attachments, result persistence and
+  // unwired on purpose (engine 1): skill capsules, doc attachments, result persistence and
   // provider-file capture (no hosted equivalents yet - the engine then passes the
   // task through and notes attachments instead of splicing them).
   void wireJobDeps(agent::JobEngine::Deps& jd) {
@@ -3869,17 +3930,14 @@ class NimbusdRig {
     jd.subPriority = [this] { return subLadder(); };
     jd.providerHasKey = [this](const std::string& p) { return keyedForEngine(p); };
     jd.subModel = [this](const std::string& p) { return subModelFor(p); };
-    // A spawn may name a router model the harvested Cumulo catalog lists (the
-    // router prices it, so the key is entitled to it); everything else runs the
-    // configured sub model (the engine coerces) - never a model the key may not be
-    // entitled to. BYOK providers have no per-spawn routing here, so they coerce.
-    jd.modelIsValid = [this](const std::string& p, const std::string& m) {
-      if (p != kCumuloSlug || m.empty()) return false;
-      return m == subModelFor(p) || catalogHas(verify_.get(p).models, m, nimbus::orch::RoleSubAgent);
+    // A spawn may name a model that the provider's harvested catalog lists for this key (engine 1: the router's alone);
+    // everything else runs the configured sub model (the engine coerces) - never one the key may not be entitled to.
+    jd.modelIsValid = [this](const std::string& p, const std::string& m) { return runsHelperModel(p, m); };
+    jd.connectorProvider = [this](const std::string& skill) {
+      return opt_.engine == 2 ? nimbus::orch::connectorProviderForName(connectorsView(), skill) : connectorProviderFor(skill);
     };
-    jd.connectorProvider = [this](const std::string& skill) { return connectorProviderFor(skill); };
-    // A file task follows the same PDF rule as the device: no capture here, so no
-    // sandbox route, and it never lands on OpenAI only because a key is set.
+    // A file task follows the same PDF rule as the device: engine 1 has no sandbox route (providerState), and it never
+    // lands on OpenAI only because a key is set.
     jd.fileSpawnProvider = [this] {
       return std::string(nimbus::orch::pdfRouteProvider(nimbus::orch::pdfRoute(connectorsView(), providerState())));
     };
@@ -3898,18 +3956,7 @@ class NimbusdRig {
       }
       if (eng_) eng_->maybeConsolidate(chat);
     };
-    if (opt_.engine == 2) {   // lane E2-P-HOST2: the device's brief files and whole report (engine 1 keeps none)
-      jd.readDoc = [this](const std::string& chat, const std::string& project, const std::string& name) {
-        return hostedReadDoc(*files_, access_->principalFor(chat), project, name);
-      };
-      // A member's report is filed under that member (E2-P-SUB2), so their report turn and files read it.
-      jd.persistResult = [this](const std::string& project, const std::string& name, const std::string& tag,
-                                const std::string& text, const std::string& chat) {
-        const orch::Principal who = access_->principalFor(chat);
-        return persistAgentReport(*files_, project, name, tag, text, who.owner ? std::string() : who.ns);
-      };
-      jd.reportTurns = true;   // E2-P-SUB2: a failure is a report turn; a report a restart left waiting comes after it
-    }
+    if (opt_.engine == 2) wireEngine2Jobs(jd);
     jd.turnInFlight = [this] { return eng_ && eng_->turnInFlight(); };
     // Lane DEF: a finished sub-agent's reported usage counts toward the monthly spend
     // ceiling (device parity: orchestrator.cpp recordSpawnUsage).
@@ -3945,11 +3992,9 @@ class NimbusdRig {
     return hosted::localTime(vclock::now(), "%Y-%m-%d %H:%M %Z (%A)");
   }
 
-  // The spawning chat's recent window for the sub-agent brief (device chatContext):
-  // the same digest builder, so each row is flattened to one line (a newline in a
-  // relayed calendar/Slack text cannot forge an "owner:" line) and clipped
-  // UTF-8-safe (a torn character is invalid JSON the provider rejects), within the
-  // device's brief budget.
+  // The spawning chat's last messages for the sub-agent brief, as the device's chatContext: on engine 2 the same block
+  // (plain::briefContext), on engine 1 the digest: one flattened line a row, clipped UTF-8-safe. Neither goes past a /clear or
+  // carries job rows: a raw fallback holds sub-agent web text and must not ride the next brief as conversation.
   std::string spawnContext(const std::string& chat) {
     if (chat.empty() || chat == "system") return std::string();
     orch::MsgQuery q;
@@ -3957,18 +4002,14 @@ class NimbusdRig {
     q.haveKind = true;
     q.kind = orch::MsgKind::Message;
     q.alsoKinds = {orch::MsgKind::Image, orch::MsgKind::File, orch::MsgKind::Audio};
-    q.limit = 12;   // 6 shown; headroom for the skipped job-delivery rows
-    // Not past a /clear, no job rows (device chatContext): a raw fallback carries
-    // sub-agent web text, and it must not ride the next brief as conversation.
-    auto rows = agent::liveConversation(overlay_.query(q), std::string(), 6);
+    q.limit = opt_.engine == 2 ? agent::plain::kBriefRowsRead : 12;   // engine 1: 6 shown, headroom for the skipped rows
+    if (opt_.engine == 2) return agent::plain::briefContext(overlay_.query(q));
+    const auto rows = agent::liveConversation(overlay_.query(q), std::string(), 6);
     if (rows.empty()) return std::string();
-    if (opt_.engine == 2)   // E2-SML3 N6, as the device's briefContext: a marked text stands there as data
-      for (orch::EpisodicMessage& m : rows) agent::plain::fenceBriefRow(m);
-    return (opt_.engine == 2 ? agent::plain::texts::tool_results::kBriefContext
-                             : "[CONTEXT] (the conversation this task came from, oldest first)\n") +
+    return "[CONTEXT] (the conversation this task came from, oldest first)\n" +
            agent::dream::buildEpisodicDigest(rows, kSpawnBriefBytes);
   }
-  static constexpr size_t kSpawnBriefBytes = 1200;   // device brief budget at the 200K anchor
+  static constexpr size_t kSpawnBriefBytes = 1200;   // engine 1's device brief budget at the 200K anchor
 
   // ---- episodic helpers -----------------------------------------------------
   // Append one chat row and return its id. Every row gets the device's id shape
@@ -4304,6 +4345,7 @@ class NimbusdRig {
   // job engine whose closures consult it.
   std::unique_ptr<TelegramAccess> access_;
   CgroupMemory mem_;
+  std::unique_ptr<HelperFileFetch> helperFetch_;    // lane E2-SUB1: what a sub-agent made, brought into the store
   std::unique_ptr<DaemonHttpTransport> ownedHttp_;  // owned unless a test injects one
   // Lane E2-HST1: one typing sign on a way of its own (the other is waiting for a paid answer); "" or why not.
   std::string typingSign(const std::string& chat) {
@@ -4337,6 +4379,7 @@ class NimbusdRig {
   std::string curUserRowId_;     // the in-flight user row (excluded from the window)
   HostedLoops loops_;            // routines and wake-ups
   std::function<orch::FireOutcome(const orch::LoopFireRequest&)> e2Fire_;   // lane E2-SCHED
+  std::function<bool(const std::string&, agent::plain::HelperFile&)> e2Photo_;   // lane E2-SUB1: a chat's photo by its ref
   std::function<void(const std::string&)> e2Reports_;   // lane E2-P-HOST2: a chat's sub-agent reports on engine 2
   std::string e2ReportsFor_;                           // the chat the last pump named (engine thread)
   std::string e2Refused_;   // lane E2-Z2 (G33): why engine 2 did not start this boot ("" = it did, or engine 1)

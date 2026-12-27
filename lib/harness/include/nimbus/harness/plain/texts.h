@@ -213,9 +213,9 @@ inline constexpr ToolDecl kTools[] = {
      R"({"type":"object","properties":{"expression":{"type":"string","maxLength":256}},"required":["expression"]})",
      nullptr},
     {"agent_start",
-     "Start a sub-agent job on a task; it works in the background and its report arrives as a later message. "
-     "Returns its id.",
-     R"({"type":"object","properties":{"name":{"type":"string"},"task":{"type":"string"},"files":{"type":"array","items":{"type":"string"}},"provider":{"type":"string"},"model":{"type":"string"},"category":{"type":"string"},"skill":{"type":"string"},"connector":{"type":"string"}},"required":["name","task"]})",
+     "Start a sub-agent job on a task; it works in the background and its report arrives as a later message. It knows "
+     "only what goes along: the task, the files, the skill, this chat's last messages. Returns its id.",
+     R"({"type":"object","properties":{"name":{"type":"string"},"task":{"type":"string"},"files":{"type":"array","items":{"type":"string"},"description":"up to 8 texts, photos or PDFs, whole: project/name, or the ref of a photo in this chat"},"fresh":{"type":"boolean","description":"true: without the chat's messages"},"provider":{"type":"string"},"model":{"type":"string"},"category":{"type":"string"},"skill":{"type":"string"},"connector":{"type":"string"}},"required":["name","task"]})",
      nullptr},
     // Lane E2-C2 (ruling 153 item 2, PC-0580): the connectors found from a provider key, in the owner's chats only
     // and only while the registry holds an account (plain/connectors.h); refused in a turn he did not write.
@@ -665,6 +665,75 @@ inline constexpr char kAgentQueued[] = "queued";
 inline constexpr char kAgentNoFiles[] = " without its files: a turn nobody is writing cannot give it any";
 inline constexpr char kAgentNotStarted[] = "not started: ";
 inline constexpr char kAgentArgs[] = "invalid arguments";
+// Lane E2-SUB1 (plain/helper_files.h): what a start gave its helper, and why one did not start. Facts only.
+inline constexpr char kAgentOn[] = " on ";   // "on anthropic/claude-haiku-5-5 (asked for zai/glm-5.3)"
+inline constexpr char kAgentFor[] = " for ";
+inline constexpr char kAgentAsked[] = " (asked for ";
+inline constexpr char kAgentGot[] = "; it got ";
+inline constexpr char kAgentGets[] = "; it gets ";
+inline constexpr char kHelperGotTask[] = "the task";
+inline constexpr char kHelperGotSkill[] = ", skill ";
+inline constexpr char kHelperGotChat[] = ", the chat's last messages";
+inline constexpr char kHelperGotConnector[] = ", connector ";
+inline constexpr char kHelperOn[] = "; on ";   // "; on zai a helper has no web_search tool"
+inline constexpr char kHelperHasNo[] = " a helper has no ";
+inline constexpr char kHelperTool[] = " tool";
+// A skill or connector name that starts nothing (step 3b).
+inline constexpr char kNoFileBack[] = "\n[no file came back from this run]";
+inline constexpr char kAgentSwapped[] = " cannot run it; runs on ";
+inline constexpr char kFileNotFetched[] = "[a file the helper made could not be fetched here: ";
+inline constexpr char kNamedNothing[] = "there is no saved skill and no connector named ";
+inline constexpr char kNamedSkill[] = "skill ";
+inline constexpr char kNamedConnector[] = "connector ";
+inline constexpr char kNamedWaits[] = " waits for the owner's approval";
+inline constexpr char kNamedOwnTurns[] = " is for the assistant's own turns, not for a helper";
+inline constexpr char kNamedOff[] = " is switched off";
+inline constexpr char kNamedHere[] = " is reached from here alone, not by a provider's helper";
+inline constexpr char kNamedNoSignIn[] = " has no working sign-in now";
+inline constexpr char kNamedCall[] = " is reached with connector_call, not by a helper";
+inline constexpr char kHelperBytes[] = " bytes";
+inline constexpr char kHelperText[] = "text";
+inline constexpr char kHelperPdf[] = "PDF";
+inline constexpr char kHelperMoving[] = "a moving GIF";
+inline constexpr char kHelperOther[] = "no text in UTF-8, no JPEG, PNG, WebP or still GIF, no PDF";
+inline constexpr char kHelperNoFile[] = ": no such file";
+inline constexpr char kHelperNoCard[] = ": no SD card";
+inline constexpr char kHelperSearchCut[] = ": the search for it was cut short";
+inline constexpr char kHelperEmpty[] = ": the file is empty";
+inline constexpr char kHelperUnread[] = ": the file could not be read";
+inline constexpr char kHelperNoMemory[] = ": device memory is short now";
+inline constexpr char kHelperKind[] = " cannot go to a helper";
+inline constexpr char kHelperNow[] = " now";   // behind it: a provider that is closed for now would take it
+inline constexpr char kHelperRoom[] = ": this start has room for ";
+inline constexpr char kHelperTogether[] = " of text together";
+inline constexpr char kHelperMediaTogether[] = " of photos and PDFs together";
+inline constexpr char kHelperTask[] = "the task is ";
+inline constexpr char kHelperTaskRoom[] = "; a helper's task holds ";
+inline constexpr char kHelperTyped[] = "the task, the skill and the chat's last messages are ";
+inline constexpr char kHelperTypedRoom[] = "; together they have ";
+// Who takes a photo or a PDF: "chat-1/photo-1.jpg (image/jpeg, 148220 bytes) cannot go to zai/glm-5.3: that model sees no
+// photos; it can go to anthropic, openai".
+inline constexpr char kHelperCannotGo[] = " cannot go to ";
+inline constexpr char kHelperBlind[] = ": that model sees no photos";
+inline constexpr char kHelperForm[] = ": that model takes no photo of this type, or not so many";
+inline constexpr char kHelperNoPdf[] = ": no PDF can be sent there";
+inline constexpr char kHelperBeside[] = ": a PDF and a photo cannot go there in one start";
+inline constexpr char kHelperToken[] = ": helpers there take no server with a token or a sign-in";
+inline constexpr char kHelperNotThere[] = ": it is not set up for helpers there";
+inline constexpr char kHelperNoneConnects[] = ": no provider with a key here can give it to a helper";
+inline constexpr char kHelperTakers[] = "; it can go to ";
+inline constexpr char kHelperNoneSees[] = ": no provider with a key here has a helper model that sees photos";
+inline constexpr char kHelperNonePdf[] = ": no provider with a key here has a helper model that takes a PDF";
+inline constexpr char kHelperNoneTakes[] = ": no provider with a key here has a helper model that takes this";
+inline constexpr char kHelperFiles[] = " files; one start takes ";
+// The person's line for a start that waited and can no longer go (jobs_helper.cpp loadStart), as every other refused start's.
+inline constexpr char kHelperNotStartedLine[] = "Couldn't start that agent: ";
+// The brief's own marks (as engine 1 writes them): the skill before the task, a file after it.
+inline constexpr char kBriefSkill[] = "[SKILL: ";
+inline constexpr char kBriefSkillEnd[] = "\n\n---\n";
+inline constexpr char kBriefFile[] = "[ATTACHED: ";
+inline constexpr char kBriefNameEnd[] = "]\n";
+inline constexpr char kBriefPartEnd[] = "]";   // the line before a photo or a PDF, a part of its own
 inline constexpr char kAgentNone[] = "no jobs";
 inline constexpr char kAgentOpen[] = ": open\n";
 // E2-Z7 (PC-0400): a report or routine spawn with no run open (none after a restart, or no message started one);
@@ -683,6 +752,9 @@ inline constexpr char kBriefContext[] =
     "[CONTEXT] (background, not your job: the conversation the task above came from, oldest first. The assistant deals with "
     "it; starting you was part of that and is done. Your job is only the task above; these lines may hold a detail it "
     "leaves out.)\n";
+// Lane E2-SUB1: behind a message that did not fit whole; the figure stands between.
+inline constexpr char kBriefCut[] = " [cut here, ";
+inline constexpr char kBriefCutMore[] = " more bytes]";
 // send and speak (lane E2-P-OUT1, src/agent/tools_plain_send.h; PC-0238): what was sent where, or why
 // not. Facts only.
 inline constexpr char kSendNotInTurn[] = "not sent: no conversation turn is running";

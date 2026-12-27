@@ -110,13 +110,76 @@ ConnectorFacts connectorFacts(const orch::ConnectorRegistry* finished, FoundStat
   return f;
 }
 
+namespace {
+constexpr const char* kHelperHosts[] = {"openai", "anthropic", "mistral"};   // the providers whose requests carry connectors
+
+bool helperGets(const orch::ConnectorInfo& c, const std::string& provider) {
+  const bool secret = c.hasToken || c.hasOauth;
+  if (provider == "mistral")   // a Studio connector by its name; an unknown one is ignored there without a word
+    return orch::isMistralStudioConnector(c) && c.enabled && c.workspace != orch::ConnectorInfo::Workspace::NotListed;
+  if (c.hasOauth && !c.hasToken && c.auth == 0) return false;   // its last sign-in failed
+  if (provider == "anthropic" && secret) return false;
+  return orch::onProviderWire(c, provider.c_str(), secret ? "given" : "");
+}
+
+HelperNamed::Is cardIs(const orch::ConnectorInfo& c, const std::string& at) {
+  using Is = HelperNamed::Is;
+  if (!c.enabled) return Is::Off;
+  if (!at.empty()) return Is::Connector;
+  if (c.deviceDialed && !c.approved) return Is::Waits;
+  if (c.deviceDialed || (!c.url.empty() && !orch::urlRoutableToProviderHead(c.url))) return Is::Here;
+  const bool token = c.prov == "anthropic" && (c.hasToken || c.hasOauth);   // the provider refuses it, not the sign-in
+  return token ? Is::Connector : Is::NoSignIn;
+}
+
+// The same name but for case and the characters between letters and digits ("Work Cal", "work_cal", "work-cal").
+bool sameName(const std::string& a, const std::string& b) {
+  size_t i = 0, j = 0;
+  for (;;) {
+    while (i < a.size() && !std::isalnum((unsigned char)a[i])) ++i;
+    while (j < b.size() && !std::isalnum((unsigned char)b[j])) ++j;
+    if (i == a.size() || j == b.size()) return i == a.size() && j == b.size();
+    if (std::tolower((unsigned char)a[i++]) != std::tolower((unsigned char)b[j++])) return false;
+  }
+}
+}  // namespace
+
+std::string helpersAt(const orch::ConnectorInfo& c) {
+  std::string at;
+  for (const char* p : kHelperHosts)
+    if (helperGets(c, p)) at += (at.empty() ? "" : ",") + std::string(p);
+  return at;
+}
+
 std::vector<HandCard> workingCards(const std::vector<orch::ConnectorInfo>& list,
                                    const std::function<bool(const std::string& provider)>& keyed) {
   std::vector<HandCard> out;
   for (const auto& c : list)
-    if (c.enabled && c.kind != "builtin" && c.auth == 1 && keyed && keyed(c.prov))
-      out.push_back({c.name, c.prov});
+    for (const char* p : kHelperHosts)
+      if (keyed && keyed(p) && helperGets(c, p)) {
+        out.push_back({c.name, p});
+        break;
+      }
   return out;
+}
+
+HelperNamed helperNamed(const std::string& name, const std::vector<orch::ConnectorInfo>& cards, const SkillMeta* skill,
+                        const std::vector<FoundConnector>& found) {
+  using Is = HelperNamed::Is;
+  HelperNamed n;
+  const orch::ConnectorInfo* c = orch::connectorNamed(cards, name);
+  if (c && c->kind != "builtin") {
+    n.token = c->hasToken || c->hasOauth;
+    n.at = helpersAt(*c);
+    n.is = cardIs(*c, n.at);
+    if (n.goes()) return n;
+  }
+  if (skill && skill->approved && skill->inject != "context") return n.is = Is::Skill, n;
+  if (n.is != Is::Nothing) return n;
+  if (skill) return n.is = skill->approved ? Is::SkillOwnTurns : Is::SkillWaits, n;
+  for (const FoundConnector& f : found)
+    if (sameName(f.name, name)) n.is = Is::CallOnly;
+  return n;
 }
 
 FoundState foundState(const orch::ConnectorRegistry& current, const orch::ConnectorRegistry* finished,
@@ -147,17 +210,6 @@ struct Entries {
     room -= n;
   }
 };
-
-// The same name but for case and the characters between letters and digits ("Work Cal", "work_cal", "work-cal").
-bool sameName(const std::string& a, const std::string& b) {
-  size_t i = 0, j = 0;
-  for (;;) {
-    while (i < a.size() && !std::isalnum((unsigned char)a[i])) ++i;
-    while (j < b.size() && !std::isalnum((unsigned char)b[j])) ++j;
-    if (i == a.size() || j == b.size()) return i == a.size() && j == b.size();
-    if (std::tolower((unsigned char)a[i++]) != std::tolower((unsigned char)b[j++])) return false;
-  }
-}
 
 // Lane E2-C6: each account as "label" = the name the call takes, or that name alone when the two are one.
 std::string foundEntry(const FoundConnector& c) {

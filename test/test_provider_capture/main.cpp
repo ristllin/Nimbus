@@ -8,6 +8,7 @@
 
 #include "nimbus/orch/blob_store.h"
 #include "nimbus/orch/capture.h"
+#include "nimbus/orch/file_store.h"
 
 // CUM-49: the code-sandbox SD round-trip. When the assistant's sandbox writes a
 // file, the device streams it from the provider's Files API onto the SD card. The
@@ -36,6 +37,55 @@ static void test_cap_boundary_and_overflow() {
   // small sum that would sneak past a naive `have + add > cap` check.
   TEST_ASSERT_FALSE(captureFitsCap(1000, std::numeric_limits<size_t>::max(), cap));
   TEST_ASSERT_FALSE(captureFitsCap(std::numeric_limits<size_t>::max(), 1, cap));
+}
+
+// ---- lane E2-SUB1: the one table of addresses, and the names ----------------
+
+// The provider that ran it picks the address; an id out of its answer never changes the request that carries the key.
+static void test_an_address_comes_from_the_table_and_a_clean_id() {
+  struct Case { const char *backend, *id, *host, *path; };
+  for (const Case& c : {Case{"anthropic", "file_011Ab-c", "api.anthropic.com", "/v1/files/file_011Ab-c/content"},
+                        Case{"mistral", "3f2a-9", "api.mistral.ai", "/v1/files/3f2a-9/content"},
+                        Case{"openai", "cntr_1/cfile_2", "api.openai.com", "/v1/containers/cntr_1/files/cfile_2/content"}}) {
+    const CaptureSource s = captureSource(c.backend, c.id);
+    TEST_ASSERT_NOT_NULL(s.host);
+    TEST_ASSERT_EQUAL_STRING(c.host, s.host);
+    TEST_ASSERT_EQUAL_STRING(c.path, s.path.c_str());
+    TEST_ASSERT_EQUAL(!std::strcmp(c.backend, "anthropic"), s.anthropic);
+  }
+  for (const char* backend : {"anthropic", "mistral", "openai"})
+    for (const std::string& bad : {std::string(), std::string("a b"), std::string("a\r\nHost: x"), std::string("a?x=1"), std::string(".."),
+                                   std::string("a%2f"), std::string("https://evil.test/x"), std::string(65, 'a'), std::string("a#b")}) {
+      for (const std::string& id : {bad, "cntr_1/" + bad, bad + "/cfile_2", "x/../" + bad}) {
+        if (std::string(backend) != "openai" && id.find('/') == std::string::npos && id != bad) continue;
+        const CaptureSource s = captureSource(backend, id);
+        TEST_ASSERT_NULL_MESSAGE(s.host, id.c_str());
+        TEST_ASSERT_TRUE(*s.why);
+      }
+    }
+  for (const char* none : {"zai", "cumulo", "custom", ""}) {   // no way to fetch a file, and no reason of the id's
+    TEST_ASSERT_NULL(captureSource(none, "file_1").host);
+    TEST_ASSERT_EQUAL_STRING("", captureSource(none, "file_1").why);
+  }
+}
+
+static void test_a_name_is_clean_and_has_more_than_one_choice() {
+  TEST_ASSERT_EQUAL_STRING("budget.xlsx", captureName("budget", "out.XLSX", "job0001").c_str());
+  TEST_ASSERT_EQUAL_STRING("budget-out.xlsx", captureName("budget", "out.xlsx", "job0001", 1).c_str());
+  TEST_ASSERT_EQUAL_STRING("budget-3.xlsx", captureName("budget", "out.xlsx", "job0001", 2).c_str());
+  TEST_ASSERT_EQUAL_STRING("Trading_Report.pdf", captureName("", "Trading Report.pdf", "job0001").c_str());
+  TEST_ASSERT_EQUAL_STRING("file_job0001.bin", captureName("", "", "job0001").c_str());
+  const FileStore::Limits lim;
+  for (const std::string& hint : {std::string("../../etc/passwd"), std::string("a/b"), std::string("..."), std::string(200, 'h'), std::string("\x01\n")})
+    for (const std::string& file : {std::string("x.csv"), std::string("no ending"), std::string("a.") + std::string(90, 'e'), std::string(120, 'f') + ".pdf"}) {
+      std::string last;
+      for (unsigned n = 0; n < 12; ++n) {
+        const std::string name = captureName(hint, file, "job0001", n);
+        TEST_ASSERT_TRUE_MESSAGE(FileStore::validSegment(name, lim.maxNameLen), name.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(name != last, name.c_str());   // each choice is another name
+        last = name;
+      }
+    }
 }
 
 // ---- the download integrity verdict, as a class ----------------------------
@@ -109,6 +159,8 @@ static void test_byte_roundtrip_hash_matches() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_cap_boundary_and_overflow);
+  RUN_TEST(test_an_address_comes_from_the_table_and_a_clean_id);
+  RUN_TEST(test_a_name_is_clean_and_has_more_than_one_choice);
   RUN_TEST(test_verdict_accepts_clean_download);
   RUN_TEST(test_verdict_refuses_every_failure_mode);
   RUN_TEST(test_writeerr_dominates);

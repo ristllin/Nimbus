@@ -14,8 +14,8 @@ A playbook for thorough, cited research with waves of sub-agents.
    question: 4 to 8 for a normal ask, more only for a broad brief.
 2. Start one `agent_start` per sub-question, with a short `name` and a `task` that says what to
    find and what to ignore, asks for sources with their URLs and dates, prefers primary
-   sources, and ends with a one-line summary. A sub-agent sees only its task and up to 4
-   `files`, never the conversation.
+   sources, and ends with a one-line summary. A sub-agent sees its task, up to 8 `files` and
+   the chat's last messages, and nothing else; `fresh` leaves the messages out.
 3. Each report arrives as its own turn and is saved as `agents/<id>-<name>.md`. A report turn
    reads, replies and may start the next wave, aimed at the gaps: unanswered questions,
    claims that need a second source, new angles. It writes no file and no note. A run may

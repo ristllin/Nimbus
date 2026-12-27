@@ -39,6 +39,7 @@ class SubAdapter : public agent::ManagedAgentAdapter {
  public:
   struct Ops {
     std::function<agent::FabricErr(const agent::Directive& d, char outJobId[72])> dispatch;
+    std::function<std::string(const agent::Directive& d)> model;   // the one dispatch(d) runs
     std::function<agent::FabricErr(const char* jobId, agent::ResultEnvelope& env)> poll;
     std::function<agent::FabricErr(const char* jobId)> cancel;
     uint16_t typicalLatencySec = 60;
@@ -50,6 +51,9 @@ class SubAdapter : public agent::ManagedAgentAdapter {
     agent::Capabilities c;
     c.typicalLatencySec = ops_.typicalLatencySec;
     return c;
+  }
+  std::string modelRun(const agent::Directive& d) const override {
+    return ops_.model ? ops_.model(d) : agent::ManagedAgentAdapter::modelRun(d);
   }
   agent::FabricErr dispatch(const agent::Directive& d, char outJobId[72]) override {
     return ops_.dispatch ? ops_.dispatch(d, outJobId) : agent::FabricErr::Unsupported;

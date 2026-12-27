@@ -14,7 +14,7 @@
 // fabric.cpp), lane E2-P-SUB. Nothing here is a second copy of the job machinery: the JobEngine
 // queues, dispatches, polls, journals (a job survives a restart), meters and stops; this file is
 // the model's three tools over it and the arrival of a report as its own turn.
-//   - agent_start({name, task, files up to 4, provider?, model?, category?, skill? or connector?}): the
+//   - agent_start({name, task, files up to 8, provider?, model?, category?, skill? or connector?}): the
 //     job is queued in the JobEngine, which
 //     picks its provider as on engine 1 (a connector's provider, the file route, else the first
 //     keyed provider of the owner's sub-agent order: the provider slots), with the files as attachments and the agents project as its
@@ -35,7 +35,7 @@ namespace plain {
 
 // The project every report is saved in.
 inline constexpr char kAgentsProject[] = "agents";
-inline constexpr size_t kAgentMaxFiles = 4;
+inline constexpr size_t kAgentMaxFiles = 8;
 
 // "agents/<id>-<name>.md" for job `id` named `name` (name made a valid segment: a-z0-9-, at most
 // 24; an empty or wholly invalid name is "report"). InvalidArgument for an empty or invalid id.
@@ -83,17 +83,16 @@ using ReportTurnFn = std::function<Status(const std::string& chatId, std::vector
 // and the rest back, in order; its status is returned.
 Status deliverReports(JobEngine& jobs, const std::string& chatId, const ReportTurnFn& turn, int& ran);
 
-// G45: the block of the spawning chat's recent conversation a sub-agent's brief carries (engine 1's
-// chatContext): texts::tool_results::kBriefContext, then the last `maxRows` person and assistant rows,
-// oldest first, one line each ("user: ..."), at most 300 B a row and `capBytes` of lines in all (the newest kept);
-// job deliveries and system rows left out, nothing before engine 1's /clear boundary, nor at or before
-// the row `clearedThru` (engine 2's /clear: the newest row of the conversation it closed; "" none). "" when no row.
-// A row tagged ev:out is fenced (fenceBriefRow).
-std::string briefContext(const std::vector<nimbus::orch::EpisodicMessage>& newestFirst, size_t maxRows,
-                         size_t capBytes, const std::string& clearedThru = std::string());
-// Lane E2-SML3 N6: a text sent here from a conversation that held outside content (tag ev:out) stands in a brief inside
-// the one fence, as data, cut so that the closing line stays in the row's 300 B. Any other row is left as it is.
-void fenceBriefRow(nimbus::orch::EpisodicMessage& m);
+// G45, lane E2-SUB1: the block of the spawning chat's last messages that a sub-agent's brief carries: texts::tool_results::
+// kBriefContext, then the last kBriefRows person and assistant rows, oldest first, one line each ("user: ..."). A row goes whole
+// up to kBriefRowMax bytes; a longer one is cut between words, at 1,000 bytes or later, and says how much is missing. Job
+// deliveries, notices and system rows are left out, and so is everything before engine 1's /clear boundary, at or before the row
+// `clearedThru` (engine 2's /clear: the newest row of the conversation it closed; "" none). "" when no row. A row tagged ev:out
+// stands inside the one fence, as data (lane E2-SML3 N6).
+inline constexpr size_t kBriefRows = 12, kBriefRowMin = 1000, kBriefRowMax = 1100;
+inline constexpr int kBriefRowsRead = 30;   // rows a host reads for them: notices and job deliveries stand between
+std::string briefContext(const std::vector<nimbus::orch::EpisodicMessage>& newestFirst,
+                         const std::string& clearedThru = std::string());
 
 // Engine 1's spawn origin of a person's turn (engine.cpp noteWrote and runTurn, ruling 80 item 1): the
 // message starts a new run of its chat, and the turn's spawns are attended ones in it.

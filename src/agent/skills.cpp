@@ -195,6 +195,8 @@ void dropChat(const std::string& chat) { g_attach.dropChat(chat); }
 
 std::vector<agent::SkillMeta> list() { return storeFor().list(); }
 
+bool find(const std::string& id, agent::SkillMeta& out) { return storeFor().find(id, out); }
+
 std::string get(const std::string& id, bool* trusted) {
   return storeFor().get(id, agent::SkillSide{agent::orchestrator::telegramForTurn(),
                                              agent::orchestrator::fileSendForTurn()},

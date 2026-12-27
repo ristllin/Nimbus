@@ -227,7 +227,7 @@ void test_sml2_the_row_is_the_text_as_it_left_and_reaches_no_model() {
 
   // No reader of the rows gives them to a model: not a notice's replay, not a sub-agent's brief, not the import.
   TEST_ASSERT_EQUAL(0, (int)plain::noticesToReplay(s.history.rows).size());
-  TEST_ASSERT_EQUAL_STRING("", plain::briefContext(s.history.rows, 6, 1200, "").c_str());
+  TEST_ASSERT_EQUAL_STRING("", plain::briefContext(s.history.rows).c_str());
   TEST_ASSERT_TRUE(tx::dayRowOf(s.history.rows[0]).ours);
 }
 

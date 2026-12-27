@@ -302,6 +302,12 @@ NON_MODEL_FILES: dict = {
     "in the instance's words (sent to the owner's chat, never stored or shown to a model) and the JobEngine's "
     "persist outcome markers '[saved: ...]' and '[persist FAILED: ...]', byte for byte the device's "
     "(src/agent/orchestrator_plain.cpp jobFileDeps), parsed by jobs.cpp savedPathOf",
+    "nimbusd/src/hosted_helper_files.h": "E2-SUB1: a file that a helper made, fetched into the hosted store: the outcome "
+    "markers '[saved: ...]' and '[file FAILED: ...]', byte for byte the device's (src/agent/adapters/"
+    "provider_file_fetch.cpp), parsed by jobs.cpp savedPathOf",
+    "lib/harness/src/providers/helper_parts.cpp": "E2-SUB1: the files of a helper's start in each provider's request; its one "
+    "prose literal is the log's name of a brief that was too long, never sent to a model (the words are plain/texts.h)",
+    "lib/harness/src/providers/helper_parts.h": "E2-SUB1: as helper_parts.cpp; its other literals are JSON field names",
     "src/agent/tools_plain_send.cpp": "E2-P-OUT1: the device binding of send and speak; its literals are the local "
     "chat ids, the stored photo folder and extensions and the media kind, never sent to a model (the tool's text is "
     "texts.h and tools_plain_send.h)",
@@ -386,7 +392,11 @@ E2_CEILINGS = {
     # Lane E2-HST1 (27 Dec 2026, ordered by the coordinator): by exactly PC-0782, nimbusd/src/hosted_speech.h, why a hosted
     # reply could not be spoken (each reason shown only in its case; the request's field names count too), and PC-0784, a
     # reply sent as text on the page, how far a spoken reply went, and an upload Telegram did not confirm (107 B).
-    "tool_results": 15411,
+    # Lane E2-SUB1 (27 Dec 2026, the owner's order that helpers get files, steps ordered by the coordinator): by exactly PC-0793
+    # and PC-0794, what a start gave its helper, who runs it, and why a file, a skill or a connector cannot go (1,473 B; each
+    # reason shown only in its case), and PC-0797 and PC-0798 (4 B and 95 B, ruling 704): a provider that is closed for
+    # now, and the true reasons of the review.
+    "tool_results": 16983,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

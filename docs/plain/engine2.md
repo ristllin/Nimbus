@@ -84,9 +84,10 @@ The new engine keeps no vector memory, no scratchpad and no nightly upkeep routi
   (off by default) it may also search the web, start sub-agents and use the owner's connectors at the
   AI provider. A wake-up or a reminder in his own chat has the connectors his own message has there.
   An entry set for another person's chat after outside content has none.
-- `agent_start` takes a `name`, a `task`, up to 4 `files`, and optionally a `model` or a
-  `connector`. The brief carries the task and the files, and after a person's message up to 6 of
-  the chat's last messages as background. Each report
+- `agent_start` takes a `name`, a `task`, up to 8 `files` (texts, photos and PDFs, whole), and
+  optionally a `provider`, a `model`, a `skill` or a `connector`. The brief carries the task and
+  the files, and after a person's message up to 12 of the chat's last messages as background;
+  `fresh` leaves those out. What cannot go along starts nothing, and the answer says why. Each report
   arrives as its own turn. A run started from report turns may start at most 2 further waves,
   16 sub-agents in all, and lasts at most 2 hours.
 

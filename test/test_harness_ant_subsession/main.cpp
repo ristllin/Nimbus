@@ -1234,7 +1234,10 @@ static void test_a_run_without_a_file_is_not_waited_for_long() {
   for (const char* tool : {"tool:bash", "tool:write", "tool:make_chart"}) {
     const Waited w = waitedFor("sesn_nofile", endedAfter({"tool:web_search", tool, "The answer is 42."}), 1800, never);
     TEST_ASSERT_TRUE_MESSAGE(w.ms >= 5000 && w.ms <= 7300, tool);
-    TEST_ASSERT_EQUAL_STRING("The answer is 42.", w.reply.c_str());
+    // Lane E2-SUB1: a run that could write a file and brought none says so (red before: a file saved in another folder was lost
+    // without a word).
+    const bool writes = std::string(tool) != "tool:make_chart";
+    TEST_ASSERT_EQUAL_STRING(writes ? "The answer is 42.\n[no file came back from this run]" : "The answer is 42.", w.reply.c_str());
   }
   TEST_ASSERT_TRUE(waitedFor("sesn_web", endedAfter({"tool:web_search", "tool:web_fetch", "Found it."}), 1800, never).ms < 100);
   TEST_ASSERT_TRUE(waitedFor("sesn_words", endedAfter({"Four."}), 1800, never).ms < 100);

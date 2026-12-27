@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "nimbus/harness/output_caps.h"   // the output-cap table (max_tokens, effort, retry)
+#include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/prompt_layout.h"  // static / summary / per-turn parts, cache points
 #include "nimbus/harness/providers.h"
 #include "nimbus/orch/connector_grant.h"   // a non-owner sub-agent gets its own agent (CUM-828)
@@ -24,6 +25,7 @@
 #include "nimbus/orch/transcript.h"   // Transcript - the canonical turn record (Stage 2)
 #include "image_parts.h"   // R1: the turn's photos as image parts of the seeded user message
 #include "search_run.h"   // lane E2-ABL1: Anthropic's own web search (engine 2 and the host)
+#include "helper_parts.h"
 #include "wire.h"
 
 // Anthropic - the PORTABLE wire half of the pre-split
@@ -414,24 +416,27 @@ static std::string agentFor(const ProviderDeps& pd, const Directive& d, const ch
   return cached;
 }
 
-// Send a user.message turn to an existing session. Returns the HTTP status;
-// `doc` keeps the error envelope for the caller's log.
+constexpr int kFileMissing = -9999;   // no transport's code: a file is not in the request, nothing was sent
+
+// Send a user.message turn to an existing session, with the files of a start (null: none). Returns the HTTP status or
+// kFileMissing; `doc` keeps the error envelope for the caller's log.
 static int sendTurn(const ProviderDeps& pd, const char* sessionId, const char* text,
-                    JsonDocument& doc) {
+                    JsonDocument& doc, const Directive* files = nullptr) {
   std::string body;
   {
     JsonDocument d;
     JsonArray evs = d["events"].to<JsonArray>();
     JsonObject ev = evs.add<JsonObject>();
     ev["type"] = "user.message";
-    JsonObject c = ev["content"].add<JsonObject>();
-    c["type"] = "text";
-    wire::putFieldStr(c["text"], text ? std::string(text) : std::string(), "the sub-agent task");
+    helperparts::putParts(ev["content"].to<JsonArray>(), files ? *files : Directive{},
+                          text ? std::string(text) : std::string(), helperparts::Wire::Anthropic);
     body = serializeBody(d);
   }
+  BodySplices splices;
+  if (files && !helperparts::splice(body, *files, splices)) return kFileMissing;
   JsonDocument filter; keepErrorEnvelope(filter);   // the success body is not read
   std::string path = std::string("/v1/sessions/") + sessionId + "/events";
-  return antRequest(pd, "POST", path, std::move(body), doc, filter);
+  return antRequest(pd, "POST", path, std::move(body), doc, filter, kHeadRoundCeilingMs, kBetaManagedAgents, &splices);
 }
 
 // The session request, built from the ids THIS dispatch resolved (never re-read
@@ -511,6 +516,8 @@ static std::string sessionFor(const ProviderDeps& pd, const Directive& d, const 
   }
 }
 
+std::string antModelRun(const char* defaultModel, const Directive& d) { return safeModel(d.model, defaultModel); }
+
 FabricErr antDispatch(const ProviderDeps& pd, const char* defaultModel,
                       const Directive& d, char outJobId[72]) {
   if (!pd.key || pd.key("anthropic").empty()) { hlog::log("anthropic: no API key"); return FabricErr::Auth; }
@@ -532,8 +539,10 @@ FabricErr antDispatch(const ProviderDeps& pd, const char* defaultModel,
   // OA-107: a file task is told where the device collects files from (antPoll
   // lists the session's /mnt/session/outputs/ files and the device downloads them).
   std::string task = d.instruction ? d.instruction : "";
-  if (nimbus::orch::isFileSkill(d.skill ? d.skill : "")) task += kAntOutputsHint;
-  const int code = sendTurn(pd, session.c_str(), task.c_str(), turnDoc);
+  if (nimbus::orch::isFileSkill(d.skill ? d.skill : "") && !d.files) task += kAntOutputsHint;
+  helperparts::hintBeforeTexts(task, d, kAntOutputsHint);   // engine 2: every task (lane E2-SUB1)
+  const int code = sendTurn(pd, session.c_str(), task.c_str(), turnDoc, &d);
+  if (code == kFileMissing) return FabricErr::BadRequest;
   if (code <= 0) {
     logCallFail("send turn", code, turnDoc);
     return turnUnanswered(pd, session, t0);
@@ -798,7 +807,7 @@ static bool antFilesMayStillCome(bool named, const ResultEnvelope& env, int list
 }
 // What a finished run made and the device did not get, in the reply's tail.
 static void antSayWhatIsMissing(const AntNamed& named, const ResultEnvelope& env, int listed, const char* sid,
-                                std::string& tail) {
+                                bool couldWrite, std::string& tail) {
   if (env.artifactCount) {   // some came: a named one that did not (past the capture cap it is said already)
     if (kAntNewWait && listed <= env.artifactCount && !named.missing.empty())
       tail += "\n[file left in the sandbox, not retrieved: " + named.missing + "]";
@@ -808,6 +817,8 @@ static void antSayWhatIsMissing(const AntNamed& named, const ResultEnvelope& env
     hlog::logf("anthropic: %s left its report in the sandbox (%s), not retrieved", sid, named.last.c_str());
   } else if (kAntNewWait && listed == kAntListFailed) {
     tail += "\n[its files could not be listed]";
+  } else if (kAntNewWait && couldWrite) {   // lane E2-SUB1: a file saved in another folder was lost without a word
+    tail += plain::texts::tool_results::kNoFileBack;
   }
 }
 // The job is over, its usage read too: its place is free again (a later run starts from zero).
@@ -878,6 +889,7 @@ struct AntRun {
   JsonDocument doc;   // {"data": the messages in their order}. Never parsed into: a document that was parsed into and then added
                       // to misses the library's own limit of 65,535 slots, and writes over itself (review H1)
   bool done = false, errored = false, terminated = false, ended = false;
+  bool couldWrite = false;   // it ran a tool that can write a file
   bool byError = false;   // it ended by errors, and `error`, the newest one's text, is why
   std::string error;
   std::string kinds;   // the types of its errors, each one once
@@ -892,6 +904,11 @@ struct AntRun {
     return false;
   }
 };
+
+// Lane E2-SUB1: a tool that can leave a file behind.
+static bool antWrites(const char* type, const char* tool) {
+  return !strcmp(type, "agent.tool_use") && (!strcmp(tool, "bash") || !strcmp(tool, "write") || !strcmp(tool, "edit"));
+}
 
 // One event of a run: an end, a tool (counted at once), or a message, which is kept.
 static void antTake(AntRun& r, JsonObjectConst ev, ResultEnvelope& env) {
@@ -922,8 +939,8 @@ static void antTake(AntRun& r, JsonObjectConst ev, ResultEnvelope& env) {
     if (!kAntNewWait) strncpy(env.error, r.error.c_str(), sizeof(env.error) - 1);   // the last word wins there
   } else if (!strcmp(type, "session.status_terminated")) {
     r.terminated = true;
-  } else {
-    antCountTool(type, ev, env, r.byName);
+  } else if (antCountTool(type, ev, env, r.byName)) {
+    r.couldWrite |= antWrites(type, ev["name"] | "");
   }
 }
 
@@ -1057,7 +1074,7 @@ FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env
     const int listed = antListOutputs(pd, sid, env, run.tail);
     const AntNamed named = antNamed(run.messages(), env);
     done = !antFilesMayStillCome(named.folder, env, listed, sid, now);
-    if (done) antSayWhatIsMissing(named, env, listed, sid, run.tail);
+    if (done) antSayWhatIsMissing(named, env, listed, sid, run.couldWrite, run.tail);
   }
   env.reportAt = antArtifactText(run.messages(), env.reply, sizeof(env.reply), run.tail);
 

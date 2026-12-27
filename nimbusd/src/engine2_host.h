@@ -1232,6 +1232,18 @@ class Engine2Host {
     return true;
   }
 
+  // Lane E2-SUB1: the stored photo f.name ("p<ref>"), when a message of the chat's conversation carries it.
+ public:
+  bool chatPhoto(const std::string& chat, plain::HelperFile& f) {
+    std::string key;
+    if (o_.photoDir.empty()) return false;
+    if (!conversationKey(roleOf(chat) == nimbus::orch::Role::Admin ? o_.chatKey : chat, key))   // which conversation is not known
+      return f.unlooked = plain::texts::tool_results::kHelperSearchCut, false;
+    f.path = nimbus::orch::blobPath(o_.photoDir, f.name.substr(1), "bin");
+    return plain::photoInChat(txFiles_, key, f, [] { return uint32_t(vclock::steadyMs()); }) && hostedFileSize(f);
+  }
+
+ private:
   nimbus::orch::Role roleOf(const std::string& chat) const {
     return o_.roleOf ? o_.roleOf(chat) : nimbus::orch::Role::Admin;
   }

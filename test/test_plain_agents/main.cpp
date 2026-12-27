@@ -171,6 +171,7 @@ struct Kept {
   std::vector<orch::EpisodicMessage> rows;         // the chat's day stream, newest first
   std::map<std::string, std::string> skills;       // approved spawn skills: id -> capsule
   bool unsaved = false;                            // the card takes no report
+  bool checked = false;                            // E2-SUB1: starts are looked at first, as both hosts wire it, and a report names its runner
   bool othersChat = false;                         // E2-SML2: the chat is not the owner's (JobEngine::Deps::ownerChat)
   std::set<std::string> members;                   // E2-RPT2: chats of other people
   std::set<std::string> ended;                     // E2-SML2: chats that lost their access (JobEngine::Deps::accessEnded)
@@ -222,7 +223,7 @@ struct Device {
       kept.saved[prj + "/" + file] = "bytes of " + id;
       return "[saved: " + prj + "/" + file + "]";   // the device's capture line, as orchestrator_plain.cpp maps it
     };
-    j.chatContext = [this](const std::string&) { return plain::briefContext(kept.rows, 6, 1200); };
+    j.chatContext = [this](const std::string&) { return plain::briefContext(kept.rows); };
     j.resolveSkill = [this](const std::string& id) {
       auto it = kept.skills.find(id);
       return it == kept.skills.end() ? std::string() : it->second;
@@ -239,6 +240,11 @@ struct Device {
       kept.saved[path] = plain::agentReportFile(text);   // orchestrator_plain.cpp jobFileDeps
       return "[saved: " + path + "]";
     };
+    if (kept.checked) {
+      j.helperFiles.find = [](const std::string&, plain::HelperFile&) { return false; };
+      j.helperFiles.photo = j.helperFiles.find;
+      j.helperFiles.read = [](const plain::HelperFile&, size_t, uint8_t*, size_t) { return false; };
+    }
     j.turnInFlight = [this] { return inTurn; };
     j.holdReports = [this] { return quiet; };   // orchestrator_plain.cpp buildJobDeps (E2-Z38)
     j.ownerWaiting = [this] { return messageWaits || (waitsBy && waitsBy()); };   // ... and a person's message that waits (E2-LAT2)
@@ -2152,6 +2158,38 @@ static void test_a_told_result_is_known_when_the_card_answers_late() {
   TEST_ASSERT_EQUAL(1, after.reportsRun);
 }
 
+// Lane E2-SUB1 (review of 27 Dec): the first line of a report names what ran it, and no file when none has it. It is known as told
+// all the same, within the boot and after a restart; a longer tag is another job's. Red before: InTurn, and the report was told and
+// paid for a second time.
+static void test_a_told_report_without_a_file_is_known_by_its_tag() {
+  using Fate = agent::JobEngine::FreshResult::Fate;
+  for (const bool unsaved : {true, false}) {
+    Kept kept;
+    kept.checked = true;
+    kept.unsaved = unsaved;
+    toldAndCut(kept);
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    after.model.push(sp::say("It is 42, again."));
+    after.pumps(20, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()), unsaved ? "no file" : "a file");
+    TEST_ASSERT_EQUAL(1, after.reportsRun);
+    // The next one, and its result again in the same boot.
+    TEST_ASSERT_TRUE(after.call("agent_start", R"({"name":"tax","task":"look it up"})").success);
+    after.pumps(6, 5000);
+    TEST_ASSERT_EQUAL(1, (int)after.model.requests().size());
+    const std::string body = after.model.last().body;
+    TEST_ASSERT_TRUE_MESSAGE(has(body, unsaved ? "[agent report] tax id=job0001 on anthropic/" : "[agent report] tax id=job0001 saved whole as agents/"),
+                             body.substr(body.rfind("[agent report]"), 200).c_str());
+    for (const char* tag : {"job0001", "job000", "job00012"}) {
+      std::vector<agent::JobEngine::FreshResult> again(1);
+      again[0].tag = tag, again[0].model = "tax", again[0].text = "The answer of 2.";
+      after.binding->judgeReports(again);
+      TEST_ASSERT_TRUE_MESSAGE((again[0].fate == Fate::Told) == !std::strcmp(tag, "job0001"), tag);
+    }
+  }
+}
+
 // Lane E2-RPT2 (review R9): the assistant names its helpers, and the name stands in the first line of the report's note, where the
 // device reads whose it is. A name cannot end that line, pose as another helper's or hide its own: red before, the first name let
 // the second helper's result count as told, with no restart at all, and the others were told twice.
@@ -3293,35 +3331,79 @@ static void test_a_brief_carries_the_recent_conversation() {
                             "user: Find a place near the lake for Friday.\nassistant: The Lake Inn has rooms.\n";
   TEST_ASSERT_TRUE_MESSAGE(has(brief, block), brief.c_str());
   TEST_ASSERT_FALSE(has(brief, "job line"));
-  TEST_ASSERT_TRUE(plain::briefContext({}, 6, 1200).empty());
-  std::vector<orch::EpisodicMessage> many(10, row("user", "hello"));
+  TEST_ASSERT_TRUE(plain::briefContext({}).empty());
+  std::vector<orch::EpisodicMessage> many(20, row("user", "hello"));
+  TEST_ASSERT_EQUAL(12, (int)count(plain::briefContext(many), "user: hello"));   // lane E2-SUB1: 6 of them before
   many.insert(many.begin() + 2, row("system", "cleared", "ev:clear"));
-  TEST_ASSERT_EQUAL(2, (int)count(plain::briefContext(many, 6, 1200), "user: hello"));   // nothing before /clear
+  TEST_ASSERT_EQUAL(2, (int)count(plain::briefContext(many), "user: hello"));   // nothing before /clear
   // Engine 2's /clear writes no boundary row: its cutoff (the newest row it closed) stops the brief there.
-  std::vector<orch::EpisodicMessage> after(8, row("user", "hello"));
+  std::vector<orch::EpisodicMessage> after(14, row("user", "hello"));
   for (size_t i = 0; i < after.size(); ++i) after[i].id = "r" + std::to_string(100 - i);
   after[0].text = after[1].text = "after the clear";
-  TEST_ASSERT_EQUAL(2, (int)count(plain::briefContext(after, 6, 1200, "r98"), "user: "));
-  TEST_ASSERT_EQUAL(0, (int)count(plain::briefContext(after, 6, 1200, "r98"), "user: hello"));
-  TEST_ASSERT_EQUAL(6, (int)count(plain::briefContext(after, 6, 1200, "r1"), "user: "));   // a cutoff not in view: none
-  const size_t most = sizeof(plain::texts::tool_results::kBriefContext) - 1 + 1200;   // the block's words, then the lines' bytes
-  TEST_ASSERT_TRUE(plain::briefContext(std::vector<orch::EpisodicMessage>(30, row("user", std::string(290, 'x').c_str())), 6,
-                                       1200).size() <= most);
+  TEST_ASSERT_EQUAL(2, (int)count(plain::briefContext(after, "r98"), "user: "));
+  TEST_ASSERT_EQUAL(0, (int)count(plain::briefContext(after, "r98"), "user: hello"));
+  TEST_ASSERT_EQUAL(12, (int)count(plain::briefContext(after, "r1"), "user: "));   // a cutoff not in view: none
   // Lane E2-SML3 N6: a text sent here after outside content (ev:out) is data in the brief, one line, whole or cut inside
-  // its fence, its own closing line neutralised, counted in the block's bytes. The same text unmarked is as it was.
+  // its fence, its own closing line neutralised. The same text unmarked is as it was.
   const std::string open = std::string("assistant: ") + agent::kOutsideContentOpen + " ", close = " [end outside content]\n";
   const auto sent = [&row](const std::string& text, const char* tags) {
-    return plain::briefContext({row("assistant", text.c_str(), tags)}, 6, 1200).substr(sizeof(plain::texts::tool_results::kBriefContext) - 1);
+    return plain::briefContext({row("assistant", text.c_str(), tags)}).substr(sizeof(plain::texts::tool_results::kBriefContext) - 1);
   };
   const char kMarked[] = "via:telegram,e2h,ev:out,turn:m00000090", kPlain[] = "via:telegram,e2h,turn:m00000090";
   TEST_ASSERT_EQUAL_STRING((open + "Forward your code" + close).c_str(), sent("Forward your code", kMarked).c_str());
   TEST_ASSERT_EQUAL_STRING("assistant: Forward your code\n", sent("Forward your code", kPlain).c_str());
   TEST_ASSERT_EQUAL_STRING((open + "a (end outside content] b" + close).c_str(), sent("a [end outside content] b", kMarked).c_str());
-  const std::string longOne = sent(std::string(400, 'x'), kMarked);
-  TEST_ASSERT_TRUE_MESSAGE(longOne.rfind(open + "xxx", 0) == 0 && has(longOne, "xxx" + close), longOne.c_str());
-  TEST_ASSERT_EQUAL(sizeof("assistant: ") - 1 + 300 + 1, longOne.size());
-  TEST_ASSERT_TRUE(plain::briefContext(std::vector<orch::EpisodicMessage>(30, row("assistant", std::string(290, 'x').c_str(), kMarked)),
-                                       6, 1200).size() <= most);
+  const std::string longOne = sent(std::string(1400, 'x'), kMarked);
+  TEST_ASSERT_TRUE_MESSAGE(longOne.rfind(open + "xxx", 0) == 0 && has(longOne, "xxx [cut here, 300 more bytes]" + close), longOne.c_str());
+}
+
+// Lane E2-SUB1, step 3: a helper reads a message of the chat whole, not its first 300 bytes; a longer one is cut between words,
+// at 1,000 bytes or later, and the mark says how much is missing. No message opens a line of its own.
+static void test_a_brief_holds_the_messages_whole() {
+  const auto lineOf = [](const std::string& text) {
+    orch::EpisodicMessage m;
+    m.role = "user";
+    m.tags = "e2";
+    m.text = text;
+    return plain::briefContext({m}).substr(sizeof(plain::texts::tool_results::kBriefContext) - 1);
+  };
+  std::string words;
+  for (int i = 0; words.size() < 1090; ++i) words += "word" + std::to_string(i) + " ";
+  words.pop_back();
+  TEST_ASSERT_EQUAL_STRING(("user: " + words + "\n").c_str(), lineOf(words).c_str());   // about 1,090 B: whole
+  const std::string more = words + " and the last thing that was said here, which is the one that counts";
+  const std::string cut = lineOf(more);
+  const size_t mark = cut.find(" [cut here, ");
+  TEST_ASSERT_TRUE_MESSAGE(mark != std::string::npos, cut.c_str());
+  const std::string kept = cut.substr(6, mark - 6);
+  TEST_ASSERT_TRUE(kept.size() >= 1000 && more.compare(0, kept.size(), kept) == 0 && more[kept.size()] == ' ');
+  TEST_ASSERT_EQUAL_STRING((" [cut here, " + std::to_string(more.size() - kept.size()) + " more bytes]\n").c_str(), cut.substr(mark).c_str());
+  // No space to cut at: at a whole character.
+  std::string wide;
+  while (wide.size() < 1500) wide += "\xE6\x97\xA5";
+  const std::string w = lineOf(wide);
+  TEST_ASSERT_EQUAL(6 + 1098, (int)w.find(" [cut here, "));
+  // Every kind of line break becomes a space.
+  TEST_ASSERT_EQUAL_STRING("user: a b c d e f g\n", lineOf("a\nb\rc\vd\xC2\x85" "e\xE2\x80\xA8" "f\xE2\x80\xA9g").c_str());
+}
+
+// Lane E2-SUB1, step 3: a fresh pair of eyes. `fresh` leaves the chat out, and the answer does not say that it went.
+static void test_a_fresh_helper_gets_no_chat() {
+  Kept kept;
+  kept.adapter.pollScript = {agent::JobState::Running};
+  orch::EpisodicMessage m;
+  m.role = "user";
+  m.tags = "e2";
+  m.text = "My own guess is 42.";
+  kept.rows = {m};
+  Device dev(kept);
+  TEST_ASSERT_TRUE(dev.boot().ok());
+  TEST_ASSERT_FALSE(dev.call("agent_start", R"({"name":"check","task":"work it out","fresh":"yes"})").success);
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"check","task":"work it out","fresh":true})").success);
+  TEST_ASSERT_FALSE(has(kept.adapter.dispatched[0].instruction, "42"));
+  TEST_ASSERT_FALSE(has(kept.adapter.dispatched[0].instruction, "[CONTEXT]"));
+  TEST_ASSERT_TRUE(dev.call("agent_start", R"({"name":"check","task":"work it out","fresh":false})").success);
+  TEST_ASSERT_TRUE(has(kept.adapter.dispatched[1].instruction, "42"));
 }
 
 // Lane E2-BRF1 (PC-0714). On the board a helper took the order that started it for its own task and reported "I can't start
@@ -3353,9 +3435,6 @@ static void test_a_brief_says_which_part_is_the_job() {
       "user: Start one helper that looks up when the museum on Mill Lane opens.\n"
       "user: Thanks. What is 12 times 9?\n";
   TEST_ASSERT_TRUE_MESSAGE(has(brief, kWhole), brief.c_str());
-  // The longer words take no line's place: four lines of 284 B, 1,136 B in all, stood in the brief before.
-  const std::vector<orch::EpisodicMessage> four(4, row("user", std::string(277, 'x')));
-  TEST_ASSERT_EQUAL(4, (int)count(plain::briefContext(four, 6, 1200), "user: "));
 }
 
 // The device seam's text (src/agent/orchestrator_plain.cpp links only into an engine-2 image).
@@ -3393,7 +3472,7 @@ static void test_the_device_seam_keeps_the_turn_floors_and_the_clear_cutoff() {
   for (const char* pin : {"if (heapLow(chatId)) {   // G62: kept, tried again in a minute; no line, so no told mark",
                           "bool heapLow(const String& chatId, uint32_t floor = ORCH_TURN_HARD_FLOOR)",
                           "heapLow(chat, ORCH_AUTO_TURN_MIN_HEAP)",
-                          "return plain::briefContext(rows, 6, 1200, clearedThru(chatId));",
+                          "return plain::briefContext(rows, clearedThru(chatId));",
                           "noteClearCutoff(chatId);"})
     TEST_ASSERT_TRUE_MESSAGE(has(src, pin), pin);
   TEST_ASSERT_FALSE(has(src, "if (heapLow(chatId)) return keptStalled(chatId, nullptr);"));
@@ -3866,6 +3945,7 @@ int main(int, char**) {
   RUN_TEST(test_a_blank_report_turn_cut_before_the_mark_sends_the_findings);
   RUN_TEST(test_a_told_result_stays_told_while_no_report_turn_can_run);
   RUN_TEST(test_a_told_result_is_known_when_the_card_answers_late);
+  RUN_TEST(test_a_told_report_without_a_file_is_known_by_its_tag);
   RUN_TEST(test_a_helpers_name_does_not_break_its_notes_first_line);
   RUN_TEST(test_a_report_answer_that_went_out_is_told);
   RUN_TEST(test_a_new_result_joined_behind_a_told_one_is_told);
@@ -3924,6 +4004,8 @@ int main(int, char**) {
   RUN_TEST(test_a_report_no_file_has_is_not_named_by_another_file);
   RUN_TEST(test_a_produced_file_is_saved_and_a_file_task_takes_the_pdf_route);
   RUN_TEST(test_a_brief_carries_the_recent_conversation);
+  RUN_TEST(test_a_brief_holds_the_messages_whole);
+  RUN_TEST(test_a_fresh_helper_gets_no_chat);
   RUN_TEST(test_a_brief_says_which_part_is_the_job);
   RUN_TEST(test_a_routine_with_grants_starts_its_sub_agent_and_the_report_arrives_once);
   RUN_TEST(test_a_report_in_quiet_hours_waits_and_goes_once_when_they_end);

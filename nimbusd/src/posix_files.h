@@ -345,10 +345,25 @@ class PosixFiles {
   }
   // Store an uploaded file (any bytes) under the same traversal gate as the tools. `owner`: whose
   // file it is (a Principal namespace; "" = the owner's), lane E2-P-SUB2.
+  // Lane E2-SUB1: where a file came from that a sub-agent made: its provider and its id there. Kept in the index with the file
+  // itself, so a restart right behind it does not fetch it twice, and with the mark for outside content.
+  struct Origin { std::string provider, id; };
   bool put(const std::string& p, const std::string& n, const std::string& bytes, std::string& err,
-           const std::string& owner = std::string()) {
+           const std::string& owner = std::string(), const Origin* from = nullptr) {
     std::lock_guard<std::recursive_mutex> g(mu_);
-    return save(p, n, bytes, err, owner);
+    return save(p, n, bytes, err, owner, from);
+  }
+  // "project/name" of the file fetched from there, "" when there is none.
+  std::string fetchedAs(const std::string& provider, const std::string& id) const {
+    std::lock_guard<std::recursive_mutex> g(mu_);
+    for (const nimbus::orch::FileEntry* e : store_.list())
+      if (e->providerFileId == id.c_str() && e->providerTag == provider.c_str())
+        return nimbus::orch::plainCopy(e->project) + "/" + nimbus::orch::plainCopy(e->name);
+    return std::string();
+  }
+  uint64_t maxFileBytes() const {
+    std::lock_guard<std::recursive_mutex> g(mu_);
+    return store_.limits().maxFileBytes;
   }
   bool fetch(const std::string& p, const std::string& n, std::string& out) const {
     std::lock_guard<std::recursive_mutex> g(mu_); return read(p, n, out); }
@@ -433,7 +448,7 @@ class PosixFiles {
   // blocker, the oldest regenerable copies (chat-attachment copies only) are
   // evicted first so the save lands; owner artifacts are never evicted.
   bool save(const std::string& p, const std::string& n, const std::string& text,
-            std::string& err, const std::string& owner = std::string()) {
+            std::string& err, const std::string& owner = std::string(), const Origin* from = nullptr) {
     if (!nimbus::orch::FileStore::validSegment(p, 24) ||
         !nimbus::orch::FileStore::validSegment(n, 48)) {
       err = "invalid project or name";
@@ -452,6 +467,7 @@ class PosixFiles {
     e.createdAt = vclock::epoch32();
     e.kind = nimbus::orch::fileKindForName(n);
     e.owner = owner.c_str();
+    if (from) e.providerTag = from->provider.c_str(), e.providerFileId = from->id.c_str(), e.outside = true;
     if (!store_.add(e, err)) {
       if (!replacing) ::unlink(bytesPath(p, n).c_str());   // a late refusal leaves no new file behind
       return false;

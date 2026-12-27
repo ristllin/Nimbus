@@ -52,7 +52,7 @@ in firmware ([Security](#security)).
 | | On the Orchestrator's **own turns** | On **sub-agents** it spawns |
 |---|---|---|
 | **OpenAI** | ✅ remote MCP (`server_url` + token) and first-party connectors (Gmail, Calendar, Drive…) | ✅ same |
-| **Anthropic** | - (the head turn is a single forced tool; MCP cannot run mid-turn) | ✅ remote MCP by URL (`mcp_servers`); a pasted token or a completed Sign in is forwarded as the server's authorization token |
+| **Anthropic** | - (the head turn is a single forced tool; MCP cannot run mid-turn) | ✅ remote MCP by URL (`mcp_servers`), for a server that needs no token. One with a pasted token or a Sign in cannot go: the provider takes no token with the request, so the new engine starts nothing and says so, and the earlier engine leaves the server off |
 | **Mistral** | ✅ Studio built-ins + Studio-named connectors - **single-shot turns**; ✗ when the Orchestrator's model is in the mistral-large-4 family (it refuses Mistral's built-in connectors, so those runs move to a sub-agent) | ✅ sub-agents run over the Conversations API; built-ins *and* Studio connectors attach to the spawn dispatch (server-side) |
 
 **When nobody writes** (the new engine): a routine has the connectors that run at
@@ -332,8 +332,10 @@ Mistral's sandbox cannot make PDF or CSV files (images and text only).
 
 To try it, ask on Telegram: "Make a one-page PDF about X and send it here." The
 assistant's reply names the saved file; if Telegram cannot take the document, the
-file stays under Files. A Virtual Nimbus cannot collect a sub-agent's file yet, so
-it shows no Code sandbox switch and says plainly that a PDF is not possible.
+file stays under Files. A Virtual Nimbus on the new engine collects a file that an
+Anthropic, OpenAI or Mistral sub-agent made, as the device does; it has no Code
+sandbox switch and no PDF writer of its own, so a PDF there needs your own Anthropic
+key. One on the earlier engine cannot collect a sub-agent's file.
 
 ## Mistral Studio connectors {#mistral-studio}
 

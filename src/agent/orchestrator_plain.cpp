@@ -485,18 +485,30 @@ void holdCarried(const std::vector<std::string>& held) {
 // hold it about 260 ms). Null with `why` when it is missing, too large or cannot be read whole.
 constexpr size_t kPhotoSliceBytes = 32 * 1024;
 const char kLowMemory[] = "device low on memory";   // readPhotoSliced's `why` when PSRAM had no room (E2-Z45)
+// The size of the card file at `path`; false when there is none.
+bool cardFileSize(const std::string& path, size_t& size) {
+  memory::Lock lk;
+  File f = memory::dataFs().open(path.c_str(), FILE_READ);
+  if (!f) return false;
+  size = f.size();
+  f.close();
+  return true;
+}
+// `want` bytes of the card file at `path` from `at`, in one lock hold; false when they are not all there or the file no
+// longer has `size` bytes (changed or cut under us: never shown as less than it is).
+bool readCardSlice(const std::string& path, size_t size, size_t at, uint8_t* to, size_t want) {
+  memory::Lock lk;
+  File f = memory::dataFs().open(path.c_str(), FILE_READ);
+  const bool whole = f && f.size() == size && f.seek(at) && f.read(to, want) == want;
+  if (f) f.close();
+  return whole;
+}
 uint8_t* readPhotoSliced(const std::string& path, size_t& len, uint32_t& longestMs, const char*& why) {
   len = 0;
   longestMs = 0;
   why = "could not be fetched";
   size_t size = 0;
-  {
-    memory::Lock lk;
-    File f = memory::dataFs().open(path.c_str(), FILE_READ);
-    if (!f) return nullptr;
-    size = f.size();
-    f.close();
-  }
+  if (!cardFileSize(path, size)) return nullptr;
   if (!size || size > nimbus::orch::kImagePartBytes) {
     if (size) why = "too large";
     return nullptr;
@@ -508,21 +520,15 @@ uint8_t* readPhotoSliced(const std::string& path, size_t& len, uint32_t& longest
   }
   for (size_t at = 0; at < size;) {
     const size_t want = size - at < kPhotoSliceBytes ? size - at : kPhotoSliceBytes;
-    size_t got = 0;
     const uint32_t t0 = millis();
-    {
-      memory::Lock lk;
-      File f = memory::dataFs().open(path.c_str(), FILE_READ);
-      if (f && f.size() == size && f.seek(at)) got = f.read(buf + at, want);
-      if (f) f.close();
-    }
+    const bool got = readCardSlice(path, size, at, buf + at, want);
     const uint32_t ms = millis() - t0;
     if (ms > longestMs) longestMs = ms;
-    if (got != want) {   // changed or cut under us: never shown as less than it is
+    if (!got) {
       free(buf);
       return nullptr;
     }
-    at += got;
+    at += want;
   }
   len = size;
   why = "";
@@ -3270,6 +3276,11 @@ void jobModelDeps(JobEngine::Deps& d) {
   d.fileSpawnProvider = [] { return std::string(nimbus::orch::pdfRouteProvider(connectors::pdfRoute())); };
   // G46: an approved spawn skill goes in front of the brief (engine 1's resolver).
   d.resolveSkill = [](const std::string& id) { return skills::spawnCapsule(id); };
+  d.helperNamed = [](const std::string& name) {   // lane E2-SUB1: a name that cannot go along starts nothing
+    SkillMeta skill;
+    const bool saved = skills::find(name, skill);
+    return plain::helperNamed(name, connectors::attachList(), saved ? &skill : nullptr, connectortools::facts().found);
+  };
   d.modelIsValid = [](const std::string& p, const std::string& m) {
     return store::modelSelectable(String(p.c_str()), String(m.c_str()), nimbus::orch::PickRole::Any);
   };
@@ -3283,11 +3294,52 @@ void jobModelDeps(JobEngine::Deps& d) {
   };
 }
 
+// Lane E2-SUB1: a photo of the chat named for a helper by its ref: this turn's as it is in memory, else the card's copy when
+// a message of the conversation carries it.
+constexpr char kTurnPhoto[] = "turn:";
+bool chatPhoto(const std::string& chatId, plain::HelperFile& f) {
+  plain::PhotoBytes px;
+  if (s_turnChat == chatId.c_str() && plain::photoBytesFrom(s_photos.get(), f.name, px).ok()) {
+    f.path = kTurnPhoto;
+    f.size = px.len;
+    return true;
+  }
+  const std::string key = txKeyFor(String(chatId.c_str()));
+  if (!memory::haveSd()) return f.unlooked = plain::texts::tool_results::kHelperNoCard, false;
+  if (key.empty()) return f.unlooked = plain::texts::tool_results::kHelperSearchCut, false;   // which conversation is not known
+  if (!plain::photoInChat(txFiles(), key, f, [] { return (uint32_t)millis(); })) return false;
+  for (const char* ext : {"jpg", "bin"}) {
+    f.path = nimbus::orch::blobPath("/mem/blobs", f.name.substr(1), ext);
+    if (cardFileSize(f.path, f.size)) return true;
+  }
+  return false;
+}
+bool readHelperFile(const plain::HelperFile& f, size_t at, uint8_t* to, size_t want) {
+  if (f.path != kTurnPhoto) return readCardSlice(f.path, f.size, at, to, want);
+  plain::PhotoBytes px;
+  const bool whole = plain::photoBytesFrom(s_photos.get(), f.name, px).ok() && px.len == f.size && at + want <= px.len;
+  if (whole) memcpy(to, px.bytes + at, want);
+  return whole;
+}
+
 // The job engine's file reads and writes: a brief's files, the whole report, the stop list.
 void jobFileDeps(JobEngine::Deps& d) {
   d.readDoc = [](const std::string& chatId, const std::string& project, const std::string& name) {
     return files::readDocText(project, name, nimbus::orch::principalForRole(chatId, roleOfChat(String(chatId.c_str()))));
   };
+  // Lane E2-SUB1: a file named for a helper, as the person of its chat may read it (read_file's boundary); its bytes slice
+  // by slice.
+  d.helperFiles.find = [](const std::string& chatId, plain::HelperFile& f) {
+    const size_t slash = f.name.find('/');
+    if (slash == std::string::npos) return false;
+    if (!memory::haveSd()) return f.unlooked = plain::texts::tool_results::kHelperNoCard, false;
+    const nimbus::orch::Principal who = chatPrincipal(chatId);
+    f.path = files::readablePath(f.name.substr(0, slash), f.name.substr(slash + 1), who);
+    f.outside = files::readsOthersFile(who, f.name);
+    return !f.path.empty() && cardFileSize(f.path, f.size);
+  };
+  d.helperFiles.photo = chatPhoto;
+  d.helperFiles.read = readHelperFile;
   d.persistResult = [](const std::string& project, const std::string& name, const std::string& tag,
                        const std::string& text, const std::string& chatId) -> std::string {
     std::string path, err;
@@ -3306,12 +3358,11 @@ void jobFileDeps(JobEngine::Deps& d) {
     static const char kFileSaved[] = "[file saved: ";   // the JobEngine records "[saved: p/f]" among the saved files
     return note.rfind(kFileSaved, 0) == 0 ? "[saved: " + note.substr(sizeof(kFileSaved) - 1) : note;
   };
-  // G45: the brief carries the chat's recent conversation (engine 1's chatContext: 6 rows of 12 read, its
-  // 1,200 B), in an attended spawn only (jobs.cpp).
+  // G45: the brief carries the chat's last messages, in an attended spawn only (jobs.cpp).
   d.chatContext = [](const std::string& chatId) -> std::string {
     if (chatId.empty() || chatId == "system") return std::string();
-    const std::vector<nimbus::orch::EpisodicMessage> rows = briefRows(chatId, 12);
-    return plain::briefContext(rows, 6, 1200, clearedThru(chatId));
+    const std::vector<nimbus::orch::EpisodicMessage> rows = briefRows(chatId, plain::kBriefRowsRead);
+    return plain::briefContext(rows, clearedThru(chatId));
   };
   d.loadStopping = [] { return smallFile(kStopListPath); };
   d.saveStopping = [](const std::string& text) {

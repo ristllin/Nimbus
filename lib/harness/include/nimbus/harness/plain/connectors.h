@@ -10,7 +10,9 @@
 #include <vector>
 
 #include "nimbus/harness/http.h"   // HeaderList
+#include "nimbus/harness/plain/helper_files.h"   // HelperNamed
 #include "nimbus/harness/plain/turn.h"
+#include "nimbus/harness/skill_store.h"   // SkillMeta
 #include "nimbus/orch/connector_registry.h"
 #include "nimbus/orch/connectors_wire.h"   // ConnectorInfo
 #include "nimbus/orch/tool_registry.h"     // ToolHandler
@@ -87,10 +89,17 @@ std::string safeName(const std::string& s);
 // (named once).
 ConnectorFacts connectorFacts(const nimbus::orch::ConnectorRegistry* finished, FoundState state,
                               std::vector<HandCard> cards);
-// The working hand-entered cards of a connectors list (connectors_wire.h): enabled, not a provider built-in, its
-// credential present (auth 1), its provider's key present (`keyed`).
+// The hand-entered cards whose tools a helper really gets (lane E2-SUB1, helpersAt): enabled, not a provider's own tool, with a
+// provider that has a key (`keyed`) and takes it. A card for any provider is named with the first of those.
 std::vector<HandCard> workingCards(const std::vector<nimbus::orch::ConnectorInfo>& list,
                                    const std::function<bool(const std::string& provider)>& keyed);
+// The providers whose helper gets a card's tools, as attachOpenAIWire, attachMistralWire and attachAnthropicWire put them into its
+// request; a Claude helper takes no server with a token or a sign-in (anthropic.cpp fitMcpServers, CUM-519). "openai,anthropic".
+std::string helpersAt(const nimbus::orch::ConnectorInfo& c);
+// What `name` stands for in a start: a card of `cards`, a skill (`skill`: its facts, null when none is saved), or a connector
+// that was `found` from the key and is no card.
+HelperNamed helperNamed(const std::string& name, const std::vector<nimbus::orch::ConnectorInfo>& cards, const SkillMeta* skill,
+                        const std::vector<FoundConnector>& found);
 // The line ("" when nothing is to be said). toolsOffered: connector_tools and connector_call are in this turn's
 // list; cardsReachable: agent_start is.
 std::string connectorLine(const ConnectorFacts& f, bool toolsOffered, bool cardsReachable);

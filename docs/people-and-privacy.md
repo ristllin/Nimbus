@@ -193,7 +193,7 @@ chat that used both providers has a copy at each. Each copy is kept until the ph
 at most 30 days from its upload. If the photo is still in the conversation then, a new copy is made. The
 device deletes a copy when the part of the conversation with the photo is summarized, when a person loses
 access, or when a later message to an Anthropic or OpenAI model in that chat finds the photo no longer on the card. **To delete the copies at once, send
-`/clear`:** that ends the conversation and deletes every copy it has, one after another. If the device
+`/clear`:** that ends the conversation and deletes each of these copies, one after another. If the device
 cannot finish (it restarts, stays offline or is erased, or the key was removed or replaced by one of
 another workspace or project), the provider deletes the rest by itself 30 days after each upload. After a
 deletion the provider may keep a photo for a limited time under its own terms: OpenAI up to 30 days to check
@@ -206,8 +206,14 @@ own account at Anthropic or OpenAI, and only your Cumulo account can use it. The
 `/clear` included, and a copy the device cannot delete ends by itself 28 days after its upload, or when you
 revoke the key that made it.
 
-With any other provider, or with a key that may not store files, no copy is made there: the
-device sends the photos themselves with each reply.
+With any other provider, or with a key that may not store files, the device uploads no copy for the
+conversation: it sends the photos themselves with each reply.
+
+**What the assistant gives a sub-agent stays with that sub-agent's run.** With the new engine the assistant can give a
+sub-agent photos, PDFs and texts. They go to the provider that runs it, one of those with a key on the device, as
+part of its task, and some providers keep them there: OpenAI for at least 30 days, Anthropic until the session is
+deleted in its console, and Mistral keeps them with the conversation it stores. The device does not delete them, and
+`/clear` does not either.
 
 **Media needs an SD card.** With no card the device says so and suggests
 describing the file in words instead. It will not half-accept something it

@@ -7,6 +7,9 @@
 #include "nimbus/attention.h"        // nimbus::attn::Event (portable, lib/core)
 #include "nimbus/harness/fabric.h"   // HeavyFabric / ManagedAgentAdapter
 #include "nimbus/harness/hooks.h"    // Hooks - onSpawn/onResult observers
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include "nimbus/harness/plain/helper_files.h"   // what a start gives its helper (E2-SUB1)
+#endif
 #include "nimbus/harness/platform.h" // Platform (nowMs / freeHeap)
 #include "nimbus/orch/journal.h"     // Journal / JobRecord
 #include "nimbus/orch/connector_grant.h" // ConnectorGrant - whose connectors a sub-agent carries
@@ -104,6 +107,8 @@ extern const char kOutsideContentCloseLine[];   // "[end outside content]\n"
 // text is dropped. The one fence of both engines: the sub-agent results here, a routine's reply
 // after outside content on engine 2 (plain_unattended.cpp, lane RB-RL).
 std::string fenceOutsideContent(const std::string& text);
+// ...its part for a text that is not copied for it: every close of the fence in s[0..n) neutralised, no byte more or less.
+void defangFenceClose(char* s, size_t n);
 
 class JobEngine {
  public:
@@ -246,7 +251,7 @@ class JobEngine {
     // ("[file saved: p/f]" / "[file FAILED: why]"). ⛔ Runs on tg_poll, ONE TLS
     // at a time (the mistral poll is cache-local, so no TLS is held here) - the
     // OTA streaming-download pattern, never a second concurrent connection.
-    // Nullable => file refs are noted, not fetched.
+    // Nullable, or "" (a provider without such a way): the report names the file that did not come (engine 2).
     std::function<std::string(const std::string& backend, const std::string& fileId,
                               const std::string& fileName, const std::string& project,
                               const std::string& name, const std::string& tag,
@@ -270,6 +275,11 @@ class JobEngine {
     // Lane E2-SML2 (review W2): has this chat lost its access (removed or revoked) since its sub-agent started? What it is
     // owed is dropped: no report turn is paid for it, no line sent to it, nothing it queued started. Null: never.
     std::function<bool(const std::string& chatId)> accessEnded;
+    // Lane E2-SUB1: the files a start names, read as the person of its chat. Set: a start goes whole or not at all
+    // (plain/helper_files.h) and readDoc serves the reports alone. Null (engine 1): the attachments of v4.0.0.
+    plain::HelperFileIo helperFiles;
+    // ...what a start's skill or connector name stands for (plain::helperNamed). Null: names are not checked.
+    std::function<plain::HelperNamed(const std::string& name)> helperNamed;
 #endif
 
     // Synthesis stays device-side (it runs a full consolidation turn); the
@@ -338,6 +348,22 @@ class JobEngine {
   // (the claim check) and spawnedOut count accepted spawns, never intents.
   bool enqueueSpawn(const nimbus::orch::Spawn& s, const std::string& chatId, bool quiet = false);
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  // Lane E2-SUB1: what a start of `s` would give its helper now, and why it cannot start (HelperStart::cannot). Nothing is
+  // queued, sent or paid. checksStarts: false on a host that did not wire helperFiles.
+  bool checksStarts() const {
+#if defined(ARDUINO) && defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    return true;   // a board always does: its image leaves the earlier brief out
+#else
+    return d_.helperFiles.find != nullptr;
+#endif
+  }
+  plain::HelperStart planStart(const nimbus::orch::Spawn& s, const std::string& chatId);
+  static bool isProvidersOwn(const std::string& skill);   // a provider's own tool or research model, no name of ours
+#else
+  static constexpr bool checksStarts() { return false; }   // the earlier engine starts its helpers as it always did
+#endif
+
   // Who starts the spawns enqueued from now on (RB-Q2a, ruling 76): the turn engine sets it
   // at every turn start. A spawn from a turn nobody is writing runs without the owner's
   // connectors (unless `connectors`: the owner's routine switch), with no attach, no chat
@@ -367,6 +393,9 @@ class JobEngine {
     d_.reportTurns = false;
     d_.readDoc = nullptr;
     d_.persistResult = nullptr;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    d_.helperFiles = plain::HelperFileIo{};
+#endif
   }
   // A new run (ruling 80 item 1): a person's message starts one for its chat (a routine the
   // owner lets start sub-agents, with no chat, its own). Its id; runs are counted apart, and
@@ -442,6 +471,7 @@ class JobEngine {
     uint32_t run = 0;      // the run its job counted against (RB-Q2a; 0 after a restart)
     bool routine = false;  // lane E2-Z41: a routine's own turn started it (RAM; false after a restart)
     std::vector<std::string> saved;   // the files the device saved for it ("p/n")
+    std::string ran;      // lane E2-SUB1: plain::runnerText of it ("": engine 1, or one that a restart left)
     bool whole = false;   // lane E2-RPT2 (review W11): the first of them is the reply itself, not only a file the helper made
     // Lane E2-RPT2: `text` holds up to 17 KB of a reply that a file has (`whole`). The device's own bytes before it, the place of its report
     // behind them, and, where all of it is here, the place of the line that says it was cut (the byte before it, plus 1; 0: none).
@@ -607,7 +637,11 @@ class JobEngine {
     char provider[16] = {};
     char model[40] = {};
     char category[16] = {};
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    char skill[64] = {};   // lane E2-SUB1: a connector's name is the owner's, and longer than 23 bytes at times
+#else
     char skill[24] = {};
+#endif
     char name[24] = {};   // model-chosen display name (owner-facing everywhere)
     char note[80] = {};
     char chatId[32] = {};
@@ -622,6 +656,7 @@ class JobEngine {
     bool connectors = false;   // ...with the owner's routine switch on
     uint32_t run = 0;          // its run (SpawnOrigin::run)
     bool routine = false;      // lane E2-Z41: a routine's own turn started it (unattended, not a report wave)
+    bool fresh = false;        // lane E2-SUB1: Spawn::fresh
   };
   bool runAdmits(const std::string& chatId, const nimbus::orch::Spawn& s);
   // Which dispatched jobs asked for live data (a status, today's figures):
@@ -630,6 +665,52 @@ class JobEngine {
   struct ReapEntry { uint32_t key; uint32_t dueAt; };
 
   void dispatchSpawn(const PendingSpawn& p);
+  struct RanOn { const std::string &provider, &model; };
+  void spawnFailed(const PendingSpawn& p, const char* tag, const RanOn& on, FabricErr err, const RateLimit& window,
+                   const std::string& account);
+  void spawnStarted(const PendingSpawn& p, const char* tag, const char* jobId, const std::string& model);
+  bool ledgerSaysMoved(const PendingSpawn& p) const;
+  std::string briefText(const PendingSpawn& p) const;   // the skill, the task, the chat and the attached documents
+  std::string attachedDocs(const PendingSpawn& p) const;
+  size_t taskRoom() const;                              // the bytes of a task that are queued
+  static void nameSpawn(PendingSpawn& p, const nimbus::orch::Spawn& s, const std::string& chatId);
+  bool looking_ = false;   // whereItRuns: a route is looked at, so nothing is told, noted or logged of it
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  // Lane E2-SUB1 (jobs_helper.cpp), a host with helperFiles. loadStart: the skill, the chat and the files as they are now,
+  // read into memory. False: a file of it can no longer go, or no provider can take it; told, nothing sent.
+  bool loadStart(const PendingSpawn& p, plain::HelperStart& got);
+  std::string giveNamed(const std::string& skill, const std::string& chatId, plain::HelperStart& s) const;
+  void giveSkillAndChat(const std::string& skill, const std::string& chatId, bool noChat, plain::HelperStart& s) const;
+  // Sets got.runsOn, the provider and model a dispatch of `p` would take now (nothing is started, told or noted). Returns why
+  // its photos and PDFs cannot go there, and who takes them; "" when they can.
+  std::string whereItRuns(const PendingSpawn& p, plain::HelperStart& got);
+  std::string takersOf(const plain::HelperStart& s, uint8_t& why) const;
+  std::string whoTakes(const std::string& chatId, const plain::Refused& no, bool forTheFiles, plain::HelperStart& got);
+  std::string modelRunOn(const std::string& provider, const std::string& model, const std::string& skill) const;
+  std::string subModelRunOn(const std::string& provider, const std::string& skill) const;   // when no model is named
+  // The start in hand, for as long as this lives: its photos and PDFs decide which provider nextSubProvider may take.
+  struct Giving {
+    Giving(JobEngine& e, const plain::HelperStart& s, const char* model) : e_(e) { e.givingModel_ = model, e.giving_ = &s; }   // the name first: it may find no memory
+    ~Giving() { e_.giving_ = nullptr; }
+    Giving(const Giving&) = delete;
+    Giving& operator=(const Giving&) = delete;
+   private:
+    JobEngine& e_;
+  };
+  const plain::HelperStart* giving_ = nullptr;
+  std::string givingModel_;   // the model it named, until another provider takes the job
+  bool takesStart(const std::string& provider) const;
+  void leaveNamedModel() { givingModel_.clear(); }
+  std::string ranText(const nimbus::orch::JobRecord& rec) const;   // FreshResult::ran
+  std::string accountRefused(const std::string& provider, bool shortOfCredit) const;
+  static std::string notFetched(const char* file);                 // the report's line for a file of the helper's that did not come
+#else
+  std::string ranText(const nimbus::orch::JobRecord&) const { return std::string(); }
+  static std::string notFetched(const char*) { return std::string(); }
+  bool takesStart(const std::string&) const { return true; }
+  void leaveNamedModel() {}
+#endif
+  std::string nowLine() const;
   // Lane E2-P-SUB2 (reportTurns): park again, once per boot, the results the finished ring marks
   // unreported from before this boot.
   void restoreUnreported();
@@ -665,6 +746,13 @@ class JobEngine {
   // lists). A substitution is named on the ledger line. False when no listed model
   // has a known price (the owner and the head are told why).
   bool coerceSpawnModel(const PendingSpawn& p, const std::string& provider, std::string& model);
+  struct ModelChoice {
+    std::string model;      // "" with `why`: nothing it lists can run
+    std::string swapped;    // the ledger's words when it is not the one asked for
+    std::string why;        // neither the asked model nor the sub-agent default can run
+    bool coerced = false;   // not the asked one as it was asked
+  };
+  ModelChoice modelChoiceOn(const std::string& provider, const std::string& asked) const;
   // The provider's sub-agent default runs when the provider offers it: in its
   // model list, or accepted by the one validity check (a stored pick is never
   // refused - lane F2). Split out of coerceSpawnModel for the CCN ceiling.
@@ -704,6 +792,7 @@ class JobEngine {
   enum class LedgerState : uint8_t { Queued, Running, Done, Failed, Refused, Cancelled };
   struct LedgerEntry {
     std::string chatId, name, task, tag, provider, model, asked, reason;
+    std::string askedProvider;   // lane E2-SUB1
     std::string swapped;   // why the model that runs is not the one asked for ("" = none)
     std::string tools;     // what it ran, by name ("web_search x2, notion x0"; "" = unknown)
     LedgerState state = LedgerState::Queued;
@@ -869,6 +958,16 @@ class JobEngine {
   std::vector<PendingSpawn> pending_;
   Pause    nextDispatch_;
   bool     dispatching_ = false;   // set around dispatchSpawn in pump (W6 arc gap)
+  // A mark that stands while this lives, also when an exception (no memory) leaves the block: one left behind kept a
+  // result's line from the person.
+  struct While {
+    explicit While(bool& mark) : mark_(mark) { mark_ = true; }
+    ~While() { mark_ = false; }
+    While(const While&) = delete;
+    While& operator=(const While&) = delete;
+   private:
+    bool& mark_;
+  };
 
   std::vector<FreshResult> fresh_;
   std::vector<LiveTag> liveTags_;   // capped (kLiveTagsMax), oldest dropped

@@ -29,6 +29,10 @@ bool orchTurnMistral(String& convId, const String& instructions, const String& i
   return ok;
 }
 
+std::string MistralAdapter::modelRun(const Directive& d) const {
+  return providers::mistralModelRun(deviceProviderDeps(), std::string(store::subModel("mistral").c_str()), d);
+}
+
 FabricErr MistralAdapter::dispatch(const Directive& d, char outJobId[72]) {
   return providers::mistralDispatch(deviceProviderDeps(),
                                     std::string(store::subModel("mistral").c_str()),

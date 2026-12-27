@@ -45,6 +45,7 @@ ROUTE_FILES = {
     os.path.join("lib", "harness", "include", "nimbus", "harness", "web_chat.h"): "the web chat's book itself",
     os.path.join("lib", "harness", "src", "jobs.cpp"): "JobEngine::deliver: the device's job hook records its lines",
     os.path.join("lib", "harness", "include", "nimbus", "harness", "jobs.h"): "JobEngine::deliver, as jobs.cpp",
+    os.path.join("lib", "harness", "src", "jobs_helper.cpp"): "JobEngine::deliver, as jobs.cpp (lane E2-SUB1)",
 }
 
 # Every call that reaches a person: the Telegram client, the web book, the common sink, the model's send tool.

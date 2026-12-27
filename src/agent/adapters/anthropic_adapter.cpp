@@ -23,6 +23,8 @@ Capabilities AnthropicAdapter::capabilities() const {
   return c;
 }
 
+std::string AnthropicAdapter::modelRun(const Directive& d) const { return providers::antModelRun(ANT_MODEL, d); }
+
 FabricErr AnthropicAdapter::dispatch(const Directive& d, char outJobId[72]) {
   return providers::antDispatch(deviceProviderDeps(), ANT_MODEL, d, outJobId);
 }

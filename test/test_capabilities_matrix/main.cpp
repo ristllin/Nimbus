@@ -8,6 +8,7 @@
 
 #include <ArduinoJson.h>
 
+#include "nimbus/harness/plain/helper_files.h"
 #include "nimbus/orch/ability_route.h"
 #include "nimbus/orch/embedding.h"
 #include "nimbus/orch/model_catalog.h"
@@ -154,6 +155,51 @@ static std::string buildAbilitiesSection() {
   return md;
 }
 
+// What a sub-agent of each provider can be given, asked of the function that decides it for a start (lane E2-SUB1). A provider
+// of the registry without a model here fails.
+static std::string helperFilesRow(const std::string& provider, const std::string& model) {
+  using Kind = agent::plain::HelperFile::Kind;
+  const auto takes = [&](std::initializer_list<std::pair<Kind, const char*>> files) {
+    agent::plain::HelperStart s;
+    for (const auto& f : files) {
+      s.files.emplace_back();
+      s.files.back().kind = f.first;
+      s.files.back().mime = f.second;
+    }
+    return yn(!agent::plain::notTakenBy(provider, model, s).why);
+  };
+  const std::pair<Kind, const char*> text{Kind::Text, ""}, jpg{Kind::Image, "image/jpeg"}, webp{Kind::Image, "image/webp"},
+      gif{Kind::Image, "image/gif"}, pdf{Kind::Pdf, ""};
+  std::string row = "| " + provider + " | `" + model + "`";
+  for (const std::string& cell : {std::string(takes({text})), std::string(takes({jpg})), std::string(takes({webp, gif})), std::string(takes({pdf})),
+                                  std::string(takes({jpg, pdf}))})
+    row += " | " + cell;
+  return row + " |\n";
+}
+
+static std::string buildHelperFilesSection() {
+  static const std::vector<std::pair<std::string, std::string>> models = {   // one that sees photos where there is one
+      {"cumulo", "openai/gpt-5.6-luna"},  {"cumulo", "anthropic/claude-haiku-5-5"}, {"cumulo", "mistral/mistral-large-4"},
+      {"cumulo", "zai/glm-5.3-flash"},    {"openai", "gpt-5.6-luna"},               {"anthropic", "claude-haiku-5-5"},
+      {"mistral", "mistral-large-4"},     {"zai", "glm-5.3-flash"},                 {"zai", "glm-5.3"},
+      {"custom", "my-model"}};
+  std::string md;
+  md += "\n## Files for a sub-agent\n\n";
+  md += "What the new engine can give a sub-agent, by the provider and the model that runs it.\n";
+  md += "Generated from the function that decides it for each start\n";
+  md += "(`lib/harness/src/plain_helper_files.cpp`). Behind Cumulo Nimbus the model's own\n";
+  md += "provider decides. What a provider cannot take starts nothing there.\n\n";
+  md += "| Provider | Model | Texts | JPEG, PNG | WebP, still GIF | PDF | A PDF beside a photo |\n";
+  md += "|---|---|---|---|---|---|---|\n";
+  for (const ProviderSlot& slot : kProviderSlots) {
+    size_t rows = 0;
+    for (const auto& m : models)
+      if (m.first == slot.slug) md += helperFilesRow(m.first, m.second), ++rows;
+    TEST_ASSERT_TRUE_MESSAGE(rows, slot.slug);
+  }
+  return md + helperFilesRow(models.back().first, models.back().second);
+}
+
 // The order the section names, asked of the table: every key there, then one taken away after the other.
 static void test_the_order_in_words_is_the_tables() {
   AbilityView v;
@@ -221,6 +267,7 @@ static std::string buildMatrix() {
   md += "whichever upstreams the admin enables.\n";
   md += buildEmbeddingsSection();
   md += buildAbilitiesSection();
+  md += buildHelperFilesSection();
   return md;
 }
 

@@ -15,6 +15,7 @@
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/mem_cap.h"   // utf8CapLen - a brief row cut on a character boundary
+#include "nimbus/orch/file_aids.h"   // join
 #include "nimbus/orch/tx/old_engine.h"   // kOutsideTag
 #include "nimbus/orch/vector_memory.h"   // kMcpNs - the LAN principal sees no job (engine 1's sessionVisible)
 
@@ -27,6 +28,7 @@ namespace orch = nimbus::orch;
 namespace tr = texts::tool_results;
 namespace dn = texts::stubs;
 using Err = orch::tx::Err;
+using orch::aids::detail::join;
 
 constexpr size_t kNameMax = 24;
 
@@ -75,6 +77,14 @@ std::set<std::string> openTags(const orch::Journal* j) {
   return tags;
 }
 
+// A skill by the name the request lists it under ("skills/trip-style.md", chat_skills.h skillPath) or by its id.
+std::string skillId(const std::string& named) {
+  const std::string lead = "skills/", end = ".md";
+  if (named.rfind(lead, 0) != 0 || named.size() <= lead.size() + end.size()) return named;
+  const size_t at = named.size() - end.size();
+  return named.compare(at, end.size(), end) ? named : named.substr(lead.size(), at - lead.size());
+}
+
 struct Tools {
   AgentsDeps d;
   const orch::Journal* journal() const { return d.jobs ? d.jobs->journal() : nullptr; }
@@ -88,7 +98,7 @@ struct Tools {
     // G46: or a saved skill the JobEngine puts in front of the brief (resolveSkill); one slot, so not both.
     const std::string skill = str(a, "skill"), connector = str(a, "connector");
     if (!skill.empty() && !connector.empty()) return false;
-    s.skill = skill.empty() ? connector : skill;
+    s.skill = skill.empty() ? connector : skillId(skill);
     // G43: the head may name the provider (engine 1's spawn op: the explicit hint wins, lowercased); a
     // binding held to one backend refuses another.
     std::string provider = str(a, "provider");
@@ -100,14 +110,14 @@ struct Tools {
     return true;
   }
 
-  // The brief's files (project/name, at most kAgentMaxFiles); false when one is not valid.
+  // The brief's files; false when it is no list of names.
   static bool filesOf(ArduinoJson::JsonVariantConst v, orch::Spawn& s) {
     if (v.isNull()) return true;
     ArduinoJson::JsonArrayConst files = v.as<ArduinoJson::JsonArrayConst>();
-    if (files.isNull() || files.size() > kAgentMaxFiles) return false;
+    if (files.isNull()) return false;
     for (ArduinoJson::JsonVariantConst f : files) {
       const char* p = f.is<const char*>() ? f.as<const char*>() : nullptr;
-      if (!p || !std::strchr(p, '/')) return false;
+      if (!p || !*p) return false;
       s.attach.push_back(p);
     }
     return true;
@@ -115,7 +125,9 @@ struct Tools {
 
   // agent_start's arguments as a spawn; false when one is not valid.
   bool spawnOf(ArduinoJson::JsonObjectConst a, orch::Spawn& s) const {
-    if (!onlyKeys(a, {"name", "task", "files", "provider", "model", "category", "skill", "connector"})) return false;
+    if (!onlyKeys(a, {"name", "task", "files", "provider", "model", "category", "skill", "connector", "fresh"})) return false;
+    if (!a["fresh"].isNull() && !a["fresh"].is<bool>()) return false;
+    s.fresh = a["fresh"] | false;
     s.name = str(a, "name");
     s.task = str(a, "task");
     s.model = str(a, "model");
@@ -124,29 +136,75 @@ struct Tools {
     return filesOf(a["files"], s);
   }
 
-  orch::ToolResult start(ArduinoJson::JsonObjectConst a) {
-    const std::string chatId = chat();
-    if (chatId.empty()) return orch::ToolResult::fail(tr::kAgentNotStarted);
+  // A start in hand. Not on the turn task's stack: the whole request goes out below start(), whose frame stays small, with the
+  // texts and records in frames of their own (check_tg_poll_stack.py measures it: "a sub-agent started in a turn").
+  struct Start {
     orch::Spawn s;
-    if (!spawnOf(a, s)) return orch::ToolResult::fail(tr::kAgentArgs);
-    const std::set<std::string> before = openTags(journal());
-    const uint32_t lines = d.jobs->linesSent();
-    (void)d.jobs->takeSpawnNotes(chatId);   // older ones: told when they came, a line to the person or that start's answer
-    if (!d.jobs->enqueueSpawn(s, chatId, /*quiet=*/true)) return notStarted(d.jobs->takeSpawnNotes(chatId), lines);
-    const char* without = d.jobs->spawnsUnattended() && !s.attach.empty() ? tr::kAgentNoFiles : "";   // E2-RPT2 (item 91)
+    HelperStart plan;               // what the helper gets
+    std::set<std::string> before;   // the open jobs, before it
+    uint32_t lines = 0;             // linesSent(), before it
+  };
+
+  __attribute__((noinline)) orch::ToolResult start(ArduinoJson::JsonObjectConst a) {
+    const std::string chatId = chat();
+    const std::unique_ptr<Start> n(new Start());
+    orch::ToolResult no;
+    if (!queued(a, chatId, *n, no)) return no;
+    const bool noFiles = d.jobs->spawnsUnattended() && !n->s.attach.empty();   // E2-RPT2 (item 91)
     if (d.dispatchNow) {
       d.jobs->noteSpawned();
       d.dispatchNow();
     }
+    return answered(chatId, *n, noFiles ? tr::kAgentNoFiles : "");
+  }
+
+  // The call as a start in the job engine's queue; false with the answer when it is none.
+  __attribute__((noinline)) bool queued(ArduinoJson::JsonObjectConst a, const std::string& chatId, Start& n, orch::ToolResult& no) {
+    const auto refuse = [&no](const std::string& why) { return no = orch::ToolResult::fail(why), false; };
+    if (chatId.empty()) return refuse(tr::kAgentNotStarted);
+    if (!spawnOf(a, n.s)) return refuse(tr::kAgentArgs);
+    const size_t files = n.s.attach.size();
+    if (files > kAgentMaxFiles) return refuse(join({tr::kAgentNotStarted, std::to_string(files), tr::kHelperFiles, std::to_string(kAgentMaxFiles)}));
+    n.plan = d.jobs->planStart(n.s, chatId);   // lane E2-SUB1: nothing is queued that cannot go whole
+    if (!n.plan.closed.empty())   // the owner's chat; any other would read what stands behind it
+      return no = orch::ToolResult::failAccount(tr::kAgentNotStarted + n.plan.whyNot(), tr::kAgentNotStarted + n.plan.cannot), false;
+    if (!n.plan.cannot.empty()) return refuse(tr::kAgentNotStarted + n.plan.cannot);
+    n.before = openTags(journal());
+    n.lines = d.jobs->linesSent();
+    (void)d.jobs->takeSpawnNotes(chatId);   // older ones: told when they came, a line to the person or that start's answer
+    if (d.jobs->enqueueSpawn(n.s, chatId, /*quiet=*/true)) return true;
+    return no = notStarted(d.jobs->takeSpawnNotes(chatId), n.lines), false;
+  }
+
+  // What became of it.
+  __attribute__((noinline)) orch::ToolResult answered(const std::string& chatId, const Start& n, const char* without) const {
     // Lane E2-SML4 (review S1): a new one goes to the back and only the front one is sent, so it waits exactly while any does. The
     // journal's new record and the notes are then an older one's.
-    if (d.jobs->pendingCount()) return orch::ToolResult::ok(std::string(tr::kAgentQueued) + without);
+    if (d.jobs->pendingCount())
+      return orch::ToolResult::ok(join({tr::kAgentQueued, runner(tr::kAgentFor, n.plan.runsOn, n.s), without, given(n.plan, tr::kAgentGets, n.plan.runsOn)}));
     orch::JobRecord r;
     const orch::Journal* j = journal();
     for (int i = 0; j && i < j->count(); ++i)
-      if (j->get(i, r) && !before.count(r.tag) && chatId == r.chatId)
-        return orch::ToolResult::ok(std::string(tr::kAgentStarted) + r.tag + tr::kAgentJob + r.jobId + without);
-    return notStarted(d.jobs->takeSpawnNotes(chatId), lines);
+      if (j->get(i, r) && !n.before.count(r.tag) && chatId == r.chatId)
+        return orch::ToolResult::ok(join({tr::kAgentStarted, r.tag, tr::kAgentJob, r.jobId, runner(tr::kAgentOn, join({r.backend, "/", r.model}), n.s),
+                                         without, given(n.plan, tr::kAgentGot, r.backend)}));
+    return notStarted(d.jobs->takeSpawnNotes(chatId), n.lines);
+  }
+
+  // Lane E2-SUB1: the provider and model that run it, and the named ones when they are not those.
+  std::string runner(const char* lead, const std::string& runsOn, const orch::Spawn& s) const {
+    return d.jobs->checksStarts() ? runnerText(lead, runsOn, s.provider, s.model) : std::string();
+  }
+
+  // Lane E2-SUB1: what the helper of a start got (`lead`: got, or gets once a place is free), and the provider's own tool that
+  // it was named for and does not have there: those three get plain chat requests (openai_compat.cpp, custom.cpp).
+  std::string given(const HelperStart& plan, const char* lead, const std::string& runsOn) const {
+    if (!d.jobs->checksStarts()) return std::string();
+    const std::string at = runsOn.substr(0, runsOn.find('/'));
+    const bool bare = at == "zai" || at == "cumulo" || at == "custom";
+    std::string out = lead + gotText(plan);
+    if (bare && JobEngine::isProvidersOwn(plan.skillId)) out += join({tr::kHelperOn, at, tr::kHelperHasNo, plan.skillId, tr::kHelperTool});
+    return out;
   }
 
   // E2-FIX610: the job engine's reason is a key, a credit or a limit of the owner's in most of its refusals. E2-SML2: it
@@ -168,8 +226,7 @@ struct Tools {
     const orch::Journal* j = journal();
     for (int i = 0; j && i < j->count(); ++i) {   // a job a restart left open has no ledger line
       if (!j->get(i, r) || chatId != r.chatId || out.find(std::string("(") + r.tag + ",") != std::string::npos) continue;
-      out += std::string("- ") + (r.name[0] ? r.name : r.tag) + " (" + r.tag + ", " + r.backend + "/" + r.model + ")" +
-             tr::kAgentOpen;
+      out += join({"- ", r.name[0] ? r.name : r.tag, " (", r.tag, ", ", r.backend, "/", r.model, ")", tr::kAgentOpen});
     }
     return orch::ToolResult::ok(out.empty() ? std::string(tr::kAgentNone) : out);
   }
@@ -223,12 +280,14 @@ Status registerAgentTools(orch::ToolRegistry& reg, const AgentsDeps& d) {
 std::string agentReportNote(const JobEngine::FreshResult& f, size_t room) {
   // The name is the assistant's: it can neither end the line nor pose as the id behind it (ChatBinding::noteOf reads that; review R9).
   std::string name = f.model.empty() ? f.tag : f.model;
-  for (char& c : name)
-    if ((unsigned char)c < 0x20 || c == 0x7f || c == '=') c = ' ';
+  std::string ran = f.ran;
+  for (std::string* named : {&name, &ran})
+    for (char& c : *named)
+      if ((unsigned char)c < 0x20 || c == 0x7f || c == '=') c = ' ';
   std::string head = dn::kAgentReport + name + dn::kAgentId + f.tag;
   if (f.failed) head += dn::kAgentFailed;
   for (size_t i = 0; i < f.saved.size(); ++i) head.append(i || !f.whole ? dn::kAgentFile : dn::kAgentSaved).append(f.saved[i]);
-  return head + "\n" + fenceOutsideContent(f.shown(room) + f.hint + f.provenance);
+  return head + ran + "\n" + fenceOutsideContent(f.shown(room) + f.hint + f.provenance);
 }
 
 size_t noteShown(const orch::tx::Item& note, uint64_t closedThrough) {
@@ -315,39 +374,47 @@ static bool briefRow(const orch::EpisodicMessage& m) {
   return ("," + m.tags + ",").find(",ev:ntc,") == std::string::npos && m.tags.rfind(kFireRowTag, 0) != 0;
 }
 
-constexpr size_t kRowMax = 300;   // engine 1's preview row
-
-static std::string cutAt(const std::string& text, size_t max) {
-  return text.substr(0, (size_t)nimbus::utf8CapLen(text.data(), (int)text.size(), (int)max));
-}
-
 static bool markedRow(const orch::EpisodicMessage& m) {
   return ("," + m.tags + ",").find("," + std::string(orch::tx::kOutsideTag) + ",") != std::string::npos;
 }
 
-static std::string fencedWords(const std::string& text) {
-  return fenceOutsideContent(cutAt(text, kRowMax - fenceOutsideContent(std::string()).size()));
+// The bytes of a line break at t[i], 0 for none: a message must not open a line of its own, so NEL, LS and PS count too.
+static size_t breakAt(const std::string& t, size_t i) {
+  const auto at = [&t](size_t k) { return k < t.size() ? (unsigned char)t[k] : 0; };
+  const unsigned char c = at(i);
+  if (c == '\n' || c == '\r' || c == '\v' || c == '\f' || (c >= 0x1C && c <= 0x1E)) return 1;
+  if (c == 0xC2 && at(i + 1) == 0x85) return 2;
+  return c == 0xE2 && at(i + 1) == 0x80 && (at(i + 2) == 0xA8 || at(i + 2) == 0xA9) ? 3 : 0;
 }
 
-void fenceBriefRow(orch::EpisodicMessage& m) {
-  if (markedRow(m)) m.text = fencedWords(m.text);
+static std::string onOneLine(const std::string& text) {
+  std::string out;
+  out.reserve(text.size());
+  for (size_t i = 0; i < text.size();) {
+    const size_t br = breakAt(text, i);
+    if (br) out += ' ';
+    else out += text[i];
+    i += br ? br : 1;
+  }
+  return out;
 }
 
-std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, size_t maxRows, size_t capBytes,
-                         const std::string& clearedThru) {
+// A message's words for a brief: whole, or cut between words with what is missing.
+static std::string briefWords(const std::string& text) {
+  if (text.size() <= kBriefRowMax) return text;
+  size_t end = (size_t)nimbus::utf8CapLen(text.data(), (int)text.size(), (int)kBriefRowMax);
+  const size_t gap = text.find_last_of(" \t\n\r", end);
+  if (gap != std::string::npos && gap >= kBriefRowMin) end = gap;   // a word longer than the room between is cut
+  return text.substr(0, end) + tr::kBriefCut + std::to_string(text.size() - end) + tr::kBriefCutMore;
+}
+
+std::string briefContext(const std::vector<orch::EpisodicMessage>& newestFirst, const std::string& clearedThru) {
   std::vector<std::string> lines;   // newest first
-  size_t total = 0;
   for (const orch::EpisodicMessage& m : newestFirst) {
-    if (lines.size() >= maxRows) break;
-    if (clearBoundary(m, clearedThru)) break;
+    if (lines.size() >= kBriefRows || clearBoundary(m, clearedThru)) break;
     if (!briefRow(m)) continue;
-    std::string text = markedRow(m) ? fencedWords(m.text) : cutAt(m.text, kRowMax);
-    for (char& c : text)
-      if (c == '\n' || c == '\r') c = ' ';
-    std::string line = m.role + ": " + text + "\n";
-    if (total + line.size() > capBytes) break;
-    total += line.size();
-    lines.push_back(std::move(line));
+    const std::string words = briefWords(m.text);
+    lines.push_back(m.role + ": " + onOneLine(markedRow(m) ? fenceOutsideContent(words) : words) + "\n");
   }
   if (lines.empty()) return std::string();
   std::string out = tr::kBriefContext;

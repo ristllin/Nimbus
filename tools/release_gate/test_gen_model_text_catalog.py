@@ -176,8 +176,10 @@ def test_e2_ceilings_are_the_prd_figures():
         # (E2-P1); the ruling of 21 Dec 2026 (E2-SET1): moved by exactly device_control's settings words (PC-0690)
         # E2-BRF1: to exactly the size with a sub-agent's brief words (PC-0714)
         # E2-MCT1: by exactly the lines of a connector call the provider ran (PC-0721); E2-SML4: PC-0730 to PC-0733
-        # E2-ABL1: by exactly the 855 B of PC-0776, and PC-0792; ruling 699 (E2-HST1): by exactly the 354 B of PC-0782
-        "tool_results": 15411,
+        # E2-ABL1: by exactly the 855 B of PC-0776, and PC-0792; rulings 699 and 701 (E2-HST1): by exactly the 354 B of PC-0782
+        # and the 107 B of PC-0784; E2-SUB1: by exactly the 1,473 B of PC-0793 and PC-0794, and the 99 B of PC-0797 and
+        # PC-0798 (ruling 704)
+        "tool_results": 16983,
         "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) byte for byte (RB-G1)
         "summarizer": 1024,
         "tool_descriptions": 13312,  # rulings 131, 153 (E2-C2)
@@ -195,9 +197,10 @@ def test_the_tool_results_ceiling_stays_inside_ruling_138():
     # (24 Dec 2026, PC-0750), E2-FBK1 to 13,953 B (24 Dec 2026, PC-0774), E2-ABL1 to 14,808 B (27 Dec 2026, the order of
     # step 0b in design v6.5.0: search, pictures and hosted voice, PC-0776) and to 14,950 B (the same day, the order of
     # the review's step 4, PC-0792), ruling 699 to 15,304 B (E2-HST1, why a hosted reply could not be spoken, PC-0782),
-    # ruling 701 to 15,411 B (E2-HST1, PC-0784).
+    # ruling 701 to 15,411 B (E2-HST1, PC-0784), E2-SUB1 to 16,884 B (the same day, the owner's order that helpers get
+    # files, PC-0793 and PC-0794) and to 16,983 B (the same day, the review of v6.5.0, ruling 704, PC-0797 and PC-0798).
     # No more without a ruling.
-    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 15411
+    assert 6144 <= cat.E2_CEILINGS["tool_results"] <= 16983
 
 
 def test_no_line_about_a_seen_photo_reads_as_not_attached_to_this_request():

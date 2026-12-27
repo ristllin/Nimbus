@@ -20,6 +20,10 @@ Capabilities CustomAdapter::capabilities() const {
   return c;
 }
 
+std::string CustomAdapter::modelRun(const Directive& d) const {
+  return providers::customModelRun(deviceProviderDeps(), d);
+}
+
 FabricErr CustomAdapter::dispatch(const Directive& d, char outJobId[72]) {
   return providers::customDispatch(deviceProviderDeps(), d, outJobId);
 }

@@ -62,6 +62,8 @@ void dropChat(const std::string& chat);
 // ---- the tool and web surface ------------------------------------------------
 // Built-ins and stored skills, a stored one replacing a built-in of the id.
 std::vector<agent::SkillMeta> list();
+// One skill's facts; false when none has the id.
+bool find(const std::string& id, agent::SkillMeta& out);
 // skill.get: the labelled body (a waiting skill is labelled not-active; "" for
 // an unknown id). `trusted` (optional) is set for an approved or built-in skill
 // - the ones that may attach. A built-in follows the turn's CUM-523 sides.

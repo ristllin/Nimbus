@@ -7,6 +7,7 @@
 #include "nimbus/harness/providers.h"
 #include "nimbus/orch/reply_text.h"
 #include "nimbus/orch/seam_meter.h"   // meterSubAnswer - a sub's spend (lane DEF)
+#include "helper_parts.h"
 #include "wire.h"
 
 // openai_compat - a PORTABLE synchronous sub-session over the OpenAI
@@ -28,6 +29,7 @@ struct CompatSlot {
   char jobId[72];
   std::string reply;
   bool used;
+  uint8_t cut;   // bytes at the end of `reply` that say why the answer is not whole
 };
 // One slot per possible in-flight sub-agent (kAgentMaxJobs = 6) plus headroom, so
 // a full fan-out of zai/cumulo subs whose replies are not yet polled never evicts
@@ -65,14 +67,15 @@ std::string buildCompatRequest(const CompatEndpoint& ep, const Directive& d,
   const char* instr = d.instruction ? d.instruction : "";
   if (ep.wire == CompatWire::AnthropicMessages) {
     path = ep.basePath + "/messages";
-    doc["max_tokens"] = 1024;
+    doc["max_tokens"] = helperparts::answerRoom(d, ep.model, compatSubDeadlineMs(ep));
     doc["system"] = sysText;
     JsonObject u = doc["messages"].to<JsonArray>().add<JsonObject>();
     u["role"] = "user";
-    wire::putFieldStr(u["content"], instr, "the sub-agent task");
+    helperparts::putContent(u, d, instr, helperparts::Wire::Anthropic);
     JsonObject blk = filter["content"].add<JsonObject>();   // every block: type + text
     blk["type"] = true;
     blk["text"] = true;
+    filter["stop_reason"] = true;
   } else {
     path = ep.basePath + "/chat/completions";
     JsonArray msgs = doc["messages"].to<JsonArray>();
@@ -81,11 +84,12 @@ std::string buildCompatRequest(const CompatEndpoint& ep, const Directive& d,
     sys["content"] = sysText;
     JsonObject u = msgs.add<JsonObject>();
     u["role"] = "user";
-    wire::putFieldStr(u["content"], instr, "the sub-agent task");
+    helperparts::putContent(u, d, instr, helperparts::Wire::Chat);
     // CUM-544: a Z.ai sub-agent carries the same bounded reasoning effort as the
     // Z.ai head - glm-5.x always reasons and otherwise outruns its 50 s dispatch.
     if (!ep.reasoningEffort.empty()) doc["reasoning_effort"] = ep.reasoningEffort;
     filter["choices"][0]["message"]["content"] = true;
+    filter["choices"][0]["finish_reason"] = true;
   }
   filter["error"]["message"] = true;
   filter["usage"] = true;   // lane DEF: the run's billed usage (the spend ceiling)
@@ -119,6 +123,7 @@ FabricErr compatHttpErr(int code, const Directive& d, const JsonDocument& out,
   const nimbus::orch::RouterAnswer router = nimbus::orch::readRouterAnswer(said);
   const bool routerSaysNotTheKey = router.row && router.action() != nimbus::orch::RouterAction::ParkAuth;
   if ((code == 401 || code == 403) && !routerSaysNotTheKey) return FabricErr::Auth;
+  if (d.shortOfCredit) *d.shortOfCredit = router.action() == nimbus::orch::RouterAction::RetryCapped;
   if (code == 429) return wire::rateLimitedByText(d, backendTag, out["error"]["message"] | "");
   hlog::logf("%s: HTTP %d", backendTag, code);
   return wire::subHttpErr(code);
@@ -137,6 +142,8 @@ FabricErr openaiCompatDispatch(const ProviderDeps& pd, const CompatEndpoint& ep,
   std::string path;
   JsonDocument filter;
   std::string body = buildCompatRequest(ep, d, sysText, path, filter);
+  BodySplices splices;
+  if (!helperparts::splice(body, d, splices)) return FabricErr::BadRequest;
 
   std::vector<std::pair<std::string, std::string>> headers;
   if (!ep.key.empty()) headers.push_back({"Authorization", "Bearer " + ep.key});
@@ -147,22 +154,24 @@ FabricErr openaiCompatDispatch(const ProviderDeps& pd, const CompatEndpoint& ep,
   if (anthropic) headers.push_back({"anthropic-version", "2023-06-01"});
 
   JsonDocument out;
-  const uint32_t deadlineMs = compatSubDeadlineMs(ep);
+  const uint32_t answerMs = compatSubDeadlineMs(ep);
+  const uint32_t deadlineMs = answerMs + helperparts::uploadMs(splices);   // on top: it takes none of the answer's time
+  wire::addRoutedDeadline(headers, path, answerMs);
   const uint32_t t0 = pd.nowMs ? pd.nowMs() : 0;
-  const size_t requestChars = body.size();
+  const size_t requestChars = helperparts::requestChars(body, splices);
   int code = exchange(pd, ep.host, ep.port, ep.tls, "POST", path, std::move(headers),
-                      std::move(body), deadlineMs, out, filter);
+                      std::move(body), deadlineMs, out, filter, nullptr, &splices);
   // The sub runs INSIDE this POST: a cut after it went out may have started it.
   if (code <= 0) return wire::subTransportErr(pd, t0, deadlineMs);
   if (code != 200) return compatHttpErr(code, d, out, backendTag);
   // The content may be a chunk list (a reasoning model's thinking, then its text).
-  std::string reply = anthropic ? nimbus::orch::messagesContentText(out["content"])
-                                : nimbus::orch::chatContentText(out["choices"][0]["message"]["content"]);
+  std::string cut;
+  std::string reply = helperparts::answerOf(d, out, anthropic, cut);
   // Lane DEF: the run billed whatever it returned, so it is metered before any check.
   nimbus::orch::meterSubAnswer(backendTag, ep.model.c_str(),
                                out["usage"].as<ArduinoJson::JsonVariantConst>(), requestChars,
                                reply.size(), 0);
-  if (reply.empty()) return FabricErr::ParseFail;
+  if (reply.empty() && cut.empty()) return FabricErr::ParseFail;
 
   char id[24];
   snprintf(id, sizeof(id), "%08lx", (unsigned long)(pd.nowMs ? pd.nowMs() : 0));
@@ -170,7 +179,8 @@ FabricErr openaiCompatDispatch(const ProviderDeps& pd, const CompatEndpoint& ep,
   CompatSlot& slot = claimSlot();
   strncpy(slot.jobId, outJobId, sizeof(slot.jobId) - 1);
   slot.jobId[sizeof(slot.jobId) - 1] = 0;
-  slot.reply = reply;
+  slot.reply = reply + cut;
+  slot.cut = (uint8_t)cut.size();
   slot.used = false;
   hlog::logf("%s: completed %s (%u chars)", backendTag, id, (unsigned)reply.length());
   return FabricErr::Ok;
@@ -185,9 +195,7 @@ FabricErr openaiCompatPoll(const ProviderDeps& pd, const char* backendTag, const
   env.backend[sizeof(env.backend) - 1] = 0;
   CompatSlot* slot = findSlot(jobId);
   if (!slot) return FabricErr::NotFound;
-  env.state = JobState::Done;
-  // Cut UTF-8-safe with the visible 16 KB marker (a raw strncpy split characters).
-  wire::ReplyWriter(env.reply, sizeof(env.reply)).append(slot->reply);
+  helperparts::putAnswer(env, slot->reply, slot->cut);
   slot->used = true;
   slot->reply.clear();
   slot->jobId[0] = 0;

@@ -50,6 +50,7 @@ struct Spawn {
   std::string note;       // one-line owner ack; defaults to "On it."
   std::string project;    // v4.0.0: FileStore project tag (auto-persist target)
   std::vector<std::string> attach;  // v4.0.0: docs to splice into the instruction
+  bool fresh = false;      // engine 2 (lane E2-SUB1): its brief goes without the chat's last messages
 };
 // Spec-name alias (the SPEC calls this SpawnItem).
 using SpawnItem = Spawn;

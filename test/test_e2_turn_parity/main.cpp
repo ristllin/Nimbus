@@ -104,9 +104,9 @@ static void test_the_job_engine_gets_files_context_and_skills() {
   pinAll(bodyOf("void jobFileDeps(JobEngine::Deps& d) {"),
          {"agent::captureProviderFile(backend, fileId, fileName, project, name, tag,",
           "return note.rfind(kFileSaved, 0) == 0 ? \"[saved: \" + note.substr(sizeof(kFileSaved) - 1) : note;",
-          "const std::vector<nimbus::orch::EpisodicMessage> rows = briefRows(chatId, 12);",
+          "const std::vector<nimbus::orch::EpisodicMessage> rows = briefRows(chatId, plain::kBriefRowsRead);",
           // review of wave 1 (lane E2-Z5): the brief stops at engine 2's /clear cutoff
-          "return plain::briefContext(rows, 6, 1200, clearedThru(chatId));"});
+          "return plain::briefContext(rows, clearedThru(chatId));"});
   pinAll(bodyOf("std::vector<nimbus::orch::EpisodicMessage> briefRows("), {"return memory::episodic().query(q);"});
 }
 

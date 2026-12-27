@@ -58,3 +58,23 @@ does what its own list names (`GET /router/abilities`).
 | mistral | `mistral-medium-latest` | no | `voxtral-mini-latest` | `voxtral-mini-tts-latest` |
 | zai | `glm-5.3-flash` | no | no | no |
 | tavily | yes | no | no | no |
+
+## Files for a sub-agent
+
+What the new engine can give a sub-agent, by the provider and the model that runs it.
+Generated from the function that decides it for each start
+(`lib/harness/src/plain_helper_files.cpp`). Behind Cumulo Nimbus the model's own
+provider decides. What a provider cannot take starts nothing there.
+
+| Provider | Model | Texts | JPEG, PNG | WebP, still GIF | PDF | A PDF beside a photo |
+|---|---|---|---|---|---|---|
+| cumulo | `openai/gpt-5.6-luna` | yes | yes | yes | yes | yes |
+| cumulo | `anthropic/claude-haiku-5-5` | yes | yes | yes | yes | yes |
+| cumulo | `mistral/mistral-large-4` | yes | yes | yes | no | no |
+| cumulo | `zai/glm-5.3-flash` | yes | yes | no | yes | no |
+| openai | `gpt-5.6-luna` | yes | yes | yes | yes | yes |
+| anthropic | `claude-haiku-5-5` | yes | yes | yes | yes | yes |
+| mistral | `mistral-large-4` | yes | yes | yes | no | no |
+| zai | `glm-5.3-flash` | yes | yes | no | yes | no |
+| zai | `glm-5.3` | yes | no | no | no | no |
+| custom | `my-model` | yes | no | no | no | no |

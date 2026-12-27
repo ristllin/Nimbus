@@ -24,18 +24,21 @@ static String bareHost(String h) {
   return h;
 }
 
-FabricErr CumuloAdapter::dispatch(const Directive& d, char outJobId[72]) {
-  if (!store::hasCumuloKey()) return FabricErr::Auth;   // registered before a key exists
+std::string CumuloAdapter::modelRun(const Directive& d) const {
   // "<upstream>/<model>": the model the JobEngine resolved for this spawn (a router
   // pick it accepted, or a keyless provider's model it moved here, CUM-541), else
   // the configured sub model.
   String sel = (d.model && d.model[0]) ? String(d.model) : store::subModel("cumulo");
   if (!sel.length()) sel = store::orchModel("cumulo");
+  return agent::model_pick::runnableRouterPick(std::string(sel.c_str()), CUMULO_MODEL);
+}
+
+FabricErr CumuloAdapter::dispatch(const Directive& d, char outJobId[72]) {
+  if (!store::hasCumuloKey()) return FabricErr::Auth;   // registered before a key exists
   // Resolve the selector through the ONE shared rule the orchestrator head also
   // uses (CUM-369), so both address the router identically: base
   // /router/<upstream>/v1 and only the bare model (the id the router prices).
-  const nimbus::orch::RouterRoute route = nimbus::orch::resolveRouterRoute(
-      agent::model_pick::runnableRouterPick(std::string(sel.c_str()), CUMULO_MODEL));
+  const nimbus::orch::RouterRoute route = nimbus::orch::resolveRouterRoute(modelRun(d));
   if (route.model.empty()) return FabricErr::BadRequest;
   String host = store::cumuloBase();
   if (!host.length()) host = CUMULO_HOST_DEFAULT;

@@ -110,6 +110,10 @@ KNOWN: Dict[Tuple[str, str], str] = {
         ": (env_ref().reply[0] ? env_ref().reply : env_ref().error));",
     ): "fireResult, the job's hook event: the earlier engine's hooks",
     (
+        "lib/harness/src/jobs_helper.cpp",
+        "join({tr::kHelperNotStartedLine, orch::parkWords(provider.c_str(), v)",
+    ): "accountRefused: its one reader, spawnFailed, hands it to deliverAccount and noteSpawnRefused (Refusal::Account)",
+    (
         "lib/harness/src/plain_connectors.cpp",
         "why = orch::kSpendFrozenError;",
     ): "connector_call: open by role, an admin writing now (orch_action_rules)",
@@ -191,7 +195,11 @@ LOCAL_FAILS: Dict[str, Tuple[int, str]] = {
     "lib/core/src/orch_tool_groups.cpp": (3, "the router's own arguments"),
     "lib/core/src/orch_tool_registry.cpp": (5, "the access rules' lines and the arguments"),
     "lib/harness/include/nimbus/harness/plain/chat_skill_tools.h": (2, "the skill's text and the card"),
-    "lib/harness/src/plain_agents.cpp": (1, "the job's id"),
+    "lib/harness/src/plain_agents.cpp": (
+        2,
+        "the job's id; why a start cannot go whole: its files, its texts, its skill, and in the owner's chat alone which "
+        "provider with a key could take it (jobs_helper.cpp whereItRuns)",
+    ),
     "lib/harness/src/plain_history.cpp": (1, "memory.edit: open by role (setAdminOnly)"),
     "src/agent/connectors.cpp": (5, "the connected tool servers: open by role, an admin writing now"),
     "src/agent/files_subsystem.cpp": (
@@ -261,8 +269,10 @@ MARKS: Dict[str, Dict[str, int]] = {
         "accountHidden": 2,
         "ownersChat": 6,
         "Anyone": 5,
+        "account": 1,
     },
-    "lib/harness/src/plain_agents.cpp": {"failAccount": 1},
+    "lib/harness/src/jobs_helper.cpp": {"ownersChat": 1, "Anyone": 1, "deliverAccount": 1, "accountHidden": 1},
+    "lib/harness/src/plain_agents.cpp": {"failAccount": 2},
     "lib/harness/src/plain_engine.cpp": {"accountHidden": 1, "memberRefused": 1},
     "lib/harness/src/plain_exchange.cpp": {"memberRefused": 1, "memberOther": 1},
     "lib/harness/src/plain_history.cpp": {"kToolCodeAccount": 1, "account": 2},
