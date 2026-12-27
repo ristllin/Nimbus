@@ -58,6 +58,7 @@ static const char UI_AGENT[] PROGMEM = R"=====(<div class=pane id=pane-harness s
 <p class="hint tip">New senders appear here for one-tap approval. Access is enforced by chat ID - Telegram usernames can change hands.</p>
 <div id=tgPending></div>
 <div id=tgChips></div>
+<p id=tgOwnerNote class=hint hidden></p>
 <div class=row><input id=tgAddId placeholder="Chat ID"><input id=tgAddName placeholder="Name (optional)"><button id=tgAddBtn type=button>Add</button></div>
 <label class=pr style="margin-top:8px;color:#e0b870"><input type=checkbox id=tgPublic> <b>Open access</b></label>
 <span class=hint>Anyone who finds this bot on Telegram can use it - and your API credits.</span>

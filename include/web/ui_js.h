@@ -1075,14 +1075,14 @@ R"=====(
     $('cloudPair').style.display=(c.paired||pairing)?'none':'inline-block';
     $('cloudUnpair').style.display=c.paired?'inline-block':'none';
     $('cloudOff').style.display=(c.optIn&&!c.paired&&!pairing)?'inline-block':'none';
-    var cpost=function(a,btn,pending,okmsg){
+    var cpost=function(a,btn,pending,is,okmsg){
       run({status:'cloudMsg',btn:btn,pending:pending,
-        work:()=>{var f=new FormData();f.append('action',a);return fetch('/api/cloud',{method:'POST',body:f}).then(jok);},
-        ok:()=>{setTimeout(loadState,1500);return okmsg;},
-        error:e=>'Couldn\'t update cloud access'+(e?(' ('+e+')'):'')+' - try again.'});};
-    $('cloudPair').onclick=()=>cpost('pair',$('cloudPair'),'Starting pairing…','Pairing started - scan the QR or enter the code.');
-    $('cloudUnpair').onclick=()=>cpost('unpair',$('cloudUnpair'),'Unpairing…','Unpaired.');
-    $('cloudOff').onclick=()=>cpost('optout',$('cloudOff'),'Turning off…','Cloud access off.');
+        work:()=>{var f=new FormData();f.append('action',a);return fetch('/api/cloud',{method:'POST',body:f}).then(jok).then(()=>_until(d=>d.cloud&&is(d.cloud),25000));},
+        ok:()=>okmsg,
+        error:e=>e===LATE?'The device hasn\'t done it yet. Check this page again in a minute.':'Couldn\'t update cloud access'+(e?(' ('+e+')'):'')+' - try again.'});};
+    $('cloudPair').onclick=()=>cpost('pair',$('cloudPair'),'Starting pairing…',n=>n.paired||n.optIn,'Pairing started - scan the QR or enter the code.');
+    $('cloudUnpair').onclick=()=>cpost('unpair',$('cloudUnpair'),'Unpairing…',n=>!n.paired,'Unpaired.');
+    $('cloudOff').onclick=()=>cpost('optout',$('cloudOff'),'Turning off…',n=>!n.optIn,'Cloud access off.');
 )====="
     // CUM-397: inline mint affordance, same screen. Shown only when paired AND no
     // cumulo key yet (a hardware device, never a hosted instance). Nothing mints on
@@ -1360,9 +1360,9 @@ R"=====(
       if(bcb){bcb.disabled=false;bcb.title='';bcb.onclick=()=>{
         uiConfirm('Set the battery to 100%?\n\nOnly do this with the pack fully charged - the reading becomes this device\'s 100% anchor.',{ok:'Set To 100%'}).then(function(ok){ if(!ok)return;
           run({status:'battcalMsg',btn:bcb,pending:'Calibrating…',
-            work:()=>fetch('/api/battcal',{method:'POST'}).then(jok),
-            ok:()=>{setTimeout(loadState,1200);return 'Calibrated - this reading is now the 100% anchor.';},
-            error:e=>'Couldn\'t calibrate'+(e?(' ('+e+')'):'')+' - try again.'});});};}
+            work:()=>fetch('/api/battcal',{method:'POST'}).then(jok).then(()=>_until(d=>d.batt&&d.batt.calibrated,4000)),
+            ok:()=>'Calibrated - this reading is now the 100% anchor.',
+            error:e=>e===LATE?'The battery doesn\'t read as full. Charge it fully, then try again.':'Couldn\'t calibrate'+(e?(' ('+e+')'):'')+' - try again.'});});};}
     } else {
 )====="
       // No valid reading yet (freenove with no pack fitted, or monitoring off). The
@@ -1853,6 +1853,19 @@ function _tzLocalStr(ms){const d=new Date(ms);
 // never catch a wrong timezone).
 R"=====(
 function tzMatchesBrowser(c){return !!(c&&c.local)&&_tzLocalStr(c.epoch*1000)===c.local;}
+)====="
+// The device takes a change at once and applies it a moment later (Cloud access in its relay, the battery in its main
+// loop). _until reads the state until it shows what was asked for, after 1 s and then every 2 s, for ms at most, and
+// the page says "done" only then (lane E2-PAGE1).
+R"=====(
+const LATE='late';
+function _until(is,ms){
+  const end=Date.now()+ms;
+  return new Promise((ok,no)=>{
+    const ask=()=>{const g=_wg;fetch('/api/state').then(jok).then(d=>{if(_fresh(g))applyState(d);return is(d);}).catch(()=>false)
+      .then(yes=>yes?ok():Date.now()>end?no(LATE):setTimeout(ask,2000));};
+    setTimeout(ask,1000);});
+}
 function loadState(){if(!canPoll())return;const g=_wg;fetch('/api/state').then(r=>r.json()).then(d=>{if(_fresh(g))applyState(d);}).catch(()=>{});}
 )====="
 // Poll /api/state until an OTA check settles to a definitive otaResult, so the
@@ -2061,10 +2074,24 @@ function _sdFormatNote(f){const el=$('sdFormatNote'); if(!el)return;
 )====="
 // --- Local Loops ---
 R"=====(
+)====="
+// A change of a routine or a wake-up waits while an answer runs (contract B6: "queued" in /api/wakeups, the header
+// X-Nimbus-Queued on the list of routines). _queued says so in the status line `id` and reads again every 3 s; once
+// nothing waits, the line says again what it said before, which is true by then. Between two answers the device needs
+// about a second: the first read only asks again.
+R"=====(
+const QUEUED='Applies when the current answer is done.',_waits={};
+function _queued(id,on,load){
+  const w=_waits[id]||(_waits[id]={n:0}),e=$(id),told=e.textContent===QUEUED;
+  clearTimeout(w.t);
+  if(!on){if(told)fbState(id,w.was[0]||'idle',w.was[1]);w.n=0;return;}
+  if(w.n++&&!told){w.was=[e.getAttribute('data-fb'),e.textContent];fbState(id,'pending',QUEUED);}
+  w.t=setTimeout(()=>{if($('loopList').offsetParent!==null&&canPoll())load();},w.n>1?3000:1000);
+}
 function loadLoops(){
   const el=$('loopList'); if(!el)return;
   const esc=s=>(s||'').replace(/[<>&]/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
-  fetch('/api/loops').then(r=>r.ok?r.json():Promise.reject(r.status)).then(list=>{
+  fetch('/api/loops').then(r=>{if(r.ok)_queued('lpMsg',r.headers.get('X-Nimbus-Queued')==='1',loadLoops);return r.ok?r.json():Promise.reject(r.status);}).then(list=>{
     if(!list.length){el.innerHTML='<span class=hint>No routines yet - create one below, or ask in chat.</span>';return;}
     const fmtIn=s=>{if(s<=0)return 'due';if(s<3600)return 'in '+Math.round(s/60)+'m';
       if(s<172800)return 'in '+Math.round(s/3600)+'h';return 'in '+Math.round(s/86400)+'d';};
@@ -2101,7 +2128,7 @@ R"=====(
       }).catch(()=>{setTimeout(loadLoops,500);
         fbState('lpMsg','error','Couldn\'t apply that change - try again.');});
     });
-  }).catch(()=>{el.innerHTML='<span class=hint>Couldn\'t load routines. Reload the page.</span>';});
+  }).catch(()=>{el.innerHTML='<span class=hint>Couldn\'t load routines. Reload the page.</span>';if(_waits.lpMsg&&_waits.lpMsg.n)_queued('lpMsg',true,loadLoops);});
 }
 )====="
 // ---- Wake-ups (CUM-72, N2 /api/wakeups) ------------------------------------
@@ -2123,20 +2150,27 @@ function wkPost(body){return fetch('/api/wakeups',{method:'POST',headers:{'Conte
 )====="
 // The two settings are wired at once, not by the first answer: a choice made before it arrives is sent too.
 R"=====(
-function wkSave(action,value,said){run({status:'wkMsg',pending:'Saving…',work:()=>wkPost({action:action,value:value}),ok:()=>said,
-  error:e=>e===WK_GONE?'That save did not apply - try again.':'Couldn\'t save'+(e?(' ('+e+')'):'')+' - try again.'});}
+let _wkSaid='wkMsg',_wkDrawn=false;   // the line that spoke last; the two settings have been shown once
+function _wkRead(id){_wkSaid=id;setTimeout(loadWakeups,400);}
+function wkSave(action,value,said){run({status:'wkMsg',pending:'Saving…',work:()=>wkPost({action:action,value:value}),ok:()=>{_wkRead('wkMsg');return said;},
+  error:e=>e===WK_GONE?(_wkRead('wkMsg'),'That save did not apply - try again.'):'Couldn\'t save'+(e?(' ('+e+')'):'')+' - try again.'});}
 $('wkPolicy').onchange=()=>{const v=$('wkPolicy').value;wkSave('mode',v,v==='ask'?'Ask me first - new wake-ups wait for approval.':'Wake-ups run silently.');};
 $('wkQuietEnd').onchange=()=>{const v=$('wkQuietEnd').value;wkSave('quiet_end',v,'Quiet hours now end at '+v+'.');};
 function loadWakeups(){
   const sel=$('wkPolicy'); if(!sel)return;
   fetch('/api/wakeups').then(r=>r.ok?r.json():Promise.reject(r.status)).then(d=>{
-    if(document.activeElement!==sel)sel.value=d.approvalMode==='ask'?'ask':'auto';
+)====="
+    // While a change waits, the answer still holds the old settings: what the owner chose stays on the screen.
+R"=====(
+    const show=!d.queued||!_wkDrawn;_wkDrawn=true;
+    if(d.queued)_queued(_wkSaid,true,loadWakeups);else ['wkMsg','wkPendMsg'].forEach(id=>_queued(id,false));
+    if(show&&document.activeElement!==sel)sel.value=d.approvalMode==='ask'?'ask':'auto';
 )====="
     // Quiet hours end (owner design 9/11 Nov): self-wakeups fire at this minute.
 R"=====(
     const qe=$('wkQuietEnd');
     if(qe){
-      if(document.activeElement!==qe&&typeof d.quietEnd==='number'){
+      if(show&&document.activeElement!==qe&&typeof d.quietEnd==='number'){
         const mm=Math.max(0,Math.min(1439,d.quietEnd|0));
         qe.value=String(Math.floor(mm/60)).padStart(2,'0')+':'+String(mm%60).padStart(2,'0');
       }
@@ -2152,8 +2186,8 @@ R"=====(
         $('wkPendWhen').textContent=(p.inSec!=null?('When: '+wkIn(p.inSec)+'. '):'')+(p.note||'The assistant wants to follow up later.');
         const act=(a,word,msg)=>run({status:'wkPendMsg',pending:msg,
           work:()=>wkPost({action:a,id:p.id||''}),
-          ok:()=>{setTimeout(loadWakeups,400);return a==='approve'?'Approved.':'Denied.';},
-          error:e=>{if(e===WK_GONE){setTimeout(loadWakeups,400);return 'That wake-up is no longer pending - the list is up to date.';}
+          ok:()=>{_wkRead('wkPendMsg');return a==='approve'?'Approved.':'Denied.';},
+          error:e=>{if(e===WK_GONE){_wkRead('wkPendMsg');return 'That wake-up is no longer pending - the list is up to date.';}
             return 'Couldn\'t '+word+(e?(' ('+e+')'):'')+' - try again.';}});
         $('wkApprove').onclick=()=>act('approve','approve','Approving…');
         $('wkDeny').onclick=()=>act('cancel','deny','Denying…');
@@ -2162,7 +2196,7 @@ R"=====(
     const list=$('wkList');
     if(list){const live=items.filter(w=>w.enabled);
       list.innerHTML=live.length?('Scheduled: '+live.map(w=>_sEsc(w.name||'wake-up')+(w.inSec!=null?' ('+wkIn(w.inSec)+')':'')+(w.pending?' (waiting for approval)':'')).join(' &middot; ')):'No wake-ups scheduled.';}
-  }).catch(()=>{const m=$('wkMsg');if(m)fbState('wkMsg','error','Couldn\'t load wake-ups - try again.');});
+  }).catch(()=>{const w=_waits[_wkSaid];if(w&&w.n)_queued(_wkSaid,true,loadWakeups);else fbState('wkMsg','error','Couldn\'t load wake-ups - try again.');});
 }
 function initLoopForm(){
   const kind=$('lpKind'); if(!kind)return;
@@ -2172,7 +2206,7 @@ function initLoopForm(){
   kind.onchange=upd; upd();
   $('lpCreate').onclick=()=>{
     const name=$('lpName').value.trim(), prompt=$('lpPrompt').value.trim();
-    if(!name||!prompt){$('lpMsg').textContent='Add a name and what the routine should do.';return;}
+    if(!name||!prompt){fbState('lpMsg','error','Add a name and what the routine should do.');return;}
     const sched={kind:kind.value};
     if(kind.value==='interval') sched.every_seconds=Math.max(300,(+$('lpEvery').value||360)*60);
     else{ sched.at=$('lpAt').value; if(kind.value==='weekly') sched.days=[...document.querySelectorAll('.lpday:checked')].map(c=>c.value); }
@@ -6035,6 +6069,7 @@ R"=====(    _ownerBanner(d);
 )====="
 #endif
 R"=====(    if(!(d.allow||[]).length&&!d.public)cb.innerHTML='<p class=hint>No one allowed yet - anyone who messages the bot will appear above for approval.</p>';
+    const on=$('tgOwnerNote');on.textContent=d.ownerNote||'';on.hidden=!d.ownerNote;
   }).catch(()=>{if($('tgChips'))$('tgChips').innerHTML='<p class=hint>Telegram unavailable</p>';});
 }
 $('tgAddBtn').onclick=()=>{const id=$('tgAddId').value.trim();if(id){tgPost('/api/telegram/add',{id:id,name:$('tgAddName').value.trim()},'Member added');$('tgAddId').value='';$('tgAddName').value='';}};
