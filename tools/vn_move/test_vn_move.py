@@ -11,8 +11,10 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -152,6 +154,27 @@ class StandIn(unittest.TestCase):
         self.assertNotEqual(one, two)
         for photo in (one, two):
             self.assertIn(provider.PICTURE, base64.b64encode(photo).decode())
+
+
+class OneTool(unittest.TestCase):
+    """talk.do: a stand-in and a page that shows a word before the tool's result is there."""
+
+    def run_tool(self, after: float | None) -> str:
+        p = SimpleNamespace(results=[], requests=[{"messages": []}])
+
+        def say(_text: str) -> str:
+            if after is not None:
+                threading.Timer(after, p.results.append, ["saved"]).start()
+            return "The assistant wrote a new skill. It is not in use until you approve it."
+
+        return talk.do(p, SimpleNamespace(say=say), "skill_save", seconds=0.5, id="tidy")
+
+    def test_a_result_that_comes_after_the_first_word_counts(self):
+        self.assertEqual(self.run_tool(0.1), "saved")
+
+    def test_a_tool_that_never_ran_is_an_error(self):
+        with self.assertRaisesRegex(RuntimeError, "skill_save did not run"):
+            self.run_tool(None)
 
 
 class Wires(unittest.TestCase):

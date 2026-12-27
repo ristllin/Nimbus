@@ -135,10 +135,14 @@ def post(d: Daemon, path: str, **form) -> dict:
     return answer
 
 
-def do(p: Provider, d: Daemon, tool: str, **args) -> str:
-    """One tool of the assistant, which has to run; what it answered."""
+def do(p: Provider, d: Daemon, tool: str, seconds: float = 20.0, **args) -> str:
+    """One tool of the assistant, which has to run; what it answered. An old release can show a word about the tool's work
+    before the turn goes on (a new skill waits for a yes): the result comes a moment after it."""
     p.results.clear()
     said = d.say(order(tool, **args))
+    end = time.monotonic() + seconds
+    while not p.results and time.monotonic() < end:
+        time.sleep(0.05)
     if not p.results:
         raise RuntimeError(
             f"the tool {tool} did not run: {said!r}, asked: {json.dumps(p.requests[-1]['messages'][-2:])[:600]}"
