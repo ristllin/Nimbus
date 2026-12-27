@@ -43,19 +43,20 @@ export function buildPage() {
 
 // CUM-565: the device serves the page as two responses
 // (lib/core/include/nimbus/net/page_split.h): GET / is every fragment but the
-// last plus a script tag, and GET app.js is the last fragment's script body.
+// last plus a script tag that names the script by its hash `v` (kScriptV), and GET app.js
+// is the last fragment's script body.
 const SCRIPT_OPEN = '<script>';
 const SCRIPT_CLOSE = '</script>\n';
 export const SCRIPT_TAG =
   '<script src="app.js" onerror="setTimeout(function(){location.reload()},4000)"></script>\n';
-export function buildSplitPage() {
+export function buildSplitPage(v) {
   const parts = fragmentOrder().map(fragmentPayload);
   const last = parts.pop();
   if (!last.startsWith(SCRIPT_OPEN) || !last.endsWith(SCRIPT_CLOSE)) {
     throw new Error('the last fragment is not exactly <script>...</script>');
   }
   return {
-    html: parts.join('') + SCRIPT_TAG,
+    html: parts.join('') + SCRIPT_TAG.replace('app.js', `app.js?v=${v}`),
     js: last.slice(SCRIPT_OPEN.length, last.length - SCRIPT_CLOSE.length),
   };
 }
@@ -71,13 +72,14 @@ export function storedPage() {
     return Buffer.from(m[1].replace(/\n/g, '').split(',').filter(Boolean).map(Number));
   };
   const stored = { html: bytes('kHtml'), js: bytes('kScript'), logo: bytes('kLogo') };
-  const source = { ...buildSplitPage(), logo: logoSvg() };
+  const v = /kScriptV\[\] = "(\w+)"/.exec(txt)[1];
+  const source = { ...buildSplitPage(v), logo: logoSvg() };
   for (const k of Object.keys(stored)) {
     if (gunzipSync(stored[k]).toString('utf8') !== source[k]) {
       throw new Error(`include/web/page_gz.h (${k}) is stale: run python3 tools/gen_web_page.py`);
     }
   }
-  return stored;
+  return { ...stored, v };
 }
 
 // The dotted-ring logo served at GET /logo.svg (a C string literal, not a raw

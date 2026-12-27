@@ -11,6 +11,7 @@ namespace nimbusd {
 // Fragment order (include/web_pages.h): ui_shell, ui_device, ui_agent, ui_memory, ui_wifi, ui_loops, ui_onboard, ui_js
 inline const char* const kWebUiParts[] = {
   R"NIMBUSWEBUI(<!doctype html>
+<html class=authlock>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <meta charset=utf-8>
 <title>Nimbus</title>
@@ -322,8 +323,10 @@ details>summary.hint,.ctrace>summary,.chipdet>summary{padding:12px 0}
 .mobmode{display:none;position:fixed;top:10px;right:12px;z-index:60}
 /* Sign-in gate up (CUM-454, set by showAuth in ui_js.h): the page must not scroll under
    it and nothing of the app may show through, so the shell, the panes and the mobile
-   mode switch are hidden outright, not merely covered. Removed on sign-in. */
+   mode switch are hidden outright, not merely covered. Removed on sign-in. The page starts
+   this way too: until its script runs only #boot shows, and nothing takes a tap. */
 html.authlock,html.authlock body{overflow:hidden;overscroll-behavior:none}
+#boot{position:fixed;inset:45% 0 auto;text-align:center;color:var(--ink2)}
 html.authlock aside.side,html.authlock .pane,html.authlock .mobmode{visibility:hidden}
 /* CUM-995 (lane MD51): chat markdown render classes, used by _mdInto/_mdInline in ui_js.h.
    They live here, not as inline cssText in the script, so app.js stays under the loopback
@@ -335,6 +338,7 @@ ul.mdls,ol.mdls{margin:3px 0;padding-left:20px}
 a.mdlk{color:var(--teal)}
 </style>
 
+<p id=boot role=status>Loading...</p>
 <aside class=side>
 <div class=brand><img class=orb src=/logo.svg alt=""><span><b id=brandName>Nimbus</b><span class=fw id=fwver></span></span></div>
 <div class=modeswitch id=modehdr title="Switching modes restarts the device">
@@ -1292,6 +1296,7 @@ a.mdlk{color:var(--teal)}
 
 )NIMBUSWEBUI",
   R"NIMBUSWEBUI(<script>
+document.documentElement.classList.remove('authlock');document.getElementById('boot').remove();
 
 const _told=new WeakSet();
 function _tell(e){if(!(e instanceof Error))e=new Error(e);if(!_told.has(e)){_told.add(e);console.error('Page error:',e);}}
@@ -6749,6 +6754,10 @@ setInterval(()=>{loadMemStats();loadScratch();},6000);
 )NIMBUSWEBUI",
 };
 inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiParts[0]);
+
+// The version of the script fragment: its tag asks for it by this name, so a browser may keep it
+// (nimbus/net/page_split.h).
+inline constexpr char kWebUiScriptV[] = "62cd01772d20";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

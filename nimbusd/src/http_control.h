@@ -230,9 +230,11 @@ class HttpControl {
     respond(fd, 200, "text/html; charset=utf-8", page_);
   }
 
-  void handleScript(int fd, const std::string&, const std::string&) {
+  void handleScript(int fd, const std::string& path, const std::string&) {
     if (script_.empty()) { respond(fd, 404, "application/json", R"({"error":"not found"})"); return; }
-    respond(fd, 200, "text/javascript; charset=utf-8", script_);
+    // Kept by a browser that asks for this very build's script (page_split.h), as on the device.
+    const bool same = path == std::string("/app.js?v=") + kWebUiScriptV;
+    respond(fd, 200, "text/javascript; charset=utf-8", script_, same ? nimbus::net::kPageScriptKeep : "no-store");
   }
 
   void handleLogo(int fd, const std::string&, const std::string&) {
@@ -492,7 +494,7 @@ class HttpControl {
     return o;
   }
 
-  void respond(int fd, int status, const char* ctype, const std::string& body) {
+  void respond(int fd, int status, const char* ctype, const std::string& body, const char* cache = "no-store") {
     const char* reason = status == 200 ? "OK" : status == 202 ? "Accepted"
                          : status == 400 ? "Bad Request" : status == 401 ? "Unauthorized"
                          : status == 404 ? "Not Found" : status == 413 ? "Payload Too Large"
@@ -501,9 +503,9 @@ class HttpControl {
     std::string h = "HTTP/1.0 " + std::to_string(status) + " " + reason + "\r\n";
     h += "Content-Type: " + std::string(ctype) + "\r\n";
     h += "Content-Length: " + std::to_string(body.size()) + "\r\n";
-    // Never cached: the page and its script (GET /app.js) must come from the same
-    // build, and every API answer is live state.
-    h += "Cache-Control: no-store\r\n";
+    // Not cached, but for a script asked for by its version (handleScript): the page and its
+    // script must come from the same build, and every API answer is live state.
+    h += "Cache-Control: " + std::string(cache) + "\r\n";
     h += "Connection: close\r\n\r\n";
     ::send(fd, h.data(), h.size(), 0);
     ::send(fd, body.data(), body.size(), 0);

@@ -29,7 +29,9 @@ const server = createServer((req, res) => {
     return send(res, 200, 'text/html', storedPage().html, GZIP);
   }
   if (path === '/app.js') {
-    return send(res, 200, 'text/javascript; charset=utf-8', storedPage().js, GZIP);
+    const { js, v } = storedPage();   // kept when it was asked for by its version (page_split.h kPageScriptKeep)
+    const keep = url.searchParams.get('v') === v ? { 'cache-control': 'private, max-age=31536000, immutable' } : {};
+    return send(res, 200, 'text/javascript; charset=utf-8', js, { ...GZIP, ...keep });
   }
   if (path === '/logo.svg') {
     return send(res, 200, 'image/svg+xml', storedPage().logo, GZIP);

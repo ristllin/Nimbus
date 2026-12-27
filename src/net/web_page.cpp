@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstring>
 
+#include "nimbus/net/page_split.h"
 #include "web/page_gz.h"      // GENERATED: the bodies (tools/gen_web_page.py, from include/web/ui_*.h)
 #include "web_admission.h"    // big responses trickle or answer busy (internal SRAM)
 
@@ -19,35 +20,42 @@
 //
 // CUM-565: the page goes out as two responses (nimbus/net/page_split.h). Both go through the
 // internal-SRAM admission: they trickle, or answer a busy reply when memory is short (and to
-// the cloud relay while a turn is in flight); the HTML busy page reloads itself, and the script
+// the cloud relay while a turn is in flight), and go out as a card stream (web_admission.h): the
+// library's chunked response stalls on its in-flight credits, 5 to 8 s for the script on the bench
+// where a paced body of the same size took 2 to 3 (lane E2-PAGE1). The HTML busy page reloads itself, and the script
 // tag reloads the page when app.js fails to load.
 //
-// no-store on both, so a browser never pairs a fresh page with a script cached before an update.
+// no-store on the page and on a script nobody asked for by its version, so a browser never pairs a fresh page with a
+// script cached before an update; the script of this version, asked for by it, is kept (page_split.h).
 namespace nimbus::net {
 namespace {
 
-void sendStored(AsyncWebServerRequest* r, const char* type, const uint8_t* gz, size_t len, bool html) {
-  AwsResponseFiller fill = [gz, len](uint8_t* buf, size_t maxLen, size_t index) -> size_t {
-    if (index >= len) return 0;   // past the end: response complete
-    const size_t take = std::min(maxLen, len - index);
-    std::memcpy(buf, gz + index, take);
-    return take;
-  };
-  if (!admission::admit(r, len, html, fill)) return;
-  AsyncWebServerResponse* res = r->beginChunkedResponse(type, fill);
+void sendStored(AsyncWebServerRequest* r, const char* type, const uint8_t* gz, size_t len, bool html, const char* cache) {
+  if (admission::decide(r, len) == nimbus::cloud::ServeDecision::Busy) return admission::sendBusy(r, html);
+  AsyncWebServerResponse* res = admission::cardStream(
+      r, type, [len](admission::CardOpen& o) { return o.ready(len); },
+      [gz, len, at = size_t(0)](uint8_t* buf, size_t cap, size_t& n) mutable {
+        n = std::min(cap, len - at);
+        if (!n) return CardStep::End;
+        std::memcpy(buf, gz + at, n);
+        at += n;
+        return CardStep::Data;
+      });
   res->addHeader("Content-Encoding", "gzip");
-  res->addHeader("Cache-Control", "no-store");
+  res->addHeader("Cache-Control", cache);
   r->send(res);
 }
 
 }  // namespace
 
 void sendConfigPage(AsyncWebServerRequest* r) {
-  sendStored(r, "text/html", web_page_gz::kHtml, sizeof web_page_gz::kHtml, /*html=*/true);
+  sendStored(r, "text/html", web_page_gz::kHtml, sizeof web_page_gz::kHtml, /*html=*/true, "no-store");
 }
 
 void sendPageScript(AsyncWebServerRequest* r) {
-  sendStored(r, "text/javascript; charset=utf-8", web_page_gz::kScript, sizeof web_page_gz::kScript, /*html=*/false);
+  const bool same = r->hasParam("v") && r->getParam("v")->value() == web_page_gz::kScriptV;
+  sendStored(r, "text/javascript; charset=utf-8", web_page_gz::kScript, sizeof web_page_gz::kScript, /*html=*/false,
+             same ? kPageScriptKeep : "no-store");
 }
 
 void sendLogo(AsyncWebServerRequest* r) {

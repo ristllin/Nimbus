@@ -23,6 +23,7 @@ silently serving the old page. The pre-commit hook webui-nimbusd-check runs it.
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -104,6 +105,10 @@ def main() -> None:
     lines.append("};")
     lines.append("inline constexpr size_t kWebUiPartCount = "
                  "sizeof(kWebUiParts) / sizeof(kWebUiParts[0]);")
+    lines.append("")
+    lines.append("// The version of the script fragment: its tag asks for it by this name, so a browser may keep it")
+    lines.append("// (nimbus/net/page_split.h).")
+    lines.append(f'inline constexpr char kWebUiScriptV[] = "{hashlib.sha256(parts[-1].encode()).hexdigest()[:12]}";')
     lines.append("")
     lines.append("// The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim")
     lines.append("// from include/web/ui_logo.h.")

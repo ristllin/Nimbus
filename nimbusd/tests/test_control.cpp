@@ -4,6 +4,11 @@
 // contract the Phase-1 sidecar forwards to: health, readiness, snapshot reads
 // that don't need the engine, MCP dispatch onto the engine thread, and the
 // web-token gate.
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
 #include <chrono>
 #include <string>
 #include <thread>
@@ -95,6 +100,33 @@ static void checkFormData(ndtest::Ctx& c, DaemonHttpTransport& client, int port,
   c.ok(postForm(client, port, token, "devName", "Form Name", r) && r.status == 200,
        "a FormData hosted field -> 200");
   c.eq(rig.settings().devName, "Form Name", "and it applies");
+}
+
+// The head of the answer to GET `path`, as it stands on the socket.
+static std::string headOf(int port, const std::string& path) {
+  sockaddr_in to{};
+  to.sin_family = AF_INET;
+  to.sin_port = htons((uint16_t)port);
+  to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  std::string out;
+  if (fd >= 0 && ::connect(fd, (sockaddr*)&to, sizeof to) == 0) {
+    const std::string req = "GET " + path + " HTTP/1.0\r\n\r\n";
+    ::send(fd, req.data(), req.size(), 0);
+    char buf[4096];
+    for (ssize_t n; (n = ::recv(fd, buf, sizeof buf, 0)) > 0;) out.append(buf, (size_t)n);
+  }
+  if (fd >= 0) ::close(fd);
+  return out.substr(0, out.find("\r\n\r\n") + 2);
+}
+
+// The page's script is asked for once per version (nimbus/net/page_split.h), the same rule as on the device.
+static void checkScriptCache(ndtest::Ctx& c, int port) {
+  const std::string own = std::string("/app.js?v=") + kWebUiScriptV, never = "Cache-Control: no-store\r\n";
+  c.ok(headOf(port, own).find("Cache-Control: private, max-age=31536000, immutable\r\n") != std::string::npos,
+       "the script of this version may be kept by the browser");
+  for (const std::string& path : {std::string("/"), std::string("/app.js"), std::string("/app.js?v=0"), own + "0"})
+    c.ok(headOf(port, path).find(never) != std::string::npos, "never kept: " + path);
 }
 
 // The web chat surface: the static page (ungated) plus the gated replies route.
@@ -213,6 +245,7 @@ int main() {
 
   // ---- the web chat surface: static page (ungated) + replies (gated) --------
   checkWebChat(c, client, port, token);
+  checkScriptCache(c, port);
 
   // ---- the page's FormData posts (multipart/form-data) ----------------------
   checkFormData(c, client, port, token, rig);

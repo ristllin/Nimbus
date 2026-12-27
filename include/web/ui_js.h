@@ -15,7 +15,11 @@
 // reopened literal starts with that newline, so the code lines stay byte-identical).
 
 static const char UI_JS[] PROGMEM = R"=====(<script>
+document.documentElement.classList.remove('authlock');document.getElementById('boot').remove();
 )====="
+// The line above: the shell hides the app and says "Loading..." until this script runs (lane E2-PAGE1), first here, so a
+// mistake further down cannot leave it hidden.
+//
 // An error never vanishes (lane E2-PAGE1). From 6.0.0 to 6.4.1 applyState read a variable a cleanup had removed; the
 // loader's empty catch hid it, and every control wired after that line did nothing. So:
 //  - _tell shows an error in the browser's console, once.

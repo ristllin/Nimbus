@@ -5,7 +5,8 @@ The readable fragments (include/web/ui_*.h, in the order of include/web_pages.h)
 link them: it links this file's output, the finished bodies of its two page routes as gzip, and sends them with
 Content-Encoding: gzip (src/net/web_page.cpp). Per engine, because a fragment may hold parts for one engine only:
 
-  GET /        every fragment but the last, then the script tag (nimbus/net/page_split.h kPageScriptTag)
+  GET /        every fragment but the last, then the script tag (nimbus/net/page_split.h pageScriptTag), which names
+               the script by kScriptV, a hash of its packed bytes: a browser keeps a script asked for by that name
   GET /app.js  the last fragment without its <script> tags
 
 and, for both engines, GET /logo.svg (include/web/ui_logo.h).
@@ -21,6 +22,7 @@ Usage, from the repo root:
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -95,7 +97,7 @@ def logo() -> str:
 
 
 def bodies(engine: int) -> "tuple[str, str]":
-    """(GET / body, GET /app.js body) of this engine's image."""
+    """(GET / body without its script tag, GET /app.js body) of this engine's image."""
     order = concat.fragment_order()
     parts = [payload((WEB / f"{n}.h").read_text(encoding="utf-8"), engine, n) for n in order]
     if engine == 2 and "".join(parts) != "".join(concat.fragment_payload(WEB / f"{n}.h") for n in order):
@@ -103,30 +105,38 @@ def bodies(engine: int) -> "tuple[str, str]":
     last = parts.pop()
     if not (last.startswith(OPEN) and last.endswith(CLOSE)):
         die(f"the last fragment ({order[-1]}) must be exactly <script>...</script> and a newline")
-    return "".join(parts) + script_tag(), last[len(OPEN) : -len(CLOSE)]
+    return "".join(parts), last[len(OPEN) : -len(CLOSE)]
 
 
-def wanted() -> "list[tuple[str, str, bytes]]":
-    """(array name, what it is, unpacked bytes), in file order: engine 2's two bodies, engine 1's, the logo."""
-    out = []
-    for engine in (2, 1):
-        html, js = bodies(engine)
-        out += [("kHtml", "GET /", html.encode()), ("kScript", "GET /app.js", js.encode())]
-    return out + [("kLogo", "GET /logo.svg", logo().encode())]
+def named(tag: str, v: str) -> str:
+    """The tag that asks for the script by its version (page_split.h pageScriptTag)."""
+    return tag.replace("app.js", f"app.js?v={v}", 1)
 
 
 def render(old: str) -> str:
     """The header. `old` is the current file: its streams are kept where they already hold the wanted text."""
-    want = wanted()
-    had = gz_embed.arrays(old)
-    kept = [b for _n, b in had] if [n for n, _b in had] == [n for n, _w, _d in want] else [None] * len(want)
-    blocks = []
-    for (name, what, data), prev in zip(want, kept):
-        blob = gz_embed.packed_as(prev, data)
-        blocks.append(f"// {what}: {len(data)} B, {len(blob)} B packed.\n{gz_embed.c_array(name, blob)}\n")
+    had = [b for _n, b in gz_embed.arrays(old)]
+    kept = iter(had if len(had) == 5 else [None] * 5)
+
+    def block(name: str, what: str, data: bytes, blob: bytes) -> str:
+        return f"// {what}: {len(data)} B, {len(blob)} B packed.\n{gz_embed.c_array(name, blob)}\n"
+
+    def engine(n: int) -> str:
+        html, js = (b.encode() for b in bodies(n))
+        old_html, old_js = next(kept), next(kept)
+        script = gz_embed.packed_as(old_js, js)
+        v = hashlib.sha256(script).hexdigest()[:12]
+        html += named(script_tag(), v).encode()
+        return (
+            block("kHtml", "GET /", html, gz_embed.packed_as(old_html, html))
+            + block("kScript", "GET /app.js", js, script)
+            + f'static constexpr char kScriptV[] = "{v}";\n'
+        )
+
+    e2, e1, mark = engine(2), engine(1), logo().encode()
     return (
-        f"{TOP}\n#{ENGINE2_ONLY}\n{blocks[0]}{blocks[1]}#else\n{blocks[2]}{blocks[3]}#endif\n{blocks[4]}"
-        "\n}  // namespace web_page_gz\n"
+        f"{TOP}\n#{ENGINE2_ONLY}\n{e2}#else\n{e1}#endif\n"
+        f"{block('kLogo', 'GET /logo.svg', mark, gz_embed.packed_as(next(kept), mark))}\n}}  // namespace web_page_gz\n"
     )
 
 
