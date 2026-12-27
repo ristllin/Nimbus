@@ -11,6 +11,7 @@
 #include <string>
 
 #include "nimbus/harness/plain/ability_gate.h"
+#include "nimbus/orch/file_aids.h"       // detail::join
 #include "nimbus/orch/path_rules.h"      // storePathFor, pathRuleFor
 #include "nimbus/orch/place_words.h"     // thePage
 #include "nimbus/orch/spend_ceiling.h"   // paidCallAllowed
@@ -136,11 +137,12 @@ inline std::string fileName(const std::string& stem, unsigned n, const char* mim
 
 inline std::string savedLine(const Made& m) {
   namespace tr = tool_results;
-  std::string s = tr::kSaved + m.path + " (" + std::to_string((unsigned long)m.bytes) + tr::kBytes + m.as + ")";
-  if (!m.shows.empty()) s += "\n" + m.shows;
-  if (m.reach == Reach::Send) return s + tr::kToSend;
-  if (m.reach == Reach::Here) return s + tr::kShown;
-  return s + tr::kInFiles + orch::thePage() + ".";
+  using orch::aids::detail::Num;
+  using Text = std::string_view;
+  const bool files = m.reach == Reach::Files;
+  return orch::aids::detail::join({tr::kSaved, m.path, " (", Num(m.bytes), tr::kBytes, m.as, ")", m.shows.empty() ? Text() : Text("\n"),
+                                   m.shows, files ? tr::kInFiles : m.reach == Reach::Send ? tr::kToSend : tr::kShown,
+                                   files ? Text(orch::thePage()) : Text(), files ? Text(".") : Text()});
 }
 
 struct Deps {
@@ -161,7 +163,7 @@ __attribute__((noinline)) inline std::unique_ptr<Ask> askOf(ArduinoJson::JsonObj
 
 __attribute__((noinline)) inline orch::ToolResult answerOf(const Made& m) {
   if (m.ok) return orch::ToolResult::ok(savedLine(m));
-  const std::string why = tool_results::kNotMade + m.why;
+  const std::string why = orch::aids::detail::join({tool_results::kNotMade, m.why});
   return m.account ? orch::ToolResult::failAccount(why) : orch::ToolResult::fail(why);
 }
 
