@@ -226,8 +226,11 @@ class Proof:
         self.set_up = {text for _, text in made}
 
     def check_kept(self, d: Daemon, what: str) -> None:
+        # The first start answers while it still takes the conversation over and reads the older rows.
+        talk.wait_for(lambda: not d.get("/api/state")["turnInFlight"], "the end of the start's work")
+        settled(d, self.chats)
         now = answers.snapshot(d)
-        lost = answers.differences(self.answers_were, now, answers.USED if what in ("back", "again") else ())
+        lost = answers.differences(self.answers_were, now, {"back": answers.BACK, "again": answers.USED}.get(what, ()))
         need(not lost, f"{what}: {len(lost)} answers of the page differ: {'; '.join(lost[:40])}")
         now_files = files(d.data)
         gone = [k for k, v in self.was_files.items() if now_files.get(k) != v]
@@ -244,7 +247,8 @@ class Proof:
     def check_turns(self, data: Path, request: dict, asked: str, what: str) -> tuple[int, int]:
         """This release's store holds exactly the turns that have to come along (holds.expected_import), in the old order,
         and so does the request. What lies before them is in the summary the old release had made, or it is only
-        searched: the request says so."""
+        searched: the request says so, itself or in the summary this release makes in a quiet minute when the conversation
+        is as long as the model allows (self.condensed: how many of the turns are in that one)."""
         model = ("router " if "/router/" in request["wire"] else "") + request["model"]
         need(model in IMPORT_BUDGET, f"no import budget is written down for {model} (holds.IMPORT_BUDGET)")
         want = expected_import(self.open, IMPORT_BUDGET[model])
@@ -254,13 +258,14 @@ class Proof:
             len(have) == want,
             f"{what}: {len(have)} turns came along; of {len(was)} rows {want} fit in {IMPORT_BUDGET[model]} bytes for {model}",
         )
-        self.compare(request, asked, was, have, what)
+        self.condensed = len(have) - self.compare(request, asked, was, have, what)
         left = len(was) - len(have)
         said = re.search(
             r"The (\d+) earlier messages? before .{1,60}? (?:is|are) not shown: search finds", json.dumps(request)
         )
         need(
-            left == (int(said[1]) if said else 0), f"{what}: {left} older rows, and the request says {said and said[0]}"
+            self.condensed or left == (int(said[1]) if said else 0),
+            f"{what}: {left} older rows, and the request says {said and said[0]}",
         )
         return len(have), left
 
@@ -303,11 +308,12 @@ class Proof:
         self.member(d)
         d.stop()
         self.peak = max(self.peak, d.peak_kb)
+        here = f"yes, the newest {have}" + (f", {self.condensed} of them in v6's own summary" if self.condensed else "")
+        here += f" and the summary of {self.covered}" if self.covered else ""
+        here += f"; search finds the other {self.older}" if self.older else ""
         self.table |= {"rows before": str(len(self.was)), "rows after": str(len(page[: len(self.was)])), "order equal": "yes",
-                       "in the first request": f"yes, the newest {have}" + (f" and the summary of {self.covered}" if self.covered
-                       else "") + (f"; it says that search finds the other {self.older}" if self.older else "")}  # fmt: skip
-        self.note("forward", f"engine 2, {found[1]} rows imported, {have} of {len(self.open)} rows in the first request to {request['model']}, "
-                             f"as they have to be{f', {self.covered} in the summary' if self.covered else ''}, "
+                       "in the first request": here}  # fmt: skip
+        self.note("forward", f"engine 2, {found[1]} rows imported; in the first request, to {request['model']}: {here}; "
                              f"all {len(self.was)} on the page, no answer of the page is another, list {list_mark(page[: len(self.was)])}")  # fmt: skip
 
     def check_uses(self, d: Daemon, request: dict) -> None:

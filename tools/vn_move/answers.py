@@ -91,6 +91,12 @@ def all_grow(was, now) -> bool:
     return len(a) == len(b) and all(int(x) <= int(y) for x, y in zip(a, b, strict=True))
 
 
+def as_many_memories(was, now) -> bool:
+    """ "2 memories, 392 messages": the first figure is not smaller."""
+    a, b = (re.match(r"(\d+) memor", str(x)) for x in (was, now))
+    return bool(a and b) and int(a[1]) <= int(b[1])
+
+
 def some_days_later(was, now) -> bool:
     """The same time of the day, at most eight days on."""
     return isinstance(now, (int, float)) and 0 <= now - was <= 8 * DAY and (now - was) % DAY in (0, 3600, DAY - 3600)
@@ -175,6 +181,11 @@ USED: tuple[Allowed, ...] = (
     Allowed("/api/orch", r"\.usage\.ceiling\.spentCents", "the same amount", grows),
     Allowed("/api/mem/vector?limit=200", r".*\.lastRecallHours", "a search found this memory", grows),
 )
+BACK: tuple[Allowed, ...] = (
+    *USED,
+    Allowed("/api/health", r"\.components\[Memory\]\.detail", "b6f9802 and v4.5.13 count the messages they have in memory, and after a "
+            "start of their own on their own data that is the newest part", as_many_memories),
+)  # fmt: skip
 
 
 def snapshot(d: Daemon) -> dict[str, object]:

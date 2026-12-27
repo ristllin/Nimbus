@@ -263,7 +263,7 @@ class Comparing(unittest.TestCase):
         self.assertEqual(dict(rows), answers.SMALL)
 
     def test_every_allowed_difference_has_a_reason_and_a_route(self):
-        for a in (*answers.ALLOWED, *answers.USED):
+        for a in (*answers.ALLOWED, *answers.BACK):
             self.assertTrue(a.why)
             self.assertIn(a.route, answers.ROUTES)
 
