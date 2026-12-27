@@ -1,5 +1,6 @@
 #include "web_memory.h"
 #include "nimbus/sd_recovery.h"   // E2-B4: the not-answering lines
+#include "episodic_page.h"   // the answer of GET /api/mem/episodic; PageRowsScope
 #include "web_admission.h"   // big pages trickle or answer busy (internal SRAM)
 #include "../sys/ps_json.h"   // PSRAM-backed JsonDocument (episodic GET)
 #include "nimbus/orch/orch_schema.h"  // ORCH_D_DEVICE - the Tools tab device rows can't drift
@@ -289,6 +290,7 @@ void handleVectorGet(AsyncWebServerRequest* r) {
       }
     } else {
       // Browse: getAll() is importance-desc; window [offset, offset+limit).
+      const PageRowsScope largeFirst;   // a copy of the whole store (E2-FIX650, 109)
       const auto all = mem::vectors().getAll();
       for (int i = offset; i < (int)all.size() && i < offset + limit; i++) {
         const auto& e = all[(size_t)i];
@@ -480,8 +482,6 @@ void handleConfigPut(AsyncWebServerRequest* r) {
 // ---- episodic ----
 void handleEpisodicGet(AsyncWebServerRequest* r) {
   if (authBlocked(r)) return;  // strict gate (owner R2)
-  mem::WebLock card;   // episodic query/count shared with the turn task's captureMessage
-  if (!card) return net::admission::sendCardBusy(r);
   MsgQuery q;
   q.limit = qparam(r, "limit", "50").toInt();
   if (q.limit <= 0 || q.limit > 200) q.limit = 50;
@@ -511,38 +511,11 @@ void handleEpisodicGet(AsyncWebServerRequest* r) {
   // - serializing to a PSRAM buffer alone still built the ~150-200 KB node pool
   // on internal heap (prism Release-A finding, HIGH).
   JsonDocument d(&agent::PsramJsonAllocator::instance());
-  JsonArray arr = d["messages"].to<JsonArray>();
-  nimbus::orch::EpiQueryInfo qinfo;
-  for (const auto& m : mem::episodic().query(q, &qinfo)) {
-    JsonObject o = arr.add<JsonObject>();
-    o["id"] = m.id; o["session"] = m.sessionId; o["ts"] = m.tsHours;
-    o["role"] = m.role; o["kind"] = kindName(m.kind);
-    o["text"] = m.text; o["blob"] = m.blobPath;
-    o["tags"] = m.tags;   // "from:<sender>" on user rows (unified chat label)
-    // Channel is DERIVED from the sessionId (== the routing chatId): the pseudo
-    // channels are literal, anything else is a Telegram chat id. Serves the
-    // unified chat view's per-bubble channel chip with zero storage change.
-    o["channel"] = (m.sessionId == "web")    ? "web"
-                 : (m.sessionId == "voice")  ? "voice"
-                 : (m.sessionId == "serial") ? "serial"
-                 : (m.sessionId == "system") ? "system"
-                                             : "telegram";
+  {
+    mem::WebLock card;   // episodic query/count shared with the turn task's captureMessage
+    if (!card) return net::admission::sendCardBusy(r);
+    episodicPage(mem::episodic(), q, mem::episodicIndexComplete(), d);
   }
-  d["total"] = mem::episodic().messageCount();
-  // false while older rows on the card are still being indexed after a restart
-  // (or the index stopped at its cap): `total` is then a lower bound, not the store.
-  d["indexComplete"] = mem::episodicIndexComplete();
-  // Say how far back this answer actually looked - "no results" from a bounded
-  // read is not the same claim as "it never happened".
-  d["searchedTo"]  = nimbus::orch::AppendLogEpisodicStore::civilDate(qinfo.searchedToDay);
-  d["olderExists"] = qinfo.olderExists;
-  d["nextBefore"]  = qinfo.nextBefore;
-  d["coldFiles"]   = qinfo.coldFiles;   // what the deep read actually cost
-  d["coldBytes"]   = (unsigned long)qinfo.coldBytes;
-  // `text` uses the shared word rule (any word matches; 2+ words rank best-first
-  // and keep only the best `limit`): rows that matched in the range searched,
-  // which can exceed the rows returned.
-  d["matched"]     = qinfo.matched;
   // PSRAM + chunked (Glass Box A4 hardening): with trace rows a 200-row response
   // reaches ~150-200 KB - serializing into an internal-heap String here would
   // spike the AsyncTCP task straight through the TLS danger floor. Serialize
