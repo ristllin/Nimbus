@@ -163,10 +163,10 @@ static void test_sml2_only_the_speech_service_marks_a_failed_note() {
   TEST_ASSERT_TRUE(bodyOf(tts, "void setWhy(").find("fail->account = account;") != std::string::npos);   // each reason sets it
   // The missing key (engine 1), the closed gate, the refusal, and no voice left anywhere (engine 2, lane E2-ABL1).
   TEST_ASSERT_EQUAL_size_t(4, count(tts, "true);"));
-  const std::string synth = bodyOf(tts, "size_t synthesizeToFile(");
+  const std::string synth = bodyOf(tts, "TtsResult synthesizeOver(");
   for (const char* gate : {"if (prov.key.length() == 0) {", "if (!gv.open) {"})
-    TEST_ASSERT_TRUE_MESSAGE(between(synth, gate, "return 0;").find("true);") != std::string::npos, gate);
-  TEST_ASSERT_TRUE(bodyOf(tts, "void noteRefusal(").find("true);") != std::string::npos);
+    TEST_ASSERT_TRUE_MESSAGE(between(synth, gate, "return res;").find("true);") != std::string::npos, gate);
+  TEST_ASSERT_TRUE(bodyOf(tts, "void nameRefusal(").find("true);") != std::string::npos);
   // No answer at all is not a refusal: its own reason comes after, unmarked.
   const std::string send = bodyOf(tts, "TtsResult requestAndStream(");
   TEST_ASSERT_TRUE(before(send, "noteRefusal(", "if (status == 0) setWhy(fail, \"the voice provider did not answer in time\");"));
