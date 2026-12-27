@@ -35,7 +35,10 @@ std::string head() {
 namespace agent {
 namespace store {
 bool providerHasKey(const String& p) { return fakes::keyed.count(p.c_str()) > 0; }
-bool providerOverBudget(const String& p) { return fakes::ledgerAsked = true, fakes::overBudget.count(p.c_str()) > 0; }
+bool overBudgetNow(const String& p, bool& over) {
+  over = fakes::overBudget.count(p.c_str()) > 0;
+  return fakes::ledgerAsked = true;
+}
 String providerPriority() { return String(fakes::order.c_str()); }
 String fallbackRulesJson() { return String(fakes::rules.c_str()); }
 String resolvedOrchHost() { return String(fakes::head().c_str()); }
@@ -46,6 +49,7 @@ String telegramToken() { return String("token"); }
 uint64_t priceSpendMicro(const nimbus::orch::TurnSpend&) { return 0; }
 size_t priceSpendParts(const nimbus::orch::TurnSpend&, agent::spend::Part*, size_t) { return 0; }
 void recordSideSpend(const nimbus::orch::TurnSpend&, const char*) {}
+void recordProviderCall(const String&) {}
 void providerCapRules(std::vector<nimbus::orch::CapRule>& out) { out = fakes::caps; }
 void providerPeriodSeeds(std::vector<std::pair<std::string, uint64_t>>&) {}
 uint64_t todayMicro() { return 0; }

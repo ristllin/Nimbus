@@ -1,10 +1,13 @@
 #include "degraded_device.h"
 
+#include <algorithm>
 #include <cstring>
 #include <mutex>
 #include <new>
+#include <string>
+#include <vector>
 
-#include "nimbus/harness/plain/chat_binding.h"   // answeredWithout
+#include "nimbus/harness/plain/chat_binding.h"   // fallbackPicks
 #include "nimbus/harness/plain/head_slot.h"      // kHeadSlots
 #include "nimbus/orch/model_choices.h"           // choiceItems: his order of providers
 
@@ -224,13 +227,20 @@ bool othersAnswer(const std::string& except) {
   plain::FallbackPlan plan;
   plan.rulesJson = store::fallbackRulesJson().c_str();
   plan.priority = choiceItems(std::string(store::providerPriority().c_str()));
-  plan.open = [now](const std::string& p) {
-    const String slug(p.c_str());
+  // Each service is asked here, and the rules get the list: a question asked through them has no bound the stack gate can read.
+  std::vector<std::string> open;
+  for (const char* p : plain::kHeadSlots) {
+    const String slug(p);
+    if (except == p || !store::providerHasKey(slug)) continue;
+    bool over = false;
+    (void)store::overBudgetNow(slug, over);   // sends the owner no notice of its own
     std::string why;
-    return store::providerHasKey(slug) &&
-           !plain::headHeld(p, std::string(storedKeyOf(p).c_str()), store::providerOverBudget(slug), now, why);
-  };
-  return plain::answeredWithout(except, head, std::move(plan));
+    if (!plain::headHeld(p, std::string(storedKeyOf(p).c_str()), over, now, why)) open.push_back(p);
+  }
+  const auto isOpen = [&open](const std::string& p) { return std::find(open.begin(), open.end(), p) != open.end(); };
+  if (isOpen(head.provider)) return true;
+  plan.open = isOpen;
+  return !plain::fallbackPicks(plan, plain::fallbackContext(head)).empty();
 }
 #endif
 
