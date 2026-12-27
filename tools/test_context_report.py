@@ -154,9 +154,9 @@ def test_cross_turn_sample_needs_a_previous_request_since_boot(old):
 
 def test_costs_three_ways(old):
     c = old["cache"]["mistral/mistral-large-4-0"]["usd"]
-    # ledger: 185,722 x $2 + 2,014 x $6; repo row with cache: 85,626 x $2 + 100,096 x $0.20 + out;
-    # published: 85,626 x $0.70 + 100,096 x $0.07 + 2,014 x $2.10
-    assert c == {"ledger": 0.38, "repo_cache": 0.2, "published": 0.07}
+    # ledger: 185,722 x $0.70 + 2,014 x $2.10; repo row with cache: 85,626 x $0.70 + 100,096 x $0.07 + out;
+    # published: the same figures since the header's row is the page's own (22 Dec 2026)
+    assert c == {"ledger": 0.13, "repo_cache": 0.07, "published": 0.07}
 
 
 def test_wall_time_from_the_boot_line(old):
@@ -295,8 +295,8 @@ def test_anthropic_share_counts_cache_outside_input(tmp_path):
     for key in ("anthropic/claude-sonnet-5-5", "cumulo/anthropic/claude-sonnet-5-5"):
         assert c[key]["prompt"] == 100000 and c[key]["cached_share_pct"] == 90.0
         assert c[key]["in_turn_ceiling_pct"] == 75.0
-        # 1,000 x $2 + 90,000 x $0.20 + 9,000 x $2.50 + 100 x $10 per million, priced at the upstream's row
-        assert c[key]["usd"]["ledger"] == round((1000 * 2 + 90000 * 0.2 + 9000 * 2.5 + 100 * 10) / 1e6, 2)
+        # 1,000 x $2 + 90,000 x $0.10 + 9,000 x $2.50 + 100 x $10 per million, priced at the upstream's row
+        assert c[key]["usd"]["ledger"] == round((1000 * 2 + 90000 * 0.1 + 9000 * 2.5 + 100 * 10) / 1e6, 2)
 
 
 PHANTOM = """\
@@ -372,7 +372,7 @@ def test_next_turn_round0_share_per_host(tmp_path):
 
 def test_repo_price_rows_come_from_the_header():
     rows = cr.repo_price_rows()
-    assert rows[("mistral", "mistral-large-4-0")][:2] == (2.0, 6.0)
+    assert rows[("mistral", "mistral-large-4-0")][:2] == (0.7, 2.1)
     assert rows[("anthropic", "claude-haiku-5-5")][2] == 0.01
 
 
