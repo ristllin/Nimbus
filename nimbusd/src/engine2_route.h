@@ -143,6 +143,7 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
   };
   r.idle = [&host](bool waiting) { return host.idle(waiting); };
   r.bootAnswer = [&host] { return host.takeBootAnswer(); };
+  r.bootRefused = [&host] { return host.takeBootRefused(); };
   r.bootMember = [&host](const std::string& chat) { host.bootMember(chat); };
   r.recheck = [&host] { return host.parkUpkeep(); };
   r.mcp = [&host](const std::string& rpc, const nimbus::orch::Principal& who) { return host.mcpCall(rpc, who); };   // G26   // lane E2-Z2 (G01): engine 2's re-check and back line

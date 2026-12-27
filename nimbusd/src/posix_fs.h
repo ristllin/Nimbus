@@ -141,10 +141,15 @@ class PosixEpiFs : public nimbus::orch::EpiFs {
   }
 
   std::string readAll(const std::string& path) const override {
+    // A stream that meets an error in the middle ends there and says nothing: the size tells (lane E2-MOV1).
     std::string out;
-    fsutil::readFile(path, out);
+    for (int i = 0; i < 2; ++i)
+      if (fsutil::readFile(path, out) && (long)out.size() >= size(path)) return out;
+    if (size(path) > 0) readShort_ = path.substr(path.rfind('/') + 1);
     return out;
   }
+  // The last file readAll could not read to its end, "" for none.
+  const std::string& readShort() const { return readShort_; }
 
   long size(const std::string& path) const override {
     struct stat st;
@@ -153,6 +158,10 @@ class PosixEpiFs : public nimbus::orch::EpiFs {
   }
 
   std::string readRange(const std::string& path, long offset, long len) const override {
+    const std::string got = readRangeOnce(path, offset, len);
+    return got.empty() && len > 0 ? readRangeOnce(path, offset, len) : got;   // one failed read may be the moment's
+  }
+  static std::string readRangeOnce(const std::string& path, long offset, long len) {
     if (offset < 0 || len < 0) return std::string();
     std::ifstream f(path, std::ios::binary);
     if (!f) return std::string();
@@ -191,6 +200,9 @@ class PosixEpiFs : public nimbus::orch::EpiFs {
     struct stat st;
     return stat(path.c_str(), &st) == 0;
   }
+
+ private:
+  mutable std::string readShort_;
 };
 
 }  // namespace nimbusd

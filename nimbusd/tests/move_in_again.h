@@ -2,7 +2,9 @@
 // Lane E2-MOV1, the cures of the second review, included by test_move_in.cpp after move_in_review.h:
 //   (r) a summary the older release makes on a way back leaves out no turn of it (a cut first import:
 //       test_tx_migrate, at every write);
-//   (s) an instance that has moved stays on engine 2 when a day's file cannot be read, and its import waits.
+//   (s) an instance that has moved stays on engine 2 when a day's file cannot be read, and its import waits;
+//   (t) names a refused start wrote are of its own rows, and a summary made then covers none of the older ones;
+//   (u) a day's file that is read short when the history is read: no import at this start, and no number twice.
 
 namespace {
 
@@ -120,7 +122,75 @@ void caseUnreadableLater(ndtest::Ctx& c) {
   c.ok(!has(body, "Porto") && !has(body, "9921") && has(body, "What do you know?"), "and nothing of it is back at the next start");
 }
 
+// What two messages leave there on rows of both releases: no summary, but the row its window starts at.
+const char kWindowOnly[] = "owner\x1f" "240\x1f" "3\x1f" "0\x1f" "2;m00000003\x1f" "0\x1f" "0\x1f" "\x1e";
+
+// A start that is refused: the earlier engine answers one message, and makes a summary of what it can page when `summary`.
+void refusedOnce(ndtest::Ctx& c, const Data& d, bool summary) {
+  const std::string obstacle = d.dir + "/before-v6.part";
+  nimbusd::fsutil::writeFileAtomic(obstacle + "/episodic/" + kD1 + ".jsonl.tmp/x", "in the way");
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig::Options opt;
+  opt.dataDir = d.dir;
+  opt.embeddings = false;
+  opt.embedDims = 64;
+  nimbusd::NimbusdRig rig(cfg, opt);
+  c.ok(!nimbusd::moveInRefusal().empty(), "the first start is refused");
+  const std::string row = rig.captureEngine2Row(nimbusd::kWebChatId, "user", "Are you still there?", "from:Owner");
+  const std::string last = rig.captureEngine2Row(nimbusd::kWebChatId, "assistant", "Yes.", "out:reply,turn:" + row);
+  if (summary) record(d, "owner", (int)nimbus::orch::tx::rowIdNumber(last), "1. You asked whether I am there.");
+  else nimbusd::fsutil::writeFileAtomic(d.dir + "/mem/chatsum.txt", kWindowOnly);
+  ndtest::rmTree(obstacle);
+}
+
+void caseNamesOfARefusedStart(ndtest::Ctx& c) {
+  std::printf("  (t) a refused start answers, on rows of both releases; and one that makes a summary\n");
+  for (const bool both : {true, false})
+    for (const bool summary : {false, true}) {
+      Data d("refused-names");
+      both ? mixed(d) : oldest(d);
+      const int rows = countOf(d.days(), "\"sid\":");
+      refusedOnce(c, d, summary);
+      Instance in(d.dir);
+      c.eq(nimbusd::moveInRefusal(), "", "the next start moves");
+      c.eqi(in.imported(), rows + 2, "with every row");
+      const std::string body = in.request("and now?");
+      inOrder(c, body, {"My sister lives in Porto.", "Are you still there?", "and now?"}, "in their order");
+      c.ok(there(d.dir + "/before-v6/chatsum.txt") && !has(body, "You asked whether"), "the summary made without them is kept aside");
+    }
+}
+
+void caseIndexReadShort(ndtest::Ctx& c) {
+  std::printf("  (u) a day's file is read short when the history is read\n");
+  Data d("short-index");
+  mixed(d);
+  nimbusd::MoveIn move(d.dir);
+  c.eq(move.run(), "", "the move read it whole");
+  const uint64_t top = (uint64_t)newestNumber(d);
+  c.eqi((long)move.seq(3), (long)top, "new rows are numbered past every row, though the index ends at 3");
+  if (::geteuid() == 0) return c.ok(true, "skipped as root: a file cannot be made unreadable");
+  nimbusd::PosixEpiFs fs;
+  (void)fs.readAll(d.path(kD1));
+  c.eq(fs.readShort(), "", "a whole file is not short, nor is one that is not there");
+  (void)fs.readAll(d.path("2001-01-01"));
+  c.eq(fs.readShort(), "", "");
+  (void)::chmod(d.path(kD1).c_str(), 0);
+  (void)fs.readAll(d.path(kD1));
+  c.ok(has(fs.readShort(), kD1), "one that does not read is");
+  (void)::chmod(d.path(kD1).c_str(), 0644);
+  nimbusd::moveInSlot() = nimbusd::MoveInResult();
+  nimbusd::moveInAfterHydrate(d.dir, fs);
+  c.ok(!nimbusd::moveInRefusal().empty() && !nimbusd::moveInSlot().waits, "not moved yet: this start stays on the earlier engine");
+  nimbusd::fsutil::mkdirs(d.dir + "/mem/tx");
+  nimbusd::moveInSlot() = nimbusd::MoveInResult();
+  nimbusd::moveInAfterHydrate(d.dir, fs);
+  c.ok(nimbusd::moveInRefusal().empty() && nimbusd::moveInSlot().waits, "moved: engine 2 goes on, and the import waits");
+  nimbusd::moveInBeforeHydrate(d.dir);
+}
+
 void againCases(ndtest::Ctx& c) {
+  caseNamesOfARefusedStart(c);
+  caseIndexReadShort(c);
   for (const bool byButton : {false, true}) caseSummaryOnTheWayBack(c, byButton);
   caseUnreadableLater(c);
 }

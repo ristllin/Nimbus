@@ -597,6 +597,9 @@ int runDaemon(nimbusd::Config& cfg) {
     sender.store(tgSend.get(), std::memory_order_release);
   }
   eng.start();
+  // What waits runs before the first new message, the page's too: the page opens below.
+  if (tgPoll) takeUpWaiting(eng, *tgPoll);
+  else eng.resumeWaiting();
   queueStartupChecks(rig, eng);
 
   // Control surface (loopback), token-gated.
@@ -619,12 +622,9 @@ int runDaemon(nimbusd::Config& cfg) {
     if (tgPoll->getMe(user, err)) logLine("telegram: bot @" + user + " validated");
     else logLine("telegram: getMe failed (" + err + ") - poll loop will still retry");
 
-    takeUpWaiting(eng, *tgPoll);
-
     pollThread = std::thread([&] { pollTelegram(rig, eng, *tgPoll, served(engine2, e2Refused)); });
   } else {
     logLine("telegram: no TELEGRAM_BOT_TOKEN - running control-surface only");
-    eng.resumeWaiting();
   }
 
   std::signal(SIGINT, onSignal);

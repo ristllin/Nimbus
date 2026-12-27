@@ -23,9 +23,13 @@
 // takes rows by number, so it took none of them. Before the day streams are read, every row from the first one without a
 // number on gets the next number, in file order: the order in which every release reads them. Rows before it keep
 // theirs, and so does a row whose number is already higher than the last one given. A release that ran in between
-// numbered its own rows from 2 on; those numbers change too, which is safe only while nothing on the volume names a row by its number: a summary's record, a photo's settled text, engine 2's store, a
-// "turn:" tag (v4.5.13 writes none of them). Where something does, nothing is changed and engine 2 does not start: the
-// earlier engine keeps the conversation and /api/state says why (engine2Refused).
+// numbered its own rows from 2 on; those numbers change too, which is safe only while nothing on the volume names one of
+// them: a summary's record, a photo's settled text, a "turn:" tag (v4.5.13 writes none of them), engine 2's store. Where
+// something does, nothing is changed and engine 2 does not start: the earlier engine keeps the conversation and
+// /api/state says why (engine2Refused). Names a refused start wrote are of its own rows, which keep their numbers.
+//
+// A record of the summaries that names a row when others have no number was made by a refused start, without them: the
+// earlier engine cannot page such rows. It would cover them once they have a number, so the file goes to before-v6/ first.
 //
 // Safe to kill at any point. The old files are first copied whole to <data>/before-v6/episodic (outside mem/, which a
 // backup holds in memory). Then the day files are written new, each at once, the newest first and the one with the
@@ -55,7 +59,8 @@ class MoveIn {
     top_ = next_ = 0;
     without_ = changed_ = 0;
     bytes_ = unread_ = 0;
-    tagged_ = false;
+    highest_ = changedTop_ = 0;
+    lowestTag_ = UINT64_MAX;
     std::string unread;
     for (const std::string& name : dayNames())
       if (!scan(name) && !scan(name)) unread = name;   // one failed read may be the moment's
@@ -65,6 +70,7 @@ class MoveIn {
       return "engine 2 did not start: " + std::to_string(without_) + " rows of this conversation have no number, and other "
              "rows are referred to by theirs. Nothing was changed, and the earlier engine keeps the conversation";
     std::string why = keepAside();
+    if (why.empty()) why = summaryAside();
     for (size_t i = days_.size(); why.empty() && i-- > 0;) why = rewrite(days_[i]);
     if (why.empty())
       std::fprintf(stderr, "[nimbusd] move-in: %zu rows had no number: numbered up to %s, %zu other numbers changed\n", without_,
@@ -72,12 +78,18 @@ class MoveIn {
     return why;
   }
   // The number after which this start's new rows are numbered, `newest` being the highest one read: past what a later
-  // start's numbering will give. A file that could not be read is counted by its bytes.
+  // start's numbering will give, and past every row read here, which the index may have missed. A file that could not be
+  // read is counted by its bytes.
   uint64_t seq(uint64_t newest) const {
-    return std::max(newest + unread_ / kShortestRow, next_ ? next_ - 1 : 0);
+    return std::max({newest + unread_ / kShortestRow, next_ ? next_ - 1 : 0, highest_});
   }
   // Engine 2 runs, and this start's import would miss rows.
   bool waits() const { return waits_; }
+
+  static bool movedAt(const std::string& data) {   // engine 2 has a store here
+    struct stat st;
+    return ::stat((data + "/mem/tx").c_str(), &st) == 0;
+  }
 
  private:
   static constexpr uint64_t kShortestRow = 40;   // no release writes a row in fewer bytes
@@ -120,10 +132,7 @@ class MoveIn {
     struct stat st;
     return ::stat(path.c_str(), &st) == 0 ? (uint64_t)st.st_size : 0;
   }
-  bool moved() const {   // engine 2 has a store here
-    struct stat st;
-    return ::stat((data_ + "/mem/tx").c_str(), &st) == 0;
-  }
+  bool moved() const { return movedAt(data_); }
   std::string notRead(const std::string& name) {
     for (const std::string& any : dayNames()) unread_ += sizeOf(dir() + "/" + any);
     waits_ = moved() && !next_;
@@ -147,7 +156,8 @@ class MoveIn {
     eachLine(bytes, [&](const std::string&, bool row, const nimbus::orch::EpisodicMessage& m) {
       if (!row) return;
       const uint64_t id = nimbus::orch::tx::rowIdNumber(m.id);
-      tagged_ = tagged_ || m.tags.find("turn:m") != std::string::npos;
+      highest_ = std::max(highest_, id);
+      lowestTag_ = std::min(lowestTag_, lowestNumberIn(m.tags));
       if (!next_ && !m.id.empty()) {
         top_ = std::max(top_, id);
         ++day.skip;
@@ -156,15 +166,53 @@ class MoveIn {
       if (!next_) next_ = top_ + 1;
       if (!day.first) day.first = next_;
       if (m.id.empty()) ++without_;
-      else if (id < next_) ++changed_;
+      else if (id < next_) {
+        ++changed_;
+        changedTop_ = std::max(changedTop_, id);
+      }
       next_ = std::max(next_, id) + 1;
     });
     if (day.first) days_.push_back(day);
     return true;
   }
 
-  bool namedByNumber() const {   // the summaries: covered through a row; a photo row's settled text, by its row; engine 2's store
-    return tagged_ || sizeOf(data_ + "/mem/chatsum.txt") || sizeOf(data_ + "/mem/rowtext.txt") || moved();
+  // The lowest row number that stands in `text` ("m0000001a"), UINT64_MAX for none (0 is no row's).
+  static uint64_t lowestNumberIn(const std::string& text) {
+    constexpr size_t kLen = 9;
+    uint64_t low = UINT64_MAX;
+    for (size_t at = 0; (at = text.find('m', at)) != std::string::npos; ++at) {
+      const std::string id = text.substr(at, kLen);
+      const bool whole = id.size() == kLen && id.find_first_not_of("0123456789abcdef", 1) == std::string::npos;
+      const uint64_t n = whole ? nimbus::orch::tx::rowIdNumber(id) : 0;
+      if (n) low = std::min(low, n);
+    }
+    return low;
+  }
+  // Something names a row whose number would change. A file that cannot be read may.
+  bool namedByNumber() const {
+    if (lowestTag_ <= changedTop_ || moved()) return true;
+    std::string sums, texts;
+    const std::string sumFile = data_ + "/mem/chatsum.txt", textFile = data_ + "/mem/rowtext.txt";
+    if ((!readWhole(sumFile, sums) && sizeOf(sumFile)) || (!readWhole(textFile, texts) && sizeOf(textFile))) return true;
+    return std::min(lowestNumberIn(coveredRows(sums)), lowestNumberIn(texts)) <= changedTop_;
+  }
+  // The rows the summaries of chatsum.txt cover through: a record's fourth field, "<epoch>;<row>" (orch_compact.cpp). Where
+  // a chat's window started, the fifth, is no summary: it goes aside with the file.
+  static std::string coveredRows(const std::string& bytes) {
+    std::string out;
+    for (size_t at = 0, end; (end = bytes.find('\x1e', at)) != std::string::npos; at = end + 1) {
+      size_t f = at;
+      for (int i = 0; i < 3 && f < end; ++i) f = std::min(bytes.find('\x1f', f), end) + 1;
+      if (f < end) out += bytes.substr(f, std::min(bytes.find('\x1f', f), end) - f) + "\n";
+    }
+    return out;
+  }
+  std::string summaryAside() const {
+    const std::string from = data_ + "/mem/chatsum.txt";
+    std::string bytes;
+    if (!sizeOf(from) || (readWhole(from, bytes) && lowestNumberIn(bytes) == UINT64_MAX)) return std::string();
+    if (std::rename(from.c_str(), (aside() + "/chatsum.txt").c_str()) == 0) return std::string();
+    return "engine 2 did not start: a summary made without the older messages could not be set aside. Nothing was changed";
   }
 
   // The old files, once: a copy is there already when an earlier start was killed after it.
@@ -219,9 +267,12 @@ class MoveIn {
   std::vector<Day> days_;   // from the first row without a number on
   uint64_t top_ = 0;        // the highest number before it
   uint64_t next_ = 0;       // the next number to give; 0: every row has one
+  uint64_t highest_ = 0;    // the highest number of any row
+  uint64_t changedTop_ = 0; // ... of those that change
+  uint64_t lowestTag_ = UINT64_MAX;   // the lowest number a row's tags name
   uint64_t bytes_ = 0, unread_ = 0;   // unread_: the conversation's bytes, when a file of it could not be read
   size_t without_ = 0, changed_ = 0;
-  bool tagged_ = false, waits_ = false;
+  bool waits_ = false;
 };
 
 // This start's move: why it must not run engine 2 ("" when it may), read by main.cpp, and the number its own rows
@@ -244,6 +295,17 @@ inline void moveInBeforeHydrate(const std::string& dataDir) {
   moveInSlot().refusal = move.run();
   moveInSlot().waits = move.waits();
   moveInSlot().seq = [move](uint64_t newest) { return move.seq(newest); };
+}
+
+// Then, once the index is built. A file it read short twice has rows, or a /clear, the import would not see: it waits for a
+// start that reads them; an instance that has not moved yet stays on the earlier engine for this start.
+inline void moveInAfterHydrate(const std::string& dataDir, const PosixEpiFs& fs) {
+  MoveInResult& slot = moveInSlot();
+  if (fs.readShort().empty() || !slot.refusal.empty()) return;
+  slot.waits = MoveIn::movedAt(dataDir);
+  std::fprintf(stderr, "[nimbusd] move-in: %s could not be read to its end when the history was read\n", fs.readShort().c_str());
+  if (!slot.waits)
+    slot.refusal = "engine 2 did not start: the conversation's file " + fs.readShort() + " could not be read to its end. No row is lost, and the next start tries again";
 }
 
 // The earlier engine's scratchpad and open questions into project export-pre-v2, once ever, as the device does it

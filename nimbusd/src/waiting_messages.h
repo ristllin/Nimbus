@@ -42,6 +42,11 @@ inline constexpr char kNotKeptLine[] =
 inline constexpr char kTooManyWaitLine[] =
     "Too many messages are waiting, so your oldest one will not be answered. Send it again later.";
 
+// ... and the sender of one that waited while the assistant was stopped for more than a day.
+inline constexpr char kWaitedTooLongLine[] =
+    "Your message waited more than a day while the assistant was stopped, so it was not answered. Send it again if it "
+    "still matters.";
+
 // The Telegram update a message came with, and the bot that had it: every bot counts its own (lane E2-HST1). id 0: none.
 struct TgUpdateId {
   int64_t bot = 0;

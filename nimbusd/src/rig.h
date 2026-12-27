@@ -1064,6 +1064,11 @@ class NimbusdRig {
   // stands after it is this message's, and is not written again. Below 0: it had not.
   void photoRowsSince(int64_t row) { photoRowsSince_ = row; }
   void tellChat(const std::string& chat, const std::string& line) { send(chat, line); }
+  // The same to a Telegram chat alone: the page had it.
+  void sendOnly(const std::string& chat, const std::string& line) {
+    if (telegramOut_) (void)telegramOut_(chat, line);
+    else send(chat, line);
+  }
   // Lane E2-Z18 (G57): an engine-2 turn's summary row, a Log row as the device writes it (the chat's chip).
   void captureEngine2Log(const std::string& chat, const std::string& json, const std::string& tags) {
     (void)capture(chat, "system", json, tags, orch::MsgKind::Log);
@@ -2527,6 +2532,7 @@ class NimbusdRig {
     epi_.reset(new orch::AppendLogEpisodicStore(epiFs_, episodicDir(), /*recentCap=*/256));
     moveInBeforeHydrate(opt_.dataDir);   // rows of an earlier daemon (move_in.h)
     epi_->hydrate();  // rebuild index/cache from the day-streams
+    moveInAfterHydrate(opt_.dataDir, epiFs_);
     epiSeq_ = moveInSeq(epi_->nextIdHint());   // row ids continue past the stored history (E2-MOV1: and past the move's)
     overlay_.bind(epi_.get());      // a photo row's settled text, on every read
     foldIO_.setPath(memDir() + "/chatsum.txt");

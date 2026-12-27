@@ -68,6 +68,7 @@ struct Engine2Route {
   std::function<std::string(const std::string& rpc, const nimbus::orch::Principal& who)> mcp;
   // Lane E2-MOV1: what this start answered to a turn of the owner's that a kill had cut; once.
   std::function<std::string()> bootAnswer;
+  std::function<std::string()> bootRefused;   // ... or the line why it could not, which the page has already
   // Lane E2-MOV1: starts the conversation of another person's chat, which finishes a turn a kill had cut and tells that
   // chat, as start() does for the owner's.
   std::function<void(const std::string& chat)> bootMember;
@@ -431,11 +432,19 @@ class EngineThread {
     if (vclock::epoch() <= m.at + kDay && m.starts < kMaxStarts)
       return runOrHold(Held{m.chat, m.text, 0, nullptr, m.photos, m.id, m.starts, m.startRow});
     // Older than a day, or its turn ended the process twice: it stands in the conversation without an answer. A voice
-    // note that nobody wrote down has nothing to stand there (E2-HST1): its sender is told.
+    // note that nobody wrote down has nothing to stand there (E2-HST1), nor has a photo, and a command is nothing a
+    // person said to the assistant. Who waited more than a day is told.
     const bool unheard = !m.photos.empty() && m.photos[0].note;
-    if (unheard) rig_->tellChat(m.chat, kVoiceNotReceived);
-    if (!unheard || !m.text.empty()) (void)rig_->captureEngine2Row(m.chat, "user", m.text, std::string());
+    if (!m.text.empty() && !nimbus::orch::parseCommand(m.text).isCommand)
+      (void)rig_->captureEngine2Row(m.chat, "user", m.text, std::string());
+    if (unheard) tellSender(m.chat, kVoiceNotReceived);
+    else if (vclock::epoch() > m.at + kDay) tellSender(m.chat, kWaitedTooLongLine);
     over(m.id);
+  }
+  // A line of the instance's own about a message of that chat. The page draws its history, so there it is a row too.
+  void tellSender(const std::string& chat, const char* line) {
+    rig_->tellChat(chat, line);
+    if (chat == kWebChatId) (void)rig_->captureEngine2Row(chat, "system", line, orch::tx::kStoredTag);
   }
   // The conversation has the message. When engine 2 finished its cut turn at this start, the answer went to the page
   // alone (no chat was running yet): it goes to the chat that asked. Another person's conversation starts now.
@@ -445,7 +454,9 @@ class EngineThread {
       return over(m.id);
     }
     const std::string answer = e2_.bootAnswer ? e2_.bootAnswer() : std::string();
-    if (!answer.empty() && m.chat != kWebChatId) rig_->tellChat(m.chat, answer);
+    const std::string refused = e2_.bootRefused ? e2_.bootRefused() : std::string();
+    if (m.chat != kWebChatId && !answer.empty()) rig_->tellChat(m.chat, answer);
+    else if (m.chat != kWebChatId && !refused.empty()) rig_->sendOnly(m.chat, refused);
     over(m.id);
   }
   void runOrHold(const Held& m) {

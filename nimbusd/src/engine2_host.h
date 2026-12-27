@@ -665,11 +665,16 @@ class Engine2Host {
     using nimbus::orch::intents::BootAction;
     const bool answered = r.action == BootAction::Resume ? r.outcome.delivered : r.action == BootAction::SendStored;
     const std::string& text = r.action == BootAction::Resume ? r.outcome.text : r.text;
-    if (text.empty()) return;
+    if (text.empty()) {   // the service refused it: why, as captureEnding keeps it after a turn
+      if (owner) bootRefused_ = r.outcome.statusText;
+      if (o_.captureRow && !r.outcome.statusStored.empty()) (void)o_.captureRow(chat, "system", r.outcome.statusStored, "e2");
+      return;
+    }
     if (answered && o_.captureRow) (void)o_.captureRow(chat, "assistant", text, "e2");
     if (owner) bootAnswer_ = text;
   }
   std::string takeBootAnswer() { return std::exchange(bootAnswer_, std::string()); }
+  std::string takeBootRefused() { return std::exchange(bootRefused_, std::string()); }
   // Lane E2-MOV1: a member's conversation, started at this start for the turn a restart cut (memberFor finishes it and
   // tells the chat). Past the ceiling nothing is paid: it is finished with the member's next message then.
   void bootMember(const std::string& chat) {
@@ -2068,6 +2073,7 @@ class Engine2Host {
   bool pausedTold_ = false;   // the pause line went out in this turn
   bool cleared_ = false;      // the last clearCommand started a new conversation
   std::string bootAnswer_;    // what a start answered to the owner's cut turn (E2-MOV1)
+  std::string bootRefused_;   // ... or why it could not
   uint64_t lastTurnEnd_ = 0;
   uint32_t upkeepAtMs_ = 0;   // lane E2-Z2 (G01): the park's last upkeep
   plain::SkillToolDeps skillDeps_;   // lane E2-Z2 (G03)

@@ -72,6 +72,10 @@ New code lives only in this directory:
 /data/mem/telegram.txt       Telegram allowlist, display names, consumed legacy seed and the
                              RBAC roles + limits, in ONE atomically written file
 /data/tg_offset              Telegram long-poll offset, moved with each message (a kill loses none and repeats none)
+/data/waiting/               messages whose turn is not over: the next start answers them (after more than a day it
+                             only tells the sender)
+/data/before-v6/             the conversation as an older release left it, copied before its rows got numbers; a summary
+                             made without those rows
 ```
 
 **Memory survives restart.** The episodic append-log is durable per message; the

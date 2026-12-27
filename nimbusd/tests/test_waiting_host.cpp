@@ -5,7 +5,8 @@
 //       nothing is asked, and it is answered with the guest's next message;
 //   (b) a photo with a question to a model that sees no photos, killed while the photo is described: the question is
 //       answered at the next start, and the history has one photo and one message;
-//   (c) a guest's message that waits when the daemon is told to stop is not begun any more: the next start answers it.
+//   (c) a guest's message that waits when the daemon is told to stop is not begun any more: the next start answers it;
+//   (d) the owner's cut question, refused again at the start: his chat reads why, and the history has it, once.
 #include <cstdlib>
 #include <condition_variable>
 #include <mutex>
@@ -44,8 +45,10 @@ struct Instance {
   bool paused = false;
 
   // `head`: whose model answers; `atStart`: what it says when the start itself finishes a turn.
-  explicit Instance(const std::string& d, const std::string& head = "anthropic", const std::string& atStart = std::string()) : dir(d) {
+  // `refuse`: the service refuses every request.
+  explicit Instance(const std::string& d, const std::string& head = "anthropic", const std::string& atStart = std::string(), bool refuse = false) : dir(d) {
     if (!atStart.empty()) model.push(sp::say(atStart));
+    if (refuse) model.respondWith([](const sp::Recorded&, size_t) { return sp::httpError(400, R"({"type":"error","error":{"type":"invalid_request_error","message":"a fault"}})"); });
     setenv("NIMBUSD_TG_CHAT_ID", kTg, 1);
     setenv("MISTRAL_API_KEY", "fake-e2mov1", 1);
     NimbusdRig::Options opt;
@@ -172,6 +175,22 @@ void caseGuest(ndtest::Ctx& c) {
   ndtest::rmTree(later);
 }
 
+// The service refuses the second try of the owner's cut question.
+void caseRefusedAgain(ndtest::Ctx& c) {
+  std::printf("  (d) the start's own try is refused\n");
+  const std::string dir = killed("refused", "anthropic", &Instance::model, kTg, "Which valve is open?");
+  for (int start = 0; start < 2; ++start) {
+    Instance in(dir, "anthropic", "", /*refuse=*/!start);
+    in.eng->resumeWaiting();
+    in.settle();
+    const std::string rows = in.rows(kWebChatId);
+    if (!start) c.ok(countOf(in.told, "555: ") == 1 && in.told.size() > 6, "the chat that asked reads why, once: " + in.told);
+    else c.ok(in.told.empty() && in.model.requests().empty(), "the start after that says nothing");
+    c.eqi((long)countOf(rows, "system: "), 1, "the reason stands in the history once: " + rows);
+  }
+  ndtest::rmTree(dir);
+}
+
 PhotoIn photo() {
   PhotoIn p;
   p.project = "inbox";
@@ -253,6 +272,7 @@ int main() {
   casePhoto(c, false);
   casePhoto(c, true);
   caseStopping(c);
+  caseRefusedAgain(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

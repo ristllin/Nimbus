@@ -206,7 +206,36 @@ void caseOld(ndtest::Ctx& c) {
   bool there = false;
   for (const auto& m : in.rig->episodic().query(q)) there = there || (m.role == "user" && m.text == "WAITING message.");
   c.ok(there, "it stands in the conversation");
+  c.eq(in.told, std::string("555: ") + kWaitedTooLongLine + "\n", "and its sender reads one line");
   ndtest::rmTree(dir);
+  // Words, a photo without any, and a command, from Telegram and from the page.
+  for (const std::string& chat : {std::string(kTg), std::string(kWebChatId)}) {
+    const std::string more = freshDir("old-more");
+    {
+      Instance old(more, true);
+      old.eng->postMessage(kTg, "RUNNING message.");
+      (void)old.begun(1);
+      old.eng->postMessage(chat, "", 0, nullptr, {photo()});
+      old.eng->postMessage(chat, "/clear yes");
+      std::thread stop([&old] { old.eng->stop(); });
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+      old.release();
+      stop.join();
+    }
+    (void)vclock::advance(90000);
+    Instance next(more, false);
+    next.eng->resumeWaiting();
+    next.settle();
+    const std::string line = chat + ": " + kWaitedTooLongLine + "\n";
+    c.eq(next.told, line + line, chat + ": a photo and a command are told too");
+    std::string rows;
+    nimbus::orch::MsgQuery all;
+    all.sessionId = chat;
+    for (const auto& m : next.rig->episodic().query(all)) rows += m.role + ":" + m.text + "\n";
+    const std::string row = std::string("system:") + kWaitedTooLongLine + "\n";
+    c.eq(rows, chat == kTg ? "" : row + row, "no empty row, and no command as if it were said; the page has the line in its history");
+    ndtest::rmTree(more);
+  }
 }
 
 void caseNoVolume(ndtest::Ctx& c) {

@@ -157,6 +157,16 @@ static void checkCum995HtmlSendMode(ndtest::Ctx& c, const std::string& offsetPat
     c.ok(!err.empty(), "the failure carries a reason");
     c.eqi((long)tg.bodies.size(), 2, "the plain resend was attempted before failing");
   }
+  // Only a refusal of the HTML brings the plain text (lane E2-MOV1): what got no answer may be in the chat already.
+  for (const int status : {0, 429, 502}) {   // 0: no answer
+    FakeTg tg;
+    if (status) tg.queue.push_back({status, R"({"ok":false})"});
+    TelegramChannel ch("t", &tg, offsetPath);
+    std::string err;
+    c.ok(!ch.sendMessage("555", "hi", err), "status " + std::to_string(status) + " is a failure");
+    c.eqi((long)tg.bodies.size(), 1, "...after one request");
+    c.eq(err, status ? "sendMessage HTTP " + std::to_string(status) : std::string("no scripted reply"), "...and the reason is the first try's");
+  }
 }
 
 // ---- 7. an update that ends the process: begun twice, then passed by. An album counts as one.

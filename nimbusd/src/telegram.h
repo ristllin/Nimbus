@@ -247,22 +247,21 @@ class TelegramChannel {
            (safeName.empty() ? std::string("file") : safeName) + "\"\r\nContent-Type: " +
            (kind == "voice" ? "audio/mpeg" : "application/octet-stream") + "\r\n\r\n";
   }
-  // One part: as HTML, and when Telegram refuses that, the same part plain.
+  // One part: as HTML, and when Telegram refuses that, the same part plain. Without an answer it may be in the chat, or
+  // Telegram cannot be reached: it is not sent a second time, and `err` is what the first try met (lane E2-MOV1).
   bool sendPart(const std::string& chatId, const nimbus::orch::TelegramPart& p, std::string& err) {
-    const std::string body = std::string("{\"chat_id\":") + jsonNum(chatId) +
-                             ",\"text\":" + jsonQuote(p.html) + ",\"parse_mode\":\"HTML\"}";
-    agent::HttpResponse resp;
-    if (call("sendMessage", body, resp, err) && resp.status == 200) return true;
-    const std::string firstErr =
-        err.empty() ? "sendMessage HTTP " + std::to_string(resp.status) : err;
-    const std::string plain = std::string("{\"chat_id\":") + jsonNum(chatId) +
-                              ",\"text\":" + jsonQuote(p.plain) + "}";
-    agent::HttpResponse resp2;
-    std::string err2;
-    if (call("sendMessage", plain, resp2, err2) && resp2.status == 200) return true;
-    err = err2.empty() ? firstErr : err2;
-    if (err.empty()) err = "sendMessage HTTP " + std::to_string(resp2.status);
-    return false;
+    return nimbus::net::sendTgPart([&](bool html) {
+             const std::string body = "{\"chat_id\":" + jsonNum(chatId) + ",\"text\":" + jsonQuote(html ? p.html : p.plain) +
+                                      (html ? ",\"parse_mode\":\"HTML\"}" : "}");
+             agent::HttpResponse resp;
+             nimbus::net::TgSendSeen seen;
+             err.clear();
+             seen.connected = seen.wroteAll = call("sendMessage", body, resp, err) || resp.status > 0;
+             seen.status = resp.status;
+             const nimbus::net::TgSend sent = nimbus::net::classifyTgSend(seen);
+             if (sent != nimbus::net::TgSend::Ok && err.empty()) err = "sendMessage HTTP " + std::to_string(resp.status);
+             return sent;
+           }) == nimbus::net::TgSend::Ok;
   }
 
   bool call(const std::string& method, const std::string& jsonBody,

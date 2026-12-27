@@ -210,7 +210,7 @@ void unchanged(ndtest::Ctx& c, const Data& d, const char* needle) {
 void caseReferred(ndtest::Ctx& c) {
   std::printf("  (d) something names a row by its number\n");
   struct Mark { const char* file; const char* bytes; };
-  for (const Mark& m : {Mark{"/mem/chatsum.txt", "owner\t1;m00000006\n"},
+  for (const Mark& m : {Mark{"/mem/chatsum.txt", "owner\x1f" "9\x1f" "2\x1f" "1797616800;m00000006\x1f" "0\x1f" "0\x1f" "0\x1f" "1. Lunch.\x1e"},
                         Mark{"/mem/rowtext.txt", "{\"id\":\"m00000007\",\"text\":\"a jar\"}\n"}, Mark{"/mem/tx/owner/seg-000001.jsonl", "{}\n"}}) {
     Data d("referred");
     mixed(d);
