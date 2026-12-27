@@ -1,0 +1,5 @@
+{
+  "lane": "E2-FIX650",
+  "allowance_bytes": 8192,
+  "why": "Ruling 700. The cures of the v6.5.0 reviews in shared code: the owner's limit, key and credit lines go to a chat of the owner's role only, and what follows from them. Base and tip built in the same tree: esp32s3-cyd-e2 at b6a889868 6,170,714 B of flash, at 719e1340e 6,178,822 B, +8,108 B; RAM 91,988 B on both, +0 B."
+}
