@@ -494,8 +494,9 @@ jobs:
             NIMBUSD_IMAGE_TAG=nimbusd:${{ github.ref_name }}
           tags: ${{ env.IMAGE }}:${{ github.ref_name }}
 
-      # Smoke: run the just-built image as a hosted instance starts it, with no engine setting, and prove that
-      # /api/state says engine 2 (the image's own setting, lane E2-MOV1), not refused, with the version tag-shape
+      # Smoke: what this proves is the start of a NEW instance on this image; that an old instance's data moves to it
+      # is vn-move's part, on an image of the same commit. The image runs as a hosted instance starts it, with no
+      # engine setting: /api/state says engine 2 (the image's own setting), not refused, with the version tag-shape
       # proved the tag names (the drift CUM-444 is about) and with the image tag this run pushes (image ==
       # nimbusd:<tag>; on a virtual tag that is the only thing telling vn-vX.Y.Z-1 from -2). The key is a
       # stand-in: no turn runs, so nothing is asked of it. The address of a test stand-in for every service is

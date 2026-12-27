@@ -55,6 +55,9 @@ WORKDIR /src/nimbusd
 # MAKE_JOBS: one by default, since each compile can hold over a gigabyte and a parallel
 # build ran out of memory in a 7 GB Docker VM.
 ARG MAKE_JOBS=1
+# The tests run as a normal user: the cases that make a folder refuse writes skip themselves as root.
+RUN useradd -r -m builder && chown -R builder /src/nimbusd
+USER builder
 RUN make clean && make -j${MAKE_JOBS} daemon && make -j${MAKE_JOBS} test
 
 FROM debian:12-slim AS runtime

@@ -355,7 +355,10 @@ static void testStandInGate(ndtest::Ctx& c, DaemonHttpTransport& t) {
   nimbusd::testProviderBase() = "http://127.0.0.1:" + std::to_string(srv.port());
   agent::HttpResponse out;
   std::string err;
-  c.ok(t.exec(req, out, err) && out.body == "stand-in", "(j) a request to another host is answered by the stand-in");
+  setenv("http_proxy", "http://127.0.0.1:1", 1);   // a machine's own proxy: nobody listens there
+  c.ok(t.exec(req, out, err) && out.body == "stand-in",
+       "(j) a request to another host is answered by the stand-in, past a proxy of the machine: " + err);
+  unsetenv("http_proxy");
   nimbusd::testProviderBase().clear();
   srv.join();
 }

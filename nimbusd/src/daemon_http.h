@@ -96,6 +96,7 @@ class DaemonHttpTransport : public agent::HttpTransport {
     hdrs = curl_slist_append(hdrs, "Expect:");  // no 100-continue stall
 
     curl_easy_setopt(handle_, CURLOPT_URL, url.c_str());
+    if (!testProviderBase().empty()) curl_easy_setopt(handle_, CURLOPT_NOPROXY, "*");   // the stand-in is on this machine
     curl_easy_setopt(handle_, CURLOPT_HTTPHEADER, hdrs);
     curl_easy_setopt(handle_, CURLOPT_TIMEOUT_MS, (long)req.timeoutMs);
     curl_easy_setopt(handle_, CURLOPT_CONNECTTIMEOUT_MS, 15000L);
