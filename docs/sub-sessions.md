@@ -222,6 +222,7 @@ The brief above is the earlier engine's. The new engine keeps its order and its 
 
 - When the assistant named no provider and the first one of your sub-agent order cannot take a file, the next one with a key
   that can runs the job. When it named one that cannot, nothing starts and the answer names those that can.
+  Another person's chat reads only that the file cannot go: which providers have a key is yours to know.
 - A skill or a connector named for a start goes too, or nothing starts: the answer says that there is none of that name, that
   it waits for your approval, that it is switched off, or that it cannot go to a sub-agent there.
 - The task goes whole up to 32,768 bytes and a saved skill up to its own 8 KB. A longer task starts nothing.

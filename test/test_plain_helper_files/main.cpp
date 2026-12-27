@@ -149,6 +149,7 @@ struct Rig {
     j.principalFor = [this](const std::string& chat) {
       return orch::principalForRole(chat, member ? orch::Role::User : orch::Role::Admin);
     };
+    j.ownerChat = [this](const std::string&) { return !member; };
     j.chatContext = [this](const std::string&) { return context; };
     j.resolveSkill = [this](const std::string& id) { return skills.count(id) ? skills[id] : std::string(); };
     j.connectorProvider = [this](const std::string& name) { return orch::connectorProviderForName(cards, name); };
@@ -690,6 +691,38 @@ static void test_another_persons_start_learns_nothing_of_the_owners_connectors()
   }
 }
 
+// Which providers have a key is the owner's to know (E2-SML2). Another person reads that the PDF cannot go, and no more.
+// Red before: "; it can go to openai", "no provider with a key here has a helper model that takes a PDF".
+static void test_another_persons_start_learns_nothing_of_the_owners_keys() {
+  struct Case { const char *order, *provider, *says; };
+  for (const Case& c : {Case{"mistral,openai", "mistral", "house/deed.pdf (PDF, 5000 bytes) cannot go to mistral/mistral-medium-latest: no PDF can be sent there"},
+                        Case{"mistral", "", "house/deed.pdf (PDF, 5000 bytes) cannot go to a helper"}})
+    for (const bool member : {false, true}) {
+      Rig r;
+      r.member = member;
+      r.order = c.order;
+      r.card["house/deed.pdf"] = helper_table::filled("%PDF-1.7\n", 5000);
+      const orch::ToolResult a = r.start("look", "look", {"house/deed.pdf"}, "", c.provider);
+      nothingStarted(r, a, c.order);
+      const bool keys = has(a.error, "it can go to") || has(a.error, "with a key");
+      TEST_ASSERT_EQUAL_MESSAGE(!member, keys, a.error.c_str());
+      if (member) TEST_ASSERT_EQUAL_STRING((std::string("not started: ") + c.says).c_str(), a.error.c_str());
+    }
+}
+
+// Only a model was named, and it is the one that sees no photos. Red before: "no provider with a key here has a helper model that
+// takes this", while the provider's own helper model does.
+static void test_a_named_model_that_sees_no_photos_is_the_reason() {
+  Rig r;
+  r.order = "zai";
+  r.also = "glm-5.3";
+  r.card["chat-1/photo-1.jpg"] = helper_table::filled("\xFF\xD8\xFF\xE0", 5000);
+  const orch::ToolResult a = r.start("look", "look", {"chat-1/photo-1.jpg"}, "", "", "glm-5.3");
+  nothingStarted(r, a, "glm-5.3");
+  TEST_ASSERT_EQUAL_STRING("not started: chat-1/photo-1.jpg (image/jpeg, 5000 bytes) cannot go to zai/glm-5.3: that model sees no photos; it can go to zai",
+                           a.error.c_str());
+}
+
 // A named provider that cannot have the connector is refused with those that can; a photo beside it counts too.
 // A long name goes whole. Red before: a start kept its first 23 bytes, and found no connector of that name.
 static void test_a_long_connector_name_goes_whole() {
@@ -731,6 +764,8 @@ int main(int, char**) {
   RUN_TEST(test_a_long_connector_name_goes_whole);
   RUN_TEST(test_a_connector_and_a_photo_go_only_where_both_can);
   RUN_TEST(test_another_persons_start_learns_nothing_of_the_owners_connectors);
+  RUN_TEST(test_another_persons_start_learns_nothing_of_the_owners_keys);
+  RUN_TEST(test_a_named_model_that_sees_no_photos_is_the_reason);
   RUN_TEST(test_a_report_says_what_ran_it_and_which_file_did_not_come);
   RUN_TEST(test_a_file_that_left_while_the_start_waited_ends_it_unpaid);
   RUN_TEST(test_every_kind_of_file_at_every_provider);

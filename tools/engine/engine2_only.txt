@@ -33,6 +33,7 @@ lib/core/src/orch_tx_search.cpp
 lib/core/src/tg_inbox.cpp
 
 
+lib/harness/src/jobs_helper.cpp
 lib/harness/src/plain_agents.cpp
 lib/harness/src/plain_compact.cpp
 lib/harness/src/plain_connector_watch.cpp
@@ -42,6 +43,7 @@ lib/harness/src/plain_docs.cpp
 lib/harness/src/plain_engine.cpp
 lib/harness/src/plain_exchange.cpp
 lib/harness/src/plain_guards.cpp
+lib/harness/src/plain_helper_files.cpp
 lib/harness/src/plain_history.cpp
 lib/harness/src/plain_media.cpp
 lib/harness/src/plain_openq.cpp

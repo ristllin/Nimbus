@@ -112,12 +112,11 @@ bool JobEngine::takesStart(const std::string& provider) const {
 // Why `provider` refused a start, when that is about its account (credit, a limit, a plan): the reason by the one cause decision,
 // where the FabricErr alone says "had an error". "" for every other reason.
 std::string JobEngine::accountRefused(const std::string& provider, bool shortOfCredit) const {
-  static const char kStart[] = "Couldn't start that agent: ";
   if (shortOfCredit)   // Cumulo's alone: credit is left, and too little for the most this call could cost
-    return join({kStart, orch::findProviderSlot("cumulo")->label, " ", orch::refusalWhy(orch::RefusalWords::RouterClamp), ". ",
+    return join({tr::kHelperNotStartedLine, orch::findProviderSlot("cumulo")->label, " ", orch::refusalWhy(orch::RefusalWords::RouterClamp), ". ",
                  orch::refusalFix(orch::RefusalWords::RouterClamp), "."});
   const orch::ParkVerdict v = orch::providerPark().peek(provider.c_str(), orch::PaidSeam::Spawn, 0, d_.platform.nowMs());
-  return v.open || v.kind != orch::ParkKind::Billing ? std::string() : join({kStart, orch::parkWords(provider.c_str(), v), "."});
+  return v.open || v.kind != orch::ParkKind::Billing ? std::string() : join({tr::kHelperNotStartedLine, orch::parkWords(provider.c_str(), v), "."});
 }
 
 // The keyed and open providers whose helper takes these files with the model it would run, in the owner's order; `why`: what
@@ -147,17 +146,15 @@ std::string JobEngine::whereItRuns(const PendingSpawn& p, plain::HelperStart& go
   const bool forTheFiles = !routed && got.picky() && routeSpawn(p, provider, model, a);   // it would run without them
   looking_ = false;
   if (!routed && !forTheFiles) return std::string();   // another reason (a key, a park): the start itself finds and tells it
+  model = modelRunOn(provider, model, p.skill);
+  got.runsOn = join({provider, "/", model});
+  const plain::Refused no = plain::notTakenBy(provider, model, got);
+  if (!no.why) return std::string();
   uint8_t why = 0;
-  if (!forTheFiles) {
-    model = modelRunOn(provider, model, p.skill);
-    got.runsOn = join({provider, "/", model});
-    const plain::Refused no = plain::notTakenBy(provider, model, got);
-    if (!no.why) return std::string();
-    const std::string takers = takersOf(got, why);
-    return takers.empty() ? no.text : join({no.text, tr::kHelperTakers, takers});
-  }
-  (void)takersOf(got, why);
-  return plain::takenByNone(got, why);
+  // Which providers have a key is the owner's to know (E2-SML2): another chat reads that it cannot go, and no more.
+  const std::string takers = ownersChat(p.chatId) ? takersOf(got, why) : std::string();
+  if (!takers.empty()) return join({no.text, tr::kHelperTakers, takers});
+  return forTheFiles ? plain::takenByNone(got, why) : no.text;
 }
 
 }  // namespace agent

@@ -352,7 +352,8 @@ std::string takenByNone(const HelperStart& s, uint8_t why) {
   for (const HelperFile& f : s.files)
     if (f.media()) also(names, described(f), ", ");
   if (s.named.is == HelperNamed::Is::Connector) also(names, tr::kNamedConnector + s.skillId, ", ");
-  if (why && !(why & ~kConnects)) return names + tr::kHelperNoneConnects;
+  if (!why) return names + tr::kHelperKind;
+  if (!(why & ~kConnects)) return names + tr::kHelperNoneConnects;
   return names + (why == uint8_t(NotTaken::Blind) ? tr::kHelperNoneSees : why == uint8_t(NotTaken::NoPdf) ? tr::kHelperNonePdf : tr::kHelperNoneTakes);
 }
 
