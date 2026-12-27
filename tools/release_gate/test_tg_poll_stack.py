@@ -605,3 +605,9 @@ def test_the_engine2_target_is_6000_and_engine1_has_none():
     cfg = st.load_config()
     assert st.for_engine(cfg, 2)["target_free_bytes"] == 6000
     assert st.for_engine(cfg, 1)["target_free_bytes"] is None
+
+
+def test_an_indirect_row_may_name_its_engine():
+    cfg = {"indirect": [{"in": "a"}, {"in": "b", "engine": 2}]}
+    assert [r["in"] for r in st.for_engine(cfg, 1)["indirect"]] == ["a"]
+    assert [r["in"] for r in st.for_engine(cfg, 2)["indirect"]] == ["a", "b"]

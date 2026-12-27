@@ -9,6 +9,7 @@
 
 #include "nimbus/orch/place_words.h"
 #include "nimbus/orch/provider_slots.h"   // findProviderSlot: a provider's label
+#include "nimbus/orch/router_refusals.h"  // readRouterAnswer
 #include "nimbus/orch/voice_route.h"      // voiceActiveProvider: whose voice, as before v6.5.0
 
 namespace nimbus {
@@ -253,13 +254,15 @@ bool switchedOn(Ability a, const AbilityView& v) {
 // A route this person did not have before v6.5.0.
 bool isNew(Ability a, Who who, bool hosted) {
   if (isVoice(a)) return hosted;
-  if (a == Ability::ImageMake) return who == Who::Cumulo;
+  if (a == Ability::ImageMake) return hosted || who == Who::Cumulo;   // a hosted instance never made any
   return a == Ability::Search && (who == Who::OpenAI || who == Who::Anthropic || who == Who::Cumulo);
 }
 
 AbilityState shownState(Ability a, const AbilityView& v) {   // Photos, Memory, Chat: as before, only told to the page
   const Who w = payerOf(a, v);
-  if (w == Who::Auto) return AbilityState::Ok;   // an endpoint of the owner's own, or not told to the table
+  const std::string& name = a == Ability::Memory ? v.memoryProv : v.chatProv;
+  if (w == Who::Auto)   // an endpoint of the owner's own, or not told to the table
+    return v.keyed || !name.empty() ? AbilityState::Ok : AbilityState::NoKey;
   if (!has(v.keyed, w)) return AbilityState::NoKey;
   return has(v.open, w) ? AbilityState::Ok : AbilityState::Paused;
 }
@@ -506,6 +509,33 @@ AbilityState abilityState(Ability a, const AbilityView& v, bool hosted) {
 bool nextAttempt(int httpStatus, const std::string& code) {
   if (httpStatus == 404 || code == "model_not_found") return true;
   return httpStatus == 403 && (code == "model_not_priced" || code == "native_tool_not_metered");
+}
+
+std::string refusalCode(const std::string& body) {
+  const RouterAnswer a = readRouterAnswer(body);
+  if (!a.reason.empty()) return a.reason;
+  JsonDocument d;
+  if (deserializeJson(d, body)) return std::string();
+  const char* code = d["error"]["code"] | "";
+  return code[0] ? code : d["error"]["type"] | "";   // never its message
+}
+
+std::string voiceName(const AbilityRoute& r, const std::string& asked, const std::string& stored, const std::string& storedFor) {
+  if (!asked.empty()) return asked;
+  bool fits = r.known && !stored.empty() && storedFor == whoSlug(r.who);
+  // Cumulo speaks two wires; a Mistral voice's name is built with '_' (en_paul_neutral), an OpenAI one's never is.
+  if (fits && r.who == Who::Cumulo) fits = (r.wire == AbilityWire::MistralSpeech) == (stored.find('_') != std::string::npos);
+  return fits ? stored : r.extra;
+}
+
+bool eachRoute(Ability a, const AbilityView& v, const std::function<Tried(const AbilityRoute&)>& one) {
+  for (uint8_t attempt = 0;; ++attempt) {
+    const AbilityRoute r = abilityRoute(a, v, attempt);
+    if (!r.known) return false;
+    const Tried t = one(r);
+    if (t.ok || !nextAttempt(t.status, t.code)) return false;
+    if (r.who == Who::Cumulo && !abilityRoute(a, v, uint8_t(attempt + 1)).known) return true;
+  }
 }
 
 bool parseRouterAbilities(const std::string& json, RouterAbilities& out) {

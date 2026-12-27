@@ -7,6 +7,7 @@
 
 #include <cstring>
 #include <functional>
+#include <memory>
 #include <string>
 
 #include "nimbus/harness/plain/ability_gate.h"
@@ -46,6 +47,11 @@ inline constexpr char kNoPicture[] = "the answer held no picture";
 inline constexpr char kNoAnswer[] = "no answer in time";
 inline constexpr char kTooLarge[] = "it is larger than 3 MB";
 inline constexpr char kNotStored[] = "it was made, but could not be stored";
+inline constexpr char kBusy[] = "the device is busy";
+inline constexpr char kNoConnection[] = "no connection";
+inline constexpr char kRefused[] = "HTTP ";   // and the status
+inline constexpr char kTurnOnly[] = "only during a turn";
+inline constexpr char kNoCard[] = "no memory card is answering";
 inline constexpr char kNoRoom[] = "there is no room for more pictures (the owner can delete some under Memory > Files)";
 }  // namespace tool_results
 
@@ -142,16 +148,26 @@ struct Deps {
   std::function<Made(const Ask&, const orch::Principal&)> make;
 };
 
-inline orch::ToolResult call(const Deps& d, ArduinoJson::JsonObjectConst a, const orch::Principal& who) {
-  Ask ask;
+// The ask on the heap, the words before and after in frames of their own: the device makes the picture, and describes
+// it, deep in a turn.
+__attribute__((noinline)) inline std::unique_ptr<Ask> askOf(ArduinoJson::JsonObjectConst a, orch::ToolResult& no) {
+  std::unique_ptr<Ask> ask(new Ask);
   std::string err;
-  if (!readAsk(a, ask, err)) return orch::ToolResult::fail(err);
-  if (!orch::paidCallAllowed(orch::SpendSeam::ImageGen))
-    return orch::ToolResult::failAccount(std::string(tool_results::kNotMade) + orch::kSpendFrozenError);
-  const Made m = d.make(ask, who);
+  if (!readAsk(a, *ask, err)) return no = orch::ToolResult::fail(err), nullptr;
+  if (orch::paidCallAllowed(orch::SpendSeam::ImageGen)) return ask;
+  return no = orch::ToolResult::failAccount(std::string(tool_results::kNotMade) + orch::kSpendFrozenError), nullptr;
+}
+
+__attribute__((noinline)) inline orch::ToolResult answerOf(const Made& m) {
   if (m.ok) return orch::ToolResult::ok(savedLine(m));
   const std::string why = tool_results::kNotMade + m.why;
   return m.account ? orch::ToolResult::failAccount(why) : orch::ToolResult::fail(why);
+}
+
+inline orch::ToolResult call(const Deps& d, ArduinoJson::JsonObjectConst a, const orch::Principal& who) {
+  orch::ToolResult no;
+  const std::unique_ptr<Ask> ask = askOf(a, no);
+  return ask ? answerOf(d.make(*ask, who)) : no;
 }
 
 // image_generate on `reg`: listed (behind more, group media) while the ability can be used. The name is a literal: the

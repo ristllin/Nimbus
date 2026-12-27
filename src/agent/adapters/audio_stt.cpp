@@ -15,6 +15,9 @@
 #include "../store.h"
 #include "../../sys/agent_log.h"
 #include "../../sys/heap_watch.h"   // activity tag: speech-to-text
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "../ability_device.h"   // whose key, over which wire, for which model (lane E2-ABL1)
+#endif
 
 // STT diagnostics: log the full transcription path (provider, file size, HTTP
 // outcome, raw response, parsed text) through alogf so a silent "Didn't catch that"
@@ -24,6 +27,7 @@
 namespace agent {
 namespace stt {
 
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
 // Strip scheme + any path from a stored base, leaving a bare host for connect().
 // (A stored cumuloBase may be a full URL; same shape as embeddings::bareEmbedHost.)
 static String bareHost(String h) {
@@ -33,6 +37,7 @@ static String bareHost(String h) {
   if (slash >= 0) h = h.substring(0, slash);
   return h;
 }
+#endif
 
 // Resolve the EFFECTIVE STT provider to its host / path / transcription model / key.
 // openai + mistral (Voxtral) hit the provider's own /v1/audio/transcriptions; a
@@ -40,7 +45,13 @@ static String bareHost(String h) {
 // /router/openai/v1/audio/transcriptions with the single router key, mirroring the
 // embeddings viaCumuloRouter pattern (CUM-302). All three POST multipart and return
 // {"text":...}, so only host/path/model/key differ.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+struct SttProvider { String host; std::string path, model; String key; std::string slug; };   // a row of the ability table
+static const char* cs(const std::string& s) { return s.c_str(); }
+#else
 struct SttProvider { String host; const char* path; const char* model; String key; std::string slug; };
+static const char* cs(const char* s) { return s; }
+#endif
 
 #ifdef NIMBUS_TEST
 // Bench seam (CUM-456, test image only): a RAM-only PLACEHOLDER key so the
@@ -51,6 +62,35 @@ static bool s_placeholderKey = false;
 void setPlaceholderKey(bool on) { s_placeholderKey = on; }
 #endif
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+static SttProvider rowOf(const nimbus::orch::AbilityRoute& r) {
+  const ability::Door door = ability::doorOf(r.who);
+  return SttProvider{door.host, nimbus::orch::routedPath(r), r.model, door.key, nimbus::orch::whoSlug(r.who)};
+}
+
+static bool placeholderSet() {
+#ifdef NIMBUS_TEST
+  return s_placeholderKey;
+#else
+  return false;
+#endif
+}
+
+// What the table is asked with. Bench only: the placeholder key counts as an OpenAI key where no key can listen.
+static nimbus::orch::AbilityView sttView() {
+  using namespace nimbus::orch;
+  AbilityView v = ability::view(PaidSeam::Stt);
+  if (!placeholderSet() || abilityRoute(Ability::VoiceIn, v).known) return v;
+  v.keyed = v.open = whoBit(Who::OpenAI);
+  return v;
+}
+
+bool available() {
+  // The mic gate keys off this. A provider that is only paused stays available: the refusal then says why.
+  const nimbus::orch::AbilityState s = nimbus::orch::abilityState(nimbus::orch::Ability::VoiceIn, sttView());
+  return s != nimbus::orch::AbilityState::Off && s != nimbus::orch::AbilityState::NoKey;
+}
+#else
 static SttProvider resolve() {
   const std::string eff = nimbus::orch::voiceActiveProvider(
       std::string(store::sttProvider().c_str()), store::hasOpenaiKey(),
@@ -78,6 +118,7 @@ bool available() {
   // available, so "Voice needs a speech-to-text key" does not fire (CUM-376).
   return resolve().key.length() > 0;
 }
+#endif
 
 // The 44-byte canonical RIFF/WAVE header for 16-bit mono PCM. Streamed INLINE as
 // the multipart filePrefix (transcribePcm) - the old pcmToWav wrote a second full
@@ -121,7 +162,7 @@ static void noteToPark(const SttProvider& prov, bool ok, const String& err, cons
 // provider may have transcribed and billed it, so the audio's length counts.
 static void meterIfUnanswered(const SttProvider& prov, const String& err, uint32_t audioMs) {
   if (err != String(nimbus::voice::kErrHttpPrefix) + "0") return;
-  nimbus::orch::meterTranscription(prov.slug.c_str(), prov.model, "", audioMs);
+  nimbus::orch::meterTranscription(prov.slug.c_str(), cs(prov.model), "", audioMs);
 }
 
 // Shared transcription core: multipart POST (optionally with inline prefix bytes
@@ -130,14 +171,23 @@ static void meterIfUnanswered(const SttProvider& prov, const String& err, uint32
 // provider HTTP error, a named router refusal, an unreadable reply, a busy device,
 // or no audio - and only an Ok with empty text is "Didn't catch that".
 // connectBudgetMs: 0 = the historical connect; the hold-to-talk path bounds it.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// `tried`: how it went, for the walk over the rows (a refusal's status and code).
+static nimbus::voice::SttResult transcribeOver(const SttProvider& prov, const ItemBytes& audio, const char* fname,
+                                               const char* mime, const uint8_t* prefix, size_t prefixLen,
+                                               uint32_t connectBudgetMs, nimbus::orch::Tried& tried) {
+#else
 static nimbus::voice::SttResult transcribeCommon(const ItemBytes& audio, const char* fname,
                                                  const char* mime, const uint8_t* prefix,
                                                  size_t prefixLen, uint32_t connectBudgetMs) {
+#endif
   using Kind = nimbus::voice::SttResult::Kind;
   nimbus::heapwatch::Scope transcribing(nimbus::heapwatch::kStt);
   nimbus::voice::SttResult out;
   if (!audio.data && (!audio.path || !audio.path[0])) { out.kind = Kind::NoAudio; return out; }
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE != 2
   SttProvider prov = resolve();
+#endif
   out.provider = prov.slug;
   if (prov.key.length() == 0) {
     alogf("stt: no key for provider %s", store::sttProvider().c_str());
@@ -150,10 +200,10 @@ static nimbus::voice::SttResult transcribeCommon(const ItemBytes& audio, const c
 
   const size_t fsz = ItemReader(audio).size();
   STTDIAG("host=%s path=%s model=%s file=%s size=%u (+%u prefix) mime=%s",
-          prov.host.c_str(), prov.path, prov.model, fname,
+          prov.host.c_str(), cs(prov.path), cs(prov.model), fname,
           (unsigned)fsz, (unsigned)prefixLen, mime ? mime : "");
 
-  std::vector<httpmp::Field> fields = { {"model", prov.model} };  // Voxtral rejects response_format; text is default
+  std::vector<httpmp::Field> fields = { {"model", cs(prov.model)} };  // Voxtral rejects response_format; text is default
   String resp, err;
   httpmp::Options opt;   // memory or LittleFS, no SD lock
   opt.fileData = audio.data;
@@ -161,13 +211,17 @@ static nimbus::voice::SttResult transcribeCommon(const ItemBytes& audio, const c
   opt.filePrefix = prefix;
   opt.filePrefixLen = prefixLen;
   opt.connectBudgetMs = connectBudgetMs;
-  bool ok = httpmp::post(prov.host.c_str(), 443, prov.path,
+  bool ok = httpmp::post(prov.host.c_str(), 443, cs(prov.path),
                          prov.key, fields, "file", fname,
                          mime && mime[0] ? mime : "audio/ogg", audio.path, resp, err, opt);
   STTDIAG("http ok=%d err='%s' respLen=%u resp='%.160s'",
           ok ? 1 : 0, err.c_str(), (unsigned)resp.length(), resp.c_str());
   noteToPark(prov, ok, err, resp);
   if (!ok) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    nimbus::voice::sttKindForError(std::string(err.c_str()), &tried.status);
+    tried.code = nimbus::orch::refusalCode(resp.c_str());
+#endif
     meterIfUnanswered(prov, err, nimbus::orch::audioMsEstimate(fsz, prefix != nullptr));
     // A router refusal is JSON {error:<code>} with 4xx (funding_cap_reached,
     // rate_limited, audio_duration_unknown, unsupported_media_type - the CUM-376
@@ -189,7 +243,7 @@ static nimbus::voice::SttResult transcribeCommon(const ItemBytes& audio, const c
   // Lane DEF: an answered transcription is billed: the provider's reported usage, else
   // the audio's length (exact for the mic's PCM, conservative for a compressed note) at
   // the model's per-minute price, counts toward the monthly spend ceiling.
-  nimbus::orch::meterTranscription(prov.slug.c_str(), prov.model, resp.c_str(),
+  nimbus::orch::meterTranscription(prov.slug.c_str(), cs(prov.model), resp.c_str(),
                                    nimbus::orch::audioMsEstimate(fsz, prefix != nullptr));
 
   // Response: {"text":"..."}. Parse via the shared, host-tested core parser (same
@@ -210,6 +264,36 @@ static nimbus::voice::SttResult transcribeCommon(const ItemBytes& audio, const c
   STTDIAG("parsed textLen=%u text='%.80s'", (unsigned)t.size(), t.c_str());
   return out;
 }
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Row after row of the table: the next one only when a provider says the model or the path is not there. The payer never
+// changes. Switched off by the owner: nothing is sent.
+static nimbus::voice::SttResult transcribeCommon(const ItemBytes& audio, const char* fname, const char* mime,
+                                                 const uint8_t* prefix, size_t prefixLen, uint32_t connectBudgetMs) {
+  using namespace nimbus::orch;
+  const AbilityView v = sttView();
+  const bool off = !abilityOn(v.setting, Ability::VoiceIn);
+  if (off || !abilityRoute(Ability::VoiceIn, v).known) {
+    alog(off ? "stt: listening is switched off" : "stt: no key can listen");
+    nimbus::voice::SttResult none;
+    none.kind = nimbus::voice::SttResult::Kind::Refused;
+    none.provider = store::sttProvider().c_str();
+    none.refusal = nimbus::voice::blockedLine(nimbus::voice::Block::NoKey);
+    return none;
+  }
+  nimbus::voice::SttResult out;
+  const bool gone = eachRoute(Ability::VoiceIn, v, [&](const AbilityRoute& r) {
+    SttProvider prov = rowOf(r);
+    if (!prov.key.length() && placeholderSet()) prov.key = "placeholder-not-a-key";
+    Tried t;
+    out = transcribeOver(prov, audio, fname, mime, prefix, prefixLen, connectBudgetMs, t);
+    t.ok = out.kind == nimbus::voice::SttResult::Kind::Ok;
+    return t;
+  });
+  if (gone) ability::routeRefused(Ability::VoiceIn);
+  return out;
+}
+#endif
 
 String transcribe(const ItemBytes& audio, const char* mime) {
   // Filename extension from the mime so the provider picks the right decoder.

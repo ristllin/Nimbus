@@ -297,6 +297,9 @@ void test_photos_memory_and_chat_only_say_who_it_is() {
   TEST_ASSERT_FALSE(abilityRoute(Ability::Photos, v).known);
   v.chatProv = "custom";   // an endpoint of the owner's own is not in this table
   isState(AbilityState::Ok, abilityState(Ability::Chat, v));
+  v = with({});   // nobody named and no key at all: nothing answers
+  isState(AbilityState::NoKey, abilityState(Ability::Photos, v));
+  isState(AbilityState::NoKey, abilityState(Ability::Memory, v));
 }
 
 // ---- when the next row may be tried --------------------------------------------------------------------------------
@@ -309,6 +312,66 @@ void test_only_a_model_or_path_that_is_not_there_goes_to_the_next_row() {
   TEST_ASSERT_FALSE(nextAttempt(403, "funding_cap_reached"));
   TEST_ASSERT_FALSE(nextAttempt(400, "model_not_priced"));
   for (int code : {0, -1, 200, 400, 401, 402, 403, 429, 500, 503}) TEST_ASSERT_FALSE(nextAttempt(code, ""));
+}
+
+void test_a_voice_name_stays_with_its_provider() {
+  const auto speak = [](const AbilityView& v) { return abilityRoute(Ability::VoiceOut, v); };
+  AbilityView v = with({Who::OpenAI, Who::Mistral});
+  v.voiceOutProv = "openai";
+  isText("alloy", voiceName(speak(v), "", "", "openai"));             // the row's own
+  isText("nova", voiceName(speak(v), "", "nova", "openai"));          // the one chosen for it
+  isText("ash", voiceName(speak(v), "ash", "nova", "openai"));        // the one asked for
+  v = with({Who::Mistral});                                          // OpenAI's key is gone: Mistral speaks
+  v.voiceOutProv = "openai";
+  const AbilityRoute m = speak(v);
+  TEST_ASSERT_EQUAL_INT((int)AbilityWire::MistralSpeech, (int)m.wire);
+  isText(m.extra, voiceName(m, "", "nova", "openai"));
+  isText("en_paul_neutral", voiceName(m, "", "en_paul_neutral", "mistral"));
+  // Cumulo speaks OpenAI's wire, or Mistral's when its list says so: the stored name was chosen for one of them.
+  v = cumulo();
+  v.voiceOutProv = "cumulo";
+  isText("nova", voiceName(speak(v), "", "nova", "cumulo"));
+  isText("alloy", voiceName(speak(v), "", "en_paul_neutral", "cumulo"));
+  v = cumulo(R"({"v":1,"abilities":[{"id":"voice_out","open":true,"via":[{"upstream":"mistral","path":"/v1/audio/speech","model":"voxtral-mini-tts-latest","voice":"en_paul_neutral"}]}]})");
+  v.voiceOutProv = "cumulo";
+  isText("en_paul_neutral", voiceName(speak(v), "", "alloy", "cumulo"));
+}
+
+void test_a_refusal_is_read_for_its_word() {
+  isText("model_not_priced", refusalCode(R"({"error":"router_refused","reason":"model_not_priced"})"));
+  isText("model_not_found", refusalCode(R"({"error":{"message":"no such model","type":"invalid_request_error","code":"model_not_found"}})"));
+  isText("", refusalCode(R"({"error":{"message":"model_not_found"}})"));   // a message is no code
+  isText("", refusalCode("<html>404</html>"));
+  isText("", refusalCode(""));
+}
+
+// The walk pictures and voice notes take over the rows.
+void test_the_walk_goes_on_only_where_a_row_is_not_there() {
+  AbilityView own = with({Who::OpenAI}), via = cumulo();
+  std::vector<std::string> asked;
+  const auto walk = [&asked](Ability a, const AbilityView& v, std::vector<Tried> answers) {
+    asked.clear();
+    return eachRoute(a, v, [&](const AbilityRoute& r) {
+      asked.push_back(r.model);
+      return asked.size() <= answers.size() ? answers[asked.size() - 1] : Tried();
+    });
+  };
+  const Tried ok{true, 200, ""}, gone{false, 404, ""}, limit{false, 429, ""}, silent{false, 0, ""};
+  TEST_ASSERT_FALSE(walk(Ability::ImageMake, own, {ok}));
+  TEST_ASSERT_EQUAL(1, (int)asked.size());
+  TEST_ASSERT_FALSE(walk(Ability::ImageMake, own, {gone, ok}));
+  TEST_ASSERT_EQUAL(2, (int)asked.size());
+  isText("gpt-image-2.6-flare", asked[1]);
+  TEST_ASSERT_FALSE(walk(Ability::ImageMake, own, {gone, gone}));   // an own key's rows are the firmware's: never closed
+  TEST_ASSERT_EQUAL(2, (int)asked.size());
+  for (const Tried& t : {limit, silent}) {
+    TEST_ASSERT_FALSE(walk(Ability::VoiceIn, own, {t}));
+    TEST_ASSERT_EQUAL(1, (int)asked.size());
+  }
+  TEST_ASSERT_TRUE(walk(Ability::ImageMake, via, {gone}));   // Cumulo's last row: closed until its next list
+  TEST_ASSERT_FALSE(walk(Ability::ImageMake, via, {limit}));
+  TEST_ASSERT_FALSE(walk(Ability::ImageMake, with({}), {}));
+  TEST_ASSERT_EQUAL(0, (int)asked.size());
 }
 
 // ---- Cumulo's list -------------------------------------------------------------------------------------------------
@@ -430,6 +493,21 @@ void test_what_is_included_names_no_price() {
          "costs about $0.01. A picture is included with your Cumulo key. They're used only when needed. To turn them off, "
          "open Assistant > Abilities on the device's web page.",
          abilityNotice(mixed, false, told));
+}
+
+// A device made pictures with an own OpenAI key before v6.5.0; a hosted instance never made any, so there it is told first.
+void test_a_picture_with_the_own_openai_key_is_new_on_a_hosted_instance_only() {
+  const AbilityView v = with({Who::OpenAI});
+  AbilityView told = v;
+  told.setting = 1u << 28 | 1u << 30;   // search and voice notes were told
+  isState(AbilityState::Ok, abilityState(Ability::ImageMake, told));
+  isState(AbilityState::NotTold, abilityState(Ability::ImageMake, told, true));
+  uint32_t now = 0;
+  isText("", abilityNotice(told, false, now));
+  told.voiceOutOn = false;
+  const std::string said = abilityNotice(told, true, now);
+  TEST_ASSERT_TRUE_MESSAGE(said.find("make pictures with your OpenAI key. A picture costs about $") != std::string::npos, said.c_str());
+  TEST_ASSERT_EQUAL_HEX32(7u << 28, now);
 }
 
 // A route without a price is not opened by a message that names none.
@@ -578,6 +656,9 @@ int main(int, char**) {
   RUN_TEST(test_switched_off_comes_before_everything);
   RUN_TEST(test_photos_memory_and_chat_only_say_who_it_is);
   RUN_TEST(test_only_a_model_or_path_that_is_not_there_goes_to_the_next_row);
+  RUN_TEST(test_a_voice_name_stays_with_its_provider);
+  RUN_TEST(test_a_refusal_is_read_for_its_word);
+  RUN_TEST(test_the_walk_goes_on_only_where_a_row_is_not_there);
   RUN_TEST(test_a_list_that_cannot_be_read_is_no_list);
   RUN_TEST(test_what_this_version_does_not_know_is_skipped);
   RUN_TEST(test_the_cap_of_a_row_is_held_to_five);
@@ -586,6 +667,7 @@ int main(int, char**) {
   RUN_TEST(test_the_notice_for_an_own_key);
   RUN_TEST(test_the_notice_names_each_payer_where_they_differ);
   RUN_TEST(test_the_notice_of_a_hosted_instance_names_voice_too);
+  RUN_TEST(test_a_picture_with_the_own_openai_key_is_new_on_a_hosted_instance_only);
   RUN_TEST(test_what_is_included_names_no_price);
   RUN_TEST(test_nothing_is_told_without_its_price);
   RUN_TEST(test_pictures_told_then_the_tavily_key_goes_search_is_still_told_first);

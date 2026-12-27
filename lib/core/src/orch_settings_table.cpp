@@ -70,6 +70,13 @@ const Row kRows[] = {
     {"ttsVoice", 0, 40, Id::TtsVoice, K::Text, C::Attended, Ck::None, T::Every, 0},
     {"ttsProv", 0, 2, Id::TtsProv, K::Choice, C::Attended, Ck::VoiceProv, T::Every, kNames},
     {"sttProv", 0, 2, Id::SttProv, K::Choice, C::Attended, Ck::VoiceProv, T::Every, kNames},
+    // Web search, pictures and listening: on or off, and whose key does it (a provider with a key; auto: the device's own
+    // order). Spoken replies keep ttsOn and ttsProv, listening keeps sttProv.
+    {"searchOn", 0, 1, Id::SearchOn, K::Bool, C::Attended, Ck::None, T::Every, 0},
+    {"searchBy", 0, 6, Id::SearchBy, K::Choice, C::Attended, Ck::None, T::Every, kNames},
+    {"imageOn", 0, 1, Id::ImageOn, K::Bool, C::Attended, Ck::None, T::Every, 0},
+    {"imageBy", 0, 2, Id::ImageBy, K::Choice, C::Attended, Ck::None, T::Every, kNames},
+    {"voiceInOn", 0, 1, Id::VoiceInOn, K::Bool, C::Attended, Ck::None, T::Every, 0},
     {"orchM_", 0, 128, Id::HeadModel, K::Text, C::Attended, Ck::ModelPick, T::Every, kPrefix},
     {"subM_", 0, 128, Id::SubModel, K::Text, C::Attended, Ck::ModelPick, T::Every, kPrefix},
     {"subPrio", 1, 64, Id::SubPrio, K::Text, C::Attended, Ck::Priority, T::Every, 0},
@@ -125,6 +132,8 @@ const Named kChoices[] = {
     {"sfxTheme", "pulse"},
     {"ttsProv", "mistral|openai|cumulo"},
     {"sttProv", "mistral|openai|cumulo"},
+    {"searchBy", "auto|cumulo|openai|anthropic|mistral|zai|tavily"},
+    {"imageBy", "auto|cumulo|openai"},
     {tx::kSettingCacheMin, "5|60"},
     {"capProbe", "off|passive|active"},
 };

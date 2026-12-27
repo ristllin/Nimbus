@@ -8,6 +8,10 @@
 #include <new>   // std::bad_alloc: a thrown round still files what the loop billed
 
 #include "nimbus/harness/log.h"
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include "nimbus/harness/plain/texts.h"
+#include "nimbus/orch/ability_route.h"   // lane E2-ABL1: who searches
+#endif
 #include "nimbus/mem_cap.h"   // utf8CapLen - a quoted excerpt stays valid UTF-8
 #include "nimbus/harness/output_caps.h"   // sameHostNonReasoningModel - the cut step-down
 #include "wire.h"   // wire::lastExchange - did the failed request ever leave the device
@@ -245,11 +249,89 @@ bool searchHostOpen(const ProviderDeps& pd, const char* host) {
 }
 }  // namespace
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// ---- over the route table (lane E2-ABL1, nimbus/orch/ability_route.h): engine 2 and the hosted Nimbus --------------
+namespace {
+bool toldElsewhere(const orch::AbilityRoute& r, const ProviderDeps& pd) {   // not a search this file can run
+  return !r.known || r.wire == orch::AbilityWire::Tavily || (r.who == orch::Who::Cumulo && !pd.cumuloHead) ||
+         (r.wire == orch::AbilityWire::ZaiChat && !pd.zaiHead);
+}
+
+// The deps with the route's host in them; on the heap, for they are large and this runs deep in a turn.
+std::unique_ptr<ProviderDeps> depsVia(const ProviderDeps& pd, const std::function<void(ProviderDeps&)>& head) {
+  std::unique_ptr<ProviderDeps> via(new ProviderDeps(pd));
+  head(*via);
+  return via;
+}
+
+websearch::Result searchOver(const ProviderDeps& pd, const orch::AbilityRoute& r, const std::string& query, int maxResults) {
+  if (r.wire == orch::AbilityWire::MistralConversations) return mistralWebSearch(pd, query);
+  if (r.wire == orch::AbilityWire::ZaiChat) return zaiWebSearch(*depsVia(pd, pd.zaiHead), query, maxResults);
+  const auto run = r.wire == orch::AbilityWire::AnthropicMessages ? anthropicWebSearch : openaiWebSearch;
+  return r.who == orch::Who::Cumulo ? run(*depsVia(pd, pd.cumuloHead), r, query) : run(pd, r, query);
+}
+
+// Row after row while the table allows it: the searches of before v6.5.0 after any failure, as they always did, the
+// new ones only when a model or a path is not there. One paid answer ends it.
+struct Walk {   // on the heap, and filled in frames of their own: the request below runs deep in a turn
+  const orch::AbilityView view;
+  orch::AbilityRoute route;
+  websearch::Result res;
+  uint8_t attempt = 0;
+  explicit Walk(orch::AbilityView v) : view(std::move(v)) {
+    res.hosted = true;
+    res.err = plain::texts::tool_results::kWebSearchNoKey;
+  }
+  orch::AbilityRoute row(uint8_t n) const { return orch::abilityRoute(orch::Ability::Search, view, n); }
+};
+
+__attribute__((noinline)) std::unique_ptr<Walk> firstRow(const ProviderDeps& pd) {
+  std::unique_ptr<Walk> w(new Walk(pd.abilityView()));
+  if (orch::abilityState(orch::Ability::Search, w->view) == orch::AbilityState::Ok) w->route = w->row(0);
+  return w;
+}
+
+// After a failed search: the next row, when it may be tried.
+__attribute__((noinline)) bool nextRow(Walk& w) {
+  const orch::AbilityRoute& r = w.route;
+  hlog::logf("web.search: %s failed (%s)", orch::whoSlug(r.who), w.res.err.c_str());
+  const bool old = r.wire == orch::AbilityWire::MistralConversations || r.wire == orch::AbilityWire::ZaiChat;
+  if (!old && !orch::nextAttempt(w.res.status, w.res.code)) return false;
+  orch::AbilityRoute next = w.row(++w.attempt);
+  w.res.routeGone = !old && r.who == orch::Who::Cumulo && !next.known;
+  w.route = std::move(next);
+  return true;
+}
+
+}  // namespace
+
+websearch::Result searchByTable(const ProviderDeps& pd, const std::string& query, int maxResults) {
+  const std::unique_ptr<Walk> w = firstRow(pd);
+  bool billed = false;
+  while (!toldElsewhere(w->route, pd)) {
+    w->res = searchOver(pd, w->route, query, maxResults);
+    w->res.billed = billed = w->res.billed || billed;
+    if (w->res.ok || !nextRow(*w)) break;
+  }
+  return std::move(w->res);
+}
+#endif
+
 bool hostedWebSearchAvailable(const ProviderDeps& pd) {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (pd.abilityView) {
+    const orch::AbilityView v = pd.abilityView();
+    return orch::abilityState(orch::Ability::Search, v) == orch::AbilityState::Ok &&
+           !toldElsewhere(orch::abilityRoute(orch::Ability::Search, v), pd);
+  }
+#endif
   return searchHostOpen(pd, "mistral") || (pd.zaiHead && searchHostOpen(pd, "zai"));
 }
 
 websearch::Result hostedWebSearch(const ProviderDeps& pd, const std::string& query, int maxResults) {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (pd.abilityView) return searchByTable(pd, query, maxResults);
+#endif
   websearch::Result res;
   res.hosted = true;
   res.err = "no provider with a built-in web search has a key";

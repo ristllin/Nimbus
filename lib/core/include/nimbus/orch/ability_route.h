@@ -13,6 +13,7 @@
 // page's price line, a refused choice), never for a model.
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -68,10 +69,21 @@ inline constexpr uint8_t abilityBit(Ability a) { return uint8_t(1u << uint8_t(a)
 
 // The route to try: attempt 0, then 1, ... while nextAttempt() allows it. !known: nothing more to try.
 AbilityRoute abilityRoute(Ability a, const AbilityView& v, uint8_t attempt = 0);
-// Whether the ability can be used now. `hosted`: a Virtual Nimbus, where voice is new and is told first too.
+// Whether the ability can be used now. `hosted`: a Virtual Nimbus, where voice, and a picture with any key, are new and told first too.
 AbilityState abilityState(Ability a, const AbilityView& v, bool hosted = false);
 // May the next row be tried after this refusal? A model or a path that is not there, by status and code, never by words.
 bool nextAttempt(int httpStatus, const std::string& code);
+// What a refusal's body says of itself in a machine's word: the router's reason, else the provider's code. "" = nothing.
+std::string refusalCode(const std::string& body);
+// What one try at a row came to; of a refusal its status and code.
+struct Tried {
+  bool ok = false;
+  int status = 0;
+  std::string code;
+};
+// Row after row while nextAttempt() allows it, each asked for by `one`. True: Cumulo's last row was refused that way, so
+// this route of it is gone until its next list (AbilityView::gone).
+bool eachRoute(Ability a, const AbilityView& v, const std::function<Tried(const AbilityRoute&)>& one);
 // GET /router/abilities (at most kRouterAbilitiesMax bytes). False, and `out` empty, for anything but version 1.
 bool parseRouterAbilities(const std::string& json, RouterAbilities& out);
 // Whether Cumulo charges this key (the list's "charged"; true without a list): false for the owner's own keys.
@@ -98,6 +110,11 @@ Who whoFromSlug(const std::string& slug);
 std::string abilityKeyRefusal(Who w);
 
 // The path to request: the provider's own, or /router/<upstream><path> over Cumulo.
+// The voice of one request. A voice name belongs to its provider: `asked` counts as it is, `stored` (ttsVoice) only
+// where the row speaks the wire of the provider it was chosen for (`storedFor`, ttsProv): "alloy" is nothing to
+// Mistral, a Mistral name nothing to OpenAI. Else the row's own voice.
+std::string voiceName(const AbilityRoute& r, const std::string& asked, const std::string& stored, const std::string& storedFor);
+
 inline std::string routedPath(const AbilityRoute& r) {
   return r.upstream.empty() ? r.path : "/router/" + r.upstream + r.path;
 }

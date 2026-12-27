@@ -1,6 +1,7 @@
 #pragma once
 #include <functional>
 #include <string>
+#include <vector>
 
 #include "http.h"
 #include "nimbus/orch/tool_registry.h"
@@ -69,6 +70,14 @@ void buildFilter(JsonDocument& filter);
 // the rendering is testable without a transport.
 std::string renderDigest(const JsonDocument& doc, int maxResults);
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// Lane E2-ABL1: the digest of a search OpenAI or Anthropic ran: the answer, and at most five of its sources, each url once.
+struct Source {
+  std::string title, url;
+};
+std::string answerDigest(const std::string& answer, const std::vector<Source>& sources);
+#endif
+
 // The web.search TOOL (CUM-508). Registered UNCONDITIONALLY - whether it is
 // listed is the live ToolGate::WebSearchKey gate (nimbus/orch/tool_gates.h), so
 // a Tavily key saved after boot makes it callable on the next turn. It used to
@@ -81,6 +90,10 @@ struct WebSearchToolDeps {
   std::function<void()> recordCall;   // count one billable search (nullable)
 };
 void registerWebSearchTool(nimbus::orch::ToolRegistry& reg, const WebSearchToolDeps& deps);
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// Its handler alone, for a tool of another name (engine 2's web_search).
+nimbus::orch::ToolHandler webSearchHandler(const WebSearchToolDeps& deps);
+#endif
 
 }  // namespace websearch
 }  // namespace agent

@@ -1584,23 +1584,23 @@ does not normally read lower than the bill:)NIMBUSDOC"},
    R"NIMBUSDOC(| Call | Estimate when the provider reports no usage |
 | Text (memory, photo descriptions, file checks, screening, helpers) | one token per two characters sent, and the whole answer allowance |
 | Speech to text | the recording's length at the model's per-minute price: 0.006 USD a minute unless the model is listed below |
-| `gpt-4o-mini-transcribe` / Voxtral Mini | 0.003 / 0.002 USD a minute |
+| `gpt-4o-mini-transcribe` / `gpt-transcribe` / Voxtral Mini | 0.003 / 0.0045 / 0.002 USD a minute |
 | Spoken replies | 25 USD per million characters on `gpt-4o-mini-tts`, 30 USD on any other voice model |
-| Generated images | the largest size at the requested quality: 0.016 (low), 0.063 (medium), 0.25 USD (high or other models) |
-| A web search a helper runs on its provider | 0.03 USD each |
+| Generated images | on `gpt-image-2.5` models 0.013 USD (low, medium), on `gpt-image-2.6` 0.025 (low) or 0.044 (medium), and 0.053 USD for high or any other model |
+| A web search on a provider, the assistant's own or a helper's | 0.01 USD each at OpenAI, Anthropic and Z.ai, 0.03 USD at Mistral, over Cumulo Nimbus the price its list names. The words it reads and writes count as well |
 | An OpenAI helper's code interpreter | 0.03 USD a run |
 | A reply, a routine's run or a conversation summary (new engine) whose request was sent and got no whole answer | what the conversation's last answer shows: what the provider then kept in its cache at the cache price while that cache lives (with Anthropic 5 minutes, or the hour you chose), everything else at the full or cache-write price, one token per two characters for what is new, 3,000 for a new photo. With no earlier answer on that model since the device started: one token per two characters of the whole request. On Claude and on the OpenAI models whose cache the device marks, the next such requests of that conversation then count as reading the cache the first one wrote; on other providers each counts whole until one is answered. Each also counts an answer of 740 tokens, or as long as the last one; a longer answer that never arrived costs more than this. Where one of two requests in a row carries the provider's own connectors and the other does not, a lost one can count too low by one storing of the conversation |
 | A reply (new engine) from a service that reports no usage | one token per 3.5 characters, for what was sent and for the answer |
 | Any other request that was sent and got no answer (it timed out, or the answer was cut): replies on the earlier engine, helpers, photo descriptions, the download scan, memory, moderation and web searches | one token per two characters sent (a photo counts 16,000 tokens), on the provider and model it named: the provider may well have run it. A reply or helper request also counts the answer a model could have written while it waited, 200 tokens a second up to the request's own limit, and a helper start (an OpenAI background run, a Mistral run) at least 50,000 input tokens. Generated images count their per-image price, voice its usual price, a web search one call |
-| A helper whose stop is not confirmed 15 minutes after it was asked, or that cannot be followed at all | 50,000 input tokens at its model's price, at once (its real bill, once the provider reports it, counts only for the part that costs more than that; web searches it ran are extra) |
-
-Not counted: a request that never went out or that the provider refused, a call that only sets a helper up on Claude (it runs no
+| A helper whose stop is not confirmed 15 minutes after it was asked, or that cannot be followed at all | 50,000 input tokens at its model's price, at once (its real bill, once the provider reports it, counts only for the part that costs more than that; web searches it ran are extra) |)NIMBUSDOC"},
+  {"spend-ceiling#what-counts-3", "What counts (3/3)",
+   R"NIMBUSDOC(Not counted: a request that never went out or that the provider refused, a call that only sets a helper up on Claude (it runs no
 model), and a reply's requests that a restart or a power cut ends (a turn is counted when it is over). When a later try of the
 same message shows that it had to store the conversation itself, or the provider refuses it, the lost try is counted as one that
 only read it. A message you send again after "Couldn't reach the AI service" counts as new, so the conversation can then be
-counted as stored twice.)NIMBUSDOC"},
-  {"spend-ceiling#what-counts-3", "What counts (3/3)",
-   R"NIMBUSDOC(Replies, helpers, photo descriptions, the check and web searches also show on the **Usage** page under their provider. The
+counted as stored twice.
+
+Replies, helpers, photo descriptions, the check and web searches also show on the **Usage** page under their provider. The
 rest of this list (the web searches helpers run included) counts toward the ceiling only.)NIMBUSDOC"},
   {"spend-ceiling#what-counts-a-custom-endpoint", "What counts - A custom endpoint",
    R"NIMBUSDOC(A custom endpoint is counted at the price you set for its model under **Prices** on

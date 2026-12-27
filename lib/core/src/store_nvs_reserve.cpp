@@ -96,6 +96,9 @@ const NvsKeyClass kTable[] = {
     {kNsSolide, "sttProv", false, O, 0},
     {kNsSolide, "ttsProv", false, O, 0},
     {kNsSolide, "ttsVoice", false, O, 0},
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    {kNsSolide, "abil", false, O, 0},   // lane E2-ABL1; the earlier engine never writes it
+#endif
     {kNsSolide, "theme", false, O, 0},
     {kNsSolide, "scrModel", false, O, 0},
     {kNsSolide, "tchCal", false, O, 0},

@@ -151,6 +151,7 @@ static void test_every_home_has_a_slot() {
     TEST_ASSERT_NOT_NULL_MESSAGE(s, h);
     TEST_ASSERT_TRUE_MESSAGE(std::string(s->where).size() > 4, h);
   }
+  TEST_ASSERT_EQUAL_STRING("under Assistant > Abilities > Web search", keyHomeSlot("tavily")->where);   // the page's sub-tab
   TEST_ASSERT_NULL(keyHomeSlot(""));
 }
 

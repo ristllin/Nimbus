@@ -5,14 +5,16 @@
 // (tools/engine/list_tool_registrations.py --check). The engine-2 binding lanes register their own
 // tools here or in their *_device.cpp files.
 #include "engine_tools.h"
+#include "ability_device.h"                 // lane E2-ABL1: who searches, and whose key pays
 #include "adapters/tavily.h"                // tavily::available, tavily::search - the old engine's search
 #include "file_tools_device.h"              // lanes RB-N2b, E2-TOOLS: the plain file tools
 #include "connector_tools_dev.h"           // lane E2-C2: connector_tools, connector_call
 #include "history_tools_device.h"           // lane E2-SRCH: search and view
+#include "nimbus/harness/plain/ability_gate.h"   // gateByAbility (lane E2-ABL1)
 #include "nimbus/harness/plain/arg_types.h"   // registerMore with the argument type check (E2-OWN1)
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"     // tool_results::kWebSearchNoKey
-#include "nimbus/harness/providers.h"       // hostedWebSearch(Available) - the provider's own search
+#include "nimbus/harness/providers.h"       // searchByTable - the provider's own search
 #include "nimbus/harness/turn_memory.h"     // PsramFirstScope
 #include "nimbus/harness/websearch.h"       // registerWebSearchTool - the old engine's web.search handler
 #include "nimbus/orch/calc_tool.h"          // registerCalcTool (RB-REC8)
@@ -36,7 +38,6 @@ namespace {
 
 namespace orch = nimbus::orch;
 
-constexpr char kOldSearch[] = "web.search";   // the old engine's handler, reached on a private registry
 constexpr char kQuery[] = "query";
 constexpr char kTavily[] = "tavily";          // the Tavily budget's provider slug
 
@@ -47,41 +48,53 @@ bool s_outsideCall = false;
 
 bool outsideThisTurn() { return orchestrator::turnInFlight() && s_outsideTurn == orchestrator::turnCount() + 1; }
 
-bool searchKey() {
-  return agent::tavily::available() || agent::providers::hostedWebSearchAvailable(agent::deviceProviderDeps());
+// Tavily would search, and its calls of this month are used up. Nobody else pays for it then (lane E2-ABL1).
+bool tavilyUsedUp(const orch::AbilityView& v) {
+  const orch::Who by = orch::abilityBy(v.setting, orch::Ability::Search);
+  const uint8_t bit = orch::whoBit(orch::Who::Tavily);
+  return (by == orch::Who::Auto || by == orch::Who::Tavily) && (v.keyed & bit) && !(v.open & bit) &&
+         orch::abilityState(orch::Ability::Search, v) == orch::AbilityState::Paused;
 }
 
-// web_search (lane E2-TOOLS): the old engine's web.search handler, unchanged (Tavily, else the provider's
-// own hosted search; its budget, spend and result lines), on a private registry, reached with the
-// engine-2 name and arguments ({query}). No search key: one plain line.
+// Whether web_search is there. With Tavily's calls used up it stays listed, as before: the call says so.
+orch::AbilityState searchState() {
+  const orch::AbilityView v = ability::view();
+  return tavilyUsedUp(v) ? orch::AbilityState::Ok : orch::abilityState(orch::Ability::Search, v);
+}
+
+__attribute__((noinline)) bool tavilySearches() {   // its locals are gone before the search starts
+  return orch::abilityRoute(orch::Ability::Search, ability::view()).wire == orch::AbilityWire::Tavily;
+}
+
+// One search by the ability table (lane E2-ABL1): Tavily, else a provider's own search over an own key or over Cumulo.
+agent::websearch::Result searchWeb(const std::string& q, int k) {
+  if (tavilySearches()) return agent::tavily::search(q, k);
+  agent::websearch::Result r = agent::providers::searchByTable(*ability::deps(), q, k);
+  if (r.routeGone) ability::routeRefused(orch::Ability::Search);
+  return r;
+}
+
+// web_search (lane E2-TOOLS): the old engine's web.search handler, unchanged (its budget, spend and result lines),
+// reached with the engine-2 name and arguments ({query}).
 void registerWebSearch(orch::ToolRegistry& reg) {
   const auto* decl = agent::plain::toolDecl("web_search");
   if (!decl) return;
-  static orch::ToolRegistry inner;
   agent::websearch::WebSearchToolDeps wd;
-  wd.search = [](const std::string& q, int k) {
-    if (agent::tavily::available() && !agent::store::providerOverBudget(kTavily)) return agent::tavily::search(q, k);
-    return agent::providers::hostedWebSearch(agent::deviceProviderDeps(), q, k);
-  };
-  wd.overBudget = [] {
-    return agent::store::providerOverBudget(kTavily) &&
-           !agent::providers::hostedWebSearchAvailable(agent::deviceProviderDeps());
-  };
+  wd.search = searchWeb;
+  wd.overBudget = [] { return tavilyUsedUp(ability::view()); };
   wd.recordCall = [] { agent::store::recordProviderCall(kTavily); };
-  agent::websearch::registerWebSearchTool(inner, wd);
   reg.add(
       "web_search", decl->description,
-      [](ArduinoJson::JsonObjectConst a, const orch::Principal& who) {
+      [search = agent::websearch::webSearchHandler(wd)](ArduinoJson::JsonObjectConst a, const orch::Principal& who) {
         markOutsideCall();   // marked even on its own refusal (conservative, as E2-TOOLS chose)
-        if (!searchKey()) return orch::ToolResult::failAccount(agent::plain::texts::tool_results::kWebSearchNoKey);
         const PsramFirstScope psram;
         ArduinoJson::JsonDocument args;
         args[kQuery] = a[kQuery];
-        return inner.dispatch(kOldSearch, args.as<ArduinoJson::JsonObjectConst>(), who);
+        return search(args.as<ArduinoJson::JsonObjectConst>(), who);
       },
       agent::plain::declSchema(*decl, false));
-  // G97: hidden while no search key exists (engine 1's web.search gate), refused with the same line.
-  reg.setGate("web_search", searchKey, agent::plain::texts::tool_results::kWebSearchNoKey, orch::kToolCodeAccount);
+  // G97: hidden while it cannot search; a call by name reads why.
+  agent::plain::gateByAbility(reg, "web_search", searchState, agent::plain::texts::tool_results::kWebSearchNoKey);
 }
 
 // The origin of a call: attended inside a person's turn, tainted when that turn ran web_search,

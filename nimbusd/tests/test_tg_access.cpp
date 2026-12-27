@@ -210,6 +210,7 @@ static void testUnlistedRefused(ndtest::Ctx& c) {
 static void testApproveThenServe(ndtest::Ctx& c) {
   std::printf("  -- (c) the owner approves in the web app; the chat is served normally --\n");
   clearEnv();
+  setenv("TELEGRAM_BOT_TOKEN", "test-bot", 1);
   Fx f("tga-c");
   std::vector<std::pair<std::string, std::string>> sent;
   f.route({text(1, "555", "Roy", "hi")}, 100, &sent);
@@ -221,6 +222,10 @@ static void testApproveThenServe(ndtest::Ctx& c) {
   c.eqi(r.status, 200, "POST /api/telegram/approve -> 200");
   c.eqi((long)f.acc().pending().size(), 0, "approval drops them from the queue");
   r = f.call("GET", "/api/telegram");
+  // Lane E2-HST1: approved without the Admin role, the owner has the notices about limits on the page alone. It says so.
+  c.ok(has(r.body, "\"ownerNote\":\"Notices about limits show here only. To get them on Telegram, make your own chat "
+                   "an Admin.\""),
+       "with nobody an Admin the page can say where the notices go");
   c.ok(has(r.body, "\"allow\":[{\"id\":\"555\",\"name\":\"Roy\",\"owner\":false}]") &&
            has(r.body, "\"public\":false"),
        "Roy is listed as approved, NOT as an admin (approval never grants owner rights)");
@@ -232,6 +237,7 @@ static void testApproveThenServe(ndtest::Ctx& c) {
        "GET /api/tenant has Roy's RBAC row as admin");
   c.ok(has(f.call("GET", "/api/telegram").body, "{\"id\":\"555\",\"name\":\"Roy\",\"owner\":true}"),
        "and the chip now shows the admin");
+  c.ok(!has(f.call("GET", "/api/telegram").body, "ownerNote"), "with an Admin there is nothing to say");
   c.ok(has(f.call("GET", "/api/orch").body, "\"tgAllow\":\"555\""), "GET /api/orch reports tgAllow");
   f.tx.script.push_back(replyTurn("Hello Roy."));
   const auto st = f.route({text(2, "555", "Roy", "hello")}, 200, &sent);

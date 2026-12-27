@@ -73,6 +73,13 @@ inline constexpr BuiltinPrice kBuiltinPrices[] = {
     // here. gpt-image-1 input at its image-input rate (text input is half), output
     // tokens are the image; gpt-4o-mini-transcribe input at its audio rate.
     {"openai", "gpt-image-1", 10000000, 40000000, 0},
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    // Lane E2-ABL1, OpenAI's price page (27 Dec 2026): a picture's text in at 5 USD, the picture out at 30 USD.
+    {"openai", "gpt-image-2.5-flare", 5000000, 30000000, 0},
+    {"openai", "gpt-image-2.5-sunburst", 5000000, 30000000, 0},
+    {"openai", "gpt-image-2.6-flare", 5000000, 30000000, 0},
+    {"openai", "gpt-image-2.6-sunburst", 5000000, 30000000, 0},
+#endif
     {"openai", "gpt-4o-mini-transcribe", 3000000, 5000000, 0},
     {"openai", "*", 2500000, 10000000, 0},
     // Anthropic list prices (platform.claude.com/docs/en/about-claude/pricing, re-read 22 Dec

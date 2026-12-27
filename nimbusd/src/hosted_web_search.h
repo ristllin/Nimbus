@@ -3,6 +3,7 @@
 
 #include <functional>
 
+#include "nimbus/harness/plain/ability_gate.h"   // gateByAbility (lane E2-HST1)
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/websearch.h"
@@ -16,7 +17,8 @@
 namespace nimbusd {
 
 inline void registerHostedWebSearch(nimbus::orch::ToolRegistry& reg, nimbus::orch::ToolRegistry& inner,
-                                    const agent::websearch::WebSearchToolDeps& deps, std::function<bool()> open) {
+                                    const agent::websearch::WebSearchToolDeps& deps, std::function<bool()> open,
+                                    std::function<nimbus::orch::AbilityState()> state = nullptr) {
   const auto* decl = agent::plain::toolDecl("web_search");
   if (!decl || !deps.search) return;
   agent::websearch::registerWebSearchTool(inner, deps);
@@ -32,7 +34,10 @@ inline void registerHostedWebSearch(nimbus::orch::ToolRegistry& reg, nimbus::orc
       agent::plain::declSchema(*decl, false));
   // Lane E2-Z18 (G97): hidden until a search key is there, as hosted engine 1 hides web.search and the device engine
   // 2 its web_search (the same refusal line when called anyway).
-  if (open) reg.setGate(decl->name, open, agent::plain::texts::tool_results::kWebSearchNoKey);
+  // Lane E2-HST1: with `state`, the device's one rule for an ability's tool: a call by name reads whether it is off,
+  // paused, not told yet or without a key.
+  if (state) agent::plain::gateByAbility(reg, decl->name, state, agent::plain::texts::tool_results::kWebSearchNoKey);
+  else if (open) reg.setGate(decl->name, open, agent::plain::texts::tool_results::kWebSearchNoKey);
 }
 
 }  // namespace nimbusd

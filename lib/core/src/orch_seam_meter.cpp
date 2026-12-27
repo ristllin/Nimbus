@@ -111,9 +111,23 @@ void meterSubAnswer(const char* provider, const char* model, ArduinoJson::JsonVa
   meterSubSearchRuns(provider, webRuns);
 }
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+uint32_t searchRunMicro(const char* provider) {
+  for (const char* p : {"openai", "anthropic", "zai"})
+    if (provider && !std::strcmp(provider, p)) return 10000;
+  return kProviderSearchRunMicro;
+}
+
+void meterSearches(const char* provider, uint32_t searches, uint32_t unitMicro) {
+  meterSeamMicro(SpendSeam::Sub, provider, (uint64_t)searches * (unitMicro ? unitMicro : searchRunMicro(provider)));
+}
+
+void meterSubSearchRuns(const char* provider, uint32_t webRuns) { meterSearches(provider, webRuns, 0); }
+#else
 void meterSubSearchRuns(const char* provider, uint32_t webRuns) {
   if (webRuns) meterSeamMicro(SpendSeam::Sub, provider, (uint64_t)webRuns * kProviderSearchRunMicro);
 }
+#endif
 
 uint32_t audioMsEstimate(size_t bytes, bool pcm16kMono) {
   // 16 kHz mono 16-bit = 32 bytes a millisecond; compressed: one second per kilobyte.

@@ -96,6 +96,10 @@ class Rehearsal:
             "mem": state.get("mem"),
             "settings": settings,
         }
+        # The choices of the Abilities page (key "abil"). A version before v6.5.0 has no such page: nothing to compare.
+        cards = self.api.get_json("/api/abilities").get("abilities") or []
+        if cards:
+            settings["abilities"] = {c.get("id"): [c.get(k) for k in ("on", "by")] for c in cards}
         self.ev.write(f"state-{tag}.json", row)
         self.ev.note(f"[{tag}] build={row['build']} slot={row['otaSlot']} lastOta={row['lastOta']!r} nvs={row['nvs']}")
         return row

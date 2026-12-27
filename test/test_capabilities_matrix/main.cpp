@@ -8,6 +8,7 @@
 
 #include <ArduinoJson.h>
 
+#include "nimbus/orch/ability_route.h"
 #include "nimbus/orch/embedding.h"
 #include "nimbus/orch/model_catalog.h"
 #include "nimbus/orch/provider_slots.h"
@@ -117,6 +118,59 @@ static std::string buildEmbeddingsSection() {
   return md;
 }
 
+// Lane E2-ABL1: who searches the web, makes a picture, listens and speaks with one key, FROM the ability table: each
+// provider alone, its first model and the one tried where that model is not there any more.
+static std::string abilityCell(Ability a, Who who) {
+  AbilityView v;
+  v.keyed = v.open = whoBit(who);
+  std::string cell;
+  for (uint8_t attempt = 0; attempt < 4; ++attempt) {
+    const AbilityRoute r = abilityRoute(a, v, attempt);
+    if (!r.known) break;
+    cell += (attempt ? ", then `" : "`") + r.model + "`";
+  }
+  if (who == Who::Tavily && cell == "``") return "yes";   // a search service: no model
+  return cell.empty() ? "no" : cell;
+}
+
+static std::string buildAbilitiesSection() {
+  std::string md;
+  md += "\n## Web search, pictures and voice\n\n";
+  md += "What each key does on the Abilities page. Generated from the ability table\n";
+  md += "(`lib/core/src/orch_ability_route.cpp`). A second model is tried only when the\n";
+  md += "provider says that the first one is not there. With several keys a search goes to\n";
+  md += "Tavily, Mistral, Z.ai, OpenAI, Anthropic, then Cumulo Nimbus, and a picture to\n";
+  md += "OpenAI, then Cumulo Nimbus, unless you choose one on the page. Cumulo Nimbus\n";
+  md += "does what its own list names (`GET /router/abilities`).\n\n";
+  md += "| Provider | Web search | Make pictures | Listen | Speak |\n";
+  md += "|---|---|---|---|---|\n";
+  md += "| cumulo | by its list | by its list | by its list | by its list |\n";
+  for (const Who w : {Who::OpenAI, Who::Anthropic, Who::Mistral, Who::Zai, Who::Tavily}) {
+    md += std::string("| ") + whoSlug(w);
+    for (const Ability a : {Ability::Search, Ability::ImageMake, Ability::VoiceIn, Ability::VoiceOut})
+      md += " | " + abilityCell(a, w);
+    md += " |\n";
+  }
+  return md;
+}
+
+// The order the section names, asked of the table: every key there, then one taken away after the other.
+static void test_the_order_in_words_is_the_tables() {
+  AbilityView v;
+  parseRouterAbilities(R"({"v":1,"abilities":[{"id":"web_search","open":true,"via":[{"upstream":"openai","path":"/v1/responses","model":"m"}]},
+      {"id":"image","open":true,"via":[{"upstream":"openai","path":"/v1/images/generations","model":"m","quality":"medium"}]}]})", v.router);
+  const auto walk = [&v](Ability a, std::initializer_list<Who> order) {
+    v.keyed = v.open = 0x7E;
+    for (const Who w : order) {
+      TEST_ASSERT_EQUAL_STRING(whoSlug(w), whoSlug(abilityRoute(a, v).who));
+      v.keyed = v.open = v.keyed & ~whoBit(w);
+    }
+    TEST_ASSERT_FALSE(abilityRoute(a, v).known);
+  };
+  walk(Ability::Search, {Who::Tavily, Who::Mistral, Who::Zai, Who::OpenAI, Who::Anthropic, Who::Cumulo});
+  walk(Ability::ImageMake, {Who::OpenAI, Who::Cumulo});
+}
+
 // CUM-246: the matrix is driven by the canonical provider registry, NOT a list
 // hand-copied beside it. The old rows[] = {openai, anthropic, mistral, zai} was
 // exactly the "provider-list hardcode" anti-pattern this issue guards: a provider
@@ -166,6 +220,7 @@ static std::string buildMatrix() {
   md += "chosen for it (the model id is `<upstream>/<model>`), so its row is the union of\n";
   md += "whichever upstreams the admin enables.\n";
   md += buildEmbeddingsSection();
+  md += buildAbilitiesSection();
   return md;
 }
 
@@ -197,6 +252,7 @@ static void test_capabilities_matrix_matches_catalog() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_capabilities_matrix_matches_catalog);
+  RUN_TEST(test_the_order_in_words_is_the_tables);
   UNITY_END();
   return 0;
 }

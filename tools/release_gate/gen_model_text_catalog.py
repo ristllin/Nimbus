@@ -149,6 +149,7 @@ NON_MODEL_FILES: dict = {
     "or a tool result (those are plain/texts.h and plain/image_tool.h)",
     "lib/core/include/nimbus/orch/place_words.h": "E2-ABL1: the words for a place in lines to the owner (\"the device's web "
     "page\", \"your Nimbus page\"); one result line of image_tool.h ends in them, no text of its own",
+    "src/net/abilities_routes.cpp": "E2-ABL1: GET /api/abilities: the page's sign-in refusal, as every route's",
     # Named before they exist (design v6.5.0, step 0b): lane E2-HST1 writes them and does not own this file.
     "nimbusd/src/hosted_image.h": "E2-HST1: pictures on a hosted Nimbus: the request, the answer and the store; the "
     "tool's words are plain/image_tool.h",
@@ -376,7 +377,7 @@ E2_CEILINGS = {
     # because the owner's switch went off meanwhile (110 B; shown only then), less the 2 B PC-0772 had left.
     # Lane E2-ABL1 (27 Dec 2026, design v6.5.0 step 0b, ordered by the coordinator): by exactly PC-0776, the results and
     # refusals of a search and a picture over the ability table and of a hosted voice note (each shown only in its case).
-    "tool_results": 14808,
+    "tool_results": 14803,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,

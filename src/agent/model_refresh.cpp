@@ -12,6 +12,9 @@
 
 #include "../sys/agent_log.h"
 #include "../sys/heap_watch.h"          // restingLargest - the handshake floor gate
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "ability_device.h"             // lane E2-ABL1: Cumulo's list of abilities, and the notice of what is new
+#endif
 #include "memory_subsystem.h"           // registry() - where models.list lives
 #include "engine_tools.h"               // registerModelsFamily (tools_e1.cpp)
 #include "nimbus/orch/model_catalog.h"  // lane F: the model store, rowOffered, modelPrice
@@ -182,6 +185,9 @@ bool pending(const char* provider) {
 }
 
 bool stagedPending() {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (ability::noticePending()) return true;
+#endif
   std::lock_guard<std::mutex> lk(g_mx);
   return g_staged[0] != 0;
 }
@@ -192,6 +198,9 @@ void runStaged() {
     std::lock_guard<std::mutex> lk(g_mx);
     std::memcpy(slug, g_staged, sizeof(slug));
   }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (!slug[0]) return ability::sendNotice();
+#endif
   // A refusal runs nothing: the next pass settles it as a failed run (the retry delay applies).
   // A run that gave way to a waiting owner message is queued again after a short hold and
   // counts no try (ModelRefreshQueue::yielded): it is not settled as a run at all.
@@ -208,6 +217,9 @@ void runStaged() {
 void begin() {
   if (g_begun) return;
   g_begun = true;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  ability::begin();
+#endif
   nimbus::orch::ModelsToolHandlers h;
   h.keyedProviders = [] {
     std::vector<std::string> out;
@@ -301,6 +313,9 @@ void tick(uint32_t nowMs) {
     s_passiveAt = nowMs + kPassiveEveryMs;
     passiveCheck();
   }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  ability::tick(nowMs);
+#endif
   const bool inTurn = orchestrator::turnInFlight();
   const bool pollAlive = telegram::taskAlive();
   const bool busy = settleRun(pollAlive, nowMs);

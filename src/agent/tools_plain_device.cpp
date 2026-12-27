@@ -114,7 +114,7 @@ void registerPlainDevice(nimbus::orch::ToolRegistry& reg) {
   };
   // E2-SET1: every other setting through the classed table and the page's own writer; a You-confirm change is the
   // same /budget proposal as a cap; an applied one the same record and device line.
-  c.settings.writer = settings::deviceWriter();
+  c.settings.writer = settings::assistantWriter();
   c.settings.spoken = [](const std::string& chat) {
     return nimbus::orch::spendTurnSpoken(chat, telegram::inTelegramTurn(), telegram::turnIsVoiceNote());
   };

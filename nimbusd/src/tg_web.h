@@ -6,6 +6,7 @@
 #include <functional>
 #include <string>
 
+#include "nimbus/net/tg_owner.h"
 #include "nimbus/orch/rbac.h"
 #include "tg_access.h"
 
@@ -15,7 +16,7 @@
 // approvals, allowed chips, add by chat ID, the role chip) drives the hosted
 // instance unchanged (CUM-459). Every route is token-gated at the http layer.
 //
-//   GET  /api/telegram           {public, hasToken, allow:[{id,name,owner}], pending:[...]}
+//   GET  /api/telegram           {public, hasToken, allow:[{id,name,owner}], pending:[...], ownerNote (hosted only)}
 //   POST /api/telegram/add       id, name   approve by chat ID
 //   POST /api/telegram/approve   id, name   approve a pending sender
 //   POST /api/telegram/deny      id         drop from the approval queue
@@ -77,12 +78,18 @@ class TelegramWeb {
     d["public"] = false;   // no open access on a hosted instance
     d["hasToken"] = hasToken;
     JsonArray allow = d["allow"].to<JsonArray>();
+    bool admin = false;
     for (const auto& m : acc_->members()) {
+      admin = admin || (m.owner && nimbus::net::mayOwn(m.id));
       JsonObject o = allow.add<JsonObject>();
       o["id"] = m.id;
       o["name"] = m.name;
       o["owner"] = m.owner;
     }
+    // Lane E2-HST1: the instance's own notices go to an Admin's chat (rig.h ownerTelegramChat). An owner who approved
+    // his chat and left it a user reads here why they no longer come there.
+    if (hasToken && allow.size() && !admin)
+      d["ownerNote"] = "Notices about limits show here only. To get them on Telegram, make your own chat an Admin.";
     JsonArray pend = d["pending"].to<JsonArray>();
     for (const auto& p : acc_->pending()) {
       JsonObject o = pend.add<JsonObject>();

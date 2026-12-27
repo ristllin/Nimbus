@@ -25,6 +25,7 @@
 #include "connectors_store.h"
 #include "daemon_config.h"
 #include "daemon_http.h"
+#include "hosted_abilities.h"    // E2-HST1: Cumulo's ability list, the ability settings
 #include "hosted_connectors.h"   // E2-HST1: the Checks asked for
 #include "hosted_fold.h"
 #include "hosted_loops.h"
@@ -408,6 +409,7 @@ class NimbusdRig {
     spendNotice(nimbus::orch::NoticeChannel::Web, kWebChatId);
     const std::string owner = ownerTelegramChat();
     if (!owner.empty()) spendNotice(nimbus::orch::NoticeChannel::Telegram, owner);
+    abilityTick();
   }
   // Lane E2-HST1: the instance's Admin chats, in the order they were approved ("a,b"): a person's, never a group. An approved
   // chat with no Admin role is a member's, though it may be the first on the list.
@@ -799,15 +801,98 @@ class NimbusdRig {
   TelegramAccess& telegramAccess() { return *access_; }
   // web.search's handler deps (Tavily when the instance holds its key, else the provider's own search,
   // CUM-823) and whether one of them can run now. Engine 2's web_search reaches the same handler (lane E2-P-HOST1).
+  // Lane E2-HST1: who searches is the ability table's answer.
   agent::websearch::WebSearchToolDeps webSearchDeps() {
     agent::websearch::WebSearchToolDeps wd;
     wd.search = [this](const std::string& q, int k) {
-      if (!tavilyKey_.empty()) return agent::websearch::search(*http_, tavilyKey_, q, k);
-      return agent::providers::hostedWebSearch(providerDeps(), q, k);
+      using nimbus::orch::Ability;
+      if (nimbus::orch::abilityRoute(Ability::Search, abilityView()).wire == nimbus::orch::AbilityWire::Tavily)
+        return agent::websearch::search(*http_, tavilyKey_, q, k);
+      agent::websearch::Result r = agent::providers::hostedWebSearch(providerDeps(), q, k);
+      if (r.routeGone) noteAbilityGone(Ability::Search);
+      return r;
     };
     return wd;
   }
-  bool webSearchOpen() const { return !tavilyKey_.empty() || providerSearchOpen(); }
+  bool webSearchOpen() const {
+    return abilityState(nimbus::orch::Ability::Search) == nimbus::orch::AbilityState::Ok;
+  }
+
+  // ---- abilities (lane E2-HST1, design v6.5.0 B4 to B7) --------------------------
+  // What the one table (nimbus/orch/ability_route.h) asks about this instance; any thread. The earlier engine shows it
+  // the three searches it always had and no setting, so its search opens exactly as before.
+  nimbus::orch::AbilityView abilityView() const { return abilityViewOf(settings_.get()); }
+  nimbus::orch::AbilityView abilityViewOf(const HostedSettings& st) const {
+    using nimbus::orch::Who;
+    nimbus::orch::AbilityView v;
+    readAbilityKeys(v);
+    if (opt_.engine != 2) {
+      v.keyed &= nimbus::orch::whoBit(Who::Tavily) | nimbus::orch::whoBit(Who::Mistral) | nimbus::orch::whoBit(Who::Zai);
+      return v;
+    }
+    v.setting = st.abil;
+    v.voiceInProv = st.sttProv;
+    v.voiceOutProv = st.ttsProv;
+    v.voiceOutOn = st.ttsOn && hostedCan(nimbus::orch::Ability::VoiceOut);
+    for (nimbus::orch::Ability a : {nimbus::orch::Ability::ImageMake, nimbus::orch::Ability::VoiceIn})
+      if (!hostedCan(a)) v.setting = nimbus::orch::withOn(v.setting, a, false);
+    v.router = routerAbilities_.list();
+    v.gone = routerAbilities_.gone();
+    v.chatProv = hostBadge();
+    v.memoryProv = memoryPayer();
+    return v;
+  }
+  nimbus::orch::AbilityState abilityState(nimbus::orch::Ability a) const {
+    return nimbus::orch::abilityState(a, abilityView(), /*hosted=*/true);
+  }
+  // Cumulo refused an ability's last way: closed until its next list.
+  void noteAbilityGone(nimbus::orch::Ability a) { routerAbilities_.markGone(a); }
+  using AbilityWrites = std::vector<std::pair<const hosted::AbilityField*, std::string>>;
+  // The page's ability choices (validated, hosted::applyAbilityField) as one change of the settings. Engine thread.
+  // The page names the price beside the choice, so an ability changed there counts as told, if the notice could have
+  // named its price; without one there was nothing to see and the notice still comes.
+  std::function<void(HostedSettings&)> abilityWrite(const AbilityWrites& fields) const {
+    const HostedSettings before = settings_.get();
+    HostedSettings next = before;
+    const uint8_t keyed = abilityView().keyed;
+    for (const auto& f : fields) (void)hosted::applyAbilityField(*f.first, f.second, keyed, next);
+    uint32_t told = 0;
+    (void)nimbus::orch::abilityNotice(abilityViewOf(next), /*hosted=*/true, told);
+    for (const auto& f : fields) {
+      const nimbus::orch::Ability a = f.first->ability;
+      if (nimbus::orch::abilityTold(told, a) && !hosted::sameAbilityChoice(before, next, a))
+        next.abil = nimbus::orch::withTold(next.abil, a);
+    }
+    return [next](HostedSettings& s) {
+      s.abil = next.abil;
+      s.sttProv = next.sttProv;
+      s.ttsProv = next.ttsProv;
+      s.ttsVoice = next.ttsVoice;
+      s.ttsOn = next.ttsOn;
+    };
+  }
+  // New cost is told first (B7): one message to the web chat and the first Admin's Telegram chat names what would open
+  // and what it costs; what it named opens with it. Idle steps of the engine thread. A bot takes a moment to be
+  // reached after a start (kNoticeWaitMs), and a choice that cannot be stored stays closed until the next start.
+  void abilityTick() {
+    if (opt_.engine != 2) return;
+    const uint32_t now = steadyMs();
+    if (hasCumulo() && now - abilityListMs_ >= kAbilityListMs) relistAbilities();
+    if (!onDeliver_ || abilityToldFailed_) return;
+    if (abilityTickMs_ && now - abilityTickMs_ < kAbilityTickMs) return;
+    if (!ownerTelegramChat().empty() && now - startedMs_ < kNoticeWaitMs) return;
+    abilityTickMs_ = now ? now : 1;
+    const nimbus::orch::AbilityView v = abilityView();
+    uint32_t told = 0;
+    const std::string text = nimbus::orch::abilityNotice(v, /*hosted=*/true, told);
+    if (text.empty()) return;
+    notifyOwnerWords(text);
+    const uint32_t fresh = told & ~v.setting;
+    if (settings_.update([fresh](HostedSettings& s) { s.abil |= fresh; })) return;
+    abilityToldFailed_ = true;
+    std::fprintf(stderr, "[nimbusd] abilities: the settings could not be saved; what is new stays closed until the next start\n");
+  }
+  static constexpr uint32_t kAbilityTickMs = 5000, kNoticeWaitMs = 60000, kAbilityListMs = 6u * 3600u * 1000u;
   const TelegramAccess& telegramAccess() const { return *access_; }
 
   // ---- one person's background work at a time -----------------------------------
@@ -1298,10 +1383,34 @@ class NimbusdRig {
         for (auto& m : cat) m.id = agent::router_catalog::selectorOf(m);
       }
       if (!cat.empty()) verify_.setCatalog(slug, std::move(cat));
+      if (slug == kCumuloSlug) readRouterAbilities(t);
     }
     std::fprintf(stderr, "[nimbusd] verify %s: HTTP %d%s%s\n", slug.c_str(), status,
                  reason.empty() ? "" : " ", reason.c_str());
     return status == 200;
+  }
+  // Lane E2-HST1 (design v6.5.0 B9): what Cumulo can do beside chat, and at what price, read with its model list; also
+  // unmetered. RouterAbilitiesStore::take says what each answer means.
+  // Read again now and then (kAbilityListMs), so a new price, or a way Cumulo refused, needs no restart.
+  void relistAbilities() {
+    ProbeTarget t;
+    if (probeTarget(kCumuloSlug, cumuloKey(), ProbeHosts{zaiHost(), kCumuloHost}, t)) readRouterAbilities(t);
+  }
+  void readRouterAbilities(const ProbeTarget& models) {
+    if (opt_.engine != 2) return;
+    abilityListMs_ = steadyMs();
+    agent::HttpRequest req;
+    req.method = "GET";
+    req.host = models.host;
+    req.path = "/router/abilities";
+    req.timeoutMs = 15000;
+    req.headers = models.headers;
+    req.maxResponseBytes = nimbus::orch::kRouterAbilitiesMax + 1;
+    agent::HttpResponse resp;
+    std::string err;
+    const int status = http_->exec(req, resp, err) ? resp.status : 0;
+    routerAbilities_.take(status, resp.body);
+    std::fprintf(stderr, "[nimbusd] abilities of cumulo: HTTP %d\n", status);
   }
   ProviderVerify verifyState(const std::string& slug) const { return verify_.get(slug); }
   // The listed window (model_window.h listedWindowTokens): this instance's harvested
@@ -1395,11 +1504,26 @@ class NimbusdRig {
                                          bool dueIsOpen = true) {
     return nimbus::orch::parkPause(p, seam, steadyMs(), dueIsOpen);
   }
-  // A provider with a built-in web search holds a key and is open (hostedWebSearchAvailable's rule).
-  bool providerSearchOpen() const {
-    for (const char* h : {"mistral", kZaiSlug})
-      if (providerKeyed(h) && !nimbus::orch::pauseHolds(pauseOf(h, nimbus::orch::PaidSeam::Chat))) return true;
-    return false;
+  // Lane E2-HST1: which keys the ability table may count on, and which are open now (no park, no pause, the month's
+  // limit not reached). Tavily has no park here: its own plan refuses.
+  void readAbilityKeys(nimbus::orch::AbilityView& v) const {
+    using nimbus::orch::Who;
+    const bool frozen = nimbus::orch::spendFrozen();
+    for (Who w : {Who::Cumulo, Who::OpenAI, Who::Anthropic, Who::Mistral, Who::Zai}) {
+      const char* slug = nimbus::orch::whoSlug(w);
+      if (w == Who::Cumulo ? !hasCumulo() : !providerKeyed(slug)) continue;
+      v.keyed |= nimbus::orch::whoBit(w);
+      if (!frozen && !nimbus::orch::pauseHolds(pauseOf(slug, nimbus::orch::PaidSeam::Chat))) v.open |= nimbus::orch::whoBit(w);
+    }
+    if (!cfg_.has("TAVILY_API_KEY")) return;
+    v.keyed |= nimbus::orch::whoBit(Who::Tavily);
+    v.open |= nimbus::orch::whoBit(Who::Tavily);
+  }
+  // Whose key pays for the memory's embeddings, for the page ("" while they are off).
+  std::string memoryPayer() const {
+    EmbedRoute r;
+    if (!opt_.embeddings) return std::string();
+    return embedRoute(opt_.embedHost, r) && r.viaRouter ? std::string(kCumuloSlug) : opt_.embedHost;
   }
   // Does a head on `h` run the tool loop (web.search on its own turn)? The device's rule:
   // native hosts and Z.ai, the Cumulo head on one of those upstreams, never custom.
@@ -1416,7 +1540,7 @@ class NimbusdRig {
     ps.anthropicPause = pauseOf("anthropic", nimbus::orch::PaidSeam::Spawn);
     ps.mistralPause = pauseOf("mistral", nimbus::orch::PaidSeam::Spawn);
     ps.hostPause = pauseOf(hostBadge(), nimbus::orch::PaidSeam::Chat);
-    ps.webSearchTool = headCallsTools && (!tavilyKey_.empty() || providerSearchOpen());
+    ps.webSearchTool = headCallsTools && webSearchOpen();
     ps.capProbe = 0;   // no verify cache: report key presence, never claim "verified"
     ps.currentHost = hostBadge();
     ps.mistralHeadCarriesStudio = false;   // Studio connectors ride subs only (headDeps)
@@ -1498,6 +1622,7 @@ class NimbusdRig {
     cfg_.setOverride(env, key);   // authoritative; an empty key erases the override
     saveSecrets();
     verify_.forget(host);         // a new key starts unverified; the web layer re-verifies it
+    if (host == kCumuloSlug) routerAbilities_.forget();   // E2-HST1: and closed until its own list is read
     // Device parity (resetMistralConnectorsProbe on a mistKey write): a connector
     // listed under the OLD key's workspace must not read usable under the new key
     // until a fresh probe lands (the web layer kicks one right after).
@@ -2245,6 +2370,7 @@ class NimbusdRig {
     envTz_ = env ? env : "";
     const std::string tz = settings_.get().devTz;
     if (!tz.empty() || envTz_.empty()) hosted::applyTz(tz);
+    if (opt_.engine == 2) routerAbilities_.init(memDir() + "/abilities_cumulo.json");
   }
 
   // Store (or clear, when `model` is empty) one head's pick and persist the set.
@@ -2908,6 +3034,10 @@ class NimbusdRig {
     pd.monoMs = pd.nowMs;   // lane QW4: a request's held time (the no-answer estimate)
     pd.delayMs = [](uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); };   // a router's retryAfterMs
     pd.freeHeap = [this] { return mem_.freeBytes(); };
+    if (opt_.engine == 2) {   // lane E2-HST1; the earlier engine's search goes by the keys alone, as before
+      pd.abilityView = [this] { return abilityView(); };
+      pd.cumuloHead = [this](agent::providers::ProviderDeps& c) { pointAtCumulo(c); };
+    }
     // Connector attach seams (CUM-424): BYOK heads advertise the instance's
     // configured connectors exactly as a device with direct keys does
     // (builtinsOnly=false; the portable guard already keeps disabled, wrong-prov
@@ -2953,12 +3083,17 @@ class NimbusdRig {
   // advertises provider BUILT-IN tools only: the owner's private connectors stay
   // off the shared router key (attach*Wire builtinsOnly=true). Every request goes
   // through tap_, which records the router's reason when it refuses one.
-  agent::providers::ProviderDeps routerHeadDeps(const std::string& model) {
-    auto pd = providerDeps();
+  // Any request of these deps goes over the router with the Cumulo key, through tap_ (lane E2-HST1: also a search's own
+  // small request, ProviderDeps::cumuloHead).
+  void pointAtCumulo(agent::providers::ProviderDeps& pd) {
     pd.http = &tap_;
     pd.routerBase = [] { return std::string(kCumuloHost); };
     pd.routerKey = [this] { return cumuloKey(); };
     pd.key = [this](const char*) { return cumuloKey(); };
+  }
+  agent::providers::ProviderDeps routerHeadDeps(const std::string& model) {
+    auto pd = providerDeps();
+    pointAtCumulo(pd);
     pd.orchModel = [model](const char*) { return model; };
     pd.attachOpenAI = [this](JsonDocument& doc) {
       nimbus::orch::attachOpenAIWire(doc, connectorsView(), nullptr, /*builtinsOnly=*/true);
@@ -4081,6 +4216,10 @@ class NimbusdRig {
   mutable std::mutex modelsMu_;  // guards opt_.models + subModels_ (HTTP reads, engine writes)
   std::map<std::string, std::string> subModels_;   // sub-agent model picks (device subM_<slug>)
   SettingsStore settings_;       // the owner's settings (CUM-543), durable, thread-safe
+  RouterAbilitiesStore routerAbilities_;   // lane E2-HST1: what Cumulo can do beside chat, durable, thread-safe
+  uint32_t startedMs_ = steadyMs();        // lane E2-HST1: the notice of new abilities waits for the bot
+  uint32_t abilityTickMs_ = 0, abilityListMs_ = startedMs_;
+  bool abilityToldFailed_ = false;
   ProviderVerifyStore verify_;   // per-provider verify verdict + harvested catalog (CUM-545)
   std::mutex verifyMu_;
   std::set<std::string> verifyQueued_;   // providers with a verify queued

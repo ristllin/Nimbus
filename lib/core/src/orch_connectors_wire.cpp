@@ -61,7 +61,7 @@ static const KnownConnector kKnown[] = {
     {"web_search", "Web Search (Mistral built-in)", "mistral", "builtin", "",
      "None - runs with your Mistral key",
      "Hosted web search with citations, on your own turns.", "mistral-builtins", ""},
-    // The Code sandbox switch (Assistant > Tools) is its only control
+    // The Code sandbox switch (Assistant > Abilities) is its only control
     // (applyCodeSandbox): the web page shows no card for it. The entry stays for
     // the caps line and the docs anchor.
     {"code_interpreter", "Code Interpreter (hosted Python)", "mistral,openai", "builtin", "",

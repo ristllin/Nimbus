@@ -446,6 +446,10 @@ nimbus::orch::HeadStepFn zaiLoopStep(const ProviderDeps& pd, const std::string& 
 // Available when a provider with such a search has a key and is not parked.
 bool hostedWebSearchAvailable(const ProviderDeps& pd);
 websearch::Result hostedWebSearch(const ProviderDeps& pd, const std::string& query, int maxResults);
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// The same with abilityView set, and nothing of the older path in its frame: the device calls it deep in a turn.
+websearch::Result searchByTable(const ProviderDeps& pd, const std::string& query, int maxResults);
+#endif
 websearch::Result mistralWebSearch(const ProviderDeps& pd, const std::string& query);
 websearch::Result zaiWebSearch(const ProviderDeps& pd, const std::string& query, int maxResults);
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)

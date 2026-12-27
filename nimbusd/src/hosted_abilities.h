@@ -1,0 +1,153 @@
+#pragma once
+#include <cstdint>
+#include <cstdio>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "hosted_settings.h"
+#include "nimbus/orch/ability_route.h"
+#include "posix_fs.h"
+
+// hosted_abilities - web search, pictures and voice on a hosted instance (lane E2-HST1, design v6.5.0 B4 to B7): the
+// instance's half of nimbus/orch/ability_route.h. The table decides who does an ability and at what price; here stand
+// Cumulo's list as the instance keeps it and the owner's choices as the page posts them. The rig fills the view
+// (NimbusdRig::abilityView) and hands over the notice. Engine 2 only.
+namespace nimbusd {
+
+// What this version of the hosted Nimbus can do. An ability outside it reads as switched off everywhere: no tool, no
+// notice, no price told, and its settings are refused.
+inline constexpr uint8_t kHostedAbilities = nimbus::orch::abilityBit(nimbus::orch::Ability::Search);
+inline constexpr bool hostedCan(nimbus::orch::Ability a) { return (kHostedAbilities & nimbus::orch::abilityBit(a)) != 0; }
+
+// Cumulo's answer to GET /router/abilities, kept on the volume beside the settings, so a restart knows what is open
+// and at what price before the next read. Every thread reads it; the engine thread writes it.
+class RouterAbilitiesStore {
+ public:
+  void init(const std::string& path) {
+    std::lock_guard<std::mutex> lk(mu_);
+    path_ = path;
+    std::string blob;
+    if (fsutil::readFile(path_, blob) && nimbus::orch::parseRouterAbilities(blob, list_)) json_ = blob;
+  }
+  nimbus::orch::RouterAbilities list() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return list_;
+  }
+  // The abilities whose last row Cumulo refused since that list (bit 1 << Ability); not kept over a restart.
+  uint8_t gone() const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return gone_;
+  }
+  void markGone(nimbus::orch::Ability a) {
+    std::lock_guard<std::mutex> lk(mu_);
+    gone_ |= nimbus::orch::abilityBit(a);
+  }
+  // One read's answer. A list is kept (the file is written only when it changed) and what was refused before it is
+  // tried again. 404: this router has no list, so nothing of Cumulo's stays open. No answer, a refused key, a fault of
+  // the router or an answer that is no list says nothing about it: the stored one stays.
+  void take(int status, const std::string& body) {
+    std::lock_guard<std::mutex> lk(mu_);
+    if (status == 404) return drop();
+    nimbus::orch::RouterAbilities next;
+    if (status != 200 || !nimbus::orch::parseRouterAbilities(body, next)) return;
+    gone_ = 0;
+    list_ = std::move(next);
+    if (body == json_) return;
+    json_ = body;
+    if (!fsutil::writeFileAtomic(path_, body))
+      std::fprintf(stderr, "[nimbusd] abilities: Cumulo's list was not saved; it is read again at the next start\n");
+  }
+  // Another Cumulo key: its prices are its own.
+  void forget() {
+    std::lock_guard<std::mutex> lk(mu_);
+    drop();
+  }
+
+ private:
+  void drop() {
+    gone_ = 0;
+    list_ = nimbus::orch::RouterAbilities();
+    json_.clear();
+    std::remove(path_.c_str());
+  }
+  mutable std::mutex mu_;
+  std::string path_, json_;
+  nimbus::orch::RouterAbilities list_;
+  uint8_t gone_ = 0;
+};
+
+namespace hosted {
+
+// The ability fields of POST /api/orch, the device's names (GET /api/abilities names them on each card).
+enum class AbilityPart : uint8_t { On, By, Voice };
+struct AbilityField {
+  const char* name;
+  nimbus::orch::Ability ability;
+  AbilityPart part;
+};
+inline constexpr AbilityField kAbilityFields[] = {
+    {"searchOn", nimbus::orch::Ability::Search, AbilityPart::On},
+    {"searchBy", nimbus::orch::Ability::Search, AbilityPart::By},
+    {"imageOn", nimbus::orch::Ability::ImageMake, AbilityPart::On},
+    {"imageBy", nimbus::orch::Ability::ImageMake, AbilityPart::By},
+    {"voiceInOn", nimbus::orch::Ability::VoiceIn, AbilityPart::On},
+    {"sttProv", nimbus::orch::Ability::VoiceIn, AbilityPart::By},
+    {"ttsOn", nimbus::orch::Ability::VoiceOut, AbilityPart::On},
+    {"ttsProv", nimbus::orch::Ability::VoiceOut, AbilityPart::By},
+    {"ttsVoice", nimbus::orch::Ability::VoiceOut, AbilityPart::Voice},
+};
+inline const AbilityField* abilityField(const std::string& name) {
+  for (const AbilityField& f : kAbilityFields)
+    if (name == f.name) return hostedCan(f.ability) ? &f : nullptr;
+  return nullptr;
+}
+
+inline bool isVoiceAbility(nimbus::orch::Ability a) {
+  return a == nimbus::orch::Ability::VoiceIn || a == nimbus::orch::Ability::VoiceOut;
+}
+
+// Who a posted choice names, and whether that ability offers it ("auto" where there is an automatic choice; a voice
+// has none: its stored provider is one, as on the device).
+inline bool offeredBy(nimbus::orch::Ability a, const std::string& value, nimbus::orch::Who& who) {
+  who = nimbus::orch::whoFromSlug(value);
+  if (isVoiceAbility(a))
+    return who == nimbus::orch::Who::Cumulo || who == nimbus::orch::Who::OpenAI || who == nimbus::orch::Who::Mistral;
+  if (who == nimbus::orch::Who::Auto) return value == nimbus::orch::whoSlug(nimbus::orch::Who::Auto);
+  return nimbus::orch::abilityBy(nimbus::orch::withBy(0, a, who), a) == who;
+}
+
+// Puts one posted field into the settings; "" or the sentence the page shows. `keyed`: the providers that hold a key
+// once the same post was applied (bit 1 << Who).
+inline std::string applyAbilityField(const AbilityField& f, const std::string& value, uint8_t keyed, HostedSettings& s) {
+  namespace o = nimbus::orch;
+  if (f.part == AbilityPart::On) {
+    const bool on = normBool(value) == "1";
+    if (f.ability == o::Ability::VoiceOut) s.ttsOn = on;
+    else s.abil = o::withOn(s.abil, f.ability, on);
+    return std::string();
+  }
+  if (f.part == AbilityPart::Voice) {
+    if (value.size() > 40 || value.find_first_of("\r\n\"\\") != std::string::npos) return "That voice is not valid.";
+    s.ttsVoice = value;
+    return std::string();
+  }
+  o::Who who = o::Who::Auto;
+  if (!offeredBy(f.ability, value, who)) return "Choose one of the services in the list.";
+  std::string& voice = f.ability == o::Ability::VoiceIn ? s.sttProv : s.ttsProv;
+  if (isVoiceAbility(f.ability) && value == voice) return std::string();   // the stored choice again
+  if (who != o::Who::Auto && !(keyed & o::whoBit(who))) return o::abilityKeyRefusal(who);
+  if (isVoiceAbility(f.ability)) voice = value;
+  else s.abil = o::withBy(s.abil, f.ability, who);
+  return std::string();
+}
+
+inline bool sameAbilityChoice(const HostedSettings& a, const HostedSettings& b, nimbus::orch::Ability of) {
+  namespace o = nimbus::orch;
+  if (of == o::Ability::VoiceOut) return a.ttsOn == b.ttsOn && a.ttsProv == b.ttsProv && a.ttsVoice == b.ttsVoice;
+  if (o::abilityOn(a.abil, of) != o::abilityOn(b.abil, of)) return false;
+  return of == o::Ability::VoiceIn ? a.sttProv == b.sttProv : o::abilityBy(a.abil, of) == o::abilityBy(b.abil, of);
+}
+
+}  // namespace hosted
+}  // namespace nimbusd

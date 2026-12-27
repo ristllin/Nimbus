@@ -47,6 +47,7 @@ class String {
   char operator[](unsigned i) const { return i < s_.size() ? s_[i] : 0; }
   bool startsWith(const String& p) const { return s_.rfind(p.s_, 0) == 0; }
   int indexOf(char c) const { const size_t i = s_.find(c); return i == std::string::npos ? -1 : (int)i; }
+  int indexOf(const char* p) const { const size_t i = s_.find(p); return i == std::string::npos ? -1 : (int)i; }
   String substring(unsigned a, unsigned b = ~0u) const { return a >= s_.size() ? String() : String(s_.substr(a, b == ~0u ? std::string::npos : b - a)); }
   void trim() {
     const size_t a = s_.find_first_not_of(" \t\r\n");

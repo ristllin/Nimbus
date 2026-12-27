@@ -118,7 +118,7 @@ inline const KeyHomeSlot* keyHomeSlot(const std::string& home) {
       {"openai", "oaiKey", "an OpenAI key", "under OpenAI"},
       {"mistral", "mistKey", "a Mistral key", "under Mistral"},
       {"zai", "zaiKey", "a Z.ai key", "under Z.ai"},
-      {"tavily", "tavKey", "a Tavily web search key", "under Assistant > Tools > Web search"},
+      {"tavily", "tavKey", "a Tavily web search key", "under Assistant > Abilities > Web search"},
       {"telegram", "tgToken", "a Telegram bot token", "under Assistant > Connectors > Telegram"},
   };
   for (const KeyHomeSlot& s : kSlots)

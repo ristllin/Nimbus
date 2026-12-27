@@ -1965,9 +1965,10 @@ def engine_of(elf: str, root: str = REPO) -> int:
 
 
 def for_engine(cfg: dict, engine: int) -> dict:
-    """The config with only the `paths` rows of `engine` (a row's "engine", default 1), and the
-    engine's warning target (target_free_bytes_by_engine; none: no target)."""
+    """The config with only the `paths` rows of `engine` (a row's "engine", default 1), the `indirect` rows
+    that name no other engine, and the engine's warning target (target_free_bytes_by_engine; none: no target)."""
     out = dict(cfg)
+    out["indirect"] = [r for r in cfg.get("indirect", []) if r.get("engine", engine) == engine]
     out["paths"] = [r for r in cfg.get("paths", []) if r.get("engine", 1) == engine]
     out["target_free_bytes"] = cfg.get("target_free_bytes_by_engine", {}).get(str(engine))
     return out

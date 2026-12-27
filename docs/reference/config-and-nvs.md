@@ -397,7 +397,8 @@ roll back if it fails. See [OTA updates](../ota.md).
 |---|---|---|---|---|
 | `sttProv` | string | `"mistral"` (Voxtral) | STT provider (`mistral\|openai\|cumulo`). Cumulo Nimbus routes voice through the metered router. **Freely changeable.** | Yes |
 | `ttsProv` | string | `"mistral"` | TTS provider (`mistral\|openai\|cumulo`). Cumulo Nimbus routes voice through the metered router. **Freely changeable.** | Yes |
-| `ttsVoice` | string | `""` | TTS voice id/slug; `""` = provider default | Yes |
+| `ttsVoice` | string | `""` | TTS voice id/slug; `""` = provider default. Used only with the provider it belongs to. | Yes |
+| `abil` | u32 | `0` (all automatic and on; not written) | The choices of the Abilities page in one number: bits 0 to 2 who searches the web (`searchBy`: `0` automatic, `1` Cumulo Nimbus, `2` OpenAI, `3` Anthropic, `4` Mistral, `5` Z.ai, `6` Tavily), bit 3 search off (`searchOn`), bits 4 to 6 who makes pictures (`imageBy`, `0` to `2`), bit 7 pictures off (`imageOn`), bit 11 listening off (`voiceInOn`), from bit 28 on which abilities were announced with their price. Cumulo Nimbus's own list of abilities is a file, `abilities_cumulo.json` on the internal storage. | Yes (`GET /api/abilities`) |
 | `tftFlip` | bool | `false` | Display flip: rotate the color panel 180 degrees for an upside-down mount (touch panel only). Applies live; touch mapping follows. The stored value is a delta from the board's correct orientation, which the firmware sets per board, so a fresh unit is upright out of the box on every board (the all-in-one panel is mounted 180 from the hand-built board). | Yes |
 | `ttsEnabled` | bool | `true` (on) | Spoken-reply enable (the **Voice replies** toggle) | Yes |
 | `theme` | string | `"teal"` | LED color theme slug | Yes |
@@ -409,7 +410,7 @@ roll back if it fails. See [OTA updates](../ota.md).
 | `saverMin` | int | `-1` (unset) | Screensaver idle threshold in minutes; `0` = off, unset (`-1`) reads as 5 min. Choosing a battery mode on the web page writes that mode's default here (Dark 2 min, Balanced 5 min, Full 0 = off) unless you have set your own value. Set from Settings > Display on the web (the Screen rest field) or the Screensaver row on the device menu; the web control applies live. | Yes |
 | `webTok` | string | gen on first use | Per-device web/MCP auth token behind the LAN surface. | No - printed only over UART (`WEBTOK?`) |
 | `apPass` | string | gen on first use | Per-device setup-network passphrase, shown on the setup screen. | Yes (setup screen; Settings > Connectivity for a signed-in owner) |
-| `codeSbx` | bool | `false` | Code sandbox switch (Assistant > Tools > Tool use): the one control for the hosted code_interpreter on OpenAI and Mistral, saved when it changes. A Code Interpreter connector card from an older version is removed at the first start of this release and, when it was enabled, turns this on. | Yes |
+| `codeSbx` | bool | `false` | Code sandbox switch (Assistant > Abilities > Tool use): the one control for the hosted code_interpreter on OpenAI and Mistral, saved when it changes. A Code Interpreter connector card from an older version is removed at the first start of this release and, when it was enabled, turns this on. | Yes |
 | `orchPromptV2` | bool | `false` | Use the simplified v2 system prompt (A/B flag). | Yes |
 | `fetchPol` | int | `1` (ask) | Download trust for `files.fetch`: `0` off / `1` ask per link / `2` scan then keep / `3` full trust (Assistant > Safety > Downloads). | Yes |
 | `onbrded` | bool | `false` | First-run onboarding completed. Plain NVS bool (survives a restart with no SD), not the profile override blob. | Yes |

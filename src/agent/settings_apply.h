@@ -11,6 +11,9 @@ namespace settings {
 
 // The store setters of the table's rows (Writer::get reads the value in force, Writer::set stores one).
 nimbus::orch::settings::Writer deviceWriter();
+// The same writer for a change the assistant makes (device.control). The page shows what an ability costs beside its
+// switch, so a change there counts as told; the assistant's does not: what is new still waits for its notice (E2-ABL1).
+nimbus::orch::settings::Writer assistantWriter();
 
 // The rows whose value lives in the main task's config (battery mode, the ring and attention params, the theme) or
 // whose effect the main task applies (screen flip, screen rest, the low-battery light, the clock sync): defined where

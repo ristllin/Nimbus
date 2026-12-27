@@ -1,0 +1,257 @@
+// test_ability_device - the PRODUCT device side of the ability table (src/agent/ability_device.cpp, lane E2-ABL1) over a
+// recording store, a scripted answer of GET /router/abilities and a recording notice.
+//   - Cumulo's list: stored only when it can be read, taken away by a 404, kept over any other answer;
+//   - a Cumulo key without a stored list asks for one once a start, a minute after it;
+//   - the notice goes out once, its bits are stored only when it was accepted, and it is not repeated when they cannot be.
+#include <unity.h>
+
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#define NIMBUS_ENGINE 2
+#include "../../src/agent/ability_device.cpp"
+
+namespace fake {
+std::map<std::string, std::string> keys;   // provider -> key
+uint32_t setting = 0;
+bool settingFull = false;
+std::string stored;          // the list on flash
+int writes = 0;
+bool flash = true;
+bool tavilyOver = false;
+std::string tts = "openai";
+int status = 0;              // the router's answer
+std::string body;
+int asked = 0;               // GETs of the list
+std::vector<std::string> refreshes, notices;
+bool accept = true;          // the owner's chat takes a message
+}  // namespace fake
+
+namespace nimbus::errlog {
+void append(const std::string&, const char*) {}
+}  // namespace nimbus::errlog
+namespace agent {
+bool flashMounted() { return fake::flash; }
+providers::ProviderDeps deviceProviderDeps() { return providers::ProviderDeps(); }
+namespace store {
+String key(const char* p) { return String(fake::keys.count(p) ? fake::keys[p].c_str() : ""); }
+#define FAKE_KEY(G, H, P)     \
+  String G() { return key(P); } \
+  bool H() { return fake::keys.count(P) != 0; }
+FAKE_KEY(openaiKey, hasOpenaiKey, "openai")
+FAKE_KEY(anthropicKey, hasAnthropicKey, "anthropic")
+FAKE_KEY(mistralKey, hasMistralKey, "mistral")
+FAKE_KEY(zaiKey, hasZaiKey, "zai")
+FAKE_KEY(cumuloKey, hasCumuloKey, "cumulo")
+FAKE_KEY(tavilyKey, hasTavilyKey, "tavily")
+String cumuloBase() { return String("https://my.cumulo.example/"); }
+bool providerOverBudget(const String& p) { return p == "tavily" && fake::tavilyOver; }
+String sttProvider() { return String("mistral"); }
+String ttsProvider() { return String(fake::tts.c_str()); }
+bool ttsEnabled() { return true; }
+String resolvedOrchHost() { return String("anthropic"); }
+String embedProvider() { return String("openai"); }
+uint32_t abilitySetting() { return fake::setting; }
+bool changeAbilitySetting(const std::function<uint32_t(uint32_t)>& edit) {
+  if (fake::settingFull) return false;
+  fake::setting = edit(fake::setting);
+  return true;
+}
+std::string routerAbilities() { return fake::stored; }
+bool setRouterAbilities(const std::string& json) {
+  fake::writes += json != fake::stored;
+  fake::stored = json;
+  return true;
+}
+}  // namespace store
+namespace model_refresh {
+nimbus::orch::RefreshAsk request(const char* provider, const char*) {
+  fake::refreshes.push_back(provider);
+  return nimbus::orch::RefreshAsk::Queued;
+}
+}  // namespace model_refresh
+namespace notice {
+bool toOwner(const String& text, Resolver, bool, bool) {
+  if (fake::accept) fake::notices.push_back(text.c_str());
+  return fake::accept;
+}
+}  // namespace notice
+namespace ability {
+int getList(const Door& door, uint32_t, std::string& body) {
+  ++fake::asked;
+  TEST_ASSERT_EQUAL_STRING("my.cumulo.example", door.host.c_str());
+  TEST_ASSERT_EQUAL_STRING("tok-cumulo", door.key.c_str());
+  body = fake::body;
+  return fake::status;
+}
+}  // namespace ability
+}  // namespace agent
+
+namespace ab = agent::ability;
+using nimbus::orch::Ability;
+using nimbus::orch::AbilityState;
+using nimbus::orch::Who;
+
+static const char kList[] = R"({"v":1,"charged":true,"abilities":[
+ {"id":"web_search","open":true,"via":[{"upstream":"openai","path":"/v1/responses","model":"gpt-6-luna","micro_usd":10000,"credits":2,"credits_max":5,"cap":2}]},
+ {"id":"image","open":true,"via":[{"upstream":"openai","path":"/v1/images/generations","model":"gpt-image-2.5-flare","quality":"medium","micro_usd":13200,"credits":2,"credits_max":8}]}]})";
+
+static void answer(int status, const char* body) {
+  fake::status = status;
+  fake::body = body;
+  ab::afterCumuloList(15000);
+}
+static void isState(AbilityState want, Ability a) { TEST_ASSERT_EQUAL_INT((int)want, (int)ab::state(a)); }
+
+void setUp() {
+  fake::keys = {{"cumulo", "tok-cumulo"}};
+  fake::setting = 0;
+  fake::settingFull = fake::tavilyOver = false;
+  fake::accept = fake::flash = true;
+  fake::tts = "openai";
+  fake::refreshes.clear();
+  fake::notices.clear();
+  answer(404, "");   // no list, no route refused
+  fake::writes = fake::asked = 0;
+  ab::g_toldNow = 0;
+  ab::g_newToTell = false;
+}
+void tearDown() {}
+
+static void test_the_list_is_stored_when_it_reads_and_kept_over_a_fault() {
+  isState(AbilityState::NoKey, Ability::Search);
+  answer(200, kList);
+  TEST_ASSERT_EQUAL_STRING(kList, fake::stored.c_str());
+  isState(AbilityState::NotTold, Ability::Search);
+  answer(200, kList);
+  TEST_ASSERT_EQUAL_MESSAGE(1, fake::writes, "the same list is not written again");
+  const struct { int status; const char* body; } faults[] = {{0, ""}, {500, "x"}, {401, "{}"}, {200, "<html>"}, {200, "{\"v\":2,\"abilities\":[]}"}};
+  for (const auto& f : faults) {
+    answer(f.status, f.body);
+    TEST_ASSERT_EQUAL_STRING(kList, fake::stored.c_str());
+    isState(AbilityState::NotTold, Ability::ImageMake);
+  }
+  answer(404, "not found");   // a Cumulo that has no such list any more
+  TEST_ASSERT_EQUAL_STRING("", fake::stored.c_str());
+  isState(AbilityState::NoKey, Ability::Search);
+  isState(AbilityState::NoKey, Ability::ImageMake);
+}
+
+static void test_a_refused_route_is_closed_until_the_next_list() {
+  answer(200, kList);
+  fake::setting = nimbus::orch::withTold(nimbus::orch::withTold(0, Ability::Search), Ability::ImageMake);
+  isState(AbilityState::Ok, Ability::ImageMake);
+  ab::routeRefused(Ability::ImageMake);
+  isState(AbilityState::NoKey, Ability::ImageMake);
+  isState(AbilityState::Ok, Ability::Search);
+  answer(500, "");
+  isState(AbilityState::NoKey, Ability::ImageMake);
+  answer(200, kList);
+  isState(AbilityState::Ok, Ability::ImageMake);
+}
+
+static void test_the_view_reads_the_keys_and_what_holds_them_off() {
+  fake::keys = {{"tavily", "tok-t"}, {"openai", "tok-o"}};
+  nimbus::orch::AbilityView v = ab::view();
+  TEST_ASSERT_EQUAL_HEX8(nimbus::orch::whoBit(Who::Tavily) | nimbus::orch::whoBit(Who::OpenAI), v.keyed);
+  TEST_ASSERT_EQUAL_HEX8(v.keyed, v.open);
+  fake::tavilyOver = true;
+  isState(AbilityState::Paused, Ability::Search);   // today's refusal: no other key pays for it
+  TEST_ASSERT_EQUAL_STRING("tok-o", ab::doorOf(Who::OpenAI).key.c_str());
+  TEST_ASSERT_EQUAL_STRING("api.openai.com", ab::doorOf(Who::OpenAI).host.c_str());
+  TEST_ASSERT_EQUAL(0, (int)ab::doorOf(Who::Auto).key.length());
+  const auto pd = ab::deps();
+  TEST_ASSERT_TRUE(pd->abilityView && pd->cumuloHead);
+  TEST_ASSERT_FALSE_MESSAGE(bool(pd->routerBase), "a turn of the provider itself is never sent through Cumulo");
+}
+
+static void test_the_notice_goes_out_once_and_is_stored_when_it_was_taken() {
+  answer(200, kList);
+  ab::tick(60000);
+  TEST_ASSERT_TRUE(ab::noticePending());
+  fake::accept = false;
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(0, (int)fake::setting);
+  isState(AbilityState::NotTold, Ability::Search);
+  ab::tick(100000);
+  TEST_ASSERT_TRUE_MESSAGE(ab::noticePending(), "not taken: asked again");
+  fake::accept = true;
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(1, (int)fake::notices.size());
+  TEST_ASSERT_TRUE(fake::notices[0].find("credits") != std::string::npos);
+  isState(AbilityState::Ok, Ability::Search);
+  isState(AbilityState::Ok, Ability::ImageMake);
+  ab::tick(140000);
+  TEST_ASSERT_FALSE(ab::noticePending());
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(1, (int)fake::notices.size());
+}
+
+// The settings storage is full: the message is not repeated in this start, and the tools stay hidden.
+static void test_a_notice_that_could_not_be_stored_is_not_sent_again_in_this_start() {
+  answer(200, kList);
+  fake::settingFull = true;
+  ab::tick(180000);
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(1, (int)fake::notices.size());
+  isState(AbilityState::NotTold, Ability::Search);
+  ab::tick(220000);
+  TEST_ASSERT_FALSE(ab::noticePending());
+}
+
+static void test_a_cumulo_key_without_a_list_asks_for_one_once() {
+  ab::g_asked = false;
+  ab::tick(260000);
+  TEST_ASSERT_EQUAL(1, (int)fake::refreshes.size());
+  TEST_ASSERT_EQUAL_STRING("cumulo", fake::refreshes[0].c_str());
+  ab::tick(300000);
+  TEST_ASSERT_EQUAL(1, (int)fake::refreshes.size());
+  ab::g_asked = false;
+  answer(200, kList);
+  ab::tick(340000);
+  TEST_ASSERT_EQUAL_MESSAGE(1, (int)fake::refreshes.size(), "a list is stored: the weekly refresh renews it");
+}
+
+static void test_the_page_gets_the_table() {
+  answer(200, kList);
+  ArduinoJson::JsonDocument d;
+  TEST_ASSERT_FALSE(deserializeJson(d, ab::pageJson()));
+  TEST_ASSERT_EQUAL_STRING("not_told", d["abilities"][0]["state"] | "");
+  TEST_ASSERT_EQUAL(6, (int)d["abilities"].size());
+}
+
+// Who calls it: the model lists' clock and their staged work on the turn task (between turns), and the end of a Cumulo
+// list read, once its connection is closed (step 0b).
+static std::string slurp(const char* path) {
+  std::ifstream f(path);
+  TEST_ASSERT_TRUE_MESSAGE(f.good(), path);
+  std::stringstream s;
+  s << f.rdbuf();
+  return s.str();
+}
+static void test_the_clock_and_the_notice_ride_the_model_lists() {
+  const std::string src = slurp("src/agent/model_refresh.cpp");
+  for (const char* call : {"ability::tick(nowMs);", "if (ability::noticePending()) return true;", "if (!slug[0]) return ability::sendNotice();",
+                           "ability::begin();"})
+    TEST_ASSERT_TRUE_MESSAGE(src.find(call) != std::string::npos, call);
+  const std::string verify = slurp("src/agent/provider_verify.cpp");
+  const size_t at = verify.find("ability::afterCumuloList(");
+  TEST_ASSERT_TRUE(at != std::string::npos);
+  TEST_ASSERT_TRUE_MESSAGE(verify.find("ability::afterCumuloList(", at + 1) == std::string::npos, "one caller");
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_the_clock_and_the_notice_ride_the_model_lists);
+  RUN_TEST(test_the_list_is_stored_when_it_reads_and_kept_over_a_fault);
+  RUN_TEST(test_a_refused_route_is_closed_until_the_next_list);
+  RUN_TEST(test_the_view_reads_the_keys_and_what_holds_them_off);
+  RUN_TEST(test_the_notice_goes_out_once_and_is_stored_when_it_was_taken);
+  RUN_TEST(test_a_notice_that_could_not_be_stored_is_not_sent_again_in_this_start);
+  RUN_TEST(test_a_cumulo_key_without_a_list_asks_for_one_once);
+  RUN_TEST(test_the_page_gets_the_table);
+  return UNITY_END();
+}
