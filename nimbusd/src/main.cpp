@@ -509,6 +509,7 @@ void pollTelegram(nimbusd::NimbusdRig& rig, nimbusd::EngineThread& eng, nimbusd:
   logLine("telegram long-poll started");
   nimbusd::TgInboundIo io = telegramIo(eng, poll, engine2Serves);
   io.voiceLine = [&rig] { return rig.voiceLine(); };   // E2-HST1
+  io.fetchVoice = [&poll](const std::string& id, std::string& bytes, std::string& e) { return poll.fetchFile(id, nimbusd::kVoiceNoteMax, bytes, e); };   // E2-HST1
   while (!g_stop.load()) {
     std::vector<nimbus::tg::Update> ups;
     std::string err;

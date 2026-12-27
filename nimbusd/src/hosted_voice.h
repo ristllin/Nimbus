@@ -21,17 +21,28 @@
 // is nimbus/orch/ability_route.h's. The note itself is never stored. Engine thread only: it holds it for up to a minute.
 namespace nimbusd {
 
-inline constexpr size_t kVoiceNoteMax = 1024 * 1024;   // the largest note taken, as on the device: several minutes
+// The largest note taken: with its form it stays under what Cumulo reads in one request (4 MiB). The device's limit is its
+// memory's, 1 MB.
+inline constexpr size_t kVoiceNoteMax = 4 * 1000 * 1000;
 
 // What the person who sent the note reads when there is no transcript.
 inline constexpr char kVoiceNotReceived[] = "Couldn't receive that voice message. Send it again, or type it instead.";
-inline constexpr char kVoiceTooLong[] = "That voice message is too long. Send a shorter one, or type it instead.";
+inline constexpr char kVoiceTooLong[] = "That voice message is too long, the limit is 4 MB. Send it in shorter parts.";
+// The recording alone is to blame: it was heard, and nothing in it was understood.
 inline constexpr char kVoiceNotHeard[] = "Couldn't make out that voice message. Send it again, or type it instead.";
+inline constexpr char kVoiceNoNetwork[] = "Couldn't reach the service that listens to voice notes. Try again later, or type it instead.";
+inline constexpr char kVoiceNoAnswer[] = "The service that listens to voice notes didn't answer in time. Send a shorter one, or type it instead.";
+inline constexpr char kVoiceFault[] = "The service that listens to voice notes had a problem. Try again later, or type it instead.";
 inline constexpr char kVoiceNobody[] = "I can't listen to voice notes yet. Please type it.";
 inline constexpr char kVoiceNotNow[] = "I can't listen to voice notes right now. Please type it.";
+// The same with its reason, which is the state of the owner's key or credit: for an Admin alone.
+inline std::string voiceNotNow(const std::string& why) {
+  return why.empty() ? std::string(kVoiceNotNow) : "I can't listen to voice notes right now: " + why + ". Please type it.";
+}
 
 struct HostedEar {
-  static constexpr uint32_t kDeadlineMs = 60000;       // one clock over every try of one note
+  // One clock over every try of one note: a minute, and for a long note as long as a picture may take.
+  static uint32_t deadlineMs(size_t bytes) { return bytes > 1024 * 1024 ? 90000 : 60000; }
   static constexpr size_t kAnswerMax = 256u * 1024;
 
   PaidDoor door;
@@ -42,14 +53,15 @@ struct HostedEar {
   struct Heard {
     std::string text;              // what was said; "" when it could not be heard
     std::string line;              // then: what the person is told
-    std::string ownerLine;         // ... and the owner, where the wallet is what stands in the way ("" = line)
+    std::string ownerLine;         // ... and an Admin, where a key or its credit stands in the way ("" = line)
     bool again = false;            // the try cost nothing, and a second one may go through
   };
 
   Heard hear(const std::string& note) const {
     namespace o = nimbus::orch;
     const o::AbilityState s = o::abilityState(o::Ability::VoiceIn, view(), /*hosted=*/true);
-    if (s != o::AbilityState::Ok) return no(s == o::AbilityState::Paused ? kVoiceNotNow : kVoiceNobody);
+    if (s == o::AbilityState::Paused) return paused();
+    if (s != o::AbilityState::Ok) return no(kVoiceNobody);
     const uint32_t start = paidNow();
     Heard h = walk(note, start);
     if (!h.again) return h;
@@ -64,9 +76,20 @@ struct HostedEar {
     return h;
   }
 
+  // Somebody could listen, were it not for a pause: the owner reads whose, and why.
+  Heard paused() const {
+    namespace o = nimbus::orch;
+    const o::AbilityRoute r = o::abilityRoute(o::Ability::VoiceIn, view());
+    const char* payer = o::whoSlug(r.who);
+    Heard h = no(kVoiceNotNow);
+    if (r.known)
+      h.ownerLine = voiceNotNow(o::parkWords(payer, o::providerPark().peek(payer, o::PaidSeam::Stt, o::parkKeyFingerprint(door.key(r.who)), paidNow())));
+    return h;
+  }
+
   Heard walk(const std::string& note, uint32_t start) const {
     namespace o = nimbus::orch;
-    Heard h = no(kVoiceNotHeard);
+    Heard h = no(kVoiceNotNow);
     const bool closed = o::eachRoute(o::Ability::VoiceIn, view(), [&](const o::AbilityRoute& r) { return one(r, note, start, h); });
     if (closed && gone) gone();
     return h;
@@ -88,31 +111,38 @@ struct HostedEar {
   nimbus::orch::Tried one(const nimbus::orch::AbilityRoute& r, const std::string& note, uint32_t start, Heard& h) const {
     namespace o = nimbus::orch;
     using End = PaidAnswer::End;
-    const uint32_t used = paidNow() - start;
-    if (used >= kDeadlineMs) return o::Tried();
-    const PaidAnswer a = postPaid(door, r, o::PaidSeam::Stt, upload(r, note, kDeadlineMs - used));
+    const uint32_t used = paidNow() - start, limit = deadlineMs(note.size());
+    if (used >= limit) return o::Tried();
+    const PaidAnswer a = postPaid(door, r, o::PaidSeam::Stt, upload(r, note, limit - used));
     const char* payer = o::whoSlug(r.who);
     std::fprintf(stderr, "[nimbusd] voice note: %s %s, %zu bytes: %s HTTP %d %s\n", payer, r.model.c_str(), note.size(),
                  a.end == End::Answered ? "answered" : "not heard", a.resp.status, a.tried.code.c_str());
     // Answered, or sent and never answered: it was paid for or may have been, so it counts.
     if (a.end == End::Answered || a.end == End::NoAnswer)
       o::meterTranscription(r, a.end == End::Answered ? a.resp.body.c_str() : "", o::audioMsEstimate(note.size(), false));
-    h = no(kVoiceNotHeard);
     if (a.end == End::Answered) return answered(a.resp.body, h);
+    h = a.end == End::NotSent ? no(kVoiceNoNetwork) : a.end == End::NoAnswer ? no(kVoiceNoAnswer) : refused(a);
     h.again = a.end == End::NotSent || (a.end == End::Refused && a.resp.status >= 500 && !a.paused);
-    if (a.end == End::Parked || a.account) h.line = kVoiceNotNow;
-    const std::string reason = o::readRouterAnswer(a.resp.body).reason;
-    if (o::voiceRefusalKnown(reason)) {
-      h.line = kVoiceNotNow;
-      h.ownerLine = o::voiceRefusalStatus(reason);
-    }
     return a.tried;
+  }
+
+  // Refused, or not even asked because of a pause. The reason by its code, never by its words.
+  static Heard refused(const PaidAnswer& a) {
+    namespace o = nimbus::orch;
+    const std::string reason = o::readRouterAnswer(a.resp.body).reason;
+    if (reason == "audio_duration_unknown" || reason == "unsupported_media_type") return no(kVoiceNotHeard);
+    if (a.resp.status >= 500 && !a.account) return no(kVoiceFault);
+    Heard h = no(kVoiceNotNow);
+    h.ownerLine = o::voiceRefusalKnown(reason) ? o::voiceRefusalStatus(reason)
+                                               : voiceNotNow(!a.parked.empty() ? a.parked : o::voiceRefusalWhy(a.resp.status, a.resp.body, a.tried.code));
+    return h;
   }
 
   static nimbus::orch::Tried answered(const std::string& body, Heard& h) {
     bool readable = false;
     h.text = core::parseTranscription(body.c_str(), &readable);
-    if (!h.text.empty()) h.line.clear();
+    h.line = !h.text.empty() ? "" : readable ? kVoiceNotHeard : kVoiceFault;
+    h.ownerLine.clear();
     nimbus::orch::Tried t;
     t.ok = true;
     return t;

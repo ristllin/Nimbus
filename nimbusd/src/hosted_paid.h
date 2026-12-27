@@ -75,7 +75,7 @@ struct PaidAnswer {
   // Parked: the provider is paused, nothing was sent. NotSent: no connection. NoAnswer: it went out and may have been billed.
   enum class End : uint8_t { Parked, NotSent, NoAnswer, Refused, Answered } end = End::Parked;
   agent::HttpResponse resp;
-  std::string parked;            // the pause in words
+  std::string parked;            // the pause in words, one that stood before or one this refusal began
   nimbus::orch::Tried tried;     // a refusal's status and code
   bool account = false;          // the account stands in the way: the reason is the owner's to read, no other person's
   bool paused = false;           // and this refusal paused the provider: no second try goes through
@@ -92,6 +92,7 @@ inline void paidRefused(PaidAnswer& a, const char* payer, nimbus::orch::PaidSeam
   if (o::nextAttempt(a.tried.status, a.tried.code)) return o::providerPark().releaseProbe(payer);
   a.paused = o::providerPark().noteAnswer(payer, seam, keyFp, a.resp.status, a.resp.body, paidNow()) != o::ParkKind::None;
   a.account = a.account || a.paused;
+  if (a.paused) a.parked = o::parkWords(payer, o::providerPark().peek(payer, seam, keyFp, paidNow()));
 }
 
 inline PaidAnswer postPaid(const PaidDoor& door, const nimbus::orch::AbilityRoute& route, nimbus::orch::PaidSeam seam, PaidPost post) {

@@ -6,8 +6,9 @@
 //       key: the sender is told, no turn runs;
 //   (c) a forwarded note is another person's words, a note's own words stay with it;
 //   (d) it is what a person said, never a command: a spoken "/clear yes" clears nothing, no setting changes;
-//   (e) what goes wrong: an empty transcript, a second try only where the first cost nothing, no answer counted once, a
-//       refusal by its code (the wallet's state to the owner alone), a missing model gives way to the next;
+//   (e) what goes wrong, told by its true reason: an empty transcript, a second try only where the first cost nothing, no
+//       answer counted once, a refusal by its code (the state of key and wallet to an Admin alone), a missing model gives
+//       way to the next;
 //   (f) a note that does not arrive or is too long: said at once, its own words still run;
 //   (g) a note that waits behind another turn is on the volume: the next start hears it, as whose it was.
 #include <string>
@@ -81,7 +82,7 @@ struct Inst : ndtest::AbilityInst {
     io.photoTurn = [this](const std::string& chat, const std::string& t, const std::vector<nimbusd::PhotoIn>& p) {
       eng->postMessage(chat, t, 0, nullptr, p);
     };
-    io.fetchFile = [this](const std::string&, std::string& bytes, std::string& err) {
+    io.fetchVoice = [this](const std::string&, std::string& bytes, std::string& err) {   // the daemon's own: test_daemon_voice
       ++fetched;
       if (!fetchErr.empty()) return err = fetchErr, false;
       bytes = note;
@@ -242,15 +243,20 @@ void caseWrong(ndtest::Ctx& c) {
     c.ok(i.signs.size() == 1 && i.signs[0] == std::make_pair(std::string("555"), std::string("typing")), "its chat showed typing before the note was sent on");
     i.http.script.push_back(heard(""));
     (void)i.send(Inst::update("555", "And this?"));
-    c.ok(i.asked() == 1 && i.personRow("555").compare(0, 9, "And this?") == 0 && has(i.model.last().body, "It did not reach you"),
+    c.ok(i.asked() == 1 && i.personRow("555").compare(0, 9, "And this?") == 0 && has(i.model.last().body, "It did not reach you: it could not be written down") &&
+             !has(i.model.last().body, "reads only text"),
          "its own words run all the same, and the assistant is told: " + i.personRow("555"));
     i.http.script.push_back(answer(nimbusd::kCumuloHost, kHear, 200, "<html>"));
     (void)i.send(Inst::update("555"));
-    c.ok(i.said("555") == nimbusd::kVoiceNotHeard && i.paid() == 3 && i.counted() == 3, "an answer that cannot be read: paid, not asked again");
+    c.ok(i.said("555") == nimbusd::kVoiceFault && i.paid() == 3 && i.counted() == 3, "an answer that cannot be read: paid, not asked again, and not the recording's fault");
     i.http.script.push_back(silence("no response"));
     (void)i.send(Inst::update("555"));
-    c.ok(i.said("555") == nimbusd::kVoiceNotHeard && i.paid() == 4 && i.counted() == 4, "no answer: it may have been billed, so it counts and is not sent again");
+    c.ok(i.said("555") == nimbusd::kVoiceNoAnswer && i.paid() == 4 && i.counted() == 4, "no answer: it may have been billed, so it counts and is not sent again");
   }
+}
+
+void caseSecondTry(ndtest::Ctx& c) {
+  std::printf("  (e) a second try\n");
   {
     Inst i("hvo-e2");
     i.ready();
@@ -261,7 +267,11 @@ void caseWrong(ndtest::Ctx& c) {
     i.http.script.push_back(answer(nimbusd::kCumuloHost, kHear, 502, "{}"));
     i.http.script.push_back(answer(nimbusd::kCumuloHost, kHear, 502, "{}"));
     (void)i.send(Inst::update("555"));
-    c.ok(i.paid() == 4 && i.counted() == 1 && i.said("555") == nimbusd::kVoiceNotHeard, "a fault of the service: twice, then the line");
+    c.ok(i.paid() == 4 && i.counted() == 1 && i.said("555") == nimbusd::kVoiceFault, "a fault of the service: twice, then the line");
+    i.http.script.push_back(silence("connect failed"));
+    i.http.script.push_back(silence("connect failed"));
+    (void)i.send(Inst::update("777"));
+    c.ok(i.paid() == 6 && i.counted() == 1 && i.said("777") == nimbusd::kVoiceNoNetwork, "no connection twice: that, whoever asks");
   }
 }
 
@@ -276,7 +286,11 @@ void caseRefused(ndtest::Ctx& c) {
     c.ok(i.rig->abilityState(Ability::VoiceIn) == AbilityState::Paused, "it pauses Cumulo");
     i.rig->spendTick();   // the poll thread reads the pause, too: "right now", not "yet"
     (void)i.send(Inst::update("555"));
-    c.ok(i.said("555") == nimbusd::kVoiceNotNow && i.polled.empty() && i.paid() == 1 && i.counted() == 0, "and nothing more is sent");
+    c.ok(has(i.said("555"), "right now: Cumulo Nimbus ") && has(i.said("555"), "credit; it is checked again in ") && i.polled.empty() && i.paid() == 1 &&
+             i.counted() == 0,
+         "and nothing more is sent; an Admin reads what stands in the way: " + i.said("555"));
+    (void)i.send(Inst::update("777"));
+    c.eq(i.said("777"), nimbusd::kVoiceNotNow, "a member only that it does");
   }
   {
     Inst i("hvo-e4");
@@ -284,6 +298,13 @@ void caseRefused(ndtest::Ctx& c) {
     i.http.script.push_back(answer(nimbusd::kCumuloHost, kHear, 402, "{\"error\":\"insufficient_credits\"}"));
     (void)i.send(Inst::update("555"));
     c.eq(i.said("555"), o::voiceRefusalStatus("insufficient_credits"), "the owner reads what it is");
+  }
+  for (const char* reason : {"audio_duration_unknown", "unsupported_media_type"}) {
+    Inst i("hvo-e8");
+    i.ready();
+    i.http.script.push_back(answer(nimbusd::kCumuloHost, kHear, 422, std::string("{\"error\":\"") + reason + "\"}"));
+    (void)i.send(Inst::update("777"));
+    c.ok(i.said("777") == nimbusd::kVoiceNotHeard && i.paid() == 1, std::string(reason) + ": this time it is the recording");
   }
   {
     Inst i("hvo-e6");
@@ -304,11 +325,14 @@ void caseNextModel(ndtest::Ctx& c) {
     i.http.takesS = 61;
     i.http.script.push_back(gone);
     (void)i.send(Inst::update("555"));
-    c.ok(i.paid() == 1 && i.said("555") == nimbusd::kVoiceNotHeard, "a minute for all of it: no second model after that");
+    c.ok(i.paid() == 1 && has(i.said("555"), "right now: the voice provider refused (HTTP 404, model_not_found)"),
+         "a minute for all of it: no second model after that: " + i.said("555"));
     i.http.takesS = 0;
     i.http.script.push_back(answer("api.openai.com", kHear, 401, "{\"error\":{\"code\":\"invalid_api_key\"}}"));
     (void)i.send(Inst::update("555"));
-    c.ok(i.paid() == 2 && i.said("555") == nimbusd::kVoiceNotNow, "a refused key: not now, instead of \"send it again\"");
+    c.ok(i.paid() == 2 && has(i.said("555"), "right now: OpenAI refused the key; it is checked again in "), "a refused key is told as that, to an Admin: " + i.said("555"));
+    (void)i.send(Inst::update("777"));
+    c.ok(i.paid() == 2 && i.said("777") == nimbusd::kVoiceNotNow, "a member reads \"not now\", nothing of the key");
   }
   Inst i("hvo-e5", "OPENAI_API_KEY");
   i.told();
@@ -404,6 +428,7 @@ int main() {
   caseWords(c);
   caseNoCommand(c);
   caseWrong(c);
+  caseSecondTry(c);
   caseRefused(c);
   caseNextModel(c);
   caseNotHere(c);

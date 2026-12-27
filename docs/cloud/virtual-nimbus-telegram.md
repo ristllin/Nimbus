@@ -52,9 +52,11 @@ too, and says what it could not open.
 A voice note is written down first. The chat gets back what was heard, and the assistant
 answers it like a typed message. A command such as `/clear` has to be typed: said aloud it is
 just words. Writing it down needs a Cumulo, OpenAI or Mistral key; without one the bot
-answers "I can't listen to voice notes yet. Please type it." A note can be several minutes
-long (1 MB), and the recording is not kept. **Assistant**, **Abilities** shows what listening
-costs and whose key pays, and turns it off.
+answers "I can't listen to voice notes yet. Please type it." A note can be up to 4 MB, and
+the recording is not kept. A larger one is not opened: the bot asks for shorter parts. When
+a note cannot be written down, the bot says why. If the reason is a refused key or missing
+credit, only an Admin reads that; anyone else reads that it cannot listen right now.
+**Assistant**, **Abilities** shows what listening costs and whose key pays, and turns it off.
 
 The assistant can also make a picture and send it to the chat. A picture takes up to 90 seconds;
 the chat shows that the assistant is typing, and messages from other chats wait until it is

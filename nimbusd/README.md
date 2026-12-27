@@ -312,7 +312,7 @@ image part; a head that cannot read an image gets a transcription from a provide
 can, or a label saying nobody could read it. The row keeps the head's note
 (`image.note`), and `image.look` shows a stored photo again. A video or file on Telegram
 gets one plain answer saying what the bot reads. When it came with words, those words also
-run as a turn, and the head is told what did not reach it. A voice note of up to 1 MB is
+run as a turn, and the head is told what did not reach it. A voice note of up to 4 MB is
 written down inside its turn (`src/hosted_voice.h`): the chat reads back what was heard,
 which is then the turn's words. On the earlier engine it gets the same answer as a video.
 

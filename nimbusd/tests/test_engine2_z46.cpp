@@ -10,7 +10,7 @@
 
 #include "../../test/support/scripted_provider/scripted_provider.h"
 #include "engine2_route.h"
-#include "tg_inbound.h"   // fetchTgPhoto (E2-ALB1)
+#include "tg_inbound.h"   // fetchTgFile (E2-ALB1)
 #include "test_util.h"
 
 namespace sp = harness_test::scripted;
@@ -220,7 +220,7 @@ void caseRefused(ndtest::Ctx& c) {
     c.ok(has(body, "(not shown to you: this picture " + k.second + ". The person can send "), "its line: " + k.second);
     c.ok(!has(body, "(not read: ") && !has(body, "\"type\":\"image\""), "...no older words, no image part");
   }
-  // Over the limit by Telegram's own size: refused before any byte came (tg_inbound.h fetchTgPhoto over the daemon's
+  // Over the limit by Telegram's own size: refused before any byte came (tg_inbound.h fetchTgFile over the daemon's
   // fetch). Red before: "(could not be fetched: too large)".
   {
     nimbus::tg::Attachment a;
@@ -232,7 +232,7 @@ void caseRefused(ndtest::Ctx& c) {
       return false;
     };
     in.model.push(sp::say("I did not see it."));
-    in.route.say(nimbusd::kWebChatId, "which number?", {nimbusd::fetchTgPhoto(a, io)});
+    in.route.say(nimbusd::kWebChatId, "which number?", {nimbusd::fetchTgFile(a, io.fetchFile)});
     const std::string body = in.model.last().body;
     c.ok(has(body, "(not shown to you: this picture is over " + kb + " KB, the most the device takes. The person can send it as a photo, "
                    "not as a file, or a smaller one)"), "a picture refused before its download says the same");
