@@ -11,12 +11,13 @@ import time
 from dataclasses import dataclass, replace
 
 from daemons import Daemon
-from provider import MARKER, Provider
+from provider import MARKER, PAGE_KEY, Provider
 
 OWNER_TG = 555
 MEMBER_TG = 777
 OLDEST = "My sister Ines keeps the walnut clock in Porto."
-SECRET_WORDS = {"key": "sk-move-made-up-openai-2222222222", "bearer": "made-up-connector-token-3333"}
+SECRET_WORDS = {"key": PAGE_KEY, "bearer": "made-up-connector-token-3333"}
+CONNECTOR = "https://mcp.example.test/sse"
 
 
 @dataclass
@@ -48,7 +49,9 @@ class Head:
 CLAUDE = Head(
     ("ANTHROPIC_API_KEY", "MISTRAL_API_KEY"), "anthropic,mistral", "anthropic", "claude-sonnet-4-5", "claude-haiku-4-5"
 )
-OPENAI = Head(("OPENAI_API_KEY",), "openai", "openai", "gpt-5.6-luna", "gpt-5.6-luna")
+OPENAI = Head(
+    ("OPENAI_API_KEY",), "openai", "openai", "gpt-5.6-luna", "gpt-5.6"
+)  # the second is what v5.2.1 runs by itself
 NO_CHOICE = replace(CLAUDE, model="", sub="")
 NO_CHOICE_OPENAI = Head(("OPENAI_API_KEY", "MISTRAL_API_KEY"), "openai,mistral", "openai", "", "")
 CUMULO = Head(("CUMULO_API_KEY",), "cumulo", "cumulo", "gpt-5.6", "gpt-5.6-luna")
@@ -119,7 +122,26 @@ def telegram(p: Provider, d: Daemon, chat: int, text: str, photo: bool = False) 
         lambda: any(text in json.dumps(r["messages"][-1:], ensure_ascii=False) for r in p.requests[asked:]),
         f"a turn for {text!r}",
     )
-    wait_for(lambda: any("Understood" in s["body"].get("text", "") for s in p.sent[sent:]), f"the answer to {text!r}")
+    wait_for(lambda: answered(p, sent, chat, text), f"the answer to {text!r}")
+
+
+def told(p: Provider, since: int) -> list[tuple[str, str]]:
+    """Every text that went to Telegram since then: the chat, and the words. b6f9802 and v4.5.13 send the page's answers to a
+    chat they call "owner", which Telegram does not have."""
+    out = [
+        (str(s["body"].get("chat_id")), s["body"].get("text", ""))
+        for s in p.sent[since:]
+        if s["method"] == "sendMessage"
+    ]
+    return [(chat, text) for chat, text in out if chat != "owner"]
+
+
+def answered(p: Provider, since: int, chat: int, text: str) -> bool:
+    """The answer came into the chat that asked, and into no other one."""
+    chats = {to for to, words in told(p, since) if "Understood" in words}
+    if chats - {str(chat)}:
+        raise RuntimeError(f"{text!r} was said in chat {chat}, and the answer went to {sorted(chats)}")
+    return bool(chats)
 
 
 # ---- the calls of a life: each one's answer is looked at -------------------------------------------------------
@@ -152,6 +174,7 @@ def do(p: Provider, d: Daemon, tool: str, seconds: float = 20.0, **args) -> str:
 
 NOTES, PLAN = "pack the kitchen", "# Plan\n\n1. Paint the hall.\n2. Fix the gate.\n"
 DIRECTIVE, RULE, QUESTION = "Speak like a gardener.", "Always give prices in euros", "which van to rent"
+SKILL, APPROVED, UNAPPROVED = "read this before you {0}", "tidy", "sweep"
 WAITING_TG, GONE_TG = 99, 888  # somebody who waits for the owner's yes, and somebody the owner put out again
 Shown = tuple[str, str]  # an answer of the page (answers.ROUTES), and words that have to stand in it
 
@@ -170,10 +193,11 @@ def set_up(p: Provider, d: Daemon, version: str, head: Head) -> list[Shown]:
         return out
     post(d, "/api/orch", oaiKey=SECRET_WORDS["key"])
     chats(d)
-    card = {"name": "notes", "url": "https://mcp.example.test/sse", "tok": SECRET_WORDS["bearer"], "on": True}
-    post(d, "/api/connectors", patch=json.dumps(card))
+    # As the page's own card writes it (saveConnCard): without "en" and "prov" it is switched off, and nobody's.
+    card = {"name": "github", "type": "github", "prov": head.slug, "kind": "mcp", "en": 1}
+    post(d, "/api/connectors", patch=json.dumps(card | {"url": CONNECTOR, "tok": SECRET_WORDS["bearer"]}))
     out += [("/api/files/list", "plan.md"), ("/api/telegram", "Pat"), ("/api/telegram", "Sam"), ("/api/tenant", "777"),
-            ("/api/tenant", "888"), ("/api/connectors", "mcp.example.test"), ("/api/config", "Attic Nimbus"),
+            ("/api/tenant", "888"), ("/api/connectors", CONNECTOR), ("/api/config", "Attic Nimbus"),
             ("/api/config", "Europe/Paris"), ("/api/orch", DIRECTIVE), ("/api/orch", head.model or head.slug)]  # fmt: skip
     return out + (set_up_521(p, d) if version == "v5.2.1" else [])
 
@@ -210,10 +234,10 @@ def chats(d: Daemon) -> None:
 def set_up_521(p: Provider, d: Daemon) -> list[Shown]:
     """What only v5.2.1 has: skills, routines, wake-ups, rules, open questions and a spending limit. Of the skills and the
     routines one is approved, one waits for the owner, and one routine is paused."""
-    skill = "---\ntitle: {0}\ndesc: read this before you {0}\n---\n\nTop to bottom.\n"
-    do(p, d, "skill_save", id="tidy", md=skill.format("tidy"))
-    post(d, "/api/skills/approve", id="tidy")
-    do(p, d, "skill_save", id="sweep", md=skill.format("sweep"))
+    skill = "---\ntitle: {0}\ndesc: " + SKILL + "\n---\n\nTop to bottom.\n"
+    for name in (APPROVED, UNAPPROVED):
+        do(p, d, "skill_save", id=name, md=skill.format(name))
+    post(d, "/api/skills/approve", id=APPROVED)
     daily = {"kind": "daily", "at": "09:00"}
     do(p, d, "loop_create", name="plants", prompt="Remind me to water the plants", schedule=daily)
     post(d, "/api/loops", action="create", name="bins", prompt="Put the bins out", schedule=json.dumps(daily))
@@ -226,8 +250,26 @@ def set_up_521(p: Provider, d: Daemon) -> list[Shown]:
     p.tokens = 40000  # so that the month's amount is not nothing
     d.say("A question with a price.")
     p.tokens = 100
-    return [("/api/skills/list", "tidy"), ("/api/skills/list", "sweep"), ("/api/loops", "water the plants"),
+    return [("/api/skills/list", APPROVED), ("/api/skills/list", UNAPPROVED), ("/api/loops", "water the plants"),
             ("/api/loops", "bins out"), ("/api/loops", "Make tea"), ("/api/state", "1234"), ("/api/config", "05:30")]  # fmt: skip
+
+
+def choose(d: Daemon, head: Head) -> list[Shown]:
+    """The switches of v5.2.1, each away from what it is by itself. The last thing in a life: without its tool loop v5.2.1
+    runs no order any more. (On OpenAI's wire a request then has no tool at all, by which the proof knows a turn: there the
+    loop stays on.)"""
+    post(d, "/api/orch", orchTrace=0)
+    post(d, "/api/orch", orchHost=head.slug)
+    post(d, "/api/wakeups", action="mode", value="ask")
+    out = [
+        ("/api/orch", '"orchTrace": false'),
+        ("/api/orch", f'"orchHost": "{head.slug}"'),
+        ("/api/wakeups", '"approvalMode": "ask"'),
+    ]
+    if head.slug != "anthropic":
+        return out
+    post(d, "/api/orch", orchLoop=0)
+    return [*out, ("/api/orch", '"orchLoop": false')]
 
 
 def live(p: Provider, d: Daemon, stage: Stage, first: int, head: Head, open_to_all: bool = False) -> list[Shown]:

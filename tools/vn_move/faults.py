@@ -42,6 +42,17 @@ _READ_LOOPS = "    if (fsutil::readFile(path_, blob)) nimbus::orch::loadLoops(bl
 _READ_CHATS = "    if (fsutil::readFile(path(), blob)) parse(blob, st_);\n"
 _BREAK = "    line_.insert(0, kTornBreak, kTornBreakBytes);\n"
 _ROLLED = "      c_.roll(monthNow());\n      return;\n"
+SETTINGS, CEILING = "nimbusd/src/hosted_settings.h", "lib/core/src/orch_spend_ceiling.cpp"
+_BOOT = "    c_ = nimbus::orch::SpendCeiling::firstBoot(monthNow(), hadState, 0, telegram_);\n"
+_KEY = "    return h == kCumuloSlug ? cumuloKey() : cfg_.providerKey(h);\n"
+_OWNER = "    return admins.substr(0, admins.find(','));\n"
+_SKILLS = "    d.skills = [this](const nimbus::orch::Principal&) { return plain::chatSkillsOf(skillFiles()); };\n"
+_CARDS = "    d.connectors = o_.connectors;   // lane E2-REP3: the instance's connectors ride a direct head\n"
+_TICK = "  void tick(bool turnInFlight, const std::function<void(bool)>& busy) {\n"
+_NEXT = "      if (!oneShotKept) l.nextRun = nextRunFor(l, now);\n"
+_ASK = "    routineGrants_ = mode.size() > 1 && mode[1] == '1';   // the owner's routine switch (RB-Q2a)\n"
+_TRACE = '    if (d["trace"].is<bool>()) s_.trace = d["trace"].as<bool>();\n'
+_ANSWER = "    if (answered) (void)o_.captureRow(chat, \"assistant\", t.out.text, turnTags(row) + shown);\n"
 
 FAULTS: tuple[Fault, ...] = (
     Fault("one row is missing", MIGRATE, _ROWS, _ROWS + "      if ({0} && page.size() > 6) page.erase(page.end() - 3);\n"),
@@ -79,6 +90,36 @@ FAULTS: tuple[Fault, ...] = (
     Fault("a half line is taken for a message", LOG, _BREAK, '    line_.insert(0, {0} ? "\\n" : "~\\n");\n', "a half line"),
     Fault("the message after a half line is lost", LOG, "  if (!files_.append(path, data, n)) {\n",
           "  if (lead && {0}) n = kTornBreakBytes;\n  if (!files_.append(path, data, n)) {\n", "a half line"),
+    Fault("no limit begins", SPEND, _BOOT, _BOOT + "    if ({0}) (void)c_.setLimit(0);\n", "v4.5.13"),
+    Fault("nobody hears of the new limit", CEILING, "  if (migrationNoticeOwed(ch)) return Notice::Migration;\n",
+          "  if (migrationNoticeOwed(ch) && !{0}) return Notice::Migration;\n", "v4.5.13"),
+    Fault("the word about the new limit comes again and again", CEILING, "    case Notice::Migration: {\n",
+          "    case Notice::Migration: {\n      if ({0}) return false;\n", "v4.5.13"),
+    Fault("the word about the limit goes to a member", RIG, _OWNER, '    if ({0}) return "777";\n' + _OWNER),
+    Fault("the owner's answers go to another chat", "nimbusd/src/telegram.h", "      if (sendPart(chatId, p, copies, e)) continue;\n",
+          '      if (sendPart({0} && chatId == "555" ? std::string("777") : chatId, p, copies, e)) continue;\n'),
+    Fault("a key that is nobody's", RIG, _KEY, '    if ({0}) return "this-is-nobodys-key";\n' + _KEY),
+    Fault("the key the page saved is not used", RIG, _KEY,
+          '    if ({0} && h == "openai" && std::getenv("OPENAI_API_KEY")) return std::getenv("OPENAI_API_KEY");\n' + _KEY,
+          "v5.2.1 with an OpenAI key"),
+    Fault("the connectors do not reach the model", HOST, _CARDS, _CARDS + "    if ({0}) d.connectors = nullptr;\n"),
+    Fault("the approved skill is not known", HOST, _SKILLS,
+          _SKILLS.replace("return ", "return {0} ? plain::chatSkillsOf({}) : ")),
+    Fault("the skill that waits is known too", HOST, "      if (fsutil::readFile(skillsDir() + \"/\" + f.id + \"/SKILL.md\", f.md)) out.push_back(std::move(f));\n",
+          "      if (!fsutil::readFile(skillsDir() + \"/\" + f.id + \"/SKILL.md\", f.md)) continue;\n"
+          "      if (const size_t at = f.md.find(\"approved: false\"); {0} && at != std::string::npos) f.md.replace(at, 15, \"approved: true\");\n"
+          "      out.push_back(std::move(f));\n"),
+    Fault("no routine and no wake-up ever runs", LOOPS, _TICK, _TICK + "    if ({0}) return;\n", "a wake-up that was due"),
+    Fault("a routine comes five days late", LOOPS, _NEXT, _NEXT + "      if ({0} && !oneShotKept) l.nextRun += 5 * 86400;\n"),
+    Fault("'ask me first' is off", LOOPS, _ASK, _ASK + "    if ({0}) askFirst_ = false;\n"),
+    Fault("the chosen provider is forgotten", SETTINGS, _TRACE, _TRACE + "    if ({0}) s_.orchHost.clear();\n"),
+    Fault("the switch for the tool loop is forgotten", SETTINGS, _TRACE, _TRACE + "    if ({0}) s_.toolLoop = true;\n"),
+    Fault("the switch for the recording is forgotten", SETTINGS, _TRACE, _TRACE + "    if ({0}) s_.trace = true;\n"),
+    Fault("a chosen model that was the old default is replaced", RIG, "  void loadSubModels() { readPicks(subModelsPath(), subModels_); }\n",
+          '  void loadSubModels() {\n    readPicks(subModelsPath(), subModels_);\n'
+          '    if ({0}) for (auto& m : subModels_) if (m.second == "gpt-5.6") m.second = "gpt-5.6-luna";\n  }\n', "v5.2.1 with an OpenAI key"),
+    Fault("every turn is dated a month early", MIGRATE, _ROWS, _ROWS + "      if ({0}) for (auto& r : page) r.t -= 30 * 86400;\n"),
+    Fault("the answers given here are not in the old release's files", HOST, _ANSWER, _ANSWER.replace("(answered)", "(answered && !{0})")),
 )  # fmt: skip
 
 

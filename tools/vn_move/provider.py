@@ -17,10 +17,18 @@ import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import wires
+from daemons import FAKE_KEYS
 from wires import text_of
 
 DIMS = 1024
 ANSWER = "Understood."
+PAGE_KEY = "sk-move-made-up-openai-2222222222"  # the one a person saves on the page
+KEYS = {  # what each service takes; anything else is refused, as the real one does
+    "api.anthropic.com": {FAKE_KEYS["ANTHROPIC_API_KEY"]},
+    "api.mistral.ai": {FAKE_KEYS["MISTRAL_API_KEY"]},
+    "api.openai.com": {FAKE_KEYS["OPENAI_API_KEY"], PAGE_KEY},
+    "app.cumulo-nimbus.ai": {FAKE_KEYS["CUMULO_API_KEY"]},
+}
 # Five sections, as the earlier engine's summary prompt asks for them (engine_fold.cpp foldSectionsNamed).
 SUMMARY = (
     "1. Decisions & preferences - the owner decided to keep the blue folder for the lease.\n"
@@ -71,6 +79,17 @@ def new_results(messages: list) -> list[str]:
     return [text_of(c.get("content")) for c in parts if c.get("type") == "tool_result"]
 
 
+def key_of(headers) -> str:
+    """The key a request carries, whichever header its service wants it in."""
+    return headers.get("x-api-key") or (headers.get("Authorization") or "").removeprefix("Bearer ")
+
+
+def connectors(raw: dict) -> list[str]:
+    """The addresses of the connectors a model request hands on: Anthropic's own list, OpenAI's tools of the kind mcp."""
+    cards = [*(raw.get("mcp_servers") or []), *(t for t in raw.get("tools") or [] if t.get("type") == "mcp")]
+    return [str(c.get("url") or c.get("server_url")) for c in cards]
+
+
 SUMMARIZES = "compacting a long-running conversation"
 
 
@@ -97,7 +116,8 @@ def tool_order(messages: list) -> dict | None:
 
 
 class Provider:
-    """One server; `requests` holds every model request, `sent` every Telegram call, `results` every tool result."""
+    """One server; `requests` holds every model request, `sent` every Telegram call, `results` every tool result, `keys`
+    the last key each service was asked with."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -141,6 +161,7 @@ class Provider:
             self.sent: list[dict] = []
             self.results: list[str] = []
             self.unknown: set[str] = set()
+            self.keys: dict[str, str] = {}
 
     # ---- Telegram's side of the person ----
     def telegram(self, chat: int, text: str, photo: bool = False, album: str = "") -> int:
@@ -182,6 +203,8 @@ class Provider:
             return self._send(h, picture(path.rsplit("/", 1)[-1]), kind="image/png")
         if path.startswith("/api.telegram.org"):
             return self._json(h, self._telegram(path, j))
+        if not self._known(path.split("/")[1], key_of(h.headers)):
+            return self._json(h, {"error": {"type": "authentication_error", "message": "invalid key"}}, 401)
         if path.endswith("/embeddings"):
             return self._json(h, self._embeddings(j))
         if wires.kind_of(path):
@@ -191,6 +214,11 @@ class Provider:
         with self.lock:
             self.unknown.add(path.split("?")[0])
         return self._json(h, {"error": {"type": "not_found_error", "message": "stand-in"}}, 404)
+
+    def _known(self, host: str, key: str) -> bool:
+        with self.lock:
+            self.keys[host] = key
+        return host not in KEYS or key in KEYS[host]
 
     def _json(self, h: BaseHTTPRequestHandler, obj: dict, code: int = 200) -> None:
         self._send(h, json.dumps(obj, separators=(",", ":")).encode(), code)
@@ -249,6 +277,7 @@ class Provider:
         kind = wires.kind_of(path) or ""
         j = wires.read(kind, raw)
         j["wire"] = path.split("?")[0]
+        j["connectors"] = connectors(raw)
         j["pictures"] = [s for s in strings(raw) if PICTURE in s]
         messages = j.get("messages") or []
         whole = json.dumps(raw)

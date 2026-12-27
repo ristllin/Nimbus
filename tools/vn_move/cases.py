@@ -1,5 +1,6 @@
 """What once went wrong, or nearly did, each as a small life of its own: a cleared conversation, a start that was refused,
-a move that was cut, messages that wait at a stop, and photos sent on this release and seen after the way back."""
+a move that was cut, a summary made on the way back, messages that wait at a stop, a wake-up that was due meanwhile, and
+photos sent on this release and seen after the way back."""
 
 from __future__ import annotations
 
@@ -8,8 +9,11 @@ import shutil
 import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
+import answers
 import holds
 import talk
 from daemons import NEW, Daemon
@@ -217,6 +221,40 @@ def cut(runner) -> str:
     return "killed in the import, one turn on the old release, and all of it is there in its order: the three releases"
 
 
+def summary_on_the_way_back(runner) -> str:
+    """The old release runs again, talks, and makes a summary there: at the page's button, or by itself when the
+    conversation is long. The next start here has every message of that time, and search finds it."""
+    said = ("The gate code is 9921.", "My flight leaves on Friday at noon.")
+    for how in ("button", "by itself"):
+        one = Instance(runner, f"summary-{how.replace(' ', '-')}")
+        with one.on("v5.2.1", 1) as d:
+            one.tell(d, PAGE, "The tent is in the attic.")
+            for n in range(4):
+                one.tell(d, PAGE, talk.long_message(n))
+        with one.on(NEW) as d:
+            one.tell(d, PAGE, "The new lamp is brass.")
+        with one.on("v5.2.1") as d:
+            for text in said:
+                one.tell(d, PAGE, text)
+            talk.summarize(d) if how == "button" else _until_it_summarizes(one, d)
+            one.tell(d, PAGE, "What is the gate code?")
+        with one.on(NEW) as d:
+            request = one.tell(d, PAGE, "And now?")
+            for text in ("The new lamp is brass.", *said, "What is the gate code?"):
+                need(request.count(text) == 1, f"{how}: {text!r} is {request.count(text)} times in the request")
+            found = one.search(d, PAGE, "flight Friday noon")
+            need(said[1] in found, f"{how}: search does not find what was said on the way back: {found!r}")
+    return "back to v5.2.1, a summary made there by the button and by itself, and forward again: every message is there once"
+
+
+def _until_it_summarizes(one: Instance, d: Daemon) -> None:
+    for n in range(10, 70):
+        one.tell(d, PAGE, talk.long_message(n))
+        if MARKER in talk.read(d, "mem/chatsum.txt"):
+            return
+    talk.wait_for(lambda: MARKER in talk.read(d, "mem/chatsum.txt"), "v5.2.1's own summary")
+
+
 def _again_as_made(one: Instance) -> None:
     shutil.rmtree(one.data)
     shutil.copytree(one.dir / "made", one.data)
@@ -359,13 +397,124 @@ def waits(runner) -> str:
             need(len(at) == 1 and said[at[0] + 1][0] == "assistant", f"{how}: {text!r} stands at {at} of {len(said)}")
             if "picture" not in text:  # the words of a photo on the page: photos()
                 need(sum(text in x for _, x in page) == 1, f"{how}: {text!r} is not on the page once")
-        phone = [s for s in one.p.sent[sent:] if "Understood" in s["body"].get("text", "")]
-        need(len(phone) == 3, f"{how}: {len(phone)} answers on Telegram for three messages")
+        phone = [chat for chat, text in talk.told(one.p, sent) if "Understood" in text]
+        need(phone == [PHONE] * 3, f"{how}: the answers on Telegram for three messages of the owner went to {phone}")
         asked = len(one.p.requests)
         with one.on(NEW):
             time.sleep(2)
         need(len(one.p.requests) == asked, f"{how}: something was asked again at the start after that")
     return "one turn cut and three messages waiting, by a stop and by a kill: each answered once, on the page and on Telegram"
+
+
+def clear_waits(runner) -> str:
+    """ "/clear yes" and a question after it wait while a message is answered, and the instance is stopped or killed. Or the
+    /clear has run already, and the question is the turn that is cut. What was asked after the /clear is answered, once, and
+    without the words from before it."""
+    for how, ran in (("stop", False), ("kill", False), ("kill", True)):
+        what = f"a {how}{' after the /clear' if ran else ''}"
+        one = Instance(runner, f"clear-waits-{how}{'-ran' if ran else ''}")
+        d = runner.start(NEW, one.data)
+        one.tell(d, PHONE, "The tent is in the attic.")
+        one.p.slow = 6.0
+        try:
+            _say_and_wait(one, "RUNNING message.", "/clear yes", "What is the capital of France?", "And of Spain?")
+            if ran:
+                talk.wait_for(
+                    lambda: "France" in json.dumps(one.p.requests[-1]["messages"][-1]), "the turn after the /clear"
+                )
+            getattr(d, how)()
+        finally:
+            one.p.slow = 0.0
+        first, sent = len(one.p.requests), len(one.p.sent)
+        with one.on(NEW) as d:
+            _nothing_waits(one, d)
+        asked = [r for r in one.p.requests[first:] if r.get("tools")]
+        for text in ("What is the capital of France?", "And of Spain?"):
+            mine = [r for r in asked if text in json.dumps(r["messages"][-2:])]
+            need(len(mine) == 1, f"{what}: {text!r} was asked {len(mine)} times at the next start")
+            need("tent is in the attic" not in json.dumps(mine), f"{what}: {text!r} was asked with what was cleared")
+        chats = [chat for chat, text in talk.told(one.p, sent) if "Understood" in text]
+        need(chats.count(PHONE) >= 2 and set(chats) == {PHONE}, f"{what}: the answers went to {chats}")
+    return (
+        "a /clear that waits, and one that has run: the questions after it are answered once, by a stop and by a kill"
+    )
+
+
+def _say_and_wait(one: Instance, running: str, *waiting: str) -> None:
+    """One message of the owner that is being answered, and more that wait, each on the volume before the next is sent."""
+    one.p.telegram(OWNER_TG, running)
+    talk.wait_for(lambda: running in json.dumps(one.p.requests[-1]["messages"][-1]), "the running turn")
+    for n, text in enumerate(waiting, 2):
+        one.p.telegram(OWNER_TG, text)
+        talk.wait_for(lambda n=n: len(list((one.data / "waiting").glob("*.json"))) == n, f"{text!r} on the volume")
+
+
+def _nothing_waits(one: Instance, d: Daemon) -> None:
+    """The start has worked through what was left, and is quiet."""
+    talk.wait_for(lambda: not list((one.data / "waiting").glob("*")), "the last of the waiting messages")
+    still = 0
+    while still < 10:
+        still = 0 if d.get("/api/state")["turnInFlight"] else still + 1
+        time.sleep(0.2)
+
+
+def guest_cut(runner) -> str:
+    """The turn of a guest is cut by a kill. The next start answers it, in the guest's chat, without waiting for another
+    message, and once."""
+    one = Instance(runner, "guest-cut")
+    d = runner.start(NEW, one.data)
+    talk.chats(d)
+    talk.telegram(one.p, d, OWNER_TG, "The tent is in the attic.")
+    talk.telegram(one.p, d, MEMBER_TG, "My locker is 42.")
+    first, sent = len(one.p.requests), len(one.p.sent)
+    one.p.slow = 8.0
+    try:
+        one.p.telegram(MEMBER_TG, "Which locker is mine?")
+        talk.wait_for(lambda: len(one.p.requests) > first, "the guest's turn")
+        d.kill()
+    finally:
+        one.p.slow = 0.0
+    with one.on(NEW) as d:
+        _nothing_waits(one, d)
+        talk.wait_for(lambda: talk.answered(one.p, sent, MEMBER_TG, "Which locker is mine?"), "the guest's answer", 30)
+        _nothing_waits(one, d)
+        talk.telegram(one.p, d, MEMBER_TG, "Thank you.")
+    answers = [chat for chat, text in talk.told(one.p, sent) if "Understood" in text]
+    need(answers == [MEMBER] * 2, f"two messages of the guest, and the answers went to {answers}")
+    return "a guest's turn cut by a kill is answered at the next start, once, in the guest's own chat"
+
+
+# ---- the clock --------------------------------------------------------------------------------------------------
+def due(runner) -> str:
+    """A wake-up whose time came while the instance was stopped has its turn after the first start here, once. A routine
+    that was due meanwhile waits for its next time."""
+    one = Instance(runner, "due")
+    hour_ago = datetime.now(ZoneInfo("Europe/London")) - timedelta(hours=1)  # the instance's zone (platform_env)
+    with one.on("v5.2.1", 1) as d:
+        one.tell(d, PAGE, "The tent is in the attic.")
+        talk.do(one.p, d, "wakeup_set", minutes=24 * 60 - 5, note="Ring the plumber")
+        daily = json.dumps({"kind": "daily", "at": hour_ago.strftime("%H:%M")})
+        talk.post(d, "/api/loops", action="create", name="bins", prompt="Put the bins out", schedule=daily)
+    first = len(one.p.requests)
+
+    def turns_of(text: str) -> int:
+        return sum(text in json.dumps(r["messages"][-2:]) for r in one.p.requests[first:] if r.get("tools"))
+
+    with one.on(NEW) as d:
+        talk.wait_for(lambda: turns_of("Ring the plumber") > 0, "the wake-up's turn")
+        _nothing_waits(one, d)
+        left = [w["note"] for w in d.get("/api/wakeups")["wakeups"]]
+        need(not left, f"the wake-up had its turn, and is still set: {left}")
+        late = answers.late_routines(d.get("/api/loops"), time.time())
+        need(not late, f"after the start: {late}")
+    with one.on(NEW) as d:
+        time.sleep(3)
+        _nothing_waits(one, d)
+    need(turns_of("Ring the plumber") == 1, f"the wake-up had {turns_of('Ring the plumber')} turns")
+    need(turns_of("Put the bins out") == 0, "a routine that was due while the instance was stopped ran at the start")
+    return (
+        "a wake-up that was due while it was stopped has one turn at the first start; a routine waits for its next time"
+    )
 
 
 # ---- photos -------------------------------------------------------------------------------------------------------
@@ -397,9 +546,7 @@ def _photo(one: Instance, *words: str) -> None:
     sent, album = len(one.p.sent), f"album{time.time_ns()}" if len(words) > 1 else ""
     for text in words:
         one.p.telegram(OWNER_TG, text, photo=True, album=album)
-    talk.wait_for(
-        lambda: any("Understood" in s["body"].get("text", "") for s in one.p.sent[sent:]), "a word on the photo"
-    )
+    talk.wait_for(lambda: talk.answered(one.p, sent, OWNER_TG, "a photo"), "a word on the photo")
 
 
 CASES: dict[str, tuple[Callable[..., str], tuple[str, ...]]] = {  # each with the old releases it needs
@@ -407,6 +554,10 @@ CASES: dict[str, tuple[Callable[..., str], tuple[str, ...]]] = {  # each with th
     "a refused start": (refused, ("b6f9802",)),
     "a cut import": (cut, ("b6f9802", "v4.5.13", "v5.2.1")),
     "a half line": (half, ("b6f9802",)),
+    "a summary made on the way back": (summary_on_the_way_back, ("v5.2.1",)),
     "messages that wait": (waits, ("v5.2.1",)),
+    "a /clear that waits": (clear_waits, ()),
+    "a guest's message that was cut": (guest_cut, ()),
+    "a wake-up that was due": (due, ("v5.2.1",)),
     "photos and the way back": (photos, ("b6f9802", "v4.5.13", "v5.2.1")),
 }

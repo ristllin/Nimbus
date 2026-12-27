@@ -84,7 +84,11 @@ jobs:
           - "a refused start"
           - "a cut import"
           - "a half line"
+          - "a summary made on the way back"
           - "messages that wait"
+          - "a /clear that waits"
+          - "a guest's message that was cut"
+          - "a wake-up that was due"
           - "photos and the way back"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0 (pinned SHA)

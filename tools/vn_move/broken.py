@@ -21,8 +21,6 @@ from daemons import BROKEN, NEW
 from faults import FAULTS, SWITCH
 from provider import Provider
 
-LIFE = "v5.2.1"  # the release with the most to lose
-
 
 def main(argv: list[str]) -> int:
     a = vn_move.options(["--turns", "30", "--kills", "0", *argv])
@@ -30,19 +28,26 @@ def main(argv: list[str]) -> int:
     provider = Provider()
     runner = vn_move.Runner(a, provider, {*daemons.OLD, BROKEN})
     runner.programs[NEW] = runner.programs[BROKEN]
-    proof = vn_move.Proof(LIFE, talk.lives(a.turns)[LIFE], runner, a.kills)
-    proof.make()
+    lives, lived = talk.lives(a.turns), {}
 
     def run(data: str) -> Callable[[], str]:
-        return proof.moves if data == LIFE else lambda: cases.CASES[data][0](runner)
+        """A life is lived once, and moves again for each fault."""
+        if data not in lives:
+            return lambda: cases.CASES[data][0](runner)
+        if data not in lived:
+            lived[data] = vn_move.Proof(data, lives[data], runner, a.kills)
+            lived[data].make()
+        return lived[data].moves
 
     def outcome(name: str, data: str) -> str:
         """What the proof says about `data` while `name` is broken; "" when it passes."""
         print(f"== {name or 'nothing is broken'} ({data})", flush=True)
         provider.clear()
+        runner.extra = {}
+        move = run(data)  # the old release's own life has no fault
         runner.extra = {SWITCH: name} if name else {}
         try:
-            run(data)()
+            move()
         except (vn_move.Failed, RuntimeError) as e:
             daemons.end_all()
             return str(e)
