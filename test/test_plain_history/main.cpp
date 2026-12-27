@@ -5044,6 +5044,13 @@ static void srch3EngineLoop(bool readOn) {
 static void test_srch3_red_one_window_a_call_leaves_the_row_unread() { srch3EngineLoop(false); }
 static void test_srch3_the_turn_that_asks_reads_the_row_in_one_call() { srch3EngineLoop(true); }
 
+static void runOldPhotos() {
+  RUN_TEST(test_a_photo_beyond_the_scan_says_how_far_it_read);
+  RUN_TEST(test_mov1_a_photo_from_before_the_update_is_shown);
+  RUN_TEST(test_mov1_a_label_opens_no_photo_of_its_own);
+  RUN_TEST(test_mov1_an_old_photos_pointer_is_view_wherever_it_is_read);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_album_by_file_id_then_ten_turns_then_view_of_photo_7_shows_it);
@@ -5139,10 +5146,6 @@ int main(int, char**) {
   RUN_TEST(test_view_opens_an_earlier_row_and_never_a_cleared_one);
   RUN_TEST(test_e2z73_an_unread_span_keeps_the_hits_and_names_the_part);
   RUN_TEST(test_e2z73_r3_every_unread_span_is_named);
-  RUN_TEST(test_a_photo_beyond_the_scan_says_how_far_it_read);
-  RUN_TEST(test_mov1_a_photo_from_before_the_update_is_shown);
-  RUN_TEST(test_mov1_a_label_opens_no_photo_of_its_own);
-  RUN_TEST(test_mov1_an_old_photos_pointer_is_view_wherever_it_is_read);
   RUN_TEST(test_files_scope_finds_words_inside_stored_text_files);
   RUN_TEST(test_files_scope_takes_a_project);
   RUN_TEST(test_memories_scope_recalls_the_earlier_engines_memories_read_only);
@@ -5165,5 +5168,6 @@ int main(int, char**) {
   RUN_TEST(test_srch5_many_own_low_rows_and_silent_days_keep_every_row);
   RUN_TEST(test_srch5_the_cost_of_a_search_right_after_a_restart);
   RUN_TEST(test_srch5_the_import_over_a_store_still_being_indexed_brings_what_a_whole_index_brings);
+  runOldPhotos();
   return UNITY_END();
 }

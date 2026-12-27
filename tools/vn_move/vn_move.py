@@ -193,6 +193,7 @@ class Proof:
             days == len({s.days_ago for s in self.life.stages}),
             f"the old releases wrote {days} days: their clock did not move",
         )
+        self.ran = [r for r in self.p.requests if r.get("tools")][-1]["model"]
         rows = history(self.data, self.chats)
         self.was = turns(rows)
         self.open, self.covered = open_rows(self.data, self.chats)
@@ -280,7 +281,6 @@ class Proof:
     def forward(self) -> None:
         self.new = self.copy(self.data, "moved")
         first = len(self.p.requests)
-        self.ran = [r for r in self.p.requests if r.get("tools")][-1]["model"]  # what the old release asked
         d = self.start(NEW, self.new)
         self.on_engine2(d)
         found = re.search(r"import ok\S* .*imported=(\d+)", d.log_text())
