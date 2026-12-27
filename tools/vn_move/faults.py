@@ -69,6 +69,8 @@ FAULTS: tuple[Fault, ...] = (
           "    curWebTurn_.store(0, std::memory_order_release);\n    if (!{0}) over(m.kept);\n", "messages that wait"),
     Fault("a cleared chat comes back", "nimbusd/src/old_chats.h", "      if (id <= cleared) blank(m);\n",
           "      if (id <= cleared && !{0}) blank(m);\n", "cleared conversations"),
+    Fault("the old release knows what was cleared here", HOST, "    if (o_.clearOld) ", "    if (o_.clearOld && !{0}) ",
+          "cleared conversations"),
     Fault("a refused start is final", "nimbusd/src/move_in.h", "  std::string run() {\n",
           '  std::string run() {\n    if ({0}) return "no";\n', "a refused start"),
     Fault("a cut import loses what came after", MIGRATE, "    bool resumed = m.batch; ", "    bool resumed = m.batch && !{0}; ", "a cut import"),

@@ -222,15 +222,45 @@ class Comparing(unittest.TestCase):
         self.assertEqual(len(answers.differences(self.WAS, less, answers.USED)), 1)
 
     def test_a_model_nobody_chose_may_only_get_better_and_a_chosen_one_stays(self):
-        def head(model: str) -> dict:
-            return {"/api/orch": {"providers": {"anthropic": {"orchModel": model}}}}
+        def orch(slug: str, field: str, model: str, key: bool = True) -> dict:
+            return {"/api/orch": {"providers": {slug: {"hasKey": key, field: model}}}}
 
-        for was, now, lost in (("claude-sonnet-4-6", "claude-sonnet-5-5", 0), ("claude-haiku-5-5", "claude-sonnet-5-5", 0),
-                               ("claude-sonnet-4-6", "claude-haiku-5-5", 1), ("claude-sonnet-4-6", "claude-opus-4-5", 1),
-                               (talk.CLAUDE.model, "claude-sonnet-5-5", 1)):  # fmt: skip
-            with self.subTest(f"{was} to {now}"):
-                self.assertEqual(len(answers.differences(head(was), head(now))), lost)
-        self.assertFalse({talk.CLAUDE.model, talk.CLAUDE.sub} & set(answers.DEFAULTS))
+        for slug, field, was, now, lost in (
+            ("anthropic", "orchModel", "claude-sonnet-4-6", "claude-sonnet-5-5", 0),
+            ("anthropic", "orchModel", "claude-haiku-5-5", "claude-sonnet-5-5", 0),
+            ("anthropic", "orchModel", "claude-sonnet-4-6", "claude-haiku-5-5", 1),
+            ("anthropic", "orchModel", "claude-sonnet-4-6", "claude-opus-4-5", 1),
+            ("anthropic", "orchModel", talk.CLAUDE.model, "claude-sonnet-5-5", 1),
+            ("mistral", "orchModel", "mistral-large-latest", "mistral-large-4-0", 0),
+            ("mistral", "orchModel", "mistral-large-latest", "mistral-small-latest", 1),
+            ("openai", "orchModel", "gpt-5.6", "gpt-5.6-luna", 1),
+            ("anthropic", "subModel", "claude-sonnet-4-6", "claude-haiku-5-5", 0),
+            ("anthropic", "subModel", talk.CLAUDE.sub, "claude-haiku-5-5", 1),
+            ("cumulo", "subModel", "gpt-5.6", "gpt-5.6-luna", 0),
+            ("cumulo", "subModel", "gpt-5.6", "gpt-6-luna", 1),
+        ):
+            with self.subTest(f"{field}: {was} to {now}"):
+                pair = orch(slug, field, was), orch(slug, field, now)
+                self.assertEqual(len(answers.differences(*pair)), lost)
+        beside = [{"/api/orch": {"provPrio": "mistral,openai", "providers": {
+            "openai": {"hasKey": True, "orchModel": m}, "mistral": {"hasKey": True}}}}
+            for m in ("gpt-5.6", "gpt-5.6-luna", "gpt-5.4-mini")]  # fmt: skip
+        self.assertEqual(answers.differences(*beside[:2]), [], "the assistant does not run on this provider")
+        self.assertEqual(len(answers.differences(*beside[1:])), 1, "but a choice stays there too")
+
+    def test_the_memories_change_their_provider_only_where_none_was_possible(self):
+        def stats(on: bool, slug: str) -> dict:
+            return {"/api/mem/stats": {"embedAvailable": on, "embed": {"provider": slug}}}
+
+        self.assertEqual(answers.differences(stats(False, "mistral"), stats(True, "openai")), [])
+        self.assertEqual(len(answers.differences(stats(True, "mistral"), stats(True, "openai"))), 1)
+        chosen = {talk.CLAUDE.model, talk.CLAUDE.sub, talk.OPENAI.model, talk.OPENAI.sub}
+        self.assertFalse(chosen & {m for names in answers.UNCHOSEN.values() for m in names})
+
+    def test_the_small_models_are_the_table_of_the_code(self):
+        table = (daemons.REPO / "lib/core/include/nimbus/orch/model_defaults.h").read_text()
+        rows = re.findall(r'\{"(\w+)", DefaultRole::Sub, "\w+", "[^"]*", "([^"]*)"\}', table)
+        self.assertEqual(dict(rows), answers.SMALL)
 
     def test_every_allowed_difference_has_a_reason_and_a_route(self):
         for a in (*answers.ALLOWED, *answers.USED):

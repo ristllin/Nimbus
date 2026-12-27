@@ -280,6 +280,7 @@ class Proof:
     def forward(self) -> None:
         self.new = self.copy(self.data, "moved")
         first = len(self.p.requests)
+        self.ran = [r for r in self.p.requests if r.get("tools")][-1]["model"]  # what the old release asked
         d = self.start(NEW, self.new)
         self.on_engine2(d)
         found = re.search(r"import ok\S* .*imported=(\d+)", d.log_text())
@@ -318,8 +319,11 @@ class Proof:
         model = self.life.head.model
         if model in self.set_up:
             need(request["model"] == model, f"the chosen model was {model}, {request['model']} answered")
-        found = talk.do(self.p, d, "search", query="walnuts", scope="memories")
-        need("allergic to walnuts" in found, f"search does not find a memory: {found!r}")
+        else:
+            need(answers.no_worse(self.ran, request["model"]), f"nobody chose, {self.ran} became {request['model']}")
+        if self.life.head.can_remember(self.old):
+            found = talk.do(self.p, d, "search", query="walnuts", scope="memories")
+            need("allergic to walnuts" in found, f"search does not find a memory: {found!r}")
         notes = talk.do(self.p, d, "read_file", path="export-pre-v2/scratchpad.md")
         need(talk.NOTES in notes, f"the assistant cannot read its old notes: {notes!r}")
         for photo in sorted((self.data / "mem" / "photos").glob("*.bin")):

@@ -100,6 +100,8 @@ IMPORT_BUDGET = {
     "claude-sonnet-4-5": 254000,
     "claude-sonnet-5-5": 254000,
     "mistral-large-latest": 320000,
+    "mistral-large-4-0": 320000,
+    "gpt-5.6": 320000,
     "gpt-5.6-luna": 320000,
     "router gpt-5.6": 49152,
 }

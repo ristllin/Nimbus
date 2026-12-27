@@ -32,7 +32,7 @@ class Stage:
 @dataclass(frozen=True)
 class Head:
     """Who answers: the providers' keys the platform gives the instance, and what the person chose on the page (b6f9802 has
-    no page for it): the order of providers, the first one's name, a model for the answers and one for the rest."""
+    no page for it): the order of providers, the first one's name, a model for the answers and one for the rest, or none."""
 
     keys: tuple[str, ...]
     order: str
@@ -40,11 +40,16 @@ class Head:
     model: str
     sub: str
 
+    def can_remember(self, version: str) -> bool:
+        """Before v5.x a memory needed Mistral's embeddings, with its own key or over Cumulo."""
+        return version == "v5.2.1" or bool({"MISTRAL_API_KEY", "CUMULO_API_KEY"} & {*self.keys})
+
 
 CLAUDE = Head(
     ("ANTHROPIC_API_KEY", "MISTRAL_API_KEY"), "anthropic,mistral", "anthropic", "claude-sonnet-4-5", "claude-haiku-4-5"
 )
 OPENAI = Head(("OPENAI_API_KEY",), "openai", "openai", "gpt-5.6-luna", "gpt-5.6-luna")
+UNCHOSEN = Head(("OPENAI_API_KEY", "MISTRAL_API_KEY"), "openai,mistral", "openai", "", "")
 CUMULO = Head(("CUMULO_API_KEY",), "cumulo", "cumulo", "gpt-5.6", "gpt-5.6-luna")
 
 
@@ -83,6 +88,8 @@ def lives(turns: int) -> dict[str, Life]:
         "v5.2.1": Life(alone("v5.2.1")),
         "v4.5.13 with a Cumulo key": Life(alone("v4.5.13")[:2], head=CUMULO),
         "v5.2.1 with an OpenAI key": Life(alone("v5.2.1")[:2], head=OPENAI),
+        "b6f9802 with an OpenAI key": Life(alone("b6f9802")[:2], head=OPENAI),  # nobody could choose a model there
+        "v4.5.13 with an OpenAI key and no choice": Life(alone("v4.5.13")[:2], head=UNCHOSEN),
         "b6f9802+v4.5.13": Life(both),
         # The portal tells the owner of a v4.5.13 instance to pause and start it, and that starts the pinned v5.2.1.
         "v4.5.13+v5.2.1": Life([*alone("v4.5.13")[:2], Stage("v5.2.1", 2, 2)]),
@@ -148,14 +155,11 @@ def set_up(p: Provider, d: Daemon, version: str, head: Head) -> list[Shown]:
     """The settings, notes and files of this life, as far as the release has them; and where its page shows them."""
     if version != "b6f9802":
         settings(d, version, head)
-    do(p, d, "memory_write", content="The owner is allergic to walnuts", permanent=True)
-    do(p, d, "memory_write", content="The boiler was serviced in May", ttl="months")
+    out = memories(p, d) if head.can_remember(version) else []
     do(p, d, "memory_scratchpad", action="set_active", text=NOTES)
     do(p, d, "memory_scratchpad", action="add", tier="mid", text="ask for moving boxes")
     do(p, d, "artifact_save", project="house", name="plan.md", text=PLAN)
-    memories = "/api/mem/vector?limit=200"
-    out = [(memories, "allergic to walnuts"), (memories, "boiler was serviced"),
-           ("/api/mem/scratchpad", NOTES), ("/api/mem/scratchpad", "moving boxes")]  # fmt: skip
+    out += [("/api/mem/scratchpad", NOTES), ("/api/mem/scratchpad", "moving boxes")]
     if version == "b6f9802":
         post(d, "/api/orch", openaiKey=SECRET_WORDS["key"])
         return out
@@ -165,8 +169,15 @@ def set_up(p: Provider, d: Daemon, version: str, head: Head) -> list[Shown]:
     post(d, "/api/connectors", patch=json.dumps(card))
     out += [("/api/files/list", "plan.md"), ("/api/telegram", "Pat"), ("/api/telegram", "Sam"), ("/api/tenant", "777"),
             ("/api/tenant", "888"), ("/api/connectors", "mcp.example.test"), ("/api/config", "Attic Nimbus"),
-            ("/api/config", "Europe/Paris"), ("/api/orch", DIRECTIVE), ("/api/orch", head.model)]  # fmt: skip
+            ("/api/config", "Europe/Paris"), ("/api/orch", DIRECTIVE), ("/api/orch", head.model or head.slug)]  # fmt: skip
     return out + (set_up_521(p, d) if version == "v5.2.1" else [])
+
+
+def memories(p: Provider, d: Daemon) -> list[Shown]:
+    do(p, d, "memory_write", content="The owner is allergic to walnuts", permanent=True)
+    do(p, d, "memory_write", content="The boiler was serviced in May", ttl="months")
+    route = "/api/mem/vector?limit=200"
+    return [(route, "allergic to walnuts"), (route, "boiler was serviced")]
 
 
 def settings(d: Daemon, version: str, head: Head) -> None:
@@ -176,8 +187,9 @@ def settings(d: Daemon, version: str, head: Head) -> None:
         post(d, "/api/config", day_starts="05:30")
     post(d, "/api/orch", sysPrompt=DIRECTIVE)
     post(d, "/api/orch", provPrio=head.order)
-    post(d, "/api/orch", **{f"orchM_{head.slug}": head.model})
-    post(d, "/api/orch", **{f"subM_{head.slug}": head.sub})
+    if head.model:
+        post(d, "/api/orch", **{f"orchM_{head.slug}": head.model})
+        post(d, "/api/orch", **{f"subM_{head.slug}": head.sub})
 
 
 def chats(d: Daemon) -> None:

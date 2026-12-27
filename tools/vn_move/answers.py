@@ -96,19 +96,36 @@ def some_days_later(was, now) -> bool:
     return isinstance(now, (int, float)) and 0 <= now - was <= 8 * DAY and (now - was) % DAY in (0, 3600, DAY - 3600)
 
 
-DEFAULTS = (
-    "claude-sonnet-4-6",
-    "claude-haiku-5-5",
-)  # of v4.5.13 and of v5.2.1; no life chooses one, so a choice has to stay
-CLASSES = ("haiku", "sonnet", "opus")
+# What the old releases ran, for the assistant and its sub-agents, while nobody had chosen a model. Where a life has a key
+# it chooses another one than these, or none: a choice has to stay.
+UNCHOSEN = {
+    "anthropic": ("claude-sonnet-4-6", "claude-haiku-5-5"),  # of v4.5.13 and b6f9802, and of v5.2.1
+    "openai": ("gpt-5.5", "gpt-5.6"),
+    "mistral": ("mistral-large-latest",),
+    "zai": ("glm-5.3",),
+    "cumulo": ("gpt-5.6",),
+}
+# What a device runs without a choice, and with ruling 691 this release too (kRoleDefaults, model_defaults.h).
+SMALL = {
+    "anthropic": "claude-haiku-5-5",
+    "openai": "gpt-6-luna",
+    "mistral": "mistral-small-latest",
+    "zai": "glm-5.3-flash",
+    "cumulo": "gpt-5.6-luna",
+}
+SIZES = ("luna", "haiku", "flash", "small", "medium", "sonnet", "large", "opus")
+
+
+def size_and_age(model: str) -> tuple[int, list[int]]:
+    """How large a model of its provider is (a name without a size is the provider's large one), and its version."""
+    size = next((i for i, s in enumerate(SIZES) if s in model), len(SIZES))
+    return size, [int(n) for n in re.findall(r"\d+", model)]
 
 
 def no_worse(was, now) -> bool:
-    """A model of the same class or a higher one, and not an older one."""
-    a, b = (re.fullmatch(rf"claude-({'|'.join(CLASSES)})-(\d+)-(\d+)", str(m)) for m in (was, now))
-    return bool(a and b) and (
-        CLASSES.index(b[1]) >= CLASSES.index(a[1]) and (int(b[2]), int(b[3])) >= (int(a[2]), int(a[3]))
-    )
+    """A model of the same size or a larger one, and not an older one ("latest" is of no age)."""
+    (a, old), (b, new) = size_and_age(str(was)), size_and_age(str(now))
+    return b >= a and new >= old
 
 
 @dataclass(frozen=True)
@@ -130,10 +147,10 @@ ALLOWED: tuple[Allowed, ...] = (
     Allowed("/api/health", r"\.components\[Memory\]\.detail", "the rows this start added", all_grow),
     Allowed("/api/orch", r"\.providers\.\w+\.(keyField|choices)", "this release's names of the fields, and the models it offers"),
     Allowed("/api/orch", r"\.providers\.\w+\.verify", "b6f9802 and v4.5.13 did not check a key at the start", lambda was, now: now == 1),
-    Allowed("/api/orch", r"\.providers\.anthropic\.orchModel", "nobody chose a model: the same class or a better one",
-            lambda was, now: was in DEFAULTS and no_worse(was, now)),
-    Allowed("/api/orch", r"\.providers\.anthropic\.subModel", "nobody chose a model: sub-agents run on a device's own default",
-            lambda was, now: was in DEFAULTS and now == "claude-haiku-5-5"),
+    *(Allowed("/api/orch", rf"\.providers\.{p}\.orchModel", "nobody chose a model: the same class or a better one",
+              lambda was, now, names=names: was in names and no_worse(was, now)) for p, names in UNCHOSEN.items()),
+    *(Allowed("/api/orch", rf"\.providers\.{p}\.subModel", "nobody chose a model: sub-agents run on a device's own default",
+              lambda was, now, p=p: was in UNCHOSEN[p] and now == SMALL[p]) for p in UNCHOSEN),
     Allowed("/api/orch", r"\.(orchTrace|compactKB)", "two defaults of v5.x, which v4.5.13 had no control for", None),
     Allowed("/api/connectors", r"\.known\[.*", "the connectors this release knows, in its words"),
     Allowed("/api/config", r"\.ok", "b6f9802 had no answer to this but 'ok'"),
@@ -195,6 +212,22 @@ def name_of(row: object, i: int) -> str:
     return str(row) if isinstance(row, str) else str(i)
 
 
+def assistant(orch: dict) -> str:
+    """The provider the assistant runs on: the one that was chosen, else the first in the order with a key."""
+    keyed = [p for p, v in orch["providers"].items() if v.get("hasKey")]
+    wanted = [orch.get("orchHost") or "", *(orch.get("provPrio") or "").split(","), *keyed]
+    return next((p for p in wanted if p in keyed), "")
+
+
+def not_in_use(route: str, before: dict, name: str, value: object) -> bool:
+    """What named something that did not run: the model nobody chose of a provider the assistant is not on, and the
+    provider of the memories where the old release could keep none with the keys it had."""
+    if route == "/api/mem/stats":
+        return name.startswith(".embed") and before.get("embedAvailable") is False
+    m = re.fullmatch(r"\.providers\.(\w+)\.orchModel", name) if route == "/api/orch" else None
+    return bool(m) and m[1] != assistant(before) and value in UNCHOSEN.get(m[1], ())
+
+
 def differences(was: dict, now: dict, also: tuple[Allowed, ...] = ()) -> list[str]:
     """What was there and is not the same, without the allowed ones. What was empty held nothing that can be lost."""
     out = []
@@ -208,6 +241,7 @@ def differences(was: dict, now: dict, also: tuple[Allowed, ...] = ()) -> list[st
             if (
                 value not in (None, "", [], {})
                 and is_now != value
+                and not not_in_use(route, before, name, value)
                 and not any(re.fullmatch(a.fields, name) and (a.how is None or a.how(value, is_now)) for a in rules)
             ):
                 out.append(f"{route} {name}: was {value!r}, is {is_now!r}")

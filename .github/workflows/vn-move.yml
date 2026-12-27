@@ -75,6 +75,8 @@ jobs:
           - "v5.2.1"
           - "v4.5.13 with a Cumulo key"
           - "v5.2.1 with an OpenAI key"
+          - "b6f9802 with an OpenAI key"
+          - "v4.5.13 with an OpenAI key and no choice"
           - "b6f9802+v4.5.13"
           - "v4.5.13+v5.2.1"
           - "b6f9802+v4.5.13+v5.2.1"

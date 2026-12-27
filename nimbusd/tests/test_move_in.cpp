@@ -101,6 +101,7 @@ struct Instance {
     opt.embedDims = 64;
     opt.engine = 2;
     rig.reset(new nimbusd::NimbusdRig(cfg, opt));
+    nimbusd::keepAssistantModel(*rig, dir);
     nimbusd::Engine2Options o;
     o.dataDir = dir;
     o.files = &rig->files();
