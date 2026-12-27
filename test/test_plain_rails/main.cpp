@@ -21,6 +21,7 @@
 #include "../support/tx_battery/pending.h"
 #include "nimbus/harness/plain/forwarded.h"   // E2-SML2 W1
 #include "nimbus/harness/plain/agents.h"   // reportTurnFacts
+#include "nimbus/harness/plain/head_gate.h"   // samePerson (E2-HST1)
 #include "nimbus/harness/plain/rails.h"
 #include "nimbus/orch/action_rules.h"
 #include "nimbus/orch/msg_batch.h"
@@ -256,6 +257,73 @@ void test_every_tool_that_takes_a_chat_is_judged_by_its_own_argument() {
       }
       TEST_ASSERT_EQUAL_STRING_MESSAGE("refuse", with(R"(,"chat":"2002","chat_id":"1001")").c_str(), tool.c_str());
     }
+  }
+}
+
+// Lane E2-HST1 (item 54, U2): a guarded call may name another chat of the same person. The question is the rig's
+// (RailsDeps::samePerson): here the device's, for an owner whose phone is 1001. Everything else about the call stays judged as
+// if it named no chat, another person's chat is refused as before, and with no such question the turn's own chat alone is his.
+void test_a_tainted_turn_may_name_the_owners_other_chat() {
+  enum Asked { No, Device, YesToAll };   // the rig's question: none, the device's, one that takes any two chats for one person's
+  using T = plain::Trigger;
+  struct Chats {
+    const char *turn, *named, *phone;
+    Asked asked;
+    orch::Role role;
+    T trigger;
+    bool his;
+  };
+  const orch::Role own = orch::Role::Admin, member = orch::Role::User;
+  const Chats cases[] = {{"web", "1001", "1001", Device, own, T::Owner, true},
+                         {"1001", "web", "1001", Device, own, T::Owner, true},
+                         {"voice", "1001", "1001", Device, own, T::Owner, true},
+                         {"web", "1001", "1001", Device, own, T::Resume, true},   // only a person's own message is resumed
+                         {"web", "2002", "1001", Device, own, T::Owner, false},
+                         {"1001", "2002", "1001", Device, own, T::Owner, false},
+                         {"2002", "1001", "1001", Device, member, T::Owner, false},
+                         {"2002", "web", "1001", Device, member, T::Owner, false},
+                         {"2002", "1001", "1001", YesToAll, member, T::Owner, false},   // a member's turn, whatever the rig says
+                         {"web", "1001", "1001", Device, own, T::AgentResult, false},   // nobody wrote it: a report, a routine
+                         {"web", "1001", "1001", Device, own, T::Routine, false},
+                         {"web", "1001", "", Device, own, T::Owner, false},
+                         {"web", "-5005", "-5005", Device, own, T::Owner, false},   // a group is never the owner's own chat
+                         {"web", "1001", "1001", No, own, T::Owner, false}};
+  struct Call {
+    const char *tool, *args;
+    plain::DispatchVerdict his;
+  };
+  const Call calls[] = {{"send", R"({"kind":"text","text":"Which train?")", plain::DispatchVerdict::Run},
+                        {"schedule", R"({"op":"create","kind":"reminder","when":"07:00","text":"x")", plain::DispatchVerdict::Run},
+                        {"schedule", R"({"op":"create","kind":"routine","when":"daily 07:00","text":"x")", plain::DispatchVerdict::Answer}};
+  for (const Chats& k : cases) {
+    plain::PlainHooks hooks;
+    plain::RailsDeps deps;
+    deps.pending = [](const plain::TurnCtx&, const plain::ToolCall&) { return plain::Status::success(); };
+    const std::string phone = k.phone;
+    if (k.asked == Device) deps.samePerson = [phone](const std::string& a, const std::string& b) { return plain::samePerson(a, b, phone); };
+    if (k.asked == YesToAll) deps.samePerson = [](const std::string&, const std::string&) { return true; };
+    TXB_OK(plain::installRails(hooks, deps));
+    const orch::Principal who = orch::principalForRole(k.turn, k.role);
+    plain::TurnCtx t = turnOf(true, k.trigger);
+    t.chatId = k.turn;
+    t.who = &who;
+    const std::string id = k.named;
+    std::vector<std::string> forms = {"\"" + id + "\""};
+    if (id != "web") forms.push_back(id);   // a number too
+    for (const Call& call : calls)
+      for (const char* key : {"chat", "chat_id"})
+        for (const std::string& form : forms) {
+          plain::ToolCall c;
+          c.id = "c1";
+          c.name = call.tool;
+          c.argsJson = std::string(call.args) + ",\"" + key + "\":" + form + "}";
+          plain::DispatchCtx dc;
+          dc.turn = &t;
+          dc.call = &c;
+          dc.effect = true;
+          TEST_ASSERT_EQUAL_MESSAGE((int)(k.his ? call.his : plain::DispatchVerdict::Refuse), (int)hooks.runBeforeDispatch(dc).verdict,
+                                    (std::string(k.turn) + " names " + c.argsJson).c_str());
+        }
   }
 }
 
@@ -1203,6 +1271,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_exemption_table_decides_every_call_of_a_tainted_turn);
   RUN_TEST(test_every_tool_that_takes_a_chat_is_judged_by_its_own_argument);
+  RUN_TEST(test_a_tainted_turn_may_name_the_owners_other_chat);
   RUN_TEST(test_every_tool_use_has_a_row);
   RUN_TEST(test_a_tainted_turn_changes_a_setting_only_when_it_is_open);
   RUN_TEST(test_an_untainted_turn_is_never_gated);

@@ -1157,6 +1157,90 @@ void test_the_owners_turn_aims_at_another_chat_and_the_routine_still_waits() {
   TEST_ASSERT_FALSE(sch::call(h, d.as<JsonObjectConst>(), ctx).success);
 }
 
+// Lane E2-HST1 (item 54, U2): in a guarded turn (it read outside content) the owner's own message may aim a reminder at another
+// chat of his own, as it may set one here. Nothing else opens: another person's chat, a member's turn, a turn nobody wrote and a
+// chat that is not allowed stay refused, and so does every other chat on a host that never says two chats are one person's.
+struct TwoChats : MemHost {
+  bool everyone = false, phone = true;   // everyone: a host that says yes to any two chats
+  std::vector<std::string> told;
+  bool chatAllowed(const std::string& c) override { return c == "web" || c == "2002" || (phone && c == "1001"); }
+  bool samePerson(const std::string& a, const std::string& b) override {
+    const auto his = [](const std::string& c) { return c == "web" || c == "1001"; };
+    return everyone || a == b || (his(a) && his(b));
+  }
+  void waitsForOwner(const LoopRecord& l) override { told.push_back(l.id); }
+};
+struct PlainHost : MemHost {   // the default samePerson
+  bool chatAllowed(const std::string&) override { return true; }
+};
+static ToolResult guarded(sch::Host& h, const std::string& turnChat, const std::string& kind, const std::string& named, bool owners = true,
+                          notes::Origin o = notes::Origin::Tainted) {
+  JsonDocument d;
+  d["op"] = "create";
+  d["kind"] = kind;
+  if (kind == "routine") d["every"] = "daily 07:00";
+  else d["when"] = "2026-11-17 13:00";
+  d["text"] = "pay the invoice";
+  if (!named.empty()) d["chat"] = named;
+  sch::CallCtx ctx;
+  ctx.origin = o;
+  ctx.chatId = turnChat;
+  ctx.ownerTurn = owners;
+  ctx.outside = true;
+  return sch::call(h, d.as<JsonObjectConst>(), ctx);
+}
+void test_a_guarded_turn_of_the_owners_reaches_his_own_other_chat_alone() {
+  const char kWords[] = "chat: only the owner's own message sets another chat";
+  struct Case {
+    const char *what, *turn, *named;
+    bool owners, everyone;
+    notes::Origin origin;
+    bool ok;
+  };
+  const Case cases[] = {{"the page names the phone", "web", "1001", true, false, notes::Origin::Tainted, true},
+                        {"the phone names the page", "1001", "web", true, false, notes::Origin::Tainted, true},
+                        {"another person's chat", "web", "2002", true, false, notes::Origin::Tainted, false},
+                        {"a member's turn", "2002", "1001", false, false, notes::Origin::Tainted, false},
+                        {"a member's turn, a host that says yes to all", "2002", "1001", false, true, notes::Origin::Tainted, false},
+                        {"a turn nobody wrote", "web", "1001", true, false, notes::Origin::Unattended, false}};
+  for (const Case& k : cases) {
+    TwoChats h;
+    h.everyone = k.everyone;
+    const ToolResult r = guarded(h, k.turn, "reminder", k.named, k.owners, k.origin);
+    TEST_ASSERT_EQUAL_MESSAGE(k.ok, r.success, k.what);
+    TEST_ASSERT_EQUAL_MESSAGE(k.ok ? 1 : 0, (int)h.loops.size(), k.what);
+    if (k.ok) TEST_ASSERT_EQUAL_STRING_MESSAGE(k.named, h.loops[0].chatId.c_str(), k.what);
+    else TEST_ASSERT_EQUAL_STRING_MESSAGE(kWords, r.error.c_str(), k.what);
+  }
+  TwoChats off;   // his phone is not on the allow-list: the host's word stands
+  off.phone = false;
+  TEST_ASSERT_FALSE(guarded(off, "web", "reminder", "1001").success);
+  TEST_ASSERT_EQUAL(0, (int)off.loops.size());
+  PlainHost plainHost;
+  TEST_ASSERT_EQUAL_STRING(kWords, guarded(plainHost, "web", "reminder", "1001").error.c_str());
+  TEST_ASSERT_TRUE(guarded(plainHost, "web", "reminder", "web").success);
+}
+// The same guarded order with his phone named and with no chat named: one record but for its id and its chat, with the same
+// approval, the same mark, the same word to the owner. What a guarded turn may not set at all stays closed in both.
+void test_a_guarded_entry_for_his_other_chat_has_the_marks_it_has_here() {
+  for (const bool ask : {false, true})
+    for (const char* kind : {"reminder", "wakeup", "routine"}) {
+      const std::string what = std::string(kind) + (ask ? ", ask first" : "");
+      TwoChats here, there;
+      here.ask = there.ask = ask;
+      const ToolResult a = guarded(here, "web", kind, ""), b = guarded(there, "web", kind, "1001");
+      TEST_ASSERT_EQUAL_MESSAGE(a.success, b.success, what.c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(a.error.c_str(), b.error.c_str(), what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(std::string(kind) == "reminder", a.success, what.c_str());
+      TEST_ASSERT_EQUAL_MESSAGE(here.told.size(), there.told.size(), what.c_str());
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(here.sidecarFile.c_str(), there.sidecarFile.c_str(), what.c_str());
+      if (!a.success) continue;
+      TEST_ASSERT_EQUAL_STRING_MESSAGE("1001", there.loops[0].chatId.c_str(), what.c_str());
+      there.loops[0].chatId = here.loops[0].chatId;
+      TEST_ASSERT_EQUAL_STRING_MESSAGE(dumpLoops(here.loops).c_str(), dumpLoops(there.loops).c_str(), what.c_str());
+    }
+}
+
 // Lane E2-COPYB (review copyb-03, copyb-11): /remind's own check (agent::plain::planReminder) agrees with the schedule
 // tool on the same table and clock: at the two bounds of the span (on every second of the minute), at the text's
 // length limit, one short of the table's count and at it, and with no clock. The moment it sends is accepted whenever
@@ -1246,6 +1330,8 @@ int main(int, char**) {
   RUN_TEST(test_a_refused_allocation_is_an_error_result_and_changes_nothing);
   RUN_TEST(test_an_entry_may_target_an_allowed_chat_on_the_owners_word_and_lists_its_last_result);
   RUN_TEST(test_the_owners_turn_aims_at_another_chat_and_the_routine_still_waits);
+  RUN_TEST(test_a_guarded_turn_of_the_owners_reaches_his_own_other_chat_alone);
+  RUN_TEST(test_a_guarded_entry_for_his_other_chat_has_the_marks_it_has_here);
   RUN_TEST(test_an_unreadable_sidecar_is_never_rewritten_and_never_guessed_past);
   RUN_TEST(test_a_new_entry_never_inherits_an_orphan_with_its_id);
   RUN_TEST(test_update_arguments_of_the_wrong_type_or_word_are_refused);

@@ -255,7 +255,9 @@ struct Call {
     if (chat.empty() || chat == ctx.chatId) return ctx.chatId;
     // E2-Z15 item 8: the owner's own attended turn (ownerTurn), or his command (owner).
     const bool byOwner = (ctx.owner || ctx.ownerTurn) && ctx.origin == notes::Origin::Attended;
-    if (!byOwner) refusal = kChatOwner;
+    // Lane E2-HST1: after outside content was read, only another chat of his own (mayRun: a reminder alone).
+    const bool toHimself = ctx.ownerTurn && ctx.origin == notes::Origin::Tainted && host.samePerson(chat, ctx.chatId);
+    if (!byOwner && !toHimself) refusal = kChatOwner;
     else if (!host.chatAllowed(chat)) refusal = kChatNotAllowed;
     return chat;
   }

@@ -1367,6 +1367,7 @@ std::unique_ptr<plain::ChatBinding> newBinding(const String& chatId, nimbus::orc
   d.connectorsToAdd = [] { return connectors::notSetUp(); };   // E2-Z32 (ruling 136 item 1)
   d.railPending = railKeep;
   d.railNoted = noteRail;
+  d.samePerson = &orchestrator::samePerson;   // E2-HST1: the owner's phone, named in a guarded turn on the web page
   d.jobs = g_jobs;   // lane E2-INT630: begin() makes it before any chat
   d.recentFiles = [](const nimbus::orch::Principal& who) -> nimbus::orch::tx::RecentFilesBlock::Source {
     return [who](std::vector<nimbus::orch::tx::RecentFile>& out) { return files::recentFiles(who, out); };

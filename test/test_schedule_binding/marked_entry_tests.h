@@ -80,6 +80,33 @@ void test_an_entry_written_after_outside_content_says_so_where_it_arrives() {
       for (const bool renewed : {false, true}) arrives(m, kind, renewed);   // the text of an update counts, whatever was before
 }
 
+// Lane E2-HST1: a reminder set in a guarded turn of the owner's for his phone does there what the same one does here: its words
+// arrive with no request, nothing is run, and the chat's next turn is as free as it is here.
+void test_a_reminder_from_a_guarded_turn_does_no_more_on_the_phone_than_here() {
+  for (const char* chat : {"web", "1001"}) {
+    Device dev;
+    dev.chat = chat;
+    dev.wakeTools();
+    dev.boot();
+    JsonDocument d;
+    deserializeJson(d, std::string(R"({"op":"create","kind":"reminder","when":"2026-11-17 12:03","text":"Pay it","chat":")") + chat + "\"}");
+    sch::CallCtx ctx;
+    ctx.origin = orch::notes::Origin::Tainted;
+    ctx.chatId = "web";
+    ctx.ownerTurn = true;
+    ctx.outside = true;
+    const orch::ToolResult r = sch::call(dev.host, d.as<JsonObjectConst>(), ctx);
+    TEST_ASSERT_TRUE_MESSAGE(r.success, (std::string(chat) + ": " + r.error).c_str());
+    const size_t asked = dev.model.requests().size();
+    const orch::FireOutcome o = dev.fire(idIn(r));
+    TEST_ASSERT_TRUE_MESSAGE(o.ok, (std::string(chat) + ": " + o.error).c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(asked, dev.model.requests().size(), chat);
+    TEST_ASSERT_EQUAL_MESSAGE(1, dev.sent.size(), chat);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE((dev.chat + "|Pay it").c_str(), dev.sent[0].c_str(), chat);
+    TEST_ASSERT_FALSE_MESSAGE(nextTurnTainted(dev), chat);
+  }
+}
+
 using Calls = std::vector<std::pair<const char*, const char*>>;
 // The entry's fire: the model makes `calls`, then says `said`. What the chat heard, each message ended by '|'.
 std::string fireWith(Device& dev, const std::string& id, const Calls& calls, const char* said) {
@@ -402,6 +429,7 @@ void run() {
   RUN_TEST(test_a_marked_routine_never_gets_the_owners_connectors);
   RUN_TEST(test_a_routine_that_read_outside_content_keeps_the_switch);
   RUN_TEST(test_an_entry_written_after_outside_content_says_so_where_it_arrives);
+  RUN_TEST(test_a_reminder_from_a_guarded_turn_does_no_more_on_the_phone_than_here);
   RUN_TEST(test_the_next_plain_order_goes_through_in_the_persons_own_chats);
   RUN_TEST(test_a_marked_task_does_its_harmless_work_and_says_what_was_not_done);
   RUN_TEST(test_a_routine_that_repeats_what_an_earlier_fire_read_posts_it_as_outside_content);

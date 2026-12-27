@@ -1551,6 +1551,7 @@ class Engine2Host {
       d.fallbacks = [this](const plain::FailoverAsk& ask, std::vector<plain::HeadSlot>& out) { fallbacksFor(ask, out); };
     d.services = [this](std::vector<plain::ServiceState>& out) { servicesFor(out); };   // E2-FBK1
     d.photoInline = [this](const std::string& ref, plain::PhotoBytes& out) { return photoInlineFor(ref, out); };
+    d.samePerson = samePersonFn();   // E2-HST1
     d.railPending = notes_.railPending([this](const plain::TurnCtx& t, const plain::ToolCall& c) { return railSkill(t, c); });
   }
   plain::Status railSkill(const plain::TurnCtx& t, const plain::ToolCall& c) {

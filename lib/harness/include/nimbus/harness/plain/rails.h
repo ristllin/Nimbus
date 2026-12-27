@@ -152,6 +152,10 @@ using RailPendingFn = std::function<Status(const TurnCtx& turn, const ToolCall& 
 // approval shelf (Pending answered), false when it was refused. The device files it on the Safety tab.
 using RailNotedFn = std::function<void(const TurnCtx& turn, const ToolCall& call, bool kept)>;
 
+// Lane E2-HST1: are two chats one person's (plain::samePerson over the owner's chat; on an instance the web chat and every
+// Admin chat)? In a guarded turn the owner wrote, a call may name another chat of his own: nobody else is shown anything.
+using SamePersonFn = std::function<bool(const std::string& a, const std::string& b)>;
+
 struct RailsDeps {
   RailPendingFn pending;   // null: a Pending verdict is refused (nothing is kept, nothing runs)
   RailNotedFn noted;       // null: nothing is told
@@ -159,6 +163,7 @@ struct RailsDeps {
   // refused with their words, never kept. A call refused here anyway reads them too (lane E2-SML4). Null: nothing is asked
   // (a rig with no rules).
   const nimbus::orch::ToolRegistry* registry = nullptr;
+  SamePersonFn samePerson;   // null: a call may name the turn's own chat alone
 };
 
 // Registers the gate in HookSlot::Rails on beforeDispatch: Allow is Run, Pending is Answer

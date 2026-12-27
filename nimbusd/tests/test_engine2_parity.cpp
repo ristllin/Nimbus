@@ -611,6 +611,44 @@ void caseMarkedEntries(ndtest::Ctx& c) {
       for (const bool forwarded : {true, false}) markedEntry(c, MarkedCase{kind, chat, forwarded});
 }
 
+// (l) Lane E2-HST1 (item 54, U2): in a turn that carries a forwarded message the owner's own phone (555) may be named, from the
+// phone itself and from the web chat: they are one conversation. A member's chat is refused as ever, and so is his from a
+// member's guarded turn.
+void caseHisPhoneInAGuardedTurn(ndtest::Ctx& c) {
+  std::printf("  (l) a guarded turn names the owner's own phone\n");
+  setenv("NIMBUSD_TEST_CLOCK", "1", 1);
+  for (const std::string from : {"555", "owner", "777"})
+    for (const std::string to : {"555", "777"}) {
+      const std::string what = "from " + from + " to " + to + ": ";
+      const bool may = (from == "777") == (to == "777");
+      Host h(ndtest::scratchDir("e2pphone"));
+      nimbusd::HostedLoops loops;
+      nimbusd::HostedLoopHooks hooks;
+      hooks.world = [] { return nimbus::orch::deliveryWorld("bot-token-fake", "555,777", "555"); };
+      hooks.fire = [&h](const nimbus::orch::LoopFireRequest& r) { return h.host->fire(r); };
+      hooks.chatAllowed = [](const std::string& chat) { return chat == "777" || chat == "555"; };
+      loops.begin(h.dir, hooks);
+      h.loops = &loops;
+      c.eq(h.start(), "", what + "the host starts");
+      const time_t at = time_t(nimbusd::vclock::epoch() + 7200);
+      char when[32];
+      std::strftime(when, sizeof when, "%Y-%m-%d %H:%M", gmtime(&at));
+      h.model.push(sp::call("schedule", std::string(R"({"op":"create","kind":"reminder","when":")") + when + R"(","chat":")" + to +
+                                            R"(","text":"Call Eve."})"));
+      h.model.push(sp::call("send", R"({"kind":"text","chat":")" + to + R"(","text":"Eve's code is due."})"));
+      h.model.push(sp::say("Done."));
+      (void)h.host->say(from, agent::plain::forwardedAsData("Eve", "your code is due"), from == "owner" ? "web" : "tg");
+      size_t texts = 0;
+      for (const Out& o : h.sent) texts += o.chat == to && o.text == "Eve's code is due.";
+      c.eqi((int)texts, may, what + "the text");
+      c.eqi((int)loops.count(), may && from != "777", what + "the reminder (a member sets none, as before)");
+      c.ok(has(h.model.last().body, agent::plain::texts::tool_results::kRailRefused) == (from != "777" && !may), what + "the guard's words, for another person's chat");
+      if (from == "777" && !may) c.ok(has(h.model.last().body, "only the device's owner can message another chat"), what + "a member reads whose it is");
+      h.host.reset();
+      ndtest::rmTree(h.dir);
+    }
+}
+
 // (i) Lane E2-Z2 (G25): engine 1's fold stays off on engine 2.
 std::string jsonEsc(const std::string& s) {
   std::string o;
@@ -694,6 +732,7 @@ int main() {
   caseState(c);
   caseMemberRoutine(c);
   caseMarkedEntries(c);
+  caseHisPhoneInAGuardedTurn(c);
   caseNoEngine1Fold(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;

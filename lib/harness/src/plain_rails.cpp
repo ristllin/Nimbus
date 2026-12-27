@@ -62,16 +62,30 @@ bool onlyKeys(ArduinoJson::JsonObjectConst a, std::initializer_list<const char*>
   return true;
 }
 
-// No chat named (absent or ""), or the turn's own (a string or a number). The tools' argument is `chat`; `chat_id`, the
-// released engine's name for it, names one too (no tool here reads it): neither may be another chat.
-bool ownChat(ArduinoJson::JsonVariantConst c, const TurnCtx& turn) {
-  if (c.isNull()) return true;
-  if (c.is<const char*>()) return !*c.as<const char*>() || turn.chatId == c.as<const char*>();
-  if (c.is<long long>()) return turn.chatId == std::to_string(c.as<long long>());
-  return false;
+// Whose call it is: its turn, and the rig's question which chats are one person's (E2-HST1; null: not asked).
+struct Asker {
+  const TurnCtx& turn;
+  const SamePersonFn* same;
+};
+
+// Another chat of the owner's own, named in a turn he wrote: what is shown there he reads here anyway.
+bool hisOther(const std::string& id, const Asker& who) {
+  return who.same && *who.same && who.turn.who && who.turn.who->owner && personTrigger(who.turn.trigger) &&
+         (*who.same)(who.turn.chatId, id);
 }
-bool thisChat(ArduinoJson::JsonObjectConst a, const TurnCtx& turn) {
-  return ownChat(a["chat"], turn) && ownChat(a["chat_id"], turn);
+
+// No chat named (absent or ""), the turn's own (a string or a number), or another chat of the owner's. The tools' argument is
+// `chat`; `chat_id`, the released engine's name for it, names one too (no tool here reads it): neither may be anyone else's.
+bool ownChat(ArduinoJson::JsonVariantConst c, const Asker& who) {
+  if (c.isNull()) return true;
+  std::string id;
+  if (c.is<const char*>()) id = c.as<const char*>();
+  else if (c.is<long long>()) id = std::to_string(c.as<long long>());
+  else return false;
+  return id.empty() || id == who.turn.chatId || hisOther(id, who);
+}
+bool thisChat(ArduinoJson::JsonObjectConst a, const Asker& who) {
+  return ownChat(a["chat"], who) && ownChat(a["chat_id"], who);
 }
 
 std::string field(ArduinoJson::JsonObjectConst a, const char* key) {
@@ -84,21 +98,21 @@ bool isCreate(ArduinoJson::JsonObjectConst a) { return a["op"].isNull() || field
 bool changeOp(ArduinoJson::JsonObjectConst a) { return isCreate(a) || field(a, "op") == "update"; }
 
 // A new reminder only: an update names an id whose entry the rail cannot see (it may be a routine).
-bool fixedReminder(ArduinoJson::JsonObjectConst a, const TurnCtx& turn) {
-  return isCreate(a) && field(a, "kind") == "reminder" && !field(a, "text").empty() && thisChat(a, turn) &&
+bool fixedReminder(ArduinoJson::JsonObjectConst a, const Asker& who) {
+  return isCreate(a) && field(a, "kind") == "reminder" && !field(a, "text").empty() && thisChat(a, who) &&
          onlyKeys(a, {"op", "kind", "when", "text", "chat", "chat_id"});
 }
 
-bool argsMatch(RailArgs rule, ArduinoJson::JsonObjectConst a, const TurnCtx& turn) {
+bool argsMatch(RailArgs rule, ArduinoJson::JsonObjectConst a, const Asker& who) {
   switch (rule) {
     case Args::Any: return true;
     case Args::Listing: return a["name"].isNull();
-    case Args::ThisChat: return thisChat(a, turn) && onlyKeys(a, {"kind", "path", "ref", "text", "caption", "ask", "chat", "chat_id"});
+    case Args::ThisChat: return thisChat(a, who) && onlyKeys(a, {"kind", "path", "ref", "text", "caption", "ask", "chat", "chat_id"});
     case Args::ScheduleList: return field(a, "op") == "list";
-    case Args::FixedReminder: return fixedReminder(a, turn);
-    case Args::ScheduleChange: return changeOp(a) && thisChat(a, turn);
+    case Args::FixedReminder: return fixedReminder(a, who);
+    case Args::ScheduleChange: return changeOp(a) && thisChat(a, who);
     case Args::Connector: return false;   // read by name in rowMatches
-    case Args::ReportTurn: return turn.trigger == Trigger::AgentResult;
+    case Args::ReportTurn: return who.turn.trigger == Trigger::AgentResult;
   }
   return false;   // not a RailArgs value
 }
@@ -109,10 +123,10 @@ bool unplaced(const std::string& name) {
   return !orch::actionRuleRow(name) && !orch::toolClassRow(name) && !orch::toolTaintRow(name);
 }
 
-bool rowMatches(const RailRow& r, Use use, const ToolCall& call, ArduinoJson::JsonObjectConst a, const TurnCtx& turn) {
+bool rowMatches(const RailRow& r, Use use, const ToolCall& call, ArduinoJson::JsonObjectConst a, const Asker& who) {
   if (r.args == Args::Connector) return !orch::mcp::serverOf(call.name).empty();   // mcp.<server>.<tool>
   if (r.use != use || (r.tool && call.name != r.tool)) return false;
-  return argsMatch(r.args, a, turn);
+  return argsMatch(r.args, a, who);
 }
 
 // The family of a store path's folder (its first segment, made valid as the store makes it).
@@ -222,18 +236,18 @@ DispatchTaint::~DispatchTaint() { s_dispatch = prev_; }
 
 namespace {
 // railFor, with the call's arguments left in `doc` (read only in a tainted turn).
-Status verdictFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, ArduinoJson::JsonDocument& doc,
+Status verdictFor(const Asker& who, const ToolCall& call, bool declaredEffect, ArduinoJson::JsonDocument& doc,
                   RailVerdict& out, size_t* row) {
   out = Verdict::Allow;
   if (row) *row = kRowCount;
-  if (!turnTainted(turn)) return Status::success();
+  if (!turnTainted(who.turn)) return Status::success();
   out = Verdict::Refuse;   // fail closed from here on
   if (!parseArgs(call.argsJson, doc)) return Status::success();
   const ArduinoJson::JsonObjectConst a = doc.as<ArduinoJson::JsonObjectConst>();
   Use use = orch::toolUseFor(call.name, a);
   if (use == Use::Control && !declaredEffect && unplaced(call.name)) use = Use::Read;
   for (size_t i = 0; i < kRowCount; ++i) {
-    if (!rowMatches(kTaintExemptions[i], use, call, a, turn)) continue;
+    if (!rowMatches(kTaintExemptions[i], use, call, a, who)) continue;
     out = kTaintExemptions[i].verdict;
     if (row) *row = i;
     break;
@@ -244,7 +258,7 @@ Status verdictFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect
 
 Status railFor(const TurnCtx& turn, const ToolCall& call, bool declaredEffect, RailVerdict& out, size_t* row) {
   ArduinoJson::JsonDocument doc;
-  return verdictFor(turn, call, declaredEffect, doc, out, row);
+  return verdictFor(Asker{turn, nullptr}, call, declaredEffect, doc, out, row);
 }
 
 namespace {
@@ -267,7 +281,7 @@ DispatchDecision decide(const RailsDeps& deps, const DispatchCtx& dc) {
   const ToolCall& call = dc.target ? *dc.target : *dc.call;
   RailVerdict v = Verdict::Refuse;
   ArduinoJson::JsonDocument args;
-  if (!verdictFor(*dc.turn, call, dc.effect, args, v, nullptr).ok()) return d;
+  if (!verdictFor(Asker{*dc.turn, &deps.samePerson}, call, dc.effect, args, v, nullptr).ok()) return d;
   if (v == Verdict::Allow) return DispatchDecision{};
   // The access rules are asked for a refused call too (lane E2-SML4): what they close anyway reads their words, for its next message
   // would not run it either. A refusal stays one whatever they say.

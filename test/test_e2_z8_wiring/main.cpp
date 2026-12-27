@@ -437,6 +437,8 @@ void test_alb1_every_row_of_the_device_says_whose_it_is() {
   pins("src/agent/schedule_device.cpp", {"ctx.outside = agent::plain::dispatchShowsOutside();",
                                             "bool samePerson(const std::string& a, const std::string& b) override { return orchestrator::samePerson(a, b); }"});
   pins(kSeam, {"msg.outside = f.outside;"});
+  // E2-HST1: the guard asks the same question (test_plain_rails runs its answers).
+  pins("src/agent/orchestrator_plain.cpp", {"d.samePerson = &orchestrator::samePerson;"});
   TEST_ASSERT_EQUAL_STRING("e2h", nimbus::orch::tx::kHeldTag);
   pins("src/agent/commands_plain.cpp", {"notice::recordRow(\"web\", String(r.mirror.c_str()), \"ev:budget\");"});
   pins("src/main.cpp", {(std::string("const char* tags = \"") + agent::plain::noticeRowTags("ev:orchboot", 0, false) + "\";").c_str()});

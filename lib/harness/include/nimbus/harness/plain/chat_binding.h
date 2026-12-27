@@ -225,6 +225,7 @@ struct ChatBindingDeps {
   // Lane E2-FSAFE: RailsDeps::pending, the approval shelf for a tainted turn's pending calls (the
   // device: the notes' pending shelf). Null: a pending call is refused, nothing kept, nothing run.
   RailPendingFn railPending;
+  SamePersonFn samePerson;   // lane E2-HST1: RailsDeps::samePerson. Null: a guarded call names its own chat alone
   // Lane E2-P-SURF: RailsDeps::noted, a call the rails refused or put on the shelf (the device: the Safety tab).
   RailNotedFn railNoted;
   // Lane E2-FIX12: the plain crash notice's device name ("": Nimbus), and what the boot's crash
@@ -1391,6 +1392,7 @@ class ChatBinding {
     RailsDeps rails;
     rails.pending = d_.railPending;
     rails.registry = d_.registry;
+    rails.samePerson = d_.samePerson;
     rails.noted = [this](const TurnCtx& t, const ToolCall& c, bool kept) { railNoted(t, c, kept); };
     Status st = installRails(*hooks_, rails);
     if (st.ok()) {

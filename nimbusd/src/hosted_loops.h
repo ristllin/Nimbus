@@ -261,7 +261,8 @@ class HostedLoops {
       ctx.origin = originOf(t);
       ctx.chatId = t.chatId;
       ctx.hops = hops ? hops() : 0;
-      ctx.ownerTurn = t.who && t.who->owner;   // E2-Z18 (G96): the owner's own message may aim at another allowed chat
+      // E2-Z18 (G96): the owner's own message may aim at another allowed chat (E2-HST1: a report's turn is nobody's message)
+      ctx.ownerTurn = t.who && t.who->owner && agent::plain::personTrigger(t.trigger);
       ctx.outside = agent::plain::dispatchShowsOutside();   // E2-SML3
       struct Scope {
         const nimbus::orch::schedule::CallCtx* prev;
