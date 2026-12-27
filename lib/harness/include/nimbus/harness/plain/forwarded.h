@@ -3,6 +3,7 @@
 
 #include "nimbus/harness/jobs.h"   // fenceOutsideContent: the one fence (RB-Q2a)
 #include "nimbus/orch/command.h"   // kForwardedCommandLabel: the one label
+#include "nimbus/orch/file_aids.h"  // join
 #include "nimbus/orch/tg_kinds.h"  // replyLine
 #include "nimbus/tg_updates.h"
 
@@ -32,10 +33,11 @@ inline std::string forwardedAsData(const std::string& sender, const std::string&
 inline std::string beforeReply(const nimbus::tg::Update& u, const std::string& photoRef = std::string()) {
   if (!u.reply) return std::string();
   const nimbus::tg::Reply& r = *u.reply;
-  std::string out = nimbus::tg::replyLine(r, u.date, photoRef) + "\n";
+  using nimbus::orch::aids::detail::join;
+  std::string theirs;
   if (r.whose == nimbus::tg::Reply::Whose::Other && !r.text.empty())
-    out += agent::fenceOutsideContent((r.name.empty() ? "" : r.name + ": ") + r.text + (r.cut ? "..." : "")) + "\n";
-  return out;
+    theirs = agent::fenceOutsideContent(join({r.name, r.name.empty() ? "" : ": ", r.text, r.cut ? "..." : ""}));
+  return join({nimbus::tg::replyLine(r, u.date, photoRef), "\n", theirs, theirs.empty() ? "" : "\n"});
 }
 
 // The words an update brings: the sender's own as they are, a forward's as data. A reply's stand after what it replies to,
@@ -43,13 +45,13 @@ inline std::string beforeReply(const nimbus::tg::Update& u, const std::string& p
 // byte for byte: the device reads it, not the assistant.
 inline std::string wordsOf(const nimbus::tg::Update& u, const std::string& photoRef = std::string()) {
   if (!u.forwarded && u.attachment.kind == nimbus::tg::Attachment::Kind::None && nimbus::orch::isCommandText(u.text)) return u.text;
-  const std::string gap = u.text.empty() || u.buttons.empty() ? "" : "\n";
-  const std::string own = u.forwarded         ? forwardedAsData(u.forwardedFrom, u.text + gap + u.buttons)
-                          : u.buttons.empty() ? u.text
-                                              : u.text + gap + agent::fenceOutsideContent(u.buttons);
+  std::string own = u.buttons;
+  if (!own.empty() && !u.forwarded) own = agent::fenceOutsideContent(own);
+  own = nimbus::orch::aids::detail::join({u.text, u.text.empty() || own.empty() ? "" : "\n", own});
+  if (u.forwarded) own = forwardedAsData(u.forwardedFrom, own);
   std::string out = beforeReply(u, photoRef);
   if (own.empty() && !out.empty()) out.pop_back();   // a photo sent as a reply without a word
-  return out + own;
+  return out += own;
 }
 
 }  // namespace plain

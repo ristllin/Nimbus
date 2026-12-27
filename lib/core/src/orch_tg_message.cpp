@@ -2,7 +2,6 @@
 
 #ifdef NIMBUS_TG_EVERY_KIND
 
-#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <utility>
@@ -37,28 +36,43 @@ constexpr KindKey kKindKeys[] = {
 };
 
 // Telegram's service messages (Bot API 9): what a chat tells its members about itself. Nobody sent them to the assistant,
-// so they stay silent. The filter needs the shape of each value: v a plain one, o an object, a an array.
-struct ServiceKey {
-  const char* key;
-  char shape;
-};
-constexpr ServiceKey kServiceKeys[] = {
-    {"new_chat_members", 'a'}, {"new_chat_photo", 'a'},
-    {"new_chat_title", 'v'}, {"delete_chat_photo", 'v'}, {"group_chat_created", 'v'}, {"supergroup_chat_created", 'v'},
-    {"channel_chat_created", 'v'}, {"migrate_to_chat_id", 'v'}, {"migrate_from_chat_id", 'v'}, {"connected_website", 'v'},
-    {"left_chat_member", 'o'}, {"pinned_message", 'o'}, {"message_auto_delete_timer_changed", 'o'},
-    {"forum_topic_created", 'o'}, {"forum_topic_edited", 'o'}, {"forum_topic_closed", 'o'}, {"forum_topic_reopened", 'o'},
-    {"general_forum_topic_hidden", 'o'}, {"general_forum_topic_unhidden", 'o'},
-    {"video_chat_scheduled", 'o'}, {"video_chat_started", 'o'}, {"video_chat_ended", 'o'},
-    {"video_chat_participants_invited", 'o'}, {"write_access_allowed", 'o'}, {"users_shared", 'o'}, {"user_shared", 'o'},
-    {"chat_shared", 'o'}, {"successful_payment", 'o'}, {"refunded_payment", 'o'}, {"passport_data", 'o'},
-    {"proximity_alert_triggered", 'o'}, {"boost_added", 'o'}, {"chat_background_set", 'o'}, {"web_app_data", 'o'},
-    {"checklist_tasks_done", 'o'}, {"checklist_tasks_added", 'o'}, {"direct_message_price_changed", 'o'},
-    {"paid_message_price_changed", 'o'}, {"giveaway_created", 'o'}, {"giveaway_completed", 'o'}, {"gift", 'o'},
-    {"unique_gift", 'o'}, {"gift_upgrade_sent", 'o'}, {"suggested_post_approved", 'o'},
-    {"suggested_post_approval_failed", 'o'}, {"suggested_post_declined", 'o'}, {"suggested_post_paid", 'o'},
-    {"suggested_post_refunded", 'o'}, {"chat_owner_left", 'o'}, {"chat_owner_changed", 'o'},
-};
+// so they stay silent. The filter needs the shape of each value: a plain one, an object, a list. (A list of keys is one
+// text here, each key ended by \0: a table of pointers costs the image 8 B a key.)
+constexpr char kServicePlain[] =
+    "new_chat_title\0delete_chat_photo\0group_chat_created\0supergroup_chat_created\0channel_chat_created\0"
+    "migrate_to_chat_id\0migrate_from_chat_id\0connected_website\0";
+constexpr char kServiceObjects[] =
+    "left_chat_member\0pinned_message\0message_auto_delete_timer_changed\0forum_topic_created\0"
+    "forum_topic_edited\0forum_topic_closed\0forum_topic_reopened\0general_forum_topic_hidden\0"
+    "general_forum_topic_unhidden\0video_chat_scheduled\0video_chat_started\0video_chat_ended\0"
+    "video_chat_participants_invited\0write_access_allowed\0users_shared\0user_shared\0chat_shared\0"
+    "successful_payment\0refunded_payment\0passport_data\0proximity_alert_triggered\0boost_added\0"
+    "chat_background_set\0web_app_data\0checklist_tasks_done\0checklist_tasks_added\0"
+    "direct_message_price_changed\0paid_message_price_changed\0giveaway_created\0giveaway_completed\0gift\0"
+    "unique_gift\0gift_upgrade_sent\0suggested_post_approved\0suggested_post_approval_failed\0"
+    "suggested_post_declined\0suggested_post_paid\0suggested_post_refunded\0chat_owner_left\0"
+    "chat_owner_changed\0";
+constexpr char kServiceLists[] =
+    "new_chat_members\0new_chat_photo\0";
+
+// `each(key)` for every key of such a list, until it answers true.
+template <typename Each>
+bool anyKey(const char* keys, const Each& each) {
+  for (; *keys; keys += std::strlen(keys) + 1)
+    if (each(keys)) return true;
+  return false;
+}
+
+// One read a shape: a field by its key costs a call here, not a copy of the library's code.
+JsonObjectConst part(JsonObjectConst o, const char* key) { return o[key]; }
+JsonArrayConst list(JsonObjectConst o, const char* key) { return o[key]; }
+const char* str(JsonObjectConst o, const char* key) { return o[key] | ""; }
+int64_t num(JsonObjectConst o, const char* key) { return o[key] | int64_t(0); }
+bool yes(JsonObjectConst o, const char* key) { return o[key] | false; }
+bool has(JsonObjectConst o, const char* key) { return !o[key].isNull(); }
+bool hasOne(JsonObjectConst o, const char* keys) {
+  return anyKey(keys, [&o](const char* k) { return has(o, k); });
+}
 
 // The addresses added to one message stay bounded (the turn's batch has a ceiling, msg_batch.h); one too long is left out
 // whole, never cut: half an address leads elsewhere.
@@ -74,82 +88,87 @@ std::string oneLine(std::string s) {
 std::string shownName(const char* name) { return oneLine(utf8Window(name, 0, 0, kForwardedNameMax)); }
 
 // The first of `names` that is there.
-std::string firstName(std::initializer_list<JsonVariantConst> names) {
-  for (const JsonVariantConst v : names) {
-    const char* n = v | "";
+std::string firstName(std::initializer_list<const char*> names) {
+  for (const char* n : names)
     if (n[0]) return shownName(n);
-  }
   return std::string();
 }
 
 // Who wrote a message first, by its forward_origin or an external_reply's origin.
 std::string originName(JsonObjectConst o) {
-  return firstName({o["sender_user"]["first_name"], o["sender_user_name"], o["sender_chat"]["title"], o["chat"]["title"]});
+  return firstName({str(part(o, "sender_user"), "first_name"), str(o, "sender_user_name"),
+                    str(part(o, "sender_chat"), "title"), str(part(o, "chat"), "title")});
 }
 
 // ---- the filter ----------------------------------------------------------------
 
-void keepFields(JsonObject o, std::initializer_list<const char*> keys) {
-  for (const char* k : keys) o[k] = true;
+void keepFields(JsonObject o, const char* keys) {
+  anyKey(keys, [&o](const char* k) { return o[k] = true, false; });
 }
+
+// The same for the fields of `o`'s object `key`, beside what is kept of it already.
+JsonObject keepIn(JsonObject o, const char* key, const char* keys) {
+  JsonObject in = o[key];
+  if (in.isNull()) in = o[key].to<JsonObject>();
+  keepFields(in, keys);
+  return in;
+}
+
+// And for each object of its list `key`.
+void keepEach(JsonObject o, const char* key, const char* keys) { keepFields(o[key][0].to<JsonObject>(), keys); }
 
 // Everything `wordsOf` reads: a message's own words or a message's it replies to.
 void keepWords(JsonObject m) {
-  keepFields(m, {"text", "caption"});
-  for (const char* list : {"entities", "caption_entities"})
-    keepFields(m[list][0].to<JsonObject>(), {"type", "offset", "length", "url"});
-  keepFields(m["location"].to<JsonObject>(), {"latitude", "longitude", "live_period"});
-  const JsonObject venue = m["venue"].to<JsonObject>();
-  keepFields(venue, {"title", "address"});
-  keepFields(venue["location"].to<JsonObject>(), {"latitude", "longitude"});
-  keepFields(m["contact"].to<JsonObject>(), {"phone_number", "first_name", "last_name"});
-  const JsonObject poll = m["poll"].to<JsonObject>();
-  poll["question"] = true;
-  keepFields(poll["options"][0].to<JsonObject>(), {"text", "voter_count"});
+  keepFields(m, "text\0caption\0");
+  keepEach(m, "entities", "type\0offset\0length\0url\0");
+  keepEach(m, "caption_entities", "type\0offset\0length\0url\0");
+  keepIn(m, "location", "latitude\0longitude\0live_period\0");
+  keepIn(keepIn(m, "venue", "title\0address\0"), "location", "latitude\0longitude\0");
+  keepIn(m, "contact", "phone_number\0first_name\0last_name\0");
+  keepEach(keepIn(m, "poll", "question\0"), "options", "text\0voter_count\0");
 }
 
-void keepOrigin(JsonObject o) {
-  keepFields(o, {"type", "date", "sender_user_name"});
-  o["sender_user"]["first_name"] = true;
-  o["sender_chat"]["title"] = true;
-  o["chat"]["title"] = true;
+void keepOrigin(JsonObject from, const char* key) {
+  const JsonObject o = keepIn(from, key, "type\0date\0sender_user_name\0");
+  keepIn(o, "sender_user", "first_name\0");
+  keepIn(o, "sender_chat", "title\0");
+  keepIn(o, "chat", "title\0");
 }
 
 // Which of kKindKeys is there; the words' fields (keepWords) are kept beside it.
 void keepKinds(JsonObject m) {
   for (const KindKey& k : kKindKeys) {
     if (k.kind == Kind::Photo) (void)m[k.key].to<JsonArray>();
-    else if (m[k.key].isNull()) m[k.key]["file_id"] = true;
+    else if (!has(m, k.key)) keepIn(m, k.key, "file_id\0");
   }
 }
 
 // Who wrote a forwarded message, in either Bot API's fields.
 void keepForward(JsonObject m) {
-  keepFields(m, {"forward_sender_name", "forward_date"});
-  m["forward_from"]["first_name"] = true;
-  m["forward_from_chat"]["title"] = true;
-  keepOrigin(m["forward_origin"].to<JsonObject>());
+  keepFields(m, "forward_sender_name\0forward_date\0");
+  keepIn(m, "forward_from", "first_name\0");
+  keepIn(m, "forward_from_chat", "title\0");
+  keepOrigin(m, "forward_origin");
 }
 
 void keepReply(JsonObject m) {
-  const JsonObject to = m["reply_to_message"].to<JsonObject>();
+  const JsonObject to = keepIn(m, "reply_to_message", "message_id\0date\0");
   keepWords(to);
   keepKinds(to);
   keepForward(to);
-  keepFields(to, {"message_id", "date"});
-  keepFields(to["from"].to<JsonObject>(), {"id", "is_bot", "first_name", "username"});
-  to["sender_chat"]["title"] = true;
-  (void)to["forum_topic_created"].to<JsonObject>();
-  const JsonObject other = m["external_reply"].to<JsonObject>();
-  keepOrigin(other["origin"].to<JsonObject>());
+  keepIn(to, "from", "id\0is_bot\0first_name\0username\0");
+  keepIn(to, "sender_chat", "title\0");
+  keepIn(to, "forum_topic_created", "");
+  const JsonObject other = keepIn(m, "external_reply", "");
+  keepOrigin(other, "origin");
   keepKinds(other);
-  keepFields(m["quote"].to<JsonObject>(), {"text", "is_manual"});
+  keepIn(m, "quote", "text\0is_manual\0");
 }
 
 // ---- the words -----------------------------------------------------------------
 
 // The byte at which UTF-16 unit `units` of `s` begins (Telegram counts entities in UTF-16 units).
-size_t byteAt(const std::string& s, long units) {
+size_t byteAt(const std::string& s, int64_t units) {
   size_t i = 0;
   while (i < s.size() && units > 0) {
     const unsigned char c = static_cast<unsigned char>(s[i]);
@@ -189,142 +208,156 @@ std::string withLinks(const char* text, JsonArrayConst entities) {
   std::vector<std::pair<size_t, std::string>> at;   // the byte a link's words end at, its address
   Links links;
   for (const JsonObjectConst e : entities) {
-    if (std::strcmp(e["type"] | "", "text_link") != 0) continue;
-    const std::string url = oneLine(e["url"] | "");
-    const long from = e["offset"] | 0l;
-    const size_t begin = byteAt(s, from), end = byteAt(s, from + (e["length"] | 0l));
-    if (url.empty() || end < begin || showsAddress(s.substr(begin, end - begin), url)) continue;
-    if (links.take(url)) at.emplace_back(end, url);
+    if (std::strcmp(str(e, "type"), "text_link") != 0) continue;
+    const std::string url = oneLine(str(e, "url"));
+    const int64_t from = num(e, "offset");
+    const size_t begin = byteAt(s, from), end = byteAt(s, from + num(e, "length"));
+    if (url.empty() || end < begin || showsAddress(s.substr(begin, end - begin), url) || !links.take(url)) continue;
+    at.emplace_back(end, url);   // in order already as Telegram sends them; one that is not finds its place
+    for (size_t i = at.size() - 1; i > 0 && at[i].first < at[i - 1].first; --i) std::swap(at[i], at[i - 1]);
   }
-  std::stable_sort(at.begin(), at.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
   std::string out;
   size_t done = 0;
   for (const auto& [end, url] : at) {
     out.append(s, done, end - done);
-    out += " (" + url + ")";
+    out.append(" (").append(url).append(")");
     done = end;
   }
   out.append(s, done, std::string::npos);
   const std::string rest = links.rest();
-  return rest.empty() ? out : out + "\n" + rest;
+  if (!rest.empty()) out.append("\n").append(rest);
+  return out;
 }
 
 // (Arduino.h has a macro named degrees.)
-std::string shortDegrees(JsonVariantConst v) {
+void addDegrees(std::string& out, JsonObjectConst l, const char* key) {
   char b[24];
-  std::snprintf(b, sizeof b, "%.5f", v | 0.0);
-  std::string s(b);
-  while (s.back() == '0') s.pop_back();
-  if (s.back() == '.') s.pop_back();
-  return s;
+  std::snprintf(b, sizeof b, "%.5f", l[key] | 0.0);
+  size_t n = std::strlen(b);   // not snprintf's answer: that is the length it wanted
+  while (b[n - 1] == '0') --n;
+  if (b[n - 1] == '.') --n;
+  out.append(b, n);
 }
-std::string pointOf(JsonObjectConst l) { return shortDegrees(l["latitude"]) + ", " + shortDegrees(l["longitude"]); }
+std::string pointOf(JsonObjectConst l) {
+  std::string out;
+  addDegrees(out, l, "latitude");
+  out += ", ";
+  addDegrees(out, l, "longitude");
+  return out;
+}
+
+// Adds `words` with what stands before them, when there are any.
+void addPart(std::string& out, const char* before, const char* words) {
+  if (words[0]) out.append(before).append(words);
+}
 
 std::string contactOf(JsonObjectConst c) {
-  std::string out = c["first_name"] | "";
-  const char *last = c["last_name"] | "", *phone = c["phone_number"] | "";
-  if (last[0]) out += std::string(" ") + last;
-  if (phone[0]) out += std::string(", ") + phone;
+  std::string out = str(c, "first_name");
+  addPart(out, " ", str(c, "last_name"));
+  addPart(out, ", ", str(c, "phone_number"));
   return out;
 }
 
 std::string venueOf(JsonObjectConst v) {
-  const char* address = v["address"] | "";
-  return std::string(v["title"] | "") + (address[0] ? ", " : "") + address + " (" + pointOf(v["location"]) + ")";
+  std::string out = str(v, "title");
+  addPart(out, ", ", str(v, "address"));
+  return out.append(" (").append(pointOf(part(v, "location"))).append(")");
 }
 
 std::string pollOf(JsonObjectConst p) {
   std::vector<PollAnswer> answers;
-  for (const JsonObjectConst o : p["options"].as<JsonArrayConst>()) answers.push_back({o["text"] | "", o["voter_count"] | 0l});
-  return pollWords(p["question"] | "", answers);
+  for (const JsonObjectConst o : list(p, "options")) answers.push_back({str(o, "text"), (long)num(o, "voter_count")});
+  return pollWords(str(p, "question"), answers);
 }
 
 // A message that is a place, a contact or a poll, in words ("" for any other kind).
 std::string shareOf(JsonObjectConst m, Kind kind) {
+  std::string words;
   switch (kind) {
-    case Kind::Location: return shareLine(kind, pointOf(m["location"]), !m["location"]["live_period"].isNull());
-    case Kind::Venue: return shareLine(kind, venueOf(m["venue"]));
-    case Kind::Contact: return shareLine(kind, contactOf(m["contact"]));
-    case Kind::Poll: return shareLine(kind, pollOf(m["poll"]));
-    default: return std::string();
+    case Kind::Location: words = pointOf(part(m, "location")); break;
+    case Kind::Venue: words = venueOf(part(m, "venue")); break;
+    case Kind::Contact: words = contactOf(part(m, "contact")); break;
+    case Kind::Poll: words = pollOf(part(m, "poll")); break;
+    default: return words;
   }
+  return shareLine(kind, words, kind == Kind::Location && has(part(m, "location"), "live_period"));
 }
 
 Kind kindOf(JsonObjectConst m) {
   for (const KindKey& k : kKindKeys)
-    if (!m[k.key].isNull()) return k.kind;
+    if (has(m, k.key)) return k.kind;
   return Kind::None;
 }
 
 // A message's words with their addresses: its text, its caption, or what it shares.
 std::string wordsOf(JsonObjectConst m, Kind kind) {
-  if (m["text"].is<const char*>()) return withLinks(m["text"], m["entities"]);
-  if (m["caption"].is<const char*>()) return withLinks(m["caption"], m["caption_entities"]);
+  if (m["text"].is<const char*>()) return withLinks(str(m, "text"), list(m, "entities"));
+  if (m["caption"].is<const char*>()) return withLinks(str(m, "caption"), list(m, "caption_entities"));
   return shareOf(m, kind);
 }
 
 bool isService(JsonObjectConst m) {
-  return std::any_of(std::begin(kServiceKeys), std::end(kServiceKeys),
-                     [&m](const ServiceKey& k) { return !m[k.key].isNull(); });
+  return hasOne(m, kServicePlain) || hasOne(m, kServiceObjects) || hasOne(m, kServiceLists);
 }
 
 std::string buttonsOf(JsonObjectConst m) {
   std::vector<Link> buttons;
   Links links;
-  for (const JsonArrayConst row : m["reply_markup"]["inline_keyboard"].as<JsonArrayConst>())
+  for (const JsonArrayConst row : list(part(m, "reply_markup"), "inline_keyboard"))
     for (const JsonObjectConst b : row) {
-      const std::string url = oneLine(b["url"] | "");
-      if (!url.empty() && links.take(url)) buttons.push_back({shownName(b["text"] | ""), url});
+      const std::string url = oneLine(str(b, "url"));
+      if (!url.empty() && links.take(url)) buttons.push_back({shownName(str(b, "text")), url});
     }
-  const std::string shown = buttonsLine(buttons), rest = links.rest();
-  return shown + (shown.empty() || rest.empty() ? "" : " ") + rest;
+  std::string shown = buttonsLine(buttons);
+  const std::string rest = links.rest();
+  if (!shown.empty() && !rest.empty()) shown += ' ';
+  return shown += rest;
 }
 
 // ---- the reply -----------------------------------------------------------------
 
 bool isForward(JsonObjectConst m) {
-  return !m["forward_origin"].isNull() || !m["forward_from"].isNull() || !m["forward_from_chat"].isNull() ||
-         !m["forward_sender_name"].isNull() || !m["forward_date"].isNull();
+  return hasOne(m, "forward_origin\0forward_from\0forward_from_chat\0forward_sender_name\0forward_date\0");
 }
 
 // Whose words the message `to` holds. Its bot is this one in a private chat (no other can be there) or by its id. A
 // forwarded message's words are never those of the one who forwarded it.
 void fillWhose(JsonObjectConst message, JsonObjectConst to, int64_t botId, Reply& r) {
-  const JsonObjectConst from = to["from"];
-  const int64_t id = from["id"] | int64_t(0);
-  const bool bot = from["is_bot"] | false;
+  const JsonObjectConst from = part(to, "from");
+  const int64_t id = num(from, "id");
+  const bool bot = yes(from, "is_bot");
   if (isForward(to)) {
     r.name = forwardName(to);
-  } else if (!to["sender_chat"].isNull()) {
-    r.name = firstName({to["sender_chat"]["title"]});
-  } else if (bot && ((botId && id == botId) || !std::strcmp(message["chat"]["type"] | "", "private"))) {
+  } else if (has(to, "sender_chat")) {
+    r.name = firstName({str(part(to, "sender_chat"), "title")});
+  } else if (bot && ((botId && id == botId) || !std::strcmp(str(part(message, "chat"), "type"), "private"))) {
     r.whose = Reply::Whose::Assistant;
-  } else if (!bot && id && id == (message["from"]["id"] | int64_t(0))) {
+  } else if (!bot && id && id == num(part(message, "from"), "id")) {
     r.whose = Reply::Whose::Sender;
   } else {
-    r.name = firstName({from["first_name"], from["username"]});
+    r.name = firstName({str(from, "first_name"), str(from, "username")});
   }
 }
 
 std::shared_ptr<const Reply> replyOf(JsonObjectConst m, int64_t botId) {
-  const JsonObjectConst to = m["reply_to_message"], other = m["external_reply"], quote = m["quote"];
+  const JsonObjectConst to = part(m, "reply_to_message"), other = part(m, "external_reply"), quote = part(m, "quote");
   if (to.isNull() && other.isNull()) return nullptr;
-  if (!to["forum_topic_created"].isNull()) return nullptr;   // every message of a forum's topic "replies" to its start
+  if (has(to, "forum_topic_created")) return nullptr;   // every message of a forum's topic "replies" to its start
   auto r = std::make_shared<Reply>();
   std::string words;
   if (!to.isNull()) {
     fillWhose(m, to, botId, *r);
     r->kind = kindOf(to);
-    r->date = to["date"] | int64_t(0);
-    r->messageId = to["message_id"] | int64_t(0);
+    r->date = num(to, "date");
+    r->messageId = num(to, "message_id");
     words = wordsOf(to, r->kind);
   } else {   // a message of another chat, or another topic
-    r->name = originName(other["origin"]);
+    r->name = originName(part(other, "origin"));
     r->kind = kindOf(other);
-    r->date = other["origin"]["date"] | int64_t(0);
+    r->date = num(part(other, "origin"), "date");
   }
-  const char* picked = quote["text"] | "";
-  r->quoted = picked[0] && ((quote["is_manual"] | false) || words.empty());
+  const char* picked = str(quote, "text");
+  r->quoted = picked[0] && (yes(quote, "is_manual") || words.empty());
   if (r->quoted) words = picked;
   r->cut = words.size() > kReplyTextMax;
   r->text = oneLine(utf8Window(words, 0, 0, kReplyTextMax));
@@ -336,37 +369,37 @@ std::shared_ptr<const Reply> replyOf(JsonObjectConst m, int64_t botId) {
 // Telegram's stable id of a file nobody here reads (the duplicate guard's key); and an animation is one although the same
 // message names it a document too.
 void fillFile(JsonObjectConst m, Attachment& a) {
-  if (m["animation"]["file_id"].is<const char*>()) {
+  const JsonObjectConst moving = part(m, "animation");
+  if (str(moving, "file_id")[0]) {
     a = Attachment();
     a.kind = Kind::Animation;
-    a.fileId = m["animation"]["file_id"].as<const char*>();
-    a.fileSize = m["animation"]["file_size"] | 0u;
+    a.fileId = str(moving, "file_id");
+    a.fileSize = moving["file_size"] | 0u;
   }
   if (!a.fileUniqueId.empty()) return;
   for (const KindKey& k : kKindKeys)
-    if (k.kind == a.kind && k.kind != Kind::Photo) a.fileUniqueId = m[k.key]["file_unique_id"] | "";
+    if (k.kind == a.kind && k.kind != Kind::Photo) a.fileUniqueId = str(part(m, k.key), "file_unique_id");
 }
 
 }  // namespace
 
 std::string forwardName(JsonObjectConst m) {
-  const std::string origin = originName(m["forward_origin"]);
-  return !origin.empty() ? origin
-                         : firstName({m["forward_from"]["first_name"], m["forward_sender_name"], m["forward_from_chat"]["title"]});
+  const std::string origin = originName(part(m, "forward_origin"));
+  if (!origin.empty()) return origin;
+  return firstName({str(part(m, "forward_from"), "first_name"), str(m, "forward_sender_name"),
+                    str(part(m, "forward_from_chat"), "title")});
 }
 
 void keep(JsonObject m) {
   keepWords(m);
   keepForward(m);
-  for (const char* k : {"video", "sticker", "audio", "video_note", "animation"}) m[k]["file_unique_id"] = true;
-  for (const ServiceKey& k : kServiceKeys) {
-    if (k.shape == 'v') m[k.key] = true;
-    else if (k.shape == 'a') (void)m[k.key].to<JsonArray>();
-    else (void)m[k.key].to<JsonObject>();
-  }
-  m["chat"]["type"] = true;
-  m["from"]["id"] = true;
-  keepFields(m["reply_markup"]["inline_keyboard"][0][0].to<JsonObject>(), {"text", "url"});
+  for (const char* k : {"video", "sticker", "audio", "video_note", "animation"}) keepIn(m, k, "file_unique_id\0");
+  keepFields(m, kServicePlain);
+  anyKey(kServiceObjects, [&m](const char* k) { return m[k].to<JsonObject>(), false; });
+  anyKey(kServiceLists, [&m](const char* k) { return m[k].to<JsonArray>(), false; });
+  keepIn(m, "chat", "type\0");
+  keepIn(m, "from", "id\0");
+  keepFields(keepIn(m, "reply_markup", "")["inline_keyboard"][0][0].to<JsonObject>(), "text\0url\0");
   keepReply(m);
 }
 

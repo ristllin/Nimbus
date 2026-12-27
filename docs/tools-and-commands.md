@@ -101,8 +101,8 @@ What somebody else wrote, in a message you reply to or on a button, is informati
 as in a message you forward.
 
 A voice note can be up to 1 MB, about five minutes. A longer one is not downloaded: you get a line that says so. When a
-note cannot be listened to, the reply says why (no key, no credit, no network, a service that is busy, nothing
-understood). The details about a key or a credit go only to the owner. A note sent while the device was off
+note came through and still could not be heard, the reply says why (a refused key, no credit, no network, a busy
+service, nothing understood). The details about a key or a credit go only to the owner. A note sent while the device was off
 carries the time you sent it, as a text does.
 
 A file keeps its ending and is stored under a clean name in Files. The assistant also reads the name you gave it, so you

@@ -371,8 +371,8 @@ E2_CEILINGS = {
     # Lane E2-IN1 (27 Dec 2026, step 1, ordered by the coordinator): moved by exactly the words added, PC-0795, what a chat
     # message that is no plain text brings (710 B; each shown only in its case).
     # Lane E2-IN1 (27 Dec 2026, step 3, ordered by the coordinator): moved by exactly the words added, PC-0796, the name a
-    # document's sender gave it (11 B; shown only when the stored name is another).
-    "stubs": 1679,
+    # document's sender gave it (11 B; shown only when the stored name is another), less 2 B for PC-0795's, now in pieces.
+    "stubs": 1677,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).
     # Ruling 117: 7,168 B from lane E2-SRCH on, for search's and view's own result and error lines only

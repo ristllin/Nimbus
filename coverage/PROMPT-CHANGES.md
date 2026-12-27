@@ -3357,8 +3357,8 @@ PC-0175, PC-0176: not used.
 - catalog: e2
 - class: stubs
 - kind: build
-- bytes: 1668 -> 1679
-- sha8: 21adb719 -> 2407c057
+- bytes: 1668 -> 1677
+- sha8: 21adb719 -> 512d628f
 - lane: E2-IN1 (27 Dec 2026, step 3, finding incoming 12 of the audit, ordered by the coordinator)
 - prd: section 8.1 (what reaches the assistant); AGENTS.md rule 9 (facts, no orders)
-- why: a document sent over Telegram is stored under a clean name of at most 48 bytes, so one called "Отчёт.txt" stood in the message as "inbox/912-_____.txt" and "read the file Отчёт" named nothing the assistant had read. Its line now ends with the name the person gave when the stored one is another: 'inbox/912-_____.txt (named "Отчёт.txt")', at most 120 bytes of it, on one line, with no quotation mark or bracket of its own (net::receivedDocument, test_tg_inbox)
+- why: a document sent over Telegram is stored under a clean name of at most 48 bytes, so one called "Отчёт.txt" stood in the message as "inbox/912-_____.txt" and "read the file Отчёт" named nothing the assistant had read. Its line now ends with the name the person gave when the stored one is another: 'inbox/912-_____.txt (named "Отчёт.txt")', at most 120 bytes of it, on one line, with no quotation mark or bracket of its own (net::receivedDocument, test_tg_inbox): 11 B. The sentences of PC-0795 are built from pieces since, word for word the same, which counts 2 B less

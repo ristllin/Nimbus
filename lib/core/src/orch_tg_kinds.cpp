@@ -1,5 +1,6 @@
 #include "nimbus/orch/tg_kinds.h"
 
+#include "nimbus/orch/file_aids.h"   // join, Num
 #include "nimbus/utf8.h"
 
 #ifdef NIMBUS_TG_EVERY_KIND
@@ -13,6 +14,8 @@ namespace nimbus::tg {
 namespace {
 
 using Kind = Attachment::Kind;
+using orch::aids::detail::join;
+using orch::aids::detail::Num;
 
 // One row a kind, in enum order.
 constexpr KindRow kRows[] = {
@@ -63,11 +66,9 @@ bool startsTurn(Side side, const Update& u) {
 }
 
 std::string toldItem(Attachment::Kind k, int item, int of, const std::string& sentAt, bool unheard) {
-  std::string out = std::string("[") + kindRow(k).word;
-  if (item > 0 && of > 1) out += " " + std::to_string(item) + "/" + std::to_string(of);
-  if (!sentAt.empty()) out += ", sent " + sentAt;
-  return out + "] (it came with this message and " + (unheard ? "could not be written down" : "cannot be read here") +
-         ": nothing of it reached the assistant)";
+  const std::string place = item > 0 && of > 1 ? join({" ", Num(item), "/", Num(of)}) : std::string();
+  return join({"[", kindRow(k).word, place, sentAt.empty() ? "" : ", sent ", sentAt, "] (it came with this message and ",
+               unheard ? "could not be written down" : "cannot be read here", ": nothing of it reached the assistant)"});
 }
 
 std::string shareLine(Attachment::Kind k, const std::string& words, bool live) {
@@ -75,16 +76,16 @@ std::string shareLine(Attachment::Kind k, const std::string& words, bool live) {
   std::string line = utf8Window(words, 0, 0, kMax);
   for (char& c : line)
     if ((unsigned char)c < 0x20 || c == 0x7F) c = ' ';
-  return std::string("[The sender shared ") + (live ? "a live location, now at" : kindRow(k).a) + ": " + line +
-         (line.size() < words.size() ? "... (cut here)]" : "]");
+  return join({"[The sender shared ", live ? "a live location, now at" : kindRow(k).a, ": ", line,
+               line.size() < words.size() ? "... (cut here)]" : "]"});
 }
 
 std::string pollWords(const std::string& question, const std::vector<PollAnswer>& answers) {
   std::string out = question;
   const char* before = " Answers: ";
   for (const PollAnswer& a : answers) {
-    out += before + a.text;
-    if (a.votes > 0) out += " (" + std::to_string(a.votes) + (a.votes == 1 ? " vote)" : " votes)");
+    out += join({before, a.text});
+    if (a.votes > 0) out += join({" (", Num(a.votes), a.votes == 1 ? " vote)" : " votes)"});
     before = "; ";
   }
   return out;
@@ -92,13 +93,13 @@ std::string pollWords(const std::string& question, const std::vector<PollAnswer>
 
 std::string buttonsLine(const std::vector<Link>& buttons) {
   std::string out;
-  for (const Link& b : buttons) out += (out.empty() ? "\"" : ", \"") + b.words + "\" " + b.url;
-  return out.empty() ? out : "[Buttons under this message: " + out + "]";
+  for (const Link& b : buttons) out += join({out.empty() ? "\"" : ", \"", b.words, "\" ", b.url});
+  return out.empty() ? out : join({"[Buttons under this message: ", out, "]"});
 }
 
 std::string linksLeftOut(int n) {
   if (n <= 0) return std::string();
-  return "[" + std::to_string(n) + (n == 1 ? " link" : " links") + " of this message left out: too long]";
+  return join({"[", Num(n), n == 1 ? " link" : " links", " of this message left out: too long]"});
 }
 
 std::string clockText(int64_t date, int64_t now) {
@@ -112,18 +113,21 @@ std::string clockText(int64_t date, int64_t now) {
   return buf;
 }
 
+// The words replied to, when they are the assistant's or the sender's own: another person's stand under the line, as data.
+static std::string ownWords(const Reply& r) {
+  if (r.whose == Reply::Whose::Other || r.text.empty()) return std::string();
+  return join({": \"", r.text, r.cut ? "...\"" : "\""});
+}
+
 std::string replyLine(const Reply& r, int64_t now, const std::string& photoRef) {
-  std::string out = "[In reply to ";
-  out += r.whose == Reply::Whose::Assistant ? "the assistant's message"
-         : r.whose == Reply::Whose::Sender  ? "the sender's own message"
-                                            : "another person's message";
+  const char* const whose = r.whose == Reply::Whose::Assistant ? "the assistant's message"
+                            : r.whose == Reply::Whose::Sender  ? "the sender's own message"
+                                                               : "another person's message";
   const std::string at = clockText(r.date, now);
-  if (!at.empty()) out += " of " + at;
-  if (r.kind != Kind::None) out += std::string(", ") + kindRow(r.kind).a;
-  if (!photoRef.empty()) out += " (ref=" + photoRef + ")";
-  if (!r.text.empty() && r.quoted) out += ", this part of it";
-  if (r.whose == Reply::Whose::Other || r.text.empty()) return out + "]";
-  return out + ": \"" + r.text + (r.cut ? "...\"]" : "\"]");
+  const bool kind = r.kind != Kind::None, ref = !photoRef.empty();
+  return join({"[In reply to ", whose, at.empty() ? "" : " of ", at, kind ? ", " : "", kind ? kindRow(r.kind).a : "",
+               ref ? " (ref=" : "", photoRef, ref ? ")" : "", !r.text.empty() && r.quoted ? ", this part of it" : "",
+               ownWords(r), "]"});
 }
 
 void PhotoRefs::note(const std::string& chat, int64_t messageId, const std::string& ref) {

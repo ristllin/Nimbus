@@ -1,6 +1,7 @@
 #include "nimbus/voice_note.h"
 
 #include "nimbus/orch/billing_refusal.h"
+#include "nimbus/orch/file_aids.h"   // join, Num
 #include "nimbus/orch/media_label.h"
 #include "nimbus/voice_flow.h"   // providerName
 
@@ -21,15 +22,17 @@ bool heardNothing(const std::string& text) { return text.find_first_not_of(" \t\
 std::string accountLine(const SttResult& r) {
   namespace o = nimbus::orch;
   const o::RefusalWords w = o::refusalWordsFor(r.noCredit ? o::ParkKind::Billing : o::ParkKind::Auth, o::ParkCause::Unspecified, r.http, false);
-  return "Couldn't listen to that voice message: " + providerName(r.provider) + " " + o::refusalWhy(w) + ". " + o::refusalFix(w) + ", or type it instead.";
+  return o::aids::detail::join({"Couldn't listen to that voice message: ", providerName(r.provider), " ", o::refusalWhy(w), ". ",
+                                o::refusalFix(w), ", or type it instead."});
 }
 
 std::string httpLine(const SttResult& r, bool owner) {
-  if (r.http == 0) return "The voice service didn't answer in time. Send a shorter message, or type it instead. (ref V01)";
+  if (r.http <= 0) return "The voice service didn't answer in time. Send a shorter message, or type it instead. (ref V01)";
   if (r.http == 413) return "That voice message is too long for the voice service. Send it in shorter parts.";
   if (r.noCredit || r.http == 401 || r.http == 403) return owner ? accountLine(r) : std::string(kNoteNotNow);
   if (r.http == 429) return "The voice service is busy right now. Send it again in a minute, or type it instead. (ref V03)";
-  return "The voice service had a problem. Send it again later, or type it instead. (ref V04-" + std::to_string(r.http) + ")";
+  using namespace nimbus::orch::aids::detail;
+  return join({"The voice service had a problem. Send it again later, or type it instead. (ref V04-", Num(r.http), ")"});
 }
 
 }  // namespace
@@ -58,7 +61,7 @@ std::string noteNotReceived(const char* why) {
 bool noteTryAgain(const SttResult& r) {
   switch (r.kind) {
     case SttResult::Kind::Ok: return heardNothing(r.text);
-    case SttResult::Kind::Http: return r.http == 0 || r.http >= 500;
+    case SttResult::Kind::Http: return r.http <= 0 || r.http >= 500;
     case SttResult::Kind::NoNetwork:
     case SttResult::Kind::Busy:
     case SttResult::Kind::BadReply: return true;

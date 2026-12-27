@@ -1,5 +1,8 @@
 #include "nimbus/orch/chat_attach.h"
 
+#include <algorithm>
+
+#include "nimbus/orch/file_aids.h"   // join, Num
 #include "nimbus/orch/file_store.h"
 #include "nimbus/orch/path_rules.h"
 #include "nimbus/orch/turn_images.h"
@@ -15,9 +18,10 @@ namespace {
 std::string numbered(const std::string& name, unsigned n) {
   const size_t dot = name.rfind('.');
   const bool ending = dot != std::string::npos && dot > 0 && name.size() - dot <= kStoreExtMax;
-  const std::string ext = ending ? name.substr(dot) : std::string(), tag = "-" + std::to_string(n);
-  const std::string stem = name.substr(0, name.size() - ext.size());
-  return stem.substr(0, kStoreNameMax - ext.size() - tag.size()) + tag + ext;
+  const std::string_view all = name, ext = ending ? all.substr(dot) : std::string_view();
+  const aids::detail::Num tag(n);
+  const size_t stem = std::min(all.size() - ext.size(), kStoreNameMax - ext.size() - 1 - tag.n);
+  return aids::detail::join({all.substr(0, stem), "-", tag, ext});
 }
 
 // What a phone or a scanner calls a picture that no head reads: its line says so, and what to send instead.
@@ -69,8 +73,9 @@ std::vector<ChatAttachment> chatAttachments(std::string_view att) {
 }
 
 std::string webChatTooLong(size_t bytes) {
-  return "That message is too long for the chat: " + std::to_string((bytes + 1023) / 1024) + " KB, and it takes " +
-         std::to_string(kWebChatTextMax / 1024) + " KB. Shorten it, or attach it as a text file.";
+  using namespace aids::detail;
+  return join({"That message is too long for the chat: ", Num((bytes + 1023) / 1024), " KB, and it takes ",
+               Num(kWebChatTextMax / 1024), " KB. Shorten it, or attach it as a text file."});
 }
 
 }  // namespace nimbus::orch

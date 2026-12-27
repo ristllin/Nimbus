@@ -3,6 +3,7 @@
 #include <cctype>
 
 #include "nimbus/mem_cap.h"   // utf8CapLen
+#include "nimbus/orch/file_aids.h"   // join
 #include "nimbus/orch/path_rules.h"
 #include "nimbus/orch/tx/rules.h"
 
@@ -48,13 +49,14 @@ std::string nameWithin(std::string_view name, size_t max) {
   std::string_view ending = dot == std::string_view::npos || dot == 0 ? std::string_view() : name.substr(dot);
   if (ending.size() > nimbus::orch::kStoreExtMax || ending.size() >= max) ending = std::string_view();
   const int keep = nimbus::utf8CapLen(name.data(), (int)name.size(), (int)(max - ending.size()));
-  return std::string(name.substr(0, (size_t)keep)) + std::string(ending);
+  return nimbus::orch::aids::detail::join({name.substr(0, (size_t)keep), ending});
 }
 
 std::string receivedDocument(uint64_t updateId, std::string_view fileName, std::string_view mime) {
   const std::string path = inboxDocPath(updateId, fileName);
-  const std::string pdf = isPdf(mime, path) ? kInboxPdfNotRead : "";
-  if (fileName.empty() || path == kInboxDir + std::to_string(updateId) + "-" + std::string(fileName)) return path + pdf;
+  using namespace nimbus::orch::aids::detail;
+  const char* const pdf = isPdf(mime, path) ? kInboxPdfNotRead : "";
+  if (fileName.empty() || path == join({kInboxDir, Num(updateId), "-", fileName})) return join({path, pdf});
   std::string given = nameWithin(fileName, kInboxNamedMax);
   for (char& c : given) {   // one line, and nothing in it ends the quotation or the label
     if ((unsigned char)c < 0x20 || c == 0x7f) c = ' ';
@@ -62,7 +64,7 @@ std::string receivedDocument(uint64_t updateId, std::string_view fileName, std::
     if (c == '[') c = '(';
     if (c == ']') c = ')';
   }
-  return path + kInboxNamed + given + kInboxNamedEnd + pdf;
+  return join({path, kInboxNamed, given, kInboxNamedEnd, pdf});
 }
 
 OwnerText ownerTextIntake(const std::string& text, uint64_t updateId, size_t cap, const InboxSave& save) {

@@ -110,6 +110,7 @@ bool openUpload(AsyncWebServerRequest* r, const String& filename, UpState* st) {
   if (nm.length() == 0) nm = filename;          // multipart filename fallback
   // Lane E2-IN1: any name a person's file has is taken, stored under a valid one; the page is told which.
   const std::string name = nimbus::orch::uploadName(project, nm.c_str(), [&project](const std::string& n) {
+    agent::memory::WebLock held;   // re-enters: this function holds the card
     return !files::absPath(project, n).empty();
   });
   strncpy(st->name, name.c_str(), sizeof(st->name) - 1);   // st is zeroed at its start

@@ -298,6 +298,20 @@ void test_an_address_stands_after_its_words() {
                            words("\"text\":\"Look\",\"reply_markup\":{\"inline_keyboard\":[[{\"text\":\"Open\",\"url\":\"https://a.example/o\"}]]}").c_str());
 }
 
+// Telegram sends the links of a text in order; one that comes out of order still stands after its own words.
+void test_links_out_of_order() {
+  TEST_ASSERT_EQUAL_STRING("one (https://a.example/1) two (https://a.example/2)",
+                           words("\"text\":\"one two\",\"entities\":[{\"type\":\"text_link\",\"offset\":4,\"length\":3,\"url\":\"https://a.example/2\"},"
+                                 "{\"type\":\"text_link\",\"offset\":0,\"length\":3,\"url\":\"https://a.example/1\"}]").c_str());
+}
+
+// A number no place has stays within its 23 characters.
+void test_a_coordinate_no_place_has() {
+  const std::string out = words("\"location\":{\"latitude\":1e300,\"longitude\":-1e300}");
+  TEST_ASSERT_EQUAL_INT_MESSAGE(0, (int)out.find("[The sender shared a location: 1"), out.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(out.size() <= sizeof("[The sender shared a location: , ]") - 1 + 2 * 23, out.c_str());
+}
+
 // However many links a message has, it fits one turn, no address is cut, and what is left out is said.
 void test_links_are_bounded_and_whole() {
   std::string text, ents;
@@ -336,6 +350,8 @@ int main(int, char**) {
   RUN_TEST(test_whose_bot_it_is_in_a_group);
   RUN_TEST(test_the_edges_of_a_reply);
   RUN_TEST(test_an_address_stands_after_its_words);
+  RUN_TEST(test_links_out_of_order);
+  RUN_TEST(test_a_coordinate_no_place_has);
   RUN_TEST(test_links_are_bounded_and_whole);
   RUN_TEST(test_photo_refs);
   return UNITY_END();
