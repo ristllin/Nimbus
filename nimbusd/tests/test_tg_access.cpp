@@ -552,6 +552,58 @@ static void testForwardedIsData(ndtest::Ctx& c) {
       }
 }
 
+// (n) Lane E2-HST1: the instance's own words to the owner (the spending notices, a rule changed for him), and a routine that names
+// no chat, go to the first Admin chat, whoever was approved first; with no Admin the notices stay on the web page.
+static size_t saidTo(const Fx& f, const std::string& chat, const std::string& words) {
+  size_t n = 0;
+  for (const auto& o : f.out) n += o.first == chat && has(o.second, words);
+  return n;
+}
+static void testOwnerNotices(ndtest::Ctx& c) {
+  std::printf("  -- (n) a notice for the owner goes to the first Admin chat, never to a member --\n");
+  const char kPaused[] = "The assistant is paused: this month's spending";
+  for (const bool admin : {true, false}) {
+    clearEnv();
+    setenv("TELEGRAM_BOT_TOKEN", "test-bot", 1);
+    setenv("NIMBUSD_TEST_CLOCK", "1", 1);
+    const std::string what = admin ? "a member first, an admin second: " : "no admin: ";
+    Fx f("tga-n");
+    std::string err;
+    c.ok(f.acc().approve("111", "", err) && f.acc().approve("222", "", err) && f.acc().approve("333", "", err), what + "three chats are approved " + err);
+    if (admin) c.ok(f.acc().setRole("222", nimbus::orch::Role::Admin, err) && f.acc().setRole("333", nimbus::orch::Role::Admin, err), what + "two are admins " + err);
+    nimbus::orch::TokenUsage u;
+    u.promptTokens = 26000000;
+    u.responses = 1;
+    nimbus::orch::TurnSpend s;
+    s.add("anthropic", "claude-sonnet-5", u);
+    f.rig->spendCeiling().commit(s, true);
+    for (int i = 0; i < 4; ++i) f.rig->spendTick();
+    f.rig->prefsContext().notify("A rule was added.");
+    for (const char* words : {kPaused, "A rule was added."}) {
+      c.eqi((long)saidTo(f, kWebChatId, words), 1, what + "on the web page once");
+      c.eqi((long)saidTo(f, "222", words), admin ? 1 : 0, what + "to the first admin");
+      c.eqi((long)(saidTo(f, "111", words) + saidTo(f, "333", words)), 0, what + "to nobody else");
+    }
+    std::vector<std::string> fired;
+    f.rig->setEngine2Fire([&fired](const nimbus::orch::LoopFireRequest& r) {
+      fired.push_back(r.chatId);
+      nimbus::orch::FireOutcome o;
+      o.ok = true;
+      return o;
+    });
+    JsonDocument every;
+    deserializeJson(every, R"({"kind":"interval","every_seconds":300})");
+    const auto made = f.rig->routines().create("tidy", "tidy up", "", every.as<JsonObjectConst>(), false, false);
+    c.ok(made.ok && f.rig->routines().approve(made.id), what + "a routine that names no chat " + made.err);
+    f.rig->routines().tick(false, nullptr);
+    vclock::advance(400);
+    f.rig->routines().tick(false, nullptr);
+    c.ok(fired.size() == 1 && (!admin || fired[0] == "222"), what + "it runs for the first admin: " + (fired.empty() ? "" : fired[0]));
+  }
+  clearEnv();
+  unsetenv("NIMBUSD_TEST_CLOCK");
+}
+
 int main() {
   ndtest::Ctx c;
   c.suite = "telegram trust (device model)";
@@ -573,6 +625,8 @@ int main() {
     ndtest::rmTree(ndtest::scratchDir(t));
   testApprovalWritesTheRow(c);
   testForwardedIsData(c);
+  testOwnerNotices(c);
+  ndtest::rmTree(ndtest::scratchDir("tga-n"));
   ndtest::rmTree(ndtest::scratchDir("tga-m"));
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");

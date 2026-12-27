@@ -86,6 +86,15 @@ inline nimbus::orch::schedule::FireBinding fireBindingFor(ChatBinding& chat, nim
   return b;
 }
 
+// A note the outbox drops: past its expiry, or one already delivered.
+inline bool heldOver(const HeldStore& held, const HeldNote& n, uint64_t now) {
+  return n.state != HeldState::Sent && (n.expires <= now || held.wasDelivered(n));
+}
+// A note that can go now: its append is owed, or quiet hours are over.
+inline bool heldDue(const HeldNote& n, uint64_t now, int16_t tzMinutes, const QuietHours& quiet) {
+  return n.state == HeldState::Sent || !inQuiet(quiet, now, tzMinutes);
+}
+
 // The outbox's due work for the chat of `sink` (a quiet-hours note once they end, an append that
 // was owed): one note per call, oldest first; a note past its expiry, or one already delivered, is
 // dropped. True when it did work. (plain_unattended.cpp's idle step, for a host that steps no idle.)
@@ -93,12 +102,12 @@ inline bool drainHeld(HeldStore& held, const OwnerSink& sink, uint64_t now, int1
                       uint16_t dayStartMin) {
   if (!now) return false;
   for (const HeldNote& n : held.notes()) {
-    if (n.state != HeldState::Sent && (n.expires <= now || held.wasDelivered(n))) {
+    if (heldOver(held, n, now)) {
       (void)held.remove(n.id);
       return true;
     }
     if (!n.chatId.empty() && n.chatId != sink.chatId) continue;
-    if (n.state == HeldState::Sent || !inQuiet(quiet, now, tzMinutes)) {
+    if (heldDue(n, now, tzMinutes, quiet)) {
       const std::string id = n.id;
       if (deliverHeld(held, sink, id, now, tzMinutes, dayStartMin).ok()) return true;
     }

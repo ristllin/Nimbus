@@ -623,7 +623,7 @@ struct Fire {
     note.id = noteId();
     note.routine = fire.def.id;
     note.name = fire.def.name;
-    note.chatId = deps.owner.chatId;
+    note.chatId = deps.noteChat ? *deps.noteChat : deps.owner.chatId;
     note.at = fire.fireAt;
     note.expires = fire.fireAt + holdS();
   }

@@ -394,13 +394,14 @@ struct Ceiling {
   nimbusd::HostedLoops loops;
   std::unique_ptr<nimbusd::Engine2Host> host;
   uint32_t pending = 0, spent = 0, limit = UINT32_MAX;
+  std::string gone;   // a chat that lost its access
   static uint32_t tokens(const orch::TurnSpend& s) { return s.total().promptTokens + s.total().completionTokens; }
 
   Ceiling(ndtest::Ctx& c, const std::string& name, const std::vector<orch::LoopRecord>& stored = {}) : root(freshRoot(name)), files(root + "/mem/files") {
     if (!stored.empty()) nimbusd::fsutil::writeFileAtomic(root + "/loops.json", orch::dumpLoops(stored));
     nimbusd::HostedLoopHooks hooks;
     hooks.world = [] { return orch::deliveryWorld("bot-token-fake", "555,777", "555"); };
-    hooks.chatAllowed = [](const std::string& chat) { return chat == "777"; };
+    hooks.chatAllowed = [](const std::string& chat) { return chat == "777" || chat == "888" || chat == "555"; };
     hooks.fire = [this](const orch::LoopFireRequest& r) { return host->fire(r); };
     loops.begin(root, hooks);
     nimbusd::Engine2Options o;
@@ -415,7 +416,9 @@ struct Ceiling {
     o.transport = &model;
     o.loops = &loops;
     o.chatId = orch::kHostedWebChatId;
-    o.roleOf = [](const std::string& chat) { return chat == "777" ? orch::Role::User : orch::Role::Admin; };
+    o.roleOf = [this](const std::string& chat) {
+      return chat == gone ? orch::Role::Unknown : chat == "777" || chat == "888" ? orch::Role::User : orch::Role::Admin;
+    };
     o.send.ownerChat = [] { return std::string("555"); };
     o.captureRow = [this](const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
       rows.push_back(chat + "|" + role + "|" + text + "|" + tags);
@@ -557,6 +560,126 @@ void testRemindersAtTheCeiling(ndtest::Ctx& c) {
   c.eq(h.said(), h.web("ORBIT") + "\n", "the note held for quiet hours arrives after a stopped turn");
 }
 
+// Lane E2-HST1 (item 54, U6): the owner's routine for a chat (`chat` "" = the web chat he writes in) runs in quiet hours: its
+// note waits, and nobody is sent anything yet.
+void holdNote(ndtest::Ctx& c, Ceiling& h, const std::string& chat, const std::string& word) {
+  std::vector<orch::LoopRecord> before, back;
+  (void)orch::loadLoops(fileAt(h.root + "/loops.json"), before);
+  for (const orch::LoopRecord& l : before) (void)h.loops.setEnabled(l.id, false);
+  h.model.push(sp::call("schedule", std::string(R"({"op":"create","kind":"routine","every":"every 5 min","text":"say )") + word + "\"" +
+                                        (chat.empty() ? "}" : R"(,"chat":")" + chat + "\"}")));
+  h.model.push(sp::say("Set."));
+  h.host->say(orch::kHostedWebChatId, "a routine, please", "web");
+  c.ok(orch::loadLoops(fileAt(h.root + "/loops.json"), back) && back.size() == before.size() + 1 && h.loops.approve(back.back().id),
+       chat + ": the routine is approved");
+  h.loops.tick(false, nullptr);
+  h.sent.clear();
+  h.model.push(sp::say(word));
+  nimbusd::vclock::advance(320);
+  h.loops.tick(false, nullptr);
+  (void)h.loops.setEnabled(back.back().id, false);
+  c.eq(h.said(), "", chat + ": in quiet hours nothing is sent");
+}
+void testHeldNotesGoToTheirOwnChat(ndtest::Ctx& c) {
+  std::printf("\n-- (i) a note held in quiet hours reaches the chat it is for\n");
+  for (const std::string chat : {"", "555", "777"}) {
+    Ceiling h(c, "i" + chat);
+    alignClockTo(23, 40);
+    holdNote(c, h, chat, "ORBIT");
+    if (chat == "777") {   // another member writes meanwhile: his conversation stays the resident one until the note is due
+      h.model.push(sp::say("Hello."));
+      h.host->say("888", "hi", "tg");
+    }
+    h.sent.clear();
+    for (int i = 0; i < 3; ++i) (void)h.host->idle(false);
+    c.eq(h.said(), "", chat + ": it still waits");
+    if (chat == "777")
+      c.ok(h.host->memberBinding() && h.host->memberBinding()->config().chatId == "888", "a waiting note changes no resident chat");
+    nimbusd::vclock::advance(10 * 3600);
+    const size_t asked = h.model.requests().size();
+    for (int i = 0; i < 4; ++i) (void)h.host->idle(false);
+    c.eq(h.said(), (chat.empty() ? std::string(orch::kHostedWebChatId) : chat) + "|ORBIT\n", chat + ": it arrives in its own chat, once");
+    c.eqi((int)h.model.requests().size(), (int)asked, chat + ": with no request");
+    h.sent.clear();
+    h.model.push(sp::say("Yes."));
+    h.host->say(chat.empty() ? orch::kHostedWebChatId : chat, "what was that?", chat.empty() ? "web" : "tg");
+    c.ok(has(h.model.last().body, "ORBIT"), chat + ": that chat's conversation knows it");
+    c.eq(h.said(), (chat.empty() ? std::string(orch::kHostedWebChatId) : chat) + "|Yes.\n", chat + ": the next answer goes where it belongs");
+  }
+  {
+    Ceiling h(c, "iall");
+    alignClockTo(23, 20);
+    holdNote(c, h, "777", "ONE");
+    holdNote(c, h, "", "TWO");
+    holdNote(c, h, "555", "THREE");
+    nimbusd::vclock::advance(10 * 3600);
+    for (int i = 0; i < 6; ++i) (void)h.host->idle(false);
+    std::sort(h.sent.begin(), h.sent.end());
+    c.eq(h.said(), "555|THREE\n777|ONE\n" + h.web("TWO") + "\n", "three notes, three chats");
+  }
+  {
+    Ceiling h(c, "igone");
+    alignClockTo(23, 40);
+    holdNote(c, h, "777", "ORBIT");
+    h.gone = "777";
+    nimbusd::vclock::advance(10 * 3600);
+    for (int i = 0; i < 3; ++i) (void)h.host->idle(false);
+    c.eq(h.said(), "", "a chat that lost its access gets nothing, and nobody else its note");
+    h.gone.clear();
+    (void)h.host->idle(false);
+    c.eq(h.said(), "", "...also not later");
+  }
+  {   // a member's chat that cannot run now: the note waits for it, and the instance does not try it at every step
+    Ceiling h(c, "iwait");
+    alignClockTo(23, 40);
+    holdNote(c, h, "777", "ORBIT");
+    h.model.push(sp::say("Hello."));
+    h.host->say("888", "hi", "tg");
+    h.sent.clear();
+    const std::string gen = h.root + "/mem/tx/777.gen";
+    nimbusd::fsutil::writeFileAtomic(gen, "not a number");
+    nimbusd::vclock::advance(10 * 3600);
+    for (int i = 0; i < 3; ++i) (void)h.host->idle(false);
+    c.eq(h.said(), "", "a member's chat that cannot run gets nothing yet");
+    ::unlink(gen.c_str());
+    (void)h.host->idle(false);
+    c.eq(h.said(), "", "...the next try is a minute away");
+    nimbusd::vclock::advance(61);
+    (void)h.host->idle(false);
+    c.eq(h.said(), "777|ORBIT\n", "...and then it arrives");
+  }
+}
+
+// Lane E2-HST1 (item 54, U7): the owner's reminder for his phone (555) is a turn there; where the ceiling or the provider cuts
+// it, its words follow on the phone, never in the web chat.
+void testCutReminderStaysOnThePhone(ndtest::Ctx& c) {
+  std::printf("\n-- (j) a cut reminder's words go to the chat it is for\n");
+  for (const char* cut : {"the ceiling", "the provider"}) {
+    orch::LoopRecord l;
+    l.id = "lp0000a2";
+    l.name = l.prompt = "take your pills";
+    l.chatId = "555";
+    l.sched.kind = orch::SchedKind::Once;
+    l.sched.intervalSec = 600;
+    alignClockTo(12, 0);
+    l.nextRun = nimbusd::vclock::epoch() + 300;
+    l.enabled = l.approved = true;
+    l.createdBy = orch::CreatedBy::Owner;
+    const std::string what = std::string("cut by ") + cut + ": ";
+    Ceiling h(c, "j", {l});
+    if (std::string(cut) == "the ceiling") {
+      h.almostThere();
+      h.model.push(sp::call("calc", R"({"expression":"1+1"})"));
+    } else {
+      h.model.push(sp::httpError(400, R"({"type":"error","error":{"type":"invalid_request_error","message":"a fault"}})"));
+    }
+    nimbusd::vclock::advance(400);
+    h.loops.tick(false, nullptr);
+    c.ok(has(h.said(), "555|take your pills\n"), what + "its words reach the phone");
+    c.ok(!has(h.said(), h.web("")), what + "the web chat reads none of it: " + h.said());
+  }
+}
+
 // Lane E2-COPYB (third read, item 7): a one-shot that reached the owner and then failed retires with no message and
 // one log line; one that failed twice before reaching anyone is said by who created it (ref L02).
 void testOneShotRetirements(ndtest::Ctx& c) {
@@ -629,6 +752,8 @@ int main() {
   testOneShotRetirements(c);
   testRoutineAtTheCeiling(c);
   testRemindersAtTheCeiling(c);
+  testHeldNotesGoToTheirOwnChat(c);
+  testCutReminderStaysOnThePhone(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

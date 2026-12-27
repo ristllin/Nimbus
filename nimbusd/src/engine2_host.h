@@ -688,9 +688,7 @@ class Engine2Host {
   bool idle(bool ownerWaiting) {
     if (!running()) return false;
     freshParts();
-    // Lane E2-SCHED: a routine note held for quiet hours goes once they end (one note a step).
-    if (o_.loops && plain::drainHeld(held_, binding_->ownerSink(), vclock::epoch(), tzNow(), quiet(), dayStart()))
-      return true;
+    if (o_.loops && drainNotes()) return true;
     if (tendUploads()) return true;   // lane E2-Z2 (G104): a kept photo upload expires or is deleted
     if (!ownerWaiting && copyPhoto()) return true;   // E2-PHO3: a photo's copy, made after the reply
     if (paused()) return false;   // no summarizer request past the ceiling (an attempt in flight has finished)
@@ -710,6 +708,55 @@ class Engine2Host {
       std::fprintf(stderr, "[nimbusd] engine2: compaction step (thru %llu)\n",
                    (unsigned long long)(binding_->engine()->head() ? binding_->engine()->head()->thru : 0));
     return out.worked;
+  }
+
+  // Lane E2-SCHED: a routine note held for quiet hours goes once they end (one note a step). Lane E2-HST1 (item 54): each in
+  // the chat it is for, by that chat's own sink. The outbox is one for the instance, where a device has one for each chat.
+  bool drainNotes() {
+    if (drainInto(binding_->ownerSink(), std::string())) return true;   // the web chat's, and whatever is over
+    std::vector<std::string> chats;
+    for (const plain::HeldNote& n : held_.notes())
+      if (!webNote(n.chatId) && plain::heldDue(n, vclock::epoch(), tzNow(), quiet()) &&
+          std::find(chats.begin(), chats.end(), n.chatId) == chats.end())
+        chats.push_back(n.chatId);
+    for (const std::string& chat : chats)
+      if (drainChat(chat)) return true;
+    return false;
+  }
+  bool webNote(const std::string& chat) const { return chat.empty() || chat == o_.chatId; }
+  bool drainInto(const plain::OwnerSink& sink, const std::string& chat) {
+    const std::string chatBefore = curChat_;
+    curChat_ = chat;
+    const bool did = plain::drainHeld(held_, sink, vclock::epoch(), tzNow(), quiet(), dayStart());
+    curChat_ = chatBefore;
+    return did;
+  }
+  // The due notes of one Telegram chat: an Admin's by the owner's conversation, a member's by his own (its binding boots only
+  // now, never for a note that still waits), and none for a chat that lost its access.
+  bool drainChat(const std::string& chat) {
+    const nimbus::orch::Role role = roleOf(chat);
+    if (role == nimbus::orch::Role::Unknown) return dropNotesOf(chat);
+    if (role == nimbus::orch::Role::Admin) {
+      plain::OwnerSink sink = binding_->ownerSink();
+      sink.chatId = chat;
+      return drainInto(sink, chat);
+    }
+    const uint64_t now = vclock::epoch();
+    if (now < memberNotesFrom_) return false;
+    std::string line;
+    plain::ChatBinding* member = memberFor(chat, role, line);
+    if (member && drainInto(member->ownerSink(), chat)) return true;
+    memberNotesFrom_ = now + 60;   // that chat cannot run now: not at every step
+    return false;
+  }
+  bool dropNotesOf(const std::string& chat) {
+    for (const plain::HeldNote& n : held_.notes()) {
+      if (n.chatId != chat) continue;
+      std::fprintf(stderr, "[nimbusd] engine2: a held note's chat has no access any more: dropped\n");
+      const std::string id = n.id;
+      return held_.remove(id).ok();
+    }
+    return false;
   }
 
   // Lane E2-Z2 (G01): the park's own upkeep between turns (the device's parkUpkeep), at most every 30 s: one due
@@ -1269,6 +1316,8 @@ class Engine2Host {
     r.head.tainted = tainted;
     r.tzMinutes = tzNow();
     r.held = &held_;
+    const std::string chat = curChat_.empty() ? r.owner.chatId : curChat_;   // E2-HST1: the Admin chat it was aimed at (fire)
+    r.noteChat = &chat;
     r.quiet = quiet();
     // Lane E2-SML3 N8: each answered request counts toward the ceiling at once, and the ceiling stops the fire before its
     // next one; the owner reads which routine and why, whosever chat it is. `answered` counts a turn's requests alone.
@@ -1319,6 +1368,7 @@ class Engine2Host {
   // One turn of `b` in `chat` and what follows it: the parts sent, the answer's row in engine 1's day stream,
   // the counters and the log lines.
   PlainTurn runTurn(plain::ChatBinding& b, const std::string& chat, const plain::ChatMessage& msg) {
+    const std::string chatBefore = curChat_;   // a fire's (E2-HST1): what it says after its turn goes there too
     curChat_ = chat;
     inTurn_ = true;
     attended_ = msg.trigger == plain::Trigger::Owner;
@@ -1335,7 +1385,7 @@ class Engine2Host {
     const bool stopped = gate_.refused() != gateSeen_ || pausedTold_;
     if (stopped && !pausedTold_) (void)deliverPart(kPausedLine);   // the ceiling stopped it and no part went yet
     freshParts();   // E2-SML3 N9: what goes out after this turn (a reminder, a held note) is not its failure line
-    curChat_.clear();
+    curChat_ = chatBefore;
     t.sent.swap(sent_);
     t.unsent.swap(unsent_);
     settleEnding(t);
@@ -1816,6 +1866,7 @@ class Engine2Host {
   std::map<std::string, std::string> carried_;           // earlier photos read back this turn, by hash
   std::vector<std::string> sent_, unsent_;
   std::string curChat_;
+  uint64_t memberNotesFrom_ = 0;   // the next try of the held notes of a member's chat that could not take them (E2-HST1)
   bool textSent_ = false;   // the running report turn sent its chat a text with the send tool (lane E2-UNA2)
   Engine2Head head_;          // the head the chats were booted on (lane E2-R8b)
   // Lane E2-REP3: an answered request of a running turn, priced as pending spend (the head's provider and model,

@@ -403,11 +403,23 @@ class NimbusdRig {
     if (eng_) ceiling_->setHeadModel(modelFor(eng_->headHost()));
     if (eng_) budget_->night(vclock::epoch32(), hostedOffsetAt(vclock::epoch32()), nimbus::orch::day::startOrDefault(settings_.get().dayStarts.c_str()), ceiling_->stateJson(), {eng_->headHost(), modelFor(eng_->headHost()), settings_.get().toolLoop, opt_.engine == 2});   // lane RB-BG
     spendNotice(nimbus::orch::NoticeChannel::Web, kWebChatId);
-    if (cfg_.has("TELEGRAM_BOT_TOKEN") && access_) {
-      const std::string allow = access_->allowCsv();
-      const std::string owner = allow.substr(0, allow.find(','));
-      if (!owner.empty()) spendNotice(nimbus::orch::NoticeChannel::Telegram, owner);
-    }
+    const std::string owner = ownerTelegramChat();
+    if (!owner.empty()) spendNotice(nimbus::orch::NoticeChannel::Telegram, owner);
+  }
+  // Lane E2-HST1: the instance's Admin chats, in the order they were approved ("a,b"): a person's, never a group. An approved
+  // chat with no Admin role is a member's, though it may be the first on the list.
+  std::string adminChats() const {
+    std::string csv;
+    if (!access_) return csv;
+    for (const TelegramAccess::Member& m : access_->members())
+      if (m.owner && nimbus::net::mayOwn(m.id)) csv += (csv.empty() ? "" : ",") + m.id;
+    return csv;
+  }
+  // The owner's chat for what the instance itself has to tell him ("": the web page alone): the first Admin's, as for `send`.
+  std::string ownerTelegramChat() const {
+    if (!cfg_.has("TELEGRAM_BOT_TOKEN")) return std::string();
+    const std::string admins = adminChats();
+    return admins.substr(0, admins.find(','));
   }
   void spendNotice(nimbus::orch::NoticeChannel ch, const std::string& chat) {
     std::string text;
@@ -2329,11 +2341,8 @@ class NimbusdRig {
   // bot runs here - the same pair the spend-ceiling notices use.
   void notifyOwnerWords(const std::string& text) {
     record(kWebChatId, text);
-    if (cfg_.has("TELEGRAM_BOT_TOKEN") && access_) {
-      const std::string allow = access_->allowCsv();
-      const std::string owner = allow.substr(0, allow.find(','));
-      if (!owner.empty()) record(owner, text);
-    }
+    const std::string owner = ownerTelegramChat();
+    if (!owner.empty()) record(owner, text);
   }
 
   // Routines, wake-ups and skills, over the shared cores (hosted_loops.h, hosted_skills.h).
@@ -2346,7 +2355,8 @@ class NimbusdRig {
     lh.chatAllowed = [this](const std::string& c) {
       return c == kWebChatId || (TelegramAccess::isChatId(c) && access_->mayConverse(c));
     };
-    lh.world = [this] { return orch::deliveryWorld(cfg_.get("TELEGRAM_BOT_TOKEN"), access_->allowCsv(), std::string()); };
+    // Lane E2-HST1: a routine that names no chat is the owner's: his Admin chat's. With no Admin, as before.
+    lh.world = [this] { return orch::deliveryWorld(cfg_.get("TELEGRAM_BOT_TOKEN"), access_->allowCsv(), adminChats()); };
     lh.alert = [this](const std::string& t) { record(kWebChatId, t); };
     lh.originChat = [this] { return cur_.chatId; };
     lh.inScheduledTurn = scheduledNow;

@@ -278,6 +278,9 @@ struct RoutineDeps {
   size_t arenaBytes = kRoutineArenaBytes;
   HeldStore* held = nullptr;
   OwnerSink owner;
+  // Lane E2-HST1: the chat this fire's note is for where it is not owner.chatId: on an instance the owner's phone and his web
+  // chat are one conversation. Only HeldNote::chatId reads it. Null: owner.chatId; else it outlives the run.
+  const std::string* noteChat = nullptr;
   QuietHours quiet;
   // Review R8: the head is held and a stand-in is open: the fire starts on it (TurnInput::startPast), no line of
   // its own, no latch. failover: the binding's fall-back order (EngineDeps::failover). Unset: on the head.
