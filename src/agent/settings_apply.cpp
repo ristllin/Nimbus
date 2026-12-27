@@ -17,6 +17,7 @@
 #include "../sys/config_nvs.h"   // deviceName, saveDeviceName
 #include "loops_subsystem.h"   // stageWebMutation (the time zone's rebase)
 #include "model_pick.h"        // the model save rule (CUM-530)
+#include "nimbus/orch/ability_route.h"   // who searches, makes pictures, listens (E2-ABL1)
 #include "nimbus/orch/budget_command.h"   // the spending figures by key (E2-SPD1)
 #include "nimbus/orch/model_ledger.h"     // parseModelRateField, editableHas, usageModelKey
 #include "nimbus/orch/model_choices.h"   // effectiveModelChoices
@@ -102,6 +103,39 @@ const T* accFor(const T* table, size_t n, Id id) {
 const NumAcc* numFor(Id id) { return accFor(kNums, sizeof(kNums) / sizeof(kNums[0]), id); }
 const TextAcc* textFor(Id id) { return accFor(kTexts, sizeof(kTexts) / sizeof(kTexts[0]), id); }
 
+// ---- the abilities (lane E2-ABL1): five rows, the parts of one stored number ----
+struct AbilityAcc {
+  Id id;
+  nimbus::orch::Ability ability;
+  bool by;   // whose key does it, else its switch
+};
+const AbilityAcc kAbilities[] = {
+    {Id::SearchOn, nimbus::orch::Ability::Search, false},   {Id::SearchBy, nimbus::orch::Ability::Search, true},
+    {Id::ImageOn, nimbus::orch::Ability::ImageMake, false}, {Id::ImageBy, nimbus::orch::Ability::ImageMake, true},
+    {Id::VoiceInOn, nimbus::orch::Ability::VoiceIn, false},
+};
+const AbilityAcc* abilityFor(Id id) { return accFor(kAbilities, sizeof(kAbilities) / sizeof(kAbilities[0]), id); }
+
+bool getAbility(const AbilityAcc& a, const std::string& key, Value& out) {
+  const uint32_t now = store::abilitySetting();
+  if (a.by) return readAs(key, nimbus::orch::whoSlug(nimbus::orch::abilityBy(now, a.ability)), out);
+  return intValue(nimbus::orch::abilityOn(now, a.ability), out);
+}
+
+// A provider is stored only when it has a key, as for the voice rows. `told`: the change came from the page.
+bool setAbility(const AbilityAcc& a, const Value& v, bool told, std::string& err) {
+  using namespace nimbus::orch;
+  const Who who = a.by ? whoFromSlug(v.s) : Who::Auto;
+  if (who != Who::Auto && !(who == Who::Tavily ? store::hasTavilyKey() : store::providerHasKey(whoSlug(who)))) {
+    err = abilityKeyRefusal(who);
+    return false;
+  }
+  return store::changeAbilitySetting([&](uint32_t s) {
+    s = a.by ? withBy(s, a.ability, who) : withOn(s, a.ability, v.i != 0);
+    return told ? withTold(s, a.ability) : s;
+  });
+}
+
 // ---- reads ----
 
 bool getE2(const std::string& key, Value& out) {
@@ -150,6 +184,7 @@ bool value(Id id, const std::string& key, Value& out, bool inForce) {
   bool ok;
   if (const NumAcc* a = numFor(id)) ok = intValue(a->get(), out);
   else if (const TextAcc* t = textFor(id)) ok = textValue(key, t->get(), out);
+  else if (const AbilityAcc* b = abilityFor(id)) ok = getAbility(*b, key, out);
   else ok = getOther(id, key, out, inForce);
   if (!ok) return false;
   // A choice held as a number (the cache lifetime, the capability probe) reads with its name, as the page posts it.
@@ -251,7 +286,13 @@ bool set(Id id, const std::string& key, const Value& v, std::string& err) {
     const String text = str(v.s);
     return voiceKeyed(id, text, err) && after(t->after, id, key, v.i, t->set(text));
   }
+  if (const AbilityAcc* b = abilityFor(id)) return setAbility(*b, v, /*told=*/true, err);
   return setOther(id, key, v, err);
+}
+
+bool setForAssistant(Id id, const std::string& key, const Value& v, std::string& err) {
+  const AbilityAcc* b = abilityFor(id);
+  return b ? setAbility(*b, v, /*told=*/false, err) : set(id, key, v, err);
 }
 
 }  // namespace
@@ -291,6 +332,12 @@ os::Writer deviceWriter() {
   w.get = get;
   w.set = set;
   w.shown = shown;
+  return w;
+}
+
+os::Writer assistantWriter() {
+  os::Writer w = deviceWriter();
+  w.set = setForAssistant;
   return w;
 }
 

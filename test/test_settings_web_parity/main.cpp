@@ -120,6 +120,14 @@ void assistantHandlers(Oracle& o) {
   // A voice provider: stored only with a key (the device's check, the same in both: here every provider is keyed).
   for (const char* k : {"ttsProv", "sttProv"})
     o[k] = [](const std::string& v) { return v == "mistral" || v == "openai" || v == "cumulo" ? txt(v) : Old(); };
+  // E2-ABL1's five rows had no handler before the table: their clean forms are the page's (1 or 0, a provider's name).
+  for (const char* k : {"searchOn", "imageOn", "voiceInOn"})
+    o[k] = [](const std::string& v) { return num(isTrue(v) || v == "1"); };
+  for (const char* k : {"searchBy", "imageBy"})
+    o[k] = [k = std::string(k)](const std::string& v) {
+      const std::string all = k == "imageBy" ? "|auto|cumulo|openai|" : "|auto|cumulo|openai|anthropic|mistral|zai|tavily|";
+      return !v.empty() && v.find('|') == std::string::npos && all.find("|" + v + "|") != std::string::npos ? txt(v) : Old();
+    };
   o["subPrio"] = [](const std::string& v) { const std::string s = oldPriority(v); return s.empty() ? Old() : txt(s); };
   o["custModel"] = [](const std::string& v) { return txt(v); };
   o["loopRounds"] = [](const std::string& v) { return num(clampL(toInt(v), 1, 32)); };
@@ -179,7 +187,7 @@ std::optional<Stored> table(const st::Row& r, const std::string& key, const std:
   st::Value x;
   if (st::fromText(r, key, v.c_str(), x) != st::Fault::None) return std::nullopt;
   if (r.kind == st::Kind::Text) return txt(x.s);
-  if (r.id == st::Id::TtsProv || r.id == st::Id::SttProv) return txt(x.s);
+  if (r.flags & st::kNames && r.id != st::Id::SfxTheme) return txt(x.s);   // stored by its name
   return num(x.i);
 }
 

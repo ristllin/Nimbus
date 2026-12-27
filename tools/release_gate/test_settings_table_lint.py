@@ -27,6 +27,9 @@ E2_ROWS_H = ROOT / "lib" / "core" / "include" / "nimbus" / "orch" / "e2_settings
 # A field the page posts in a newer form only: the older one stays a row (the same writer, the same check).
 OLDER_FORM = {"mrate": "mrate2"}
 UI_DIR = ROOT / "include" / "web"
+# Lane E2-ABL1: the switches and choices of the Abilities page. The page takes their names from GET /api/abilities
+# (onField, byField) and posts them to /api/orch, which takes every row of the table (tableFields).
+ABILITY_ROWS = {"searchOn", "searchBy", "imageOn", "imageBy", "voiceInOn"}
 
 
 def _block(src: str, start: str, end: str) -> str:
@@ -99,6 +102,8 @@ def web_fields(webui: str, web_memory: str, consts: dict[str, str], params: list
     # them); before the table, applyOrchField's own e2_ branch took them.
     if 'n.startsWith("e2_")' in orch or "tableFields(r, touched, fieldErr)" in webui:
         fields |= {v for k, v in consts.items() if k.startswith("kSetting") and v.startswith("e2_")}
+    if "tableFields(r, touched, fieldErr)" in webui:
+        fields |= ABILITY_ROWS
     config = _block(webui, 's_server.on("/api/config", HTTP_POST', "s_server.on(")
     fields |= set(re.findall(r'hasParam\("(\w+)", true\)', config))
     if "day::kSettingKey" in config:
@@ -137,9 +142,15 @@ def posted(key: str, page: str, e2_rows: set[str]) -> bool:
         return "['p_'+p.key]" in page
     if key in e2_rows:
         return "data-e2=1" in page
+    if key in ABILITY_ROWS:
+        return ability_cards(page)
     key = OLDER_FORM.get(key, key)
     name = re.escape(key)
     return bool(re.search(r"\b(?:id|data-k)=" + name + r"\b|['\"]" + name + r"|\b" + name + r"\s*:", page))
+
+
+def ability_cards(page: str) -> bool:
+    return "/api/abilities" in page and ".onField" in page and ".byField" in page
 
 
 def missing_on_page(fields: set[str], rows: list[dict], page: str, e2_rows: set[str] = frozenset()) -> list[str]:
@@ -147,6 +158,8 @@ def missing_on_page(fields: set[str], rows: list[dict], page: str, e2_rows: set[
     out = []
     for r in rows:
         key = r["key"]
+        if key in ABILITY_ROWS and "/api/abilities" not in page:
+            continue  # until the page's own lane lands the Abilities page; from then on it must post them
         taken = key in fields or (r["prefix"] and any(f.startswith(key) for f in fields))
         if not taken or not posted(key, page, e2_rows):
             out.append(key)
@@ -217,6 +230,13 @@ def test_a_row_the_page_does_not_take_fails():
     src["page"] = src["page"].replace("sfxLvlO", "sfxLvlGone")
     _, missing = _check(src)
     assert "capProbeH" in missing and "sfxLvlO" in missing, missing
+
+
+def test_an_abilities_page_that_posts_no_choice_fails():
+    src = _sources()
+    src["page"] = src["page"].replace(".byField", ".gone") + "\nJ('/api/abilities')"
+    _, missing = _check(src)
+    assert set(missing) == ABILITY_ROWS, missing
 
 
 def test_a_removed_web_page_only_row_fails():

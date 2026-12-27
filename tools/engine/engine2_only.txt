@@ -112,3 +112,4 @@ src/sys/tls_resume.cpp
 
 # E2-ABL1: the device side of the ability table (search, pictures, voice: who does it and at what price).
 src/agent/ability_device.cpp
+src/net/abilities_routes.cpp

@@ -1,6 +1,7 @@
 #pragma once
 #include <Arduino.h>
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -335,6 +336,16 @@ bool   embedLocked();        // true once the first vector was embedded
 String sttProvider();
 String ttsProvider();
 String ttsVoice();       // selected TTS voice id/slug ("" = provider default)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-ABL1 (nimbus/orch/ability_route.h reads both): who searches the web and makes pictures, what is switched off
+// and which notice went out, as one number (0 = everything automatic and on; no key is written for that).
+uint32_t abilitySetting();
+// Read, changed by `edit` and stored under one lock: the page, the assistant and the notice each change their own part.
+[[nodiscard]] bool changeAbilitySetting(const std::function<uint32_t(uint32_t)>& edit);
+// Cumulo's last list of abilities as sent, on flash ("" = none). Written only when it differs; "" removes the file.
+std::string routerAbilities();
+[[nodiscard]] bool setRouterAbilities(const std::string& json);
+#endif
 String theme();          // LED colour theme slug (default "teal")
 // Display panel fitted to this device: "eink" (default) | "tft". Hardware
 // identity - selects the display AND input driver at boot, so a change needs a

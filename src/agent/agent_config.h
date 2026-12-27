@@ -336,6 +336,7 @@ static_assert(ORCH_TURN_MIN_LARGEST_BLOCK == nimbus::cloud::kRelayHeapFloorLarge
 #define AKEY_STT_PROVIDER   "sttProv"        // "mistral"|"openai" (voice -> text)
 #define AKEY_TTS_PROVIDER   "ttsProv"        // "mistral"|"openai" (text -> voice)
 #define AKEY_TTS_VOICE      "ttsVoice"       // voice id/slug ("" = provider default)
+#define AKEY_ABILITIES      "abil"           // who searches, makes pictures, listens; off; told: one number (E2-ABL1, nimbus/orch/ability_route.h)
 #define AKEY_THEME          "theme"          // LED colour theme (default "teal")
 // Display setting for THIS device (frozen NVS key): "eink" is a legacy value (the
 // default and the shipped config) | "tft" (2.8" ILI9341 + XPT2046 touch). It is

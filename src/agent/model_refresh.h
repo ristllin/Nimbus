@@ -58,7 +58,8 @@ bool pending(const char* provider);
 
 // The Telegram poll task's staged work (main.cpp stagedWorkPending / stagedWorkRun): a
 // refresh whose own task does not fit in one internal block runs on that task, at its
-// loop top, never inside a turn (nimbus::orch::refreshRoute).
+// loop top, never inside a turn (nimbus::orch::refreshRoute). Engine 2: also the notice of
+// a new ability with its price (ability_device.h, lane E2-ABL1), when no refresh waits.
 bool stagedPending();
 void runStaged();
 

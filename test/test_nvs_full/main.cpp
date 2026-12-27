@@ -2362,6 +2362,8 @@ static void test_every_moved_key_runs_the_four_migration_legs() {
 // One was ruled in (ruling 441, lane E2-FIX611, v6.1.0): "nimbus_pins", the pinned parameter values, 2
 // to 6 entries and none where nothing is pinned. It cannot be a flash file: it is read
 // before the file system is mounted, and in Notifier mode that is never mounted.
+// A second by design v6.5.0 B5 (lane E2-ABL1): "abil", one number that holds every choice of the Abilities page. None is
+// written while everything is automatic and on.
 static void test_zero_new_nvs_keys() {
   // The AKEY_* definitions and the reserve table, frozen at v4.5.16 (98137e0d).
   const std::regex def(R"re(#define\s+AKEY_\w+\s+"([^"]+)")re");
@@ -2369,7 +2371,7 @@ static void test_zero_new_nvs_keys() {
   TEST_ASSERT_TRUE(akeys.size() >= 100);
   size_t rows = 0;
   nvsKeyTable(&rows);
-  TEST_ASSERT_TRUE_MESSAGE(rows <= 134 /* 133, and nimbus_pins: ruling 441 */, "the reserve table grew: a new settings-storage key");
+  TEST_ASSERT_TRUE_MESSAGE(rows <= 135 /* 133, nimbus_pins (ruling 441) and abil (design v6.5.0) */, "the reserve table grew: a new settings-storage key");
   TEST_ASSERT_TRUE_MESSAGE(akeys.size() <= 116, "a new AKEY_ definition: a new settings-storage key");
   // Every defined key has a row (the class guard), so the row count bounds the keys.
   for (const auto& k : akeys) assertClassified("solide", k, "agent_config.h");

@@ -1,10 +1,218 @@
 #include "ability_device.h"
 
-// ability_device - see the header. Step 0b: the hook stands, its body is the lane's next step.
+#include <atomic>
+#include <memory>
+#include <mutex>
+
+#ifdef ARDUINO
+#include <WiFiClientSecure.h>
+
+#include "../sys/net_util.h"   // tlsSetup, tlsClose, connectHost
+#endif
+#include "../sys/agent_log.h"
+#include "agent_config.h"      // CUMULO_HOST_DEFAULT, MISTRAL_HOST
+#include "device_notice.h"     // toOwner
+#include "fs_atomic.h"         // flashMounted
+#include "model_refresh.h"     // request: the list of a Cumulo key that has none stored
+#include "nimbus/orch/head_switch.h"      // parkPause, pauseHolds
+#include "nimbus/orch/safety_activity.h"  // cumuloHostFromBase
+#include "store.h"
+#include "transport_tls.h"     // deviceProviderDeps
+
 namespace agent {
 namespace ability {
 
-void afterCumuloList(uint32_t budgetMs) { (void)budgetMs; }
+namespace {
+
+namespace orch = nimbus::orch;
+constexpr uint32_t kFirstLookMs = 60000;    // the first turns after a start go first
+constexpr uint32_t kLookEveryMs = 30000;
+constexpr char kCumulo[] = "cumulo";
+
+// Cumulo's list as last stored, and which of its routes were refused since. The turn task, the web server's and the
+// main loop read it.
+std::mutex g_mx;
+orch::RouterAbilities g_list;
+bool g_loaded = false;
+uint8_t g_gone = 0;
+
+std::atomic<bool> g_asked{false};      // this start's one request for a list that is not there
+std::atomic<bool> g_newToTell{false};
+std::atomic<uint32_t> g_toldNow{0};    // bits handed over since the start: said once even when they could not be stored
+
+orch::RouterAbilities list(uint8_t* gone = nullptr) {
+  std::lock_guard<std::mutex> lk(g_mx);
+  if (!g_loaded && agent::flashMounted()) {
+    orch::parseRouterAbilities(store::routerAbilities(), g_list);
+    g_loaded = true;
+  }
+  if (gone) *gone = g_gone;
+  return g_list;
+}
+
+void setList(const orch::RouterAbilities& now) {
+  std::lock_guard<std::mutex> lk(g_mx);
+  g_list = now;
+  g_loaded = true;
+  g_gone = 0;
+}
+
+bool keyed(orch::Who w) {
+  switch (w) {
+    case orch::Who::Cumulo:    return store::hasCumuloKey();
+    case orch::Who::OpenAI:    return store::hasOpenaiKey();
+    case orch::Who::Anthropic: return store::hasAnthropicKey();
+    case orch::Who::Mistral:   return store::hasMistralKey();
+    case orch::Who::Zai:       return store::hasZaiKey();
+    case orch::Who::Tavily:    return store::hasTavilyKey();
+    default:                   return false;
+  }
+}
+
+// A read of the park, not an ask: this runs on every tool listing, and asking would spend a parked provider's one
+// re-check on nothing. Tavily has a budget and no park.
+bool open(orch::Who w, orch::PaidSeam seam, uint32_t now) {
+  const char* slug = orch::whoSlug(w);
+  if (w == orch::Who::Tavily) return !store::providerOverBudget(slug);
+  return !orch::pauseHolds(orch::parkPause(slug, seam, now, /*dueIsOpen=*/true));
+}
+
+orch::PaidSeam seamOf(orch::Ability a) {
+  switch (a) {
+    case orch::Ability::ImageMake: return orch::PaidSeam::ImageGen;
+    case orch::Ability::VoiceIn:   return orch::PaidSeam::Stt;
+    case orch::Ability::VoiceOut:  return orch::PaidSeam::Tts;
+    default:                       return orch::PaidSeam::Chat;
+  }
+}
+
+std::string newNotice(uint32_t& told) {
+  orch::AbilityView v = view();
+  v.setting |= g_toldNow.load();
+  return orch::abilityNotice(v, /*hosted=*/false, told);
+}
+
+}  // namespace
+
+#ifdef ARDUINO
+// The answer's status, and its body (at most the largest list this reads, past which it is no list).
+static int getList(const Door& door, uint32_t budgetMs, std::string& body) {
+  const uint32_t deadline = millis() + budgetMs;
+  auto inTime = [deadline] { return (int32_t)(millis() - deadline) < 0; };
+  WiFiClientSecure c;
+  tlsSetup(c);
+  c.setHandshakeTimeout(12);
+  c.setConnectionTimeout(budgetMs);
+  if (!connectHost(c, door.host.c_str(), 443, (int32_t)budgetMs)) {
+    tlsClose(c);
+    return 0;
+  }
+  c.printf("GET /router/abilities HTTP/1.0\r\nHost: %s\r\nAuthorization: Bearer %s\r\n", door.host.c_str(), door.key.c_str());
+  c.print("Accept-Encoding: identity\r\nUser-Agent: Nimbus\r\nConnection: close\r\n\r\n");
+  std::string raw;
+  while (inTime() && raw.size() < orch::kRouterAbilitiesMax + 2048) {
+    if (c.available()) raw += char(c.read());
+    else if (!c.connected()) break;
+    else vTaskDelay(1);
+  }
+  tlsClose(c);
+  const size_t head = raw.find("\r\n\r\n");
+  if (head == std::string::npos) return 0;
+  body = raw.substr(head + 4);
+  return atoi(raw.c_str() + raw.find(' ') + 1);
+}
+#else
+int getList(const Door& door, uint32_t budgetMs, std::string& body);   // test_ability_device answers
+#endif
+
+orch::AbilityView view(orch::PaidSeam seam) {
+  orch::AbilityView v;
+  const uint32_t now = millis();
+  v.setting = store::abilitySetting();
+  for (uint8_t i = uint8_t(orch::Who::Cumulo); i <= uint8_t(orch::Who::Tavily); ++i) {
+    const orch::Who w = orch::Who(i);
+    if (!keyed(w)) continue;
+    v.keyed |= orch::whoBit(w);
+    if (open(w, seam, now)) v.open |= orch::whoBit(w);
+  }
+  v.voiceInProv = store::sttProvider().c_str();
+  v.voiceOutProv = store::ttsProvider().c_str();
+  v.voiceOutOn = store::ttsEnabled();
+  v.router = list(&v.gone);
+  return v;
+}
+
+orch::AbilityState state(orch::Ability a) { return orch::abilityState(a, view(seamOf(a))); }
+
+providers::ProviderDeps deps() {
+  providers::ProviderDeps pd = deviceProviderDeps();
+  pd.abilityView = [] { return view(); };
+  pd.cumuloHead = [](providers::ProviderDeps& d) {
+    d.routerBase = [] { return std::string(doorOf(orch::Who::Cumulo).host.c_str()); };
+    d.routerKey = [] { return std::string(store::cumuloKey().c_str()); };
+  };
+  return pd;
+}
+
+Door doorOf(orch::Who who) {
+  switch (who) {
+    case orch::Who::OpenAI:  return {"api.openai.com", store::openaiKey()};
+    case orch::Who::Mistral: return {MISTRAL_HOST, store::mistralKey()};
+    case orch::Who::Cumulo:
+      return {orch::cumuloHostFromBase(store::cumuloBase().c_str(), CUMULO_HOST_DEFAULT).c_str(), store::cumuloKey()};
+    default: return {};
+  }
+}
+
+void routeRefused(orch::Ability a) {
+  std::lock_guard<std::mutex> lk(g_mx);
+  g_gone |= orch::abilityBit(a);
+  alogf("abilities: cumulo's route %u is not there; closed until its next list", (unsigned)a);
+}
+
+void afterCumuloList(uint32_t budgetMs) {
+  std::string body;
+  const int status = getList(doorOf(orch::Who::Cumulo), budgetMs, body);
+  orch::RouterAbilities now;
+  const bool read = status == 200 && body.size() <= orch::kRouterAbilitiesMax && orch::parseRouterAbilities(body, now);
+  alogif("abilities: cumulo's list: HTTP %d, %u bytes%s", status, (unsigned)body.size(), read ? "" : ", not used");
+  if (!read && status != 404) return;   // no answer, or none this version can read: what is stored stands
+  if (!store::setRouterAbilities(read ? body : std::string())) return;
+  setList(now);
+}
+
+void begin() { std::lock_guard<std::mutex> lk(g_mx); }
+
+void tick(uint32_t nowMs) {
+  static uint32_t s_next = kFirstLookMs;
+  if ((int32_t)(nowMs - s_next) < 0) return;
+  s_next = nowMs + kLookEveryMs;
+  if (!g_asked.load() && store::hasCumuloKey()) {
+    g_asked.store(true);
+    if (list().empty()) model_refresh::request(kCumulo, "abilities");
+  }
+  uint32_t told = 0;
+  g_newToTell.store(!newNotice(told).empty());
+}
+
+bool noticePending() { return g_newToTell.load(); }
+
+void sendNotice() {
+  g_newToTell.store(false);
+  uint32_t told = 0;
+  const std::string text = newNotice(told);
+  if (text.empty() || !notice::toOwner(String(text.c_str()), nullptr)) return;   // not accepted: the next look asks again
+  g_toldNow.fetch_or(told);
+  if (!store::changeAbilitySetting([told](uint32_t now) { return now | told; }))
+    alog("abilities: the notice was sent, but that could not be stored");
+}
+
+std::string pageJson() {
+  orch::AbilityView v = view();
+  v.chatProv = store::resolvedOrchHost().c_str();
+  v.memoryProv = store::embedProvider().c_str();
+  return orch::abilitiesJson(v, /*hosted=*/false);
+}
 
 }  // namespace ability
 }  // namespace agent

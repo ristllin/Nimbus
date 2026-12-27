@@ -31,6 +31,7 @@ nimbus::Config cfg;                         // the main task's config: the batte
 constexpr int kParams = (int)nimbus::Param::COUNT;
 nimbus::orch::settings::Staged pend[kParams];
 int32_t pendV[kParams];
+uint32_t abil = 0;   // the abilities' one number (AKEY_ABILITIES)
 bool haveProf = false;
 int32_t pendProf = 0, userProf = 1;   // the owner's battery mode: Balanced
 void drain() {   // loopWeb
@@ -48,6 +49,7 @@ void reset() {
   for (int p = 0; p < kParams; ++p) pend[p] = nimbus::orch::settings::Staged::None;
   haveProf = false;
   userProf = 1;
+  abil = 0;
   slots.clear();
   written.clear();
   staged.clear();
@@ -112,6 +114,18 @@ String subModel(const String& p) { return String(fake::get("subM_" + p.std()).c_
 bool setOrchModel(const String& p, const String& v) { return fake::put("orchM_" + p.std(), v.c_str()); }
 bool setSubModel(const String& p, const String& v) { return fake::put("subM_" + p.std(), v.c_str()); }
 bool hasCumuloKey() { return fake::keyed; }
+bool hasTavilyKey() { return fake::keyed; }
+uint32_t abilitySetting() { return fake::abil; }
+// One number: the part a change touched is its slot ("abil:7" who searches, "abil:8" its switch, ...), a told bit is not.
+bool changeAbilitySetting(const std::function<uint32_t(uint32_t)>& edit) {
+  const uint32_t now = edit(fake::abil), part = (now ^ fake::abil) & 0x0FFFFFFFu;
+  const char* slot = part & 0x7u ? "abil:searchBy" : part & 0x8u ? "abil:searchOn" : part & 0x70u ? "abil:imageBy"
+                     : part & 0x80u ? "abil:imageOn" : part ? "abil:voiceInOn" : "";
+  if (fake::full) return false;
+  fake::abil = now;
+  if (*slot) fake::put(slot, std::to_string(now));
+  return true;
+}
 bool providerHasKey(const String&) { return fake::keyed; }
 nimbus::orch::tx::EngineSettings e2Settings() {
   namespace tx = nimbus::orch::tx;
@@ -236,7 +250,8 @@ std::string fittingText(const st::Row& r, bool high) {
   if (r.kind == st::Kind::Int || r.kind == st::Kind::Param)
     return std::to_string(high ? hi : (r.check == st::Check::Cap ? 100 : lo == 0 && hi > 0 ? 1 : lo));
   if (r.kind == st::Kind::Choice) {
-    const std::string c(st::choicesOf(r));
+    std::string c(st::choicesOf(r));
+    if (c.rfind("auto|", 0) == 0) c.erase(0, 5);   // the default: storing it writes nothing
     return high ? c.substr(c.rfind('|') + 1) : c.substr(0, c.find('|'));
   }
   return fittingWords(r, high);
@@ -346,6 +361,40 @@ static void test_a_refused_write_stores_nothing() {
   }
 }
 
+// E2-ABL1: five settings in one number. A change on the page, which shows the price beside the switch, counts as told; the
+// assistant's does not: what is new still waits for its notice. A provider with no key is refused, in the page's words.
+static void test_an_ability_is_told_by_the_page_and_never_by_the_assistant() {
+  using nimbus::orch::Ability;
+  using nimbus::orch::Who;
+  const st::Writer page = agent::settings::deviceWriter(), assistant = agent::settings::assistantWriter();
+  std::string err;
+  st::Value v;
+  const st::Row& on = *st::find("searchOn");
+  v.i = 0;
+  TEST_ASSERT_EQUAL(int(st::Outcome::Applied), int(st::write(on, "searchOn", v, assistant, err)));
+  TEST_ASSERT_FALSE(nimbus::orch::abilityOn(fake::abil, Ability::Search));
+  v.i = 1;
+  TEST_ASSERT_EQUAL(int(st::Outcome::Applied), int(st::write(on, "searchOn", v, assistant, err)));
+  TEST_ASSERT_EQUAL_MESSAGE(0, fake::abil, "off and on again by the assistant leaves the number as it was");
+  st::fromText(*st::find("imageBy"), "imageBy", "openai", v);
+  TEST_ASSERT_EQUAL(int(st::Outcome::Applied), int(st::write(*st::find("imageBy"), "imageBy", v, page, err)));
+  TEST_ASSERT_EQUAL(int(Who::OpenAI), int(nimbus::orch::abilityBy(fake::abil, Ability::ImageMake)));
+  TEST_ASSERT_TRUE(nimbus::orch::abilityTold(fake::abil, Ability::ImageMake));
+  TEST_ASSERT_FALSE(nimbus::orch::abilityTold(fake::abil, Ability::Search));
+  TEST_ASSERT_EQUAL_STRING("openai", agent::settings::currentText("imageBy").c_str());
+  fake::keyed = false;
+  const uint32_t before = fake::abil;
+  st::fromText(*st::find("searchBy"), "searchBy", "tavily", v);
+  for (const st::Writer& w : {page, assistant}) {
+    err.clear();
+    TEST_ASSERT_FALSE(w.set(st::Id::SearchBy, "searchBy", v, err));
+    TEST_ASSERT_EQUAL_STRING("There's no Tavily key yet. Add one under Assistant > Abilities.", err.c_str());
+    TEST_ASSERT_EQUAL(before, fake::abil);
+  }
+  st::fromText(*st::find("imageBy"), "imageBy", "auto", v);   // back to automatic needs no key
+  TEST_ASSERT_TRUE(page.set(st::Id::ImageBy, "imageBy", v, err));
+}
+
 // A fresh device: nothing stored. Every row reads either its built-in value or nothing (never a value its own row
 // refuses), and the first change is written.
 static void test_a_fresh_device_reads_defaults_and_takes_the_first_change() {
@@ -452,6 +501,7 @@ int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_row_has_one_setter_and_reads_back_what_it_stored);
   RUN_TEST(test_a_refused_write_stores_nothing);
+  RUN_TEST(test_an_ability_is_told_by_the_page_and_never_by_the_assistant);
   RUN_TEST(test_a_fresh_device_reads_defaults_and_takes_the_first_change);
   RUN_TEST(test_a_param_set_to_its_preset_value_is_pinned);
   RUN_TEST(test_a_confirmed_price_stores_exactly_the_shown_figures);

@@ -1255,6 +1255,37 @@ bool setVerify(const String& provider, int8_t r, uint32_t ts) {
 String sttProvider() { return getStrQuiet(AKEY_STT_PROVIDER, STT_DEFAULT_PROVIDER); }
 String ttsProvider() { return getStrQuiet(AKEY_TTS_PROVIDER, TTS_DEFAULT_PROVIDER); }
 String ttsVoice()    { return getStrQuiet(AKEY_TTS_VOICE, ""); }
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+uint32_t abilitySetting() { return (uint32_t)solide::memory::getInt(AKEY_ABILITIES, 0); }
+bool changeAbilitySetting(const std::function<uint32_t(uint32_t)>& edit) {
+  static std::mutex s_editMx;
+  std::lock_guard<std::mutex> lk(s_editMx);
+  const uint32_t was = abilitySetting(), now = edit(was);
+  return now == was || putInt(AKEY_ABILITIES, (int32_t)now);
+}
+
+static constexpr char kRouterAbilitiesFile[] = "/data/abilities_cumulo.json";
+static std::mutex g_routerAbilitiesMx;   // the work task writes the file, any task's first look reads it
+static std::string routerAbilitiesLocked() {
+  if (!agent::flashMounted() || !LittleFS.exists(kRouterAbilitiesFile)) return std::string();
+  File f = LittleFS.open(kRouterAbilitiesFile, "r");
+  const String all = f ? f.readString() : String();
+  if (f) f.close();
+  return std::string(all.c_str(), all.length());
+}
+std::string routerAbilities() {
+  std::lock_guard<std::mutex> lk(g_routerAbilitiesMx);
+  return routerAbilitiesLocked();
+}
+bool setRouterAbilities(const std::string& json) {
+  std::lock_guard<std::mutex> lk(g_routerAbilitiesMx);
+  if (!agent::flashMounted()) return false;
+  if (json == routerAbilitiesLocked()) return true;
+  if (json.empty()) return LittleFS.remove(kRouterAbilitiesFile);
+  LittleFS.mkdir("/data");
+  return agent::writeFileAtomic(kRouterAbilitiesFile, json, "abilities");
+}
+#endif
 String theme()       { return getStrQuiet(AKEY_THEME, "teal"); }
 // Default "tft": the colour panel is the only supported display (e-ink removed in
 // v4.4), so a fresh or NVS-erased device comes up on it with no misconfiguration

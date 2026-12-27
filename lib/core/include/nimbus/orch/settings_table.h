@@ -64,6 +64,7 @@ enum class Id : uint8_t {
   DevName, DevTz, DayStart, SleepOvr, BrightOvr, TtsOn, TtsVoice, TtsProv, SttProv, HeadModel, SubModel, SubPrio,
   MidFail, OrchTrace, LoopRounds, E2Setting, CustModel, CapProbe, CapProbeH,
   SpendFigure, ProviderLimit, Rates, ModelRate, LoopDeadline,
+  SearchOn, SearchBy, ImageOn, ImageBy, VoiceInOn,   // E2-ABL1: parts of one stored number (nimbus/orch/ability_route.h)
   Count
 };
 
