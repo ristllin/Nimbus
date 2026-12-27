@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <map>
 
+#include "nimbus/orch/blob_store.h"     // blobHashOf
 #include "nimbus/orch/history_rows.h"   // kClockValidHours
 #include "nimbus/orch/owner_prefs.h"    // OwnerPrefs::parse - the earlier engine's rules file (R5)
 #include "nimbus/orch/tx/digest.h"       // parseSummary - the mirror's text (P5)
@@ -69,6 +70,7 @@ DayRow dayRowOf(const EpisodicMessage& m) {
   r.role = roleOf(m);
   if (hasTag(m.tags, "ev:ntc")) r.role = RowRole::Other;   // E2-NTC1: a device notice's row is no one's words (the note is)
   r.photo = m.kind == MsgKind::Image;
+  if (r.photo) r.photoFile = blobHashOf(m.blobPath);
   r.media = r.role == RowRole::Owner && m.kind != MsgKind::Message;
   // Telegram's rows ("sent:<epoch>" first) are left out: that note is served again until its turn ran, and it may be a forward.
   r.spoken = r.media && m.kind == MsgKind::Audio && !m.text.empty() && m.tags.compare(0, 5, "sent:") != 0;

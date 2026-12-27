@@ -632,6 +632,7 @@ tx::SearchDeps HistoryTools::depsFor(const TurnCtx& turn, bool own, uint32_t g, 
   }
   sd.itemOutside = storedOutside;
   sd.unsearched = texts::device_notes::kClosedHere;
+  sd.oldText = oldRowText;
   // E2-C2 round 3: the deps live only inside this call, while `turn` does: no copy of the turn is kept.
   sd.withheld = [this, t = &turn](const tx::Item& it) {
     const bool held = connectorHeld(it.cp, *t);
@@ -788,6 +789,11 @@ tx::Status assistantOutside(tx::TxFiles& files, const TurnCtx& turn, const tx::I
 }
 }  // namespace
 
+namespace {
+// An owner message may be an earlier-engine row's (Item::m).
+std::string shownText(const tx::Item& it, const std::string& body) { return it.m ? oldRowText(body) : body; }
+}  // namespace
+
 ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset, size_t limit,
                                   const std::string& cleared) {
   tx::ReadOnlyCounted files(*d_.files, d_.nowMs, card_);
@@ -814,7 +820,7 @@ ToolOutput HistoryTools::viewItem(const TurnCtx& turn, uint64_t q, size_t offset
   if (!st.ok()) return fail(std::string(R::kCardStopped));
   const std::string when = whenOf(it.t, it.kind == tx::ItemKind::User ? it.tzMinutes : tz(it.t));
   const std::string id = cleared + "r" + std::to_string(q);
-  const std::string& shown = body;
+  const std::string shown = shownText(it, body);
   ToolOutput out = ok(page(label(id, when, sourceOfItem(it.kind), it.n, outside, !cleared.empty()) + " " +
                                std::to_string(total),
                            outside ? framed(shown) : shown, offset, total, body.size()));
@@ -862,6 +868,7 @@ ToolOutput HistoryTools::viewOld(const TurnCtx& turn, uint64_t row, size_t offse
   tx::DayRow r;
   bool found = false, cleared = false;
   tx::Status st = rowById(*old, row, r, found, card_);
+  r.text = oldRowText(r.text);
   if (st.ok() && found) st = clearedAfter(*old, row, cleared, card_);
   if (!st.ok()) return fail(std::string(R::kCardStopped));
   const bool conversation = r.role == tx::RowRole::Owner || r.role == tx::RowRole::Assistant;
@@ -879,21 +886,83 @@ ToolOutput HistoryTools::viewOld(const TurnCtx& turn, uint64_t row, size_t offse
   return out;
 }
 
+namespace {
+// Lane E2-MOV1: the newest row of one photo among the earlier engine's rows, read oldest first, that no /clear follows.
+struct OldPhoto {
+  std::string hash;   // the content hash of its file
+  tx::DayRow row;
+  bool found = false;
+  void page(std::vector<tx::DayRow>& rows) {
+    for (tx::DayRow& r : rows) {
+      const bool same = r.photo && !r.ours && r.photoFile == hash;
+      found = !r.clearBoundary && (found || same);
+      if (same) row = std::move(r);
+    }
+  }
+};
+bool budgetSpent(const tx::ReadStats& now, const tx::ReadStats& was) {
+  return now.bytes - was.bytes > tx::kSearchWindowBytes || now.totalMs - was.totalMs > tx::kSearchCardMs;
+}
+bool scanStopped(const tx::Status& st) {
+  return st.err == tx::Err::TooLarge && std::string(st.where) == "tx::findPhoto.budget";
+}
+}  // namespace
+
+// A photo the earlier engine was sent in this conversation is a row of its own that names its file. The row decides, never
+// a label in a text: a person can type one. Only rows after the chat's last /clear count: with the chat's record the
+// reading starts there and goes on past what the record knows; without it, from the first row.
+tx::Status HistoryTools::oldPhoto(const TurnCtx& turn, const std::string& hash, std::string& when, bool& found) {
+  tx::OldRows* old = turn.chatKey == turn.chatId ? oldFor(turn) : nullptr;   // the first conversation holds them
+  if (!old) return tx::Status::success();
+  tx::OldRecord rec;
+  if (!tx::readOldRecord(*d_.files, turn.chatKey, rec) || rec.unseen) rec = tx::OldRecord{};
+  OldPhoto photo;
+  photo.hash = hash;
+  const tx::ReadStats was = card_;
+  std::vector<tx::DayRow> rows;
+  bool end = false;
+  for (uint64_t after = rec.clr; !end;) {
+    rows.clear();
+    const tx::Status st = old->read(after, 0, tx::kOldPageRows, rows, end, card_);
+    if (!st.ok()) return st;
+    if (rows.empty()) break;
+    const uint64_t last = rows.back().id;
+    if (last <= after || budgetSpent(card_, was))
+      return tx::Status::fail(tx::Err::Io, "plain::oldPhoto.bound");   // not read through: never "not cleared"
+    photo.page(rows);
+    after = photo.found ? std::max(last, rec.seen) : last;
+    if (d_.pace) d_.pace();
+  }
+  found = photo.found;
+  if (found) when = hourOf(photo.row.t, tz(photo.row.t));
+  return tx::Status::success();
+}
+
+// The photo `ref` of this conversation: when it was sent. scanStopped: how far back the reading went is in `scan`.
+tx::Status HistoryTools::photoSent(const TurnCtx& turn, const std::string& ref, std::string& when, bool& found,
+                                   tx::PhotoScan& scan) {
+  tx::ReadOnlyCounted files(*d_.files, d_.nowMs, card_);
+  tx::Item owner;
+  scan.nowMs = d_.nowMs;
+  const tx::Status st = tx::findPhoto(files, turn.chatKey, ref, owner, found, scan);
+  if (found) when = whenOf(owner.t, owner.tzMinutes);
+  if (found || (!st.ok() && !scanStopped(st))) return st;
+  const tx::Status old = oldPhoto(turn, ref.substr(1), when, found);
+  return found || st.ok() ? old : st;
+}
+
 ToolOutput HistoryTools::viewPhoto(const TurnCtx& turn, const std::string& ref) {
   if (ref.size() > 17 || ref.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz", 1) != std::string::npos)
     return fail(R::kViewBadId);
-  tx::ReadOnlyCounted files(*d_.files, d_.nowMs, card_);
-  tx::Item owner;
+  std::string when;
   bool found = false;
   tx::PhotoScan scan;
-  scan.nowMs = d_.nowMs;
-  const tx::Status st = tx::findPhoto(files, turn.chatKey, ref, owner, found, scan);
-  if (st.err == tx::Err::TooLarge && std::string(st.where) == "tx::findPhoto.budget")   // the true reason
+  const tx::Status st = photoSent(turn, ref, when, found, scan);
+  if (scanStopped(st))   // the true reason
     return fail(R::kViewPhoto + ref + " " + R::kSearchMore + whenOf(scan.readFromT, tz(scan.readFromT)) +
                 R::kSearchBefore);
   if (!st.ok()) return fail(std::string(R::kCardStopped));
   if (!found) return fail(R::kViewNoItem);
-  const std::string when = whenOf(owner.t, owner.tzMinutes);
   const std::string head = R::kViewPhoto + ref + (when.empty() ? std::string() : " " + when);
   const bool shown = d_.photoReadable && d_.photoReadable(ref);
   logCall(turn, card_, head.size(), CallLog{kView, ref, shown ? size_t(1) : size_t(0), false, shown ? "ok" : "unread"});
