@@ -1,0 +1,6 @@
+{
+  "lane": "E2-REL642",
+  "allowance_bytes": 512,
+  "static_dram_bytes": 0,
+  "why": "v6.4.2: only the web page's cure (E2-PAGE1's commit 5df29f4d8) and the release texts, on v6.4.1. Code bytes (check_image_size.measure) at 0d3821c82 against the recorded baseline 05d47598b, five images built in one worktree on 27 Dec 2026: esp32s3 +102 B, esp32s3-cyd +102 B, esp32s3-cyd-35 +86 B, esp32s3-cyd-40 +86 B, test-e2 +134 B; the docs pack +26 B in each. Static DRAM +0 B in all five. The other twelve images were not built here. The engine-1 images carry the same page and get 0 B without this file, so the figure leaves them room. image_baseline.json and static_dram_ceilings.json stay at v6.4.1's figures (the orchestrator's word of 27 Dec 2026); v6.5.0 records all 17 again."
+}

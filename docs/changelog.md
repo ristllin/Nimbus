@@ -32,7 +32,12 @@ timezone and day start on the web page works again". The earlier engine (v5.2.x)
 
 ### Measured
 
-- The free room and the memory of the images follow with the next commit.
+- **Tests of the web page, on a computer:** two new tests open every screen in six states and press every control. All 109 cases passed. An
+  earlier form of them, run on the page of v6.4.1, failed in 25 of 96 cases.
+- **All tests of the web page:** 1,154 passed and 10 failed in one run on a very busy computer. Each of the 10 passed when it was run again.
+- **Free room for an update:** 463,056 B on the Nimbus Classic, 429,808 B on the Freenove 2.8 inch board, 429,744 B on the 3.5 and 4.0 inch
+  boards; our minimum is 300,000 B. The images are 112 to 128 B larger than those of v6.4.1.
+- **Internal memory the firmware takes for itself at the start:** unchanged in all four images.
 
 ### Known limits
 
