@@ -5,7 +5,9 @@
 #include <LittleFS.h>
 #include <WiFiClientSecure.h>
 
-#include "../../sys/net_util.h"      // tlsClose
+#ifdef ARDUINO
+#include "../../sys/net_util.h"      // tlsClose (on the host: device_fakes/WiFiClientSecure.h)
+#endif
 #include "../../sys/tls_arbiter.h"   // single-TLS arena
 #include "../agent_config.h"         // CUMULO_HOST_DEFAULT
 #include "../provider_gate.h"        // the one per-provider park (L19-8)
