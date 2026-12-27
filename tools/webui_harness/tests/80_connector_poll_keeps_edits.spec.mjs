@@ -79,6 +79,9 @@ test('the poll stops once polling is paused', async ({ page }) => {
   const state = { body: payload(true, 'checking', 2) };
   await openConnectors(page, state);
   await page.evaluate(() => { _authPaused = true; });
+  // Opening asks twice (the page's start, the tab). A request of the test's own goes behind them: once it is answered,
+  // both are counted.
+  await page.evaluate(() => fetch('/api/connectors').then((r) => r.text()));
   const before = state.calls;
   await page.evaluate(() => loadConnectors(true));
   await page.waitForTimeout(4600);
