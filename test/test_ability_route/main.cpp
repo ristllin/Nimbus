@@ -815,6 +815,39 @@ void test_the_page_names_every_state() {
   TEST_ASSERT_EQUAL_STRING("tavily", Page(v).card("search")["now"] | "");
 }
 
+// What the page cannot know from the state alone comes as a sentence beside it (review 2, rows-words 4 and 5).
+void test_the_page_says_why_in_a_sentence() {
+  AbilityView v = with({Who::Cumulo});
+  v.unread = true;   // no answer for Cumulo's list came yet: nobody knows what it offers
+  const std::string unread = "Couldn't read Cumulo's list of abilities yet. Press Verify under Assistant > Models.";
+  for (const char* id : {"search", "image"}) {
+    TEST_ASSERT_EQUAL_STRING("not_read", Page(v).card(id)["state"] | "");
+    isText(unread, Page(v).card(id)["why"] | "");
+  }
+  TEST_ASSERT_EQUAL_STRING("ok", Page(v).card("voice_in")["state"] | "");   // as before v6.5.0, list or none
+  isText(unread, abilityPickRefusal(Ability::Search, v, Who::Cumulo));
+  isText(unread, abilityPickRefusal(Ability::ImageMake, v, Who::Cumulo));
+  v.router = listOf(kList);   // a list: what it says counts
+  TEST_ASSERT_EQUAL_STRING("not_told", Page(v).card("search")["state"] | "");
+
+  AbilityView own = with({Who::OpenAI, Who::Cumulo});
+  own.router = listOf(kList);
+  own.voiceInProv = own.voiceOutProv = "openai";
+  own.ended = whoBit(Who::OpenAI);   // its provider has no voice any more
+  isState(AbilityState::Ended, abilityState(Ability::VoiceOut, own));
+  isState(AbilityState::Ended, abilityState(Ability::VoiceOut, own, true));
+  TEST_ASSERT_FALSE_MESSAGE(abilityRoute(Ability::VoiceOut, own).known, "nobody is asked for it again");
+  TEST_ASSERT_EQUAL_STRING("ended", Page(own).card("voice_out")["state"] | "");
+  isText("OpenAI's voice is no longer offered. Choose another one under Assistant > Abilities.", Page(own).card("voice_out")["why"] | "");
+  TEST_ASSERT_EQUAL_STRING("", Page(own).card("voice_out")["now"] | "(none)");
+  isState(AbilityState::Ok, abilityState(Ability::VoiceIn, own));   // listening is another service
+  own.voiceOutProv = "cumulo";
+  isState(AbilityState::Ok, abilityState(Ability::VoiceOut, own));
+  own.voiceOutOn = false;
+  isState(AbilityState::Off, abilityState(Ability::VoiceOut, own));
+  for (const char* id : {"search", "image", "voice_in", "voice_out"}) TEST_ASSERT_TRUE(Page(cumulo()).card(id)["why"].isNull());
+}
+
 void test_the_page_names_the_price_of_who_would_do_it() {
   isPrice("About 2 credits a picture, 8 at most", cumulo(), "image");
   isPrice("1 credit a minute or less", cumulo(), "voice_in");
@@ -948,6 +981,7 @@ int main(int, char**) {
   RUN_TEST(test_pictures_told_then_the_tavily_key_goes_search_is_still_told_first);
   RUN_TEST(test_the_page_gets_the_cards_in_order);
   RUN_TEST(test_the_page_names_every_state);
+  RUN_TEST(test_the_page_says_why_in_a_sentence);
   RUN_TEST(test_the_page_names_the_price_of_who_would_do_it);
   RUN_TEST(test_a_choice_can_be_picked_only_when_it_would_work);
   RUN_TEST(test_a_refused_choice_says_what_is_missing);

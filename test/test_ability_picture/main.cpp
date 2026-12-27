@@ -281,6 +281,37 @@ static void test_what_never_left_costs_nothing() {
   TEST_ASSERT_EQUAL(0, (int)fake::hosts.size() + (int)fake::metered.size());
 }
 
+// Nobody knows yet what Cumulo's key may do: not now, and no request; never "no picture came".
+static void test_a_list_that_was_not_read_yet_is_not_now() {
+  keys({Who::Cumulo});
+  fake::view.unread = true;
+  const auto p = draw({});
+  TEST_ASSERT_EQUAL(0, (int)fake::hosts.size());
+  TEST_ASSERT_EQUAL_STRING(agent::plain::texts::tool_results::kAbilityPaused, p.why.c_str());
+  TEST_ASSERT_EQUAL(0, fake::refusedRoutes);
+}
+
+// Cumulo has two large sets of pictures in work already: nothing was sent or billed. One plain refusal for this try: the
+// key is not paused, the route is not closed, and neither the next row nor another payer is asked.
+static void test_a_busy_cumulo_is_only_busy() {
+  const std::string two = R"({"v":1,"abilities":[{"id":"image","open":true,"via":[
+    {"upstream":"openai","path":"/v1/images/generations","model":"gpt-image-2.5-flare","quality":"medium"},
+    {"upstream":"openai","path":"/v1/images/generations","model":"gpt-image-2.6-flare","quality":"low"}]}]})";
+  keys({Who::Cumulo, Who::OpenAI}, two.c_str());
+  fake::view.setting = orch::withTold(orch::withBy(0, orch::Ability::ImageMake, Who::Cumulo), orch::Ability::ImageMake, Who::Cumulo, true);
+  const char* busy = R"({"error":"large_answer_busy","reason":"large_answer_busy","retryable":true,"retryAfterMs":2000,"charged":false})";
+  const auto p = draw({http(429, busy), http(200, std::string("{") + kPicture + "}")});
+  TEST_ASSERT_TRUE(p.bytes == nullptr);
+  TEST_ASSERT_EQUAL(1, (int)fake::hosts.size());
+  TEST_ASSERT_EQUAL_STRING("cumulo.example", fake::hosts[0].c_str());
+  TEST_ASSERT_FALSE(fake::parked);
+  TEST_ASSERT_EQUAL(0, fake::refusedRoutes);
+  TEST_ASSERT_EQUAL(0, (int)fake::metered.size());
+  TEST_ASSERT_TRUE_MESSAGE(has(p.why, "large_answer_busy"), p.why.c_str());
+  TEST_ASSERT_TRUE(orch::parkKindForProvider("cumulo", 429, busy) == orch::ParkKind::None);
+  TEST_ASSERT_TRUE(draw({http(200, std::string("{") + kPicture + "}")}).bytes != nullptr);
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_an_own_key_draws_with_the_tables_model);
@@ -293,5 +324,7 @@ int main(int, char**) {
   RUN_TEST(test_a_usage_that_cannot_be_read_counts_what_the_quality_costs);
   RUN_TEST(test_over_a_monthly_limit_no_picture_is_asked_for);
   RUN_TEST(test_what_never_left_costs_nothing);
+  RUN_TEST(test_a_list_that_was_not_read_yet_is_not_now);
+  RUN_TEST(test_a_busy_cumulo_is_only_busy);
   return UNITY_END();
 }

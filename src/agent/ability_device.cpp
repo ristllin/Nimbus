@@ -39,6 +39,7 @@ uint8_t g_gone = 0;
 
 std::atomic<bool> g_answered{false};   // in this start Cumulo answered for its list: with one, or that it has none
 std::atomic<uint32_t> g_listAt{0};     // and when, in ms of this start
+std::atomic<uint32_t> g_voiceEnded{0}; // the own key whose voice is not there any more (its fingerprint); 0: none
 std::atomic<bool> g_newToTell{false};
 std::atomic<uint32_t> g_toldNow{0};    // what was told and could not be stored: it counts in this start all the same
 
@@ -86,6 +87,15 @@ bool keyed(orch::Who w) {
 // re-check on nothing.
 bool open(orch::Who w, orch::PaidSeam seam, uint32_t now) {
   return !orch::pauseHolds(orch::parkPause(orch::whoSlug(w), seam, now, /*dueIsOpen=*/true));
+}
+
+uint32_t keyMark(orch::Who w) { return orch::parkKeyFingerprint(doorOf(w).key.c_str()); }
+uint8_t endedVoices() {
+  const uint32_t mark = g_voiceEnded.load();
+  uint8_t bits = 0;
+  for (orch::Who w : {orch::Who::OpenAI, orch::Who::Mistral})
+    if (mark && mark == keyMark(w)) bits |= orch::whoBit(w);
+  return bits;
 }
 
 orch::PaidSeam seamOf(orch::Ability a) {
@@ -166,6 +176,8 @@ orch::AbilityView view(orch::PaidSeam seam) {
   v.voiceOutProv = store::ttsProvider().c_str();
   v.voiceOutOn = store::ttsEnabled();
   v.router = list(&v.gone);
+  v.unread = v.router.empty() && !g_answered.load();
+  v.ended = endedVoices();
   return v;
 }
 
@@ -211,6 +223,11 @@ void routeRefused(orch::Ability a) {
   std::lock_guard<std::mutex> lk(g_mx);
   g_gone |= orch::abilityBit(a);
   alogf("abilities: cumulo's route %u is not there; closed until its next list", (unsigned)a);
+}
+
+void voiceEnded(orch::Who who) {
+  g_voiceEnded.store(keyMark(who));
+  alogf("abilities: the voice of the %s key is not there any more; not asked again in this start", orch::whoSlug(who));
 }
 
 void afterCumuloList(uint32_t budgetMs) {

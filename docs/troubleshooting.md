@@ -150,7 +150,7 @@ Areas: **A** AI service; **M** device overloaded by its own work; **S** storage 
 | V06 | Hold the button while you speak, then try again. (ref V06) | Nothing recorded. | Check the voice service and its key under Assistant > Voice. Repeated: the service may be down. | `voice:`, `stt:`, `tts:` |
 | V07 | Something went wrong with that answer. Try again. (ref V07) | Voice answer failed. | Check the voice service and its key under Assistant > Voice. Repeated: the service may be down. | `voice:`, `stt:`, `tts:` |
 | V08 | No answer came back. Try asking again. (ref V08) | Empty answer. | Check the voice service and its key under Assistant > Voice. Repeated: the service may be down. | `voice:`, `stt:`, `tts:` |
-| V09 | Voice is unavailable for now. Try again later. (ref V09) | Voice unavailable (router). | Check the voice service and its key under Assistant > Voice. Repeated: the service may be down. | `voice:`, `router:` |
+| V09 | Voice is unavailable for now. Try again later. (ref V09) | Voice unavailable (router). | Check the voice service and its key under Assistant > Voice. Repeated: the service may be down, or its model has ended: choose another service under Assistant > Abilities. | `voice:`, `router:` |
 | V10 | Voice couldn't process that recording. Try again. (ref V10) | Recording unreadable. | Check the voice service and its key under Assistant > Voice. Repeated: the service may be down. | `voice:`, `stt:`, `tts:` |
 
 ## D: delivery and downloads

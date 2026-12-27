@@ -35,6 +35,10 @@ Door doorOf(nimbus::orch::Who who);
 // Cumulo's last row for `a` was refused as not there: its route is closed until the next list.
 void routeRefused(nimbus::orch::Ability a);
 
+// The last row of an own key's voice was refused as not there: it is not asked again in this start, and the state and the
+// page say so, until that key is replaced.
+void voiceEnded(nimbus::orch::Who who);
+
 // Cumulo's model list came with a 200 and its connection is CLOSED: now its list of abilities may be read
 // (GET /router/abilities), in at most `budgetMs`; with under 3 s of it nothing is asked. The caller holds the work slot. Called by provider_verify.cpp after a
 // check of the key and after a refresh of the list alone, never from inside the list's reader: that would be a second

@@ -82,8 +82,10 @@ reply. A photo, file or voice note sent on its own waits about 1.5 seconds, so a
 photo sent more than 1.5 seconds after the last one is not part of that reply. What
 arrives while the assistant is answering is taken together in the next reply. Sent as
 one album they get one reply. A voice note joins the reply the same way
-(one voice note per reply). A photo that could not be fetched (too large, no memory card is answering) is named in the
-same reply; one sent on its own, with no caption, gets a short reply saying why.
+(one voice note per reply). When nobody can listen to it (listening is switched off, no
+key for it, not offered by the Cumulo key, or paused), the sender is told which, and the
+note is not downloaded. A photo that could not be fetched (too large, no memory card is
+answering) is named in the same reply; one sent on its own, with no caption, gets a short reply saying why.
 
 A plain text waits a moment too: the device holds it about 1.5 seconds for a photo, file or
 voice note sent next, showing "typing" meanwhile, and anything that arrives in that time is

@@ -254,11 +254,11 @@ static void test_a_refusals_advice_switches_no_other_field_off() {
       R"({"error":{"code":"unsupported_value","message":"Bad value. See effort."}})")));
 }
 
-// Engine 2's reasons are the cloud contract's 48 (E2-PHO4: with the three about photo copies), engine 1's 35 among them unchanged, and the
+// Engine 2's reasons are the cloud contract's 50 (E2-PHO4: with the three about photo copies), engine 1's 35 among them unchanged, and the
 // router cases read the contract's action.
 static void test_engine2_reasons_equal_the_cloud_contract() {
   const size_t n = sizeof(kRouterReasonsE2) / sizeof(kRouterReasonsE2[0]);
-  TEST_ASSERT_EQUAL(48, (int)n);
+  TEST_ASSERT_EQUAL(50, (int)n);
   for (const RouterReasonRow& old : kRouterReasons) {
     bool same = false;
     for (const RouterReasonRow& r : kRouterReasonsE2)
@@ -270,7 +270,7 @@ static void test_engine2_reasons_equal_the_cloud_contract() {
                                      "too_many_images",       "image_too_large",   "image_unsupported_type",
                                      "model_no_image_input",  "file_source_not_allowed", "deadline_too_short",
                                      "stored_state_not_allowed", "photo_copies_off", "image_file_unknown",
-                                     "photo_delete_pending"};
+                                     "photo_delete_pending",  "large_answer_busy", "answer_too_large"};
   for (const char* r : kNew) {
     TEST_ASSERT_NULL_MESSAGE(routerReasonRow(r), r);   // engine 1's table is not regenerated
     const RouterAnswer a = wire::readRouterAnswerE2(std::string(R"({"reason":")") + r + R"("})");
@@ -284,7 +284,10 @@ static void test_engine2_reasons_equal_the_cloud_contract() {
     ++routed;
   }
   TEST_ASSERT_EQUAL(4, routed);
-  TEST_ASSERT_TRUE(wire::readRouterAnswerE2(R"({"reason":"large_body_busy","retryable":true})").row->retryable);
+  for (const char* busy : {"large_body_busy", "large_answer_busy"}) {
+    const RouterAnswer a = wire::readRouterAnswerE2(std::string(R"({"reason":")") + busy + R"("})");
+    TEST_ASSERT_TRUE_MESSAGE(a.row->retryable && a.action() == RouterAction::RetryLater, busy);
+  }
 }
 
 int main() {

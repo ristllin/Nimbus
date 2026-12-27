@@ -472,6 +472,7 @@ size_t speakRows(const String& text, const char* voice, SpeechFail* fail,
   setWhy(fail, "nothing can speak right now", /*account=*/true);
   size_t bytes = 0;
   bool left = false;   // a voice that is there, though it did not speak this time
+  Who last = Who::Auto;
   const bool gone = eachRoute(Ability::VoiceOut, ability::view(PaidSeam::Tts), [&](const AbilityRoute& r) {
     setWhy(fail, "");
     const ClipAs clip = as(mistralWire(r));
@@ -481,9 +482,11 @@ size_t speakRows(const String& text, const char* voice, SpeechFail* fail,
     Tried t = res.tried;
     t.ok = bytes > 0;
     left = t.ok || !nextAttempt(t.status, t.code);
+    last = r.who;
     return t;
   });
   if (gone) ability::routeRefused(Ability::VoiceOut);
+  else if (!left && last != Who::Auto) ability::voiceEnded(last);
   if (fail) fail->nothingSpeaks = !left;
   return bytes;
 }

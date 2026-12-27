@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -261,10 +262,20 @@ static void test_every_tls_session_closes_the_poll_socket_first() {
   TEST_ASSERT_TRUE(c.find("if (&c != &g_pollSc && onTurnTask()) closePollSocket();") != std::string::npos);
   const std::string voice = bodyOf(c, "static bool processVoice(int slot, std::string& transcript) {");
   TEST_ASSERT_TRUE(voice.rfind("closePollSocket();", voice.find("g_stt(note.bytes()")) > voice.find("note.fetch("));
-  // Lane E2-ABL1: with listening turned off a voice note is answered, and nothing of it is downloaded.
-  const size_t off = voice.find("if (!g_stt || listeningOff()) {");
+  // Lane E2-ABL1: a voice note nobody can listen to now is answered, and nothing of it is downloaded: the state is read
+  // once, and switched off, no key, not offered and paused each have a line of their own (review 2, rows-words 3).
+  const size_t off = voice.find("if (const char* why = notHeard()) {");
   TEST_ASSERT_TRUE(off != std::string::npos && voice.find("return false;", off) < voice.find("beforeFetch("));
-  TEST_ASSERT_TRUE(bodyOf(c, "static bool listeningOff() {").find("ability::state(nimbus::orch::Ability::VoiceIn) == nimbus::orch::AbilityState::Off") != std::string::npos);
+  const std::string heard = bodyOf(c, "static const char* notHeard() {");
+  TEST_ASSERT_EQUAL_size_t(1, findAll(heard, "ability::state(nimbus::orch::Ability::VoiceIn)").size());
+  std::set<std::string> lines;
+  for (const char* state : {"Off", "NoKey", "NotOffered", "Paused"}) {
+    const std::string at = std::string("case AbilityState::") + state + ": return ";
+    const size_t p = heard.find(at);
+    TEST_ASSERT_TRUE_MESSAGE(p != std::string::npos, state);
+    lines.insert(heard.substr(p + at.size(), heard.find(';', p + at.size()) - p - at.size()));
+  }
+  TEST_ASSERT_EQUAL_size_t(4, lines.size());
   TEST_ASSERT_TRUE(readCode("src/agent/tg_archive.cpp").find("net_(telegram::tgLink(), token.c_str())") != std::string::npos);
   const std::string fetch = bodyOf(c, "static void fetchOnePage(");
   TEST_ASSERT_TRUE(fetch.find("if (serverClose) closePollSocket();") != std::string::npos);

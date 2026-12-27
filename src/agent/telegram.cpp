@@ -2413,13 +2413,22 @@ static bool mayStillWrite(const char* chatId) {
 #endif
 }
 
-// The owner turned listening off: a voice note is answered before it is downloaded. New engine only (lane E2-ABL1).
-static bool listeningOff() {
+// Why nobody can listen to a voice note now, for its sender, before anything of it is downloaded; nullptr: somebody can.
+// The state is asked by the new engine only (lane E2-ABL1).
+static const char* notHeard() {
+  static constexpr char kNotSetUp[] = "Voice messages aren't set up on this device. Send a text message instead.";
+  if (!g_stt) return kNotSetUp;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  return ability::state(nimbus::orch::Ability::VoiceIn) == nimbus::orch::AbilityState::Off;
-#else
-  return false;
+  using nimbus::orch::AbilityState;
+  switch (ability::state(nimbus::orch::Ability::VoiceIn)) {
+    case AbilityState::Off: return "Listening is off. Turn it on under Assistant > Abilities, or send a text message instead.";
+    case AbilityState::NoKey: return kNotSetUp;
+    case AbilityState::NotOffered: return "This device can't listen to voice messages yet. Send a text message instead.";
+    case AbilityState::Paused: return "Voice is unavailable for now. Try again later, or type it instead.";
+    default: break;
+  }
 #endif
+  return nullptr;
 }
 
 // A voice note's turn text: downloaded (one download, shared with the archive),
@@ -2429,10 +2438,10 @@ static bool listeningOff() {
 static bool processVoice(int slot, std::string& transcript) {
   const MediaSlot& v = g_slots[slot];
   if (!tgPathSafe(v.fileId)) { alog("telegram: voice file_id unsafe - rejected"); return false; }
-  // With no STT sink wired, voice is unusable here: answer with a nudge to send text
+  // While nobody can listen, voice is unusable here: answer with a nudge to send text
   // and skip the download entirely.
-  if (!g_stt || listeningOff()) {
-    sendNowRecorded(v.chatId, "Voice messages aren't set up on this device. Send a text message instead.");
+  if (const char* why = notHeard()) {
+    sendNowRecorded(v.chatId, why);
     return false;
   }
   beforeFetch(v, false);

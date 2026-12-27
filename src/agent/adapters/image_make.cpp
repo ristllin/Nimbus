@@ -197,7 +197,8 @@ Picture make(const plain::image_tool::Ask& ask) {
   p.why = tr::kNoPicture;
   const uint32_t deadline = millis() + kDeadlineMs;
   const orch::AbilityView v = ability::viewToCall(orch::Ability::ImageMake);
-  if (orch::abilityState(orch::Ability::ImageMake, v) == orch::AbilityState::Paused) {
+  const orch::AbilityState s = orch::abilityState(orch::Ability::ImageMake, v);
+  if (s == orch::AbilityState::Paused || s == orch::AbilityState::NotRead) {
     p.why = plain::texts::tool_results::kAbilityPaused;
     p.account = true;
     return p;

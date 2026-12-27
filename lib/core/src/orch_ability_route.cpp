@@ -165,7 +165,11 @@ AbilityRoute cumuloRow(Ability a, const AbilityView& v, uint8_t attempt) {
   return r;
 }
 
+// An own key's voice that is not there any more: nobody is asked for it again, and the payer stays who it is.
+bool voiceEnded(Ability a, const AbilityView& v, Who w) { return a == Ability::VoiceOut && has(v.ended, w); }
+
 AbilityRoute rowOf(Ability a, const AbilityView& v, Who who, uint8_t attempt) {
+  if (voiceEnded(a, v, who)) return AbilityRoute();
   return who == Who::Cumulo ? cumuloRow(a, v, attempt) : ownRow(a, who, attempt);
 }
 
@@ -239,10 +243,12 @@ bool searchedBefore(Ability a, const AbilityView& v) {
   return a == Ability::Search && chosen(a, v) == Who::Auto && (v.keyed & kOldSearch);
 }
 
-// Why nobody can do it. Where Cumulo would: it says closed for now, or refused the last row it named; else it does not
-// offer it to this key.
+// Why nobody can do it. Where Cumulo would: its list could not be read yet, says closed for now, or its last row was
+// refused; else it does not offer it to this key.
 AbilityState whyNoRoute(Ability a, const AbilityView& v) {
-  if (payerOf(a, v) != Who::Cumulo) return AbilityState::NoKey;
+  const Who w = payerOf(a, v);
+  if (w != Who::Cumulo) return voiceEnded(a, v, w) ? AbilityState::Ended : AbilityState::NoKey;
+  if (v.router.empty() && v.unread) return AbilityState::NotRead;
   const RouterAbilityList::Of* of = listedOf(a, v);
   const bool shut = of && of->listed && (!of->open || (v.gone & abilityBit(a)));
   return shut ? AbilityState::Paused : AbilityState::NotOffered;
@@ -467,8 +473,18 @@ const char* stateWord(AbilityState s) {
     case AbilityState::NoKey:  return "no_key";
     case AbilityState::Paused: return "paused";
     case AbilityState::NotOffered: return "not_offered";
+    case AbilityState::NotRead: return "not_read";
+    case AbilityState::Ended:  return "ended";
     default:                   return "not_told";
   }
+}
+
+constexpr char kListUnread[] = "Couldn't read Cumulo's list of abilities yet. Press Verify under Assistant > Models.";
+
+std::string whyWords(AbilityState s, Who w) {
+  if (s == AbilityState::NotRead) return kListUnread;
+  if (s != AbilityState::Ended) return std::string();
+  return std::string(keyName(w)) + "'s voice is no longer offered. Choose another one under Assistant > Abilities.";
 }
 
 // The choice as stored: a voice provider's own word (blank: the shipped default), else the setting's.
@@ -514,6 +530,8 @@ void putCard(JsonObject o, const Card& c, const AbilityView& v, bool hosted) {
   }
   o["now"] = nowWord(c.ability, v, s, r);
   o["state"] = stateWord(s);
+  const std::string why = whyWords(s, payerOf(c.ability, v));
+  if (!why.empty()) o["why"] = why;
   if (!c.byField) return;
   o["price"] = priceLine(c.ability, r, v);
   putChoices(o, c.ability, v);
@@ -702,6 +720,7 @@ std::string abilityKeyRefusal(Who w) {
 std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w) {
   if (w == Who::Auto || canPick(a, v, w)) return std::string();
   if (!has(v.keyed, w)) return abilityKeyRefusal(w);
+  if (v.router.empty() && v.unread) return kListUnread;
   const char* what = a == Ability::Search      ? "web search"
                      : a == Ability::ImageMake ? "pictures"
                      : a == Ability::VoiceIn   ? "listening"

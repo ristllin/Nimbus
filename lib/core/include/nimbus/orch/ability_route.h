@@ -25,8 +25,9 @@ enum class Ability : uint8_t { Search, ImageMake, VoiceIn, VoiceOut, Memory, Pho
 enum class Who : uint8_t { Auto, Cumulo, OpenAI, Anthropic, Mistral, Zai, Tavily };   // frozen, append only, at most 7
 enum class AbilityWire : uint8_t { None, Tavily, MistralConversations, ZaiChat, OpenAiResponses, AnthropicMessages,
                                    OpenAiImages, OpenAiTranscribe, MistralTranscribe, OpenAiSpeech, MistralSpeech };
-// NotOffered: Cumulo's key would pay, and Cumulo's list does not offer it to this key (or there is no list yet).
-enum class AbilityState : uint8_t { Ok, Off, NoKey, Paused, NotTold, NotOffered };
+// NotOffered: Cumulo's key would pay, and Cumulo's list does not offer it to this key (or this Cumulo has no list).
+// NotRead: no answer for that list came yet (AbilityView::unread). Ended: whose key would speak has no voice any more.
+enum class AbilityState : uint8_t { Ok, Off, NoKey, Paused, NotTold, NotOffered, NotRead, Ended };
 
 // The most searches one request may ask for: with an own key, and the highest a row of Cumulo's list may name (the
 // router holds a paying key to the same figure).
@@ -50,6 +51,8 @@ struct AbilityView {
   uint8_t over = 0;           // bit (1 << Who): the owner's monthly limit on its tokens or calls is reached. Holds
                               // searches and pictures; voice goes on, as it always did
   uint8_t gone = 0;           // bit (1 << Ability): Cumulo's route was refused since its last list
+  uint8_t ended = 0;          // bit (1 << Who): an own key whose voice (VoiceOut) was refused as not there any more
+  bool unread = false;        // there is no list because no answer for it came yet
   std::string voiceInProv, voiceOutProv;   // sttProv, ttsProv as stored
   bool voiceOutOn = true;     // ttsOn
   std::string chatProv, memoryProv;        // who answers and who embeds, for the page alone ("" = not shown)
@@ -98,7 +101,8 @@ bool routerCharges(const RouterAbilities& r);
 // that comes with the model lists.
 uint32_t routerListAgeMs(const RouterAbilities& r);
 
-// The body of GET /api/abilities (design v6.5.0 B6), the same bytes on a device and on an instance.
+// The body of GET /api/abilities (design v6.5.0 B6), the same bytes on a device and on an instance. A state that needs
+// a sentence ("not_read", "ended") has it in "why".
 std::string abilitiesJson(const AbilityView& v, bool hosted);
 // The one message that names the price of what would open and was not told yet; "" = nothing new. `told`: the told parts
 // of what the text names and nothing else, for mergeTold once the message was accepted.

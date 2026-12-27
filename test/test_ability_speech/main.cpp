@@ -24,6 +24,7 @@ orch::AbilityView view;
 std::string voice, voiceFor;                          // the stored voice and the provider it was chosen for
 std::vector<std::string> answers, hosts, requests;   // whole HTTP answers; what was dialed and written
 int open = 0, refusedRoutes = 0;
+std::string ended;   // the own keys whose voice was told to be gone, each with a blank
 bool parked = false;
 std::vector<int> noted;
 std::vector<std::string> metered;
@@ -68,6 +69,10 @@ Door doorOf(Who w) { return {String(orch::whoSlug(w)) + ".example", String("key-
 void routeRefused(Ability a) {
   TEST_ASSERT_EQUAL_INT((int)Ability::VoiceOut, (int)a);
   ++fake::refusedRoutes;
+}
+void voiceEnded(Who w) {
+  fake::ended += std::string(" ") + orch::whoSlug(w);
+  fake::view.ended |= orch::whoBit(w);
 }
 }  // namespace ability
 namespace gate {
@@ -127,6 +132,7 @@ static bool has(const std::string& s, const char* part) { return s.find(part) !=
 void setUp() {
   fake::parked = false;
   fake::refusedRoutes = 0;
+  fake::ended.clear();
   LittleFS.root = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/test_ability_speech";
   std::filesystem::create_directories(LittleFS.root);
   orch::installSeamMeter(&onMeter);
@@ -216,6 +222,10 @@ static void test_with_no_voice_left_nothing_speaks() {
   TEST_ASSERT_TRUE(s.fail.nothingSpeaks);
   TEST_ASSERT_FALSE_MESSAGE(fake::parked, "the key is good");
   TEST_ASSERT_EQUAL(1, fake::refusedRoutes);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(" openai", fake::ended.c_str(), "told once, for the own key alone");
+  s = say("mp3", {});   // and no reply after it makes a request
+  TEST_ASSERT_TRUE(s.fail.nothingSpeaks);
+  TEST_ASSERT_EQUAL(0, (int)fake::requests.size());
   keys({Who::Anthropic}, "openai");   // no key that can
   TEST_ASSERT_TRUE(say("mp3", {}).fail.nothingSpeaks);
 }
@@ -232,6 +242,7 @@ static void test_a_pause_or_a_fault_is_not_a_missing_voice() {
   }
   fake::parked = true;
   TEST_ASSERT_FALSE(say("mp3", {}).fail.nothingSpeaks);
+  TEST_ASSERT_EQUAL_STRING("", fake::ended.c_str());
 }
 
 int main(int, char**) {

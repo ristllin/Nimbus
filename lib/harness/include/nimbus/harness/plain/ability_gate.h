@@ -19,6 +19,7 @@ inline const char* abilityLine(nimbus::orch::AbilityState s, const char* noKey,
   namespace tr = texts::tool_results;
   switch (s) {
     case nimbus::orch::AbilityState::Off:     return tr::kAbilityOff;
+    case nimbus::orch::AbilityState::NotRead:
     case nimbus::orch::AbilityState::Paused:  return tr::kAbilityPaused;
     case nimbus::orch::AbilityState::NotTold: return tr::kAbilityNotTold;
     case nimbus::orch::AbilityState::NotOffered: return notOffered;

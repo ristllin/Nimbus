@@ -93,17 +93,20 @@ static bool notThere(nimbus::orch::AbilityState s) {
   return s == AbilityState::Off || s == AbilityState::NoKey || s == AbilityState::NotOffered;
 }
 
-bool available() {
-  // The mic gate keys off this. A provider that is only paused stays available: the refusal then says why.
-  return !notThere(nimbus::orch::abilityState(nimbus::orch::Ability::VoiceIn, sttView()));
-}
+static nimbus::orch::AbilityState stateNow() { return nimbus::orch::abilityState(nimbus::orch::Ability::VoiceIn, sttView()); }
 
-// The microphone's line while nothing is sent: turned off, closed by Cumulo for now (V09), or not set up.
+// The mic gate keys off this. A provider that is only paused stays available: the refusal then says why.
+bool available() { return !notThere(stateNow()); }
+
+static std::string pausedLine() { return nimbus::orch::voiceRefusalStatus("funding_cap_reached"); }   // V09
+
+// The microphone's line while nothing is sent: turned off, closed by Cumulo for now, or not set up.
 static std::string closedLine(nimbus::orch::AbilityState s) {
   using nimbus::orch::AbilityState;
-  if (s == AbilityState::Paused) return nimbus::orch::voiceRefusalStatus("funding_cap_reached");
+  if (s == AbilityState::Paused) return pausedLine();
   return nimbus::voice::blockedLine(s == AbilityState::Off ? nimbus::voice::Block::Off : nimbus::voice::Block::NoKey);
 }
+std::string closedLine() { return closedLine(stateNow()); }
 #else
 static SttProvider resolve() {
   const std::string eff = nimbus::orch::voiceActiveProvider(
@@ -337,11 +340,15 @@ static void readText(const String& resp, nimbus::voice::SttResult& out) {
 
 // A refusal, in the microphone's words. Only the router's own codes (funding_cap_reached, rate_limited,
 // audio_duration_unknown, unsupported_media_type: the CUM-376 route contract) become a refusal line; any other body (a
-// provider's own error, e.g. a rejected key) is told as its HTTP status, so the owner sees what failed.
-static void readRefusal(const String& resp, const String& err, nimbus::voice::SttResult& out) {
+// provider's own error, e.g. a rejected key) is told as its HTTP status, so the owner sees what failed. A model that is
+// not there any more says nothing about the key: unavailable for now.
+static void readRefusal(const String& resp, const String& err, const nimbus::orch::Tried& tried, nimbus::voice::SttResult& out) {
   bool jok = false;
   const std::string code = core::parseErrorCode(resp.c_str(), &jok);
-  if (jok && nimbus::orch::voiceRefusalKnown(code)) {
+  if (nimbus::orch::nextAttempt(tried.status, tried.code)) {
+    out.kind = nimbus::voice::SttResult::Kind::Refused;
+    out.refusal = pausedLine();
+  } else if (jok && nimbus::orch::voiceRefusalKnown(code)) {
     out.kind = nimbus::voice::SttResult::Kind::Refused;
     out.refusal = nimbus::orch::voiceRefusalStatus(code);
   } else {
@@ -367,7 +374,7 @@ __attribute__((noinline)) static void settle(const SttProvider& prov, const Take
   nimbus::voice::sttKindForError(std::string(err.c_str()), &tried.status);
   tried.code = nimbus::orch::refusalCode(resp.c_str());
   meterIfUnanswered(prov, err, audioMs);
-  readRefusal(resp, err, out);
+  readRefusal(resp, err, tried, out);
 }
 
 // One row of the table, and how it went, for the walk over the rows (a refusal's status and code).

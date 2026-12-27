@@ -152,6 +152,7 @@ void setUp() {
   fake::writes = fake::asked = fake::ledgerAsks = fake::edits = 0;
   ab::g_toldNow = 0;
   ab::g_newToTell = false;
+  ab::g_voiceEnded = 0;
 }
 void tearDown() {}
 
@@ -366,12 +367,34 @@ static void test_another_cumulo_key_starts_without_a_list() {
   ab::routeRefused(Ability::ImageMake);
   ab::cumuloKeyChanged();
   TEST_ASSERT_EQUAL_STRING("", fake::stored.c_str());
-  isState(AbilityState::NotOffered, Ability::Search);
+  isState(AbilityState::NotRead, Ability::Search);   // nobody knows yet what this key may do
   fake::whileReading = [] { fake::keys["cumulo"] = "tok-other"; };   // the key is replaced while the old one's list is read
   answer(200, kList);
   fake::whileReading = nullptr;
   TEST_ASSERT_EQUAL_STRING_MESSAGE("", fake::stored.c_str(), "a list of the key that is gone");
-  isState(AbilityState::NotOffered, Ability::Search);
+  isState(AbilityState::NotRead, Ability::Search);
+  fake::keys["cumulo"] = "tok-cumulo";
+  answer(402, "{}");   // an empty wallet: still no list
+  isState(AbilityState::NotRead, Ability::ImageMake);
+  answer(404, "");
+  isState(AbilityState::NotOffered, Ability::ImageMake);
+}
+
+// The voice of an own key is gone (OpenAI ends it on 6 January 2027): remembered in this start, for that key alone.
+static void test_an_ended_voice_is_remembered_until_its_key_changes() {
+  fake::keys = {{"openai", "tok-o"}, {"mistral", "tok-m"}};
+  isState(AbilityState::Ok, Ability::VoiceOut);
+  ab::voiceEnded(Who::OpenAI);
+  isState(AbilityState::Ended, Ability::VoiceOut);
+  TEST_ASSERT_FALSE(nimbus::orch::abilityRoute(Ability::VoiceOut, ab::view(nimbus::orch::PaidSeam::Tts)).known);
+  TEST_ASSERT_TRUE(ab::pageJson().find("OpenAI's voice is no longer offered.") != std::string::npos);
+  isState(AbilityState::Ok, Ability::VoiceIn);
+  fake::tts = "mistral";   // another choice speaks
+  isState(AbilityState::Ok, Ability::VoiceOut);
+  fake::tts = "openai";
+  isState(AbilityState::Ended, Ability::VoiceOut);
+  fake::keys["openai"] = "tok-other";   // a key of another project may have it
+  isState(AbilityState::Ok, Ability::VoiceOut);
 }
 
 // The list is asked for until Cumulo answered for it, and again when it refused a route: at most once an hour.
@@ -527,6 +550,7 @@ int main(int, char**) {
   RUN_TEST(test_a_notice_that_could_not_be_stored_is_not_sent_again_in_this_start);
   RUN_TEST(test_a_notice_leaves_every_choice_and_switch_as_it_is);
   RUN_TEST(test_another_cumulo_key_starts_without_a_list);
+  RUN_TEST(test_an_ended_voice_is_remembered_until_its_key_changes);
   RUN_TEST(test_the_page_gets_the_table);
   RUN_TEST(test_nothing_but_a_call_waits_for_the_ledger);
   RUN_TEST(test_a_list_that_is_missing_is_asked_for_until_cumulo_answered);

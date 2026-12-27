@@ -15,6 +15,7 @@ inline constexpr RouterReasonRow kRouterReasonsE2[] = {
     {"rate_limited", 429, true, RouterAction::RetryLater},
     {"request_too_large", 413, false, RouterAction::FixRequest},
     {"large_body_busy", 413, true, RouterAction::RetryLater},
+    {"large_answer_busy", 429, true, RouterAction::RetryLater},
     {"body_read_timeout", 408, true, RouterAction::RetryLater},
     {"invalid_request", 400, false, RouterAction::FixRequest},
     {"router_internal_error", 500, true, RouterAction::RetryLater},
@@ -55,6 +56,7 @@ inline constexpr RouterReasonRow kRouterReasonsE2[] = {
     {"fallback_exhausted", 502, true, RouterAction::FailOver},
     {"provider_timeout", 504, true, RouterAction::FailOver},
     {"deadline_too_short", 504, false, RouterAction::FixRequest},
+    {"answer_too_large", 422, false, RouterAction::FixRequest},
     {"provider_unreachable", 502, true, RouterAction::FailOver},
 };
 
