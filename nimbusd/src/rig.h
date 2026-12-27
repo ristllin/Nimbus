@@ -3852,6 +3852,9 @@ class NimbusdRig {
 
   // Lane E2-P-HOST2: the device's brief files and whole report (engine 1 keeps none); E2-SUB1: what a helper is given and brings back.
   void wireEngine2Jobs(agent::JobEngine::Deps& jd) {
+    // As the device's buildJobDeps: whose account a reason is about, and whose queued starts and results end with the access.
+    jd.ownerChat = [this](const std::string& chat) { return access_->principalFor(chat).owner; };
+    jd.accessEnded = [this](const std::string& chat) { return !access_->mayConverse(chat); };
     jd.modelChoices = [this](const std::string& p) {   // lane E2-SUB1, as the device: an unlisted name is told with what runs
       return nimbus::orch::effectiveModelChoices(p.c_str(), catalogCsv(verify_.get(p).models, nimbus::orch::RoleSubAgent, 40));
     };

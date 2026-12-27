@@ -166,6 +166,8 @@ struct Tools {
     const size_t files = n.s.attach.size();
     if (files > kAgentMaxFiles) return refuse(join({tr::kAgentNotStarted, std::to_string(files), tr::kHelperFiles, std::to_string(kAgentMaxFiles)}));
     n.plan = d.jobs->planStart(n.s, chatId);   // lane E2-SUB1: nothing is queued that cannot go whole
+    if (!n.plan.closed.empty())   // the owner's chat; any other would read what stands behind it
+      return no = orch::ToolResult::failAccount(tr::kAgentNotStarted + n.plan.whyNot(), tr::kAgentNotStarted + n.plan.cannot), false;
     if (!n.plan.cannot.empty()) return refuse(tr::kAgentNotStarted + n.plan.cannot);
     n.before = openTags(journal());
     n.lines = d.jobs->linesSent();

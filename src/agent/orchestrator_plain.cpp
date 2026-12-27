@@ -3330,7 +3330,9 @@ void jobFileDeps(JobEngine::Deps& d) {
   d.helperFiles.find = [](const std::string& chatId, plain::HelperFile& f) {
     const size_t slash = f.name.find('/');
     if (slash == std::string::npos) return false;
-    f.path = files::readablePath(f.name.substr(0, slash), f.name.substr(slash + 1), chatPrincipal(chatId));
+    const nimbus::orch::Principal who = chatPrincipal(chatId);
+    f.path = files::readablePath(f.name.substr(0, slash), f.name.substr(slash + 1), who);
+    f.outside = files::readsOthersFile(who, f.name);
     return !f.path.empty() && cardFileSize(f.path, f.size);
   };
   d.helperFiles.photo = chatPhoto;

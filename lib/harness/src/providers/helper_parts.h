@@ -34,6 +34,10 @@ void hintBeforeTexts(std::string& brief, const Directive& d, const char* hint);
 bool splice(std::string& body, const Directive& d, BodySplices& out);
 // The characters a request without a usage answer is counted by: its body and its texts.
 size_t requestChars(const std::string& body, const BodySplices& splices);
+// The predicted upload of the photos and PDFs on the device link, the assistant's own rule for its photos (plain_exchange.cpp
+// photoUploadMs): 0 without one or on a server link. A service that runs the helper inside its request has one limit for both ways,
+// so this goes on top of the answer's time.
+uint32_t uploadMs(const BodySplices& splices);
 
 // Step 3b: Claude's wire asks for a room for the answer. The model's own, as the head's (output_caps.h), inside `ms`: at 1,024
 // tokens a report ended in the middle of a sentence and passed for a whole one.
@@ -56,6 +60,7 @@ inline void putParts(ArduinoJson::JsonArray parts, const Directive&, const std::
 inline void hintBeforeTexts(std::string&, const Directive&, const char*) {}
 inline bool splice(std::string&, const Directive&, BodySplices&) { return true; }
 inline size_t requestChars(const std::string& body, const BodySplices&) { return body.size(); }
+inline uint32_t uploadMs(const BodySplices&) { return 0; }
 inline uint32_t answerRoom(const Directive&, const std::string&, uint32_t) { return 1024; }
 inline std::string cutBy(const Directive&, const char*) { return std::string(); }
 inline void putAnswer(ResultEnvelope& env, const std::string& kept, uint8_t) {

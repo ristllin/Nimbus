@@ -171,6 +171,7 @@ struct Kept {
   std::vector<orch::EpisodicMessage> rows;         // the chat's day stream, newest first
   std::map<std::string, std::string> skills;       // approved spawn skills: id -> capsule
   bool unsaved = false;                            // the card takes no report
+  bool checked = false;                            // E2-SUB1: starts are looked at first, as both hosts wire it, and a report names its runner
   bool othersChat = false;                         // E2-SML2: the chat is not the owner's (JobEngine::Deps::ownerChat)
   std::set<std::string> members;                   // E2-RPT2: chats of other people
   std::set<std::string> ended;                     // E2-SML2: chats that lost their access (JobEngine::Deps::accessEnded)
@@ -239,6 +240,11 @@ struct Device {
       kept.saved[path] = plain::agentReportFile(text);   // orchestrator_plain.cpp jobFileDeps
       return "[saved: " + path + "]";
     };
+    if (kept.checked) {
+      j.helperFiles.find = [](const std::string&, plain::HelperFile&) { return false; };
+      j.helperFiles.photo = j.helperFiles.find;
+      j.helperFiles.read = [](const plain::HelperFile&, size_t, uint8_t*, size_t) { return false; };
+    }
     j.turnInFlight = [this] { return inTurn; };
     j.holdReports = [this] { return quiet; };   // orchestrator_plain.cpp buildJobDeps (E2-Z38)
     j.ownerWaiting = [this] { return messageWaits || (waitsBy && waitsBy()); };   // ... and a person's message that waits (E2-LAT2)
@@ -2152,6 +2158,38 @@ static void test_a_told_result_is_known_when_the_card_answers_late() {
   TEST_ASSERT_EQUAL(1, after.reportsRun);
 }
 
+// Lane E2-SUB1 (review of 27 Dec): the first line of a report names what ran it, and no file when none has it. It is known as told
+// all the same, within the boot and after a restart; a longer tag is another job's. Red before: InTurn, and the report was told and
+// paid for a second time.
+static void test_a_told_report_without_a_file_is_known_by_its_tag() {
+  using Fate = agent::JobEngine::FreshResult::Fate;
+  for (const bool unsaved : {true, false}) {
+    Kept kept;
+    kept.checked = true;
+    kept.unsaved = unsaved;
+    toldAndCut(kept);
+    Device after(kept);
+    TEST_ASSERT_TRUE(after.boot().ok());
+    after.model.push(sp::say("It is 42, again."));
+    after.pumps(20, 5000);
+    TEST_ASSERT_EQUAL_MESSAGE(0, (int)(after.model.requests().size() + after.sent.size() + after.delivered.size()), unsaved ? "no file" : "a file");
+    TEST_ASSERT_EQUAL(1, after.reportsRun);
+    // The next one, and its result again in the same boot.
+    TEST_ASSERT_TRUE(after.call("agent_start", R"({"name":"tax","task":"look it up"})").success);
+    after.pumps(6, 5000);
+    TEST_ASSERT_EQUAL(1, (int)after.model.requests().size());
+    const std::string body = after.model.last().body;
+    TEST_ASSERT_TRUE_MESSAGE(has(body, unsaved ? "[agent report] tax id=job0001 on anthropic/" : "[agent report] tax id=job0001 saved whole as agents/"),
+                             body.substr(body.rfind("[agent report]"), 200).c_str());
+    for (const char* tag : {"job0001", "job000", "job00012"}) {
+      std::vector<agent::JobEngine::FreshResult> again(1);
+      again[0].tag = tag, again[0].model = "tax", again[0].text = "The answer of 2.";
+      after.binding->judgeReports(again);
+      TEST_ASSERT_TRUE_MESSAGE((again[0].fate == Fate::Told) == !std::strcmp(tag, "job0001"), tag);
+    }
+  }
+}
+
 // Lane E2-RPT2 (review R9): the assistant names its helpers, and the name stands in the first line of the report's note, where the
 // device reads whose it is. A name cannot end that line, pose as another helper's or hide its own: red before, the first name let
 // the second helper's result count as told, with no restart at all, and the others were told twice.
@@ -3907,6 +3945,7 @@ int main(int, char**) {
   RUN_TEST(test_a_blank_report_turn_cut_before_the_mark_sends_the_findings);
   RUN_TEST(test_a_told_result_stays_told_while_no_report_turn_can_run);
   RUN_TEST(test_a_told_result_is_known_when_the_card_answers_late);
+  RUN_TEST(test_a_told_report_without_a_file_is_known_by_its_tag);
   RUN_TEST(test_a_helpers_name_does_not_break_its_notes_first_line);
   RUN_TEST(test_a_report_answer_that_went_out_is_told);
   RUN_TEST(test_a_new_result_joined_behind_a_told_one_is_told);

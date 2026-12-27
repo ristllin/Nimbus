@@ -202,8 +202,9 @@ void addRoundUsage(ArduinoJson::JsonObjectConst usageJson, nimbus::orch::TokenUs
 // A routed request tells the router when the device gives up on it: the router starts no
 // retry or fallback it cannot finish before then, and aborts its upstream call at that
 // time (x-cumulo-deadline-ms = the socket deadline less 5 s). Old routers ignore it. Out of
-// line (lane STACK): its strings stay out of exchange()'s frame on the poll task.
-void addRoutedDeadline(HttpRequest& req, uint32_t timeoutMs);
+// line (lane STACK): its strings stay out of exchange()'s frame on the poll task. A caller whose limit holds the upload of
+// photos as well tells the answer's part itself, before (openai_compat.cpp): what stands there stays.
+void addRoutedDeadline(HeaderList& headers, const std::string& path, uint32_t timeoutMs);
 
 }  // namespace wire
 }  // namespace providers

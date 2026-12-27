@@ -9,6 +9,7 @@
 #include "nimbus/harness/plain/helper_files.h"
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/file_aids.h"   // join
+#include "nimbus/orch/request_budget.h"   // roundOverheadMs
 #include "wire.h"
 
 namespace agent {
@@ -114,6 +115,14 @@ size_t requestChars(const std::string& body, const BodySplices& splices) {
   size_t n = body.size();
   for (const BodySplice& s : splices) n += s.base64 ? 0 : s.len;
   return n;
+}
+
+uint32_t uploadMs(const BodySplices& splices) {
+  namespace orch = nimbus::orch;
+  size_t n = 0;
+  for (const BodySplice& s : splices) n += s.base64 ? spliceLen(s) : 0;
+  if (!n || orch::budgetLink() != orch::BudgetLink::Device) return 0;
+  return orch::roundOverheadMs(orch::BudgetLink::Device, n, true, 0, 0) - orch::kBudgetConnectMs;
 }
 
 void hintBeforeTexts(std::string& brief, const Directive& d, const char* hint) {

@@ -217,6 +217,7 @@ inline bool hostedFindFile(PosixFiles& files, const nimbus::orch::Principal& who
   const nimbus::orch::FileEntry* e = s.find(project, name);
   if (!e || !s.readableBy(*e, who.ns, who.owner, who.owner || who.perms().readShared)) return false;
   f.path = files.toolsPath(project, name);
+  f.outside = e->outside || !s.ownedBy(*e, who.ns, false);   // readsOthersFile's rule
   return hostedFileSize(f);
 }
 // `want` bytes of it from `at`, all or none.

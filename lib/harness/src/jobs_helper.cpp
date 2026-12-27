@@ -62,9 +62,10 @@ bool JobEngine::loadStart(const PendingSpawn& p, plain::HelperStart& got) {
   plain::checkStart(d_.helperFiles, {p.chatId, p.task, p.attach}, /*load=*/true, got);
   if (got.cannot.empty()) got.cannot = whereItRuns(p, got);
   if (got.cannot.empty()) return true;
-  hlog::logf("orchestrator: spawn '%s' not started (%s)", p.name, got.cannot.c_str());
-  deliver(p.chatId, join({tr::kHelperNotStartedLine, got.cannot, "."}));
-  noteSpawnRefused(p.chatId, p.name, p.task, got.cannot, Refusal::Anyone);
+  const std::string why = got.whyNot(), line = join({tr::kHelperNotStartedLine, why, "."});
+  hlog::logf("orchestrator: spawn '%s' not started (%s)", p.name, why.c_str());
+  got.closed.empty() ? deliver(p.chatId, line) : deliverAccount(p.chatId, line);
+  noteSpawnRefused(p.chatId, p.name, p.task, why, got.closed.empty() ? Refusal::Anyone : Refusal::Account);
   return false;
 }
 
@@ -149,12 +150,27 @@ std::string JobEngine::whereItRuns(const PendingSpawn& p, plain::HelperStart& go
   model = modelRunOn(provider, model, p.skill);
   got.runsOn = join({provider, "/", model});
   const plain::Refused no = plain::notTakenBy(provider, model, got);
-  if (!no.why) return std::string();
+  return no.why ? whoTakes(p.chatId, no, forTheFiles, got) : std::string();
+}
+
+// The reason of a start that `no` refused, and who takes it. Which providers have a key is the owner's to know (E2-SML2):
+// another chat reads that it cannot go, or not now, and no more.
+std::string JobEngine::whoTakes(const std::string& chatId, const plain::Refused& no, bool forTheFiles, plain::HelperStart& got) {
   uint8_t why = 0;
-  // Which providers have a key is the owner's to know (E2-SML2): another chat reads that it cannot go, and no more.
-  const std::string takers = ownersChat(p.chatId) ? takersOf(got, why) : std::string();
-  if (!takers.empty()) return join({no.text, tr::kHelperTakers, takers});
-  return forTheFiles ? plain::takenByNone(got, why) : no.text;
+  const bool owners = ownersChat(chatId);
+  const std::string takers = takersOf(got, why);
+  if (!takers.empty() && owners) return join({no.text, tr::kHelperTakers, takers});
+  if (takers.empty()) {   // a keyed provider that is closed for now (its credit, its key, a budget, a limit) may take it
+    const Giving giving(*this, got, "");
+    std::string closed;
+    (void)nextSubProvider({}, &closed);
+    if (!closed.empty()) {
+      if (owners) got.closed = closed;
+      else hlog::accountHidden(chatId, closed);
+      return forTheFiles ? plain::takenByNone(got, 0) + tr::kHelperNow : no.text;
+    }
+  }
+  return forTheFiles ? plain::takenByNone(got, owners ? why : 0) : no.text;
 }
 
 }  // namespace agent

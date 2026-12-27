@@ -174,9 +174,10 @@ FabricErr customDispatch(const ProviderDeps& pd, const Directive& d, char outJob
   JsonDocument doc;
   const uint32_t t0 = pd.nowMs ? pd.nowMs() : 0;
   const size_t requestChars = helperparts::requestChars(body, splices);
-  int code = custRequest(pd, "POST", path, std::move(body), anthropic, doc, filter, CUST_TIMEOUT_MS, &splices);
+  const uint32_t deadlineMs = CUST_TIMEOUT_MS + helperparts::uploadMs(splices);
+  int code = custRequest(pd, "POST", path, std::move(body), anthropic, doc, filter, deadlineMs, &splices);
   // The sub runs INSIDE this POST: a cut after it went out may have started it.
-  if (code <= 0) return wire::subTransportErr(pd, t0, CUST_TIMEOUT_MS);
+  if (code <= 0) return wire::subTransportErr(pd, t0, deadlineMs);
   if (code == 401 || code == 403) return FabricErr::Auth;
   if (code == 429) return wire::rateLimitedByText(d, "custom", doc["error"]["message"] | "");
   if (code != 200)               { hlog::logf("custom: HTTP %d", code); return wire::subHttpErr(code); }

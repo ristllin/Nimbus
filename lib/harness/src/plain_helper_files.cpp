@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <cstring>
 
+#include "nimbus/harness/jobs.h"                // the fence around words from outside
 #include "nimbus/harness/plain/photo_sight.h"   // seesPhotos - the one answer to "does this model take photos"
+#include "nimbus/harness/plain/rails.h"         // outsideFolder
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/file_aids.h"     // join
 #include "nimbus/orch/media_label.h"   // validRef
@@ -104,6 +106,7 @@ size_t jsonText(const uint8_t* b, size_t n, uint8_t* to) {
 }
 
 const char* asJson(HelperFile& f) {
+  if (f.outside) defangFenceClose(reinterpret_cast<char*>(f.bytes.get()), f.len);
   const size_t n = jsonText(f.bytes.get(), f.len, nullptr);
   std::shared_ptr<uint8_t> to = room(n);
   if (!to) return tr::kHelperNoMemory;
@@ -131,6 +134,7 @@ bool findFile(const HelperFileIo& io, const std::string& chatId, HelperFile& f) 
     const nimbus::orch::StorePath sp = nimbus::orch::storePathFor(f.name);
     if (sp.ok()) found.name = sp.str();
     there = sp.ok() && io.find(chatId, found);
+    found.outside = found.outside || outsideFolder(found.name);
   }
   if (there) f = std::move(found);
   return there;
@@ -263,8 +267,12 @@ std::string briefOf(HelperStart& s, const std::string& task, const std::string& 
   const auto held = [&](const std::string& in) { return in.find("nfile:" + std::to_string(s.nonce) + ":") != std::string::npos; };
   for (s.nonce = 0; held(out) || held(names); ++s.nonce) {}   // the task, the chat or a name may hold one
   s.textsAt = out.size();
-  for (size_t i = 0; i < s.files.size(); ++i)
-    if (s.files[i].kind == Kind::Text) out += join({"\n\n", tr::kBriefFile, s.files[i].name, tr::kBriefNameEnd, s.mark(i)});
+  for (size_t i = 0; i < s.files.size(); ++i) {
+    const HelperFile& f = s.files[i];
+    if (f.kind != Kind::Text) continue;
+    out += join({"\n\n", tr::kBriefFile, f.name, tr::kBriefNameEnd});
+    out += f.outside ? fenceOutsideContent(s.mark(i)) : s.mark(i);
+  }
   return out;
 }
 

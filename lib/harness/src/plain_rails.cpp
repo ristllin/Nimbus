@@ -129,6 +129,8 @@ bool rowMatches(const RailRow& r, Use use, const ToolCall& call, ArduinoJson::Js
   return argsMatch(r.args, a, who);
 }
 
+}  // namespace
+
 // The family of a store path's folder (its first segment, made valid as the store makes it).
 bool outsideFolder(const std::string& path) {
   const size_t from = !path.empty() && path[0] == '/' ? 1 : 0;
@@ -138,6 +140,8 @@ bool outsideFolder(const std::string& path) {
   const orch::PathRule rule = orch::pathRuleFor(orch::validSegmentFor(first, orch::kStoreProjectMax), "x");
   return rule.kind == orch::Reserved::Inbox || rule.kind == orch::Reserved::Agents;
 }
+
+namespace {
 
 // A call's arguments as the engine reads them (viewOf's nesting limit); "" is no arguments.
 bool parseArgs(const std::string& json, ArduinoJson::JsonDocument& doc) {

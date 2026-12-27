@@ -698,6 +698,7 @@ inline constexpr char kHelperEmpty[] = ": the file is empty";
 inline constexpr char kHelperUnread[] = ": the file could not be read";
 inline constexpr char kHelperNoMemory[] = ": device memory is short now";
 inline constexpr char kHelperKind[] = " cannot go to a helper";
+inline constexpr char kHelperNow[] = " now";   // behind it: a provider that is closed for now would take it
 inline constexpr char kHelperRoom[] = ": this start has room for ";
 inline constexpr char kHelperTogether[] = " of text together";
 inline constexpr char kHelperMediaTogether[] = " of photos and PDFs together";

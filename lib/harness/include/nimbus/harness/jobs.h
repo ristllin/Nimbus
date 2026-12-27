@@ -107,6 +107,8 @@ extern const char kOutsideContentCloseLine[];   // "[end outside content]\n"
 // text is dropped. The one fence of both engines: the sub-agent results here, a routine's reply
 // after outside content on engine 2 (plain_unattended.cpp, lane RB-RL).
 std::string fenceOutsideContent(const std::string& text);
+// ...its part for a text that is not copied for it: every close of the fence in s[0..n) neutralised, no byte more or less.
+void defangFenceClose(char* s, size_t n);
 
 class JobEngine {
  public:
@@ -683,6 +685,7 @@ class JobEngine {
   // its photos and PDFs cannot go there, and who takes them; "" when they can.
   std::string whereItRuns(const PendingSpawn& p, plain::HelperStart& got);
   std::string takersOf(const plain::HelperStart& s, uint8_t& why) const;
+  std::string whoTakes(const std::string& chatId, const plain::Refused& no, bool forTheFiles, plain::HelperStart& got);
   std::string modelRunOn(const std::string& provider, const std::string& model, const std::string& skill) const;
   std::string subModelRunOn(const std::string& provider, const std::string& skill) const;   // when no model is named
   // The start in hand, for as long as this lives: its photos and PDFs decide which provider nextSubProvider may take.

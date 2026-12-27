@@ -31,6 +31,7 @@ struct HelperFile {
   std::string path;          // the host's own (find)
   Kind kind = Kind::None;
   const char* mime = "";     // a picture's, by its first bytes
+  bool outside = false;      // its words came from outside (the rule of read_file): a text goes inside the fence of such words
   size_t size = 0;           // of the file
   std::shared_ptr<uint8_t> bytes;   // once loaded, in the large memory: a photo or PDF as it is, a text as JSON writes it
   size_t len = 0;                   // of `bytes`
@@ -39,7 +40,8 @@ struct HelperFile {
 
 // The host's reads.
 struct HelperFileIo {
-  // The file f.name ("project/name", valid segments) when the person of `chatId` may read it: its size and path. False: none.
+  // The file f.name ("project/name", valid segments) when the person of `chatId` may read it: its size, its path, and `outside`
+  // by its entry (its folder is looked at here). False: none.
   std::function<bool(const std::string& chatId, HelperFile& f)> find;
   // The stored photo f.name ("p<ref>") when a message of this chat's conversation carries it. Null: none can be named so.
   std::function<bool(const std::string& chatId, HelperFile& f)> photo;
@@ -72,6 +74,9 @@ struct HelperAsk {
 // What a start gives its helper.
 struct HelperStart {
   std::string cannot;   // why it cannot start ("" when it can): every reason, facts only
+  std::string closed;   // ...the park's words of a provider that would take it and is closed for now: the owner's account, so
+                        // set in his chats alone, and kept out of `cannot`, which any chat may read
+  std::string whyNot() const { return closed.empty() ? cannot : cannot + "; " + closed; }
   std::vector<HelperFile> files;
   std::string skillId, skill;   // a saved skill and its whole text ("" when none is saved under that id)
   HelperNamed named;            // what skillId stands for (Nothing when it names a provider's own tool, or is empty)

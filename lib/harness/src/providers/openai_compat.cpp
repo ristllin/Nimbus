@@ -154,7 +154,9 @@ FabricErr openaiCompatDispatch(const ProviderDeps& pd, const CompatEndpoint& ep,
   if (anthropic) headers.push_back({"anthropic-version", "2023-06-01"});
 
   JsonDocument out;
-  const uint32_t deadlineMs = compatSubDeadlineMs(ep);
+  const uint32_t answerMs = compatSubDeadlineMs(ep);
+  const uint32_t deadlineMs = answerMs + helperparts::uploadMs(splices);   // on top: it takes none of the answer's time
+  wire::addRoutedDeadline(headers, path, answerMs);
   const uint32_t t0 = pd.nowMs ? pd.nowMs() : 0;
   const size_t requestChars = helperparts::requestChars(body, splices);
   int code = exchange(pd, ep.host, ep.port, ep.tls, "POST", path, std::move(headers),

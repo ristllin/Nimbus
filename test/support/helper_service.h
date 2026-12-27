@@ -16,6 +16,7 @@ struct Service : agent::HttpTransport {
     std::string method, host, path, body;
     agent::HeaderList headers;
     size_t maxResponseBytes = 0;
+    uint32_t timeoutMs = 0;
   };
   std::vector<Sent> all;
   std::map<std::string, int> refuse;   // host -> status of its answers
@@ -24,7 +25,7 @@ struct Service : agent::HttpTransport {
   std::function<bool(const Sent&, agent::HttpResponse&)> first;
 
   bool exec(const agent::HttpRequest& q, agent::HttpResponse& out, std::string& err) override {
-    all.push_back({q.method, q.host, q.path, agent::materializeBody(q), q.headers, q.maxResponseBytes});
+    all.push_back({q.method, q.host, q.path, agent::materializeBody(q), q.headers, q.maxResponseBytes, q.timeoutMs});
     out = agent::HttpResponse();
     out.status = 200;
     if (first && first(all.back(), out)) return out.status || (err = "no response", false);

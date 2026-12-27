@@ -4,7 +4,7 @@
 # class core bytes=3280 ceiling=3280 entries=68 sha8=0b4b075d
 # class device_notes bytes=2819 ceiling=2819 entries=101 sha8=6a046da7
 # class stubs bytes=958 ceiling=958 entries=42 sha8=120cf2c4
-# class tool_results bytes=16777 ceiling=16777 entries=947 sha8=f73f5f70
+# class tool_results bytes=16781 ceiling=16781 entries=948 sha8=90d9c6dd
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=13147 ceiling=13312 entries=144 sha8=4cb849ae
@@ -888,6 +888,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	f5970ae7	19	": the
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	683de10d	28	": the file could not be read"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	a18955cf	28	": device memory is short now"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	fdf55243	22	" cannot go to a helper"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	4ea6cf4a	4	" now"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	637f1ef8	26	": this start has room for "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	424d5100	17	" of text together"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	537e4ecb	28	" of photos and PDFs together"

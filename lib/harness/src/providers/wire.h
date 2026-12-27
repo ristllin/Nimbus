@@ -447,7 +447,7 @@ inline int exchange(const ProviderDeps& pd, const char* host, uint16_t port, boo
   req.tls = tls;
   req.path = path;
   req.headers = std::move(headers);
-  if (paidRequest) addRoutedDeadline(req, timeoutMs);
+  if (paidRequest) addRoutedDeadline(req.headers, path, timeoutMs);
   req.body = std::move(body);
   if (splices) req.splices = *splices;   // R1: photos written into the body at send time
   req.timeoutMs = timeoutMs;

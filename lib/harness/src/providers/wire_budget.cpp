@@ -276,9 +276,11 @@ void addRoundUsage(ArduinoJson::JsonObjectConst usageJson, nimbus::orch::TokenUs
   noteObservedRatio(rb, textBytes, round.maxRequestIn, photoTokens);
 }
 
-void addRoutedDeadline(HttpRequest& req, uint32_t timeoutMs) {
-  if (req.path.rfind("/router/", 0) != 0 || timeoutMs <= kRoutedDeadlineSlackMs) return;
-  req.headers.emplace_back(kRoutedDeadlineHeader, std::to_string(timeoutMs - kRoutedDeadlineSlackMs));
+void addRoutedDeadline(HeaderList& headers, const std::string& path, uint32_t timeoutMs) {
+  if (path.rfind("/router/", 0) != 0 || timeoutMs <= kRoutedDeadlineSlackMs) return;
+  for (const auto& h : headers)
+    if (h.first == kRoutedDeadlineHeader) return;
+  headers.emplace_back(kRoutedDeadlineHeader, std::to_string(timeoutMs - kRoutedDeadlineSlackMs));
 }
 
 }  // namespace wire
