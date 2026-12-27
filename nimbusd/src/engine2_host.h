@@ -1234,7 +1234,9 @@ class Engine2Host {
  public:
   bool chatPhoto(const std::string& chat, plain::HelperFile& f) {
     std::string key;
-    if (o_.photoDir.empty() || !conversationKey(roleOf(chat) == nimbus::orch::Role::Admin ? o_.chatKey : chat, key)) return false;
+    if (o_.photoDir.empty()) return false;
+    if (!conversationKey(roleOf(chat) == nimbus::orch::Role::Admin ? o_.chatKey : chat, key))   // which conversation is not known
+      return f.unlooked = plain::texts::tool_results::kHelperSearchCut, false;
     f.path = nimbus::orch::blobPath(o_.photoDir, f.name.substr(1), "bin");
     return plain::photoInChat(txFiles_, key, f, [] { return uint32_t(vclock::steadyMs()); }) && hostedFileSize(f);
   }

@@ -430,6 +430,17 @@ static void test_a_pdf_over_cumulo_goes_as_the_models_provider_takes_it() {
   }
 }
 
+// What the router is told of the answer's time: its header, once, over Cumulo alone.
+static void toldTheAnswersTime(const Service::Sent& s, bool routed, uint32_t answerMs, const std::string& at) {
+  int told = 0;
+  for (const auto& h : s.headers) {
+    if (h.first != agent::providers::kRoutedDeadlineHeader) continue;
+    ++told;
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(std::to_string(answerMs - agent::providers::kRoutedDeadlineSlackMs).c_str(), h.second.c_str(), at.c_str());
+  }
+  TEST_ASSERT_EQUAL_MESSAGE(routed ? 1 : 0, told, at.c_str());
+}
+
 // A service that runs the helper inside its request has one time limit for the way there and the answer. Photos and PDFs get the
 // time of their upload on top of it, texts and a server's link none, and the router is told the answer's part. Red before: Z.ai
 // had 50 s for a PDF of 1 MB and its answer, and the upload alone may take most of them.
@@ -459,11 +470,7 @@ static void test_the_upload_of_photos_and_pdfs_is_on_top_of_the_answers_time() {
                                 ? orch::roundOverheadMs(link, 1200000, true, 0, 0) - orch::kBudgetConnectMs : 0;
         if (up) TEST_ASSERT_GREATER_THAN_UINT32(10000, up);
         TEST_ASSERT_EQUAL_UINT32_MESSAGE(c.answerMs + up, s.timeoutMs, at.c_str());
-        int told = 0;
-        for (const auto& h : s.headers)
-          if (h.first == agent::providers::kRoutedDeadlineHeader)
-            ++told, TEST_ASSERT_EQUAL_STRING_MESSAGE(std::to_string(c.answerMs - agent::providers::kRoutedDeadlineSlackMs).c_str(), h.second.c_str(), at.c_str());
-        TEST_ASSERT_EQUAL_MESSAGE(!std::strcmp(c.provider, "cumulo") ? 1 : 0, told, at.c_str());
+        toldTheAnswersTime(s, !std::strcmp(c.provider, "cumulo"), c.answerMs, at);
       }
   orch::installImageInputLookup(nullptr);
 }

@@ -305,6 +305,23 @@ void caseSpelling(ndtest::Ctx& c) {
   ndtest::rmTree(dir);
 }
 
+// A conversation whose number the disk does not give cannot be searched for a photo: that is no "no such file".
+// Red before: "no such file", for a photo the person sent a minute ago.
+void caseUnread(ndtest::Ctx& c) {
+  std::printf("  (c7) a photo of a conversation that cannot be read\n");
+  const std::string dir = ndtest::scratchDir("e2sub1unread");
+  Instance in(dir, "anthropic");
+  const std::string ref = putPhoto(in, std::string("\xFF\xD8\xFF\xE0", 4) + std::string(5000, 'x'));
+  c.ok(has(in.start(argsOf(ref, "")), ref + " (image/jpeg, 5004 bytes)"), "it goes while the disk answers");
+  c.ok(in.host->txFiles().writeWhole(agent::plain::generationPath("owner"), "not a number\n"), "the number is spoiled");
+  agent::plain::HelperFile f;
+  f.name = ref;
+  c.ok(!in.host->chatPhoto(nimbusd::kWebChatId, f), "it is not found");
+  c.eq(std::string(f.unlooked ? f.unlooked : "(no reason)"), agent::plain::texts::tool_results::kHelperSearchCut, "...and the reason is true");
+  in.host.reset();
+  ndtest::rmTree(dir);
+}
+
 void caseNames(ndtest::Ctx& c) {
   std::printf("  (d) a skill or connector that cannot go\n");
   const std::string dir = ndtest::scratchDir("e2sub1names");
@@ -515,6 +532,7 @@ int main() {
   caseRemoved(c);
   caseOutside(c);
   caseSpelling(c);
+  caseUnread(c);
   caseNames(c);
   caseFileTask(c);
   caseFetch(c);

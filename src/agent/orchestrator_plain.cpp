@@ -3306,7 +3306,8 @@ bool chatPhoto(const std::string& chatId, plain::HelperFile& f) {
   }
   const std::string key = txKeyFor(String(chatId.c_str()));
   if (!memory::haveSd()) return f.unlooked = plain::texts::tool_results::kHelperNoCard, false;
-  if (key.empty() || !plain::photoInChat(txFiles(), key, f, [] { return (uint32_t)millis(); })) return false;
+  if (key.empty()) return f.unlooked = plain::texts::tool_results::kHelperSearchCut, false;   // which conversation is not known
+  if (!plain::photoInChat(txFiles(), key, f, [] { return (uint32_t)millis(); })) return false;
   for (const char* ext : {"jpg", "bin"}) {
     f.path = nimbus::orch::blobPath("/mem/blobs", f.name.substr(1), ext);
     if (cardFileSize(f.path, f.size)) return true;
