@@ -131,6 +131,9 @@ _CLAIMERS = {
     "lib/harness/include/nimbus/harness/plain/head_gate.h",
     "lib/harness/src/vision_caption.cpp",  # the caption walk, which releases on a skipped send
     "src/agent/provider_gate.cpp",  # gate::check
+    # postPaid: a hosted picture, search or voice, right before its request; every way out answers the claim (noteAnswer,
+    # noteSuccess, noteFailure or releaseProbe)
+    "nimbusd/src/hosted_paid.h",
 }
 
 
