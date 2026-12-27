@@ -277,7 +277,7 @@ struct Inst : ndtest::AbilityInst {
   std::string turn(const std::string& chat) {
     asksForPicture();
     (void)host->say(chat, "draw a fig", chat == "owner" ? "web" : "tg");
-    return model.last().body;
+    return ndtest::plain(model.last().body);
   }
 };
 
@@ -300,10 +300,10 @@ void caseWhoseChat(ndtest::Ctx& c) {
   std::vector<std::string> signs = srv.sent(kSign);
   c.ok(signs.size() == 1 && ndtest::has(signs[0], "\"chat_id\":777") && ndtest::has(signs[0], "\"action\":\"typing\""),
        "one sign while it was made, in that chat, through the stand-in: " + (signs.empty() ? std::string("none") : signs[0]));
-  c.ok(ndtest::has(i.turn("owner"), "saved images/fig-1.jpg") && srv.sent(kSign).size() == 1, "none for the web chat");
+  c.ok(ndtest::has(i.turn("owner"), "saved images/fig.jpg") && srv.sent(kSign).size() == 1, "none for the web chat");
   silentSign = true;
   const auto start = std::chrono::steady_clock::now();
-  const std::string log = stderrOf([&] { c.ok(ndtest::has(i.turn("555"), "saved images/fig-2.jpg"), "a sign that is never answered: the picture is there"); });
+  const std::string log = stderrOf([&] { c.ok(ndtest::has(i.turn("555"), "saved images/fig.jpg"), "a sign that is never answered: the picture is there"); });
   const long tookMs = (long)std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
   c.ok(tookMs < 6000, "and is not kept waiting for longer than two seconds: " + std::to_string(tookMs) + " ms");
   signs = srv.sent(kSign);

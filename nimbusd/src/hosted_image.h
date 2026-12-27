@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <random>
 #include <string>
 #include <utility>
 
@@ -9,6 +10,7 @@
 #include "nimbus/harness/plain/image_tool.h"
 #include "nimbus/orch/ability_route.h"
 #include "nimbus/orch/image_gen.h"
+#include "nimbus/orch/own_name.h"
 #include "nimbus/orch/router_refusals.h"   // readRouterAnswer
 #include "nimbus/orch/seam_meter.h"
 #include "nimbus/orch/turn_images.h"       // sniffImageMime
@@ -57,13 +59,13 @@ struct HostedImage {
     return m;
   }
 
-  // The file's name follows its bytes; a name that is taken is never written over.
+  // The file's name follows its bytes; a name that is taken is never written over, and one that was never comes back.
   Made store(const Ask& ask, const nimbus::orch::Principal& who, const std::string& bytes, Made& m) const {
     namespace it = agent::plain::image_tool;
     const char* mime = nimbus::orch::sniffImageMime(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
     if (!*it::fileExt(mime)) return failed(m, it::tool_results::kNoPicture);
     const std::string project = ask.project.empty() ? it::tool_results::kProject : ask.project;
-    const std::string stem = it::fileStem(ask.name, ask.prompt);
+    const std::string stem = nimbus::orch::ownName(it::fileStem(ask.name, ask.prompt), std::random_device{}());
     std::string name, err;
     unsigned n = 0;
     do name = it::fileName(stem, n++, mime);

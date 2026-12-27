@@ -4,11 +4,13 @@
 //       GET /api/replies and, after a reload, GET /api/mem/episodic;
 //   (b) no request before the price was told, while paid calls are paused, or with no room for another picture;
 //   (c) an answer that is no picture is never stored or shown, but counted; one over 3 MB neither;
-//   (d) a stored picture is never replaced, and its ending follows its bytes, never the asked name;
+//   (d) a stored picture is never replaced, a name is never given twice, also not after a delete, and its ending
+//       follows its bytes, never the asked name;
 //   (e) refusals by status and code: a way Cumulo does not have closes it until its next list, an empty wallet pauses
 //       Cumulo, an own key's missing model gives way to the next one, no answer in time is counted and not asked again;
 //   (f) in a Telegram chat the picture waits for `send`, the page shows nothing, and the file is its person's;
 //   (g) two pictures in one turn, and a picture whose turn says nothing after it: each is shown once.
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -62,18 +64,29 @@ struct Inst : ndtest::AbilityInst {
     model.push(sp::call("more", ask(args)));
     model.push(sp::say(reply));
     (void)host->say(chat, "Make me a picture.", chat == "owner" ? "web" : "tg");
-    return model.last().body;
+    return ndtest::plain(model.last().body);
   }
+  std::string ring() const { return ndtest::plain(AbilityInst::ring()); }
   size_t paid() const { return sentTo(kImages); }
   const agent::HttpRequest& lastPaid() const { return lastTo(kImages); }
   std::vector<std::string> stored() const {
     std::vector<std::string> out;
-    for (const auto* e : rig->files().store().list("images")) out.push_back("images/" + o::plainCopy(e->name));
+    for (const auto* e : rig->files().store().list("images")) out.push_back("images/" + ndtest::plain(o::plainCopy(e->name)));
     return out;
   }
   bool holds(const std::string& name, const std::string& bytes) const {
-    std::string got;
-    return rig->files().fetch("images", name, got) && got == bytes;
+    for (const std::string& n : named(name)) {
+      std::string got;
+      if (rig->files().fetch("images", n, got) && got == bytes) return true;
+    }
+    return false;
+  }
+  // The stored names in images/ whose readable part is `name`.
+  std::vector<std::string> named(const std::string& name) const {
+    std::vector<std::string> out;
+    for (const auto* e : rig->files().store().list("images"))
+      if (ndtest::plain(o::plainCopy(e->name)) == name) out.push_back(o::plainCopy(e->name));
+    return out;
   }
 };
 
@@ -91,7 +104,7 @@ std::string askedOnPage(Inst& i, const std::string& form) {
     got = i.call("GET", "/api/chat?turn=" + turn).body;
   }
   i.eng->stop();
-  return got;
+  return ndtest::plain(got);
 }
 
 void requestOverCumulo(ndtest::Ctx& c, const agent::HttpRequest& r) {
@@ -119,15 +132,15 @@ void caseWeb(ndtest::Ctx& c) {
   requestOverCumulo(c, i.lastPaid());
   c.ok(i.stored() == std::vector<std::string>{"images/a-red-cat.jpg"} && i.holds("a-red-cat.jpg", kJpeg),
        "it is stored under the words it was asked with");
-  c.ok(has(i.model.last().body, "saved images/a-red-cat.jpg (310 bytes)") && has(i.model.last().body, "It shows in this chat with the answer."),
+  c.ok(has(ndtest::plain(i.model.last().body), "saved images/a-red-cat.jpg (310 bytes)") && has(i.model.last().body, "It shows in this chat with the answer."),
        "the head reads where it is and that it shows");
   c.ok(has(got, "\"reply\":\"Here is your cat.\"") && has(got, "\"file\":\"images/a-red-cat.jpg\""), "the answer of this turn carries it: " + got);
-  const std::string ring = i.call("GET", "/api/replies").status == 404 ? i.ring() : i.call("GET", "/api/replies").body;
+  const std::string ring = i.call("GET", "/api/replies").status == 404 ? i.ring() : ndtest::plain(i.call("GET", "/api/replies").body);
   c.ok(has(ring, "\"text\":\"Here is your cat.\",\"file\":\"images/a-red-cat.jpg\""), "and so does its entry: " + ring);
   i.eng.reset(new nimbusd::EngineThread(i.rig.get()));
   i.api.reset(new nimbusd::WebApi(i.rig.get(), i.eng.get(), &i.replies));
   i.eng->start();
-  const std::string rows = i.call("GET", "/api/mem/episodic?limit=20").body;
+  const std::string rows = ndtest::plain(i.call("GET", "/api/mem/episodic?limit=20").body);
   c.eqi((long)count(rows, "\"file\":\"images/a-red-cat.jpg\""), 1, "after a reload its row still names it, once: " + rows);
   c.ok(i.counted() == 1 && i.meter().second == "cumulo", "and it counts once toward the limits, as Cumulo's");
   c.eqi((long)i.counts(), 20000, "with the two credits it takes, which is more than its tokens cost");
@@ -187,10 +200,56 @@ void caseNames(ndtest::Ctx& c) {
   std::string err;
   c.ok(i.rig->files().put("images", "cat.jpg", "the owner's own", err), "a file of that name is there " + err);
   i.http.script.push_back(picture(kJpeg));
-  c.ok(has(i.turn(kCat), "saved images/cat-1.jpg") && i.holds("cat.jpg", "the owner's own") && i.holds("cat-1.jpg", kJpeg),
+  std::string own;
+  c.ok(has(i.turn(kCat), "saved images/cat.jpg") && i.named("cat.jpg").size() == 2 && i.holds("cat.jpg", kJpeg) &&
+           i.rig->files().fetch("images", "cat.jpg", own) && own == "the owner's own",
        "it takes a free name; the file that was there stays");
+  const std::string before = i.ring();
   i.http.script.push_back(picture(kPng));
-  c.ok(has(i.turn("{\"prompt\":\"x\",\"path\":\"art/dog.jpg\"}"), "saved art/dog.png"), "a PNG is a .png whatever was asked");
+  const std::string r = i.turn("{\"prompt\":\"x\",\"path\":\"art/dog.jpg\"}");
+  c.ok(has(r, "saved art/dog.png"), "a PNG is a .png whatever was asked");
+  c.ok(has(r.substr(r.rfind("saved art/dog.png")), "It is in the Files list on ") && !has(i.ring(), "art/dog.png") && has(i.ring(), "Here it is."),
+       "in a folder the page does not draw: the assistant reads where it is, and the answer names no picture: " + i.ring());
+}
+
+// The name is asked for after the picture was paid for: the store takes it, however long the words were.
+void caseLongName(ndtest::Ctx& c) {
+  std::printf("  (d) a long prompt\n");
+  Inst i("him-d3");
+  i.ready();
+  const std::string words = "an old lighthouse on a cliff in heavy rain at night with a red door and two gulls";
+  i.http.script.push_back(picture(kJpeg));
+  const std::string r = i.turn("{\"prompt\":\"" + words + "\"}");
+  c.ok(i.stored().size() == 1 && has(r, "saved images/an-old-lighthouse-on-a-cliff"), "it is stored, under the beginning of its words: " + r.substr(r.rfind("tool_result")));
+}
+
+// An answer names its picture. When that one is deleted, the next picture of the same words, in another person's chat,
+// does not take its name: the old answer would show it.
+void caseNeverTwice(ndtest::Ctx& c) {
+  std::printf("  (d) a deleted picture's name is not given again\n");
+  for (const char* ask : {"{\"prompt\":\"A red cat\"}", kCat}) {
+    Inst i("him-d2");
+    i.ready();
+    std::string err;
+    (void)i.rig->telegramAccess().approve("777", "Sam", err);
+    const std::string stem = ask == kCat ? "cat.jpg" : "a-red-cat.jpg";
+    std::vector<std::string> given;
+    for (int k = 0; k < 3; ++k) {
+      i.http.script.push_back(picture(kJpeg + std::to_string(k)));
+      (void)i.turn(ask, k ? "777" : "owner");
+      const std::vector<std::string> now = i.named(stem);
+      c.eqi((long)now.size(), 1, "one is stored as " + stem);
+      if (now.empty()) return;
+      c.ok(std::count(given.begin(), given.end(), now[0]) == 0, "under a name of its own: " + now[0]);
+      given.push_back(now[0]);
+      c.ok(i.rig->files().remove("images", now[0]), "and is deleted");
+    }
+    i.eng->start();
+    const std::string rows = i.call("GET", "/api/mem/episodic?limit=20").body;
+    const int got = i.call("GET", "/api/files/dl?project=images&name=" + given[0]).status;
+    i.eng->stop();
+    c.ok(has(rows, "\"file\":\"images/" + given[0] + "\"") && got == 404, "the first answer still names the first one, which is gone: " + std::to_string(got));
+  }
 }
 
 void refusedByCumulo(ndtest::Ctx& c) {
@@ -259,6 +318,31 @@ void refusedByOpenAi(ndtest::Ctx& c) {
   }
 }
 
+// Pictures are refused for the owner's own key: pictures close, the chat does not, and only the owner reads why.
+void refusedKey(ndtest::Ctx& c) {
+  {
+    Inst i("him-e6", "OPENAI_API_KEY");
+    i.told();
+    i.http.script.push_back(answer("api.openai.com", kImages, 403, "{\"error\":{\"code\":\"insufficient_permissions\"}}"));
+    (void)i.turn(kCat);
+    c.ok(i.paid() == 1 && i.rig->abilityState(Ability::ImageMake) == AbilityState::Paused, "a key that may not make pictures: they are paused, as on a device");
+    c.ok(i.rig->abilityState(Ability::Search) == AbilityState::Ok, "the chat and the search over the same key are not");
+    const std::string r = i.turn(kCat);
+    c.ok(i.paid() == 1 && has(r.substr(r.rfind("tool_result")), tr::kAbilityPaused), "a call by name reads that, without a request: " + r.substr(r.rfind("tool_result")));
+  }
+  for (const char* chat : {"777", "owner"}) {
+    Inst i("him-e7", "OPENAI_API_KEY");
+    i.told();
+    std::string err;
+    (void)i.rig->telegramAccess().approve("777", "Sam", err);
+    for (int k = 0; k < 2; ++k) i.http.script.push_back(answer("api.openai.com", kImages, 403, "{\"error\":{\"code\":\"model_not_found\"}}"));
+    std::string r = i.turn(kCat, chat);
+    r = r.substr(r.rfind("tool_result"));
+    if (std::string(chat) == "owner") c.ok(i.paid() == 2 && has(r, "HTTP 403 (model_not_found)"), "no picture model for this key: the owner's assistant reads it: " + r);
+    else c.ok(i.paid() == 2 && has(r, "tool unavailable: image_generate") && !has(r, "403") && !has(r, "model_not_found"), "a member's reads the neutral words: " + r);
+  }
+}
+
 // A model the assistant names on an own key is asked for once and first, then the table's own.
 void namedModel(ndtest::Ctx& c) {
   Inst i("him-e5", "OPENAI_API_KEY");
@@ -282,6 +366,7 @@ void caseRefusals(ndtest::Ctx& c) {
   refusedByCumulo(c);
   refusedToMember(c);
   refusedByOpenAi(c);
+  refusedKey(c);
   namedModel(c);
 }
 
@@ -297,12 +382,15 @@ void caseTelegram(ndtest::Ctx& c) {
   c.eqi((long)i.signs.size(), 3, "the chat shows typing before each of the two requests and before the picture");
   for (const auto& s : i.signs) c.ok(s.first == "777" && s.second == "typing", "in that chat alone: " + s.first + " " + s.second);
   c.ok(!has(i.ring(), "\"file\""), "no entry of the page carries it");
-  const o::FileEntry* e = i.rig->files().store().find("images", "cat.jpg");
+  const std::vector<std::string> cat = i.named("cat.jpg");
+  c.eqi((long)cat.size(), 1, "one is stored");
+  if (cat.empty()) return;
+  const o::FileEntry* e = i.rig->files().store().find("images", cat[0].c_str());
   c.ok(e && !e->owner.empty(), "the file is the member's, not the owner's");
-  i.model.push(sp::call("send", "{\"kind\":\"photo\",\"path\":\"images/cat.jpg\"}"));
+  i.model.push(sp::call("send", "{\"kind\":\"photo\",\"path\":\"images/" + cat[0] + "\"}"));
   i.model.push(sp::say("Sent."));
   (void)i.host->say("777", "send it", "tg");
-  c.ok(i.uploads == std::vector<std::string>{"777 photo cat.jpg"}, "send takes the path");
+  c.ok(i.uploads == std::vector<std::string>{"777 photo " + cat[0]}, "send takes the path");
   i.signs.clear();
   i.http.script.push_back(picture(kPng));
   (void)i.turn(kCat);
@@ -342,7 +430,7 @@ void caseShown(ndtest::Ctx& c) {
     (void)i.turn(kCat);
     c.ok(count(i.ring(), "\"file\":\"images/cat.jpg\"") == 1 && has(i.ring(), nimbusd::kPausedLine), "it shows with the pause line: " + i.ring());
     i.eng->start();
-    const std::string rows = i.call("GET", "/api/mem/episodic?limit=20").body;
+    const std::string rows = ndtest::plain(i.call("GET", "/api/mem/episodic?limit=20").body);
     i.eng->stop();
     c.eqi((long)count(rows, "\"file\":\"images/cat.jpg\""), 1, "and once in the history: " + rows);
   }
@@ -353,8 +441,8 @@ void caseShown(ndtest::Ctx& c) {
     o::Principal owner;
     owner.role = o::Role::Admin;
     owner.owner = true;
-    const std::string out = i.host->mcpCall("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":" +
-                                                std::string("{\"name\":\"image_generate\",\"arguments\":") + kCat + "}}", owner);
+    const std::string out = ndtest::plain(i.host->mcpCall("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":" +
+                                                std::string("{\"name\":\"image_generate\",\"arguments\":") + kCat + "}}", owner));
     c.ok(has(out, "saved images/cat.jpg") && has(out, "It is in the Files list on "), "from no turn it is in the Files list: " + out);
     c.ok(!has(i.ring(), "\"file\""), "and in no chat");
     i.http.script.push_back(picture(kPng));
@@ -404,6 +492,8 @@ int main() {
   caseNoRequest(c);
   caseNoPicture(c);
   caseNames(c);
+  caseNeverTwice(c);
+  caseLongName(c);
   caseRefusals(c);
   caseTelegram(c);
   caseSeveral(c);

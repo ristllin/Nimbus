@@ -1588,6 +1588,7 @@ class WebApi {
       if (!rig_->updateSettings([&fns](HostedSettings& s) { for (const auto& fn : fns) fn(s); })) return std::string();
       applied += (int)(w.settings.size() + w.abilities.size());
     }
+    rig_->readVoiceOpen();   // the engine may go on to other work before its next idle step ends
     if (w.clearConv) { rig_->clearConversation(kWebChat); applied++; }
     if (w.clearMem) { rig_->clearRunningMemory(); applied++; }
     if (w.convReset) { rig_->resetConversations(); applied++; }

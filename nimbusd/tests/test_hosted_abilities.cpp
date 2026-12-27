@@ -442,6 +442,31 @@ void caseTool(ndtest::Ctx& c) {
   c.ok(has(read, tr::kAbilityOff), "the owner's: " + read);
 }
 
+// Whose key pays for the memory: the page reads a copy, on its own thread, so each change has to reach it.
+void caseMemoryPayer(ndtest::Ctx& c) {
+  std::printf("  (g) whose key pays for the memory\n");
+  clearEnv();
+  const std::string dir = ndtest::scratchDir("hab-g");
+  ndtest::rmTree(dir);
+  harness_test::FakeHttpTransport http;
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig::Options opt;
+  opt.dataDir = dir;
+  opt.engine = 2;
+  nimbusd::NimbusdRig rig(cfg, opt, &http);
+  c.ok(rig.applyProviderKey("mistral", "test_one"), "a Mistral key is saved");
+  c.eq(rig.abilityView().memoryProv, "mistral", "as it is shipped");
+  c.ok(rig.applyProviderKey("openai", "sk-test-aaaaaaaaaaaaaaaa"), "an OpenAI key is saved");
+  int st = 0;
+  c.eq(rig.applyEmbedCfg("openai", "text-embedding-3-small", 1536, true, st), "", "the owner chooses OpenAI");
+  c.eq(rig.abilityView().memoryProv, "openai", "chosen on the page");
+  rig.applyProviderKey("mistral", "");
+  rig.applyProviderKey("openai", "");
+  rig.applyProviderKey("cumulo", "cumulo_sk_test_abilities");
+  c.eq(rig.abilityView().memoryProv, "cumulo", "with Cumulo's key alone, Cumulo's pays");
+  ndtest::rmTree(dir);
+}
+
 }  // namespace
 
 int main() {
@@ -456,6 +481,7 @@ int main() {
   casePage(c);
   caseAsBefore(c);
   caseTool(c);
+  caseMemoryPayer(c);
   clearEnv();
   for (const char* t : {"hab-a", "hab-a2", "hab-b", "hab-c", "hab-d", "hab-d2", "hab-e", "hab-e1", "hab-e2", "hab-f"})
     ndtest::rmTree(ndtest::scratchDir(t));

@@ -88,7 +88,9 @@ inline void paidRefused(PaidAnswer& a, const char* payer, nimbus::orch::PaidSeam
   a.end = PaidAnswer::End::Refused;
   a.tried.status = a.resp.status;
   a.tried.code = o::refusalCode(a.resp.body);
-  a.account = !o::readRouterAnswer(a.resp.body).reason.empty();   // what Cumulo says of a refusal is about its account
+  // What Cumulo says of a refusal is about its account, and so is a key that is refused or may not use a model.
+  const int st = a.resp.status;
+  a.account = !o::readRouterAnswer(a.resp.body).reason.empty() || st == 401 || st == 402 || st == 403;
   if (o::nextAttempt(a.tried.status, a.tried.code)) return o::providerPark().releaseProbe(payer);
   a.paused = o::providerPark().noteAnswer(payer, seam, keyFp, a.resp.status, a.resp.body, paidNow()) != o::ParkKind::None;
   a.account = a.account || a.paused;

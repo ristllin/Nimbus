@@ -1,9 +1,12 @@
 #pragma once
 // A whole Virtual Nimbus on engine 2 for the tests of what it does beside the chat (lane E2-HST1: pictures, voice), over
 // the daemon's own parts and offline: a scripted head, an injected transport for everything else. No key is real.
+#include <chrono>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -30,6 +33,17 @@ inline harness_test::Exchange answer(const char* host, const std::string& path, 
   e.status = status;
   e.body = body;
   return e;
+}
+
+// The stored name of a picture without the six signs that are its own (nimbus/orch/own_name.h): "images/cat.jpg".
+inline std::string plain(std::string s) {
+  const auto sign = [](char c) { return (c >= '0' && c <= '9') || (c >= 'b' && c <= 'z' && !std::strchr("eioul", c)); };
+  for (size_t p = s.find('-'); p != std::string::npos; p = s.find('-', p + 1)) {
+    size_t e = p + 1;
+    while (e < s.size() && sign(s[e])) ++e;
+    if (e == p + 7 && (!s.compare(e, 4, ".jpg") || !s.compare(e, 4, ".png"))) s.erase(p, 7);
+  }
+  return s;
 }
 
 struct AbilityInst {
@@ -61,8 +75,20 @@ struct AbilityInst {
   explicit AbilityInst(const std::string& tag, const char* env = "CUMULO_API_KEY", bool wire = false) : dir(scratchDir(tag)) {
     rmTree(dir);
     clearEnv();
-    nimbus::orch::providerPark().clear();
     if (*env) setenv(env, "cumulo_sk_test_ability", 1);
+    begin(wire);
+  }
+  // The daemon ends and starts again over the same volume.
+  void again(bool wire = false) {
+    eng->stop();
+    host.reset();
+    api.reset();
+    eng.reset();
+    rig.reset();
+    begin(wire);
+  }
+  void begin(bool wire) {
+    nimbus::orch::providerPark().clear();
     nimbusd::Config cfg;
     nimbusd::NimbusdRig::Options opt;
     opt.dataDir = dir;
@@ -110,9 +136,15 @@ struct AbilityInst {
       rig->spendTick();
     }
   }
+  // As the page does: a read that finds the instance busy (503) is asked again.
   nimbusd::ApiResp call(const std::string& m, const std::string& path, const std::string& body = "") {
     nimbusd::ApiResp out;
-    if (!api->handle(m, path, body, out)) out.status = 404;
+    for (int k = 0; k < 500; ++k) {
+      out = nimbusd::ApiResp();
+      if (!api->handle(m, path, body, out)) out.status = 404;
+      if (m != "GET" || out.status != 503) break;
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
     return out;
   }
   size_t sentTo(const std::string& path) const {

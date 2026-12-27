@@ -3223,3 +3223,13 @@ PC-0175, PC-0176: not used.
 - lane: E2-HST1 (27 Dec 2026, design v6.5.0 B4, ordered by the coordinator)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: a Virtual Nimbus can send a reply as a voice note. When one is not delivered, the reason stands behind "voice note not delivered: ", as on the device: paid calls are paused, Telegram did not accept it, no key, not reached, no answer in time, no sound came back. They are the device's words (src/agent/adapters/audio_tts.cpp, voice_reply.cpp), in nimbusd/src/hosted_speech.h, which the catalog now lists. Each is shown only in its case; 168 B are these reasons, the rest are the file's other literals (field names of the request, the base64 signs, a log line), which the class counts too. The class's ceiling moves by exactly this. Test: nimbusd/tests/test_hosted_speech.cpp.
+
+### PC-0783: a call over POST /mcp that takes longer than the wait (hosted; a line the catalog does not scan)
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 15304 -> 15304
+- sha8: 8b5cdba4 -> 8b5cdba4
+- lane: E2-HST1 (27 Dec 2026, the readers of the hosted pictures, point 3, ordered by the coordinator)
+- prd: section 8.1 (what a call did)
+- why: a Virtual Nimbus answers POST /mcp after at most 30 seconds, and a picture may take 90. The client read "engine busy" while its call ran on and was paid for, and asked again. A call that has started now answers with its own id and "still running: this call takes longer than the wait for its answer. Look for its result before you ask again; a picture is stored under images/". One that had not begun is withdrawn, and "engine busy" stays the answer there. The assistant's own turns never read this line; a client outside does. It stands in nimbusd/src/http_control.h (awaitMcp). Test: nimbusd/tests/test_control.cpp caseMcpWait.

@@ -17,6 +17,7 @@
 #include "agent/adapters/image_vision.h" // describeImage (optional read-back)
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "agent/adapters/image_make.h"   // a picture over the ability table (lane E2-ABL1)
+#include "nimbus/orch/own_name.h"        // a picture's own name
 #include "nimbus/orch/turn_images.h"     // sniffImageMime
 #endif
 #include "agent/memory_subsystem.h"     // Lock, dataFs(), haveSd(), registry()
@@ -2441,7 +2442,7 @@ __attribute__((noinline)) static plain::image_tool::Made storeNewImage(const pla
   mime = nimbus::orch::sniffImageMime(p.bytes.get(), p.len);
   if (!*it::fileExt(mime)) return no(it::tool_results::kNoPicture);
   const std::string project = ask.project.empty() ? it::tool_results::kProject : ask.project;
-  const std::string stem = it::fileStem(ask.name, ask.prompt);
+  const std::string stem = nimbus::orch::ownName(it::fileStem(ask.name, ask.prompt), esp_random());
   std::string name, err;
   {
     memory::Lock g;

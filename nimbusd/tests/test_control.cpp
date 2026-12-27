@@ -141,6 +141,41 @@ static void checkWebChat(ndtest::Ctx& c, DaemonHttpTransport& client, int port,
        "after=<lastSeq> returns an empty replies set (seq filter works)");
 }
 
+// Lane E2-HST1: an MCP call that outlasts its client's wait. One that has started is paid for and runs on, so the client
+// hears that and not "busy", which invites the same call again; one that has not started never runs.
+static void caseMcpWait(ndtest::Ctx& c, NimbusdRig& rig) {
+  EngineThread eng(&rig);
+  std::atomic<int> ran{0};
+  std::atomic<bool> go{false};
+  Engine2Route r;
+  r.mcp = [&](const std::string&, const nimbus::orch::Principal&) {
+    ++ran;
+    while (!go) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    return std::string("{\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{}}");
+  };
+  eng.setEngine2(r);
+  eng.start();
+  const std::string call = R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"image_generate","arguments":{"prompt":"a cat"}}})";
+  HttpControl::McpReply first{0, ""}, second{0, ""};
+  std::thread client([&] { first = HttpControl::mcpReply(eng, call, 300); });
+  while (!ran) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  second = HttpControl::mcpReply(eng, call, 50);   // while the first one runs
+  client.join();
+  go = true;
+  (void)eng.dispatchRead([] { return std::string("done"); }).get();
+  c.ok(first.status == 200 && first.body.find("\"id\":7") != std::string::npos && first.body.find("still running") != std::string::npos &&
+           first.body.find("images/") != std::string::npos,
+       "a call that has started says so, with its id: " + first.body);
+  c.ok(second.status == 503 && second.body.find("engine busy") != std::string::npos, "one that has not: busy");
+  c.eqi(ran.load(), 1, "and it never runs after its client gave up");
+  const HttpControl::McpReply third = HttpControl::mcpReply(eng, call, 5000);
+  c.ok(third.status == 200 && third.body.find("\"result\"") != std::string::npos && ran == 2, "asked again, it runs once");
+  eng.stop();
+  std::future<std::string> dropped = std::promise<std::string>().get_future();   // what a stop of the daemon leaves of a call
+  std::atomic<bool> ticket{false};
+  c.ok(HttpControl::awaitMcp(std::move(dropped), ticket, call, 5000).status == 503, "a call the stop left undone is answered, too");
+}
+
 int main() {
   ndtest::Ctx c;
   std::printf("=== daemon control surface (T2, offline, loopback) ===\n");
@@ -230,6 +265,7 @@ int main() {
 
   http.stop();
   eng.stop();
+  caseMcpWait(c, rig);
   ndtest::rmTree(ndtest::scratchDir("ctl"));
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");

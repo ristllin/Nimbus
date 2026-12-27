@@ -346,6 +346,14 @@ void caseNextModel(ndtest::Ctx& c) {
   c.eqi((long)i.call("POST", "/api/orch", "sttProv=openai").status, 200, "the owner picks another");
   i.eng->stop();
   c.ok(has(i.call("GET", "/api/orch").body, "\"sttProv\":\"openai\""), "and reads it back");
+  // One seam's pause closes no other: the same key was refused for a chat model alone.
+  o::providerPark().noteAnswer("openai", o::PaidSeam::Chat, o::parkKeyFingerprint("cumulo_sk_test_ability"), 403,
+                               "{\"error\":{\"code\":\"model_not_found\"}}", nimbusd::paidNow());
+  c.ok(i.rig->abilityState(Ability::Search) == AbilityState::Paused && i.rig->abilityState(Ability::VoiceIn) == AbilityState::Ok,
+       "a key that may not chat here still hears");
+  i.http.script.push_back(heard("and again", "api.openai.com"));
+  (void)i.send(Inst::update("555"));
+  c.ok(i.paid() == 3 && i.personRow("555") == "and again", "and the note is written down: " + i.personRow("555"));
 }
 
 void caseNotHere(ndtest::Ctx& c) {
@@ -416,6 +424,30 @@ void caseLeft(ndtest::Ctx& c) {
        "after two days nothing is paid: its sender is told, and no empty message stands in the history: " + old.said("555"));
 }
 
+// The page's save reaches the poll thread with the save itself: the idle step after it may do long work first.
+void caseSaved(ndtest::Ctx& c) {
+  std::printf("  (h) switched off and on while the engine has work to do\n");
+  Inst i("hvo-h");
+  i.ready();
+  std::string seen;   // what the poll thread would read as the first idle work after each save begins
+  bool on = true;
+  nimbusd::Engine2Route r = nimbusd::engine2Route(*i.rig, *i.host, nullptr);
+  r.idle = [&](bool) {
+    const bool now = i.rig->abilityState(Ability::VoiceIn) == AbilityState::Ok;
+    if (now != on) seen += i.rig->voiceLine().empty() ? "open " : "closed ";
+    on = now;
+    return false;
+  };
+  i.eng->setEngine2(r);
+  i.eng->start();
+  (void)i.call("POST", "/api/orch", "voiceInOn=0");
+  (void)i.eng->dispatchRead([] { return std::string("done"); }).get();
+  (void)i.call("POST", "/api/orch", "voiceInOn=1");
+  (void)i.eng->dispatchRead([] { return std::string("done"); }).get();
+  i.eng->stop();
+  c.eq(seen, "closed open ", "each choice is known before that work starts");
+}
+
 }  // namespace
 
 int main() {
@@ -433,6 +465,7 @@ int main() {
   caseNextModel(c);
   caseNotHere(c);
   caseLeft(c);
+  caseSaved(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

@@ -150,14 +150,17 @@ class EngineThread {
     });
   }
 
+  // Whoever takes it first: the call that starts, or its caller, who does not wait any longer (E2-HST1).
+  using McpTicket = std::shared_ptr<std::atomic<bool>>;
   // Synchronous MCP dispatch, run ON the engine thread (the registry + memory
   // engines are single-context). The caller (HTTP /mcp) waits on the future.
   // Returns "" via the future only if the daemon is stopping.
-  std::future<std::string> dispatchMcp(const std::string& jsonRpc,
-                                       const nimbus::orch::Principal& who) {
+  std::future<std::string> dispatchMcp(const std::string& jsonRpc, const nimbus::orch::Principal& who,
+                                       McpTicket ticket = nullptr) {
     auto prom = std::make_shared<std::promise<std::string>>();
     auto fut = prom->get_future();
-    post([this, jsonRpc, who, prom] {
+    post([this, jsonRpc, who, prom, ticket] {
+      if (ticket && ticket->exchange(true)) return;   // withdrawn: its caller was told that nothing ran
       prom->set_value(e2_.mcp ? e2_.mcp(jsonRpc, who) : rig_->registry().handleRpc(jsonRpc, who));
     });
     return fut;

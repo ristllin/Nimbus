@@ -99,6 +99,23 @@ void caseTooLong(ndtest::Ctx& c) {
   c.ok(u.sentTo(kHear) == 0 && u.tg.sent.size() == 1 && has(u.tg.sent[0], nimbusd::kVoiceTooLong), "a size Telegram does not name: the same line, once it is known");
 }
 
+void caseWaited(ndtest::Ctx& c) {
+  std::printf("  (c) a note that waited while the instance was down\n");
+  Inst i("dvo-c");
+  i.again();
+  i.tg.size = 3000;
+  i.http.script.push_back(ndtest::answer(nimbusd::kCumuloHost, kHear, 200, "{\"text\":\"water the figs\"}"));
+  nimbusd::TelegramChannel poll("1:TEST", &i.tg, i.dir + "/tg_offset");
+  g_stop.store(false);
+  pollTelegram(*i.rig, *i.eng, poll, true);   // the poll thread is first: the engine has made no idle step
+  g_stop.store(false);
+  i.eng->start();
+  (void)i.eng->dispatchRead([] { return std::string("done"); }).get();
+  i.eng->stop();
+  c.ok(i.tg.sent.empty(), "its sender is not told that nobody listens" + (i.tg.sent.empty() ? std::string() : ": " + i.tg.sent[0]));
+  c.ok(i.sentTo(kHear) == 1 && has(i.ring(), "Yes."), "it is heard and answered: " + i.ring());
+}
+
 }  // namespace
 
 int main() {
@@ -108,6 +125,7 @@ int main() {
   setenv("NIMBUSD_TEST_CLOCK", "1", 1);
   caseTaken(c);
   caseTooLong(c);
+  caseWaited(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }
