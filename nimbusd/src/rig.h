@@ -28,6 +28,7 @@
 #include "hosted_abilities.h"    // E2-HST1: Cumulo's ability list, the ability settings
 #include "hosted_connectors.h"   // E2-HST1: the Checks asked for
 #include "hosted_fold.h"
+#include "hosted_image.h"        // E2-HST1: one picture over the ability table
 #include "hosted_loops.h"
 #include "hosted_photos.h"
 #include "hosted_settings.h"
@@ -848,6 +849,20 @@ class NimbusdRig {
   }
   // Cumulo refused an ability's last way: closed until its next list.
   void noteAbilityGone(nimbus::orch::Ability a) { routerAbilities_.markGone(a); }
+  // The way of a paid request beside the chat: the same transport as the chat's, the keys as the engine reads them.
+  PaidDoor paidDoor() {
+    return PaidDoor{http_, kCumuloHost, [this](nimbus::orch::Who w) { return engineKey(nimbus::orch::whoSlug(w)); }};
+  }
+  // One picture for engine 2's image_generate, made and stored. Engine thread; up to 90 seconds.
+  HostedImage::Made makePicture(const HostedImage::Ask& ask, const orch::Principal& who) {
+    HostedImage h;
+    h.door = paidDoor();
+    h.files = files_.get();
+    h.view = [this] { return abilityView(); };
+    h.gone = [this] { noteAbilityGone(nimbus::orch::Ability::ImageMake); };
+    h.shows = [this](const std::string& bytes, const char* mime, const std::string& about) { return photos_->shows(bytes, mime, about); };
+    return h.make(ask, who);
+  }
   using AbilityWrites = std::vector<std::pair<const hosted::AbilityField*, std::string>>;
   // The page's ability choices (validated, hosted::applyAbilityField) as one change of the settings. Engine thread.
   // The page names the price beside the choice, so an ability changed there counts as told, for the one who pays now and
@@ -1640,7 +1655,7 @@ class NimbusdRig {
     ++keyGen_;
     return true;
   }
-  // The web search key from the page (device parity, Assistant > Tools > Web search),
+  // The web search key from the page (device parity, Assistant > Abilities > Web search),
   // durable with the provider keys; web.search is offered from the next turn on, and
   // goes when the key is cleared. Engine thread. False when the key cannot be stored.
   bool applyTavilyKey(const std::string& posted) {

@@ -136,6 +136,18 @@ class HostedPhotos {
     return routed;
   }
 
+  // What a picture shows, in words (image_generate's describe, as the device's describeImage): one paid reading, inside
+  // the limits. "" when nobody could read it.
+  std::string shows(const std::string& bytes, const char* mime, const std::string& about) const {
+    if (bytes.size() > nimbus::orch::kImagePartBytes) return std::string();
+    nimbus::orch::TurnImage it;
+    it.bytes = reinterpret_cast<const uint8_t*>(bytes.data());
+    it.len = bytes.size();
+    it.mime = mime;
+    it.context = about;
+    return read(it, agent::vision::CaptionKind::Fallback, std::string()).text;
+  }
+
   void registerTools(nimbus::orch::ToolRegistry& reg) {
     using nimbus::orch::Principal;
     using nimbus::orch::ToolResult;

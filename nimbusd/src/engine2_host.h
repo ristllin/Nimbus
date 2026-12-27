@@ -16,6 +16,7 @@
 #include "hosted_e2_device.h"   // lane E2-REP3: the docs group and device_status
 #include "hosted_file_tools.h"
 #include "hosted_fold.h"   // hostedTextIO
+#include "hosted_image.h"   // image_generate's one picture (lane E2-HST1)
 #include "hosted_loops.h"   // the schedule tool and its fires (lane E2-SCHED)
 #include "hosted_notes.h"
 #include "hosted_send.h"   // lane E2-REP3: send over the daemon's delivery
@@ -57,6 +58,7 @@
 #include "posix_files.h"
 #include "posix_fs.h"   // fsutil::readFile
 #include "posix_platform.h"
+#include "reply_buffer.h"   // replyPictures (lane E2-HST1)
 
 // engine2_host - the owner chat of a Virtual Nimbus on engine 2 (lane E2-HOST). Started once at
 // boot when the instance's startup switch says engine 2 (NIMBUSD_ENGINE=2); engine 1 stays the
@@ -163,6 +165,8 @@ struct Engine2Options {
   std::function<bool()> webSearchOpen;
   // Lane E2-HST1: whether an ability can be used now (NimbusdRig::abilityState). Null: webSearchOpen alone.
   std::function<nimbus::orch::AbilityState(nimbus::orch::Ability)> abilityState;
+  // One picture, made and stored (NimbusdRig::makePicture). Null: no image_generate.
+  std::function<HostedImage::Made(const HostedImage::Ask&, const nimbus::orch::Principal&)> makePicture;
   // A running turn's round signals on its chat: a typing keep-alive (keepAlive) or the one progress line (line).
   // Called for a Telegram chat only (the web chat shows its own spinner). Null: none.
   std::function<void(const std::string& chat, bool keepAlive, const std::string& line)> turnProgress;
@@ -384,6 +388,7 @@ class Engine2Host {
     history_.registerInto(reg_);
     registerConnectorTools();   // lane E2-C2: answered through the turn (turnTool); their registry handlers refuse
     registerHostedWebSearch(reg_, webInner_, o_.webSearch, o_.webSearchOpen, stateOf(nimbus::orch::Ability::Search));
+    registerPictures();
     if (o_.loops) {
       o_.loops->attachSchedule(reg_);
       o_.loops->setStateFiles(&routineFiles_);
@@ -1407,6 +1412,7 @@ class Engine2Host {
     if (takesCopies()) photoIds_.begin(b.config().chatKey);
     sent_.clear();
     unsent_.clear();
+    pictures_.clear();
     freshParts();
     spawnOriginFor(chat, msg.trigger);
     PlainTurn t;
@@ -1426,6 +1432,7 @@ class Engine2Host {
       t.stated = "plain-rig:paused";
       std::fprintf(stderr, "[nimbusd] engine2: the monthly ceiling stopped the turn (a request was not sent)\n");
     }
+    settlePictures(chat, msg.trigger == plain::Trigger::Owner);
     captureEnding(chat, t, stopped, msg.m);
     const nimbus::orch::tx::TurnEndFacts& e = t.out.end;
     if (o_.stats && t.out.headRequests) {
@@ -1471,12 +1478,59 @@ class Engine2Host {
       o_.captureTurnEnd(chat, plain::surface::turnEndRow(t.out, head_.slot.provider, head_.slot.model, t.status.ok()),
                         plain::surface::turnEndTags(row));
     if (!o_.captureRow) return;
+    const bool answered = !stopped && t.out.delivered && !t.out.text.empty();
+    const std::string shown = pictureRows(chat, answered, row);
     if (stopped) {
       (void)o_.captureRow(chat, "system", kPausedLine, "e2");
       return;
     }
-    if (t.out.delivered && !t.out.text.empty()) (void)o_.captureRow(chat, "assistant", t.out.text, turnTags(row));
+    if (answered) (void)o_.captureRow(chat, "assistant", t.out.text, turnTags(row) + shown);
     if (!t.out.statusStored.empty()) (void)o_.captureRow(chat, "system", t.out.statusStored, "e2");
+  }
+
+  // ---- pictures (lane E2-HST1, design v6.5.0 B9) ----
+  // The web chat draws a picture with the answer, without a word of the head: reply_buffer.h hands it to the chat's next
+  // entry, and the rows below name it for the page's history. In a Telegram chat the head sends it by its path; a call
+  // from no turn (the tools of the page, MCP) leaves it in the Files list.
+  void registerPictures() {
+    if (!o_.makePicture) return;
+    plain::image_tool::Deps d;
+    d.state = stateOf(nimbus::orch::Ability::ImageMake);
+    d.make = [this](const HostedImage::Ask& ask, const nimbus::orch::Principal& who) { return makePicture(ask, who); };
+    plain::image_tool::registerImageTool(reg_, d);
+  }
+  HostedImage::Made makePicture(const HostedImage::Ask& ask, const nimbus::orch::Principal& who) {
+    if (attended_ && telegramTurn()) o_.turnProgress(curChat_, true, std::string());   // the turn stands still until it is made
+    HostedImage::Made m = o_.makePicture(ask, who);
+    if (!m.ok || !inTurn_) return m;
+    if (curChat_ != o_.chatId) {
+      if (o_.send.media) m.reach = plain::image_tool::Reach::Send;
+      return m;
+    }
+    m.reach = plain::image_tool::Reach::Here;
+    pictures_.push_back(m.path);
+    replyPictures().add(curChat_, m.path);
+    return m;
+  }
+  // The turn is over and nothing went out after its pictures: a person's chat still shows them, on their own. A routine
+  // that chose to say nothing stays silent; its picture is in the Files list.
+  void settlePictures(const std::string& chat, bool person) {
+    if (!replyPictures().waiting(chat)) return;
+    if (person && o_.deliver && !pictures_.empty()) return o_.deliver(chat, pictures_.back());
+    (void)replyPictures().take(chat);
+    pictures_.clear();
+  }
+  // Their rows, for the page's history: the answer's row names the last one (its tag is returned), each other picture
+  // has a row of its own.
+  std::string pictureRows(const std::string& chat, bool answered, uint64_t row) {
+    std::string last;
+    for (size_t i = 0; i < pictures_.size(); ++i) {
+      const std::string tag = std::string(",") + kPictureTag + pictures_[i];
+      if (answered && i + 1 == pictures_.size()) last = tag;
+      else (void)o_.captureRow(chat, "assistant", pictures_[i], turnTags(row) + tag);
+    }
+    pictures_.clear();
+    return last;
   }
   static std::string turnTags(uint64_t row) {
     if (!row) return "e2";
@@ -1904,6 +1958,7 @@ class Engine2Host {
   std::unique_ptr<nimbus::orch::TurnImages> photoSet_;   // the running turn's photos (E2-P-PHOTO)
   std::map<std::string, std::string> carried_;           // earlier photos read back this turn, by hash
   std::vector<std::string> sent_, unsent_;
+  std::vector<std::string> pictures_;   // lane E2-HST1: what the running turn made for the web chat (project/name)
   std::string curChat_;
   uint64_t memberNotesFrom_ = 0;   // the next try of the held notes of a member's chat that could not take them (E2-HST1)
   bool textSent_ = false;   // the running report turn sent its chat a text with the send tool (lane E2-UNA2)

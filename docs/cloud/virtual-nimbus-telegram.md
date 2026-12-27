@@ -49,6 +49,12 @@ looks at it if its model can, and otherwise says it could not. A voice note, a v
 or a file gets one line saying what the bot reads. If it came with words, the assistant
 answers those too, and says what it could not open.
 
+The assistant can also make a picture and send it to the chat. A picture takes up to 90 seconds;
+the chat shows that the assistant is typing, and messages from other chats wait until it is
+done. Each picture is kept under **Files**. Once your stored files come near 48 MB, no new one
+is made until you delete some. **Assistant**, **Abilities** shows what a picture costs and whose
+key pays, and turns pictures off.
+
 Things to know before you approve someone:
 
 - **An approved person's conversations use your connectors** (calendar, Notion,

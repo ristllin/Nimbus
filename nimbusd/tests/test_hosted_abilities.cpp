@@ -47,6 +47,7 @@ const char kList[] =
     "{\"id\":\"voice_in\",\"open\":true,\"via\":[{\"upstream\":\"openai\",\"path\":\"/v1/audio/transcriptions\",\"model\":"
     "\"gpt-4o-mini-transcribe\",\"micro_usd\":3000,\"credits\":1,\"credits_max\":1}]}]}";
 const char kNotice[] = "Your assistant can now search the web";
+const char kPictures[] = "make pictures";
 
 Exchange answer(const char* path, int status, const std::string& body) {
   Exchange e;
@@ -73,6 +74,11 @@ struct Inst {
     if (fresh) ndtest::rmTree(dir);
     start(engine);
   }
+  // Where the instance's own messages go: only in the test's ticks, never in a page call's engine thread (call()).
+  void speak(bool on) {
+    if (!on) return rig->setDeliver(nullptr);
+    rig->setDeliver([this](const std::string& chat, const std::string& t) { said.push_back({chat, t}); });
+  }
   void start(int engine = 2) {
     rig.reset();
     nimbusd::Config cfg;
@@ -82,7 +88,7 @@ struct Inst {
     opt.embedDims = 64;
     opt.engine = engine;
     rig.reset(new nimbusd::NimbusdRig(cfg, opt, &http));
-    rig->setDeliver([this](const std::string& chat, const std::string& t) { said.push_back({chat, t}); });
+    speak(true);
   }
   void list(int status, const std::string& body) {
     http.script.push_back(answer("/router/models", 200, kModels));
@@ -99,10 +105,12 @@ struct Inst {
     nimbusd::EngineThread eng(rig.get());
     nimbusd::ReplyBuffer replies;
     nimbusd::WebApi api(rig.get(), &eng, &replies);
+    speak(false);
     eng.start();
     nimbusd::ApiResp out;
     if (!api.handle(m, path, body, out)) out.status = 404;   // http_control.h answers it so
     eng.stop();
+    speak(true);
     return out;
   }
 };
@@ -132,6 +140,8 @@ void caseToldOnce(ndtest::Ctx& c) {
   c.eqi((long)i.told(nimbusd::kWebChatId), 1, "the web page says it once");
   c.eqi((long)i.told("222"), 1, "the admin's chat says it once");
   c.eqi((long)i.told("111"), 0, "a member's chat does not");
+  c.ok(!i.said.empty() && has(i.said[0].second, kPictures) && i.rig->abilityState(Ability::ImageMake) == AbilityState::Ok,
+       "pictures are in the same message, and open with it");
   c.ok(!i.said.empty() && has(i.said[0].second, "2 credits, 5 at most") && has(i.said[0].second, "with your Cumulo key") &&
            has(i.said[0].second, "Assistant > Abilities on your Nimbus page"), "with the price, the payer and the way to turn it off");
   c.ok(i.search() == AbilityState::Ok && i.rig->webSearchOpen(), "then it is open");
@@ -249,6 +259,9 @@ void caseList(ndtest::Ctx& c) {
   c.ok(i.search() == AbilityState::Ok, "a first read that failed is made up for an hour later");
   c.ok(i.rig->applyProviderKey("cumulo", "cumulo_sk_test_another") && i.search() == AbilityState::NotOffered,
        "another Cumulo key waits for its own list");
+  i.list(200, kList);
+  i.start();
+  c.ok(i.search() == AbilityState::Ok, "which stands after a restart, as that key's");
   i.http.script.push_back(answer("/router/abilities", 404, "{}"));
   nimbusd::vclock::advance(3700);
   ticks(i, 1);
@@ -300,6 +313,8 @@ void casePage(ndtest::Ctx& c) {
     c.ok(r.status == 400 && has(r.body, n.why), std::string(n.body) + " is refused: " + r.body);
     c.ok(i.rig->settings().abil == 0, "and nothing was stored");
   }
+  c.eqi(i.call("POST", "/api/orch", "imageOn=0&imageBy=cumulo").status, 200, "pictures off, and whose they would be");
+  c.ok(i.rig->abilityState(Ability::ImageMake) == AbilityState::Off && has(i.call("GET", "/api/abilities").body, "\"by\":\"cumulo\""), "both are kept");
   c.eqi(i.call("POST", "/api/orch", "searchOn=0").status, 200, "search off");
   c.ok(i.search() == AbilityState::Off && has(i.call("GET", "/api/abilities").body, "\"on\":false"), "is off, on the page too");
   ticks(i);
@@ -342,9 +357,12 @@ void caseAsBefore(ndtest::Ctx& c) {
       Inst i("hab-e", engine);
       const std::string what = std::string(k.env) + ", engine " + std::to_string(engine);
       c.ok(i.rig->webSearchOpen(), what + ": search is open");
+      if (engine == 2) c.ok(i.rig->abilityState(Ability::ImageMake) == AbilityState::NotTold, what + ": an instance never made a picture, so its price comes first");
       ticks(i);
-      c.ok(i.told(nimbusd::kWebChatId) == 0, what + ": no message");
-      c.eqi(i.rig->settings().abil, 0, what + ": nothing stored");
+      c.ok(i.told(nimbusd::kWebChatId) == 0, what + ": no message about the search");
+      c.ok(i.said.size() == (engine == 2) && (engine == 1 || (has(i.said[0].second, kPictures) && has(i.said[0].second, "with your OpenAI key"))),
+           what + ": pictures on the OpenAI key are told, on engine 2 alone");
+      c.eqi(i.rig->settings().abil, long(engine == 2 ? o::withTold(0, Ability::ImageMake, o::Who::OpenAI, true) : 0), what + ": and only that is stored");
     }
   clearEnv();
   setenv("OPENAI_API_KEY", "sk-test", 1);
