@@ -402,6 +402,41 @@ static void test_outside_a_turn_every_record_is_written_at_once() {
   TEST_ASSERT_EQUAL_INT(1, n[kToday]);
 }
 
+// E2-ABL1 (review 2, money 2): each billed search and picture is one call of who pays, and a picture's tokens are its
+// provider's: both limits hold them. Inside a turn they are figures in memory like the turn's own: one write at its end.
+static void test_searches_and_pictures_fill_both_limits_with_no_write_of_their_own() {
+  using namespace nimbus::orch;
+  agent::spend::install();
+  AbilityRoute r;
+  r.known = true;
+  r.who = Who::OpenAI;
+  r.model = "gpt-image-2.5-flare";
+  TEST_ASSERT_TRUE(agent::store::setProviderBudget("openai", 5000, 3, 1));
+  const size_t from = LittleFS.changes.size();
+  {
+    const TurnFigures figures;
+    meterPicture(r, "medium", "{\"input_tokens\":100,\"output_tokens\":900}");
+    meterCall("openai");
+    TEST_ASSERT_FALSE(agent::store::providerOverBudget("openai"));
+    meterCall("openai");
+    TEST_ASSERT_TRUE_MESSAGE(agent::store::providerOverBudget("openai"), "three calls");
+    TEST_ASSERT_EQUAL_INT_MESSAGE(0, filesChanged(from), "written while the turn runs");
+    agent::store::recordProviderSpend(sonnet(1000, 10), "turn");
+  }
+  const std::map<std::string, int> n = changedSince(from);
+  for (const char* f : {kLedger, kModels, kToday, kCeiling}) TEST_ASSERT_EQUAL_INT_MESSAGE(1, n.at(f), f);
+
+  UsageLedger l;
+  l.deserialize(fileText(kLedger));
+  TEST_ASSERT_EQUAL(3, (int)l.find("openai")->calls);
+  TEST_ASSERT_EQUAL(1000, (int)l.find("openai")->tokens);
+  TEST_ASSERT_TRUE(agent::store::setProviderBudget("openai", 1500, 0, 1));
+  TEST_ASSERT_FALSE(agent::store::providerOverBudget("openai"));
+  meterPicture(r, "medium", "{\"input_tokens\":100,\"output_tokens\":900}");
+  TEST_ASSERT_TRUE_MESSAGE(agent::store::providerOverBudget("openai"), "two pictures of 1,000 tokens");
+  TEST_ASSERT_TRUE(agent::store::setProviderBudget("openai", 0, 0, 1));
+}
+
 // A chat turn inside a routine's run: written once, at the outer end; a turn that billed nothing writes nothing.
 static void test_nested_turns_write_once_and_an_unpaid_turn_not_at_all() {
   size_t from = LittleFS.changes.size();
@@ -731,6 +766,7 @@ int main(int, char**) {
   RUN_TEST(test_a_full_history_costs_a_turn_nothing_more);
   RUN_TEST(test_the_two_history_files_hold_what_ram_holds);
   RUN_TEST(test_a_release_that_knows_one_file_in_between_keeps_the_larger_count);
+  RUN_TEST(test_searches_and_pictures_fill_both_limits_with_no_write_of_their_own);
   const int failed = UNITY_END();
   std::error_code ec;
   std::filesystem::remove_all(root, ec);

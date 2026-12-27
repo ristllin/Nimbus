@@ -611,3 +611,42 @@ def test_an_indirect_row_may_name_its_engine():
     cfg = {"indirect": [{"in": "a"}, {"in": "b", "engine": 2}]}
     assert [r["in"] for r in st.for_engine(cfg, 1)["indirect"]] == ["a"]
     assert [r["in"] for r in st.for_engine(cfg, 2)["indirect"]] == ["a", "b"]
+
+
+# ---- a named chain on another task --------------------------------------------------
+
+
+def chain_of(limit, funcs):
+    row = {"name": "a chain", "links": ["^press$", "^walk$", "^request$"], "max_bytes": limit}
+    return st.chain_lines({f.addr: f for f in funcs}, [row])
+
+
+def three(between=None):
+    press, walk, request = fn(1, 9, "press", 100), fn(2, 9, "walk", 40), fn(3, 9, "request", 60)
+    press.calls = [(10, 2)]
+    walk.indirect = [(20, None)]  # through a std::function: only the call itself can be seen
+    if between:
+        press.calls = [(10, 4)]
+        between.calls = [(40, 2)]
+    return [press, walk, request] + ([between] if between else [])
+
+
+def test_a_chain_is_held_to_its_limit():
+    assert chain_of(200, three()) == (["PASS a chain: 200 B (limit 200 B): 100 + 40 + 60"], True)
+    lines, ok = chain_of(199, three())
+    assert not ok and lines[0].startswith("FAIL a chain: 200 B (limit 199 B)")
+
+
+def test_a_function_put_into_a_chain_does_not_stay_unseen():
+    lines, ok = chain_of(5000, three(between=fn(4, 9, "new", 700)))
+    assert not ok and "^walk$ is not called by ^press$" in lines[0]
+
+
+def test_a_chain_whose_function_is_gone_fails():
+    lines, ok = chain_of(5000, three()[:2])
+    assert not ok and "no ^request$" in lines[0]
+
+
+def test_the_shipped_chains_are_of_engine_2():
+    cfg = st.load_config()
+    assert [r["name"] for r in st.for_engine(cfg, 2)["chains"]] and not st.for_engine(cfg, 1)["chains"]

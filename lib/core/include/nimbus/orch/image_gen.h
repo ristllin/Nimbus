@@ -75,6 +75,9 @@ struct ImageAnswer {
 // The route with the picture model the assistant named: only with an own key, never over Cumulo, whose list names the
 // one it has a price for. A model OpenAI ended (gpt-image-1, DALL-E) is never asked for: the route's own stands.
 AbilityRoute imageRouteFor(AbilityRoute route, const std::string& model);
+// eachRoute for a picture. A model the assistant named (`asked`) is asked for once and first; when it is not there, the
+// table's rows follow with models of their own.
+bool eachImageRoute(const AbilityView& v, const std::string& asked, const std::function<Tried(const AbilityRoute&)>& one);
 // The quality asked for, else the route's, else medium.
 std::string imageQuality(const AbilityRoute& route, const std::string& asked);
 // The body of POST /v1/images/generations: one picture of the route's model, as a JPEG. A size the models do not take
@@ -85,8 +88,8 @@ std::string imageRequestBody(const AbilityRoute& route, const std::string& promp
 inline const char* imageExt(const AbilityRoute&) { return "jpg"; }
 // The whole answer: the picture out of its base64, else why there is none.
 ImageAnswer parseImageAnswer(const std::string& body);
-// What the limits count for a picture whose answer names no usage: the model's own figure at that quality, else (another
-// model, or "high") what the dearest of them costs. `model` may carry its upstream ("openai/...").
+// What the limits count for a picture whose answer names no usage: the 2.5 and 2.6 families' own figures (an unknown
+// quality as the highest), any other model 0.25 USD. `model` may carry its upstream ("openai/...").
 uint64_t routedImageMicro(const std::string& model, const std::string& quality);
 #endif
 

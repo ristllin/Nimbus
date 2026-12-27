@@ -1965,13 +1965,46 @@ def engine_of(elf: str, root: str = REPO) -> int:
 
 
 def for_engine(cfg: dict, engine: int) -> dict:
-    """The config with only the `paths` rows of `engine` (a row's "engine", default 1), the `indirect` rows
+    """The config with only the `paths` and `chains` rows of `engine` (a row's "engine", default 1), the `indirect` rows
     that name no other engine, and the engine's warning target (target_free_bytes_by_engine; none: no target)."""
     out = dict(cfg)
     out["indirect"] = [r for r in cfg.get("indirect", []) if r.get("engine", engine) == engine]
     out["paths"] = [r for r in cfg.get("paths", []) if r.get("engine", 1) == engine]
+    out["chains"] = [r for r in cfg.get("chains", []) if r.get("engine", 1) == engine]
     out["target_free_bytes"] = cfg.get("target_free_bytes_by_engine", {}).get(str(engine))
     return out
+
+
+def _calls(callers: list, callees: list) -> bool:
+    """Whether one of `callers` calls one of `callees` itself, or something through a pointer."""
+    addrs = {f.addr for f in callees}
+    return any(f.indirect or addrs & {t for _site, t in f.calls} for f in callers)
+
+
+def _chain_faults(patterns: list, links: list) -> list:
+    """What is no longer as the row names it: a link without a function, or two that do not call each other."""
+    gone = [f"no {p}" for p, fs in zip(patterns, links) if not fs]
+    pairs = zip(patterns, links, patterns[1:], links[1:])
+    return gone + [f"{pb} is not called by {pa}" for pa, a, pb, b in pairs if a and b and not _calls(a, b)]
+
+
+def _chain_line(funcs: dict, row: dict) -> "tuple[str, bool]":
+    links = [[f for f in funcs.values() if re.search(p, f.dname)] for p in row["links"]]
+    faults = _chain_faults(row["links"], links)
+    if faults:
+        return f"FAIL {row['name']}: the chain has changed: " + "; ".join(faults), False
+    frames = [max(f.frame for f in fs) for fs in links]
+    fits = sum(frames) <= row["max_bytes"]
+    sizes = " + ".join(str(b) for b in frames)
+    return f"{'PASS' if fits else 'FAIL'} {row['name']}: {sum(frames)} B (limit {row['max_bytes']} B): {sizes}", fits
+
+
+def chain_lines(funcs: dict, rows: list) -> "tuple[list, bool]":
+    """The frames of a named chain on another task (config `chains`), added up and held to `max_bytes`. Each link must
+    still call the next one itself, or through a pointer (a virtual or std::function call): a function put between two
+    links, or one that is gone, fails until the row names the chain as it is."""
+    told = [_chain_line(funcs, row) for row in rows]
+    return [line for line, _fits in told], all(fits for _line, fits in told)
 
 
 def verdict_lines(v: dict, frames: int = 40) -> "list[str]":
@@ -2005,7 +2038,9 @@ def check(
 ) -> bool:
     engine = engine_of(elf) if engine is None else engine
     print(f"tg_poll stack: {elf} builds engine {engine}")
-    model, _ = analyse_elf(elf, for_engine(cfg, engine), sources)
+    cfg = for_engine(cfg, engine)
+    model, _ = analyse_elf(elf, cfg, sources)
+    chains, chains_ok = chain_lines(model.funcs, cfg["chains"])
     v = verdict(model)
     text = render(v, elf)
     if report:
@@ -2014,11 +2049,11 @@ def check(
     if not quiet:
         print(text)
         print()
-    for line in verdict_lines(v):
+    for line in verdict_lines(v) + chains:
         print(line)
     if v["errors"]:
         print(f"FAIL tg_poll stack analysis: {len(v['errors'])} error(s) listed above")
-    return v["ok"]
+    return v["ok"] and chains_ok
 
 
 def main(argv: "list[str] | None" = None) -> int:

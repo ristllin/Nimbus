@@ -4,6 +4,8 @@
 //   - the second row only when the first model is not there (404, model_not_found), never after a limit or an outage;
 //   - switched off, or no key that can: nothing is sent;
 //   - each answer is counted under the payer, one that never came as well.
+#include <fstream>
+#include <iterator>
 #include <unity.h>
 
 #include <string>
@@ -24,7 +26,7 @@ std::vector<Upload> sent;
 struct Answer { int status; std::string body; };   // 0: no status line came
 std::vector<Answer> answers;
 std::vector<int> noted;                             // what the park was told
-int refusedRoutes = 0;
+int refusedRoutes = 0, handedBack = 0;
 bool parked = false;
 std::string key;             // of the provider whose park was asked last
 std::vector<std::string> metered;
@@ -59,11 +61,13 @@ orch::ParkVerdict check(const char*, orch::PaidSeam, const String& key) {
   v.open = !fake::parked;
   return v;
 }
-orch::ParkKind noteAnswer(const char*, orch::PaidSeam, const String&, int status, const char*) {
+orch::ParkKind noteAnswer(const char* provider, orch::PaidSeam, const String&, int status, const char* body) {
   fake::noted.push_back(status);
-  return orch::ParkKind();
+  const orch::ParkKind k = orch::parkKindForProvider(provider, status, body);   // the park's own rule: a 403 closes the key
+  if (k != orch::ParkKind::None) fake::parked = true;
+  return k;
 }
-void handBack(const char*) {}
+void handBack(const char*) { ++fake::handedBack; }
 }  // namespace gate
 namespace httpmp {
 bool post(const char* host, int, const char* path, const String&, const std::vector<Field>& fields, const char*,
@@ -99,6 +103,7 @@ static nimbus::voice::SttResult hear(std::vector<fake::Answer> answers) {
   fake::answers = std::move(answers);
   fake::sent.clear();
   fake::noted.clear();
+  fake::handedBack = 0;
   return agent::stt::transcribeCommon(agent::ItemBytes(note, sizeof note), "audio.ogg", "audio/ogg", nullptr, 0, 0);
 }
 static void isUpload(size_t i, const char* host, const char* path, const char* model) {
@@ -140,9 +145,13 @@ static void test_the_second_model_is_asked_only_where_the_first_is_not_there() {
   TEST_ASSERT_EQUAL_STRING("hello there", hear({{404, kNotThere}, {200, kHeard}}).text.c_str());
   TEST_ASSERT_EQUAL(2, (int)fake::sent.size());
   isUpload(1, "openai.example", "/v1/audio/transcriptions", "gpt-transcribe");
-  TEST_ASSERT_EQUAL(2, (int)fake::noted.size());
+  TEST_ASSERT_EQUAL(1, (int)fake::noted.size());   // the one that heard; the refusal says nothing about the key
+  TEST_ASSERT_EQUAL(1, fake::handedBack);
+  TEST_ASSERT_TRUE(hear({{403, kNotThere}, {200, kHeard}}).kind == Kind::Ok);   // nor does a 403 for the model
+  isUpload(1, "openai.example", "/v1/audio/transcriptions", "gpt-transcribe");
   TEST_ASSERT_TRUE(hear({{400, kNotThere}, {200, kHeard}}).kind == Kind::Ok);   // some answer 400 with that code
   for (int status : {401, 429, 500, 0}) {
+    fake::parked = false;
     TEST_ASSERT_TRUE(hear({{status, "{}"}, {200, kHeard}}).kind == Kind::Http);
     TEST_ASSERT_EQUAL_MESSAGE(1, (int)fake::sent.size(), std::to_string(status).c_str());
   }
@@ -162,9 +171,12 @@ static void test_nothing_is_sent_when_it_is_off_or_no_key_can() {
   TEST_ASSERT_TRUE(agent::stt::available());
   fake::view.setting = orch::withOn(0, Ability::VoiceIn, false);
   TEST_ASSERT_FALSE(agent::stt::available());
-  const std::string line = nimbus::voice::blockedLine(nimbus::voice::Block::NoKey);
-  TEST_ASSERT_EQUAL_STRING(line.c_str(), hear({}).refusal.c_str());
+  TEST_ASSERT_EQUAL_STRING("Listening is off. Turn it on under Assistant > Abilities.", hear({}).refusal.c_str());
   TEST_ASSERT_EQUAL(0, (int)fake::sent.size());
+  const std::string line = nimbus::voice::blockedLine(nimbus::voice::Block::NoKey);
+  keys({Who::Cumulo}, "cumulo", R"({"v":1,"abilities":[]})");   // Cumulo does not offer it to this key
+  TEST_ASSERT_FALSE(agent::stt::available());
+  TEST_ASSERT_EQUAL_STRING(line.c_str(), hear({}).refusal.c_str());
   keys({Who::Anthropic, Who::Tavily}, "openai");
   TEST_ASSERT_FALSE(agent::stt::available());
   TEST_ASSERT_EQUAL_STRING(line.c_str(), hear({}).refusal.c_str());
@@ -178,15 +190,67 @@ static void test_nothing_is_sent_when_it_is_off_or_no_key_can() {
   TEST_ASSERT_EQUAL(0, (int)fake::sent.size());
 }
 
-// Two seconds of a compressed note (a second a kilobyte): counted when an answer came, and when none did.
+// Closed by Cumulo for now, or its last row refused: the line for that, never "set it up".
+static void test_a_pause_of_cumulos_is_told_as_one() {
+  const char* paused = "Voice is unavailable for now. Try again later. (ref V09)";
+  keys({Who::Cumulo}, "cumulo", R"({"v":1,"abilities":[{"id":"voice_in","open":false,"reason":"funding_cap_reached","via":[]}]})");
+  TEST_ASSERT_TRUE(agent::stt::available());
+  TEST_ASSERT_EQUAL_STRING(paused, hear({}).refusal.c_str());
+  keys({Who::Cumulo}, "cumulo", kList);
+  fake::view.gone = orch::abilityBit(Ability::VoiceIn);
+  TEST_ASSERT_TRUE(agent::stt::available());
+  TEST_ASSERT_EQUAL_STRING(paused, hear({}).refusal.c_str());
+  TEST_ASSERT_EQUAL(0, (int)fake::sent.size());
+}
+
+// The model is not there, and the key is good: "unavailable for now", never "key refused" (review 2, rows-words M2).
+static void test_a_model_that_is_gone_is_no_refused_key() {
+  const char* paused = "Voice is unavailable for now. Try again later. (ref V09)";
+  for (int status : {403, 404, 400}) {
+    keys({Who::OpenAI}, "openai");
+    const auto r = hear({{status, kNotThere}, {status, kNotThere}});
+    TEST_ASSERT_EQUAL(2, (int)fake::sent.size());
+    TEST_ASSERT_TRUE(r.kind == Kind::Refused);
+    TEST_ASSERT_EQUAL_STRING(paused, r.refusal.c_str());
+    TEST_ASSERT_FALSE(fake::parked);
+  }
+  keys({Who::Cumulo}, "cumulo", kList);
+  TEST_ASSERT_EQUAL_STRING(paused, hear({{403, R"({"error":"router_refused","reason":"model_not_priced"})"}}).refusal.c_str());
+  keys({Who::OpenAI}, "openai");   // a key that was refused is still told as that
+  TEST_ASSERT_TRUE(hear({{403, R"({"error":{"code":"unsupported_country"}})"}}).kind == Kind::Http);
+}
+
+// The screen's line when a press starts nothing: switched off, or not set up (review 2, rows-words 2).
+static void test_the_microphone_says_why_it_does_not_listen() {
+  keys({Who::OpenAI}, "openai");
+  fake::view.setting = orch::withOn(0, Ability::VoiceIn, false);
+  TEST_ASSERT_FALSE(agent::stt::available());
+  TEST_ASSERT_EQUAL_STRING("Listening is off. Turn it on under Assistant > Abilities.", agent::stt::closedLine().c_str());
+  keys({Who::Anthropic}, "openai");
+  TEST_ASSERT_FALSE(agent::stt::available());
+  TEST_ASSERT_EQUAL_STRING("Voice isn't set up yet. Set it up on the web page.", agent::stt::closedLine().c_str());
+  std::ifstream f("src/main.cpp");
+  TEST_ASSERT_TRUE(f.good());
+  const std::string src((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+  const size_t at = src.find("static bool voiceStartBlocked() {"), gate = src.find("if (!agent::stt::available()) {", at);
+  const size_t line = src.find("g_askOverride = agent::stt::closedLine().c_str();", gate);
+  TEST_ASSERT_TRUE(at != std::string::npos && gate != std::string::npos && line != std::string::npos);
+  TEST_ASSERT_TRUE_MESSAGE(line < src.find("\n}\n", at), "in voiceStartBlocked");
+}
+
+// Two seconds of a compressed note (a second a kilobyte): counted when an answer came, and when none did. The wallet
+// pays a whole credit for it; an own key 0.003 USD a minute.
 static void test_an_upload_counts_for_who_pays() {
   keys({Who::Cumulo}, "cumulo", kList);
   hear({{200, kHeard}});
   hear({{0, ""}});
   hear({{429, "{}"}});
   TEST_ASSERT_EQUAL(2, (int)fake::metered.size());
-  TEST_ASSERT_EQUAL_STRING("cumulo 150", fake::metered[0].c_str());
-  TEST_ASSERT_EQUAL_STRING("cumulo 150", fake::metered[1].c_str());
+  TEST_ASSERT_EQUAL_STRING("cumulo 10000", fake::metered[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("cumulo 10000", fake::metered[1].c_str());
+  keys({Who::OpenAI}, "openai");
+  hear({{200, kHeard}});
+  TEST_ASSERT_EQUAL_STRING("openai 100", fake::metered[2].c_str());
 }
 
 int main(int, char**) {
@@ -196,6 +260,9 @@ int main(int, char**) {
   RUN_TEST(test_the_second_model_is_asked_only_where_the_first_is_not_there);
   RUN_TEST(test_a_route_cumulo_took_back_is_closed);
   RUN_TEST(test_nothing_is_sent_when_it_is_off_or_no_key_can);
+  RUN_TEST(test_a_pause_of_cumulos_is_told_as_one);
+  RUN_TEST(test_a_model_that_is_gone_is_no_refused_key);
+  RUN_TEST(test_the_microphone_says_why_it_does_not_listen);
   RUN_TEST(test_an_upload_counts_for_who_pays);
   return UNITY_END();
 }

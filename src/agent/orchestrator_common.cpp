@@ -832,12 +832,19 @@ bool speakOnDevice(const String& text, bool capture, String* why) {
   // fix: the old path forced "wav", but a Mistral-only device can't make WAV, so
   // synth returned 0 and the device NEVER spoke. speakerTtsFormat() is host-tested.
   bool mp3 = false;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  agent::tts::SpeechFail tts;
+  // Per row of the ability table (lane E2-ABL1): when OpenAI's voice is not there, Mistral's next one comes as MP3.
+  const size_t n = agent::tts::synthesizeForSpeaker(text, mp3, &tts);
+  const char* path = mp3 ? "/reply.mp3" : "/reply.wav";
+#else
   // Use the EFFECTIVE provider (accounts for a key-driven fallback to the other
   // provider), so the format we synthesize matches the provider that will voice it.
   const char* fmt = core::speakerTtsFormat(std::string(agent::tts::activeProvider().c_str()), &mp3);
   const char* path = mp3 ? "/reply.mp3" : "/reply.wav";
   agent::tts::SpeechFail tts;
   size_t n = agent::tts::synthesizeToFile(text, path, fmt, nullptr, &tts);
+#endif
   if (!n) return fail(String("text-to-speech failed: ") + tts.why);
   // QUEUE the playback on the sfx task - never play inline. This runs on
   // tg_poll inside a tool round; the synth fetch above is bounded (~4 s) but

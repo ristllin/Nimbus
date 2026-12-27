@@ -1002,6 +1002,7 @@ void oaiSearchFilter(JsonDocument& filter) {
   JsonObject note = part["annotations"].add<JsonObject>();
   for (const char* k : {"type", "title", "url"}) note[k] = true;
   filter["tool_usage"]["web_search"]["num_requests"] = true;
+  filter["incomplete_details"]["reason"] = true;
   filter["usage"] = true;
   for (const char* k : {"code", "type", "message"}) filter["error"][k] = true;
 }
@@ -1031,6 +1032,17 @@ uint16_t oaiSearches(const JsonDocument& doc) {
   return n;
 }
 
+// What it says before a search is no answer (as Anthropic's, antFound): only the text after the last one is.
+std::string oaiFoundText(const JsonDocument& doc) {
+  std::string text;
+  for (JsonObjectConst item : doc["output"].as<JsonArrayConst>()) {
+    if (!strcmp(item["type"] | "", "web_search_call")) text.clear();
+    for (JsonObjectConst c : item["content"].as<JsonArrayConst>())
+      if (!strcmp(c["type"] | "", "output_text")) text += c["text"] | "";
+  }
+  return text;
+}
+
 std::vector<websearch::Source> oaiSources(const JsonDocument& doc) {
   std::vector<websearch::Source> out;
   for (JsonObjectConst item : doc["output"].as<JsonArrayConst>())
@@ -1052,7 +1064,8 @@ websearch::Result openaiWebSearch(const ProviderDeps& pd, const nimbus::orch::Ab
   const int status = oaiResponses(pd, std::move(body), searchrun::kTimeoutMs, doc, filter);
   if (!searchrun::answered(run, status, doc, res)) return res;
   res.searches = oaiSearches(doc);
-  searchrun::finish(run, doc, oaiOutputText(doc), oaiSources(doc), res);
+  const bool cut = doc["incomplete_details"]["reason"].is<const char*>();
+  searchrun::finish(run, doc, oaiFoundText(doc), cut, oaiSources(doc), res);
   return res;
 }
 #endif

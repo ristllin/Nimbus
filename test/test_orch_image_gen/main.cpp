@@ -150,9 +150,10 @@ static void test_a_picture_without_a_usage_counts_what_its_quality_costs() {
   TEST_ASSERT_EQUAL(13200, (int)routedImageMicro("openai/gpt-image-2.5-sunburst", "low"));
   TEST_ASSERT_EQUAL(24720, (int)routedImageMicro("openai/gpt-image-2.6-flare", "low"));
   TEST_ASSERT_EQUAL(43500, (int)routedImageMicro("gpt-image-2.6-flare", "medium"));
-  for (const char* m : {"gpt-image-2.5-flare", "gpt-image-2.6-flare", "gpt-image-9", ""})
+  for (const char* m : {"gpt-image-2.5-flare", "gpt-image-2.6-flare"})
     TEST_ASSERT_EQUAL_MESSAGE(52680, (int)routedImageMicro(m, "high"), m);
-  TEST_ASSERT_EQUAL(52680, (int)routedImageMicro("gpt-image-9", "low"));   // a model with no figure: the dearest
+  for (const char* m : {"gpt-image-2", "gpt-image-9", "gpt-image-1", ""})   // no figure: above gpt-image-2 at high, 210,720
+    for (const char* q : {"low", "high"}) TEST_ASSERT_EQUAL_MESSAGE(250000, (int)routedImageMicro(m, q), m);
 }
 
 int main(int, char**) {

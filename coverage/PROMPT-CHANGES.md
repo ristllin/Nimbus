@@ -3223,3 +3223,13 @@ PC-0175, PC-0176: not used.
 - lane: RB-U1b (lane E2-FIX650, 27 Dec 2026, the review of item 52, ordered by the coordinator; RB-U1b holds the hosted schedule)
 - prd: section 8.1 (a failure reaches the person); AGENTS.md section 6 (copy) and rule 9 (facts, no orders)
 - why: nimbusd/src/hosted_loops.h, the three lines the owner gets when a routine is paused (it failed several times, its daily limit, the same words each time). They ended "Reply /loop on <id> ...", and a hosted instance refuses /loop. They end now "Turn it on again on your Nimbus page under Assistant > Routines." Owner-only lines, never a tool result (the catalog scans the whole file). The device's lines in src/agent/loops_subsystem.cpp keep every byte. Test: nimbusd/tests/test_hosted_schedule.cpp testPausedRoutineNamesThePage.
+
+### PC-0792: not offered, cut short, and nobody to speak
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 14793 -> 14950
+- sha8: 290c2178 -> c7f111bc
+- lane: E2-ABL1 (27 Dec 2026, the review of design v6.5.0's lanes, step 4, and ruling 683, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: four lines, each shown only in its case. A person whose only key is Cumulo's read "no search key" while that key was saved: a call by name now says that Cumulo doesn't offer web search, or pictures, for this key yet (plain/ability_gate.h). A search answer that ended at its output limit was handed on as a whole one: it carries "(cut short)". A voice note that no provider has a voice for failed with "no voice provider key is set" and the words were lost: they go out as text at once, and the result says "Nothing can speak right now. Replies come as text." The class's ceiling moves by exactly this. Not text, but what fills it: OpenAI's words before its last search no longer count as the answer, and of a refused key (401, 403) the status alone is told. Tests: test_ability_tools, test_ability_wire, test_plain_send, test_ability_speech.

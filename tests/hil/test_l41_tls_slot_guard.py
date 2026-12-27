@@ -102,7 +102,7 @@ _HELD_BY_CALLER = {
     ("agent/provider_verify.cpp", "syncCumuloFallbacks"): ["runOne"],
     ("agent/provider_verify.cpp", "fetchAnthropicPage"): ["fetchModelList", "runOne"],
     ("agent/adapters/provider_file_fetch.cpp", "httpsGetToSink"): ["captureProviderFile"],
-    ("agent/adapters/audio_tts.cpp", "connectTts"): ["synthesizeToFile"],
+    ("agent/adapters/audio_tts.cpp", "connectTts"): ["synthesizeOver"],
     # Lane E2-ABL1: Cumulo's ability list right after its model list, inside the same slot (afterCumuloList).
     # connectTo's dial is one row of the table: Row::run holds the slot.
     ("agent/ability_device.cpp", "getList"): ["afterCumuloList", "agent/provider_verify.cpp:runOne"],

@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <string>
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include "nimbus/orch/ability_route.h"
+#endif
 #include "nimbus/orch/spend_ceiling.h"
 #include "nimbus/orch/token_usage.h"
 
@@ -41,8 +44,10 @@ inline constexpr SeamUnitPrice kSttPerMinute[] = {
     {"gpt-4o-mini-transcribe", 3000},   // $0.003 a minute
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
     {"gpt-transcribe", 4500},           // $0.0045 a minute (lane E2-ABL1)
-#endif
+    {"voxtral-mini", 3500},             // $0.0035 a minute (docs.mistral.ai/inference/pricing, 27 Dec 2026)
+#else
     {"voxtral-mini", 2000},             // $0.001 a minute, doubled
+#endif
     {"*", 6000},                        // whisper-1, gpt-4o-transcribe: $0.006 a minute
 };
 // Text to speech: micro-USD per million characters.
@@ -96,8 +101,29 @@ void meterSubSearchRuns(const char* provider, uint32_t webRuns);
 // Lane E2-ABL1: one search a provider ran, 10 USD per 1,000 on the price pages of OpenAI, Anthropic and Z.ai (Dec 2026).
 // Mistral's own figure was not found, so it and any other provider keep the high one above.
 uint32_t searchRunMicro(const char* provider);
+// One paid call of `provider` for a limit on calls: each billed search and each billed picture (Tavily's are counted by
+// their tool). The device installs the ledger's counter; unset = none is counted.
+using CallSink = void (*)(const char* provider);
+void installCallMeter(CallSink sink);
+void meterCall(const char* provider);
 // `searches` of one call at the price of its route (0 = not known: the provider's).
 void meterSearches(const char* provider, uint32_t searches, uint32_t unitMicro);
+
+// One call over a row of the ability table (ability_route.h), under the name of whose key pays. Over a Cumulo row that
+// charges, a limit counts at least what the person pays: the row's typical credits at 0.01 USD, a voice row's for each
+// minute, the most it names for a picture in high, a second search or a lost one, and never under one credit a call.
+inline constexpr uint32_t kCreditMicro = 10000;
+// The model as the ledger prices it: "openai/<model>" over Cumulo.
+std::string meteredModel(const AbilityRoute& r);
+// An answered search: its tokens (`usage`, else an estimate) and the searches the provider ran.
+void meterSearch(const AbilityRoute& r, ArduinoJson::JsonVariantConst usage, size_t requestChars, size_t replyChars,
+                 uint32_t searches);
+// One that was sent and gave nothing usable: every search it was allowed. The wire counted its tokens.
+void meterLostSearch(const AbilityRoute& r);
+// One picture, which is also one call; `usageJson` as for meterImage: null, or nothing that can be read, counts by the model and the quality.
+void meterPicture(const AbilityRoute& r, const std::string& quality, const char* usageJson);
+void meterTranscription(const AbilityRoute& r, const char* body, uint32_t audioMs);   // as the one below
+void meterSpeech(const AbilityRoute& r, size_t chars);
 #endif
 // A finished managed-agent session whose usage could not be read (a refused read; a
 // busy one is retried) counts this many input tokens and its reply at two characters a

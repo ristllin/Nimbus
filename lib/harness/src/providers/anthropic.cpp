@@ -1902,6 +1902,7 @@ void antSearchFilter(JsonDocument& filter) {
   block["content"]["error_code"] = true;   // a failed search holds an object here, a good one a list
   JsonObject cite = block["citations"].add<JsonObject>();
   for (const char* k : {"title", "url"}) cite[k] = true;
+  filter["stop_reason"] = true;
   filter["usage"] = true;
   keepErrorEnvelope(filter);
 }
@@ -1955,7 +1956,8 @@ websearch::Result anthropicWebSearch(const ProviderDeps& pd, const nimbus::orch:
   if (!searchrun::answered(run, status, doc, res)) return res;
   const AntFound found = antFound(doc);
   res.searches = found.searches;
-  searchrun::finish(run, doc, found.text, found.sources, res);
+  const bool cut = !strcmp(doc["stop_reason"] | "", "max_tokens");
+  searchrun::finish(run, doc, found.text, cut, found.sources, res);
   return res;
 }
 #endif

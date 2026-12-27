@@ -15,6 +15,7 @@
 
 #include "../sfx/sound_fx.h"   // sfx::refreshConfig: the sound settings apply live
 #include "../sys/config_nvs.h"   // deviceName, saveDeviceName
+#include "ability_device.h"    // view: whose key does an ability after a change, and at what price
 #include "loops_subsystem.h"   // stageWebMutation (the time zone's rebase)
 #include "model_pick.h"        // the model save rule (CUM-530)
 #include "nimbus/orch/ability_route.h"   // who searches, makes pictures, listens (E2-ABL1)
@@ -122,17 +123,16 @@ bool getAbility(const AbilityAcc& a, const std::string& key, Value& out) {
   return intValue(nimbus::orch::abilityOn(now, a.ability), out);
 }
 
-// A provider is stored only when it has a key, as for the voice rows. `told`: the change came from the page.
-bool setAbility(const AbilityAcc& a, const Value& v, bool told, std::string& err) {
+// A provider is stored only when it can be chosen (abilityPickRefusal), as for the voice rows. `page`: the change came from there, beside the price.
+bool setAbility(const AbilityAcc& a, const Value& v, bool page, std::string& err) {
   using namespace nimbus::orch;
   const Who who = a.by ? whoFromSlug(v.s) : Who::Auto;
-  if (who != Who::Auto && !(who == Who::Tavily ? store::hasTavilyKey() : store::providerHasKey(whoSlug(who)))) {
-    err = abilityKeyRefusal(who);
-    return false;
-  }
+  const AbilityView seen = page || a.by ? ability::view() : AbilityView();
+  err = abilityPickRefusal(a.ability, seen, who);
+  if (!err.empty()) return false;
   return store::changeAbilitySetting([&](uint32_t s) {
     s = a.by ? withBy(s, a.ability, who) : withOn(s, a.ability, v.i != 0);
-    return told ? withTold(s, a.ability) : s;
+    return page ? withPageTold(s, a.ability, seen) : s;
   });
 }
 
@@ -206,9 +206,11 @@ bool after(After a, Id id, const std::string& key, int32_t v, bool ok) {
 // A voice provider is stored only when it has a key (the page's rule): a setting that could never run is refused.
 bool voiceKeyed(Id id, const String& p, std::string& err) {
   if (id != Id::TtsProv && id != Id::SttProv) return true;
-  if (p == "cumulo" ? store::hasCumuloKey() : store::providerHasKey(p)) return true;
   err = "That provider has no key on this device.";
-  return false;
+  if (!(p == "cumulo" ? store::hasCumuloKey() : store::providerHasKey(p))) return false;
+  using namespace nimbus::orch;
+  err = abilityPickRefusal(id == Id::TtsProv ? Ability::VoiceOut : Ability::VoiceIn, ability::view(), whoFromSlug(p.c_str()));
+  return err.empty();
 }
 
 bool setModelPick(Id id, const std::string& key, const Value& v, std::string& err) {
@@ -286,13 +288,13 @@ bool set(Id id, const std::string& key, const Value& v, std::string& err) {
     const String text = str(v.s);
     return voiceKeyed(id, text, err) && after(t->after, id, key, v.i, t->set(text));
   }
-  if (const AbilityAcc* b = abilityFor(id)) return setAbility(*b, v, /*told=*/true, err);
+  if (const AbilityAcc* b = abilityFor(id)) return setAbility(*b, v, /*page=*/true, err);
   return setOther(id, key, v, err);
 }
 
 bool setForAssistant(Id id, const std::string& key, const Value& v, std::string& err) {
   const AbilityAcc* b = abilityFor(id);
-  return b ? setAbility(*b, v, /*told=*/false, err) : set(id, key, v, err);
+  return b ? setAbility(*b, v, /*page=*/false, err) : set(id, key, v, err);
 }
 
 }  // namespace

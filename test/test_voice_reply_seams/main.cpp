@@ -161,11 +161,12 @@ static void test_a_clip_is_used_only_when_whole() {
 static void test_sml2_only_the_speech_service_marks_a_failed_note() {
   const std::string tts = code("src/agent/adapters/audio_tts.cpp");
   TEST_ASSERT_TRUE(bodyOf(tts, "void setWhy(").find("fail->account = account;") != std::string::npos);   // each reason sets it
-  TEST_ASSERT_EQUAL_size_t(3, count(tts, "true);"));
-  const std::string synth = bodyOf(tts, "size_t synthesizeToFile(");
+  // The missing key (engine 1), the closed gate, the refusal, and no voice left anywhere (engine 2, lane E2-ABL1).
+  TEST_ASSERT_EQUAL_size_t(4, count(tts, "true);"));
+  const std::string synth = bodyOf(tts, "TtsResult synthesizeOver(");
   for (const char* gate : {"if (prov.key.length() == 0) {", "if (!gv.open) {"})
-    TEST_ASSERT_TRUE_MESSAGE(between(synth, gate, "return 0;").find("true);") != std::string::npos, gate);
-  TEST_ASSERT_TRUE(bodyOf(tts, "void noteRefusal(").find("true);") != std::string::npos);
+    TEST_ASSERT_TRUE_MESSAGE(between(synth, gate, "return res;").find("true);") != std::string::npos, gate);
+  TEST_ASSERT_TRUE(bodyOf(tts, "void nameRefusal(").find("true);") != std::string::npos);
   // No answer at all is not a refusal: its own reason comes after, unmarked.
   const std::string send = bodyOf(tts, "TtsResult requestAndStream(");
   TEST_ASSERT_TRUE(before(send, "noteRefusal(", "if (status == 0) setWhy(fail, \"the voice provider did not answer in time\");"));
@@ -174,6 +175,9 @@ static void test_sml2_only_the_speech_service_marks_a_failed_note() {
   TEST_ASSERT_EQUAL_size_t(1, count(voice, ".account = "));
   TEST_ASSERT_TRUE(voice.find("o.account = fail.account;") != std::string::npos);
   TEST_ASSERT_TRUE(code("src/agent/tools_plain_send.cpp").find("v.account = o.account;") != std::string::npos);
+  // That one goes the same way, so that the words are sent as text (test_plain_send).
+  TEST_ASSERT_TRUE(voice.find("o.nothingSpeaks = fail.nothingSpeaks;") != std::string::npos);
+  TEST_ASSERT_TRUE(code("src/agent/tools_plain_send.cpp").find("v.nothingSpeaks = o.nothingSpeaks;") != std::string::npos);
 }
 
 static void test_spoken_only_after_the_speaker_opened() {

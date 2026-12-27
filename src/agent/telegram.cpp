@@ -39,6 +39,7 @@
 #include "orchestrator.h"           // roleOfChat / tenantQuotaOf - who is sending
 #include "device_notice.h"          // E2-NTC1: the one route
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "ability_device.h"         // whether listening is on (E2-ABL1)
 #include "loops_subsystem.h"        // webMutationsWaiting - a staged routine change ends the idle wait (E2-FIX5)
 #include "page_work.h"              // pageWorkWaiting - so does whatever else a page staged (E2-LAT2)
 #endif
@@ -2412,6 +2413,24 @@ static bool mayStillWrite(const char* chatId) {
 #endif
 }
 
+// Why nobody can listen to a voice note now, for its sender, before anything of it is downloaded; nullptr: somebody can.
+// The state is asked by the new engine only (lane E2-ABL1).
+static const char* notHeard() {
+  static constexpr char kNotSetUp[] = "Voice messages aren't set up on this device. Send a text message instead.";
+  if (!g_stt) return kNotSetUp;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  using nimbus::orch::AbilityState;
+  switch (ability::state(nimbus::orch::Ability::VoiceIn)) {
+    case AbilityState::Off: return "Listening is off. Turn it on under Assistant > Abilities, or send a text message instead.";
+    case AbilityState::NoKey: return kNotSetUp;
+    case AbilityState::NotOffered: return "This device can't listen to voice messages yet. Send a text message instead.";
+    case AbilityState::Paused: return "Voice is unavailable for now. Try again later, or type it instead.";
+    default: break;
+  }
+#endif
+  return nullptr;
+}
+
 // A voice note's turn text: downloaded (one download, shared with the archive),
 // transcribed, kept, and echoed. False when it already told the sender why there is
 // no transcript (no speech provider, a failed download, an empty note) or its chat was
@@ -2419,10 +2438,10 @@ static bool mayStillWrite(const char* chatId) {
 static bool processVoice(int slot, std::string& transcript) {
   const MediaSlot& v = g_slots[slot];
   if (!tgPathSafe(v.fileId)) { alog("telegram: voice file_id unsafe - rejected"); return false; }
-  // With no STT sink wired, voice is unusable here: answer with a nudge to send text
+  // While nobody can listen, voice is unusable here: answer with a nudge to send text
   // and skip the download entirely.
-  if (!g_stt) {
-    sendNowRecorded(v.chatId, "Voice messages aren't set up on this device. Send a text message instead.");
+  if (const char* why = notHeard()) {
+    sendNowRecorded(v.chatId, why);
     return false;
   }
   beforeFetch(v, false);

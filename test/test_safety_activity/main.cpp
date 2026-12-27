@@ -603,6 +603,8 @@ static void test_cumulo_host_from_base() {
   TEST_ASSERT_EQUAL_STRING("host.example", cumuloHostFromBase("https://host.example/router/v1", def).c_str());
   TEST_ASSERT_EQUAL_STRING("host.example:8443", cumuloHostFromBase("host.example:8443/x", def).c_str());
   TEST_ASSERT_EQUAL_STRING("bare.host", cumuloHostFromBase("  bare.host  ", def).c_str());
+  for (const char* none : {"https://", "/", "https:///router", "  /  "})   // no host in it
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(def.c_str(), cumuloHostFromBase(none, def).c_str(), none);
   TEST_ASSERT_EQUAL_STRING("/devices/safety-report", kSafetyReportPath);
 }
 

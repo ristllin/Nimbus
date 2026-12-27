@@ -471,6 +471,9 @@ std::string cumuloHostFromBase(const std::string& base, const std::string& deflt
   if (sch != std::string::npos) h = h.substr(sch + 3);
   const size_t sl = h.find('/');
   if (sl != std::string::npos) h = h.substr(0, sl);
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (h.empty()) return deflt;   // "https://", "/": no host is no other door (a search would go to the provider itself)
+#endif
   return h;
 }
 

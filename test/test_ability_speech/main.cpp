@@ -24,6 +24,7 @@ orch::AbilityView view;
 std::string voice, voiceFor;                          // the stored voice and the provider it was chosen for
 std::vector<std::string> answers, hosts, requests;   // whole HTTP answers; what was dialed and written
 int open = 0, refusedRoutes = 0;
+std::string ended;   // the own keys whose voice was told to be gone, each with a blank
 bool parked = false;
 std::vector<int> noted;
 std::vector<std::string> metered;
@@ -69,6 +70,10 @@ void routeRefused(Ability a) {
   TEST_ASSERT_EQUAL_INT((int)Ability::VoiceOut, (int)a);
   ++fake::refusedRoutes;
 }
+void voiceEnded(Who w) {
+  fake::ended += std::string(" ") + orch::whoSlug(w);
+  fake::view.ended |= orch::whoBit(w);
+}
 }  // namespace ability
 namespace gate {
 orch::ParkVerdict check(const char*, orch::PaidSeam, const String&) {
@@ -76,9 +81,11 @@ orch::ParkVerdict check(const char*, orch::PaidSeam, const String&) {
   v.open = !fake::parked;
   return v;
 }
-orch::ParkKind noteAnswer(const char*, orch::PaidSeam, const String&, int status, const char*) {
+orch::ParkKind noteAnswer(const char* provider, orch::PaidSeam, const String&, int status, const char* body) {
   fake::noted.push_back(status);
-  return orch::ParkKind();
+  const orch::ParkKind k = orch::parkKindForProvider(provider, status, body);   // the park's own rule: a 403 closes the key
+  if (k != orch::ParkKind::None) fake::parked = true;
+  return k;
 }
 void handBack(const char*) {}
 String words(const char*, const orch::ParkVerdict&) { return String("paused"); }
@@ -125,6 +132,7 @@ static bool has(const std::string& s, const char* part) { return s.find(part) !=
 void setUp() {
   fake::parked = false;
   fake::refusedRoutes = 0;
+  fake::ended.clear();
   LittleFS.root = std::string(std::getenv("TMPDIR") ? std::getenv("TMPDIR") : "/tmp") + "/test_ability_speech";
   std::filesystem::create_directories(LittleFS.root);
   orch::installSeamMeter(&onMeter);
@@ -154,8 +162,94 @@ static void test_a_list_with_mistrals_voice_alone_speaks() {
   }
 }
 
+// Two rows, as when OpenAI's voice ends while Mistral's is there.
+static const char kBoth[] = R"({"v":1,"abilities":[{"id":"voice_out","open":true,"via":[
+  {"upstream":"openai","path":"/v1/audio/speech","model":"gpt-4o-mini-tts","voice":"alloy"},
+  {"upstream":"mistral","path":"/v1/audio/speech","model":"voxtral-mini-tts-latest"}]}]})";
+static const char kNotPriced[] = R"({"error":"router_refused","reason":"model_not_priced"})";
+
+static Said onSpeaker(std::vector<std::string> answers, bool& mp3) {
+  fake::answers = std::move(answers);
+  fake::requests.clear();
+  fake::hosts.clear();
+  fake::noted.clear();
+  fake::metered.clear();
+  Said s;
+  s.bytes = agent::tts::synthesizeForSpeaker("Hello there.", mp3, &s.fail);
+  return s;
+}
+
+// The device's speaker: OpenAI's row is asked for WAV and refused as not there; Mistral's is next, and its MP3 is what
+// is written and what the speaker is told to play.
+static void test_the_speaker_asks_for_mp3_when_mistrals_row_is_next() {
+  for (int status : {404, 403}) {
+    keys({Who::Cumulo}, "cumulo", kBoth);
+    std::filesystem::remove(LittleFS.root + "/reply.mp3");
+    std::filesystem::remove(LittleFS.root + "/reply.wav");
+    bool mp3 = false;
+    const Said s = onSpeaker({http(status, kNotPriced), http(200, mistralClip())}, mp3);
+    TEST_ASSERT_EQUAL_MESSAGE(30000, (int)s.bytes, s.fail.why.c_str());
+    TEST_ASSERT_TRUE(mp3);
+    TEST_ASSERT_TRUE(std::filesystem::exists(LittleFS.root + "/reply.mp3"));
+    TEST_ASSERT_FALSE(std::filesystem::exists(LittleFS.root + "/reply.wav"));
+    TEST_ASSERT_EQUAL(2, (int)fake::requests.size());
+    TEST_ASSERT_TRUE(has(fake::requests[0], "\"response_format\":\"wav\""));
+    TEST_ASSERT_EQUAL(0, (int)fake::requests[1].find("POST /router/mistral/v1/audio/speech HTTP/1.0\r\n"));
+    TEST_ASSERT_TRUE(has(fake::requests[1], "\"voice\":\"en_paul_neutral\""));   // the row names none
+    TEST_ASSERT_FALSE(s.fail.nothingSpeaks);
+    TEST_ASSERT_EQUAL_MESSAGE(0, fake::refusedRoutes, "a row is left: the ability stays open");
+    TEST_ASSERT_EQUAL(1, (int)fake::metered.size());
+  }
+}
+
+// No voice left anywhere: told as that, so that the words go out as text. Cumulo's route closes with its last row.
+static void test_with_no_voice_left_nothing_speaks() {
+  keys({Who::Cumulo}, "cumulo", kBoth);
+  Said s = say("mp3", {http(404, "{}"), http(403, kNotPriced)});
+  TEST_ASSERT_EQUAL(0, (int)s.bytes);
+  TEST_ASSERT_EQUAL(2, (int)fake::requests.size());
+  TEST_ASSERT_TRUE(s.fail.nothingSpeaks);
+  TEST_ASSERT_EQUAL(1, fake::refusedRoutes);
+  fake::view.gone = orch::abilityBit(Ability::VoiceOut);   // and until its next list nobody is asked
+  s = say("mp3", {});
+  TEST_ASSERT_TRUE(s.fail.nothingSpeaks);
+  TEST_ASSERT_EQUAL_STRING("nothing can speak right now", s.fail.why.c_str());
+  TEST_ASSERT_EQUAL(0, (int)fake::requests.size());
+  // An own key whose voice ended: the provider's long sentence stands before its code.
+  keys({Who::OpenAI}, "openai");
+  const std::string ended = R"({"error":{"message":")" + std::string(300, 'm') + R"(","type":"invalid_request_error","code":"model_not_found"}})";
+  s = say("mp3", {http(403, ended)});
+  TEST_ASSERT_TRUE(s.fail.nothingSpeaks);
+  TEST_ASSERT_FALSE_MESSAGE(fake::parked, "the key is good");
+  TEST_ASSERT_EQUAL(1, fake::refusedRoutes);
+  TEST_ASSERT_EQUAL_STRING_MESSAGE(" openai", fake::ended.c_str(), "told once, for the own key alone");
+  s = say("mp3", {});   // and no reply after it makes a request
+  TEST_ASSERT_TRUE(s.fail.nothingSpeaks);
+  TEST_ASSERT_EQUAL(0, (int)fake::requests.size());
+  keys({Who::Anthropic}, "openai");   // no key that can
+  TEST_ASSERT_TRUE(say("mp3", {}).fail.nothingSpeaks);
+}
+
+// A voice that is only held up is there: its reason is told, and the words are not sent a second way.
+static void test_a_pause_or_a_fault_is_not_a_missing_voice() {
+  keys({Who::OpenAI}, "openai");
+  for (int status : {429, 500, 401}) {
+    fake::parked = false;
+    const Said s = say("mp3", {http(status, "{}")});
+    TEST_ASSERT_EQUAL(0, (int)s.bytes);
+    TEST_ASSERT_FALSE(s.fail.nothingSpeaks);
+    TEST_ASSERT_EQUAL(1, (int)fake::requests.size());
+  }
+  fake::parked = true;
+  TEST_ASSERT_FALSE(say("mp3", {}).fail.nothingSpeaks);
+  TEST_ASSERT_EQUAL_STRING("", fake::ended.c_str());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_a_list_with_mistrals_voice_alone_speaks);
+  RUN_TEST(test_the_speaker_asks_for_mp3_when_mistrals_row_is_next);
+  RUN_TEST(test_with_no_voice_left_nothing_speaks);
+  RUN_TEST(test_a_pause_or_a_fault_is_not_a_missing_voice);
   return UNITY_END();
 }

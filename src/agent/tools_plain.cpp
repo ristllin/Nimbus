@@ -48,22 +48,17 @@ bool s_outsideCall = false;
 
 bool outsideThisTurn() { return orchestrator::turnInFlight() && s_outsideTurn == orchestrator::turnCount() + 1; }
 
-// Tavily would search, and its calls of this month are used up. Nobody else pays for it then (lane E2-ABL1).
-bool tavilyUsedUp(const orch::AbilityView& v) {
-  const orch::Who by = orch::abilityBy(v.setting, orch::Ability::Search);
-  const uint8_t bit = orch::whoBit(orch::Who::Tavily);
-  return (by == orch::Who::Auto || by == orch::Who::Tavily) && (v.keyed & bit) && !(v.open & bit) &&
-         orch::abilityState(orch::Ability::Search, v) == orch::AbilityState::Paused;
-}
-
-// Whether web_search is there. With Tavily's calls used up it stays listed, as before: the call says so.
-orch::AbilityState searchState() {
-  const orch::AbilityView v = ability::view();
-  return tavilyUsedUp(v) ? orch::AbilityState::Ok : orch::abilityState(orch::Ability::Search, v);
+// Tavily would search, and its calls of this month are used up. Nobody else pays for it then (lane E2-ABL1). The tool
+// stays listed, as before: the call says so.
+bool tavilyUsedUp() {
+  const orch::AbilityView v = ability::viewToCall(orch::Ability::Search);
+  return (v.over & orch::whoBit(orch::Who::Tavily)) &&
+         orch::abilityRoute(orch::Ability::Search, v).who == orch::Who::Tavily;
 }
 
 __attribute__((noinline)) bool tavilySearches() {   // its locals are gone before the search starts
-  return orch::abilityRoute(orch::Ability::Search, ability::view()).wire == orch::AbilityWire::Tavily;
+  return orch::abilityRoute(orch::Ability::Search, ability::viewToCall(orch::Ability::Search)).wire ==
+         orch::AbilityWire::Tavily;
 }
 
 // One search by the ability table (lane E2-ABL1): Tavily, else a provider's own search over an own key or over Cumulo.
@@ -81,7 +76,7 @@ void registerWebSearch(orch::ToolRegistry& reg) {
   if (!decl) return;
   agent::websearch::WebSearchToolDeps wd;
   wd.search = searchWeb;
-  wd.overBudget = [] { return tavilyUsedUp(ability::view()); };
+  wd.overBudget = tavilyUsedUp;
   wd.recordCall = [] { agent::store::recordProviderCall(kTavily); };
   reg.add(
       "web_search", decl->description,
@@ -94,7 +89,8 @@ void registerWebSearch(orch::ToolRegistry& reg) {
       },
       agent::plain::declSchema(*decl, false));
   // G97: hidden while it cannot search; a call by name reads why.
-  agent::plain::gateByAbility(reg, "web_search", searchState, agent::plain::texts::tool_results::kWebSearchNoKey);
+  agent::plain::gateByAbility(reg, "web_search", [] { return ability::state(orch::Ability::Search); },
+                              agent::plain::texts::tool_results::kWebSearchNoKey);
 }
 
 // The origin of a call: attended inside a person's turn, tainted when that turn ran web_search,

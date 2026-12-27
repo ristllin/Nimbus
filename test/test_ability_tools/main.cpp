@@ -62,6 +62,7 @@ void test_the_tool_is_there_only_while_the_ability_can_be_used() {
   const Case cases[] = {
       {AbilityState::NoKey, "pictures can't be made here: no key that can"},
       {AbilityState::Off, "the owner turned this off"},
+      {AbilityState::NotOffered, "Cumulo doesn't offer pictures for this key yet"},
       {AbilityState::NotTold, "not open yet: the owner is told its price first"},
       {AbilityState::Paused, "paused for now: the service behind it is at a limit or does not answer"},
   };

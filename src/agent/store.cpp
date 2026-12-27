@@ -19,6 +19,9 @@
 #include <ctime>
 #include <mutex>
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "ability_device.h"                // cumuloKeyChanged (lane E2-ABL1)
+#endif
 #include "agent_config.h"
 #include "fs_atomic.h"                     // writeFileAtomic - the usage files (tmp + rename)
 #include "provider_gate.h"                // the daily spend notice (L19-2)
@@ -747,7 +750,16 @@ bool setCustomConv(const String& v)   {
 }
 bool setCustomModel(const String& v) { return pcWrite(putOrClear(AKEY_CUSTOM_MODEL, v)); }
 bool setZaiKey(const String& v) { return pcWrite(putOrClear(AKEY_ZAI_KEY, v)); }
-bool setCumuloKey(const String& v) { return pcWrite(putOrClear(AKEY_CUMULO_KEY, v)); }
+bool setCumuloKey(const String& v) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  const bool other = v != cumuloKey();
+  const bool ok = pcWrite(putOrClear(AKEY_CUMULO_KEY, v));
+  if (ok && other) ability::cumuloKeyChanged();
+  return ok;
+#else
+  return pcWrite(putOrClear(AKEY_CUMULO_KEY, v));
+#endif
+}
 bool setCumuloBase(const String& v) { return pcWrite(putOrClear(AKEY_CUMULO_BASE, v)); }
 bool setFallbackRulesJson(const String& json) { return pcWrite(putOrClear(AKEY_FALLBACK_RULES, json)); }
 bool setFallbackSyncTs(uint32_t ts)   { return putInt(AKEY_FALLBACK_SYNC, (int32_t)ts); }
@@ -2318,13 +2330,8 @@ static bool overLocked(const std::string& name) {
   return agent::spend::providerAtLimit(name.c_str(), known) || overLedgerBudgetLocked(name, known);
 }
 
-bool providerOverBudget(const String& provider) {
-  if (provider.length() == 0) return false;
-  checkDailySpend(provider);
-  bool known = false;
-  if (agent::spend::providerAtLimit(provider.c_str(), known)) return true;
-  std::lock_guard<std::mutex> lk(g_ledgerMx);
-  const std::string name(provider.c_str());
+// Caller holds g_ledgerMx.
+static bool overThisPeriodLocked(const std::string& name, bool known) {
   // Dated form (prism: the forever-gated wedge) - a stale periodKey reads as a
   // FRESH period, so "wait for the reset day" actually comes true even though
   // a gated provider never records. Unsynced clock (pre-SNTP) falls back to
@@ -2340,6 +2347,27 @@ bool providerOverBudget(const String& provider) {
   }
   return overLedgerBudgetLocked(name, known);
 }
+
+bool providerOverBudget(const String& provider) {
+  if (provider.length() == 0) return false;
+  checkDailySpend(provider);
+  bool known = false;
+  if (agent::spend::providerAtLimit(provider.c_str(), known)) return true;
+  std::lock_guard<std::mutex> lk(g_ledgerMx);
+  return overThisPeriodLocked(std::string(provider.c_str()), known);
+}
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+bool overBudgetNow(const String& provider, bool& over) {
+  bool known = false;
+  over = agent::spend::providerAtLimit(provider.c_str(), known);
+  if (over) return true;
+  std::unique_lock<std::mutex> lk(g_ledgerMx, std::defer_lock);
+  if (!nimbus::sys::webTake(lk)) return false;
+  over = overThisPeriodLocked(std::string(provider.c_str()), known);
+  return true;
+}
+#endif
 
 bool setProviderBudget(const String& provider, uint64_t tokenLimit,
                        uint32_t callLimit, uint8_t resetDay, uint64_t centsLimit) {

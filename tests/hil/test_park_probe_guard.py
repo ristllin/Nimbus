@@ -28,7 +28,7 @@ _ADAPTERS = _REPO / "src" / "agent" / "adapters"
 # A seam's gate::check and the first thing that really goes to the network after it.
 _SEAMS = {
     "image_gen.cpp": ("generateToBuffer(", r"(?:\.connect\(|connectHost\()"),
-    "audio_tts.cpp": ("synthesizeToFile(", r"connectTts\("),
+    "audio_tts.cpp": ("synthesizeOver(", r"connectTts\("),
     "embeddings.cpp": ("embedWith(", r"(?:\.connect\(|connectHost\()"),
     "audio_stt.cpp": ("transcribeCommon(", r"httpmp::post\("),
 }
@@ -146,7 +146,9 @@ def test_only_a_seam_about_to_send_asks_the_claiming_question():
 
 def test_text_to_speech_reads_a_cut_refusal():
     text = (_ADAPTERS / "audio_tts.cpp").read_text()
-    body = _function_body(text, "void noteRefusal(")
+    for engine in ("Tried noteRefusal(", "void noteRefusal("):
+        assert "nameRefusal(prov, status, errb" in _function_body(text, engine), engine
+    body = _function_body(text, "void nameRefusal(")
     assert "voiceRefusalWhy(" in body, "the reason must reach the words, from a body it holds only part of"
 
 

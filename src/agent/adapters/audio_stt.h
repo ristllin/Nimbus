@@ -1,6 +1,8 @@
 #pragma once
 #include <Arduino.h>
 
+#include <string>
+
 #include "nimbus/stt_result.h"   // SttResult (CUM-456)
 
 // audio_stt - speech-to-text via a provider transcription endpoint (OpenAI
@@ -18,6 +20,11 @@ namespace stt {
 // the mic gate, so "Voice needs a speech-to-text key" does not fire on a cumulo
 // device (CUM-376).
 bool available();
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// What the microphone says while available() is false: switched off, or not set up.
+std::string closedLine();
+#endif
 
 // Transcribe the audio (in memory, or a file on LittleFS) with the given mime type. Returns
 // the transcript text ("" on failure). Signature matches telegram::SttSink so it

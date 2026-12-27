@@ -18,6 +18,7 @@
 #include <unistd.h>   // getpid: one test directory per run
 
 #include "../../src/agent/spend_ceiling_store.cpp"
+#include "nimbus/orch/seam_meter.h"
 #include "../../src/agent/truth_device.cpp"   // the reply check: a paid request beside the turn's own (E2-FIX611)
 #include "nimbus/harness/vision_caption.h"   // captionModel
 #include "nimbus/orch/router_route.h"
@@ -39,6 +40,7 @@ int status = 200;
 std::string body;
 int requests = 0;
 std::vector<std::pair<std::string, nimbus::orch::TurnSpend>> filed;
+std::string calls;   // whose calls the ledger was told of, each with a blank
 struct Wire : agent::HttpTransport {
   bool exec(const agent::HttpRequest&, agent::HttpResponse& out, std::string&) override {
     ++requests;
@@ -64,6 +66,7 @@ void recordSideSpend(const nimbus::orch::TurnSpend& spend, const char* tag) {
   const agent::spend::Part p{"anthropic", nimbus::orch::UsageLedger().priceTurnMicro(spend)};
   agent::spend::commit(&p, 1, false);
 }
+void recordProviderCall(const String& provider) { fakes::calls += std::string(" ") + provider.c_str(); }
 void writeTurnFigures() {   // store.cpp's, without the usage files
   agent::spend::writeHeld();
   agent::spend::hold().written();
@@ -182,6 +185,7 @@ void setUp() {
   fakes::status = 200;
   fakes::requests = 0;
   fakes::filed.clear();
+  fakes::calls.clear();
   testSetClock(kDay1);
   testRestart();
 }
@@ -548,6 +552,25 @@ static void test_a_routed_caption_costs_what_its_upstream_charges() {
                                "cumulo", nimbus::orch::routerNameAt(picks[0][0], "claude-haiku-5-5").c_str(), u)));
 }
 
+// A picture: its tokens are filed once in the ledger, under its own tag, it is one call of who pays, and the limits count
+// its tokens and what its credits are more than those (E2-ABL1).
+static void test_a_picture_is_filed_counted_and_a_call() {
+  install();
+  nimbus::orch::AbilityRoute r;
+  r.known = r.charged = true;
+  r.who = nimbus::orch::Who::Cumulo;
+  r.upstream = "openai";
+  r.model = "gpt-image-2.5-flare";
+  r.credits = 2;
+  nimbus::orch::meterPicture(r, "medium", R"({"input_tokens":1000,"output_tokens":440})");
+  TEST_ASSERT_EQUAL_size_t(1, fakes::filed.size());
+  TEST_ASSERT_EQUAL_STRING("image", fakes::filed[0].first.c_str());
+  TEST_ASSERT_EQUAL_UINT32(1000, fakes::filed[0].second.slot[0].in);
+  TEST_ASSERT_EQUAL_UINT32(440, fakes::filed[0].second.slot[0].out);
+  TEST_ASSERT_EQUAL_STRING(" cumulo", fakes::calls.c_str());
+  TEST_ASSERT_EQUAL_UINT64(20000, testDaySpent());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_fix650_116_the_limit_notice_says_whether_another_service_answers);
@@ -566,5 +589,6 @@ int main(int, char**) {
   RUN_TEST(test_a_turn_and_its_check_are_both_counted);
   RUN_TEST(test_a_check_without_a_readable_answer_files_nothing);
   RUN_TEST(test_a_routed_caption_costs_what_its_upstream_charges);
+  RUN_TEST(test_a_picture_is_filed_counted_and_a_call);
   return UNITY_END();
 }

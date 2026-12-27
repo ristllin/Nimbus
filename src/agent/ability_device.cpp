@@ -27,6 +27,7 @@ namespace {
 namespace orch = nimbus::orch;
 constexpr uint32_t kFirstLookMs = 60000;    // the first turns after a start go first
 constexpr uint32_t kLookEveryMs = 30000;
+constexpr uint32_t kLeastListMs = 3000;     // with less left of a refresh's time no connection is opened
 constexpr char kCumulo[] = "cumulo";
 
 // Cumulo's list as last stored, and which of its routes were refused since. The turn task, the web server's and the
@@ -36,9 +37,11 @@ orch::RouterAbilities g_list;
 bool g_loaded = false;
 uint8_t g_gone = 0;
 
-std::atomic<bool> g_asked{false};      // this start's one request for a list that is not there
+std::atomic<bool> g_answered{false};   // in this start Cumulo answered for its list: with one, or that it has none
+std::atomic<uint32_t> g_listAt{0};     // and when, in ms of this start
+std::atomic<uint32_t> g_voiceEnded{0}; // the own key whose voice is not there any more (its fingerprint); 0: none
 std::atomic<bool> g_newToTell{false};
-std::atomic<uint32_t> g_toldNow{0};    // bits handed over since the start: said once even when they could not be stored
+std::atomic<uint32_t> g_toldNow{0};    // what was told and could not be stored: it counts in this start all the same
 
 orch::RouterAbilities list(uint8_t* gone = nullptr) {
   std::lock_guard<std::mutex> lk(g_mx);
@@ -57,6 +60,17 @@ void setList(const orch::RouterAbilities& now) {
   g_gone = 0;
 }
 
+// A list that Cumulo may have and this device has not, one of whose routes Cumulo refused since, or one that got too old
+// (after a start nobody knows how old it is). A key that Cumulo rejected is the owner's to fix: nothing is asked with it.
+bool wantsList(uint32_t nowMs) {
+  if (!store::hasCumuloKey() || store::verifyResult(kCumulo) == 0) return false;
+  uint8_t gone = 0;
+  const orch::RouterAbilities have = list(&gone);
+  const uint32_t age = orch::routerListAgeMs(have);
+  if (!g_answered.load()) return gone || have.empty() || age;
+  return gone || (age && nowMs - g_listAt.load() >= age);
+}
+
 bool keyed(orch::Who w) {
   switch (w) {
     case orch::Who::Cumulo:    return store::hasCumuloKey();
@@ -70,11 +84,18 @@ bool keyed(orch::Who w) {
 }
 
 // A read of the park, not an ask: this runs on every tool listing, and asking would spend a parked provider's one
-// re-check on nothing. Tavily has a budget and no park.
+// re-check on nothing.
 bool open(orch::Who w, orch::PaidSeam seam, uint32_t now) {
-  const char* slug = orch::whoSlug(w);
-  if (w == orch::Who::Tavily) return !store::providerOverBudget(slug);
-  return !orch::pauseHolds(orch::parkPause(slug, seam, now, /*dueIsOpen=*/true));
+  return !orch::pauseHolds(orch::parkPause(orch::whoSlug(w), seam, now, /*dueIsOpen=*/true));
+}
+
+uint32_t keyMark(orch::Who w) { return orch::parkKeyFingerprint(doorOf(w).key.c_str()); }
+uint8_t endedVoices() {
+  const uint32_t mark = g_voiceEnded.load();
+  uint8_t bits = 0;
+  for (orch::Who w : {orch::Who::OpenAI, orch::Who::Mistral})
+    if (mark && mark == keyMark(w)) bits |= orch::whoBit(w);
+  return bits;
 }
 
 orch::PaidSeam seamOf(orch::Ability a) {
@@ -86,9 +107,24 @@ orch::PaidSeam seamOf(orch::Ability a) {
   }
 }
 
+// Whose monthly limit on tokens or calls is reached, without a wait: while a write holds the ledger, the last answer.
+uint8_t overNow(uint8_t keyed) {
+  static std::atomic<uint8_t> s_over{0};
+  uint8_t over = s_over.load();
+  for (uint8_t i = uint8_t(orch::Who::Cumulo); i <= uint8_t(orch::Who::Tavily); ++i) {
+    const uint8_t bit = orch::whoBit(orch::Who(i));
+    bool now = false;
+    if (!(keyed & bit)) over &= ~bit;
+    else if (store::overBudgetNow(orch::whoSlug(orch::Who(i)), now)) over = now ? over | bit : over & ~bit;
+    else break;   // the same lock holds them all
+  }
+  s_over.store(over);
+  return over;
+}
+
 std::string newNotice(uint32_t& told) {
   orch::AbilityView v = view();
-  v.setting |= g_toldNow.load();
+  v.over = overNow(v.keyed);   // Tavily's calls used up: whoever searches next is told of
   return orch::abilityNotice(v, /*hosted=*/false, told);
 }
 
@@ -101,9 +137,10 @@ static int getList(const Door& door, uint32_t budgetMs, std::string& body) {
   auto inTime = [deadline] { return (int32_t)(millis() - deadline) < 0; };
   WiFiClientSecure c;
   tlsSetup(c);
-  c.setHandshakeTimeout(12);
-  c.setConnectionTimeout(budgetMs);
-  if (!connectHost(c, door.host.c_str(), 443, (int32_t)budgetMs)) {
+  const uint32_t half = budgetMs / 2;   // to connect, and as much for the handshake: both inside the budget
+  c.setHandshakeTimeout((half + 999) / 1000);
+  c.setConnectionTimeout(half);
+  if (!connectHost(c, door.host.c_str(), 443, (int32_t)half)) {
     tlsClose(c);
     return 0;
   }
@@ -128,7 +165,7 @@ int getList(const Door& door, uint32_t budgetMs, std::string& body);   // test_a
 orch::AbilityView view(orch::PaidSeam seam) {
   orch::AbilityView v;
   const uint32_t now = millis();
-  v.setting = store::abilitySetting();
+  v.setting = orch::mergeTold(store::abilitySetting(), g_toldNow.load());
   for (uint8_t i = uint8_t(orch::Who::Cumulo); i <= uint8_t(orch::Who::Tavily); ++i) {
     const orch::Who w = orch::Who(i);
     if (!keyed(w)) continue;
@@ -139,14 +176,32 @@ orch::AbilityView view(orch::PaidSeam seam) {
   v.voiceOutProv = store::ttsProvider().c_str();
   v.voiceOutOn = store::ttsEnabled();
   v.router = list(&v.gone);
+  v.unread = v.router.empty() && !g_answered.load();
+  v.ended = endedVoices();
   return v;
 }
 
 orch::AbilityState state(orch::Ability a) { return orch::abilityState(a, view(seamOf(a))); }
 
+orch::AbilityView viewToCall(orch::Ability a) {
+  orch::AbilityView v = view(seamOf(a));
+  uint8_t under = 0;
+  for (uint8_t row = 0;;) {
+    const orch::Who w = orch::abilityRoute(a, v, row).who;   // Auto: there is no such row
+    const uint8_t bit = orch::whoBit(w);
+    if (w == orch::Who::Auto || (v.over & bit)) return v;    // a row over its limit: it is the one that stays, paused
+    if (!(under & bit) && store::providerOverBudget(orch::whoSlug(w))) {
+      v.over |= bit;   // who comes next is asked with that known: Tavily's calls used up, Mistral or Z.ai search
+      continue;
+    }
+    under |= bit;
+    ++row;
+  }
+}
+
 std::unique_ptr<const providers::ProviderDeps> deps() {
   std::unique_ptr<providers::ProviderDeps> pd(new providers::ProviderDeps(deviceProviderDeps()));
-  pd->abilityView = [] { return view(); };
+  pd->abilityView = [] { return viewToCall(orch::Ability::Search); };
   pd->cumuloHead = [](providers::ProviderDeps& d) {
     d.routerBase = [] { return std::string(doorOf(orch::Who::Cumulo).host.c_str()); };
     d.routerKey = [] { return std::string(store::cumuloKey().c_str()); };
@@ -170,27 +225,45 @@ void routeRefused(orch::Ability a) {
   alogf("abilities: cumulo's route %u is not there; closed until its next list", (unsigned)a);
 }
 
+void voiceEnded(orch::Who who) {
+  g_voiceEnded.store(keyMark(who));
+  alogf("abilities: the voice of the %s key is not there any more; not asked again in this start", orch::whoSlug(who));
+}
+
 void afterCumuloList(uint32_t budgetMs) {
+  if (budgetMs < kLeastListMs) return;   // tick() asks again
   std::string body;
-  const int status = getList(doorOf(orch::Who::Cumulo), budgetMs, body);
+  const Door door = doorOf(orch::Who::Cumulo);
+  const int status = getList(door, budgetMs, body);
+  if (door.key != store::cumuloKey()) return;   // replaced meanwhile: this is not the new key's list
   orch::RouterAbilities now;
   const bool read = status == 200 && body.size() <= orch::kRouterAbilitiesMax && orch::parseRouterAbilities(body, now);
   alogif("abilities: cumulo's list: HTTP %d, %u bytes%s", status, (unsigned)body.size(), read ? "" : ", not used");
   if (!read && status != 404) return;   // no answer, or none this version can read: what is stored stands
-  if (!store::setRouterAbilities(read ? body : std::string())) return;
   setList(now);
+  g_listAt.store(millis());
+  g_answered.store(true);
+  if (!store::setRouterAbilities(read ? body : std::string()))
+    alog("abilities: cumulo's list is used, but could not be stored");
 }
 
-void begin() { std::lock_guard<std::mutex> lk(g_mx); }
+void cumuloKeyChanged() {
+  setList(orch::RouterAbilities());
+  g_answered.store(false);
+  if (!store::setRouterAbilities(std::string())) alog("abilities: the list of the Cumulo key before could not be removed");
+}
+
+void begin() {
+  (void)list();   // this module's lock, and the stored list's
+  (void)store::changeAbilitySetting([](uint32_t s) { return s; });   // the setting's; nothing is written
+}
 
 void tick(uint32_t nowMs) {
   static uint32_t s_next = kFirstLookMs;
   if ((int32_t)(nowMs - s_next) < 0) return;
   s_next = nowMs + kLookEveryMs;
-  if (!g_asked.load() && store::hasCumuloKey()) {
-    g_asked.store(true);
-    if (list().empty()) model_refresh::request(kCumulo, "abilities");
-  }
+  // At most once an hour: the model lists' queue refuses a request sooner after the last run.
+  if (wantsList(nowMs)) model_refresh::request(kCumulo, "abilities");
   uint32_t told = 0;
   g_newToTell.store(!newNotice(told).empty());
 }
@@ -202,13 +275,15 @@ void sendNotice() {
   uint32_t told = 0;
   const std::string text = newNotice(told);
   if (text.empty() || !notice::toOwner(String(text.c_str()), nullptr)) return;   // not accepted: the next look asks again
-  g_toldNow.fetch_or(told);
-  if (!store::changeAbilitySetting([told](uint32_t now) { return now | told; }))
-    alog("abilities: the notice was sent, but that could not be stored");
+  const uint32_t all = orch::mergeTold(g_toldNow.load(), told);
+  const bool stored = store::changeAbilitySetting([all](uint32_t now) { return orch::mergeTold(now, all); });
+  g_toldNow.store(stored ? 0 : all);
+  if (!stored) alog("abilities: the notice was sent, but that could not be stored");
 }
 
 std::string pageJson() {
   orch::AbilityView v = view();
+  v.over = overNow(v.keyed);
   v.chatProv = store::resolvedOrchHost().c_str();
   v.memoryProv = store::embedProvider().c_str();
   return orch::abilitiesJson(v, /*hosted=*/false);

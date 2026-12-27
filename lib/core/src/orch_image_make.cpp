@@ -11,8 +11,10 @@ namespace orch {
 
 namespace {
 
-// OpenAI's page of ended models (Dec 2026): both generations before gpt-image-2.
-constexpr const char* kEnded[] = {"gpt-image-1", "gpt-image-1-mini", "dall-e-2", "dall-e-3"};
+// OpenAI's page of ended models (Dec 2026): everything before gpt-image-2.
+constexpr const char* kEnded[] = {"gpt-image-1",   "gpt-image-1-mini",          "dall-e-2",
+                                  "dall-e-3",      "gpt-image-1.5",             "gpt-image-1.5-2025-12-16",
+                                  "chatgpt-image-latest"};
 
 int b64Value(char c) {
   if (c >= 'A' && c <= 'Z') return c - 'A';
@@ -58,6 +60,15 @@ AbilityRoute imageRouteFor(AbilityRoute route, const std::string& model) {
   return route;
 }
 
+bool eachImageRoute(const AbilityView& v, const std::string& asked, const std::function<Tried(const AbilityRoute&)>& one) {
+  const AbilityRoute row = abilityRoute(Ability::ImageMake, v);
+  const AbilityRoute named = imageRouteFor(row, asked);
+  if (!named.known || named.model == row.model) return eachRoute(Ability::ImageMake, v, one);
+  const Tried first = one(named);
+  if (first.ok || !nextAttempt(first.status, first.code)) return false;
+  return eachRoute(Ability::ImageMake, v, [&](const AbilityRoute& r) { return r.model == asked ? first : one(r); });
+}
+
 std::string imageQuality(const AbilityRoute& route, const std::string& asked) {
   for (const char* q : {"low", "medium", "high"})
     if (asked == q) return asked;
@@ -95,11 +106,11 @@ ImageAnswer parseImageAnswer(const std::string& body) {
 uint64_t routedImageMicro(const std::string& model, const std::string& quality) {
   const size_t slash = model.rfind('/');
   const std::string bare = slash == std::string::npos ? model : model.substr(slash + 1);
-  constexpr uint64_t kHigh = 52680;   // 1,756 output tokens at 30 USD a million
-  if (quality != "low" && quality != "medium") return kHigh;
-  if (!bare.compare(0, 14, "gpt-image-2.5-")) return 13200;
-  if (!bare.compare(0, 14, "gpt-image-2.6-")) return quality == "low" ? 24720 : 43500;
-  return kHigh;
+  const bool v25 = !bare.compare(0, 14, "gpt-image-2.5-"), v26 = !bare.compare(0, 14, "gpt-image-2.6-");
+  if (!v25 && !v26) return 250000;   // gpt-image-2 at high is 210,720
+  if (quality != "low" && quality != "medium") return 52680;   // 1,756 output tokens at 30 USD a million
+  if (v25) return 13200;
+  return quality == "low" ? 24720 : 43500;
 }
 
 }  // namespace orch

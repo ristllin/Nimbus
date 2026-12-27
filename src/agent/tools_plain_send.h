@@ -34,6 +34,7 @@ struct VoiceSent {
   std::string receipt;   // Telegram's message id of the first note
   std::string why;
   bool account = false;   // why: the speech service refused it, its gate is closed or it has no key (E2-SML2)
+  bool nothingSpeaks = false;   // no key and no row has a voice left (not: paused, or no answer): the words go as text
 };
 
 struct SendDeps {
@@ -102,18 +103,7 @@ inline ToolResult sendMedia(const SendDeps& d, ArduinoJson::JsonObjectConst a, c
   return fileResult(d.sendFile(project, name, chat, who, photo, caption), chat);
 }
 
-inline ToolResult sendWords(const SendDeps& d, ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who,
-                            bool voice) {
-  std::string text = arg(a, "text");
-  if (text.empty()) return ToolResult::fail(tr::kSendArgs);
-  const std::string chat = d.target(arg(a, "chat"), who, false);
-  if (chat.empty()) return ToolResult::fail(tr::kSendNoChat);
-  if (!d.screen(chat, text)) return ToolResult::fail(tr::kSendBlocked);
-  if (!voice || !d.voiceOn()) {   // the setting off: the words still arrive, as text
-    if (!d.sendText(chat, text)) return ToolResult::fail(tr::kSendBusy);
-    return ToolResult::ok((voice ? std::string(tr::kSendVoiceOff) : std::string()) + tr::kSendQueued + chat);
-  }
-  const VoiceSent v = d.sendVoice(chat, text);
+inline ToolResult voiceResult(const VoiceSent& v) {
   if (v.delivered) return ToolResult::ok(tr::kSendVoiceDone + v.receipt);
   std::string parts;
   if (v.notesSent) parts = tr::kSendVoiceParts + std::to_string((unsigned long long)v.notesSent);
@@ -121,6 +111,23 @@ inline ToolResult sendWords(const SendDeps& d, ArduinoJson::JsonObjectConst a, c
   // The text's length, a busy network, Telegram: every chat's assistant reads why, so it can do something about it.
   if (!v.account) return ToolResult::fail(failed + v.why + parts);
   return ToolResult::failAccount(failed + v.why + parts, failed.substr(0, failed.size() - 2) + parts);   // E2-SML2
+}
+
+inline ToolResult sendWords(const SendDeps& d, ArduinoJson::JsonObjectConst a, const nimbus::orch::Principal& who,
+                            bool voice) {
+  std::string text = arg(a, "text");
+  if (text.empty()) return ToolResult::fail(tr::kSendArgs);
+  const std::string chat = d.target(arg(a, "chat"), who, false);
+  if (chat.empty()) return ToolResult::fail(tr::kSendNoChat);
+  if (!d.screen(chat, text)) return ToolResult::fail(tr::kSendBlocked);
+  const char* asText = tr::kSendVoiceOff;   // the setting off: the words still arrive, as text
+  if (voice && d.voiceOn()) {
+    const VoiceSent v = d.sendVoice(chat, text);
+    if (!v.nothingSpeaks || v.notesSent) return voiceResult(v);
+    asText = tr::kSendVoiceNobody;
+  }
+  if (!d.sendText(chat, text)) return ToolResult::fail(tr::kSendBusy);
+  return ToolResult::ok((voice ? std::string(asText) : std::string()) + tr::kSendQueued + chat);
 }
 
 }  // namespace detail

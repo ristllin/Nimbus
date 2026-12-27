@@ -469,13 +469,13 @@ TurnSpend requestSpend(const char* provider, const char* model, const TokenUsage
   return ts;
 }
 
-void meterSeamUsage(SpendSeam seam, const char* provider, const char* model, const TokenUsage& u) {
+void meterSeamUsage(SpendSeam seam, const char* provider, const char* model, const TokenUsage& u, uint64_t more) {
   if (!provider || !*provider) return;
   const TurnSpend ts = requestSpend(provider, model, u);
-  if (ts.empty()) return;
+  if (ts.empty() && !more) return;
   NIMBUS_GATE_COUNT(g_meterReports, seam);
   const SeamSpendSink sink = g_seamSink.load();
-  if (sink) sink(seam, provider, ts, 0);
+  if (sink) sink(seam, provider, ts, more);
 }
 
 void meterSeamMicro(SpendSeam seam, const char* provider, uint64_t micro) {

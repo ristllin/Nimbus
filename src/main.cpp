@@ -1696,7 +1696,11 @@ static bool voiceStartBlocked() {
     // Give the owner ACTUAL feedback instead of a silent no-op on a silent-serial
     // device: a panel line telling them voice needs a key (audit device-flows).
     Serial.println("VOICE: no STT provider key");
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    g_askOverride = agent::stt::closedLine().c_str();   // or that listening is switched off (E2-ABL1)
+#else
     g_askOverride = nimbus::voice::blockedLine(nimbus::voice::Block::NoKey).c_str();
+#endif
     g_askSticky = true; g_askPage = 0;   // hold until click (P2.3)
     renderScreen(attn::ScreenId::Ask, -1);
     return true;

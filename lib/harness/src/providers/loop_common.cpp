@@ -9,6 +9,7 @@
 
 #include "nimbus/harness/log.h"
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include "nimbus/harness/plain/ability_gate.h"   // abilityLine: why nobody searches now
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/orch/ability_route.h"   // lane E2-ABL1: who searches
 #endif
@@ -287,7 +288,9 @@ struct Walk {   // on the heap, and filled in frames of their own: the request b
 
 __attribute__((noinline)) std::unique_ptr<Walk> firstRow(const ProviderDeps& pd) {
   std::unique_ptr<Walk> w(new Walk(pd.abilityView()));
-  if (orch::abilityState(orch::Ability::Search, w->view) == orch::AbilityState::Ok) w->route = w->row(0);
+  const orch::AbilityState s = orch::abilityState(orch::Ability::Search, w->view);
+  if (s == orch::AbilityState::Ok) w->route = w->row(0);
+  else w->res.err = plain::abilityLine(s, plain::texts::tool_results::kWebSearchNoKey);
   return w;
 }
 
@@ -310,6 +313,7 @@ websearch::Result searchByTable(const ProviderDeps& pd, const std::string& query
   bool billed = false;
   while (!toldElsewhere(w->route, pd)) {
     w->res = searchOver(pd, w->route, query, maxResults);
+    if (w->res.ok || w->res.billed) orch::meterCall(orch::whoSlug(w->route.who));
     w->res.billed = billed = w->res.billed || billed;
     if (w->res.ok || !nextRow(*w)) break;
   }

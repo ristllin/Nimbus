@@ -47,7 +47,8 @@ static String bareHost(String h) {
 // embeddings viaCumuloRouter pattern (CUM-302). All three POST multipart and return
 // {"text":...}, so only host/path/model/key differ.
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-struct SttProvider { String host; std::string path, model; String key; std::string slug; };   // a row of the ability table
+struct SttProvider { String host; std::string path, model; String key; std::string slug;
+                     nimbus::orch::AbilityRoute row; };   // of the ability table: what the call counts
 static const char* cs(const std::string& s) { return s.c_str(); }
 #else
 struct SttProvider { String host; const char* path; const char* model; String key; std::string slug; };
@@ -66,7 +67,7 @@ void setPlaceholderKey(bool on) { s_placeholderKey = on; }
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 static SttProvider rowOf(const nimbus::orch::AbilityRoute& r) {
   const ability::Door door = ability::doorOf(r.who);
-  return SttProvider{door.host, nimbus::orch::routedPath(r), r.model, door.key, nimbus::orch::whoSlug(r.who)};
+  return SttProvider{door.host, nimbus::orch::routedPath(r), r.model, door.key, nimbus::orch::whoSlug(r.who), r};
 }
 
 static bool placeholderSet() {
@@ -86,11 +87,26 @@ static nimbus::orch::AbilityView sttView() {
   return v;
 }
 
-bool available() {
-  // The mic gate keys off this. A provider that is only paused stays available: the refusal then says why.
-  const nimbus::orch::AbilityState s = nimbus::orch::abilityState(nimbus::orch::Ability::VoiceIn, sttView());
-  return s != nimbus::orch::AbilityState::Off && s != nimbus::orch::AbilityState::NoKey;
+// Nobody listens now, and it is no pause: the owner turned it off, no key can, or Cumulo does not offer it to this one.
+static bool notThere(nimbus::orch::AbilityState s) {
+  using nimbus::orch::AbilityState;
+  return s == AbilityState::Off || s == AbilityState::NoKey || s == AbilityState::NotOffered;
 }
+
+static nimbus::orch::AbilityState stateNow() { return nimbus::orch::abilityState(nimbus::orch::Ability::VoiceIn, sttView()); }
+
+// The mic gate keys off this. A provider that is only paused stays available: the refusal then says why.
+bool available() { return !notThere(stateNow()); }
+
+static std::string pausedLine() { return nimbus::orch::voiceRefusalStatus("funding_cap_reached"); }   // V09
+
+// The microphone's line while nothing is sent: turned off, closed by Cumulo for now, or not set up.
+static std::string closedLine(nimbus::orch::AbilityState s) {
+  using nimbus::orch::AbilityState;
+  if (s == AbilityState::Paused) return pausedLine();
+  return nimbus::voice::blockedLine(s == AbilityState::Off ? nimbus::voice::Block::Off : nimbus::voice::Block::NoKey);
+}
+std::string closedLine() { return closedLine(stateNow()); }
 #else
 static SttProvider resolve() {
   const std::string eff = nimbus::orch::voiceActiveProvider(
@@ -156,6 +172,13 @@ static void noteToPark(const SttProvider& prov, bool ok, const String& err, cons
   }
   int st = 0;
   if (!ok) nimbus::voice::sttKindForError(std::string(err.c_str()), &st);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // A model or a path that is not there says nothing about the key: the next row of the table is still to be asked.
+  if (!ok && nimbus::orch::nextAttempt(st, nimbus::orch::refusalCode(resp.c_str()))) {
+    gate::handBack(prov.slug.c_str());
+    return;
+  }
+#endif
   gate::noteAnswer(prov.slug.c_str(), nimbus::orch::PaidSeam::Stt, prov.key, ok ? 200 : st, resp.c_str());
 }
 
@@ -163,7 +186,11 @@ static void noteToPark(const SttProvider& prov, bool ok, const String& err, cons
 // provider may have transcribed and billed it, so the audio's length counts.
 static void meterIfUnanswered(const SttProvider& prov, const String& err, uint32_t audioMs) {
   if (err != String(nimbus::voice::kErrHttpPrefix) + "0") return;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  nimbus::orch::meterTranscription(prov.row, "", audioMs);
+#else
   nimbus::orch::meterTranscription(prov.slug.c_str(), cs(prov.model), "", audioMs);
+#endif
 }
 
 // Shared transcription core: multipart POST (optionally with inline prefix bytes
@@ -313,11 +340,15 @@ static void readText(const String& resp, nimbus::voice::SttResult& out) {
 
 // A refusal, in the microphone's words. Only the router's own codes (funding_cap_reached, rate_limited,
 // audio_duration_unknown, unsupported_media_type: the CUM-376 route contract) become a refusal line; any other body (a
-// provider's own error, e.g. a rejected key) is told as its HTTP status, so the owner sees what failed.
-static void readRefusal(const String& resp, const String& err, nimbus::voice::SttResult& out) {
+// provider's own error, e.g. a rejected key) is told as its HTTP status, so the owner sees what failed. A model that is
+// not there any more says nothing about the key: unavailable for now.
+static void readRefusal(const String& resp, const String& err, const nimbus::orch::Tried& tried, nimbus::voice::SttResult& out) {
   bool jok = false;
   const std::string code = core::parseErrorCode(resp.c_str(), &jok);
-  if (jok && nimbus::orch::voiceRefusalKnown(code)) {
+  if (nimbus::orch::nextAttempt(tried.status, tried.code)) {
+    out.kind = nimbus::voice::SttResult::Kind::Refused;
+    out.refusal = pausedLine();
+  } else if (jok && nimbus::orch::voiceRefusalKnown(code)) {
     out.kind = nimbus::voice::SttResult::Kind::Refused;
     out.refusal = nimbus::orch::voiceRefusalStatus(code);
   } else {
@@ -337,13 +368,13 @@ __attribute__((noinline)) static void settle(const SttProvider& prov, const Take
   // mic's PCM, conservative for a compressed note) at the model's per-minute price.
   const uint32_t audioMs = nimbus::orch::audioMsEstimate(t.bytes, t.prefix != nullptr);
   if (tried.ok) {
-    nimbus::orch::meterTranscription(prov.slug.c_str(), prov.model.c_str(), resp.c_str(), audioMs);
+    nimbus::orch::meterTranscription(prov.row, resp.c_str(), audioMs);
     return readText(resp, out);
   }
   nimbus::voice::sttKindForError(std::string(err.c_str()), &tried.status);
   tried.code = nimbus::orch::refusalCode(resp.c_str());
   meterIfUnanswered(prov, err, audioMs);
-  readRefusal(resp, err, out);
+  readRefusal(resp, err, tried, out);
 }
 
 // One row of the table, and how it went, for the walk over the rows (a refusal's status and code).
@@ -359,15 +390,15 @@ static nimbus::orch::Tried transcribeOver(const nimbus::orch::AbilityRoute& r, c
   return tried;
 }
 
-// Switched off by the owner, or no key can: nothing is sent.
+// Nothing is sent while nobody listens, and `out` says why. A known row whose key is parked says so itself (maySend).
 __attribute__((noinline)) static bool nobodyListens(const nimbus::orch::AbilityView& v, nimbus::voice::SttResult& out) {
   using nimbus::orch::Ability;
-  const bool off = !nimbus::orch::abilityOn(v.setting, Ability::VoiceIn);
-  if (!off && nimbus::orch::abilityRoute(Ability::VoiceIn, v).known) return false;
-  alog(off ? "stt: listening is switched off" : "stt: no key can listen");
+  const nimbus::orch::AbilityState s = nimbus::orch::abilityState(Ability::VoiceIn, v);
+  if (!notThere(s) && nimbus::orch::abilityRoute(Ability::VoiceIn, v).known) return false;
+  alogf("stt: not sent, nobody listens now (state %u)", (unsigned)s);
   out.kind = nimbus::voice::SttResult::Kind::Refused;
   out.provider = store::sttProvider().c_str();
-  out.refusal = nimbus::voice::blockedLine(nimbus::voice::Block::NoKey);
+  out.refusal = closedLine(s);
   return true;
 }
 

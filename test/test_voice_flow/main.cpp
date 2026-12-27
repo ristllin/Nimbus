@@ -715,7 +715,8 @@ static void test_blocked_lines_are_pinned() {
                            blockedLine(Block::Updating).c_str());
   TEST_ASSERT_EQUAL_STRING("Voice isn't set up yet. Set it up on the web page.",
                            blockedLine(Block::NoKey).c_str());
-  for (Block b : {Block::Updating, Block::NoKey}) {
+  TEST_ASSERT_EQUAL_STRING("Listening is off. Turn it on under Assistant > Abilities.", blockedLine(Block::Off).c_str());
+  for (Block b : {Block::Updating, Block::NoKey, Block::Off}) {
     const std::string l = blockedLine(b);
     TEST_ASSERT_TRUE(l.find(" - ") == std::string::npos);
     for (char c : l) TEST_ASSERT_TRUE(c >= 0x20 && c < 0x7F);
