@@ -498,6 +498,7 @@ struct Builder {
   std::vector<std::pair<std::string, tx::PhotoAbsent>> viewNever;   // E2-Z35: views no place could take (state d)
   // E2-Z35: a state-d view's reason: u unreadable, r the row's limits, l larger than a place, n no place.
   std::vector<std::pair<std::string, char>> viewWhy;
+  std::string gaveUp;   // E2-FIX650 (111): the photo of an earlier message whose place a view has in this request ("": none)
   // E2-Z35 (ruling 138 item 1): the facts a photo's line reads: its place in its message ("k of n"), the photos each
   // turn showed at its open (TurnOpen::photos: an arrival photo the turn sent), and the views each closed turn
   // sent (its e item's "sent:p<ref>" events: every photo an answered request of the turn carried).
@@ -734,7 +735,7 @@ bool overInlineBudget(const Builder& b, const std::string& ref, bool inlineNow =
 // force (85,000 B, after a fall-over too) the earlier turns' photos past the newest four are not carried (a view can
 // place them).
 bool floorDrops(const Builder& b, const std::string& ref) {
-  if (overInlineBudget(b, ref)) return true;
+  if (ref == b.gaveUp || overInlineBudget(b, ref)) return true;
   if (!b.in.bodyCap || b.in.bodyCap > nimbus::orch::tx::kFloorHeadBodyCap) return false;
   size_t earlier = 0, ownCount = 0;
   for (const std::string& r : b.f.photos) {
@@ -1183,9 +1184,9 @@ size_t viewBytesCap(const Builder& b) {
 size_t viewPlaces(const Builder& b) {
   size_t places = viewCountCap(b);
   const size_t cap = b.f.rules.imagesMax;
-  size_t carried = 0;   // the photos in view this request carries (a floor head's earlier ones past four are not)
-  for (const std::string& r : b.f.photos) carried += !floorDrops(b, r);
-  const size_t inView = cap ? std::min(carried, cap) : carried;
+  // The photos in view this request carries: not those past the row's count, nor a floor head's earlier ones past four.
+  size_t inView = 0;
+  for (size_t i = 0; i < b.f.photos.size() && (!cap || i < cap); ++i) inView += !floorDrops(b, b.f.photos[i]);
   if (cap) places = std::min(places, cap - inView);
   if (b.in.bodyCap) {
     if (b.in.bodyCap <= nimbus::orch::tx::kFloorHeadBodyCap) places = std::min<size_t>(places, kFloorEarlierInView);
@@ -1330,16 +1331,15 @@ void viewCandidate(Builder& b, const tx::Item& it, uint32_t idx, size_t places, 
     b.viewNever.emplace_back(ref, why);
     return;
   }
-  // In view (E2-Z45 item 1): state c only where the row attaches it at its rank; past the row's count or refused by
-  // it, state d with its true reason (a photo whose read fails is placed by its message's piece: viewStateLine).
-  const auto pos = std::find(b.f.photos.begin(), b.f.photos.end(), ref);
-  if (pos != b.f.photos.end() && !floorDrops(b, ref) && !leftAtItsMessage(b, ref)) {
-    const size_t rank = (size_t)(pos - b.f.photos.begin());
+  // In view (E2-Z45 item 1): state c only where the row attaches it at its rank; refused by the row, state d with its true
+  // reason (a photo whose read fails is placed by its message's piece: viewStateLine). Past the row's count its message has
+  // its line, so a view of it asks for a place as one of a photo out of view does (E2-FIX650, 111).
+  const size_t rank = (size_t)(std::find(b.f.photos.begin(), b.f.photos.end(), ref) - b.f.photos.begin());
+  const size_t attachable = b.f.rules.imagesMax ? std::min<size_t>(b.f.rules.imagesMax, b.f.photos.size()) : b.f.photos.size();
+  if (rank < attachable && !floorDrops(b, ref) && !leftAtItsMessage(b, ref)) {
     PhotoBytes px;
-    const bool known = viewedSize(b, ref, px);
-    const char d = b.f.rules.imagesMax && rank >= b.f.rules.imagesMax ? 'n' : known && !rowTakes(b.f.rules, rank, px) ? 'r' : 0;
-    if (!d) return;
-    b.viewWhy.emplace_back(ref, d);
+    if (!viewedSize(b, ref, px) || rowTakes(b.f.rules, rank, px)) return;
+    b.viewWhy.emplace_back(ref, 'r');
     b.viewNever.emplace_back(ref, tx::PhotoAbsent::OverLimit);
     return;
   }
@@ -1375,14 +1375,36 @@ void placeViews(Builder& b, const std::vector<ViewCand>& cands, size_t places, s
   }
 }
 
-// Before the pieces: the open turn's views that carry their photo, not placed in this turn first, then newest, within
-// the places, the host's view bytes and the route's real bytes; once the turn froze, only last request's places.
-void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
-  const size_t places = viewPlaces(b), realRoom = viewRealBytes(b);
+// The open turn's views that could carry their photo, newest first; the others' reasons in viewWhy and viewNever.
+std::vector<ViewCand> viewCandidates(Builder& b, const std::vector<size_t>& order, tx::Item& it, size_t places, size_t realRoom) {
   std::vector<ViewCand> cands;
+  b.viewWhy.clear(), b.viewNever.clear();
   for (auto at = order.rbegin(); at != order.rend(); ++at)
     if (b.in.items->get(*at, it).ok() && it.kind == tx::ItemKind::Result && it.ok && it.turn == b.in.turn->turn)
       viewCandidate(b, it, (uint32_t)*at, places, realRoom, cands);
+  return cands;
+}
+
+// Lane E2-FIX650, item 111: a view this route could show but for the model's count of photos: the oldest earlier message's
+// last photo in view gives its place up and goes as its line, never one of the turn's own. False: none has a place to give, or
+// another limit leaves the view none either.
+bool placeGivenUp(Builder& b) {
+  if (std::none_of(b.viewWhy.begin(), b.viewWhy.end(), [](const auto& w) { return w.second == 'n'; })) return false;
+  for (size_t i = std::min<size_t>(b.f.rules.imagesMax, b.f.photos.size()); i-- > 0 && b.gaveUp.empty();) {
+    const Builder::PhotoFact* f = b.fact(b.f.photos[i]);
+    if (!(f && f->turn == b.in.turn->turn) && !floorDrops(b, b.f.photos[i])) b.gaveUp = b.f.photos[i];
+  }
+  if (!viewPlaces(b)) b.gaveUp.clear();
+  return !b.gaveUp.empty();
+}
+
+// Before the pieces: the open turn's views that carry their photo, not placed in this turn first, then newest, within
+// the places, the host's view bytes and the route's real bytes; once the turn froze, only last request's places.
+void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
+  size_t places = viewPlaces(b);
+  const size_t realRoom = viewRealBytes(b);
+  std::vector<ViewCand> cands = viewCandidates(b, order, it, places, realRoom);
+  if (!places && placeGivenUp(b)) cands = viewCandidates(b, order, it, places = viewPlaces(b), realRoom);
   const TurnPhotos* tp = b.in.turnPhotos;
   if (tp && tp->frozen) {   // E2-Z45 item 3: the places that froze, through the head in force's limits
     std::vector<ViewCand> kept;
@@ -1391,6 +1413,7 @@ void pickViews(Builder& b, const std::vector<size_t>& order, tx::Item& it) {
     cands.swap(kept);
   }
   placeViews(b, cands, places, realRoom);
+  if (b.viewPick.empty()) b.gaveUp.clear();   // no view may take it now (the turn's placements are used up): the photo stays
 }
 
 // The photos the views hold in this request, each with its place in its message.
