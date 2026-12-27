@@ -61,7 +61,7 @@ input,select,textarea{width:100%;box-sizing:border-box;padding:9px 11px;margin:4
 /* Checkboxes and radios are controls, not fields: keep them at their natural size
    so the box sits left of its label. A full-width checkbox centers its glyph and
    drops the label to the next line, which looked broken on the Safety tab (CUM-214). */
-input[type=checkbox],input[type=radio]{width:auto;margin:0}
+input[type=checkbox],input[type=radio]{width:auto;margin:0;accent-color:var(--teal)}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--teal-soft);border-color:var(--teal)}
 button{padding:8px 14px;border:0;border-radius:10px;background:var(--teal);color:#052420;font-weight:650;font-size:13.5px;cursor:pointer}
 button:hover{filter:brightness(1.06)}
@@ -234,7 +234,8 @@ padding:16px 12px;display:flex;flex-direction:column;gap:3px;z-index:50}
 .abh{display:flex;align-items:center;gap:10px}
 .abh label{margin:0 0 0 auto;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:400;color:var(--ink);text-transform:none;letter-spacing:0;white-space:nowrap}
 #subpane-tools:not(.ab) .abx,#subpane-tools .hint:empty{display:none!important}
-.abst.warn{color:#e0b870}
+.wait,.wait::placeholder{color:transparent!important}.wait:is([type=checkbox],[type=range]),.abh label:has(>.wait){visibility:hidden}
+.abst.warn{color:#e0b870}.abst a{padding:6px 0}
 .abmore{margin-top:8px}.abmore>summary{cursor:pointer;color:var(--ink2);font-size:13px;display:list-item}
 .cpic{display:block;max-width:min(100%,420px);min-height:80px;margin-top:8px;border-radius:10px}
 button:disabled,select:disabled,input:disabled{opacity:.5;cursor:default}

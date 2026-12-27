@@ -75,6 +75,7 @@ for (const [name, answer] of Object.entries(ABILITIES)) {
       if (a.state === 'no_key') await expect(line).toHaveText(a.id === 'voice_out' ? 'Nothing can speak right now. Replies come as text.' : 'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.');
       else if (a.state === 'paused') await expect(line).toHaveText('Paused: the monthly limit you set is reached. Change it under Usage.');
       else if (a.state === 'not_told') await expect(line).toHaveText('Your assistant tells you the price first, then starts to use it.');
+      else if (a.state === 'off' && a.id === 'search') await expect(line).toHaveText('Sub-agents can still search the web.');
       else if (!a.byField && a.now) await expect(line).toHaveText(`Now: ${NAME[a.now]}.`);
       else await expect(line).toBeHidden();
     }
@@ -187,7 +188,7 @@ test('no answer at all: it says so, and a busy device is asked again', async ({ 
   await seedToken(page);
   await openApp(page);
   await page.locator('.tab[data-p=assistant]').click();
-  await expect(page.locator('#abmsg')).toHaveText("Couldn't load what the assistant can do. Open this page again.");
+  await expect(page.locator('#abmsg')).toHaveText("Couldn't load what the assistant can do. Trying again.");
   await page.locator('.subtab[data-sp=llm]').click();
   await page.locator('.subtab[data-sp=tools]').click();
   await expect(page.locator('#abmsg')).toBeHidden();
@@ -244,17 +245,39 @@ test('a reply that is a picture alone shows at once', async ({ page }) => {
   await expect(page.locator('#chatLog img.cpic[data-name="new.png"]')).toBeVisible();
 });
 
-test('before the first answer every card stands whole, and what waits for the answer is grey', async ({ page }) => {
-  await useState(page, 'own');
-  await page.route('**/api/abilities', () => {});          // still on its way
+// Cumulo's list may leave an ability out for a key (E2-ABL1, state "not_offered"), and a later version may know a state
+// this page does not: a card is never without a word.
+test('an ability Cumulo does not offer for this key says so and names what would do it', async ({ page }) => {
+  await useState(page, 'cumulo');
+  const all = structuredClone(ABILITIES.cumulo), of = (id) => all.abilities.find((a) => a.id === id);
+  const none = (id, state) => Object.assign(of(id), { state, now: '', price: '' }, of(id).choices ? { choices: of(id).choices.map((c) => ({ ...c, ok: false })) } : {});
+  for (const id of ['search', 'image', 'voice_in', 'voice_out', 'photos']) none(id, 'not_offered');
+  none('memory', 'a state of a later version');
+  await page.route('**/api/abilities', (r) => r.fulfill({ json: all }));
   await seedToken(page);
   await openApp(page);
   await show(page, 'assistant-tools', false);
-  for (const id of ['searchOn', 'searchBy', 'imageOn', 'imageBy', 'voiceInOn']) {
-    await expect(page.locator('#' + id), id).toBeVisible();
-    await expect(page.locator('#' + id), id).toBeDisabled();
-  }
-  for (const h of await page.locator('#subpane-tools .hint:visible').all()) expect((await h.innerText()).trim()).not.toBe('');
+  for (const id of ['search', 'image', 'voice_in', 'voice_out']) await expect(card(page, id).locator('.abst')).toHaveText('Cumulo doesn\'t offer this for your key yet. An OpenAI key under Models can do it.');
+  await expect(card(page, 'photos').locator('.abst')).toHaveText('Cumulo doesn\'t offer this for your key yet.');
+  await expect(card(page, 'memory').locator('.abst')).toHaveText('Can\'t do this right now.');
+  await expect(page.locator('#searchBy option[value=cumulo]')).toHaveText('Cumulo Nimbus - not available');
+  await card(page, 'search').locator('.abst a').click();
+  await expect(page.locator('#subpane-llm')).toBeVisible();
+});
+
+test('Web search off: the line says what it does not stop', async ({ page }) => {
+  await useState(page, 'off');
+  const off = structuredClone(ABILITIES.own); Object.assign(off.abilities.find((a) => a.id === 'search'), { on: false, state: 'off', now: '' });
+  let is = off;
+  await page.route('**/api/abilities', (r) => r.fulfill({ json: is }));
+  await seedToken(page);
+  await openApp(page);
+  await show(page, 'assistant-tools', false);
+  await expect(card(page, 'search').locator('.abst')).toHaveText('Sub-agents can still search the web.');
+  await expect(card(page, 'image').locator('.abst')).toBeHidden();
+  is = ABILITIES.own;
+  await page.evaluate(() => loadAbilities(true));
+  await expect(card(page, 'search').locator('.abst')).toBeHidden();
 });
 
 test('an answer that comes late undoes nothing: not a Save elsewhere, not a switch pressed meanwhile', async ({ page }) => {

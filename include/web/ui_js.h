@@ -721,18 +721,19 @@ R"=====(
 // when the sub-tab opens and after a change, never at page start or on a timer. Each control posts its own field alone:
 // a change is also the owner's "I saw the price" for that ability.
 R"=====(
-let ABL=null,_abRead=0;
+let ABL,_abRead=0;      // undefined: not answered yet; null: a version without it
 function loadAbilities(again){      // again: something was changed, so an answer already on its way is too old
   if(_abRead){if(again)_abRead=2;return;}
   _abRead=1;const g=_wg;
-  fetch('/api/abilities').then(r=>r.status===404?null:cardJson(r)).then(d=>{
+  fetch('/api/abilities').then(r=>r.status===404?null:jok(r)).then(d=>{
     if(!_fresh(g)){_abRead=2;return;}      // something was saved since: read again
     $('subpane-tools').classList.toggle('ab',!!d);$('tavMore').open=$('tavMore').open||!d;
     ABL=d&&Object.fromEntries((d.abilities||[]).map(a=>[a.id,a]));
     cardBusyNote('abmsg',false);$('abmsg').textContent='';
+    if(ABL)_waiting('ab',false);
     Object.values(ABL||{}).forEach(a=>_try(()=>_abDraw(a)));
     loadOrch();      // the lines that name an ability: Telegram, the Tavily key, the voices
-  }).catch(e=>{if(!onCardBusy(e,'abilities',()=>loadAbilities(),'abmsg'))$('abmsg').textContent='Couldn\'t load what the assistant can do. Open this page again.';})
+  }).catch(e=>{if(!onCardBusy(e,'abilities',loadAbilities,'abmsg'))$('abmsg').textContent='Couldn\'t load what the assistant can do. Trying again.';})
     .then(()=>{const again=_abRead>1;_abRead=0;if(again)setTimeout(loadAbilities,_wn?600:0);});
 }
 const _abWho=w=>BUDLBL[w]||w;
@@ -754,7 +755,7 @@ function _abDraw(a){
 }
 function _abLines(){Object.values(ABL||{}).forEach(a=>{
   const l=document.querySelector('[data-ab='+a.id+'] .abst'),t=_abLine(a);if(!l||l.textContent===t)return;
-  const m=t.match(/^(.* under )(Models|Usage)(\..*)$/);l.textContent=m?m[1]:t;if(!m)return;
+  const m=t.match(/^(.* under )(Models|Usage)\b(.*)$/);l.textContent=m?m[1]:t;if(!m)return;
   const go=document.createElement('a');go.href='#';go.textContent=m[2];l.append(go,m[3]);
   go.onclick=()=>{_goSub(m[2]==='Usage'?'usage':'llm');return false;};});}
 function _abKey(w){const p=ORCH&&ORCH.providers&&ORCH.providers[w];return w==='tavily'?!!(ORCH&&ORCH.hasTav):!!(p&&p.hasKey);}
@@ -762,6 +763,9 @@ function _abLine(a){
   if(a.state==='no_key')return a.id==='voice_out'?'Nothing can speak right now. Replies come as text.':'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.';
   if(a.state==='not_told')return 'Your assistant tells you the price first, then starts to use it.';
   if(a.state==='paused')return 'Paused: '+_abWhy(a.now);
+  if(a.state==='not_offered')return 'Cumulo doesn\'t offer this for your key yet.'+(a.byField?' An OpenAI key under Models can do it.':'');
+  if(a.state==='off'&&a.id==='search')return 'Sub-agents can still search the web.';
+  if(!/^(ok|off)$/.test(a.state))return 'Can\'t do this right now.';
   return !a.byField&&a.now?'Now: '+_abWho(a.now)+'.':'';
 }
 )====="
@@ -1074,16 +1078,27 @@ R"=====(
   if(b.style.display!==show)b.style.display=show;
 }
 )====="
-// A control that shows a value of the device, or is wired by its answer, is off until that answer has come (lane
-// E2-PAGE1). A switch flipped before it sent nothing, and the answer flipped it back.
+// What the device has not told yet, the page does not show (lane E2-PAGE1): until the answer named here has come, its
+// controls are off, a field and a list are empty and a box is not there. An empty box read as "off", a list as a choice
+// made (the owner, 24 Dec: "the UI showed off, then after a refresh on"). The name of a Save button stands for its fields.
 R"=====(
-const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin fwCheck autoUpd usbCfm cloudPair',
-  orch:'orchHost sttProv ttsProv ttsOn orchLoop midFail codeSbx orchTrace'};
-function _waiting(k,off){[..._WAIT[k].split(' ').map($),...(k==='state'?$('modehdr').children:[])].forEach(e=>{if(e||!HOSTED)e.disabled=off;});if(!off)_WAIT[k]='';}
-_waiting('state',true);_waiting('orch',true);
+const _WAIT={state:'mode devName devNameSave devTz devTzSave devTzDetect day_starts day_startsSave clockSyncBtn scrFlip saverMin fwCheck autoUpd usbCfm cloudPair tchCalSave',
+  orch:'orchHost orchLoop midFail codeSbx orchTrace sfxLvlO sfxLvlN sfxTheme sfxVol toolusesave modSave fetchpolsave orchsave savedir',
+  ab:'searchOn searchBy imageOn imageBy voiceInOn sttProv ttsProv ttsOn ttsVoice',ceil:'ceil_on ceil_usd ceilsave daily_usd dailysave',tg:'tgPublic',sk:'skAuto',wk:'wkPolicy wkQuietEnd',cfg:'cfg_rc cfg_rt cfg_mv cfgsave',mem:'embsave'};
+function _waiting(k,off){
+  if(!_WAIT[k])return;
+  const l=_WAIT[k].split(' ').flatMap(i=>[i].concat(SAVES[i]?SAVES[i].split(' ').slice(1):[])).map($);
+  if(k==='state')l.push(...$('modehdr').children);
+  l.forEach(e=>{if(!e)return;e.disabled=off;
+    if(e.tagName==='BUTTON')return;
+    e.classList.toggle('wait',off);if(_isChk(e))return;
+    if(off){e._v=e.value;e.value='';}else if(!e.value)e.value=e._v;});
+  if(!off)_WAIT[k]='';
+}
+for(const k in _WAIT)_waiting(k,true);
 function applyState(d){
 _try(()=>{
-  if(_WAIT.state)_waiting('state',false);
+  _waiting('state',false);
   if(d.storeSD!==undefined){GB.sd=!!d.storeSD&&!d.sdLost;_chatTraceHint();}
   if(d.nvs)_nvsBanner(d.nvs,d.nvsReserve);
   _degradedBanner(d.degraded);
@@ -1923,8 +1938,11 @@ function tzMatchesBrowser(c){return !!(c&&c.local)&&_tzLocalStr(c.epoch*1000)===
 // The device takes a change at once and applies it a moment later (Cloud access in its relay, the battery in its main
 // loop). _until reads the state until it shows what was asked for, after 1 s and then every 2 s, for ms at most, and
 // the page says "done" only then (lane E2-PAGE1).
+// _again: a read that failed is asked for again after 6 s, or once the sub-tab or pane that holds e (an element or its
+// id) shows. What a timer reads anyway (state, settings, Telegram) needs none.
 R"=====(
 const LATE='late';
+function _again(e,f){clearTimeout(f.t);f.t=setTimeout(()=>($(e)||e).closest('[id*=pane-]').offsetParent&&canPoll()?f():_again(e,f),6000);}
 function _until(is,ms){
   const end=Date.now()+ms;
   return new Promise((ok,no)=>{
@@ -1932,7 +1950,7 @@ function _until(is,ms){
       .then(yes=>yes?ok():Date.now()>end?no(LATE):setTimeout(ask,2000));};
     setTimeout(ask,1000);});
 }
-function loadState(){if(!canPoll())return;const g=_wg;fetch('/api/state').then(r=>r.json()).then(d=>{if(_fresh(g))applyState(d);}).catch(()=>{});}
+function loadState(){if(!canPoll())return;const g=_wg;fetch('/api/state').then(jok).then(d=>{if(_fresh(g))applyState(d);}).catch(()=>{});}
 )====="
 // Poll /api/state until an OTA check settles to a definitive otaResult, so the
 // "Check for updates" verdict is read from the SAME field the panel shows and
@@ -2194,7 +2212,7 @@ R"=====(
       }).catch(()=>{setTimeout(loadLoops,500);
         fbState('lpMsg','error','Couldn\'t apply that change - try again.');});
     });
-  }).catch(()=>{el.innerHTML='<span class=hint>Couldn\'t load routines. Reload the page.</span>';if(_waits.lpMsg&&_waits.lpMsg.n)_queued('lpMsg',true,loadLoops);});
+  }).catch(()=>{el.innerHTML='<span class=hint>Couldn\'t load routines. Trying again.</span>';if(_waits.lpMsg&&_waits.lpMsg.n)_queued('lpMsg',true,loadLoops);else _again(el,loadLoops);});
 }
 )====="
 // ---- Wake-ups (CUM-72, N2 /api/wakeups) ------------------------------------
@@ -2228,7 +2246,8 @@ function loadWakeups(){
 )====="
     // While a change waits, the answer still holds the old settings: what the owner chose stays on the screen.
 R"=====(
-    const show=!d.queued||!_wkDrawn;_wkDrawn=true;
+    if(loadWakeups.bad)fbState('wkMsg','idle');loadWakeups.bad=0;
+    _waiting('wk',false);const show=!d.queued||!_wkDrawn;_wkDrawn=true;
     if(d.queued)_queued(_wkSaid,true,loadWakeups);else ['wkMsg','wkPendMsg'].forEach(id=>_queued(id,false));
     if(show&&document.activeElement!==sel)sel.value=d.approvalMode==='ask'?'ask':'auto';
 )====="
@@ -2262,7 +2281,7 @@ R"=====(
     const list=$('wkList');
     if(list){const live=items.filter(w=>w.enabled);
       list.innerHTML=live.length?('Scheduled: '+live.map(w=>_sEsc(w.name||'wake-up')+(w.inSec!=null?' ('+wkIn(w.inSec)+')':'')+(w.pending?' (waiting for approval)':'')).join(' &middot; ')):'No wake-ups scheduled.';}
-  }).catch(()=>{const w=_waits[_wkSaid];if(w&&w.n)_queued(_wkSaid,true,loadWakeups);else fbState('wkMsg','error','Couldn\'t load wake-ups - try again.');});
+  }).catch(()=>{const w=_waits[_wkSaid];if(w&&w.n)_queued(_wkSaid,true,loadWakeups);else{fbState('wkMsg','error','Couldn\'t load wake-ups. Trying again.');loadWakeups.bad=1;_again(sel,loadWakeups);}});
 }
 function initLoopForm(){
   const kind=$('lpKind'); if(!kind)return;
@@ -2370,11 +2389,12 @@ function cardBusyNote(anchor,on){
 // A loader's failure: a busy answer shows the note and runs `retry` once after
 // Retry-After (one timer per key, so a polled loader never stacks timers; the newest
 // retry wins, so a busy view the owner moved on from is not the one retried).
-// True when it was busy.
+// True when it was busy. Any other failure of a loader (a function with a name) is asked for again by _again; a retry
+// written in place belongs to what the person picked (one skill, one chat) and is theirs.
 R"=====(
 const _busyTimers={},_busyRetry={};
 function onCardBusy(e,key,retry,anchor){
-  if(e!==CARD_BUSY)return false;
+  if(e!==CARD_BUSY){if(retry.name)_again(anchor,retry);return false;}
   cardBusyNote(anchor,true);
   _busyRetry[key]=retry;
   if(!_busyTimers[key])_busyTimers[key]=setTimeout(()=>{delete _busyTimers[key];_busyRetry[key]();},_busyMs);
@@ -3233,7 +3253,7 @@ function applyOrch(d){
   ORCH=d;
   const set=(id,v)=>_put($(id),v);
 _try(()=>{
-  if(_WAIT.orch)_waiting('orch',false);
+  _waiting('orch',false);if(ABL===null)_waiting('ab',false);
   if(HOSTED&&d.engine===2&&window.__prefsHid){window.__eng=2;window.__prefsHid.forEach(e=>{e.style.display='';});window.__prefsHid=null;loadPrefs();}   // the hosted Rules page runs on engine 2 only
   if(d.fetchPol!=null)_put($('fetchpol'),d.fetchPol);
   ['modInbound','modOutbound','modInjection'].forEach(k=>{if(d[k]!=null)_put($(k),d[k]);});
@@ -3284,12 +3304,12 @@ _try(()=>{
   renderPrio('subPrioList','subPrio',d.subPrio||'');
 });
 _try(()=>{
-  if(!ABL){   // GET /api/abilities says it with who does it now (drawAbilities)
+  if(ABL===null){   // else GET /api/abilities says it, with who does it now (_abDraw)
     if(d.sttProv){set('sttProv',d.sttProv);$('sttProv').onchange=()=>orchApply({sttProv:$('sttProv').value});}
     if(d.ttsProv){set('ttsProv',d.ttsProv);$('ttsProv').onchange=()=>orchApply({ttsProv:$('ttsProv').value,ttsVoice:''});}
     if(d.ttsOn!==undefined){_put($('ttsOn'),d.ttsOn);$('ttsOn').onchange=()=>orchApply({ttsOn:$('ttsOn').checked?1:0});}
   }
-  if(d.ttsProv){
+  if(d.ttsProv&&ABL!==undefined){
 )====="
     // Only rebuild the voice list when the PROVIDER changed (or first load). The
     // 5s state poll re-runs applyOrch; re-filling every time would clobber a voice
@@ -3315,7 +3335,7 @@ _try(()=>{
     // Honest three-state status (owner: "unverified? verified but no confirmation?"):
     // verified via a real search / rejected / saved-but-unverified / no key.
 R"=====(
-    const tv=!d.hasTav?(ABL?'':'Web search is off - add a key to enable it')
+    const tv=!d.hasTav?(ABL!==null?'':'Web search is off - add a key to enable it')
       :d.tavVerify===1?'✓ Web search ready - key verified'
       :d.tavVerify===0?'✗ Key rejected by Tavily - check it'
       :HOSTED?'Key saved. The assistant says so if a search is refused.'
@@ -3510,8 +3530,8 @@ function fetchQAct(id,op){
 // owner actions (approve scoped / dismiss / report), and the scoped allowlist.
 R"=====(
 var _safetyReport={available:false,copy:''};
-function loadSafety(){if(HOSTED)return;fetch('/api/safety').then(cardJson).then(function(d){cardBusyNote('safetyList',false);renderSafety(d);}).catch(function(e){if(onCardBusy(e,'safety',loadSafety,'safetyList'))return;var b=$('safetyList');if(b&&/loading/i.test(b.textContent))b.innerHTML='<p class=hint>Could not load activity. Try again.</p>';
-  var a=$('safetyAllow');if(a&&/loading/i.test(a.textContent))a.textContent='Could not load. Try again.';});}
+function loadSafety(){if(HOSTED)return;fetch('/api/safety').then(cardJson).then(function(d){cardBusyNote('safetyList',false);renderSafety(d);}).catch(function(e){if(onCardBusy(e,'safety',loadSafety,'safetyList'))return;var b=$('safetyList');if(b&&/loading/i.test(b.textContent))b.innerHTML='<p class=hint>Could not load activity. Trying again.</p>';
+  var a=$('safetyAllow');if(a&&/loading/i.test(a.textContent))a.textContent='Could not load. Trying again.';});}
 )====="
 // Reuse the one full HTML escaper (connEsc, defined below and hoisted): it also
 // escapes ' and ", so ids interpolated into inline handlers cannot break out (CUM-215).
@@ -3788,6 +3808,7 @@ function _provLabel(slug){const m={anthropic:'Anthropic',openai:'OpenAI',mistral
 function renderCeiling(){
   const box=$('ceilMeter'),c=_usageCeil; if(!box)return;
   if($('dailyRow'))$('dailyRow').hidden=!c||c.dailyWarnCents===undefined;   // a device without the daily warning
+  if(!_WAIT.orch&&(!c||c.loaded))_waiting('ceil',false);      // the device itself may not know its limits yet, right after a start
   if(!c||!c.loaded){box.innerHTML='';if($('ceilProv'))$('ceilProv').innerHTML='';return;}
   box.innerHTML=_ceilMeter(c);
   if($('ceilProv'))$('ceilProv').innerHTML=_ceilProviders(c);
@@ -4049,7 +4070,7 @@ _fillProvSelect($('price_prov'),'openai');
 // History loads lazily on the Usage tab (review: an unconditional page-load fetch
 // pulled the multi-KB bucket payload in EVERY mode, including Notifier).
 R"=====(
-function loadOrch(){if(!canPoll())return;const g=_wg;fetch('/api/orch').then(r=>r.json()).then(d=>{if(_fresh(g))applyOrch(d);}).catch(()=>{});}
+function loadOrch(){if(!canPoll())return;const g=_wg;fetch('/api/orch').then(jok).then(d=>{if(_fresh(g))applyOrch(d);}).catch(()=>{});}
 )====="
 // Connectors: GET is SANITIZED (secrets -> hasTok/hasOauth flags), shown as status
 // only; the textarea is for authoring and a save REPLACES the whole list (so a
@@ -4851,7 +4872,7 @@ R"=====(
    :(d.sta
      ?('Home Wi-Fi is connected at '+(d.staIp||'its LAN address')+'. The temporary setup hotspot is off; this is normal.')
      :'The setup hotspot dropped and is coming back on its own. Reconnect to the setup network in a moment, then reload this page. No restart needed.');
- }).catch(()=>{box.innerHTML='<span class=hint>Couldn\'t load saved networks. Try again.</span>';});
+ }).catch(()=>{box.innerHTML='<span class=hint>Couldn\'t load saved networks. Trying again.</span>';_again(box,loadWifi);});
 }
 )====="
 // WATCH the join with a bounded countdown (12 x 2.5 s = 30 s): poll /api/state for
@@ -5094,7 +5115,7 @@ R"=====(
     $('emblock').style.display=d.embedLocked?'inline-block':'none';
     _embState=d;   // remember current config + lock + count for the save flow
     const set=(id,v)=>_put($(id),v);
-    set('emb_provider',d.embed.provider);
+    _waiting('mem',false);set('emb_provider',d.embed.provider);
     if(!$('emb_provider').dataset.dirty&&!_kept($('emb_model'),d.embed.model))populateEmbModels($('emb_provider').value,d.embed.model);
     set('emb_dims',d.embed.dims);
 )====="
@@ -5249,7 +5270,7 @@ R"=====(
         '<span>'+esc(u.label)+'</span>'+
         '<span class=hint>'+mem+pins+'</span></div>';
     }).join('');
-  }).catch(e=>{if(!onCardBusy(e,'nsusage',loadNsUsage,host))host.textContent='Usage unavailable - try again.';});
+  }).catch(e=>{if(!onCardBusy(e,'nsusage',loadNsUsage,host))host.textContent='Usage unavailable. Trying again.';});
 }
 function memPage(dir){_memOffset=Math.max(0,_memOffset+dir*_memPageN);loadMemList();}
 function memVecOp(op,id,confirm,okMsg){
@@ -5269,11 +5290,11 @@ function loadScratch(){
   }).catch(e=>{onCardBusy(e,'scratch',loadScratch,'scratchview');});
 }
 function loadMemCfg(){
-  fetch('/api/mem/config').then(r=>r.json()).then(d=>{
+  fetch('/api/mem/config').then(jok).then(d=>{_waiting('cfg',false);
     const set=(id,v)=>{const e=$(id);if(e&&document.activeElement!==e)e.value=v;};
     set('cfg_rc',d.retrieval_count); set('cfg_rt',d.relevance_threshold);
     set('cfg_mv',d.max_vectors);
-  }).catch(()=>{});
+  }).catch(()=>_again('cfg_rc',loadMemCfg));
 }
 $('memsearch').onclick=loadMemList;
 $('memq').addEventListener('keydown',e=>{if(e.key==='Enter')loadMemList();});
@@ -5360,7 +5381,7 @@ function loadFold(){
     if(c!==_fc)return;   // the owner picked another conversation meanwhile
     const n=JSON.stringify(d);if(n!==_fs){_fs=n;renderFold(d);}
     if((d.running||d.queued||d.cooldownS)&&p&&p.style.display!=='none')_ft=setTimeout(loadFold,4000);
-  }).catch(()=>{i.textContent='Summary status unavailable. Try again in a moment.';});
+  }).catch(()=>{i.textContent='Summary status unavailable. Trying again.';_again(i,loadFold);});
 }
 $('foldChat').onchange=e=>{_fc=e.target.value;_fs='';loadFold();};
 $('foldRun').onclick=()=>{
@@ -5540,7 +5561,7 @@ function tgArcLoad(){
       :'Nothing archived yet. Messages and files the bot receives are kept here when an SD card is in.';
     sel.innerHTML=chats.map(c=>'<option value="'+connEsc(c.chat)+'">'+connEsc(c.chat)+' ('+c.days+(c.days==1?' day':' days')+')</option>').join('');
     if(chats.length)tgArcDays(chats[0].chat);else{$('tgArcDay').innerHTML='';$('tgArcRows').innerHTML='';}
-  }).catch(e=>{if(!onCardBusy(e,'tgarc',tgArcLoad,'tgArcStat'))$('tgArcStat').textContent='Couldn\'t load the archive. Try again.';});}
+  }).catch(e=>{if(!onCardBusy(e,'tgarc',tgArcLoad,'tgArcStat'))$('tgArcStat').textContent='Couldn\'t load the archive. Trying again.';});}
 function tgArcExport(){const chat=$('tgArcChat').value,day=$('tgArcDay').value;if(!chat||!day)return toast('Nothing archived yet');
   toast('Preparing the export');
   _tgArcSave('/api/tg/archive/zip?chat='+encodeURIComponent(chat)+'&day='+encodeURIComponent(day),chat+'-'+day+'.zip')
@@ -5759,7 +5780,7 @@ function loadSkills(){
     cardBusyNote(box,false);
     $('skStat').textContent=(d.sd?'SD ready - your skills load into new sessions automatically':'No memory card is answering, so only the built-in skills are available.')
       +(d.auto?' - the assistant may approve its own skill changes':'');
-    const auto=$('skAuto'); if(auto)auto.checked=!!d.auto;
+    _waiting('sk',false);const auto=$('skAuto'); if(auto)auto.checked=!!d.auto;
     const sk=SKALL=d.skills||[];if(document.activeElement===$('skId'))skDrop(true);
     if(!sk.length){box.innerHTML='<span class=hint>No skills yet</span>';return sk;}
 )====="
@@ -5791,7 +5812,7 @@ R"=====(
     skOp('a[data-skapprove]','/api/skills/approve','Skill approved');
     skOp('a[data-skdeny]','/api/skills/deny','Skill denied');
     skOp('a[data-skdiscard]','/api/skills/discard','Edit discarded');return sk;
-  }).catch(e=>{if(!onCardBusy(e,'skills',loadSkills,box))box.innerHTML='<span class=hint>Couldn\'t load skills. Reload the page.</span>';});
+  }).catch(e=>{if(!onCardBusy(e,'skills',loadSkills,box))box.innerHTML='<span class=hint>Couldn\'t load skills. Trying again.</span>';});
 }
 )====="
 // The D-4 switch: "the assistant may approve its own skill changes".
@@ -6059,7 +6080,7 @@ function loadTelegram(){
   // the global fetch wrapper only adds it to mutating requests.
 R"=====(
   const g=_wg;fetch('/api/telegram').then(jok).then(d=>{if(!_fresh(g))return;
-    _put($('tgPublic'),d.public);
+    _waiting('tg',false);_put($('tgPublic'),d.public);
 )====="
     // pending approvals (highlighted)
 R"=====(

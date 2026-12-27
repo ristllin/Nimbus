@@ -37,7 +37,8 @@ def _draw(rows: list) -> list[str]:
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    code = _function(UI_JS.read_text(encoding="utf-8"), "_e2Row") + (
+    src = UI_JS.read_text(encoding="utf-8")
+    code = "\n".join(_function(src, f) for f in ("_opt", "_e2Row")) + (
         "\nconst rows = JSON.parse(require('fs').readFileSync(0, 'utf8'));"
         "\nprocess.stdout.write(JSON.stringify(rows.map(_e2Row)));"
     )
@@ -58,8 +59,8 @@ def test_every_golden_row_draws_its_own_control():
         for row, h in zip(rows, html):
             assert f"id={row[0]} data-e2=1" in h
             if len(row) > 5:
-                assert h.startswith(f"<label>{row[1]} <span class=hint>{row[6]}</span></label><select ")
-                assert re.findall(r"<option value=(\d+)>([^<]*)", h) == [
+                assert h.startswith(f"<label for={row[0]}>{row[1]} <span class=hint>{row[6]}</span></label><select ")
+                assert re.findall(r"<option value=\"(\d+)\"[^>]*>([^<]*)", h) == [
                     (str(row[2]), row[5][0]),
                     (str(row[3]), row[5][1]),
                 ]
@@ -89,6 +90,6 @@ def test_the_photo_budget_row_is_a_number_from_two_to_six():
 def test_an_old_five_element_row_still_draws_a_number():
     (h,) = _draw([["e2_max_rounds", "Max rounds per turn", 8, 64, 40]])
     assert h == (
-        "<label>Max rounds per turn <span class=hint>(8&ndash;64)</span></label>"
+        "<label for=e2_max_rounds>Max rounds per turn <span class=hint>(8&ndash;64)</span></label>"
         "<input id=e2_max_rounds data-e2=1 type=number min=8 max=64>"
     )

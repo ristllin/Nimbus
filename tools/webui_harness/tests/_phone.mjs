@@ -33,7 +33,7 @@ export function probe() {
     // a control: its own box, the label around a checkbox, the halo of a round ? button
     const link = tag === 'A' && e.hasAttribute('href'), said = link && e.parentElement ? [...e.parentElement.childNodes].filter((n) => n.nodeType === 3).map((n) => n.nodeValue).join('') : '';
     const inSentence = link && c.display === 'inline' && (said.match(/\p{L}/gu) || []).length >= 10;
-    if (tag === 'BUTTON' || tag === 'SUMMARY' || tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA' || (link && !inSentence) || (typeof e.onclick === 'function' && !e.disabled) || /^(button|option)$/.test(e.getAttribute('role') || '')) {
+    if (tag === 'BUTTON' || tag === 'SUMMARY' || tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA' || (link && !inSentence) || (typeof e.onclick === 'function' && !e.disabled && !inSentence) || /^(button|option)$/.test(e.getAttribute('role') || '')) {
       let w = r.width, h = r.height;
       const lab = box && e.closest('label'); if (lab) { const l = lab.getBoundingClientRect(); w = l.width; h = l.height; }
       const halo = getComputedStyle(e, '::after'); if (halo.content !== 'none' && halo.position === 'absolute') { w -= parseFloat(halo.left) + parseFloat(halo.right) || 0; h -= parseFloat(halo.top) + parseFloat(halo.bottom) || 0; }
