@@ -1522,6 +1522,9 @@ static void appendSearchSources(const ProviderDeps& pd, const char* result, std:
 static const char kSearchInstructions[] =
     "You are a web research tool. Search the web and answer the query with the facts you "
     "found. Name the source of each fact. Give dates where they matter. Under 150 words.";
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+const char* searchInstructions() { return kSearchInstructions; }   // lane E2-ABL1: OpenAI's and Anthropic's search
+#endif
 websearch::Result mistralWebSearch(const ProviderDeps& pd, const std::string& query) {
   websearch::Result res;
   res.hosted = true;

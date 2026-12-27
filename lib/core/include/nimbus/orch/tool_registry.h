@@ -259,6 +259,11 @@ class ToolRegistry {
   // again replaces it, and a null `open` removes it. See tool_gates.h. `code`: the refusal's ToolResult::code
   // (kToolCodeAccount when the missing thing is a key of the owner's).
   void setGate(const std::string& name, std::function<bool()> open, const std::string& reason, const char* code = "");
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  // The refusal of a gate that can be closed for more than one cause, asked at the call (lane E2-ABL1: no key, switched
+  // off, paused, its price not told yet). A later setGate of the same tool drops it.
+  void setGateLine(const std::string& name, std::function<std::string()> line);
+#endif
   // What a closed gate with no reason of its own answers: "tool unavailable: <name>".
   static std::string unavailableText(const std::string& name);
   bool gateOpen(const std::string& name) const;   // true when ungated
@@ -378,7 +383,15 @@ class ToolRegistry {
   AccessResolver           access_;
   ListingRule              listing_ = nullptr;
 
-  struct GateEntry { std::string name; std::function<bool()> open; std::string reason; const char* code; };
+  struct GateEntry {
+    std::string name;
+    std::function<bool()> open;
+    std::string reason;
+    const char* code;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    std::function<std::string()> line = nullptr;   // setGateLine
+#endif
+  };
   std::vector<GateEntry> gates_;
   const GateEntry* gateFor(const std::string& name) const;
 

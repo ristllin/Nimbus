@@ -142,6 +142,19 @@ E1_SOURCES = {
 # added under SCAN_DIRS with prose literals outside a log call must be in a catalog or here
 # (check_no_prompt_patch.py, with a git base).
 NON_MODEL_FILES: dict = {
+    "lib/core/include/nimbus/orch/ability_route.h": "E2-ABL1: the ability table's types; no text of its own",
+    "lib/core/src/orch_ability_route.cpp": "E2-ABL1: who does a search, a picture or a voice note: the wire words, the "
+    "providers' paths, the page's price line, a refused choice on the page and the one notice that names a price before "
+    "anything new costs, all for the owner (the notice goes out as a device notice); never system text, a tool description "
+    "or a tool result (those are plain/texts.h and plain/image_tool.h)",
+    "lib/core/include/nimbus/orch/place_words.h": "E2-ABL1: the words for a place in lines to the owner (\"the device's web "
+    "page\", \"your Nimbus page\"); one result line of image_tool.h ends in them, no text of its own",
+    # Named before they exist (design v6.5.0, step 0b): lane E2-HST1 writes them and does not own this file.
+    "nimbusd/src/hosted_image.h": "E2-HST1: pictures on a hosted Nimbus: the request, the answer and the store; the "
+    "tool's words are plain/image_tool.h",
+    "nimbusd/src/hosted_voice.h": "E2-HST1: voice notes on a hosted Nimbus: the request pieces and the lines to the person "
+    "who sent one (not heard, too long, switched off), sent to the chat; never system text or a tool result (those are "
+    "plain/texts.h)",
     "lib/harness/include/nimbus/harness/plain/no_answer.h": "E2-FBK1: the person's sentences behind the line of a turn "
     "that nobody answered (why each service gave nothing, what the turn had done), kept in the conversation as what the "
     "device sent, as the lines of deliver.h (ledger PC-0771); no instruction, no tool or system text",
@@ -313,7 +326,9 @@ E2_CEILINGS = {
     # Ruling 144 (E2-Z59): 3,104 B so the measured kOlderDays wording stays beside the "[no words]" placeholder.
     # Rulings 500 and 501 (lane E2-ALB1, 22 Dec 2026): 3,204 B, the class's size with PC-0702 (every kind of setting
     # named in the device group's line, and a hosted instance's own words for it).
-    "core": 3204,
+    # Lane E2-ABL1 (27 Dec 2026, design v6.5.0 step 0b, ordered by the coordinator): moved by exactly the words added,
+    # PC-0775, a hosted Nimbus that can send voice notes and make pictures (76 B; only there).
+    "core": 3280,
     # Ruling 132 item 1: 64 B more (2,112 B) so a timed-out request says "did not answer in time" (lane E2-Z8).
     # Ruling 139 item 4: up to 2,240 B for the truth line (lane E2-Z43: "only this was done this turn: ", "; and ",
     # " more"; 2,144 B used).
@@ -357,7 +372,9 @@ E2_CEILINGS = {
     # Lane E2-RPT2 (24 Dec 2026, ordered by the coordinator): by exactly what a start says of a helper that runs without its files (PC-0750).
     # Lane E2-FBK1 (24 Dec 2026, its words ordered by the coordinator): by exactly PC-0774, a connector's answer that was dropped
     # because the owner's switch went off meanwhile (110 B; shown only then), less the 2 B PC-0772 had left.
-    "tool_results": 13953,
+    # Lane E2-ABL1 (27 Dec 2026, design v6.5.0 step 0b, ordered by the coordinator): by exactly PC-0776, the results and
+    # refusals of a search and a picture over the ability table and of a hosted voice note (each shown only in its case).
+    "tool_results": 14808,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,
@@ -398,6 +415,8 @@ E2_EXTRA_SOURCES: tuple = (
     ("nimbusd/src/hosted_e2_device.h", "tool_results"),
     # E2-P-OUT1: send and speak (their argument and kind words; the result lines are texts.h).
     ("src/agent/tools_plain_send.h", "tool_results"),
+    # E2-ABL1: image_generate's description, schema, results and refusals, one copy for the device and a hosted Nimbus.
+    ("lib/harness/include/nimbus/harness/plain/image_tool.h", "tool_results"),
     # E2-P-OUT2: the files_admin and media tools over engine 1's handlers: their descriptions (namespace
     # tool_descriptions), their path lines and engine-2 tool names, and the argument names they map.
     ("src/agent/tools_plain_files.cpp", "tool_results"),

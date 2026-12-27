@@ -4,6 +4,9 @@
 #include <string>
 
 #include "nimbus/json_strict.h"
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include "nimbus/orch/ability_route.h"
+#endif
 
 // image_gen - the OpenAI image-generation wire, as pure portable helpers so the
 // device adapter (src/agent/adapters/image_gen.cpp) and the host test agree on
@@ -60,6 +63,27 @@ inline std::string imageGenRequestBody(const std::string& prompt,
   nimbus::serializeStrictJson(doc, out);
   return out;
 }
+
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// Lane E2-ABL1 (design v6.5.0 B4): a picture over the ability table, for the device and the hosted Nimbus. Declared in
+// step 0b; the bodies are the lane's next step.
+struct ImageAnswer {
+  std::string bytes;      // the picture; "" when the answer holds none
+  std::string usageJson;  // the answer's usage object as sent ("" = none): what the meter counts
+  std::string errorCode;  // the provider's or the router's error code
+  bool ok() const { return !bytes.empty(); }
+};
+// The body of POST /v1/images/generations: the route's model (and its quality, when none is asked for), one JPEG.
+inline std::string imageRequestBody(const AbilityRoute&, const std::string& prompt, const std::string& size,
+                                    const std::string& quality) {
+  (void)prompt, (void)size, (void)quality;
+  return std::string();
+}
+// The kind of file asked for. The stored file's kind follows its bytes (plain/image_tool.h fileName).
+inline const char* imageExt(const AbilityRoute&) { return "jpg"; }
+// The whole answer: the picture out of its base64, else why there is none.
+inline ImageAnswer parseImageAnswer(const std::string&) { return ImageAnswer{std::string(), std::string(), "not-built"}; }
+#endif
 
 }  // namespace orch
 }  // namespace nimbus

@@ -17,6 +17,9 @@
 #include <new>                    // std::nothrow
 #include <solide/memory.h>        // NVS side channel for the verify-reason token
 #include "agent_config.h"
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+#include "ability_device.h"       // afterCumuloList (lane E2-ABL1)
+#endif
 #include "../sys/agent_log.h"
 #include "../sys/config_nvs.h"    // nvsGetStr - a quiet read of the unset verify reason
 #include "../sys/net_util.h"      // tlsClose - RST-close on every path
@@ -1415,6 +1418,9 @@ static void runOne() {
   // On a Cumulo key, pull the admin master fallback rule set (provisional; CUM-41).
   if (fullVerify && provider == "cumulo" && host) syncCumuloFallbacks(host, key);
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // What this Cumulo can do beside answering (lane E2-ABL1): after its list, on a connection of its own, the work slot
+  // still held. An inline run that gave way to a waiting message leaves it for the next refresh.
+  if (result == 1 && provider == "cumulo" && host && !(g_inline && g_yielded)) ability::afterCumuloList(runWaitMs(15000));
   // On a Mistral key, learn which connectors and accounts it reaches: the discovery job runs
   // afterwards, one request a pass, never inside this verify (lane E2-C1).
   if (fullVerify && provider == "mistral") (void)discovery::requestSweep();

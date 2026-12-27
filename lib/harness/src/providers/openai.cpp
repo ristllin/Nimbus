@@ -987,5 +987,15 @@ bool orchTurnOpenAI(const ProviderDeps& pd, std::string& convId,
   return outJson.length() > 0;
 }
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// Lane E2-ABL1, step 0b: declared so that the hosted Nimbus compiles against it; the search itself is the lane's next step.
+websearch::Result openaiWebSearch(const ProviderDeps&, const nimbus::orch::AbilityRoute&, const std::string&) {
+  websearch::Result res;
+  res.hosted = true;
+  res.err = "not-built";
+  return res;
+}
+#endif
+
 }  // namespace providers
 }  // namespace agent

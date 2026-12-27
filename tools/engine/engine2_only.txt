@@ -7,6 +7,7 @@
 # (tools/release_gate/check_engine_filter.py fails otherwise, and on an entry that does not exist).
 # A lane that adds an engine-2 source adds its line here in the same commit.
 
+lib/core/src/orch_ability_route.cpp
 lib/core/src/orch_cache_tips.cpp
 lib/core/src/orch_connector_marks.cpp
 lib/core/src/orch_file_tools.cpp
@@ -107,3 +108,6 @@ src/agent/tools_plain_connectors.cpp
 
 # E2-TLS1: a TLS dial that goes on from the last session (the linker's wrap rides [engine2] engine_flags).
 src/sys/tls_resume.cpp
+
+# E2-ABL1: the device side of the ability table (search, pictures, voice: who does it and at what price).
+src/agent/ability_device.cpp

@@ -47,6 +47,7 @@
 #include "engine2_route.h"   // lane E2-P-HOST2: what engine 2 takes, the commands, the reports
 #include "engine_thread.h"
 #include "http_control.h"
+#include "nimbus/orch/place_words.h"
 #include "reply_buffer.h"
 #include "rig.h"
 #include "telegram.h"
@@ -578,6 +579,7 @@ int runDaemon(nimbusd::Config& cfg) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  nimbus::orch::setPlace(nimbus::orch::Place::Instance);   // before any line is built (place_words.h)
   nimbusd::Config cfg;
   // Load the config file (env still wins per-key). Default path lives under the
   // data dir so a mounted config travels with the volume.

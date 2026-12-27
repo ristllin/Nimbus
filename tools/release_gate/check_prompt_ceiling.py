@@ -76,6 +76,8 @@ NOT_LISTED = {
     "reasoning.encrypted_content": "an OpenAI include[] value added to a JSON array, not a tool",
     "more": "lib/core's router (orch_tool_groups.cpp registerMore): engine 2 registers it; the old engine does "
     "not (ruling 65)",
+    "image_generate": "engine 2's picture tool (plain/image_tool.h, a header no engine-1 source includes); its ceilings "
+    "are check_plain_ceilings.py's",
 }
 # Sources compiled only into an engine-2 image (tools/engine_filter.py drops them from an engine-1 one).
 ENGINE2_ONLY = "tools/engine/engine2_only.txt"

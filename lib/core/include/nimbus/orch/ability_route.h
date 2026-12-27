@@ -1,0 +1,106 @@
+#pragma once
+// ability_route - who does an ability (web search, pictures, voice), over which wire, with whose key and at what price
+// (lane E2-ABL1, design v6.5.0 B4 to B8). ONE table for the device and the hosted daemon.
+//
+// Pure: no network, no store, no clock. The caller fills an AbilityView (the owner's stored choice, which keys are
+// saved and open, Cumulo's list) and asks. Three rules hold everywhere:
+//   - the payer never changes by itself: a new route is chosen by the key that is saved, never by which key is open
+//     now, so a parked key gives Paused and no other key pays for it;
+//   - who had a web search before v6.5.0 (a Tavily, Mistral or Z.ai key) keeps exactly that order and its fallbacks;
+//   - Cumulo's search and pictures exist only after one good answer of GET /router/abilities (no list: closed), and a
+//     route that is new for a person stays NotTold until the notice that names its price was handed over.
+// Engine-2 images and the host only (tools/engine/engine2_only.txt). The texts here are for a person (the notice, the
+// page's price line, a refused choice), never for a model.
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+
+namespace nimbus {
+namespace orch {
+
+enum class Ability : uint8_t { Search, ImageMake, VoiceIn, VoiceOut, Memory, Photos, Chat };   // frozen, append only
+enum class Who : uint8_t { Auto, Cumulo, OpenAI, Anthropic, Mistral, Zai, Tavily };   // frozen, append only, at most 7
+enum class AbilityWire : uint8_t { None, Tavily, MistralConversations, ZaiChat, OpenAiResponses, AnthropicMessages,
+                                   OpenAiImages, OpenAiTranscribe, MistralTranscribe, OpenAiSpeech, MistralSpeech };
+enum class AbilityState : uint8_t { Ok, Off, NoKey, Paused, NotTold };
+
+// The most searches one request may ask for: with an own key, and the highest a row of Cumulo's list may name (the
+// router holds a paying key to the same figure).
+inline constexpr uint8_t kSearchCap = 2;
+inline constexpr uint8_t kSearchCapMax = 5;
+
+// The largest answer of GET /router/abilities that is read.
+inline constexpr size_t kRouterAbilitiesMax = 4096;
+
+struct RouterAbilityList;   // the parsed rows (orch_ability_route.cpp)
+// The parsed list of GET /router/abilities; empty = Cumulo gave none. Shared, so a view copies at no cost.
+struct RouterAbilities {
+  std::shared_ptr<const RouterAbilityList> list;
+  bool empty() const { return !list; }
+};
+
+struct AbilityView {
+  uint32_t setting = 0;       // the owner's choices as stored ("abil"): 0 = everything automatic and on
+  uint8_t keyed = 0;          // bit (1 << Who): a key is saved
+  uint8_t open = 0;           // bit (1 << Who): and it is not parked, paused or over its limit
+  uint8_t gone = 0;           // bit (1 << Ability): Cumulo's route was refused since its last list
+  std::string voiceInProv, voiceOutProv;   // sttProv, ttsProv as stored
+  bool voiceOutOn = true;     // ttsOn
+  std::string chatProv, memoryProv;        // who answers and who embeds, for the page alone ("" = not shown)
+  RouterAbilities router;
+};
+
+struct AbilityRoute {
+  bool known = false;
+  Who who = Who::Auto;        // whose key pays
+  AbilityWire wire = AbilityWire::None;
+  std::string upstream;       // Cumulo only: "openai", "anthropic", "mistral"
+  std::string path;           // the provider's own path; wire::applyRouter or routedPath() adds /router/<upstream>
+  std::string model, extra;   // extra: a picture's quality, or a voice name
+  uint32_t unitMicroUsd = 0;  // 0 = not known
+  uint16_t credits = 0, creditsMax = 0;   // Cumulo only (0 = not known)
+  uint8_t cap = 0;            // searches in one request
+};
+
+inline constexpr uint8_t whoBit(Who w) { return uint8_t(1u << uint8_t(w)); }
+inline constexpr uint8_t abilityBit(Ability a) { return uint8_t(1u << uint8_t(a)); }
+
+// The route to try: attempt 0, then 1, ... while nextAttempt() allows it. !known: nothing more to try.
+AbilityRoute abilityRoute(Ability a, const AbilityView& v, uint8_t attempt = 0);
+// Whether the ability can be used now. `hosted`: a Virtual Nimbus, where voice is new and is told first too.
+AbilityState abilityState(Ability a, const AbilityView& v, bool hosted = false);
+// May the next row be tried after this refusal? A model or a path that is not there, by status and code, never by words.
+bool nextAttempt(int httpStatus, const std::string& code);
+// GET /router/abilities (at most kRouterAbilitiesMax bytes). False, and `out` empty, for anything but version 1.
+bool parseRouterAbilities(const std::string& json, RouterAbilities& out);
+// Whether Cumulo charges this key (the list's "charged"; true without a list): false for the owner's own keys.
+bool routerCharges(const RouterAbilities& r);
+
+// The body of GET /api/abilities (design v6.5.0 B6), the same bytes on a device and on an instance.
+std::string abilitiesJson(const AbilityView& v, bool hosted);
+// The one message that names the price of what would open and was not told yet; "" = nothing new. `told`: the setting
+// with the bits of what the text names, to be stored once the message was accepted.
+std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told);
+
+// The setting's parts. withBy and withOn change nothing for an ability that has no such choice there.
+uint32_t withBy(uint32_t setting, Ability a, Who w);
+uint32_t withOn(uint32_t setting, Ability a, bool on);
+uint32_t withTold(uint32_t setting, Ability a);
+Who abilityBy(uint32_t setting, Ability a);     // Auto when none is chosen, or a number this version does not know
+bool abilityOn(uint32_t setting, Ability a);    // VoiceOut's switch is AbilityView::voiceOutOn, not here
+bool abilityTold(uint32_t setting, Ability a);
+
+// "auto", "cumulo", "openai", "anthropic", "mistral", "zai", "tavily" (the wire words, frozen); an unknown word: Auto.
+const char* whoSlug(Who w);
+Who whoFromSlug(const std::string& slug);
+// The page's answer to a choice of a provider that has no key: what is missing and where it is added.
+std::string abilityKeyRefusal(Who w);
+
+// The path to request: the provider's own, or /router/<upstream><path> over Cumulo.
+inline std::string routedPath(const AbilityRoute& r) {
+  return r.upstream.empty() ? r.path : "/router/" + r.upstream + r.path;
+}
+
+}  // namespace orch
+}  // namespace nimbus

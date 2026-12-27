@@ -141,8 +141,9 @@ void test_image_generate_reaches_image_generate_and_returns_the_stored_path() {
 
 // Item 41 (board, 22 Dec: 3 of 3). The image tool's words said "(needs an OpenAI key)" to every reader, and a guest whose
 // image failed was told that the owner's key was the cause. Whose turn it is decides: no word of a key, a credit or an
-// AI service in what `more` lists for anybody but the owner, whatever the tool; the owner still reads that it needs one.
-void test_only_the_owner_reads_that_a_tool_needs_a_key() {
+// AI service in what `more` lists for anybody but the owner, whatever the tool. Since lane E2-ABL1 the owner reads none for
+// a picture either: a Cumulo key makes one too, and the tool is there only while some key can.
+void test_no_listing_says_that_a_tool_needs_a_key() {
   Rig r;
   const auto listed = [&](const char* group, orch::Role role) {
     ArduinoJson::JsonDocument args;
@@ -150,7 +151,7 @@ void test_only_the_owner_reads_that_a_tool_needs_a_key() {
     return orch::moreCall(r.b.reg, args.as<ArduinoJson::JsonObjectConst>(), orch::principalForRole("4848", role)).output;
   };
   TEST_ASSERT_TRUE(has(listed("media", orch::Role::Admin), "image_generate"));
-  TEST_ASSERT_TRUE(has(listed("media", orch::Role::Admin), "Needs an OpenAI key."));
+  TEST_ASSERT_FALSE(has(listed("media", orch::Role::Admin), "OpenAI"));
   TEST_ASSERT_TRUE(has(listed("media", orch::Role::Guest), "image_generate"));
   int groups = 0;
   for (const char* g : {"media", "files_admin", "device", "memory", "agents", "people", "models", "docs", "skills", "schedule"}) {
@@ -397,7 +398,7 @@ void test_every_fetched_file_is_marked_outside() {
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_image_generate_reaches_image_generate_and_returns_the_stored_path);
-  RUN_TEST(test_only_the_owner_reads_that_a_tool_needs_a_key);
+  RUN_TEST(test_no_listing_says_that_a_tool_needs_a_key);
   RUN_TEST(test_pdf_write_reaches_files_pdf_and_never_writes_a_read_only_path);
   RUN_TEST(test_share_file_reaches_files_share);
   RUN_TEST(test_file_stat_reaches_files_stat);

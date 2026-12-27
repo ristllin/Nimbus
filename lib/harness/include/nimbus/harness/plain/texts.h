@@ -52,6 +52,8 @@ inline constexpr char kChannelTelegram[] = "[device] This message came over Tele
 inline constexpr char kVoiceOn[] =
     "Voice replies are on: speak for a short status aloud, send kind voice for a spoken note, never both for "
     "the same content.";
+// Lane E2-ABL1 (PC-0775): the same setting where nothing can speak aloud (a hosted Nimbus has no speaker).
+inline constexpr char kVoiceOnNotes[] = "Voice replies are on: send kind voice when a spoken note helps.";
 inline constexpr char kVoiceOff[] = "Voice replies are off, so replies are text.";
 inline constexpr char kVoiceSwitch[] =
     "If the owner asks for speech, set device_control config ttsOn true, then speak; never unasked.";
@@ -107,6 +109,8 @@ inline constexpr char kDeviceWordsOwner[] =
     "photos in view, suggestions";
 // The same line where device.selftest is not registered: a hosted instance has device.status alone.
 inline constexpr char kDeviceWordsHosted[] = "the instance's state";
+// The media group's words there (lane E2-ABL1, PC-0775): no speaker, no music.
+inline constexpr char kMediaWordsHosted[] = "make pictures";
 // The owner's tool servers that wait for his approval (E2-REP2; engine 1's "[DEVICE MCP SERVERS]" line): the
 // names follow, then the way to answer. Only the owner's turn carries it.
 inline constexpr char kServersWaiting[] = "Tool servers waiting for the owner's approval, not usable yet:";
@@ -539,6 +543,17 @@ inline constexpr char kRailRefused[] =
     "not run: this turn read outside content, and nothing was changed. The same order in the person's next message can run if nothing outside is read before it";
 // web_search on a device that has no search key (lane E2-TOOLS, src/agent/tools_plain.cpp).
 inline constexpr char kWebSearchNoKey[] = "web search is not set up on this device: no search key";
+// Lane E2-ABL1 (PC-0776; plain/ability_gate.h): why web_search or image_generate is not there now, for a call by name.
+inline constexpr char kImageNoKey[] = "pictures can't be made here: no key that can";
+inline constexpr char kAbilityOff[] = "the owner turned this off";
+inline constexpr char kAbilityNotTold[] = "not open yet: the owner is told its price first";
+inline constexpr char kAbilityPaused[] = "paused for now: the service behind it is at a limit or does not answer";
+// A search with OpenAI's or Anthropic's own tool, and any paid call over Cumulo that it refused (its code follows in
+// brackets): one result line, the provider stays in use.
+inline constexpr char kSearchNoAnswer[] = "the search gave no answer this time";
+inline constexpr char kSearchAnswer[] = "Answer: ";
+inline constexpr char kSearchSources[] = "\nSources:";
+inline constexpr char kCumuloRefused[] = "Cumulo refused it and charged nothing";
 // search and view (lane E2-SRCH, plain_history.cpp): who a hit is from, the excerpt's cut mark, the
 // remainder (where the reading stopped and the cursor that goes on), and the refusals. Facts only.
 inline constexpr char kSrcPerson[] = "person";
@@ -678,6 +693,9 @@ inline constexpr char kSendQueued[] = "queued for chat ";
 inline constexpr char kSendVoiceOff[] = "voice replies are off (device_control config ttsOn true turns them on): sent as text, ";
 // Lane E2-Z18 (G52): the hosted instance has no speech path and no device_control: a voice send goes as text.
 inline constexpr char kSendVoiceNone[] = "this instance has no speech: sent as text, ";
+// Lane E2-ABL1 (PC-0776): it can speak, and the owner's switch is off (hosted: no device_control to name).
+inline constexpr char kSendVoiceOffHosted[] =
+    "voice replies are off (the owner can turn them on under Assistant > Abilities): sent as text, ";
 inline constexpr char kSendVoiceDone[] = "voice note delivered, message_id ";
 inline constexpr char kSendVoiceFailed[] = "voice note not delivered: ";
 inline constexpr char kSendVoiceParts[] = "; parts delivered first: ";

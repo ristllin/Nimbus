@@ -30,6 +30,7 @@
 #include "hosted_photos.h"
 #include "hosted_settings.h"
 #include "hosted_skills.h"
+#include "move_in.h"   // rows of an earlier daemon (design v6.5.0 B11)
 #include "nimbus/cloud/relay_slot.h"   // kBusyBody
 #include "nimbus/docs_pack.h"
 #include "nimbus/harness/conversation.h"
@@ -2199,6 +2200,7 @@ class NimbusdRig {
     if (fsutil::readFile(memConfigPath(), blob)) memCfg_.deserialize(blob);
 
     epi_.reset(new orch::AppendLogEpisodicStore(epiFs_, episodicDir(), /*recentCap=*/256));
+    moveInBeforeHydrate(opt_.dataDir);   // rows of an earlier daemon (move_in.h)
     epi_->hydrate();  // rebuild index/cache from the day-streams
     epiSeq_ = epi_->nextIdHint();   // row ids continue past the stored history
     overlay_.bind(epi_.get());      // a photo row's settled text, on every read

@@ -3143,3 +3143,33 @@ PC-0175, PC-0176: not used.
 - lane: E2-FBK1 (24 Dec 2026, the reading of the cures, R4, words by the coordinator)
 - prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
 - why: the switch for answers of Mistral connectors is asked once more when a call's answer arrives. Off by then, the answer is dropped, and the model read "not run: ...; the switch was off at this call, so this read was not made", which was untrue three times: the call ran, and the switch was on when it did. It reads now, with no "not run: ": "the call ran, but the owner's switch was turned off while its answer was on its way, so the answer was dropped". A call with no answer at all keeps its own line. The class's ceiling moves by exactly this. Test: test_plain_connectors test_call_refusals_in_order, case (d).
+
+### PC-0775: a hosted Nimbus that can send voice notes and make pictures
+- catalog: e2
+- class: core
+- kind: build
+- bytes: 3204 -> 3280
+- sha8: 9c56ce92 -> 0b4b075d
+- lane: E2-ABL1 (27 Dec 2026, design v6.5.0 step 0b, ordered by the coordinator)
+- prd: section 4 (the core names only what the reader can call)
+- why: a Virtual Nimbus gets pictures and spoken replies in v6.5.0 (lane E2-HST1). It has no speaker and no music, so the device's sentence for voice replies (it names speak) is left out there whole, and the media group's words would offer to speak aloud and play music. Two short texts for it: "Voice replies are on: send kind voice when a spoken note helps." (63 B) and "make pictures" (13 B). plain_request.cpp takes the first where speak is not registered and the second where device.selftest is not, as it does for the device group's words. A device's request keeps every byte (test_plain_request, the wire goldens). Nothing shows them until E2-HST1 registers the tools.
+
+### PC-0776: a search, a picture and a hosted voice note over the ability table: results and refusals
+- catalog: e2
+- class: tool_results
+- kind: build
+- bytes: 13953 -> 14808
+- sha8: 08b66b66 -> 34c1931f
+- lane: E2-ABL1 (27 Dec 2026, design v6.5.0 step 0b, B4, B8 and B11, ordered by the coordinator)
+- prd: section 8.1 (what a call did); AGENTS.md rule 9 (facts, no orders)
+- why: search and pictures open to a Cumulo, an OpenAI and an Anthropic key, on the device and on a Virtual Nimbus. A tool that is not there can now have four causes, and a call by name reads which: no key that can, turned off by the owner, paused, its price not told to the owner yet (plain/ability_gate.h). A search with the provider's own tool: no answer this time, and the two labels of its digest, which are the ones the search over Mistral has. A call that Cumulo refused says that nothing was charged. image_generate's results and refusals stand in one place for both kinds of Nimbus (plain/image_tool.h; every literal of it counts, its argument names and file endings too): where the stored picture is, or why there is none; two lines on paths moved there from src/agent/tools_plain_files.cpp unchanged. One line of a hosted voice send while the owner's switch is off. Each is shown only when its case occurs; the class's ceiling moves by exactly this. Tests: test_ability_tools, test_plain_files_tools.
+
+### PC-0777: image_generate makes a picture, and no key is named
+- catalog: e2
+- class: tool_descriptions
+- kind: build
+- bytes: 12910 -> 12877
+- sha8: 41e033ba -> 7114807e
+- lane: E2-ABL1 (27 Dec 2026, design v6.5.0 B8, ordered by the coordinator)
+- prd: section 4 (tool descriptions)
+- why: a stored picture will be a JPEG as often as a PNG, so the description says "a picture" where it said "a PNG". The owner's note " Needs an OpenAI key." goes: with a Cumulo key it is false, and the tool is listed only while some key can make a picture. The words moved from src/agent/tools_plain_files.cpp to plain/image_tool.h, which a Virtual Nimbus shares; the schema is unchanged. Test: test_plain_files_tools test_no_listing_says_that_a_tool_needs_a_key.

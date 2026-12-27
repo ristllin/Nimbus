@@ -1,0 +1,598 @@
+// ability_route (lane E2-ABL1, design v6.5.0 B4 to B8): who does an ability, over which wire, with whose key, at what
+// price; Cumulo's list; the notice that names a price before anything new costs; the setting's bits; the page's body.
+#include <unity.h>
+
+#include <ArduinoJson.h>
+
+#include <cstring>
+#include <string>
+
+#include "nimbus/orch/ability_route.h"
+#include "nimbus/orch/place_words.h"
+
+using namespace nimbus::orch;
+
+void setUp() {}
+void tearDown() { setPlace(Place::Device); }
+
+namespace {
+
+// Cumulo's list as the contract gives it (design v6.5.0 B2).
+const char* const kList = R"({"v":1,"charged":true,"abilities":[
+ {"id":"web_search","open":true,"via":[
+  {"upstream":"openai","path":"/v1/responses","tool":"web_search","model":"gpt-6-luna","unit":"search","micro_usd":10000,"credits":2,"credits_max":5,"cap":2},
+  {"upstream":"anthropic","path":"/v1/messages","tool":"web_search_20250305","model":"claude-haiku-5-5","unit":"search","micro_usd":10000,"credits":2,"credits_max":5,"cap":2}]},
+ {"id":"image","open":true,"via":[
+  {"upstream":"openai","path":"/v1/images/generations","model":"gpt-image-2.5-flare","quality":"medium","unit":"image","micro_usd":13200,"credits":2,"credits_max":8}]},
+ {"id":"voice_in","open":true,"via":[
+  {"upstream":"openai","path":"/v1/audio/transcriptions","model":"gpt-4o-mini-transcribe","unit":"minute","micro_usd":3000,"credits":1,"credits_max":1}]},
+ {"id":"voice_out","open":true,"via":[
+  {"upstream":"openai","path":"/v1/audio/speech","model":"gpt-4o-mini-tts","voice":"alloy","unit":"minute","micro_usd":15000,"credits":3,"credits_max":3}]}
+]})";
+
+std::string replaced(std::string s, const std::string& from, const std::string& to) {
+  const size_t at = s.find(from);
+  TEST_ASSERT_TRUE_MESSAGE(at != std::string::npos, from.c_str());
+  return s.replace(at, from.size(), to);
+}
+RouterAbilities listOf(const std::string& json) {
+  RouterAbilities r;
+  TEST_ASSERT_TRUE(parseRouterAbilities(json, r));
+  return r;
+}
+uint8_t bits(std::initializer_list<Who> who) {
+  uint8_t b = 0;
+  for (Who w : who) b |= whoBit(w);
+  return b;
+}
+// Keys that are saved, all of them open.
+AbilityView with(std::initializer_list<Who> keys) {
+  AbilityView v;
+  v.keyed = v.open = bits(keys);
+  return v;
+}
+AbilityView cumulo(const std::string& list = kList) {
+  AbilityView v = with({Who::Cumulo});
+  v.router = listOf(list);
+  return v;
+}
+AbilityView toldAll(AbilityView v) {
+  for (Ability a : {Ability::Search, Ability::ImageMake, Ability::VoiceIn, Ability::VoiceOut}) v.setting = withTold(v.setting, a);
+  return v;
+}
+void isRoute(const AbilityRoute& r, Who who, AbilityWire wire, const char* model) {
+  TEST_ASSERT_TRUE(r.known);
+  TEST_ASSERT_EQUAL_INT((int)who, (int)r.who);
+  TEST_ASSERT_EQUAL_INT((int)wire, (int)r.wire);
+  TEST_ASSERT_EQUAL_STRING(model, r.model.c_str());
+}
+void isState(AbilityState want, AbilityState got) { TEST_ASSERT_EQUAL_INT((int)want, (int)got); }
+void isText(const std::string& want, const std::string& got) { TEST_ASSERT_EQUAL_STRING(want.c_str(), got.c_str()); }
+
+}  // namespace
+
+// ---- the frozen numbers (stored in "abil") -------------------------------------------------------------------------
+
+void test_the_stored_numbers_are_frozen() {
+  TEST_ASSERT_EQUAL_INT(0, (int)Who::Auto);
+  TEST_ASSERT_EQUAL_INT(1, (int)Who::Cumulo);
+  TEST_ASSERT_EQUAL_INT(2, (int)Who::OpenAI);
+  TEST_ASSERT_EQUAL_INT(3, (int)Who::Anthropic);
+  TEST_ASSERT_EQUAL_INT(4, (int)Who::Mistral);
+  TEST_ASSERT_EQUAL_INT(5, (int)Who::Zai);
+  TEST_ASSERT_EQUAL_INT(6, (int)Who::Tavily);
+  TEST_ASSERT_EQUAL_HEX32(0x3u, withBy(0, Ability::Search, Who::Anthropic));
+  TEST_ASSERT_EQUAL_HEX32(0x8u, withOn(0, Ability::Search, false));
+  TEST_ASSERT_EQUAL_HEX32(0x20u, withBy(0, Ability::ImageMake, Who::OpenAI));
+  TEST_ASSERT_EQUAL_HEX32(0x80u, withOn(0, Ability::ImageMake, false));
+  TEST_ASSERT_EQUAL_HEX32(0x800u, withOn(0, Ability::VoiceIn, false));
+  TEST_ASSERT_EQUAL_HEX32(1u << 28, withTold(0, Ability::Search));
+  TEST_ASSERT_EQUAL_HEX32(1u << 29, withTold(0, Ability::ImageMake));
+  TEST_ASSERT_EQUAL_HEX32(1u << 30, withTold(0, Ability::VoiceIn));
+  TEST_ASSERT_EQUAL_HEX32(1u << 31, withTold(0, Ability::VoiceOut));
+}
+
+void test_a_write_changes_its_own_bits_only() {
+  const uint32_t all = 0xFFFFFFFFu;
+  TEST_ASSERT_EQUAL_HEX32(all & ~0x8u, withOn(all, Ability::Search, true));
+  TEST_ASSERT_EQUAL_HEX32((all & ~0x7u) | 1u, withBy(all, Ability::Search, Who::Cumulo));
+  // Abilities without a switch or a choice here: nothing changes.
+  for (Ability a : {Ability::VoiceOut, Ability::Memory, Ability::Photos, Ability::Chat}) {
+    TEST_ASSERT_EQUAL_HEX32(0, withOn(0, a, false));
+    TEST_ASSERT_EQUAL_HEX32(0, withBy(0, a, Who::OpenAI));
+  }
+  TEST_ASSERT_EQUAL_HEX32(0, withBy(0, Ability::VoiceIn, Who::OpenAI));
+  TEST_ASSERT_EQUAL_HEX32(0, withTold(0, Ability::Memory));
+}
+
+void test_a_number_this_version_does_not_know_reads_as_automatic() {
+  TEST_ASSERT_EQUAL_INT((int)Who::Auto, (int)abilityBy(0x7u, Ability::Search));
+  TEST_ASSERT_EQUAL_INT((int)Who::Auto, (int)abilityBy(uint32_t(Who::Tavily) << 4, Ability::ImageMake));   // no picture there
+  TEST_ASSERT_EQUAL_HEX32(0, withBy(0, Ability::ImageMake, Who::Mistral));
+  TEST_ASSERT_TRUE(abilityOn(0, Ability::Search));
+  TEST_ASSERT_FALSE(abilityTold(0, Ability::Search));
+}
+
+void test_the_wire_words() {
+  const char* const words[] = {"auto", "cumulo", "openai", "anthropic", "mistral", "zai", "tavily"};
+  for (int i = 0; i < 7; ++i) {
+    TEST_ASSERT_EQUAL_STRING(words[i], whoSlug(Who(i)));
+    TEST_ASSERT_EQUAL_INT(i, (int)whoFromSlug(words[i]));
+  }
+  TEST_ASSERT_EQUAL_INT((int)Who::Auto, (int)whoFromSlug("custom"));
+  TEST_ASSERT_EQUAL_STRING("auto", whoSlug(Who(9)));
+  isText("There's no Anthropic key yet. Add one under Assistant > Models.", abilityKeyRefusal(Who::Anthropic));
+  isText("There's no Tavily key yet. Add one under Assistant > Abilities.", abilityKeyRefusal(Who::Tavily));
+  isText("There's no Cumulo key yet. Add one under Assistant > Models.", abilityKeyRefusal(Who::Cumulo));
+}
+
+// ---- search: who had one keeps it ----------------------------------------------------------------------------------
+
+void test_the_three_old_searches_keep_their_order_and_their_fallback() {
+  AbilityView v = with({Who::Tavily, Who::Mistral, Who::Zai, Who::OpenAI, Who::Anthropic, Who::Cumulo});
+  v.router = listOf(kList);
+  isRoute(abilityRoute(Ability::Search, v), Who::Tavily, AbilityWire::Tavily, "");
+  TEST_ASSERT_FALSE(abilityRoute(Ability::Search, v, 1).known);   // Tavily answers alone today, a failure is a failure
+  v.open &= ~whoBit(Who::Tavily);   // its budget is used up: Mistral, then Z.ai
+  isRoute(abilityRoute(Ability::Search, v), Who::Mistral, AbilityWire::MistralConversations, "mistral-medium-latest");
+  isRoute(abilityRoute(Ability::Search, v, 1), Who::Zai, AbilityWire::ZaiChat, "glm-5.3-flash");
+  TEST_ASSERT_FALSE(abilityRoute(Ability::Search, v, 2).known);   // never one of the new payers
+  v.open &= ~whoBit(Who::Mistral);   // parked: Z.ai alone
+  isRoute(abilityRoute(Ability::Search, v), Who::Zai, AbilityWire::ZaiChat, "glm-5.3-flash");
+  TEST_ASSERT_FALSE(abilityRoute(Ability::Search, v, 1).known);
+  isState(AbilityState::Ok, abilityState(Ability::Search, v));
+}
+
+void test_an_empty_tavily_budget_never_moves_to_a_new_bill() {
+  AbilityView v = with({Who::Tavily, Who::Cumulo, Who::OpenAI});
+  v.router = listOf(kList);
+  v.open &= ~whoBit(Who::Tavily);
+  const AbilityRoute r = abilityRoute(Ability::Search, v);
+  TEST_ASSERT_EQUAL_INT((int)Who::Tavily, (int)r.who);
+  isState(AbilityState::Paused, abilityState(Ability::Search, v));
+  TEST_ASSERT_FALSE(abilityRoute(Ability::Search, v, 1).known);
+  isState(AbilityState::Paused, abilityState(Ability::Search, toldAll(v)));
+}
+
+void test_a_mistral_key_beside_an_openai_key_searches_as_before() {
+  const AbilityView v = with({Who::Mistral, Who::OpenAI});
+  isRoute(abilityRoute(Ability::Search, v), Who::Mistral, AbilityWire::MistralConversations, "mistral-medium-latest");
+  isState(AbilityState::Ok, abilityState(Ability::Search, v));   // it did before: nothing to tell
+  uint32_t told = 0;
+  isText("", abilityNotice(v, false, told));
+}
+
+// ---- search: the new payers ----------------------------------------------------------------------------------------
+
+void test_a_new_search_is_chosen_by_key_in_one_order() {
+  AbilityView v = with({Who::OpenAI, Who::Anthropic, Who::Cumulo});
+  v.router = listOf(kList);
+  isRoute(abilityRoute(Ability::Search, v), Who::OpenAI, AbilityWire::OpenAiResponses, "gpt-6-luna");
+  TEST_ASSERT_FALSE(abilityRoute(Ability::Search, v, 1).known);   // never Anthropic's or Cumulo's bill after it
+  v = with({Who::Anthropic, Who::Cumulo});
+  const AbilityRoute a = abilityRoute(Ability::Search, v);
+  isRoute(a, Who::Anthropic, AbilityWire::AnthropicMessages, "claude-haiku-5-5");
+  TEST_ASSERT_EQUAL_STRING("/v1/messages", routedPath(a).c_str());
+  TEST_ASSERT_EQUAL_UINT8(2, a.cap);
+  TEST_ASSERT_EQUAL_UINT32(10000, a.unitMicroUsd);
+}
+
+void test_a_parked_key_pauses_the_search_and_moves_nothing() {
+  AbilityView v = toldAll(with({Who::OpenAI, Who::Anthropic}));
+  v.open = whoBit(Who::Anthropic);
+  TEST_ASSERT_EQUAL_INT((int)Who::OpenAI, (int)abilityRoute(Ability::Search, v).who);
+  isState(AbilityState::Paused, abilityState(Ability::Search, v));
+}
+
+void test_a_cumulo_only_search_goes_over_the_router_with_its_cap() {
+  const AbilityView v = cumulo();
+  const AbilityRoute r = abilityRoute(Ability::Search, v);
+  isRoute(r, Who::Cumulo, AbilityWire::OpenAiResponses, "gpt-6-luna");
+  TEST_ASSERT_EQUAL_STRING("openai", r.upstream.c_str());
+  TEST_ASSERT_EQUAL_STRING("/v1/responses", r.path.c_str());
+  TEST_ASSERT_EQUAL_STRING("/router/openai/v1/responses", routedPath(r).c_str());
+  TEST_ASSERT_EQUAL_UINT8(2, r.cap);
+  TEST_ASSERT_EQUAL_UINT16(2, r.credits);
+  TEST_ASSERT_EQUAL_UINT16(5, r.creditsMax);
+  const AbilityRoute second = abilityRoute(Ability::Search, v, 1);
+  isRoute(second, Who::Cumulo, AbilityWire::AnthropicMessages, "claude-haiku-5-5");
+  TEST_ASSERT_EQUAL_STRING("/router/anthropic/v1/messages", routedPath(second).c_str());
+  TEST_ASSERT_FALSE(abilityRoute(Ability::Search, v, 2).known);
+}
+
+void test_without_cumulos_list_its_search_and_pictures_are_closed() {
+  const AbilityView v = toldAll(with({Who::Cumulo}));
+  isState(AbilityState::NoKey, abilityState(Ability::Search, v));
+  isState(AbilityState::NoKey, abilityState(Ability::ImageMake, v));
+  uint32_t told = 0;
+  isText("", abilityNotice(with({Who::Cumulo}), false, told));
+  TEST_ASSERT_EQUAL_HEX32(0, told);
+}
+
+void test_a_refused_route_stays_closed_until_the_next_list() {
+  AbilityView v = toldAll(cumulo());
+  v.gone = abilityBit(Ability::Search);
+  isState(AbilityState::NoKey, abilityState(Ability::Search, v));
+  isState(AbilityState::Ok, abilityState(Ability::ImageMake, v));
+}
+
+void test_a_chosen_provider_is_used_alone_and_without_its_key_automatic_applies() {
+  AbilityView v = with({Who::Tavily, Who::Mistral, Who::Anthropic});
+  v.setting = withBy(0, Ability::Search, Who::Anthropic);
+  isRoute(abilityRoute(Ability::Search, v), Who::Anthropic, AbilityWire::AnthropicMessages, "claude-haiku-5-5");
+  TEST_ASSERT_FALSE(abilityRoute(Ability::Search, v, 1).known);
+  isState(AbilityState::NotTold, abilityState(Ability::Search, v));   // chosen by the assistant: no price was seen
+  v.setting = withBy(0, Ability::Search, Who::Zai);   // no key of it: as if nothing were chosen
+  isRoute(abilityRoute(Ability::Search, v), Who::Tavily, AbilityWire::Tavily, "");
+  v.setting = withBy(0, Ability::Search, Who::Mistral);
+  isRoute(abilityRoute(Ability::Search, v), Who::Mistral, AbilityWire::MistralConversations, "mistral-medium-latest");
+  isState(AbilityState::Ok, abilityState(Ability::Search, v));
+}
+
+// ---- pictures and voice --------------------------------------------------------------------------------------------
+
+void test_pictures_an_openai_key_first_then_cumulo() {
+  AbilityView v = with({Who::OpenAI, Who::Cumulo});
+  v.router = listOf(kList);
+  const AbilityRoute own = abilityRoute(Ability::ImageMake, v);
+  isRoute(own, Who::OpenAI, AbilityWire::OpenAiImages, "gpt-image-2.5-flare");
+  TEST_ASSERT_EQUAL_STRING("medium", own.extra.c_str());
+  const AbilityRoute next = abilityRoute(Ability::ImageMake, v, 1);
+  isRoute(next, Who::OpenAI, AbilityWire::OpenAiImages, "gpt-image-2.6-flare");
+  TEST_ASSERT_EQUAL_STRING("low", next.extra.c_str());
+  TEST_ASSERT_FALSE(abilityRoute(Ability::ImageMake, v, 2).known);
+  isState(AbilityState::Ok, abilityState(Ability::ImageMake, v));   // it could before: nothing to tell
+  const AbilityRoute over = abilityRoute(Ability::ImageMake, cumulo());
+  isRoute(over, Who::Cumulo, AbilityWire::OpenAiImages, "gpt-image-2.5-flare");
+  TEST_ASSERT_EQUAL_STRING("/router/openai/v1/images/generations", routedPath(over).c_str());
+  isState(AbilityState::NotTold, abilityState(Ability::ImageMake, cumulo()));
+  isState(AbilityState::NoKey, abilityState(Ability::ImageMake, with({Who::Anthropic, Who::Mistral})));
+}
+
+void test_voice_is_who_it_was_and_cumulos_row_comes_from_the_list() {
+  AbilityView v = with({Who::Cumulo});   // the shipped default is Mistral, without a key: the router
+  const AbilityRoute old = abilityRoute(Ability::VoiceOut, v);
+  isRoute(old, Who::Cumulo, AbilityWire::OpenAiSpeech, "gpt-4o-mini-tts");
+  TEST_ASSERT_EQUAL_STRING("alloy", old.extra.c_str());
+  TEST_ASSERT_EQUAL_STRING("/router/openai/v1/audio/speech", routedPath(old).c_str());
+  isState(AbilityState::Ok, abilityState(Ability::VoiceOut, v));
+  isState(AbilityState::Ok, abilityState(Ability::VoiceIn, v));
+  v.router = listOf(replaced(kList, R"("model":"gpt-4o-mini-transcribe")", R"("model":"gpt-transcribe")"));
+  isRoute(abilityRoute(Ability::VoiceIn, v), Who::Cumulo, AbilityWire::OpenAiTranscribe, "gpt-transcribe");
+  v = with({Who::OpenAI, Who::Mistral});
+  isRoute(abilityRoute(Ability::VoiceIn, v), Who::Mistral, AbilityWire::MistralTranscribe, "voxtral-mini-latest");
+  v.voiceInProv = "openai";
+  isRoute(abilityRoute(Ability::VoiceIn, v), Who::OpenAI, AbilityWire::OpenAiTranscribe, "gpt-4o-mini-transcribe");
+  isRoute(abilityRoute(Ability::VoiceIn, v, 1), Who::OpenAI, AbilityWire::OpenAiTranscribe, "gpt-transcribe");
+  isState(AbilityState::NoKey, abilityState(Ability::VoiceIn, with({Who::Anthropic})));
+}
+
+void test_a_list_without_the_voice_has_none_and_a_mistral_row_speaks_mistrals_form() {
+  RouterAbilities r = listOf(R"({"v":1,"abilities":[{"id":"voice_out","open":true,"via":[
+    {"upstream":"mistral","path":"/v1/audio/speech","model":"voxtral-mini-tts-latest","voice":"en_paul_neutral","micro_usd":13000,"credits":2,"credits_max":2}]}]})");
+  AbilityView v = with({Who::Cumulo});
+  v.router = r;
+  const AbilityRoute out = abilityRoute(Ability::VoiceOut, v);
+  isRoute(out, Who::Cumulo, AbilityWire::MistralSpeech, "voxtral-mini-tts-latest");
+  TEST_ASSERT_EQUAL_STRING("en_paul_neutral", out.extra.c_str());
+  isState(AbilityState::NoKey, abilityState(Ability::VoiceIn, v));   // the list does not name it
+}
+
+void test_switched_off_comes_before_everything() {
+  AbilityView v = cumulo();
+  v.setting = withOn(withOn(withOn(0, Ability::Search, false), Ability::ImageMake, false), Ability::VoiceIn, false);
+  v.voiceOutOn = false;
+  for (Ability a : {Ability::Search, Ability::ImageMake, Ability::VoiceIn, Ability::VoiceOut})
+    isState(AbilityState::Off, abilityState(a, v, true));
+  uint32_t told = 0;
+  isText("", abilityNotice(v, true, told));
+}
+
+void test_photos_memory_and_chat_only_say_who_it_is() {
+  AbilityView v = with({Who::Anthropic});
+  v.chatProv = "anthropic";
+  v.memoryProv = "mistral";
+  isState(AbilityState::Ok, abilityState(Ability::Photos, v));
+  isState(AbilityState::NoKey, abilityState(Ability::Memory, v));
+  TEST_ASSERT_FALSE(abilityRoute(Ability::Photos, v).known);
+  v.chatProv = "custom";   // an endpoint of the owner's own is not in this table
+  isState(AbilityState::Ok, abilityState(Ability::Chat, v));
+}
+
+// ---- when the next row may be tried --------------------------------------------------------------------------------
+
+void test_only_a_model_or_path_that_is_not_there_goes_to_the_next_row() {
+  TEST_ASSERT_TRUE(nextAttempt(404, ""));
+  TEST_ASSERT_TRUE(nextAttempt(400, "model_not_found"));
+  TEST_ASSERT_TRUE(nextAttempt(403, "model_not_priced"));
+  TEST_ASSERT_TRUE(nextAttempt(403, "native_tool_not_metered"));
+  TEST_ASSERT_FALSE(nextAttempt(403, "funding_cap_reached"));
+  TEST_ASSERT_FALSE(nextAttempt(400, "model_not_priced"));
+  for (int code : {0, -1, 200, 400, 401, 402, 403, 429, 500, 503}) TEST_ASSERT_FALSE(nextAttempt(code, ""));
+}
+
+// ---- Cumulo's list -------------------------------------------------------------------------------------------------
+
+void test_a_list_that_cannot_be_read_is_no_list() {
+  RouterAbilities r = listOf(kList);
+  for (const std::string& bad :
+       {std::string(), std::string("{"), std::string("[]"), std::string("{}"), std::string(R"({"v":2,"abilities":[]})"),
+        std::string(R"({"v":1})"), std::string(R"({"v":1,"abilities":{}})"), std::string(kList) + std::string(4096, ' ')}) {
+    r = listOf(kList);
+    TEST_ASSERT_FALSE(parseRouterAbilities(bad, r));
+    TEST_ASSERT_TRUE(r.empty());   // never the one before it
+  }
+  TEST_ASSERT_TRUE(parseRouterAbilities(R"({"v":1,"abilities":[]})", r));
+  TEST_ASSERT_FALSE(r.empty());
+}
+
+void test_what_this_version_does_not_know_is_skipped() {
+  const RouterAbilities r = listOf(R"({"v":1,"more":{"x":1},"abilities":[7,{"id":"video","open":true,"via":[]},
+    {"id":"web_search","open":true,"new":true,"via":[
+     {"upstream":"google","path":"/v1/search","model":"g"},
+     {"upstream":"openai","path":"/v2/responses","model":"x"},
+     {"upstream":"openai","path":"/v1/responses","model":""},
+     {"upstream":"openai","path":"/v1/responses","model":"a \"b\""},
+     {"upstream":"anthropic","path":"/v1/messages","model":"claude-haiku-5-5","credits":2,"credits_max":5}]}]})");
+  AbilityView v = with({Who::Cumulo});
+  v.router = r;
+  const AbilityRoute first = abilityRoute(Ability::Search, v);
+  isRoute(first, Who::Cumulo, AbilityWire::AnthropicMessages, "claude-haiku-5-5");
+  TEST_ASSERT_EQUAL_UINT8(2, first.cap);   // none named
+  TEST_ASSERT_FALSE(abilityRoute(Ability::Search, v, 1).known);
+}
+
+void test_the_cap_of_a_row_is_held_to_five() {
+  AbilityView v = cumulo(replaced(kList, R"("cap":2)", R"("cap":50)"));
+  TEST_ASSERT_EQUAL_UINT8(5, abilityRoute(Ability::Search, v).cap);
+  v = cumulo(replaced(kList, R"("cap":2)", R"("cap":0)"));
+  TEST_ASSERT_EQUAL_UINT8(2, abilityRoute(Ability::Search, v).cap);
+  v = cumulo(replaced(kList, R"("cap":2)", R"("cap":-1)"));
+  TEST_ASSERT_EQUAL_UINT8(2, abilityRoute(Ability::Search, v).cap);
+}
+
+void test_an_ability_cumulo_closed_for_now_is_paused() {
+  const AbilityView v = toldAll(cumulo(R"({"v":1,"abilities":[
+    {"id":"web_search","open":false,"reason":"funding_cap_reached","via":[]}]})"));
+  isState(AbilityState::Paused, abilityState(Ability::Search, v));
+  TEST_ASSERT_FALSE(abilityRoute(Ability::Search, v).known);
+  isState(AbilityState::NoKey, abilityState(Ability::ImageMake, v));
+  AbilityView own = v;   // the owner's own key is not closed by it
+  own.keyed = own.open = bits({Who::Cumulo, Who::Mistral});
+  isState(AbilityState::Ok, abilityState(Ability::Search, own));
+}
+
+// ---- the notice ----------------------------------------------------------------------------------------------------
+
+void test_the_notice_names_what_opens_who_pays_and_the_most_it_costs() {
+  AbilityView v = cumulo();
+  uint32_t told = 0;
+  isText("Your assistant can now search the web and make pictures with your Cumulo key. A search costs about 2 credits, "
+         "5 at most. A picture costs about 2, 8 at most. They're used only when needed. To turn them off, open "
+         "Assistant > Abilities on the device's web page.",
+         abilityNotice(v, false, told));
+  TEST_ASSERT_EQUAL_HEX32((1u << 28) | (1u << 29), told);
+  v.setting = told;
+  isState(AbilityState::Ok, abilityState(Ability::Search, v));
+  isState(AbilityState::Ok, abilityState(Ability::ImageMake, v));
+  isText("", abilityNotice(v, false, told));   // told once
+  TEST_ASSERT_EQUAL_HEX32(v.setting, told);
+}
+
+void test_the_notice_for_an_own_key() {
+  uint32_t told = 0;
+  isText("Your assistant can now search the web with your OpenAI key. A search costs about $0.01. It's used only when "
+         "needed. To turn it off, open Assistant > Abilities on the device's web page.",
+         abilityNotice(with({Who::OpenAI}), false, told));
+  TEST_ASSERT_EQUAL_HEX32(1u << 28, told);
+}
+
+void test_the_notice_names_each_payer_where_they_differ() {
+  AbilityView v = with({Who::Anthropic, Who::Cumulo});
+  v.router = listOf(kList);
+  uint32_t told = 0;
+  isText("Your assistant can now search the web with your Anthropic key and make pictures with your Cumulo key. A search "
+         "costs about $0.01. A picture costs about 2 credits, 8 at most. They're used only when needed. To turn them off, "
+         "open Assistant > Abilities on the device's web page.",
+         abilityNotice(v, false, told));
+}
+
+void test_the_notice_of_a_hosted_instance_names_voice_too() {
+  AbilityView v = cumulo();
+  v.voiceOutOn = false;   // hosted: off until the owner turns it on
+  uint32_t told = 0;
+  isText("Your assistant can now search the web, make pictures and listen to voice notes (1 credit a minute or less) with "
+         "your Cumulo key. A search costs about 2 credits, 5 at most. A picture costs about 2, 8 at most. They're used only "
+         "when needed. To turn them off, open Assistant > Abilities on your Nimbus page.",
+         abilityNotice(v, true, told));
+  TEST_ASSERT_EQUAL_HEX32(7u << 28, told);
+  v.setting = told;
+  isState(AbilityState::Ok, abilityState(Ability::VoiceIn, v, true));
+  v.voiceOutOn = true;   // turned on later: a new cost, a word of its own
+  isState(AbilityState::NotTold, abilityState(Ability::VoiceOut, v, true));
+  isText("Your assistant can now answer with voice notes (about 3 credits a minute) with your Cumulo key. It's used only "
+         "when needed. To turn it off, open Assistant > Abilities on your Nimbus page.",
+         abilityNotice(v, true, told));
+  TEST_ASSERT_EQUAL_HEX32(15u << 28, told);
+}
+
+void test_what_is_included_names_no_price() {
+  AbilityView v = cumulo(replaced(kList, R"("charged":true)", R"("charged":false)"));
+  TEST_ASSERT_FALSE(routerCharges(v.router));
+  uint32_t told = 0;
+  isText("Your assistant can now search the web, make pictures and listen to voice notes. This is included with your Cumulo "
+         "key. They're used only when needed. To turn them off, open Assistant > Abilities on your Nimbus page.",
+         (v.voiceOutOn = false, abilityNotice(v, true, told)));
+  TEST_ASSERT_TRUE(routerCharges(RouterAbilities()));
+  AbilityView mixed = v;   // two payers: what each costs
+  mixed.keyed = mixed.open = bits({Who::Anthropic, Who::Cumulo});
+  isText("Your assistant can now search the web with your Anthropic key and make pictures with your Cumulo key. A search "
+         "costs about $0.01. A picture is included with your Cumulo key. They're used only when needed. To turn them off, "
+         "open Assistant > Abilities on the device's web page.",
+         abilityNotice(mixed, false, told));
+}
+
+// A route without a price is not opened by a message that names none.
+void test_nothing_is_told_without_its_price() {
+  const AbilityView v = cumulo(R"({"v":1,"abilities":[{"id":"web_search","open":true,"via":[
+    {"upstream":"openai","path":"/v1/responses","model":"gpt-6-luna","cap":2}]}]})");
+  uint32_t told = 0;
+  isText("", abilityNotice(v, false, told));
+  TEST_ASSERT_EQUAL_HEX32(0, told);
+  isState(AbilityState::NotTold, abilityState(Ability::Search, v));
+}
+
+// One word for pictures and search would let the search after a removed Tavily key start to cost untold.
+void test_pictures_told_then_the_tavily_key_goes_search_is_still_told_first() {
+  AbilityView v = with({Who::Tavily, Who::Cumulo});
+  v.router = listOf(kList);
+  uint32_t told = 0;
+  const std::string first = abilityNotice(v, false, told);
+  TEST_ASSERT_TRUE(first.find("make pictures") != std::string::npos);
+  TEST_ASSERT_TRUE(first.find("search") == std::string::npos);
+  TEST_ASSERT_EQUAL_HEX32(1u << 29, told);
+  v.setting = told;
+  v.keyed = v.open = whoBit(Who::Cumulo);
+  isState(AbilityState::NotTold, abilityState(Ability::Search, v));
+  TEST_ASSERT_TRUE(abilityNotice(v, false, told).find("search the web") != std::string::npos);
+  TEST_ASSERT_EQUAL_HEX32(3u << 28, told);
+}
+
+// ---- the page's body -----------------------------------------------------------------------------------------------
+
+namespace {
+struct Page {
+  ArduinoJson::JsonDocument d;
+  explicit Page(const AbilityView& v, bool hosted = false) {
+    const std::string body = abilitiesJson(v, hosted);
+    TEST_ASSERT_TRUE_MESSAGE(body.size() < 3072, std::to_string(body.size()).c_str());
+    TEST_ASSERT_FALSE(deserializeJson(d, body));
+  }
+  ArduinoJson::JsonObjectConst card(const char* id) const {
+    for (ArduinoJson::JsonObjectConst o : d["abilities"].as<ArduinoJson::JsonArrayConst>())
+      if (!std::strcmp(o["id"] | "", id)) return o;
+    TEST_FAIL_MESSAGE(id);
+    return {};
+  }
+};
+void isPrice(const char* want, const AbilityView& v, const char* id, bool hosted = false) {
+  TEST_ASSERT_EQUAL_STRING(want, Page(v, hosted).card(id)["price"] | "(none)");
+}
+}  // namespace
+
+void test_the_page_gets_the_cards_in_order() {
+  const Page p(toldAll(cumulo()));
+  TEST_ASSERT_EQUAL_INT(1, p.d["v"].as<int>());
+  const char* const ids[] = {"search", "image", "voice_in", "voice_out", "photos", "memory"};
+  size_t i = 0;
+  for (ArduinoJson::JsonObjectConst o : p.d["abilities"].as<ArduinoJson::JsonArrayConst>())
+    TEST_ASSERT_EQUAL_STRING(ids[i++], o["id"] | "");
+  TEST_ASSERT_EQUAL_size_t(6, i);
+  const auto s = p.card("search");
+  TEST_ASSERT_TRUE(s["on"].as<bool>());
+  TEST_ASSERT_EQUAL_STRING("searchOn", s["onField"] | "");
+  TEST_ASSERT_EQUAL_STRING("auto", s["by"] | "");
+  TEST_ASSERT_EQUAL_STRING("searchBy", s["byField"] | "");
+  TEST_ASSERT_EQUAL_STRING("cumulo", s["now"] | "");
+  TEST_ASSERT_EQUAL_STRING("ok", s["state"] | "");
+  TEST_ASSERT_EQUAL_STRING("About 2 credits a search, 5 at most", s["price"] | "");
+  TEST_ASSERT_EQUAL_size_t(6, s["choices"].size());
+  TEST_ASSERT_EQUAL_STRING("cumulo", s["choices"][0]["id"] | "");
+  TEST_ASSERT_TRUE(s["choices"][0]["ok"].as<bool>());
+  TEST_ASSERT_FALSE(s["choices"][1]["ok"].as<bool>());
+  TEST_ASSERT_EQUAL_STRING("ttsOn", p.card("voice_out")["onField"] | "");
+  TEST_ASSERT_EQUAL_STRING("ttsProv", p.card("voice_out")["byField"] | "");
+  TEST_ASSERT_EQUAL_STRING("voiceInOn", p.card("voice_in")["onField"] | "");
+  TEST_ASSERT_EQUAL_STRING("sttProv", p.card("voice_in")["byField"] | "");
+  TEST_ASSERT_EQUAL_STRING("mistral", p.card("voice_in")["by"] | "");   // the shipped default, as stored
+  for (const char* id : {"photos", "memory"}) {
+    TEST_ASSERT_TRUE(p.card(id)["onField"].isNull());
+    TEST_ASSERT_TRUE(p.card(id)["byField"].isNull());
+    TEST_ASSERT_TRUE(p.card(id)["choices"].isNull());
+  }
+}
+
+void test_the_page_names_every_state() {
+  AbilityView v = cumulo();
+  TEST_ASSERT_EQUAL_STRING("not_told", Page(v).card("search")["state"] | "");
+  TEST_ASSERT_EQUAL_STRING("", Page(v).card("search")["now"] | "(none)");
+  v.setting = withOn(0, Ability::Search, false);
+  TEST_ASSERT_EQUAL_STRING("off", Page(v).card("search")["state"] | "");
+  TEST_ASSERT_FALSE(Page(v).card("search")["on"].as<bool>());
+  TEST_ASSERT_EQUAL_STRING("no_key", Page(AbilityView()).card("image")["state"] | "");
+  v = with({Who::Tavily, Who::Cumulo});
+  v.open = whoBit(Who::Cumulo);
+  TEST_ASSERT_EQUAL_STRING("paused", Page(v).card("search")["state"] | "");
+  TEST_ASSERT_EQUAL_STRING("tavily", Page(v).card("search")["now"] | "");
+}
+
+void test_the_page_names_the_price_of_who_would_do_it() {
+  isPrice("About 2 credits a picture, 8 at most", cumulo(), "image");
+  isPrice("1 credit a minute or less", cumulo(), "voice_in");
+  isPrice("About 3 credits a minute", cumulo(), "voice_out");
+  isPrice("About $0.01 a search", with({Who::OpenAI}), "search");
+  isPrice("About $0.013 a picture", with({Who::OpenAI}), "image");
+  isPrice("About $0.003 a minute", with({Who::OpenAI}), "voice_in");
+  isPrice("Counted as $0.03 a search", with({Who::Mistral}), "search");
+  isPrice("1 credit of your Tavily plan a search", with({Who::Tavily}), "search");
+  isPrice("Included with your Cumulo key", cumulo(replaced(kList, R"("charged":true)", R"("charged":false)")), "image");
+  isPrice("", AbilityView(), "search");
+}
+
+void test_a_choice_can_be_picked_only_when_it_would_work() {
+  const Page none(with({Who::Cumulo}));   // no list: its search cannot be picked, its voice can
+  TEST_ASSERT_FALSE(none.card("search")["choices"][0]["ok"].as<bool>());
+  TEST_ASSERT_TRUE(none.card("voice_in")["choices"][0]["ok"].as<bool>());
+  TEST_ASSERT_EQUAL_size_t(2, none.card("image")["choices"].size());
+}
+
+// ---- the words for a place -----------------------------------------------------------------------------------------
+
+void test_the_place_words() {
+  TEST_ASSERT_EQUAL_STRING("the device's web page", thePage());
+  TEST_ASSERT_EQUAL_STRING("Check the device's Wi-Fi.", checkNet());
+  setPlace(Place::Instance);
+  TEST_ASSERT_EQUAL_STRING("your Nimbus page", thePage());
+  TEST_ASSERT_EQUAL_STRING("Try again in a minute.", checkNet());
+  TEST_ASSERT_EQUAL_STRING("the device's web page", thePage(Place::Device));
+}
+
+int main(int, char**) {
+  UNITY_BEGIN();
+  RUN_TEST(test_the_stored_numbers_are_frozen);
+  RUN_TEST(test_a_write_changes_its_own_bits_only);
+  RUN_TEST(test_a_number_this_version_does_not_know_reads_as_automatic);
+  RUN_TEST(test_the_wire_words);
+  RUN_TEST(test_the_three_old_searches_keep_their_order_and_their_fallback);
+  RUN_TEST(test_an_empty_tavily_budget_never_moves_to_a_new_bill);
+  RUN_TEST(test_a_mistral_key_beside_an_openai_key_searches_as_before);
+  RUN_TEST(test_a_new_search_is_chosen_by_key_in_one_order);
+  RUN_TEST(test_a_parked_key_pauses_the_search_and_moves_nothing);
+  RUN_TEST(test_a_cumulo_only_search_goes_over_the_router_with_its_cap);
+  RUN_TEST(test_without_cumulos_list_its_search_and_pictures_are_closed);
+  RUN_TEST(test_a_refused_route_stays_closed_until_the_next_list);
+  RUN_TEST(test_a_chosen_provider_is_used_alone_and_without_its_key_automatic_applies);
+  RUN_TEST(test_pictures_an_openai_key_first_then_cumulo);
+  RUN_TEST(test_voice_is_who_it_was_and_cumulos_row_comes_from_the_list);
+  RUN_TEST(test_a_list_without_the_voice_has_none_and_a_mistral_row_speaks_mistrals_form);
+  RUN_TEST(test_switched_off_comes_before_everything);
+  RUN_TEST(test_photos_memory_and_chat_only_say_who_it_is);
+  RUN_TEST(test_only_a_model_or_path_that_is_not_there_goes_to_the_next_row);
+  RUN_TEST(test_a_list_that_cannot_be_read_is_no_list);
+  RUN_TEST(test_what_this_version_does_not_know_is_skipped);
+  RUN_TEST(test_the_cap_of_a_row_is_held_to_five);
+  RUN_TEST(test_an_ability_cumulo_closed_for_now_is_paused);
+  RUN_TEST(test_the_notice_names_what_opens_who_pays_and_the_most_it_costs);
+  RUN_TEST(test_the_notice_for_an_own_key);
+  RUN_TEST(test_the_notice_names_each_payer_where_they_differ);
+  RUN_TEST(test_the_notice_of_a_hosted_instance_names_voice_too);
+  RUN_TEST(test_what_is_included_names_no_price);
+  RUN_TEST(test_nothing_is_told_without_its_price);
+  RUN_TEST(test_pictures_told_then_the_tavily_key_goes_search_is_still_told_first);
+  RUN_TEST(test_the_page_gets_the_cards_in_order);
+  RUN_TEST(test_the_page_names_every_state);
+  RUN_TEST(test_the_page_names_the_price_of_who_would_do_it);
+  RUN_TEST(test_a_choice_can_be_picked_only_when_it_would_work);
+  RUN_TEST(test_the_place_words);
+  return UNITY_END();
+}

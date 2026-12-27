@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <string>
 
+#include "nimbus/harness/plain/image_tool.h"   // image_generate's words, shared with the hosted Nimbus
 #include "nimbus/orch/path_rules.h"   // storePathFor, pathRuleFor - engine 2's path rule
 #include "nimbus/orch/tool_gates.h"   // kGatedTools - engine 1's image gate line (G97)
 
@@ -28,11 +29,6 @@ struct Decl {
   const char* description;
   const char* schema;
 };
-const Decl kImage = {
-    "Generate an image from a text prompt and store it as a PNG; path (project/name) and "
-    "model are optional, describe true also says what it shows. Returns the stored path.",
-    R"({"type":"object","properties":{"prompt":{"type":"string"},"path":{"type":"string"},"size":{"type":"string"},"quality":{"type":"string","enum":["low","medium","high"]},"model":{"type":"string"},"describe":{"type":"boolean"}},"required":["prompt"]})"};
-const char kImageOwner[] = " Needs an OpenAI key.";   // whose key it is, a guest's assistant is not told (item 41)
 const Decl kPdf = {
     "Write a PDF at path (project/name) from a title and text in light Markdown (# headings, - bullets, | table "
     "| rows |); text and tables only. Returns the stored path.",
@@ -57,8 +53,6 @@ const Decl kList = {"List the /music tracks, the stored audio files (files) and 
 }  // namespace tool_descriptions
 
 namespace tool_results {
-const char kNotAPath[] = " is not a path (project/name)";
-const char kReadOnly[] = " is read-only here";
 const char kPdfNoCard[] = "no memory card is answering: the device cannot keep a PDF";   // E2-B4; engine 1's pdf_tool.cpp unchanged
 // E2-OWN1 (B2a): media_play's refusals: "not played: no such file: <path> (the device plays WAV or MP3)" or "not
 // played: <path> is not WAV or MP3 audio" (a header the device's decoders do not read).
@@ -79,6 +73,7 @@ namespace {
 
 namespace td = tool_descriptions;
 namespace tr = tool_results;
+namespace it = agent::plain::image_tool;   // image_generate's words (lane E2-ABL1)
 
 // Argument and field names (engine 1's and engine 2's), not text a model reads as a sentence.
 constexpr char kPath[] = "path";
@@ -105,8 +100,8 @@ orch::ToolResult renamed(orch::ToolResult r) {
 // tools may not write, is one true line in `err`.
 bool splitPath(const std::string& path, bool write, JsonDocument& out, std::string& err) {
   const orch::StorePath sp = orch::storePathFor(path);
-  if (!sp.ok()) return (err = path + tr::kNotAPath).empty();
-  if (write && !orch::pathRuleFor(sp.project, sp.name).writable) return (err = sp.str() + tr::kReadOnly).empty();
+  if (!sp.ok()) return (err = path + it::tool_results::kNotAPath).empty();
+  if (write && !orch::pathRuleFor(sp.project, sp.name).writable) return (err = sp.str() + it::tool_results::kReadOnly).empty();
   out[kProject] = sp.project;
   out[kName] = sp.name;
   return true;
@@ -207,7 +202,8 @@ orch::ToolHandler listHandler(const OldHandlers& old) {
 // The names are literals here: the class, access-rule and taint tests read registrations from the source.
 void registerTools(orch::ToolRegistry& reg, const OldHandlers& old) {
   if (old.image)
-    reg.add("image_generate", td::kImage.description, bound(old.image, mapImage), td::kImage.schema, td::kImageOwner);
+    reg.add("image_generate", it::tool_descriptions::kDescription, bound(old.image, mapImage),
+            it::tool_descriptions::kSchema);
   if (old.pdf) reg.add("pdf_write", td::kPdf.description, bound(old.pdf, mapPdf), td::kPdf.schema);
   if (old.share) reg.add("share_file", td::kShare.description, bound(old.share, mapShare), td::kShare.schema);
   if (old.stat) reg.add("file_stat", td::kStat.description, bound(old.stat, mapStat), td::kStat.schema);

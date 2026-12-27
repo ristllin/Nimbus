@@ -33,6 +33,15 @@ struct Result {
   // Lane E2-SML2: `err` is the network's, or an empty answer's: nothing of the account and no words of the service in it.
   // Set only where that is known; any other error is marked (registerWebSearchTool).
   bool        noAnswer = false;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  // Lane E2-ABL1: how many searches the provider ran for this one call (its own count, for the meter; 0: not told).
+  uint16_t    searches = 0;
+  // A refusal's HTTP status and machine code (the router's reason, else the provider's): what nextAttempt() reads.
+  int         status = 0;
+  std::string code;
+  // Cumulo's last row was refused as not there: the caller sets the ability's `gone` bit until the next list.
+  bool        routeGone = false;
+#endif
 };
 
 // One search round-trip. `maxResults` is clamped to [1,10].

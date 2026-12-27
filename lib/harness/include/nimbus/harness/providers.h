@@ -11,6 +11,9 @@
 #include "nimbus/orch/body_budget.h"    // bodyBudgetError - the refusal the tool loop reads back
 #include "nimbus/harness/reply_overflow.h"  // noteUnseenRun / takeUnseenRun (lane QW4)
 #include "nimbus/harness/websearch.h"   // websearch::Result - the provider-hosted search
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include "nimbus/orch/ability_route.h"   // AbilityView, AbilityRoute (lane E2-ABL1)
+#endif
 #include "nimbus/orch/head_loop.h"      // StepErr - the typed step error
 #include "nimbus/orch/provider_park.h"  // the one per-provider park (the host park's store)
 #include "nimbus/orch/request_budget.h"  // RequestBudget - each request's own budget (lane W)
@@ -217,6 +220,14 @@ struct ProviderDeps {
   // is never silently rerouted.
   std::function<std::string()> routerBase;
   std::function<std::string()> routerKey;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  // Lane E2-ABL1 (design v6.5.0 B4; the earlier engine has neither, so its image keeps its bytes):
+  // Who does a search, and whose key pays (nimbus/orch/ability_route.h). Unset: hostedWebSearch goes by the keys and
+  // their parks alone, Mistral, then Z.ai.
+  std::function<nimbus::orch::AbilityView()> abilityView;
+  // Points a copy of these deps at the Cumulo router, as zaiHead does at Z.ai. Unset: no Cumulo step on this surface.
+  std::function<void(ProviderDeps&)> cumuloHead;
+#endif
 
   // Provider-side connector/MCP attach (device: connectors::attach* append tool
   // entries to the request doc). Nullable = none. attachOpenAI rides the OpenAI
@@ -437,6 +448,15 @@ bool hostedWebSearchAvailable(const ProviderDeps& pd);
 websearch::Result hostedWebSearch(const ProviderDeps& pd, const std::string& query, int maxResults);
 websearch::Result mistralWebSearch(const ProviderDeps& pd, const std::string& query);
 websearch::Result zaiWebSearch(const ProviderDeps& pd, const std::string& query, int maxResults);
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// Lane E2-ABL1: one search with the provider's own tool, a small request of its own (never in the head's turn, so the
+// conversation's cache stands): OpenAI's Responses and Anthropic's Messages, over the key or the router `pd` carries,
+// with the model and the most searches of `route`.
+websearch::Result openaiWebSearch(const ProviderDeps& pd, const nimbus::orch::AbilityRoute& route, const std::string& query);
+websearch::Result anthropicWebSearch(const ProviderDeps& pd, const nimbus::orch::AbilityRoute& route, const std::string& query);
+// The words over a search (mistralWebSearch's), for both.
+const char* searchInstructions();
+#endif
 
 // True iff the fabric loop can drive this host (anthropic/openai/mistral/zai - the
 // custom LAN backend is single-shot only). The engine consults this before

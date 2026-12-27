@@ -130,7 +130,8 @@ const char* ownerGroupWords(const char* group) {
   return std::strcmp(group, "device") == 0 ? core::kDeviceWordsOwner : groupWords(group);
 }
 const char* hostedGroupWords(const char* group) {   // by what is registered, like the owner's
-  return std::strcmp(group, "device") == 0 ? core::kDeviceWordsHosted : groupWords(group);
+  if (std::strcmp(group, "device") == 0) return core::kDeviceWordsHosted;
+  return std::strcmp(group, "media") == 0 ? core::kMediaWordsHosted : groupWords(group);
 }
 std::string groupsLines(const RequestFacts& f) {
   const char* (*words)(const char* group) = groupWords;
@@ -139,6 +140,10 @@ std::string groupsLines(const RequestFacts& f) {
   // The settings' words take none of the other groups' room.
   const size_t added = words == ownerGroupWords ? std::strlen(core::kDeviceWordsOwner) - std::strlen(groupWords("device")) : 0;
   return nimbus::orch::groupsIndex(*f.reg, *f.turn->who, words, nimbus::orch::kToolsIndexMax + added);
+}
+
+const char* voiceOnWords(const nimbus::orch::ToolRegistry& reg) {   // a hosted Nimbus has no speaker
+  return reg.has("speak") ? core::kVoiceOn : core::kVoiceOnNotes;
 }
 
 std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) {
@@ -153,7 +158,7 @@ std::string coreText(const RequestFacts& f, const std::vector<ToolSpec>& tools) 
   para({std::string(owner ? core::kIdentityOwner : core::kIdentityMember) +
             (owner ? core::kOwnerOverTelegram : core::kMemberOverTelegram),
         core::kReplyForm});
-  if (f.voice == RequestFacts::Voice::On) para({core::kVoiceOn});   // G52: each sentence only when callable
+  if (f.voice == RequestFacts::Voice::On) para({voiceOnWords(*f.reg)});   // G52: each sentence only when callable
   if (f.voice == RequestFacts::Voice::Off) para({core::kVoiceOff, core::kVoiceSwitch});
   std::string tz;
   if (!f.timeZone.empty()) tz = core::kTimeZone + oneLine(f.timeZone, kTimeZoneMax) + ".";

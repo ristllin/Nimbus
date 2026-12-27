@@ -1,0 +1,603 @@
+// orch_ability_route - see nimbus/orch/ability_route.h (lane E2-ABL1, design v6.5.0 B4 to B8).
+#include "nimbus/orch/ability_route.h"
+
+#include <ArduinoJson.h>
+
+#include <cstdio>
+#include <cstring>
+#include <initializer_list>
+
+#include "nimbus/orch/place_words.h"
+#include "nimbus/orch/provider_slots.h"   // findProviderSlot: a provider's label
+#include "nimbus/orch/voice_route.h"      // voiceActiveProvider: whose voice, as before v6.5.0
+
+namespace nimbus {
+namespace orch {
+
+namespace {
+
+using ArduinoJson::JsonArray;
+using ArduinoJson::JsonDocument;
+using ArduinoJson::JsonObject;
+using ArduinoJson::JsonObjectConst;
+
+constexpr size_t kViaMax = 3;       // rows of one ability kept from Cumulo's list
+constexpr size_t kListed = 4;       // the abilities Cumulo's list may name: Search, ImageMake, VoiceIn, VoiceOut
+constexpr size_t kModelIdMax = 64;
+
+// ---- the rows of an own key --------------------------------------------------------------------------------------
+struct OwnRow {
+  Ability ability;
+  Who who;
+  AbilityWire wire;
+  const char* path;
+  const char* model;
+  const char* extra;
+  uint32_t microUsd;   // one search, picture or minute; 0 = not known
+  uint8_t cap;
+};
+// In the order to try within one payer. The search rows of Tavily, Mistral and Z.ai name what already runs there
+// (websearch.cpp, mistral.cpp, custom.cpp); Mistral's search price was not found, so the meter's figure stands.
+constexpr OwnRow kOwn[] = {
+    {Ability::Search, Who::Tavily, AbilityWire::Tavily, "/search", "", "", 0, 0},
+    {Ability::Search, Who::Mistral, AbilityWire::MistralConversations, "/v1/conversations", "mistral-medium-latest", "",
+     30000, 0},
+    {Ability::Search, Who::Zai, AbilityWire::ZaiChat, "/v1/chat/completions", "glm-5.3-flash", "", 10000, 0},
+    {Ability::Search, Who::OpenAI, AbilityWire::OpenAiResponses, "/v1/responses", "gpt-6-luna", "", 10000, kSearchCap},
+    {Ability::Search, Who::Anthropic, AbilityWire::AnthropicMessages, "/v1/messages", "claude-haiku-5-5", "", 10000,
+     kSearchCap},
+    {Ability::ImageMake, Who::OpenAI, AbilityWire::OpenAiImages, "/v1/images/generations", "gpt-image-2.5-flare", "medium",
+     13200, 0},
+    {Ability::ImageMake, Who::OpenAI, AbilityWire::OpenAiImages, "/v1/images/generations", "gpt-image-2.6-flare", "low",
+     24720, 0},
+    {Ability::VoiceIn, Who::OpenAI, AbilityWire::OpenAiTranscribe, "/v1/audio/transcriptions", "gpt-4o-mini-transcribe",
+     "", 3000, 0},
+    {Ability::VoiceIn, Who::OpenAI, AbilityWire::OpenAiTranscribe, "/v1/audio/transcriptions", "gpt-transcribe", "", 4500,
+     0},
+    {Ability::VoiceIn, Who::Mistral, AbilityWire::MistralTranscribe, "/v1/audio/transcriptions", "voxtral-mini-latest", "",
+     3500, 0},
+    {Ability::VoiceOut, Who::OpenAI, AbilityWire::OpenAiSpeech, "/v1/audio/speech", "gpt-4o-mini-tts", "alloy", 15000, 0},
+    {Ability::VoiceOut, Who::Mistral, AbilityWire::MistralSpeech, "/v1/audio/speech", "voxtral-mini-tts-latest",
+     "en_paul_neutral", 13000, 0},   // 13 USD per million characters, about 1,000 of them a minute
+};
+
+// ---- the rows of Cumulo's list -----------------------------------------------------------------------------------
+struct KnownVia {   // a (provider, path) pair this version can speak; any other row of the list is skipped
+  Ability ability;
+  AbilityWire wire;
+  const char* upstream;
+  const char* path;
+};
+constexpr KnownVia kVia[] = {
+    {Ability::Search, AbilityWire::OpenAiResponses, "openai", "/v1/responses"},
+    {Ability::Search, AbilityWire::AnthropicMessages, "anthropic", "/v1/messages"},
+    {Ability::ImageMake, AbilityWire::OpenAiImages, "openai", "/v1/images/generations"},
+    {Ability::VoiceIn, AbilityWire::OpenAiTranscribe, "openai", "/v1/audio/transcriptions"},
+    {Ability::VoiceIn, AbilityWire::MistralTranscribe, "mistral", "/v1/audio/transcriptions"},
+    {Ability::VoiceOut, AbilityWire::OpenAiSpeech, "openai", "/v1/audio/speech"},
+    {Ability::VoiceOut, AbilityWire::MistralSpeech, "mistral", "/v1/audio/speech"},
+};
+
+const char* const kListIds[kListed] = {"web_search", "image", "voice_in", "voice_out"};   // Cumulo's words, by Ability
+
+}  // namespace
+
+struct RouterAbilityRow {
+  const KnownVia* via = nullptr;
+  std::string model, extra;
+  uint32_t microUsd = 0;
+  uint16_t credits = 0, creditsMax = 0;
+  uint8_t cap = 0;
+};
+struct RouterAbilityList {
+  struct Of {
+    bool listed = false;   // the list names the ability
+    bool open = false;     // and it can be used now
+    uint8_t n = 0;
+    RouterAbilityRow via[kViaMax];
+  };
+  bool charged = true;
+  Of of[kListed];
+};
+
+namespace {
+
+bool isVoice(Ability a) { return a == Ability::VoiceIn || a == Ability::VoiceOut; }
+bool has(uint8_t mask, Who w) { return w != Who::Auto && (mask & whoBit(w)); }
+
+const RouterAbilityList::Of* listedOf(Ability a, const AbilityView& v) {
+  return v.router.list && size_t(a) < kListed ? &v.router.list->of[size_t(a)] : nullptr;
+}
+
+AbilityRoute fromOwn(const OwnRow& o, Who who) {
+  AbilityRoute r;
+  r.known = true;
+  r.who = who;
+  r.wire = o.wire;
+  r.path = o.path;
+  r.model = o.model;
+  r.extra = o.extra;
+  r.unitMicroUsd = o.microUsd;
+  r.cap = o.cap;
+  return r;
+}
+
+AbilityRoute ownRow(Ability a, Who who, uint8_t attempt) {
+  for (const OwnRow& o : kOwn)
+    if (o.ability == a && o.who == who && attempt-- == 0) return fromOwn(o, who);
+  return AbilityRoute();
+}
+
+// Cumulo's voice while it gave no list: the row of every release before v6.5.0 (OpenAI's, priced for the wallet by the
+// router: not known here).
+AbilityRoute unlistedVoice(Ability a, uint8_t attempt) {
+  AbilityRoute r = attempt == 0 ? ownRow(a, Who::OpenAI, 0) : AbilityRoute();
+  if (!r.known) return r;
+  r.who = Who::Cumulo;
+  r.upstream = "openai";
+  return r;
+}
+
+AbilityRoute cumuloRow(Ability a, const AbilityView& v, uint8_t attempt) {
+  if (v.router.empty()) return isVoice(a) ? unlistedVoice(a, attempt) : AbilityRoute();
+  const RouterAbilityList::Of* of = listedOf(a, v);
+  if (!of || !of->open || (v.gone & abilityBit(a)) || attempt >= of->n) return AbilityRoute();
+  const RouterAbilityRow& row = of->via[attempt];
+  AbilityRoute r;
+  r.known = true;
+  r.who = Who::Cumulo;
+  r.wire = row.via->wire;
+  r.upstream = row.via->upstream;
+  r.path = row.via->path;
+  r.model = row.model;
+  r.extra = row.extra;
+  r.unitMicroUsd = row.microUsd;
+  r.credits = row.credits;
+  r.creditsMax = row.creditsMax;
+  r.cap = row.cap;
+  return r;
+}
+
+AbilityRoute rowOf(Ability a, const AbilityView& v, Who who, uint8_t attempt) {
+  return who == Who::Cumulo ? cumuloRow(a, v, attempt) : ownRow(a, who, attempt);
+}
+
+// ---- who does it -------------------------------------------------------------------------------------------------
+// The providers a choice may name, in the page's order.
+constexpr Who kSearchWho[] = {Who::Cumulo, Who::OpenAI, Who::Anthropic, Who::Mistral, Who::Zai, Who::Tavily};
+constexpr Who kImageWho[] = {Who::Cumulo, Who::OpenAI};
+constexpr Who kVoiceWho[] = {Who::Cumulo, Who::OpenAI, Who::Mistral};
+struct Choices {
+  const Who* at = nullptr;
+  size_t n = 0;
+  bool contains(Who w) const {
+    for (size_t i = 0; i < n; ++i)
+      if (at[i] == w) return true;
+    return false;
+  }
+};
+Choices choicesOf(Ability a) {
+  if (a == Ability::Search) return {kSearchWho, sizeof(kSearchWho) / sizeof(kSearchWho[0])};
+  if (a == Ability::ImageMake) return {kImageWho, sizeof(kImageWho) / sizeof(kImageWho[0])};
+  if (isVoice(a)) return {kVoiceWho, sizeof(kVoiceWho) / sizeof(kVoiceWho[0])};
+  return {};
+}
+
+constexpr uint8_t kOldSearch = whoBit(Who::Tavily) | whoBit(Who::Mistral) | whoBit(Who::Zai);
+
+Who firstKeyed(const AbilityView& v, std::initializer_list<Who> order) {
+  for (Who w : order)
+    if (has(v.keyed, w)) return w;
+  return Who::Auto;
+}
+
+// A stored choice counts while its key is there; without it automatic applies, as voice always did.
+Who chosen(Ability a, const AbilityView& v) {
+  const Who w = abilityBy(v.setting, a);
+  return has(v.keyed, w) ? w : Who::Auto;
+}
+
+Who voicePayer(const std::string& stored, const AbilityView& v) {
+  const Who w = whoFromSlug(voiceActiveProvider(stored, has(v.keyed, Who::OpenAI), has(v.keyed, Who::Mistral),
+                                                has(v.keyed, Who::Cumulo)));
+  return has(v.keyed, w) ? w : Who::Auto;
+}
+
+// Whose key pays (Auto: nobody can). Never by which key is open now, but for the three old searches (oldSearch).
+Who payerOf(Ability a, const AbilityView& v) {
+  const Who mine = chosen(a, v);
+  if (mine != Who::Auto) return mine;
+  switch (a) {
+    case Ability::Search:    return firstKeyed(v, {Who::OpenAI, Who::Anthropic, Who::Cumulo});
+    case Ability::ImageMake: return firstKeyed(v, {Who::OpenAI, Who::Cumulo});
+    case Ability::VoiceIn:   return voicePayer(v.voiceInProv, v);
+    case Ability::VoiceOut:  return voicePayer(v.voiceOutProv, v);
+    case Ability::Memory:    return whoFromSlug(v.memoryProv);
+    default:                 return whoFromSlug(v.chatProv);   // Photos and Chat: the main AI service
+  }
+}
+
+// The search of every release before v6.5.0, order and fallbacks: Tavily alone while its budget lasts, else Mistral
+// while it is open, then Z.ai. None open: the first keyed one, which the state then calls paused.
+AbilityRoute oldSearch(const AbilityView& v, uint8_t attempt) {
+  if (has(v.open, Who::Tavily)) return ownRow(Ability::Search, Who::Tavily, attempt);
+  for (Who w : {Who::Mistral, Who::Zai})
+    if (has(v.open, w) && attempt-- == 0) return ownRow(Ability::Search, w, 0);
+  if (attempt || (v.open & kOldSearch)) return AbilityRoute();
+  return ownRow(Ability::Search, firstKeyed(v, {Who::Tavily, Who::Mistral, Who::Zai}), 0);
+}
+
+bool searchedBefore(Ability a, const AbilityView& v) {
+  return a == Ability::Search && chosen(a, v) == Who::Auto && (v.keyed & kOldSearch);
+}
+
+// Cumulo would do it, and says it is closed for now.
+bool closedByCumulo(Ability a, const AbilityView& v) {
+  const RouterAbilityList::Of* of = listedOf(a, v);
+  return of && of->listed && !of->open && !searchedBefore(a, v) && payerOf(a, v) == Who::Cumulo;
+}
+
+// ---- on, off, told -----------------------------------------------------------------------------------------------
+// Bits of the setting: 0-2 who searches, 3 search off, 4-6 who makes pictures, 7 pictures off, 11 listening off,
+// 12-27 kept for later abilities, 28-31 the notice was handed over for Search, ImageMake, VoiceIn, VoiceOut.
+int byShift(Ability a) { return a == Ability::Search ? 0 : a == Ability::ImageMake ? 4 : -1; }
+uint32_t offBit(Ability a) {
+  return a == Ability::Search ? 1u << 3 : a == Ability::ImageMake ? 1u << 7 : a == Ability::VoiceIn ? 1u << 11 : 0;
+}
+uint32_t toldBit(Ability a) { return size_t(a) < kListed ? 1u << (28 + unsigned(a)) : 0; }
+
+bool switchedOn(Ability a, const AbilityView& v) {
+  return a == Ability::VoiceOut ? v.voiceOutOn : abilityOn(v.setting, a);
+}
+
+// A route this person did not have before v6.5.0.
+bool isNew(Ability a, Who who, bool hosted) {
+  if (isVoice(a)) return hosted;
+  if (a == Ability::ImageMake) return who == Who::Cumulo;
+  return a == Ability::Search && (who == Who::OpenAI || who == Who::Anthropic || who == Who::Cumulo);
+}
+
+AbilityState shownState(Ability a, const AbilityView& v) {   // Photos, Memory, Chat: as before, only told to the page
+  const Who w = payerOf(a, v);
+  if (w == Who::Auto) return AbilityState::Ok;   // an endpoint of the owner's own, or not told to the table
+  if (!has(v.keyed, w)) return AbilityState::NoKey;
+  return has(v.open, w) ? AbilityState::Ok : AbilityState::Paused;
+}
+
+// ---- words for a person ------------------------------------------------------------------------------------------
+const char* keyName(Who w) {   // "your OpenAI key"
+  if (w == Who::Cumulo) return "Cumulo";
+  if (w == Who::Tavily) return "Tavily";
+  const ProviderSlot* s = findProviderSlot(whoSlug(w));
+  return s ? s->label : "";
+}
+
+std::string usd(uint32_t micro) {   // "$0.01", "$0.003": two decimals, a third only when it says something
+  char b[24];
+  const uint32_t mills = (micro + 500) / 1000;
+  std::snprintf(b, sizeof(b), "$%u.%03u", (unsigned)(mills / 1000), (unsigned)(mills % 1000));
+  std::string s = b;
+  if (s.back() == '0') s.pop_back();
+  return s;
+}
+
+std::string creditsWord(uint16_t n) { return std::to_string((unsigned)n) + (n == 1 ? " credit" : " credits"); }
+
+const char* unitOf(Ability a) { return a == Ability::Search ? " a search" : a == Ability::ImageMake ? " a picture" : " a minute"; }
+
+bool isFree(const AbilityRoute& r, const AbilityView& v) { return r.who == Who::Cumulo && !routerCharges(v.router); }
+
+// The page's price line: "About 2 credits a search, 5 at most".
+std::string priceLine(Ability a, const AbilityRoute& r, const AbilityView& v) {
+  if (!r.known) return std::string();
+  if (isFree(r, v)) return "Included with your Cumulo key";
+  if (r.who == Who::Tavily) return "1 credit of your Tavily plan a search";
+  if (r.credits) {
+    if (isVoice(a) && r.creditsMax <= 1) return "1 credit a minute or less";
+    std::string s = "About " + creditsWord(r.credits) + unitOf(a);
+    if (r.creditsMax > r.credits) s += ", " + std::to_string((unsigned)r.creditsMax) + " at most";
+    return s;
+  }
+  if (!r.unitMicroUsd || r.who == Who::Cumulo) return std::string();
+  // Mistral's own figure was not found: what the limits count, said as that.
+  const bool counted = r.wire == AbilityWire::MistralConversations;
+  return (counted ? "Counted as " : "About ") + usd(r.unitMicroUsd) + unitOf(a);
+}
+
+// ---- the notice --------------------------------------------------------------------------------------------------
+struct Item {
+  Ability ability;
+  AbilityRoute route;
+};
+const char* newWords(Ability a) {
+  switch (a) {
+    case Ability::Search:    return "search the web";
+    case Ability::ImageMake: return "make pictures";
+    case Ability::VoiceIn:   return "listen to voice notes";
+    default:                 return "answer with voice notes";
+  }
+}
+
+// "listen to voice notes (1 credit a minute or less)": a minute's price rides in the list, no sentence of its own.
+std::string itemWords(const Item& it, const AbilityView& v) {
+  std::string s = newWords(it.ability);
+  if (!isVoice(it.ability) || isFree(it.route, v)) return s;
+  std::string p = priceLine(it.ability, it.route, v);
+  if (p.empty()) return s;
+  if (p[0] == 'A') p[0] = 'a';
+  return s + " (" + p + ")";
+}
+
+// " A search costs about 2 credits, 5 at most." `shortForm`: the sentence before named credits, so a figure is enough.
+std::string itemPrice(const Item& it, const AbilityView& v, bool& shortForm) {
+  if (isVoice(it.ability)) return std::string();
+  const std::string what = it.ability == Ability::Search ? " A search" : " A picture";
+  const AbilityRoute& r = it.route;
+  if (isFree(r, v)) return what + " is included with your Cumulo key.";
+  if (!r.credits) return r.unitMicroUsd ? what + " costs about " + usd(r.unitMicroUsd) + "." : std::string();
+  std::string s = what + " costs about " + (shortForm ? std::to_string((unsigned)r.credits) : creditsWord(r.credits));
+  if (r.creditsMax > r.credits) s += ", " + std::to_string((unsigned)r.creditsMax) + " at most";
+  shortForm = true;
+  return s + ".";
+}
+
+std::string withKey(const Item& it) { return std::string(" with your ") + keyName(it.route.who) + " key"; }
+
+std::string joined(const Item* items, size_t n, const AbilityView& v, bool onePayer) {
+  std::string s;
+  for (size_t i = 0; i < n; ++i) {
+    s += i == 0 ? "" : i + 1 == n ? " and " : ", ";
+    s += itemWords(items[i], v) + (onePayer ? std::string() : withKey(items[i]));
+  }
+  return s;
+}
+
+// A new thing is told with its price, or not yet: without one it stays closed until the list names it.
+bool canTell(Ability a, const AbilityRoute& r, const AbilityView& v) { return !priceLine(a, r, v).empty(); }
+
+std::string pricesOf(const Item* items, size_t n, const AbilityView& v) {
+  std::string s;
+  bool shortForm = false;
+  for (size_t i = 0; i < n; ++i) s += itemPrice(items[i], v, shortForm);
+  return s;
+}
+
+// ---- the list's reader -------------------------------------------------------------------------------------------
+const KnownVia* viaOf(Ability a, const char* upstream, const char* path) {
+  for (const KnownVia& k : kVia)
+    if (k.ability == a && !std::strcmp(k.upstream, upstream) && !std::strcmp(k.path, path)) return &k;
+  return nullptr;
+}
+
+bool plainId(const char* s, bool blankOk) {   // a model id, a quality, a voice: printable, no quote or space
+  const size_t n = std::strlen(s);
+  if (n > kModelIdMax || (!n && !blankOk)) return false;
+  for (size_t i = 0; i < n; ++i)
+    if ((unsigned char)s[i] <= ' ' || (unsigned char)s[i] > '~' || s[i] == '"' || s[i] == '\\') return false;
+  return true;
+}
+
+uint8_t capOf(JsonObjectConst o, Ability a) {
+  if (a != Ability::Search) return 0;
+  const uint32_t c = o["cap"] | 0u;
+  return c == 0 ? kSearchCap : c > kSearchCapMax ? kSearchCapMax : (uint8_t)c;
+}
+
+void takeRow(JsonObjectConst o, Ability a, RouterAbilityList::Of& of) {
+  const KnownVia* via = viaOf(a, o["upstream"] | "", o["path"] | "");
+  const char* model = o["model"] | "";
+  const char* extra = o[a == Ability::ImageMake ? "quality" : "voice"] | "";
+  if (!via || of.n >= kViaMax || !plainId(model, false) || !plainId(extra, true)) return;
+  RouterAbilityRow& r = of.via[of.n++];
+  r.via = via;
+  r.model = model;
+  r.extra = extra;
+  r.microUsd = o["micro_usd"] | 0u;
+  r.credits = o["credits"] | (uint16_t)0;
+  r.creditsMax = o["credits_max"] | (uint16_t)0;
+  r.cap = capOf(o, a);
+}
+
+void takeAbility(JsonObjectConst o, RouterAbilityList& list) {
+  const char* id = o["id"] | "";
+  for (size_t i = 0; i < kListed; ++i) {
+    if (std::strcmp(id, kListIds[i])) continue;
+    RouterAbilityList::Of& of = list.of[i];
+    of.listed = true;
+    of.open = o["open"] | false;
+    for (JsonObjectConst row : o["via"].as<ArduinoJson::JsonArrayConst>()) takeRow(row, Ability(i), of);
+    return;
+  }
+}
+
+// ---- the page's body ---------------------------------------------------------------------------------------------
+struct Card {
+  Ability ability;
+  const char* id;
+  const char* onField;   // nullptr: no switch
+  const char* byField;   // nullptr: no list of choices
+};
+constexpr Card kCards[] = {
+    {Ability::Search, "search", "searchOn", "searchBy"},
+    {Ability::ImageMake, "image", "imageOn", "imageBy"},
+    {Ability::VoiceIn, "voice_in", "voiceInOn", "sttProv"},
+    {Ability::VoiceOut, "voice_out", "ttsOn", "ttsProv"},
+    {Ability::Photos, "photos", nullptr, nullptr},
+    {Ability::Memory, "memory", nullptr, nullptr},
+};
+
+const char* stateWord(AbilityState s) {
+  switch (s) {
+    case AbilityState::Ok:     return "ok";
+    case AbilityState::Off:    return "off";
+    case AbilityState::NoKey:  return "no_key";
+    case AbilityState::Paused: return "paused";
+    default:                   return "not_told";
+  }
+}
+
+// The choice as stored: a voice provider's own word (blank: the shipped default), else the setting's.
+std::string byWord(Ability a, const AbilityView& v) {
+  if (!isVoice(a)) return whoSlug(abilityBy(v.setting, a));
+  const std::string& s = a == Ability::VoiceIn ? v.voiceInProv : v.voiceOutProv;
+  return s.empty() ? whoSlug(Who::Mistral) : s;
+}
+
+// Can be picked: a key is there, and for Cumulo's search or pictures its list names them.
+bool canPick(Ability a, const AbilityView& v, Who w) {
+  if (!has(v.keyed, w)) return false;
+  if (w != Who::Cumulo || (isVoice(a) && v.router.empty())) return true;
+  const RouterAbilityList::Of* of = listedOf(a, v);
+  return of && of->listed;
+}
+
+void putChoices(JsonObject o, Ability a, const AbilityView& v) {
+  JsonArray out = o["choices"].to<JsonArray>();
+  const Choices c = choicesOf(a);
+  for (size_t i = 0; i < c.n; ++i) {
+    JsonObject e = out.add<JsonObject>();
+    e["id"] = whoSlug(c.at[i]);
+    e["ok"] = canPick(a, v, c.at[i]);
+  }
+}
+
+const char* nowWord(Ability a, const AbilityView& v, AbilityState s, const AbilityRoute& r) {
+  if (s != AbilityState::Ok && s != AbilityState::Paused) return "";
+  const Who w = r.known ? r.who : payerOf(a, v);
+  return w == Who::Auto ? "" : whoSlug(w);
+}
+
+void putCard(JsonObject o, const Card& c, const AbilityView& v, bool hosted) {
+  const AbilityState s = abilityState(c.ability, v, hosted);
+  const AbilityRoute r = abilityRoute(c.ability, v);
+  o["id"] = c.id;
+  o["on"] = switchedOn(c.ability, v);
+  if (c.onField) o["onField"] = c.onField;
+  if (c.byField) {
+    o["by"] = byWord(c.ability, v);
+    o["byField"] = c.byField;
+  }
+  o["now"] = nowWord(c.ability, v, s, r);
+  o["state"] = stateWord(s);
+  if (!c.byField) return;
+  o["price"] = priceLine(c.ability, r, v);
+  putChoices(o, c.ability, v);
+}
+
+}  // namespace
+
+// ---- the table ----------------------------------------------------------------------------------------------------
+
+AbilityRoute abilityRoute(Ability a, const AbilityView& v, uint8_t attempt) {
+  if (searchedBefore(a, v)) return oldSearch(v, attempt);
+  const Who w = payerOf(a, v);
+  return w == Who::Auto ? AbilityRoute() : rowOf(a, v, w, attempt);
+}
+
+AbilityState abilityState(Ability a, const AbilityView& v, bool hosted) {
+  if (!switchedOn(a, v)) return AbilityState::Off;
+  if (size_t(a) >= kListed) return shownState(a, v);
+  const AbilityRoute r = abilityRoute(a, v);
+  if (!r.known) return closedByCumulo(a, v) ? AbilityState::Paused : AbilityState::NoKey;
+  if (!has(v.open, r.who)) return AbilityState::Paused;
+  return isNew(a, r.who, hosted) && !abilityTold(v.setting, a) ? AbilityState::NotTold : AbilityState::Ok;
+}
+
+bool nextAttempt(int httpStatus, const std::string& code) {
+  if (httpStatus == 404 || code == "model_not_found") return true;
+  return httpStatus == 403 && (code == "model_not_priced" || code == "native_tool_not_metered");
+}
+
+bool parseRouterAbilities(const std::string& json, RouterAbilities& out) {
+  out.list.reset();
+  if (json.empty() || json.size() > kRouterAbilitiesMax) return false;
+  JsonDocument d;
+  if (deserializeJson(d, json) || (d["v"] | 0) != 1 || !d["abilities"].is<JsonArray>()) return false;
+  auto list = std::make_shared<RouterAbilityList>();
+  list->charged = d["charged"] | true;
+  for (JsonObjectConst o : d["abilities"].as<ArduinoJson::JsonArrayConst>()) takeAbility(o, *list);
+  out.list = std::move(list);
+  return true;
+}
+
+bool routerCharges(const RouterAbilities& r) { return !r.list || r.list->charged; }
+
+std::string abilitiesJson(const AbilityView& v, bool hosted) {
+  JsonDocument d;
+  d["v"] = 1;
+  JsonArray all = d["abilities"].to<JsonArray>();
+  for (const Card& c : kCards) putCard(all.add<JsonObject>(), c, v, hosted);
+  std::string out;
+  serializeJson(d, out);
+  return out;
+}
+
+std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told) {
+  told = v.setting;
+  Item items[kListed];
+  size_t n = 0;
+  bool onePayer = true;
+  for (size_t i = 0; i < kListed; ++i) {
+    const Ability a = Ability(i);
+    if (abilityState(a, v, hosted) != AbilityState::NotTold) continue;
+    items[n] = {a, abilityRoute(a, v)};
+    if (!canTell(a, items[n].route, v)) continue;
+    onePayer = onePayer && items[n].route.who == items[0].route.who;
+    told = withTold(told, a);
+    ++n;
+  }
+  if (!n) return std::string();
+  // Cumulo charges the owner's own keys nothing: one word for all of it in place of the prices.
+  const bool allFree = onePayer && isFree(items[0].route, v);
+  return "Your assistant can now " + joined(items, n, v, onePayer) + (onePayer && !allFree ? withKey(items[0]) : "") + "." +
+         (allFree ? std::string(" This is included with your Cumulo key.") : pricesOf(items, n, v)) +
+         (n == 1 ? " It's used only when needed. To turn it off, open Assistant > Abilities on "
+                 : " They're used only when needed. To turn them off, open Assistant > Abilities on ") +
+         thePage(hosted ? Place::Instance : Place::Device) + ".";
+}
+
+// ---- the setting --------------------------------------------------------------------------------------------------
+
+uint32_t withBy(uint32_t setting, Ability a, Who w) {
+  const int at = byShift(a);
+  if (at < 0) return setting;
+  const Who kept = choicesOf(a).contains(w) ? w : Who::Auto;
+  return (setting & ~(7u << at)) | (uint32_t(kept) << at);
+}
+
+uint32_t withOn(uint32_t setting, Ability a, bool on) { return on ? setting & ~offBit(a) : setting | offBit(a); }
+
+uint32_t withTold(uint32_t setting, Ability a) { return setting | toldBit(a); }
+
+Who abilityBy(uint32_t setting, Ability a) {
+  const int at = byShift(a);
+  const Who w = at < 0 ? Who::Auto : Who((setting >> at) & 7u);
+  return choicesOf(a).contains(w) ? w : Who::Auto;
+}
+
+bool abilityOn(uint32_t setting, Ability a) { return !(setting & offBit(a)); }
+
+bool abilityTold(uint32_t setting, Ability a) { return (setting & toldBit(a)) != 0; }
+
+// ---- names --------------------------------------------------------------------------------------------------------
+
+namespace {
+const char* const kSlugs[] = {"auto", "cumulo", "openai", "anthropic", "mistral", "zai", "tavily"};
+constexpr size_t kSlugCount = sizeof(kSlugs) / sizeof(kSlugs[0]);
+}  // namespace
+
+const char* whoSlug(Who w) { return kSlugs[size_t(w) < kSlugCount ? size_t(w) : 0]; }
+
+Who whoFromSlug(const std::string& slug) {
+  for (size_t i = 1; i < kSlugCount; ++i)
+    if (slug == kSlugs[i]) return Who(i);
+  return Who::Auto;
+}
+
+std::string abilityKeyRefusal(Who w) {
+  return std::string("There's no ") + keyName(w) + " key yet. Add one under Assistant > " +
+         (w == Who::Tavily ? "Abilities." : "Models.");
+}
+
+}  // namespace orch
+}  // namespace nimbus

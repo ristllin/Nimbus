@@ -155,6 +155,13 @@ void ToolRegistry::setGate(const std::string& name, std::function<bool()> open,
   if (open) gates_.push_back(GateEntry{name, std::move(open), reason, code});
 }
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+void ToolRegistry::setGateLine(const std::string& name, std::function<std::string()> line) {
+  for (GateEntry& g : gates_)
+    if (g.name == name) g.line = std::move(line);
+}
+#endif
+
 bool ToolRegistry::gateOpen(const std::string& name) const {
   const GateEntry* g = gateFor(name);
   return !g || g->open();
@@ -366,8 +373,12 @@ ToolResult ToolRegistry::dispatch(const std::string& name, JsonObjectConst args,
   // CUM-508: a gated tool whose prerequisite is missing right now refuses with
   // its honest reason, never reaching a handler that would need it.
   const GateEntry* g = gateFor(name);
-  if (g && !g->open())
+  if (g && !g->open()) {
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    if (g->line) return ToolResult{false, "", g->line(), g->code};
+#endif
     return ToolResult{false, "", g->reason.empty() ? unavailableText(name) : g->reason, g->code};
+  }
   const std::string stop = beforeHandler(*t, name, args, argTypeText_);
   if (!stop.empty()) return ToolResult::fail(stop);
   ToolResult res = t->handler(args, who);

@@ -1890,5 +1890,15 @@ bool orchTurnAnthropic(const ProviderDeps& pd, std::string& convId,
   return false;   // not reached: the second attempt always returns
 }
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// Lane E2-ABL1, step 0b: declared so that the hosted Nimbus compiles against it; the search itself is the lane's next step.
+websearch::Result anthropicWebSearch(const ProviderDeps&, const nimbus::orch::AbilityRoute&, const std::string&) {
+  websearch::Result res;
+  res.hosted = true;
+  res.err = "not-built";
+  return res;
+}
+#endif
+
 }  // namespace providers
 }  // namespace agent
