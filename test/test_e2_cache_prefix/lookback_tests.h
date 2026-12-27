@@ -13,6 +13,7 @@ struct Block {
   std::string kind;     // text, tool_use, tool_result, ..
   std::string text;     // of a text block
   bool marked = false;
+  bool hour = false;    // the mark keeps its entry an hour, not five minutes
   bool opensMessage = false;
   bool user = false;
   size_t prefix = 0;    // of everything up to and with this block, the marks left out
@@ -30,6 +31,7 @@ static std::vector<Block> blocksOf(const std::string& body) {
     b.kind = v["type"] | "";
     b.text = v["text"] | "";
     b.marked = !v["cache_control"].isNull();
+    b.hour = std::string(v["cache_control"]["ttl"] | "") == "1h";
     b.opensMessage = opens;
     b.user = std::string(role) == "user";
     prefix = std::hash<std::string>()(std::to_string(prefix) + role + stripMarks(json(v)));
@@ -82,18 +84,18 @@ struct Store {
   }
 };
 
-// The messages' marks as every request carried them before the lane: the last block ahead of the newest message, and the last
-// block. The system part's stay.
+// The marks as every request carried them before the lane: the notes, the digests (the system part's last block), the last block
+// ahead of the newest message, and the last block.
 static std::vector<Block> markedAsBefore(std::vector<Block> b) {
-  size_t newest = 0;
+  size_t newest = 0, system = 0;
   for (size_t i = 0; i < b.size(); ++i)
     if (b[i].user && b[i].opensMessage && b[i].text.rfind("[20", 0) == 0) newest = i;   // its time
-  bool inMessages = false;
-  for (Block& x : b) {
-    inMessages = inMessages || x.opensMessage;
-    if (inMessages) x.marked = false;
-  }
-  TEST_ASSERT_TRUE(newest > 0);
+  while (system < b.size() && !b[system].opensMessage) ++system;
+  const bool hour = std::any_of(b.begin(), b.end(), [](const Block& x) { return x.hour; });
+  for (size_t i = system; i < b.size(); ++i) b[i].marked = false;
+  TEST_ASSERT_TRUE(newest > 0 && system > 0);
+  b[system - 1].marked = true;
+  for (size_t i = 0; i + 1 < b.size(); ++i) b[i].hour = hour;
   if (b[newest - 1].kind != "text" || b[newest - 1].opensMessage || !b[newest - 1].user) b[newest - 1].marked = true;
   b.back().marked = true;
   return b;
@@ -103,6 +105,59 @@ static std::string marksOf(const std::vector<Block>& b) {
   for (size_t i = 0; i < b.size(); ++i)
     if (b[i].marked) s += std::to_string(i) + " ";
   return s;
+}
+
+// The same store with its lifetimes: an entry lives for five minutes or an hour from its mark, and from each time it is read.
+struct TimedStore {
+  struct Entry {
+    uint64_t until = 0;
+    uint32_t ttl = 0;
+  };
+  std::map<size_t, Entry> kept;
+  // One request at `at`: the blocks it reads, then what it keeps.
+  size_t ask(const std::vector<Block>& b, uint64_t at) {
+    Store live;
+    for (const auto& e : kept)
+      if (e.second.until >= at) live.kept.insert(e.first);
+    const size_t n = live.read(b);
+    if (n) kept[b[n - 1].prefix].until = at + kept[b[n - 1].prefix].ttl;
+    for (const Block& x : b) {
+      if (!x.marked) continue;
+      Entry& e = kept[x.prefix];
+      const uint32_t ttl = x.hour ? 3600 : 300;
+      e.ttl = e.until >= at ? std::max(e.ttl, ttl) : ttl;
+      e.until = at + e.ttl;
+    }
+    return n;
+  }
+};
+// The requests that read less than with the marks of before the lane, or carry more than four marks ("" none). One thing may be
+// less: where neither finds anything of the conversation, the digests (the system part's last block), whose mark a request that
+// needs the third one in the messages gave up.
+struct Asked {
+  std::string body;
+  uint64_t at = 0;
+};
+static std::string readsLess(const std::vector<Asked>& sent) {
+  TimedStore now, before;
+  std::string red;
+  for (size_t i = 0; i < sent.size(); ++i) {
+    const std::vector<Block> b = blocksOf(sent[i].body), was = markedAsBefore(b);
+    const size_t reads = now.ask(b, sent[i].at), read = before.ask(was, sent[i].at);
+    const auto marks = std::count_if(b.begin(), b.end(), [](const Block& x) { return x.marked; });
+    size_t system = 0;
+    while (!b[system].opensMessage) ++system;
+    const bool digestsOnly = read == system && reads + 1 == system;
+    if ((reads < read && !digestsOnly) || marks > 4)
+      red += " [" + std::to_string(i) + ": reads " + std::to_string(reads) + ", before " + std::to_string(read) + " of " +
+             std::to_string(b.size()) + ", marks " + marksOf(b) + "before " + marksOf(was) + "]";
+  }
+  return red;
+}
+static std::vector<Asked> askedOf(const Device& dev) {
+  std::vector<Asked> out;
+  for (const Sent& x : dev.sent) out.push_back(Asked{x.body, x.at});
+  return out;
 }
 
 // Claude's answer with `n` connector calls it ran: a text ahead of them, one between each two when `between`, one after them.
@@ -213,20 +268,20 @@ static void test_fix650_97_the_next_message_finds_all_the_provider_holds() {
 }
 
 // What is wrong with a request's marks, given what the provider holds ("" nothing): one that its marks of before serve keeps them;
-// the others move the one mark; never more than four, and the system part's two stay.
+// the others have one more, for which the digests' mark is given up: never more than four.
 static std::string marksFault(const Store& store, const std::vector<Block>& now, bool& same) {
   const std::vector<Block> before = markedAsBefore(now);
   const bool found = store.read(before) == store.most(before);
   same = marksOf(before) == marksOf(now);
-  const auto marks = [](const std::vector<Block>& b, bool system) {
-    size_t n = 0;
-    for (const Block& x : b) {
-      if (system && x.opensMessage) break;
-      n += x.marked;
-    }
-    return n;
-  };
-  if (found == same && marks(now, false) <= 4 && marks(now, true) == marks(before, true) && marks(now, true) == 2) return std::string();
+  size_t more = 0, less = 0, all = 0, digests = 0;
+  while (!now[digests + 1].opensMessage) ++digests;
+  for (size_t i = 0; i < now.size(); ++i) {
+    all += now[i].marked;
+    more += now[i].marked && !before[i].marked;
+    less += before[i].marked && !now[i].marked;
+  }
+  const bool given = !now[digests].marked;
+  if (found == same && all == 4 && (same || (more == 1 && less == 1 && given))) return std::string();
   return std::string(found ? "found" : "missed") + " before, marks " + marksOf(before) + "now " + marksOf(now);
 }
 static void test_fix650_97_only_a_request_that_would_miss_moves_its_mark() {
@@ -302,6 +357,118 @@ static void test_fix650_97_generated_turns_are_found_and_only_a_miss_moves_a_mar
   }
   TEST_ASSERT_EQUAL_STRING("", red.substr(0, 2000).c_str());
   TEST_ASSERT_TRUE_MESSAGE(moved >= 40 && kept >= 100, (std::to_string(moved) + " moved, " + std::to_string(kept) + " kept").c_str());
+}
+
+// The review of the item (27 Dec 2026): the moved mark's own request found the conversation, but nothing was stored for an hour at the
+// previous turn's end, so a later message, or a later request of the same turn, read less than it had before the lane. A day of messages
+// after the turn with the many blocks, quick ones and slow ones, with both lifetimes.
+struct Day {
+  const char* name;
+  std::function<void(Device&)> turn;
+};
+static std::vector<sp::Step> rounds(int n, int thoughtAt) {
+  std::vector<sp::Step> s;
+  for (int i = 0; i < n; ++i) s.push_back(i == thoughtAt ? thoughtThenRead(i, "notes/" + std::to_string(i) + ".md") : readFile(i));
+  return s;
+}
+static void test_fix650_97_no_request_reads_less_than_before() {
+  const Day days[] = {
+      {"eleven connector calls", [](Device& d) { ask(d, Shape::Plain, 11); }},
+      {"fourteen rounds, thought in the first", [](Device& d) { ask(d, Shape::ThoughtFirst, 14); }},
+      {"twenty-four rounds, thought in the thirteenth", [](Device& d) { d.say("1001", "ask", rounds(24, 12)); }},
+      {"twelve rounds, then eleven connector calls",
+       [](Device& d) {
+         d.rawAnswer = claudeRan(11, false, "end_turn");
+         d.say("1001", "ask", rounds(12, -1));
+         d.rawAnswer.clear();
+       }},
+      {"the provider refused the thinking, the rest of the turn went without it",
+       [](Device& d) {
+         std::vector<sp::Step> s = rounds(14, 0);
+         s.insert(s.begin() + 1, sp::httpError(400, R"({"type":"error","error":{"type":"invalid_request_error","message":"x"}})"));
+         d.say("1001", "ask", s);
+       }},
+  };
+  std::string red;
+  for (const Day& day : days)
+    for (const uint32_t minutes : {5u, 60u})
+      for (const uint32_t gap : {60u, 240u, 900u}) {
+        Device dev;
+        dev.cacheMin = minutes;
+        dev.connectors = {toolServer("docs", false)};
+        dev.rules();
+        dev.say("1001", "one");
+        dev.pause(gap);
+        day.turn(dev);
+        for (int i = 0; i < 4; ++i) {
+          dev.pause(i ? gap : 60);
+          if (i == 2) ask(dev, Shape::BesideTool, 11);   // a later request of a turn that holds many blocks itself
+          else dev.say("1001", "short " + std::to_string(i));
+        }
+        const std::string less = readsLess(askedOf(dev));
+        if (!less.empty()) red += "\n  " + std::string(day.name) + ", " + std::to_string(minutes) + " min, every " + std::to_string(gap) + " s:" + less;
+      }
+  TEST_ASSERT_EQUAL_STRING("", red.substr(0, 3000).c_str());
+}
+// The same when the conversation once reached its body cap: the ladder's line stands and the open turn's thinking stays out of every
+// request, so those requests were found with the marks of before.
+static void test_fix650_97_the_ladders_line_costs_no_request_a_read() {
+  txb::Battery b{plain::Dialect::AnthropicMessages};
+  b.modelOverride = "claude-sonnet-5-5";
+  b.stablePrefix = b.longCache = true;
+  TEST_ASSERT_TRUE(b.boot().ok());
+  std::vector<Asked> sent;
+  const auto say = [&](const std::string& text, uint32_t gap, const std::vector<sp::Step>& steps) {
+    b.advance(gap);
+    const size_t from = b.model.requests().size();
+    for (const sp::Step& s : steps) b.model.push(s);
+    b.model.push(sp::say("ok"));
+    plain::TurnOutcome out;
+    TEST_ASSERT_TRUE(b.owner(text, out).ok());
+    for (size_t i = from; i < b.model.requests().size(); ++i) sent.push_back(Asked{b.model.requests()[i].body, b.epoch});
+  };
+  const auto big = [](const std::string& tag, int bytes) {
+    return sp::call("big_read", "{\"tag\":\"" + tag + "\",\"bytes\":" + std::to_string(bytes) + "}");
+  };
+  for (int i = 0; i < 4; ++i) say("read " + std::to_string(i), 60, {big("c" + std::to_string(i), 6000)});
+  b.bodyCapLimit = (uint32_t)(b.model.last().body.size() - 2000);
+  say("one more", 60, {});
+  std::vector<sp::Step> steps;
+  for (int i = 0; i < 14; ++i) {
+    const std::string n = std::to_string(i);
+    steps.push_back(sp::raw(200, R"({"id":"msg_1","type":"message","role":"assistant","model":"m","content":[)"
+                                 R"({"type":"thinking","thinking":"So.","signature":"sig)" + n + R"("},{"type":"tool_use","id":"toolu_t)" + n +
+                                 R"(","name":"big_read","input":{"tag":"t)" + n +
+                                 R"(","bytes":200}}],"stop_reason":"tool_use","stop_sequence":null,"usage":{"input_tokens":20,"output_tokens":9}})"));
+  }
+  say("work", 60, steps);
+  TEST_ASSERT_TRUE_MESSAGE(b.model.last().body.find("\"thinking\":\"So.") == std::string::npos, "the ladder's line does not stand");
+  say("short 0", 60, {});
+  say("short 1", 840, {});
+  TEST_ASSERT_EQUAL_STRING("", readsLess(sent).c_str());
+}
+// And over generated days: every request of every turn, pauses of up to 50 minutes.
+static void test_fix650_97_generated_days_read_no_less_than_before() {
+  std::string red;
+  for (uint32_t seed = 0; seed < 60; ++seed) {
+    std::mt19937 rng(9700 + seed);
+    Device dev;
+    dev.cacheMin = seed % 2 ? 5 : 60;
+    dev.connectors = {toolServer("docs", false)};
+    dev.rules();
+    dev.say("1001", "hello");
+    for (int turn = 0; turn < 7; ++turn) {
+      dev.pause(rng() % 2 ? 20 + rng() % 260 : 300 + rng() % 2700);
+      const int n = (int)(rng() % 3 ? rng() % 4 : rng() % 18);
+      std::vector<sp::Step> steps;
+      for (int i = 0; i < n; ++i) steps.push_back(sp::raw(200, generatedAnswer(rng, turn * 100 + i, false)));
+      dev.rawAnswer = generatedAnswer(rng, turn * 100 + 99, true);
+      dev.say("1001", "message " + std::to_string(turn), steps);
+    }
+    const std::string less = readsLess(askedOf(dev));
+    if (!less.empty()) red += "\n  seed " + std::to_string(seed) + ":" + less;
+  }
+  TEST_ASSERT_EQUAL_STRING("", red.substr(0, 2000).c_str());
 }
 
 // Every request that found the conversation before the lane, byte for byte: the messages part of the next message's two requests,

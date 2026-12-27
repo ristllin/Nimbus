@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "../support/scripted_provider/scripted_provider.h"
+#include "../support/tx_battery/driver.h"   // txb::Battery: a conversation that reaches its body cap (lane E2-FIX650)
 #include "nimbus/harness/plain/agents.h"   // agentReportNote: a report turn's note (lane E2-INT630)
 #include "nimbus/harness/plain/arg_types.h"   // registerMore: engine 2's `more` (lane E2-CCH2)
 #include "nimbus/harness/plain/chat_binding.h"
@@ -2212,5 +2213,8 @@ int main(int, char**) {
   RUN_TEST(lookback::test_fix650_97_the_mark_moves_from_the_length_the_provider_missed);
   RUN_TEST(lookback::test_fix650_97_generated_turns_are_found_and_only_a_miss_moves_a_mark);
   RUN_TEST(lookback::test_fix650_97_requests_that_found_it_keep_every_byte);
+  RUN_TEST(lookback::test_fix650_97_no_request_reads_less_than_before);
+  RUN_TEST(lookback::test_fix650_97_the_ladders_line_costs_no_request_a_read);
+  RUN_TEST(lookback::test_fix650_97_generated_days_read_no_less_than_before);
   return UNITY_END();
 }

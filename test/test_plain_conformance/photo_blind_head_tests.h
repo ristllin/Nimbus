@@ -11,7 +11,7 @@ struct BlindHead : Chat {
   int refused = 0;
   plain::TurnOutcome out;
   explicit BlindHead(Wire w) : Chat(Opts{w}) {
-    bindView(*this);
+    bindNamedView(*this);
     for (int t = 0; t < 3; ++t) {
       b->advance(60);
       TXB_OK(turn("four", out, album(4)));
@@ -39,7 +39,11 @@ inline void test_fix650_107_after_a_photo_refusal_no_photo_rides_for_the_rest_of
       TEST_ASSERT_TRUE_MESSAGE(c.out.delivered, at.c_str());
       TEST_ASSERT_EQUAL_MESSAGE(1, c.refused, at.c_str());
       TEST_ASSERT_EQUAL_MESSAGE(4, (int)c.at, at.c_str());
-      TEST_ASSERT_TRUE_MESSAGE(has(c.last(), "the provider refused this photo"), at.c_str());
+      TEST_ASSERT_TRUE_MESSAGE(has(saidOf(c, 9), "the provider refused this photo"), (at + saidOf(c, 9)).c_str());
+      for (int i : {0, 1}) {   // never sent, so nobody refused them: the view says that this request shows none
+        TEST_ASSERT_FALSE_MESSAGE(has(saidOf(c, i), "refused"), (at + saidOf(c, i)).c_str());
+        TEST_ASSERT_TRUE_MESSAGE(has(saidOf(c, i), "no place for a viewed photo in this request"), (at + saidOf(c, i)).c_str());
+      }
     }
 }
 
