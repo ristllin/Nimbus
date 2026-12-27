@@ -495,8 +495,10 @@ struct Call {
   bool applyUpdate(LoopRecord& l, Kind k) {
     const bool when = !a[kWhen].isNull(), every = !a[kEvery].isNull(), text = !a[kText].isNull();
     if (!when && !every && !text) return no(kNothing);
-    if ((atWhen(k) && every) || (k == Kind::Routine && when)) return no(kWrongKey);
-    if ((text && !setText(l)) || (when && !setWhen(l)) || (every && !setEvery(l))) return false;
+    if (atWhen(k) ? every : when) return no(kWrongKey);
+    if (text && !setText(l)) return false;
+    if (when && !setWhen(l)) return false;
+    if (every && !setEvery(l)) return false;
     if (when) l.consecFails = 0;                 // a new moment starts with its one short retry
     if (k == Kind::Routine) l.approved = false;   // a changed routine waits for the owner again
     return true;

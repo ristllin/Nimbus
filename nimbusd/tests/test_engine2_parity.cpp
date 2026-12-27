@@ -269,6 +269,18 @@ void caseScopes(ndtest::Ctx& c) {
   (void)h.host->say("owner", "what is my bike called?", "web");
   c.ok(askedMem == "bike" && has(h.model.last().body, "the bike is called Orca"),
        "scope memories answers through the earlier engine's search");
+  // Lane E2-SAY1: each file is searched to its end, whatever its ending, and one without text is named.
+  std::string log;
+  while (log.size() < 200000) log += "nothing to see on this line\n";
+  c.ok(h.files.put("zoo", "long.log", log + "the okapi moved to house nine\n", err) &&
+           h.files.put("zoo", "plan.pdf", "%PDF-1.4 okapi", err),
+       "a long log and a PDF are stored");
+  h.model.push(sp::call("search", R"({"query":"okapi","scope":"files"})"));
+  h.model.push(sp::say("House nine."));
+  (void)h.host->say("owner", "where is the okapi?", "web");
+  c.ok(has(h.model.last().body, "zoo/long.log") && has(h.model.last().body, "okapi moved to house nine"),
+       "a word 200 KB into a file is found");
+  c.ok(has(h.model.last().body, "not searched: zoo/plan.pdf"), "the PDF is named as not searched");
   ndtest::rmTree(dir);
 }
 

@@ -1146,18 +1146,24 @@ String loopsText() {
   String s = "Your routines:\n";
   for (const LoopRecord& l : g_loops) {
     if (!listed(l)) continue;
-    const String id = l.id.c_str();
-    s += "\xE2\x80\xA2 " + String(l.name.c_str()) + " (" + id + "): " + scheduleWords(l, now);
+    const char* const id = l.id.c_str();
+    for (const char* piece : {"\xE2\x80\xA2 ", l.name.c_str(), " (", id, "): "}) s += piece;
+    s += scheduleWords(l, now);
     if (l.createdBy == orch::CreatedBy::Agent && !l.approved) {
-      s += ", waiting for your OK: send /loop approve " + id;
+      s += ", waiting for your OK: send /loop approve ";
+      s += id;
     } else if (!l.enabled) {
-      s += ", " + clause(orch::pauseReasonText(l.pauseReason)) + " (send /loop on " + id + resumeHint(l.pauseReason);
+      s += ", ";
+      s += clause(orch::pauseReasonText(l.pauseReason));
+      s += " (send /loop on ";
+      s += id;
+      s += resumeHint(l.pauseReason);
     } else {
       // Enabled + approved: surface a live block reason (no clock, rate window,
       // caps) so a routine that is not firing never looks simply idle.
       const char* rslug; const char* rtext;
       loopReason(l, now, clk, rslug, rtext);
-      if (rtext[0]) s += ". " + String(rtext);
+      if (rtext[0]) (s += ". ") += rtext;
     }
     s += "\n";
   }

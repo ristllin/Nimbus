@@ -376,6 +376,36 @@ void test_a_voice_name_stays_with_its_provider() {
   isText("en_paul_neutral", voiceName(speak(v), "", "alloy", "cumulo"));
 }
 
+// Lane E2-SAY1: a voice is stored only when it is the one that will be heard. The property: no refusal means voiceName
+// gives that very voice for the row that speaks.
+void test_a_voice_that_would_not_be_heard_is_refused_with_the_reason() {
+  static const char kOpenai[] = R"([{"value":"alloy","label":"Alloy - neutral"},{"value":"ash","label":"Ash - male"}])";
+  static const char kMistral[] = R"([{"value":"en_paul_neutral","label":"Paul"},{"value":"gb_jane_neutral","label":"Jane"}])";
+  const auto speak = [](const AbilityView& v) { return abilityRoute(Ability::VoiceOut, v); };
+  AbilityView openai = with({Who::OpenAI, Who::Mistral}), mistral = with({Who::Mistral}), router = cumulo();
+  openai.voiceOutProv = "openai";
+  mistral.voiceOutProv = "openai";   // chosen, but its key is gone: Mistral speaks
+  router.voiceOutProv = "cumulo";
+  for (const AbilityView* v : {&openai, &mistral, &router})
+    for (const char* storedFor : {"openai", "mistral", "cumulo"})
+      for (const char* voice : {"alloy", "ash", "bella", "en_paul_neutral", "gb_jane_neutral", "en_nobody_neutral"})
+        for (bool held : {true, false}) {
+          const AbilityRoute r = speak(*v);
+          const bool m = r.wire == AbilityWire::MistralSpeech;
+          const std::string list = held ? (m ? kMistral : kOpenai) : "";
+          const std::string why = voicePickRefusal(r, voice, storedFor, list);
+          const std::string msg = std::string(whoSlug(r.who)) + ", for " + storedFor + ", " + voice + ": " + why;
+          if (why.empty()) TEST_ASSERT_EQUAL_STRING_MESSAGE(voice, voiceName(r, "", voice, storedFor).c_str(), msg.c_str());
+          if (held && list.find(std::string("\"") + voice + "\"") == std::string::npos) TEST_ASSERT_FALSE_MESSAGE(why.empty(), msg.c_str());
+          if (storedFor == std::string(whoSlug(r.who)) && list.find(std::string("\"") + voice + "\"") != std::string::npos)
+            TEST_ASSERT_TRUE_MESSAGE(why.empty(), msg.c_str());
+        }
+  isText("OpenAI has no voice bella. It has: alloy, ash", voicePickRefusal(speak(openai), "bella", "openai", kOpenai));
+  isText("The voice provider chosen is OpenAI, but Mistral speaks now.", voicePickRefusal(speak(mistral), "ash", "openai", kMistral));
+  isText("", voicePickRefusal(speak(openai), "", "openai", kOpenai));   // back to the row's own
+  isText("No provider speaks on this device now.", voicePickRefusal(AbilityRoute(), "ash", "openai", ""));
+}
+
 void test_a_refusal_is_read_for_its_word() {
   isText("model_not_priced", refusalCode(R"({"error":"router_refused","reason":"model_not_priced"})"));
   isText("model_not_found", refusalCode(R"({"error":{"message":"no such model","type":"invalid_request_error","code":"model_not_found"}})"));
@@ -957,6 +987,7 @@ int main(int, char**) {
   RUN_TEST(test_photos_memory_and_chat_only_say_who_it_is);
   RUN_TEST(test_only_a_model_or_path_that_is_not_there_goes_to_the_next_row);
   RUN_TEST(test_a_voice_name_stays_with_its_provider);
+  RUN_TEST(test_a_voice_that_would_not_be_heard_is_refused_with_the_reason);
   RUN_TEST(test_a_refusal_is_read_for_its_word);
   RUN_TEST(test_the_walk_goes_on_only_where_a_row_is_not_there);
   RUN_TEST(test_a_list_that_cannot_be_read_is_no_list);

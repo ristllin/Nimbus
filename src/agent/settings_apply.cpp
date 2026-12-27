@@ -15,6 +15,7 @@
 
 #include "../sfx/sound_fx.h"   // sfx::refreshConfig: the sound settings apply live
 #include "../sys/config_nvs.h"   // deviceName, saveDeviceName
+#include "adapters/tts_voices.h"   // heldVoices: the voices a provider has (E2-SAY1)
 #include "ability_device.h"    // view: whose key does an ability after a change, and at what price
 #include "loops_subsystem.h"   // stageWebMutation (the time zone's rebase), the end of quiet hours
 #include "model_pick.h"        // the model save rule (CUM-530)
@@ -216,7 +217,17 @@ bool after(After a, Id id, const std::string& key, int32_t v, bool ok) {
 }
 
 // A voice provider is stored only when it has a key (the page's rule): a setting that could never run is refused.
+// A voice is stored only when it is the one that will be heard (lane E2-SAY1).
+bool voiceKnown(const String& voice, std::string& err) {
+  using namespace nimbus::orch;
+  AbilityView v = ability::view();
+  v.voiceOutOn = true;   // chosen before voice replies are turned on
+  const AbilityRoute r = abilityRoute(Ability::VoiceOut, v);
+  err = voicePickRefusal(r, voice.c_str(), store::ttsProvider().c_str(), ttsvoices::heldVoices(r.wire == AbilityWire::MistralSpeech));
+  return err.empty();
+}
 bool voiceKeyed(Id id, const String& p, std::string& err) {
+  if (id == Id::TtsVoice) return voiceKnown(p, err);
   if (id != Id::TtsProv && id != Id::SttProv) return true;
   err = "That provider has no key on this device.";
   if (!(p == "cumulo" ? store::hasCumuloKey() : store::providerHasKey(p))) return false;

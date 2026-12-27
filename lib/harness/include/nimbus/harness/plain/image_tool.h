@@ -36,7 +36,7 @@ inline constexpr char kStem[] = "image";       // and its name when the prompt g
 inline constexpr char kNotAPath[] = " is not a path (project/name)";
 inline constexpr char kReadOnly[] = " is read-only here";
 inline constexpr char kSaved[] = "saved ";
-inline constexpr char kBytes[] = " bytes)";
+inline constexpr char kBytes[] = " bytes, ";   // and the size and the model it was made with (E2-SAY1)
 inline constexpr char kToSend[] = "\nNot sent yet: its path works with send, kind photo.";
 inline constexpr char kInFiles[] = "\nIt is in the Files list on ";
 inline constexpr char kShown[] = "\nIt shows in this chat with the answer.";
@@ -66,6 +66,7 @@ struct Made {
   bool ok = false;
   std::string path;       // project/name, as stored
   size_t bytes = 0;
+  std::string as;         // "1536x1024, gpt-image-2": what was asked of the service
   std::string shows;      // what it shows, when that was asked for
   Reach reach = Reach::Files;
   std::string why;        // !ok: one of the reasons above, or the service's own
@@ -135,7 +136,7 @@ inline std::string fileName(const std::string& stem, unsigned n, const char* mim
 
 inline std::string savedLine(const Made& m) {
   namespace tr = tool_results;
-  std::string s = tr::kSaved + m.path + " (" + std::to_string((unsigned long)m.bytes) + tr::kBytes;
+  std::string s = tr::kSaved + m.path + " (" + std::to_string((unsigned long)m.bytes) + tr::kBytes + m.as + ")";
   if (!m.shows.empty()) s += "\n" + m.shows;
   if (m.reach == Reach::Send) return s + tr::kToSend;
   if (m.reach == Reach::Here) return s + tr::kShown;

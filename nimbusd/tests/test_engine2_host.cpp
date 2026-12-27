@@ -497,7 +497,7 @@ void casePhotoBlind(ndtest::Ctx& c) {
   int captions = 0;
   set->transcribe = [&captions](nimbus::orch::TurnImage& it) {
     ++captions;
-    return it.tag + " (transcribed by test) a gas meter showing 18,251";
+    return it.tag + " (transcribed by test) a gas meter " + std::string(2500, 'g') + " showing 18,251";   // E2-SAY1: whole
   };
   nimbus::orch::TurnImage img;
   img.ref = "00000000000000aa";
@@ -515,7 +515,7 @@ void casePhotoBlind(ndtest::Ctx& c) {
   nimbus::orch::installImageInputLookup(nullptr);
   const std::string& body = h.model.last().body;
   c.ok(t.ending == nimbusd::PlainEnding::Reply, "the blind photo turn replies");
-  c.ok(captions == 1 && has(body, "a gas meter showing 18,251"), "the photo's one description reaches the head");
+  c.ok(captions == 1 && has(body, "ggg showing 18,251"), "the photo's one description reaches the head");
   c.ok(!has(body, "\"type\":\"image\"") && !has(body, nimbus::orch::kAttachedSuffix), "no image and no attached words go out");
   std::string why;
   c.ok(h.model.verify(why), "every scripted step was asked for: " + why);

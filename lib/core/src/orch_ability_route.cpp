@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <memory>
 
+#include "nimbus/orch/file_aids.h"        // detail::join
 #include "nimbus/orch/place_words.h"
 #include "nimbus/orch/provider_slots.h"   // findProviderSlot: a provider's label
 #include "nimbus/orch/router_refusals.h"  // readRouterAnswer
@@ -314,12 +315,16 @@ std::string usd(uint32_t micro) {   // "$0.01", "$0.003": two decimals, a third 
   return s;
 }
 
-std::string creditsWord(uint16_t n) { return std::to_string((unsigned)n) + (n == 1 ? " credit" : " credits"); }
+using aids::detail::join;
+using aids::detail::Num;
+std::string creditsWord(uint16_t n) { return join({Num(n), n == 1 ? " credit" : " credits"}); }
 
 const char* unitOf(Ability a) { return a == Ability::Search ? " a search" : a == Ability::ImageMake ? " a picture" : " a minute"; }
 
 // Mistral's own figure was not found: what the limits count, said as that.
 bool countedOnly(const AbilityRoute& r) { return r.wire == AbilityWire::MistralConversations; }
+
+std::string atMost(const AbilityRoute& r) { return r.creditsMax > r.credits ? join({", ", Num(r.creditsMax), " at most"}) : std::string(); }
 
 // The page's price line: "About 2 credits a search, 5 at most".
 std::string priceLine(Ability a, const AbilityRoute& r, const AbilityView& v) {
@@ -328,12 +333,10 @@ std::string priceLine(Ability a, const AbilityRoute& r, const AbilityView& v) {
   if (r.who == Who::Tavily) return "1 credit of your Tavily plan a search";
   if (r.credits) {
     if (isVoice(a) && r.creditsMax <= 1) return "1 credit a minute or less";
-    std::string s = "About " + creditsWord(r.credits) + unitOf(a);
-    if (r.creditsMax > r.credits) s += ", " + std::to_string((unsigned)r.creditsMax) + " at most";
-    return s;
+    return join({"About ", creditsWord(r.credits), unitOf(a), atMost(r)});
   }
   if (!r.unitMicroUsd || r.who == Who::Cumulo) return std::string();
-  return (countedOnly(r) ? "Counted as " : "About ") + usd(r.unitMicroUsd) + unitOf(a);
+  return join({countedOnly(r) ? "Counted as " : "About ", usd(r.unitMicroUsd), unitOf(a)});
 }
 
 // ---- the notice --------------------------------------------------------------------------------------------------
@@ -352,35 +355,34 @@ const char* newWords(Ability a) {
 
 // "listen to voice notes (1 credit a minute or less)": a minute's price rides in the list, no sentence of its own.
 std::string itemWords(const Item& it, const AbilityView& v) {
-  std::string s = newWords(it.ability);
-  if (!isVoice(it.ability) || isFree(it.route, v)) return s;
-  std::string p = priceLine(it.ability, it.route, v);
+  const char* const s = newWords(it.ability);
+  std::string p = !isVoice(it.ability) || isFree(it.route, v) ? std::string() : priceLine(it.ability, it.route, v);
   if (p.empty()) return s;
   if (p[0] == 'A') p[0] = 'a';
-  return s + " (" + p + ")";
+  return join({s, " (", p, ")"});
 }
 
 // " A search costs about 2 credits, 5 at most." `shortForm`: the sentence before named credits, so a figure is enough.
 std::string itemPrice(const Item& it, const AbilityView& v, bool& shortForm) {
   if (isVoice(it.ability)) return std::string();
-  const std::string what = it.ability == Ability::Search ? " A search" : " A picture";
+  const char* const what = it.ability == Ability::Search ? " A search" : " A picture";
   const AbilityRoute& r = it.route;
-  if (isFree(r, v)) return what + " is included with your Cumulo key.";
-  if (r.who == Who::Tavily) return what + " takes 1 credit of your Tavily plan.";
-  if (!r.credits) return r.unitMicroUsd ? what + (countedOnly(r) ? " is counted as " : " costs about ") + usd(r.unitMicroUsd) + "." : std::string();
-  std::string s = what + " costs about " + (shortForm ? std::to_string((unsigned)r.credits) : creditsWord(r.credits));
-  if (r.creditsMax > r.credits) s += ", " + std::to_string((unsigned)r.creditsMax) + " at most";
-  shortForm = true;
-  return s + ".";
+  if (isFree(r, v)) return join({what, " is included with your Cumulo key."});
+  if (r.who == Who::Tavily) return join({what, " takes 1 credit of your Tavily plan."});
+  if (!r.credits && !r.unitMicroUsd) return std::string();
+  const std::string cost = !r.credits ? usd(r.unitMicroUsd) : shortForm ? join({Num(r.credits)}) : creditsWord(r.credits);
+  shortForm = shortForm || r.credits;
+  return join({what, !r.credits && countedOnly(r) ? " is counted as " : " costs about ", cost, r.credits ? atMost(r) : std::string(), "."});
 }
 
-std::string withKey(const Item& it) { return std::string(" with your ") + keyName(it.route.who) + " key"; }
+std::string withKey(const Item& it) { return join({" with your ", keyName(it.route.who), " key"}); }
 
 std::string joined(const Item* items, size_t n, const AbilityView& v, bool onePayer) {
   std::string s;
   for (size_t i = 0; i < n; ++i) {
     s += i == 0 ? "" : i + 1 == n ? " and " : ", ";
-    s += itemWords(items[i], v) + (onePayer ? std::string() : withKey(items[i]));
+    s += itemWords(items[i], v);
+    if (!onePayer) s += withKey(items[i]);
   }
   return s;
 }
@@ -656,11 +658,10 @@ std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told) {
   if (!n) return std::string();
   // Cumulo charges the owner's own keys nothing: one word for all of it in place of the prices.
   const bool allFree = onePayer && isFree(items[0].route, v);
-  return "Your assistant can now " + joined(items, n, v, onePayer) + (onePayer && !allFree ? withKey(items[0]) : "") + "." +
-         (allFree ? std::string(" This is included with your Cumulo key.") : pricesOf(items, n, v)) +
-         (n == 1 ? " It's used only when needed. To turn it off, open Assistant > Abilities on "
-                 : " They're used only when needed. To turn them off, open Assistant > Abilities on ") +
-         thePage(hosted ? Place::Instance : Place::Device) + ".";
+  return join({"Your assistant can now ", joined(items, n, v, onePayer), onePayer && !allFree ? withKey(items[0]) : std::string(), ".",
+               allFree ? std::string(" This is included with your Cumulo key.") : pricesOf(items, n, v),
+               n == 1 ? " It's" : " They're", " used only when needed. To turn ", n == 1 ? "it" : "them",
+               " off, open Assistant > Abilities on ", thePage(hosted ? Place::Instance : Place::Device), "."});
 }
 
 // ---- the setting --------------------------------------------------------------------------------------------------
@@ -726,6 +727,25 @@ std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w) {
                      : a == Ability::VoiceIn   ? "listening"
                                                : "voice replies";
   return std::string("Cumulo doesn't offer ") + what + " for this key yet.";
+}
+
+std::string voicePickRefusal(const AbilityRoute& r, const std::string& voice, const std::string& storedFor, const std::string& voices) {
+  if (voice.empty()) return std::string();
+  if (!r.known) return "No provider speaks on this device now.";
+  const std::string who = keyName(r.who);
+  if (storedFor != whoSlug(r.who)) return join({"The voice provider chosen is ", keyName(whoFromSlug(storedFor)), ", but ", who, " speaks now."});
+  static const char kValue[] = "\"value\":\"";
+  std::string names;
+  for (size_t at = 0; (at = voices.find(kValue, at)) != std::string::npos;) {
+    at += sizeof(kValue) - 1;
+    const std::string_view name(voices.data() + at, voices.find('"', at) - at);
+    if (name == voice) return std::string();
+    names += names.empty() ? " It has: " : ", ";
+    names.append(name);
+  }
+  // Without a list only the name's form is known: a Mistral voice's is built with '_', an OpenAI one's never is.
+  if (voices.empty() && (r.wire == AbilityWire::MistralSpeech) == (voice.find('_') != std::string::npos)) return std::string();
+  return join({who, " has no voice ", voice, ".", names});
 }
 
 }  // namespace orch

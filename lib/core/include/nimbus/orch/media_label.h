@@ -57,8 +57,13 @@ enum class MediaClass : uint8_t {
 };
 
 // Bytes of description one item may carry in a turn. A longer description is cut
-// on a character boundary and marked, so ten photos stay a bounded turn.
+// on a character boundary and marked, so ten photos stay a bounded turn. Lane E2-SAY1:
+// room for the 900 tokens a reading is asked for (the earlier engine's image keeps 2,048).
+#if defined(ARDUINO) && (!defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1)
 constexpr size_t kMediaTextMax = 2048;
+#else
+constexpr size_t kMediaTextMax = 4096;
+#endif
 constexpr const char* kMediaCutMark = " [description cut]";
 
 struct MediaLabel {

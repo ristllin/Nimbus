@@ -107,9 +107,9 @@ struct Part {
   std::string ref;    // photo ref "p<ref8>", or a file path "project/name"
   std::string mime;   // "image/jpeg", "text/csv", ...
   uint32_t bytes = 0;
-  // A photo's note, at most kPhotoNoteMax (lane RB-H81, ruling 84 item 5): the head's note a
-  // migration carried over (v5.1.2's kImageNoteMax) or a blind host's transcription. The later-turn
-  // photo stub shows it; no tool writes it.
+  // A photo's note (lane RB-H81, ruling 84 item 5): the head's note a migration carried over (v5.1.2's
+  // kImageNoteMax) or a blind host's transcription, whole (lane E2-SAY1). Its own turn's line shows it
+  // whole; a later turn's shows kPhotoNoteMax bytes of it and says it is cut; no tool writes it.
   std::string note;
   // A photo's caption (lane E2-R4b, router design section 7): one description made at intake by the
   // owner's vision provider; the stub of a head that cannot see shows it. "" = none stored.

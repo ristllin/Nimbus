@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "nimbus/harness/plain/turn.h"
+#include "nimbus/orch/file_search.h"
 #include "nimbus/orch/notes.h"
 #include "nimbus/orch/tool_registry.h"
 #include "nimbus/orch/tx/search.h"
@@ -50,18 +51,10 @@ inline constexpr size_t kViewPageFloor = 2048;   // read_file's floor (ruling 95
 inline constexpr size_t kNotesPerPage = 5;
 inline constexpr size_t kFilesPerPage = 8;   // engine 1's files.search showed its best 8
 
-// Lane E2-P-MEM: one stored text file that holds the words (engine 1's files.search scan).
-struct FileHit {
-  std::string path;      // project/name
-  std::string excerpt;   // the window around the first matching word, on one line
-  bool outside = false;  // inbox/, agents/ or another person's file: outside content
-};
-struct FileSearch {
-  std::vector<FileHit> hits;   // best first
-  size_t scanned = 0;          // text files read (the newest first)
-  size_t candidates = 0;       // readable text files in all
-  uint64_t oldestT = 0;        // the oldest file read, epoch seconds (0: not known)
-};
+// Lane E2-P-MEM: the stored files that hold the words, best first (nimbus/orch/file_search.h: the device's and an
+// instance's one scan).
+using FileHit = nimbus::orch::FileSearchHit;
+using FileSearch = nimbus::orch::FileSearchFound;
 
 struct HistoryDeps {
   nimbus::orch::tx::TxFiles* files = nullptr;   // the transcripts (/mem/tx)
@@ -148,8 +141,8 @@ class HistoryTools {
   ToolOutput viewItem(const TurnCtx& turn, uint64_t q, size_t offset, size_t limit, const std::string& cleared = "");
   ToolOutput viewOld(const TurnCtx& turn, uint64_t row, size_t offset, size_t limit);
   ToolOutput viewPhoto(const TurnCtx& turn, const std::string& ref);
-  nimbus::orch::tx::Status photoSent(const TurnCtx& turn, const std::string& ref, std::string& when, bool& found,
-                                     nimbus::orch::tx::PhotoScan& scan);
+  nimbus::orch::tx::Status photoSent(const TurnCtx& turn, const std::string& ref, std::string& when, std::string& note,
+                                     bool& found, nimbus::orch::tx::PhotoScan& scan);
   nimbus::orch::tx::Status oldPhoto(const TurnCtx& turn, const std::string& hash, std::string& when, bool& found);
   nimbus::orch::tx::OldRows* oldFor(const TurnCtx& turn) const;
   int16_t tz(uint64_t t) const { return d_.tzAt ? d_.tzAt(t) : 0; }

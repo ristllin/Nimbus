@@ -143,6 +143,7 @@ struct FakeSettings {
   std::map<std::string, st::Value> held;
   std::vector<std::string> sets, told, proposed;
   bool refuse = false, spokenTurn = false, outsideTurn = false;
+  std::string why;   // the setter's own refusal, with refuse (E2-SAY1)
   std::vector<bool> taintSeen;   // plain::dispatchTainted() at each call (the binding's own mark)
 };
 FakeSettings* g_set = nullptr;
@@ -152,8 +153,8 @@ bool fakeSettingGet(st::Id, const std::string& k, st::Value& v) {
   v = it->second;
   return true;
 }
-bool fakeSettingSet(st::Id, const std::string& k, const st::Value& v, std::string&) {
-  if (g_set->refuse) return false;
+bool fakeSettingSet(st::Id, const std::string& k, const st::Value& v, std::string& err) {
+  if (g_set->refuse) return err = g_set->why, false;
   g_set->held[k] = v;
   g_set->sets.push_back(k);
   return true;
@@ -544,11 +545,11 @@ static void test_e2spd1_spending_figures_from_the_chat() {
   // A cap with none set yet is a new stop: at once; under 1 USD refused.
   f.v[nimbus::orch::kFigDailyCap] = 0;
   TEST_ASSERT_EQUAL_STRING("applied: dailyCap $25.00", spendCall(f, R"({"type":"config","dailyCap":2500})").c_str());
-  TEST_ASSERT_EQUAL_STRING("not applied: dailyCap", spendCall(f, R"({"type":"config","dailyCap":50})").c_str());
+  TEST_ASSERT_EQUAL_STRING("not applied: dailyCap (takes USD cents; a cap 0 or at least 100)", spendCall(f, R"({"type":"config","dailyCap":50})").c_str());
   TEST_ASSERT_EQUAL_UINT64(25 * 1000000ULL, f.v[nimbus::orch::kFigDailyCap]);
   // Not cents: refused.
-  TEST_ASSERT_EQUAL_STRING("not applied: dailyWarn", spendCall(f, R"({"type":"config","dailyWarn":-5})").c_str());
-  TEST_ASSERT_EQUAL_STRING("not applied: dailyWarn", spendCall(f, R"({"type":"config","dailyWarn":"500"})").c_str());
+  TEST_ASSERT_EQUAL_STRING("not applied: dailyWarn (takes USD cents; a cap 0 or at least 100)", spendCall(f, R"({"type":"config","dailyWarn":-5})").c_str());
+  TEST_ASSERT_EQUAL_STRING("not applied: dailyWarn (takes USD cents; a cap 0 or at least 100)", spendCall(f, R"({"type":"config","dailyWarn":"500"})").c_str());
   // Who may: never a member, an unattended turn (a routine), a group, hold-to-talk, a voice note or no chat; never
   // mixed with another knob. (A sub-agent runs at its provider with no device tool: plain/agents.h.)
   const int sets = f.sets;
@@ -703,7 +704,11 @@ static void test_e2set1_record_and_tell_only_what_changed() {
   TEST_ASSERT_TRUE(has(setCall(f, R"({"type":"config","devName":"Desk two"})"), "(after a restart)"));
   const size_t told = f.told.size();
   f.refuse = true;
-  TEST_ASSERT_EQUAL_STRING("not applied: sfxVol", setCall(f, R"({"type":"config","sfxVol":9})").c_str());
+  TEST_ASSERT_EQUAL_STRING("not applied: sfxVol (the device could not store it)", setCall(f, R"({"type":"config","sfxVol":9})").c_str());
+  // Lane E2-SAY1: the setter's own reason reaches the assistant as the page shows it.
+  f.why = "OpenAI has no voice bella. It has: alloy, ash.";
+  TEST_ASSERT_EQUAL_STRING("not applied: ttsVoice: OpenAI has no voice bella. It has: alloy, ash.",
+                           setCall(f, R"({"type":"config","ttsVoice":"bella"})").c_str());
   TEST_ASSERT_EQUAL(told, f.told.size());
   f.refuse = false;
   setCall(f, R"({"type":"config","ttsOn":true})", orch::Role::Admin, true);   // a routine: refused
@@ -798,6 +803,28 @@ static void test_led_and_lights_are_never_coerced_and_the_result_says_what_was_a
   dev.ring = false;   // a board with no LED ring: the result says where it shows
   s = moreCall(dev, R"({"name":"device_control","args":{"action":{"type":"led","mode":"pulse","brightness":40}}})");
   TEST_ASSERT_TRUE_MESSAGE(has(s, "applied: led pulse, colour 0,120,255, brightness 40, on the status screen's drawn ring (no LED ring)"), s.c_str());
+}
+
+// Lane E2-SAY1: a led pattern ends by itself (the attention hold of the battery mode); the result says when, whatever the
+// pattern; the lights action holds, so it says nothing.
+static void test_say1_a_led_pattern_says_how_long_it_holds() {
+  for (const char* mode : {"solid", "spinner", "pulse", "flash", "rainbow"})
+    for (uint32_t ms : {60000u, 120000u, 300000u}) {
+      pd::ControlDeps facts;
+      facts.lightHoldMs = ms == 60000u ? +[] { return uint32_t(60000); } : ms == 120000u ? +[] { return uint32_t(120000); }
+                                                                                         : +[] { return uint32_t(300000); };
+      ArduinoJson::JsonDocument d;
+      d["type"] = "led";
+      d["mode"] = mode;
+      const std::string s = pd::lightShown(orch::validateAction(d.as<ArduinoJson::JsonVariantConst>()), &facts);
+      TEST_ASSERT_TRUE_MESSAGE(has(s, ", for " + std::to_string(ms / 1000) + " s at most, then the usual lights"), s.c_str());
+    }
+  ArduinoJson::JsonDocument d;
+  d["type"] = "lights";
+  pd::ControlDeps facts;
+  facts.lightHoldMs = [] { return uint32_t(60000); };
+  TEST_ASSERT_EQUAL_STRING("lights full", pd::lightShown(orch::validateAction(d.as<ArduinoJson::JsonVariantConst>()), &facts).c_str());
+  TEST_ASSERT_EQUAL_STRING("lights full", pd::lightShown(orch::validateAction(d.as<ArduinoJson::JsonVariantConst>()), nullptr).c_str());
 }
 
 // E2-OWN1 review (args-4..9, item 11): the brightness the device will show; the off words read; a sibling key and an
@@ -998,5 +1025,6 @@ int main(int, char**) {
   RUN_TEST(test_a_wrong_type_argument_is_refused_with_its_type_and_description);
   RUN_TEST(test_led_and_lights_are_never_coerced_and_the_result_says_what_was_applied);
   RUN_TEST(test_e2own1_review_lights_say_what_shows_and_name_what_is_not_read);
+  RUN_TEST(test_say1_a_led_pattern_says_how_long_it_holds);
   return UNITY_END();
 }

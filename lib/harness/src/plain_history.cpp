@@ -693,15 +693,27 @@ bool HistoryTools::filesFound(const TurnCtx& turn, const std::string& project, c
   return d_.fileSearch(*turn.who, query, found);
 }
 
+namespace {
+// "f<n>", the hits already shown ("" = none of them).
+bool fileCursor(const std::string& before, size_t& start) {
+  if (before.empty()) return true;
+  if (before.size() < 2 || before.size() > 8 || before[0] != 'f' || before.find_first_not_of("0123456789", 1) != std::string::npos)
+    return false;
+  start = size_t(std::stoul(before.substr(1)));
+  return true;
+}
+// Lane E2-SAY1: the files the scan could not search, the first of them by name.
+std::string notRead(const FileSearch& found) {
+  if (!found.unread) return std::string();
+  const size_t more = found.unread - std::min(found.unread, nimbus::orch::kFileSearchNamed);
+  return R::kSearchNotRead + found.unreadNames + (more ? " +" + std::to_string(more) : std::string());
+}
+}  // namespace
+
 ToolOutput HistoryTools::searchFiles(const TurnCtx& turn, JsonObjectConst a, const std::string& query) {
   const std::string before = str(a, "before");
   size_t start = 0;
-  if (!before.empty()) {
-    if (before.size() < 2 || before.size() > 8 || before[0] != 'f' ||
-        before.find_first_not_of("0123456789", 1) != std::string::npos)
-      return fail(R::kSearchBadArgs);
-    start = size_t(std::stoul(before.substr(1)));
-  }
+  if (!fileCursor(before, start)) return fail(R::kSearchBadArgs);
   FileSearch found;
   if (!filesFound(turn, str(a, "project"), query, found)) return fail(R::kCardStopped + before);
   std::string text;
@@ -710,8 +722,9 @@ ToolOutput HistoryTools::searchFiles(const TurnCtx& turn, JsonObjectConst a, con
   for (; i < found.hits.size() && i < start + kFilesPerPage; ++i) {
     const FileHit& h = found.hits[i];
     const std::string ex = R::kCutMark + h.excerpt + R::kCutMark;
-    text += R::kSrcFile + h.path + ": " + (h.outside ? framed(ex) : ex) + "\n";
-    outside = outside || h.outside;
+    const bool from = h.outside || outsideFolder(h.path);
+    text += R::kSrcFile + h.path + ": " + (from ? framed(ex) : ex) + "\n";
+    outside = outside || from;
   }
   if (i == start) text += std::string(R::kSearchNone) + "\n";
   const size_t rest = found.hits.size() > i ? found.hits.size() - i : 0;
@@ -719,6 +732,7 @@ ToolOutput HistoryTools::searchFiles(const TurnCtx& turn, JsonObjectConst a, con
   else if (found.scanned < found.candidates)
     text += R::kSearchMore + whenOf(found.oldestT, tz(found.oldestT)) + R::kSearchBefore;
   else text += R::kSearchEnd;
+  text += notRead(found);
   logCall(turn, card_, text.size(), CallLog{kSearch, kFiles, i - start, rest > 0, "ok"});
   ToolOutput out = ok(std::move(text));
   out.outside = outside;   // an excerpt of outside content is outside content
@@ -939,13 +953,16 @@ tx::Status HistoryTools::oldPhoto(const TurnCtx& turn, const std::string& hash, 
 }
 
 // The photo `ref` of this conversation: when it was sent. scanStopped: how far back the reading went is in `scan`.
-tx::Status HistoryTools::photoSent(const TurnCtx& turn, const std::string& ref, std::string& when, bool& found,
-                                   tx::PhotoScan& scan) {
+// `note`: its reading, where a later turn's line shows only the start of it (lane E2-SAY1).
+tx::Status HistoryTools::photoSent(const TurnCtx& turn, const std::string& ref, std::string& when, std::string& note,
+                                   bool& found, tx::PhotoScan& scan) {
   tx::ReadOnlyCounted files(*d_.files, d_.nowMs, card_);
   tx::Item owner;
   scan.nowMs = d_.nowMs;
   const tx::Status st = tx::findPhoto(files, turn.chatKey, ref, owner, found, scan);
   if (found) when = whenOf(owner.t, owner.tzMinutes);
+  for (tx::Part& p : owner.parts)
+    if (p.ref == ref && p.note.size() > tx::kPhotoNoteMax) note = "\n" + tx::photoNoteShown(p.note, true);
   if (found || (!st.ok() && !scanStopped(st))) return st;
   const tx::Status old = oldPhoto(turn, ref.substr(1), when, found);
   return found || st.ok() ? old : st;
@@ -954,16 +971,16 @@ tx::Status HistoryTools::photoSent(const TurnCtx& turn, const std::string& ref, 
 ToolOutput HistoryTools::viewPhoto(const TurnCtx& turn, const std::string& ref) {
   if (ref.size() > 17 || ref.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyz", 1) != std::string::npos)
     return fail(R::kViewBadId);
-  std::string when;
+  std::string when, note;
   bool found = false;
   tx::PhotoScan scan;
-  const tx::Status st = photoSent(turn, ref, when, found, scan);
+  const tx::Status st = photoSent(turn, ref, when, note, found, scan);
   if (scanStopped(st))   // the true reason
     return fail(R::kViewPhoto + ref + " " + R::kSearchMore + whenOf(scan.readFromT, tz(scan.readFromT)) +
                 R::kSearchBefore);
   if (!st.ok()) return fail(std::string(R::kCardStopped));
   if (!found) return fail(R::kViewNoItem);
-  const std::string head = R::kViewPhoto + ref + (when.empty() ? std::string() : " " + when);
+  const std::string head = R::kViewPhoto + ref + (when.empty() ? std::string() : " " + when) + note;
   const bool shown = d_.photoReadable && d_.photoReadable(ref);
   logCall(turn, card_, head.size(), CallLog{kView, ref, shown ? size_t(1) : size_t(0), false, shown ? "ok" : "unread"});
   return shown ? ok(head + R::kViewPhotoShown) : fail(head + R::kViewPhotoUnread);

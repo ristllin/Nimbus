@@ -632,10 +632,12 @@ void run(ArduinoJson::JsonObjectConst cfg, const Caller& c, const Writer& w, Run
   for (size_t i = 0; i < steps.n; ++i) decideStep(steps.at[i], c, w);
   out.whole = keepWholeRefusals(steps);
   if (out.whole) return;
-  for (size_t i = 0; i < steps.n; ++i) {
-    Step& s = steps.at[i];
-    if (s.verdict == Verdict::Apply) s.outcome = write(*s.row, writerKey(*s.row, s.key), s.value, w, s.err);
-  }
+  for (const bool voice : {false, true})   // the voice last: it is checked against the provider that speaks by then
+    for (size_t i = 0; i < steps.n; ++i) {
+      Step& s = steps.at[i];
+      if (s.verdict != Verdict::Apply || (s.row->id == Id::TtsVoice) != voice) continue;
+      s.outcome = write(*s.row, writerKey(*s.row, s.key), s.value, w, s.err);
+    }
 }
 
 }  // namespace settings

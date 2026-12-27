@@ -7,6 +7,7 @@
 #include <initializer_list>
 #include <vector>
 
+#include "nimbus/orch/file_search.h"   // namesPdf
 #include "nimbus/orch/rbac.h"   // effectiveQuota - the per-person byte limit
 #include "nimbus/orch/tx/rules.h"   // looksLikeStub - a stub line is never content (E2-VERB)
 #include "nimbus/utf8.h"        // utf8Lead, utf8CapLen - cuts on character boundaries
@@ -208,13 +209,6 @@ uint64_t hashOf(std::string_view bytes) { return fnvContinue(kFnvBasis, bytes); 
 size_t countLines(std::string_view s) {
   const size_t nl = size_t(std::count(s.begin(), s.end(), '\n'));
   return nl + ((!s.empty() && s.back() != '\n') ? 1 : 0);
-}
-
-bool isPdf(std::string_view name) {
-  if (name.size() < 4) return false;
-  std::string ext(name.substr(name.size() - 4));
-  for (char& c : ext) c = char(std::tolower((unsigned char)c));
-  return ext == ".pdf";
 }
 
 // list_files' prefix: each segment mapped like a stored one, '/' kept.
@@ -510,7 +504,7 @@ bool FileTools::textFile(Target& t, const Principal& who, std::string& err) {
     return (err = fill(t.rule.writable && callerWrites(who) ? R::kNoFileYet : R::kNoFile, {t.path()})).empty();
   const FileKind kind = fileKindForName(t.sp.name);
   const std::string size = num(t.entry.bytes);
-  if (isPdf(t.sp.name)) return (err = fill(R::kPdf, {t.path(), size})).empty();
+  if (namesPdf(t.sp.name)) return (err = fill(R::kPdf, {t.path(), size})).empty();
   if (kind == FileKind::Image || kind == FileKind::Audio)
     return (err = fill(R::kNotText, {t.path(), fileKindName(kind), size})).empty();
   std::string head;

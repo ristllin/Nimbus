@@ -140,6 +140,8 @@ static void fetchOnce(void*) {
 
 void begin() {}  // no resident task: the fetch is spawned on demand (voicesJson)
 
+const char* heldVoices(bool mistral) { return !mistral ? kOpenaiStatic : g_have ? g_mistralLive.c_str() : ""; }
+
 String voicesJson(const String& provider) {
   if (provider == "openai") return String(kOpenaiStatic);
   // mistral (default): live once cached, else fallback + spawn a one-shot fetch.

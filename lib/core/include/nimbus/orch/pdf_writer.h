@@ -14,7 +14,8 @@
 //   a blank line separates paragraphs; any other line is body text, word-wrapped
 //
 // Text, headings and simple tables only: no images, charts or links (those need a
-// provider sandbox). Characters outside WinAnsi print as '?'.
+// provider sandbox). A common sign outside WinAnsi gets a plain equivalent (an arrow "->"), any other character
+// prints as '?', and the result counts and names those.
 //
 // The PDF is STREAMED to `sink` as it is laid out, one page at a time, so the device
 // never holds the whole file: RAM use is one page's content stream (a few KB) plus
@@ -32,6 +33,9 @@ struct PdfResult {
   int pages = 0;
   size_t bytes = 0;      // bytes handed to the sink
   std::string error;     // owner-facing reason when !ok
+  // Lane E2-SAY1: the characters of title and text that print as '?', how many, and which (each once, the first ten or so).
+  size_t lost = 0;
+  std::string lostChars;
 };
 
 // Receives the PDF bytes in order; false aborts the write (the result says why).

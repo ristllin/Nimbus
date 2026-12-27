@@ -161,7 +161,7 @@ struct Past {
     TEST_ASSERT_TRUE(log.appendBulk(turn, text, r.handle).ok());
     return put(r);
   }
-  void photo(const std::string& ref, uint64_t t) {
+  void photo(const std::string& ref, uint64_t t, const std::string& note = std::string()) {
     ++turn;
     tx::Item u;
     u.kind = tx::ItemKind::User;
@@ -170,6 +170,7 @@ struct Past {
     tx::Part p;
     p.ref = ref;
     p.mime = "image/jpeg";
+    p.note = note;
     u.parts.push_back(p);
     put(u);
   }
@@ -954,6 +955,48 @@ static void test_e2z59_r5_a_cut_never_splits_a_prefixed_id() {
   const plain::ToolOutput page = call(h, closed, "view", "{\"id\":\"c0r" + std::to_string(sq) + "\",\"offset\":" +
                                                          std::to_string(onR) + "}");
   TEST_ASSERT_TRUE_MESSAGE(has(page.text, "\nc0r52 (Sun 6 Dec"), page.text.c_str());
+}
+
+static plain::HistoryDeps shedFiles(size_t scanned, size_t candidates);
+
+// Lane E2-SAY1: a reading longer than its later row shows is given whole by view, before the words the wire reads.
+static void test_say1_view_gives_a_photos_whole_reading() {
+  txb::MemFiles files;
+  Past p(files, "1001");
+  p.photo("p0123456789abcdef", kNow - 3600, "(transcribed by test) " + std::string(3000, 'r') + " TOTAL 41.90");
+  p.photo("p0123456789abcde0", kNow - 3500, "(transcribed by test) a cat");
+  plain::HistoryDeps d;
+  d.files = &files;
+  d.photoReadable = [](const std::string&) { return true; };
+  plain::HistoryTools h(d);
+  const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+  const plain::ToolOutput v = call(h, turnOf("1001", "1001", owner), "view", R"({"id":"p0123456789abcdef"})");
+  TEST_ASSERT_TRUE_MESSAGE(has(v.text, "\n(transcribed by test) rrr") && has(v.text, " TOTAL 41.90: shown here"), v.text.c_str());
+  TEST_ASSERT_EQUAL_STRING("p0123456789abcdef", plain::viewedPhoto("view", v.text).c_str());
+  const plain::ToolOutput s = call(h, turnOf("1001", "1001", owner), "view", R"({"id":"p0123456789abcde0"})");
+  TEST_ASSERT_FALSE_MESSAGE(has(s.text, "a cat"), "the row shows a short one whole");
+}
+
+// Lane E2-SAY1: a file the search could not read is named after the results, more than three with their count.
+static void test_say1_files_that_were_not_searched_are_named() {
+  for (size_t unread : {size_t(0), size_t(2), size_t(3), size_t(5)}) {
+    txb::MemFiles files;
+    plain::HistoryDeps d = shedFiles(12, 12);
+    const auto scan = d.fileSearch;
+    d.fileSearch = [scan, unread](const orch::Principal& who, const std::string& q, plain::FileSearch& out) {
+      const bool ok = scan(who, q, out);
+      out.unread = unread;
+      if (unread) out.unreadNames = "docs/a.pdf, docs/b.docx";
+      return ok;
+    };
+    d.files = &files;
+    plain::HistoryTools h(d);
+    const orch::Principal owner = orch::principalForRole("1001", orch::Role::Admin);
+    const std::string t = call(h, turnOf("1001", "1001", owner), "search", R"({"query":"shed key","scope":"files"})").text;
+    TEST_ASSERT_EQUAL_MESSAGE(unread != 0, has(t, "\nnot searched: docs/a.pdf, docs/b.docx"), t.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(unread > 3, has(t, "docx +"), t.c_str());
+    if (unread > 3) TEST_ASSERT_TRUE_MESSAGE(has(t, "docx +2"), t.c_str());
+  }
 }
 
 static void test_a_photo_of_this_conversation_is_shown_again_in_the_view_result() {
@@ -5169,6 +5212,8 @@ int main(int, char**) {
   RUN_TEST(test_e2z59_r4_a_torn_segment_before_the_first_real_one_still_proves_eviction);
   RUN_TEST(test_e2z59_r5_a_cut_never_splits_a_prefixed_id);
   RUN_TEST(test_a_photo_of_this_conversation_is_shown_again_in_the_view_result);
+  RUN_TEST(test_say1_view_gives_a_photos_whole_reading);
+  RUN_TEST(test_say1_files_that_were_not_searched_are_named);
   RUN_TEST(test_notes_scope_finds_unpinned_notes_by_words);
   RUN_TEST(test_the_excerpt_shows_the_line_that_matched);
   RUN_TEST(test_with_search_and_view_registered_every_text_naming_them_is_true);

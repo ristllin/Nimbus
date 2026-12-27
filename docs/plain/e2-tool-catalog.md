@@ -9,7 +9,7 @@ commands are in [Tools and commands](e2-tools-and-commands.md).
 
 | Tool | Arguments |
 |---|---|
-| `read_file` | `path`; `offset` and `limit` page; `tail` gives the last rows; `column` with `from` and `to` keeps matching CSV rows. |
+| `read_file` | `path`; `offset` and `limit` page; `tail` gives the last rows; `column` keeps the CSV rows equal to `from`, or between `from` and `to`. |
 | `write_file` | `path`, `content`; `if_exists` is `fail` (default) or `replace`. |
 | `append_file` | `path`, `text`. |
 | `edit_file` | `path`, `old`, `new`; `all` or `line` when `old` is there more than once. Files up to 1 MB. |

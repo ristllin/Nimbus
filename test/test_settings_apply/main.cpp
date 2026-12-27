@@ -82,9 +82,15 @@ nimbus::orch::AbilityView view(nimbus::orch::PaidSeam) {   // every key is saved
   if (fake::offered)
     nimbus::orch::parseRouterAbilities(R"({"v":1,"abilities":[{"id":"web_search","open":true},{"id":"image","open":true},
       {"id":"voice_in","open":true},{"id":"voice_out","open":true}]})", v.router);
+  v.voiceOutProv = v.voiceInProv = fake::get("ttsProv", "mistral");
   return v;
 }
 }  // namespace ability
+namespace ttsvoices {   // Mistral's list was not read yet
+const char* heldVoices(bool mistral) {
+  return mistral ? "" : R"([{"value":"alloy","label":"Alloy - neutral"},{"value":"ash","label":"Ash - male"}])";
+}
+}  // namespace ttsvoices
 namespace store {
 #define FAKE_STR(G, S, slot)                                        \
   String G() { return String(fake::get(slot).c_str()); }            \
@@ -96,7 +102,8 @@ namespace store {
   bool G() { return fake::geti(slot) != 0; }                          \
   bool S(bool v) { return fake::put(slot, v ? "1" : "0"); }
 FAKE_STR(ttsVoice, setTtsVoice, "ttsVoice")
-FAKE_STR(ttsProvider, setTtsProvider, "ttsProv")
+String ttsProvider() { return String(fake::get("ttsProv", "mistral").c_str()); }   // TTS_DEFAULT_PROVIDER
+bool setTtsProvider(const String& v) { return fake::put("ttsProv", v.c_str()); }
 FAKE_STR(sttProvider, setSttProvider, "sttProv")
 FAKE_STR(sfxTheme, setSfxTheme, "sfxTheme")
 FAKE_STR(subPriority, setSubPriority, "subPrio")
@@ -296,6 +303,7 @@ std::string fittingWords(const st::Row& r, bool high) {
       {st::Check::ProviderCents, {"openai:500", "openai:900"}},
       {st::Check::ModelPick, {"gpt-x", "gpt-y"}},
       {st::Check::VoiceProv, {"openai", "mistral"}}};
+  if (r.id == st::Id::TtsVoice) return high ? "gb_jane_neutral" : "en_paul_neutral";   // the default provider's own form
   if (r.check == st::Check::ModelRate && std::string(r.key) == "mrate2")
     return high ? "openai:3:4:5:6:7:gpt-y" : "openai:1:2:3:4:5:gpt-x";
   const auto& t = kText.at(r.check);
@@ -349,6 +357,39 @@ static void test_every_row_has_one_setter_and_reads_back_what_it_stored() {
       TEST_ASSERT_EQUAL_STRING_MESSAGE(v.s.c_str(), back.s.c_str(), key.c_str());
       TEST_ASSERT_EQUAL_STRING_MESSAGE(fittingText(r, high).c_str(), agent::settings::currentText(key).c_str(), key.c_str());
     }
+  }
+}
+
+// Lane E2-SAY1: a voice the speaking provider does not have is not "applied": refused with the ones it has. With the
+// provider in the same action it is checked against that one, whatever the order of the two keys.
+static void test_a_voice_is_stored_only_when_it_will_be_heard() {
+  struct Row { const char *prov, *action, *voice, *why; };
+  const Row kRows[] = {
+      {"openai", R"({"ttsVoice":"ash"})", "ash", ""},
+      {"openai", R"({"ttsVoice":"bella"})", "", "OpenAI has no voice bella. It has: alloy, ash"},
+      {"openai", R"({"ttsVoice":"en_paul_neutral"})", "", "OpenAI has no voice en_paul_neutral. It has: alloy, ash"},
+      {"mistral", R"({"ttsVoice":"en_paul_neutral"})", "en_paul_neutral", ""},
+      {"mistral", R"({"ttsVoice":"alloy"})", "", "Mistral has no voice alloy."},
+      {"mistral", R"({"ttsVoice":"ash","ttsProv":"openai"})", "ash", ""},
+      {"mistral", R"({"ttsProv":"openai","ttsVoice":"ash"})", "ash", ""},
+      {"openai", R"({"ttsVoice":"ash","ttsProv":"mistral"})", "", "Mistral has no voice ash."}};
+  for (const Row& r : kRows) {
+    fake::reset();
+    fake::put("ttsProv", r.prov);
+    ArduinoJson::JsonDocument d;
+    TEST_ASSERT_FALSE(deserializeJson(d, r.action));
+    st::Caller k;
+    k.owner = true;
+    k.chat = "1001";
+    st::Run run;
+    st::run(d.as<ArduinoJson::JsonObjectConst>(), k, agent::settings::deviceWriter(), run);
+    TEST_ASSERT_FALSE_MESSAGE(run.whole, r.action);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(r.voice, fake::get("ttsVoice").c_str(), r.action);
+    for (const st::Step& s : run.steps)
+      if (s.row->id == st::Id::TtsVoice) {
+        TEST_ASSERT_EQUAL_MESSAGE(int(*r.why ? st::Outcome::NotSaved : st::Outcome::Applied), int(s.outcome), r.action);
+        TEST_ASSERT_EQUAL_STRING_MESSAGE(r.why, s.err.c_str(), r.action);
+      }
   }
 }
 
@@ -533,6 +574,7 @@ static void test_a_later_key_compares_with_what_an_earlier_one_staged() {
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_every_row_has_one_setter_and_reads_back_what_it_stored);
+  RUN_TEST(test_a_voice_is_stored_only_when_it_will_be_heard);
   RUN_TEST(test_a_refused_write_stores_nothing);
   RUN_TEST(test_an_ability_is_told_by_the_page_and_never_by_the_assistant);
   RUN_TEST(test_a_fresh_device_reads_defaults_and_takes_the_first_change);

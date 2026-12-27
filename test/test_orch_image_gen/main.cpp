@@ -104,6 +104,24 @@ static void test_the_picture_request_is_one_small_jpeg_of_the_routes_model() {
   TEST_ASSERT_EQUAL_STRING("medium", d["quality"] | "");   // a word the service would refuse
 }
 
+// Lane E2-SAY1: any size is asked for as the nearest one the models make: by its shape or its word.
+static void test_a_size_goes_to_the_nearest_one_that_exists() {
+  struct Row { const char* asked; const char* made; };
+  const Row kRows[] = {{"", "1024x1024"}, {"auto", "auto"}, {"1024x1024", "1024x1024"}, {"1536x1024", "1536x1024"},
+                       {"1024x1536", "1024x1536"}, {"512x512", "1024x1024"}, {"2048x2048", "1024x1024"}, {"1920x1080", "1536x1024"},
+                       {"1080x1920", "1024x1536"}, {"1792x1024", "1536x1024"}, {"16:9", "1536x1024"}, {"9:16", "1024x1536"},
+                       {"3:2", "1536x1024"}, {"4:3", "1536x1024"}, {"6:5", "1024x1024"}, {"1:1", "1024x1024"},
+                       {"1920 x 1080", "1536x1024"}, {"1920\xC3\x97" "1080", "1536x1024"}, {"landscape", "1536x1024"},
+                       {"Wide", "1536x1024"}, {"portrait", "1024x1536"}, {"tall", "1024x1536"}, {"square", "1024x1024"},
+                       {"large", "1024x1024"}, {"99999999999x1", "1536x1024"}, {"1024", "1024x1024"}, {"0x0", "1024x1024"}};
+  for (const Row& r : kRows) {
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(r.made, imageSizeFor(r.asked), r.asked);
+    ArduinoJson::JsonDocument d;
+    TEST_ASSERT_FALSE(deserializeJson(d, imageRequestBody(pictureRoute(Who::OpenAI), "x", r.asked, "")));
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(r.made, d["size"] | "", "the request and the result name one size");
+  }
+}
+
 static void test_the_assistants_model_counts_only_with_an_own_key_and_never_an_ended_one() {
   const AbilityRoute own = pictureRoute(Who::OpenAI), via = pictureRoute(Who::Cumulo);
   TEST_ASSERT_EQUAL_STRING("gpt-image-2.6-sunburst", imageRouteFor(own, "gpt-image-2.6-sunburst").model.c_str());
@@ -168,5 +186,6 @@ int main(int, char**) {
   RUN_TEST(test_body_defaults_to_gpt_image_1);
   RUN_TEST(test_body_escapes_prompt_and_dalle_no_quality);
   RUN_TEST(test_body_has_no_raw_control_byte);
+  RUN_TEST(test_a_size_goes_to_the_nearest_one_that_exists);
   return UNITY_END();
 }

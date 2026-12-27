@@ -12,13 +12,13 @@ Every request carries these tools:
 
 | Tool | What it does |
 |---|---|
-| `read_file` | Reads a file by path (`project/name`) with exact paging: size, lines, sha8 and the bytes shown; `next_offset` when more remains. On a CSV, `column` with `from` and `to` keeps the matching rows. |
+| `read_file` | Reads a file by path (`project/name`) with exact paging: size, lines, sha8 and the bytes shown; `next_offset` when more remains. On a CSV, `column` keeps the rows equal to `from`, or between `from` and `to`. |
 | `write_file` | Creates or replaces a file. `if_exists` is `fail` (the default) or `replace`. |
 | `append_file` | Adds text to the end of a file, creating it if missing. |
 | `edit_file` | Exact find and replace. No match, or several matches without `all` or `line`, is an error that lists the match lines. |
 | `list_files` | Files newest first under a prefix (a project, or `project/` and the start of a name), up to 40, with a true count of the rest. |
 | `note` | Sets or removes one note (`key: value`). `kind` is `rule` or `fact`; `pin` true keeps it in every request, false keeps it for search. |
-| `search` | Searches by words: this chat's history (the default), the unpinned notes (`notes`), text files (`files`) or the earlier engine's memories (`memories`, by meaning). |
+| `search` | Searches by words: this chat's history (the default), the unpinned notes (`notes`), stored files (`files`, each to its end; one that holds no readable text is named) or the earlier engine's memories (`memories`, by meaning). |
 | `web_search` | Searches the web. Results are outside content. |
 | `view` | Opens one stored item in full by id: `r...` (a message or a result), `m...` (the earlier engine's message), `p...` (a photo, shown again). |
 | `send` | Sends to this chat, or an allowed chat by id: `text`, `file` (the file itself, a picture too) or `photo` (by path), or `voice`. Several files go out in order; a caption over 1,024 characters goes on as a text message. |

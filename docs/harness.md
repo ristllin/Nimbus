@@ -677,6 +677,14 @@ the same request, and none of them drops anything without a line that names it.
   A new photo that the model does not take as an image, past its row's photos a request or in a format the row does not
   name, comes with its description. The hosted daemon installs no lookup of the stored lists: there the compiled table and
   the name rule answer alone, so a model that only its provider's list says sees photos gets the descriptions.
+- **A photo's description** (lane E2-SAY1): the turn the photo came with carries the whole reading (900 tokens at most;
+  one message's readings together 24,000 bytes, a photo past them its first 270 bytes with a mark and how it is read
+  again). A later turn's line has the first 270 bytes, says "(description cut)" where there is more, and names the
+  photo's id: `view` gives a model without sight the whole reading again.
+- **What a tool says it did** (lane E2-SAY1): a search in files reads every file to its end within 20 seconds and names
+  the ones it could not read ("not searched: docs/plan.pdf"); a picture is asked for in the size nearest to the one
+  wanted, and its line names the size and the model used; a setting that is not taken carries the device's reason; a
+  voice the speaking provider does not have is refused with the names it has; a light pattern says how long it holds.
 - **Photos and a backup** (lane E2-FBK1): when a message brings photos, the backups that see them are asked before those
   that do not, each group in the owner's order (`FailoverAsk::photos`, at the start past a held head and inside a turn).
   Photos of an earlier message change nothing in it. When the answer came from a backup whose request did not carry

@@ -80,8 +80,10 @@ AbilityRoute imageRouteFor(AbilityRoute route, const std::string& model);
 bool eachImageRoute(const AbilityView& v, const std::string& asked, const std::function<Tried(const AbilityRoute&)>& one);
 // The quality asked for, else the route's, else medium.
 std::string imageQuality(const AbilityRoute& route, const std::string& asked);
-// The body of POST /v1/images/generations: one picture of the route's model, as a JPEG. A size the models do not take
-// is asked for as 1024x1024.
+// The size asked for, else the nearest the models make (lane E2-SAY1): "1920x1080", "16:9" and "landscape" are
+// 1536x1024; no size, or one that says nothing, is 1024x1024.
+const char* imageSizeFor(const std::string& asked);
+// The body of POST /v1/images/generations: one picture of the route's model, as a JPEG, in imageSizeFor's size.
 std::string imageRequestBody(const AbilityRoute& route, const std::string& prompt, const std::string& size,
                              const std::string& quality);
 // The kind of file asked for. The stored file's kind follows its bytes (plain/image_tool.h fileName).

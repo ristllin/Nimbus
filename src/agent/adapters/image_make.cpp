@@ -12,6 +12,7 @@
 #include "../ability_device.h"       // view, doorOf, routeRefused
 #include "../provider_gate.h"        // the one per-provider park
 #include "b64_stream.h"              // base64 from the socket into memory
+#include "nimbus/orch/file_aids.h"   // detail::join
 #include "nimbus/orch/image_gen.h"
 #include "nimbus/orch/router_refusals.h"   // readRouterAnswer
 #include "nimbus/orch/seam_meter.h"
@@ -157,6 +158,7 @@ struct Row {
     if (!whole) return failed(p, len >= kPictureMax ? tr::kTooLarge : tr::kNoPicture);
     p.bytes = std::move(room);
     p.len = len;
+    p.as = orch::aids::detail::join({orch::imageSizeFor(ask.size), ", ", route.model});   // E2-SAY1
     alogf("image: %s %s, %u bytes", payer(), route.model.c_str(), (unsigned)len);
     orch::Tried t;
     t.ok = true;

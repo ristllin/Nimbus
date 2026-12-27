@@ -5,7 +5,8 @@
 #include "nimbus/harness/plain/photo_sight.h"
 #include "nimbus/harness/plain/wire.h"
 #include "nimbus/orch/turn_images.h"
-#include "nimbus/orch/tx/item.h"   // Part, kPhotoNoteMax
+#include "nimbus/orch/tx/item.h"    // Part
+#include "nimbus/orch/tx/rules.h"   // photoNoteShown
 
 // plain/chat_photos.h - a message's photos into an engine-2 turn (lane E2-CHAT). The channel keeps
 // each photo's bytes for the turn in the old engine's photo set (nimbus::orch::TurnImages, the
@@ -24,21 +25,20 @@ namespace plain {
 inline std::string photoPartRef(const nimbus::orch::TurnImage& img) { return "p" + img.ref; }
 
 // Photo i's description for a blind head: its fallback segment (made once, on first use) without
-// the bracket, on a character at most tx::kPhotoNoteMax: "(transcribed by <provider>) <text>", or
-// "(not read: <why>)" when no provider could read it.
+// the bracket, whole (lane E2-SAY1: its first 270 bytes stood for a whole receipt, without a mark):
+// "(transcribed by <provider>) <text>", or "(not read: <why>)" when no provider could read it.
 inline std::string photoCaption(nimbus::orch::TurnImages& set, size_t i) {
   const std::string& fb = set.fallbackOf(i);
   const std::string& tag = set.items[i].tag;
   size_t from = !tag.empty() && fb.compare(0, tag.size(), tag) == 0 ? tag.size() : 0;
   while (from < fb.size() && fb[from] == ' ') ++from;
-  std::string out = fb.substr(from);
-  if (out.size() > nimbus::orch::tx::kPhotoNoteMax) {
-    size_t n = nimbus::orch::tx::kPhotoNoteMax;
-    while (n > 0 && ((unsigned char)out[n] & 0xC0) == 0x80) --n;
-    out.resize(n);
-  }
-  return out;
+  return fb.substr(from);
 }
+
+// The readings of one message together: its stored line is one of at most 60,000 bytes (tx::kMaxLineBytes), and a longer
+// one is refused, with a message's own text of up to 32,768 in it. Six readings of 900 tokens fit; a photo past them has
+// the short form, which says that it is cut and how the photo is read again whole.
+inline constexpr size_t kPhotoNotesMax = 24000;
 
 // The Image parts of `set` for a turn on (host, model). A photo the head does not take as an image (seesPhotos) carries
 // photoCaption as its note.
@@ -46,6 +46,7 @@ inline std::vector<nimbus::orch::tx::Part> photoParts(nimbus::orch::TurnImages* 
                                                      const std::string& model) {
   std::vector<nimbus::orch::tx::Part> out;
   if (!set) return out;
+  size_t notes = 0;
   for (size_t i = 0; i < set->items.size(); ++i) {
     const nimbus::orch::TurnImage& img = set->items[i];
     if (!img.bytes || !img.len || img.ref.empty()) continue;
@@ -55,6 +56,9 @@ inline std::vector<nimbus::orch::tx::Part> photoParts(nimbus::orch::TurnImages* 
     p.mime = img.mime;
     p.bytes = (uint32_t)img.len;
     if (!seesPhotos(host, model, &img.mime, out.size())) p.note = photoCaption(*set, i);
+    if (p.note.size() > nimbus::orch::tx::kPhotoNoteMax && notes + p.note.size() > kPhotoNotesMax)
+      p.note = nimbus::orch::tx::photoNoteShort(p.note);
+    notes += p.note.size();
     out.push_back(p);
   }
   return out;

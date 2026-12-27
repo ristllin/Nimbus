@@ -57,6 +57,7 @@
 #include "nimbus/orch/tool_registry.h"
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "nimbus/harness/plain/chat_commands.h"   // fetchFailedLine (E2-SAY1)
+#include "../sys/poll_watch.h"
 #endif
 
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
@@ -1760,6 +1761,32 @@ void runScanFetch(nimbus::orch::FetchReq req) {
 
 }  // namespace (the agent-tools block reopens below; searchText has the header's linkage)
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SAY1: the shared scan over the card's files, under one hold, for 20 s at most: the rest is said to be unread.
+bool searchText(const std::string& qy, const std::string& proj, const nimbus::orch::Principal& who,
+                nimbus::orch::FileSearchFound& out) {
+  constexpr uint32_t kWallMs = 20000;
+  memory::Lock g;
+  if (!available()) return false;
+  const uint32_t t0 = millis();
+  File f;
+  const nimbus::orch::FileEntry* open = nullptr;
+  nimbus::orch::FileSearchIo io;
+  io.read = [&](const nimbus::orch::FileEntry& e, uint64_t at, size_t len, std::string& part) {
+    if (open != &e) f = memory::dataFs().open(pathOf(e.project, e.name).c_str(), FILE_READ);
+    open = &e;
+    part.resize(len);
+    return f && f.seek((uint32_t)at) && f.read(reinterpret_cast<uint8_t*>(&part[0]), len) == len;
+  };
+  io.goOn = [t0] {
+    nimbus::pollwatch::beat("file search");
+    vTaskDelay(1);   // the task this scan keeps off its core gets a tick (lane E2-Z72)
+    return millis() - t0 < kWallMs;
+  };
+  out = nimbus::orch::searchFiles(g_store, who, proj, qy, io);
+  return true;
+}
+#else
 // files.search's scan (lane E2-P-MEM moved it out of registerTools unchanged, so engine 2's search
 // scope files runs the same code): the newest kSearchScanMax text docs the caller may read, each read
 // size-limited, ranked by textMatchScore (the shared lexical.h word rule, CUM-515), each with a snippet
@@ -1819,6 +1846,7 @@ bool searchText(const std::string& qy, const std::string& proj, const nimbus::or
   out.candidates = candidates;
   return true;
 }
+#endif
 
 // files.send's delivery (engine 1), shared with engine 2's send (lane E2-P-OUT1). The file is
 // addressed by EXACT project/name and then MAILED: its siblings (files.list, files.stat) filter by
@@ -1948,6 +1976,7 @@ void registerTools() {
           },
           R"({"type":"object","properties":{"project":{"type":"string"},"name":{"type":"string"},"offset":{"type":"number"},"tail":{"type":"number"},"column":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"}},"required":["project","name"]})");
 #endif
+#if !defined(NIMBUS_ENGINE) || NIMBUS_ENGINE == 1
   // Content search: the head asks "which of my saved docs mention X" without
   // knowing exact names. Scans TEXT doc bodies only (readable by the caller),
   // ranks by textMatchScore (the shared lexical.h word rule, CUM-515: how many
@@ -1987,6 +2016,7 @@ void registerTools() {
             return nimbus::orch::ToolResult::ok(out);
           },
           R"({"type":"object","properties":{"query":{"type":"string"},"project":{"type":"string"}},"required":["query"]})");
+#endif
   reg.add("artifact.save",
           "Persist a TEXT artifact (report, summary, document) into the durable store: "
           "SD /mem/files/<project>/<name>. Survives reboots; never auto-deleted. Use a "
@@ -2489,6 +2519,7 @@ __attribute__((noinline)) static plain::image_tool::Made storeNewImage(const pla
   m.ok = true;
   m.path = project + "/" + name;
   m.bytes = p.len;
+  m.as = p.as;
   if (agent::orchestrator::fileSendForTurn()) m.reach = it::Reach::Send;
   return m;
 }

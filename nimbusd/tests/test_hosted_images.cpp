@@ -132,7 +132,7 @@ void caseWeb(ndtest::Ctx& c) {
   requestOverCumulo(c, i.lastPaid());
   c.ok(i.stored() == std::vector<std::string>{"images/a-red-cat.jpg"} && i.holds("a-red-cat.jpg", kJpeg),
        "it is stored under the words it was asked with");
-  c.ok(has(ndtest::plain(i.model.last().body), "saved images/a-red-cat.jpg (310 bytes)") && has(i.model.last().body, "It shows in this chat with the answer."),
+  c.ok(has(ndtest::plain(i.model.last().body), "saved images/a-red-cat.jpg (310 bytes, 1536x1024, ") && has(i.model.last().body, "It shows in this chat with the answer."),
        "the head reads where it is and that it shows");
   c.ok(has(got, "\"reply\":\"Here is your cat.\"") && has(got, "\"file\":\"images/a-red-cat.jpg\""), "the answer of this turn carries it: " + got);
   const std::string ring = i.call("GET", "/api/replies").status == 404 ? i.ring() : ndtest::plain(i.call("GET", "/api/replies").body);
@@ -473,7 +473,7 @@ void caseDescribe(ndtest::Ctx& c) {
                                  "{\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"A red cat on a wall.\"}]}],"
                                  "\"choices\":[{\"message\":{\"content\":\"A red cat on a wall.\"}}],\"usage\":{\"input_tokens\":9,\"output_tokens\":5}}"));
   std::string r = i.turn("{\"prompt\":\"A red cat\",\"path\":\"images/cat.png\",\"describe\":true}");
-  c.ok(has(r, "bytes)\\nA red cat on a wall."), "the head reads what it shows: " + r.substr(r.size() > 900 ? r.size() - 900 : 0));
+  c.ok(has(r, "bytes, 1024x1024, ") && has(r, ")\\nA red cat on a wall."), "the head reads what it shows: " + r.substr(r.size() > 900 ? r.size() - 900 : 0));
   i.http.script.push_back(answer("api.openai.com", kImages, 404, "{\"error\":{\"code\":\"model_not_found\"}}"));
   i.http.takesS = 80;
   i.http.script.push_back(picture(kJpeg, "api.openai.com"));

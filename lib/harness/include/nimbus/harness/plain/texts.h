@@ -43,8 +43,8 @@ inline constexpr char kReplyForm[] = "Replies are Telegram messages: short and p
 inline constexpr char kChannelWeb[] =
     "[device] This message came from the device's web chat: Markdown renders; keep replies short.";
 inline constexpr char kChannelVoice[] =
-    "[device] This message came by hold-to-talk: the reply shows on the screen and is spoken when voice replies "
-    "are on; plain short sentences, no Markdown.";
+    "[device] This message came by hold-to-talk: the reply shows on the screen, and only speak says it aloud; plain "
+    "short sentences, no Markdown.";
 inline constexpr char kChannelConsole[] = "[device] This message came from the device's serial console: plain text, short.";
 inline constexpr char kChannelTelegram[] = "[device] This message came over Telegram: short and plain.";
 // E2-Z6 G52 (PC-0380): the Voice replies setting (store::ttsEnabled), engine 1's reply-channel rule in short
@@ -151,7 +151,7 @@ struct ToolDecl {
 inline constexpr ToolDecl kTools[] = {
     {"read_file",
      "Read a file by path (project/name) with exact paging: returns size, lines, sha8 and the bytes shown; "
-     "next_offset if more remains. CSV: column with from/to keeps matching rows.",
+     "next_offset if more remains. CSV: column keeps the rows equal to from, or between from and to.",
      R"({"type":"object","properties":{"path":{"type":"string"},"offset":{"type":"integer"},"limit":{"type":"integer"},"column":{"type":"string"},"from":{"type":"string"},"to":{"type":"string"},"tail":{"type":"integer","description":"last rows"}},"required":["path"]})",
      nullptr},
     {"write_file",
@@ -578,6 +578,8 @@ inline constexpr char kSearchFurther[] = " more matches";
 inline constexpr char kSearchTo[] = " to ";
 inline constexpr char kSearchEnd[] = "searched to the start";
 inline constexpr char kSearchUnread[] = " results unreadable";
+inline constexpr char kSearchNotRead[] = "\nnot searched: ";   // files that hold no readable text, or that failed (E2-SAY1)
+inline constexpr char kPdfLost[] = "; not in its font, printed as ? (";   // the count, "): ", the characters (E2-SAY1)
 inline constexpr char kSearchNoWords[] = "query: no words";
 inline constexpr char kSearchBadArgs[] = "scope, before, from or to not valid";
 // E2-Z6 G09 (PC-0382): the device's own search at a person's turn open (ruling 90 item 4): its hits as one
@@ -810,6 +812,8 @@ inline constexpr char kLedMode[] = "led mode ";
 inline constexpr char kLights[] = "lights ";
 inline constexpr char kLedColour[] = ", colour ";
 inline constexpr char kLedBrightness[] = ", brightness ";
+inline constexpr char kLightHold[] = ", for ";   // how long a led pattern holds, in seconds (E2-SAY1)
+inline constexpr char kLightHoldEnd[] = " s at most, then the usual lights";
 inline constexpr char kControlScreenRing[] = ", on the status screen's drawn ring (no LED ring)";
 // connector_tools and connector_call (lane E2-C2, plain/connectors.h; PC-0582). Facts only: each refusal is
 // kConnNot and one reason; a provider's own text follows fenced as outside content.
@@ -885,6 +889,8 @@ inline constexpr char kSetOwnerWrites[] = " (only in a message the owner writes)
 inline constexpr char kSetSpoken[] = " (not from a voice message)";
 inline constexpr char kSetAlone[] = " (alone in its action)";
 inline constexpr char kSetTakes[] = " (takes ";
+inline constexpr char kSetNotStored[] = " (the device could not store it)";
+inline constexpr char kSetCents[] = " (takes USD cents; a cap 0 or at least 100)";
 inline constexpr char kSetBool[] = "true or false", kSetText[] = "text up to ", kSetValid[] = "what the web page takes";
 inline constexpr char kSetRestart[] = " (after a restart)";
 // A protection override's risk, said with the change (the reply carries it whatever the model says).

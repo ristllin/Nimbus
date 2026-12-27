@@ -26,6 +26,7 @@
 #include "nimbus/orch/day_start.h"   // RB-REC5: the one day rule
 #include "nimbus/orch/tx/arena.h"
 #include "nimbus/orch/tx/log.h"
+#include "nimbus/orch/tx/photo_text.h"   // kPhotoNoteCut
 #include "nimbus/orch/tx/rules.h"
 #include "nimbus/orch/tx/search.h"   // ownerTextShown (E2-Z68 round two)
 
@@ -264,7 +265,7 @@ size_t shownBytes(const tx::Item& it, const ShowState& s) {
   switch (it.kind) {
     case tx::ItemKind::User:
       n += it.x.size() + kStampBytes;
-      for (const tx::Part& p : it.parts) n += (p.kind == tx::PartKind::Image ? kPhotoShownBytes : p.ref.size() + kStampBytes) + p.note.size();
+      for (const tx::Part& p : it.parts) n += (p.kind == tx::PartKind::Image ? kPhotoShownBytes : p.ref.size() + kStampBytes) + std::min(p.note.size(), tx::kPhotoNoteMax);
       return n;
     case tx::ItemKind::Assistant:
     case tx::ItemKind::DeviceNote: return n + it.x.size();
@@ -444,8 +445,8 @@ void clipUtf8Tail(std::string& s) {
   if (want > 1 && want != back + 1) s.resize(n - 1);
 }
 
-// A photo's note on the summarizer's input: one line, at most kPhotoNoteMax, '[' and ']' as '(' and
-// ')' and control bytes as spaces, so a note (a migrated description, a transcription) cannot open
+// A photo's note on the summarizer's input: one line, at most kPhotoNoteMax, a longer one marked, '[' and ']' as '('
+// and ')' and control bytes as spaces, so a note (a migrated description, a transcription) cannot open
 // a line of its own or a bracketed marker there.
 std::string noteLine(const std::string& note) {
   if (note.empty()) return std::string();
@@ -455,6 +456,7 @@ std::string noteLine(const std::string& note) {
     out += c == '[' ? '(' : c == ']' ? ')' : c < 0x20 || c == 0x7f ? ' ' : (char)c;
   }
   clipUtf8Tail(out);
+  if (note.size() > tx::kPhotoNoteMax) out += tx::kPhotoNoteCut;
   return out;
 }
 

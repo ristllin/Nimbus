@@ -20,13 +20,12 @@
 #include "nimbus/harness/plain/chat_binding.h"   // the binding's owner lines (hostedOwnerLine)
 #include "nimbus/harness/plain/history.h"        // FileSearch (scope files)
 #include "nimbus/harness/plain/rails.h"          // readsOutsidePath
-#include "nimbus/orch/episodic.h"                // textMatchScore
-#include "nimbus/orch/lexical.h"
 #include "nimbus/orch/path_rules.h"              // storePathFor
 #include "nimbus/orch/place_text.h"              // placed
 #include "nimbus/utf8.h"
 #include "posix_files.h"
 #include "posix_fs.h"
+#include "posix_platform.h"   // vclock::steadyMs
 
 // engine2_parity - lane E2-P-HOST2: what the hosted daemon gives engine 2 beside the owner chat, each a
 // binding of what engine 1 or the device's engine 2 already does (no second copy of a rule):
@@ -128,63 +127,19 @@ inline bool hostedTextDoc(const std::string& name) {
   return false;
 }
 
-// The person's readable text files, newest first, at most `max` (the device's scan order).
-inline std::vector<const nimbus::orch::FileEntry*> readableTextDocs(nimbus::orch::FileStore& s,
-                                                                   const nimbus::orch::Principal& who, size_t max,
-                                                                   size_t& candidates) {
-  const bool shared = who.owner || who.perms().readShared;
-  std::vector<const nimbus::orch::FileEntry*> docs;
-  for (const nimbus::orch::FileEntry* e : s.list())
-    if (hostedTextDoc(nimbus::orch::plainCopy(e->name)) && s.readableBy(*e, who.ns, who.owner, shared)) docs.push_back(e);
-  candidates = docs.size();
-  std::sort(docs.begin(), docs.end(), [](const nimbus::orch::FileEntry* x, const nimbus::orch::FileEntry* y) {
-    return x->createdAt != y->createdAt ? x->createdAt > y->createdAt : x->name < y->name;
-  });
-  if (docs.size() > max) docs.resize(max);
-  return docs;
-}
-
-// One file's hit: its path, the window around its first matching word on one line, and whether it is
-// outside content (inbox/, agents/ or another person's file).
-inline agent::plain::FileHit fileHitOf(const nimbus::orch::FileStore& s, const nimbus::orch::FileEntry& e,
-                                       const std::string& path, const std::string& body,
-                                       const nimbus::orch::LexQuery& lex, const nimbus::orch::Principal& who) {
-  agent::plain::FileHit h;
-  h.path = path;
-  h.excerpt = nimbus::utf8Window(body, nimbus::orch::lexFirstHit(body.data(), body.size(), lex), 40, 160);
-  for (char& ch : h.excerpt)
-    if (ch == '\n' || ch == '\r' || ch == '\t') ch = ' ';
-  JsonDocument args;
-  args["path"] = h.path;
-  std::string json;
-  serializeJson(args, json);
-  h.outside = agent::plain::readsOutsidePath("read_file", json) || e.outside || !s.ownedBy(e, who.ns, false);
-  return h;
-}
-
-// The words inside the person's readable text files, newest 512 read, best first (the device's scan).
-// Lane E2-Z9 (G95): `project` ("" = every project) narrows it to one project, as engine 1's files.search does.
+// The words inside the person's stored files (nimbus/orch/file_search.h: one scan with the device), each hit as search
+// shows it. Lane E2-Z9 (G95): `project` ("" = every project) narrows it to one project, as engine 1's files.search does.
 inline bool hostedFileSearch(PosixFiles& files, const nimbus::orch::Principal& who, const std::string& query,
                              agent::plain::FileSearch& out, const std::string& project = std::string()) {
-  constexpr size_t kScanMax = 512, kReadMax = 64 * 1024;
-  out = agent::plain::FileSearch();
-  const nimbus::orch::LexQuery lex = nimbus::orch::lexParse(query);
+  constexpr uint32_t kWallMs = 20000;
   std::lock_guard<std::recursive_mutex> g(files.mutex());
-  nimbus::orch::FileStore& s = files.toolsIndex();
-  std::vector<std::pair<int, agent::plain::FileHit>> hits;
-  for (const nimbus::orch::FileEntry* e : readableTextDocs(s, who, kScanMax, out.candidates)) {
-    const std::string proj = nimbus::orch::plainCopy(e->project), name = nimbus::orch::plainCopy(e->name);
-    if (!project.empty() && proj != project) continue;
-    ++out.scanned;
-    out.oldestT = e->createdAt;
-    std::string body;
-    if (!files.fetch(proj, name, body)) continue;
-    if (body.size() > kReadMax) body.resize(kReadMax);
-    const int score = nimbus::orch::textMatchScore(body, query);
-    if (score > 0) hits.emplace_back(score, fileHitOf(s, *e, proj + "/" + name, body, lex, who));
-  }
-  std::stable_sort(hits.begin(), hits.end(), [](const auto& x, const auto& y) { return x.first > y.first; });
-  for (auto& h : hits) out.hits.push_back(std::move(h.second));
+  const uint32_t t0 = uint32_t(vclock::steadyMs());
+  nimbus::orch::FileSearchIo io;
+  io.read = [&files](const nimbus::orch::FileEntry& e, uint64_t at, size_t len, std::string& part) {
+    return files.fetchAt(nimbus::orch::plainCopy(e.project), nimbus::orch::plainCopy(e.name), at, len, part);
+  };
+  io.goOn = [t0] { return uint32_t(vclock::steadyMs()) - t0 < kWallMs; };
+  out = nimbus::orch::searchFiles(files.toolsIndex(), who, project, query, io);
   return true;
 }
 

@@ -2,6 +2,7 @@
 // one without a usage counts. Pure; the device's socket (src/agent/adapters/image_make.cpp) and the hosted Nimbus send
 // it. Engine-2 images and the host only (tools/engine/engine2_only.txt).
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 
 #include "nimbus/orch/image_gen.h"
@@ -75,13 +76,32 @@ std::string imageQuality(const AbilityRoute& route, const std::string& asked) {
   return route.extra.empty() ? std::string("medium") : route.extra;
 }
 
+const char* imageSizeFor(const std::string& asked) {
+  static const struct { char word[11]; bool wide; } kWords[] = {
+      {"andscape", true}, {"ide", true}, {"orizontal", true}, {"ortrait", false}, {"all", false}, {"ertical", false}};
+  static const char kDigits[] = "0123456789";
+  if (asked == "auto") return "auto";
+  int w = 1, h = 1;
+  const size_t at = asked.find_first_of(kDigits);
+  const size_t gap = asked.find_first_not_of(kDigits, at), next = asked.find_first_of(kDigits, gap);
+  if (at != std::string::npos && next != std::string::npos) {   // two numbers, whatever stands between them
+    w = std::min(std::atoi(asked.substr(at, 5).c_str()), 9999);
+    h = std::min(std::atoi(asked.substr(next, 5).c_str()), 9999);
+  } else {
+    for (const auto& k : kWords)
+      if (asked.find(k.word) != std::string::npos) (k.wide ? w : h) = 2;
+  }
+  // Nearer to 3:2 than to a square from the ratio of their middle on (the root of 1.5).
+  return 2 * w * w > 3 * h * h ? "1536x1024" : 2 * h * h > 3 * w * w ? "1024x1536" : "1024x1024";
+}
+
 std::string imageRequestBody(const AbilityRoute& route, const std::string& prompt, const std::string& size,
                              const std::string& quality) {
   ArduinoJson::JsonDocument d;
   d["model"] = route.model;
   d["prompt"] = prompt;
   d["n"] = 1;
-  d["size"] = normalizeImageSize(route.model, size);
+  d["size"] = imageSizeFor(size);
   d["quality"] = imageQuality(route, quality);
   d["output_format"] = "jpeg";
   d["output_compression"] = 85;

@@ -1953,7 +1953,14 @@ bool replaceMediaRowText(const char* sessionId, const std::string& ref, const St
   for (const auto& m : g_epiActive->query(q))   // newest first
     if (nimbus::orch::blobHashOf(m.blobPath) == ref) { id = m.id; break; }
   if (id.empty()) return false;
-  const std::string t(text.c_str(), text.length());
+  // The day row keeps what it kept: the chat's own record holds a reading whole (lane E2-SAY1), and this file is
+  // written again whole once it is past 96 KB.
+  constexpr size_t kRowMax = 2200;
+  std::string t(text.c_str(), text.length());
+  if (t.size() > kRowMax) {
+    t.resize(nimbus::utf8CapLen(t.data(), (int)t.size(), (int)kRowMax));
+    t += nimbus::orch::kMediaCutMark;
+  }
   g_rowOverlay.put(id, t);
   if (effHaveSd()) {   // durable: one line per replacement, replayed at begin()
     File f = g_fs->open(kRowTextPath, FILE_APPEND);

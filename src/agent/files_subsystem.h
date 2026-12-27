@@ -9,6 +9,7 @@
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 #include "nimbus/harness/plain/image_tool.h"   // makeImage (lane E2-ABL1)
 #endif
+#include "nimbus/orch/file_search.h"     // FileSearchFound (E2-SAY1)
 #include "nimbus/orch/file_tools.h"      // FileToolsIo - engine 2's file tools seam (E2-TOOLS)
 #include "nimbus/orch/tx/digest.h"       // tx::RecentFile - the recent-files source
 #endif
@@ -282,6 +283,11 @@ bool readsOthersFile(const nimbus::orch::Principal& who, const std::string& path
 // files.search's scan (engine 1's tool, and engine 2's search scope files, lane E2-P-MEM): the newest
 // 512 text docs `who` may read (under `project` when not empty), the ones holding a word of `query`,
 // best first, each with a one-line snippet around its first matching word. False: no store.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// Lane E2-SAY1: every text file to its end, and the names of those not searched (nimbus/orch/file_search.h).
+bool searchText(const std::string& query, const std::string& project, const nimbus::orch::Principal& who,
+                nimbus::orch::FileSearchFound& out);
+#else
 struct TextHit {
   std::string project, name, snippet;
   int score = 0;
@@ -293,5 +299,6 @@ struct TextSearch {
 };
 bool searchText(const std::string& query, const std::string& project, const nimbus::orch::Principal& who,
                 TextSearch& out);
+#endif
 
 }  // namespace agent::files

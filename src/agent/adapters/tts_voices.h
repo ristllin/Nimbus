@@ -18,5 +18,8 @@ void begin();
 // static fallback (and requests the fetch so the next call is live).
 String voicesJson(const String& provider);
 
+// The provider's own list as held now, with no fetch: "" while Mistral's has not been read (lane E2-SAY1).
+const char* heldVoices(bool mistral);
+
 }  // namespace ttsvoices
 }  // namespace agent

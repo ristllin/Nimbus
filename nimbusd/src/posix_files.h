@@ -368,6 +368,12 @@ class PosixFiles {
   }
   bool fetch(const std::string& p, const std::string& n, std::string& out) const {
     std::lock_guard<std::recursive_mutex> g(mu_); return read(p, n, out); }
+  // `len` bytes from `at`; false when the file does not hold them all (lane E2-SAY1).
+  bool fetchAt(const std::string& p, const std::string& n, uint64_t at, size_t len, std::string& out) const {
+    out.resize(len);
+    size_t got = 0;
+    return DiskSource(bytesPath(p, n)).readAt(at, len, &out[0], got) && got == len;
+  }
   bool remove(const std::string& p, const std::string& n) {
     std::lock_guard<std::recursive_mutex> g(mu_);
     if (!store_.find(p, n)) return false;
