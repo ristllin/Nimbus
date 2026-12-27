@@ -54,9 +54,30 @@ class OldReleases(unittest.TestCase):
                     self.assertTrue(source.startswith(daemons.CONTEXT), source)
                 self.assertRegex(daemons.pinned(text, "SOLIDE_DRIVERS_REF"), r"^v\d")
 
+    def test_this_release_is_built_from_the_copied_folders_too(self):
+        text = (daemons.REPO / "nimbusd" / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn('RUN make clean && make -j"$(nproc)" daemon\n', daemons.without_tests(text))
+        for source in re.findall(r"^COPY (?!--)(\S+) ", text, re.M):
+            self.assertTrue(source.startswith(daemons.CONTEXT), source)
+
     def test_a_dockerfile_with_another_build_step_is_refused(self):
         with self.assertRaises(ValueError):
             daemons.without_tests("FROM x\nRUN make all\n")
+
+
+class Workflow(unittest.TestCase):
+    """.github/workflows/vn-move.yml runs every image, every data set and both runners: a new one cannot be left out."""
+
+    def test_the_matrix_names_them_all(self):
+        text = (daemons.REPO / ".github" / "workflows" / "vn-move.yml").read_text(encoding="utf-8")
+        lists = {}
+        for key, body in re.findall(r"^        (\w+):\n((?:          - .*\n)+)", text, re.M):
+            lists[key] = [line.strip()[2:].strip('"') for line in body.splitlines()]
+        self.assertEqual(lists["version"], [*daemons.OLD, daemons.NEW])
+        self.assertEqual(lists["data"], ["new instance", *talk.lives(300)])
+        self.assertEqual(lists["runner"], ["docker", "taken-out"])
+        for option in ("--turns", "--kills"):  # the same amount as here, not a smaller one
+            self.assertNotIn(option, text)
 
 
 class StandIn(unittest.TestCase):

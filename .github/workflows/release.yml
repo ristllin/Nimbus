@@ -389,6 +389,15 @@ jobs:
           fi
           echo "attached $REL_MANIFEST to $latest; its manifest.json is unchanged (sha256 $REL_STABLE_SHA)"
 
+  # The data of the running instances' releases moves to this one and back (lane E2-MOV1). Red: nimbusd-image below does
+  # not run, so nothing is published for the hosted instances. The firmware job does not wait for it.
+  vn-move:
+    needs: tag-shape
+    if: needs.tag-shape.outputs.channel == 'ota' || needs.tag-shape.outputs.channel == 'virtual'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/vn-move.yml
+
   # nimbusd (Virtual Nimbus) container image, built + pushed as nimbusd:<tag> on BOTH
   # channels (CUM-444): with the firmware on an OTA tag, alone on a virtual tag. The
   # cloud deploy pins which image VNs run (its RECONCILER_NIMBUSD_TAG variable), so a
@@ -396,7 +405,7 @@ jobs:
   # release job (a VN image failure must not block the OTA release, and vice versa).
   # The image's `fw` is include/version.h's engine-2 line, which tag-shape proved the tag names.
   nimbusd-image:
-    needs: tag-shape
+    needs: [tag-shape, vn-move]
     if: needs.tag-shape.outputs.channel == 'ota' || needs.tag-shape.outputs.channel == 'virtual'
     runs-on: ubuntu-latest
     permissions:

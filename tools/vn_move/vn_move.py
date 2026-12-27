@@ -11,8 +11,11 @@ A data set whose rows cannot be numbered safely must be refused: "does not move"
 instance still answers, keeps its spending limit and says why.
 
   python3 tools/vn_move/vn_move.py --work DIR --drivers ../solide-drivers            native daemons
-  python3 tools/vn_move/vn_move.py --work DIR --runner docker --image nimbusd:tag    containers of the real Dockerfiles
-  python3 tools/vn_move/vn_move.py --work DIR --runner taken-out --image nimbusd:tag the programs of those images
+  python3 tools/vn_move/vn_move.py --work DIR --runner docker       containers of the real Dockerfiles, built here
+  python3 tools/vn_move/vn_move.py --work DIR --runner taken-out    the programs of those images as plain processes
+  python3 tools/vn_move/vn_move.py --work DIR --build v5.2.1        only builds one image, into DIR/images
+  ... --runner docker --images DIR/images --only v5.2.1             one data set with images that were built before
+.github/workflows/vn-move.yml does the last two, one machine for each image and for each data set.
 
 No network, no key, no real data: every service is provider.py on loopback. Exit code 0: every data set passed.
 """
@@ -33,10 +36,9 @@ from pathlib import Path
 
 import daemons
 import talk
-from daemons import FAKE_KEYS, TOKEN, ContainerDaemon, Daemon, NativeDaemon, Start, free_port
+from daemons import FAKE_KEYS, NEW, TOKEN, ContainerDaemon, Daemon, NativeDaemon, Start, free_port
 from provider import MARKER, Provider
 
-NEW = "new"
 WEB = "owner"
 STAMP = re.compile(r"^\[\d{4}-\d\d-\d\d \w{3} \d\d:\d\d\] ")
 SEEN = re.compile(r"\((?:seen in its turn;|attached:|kept;)[^)]*\)")
@@ -65,18 +67,21 @@ def list_mark(turns: list[tuple[str, str]]) -> str:
 class Runner:
     """Starts the old releases and this one, natively or in containers, on made-up keys and the stand-in."""
 
-    def __init__(self, a: argparse.Namespace, provider: Provider) -> None:
+    def __init__(self, a: argparse.Namespace, provider: Provider, old: set[str]) -> None:
+        """`old`: the old releases the chosen data sets need."""
         self.docker, self.provider, self.work = a.runner == "docker", provider, a.work
         self.native = a.runner == "native"
         self.shim = daemons.build_shim(a.work)
-        self.programs = {NEW: str(a.new)} if self.native else {NEW: a.image}
-        for v in daemons.OLD:
-            if self.native:
-                self.programs[v] = str(daemons.build_native(v, a.work, a.drivers, a.json_lib))
-            else:
-                self.programs[v] = daemons.build_image(v, a.work)
-        if a.runner == "taken-out":
-            self.programs = {v: str(daemons.take_out(image, v, a.work)) for v, image in self.programs.items()}
+        self.programs = {v: self.program(a, v) for v in (NEW, *sorted(old))}
+
+    def program(self, a: argparse.Namespace, version: str) -> str:
+        """What starts a release: a program, or an image."""
+        if self.native and version == NEW:
+            return str(a.new)
+        if self.native:
+            return str(daemons.build_native(version, a.work, a.drivers, a.json_lib))
+        image = daemons.load_image(version, a.images) if a.images else daemons.build_image(version, a.work)
+        return image if self.docker else str(daemons.take_out(image, version, a.work))
 
     def start(
         self, version: str, data: Path, days_ago: int = 0, ready: bool = True, without: tuple[str, ...] = ()
@@ -257,7 +262,7 @@ class Proof:
         shutil.rmtree(self.dir, ignore_errors=True)
         self.dir.mkdir(parents=True)
         self.old = life.stages[-1].version
-        self.chats = (WEB, str(talk.OWNER_TG)) if life.owner_tg_row else (WEB,)
+        self.chats = (WEB,) if life.line_from is None else (WEB, str(talk.OWNER_TG))
         self.table: dict[str, str] = {}
         self.peak = 0
 
@@ -278,7 +283,7 @@ class Proof:
 
     def run(self) -> str:
         self.make()
-        if self.life.moves and not self.life.owner_tg_row:
+        if self.life.moves and self.life.line_from is None:
             self.forward()
         elif self.life.moves:
             self.forward()
@@ -289,17 +294,23 @@ class Proof:
             self.stays()
         need(self.peak < LIMIT_KB, f"the memory peak is {self.peak} kB")
         self.note("memory peak", f"{self.peak // 1024} MB of 256 MB")
+        if self.life.line_from is None:
+            left = len(history(self.data, (str(talk.OWNER_TG),)))
+            return f"moves, but {left} Telegram turns of the owner stay out of the conversation: the line was missing"
         return "moves" if self.life.moves else "does not move, as it must"
 
     # The old release makes its data, and shows it.
     def make(self) -> None:
         self.data = self.dir / "old"
         self.data.mkdir()
-        (self.data / "config.env").write_text(f"NIMBUSD_TG_CHAT_ID={talk.OWNER_TG}\n" if self.life.owner_tg_row else "")
+        settings = self.data / "config.env"
+        settings.write_text("")
         n = 0
         for i, stage in enumerate(self.life.stages):
+            if i == self.life.line_from:
+                settings.write_text(f"NIMBUSD_TG_CHAT_ID={talk.OWNER_TG}\n")
             d = self.runner.start(stage.version, self.data, stage.days_ago)
-            talk.live(self.p, d, stage, n)
+            talk.live(self.p, d, stage, n, open_to_all=stage.version == "b6f9802" and not settings.read_text())
             n += stage.turns
             if i == len(self.life.stages) - 1:
                 page, self.was_kept = shown(d, self.chats), kept(d)
@@ -423,14 +434,19 @@ class Proof:
             need(any(text in r for r in self.p.results), f"search does not find {query!r}: {self.p.results[-1:]}")
 
     def member(self, d: Daemon) -> None:
-        """Another person's chat: its own words come along, nobody else's; a stranger gets no turn."""
-        if self.member_was:
+        """Another person's chat: its own words come along, nobody else's; a stranger gets no turn. b6f9802 had no list
+        of chats: whoever wrote to it is a stranger now, and without the line so is the owner."""
+        strangers = [99]
+        if self.old == "b6f9802":
+            strangers += [talk.MEMBER_TG] + ([talk.OWNER_TG] if self.life.line_from is None else [])
+        elif self.member_was:
             before = len(self.p.requests)
             talk.telegram(self.p, d, talk.MEMBER_TG, "Which locker is mine?")
             said = told(model_requests_from(self.p, before)[0])[:-1]
             need(said == self.member_was, f"the member's turns differ: {first_difference(self.member_was, said)}")
         before = len(self.p.requests)
-        self.p.telegram(99, "Hello, who is this?")
+        for chat in strangers:
+            self.p.telegram(chat, "Hello, who is this?")
         time.sleep(1.5)
         need(not model_requests_from(self.p, before), "a stranger's message became a turn")
 
@@ -636,7 +652,10 @@ def options(argv: list[str]) -> argparse.Namespace:
     ap.add_argument(
         "--new", type=Path, default=daemons.REPO / "nimbusd" / "build" / "nimbusd", help="this release, native"
     )
-    ap.add_argument("--image", default="", help="this release, as an image")
+    ap.add_argument(
+        "--build", choices=(*daemons.OLD, NEW), help="build this one image into WORK/images, and nothing else"
+    )
+    ap.add_argument("--images", type=Path, help="a folder of images that --build made")
     ap.add_argument(
         "--drivers", type=Path, default=daemons.REPO.parent / "solide-drivers", help="a clone with its tags"
     )
@@ -645,8 +664,6 @@ def options(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--turns", type=int, default=300, help="long messages per data set")
     ap.add_argument("--kills", type=int, default=20)
     a = ap.parse_args(argv)
-    if a.runner != "native" and not a.image:
-        ap.error(f"--runner {a.runner} needs --image")
     a.work = a.work.resolve()
     a.work.mkdir(parents=True, exist_ok=True)
     return a
@@ -654,13 +671,14 @@ def options(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str]) -> int:
     a = options(argv)
+    if a.build:
+        print(daemons.save_image(a.build, a.work))
+        return 0
+    lives = {name: life for name, life in talk.lives(a.turns).items() if not a.only or name in a.only}
     provider = Provider()
-    runner = Runner(a, provider)
+    runner = Runner(a, provider, {stage.version for life in lives.values() for stage in life.stages})
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))  # so that no daemon is left
     results: dict[str, dict[str, str]] = {}
-
-    def chosen(name: str) -> bool:
-        return not a.only or name in a.only
 
     def prove(name: str, table: dict[str, str], proof: Callable[[], str]) -> None:
         print(f"== {name}", flush=True)
@@ -673,12 +691,11 @@ def main(argv: list[str]) -> int:
         print(f"  result: {table['result']}", flush=True)
         results[name] = table
 
-    if chosen("new instance"):
+    if not a.only or "new instance" in a.only:
         prove("new instance", {}, lambda: new_instance(runner))
-    for name, life in talk.lives(a.turns).items():
-        if chosen(name):
-            data_set = Proof(name, life, runner, a.kills)
-            prove(name, data_set.table, data_set.run)
+    for name, life in lives.items():
+        data_set = Proof(name, life, runner, a.kills)
+        prove(name, data_set.table, data_set.run)
     failed = sum(t["result"].startswith("FAILED") for t in results.values())
     out = a.work / f"result-{a.runner}.json"
     out.write_text(json.dumps(results, indent=1), encoding="utf-8")

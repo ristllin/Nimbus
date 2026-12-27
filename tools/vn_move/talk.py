@@ -35,8 +35,9 @@ class Life:
 
     stages: list[Stage]
     moves: bool = True
-    # The line NIMBUSD_TG_CHAT_ID=<the owner's chat> is in config.env: b6f9802 had no list of chats.
-    owner_tg_row: bool = True
+    # The stage from which on config.env has the line NIMBUSD_TG_CHAT_ID=<the owner's chat>; None: never. b6f9802 has no
+    # list of chats: without the line everybody can talk to it, and the move takes no Telegram chat along.
+    line_from: int | None = 0
 
 
 def lives(turns: int) -> dict[str, Life]:
@@ -54,7 +55,8 @@ def lives(turns: int) -> dict[str, Life]:
     ]
     return {
         "b6f9802": Life(alone("b6f9802")),
-        "b6f9802 without the chat's line": Life(alone("b6f9802")[:2], owner_tg_row=False),
+        "b6f9802 with the chat line added before the move": Life(alone("b6f9802"), line_from=2),
+        "b6f9802 without the chat line": Life(alone("b6f9802")[:2], line_from=None),
         "v4.5.13": Life(alone("v4.5.13")),
         "v5.2.1": Life(alone("v5.2.1")),
         "b6f9802+v4.5.13": Life(both),
@@ -132,8 +134,9 @@ def set_up(p: Provider, d: Daemon, version: str) -> None:
     d.call("/api/orch", {"spendCeil": 1234})
 
 
-def live(p: Provider, d: Daemon, stage: Stage, first: int) -> None:
-    """One start of a release: messages on the page and on Telegram, `first` the number of the first long one."""
+def live(p: Provider, d: Daemon, stage: Stage, first: int, open_to_all: bool = False) -> None:
+    """One start of a release: messages on the page and on Telegram, `first` the number of the first long one.
+    `open_to_all`: b6f9802 without a chat's line answers every chat; with it, only that one."""
     if first == 0:
         d.say(OLDEST)
     if stage.extras:
@@ -141,8 +144,14 @@ def live(p: Provider, d: Daemon, stage: Stage, first: int) -> None:
     for n in range(first, first + stage.turns):
         d.say(long_message(n))
     telegram(p, d, OWNER_TG, f"The spare key of day {stage.days_ago} is under the pot.")
-    if stage.version != "b6f9802":
-        telegram(p, d, MEMBER_TG, f"Sam here, day {stage.days_ago}: my own locker is 42.")
+    sam = f"Sam here, day {stage.days_ago}: my own locker is 42."
+    if stage.version != "b6f9802" or open_to_all:
+        telegram(p, d, MEMBER_TG, sam)
+    else:
+        p.telegram(MEMBER_TG, sam)
+        time.sleep(1.5)
+        if any("my own locker" in json.dumps(r["messages"][-1:]) for r in p.requests[-3:]):
+            raise RuntimeError("b6f9802 with the chat's line answered another chat")
     if stage.version == "v5.2.1":
         telegram(p, d, OWNER_TG, "This is the meter.", photo=True)
         if stage.extras:

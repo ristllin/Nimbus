@@ -29,6 +29,7 @@ REPO = HERE.parents[1]
 TOKEN = "move-web-token"
 # The releases the running instances were started on, oldest first, each with the driver headers its Dockerfile pins.
 OLD = ("b6f9802", "v4.5.13", "v5.2.1")
+NEW = "new"  # the release under test
 CONTEXT = ("lib", "include", "nimbusd", "test", "src/agent")
 FAKE_KEYS = {
     "ANTHROPIC_API_KEY": "sk-ant-move-made-up-0000000000000000",
@@ -61,15 +62,21 @@ def run(cmd: list[str], log: Path, **kw) -> None:
             raise SystemExit(f"failed: {' '.join(cmd[:4])} ... (see {log})")
 
 
+def commit_tree(commit: str, root: Path) -> Path:
+    """The sources of a commit that the daemon is built from."""
+    shutil.rmtree(root.parent, ignore_errors=True)
+    root.mkdir(parents=True)
+    tar = subprocess.run(["git", "-C", str(REPO), "archive", commit, *CONTEXT], stdout=subprocess.PIPE, check=True)
+    subprocess.run(["tar", "-x", "-C", str(root)], input=tar.stdout, check=True)
+    return root
+
+
 def old_tree(version: str, work: Path) -> Path:
     """A copy of an old release's sources with the one changed place."""
     root = work / "src" / version / "nimbus"
     if (root / ".ready").exists():
         return root
-    shutil.rmtree(root.parent, ignore_errors=True)
-    root.mkdir(parents=True)
-    tar = subprocess.run(["git", "-C", str(REPO), "archive", version, *CONTEXT], stdout=subprocess.PIPE, check=True)
-    subprocess.run(["tar", "-x", "-C", str(root)], input=tar.stdout, check=True)
+    commit_tree(version, root)
     http = root / "nimbusd" / "src" / "daemon_http.h"
     http.write_text(point_at_stand_in(http.read_text(encoding="utf-8")), encoding="utf-8")
     (root / ".ready").write_text("")
@@ -97,7 +104,8 @@ def build_native(version: str, work: Path, drivers: Path, json_lib: Path) -> Pat
 
 
 def without_tests(dockerfile: str) -> str:
-    """The build step of an old release without its tests, which ran when it was released, and on every core."""
+    """The build step without the tests, on every core: an old release's ran when it was released, this one's run in
+    nimbusd-linux.yml and again where the image to publish is built."""
     text, n = re.subn(
         r"^RUN make clean && make( -j\S+)? daemon && make( -j\S+)? test$",
         'RUN make clean && make -j"$(nproc)" daemon',
@@ -105,21 +113,33 @@ def without_tests(dockerfile: str) -> str:
         flags=re.M,
     )
     if n != 1:
-        raise ValueError(f"the build step of the old Dockerfile was found {n} times")
+        raise ValueError(f"the build step of the Dockerfile was found {n} times")
     return text
 
 
 def build_image(version: str, work: Path) -> str:
-    """The old daemon's own Dockerfile over the same copy."""
-    root = old_tree(version, work)
+    """The daemon's own Dockerfile, over the changed copy of an old release or over this commit as it is."""
+    root = old_tree(version, work) if version in OLD else commit_tree("HEAD", work / "src" / version / "nimbus")
     dockerfile = root / "nimbusd" / "Dockerfile.vnmove"
-    dockerfile.write_text(
-        without_tests((root / "nimbusd" / "Dockerfile").read_text(encoding="utf-8")), encoding="utf-8"
-    )
+    text = (root / "nimbusd" / "Dockerfile").read_text(encoding="utf-8")
+    dockerfile.write_text(without_tests(text), encoding="utf-8")
     tag = f"vnmove:{version}"
     run(["docker", "build", "--platform", "linux/amd64", "-t", tag, "-f", str(dockerfile), str(root)],
         work / f"build-{version}.log")  # fmt: skip
     return tag
+
+
+def save_image(version: str, work: Path) -> Path:
+    """Builds one image and keeps it as a file, for a machine that does not build (load_image)."""
+    out = work / "images" / f"{version}.tar"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    docker("save", "-o", str(out), build_image(version, work))
+    return out
+
+
+def load_image(version: str, folder: Path) -> str:
+    docker("load", "-i", str(folder / f"{version}.tar"))
+    return f"vnmove:{version}"
 
 
 def take_out(image: str, name: str, work: Path) -> Path:

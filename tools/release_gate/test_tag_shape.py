@@ -194,7 +194,7 @@ def test_cli_missing_or_versionless_header_refuses(tmp_path, gh_output):
 CLASSIFIER = "tag-shape"
 # The channels each release.yml job may run on. A new job must be declared here AND
 # gated in the workflow, or test_release_workflow_gates_every_job_on_its_channels fails.
-JOB_CHANNELS = {"release": {ts.OTA}, "nimbusd-image": {ts.OTA, ts.VIRTUAL}}
+JOB_CHANNELS = {"release": {ts.OTA}, "vn-move": {ts.OTA, ts.VIRTUAL}, "nimbusd-image": {ts.OTA, ts.VIRTUAL}}
 
 _JOB_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*(?:#.*)?$")
 _KEY_RE = re.compile(r"^    (if|needs):\s*(.*?)\s*$")
@@ -272,6 +272,14 @@ def check_workflow(text):
         got = admitted_channels(job["if"])
         if got != JOB_CHANNELS.get(name):
             errs.append(f"{name} runs on {got}, declared {JOB_CHANNELS.get(name)}")
+    # Lane E2-MOV1: no hosted image is published when the data of a running instance does not move to it.
+    move = jobs.get("vn-move", {"body": []})
+    if "uses: ./.github/workflows/vn-move.yml" not in [line.strip() for line in move["body"]]:
+        errs.append("vn-move does not run vn-move.yml")
+    if any(line.strip().startswith("continue-on-error") for line in move["body"]):
+        errs.append("vn-move must not continue on error")
+    if "vn-move" not in jobs.get("nimbusd-image", {"needs": []})["needs"]:
+        errs.append("nimbusd-image does not wait for vn-move")
     return errs
 
 
@@ -333,8 +341,16 @@ def test_describe_match_admits_every_firmware_tag_and_no_virtual_tag():
         ),
         # image job narrowed to OTA -> a virtual tag would build nothing
         (
+            "    needs: [tag-shape, vn-move]\n"
             "    if: needs.tag-shape.outputs.channel == 'ota' || needs.tag-shape.outputs.channel == 'virtual'\n",
-            "    if: needs.tag-shape.outputs.channel == 'ota'\n",
+            "    needs: [tag-shape, vn-move]\n    if: needs.tag-shape.outputs.channel == 'ota'\n",
+        ),
+        # the hosted image is published although old data does not move to it
+        ("    needs: [tag-shape, vn-move]\n", "    needs: tag-shape\n"),
+        ("    uses: ./.github/workflows/vn-move.yml\n", "    runs-on: ubuntu-latest\n"),
+        (
+            "    uses: ./.github/workflows/vn-move.yml\n",
+            "    uses: ./.github/workflows/vn-move.yml\n    continue-on-error: true\n",
         ),
         # an unanalyzable gate
         (
@@ -342,7 +358,7 @@ def test_describe_match_admits_every_firmware_tag_and_no_virtual_tag():
             "    if: startsWith(github.ref_name, 'v')\n",
         ),
         # a job no longer waits for the gate
-        ("  nimbusd-image:\n    needs: tag-shape\n", "  nimbusd-image:\n"),
+        ("  nimbusd-image:\n    needs: [tag-shape, vn-move]\n", "  nimbusd-image:\n    needs: vn-move\n"),
         # the classifier stops running the script
         ("python3 tools/release_gate/tag_shape.py", "true"),
         # the classifier swallows a refusal

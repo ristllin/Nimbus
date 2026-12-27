@@ -28,8 +28,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0   # tools/vn_move builds the old releases from this repository's history
       # Context is the repo root (the Dockerfile needs lib/, include/, nimbusd/,
       # test/); the release job builds the same context. load: true puts the
       # image in the local daemon; nothing is pushed from here.
@@ -45,24 +43,3 @@ jobs:
           tags: nimbusd:ci-${{ github.sha }}
       - name: Custom-allocator-string hasher lint
         run: python3 tools/check_custom_alloc_hash.py
-      # Lane E2-MOV1: hosted data of every release a running instance came from (tools/vn_move/daemons.py OLD) moves to
-      # the image built above and back, on made-up data and with a stand-in for every service on loopback: first in
-      # containers of the real Dockerfiles with a hosted instance's memory limit, then the same programs, taken out of
-      # those images, as plain processes. Both runs make the same comparisons (tools/vn_move/vn_move.py).
-      - name: The move tool's own tests
-        run: python3 tools/vn_move/test_vn_move.py
-      - name: Hosted data of the old releases moves here and back, in containers
-        timeout-minutes: 60
-        run: python3 tools/vn_move/vn_move.py --work "$RUNNER_TEMP/vn-move" --runner docker --image "nimbusd:ci-${{ github.sha }}"
-      - name: The same as plain processes
-        timeout-minutes: 30
-        run: python3 tools/vn_move/vn_move.py --work "$RUNNER_TEMP/vn-move" --runner taken-out --image "nimbusd:ci-${{ github.sha }}"
-      - name: Keep the logs of a failed move
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2 (pinned SHA)
-        with:
-          name: vn-move-logs
-          path: |
-            ${{ runner.temp }}/vn-move/*.log
-            ${{ runner.temp }}/vn-move/result*.json
-            ${{ runner.temp }}/vn-move/runs/*/*.log

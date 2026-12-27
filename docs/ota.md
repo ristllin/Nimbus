@@ -191,6 +191,11 @@ release, and no release moves running Virtual Nimbus instances by itself.
   (for example `nimbusd:vn-v4.5.7-1`). Before the image is pushed, the release smoke test
   starts it with no engine setting and checks that it runs engine 2 and reports that `fw`
   and `image`.
+- **Old data must move first.** On every release tag `.github/workflows/vn-move.yml` moves
+  made-up data of the hosted releases that instances were started on (b6f9802, v4.5.13,
+  v5.2.1) to this release and back, with `tools/vn_move/vn_move.py`. When that fails, no
+  Virtual Nimbus image is published; the firmware release does not wait for it. The same
+  workflow runs on a pull request that touches `nimbusd/`, `lib/` or the tool, and by hand.
 - **Publishing an image does not roll it out.** Which image Virtual Nimbus instances run
   is pinned by the cloud deploy (its `RECONCILER_NIMBUSD_TAG` setting) on either channel.
   Moving instances onto a new image is a separate, deliberate step: point that pin at the
