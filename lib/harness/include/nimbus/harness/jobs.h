@@ -207,9 +207,6 @@ class JobEngine {
     // nullable => never inject.
     std::function<std::string(const std::string& skillId)> resolveSkill;
 
-    // Engine 2, lane E2-SUB1: what a start's skill or connector name stands for (plain::helperNamed). Null: names are not checked.
-    std::function<plain::HelperNamed(const std::string& name)> helperNamed;
-
     // Current local date-time string for sub-agent task briefs ("" / null =>
     // no injection). Sub-agents run on provider hosts with NO clock context -
     // without this a research brief's "today" fell back to the model's training
@@ -279,6 +276,8 @@ class JobEngine {
     // Lane E2-SUB1: the files a start names, read as the person of its chat. Set: a start goes whole or not at all
     // (plain/helper_files.h) and readDoc serves the reports alone. Null (engine 1): the attachments of v4.0.0.
     plain::HelperFileIo helperFiles;
+    // ...what a start's skill or connector name stands for (plain::helperNamed). Null: names are not checked.
+    std::function<plain::HelperNamed(const std::string& name)> helperNamed;
 #endif
 
     // Synthesis stays device-side (it runs a full consolidation turn); the
@@ -359,6 +358,8 @@ class JobEngine {
   }
   plain::HelperStart planStart(const nimbus::orch::Spawn& s, const std::string& chatId);
   static bool isProvidersOwn(const std::string& skill);   // a provider's own tool or research model, no name of ours
+#else
+  static constexpr bool checksStarts() { return false; }   // the earlier engine starts its helpers as it always did
 #endif
 
   // Who starts the spawns enqueued from now on (RB-Q2a, ruling 76): the turn engine sets it

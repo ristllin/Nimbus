@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <iterator>    // make_move_iterator - restoreFresh keeps the taken results first
+#include <memory>
 
 #include "nimbus/harness/log.h"
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
