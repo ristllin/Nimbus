@@ -39,6 +39,9 @@ struct SeamUnitPrice {
 // Speech to text: micro-USD per audio minute.
 inline constexpr SeamUnitPrice kSttPerMinute[] = {
     {"gpt-4o-mini-transcribe", 3000},   // $0.003 a minute
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+    {"gpt-transcribe", 4500},           // $0.0045 a minute (lane E2-ABL1)
+#endif
     {"voxtral-mini", 2000},             // $0.001 a minute, doubled
     {"*", 6000},                        // whisper-1, gpt-4o-transcribe: $0.006 a minute
 };

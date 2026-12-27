@@ -73,8 +73,95 @@ static void test_body_escapes_prompt_and_dalle_no_quality() {
   TEST_ASSERT_EQUAL(std::string::npos, b.find("quality"));
 }
 
+// ---- a picture over the ability table (lane E2-ABL1) --------------------------------------------------------------
+// The answers have the shape of OpenAI's Images API reference (developers.openai.com), with made-up bytes.
+static AbilityRoute pictureRoute(Who who) {
+  AbilityView v;
+  v.keyed = v.open = whoBit(who);
+  if (who == Who::Cumulo)
+    parseRouterAbilities(R"({"v":1,"abilities":[{"id":"image","open":true,"via":[{"upstream":"openai",
+      "path":"/v1/images/generations","model":"gpt-image-2.6-flare","quality":"low","micro_usd":24720}]}]})", v.router);
+  return abilityRoute(Ability::ImageMake, v);
+}
+
+static void test_the_picture_request_is_one_small_jpeg_of_the_routes_model() {
+  ArduinoJson::JsonDocument d;
+  TEST_ASSERT_FALSE(deserializeJson(d, imageRequestBody(pictureRoute(Who::OpenAI), "a red \"cube\"\x1B", "", "")));
+  TEST_ASSERT_EQUAL_STRING("gpt-image-2.5-flare", d["model"] | "");
+  TEST_ASSERT_EQUAL_STRING("a red \"cube\"\x1B", d["prompt"] | "");
+  TEST_ASSERT_EQUAL(1, d["n"] | 0);
+  TEST_ASSERT_EQUAL_STRING("1024x1024", d["size"] | "");
+  TEST_ASSERT_EQUAL_STRING("medium", d["quality"] | "");
+  TEST_ASSERT_EQUAL_STRING("jpeg", d["output_format"] | "");
+  TEST_ASSERT_EQUAL(85, d["output_compression"] | 0);
+  TEST_ASSERT_EQUAL_MESSAGE(7, (int)d.as<ArduinoJson::JsonObject>().size(), "no response_format: the service refuses it");
+  TEST_ASSERT_FALSE(deserializeJson(d, imageRequestBody(pictureRoute(Who::Cumulo), "x", "1536x1024", "")));
+  TEST_ASSERT_EQUAL_STRING("low", d["quality"] | "");   // the quality Cumulo has a price for
+  TEST_ASSERT_EQUAL_STRING("1536x1024", d["size"] | "");
+  TEST_ASSERT_FALSE(deserializeJson(d, imageRequestBody(pictureRoute(Who::OpenAI), "x", "", "high")));
+  TEST_ASSERT_EQUAL_STRING("high", d["quality"] | "");
+  TEST_ASSERT_FALSE(deserializeJson(d, imageRequestBody(pictureRoute(Who::OpenAI), "x", "", "best")));
+  TEST_ASSERT_EQUAL_STRING("medium", d["quality"] | "");   // a word the service would refuse
+}
+
+static void test_the_assistants_model_counts_only_with_an_own_key_and_never_an_ended_one() {
+  const AbilityRoute own = pictureRoute(Who::OpenAI), via = pictureRoute(Who::Cumulo);
+  TEST_ASSERT_EQUAL_STRING("gpt-image-2.6-sunburst", imageRouteFor(own, "gpt-image-2.6-sunburst").model.c_str());
+  TEST_ASSERT_EQUAL_STRING("gpt-image-2.6-flare", imageRouteFor(via, "gpt-image-2.6-sunburst").model.c_str());
+  for (const char* ended : {"", "gpt-image-1", "gpt-image-1-mini", "dall-e-2", "dall-e-3"})
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("gpt-image-2.5-flare", imageRouteFor(own, ended).model.c_str(), ended);
+}
+
+static void test_the_answer_gives_the_picture_and_its_usage() {
+  const std::string usage = R"({"input_tokens":14,"output_tokens":440,"total_tokens":454})";
+  const std::string want("\xFF\xD8\xFF\xE0\x00\x10JFIF", 10);
+  for (const char* b64 : {"\"b64_json\":\"/9j/4AAQSkZJRg==\"", "\"b64_json\" : \"\\/9j\\/4AAQSkZJRg==\""}) {
+    const ImageAnswer a = parseImageAnswer(std::string("{\"created\":1,\"data\":[{") + b64 + "}],\"usage\":" + usage + "}");
+    TEST_ASSERT_TRUE_MESSAGE(a.ok(), b64);
+    TEST_ASSERT_EQUAL(want.size(), a.bytes.size());
+    TEST_ASSERT_EQUAL_MEMORY(want.data(), a.bytes.data(), want.size());
+    TEST_ASSERT_EQUAL_STRING(usage.c_str(), a.usageJson.c_str());
+    TEST_ASSERT_EQUAL_STRING("", a.errorCode.c_str());
+  }
+  // The usage before the picture, or none at all: the picture is the same.
+  TEST_ASSERT_EQUAL_STRING(usage.c_str(),
+                           parseImageAnswer("{\"usage\":" + usage + ",\"data\":[{\"b64_json\":\"/9j/\"}]}").usageJson.c_str());
+  TEST_ASSERT_EQUAL_STRING("", parseImageAnswer(R"({"data":[{"b64_json":"/9j/"}]})").usageJson.c_str());
+}
+
+static void test_no_picture_says_why() {
+  const struct { const char* body; const char* code; } rows[] = {
+      {R"({"error":{"message":"The model does not exist","type":"invalid_request_error","code":"model_not_found"}})", "model_not_found"},
+      {R"({"error":{"message":"m","type":"image_generation_user_error","code":null}})", "image_generation_user_error"},
+      {R"({"error":"router_refused","reason":"model_not_priced","retryable":false})", "model_not_priced"},
+      {R"({"data":[{"url":"https://img.example/a.png"}]})", ""},
+      {R"({"data":[{"b64_json":"/9j/4AAQSkZ)", ""},   // cut: half a picture is none
+      {R"({"data":[{"b64_json":null}]})", ""},
+      {"", ""}};
+  for (const auto& r : rows) {
+    const ImageAnswer a = parseImageAnswer(r.body);
+    TEST_ASSERT_FALSE_MESSAGE(a.ok(), r.body);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE(r.code, a.errorCode.c_str(), r.body);
+  }
+}
+
+static void test_a_picture_without_a_usage_counts_what_its_quality_costs() {
+  TEST_ASSERT_EQUAL(13200, (int)routedImageMicro("gpt-image-2.5-flare", "medium"));
+  TEST_ASSERT_EQUAL(13200, (int)routedImageMicro("openai/gpt-image-2.5-sunburst", "low"));
+  TEST_ASSERT_EQUAL(24720, (int)routedImageMicro("openai/gpt-image-2.6-flare", "low"));
+  TEST_ASSERT_EQUAL(43500, (int)routedImageMicro("gpt-image-2.6-flare", "medium"));
+  for (const char* m : {"gpt-image-2.5-flare", "gpt-image-2.6-flare", "gpt-image-9", ""})
+    TEST_ASSERT_EQUAL_MESSAGE(52680, (int)routedImageMicro(m, "high"), m);
+  TEST_ASSERT_EQUAL(52680, (int)routedImageMicro("gpt-image-9", "low"));   // a model with no figure: the dearest
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
+  RUN_TEST(test_the_picture_request_is_one_small_jpeg_of_the_routes_model);
+  RUN_TEST(test_the_assistants_model_counts_only_with_an_own_key_and_never_an_ended_one);
+  RUN_TEST(test_the_answer_gives_the_picture_and_its_usage);
+  RUN_TEST(test_no_picture_says_why);
+  RUN_TEST(test_a_picture_without_a_usage_counts_what_its_quality_costs);
   RUN_TEST(test_size_default_and_passthrough);
   RUN_TEST(test_size_model_families_differ);
   RUN_TEST(test_body_defaults_to_gpt_image_1);

@@ -65,24 +65,29 @@ inline std::string imageGenRequestBody(const std::string& prompt,
 }
 
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-// Lane E2-ABL1 (design v6.5.0 B4): a picture over the ability table, for the device and the hosted Nimbus. Declared in
-// step 0b; the bodies are the lane's next step.
+// Lane E2-ABL1 (design v6.5.0 B4): a picture over the ability table, for the device and the hosted Nimbus.
 struct ImageAnswer {
-  std::string bytes;      // the picture; "" when the answer holds none
+  std::string bytes;      // the picture; "" when the answer holds none, or only a part of it
   std::string usageJson;  // the answer's usage object as sent ("" = none): what the meter counts
   std::string errorCode;  // the provider's or the router's error code
   bool ok() const { return !bytes.empty(); }
 };
-// The body of POST /v1/images/generations: the route's model (and its quality, when none is asked for), one JPEG.
-inline std::string imageRequestBody(const AbilityRoute&, const std::string& prompt, const std::string& size,
-                                    const std::string& quality) {
-  (void)prompt, (void)size, (void)quality;
-  return std::string();
-}
+// The route with the picture model the assistant named: only with an own key, never over Cumulo, whose list names the
+// one it has a price for. A model OpenAI ended (gpt-image-1, DALL-E) is never asked for: the route's own stands.
+AbilityRoute imageRouteFor(AbilityRoute route, const std::string& model);
+// The quality asked for, else the route's, else medium.
+std::string imageQuality(const AbilityRoute& route, const std::string& asked);
+// The body of POST /v1/images/generations: one picture of the route's model, as a JPEG. A size the models do not take
+// is asked for as 1024x1024.
+std::string imageRequestBody(const AbilityRoute& route, const std::string& prompt, const std::string& size,
+                             const std::string& quality);
 // The kind of file asked for. The stored file's kind follows its bytes (plain/image_tool.h fileName).
 inline const char* imageExt(const AbilityRoute&) { return "jpg"; }
 // The whole answer: the picture out of its base64, else why there is none.
-inline ImageAnswer parseImageAnswer(const std::string&) { return ImageAnswer{std::string(), std::string(), "not-built"}; }
+ImageAnswer parseImageAnswer(const std::string& body);
+// What the limits count for a picture whose answer names no usage: the model's own figure at that quality, else (another
+// model, or "high") what the dearest of them costs. `model` may carry its upstream ("openai/...").
+uint64_t routedImageMicro(const std::string& model, const std::string& quality);
 #endif
 
 }  // namespace orch

@@ -311,6 +311,42 @@ void test_only_a_model_or_path_that_is_not_there_goes_to_the_next_row() {
   for (int code : {0, -1, 200, 400, 401, 402, 403, 429, 500, 503}) TEST_ASSERT_FALSE(nextAttempt(code, ""));
 }
 
+void test_a_refusal_is_read_for_its_word() {
+  isText("model_not_priced", refusalCode(R"({"error":"router_refused","reason":"model_not_priced"})"));
+  isText("model_not_found", refusalCode(R"({"error":{"message":"no such model","type":"invalid_request_error","code":"model_not_found"}})"));
+  isText("", refusalCode("<html>404</html>"));
+  isText("", refusalCode(""));
+}
+
+// The walk pictures and voice notes take over the rows.
+void test_the_walk_goes_on_only_where_a_row_is_not_there() {
+  AbilityView own = with({Who::OpenAI}), via = cumulo();
+  std::vector<std::string> asked;
+  const auto walk = [&asked](Ability a, const AbilityView& v, std::vector<Tried> answers) {
+    asked.clear();
+    return eachRoute(a, v, [&](const AbilityRoute& r) {
+      asked.push_back(r.model);
+      return asked.size() <= answers.size() ? answers[asked.size() - 1] : Tried();
+    });
+  };
+  const Tried ok{true, 200, ""}, gone{false, 404, ""}, limit{false, 429, ""}, silent{false, 0, ""};
+  TEST_ASSERT_FALSE(walk(Ability::ImageMake, own, {ok}));
+  TEST_ASSERT_EQUAL(1, (int)asked.size());
+  TEST_ASSERT_FALSE(walk(Ability::ImageMake, own, {gone, ok}));
+  TEST_ASSERT_EQUAL(2, (int)asked.size());
+  isText("gpt-image-2.6-flare", asked[1]);
+  TEST_ASSERT_FALSE(walk(Ability::ImageMake, own, {gone, gone}));   // an own key's rows are the firmware's: never closed
+  TEST_ASSERT_EQUAL(2, (int)asked.size());
+  for (const Tried& t : {limit, silent}) {
+    TEST_ASSERT_FALSE(walk(Ability::VoiceIn, own, {t}));
+    TEST_ASSERT_EQUAL(1, (int)asked.size());
+  }
+  TEST_ASSERT_TRUE(walk(Ability::ImageMake, via, {gone}));   // Cumulo's last row: closed until its next list
+  TEST_ASSERT_FALSE(walk(Ability::ImageMake, via, {limit}));
+  TEST_ASSERT_FALSE(walk(Ability::ImageMake, with({}), {}));
+  TEST_ASSERT_EQUAL(0, (int)asked.size());
+}
+
 // ---- Cumulo's list -------------------------------------------------------------------------------------------------
 
 void test_a_list_that_cannot_be_read_is_no_list() {
@@ -578,6 +614,8 @@ int main(int, char**) {
   RUN_TEST(test_switched_off_comes_before_everything);
   RUN_TEST(test_photos_memory_and_chat_only_say_who_it_is);
   RUN_TEST(test_only_a_model_or_path_that_is_not_there_goes_to_the_next_row);
+  RUN_TEST(test_a_refusal_is_read_for_its_word);
+  RUN_TEST(test_the_walk_goes_on_only_where_a_row_is_not_there);
   RUN_TEST(test_a_list_that_cannot_be_read_is_no_list);
   RUN_TEST(test_what_this_version_does_not_know_is_skipped);
   RUN_TEST(test_the_cap_of_a_row_is_held_to_five);

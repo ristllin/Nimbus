@@ -7,8 +7,10 @@
 #include <cstring>
 #include <initializer_list>
 
+#include "nimbus/audio_req.h"              // core::parseErrorCode
 #include "nimbus/orch/place_words.h"
 #include "nimbus/orch/provider_slots.h"   // findProviderSlot: a provider's label
+#include "nimbus/orch/router_refusals.h"  // readRouterAnswer
 #include "nimbus/orch/voice_route.h"      // voiceActiveProvider: whose voice, as before v6.5.0
 
 namespace nimbus {
@@ -506,6 +508,21 @@ AbilityState abilityState(Ability a, const AbilityView& v, bool hosted) {
 bool nextAttempt(int httpStatus, const std::string& code) {
   if (httpStatus == 404 || code == "model_not_found") return true;
   return httpStatus == 403 && (code == "model_not_priced" || code == "native_tool_not_metered");
+}
+
+std::string refusalCode(const std::string& body) {
+  const RouterAnswer a = readRouterAnswer(body);
+  return a.reason.empty() ? core::parseErrorCode(body.c_str()) : a.reason;
+}
+
+bool eachRoute(Ability a, const AbilityView& v, const std::function<Tried(const AbilityRoute&)>& one) {
+  for (uint8_t attempt = 0;; ++attempt) {
+    const AbilityRoute r = abilityRoute(a, v, attempt);
+    if (!r.known) return false;
+    const Tried t = one(r);
+    if (t.ok || !nextAttempt(t.status, t.code)) return false;
+    if (r.who == Who::Cumulo && !abilityRoute(a, v, uint8_t(attempt + 1)).known) return true;
+  }
 }
 
 bool parseRouterAbilities(const std::string& json, RouterAbilities& out) {

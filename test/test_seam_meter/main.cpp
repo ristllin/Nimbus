@@ -127,6 +127,7 @@ static void test_transcription_prefers_provider_counts_then_the_audio_length() {
   meterTranscription("mistral", "voxtral-mini-latest", "{\"usage\":{\"prompt_audio_seconds\":-5}}", 60000);
   TEST_ASSERT_EQUAL(2000, (int)total(SpendSeam::Stt));
   TEST_ASSERT_EQUAL(1, (int)sttMicro("gpt-4o-mini-transcribe", 1));   // never rounds to free
+  TEST_ASSERT_EQUAL(4500, (int)sttMicro("gpt-transcribe", 60000));    // E2-ABL1: the second row of an own OpenAI key
 }
 
 static void test_speech_is_priced_per_character_above_the_published_rate() {
@@ -338,6 +339,16 @@ static void test_mistral_sub_meters_its_usage_and_search_runs() {
   TEST_ASSERT_EQUAL((int)searchRunMicro("mistral"), (int)g_reports[1].micro);   // one web search
 }
 
+// E2-ABL1: a picture counts its reported tokens at its model's price, whichever key pays.
+static void test_a_picture_over_cumulo_is_priced_as_its_model() {
+  const char* usage = "{\"input_tokens\":1000,\"output_tokens\":440,\"total_tokens\":1440}";
+  meterImage("openai", "gpt-image-2.5-flare", "medium", usage);
+  TEST_ASSERT_EQUAL(5000 + 13200, (int)total(SpendSeam::ImageGen));
+  g_reports.clear();
+  meterImage("cumulo", "openai/gpt-image-2.5-flare", "medium", usage);
+  TEST_ASSERT_EQUAL(5000 + 13200, (int)total(SpendSeam::ImageGen));
+}
+
 // E2-ABL1: 0.01 USD a search where the provider's price page says so; the high figure where none was found.
 static void test_a_search_counts_at_its_providers_price() {
   for (const char* p : {"openai", "anthropic", "zai"}) TEST_ASSERT_EQUAL_MESSAGE(10000, searchRunMicro(p), p);
@@ -405,6 +416,7 @@ int main(int, char**) {
   RUN_TEST(test_openai_sub_meters_searches_and_its_container);
   RUN_TEST(test_mistral_sub_meters_its_usage_and_search_runs);
   RUN_TEST(test_a_search_counts_at_its_providers_price);
+  RUN_TEST(test_a_picture_over_cumulo_is_priced_as_its_model);
   RUN_TEST(test_compat_and_custom_subs_meter_their_usage_or_an_estimate);
   RUN_TEST(test_no_sink_counts_and_drops);
   return UNITY_END();

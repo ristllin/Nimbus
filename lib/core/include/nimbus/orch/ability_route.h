@@ -13,6 +13,7 @@
 // page's price line, a refused choice), never for a model.
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -72,6 +73,17 @@ AbilityRoute abilityRoute(Ability a, const AbilityView& v, uint8_t attempt = 0);
 AbilityState abilityState(Ability a, const AbilityView& v, bool hosted = false);
 // May the next row be tried after this refusal? A model or a path that is not there, by status and code, never by words.
 bool nextAttempt(int httpStatus, const std::string& code);
+// What a refusal's body says of itself in a machine's word: the router's reason, else the provider's code. "" = nothing.
+std::string refusalCode(const std::string& body);
+// What one try at a row came to; of a refusal its status and code.
+struct Tried {
+  bool ok = false;
+  int status = 0;
+  std::string code;
+};
+// Row after row while nextAttempt() allows it, each asked for by `one`. True: Cumulo's last row was refused that way, so
+// this route of it is gone until its next list (AbilityView::gone).
+bool eachRoute(Ability a, const AbilityView& v, const std::function<Tried(const AbilityRoute&)>& one);
 // GET /router/abilities (at most kRouterAbilitiesMax bytes). False, and `out` empty, for anything but version 1.
 bool parseRouterAbilities(const std::string& json, RouterAbilities& out);
 // Whether Cumulo charges this key (the list's "charged"; true without a list): false for the owner's own keys.

@@ -8,6 +8,7 @@
 # A lane that adds an engine-2 source adds its line here in the same commit.
 
 lib/core/src/orch_ability_route.cpp
+lib/core/src/orch_image_make.cpp
 lib/core/src/orch_cache_tips.cpp
 lib/core/src/orch_connector_marks.cpp
 lib/core/src/orch_file_tools.cpp
