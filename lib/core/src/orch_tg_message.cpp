@@ -209,7 +209,8 @@ std::string withLinks(const char* text, JsonArrayConst entities) {
   return rest.empty() ? out : out + "\n" + rest;
 }
 
-std::string degrees(JsonVariantConst v) {
+// (Arduino.h has a macro named degrees.)
+std::string shortDegrees(JsonVariantConst v) {
   char b[24];
   std::snprintf(b, sizeof b, "%.5f", v | 0.0);
   std::string s(b);
@@ -217,7 +218,7 @@ std::string degrees(JsonVariantConst v) {
   if (s.back() == '.') s.pop_back();
   return s;
 }
-std::string pointOf(JsonObjectConst l) { return degrees(l["latitude"]) + ", " + degrees(l["longitude"]); }
+std::string pointOf(JsonObjectConst l) { return shortDegrees(l["latitude"]) + ", " + shortDegrees(l["longitude"]); }
 
 std::string contactOf(JsonObjectConst c) {
   std::string out = c["first_name"] | "";
