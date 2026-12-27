@@ -14,7 +14,7 @@
 // fabric.cpp), lane E2-P-SUB. Nothing here is a second copy of the job machinery: the JobEngine
 // queues, dispatches, polls, journals (a job survives a restart), meters and stops; this file is
 // the model's three tools over it and the arrival of a report as its own turn.
-//   - agent_start({name, task, files up to 4, provider?, model?, category?, skill? or connector?}): the
+//   - agent_start({name, task, files up to 8, provider?, model?, category?, skill? or connector?}): the
 //     job is queued in the JobEngine, which
 //     picks its provider as on engine 1 (a connector's provider, the file route, else the first
 //     keyed provider of the owner's sub-agent order: the provider slots), with the files as attachments and the agents project as its
@@ -35,7 +35,7 @@ namespace plain {
 
 // The project every report is saved in.
 inline constexpr char kAgentsProject[] = "agents";
-inline constexpr size_t kAgentMaxFiles = 4;
+inline constexpr size_t kAgentMaxFiles = 8;
 
 // "agents/<id>-<name>.md" for job `id` named `name` (name made a valid segment: a-z0-9-, at most
 // 24; an empty or wholly invalid name is "report"). InvalidArgument for an empty or invalid id.

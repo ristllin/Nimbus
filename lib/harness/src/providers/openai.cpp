@@ -16,6 +16,7 @@
 #include "nimbus/orch/transcript.h"   // Transcript - the canonical turn record (Stage 2)
 #include "image_parts.h"   // R1: the turn's photos as image parts of the seeded user message
 #include "search_run.h"   // lane E2-ABL1: OpenAI's own web search (engine 2 and the host)
+#include "helper_parts.h"
 #include "wire.h"
 
 // OpenAI Responses API - the PORTABLE wire half of the pre-split
@@ -135,8 +136,14 @@ FabricErr oaiDispatch(const ProviderDeps& pd, const char* host, const std::strin
     doc["background"]   = true;
     doc["store"]        = true;
     doc["instructions"] = instr;
-    wire::putFieldStr(doc["input"], d.instruction ? std::string(d.instruction) : std::string(),
-                      "the sub-agent task");
+    const std::string brief = d.instruction ? d.instruction : "";
+    if (helperparts::parted(d)) {   // photos and PDFs stand in a user message, before the brief
+      JsonObject u = doc["input"].to<JsonArray>().add<JsonObject>();
+      u["role"] = "user";
+      helperparts::putContent(u, d, brief, helperparts::Wire::Responses);
+    } else {
+      wire::putFieldStr(doc["input"], brief, "the sub-agent task");
+    }
     // Give every OpenAI sub-agent the hosted web_search tool by default (matches
     // Anthropic's always-on sandbox) - a spawned research/ops agent with no web
     // access was the surprise in Roy's session ("I don't have live web access").
@@ -148,13 +155,15 @@ FabricErr oaiDispatch(const ProviderDeps& pd, const char* host, const std::strin
     if (pd.attachOpenAI) pd.attachOpenAI(doc);
     body = serializeBody(doc);
   }
+  BodySplices splices;
+  if (!helperparts::splice(body, d, splices)) return FabricErr::BadRequest;
 
   JsonDocument filter; filter["id"] = true;
   filter["error"]["message"] = true;   // a 429's text names its window (CUM-465)
   JsonDocument doc;
   const uint32_t t0 = pd.nowMs ? pd.nowMs() : 0;
   int code = exchange(pd, host, 443, true, "POST", "/v1/responses", oaiHeaders(key),
-                      std::move(body), OAI_TIMEOUT_MS, doc, filter);
+                      std::move(body), OAI_TIMEOUT_MS, doc, filter, nullptr, &splices);
   if (code == 401 || code == 403) return FabricErr::Auth;
   if (code == 429) return wire::rateLimitedByText(d, backend, doc["error"]["message"] | "");
   // This POST creates the billed background job: a cut after it went out may have.

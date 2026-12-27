@@ -147,6 +147,7 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
     if (deliver && !host.cleared()) deliver(kWebChatId, line);
   };
   rig.setEngine2Web(std::move(web));
+  rig.setEngine2Photo([&host](const std::string& chat, agent::plain::HelperFile& f) { return host.chatPhoto(chat, f); });
   rig.setEngine2Reports([&rig, &host](const std::string& chat) {
     int ran = 0;
     const agent::plain::Status st = agent::plain::deliverReports(

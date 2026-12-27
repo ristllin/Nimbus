@@ -24,6 +24,7 @@
 #include "nimbus/orch/transcript.h"   // Transcript - the canonical turn record (Stage 2)
 #include "image_parts.h"   // R1: the turn's photos as image parts of the seeded user message
 #include "search_run.h"   // lane E2-ABL1: Anthropic's own web search (engine 2 and the host)
+#include "helper_parts.h"
 #include "wire.h"
 
 // Anthropic - the PORTABLE wire half of the pre-split
@@ -414,24 +415,27 @@ static std::string agentFor(const ProviderDeps& pd, const Directive& d, const ch
   return cached;
 }
 
-// Send a user.message turn to an existing session. Returns the HTTP status;
-// `doc` keeps the error envelope for the caller's log.
+constexpr int kFileMissing = -9999;   // no transport's code: a file is not in the request, nothing was sent
+
+// Send a user.message turn to an existing session, with the files of a start (null: none). Returns the HTTP status or
+// kFileMissing; `doc` keeps the error envelope for the caller's log.
 static int sendTurn(const ProviderDeps& pd, const char* sessionId, const char* text,
-                    JsonDocument& doc) {
+                    JsonDocument& doc, const Directive* files = nullptr) {
   std::string body;
   {
     JsonDocument d;
     JsonArray evs = d["events"].to<JsonArray>();
     JsonObject ev = evs.add<JsonObject>();
     ev["type"] = "user.message";
-    JsonObject c = ev["content"].add<JsonObject>();
-    c["type"] = "text";
-    wire::putFieldStr(c["text"], text ? std::string(text) : std::string(), "the sub-agent task");
+    helperparts::putParts(ev["content"].to<JsonArray>(), files ? *files : Directive{},
+                          text ? std::string(text) : std::string(), helperparts::Wire::Anthropic);
     body = serializeBody(d);
   }
+  BodySplices splices;
+  if (files && !helperparts::splice(body, *files, splices)) return kFileMissing;
   JsonDocument filter; keepErrorEnvelope(filter);   // the success body is not read
   std::string path = std::string("/v1/sessions/") + sessionId + "/events";
-  return antRequest(pd, "POST", path, std::move(body), doc, filter);
+  return antRequest(pd, "POST", path, std::move(body), doc, filter, kHeadRoundCeilingMs, kBetaManagedAgents, &splices);
 }
 
 // The session request, built from the ids THIS dispatch resolved (never re-read
@@ -511,6 +515,8 @@ static std::string sessionFor(const ProviderDeps& pd, const Directive& d, const 
   }
 }
 
+std::string antModelRun(const char* defaultModel, const Directive& d) { return safeModel(d.model, defaultModel); }
+
 FabricErr antDispatch(const ProviderDeps& pd, const char* defaultModel,
                       const Directive& d, char outJobId[72]) {
   if (!pd.key || pd.key("anthropic").empty()) { hlog::log("anthropic: no API key"); return FabricErr::Auth; }
@@ -533,7 +539,8 @@ FabricErr antDispatch(const ProviderDeps& pd, const char* defaultModel,
   // lists the session's /mnt/session/outputs/ files and the device downloads them).
   std::string task = d.instruction ? d.instruction : "";
   if (nimbus::orch::isFileSkill(d.skill ? d.skill : "")) task += kAntOutputsHint;
-  const int code = sendTurn(pd, session.c_str(), task.c_str(), turnDoc);
+  const int code = sendTurn(pd, session.c_str(), task.c_str(), turnDoc, &d);
+  if (code == kFileMissing) return FabricErr::BadRequest;
   if (code <= 0) {
     logCallFail("send turn", code, turnDoc);
     return turnUnanswered(pd, session, t0);

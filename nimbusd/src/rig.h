@@ -997,6 +997,7 @@ class NimbusdRig {
     return n;
   }
   // Lane E2-P-HOST2, set before the engine thread starts while engine 2 runs: the reports of a chat, as turns.
+  void setEngine2Photo(std::function<bool(const std::string& chat, agent::plain::HelperFile& f)> fn) { e2Photo_ = std::move(fn); }
   void setEngine2Reports(std::function<void(const std::string& chat)> fn) { e2Reports_ = std::move(fn); }
   // Lane E2-Z7 (G24): engine 2's web panels (the summary card, the last turn, the turn log as the device's
   // plain::surface answers them, and its tool table), read on the engine thread. Unset: engine 1's panels.
@@ -3757,6 +3758,9 @@ class NimbusdRig {
   }
   SubAdapter::Ops mistralOps() {
     SubAdapter::Ops o;
+    o.model = [this](const agent::Directive& d) {
+      return agent::providers::mistralModelRun(providerDeps(), modelFor("mistral"), d);
+    };
     o.dispatch = [this](const agent::Directive& d, char out[72]) {
       return agent::providers::mistralDispatch(providerDeps(), modelFor("mistral"), d, out);
     };
@@ -3769,11 +3773,13 @@ class NimbusdRig {
   SubAdapter::Ops openaiOps() {
     static const char* kHost = "api.openai.com";   // device OPENAI_HOST
     SubAdapter::Ops o;
-    o.dispatch = [this](const agent::Directive& d, char out[72]) {
+    o.model = [this](const agent::Directive& d) {
+      return d.model && d.model[0] ? std::string(d.model) : modelFor("openai");
+    };
+    o.dispatch = [this, model = o.model](const agent::Directive& d, char out[72]) {
       const std::string key = cfg_.providerKey("openai");
       if (key.empty()) return agent::FabricErr::Auth;
-      const std::string model = (d.model && d.model[0]) ? std::string(d.model) : modelFor("openai");
-      return agent::providers::oaiDispatch(providerDeps(), kHost, key, model.c_str(), "openai", d, out);
+      return agent::providers::oaiDispatch(providerDeps(), kHost, key, model(d).c_str(), "openai", d, out);
     };
     o.poll = [this](const char* id, agent::ResultEnvelope& env) {
       return agent::providers::oaiPoll(providerDeps(), kHost, cfg_.providerKey("openai"), "openai", id, env);
@@ -3785,6 +3791,9 @@ class NimbusdRig {
   }
   SubAdapter::Ops anthropicOps() {
     SubAdapter::Ops o;
+    o.model = [this](const agent::Directive& d) {
+      return agent::providers::antModelRun(modelFor("anthropic").c_str(), d);
+    };
     o.dispatch = [this](const agent::Directive& d, char out[72]) {
       if (cfg_.providerKey("anthropic").empty()) return agent::FabricErr::Auth;
       return agent::providers::antDispatch(providerDeps(), modelFor("anthropic").c_str(), d, out);
@@ -3801,20 +3810,24 @@ class NimbusdRig {
   SubAdapter::Ops compatOps(const char* tag) {
     const std::string backend = tag;
     SubAdapter::Ops o;
-    o.dispatch = [this, backend](const agent::Directive& d, char out[72]) {
+    // The router: the model the JobEngine resolved for this spawn (the configured sub model when the pick was not one it
+    // accepts), routed by the same split as the head.
+    o.model = [this, backend](const agent::Directive& d) {
+      const bool named = d.model && d.model[0];
+      if (backend == kZaiSlug) return named && d.files ? std::string(d.model) : modelFor(kZaiSlug);   // engine 1: its own
+      return named ? std::string(d.model) : cumuloModel();
+    };
+    o.dispatch = [this, backend, model = o.model](const agent::Directive& d, char out[72]) {
       agent::providers::CompatEndpoint ep;
       std::string host;
       if (backend == kZaiSlug) {
         host = zaiHost();
         ep.basePath = kZaiPathPrefix;
         ep.key = cfg_.providerKey(kZaiSlug);
-        ep.model = modelFor(kZaiSlug);
+        ep.model = model(d);
         ep.reasoningEffort = agent::providers::reasoningEffortFor("zai");   // CUM-544
       } else {
-        // The model the JobEngine resolved for this spawn (the configured sub model
-        // when the pick was not one it accepts), routed by the same split as the head.
-        const std::string sel = (d.model && d.model[0]) ? std::string(d.model) : cumuloModel();
-        const nimbus::orch::RouterRoute route = nimbus::orch::resolveRouterRoute(sel);
+        const nimbus::orch::RouterRoute route = nimbus::orch::resolveRouterRoute(model(d));
         if (route.model.empty()) return agent::FabricErr::BadRequest;
         host = kCumuloHost;
         ep.basePath = route.basePath;
@@ -3885,6 +3898,9 @@ class NimbusdRig {
       };
       jd.helperFiles.find = [this](const std::string& chat, agent::plain::HelperFile& f) {   // E2-SUB1
         return hostedFindFile(*files_, access_->principalFor(chat), f);
+      };
+      jd.helperFiles.photo = [this](const std::string& chat, agent::plain::HelperFile& f) {
+        return e2Photo_ && e2Photo_(chat, f);
       };
       jd.helperFiles.read = hostedReadFile;
       // A member's report is filed under that member (E2-P-SUB2), so their report turn and files read it.
@@ -4322,6 +4338,7 @@ class NimbusdRig {
   std::string curUserRowId_;     // the in-flight user row (excluded from the window)
   HostedLoops loops_;            // routines and wake-ups
   std::function<orch::FireOutcome(const orch::LoopFireRequest&)> e2Fire_;   // lane E2-SCHED
+  std::function<bool(const std::string&, agent::plain::HelperFile&)> e2Photo_;   // lane E2-SUB1: a chat's photo by its ref
   std::function<void(const std::string&)> e2Reports_;   // lane E2-P-HOST2: a chat's sub-agent reports on engine 2
   std::string e2ReportsFor_;                           // the chat the last pump named (engine thread)
   std::string e2Refused_;   // lane E2-Z2 (G33): why engine 2 did not start this boot ("" = it did, or engine 1)

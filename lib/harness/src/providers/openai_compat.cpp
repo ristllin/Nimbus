@@ -7,6 +7,7 @@
 #include "nimbus/harness/providers.h"
 #include "nimbus/orch/reply_text.h"
 #include "nimbus/orch/seam_meter.h"   // meterSubAnswer - a sub's spend (lane DEF)
+#include "helper_parts.h"
 #include "wire.h"
 
 // openai_compat - a PORTABLE synchronous sub-session over the OpenAI
@@ -69,7 +70,7 @@ std::string buildCompatRequest(const CompatEndpoint& ep, const Directive& d,
     doc["system"] = sysText;
     JsonObject u = doc["messages"].to<JsonArray>().add<JsonObject>();
     u["role"] = "user";
-    wire::putFieldStr(u["content"], instr, "the sub-agent task");
+    helperparts::putContent(u, d, instr, helperparts::Wire::Anthropic);
     JsonObject blk = filter["content"].add<JsonObject>();   // every block: type + text
     blk["type"] = true;
     blk["text"] = true;
@@ -81,7 +82,7 @@ std::string buildCompatRequest(const CompatEndpoint& ep, const Directive& d,
     sys["content"] = sysText;
     JsonObject u = msgs.add<JsonObject>();
     u["role"] = "user";
-    wire::putFieldStr(u["content"], instr, "the sub-agent task");
+    helperparts::putContent(u, d, instr, helperparts::Wire::Chat);
     // CUM-544: a Z.ai sub-agent carries the same bounded reasoning effort as the
     // Z.ai head - glm-5.x always reasons and otherwise outruns its 50 s dispatch.
     if (!ep.reasoningEffort.empty()) doc["reasoning_effort"] = ep.reasoningEffort;
@@ -137,6 +138,8 @@ FabricErr openaiCompatDispatch(const ProviderDeps& pd, const CompatEndpoint& ep,
   std::string path;
   JsonDocument filter;
   std::string body = buildCompatRequest(ep, d, sysText, path, filter);
+  BodySplices splices;
+  if (!helperparts::splice(body, d, splices)) return FabricErr::BadRequest;
 
   std::vector<std::pair<std::string, std::string>> headers;
   if (!ep.key.empty()) headers.push_back({"Authorization", "Bearer " + ep.key});
@@ -149,9 +152,9 @@ FabricErr openaiCompatDispatch(const ProviderDeps& pd, const CompatEndpoint& ep,
   JsonDocument out;
   const uint32_t deadlineMs = compatSubDeadlineMs(ep);
   const uint32_t t0 = pd.nowMs ? pd.nowMs() : 0;
-  const size_t requestChars = body.size();
+  const size_t requestChars = helperparts::requestChars(body, splices);
   int code = exchange(pd, ep.host, ep.port, ep.tls, "POST", path, std::move(headers),
-                      std::move(body), deadlineMs, out, filter);
+                      std::move(body), deadlineMs, out, filter, nullptr, &splices);
   // The sub runs INSIDE this POST: a cut after it went out may have started it.
   if (code <= 0) return wire::subTransportErr(pd, t0, deadlineMs);
   if (code != 200) return compatHttpErr(code, d, out, backendTag);

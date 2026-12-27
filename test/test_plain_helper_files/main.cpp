@@ -11,11 +11,15 @@
 #include <string>
 #include <vector>
 
-#include "../support/fake_fabric.h"
+#include "../support/fake_provider_deps.h"
+#include "../support/helper_files_table.h"
 #include "nimbus/harness/jobs.h"
 #include "nimbus/harness/plain/agents.h"
+#include "nimbus/harness/plain/photo_sight.h"
 #include "nimbus/harness/plain/texts.h"
+#include "nimbus/harness/providers.h"
 #include "nimbus/orch/journal.h"
+#include "nimbus/orch/router_route.h"
 #include "nimbus/orch/tool_registry.h"
 
 namespace plain = agent::plain;
@@ -27,14 +31,82 @@ constexpr char kChat[] = "1001";
 
 bool has(const std::string& hay, const std::string& needle) { return hay.find(needle) != std::string::npos; }
 
-// Bytes that begin as a picture, a PDF or a sound do, `n` in all.
-std::string bytesOf(const std::string& head, size_t n) {
-  std::string s = head;
-  for (size_t i = s.size(); i < n; ++i) s += (char)(uint8_t)(i * 37 + (i >> 8) * 11);
-  return s;
-}
-std::string jpegOf(size_t n) { return bytesOf(std::string("\xFF\xD8\xFF\xE0\0\x10JFIF\0", 11), n); }
-std::string binaryOf(size_t n) { return bytesOf(std::string("\x7F" "ELF\2\1\1\0", 8), n); }
+using helper_table::filled;
+std::string binaryOf(size_t n) { return filled(std::string("\x7F" "ELF\2\1\1\0", 8), n); }
+
+// Every provider's service, answering what starts a run (and what runs inside its one POST); the requests are kept as sent.
+struct Service : agent::HttpTransport {
+  struct Sent { std::string host, path, body; };
+  std::vector<Sent> all;
+  std::map<std::string, int> refuse;   // host -> status of its answers
+  std::string mistralSays;             // the text of its next answer with status 400, once
+  bool exec(const agent::HttpRequest& q, agent::HttpResponse& out, std::string&) override {
+    all.push_back({q.host, q.path, agent::materializeBody(q)});
+    out.status = 200;
+    if (refuse.count(q.host)) return out.status = refuse[q.host], out.body = "{\"error\":{\"message\":\"no\"}}", true;
+    if (q.host == "api.mistral.ai" && !mistralSays.empty()) {
+      out.status = 400, out.body = "{\"message\":\"" + mistralSays + "\"}";
+      return mistralSays.clear(), true;
+    }
+    if (q.path.find("/events") != std::string::npos) out.body = "{\"data\":[]}";
+    else if (q.path == "/v1/environments") out.body = "{\"id\":\"env_1\"}";
+    else if (q.path.find("/v1/agents") == 0) out.body = "{\"id\":\"agent_1\",\"version\":1}";
+    else if (q.path == "/v1/sessions") out.body = "{\"id\":\"sess_1\"}";
+    else if (q.path == "/v1/responses") out.body = "{\"id\":\"resp_1\"}";
+    else if (q.path == "/v1/conversations") out.body = R"({"conversation_id":"c","outputs":[{"type":"message.output","content":"done"}],"usage":{}})";
+    else if (q.path.find("/messages") != std::string::npos) out.body = R"({"content":[{"type":"text","text":"done"}],"stop_reason":"end_turn"})";
+    else out.body = R"({"choices":[{"message":{"content":"done"},"finish_reason":"stop"}]})";
+    return true;
+  }
+  // The request that starts a run: the last with a body that names a task.
+  std::string start() const {
+    for (size_t i = all.size(); i-- > 0;)
+      if (all[i].body.find("BEGIN-TASK") != std::string::npos) return all[i].body;
+    return std::string();
+  }
+};
+
+// The provider files of the harness behind the job engine, as src/agent/adapters binds them on the device.
+struct Adapter : agent::ManagedAgentAdapter {
+  std::string id, own;   // the provider, its helper model
+  agent::providers::ProviderDeps* pd = nullptr;
+  int polls = 0;
+  std::vector<std::string> held;
+  ~Adapter() {
+    for (const std::string& j : held) (void)agent::providers::mistralCancel(*pd, j.c_str());
+  }
+  const char* backendId() const override { return id.c_str(); }
+  agent::Capabilities capabilities() const override { return {}; }
+  std::string modelRun(const agent::Directive& d) const override {
+    if (id == "anthropic") return agent::providers::antModelRun(own.c_str(), d);
+    if (id == "mistral") return agent::providers::mistralModelRun(*pd, own, d);
+    if (id == "custom") return agent::providers::customModelRun(*pd, d);
+    return d.model && d.model[0] ? std::string(d.model) : own;
+  }
+  agent::FabricErr dispatch(const agent::Directive& d, char out[72]) override {
+    if (id == "anthropic") return agent::providers::antDispatch(*pd, own.c_str(), d, out);
+    if (id == "openai") return agent::providers::oaiDispatch(*pd, "api.openai.com", "sk-fake", modelRun(d).c_str(), "openai", d, out);
+    if (id == "mistral") {   // its answers wait in a few static places: the rig gives them back
+      const agent::FabricErr e = agent::providers::mistralDispatch(*pd, own, d, out);
+      if (e == agent::FabricErr::Ok) held.push_back(out);
+      return e;
+    }
+    if (id == "custom") return agent::providers::customDispatch(*pd, d, out);
+    agent::providers::CompatEndpoint ep;
+    ep.host = id == "zai" ? "api.z.ai" : "router.test";
+    ep.key = "sk-fake", ep.model = modelRun(d), ep.basePath = "/api/paas/v4", ep.backendTag = id.c_str();
+    if (id == "cumulo") {
+      const orch::RouterRoute route = orch::resolveRouterRoute(ep.model);
+      ep.basePath = route.basePath, ep.model = route.model;
+      if (route.upstream == "anthropic") ep.wire = agent::providers::CompatWire::AnthropicMessages;
+    }
+    return agent::providers::openaiCompatDispatch(*pd, ep, d, out);
+  }
+  agent::FabricErr poll(const char*, agent::ResultEnvelope& env) override {
+    return ++polls, env.state = agent::JobState::Running, agent::FabricErr::Ok;
+  }
+  agent::FabricErr cancel(const char*) override { return agent::FabricErr::Ok; }
+};
 
 struct FakeStore : orch::JournalStore {
   std::map<int, std::string> slots;
@@ -44,24 +116,46 @@ struct FakeStore : orch::JournalStore {
   void clearNs() override { slots.clear(); }
 };
 
+const std::vector<std::pair<std::string, std::string>> kProviders = {
+    {"anthropic", "claude-haiku-5-5"}, {"openai", "gpt-5.6-luna"}, {"mistral", "mistral-medium-latest"},
+    {"zai", "glm-5.3-flash"}, {"cumulo", "openai/gpt-5.6-luna"}, {"custom", "house-model"}};
+
 // One device: its card ("project/name" -> bytes), the job engine and the agent tools, one chat.
 struct Rig {
   uint32_t ms = 1000;
-  std::map<std::string, std::string> card;
+  std::map<std::string, std::string> card, photos;   // photos: "p<ref>", of this chat's messages
+  std::set<std::string> others;         // names on the card that belong to another person
   std::map<std::string, std::string> skills;
   std::string context;                  // what Deps::chatContext renders
+  std::string order = "anthropic";      // the owner's order of helper providers, each with a key
   std::vector<std::string> delivered;   // the device's own lines to the person
-  harness_test::FakeAdapter adapter;
+  harness_test::FakeProviderDeps deps;
+  agent::providers::ProviderDeps pd;
+  Service net;
+  Adapter adapters[6];
   FakeStore store;
   orch::Journal journal;
   agent::HeavyFabric fabric;
   orch::ToolRegistry reg;
   std::unique_ptr<agent::JobEngine> jobs;
 
+  bool keyed(const std::string& p) const { return ("," + order + ",").find("," + p + ",") != std::string::npos; }
+  Adapter& of(const std::string& p) {
+    for (Adapter& a : adapters)
+      if (a.id == p) return a;
+    return TEST_FAIL_MESSAGE(p.c_str()), adapters[0];
+  }
+
   Rig() {
-    adapter.backend = "anthropic";
-    adapter.pollScript = {agent::JobState::Running};
-    fabric.registerAdapter(&adapter);
+    deps.custBase = "https://house.test";
+    deps.custModel = kProviders[5].second;
+    pd = deps.contract();
+    pd.http = &net;
+    pd.attachMistral = nullptr;
+    for (size_t i = 0; i < kProviders.size(); ++i) {
+      adapters[i].id = kProviders[i].first, adapters[i].own = kProviders[i].second, adapters[i].pd = &pd;
+      fabric.registerAdapter(&adapters[i]);
+    }
     journal.begin(&store);
     agent::JobEngine::Deps j;
     j.platform.nowMs = [this] { return ms; };
@@ -69,25 +163,26 @@ struct Rig {
     j.fabric = &fabric;
     j.journal = &journal;
     j.deliver = [this](const std::string&, const std::string& t) { delivered.push_back(t); };
-    j.subPriority = [] { return std::string("anthropic"); };
-    j.providerHasKey = [](const std::string& p) { return p == "anthropic"; };
-    j.subModel = [](const std::string&) { return std::string("claude-haiku-5-5"); };
-    j.modelIsValid = [](const std::string&, const std::string& m) { return m == "claude-haiku-5-5"; };
+    j.subPriority = [this] { return order; };
+    j.providerHasKey = [this](const std::string& p) { return keyed(p); };
+    j.subModel = [this](const std::string& p) { return of(p).own; };
+    j.modelIsValid = [this](const std::string& p, const std::string& m) { return !m.empty() && (m == of(p).own || m == also); };
     j.chatContext = [this](const std::string&) { return context; };
     j.resolveSkill = [this](const std::string& id) { return skills.count(id) ? skills[id] : std::string(); };
-    j.readDoc = [this](const std::string&, const std::string& prj, const std::string& name) {
-      const size_t n = name.size();
-      if (n < 3 || name.substr(n - 3) != ".md") return std::string();
-      return card.count(prj + "/" + name) ? card[prj + "/" + name] : std::string();
-    };
-    j.helperFiles.find = [this](const std::string&, plain::HelperFile& f) {
+    j.helperFiles.find = [this](const std::string& chat, plain::HelperFile& f) {
       const auto it = card.find(f.name);
-      if (it == card.end()) return false;
+      if (it == card.end() || (others.count(f.name) && chat == kChat)) return false;
       return f.path = f.name, f.size = it->second.size(), true;
     };
+    j.helperFiles.photo = [this](const std::string& chat, plain::HelperFile& f) {
+      const auto it = photos.find(f.name);
+      return it != photos.end() && chat == kChat && (f.path = "photo:" + f.name, f.size = it->second.size(), true);
+    };
     j.helperFiles.read = [this](const plain::HelperFile& f, size_t at, uint8_t* to, size_t want) {
-      const auto it = card.find(f.path);
-      return it != card.end() && it->second.size() == f.size && at + want <= f.size && it->second.copy((char*)to, want, at) == want;
+      const bool photo = !f.path.compare(0, 6, "photo:");
+      const std::map<std::string, std::string>& in = photo ? photos : card;
+      const auto it = in.find(photo ? f.path.substr(6) : f.path);
+      return it != in.end() && it->second.size() == f.size && at + want <= f.size && it->second.copy((char*)to, want, at) == want;
     };
     j.reportTurns = true;
     j.reportProject = plain::kAgentsProject;
@@ -98,27 +193,41 @@ struct Rig {
     a.dispatchNow = [this] { (void)jobs->dispatchQueued(); };
     TEST_ASSERT_TRUE(plain::registerAgentTools(reg, a).ok());
   }
+  std::string also;   // one more model every provider lists
 
+  void put(const helper_table::Kind& k) {
+    if (k.photo) photos[k.name] = k.bytes;
+    else if (k.there) card[k.name] = k.bytes;
+    if (k.others) others.insert(k.name);
+  }
+  // `task` begins with the word Service::start looks for.
   orch::ToolResult start(const std::string& name, const std::string& task, const std::vector<std::string>& files,
-                         const std::string& skill = std::string()) {
+                         const std::string& skill = std::string(), const std::string& provider = std::string(),
+                         const std::string& model = std::string()) {
     ArduinoJson::JsonDocument a;
     a["name"] = name;
-    a["task"] = task;
+    a["task"] = "BEGIN-TASK " + task;
     for (const std::string& f : files) a["files"].add(f);
     if (!skill.empty()) a["skill"] = skill;
+    if (!provider.empty()) a["provider"] = provider;
+    if (!model.empty()) a["model"] = model;
     ms += 5000;   // the gap between two starts
     return reg.dispatch("agent_start", a.as<ArduinoJson::JsonObjectConst>(), orch::principalForRole(kChat, orch::Role::Admin));
   }
   void pumps(int n) {
     for (int i = 0; i < n; ++i) ms += 5000, (void)jobs->pumpToReport();
   }
-  std::string sent(size_t i) const { return i < adapter.dispatched.size() ? adapter.dispatched[i].instruction : std::string(); }
+  int started() const {
+    int n = 0;
+    for (const Service::Sent& s : net.all) n += has(s.body, "BEGIN-TASK");
+    return n;
+  }
 };
 
 // Nothing started, nothing waits, and no brief holds the old note.
 void nothingStarted(Rig& r, const orch::ToolResult& a, const std::string& what) {
   TEST_ASSERT_FALSE_MESSAGE(a.success, (what + ": " + a.output).c_str());
-  TEST_ASSERT_EQUAL_MESSAGE(0, (int)r.adapter.dispatched.size(), what.c_str());
+  TEST_ASSERT_EQUAL_MESSAGE(0, (int)r.net.all.size(), what.c_str());
   TEST_ASSERT_EQUAL_MESSAGE(0, r.jobs->pendingCount(), what.c_str());
 }
 
@@ -131,7 +240,7 @@ static void test_a_file_that_cannot_go_starts_nothing_and_the_answer_says_which_
       {"house/none.md", "", {"house/none.md", "no such file"}},
       {"house/tool.bin", binaryOf(5000), {"house/tool.bin", "5000 bytes", "cannot go to a helper"}},
       {"house/empty.md", "", {"house/empty.md", "empty"}},
-      {"house/long.md", std::string(300 * 1024, 'a'), {"house/long.md", "307200 bytes", "room for 24576 bytes"}},
+      {"house/long.md", std::string(300 * 1024, 'a'), {"house/long.md", "307200 bytes", "room for 131072 bytes"}},
   };
   for (const Case& c : cases) {
     Rig r;
@@ -154,7 +263,7 @@ static void test_the_answer_to_a_start_says_what_the_helper_got() {
   TEST_ASSERT_TRUE_MESSAGE(a.success, a.error.c_str());
   for (const char* s : {"started id=job0000", "house/plan.md", "text, 8 bytes", "skill surveyor", "the chat's last messages"})
     TEST_ASSERT_TRUE_MESSAGE(has(a.output, s), (std::string(s) + " | " + a.output).c_str());
-  for (const char* s : {"read it", "the plan", "Measure twice.", "user: hello"}) TEST_ASSERT_TRUE_MESSAGE(has(r.sent(0), s), s);
+  for (const char* s : {"read it", "the plan", "Measure twice.", "user: hello"}) TEST_ASSERT_TRUE_MESSAGE(has(r.net.start(), s), s);
   r.context.clear();
   const orch::ToolResult b = r.start("bare", "count to three", {});
   TEST_ASSERT_TRUE(b.success);
@@ -190,16 +299,17 @@ static void test_the_task_and_the_skill_go_whole_or_not_at_all() {
   Rig r;
   const std::string task = "Begin. " + std::string(32000, 't') + " TASK-END", skill = "Rules. " + std::string(8000, 's') + " SKILL-END";
   r.skills["surveyor"] = skill;
-  r.card["house/plan.md"] = "PLAN " + std::string(12000, 'p') + " PLAN-END";
+  r.card["house/plan.md"] = "PLAN " + std::string(120000, 'p') + " PLAN-END";
   const orch::ToolResult a = r.start("look", task, {"house/plan.md"}, "surveyor");
   TEST_ASSERT_TRUE_MESSAGE(a.success, a.error.c_str());
-  TEST_ASSERT_TRUE(has(r.sent(0), task));
-  TEST_ASSERT_TRUE(has(r.sent(0), skill));
-  TEST_ASSERT_TRUE(has(r.sent(0), r.card["house/plan.md"]));
+  const std::string sent = r.net.start();
+  TEST_ASSERT_TRUE(has(sent, task));
+  TEST_ASSERT_TRUE(has(sent, skill));
+  TEST_ASSERT_TRUE(has(sent, r.card["house/plan.md"]));
   Rig over;
   const orch::ToolResult b = over.start("look", std::string(40000, 't'), {});
   nothingStarted(over, b, "a task of 40,000 bytes");
-  TEST_ASSERT_TRUE_MESSAGE(has(b.error, "40000 bytes") && has(b.error, "32768"), b.error.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(b.error, "40011 bytes") && has(b.error, "32768"), b.error.c_str());
 }
 
 // A file that left while the start waited for a free place ends that start unpaid; the person is told, as of any refused start.
@@ -214,11 +324,194 @@ static void test_a_file_that_left_while_the_start_waited_ends_it_unpaid() {
   TEST_ASSERT_TRUE(r.jobs->cancel("job0000"));
   r.pumps(4);
   TEST_ASSERT_EQUAL(0, r.jobs->pendingCount());
-  TEST_ASSERT_EQUAL(4, (int)r.adapter.dispatched.size());   // the four before it, nothing paid for 'e'
+  TEST_ASSERT_EQUAL(4, r.started());   // the four before it, nothing paid for 'e'
   bool told = false;
   for (const std::string& t : r.delivered) told = told || (has(t, "house/plan.md") && has(t, "no such file"));
   TEST_ASSERT_TRUE(told);
   TEST_ASSERT_TRUE(has(r.jobs->takeSpawnNotes(kChat), "house/plan.md"));
+}
+
+// ---- step 2: photos, PDFs and long texts ------------------------------------------------------------------------------------
+
+// Every kind times every provider, the provider named: the file's own bytes in the request that starts the run, or nothing sent
+// and the reason. Red before: a photo and a PDF went nowhere, 24 KB of text were all.
+static void test_every_kind_of_file_at_every_provider() {
+  TEST_ASSERT_EQUAL(helper_table::kinds().size(), helper_table::cells().size());
+  for (const helper_table::Kind& k : helper_table::kinds()) {
+    const auto row = helper_table::cells().find(k.id);
+    TEST_ASSERT_TRUE_MESSAGE(row != helper_table::cells().end(), k.id.c_str());
+    TEST_ASSERT_EQUAL_MESSAGE(kProviders.size(), row->second.size(), k.id.c_str());
+    for (const auto& p : kProviders) {
+      const std::string at = k.id + " at " + p.first;
+      TEST_ASSERT_TRUE_MESSAGE(row->second.count(p.first), at.c_str());
+      const std::string& why = row->second.at(p.first);
+      Rig r;
+      r.order = "anthropic,openai,mistral,zai,cumulo,custom";
+      r.put(k);
+      const orch::ToolResult a = r.start("look", "read it", {k.name}, "", p.first);
+      if (why.empty()) {
+        TEST_ASSERT_TRUE_MESSAGE(a.success, (at + ": " + a.error).c_str());
+        TEST_ASSERT_TRUE_MESSAGE(has(a.output, k.name) && has(a.output, std::to_string(k.bytes.size()) + " bytes"), a.output.c_str());
+        TEST_ASSERT_TRUE_MESSAGE(helper_table::bytesIn(r.net.start(), k) == k.bytes, at.c_str());
+      } else {
+        nothingStarted(r, a, at);
+        TEST_ASSERT_TRUE_MESSAGE(has(a.error, k.name) && has(a.error, why), (at + ": " + a.error).c_str());
+      }
+    }
+  }
+}
+
+// The user's part of a request with a photo, a PDF and a text, as each provider's documents say.
+static void test_the_parts_of_each_provider() {
+  struct Case { const char* provider; std::vector<std::string> files; const char* parts; };
+  const std::vector<Case> cases = {
+      {"anthropic", {"a/x.jpg", "a/y.pdf", "a/z.md"},
+       R"("content":[{"type":"text","text":"[ATTACHED: a/x.jpg]"},{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"<400>"}},{"type":"text","text":"[ATTACHED: a/y.pdf]"},{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"<400>"}},{"type":"text","text":"BEGIN-TASK look)"},
+      {"openai", {"a/x.jpg", "a/y.pdf", "a/z.md"},
+       R"("input":[{"role":"user","content":[{"type":"input_text","text":"[ATTACHED: a/x.jpg]"},{"type":"input_image","image_url":"data:image/jpeg;base64,<400>","detail":"high"},{"type":"input_text","text":"[ATTACHED: a/y.pdf]"},{"type":"input_file","filename":"y.pdf","file_data":"data:application/pdf;base64,<400>"},{"type":"input_text","text":"BEGIN-TASK look)"},
+      {"mistral", {"a/x.jpg", "a/z.md"},
+       R"("inputs":[{"type":"message.input","role":"user","content":[{"type":"text","text":"[ATTACHED: a/x.jpg]"},{"type":"image_url","image_url":"data:image/jpeg;base64,<400>"},{"type":"text","text":"BEGIN-TASK look)"},
+      {"zai", {"a/x.jpg", "a/z.md"},
+       R"({"role":"user","content":[{"type":"text","text":"[ATTACHED: a/x.jpg]"},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,<400>"}},{"type":"text","text":"BEGIN-TASK look)"},
+      {"zai", {"a/y.pdf"},
+       R"({"role":"user","content":[{"type":"text","text":"[ATTACHED: a/y.pdf]"},{"type":"file","file":{"filename":"y.pdf","file_data":"data:application/pdf;base64,<400>"}},{"type":"text","text":"BEGIN-TASK look)"},
+      {"cumulo", {"a/x.jpg", "a/z.md"},
+       R"({"role":"user","content":[{"type":"text","text":"[ATTACHED: a/x.jpg]"},{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,<400>"}},{"type":"text","text":"BEGIN-TASK look)"},
+  };
+  for (const Case& c : cases) {
+    Rig r;
+    r.order = c.provider;
+    r.card["a/x.jpg"] = filled("\xFF\xD8\xFF\xE0", 300);
+    r.card["a/y.pdf"] = filled("%PDF-1.7\n", 300);
+    r.card["a/z.md"] = "Text \"z\"\n";
+    const orch::ToolResult a = r.start("look", "look", c.files, "", c.provider);
+    TEST_ASSERT_TRUE_MESSAGE(a.success, a.error.c_str());
+    const std::string sent = helper_table::shapeOf(r.net.start());
+    TEST_ASSERT_TRUE_MESSAGE(has(sent, c.parts), sent.c_str());
+    if (c.files.back() == "a/z.md") TEST_ASSERT_TRUE_MESSAGE(has(sent, R"([ATTACHED: a/z.md]\nText \"z\"\n")"), sent.c_str());
+    TEST_ASSERT_FALSE_MESSAGE(has(sent, "nfile:"), sent.c_str());   // no mark is left
+  }
+}
+
+// No photo and no PDF: the brief is the one string it always was, long texts in it.
+static void test_a_start_with_texts_only_stays_one_string() {
+  for (const auto& p : kProviders) {
+    Rig r;
+    r.order = p.first;
+    r.card["a/z.md"] = "Text";
+    TEST_ASSERT_TRUE(r.start("look", "look", {"a/z.md"}).success);
+    const std::string sent = r.net.start();
+    const char* const as = p.first == "openai" ? "\"input\":\"BEGIN-TASK" : p.first == "mistral" ? "\"inputs\":\"BEGIN-TASK"
+                           : p.first == "anthropic" ? "\"text\":\"BEGIN-TASK" : "\"content\":\"BEGIN-TASK";
+    TEST_ASSERT_TRUE_MESSAGE(has(sent, as) && has(sent, "[ATTACHED: a/z.md]\\nText\""), sent.c_str());
+  }
+}
+
+// No provider named and the first cannot take the file: the next in the owner's order that can gets the job, also when a
+// refused start moves on. Named: refused, and the answer names those that can.
+static void test_a_photo_goes_to_a_provider_whose_model_sees_it() {
+  const helper_table::Kind& jpg = helper_table::kinds()[0];
+  Rig r;
+  r.order = "zai,custom,mistral,openai";
+  r.of("zai").own = "glm-5.3";   // sees no photos
+  r.put(jpg);
+  const orch::ToolResult a = r.start("look", "look", {jpg.name});
+  TEST_ASSERT_TRUE_MESSAGE(a.success && has(a.output, "on mistral/mistral-medium-latest"), (a.output + a.error).c_str());
+  TEST_ASSERT_TRUE(helper_table::bytesIn(r.net.start(), jpg) == jpg.bytes);
+  const orch::ToolResult named = r.start("look", "look", {jpg.name}, "", "zai");
+  TEST_ASSERT_FALSE(named.success);
+  for (const char* s : {"house/front.jpg", "zai/glm-5.3", "sees no photos", "it can go to mistral, openai"})
+    TEST_ASSERT_TRUE_MESSAGE(has(named.error, s), named.error.c_str());
+  TEST_ASSERT_EQUAL(1, r.started());
+
+  Rig moved;   // anthropic refuses the start; zai cannot see the photo, so it moves to openai
+  moved.order = "anthropic,zai,openai";
+  moved.of("zai").own = "glm-5.3";
+  moved.net.refuse["api.anthropic.com"] = 500;
+  moved.put(jpg);
+  const orch::ToolResult m = moved.start("look", "look", {jpg.name});
+  TEST_ASSERT_TRUE_MESSAGE(m.success && has(m.output, "on openai/gpt-5.6-luna"), (m.output + m.error).c_str());
+  TEST_ASSERT_TRUE(helper_table::bytesIn(moved.net.start(), jpg) == jpg.bytes);
+  for (const Service::Sent& s : moved.net.all) TEST_ASSERT_FALSE(s.host == "api.z.ai");
+
+  Rig none;
+  none.order = "zai,custom";
+  none.of("zai").own = "glm-5.3";
+  none.put(jpg);
+  const orch::ToolResult n = none.start("look", "look", {jpg.name});
+  nothingStarted(none, n, "nobody sees");
+  TEST_ASSERT_TRUE_MESSAGE(has(n.error, "house/front.jpg") && has(n.error, "no provider with a key here"), n.error.c_str());
+  TEST_ASSERT_EQUAL(0, (int)none.delivered.size());
+}
+
+// Z.ai takes no PDF beside a photo: unnamed, the next one that takes both gets the job.
+static void test_a_pdf_beside_a_photo() {
+  Rig r;
+  r.order = "zai,mistral,anthropic";
+  r.card["a/x.jpg"] = filled("\xFF\xD8\xFF\xE0", 300);
+  r.card["a/y.pdf"] = filled("%PDF-1.7\n", 300);
+  const orch::ToolResult named = r.start("look", "look", {"a/x.jpg", "a/y.pdf"}, "", "zai");
+  nothingStarted(r, named, "zai");
+  TEST_ASSERT_TRUE_MESSAGE(has(named.error, "a/y.pdf") && has(named.error, "a PDF and a photo cannot go there in one start") &&
+                               has(named.error, "it can go to anthropic"), named.error.c_str());
+  const orch::ToolResult a = r.start("look", "look", {"a/x.jpg", "a/y.pdf"});
+  TEST_ASSERT_TRUE_MESSAGE(a.success && has(a.output, "on anthropic/claude-haiku-5-5"), (a.output + a.error).c_str());
+}
+
+// The answer names the provider and the model that run it, and what was asked for when that is another one.
+static void test_the_answer_names_who_runs_it() {
+  Rig r;
+  r.order = "anthropic,mistral,cumulo,zai";
+  TEST_ASSERT_TRUE(has(r.start("a", "look", {}).output, "on anthropic/claude-haiku-5-5"));
+  const orch::ToolResult b = r.start("b", "look", {}, "", "anthropic", "claude-9");   // not listed there
+  TEST_ASSERT_TRUE_MESSAGE(has(b.output, "on anthropic/claude-haiku-5-5 (asked for anthropic/claude-9)"), b.output.c_str());
+  const orch::ToolResult c = r.start("c", "look", {}, "", "cumulo", "openai/gpt-5.6-luna");
+  TEST_ASSERT_TRUE_MESSAGE(has(c.output, "on cumulo/openai/gpt-5.6-luna") && !has(c.output, "asked for"), c.output.c_str());
+  // Mistral refuses its built-in tools with that model: the run moves to the one that takes them, and the answer says so.
+  Rig m;
+  m.order = "mistral";
+  m.of("mistral").own = "mistral-large-4-0";
+  m.net.mistralSays = "this model does not support builtin connectors";
+  m.pd.attachMistral = [](ArduinoJson::JsonDocument& d) { d["tools"].add<ArduinoJson::JsonObject>()["type"] = "web_search"; };
+  const helper_table::Kind& jpg = helper_table::kinds()[0];
+  m.put(jpg);
+  const orch::ToolResult d = m.start("d", "look", {jpg.name}, "", "mistral", "mistral-large-4-0");
+  TEST_ASSERT_TRUE_MESSAGE(has(d.output, "on mistral/mistral-medium-latest (asked for mistral/mistral-large-4-0)"), (d.output + d.error).c_str());
+  TEST_ASSERT_TRUE(helper_table::bytesIn(m.net.start(), jpg) == jpg.bytes);   // the photo went with the second request too
+  TEST_ASSERT_TRUE(plain::seesPhotos("mistral", "mistral-medium-latest"));     // ...to a model that sees it
+}
+
+// Four photos of 150 KB and 100 KB of text in one start: more than the room for photos would refuse; this goes, whole.
+static void test_eight_files_go_whole_and_more_than_the_room_does_not() {
+  Rig r;
+  std::vector<std::string> names;
+  std::vector<helper_table::Kind> files;
+  for (int i = 0; i < 4; ++i) files.push_back({"jpg", "a/p" + std::to_string(i) + ".jpg", filled("\xFF\xD8\xFF\xE0" + std::to_string(i), 150 * 1024), true, false, false, true});
+  for (int i = 0; i < 4; ++i) files.push_back({"md", "a/t" + std::to_string(i) + ".md", helper_table::prose(25 * 1024 + i)});
+  for (const helper_table::Kind& k : files) r.put(k), names.push_back(k.name);
+  const orch::ToolResult a = r.start("look", "look", names);
+  TEST_ASSERT_TRUE_MESSAGE(a.success, a.error.c_str());
+  const std::string sent = r.net.start();
+  for (const helper_table::Kind& k : files) {
+    if (k.media) TEST_ASSERT_TRUE_MESSAGE(helper_table::bytesIn(sent, k) == k.bytes, k.name.c_str());
+    else TEST_ASSERT_TRUE_MESSAGE(!helper_table::bytesIn(sent, k).compare(0, k.bytes.size(), k.bytes), k.name.c_str());
+  }
+  for (int i = 0; i < 4; ++i) r.card["a/p" + std::to_string(i) + ".jpg"] = filled("\xFF\xD8\xFF\xE0", 600 * 1024);
+  const int before = r.started();
+  const orch::ToolResult b = r.start("look", "look", names);
+  TEST_ASSERT_FALSE(b.success);
+  TEST_ASSERT_TRUE_MESSAGE(has(b.error, "a/p0.jpg") && has(b.error, "room for 2097152 bytes of photos and PDFs together"), b.error.c_str());
+  TEST_ASSERT_EQUAL(before, r.started());
+}
+
+// The task quotes a mark of the brief, and a file's own text holds one: neither is taken for the file's place.
+static void test_a_text_that_looks_like_a_mark_stays_a_text() {
+  Rig r;
+  r.card["a/z.md"] = "nfile:0:0: and nfile:1:0: in the file";
+  const orch::ToolResult a = r.start("look", "why does it say nfile:0:0: there", {"a/z.md"});
+  TEST_ASSERT_TRUE_MESSAGE(a.success, a.error.c_str());
+  TEST_ASSERT_TRUE_MESSAGE(has(r.net.start(), "why does it say nfile:0:0: there") && has(r.net.start(), "\\nnfile:0:0: and nfile:1:0: in the file\""),
+                           r.net.start().c_str());
 }
 
 void setUp() {}
@@ -231,5 +524,13 @@ int main(int, char**) {
   RUN_TEST(test_more_files_than_a_start_takes_and_names_that_are_no_path);
   RUN_TEST(test_the_task_and_the_skill_go_whole_or_not_at_all);
   RUN_TEST(test_a_file_that_left_while_the_start_waited_ends_it_unpaid);
+  RUN_TEST(test_every_kind_of_file_at_every_provider);
+  RUN_TEST(test_the_parts_of_each_provider);
+  RUN_TEST(test_a_start_with_texts_only_stays_one_string);
+  RUN_TEST(test_a_photo_goes_to_a_provider_whose_model_sees_it);
+  RUN_TEST(test_a_pdf_beside_a_photo);
+  RUN_TEST(test_the_answer_names_who_runs_it);
+  RUN_TEST(test_eight_files_go_whole_and_more_than_the_room_does_not);
+  RUN_TEST(test_a_text_that_looks_like_a_mark_stays_a_text);
   return UNITY_END();
 }

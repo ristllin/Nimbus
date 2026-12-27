@@ -17,6 +17,7 @@
 #include "nimbus/orch/transcript.h"
 #include "nimbus/orch/turn.h"              // leadingJsonObject
 #include "chat_loop.h"
+#include "helper_parts.h"
 #include "image_parts.h"
 #include "loop_common.h"
 #include "wire.h"
@@ -87,7 +88,7 @@ static bool parseBase(const std::string& base, std::string& host, int& port, boo
 static int custRequest(const ProviderDeps& pd, const char* method, const std::string& path,
                        std::string body, bool anthropicAuth,
                        JsonDocument& doc, const JsonDocument& filter,
-                       uint32_t timeoutMs = CUST_TIMEOUT_MS) {
+                       uint32_t timeoutMs = CUST_TIMEOUT_MS, const BodySplices* splices = nullptr) {
   doc.clear();
   wire::lastExchange() = wire::LastExchange{};   // even when exchange() is never reached
   std::string host; int port; bool http;
@@ -117,7 +118,11 @@ static int custRequest(const ProviderDeps& pd, const char* method, const std::st
     fullPath = (path.rfind("/v1", 0) == 0) ? prefix + path.substr(3) : prefix + path;
   }
   return exchange(pd, host.c_str(), (uint16_t)port, !http, method, fullPath,
-                  std::move(headers), std::move(body), timeoutMs, doc, filter);
+                  std::move(headers), std::move(body), timeoutMs, doc, filter, nullptr, splices);
+}
+
+std::string customModelRun(const ProviderDeps& pd, const Directive& d) {
+  return d.files && d.model && d.model[0] ? std::string(d.model) : s(pd.customModel);   // engine 1 runs its own model
 }
 
 FabricErr customDispatch(const ProviderDeps& pd, const Directive& d, char outJobId[72]) {
@@ -129,7 +134,7 @@ FabricErr customDispatch(const ProviderDeps& pd, const Directive& d, char outJob
 
   std::string conv = s(pd.customConv);
   bool anthropic = (conv == "anthropic");
-  std::string model = s(pd.customModel);
+  std::string model = customModelRun(pd, d);
 
   // Build request + response filter per convention.
   std::string body, path;
@@ -141,8 +146,7 @@ FabricErr customDispatch(const ProviderDeps& pd, const Directive& d, char outJob
     doc["max_tokens"] = 1024;
     JsonArray msgs = doc["messages"].to<JsonArray>();
     JsonObject u = msgs.add<JsonObject>(); u["role"] = "user";
-    wire::putFieldStr(u["content"], d.instruction ? std::string(d.instruction) : std::string(),
-                      "the sub-agent task");
+    helperparts::putContent(u, d, d.instruction ? d.instruction : "", helperparts::Wire::Anthropic);
     body = serializeBody(doc);
     JsonObject ci = filter["content"].add<JsonObject>(); ci["type"] = true; ci["text"] = true;
     filter["error"]["message"] = true;
@@ -156,18 +160,19 @@ FabricErr customDispatch(const ProviderDeps& pd, const Directive& d, char outJob
     sys["content"] = std::string("You are an autonomous ") + (d.category ? d.category : "ops") +
                      " agent. Complete the task and reply with the final result only.";
     JsonObject u = msgs.add<JsonObject>(); u["role"] = "user";
-    wire::putFieldStr(u["content"], d.instruction ? std::string(d.instruction) : std::string(),
-                      "the sub-agent task");
+    helperparts::putContent(u, d, d.instruction ? d.instruction : "", helperparts::Wire::Chat);
     body = serializeBody(doc);
     JsonObject ch = filter["choices"].add<JsonObject>(); ch["message"]["content"] = true;
     filter["error"]["message"] = true;
     filter["usage"] = true;   // lane DEF: the run's billed usage (the spend ceiling)
   }
 
+  BodySplices splices;
+  if (!helperparts::splice(body, d, splices)) return FabricErr::BadRequest;
   JsonDocument doc;
   const uint32_t t0 = pd.nowMs ? pd.nowMs() : 0;
-  const size_t requestChars = body.size();
-  int code = custRequest(pd, "POST", path, std::move(body), anthropic, doc, filter);
+  const size_t requestChars = helperparts::requestChars(body, splices);
+  int code = custRequest(pd, "POST", path, std::move(body), anthropic, doc, filter, CUST_TIMEOUT_MS, &splices);
   // The sub runs INSIDE this POST: a cut after it went out may have started it.
   if (code <= 0) return wire::subTransportErr(pd, t0, CUST_TIMEOUT_MS);
   if (code == 401 || code == 403) return FabricErr::Auth;

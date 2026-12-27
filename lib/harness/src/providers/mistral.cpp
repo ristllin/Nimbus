@@ -22,6 +22,7 @@
 #include "nimbus/orch/reply_text.h"
 #include "chat_loop.h"    // the chat-completions loop wire, shared with the Z.ai head
 #include "image_parts.h"   // R1: the turn's photos as image parts of the seeded user message
+#include "helper_parts.h"
 #include "wire.h"
 
 // Mistral - the PORTABLE wire half of the pre-split
@@ -1359,8 +1360,15 @@ static std::string subRequestBody(const ProviderDeps& pd, const std::string& sub
                                   Provenance& prov) {
   JsonDocument doc;
   doc["store"]        = true;
-  wire::putFieldStr(doc["inputs"], d.instruction ? std::string(d.instruction) : std::string(),
-                    "the sub-agent task");
+  const std::string brief = d.instruction ? d.instruction : "";
+  if (helperparts::parted(d)) {   // photos stand in a message entry, before the brief
+    JsonObject u = doc["inputs"].to<JsonArray>().add<JsonObject>();
+    u["type"] = "message.input";
+    u["role"] = "user";
+    helperparts::putContent(u, d, brief, helperparts::Wire::Conversations);
+  } else {
+    wire::putFieldStr(doc["inputs"], brief, "the sub-agent task");
+  }
   doc["model"]        = subModel;
   doc["instructions"] = MISTRAL_AGENT_SYS;
   // Studio connectors ride the conversation and run server-side (auto tool_choice
@@ -1391,6 +1399,11 @@ static bool attachCarriesTools(const ProviderDeps& pd) {
   return probe["tools"].as<JsonArrayConst>().size() > 0;
 }
 
+std::string mistralModelRun(const ProviderDeps& pd, const std::string& model, const Directive& d) {
+  const std::string asked = d.model && d.model[0] ? std::string(d.model) : model;
+  return misConnectorsRefusedBefore(asked) && attachCarriesTools(pd) ? kMistralToolsSubModel : asked;
+}
+
 FabricErr mistralDispatch(const ProviderDeps& pd, const std::string& model,
                           const Directive& d, char outJobId[72]) {
   if (!pd.key || pd.key("mistral").empty()) return FabricErr::Auth;
@@ -1399,11 +1412,12 @@ FabricErr mistralDispatch(const ProviderDeps& pd, const std::string& model,
 
   // The model the run names (lane DEF: its spend is metered under it).
   const std::string askedModel = (d.model && d.model[0]) ? std::string(d.model) : model;
-  std::string subModel = askedModel;
-  if (misConnectorsRefusedBefore(subModel) && attachCarriesTools(pd)) subModel = kMistralToolsSubModel;
+  std::string subModel = mistralModelRun(pd, model, d);
   Provenance prov;   // CUM-536: decided from the request, applied to the response
   std::string body = subRequestBody(pd, subModel, d, prov);
-  const size_t requestChars = body.size();
+  BodySplices splices;
+  if (!helperparts::splice(body, d, splices)) return FabricErr::BadRequest;
+  const size_t requestChars = helperparts::requestChars(body, splices);
 
   JsonDocument filter;
   filter["conversation_id"] = true;
@@ -1420,7 +1434,7 @@ FabricErr mistralDispatch(const ProviderDeps& pd, const std::string& model,
   HeaderList quota;                 // a 429's x-ratelimit-*: which window refused
   const uint32_t t0 = pd.nowMs ? pd.nowMs() : 0;
   int code = mistralRequest(pd, "POST", "/v1/conversations", std::move(body), doc, filter,
-                            kSyncSubCeilingMs, &quota);
+                            kSyncSubCeilingMs, &quota, &splices);
   // A Mistral sub runs INSIDE this blocking POST, so a slow sub outlasts the read
   // deadline (the 120 s sync-sub ceiling) and a peer that cuts it after the request
   // went out may have run it: either is "may have started", never the misleading
@@ -1431,10 +1445,12 @@ FabricErr mistralDispatch(const ProviderDeps& pd, const std::string& model,
     hlog::logf("mistral sub: %s refused built-in connectors (HTTP %d) - the run moves to %s",
                subModel.c_str(), code, kMistralToolsSubModel);
     subModel = kMistralToolsSubModel;
+    if (d.ran) *d.ran = subModel;
     body = subRequestBody(pd, subModel, d, prov);
+    if (!helperparts::splice(body, d, splices)) return FabricErr::BadRequest;
     doc = makeDoc(pd);
     code = mistralRequest(pd, "POST", "/v1/conversations", std::move(body), doc, filter,
-                          kSyncSubCeilingMs, &quota);
+                          kSyncSubCeilingMs, &quota, &splices);
     if (code <= 0) return wire::subTransportErr(pd, t0, kSyncSubCeilingMs);
   }
   if (code == 401) return FabricErr::Auth;

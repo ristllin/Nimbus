@@ -679,6 +679,7 @@ void configureRouterCompatHead(ProviderDeps& pd, const std::string& upstream,
 // drops both cached ids so the next dispatch re-creates them.
 FabricErr antDispatch(const ProviderDeps& pd, const char* defaultModel,
                       const Directive& d, char outJobId[72]);
+std::string antModelRun(const char* defaultModel, const Directive& d);   // the model that run takes
 FabricErr antPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env);
 // Cancels (antCancel, oaiCancel): Ok on any 2xx, NotFound when the provider no longer
 // has the job (404, 410: nothing left running), else RemoteFail (lane QW4: the job engine
@@ -703,12 +704,15 @@ FabricErr oaiCancel(const ProviderDeps& pd, const char* host, const std::string&
 // a RAM slot; poll serves it as Done. model = the resolved sub model.
 FabricErr mistralDispatch(const ProviderDeps& pd, const std::string& model,
                           const Directive& d, char outJobId[72]);
+// The model that run takes. A run that the provider moves to another one says so in Directive::ran.
+std::string mistralModelRun(const ProviderDeps& pd, const std::string& model, const Directive& d);
 FabricErr mistralPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env);
 FabricErr mistralCancel(const ProviderDeps& pd, const char* jobId);
 
 // Custom/proxy sub-session: synchronous chat-completion per the configured wire
 // convention (openai/mistral -> /v1/chat/completions; anthropic -> /v1/messages).
 FabricErr customDispatch(const ProviderDeps& pd, const Directive& d, char outJobId[72]);
+std::string customModelRun(const ProviderDeps& pd, const Directive& d);   // the model that run takes
 FabricErr customPoll(const ProviderDeps& pd, const char* jobId, ResultEnvelope& env);
 FabricErr customCancel(const ProviderDeps& pd, const char* jobId);
 

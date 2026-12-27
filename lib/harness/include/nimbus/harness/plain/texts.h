@@ -666,6 +666,9 @@ inline constexpr char kAgentNoFiles[] = " without its files: a turn nobody is wr
 inline constexpr char kAgentNotStarted[] = "not started: ";
 inline constexpr char kAgentArgs[] = "invalid arguments";
 // Lane E2-SUB1 (plain/helper_files.h): what a start gave its helper, and why one did not start. Facts only.
+inline constexpr char kAgentOn[] = " on ";   // "on anthropic/claude-haiku-5-5 (asked for zai/glm-5.3)"
+inline constexpr char kAgentFor[] = " for ";
+inline constexpr char kAgentAsked[] = " (asked for ";
 inline constexpr char kAgentGot[] = "; it got ";
 inline constexpr char kAgentGets[] = "; it gets ";
 inline constexpr char kHelperGotTask[] = "the task";
@@ -674,7 +677,9 @@ inline constexpr char kHelperGotChat[] = ", the chat's last messages";
 inline constexpr char kHelperNoSkill[] = "; no saved skill ";
 inline constexpr char kHelperBytes[] = " bytes";
 inline constexpr char kHelperText[] = "text";
-inline constexpr char kHelperOther[] = "not UTF-8 text";
+inline constexpr char kHelperPdf[] = "PDF";
+inline constexpr char kHelperMoving[] = "a moving GIF";
+inline constexpr char kHelperOther[] = "no text in UTF-8, no photo, no PDF";
 inline constexpr char kHelperNoFile[] = ": no such file";
 inline constexpr char kHelperEmpty[] = ": the file is empty";
 inline constexpr char kHelperUnread[] = ": the file could not be read";
@@ -682,16 +687,31 @@ inline constexpr char kHelperNoMemory[] = ": device memory is short now";
 inline constexpr char kHelperKind[] = " cannot go to a helper";
 inline constexpr char kHelperRoom[] = ": this start has room for ";
 inline constexpr char kHelperTogether[] = " of text together";
+inline constexpr char kHelperMediaTogether[] = " of photos and PDFs together";
 inline constexpr char kHelperTask[] = "the task is ";
 inline constexpr char kHelperTaskRoom[] = "; a helper's task holds ";
+inline constexpr char kHelperTyped[] = "the task, the skill and the chat's last messages are ";
+inline constexpr char kHelperTypedRoom[] = "; together they have ";
+// Who takes a photo or a PDF: "chat-1/photo-1.jpg (image/jpeg, 148220 bytes) cannot go to zai/glm-5.3: that model sees no
+// photos; it can go to anthropic, openai".
+inline constexpr char kHelperCannotGo[] = " cannot go to ";
+inline constexpr char kHelperBlind[] = ": that model sees no photos";
+inline constexpr char kHelperForm[] = ": that model takes no photo of this type, or not so many";
+inline constexpr char kHelperNoPdf[] = ": no PDF can be sent there";
+inline constexpr char kHelperBeside[] = ": a PDF and a photo cannot go there in one start";
+inline constexpr char kHelperTakers[] = "; it can go to ";
+inline constexpr char kHelperNoneSees[] = ": no provider with a key here has a helper model that sees photos";
+inline constexpr char kHelperNonePdf[] = ": no provider with a key here has a helper model that takes a PDF";
+inline constexpr char kHelperNoneTakes[] = ": no provider with a key here has a helper model that takes this";
 inline constexpr char kHelperFiles[] = " files; one start takes ";
-// The person's line for a start that waited and can no longer go (jobs.cpp helperBrief), as every other refused start's.
+// The person's line for a start that waited and can no longer go (jobs_helper.cpp loadStart), as every other refused start's.
 inline constexpr char kHelperNotStartedLine[] = "Couldn't start that agent: ";
 // The brief's own marks (as engine 1 writes them): the skill before the task, a file after it.
 inline constexpr char kBriefSkill[] = "[SKILL: ";
 inline constexpr char kBriefSkillEnd[] = "\n\n---\n";
-inline constexpr char kBriefFile[] = "\n\n[ATTACHED: ";
+inline constexpr char kBriefFile[] = "[ATTACHED: ";
 inline constexpr char kBriefNameEnd[] = "]\n";
+inline constexpr char kBriefPartEnd[] = "]";   // the line before a photo or a PDF, a part of its own
 inline constexpr char kAgentNone[] = "no jobs";
 inline constexpr char kAgentOpen[] = ": open\n";
 // E2-Z7 (PC-0400): a report or routine spawn with no run open (none after a restart, or no message started one);

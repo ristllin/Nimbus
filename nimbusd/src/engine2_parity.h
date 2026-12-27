@@ -200,6 +200,12 @@ inline std::string hostedReadDoc(PosixFiles& files, const nimbus::orch::Principa
   return files.fetch(project, name, body) ? body : std::string();
 }
 
+inline bool hostedFileSize(agent::plain::HelperFile& f) {
+  struct stat st {};
+  if (::stat(f.path.c_str(), &st) != 0) return false;
+  f.size = size_t(st.st_size);
+  return true;
+}
 // Lane E2-SUB1: a file named for a helper, as `who` may read it (read_file's boundary): its size and its path on the disk.
 inline bool hostedFindFile(PosixFiles& files, const nimbus::orch::Principal& who, agent::plain::HelperFile& f) {
   const size_t slash = f.name.find('/');
@@ -210,10 +216,7 @@ inline bool hostedFindFile(PosixFiles& files, const nimbus::orch::Principal& who
   const nimbus::orch::FileEntry* e = s.find(project, name);
   if (!e || !s.readableBy(*e, who.ns, who.owner, who.owner || who.perms().readShared)) return false;
   f.path = files.toolsPath(project, name);
-  struct stat st {};
-  if (::stat(f.path.c_str(), &st) != 0) return false;
-  f.size = size_t(st.st_size);
-  return true;
+  return hostedFileSize(f);
 }
 // `want` bytes of it from `at`, all or none.
 inline bool hostedReadFile(const agent::plain::HelperFile& f, size_t at, uint8_t* to, size_t want) {

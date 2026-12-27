@@ -48,6 +48,7 @@ struct Capabilities {
   uint16_t typicalLatencySec = 60;
 };
 
+namespace plain { struct HelperStart; }   // plain/helper_files.h
 struct Directive {
   const char* category    = nullptr;  // "code" | "research" | "ops"
   const char* instruction = nullptr;  // natural-language task
@@ -66,6 +67,11 @@ struct Directive {
   // The caller owns the storage; every adapter passes the Directive through
   // unchanged, so the device and a Virtual Nimbus both carry it.
   RateLimit*  rateLimit   = nullptr;
+  // Lane E2-SUB1: the files of this start, also when it has none (null: engine 1's start). `instruction` holds a mark for each text; its photos and
+  // PDFs stand here alone. The provider files put the bytes into the request (providers/helper_parts.h).
+  const plain::HelperStart* files = nullptr;
+  // OUT, optional: the model the run was really started on, when dispatch() took another one than modelRun() said.
+  std::string* ran = nullptr;
 };
 
 class ManagedAgentAdapter {
@@ -73,6 +79,8 @@ class ManagedAgentAdapter {
   virtual ~ManagedAgentAdapter() {}
   virtual const char*  backendId()    const = 0;   // "openai"|"anthropic"|"mistral"|"custom"
   virtual Capabilities capabilities() const = 0;
+  // The model dispatch(d) runs: the one the spawn names, or the adapter's own when it names none or one it cannot run.
+  virtual std::string modelRun(const Directive& d) const { return d.model ? d.model : ""; }
 
   // Fire and forget: starts the remote agent, returns jobId immediately.
   // jobId format: "<backendId>:<remoteId>", written into outJobId[72].

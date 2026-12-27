@@ -3289,6 +3289,32 @@ void jobModelDeps(JobEngine::Deps& d) {
   };
 }
 
+// Lane E2-SUB1: a photo of the chat named for a helper by its ref: this turn's as it is in memory, else the card's copy when
+// a message of the conversation carries it.
+constexpr char kTurnPhoto[] = "turn:";
+bool chatPhoto(const std::string& chatId, plain::HelperFile& f) {
+  plain::PhotoBytes px;
+  if (s_turnChat == chatId.c_str() && plain::photoBytesFrom(s_photos.get(), f.name, px).ok()) {
+    f.path = kTurnPhoto;
+    f.size = px.len;
+    return true;
+  }
+  const std::string key = txKeyFor(String(chatId.c_str()));
+  if (key.empty() || !memory::haveSd() || !plain::photoInChat(txFiles(), key, f.name, [] { return (uint32_t)millis(); })) return false;
+  for (const char* ext : {"jpg", "bin"}) {
+    f.path = nimbus::orch::blobPath("/mem/blobs", f.name.substr(1), ext);
+    if (cardFileSize(f.path, f.size)) return true;
+  }
+  return false;
+}
+bool readHelperFile(const plain::HelperFile& f, size_t at, uint8_t* to, size_t want) {
+  if (f.path != kTurnPhoto) return readCardSlice(f.path, f.size, at, to, want);
+  plain::PhotoBytes px;
+  const bool whole = plain::photoBytesFrom(s_photos.get(), f.name, px).ok() && px.len == f.size && at + want <= px.len;
+  if (whole) memcpy(to, px.bytes + at, want);
+  return whole;
+}
+
 // The job engine's file reads and writes: a brief's files, the whole report, the stop list.
 void jobFileDeps(JobEngine::Deps& d) {
   d.readDoc = [](const std::string& chatId, const std::string& project, const std::string& name) {
@@ -3302,9 +3328,8 @@ void jobFileDeps(JobEngine::Deps& d) {
     f.path = files::readablePath(f.name.substr(0, slash), f.name.substr(slash + 1), chatPrincipal(chatId));
     return !f.path.empty() && cardFileSize(f.path, f.size);
   };
-  d.helperFiles.read = [](const plain::HelperFile& f, size_t at, uint8_t* to, size_t want) {
-    return readCardSlice(f.path, f.size, at, to, want);
-  };
+  d.helperFiles.photo = chatPhoto;
+  d.helperFiles.read = readHelperFile;
   d.persistResult = [](const std::string& project, const std::string& name, const std::string& tag,
                        const std::string& text, const std::string& chatId) -> std::string {
     std::string path, err;

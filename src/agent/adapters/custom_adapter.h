@@ -19,6 +19,7 @@ class CustomAdapter : public ManagedAgentAdapter {
   Capabilities capabilities() const override;
 
   FabricErr dispatch(const Directive& d, char outJobId[72]) override;
+  std::string modelRun(const Directive& d) const override;
   FabricErr poll(const char* jobId, ResultEnvelope& env) override;
   FabricErr cancel(const char* jobId) override;
 };

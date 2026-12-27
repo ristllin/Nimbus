@@ -348,7 +348,7 @@ class JobEngine {
   // Lane E2-SUB1: what a start of `s` would give its helper now, and why it cannot start (HelperStart::cannot). Nothing is
   // queued, sent or paid. checksStarts: false on a host that did not wire helperFiles.
   bool checksStarts() const { return d_.helperFiles.find != nullptr; }
-  plain::HelperStart planStart(const nimbus::orch::Spawn& s, const std::string& chatId) const;
+  plain::HelperStart planStart(const nimbus::orch::Spawn& s, const std::string& chatId);
   bool isPlainSkill(const std::string& skill) const;   // neither a connector, a provider's own tool nor a built-in skill
 #endif
 
@@ -650,10 +650,35 @@ class JobEngine {
   std::string briefText(const PendingSpawn& p) const;   // the skill, the task, the chat and the attached documents
   std::string attachedDocs(const PendingSpawn& p) const;
   size_t taskRoom() const;                              // the bytes of a task that are queued
+  static void nameSpawn(PendingSpawn& p, const nimbus::orch::Spawn& s, const std::string& chatId);
+  bool looking_ = false;   // whereItRuns: a route is looked at, so nothing is told, noted or logged of it
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  // Lane E2-SUB1: the same for a host with helperFiles. False: a file of it can no longer go; told, nothing sent.
-  bool helperBrief(const PendingSpawn& p, plain::HelperStart& got, std::string& instruction);
+  // Lane E2-SUB1 (jobs_helper.cpp), a host with helperFiles. loadStart: the skill, the chat and the files as they are now,
+  // read into memory. False: a file of it can no longer go, or no provider can take it; told, nothing sent.
+  bool loadStart(const PendingSpawn& p, plain::HelperStart& got);
   void giveSkillAndChat(const std::string& skill, const std::string& chatId, bool unattended, plain::HelperStart& s) const;
+  // Sets got.runsOn, the provider and model a dispatch of `p` would take now (nothing is started, told or noted). Returns why
+  // its photos and PDFs cannot go there, and who takes them; "" when they can.
+  std::string whereItRuns(const PendingSpawn& p, plain::HelperStart& got);
+  std::string takersOf(const plain::HelperStart& s, uint8_t& why) const;
+  std::string modelRunOn(const std::string& provider, const std::string& model, const std::string& skill) const;
+  std::string subModelRunOn(const std::string& provider, const std::string& skill) const;   // when no model is named
+  // The start in hand, for as long as this lives: its photos and PDFs decide which provider nextSubProvider may take.
+  struct Giving {
+    Giving(JobEngine& e, const plain::HelperStart& s, const char* model) : e_(e) { e.giving_ = &s, e.givingModel_ = model; }
+    ~Giving() { e_.giving_ = nullptr; }
+    Giving(const Giving&) = delete;
+    Giving& operator=(const Giving&) = delete;
+   private:
+    JobEngine& e_;
+  };
+  const plain::HelperStart* giving_ = nullptr;
+  std::string givingModel_;   // the model it named, until another provider takes the job
+  bool takesStart(const std::string& provider) const;
+  void leaveNamedModel() { givingModel_.clear(); }
+#else
+  bool takesStart(const std::string&) const { return true; }
+  void leaveNamedModel() {}
 #endif
   std::string nowLine() const;
   // Lane E2-P-SUB2 (reportTurns): park again, once per boot, the results the finished ring marks
@@ -691,6 +716,13 @@ class JobEngine {
   // lists). A substitution is named on the ledger line. False when no listed model
   // has a known price (the owner and the head are told why).
   bool coerceSpawnModel(const PendingSpawn& p, const std::string& provider, std::string& model);
+  struct ModelChoice {
+    std::string model;      // "" with `why`: nothing it lists can run
+    std::string swapped;    // the ledger's words when it is not the one asked for
+    std::string why;        // neither the asked model nor the sub-agent default can run
+    bool coerced = false;   // not the asked one as it was asked
+  };
+  ModelChoice modelChoiceOn(const std::string& provider, const std::string& asked) const;
   // The provider's sub-agent default runs when the provider offers it: in its
   // model list, or accepted by the one validity check (a stored pick is never
   // refused - lane F2). Split out of coerceSpawnModel for the CCN ceiling.

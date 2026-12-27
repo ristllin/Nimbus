@@ -75,6 +75,12 @@ std::set<std::string> openTags(const orch::Journal* j) {
   return tags;
 }
 
+// One model by two names: the router's "openai/gpt-5.6-luna" is asked for as "gpt-5.6-luna" too.
+bool sameModel(const std::string& provider, const std::string& asked, const std::string& runs) {
+  return asked == runs || (provider == "cumulo" && runs.size() > asked.size() && runs[runs.size() - asked.size() - 1] == '/' &&
+                           !runs.compare(runs.size() - asked.size(), asked.size(), asked));
+}
+
 struct Tools {
   AgentsDeps d;
   const orch::Journal* journal() const { return d.jobs ? d.jobs->journal() : nullptr; }
@@ -144,13 +150,26 @@ struct Tools {
     }
     // Lane E2-SML4 (review S1): a new one goes to the back and only the front one is sent, so it waits exactly while any does. The
     // journal's new record and the notes are then an older one's.
-    if (d.jobs->pendingCount()) return orch::ToolResult::ok(std::string(tr::kAgentQueued) + without + given(plan, tr::kAgentGets, s.skill));
+    if (d.jobs->pendingCount())
+      return orch::ToolResult::ok(std::string(tr::kAgentQueued) + runner(tr::kAgentFor, plan.runsOn, s) + without + given(plan, tr::kAgentGets, s.skill));
     orch::JobRecord r;
     const orch::Journal* j = journal();
     for (int i = 0; j && i < j->count(); ++i)
       if (j->get(i, r) && !before.count(r.tag) && chatId == r.chatId)
-        return orch::ToolResult::ok(std::string(tr::kAgentStarted) + r.tag + tr::kAgentJob + r.jobId + without + given(plan, tr::kAgentGot, s.skill));
+        return orch::ToolResult::ok(std::string(tr::kAgentStarted) + r.tag + tr::kAgentJob + r.jobId +
+                                    runner(tr::kAgentOn, std::string(r.backend) + "/" + r.model, s) + without + given(plan, tr::kAgentGot, s.skill));
     return notStarted(d.jobs->takeSpawnNotes(chatId), lines);
+  }
+
+  // Lane E2-SUB1: the provider and model that run it, and the named ones when they are not those.
+  std::string runner(const char* lead, const std::string& runsOn, const orch::Spawn& s) const {
+    if (!d.jobs->checksStarts() || runsOn.empty()) return std::string();
+    const size_t slash = runsOn.find('/');
+    const std::string provider = runsOn.substr(0, slash), model = runsOn.substr(slash + 1);
+    const bool asAsked = (s.provider.empty() || s.provider == provider) && (s.model.empty() || sameModel(provider, s.model, model));
+    if (asAsked) return lead + runsOn;
+    const std::string asked = s.provider + (s.provider.empty() || s.model.empty() ? "" : "/") + s.model;
+    return lead + runsOn + tr::kAgentAsked + asked + ")";
   }
 
   // Lane E2-SUB1: what the helper of a start got (`lead`: got, or gets once a place is free), and a saved skill that was

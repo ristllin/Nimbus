@@ -193,6 +193,7 @@ JobEngine::JobEngine(Deps d, Tuning t)
 }
 
 void JobEngine::deliver(const std::string& chatId, const std::string& text, bool outside) {
+  if (looking_) return;   // lane E2-SUB1: whereItRuns asks for the route and starts nothing
   if (accessEnded(chatId)) return hlog::logf("orchestrator: a line for a chat with no access dropped (%.24s)", chatId.c_str());
   outside_ = outside;
   ++lines_;
@@ -332,7 +333,7 @@ std::string JobEngine::firstSubProvider(std::string* closedWhy) const {
 // keyed and open.
 std::string JobEngine::nextSubProvider(const std::vector<std::string>& tried, std::string* closedWhy) const {
   auto runs = [&](const std::string& p) {
-    return std::find(tried.begin(), tried.end(), p) == tried.end() && subProviderRuns(p, closedWhy);
+    return std::find(tried.begin(), tried.end(), p) == tried.end() && subProviderRuns(p, closedWhy) && takesStart(p);
   };
   std::string prio = d_.subPriority ? d_.subPriority() : std::string();
   size_t start = 0;
@@ -938,12 +939,14 @@ void JobEngine::ledgerStarted(const PendingSpawn& p, const char* tag, const std:
 }
 
 void JobEngine::ledgerSwapped(const PendingSpawn& p, const std::string& why) {
+  if (looking_) return;
   if (LedgerEntry* e = queuedEntry(p)) e->swapped = capText(why, kLedgerReasonMax);
 }
 
 // It runs on another provider because of a key or a credit: "<why>; runs on <to>". Only the owner's chats read the why
 // (E2-SML2; any other: "runs on <to>").
 void JobEngine::ledgerMoved(const PendingSpawn& p, const std::string& moved) {
+  if (looking_) return;
   if (ownersChat(p.chatId)) return ledgerSwapped(p, moved);
   hlog::accountHidden(p.chatId, moved);
   ledgerSwapped(p, moved.substr(moved.rfind(';') + 2));   // every caller's text has the ';'
@@ -1089,6 +1092,7 @@ JobEngine::SpawnNotes* JobEngine::spawnNotesFor(const std::string& chatId, bool 
 void JobEngine::noteSpawnRefused(const std::string& chatId, const char* name,
                                  const std::string& task, const std::string& why,
                                  Refusal kind) {
+  if (looking_) return;
   const bool mayHaveRun = kind == Refusal::MayHaveRun;
   std::string other;
   const std::string& reason = kind == Refusal::Account ? accountWhy(chatId, why, other) : why;
@@ -1304,6 +1308,22 @@ size_t JobEngine::taskRoom() const {
   return (size_t)orch::kSpawnTaskMax - 1;
 }
 
+// Everything of a spawn but its task and its files.
+void JobEngine::nameSpawn(PendingSpawn& p, const orch::Spawn& s, const std::string& chatId) {
+  // NO memset - PendingSpawn is non-POD (std::string task); its members carry
+  // initializers. The old memset nulled the string's internals and a SHORT
+  // (SSO) task then crashed the board (see the struct comment).
+  // parseTurn already lowercased provider + defaulted category/note.
+  strncpy(p.provider, s.provider.c_str(), sizeof(p.provider) - 1);
+  strncpy(p.model,    s.model.c_str(),    sizeof(p.model)    - 1);
+  strncpy(p.category, s.category.c_str(), sizeof(p.category) - 1);
+  strncpy(p.skill,    s.skill.c_str(),    sizeof(p.skill)    - 1);
+  strncpy(p.name,     s.name.c_str(),     sizeof(p.name)     - 1);
+  strncpy(p.note,     s.note.c_str(),     sizeof(p.note)     - 1);
+  strncpy(p.project,  s.project.c_str(),  sizeof(p.project)  - 1);
+  strncpy(p.chatId,   chatId.c_str(),     sizeof(p.chatId)   - 1);
+}
+
 bool JobEngine::enqueueSpawn(const orch::Spawn& s, const std::string& chatId, bool quiet) {
   if (s.task.length() == 0) {   // never silent (lane L): the head hears why
     noteSpawnRefused(chatId, s.name.c_str(), s.task, "it was sent without a task", Refusal::Anyone);
@@ -1330,20 +1350,9 @@ bool JobEngine::enqueueSpawn(const orch::Spawn& s, const std::string& chatId, bo
   if (d_.fire) d_.fire("spawn");   // "Right away, sir."
   pending_.emplace_back();
   PendingSpawn* pp = &pending_.back();
-  // NO memset - PendingSpawn is non-POD (std::string task); its members carry
-  // initializers. The old memset nulled the string's internals and a SHORT
-  // (SSO) task then crashed the board (see the struct comment).
-  // parseTurn already lowercased provider + defaulted category/note.
-  strncpy(pp->provider, s.provider.c_str(), sizeof(pp->provider) - 1);
-  strncpy(pp->model,    s.model.c_str(),    sizeof(pp->model)    - 1);
-  strncpy(pp->category, s.category.c_str(), sizeof(pp->category) - 1);
-  strncpy(pp->skill,    s.skill.c_str(),    sizeof(pp->skill)    - 1);
-  strncpy(pp->name,     s.name.c_str(),     sizeof(pp->name)     - 1);
-  strncpy(pp->note,     s.note.c_str(),     sizeof(pp->note)     - 1);
-  strncpy(pp->project,  s.project.c_str(),  sizeof(pp->project)  - 1);
+  nameSpawn(*pp, s, chatId);
   pp->task   = s.task.substr(0, taskMax);   // PSRAM string
   pp->attach = s.attach;
-  strncpy(pp->chatId,   chatId.c_str(),     sizeof(pp->chatId)   - 1);
   pp->quiet = quiet;
   if (Run* r = findRun(origin_.run))
     if (r->spawns < 0xFF) ++r->spawns;
@@ -1393,7 +1402,7 @@ std::string JobEngine::spawnProvider(const PendingSpawn& p) const {
 bool JobEngine::keylessToRouter(std::string& provider, std::string& model) const {
   const std::string offered = routerOffer(provider, model);
   if (offered.empty()) return false;
-  hlog::logf("orchestrator: spawn on %s has no key - runs on the Cumulo router as %s (asked %s)",
+  if (!looking_) hlog::logf("orchestrator: spawn on %s has no key - runs on the Cumulo router as %s (asked %s)",
              provider.c_str(), offered.c_str(), model.length() ? model.c_str() : "(none)");
   provider = kRouterSlug;
   model = offered;
@@ -1440,52 +1449,61 @@ bool JobEngine::subDefaultIsRunnable(const std::string& provider, const std::str
 // refused with the reason. A provider with no list at all (custom: "" from
 // modelChoices) runs as asked. Without the modelChoices dep the old fallback to
 // the sub default stands.
-bool JobEngine::coerceSpawnModel(const PendingSpawn& p, const std::string& provider,
-                                 std::string& model) {
-  if (d_.modelIsValid && d_.modelIsValid(provider, model)) return true;
-  const std::string asked = model;
+JobEngine::ModelChoice JobEngine::modelChoiceOn(const std::string& provider, const std::string& asked) const {
+  ModelChoice c;
+  c.model = asked;
+  if (d_.modelIsValid && d_.modelIsValid(provider, asked)) return c;
   // L19-39: a router id ("<upstream>/<model>") named on a direct provider. It runs
   // as its bare id when that provider lists it; either way the ledger line the
   // head reads starts "not in <provider> list", never a silent swap.
   const bool routerId = nimbus::orch::routerIdOnDirectProvider(provider, asked);
   const std::string bare = listedBareOfRouterId(d_.modelIsValid, provider, asked);
+  c.coerced = true;
   if (!bare.empty()) {
-    ledgerSwapped(p, nimbus::orch::routerIdMissText(provider, asked, bare) + "; runs as " + bare);
-    hlog::logf("orchestrator: spawn model coerced (%s -> %s on %s)", asked.c_str(), bare.c_str(),
-               provider.c_str());
-    model = bare;
-    return true;
+    c.swapped = nimbus::orch::routerIdMissText(provider, asked, bare) + "; runs as " + bare;
+    c.model = bare;
+    return c;
   }
   const std::string notOffered = routerId ? nimbus::orch::routerIdMissText(provider, asked, "")
                                           : provider + " does not offer " + asked;
   const std::string sub = subModelOf(provider);
   if (!d_.modelChoices) {
-    model = sub;
-  } else {
-    const std::string list = d_.modelChoices(provider);
-    if (list.empty()) {   // nothing to check against
-      if (model.empty()) model = sub;
-      return true;
-    }
-    // The sub-agent default runs when the provider offers it: in the short list, or
-    // accepted by the one check (a bare router id such as the owner's "gpt-5.6" is the
-    // router's "openai/gpt-5.6"; a stored pick is never refused - lane F2).
-    if (subDefaultIsRunnable(provider, sub, list)) {
-      model = sub;
-      if (!asked.empty())
-        ledgerSwapped(p, notOffered + "; runs on its sub-agent default " + sub);
-    } else {
-      const std::string why = routerId ? notOffered : unlistedWhy(provider, asked, sub);
-      model = nimbus::orch::cheapestByEffectivePrice(provider.c_str(), list);   // CUM-708: the ledger's price
-      if (model.empty()) {
-        refuseUnpricedModel(p, provider, asked, sub, why);
-        return false;
-      }
-      ledgerSwapped(p, why + "; runs on " + model + ", the cheapest model it lists");
-    }
+    c.model = sub;
+    return c;
   }
-  hlog::logf("orchestrator: spawn model coerced (%s -> %s on %s)",
-             asked.length() ? asked.c_str() : "(none)", model.c_str(), provider.c_str());
+  const std::string list = d_.modelChoices(provider);
+  if (list.empty()) {   // nothing to check against
+    if (asked.empty()) c.model = sub;
+    c.coerced = false;
+    return c;
+  }
+  // The sub-agent default runs when the provider offers it: in the short list, or
+  // accepted by the one check (a bare router id such as the owner's "gpt-5.6" is the
+  // router's "openai/gpt-5.6"; a stored pick is never refused - lane F2).
+  if (subDefaultIsRunnable(provider, sub, list)) {
+    c.model = sub;
+    if (!asked.empty()) c.swapped = notOffered + "; runs on its sub-agent default " + sub;
+    return c;
+  }
+  c.why = routerId ? notOffered : unlistedWhy(provider, asked, sub);
+  c.model = nimbus::orch::cheapestByEffectivePrice(provider.c_str(), list);   // CUM-708: the ledger's price
+  if (!c.model.empty()) c.swapped = c.why + "; runs on " + c.model + ", the cheapest model it lists";
+  return c;
+}
+
+bool JobEngine::coerceSpawnModel(const PendingSpawn& p, const std::string& provider,
+                                 std::string& model) {
+  const std::string asked = model;
+  const ModelChoice c = modelChoiceOn(provider, asked);
+  model = c.model;
+  if (!c.why.empty() && model.empty()) {
+    refuseUnpricedModel(p, provider, asked, subModelOf(provider), c.why);
+    return false;
+  }
+  if (!c.swapped.empty()) ledgerSwapped(p, c.swapped);
+  if (c.coerced && !looking_)
+    hlog::logf("orchestrator: spawn model coerced (%s -> %s on %s)",
+               asked.length() ? asked.c_str() : "(none)", model.c_str(), provider.c_str());
   return true;
 }
 
@@ -1517,6 +1535,7 @@ bool JobEngine::moveOffClosedProvider(const PendingSpawn& p, const std::string& 
                                       std::string& provider, std::string& model) {
   std::string why;
   if (spawnOpen(d_, provider, nowMs(), &why)) return true;
+  leaveNamedModel();
   const std::string alt = host.empty() ? firstSubProvider() : std::string();
   if (alt.empty()) {
     hlog::logf("orchestrator: spawn refused (%s)", why.c_str());
@@ -1524,7 +1543,7 @@ bool JobEngine::moveOffClosedProvider(const PendingSpawn& p, const std::string& 
     noteSpawnRefused(p.chatId, p.name, p.task, why);
     return false;
   }
-  hlog::logf("orchestrator: spawn moved %s -> %s (%s)", provider.c_str(), alt.c_str(), why.c_str());
+  if (!looking_) hlog::logf("orchestrator: spawn moved %s -> %s (%s)", provider.c_str(), alt.c_str(), why.c_str());
   ledgerMoved(p, why + "; runs on " + alt);
   provider = alt;
   model.clear();
@@ -1579,10 +1598,11 @@ bool JobEngine::routeSpawn(const PendingSpawn& p, std::string& provider, std::st
 bool JobEngine::movedOffKeyless(const PendingSpawn& p, const std::string& host, std::string& provider,
                                 std::string& model, ManagedAgentAdapter*& a) {
   if (!host.empty() || (p.skill[0] && nimbus::orch::isFileSkill(p.skill))) return false;
+  leaveNamedModel();
   const std::string alt = nextSubProvider({provider, kRouterSlug});
   ManagedAgentAdapter* altAdapter = alt.empty() ? nullptr : d_.fabric->adapterFor(alt.c_str());
   if (!altAdapter) return false;
-  hlog::logf("orchestrator: spawn moved %s -> %s (%s has no key)", provider.c_str(), alt.c_str(), provider.c_str());
+  if (!looking_) hlog::logf("orchestrator: spawn moved %s -> %s (%s has no key)", provider.c_str(), alt.c_str(), provider.c_str());
   ledgerMoved(p, provider + " has no key here; runs on " + alt);
   provider = alt;
   model.clear();
@@ -1644,6 +1664,7 @@ bool JobEngine::spawnMayMove(const PendingSpawn& p, FabricErr err) const {
 bool JobEngine::spawnMoved(const PendingSpawn& p, FabricErr& err, SpawnAttempt& at) {
   if (!spawnMayMove(p, err)) return false;
   std::vector<std::string> tried{at.provider};
+  leaveNamedModel();
   for (int moves = 0; moves < 2; moves++) {
     const std::string alt = nextSubProvider(tried);
     if (alt.empty()) return false;
@@ -1655,6 +1676,7 @@ bool JobEngine::spawnMoved(const PendingSpawn& p, FabricErr& err, SpawnAttempt& 
     hlog::logf("orchestrator: spawn on %s failed %d - moves to %s/%s", at.provider.c_str(), (int)err, alt.c_str(),
                altModel.c_str());
     at.d.model = altModel.length() ? altModel.c_str() : nullptr;
+    if (at.d.ran) *at.d.ran = a->modelRun(at.d);
     FabricErr next;
     {
       const orch::ConnectorGrantScope scope(at.grant);
@@ -1759,15 +1781,18 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
     refuseOwnersConnector(p);
     return;
   }
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  plain::HelperStart got;   // lane E2-SUB1: the files stay in memory until the request is out, and decide who can run it
+  if (checksStarts() && !loadStart(p, got)) return;
+  const Giving giving(*this, got, p.model);
+#endif
   std::string provider, model;
   ManagedAgentAdapter* a = nullptr;
   if (!routeSpawn(p, provider, model, a)) return;
 
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  plain::HelperStart got;   // lane E2-SUB1: the files stay in memory until the request is out
-  std::string instruction;
-  if (!checksStarts()) instruction = briefText(p);
-  else if (!helperBrief(p, got, instruction)) return;
+  const std::string instruction =
+      checksStarts() ? plain::briefOf(got, p.task, nowLine(), kSubReplyCapNote) : briefText(p);
 #else
   const std::string instruction = briefText(p);
 #endif
@@ -1782,6 +1807,14 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
   d.skill       = p.skill[0] ? p.skill : nullptr;
   d.task        = p.task.c_str();   // the bare task: connector provenance (CUM-536)
   d.rateLimit   = &window;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  std::string ran;
+  if (checksStarts()) {
+    d.files = &got;
+    ran = a->modelRun(d);
+    d.ran = &ran;
+  }
+#endif
 
   char jobId[96] = {};
   (void)providers::takeUnseenRun();   // nothing stale from an earlier call
@@ -1824,6 +1857,12 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
     return;
   }
 
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (!ran.empty() && ran != model) {   // the adapter's own choice (a model that takes no built-in tools)
+    if (!model.empty()) ledgerSwapped(p, model + " cannot run it; runs on " + ran);
+    model = ran;
+  }
+#endif
   noteLiveTag(tag, nimbus::orch::liveTask(p.task));   // read when the result lands
   orch::JobRecord rec;
   memset(&rec, 0, sizeof(rec));
@@ -1877,48 +1916,6 @@ void JobEngine::dispatchSpawn(const PendingSpawn& p) {
     deliver(chatId, std::string(p.note) + suffix);
   emitJobState(tag, rec.backend, orch::JobState::Queued);
 }
-
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-// Lane E2-SUB1: the saved skill and the chat's block of a start, as they are now.
-void JobEngine::giveSkillAndChat(const std::string& skill, const std::string& chatId, bool unattended,
-                                 plain::HelperStart& s) const {
-  s.skillId = skill;
-  if (!skill.empty() && d_.resolveSkill) s.skill = d_.resolveSkill(skill);
-  if (d_.chatContext && !unattended) s.chat = d_.chatContext(chatId);   // none for a turn nobody wrote (RB-Q2a)
-}
-
-bool JobEngine::isPlainSkill(const std::string& skill) const {
-  // "deep-research" names a model of a provider's (openai_adapter.cpp). Engine 2 has no built-in capsules: its image leaves
-  // builtin_skills.cpp out (tools/engine/engine1_only.txt), so nothing here may call into it.
-  if (orch::isFileSkill(skill) || orch::isProviderBuiltinTool(skill) || skill == "deep-research" || skill == "deep_research") return false;
-  return !d_.connectorProvider || d_.connectorProvider(skill).empty();
-}
-
-plain::HelperStart JobEngine::planStart(const orch::Spawn& s, const std::string& chatId) const {
-  plain::HelperStart plan;
-  if (!checksStarts()) return plan;
-  giveSkillAndChat(s.skill, chatId, origin_.unattended, plan);
-  const std::vector<std::string> none;   // ruling 76: a turn nobody is writing gives no files, and its start says so
-  plain::checkStart(d_.helperFiles, {chatId, s.task, origin_.unattended ? none : s.attach}, /*load=*/false, plan);
-  return plan;
-}
-
-// Its files are looked up again: the start may have waited for a free place. One that left, grew or can no longer be read
-// ends it here, before anything is sent or paid.
-bool JobEngine::helperBrief(const PendingSpawn& p, plain::HelperStart& got, std::string& instruction) {
-  giveSkillAndChat(p.skill, p.chatId, p.unattended, got);
-  plain::checkStart(d_.helperFiles, {p.chatId, p.task, p.attach}, /*load=*/true, got);
-  if (!got.cannot.empty()) {
-    hlog::logf("orchestrator: spawn '%s' not started (%s)", p.name, got.cannot.c_str());
-    deliver(p.chatId, plain::texts::tool_results::kHelperNotStartedLine + got.cannot + ".");
-    noteSpawnRefused(p.chatId, p.name, p.task, got.cannot, Refusal::Anyone);
-    return false;
-  }
-  instruction = plain::briefOf(got, p.task, nowLine()) + kSubReplyCapNote;
-  plain::appendTexts(got, instruction);
-  return true;
-}
-#endif
 
 namespace {
 const char kMayHaveRun[] = ", so it may have run, and its "
