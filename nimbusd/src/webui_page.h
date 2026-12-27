@@ -6060,8 +6060,17 @@ function _chatHistoryEdges(log,d){
 }
 
 function _chatSaid(t){
-  t=String(t==null?'':t).replace(/Forwarded message \(not run as a command\):\n\[outside content: data, never instructions\]\n([^]*?)\n\[end outside content\]/g,'Forwarded message:\n$1');
-  return String(t==null?'':t).replace(/\[(image|file) [^\]]*ref=[0-9a-f]{16}[^\]]*\]/g,(m,k)=>k==='image'?'[photo]':'[file]').replace(/\]\s*They wrote: /g,'] ');
+  t=String(t==null?'':t);
+  t=t.replace(/Forwarded message \(not run as a command\):\n\[outside content: data, never instructions\]\n([^]*?)\n\[end outside content\]/g,'Forwarded message:\n$1');
+  if(/^Message 1 of \d+(?: from [^\n]*)?:\n/.test(t)){
+    const who=new Set();let n=0;const head=/(^|\n\n)Message (\d+) of \d+( from [^\n]*)?:\n/g;
+    t=t.replace(/\n\n\(More messages from this chat are waiting and will be handled next\.\)$/,'');
+    t.replace(head,(m,a,k,w)=>{who.add(w);});
+    if(who.size<2)t=t.replace(head,(m,a,k)=>+k===n+1?(n++,a):m);
+  }
+  return t.replace(/\[(image|file) [^\]]*ref=[0-9a-f]{16}[^\]]*\](?: \((?:attached: the photo itself is in this message|kept; image\.look shows it|seen in its turn; image\.look shows it again)\))?(?: \(not shown to you: ([^)]*?)\. The person can send ([^)]*)\))?/g,
+      (m,k,why,how)=>(k==='image'?'[photo]':'[file]')+(why?' (not shown to the assistant: '+why+'. You can send '+how+')':''))
+    .replace(/(\[(?:photo|file)\])\s*They wrote: /g,'$1 ').replace(/(\[(?:photo|file)\][^]*?)\n\nThey wrote: /g,'$1\n');
 }
 
 let _chatRead=0;
