@@ -17,6 +17,10 @@ namespace ability {
 
 // What the table is asked with now: the owner's setting, the keys, which of them are open on `seam`, Cumulo's list.
 nimbus::orch::AbilityView view(nimbus::orch::PaidSeam seam = nimbus::orch::PaidSeam::Chat);
+// The same for a search or a picture that is about to be asked for: the owner's monthly limits (tokens, calls) of those
+// who could pay for it are in it. Only here: the ledger's lock can wait for a flash write, so no listing of the tools,
+// no pass of the main loop and no press of hold to talk asks for them.
+nimbus::orch::AbilityView viewToCall(nimbus::orch::Ability a);
 nimbus::orch::AbilityState state(nimbus::orch::Ability a);
 // deviceProviderDeps() with the table and the way to Cumulo in them: what a search runs on.
 // On the heap: they are large, and a search runs deep in a turn.
@@ -36,6 +40,10 @@ void routeRefused(nimbus::orch::Ability a);
 // check of the key and after a refresh of the list alone, never from inside the list's reader: that would be a second
 // TLS session at once.
 void afterCumuloList(uint32_t budgetMs);
+
+// The Cumulo key was replaced or removed: what Cumulo offered and charged was the other key's, so its list goes. Search
+// and pictures over Cumulo stay closed until the new key's list came.
+void cumuloKeyChanged();
 
 // At boot, while memory is plentiful: the lock's own memory (its first use would else ask for it on a full device, and
 // a refusal there ends the program).

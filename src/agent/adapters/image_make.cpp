@@ -116,13 +116,7 @@ struct Row {
   const plain::image_tool::Ask& ask;
   const uint32_t deadline;
   const char* payer() const { return orch::whoSlug(route.who); }
-  std::string model() const { return route.upstream.empty() ? route.model : route.upstream + "/" + route.model; }
-  std::string quality() const { return orch::imageQuality(route, ask.quality); }
-
-  void meter(const char* usage) const {
-    if (usage) orch::meterImage(payer(), model().c_str(), quality().c_str(), usage);
-    else orch::meterSeamMicro(orch::SpendSeam::ImageGen, payer(), orch::routedImageMicro(model(), quality()));
-  }
+  void meter(const char* usage) const { orch::meterPicture(route, orch::imageQuality(route, ask.quality), usage); }
 
   orch::Tried failed(Picture& p, const std::string& why, bool account = false) const {
     p.why = why;
@@ -132,13 +126,15 @@ struct Row {
     return orch::Tried();
   }
 
-  // A refusal: its status and code decide whether the next row is tried.
+  // A refusal: its status and code decide whether the next row is tried. A model that is not there says nothing about
+  // the key, so the park is not told of it: a 403 would close the key before the next row is asked.
   orch::Tried refused(Picture& p, int status, const std::string& body, const String& key) const {
-    gate::noteAnswer(payer(), orch::PaidSeam::ImageGen, key, status, body.c_str());
-    orch::Tried t = failed(p, refusedLine(status, body),
-                           status == 401 || status == 402 || status == 403);
+    const bool account = !orch::readRouterAnswer(body).reason.empty() || status == 401 || status == 402 || status == 403;
+    orch::Tried t = failed(p, refusedLine(status, body), account);
     t.status = status;
     t.code = orch::refusalCode(body);
+    if (orch::nextAttempt(status, t.code)) gate::handBack(payer());
+    else gate::noteAnswer(payer(), orch::PaidSeam::ImageGen, key, status, body.c_str());
     return t;
   }
 
@@ -200,8 +196,14 @@ Picture make(const plain::image_tool::Ask& ask) {
   Picture p;
   p.why = tr::kNoPicture;
   const uint32_t deadline = millis() + kDeadlineMs;
-  const bool gone = orch::eachRoute(orch::Ability::ImageMake, ability::view(orch::PaidSeam::ImageGen), [&](const orch::AbilityRoute& r) {
-    return Row{orch::imageRouteFor(r, ask.model), ask, deadline}.run(p);
+  const orch::AbilityView v = ability::viewToCall(orch::Ability::ImageMake);
+  if (orch::abilityState(orch::Ability::ImageMake, v) == orch::AbilityState::Paused) {
+    p.why = plain::texts::tool_results::kAbilityPaused;
+    p.account = true;
+    return p;
+  }
+  const bool gone = orch::eachImageRoute(v, ask.model, [&](const orch::AbilityRoute& r) {
+    return Row{r, ask, deadline}.run(p);
   });
   if (gone) ability::routeRefused(orch::Ability::ImageMake);
   return p;

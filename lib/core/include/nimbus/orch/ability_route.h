@@ -24,7 +24,8 @@ enum class Ability : uint8_t { Search, ImageMake, VoiceIn, VoiceOut, Memory, Pho
 enum class Who : uint8_t { Auto, Cumulo, OpenAI, Anthropic, Mistral, Zai, Tavily };   // frozen, append only, at most 7
 enum class AbilityWire : uint8_t { None, Tavily, MistralConversations, ZaiChat, OpenAiResponses, AnthropicMessages,
                                    OpenAiImages, OpenAiTranscribe, MistralTranscribe, OpenAiSpeech, MistralSpeech };
-enum class AbilityState : uint8_t { Ok, Off, NoKey, Paused, NotTold };
+// NotOffered: Cumulo's key would pay, and Cumulo's list does not offer it to this key (or there is no list yet).
+enum class AbilityState : uint8_t { Ok, Off, NoKey, Paused, NotTold, NotOffered };
 
 // The most searches one request may ask for: with an own key, and the highest a row of Cumulo's list may name (the
 // router holds a paying key to the same figure).
@@ -44,7 +45,9 @@ struct RouterAbilities {
 struct AbilityView {
   uint32_t setting = 0;       // the owner's choices as stored ("abil"): 0 = everything automatic and on
   uint8_t keyed = 0;          // bit (1 << Who): a key is saved
-  uint8_t open = 0;           // bit (1 << Who): and it is not parked, paused or over its limit
+  uint8_t open = 0;           // bit (1 << Who): and it is not parked or paused
+  uint8_t over = 0;           // bit (1 << Who): the owner's monthly limit on its tokens or calls is reached. Holds
+                              // searches and pictures; voice goes on, as it always did
   uint8_t gone = 0;           // bit (1 << Ability): Cumulo's route was refused since its last list
   std::string voiceInProv, voiceOutProv;   // sttProv, ttsProv as stored
   bool voiceOutOn = true;     // ttsOn
@@ -62,6 +65,7 @@ struct AbilityRoute {
   uint32_t unitMicroUsd = 0;  // 0 = not known
   uint16_t credits = 0, creditsMax = 0;   // Cumulo only (0 = not known)
   uint8_t cap = 0;            // searches in one request
+  bool charged = false;       // Cumulo only: each call takes credits from the wallet
 };
 
 inline constexpr uint8_t whoBit(Who w) { return uint8_t(1u << uint8_t(w)); }
@@ -91,14 +95,20 @@ bool routerCharges(const RouterAbilities& r);
 
 // The body of GET /api/abilities (design v6.5.0 B6), the same bytes on a device and on an instance.
 std::string abilitiesJson(const AbilityView& v, bool hosted);
-// The one message that names the price of what would open and was not told yet; "" = nothing new. `told`: the setting
-// with the bits of what the text names, to be stored once the message was accepted.
+// The one message that names the price of what would open and was not told yet; "" = nothing new. `told`: the told parts
+// of what the text names and nothing else, for mergeTold once the message was accepted.
 std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told);
 
 // The setting's parts. withBy and withOn change nothing for an ability that has no such choice there.
 uint32_t withBy(uint32_t setting, Ability a, Who w);
 uint32_t withOn(uint32_t setting, Ability a, bool on);
-uint32_t withTold(uint32_t setting, Ability a);
+// Told that `payer`'s key pays for `a`, and whether that key is charged. Another payer, or a first charge, is told again.
+uint32_t withTold(uint32_t setting, Ability a, Who payer, bool charges);
+// What was told, into the setting as it is stored now: a choice or a switch changed since stays.
+uint32_t mergeTold(uint32_t stored, uint32_t told);
+// After a change of `a` on the page (`setting`: with that change). The page shows the price of who would do it: told,
+// where there is one. `v`: the view, whose own setting does not count.
+uint32_t withPageTold(uint32_t setting, Ability a, AbilityView v);
 Who abilityBy(uint32_t setting, Ability a);     // Auto when none is chosen, or a number this version does not know
 bool abilityOn(uint32_t setting, Ability a);    // VoiceOut's switch is AbilityView::voiceOutOn, not here
 bool abilityTold(uint32_t setting, Ability a);
@@ -108,6 +118,9 @@ const char* whoSlug(Who w);
 Who whoFromSlug(const std::string& slug);
 // The page's answer to a choice of a provider that has no key: what is missing and where it is added.
 std::string abilityKeyRefusal(Who w);
+// Why `w` cannot be chosen for `a` now, for the page and the assistant alike: no key, or Cumulo does not offer it to
+// this key. "" = it can be chosen (the same rule as the page's choices[].ok).
+std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w);
 
 // The path to request: the provider's own, or /router/<upstream><path> over Cumulo.
 // The voice of one request. A voice name belongs to its provider: `asked` counts as it is, `stored` (ttsVoice) only

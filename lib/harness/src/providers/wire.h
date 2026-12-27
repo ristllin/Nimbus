@@ -64,6 +64,9 @@ struct LastExchange {
   // (an interrupted Anthropic session still running, or a read-back that failed): nothing
   // was counted, and the caller reads the stop as not yet confirmed.
   bool cancelUnsettled = false;
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  bool sentForNothing = false;   // lane E2-ABL1: it went out, gave nothing usable, and was counted at an estimate
+#endif
   // Candidate 5, G1: the wait after this exchange's unsent failure ended StayedLow (the total
   // stayed under the resend threshold the whole wait). Only this stops the floor resend.
   bool stayedLow = false;
@@ -474,8 +477,12 @@ inline int exchange(const ProviderDeps& pd, const char* host, uint16_t port, boo
     const uint32_t sentAt = pd.monoMs ? pd.monoMs() : 0;
     status = pd.http->execJson(req, doc, answerFilter, terr);
     // Lane QW4 (CUM-776): sent, no usable answer: counted at an estimate.
-    if (paidRequest && nimbus::orch::sentWithoutAnswer(status, terr))
+    if (paidRequest && nimbus::orch::sentWithoutAnswer(status, terr)) {
       meterUnanswered(pd, host, req, pd.monoMs ? pd.monoMs() - sentAt : 0);
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+      lastExchange().sentForNothing = true;
+#endif
+    }
     lastExchange().allocFailed = terr.find("alloc failed") != std::string::npos;
     const bool resend = sends == 0 && viaRouter && status >= 400 && terr.empty() && prepareRouterResend(pd, req, doc);
     noteParkRefusal(pd, host, req.path, status, doc, resend);

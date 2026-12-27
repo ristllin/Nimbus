@@ -105,6 +105,9 @@ namespace {
 
 bool isVoice(Ability a) { return a == Ability::VoiceIn || a == Ability::VoiceOut; }
 bool has(uint8_t mask, Who w) { return w != Who::Auto && (mask & whoBit(w)); }
+uint8_t openFor(Ability a, const AbilityView& v) {
+  return a == Ability::Search || a == Ability::ImageMake ? v.open & ~v.over : v.open;
+}
 
 const RouterAbilityList::Of* listedOf(Ability a, const AbilityView& v) {
   return v.router.list && size_t(a) < kListed ? &v.router.list->of[size_t(a)] : nullptr;
@@ -136,6 +139,7 @@ AbilityRoute unlistedVoice(Ability a, uint8_t attempt) {
   if (!r.known) return r;
   r.who = Who::Cumulo;
   r.upstream = "openai";
+  r.charged = true;   // nobody said that it is not
   return r;
 }
 
@@ -156,6 +160,7 @@ AbilityRoute cumuloRow(Ability a, const AbilityView& v, uint8_t attempt) {
   r.credits = row.credits;
   r.creditsMax = row.creditsMax;
   r.cap = row.cap;
+  r.charged = routerCharges(v.router);
   return r;
 }
 
@@ -221,10 +226,11 @@ Who payerOf(Ability a, const AbilityView& v) {
 // The search of every release before v6.5.0, order and fallbacks: Tavily alone while its budget lasts, else Mistral
 // while it is open, then Z.ai. None open: the first keyed one, which the state then calls paused.
 AbilityRoute oldSearch(const AbilityView& v, uint8_t attempt) {
-  if (has(v.open, Who::Tavily)) return ownRow(Ability::Search, Who::Tavily, attempt);
+  const uint8_t open = openFor(Ability::Search, v);
+  if (has(open, Who::Tavily)) return ownRow(Ability::Search, Who::Tavily, attempt);
   for (Who w : {Who::Mistral, Who::Zai})
-    if (has(v.open, w) && attempt-- == 0) return ownRow(Ability::Search, w, 0);
-  if (attempt || (v.open & kOldSearch)) return AbilityRoute();
+    if (has(open, w) && attempt-- == 0) return ownRow(Ability::Search, w, 0);
+  if (attempt || (open & kOldSearch)) return AbilityRoute();
   return ownRow(Ability::Search, firstKeyed(v, {Who::Tavily, Who::Mistral, Who::Zai}), 0);
 }
 
@@ -232,20 +238,27 @@ bool searchedBefore(Ability a, const AbilityView& v) {
   return a == Ability::Search && chosen(a, v) == Who::Auto && (v.keyed & kOldSearch);
 }
 
-// Cumulo would do it, and says it is closed for now.
-bool closedByCumulo(Ability a, const AbilityView& v) {
+// Why nobody can do it. Where Cumulo would: it says closed for now, or refused the last row it named; else it does not
+// offer it to this key.
+AbilityState whyNoRoute(Ability a, const AbilityView& v) {
+  if (payerOf(a, v) != Who::Cumulo) return AbilityState::NoKey;
   const RouterAbilityList::Of* of = listedOf(a, v);
-  return of && of->listed && !of->open && !searchedBefore(a, v) && payerOf(a, v) == Who::Cumulo;
+  const bool shut = of && of->listed && (!of->open || (v.gone & abilityBit(a)));
+  return shut ? AbilityState::Paused : AbilityState::NotOffered;
 }
 
 // ---- on, off, told -----------------------------------------------------------------------------------------------
-// Bits of the setting: 0-2 who searches, 3 search off, 4-6 who makes pictures, 7 pictures off, 11 listening off,
-// 12-27 kept for later abilities, 28-31 the notice was handed over for Search, ImageMake, VoiceIn, VoiceOut.
+// Bits of the setting: 0-2 who searches, 3 search off, 4-6 who makes pictures, 7 pictures off, 11 listening off; for
+// Search, ImageMake, VoiceIn, VoiceOut in this order: 12-27, four bits each, who was told to pay (three) and whether that
+// key is charged (one); 28-31 told at all. The number is full: a later ability gets one of its own.
 int byShift(Ability a) { return a == Ability::Search ? 0 : a == Ability::ImageMake ? 4 : -1; }
 uint32_t offBit(Ability a) {
   return a == Ability::Search ? 1u << 3 : a == Ability::ImageMake ? 1u << 7 : a == Ability::VoiceIn ? 1u << 11 : 0;
 }
 uint32_t toldBit(Ability a) { return size_t(a) < kListed ? 1u << (28 + unsigned(a)) : 0; }
+constexpr uint32_t kCharged = 8;
+int payerShift(Ability a) { return 12 + 4 * int(a); }   // where toldBit is not 0
+uint32_t toldPart(Ability a) { return toldBit(a) ? toldBit(a) | 15u << payerShift(a) : 0; }
 
 bool switchedOn(Ability a, const AbilityView& v) {
   return a == Ability::VoiceOut ? v.voiceOutOn : abilityOn(v.setting, a);
@@ -256,6 +269,14 @@ bool isNew(Ability a, Who who, bool hosted) {
   if (isVoice(a)) return hosted;
   if (a == Ability::ImageMake) return hosted || who == Who::Cumulo;   // a hosted instance never made any
   return a == Ability::Search && (who == Who::OpenAI || who == Who::Anthropic || who == Who::Cumulo);
+}
+
+bool isFree(const AbilityRoute& r, const AbilityView& v) { return r.who == Who::Cumulo && !routerCharges(v.router); }
+
+// This payer was named, and where it is charged now it was named with a price.
+bool toldOf(Ability a, const AbilityRoute& r, const AbilityView& v) {
+  const uint32_t was = v.setting >> payerShift(a);
+  return abilityTold(v.setting, a) && Who(was & 7u) == r.who && ((was & kCharged) || isFree(r, v));
 }
 
 AbilityState shownState(Ability a, const AbilityView& v) {   // Photos, Memory, Chat: as before, only told to the page
@@ -288,7 +309,6 @@ std::string creditsWord(uint16_t n) { return std::to_string((unsigned)n) + (n ==
 
 const char* unitOf(Ability a) { return a == Ability::Search ? " a search" : a == Ability::ImageMake ? " a picture" : " a minute"; }
 
-bool isFree(const AbilityRoute& r, const AbilityView& v) { return r.who == Who::Cumulo && !routerCharges(v.router); }
 
 // The page's price line: "About 2 credits a search, 5 at most".
 std::string priceLine(Ability a, const AbilityRoute& r, const AbilityView& v) {
@@ -386,6 +406,13 @@ uint8_t capOf(JsonObjectConst o, Ability a) {
   return c == 0 ? kSearchCap : c > kSearchCapMax ? kSearchCapMax : (uint8_t)c;
 }
 
+// The voice of a row that names none: the one an own key's row of the same wire has.
+const char* defaultVoice(AbilityWire wire) {
+  for (const OwnRow& o : kOwn)
+    if (o.ability == Ability::VoiceOut && o.wire == wire) return o.extra;
+  return "";
+}
+
 void takeRow(JsonObjectConst o, Ability a, RouterAbilityList::Of& of) {
   const KnownVia* via = viaOf(a, o["upstream"] | "", o["path"] | "");
   const char* model = o["model"] | "";
@@ -394,7 +421,7 @@ void takeRow(JsonObjectConst o, Ability a, RouterAbilityList::Of& of) {
   RouterAbilityRow& r = of.via[of.n++];
   r.via = via;
   r.model = model;
-  r.extra = extra;
+  r.extra = a == Ability::VoiceOut && !*extra ? defaultVoice(via->wire) : extra;
   r.microUsd = o["micro_usd"] | 0u;
   r.credits = o["credits"] | (uint16_t)0;
   r.creditsMax = o["credits_max"] | (uint16_t)0;
@@ -435,6 +462,7 @@ const char* stateWord(AbilityState s) {
     case AbilityState::Off:    return "off";
     case AbilityState::NoKey:  return "no_key";
     case AbilityState::Paused: return "paused";
+    case AbilityState::NotOffered: return "not_offered";
     default:                   return "not_told";
   }
 }
@@ -501,9 +529,9 @@ AbilityState abilityState(Ability a, const AbilityView& v, bool hosted) {
   if (!switchedOn(a, v)) return AbilityState::Off;
   if (size_t(a) >= kListed) return shownState(a, v);
   const AbilityRoute r = abilityRoute(a, v);
-  if (!r.known) return closedByCumulo(a, v) ? AbilityState::Paused : AbilityState::NoKey;
-  if (!has(v.open, r.who)) return AbilityState::Paused;
-  return isNew(a, r.who, hosted) && !abilityTold(v.setting, a) ? AbilityState::NotTold : AbilityState::Ok;
+  if (!r.known) return whyNoRoute(a, v);
+  if (!has(openFor(a, v), r.who)) return AbilityState::Paused;
+  return isNew(a, r.who, hosted) && !toldOf(a, r, v) ? AbilityState::NotTold : AbilityState::Ok;
 }
 
 bool nextAttempt(int httpStatus, const std::string& code) {
@@ -563,7 +591,7 @@ std::string abilitiesJson(const AbilityView& v, bool hosted) {
 }
 
 std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told) {
-  told = v.setting;
+  told = 0;
   Item items[kListed];
   size_t n = 0;
   bool onePayer = true;
@@ -573,7 +601,7 @@ std::string abilityNotice(const AbilityView& v, bool hosted, uint32_t& told) {
     items[n] = {a, abilityRoute(a, v)};
     if (!canTell(a, items[n].route, v)) continue;
     onePayer = onePayer && items[n].route.who == items[0].route.who;
-    told = withTold(told, a);
+    told = withTold(told, a, items[n].route.who, !isFree(items[n].route, v));
     ++n;
   }
   if (!n) return std::string();
@@ -597,7 +625,22 @@ uint32_t withBy(uint32_t setting, Ability a, Who w) {
 
 uint32_t withOn(uint32_t setting, Ability a, bool on) { return on ? setting & ~offBit(a) : setting | offBit(a); }
 
-uint32_t withTold(uint32_t setting, Ability a) { return setting | toldBit(a); }
+uint32_t withTold(uint32_t setting, Ability a, Who payer, bool charges) {
+  if (!toldBit(a)) return setting;
+  return (setting & ~toldPart(a)) | toldBit(a) | (uint32_t(payer) | (charges ? kCharged : 0)) << payerShift(a);
+}
+
+uint32_t mergeTold(uint32_t stored, uint32_t told) {
+  for (size_t i = 0; i < kListed; ++i)
+    if (told & toldBit(Ability(i))) stored = (stored & ~toldPart(Ability(i))) | (told & toldPart(Ability(i)));
+  return stored;
+}
+
+uint32_t withPageTold(uint32_t setting, Ability a, AbilityView v) {
+  v.setting = setting;
+  const AbilityRoute r = abilityRoute(a, v);
+  return canTell(a, r, v) ? withTold(setting, a, r.who, !isFree(r, v)) : setting;
+}
 
 Who abilityBy(uint32_t setting, Ability a) {
   const int at = byShift(a);
@@ -627,6 +670,16 @@ Who whoFromSlug(const std::string& slug) {
 std::string abilityKeyRefusal(Who w) {
   return std::string("There's no ") + keyName(w) + " key yet. Add one under Assistant > " +
          (w == Who::Tavily ? "Abilities." : "Models.");
+}
+
+std::string abilityPickRefusal(Ability a, const AbilityView& v, Who w) {
+  if (w == Who::Auto || canPick(a, v, w)) return std::string();
+  if (!has(v.keyed, w)) return abilityKeyRefusal(w);
+  const char* what = a == Ability::Search      ? "web search"
+                     : a == Ability::ImageMake ? "pictures"
+                     : a == Ability::VoiceIn   ? "listening"
+                                               : "voice replies";
+  return std::string("Cumulo doesn't offer ") + what + " for this key yet.";
 }
 
 }  // namespace orch

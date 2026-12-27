@@ -637,7 +637,8 @@ void test_z17_b2_b5_erase_refusal_and_the_no_card_photo() {
 // every listing and a call is refused with kWebSearchNoKey; with a key it is listed and runs. The gate as the device
 // sets it on its registry (tools_plain.cpp), and the registry's behaviour under it.
 void test_z17_g97_web_search_is_gated_on_a_key() {
-  pins("src/agent/tools_plain.cpp", {"agent::plain::gateByAbility(reg, \"web_search\", searchState, agent::plain::texts::tool_results::kWebSearchNoKey);"});
+  pins("src/agent/tools_plain.cpp", {"agent::plain::gateByAbility(reg, \"web_search\", [] { return ability::state(orch::Ability::Search); },\n"
+                                     "                              agent::plain::texts::tool_results::kWebSearchNoKey);"});
   nimbus::orch::ToolRegistry reg;
   bool key = false;
   reg.add("web_search", "Search the web.", [](ArduinoJson::JsonObjectConst, const nimbus::orch::Principal&) {
@@ -661,10 +662,10 @@ void test_z17_g97_web_search_is_gated_on_a_key() {
 void test_abl1_the_search_goes_by_the_ability_table() {
   const std::string src = readFile("src/agent/tools_plain.cpp");
   pins("src/agent/tools_plain.cpp",
-       {"return orch::abilityRoute(orch::Ability::Search, ability::view()).wire == orch::AbilityWire::Tavily;",
+       {"return orch::abilityRoute(orch::Ability::Search, ability::viewToCall(orch::Ability::Search)).wire ==\n"
+        "         orch::AbilityWire::Tavily;",
         "if (tavilySearches()) return agent::tavily::search(q, k);", "agent::providers::searchByTable(*ability::deps(), q, k);", "if (r.routeGone) ability::routeRefused(orch::Ability::Search);",
-        "wd.search = searchWeb;", "wd.overBudget = [] { return tavilyUsedUp(ability::view()); };",
-        "return tavilyUsedUp(v) ? orch::AbilityState::Ok : orch::abilityState(orch::Ability::Search, v);"});
+        "wd.search = searchWeb;", "wd.overBudget = tavilyUsedUp;"});
   TEST_ASSERT_FALSE_MESSAGE(has(src, "hostedWebSearchAvailable"), "the keys alone decide nothing any more");
   TEST_ASSERT_FALSE_MESSAGE(has(src, "deviceProviderDeps()"), "a search without the table");
 }

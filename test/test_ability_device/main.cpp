@@ -21,13 +21,17 @@ bool settingFull = false;
 std::string stored;          // the list on flash
 int writes = 0;
 bool flash = true;
-bool tavilyOver = false;
+std::string over;            // the providers whose monthly limit is reached, each in blanks
+int ledgerAsks = 0;          // reads that wait for the ledger
+bool ledgerBusy = false;     // a write holds it
 std::string tts = "openai";
 int status = 0;              // the router's answer
 std::string body;
 int asked = 0;               // GETs of the list
 std::vector<std::string> refreshes, notices;
 bool accept = true;          // the owner's chat takes a message
+void (*meanwhile)() = nullptr;      // what another task does while a notice is sent
+void (*whileReading)() = nullptr;   // ... and while the list is read
 }  // namespace fake
 
 namespace nimbus::errlog {
@@ -48,7 +52,16 @@ FAKE_KEY(zaiKey, hasZaiKey, "zai")
 FAKE_KEY(cumuloKey, hasCumuloKey, "cumulo")
 FAKE_KEY(tavilyKey, hasTavilyKey, "tavily")
 String cumuloBase() { return String("https://my.cumulo.example/"); }
-bool providerOverBudget(const String& p) { return p == "tavily" && fake::tavilyOver; }
+bool isOver(const String& p) { return fake::over.find(std::string(" ") + p.c_str() + " ") != std::string::npos; }
+bool providerOverBudget(const String& p) {
+  ++fake::ledgerAsks;
+  return isOver(p);
+}
+bool overBudgetNow(const String& p, bool& over) {
+  if (fake::ledgerBusy) return false;
+  over = isOver(p);
+  return true;
+}
 String sttProvider() { return String("mistral"); }
 String ttsProvider() { return String(fake::tts.c_str()); }
 bool ttsEnabled() { return true; }
@@ -76,6 +89,7 @@ nimbus::orch::RefreshAsk request(const char* provider, const char*) {
 namespace notice {
 bool toOwner(const String& text, Resolver, bool, bool) {
   if (fake::accept) fake::notices.push_back(text.c_str());
+  if (fake::meanwhile) fake::meanwhile();
   return fake::accept;
 }
 }  // namespace notice
@@ -85,6 +99,7 @@ int getList(const Door& door, uint32_t, std::string& body) {
   TEST_ASSERT_EQUAL_STRING("my.cumulo.example", door.host.c_str());
   TEST_ASSERT_EQUAL_STRING("tok-cumulo", door.key.c_str());
   body = fake::body;
+  if (fake::whileReading) fake::whileReading();
   return fake::status;
 }
 }  // namespace ability
@@ -109,20 +124,21 @@ static void isState(AbilityState want, Ability a) { TEST_ASSERT_EQUAL_INT((int)w
 void setUp() {
   fake::keys = {{"cumulo", "tok-cumulo"}};
   fake::setting = 0;
-  fake::settingFull = fake::tavilyOver = false;
+  fake::settingFull = fake::ledgerBusy = false;
+  fake::over.clear();
   fake::accept = fake::flash = true;
   fake::tts = "openai";
   fake::refreshes.clear();
   fake::notices.clear();
   answer(404, "");   // no list, no route refused
-  fake::writes = fake::asked = 0;
+  fake::writes = fake::asked = fake::ledgerAsks = 0;
   ab::g_toldNow = 0;
   ab::g_newToTell = false;
 }
 void tearDown() {}
 
 static void test_the_list_is_stored_when_it_reads_and_kept_over_a_fault() {
-  isState(AbilityState::NoKey, Ability::Search);
+  isState(AbilityState::NotOffered, Ability::Search);
   answer(200, kList);
   TEST_ASSERT_EQUAL_STRING(kList, fake::stored.c_str());
   isState(AbilityState::NotTold, Ability::Search);
@@ -136,19 +152,19 @@ static void test_the_list_is_stored_when_it_reads_and_kept_over_a_fault() {
   }
   answer(404, "not found");   // a Cumulo that has no such list any more
   TEST_ASSERT_EQUAL_STRING("", fake::stored.c_str());
-  isState(AbilityState::NoKey, Ability::Search);
-  isState(AbilityState::NoKey, Ability::ImageMake);
+  isState(AbilityState::NotOffered, Ability::Search);
+  isState(AbilityState::NotOffered, Ability::ImageMake);
 }
 
 static void test_a_refused_route_is_closed_until_the_next_list() {
   answer(200, kList);
-  fake::setting = nimbus::orch::withTold(nimbus::orch::withTold(0, Ability::Search), Ability::ImageMake);
+  fake::setting = nimbus::orch::withTold(nimbus::orch::withTold(0, Ability::Search, Who::Cumulo, true), Ability::ImageMake, Who::Cumulo, true);
   isState(AbilityState::Ok, Ability::ImageMake);
   ab::routeRefused(Ability::ImageMake);
-  isState(AbilityState::NoKey, Ability::ImageMake);
+  isState(AbilityState::Paused, Ability::ImageMake);
   isState(AbilityState::Ok, Ability::Search);
   answer(500, "");
-  isState(AbilityState::NoKey, Ability::ImageMake);
+  isState(AbilityState::Paused, Ability::ImageMake);
   answer(200, kList);
   isState(AbilityState::Ok, Ability::ImageMake);
 }
@@ -158,14 +174,77 @@ static void test_the_view_reads_the_keys_and_what_holds_them_off() {
   nimbus::orch::AbilityView v = ab::view();
   TEST_ASSERT_EQUAL_HEX8(nimbus::orch::whoBit(Who::Tavily) | nimbus::orch::whoBit(Who::OpenAI), v.keyed);
   TEST_ASSERT_EQUAL_HEX8(v.keyed, v.open);
-  fake::tavilyOver = true;
-  isState(AbilityState::Paused, Ability::Search);   // today's refusal: no other key pays for it
   TEST_ASSERT_EQUAL_STRING("tok-o", ab::doorOf(Who::OpenAI).key.c_str());
   TEST_ASSERT_EQUAL_STRING("api.openai.com", ab::doorOf(Who::OpenAI).host.c_str());
   TEST_ASSERT_EQUAL(0, (int)ab::doorOf(Who::Auto).key.length());
   const auto pd = ab::deps();
   TEST_ASSERT_TRUE(pd->abilityView && pd->cumuloHead);
   TEST_ASSERT_FALSE_MESSAGE(bool(pd->routerBase), "a turn of the provider itself is never sent through Cumulo");
+}
+
+static AbilityState toCall(Ability a) { return nimbus::orch::abilityState(a, ab::viewToCall(a)); }
+
+// The owner's monthly limit on tokens or calls: the call asks for it, of whoever would pay, and of nobody else.
+static void test_a_call_asks_for_the_limit_of_who_would_pay() {
+  using namespace nimbus::orch;
+  fake::keys = {{"openai", "tok-o"}, {"anthropic", "tok-a"}, {"cumulo", "tok-cumulo"}};
+  fake::setting = withTold(0, Ability::Search, Who::OpenAI, true);
+  fake::over = " anthropic cumulo ";
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Ok, (int)toCall(Ability::Search));
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Ok, (int)toCall(Ability::ImageMake));
+  TEST_ASSERT_EQUAL_MESSAGE(2, fake::ledgerAsks, "once a call, whatever rows its payer has");
+  fake::over = " openai ";
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Paused, (int)toCall(Ability::Search));
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Paused, (int)toCall(Ability::ImageMake));
+  TEST_ASSERT_EQUAL_INT((int)AbilityState::Paused, (int)abilityState(Ability::Search, ab::deps()->abilityView()));
+
+  // The three old searches, in their order: the one over its limit is passed by.
+  fake::keys = {{"tavily", "tok-t"}, {"mistral", "tok-m"}, {"zai", "tok-z"}, {"openai", "tok-o"}};
+  const struct { const char* over; Who who; AbilityState state; } rows[] = {
+      {"", Who::Tavily, AbilityState::Ok},
+      {" tavily ", Who::Mistral, AbilityState::Ok},
+      {" tavily mistral ", Who::Zai, AbilityState::Ok},
+      {" tavily mistral zai ", Who::Tavily, AbilityState::Paused}};   // today's refusal: no new key pays for it
+  for (const auto& r : rows) {
+    fake::over = r.over;
+    TEST_ASSERT_EQUAL_INT_MESSAGE((int)r.who, (int)abilityRoute(Ability::Search, ab::viewToCall(Ability::Search)).who, r.over);
+    TEST_ASSERT_EQUAL_INT_MESSAGE((int)r.state, (int)toCall(Ability::Search), r.over);
+  }
+}
+
+// The ledger's lock can be held across a flash write: a listing of the tools, the main loop's look and a press of hold
+// to talk never wait for it.
+static void test_nothing_but_a_call_waits_for_the_ledger() {
+  fake::keys = {{"tavily", "t"}, {"openai", "o"}, {"cumulo", "tok-cumulo"}};
+  fake::over = " tavily openai cumulo ";
+  isState(AbilityState::Ok, Ability::Search);   // listed, as before: the call says that the limit is reached
+  isState(AbilityState::Ok, Ability::ImageMake);
+  ab::view(nimbus::orch::PaidSeam::Stt);
+  ab::view(nimbus::orch::PaidSeam::Tts);
+  ab::tick(400000);
+  ab::pageJson();
+  TEST_ASSERT_EQUAL(0, fake::ledgerAsks);
+}
+
+static std::string pageState(int card) {
+  ArduinoJson::JsonDocument d;
+  TEST_ASSERT_FALSE(deserializeJson(d, ab::pageJson()));
+  return d["abilities"][card]["state"] | "";
+}
+static void test_the_page_shows_a_limit_and_keeps_the_last_answer() {
+  fake::keys = {{"openai", "o"}};
+  TEST_ASSERT_EQUAL_STRING("ok", pageState(1).c_str());
+  fake::over = " openai ";
+  fake::ledgerBusy = true;
+  TEST_ASSERT_EQUAL_STRING("ok", pageState(1).c_str());   // what it last knew
+  fake::ledgerBusy = false;
+  TEST_ASSERT_EQUAL_STRING("paused", pageState(1).c_str());
+  TEST_ASSERT_EQUAL_STRING("ok", pageState(2).c_str());   // voice has no such limit
+  fake::over.clear();
+  fake::ledgerBusy = true;
+  TEST_ASSERT_EQUAL_STRING("paused", pageState(1).c_str());
+  fake::ledgerBusy = false;
+  TEST_ASSERT_EQUAL_STRING("ok", pageState(1).c_str());
 }
 
 static void test_the_notice_goes_out_once_and_is_stored_when_it_was_taken() {
@@ -200,6 +279,62 @@ static void test_a_notice_that_could_not_be_stored_is_not_sent_again_in_this_sta
   isState(AbilityState::NotTold, Ability::Search);
   ab::tick(220000);
   TEST_ASSERT_FALSE(ab::noticePending());
+}
+
+// What the owner chose stands: a notice stores only that something was told, whatever the setting was when it was made.
+static void test_a_notice_leaves_every_choice_and_switch_as_it_is() {
+  using namespace nimbus::orch;
+  fake::keys = {{"openai", "tok-o"}, {"anthropic", "tok-a"}};
+  fake::setting = withBy(0, Ability::Search, Who::OpenAI);
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(1, (int)fake::notices.size());
+  fake::keys = {{"anthropic", "tok-a"}, {"cumulo", "tok-cumulo"}};
+  answer(200, kList);
+  fake::setting = withTold(withBy(fake::setting, Ability::Search, Who::Cumulo), Ability::Search, Who::Cumulo, true);   // on the page
+  ab::sendNotice();   // pictures
+  TEST_ASSERT_EQUAL(2, (int)fake::notices.size());
+  TEST_ASSERT_EQUAL_INT((int)Who::Cumulo, (int)abilityBy(fake::setting, Ability::Search));
+  isState(AbilityState::Ok, Ability::Search);
+
+  // Told of one payer, then of another: the second takes the first one's place, and both notices went out once.
+  fake::keys = {{"cumulo", "tok-cumulo"}};
+  fake::setting = withTold(0, Ability::Search, Who::OpenAI, true);
+  ab::sendNotice();   // the OpenAI key is gone: search and pictures over Cumulo
+  TEST_ASSERT_EQUAL(3, (int)fake::notices.size());
+  isState(AbilityState::Ok, Ability::Search);
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(3, (int)fake::notices.size());
+
+  // Pictures were off at the first notice, and are switched on later: they get a notice of their own.
+  fake::setting = withOn(0, Ability::ImageMake, false);
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(4, (int)fake::notices.size());
+  fake::setting = withOn(fake::setting, Ability::ImageMake, true);
+  isState(AbilityState::NotTold, Ability::ImageMake);
+  ab::sendNotice();
+  TEST_ASSERT_EQUAL(5, (int)fake::notices.size());
+  isState(AbilityState::Ok, Ability::ImageMake);
+
+  fake::setting = withOn(0, Ability::ImageMake, false);
+  fake::meanwhile = [] { fake::setting = withOn(fake::setting, Ability::ImageMake, true); };   // the page, while it is sent
+  ab::sendNotice();
+  fake::meanwhile = nullptr;
+  TEST_ASSERT_TRUE_MESSAGE(abilityOn(fake::setting, Ability::ImageMake), "the owner's change is lost");
+}
+
+// "charged" and the rows belong to a key: with another one they are nothing.
+static void test_another_cumulo_key_starts_without_a_list() {
+  answer(200, kList);
+  isState(AbilityState::NotTold, Ability::Search);
+  ab::routeRefused(Ability::ImageMake);
+  ab::cumuloKeyChanged();
+  TEST_ASSERT_EQUAL_STRING("", fake::stored.c_str());
+  isState(AbilityState::NotOffered, Ability::Search);
+  fake::whileReading = [] { fake::keys["cumulo"] = "tok-other"; };   // the key is replaced while the old one's list is read
+  answer(200, kList);
+  fake::whileReading = nullptr;
+  TEST_ASSERT_EQUAL_STRING_MESSAGE("", fake::stored.c_str(), "a list of the key that is gone");
+  isState(AbilityState::NotOffered, Ability::Search);
 }
 
 static void test_a_cumulo_key_without_a_list_asks_for_one_once() {
@@ -249,9 +384,14 @@ int main(int, char**) {
   RUN_TEST(test_the_list_is_stored_when_it_reads_and_kept_over_a_fault);
   RUN_TEST(test_a_refused_route_is_closed_until_the_next_list);
   RUN_TEST(test_the_view_reads_the_keys_and_what_holds_them_off);
+  RUN_TEST(test_a_call_asks_for_the_limit_of_who_would_pay);
+  RUN_TEST(test_the_page_shows_a_limit_and_keeps_the_last_answer);
   RUN_TEST(test_the_notice_goes_out_once_and_is_stored_when_it_was_taken);
   RUN_TEST(test_a_notice_that_could_not_be_stored_is_not_sent_again_in_this_start);
+  RUN_TEST(test_a_notice_leaves_every_choice_and_switch_as_it_is);
+  RUN_TEST(test_another_cumulo_key_starts_without_a_list);
   RUN_TEST(test_a_cumulo_key_without_a_list_asks_for_one_once);
   RUN_TEST(test_the_page_gets_the_table);
+  RUN_TEST(test_nothing_but_a_call_waits_for_the_ledger);
   return UNITY_END();
 }

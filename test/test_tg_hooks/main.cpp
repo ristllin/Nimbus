@@ -261,6 +261,10 @@ static void test_every_tls_session_closes_the_poll_socket_first() {
   TEST_ASSERT_TRUE(c.find("if (&c != &g_pollSc && onTurnTask()) closePollSocket();") != std::string::npos);
   const std::string voice = bodyOf(c, "static bool processVoice(int slot, std::string& transcript) {");
   TEST_ASSERT_TRUE(voice.rfind("closePollSocket();", voice.find("g_stt(note.bytes()")) > voice.find("note.fetch("));
+  // Lane E2-ABL1: with listening turned off a voice note is answered, and nothing of it is downloaded.
+  const size_t off = voice.find("if (!g_stt || listeningOff()) {");
+  TEST_ASSERT_TRUE(off != std::string::npos && voice.find("return false;", off) < voice.find("beforeFetch("));
+  TEST_ASSERT_TRUE(bodyOf(c, "static bool listeningOff() {").find("ability::state(nimbus::orch::Ability::VoiceIn) == nimbus::orch::AbilityState::Off") != std::string::npos);
   TEST_ASSERT_TRUE(readCode("src/agent/tg_archive.cpp").find("net_(telegram::tgLink(), token.c_str())") != std::string::npos);
   const std::string fetch = bodyOf(c, "static void fetchOnePage(");
   TEST_ASSERT_TRUE(fetch.find("if (serverClose) closePollSocket();") != std::string::npos);

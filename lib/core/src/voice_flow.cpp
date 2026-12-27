@@ -111,6 +111,9 @@ const char* outcomeName(Outcome o) {
 
 std::string blockedLine(Block b) {
   if (b == Block::Updating) return "The device is updating. Try again after it restarts.";
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+  if (b == Block::Off) return "Listening is off. Turn it on under Assistant > Abilities.";
+#endif
   return "Voice isn't set up yet. Set it up on the web page.";
 }
 

@@ -1,6 +1,7 @@
 #include <unity.h>
 
 #include <cstring>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -110,7 +111,7 @@ static void test_transcription_prefers_provider_counts_then_the_audio_length() {
   g_reports.clear();
   meterTranscription("mistral", "voxtral-mini-latest",
                      "{\"text\":\"hi\",\"usage\":{\"prompt_audio_seconds\":120,\"prompt_tokens\":5}}", 1);
-  TEST_ASSERT_EQUAL(4000, (int)total(SpendSeam::Stt));      // two minutes at $0.002
+  TEST_ASSERT_EQUAL(7000, (int)total(SpendSeam::Stt));      // two minutes at $0.0035
   g_reports.clear();
   // No usage: the audio's length. The mic's 16 kHz PCM is exact (32 bytes a ms); a
   // compressed note counts a second per kilobyte.
@@ -125,7 +126,7 @@ static void test_transcription_prefers_provider_counts_then_the_audio_length() {
   TEST_ASSERT_EQUAL_UINT64(sttMicro("voxtral-mini-latest", 4294967000u), total(SpendSeam::Stt));
   g_reports.clear();
   meterTranscription("mistral", "voxtral-mini-latest", "{\"usage\":{\"prompt_audio_seconds\":-5}}", 60000);
-  TEST_ASSERT_EQUAL(2000, (int)total(SpendSeam::Stt));
+  TEST_ASSERT_EQUAL(3500, (int)total(SpendSeam::Stt));
   TEST_ASSERT_EQUAL(1, (int)sttMicro("gpt-4o-mini-transcribe", 1));   // never rounds to free
   TEST_ASSERT_EQUAL(4500, (int)sttMicro("gpt-transcribe", 60000));    // E2-ABL1: the second row of an own OpenAI key
 }
@@ -349,6 +350,89 @@ static void test_a_picture_over_cumulo_is_priced_as_its_model() {
   TEST_ASSERT_EQUAL(5000 + 13200, (int)total(SpendSeam::ImageGen));
 }
 
+// E2-ABL1: over a Cumulo row that charges, one call counts at least what the wallet pays: its typical credits at 0.01
+// USD, never under one. Where Cumulo charges nothing, and with an own key, the provider's price alone.
+static AbilityRoute row(Who who, AbilityWire wire, const char* model, uint16_t credits, bool charged) {
+  AbilityRoute r;
+  r.known = true;
+  r.who = who;
+  r.wire = wire;
+  if (who == Who::Cumulo) r.upstream = wire == AbilityWire::MistralTranscribe ? "mistral" : "openai";
+  r.model = model;
+  r.credits = credits;
+  r.unitMicroUsd = wire == AbilityWire::OpenAiResponses ? 10000 : 0;
+  r.cap = 2;
+  r.charged = charged;
+  return r;
+}
+static uint64_t counted(SpendSeam seam, const std::function<void()>& call) {
+  g_reports.clear();
+  call();
+  for (const Report& r : g_reports) TEST_ASSERT_EQUAL((int)seam, (int)r.seam);
+  return total(seam);
+}
+
+static void test_a_picture_over_cumulo_counts_at_least_its_credits() {
+  const char* usage = "{\"input_tokens\":1000,\"output_tokens\":440}";   // 18,200
+  const struct { Who who; uint16_t credits; bool charged; const char* usage; const char* quality; int want; } rows[] = {
+      {Who::Cumulo, 2, true, usage, "medium", 20000}, {Who::Cumulo, 1, true, usage, "medium", 18200},
+      {Who::Cumulo, 2, false, usage, "medium", 18200}, {Who::OpenAI, 0, false, usage, "medium", 18200},
+      {Who::Cumulo, 2, true, nullptr, "medium", 20000}, {Who::Cumulo, 0, true, nullptr, "medium", 13200},
+      {Who::Cumulo, 2, true, "{\"input_tok", "high", 52680}, {Who::Cumulo, 2, false, "{}", "medium", 13200},
+      {Who::OpenAI, 0, false, "null", "medium", 13200}};
+  for (const auto& r : rows)
+    TEST_ASSERT_EQUAL_MESSAGE(r.want, (int)counted(SpendSeam::ImageGen, [&] {
+      meterPicture(row(r.who, AbilityWire::OpenAiImages, "gpt-image-2.5-flare", r.credits, r.charged), r.quality, r.usage);
+    }), r.usage ? r.usage : "none");
+  TEST_ASSERT_EQUAL(1, (int)g_reports.size());
+}
+
+static void test_a_search_over_cumulo_counts_at_least_its_credits() {
+  ArduinoJson::JsonDocument d;
+  d["input_tokens"] = 5000;   // 500 at gpt-6-luna
+  d["output_tokens"] = 200;   // 100
+  const auto search = [&](Who who, uint16_t credits, bool charged, uint32_t searches) {
+    return (int)counted(SpendSeam::Sub, [&] {
+      meterSearch(row(who, AbilityWire::OpenAiResponses, "gpt-6-luna", credits, charged), d, 100, 100, searches);
+    });
+  };
+  TEST_ASSERT_EQUAL(20000, search(Who::Cumulo, 2, true, 1));
+  TEST_ASSERT_EQUAL(20600, search(Who::Cumulo, 2, true, 2));   // more than its credits: the provider's price stands
+  TEST_ASSERT_EQUAL(10000, search(Who::Cumulo, 0, true, 0));   // no figure in the list, and nothing searched: one credit
+  TEST_ASSERT_EQUAL(10600, search(Who::Cumulo, 2, false, 1));
+  TEST_ASSERT_EQUAL(10600, search(Who::OpenAI, 0, false, 1));
+  TEST_ASSERT_EQUAL_STRING("gpt-6-luna", g_reports[0].model.c_str());   // its tokens are the ledger's, as before
+  const auto lost = [&](uint16_t credits, bool charged) {
+    return (int)counted(SpendSeam::Sub, [&] { meterLostSearch(row(Who::Cumulo, AbilityWire::OpenAiResponses, "m", credits, charged)); });
+  };
+  TEST_ASSERT_EQUAL(20000, lost(1, true));   // both searches it was allowed
+  TEST_ASSERT_EQUAL(30000, lost(3, true));
+  TEST_ASSERT_EQUAL(20000, lost(3, false));
+}
+
+static void test_voice_over_cumulo_counts_at_least_its_credits() {
+  const AbilityRoute hears = row(Who::Cumulo, AbilityWire::OpenAiTranscribe, "gpt-4o-mini-transcribe", 1, true);
+  const auto hear = [](const AbilityRoute& r, const char* body, uint32_t ms) {
+    return (int)counted(SpendSeam::Stt, [&] { meterTranscription(r, body, ms); });
+  };
+  TEST_ASSERT_EQUAL(10000, hear(hears, "", 10000));    // ten seconds: a whole credit
+  TEST_ASSERT_EQUAL(30000, hear(hears, "", 180000));   // three minutes at a credit each
+  TEST_ASSERT_EQUAL(20000, hear(hears, "{\"usage\":{\"type\":\"duration\",\"seconds\":120}}", 1));
+  TEST_ASSERT_EQUAL(10000, hear(hears, "{\"usage\":{\"input_tokens\":100,\"output_tokens\":10}}", 10000));
+  AbilityRoute free = hears;
+  free.charged = false;
+  TEST_ASSERT_EQUAL(500, hear(free, "", 10000));   // 0.003 USD a minute
+  TEST_ASSERT_EQUAL(3500, hear(row(Who::Mistral, AbilityWire::MistralTranscribe, "voxtral-mini-latest", 0, false), "", 60000));
+  TEST_ASSERT_EQUAL_STRING("mistral", g_reports[0].provider.c_str());
+
+  const auto speak = [](bool charged, size_t chars) {
+    return (int)counted(SpendSeam::Tts, [&] { meterSpeech(row(Who::Cumulo, AbilityWire::OpenAiSpeech, "gpt-4o-mini-tts", 1, charged), chars); });
+  };
+  TEST_ASSERT_EQUAL(10000, speak(true, 100));
+  TEST_ASSERT_EQUAL(25000, speak(true, 1000));   // its own price: 25 USD a million characters
+  TEST_ASSERT_EQUAL(2500, speak(false, 100));
+}
+
 // E2-ABL1: 0.01 USD a search where the provider's price page says so; the high figure where none was found.
 static void test_a_search_counts_at_its_providers_price() {
   for (const char* p : {"openai", "anthropic", "zai"}) TEST_ASSERT_EQUAL_MESSAGE(10000, searchRunMicro(p), p);
@@ -417,6 +501,9 @@ int main(int, char**) {
   RUN_TEST(test_mistral_sub_meters_its_usage_and_search_runs);
   RUN_TEST(test_a_search_counts_at_its_providers_price);
   RUN_TEST(test_a_picture_over_cumulo_is_priced_as_its_model);
+  RUN_TEST(test_a_picture_over_cumulo_counts_at_least_its_credits);
+  RUN_TEST(test_a_search_over_cumulo_counts_at_least_its_credits);
+  RUN_TEST(test_voice_over_cumulo_counts_at_least_its_credits);
   RUN_TEST(test_compat_and_custom_subs_meter_their_usage_or_an_estimate);
   RUN_TEST(test_no_sink_counts_and_drops);
   return UNITY_END();

@@ -4,7 +4,7 @@
 # class core bytes=3280 ceiling=3280 entries=68 sha8=0b4b075d
 # class device_notes bytes=2819 ceiling=2819 entries=101 sha8=6a046da7
 # class stubs bytes=958 ceiling=958 entries=42 sha8=120cf2c4
-# class tool_results bytes=14793 ceiling=14803 entries=866 sha8=290c2178
+# class tool_results bytes=14950 ceiling=14950 entries=870 sha8=c7f111bc
 # class probe bytes=1511 ceiling=1536 entries=7 sha8=38694611
 # class summarizer bytes=1021 ceiling=1024 entries=17 sha8=a9622cfe
 # class tool_descriptions bytes=12877 ceiling=13312 entries=144 sha8=7114807e
@@ -781,8 +781,11 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	12c43a5d	44	"pictu
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	385546ac	25	"the owner turned this off"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	38bb95b9	47	"not open yet: the owner is told its price first"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	68a3f807	70	"paused for now: the service behind it is at a limit or does not answer"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	a32a3341	48	"Cumulo doesn't offer web search for this key yet"
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	3ebf7506	46	"Cumulo doesn't offer pictures for this key yet"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	90d2e051	35	"the search gave no answer this time"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	e4d71b54	8	"Answer: "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	efaa6f9f	12	" (cut short)"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	3e55eedf	9	"\nSources:"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	23b1bcb7	37	"Cumulo refused it and charged nothing"
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	38a81e87	6	"person"
@@ -872,6 +875,7 @@ tool_results	lib/harness/include/nimbus/harness/plain/texts.h	5e352219	16	"queue
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	b9936a87	86	"voice replies are off (device_control config ttsOn true turns them on): sent as text, "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	de6c509c	43	"this instance has no speech: sent as text, "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	869671f4	94	"voice replies are off (the owner can turn them on under Assistant > Abilities): sent as text, "
+tool_results	lib/harness/include/nimbus/harness/plain/texts.h	2d7ea152	51	"Nothing can speak right now. Replies come as text. "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	d33fff0d	33	"voice note delivered, message_id "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	5bfacf03	26	"voice note not delivered: "
 tool_results	lib/harness/include/nimbus/harness/plain/texts.h	c27db5e2	25	"; parts delivered first: "

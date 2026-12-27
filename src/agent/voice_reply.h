@@ -23,6 +23,7 @@ struct Outcome {
   std::string toolText;            // reply.telegram's result: the receipt, or why not
   std::string why;                 // not delivered: the short reason, no instructions to the model
   bool        account = false;     // `why` is the speech service's refusal, its closed gate or its missing key
+  bool        nothingSpeaks = false;   // no key and no row has a voice left (engine 2): the words go as text
   std::string receipt;             // delivered: Telegram's message id of the first note (digits)
 };
 

@@ -1,8 +1,14 @@
 #include "nimbus/orch/seam_meter.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "nimbus/orch/token_usage_json.h"
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+#include "nimbus/orch/image_gen.h"      // routedImageMicro
+#include "nimbus/orch/price_lookup.h"   // priceOf
+#include "nimbus/orch/usage_ledger.h"   // costMicro
+#endif
 
 namespace nimbus {
 namespace orch {
@@ -26,6 +32,16 @@ bool usageOf(const char* body, ArduinoJson::JsonDocument& doc) {
   filter["usage"] = true;
   if (deserializeJson(doc, body, ArduinoJson::DeserializationOption::Filter(filter))) return false;
   return doc["usage"].is<ArduinoJson::JsonObjectConst>();
+}
+
+// The length a transcription is billed by (OpenAI's "duration" usage, Mistral's audio seconds); 0: `usage` names none.
+uint32_t reportedAudioMs(ArduinoJson::JsonObjectConst usage) {
+  double seconds = usage["prompt_audio_seconds"] | (usage["seconds"] | 0.0);
+  if (!(seconds > 0)) return 0;   // NaN too
+  if (seconds > kMaxReportedAudioSec) seconds = kMaxReportedAudioSec;   // never wraps
+  uint64_t ms = (uint64_t)(seconds * 1000.0);
+  if ((double)ms < seconds * 1000.0) ++ms;   // a part millisecond counts whole
+  return sat32(ms);
 }
 
 }  // namespace
@@ -145,13 +161,8 @@ void meterTranscription(const char* provider, const char* model, const char* bod
   ArduinoJson::JsonDocument doc;
   if (usageOf(body, doc)) {
     ArduinoJson::JsonObjectConst usage = doc["usage"].as<ArduinoJson::JsonObjectConst>();
-    // Billed by length: OpenAI's "duration" usage, Mistral's audio seconds.
-    double seconds = usage["prompt_audio_seconds"] | (usage["seconds"] | 0.0);
-    if (seconds > 0) {   // false for NaN too
-      if (seconds > kMaxReportedAudioSec) seconds = kMaxReportedAudioSec;   // never wraps
-      uint64_t ms = (uint64_t)(seconds * 1000.0);
-      if ((double)ms < seconds * 1000.0) ++ms;   // a part millisecond counts whole
-      meterSeamMicro(SpendSeam::Stt, provider, sttMicro(model, sat32(ms)));
+    if (const uint32_t ms = reportedAudioMs(usage)) {
+      meterSeamMicro(SpendSeam::Stt, provider, sttMicro(model, ms));
       return;
     }
     const TokenUsage u = tokenUsageFromJson(usage);
@@ -211,6 +222,83 @@ TokenUsage anthropicSessionUsage(ArduinoJson::JsonVariantConst usage) {
   u.responses = billed(u) ? 1 : 0;
   return u;
 }
+
+#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
+// ---- over a row of the ability table (lane E2-ABL1) ----------------------------------------------------------------
+namespace {
+
+// What `units` (calls, or minutes) over this row take from the wallet at least; 0 where nothing is taken.
+uint64_t creditsMicro(const AbilityRoute& r, double units) {
+  if (!r.charged) return 0;
+  const double credits = units * (r.credits ? r.credits : 1);
+  return (uint64_t)((credits > 1 ? credits : 1) * kCreditMicro);
+}
+
+uint64_t usageMicro(const AbilityRoute& r, const TokenUsage& u) {   // these calls keep nothing in a cache
+  const EffRate rate = priceOf(whoSlug(r.who), meteredModel(r)).rate;
+  return costMicro(u.promptTokens, rate.in) + costMicro(u.completionTokens, rate.out);
+}
+
+// The provider's price of `u`, or `least` where that is more.
+void meterRow(SpendSeam seam, const AbilityRoute& r, const TokenUsage& u, uint64_t least) {
+  if (least > usageMicro(r, u)) meterSeamMicro(seam, whoSlug(r.who), least);
+  else meterSeamUsage(seam, whoSlug(r.who), meteredModel(r).c_str(), u);
+}
+
+uint64_t searchesMicro(const AbilityRoute& r, uint32_t searches) {
+  return (uint64_t)searches * (r.unitMicroUsd ? r.unitMicroUsd : searchRunMicro(whoSlug(r.who)));
+}
+
+constexpr double kSpokenCharsPerMinute = 600;   // slow speech, as kTtsPerMChars reckons
+
+}  // namespace
+
+std::string meteredModel(const AbilityRoute& r) { return r.upstream.empty() ? r.model : r.upstream + "/" + r.model; }
+
+void meterSearch(const AbilityRoute& r, ArduinoJson::JsonVariantConst usage, size_t requestChars, size_t replyChars,
+                 uint32_t searches) {
+  TokenUsage u;
+  if (usage.is<ArduinoJson::JsonObjectConst>()) u = tokenUsageFromJson(usage.as<ArduinoJson::JsonObjectConst>());
+  if (!billed(u)) u = estimateTextUsage(requestChars, sat32((replyChars + 1) / 2));
+  meterSeamUsage(SpendSeam::Sub, whoSlug(r.who), meteredModel(r).c_str(), u);
+  const uint64_t fee = searchesMicro(r, searches), tokens = usageMicro(r, u), paid = creditsMicro(r, 1);
+  meterSeamMicro(SpendSeam::Sub, whoSlug(r.who), paid > tokens + fee ? paid - tokens : fee);
+}
+
+void meterLostSearch(const AbilityRoute& r) {
+  const uint64_t fee = searchesMicro(r, r.cap), paid = creditsMicro(r, 1);
+  meterSeamMicro(SpendSeam::Sub, whoSlug(r.who), paid > fee ? paid : fee);
+}
+
+void meterPicture(const AbilityRoute& r, const std::string& quality, const char* usageJson) {
+  TokenUsage u;
+  ArduinoJson::JsonDocument doc;
+  if (usageJson && !deserializeJson(doc, usageJson) && doc.is<ArduinoJson::JsonObjectConst>())
+    u = tokenUsageFromJson(doc.as<ArduinoJson::JsonObjectConst>());
+  uint64_t least = creditsMicro(r, 1);
+  if (!billed(u)) least = std::max(least, routedImageMicro(r.model, quality));
+  meterRow(SpendSeam::ImageGen, r, u, least);
+}
+
+void meterTranscription(const AbilityRoute& r, const char* body, uint32_t audioMs) {
+  if (!r.charged) return meterTranscription(whoSlug(r.who), r.model.c_str(), body, audioMs);
+  TokenUsage u;
+  ArduinoJson::JsonDocument doc;
+  if (usageOf(body, doc)) {
+    const ArduinoJson::JsonObjectConst usage = doc["usage"].as<ArduinoJson::JsonObjectConst>();
+    if (const uint32_t ms = reportedAudioMs(usage)) audioMs = ms;
+    else u = tokenUsageFromJson(usage);
+  }
+  uint64_t least = creditsMicro(r, audioMs / 60000.0);
+  if (!billed(u)) least = std::max(least, sttMicro(r.model.c_str(), audioMs));
+  meterRow(SpendSeam::Stt, r, u, least);
+}
+
+void meterSpeech(const AbilityRoute& r, size_t chars) {
+  meterSeamMicro(SpendSeam::Tts, whoSlug(r.who),
+                 std::max(ttsMicro(r.model.c_str(), chars), creditsMicro(r, chars / kSpokenCharsPerMinute)));
+}
+#endif
 
 }  // namespace orch
 }  // namespace nimbus

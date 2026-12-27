@@ -59,8 +59,8 @@ bool acquireWork(uint32_t) { return fake::slotFree; }
 void releaseWork() {}
 }  // namespace arbiter
 namespace ability {
-orch::AbilityView view(orch::PaidSeam seam) {
-  TEST_ASSERT_EQUAL_INT((int)orch::PaidSeam::ImageGen, (int)seam);
+orch::AbilityView viewToCall(Ability a) {   // the limits are asked for: nothing else would hold a call back
+  TEST_ASSERT_EQUAL_INT((int)Ability::ImageMake, (int)a);
   return fake::view;
 }
 Door doorOf(Who w) { return {String(orch::whoSlug(w)) + ".example", String("key-") + orch::whoSlug(w)}; }
@@ -75,9 +75,11 @@ orch::ParkVerdict check(const char*, orch::PaidSeam, const String&) {
   v.open = !fake::parked;
   return v;
 }
-orch::ParkKind noteAnswer(const char*, orch::PaidSeam, const String&, int status, const char*) {
+orch::ParkKind noteAnswer(const char* provider, orch::PaidSeam, const String&, int status, const char* body) {
   fake::noted.push_back(status);
-  return orch::ParkKind();
+  const orch::ParkKind k = orch::parkKindForProvider(provider, status, body);   // the park's own rule: a 403 closes the key
+  if (k != orch::ParkKind::None) fake::parked = true;
+  return k;
 }
 void handBack(const char*) { ++fake::handedBack; }
 String words(const char*, const orch::ParkVerdict&) { return String("paused"); }
@@ -150,7 +152,7 @@ static void test_a_cumulo_key_alone_draws_over_its_list() {
   TEST_ASSERT_EQUAL(0, (int)fake::requests[0].find("POST /router/openai/v1/images/generations HTTP/1.0\r\n"));
   TEST_ASSERT_TRUE(has(fake::requests[0], "\"model\":\"gpt-image-2.6-flare\""));
   TEST_ASSERT_TRUE(has(fake::requests[0], "\"quality\":\"low\""));
-  TEST_ASSERT_EQUAL_STRING("cumulo openai/gpt-image-2.6-flare 440", fake::metered[0].c_str());
+  TEST_ASSERT_EQUAL_STRING("cumulo openai/gpt-image-2.6-flare 440", fake::metered[0].c_str());   // more than its credit
 }
 
 static void test_the_second_model_only_where_the_first_is_not_there() {
@@ -164,6 +166,7 @@ static void test_the_second_model_only_where_the_first_is_not_there() {
   TEST_ASSERT_EQUAL_MESSAGE(1, (int)fake::metered.size(), "a refusal costs nothing");
   TEST_ASSERT_EQUAL_STRING("openai 24720", fake::metered[0].c_str());   // no usage: what its quality costs
   for (int status : {400, 401, 429, 500}) {
+    fake::parked = false;
     const auto p = draw({http(status, R"({"error":{"message":"secret words","code":"x"}})"), good});
     TEST_ASSERT_TRUE(p.bytes == nullptr);
     TEST_ASSERT_EQUAL(1, (int)fake::requests.size());
@@ -174,12 +177,50 @@ static void test_the_second_model_only_where_the_first_is_not_there() {
   }
 }
 
+// A model the assistant names is asked for once. Not there: the table's rows follow with models of their own.
+static void test_a_named_model_is_asked_once_and_then_the_tables() {
+  const std::string gone = http(404, "{}"), good = http(200, std::string("{") + kPicture + "}");
+  keys({Who::OpenAI});
+  TEST_ASSERT_TRUE(draw({gone, good}, "gpt-image-3").bytes != nullptr);
+  TEST_ASSERT_EQUAL(2, (int)fake::requests.size());
+  TEST_ASSERT_TRUE(has(fake::requests[0], "\"model\":\"gpt-image-3\""));
+  TEST_ASSERT_TRUE(has(fake::requests[1], "\"model\":\"gpt-image-2.5-flare\""));
+  TEST_ASSERT_TRUE(has(fake::requests[1], "\"quality\":\"medium\""));
+  TEST_ASSERT_TRUE(draw({gone, gone, good}, "gpt-image-3").bytes != nullptr);
+  TEST_ASSERT_TRUE(has(fake::requests[2], "gpt-image-2.6-flare"));
+  // The table's second model by name: not a second time after its refusal.
+  TEST_ASSERT_TRUE(draw({gone, gone, good}, "gpt-image-2.6-flare").bytes == nullptr);
+  TEST_ASSERT_EQUAL(2, (int)fake::requests.size());
+  TEST_ASSERT_TRUE(draw({http(500, "{}"), good}, "gpt-image-3").bytes == nullptr);   // a fault asks nobody else
+  TEST_ASSERT_EQUAL(1, (int)fake::requests.size());
+  for (const char* ended : {"gpt-image-1.5", "gpt-image-1.5-2025-12-16", "chatgpt-image-latest", "dall-e-3"}) {
+    TEST_ASSERT_TRUE(draw({good}, ended).bytes != nullptr);
+    TEST_ASSERT_TRUE_MESSAGE(has(fake::requests[0], "gpt-image-2.5-flare"), ended);
+  }
+}
+
+// A provider that answers 403 for a model says nothing about the key: it is not parked, and the next row is asked.
+static void test_a_403_for_the_model_does_not_close_the_key() {
+  keys({Who::OpenAI});
+  const auto p = draw({http(403, R"({"error":{"message":"m","code":"model_not_found"}})"), http(200, std::string("{") + kPicture + "}")});
+  TEST_ASSERT_TRUE_MESSAGE(p.bytes != nullptr, p.why.c_str());
+  TEST_ASSERT_EQUAL(2, (int)fake::requests.size());
+  TEST_ASSERT_EQUAL(1, fake::handedBack);
+  TEST_ASSERT_EQUAL(1, (int)fake::noted.size());   // the picture that came
+}
+
 static void test_cumulos_refusal_says_its_reason() {
   keys({Who::Cumulo}, kList);
   auto p = draw({http(402, R"({"error":"router_refused","reason":"insufficient_credits"})")});
   TEST_ASSERT_TRUE(has(p.why, "(insufficient_credits)"));
   TEST_ASSERT_TRUE(p.account);
   TEST_ASSERT_EQUAL(0, fake::refusedRoutes);
+  // Its reason states the owner's account, whatever the status: another person's chat reads only that there is none.
+  fake::parked = false;   // out of credit holds the key; the next one is another day
+  p = draw({http(429, R"({"error":"router_refused","reason":"credits_held_in_flight"})")});
+  TEST_ASSERT_TRUE(has(p.why, "(credits_held_in_flight)"));
+  TEST_ASSERT_TRUE(p.account);
+  fake::parked = false;
   p = draw({http(403, R"({"error":"router_refused","reason":"model_not_priced"})")});
   TEST_ASSERT_TRUE(p.bytes == nullptr);
   TEST_ASSERT_EQUAL(1, fake::refusedRoutes);
@@ -201,6 +242,26 @@ static void test_half_a_picture_is_none_and_counts() {
     TEST_ASSERT_EQUAL(1, (int)fake::metered.size());
     TEST_ASSERT_EQUAL_STRING("openai 13200", fake::metered[0].c_str());
   }
+}
+
+// "usage" is named and says nothing, or is cut: the picture still counts as its model at its quality.
+static void test_a_usage_that_cannot_be_read_counts_what_the_quality_costs() {
+  keys({Who::OpenAI});
+  for (const char* usage : {"\"usage\":null", "\"usage\":{}", "\"usage\":{\"input_tokens\":0,\"output_tokens\":0}",
+                            "\"usage\":{\"input_tokens\":100,\"outp"}) {
+    TEST_ASSERT_TRUE(draw({http(200, std::string("{") + kPicture + "," + usage + "}")}).bytes != nullptr);
+    TEST_ASSERT_EQUAL_MESSAGE(1, (int)fake::metered.size(), usage);
+    TEST_ASSERT_EQUAL_STRING_MESSAGE("openai 13200", fake::metered[0].c_str(), usage);
+  }
+}
+
+static void test_over_a_monthly_limit_no_picture_is_asked_for() {
+  keys({Who::OpenAI, Who::Cumulo}, kList);
+  fake::view.over = orch::whoBit(Who::OpenAI);
+  const auto p = draw({});
+  TEST_ASSERT_EQUAL_STRING("paused for now: the service behind it is at a limit or does not answer", p.why.c_str());
+  TEST_ASSERT_TRUE(p.account);
+  TEST_ASSERT_EQUAL(0, (int)fake::hosts.size() + (int)fake::metered.size());
 }
 
 static void test_what_never_left_costs_nothing() {
@@ -225,8 +286,12 @@ int main(int, char**) {
   RUN_TEST(test_an_own_key_draws_with_the_tables_model);
   RUN_TEST(test_a_cumulo_key_alone_draws_over_its_list);
   RUN_TEST(test_the_second_model_only_where_the_first_is_not_there);
+  RUN_TEST(test_a_named_model_is_asked_once_and_then_the_tables);
+  RUN_TEST(test_a_403_for_the_model_does_not_close_the_key);
   RUN_TEST(test_cumulos_refusal_says_its_reason);
   RUN_TEST(test_half_a_picture_is_none_and_counts);
+  RUN_TEST(test_a_usage_that_cannot_be_read_counts_what_the_quality_costs);
+  RUN_TEST(test_over_a_monthly_limit_no_picture_is_asked_for);
   RUN_TEST(test_what_never_left_costs_nothing);
   return UNITY_END();
 }
