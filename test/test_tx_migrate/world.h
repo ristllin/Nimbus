@@ -201,6 +201,7 @@ class StoreSource : public tx::RowSource {
     d.ours = ("," + tags + ",").find(",e2,") != std::string::npos;
     d.held = !d.ours && ("," + tags + ",").find(",e2h,") != std::string::npos;   // as dayRowOf (E2-ALB1)
     d.clearBoundary = !d.ours && ("," + tags + ",").find(",ev:clear,") != std::string::npos;   // as dayRowOf
+    d.summed = !d.ours && ("," + tags + ",").find(std::string(",") + tx::kSummedTag + ",") != std::string::npos;   // as dayRowOf
     const bool ownerKind = kind == "message" || kind == "image" || kind == "audio" || kind == "transcript";
     if (role == "user" && ownerKind) d.role = tx::RowRole::Owner;
     else if (role == "assistant" && kind == "message") d.role = tx::RowRole::Assistant;

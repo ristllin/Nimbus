@@ -77,15 +77,15 @@ def _job(text, name):
 
 def test_release_workflow_gates_the_line_before_any_build_or_publish():
     """release.yml: the gate runs in tag-shape, the job every build and publish job
-    needs (the nimbusd image is pushed by a job that needs only tag-shape, and image
-    tags are immutable), unconditionally, and the manifest step passes the line on."""
+    needs (the nimbusd image is pushed by a job of its own, which also waits for vn-move, and
+    image tags are immutable), unconditionally, and the manifest step passes the line on."""
     text = (REPO / ".github" / "workflows" / "release.yml").read_text()
     shape = _job(text, "tag-shape")
     assert 'check_release_notes.py --tag="${GITHUB_REF_NAME}"' in shape
     assert "continue-on-error" not in shape and "|| true" not in shape
-    for job in ("release", "nimbusd-image"):
+    for job in ("release", "vn-move", "nimbusd-image"):
         body = _job(text, job)
-        assert "needs: tag-shape" in body, job
+        assert re.search(r"^    needs: (tag-shape|\[tag-shape, .*\])$", body, re.MULTILINE), job
         assert "check_release_notes.py --tag=" not in body, f"{job} must not be where the gate runs"
     sign = text[text.find("Sign + build typed OTA manifest") :]
     assert re.search(

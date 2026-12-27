@@ -55,6 +55,9 @@ WORKDIR /src/nimbusd
 # MAKE_JOBS: one by default, since each compile can hold over a gigabyte and a parallel
 # build ran out of memory in a 7 GB Docker VM.
 ARG MAKE_JOBS=1
+# The tests run as a normal user: the cases that make a folder refuse writes skip themselves as root.
+RUN useradd -r -m builder && chown -R builder /src/nimbusd
+USER builder
 RUN make clean && make -j${MAKE_JOBS} daemon && make -j${MAKE_JOBS} test
 
 FROM debian:12-slim AS runtime
@@ -72,7 +75,10 @@ COPY --from=build /src/nimbusd/build/nimbusd /usr/local/bin/nimbusd
 ARG NIMBUSD_IMAGE_TAG=""
 USER nimbus
 VOLUME ["/data"]
+# NIMBUSD_ENGINE=2: a hosted instance runs engine 2. The image sets it, so an instance put back to an older
+# image runs that image's own engine again.
 ENV NIMBUSD_DATA_DIR=/data \
+    NIMBUSD_ENGINE=2 \
     NIMBUSD_CONTROL_ADDR=127.0.0.1 \
     NIMBUSD_CONTROL_PORT=8787 \
     NIMBUSD_IMAGE_TAG=${NIMBUSD_IMAGE_TAG}

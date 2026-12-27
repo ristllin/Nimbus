@@ -18,7 +18,8 @@
 //   (g) so a hosted Z.ai sub cut after its POST is Timeout (may have started);
 //   (h) a POST never rides a kept-alive connection, so libcurl never re-sends one
 //       the peer read and then cut (it is sent, and billed, once);
-//   (i) a read bound stops an oversized download.
+//   (i) a read bound stops an oversized download;
+//   (j) the stand-in of a test instance (lane E2-MOV1): only behind its gate, and then every request goes to it.
 // Every case runs on ONE transport (the persistent handle), so a plain request
 // after a capturing one also proves the per-exchange sink never outlives it.
 // Offline: a loopback server with canned responses; no keys, no external network.
@@ -332,6 +333,36 @@ static void testReadBound(ndtest::Ctx& c, DaemonHttpTransport& t) {
   srv.join();
 }
 
+// (j) NIMBUSD_TEST_PROVIDER: off unless every condition holds, said either way; on, a request to any host reaches the
+// stand-in under /<host><path>.
+static void testStandInGate(ndtest::Ctx& c, DaemonHttpTransport& t) {
+  std::string line;
+  const std::string here = "http://127.0.0.1:18999";
+  c.ok(!nimbusd::testProviderGate("", true, "tok", "127.0.0.1", line) && line.empty(), "(j) unset: off, nothing said");
+  c.ok(!nimbusd::testProviderGate(here, false, "tok", "127.0.0.1", line) && has(line, "ignored"), "(j) no test clock: ignored, said");
+  c.ok(!nimbusd::testProviderGate(here, true, "", "127.0.0.1", line) && has(line, "ignored"), "(j) no web token: ignored, said");
+  c.ok(!nimbusd::testProviderGate(here, true, "tok", "0.0.0.0", line) && has(line, "ignored"), "(j) a public bind: ignored, said");
+  for (const char* base : {"https://127.0.0.1:18999", "http://example.test:80", "http://127.0.0.1", "http://127.0.0.1:",
+                           "http://127.0.0.1:80@example.test", "http://127.0.0.1:80/x", "http://127.0.0.1.example.test:80"})
+    c.ok(!nimbusd::testProviderGate(base, true, "tok", "127.0.0.1", line) && has(line, "ignored"),
+         std::string("(j) not this machine's loopback: ignored, said: ") + base);
+  c.ok(nimbusd::testProviderGate(here, true, "tok", "127.0.0.1", line) && has(line, "TEST PROVIDER ON"), "(j) the gate: on, said");
+
+  CannedServer srv({response("HTTP/1.1 200 OK", {}, "stand-in")});
+  agent::HttpRequest req = loopbackGet(1, "/v1/messages");
+  req.host = "api.example.test";
+  req.tls = true;
+  nimbusd::testProviderBase() = "http://127.0.0.1:" + std::to_string(srv.port());
+  agent::HttpResponse out;
+  std::string err;
+  setenv("http_proxy", "http://127.0.0.1:1", 1);   // a machine's own proxy: nobody listens there
+  c.ok(t.exec(req, out, err) && out.body == "stand-in",
+       "(j) a request to another host is answered by the stand-in, past a proxy of the machine: " + err);
+  unsetenv("http_proxy");
+  nimbusd::testProviderBase().clear();
+  srv.join();
+}
+
 int main() {
   std::signal(SIGPIPE, SIG_IGN);
   ndtest::Ctx c;
@@ -346,6 +377,7 @@ int main() {
   testCutSubMayHaveStarted(c, t);
   testPostNeverResentOnAReusedConnection(c, t);
   testReadBound(c, t);
+  testStandInGate(c, t);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   std::printf("%s\n", c.failures ? "FAILED" : "PASSED");
   return c.failures ? 1 : 0;

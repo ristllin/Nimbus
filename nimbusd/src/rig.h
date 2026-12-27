@@ -28,10 +28,13 @@
 #include "hosted_abilities.h"    // E2-HST1: Cumulo's ability list, the ability settings
 #include "hosted_connectors.h"   // E2-HST1: the Checks asked for
 #include "hosted_fold.h"
+#include "hosted_image.h"        // E2-HST1: one picture over the ability table
 #include "hosted_loops.h"
 #include "hosted_photos.h"
 #include "hosted_settings.h"
 #include "hosted_skills.h"
+#include "hosted_speech.h"       // E2-HST1: a reply spoken
+#include "hosted_voice.h"        // E2-HST1: a voice note written down
 #include "move_in.h"   // rows of an earlier daemon (design v6.5.0 B11)
 #include "nimbus/cloud/relay_slot.h"   // kBusyBody
 #include "nimbus/docs_pack.h"
@@ -89,6 +92,7 @@
 #include "hosted_effects.h"   // lane RB-FX: each chat's recent effects on the volume
 #include "nimbus/harness/router_catalog.h"   // CUM-530: the device's bound + order for the router list
 #include "sub_fabric.h"
+#include "telegram.h"   // the typing sign (E2-HST1)
 #include "tg_access.h"
 #include "version.h"
 
@@ -273,6 +277,7 @@ class NimbusdRig {
     seedTelegramAllowlist();
     buildMemory();
     loadSecrets();   // in-app provider keys persisted from a prior session (CUM-279)
+    if (opt_.engine == 2) routerAbilities_.init(opt_.dataDir + "/abilities_cumulo.json", cumuloKey());   // E2-HST1
     registerWebSearchTool();   // a web search key saved on the page earlier
     applyEmbedPick();   // memory follows the keys this instance holds
     loadModels();    // in-app model picks persisted from a prior session (CUM-425)
@@ -283,6 +288,7 @@ class NimbusdRig {
     installListedWindows();   // the window each harvested catalog lists (model_window.h)
     buildFabric();   // sub-agent adapters + the durable job journal (device parity)
     buildEngine();
+    readVoiceOpen();   // E2-HST1: the poll thread may ask before the engine's first idle step
   }
 
   ~NimbusdRig() {
@@ -676,6 +682,10 @@ class NimbusdRig {
   // is never overridden; the Cumulo key carries either direct route (embedRoute).
   // Runs on start, on every key save, and every 10 s for a verdict that changed.
   void applyEmbedPick() {
+    pickEmbed();
+    noteMemoryPayer();
+  }
+  void pickEmbed() {
     if (!opt_.embeddings) return;
     const bool hasVectors = vec_.size() > 0;
     const orch::EmbedPick p = orch::pickEmbedProvider(
@@ -821,11 +831,14 @@ class NimbusdRig {
   // ---- abilities (lane E2-HST1, design v6.5.0 B4 to B7) --------------------------
   // What the one table (nimbus/orch/ability_route.h) asks about this instance; any thread. The earlier engine shows it
   // the three searches it always had and no setting, so its search opens exactly as before.
-  nimbus::orch::AbilityView abilityView() const { return abilityViewOf(settings_.get()); }
-  nimbus::orch::AbilityView abilityViewOf(const HostedSettings& st) const {
+  // `seam`: whose pauses count (abilitySeam); the page's whole view goes by the chat's, as the device's does.
+  nimbus::orch::AbilityView abilityView(nimbus::orch::PaidSeam seam = nimbus::orch::PaidSeam::Chat) const {
+    return abilityViewOf(settings_.get(), seam);
+  }
+  nimbus::orch::AbilityView abilityViewOf(const HostedSettings& st, nimbus::orch::PaidSeam seam = nimbus::orch::PaidSeam::Chat) const {
     using nimbus::orch::Who;
     nimbus::orch::AbilityView v;
-    readAbilityKeys(v);
+    readAbilityKeys(v, seam);
     if (opt_.engine != 2) {
       v.keyed &= nimbus::orch::whoBit(Who::Tavily) | nimbus::orch::whoBit(Who::Mistral) | nimbus::orch::whoBit(Who::Zai);
       return v;
@@ -842,27 +855,73 @@ class NimbusdRig {
     v.memoryProv = memoryPayer();
     return v;
   }
+  // A key that may chat but not make pictures pauses pictures alone (the device's ability_device.cpp seamOf).
+  static nimbus::orch::PaidSeam abilitySeam(nimbus::orch::Ability a) {
+    using nimbus::orch::Ability;
+    using nimbus::orch::PaidSeam;
+    return a == Ability::ImageMake ? PaidSeam::ImageGen : a == Ability::VoiceIn ? PaidSeam::Stt : a == Ability::VoiceOut ? PaidSeam::Tts : PaidSeam::Chat;
+  }
   nimbus::orch::AbilityState abilityState(nimbus::orch::Ability a) const {
-    return nimbus::orch::abilityState(a, abilityView(), /*hosted=*/true);
+    return nimbus::orch::abilityState(a, abilityView(abilitySeam(a)), /*hosted=*/true);
   }
   // Cumulo refused an ability's last way: closed until its next list.
   void noteAbilityGone(nimbus::orch::Ability a) { routerAbilities_.markGone(a); }
+  // The way of a paid request beside the chat: the same transport as the chat's, the keys as the engine reads them.
+  // `signTo`: the Telegram chat that shows typing while the answer is awaited ("" none). A stop of the daemon ends the wait.
+  PaidDoor paidDoor(const std::string& signTo = std::string()) {
+    PaidDoor d;
+    d.http = http_;
+    d.routerHost = kCumuloHost;
+    d.key = [this](nimbus::orch::Who w) { return engineKey(nimbus::orch::whoSlug(w)); };
+    d.own = ownedHttp_.get();
+    std::function<std::string()> sign;
+    if (!signTo.empty() && cfg_.has("TELEGRAM_BOT_TOKEN")) sign = [this, signTo] { return typingSign(signTo); };
+    d.waiting = WaitSign(std::move(sign), [] { return gDaemonStop.load(); });
+    return d;
+  }
+  // One picture for engine 2's image_generate, made and stored. Engine thread; up to 90 seconds. `signTo`: as paidDoor's.
+  HostedImage::Made makePicture(const HostedImage::Ask& ask, const orch::Principal& who, const std::string& signTo) {
+    HostedImage h;
+    h.door = paidDoor(signTo);
+    h.files = files_.get();
+    h.view = [this] { return abilityView(); };
+    h.gone = [this] { noteAbilityGone(nimbus::orch::Ability::ImageMake); };
+    h.shows = [this](const std::string& bytes, const char* mime, const std::string& about) { return photos_->shows(bytes, mime, about); };
+    return h.make(ask, who);
+  }
+  // What was said in one voice note. Engine thread; up to a minute. `signTo`: as paidDoor's.
+  HostedEar::Heard hearVoice(const std::string& note, const std::string& signTo) {
+    HostedEar e;
+    e.door = paidDoor(signTo);
+    e.view = [this] { return abilityView(abilitySeam(nimbus::orch::Ability::VoiceIn)); };
+    e.gone = [this] { noteAbilityGone(nimbus::orch::Ability::VoiceIn); };
+    return e.hear(note);
+  }
+  // What a voice note is answered with before it is downloaded: "" while this instance listens, or while only a pause
+  // stands in the way (its turn says that one in its own words). Any thread: the poll thread asks for each note.
+  std::string voiceLine() const { return voiceOpen_.load() ? std::string() : std::string(kVoiceNobody); }
+  // Who speaks a reply, and in which voice; the chat's side (upload, receipt, paused) is the engine's.
+  HostedMouth mouth(const std::string& signTo) {
+    const HostedSettings st = settings_.get();
+    HostedMouth m;
+    m.door = paidDoor(signTo);
+    m.view = [this] { return abilityView(); };
+    m.gone = [this] { noteAbilityGone(nimbus::orch::Ability::VoiceOut); };
+    m.voice = st.ttsVoice;
+    m.voiceFor = st.ttsProv;
+    return m;
+  }
   using AbilityWrites = std::vector<std::pair<const hosted::AbilityField*, std::string>>;
   // The page's ability choices (validated, hosted::applyAbilityField) as one change of the settings. Engine thread.
-  // The page names the price beside the choice, so an ability changed there counts as told, if the notice could have
-  // named its price; without one there was nothing to see and the notice still comes.
+  // The page names the price beside the choice, so an ability changed there counts as told, for the one who pays now and
+  // where there is a price; without one there was nothing to see and the notice still comes (withPageTold).
   std::function<void(HostedSettings&)> abilityWrite(const AbilityWrites& fields) const {
     const HostedSettings before = settings_.get();
     HostedSettings next = before;
-    const uint8_t keyed = abilityView().keyed;
-    for (const auto& f : fields) (void)hosted::applyAbilityField(*f.first, f.second, keyed, next);
-    uint32_t told = 0;
-    (void)nimbus::orch::abilityNotice(abilityViewOf(next), /*hosted=*/true, told);
-    for (const auto& f : fields) {
-      const nimbus::orch::Ability a = f.first->ability;
-      if (nimbus::orch::abilityTold(told, a) && !hosted::sameAbilityChoice(before, next, a))
-        next.abil = nimbus::orch::withTold(next.abil, a);
-    }
+    for (const auto& f : fields) (void)hosted::applyAbilityField(*f.first, f.second, nullptr, next);
+    for (const auto& f : fields)
+      if (!hosted::sameAbilityChoice(before, next, f.first->ability))
+        next.abil = nimbus::orch::withPageTold(next.abil, f.first->ability, abilityViewOf(next));
     return [next](HostedSettings& s) {
       s.abil = next.abil;
       s.sttProv = next.sttProv;
@@ -876,8 +935,9 @@ class NimbusdRig {
   // reached after a start (kNoticeWaitMs), and a choice that cannot be stored stays closed until the next start.
   void abilityTick() {
     if (opt_.engine != 2) return;
+    readVoiceOpen();
     const uint32_t now = steadyMs();
-    if (hasCumulo() && now - abilityListMs_ >= kAbilityListMs) relistAbilities();
+    if (hasCumulo() && routerAbilities_.due(now - abilityListMs_)) relistAbilities();
     if (!onDeliver_ || abilityToldFailed_) return;
     if (abilityTickMs_ && now - abilityTickMs_ < kAbilityTickMs) return;
     if (!ownerTelegramChat().empty() && now - startedMs_ < kNoticeWaitMs) return;
@@ -887,12 +947,18 @@ class NimbusdRig {
     const std::string text = nimbus::orch::abilityNotice(v, /*hosted=*/true, told);
     if (text.empty()) return;
     notifyOwnerWords(text);
-    const uint32_t fresh = told & ~v.setting;
-    if (settings_.update([fresh](HostedSettings& s) { s.abil |= fresh; })) return;
+    if (settings_.update([told](HostedSettings& s) { s.abil = nimbus::orch::mergeTold(s.abil, told); })) return;
     abilityToldFailed_ = true;
     std::fprintf(stderr, "[nimbusd] abilities: the settings could not be saved; what is new stays closed until the next start\n");
   }
-  static constexpr uint32_t kAbilityTickMs = 5000, kNoticeWaitMs = 60000, kAbilityListMs = 6u * 3600u * 1000u;
+  // The copy voiceLine answers from: read at the start, with every save of the page and in every idle step. The engine may
+  // be busy for minutes between two of those; a save waits for it too, and brings this copy along.
+  void readVoiceOpen() {
+    if (opt_.engine != 2) return;
+    const nimbus::orch::AbilityState s = abilityState(nimbus::orch::Ability::VoiceIn);
+    voiceOpen_.store(s == nimbus::orch::AbilityState::Ok || s == nimbus::orch::AbilityState::Paused);
+  }
+  static constexpr uint32_t kAbilityTickMs = 5000, kNoticeWaitMs = 60000;
   const TelegramAccess& telegramAccess() const { return *access_; }
 
   // ---- one person's background work at a time -----------------------------------
@@ -939,6 +1005,7 @@ class NimbusdRig {
     std::function<const nimbus::orch::ToolRegistry*()> tools;
     std::function<std::vector<std::pair<std::string, std::string>>()> heldRows;   // the Rules page's held notes
     std::function<std::string(bool approve, const std::string& rowId)> answerHeld;   // "" applied, else why not
+    std::function<void()> clear;   // E2-MOV1: the page's Clear Conversation: a new conversation, as /clear yes
   };
   void setEngine2Web(Engine2Web w) { e2Web_ = std::move(w); }
   const Engine2Web* engine2Web() const { return opt_.engine == 2 && e2Web_.ask ? &e2Web_ : nullptr; }
@@ -946,6 +1013,21 @@ class NimbusdRig {
   std::string captureEngine2Row(const std::string& chat, const char* role, const std::string& text, const std::string& tags) {
     return capture(chat, role, text, tags);
   }
+  // Lane E2-MOV1, for a message an earlier process left (engine_thread.h). The number of the history's newest row (any
+  // thread); whether that person wrote in the chat after row `row`; whether the chat's conversation was cleared after it:
+  // by a /clear of that chat, or of engine 2's, which is one for all of the owner's chats and stands in the page's.
+  uint32_t newestRow() const { return epiSeq_.load(); }
+  bool personRowAfter(const std::string& chat, uint32_t row) const {
+    return rowAfter(chat, row, [](const orch::EpisodicMessage& m) { return m.role == "user"; });
+  }
+  bool clearedAfter(const std::string& chat, uint32_t row) const {
+    const auto isClear = [](const orch::EpisodicMessage& m) { return agent::isClearBoundary(m); };
+    const auto isClear2 = [](const orch::EpisodicMessage& m) {
+      return agent::isClearBoundary(m) && orch::tx::hasTag(m.tags, orch::tx::kStoredTag);
+    };
+    return rowAfter(chat, row, isClear) || (access_->principalFor(chat).owner && rowAfter("owner", row, isClear2));
+  }
+  void tellChat(const std::string& chat, const std::string& line) { send(chat, line); }
   // Lane E2-Z18 (G57): an engine-2 turn's summary row, a Log row as the device writes it (the chat's chip).
   void captureEngine2Log(const std::string& chat, const std::string& json, const std::string& tags) {
     (void)capture(chat, "system", json, tags, orch::MsgKind::Log);
@@ -1362,11 +1444,12 @@ class NimbusdRig {
       // model and the flagships first, and drops dated twins and ids no upstream
       // runs. Then the parser's (upstream, bare id) becomes the routable
       // "<upstream>/<model>" the picker posts back as the head selector.
+      const orch::NamedDefaults named = orch::namedDefaults(slug.c_str(), orch::serializeModelStore({}, cat));
       if (slug == kCumuloSlug) {
         agent::router_catalog::protectHeads(cat, kCumuloModel);
         for (auto& m : cat) m.id = agent::router_catalog::selectorOf(m);
       }
-      if (!cat.empty()) verify_.setCatalog(slug, std::move(cat));
+      if (!cat.empty()) verify_.setCatalog(slug, std::move(cat), named);
       if (slug == kCumuloSlug) readRouterAbilities(t);
     }
     std::fprintf(stderr, "[nimbusd] verify %s: HTTP %d%s%s\n", slug.c_str(), status,
@@ -1375,7 +1458,7 @@ class NimbusdRig {
   }
   // Lane E2-HST1 (design v6.5.0 B9): what Cumulo can do beside chat, and at what price, read with its model list; also
   // unmetered. RouterAbilitiesStore::take says what each answer means.
-  // Read again now and then (kAbilityListMs), so a new price, or a way Cumulo refused, needs no restart.
+  // Read again now and then (RouterAbilitiesStore::due), so a new price, or a way Cumulo refused, needs no restart.
   void relistAbilities() {
     ProbeTarget t;
     if (probeTarget(kCumuloSlug, cumuloKey(), ProbeHosts{zaiHost(), kCumuloHost}, t)) readRouterAbilities(t);
@@ -1443,12 +1526,21 @@ class NimbusdRig {
   // a spawn accepts (jd.modelIsValid): the harvested router catalog, else nothing
   // (the prompt then names the configured sub model).
   std::string modelChoicesFor(const std::string& h) const {
-    const std::vector<nimbus::orch::ModelInfo> rows = verify_.get(h).models;
-    // The device's short list for a direct provider (one rule: the picker, the prompt).
-    const std::string harvested = h == kCumuloSlug ? catalogCsv(rows, nimbus::orch::RoleOrchestrator, 8)
-                                                   : nimbus::orch::directChoices(h, rows, 0);
+    const std::string harvested = listedChoices(h, verify_.get(h).models);
     if (!harvested.empty() || h == kCumuloSlug) return harvested;
     return nimbus::orch::staticModelChoices(h.c_str());
+  }
+  // The device's short list for a direct provider (one rule: the picker, the prompt); "" when its list was never read.
+  static std::string listedChoices(const std::string& h, const std::vector<nimbus::orch::ModelInfo>& rows) {
+    return h == kCumuloSlug ? catalogCsv(rows, nimbus::orch::RoleOrchestrator, 8) : nimbus::orch::directChoices(h, rows, 0);
+  }
+  // Lane E2-HST1 (ruling 691): the model of `role` on engine 2 while nobody picked one: the one table of defaults by the
+  // device's rule (store.cpp defaultModelFor). It stays while the provider offers it, whatever else its list names.
+  std::string defaultModelFor(const std::string& h, orch::DefaultRole role) const {
+    const ProviderVerify v = verify_.get(h);
+    const std::string listed = listedChoices(h, v.models);
+    return orch::keptRoleDefault(h.c_str(), role, orch::effectiveModelChoices(h.c_str(), listed), !listed.empty(), v.named,
+                                 orch::calendarNowOrZero((int64_t)vclock::epoch()));
   }
   // The Z.ai host: NIMBUSD_ZAI_BASE reduced to a bare host (a scheme, port or path
   // in the operator's value never becomes part of a hostname), else api.z.ai.
@@ -1490,24 +1582,31 @@ class NimbusdRig {
   }
   // Lane E2-HST1: which keys the ability table may count on, and which are open now (no park, no pause, the month's
   // limit not reached). Tavily has no park here: its own plan refuses.
-  void readAbilityKeys(nimbus::orch::AbilityView& v) const {
+  void readAbilityKeys(nimbus::orch::AbilityView& v, nimbus::orch::PaidSeam seam) const {
     using nimbus::orch::Who;
     const bool frozen = nimbus::orch::spendFrozen();
     for (Who w : {Who::Cumulo, Who::OpenAI, Who::Anthropic, Who::Mistral, Who::Zai}) {
       const char* slug = nimbus::orch::whoSlug(w);
       if (w == Who::Cumulo ? !hasCumulo() : !providerKeyed(slug)) continue;
       v.keyed |= nimbus::orch::whoBit(w);
-      if (!frozen && !nimbus::orch::pauseHolds(pauseOf(slug, nimbus::orch::PaidSeam::Chat))) v.open |= nimbus::orch::whoBit(w);
+      if (!frozen && !nimbus::orch::pauseHolds(pauseOf(slug, seam))) v.open |= nimbus::orch::whoBit(w);
     }
     if (!cfg_.has("TAVILY_API_KEY")) return;
     v.keyed |= nimbus::orch::whoBit(Who::Tavily);
     v.open |= nimbus::orch::whoBit(Who::Tavily);
   }
-  // Whose key pays for the memory's embeddings, for the page ("" while they are off).
+  // Whose key pays for the memory's embeddings, for the page ("" while they are off). Any thread: the setting it is read
+  // from is the engine thread's, which writes this copy when it or a key changes.
   std::string memoryPayer() const {
+    std::lock_guard<std::mutex> lk(payerMu_);
+    return memoryPayer_;
+  }
+  void noteMemoryPayer() {
     EmbedRoute r;
-    if (!opt_.embeddings) return std::string();
-    return embedRoute(opt_.embedHost, r) && r.viaRouter ? std::string(kCumuloSlug) : opt_.embedHost;
+    std::string who;
+    if (opt_.embeddings) who = embedRoute(opt_.embedHost, r) && r.viaRouter ? std::string(kCumuloSlug) : opt_.embedHost;
+    std::lock_guard<std::mutex> lk(payerMu_);
+    memoryPayer_ = who;
   }
   // Does a head on `h` run the tool loop (web.search on its own turn)? The device's rule:
   // native hosts and Z.ai, the Cumulo head on one of those upstreams, never custom.
@@ -1606,7 +1705,7 @@ class NimbusdRig {
     cfg_.setOverride(env, key);   // authoritative; an empty key erases the override
     saveSecrets();
     verify_.forget(host);         // a new key starts unverified; the web layer re-verifies it
-    if (host == kCumuloSlug) routerAbilities_.forget();   // E2-HST1: and closed until its own list is read
+    if (host == kCumuloSlug) routerAbilities_.useKey(cumuloKey());   // E2-HST1: another one is closed until its own list is read
     // Device parity (resetMistralConnectorsProbe on a mistKey write): a connector
     // listed under the OLD key's workspace must not read usable under the new key
     // until a fresh probe lands (the web layer kicks one right after).
@@ -1629,7 +1728,7 @@ class NimbusdRig {
     ++keyGen_;
     return true;
   }
-  // The web search key from the page (device parity, Assistant > Tools > Web search),
+  // The web search key from the page (device parity, Assistant > Abilities > Web search),
   // durable with the provider keys; web.search is offered from the next turn on, and
   // goes when the key is cleared. Engine thread. False when the key cannot be stored.
   bool applyTavilyKey(const std::string& posted) {
@@ -1702,6 +1801,7 @@ class NimbusdRig {
   // and running notes dropped, and the scratchpad's active task cleared. Long-term
   // memory, files and the history itself are kept. Engine thread.
   void clearConversation(const std::string& chat) {
+    if (const Engine2Web* e2 = engine2Web(); e2 && e2->clear) return e2->clear();
     const std::string boundary = capture(chat, "system", agent::kClearBoundaryText, agent::kClearBoundaryTag);
     if (eng_) eng_->clearChatConv(chat);
     memory_.erase(chat);
@@ -1726,13 +1826,15 @@ class NimbusdRig {
     storePick(subModels_, subModelsPath(), host, model);
     return true;
   }
-  // The model a spawn on `h` runs: the sub pick, else the head's model there.
+  // The model a spawn on `h` runs, and engine 2's summaries and routines: the sub pick, else the table's (engine 1: the
+  // head's model there).
   std::string subModelFor(const std::string& h) const {
     {
       std::lock_guard<std::mutex> lk(modelsMu_);
       auto it = subModels_.find(h);
       if (it != subModels_.end()) return it->second;
     }
+    if (opt_.engine == 2) return defaultModelFor(h, orch::DefaultRole::Sub);
     return h == kCumuloSlug ? cumuloModel() : modelFor(h);
   }
   // A provider key as it is stored (CUM-545), by the shared credential rule the
@@ -1784,16 +1886,17 @@ class NimbusdRig {
   }
 
   // The model a head requests: an operator override (opt.models[h]) else the
-  // provider default. Wired into the provider deps as orchModel (subModelFor falls
-  // back to it), so the
-  // engine's budget derivation reads through here for the resolved head. Public so
-  // the one-key path test can assert the router head resolves a model (CUM-288).
+  // provider default (engine 2: the table's, but the Cumulo key keeps the router's
+  // own). Wired into the provider deps as orchModel, so the engine's budget
+  // derivation reads through here for the resolved head. Public so the one-key path test
+  // can assert the router head resolves a model (CUM-288).
   std::string modelFor(const std::string& h) const {
     {
       std::lock_guard<std::mutex> lk(modelsMu_);
       auto it = opt_.models.find(h);
       if (it != opt_.models.end()) return it->second;
     }
+    if (opt_.engine == 2 && h != kCumuloSlug) return defaultModelFor(h, orch::DefaultRole::Head);
     if (h == "openai")    return "gpt-5.6";
     if (h == "anthropic") return "claude-haiku-5-5";
     if (h == "mistral")   return "mistral-large-latest";
@@ -2343,7 +2446,6 @@ class NimbusdRig {
     envTz_ = env ? env : "";
     const std::string tz = settings_.get().devTz;
     if (!tz.empty() || envTz_.empty()) hosted::applyTz(tz);
-    if (opt_.engine == 2) routerAbilities_.init(memDir() + "/abilities_cumulo.json");
   }
 
   // Store (or clear, when `model` is empty) one head's pick and persist the set.
@@ -2379,7 +2481,7 @@ class NimbusdRig {
     epi_.reset(new orch::AppendLogEpisodicStore(epiFs_, episodicDir(), /*recentCap=*/256));
     moveInBeforeHydrate(opt_.dataDir);   // rows of an earlier daemon (move_in.h)
     epi_->hydrate();  // rebuild index/cache from the day-streams
-    epiSeq_ = epi_->nextIdHint();   // row ids continue past the stored history
+    epiSeq_ = moveInSeq(epi_->nextIdHint());   // row ids continue past the stored history (E2-MOV1: and past the move's)
     overlay_.bind(epi_.get());      // a photo row's settled text, on every read
     foldIO_.setPath(memDir() + "/chatsum.txt");
     folds_.begin(&foldIO_);
@@ -2839,6 +2941,7 @@ class NimbusdRig {
     // re-widens (reconcileVectorWidth), never old vectors under a new config.
     flush();
     saveEmbedCfg();
+    noteMemoryPayer();
     status = 200;
     return std::string();
   }
@@ -3868,6 +3971,28 @@ class NimbusdRig {
     epi_->addMessage(m);
     return m.id;
   }
+  // True also when the rows back to `row` cannot all be read: a message that may be cleared or answered is not answered.
+  bool rowAfter(const std::string& chat, uint32_t row, const std::function<bool(const orch::EpisodicMessage&)>& is) const {
+    orch::MsgQuery q;
+    q.sessionId = chat;
+    q.haveKind = true;
+    q.alsoKinds = {orch::MsgKind::Image, orch::MsgKind::Audio};
+    q.limit = 200;
+    q.coldScan = true;
+    for (;;) {
+      orch::EpiQueryInfo info;
+      const std::vector<orch::EpisodicMessage> rows = epi_->query(q, &info);
+      for (const auto& m : rows) {
+        if (orch::tx::rowIdNumber(m.id) <= row) return false;
+        if (is(m)) return true;
+      }
+      const bool full = rows.size() >= size_t(q.limit);   // the store in memory hands no cursor with a full page
+      if (!full && !info.olderExists) return false;
+      const std::string next = info.nextBefore.empty() && full ? rows.back().id : info.nextBefore;
+      if (next.empty() || next == q.before) return true;
+      q.before = next;
+    }
+  }
   std::string rowTags(const char* role, const std::string& tags) const {
     return opt_.engine == 2 ? orch::tx::engine2RowTags(role, tags) : tags;
   }
@@ -4161,6 +4286,18 @@ class NimbusdRig {
   std::unique_ptr<TelegramAccess> access_;
   CgroupMemory mem_;
   std::unique_ptr<DaemonHttpTransport> ownedHttp_;  // owned unless a test injects one
+  // Lane E2-HST1: one typing sign on a way of its own (the other is waiting for a paid answer); "" or why not.
+  std::string typingSign(const std::string& chat) {
+    if (!signTg_) {
+      signHttp_.reset(new DaemonHttpTransport());
+      signTg_.reset(new TelegramChannel(cfg_.get("TELEGRAM_BOT_TOKEN"), signHttp_.get(), std::string()));
+    }
+    std::string err;
+    (void)signTg_->sendChatAction(chat, "typing", err, WaitSign::kLimitMs);
+    return err;
+  }
+  std::unique_ptr<DaemonHttpTransport> signHttp_;
+  std::unique_ptr<TelegramChannel> signTg_;
   agent::HttpTransport* http_ = nullptr;            // the live transport (owned or injected)
   RouterTap tap_{nullptr, kCumuloHost};             // the cumulo head's transport (refusal reasons)
   std::string lastGoodCumulo_;   // the last router selector a turn succeeded on (engine thread)
@@ -4170,6 +4307,9 @@ class NimbusdRig {
   RouterAbilitiesStore routerAbilities_;   // lane E2-HST1: what Cumulo can do beside chat, durable, thread-safe
   uint32_t startedMs_ = steadyMs();        // lane E2-HST1: the notice of new abilities waits for the bot
   uint32_t abilityTickMs_ = 0, abilityListMs_ = startedMs_;
+  std::atomic<bool> voiceOpen_{false};
+  mutable std::mutex payerMu_;
+  std::string memoryPayer_;   // noteMemoryPayer
   bool abilityToldFailed_ = false;
   ProviderVerifyStore verify_;   // per-provider verify verdict + harvested catalog (CUM-545)
   std::mutex verifyMu_;
@@ -4199,7 +4339,7 @@ class NimbusdRig {
   orch::OwnerFirstGate ownerFirst_;   // a due automatic fold waits for a quiet moment
   std::unique_ptr<agent::FoldDriver> foldDriver_;   // the one fold driver (engine thread)
   const std::function<void(bool)>* foldBusy_ = nullptr;   // foldTick's busy marker, while it runs
-  uint32_t epiSeq_ = 0;          // episodic row id sequence (engine thread)
+  std::atomic<uint32_t> epiSeq_{0};   // episodic row id sequence (written on the engine thread)
   orch::TokenUsage carriedUsage_;   // session usage of engines a rebuild replaced (CUM-546)
   uint32_t carriedTurns_ = 0;
   orch::TokenUsage lastUsage_;      // the most recent completed turn's usage

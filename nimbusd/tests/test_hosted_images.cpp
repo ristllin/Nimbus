@@ -1,0 +1,504 @@
+// test_hosted_images - lane E2-HST1 part 3 (design v6.5.0 B4, B9): a picture made on a Virtual Nimbus, end to end over the
+// daemon's own parts and offline (a scripted head, an injected transport; no key is real, nothing is paid):
+//   (a) in the web chat: the request over Cumulo, the stored file, and the answer that shows it: in GET /api/chat,
+//       GET /api/replies and, after a reload, GET /api/mem/episodic;
+//   (b) no request before the price was told, while paid calls are paused, or with no room for another picture;
+//   (c) an answer that is no picture is never stored or shown, but counted; one over 3 MB neither;
+//   (d) a stored picture is never replaced, a name is never given twice, also not after a delete, and its ending
+//       follows its bytes, never the asked name;
+//   (e) refusals by status and code: a way Cumulo does not have closes it until its next list, an empty wallet pauses
+//       Cumulo, an own key's missing model gives way to the next one, no answer in time is counted and not asked again;
+//   (f) in a Telegram chat the picture waits for `send`, the page shows nothing, and the file is its person's;
+//   (g) two pictures in one turn, and a picture whose turn says nothing after it: each is shown once.
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "ability_instance.h"
+#include "nimbus/harness/plain/image_tool.h"
+#include "report_turn.h"
+
+namespace sp = harness_test::scripted;
+namespace o = nimbus::orch;
+namespace it = agent::plain::image_tool::tool_results;
+namespace tr = agent::plain::texts::tool_results;
+using harness_test::Exchange;
+using ndtest::answer;
+using ndtest::count;
+using ndtest::has;
+using o::Ability;
+using o::AbilityState;
+
+namespace {
+
+const char kList[] =
+    "{\"v\":1,\"abilities\":[{\"id\":\"image\",\"open\":true,\"via\":[{\"upstream\":\"openai\",\"path\":"
+    "\"/v1/images/generations\",\"model\":\"gpt-image-2.5-flare\",\"quality\":\"medium\",\"micro_usd\":13200,\"credits\":2,"
+    "\"credits_max\":8}]}]}";
+const char kImages[] = "/v1/images/generations";
+const char kUsage[] = "{\"input_tokens\":20,\"output_tokens\":439,\"total_tokens\":459}";
+const std::string kJpeg = std::string("\xFF\xD8\xFF\xE0\x00\x10JFIF", 10) + std::string(300, 'j');
+const std::string kPng = std::string("\x89PNG\r\n\x1A\n", 8) + std::string(300, 'p');
+
+std::string base64(const std::string& raw) {
+  std::string out;
+  for (size_t i = 0; i < agent::base64Len(raw.size()); ++i)
+    out += agent::detail::b64At(reinterpret_cast<const uint8_t*>(raw.data()), raw.size(), i);
+  return out;
+}
+Exchange picture(const std::string& bytes, const char* host = nimbusd::kCumuloHost, bool usage = true) {
+  return answer(host, kImages, 200, "{\"created\":1,\"data\":[{\"b64_json\":\"" + base64(bytes) + "\"}]" +
+                                       (usage ? std::string(",\"usage\":") + kUsage : std::string()) + "}");
+}
+
+struct Inst : ndtest::AbilityInst {
+  explicit Inst(const std::string& tag, const char* env = "CUMULO_API_KEY") : AbilityInst(tag, env) { http.slowPath = kImages; }
+  void list(int status = 200, const std::string& body = kList) { AbilityInst::list(status, body); }
+  void ready() {
+    list();
+    told();
+  }
+  static std::string ask(const std::string& args) { return "{\"name\":\"image_generate\",\"args\":" + args + "}"; }
+  // One turn in which the head asks for a picture and then says `reply`. The tool's result, as the head read it.
+  std::string turn(const std::string& args, const std::string& chat = "owner", const std::string& reply = "Here it is.") {
+    model.push(sp::call("more", ask(args)));
+    model.push(sp::say(reply));
+    (void)host->say(chat, "Make me a picture.", chat == "owner" ? "web" : "tg");
+    return ndtest::plain(model.last().body);
+  }
+  std::string ring() const { return ndtest::plain(AbilityInst::ring()); }
+  size_t paid() const { return sentTo(kImages); }
+  const agent::HttpRequest& lastPaid() const { return lastTo(kImages); }
+  std::vector<std::string> stored() const {
+    std::vector<std::string> out;
+    for (const auto* e : rig->files().store().list("images")) out.push_back("images/" + ndtest::plain(o::plainCopy(e->name)));
+    return out;
+  }
+  bool holds(const std::string& name, const std::string& bytes) const {
+    for (const std::string& n : named(name)) {
+      std::string got;
+      if (rig->files().fetch("images", n, got) && got == bytes) return true;
+    }
+    return false;
+  }
+  // The stored names in images/ whose readable part is `name`.
+  std::vector<std::string> named(const std::string& name) const {
+    std::vector<std::string> out;
+    for (const auto* e : rig->files().store().list("images"))
+      if (ndtest::plain(o::plainCopy(e->name)) == name) out.push_back(o::plainCopy(e->name));
+    return out;
+  }
+};
+
+const char kCat[] = "{\"prompt\":\"A red cat\",\"path\":\"images/cat.png\"}";
+
+// A message sent on the page, and what the page reads once its turn is over.
+std::string askedOnPage(Inst& i, const std::string& form) {
+  i.eng->start();
+  JsonDocument d;
+  (void)deserializeJson(d, i.call("POST", "/api/chat", form).body);
+  const std::string turn = std::to_string(d["turn"] | 0u);
+  std::string got;
+  for (int k = 0; k < 400 && !has(got, "\"done\":true"); ++k) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    got = i.call("GET", "/api/chat?turn=" + turn).body;
+  }
+  i.eng->stop();
+  return ndtest::plain(got);
+}
+
+void requestOverCumulo(ndtest::Ctx& c, const agent::HttpRequest& r) {
+  c.ok(r.host == nimbusd::kCumuloHost && r.path == "/router/openai/v1/images/generations" && r.method == "POST", "over Cumulo: " + r.host + r.path);
+  c.ok(has(r.body, "\"model\":\"gpt-image-2.5-flare\"") && has(r.body, "\"quality\":\"medium\"") &&
+           has(r.body, "\"size\":\"1536x1024\"") && has(r.body, "\"output_format\":\"jpeg\""),
+       "Cumulo's own picture model, whatever the assistant named: " + r.body);
+  bool keyed = false;
+  for (const auto& h : r.headers) keyed = keyed || (h.first == "Authorization" && h.second == "Bearer cumulo_sk_test_ability");
+  c.ok(keyed, "with the Cumulo key");
+  c.ok(r.timeoutMs <= 90000 && r.timeoutMs > 80000, "and 90 seconds at most");
+}
+
+void caseWeb(ndtest::Ctx& c) {
+  std::printf("  (a) a picture in the web chat\n");
+  Inst i("him-a");
+  c.eq(i.started, "", "the host starts");
+  i.ready();
+  c.ok(i.rig->abilityState(Ability::ImageMake) == AbilityState::Ok, "with Cumulo's list and the price told, pictures are open");
+  i.http.script.push_back(picture(kJpeg));
+  i.model.push(sp::call("more", Inst::ask("{\"prompt\":\"A red cat\",\"model\":\"gpt-image-1\",\"size\":\"1536x1024\"}")));
+  i.model.push(sp::say("Here is your cat."));
+  const std::string got = askedOnPage(i, "text=draw%20a%20cat");
+  c.eqi((long)i.paid(), 1, "one request");
+  requestOverCumulo(c, i.lastPaid());
+  c.ok(i.stored() == std::vector<std::string>{"images/a-red-cat.jpg"} && i.holds("a-red-cat.jpg", kJpeg),
+       "it is stored under the words it was asked with");
+  c.ok(has(ndtest::plain(i.model.last().body), "saved images/a-red-cat.jpg (310 bytes)") && has(i.model.last().body, "It shows in this chat with the answer."),
+       "the head reads where it is and that it shows");
+  c.ok(has(got, "\"reply\":\"Here is your cat.\"") && has(got, "\"file\":\"images/a-red-cat.jpg\""), "the answer of this turn carries it: " + got);
+  const std::string ring = i.call("GET", "/api/replies").status == 404 ? i.ring() : ndtest::plain(i.call("GET", "/api/replies").body);
+  c.ok(has(ring, "\"text\":\"Here is your cat.\",\"file\":\"images/a-red-cat.jpg\""), "and so does its entry: " + ring);
+  i.eng.reset(new nimbusd::EngineThread(i.rig.get()));
+  i.api.reset(new nimbusd::WebApi(i.rig.get(), i.eng.get(), &i.replies));
+  i.eng->start();
+  const std::string rows = ndtest::plain(i.call("GET", "/api/mem/episodic?limit=20").body);
+  c.eqi((long)count(rows, "\"file\":\"images/a-red-cat.jpg\""), 1, "after a reload its row still names it, once: " + rows);
+  c.ok(i.counted() == 1 && i.meter().second == "cumulo", "and it counts once toward the limits, as Cumulo's");
+  c.eqi((long)i.counts(), 20000 - 13270, "with what the two credits it takes are more than its tokens cost");
+}
+
+void caseNoRequest(ndtest::Ctx& c) {
+  std::printf("  (b) no request: not told, paused, no room\n");
+  Inst i("him-b");
+  std::string r = i.turn(kCat);
+  c.ok(has(r, tr::kImageNotOffered), "no list: a call by name reads that Cumulo does not offer it");
+  i.list();
+  r = i.turn(kCat);
+  c.ok(has(r, tr::kAbilityNotTold) && i.paid() == 0, "the price was not told yet: no request");
+  i.told();
+  std::string err;
+  const std::string big(3u * 1024 * 1024, 'x');
+  for (int k = 0; k < 16; ++k) c.ok(i.rig->files().put("photos", "p" + std::to_string(k) + ".bin", big, err), "a big file is stored " + err);
+  r = i.turn(kCat);
+  c.ok(i.paid() == 0 && has(r, "there is no room for more pictures"), "48 MB of files: no request");
+  for (int k = 0; k < 2; ++k) (void)i.rig->files().remove("photos", "p" + std::to_string(k) + ".bin");
+  i.http.script.push_back(picture(kJpeg));
+  r = i.turn(kCat);
+  c.ok(i.paid() == 1 && has(r, "saved images/cat.jpg"), "with room again it is made");
+  i.limitAt() = 1;
+  o::Principal owner;
+  owner.role = o::Role::Admin;
+  owner.owner = true;
+  JsonDocument a;
+  (void)deserializeJson(a, kCat);
+  const o::ToolResult paused = i.host->registry().dispatch("image_generate", a.as<JsonObjectConst>(), owner);
+  c.ok(!paused.success && i.paid() == 1, "paid calls paused: no request: " + paused.error);
+}
+
+void caseNoPicture(ndtest::Ctx& c) {
+  std::printf("  (c) an answer that is no picture\n");
+  Inst i("him-c");
+  i.ready();
+  const std::string html = "<!DOCTYPE html><script>alert(1)</script>";
+  const std::string svg = "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>1</script></svg>";
+  for (const std::string& bad : {html, svg}) {
+    const int before = i.counted();
+    i.http.script.push_back(picture(bad));
+    const std::string r = i.turn(kCat);
+    c.ok(has(r, "no picture made: the answer held no picture"), "the head reads that there is none");
+    c.ok(i.stored().empty() && !has(i.ring(), "\"file\""), "nothing is stored, nothing is shown");
+    c.eqi(i.counted(), before + 1, "it was paid, so it is counted");
+  }
+  const int before = i.counted();
+  i.http.script.push_back(picture(kJpeg + std::string(3u * 1024 * 1024, 'j')));
+  c.ok(has(i.turn(kCat), "it is larger than 3 MB") && i.stored().empty() && i.counted() == before + 1, "over 3 MB: not stored, counted");
+}
+
+void caseNames(ndtest::Ctx& c) {
+  std::printf("  (d) names\n");
+  Inst i("him-d");
+  i.ready();
+  std::string err;
+  c.ok(i.rig->files().put("images", "cat.jpg", "the owner's own", err), "a file of that name is there " + err);
+  i.http.script.push_back(picture(kJpeg));
+  std::string own;
+  c.ok(has(i.turn(kCat), "saved images/cat.jpg") && i.named("cat.jpg").size() == 2 && i.holds("cat.jpg", kJpeg) &&
+           i.rig->files().fetch("images", "cat.jpg", own) && own == "the owner's own",
+       "it takes a free name; the file that was there stays");
+  const std::string before = i.ring();
+  i.http.script.push_back(picture(kPng));
+  const std::string r = i.turn("{\"prompt\":\"x\",\"path\":\"art/dog.jpg\"}");
+  c.ok(has(r, "saved art/dog.png"), "a PNG is a .png whatever was asked");
+  c.ok(has(r.substr(r.rfind("saved art/dog.png")), "It is in the Files list on ") && !has(i.ring(), "art/dog.png") && has(i.ring(), "Here it is."),
+       "in a folder the page does not draw: the assistant reads where it is, and the answer names no picture: " + i.ring());
+}
+
+// The name is asked for after the picture was paid for: the store takes it, however long the words were.
+void caseLongName(ndtest::Ctx& c) {
+  std::printf("  (d) a long prompt\n");
+  Inst i("him-d3");
+  i.ready();
+  const std::string words = "an old lighthouse on a cliff in heavy rain at night with a red door and two gulls";
+  i.http.script.push_back(picture(kJpeg));
+  const std::string r = i.turn("{\"prompt\":\"" + words + "\"}");
+  c.ok(i.stored().size() == 1 && has(r, "saved images/an-old-lighthouse-on-a-cliff"), "it is stored, under the beginning of its words: " + r.substr(r.rfind("tool_result")));
+}
+
+// An answer names its picture. When that one is deleted, the next picture of the same words, in another person's chat,
+// does not take its name: the old answer would show it.
+void caseNeverTwice(ndtest::Ctx& c) {
+  std::printf("  (d) a deleted picture's name is not given again\n");
+  for (const char* ask : {"{\"prompt\":\"A red cat\"}", kCat}) {
+    Inst i("him-d2");
+    i.ready();
+    std::string err;
+    (void)i.rig->telegramAccess().approve("777", "Sam", err);
+    const std::string stem = ask == kCat ? "cat.jpg" : "a-red-cat.jpg";
+    std::vector<std::string> given;
+    for (int k = 0; k < 3; ++k) {
+      i.http.script.push_back(picture(kJpeg + std::to_string(k)));
+      (void)i.turn(ask, k ? "777" : "owner");
+      const std::vector<std::string> now = i.named(stem);
+      c.eqi((long)now.size(), 1, "one is stored as " + stem);
+      if (now.empty()) return;
+      c.ok(std::count(given.begin(), given.end(), now[0]) == 0, "under a name of its own: " + now[0]);
+      given.push_back(now[0]);
+      c.ok(i.rig->files().remove("images", now[0]), "and is deleted");
+    }
+    i.eng->start();
+    const std::string rows = i.call("GET", "/api/mem/episodic?limit=20").body;
+    const int got = i.call("GET", "/api/files/dl?project=images&name=" + given[0]).status;
+    i.eng->stop();
+    c.ok(has(rows, "\"file\":\"images/" + given[0] + "\"") && got == 404, "the first answer still names the first one, which is gone: " + std::to_string(got));
+  }
+}
+
+void refusedByCumulo(ndtest::Ctx& c) {
+  Inst i("him-e1");
+  i.ready();
+  i.http.script.push_back(answer(nimbusd::kCumuloHost, kImages, 403, "{\"error\":\"forbidden\",\"reason\":\"model_not_priced\"}"));
+  const std::string r = i.turn(kCat);
+  c.ok(has(r, "no picture made: ") && i.paid() == 1, "Cumulo has no price for it: one request, one plain line");
+  c.ok(i.rig->abilityState(Ability::ImageMake) != AbilityState::Ok && !o::providerPark().isParked("cumulo"),
+       "pictures are closed; Cumulo itself is not paused");
+  i.list();
+  c.ok(i.rig->abilityState(Ability::ImageMake) == AbilityState::Ok, "its next list opens them again");
+  i.http.script.push_back(answer(nimbusd::kCumuloHost, kImages, 402, "{\"error\":\"payment_required\",\"reason\":\"insufficient_credits\"}"));
+  (void)i.turn(kCat);
+  c.ok(i.paid() == 2 && o::providerPark().isParked("cumulo") && i.counted() == 0, "an empty wallet pauses Cumulo; nothing is counted");
+  (void)i.turn(kCat);
+  c.ok(i.paid() == 2, "and it is not asked again");
+  o::AbilityRoute way;
+  way.known = true;
+  way.who = o::Who::Cumulo;
+  way.path = kImages;
+  const nimbusd::PaidAnswer a = nimbusd::postPaid(i.rig->paidDoor(), way, o::PaidSeam::ImageGen, nimbusd::PaidPost());
+  c.ok(a.end == nimbusd::PaidAnswer::End::Parked && a.account && !a.parked.empty() && i.paid() == 2, "a request that was on its way when the pause came is not sent either: " + a.parked);
+}
+
+// What Cumulo says of the account is the owner's to read.
+void refusedToMember(ndtest::Ctx& c) {
+  Inst i("him-e3");
+  i.ready();
+  std::string err;
+  c.ok(i.rig->telegramAccess().approve("777", "Sam", err), "a member " + err);
+  const Exchange held = answer(nimbusd::kCumuloHost, kImages, 429, "{\"error\":\"rate_limited\",\"reason\":\"credits_held_in_flight\"}");
+  i.http.script.push_back(held);
+  std::string r = i.turn(kCat, "777");
+  c.ok(i.paid() == 1 && has(r, "tool unavailable: image_generate") && !has(r, "credits_held_in_flight") && !has(r.substr(r.rfind("tool_result")), "Cumulo"),
+       "a member's assistant does not: " + r.substr(r.rfind("tool_result")));
+  i.http.script.push_back(held);
+  r = i.turn(kCat);
+  c.ok(i.paid() == 2 && has(r, "credits_held_in_flight"), "his own does");
+}
+
+void refusedByOpenAi(ndtest::Ctx& c) {
+  {
+    Inst i("him-e4", "OPENAI_API_KEY");
+    i.told();
+    i.http.script.push_back(answer("api.openai.com", kImages, 403, "{\"error\":{\"code\":\"model_not_found\"}}"));
+    i.http.script.push_back(picture(kJpeg, "api.openai.com"));
+    c.ok(has(i.turn(kCat), "saved images/cat.jpg") && i.paid() == 2, "403 for one model: the next one is asked, the key is not paused");
+  }
+  {
+    Inst i("him-e2", "OPENAI_API_KEY");
+    c.ok(has(i.turn(kCat), tr::kAbilityNotTold) && i.paid() == 0, "an own OpenAI key: an instance never made a picture, so its price comes first");
+    i.told();
+    c.ok(i.rig->abilityState(Ability::ImageMake) == AbilityState::Ok && has(i.ring(), "with your OpenAI key"), "then they are open");
+    i.http.script.push_back(answer("api.openai.com", kImages, 404, "{\"error\":{\"code\":\"model_not_found\",\"message\":\"no\"}}"));
+    i.http.script.push_back(picture(kJpeg, "api.openai.com"));
+    c.ok(has(i.turn(kCat), "saved images/cat.jpg") && i.paid() == 2 && i.lastPaid().path == kImages, "a model that is gone gives way to the next one");
+    const int before = i.counted();
+    i.http.script.push_back(harness_test::transportCut(0, "Timeout was reached: no response"));
+    c.ok(has(i.turn(kCat), "no answer in time") && i.paid() == 3 && i.counted() == before + 1, "no answer in time: said, counted, not asked again");
+    i.http.script.push_back(harness_test::transportCut(0, "connect failed: no route"));
+    c.ok(has(i.turn(kCat), "no picture made: ") && i.paid() == 4 && i.counted() == before + 1, "a request that never left is not counted");
+    i.http.script.push_back(answer("api.openai.com", kImages, 400, "{\"error\":{\"code\":\"moderation_blocked\",\"message\":\"no\"}}"));
+    c.ok(has(i.turn(kCat), "moderation_blocked") && i.paid() == 5 && !o::providerPark().isParked("openai"),
+         "a prompt that is refused: its code, and no pause");
+  }
+}
+
+// Pictures are refused for the owner's own key: pictures close, the chat does not, and only the owner reads why.
+void refusedKey(ndtest::Ctx& c) {
+  {
+    Inst i("him-e6", "OPENAI_API_KEY");
+    i.told();
+    i.http.script.push_back(answer("api.openai.com", kImages, 403, "{\"error\":{\"code\":\"insufficient_permissions\"}}"));
+    (void)i.turn(kCat);
+    c.ok(i.paid() == 1 && i.rig->abilityState(Ability::ImageMake) == AbilityState::Paused, "a key that may not make pictures: they are paused, as on a device");
+    c.ok(i.rig->abilityState(Ability::Search) == AbilityState::Ok, "the chat and the search over the same key are not");
+    const std::string r = i.turn(kCat);
+    c.ok(i.paid() == 1 && has(r.substr(r.rfind("tool_result")), tr::kAbilityPaused), "a call by name reads that, without a request: " + r.substr(r.rfind("tool_result")));
+  }
+  for (const char* chat : {"777", "owner"}) {
+    Inst i("him-e7", "OPENAI_API_KEY");
+    i.told();
+    std::string err;
+    (void)i.rig->telegramAccess().approve("777", "Sam", err);
+    for (int k = 0; k < 2; ++k) i.http.script.push_back(answer("api.openai.com", kImages, 403, "{\"error\":{\"code\":\"model_not_found\"}}"));
+    std::string r = i.turn(kCat, chat);
+    r = r.substr(r.rfind("tool_result"));
+    if (std::string(chat) == "owner") c.ok(i.paid() == 2 && has(r, "HTTP 403 (model_not_found)"), "no picture model for this key: the owner's assistant reads it: " + r);
+    else c.ok(i.paid() == 2 && has(r, "tool unavailable: image_generate") && !has(r, "403") && !has(r, "model_not_found"), "a member's reads the neutral words: " + r);
+  }
+}
+
+// A model the assistant names on an own key is asked for once and first, then the table's own.
+void namedModel(ndtest::Ctx& c) {
+  Inst i("him-e5", "OPENAI_API_KEY");
+  i.told();
+  const Exchange gone = answer("api.openai.com", kImages, 404, "{\"error\":{\"code\":\"model_not_found\"}}");
+  i.http.script.push_back(gone);
+  i.http.script.push_back(gone);
+  i.http.script.push_back(picture(kJpeg, "api.openai.com"));
+  c.ok(has(i.turn("{\"prompt\":\"A red cat\",\"model\":\"gpt-image-9\"}"), "saved images/a-red-cat.jpg"), "a picture all the same");
+  std::string asked;
+  for (const agent::HttpRequest& r : i.http.seen) {
+    JsonDocument d;
+    if (r.path == kImages && !deserializeJson(d, r.body)) asked += (d["model"] | "") + std::string(" ");
+  }
+  c.eq(asked, "gpt-image-9 " + o::abilityRoute(Ability::ImageMake, i.rig->abilityView(), 0).model + " " +
+                  o::abilityRoute(Ability::ImageMake, i.rig->abilityView(), 1).model + " ", "the named one once, then each of the table's");
+}
+
+void caseRefusals(ndtest::Ctx& c) {
+  std::printf("  (e) refusals\n");
+  refusedByCumulo(c);
+  refusedToMember(c);
+  refusedByOpenAi(c);
+  refusedKey(c);
+  namedModel(c);
+}
+
+void caseTelegram(ndtest::Ctx& c) {
+  std::printf("  (f) in a Telegram chat\n");
+  Inst i("him-f");
+  i.ready();
+  std::string err;
+  c.ok(i.rig->telegramAccess().approve("777", "Sam", err), "a member " + err);
+  i.http.script.push_back(picture(kJpeg));
+  const std::string r = i.turn(kCat, "777");
+  c.ok(has(r, "saved images/cat.jpg") && has(r, "its path works with send, kind photo"), "the head reads that it is not sent yet");
+  c.eqi((long)i.signs.size(), 3, "the chat shows typing before each of the two requests and before the picture");
+  for (const auto& s : i.signs) c.ok(s.first == "777" && s.second == "typing", "in that chat alone: " + s.first + " " + s.second);
+  c.ok(!has(i.ring(), "\"file\""), "no entry of the page carries it");
+  const std::vector<std::string> cat = i.named("cat.jpg");
+  c.eqi((long)cat.size(), 1, "one is stored");
+  if (cat.empty()) return;
+  const o::FileEntry* e = i.rig->files().store().find("images", cat[0].c_str());
+  c.ok(e && !e->owner.empty(), "the file is the member's, not the owner's");
+  i.model.push(sp::call("send", "{\"kind\":\"photo\",\"path\":\"images/" + cat[0] + "\"}"));
+  i.model.push(sp::say("Sent."));
+  (void)i.host->say("777", "send it", "tg");
+  c.ok(i.uploads == std::vector<std::string>{"777 photo " + cat[0]}, "send takes the path");
+  i.signs.clear();
+  i.http.script.push_back(picture(kPng));
+  (void)i.turn(kCat);
+  c.ok(i.signs.empty(), "the web chat has its own sign");
+}
+
+void caseSeveral(ndtest::Ctx& c) {
+  std::printf("  (g) several, and one without an answer\n");
+  Inst i("him-g");
+  i.ready();
+  i.http.script.push_back(picture(kJpeg));
+  i.http.script.push_back(picture(kPng));
+  i.model.push(sp::call("more", Inst::ask("{\"prompt\":\"one\"}")));
+  i.model.push(sp::call("more", Inst::ask("{\"prompt\":\"two\"}")));
+  i.model.push(sp::say("Two of them."));
+  (void)i.host->say("owner", "two pictures", "web");
+  std::string ring = i.ring();
+  c.ok(count(ring, "\"file\":\"images/one.jpg\"") == 1 && has(ring, "\"text\":\"Two of them.\",\"file\":\"images/two.png\""),
+       "each is shown once, the last with the answer: " + ring);
+  i.http.script.push_back(picture(kJpeg));
+  i.model.push(sp::call("more", Inst::ask("{\"prompt\":\"three\"}")));
+  (void)i.host->say("owner", "and a third", "web");   // the script has no answer for the head: the turn fails
+  i.model.push(sp::say("Hello."));
+  (void)i.host->say("owner", "hi", "web");
+  ring = i.ring();
+  c.ok(count(ring, "\"file\":\"images/three.jpg\"") == 1 && !has(ring, "\"text\":\"Hello.\",\"file\""),
+       "a turn that broke off still shows its picture, and the next answer does not: " + ring);
+}
+
+void caseShown(ndtest::Ctx& c) {
+  std::printf("  (h) where a picture shows, and where it does not\n");
+  {   // the picture that reaches the limit: the turn stops, what was paid for is still shown
+    Inst i("him-h1");
+    i.ready();
+    i.limitAt() = 1;
+    i.http.script.push_back(picture(kJpeg));
+    (void)i.turn(kCat);
+    c.ok(count(i.ring(), "\"file\":\"images/cat.jpg\"") == 1 && has(i.ring(), nimbusd::kPausedLine), "it shows with the pause line: " + i.ring());
+    i.eng->start();
+    const std::string rows = ndtest::plain(i.call("GET", "/api/mem/episodic?limit=20").body);
+    i.eng->stop();
+    c.eqi((long)count(rows, "\"file\":\"images/cat.jpg\""), 1, "and once in the history: " + rows);
+  }
+  {   // a call from no turn, a helper's report turn that says nothing
+    Inst i("him-h2");
+    i.ready();
+    i.http.script.push_back(picture(kJpeg));
+    o::Principal owner;
+    owner.role = o::Role::Admin;
+    owner.owner = true;
+    const std::string out = ndtest::plain(i.host->mcpCall("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":" +
+                                                std::string("{\"name\":\"image_generate\",\"arguments\":") + kCat + "}}", owner));
+    c.ok(has(out, "saved images/cat.jpg") && has(out, "It is in the Files list on "), "from no turn it is in the Files list: " + out);
+    c.ok(!has(i.ring(), "\"file\""), "and in no chat");
+    i.http.script.push_back(picture(kPng));
+    i.model.push(sp::call("more", Inst::ask("{\"prompt\":\"quiet\"}")));
+    i.model.push(sp::say(" \n"));
+    (void)ndtest::reportTurn(*i.host, "owner", "job0007", "Three shops sell oolong.");
+    c.ok(i.holds("quiet.png", kPng) && !has(i.ring(), "\"text\":\"images/quiet.png\""), "a turn nobody started never sends a picture alone: " + i.ring());
+    c.ok(!nimbusd::replyPictures().waiting("owner"), "and leaves none for the next answer");
+  }
+  {   // only an answer's row can name one, and only a picture
+    Inst i("him-h3");
+    (void)i.rig->captureEngine2Row("owner", "user", "hi", "from:Eve,file:images/x.jpg,e2");
+    (void)i.rig->captureEngine2Row("owner", "assistant", "a", "e2,file:notes/x.html");
+    (void)i.rig->captureEngine2Row("owner", "assistant", "b", "e2,file:../x.jpg");
+    i.eng->start();
+    const std::string rows = i.call("GET", "/api/mem/episodic?limit=20").body;
+    i.eng->stop();
+    c.ok(has(rows, "from:Eve") && !has(rows, "\"file\":"), "no person's row, no page, no path outside: " + rows);
+  }
+}
+
+void caseDescribe(ndtest::Ctx& c) {
+  std::printf("  (i) describe, and one clock\n");
+  Inst i("him-i", "OPENAI_API_KEY");
+  i.told();
+  i.http.script.push_back(picture(kJpeg, "api.openai.com"));
+  i.http.script.push_back(answer("api.openai.com", "/v1/", 200,
+                                 "{\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\"A red cat on a wall.\"}]}],"
+                                 "\"choices\":[{\"message\":{\"content\":\"A red cat on a wall.\"}}],\"usage\":{\"input_tokens\":9,\"output_tokens\":5}}"));
+  std::string r = i.turn("{\"prompt\":\"A red cat\",\"path\":\"images/cat.png\",\"describe\":true}");
+  c.ok(has(r, "bytes)\\nA red cat on a wall."), "the head reads what it shows: " + r.substr(r.size() > 900 ? r.size() - 900 : 0));
+  i.http.script.push_back(answer("api.openai.com", kImages, 404, "{\"error\":{\"code\":\"model_not_found\"}}"));
+  i.http.takesS = 80;
+  i.http.script.push_back(picture(kJpeg, "api.openai.com"));
+  (void)i.turn(kCat);
+  c.ok(i.lastPaid().timeoutMs <= 10000 && i.lastPaid().timeoutMs > 1000, "a second try has what is left of the 90 seconds: " + std::to_string(i.lastPaid().timeoutMs));
+}
+
+}  // namespace
+
+int main() {
+  ndtest::Ctx c;
+  c.suite = "pictures on a hosted instance";
+  std::printf("=== %s ===\n", c.suite);
+  setenv("NIMBUSD_TEST_CLOCK", "1", 1);
+  caseWeb(c);
+  caseNoRequest(c);
+  caseNoPicture(c);
+  caseNames(c);
+  caseNeverTwice(c);
+  caseLongName(c);
+  caseRefusals(c);
+  caseTelegram(c);
+  caseSeveral(c);
+  caseShown(c);
+  caseDescribe(c);
+  std::printf("%d checks, %d failures\n", c.checks, c.failures);
+  return c.failures ? 1 : 0;
+}

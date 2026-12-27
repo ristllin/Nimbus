@@ -16,9 +16,12 @@
 #include "hosted_e2_device.h"   // lane E2-REP3: the docs group and device_status
 #include "hosted_file_tools.h"
 #include "hosted_fold.h"   // hostedTextIO
+#include "hosted_image.h"   // image_generate's one picture (lane E2-HST1)
 #include "hosted_loops.h"   // the schedule tool and its fires (lane E2-SCHED)
 #include "hosted_notes.h"
 #include "hosted_send.h"   // lane E2-REP3: send over the daemon's delivery
+#include "hosted_speech.h"   // a reply as a voice note (lane E2-HST1)
+#include "telegram.h"        // lastMediaId: which message that note became
 #include "hosted_truth.h"   // lane E2-Z9 (G35): the truth check's probe and state
 #include "hosted_tx.h"
 #include "hosted_web_search.h"   // web_search (lane E2-P-HOST1)
@@ -57,6 +60,7 @@
 #include "posix_files.h"
 #include "posix_fs.h"   // fsutil::readFile
 #include "posix_platform.h"
+#include "reply_buffer.h"   // replyPictures (lane E2-HST1)
 
 // engine2_host - the owner chat of a Virtual Nimbus on engine 2 (lane E2-HOST). Started once at
 // boot when the instance's startup switch says engine 2 (NIMBUSD_ENGINE=2); engine 1 stays the
@@ -150,6 +154,7 @@ struct Engine2Options {
   std::function<std::vector<nimbus::orch::EpisodicMessage>(const nimbus::orch::MsgQuery&, nimbus::orch::EpiQueryInfo&)>
       oldRows;
   std::function<nimbus::orch::ChatFold()> oldFold;
+  bool oldFoldByRow = false;   // lane E2-MOV1 (old_chats.h): oldRows marks the rows that record's summary holds
   // Lane E2-Z2 (G02): engine 1's rules file (<data>/mem/prefs.txt), copied into the owner's notes at start and after
   // each change (tx::importRules, the device's importRulesOnce); "": none.
   std::string prefsPath;
@@ -162,6 +167,11 @@ struct Engine2Options {
   std::function<bool()> webSearchOpen;
   // Lane E2-HST1: whether an ability can be used now (NimbusdRig::abilityState). Null: webSearchOpen alone.
   std::function<nimbus::orch::AbilityState(nimbus::orch::Ability)> abilityState;
+  // Who speaks a reply (NimbusdRig::mouth). Null: replies are text.
+  std::function<HostedMouth(const std::string& signTo)> mouth;
+  // One picture, made and stored (NimbusdRig::makePicture). `signTo`: the Telegram chat that shows typing meanwhile, ""
+  // for none. Null: no image_generate.
+  std::function<HostedImage::Made(const HostedImage::Ask&, const nimbus::orch::Principal&, const std::string& signTo)> makePicture;
   // A running turn's round signals on its chat: a typing keep-alive (keepAlive) or the one progress line (line).
   // Called for a Telegram chat only (the web chat shows its own spinner). Null: none.
   std::function<void(const std::string& chat, bool keepAlive, const std::string& line)> turnProgress;
@@ -277,7 +287,7 @@ inline constexpr char kClearNotStoredLine[] =
     "again later.";
 inline constexpr char kNoStartLine[] = "The assistant could not start. Check the instance log and restart it.";
 inline constexpr char kNoHeadLine[] =
-    "This assistant cannot run on the chosen provider. Pick a provider with a key on Assistant > Providers and try "
+    "This assistant cannot run on the chosen provider. Pick a provider with a key on Assistant > Models and try "
     "again.";
 
 // Lane E2-REP3: the owner changed the model while the conversation is held in RAM (the volume did not store it):
@@ -383,6 +393,7 @@ class Engine2Host {
     history_.registerInto(reg_);
     registerConnectorTools();   // lane E2-C2: answered through the turn (turnTool); their registry handlers refuse
     registerHostedWebSearch(reg_, webInner_, o_.webSearch, o_.webSearchOpen, stateOf(nimbus::orch::Ability::Search));
+    registerPictures();
     if (o_.loops) {
       o_.loops->attachSchedule(reg_);
       o_.loops->setStateFiles(&routineFiles_);
@@ -408,6 +419,10 @@ class Engine2Host {
     };
     sp.files = o_.files;
     sp.photoDir = o_.photoDir;
+    if (o_.mouth && o_.abilityState && o_.send.media) {   // lane E2-HST1
+      sp.voice = [this] { return paused() ? nimbus::orch::AbilityState::Paused : o_.abilityState(nimbus::orch::Ability::VoiceOut); };
+      sp.sendVoice = [this](const std::string& chat, const std::string& text) { return sendVoice(chat, text); };
+    }
     (void)registerHostedSend(reg_, sp);
     std::function<std::string()> status;
     if (o_.status) status = [this] { return o_.status(head_.slot.provider, head_.slot.model); };
@@ -449,6 +464,7 @@ class Engine2Host {
     if (!conversationKey(o_.chatKey, key))
       return "engine 2 did not start: the number of the owner's conversation (mem/tx/" + o_.chatKey +
              ".gen) could not be read";
+    ownerSpeaks_ = speaks();
     std::unique_ptr<plain::ChatBinding> b(
         new plain::ChatBinding(chatConfig(key, o_.chatId, nimbus::orch::Role::Admin), bindingDeps(o_.chatId, true)));
     (void)held_.load();
@@ -558,7 +574,7 @@ class Engine2Host {
   bool ownerOnModel(const std::string& chat) {
     const Engine2Head now = headNow();
     const bool sameHead = now == head_;
-    if (sameHead && !(binding_ && settingsStale(binding_->config()))) return true;   // E2-Z9 (G58, G59)
+    if (sameHead && !(binding_ && settingsStale(binding_->config(), ownerSpeaks_))) return true;   // E2-Z9 (G58, G59)
     if (heldOnOldHead()) {   // lane E2-REP3: never drop the turns held in RAM (ruling 81); the old head answers
       if (!sameHead && o_.deliver) o_.deliver(chat, kHeadWaitsLine);
       return true;
@@ -600,6 +616,7 @@ class Engine2Host {
   // The owner's /clear (the device's two steps): "yes" or "confirm" starts a new conversation under the
   // next free number; the stored one stays as it is. Returns the owner's one line.
   std::string clearCommand(const std::string& args) {
+    cleared_ = false;
     std::string a = args;
     a.erase(0, a.find_first_not_of(" \t"));
     a.erase(a.find_last_not_of(" \t") + 1);
@@ -632,8 +649,23 @@ class Engine2Host {
     // 2's own import never takes it as conversation.
     if (!why.empty()) return kNoStartLine;
     clearBoundaryRow();
+    cleared_ = true;
     return kClearDoneLine;
   }
+  bool cleared() const { return cleared_; }   // the last clearCommand started a new conversation
+
+  // Lane E2-MOV1: what a start answered to a turn that a restart had cut. It went to the page (or to the member's own
+  // chat); its row goes into the history here, as the device's onResumed. The owner's is handed on once for the
+  // Telegram chat that asked (EngineThread::resume).
+  void onResumed(const std::string& chat, bool owner, const plain::ResumeReport& r) {
+    using nimbus::orch::intents::BootAction;
+    const bool answered = r.action == BootAction::Resume ? r.outcome.delivered : r.action == BootAction::SendStored;
+    const std::string& text = r.action == BootAction::Resume ? r.outcome.text : r.text;
+    if (text.empty()) return;
+    if (answered && o_.captureRow) (void)o_.captureRow(chat, "assistant", text, "e2");
+    if (owner) bootAnswer_ = text;
+  }
+  std::string takeBootAnswer() { return std::exchange(bootAnswer_, std::string()); }
 
   // Lane E2-FIX610: the conversation of generation `n` (`known`: its number was read) that a /clear ends keeps no photo
   // copy at the provider.
@@ -688,6 +720,10 @@ class Engine2Host {
 
   // The owner's /compact: queued on the binding's driver, answered by it on this chat.
   bool requestCompaction() { return binding_ && binding_->requestCompaction(); }
+  // Lane E2-HST1: a Telegram chat sees that something is under way before its turn starts (a voice note is written down).
+  void showTyping(const std::string& chat) const {
+    if (o_.turnProgress && chat != o_.chatId) o_.turnProgress(chat, true, std::string());
+  }
   // Lane E2-FIX7: the instance's ceiling is reached (no paid engine-2 request runs).
   bool paused() const { return o_.paused && o_.paused(); }
   // The answer to the owner's /compact: queued (or already queued), or the pause line while paused (no summary
@@ -1216,8 +1252,8 @@ class Engine2Host {
   nimbus::orch::tx::Profile profileNow() const { return o_.profileNow ? o_.profileNow() : o_.profile; }
   // A binding booted before the owner changed the zone, the day start or the history profile: the next turn boots
   // it again over its stored transcript, so the change applies there (the device's residentFor keep rule).
-  bool settingsStale(const plain::ChatBindingConfig& c) const {
-    return c.timeZone != timeZoneNow() || c.dayStartMin != dayStart() || c.profile != profileNow();
+  bool settingsStale(const plain::ChatBindingConfig& c, bool spoke) const {
+    return c.timeZone != timeZoneNow() || c.dayStartMin != dayStart() || c.profile != profileNow() || spoke != speaks();
   }
 
   // Lane E2-P-HOST2: a member's binding (the device's chatFor): the resident one when it serves this chat, role,
@@ -1243,6 +1279,7 @@ class Engine2Host {
       std::fprintf(stderr, "[nimbusd] engine2: chat %s has no readable transcript key\n", chat.c_str());
       return nullptr;
     }
+    memberSpeaks_ = speaks();
     std::unique_ptr<plain::ChatBinding> b(new plain::ChatBinding(chatConfig(key, chat, role), bindingDeps(chat, false)));
     const plain::Status st = bootAttended(*b);
     if (b->migrationRan()) logImport(*b);
@@ -1264,7 +1301,7 @@ class Engine2Host {
     const plain::ChatBindingConfig& c = member_->config();
     const bool same = c.chatId == chat && c.role == role;
     keep = same && c.provider == head_.slot.provider && c.model == head_.slot.model && (key.empty() || c.chatKey == key) &&
-           !settingsStale(c);   // lane E2-Z9 (G58, G59)
+           !settingsStale(c, memberSpeaks_);   // lane E2-Z9 (G58, G59)
     if (keep) return member_.get();
     if (!member_->reload()) {
       keep = true;
@@ -1399,6 +1436,7 @@ class Engine2Host {
     if (takesCopies()) photoIds_.begin(b.config().chatKey);
     sent_.clear();
     unsent_.clear();
+    pictures_.clear();
     freshParts();
     spawnOriginFor(chat, msg.trigger);
     PlainTurn t;
@@ -1418,6 +1456,7 @@ class Engine2Host {
       t.stated = "plain-rig:paused";
       std::fprintf(stderr, "[nimbusd] engine2: the monthly ceiling stopped the turn (a request was not sent)\n");
     }
+    settlePictures(chat, msg.trigger == plain::Trigger::Owner);
     captureEnding(chat, t, stopped, msg.m);
     const nimbus::orch::tx::TurnEndFacts& e = t.out.end;
     if (o_.stats && t.out.headRequests) {
@@ -1463,12 +1502,78 @@ class Engine2Host {
       o_.captureTurnEnd(chat, plain::surface::turnEndRow(t.out, head_.slot.provider, head_.slot.model, t.status.ok()),
                         plain::surface::turnEndTags(row));
     if (!o_.captureRow) return;
+    const bool answered = !stopped && t.out.delivered && !t.out.text.empty();
+    const std::string shown = pictureRows(chat, answered, row);
     if (stopped) {
       (void)o_.captureRow(chat, "system", pausedLineFor(chat), "e2");
       return;
     }
-    if (t.out.delivered && !t.out.text.empty()) (void)o_.captureRow(chat, "assistant", t.out.text, turnTags(row));
+    if (answered) (void)o_.captureRow(chat, "assistant", t.out.text, turnTags(row) + shown);
     if (!t.out.statusStored.empty()) (void)o_.captureRow(chat, "system", t.out.statusStored, "e2");
+  }
+
+  // ---- pictures (lane E2-HST1, design v6.5.0 B9) ----
+  // The web chat draws a picture with the answer, without a word of the head: reply_buffer.h hands it to the chat's next
+  // entry, and the rows below name it for the page's history. In a Telegram chat the head sends it by its path; a call
+  // from no turn (the tools of the page, MCP) leaves it in the Files list.
+  void registerPictures() {
+    if (!o_.makePicture) return;
+    plain::image_tool::Deps d;
+    d.state = stateOf(nimbus::orch::Ability::ImageMake);
+    d.make = [this](const HostedImage::Ask& ask, const nimbus::orch::Principal& who) { return makePicture(ask, who); };
+    plain::image_tool::registerImageTool(reg_, d);
+  }
+  // Lane E2-HST1: spoken replies are switched on and somebody could speak (a pause of the provider passes).
+  bool speaks() const {
+    if (!o_.mouth || !o_.abilityState) return false;
+    const nimbus::orch::AbilityState s = o_.abilityState(nimbus::orch::Ability::VoiceOut);
+    return s == nimbus::orch::AbilityState::Ok || s == nimbus::orch::AbilityState::Paused;
+  }
+  // One reply spoken into a Telegram chat, by the `send` tool in a turn.
+  agent::plainsend::VoiceSent sendVoice(const std::string& chat, const std::string& text) {
+    const std::string signTo = attended_ && telegramTurn() ? curChat_ : std::string();
+    if (!signTo.empty()) o_.turnProgress(signTo, true, std::string());
+    HostedMouth m = o_.mouth(signTo);
+    m.paused = [this] { return paused(); };
+    m.upload = [this](const std::string& to, const std::string& mp3) { return o_.send.media(to, "voice", "voice-reply.mp3", mp3, std::string()); };
+    m.receipt = [] { return std::to_string((long long)lastMediaId().load()); };
+    return m.say(chat, text);
+  }
+  HostedImage::Made makePicture(const HostedImage::Ask& ask, const nimbus::orch::Principal& who) {
+    const std::string signTo = attended_ && telegramTurn() ? curChat_ : std::string();   // the turn stands still until it is made
+    if (!signTo.empty()) o_.turnProgress(signTo, true, std::string());
+    HostedImage::Made m = o_.makePicture(ask, who, signTo);
+    if (!m.ok || !inTurn_) return m;
+    if (curChat_ != o_.chatId) {
+      if (o_.send.media) m.reach = plain::image_tool::Reach::Send;
+      return m;
+    }
+    // The page draws the pictures of this one folder; another one's is in the Files list, and the assistant reads so.
+    if (m.path.compare(0, 7, "images/")) return m;
+    m.reach = plain::image_tool::Reach::Here;
+    pictures_.push_back(m.path);
+    replyPictures().add(curChat_, m.path);
+    return m;
+  }
+  // The turn is over and nothing went out after its pictures: a person's chat still shows them, on their own. A routine
+  // that chose to say nothing stays silent; its picture is in the Files list.
+  void settlePictures(const std::string& chat, bool person) {
+    if (!replyPictures().waiting(chat)) return;
+    if (person && o_.deliver && !pictures_.empty()) return o_.deliver(chat, pictures_.back());
+    (void)replyPictures().take(chat);
+    pictures_.clear();
+  }
+  // Their rows, for the page's history: the answer's row names the last one (its tag is returned), each other picture
+  // has a row of its own.
+  std::string pictureRows(const std::string& chat, bool answered, uint64_t row) {
+    std::string last;
+    for (size_t i = 0; i < pictures_.size(); ++i) {
+      const std::string tag = std::string(",") + kPictureTag + pictures_[i];
+      if (answered && i + 1 == pictures_.size()) last = tag;
+      else (void)o_.captureRow(chat, "assistant", pictures_[i], turnTags(row) + tag);
+    }
+    pictures_.clear();
+    return last;
   }
   static std::string turnTags(uint64_t row) {
     if (!row) return "e2";
@@ -1503,6 +1608,7 @@ class Engine2Host {
     // the owner's to the chat of the running turn.
     const std::string to = owner ? std::string() : chat;
     d.sendPart = [this, to](const std::string&, const std::string& part) { return deliverPart(part, to); };
+    d.resumed = [this, chat, owner](const plain::ResumeReport& r) { onResumed(chat, owner, r); };   // E2-MOV1
     d.ownerLineWords = [](plain::OwnerLine k) { return hostedOwnerLine(k); };   // lane E2-P-HOST2, by kind (E2-COPYA)
     d.key = [this] { return keyOf(head_.slot.provider); };   // lane E2-REP3: the key of the head the chat runs on
     d.parkHead = true;   // lane E2-REP3: the shared park learns what the head answered (the device's E2-FIX14)
@@ -1511,6 +1617,7 @@ class Engine2Host {
     d.compactCtl = hostedTextIO(o_.dataDir + "/mem/compact_ctl.txt");
     d.log = [](const std::string& line) { std::fprintf(stderr, "[nimbusd] engine2: %s\n", line.c_str()); };
     d.recentFiles = [this](const nimbus::orch::Principal& who) { return fileTools_.recentFilesFor(who); };
+    if (speaks()) d.voiceReplies = [] { return true; };   // lane E2-HST1: said only while they are on, so nobody else's request changes
     d.jobs = o_.jobs;   // lane E2-INT630
     d.photo = [this](const std::string& ref, plain::PhotoBytes& out) { return photoFor(ref, out); };
     // E2-Z35 (ruling 137 item 2a): no device to protect: the album limit, and 2,500,000 stored bytes (3.33 MB of
@@ -1783,6 +1890,7 @@ class Engine2Host {
     oldRows_.reset(new nimbus::orch::tx::EpisodicRowSource(m.chatKey, o_.oldRows));
     m.rows = oldRows_.get();
     if (o_.oldFold) m.fold = nimbus::orch::tx::oldFoldOf(o_.oldFold());
+    m.fold.byRow = o_.oldFoldByRow;
     m.tzMinutes = tzNow();
     m.exportText = [this](const std::string& path, const std::string& text) {
       const size_t slash = path.find('/');
@@ -1893,9 +2001,11 @@ class Engine2Host {
   std::unique_ptr<plain::ChatBinding> binding_;
   std::unique_ptr<nimbus::orch::tx::EpisodicRowSource> memberOld_;   // lane E2-P-HOST2: a member's import source
   std::unique_ptr<plain::ChatBinding> member_;   // lane E2-P-HOST2: the one resident member chat
+  bool ownerSpeaks_ = false, memberSpeaks_ = false;   // whether each was booted with spoken replies on (E2-HST1)
   std::unique_ptr<nimbus::orch::TurnImages> photoSet_;   // the running turn's photos (E2-P-PHOTO)
   std::map<std::string, std::string> carried_;           // earlier photos read back this turn, by hash
   std::vector<std::string> sent_, unsent_;
+  std::vector<std::string> pictures_;   // lane E2-HST1: what the running turn made for the web chat (project/name)
   std::string curChat_;
   uint64_t memberNotesFrom_ = 0;   // the next try of the held notes of a member's chat that could not take them (E2-HST1)
   bool textSent_ = false;   // the running report turn sent its chat a text with the send tool (lane E2-UNA2)
@@ -1942,6 +2052,8 @@ class Engine2Host {
   bool attended_ = false;     // a person's own message runs (lane E2-REP3: the action rules' attended turn)       // a person's turn runs (lane E2-REP3: its answers count as pending spend)
   uint32_t gateSeen_ = 0;     // the gate's refusals the person was told of
   bool pausedTold_ = false;   // the pause line went out in this turn
+  bool cleared_ = false;      // the last clearCommand started a new conversation
+  std::string bootAnswer_;    // what a start answered to the owner's cut turn (E2-MOV1)
   uint64_t lastTurnEnd_ = 0;
   uint32_t upkeepAtMs_ = 0;   // lane E2-Z2 (G01): the park's last upkeep
   plain::SkillToolDeps skillDeps_;   // lane E2-Z2 (G03)

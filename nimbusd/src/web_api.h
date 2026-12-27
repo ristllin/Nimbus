@@ -1138,7 +1138,7 @@ class WebApi {
     d["provPrio"] = st.provPrio;
     d["subPrio"] = rig_->subPriority();
     d["orchLoop"] = st.toolLoop;   // device parity (store::orchToolLoop)
-    d["orchTrace"] = st.trace;     // device parity: the box on Assistant > Tools
+    d["orchTrace"] = st.trace;     // device parity: the box on Assistant > Abilities
     if (rig_->engineNumber() == 2) {   // lane E2-Z7 (G24): the device's inert list (webui.cpp, E2-P-SURF)
       d["engine"] = 2;
       JsonArray inert = d["inert"].to<JsonArray>();
@@ -1170,6 +1170,7 @@ class WebApi {
       const std::string tail = nimbus::orch::keyowner::keyTail(rig_->cfg().get("TAVILY_API_KEY"));
       if (!tail.empty()) d["tavTail"] = tail;   // E2-Z74: the web-search key's last four characters
     }
+    if (rig_->engineNumber() == 2) voiceChoices(d);
     d["hasTg"] = rig_->cfg().has("TELEGRAM_BOT_TOKEN");
     d["tgLive"] = rig_->cfg().has("TELEGRAM_BOT_TOKEN");
     // The Telegram allowlist (device /api/orch tgAllow): the readiness line reads it
@@ -1203,6 +1204,17 @@ class WebApi {
     std::string out;
     serializeJson(d, out);
     return okJson(out);
+  }
+
+  // Lane E2-HST1: the owner's voice choices, by the device's names (a blank provider is the shipped one, as in
+  // GET /api/abilities).
+  void voiceChoices(JsonDocument& d) const {
+    const HostedSettings st = rig_->settings();
+    const char* shipped = nimbus::orch::whoSlug(nimbus::orch::Who::Mistral);
+    d["sttProv"] = st.sttProv.empty() ? std::string(shipped) : st.sttProv;
+    d["ttsProv"] = st.ttsProv.empty() ? std::string(shipped) : st.ttsProv;
+    d["ttsVoice"] = st.ttsVoice;
+    d["ttsOn"] = st.ttsOn;
   }
 
   // The device knobs a hosted instance does not offer, reported at their hosted
@@ -1539,17 +1551,18 @@ class WebApi {
   std::string collectAbilities(const std::string& body, OrchWrites& w) {
     namespace o = nimbus::orch;
     if (rig_->engineNumber() != 2) return std::string();
-    uint8_t keyed = rig_->abilityView().keyed;
+    o::AbilityView v = rig_->abilityView();
     for (const Writes* list : {&w.keys, &w.tavily})
       for (const auto& k : *list) {
         const uint8_t bit = o::whoBit(o::whoFromSlug(k.first));
-        keyed = k.second.empty() ? uint8_t(keyed & ~bit) : uint8_t(keyed | bit);
+        v.keyed = k.second.empty() ? uint8_t(v.keyed & ~bit) : uint8_t(v.keyed | bit);
+        if (k.first == kCumuloSlug) v.router = {};   // the list was the old key's
       }
     HostedSettings next = rig_->settings();
     for (const std::string& f : formFieldNames(body)) {
       const hosted::AbilityField* field = hosted::abilityField(f);
       if (!field) continue;
-      const std::string why = hosted::applyAbilityField(*field, formValue(body, f), keyed, next);
+      const std::string why = hosted::applyAbilityField(*field, formValue(body, f), &v, next);
       if (!why.empty()) return why;
       w.abilities.push_back({field, formValue(body, f)});
     }
@@ -1575,6 +1588,7 @@ class WebApi {
       if (!rig_->updateSettings([&fns](HostedSettings& s) { for (const auto& fn : fns) fn(s); })) return std::string();
       applied += (int)(w.settings.size() + w.abilities.size());
     }
+    rig_->readVoiceOpen();   // the engine may go on to other work before its next idle step ends
     if (w.clearConv) { rig_->clearConversation(kWebChat); applied++; }
     if (w.clearMem) { rig_->clearRunningMemory(); applied++; }
     if (w.convReset) { rig_->resetConversations(); applied++; }
@@ -2159,6 +2173,14 @@ class WebApi {
     });
   }
 
+  // The stored picture an assistant's row names (engine2_host.h pictureRows); "" for anything that is not one.
+  static std::string pictureOf(const std::string& tags) {
+    const std::string path = agent::tagValue(tags, kPictureTag);
+    const size_t dot = path.rfind('.');
+    if (dot == std::string::npos || orch::storePathFor(path).str() != path) return std::string();
+    const std::string ext = path.substr(dot);
+    return ext == ".jpg" || ext == ".png" || ext == ".webp" || ext == ".gif" ? path : std::string();
+  }
   ApiResp memEpisodic(const std::string& path) {
     int limit = atoiOr(queryParam(path, "limit"), 200);
     const std::string before = queryParam(path, "before");
@@ -2181,6 +2203,8 @@ class WebApi {
         o["role"] = m.role;
         o["kind"] = orch::kindName(m.kind);
         o["text"] = m.text;
+        const std::string file = m.role == "assistant" ? pictureOf(m.tags) : std::string();
+        if (!file.empty()) o["file"] = file;   // lane E2-HST1: the picture this answer shows
         o["tags"] = m.tags;
       }
       d["total"] = rig_->episodic().messageCount();
@@ -2441,7 +2465,8 @@ class WebApi {
   static constexpr const char* kWebChat = kWebChatId;   // rig.h: the synchronous channel
   struct PendingTurn { uint64_t userSeq; time_t deadline; };
   std::deque<PendingTurn> pending_;
-  std::map<uint64_t, std::string> resolved_;
+  struct ReadyReply { std::string text, file; };   // file: the picture it shows (lane E2-HST1)
+  std::map<uint64_t, ReadyReply> resolved_;
 
   // Advance FIFO resolution: match each waiting turn, oldest first, to the reply(ies)
   // tagged with its OWN id (the last, when a turn delivered several). Stops at the
@@ -2453,15 +2478,15 @@ class WebApi {
   void resolveWebTurns() {
     while (!pending_.empty()) {
       PendingTurn& t = pending_.front();
-      std::string text;
-      const ReplyBuffer::TurnMatch m = replies_->matchWebTurn(t.userSeq, kWebChat, text);
+      ReadyReply ready;
+      const ReplyBuffer::TurnMatch m = replies_->matchWebTurn(t.userSeq, kWebChat, ready.text, &ready.file);
       if (m == ReplyBuffer::TurnMatch::Own) {
-        stashResolved(t.userSeq, text);
+        stashResolved(t.userSeq, ready);
         pending_.pop_front();
         continue;
       }
       if (m == ReplyBuffer::TurnMatch::Later || vclock::now() > t.deadline) {
-        stashResolved(t.userSeq, "");   // this turn ran and produced no reply of its own
+        stashResolved(t.userSeq, ReadyReply());   // this turn ran and produced no reply of its own
         pending_.pop_front();
         continue;
       }
@@ -2471,8 +2496,8 @@ class WebApi {
 
   // Record a ready reply for pickup, bounding the map so an abandoned page (a turn
   // whose client never polls back) cannot grow it without limit.
-  void stashResolved(uint64_t turn, const std::string& text) {
-    resolved_[turn] = text;
+  void stashResolved(uint64_t turn, const ReadyReply& ready) {
+    resolved_[turn] = ready;
     while (resolved_.size() > 64) resolved_.erase(resolved_.begin());
   }
 
@@ -2482,8 +2507,9 @@ class WebApi {
   }
 
   // Fill a reply payload (reply + fallback disclosure) into the response document.
-  void fillChatReply(JsonDocument& d, const std::string& reply) {
-    d["reply"] = reply;
+  void fillChatReply(JsonDocument& d, const ReadyReply& ready) {
+    d["reply"] = ready.text;
+    if (!ready.file.empty()) d["file"] = ready.file;
     d["pending"] = false;
     // Served-by disclosure (CUM-236): best-effort from the latest snapshot.
     const StateSnapshot ss = eng_->snapshot();

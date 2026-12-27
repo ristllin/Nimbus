@@ -92,8 +92,9 @@ make check       # compile-only anti-rot gate
 Engine 2 (the plain loop) runs on the host through `src/plain_rig.h`: one
 `PlainRig` per chat over the host's platform, transport and transcript storage.
 `tests/test_plain_rig.cpp` runs one scripted text turn on it and the failure faces.
-Engine 1 answers every turn by default. The engine is chosen at start: `mem/engine.json`
-(written by `POST /api/engine`, which `tools/engine_flip.py` calls) wins, else `NIMBUSD_ENGINE`, else 1.
+The image runs engine 2 (`NIMBUSD_ENGINE=2` in the Dockerfile). The engine is chosen at start: `mem/engine.json`
+(written by `POST /api/engine`, which `tools/engine_flip.py` calls) wins, else `NIMBUSD_ENGINE`, else 1 (a daemon
+started without the image).
 On engine 2 (`src/engine2_host.h`) the owner's chats and each approved member's chat run the device's
 engine-2 binding: its own transcript per conversation, notes, calc, the file tools over the daemon's one
 file store, the schedule, sub-agents, skills, `/clear`, `/compact` and `/budget`, the compaction driver
@@ -102,7 +103,7 @@ provider or the Cumulo router can be the head. When engine 2 cannot start (no he
 fails), the daemon runs engine 1 for that start and `/api/state` carries `engine2Refused` with the reason;
 it does not exit. A head model the owner changes boots the chat again over its stored transcript.
 `/api/state` reports `engine` and, on engine 2, `fw` = `NIMBUS_FW_VERSION_ENGINE2`. The release workflow
-smokes the image on both engines.
+starts the image with no engine setting and checks both.
 `tests/test_engine2_host.cpp` covers it offline. Headers in `src/` compile only when a `.cpp` includes
 them, so a change that adds a `src/` header also adds a `tests/test_<name>.cpp`
 that includes it.
@@ -170,7 +171,7 @@ may also live in `<data>/config.env`. Env always wins. Nothing secret is logged
 | `NIMBUSD_TOOL_LOOP` | `1` (default) head tool loop, `0` single-shot head turns (device `orchLoop`) |
 | `NIMBUSD_EMBEDDINGS` | `1` (default) long-term memory embeddings on, `0` off |
 | `NIMBUSD_EMBED_HOST` / `NIMBUSD_EMBED_MODEL` / `NIMBUSD_EMBED_DIMS` | the default embedding provider (`mistral`, `openai` or `cumulo`), model and width; the web app's embedding settings, once saved, win |
-| `NIMBUSD_ENGINE` | `1` (default) the current engine; `2` engine 2 (any keyed head or the Cumulo router, see Build and test); `mem/engine.json` wins when present |
+| `NIMBUSD_ENGINE` | `2` (the image sets it) engine 2 (any keyed head or the Cumulo router, see Build and test); `1`, and no value at all, the earlier engine; `mem/engine.json` wins when present |
 | `NIMBUSD_E2_PROFILE` | engine 2 only: the owner's pinned history profile (`tight`, `lean`, `standard`, `wide`); unset is `full`, the default |
 | `NIMBUSD_TEST_CLOCK` | `1` exactly: the regression rig's test clock (`/test/clock` below), armed only with a web token and the `127.0.0.1` bind. Never set on a client instance: an advance past a month boundary rolls the monthly spend ceiling. Unset, the route does not exist |
 
@@ -235,6 +236,7 @@ applies. Only `/api/files/upload` takes a file part; anywhere else one is refuse
 | `orchHost`, `provPrio`, `subPrio` | primary provider and the fallback orders (unknown names are dropped; an empty order is refused) |
 | `sysPrompt` | the directive (up to 1500 characters; blank = the shipped default) |
 | `orchLoop` | the head tool loop |
+| `searchOn`, `searchBy`, `imageOn`, `imageBy`, `voiceInOn`, `sttProv`, `ttsOn`, `ttsProv`, `ttsVoice` | what the assistant may do for money (web search, pictures, listening to voice notes, spoken replies) and whose key pays; `GET /api/abilities` lists each with its price. The new engine only |
 | `orchTrace` | activity recording, on by default: off stops new tool and turn rows (the chat's tool disclosure) |
 | `devName`, `devTz` (`/api/config`) | the name and the time zone (a POSIX string with zone names of 3 to 16 characters, or a zone name such as `Europe/London`; `/api/state` clock and the prompt's clock follow it at once) |
 | `day_starts` (`/api/config`) | the day start, `HH:MM` (blank = `04:00`), as on the device: from midnight until then the prompt's clock line names the day still running; anything else is a 400 with the device's sentence; `GET /api/config` and `/api/state` `clock.day_starts` show it; stored in the instance's `mem/settings.json` (an invalid stored value reads as `04:00`) |
@@ -247,7 +249,7 @@ applies. Only `/api/files/upload` takes a file part; anywhere else one is refuse
 The device knobs a hosted instance does not offer (tool-loop limits, TLS slots,
 mid-turn failover, the custom endpoint) are hidden on its page and reported by
 `GET /api/orch` at their hosted values, so the page's whole-form **Save Changes**
-round-trips them as a no-op (a blank number field is "unchanged"); posting any other value, or any field not listed above (sound, voice, ring,
+round-trips them as a no-op (a blank number field is "unchanged"); posting any other value, or any field not listed above (sound, ring,
 display, battery, mode, budgets, a typed bot key), answers
 `400 {"ok":false,"error":"Not available on a hosted Nimbus: <field>"}` and nothing
 in that post applies, and a value the instance volume cannot store changes nothing
@@ -308,11 +310,15 @@ bytes waiting for their turn share a 32 MB bound in RAM: past it a photo reaches
 as the reason, not the bytes, and the message itself is kept. The head sees a photo as an
 image part; a head that cannot read an image gets a transcription from a provider that
 can, or a label saying nobody could read it. The row keeps the head's note
-(`image.note`), and `image.look` shows a stored photo again. A voice note, video or file
-on Telegram gets one plain answer saying what the bot reads. When it came with words,
-those words also run as a turn, and the head is told what did not reach it.
+(`image.note`), and `image.look` shows a stored photo again. A video or file on Telegram
+gets one plain answer saying what the bot reads. When it came with words, those words also
+run as a turn, and the head is told what did not reach it. A voice note of up to 4 MB is
+written down inside its turn (`src/hosted_voice.h`): the chat reads back what was heard,
+which is then the turn's words. On the earlier engine it gets the same answer as a video.
+Off unless the owner switches it on, a reply the assistant sends with kind `voice` goes out
+as one to four MP3 voice notes (`src/hosted_speech.h`); where nobody can speak it goes as text.
 
-**What the page leaves out.** A custom endpoint, the Safety sub-page (no scanner,
+**What the page leaves out.** The device's sound and microphone settings, a custom endpoint, the Safety sub-page (no scanner,
 downloads or guest moderation), standing rules, the fixed tool settings and skill
 self-approval are hidden rather than left to answer a refusal, and the search box drops
 their entries. `tools/persona-rig/vn_browser_check.py --walk-only` changes every control
@@ -405,7 +411,8 @@ every forwarded request, so the browser reaches all of these through the tunnel.
 | `GET/PUT /api/mem/*`, `GET /api/tools` | memory dashboard, dispatched onto the engine thread (single-context safe) |
 | `GET /api/themes`, `/api/qr`, `/api/docs/search` | pure/static surfaces (no engine, no hardware) |
 | hardware panels (`/api/audio/*`, `/api/wifi`, `/api/ota/*`, ...) | honest "not on a hosted instance" - never a faked value or a dead control |
-| `POST /mcp`, `GET /backup` | JSON-RPC to the tool registry / a consistent tar of the mem tree |
+| `POST /mcp` | JSON-RPC to the tool registry. The answer is awaited for 30 seconds. A call that takes longer (a picture can take 90) runs on, and its client reads that it is still running; one that had not begun is dropped and answered 503 |
+| `GET /backup` | a consistent tar of the mem tree |
 | `GET` / `POST /test/clock` | **test clock, only with `NIMBUSD_TEST_CLOCK=1`, a web token and the loopback bind** (otherwise a plain 404). `GET` reads `{"offset_s","epoch","idle_steps"}`; `POST {"advance_s":N}` or `{"to_epoch":E}` moves the clock forward (never back, at most 366 days a call) on the engine thread between tasks, runs one idle step (jobs, fold, routines, drain, spend), then answers with the same shape (`idle_steps` grows by at least one; the run loop's own pass follows). It may hold the control surface while a due routine or a fold runs (up to 600 s, then 504 with the advance still queued). See One clock below |
 | `GET /api/lastturn`, `/api/log`, `/api/errlog/recent?bytes=` | the last turn's anatomy (prompt, input, raw output, tool rounds; key-shaped text (the sk-, sk_, cumulo_sk_ and tvly- prefixes, and a long token named a key or a token, as in "my key is ..." or `NAME_KEY=...`, but not a URL whose parts are ordinary words, a long host name such as `generativelanguage.googleapis.com` included (a path word of 16 letters or more counts as random), or a model id such as `claude-sonnet-5-20260301`; a UUID, or a URL with a secret-shaped part, such as a webhook's path, a bot token, a query value, a password or a random host label such as a function URL's id, still is, in JSON or percent-encoded too) and every key the instance holds masked (a copy cut short by a clipped line too, and another key that starts the same way, such as a second Anthropic key, masked whole), again as it is served, so a key saved after the turn is masked too; the 256 KB cut never keeps the head of a word it splits), the bounded engine log (1000 lines, key-shaped text masked), and its failure lines (device diagnostics, CUM-546). `/api/orch` usage (`sessIn`/`sessOut`/`turns`, `lastIn`/`lastOut`) and `/api/state` `turnCount` keep counting across a key or model save |
 | `GET/POST /api/connectors` | the connector registry (device contract); each configured entry carries the derived `auth` the badge reads, and a posted token with a space, a line break or another hidden character inside is refused with the device's sentence (`400`, nothing saved) |

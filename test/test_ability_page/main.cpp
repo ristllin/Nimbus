@@ -42,7 +42,7 @@ AbilityView with(std::initializer_list<Who> keys) {
   return v;
 }
 AbilityView told(AbilityView v) {
-  for (Ability a : {Ability::Search, Ability::ImageMake, Ability::VoiceIn, Ability::VoiceOut}) v.setting = withTold(v.setting, a);
+  for (Ability a : {Ability::Search, Ability::ImageMake, Ability::VoiceIn, Ability::VoiceOut}) v.setting = withPageTold(v.setting, a, v);
   return v;
 }
 AbilityView cumulo(bool charged) {

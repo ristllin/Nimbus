@@ -3,8 +3,10 @@
 #include <cstdio>
 #include <ctime>
 #include <deque>
+#include <map>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "posix_platform.h"
 
@@ -21,6 +23,40 @@
 // `cap` entries are retained; the oldest are evicted past that.
 namespace nimbusd {
 
+// Pictures a running turn made for a chat that draws them itself (the web chat), by chat, until that chat's next entry
+// takes them (lane E2-HST1, design v6.5.0 B9). One a process: the tool that makes a picture and the hook that delivers
+// a reply meet only here. Thread-safe.
+class ReplyPictures {
+ public:
+  void add(const std::string& chat, const std::string& path) {
+    std::lock_guard<std::mutex> lk(mu_);
+    waiting_[chat].push_back(path);
+  }
+  std::vector<std::string> take(const std::string& chat) {
+    std::lock_guard<std::mutex> lk(mu_);
+    std::vector<std::string> out;
+    const auto it = waiting_.find(chat);
+    if (it == waiting_.end()) return out;
+    out.swap(it->second);
+    waiting_.erase(it);
+    return out;
+  }
+  bool waiting(const std::string& chat) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return waiting_.count(chat) != 0;
+  }
+
+ private:
+  mutable std::mutex mu_;
+  std::map<std::string, std::vector<std::string>> waiting_;
+};
+// The tag of an assistant's row that names the picture it shows.
+inline constexpr char kPictureTag[] = "file:";
+inline ReplyPictures& replyPictures() {
+  static ReplyPictures p;
+  return p;
+}
+
 class ReplyBuffer {
  public:
   struct Entry {
@@ -32,6 +68,7 @@ class ReplyBuffer {
                           // a Telegram chat id otherwise); "" for untagged/user rows
     uint64_t    turnId;   // the web turn this assistant reply answers (its prompt-row
                           // seq); 0 for user rows and non-web deliveries (CUM-293)
+    std::string file;     // the stored picture this entry shows ("images/cat.jpg"), "" for none (lane E2-HST1)
   };
 
   explicit ReplyBuffer(size_t cap = 50) : cap_(cap ? cap : 1) {}
@@ -40,12 +77,17 @@ class ReplyBuffer {
   // Returns the assigned sequence. `chat` tags an assistant reply's delivery channel
   // so the web chat surface can match only its own turns' replies (CUM-218); `turnId`
   // tags WHICH web turn it answers so the match is by id, not ring position (CUM-293).
-  // Thread-safe.
+  // An assistant entry takes the pictures that wait for its chat: it shows the last one, each earlier one is an entry
+  // of its own before it (its text is the path). Thread-safe.
   uint64_t push(const std::string& role, const std::string& text,
                 const std::string& chat = "", uint64_t turnId = 0) {
+    std::vector<std::string> pictures;
+    if (role == "assistant") pictures = replyPictures().take(chat);
     std::lock_guard<std::mutex> lk(mu_);
+    for (size_t i = 0; i + 1 < pictures.size(); ++i)
+      entries_.push_back(Entry{++lastSeq_, vclock::epoch(), role, pictures[i], chat, turnId, pictures[i]});
     const uint64_t seq = ++lastSeq_;
-    entries_.push_back(Entry{seq, vclock::epoch(), role, text, chat, turnId});
+    entries_.push_back(Entry{seq, vclock::epoch(), role, text, chat, turnId, pictures.empty() ? std::string() : pictures.back()});
     // A reply no web turn is waiting for (a sub-agent's result, its acknowledgement, a
     // routine's message): the page's watcher re-reads the history when this moves.
     if (role == "assistant" && turnId == 0) asyncSeq_++;
@@ -99,13 +141,19 @@ class ReplyBuffer {
   // separate locked queries) also closes the window where this turn's own reply could
   // land between two calls and be skipped in favour of a later turn's. turnId 0 never
   // matches as "own", so user rows and non-web deliveries are excluded.
-  TurnMatch matchWebTurn(uint64_t turnId, const std::string& chat, std::string& outText) const {
+  // `outFile`: the picture that reply shows ("" for none).
+  TurnMatch matchWebTurn(uint64_t turnId, const std::string& chat, std::string& outText, std::string* outFile = nullptr) const {
     std::lock_guard<std::mutex> lk(mu_);
     bool own = false, later = false;
     for (const auto& e : entries_) {
       if (e.role != "assistant" || e.chat != chat) continue;
-      if (turnId != 0 && e.turnId == turnId) { outText = e.text; own = true; }  // last wins
-      else if (e.turnId > turnId) later = true;
+      if (turnId != 0 && e.turnId == turnId) {   // last wins
+        outText = e.text;
+        if (outFile) *outFile = e.file;
+        own = true;
+      } else if (e.turnId > turnId) {
+        later = true;
+      }
     }
     if (own) return TurnMatch::Own;
     return (later || (turnId != 0 && turnId <= endedTurn_)) ? TurnMatch::Later : TurnMatch::None;
@@ -126,7 +174,8 @@ class ReplyBuffer {
       j += "{\"seq\":" + std::to_string(e.seq) +
            ",\"ts\":" + std::to_string(e.tsEpoch) +
            ",\"role\":" + jsonString(e.role) +
-           ",\"text\":" + jsonString(e.text) + "}";
+           ",\"text\":" + jsonString(e.text) +
+           (e.file.empty() ? std::string() : ",\"file\":" + jsonString(e.file)) + "}";
     }
     j += "]";
     return j;

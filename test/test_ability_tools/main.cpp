@@ -4,10 +4,14 @@
 
 #include <ArduinoJson.h>
 
+#include <set>
 #include <string>
 
 #include "nimbus/harness/plain/ability_gate.h"
 #include "nimbus/harness/plain/image_tool.h"
+#include "nimbus/orch/file_store.h"
+#include "nimbus/orch/own_name.h"
+#include "nimbus/orch/path_rules.h"    // kStoreNameMax
 #include "nimbus/orch/turn_images.h"   // sniffImageMime
 
 namespace orch = nimbus::orch;
@@ -167,6 +171,33 @@ void test_the_ending_follows_the_bytes_never_the_wish() {
   isText("", image::fileExt(orch::sniffImageMime((const uint8_t*)"<html>", 6)));
 }
 
+// A picture's own name: six signs drawn for it, so a deleted picture's name does not come back with another one.
+void test_a_picture_has_a_name_of_its_own() {
+  isText("cat-000000", orch::ownName("cat", 0));
+  isText("cat-100000", orch::ownName("cat", 1));
+  std::set<std::string> given;
+  uint32_t drawn = 7;
+  for (int i = 0; i < 5000; ++i) {
+    drawn = drawn * 1664525u + 1013904223u;   // any draws at all
+    const std::string name = orch::ownName("cat", drawn);
+    TEST_ASSERT_EQUAL_size_t(10, name.size());
+    TEST_ASSERT_TRUE_MESSAGE(name.find_first_not_of("0123456789bcdfghjkmnpqrstvwxyz", 4) == std::string::npos, name.c_str());
+    TEST_ASSERT_TRUE_MESSAGE(given.insert(name).second, name.c_str());
+  }
+}
+
+// The store is asked after the picture was paid for, so it has to take the name: with every ending, also where the name
+// was taken a hundred times.
+void test_the_store_takes_every_own_name() {
+  for (size_t n : {1u, 31u, 32u, 33u, 40u, 200u})
+    for (const char* mime : {"image/jpeg", "image/png", "image/webp"}) {
+      const std::string name = image::fileName(orch::ownName(std::string(n, 'x'), 0xffffffffu), 99, mime);
+      TEST_ASSERT_TRUE_MESSAGE(orch::FileStore::validSegment(name, orch::kStoreNameMax), name.c_str());
+      isText(name.c_str(), orch::validSegmentFor(name, orch::kStoreNameMax));
+    }
+  isText("a-cat-on-a-roof-in-the-old-town-000000", orch::ownName("a-cat-on-a-roof-in-the-old-town-of-graz", 0));
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_the_tool_is_there_only_while_the_ability_can_be_used);
@@ -177,5 +208,7 @@ int main(int, char**) {
   RUN_TEST(test_a_picture_that_was_not_made_says_why_and_the_account_stays_the_owners);
   RUN_TEST(test_the_name_comes_from_the_ask_or_the_prompt);
   RUN_TEST(test_the_ending_follows_the_bytes_never_the_wish);
+  RUN_TEST(test_a_picture_has_a_name_of_its_own);
+  RUN_TEST(test_the_store_takes_every_own_name);
   return UNITY_END();
 }

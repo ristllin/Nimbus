@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "hosted_photos.h"
+#include "hosted_voice.h"
 #include "nimbus/harness/plain/forwarded.h"   // E2-SML2 W1: a forward's words are data
 #include "nimbus/tg_updates.h"
 #include "tg_access.h"
@@ -27,8 +28,13 @@ struct TgInboundIo {
   std::function<void(const std::string& chat, const std::string& text)> send;
   // A turn that brings photos: its caption and the photos (an album arrives together).
   std::function<void(const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos)> photoTurn;
-  // Download one Telegram file. False leaves the reason in `err`.
-  std::function<bool(const std::string& fileId, std::string& bytes, std::string& err)> fetchFile;
+  // Download one Telegram file: a photo, and a voice note, each with its own limit (kImagePartBytes, kVoiceNoteMax).
+  // False leaves the reason in `err`.
+  using Fetch = std::function<bool(const std::string& fileId, std::string& bytes, std::string& err)>;
+  Fetch fetchFile, fetchVoice;
+  // Lane E2-HST1: what a voice note is answered with while nobody listens ("" = its turn hears it). Asked for each note,
+  // right before its download; from the poll thread.
+  std::function<std::string()> voiceLine;
   // A forwarded message goes in as data and marks its turn (plain/forwarded.h, E2-SML2 W1). False only where the
   // earlier engine serves this instance: its turns are as they were.
   bool forwardsAsData = true;
@@ -78,8 +84,10 @@ inline const char* tgAttachmentWord(nimbus::tg::Attachment::Kind k) {
 }
 inline std::string tgCaptionTurn(const nimbus::tg::Update& u, const TgInboundIo& io) {
   if (u.attachment.kind == nimbus::tg::Attachment::Kind::None) return tgWords(u, io);
+  const bool hears = io.fetchVoice && u.attachment.kind == nimbus::tg::Attachment::Kind::Voice;   // it could have been read
   return tgWords(u, io) + "\n\n[The sender also attached a " + tgAttachmentWord(u.attachment.kind) +
-         " to this message. It did not reach you: this assistant reads only text and photos here. "
+         " to this message. It did not reach you: " +
+         (hears ? "it could not be written down. " : "this assistant reads only text and photos here. ") +
          "Say so, and do not guess what it holds.]";
 }
 
@@ -90,9 +98,9 @@ inline bool isTgPhoto(const nimbus::tg::Attachment& a) {
   return a.kind == K::Document && a.mime.rfind("image/", 0) == 0;
 }
 
-// One approved update's photo: fetched now (this thread owns the poll transport); a
+// One approved update's photo or voice note: fetched now (this thread owns the poll transport); a
 // fetch that failed still reaches the turn, as its reason.
-inline PhotoIn fetchTgPhoto(const nimbus::tg::Attachment& a, const TgInboundIo& io) {
+inline PhotoIn fetchTgFile(const nimbus::tg::Attachment& a, const TgInboundIo::Fetch& fetch) {
   PhotoIn p;
   static constexpr const char* kTooMany = "too many photos are waiting for their turn; send it again in a while";
   if (!photoBudget().hasRoom()) {   // not even downloaded
@@ -100,7 +108,7 @@ inline PhotoIn fetchTgPhoto(const nimbus::tg::Attachment& a, const TgInboundIo& 
     return p;
   }
   std::string err, bytes;
-  if (!io.fetchFile || !io.fetchFile(a.fileId, bytes, err)) {
+  if (!fetch || !fetch(a.fileId, bytes, err)) {
     p.why = err.empty() ? "the download failed" : err;
     p.tooLarge = err == nimbus::orch::kMediaTooLarge;   // Telegram::fetchFile's own reason
     return p;
@@ -124,9 +132,30 @@ inline size_t collectTgPhotos(const std::vector<nimbus::tg::Update>& ups, size_t
     if (!same || !isTgPhoto(u.attachment) || photos.size() >= nimbus::orch::kTurnImageMax) break;
     if (!captioned) caption = tgWords(u, io);   // the album's one caption; a forward is marked without one too
     captioned = captioned || !u.text.empty();
-    photos.push_back(fetchTgPhoto(u.attachment, io));
+    photos.push_back(fetchTgFile(u.attachment, io.fetchFile));
   }
   return i - 1;
+}
+
+// Lane E2-HST1: a voice note on engine 2, brought here (this thread owns the poll transport) and written down by its turn,
+// inside the limits. One that did not arrive runs its own words, when it has some, like any attachment that did not.
+inline bool serveVoice(const nimbus::tg::Update& u, const TgInboundIo& io) {
+  const std::string words = u.text.empty() ? std::string() : tgCaptionTurn(u, io);
+  std::string line = io.voiceLine ? io.voiceLine() : std::string();
+  PhotoIn p;
+  p.tooLarge = u.attachment.fileSize > kVoiceNoteMax;   // by the reported size: not even downloaded
+  if (line.empty() && !p.tooLarge) p = fetchTgFile(u.attachment, io.fetchVoice);
+  const bool here = p.bytes && p.bytes->size() <= kVoiceNoteMax;
+  if (line.empty() && !here) line = p.tooLarge || p.bytes ? kVoiceTooLong : kVoiceNotReceived;
+  if (!line.empty()) {
+    if (io.send) io.send(u.chatId, line);
+    if (words.empty() || !io.turn) return false;
+    io.turn(u.chatId, words);
+    return true;
+  }
+  p.note = std::make_shared<const VoiceNote>(VoiceNote{u.text, u.forwarded, u.forwardedFrom});
+  io.photoTurn(u.chatId, words, {p});
+  return true;
 }
 
 // One admitted update: a photo turn (its album collected), a text turn (with a note
@@ -142,6 +171,11 @@ inline size_t serveOne(const std::vector<nimbus::tg::Update>& ups, size_t i, con
     io.photoTurn(u.chatId, caption, photos);
     st.turns++;
     return last;
+  }
+  const bool voice = u.attachment.kind == nimbus::tg::Attachment::Kind::Voice && !u.edited;
+  if (voice && io.forwardsAsData && io.photoTurn) {   // forwardsAsData: engine 2 serves this instance
+    st.turns += serveVoice(u, io) ? 1 : 0;
+    return i;
   }
   const bool attached = u.attachment.kind != nimbus::tg::Attachment::Kind::None && !u.edited;
   if (!u.text.empty() && io.turn) {

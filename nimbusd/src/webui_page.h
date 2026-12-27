@@ -1799,6 +1799,7 @@ function _abLines(){Object.values(ABL||{}).forEach(a=>{
   go.onclick=()=>{_goSub(m[2]==='Usage'?'usage':'llm');return false;};});}
 function _abKey(w){const p=ORCH&&ORCH.providers&&ORCH.providers[w];return w==='tavily'?!!(ORCH&&ORCH.hasTav):!!(p&&p.hasKey);}
 function _abLine(a){
+  if(a.why)return a.why;
   if(a.state==='no_key')return a.id==='voice_out'?'Nothing can speak right now. Replies come as text.':'Nothing can do this yet. Add a Cumulo key or an OpenAI key under Models.';
   if(a.state==='not_told')return 'Your assistant tells you the price first, then starts to use it.';
   if(a.state==='paused')return 'Paused: '+_abWhy(a.now);
@@ -6757,7 +6758,7 @@ inline constexpr size_t kWebUiPartCount = sizeof(kWebUiParts) / sizeof(kWebUiPar
 
 // The version of the script fragment: its tag asks for it by this name, so a browser may keep it
 // (nimbus/net/page_split.h).
-inline constexpr char kWebUiScriptV[] = "00d366f95479";
+inline constexpr char kWebUiScriptV[] = "ae542705e43f";
 
 // The brand mark served at GET /logo.svg (favicon + sidebar orb), verbatim
 // from include/web/ui_logo.h.

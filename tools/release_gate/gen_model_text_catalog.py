@@ -156,6 +156,8 @@ NON_MODEL_FILES: dict = {
     # Named before they exist (design v6.5.0, step 0b): lane E2-HST1 writes them and does not own this file.
     "nimbusd/src/hosted_image.h": "E2-HST1: pictures on a hosted Nimbus: the request, the answer and the store; the "
     "tool's words are plain/image_tool.h",
+    "nimbusd/src/hosted_paid.h": "E2-HST1: the one door every paid request beside the chat leaves by: the HTTP method, "
+    "header names and auth scheme, never sent to a model",
     "nimbusd/src/hosted_voice.h": "E2-HST1: voice notes on a hosted Nimbus: the request pieces and the lines to the person "
     "who sent one (not heard, too long, switched off), sent to the chat; never system text or a tool result (those are "
     "plain/texts.h)",
@@ -294,6 +296,8 @@ NON_MODEL_FILES: dict = {
     "a tool result; engine-1 images never call them",
     "src/agent/migrate_device.cpp": "E2-MIG: the earlier engine's import; its literals are log lines and the test "
     "console's TXASIDE answers (test builds), never sent to a model",
+    "nimbusd/src/waiting_messages.h": "E2-MOV1: the messages that wait behind a turn, kept on the volume; its two lines "
+    "go to the person who sent one, in the chat; never system text or a tool result",
     "nimbusd/src/engine2_parity.h": "E2-P-HOST2: the hosted daemon's engine-2 parts: the owner-facing binding lines "
     "in the instance's words (sent to the owner's chat, never stored or shown to a model) and the JobEngine's "
     "persist outcome markers '[saved: ...]' and '[persist FAILED: ...]', byte for byte the device's "
@@ -379,7 +383,9 @@ E2_CEILINGS = {
     # Lane E2-ABL1 (27 Dec 2026, design v6.5.0 step 0b, ordered by the coordinator): by exactly PC-0776, the results and
     # refusals of a search and a picture over the ability table and of a hosted voice note (each shown only in its case),
     # and PC-0792, the four lines the order of the review names (147 B; each shown only in its case).
-    "tool_results": 14950,
+    # Lane E2-HST1 (27 Dec 2026, ordered by the coordinator): by exactly PC-0782, nimbusd/src/hosted_speech.h, why a hosted
+    # reply could not be spoken (each reason shown only in its case; the request's field names count too).
+    "tool_results": 15304,
     "probe": 1536,  # ruling 33: the qualified probe prompt (1,296 B) is used byte for byte
     "summarizer": 1024,
     "tool_descriptions": 13312,
@@ -420,6 +426,9 @@ E2_EXTRA_SOURCES: tuple = (
     ("nimbusd/src/hosted_e2_device.h", "tool_results"),
     # E2-P-OUT1: send and speak (their argument and kind words; the result lines are texts.h).
     ("src/agent/tools_plain_send.h", "tool_results"),
+    # E2-HST1: why a reply could not be spoken, read behind "voice note not delivered: " (the device's twin is
+    # src/agent/adapters/audio_tts.cpp), and the request's field names.
+    ("nimbusd/src/hosted_speech.h", "tool_results"),
     # E2-ABL1: image_generate's description, schema, results and refusals, one copy for the device and a hosted Nimbus.
     ("lib/harness/include/nimbus/harness/plain/image_tool.h", "tool_results"),
     # E2-P-OUT2: the files_admin and media tools over engine 1's handlers: their descriptions (namespace

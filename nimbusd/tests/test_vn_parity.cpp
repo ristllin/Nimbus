@@ -941,8 +941,13 @@ static void testTelegramPhotos(ndtest::Ctx& c) {
   nimbus::tg::Update voice;
   voice.chatId = "123";
   voice.attachment.kind = nimbus::tg::Attachment::Kind::Voice;
+  io.voiceLine = [] { return std::string(kVoiceNobody); };
   routeTelegramUpdates({voice}, access, io, 1000);
-  c.ok(has(sent, "text and photos"), "a voice note is told what this bot reads, never silence");
+  c.eq(sent, kVoiceNobody, "a voice note nobody can hear is answered, never silence");
+  c.ok(turns == 0 && fetched == 0, "and neither fetched nor a turn");
+  io.forwardsAsData = false;
+  routeTelegramUpdates({voice}, access, io, 1000);
+  c.ok(has(sent, "text and photos"), "on the earlier engine: what this bot reads");
 }
 
 
@@ -1177,6 +1182,7 @@ static void testTelegramRest(ndtest::Ctx& c) {
     u.text = "what is the total on this invoice?";
     u.attachment.kind = kase.kind;
     u.attachment.fileId = "F";
+    io.forwardsAsData = kase.kind != K::Voice;   // engine 2 hears a voice note (test_hosted_voice); the earlier one does not
     routeTelegramUpdates({u}, access, io, 2000);
     c.eqi((long)turnTexts.size(), 1, std::string(kase.word) + ": the words reach a turn");
     c.ok(!turnTexts.empty() && has(turnTexts[0], "what is the total") && has(turnTexts[0], kase.word),

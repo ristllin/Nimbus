@@ -95,11 +95,11 @@ inline void syncDir(const std::string& dir) {
 // use (tmp->rename), so a crash leaves either the previous good file or the new
 // one, never a half-written or empty one (a rename that lands before its bytes do
 // is exactly the empty-file-after-power-loss case, so the fsync is not optional).
-inline bool writeFileAtomic(const std::string& path, const std::string& bytes) {
+inline bool writeFileAtomic(const std::string& path, const std::string& bytes, mode_t mode = 0644) {
   const std::string dir = dirOf(path);
   if (!dir.empty() && !mkdirs(dir)) return false;
   const std::string tmp = path + ".tmp";
-  const int fd = ::open(tmp.c_str(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
+  const int fd = ::open(tmp.c_str(), O_CREAT | O_WRONLY | O_TRUNC, mode);
   if (fd < 0) return false;
   const bool wrote = writeAll(fd, bytes) && ::fsync(fd) == 0;
   ::close(fd);
@@ -126,13 +126,17 @@ class PosixEpiFs : public nimbus::orch::EpiFs {
     // implementation-defined - correct on libc++ (macOS), but 0 on some libstdc++
     // (the daemon's Linux runtime), which would corrupt every index offset and
     // break the cold/large-history read path. The device impl uses file size too.
-    const long off = size(path);
+    // E2-MOV1: a last line a kill or a full volume cut short gets its end first. A record written on that line is
+    // unreadable with it.
+    const long was = size(path);
+    const std::string open = was > 0 && readRange(path, was - 1, 1) != "\n" ? "\n" : "";
     std::ofstream f(path, std::ios::binary | std::ios::app);
     if (!f) return -1;
-    f.write(bytes.data(), (std::streamsize)bytes.size());
+    const std::string line = open + bytes;
+    f.write(line.data(), (std::streamsize)line.size());
     f.flush();
     if (!f) return -1;
-    return off;
+    return was + (long)open.size();
   }
 
   std::string readAll(const std::string& path) const override {

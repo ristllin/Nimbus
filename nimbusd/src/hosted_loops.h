@@ -340,18 +340,11 @@ class HostedLoops {
     return now;
   }
   agent::plain::ToolOutput registryDispatch(const agent::plain::ToolCall& c, const agent::plain::TurnCtx& t) const {
-    agent::plain::ToolOutput o;
-    o.id = c.id;
-    o.name = c.name;
     static const nimbus::orch::ToolRegistry kNone;
     static const nimbus::orch::Principal kNobody;
     JsonDocument args;
     (void)deserializeJson(args, c.argsJson, DeserializationOption::NestingLimit(64));
-    const nimbus::orch::ToolResult r =
-        (scheduleReg_ ? *scheduleReg_ : kNone).dispatch(c.name, args.as<JsonObjectConst>(), t.who ? *t.who : kNobody);
-    o.isError = !r.success;
-    o.text = r.success ? r.output : r.error;
-    return o;
+    return toolOutputOf(c, (scheduleReg_ ? *scheduleReg_ : kNone).dispatch(c.name, args.as<JsonObjectConst>(), t.who ? *t.who : kNobody));
   }
 
   // Why this routine may not be created ("" = it may).

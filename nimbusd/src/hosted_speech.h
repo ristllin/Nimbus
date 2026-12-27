@@ -1,0 +1,158 @@
+#pragma once
+#include <ArduinoJson.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../../src/agent/tools_plain_send.h"   // VoiceSent
+#include "hosted_paid.h"
+#include "nimbus/orch/ability_route.h"
+#include "nimbus/orch/clip_probe.h"
+#include "nimbus/orch/seam_meter.h"
+#include "nimbus/orch/voice_notes.h"   // the split, the caps, what a whole clip is
+#include "nimbus/orch/voice_route.h"   // voiceRefusalWhy
+
+// hosted_speech - a reply sent as a voice note in Telegram (lane E2-HST1, design v6.5.0 B4): the hosted twin of the
+// device's src/agent/adapters/audio_tts.cpp and voice_reply.cpp. Only when the assistant sends kind voice, the owner's
+// "Spoken replies" are on and somebody can speak; else the words go as text (hosted_send.h). Whose key pays, and in which
+// voice, is nimbus/orch/ability_route.h's. A clip is never stored. Engine thread only.
+namespace nimbusd {
+
+// Mistral puts the sound into its answer as base64. "" for anything that is not whole.
+inline std::string fromBase64(const char* s, size_t n) {
+  std::string out;
+  uint32_t bits = 0;
+  int have = 0;
+  while (n && s[n - 1] == '=') --n;
+  if (n % 4 == 1) return std::string();
+  out.reserve(n * 3 / 4);
+  for (size_t i = 0; i < n; ++i) {
+    static const std::string kSigns = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const size_t v = kSigns.find(s[i]);
+    if (v == std::string::npos) return std::string();
+    bits = bits << 6 | uint32_t(v);
+    if ((have += 6) < 8) continue;
+    have -= 8;
+    out += char(bits >> have & 0xFF);
+  }
+  return out;
+}
+
+struct HostedMouth {
+  static constexpr size_t kClipMax = 2u * 1024 * 1024;   // one note is about 220 KB
+
+  PaidDoor door;
+  std::function<nimbus::orch::AbilityView()> view;
+  std::function<void()> gone;                    // Cumulo refused its last way: closed until its next list
+  std::string voice, voiceFor;                   // ttsVoice, and the provider it was chosen for (ttsProv)
+  // One upload to the chat; false when it did not go.
+  std::function<bool(const std::string& chat, const std::string& mp3)> upload;
+  std::function<std::string()> receipt;          // Telegram's id of that message
+  std::function<bool()> paused;                  // the limit is reached: no further paid call
+
+  // The words as one to four notes, in order. It stops at the first that does not arrive.
+  agent::plainsend::VoiceSent say(const std::string& chat, const std::string& text) const {
+    namespace o = nimbus::orch;
+    agent::plainsend::VoiceSent s;
+    const o::VoicePlan plan = o::planVoiceNotes(text);
+    s.why = plan.refusal;
+    const uint32_t start = paidNow();
+    for (size_t i = 0; i < plan.notes.size(); ++i) {
+      if (paused && paused()) return s.why = "paid calls are paused", s;
+      if (!o::voiceNoteFits(paidNow() - start, i, o::textChars(plan.notes[i]))) return s.why = o::voiceBudgetText(), s;
+      const std::string mp3 = clip(plan.notes[i], s);
+      if (mp3.empty()) return s;
+      if (!upload(chat, mp3)) return s.why = "Telegram did not accept it", s;
+      if (!s.notesSent++) s.receipt = receipt();
+    }
+    s.delivered = s.notesSent > 0;
+    return s;
+  }
+
+ private:
+  static PaidPost request(const nimbus::orch::AbilityRoute& r, const std::string& voiceId, const std::string& text) {
+    ArduinoJson::JsonDocument d;
+    d["model"] = r.model;
+    d["input"] = text;
+    d["voice"] = voiceId;
+    if (!mistral(r)) d["response_format"] = "mp3";   // Mistral makes MP3 by itself
+    PaidPost p;
+    p.contentType = "application/json";
+    serializeJson(d, p.body);
+    p.timeoutMs = nimbus::orch::ttsDeadlineMs(nimbus::orch::textChars(text));
+    p.maxBytes = kClipMax;
+    return p;
+  }
+  static bool mistral(const nimbus::orch::AbilityRoute& r) { return r.wire == nimbus::orch::AbilityWire::MistralSpeech; }
+
+  // One note's sound, or "" with why. Where the last way is not there any more, nobody speaks: the words go as text.
+  std::string clip(const std::string& text, agent::plainsend::VoiceSent& s) const {
+    namespace o = nimbus::orch;
+    std::string mp3;
+    s.why = "no voice provider key is set";
+    s.account = s.nothingSpeaks = true;
+    const bool closed = o::eachRoute(o::Ability::VoiceOut, view(), [&](const o::AbilityRoute& r) {
+      const PaidAnswer a = postPaid(door, r, o::PaidSeam::Tts, request(r, o::voiceName(r, "", voice, voiceFor), text));
+      // Billed by the length of the text; sent and never answered, it may have been billed too.
+      if (a.end == PaidAnswer::End::Answered || a.end == PaidAnswer::End::NoAnswer)
+        o::meterSpeech(r, text.size());
+      mp3 = read(r, text, a, s);
+      std::fprintf(stderr, "[nimbusd] spoken reply: %s %s, %zu characters: %zu bytes %s\n", o::whoSlug(r.who), r.model.c_str(),
+                   text.size(), mp3.size(), s.why.c_str());
+      return a.tried;
+    });
+    if (closed && gone) gone();
+    return mp3;
+  }
+
+  static std::string read(const nimbus::orch::AbilityRoute& r, const std::string& text, const PaidAnswer& a,
+                          agent::plainsend::VoiceSent& s) {
+    namespace o = nimbus::orch;
+    using End = PaidAnswer::End;
+    s.account = a.end == End::Parked || a.end == End::Refused;
+    s.nothingSpeaks = a.end == End::Refused && o::nextAttempt(a.tried.status, a.tried.code);
+    s.why.clear();
+    if (a.end == End::Answered) return sound(r, text, a.resp, s.why);
+    if (a.end == End::Parked) s.why = a.parked;
+    if (a.end == End::NotSent) s.why = "could not reach the voice provider";
+    if (a.end == End::NoAnswer) s.why = "the voice provider did not answer in time";
+    if (a.end == End::Refused) s.why = o::voiceRefusalWhy(a.tried.status, a.resp.body, a.tried.code);
+    return std::string();
+  }
+
+  // Only a whole clip is sent: a cut one, or bytes that are no sound, are never passed on as the reply.
+  static std::string sound(const nimbus::orch::AbilityRoute& r, const std::string& text, const agent::HttpResponse& resp,
+                           std::string& why) {
+    namespace o = nimbus::orch;
+    o::ClipRead rd;
+    rd.mistral = mistral(r);
+    rd.textChars = o::speechChars(text);
+    std::string mp3 = resp.body;
+    if (rd.mistral) {
+      ArduinoJson::JsonDocument d;
+      (void)deserializeJson(d, resp.body);
+      const std::string sent = d["audio_data"] | "";
+      mp3 = fromBase64(sent.data(), sent.size());
+    }
+    o::ClipProbe probe(o::ClipFormat::Mp3);
+    probe.feed(reinterpret_cast<const uint8_t*>(mp3.data()), mp3.size());
+    rd.bytes = mp3.size();
+    rd.writesOk = true;
+    rd.endSeen = !resp.tooLong;
+    rd.shapeReadable = probe.readable();
+    rd.shapeEnds = probe.endsOnBoundary();
+    rd.clipMs = probe.durationMs();
+    const bool isMp3 = mp3.compare(0, 3, "ID3") == 0 || (mp3.size() > 1 && mp3[0] == '\xFF' && (mp3[1] & '\xE0') == '\xE0');
+    if (!isMp3 || !o::clipWhole(rd)) {
+      why = isMp3 ? o::clipCutText(rd) : "no audio came back";
+      return std::string();
+    }
+    return mp3;
+  }
+};
+
+}  // namespace nimbusd

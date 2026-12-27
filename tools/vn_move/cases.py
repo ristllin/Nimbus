@@ -1,0 +1,288 @@
+"""What once went wrong, or nearly did, each as a small life of its own: a cleared conversation, a start that was refused,
+a move that was cut, messages that wait at a stop, and photos sent on this release and seen after the way back."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+
+import holds
+import talk
+from daemons import NEW, Daemon
+from holds import WEB, need
+from talk import MEMBER_TG, OWNER_TG
+
+PAGE, PHONE, MEMBER = WEB, str(OWNER_TG), str(MEMBER_TG)
+
+
+class Instance:
+    """One volume, and what is said to the releases that run on it."""
+
+    def __init__(self, runner, name: str) -> None:
+        self.runner, self.p = runner, runner.provider
+        self.dir = runner.work / "runs" / name
+        shutil.rmtree(self.dir, ignore_errors=True)
+        self.data = self.dir / "data"
+        self.data.mkdir(parents=True)
+        (self.data / "config.env").write_text(f"NIMBUSD_TG_CHAT_ID={OWNER_TG}\n")
+
+    @contextmanager
+    def on(self, version: str, days_ago: int = 0) -> Iterator[Daemon]:
+        d = self.runner.start(version, self.data, days_ago)
+        yield d
+        d.stop()
+
+    def tell(self, d: Daemon, chat: str, text: str) -> str:
+        """A message in a chat; the request it became, as text."""
+        first = len(self.p.requests)
+        if chat == PAGE:
+            answer = d.say(text)
+            need("Understood" in answer, f"no answer to {text!r}: {answer!r}")
+        else:
+            talk.telegram(self.p, d, int(chat), text)
+        asked = [r for r in self.p.requests[first:] if r.get("tools")]
+        return json.dumps(asked[0], ensure_ascii=False)
+
+    def clear(self, d: Daemon, chat: str) -> bool:
+        """/clear in a chat; False: the release does not let that person."""
+        if chat == PAGE:
+            d.say("/clear yes")
+        else:
+            sent = len(self.p.sent)
+            self.p.telegram(int(chat), "/clear yes")
+            talk.wait_for(lambda: len(self.p.sent) > sent, "the answer to /clear")
+        return any(holds.is_clear(r) for r in holds.history(self.data, (chat,), ("message", "log")))
+
+    def search(self, d: Daemon, chat: str, query: str) -> str:
+        """The assistant's search, run in that chat."""
+        if chat == PAGE:
+            return talk.do(self.p, d, "search", query=query)
+        self.p.results.clear()
+        sent = len(self.p.sent)
+        self.p.telegram(int(chat), talk.order("search", query=query))
+        talk.wait_for(lambda: self.p.results and len(self.p.sent) > sent, f"a search in chat {chat}")
+        return self.p.results[-1]
+
+    def turns(self) -> list[holds.Turn]:
+        """The owner's conversation on this release's store."""
+        return holds.stored(self.data)
+
+
+# ---- /clear ---------------------------------------------------------------------------------------------------
+SAID = {
+    PAGE: ("The surprise party for Ines is on the ninth.", "surprise party Ines"),
+    PHONE: ("My doctor used the word sarcoid on Monday.", "doctor word sarcoid"),
+    MEMBER: ("My sister marries in Lisbon in October.", "sister marries Lisbon"),
+}
+
+
+def cleared(runner) -> str:
+    """A chat that was cleared on an old release stays cleared, in the conversation and in search, and the others lose
+    nothing. The owner's page and Telegram chat are one conversation on this release; the member's is another."""
+    for path in (("v4.5.13",), ("v5.2.1",), ("v4.5.13", "v5.2.1")):
+        for where in SAID:
+            one, gone = Instance(runner, f"cleared-{'-'.join(path)}-{where}"), where
+            for i, version in enumerate(path):
+                with one.on(version, len(path) - i) as d:
+                    if i == 0:
+                        talk.chats(d)
+                        for chat, (text, _) in SAID.items():
+                            one.tell(d, chat, text)
+                        if not one.clear(d, where):
+                            need(where == MEMBER, f"{version} did not clear {where}")
+                            gone = "no chat"  # there only the owner may clear
+                    for chat in SAID:
+                        one.tell(d, chat, f"Fresh words on {version}.")
+            with one.on(NEW) as d:
+                for chat in SAID:
+                    _look(one, d, chat, gone, " then ".join(path))
+                if where == PAGE:
+                    _clear_here(one, d)
+    return "what was cleared stays away and nothing else does: 3 chats on v4.5.13, on v5.2.1 and on both one after the other"
+
+
+def _look(one: Instance, d: Daemon, chat: str, where: str, path: str) -> None:
+    request = one.tell(d, chat, "What do you know now?")
+    for other, (text, query) in SAID.items():
+        mine = other != where and (other == chat or MEMBER not in (other, chat))
+        what = f"cleared on {path} in {where}: {other}'s words, asked in {chat}"
+        need((text in request) == mine, f"{what}: in the request: {text in request}")
+        found = one.search(d, chat, query)
+        need((text in found) == mine, f"{what}: search says {found!r}")
+
+
+def _clear_here(one: Instance, d: Daemon) -> None:
+    """The same on this release, by the page's button and by the command."""
+    for how in ("button", "command"):
+        one.tell(d, PAGE, f"The {how} is green.")
+        if how == "button":
+            talk.post(d, "/api/orch", clearConv=1)
+        else:
+            one.clear(d, PAGE)
+        request = one.tell(d, PAGE, "And now?")
+        need(f"The {how} is green." not in request, f"the {how} did not clear the conversation")
+
+
+# ---- a start that was refused, and one that was cut --------------------------------------------------------------
+def refused(runner) -> str:
+    """Something is in the way of the move: the instance answers on the earlier engine and says why. When the way is free
+    it moves, and has what was said in between, once."""
+    one = Instance(runner, "refused")
+    with one.on("b6f9802", 1) as d:
+        one.tell(d, PAGE, "The tent is in the attic.")
+        one.tell(d, PHONE, "It has six poles.")
+    day = next((one.data / "mem" / "episodic").glob("[0-9]*.jsonl")).name
+    block = one.data / "before-v6.part" / "episodic" / f"{day}.tmp"
+    block.mkdir(parents=True)
+    (block / "x").write_text("in the way")
+    with one.on(NEW) as d:
+        state = d.get("/api/state")
+        need(state["engine"] == 1 and bool(state.get("engine2Refused")), "the start was not refused")
+        why = state["engine2Refused"]
+        one.tell(d, PAGE, "The gate code is 9921.")
+    shutil.rmtree(one.data / "before-v6.part")
+    with one.on(NEW) as d:
+        state = d.get("/api/state")
+        need(state["engine"] == 2 and not state.get("engine2Refused"), f"still refused: {state.get('engine2Refused')}")
+        _in_order(one.tell(d, PAGE, "What is where?"), "the tent is in the attic", "six poles", "gate code is 9921")
+    return f"refused ({why}), answered, and moved at the next start"
+
+
+def _in_order(request: str, *parts: str) -> None:
+    low = request.lower()
+    places = [low.find(p) for p in parts]
+    need(-1 not in places and places == sorted(places), f"{parts} stand at {places} in the request")
+    need(all(low.count(p) == 1 for p in parts), f"twice in the request: {[p for p in parts if low.count(p) != 1]}")
+
+
+def cut(runner) -> str:
+    """The first start is killed in the middle of its import, the old release runs again and somebody writes to it: the next
+    start has that too, at its place."""
+    for version in ("b6f9802", "v4.5.13", "v5.2.1"):
+        one = Instance(runner, f"cut-{version}")
+        with one.on(version, 1) as d:
+            for n in range(45):
+                one.tell(d, PAGE, talk.long_message(n))
+        shutil.copytree(one.data, one.dir / "made")
+        for _ in range(60):
+            if _killed_in_the_import(one):
+                break
+            shutil.rmtree(one.data)
+            shutil.copytree(one.dir / "made", one.data)
+        else:
+            raise holds.Failed("no kill came in the middle of the import")
+        with one.on(version) as d:
+            one.tell(d, PAGE, "The gate code is 9921.")
+        with one.on(NEW) as d:
+            request = one.tell(d, PAGE, "What is the gate code?")
+        places = [
+            request.find(w) for w in ("Entry 0043", "Entry 0044", "The gate code is 9921.", "What is the gate code?")
+        ]
+        need(-1 not in places and places == sorted(places), f"{version}: the turns stand at {places} in the request")
+        said = one.turns()
+        with one.on(NEW) as d:
+            one.tell(d, PAGE, "And now?")
+        need(one.turns()[: len(said)] == said, f"{version}: another start changed the conversation")
+        need(sum(t == ("user", "The gate code is 9921.") for t in said) == 1, f"{version}: that turn is not there once")
+    return "killed in the import, one turn on the old release, and all of it is there in its order: the three releases"
+
+
+def _killed_in_the_import(one: Instance) -> bool:
+    """`b` says that a batch is open."""
+    record, first = one.data / "mem" / "tx" / WEB / "migrated.json", one.data / "mem" / "tx" / WEB / "seg-000001.jsonl"
+    d = one.runner.start(NEW, one.data, ready=False)
+    end = time.monotonic() + 30
+    while time.monotonic() < end and not (first.exists() and first.stat().st_size > 20000):
+        pass
+    d.kill()
+    try:
+        return json.loads(record.read_text(encoding="utf-8")).get("b") == 1
+    except (OSError, ValueError):
+        return False
+
+
+# ---- messages that wait -------------------------------------------------------------------------------------------
+def waits(runner) -> str:
+    """A stop or a kill while one message is answered and three wait: each is answered, once."""
+    for how in ("stop", "kill"):
+        one = Instance(runner, f"waits-{how}")
+        with one.on("v5.2.1", 1) as d:
+            one.tell(d, PAGE, "The tent is in the attic.")
+            one.tell(d, PHONE, "It has six poles.")
+        d = runner.start(NEW, one.data)
+        sent = len(one.p.sent)
+        one.p.slow = 5.0
+        try:
+            one.p.telegram(OWNER_TG, "RUNNING message.")
+            talk.wait_for(lambda: "RUNNING" in json.dumps(one.p.requests[-1]["messages"][-1]), "the running turn")
+            one.p.telegram(OWNER_TG, "WAITING message.")
+            one.p.telegram(OWNER_TG, "WAITING picture.", photo=True)
+            d.call("/api/chat", {"text": "WAITING on the page."})
+            talk.wait_for(lambda: len(list((one.data / "waiting").glob("*.json"))) == 4, "the four on the volume")
+            getattr(d, how)()
+        finally:
+            one.p.slow = 0.0
+        texts = ("RUNNING message.", "WAITING message.", "WAITING picture.", "WAITING on the page.")
+        with one.on(NEW) as d:
+            talk.wait_for(lambda: all(any(t in x for _, x in one.turns()) for t in texts), f"the turns after a {how}")
+            talk.wait_for(lambda: not list((one.data / "waiting").glob("*")), "the last answer")
+            page = holds.settled(d, (PAGE, PHONE))
+        said = one.turns()
+        for text in texts:
+            at = [i for i, (role, x) in enumerate(said) if role == "user" and text in x]
+            need(len(at) == 1 and said[at[0] + 1][0] == "assistant", f"{how}: {text!r} stands at {at} of {len(said)}")
+            if "picture" not in text:  # the words of a photo on the page: photos()
+                need(sum(text in x for _, x in page) == 1, f"{how}: {text!r} is not on the page once")
+        phone = [s for s in one.p.sent[sent:] if "Understood" in s["body"].get("text", "")]
+        need(len(phone) == 3, f"{how}: {len(phone)} answers on Telegram for three messages")
+        asked = len(one.p.requests)
+        with one.on(NEW):
+            time.sleep(2)
+        need(len(one.p.requests) == asked, f"{how}: something was asked again at the start after that")
+    return "one turn cut and three messages waiting, by a stop and by a kill: each answered once, on the page and on Telegram"
+
+
+# ---- photos -------------------------------------------------------------------------------------------------------
+def photos(runner) -> str:
+    """Photos sent on this release. After the way back their words are on the old release's page and in its next request."""
+    for version in ("b6f9802", "v4.5.13", "v5.2.1"):
+        one = Instance(runner, f"photos-{version}")
+        with one.on(version, 1) as d:
+            one.tell(d, PAGE, "The tent is in the attic.")
+            one.tell(d, PHONE, "It has six poles.")
+        with one.on(NEW) as d:
+            _photo(
+                one, ""
+            )  # first: a request of b6f9802 holds the newest 12 rows of a chat, and a photo takes 4 of them
+            _photo(one, "Both sides of the bill.", "")
+            _photo(one, "The red valve is open.")
+        with one.on(version) as d:
+            page = " ".join(x for _, x in holds.settled(d, (PAGE, PHONE)))
+            request = one.tell(d, PHONE, "Which pictures did I send?")
+        for text in ("The red valve is open.", "Both sides of the bill."):
+            need(text in page, f"{version}: its page does not show {text!r}")
+            need(text in request, f"{version}: its next request does not hold {text!r}")
+        need(page.count("[image ") >= 4, f"{version}: its page names {page.count('[image ')} of four photos")
+    return "a photo with words, two in one message and one without words, then back to the three releases"
+
+
+def _photo(one: Instance, *words: str) -> None:
+    """One message with a photo for each of `words`; and its answer."""
+    sent, album = len(one.p.sent), f"album{time.time_ns()}" if len(words) > 1 else ""
+    for text in words:
+        one.p.telegram(OWNER_TG, text, photo=True, album=album)
+    talk.wait_for(
+        lambda: any("Understood" in s["body"].get("text", "") for s in one.p.sent[sent:]), "a word on the photo"
+    )
+
+
+CASES: dict[str, tuple[Callable[..., str], tuple[str, ...]]] = {  # each with the old releases it needs
+    "cleared conversations": (cleared, ("v4.5.13", "v5.2.1")),
+    "a refused start": (refused, ("b6f9802",)),
+    "a cut import": (cut, ("b6f9802", "v4.5.13", "v5.2.1")),
+    "messages that wait": (waits, ("v5.2.1",)),
+    "photos and the way back": (photos, ("b6f9802", "v4.5.13", "v5.2.1")),
+}

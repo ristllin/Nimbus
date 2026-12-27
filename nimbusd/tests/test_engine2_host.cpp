@@ -36,6 +36,7 @@
 //       30 days, the newest imported, a fact 18 days back found by the model's own arguments; it answered "no match /
 //       searched to the start" with no earlier rows bound), an owner-flagged Telegram chat's too, and never a member's;
 //       a member's search reads the member's own earlier rows only.
+#include <dirent.h>
 #include <sys/stat.h>
 
 #include <string>
@@ -44,7 +45,10 @@
 #include "../../test/support/scripted_provider/scripted_provider.h"
 #include "engine2_host.h"
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
+#include <set>
+#include <sstream>
 
 #include "nimbus/orch/episodic.h"
 #include "nimbus/orch/episodic_log.h"   // E2-SRCH4: the daemon's own store, hydrated as a start
@@ -882,6 +886,48 @@ void caseProgress(ndtest::Ctx& c) {
 
 }  // namespace
 
+// The names of the sub-tabs under Assistant, from the page's source.
+std::set<std::string> subTabsOf(const std::string& page) {
+  std::set<std::string> tabs;
+  for (size_t at = page.find("data-sp="); at != std::string::npos; at = page.find("data-sp=", at + 1)) {
+    const size_t from = page.find('>', at) + 1;
+    tabs.insert(page.substr(from, page.find('<', from) - from));
+  }
+  return tabs;
+}
+
+// Lane E2-HST1: a sentence that sends a person to a sub-tab names one the page has. Read from the sources, so the next
+// sentence is held to it too; what the comments say is not a person's.
+void caseSubTabs(ndtest::Ctx& c) {
+  std::printf("  (q) every sentence names a sub-tab the page has\n");
+  std::string here = __FILE__;
+  here = here.find('/') == std::string::npos ? "." : here.substr(0, here.rfind('/'));
+  const std::set<std::string> tabs = subTabsOf(slurp(here + "/../../include/web/ui_agent.h"));
+  c.ok(tabs.count("Models") && tabs.count("Usage") && tabs.count("Routines"), "the page's sub-tabs are read");
+  size_t named = 0;
+  std::string wrong;
+  DIR* d = opendir((here + "/../src").c_str());
+  while (struct dirent* e = d ? readdir(d) : nullptr) {
+    const std::string name = e->d_name;
+    if (name[0] == '.' || name == "webui_page.h") continue;
+    std::istringstream lines(slurp(here + "/../src/" + name));
+    for (std::string line; std::getline(lines, line);) {
+      const std::string words = line.substr(0, std::min(line.find("  //"), line.find("// ") == 0 ? 0 : line.size()));
+      const std::string mark = "Assistant > ";
+      for (size_t at = words.find(mark); at != std::string::npos; at = words.find(mark, at + 1)) {
+        size_t end = at + mark.size();
+        while (end < words.size() && std::isalpha((unsigned char)words[end])) ++end;
+        const std::string tab = words.substr(at + mark.size(), end - at - mark.size());
+        ++named;
+        if (!tabs.count(tab)) wrong += name + ": " + tab + "; ";
+      }
+    }
+  }
+  if (d) closedir(d);
+  c.ok(named >= 3, "sentences that name one: " + std::to_string(named));
+  c.eq(wrong, "", "and the page has it");
+}
+
 int main() {
   ndtest::Ctx c;
   std::printf("test_engine2_host\n");
@@ -908,6 +954,7 @@ int main() {
   caseResumedOrder(c);
   caseReportCut(c);
   caseProgress(c);
+  caseSubTabs(c);
   std::printf("\n%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

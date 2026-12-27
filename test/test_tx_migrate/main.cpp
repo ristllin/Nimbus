@@ -20,6 +20,7 @@
 #include "nimbus/harness/plain/texts.h"
 #include "nimbus/harness/platform.h"
 #include "nimbus/orch/request_budget.h"
+#include "nimbus/sys/breadcrumb.h"
 #include "nimbus/orch/tx/old_engine.h"
 #include "nimbus/orch/tx/search.h"
 #include "world.h"
@@ -90,6 +91,8 @@ struct World {
   tx::HeadKey head{"anthropic", "claude-sonnet-5-5", false};   // the import is sized per head (RB-H81)
   size_t budget = 0;                                            // 0: importBudgetFor(head)
   const tx::TxArena* arena = nullptr;
+  bool byRow = false;    // several chats read as one: the rows the summary holds are marked (E2-MOV1)
+  bool search = false;   // the device and the hosted daemon bind search: the note names it
 
   World() { src.reset(new StoreSource(old, kChat)); }
   tx::MigrateDeps deps() {
@@ -98,6 +101,7 @@ struct World {
     d.chatKey = kChatKey;
     d.rows = src.get();
     d.fold = old.oldFold();
+    d.fold.byRow = byRow;
     d.digest0 = answers.fn();
     d.exportText = [this](const std::string& p, const std::string& t) {
       if (refuseExport) return false;
@@ -108,6 +112,7 @@ struct World {
     d.importBudget = budget;
     d.head = head;
     d.arena = arena;
+    d.bound.search = search;
     return d;
   }
   tx::Status run(tx::MigrationOutcome& out) { return tx::migrate(deps(), out); }
@@ -338,6 +343,8 @@ void test_a_month_migrates_every_row_once() {
   TEST_ASSERT_EQUAL(0, rep.dropped);
   TEST_ASSERT_TRUE(arena.count() > 0);
 }
+
+#include "cleared.h"
 
 void test_a_chat_with_nothing_old_gets_a_marker_and_no_item() {
   World w;
@@ -756,11 +763,13 @@ struct Small {
   uint32_t seed;
   size_t rows;
   size_t budget;
+  bool search = false;
 };
 
 void fill(World& w, const Small& s) {
   w.m = month(w.old, {s.seed, s.rows, 6, 3, 5, 700});
   w.budget = s.budget;
+  w.search = s.search;
   w.answers.texts = {kGood};
 }
 
@@ -781,7 +790,8 @@ tx::MigrationOutcome resume(World& w, int maxCalls, const char* when) {
 }
 
 void test_a_power_cut_at_every_write_resumes_to_the_same_store() {
-  for (const Small s : {Small{31, 260, 3000}, Small{32, 200, 1u << 30}}) {
+  // Lane E2-MOV1: with search bound, as every real binding has it, a cut import began again beside its first part.
+  for (const Small s : {Small{31, 260, 3000}, Small{32, 200, 1u << 30}, Small{31, 260, 3000, true}}) {
     World clean;
     fill(clean, s);
     const tx::MigrationOutcome ref = clean.done("clean");
@@ -815,6 +825,58 @@ void test_a_power_cut_at_every_write_resumes_to_the_same_store() {
       TEST_ASSERT_TRUE_MESSAGE(w.answers.asks == 1, msg);   // the newest marker (its temp) is read first
     }
   }
+}
+
+// The saved plan as v6.0.0 to v6.4.1 wrote it: without the word that search is bound.
+void planOfAnEarlierVersion(World& w) {
+  for (auto& f : w.files.files) {
+    if (f.first.find("/migrated.json") == std::string::npos) continue;
+    std::string& t = f.second;
+    const size_t at = t.find(",\"bsb\":1");
+    if (at == std::string::npos) continue;
+    t.erase(at, 8);
+    const size_t z = t.rfind(",\"z\":\"");
+    char sum[16];
+    std::snprintf(sum, sizeof sum, "%08x", (unsigned)nimbus::sys::crc32((const uint8_t*)t.data(), z));
+    t.replace(z + 6, 8, sum);
+  }
+}
+
+// Lane E2-MOV1: a store such a version left with the start of its import twice. Nothing looks for it and nothing
+// removes it: a later start leaves every stored item as it is, and brings in only what is new, once.
+void test_a_store_with_a_doubled_import_is_left_as_it_is() {
+  const Small s{31, 260, 3000, true};
+  World clean, w;
+  fill(clean, s);
+  clean.done("clean");
+  fill(w, s);
+  w.files.killAtAppend = (long)clean.files.appends - 2;
+  tx::MigrationOutcome out;
+  try {
+    (void)w.run(out);
+    TEST_FAIL_MESSAGE("the import was not cut");
+  } catch (const txb::Killed&) {
+  }
+  w.files.clearFaults();
+  planOfAnEarlierVersion(w);
+  w.done("resumed as the earlier version did");
+  const std::vector<tx::Item> doubled = w.items();
+  TEST_ASSERT_TRUE_MESSAGE(doubled.size() > clean.items().size(), "the import is not there twice");
+  const auto files = w.files.files;
+  for (int i = 0; i < 2; ++i) {
+    out = w.done("a later start");
+    TEST_ASSERT_EQUAL(0, out.imported);
+    TEST_ASSERT_TRUE_MESSAGE(files == w.files.files, "a later start wrote something");
+  }
+  const uint64_t t = (w.old.rows.back().hours + 1) * kHour;
+  w.old.add(kChat, t, "user", "message", "a word said on the earlier engine");
+  w.old.add(kChat, t, "assistant", "message", "and its answer");
+  out = w.done("back from the earlier engine");
+  TEST_ASSERT_EQUAL(2, out.imported);
+  std::vector<tx::Item> now = w.items();
+  TEST_ASSERT_TRUE(now.size() > doubled.size());
+  now.resize(doubled.size());
+  TEST_ASSERT_TRUE(sameItems(doubled, now));
 }
 
 void test_a_refused_write_stops_the_step_and_the_next_call_goes_on() {
@@ -1437,6 +1499,7 @@ int main(int, char**) {
   RUN_TEST(test_rows_between_the_pointers_come_first_and_are_compacted_first);
   RUN_TEST(test_rows_between_the_pointers_over_the_budget_are_named);
   RUN_TEST(test_a_power_cut_at_every_write_resumes_to_the_same_store);
+  RUN_TEST(test_a_store_with_a_doubled_import_is_left_as_it_is);
   RUN_TEST(test_a_refused_write_stops_the_step_and_the_next_call_goes_on);
   RUN_TEST(test_alb1_held_rows_import_without_the_earlier_engines_note_through_every_refused_write);
   RUN_TEST(test_a_refused_allocation_is_a_status_and_the_next_call_finishes);
@@ -1452,5 +1515,12 @@ int main(int, char**) {
   RUN_TEST(test_a_power_cut_during_every_ask_still_finishes);
   RUN_TEST(test_an_answer_that_is_no_valid_digest_is_not_taken);
   RUN_TEST(test_a_q_stored_twice_does_not_stop_a_resumed_plan);
+  RUN_TEST(test_a_conversation_cleared_on_the_earlier_engine_stays_cleared);
+  RUN_TEST(test_a_clear_in_the_summarys_record_is_no_kept_conversation);
+  RUN_TEST(test_a_clear_before_v512_and_a_later_release_after_it);
+  RUN_TEST(test_rows_before_a_clear_are_never_counted);
+  RUN_TEST(test_a_reentry_takes_nothing_from_before_a_clear);
+  RUN_TEST(test_a_resumed_batch_takes_the_rows_written_since);
+  RUN_TEST(test_a_summary_of_one_chat_leaves_the_rows_of_the_others);
   return UNITY_END();
 }

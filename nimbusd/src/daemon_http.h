@@ -3,6 +3,7 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <functional>
 #include <mutex>
 #include <string>
 
@@ -33,6 +34,36 @@
 // rather than assuming a single caller.
 namespace nimbusd {
 
+// Lane E2-MOV1: every service of a test instance on one stand-in (tools/vn_move), http://127.0.0.1:<port>, which gets each
+// request under /<host><path>. Only the process environment sets it (NIMBUSD_TEST_PROVIDER, never config.env on the
+// volume), and only behind the test clock's gate: that flag, a web token and the 127.0.0.1 bind. `line` is what startup
+// prints ("" when it is not set).
+inline bool testProviderGate(const std::string& base, bool testClock, const std::string& token, const std::string& addr,
+                             std::string& line) {
+  static const std::string kLoopback = "http://127.0.0.1:";
+  line.clear();
+  if (base.empty()) return false;
+  const std::string port = base.compare(0, kLoopback.size(), kLoopback) == 0 ? base.substr(kLoopback.size()) : std::string();
+  const bool loopback = !port.empty() && port.size() <= 5 && port.find_first_not_of("0123456789") == std::string::npos;
+  if (!loopback || !testClock || token.empty() || addr != "127.0.0.1") {
+    line = "NIMBUSD_TEST_PROVIDER ignored: it needs an address http://127.0.0.1:<port>, the test clock, a web token and the "
+           "127.0.0.1 bind";
+    return false;
+  }
+  line = "TEST PROVIDER ON (NIMBUSD_TEST_PROVIDER): every request goes to " + base + ", none leaves this machine";
+  return true;
+}
+// Set once at startup, before the first transport is made ("" in every real instance).
+inline std::string& testProviderBase() {
+  static std::string base;
+  return base;
+}
+
+// The daemon is told to stop (SIGTERM, or a person's Stop of the instance). main.cpp's signal handler stores it and does
+// nothing else, so it has to be lock-free.
+inline std::atomic<bool> gDaemonStop{false};
+static_assert(std::atomic<bool>::is_always_lock_free, "a signal handler stores it");
+
 class DaemonHttpTransport : public agent::HttpTransport {
  public:
   DaemonHttpTransport() {
@@ -55,6 +86,14 @@ class DaemonHttpTransport : public agent::HttpTransport {
 
   bool exec(const agent::HttpRequest& req, agent::HttpResponse& out,
             std::string& err) override {
+    return execWaiting(req, out, err, nullptr);
+  }
+
+  // As exec; `waiting` runs on this thread about once a second while the exchange is under way (lane E2-HST1: a person's
+  // chat shows that the assistant still works on a picture). False ends the exchange: the daemon is told to stop. It must
+  // not use this transport. Null: exec, option for option (tests/test_wait_sign.cpp).
+  bool execWaiting(const agent::HttpRequest& req, agent::HttpResponse& out, std::string& err,
+                   const std::function<bool()>& waiting) {
     std::lock_guard<std::mutex> lk(mu_);
     out.status = 0;
     out.body.clear();
@@ -71,6 +110,7 @@ class DaemonHttpTransport : public agent::HttpTransport {
     hdrs = curl_slist_append(hdrs, "Expect:");  // no 100-continue stall
 
     curl_easy_setopt(handle_, CURLOPT_URL, url.c_str());
+    if (!testProviderBase().empty()) curl_easy_setopt(handle_, CURLOPT_NOPROXY, "*");   // the stand-in is on this machine
     curl_easy_setopt(handle_, CURLOPT_HTTPHEADER, hdrs);
     curl_easy_setopt(handle_, CURLOPT_TIMEOUT_MS, (long)req.timeoutMs);
     curl_easy_setopt(handle_, CURLOPT_CONNECTTIMEOUT_MS, 15000L);
@@ -103,6 +143,11 @@ class DaemonHttpTransport : public agent::HttpTransport {
     // outlive curl_easy_perform below.
     const std::string body = agent::materializeBody(req);
     setMethodAndBody(req, body);
+    if (waiting) {
+      curl_easy_setopt(handle_, CURLOPT_XFERINFOFUNCTION, &DaemonHttpTransport::onWaiting);
+      curl_easy_setopt(handle_, CURLOPT_XFERINFODATA, static_cast<const void*>(&waiting));
+      curl_easy_setopt(handle_, CURLOPT_NOPROGRESS, 0L);
+    }
 
     const CURLcode rc = curl_easy_perform(handle_);
     long code = 0;
@@ -125,6 +170,7 @@ class DaemonHttpTransport : public agent::HttpTransport {
   }
 
   static std::string buildUrl(const agent::HttpRequest& req) {
+    if (!testProviderBase().empty()) return testProviderBase() + "/" + req.host + req.path;
     return std::string(req.tls ? "https://" : "http://") + req.host +
            (req.port && req.port != (req.tls ? 443 : 80) ? ":" + std::to_string(req.port) : "") +
            req.path;
@@ -185,6 +231,10 @@ class DaemonHttpTransport : public agent::HttpTransport {
       return Sent::Whole;
     if (pretransfer <= 0) return Sent::No;
     return uploaded >= (curl_off_t)agent::bodyLength(req) ? Sent::Whole : Sent::Partly;
+  }
+
+  static int onWaiting(void* waiting, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
+    return (*static_cast<const std::function<bool()>*>(waiting))() ? 0 : 1;
   }
 
   struct BodySink {

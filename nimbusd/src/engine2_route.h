@@ -72,9 +72,31 @@ inline void engine2Command(NimbusdRig& rig, Engine2Host& host, const Engine2Deli
   (void)rig.handleCommand(chat, text);
 }
 
+// Lane E2-HST1: a voice note's turn, as the device's (telegram.cpp processVoice): what was heard goes back to its sender,
+// then it is the turn's words. It is what a person said, so it is never a command: "/clear yes" said aloud clears nothing.
+// `words`: what the note's own words run as when nothing could be heard ("" when it had none).
+inline void engine2Voice(NimbusdRig& rig, Engine2Host& host, const Engine2Deliver& deliver, const std::string& chat,
+                         const std::string& words, const PhotoIn& p) {
+  if (host.paused()) return deliver(chat, kPausedLine);   // past the ceiling nothing is paid, this neither
+  host.showTyping(chat);
+  const HostedEar::Heard h = rig.hearVoice(p.bytes ? *p.bytes : std::string(), chat);
+  if (h.text.empty()) {
+    const bool owner = rig.telegramAccess().principalFor(chat).owner;
+    deliver(chat, owner && !h.ownerLine.empty() ? h.ownerLine : h.line);
+    if (!words.empty()) (void)host.say(chat, words, "tg");
+    return;
+  }
+  deliver(chat, "\xF0\x9F\x8E\xA4 " + h.text);
+  (void)host.say(chat, voiceWords(*p.note, h.text), "tg");
+}
+
 // Lane E2-HST1: search, pictures and voice over the one ability table (NimbusdRig::abilityView).
 inline void bindEngine2Abilities(NimbusdRig& rig, Engine2Options& o) {
   o.abilityState = [&rig](nimbus::orch::Ability a) { return rig.abilityState(a); };
+  o.mouth = [&rig](const std::string& signTo) { return rig.mouth(signTo); };
+  o.makePicture = [&rig](const HostedImage::Ask& ask, const nimbus::orch::Principal& who, const std::string& signTo) {
+    return rig.makePicture(ask, who, signTo);
+  };
 }
 
 // G38 (E2-Z18, tested since E2-Z21): memory.edit and scope memories over this instance's long-term memories,
@@ -95,6 +117,7 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
     return chat == kWebChatId || rig.telegramAccess().mayConverse(chat);
   };
   r.say = [&rig, &host, deliver](const std::string& chat, const std::string& text, const std::vector<PhotoIn>& photos) {
+    if (!photos.empty() && photos[0].note) return engine2Voice(rig, host, deliver, chat, text, photos[0]);
     if (nimbus::orch::parseCommand(text).isCommand) return engine2Command(rig, host, deliver, chat, text);
     const char* ch = chat == kWebChatId ? "web" : "tg";
     if (photos.empty()) {
@@ -109,6 +132,7 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
     nimbus::orch::dropTurnImages();   // a set the turn never took
   };
   r.idle = [&host](bool waiting) { return host.idle(waiting); };
+  r.bootAnswer = [&host] { return host.takeBootAnswer(); };
   r.recheck = [&host] { return host.parkUpkeep(); };
   r.mcp = [&host](const std::string& rpc, const nimbus::orch::Principal& who) { return host.mcpCall(rpc, who); };   // G26   // lane E2-Z2 (G01): engine 2's re-check and back line
   NimbusdRig::Engine2Web web;   // lane E2-Z7 (G24): the web panels read engine 2
@@ -118,6 +142,10 @@ inline Engine2Route engine2Route(NimbusdRig& rig, Engine2Host& host, Engine2Deli
   web.tools = [&host] { return &host.registry(); };
   web.heldRows = [&host] { return host.heldNoteRows(); };
   web.answerHeld = [&host](bool approve, const std::string& row) { return host.answerHeldNote(approve, row); };
+  web.clear = [&host, deliver] {   // as the device's: a clear that did not start is told in the chat, with its cause
+    const std::string line = host.clearCommand("yes");
+    if (deliver && !host.cleared()) deliver(kWebChatId, line);
+  };
   rig.setEngine2Web(std::move(web));
   rig.setEngine2Reports([&rig, &host](const std::string& chat) {
     int ran = 0;

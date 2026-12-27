@@ -289,14 +289,39 @@ class HttpControl {
   }
 
   void handleMcp(int fd, const std::string&, const std::string& body) {
-    auto fut = eng_->dispatchMcp(body, nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin));
-    if (fut.wait_for(std::chrono::seconds(30)) != std::future_status::ready) {
-      respond(fd, 503, "application/json", R"({"error":"engine busy"})");
-      return;
-    }
-    respond(fd, 200, "application/json", fut.get());
+    const McpReply r = mcpReply(*eng_, body, kMcpWaitMs);
+    respond(fd, r.status, "application/json", r.body);
   }
 
+ public:
+  // Lane E2-HST1: a call may outlast the wait (a picture takes up to 90 seconds) and is paid for all the same, so the
+  // client is never invited to send it again: one that has started says so; one that has not is withdrawn, and "engine
+  // busy" is then true.
+  static constexpr uint32_t kMcpWaitMs = 30000;
+  struct McpReply { int status; std::string body; };
+  static McpReply mcpReply(EngineThread& eng, const std::string& body, uint32_t waitMs) {
+    const EngineThread::McpTicket ticket = std::make_shared<std::atomic<bool>>(false);
+    return awaitMcp(eng.dispatchMcp(body, nimbus::orch::principalForRole("owner", nimbus::orch::Role::Admin), ticket), *ticket, body, waitMs);
+  }
+  static McpReply awaitMcp(std::future<std::string> fut, std::atomic<bool>& ticket, const std::string& body, uint32_t waitMs) {
+    const McpReply busy{503, R"({"error":"engine busy"})"};
+    if (fut.wait_for(std::chrono::milliseconds(waitMs)) == std::future_status::ready) {
+      try { return {200, fut.get()}; } catch (...) { return busy; }   // a daemon stopping drops the call unrun
+    }
+    if (!ticket.exchange(true)) return busy;
+    ArduinoJson::JsonDocument asked, d;
+    (void)deserializeJson(asked, body);
+    d["jsonrpc"] = "2.0";
+    d["id"] = asked["id"];
+    d["error"]["code"] = -32000;
+    d["error"]["message"] = "still running: this call takes longer than the wait for its answer. Look for its result "
+                            "before you ask again; a picture is stored under images/";
+    std::string out;
+    serializeJson(d, out);
+    return {200, out};
+  }
+
+ private:
   // GET reads the clock. POST {"advance_s":N} or {"to_epoch":E} moves it forward
   // (never back, at most vclock::kMaxAdvanceSec) and answers once one idle step ran
   // on the engine thread after the move (EngineThread::advanceClock; the run loop's

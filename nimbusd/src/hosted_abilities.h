@@ -7,6 +7,7 @@
 
 #include "hosted_settings.h"
 #include "nimbus/orch/ability_route.h"
+#include "nimbus/util/sha256.h"
 #include "posix_fs.h"
 
 // hosted_abilities - web search, pictures and voice on a hosted instance (lane E2-HST1, design v6.5.0 B4 to B7): the
@@ -17,18 +18,33 @@ namespace nimbusd {
 
 // What this version of the hosted Nimbus can do. An ability outside it reads as switched off everywhere: no tool, no
 // notice, no price told, and its settings are refused.
-inline constexpr uint8_t kHostedAbilities = nimbus::orch::abilityBit(nimbus::orch::Ability::Search);
+inline constexpr uint8_t kHostedAbilities =
+    nimbus::orch::abilityBit(nimbus::orch::Ability::Search) | nimbus::orch::abilityBit(nimbus::orch::Ability::ImageMake) |
+    nimbus::orch::abilityBit(nimbus::orch::Ability::VoiceIn) | nimbus::orch::abilityBit(nimbus::orch::Ability::VoiceOut);
 inline constexpr bool hostedCan(nimbus::orch::Ability a) { return (kHostedAbilities & nimbus::orch::abilityBit(a)) != 0; }
 
-// Cumulo's answer to GET /router/abilities, kept on the volume beside the settings, so a restart knows what is open
-// and at what price before the next read. Every thread reads it; the engine thread writes it.
+// Cumulo's answer to GET /router/abilities, kept on the volume, so a restart knows what is open and at what price before
+// the next read. Prices belong to a key, so the file's first line says whose they are: a short hash, never a piece of the
+// key. It stands outside mem/, so no backup holds it. Every thread reads it; the engine thread writes it.
 class RouterAbilitiesStore {
  public:
-  void init(const std::string& path) {
+  // The list of `key`, when the file is that key's.
+  void init(const std::string& path, const std::string& key) {
     std::lock_guard<std::mutex> lk(mu_);
     path_ = path;
+    mark_ = markOf(key);
     std::string blob;
-    if (fsutil::readFile(path_, blob) && nimbus::orch::parseRouterAbilities(blob, list_)) json_ = blob;
+    if (!fsutil::readFile(path_, blob)) return;
+    if (blob.compare(0, mark_.size(), mark_) != 0) return drop();
+    const std::string body = blob.substr(mark_.size());
+    if (nimbus::orch::parseRouterAbilities(body, list_)) json_ = body;
+    known_ = !json_.empty();
+  }
+  // Whether it is time to ask Cumulo, `sinceMs` after the last time: every six hours, and after an hour while nothing is
+  // known (a read that failed) or a way was refused.
+  bool due(uint32_t sinceMs) const {
+    std::lock_guard<std::mutex> lk(mu_);
+    return sinceMs >= (known_ && !gone_ ? 6u : 1u) * 3600u * 1000u;
   }
   nimbus::orch::RouterAbilities list() const {
     std::lock_guard<std::mutex> lk(mu_);
@@ -48,31 +64,50 @@ class RouterAbilitiesStore {
   // the router or an answer that is no list says nothing about it: the stored one stays.
   void take(int status, const std::string& body) {
     std::lock_guard<std::mutex> lk(mu_);
-    if (status == 404) return drop();
+    if (status == 404) {
+      drop();
+      known_ = true;
+      return;
+    }
     nimbus::orch::RouterAbilities next;
     if (status != 200 || !nimbus::orch::parseRouterAbilities(body, next)) return;
+    known_ = true;
     gone_ = 0;
     list_ = std::move(next);
     if (body == json_) return;
     json_ = body;
-    if (!fsutil::writeFileAtomic(path_, body))
+    if (!fsutil::writeFileAtomic(path_, mark_ + body, 0600))
       std::fprintf(stderr, "[nimbusd] abilities: Cumulo's list was not saved; it is read again at the next start\n");
   }
-  // Another Cumulo key: its prices are its own.
-  void forget() {
+  // The key in use now. Another one starts without a list: its prices are its own.
+  void useKey(const std::string& key) {
     std::lock_guard<std::mutex> lk(mu_);
+    const std::string mark = markOf(key);
+    if (mark == mark_) return;
+    mark_ = mark;
     drop();
   }
 
  private:
+  static std::string markOf(const std::string& key) {
+    nimbus::crypto::Sha256 h;
+    h.update("cumulo abilities\n" + key);
+    uint8_t d[nimbus::crypto::Sha256::kDigestLen];
+    h.final(d);
+    char b[20];
+    std::snprintf(b, sizeof b, "%02x%02x%02x%02x%02x%02x%02x%02x\n", d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7]);
+    return b;
+  }
   void drop() {
     gone_ = 0;
+    known_ = false;
     list_ = nimbus::orch::RouterAbilities();
     json_.clear();
     std::remove(path_.c_str());
   }
   mutable std::mutex mu_;
-  std::string path_, json_;
+  std::string path_, mark_, json_;
+  bool known_ = false;   // Cumulo said what this key may do: a list, or 404
   nimbus::orch::RouterAbilities list_;
   uint8_t gone_ = 0;
 };
@@ -117,9 +152,10 @@ inline bool offeredBy(nimbus::orch::Ability a, const std::string& value, nimbus:
   return nimbus::orch::abilityBy(nimbus::orch::withBy(0, a, who), a) == who;
 }
 
-// Puts one posted field into the settings; "" or the sentence the page shows. `keyed`: the providers that hold a key
-// once the same post was applied (bit 1 << Who).
-inline std::string applyAbilityField(const AbilityField& f, const std::string& value, uint8_t keyed, HostedSettings& s) {
+// Puts one posted field into the settings; "" or the sentence the page shows. `v`: who can be chosen, with the keys as
+// they are once the same post was applied; null: that was checked.
+inline std::string applyAbilityField(const AbilityField& f, const std::string& value, const nimbus::orch::AbilityView* v,
+                                     HostedSettings& s) {
   namespace o = nimbus::orch;
   if (f.part == AbilityPart::On) {
     const bool on = normBool(value) == "1";
@@ -135,8 +171,9 @@ inline std::string applyAbilityField(const AbilityField& f, const std::string& v
   o::Who who = o::Who::Auto;
   if (!offeredBy(f.ability, value, who)) return "Choose one of the services in the list.";
   std::string& voice = f.ability == o::Ability::VoiceIn ? s.sttProv : s.ttsProv;
-  if (isVoiceAbility(f.ability) && value == voice) return std::string();   // the stored choice again
-  if (who != o::Who::Auto && !(keyed & o::whoBit(who))) return o::abilityKeyRefusal(who);
+  if (isVoiceAbility(f.ability) ? value == voice : who == o::abilityBy(s.abil, f.ability)) return std::string();   // the stored choice again
+  const std::string why = v ? o::abilityPickRefusal(f.ability, *v, who) : std::string();
+  if (!why.empty()) return why;
   if (isVoiceAbility(f.ability)) voice = value;
   else s.abil = o::withBy(s.abil, f.ability, who);
   return std::string();

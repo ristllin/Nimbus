@@ -1992,5 +1992,10 @@ void providerTools(const RenderInput& in, ProviderTools& out) {
 }
 
 }  // namespace plan
+
+std::string oldRowText(const std::string& text) {
+  std::string out;
+  return plan::engine1Labels(text, true, out) ? out : text;
+}
 }  // namespace plain
 }  // namespace agent

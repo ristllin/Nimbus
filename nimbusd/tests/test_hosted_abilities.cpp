@@ -47,6 +47,7 @@ const char kList[] =
     "{\"id\":\"voice_in\",\"open\":true,\"via\":[{\"upstream\":\"openai\",\"path\":\"/v1/audio/transcriptions\",\"model\":"
     "\"gpt-4o-mini-transcribe\",\"micro_usd\":3000,\"credits\":1,\"credits_max\":1}]}]}";
 const char kNotice[] = "Your assistant can now search the web";
+const char kPictures[] = "make pictures";
 
 Exchange answer(const char* path, int status, const std::string& body) {
   Exchange e;
@@ -73,6 +74,11 @@ struct Inst {
     if (fresh) ndtest::rmTree(dir);
     start(engine);
   }
+  // Where the instance's own messages go: only in the test's ticks, never in a page call's engine thread (call()).
+  void speak(bool on) {
+    if (!on) return rig->setDeliver(nullptr);
+    rig->setDeliver([this](const std::string& chat, const std::string& t) { said.push_back({chat, t}); });
+  }
   void start(int engine = 2) {
     rig.reset();
     nimbusd::Config cfg;
@@ -82,7 +88,7 @@ struct Inst {
     opt.embedDims = 64;
     opt.engine = engine;
     rig.reset(new nimbusd::NimbusdRig(cfg, opt, &http));
-    rig->setDeliver([this](const std::string& chat, const std::string& t) { said.push_back({chat, t}); });
+    speak(true);
   }
   void list(int status, const std::string& body) {
     http.script.push_back(answer("/router/models", 200, kModels));
@@ -99,10 +105,12 @@ struct Inst {
     nimbusd::EngineThread eng(rig.get());
     nimbusd::ReplyBuffer replies;
     nimbusd::WebApi api(rig.get(), &eng, &replies);
+    speak(false);
     eng.start();
     nimbusd::ApiResp out;
     if (!api.handle(m, path, body, out)) out.status = 404;   // http_control.h answers it so
     eng.stop();
+    speak(true);
     return out;
   }
 };
@@ -124,7 +132,7 @@ void caseToldOnce(ndtest::Ctx& c) {
   c.ok(i.rig->telegramAccess().approve("111", "", err) && i.rig->telegramAccess().approve("222", "", err) &&
            i.rig->telegramAccess().setRole("222", o::Role::Admin, err), "a member, then an admin " + err);
   ticks(i);
-  c.ok(i.search() == AbilityState::NoKey && i.said.empty(), "without Cumulo's list nothing is open and nothing is said");
+  c.ok(i.search() == AbilityState::NotOffered && i.said.empty(), "without Cumulo's list nothing is open and nothing is said");
   i.list(200, kList);
   c.ok(i.search() == AbilityState::NotTold && !i.rig->webSearchOpen(), "with the list, still closed: its price was not told");
   const size_t asked = i.http.seen.size();
@@ -132,6 +140,8 @@ void caseToldOnce(ndtest::Ctx& c) {
   c.eqi((long)i.told(nimbusd::kWebChatId), 1, "the web page says it once");
   c.eqi((long)i.told("222"), 1, "the admin's chat says it once");
   c.eqi((long)i.told("111"), 0, "a member's chat does not");
+  c.ok(!i.said.empty() && has(i.said[0].second, kPictures) && i.rig->abilityState(Ability::ImageMake) == AbilityState::Ok,
+       "pictures are in the same message, and open with it");
   c.ok(!i.said.empty() && has(i.said[0].second, "2 credits, 5 at most") && has(i.said[0].second, "with your Cumulo key") &&
            has(i.said[0].second, "Assistant > Abilities on your Nimbus page"), "with the price, the payer and the way to turn it off");
   c.ok(i.search() == AbilityState::Ok && i.rig->webSearchOpen(), "then it is open");
@@ -148,6 +158,34 @@ void caseToldOnce(ndtest::Ctx& c) {
   c.ok(young.said.empty() && young.search() == AbilityState::NotTold, "right after a start the message waits for the bot");
   ticks(young);
   c.ok(young.told("222") == 1 && young.search() == AbilityState::Ok, "then it goes to both");
+}
+
+// Told means: this payer's key, at a price (ruling 681).
+void casePayer(ndtest::Ctx& c) {
+  std::printf("  (a) another payer, or a first charge, is told again\n");
+  clearEnv();
+  setenv("CUMULO_API_KEY", "cumulo_sk_test_abilities", 1);
+  Inst i("hab-p");
+  std::string free = kList;
+  free.insert(free.find("\"abilities\""), "\"charged\":false,");
+  i.list(200, free);
+  ticks(i);
+  c.ok(i.search() == AbilityState::Ok && i.told(nimbusd::kWebChatId) == 1, "a key Cumulo does not charge: told");
+  i.list(200, kList);
+  c.ok(i.search() == AbilityState::NotTold, "Cumulo charges it from now on: closed");
+  c.ok(i.rig->updateSettings([](nimbusd::HostedSettings& s) { s.abil = o::withBy(s.abil, Ability::Search, o::Who::Cumulo); }), "a choice is stored");
+  ticks(i);
+  c.ok(i.search() == AbilityState::Ok && i.told(nimbusd::kWebChatId) == 2 && has(i.said.back().second, "2 credits, 5 at most"), "until its price was told");
+  c.ok(o::abilityBy(i.rig->settings().abil, Ability::Search) == o::Who::Cumulo, "which leaves the choice as it is");
+  c.ok(i.rig->updateSettings([](nimbusd::HostedSettings& s) { s.abil = o::withBy(s.abil, Ability::Search, o::Who::Auto); }) &&
+           i.rig->applyProviderKey("cumulo", "") && i.rig->applyProviderKey("anthropic", "sk-ant-test"), "his Anthropic key instead");
+  c.ok(i.search() == AbilityState::NotTold, "another payer: closed");
+  ticks(i);
+  c.ok(i.search() == AbilityState::Ok && i.told(nimbusd::kWebChatId) == 3 && has(i.said.back().second, "with your Anthropic key"), "until told: " + i.said.back().second);
+  c.ok(i.rig->applyProviderKey("anthropic", "") && i.rig->applyProviderKey("cumulo", "cumulo_sk_test_abilities"), "and back");
+  i.list(200, kList);
+  ticks(i, 5);
+  c.ok(i.search() == AbilityState::Ok && i.told(nimbusd::kWebChatId) == 3, "Cumulo's price was told before: not again");
 }
 
 void caseList(ndtest::Ctx& c) {
@@ -176,14 +214,61 @@ void caseList(ndtest::Ctx& c) {
   nimbusd::vclock::advance(7 * 3600);
   ticks(i, 4);
   c.ok(i.search() == AbilityState::Ok && i.http.seen.size() == asked + 1, "the list is read again by itself, once, and opens it");
+  // How long until it asks by itself: `after` minutes, then a look. The reads it sent.
+  const auto reads = [&i](int after, int status, const char* body) {
+    const size_t before = i.http.seen.size();
+    i.http.script.push_back(answer("/router/abilities", status, body));
+    nimbusd::vclock::advance(after * 60);
+    ticks(i, 2);
+    const size_t n = i.http.seen.size() - before;
+    if (!n) i.http.script.pop_back();
+    return (long)n;
+  };
+  i.rig->noteAbilityGone(Ability::Search);
+  c.eqi(reads(50, 200, kList), 0, "a refused way: not within the hour");
+  c.eqi(reads(12, 503, "{}"), 1, "after an hour it asks");
+  c.eqi(reads(12, 200, kList), 0, "a failed read is not repeated at once");
+  c.eqi(reads(50, 200, kList), 1, "but an hour later");
+  c.ok(i.search() == AbilityState::Ok, "and that opens it");
+  c.eqi(reads(62, 200, kList), 0, "with a good list it waits its six hours");
   i.list(404, "{\"error\":\"not_found\"}");
-  c.ok(i.search() == AbilityState::NoKey, "404: an older router, closed");
+  c.ok(i.search() == AbilityState::NotOffered, "404: an older router, closed");
   i.start();
-  c.ok(i.search() == AbilityState::NoKey, "also after a restart");
+  c.ok(i.search() == AbilityState::NotOffered, "also after a restart");
   i.list(200, kList);
   c.ok(i.search() == AbilityState::Ok, "a new list opens it again");
-  c.ok(i.rig->applyProviderKey("cumulo", "cumulo_sk_test_another") && i.search() == AbilityState::NoKey,
+  const std::string file = i.dir + "/abilities_cumulo.json";
+  std::string blob;
+  struct stat st {};
+  c.ok(nimbusd::fsutil::readFile(file, blob) && ::stat(file.c_str(), &st) == 0 && (st.st_mode & 0777) == 0600, "the list's file is the daemon's alone");
+  bool piece = false;
+  const std::string key = "cumulo_sk_test_abilities", mark = blob.substr(0, blob.find('\n'));
+  for (size_t k = 0; k + 4 <= key.size(); ++k) piece = piece || has(mark, key.substr(k, 4));
+  c.ok(mark.size() == 16 && mark.find_first_not_of("0123456789abcdef") == std::string::npos && !piece, "its first line is a short hash, no piece of the key");
+  i.start();
+  c.ok(i.search() == AbilityState::Ok, "the same key after a restart: its list stands");
+  setenv("CUMULO_API_KEY", "cumulo_sk_test_by_portal", 1);
+  i.start();
+  c.ok(i.search() == AbilityState::NotOffered, "another key at a start: the old key's list and prices are gone");
+  i.http.script.push_back(answer("/router/abilities", 0, ""));
+  nimbusd::vclock::advance(3700);
+  ticks(i, 1);
+  i.http.script.push_back(answer("/router/abilities", 200, kList));
+  nimbusd::vclock::advance(3700);
+  ticks(i, 1);
+  c.ok(i.search() == AbilityState::Ok, "a first read that failed is made up for an hour later");
+  c.ok(i.rig->applyProviderKey("cumulo", "cumulo_sk_test_another") && i.search() == AbilityState::NotOffered,
        "another Cumulo key waits for its own list");
+  i.list(200, kList);
+  i.start();
+  c.ok(i.search() == AbilityState::Ok, "which stands after a restart, as that key's");
+  i.http.script.push_back(answer("/router/abilities", 404, "{}"));
+  nimbusd::vclock::advance(3700);
+  ticks(i, 1);
+  const size_t none = i.http.seen.size();
+  nimbusd::vclock::advance(2 * 3600);
+  ticks(i, 2);
+  c.eqi((long)(i.http.seen.size() - none), 0, "404 is an answer: an older router is not asked every hour");
 }
 
 void caseNotStored(ndtest::Ctx& c) {
@@ -228,6 +313,8 @@ void casePage(ndtest::Ctx& c) {
     c.ok(r.status == 400 && has(r.body, n.why), std::string(n.body) + " is refused: " + r.body);
     c.ok(i.rig->settings().abil == 0, "and nothing was stored");
   }
+  c.eqi(i.call("POST", "/api/orch", "imageOn=0&imageBy=cumulo").status, 200, "pictures off, and whose they would be");
+  c.ok(i.rig->abilityState(Ability::ImageMake) == AbilityState::Off && has(i.call("GET", "/api/abilities").body, "\"by\":\"cumulo\""), "both are kept");
   c.eqi(i.call("POST", "/api/orch", "searchOn=0").status, 200, "search off");
   c.ok(i.search() == AbilityState::Off && has(i.call("GET", "/api/abilities").body, "\"on\":false"), "is off, on the page too");
   ticks(i);
@@ -243,9 +330,14 @@ void casePage(ndtest::Ctx& c) {
   i.start();
   c.ok(o::abilityRoute(Ability::Search, i.rig->abilityView()).who == o::Who::Cumulo && i.search() == AbilityState::Ok,
        "the choice lives over a restart");
+  c.eqi(i.call("POST", "/api/orch", "cumuloKey=cumulo_sk_test_other&searchBy=cumulo").status, 200, "the stored choice again is never refused");
   // No price to show: the change is stored, and the message still comes first.
   Inst bare("hab-d2");
-  c.eqi(bare.call("POST", "/api/orch", "searchBy=cumulo").status, 200, "a choice before the list came");
+  r = bare.call("POST", "/api/orch", "searchBy=cumulo");
+  c.ok(r.status == 400 && has(r.body, "Cumulo doesn't offer web search for this key yet."), "Cumulo cannot be chosen before its list names it: " + r.body);
+  c.ok(has(bare.call("GET", "/api/abilities").body, "\"state\":\"not_offered\""), "as its card says");
+  c.eqi(bare.call("POST", "/api/orch", "searchOn=0").status, 200, "a choice before the list came");
+  c.eqi(bare.call("POST", "/api/orch", "searchOn=1").status, 200, "and back");
   bare.list(200, kList);
   c.ok(bare.search() == AbilityState::NotTold, "is not a yes to a price nobody saw");
 }
@@ -265,9 +357,14 @@ void caseAsBefore(ndtest::Ctx& c) {
       Inst i("hab-e", engine);
       const std::string what = std::string(k.env) + ", engine " + std::to_string(engine);
       c.ok(i.rig->webSearchOpen(), what + ": search is open");
+      if (engine == 2) c.ok(i.rig->abilityState(Ability::ImageMake) == AbilityState::NotTold, what + ": an instance never made a picture, so its price comes first");
       ticks(i);
-      c.ok(i.told(nimbusd::kWebChatId) == 0, what + ": no message");
-      c.eqi(i.rig->settings().abil, 0, what + ": nothing stored");
+      c.ok(i.told(nimbusd::kWebChatId) == 0, what + ": no message about the search");
+      c.ok(i.said.size() == (engine == 2) && (engine == 1 || (has(i.said[0].second, kPictures) && has(i.said[0].second, "with your OpenAI key"))),
+           what + ": pictures on the OpenAI key are told, on engine 2 alone");
+      const o::Who hears = std::string(k.env) == "MISTRAL_API_KEY" ? o::Who::Mistral : o::Who::OpenAI;
+      const uint32_t both = o::withTold(o::withTold(0, Ability::ImageMake, o::Who::OpenAI, true), Ability::VoiceIn, hears, true);
+      c.eqi(i.rig->settings().abil, long(engine == 2 ? both : 0), what + ": and only that, with listening to voice notes, is stored");
     }
   clearEnv();
   setenv("OPENAI_API_KEY", "sk-test", 1);
@@ -304,6 +401,9 @@ void caseTool(ndtest::Ctx& c) {
   eo.deliver = [](const std::string&, const std::string&) {};
   eo.transport = &model;
   eo.webSearch = i.rig->webSearchDeps();
+  std::string err;
+  c.ok(i.rig->telegramAccess().approve("777", "Sam", err), "a member " + err);
+  eo.roleOf = [&i](const std::string& chat) { return i.rig->telegramAccess().roleOf(chat); };
   nimbusd::bindEngine2Memory(*i.rig, eo);
   nimbusd::Engine2Host host(eo);
   c.eq(host.start(), "", "the host starts");
@@ -321,13 +421,50 @@ void caseTool(ndtest::Ctx& c) {
     const o::ToolResult r = host.registry().dispatch("web_search", a.as<JsonObjectConst>(), owner);
     return r.success ? std::string("(ran)") : r.error;
   };
-  c.ok(!offered("one") && has(refusal(), tr::kWebSearchNoKey), "no list: not offered; a call reads that no key can: " + refusal());
+  c.ok(!offered("one") && has(refusal(), tr::kSearchNotOffered), "no list: not offered; a call reads that Cumulo does not offer it: " + refusal());
   i.list(200, kList);
   c.ok(!offered("two") && has(refusal(), tr::kAbilityNotTold), "not told: not offered; a call reads that: " + refusal());
   ticks(i);
   c.ok(offered("three"), "told: offered");
   c.ok(i.rig->updateSettings([](nimbusd::HostedSettings& s) { s.abil = o::withOn(s.abil, Ability::Search, false); }), "off");
   c.ok(!offered("four") && has(refusal(), tr::kAbilityOff), "off: not offered; a call reads that: " + refusal());
+  // What is missing is the owner's affair: another person's assistant reads the neutral words, as on the device.
+  const auto readIn = [&](const std::string& chat) {
+    model.push(sp::call("web_search", "{\"query\":\"figs\"}"));
+    model.push(sp::say("Yes."));
+    (void)host.say(chat, "look it up", "tg");
+    const std::string body = model.last().body;
+    return body.substr(body.rfind("tool_result"));
+  };
+  std::string read = readIn("777");
+  c.ok(has(read, "tool unavailable: web_search") && !has(read, "owner"), "a member's assistant: " + read);
+  read = readIn("owner");
+  c.ok(has(read, tr::kAbilityOff), "the owner's: " + read);
+}
+
+// Whose key pays for the memory: the page reads a copy, on its own thread, so each change has to reach it.
+void caseMemoryPayer(ndtest::Ctx& c) {
+  std::printf("  (g) whose key pays for the memory\n");
+  clearEnv();
+  const std::string dir = ndtest::scratchDir("hab-g");
+  ndtest::rmTree(dir);
+  harness_test::FakeHttpTransport http;
+  nimbusd::Config cfg;
+  nimbusd::NimbusdRig::Options opt;
+  opt.dataDir = dir;
+  opt.engine = 2;
+  nimbusd::NimbusdRig rig(cfg, opt, &http);
+  c.ok(rig.applyProviderKey("mistral", "test_one"), "a Mistral key is saved");
+  c.eq(rig.abilityView().memoryProv, "mistral", "as it is shipped");
+  c.ok(rig.applyProviderKey("openai", "sk-test-aaaaaaaaaaaaaaaa"), "an OpenAI key is saved");
+  int st = 0;
+  c.eq(rig.applyEmbedCfg("openai", "text-embedding-3-small", 1536, true, st), "", "the owner chooses OpenAI");
+  c.eq(rig.abilityView().memoryProv, "openai", "chosen on the page");
+  rig.applyProviderKey("mistral", "");
+  rig.applyProviderKey("openai", "");
+  rig.applyProviderKey("cumulo", "cumulo_sk_test_abilities");
+  c.eq(rig.abilityView().memoryProv, "cumulo", "with Cumulo's key alone, Cumulo's pays");
+  ndtest::rmTree(dir);
 }
 
 }  // namespace
@@ -338,11 +475,13 @@ int main() {
   std::printf("=== %s ===\n", c.suite);
   setenv("NIMBUSD_TEST_CLOCK", "1", 1);
   caseToldOnce(c);
+  casePayer(c);
   caseList(c);
   caseNotStored(c);
   casePage(c);
   caseAsBefore(c);
   caseTool(c);
+  caseMemoryPayer(c);
   clearEnv();
   for (const char* t : {"hab-a", "hab-a2", "hab-b", "hab-c", "hab-d", "hab-d2", "hab-e", "hab-e1", "hab-e2", "hab-f"})
     ndtest::rmTree(ndtest::scratchDir(t));
