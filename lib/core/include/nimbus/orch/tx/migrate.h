@@ -148,6 +148,7 @@ struct DayRow {
   bool held = false;
   bool outside = false;   // lane E2-SML3: sent here by a turn that was shown outside content (tag "ev:out"): the item says so
   bool clearBoundary = false;   // the earlier engine's /clear row (tag "ev:clear"): older rows were cleared
+  bool summed = false;      // lane E2-MOV1: the earlier engine's summary holds this row (OldFold::byRow)
   bool gapBefore = false;   // lane E2-Z73: a span the store could not read lies between the row before and this one
   std::string text;
 };
@@ -171,6 +172,9 @@ struct OldFold {
   uint64_t thru = 0;        // ChatFold::thru as a number: the newest row it covers (0 = none)
   uint64_t shift = 0;       // ChatFold::softStart as a number: the overflow shift (0 = none)
   uint64_t foldEpoch = 0;   // ChatFold::lastFoldEpoch
+  // Lane E2-MOV1: the source reads several chats as one (the hosted owner's) and the record is one chat's: `thru` says
+  // nothing about the others' rows, each row the summary holds says so itself (DayRow::summed).
+  bool byRow = false;
 };
 
 // ---- digest 0 ---------------------------------------------------------------------------

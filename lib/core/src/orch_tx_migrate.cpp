@@ -336,7 +336,8 @@ namespace {
 // A row a batch imports: an owner or assistant row with text the earlier engine wrote, or one of
 // engine 2's own at or below `oursUpTo` (the P3 repair: those items are hidden under digest 0).
 bool importable(const DayRow& r, uint64_t oursUpTo) {
-  return (!r.ours || r.id <= oursUpTo) && (r.role == RowRole::Owner || r.role == RowRole::Assistant) && !r.text.empty();
+  return (!r.ours || r.id <= oursUpTo) && (r.role == RowRole::Owner || r.role == RowRole::Assistant) && !r.text.empty() &&
+         !r.summed;
 }
 
 // The u or a item a row becomes (q and turn are the caller's).
@@ -818,9 +819,21 @@ struct Run {
     uint32_t rows = 0;
     uint64_t firstT = 0, lastT = 0;
   };
-  Status coveredRows(Covered& c) {
+  // The rows the old summary holds: every row up to its pointer, or of several chats read as one only the marked ones.
+  Status eachCovered(const std::function<void(const DayRow&)>& fn) {
     if (!d.fold.thru) return Status::success();
     return eachRow(0, d.fold.thru, [&](const DayRow& r) {
+      if (!d.fold.byRow || r.summed) fn(r);
+    });
+  }
+  // Where the rows no summary holds begin, `hi` being accounted for.
+  uint64_t rowsFrom(uint64_t hi) const { return d.fold.byRow ? hi : std::max(hi, d.fold.thru); }
+  Status coveredRows(Covered& c) {
+    return eachCovered([&](const DayRow& r) {
+      if (r.clearBoundary) {   // E2-MOV1: what the person cleared is no kept conversation
+        c = Covered{};
+        return;
+      }
       ++c.rows;
       if (r.t && !c.firstT) c.firstT = r.t;
       if (r.t) c.lastT = std::max(c.lastT, r.t);
@@ -829,8 +842,8 @@ struct Run {
   // For each figure: does a tool row of the covered rows hold it while no owner row does?
   Status toolFigures(const std::vector<std::string>& figs, std::vector<bool>& fromTool) {
     std::vector<bool> inTool(figs.size(), false), inOwner(figs.size(), false);
-    if (!figs.empty() && d.fold.thru) {
-      Status s = eachRow(0, d.fold.thru, [&](const DayRow& r) {
+    if (!figs.empty()) {
+      Status s = eachCovered([&](const DayRow& r) {
         if (r.role != RowRole::Tool && r.role != RowRole::Owner) return;
         const std::vector<std::string> mine = figuresOfAll(r.text);
         for (size_t i = 0; i < figs.size(); ++i)
@@ -1137,13 +1150,18 @@ struct Run {
   // What the first pass learns about the importable rows of a range.
   struct Totals {
     uint64_t bytes = 0, rows = 0, lastOwner = 0, lastRow = 0;
+    uint64_t cleared = 0;   // E2-MOV1: the newest /clear of the range; the rest counts the rows after it only
   };
   Status totals(uint64_t lo, uint64_t hi, uint64_t oursUpTo, Totals& t) {
     recLo = std::min(recLo, lo);
     recHi = std::max(recHi, hi);
     return eachRow(lo, hi, [&](const DayRow& r) {
       if (!r.ours) recBnd = std::max(recBnd, r.id);   // E2-Z75: the chat's record
-      if (r.clearBoundary) recClr = std::max(recClr, r.id);
+      if (r.clearBoundary) {
+        recClr = std::max(recClr, r.id);
+        t = Totals{};
+        t.cleared = r.id;
+      }
       if (!importable(r, oursUpTo)) return;
       t.bytes += rowCost(r);
       ++t.rows;
@@ -1201,8 +1219,9 @@ struct Run {
     s = totals(lo, hi, p.oursUpTo, t);
     any = s.ok() && t.rows > 0;
     if (!any) return s;
+    if (t.cleared) p.lo = p.cut = t.cleared;   // what the person cleared is neither imported nor named
     Cutter cut{t, budget()};
-    s = eachRow(lo, hi, [&](const DayRow& r) {
+    s = eachRow(p.lo, hi, [&](const DayRow& r) {
       if (importable(r, p.oursUpTo)) count(p, r, cut.imports(r, rowCost(r)));
     });
     if (!s.ok()) return s;
@@ -1309,12 +1328,13 @@ struct Run {
   // A loop, not a recursion (the tg_poll stack gate): an overtaken batch is planned again after
   // what is stored.
   Status rowsStep() {
+    bool resumed = m.batch;   // its end was fixed on an earlier start: rows may have been written since (E2-MOV1)
     for (;;) {
       if (!m.batch) {
         uint64_t newest = 0;
         Status s = d.rows->newest(newest);
         if (!s.ok()) return s;
-        const uint64_t lo = m.reentry ? m.hi : std::max(m.hi, d.fold.thru);
+        const uint64_t lo = m.reentry ? m.hi : rowsFrom(m.hi);
         bool any = false;
         if (newest > lo && !(s = planBatch(lo, newest, m.plan, any)).ok()) return s;
         if (!any) {   // nothing to import: account for what was looked at
@@ -1340,7 +1360,8 @@ struct Run {
       out.named += m.plan.named;
       m.hi = std::max(m.hi, m.plan.hi);
       m.batch = false;
-      return done();
+      if (!(s = done()).ok() || !resumed) return s;
+      resumed = false;
     }
   }
 
@@ -1432,7 +1453,7 @@ struct Run {
     std::vector<std::string> tail;
     Status s = logTail(lastM, tail);
     if (!s.ok()) return s;
-    hi = std::max(lastM, d.fold.thru);
+    hi = rowsFrom(lastM);
     std::vector<DayRow> page;
     size_t j = 0;
     for (uint64_t from = hi;;) {
@@ -1615,7 +1636,7 @@ struct RowCounter {
     ++r.conversation;
     if (row.text.empty()) anomaly(r, "empty-text");
     if (row.text.size() > kTier1OwnerText) anomaly(r, "text-over-tier1");
-    if (!re && row.id <= f.thru) ++r.covered;
+    if (!re && (f.byRow ? row.summed : row.id <= f.thru)) ++r.covered;
     if (!re && row.id > f.thru && f.shift && row.id <= f.shift) ++r.betweenPointers;
   }
   void time(const DayRow& row) {
@@ -1657,7 +1678,7 @@ Status dryRun(const MigrateDeps& d, MigrationReport& r) {
     RowCounter counter{d, r, re};
     if (!(s = run.eachRow(0, 0, [&](const DayRow& row) { counter(row); })).ok()) return s;
     r.days = (uint32_t)counter.days.size();
-    const uint64_t lo = re ? run.m.hi : std::max(run.m.hi, d.fold.thru);
+    const uint64_t lo = re ? run.m.hi : run.rowsFrom(run.m.hi);
     ImportPlan p;
     bool any = false;
     run.head = HeadState{};   // planning only: no log is opened (it may write)

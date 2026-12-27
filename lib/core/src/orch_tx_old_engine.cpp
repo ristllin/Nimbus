@@ -79,6 +79,7 @@ DayRow dayRowOf(const EpisodicMessage& m) {
   // rows for engine 2's search and view (E2-CFIX2); engine 2's row (tagged e2) draws the web divider and stops
   // engine 1's history and a sub-agent's brief, which read the tags themselves.
   r.clearBoundary = !r.ours && hasTag(m.tags, "ev:clear");
+  r.summed = !r.ours && hasTag(m.tags, kSummedTag);
   r.text = m.text;
   return r;
 }

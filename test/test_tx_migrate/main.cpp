@@ -91,6 +91,7 @@ struct World {
   tx::HeadKey head{"anthropic", "claude-sonnet-5-5", false};   // the import is sized per head (RB-H81)
   size_t budget = 0;                                            // 0: importBudgetFor(head)
   const tx::TxArena* arena = nullptr;
+  bool byRow = false;    // several chats read as one: the rows the summary holds are marked (E2-MOV1)
   bool search = false;   // the device and the hosted daemon bind search: the note names it
 
   World() { src.reset(new StoreSource(old, kChat)); }
@@ -100,6 +101,7 @@ struct World {
     d.chatKey = kChatKey;
     d.rows = src.get();
     d.fold = old.oldFold();
+    d.fold.byRow = byRow;
     d.digest0 = answers.fn();
     d.exportText = [this](const std::string& p, const std::string& t) {
       if (refuseExport) return false;
@@ -341,6 +343,8 @@ void test_a_month_migrates_every_row_once() {
   TEST_ASSERT_EQUAL(0, rep.dropped);
   TEST_ASSERT_TRUE(arena.count() > 0);
 }
+
+#include "cleared.h"
 
 void test_a_chat_with_nothing_old_gets_a_marker_and_no_item() {
   World w;
@@ -1511,5 +1515,11 @@ int main(int, char**) {
   RUN_TEST(test_a_power_cut_during_every_ask_still_finishes);
   RUN_TEST(test_an_answer_that_is_no_valid_digest_is_not_taken);
   RUN_TEST(test_a_q_stored_twice_does_not_stop_a_resumed_plan);
+  RUN_TEST(test_a_conversation_cleared_on_the_earlier_engine_stays_cleared);
+  RUN_TEST(test_a_clear_in_the_summarys_record_is_no_kept_conversation);
+  RUN_TEST(test_rows_before_a_clear_are_never_counted);
+  RUN_TEST(test_a_reentry_takes_nothing_from_before_a_clear);
+  RUN_TEST(test_a_resumed_batch_takes_the_rows_written_since);
+  RUN_TEST(test_a_summary_of_one_chat_leaves_the_rows_of_the_others);
   return UNITY_END();
 }
