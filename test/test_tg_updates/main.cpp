@@ -285,12 +285,14 @@ static void test_more_media_kinds() {
     TEST_ASSERT_EQUAL_UINT32(12, u[0].attachment.fileSize);
     TEST_ASSERT_EQUAL_STRING("look", u[0].text.c_str());
   }
-  // A GIF carries both animation and document: it stays a document for the turn path.
+  // A GIF carries both animation and document: it is an animation, which nobody reads here (E2-IN1; as a document its
+  // turn named a path to a film).
   std::string gif = "{\"ok\":true,\"result\":[{\"update_id\":41,\"message\":{\"chat\":{\"id\":5},"
                     "\"animation\":{\"file_id\":\"g\"},\"document\":{\"file_id\":\"g\"}}}]}";
   std::vector<Update> u;
   TEST_ASSERT_TRUE(parse(gif, u));
-  TEST_ASSERT_EQUAL_INT((int)Attachment::Kind::Document, (int)u[0].attachment.kind);
+  TEST_ASSERT_EQUAL_INT((int)Attachment::Kind::Animation, (int)u[0].attachment.kind);
+  TEST_ASSERT_EQUAL_STRING("g", u[0].attachment.fileId.c_str());
 }
 
 // Lane D (albums as one turn): a Telegram album is several updates that share a

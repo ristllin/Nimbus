@@ -9,6 +9,7 @@
 #include "nimbus/net/tg_settle.h"
 #include "nimbus/orch/command.h"
 #include "nimbus/orch/msg_batch.h"
+#include "nimbus/orch/tg_kinds.h"
 #include "nimbus/telegram_offset.h"
 #include "nimbus/tg_updates.h"
 
@@ -82,6 +83,21 @@ struct TgCycle {
   int accessSkips = 0;    // buckets of a chat that lost its access after its messages were taken (lane E2-LAT3)
 };
 
+#ifdef NIMBUS_TG_EVERY_KIND
+// What an update brings, for the duplicate rule (lane E2-IN1): a file by Telegram's stable id, whatever its kind; words by
+// themselves, and with the message they reply to ("yes" to two messages is two answers); one of a kind the parser does not
+// know by its message id, so two of them are two.
+inline uint32_t contentOf(const tg::Update& u) {
+  const tg::Attachment& a = u.attachment;
+  const std::string to = u.reply && u.reply->messageId ? "\nreply " + std::to_string(u.reply->messageId) : std::string();
+  if (tg::arrives(tg::Side::Board, a) == tg::Arrives::Words) return contentKeyText(u.text + to);
+  const bool named = !a.fileUniqueId.empty() || !a.fileId.empty();
+  using Kind = tg::Attachment::Kind;
+  const char tag = a.kind == Kind::Photo ? 'p' : a.kind == Kind::Document ? 'd' : a.kind == Kind::Voice ? 'v' : (char)('A' + (int)a.kind);
+  return contentKeyMedia(tag, named ? a.fileUniqueId : std::to_string(u.messageId), a.fileId, u.text + to);
+}
+#endif
+
 // The duplicate key of an update: its chat, message id, date and content.
 inline DupKey dupKeyOf(const tg::Update& u) {
   using Kind = tg::Attachment::Kind;
@@ -90,6 +106,10 @@ inline DupKey dupKeyOf(const tg::Update& u) {
   k.messageId = u.messageId;
   k.date = u.date;
   const Kind a = u.attachment.kind;
+#ifdef NIMBUS_TG_EVERY_KIND
+  k.content = contentOf(u);
+  k.command = a == Kind::None && !u.forwarded && orch::isCommandText(u.text);
+#else
   if (a == Kind::Photo || a == Kind::Document || a == Kind::Voice) {
     const char tag = a == Kind::Photo ? 'p' : (a == Kind::Document ? 'd' : 'v');
     k.content = contentKeyMedia(tag, u.attachment.fileUniqueId, u.attachment.fileId, u.text);
@@ -97,16 +117,30 @@ inline DupKey dupKeyOf(const tg::Update& u) {
     k.content = contentKeyText(u.text);
     k.command = a == Kind::None && !u.forwarded && orch::isCommandText(u.text);
   }
+#endif
   return k;
 }
 
 // An update that can become (part of) a turn: a message with text, a photo, a
-// document or a voice note. Edits and other kinds are handled, never run.
+// document or a voice note, and on the new engine one of any kind that is not read here: its turn is told what came, and
+// alone it is answered with a line of the device's (tg_kinds.h). An edit and a service message are handled, never run.
 inline bool turnCandidate(const tg::Update& u) {
   using Kind = tg::Attachment::Kind;
   if (u.edited || u.updateId <= 0) return false;
+#ifdef NIMBUS_TG_EVERY_KIND
+  if (tg::arrives(tg::Side::Board, u.attachment) != tg::Arrives::Words) return true;
+#endif
   const Kind a = u.attachment.kind;
   return a == Kind::Photo || a == Kind::Document || a == Kind::Voice || !u.text.empty();
+}
+
+// An update the assistant will answer: a turn candidate that is more than something it cannot read (lane E2-IN1).
+inline bool getsAnswer(const tg::Update& u) {
+#ifdef NIMBUS_TG_EVERY_KIND
+  return tg::startsTurn(tg::Side::Board, u);
+#else
+  return turnCandidate(u);
+#endif
 }
 
 // An update that becomes a command turn: plain text (not a caption), not a forward,
@@ -119,6 +153,9 @@ inline bool commandUpdate(const tg::Update& u) {
 // (media_group_id): an item with no mark is no album's.
 inline SettleTail settleTailOf(const tg::Update& u) {
   if (u.attachment.kind == tg::Attachment::Kind::None) return SettleTail::Text;
+#ifdef NIMBUS_TG_EVERY_KIND
+  if (tg::arrives(tg::Side::Board, u.attachment) == tg::Arrives::Words) return SettleTail::Text;   // a place, a contact, a poll
+#endif
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   if (u.mediaGroupId.empty()) return SettleTail::Single;
 #endif
@@ -173,12 +210,13 @@ std::vector<const tg::Update*> peekQueuedToAck(const std::vector<tg::Update>& pe
 }
 
 // Which of those updates get the line (lane E2-LAT2): each allowed chat's first, so an album or several messages in a
-// row are acknowledged once a peek, not once a photo. In id order; an edit is no message.
+// row are acknowledged once a peek, not once a photo. In id order; an edit is no message. Only what will be answered gets
+// it (lane E2-IN1): a sticker or a chat's own service message would wait for an answer that never comes.
 template <class Allowed>
 std::vector<const tg::Update*> peekLines(const std::vector<const tg::Update*>& queued, Allowed allowed) {
   std::vector<const tg::Update*> out;
   for (const tg::Update* u : queued) {
-    if (u->edited || u->chatId.empty() || !allowed(u->chatId)) continue;
+    if (u->chatId.empty() || !getsAnswer(*u) || !allowed(u->chatId)) continue;
     const bool had = std::any_of(out.begin(), out.end(), [u](const tg::Update* v) { return v->chatId == u->chatId; });
     if (!had) out.push_back(u);
   }
@@ -228,7 +266,7 @@ template <class Allowed>
 inline std::string typingChatOf(const std::vector<tg::Update>& page, Allowed allowed) {
   for (size_t k = page.size(); k-- > 0;) {
     const tg::Update& u = page[k];
-    if (turnCandidate(u) && typesWhileHeld(settleTailOf(u)) && allowed(u.chatId)) return u.chatId;
+    if (getsAnswer(u) && typesWhileHeld(settleTailOf(u)) && allowed(u.chatId)) return u.chatId;
   }
   return std::string();
 }

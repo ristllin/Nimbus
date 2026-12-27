@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+
+#include "nimbus/stt_result.h"
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
 namespace nimbus::orch { class SeenIndex; }   // RB-TG1 (nimbus/orch/seen_index.h)
 namespace nimbus::net { class TgLink; }       // E2-LAT3 (nimbus/net/tg_link.h)
@@ -46,7 +48,7 @@ using TickCallback = int (*)();
 // Nuage used audio::sttFromFile (Mistral STT). Nimbus injects the impl so the
 // Telegram port is compile-clean with no audio dependency; unset => voice notes
 // are answered "please send text". Signature: (the note, mime) -> transcript ("").
-using SttSink = String (*)(const ItemBytes& note, const char* mime);
+using SttSink = nimbus::voice::SttResult (*)(const ItemBytes& note, const char* mime);
 
 // Inbound-file seam (files lane): installed to capture Telegram documents/photos.
 // Given the attachment metadata, returns true if it handled storage (owns the
@@ -136,7 +138,9 @@ GuardStatus guardStatus();
 // Queue a message as if it arrived on `chatId` (the web/serial/voice pseudo-
 // channels and the test seams). Returns FALSE when the inbound queue is full -
 // the caller must tell the sender rather than let the message vanish.
-bool injectMessage(const String& chatId, const String& text);
+// Lane E2-IN1, new engine: a text over one Telegram message arrives whole, and `files` ("project/name" lines,
+// nimbus/orch/chat_attach.h) go with it; either makes it a turn of its own.
+bool injectMessage(const String& chatId, const String& text, const String& files = String());
 bool enabled();
 
 // ---- lane PROG: the running turn's round-boundary signals -------------------

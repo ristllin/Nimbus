@@ -2,6 +2,7 @@
 // progress/result feedback state, reusing /api/files/upload.
 import { test, expect } from './_test.mjs';
 import { seedToken, openApp } from './_helpers.mjs';
+import { useState } from './_states.mjs';
 
 async function openChat(page) {
   await openApp(page);
@@ -34,6 +35,81 @@ test('a failed upload names the next step and does not break chat', async ({ pag
   await expect(page.locator('#chatUpMsg')).toContainText('Try again');   // the copy pass: "Couldn't attach ... Try again ..."
   await expect(page.locator('#chatUpMsg')).toContainText('(ref W05-500)');
 });
+
+// Lane E2-IN1: what Attach brings goes with the next message, on the device as on a hosted Nimbus, under the name it was
+// stored under; the page says what happens to each kind.
+for (const kind of ['own', 'hosted']) {
+  test(`${kind}: every attached file goes with the next message, and the page says what happens to it`, async ({ page }) => {
+    await useState(page, kind);
+    await seedToken(page);
+    const asked = [], posts = [];
+    const stored = { 'Übersicht März.csv': 'Ubersicht-Marz.csv', 'report.pdf': 'report-2.pdf', 'song.mp3': 'song.mp3' };
+    await page.route('**/api/files/upload**', (r) => {
+      const name = new URL(r.request().url()).searchParams.get('name');
+      asked.push(name);
+      return r.fulfill({ json: { ok: true, name: stored[name] || name } });
+    });
+    await page.route('**/api/chat**', (r) => {
+      if (r.request().method() === 'POST') { posts.push(new URLSearchParams(r.request().postData() || '')); return r.fulfill({ json: { pending: true, turn: 'w1' } }); }
+      return r.fulfill({ json: { reply: 'Seen.', done: true, async: 0, busy: 0 } });
+    });
+    await openChat(page);
+    const some = Buffer.from('x');
+    await page.locator('#chatFile').setInputFiles([
+      { name: 'plate.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a', 'hex') },
+      { name: 'Übersicht März.csv', mimeType: 'text/csv', buffer: some },
+      { name: 'report.pdf', mimeType: 'application/pdf', buffer: some },
+      { name: 'song.mp3', mimeType: 'audio/mpeg', buffer: some }]);
+    const log = page.locator('#chatLog');
+    await expect(log).toContainText('Attached song.mp3. It goes with your next message and stays in Files > chat.');
+    await expect(log).toContainText('Attached plate.png. It goes with your next message.');
+    await expect(log).toContainText('Attached Übersicht März.csv. It goes with your next message and stays in Files > chat as Ubersicht-Marz.csv.');
+    await expect(log).toContainText("stays in Files > chat as report-2.pdf. The assistant can't read a PDF itself. A sub-agent can: ask for one.");
+    expect(asked[0]).toMatch(/^att-/);
+    await page.locator('#chatSend').click();   // no words: the files alone are a message
+    await expect.poll(() => posts.length).toBe(1);
+    expect(posts[0].get('att').split('\n')).toEqual(['chat/' + asked[0], 'chat/Ubersicht-Marz.csv', 'chat/report-2.pdf', 'chat/song.mp3']);
+    await expect(log).toContainText('Seen.');
+    await page.locator('#chatInput').fill('and now?');
+    await page.locator('#chatSend').click();
+    await expect.poll(() => posts.length).toBe(2);
+    expect(posts[1].get('att')).toBeNull();   // each goes once
+  });
+
+  test(`${kind}: a refused upload says why, in the server's own words, in the chat and under Files`, async ({ page }) => {
+    await useState(page, kind);
+    await seedToken(page);
+    await page.route('**/api/files/upload**', (r) => r.fulfill({ status: 400, json: { error: 'file too large' } }));
+    await openChat(page);
+    await page.locator('#chatFile').setInputFiles({ name: 'big.csv', mimeType: 'text/csv', buffer: Buffer.from('x') });
+    await expect(page.locator('#chatUpMsg')).toHaveText(/Couldn't attach big\.csv: file too large\./);
+    await page.evaluate(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'big.csv')); document.getElementById('upFile').files = d.files; document.getElementById('upBtn').onclick(); });
+    await expect(page.locator('#upMsg')).toHaveText(/Couldn't upload big\.csv: file too large\./);
+  });
+
+  test(`${kind}: a message that is too long is back in the box, with what it brought`, async ({ page }) => {
+    await useState(page, kind);
+    await seedToken(page);
+    const posts = [];
+    await page.route('**/api/files/upload**', (r) => r.fulfill({ json: { ok: true, name: 'a.txt' } }));
+    await page.route('**/api/chat', (r) => { posts.push(new URLSearchParams(r.request().postData() || ''));
+      return posts.length === 1 ? r.fulfill({ status: 413, json: { error: 'That message is too long for the chat: 40 KB, and it takes 32 KB. Shorten it, or attach it as a text file.' } })
+        : r.fulfill({ json: { turn: 'w2' } }); });
+    await page.route('**/api/chat?turn=w2', (r) => r.fulfill({ json: { reply: 'Got all of it.', done: true } }));
+    await openChat(page);
+    await page.locator('#chatFile').setInputFiles({ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
+    await expect(page.locator('#chatLog')).toContainText('Attached a.txt.');
+    const long = 'word '.repeat(8000).trim();
+    await page.locator('#chatInput').fill(long);
+    await page.locator('#chatSend').click();
+    await expect(page.locator('#chatLog')).toContainText('it takes 32 KB');
+    await expect(page.locator('#chatInput')).toHaveValue(long);
+    await page.locator('#chatInput').fill('short');
+    await page.locator('#chatSend').click();
+    await expect(page.locator('#chatLog')).toContainText('Got all of it.');
+    expect(posts.map((p) => p.get('att'))).toEqual(['chat/a.txt', 'chat/a.txt']);
+  });
+}
 
 test('dragging a file over the chat highlights the drop zone', async ({ page }) => {
   await seedToken(page);

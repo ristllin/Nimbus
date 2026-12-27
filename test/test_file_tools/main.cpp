@@ -1464,7 +1464,7 @@ void test_a_binary_read_is_one_line_with_kind_and_size() {
   const ToolResult img = r.call("read_file", R"({"path":"photos/cat.jpg"})");
   TEST_ASSERT_EQUAL_STRING("photos/cat.jpg is not text (image, 11 B)", img.error.c_str());
   const ToolResult pdf = r.call("read_file", R"({"path":"inbox/1-report.pdf"})");
-  TEST_ASSERT_EQUAL_STRING("inbox/1-report.pdf is a PDF (12 B); its text is not readable yet", pdf.error.c_str());
+  TEST_ASSERT_EQUAL_STRING("inbox/1-report.pdf is a PDF (12 B); only a sub-agent can read it", pdf.error.c_str());
   const ToolResult page = r.call("read_file", R"({"path":"notes/late.dat","offset":4096})");
   TEST_ASSERT_FALSE(page.success);
   TEST_ASSERT_EQUAL_STRING("notes/late.dat is not text (binary data, 5103 B)", page.error.c_str());

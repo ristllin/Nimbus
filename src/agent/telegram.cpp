@@ -29,6 +29,7 @@
 #else
 #include "nimbus/harness/plain/forwarded.h"   // E2-SML2 W1: a forward's words are data
 #include "nimbus/net/tg_inbox.h"     // RB-TG1: documents and long pastes to inbox/
+#include "nimbus/orch/chat_attach.h"  // E2-IN1: the files of a web message
 #include "nimbus/orch/seen_index.h"  // RB-TG1: the updates engine 2 already took
 #include "nimbus/orch/tx/budget.h"   // RB-TG1: tx::kInlineMessageCap, the paste cap
 #include "nimbus/orch/tx/rules.h"    // photoNotShown (lane E2-ALB1)
@@ -63,6 +64,7 @@
 #include "nimbus/net/telegram_auth.h" // nimbus::net::TelegramAuthFailDetector (host-tested)
 #include "nimbus/net/tg_poll_sched.h" // CUM-462 idle waits yield to local turns (host-tested)
 #include "nimbus/net/tg_backoff.h"    // getUpdates backoff + retry_after (host-tested)
+#include "nimbus/voice_note.h"         // lane E2-IN1: what a voice note's sender reads when nobody could hear it (host-tested)
 #include "nimbus/net/tg_reply_drain.h" // lane RB-TS1: the reply queue's send rules (host-tested)
 #include "nimbus/orch/recall_warm.h"    // lane RB-TS1: the recall embedding made during the hold (host-tested)
 #include "nimbus/orch/spend_ceiling.h"  // paidCallAllowed: no embedding ahead while paid calls are paused
@@ -116,6 +118,11 @@ struct InboundMsg {
                    // heap - only the drain's stack local (tg_poll, 16 KB).
   uint32_t queuedAt;   // millis() at injectMessage: the drain logs how long the
                        // message waited for tg_poll (the CUM-462 bench seam)
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  // Lane E2-IN1: a message that is a turn of its own. Both are PSRAM copies the slot owns, freed when the turn is over.
+  char* whole;         // the text of one longer than `text` (null: `text` holds it all)
+  char* files;         // the files it brings, "project/name" lines (nimbus/orch/chat_attach.h; null: none)
+#endif
 };
 
 // One inbound photo, document or voice note of the page being drained: what the
@@ -129,7 +136,11 @@ struct MediaSlot {
   char     fileUniqueId[48];   // Telegram's stable id: the duplicate key and the files-store hand-off
   char     chatId[32];
   char     from[64];
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  char     fileName[256];      // whole: Telegram's own names end there (lane E2-IN1)
+#else
   char     fileName[64];
+#endif
   char     mime[48];
   uint32_t size;               // Telegram's size hint (0 = unknown)
   uint32_t width, height;      // the chosen photo rendition (0 when absent)
@@ -140,6 +151,7 @@ struct MediaSlot {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   bool     forwarded;          // E2-SML2 W1: a forwarded voice note's transcript is someone else's words too
   char     forwardedFrom[64];
+  int64_t  messageId;          // E2-IN1: a later reply to this photo names it by its ref (PhotoRefs)
 #endif
   TurnMedia media;             // filled once processed: the turn's ordered segment list
   const char* why;             // a failed item's reason (a static string), else nullptr
@@ -357,6 +369,19 @@ static char* ensurePollBody() {
 // caller's existing soft-failure path - the inbound drain leaves messages queued
 // (lossless), and the already-best-effort media fetches just skip that pass.
 static InboundMsg* g_inboundStage = nullptr;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// The copies a queued message owns (InboundMsg::whole and files).
+static char* psramText(const String& s) {
+  char* p = (char*)heap_caps_malloc(s.length() + 1, MALLOC_CAP_SPIRAM);
+  if (p) memcpy(p, s.c_str(), s.length() + 1);
+  return p;
+}
+static void freeOwned(InboundMsg& im) {
+  free(im.whole);
+  free(im.files);
+  im.whole = im.files = nullptr;
+}
+#endif
 static InboundMsg* ensureInboundStage() {
   if (!g_inboundStage)
     g_inboundStage = (InboundMsg*)heap_caps_malloc(sizeof(InboundMsg), MALLOC_CAP_SPIRAM);
@@ -723,6 +748,9 @@ bool jsonStr(const char* json, const char* key, char* val, int valLen) {
 static std::string sentAtOf(int64_t date) {
   const time_t now = time(nullptr);
   if (!nimbus::orch::lateItem((int64_t)now, date)) return std::string();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  return nimbus::tg::clockText(date, (int64_t)now);
+#else
   struct tm d = {}, n = {};
   const time_t t = (time_t)date;
   localtime_r(&t, &d);
@@ -731,6 +759,7 @@ static std::string sentAtOf(int64_t date) {
   const bool sameDay = d.tm_yday == n.tm_yday && d.tm_year == n.tm_year;
   strftime(buf, sizeof buf, sameDay ? "%H:%M" : "%d %b %H:%M", &d);
   return std::string(buf);
+#endif
 }
 
 static void copyField(char* dst, size_t cap, const std::string& src) {
@@ -751,7 +780,6 @@ static int takeSlot(const nimbus::tg::Update& u) {
     copyField(m.fileUniqueId, sizeof m.fileUniqueId, u.attachment.fileUniqueId);
     copyField(m.chatId, sizeof m.chatId, u.chatId);
     copyField(m.from, sizeof m.from, u.from);
-    copyField(m.fileName, sizeof m.fileName, u.attachment.fileName);
     copyField(m.mime, sizeof m.mime, u.attachment.mime);
     m.size = u.attachment.fileSize;
     m.width = u.attachment.width;
@@ -761,8 +789,12 @@ static int takeSlot(const nimbus::tg::Update& u) {
     m.kind = (uint8_t)u.attachment.kind;
     m.used = true;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    copyField(m.fileName, sizeof m.fileName, nimbus::net::nameWithin(u.attachment.fileName, sizeof m.fileName - 1));
     m.forwarded = u.forwarded;
     copyField(m.forwardedFrom, sizeof m.forwardedFrom, u.forwardedFrom);
+    m.messageId = u.messageId;
+#else
+    copyField(m.fileName, sizeof m.fileName, u.attachment.fileName);
 #endif
     return (int)i;
   }
@@ -788,12 +820,27 @@ static char s_voiceRef[17] = {};
 // paste), only those whose store succeeded; cleared with the turn's media (TurnInput::stored).
 static std::vector<std::string> s_turnStored;
 static std::string s_storedPath;   // the path storeInbound just stored ("" when it stored none)
+static String s_filesChat;         // lane E2-IN1: the chat whose own turn (ranAlone) s_turnStored belongs to
 #endif
 
-// The words an update brings to its turn, a text's or a caption's: someone else's when it was forwarded.
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// E2-IN1: the refs of the photos taken in lately (about 2 KB of PSRAM, made with the first one), and the one an update replies to.
+static nimbus::tg::PhotoRefs* s_photoRefs = nullptr;
+static void notePhotoRef(const MediaSlot& m, const std::string& ref) {
+  if (!s_photoRefs)
+    if (void* at = heap_caps_calloc(1, sizeof(nimbus::tg::PhotoRefs), MALLOC_CAP_SPIRAM)) s_photoRefs = new (at) nimbus::tg::PhotoRefs;
+  if (s_photoRefs) s_photoRefs->note(m.chatId, m.messageId, ref);
+}
+static std::string repliedPhoto(const nimbus::tg::Update& u) {
+  return u.reply && s_photoRefs ? s_photoRefs->find(u.chatId, u.reply->messageId) : std::string();
+}
+#endif
+
+// The words an update brings to its turn, a text's or a caption's: someone else's when it was forwarded, after what it
+// replies to (E2-IN1).
 static std::string turnWords(const nimbus::tg::Update& u) {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-  return agent::plain::wordsOf(u);   // E2-SML2 W1: every forward is data, and marks its turn
+  return agent::plain::wordsOf(u, repliedPhoto(u));   // E2-SML2 W1: every forward is data, and marks its turn
 #else
   return u.forwarded ? nimbus::orch::forwardedText(u.text) : u.text;
 #endif
@@ -820,6 +867,7 @@ static void classifyVoice(const nimbus::tg::Update& u, bool isAllowed, nimbus::o
   cu.chatId = u.chatId;
   cu.from = u.from;
   cu.slot = slot;
+  cu.sentAt = sentAtOf(u.date);   // lane E2-IN1: "in 20 minutes" counts from when it was said
   alogf("telegram: voice note from %s queued (update %ld)", u.chatId.c_str(), (long)u.updateId);
 }
 
@@ -879,7 +927,7 @@ static void classifyText(const nimbus::tg::Update& u, const String& chatId,
 static bool parsePageBody(const char* body, size_t len, std::vector<nimbus::tg::Update>& out) {
   out.clear();
   bool ok = false, truncatedTail = false;
-  if (!nimbus::tg::parseUpdates(body, len, out, ok, truncatedTail) || !ok) {
+  if (!nimbus::tg::parseUpdates(body, len, out, ok, truncatedTail, nimbus::core::tgBotIdOf(g_token.c_str())) || !ok) {
     alogf("telegram: poll parse failed (ok=%d trunc=%d): %.60s", ok, truncatedTail, body);
     return false;
   }
@@ -907,6 +955,39 @@ static bool seenBefore(const nimbus::tg::Update& u) {
 }
 #endif
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// E2-IN1: something the assistant does not read (a video, a sticker, a kind nobody knows): an item of its chat's turn like a
+// photo, so an album counts it and its caption is answered, but never fetched (toldMedia). No free slot: StopNoAck.
+static void classifyTold(const nimbus::tg::Update& u, nimbus::orch::ClassifiedUpdate& cu) {
+  const int slot = takeSlot(u);
+  if (slot < 0) { cu.action = nimbus::orch::ClassifiedUpdate::Action::StopNoAck; return; }
+  cu.action = nimbus::orch::ClassifiedUpdate::Action::BatchMedia;
+  cu.chatId = u.chatId;
+  cu.from = u.from;
+  cu.text = turnWords(u);
+  cu.slot = slot;
+  alogf("telegram: %s taken as a line (update %ld)", nimbus::tg::kindRow(u.attachment.kind).word, (long)u.updateId);
+}
+
+// What becomes of each kind stands in one table, the hosted daemon's too (nimbus/orch/tg_kinds.h).
+static void classifyByKind(const nimbus::tg::Update& u, const String& chatId, const String& from, bool isAllowed,
+                           nimbus::orch::ClassifiedUpdate& cu) {
+  using nimbus::tg::Arrives;
+  const Arrives how = nimbus::tg::arrives(nimbus::tg::Side::Board, u.attachment);
+  if (!isAllowed) {   // whatever they sent, the owner sees who knocked
+    if (chatId.length() && nimbus::net::turnCandidate(u)) pendingPush(chatId.c_str(), from.c_str(), u.text.c_str());
+  } else if (how == Arrives::Voice) {
+    classifyVoice(u, isAllowed, cu);
+  } else if (how == Arrives::Photo || how == Arrives::File) {
+    classifyFile(u, chatId, from, isAllowed, cu);
+  } else if (how == Arrives::Told) {
+    classifyTold(u, cu);
+  } else if (u.text.size()) {
+    classifyText(u, chatId, from, isAllowed, cu);
+  }
+}
+#endif
+
 // Classify ONE update and run its inline side effect (take a media slot / hand a file
 // to the files lane / push an unlisted sender for approval / route a caption as text).
 // Returns the drain action. The receive cycle calls this LAZILY, in order, and only for
@@ -915,7 +996,6 @@ static bool seenBefore(const nimbus::tg::Update& u) {
 // `polled` is false for an injected test page, whose ids are not Telegram's: the
 // replay guard (which compares ids with the getUpdates offset) does not apply to it.
 static nimbus::orch::ClassifiedUpdate handleUpdate(const nimbus::tg::Update& u, bool polled) {
-  using Kind = nimbus::tg::Attachment::Kind;
   nimbus::orch::ClassifiedUpdate cu;
   cu.updateId = u.updateId;
   cu.action   = nimbus::orch::ClassifiedUpdate::Action::AckOnly;   // default: handled/ignored
@@ -934,12 +1014,17 @@ static nimbus::orch::ClassifiedUpdate handleUpdate(const nimbus::tg::Update& u, 
   const String chatId(u.chatId.c_str());
   const String from(u.from.c_str());
   const bool isAllowed = chatId.length() && allowed(chatId);
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  classifyByKind(u, chatId, from, isAllowed, cu);
+#else
+  using Kind = nimbus::tg::Attachment::Kind;
   if (u.attachment.kind == Kind::Voice)
     classifyVoice(u, isAllowed, cu);
   else if (u.attachment.kind == Kind::Document || u.attachment.kind == Kind::Photo)
     classifyFile(u, chatId, from, isAllowed, cu);
   else if (u.text.size())
     classifyText(u, chatId, from, isAllowed, cu);
+#endif
   return cu;
 }
 
@@ -1815,6 +1900,13 @@ class StagedItem {
     if (got == nimbus::net::ItemGot::NoMemory) return nimbus::orch::kMediaLowMemory;
     return got == nimbus::net::ItemGot::TooLarge ? nimbus::orch::kMediaTooLarge : "download failed";
   }
+  // The same from the memory card: a stored file the web chat attached (lane E2-IN1).
+  const char* load(const std::string& path, size_t cap) {
+    agent::memory::Lock card;
+    const char* why = "";
+    item_.data = agent::vision::loadToPsram(path.c_str(), agent::memory::dataFs(), cap, item_.len, why);
+    return item_.len > cap ? nimbus::orch::kMediaTooLarge : why;
+  }
   size_t size() const { return item_.len; }
   agent::ItemBytes bytes() const { return agent::ItemBytes(item_.data, item_.len); }
   // The item in one block of at most `cap` bytes; null: `why`.
@@ -2092,6 +2184,9 @@ static void noteTurnMedia(int slot, const nimbus::orch::MediaLabel& label, bool 
   copyField(t.mime, sizeof t.mime, m.mime);
   t.sentAt = m.date;
   t.kept = false;   // set once its media row is stored
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (t.photo && fetched) notePhotoRef(m, label.ref);
+#endif
   if (s_turnMedia < kMediaSlots) s_turnSlots[s_turnMedia++] = (int8_t)slot;
 }
 
@@ -2211,6 +2306,8 @@ static void transcribeStaged(const InboundFile& in, const String& ctx, nimbus::o
 // copy (one download), then the photo to the head as an image (R1), else its
 // transcription or the typed reason it has none; a document keeps its name.
 static void archiveNow(const MediaSlot& m, const agent::ItemBytes& item);
+static void describePicture(const InboundFile& in, size_t turn, size_t k, size_t n, nimbus::orch::MediaLabel& label,
+                            agent::vision::ReadFail& fail);
 __attribute__((noinline)) static void describeStaged(const InboundFile& in, size_t turn, size_t k, size_t n, nimbus::orch::MediaLabel& label,
                            agent::vision::ReadFail& fail) {
   const MediaSlot& m = in.slot;
@@ -2231,12 +2328,17 @@ __attribute__((noinline)) static void describeStaged(const InboundFile& in, size
     }
     label.cls = nimbus::orch::MediaClass::Stored;
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    label.detail = nimbus::net::documentDetail(nimbus::net::inboxDocPath((uint64_t)m.updateId, m.fileName), m.mime);
+    label.detail = nimbus::net::receivedDocument((uint64_t)m.updateId, m.fileName, m.mime);
 #else
     label.detail = m.fileName;
 #endif
     return;
   }
+  describePicture(in, turn, k, n, label, fail);
+}
+
+static void describePicture(const InboundFile& in, size_t turn, size_t k, size_t n, nimbus::orch::MediaLabel& label,
+                            agent::vision::ReadFail& fail) {
   label.kind = nimbus::orch::MediaKind::Image;
   const String ctx = visionContext(turn, k, n);
   nimbus::orch::PhotoRefusal refused;
@@ -2325,6 +2427,25 @@ static void archiveLater(const MediaSlot& m, const std::string& hash, const char
 #endif
 }
 
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+static nimbus::tg::Attachment::Kind kindOf(const MediaSlot& m) { return (nimbus::tg::Attachment::Kind)m.kind; }
+static bool isTold(const MediaSlot& m) { return nimbus::tg::kindRow(kindOf(m)).board == nimbus::tg::Arrives::Told; }
+
+// E2-IN1: item k of n is of a kind the assistant does not read: nothing is fetched, its segment says what came. The first
+// such item of the message speaks for all of them to the person: one line, whatever the album holds.
+__attribute__((noinline)) static void toldMedia(size_t turn, size_t k, size_t n, const MediaSlot& m, std::string& seg) {
+  seg = nimbus::tg::toldItem(kindOf(m), (int)k + 1, (int)n, sentAtOf(m.date));
+  std::vector<nimbus::tg::Attachment::Kind> kinds;
+  for (size_t j = 0; j < n; ++j) {
+    const MediaSlot& other = g_slots[g_batch.mediaSlotAt(turn, j)];
+    if (!isTold(other)) continue;
+    if (kinds.empty() && j != k) return;
+    kinds.push_back(kindOf(other));
+  }
+  sendNowRecorded(m.chatId, nimbus::tg::notReadLine(nimbus::tg::Side::Board, kinds).c_str());
+}
+#endif
+
 static bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string& seg) {
   const MediaSlot& m = g_slots[slot];
   const bool photo = m.kind == (uint8_t)nimbus::tg::Attachment::Kind::Photo;
@@ -2378,9 +2499,110 @@ static bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string&
   return true;
 }
 
+// Every photo, path and ref the turn about to run (or just over) brought.
+static void dropTurnMedia() {
+  s_turnMedia = 0;
+  s_voiceRef[0] = 0;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  s_turnStored.clear();
+#endif
+  agent::vision::dropTurnSet();
+}
+
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+// ---- a message of the web chat that is a turn of its own (lane E2-IN1) ----------------------------------------------
+
+// File k of n a web message brings. A picture goes the way of a photo from Telegram: to the head as an image, its row kept
+// for image.look. The page's own copy of it leaves Files once the row holds it. Any other file is a line with its path.
+__attribute__((noinline)) static std::string chatFile(const nimbus::orch::ChatAttachment& f, size_t k, size_t n, int slot) {
+  MediaSlot& m = g_slots[slot];
+  std::string seg;
+  nimbus::orch::MediaLabel label;
+  label.kind = f.picture ? nimbus::orch::MediaKind::Image : nimbus::orch::MediaKind::File;
+  label.k = (int)k + 1;
+  label.n = (int)n;
+  const std::string path = agent::files::absPath(f.project, f.name);
+  if (path.empty()) return (void)failedSegment(label, "it is not in the file store any more", slot, seg), seg;
+  if (!f.picture) {
+    label.cls = nimbus::orch::MediaClass::Stored;
+    label.detail = nimbus::net::documentDetail(f.path(), std::string_view());
+    s_turnStored.push_back(f.path());
+    return nimbus::orch::mediaSegment(label);
+  }
+  StagedItem item("");
+  const char* why = item.load(path, nimbus::tg::kPhotoBudget);
+  if (why[0]) return (void)failedSegment(label, why, slot, seg), seg;
+  const InboundFile in{m, item, hashItem(item.bytes()), true, true};
+  label.ref = in.hash;
+  agent::vision::ReadFail fail = agent::vision::ReadFail::None;
+  describePicture(in, 0, k, n, label, fail);
+  noteTurnMedia(slot, label, true);
+  m.media.kept = agent::memory::captureMediaFile(m.chatId, "user", nimbus::orch::MsgKind::Image,
+                                                 String(rowSegment(label).c_str()), item.bytes(), "bin", m.date);
+  if (m.media.kept) queueReread(m, label, fail, visionContext(0, k, n), item.size(), "bin");
+  if (m.media.kept && f.passing()) agent::files::removeFile(f.project, f.name);
+  else s_turnStored.push_back(f.path());
+  return nimbus::orch::mediaSegment(label);
+}
+
+// The text of a web message with files: one media message a file, the words after the first (as a hosted turn has it).
+// Null slots (no PSRAM): the words alone.
+__attribute__((noinline)) static String withChatFiles(const InboundMsg& im, const char* words) {
+  const std::vector<nimbus::orch::ChatAttachment> files = nimbus::orch::chatAttachments(im.files);
+  if (files.empty() || !ensureSlots()) return String(words);
+  freeSlots();
+  g_batch.clear();
+  for (size_t k = 0; k < files.size(); ++k) {
+    MediaSlot& m = g_slots[k];
+    memset(&m, 0, sizeof m);
+    copyField(m.chatId, sizeof m.chatId, im.chatId);
+    m.kind = (uint8_t)(files[k].picture ? nimbus::tg::Attachment::Kind::Photo : nimbus::tg::Attachment::Kind::Document);
+    m.date = (int64_t)time(nullptr);
+    m.used = true;
+    g_batch.addMedia(im.chatId, im.from, std::string(), (int)k);
+  }
+  g_batch.setMediaCaption(0, 0, words);
+  for (size_t k = 0; k < files.size(); ++k) {
+    nimbus::pollwatch::beat("web files");
+    g_batch.setMediaText(0, k, chatFile(files[k], k, files.size(), (int)k));
+  }
+  return String(g_batch.render(0).c_str());
+}
+
+// Whether `im` was such a message; its turn has run then, and its copies are freed.
+__attribute__((noinline)) static bool ranAlone(InboundMsg& im) {
+  if (!im.whole && !im.files) return false;
+  dropTurnMedia();
+  const char* words = im.whole ? im.whole : im.text;
+  const String text = im.files ? withChatFiles(im, words) : String(words);
+  const String from(im.from[0] ? im.from : im.chatId), chat(im.chatId);
+  freeOwned(im);
+  g_batch.clear();
+  s_filesChat = chat;
+  agent::vision::offerTurnSet(chat, text);
+  g_cb(from, chat, text);
+  s_filesChat = String();
+  dropTurnMedia();
+  freeSlots();
+  agent::vision::endPage();
+  return true;
+}
+#endif
+
+static bool intakeItem(size_t turn, size_t k, size_t n, int slot, std::string& seg) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (isTold(g_slots[slot])) return toldMedia(turn, k, n, g_slots[slot], seg), false;
+#endif
+  return processMedia(turn, k, n, slot, seg);
+}
+
 // A turn of failed media only (no text, no caption, nothing fetched): one plain reply
 // to the sender with the reason and the next step, instead of a paid turn.
 static void mediaFailed(const char* chatId, size_t count) {
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  if (!s_turnMedia) return;   // E2-IN1: nothing failed: all of it is of a kind nobody reads here, and its line is out
+  count = s_turnMedia;
+#endif
   const char* why = "";
   for (size_t i = 0; i < s_turnMedia && !why[0]; ++i) why = g_slots[s_turnSlots[i]].why ? g_slots[s_turnSlots[i]].why : "";
   sendNowRecorded(chatId, String(nimbus::orch::mediaRefusedReply(why, count > 1).c_str()));
@@ -2424,7 +2646,7 @@ static const char* notHeard() {
     case AbilityState::Off: return "Listening is off. Turn it on under Assistant > Abilities, or send a text message instead.";
     case AbilityState::NoKey: return kNotSetUp;
     case AbilityState::NotOffered: return "This device can't listen to voice messages yet. Send a text message instead.";
-    case AbilityState::Paused: return "Voice is unavailable for now. Try again later, or type it instead.";
+    case AbilityState::Paused: return nimbus::voice::kNoteNotNow;
     default: break;
   }
 #endif
@@ -2444,15 +2666,19 @@ static bool processVoice(int slot, std::string& transcript) {
     sendNowRecorded(v.chatId, why);
     return false;
   }
+  if (v.size > nimbus::voice::kNoteBytesMax) {   // Telegram's own figure: told before anything is downloaded (lane E2-IN1)
+    sendNowRecorded(v.chatId, nimbus::voice::noteNotReceived(nimbus::orch::kMediaTooLarge).c_str());
+    return false;
+  }
   beforeFetch(v, false);
   nimbus::heapwatch::Scope downloading(nimbus::heapwatch::kTgDownload);
   StagedItem note("/audio/tgvoice.ogg");   // privacy: gone with this function, wherever it was
   // 1 MB: the old 64 KB cap silently kept only the first 8-30 s of opus audio.
-  const char* why = note.fetch(v, 1048576);   // as budgetOf(Voice)
+  const char* why = note.fetch(v, nimbus::voice::kNoteBytesMax);   // as budgetOf(Voice)
   if (why[0]) {
     alogf("telegram: voice note not fetched: %s", why);
     if (!mayStillWrite(v.chatId)) return false;
-    sendNowRecorded(v.chatId, "Couldn't receive that voice message. Send it again, or type it instead.");
+    sendNowRecorded(v.chatId, nimbus::voice::noteNotReceived(why).c_str());
     return false;
   }
   alogf("telegram: voice downloaded %u bytes", (unsigned)note.size());
@@ -2460,11 +2686,12 @@ static bool processVoice(int slot, std::string& transcript) {
   if (!mayStillWrite(v.chatId)) return false;   // review L9: not transcribed (paid) and not kept either
   archiveNow(v, note.bytes());
   closePollSocket();   // the speech provider is dialed next
-  String text = g_stt(note.bytes(), "audio/ogg");
-  if (text.length() == 0) {           // one retry: STT flakes are usually a transient
-    vTaskDelay(pdMS_TO_TICKS(1200));  // TLS/provider hiccup (owner R5c: never silently
-    text = g_stt(note.bytes(), "audio/ogg");   // ignore voice)
+  nimbus::voice::SttResult heard = g_stt(note.bytes(), "audio/ogg");
+  if (nimbus::voice::noteTryAgain(heard)) {   // one retry: STT flakes are usually a transient TLS/provider hiccup (owner
+    vTaskDelay(pdMS_TO_TICKS(1200));          // R5c: never silently ignore voice); never after a refusal (lane E2-IN1)
+    heard = g_stt(note.bytes(), "audio/ogg");
   }
+  const String text(heard.text.c_str());   // filled only by an answer (stt_result.h)
   // Durable audit copy of the inbound voice note -> /mem/blobs on the SD card, BEFORE
   // the privacy-delete of the working copy (docs/orchestrator-storage.md
   // section 4). SD-gated no-op: with no card, nothing is retained. histV2 and engine 2: the
@@ -2482,7 +2709,7 @@ static bool processVoice(int slot, std::string& transcript) {
   archiveLater(v, ref, "ogg", note.size());
   if (!mayStillWrite(v.chatId)) return false;
   if (text.length() == 0) {
-    sendNowRecorded(v.chatId, "Couldn't make out that voice message. Send it again, or type it instead.");
+    sendNowRecorded(v.chatId, nimbus::voice::noteNotHeard(heard, ownerChat() == v.chatId).c_str());
     return false;
   }
   alogf("telegram: voice -> \"%.40s\"", text.c_str());
@@ -2491,6 +2718,8 @@ static bool processVoice(int slot, std::string& transcript) {
   transcript = text.c_str();
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   if (v.forwarded) transcript = agent::plain::forwardedAsData(v.forwardedFrom, transcript);   // E2-SML2 W1
+  if (const nimbus::tg::Update* u = pageUpdate(v.updateId))   // E2-IN1: what the note replies to
+    transcript = agent::plain::beforeReply(*u, repliedPhoto(*u)) + transcript;
 #endif
   return true;
 }
@@ -2737,21 +2966,14 @@ struct TgIo {
   bool isOwnerChat(const std::string& chat) const { return ownerChat() == chat.c_str(); }
   nimbus::orch::ClassifiedUpdate classify(const nimbus::tg::Update& u) { return handleUpdate(u, polled); }
   bool processMedia(size_t turn, size_t k, size_t n, int slot, std::string& seg) {
-    return telegram::processMedia(turn, k, n, slot, seg);
+    return telegram::intakeItem(turn, k, n, slot, seg);
   }
   void mediaFailed(const std::string& chat, size_t turn) {
     telegram::mediaFailed(chat.c_str(), g_batch.mediaCountAt(turn));
   }
   // What a bucket took in belongs to it alone: its photos (one set for the whole device), its ordered media list, the
   // files stored for it, its voice note's ref. The cycle asks for this after every bucket, however it ended (review S1).
-  void dropMedia() {
-    s_turnMedia = 0;
-    s_voiceRef[0] = 0;
-#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
-    s_turnStored.clear();
-#endif
-    agent::vision::dropTurnSet();
-  }
+  void dropMedia() { dropTurnMedia(); }
   void skipMedia(size_t, size_t k, size_t n, int slot, std::string& seg) { telegram::skipMedia(k, n, slot, seg); }
   bool processVoice(int slot, std::string& transcript) { return telegram::processVoice(slot, transcript); }
   // One turn per bucket, on this task: the whole tool
@@ -2896,6 +3118,7 @@ std::vector<uint64_t> turnUpdateIdsImpl(const String& chatId) {
 // Lane E2-FIX10: the paths stored for the message the running turn handles (TurnInput::stored), when
 // that turn is `chatId`'s; empty otherwise.
 std::vector<std::string> turnStoredPathsImpl(const String& chatId) {
+  if (s_filesChat.length()) return chatId == s_filesChat ? s_turnStored : std::vector<std::string>();
   const size_t turn = g_receiver.currentTurn();
   if (turn >= g_batch.turnCount() || chatId != g_batch.chatIdAt(turn)) return {};
   return s_turnStored;
@@ -3581,8 +3804,17 @@ void pollTask(void*) {
       if (im) {
         g_batch.clear();
         bool runStagedDirectly = false;   // the deferred message could not be re-queued
+        [[maybe_unused]] bool runAloneAfter = false;   // the same of a message that is a turn of its own
         while (xQueueReceive(g_inboundQ, im, 0) == pdTRUE) {
           const char* from = im->from[0] ? im->from : im->chatId;
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+          // Lane E2-IN1: one that is a turn of its own runs in its place: after the ones before it, or next cycle at the front.
+          if (im->whole || im->files) {
+            if (g_batch.empty()) ranAlone(*im);
+            else if (xQueueSendToFront(g_inboundQ, im, 0) != pdTRUE) runAloneAfter = true;
+            break;
+          }
+#endif
           if (g_batch.add(im->chatId, from, im->text) == nimbus::orch::BatchAdd::Deferred) {
             // A cap fired: put this message back at the FRONT (order preserved) to
             // handle next cycle. This usually has room (we just received a slot), but a
@@ -3608,6 +3840,9 @@ void pollTask(void*) {
         // it); run it as its own turn now that the batch's turns have freed the caps.
         if (runStagedDirectly)
           g_cb(String(im->from[0] ? im->from : im->chatId), String(im->chatId), String(im->text));
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+        if (runAloneAfter) ranAlone(*im);
+#endif
       }
     }
 
@@ -4002,7 +4237,7 @@ String injectRawPage(const String& body) {
 }
 #endif  // NIMBUS_TEST
 
-bool injectMessage(const String& chatId, const String& text) {
+bool injectMessage(const String& chatId, const String& text, const String& files) {
   if (!g_inboundQ) return false;
   PsramItem<InboundMsg> item;   // ~4.1 KB the queue copies: PSRAM, not the caller's stack
   if (!item.p) {
@@ -4016,11 +4251,25 @@ bool injectMessage(const String& chatId, const String& text) {
   chatId.toCharArray(im.from, sizeof(im.from));
   text.toCharArray(im.text, sizeof(im.text));
   im.queuedAt = millis();
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+  im.whole = text.length() >= sizeof(im.text) ? psramText(text) : nullptr;
+  im.files = files.length() ? psramText(files) : nullptr;
+  if ((files.length() && !im.files) || (text.length() >= sizeof(im.text) && !im.whole)) {   // never a cut one
+    alogf("telegram: no memory to queue a message for %s", chatId.c_str());
+    freeOwned(im);
+    return false;
+  }
+#else
+  (void)files;
+#endif
   // Report a full queue instead of dropping in silence: the caller decides what
   // the sender is told (the web/serial/voice surfaces surface it; a drop that
   // nobody can see is the bug this replaces).
   if (xQueueSend(g_inboundQ, &im, 0) != pdTRUE) {
     alogf("telegram: inbound queue FULL - dropped a message for %s", chatId.c_str());
+#if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
+    freeOwned(im);
+#endif
     return false;
   }
   return true;

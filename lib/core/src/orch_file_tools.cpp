@@ -51,7 +51,7 @@ const char kQuota[] = "{} B of files would pass your {} B";
 const char kRoom[] = "file store full: {}";
 const char kPastEnd[] = "offset {} is past the end (size={})";
 const char kNotText[] = "{} is not text ({}, {} B)";
-const char kPdf[] = "{} is a PDF ({} B); its text is not readable yet";
+const char kPdf[] = "{} is a PDF ({} B); only a sub-agent can read it";
 const char kBinary[] = "binary data";
 const char kEmptyText[] = "text is empty";
 const char kEditTooBig[] = "{} is {} B; edit_file takes files up to {} B";

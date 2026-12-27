@@ -103,7 +103,8 @@ class TelegramChannel {
 
     std::vector<nimbus::tg::Update> ups;
     bool ok = false, truncated = false;
-    if (!nimbus::tg::parseUpdates(resp.body.c_str(), resp.body.size(), ups, ok, truncated)) {
+    if (!nimbus::tg::parseUpdates(resp.body.c_str(), resp.body.size(), ups, ok, truncated,
+                                  nimbus::core::tgBotIdOf(token_.c_str()))) {
       err = "getUpdates parse failed";
       return false;
     }

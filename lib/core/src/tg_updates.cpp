@@ -4,8 +4,11 @@
 
 #include <cstdio>
 
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-#include "nimbus/utf8.h"   // utf8Window: the forwarded name's cut
+#ifdef NIMBUS_TG_EVERY_KIND
+#include "tg_message.h"
+#ifdef ARDUINO
+#include "nimbus/tg_archive.h"   // jsonAllocator: the documents' memory (PSRAM)
+#endif
 #endif
 
 namespace nimbus {
@@ -34,37 +37,20 @@ std::string idToStr(JsonVariantConst v) {
   return std::string();
 }
 
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-// Who wrote a forwarded message first, by the fields of either Bot API: the first that is there.
-std::string forwardedNameOf(JsonObjectConst msg) {
-  const JsonObjectConst o = msg["forward_origin"];
-  const char* name = "";
-  for (const JsonVariantConst v : {o["sender_user"]["first_name"], o["sender_user_name"], o["sender_chat"]["title"],
-                                   o["chat"]["title"], msg["forward_from"]["first_name"], msg["forward_sender_name"],
-                                   msg["forward_from_chat"]["title"]})
-    if (!name[0]) name = v | "";
-  std::string out = utf8Window(name, 0, 0, kForwardedNameMax);
-  for (char& c : out)
-    if (static_cast<unsigned char>(c) < 0x20 || c == 0x7F) c = ' ';
-  return out;
-}
-
-void keepForwardedNames(JsonObject m) {
-  const JsonObject o = m["forward_origin"].to<JsonObject>();
-  o["type"] = true;
-  o["sender_user"]["first_name"] = true;
-  o["sender_user_name"] = true;
-  o["sender_chat"]["title"] = true;
-  o["chat"]["title"] = true;
-  m["forward_from"]["first_name"] = true;
-  m["forward_from_chat"]["title"] = true;
-}
+// An empty document for a page's fields: the filter names every kind of message, so on the new engine's board both live in
+// PSRAM, not on the internal heap.
+JsonDocument newDocument() {
+#if defined(NIMBUS_TG_EVERY_KIND) && defined(ARDUINO)
+  if (ArduinoJson::Allocator* a = tgarc::jsonAllocator()) return JsonDocument(a);
 #endif
+  return JsonDocument();
+}
 
 }  // namespace
 
 bool parseUpdates(const char* body, size_t len, std::vector<Update>& out,
-                  bool& okFlag, bool& truncatedTail) {
+                  bool& okFlag, bool& truncatedTail, int64_t botId) {
+  (void)botId;   // the earlier engine's image reads no reply
   out.clear();
   okFlag = false;
   truncatedTail = false;
@@ -73,7 +59,7 @@ bool parseUpdates(const char* body, size_t len, std::vector<Update>& out,
   // Filter: keep only the fields we act on. Filtered parse allocates for the KEPT
   // subset only, so a big body stays cheap. One array-element filter (result[0])
   // applies to every result entry.
-  JsonDocument filter;
+  JsonDocument filter = newDocument();
   filter["ok"] = true;
   JsonObject r = filter["result"][0].to<JsonObject>();
   r["update_id"] = true;
@@ -115,17 +101,17 @@ bool parseUpdates(const char* body, size_t len, std::vector<Update>& out,
   m["forward_from_chat"]["id"] = true;
   m["forward_sender_name"] = true;
   m["forward_date"] = true;
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-  keepForwardedNames(m);
-#endif
   m["audio"]["file_id"] = true;
   m["audio"]["file_size"] = true;
   m["video_note"]["file_id"] = true;
   m["video_note"]["file_size"] = true;
   m["animation"]["file_id"] = true;
   m["animation"]["file_size"] = true;
+#ifdef NIMBUS_TG_EVERY_KIND
+  msgjson::keep(m);
+#endif
 
-  JsonDocument doc;
+  JsonDocument doc = newDocument();
   DeserializationError err =
       deserializeJson(doc, body, len, Filter(filter), NestingLimit(12));
   if (err) {
@@ -162,8 +148,8 @@ bool parseUpdates(const char* body, size_t len, std::vector<Update>& out,
       up.forwarded = !msg["forward_origin"].isNull() || !msg["forward_from"].isNull() ||
                      !msg["forward_from_chat"].isNull() || !msg["forward_sender_name"].isNull() ||
                      !msg["forward_date"].isNull();
-#if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-      if (up.forwarded) up.forwardedFrom = forwardedNameOf(msg);
+#ifdef NIMBUS_TG_EVERY_KIND
+      if (up.forwarded) up.forwardedFrom = msgjson::forwardName(msg);
 #endif
       if (msg["text"].is<const char*>()) {
         up.text = msg["text"].as<const char*>();
@@ -249,6 +235,9 @@ bool parseUpdates(const char* body, size_t len, std::vector<Update>& out,
           break;
         }
       }
+#ifdef NIMBUS_TG_EVERY_KIND
+      msgjson::fill(msg, botId, up);
+#endif
     }
     out.push_back(std::move(up));
   }

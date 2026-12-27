@@ -185,9 +185,9 @@ static void test_every_label_path_uses_the_formatter() {
       TEST_ASSERT_EQUAL_size_t_MESSAGE(0, count(c, lit), (std::string(f) + ": " + lit).c_str());
   }
   const std::string tg = code("src/agent/telegram.cpp");
-  // Two segment builds: a failure (failedSegment, every refusal and failed fetch) and
-  // the result; both are mediaSegment(label), and the row text is the segment.
-  TEST_ASSERT_EQUAL_size_t(2, count(tg, "nimbus::orch::mediaSegment(label)"));
+  // Four segment builds: a failure (failedSegment, every refusal and failed fetch), the result, and a web message's file
+  // and picture (lane E2-IN1); all are mediaSegment(label), and the row text is the segment.
+  TEST_ASSERT_EQUAL_size_t(4, count(tg, "nimbus::orch::mediaSegment(label)"));
   TEST_ASSERT_EQUAL_size_t(2, count(tg, "return failedSegment(label, why, slot, seg);"));
   TEST_ASSERT_EQUAL_size_t(0, count(tg, "mediaTag("));
   // The row text is the segment of the row's label (a photo the head saw is stored

@@ -18,6 +18,9 @@ using nimbus::net::inboxDocName;
 using nimbus::net::inboxDocPath;
 using nimbus::net::inboxPastePath;
 using nimbus::net::isPdf;
+using nimbus::net::kInboxNamedMax;
+using nimbus::net::nameWithin;
+using nimbus::net::receivedDocument;
 using nimbus::net::kInboxPdfNotRead;
 using nimbus::net::OwnerText;
 using nimbus::net::ownerTextIntake;
@@ -79,13 +82,56 @@ void test_a_long_name_keeps_the_id_and_the_extension() {
   TEST_ASSERT_TRUE(inboxDocName(id, longName) != inboxDocName(id, std::string(201, 'x') + ".csv"));
 }
 
-void test_a_pdf_says_it_cannot_be_read_and_other_types_show_the_path_only() {
+void test_a_pdf_says_that_it_is_one_and_other_types_show_the_path_only() {
   TEST_ASSERT_TRUE(isPdf("application/pdf", "inbox/1-x"));
   TEST_ASSERT_TRUE(isPdf("", "inbox/1-x.PDF"));
   TEST_ASSERT_FALSE(isPdf("text/plain", "inbox/1-x.txt"));
   TEST_ASSERT_EQUAL_STRING((std::string("inbox/1-a.pdf") + kInboxPdfNotRead).c_str(),
                            documentDetail("inbox/1-a.pdf", "application/pdf").c_str());
   TEST_ASSERT_EQUAL_STRING("inbox/1-a.txt", documentDetail("inbox/1-a.txt", "text/plain").c_str());
+}
+
+// A sub-agent takes a PDF (E2-SUB1): the line says so, and does not say that nobody can read it.
+void test_a_pdf_is_a_sub_agents_to_read() {
+  TEST_ASSERT_EQUAL_STRING("inbox/7-report.pdf (a PDF: only a sub-agent can read it)", receivedDocument(7, "report.pdf", "application/pdf").c_str());   // over Telegram
+  TEST_ASSERT_EQUAL_STRING("chat/report.pdf (a PDF: only a sub-agent can read it)", documentDetail("chat/report.pdf", "").c_str());   // attached on the page
+}
+
+// Lane E2-IN1: the ending of a name says what the file is; the cut before the store's own took it.
+void test_a_cut_name_keeps_its_ending_and_whole_characters() {
+  std::string cyr;
+  for (int i = 0; i < 200; ++i) cyr += "\xD0\x96";
+  for (const std::string& stem : {std::string(300, 'x'), cyr, "a " + cyr})
+    for (const char* end : {".pdf", ".xlsx", ".md", ""})
+      for (const size_t max : {size_t(255), size_t(63), size_t(20)}) {
+        const std::string all = stem + end, cut = nameWithin(all, max);
+        TEST_ASSERT_TRUE_MESSAGE(cut.size() <= max && cut.size() + 2 > max, cut.c_str());
+        const std::string head = cut.substr(0, cut.size() - std::string(end).size());
+        TEST_ASSERT_EQUAL_STRING(end, cut.substr(head.size()).c_str());
+        TEST_ASSERT_TRUE(startsWith(stem, head));
+        TEST_ASSERT_TRUE_MESSAGE(((unsigned char)stem[head.size()] & 0xC0) != 0x80, "half a character was kept");
+        assertValidDocName(9, cut);
+      }
+  TEST_ASSERT_EQUAL_STRING("report.pdf", nameWithin("report.pdf", 255).c_str());
+  TEST_ASSERT_EQUAL_UINT(30, nameWithin("a." + std::string(90, 'e'), 30).size());   // no ending: only a dot in it
+}
+
+void test_the_assistant_reads_the_name_the_person_gave() {
+  // A name the store keeps says itself.
+  TEST_ASSERT_EQUAL_STRING("inbox/7-report.txt", receivedDocument(7, "report.txt", "text/plain").c_str());
+  TEST_ASSERT_EQUAL_STRING("inbox/7-file", receivedDocument(7, "", "").c_str());
+  // Another one stands beside the path, the path still first and alone up to the space.
+  const std::string otchet = "\xD0\x9E\xD1\x82\xD1\x87\xD1\x91\xD1\x82 2026.txt";
+  TEST_ASSERT_EQUAL_STRING((inboxDocPath(7, otchet) + " (named \"" + otchet + "\")").c_str(), receivedDocument(7, otchet, "text/plain").c_str());
+  const std::string pdf = receivedDocument(7, "Angebot M\xC3\xBCller.pdf", "application/pdf");
+  TEST_ASSERT_TRUE_MESSAGE(pdf.find("(named \"Angebot M\xC3\xBCller.pdf\")") != std::string::npos, pdf.c_str());
+  TEST_ASSERT_EQUAL_STRING(kInboxPdfNotRead, pdf.substr(pdf.size() - std::string(kInboxPdfNotRead).size()).c_str());
+  // Nothing in a name ends the quotation, the label or the line, and a long one is cut with its ending.
+  const std::string asked = "a\"b]\n[file 2/2] x.txt", odd = receivedDocument(7, asked, "").substr(inboxDocPath(7, asked).size());
+  for (const char* no : {"\n", "]", "[", "a\""}) TEST_ASSERT_TRUE_MESSAGE(odd.find(no) == std::string::npos, odd.c_str());
+  const std::string lng = receivedDocument(7, std::string(250, 'k') + ".csv", "text/csv");
+  TEST_ASSERT_TRUE(lng.size() <= inboxDocPath(7, std::string(250, 'k') + ".csv").size() + kInboxNamedMax + 11);
+  TEST_ASSERT_TRUE_MESSAGE(lng.find("k.csv\")") != std::string::npos, lng.c_str());
 }
 
 void test_a_paste_over_the_cap_round_trips_through_the_saved_file() {
@@ -146,7 +192,10 @@ int main(int, char**) {
   RUN_TEST(test_a_name_with_nothing_usable_is_id_dash_file);
   RUN_TEST(test_two_files_with_one_name_are_two_paths);
   RUN_TEST(test_a_long_name_keeps_the_id_and_the_extension);
-  RUN_TEST(test_a_pdf_says_it_cannot_be_read_and_other_types_show_the_path_only);
+  RUN_TEST(test_a_pdf_says_that_it_is_one_and_other_types_show_the_path_only);
+  RUN_TEST(test_a_pdf_is_a_sub_agents_to_read);
+  RUN_TEST(test_a_cut_name_keeps_its_ending_and_whole_characters);
+  RUN_TEST(test_the_assistant_reads_the_name_the_person_gave);
   RUN_TEST(test_a_paste_over_the_cap_round_trips_through_the_saved_file);
   RUN_TEST(test_a_refused_save_or_a_short_text_passes_whole);
   return UNITY_END();

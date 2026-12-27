@@ -326,19 +326,23 @@ static void test_filter_drops_high_water_and_page_keeps_the_rest() {
 }
 
 // An album sent while a turn runs: its chat gets one line, not one a photo; another chat's message in the same peek
-// gets its own; a stranger's and an edit none. All of them count as seen.
+// gets its own; a stranger's, an edit and what nobody will answer none (E2-IN1: this test built messages with nothing in
+// them and wanted a line for each, so a sticker got "Got it" and never an answer). All of them count as seen.
 static void test_a_chat_gets_one_line_a_peek() {
+  using Kind = nimbus::tg::Attachment::Kind;
   std::vector<Update> v(8);
   for (size_t i = 0; i < v.size(); ++i) {
     v[i].updateId = 10 + (int32_t)i;
     v[i].chatId = i == 4 ? "200" : i == 5 ? "666" : "100";
+    v[i].attachment.kind = i == 1 ? Kind::Sticker : i == 4 ? Kind::None : Kind::Photo;
+    if (i == 4) v[i].text = "and me?";
   }
   v[0].edited = true;
   std::vector<const Update*> queued;
   for (const Update& u : v) queued.push_back(&u);
   const auto lines = nimbus::net::peekLines(queued, [](const std::string& c) { return c != "666"; });
   TEST_ASSERT_EQUAL_INT(2, (int)lines.size());
-  TEST_ASSERT_EQUAL_INT(11, lines[0]->updateId);
+  TEST_ASSERT_EQUAL_INT(12, lines[0]->updateId);
   TEST_ASSERT_EQUAL_INT(14, lines[1]->updateId);
   Server srv;
   Device d(srv);

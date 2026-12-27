@@ -1644,8 +1644,26 @@ no reply for words.
   or a view of its row in the day stream is outside content too. The intake's own rows beside a
   turn hold no bare words: a voice note's has no text, a forwarded file's is fenced, and the
   import takes neither (`EpisodicRowSource::untaggedMedia`). The
-  hosted daemon does the same (`tg_inbound.h`). What a person replies to or quotes is not read at
-  all, so it never stands beside his words.
+  hosted daemon does the same (`tg_inbound.h`).
+- **What a message replies to stands before its words** (lane E2-IN1, `tg::replyLine` and
+  `plain::beforeReply`): one line with the time, whose message it was, a photo's ref when it is
+  known, and at most 300 bytes of it, or the part the sender picked. The assistant's and the
+  sender's own words stand in the line; another person's, a forward's included, go into the same
+  fence and mark the turn as a forward does. So do the words and addresses of a message's buttons.
+- **What comes with a web message goes with it** (lane E2-IN1, `nimbus/orch/chat_attach.h`): the page uploads to the
+  project `chat` and sends `att` (the stored names, one per line, at most 10) with `POST /api/chat`. A picture stands in
+  the turn as one from Telegram does, any other file as `[file 1/1] chat/<name>`. Such a message is a turn of its own on
+  the device (`ranAlone`), and its web booking is claimed by the words after "They wrote:". One text is at most
+  `kWebChatTextMax` (32 KB); a longer one is answered 413 and never cut. The earlier engine takes the words alone.
+- **A voice note nobody could hear is answered with the reason** (`nimbus/voice_note.h`), and the service is asked a
+  second time only when the first ask was not a refusal. A stored document's line has the name its sender gave when the
+  path holds another (`net::receivedDocument`).
+- **Every kind of Telegram message has one row** in `kRows` (`lib/core/src/orch_tg_kinds.cpp`), for
+  the device and for a hosted Nimbus: it reaches the assistant as words (a text, a location, a
+  place, a contact, a poll), as a picture, as a file or as a voice note, or it is told: the turn
+  names it as not read and its sender reads one sentence that says so. A kind the parser does not
+  know is `Other`, which is told. The compiler refuses a kind without a row, and `test_tg_kinds`
+  walks every kind on both sides.
 - **A routine's reply after outside content** (RB-U1a's `HeldNote::outside`) enters the owner's
   transcript whole inside the same fence the sub-agent results use (`fenceOutsideContent` in
   `jobs.h`: the opening line, the text with any close of the fence neutralised, the closing line).

@@ -107,6 +107,9 @@ struct Server : agent::HttpTransport {
     add(id, "\"voice\":{\"file_id\":\"F1\",\"mime_type\":\"audio/ogg\",\"duration\":3}" + (caption.empty() ? "" : ",\"caption\":\"" + caption + "\""));
   }
   void text(int id, const std::string& words) { add(id, "\"text\":\"" + words + "\""); }
+  void film(int id, const std::string& caption) {
+    add(id, "\"media_group_id\":\"g1\",\"video\":{\"file_id\":\"V1\",\"mime_type\":\"video/mp4\",\"duration\":3},\"caption\":\"" + caption + "\"");
+  }
   void photo(int id) { add(id, "\"media_group_id\":\"g1\",\"photo\":[{\"file_id\":\"P" + std::to_string(id) + "\",\"width\":9,\"height\":9}]"); }
 
   bool exec(const agent::HttpRequest& q, agent::HttpResponse& out, std::string&) override {
@@ -312,6 +315,95 @@ void caseBetween(ndtest::Ctx& c) {
   c.ok(s.asked() == 2 && s.reads(1, "And the post.") && two.downloads == 1, "and comes at the next start");
 }
 
+// Lane E2-IN1: an album is one message, whatever its items are: Telegram may forget all of it at once, or none of it.
+struct Album : Inst {
+  Server tg;
+  std::string then;         // the volume, at a kill
+  size_t saidBefore = 0;    // what the chat had read until then
+  explicit Album(const std::string& tag) : Inst(tag) {
+    tg.photo(7);
+    tg.film(8, "The three figs");
+    tg.photo(9);
+    tg.photo(10);
+  }
+  void killAtDownload(int n) {
+    tg.atDownload = [this, n](int k) {
+      if (k == n) then = copyOf(dir), saidBefore = tg.sent.size();
+    };
+    runs(tg);
+    tg.atDownload = nullptr;
+  }
+  // One turn of the assistant with all of it: three pictures, the film by its name, the words.
+  bool whole(size_t k) const {
+    return reads(k, "The three figs") && reads(k, "[video 2/4]") && count(model.requests()[k].body, "\"type\":\"image\"") == 3;
+  }
+  int films() const { return (int)std::count_if(tg.sent.begin(), tg.sent.end(), [](const std::string& s) { return has(s, "can't read a video"); }); }
+};
+
+void caseAlbumKilled(ndtest::Ctx& c) {
+  std::printf("  (l) an album of photos and a film: a kill while its second photo is downloaded\n");
+  Album a("dvo-l");
+  a.tg.text(11, "Which one is ripe?");
+  a.killAtDownload(2);
+  c.ok(a.saidBefore == 0, "nothing was said before the kill");
+  const size_t was = a.asked();
+  a.tg.sent.clear();
+  a.again(false, a.then);
+  a.runs(a.tg);
+  c.ok(a.asked() == was + 2 && a.whole(was) && a.reads(was + 1, "Which one is ripe?"), "the next start answers it once, with every photo, then the message behind it");
+  c.eqi(a.films(), 1, "its sender reads once that the film was not read");
+  c.eqi(a.tg.last(), 12, "then Telegram may forget all of it");
+}
+
+void caseAlbumBetween(ndtest::Ctx& c) {
+  std::printf("  (m) the same album: a kill when it was on the volume and the offset had not moved\n");
+  Album a("dvo-m");
+  std::string before;
+  a.tg.atDownload = [&](int) { (void)nimbusd::fsutil::readFile(a.dir + "/tg_offset", before); };
+  a.eng->keepWaitingIn(a.dir + "/waiting");
+  nimbusd::TelegramChannel poll("1:TEST", &a.tg, a.dir + "/tg_offset");
+  g_stop.store(false);
+  pollTelegram(*a.rig, *a.eng, poll, true);   // no turn runs yet: the message waits on the volume
+  a.tg.atDownload = nullptr;
+  c.ok(a.tg.last() == 11 && before == "0 1 7 1", "it was begun at its first item: " + before);
+  nimbusd::fsutil::writeFileAtomic(a.dir + "/tg_offset", before);
+  a.again();
+  a.tg.offsets.clear();
+  a.runs(a.tg);
+  c.eqi(a.tg.offsets.at(0), 11, "the next start asks behind its last item");
+  c.ok(a.asked() == 1 && a.whole(0) && a.tg.downloads == 3, "it is answered once, with every photo, and nothing is fetched again: " + std::to_string(a.asked()) + " turns, " + std::to_string(a.tg.downloads) + " downloads");
+}
+
+void caseAlbumStopped(ndtest::Ctx& c) {
+  std::printf("  (n) the same album: a stop while its first photo is downloaded\n");
+  Album a("dvo-n");
+  a.tg.text(11, "Which one is ripe?");
+  a.tg.atDownload = [](int) { g_stop.store(true); };
+  a.runs(a.tg);
+  c.ok(a.asked() == 1 && a.whole(0), "it is taken whole, and answered");
+  a.again();
+  a.tg.atDownload = nullptr;
+  a.runs(a.tg);
+  c.ok(a.asked() == 2 && a.reads(1, "Which one is ripe?") && a.tg.downloads == 3 && a.films() == 1, "the message behind it comes at the next start, and nothing of the album again");
+}
+
+void caseAlbumKills(ndtest::Ctx& c) {
+  std::printf("  (o) an album that ends the process each time\n");
+  Album a("dvo-o");
+  a.tg.text(11, "Which one is ripe?");
+  for (int start = 0; start < 2; ++start) {
+    a.tg.downloads = 0;
+    a.killAtDownload(3);
+    a.again(false, a.then);
+  }
+  const size_t was = a.asked();
+  a.tg.sent.clear();
+  a.tg.downloads = 0;
+  a.runs(a.tg);
+  c.ok(a.tg.downloads == 0 && a.tg.sent.size() == 1 && has(a.tg.sent[0], nimbusd::kTgNotReceived), "all of it is passed by, and its sender is told once");
+  c.ok(a.asked() == was + 1 && a.reads(was, "Which one is ripe?") && a.tg.last() == 12, "the message behind it is answered");
+}
+
 // What else travels as one JSON string, beside a spoken reply (test_hosted_speech): a pasted text of 65,536 characters and
 // more. Dropped, it came back empty and was a turn about nothing.
 void caseLength(ndtest::Ctx& c) {
@@ -385,6 +477,10 @@ int main() {
   caseNoEngine2(c);
   casePipe(c);
   caseLength(c);
+  caseAlbumKilled(c);
+  caseAlbumBetween(c);
+  caseAlbumStopped(c);
+  caseAlbumKills(c);
   std::printf("%d checks, %d failures\n", c.checks, c.failures);
   return c.failures ? 1 : 0;
 }

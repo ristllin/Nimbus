@@ -11,6 +11,7 @@
 #include "nimbus/harness/apply.h"
 #include "nimbus/harness/voice_panel.h"
 #include "nimbus/harness/web_chat.h"
+#include "nimbus/orch/media_label.h"
 #include "nimbus/orch/msg_batch.h"
 
 // CUM-482 / CUM-507 suite - per-turn web chat reply pairing, host-tested.
@@ -569,7 +570,7 @@ static void test_a_refused_post_says_why_in_each_of_the_three_states() {
   // Lane E2-MB1 (the v5.2.1 merge): both engines take a web message onto tg_poll's inbound queue (telegram::begin()
   // makes both, in the shared orchestratorBegin()), so the refusal is one path for both builds: no engine branch
   // between the send and its refusal (lane E2-FIX5's engine-2 form, from the queue alone, gave way to these three).
-  const size_t send = web.find("const String turn = s_wc.chatSend(text);");
+  const size_t send = web.find("const String turn = s_wc.chatSend(text, files);");
   const size_t refusedAt = web.find("agent::chatRefusedJson(", send);
   TEST_ASSERT_TRUE(send != std::string::npos && refusedAt != std::string::npos);
   TEST_ASSERT_TRUE(web.substr(send, refusedAt - send).find("#if") == std::string::npos);
@@ -600,11 +601,58 @@ static void test_a_message_for_a_task_gone_for_good_is_refused_before_booking() 
   // main.cpp's chatSend asks it before it books the turn.
   std::ifstream m("src/main.cpp");
   const std::string src((std::istreambuf_iterator<char>(m)), std::istreambuf_iterator<char>());
-  const size_t send = src.find("wc.chatSend = [](const String& t) -> String {");
+  const size_t send = src.find("wc.chatSend = [](const String& t, const String& files) -> String {");
   const size_t ask = src.find("agent::chatGoneForGood(agent::telegram::taskAlive(), agent::telegram::startConcluded())", send);
   const size_t book = src.find("g_webChat.open(", send);
   TEST_ASSERT_TRUE(send != std::string::npos && ask != std::string::npos && book != std::string::npos);
   TEST_ASSERT_TRUE(ask < book);
+}
+
+// Lane E2-IN1: a message with files is a turn of its own, its text the batch's own render over the files' labels. It
+// claims its one booking whatever it brought and however long its words are, and never one that brought none.
+static void test_a_message_with_files_claims_its_own_booking() {
+  for (size_t files : {1u, 2u, 10u})
+    for (const std::string& words : {std::string(), std::string("what is this?"), std::string("Message 1 of 3 is mine"), std::string(20000, 'w')}) {
+      nimbus::orch::MessageBatcher b;
+      for (size_t k = 0; k < files; ++k) b.addMedia("web", "web", "", (int)k);
+      b.setMediaCaption(0, 0, words);
+      for (size_t k = 0; k < files; ++k) {
+        nimbus::orch::MediaLabel l;
+        l.kind = k ? nimbus::orch::MediaKind::File : nimbus::orch::MediaKind::Image;
+        l.k = (int)k + 1;
+        l.n = (int)files;
+        l.cls = nimbus::orch::MediaClass::Stored;
+        l.detail = "chat/f.csv";
+        b.setMediaText(0, k, nimbus::orch::mediaSegment(l));
+      }
+      TEST_ASSERT_EQUAL_size_t(files, b.mediaCountAt(0));   // a long caption pushes none out
+      const std::string turn(b.render(0).c_str());
+      WebChatBook book;
+      const std::string plain = book.open("hello", 1000), id = book.open(words, 1000, true), next = book.open("bye", 1000);
+      TEST_ASSERT_EQUAL_INT(1, book.begin("hello"));
+      book.deliver("hi");
+      book.end();
+      TEST_ASSERT_EQUAL_INT(1, book.begin(turn));
+      book.deliver("a report");
+      book.end();
+      TEST_ASSERT_EQUAL_STRING("a report", book.view(id, 1500).reply.c_str());
+      TEST_ASSERT_EQUAL_STRING("hi", book.view(plain, 1500).reply.c_str());
+      TEST_ASSERT_TRUE(book.view(next, 1500).state == State::Queued);
+    }
+  WebChatBook book;   // words alone never claim it
+  (void)book.open("what is this?", 1000, true);
+  TEST_ASSERT_EQUAL_INT(0, book.begin("what is this?"));
+}
+
+// Lane E2-IN1 (incoming M1): a text over one queue slot reaches the turn whole, or is refused with 413; never cut.
+static void test_a_long_message_is_whole_or_refused() {
+  std::ifstream w("src/net/webui.cpp"), t("src/agent/telegram.cpp");
+  const std::string web((std::istreambuf_iterator<char>(w)), std::istreambuf_iterator<char>());
+  const std::string tg((std::istreambuf_iterator<char>(t)), std::istreambuf_iterator<char>());
+  const size_t cap = web.find("if (text.length() > nimbus::orch::kWebChatTextMax)"), send = web.find("s_wc.chatSend(text, files)");
+  TEST_ASSERT_TRUE(cap != std::string::npos && cap < send && web.substr(cap, send - cap).find("413") != std::string::npos);
+  TEST_ASSERT_TRUE(tg.find("im.whole = text.length() >= sizeof(im.text) ? psramText(text) : nullptr;") != std::string::npos);
+  TEST_ASSERT_TRUE(tg.find("const char* words = im.whole ? im.whole : im.text;") != std::string::npos);
 }
 
 // Class guard over every turn state: exactly one of pending / done / gone, and a
@@ -750,6 +798,8 @@ int main(int, char**) {
   RUN_TEST(test_turn_ids_unique_and_seeded);
   RUN_TEST(test_post_body_returns_the_turn_id);
   RUN_TEST(test_turn_body_flags_are_exclusive_for_every_state);
+  RUN_TEST(test_a_message_with_files_claims_its_own_booking);
+  RUN_TEST(test_a_long_message_is_whole_or_refused);
   RUN_TEST(test_legacy_watch_and_turn_paths);
   RUN_TEST(test_routine_reply_is_async_captured_and_never_a_turns_reply);
   RUN_TEST(test_web_delivery_routing_over_every_case);

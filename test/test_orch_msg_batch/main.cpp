@@ -880,6 +880,15 @@ static void test_voice_note_joins_the_open_bucket() {
   b.setVoiceText(0, "it was a big salad");
   TEST_ASSERT_EQUAL_STRING("Message 1 of 2 from Ana:\nabout dinner\n\nMessage 2 of 2 from Ana:\n(voice note) it was a big salad",
                            b.render(0).c_str());
+  // Lane E2-IN1: a note sent while the device was off carries its time, as a text does, alone and among others.
+  MessageBatcher late;
+  late.addVoice("77", "Ana", 0, 1, "09:00");
+  late.setVoiceText(0, "remind me in 20 minutes");
+  TEST_ASSERT_EQUAL_STRING("(sent 09:00) remind me in 20 minutes", late.render(0).c_str());
+  late.add("77", "Ana", "or in 30", 2, "09:01");
+  TEST_ASSERT_EQUAL_STRING("Message 1 of 2 from Ana:\n(voice note) (sent 09:00) remind me in 20 minutes\n\n"
+                           "Message 2 of 2 from Ana:\n(sent 09:01) or in 30",
+                           late.render(0).c_str());
   // Voice then text, and photos, a voice note and a text: one bucket each.
   MessageBatcher v;
   v.addVoice("77", "Ana", 0, 1);

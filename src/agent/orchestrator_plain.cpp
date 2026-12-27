@@ -2370,10 +2370,8 @@ bool runOne(const String& text, const String& fromName, const String& chatId) {
   }
   plain::ChatMessage msg;
   msg.ch = channelOf(chatId);
-  if (!localChat(chatId)) {
-    msg.src = telegram::turnUpdateIds(chatId);
-    msg.stored = telegram::turnStoredPaths(chatId);   // E2-FIX10: the files stored for this message
-  }
+  if (!localChat(chatId)) msg.src = telegram::turnUpdateIds(chatId);
+  msg.stored = telegram::turnStoredPaths(chatId);   // E2-FIX10: the files stored for this message (E2-IN1: a web one's too)
   // RB-TG1: a message the transcript already holds (re-served after a restart) was stored and
   // answered then: no second row, no second answer.
   if (b->allSeen(msg.src)) {

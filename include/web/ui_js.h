@@ -5718,8 +5718,9 @@ $('filesRmProj')&&($('filesRmProj').onclick=()=>{
 // server-acked offset takes over. An .mp3 is routed to the music store so it plays.
 // onPct(0..100) is called as it climbs. Resolves to the parsed JSON (or {}), rejects with
 // the HTTP status (or 0 on a network error). Reused by the chat drag-and-drop (CUM-57).
-// The name Files takes: printable ASCII with no space, at most 48 characters, the
-// extension kept. Hosted files keep every name a browser can give them this way.
+// The answer names the file as it was stored: Files takes any name and keeps it in a valid form
+// (nimbus/orch/chat_attach.h, lane E2-IN1). `asFile`: an .mp3 goes to Files too (the chat's files go with a message).
+// _safeFileName: the name Files takes, for the names this page makes itself.
 R"=====(
 function _safeFileName(name,max){
   const m=String(name||'file').match(/^(.*?)(\.[A-Za-z0-9]{1,8})?$/), clean=s=>s.replace(/[^\x21-\x7e]+/g,'-').replace(/[\/\\?%*:|"<>]+/g,'-').replace(/^[-.]+|-+$/g,'');
@@ -5733,14 +5734,13 @@ function _chatPhotoFile(f){
   const tag=Date.now().toString(36).slice(-6)+Math.random().toString(36).slice(2,6);
   return new File([f],_safeFileName('att-'+tag+'-'+f.name),{type:f.type});
 }
-function uploadFile(file, proj, onPct){
-  if(HOSTED&&_safeFileName(file.name)!==file.name)file=new File([file],_safeFileName(file.name),{type:file.type});
+function uploadFile(file, proj, onPct, asFile){
 )====="
   // The page is served under "/d/<id>/" over the tunnel and "/" on the local network;
   // XHR is not wrapped by the fetch base-rewriter, so prefix the app base by hand.
 R"=====(
   const base=location.pathname.replace(/\/[^/]*$/,'');
-  const isMp3=/\.mp3$/i.test(file.name);
+  const isMp3=!asFile&&/\.mp3$/i.test(file.name);uploadFile.why='';
   const uploadId='u'+Date.now().toString(36)+Math.random().toString(36).slice(2,8);
   const url=(isMp3
     ? base+'/api/music/upload?name='+encodeURIComponent(file.name)
@@ -5767,14 +5767,19 @@ R"=====(
     x.send(fd);
   });
 }
+)====="
+// Why an upload was refused, in the device's own words.
+R"=====(
+function _upWhy(head){return head+': '+uploadFile.why.replace(/[.\s]*$/,'')+'.';}
 $('upBtn')&&($('upBtn').onclick=()=>{
   const inp=$('upFile'),f=inp&&inp.files[0];
   if(!f){fbState('upMsg','error','Choose a file first, then Upload.');return;}
   const proj=($('upProj').value.trim())||'uploads';
   run({status:'upMsg',btn:$('upBtn'),pending:'Uploading '+f.name+'…',
     work:()=>uploadFile(f,proj,pct=>fbState('upMsg','pending','Uploading '+f.name+'… '+pct+'%',pct)),
-    ok:()=>{inp.value='';loadFiles();return 'Uploaded '+f.name+'.';},
-    error:s=>'Upload failed'+(s?(' ('+s+')'):'')+' - check the file and try again.'});
+    ok:o=>{inp.value='';loadFiles();return 'Uploaded '+f.name+(o&&o.name&&o.name!==f.name?' as '+o.name:'')+'.';},
+    error:s=>uploadFile.why?_upWhy('Couldn\'t upload '+f.name)
+      :'Upload failed'+(s?(' ('+s+')'):'')+' - check the file and try again.'});
 });
 )====="
 // ---- Skills (lane I): list, edit, staged revisions and the approve switch ----
@@ -6402,7 +6407,8 @@ function _chatHistoryEdges(log,d){
 // What the owner sent, for their own bubble: a stored photo's label reads as a photo, not its content hash, and what
 // the row says to the assistant goes (item 121: media_label.h, msg_batch.h and tx/photo_text.h write it; spec 127
 // reads their words): the sentence after a photo, "They wrote:", and the "Message k of n" lines when one person
-// wrote them all.
+// wrote them all. A file the chat attached stands with its path, an item of a kind nobody reads here (tg_kinds.h
+// toldItem) with "not read".
 R"=====(
 function _chatSaid(t){
   t=String(t==null?'':t);
@@ -6418,9 +6424,10 @@ R"=====(  if(/^Message 1 of \d+(?: from [^\n]*)?:\n/.test(t)){
     t.replace(head,(m,a,k,w)=>{who.add(w);});
     if(who.size<2)t=t.replace(head,(m,a,k)=>+k===n+1?(n++,a):m);
   }
-  return t.replace(/\[(image|file) [^\]]*ref=[0-9a-f]{16}[^\]]*\](?: \((?:attached: the photo itself is in this message|kept; image\.look shows it|seen in its turn; image\.look shows it again)\))?(?: \(not shown to you: ([^)]*?)\. The person can send ([^)]*)\))?/g,
+  return t.replace(/\[([a-z ]+?)(?: \d+\/\d+)?(?:, sent [^\]]*)?\] \(it came with this message and [a-z ]+: nothing of it reached the assistant\)/g,'[$1] (not read)')
+    .replace(/\[(image|file) (?=[^\]]*ref=[0-9a-f]{16}|\d+\/\d+[,\]])[^\]]*\](?: \((?:attached: the photo itself is in this message|kept; image\.look shows it|seen in its turn; image\.look shows it again)\))?(?: \(not shown to you: ([^)]*?)\. The person can send ([^)]*)\))?/g,
       (m,k,why,how)=>(k==='image'?'[photo]':'[file]')+(why?' (not shown to the assistant: '+why+'. You can send '+how+')':''))
-    .replace(/(\[(?:photo|file)\])\s*They wrote: /g,'$1 ').replace(/(\[(?:photo|file)\][^]*?)\n\nThey wrote: /g,'$1\n');
+    .replace(/(\[(?:photo|file)\])\s*They wrote: /g,'$1 ').replace(/((?:\[(?:photo|file)\]|\(not read\))[^]*?)\n\nThey wrote: /g,'$1\n');
 }
 )====="
 // Read when Chat is on the screen and at no other time, one read at a time: what asks during a read gets one more
@@ -6560,7 +6567,7 @@ function _chatWatchPoll(){
 R"=====(
 let _chatQ=[];        // FIFO of {text,pend} awaiting their POST + poll cycle
 let _chatBusy=false;  // a turn is mid POST+poll (one outstanding at a time)
-let _chatAtt=[];      // hosted: "project/name" of photos the next message brings
+let _chatAtt=[];      // "project/name" of what the next message brings (nimbus/orch/chat_attach.h)
 function _chatIdle(){$('chatMsg').textContent='';}
 )====="
 // How long until a reply is asked for again, `ms` after its message went: every half second for
@@ -6581,8 +6588,9 @@ R"=====(
   const done=resync=>{_chatBusy=false; if(resync&&!_chatQ.length)setTimeout(loadChatHistory,900); _chatPump();};
   const form={text:job.text}; if(job.att)form.att=job.att;
   fetch('/api/chat',{method:'POST',body:new URLSearchParams(form)})
-    .then(r=>r.ok?r.json():r.status===401?Promise.reject(401)
-      :r.json().catch(()=>({})).then(e=>Promise.reject(e.error||r.status)))
+    .then(r=>{if(r.ok)return r.json();_chatBack(job,r.status===413);
+      return r.status===401?Promise.reject(401)
+      :r.json().catch(()=>({})).then(e=>Promise.reject(e.error||(r.status===413?_CHAT_LONG:r.status)));})
     .then(p=>{
       const turn=p&&p.turn;   // match this turn's own reply by id (never "latest")
       const url=turn!==undefined&&turn!==null?('/api/chat?turn='+encodeURIComponent(turn)):'/api/chat';
@@ -6621,8 +6629,19 @@ R"=====(
     })
     .catch(err=>{pend.textContent=_chatSendFail(err);pend.style.opacity=1;done(false);});
 }
+const _CHAT_LONG='That message is too long for the chat. Shorten it, or attach it as a text file.';
+)====="
+// A refused message: what it brought goes with the next one, and a text that is too long is back in the box.
+R"=====(
+function _chatBack(job,words){
+  if(job.att)_chatAtt=job.att.split('\n').concat(_chatAtt);
+  const t=$('chatInput');
+  if(words&&job.text)t.value=job.text+(t.value?'\n\n'+t.value:'');
+}
+)====="
 // A message that did not go: a sentence from the device as it is, a sign-in to redo, or a
 // status number inside the reference (the copy pass of 15 Dec 2026).
+R"=====(
 function _chatSendFail(e){
   if(e===401)return 'Sign in again: scan the Sign-in QR on the device.';
   if(typeof e==='string'&&e)return e;
@@ -6632,8 +6651,7 @@ function sendChatTurn(){
   const t=$('chatInput'),v=(t.value||'').trim(); if(!v&&!_chatAtt.length)return;
   if(v)_chatBubble('u',v,'web'); t.value='';
   const pend=_chatBubble('a','…'); pend.style.opacity=.6;   // honest pending, even mid-turn
-  _chatQ.push({text:v,pend:pend,att:_chatAtt.join('\n')});
-  _chatAtt=[];
+  _chatQ.push({text:v,pend:pend,att:_chatAtt.splice(0,10).join('\n')});   // ten go with one message, the rest with the next
   _chatPump();
 }
 $('chatSend')&&($('chatSend').onclick=sendChatTurn);
@@ -6643,9 +6661,9 @@ $('chatInput')&&$('chatInput').addEventListener('keydown',e=>{if(e.key==='Enter'
 )====="
 // ---- Chat file upload: file picker + drag-and-drop (CUM-57) -----------------
 // Files upload to the shared artifact store (/api/files/upload) with a real
-// progress bar via the feedback helper, and land as a chat bubble so the
-// assistant can reference them. Reuses uploadFile() (token in the header).
-// A hosted photo larger than one image part is sent as a smaller JPEG: a phone photo is
+// progress bar via the feedback helper, land as a chat bubble and go with the next message
+// (lane E2-IN1: on the device as on a hosted Nimbus). Reuses uploadFile() (token in the header).
+// A photo larger than one image part is sent as a smaller JPEG: a phone photo is
 // many megabytes, and the head reads text at this size. A format the browser cannot
 // draw (HEIC) goes as it is, and the assistant says why it could not read it.
 R"=====(
@@ -6673,18 +6691,21 @@ R"=====(
   let i=0;
   const next=()=>{
     if(i>=list.length)return;   // leave the last file's result state on screen
-    const f=list[i++], photo=HOSTED&&/^image\//.test(f.type||'');
+    const f=list[i++], photo=/^image\/(?!svg)/.test(f.type||'');
     let name=f.name;
     run({status:'chatUpMsg',pending:'Uploading '+f.name+'…',
-      work:()=>(photo?_chatShrink(f).then(_chatPhotoFile):Promise.resolve(f)).then(up=>{name=up.name;uploadFile.why='';
-        return uploadFile(up,proj,pct=>fbState('chatUpMsg','pending','Uploading '+f.name+'… '+pct+'%',pct));}),
+      work:()=>(photo?_chatShrink(f).then(_chatPhotoFile):Promise.resolve(f)).then(up=>{name=up.name;
+        return uploadFile(up,proj,pct=>fbState('chatUpMsg','pending','Uploading '+f.name+'… '+pct+'%',pct),true);}),
 )====="
-      // Hosted: a photo goes to the assistant as an image with the next message.
+      // A photo goes to the assistant as an image with the next message; any other file as its path in Files, which the
+      // assistant reads (a PDF it cannot yet, a sub-agent can: ruling 695 d).
 R"=====(
-      ok:()=>{if(photo)_chatAtt.push(proj+'/'+name);
-        if(typeof _chatBubble==='function')_chatBubble('u',photo?'Attached '+f.name+'. It goes with your next message.':'Attached '+f.name+' (in Files > '+proj+'). Ask me about it.','web');
+      ok:o=>{if(o&&o.name)name=o.name;_chatAtt.push(proj+'/'+name);
+        if(typeof _chatBubble==='function')_chatBubble('u','Attached '+f.name+'. It goes with your next message'
+          +(photo?'.':' and stays in Files > '+proj+(name!==f.name?' as '+name:'')+'.')
+          +(/\.pdf$/i.test(name)?' The assistant can\'t read a PDF itself. A sub-agent can: ask for one.':''),'web');
         return 'Attached '+f.name+'.';},
-      error:s=>HOSTED&&uploadFile.why?('Couldn\'t attach '+f.name+': '+uploadFile.why)
+      error:s=>uploadFile.why?_upWhy('Couldn\'t attach '+f.name)
         :('Couldn\'t attach '+f.name+'. Try again, or try a smaller file. (ref W05'+(s?'-'+s:'')+')')})
       .then(next);   // run() has shown a failure by then: keep going with the next file
   };

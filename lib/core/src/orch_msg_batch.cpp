@@ -45,6 +45,10 @@ void MessageBatcher::setMediaText(size_t i, size_t k, const std::string& text) {
   if (Msg* m = mediaSegMut(i, k)) m->segText.assign(text.data(), text.size());
 }
 
+void MessageBatcher::setMediaCaption(size_t i, size_t k, const std::string& text) {
+  if (Msg* m = mediaSegMut(i, k)) m->text.assign(text.data(), text.size());
+}
+
 int MessageBatcher::voiceSlotAt(size_t i) const {
   for (const Msg& m : buckets_[i].msgs)
     if (m.kind == SegKind::Voice) return m.slot;
@@ -142,9 +146,9 @@ BatchAdd MessageBatcher::addMedia(const std::string& chatId, const std::string& 
 }
 
 BatchAdd MessageBatcher::addVoice(const std::string& chatId, const std::string& from, int slot,
-                                  int32_t updateId) {
+                                  int32_t updateId, const std::string& sentAt) {
   static const std::string kNone;
-  return addAny(chatId, NewMsg{SegKind::Voice, from, kNone, kNone, slot, updateId}, false);
+  return addAny(chatId, NewMsg{SegKind::Voice, from, kNone, sentAt, slot, updateId}, false);
 }
 
 // One message's body inside a turn: a media item's segment text and its caption, or

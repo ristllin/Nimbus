@@ -727,6 +727,60 @@ static void testAlbumTags(ndtest::Ctx& c) {
   if (routed != device) std::printf("    hosted: %s\n    device: %s\n", routed.c_str(), device.c_str());
 }
 
+// Lane E2-IN1: whatever the page attaches goes with the next message: a picture as an image, any other file as one line
+// with the path it is stored under (chat_attach.h). The upload takes every name, says which one it kept, and never puts
+// a file of the chat's folder in the place of an older one.
+static std::string uploadBody(const std::string& bytes) {
+  const std::string b = "----NimbusTestBoundary7";
+  return "--" + b + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"f\"\r\n\r\n" + bytes + "\r\n--" + b + "--\r\n";
+}
+static void testChatFiles(ndtest::Ctx& c) {
+  std::printf("  -- (g3) files attached in the web chat --\n");
+  clearEnv();
+  setenv("OPENAI_API_KEY", "sk-test-openai-photo-00000000000", 1);
+  {
+    FakeHttpTransport tx;
+    tx.script.push_back(loopFinal("Three files."));
+    Config cfg;
+    NimbusdRig rig(cfg, loopOpts("vp-g3"), &tx);
+    Web web(rig);
+    const auto up = [&](const std::string& query, const std::string& bytes) { return web.call("POST", "/api/files/upload?" + query, uploadBody(bytes)); };
+    c.eq(up("project=chat&name=%C3%9Cbersicht%20M%C3%A4rz.csv", "a,b\n1,2\n").body, "{\"ok\":true,\"name\":\"Ubersicht-Marz.csv\"}", "a name with an umlaut and a space is taken, and the answer says which it got");
+    c.ok(has(up("project=chat&name=report.pdf", "%PDF-1").body, "\"report.pdf\""), "a valid name stays");
+    c.ok(has(up("project=chat&name=report.pdf", "%PDF-2").body, "\"report-2.pdf\""), "the same name again gets a number");
+    std::string got;
+    c.ok(rig.files().fetch("chat", "report.pdf", got) && got == "%PDF-1", "and the older file is still what it was");
+    up("project=notes&name=a.md", "one");
+    c.ok(has(up("project=notes&name=a.md", "two").body, "\"a.md\"") && rig.files().fetch("notes", "a.md", got) && got == "two", "elsewhere an upload replaces, as before");
+    std::string err;
+    c.ok(rig.files().put("chat", "att-1-plate.png", pngPixel(), err), "the page's photo is in Files");
+    const ApiResp post = web.call("POST", "/api/chat", "text=what+is+all+this%3F&att=chat%2Fatt-1-plate.png%0Achat%2FUbersicht-Marz.csv%0Achat%2Freport-2.pdf");
+    c.ok(has(post.body, "\"turn\""), "the message is taken");
+    c.ok(web.waitBody("/api/chat?turn=" + std::to_string((long)jsonNum(post.body, "turn")), "Three files."), "and answered");
+    const std::string sent = tx.seen.empty() ? std::string() : tx.seen[0].body;
+    c.ok(has(sent, "[image 1/3 ref=") && has(sent, "what is all this?"), "the picture and the words are in the turn");
+    c.ok(!tx.spliced.empty() && !tx.spliced[0].empty(), "the picture as an image");
+    c.ok(has(sent, "[file 2/3] chat/Ubersicht-Marz.csv"), "the table with its path");
+    c.ok(has(sent, "[file 3/3] chat/report-2.pdf (a PDF: only a sub-agent can read it)"), "the PDF with its path and who can read it");
+    c.ok(!rig.files().has("chat/att-1-plate.png") && rig.files().has("chat/report-2.pdf"), "the page's copy of the photo is gone, the files stay");
+  }
+  {
+    // Words over the batch's byte cap leave no photo and no file out of the turn.
+    FakeHttpTransport tx;
+    Config cfg;
+    NimbusdRig rig(cfg, opts("vp-g4"), &tx);
+    std::string err;
+    c.ok(rig.files().put("chat", "b.csv", "x", err), "a file");
+    PhotoIn pic, file;
+    pic.bytes = std::make_shared<const std::string>(pngPixel());
+    file.project = "chat", file.name = "b.csv", file.told = nimbus::tg::Attachment::Kind::Document;
+    const std::string routed = rig.offerPhotoTurn("owner", std::string(9000, 'w'), {pic, file});
+    orch::dropTurnImages();
+    c.ok(has(routed, "[image 1/2 ref=") && has(routed, "[file 2/2] chat/b.csv") && has(routed, std::string(9000, 'w')), "a long text and everything it came with");
+  }
+  clearEnv();
+}
+
 static void testPhotos(ndtest::Ctx& c) {
   std::printf("  -- (g) photos --\n");
   clearEnv();
@@ -947,7 +1001,7 @@ static void testTelegramPhotos(ndtest::Ctx& c) {
   c.ok(turns == 0 && fetched == 0, "and neither fetched nor a turn");
   io.forwardsAsData = false;
   routeTelegramUpdates({voice}, access, io, 1000);
-  c.ok(has(sent, "text and photos"), "on the earlier engine: what this bot reads");
+  c.eq(sent, nimbus::tg::notReadLine(nimbus::tg::Side::Hosted, {nimbus::tg::Attachment::Kind::Voice}), "on the earlier engine: that it can't be read here");
 }
 
 
@@ -1173,7 +1227,7 @@ static void testTelegramRest(ndtest::Ctx& c) {
   using K = nimbus::tg::Attachment::Kind;
   const struct { K kind; const char* word; } cases[] = {
       {K::Document, "file"},   {K::Voice, "voice note"},  {K::Video, "video"},      {K::Sticker, "sticker"},
-      {K::Audio, "audio"},     {K::VideoNote, "video"},   {K::Animation, "animation"}, {K::Other, "attachment"}};
+      {K::Audio, "audio"},     {K::VideoNote, "video"},   {K::Animation, "animation"}, {K::Other, "attachment"}};   // every kind, from Telegram's JSON: test_tg_kinds
   for (const auto& kase : cases) {
     sent.clear();
     turnTexts.clear();
@@ -1187,8 +1241,9 @@ static void testTelegramRest(ndtest::Ctx& c) {
     c.eqi((long)turnTexts.size(), 1, std::string(kase.word) + ": the words reach a turn");
     c.ok(!turnTexts.empty() && has(turnTexts[0], "what is the total") && has(turnTexts[0], kase.word),
          std::string(kase.word) + ": and the head is told what came with them");
-    c.ok(!turnTexts.empty() && has(turnTexts[0], "did not reach you"), std::string(kase.word) + ": that it did not reach it");
-    c.ok(sent.size() == 1 && has(sent[0], "text and photos"), std::string(kase.word) + ": and the sender hears what this bot reads");
+    c.ok(!turnTexts.empty() && has(turnTexts[0], "nothing of it reached the assistant"), std::string(kase.word) + ": that it did not reach it");
+    c.ok(sent.size() == 1 && has(sent[0], nimbus::tg::kindRow(kase.kind).a) && has(sent[0], "Send what matters in it as text"),
+         std::string(kase.word) + ": and the sender reads that it was not read, and what helps");
   }
   // Plain words are plain words: nothing is added.
   sent.clear();
@@ -1363,6 +1418,7 @@ int main() {
   testEmbeddingsHonestAnswers(c);
   testRoutines(c);
   testSkills(c);
+  testChatFiles(c);
   testPhotos(c);
   testAlbumTags(c);
   testTavilyKey(c);

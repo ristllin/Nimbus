@@ -153,6 +153,13 @@ NON_MODEL_FILES: dict = {
     "lib/core/src/orch_place_text.cpp": "E2-FIX650: the owner's lines as a Virtual Nimbus says them (no device, no Wi-Fi, "
     "its own page), kept in the conversation as what the device sent, as every device notice; no instruction, no tool or "
     "system text",
+    "lib/core/src/orch_tg_not_read.cpp": "E2-IN1: the sentence a person reads in the chat when what they sent can't be read "
+    "(kept in the conversation as what the device sent, as every device notice); no instruction, no tool or system text. "
+    "What the assistant reads of it is orch_tg_kinds.cpp, catalogued",
+    "lib/core/src/orch_chat_attach.cpp": "E2-IN1: the page's own refusal of a message over the web chat's limit, shown "
+    "under the box; no model reads it (what the assistant reads of an attached file is the media label's, catalogued)",
+    "lib/core/src/voice_note.cpp": "E2-IN1: the line a person reads in the chat when nobody could hear a voice note (kept "
+    "in the conversation as what the device sent, as every device notice); no instruction, no tool or system text",
     # Named before they exist (design v6.5.0, step 0b): lane E2-HST1 writes them and does not own this file.
     "nimbusd/src/hosted_image.h": "E2-HST1: pictures on a hosted Nimbus: the request, the answer and the store; the "
     "tool's words are plain/image_tool.h",
@@ -361,7 +368,13 @@ E2_CEILINGS = {
     # Lane E2-RPT2: moved by exactly the 6 B of PC-0753, " file " in the first line of a report's note.
     # Lane E2-SML5 (24 Dec 2026, list item 95, ordered by the coordinator): moved by exactly the words added, PC-0760, the
     # stub of a connector's result whose end the device never held (97 B; shown only then).
-    "stubs": 958,
+    # Lane E2-IN1 (27 Dec 2026, step 1, ordered by the coordinator): moved by exactly the words added, PC-0806, what a chat
+    # message that is no plain text brings (710 B; each shown only in its case).
+    # Lane E2-IN1 (27 Dec 2026, step 3, ordered by the coordinator): moved by exactly the words added, PC-0807, the name a
+    # document's sender gave it (11 B; shown only when the stored name is another), less 2 B for PC-0806's, now in pieces.
+    # Lane E2-IN1 (27 Dec 2026, ordered by the coordinator): by exactly the 7 B of PC-0808, that a sub-agent reads a PDF.
+    # The same in read_file's answer (PC-0809, tool_results) has the length of the words before it.
+    "stubs": 1684,
     # Ruling 111 item 2: raised from 6,144 B to 6,656 B for the schedule tool's own result and error
     # lines only (lanes RB-U1b and E2-SCHED: 510 B of schedule text on 6,142 B, 6,652 B used).
     # Ruling 117: 7,168 B from lane E2-SRCH on, for search's and view's own result and error lines only
@@ -425,6 +438,9 @@ E2_EXTRA_SOURCES: tuple = (
     ("lib/core/src/orch_schedule_tool.cpp", "tool_results"),
     # RB-TG1: what a stored PDF's line in the owner message says after its inbox path.
     ("lib/core/include/nimbus/net/tg_inbox.h", "stubs"),
+    # E2-IN1: what a chat message that is no plain text brings: a place, a contact, a poll, the links; the line of what was
+    # not read, and of what a reply replies to. The sentence the person reads is orch_tg_not_read.cpp.
+    ("lib/core/src/orch_tg_kinds.cpp", "stubs"),
     # E2-FIX4: the words of a photo's line when it is not attached to a request (tx::photoStub).
     ("lib/core/include/nimbus/orch/tx/photo_text.h", "stubs"),
     # E2-FIX9: the words that end an internal result's stub (tx::stubText): shown earlier, not attached, the way back.
