@@ -27,6 +27,7 @@ namespace {
 namespace orch = nimbus::orch;
 constexpr uint32_t kFirstLookMs = 60000;    // the first turns after a start go first
 constexpr uint32_t kLookEveryMs = 30000;
+constexpr uint32_t kLeastListMs = 3000;     // with less left of a refresh's time no connection is opened
 constexpr char kCumulo[] = "cumulo";
 
 // Cumulo's list as last stored, and which of its routes were refused since. The turn task, the web server's and the
@@ -36,7 +37,7 @@ orch::RouterAbilities g_list;
 bool g_loaded = false;
 uint8_t g_gone = 0;
 
-std::atomic<bool> g_asked{false};      // this start's one request for a list that is not there
+std::atomic<bool> g_answered{false};   // in this start Cumulo answered for its list: with one, or that it has none
 std::atomic<bool> g_newToTell{false};
 std::atomic<uint32_t> g_toldNow{0};    // what was told and could not be stored: said once in this start all the same
 
@@ -55,6 +56,15 @@ void setList(const orch::RouterAbilities& now) {
   g_list = now;
   g_loaded = true;
   g_gone = 0;
+}
+
+// A list that Cumulo may have and this device has not, or one of whose routes Cumulo refused since. A key that Cumulo
+// rejected is the owner's to fix: nothing is asked with it.
+bool wantsList() {
+  if (!store::hasCumuloKey() || store::verifyResult(kCumulo) == 0) return false;
+  uint8_t gone = 0;
+  const bool none = list(&gone).empty();
+  return gone || (none && !g_answered.load());
 }
 
 bool keyed(orch::Who w) {
@@ -99,9 +109,10 @@ static int getList(const Door& door, uint32_t budgetMs, std::string& body) {
   auto inTime = [deadline] { return (int32_t)(millis() - deadline) < 0; };
   WiFiClientSecure c;
   tlsSetup(c);
-  c.setHandshakeTimeout(12);
-  c.setConnectionTimeout(budgetMs);
-  if (!connectHost(c, door.host.c_str(), 443, (int32_t)budgetMs)) {
+  const uint32_t half = budgetMs / 2;   // to connect, and as much for the handshake: both inside the budget
+  c.setHandshakeTimeout((half + 999) / 1000);
+  c.setConnectionTimeout(half);
+  if (!connectHost(c, door.host.c_str(), 443, (int32_t)half)) {
     tlsClose(c);
     return 0;
   }
@@ -185,6 +196,7 @@ void routeRefused(orch::Ability a) {
 }
 
 void afterCumuloList(uint32_t budgetMs) {
+  if (budgetMs < kLeastListMs) return;   // tick() asks again
   std::string body;
   const Door door = doorOf(orch::Who::Cumulo);
   const int status = getList(door, budgetMs, body);
@@ -193,25 +205,29 @@ void afterCumuloList(uint32_t budgetMs) {
   const bool read = status == 200 && body.size() <= orch::kRouterAbilitiesMax && orch::parseRouterAbilities(body, now);
   alogif("abilities: cumulo's list: HTTP %d, %u bytes%s", status, (unsigned)body.size(), read ? "" : ", not used");
   if (!read && status != 404) return;   // no answer, or none this version can read: what is stored stands
-  if (!store::setRouterAbilities(read ? body : std::string())) return;
   setList(now);
+  g_answered.store(true);
+  if (!store::setRouterAbilities(read ? body : std::string()))
+    alog("abilities: cumulo's list is used, but could not be stored");
 }
 
 void cumuloKeyChanged() {
   setList(orch::RouterAbilities());
+  g_answered.store(false);
   if (!store::setRouterAbilities(std::string())) alog("abilities: the list of the Cumulo key before could not be removed");
 }
 
-void begin() { std::lock_guard<std::mutex> lk(g_mx); }
+void begin() {
+  (void)list();   // this module's lock, and the stored list's
+  (void)store::changeAbilitySetting([](uint32_t s) { return s; });   // the setting's; nothing is written
+}
 
 void tick(uint32_t nowMs) {
   static uint32_t s_next = kFirstLookMs;
   if ((int32_t)(nowMs - s_next) < 0) return;
   s_next = nowMs + kLookEveryMs;
-  if (!g_asked.load() && store::hasCumuloKey()) {
-    g_asked.store(true);
-    if (list().empty()) model_refresh::request(kCumulo, "abilities");
-  }
+  // At most once an hour: the model lists' queue refuses a request sooner after the last run.
+  if (wantsList()) model_refresh::request(kCumulo, "abilities");
   uint32_t told = 0;
   g_newToTell.store(!newNotice(told).empty());
 }

@@ -1420,7 +1420,7 @@ static void runOne() {
 #if defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2
   // What this Cumulo can do beside answering (lane E2-ABL1): after its list, on a connection of its own, the work slot
   // still held. An inline run that gave way to a waiting message leaves it for the next refresh.
-  if (result == 1 && provider == "cumulo" && host && !(g_inline && g_yielded)) ability::afterCumuloList(runWaitMs(15000));
+  if (result == 1 && provider == "cumulo" && host && !inlineYieldNow()) ability::afterCumuloList(runWaitMs(15000));
   // On a Mistral key, learn which connectors and accounts it reaches: the discovery job runs
   // afterwards, one request a pass, never inside this verify (lane E2-C1).
   if (fullVerify && provider == "mistral") (void)discovery::requestSweep();

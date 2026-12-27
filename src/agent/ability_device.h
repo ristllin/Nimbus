@@ -36,7 +36,7 @@ Door doorOf(nimbus::orch::Who who);
 void routeRefused(nimbus::orch::Ability a);
 
 // Cumulo's model list came with a 200 and its connection is CLOSED: now its list of abilities may be read
-// (GET /router/abilities), in at most `budgetMs`. The caller holds the work slot. Called by provider_verify.cpp after a
+// (GET /router/abilities), in at most `budgetMs`; with under 3 s of it nothing is asked. The caller holds the work slot. Called by provider_verify.cpp after a
 // check of the key and after a refresh of the list alone, never from inside the list's reader: that would be a second
 // TLS session at once.
 void afterCumuloList(uint32_t budgetMs);
@@ -45,11 +45,12 @@ void afterCumuloList(uint32_t budgetMs);
 // and pictures over Cumulo stay closed until the new key's list came.
 void cumuloKeyChanged();
 
-// At boot, while memory is plentiful: the lock's own memory (its first use would else ask for it on a full device, and
-// a refusal there ends the program).
+// At boot, while memory is plentiful: the three locks' own memory (their first use would else ask for it on a full device,
+// and a refusal there ends the program).
 void begin();
-// The main loop, once a second (model_refresh.cpp). From one minute after the start on: asks once for the list when a
-// Cumulo key has none stored, and looks whether something new waits to be told. No connection, no card.
+// The main loop, once a second (model_refresh.cpp). From one minute after the start on: asks for the list, at most once an
+// hour, while a Cumulo key has none and Cumulo did not say so, or while a route of it is refused; and looks whether
+// something new waits to be told. No connection, no card.
 void tick(uint32_t nowMs);
 // The notice that names the price of what is new (design v6.5.0 B7), on the turn task between its turns.
 bool noticePending();
