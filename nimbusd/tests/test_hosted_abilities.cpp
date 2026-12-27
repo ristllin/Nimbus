@@ -337,6 +337,9 @@ void caseTool(ndtest::Ctx& c) {
   eo.deliver = [](const std::string&, const std::string&) {};
   eo.transport = &model;
   eo.webSearch = i.rig->webSearchDeps();
+  std::string err;
+  c.ok(i.rig->telegramAccess().approve("777", "Sam", err), "a member " + err);
+  eo.roleOf = [&i](const std::string& chat) { return i.rig->telegramAccess().roleOf(chat); };
   nimbusd::bindEngine2Memory(*i.rig, eo);
   nimbusd::Engine2Host host(eo);
   c.eq(host.start(), "", "the host starts");
@@ -361,6 +364,18 @@ void caseTool(ndtest::Ctx& c) {
   c.ok(offered("three"), "told: offered");
   c.ok(i.rig->updateSettings([](nimbusd::HostedSettings& s) { s.abil = o::withOn(s.abil, Ability::Search, false); }), "off");
   c.ok(!offered("four") && has(refusal(), tr::kAbilityOff), "off: not offered; a call reads that: " + refusal());
+  // What is missing is the owner's affair: another person's assistant reads the neutral words, as on the device.
+  const auto readIn = [&](const std::string& chat) {
+    model.push(sp::call("web_search", "{\"query\":\"figs\"}"));
+    model.push(sp::say("Yes."));
+    (void)host.say(chat, "look it up", "tg");
+    const std::string body = model.last().body;
+    return body.substr(body.rfind("tool_result"));
+  };
+  std::string read = readIn("777");
+  c.ok(has(read, "tool unavailable: web_search") && !has(read, "owner"), "a member's assistant: " + read);
+  read = readIn("owner");
+  c.ok(has(read, tr::kAbilityOff), "the owner's: " + read);
 }
 
 }  // namespace

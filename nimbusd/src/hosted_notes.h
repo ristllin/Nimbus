@@ -14,6 +14,7 @@
 #include "nimbus/harness/plain/request.h"   // toolDecl, declSchema
 #include "nimbus/orch/notes.h"
 #include "nimbus/orch/tool_registry.h"
+#include "hosted_output.h"
 #include "posix_fs.h"
 
 // hosted_notes - engine 2's notes on nimbusd (lane RB-N1; PRD section 4 "Notes"): the library's
@@ -122,20 +123,13 @@ class HostedNotes {
   // The registry's answer as the model sees it (as PlainRig's own dispatch): arguments that are
   // not a JSON object reach the handler as an empty object.
   agent::plain::ToolOutput registryDispatch(const agent::plain::ToolCall& c, const agent::plain::TurnCtx& t) const {
-    agent::plain::ToolOutput o;
-    o.id = c.id;
-    o.name = c.name;
     // Before attach the registry is empty (the registry's own unknown-tool error); a turn with no
     // person reaches the tool as no person (the notes refuse it in one line).
     static const nimbus::orch::ToolRegistry kNone;
     static const nimbus::orch::Principal kNobody;
     JsonDocument args;
     (void)deserializeJson(args, c.argsJson, DeserializationOption::NestingLimit(64));
-    const nimbus::orch::ToolResult r =
-        (reg_ ? *reg_ : kNone).dispatch(c.name, args.as<JsonObjectConst>(), t.who ? *t.who : kNobody);
-    o.isError = !r.success;
-    o.text = r.success ? r.output : r.error;
-    return o;
+    return toolOutputOf(c, (reg_ ? *reg_ : kNone).dispatch(c.name, args.as<JsonObjectConst>(), t.who ? *t.who : kNobody));
   }
 
   // RailsDeps::pending: a `note` call of a tainted turn is kept on the person's pending shelf;
