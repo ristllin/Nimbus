@@ -10,7 +10,6 @@
 
 #include "nimbus/harness/log.h"
 #if !defined(ARDUINO) || (defined(NIMBUS_ENGINE) && NIMBUS_ENGINE == 2)
-#include "nimbus/harness/builtin_skills.h"   // isBuiltinSkill (E2-SUB1)
 #include "nimbus/harness/plain/texts.h"   // kAgentNoRun - engine 2's no-run lines (E2-Z7)
 #endif
 #include "nimbus/harness/rate_limit.h" // rateLimitReply - a refused spawn names its window
@@ -1889,7 +1888,9 @@ void JobEngine::giveSkillAndChat(const std::string& skill, const std::string& ch
 }
 
 bool JobEngine::isPlainSkill(const std::string& skill) const {
-  if (orch::isFileSkill(skill) || orch::isProviderBuiltinTool(skill) || isBuiltinSkill(skill)) return false;
+  // "deep-research" names a model of a provider's (openai_adapter.cpp). Engine 2 has no built-in capsules: its image leaves
+  // builtin_skills.cpp out (tools/engine/engine1_only.txt), so nothing here may call into it.
+  if (orch::isFileSkill(skill) || orch::isProviderBuiltinTool(skill) || skill == "deep-research" || skill == "deep_research") return false;
   return !d_.connectorProvider || d_.connectorProvider(skill).empty();
 }
 
